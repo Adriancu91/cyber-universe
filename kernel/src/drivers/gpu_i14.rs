@@ -9200,6 +9200,8 @@ const KT_513_MM_V8R: &str = "kt antrenare-513 mm_tc_v8r in pas (1/0)";
 const KT_513_FUSED_GELU_FWD: &str = "kt antrenare-513 gelu inainte lipit in pas rapid (1/0)";
 /// P6-272: 1 when #513's fast mixed step ran with the forward residual glued into "out" / "proj" (`--pas-rezidual-inainte-lipit`).
 const KT_513_FUSED_RES_FWD: &str = "kt antrenare-513 rezidual inainte lipit in pas rapid (1/0)";
+/// P6-273: 1 when the `_gelu` / `_res` slots of #513's fast mixed step held the `_pf` programs (`--pas-coada-pf`).
+const KT_513_TAIL_PF: &str = "kt antrenare-513 coada cu citiri inainte in pas rapid (1/0)";
 const KT_513_OUTSIDE_US: &str = "kt antrenare-513 us in afara placii pe pas (median)";
 /// P6-217 (note C-157_P2zg step 2): two batch slots (1/0), and the parts of steps 2..N sent while the step before ran.
 const KT_513_SLOTS: &str = "kt antrenare-513 doua locuri de lot (1/0)";
@@ -9608,6 +9610,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-272 (`--pas-rezidual-inainte-lipit`, cyber-gpu `85e2fc7`, note C-168_P5d): over P5b (with or without P5c),
     // `with_fused_res_fwd` too: "out" / "proj" add the forward residual themselves (`MixedLaunch::TcRes`, the `_res` variant).
     let res_fwd_on = gelu_fast_on && super::gpu_tur::TRAIN_513_FUSED_RES_FWD_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-273 (`--pas-coada-pf`, cyber-gpu `8216512`, note C-168_P5e): over P5b, the `_gelu` (and with P5d the `_res`)
+    // slots get the `_pf` programs (tail reads issued one fragment ahead; same registers, same QMDs, same bits).
+    let tail_pf_on = gelu_fast_on && super::gpu_tur::TRAIN_513_TAIL_PF_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
         let pl = if fused_tile {
@@ -9634,6 +9639,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.push(Event::Value { what: KT_513_FUSED_GELU_FAST, value: gelu_fast_on as u32 });
     journal.push(Event::Value { what: KT_513_FUSED_GELU_FWD, value: gelu_fwd_on as u32 });
     journal.push(Event::Value { what: KT_513_FUSED_RES_FWD, value: res_fwd_on as u32 });
+    journal.push(Event::Value { what: KT_513_TAIL_PF, value: tail_pf_on as u32 });
     journal.push(Event::Value { what: KT_513_MM_TILE, value: mm_tile as u32 });
     journal.push(Event::Value { what: KT_513_COLSUM_SPLIT, value: colsum_split as u32 });
     journal.push(Event::Value { what: KT_513_FUSED_TILE, value: fused_tile as u32 });
@@ -10002,14 +10008,25 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // (SHA-256 first: `mm_tc_fast_gelu::check` and the sums of the note), each with the tail page like every program.
     let gelu_maps = if gelu_fast_on {
         use nvidia_ga104::mm_tc_fast_gelu as fg;
+        use nvidia_ga104::mm_tc_fast_pf as fp;
         const NOTE: [&str; 3] = [
             "ed8082045e2255d96dbcca4f42bb44bb4e199a91e57e1dc03e95d57c756a10c2",
             "d0d061ce7711fdf9f1a9e56ea52162fc84752f23f53987e78907be694af05417",
             "81e6e4ab50145e08dfa04627a0fc46afb17ba331087f547ddb7bd3c3fa259714",
         ];
-        let codes = [fg::MM_TC_V7_GELU, fg::MM_TC_V8_GELU, fg::MM_TC_V8N_GELU];
-        if fg::check().is_err() || codes.iter().zip(NOTE).any(|(c, h)| sha256_hex(c) != h) {
-            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui mm_tc_v7_gelu / mm_tc_v8_gelu / mm_tc_v8n_gelu nu e cel din nota: nimic trimis", p, tag));
+        // P6-273 (note C-168_P5e): the `_gelu_pf` programs go into the same three slots.
+        const NOTE_PF: [&str; 3] = [
+            "4c5a3e96d27f4133c9eafb0118d3e4d798cca73b1633cd1d7af3aac01613e713",
+            "7f8a0e9478e2708653bed3ec6d7ce637b62260295422a023df735594f0ac5023",
+            "f90955d272158714aae0ba269b048a44cc9c0f2441514b2bfb2717dbd83417a2",
+        ];
+        let (codes, note) = if tail_pf_on {
+            ([fp::MM_TC_V7_GELU_PF, fp::MM_TC_V8_GELU_PF, fp::MM_TC_V8N_GELU_PF], NOTE_PF)
+        } else {
+            ([fg::MM_TC_V7_GELU, fg::MM_TC_V8_GELU, fg::MM_TC_V8N_GELU], NOTE)
+        };
+        if fg::check().is_err() || (tail_pf_on && fp::check().is_err()) || codes.iter().zip(note).any(|(c, h)| sha256_hex(c) != h) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui mm_tc_v7_gelu / mm_tc_v8_gelu / mm_tc_v8n_gelu{} nu e cel din nota: nimic trimis", p, tag, if tail_pf_on { " (_pf)" } else { "" }));
             return Err(bad("pasul mixt rapid: SHA-256 mm_tc_*_gelu gresit"));
         }
         let mut m: Vec<Mapping> = Vec::new();
@@ -10022,6 +10039,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: GELU' lipit in coada inmultirilor rapide (--pas-gelu-lipit, nota Cyber-GPU C-168_P5b): Plan::with_fused_gelu peste --pas-rezidual-lipit, proj-dX+gelu pe varianta GELU a programului ales (mm_tc_v7_gelu {} / mm_tc_v8_gelu {} / mm_tc_v8n_gelu {} registre), SHA-256 verificate, pack_mixed_fast_attn10; {} lansari pe pas (Cyber-GPU, scris inainte: 12 mai putin, 467 -> 455 pe placa, gelu_tr 24 -> 12; lot 6 12 x mm_tc_v8n_gelu, lot 2 12 x mm_tc_v8_gelu; oracolul lot 2 ACELEASI NUMERE; castig 1,0-1,8 ms pe pas la lot 6, sub 0,5 ms = RATAT)",
             p, tag, fg::REGISTERS_V7, fg::REGISTERS_V8, fg::REGISTERS_V8N, n_launch
         ));
+        if tail_pf_on {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: coada cu citirile pornite inainte (--pas-coada-pf, nota Cyber-GPU C-168_P5e): in locurile mm_tc_v7_gelu / mm_tc_v8_gelu / mm_tc_v8n_gelu programele mm_tc_v7_gelu_pf / mm_tc_v8_gelu_pf / mm_tc_v8n_gelu_pf ({} / {} / {} registre, aceleasi), SHA-256 verificate; aceleasi lansari si alegeri (Cyber-GPU, scris inainte: N7 oracolul lot 2 ACELEASI NUMERE; N5 lot 6 proj-dX+gelu 9,75 -> 7,6-8,2 ms, sub -0,8 ms = RATAT)",
+                p, tag, fp::REGISTERS_V7_GELU, fp::REGISTERS_V8_GELU, fp::REGISTERS_V8N_GELU
+            ));
+        }
         Some((m[0], m[1], m[2]))
     } else {
         None
@@ -10064,9 +10087,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "088ead60c2815d2b4dfe7d79e18f97c3f7ef1af3911f2d87c580ffebccb946ab",
             "650480bb8f223515c898519f2651136ef855f8c79951afa22f3a4e7140303a43",
         ];
-        let codes = [fr::MM_TC_V7_RES, fr::MM_TC_V8_RES, fr::MM_TC_V8N_RES, fr::MM_TC_V8R_RES];
-        if fr::check().is_err() || codes.iter().zip(NOTE).any(|(c, h)| sha256_hex(c) != h) {
-            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui mm_tc_v7_res / mm_tc_v8_res / mm_tc_v8n_res / mm_tc_v8r_res nu e cel din nota: nimic trimis", p, tag));
+        // P6-273 (note C-168_P5e): the `_res_pf` programs go into the same four slots.
+        const NOTE_PF: [&str; 4] = [
+            "f4948df06a49d301061346e3b26c3e1113980bd3bee070180ef6177764d3fc0b",
+            "e8adabc871bc54c6342acf879081c5511c99459f761ac33690a27e6ade3048b5",
+            "5c32a4e31bc262863448ed2372d475612b2cd2ec79afbf33fe82709a523cb7c6",
+            "5ed7ad98fcea454b83d1239f1ebe0e28569f7f7179437d938390c717357a20bd",
+        ];
+        use nvidia_ga104::mm_tc_fast_pf as fp;
+        let (codes, note) = if tail_pf_on {
+            ([fp::MM_TC_V7_RES_PF, fp::MM_TC_V8_RES_PF, fp::MM_TC_V8N_RES_PF, fp::MM_TC_V8R_RES_PF], NOTE_PF)
+        } else {
+            ([fr::MM_TC_V7_RES, fr::MM_TC_V8_RES, fr::MM_TC_V8N_RES, fr::MM_TC_V8R_RES], NOTE)
+        };
+        if fr::check().is_err() || (tail_pf_on && fp::check().is_err()) || codes.iter().zip(note).any(|(c, h)| sha256_hex(c) != h) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui mm_tc_v7_res / mm_tc_v8_res / mm_tc_v8n_res / mm_tc_v8r_res{} nu e cel din nota: nimic trimis", p, tag, if tail_pf_on { " (_pf)" } else { "" }));
             return Err(bad("pasul mixt rapid: SHA-256 mm_tc_*_res gresit"));
         }
         let mut m: Vec<Mapping> = Vec::new();
@@ -10079,6 +10114,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: reziduurile inainte lipite in coada lui out / proj (--pas-rezidual-inainte-lipit, nota Cyber-GPU C-168_P5d): Plan::with_fused_res_fwd, out+rez / proj+rez pe varianta _res a programului ales (mm_tc_v7_res {} / mm_tc_v8_res {} / mm_tc_v8n_res {} / mm_tc_v8r_res {} registre), SHA-256 verificate, pack_mixed_fast_attn13; {} lansari pe pas (Cyber-GPU, scris inainte: 24 mai putin, vadd inainte 24 -> 0; lot 6 24 x mm_tc_v8n_res, lot 2 24 x mm_tc_v7_res; oracolul lot 2 ACELEASI NUMERE; castig 0,5-1,1 ms pe pas la lot 6, 0,3-0,9 ms la lot 2, sub 0,3 ms la lot 6 = RATAT)",
             p, tag, fr::REGISTERS_V7, fr::REGISTERS_V8, fr::REGISTERS_V8N, fr::REGISTERS_V8R, n_launch
         ));
+        if tail_pf_on {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: coada cu citirile pornite inainte si la reziduu (--pas-coada-pf, nota Cyber-GPU C-168_P5e): in locurile _res programele mm_tc_v7_res_pf / mm_tc_v8_res_pf / mm_tc_v8n_res_pf / mm_tc_v8r_res_pf ({} / {} / {} / {} registre, aceleasi), SHA-256 verificate (Cyber-GPU, scris inainte: N6 out+rez / proj+rez inca -0,5...-0,9 ms la lot 6 fata de _res)",
+                p, tag, fp::REGISTERS_V7_RES, fp::REGISTERS_V8_RES, fp::REGISTERS_V8N_RES, fp::REGISTERS_V8R_RES
+            ));
+        }
         Some((m[0], m[1], m[2], m[3]))
     } else {
         None
