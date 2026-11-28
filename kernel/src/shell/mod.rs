@@ -1800,6 +1800,24 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pas-v8r-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-v8 ... --pas-v8r)\n");
         }
+        Some("pas-rezidual-inainte-sim") => {
+            // P6-272 (cyber-gpu note C-168_P5d): test build only, with `pas-gelu-lipit-sim on`: the forward residual glued
+            // into the tail of "out" / "proj" (`mm_tc_v7_res` / `mm_tc_v8_res` / `mm_tc_v8n_res` / `mm_tc_v8r_res`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some("on") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_FUSED_RES_FWD_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-rezidual-inainte-sim: pornita (SIMULARE: in pasul mixt rapid #513, peste --pas-gelu-lipit, out / proj aduna si reziduul pe mm_tc_*_res)\n");
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_FUSED_RES_FWD_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-rezidual-inainte-sim: oprita\n");
+                }
+                _ => out!("folosire: gpu pas-rezidual-inainte-sim on|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu pas-rezidual-inainte-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-gelu-lipit ... --pas-rezidual-inainte-lipit)\n");
+        }
         Some("pas-gelu-inainte-sim") => {
             // P6-271 (cyber-gpu note C-168_P5c): test build only, with `pas-gelu-lipit-sim on`: GELU's forward glued into
             // the tail of "fc" (`mm_tc_v7_geluf` / `mm_tc_v8_geluf` / `mm_tc_v8n_geluf`).

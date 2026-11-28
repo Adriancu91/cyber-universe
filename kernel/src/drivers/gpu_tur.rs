@@ -735,6 +735,13 @@ pub static TRAIN_513_MM_V8R_IN_CYCLE: core::sync::atomic::AtomicBool = core::syn
 /// by `gpu pas-gelu-inainte-sim on`. Off by default.
 pub static TRAIN_513_FUSED_GELU_FWD_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-272 (C-168 p.5 P5d, cyber-gpu `85e2fc7`, note `C-168_P5d_rezidual-inainte-in-coada.md`): with
+/// [`TRAIN_513_FUSED_GELU_FAST_IN_CYCLE`], #513's fast mixed step also adds the forward residual in the tail of "out" /
+/// "proj" (`Plan::with_fused_res_fwd`, the `_res` variants of v7 / v8 / v8n / v8r, `pack_mixed_fast_attn13`; 24 launches
+/// fewer). Set only by the cycle (`test-placa … --pas-gelu-lipit [--pas-v8r] [--pas-gelu-inainte-lipit]
+/// --pas-rezidual-inainte-lipit`) and, in the test build, by `gpu pas-rezidual-inainte-sim on`. Off by default.
+pub static TRAIN_513_FUSED_RES_FWD_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's
