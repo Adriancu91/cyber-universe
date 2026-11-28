@@ -157,7 +157,7 @@ pub fn target(command: &str) -> Result<(String, String), &'static str> {
 
 /// Every `test-placa` option in the one order the line must keep (each at most once); the I9 text carries them as
 /// suffixes in this order. P6-236: shared with `board_refusal_hint`.
-const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC128_V4, MM_TC_64K, MM_TC_DXDW, MM_TC_ONLY_64K, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE];
+const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_64K, MM_TC_DXDW, MM_TC_ONLY_64K, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE];
 
 /// P6-96: `test-placa [--i9 …]` of the automatic list -> the I9.
 pub fn board_command(command: &str) -> Option<Result<String, &'static str>> {
@@ -303,12 +303,17 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         if all[at] == MM_TC_V8R && !out.ends_with(MM_TC_V8) {
             return Some(Err(FORM));
         }
+        // P6-274 (C-168 p.3, P3h): `mm_tc_v9` only right after `mm_tc_v8r` (the note compares it with v8n / v8r in the same
+        // cycle).
+        if all[at] == MM_TC_V9 && !out.ends_with(MM_TC_V8R) {
+            return Some(Err(FORM));
+        }
         // P6-212: `mm_tc128_v4` only right after `mm_tc`, `mm_tc_pf`, `mm_tc_v4` or `mm_tc_v5` (not with `mm_tc128`).
-        if all[at] == MM_TC128_V4 && !(out.ends_with(MM_TC) || out.ends_with(MM_TC_PF) || out.ends_with(MM_TC_V4) || out.ends_with(MM_TC_V5) || out.ends_with(MM_TC_V6) || out.ends_with(MM_TC_V7) || out.ends_with(MM_TC_V8) || out.ends_with(MM_TC_V8R)) {
+        if all[at] == MM_TC128_V4 && !(out.ends_with(MM_TC) || out.ends_with(MM_TC_PF) || out.ends_with(MM_TC_V4) || out.ends_with(MM_TC_V5) || out.ends_with(MM_TC_V6) || out.ends_with(MM_TC_V7) || out.ends_with(MM_TC_V8) || out.ends_with(MM_TC_V8R) || out.ends_with(MM_TC_V9)) {
             return Some(Err(FORM));
         }
         // P6-214: the 64 KiB step only right after `mm_tc` or one of its companions (last of them).
-        if all[at] == MM_TC_64K && ![MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC128_V4].iter().any(|x| out.ends_with(x)) {
+        if all[at] == MM_TC_64K && ![MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4].iter().any(|x| out.ends_with(x)) {
             return Some(Err(FORM));
         }
         // P6-247: the two backward qkv sets only right after `--mm-tc-64k` (the note wants them at the 64 KiB step).
@@ -1151,6 +1156,11 @@ pub const MM_TC_V8: &str = " --mm-tc-v8";
 /// `--mm-tc-v8` (`test-placa … --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r [--mm-tc-64k [--mm-tc-dxdw]]`).
 pub const MM_TC_V8R: &str = " --mm-tc-v8r";
 
+/// P6-274 (C-168 p.3, cyber-gpu `5439742`, note P3h): suffix of the I9 text when the six `mm_tc_v9` programs (the transposes
+/// fixed in each, 128×128 and 128×64) run beside v8n / v8r in the `mm_tc` probe, right after `--mm-tc-v8r`
+/// (`test-placa … --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 [--mm-tc-64k [--mm-tc-dxdw [--mm-tc-doar-64k]]]`).
+pub const MM_TC_V9: &str = " --mm-tc-v9";
+
 /// P6-212 (C-157 p.2, cyber-gpu `abb4f73`): suffix of the I9 text when `mm_tc128_v4` (`mm_tc128` with 128-bit reads in
 /// advance) runs beside `mm_tc` in its probe, last (`test-placa … --mm-tc [--mm-tc-pf] [--mm-tc-v4] --mm-tc128-v4`).
 pub const MM_TC128_V4: &str = " --mm-tc128-v4";
@@ -1713,6 +1723,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         Some(x) => (x, true),
         None => (i9, false),
     };
+    // P6-274: `--mm-tc-v9` sits right after `--mm-tc-v8r`, so it is stripped first.
+    let (i9, mm_tc_v9) = match i9.strip_suffix(MM_TC_V9) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
     // P6-263: `--mm-tc-v8r` sits right after `--mm-tc-v8`, so it is stripped first.
     let (i9, mm_tc_v8r) = match i9.strip_suffix(MM_TC_V8R) {
         Some(x) => (x, true),
@@ -1966,6 +1981,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::MM_TC_V8_IN_CYCLE.store(mm_tc && mm_tc_v8, core::sync::atomic::Ordering::SeqCst);
     // P6-263: `mm_tc_v8r` too, only when the list asked for it (the form allows it only right after `--mm-tc-v8`).
     crate::drivers::gpu_tur::MM_TC_V8R_IN_CYCLE.store(mm_tc && mm_tc_v8 && mm_tc_v8r, core::sync::atomic::Ordering::SeqCst);
+    // P6-274: the six `mm_tc_v9` programs too, only when the list asked for them (the form allows it only after `--mm-tc-v8r`).
+    crate::drivers::gpu_tur::MM_TC_V9_IN_CYCLE.store(mm_tc && mm_tc_v8 && mm_tc_v8r && mm_tc_v9, core::sync::atomic::Ordering::SeqCst);
     // P6-212: `mm_tc128_v4` too, only when the list asked for it.
     crate::drivers::gpu_tur::MM_TC128_V4_IN_CYCLE.store(mm_tc && mm_tc128_v4, core::sync::atomic::Ordering::SeqCst);
     // P6-214: the 64 KiB step too, only when the list asked for it.
@@ -2149,6 +2166,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     }
     if mm_tc && mm_tc_v7 {
         text.push_str("\n(mm_tc_v7 langa mm_tc: cerut de lista (--mm-tc-v7); in proba mm_tc, dupa fiecare set (si dupa mm_tc_v6), acelasi set cu programul mm_tc_v7 (aceeasi treaba, lansare si aceiasi biti ca mm_tc_v6, dar randurile din memoria partajata au 16 octeti de umplutura, ca citirile sa nu se mai loveasca in aceleasi banci; nou pentru placa: programul mm_tc_v7, 128 de registre, blocuri de 128, 14 336 octeti partajati + o bariera, tot 4 blocuri pe unitate la treapta 64 KiB), doar pe seturile aliniate (celelalte: nealiniat, sarit), iesirea comparata octet cu octet cu a lui mm_tc; la qkv-513 (si qkv-513-dx / -dw cu --mm-tc-dxdw) tot 5 lansari si timpul median; trece = aceiasi biti ca mm_tc pe toate seturile rulate; predictia Cyber-GPU, v7 fata de v6: qkv-513 x1,00-1,20, qkv-513-dx x1,05-1,40, qkv-513-dw x1,10-1,60)\n");
+    }
+    if mm_tc && mm_tc_v8 && mm_tc_v8r && mm_tc_v9 {
+        text.push_str("\n(mm_tc_v9 langa mm_tc_v8n / mm_tc_v8r: cerut de lista (--mm-tc-v9; C-168 p.3, PREDARE Cyber-GPU 5439742, nota C-168_P3h); in proba mm_tc, dupa mm_tc_v8r, sase programe noi, fiecare cu transpunerile fixate in el, deci fiecare ruleaza doar pe setul formei lui: mm_tc_v9_nt / mm_tc_v9n_nt pe qkv-513 (inainte), mm_tc_v9_nn / mm_tc_v9n_nn pe qkv-513-dx, mm_tc_v9_tn / mm_tc_v9n_tn pe qkv-513-dw (cu --mm-tc-dxdw); celelalte seturi: alta forma, sarite; v9 = bucati de 128x128, 256 de fire, 40 960 octeti partajati; v9n = 128x64, 128 de fire, 30 720 octeti; registrele fiecaruia in QMD (128-168); aceeasi treaba si aceleasi argumente ca mm_tc; nou pentru placa: doar cele sase programe, nicio scriere in registre, niciun firmware), iesirea comparata octet cu octet cu a lui mm_tc; trece = aceiasi biti ca mm_tc pe toate seturile rulate (X4); predictia Cyber-GPU (X5, DEDUS 40 %, la 64 KiB): qkv-513 / dX / dW la 27-31 TFLOP/s (qkv 0,70-0,80 ms; azi v8r 0,981, v8n ~1,01); sub 25 TFLOP/s = modelul lor e gresit; cel mai incet dupa listare: _nn (dX))\n");
     }
     if mm_tc && mm_tc_v8 && mm_tc_v8r {
         text.push_str("\n(mm_tc_v8r langa mm_tc_v8 / mm_tc_v8n: cerut de lista (--mm-tc-v8r; C-168 p.3 urmarea, PREDARE Cyber-GPU 35cdbd3, nota C-168_P3d); in proba mm_tc, dupa mm_tc_v8n, acelasi set o data cu programul mm_tc_v8r (mm_tc_v8 cu alta ordine a citirilor din felie: intai B, apoi A cate una; aceeasi treaba, grila, memorie partajata si aceiasi biti ca v8; 120 de registre in QMD in loc de 128; nou pentru placa: doar programul, nicio scriere in registre), doar pe seturile aliniate (celelalte: nealiniat, sarit), iesirea comparata octet cu octet cu a lui mm_tc; trece = aceiasi biti ca mm_tc pe toate seturile rulate (V1); predictia Cyber-GPU (la 64 KiB): qkv-513 mm_tc_v8r 0,85-1,01 ms (v8 1,063, v8n 1,012 in os-500) (V2), qkv-513-dx 0,83-0,99 ms (v8 1,037) (V3), qkv-513-dw 1,40-1,60 ms (v8 1,650) (V4); v8r cu cel putin x1,05 mai rapid ca v8 pe qkv si dX = copiile de registre erau frana lui v8, sub x1,03 = nu contau)\n");
@@ -2422,6 +2442,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::MM_TC_V7_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_TC_V8_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_TC_V8R_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::MM_TC_V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_TC128_V4_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_TC_64K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_TC_DXDW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -3043,6 +3064,12 @@ pub fn self_test() {
     // P6-270 (C-168 p.3, P3f): the companions only at 64 KiB, right after `--mm-tc-64k` or `--mm-tc-dxdw`; the note's row is taken.
     assert!(board_command("test-placa --tablou-viteza --viteza-1800 --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-64k") == Some(Ok(String::from("c135 --tablou-viteza --viteza-1800 --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-64k"))));
     assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-64k --mm-tc-doar-64k").is_some_and(|r| r.is_ok()));
+    // P6-274 (P3h): `--mm-tc-v9` only right after `--mm-tc-v8r`; the note's row without v6 / v7 stays refused (v8 needs v7).
+    assert!(board_command("test-placa --tablou-viteza --viteza-1800 --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-64k") == Some(Ok(String::from("c135 --tablou-viteza --viteza-1800 --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-64k"))));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc128-v4 --mm-tc-64k").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --mm-tc --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-dxdw").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v9").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v9 --mm-tc-v8r").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-doar-64k").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-64k --mm-tc-doar-64k --mm-tc-dxdw").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --mm-tc-doar-64k").is_some_and(|r| r.is_err()));

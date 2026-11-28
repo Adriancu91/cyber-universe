@@ -487,6 +487,16 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v8::MM_TC_V8N, c::mm_tc_v8n_on_cpu, c::MM_TC_V8N_NEEDS);
             // P6-263 (C-168 p.3 follow-up, cyber-gpu `35cdbd3`, note P3d): `mm_tc_v8r` (v8, fewer register copies, 120 registers).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v8r::MM_TC_V8R, c::mm_tc_v8r_on_cpu, c::MM_TC_V8R_NEEDS);
+            // P6-274 (C-168 p.3, cyber-gpu `5439742`, note P3h): the six `mm_tc_v9` programs (one per shape and block width).
+            {
+                use nvidia_ga104::mm_tc_v9 as v9;
+                cp.register_program_with_needs(v9::MM_TC_V9_NN, c::mm_tc_v9_nn_on_cpu, c::MM_TC_V9_NEEDS);
+                cp.register_program_with_needs(v9::MM_TC_V9_NT, c::mm_tc_v9_nt_on_cpu, c::MM_TC_V9_NEEDS);
+                cp.register_program_with_needs(v9::MM_TC_V9_TN, c::mm_tc_v9_tn_on_cpu, c::MM_TC_V9_NEEDS);
+                cp.register_program_with_needs(v9::MM_TC_V9N_NN, c::mm_tc_v9n_nn_on_cpu, c::MM_TC_V9N_NEEDS);
+                cp.register_program_with_needs(v9::MM_TC_V9N_NT, c::mm_tc_v9n_nt_on_cpu, c::MM_TC_V9N_NEEDS);
+                cp.register_program_with_needs(v9::MM_TC_V9N_TN, c::mm_tc_v9n_tn_on_cpu, c::MM_TC_V9N_NEEDS);
+            }
             // P6-268 (C-168 p.5 P5b, cyber-gpu `ea9bfd9`): the GELU' variants of v7 / v8 / v8n (their K loop, `mm_tc_gelu`'s store; aligned only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_fast_gelu::MM_TC_V7_GELU, c::mm_tc_v7_gelu_on_cpu, c::MM_TC_V7_GELU_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_fast_gelu::MM_TC_V8_GELU, c::mm_tc_v8_gelu_on_cpu, c::MM_TC_V8_GELU_NEEDS);

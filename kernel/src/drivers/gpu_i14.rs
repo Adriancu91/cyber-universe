@@ -4713,6 +4713,13 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if super::gpu_tur::MM_TC_V8R_IN_CYCLE.load(ord) {
             v.push(Comp::V8r);
         }
+        // P6-274 (C-168 p.3, cyber-gpu `5439742`, note P3h): the six `mm_tc_v9` programs right after v8r, in the same cycle;
+        // each fits only its own shape (`qkv-513` TB, `qkv-513-dx` none, `qkv-513-dw` TA), the other sets are skipped.
+        if super::gpu_tur::MM_TC_V9_IN_CYCLE.load(ord) {
+            for i in 0..nvidia_ga104::mm_tc_v9::PROGRAMS.len() {
+                v.push(Comp::V9(i as u8));
+            }
+        }
         // P6-212 (C-157 p.2, cyber-gpu `abb4f73`): `mm_tc128_v4` last.
         if super::gpu_tur::MM_TC128_V4_IN_CYCLE.load(ord) {
             v.push(Comp::Tc128V4);
@@ -4962,6 +4969,10 @@ enum Comp {
     /// P6-263 (C-168 p.3 follow-up, P3d): `mm_tc_v8r`, `mm_tc_v8` with B read first in each slice (same work, grid,
     /// `fits`, `SHARED` and bits as v8); only its binary and the QMD registers (120) differ; only aligned products.
     V8r,
+    /// P6-274 (C-168 p.3, cyber-gpu `5439742`, note P3h): one of the six `mm_tc_v9` programs (`mm_tc_v9::PROGRAMS[i]`):
+    /// the transposes fixed in the program, so it runs only on its own shape (`mm_tc_v9::fits`: its TA / TB bits, m % 128,
+    /// n % its block width, k % 32, aligned); each its own binary, registers, block, shared memory and grid.
+    V9(u8),
     /// P6-212: `mm_tc128_v4`, `mm_tc128` with 128-bit reads in advance (168 registers, `mm_tc128`'s block and grid);
     /// only aligned products.
     Tc128V4,
@@ -4982,6 +4993,7 @@ impl Comp {
             Comp::V7 => nvidia_ga104::mm_tc_v7::fits(a),
             Comp::V8 | Comp::V8n => nvidia_ga104::mm_tc_v8::fits(a),
             Comp::V8r => nvidia_ga104::mm_tc_v8r::fits(a),
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::fits(&nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize], a),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::fits(a),
             Comp::Tc128 | Comp::Pf | Comp::Tc => true,
         }
@@ -4997,6 +5009,7 @@ impl Comp {
             Comp::V8 => "mm_tc_v8",
             Comp::V8n => "mm_tc_v8n",
             Comp::V8r => "mm_tc_v8r",
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].name,
             Comp::Tc128V4 => "mm_tc128_v4",
             Comp::Tc => "mm_tc",
         }
@@ -5012,6 +5025,7 @@ impl Comp {
             Comp::V8 => nvidia_ga104::mm_tc_v8::MM_TC_V8,
             Comp::V8n => nvidia_ga104::mm_tc_v8::MM_TC_V8N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::MM_TC_V8R,
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].code,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::MM_TC128_V4,
             Comp::Tc => nvidia_ga104::mm_tc::MM_TC,
         }
@@ -5027,6 +5041,7 @@ impl Comp {
             Comp::V8 => nvidia_ga104::mm_tc_v8::MM_TC_V8_SHA256,
             Comp::V8n => nvidia_ga104::mm_tc_v8::MM_TC_V8N_SHA256,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::MM_TC_V8R_SHA256,
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].sha256,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::MM_TC128_V4_SHA256,
             Comp::Tc => nvidia_ga104::mm_tc::MM_TC_SHA256,
         }
@@ -5042,6 +5057,7 @@ impl Comp {
             Comp::V8 => nvidia_ga104::mm_tc_v8::REGISTERS,
             Comp::V8n => nvidia_ga104::mm_tc_v8::REGISTERS_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::REGISTERS,
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].registers,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::REGISTERS,
             Comp::Tc => nvidia_ga104::mm_tc::REGISTERS,
         }
@@ -5057,6 +5073,7 @@ impl Comp {
             Comp::V8 => nvidia_ga104::mm_tc_v8::BLOCK,
             Comp::V8n => nvidia_ga104::mm_tc_v8::BLOCK_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::BLOCK,
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].block(),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::BLOCK,
             Comp::Tc => nvidia_ga104::mm_tc::BLOCK,
         }
@@ -5072,6 +5089,7 @@ impl Comp {
             Comp::V8 => nvidia_ga104::mm_tc_v8::SHARED,
             Comp::V8n => nvidia_ga104::mm_tc_v8::SHARED_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::SHARED,
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].shared(),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::SHARED,
             Comp::Tc => nvidia_ga104::mm_tc::SHARED,
         }
@@ -5087,6 +5105,7 @@ impl Comp {
             Comp::V8 => nvidia_ga104::mm_tc_v8::grid(a),
             Comp::V8n => nvidia_ga104::mm_tc_v8::grid_n(a),
             Comp::V8r => nvidia_ga104::mm_tc_v8r::grid(a),
+            Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].grid(a),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::grid(a),
             Comp::Tc => a.grid(),
         }
@@ -5101,6 +5120,7 @@ impl Comp {
             Comp::V7 => nvidia_ga104::mm_tc_v7::CBUF_BYTES,
             Comp::V8 | Comp::V8n => nvidia_ga104::mm_tc_v8::CBUF_BYTES,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::CBUF_BYTES,
+            Comp::V9(_) => nvidia_ga104::mm_tc_v9::CBUF_BYTES,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::CBUF_BYTES,
             Comp::Tc => nvidia_ga104::mm_tc::CBUF_BYTES,
         }
@@ -5164,6 +5184,7 @@ impl Comp {
                     "kt mm_tc_v8n@64k qkv median ns",
                     "kt mm_tc qkv median ns (langa mm_tc_v8n@64k)",
                 ],
+                Comp::V9(i) => V9_KT64[i as usize],
                 Comp::V8r => [
                     "kt mm_tc_v8r@64k seturi cu aceiasi biti ca mm_tc",
                     "kt mm_tc_v8r@64k seturi rulate",
@@ -5234,6 +5255,7 @@ impl Comp {
                 "kt mm_tc_v8n qkv median ns",
                 "kt mm_tc qkv median ns (langa mm_tc_v8n)",
             ],
+            Comp::V9(i) => V9_KT[i as usize],
             Comp::V8r => [
                 "kt mm_tc_v8r seturi cu aceiasi biti ca mm_tc",
                 "kt mm_tc_v8r seturi rulate",
@@ -5249,6 +5271,84 @@ impl Comp {
         }
     }
 }
+
+/// P6-274: the journal names of the six `mm_tc_v9` companions (`mm_tc_v9::PROGRAMS` order), plain and at the 64 KiB step.
+const V9_KT: [[&str; 4]; 6] = [
+    [
+        "kt mm_tc_v9_nn seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_nn seturi rulate",
+        "kt mm_tc_v9_nn qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9_nn)",
+    ],
+    [
+        "kt mm_tc_v9_nt seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_nt seturi rulate",
+        "kt mm_tc_v9_nt qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9_nt)",
+    ],
+    [
+        "kt mm_tc_v9_tn seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_tn seturi rulate",
+        "kt mm_tc_v9_tn qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9_tn)",
+    ],
+    [
+        "kt mm_tc_v9n_nn seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_nn seturi rulate",
+        "kt mm_tc_v9n_nn qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9n_nn)",
+    ],
+    [
+        "kt mm_tc_v9n_nt seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_nt seturi rulate",
+        "kt mm_tc_v9n_nt qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9n_nt)",
+    ],
+    [
+        "kt mm_tc_v9n_tn seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_tn seturi rulate",
+        "kt mm_tc_v9n_tn qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9n_tn)",
+    ],
+];
+const V9_KT64: [[&str; 4]; 6] = [
+    [
+        "kt mm_tc_v9_nn@64k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_nn@64k seturi rulate",
+        "kt mm_tc_v9_nn@64k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9_nn@64k)",
+    ],
+    [
+        "kt mm_tc_v9_nt@64k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_nt@64k seturi rulate",
+        "kt mm_tc_v9_nt@64k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9_nt@64k)",
+    ],
+    [
+        "kt mm_tc_v9_tn@64k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_tn@64k seturi rulate",
+        "kt mm_tc_v9_tn@64k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9_tn@64k)",
+    ],
+    [
+        "kt mm_tc_v9n_nn@64k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_nn@64k seturi rulate",
+        "kt mm_tc_v9n_nn@64k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9n_nn@64k)",
+    ],
+    [
+        "kt mm_tc_v9n_nt@64k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_nt@64k seturi rulate",
+        "kt mm_tc_v9n_nt@64k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9n_nt@64k)",
+    ],
+    [
+        "kt mm_tc_v9n_tn@64k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_tn@64k seturi rulate",
+        "kt mm_tc_v9n_tn@64k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9n_tn@64k)",
+    ],
+];
 
 /// P6-197: the companion's program and its VRAM page (the same cbuf at +0, its QMD at +0x800).
 struct Tc128 {
@@ -5346,6 +5446,11 @@ fn tc128_report(p: &str, label: &str, t: &Tc128, r: &[Tc128Set], stopped: Option
     let kt = t.kind.kt(t.step.is_some());
     // P6-210: the sets not launched because the product is not aligned for 128-bit reads.
     for &i in unfit {
+        // P6-274: a `mm_tc_v9` program runs only its own shape (its TA / TB bits, multiples of 128 / its width / 32).
+        if matches!(t.kind, Comp::V9(_)) {
+            lines.push(format!("{}: kronos --gpu: {} set {} ({}): alta forma sau nealiniat (programul are transpunerile fixate; m multiplu de 128, n de latimea blocului, k de 32), sarit", p, n, tp::set(i).map_or("?", |s| s.name), label));
+            continue;
+        }
         lines.push(format!("{}: kronos --gpu: {} set {} ({}): nealiniat (randuri nu multiplu de 4 sau adrese nu multiplu de 16 octeti), sarit", p, n, tp::set(i).map_or("?", |s| s.name), label));
     }
     for x in r {
@@ -5388,9 +5493,18 @@ fn tc128_report(p: &str, label: &str, t: &Tc128, r: &[Tc128Set], stopped: Option
     let verdict = match stopped {
         Some(i) => format!("NU A TERMINAT (la setul {})", i),
         None if same == r.len() && !r.is_empty() => String::from("TRECE"),
+        // P6-274: a `mm_tc_v9` program with no set of its shape (SIMULARE: no small set is a multiple of 128, the big ones
+        // only go up and back) is not a failure: nothing was run.
+        None if r.is_empty() && matches!(t.kind, Comp::V9(_)) => String::from("NERULAT (niciun set de forma lui)"),
         None => String::from("NU TRECE"),
     };
-    let skipped = if unfit.is_empty() { String::new() } else { format!(", {} sarite (nealiniate)", unfit.len()) };
+    let skipped = if unfit.is_empty() {
+        String::new()
+    } else if matches!(t.kind, Comp::V9(_)) {
+        format!(", {} sarite (alta forma sau nealiniate)", unfit.len())
+    } else {
+        format!(", {} sarite (nealiniate)", unfit.len())
+    };
     lines.push(format!("{}: kronos --gpu: proba {}: {}: {} / {} seturi cu aceiasi biti ca mm_tc{}, {}", p, n, verdict, same, r.len(), skipped, speed));
 }
 

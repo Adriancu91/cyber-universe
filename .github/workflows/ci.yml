@@ -47,6 +47,7 @@ jobs:
   # P6-271: with `kronos-gpu-antrenare-513-gelu-inainte` the table gives ~52.6 min out of 29 (still 29 parts).
   # P6-272: with `kronos-gpu-antrenare-513-rezidual-inainte` the table gives ~53.5 min out of 29 (still 29 parts).
   # P6-273: thirty QEMU parts (teste-1..30): with `kronos-gpu-antrenare-513-coada-pf` the table gives ~54.6 min out of 29, ~52.7 out of 30.
+  # P6-274: with `kronos-gpu-mm-tc-v9` the table gives ~53.1 min out of 30 (still 30 parts).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04

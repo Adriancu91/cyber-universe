@@ -435,6 +435,11 @@ pub static MM_TC_V8_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomi
 /// (`test-placa … --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r`; in the test build `gpu mm-tc-sim onv8r`). Off by default.
 pub static MM_TC_V8R_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-274 (C-168 p.3, cyber-gpu `5439742`, note P3h): inside the `mm_tc` probe, the six `mm_tc_v9` programs (the transposes
+/// fixed in each; 128×128 / 128×64) right after `mm_tc_v8r`, each only on the sets of its own shape, compared bit for bit with
+/// `mm_tc` (`test-placa … --mm-tc-v8 --mm-tc-v8r --mm-tc-v9`; in the test build `gpu mm-tc-sim onv9`). Off by default.
+pub static MM_TC_V9_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-212 (C-157 p.2, cyber-gpu `abb4f73`): inside the `mm_tc` probe, `mm_tc128_v4` (`mm_tc128` with 128-bit reads in
 /// advance, 168 registers) on every set it fits (aligned products only), last after `mm_tc_pf` / `mm_tc_v4`, compared bit
 /// for bit with `mm_tc` (`test-placa … --mm-tc … --mm-tc128-v4`; in the test build `gpu mm-tc-sim on128v4`). Off by default.
