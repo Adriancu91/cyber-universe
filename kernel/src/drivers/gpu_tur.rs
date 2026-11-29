@@ -767,6 +767,15 @@ pub static TRAIN_513_TAIL_PF_IN_CYCLE: core::sync::atomic::AtomicBool = core::sy
 /// `gpu pas-v9-sim on`. Off by default. The note: on the board only after the `--mm-tc-v9` probe gave `mm_tc`'s bits.
 pub static TRAIN_513_MM_V9_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-278 (C-168 p.3 P3k, cyber-gpu `d67e181`, note `C-168_P3k_pas-la-100k.md`): with
+/// [`TRAIN_513_FUSED_RES_FWD_IN_CYCLE`], #513's whole fast mixed step goes out at the 100 KiB shared-memory step of GA10x
+/// (`pack_mixed_fast_attn14_ga10x` / `batch_ram::pack_mixed_fast_via_ram_attn14_ga10x` with
+/// `Some(qmd::SM_CONFIG_STEP_100K)`: `MIN = TARGET = MAX = 26` in every QMD, nothing else). With
+/// [`TRAIN_513_MM_V9_IN_CYCLE`] too, `mm_tc_v9n_nn` / `mm_tc_v9n_nt` are loaded (os-521: both faster @100k than v8n / v8r
+/// on their shape; `_tn` slower, address 0). Set only by the cycle (`test-placa … --pas-rezidual-inainte-lipit
+/// [--pas-coada-pf] [--pas-v9] --pas-100k`) and, in the test build, by `gpu pas-100k-sim on`. Off by default.
+pub static TRAIN_513_STEP_100K_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

@@ -1847,6 +1847,24 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pas-coada-pf-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-gelu-lipit ... --pas-coada-pf)\n");
         }
+        Some("pas-100k-sim") => {
+            // P6-278 (cyber-gpu note C-168_P3k): test build only, with `pas-rezidual-inainte-sim on`: the whole fast mixed
+            // step at the 100 KiB shared-memory step (`pack_mixed_fast_attn14_ga10x`; with `pas-v9-sim on`, v9n_nn / _nt).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some("on") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_STEP_100K_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-100k-sim: pornita (SIMULARE: pasul mixt rapid #513 intreg la treapta de 100 KiB, peste --pas-rezidual-inainte-lipit)\n");
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_STEP_100K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-100k-sim: oprita\n");
+                }
+                _ => out!("folosire: gpu pas-100k-sim on|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu pas-100k-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-rezidual-inainte-lipit ... --pas-100k)\n");
+        }
         Some("pas-v9-sim") => {
             // P6-275 (cyber-gpu note C-168_P3i): test build only, with `pas-v8-sim on`: the three `mm_tc_v9n` programs
             // where the wave rule picks `mm_tc_v8n` (`pack_mixed_fast_attn14`).
