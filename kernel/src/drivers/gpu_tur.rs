@@ -798,6 +798,16 @@ pub static TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE: core::sync::atomic::AtomicBool = 
 /// os-521) is loaded too and takes the `_nt` products where the wave rule wins (in #513: the head). `--pas-treapta` only.
 pub static TRAIN_513_TIER_WIDE_NT_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-281 (C-168 p.3 P3n, cyber-gpu `be1c428`, note `C-168_P3n_dw-lat.md`): with [`TRAIN_513_TIER_WIDE_NT_IN_CYCLE`],
+/// dW goes on `mm_tc_v9n_tn` in #513's fast mixed step (os-523 short dW row: v9n_tn @100k beats v8n @64k). Set only by
+/// the cycle (`test-placa … --pas-treapta --pas-dw-v9` or `… --pas-dw-lat`) and, in the test build, by
+/// `gpu pas-dw-sim v9|lat`. Off by default.
+pub static TRAIN_513_DW_V9_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-281: with [`TRAIN_513_DW_V9_IN_CYCLE`], also the wide `mm_tc_v9_tn` where `v9_wide_tn_wins` (in #513: the
+/// head's dW), `V9TierWide { wide_tn: true }`. `--pas-dw-lat` only.
+pub static TRAIN_513_DW_WIDE_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

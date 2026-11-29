@@ -157,7 +157,7 @@ pub fn target(command: &str) -> Result<(String, String), &'static str> {
 
 /// Every `test-placa` option in the one order the line must keep (each at most once); the I9 text carries them as
 /// suffixes in this order. P6-236: shared with `board_refusal_hint`.
-const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_TIER_NARROW, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE];
+const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_TIER_NARROW, TRAIN_513_DW_V9, TRAIN_513_DW_WIDE, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE];
 
 /// P6-96: `test-placa [--i9 …]` of the automatic list -> the I9.
 pub fn board_command(command: &str) -> Option<Result<String, &'static str>> {
@@ -547,6 +547,11 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         if (all[at] == TRAIN_513_TIER || all[at] == TRAIN_513_TIER_NARROW)
             && !out.ends_with(&format!("{}{}", TRAIN_513_MM_V9, TRAIN_513_STEP_100K))
         {
+            return Some(Err(FORM));
+        }
+        // P6-281 (note C-168_P3n): dW on v9 only right after `--pas-treapta` (the wide head); one of `--pas-dw-v9` /
+        // `--pas-dw-lat` (with the wide `mm_tc_v9_tn` on the head's dW).
+        if (all[at] == TRAIN_513_DW_V9 || all[at] == TRAIN_513_DW_WIDE) && !out.ends_with(TRAIN_513_TIER) {
             return Some(Err(FORM));
         }
         // P6-196: #513's products on the variant the os-416 race picked only right after `--mm-placi` or
@@ -1508,6 +1513,15 @@ pub const TRAIN_513_TIER: &str = " --pas-treapta";
 /// P6-280: the same with `wide_nt: false` (no wide head): `test-placa … --pas-v9 --pas-100k --pas-treapta-ingust`, last.
 pub const TRAIN_513_TIER_NARROW: &str = " --pas-treapta-ingust";
 
+/// P6-281 (C-168 p.3 P3n, cyber-gpu `be1c428`, note C-168_P3n): suffix of the I9 text when, over `--pas-treapta`, dW
+/// goes on `mm_tc_v9n_tn` in #513's fast mixed step (os-523 short dW row: v9n_tn @100k 1.442 ms vs v8n @64k 1.464 ms):
+/// `test-placa … --pas-v9 --pas-100k --pas-treapta --pas-dw-v9`, last.
+pub const TRAIN_513_DW_V9: &str = " --pas-dw-v9";
+
+/// P6-281: the same plus the wide `mm_tc_v9_tn` where the wave rule wins (the head's dW; `V9TierWide { wide_tn: true }`):
+/// `test-placa … --pas-v9 --pas-100k --pas-treapta --pas-dw-lat`, last.
+pub const TRAIN_513_DW_WIDE: &str = " --pas-dw-lat";
+
 /// P6-190 (C-165, cyber-gpu `a98298e`, note C-165_cursa-mm): suffix of the I9 text when, after #513's steps, the night
 /// race of `mm_train_tile`'s variants runs on every `mm_train` shape of the step:
 /// `test-placa … --antrenare-513 --placi3 --mm-placi [--colsum-impartit] --cursa-mm`, last.
@@ -1626,6 +1640,14 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         None => (i9, false),
     };
     let (i9, train_513_mm_choice) = match i9.strip_suffix(TRAIN_513_MM_CHOICE) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, train_513_dw_wide) = match i9.strip_suffix(TRAIN_513_DW_WIDE) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, train_513_dw_v9) = match i9.strip_suffix(TRAIN_513_DW_V9) {
         Some(x) => (x, true),
         None => (i9, false),
     };
@@ -2211,6 +2233,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     // P6-280: the step per launch only over `--pas-v9 --pas-100k` (the form checks it).
     crate::drivers::gpu_tur::TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_fused_back && train_513_fused_gelu_fast && train_513_fused_res_fwd && train_513_step_100k && train_513_mm_v9 && (train_513_tier || train_513_tier_narrow), core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_TIER_WIDE_NT_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_fused_back && train_513_fused_gelu_fast && train_513_fused_res_fwd && train_513_step_100k && train_513_mm_v9 && train_513_tier, core::sync::atomic::Ordering::SeqCst);
+    // P6-281: dW on v9 only over `--pas-treapta` (the form checks it).
+    crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_fused_back && train_513_fused_gelu_fast && train_513_fused_res_fwd && train_513_step_100k && train_513_mm_v9 && train_513_tier && (train_513_dw_v9 || train_513_dw_wide), core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_DW_WIDE_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_fused_back && train_513_fused_gelu_fast && train_513_fused_res_fwd && train_513_step_100k && train_513_mm_v9 && train_513_tier && train_513_dw_wide, core::sync::atomic::Ordering::SeqCst);
     // P6-269: `mm_tc_v8r` in the step only with `--pas-v8`.
     crate::drivers::gpu_tur::TRAIN_513_MM_V8R_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_mm_v8r, core::sync::atomic::Ordering::SeqCst);
     // P6-190: the night race only when the list asked for it, last, after `--mm-placi`.
@@ -2362,6 +2387,13 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         }
         if train_513_fused_gelu_fwd {
             text.push_str("\n(GELU inainte lipit in coada lui fc in pasul mixt rapid #513, cerut de lista (--pas-gelu-inainte-lipit; C-168 p.5 P5c, PREDARE Cyber-GPU 835e36b, nota C-168_P5c): Plan::with_fused_gelu_fwd peste --pas-gelu-lipit, fc scrie si act = GELU(u) pe varianta geluf a programului pe care l-ar alege oricum (pack_mixed_fast_attn12, cu --lot-prin-ram batch_ram::pack_mixed_fast_via_ram_attn12), SHA-256 verificate; nou pentru placa: trei programe (mm_tc_v7_geluf, mm_tc_v8_geluf, mm_tc_v8n_geluf), doar pe produse aliniate, nicio scriere in registre; Cyber-GPU asteapta (scris inainte): L5 12 lansari mai putin pe pas (455 -> 443), gelu_tr 12 -> 0, lot 6 12 x mm_tc_v8n_geluf, lot 2 12 x mm_tc_v8_geluf, restul alegerilor neschimbat; L7 oracolul lot 2 ACELEASI NUMERE; L6 castig 0,6-1,1 ms pe pas la lot 6 (DEDUS; sub 0,4 ms = RATAT))");
+        }
+        if train_513_dw_v9 || train_513_dw_wide {
+            text.push_str(if train_513_dw_wide {
+                "\n(dW pe mm_tc_v9 in pasul mixt rapid #513, cu dW-ul capului lat, cerut de lista (--pas-dw-lat; C-168 p.3 P3n, PREDARE Cyber-GPU be1c428, nota C-168_P3n): pack_mixed_fast_attn14_tiered_wide (cu --lot-prin-ram batch_ram::pack_mixed_fast_via_ram_attn14_tiered_wide), V9TierWide { step: PerLaunch, wide_nt: true, wide_tn: true }: dW-urile pe care regula le da lui mm_tc_v8n merg pe mm_tc_v9n_tn, iar dW-ul capului pe mm_tc_v9_tn lat (128 x 128) unde regula valurilor castiga; randul scurt dW os-523: v9n_tn @100k 1,442 ms fata de v8n @64k 1,464, v9_tn @100k 1,371; nou pentru placa: nimic (aceleasi binare ca probele os-517 / os-521 / os-523); Cyber-GPU (scris inainte): T5 lot 6 -0,2...-0,6 ms fata de capul dW ingust)"
+            } else {
+                "\n(dW pe mm_tc_v9n_tn in pasul mixt rapid #513, fara dW lat, cerut de lista (--pas-dw-v9; C-168 p.3 P3n, PREDARE Cyber-GPU be1c428, nota C-168_P3n): pack_mixed_fast_attn14_tiered_wide, V9TierWide { step: PerLaunch, wide_nt: true, wide_tn: false }: dW-urile pe care regula le da lui mm_tc_v8n merg pe mm_tc_v9n_tn la 100 KiB; randul scurt dW os-523: v9n_tn @100k 1,442 ms fata de v8n @64k 1,464; nou pentru placa: nimic)"
+            });
         }
         if train_513_tier || train_513_tier_narrow {
             text.push_str(if train_513_tier {
@@ -2650,6 +2682,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_STEP_100K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_TIER_WIDE_NT_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_DW_WIDE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::BOARD_SYNTH_BATCHES_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_MM_MODEL_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_FUSED_TILE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -3376,6 +3410,15 @@ pub fn self_test() {
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-inainte-lipit").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-v8r --pas-gelu-inainte-lipit").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-gelu-inainte-lipit --pas-v8r").is_some_and(|r| r.is_err()));
+    // P6-281: `--pas-dw-v9` / `--pas-dw-lat` (one) right after `--pas-treapta`, last.
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-dw-lat").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-treapta --pas-dw-lat"))));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-dw-v9").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-treapta --pas-dw-v9"))));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-dw-lat --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-dw-v9 --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta-ingust --pas-dw-lat").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-dw-v9").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-dw-v9 --pas-dw-lat").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-dw-lat --pas-dw-v9").is_some_and(|r| r.is_err()));
     // P6-280: `--pas-treapta` / `--pas-treapta-ingust` (one) right after `--pas-v9 --pas-100k`, last.
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-v9 --pas-100k --pas-treapta"))));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta-ingust").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-v9 --pas-100k --pas-treapta-ingust"))));

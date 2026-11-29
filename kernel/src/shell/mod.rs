@@ -1892,6 +1892,26 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pas-treapta-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-v9 --pas-100k --pas-treapta)\n");
         }
+        Some("pas-dw-sim") => {
+            // P6-281 (cyber-gpu note C-168_P3n): test build only, with `pas-treapta-sim lat`: dW on `mm_tc_v9n_tn`;
+            // `lat` also the wide `mm_tc_v9_tn` on the head's dW (`V9TierWide { wide_tn: true }`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(w @ ("v9" | "lat")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_DW_WIDE_IN_CYCLE.store(w == "lat", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-dw-sim: pornita {} (SIMULARE: dW pe mm_tc_v9n_tn, peste --pas-treapta)\n", if w == "lat" { "cu dW-ul capului lat" } else { "fara dW lat" });
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_DW_WIDE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-dw-sim: oprita\n");
+                }
+                _ => out!("folosire: gpu pas-dw-sim v9|lat|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat)\n");
+        }
         Some("pas-100k-sim") => {
             // P6-278 (cyber-gpu note C-168_P3k): test build only, with `pas-rezidual-inainte-sim on`: the whole fast mixed
             // step at the 100 KiB shared-memory step (`pack_mixed_fast_attn14_ga10x`; with `pas-v9-sim on`, v9n_nn / _nt).
