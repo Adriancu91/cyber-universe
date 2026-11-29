@@ -1015,6 +1015,20 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_ONLY_64K_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: pornita cu mm_tc_v6, mm_tc_v7, mm_tc_v8, mm_tc_v8n, mm_tc_v8r si cele sase mm_tc_v9 doar la treapta 64 KiB si seturile inapoi qkv-513-dx / -dw (SIMULARE: dupa texte, mm_tc simplu + @64k, companionii doar @64k pe seturile lor, comparati bit cu bit; qkv-513, qkv-513-dx si qkv-513-dw doar urcate si recitite)\n");
                 }
+                // P6-277: `onv9100k` = `onv9` plus v8n / v8r / v9 at the 100 KiB step (the P3j board row).
+                Some("onv9100k") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_V6_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_V7_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_V8_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_V8R_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_V9_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_64K_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_DXDW_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_ONLY_64K_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu mm-tc-sim: pornita cu mm_tc_v6, mm_tc_v7, mm_tc_v8, mm_tc_v8n, mm_tc_v8r si cele sase mm_tc_v9 doar la treapta 64 KiB, plus v8n, v8r si v9 la treapta 100 KiB, si seturile inapoi qkv-513-dx / -dw (SIMULARE: dupa texte, mm_tc simplu + @64k, companionii @64k si @100k pe seturile lor, comparati bit cu bit; qkv-513, qkv-513-dx si qkv-513-dw doar urcate si recitite)\n");
+                }
                 Some("onv8r64") if args.len() == 2 => {
                     crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_V6_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
@@ -1075,9 +1089,10 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_64K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_DXDW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_ONLY_64K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|on128v4|on64k|off\n"),
+                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|onv9100k|on128v4|on64k|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu mm-tc-sim: exista doar in build-ul de test (pe stick proba mm_tc o porneste doar ciclul, test-placa --mm-tc)\n");

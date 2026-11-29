@@ -49,6 +49,7 @@ jobs:
   # P6-273: thirty QEMU parts (teste-1..30): with `kronos-gpu-antrenare-513-coada-pf` the table gives ~54.6 min out of 29, ~52.7 out of 30.
   # P6-274: with `kronos-gpu-mm-tc-v9` the table gives ~53.1 min out of 30 (still 30 parts).
   # P6-275: thirty-one QEMU parts (teste-1..31): with `kronos-gpu-antrenare-513-v9` the table gives ~54.1 min out of 30, ~52.4 out of 31.
+  # P6-277: with `kronos-gpu-mm-tc-100k` the table gives ~52.9 min out of 31 (still 31 parts).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04

@@ -4741,11 +4741,23 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 comps.len()
             ));
         }
+        // P6-277 (C-168 p.3, cyber-gpu `b1dba96`, note P3j): v8n, v8r and the six v9 once more at the 100 KiB step, right after
+        // their 64 KiB run (same board, same heat); the only new value for the board is 26 in the QMD's SM_CONFIG fields.
+        let at100k = super::gpu_tur::MM_TC_100K_IN_CYCLE.load(ord);
+        if at100k {
+            lines.push(format!(
+                "{}: kronos --gpu: proba mm_tc: v8n, v8r si mm_tc_v9 si la treapta 100 KiB (--mm-tc-100k, nota Cyber-GPU P3j): QMD cu MIN = TARGET = MAX = 26, restul neschimbat; asteptat Z4 aceiasi biti, Z5 v9n -10...-25 % fata de @64k",
+                p
+            ));
+        }
         for c in comps {
             if !only_64k {
                 v.push((c, None));
             }
             v.push((c, Some(STEP_64K)));
+            if at100k && c.at_100k() {
+                v.push((c, Some(STEP_100K)));
+            }
         }
         v
     } else {
@@ -4983,7 +4995,14 @@ enum Comp {
 /// P6-214: the shared-memory step of `--mm-tc-64k` (two 24 KiB blocks per unit instead of one at 32 KiB).
 const STEP_64K: u32 = 64 << 10;
 
+/// P6-277: the shared-memory step of `--mm-tc-100k` (QMD units 26, `qmd::to_bytes_with_sm_config_ga10x`).
+const STEP_100K: u32 = nvidia_ga104::qmd::SM_CONFIG_STEP_100K;
+
 impl Comp {
+    /// P6-277 (note P3j): the programs run again at the 100 KiB step — v8n, v8r and the six `mm_tc_v9`.
+    fn at_100k(self) -> bool {
+        matches!(self, Comp::V8n | Comp::V8r | Comp::V9(_))
+    }
     /// P6-210: `mm_tc_v4` only on aligned products (a misaligned 128-bit read would be a memory fault on the board).
     fn fits(self, a: &nvidia_ga104::mm_tc::Args) -> bool {
         match self {
@@ -5127,8 +5146,32 @@ impl Comp {
     }
     /// The journal names (`kt …`): same sets, sets run, qkv median, `mm_tc`'s qkv median beside it.
     /// P6-214: `at64` = the run at the 64 KiB step (its own names).
-    fn kt(self, at64: bool) -> [&'static str; 4] {
-        if at64 {
+    fn kt(self, step: Option<u32>) -> [&'static str; 4] {
+        // P6-277: the run at the 100 KiB step (its own names; only v8n, v8r and v9 run there).
+        if step == Some(STEP_100K) {
+            return match self {
+                Comp::V8n => [
+                    "kt mm_tc_v8n@100k seturi cu aceiasi biti ca mm_tc",
+                    "kt mm_tc_v8n@100k seturi rulate",
+                    "kt mm_tc_v8n@100k qkv median ns",
+                    "kt mm_tc qkv median ns (langa mm_tc_v8n@100k)",
+                ],
+                Comp::V8r => [
+                    "kt mm_tc_v8r@100k seturi cu aceiasi biti ca mm_tc",
+                    "kt mm_tc_v8r@100k seturi rulate",
+                    "kt mm_tc_v8r@100k qkv median ns",
+                    "kt mm_tc qkv median ns (langa mm_tc_v8r@100k)",
+                ],
+                Comp::V9(i) => V9_KT100[i as usize],
+                _ => [
+                    "kt mm_tc?@100k seturi cu aceiasi biti ca mm_tc",
+                    "kt mm_tc?@100k seturi rulate",
+                    "kt mm_tc?@100k qkv median ns",
+                    "kt mm_tc qkv median ns (langa mm_tc?@100k)",
+                ],
+            };
+        }
+        if step.is_some() {
             return match self {
                 Comp::Tc => [
                     "kt mm_tc@64k seturi cu aceiasi biti ca mm_tc",
@@ -5349,6 +5392,56 @@ const V9_KT64: [[&str; 4]; 6] = [
         "kt mm_tc dw median ns (langa mm_tc_v9n_tn@64k)",
     ],
 ];
+/// P6-277: the six `mm_tc_v9` at the 100 KiB step.
+const V9_KT100: [[&str; 4]; 6] = [
+    [
+        "kt mm_tc_v9_nn@100k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_nn@100k seturi rulate",
+        "kt mm_tc_v9_nn@100k dx median ns",
+        "kt mm_tc dx median ns (langa mm_tc_v9_nn@100k)",
+    ],
+    [
+        "kt mm_tc_v9_nt@100k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_nt@100k seturi rulate",
+        "kt mm_tc_v9_nt@100k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9_nt@100k)",
+    ],
+    [
+        "kt mm_tc_v9_tn@100k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9_tn@100k seturi rulate",
+        "kt mm_tc_v9_tn@100k dw median ns",
+        "kt mm_tc dw median ns (langa mm_tc_v9_tn@100k)",
+    ],
+    [
+        "kt mm_tc_v9n_nn@100k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_nn@100k seturi rulate",
+        "kt mm_tc_v9n_nn@100k dx median ns",
+        "kt mm_tc dx median ns (langa mm_tc_v9n_nn@100k)",
+    ],
+    [
+        "kt mm_tc_v9n_nt@100k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_nt@100k seturi rulate",
+        "kt mm_tc_v9n_nt@100k qkv median ns",
+        "kt mm_tc qkv median ns (langa mm_tc_v9n_nt@100k)",
+    ],
+    [
+        "kt mm_tc_v9n_tn@100k seturi cu aceiasi biti ca mm_tc",
+        "kt mm_tc_v9n_tn@100k seturi rulate",
+        "kt mm_tc_v9n_tn@100k dw median ns",
+        "kt mm_tc dw median ns (langa mm_tc_v9n_tn@100k)",
+    ],
+];
+
+/// P6-277: the `kt` names of the dX / dW medians of v8n / v8r at the 64 KiB and 100 KiB steps (`None` for the rest).
+fn dxdw_kt(kind: Comp, step: Option<u32>) -> Option<[&'static str; 2]> {
+    match (kind, step) {
+        (Comp::V8n, Some(STEP_64K)) => Some(["kt mm_tc_v8n@64k dx median ns", "kt mm_tc_v8n@64k dw median ns"]),
+        (Comp::V8r, Some(STEP_64K)) => Some(["kt mm_tc_v8r@64k dx median ns", "kt mm_tc_v8r@64k dw median ns"]),
+        (Comp::V8n, Some(STEP_100K)) => Some(["kt mm_tc_v8n@100k dx median ns", "kt mm_tc_v8n@100k dw median ns"]),
+        (Comp::V8r, Some(STEP_100K)) => Some(["kt mm_tc_v8r@100k dx median ns", "kt mm_tc_v8r@100k dw median ns"]),
+        _ => None,
+    }
+}
 
 /// P6-197: the companion's program and its VRAM page (the same cbuf at +0, its QMD at +0x800).
 struct Tc128 {
@@ -5432,6 +5525,8 @@ fn tc128_launch_bytes(
     };
     // P6-214: the 64 KiB step when asked (the same QMD fields as `--treapta-pas`, on the board since os-431).
     let q = match t.step {
+        // P6-277: the 100 KiB step through the GA10x encoder (26 in MIN / TARGET / MAX; 8–64 KiB give the same bytes).
+        Some(STEP_100K) => q.to_bytes_with_sm_config_ga10x(&k.shared(), STEP_100K)?,
         Some(b) => q.to_bytes_with_sm_config(&k.shared(), b)?,
         None => q.to_bytes_with_shared(&k.shared())?,
     };
@@ -5443,7 +5538,7 @@ fn tc128_launch_bytes(
 fn tc128_report(p: &str, label: &str, t: &Tc128, r: &[Tc128Set], stopped: Option<usize>, unfit: &[usize], journal: &mut Journal, lines: &mut Vec<String>) {
     use nvidia_ga104::mm_tc_probe as tp;
     let n = t.name();
-    let kt = t.kind.kt(t.step.is_some());
+    let kt = t.kind.kt(t.step);
     // P6-210: the sets not launched because the product is not aligned for 128-bit reads.
     for &i in unfit {
         // P6-274: a `mm_tc_v9` program runs only its own shape (its TA / TB bits, multiples of 128 / its width / 32).
@@ -5497,6 +5592,14 @@ fn tc128_report(p: &str, label: &str, t: &Tc128, r: &[Tc128Set], stopped: Option
         }
         _ => format!("{} fara timp (omis sau SIMULARE)", speed_name),
     };
+    // P6-277 (note P3j): v8n / v8r @64k and @100k also give their dX / dW times in `kt` (the martors of Z5 / Z6).
+    if let Some(names) = dxdw_kt(t.kind, t.step) {
+        for (set, what) in [tp::QKV_DX_SET, tp::QKV_DW_SET].into_iter().zip(names) {
+            if let Some(b) = r.iter().find(|x| x.set == set).and_then(|x| x.new.median_ns()) {
+                journal.push(Event::Value { what, value: b.min(u32::MAX as u64) as u32 });
+            }
+        }
+    }
     let verdict = match stopped {
         Some(i) => format!("NU A TERMINAT (la setul {})", i),
         None if same == r.len() && !r.is_empty() => String::from("TRECE"),

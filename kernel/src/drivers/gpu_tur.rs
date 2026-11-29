@@ -463,6 +463,11 @@ pub static MM_TC_DXDW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::ato
 /// --mm-tc-doar-64k`) and, in the test build, by `gpu mm-tc-sim onv8r64`. Off by default.
 pub static MM_TC_ONLY_64K_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-277 (C-168 p.3, cyber-gpu `b1dba96`, note P3j): with [`MM_TC_64K_IN_CYCLE`] and the `mm_tc_v9` companions, v8n, v8r
+/// and the six `mm_tc_v9` programs run once more at the 100 KiB shared-memory step (QMD MIN = TARGET = MAX = 26), right
+/// after their 64 KiB run, in the same cycle. Off by default.
+pub static MM_TC_100K_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-141 (C-161 point 4, cyber-gpu `44a4d16`): the tiled training attention probe (`attn_fwd_tile` → `attn_back_tile0`
 /// → `attn_back_tile` on 5 small sets + `atentie-513-b4` for the time), after `kronos --gpu`'s texts (and after the other
 /// probes when asked). Set only by the cycle when the list asks for it (`test-placa … --atentie-placi`) and, in the test
