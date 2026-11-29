@@ -468,6 +468,16 @@ pub static MM_TC_ONLY_64K_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync:
 /// after their 64 KiB run, in the same cycle. Off by default.
 pub static MM_TC_100K_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-279 (C-168 p.3, cyber-gpu `0665360`, `docs/C-168_OS521_100K.md` §3.2): the short dW row — among the big sets only
+/// `qkv-513-dw`, among the companions only v8n, v8r, `mm_tc_v9_tn`, `mm_tc_v9n_tn`. Set only by the cycle
+/// (`test-placa … --mm-tc-dxdw --mm-tc-doar-64k --mm-tc-doar-dw`) and, in the test build, by `gpu mm-tc-sim doardw`. Off by default.
+pub static MM_TC_ONLY_DW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-279 (C-168 p.3, cyber-gpu `0665360`, note P3l): the three diagnostic programs and their martor `mm_tc_v9n_nt` on
+/// qkv-513 with the tiled operands, after the probe's sets, at 64 KiB (and 100 KiB with [`MM_TC_100K_IN_CYCLE`]). Set only by
+/// the cycle (`test-placa … --mm-tc --mm-tc-diag --mm-tc-64k`) and, in the test build, by `gpu mm-tc-sim diag`. Off by default.
+pub static MM_TC_DIAG_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-141 (C-161 point 4, cyber-gpu `44a4d16`): the tiled training attention probe (`attn_fwd_tile` → `attn_back_tile0`
 /// → `attn_back_tile` on 5 small sets + `atentie-513-b4` for the time), after `kronos --gpu`'s texts (and after the other
 /// probes when asked). Set only by the cycle when the list asks for it (`test-placa … --atentie-placi`) and, in the test

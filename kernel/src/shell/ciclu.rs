@@ -157,7 +157,7 @@ pub fn target(command: &str) -> Result<(String, String), &'static str> {
 
 /// Every `test-placa` option in the one order the line must keep (each at most once); the I9 text carries them as
 /// suffixes in this order. P6-236: shared with `board_refusal_hint`.
-const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_64K, MM_TC_100K, MM_TC_DXDW, MM_TC_ONLY_64K, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE];
+const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE];
 
 /// P6-96: `test-placa [--i9 …]` of the automatic list -> the I9.
 pub fn board_command(command: &str) -> Option<Result<String, &'static str>> {
@@ -177,7 +177,7 @@ pub const VITEZA_1800_SCOPE: &str = "`--viteza-1800` doar intr-un rand cu `--mm-
 
 /// The one order of the options (every rule except the scope of `--viteza-1800`, see [`board_command`]).
 fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
-    const FORM: &str = "forma corecta: `test-placa` sau `test-placa --i9 c135` (c125, c133, c135, os302), plus optional `--flr-proba`, `--tablou` sau `--tablou-viteza`, `--viteza-1800`, `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi` sau `--ln-32`, apoi `--k651`, apoi `--argmax-placa` sau `--argmax-fara-copie`, apoi `--dieta2`, apoi `--lot`, apoi `--token32` (urmat optional de `--token32-v2`, iar dupa el optional `--token32-v2c` sau `--token32-v3`), apoi `--p8` (urmat optional de `--p8-s8`), apoi `--bariera`, apoi `--bariera-larga`, apoi `--colsum`, apoi `--pas-aur`, apoi `--mm-tc` (urmat optional de `--mm-tc128`), apoi `--atentie-placi`, apoi `--atentie2`, apoi `--atentie3`, apoi `--atentie4`, apoi `--atentie-tc`, apoi `--atentie-tc16-v4`, apoi `--atentie-tc0`, apoi `--atentie-tc0-v4`, apoi `--atentie-tc-64k`, apoi `--atentie-fwd-tc`, apoi `--ram-vram`, apoi `--adam-ram`, apoi `--antrenare-mini` la sfarsit, optional urmat de `--mixt` sau `--vram` (iar dupa `--vram` optional `--pas-lipit`, `--antrenare-513` sau `--lot-ram`; dupa `--antrenare-513` optional `--placi3`, dupa el optional `--mm-placi`, dupa el optional `--lipit-placi` (ultimul) sau `--colsum-impartit`, la sfarsit optional `--mixt-513` (ultimul), `--mm-alegere` (ultimul, urmat optional de `--treapta-pas`) sau `--cursa-mm` dupa `--mm-placi` sau `--colsum-impartit`, `--cursa-mm` urmat optional de `--proba-64k8` sau `--ocupare`) (in aceasta ordine; `--mixt` sau `--vram` doar imediat dupa `--antrenare-mini`, nu amandoua; `--pas-lipit`, `--antrenare-513` sau `--lot-ram` doar imediat dupa `--vram`; `--adam-ram` doar imediat dupa `--ram-vram`; `--atentie2` doar dupa `--atentie-placi`, `--atentie3` doar dupa `--atentie2`, `--atentie4` doar dupa `--atentie3`, `--atentie-tc` doar dupa `--atentie3` sau `--atentie4`, `--atentie-tc16-v4` doar imediat dupa `--atentie-tc`, `--atentie-tc0` doar imediat dupa `--atentie-tc` sau `--atentie-tc16-v4`, `--atentie-tc0-v4` doar imediat dupa `--atentie-tc0`, `--atentie-tc-64k` doar imediat dupa `--atentie-tc`, `--atentie-tc16-v4`, `--atentie-tc0` sau `--atentie-tc0-v4`, `--atentie-fwd-tc` doar intr-un rand cu `--atentie3`; `--atentie-v4` doar imediat dupa `--atentie-tc16`, ultimul; `--atentie-ds` doar imediat dupa `--atentie-tc16` sau `--atentie-v4`, ultimul; `--pas-v5` doar imediat dupa `--atentie-tc16`, `--atentie-v4` sau `--atentie-ds`, ultimul; `--pas-v6` doar imediat dupa `--pas-v5`, ultimul; `--pas-v7` doar imediat dupa `--pas-v6`, ultimul; `--pas-v8` doar imediat dupa `--pas-v7`, ultimul; `--pas-v8-garda` doar imediat dupa `--pas-v8`, ultimul; `--pas-atentie-fwd-tc` doar imediat dupa `--pas-v8` sau `--pas-v8-garda`, ultimul; `--pas-rezidual-lipit` doar imediat dupa `--pas-v8`, `--pas-v8-garda` sau `--pas-atentie-fwd-tc`, ultimul; `--pas-gelu-lipit` doar imediat dupa `--pas-rezidual-lipit`, ultimul; `--pas-v8r` doar imediat dupa `--pas-v8`, `--pas-v8-garda`, `--pas-atentie-fwd-tc`, `--pas-rezidual-lipit` sau `--pas-gelu-lipit`, ultimul; `--pas-gelu-inainte-lipit` doar imediat dupa `--pas-gelu-lipit` sau dupa `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-rezidual-inainte-lipit` doar imediat dupa `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-coada-pf` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-v9` doar imediat dupa `--pas-rezidual-inainte-lipit` sau dupa `--pas-rezidual-inainte-lipit --pas-coada-pf`, ultimul; `--pas-100k` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-coada-pf` sau `--pas-v9` (peste `--pas-rezidual-inainte-lipit`), ultimul; `--mm-tc-100k` doar imediat dupa `--mm-tc-64k` si doar cu `--mm-tc-v9`; `--mm-tc-dxdw` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`; `--mm-tc-doar-64k` doar imediat dupa `--mm-tc-64k`, `--mm-tc-100k` sau `--mm-tc-dxdw`; `--mm-tc-v6` doar imediat dupa `--mm-tc` sau `--mm-tc-v5`; doar una din `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi`, `--ln-32`; `--k651` nu merge cu `--lipit` sau `--simplu`; `--argmax-fara-copie` nu merge cu `--lipit`, `--ln-nou`, `--sferturi` sau `--ln-32`; `--lot` doar cu `--argmax-fara-copie` si lista implicita lipita-ln-32, fara alta alegere de lista)";
+    const FORM: &str = "forma corecta: `test-placa` sau `test-placa --i9 c135` (c125, c133, c135, os302), plus optional `--flr-proba`, `--tablou` sau `--tablou-viteza`, `--viteza-1800`, `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi` sau `--ln-32`, apoi `--k651`, apoi `--argmax-placa` sau `--argmax-fara-copie`, apoi `--dieta2`, apoi `--lot`, apoi `--token32` (urmat optional de `--token32-v2`, iar dupa el optional `--token32-v2c` sau `--token32-v3`), apoi `--p8` (urmat optional de `--p8-s8`), apoi `--bariera`, apoi `--bariera-larga`, apoi `--colsum`, apoi `--pas-aur`, apoi `--mm-tc` (urmat optional de `--mm-tc128`), apoi `--atentie-placi`, apoi `--atentie2`, apoi `--atentie3`, apoi `--atentie4`, apoi `--atentie-tc`, apoi `--atentie-tc16-v4`, apoi `--atentie-tc0`, apoi `--atentie-tc0-v4`, apoi `--atentie-tc-64k`, apoi `--atentie-fwd-tc`, apoi `--ram-vram`, apoi `--adam-ram`, apoi `--antrenare-mini` la sfarsit, optional urmat de `--mixt` sau `--vram` (iar dupa `--vram` optional `--pas-lipit`, `--antrenare-513` sau `--lot-ram`; dupa `--antrenare-513` optional `--placi3`, dupa el optional `--mm-placi`, dupa el optional `--lipit-placi` (ultimul) sau `--colsum-impartit`, la sfarsit optional `--mixt-513` (ultimul), `--mm-alegere` (ultimul, urmat optional de `--treapta-pas`) sau `--cursa-mm` dupa `--mm-placi` sau `--colsum-impartit`, `--cursa-mm` urmat optional de `--proba-64k8` sau `--ocupare`) (in aceasta ordine; `--mixt` sau `--vram` doar imediat dupa `--antrenare-mini`, nu amandoua; `--pas-lipit`, `--antrenare-513` sau `--lot-ram` doar imediat dupa `--vram`; `--adam-ram` doar imediat dupa `--ram-vram`; `--atentie2` doar dupa `--atentie-placi`, `--atentie3` doar dupa `--atentie2`, `--atentie4` doar dupa `--atentie3`, `--atentie-tc` doar dupa `--atentie3` sau `--atentie4`, `--atentie-tc16-v4` doar imediat dupa `--atentie-tc`, `--atentie-tc0` doar imediat dupa `--atentie-tc` sau `--atentie-tc16-v4`, `--atentie-tc0-v4` doar imediat dupa `--atentie-tc0`, `--atentie-tc-64k` doar imediat dupa `--atentie-tc`, `--atentie-tc16-v4`, `--atentie-tc0` sau `--atentie-tc0-v4`, `--atentie-fwd-tc` doar intr-un rand cu `--atentie3`; `--atentie-v4` doar imediat dupa `--atentie-tc16`, ultimul; `--atentie-ds` doar imediat dupa `--atentie-tc16` sau `--atentie-v4`, ultimul; `--pas-v5` doar imediat dupa `--atentie-tc16`, `--atentie-v4` sau `--atentie-ds`, ultimul; `--pas-v6` doar imediat dupa `--pas-v5`, ultimul; `--pas-v7` doar imediat dupa `--pas-v6`, ultimul; `--pas-v8` doar imediat dupa `--pas-v7`, ultimul; `--pas-v8-garda` doar imediat dupa `--pas-v8`, ultimul; `--pas-atentie-fwd-tc` doar imediat dupa `--pas-v8` sau `--pas-v8-garda`, ultimul; `--pas-rezidual-lipit` doar imediat dupa `--pas-v8`, `--pas-v8-garda` sau `--pas-atentie-fwd-tc`, ultimul; `--pas-gelu-lipit` doar imediat dupa `--pas-rezidual-lipit`, ultimul; `--pas-v8r` doar imediat dupa `--pas-v8`, `--pas-v8-garda`, `--pas-atentie-fwd-tc`, `--pas-rezidual-lipit` sau `--pas-gelu-lipit`, ultimul; `--pas-gelu-inainte-lipit` doar imediat dupa `--pas-gelu-lipit` sau dupa `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-rezidual-inainte-lipit` doar imediat dupa `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-coada-pf` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-v9` doar imediat dupa `--pas-rezidual-inainte-lipit` sau dupa `--pas-rezidual-inainte-lipit --pas-coada-pf`, ultimul; `--pas-100k` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-coada-pf` sau `--pas-v9` (peste `--pas-rezidual-inainte-lipit`), ultimul; `--mm-tc-diag` doar intr-un rand cu `--mm-tc` si cu `--mm-tc-64k` imediat dupa el; `--mm-tc-100k` doar imediat dupa `--mm-tc-64k` si doar cu `--mm-tc-v9` sau `--mm-tc-diag`; `--mm-tc-dxdw` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`; `--mm-tc-doar-64k` doar imediat dupa `--mm-tc-64k`, `--mm-tc-100k` sau `--mm-tc-dxdw`; `--mm-tc-doar-dw` doar imediat dupa `--mm-tc-dxdw` sau `--mm-tc-doar-64k`, intr-un rand cu `--mm-tc-dxdw` si `--mm-tc-v8r`, ultimul din proba mm_tc; `--mm-tc-v6` doar imediat dupa `--mm-tc` sau `--mm-tc-v5`; doar una din `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi`, `--ln-32`; `--k651` nu merge cu `--lipit` sau `--simplu`; `--argmax-fara-copie` nu merge cu `--lipit`, `--ln-nou`, `--sferturi` sau `--ln-32`; `--lot` doar cu `--argmax-fara-copie` si lista implicita lipita-ln-32, fara alta alegere de lista)";
     let words: Vec<&str> = command.split_whitespace().collect();
     let Some(("test-placa", rest)) = words.split_first().map(|(a, b)| (*a, b)) else { return None };
     let (i9, flags) = match rest {
@@ -312,13 +312,24 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         if all[at] == MM_TC128_V4 && !(out.ends_with(MM_TC) || out.ends_with(MM_TC_PF) || out.ends_with(MM_TC_V4) || out.ends_with(MM_TC_V5) || out.ends_with(MM_TC_V6) || out.ends_with(MM_TC_V7) || out.ends_with(MM_TC_V8) || out.ends_with(MM_TC_V8R) || out.ends_with(MM_TC_V9)) {
             return Some(Err(FORM));
         }
+        // P6-279 (C-168 p.3, P3l): the diagnostic programs only in a row with `mm_tc` (the reference on the tiled operands);
+        // `--mm-tc-64k` must follow right after (checked there and at the end).
+        if all[at] == MM_TC_DIAG && !out.split(' ').any(|w| w == MM_TC.trim()) {
+            return Some(Err(FORM));
+        }
         // P6-214: the 64 KiB step only right after `mm_tc` or one of its companions (last of them).
-        if all[at] == MM_TC_64K && ![MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4].iter().any(|x| out.ends_with(x)) {
+        // P6-279: or right after `--mm-tc-diag`.
+        if all[at] == MM_TC_64K && ![MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG].iter().any(|x| out.ends_with(x)) {
+            return Some(Err(FORM));
+        }
+        // P6-279: nothing between `--mm-tc-diag` and `--mm-tc-64k`.
+        if out.ends_with(MM_TC_DIAG) && all[at] != MM_TC_64K {
             return Some(Err(FORM));
         }
         // P6-277 (C-168 p.3, P3j): the 100 KiB step only right after `--mm-tc-64k` and only with `--mm-tc-v9` (the note
         // compares v8n / v8r / v9 at both steps in the same cycle).
-        if all[at] == MM_TC_100K && !(out.ends_with(MM_TC_64K) && out.split(' ').any(|w| w == MM_TC_V9.trim())) {
+        // P6-279: or with `--mm-tc-diag` (the note P3l runs the three at both steps).
+        if all[at] == MM_TC_100K && !(out.ends_with(MM_TC_64K) && out.split(' ').any(|w| w == MM_TC_V9.trim() || w == MM_TC_DIAG.trim())) {
             return Some(Err(FORM));
         }
         // P6-247: the two backward qkv sets only right after `--mm-tc-64k` (the note wants them at the 64 KiB step).
@@ -329,6 +340,11 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         // P6-270 (C-168 p.3, P3f): the companions only at 64 KiB, right after `--mm-tc-64k` or `--mm-tc-dxdw`.
         // P6-277: or `--mm-tc-100k` (the 100 KiB runs stay; only the plain runs of the companions are dropped).
         if all[at] == MM_TC_ONLY_64K && !(out.ends_with(MM_TC_64K) || out.ends_with(MM_TC_100K) || out.ends_with(MM_TC_DXDW)) {
+            return Some(Err(FORM));
+        }
+        // P6-279 (C-168 p.3, os-521 §3.2): the short dW row, right after `--mm-tc-dxdw` or `--mm-tc-doar-64k`, in a row with
+        // `--mm-tc-dxdw` (the dW set) and `--mm-tc-v8r` (v8n / v8r are the martors on dW).
+        if all[at] == MM_TC_ONLY_DW && !((out.ends_with(MM_TC_DXDW) || out.ends_with(MM_TC_ONLY_64K)) && out.split(' ').any(|w| w == MM_TC_DXDW.trim()) && out.split(' ').any(|w| w == MM_TC_V8R.trim())) {
             return Some(Err(FORM));
         }
         // P6-149: the new chain only beside the old one.
@@ -572,6 +588,10 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         } else {
             at + 1
         };
+    }
+    // P6-279: `--mm-tc-diag` needs `--mm-tc-64k` right after it (also when it is the last option).
+    if out.ends_with(MM_TC_DIAG) {
+        return Some(Err(FORM));
     }
     if let Some(n) = batch_513 {
         if !out.split(' ').any(|w| w == TRAIN_513.trim()) {
@@ -1210,6 +1230,17 @@ pub const MM_TC_100K: &str = " --mm-tc-100k";
 /// `--mm-tc-64k` or `--mm-tc-dxdw` (`test-placa … --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-64k`).
 pub const MM_TC_ONLY_64K: &str = " --mm-tc-doar-64k";
 
+/// P6-279 (C-168 p.3, cyber-gpu `0665360`, `docs/C-168_OS521_100K.md` §3.2): suffix of the I9 text when the mm_tc probe
+/// keeps only the dW product (`qkv-513-dw`) among the big sets and only the dW programs among the companions (v8n, v8r,
+/// `mm_tc_v9_tn`, `mm_tc_v9n_tn`), so every dW time falls inside the 1 800 s window (os-521: 2 610 s, dW outside).
+pub const MM_TC_ONLY_DW: &str = " --mm-tc-doar-dw";
+
+/// P6-279 (C-168 p.3, cyber-gpu `0665360`, note `C-168_P3l_diag-timp.md`): suffix of the I9 text when the three diagnostic
+/// programs (`mm_tc_d1_l1`, `mm_tc_d2_nosts`, `mm_tc_d3_noldg`) and their martor `mm_tc_v9n_nt` run on qkv-513 with the
+/// tiled operands (the first K slice repeated), timed and compared bit for bit with `mm_tc` on the same operands, at the
+/// 64 KiB step (and 100 KiB with `--mm-tc-100k`). `test-placa --tablou-viteza --mm-tc --mm-tc-diag --mm-tc-64k --mm-tc-100k`.
+pub const MM_TC_DIAG: &str = " --mm-tc-diag";
+
 /// P6-141 (C-161 point 4): suffix of the I9 text when the tiled attention probe is asked (`test-placa … --atentie-placi`,
 /// always last).
 pub const ATTN_TILE: &str = " --atentie-placi";
@@ -1754,6 +1785,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         Some(x) => (x, true),
         None => (i9, false),
     };
+    // P6-279: `--mm-tc-doar-dw` is the last of the probe's suffixes.
+    let (i9, mm_tc_only_dw) = match i9.strip_suffix(MM_TC_ONLY_DW) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
     // P6-270: `--mm-tc-doar-64k` sits after `--mm-tc-64k` / `--mm-tc-dxdw`, so it is stripped first.
     let (i9, mm_tc_only_64k) = match i9.strip_suffix(MM_TC_ONLY_64K) {
         Some(x) => (x, true),
@@ -1769,6 +1805,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         None => (i9, false),
     };
     let (i9, mm_tc_64k) = match i9.strip_suffix(MM_TC_64K) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    // P6-279: `--mm-tc-diag` sits right before `--mm-tc-64k`.
+    let (i9, mm_tc_diag) = match i9.strip_suffix(MM_TC_DIAG) {
         Some(x) => (x, true),
         None => (i9, false),
     };
@@ -2045,7 +2086,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     // P6-270: the companions only at 64 KiB, only with the 64 KiB step.
     crate::drivers::gpu_tur::MM_TC_ONLY_64K_IN_CYCLE.store(mm_tc && mm_tc_64k && mm_tc_only_64k, core::sync::atomic::Ordering::SeqCst);
     // P6-277: v8n / v8r / v9 at 100 KiB too, only with the 64 KiB step and the v9 companions.
-    crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(mm_tc && mm_tc_64k && mm_tc_100k && mm_tc_v8 && mm_tc_v8r && mm_tc_v9, core::sync::atomic::Ordering::SeqCst);
+    // P6-279: or with the diagnostic programs (they run at 100 KiB too; with no v8 / v9 companion only they do).
+    crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(mm_tc && mm_tc_64k && mm_tc_100k && ((mm_tc_v8 && mm_tc_v8r && mm_tc_v9) || mm_tc_diag), core::sync::atomic::Ordering::SeqCst);
+    // P6-279: the short dW row (only with the dW set and v8r) and the diagnostic programs (only with the 64 KiB step).
+    crate::drivers::gpu_tur::MM_TC_ONLY_DW_IN_CYCLE.store(mm_tc && mm_tc_64k && mm_tc_dxdw && mm_tc_v8r && mm_tc_only_dw, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::MM_TC_DIAG_IN_CYCLE.store(mm_tc && mm_tc_64k && mm_tc_diag, core::sync::atomic::Ordering::SeqCst);
     // P6-141 (C-161 point 4): the tiled attention probe only when the list asked for it, only after this chain's texts.
     crate::drivers::gpu_tur::ATTN_TILE_IN_CYCLE.store(attn_tile, core::sync::atomic::Ordering::SeqCst);
     // P6-149: the second generation beside the first only when the list asked for it.
@@ -2249,6 +2294,12 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     }
     if mm_tc && mm_tc_64k && mm_tc_dxdw {
         text.push_str("\n(seturile inapoi ale lui qkv, cerute de lista (--mm-tc-dxdw; C-157, PREDARE Cyber-GPU 1cb1846, nota C-157_P2zzh punctul 3.2): dupa qkv-513, inca doua produse de timp ale aceleiasi bucati: qkv-513-dx (6144 x 768 x 2304, fara steag) si qkv-513-dw (2304 x 768 x 6144, A transpus), fiecare ~83 MB in VRAM, intrarile urcate si recitite inainte de orice lansare, 5 lansari cu mm_tc si cu fiecare program cerut langa el (si @64k), benzile comparate cu modelul si bit cu bit cu mm_tc; nou pentru placa: nimic (aceleasi programe, alte date); predictia Cyber-GPU (scrisa inainte): dX v6 / v5 x1,00-1,10, dW v6 / v5 x1,15-1,70, v5 pe dW mai lent decat pe dX (>= x1,15); qkv-513 cu v6@64k 1,44-1,78 ms)\n");
+    }
+    if mm_tc && mm_tc_64k && mm_tc_dxdw && mm_tc_v8r && mm_tc_only_dw {
+        text.push_str("\n(randul scurt dW: cerut de lista (--mm-tc-doar-dw; C-168 p.3, Cyber-GPU 0665360, docs/C-168_OS521_100K.md punctul 3.2): in proba mm_tc, dintre seturile mari doar qkv-513-dw (fara qkv-513 si qkv-513-dx), iar dintre insotitori doar programele de dW: mm_tc_v8n, mm_tc_v8r, mm_tc_v9_tn, mm_tc_v9n_tn (la 64 KiB si, cu --mm-tc-100k, la 100 KiB); mm_tc ramane reperul de biti; scopul: toti timpii dW in fereastra de 1 800 s (os-521: lantul 2 610 s, dW in afara); nou pentru placa: nimic (aceleasi programe, aceleasi date); intrebarea: bate v9n_tn@100k pe v8n@64k pe dW?)\n");
+    }
+    if mm_tc && mm_tc_64k && mm_tc_diag {
+        text.push_str("\n(proba de diagnostic a timpului inmultirii: ceruta de lista (--mm-tc-diag; C-168 p.3 P3l, PREDARE Cyber-GPU 0665360, nota C-168_P3l_diag-timp): pe qkv-513 (6144 x 2304 x 768, TB) cu operanzii repetati (prima felie K de 32 de coloane a lui A si B repetata, mm_tc_diag::tiled_operands), mm_tc (reperul de biti si timp), apoi martorul mm_tc_v9n_nt si cele trei programe-martor mm_tc_d1_l1 (citiri doar din L1), mm_tc_d2_nosts (+ fara conversie si scriere in memoria comuna), mm_tc_d3_noldg (+ fara citiri), cate 5 lansari, la treapta 64 KiB (si 100 KiB cu --mm-tc-100k); fiecare comparat bit cu bit cu mm_tc pe aceiasi operanzi (altfel bucla nu a rulat intreaga si timpul lui nu se foloseste); nou pentru placa: cele trei programe (instructiunile lui mm_tc_v9n_nt cu bucati inerte la rulare, 160 de registre, SHA-256 verificat), nicio scriere in registrele placii; asteptat (Cyber-GPU, scris inainte): E1 toate trei fara eroare, E2 d1 -15...-35 % fata de martor, E3 d2 inca -5...-20 % fata de d1, E4 d3 <= 0,57 ms)\n");
     }
     if mm_tc && mm_tc_64k && mm_tc_only_64k {
         text.push_str("\n(insotitorii lui mm_tc doar la treapta 64 KiB: cerut de lista (--mm-tc-doar-64k; C-168 p.3, PREDARE Cyber-GPU P3f 92b0017, nota C-168_P3f_dw-in-fereastra varianta A): fiecare program cerut langa mm_tc ruleaza doar @64k, fara rularea simpla; mm_tc ramane simplu + @64k, ca reper pentru biti; nou pentru placa: nimic (aceleasi programe, aceleasi SHA-256, mai putine rulari); asteptat (Cyber-GPU, scris inainte): W1 0 seturi in afara ferestrei, ultimul dW gata la ~1 270 s, lantul ~1 430 s (os-505: 2 429 s); W2 qkv / dX @64k ca in os-505 in +-3 % (v8r 0,981 / 0,933 ms; v8n 1,015 / 0,948 ms); W3 qkv-513-dw v8r@64k 1,40-1,60 ms; W4 qkv-513-dw v8n@64k 1,35-1,55 ms)\n");
@@ -2515,6 +2566,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::MM_TC_64K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_TC_DXDW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::MM_TC_ONLY_DW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::MM_TC_DIAG_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_golden::BOOST_DURATION_S.store(0, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::ATTN_TILE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::ATTN_TILE2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -3149,6 +3202,19 @@ pub fn self_test() {
     assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-100k").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-dxdw --mm-tc-100k").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-100k --mm-tc-doar-64k").is_some_and(|r| r.is_ok()));
+    // P6-279 (C-168 p.3): the short dW row and the diagnostic row (note P3l) are taken; their rules hold.
+    assert!(board_command("test-placa --tablou-viteza --viteza-1800 --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-100k --mm-tc-dxdw --mm-tc-doar-64k --mm-tc-doar-dw") == Some(Ok(String::from("c135 --tablou-viteza --viteza-1800 --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-100k --mm-tc-dxdw --mm-tc-doar-64k --mm-tc-doar-dw"))));
+    assert!(board_command("test-placa --tablou-viteza --mm-tc --mm-tc-diag --mm-tc-64k --mm-tc-100k") == Some(Ok(String::from("c135 --tablou-viteza --mm-tc --mm-tc-diag --mm-tc-64k --mm-tc-100k"))));
+    assert!(board_command("test-placa --mm-tc --mm-tc-diag --mm-tc-64k").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-diag --mm-tc-64k --mm-tc-100k").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-diag").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --mm-tc-diag --mm-tc-64k").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-diag --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-dw").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-dw").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-64k --mm-tc-doar-64k --mm-tc-doar-dw").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-64k --mm-tc-dxdw --mm-tc-doar-dw").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-64k --mm-tc-doar-dw --mm-tc-dxdw").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --viteza-1800 --mm-tc --mm-tc-diag --mm-tc-64k") == Some(Err(VITEZA_1800_SCOPE)));
     assert!(board_command("test-placa --mm-tc --mm-tc-v6 --mm-tc-64k --mm-tc-doar-64k --mm-tc-dxdw").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --mm-tc-doar-64k").is_some_and(|r| r.is_err()));
     // P6-214: `--mm-tc-64k` right after `mm_tc` or any of its companions.

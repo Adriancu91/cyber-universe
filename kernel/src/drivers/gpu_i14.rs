@@ -4726,6 +4726,23 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         v
     };
+    // P6-279 (C-168 p.3, `docs/C-168_OS521_100K.md` §3.2): the short dW row keeps only the dW programs (v8n, v8r and the two
+    // `_tn` of v9: indices 2 and 5 of `mm_tc_v9::PROGRAMS`), so the chain stays inside the 1 800 s window.
+    let only_dw = super::gpu_tur::MM_TC_ONLY_DW_IN_CYCLE.load(ord);
+    let comps: Vec<Comp> = if only_dw {
+        let before = comps.len();
+        let kept: Vec<Comp> = comps.into_iter().filter(|c| matches!(c, Comp::V8n | Comp::V8r | Comp::V9(2) | Comp::V9(5))).collect();
+        lines.push(format!(
+            "{}: kronos --gpu: proba mm_tc: randul scurt dW (--mm-tc-doar-dw, Cyber-GPU os-521 punctul 3.2): dintre seturile mari doar qkv-513-dw, dintre insotitori doar {} (din {}): {}",
+            p,
+            kept.len(),
+            before,
+            kept.iter().map(|c| c.name()).collect::<Vec<_>>().join(", ")
+        ));
+        kept
+    } else {
+        comps
+    };
     // P6-214 (C-157 p.2, cyber-gpu note `C-157_P2ze_os436.md` point 1): with `--mm-tc-64k`, `mm_tc` and every companion run
     // once more with the shared-memory step at 64 KiB (`to_bytes_with_sm_config`, as `--treapta-pas` in os-431) — two
     // blocks per unit instead of one — each compared bit for bit with `mm_tc` at today's step.
@@ -4791,6 +4808,43 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     }
+    // P6-279 (C-168 p.3, cyber-gpu `0665360`, note P3l): the diagnostic part — the martor `mm_tc_v9n_nt` and the three
+    // `mm_tc_d*`, at 64 KiB (and 100 KiB when the cycle asks), each SHA-256 checked and mapped like a companion; they run
+    // only on qkv-513 with the tiled operands, after the probe's big sets.
+    let mut tdiag: Vec<Tc128> = Vec::new();
+    if super::gpu_tur::MM_TC_DIAG_IN_CYCLE.load(ord) && super::gpu_tur::MM_TC_64K_IN_CYCLE.load(ord) {
+        let mut steps = alloc::vec![STEP_64K];
+        if super::gpu_tur::MM_TC_100K_IN_CYCLE.load(ord) {
+            steps.push(STEP_100K);
+        }
+        for step in steps {
+            for kind in [Comp::V9(DIAG_MARTOR), Comp::Diag(0), Comp::Diag(1), Comp::Diag(2)] {
+                let n = Tc128::label(kind, Some(step));
+                let sha2 = sha256_hex(kind.program());
+                if sha2 != kind.sha() {
+                    lines.push(format!("{}: kronos --gpu: proba de diagnostic {}: SHA-256 al programului {} nu e cel din nota ({}): nu se lanseaza", p, n, sha2, kind.sha()));
+                    continue;
+                }
+                let prog2 = map_vram(st, program_map_bytes(kind.program().len() as u64))?;
+                let zone2 = map_vram(st, PAGE)?;
+                put_bytes(st.mem.writer_mut(), prog2.pa, kind.program())?;
+                lines.push(format!(
+                    "{}: kronos --gpu: proba de diagnostic {} ({}): programul {} ({} octeti, SHA-256 {}..., {} registre, blocuri de {}, {} KiB partajati, treapta memoriei comune {} KiB) pe qkv-513 cu operanzii repetati",
+                    p,
+                    n,
+                    label,
+                    kind.name(),
+                    kind.program().len(),
+                    &sha2[..16],
+                    kind.registers(),
+                    kind.block()[0],
+                    kind.shared().bytes >> 10,
+                    step >> 10
+                ));
+                tdiag.push(Tc128 { kind, step: Some(step), prog: prog2, zone: zone2 });
+            }
+        }
+    }
     let mut r128: Vec<Vec<Tc128Set>> = t128.iter().map(|_| Vec::new()).collect();
     let mut stopped128: Vec<Option<usize>> = t128.iter().map(|_| None).collect();
     // P6-210: the sets a companion cannot take (`mm_tc_v4`: rows not a multiple of 4 or A/B not 16-byte aligned).
@@ -4803,7 +4857,7 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut maps = ctx.maps.clone();
     maps.push(prog);
     maps.push(zone);
-    for t in &t128 {
+    for t in t128.iter().chain(tdiag.iter()) {
         maps.push(t.prog);
         maps.push(t.zone);
     }
@@ -4883,13 +4937,17 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         big_sets.push(tp::QKV_DX_SET);
         big_sets.push(tp::QKV_DW_SET);
     }
+    // P6-279: the short dW row: only `qkv-513-dw` (the cycle sets it only with `--mm-tc-dxdw`).
+    if only_dw {
+        big_sets = alloc::vec![tp::QKV_DW_SET];
+    }
     for si in big_sets {
         if stopped.is_some() {
             break;
         }
         let first_line = lines.len();
         let mut q128: Vec<Qkv128> = t128.iter().map(|_| Qkv128::default()).collect();
-        match mm_tc_qkv(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &maps, prog.va, zone, &t128, &mut q128, si)? {
+        match mm_tc_qkv(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &maps, prog.va, zone, &t128, &mut q128, si, false)? {
             QkvOutcome::Judged(r) => probe.add(r),
             QkvOutcome::Skipped => {}
             QkvOutcome::Stopped => stopped = Some(si),
@@ -4912,6 +4970,18 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 r128[ci].push(x);
             }
         }
+    }
+    // P6-279 (note P3l): the diagnostic part, on qkv-513 with the tiled operands (`mm_tc` = the reference of bits and time).
+    if !tdiag.is_empty() && stopped.is_none() {
+        let mut qd: Vec<Qkv128> = tdiag.iter().map(|_| Qkv128::default()).collect();
+        let first_line = lines.len();
+        if let QkvOutcome::Stopped = mm_tc_qkv(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &maps, prog.va, zone, &tdiag, &mut qd, tp::QKV_SET, true)? {
+            stopped = Some(tp::QKV_SET);
+        }
+        for x in &mut lines[first_line..] {
+            *x = x.replace("qkv-513", "qkv-513 repetat");
+        }
+        diag_report(p, label, &tdiag, &qd, journal, lines);
     }
     probe.journal(journal);
     lines.extend(probe.lines(label).into_iter().map(|x| format!("{}: kronos --gpu: {}", p, x)));
@@ -4985,6 +5055,10 @@ enum Comp {
     /// the transposes fixed in the program, so it runs only on its own shape (`mm_tc_v9::fits`: its TA / TB bits, m % 128,
     /// n % its block width, k % 32, aligned); each its own binary, registers, block, shared memory and grid.
     V9(u8),
+    /// P6-279 (C-168 p.3, cyber-gpu `0665360`, note P3l): one of the three diagnostic programs (`mm_tc_diag::PROGRAMS[i]`,
+    /// `mm_tc_v9n_nt` with one more piece of the K loop inert at run time); run only by the diagnostic part of the probe, on
+    /// qkv-513 with the tiled operands (their result is `mm_tc`'s on those operands, not on the set's own).
+    Diag(u8),
     /// P6-212: `mm_tc128_v4`, `mm_tc128` with 128-bit reads in advance (168 registers, `mm_tc128`'s block and grid);
     /// only aligned products.
     Tc128V4,
@@ -5001,7 +5075,7 @@ const STEP_100K: u32 = nvidia_ga104::qmd::SM_CONFIG_STEP_100K;
 impl Comp {
     /// P6-277 (note P3j): the programs run again at the 100 KiB step — v8n, v8r and the six `mm_tc_v9`.
     fn at_100k(self) -> bool {
-        matches!(self, Comp::V8n | Comp::V8r | Comp::V9(_))
+        matches!(self, Comp::V8n | Comp::V8r | Comp::V9(_) | Comp::Diag(_))
     }
     /// P6-210: `mm_tc_v4` only on aligned products (a misaligned 128-bit read would be a memory fault on the board).
     fn fits(self, a: &nvidia_ga104::mm_tc::Args) -> bool {
@@ -5013,6 +5087,7 @@ impl Comp {
             Comp::V8 | Comp::V8n => nvidia_ga104::mm_tc_v8::fits(a),
             Comp::V8r => nvidia_ga104::mm_tc_v8r::fits(a),
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::fits(&nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize], a),
+            Comp::Diag(_) => nvidia_ga104::mm_tc_diag::fits(a),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::fits(a),
             Comp::Tc128 | Comp::Pf | Comp::Tc => true,
         }
@@ -5029,6 +5104,7 @@ impl Comp {
             Comp::V8n => "mm_tc_v8n",
             Comp::V8r => "mm_tc_v8r",
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].name,
+            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].name,
             Comp::Tc128V4 => "mm_tc128_v4",
             Comp::Tc => "mm_tc",
         }
@@ -5045,6 +5121,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::MM_TC_V8N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::MM_TC_V8R,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].code,
+            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].code,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::MM_TC128_V4,
             Comp::Tc => nvidia_ga104::mm_tc::MM_TC,
         }
@@ -5061,6 +5138,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::MM_TC_V8N_SHA256,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::MM_TC_V8R_SHA256,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].sha256,
+            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].sha256,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::MM_TC128_V4_SHA256,
             Comp::Tc => nvidia_ga104::mm_tc::MM_TC_SHA256,
         }
@@ -5077,6 +5155,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::REGISTERS_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::REGISTERS,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].registers,
+            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].registers,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::REGISTERS,
             Comp::Tc => nvidia_ga104::mm_tc::REGISTERS,
         }
@@ -5093,6 +5172,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::BLOCK_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::BLOCK,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].block(),
+            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].block(),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::BLOCK,
             Comp::Tc => nvidia_ga104::mm_tc::BLOCK,
         }
@@ -5109,6 +5189,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::SHARED_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::SHARED,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].shared(),
+            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].shared(),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::SHARED,
             Comp::Tc => nvidia_ga104::mm_tc::SHARED,
         }
@@ -5125,6 +5206,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::grid_n(a),
             Comp::V8r => nvidia_ga104::mm_tc_v8r::grid(a),
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].grid(a),
+            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].grid(a),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::grid(a),
             Comp::Tc => a.grid(),
         }
@@ -5140,6 +5222,7 @@ impl Comp {
             Comp::V8 | Comp::V8n => nvidia_ga104::mm_tc_v8::CBUF_BYTES,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::CBUF_BYTES,
             Comp::V9(_) => nvidia_ga104::mm_tc_v9::CBUF_BYTES,
+            Comp::Diag(_) => nvidia_ga104::mm_tc_v9::CBUF_BYTES,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::CBUF_BYTES,
             Comp::Tc => nvidia_ga104::mm_tc::CBUF_BYTES,
         }
@@ -5228,6 +5311,7 @@ impl Comp {
                     "kt mm_tc qkv median ns (langa mm_tc_v8n@64k)",
                 ],
                 Comp::V9(i) => V9_KT64[i as usize],
+                Comp::Diag(i) => DIAG_KT[i as usize],
                 Comp::V8r => [
                     "kt mm_tc_v8r@64k seturi cu aceiasi biti ca mm_tc",
                     "kt mm_tc_v8r@64k seturi rulate",
@@ -5299,6 +5383,7 @@ impl Comp {
                 "kt mm_tc qkv median ns (langa mm_tc_v8n)",
             ],
             Comp::V9(i) => V9_KT[i as usize],
+            Comp::Diag(i) => DIAG_KT[i as usize],
             Comp::V8r => [
                 "kt mm_tc_v8r seturi cu aceiasi biti ca mm_tc",
                 "kt mm_tc_v8r seturi rulate",
@@ -5391,6 +5476,12 @@ const V9_KT64: [[&str; 4]; 6] = [
         "kt mm_tc_v9n_tn@64k dw median ns",
         "kt mm_tc dw median ns (langa mm_tc_v9n_tn@64k)",
     ],
+];
+/// P6-279: placeholder `kt` names of the diagnostic programs (the diagnostic part writes its own rows, see [`diag_report`]).
+const DIAG_KT: [[&str; 4]; 3] = [
+    ["kt mm_tc_d1_l1 ?", "kt mm_tc_d1_l1 ?", "kt mm_tc_d1_l1 ?", "kt mm_tc_d1_l1 ?"],
+    ["kt mm_tc_d2_nosts ?", "kt mm_tc_d2_nosts ?", "kt mm_tc_d2_nosts ?", "kt mm_tc_d2_nosts ?"],
+    ["kt mm_tc_d3_noldg ?", "kt mm_tc_d3_noldg ?", "kt mm_tc_d3_noldg ?", "kt mm_tc_d3_noldg ?"],
 ];
 /// P6-277: the six `mm_tc_v9` at the 100 KiB step.
 const V9_KT100: [[&str; 4]; 6] = [
@@ -5675,6 +5766,7 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
     t128: &[Tc128],
     q128s: &mut [Qkv128],
     si: usize,
+    tiled: bool,
 ) -> GpuResult<QkvOutcome> {
     use nvidia_ga104::{mm_tc as tc, mm_tc_probe as tp};
     // P6-247: `si` = `QKV_SET`, or `QKV_DX_SET` / `QKV_DW_SET` (`set(i)`, cyber-gpu `1cb1846`).
@@ -5712,6 +5804,17 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let t0 = crate::time::since_boot_us();
     let mut inputs = alloc::vec![0u8; lay.c];
     set.write_inputs(|at, b| inputs[at..at + b.len()].copy_from_slice(b));
+    // P6-279 (note P3l): the diagnostic part runs on the tiled operands (the first K slice of A and B repeated), the same
+    // as `mm_tc_diag::tiled_operands`; only for `A` m × k and `B` n × k (`TB`, no `TA`), k a multiple of 32.
+    if tiled {
+        let (m, n, k) = (set.m as usize, set.n as usize, set.k as usize);
+        if set.flags & tc::TA != 0 || set.flags & tc::TB == 0 || k == 0 || !k.is_multiple_of(32) {
+            lines.push(format!("{}: kronos --gpu: proba de diagnostic: setul {} nu are forma notei (A m x k, B n x k cu TB, k multiplu de 32): nimic lansat", p, set.name));
+            return Ok(QkvOutcome::Skipped);
+        }
+        tile_first_slice(&mut inputs[lay.a..lay.a + 4 * m * k], m, k);
+        tile_first_slice(&mut inputs[lay.b..lay.b + 4 * n * k], n, k);
+    }
     let mut same = true;
     for (k, piece) in inputs.chunks(win as usize).enumerate() {
         let at = k as u64 * win;
@@ -5736,8 +5839,11 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let fnv = fnv1a_bytes(&inputs);
     drop(inputs);
     // P6-247: the row stays `qkv-513`'s alone (the backward sets say it in their line).
-    if si == tp::QKV_SET {
+    if si == tp::QKV_SET && !tiled {
         journal.push(Event::Value { what: "kt mm_tc qkv intrari recitite identic", value: u32::from(same) });
+    }
+    if tiled {
+        journal.push(Event::Value { what: "kt mm_tc_diag operanzi repetati recititi identic", value: u32::from(same) });
     }
     if !same {
         lines.push(format!(
@@ -5747,8 +5853,14 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
         return Ok(QkvOutcome::Skipped);
     }
     lines.push(format!(
-        "{}: kronos --gpu: proba mm_tc: qkv-513: {} octeti de intrari urcati si recititi identic din VRAM (fnv {:#010x}, asteptat {:#010x}) in {} ms; bufferul {} octeti",
-        p, lay.c, fnv, set.inputs_fnv(), up_ms, lay.bytes
+        "{}: kronos --gpu: proba mm_tc: qkv-513: {} octeti de intrari urcati si recititi identic din VRAM (fnv {:#010x}, {} {:#010x}) in {} ms; bufferul {} octeti",
+        p,
+        lay.c,
+        fnv,
+        if tiled { "operanzii repetati; al setului" } else { "asteptat" },
+        set.inputs_fnv(),
+        up_ms,
+        lay.bytes
     ));
     // 2. The read-back ranges filled with NaN (from the window's start, each range its own copy).
     let fill = set.fill_ranges();
@@ -5871,8 +5983,118 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
         ));
         return Ok(QkvOutcome::Skipped);
     }
+    // P6-279: on the tiled operands `mm_tc` is only the reference of the diagnostic programs (the model is the set's own).
+    if tiled {
+        return Ok(QkvOutcome::Skipped);
+    }
     Ok(QkvOutcome::Judged(tp::judge_set(si, &out, &times)?))
 }
+
+/// P6-279 (note P3l): the martor of the diagnostic programs, `mm_tc_v9n_nt` (index 4 of `mm_tc_v9::PROGRAMS`).
+const DIAG_MARTOR: u8 = 4;
+
+/// P6-279 (note P3l, `mm_tc_diag::tiled_operands`): in place, every row of `rows × k` f32 (row-major) gets its first 32
+/// columns repeated along K (`x[r][c] = x[r][c % 32]`); `k` is a multiple of 32.
+fn tile_first_slice(x: &mut [u8], rows: usize, k: usize) {
+    for r in 0..rows {
+        let row = &mut x[4 * r * k..4 * (r + 1) * k];
+        let (first, rest) = row.split_at_mut(128);
+        for chunk in rest.chunks_mut(128) {
+            chunk.copy_from_slice(&first[..chunk.len()]);
+        }
+    }
+}
+
+/// P6-279: [`tile_first_slice`] gives the bytes of `mm_tc_diag::tiled_operands` (a small A 2 × 64 and B 3 × 64).
+fn tile_first_slice_self_test() -> bool {
+    let a: Vec<f32> = (0..2 * 64).map(|i| i as f32 * 0.5 - 7.0).collect();
+    let b: Vec<f32> = (0..3 * 64).map(|i| -(i as f32) * 0.25).collect();
+    let Some((ta, tb)) = nvidia_ga104::mm_tc_diag::tiled_operands(&a, &b, 2, 3, 64) else { return false };
+    let bytes = |v: &[f32]| v.iter().flat_map(|x| x.to_bits().to_le_bytes()).collect::<Vec<u8>>();
+    let (mut xa, mut xb) = (bytes(&a), bytes(&b));
+    tile_first_slice(&mut xa, 2, 64);
+    tile_first_slice(&mut xb, 3, 64);
+    xa == bytes(&ta) && xb == bytes(&tb) && xa != bytes(&a)
+}
+
+/// P6-279: the `kt` rows of the diagnostic part: [program][step 64 / 100 KiB][same bits (1/0), median ns]
+/// (program 0 = the martor `mm_tc_v9n_nt`, then `mm_tc_d1_l1`, `mm_tc_d2_nosts`, `mm_tc_d3_noldg`).
+const DIAG_ROWS: [[[&str; 2]; 2]; 4] = [
+    [
+        ["kt mm_tc_v9n_nt@64k repetat aceiasi biti ca mm_tc (1/0)", "kt mm_tc_v9n_nt@64k repetat qkv median ns"],
+        ["kt mm_tc_v9n_nt@100k repetat aceiasi biti ca mm_tc (1/0)", "kt mm_tc_v9n_nt@100k repetat qkv median ns"],
+    ],
+    [
+        ["kt mm_tc_d1_l1@64k aceiasi biti ca mm_tc repetat (1/0)", "kt mm_tc_d1_l1@64k qkv median ns"],
+        ["kt mm_tc_d1_l1@100k aceiasi biti ca mm_tc repetat (1/0)", "kt mm_tc_d1_l1@100k qkv median ns"],
+    ],
+    [
+        ["kt mm_tc_d2_nosts@64k aceiasi biti ca mm_tc repetat (1/0)", "kt mm_tc_d2_nosts@64k qkv median ns"],
+        ["kt mm_tc_d2_nosts@100k aceiasi biti ca mm_tc repetat (1/0)", "kt mm_tc_d2_nosts@100k qkv median ns"],
+    ],
+    [
+        ["kt mm_tc_d3_noldg@64k aceiasi biti ca mm_tc repetat (1/0)", "kt mm_tc_d3_noldg@64k qkv median ns"],
+        ["kt mm_tc_d3_noldg@100k aceiasi biti ca mm_tc repetat (1/0)", "kt mm_tc_d3_noldg@100k qkv median ns"],
+    ],
+];
+
+/// P6-279 (note P3l): the rows of the diagnostic part — for each program and step, the same bits as `mm_tc` on the tiled
+/// operands (else its time is not used) and the median time, beside the martor at the same step (‰ of the martor).
+fn diag_report(p: &str, label: &str, t: &[Tc128], q: &[Qkv128], journal: &mut Journal, lines: &mut Vec<String>) {
+    lines.push(format!(
+        "{}: kronos --gpu: proba de diagnostic: operanzii repetati = mm_tc_diag::tiled_operands (verificat pe procesor, A 2 x 64, B 3 x 64): {}",
+        p,
+        if tile_first_slice_self_test() { "DA" } else { "NU" }
+    ));
+    let mut ref_ns: Option<u64> = None;
+    let mut martor: [Option<u64>; 2] = [None, None];
+    for (x, r) in t.iter().zip(q) {
+        let n = x.name();
+        let prog = match x.kind {
+            Comp::V9(DIAG_MARTOR) => 0,
+            Comp::Diag(i) => 1 + i as usize,
+            _ => continue,
+        };
+        let step = usize::from(x.step == Some(STEP_100K));
+        let Some(set) = &r.set else {
+            let why = if r.stopped {
+                "NU A TERMINAT"
+            } else if r.unfit {
+                "alta forma, sarit"
+            } else {
+                "NERULAT (SIMULARE sau proba oprita)"
+            };
+            lines.push(format!("{}: kronos --gpu: proba de diagnostic {} ({}): {}", p, n, label, why));
+            continue;
+        };
+        if ref_ns.is_none() {
+            ref_ns = set.old.median_ns();
+            if let Some(a) = ref_ns {
+                journal.push(Event::Value { what: "kt mm_tc repetat qkv median ns", value: a.min(u32::MAX as u64) as u32 });
+            }
+        }
+        let ns = set.new.median_ns();
+        journal.push(Event::Value { what: DIAG_ROWS[prog][step][0], value: u32::from(set.same) });
+        if let Some(b) = ns {
+            journal.push(Event::Value { what: DIAG_ROWS[prog][step][1], value: b.min(u32::MAX as u64) as u32 });
+        }
+        if prog == 0 {
+            martor[step] = ns;
+        }
+        let bits = match (set.same, set.first_diff) {
+            (true, _) => format!("ACEIASI BITI ca mm_tc pe operanzii repetati ({} cuvinte)", set.words),
+            (false, Some(w)) => format!("DIFERA de mm_tc pe operanzii repetati (primul cuvant diferit {} din {}): bucla nu a rulat cum trebuie, timpul nu se foloseste", w, set.words),
+            (false, None) => format!("DIFERA (lungimi diferite, {} cuvinte la mm_tc): timpul nu se foloseste", set.words),
+        };
+        let time = match (ns, martor[step]) {
+            (Some(b), Some(m)) if prog > 0 && m > 0 => format!("; {} ns = {} la mie din martorul mm_tc_v9n_nt ({} ns)", b, b * 1000 / m, m),
+            (Some(b), _) => format!("; {} ns", b),
+            _ => String::new(),
+        };
+        lines.push(format!("{}: kronos --gpu: proba de diagnostic {} ({}): {}{}", p, n, label, bits, time));
+    }
+}
+
 
 /// P6-141 (C-161 point 4, C-160 point 7 fifth part; cyber-gpu note `C-160_P7e_atentia-pe-placi-proba.md`, commit
 /// `44a4d16`): the tiled training attention probe — the chain `attn_fwd_tile` (P, att) → `attn_back_tile0` (the rows of
