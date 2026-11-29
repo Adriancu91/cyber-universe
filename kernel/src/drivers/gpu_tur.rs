@@ -1216,6 +1216,9 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
             let mut win = ReadOnlyBar0Window::with_len(bar0, nvidia_ga104::fuse::FUSE_WINDOW);
             let r = gpu_i7::after(p, &mut win, j, &mut lines);
             refused += win.refused;
+            if let Some(prep) = i7.last() {
+                gpu_i7::libos_logs(p, prep, r.is_err(), j, &mut lines);
+            }
             r
         }
         #[cfg(feature = "gpu-scrie")]
@@ -2017,7 +2020,13 @@ pub fn chain_sim(fault: bool, writes_allowed: bool, variant: Option<u8>, i9: sup
             i7p = Some(prep);
             r
         }
-        "i7-citit" => gpu_i7::after(p, &mut g, j, &mut lines),
+        "i7-citit" => {
+            let r = gpu_i7::after(p, &mut g, j, &mut lines);
+            if let Some(prep) = i7p.as_ref() {
+                gpu_i7::libos_logs(p, prep, r.is_err(), j, &mut lines);
+            }
+            r
+        }
         "i8-gsp-init" => {
             let Some(prep) = i7p.as_mut() else { return Err(step_failed("lipseste pregatirea I7")) };
             let sys = sim_system_info();

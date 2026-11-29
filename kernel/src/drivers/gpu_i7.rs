@@ -46,6 +46,8 @@ pub(super) struct I7Prep {
     pub wpr_meta: u64,
     /// P6-56 step 2: the LibOS argument page (LOGINIT, LOGINTR, LOGRM, RMARGS) GSP-RM looks for at boot.
     pub libos: u64,
+    /// P6-283 (E10): the three LibOS log buffers (LOGINIT, LOGINTR, LOGRM, 64 KiB each) inside the pinned area.
+    pub logs: [u64; 3],
     /// P6-56 step 2: the shared area with the command/status queues (inside the pinned area) and its driver side.
     pub shared: DmaShared,
     pub queues: CpuQueues,
@@ -301,7 +303,8 @@ pub(super) fn prepare<M: Mmio + ?Sized>(
         "{}: I7 pregatire: cozile GSP ({} KiB) la {:#x}, argumentele LibOS la {:#x} (RMARGS {:#x}); nimic scris in placa",
         p, ql.total_size >> 10, at(pl.queues), at(pl.libos), at(pl.rmargs)
     ));
-    Ok(I7Prep { ucode, image, wpr_meta: at(pl.meta), libos: at(pl.libos), shared, queues, settings })
+    let logs = [at(pl.logs[0]), at(pl.logs[1]), at(pl.logs[2])];
+    Ok(I7Prep { ucode, image, wpr_meta: at(pl.meta), libos: at(pl.libos), logs, shared, queues, settings })
 }
 
 
@@ -368,6 +371,96 @@ pub(super) fn after<M: Mmio + ?Sized>(p: &str, bar0: &mut M, journal: &mut Journ
     } else {
         Err(fail("I7: Booter refuzat sau GSP RISC-V oprit"))
     }
+}
+
+/// P6-283 (E10): one LibOS log buffer, 64 KiB.
+const LOG_WORDS: usize = 0x10000 / 8;
+/// P6-283 (E10): at most this many non-zero words of each log buffer go to the journal when `i7-citit` fails.
+pub(super) const E10_WORDS: usize = 12;
+const E10_NAMES: [[&str; 5]; 3] = [
+    [
+        "e10 libos LOGINIT cuvantul 0 (jos)",
+        "e10 libos LOGINIT cuvinte nenule (din 8192)",
+        "e10 libos LOGINIT indexul cuvantului",
+        "e10 libos LOGINIT cuvant (jos)",
+        "e10 libos LOGINIT cuvant (sus)",
+    ],
+    [
+        "e10 libos LOGINTR cuvantul 0 (jos)",
+        "e10 libos LOGINTR cuvinte nenule (din 8192)",
+        "e10 libos LOGINTR indexul cuvantului",
+        "e10 libos LOGINTR cuvant (jos)",
+        "e10 libos LOGINTR cuvant (sus)",
+    ],
+    [
+        "e10 libos LOGRM cuvantul 0 (jos)",
+        "e10 libos LOGRM cuvinte nenule (din 8192)",
+        "e10 libos LOGRM indexul cuvantului",
+        "e10 libos LOGRM cuvant (jos)",
+        "e10 libos LOGRM cuvant (sus)",
+    ],
+];
+
+/// What one log buffer holds: word 0, how many 8-byte words are not zero, the first non-zero ones (index, value).
+pub(super) struct LogSummary {
+    pub word0: u64,
+    pub nonzero: usize,
+    pub first: Vec<(u32, u64)>,
+}
+
+/// Summary of `words` 8-byte words (word 0 apart, the rest scanned for non-zero values).
+pub(super) fn summarize(words: &[u64], keep: usize) -> LogSummary {
+    let word0 = words.first().copied().unwrap_or(0);
+    let mut nonzero = 0;
+    let mut first = Vec::new();
+    for (k, &w) in words.iter().enumerate().skip(1) {
+        if w != 0 {
+            nonzero += 1;
+            if first.len() < keep {
+                first.push((k as u32, w));
+            }
+        }
+    }
+    LogSummary { word0, nonzero: nonzero + usize::from(word0 != 0), first }
+}
+
+/// P6-283 (E10, after os-524 / os-525: GSP RISC-V active at `i7-booter-gsp`, halted 0.9 s later at `i7-citit`, with
+/// the same register writes as the rows that worked): what GSP-RM wrote by DMA into its three LibOS log buffers and
+/// its status queue. **RAM only — nothing is read from or written to the card.** Always the counts; with `failed`
+/// also the first non-zero words of each buffer (for Cyber-GPU to decode against the 570.144 log format).
+pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Journal, lines: &mut Vec<String>) {
+    use gpu_core::diag::Event;
+    let mut parts = Vec::new();
+    for (k, &phys) in prep.logs.iter().enumerate() {
+        let va = crate::mem::map::phys_to_virt(phys) as *const u64;
+        let words: Vec<u64> = (0..LOG_WORDS)
+            // SAFETY: [phys, phys + 64 KiB) is log buffer k inside the pinned area made by `prepare` (never freed),
+            // 8-byte aligned (page start); volatile because GSP-RM writes it by DMA.
+            .map(|i| unsafe { va.add(i).read_volatile() })
+            .collect();
+        let s = summarize(&words, if failed { E10_WORDS } else { 0 });
+        let n = &E10_NAMES[k];
+        journal.push(Event::Value { what: n[0], value: s.word0 as u32 });
+        journal.push(Event::Value { what: n[1], value: s.nonzero as u32 });
+        for &(i, w) in &s.first {
+            journal.push(Event::Value { what: n[2], value: i });
+            journal.push(Event::Value { what: n[3], value: w as u32 });
+            journal.push(Event::Value { what: n[4], value: (w >> 32) as u32 });
+        }
+        parts.push(format!("{} cuvantul 0 {:#x}, {} nenule", ["LOGINIT", "LOGINTR", "LOGRM"][k], s.word0, s.nonzero));
+    }
+    let ql = QueueLayout::standard();
+    let mut buf = alloc::vec![0u8; ql.stat_size];
+    prep.shared.read(ql.stat_queue_offset, &mut buf);
+    let stat = buf.chunks_exact(8).filter(|c| c.iter().any(|&b| b != 0)).count();
+    journal.push(Event::Value { what: "e10 coada de stare a GSP-RM: cuvinte nenule", value: stat as u32 });
+    lines.push(format!(
+        "{}: E10: jurnalele LibOS din RAM (doar citire, nimic din placa): {}; coada de stare: {} cuvinte nenule{}",
+        p,
+        parts.join("; "),
+        stat,
+        if failed { " (primele cuvinte nenule in jurnal)" } else { "" }
+    ));
 }
 
 /// The 4 files from the stick, verified (the official 570.144 set). Only the test-stick build reads them.

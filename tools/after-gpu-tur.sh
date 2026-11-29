@@ -67,6 +67,11 @@ for k, ev, i6_ok in ((2, ok, True), (3, err, False)):
         mb0 = [i for i in sec2 if off(i) == 0x840040]
         assert mb0 and not ev[mb0[0]].split("<- ")[1].startswith("0x00000000"), f"{k}: cutia SEC2 0 fara GspFwWprMeta"
         assert ev[step(ev, "i7-citit")[0]].endswith("ok"), f"{k}: i7-citit"
+        # P6-283 (E10): inside step i7-citit (before its step row), the LibOS log summary from RAM (no register access): 3 x 2 values + the
+        # status queue; on success no words copied.
+        e10 = [i for i, e in enumerate(ev) if "valoare e10 " in e]
+        assert len(e10) == 7 and i7[0] < e10[0] and e10[-1] < step(ev, "i7-citit")[0], f"{k}: E10: {[ev[i] for i in e10]}"
+        assert not [i for i in e10 if "cuvant (jos)" in ev[i]], f"{k}: E10: cuvinte copiate desi i7-citit a trecut"
         # P6-56 step 2: I8 passed with exactly one write, the GSP doorbell 0x110C00, then the chain stops at golden.
         r7, i8 = step(ev, "i7-citit")[0], step(ev, "i8-gsp-init")
         assert i8 and ev[i8[0]].endswith("ok"), f"{k}: I8 nu a trecut"
