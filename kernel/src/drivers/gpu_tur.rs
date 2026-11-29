@@ -754,6 +754,14 @@ pub static TRAIN_513_FUSED_RES_FWD_IN_CYCLE: core::sync::atomic::AtomicBool = co
 /// test build, by `gpu pas-coada-pf-sim on`. Off by default.
 pub static TRAIN_513_TAIL_PF_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-275 (C-168 p.3 P3i, cyber-gpu `157c397`, note `C-168_P3i_v9-in-pas.md`): with [`TRAIN_513_MM_V8_IN_CYCLE`],
+/// #513's fast mixed step loads the three 128×64 `mm_tc_v9n` programs (`_nn` / `_nt` / `_tn`, SHA-256 of note P3h) and
+/// packs with `pack_mixed_fast_attn14`: every plain product the wave rule gives `mm_tc_v8n` goes to the v9n program of
+/// its TA / TB bits (the 128×128 ones stay 0: at #513 the rule picks no v8 / v8r). Set only by the cycle
+/// (`test-placa … --pas-rezidual-inainte-lipit [--pas-coada-pf] --pas-v9`) and, in the test build, by
+/// `gpu pas-v9-sim on`. Off by default. The note: on the board only after the `--mm-tc-v9` probe gave `mm_tc`'s bits.
+pub static TRAIN_513_MM_V9_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's
