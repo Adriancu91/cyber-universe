@@ -1044,6 +1044,13 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_ONLY_DW_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: pornita cu randul scurt dW (SIMULARE: mm_tc simplu + @64k pe seturile mici, insotitorii doar v8n, v8r, mm_tc_v9_tn, mm_tc_v9n_tn la 64 si 100 KiB; dintre seturile mari doar qkv-513-dw, urcat si recitit)\n");
                 }
+                // P6-284 (C-169 I2): `s8` = `mm_tc` + the int8 matmul `mm_s8` right before it (50 small sets bit for bit; the
+                // three #513 shapes uploaded and read back, their launches skipped in simulation).
+                Some("s8") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_S8_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu mm-tc-sim: pornita cu mm_s8 inaintea probei mm_tc (SIMULARE: 50 de seturi mici judecate bit cu bit pe model; qkv-513, qkv-513-dx, qkv-513-dw doar urcate si recitite; apoi mm_tc)\n");
+                }
                 // P6-279: `diag` = `mm_tc` + the three diagnostic programs and their martor on the tiled qkv-513, at 64 and 100 KiB (note P3l).
                 Some("diag") if args.len() == 2 => {
                     crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
@@ -1115,9 +1122,10 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_ONLY_DW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_DIAG_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_S8_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|onv9100k|doardw|diag|on128v4|on64k|off\n"),
+                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|onv9100k|doardw|diag|s8|on128v4|on64k|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu mm-tc-sim: exista doar in build-ul de test (pe stick proba mm_tc o porneste doar ciclul, test-placa --mm-tc)\n");

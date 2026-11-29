@@ -225,6 +225,14 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     3 margini; aceeași pagină de RAM și aceeași cale ca `mma16_f16`, `cbuf_s8` / `qmd_s8`); D (umplut cu `0x7fff_fff7`) e judecat
     bit cu bit față de `gpu_compute::mma_s8::mma16_s8_ref` → `mma16_s8 set …: ACEIASI BITI / DIFERA …` și
     `proba mma16_s8: TRECE / NU TRECE / NU A TERMINAT`. Test: `kronos-gpu-p8-s8`.
+    **P6-284 (C-169 I2, nota Cyber-GPU `B1_mm-s8.md`): înmulțirea pe 8 biți `mm_s8`.** Cu `test-placa … --mm-tc … --mm-tc-s8`
+    (ultimul dintre sufixele probei `mm_tc`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_S8_IN_CYCLE`; în build-ul de test
+    `gpu mm-tc-sim s8`): imediat înaintea probei `mm_tc`, `gpu_i14::mm_s8_probe` verifică SHA-256 al lui `mm_s8`, îl mapează cu
+    pagina de pază și îl lansează ca `mm_tc128` (blocuri de 256, `mm_s8::grid`, 16 KiB partajați, cbuf-ul lui `mm_tc`). Întâi 50 de
+    seturi mici în RAM (formele T231b × 8 opțiuni TA/TB/BIAS + extremele T231c), C și garda umplute cu `0x7fff_fff7`, judecate bit cu
+    bit față de `gpu_compute::mma_s8::mm_s8_ref`; apoi, doar dacă toate trec, formele #513 qkv-513 / -dx / -dw în VRAM (intrările
+    urcate și recitite), 5 lansări fiecare, 6 rânduri din C + garda judecate față de oracol → `mm_s8 … ACEIASI BITI`,
+    `proba mm_s8: TRECE / NU TRECE / NU A TERMINAT`, `kt mm_s8 <forma> … median ns … TOPS`. Test: `kronos-gpu-mm-s8`.
 
     **P6-218 (cyber-gpu `adc783c`, nota `C-157_P2zh_proba-barierei.md`): proba barierei pe toată placa.** Cu `test-placa … --bariera`
     (după `--p8`/`--p8-s8`, înainte de `--colsum`; `gpu_tur::BARRIER_IN_CYCLE`; în build-ul de test `gpu bariera-sim on`):

@@ -100,6 +100,7 @@ kronos-gpu-mm-tc-v8r64 700
 kronos-gpu-mm-tc-v9 750
 kronos-gpu-mm-tc-100k 900
 kronos-gpu-mm-tc-diag 800
+kronos-gpu-mm-s8 450
 kronos-gpu-p8 186
 kronos-gpu-p8-s8 200
 kronos-gpu-bariera 200
