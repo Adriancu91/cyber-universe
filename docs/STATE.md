@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-11-29 18:11–~18:45 UTC (20:11–~20:45 ora RO) — sesiune programată scurtă, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 20:11. Clona pe HEAD detașat: `main` refăcut din `origin/main` (`b8ba88a`). Nicio PREDARE nouă Cyber-GPU (ultima, P3o, e în os-526), nicio comandă nouă cu `stare: nou` pentru noi (cele marcate `nou` în COMENZI.md sunt vechi: C-7, C-11, C-91).
+  - **CI run 46289574714 (nr. 529, `6e75b44`, P6-284) VERDE din prima (32 de joburi) → Release `os-529` publicat 18:37 UTC** (numele vine de la numărul rulării; nu există `os-528`). Anunțat GATA DE TEST în hub cu rândul `test-placa --tablou-viteza --viteza-1800 --mm-tc --mm-tc-v6 --mm-tc-v7 --mm-tc-v8 --mm-tc-v8r --mm-tc-v9 --mm-tc-64k --mm-tc-100k --mm-tc-dxdw --mm-tc-doar-64k --mm-tc-doar-dw --mm-tc-s8` (așteptat 53 / 53 seturi aceiași biți; rândurile `kt mm_s8 …`).
+  - Fără cod nou (coada fără placă e goală: C-169 I3 vine după cifrele I2; P6-12 după `log mmio` real; P6-10 / P3-10 cu Adrian; P5-07 BLOCAT).
+  - **Pentru sesiunea următoare:** (1) rezultatele os-529 (`mm_s8`) și os-527 când le pune centrul; (2) PREDĂRI noi Cyber-GPU (C-169 I3 după cifrele I2).
 - 2026-11-29 17:41–~17:55 UTC (19:41–~19:55 ora RO) — sesiune programată scurtă, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 19:41. Clona pe HEAD detașat: `main` refăcut din `origin/main` (`1f5e2d2`). Nicio PREDARE nouă Cyber-GPU (ultima, P3o `f1f8992`, e în os-526), nicio comandă nouă cu `stare: nou` pentru noi.
   - **CI run 46289574714 (P6-284, `6e75b44`) are numărul 529, nu 528** (528 = run-ul anulat de pe `wip/P6-284`). La 17:45 UTC: 20 de joburi în lucru, 11 părți + `stick` la coadă (limita de 20 de mașini GitHub simultan) → se termină abia în ~2 tururi (~19:15–19:30 UTC). Release-ul se va numi tot `os-528` (următorul număr liber) dacă CI e verde.
   - Fără cod nou (un push cu cod, chiar pe o ramură `wip/`, ar anula sau ar întârzia CI 529). Semnul pus `liber` ca sesiunea următoare să poată publica GATA DE TEST.
