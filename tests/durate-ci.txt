@@ -231,3 +231,4 @@ kronos-gpu-antrenare-513-dw-lat 1800
 kronos-gpu-antrenare-513-ocupare 2000
 kronos-gpu-antrenare-513-lot-prin-ram 1800
 kronos-gpu-antrenare-513-doua-locuri 1800
+kronos-gpu-antrenare-513-v9-plin 1800

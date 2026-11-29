@@ -808,6 +808,12 @@ pub static TRAIN_513_DW_V9_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// head's dW), `V9TierWide { wide_tn: true }`. `--pas-dw-lat` only.
 pub static TRAIN_513_DW_WIDE_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-282 (C-168 p.3 P3o, cyber-gpu `f1f8992`, note `C-168_P3o_dw-dupa-umplere.md`): with
+/// [`TRAIN_513_DW_WIDE_IN_CYCLE`], pack #513's fast mixed step with the "after filling" wave rule
+/// (`pack_mixed_fast_attn14_tiered_filled`): all narrow v9 launches go wide (os-523: `v9_tn` @100k 1.371 ms, the
+/// fastest dW). `--pas-v9-plin` only (cycle) and `gpu pas-dw-sim plin` (test build). Off by default.
+pub static TRAIN_513_DW_FILLED_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

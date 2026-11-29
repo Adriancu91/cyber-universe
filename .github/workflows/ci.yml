@@ -54,6 +54,7 @@ jobs:
   # P6-278: `kronos-gpu-antrenare-513-v9` became `kronos-gpu-antrenare-513-100k` (same duration; still 31 parts).
   # P6-280: + `kronos-gpu-antrenare-513-treapta-lansare` (~20 min; still 31 parts).
   # P6-281: + `kronos-gpu-antrenare-513-dw-lat` (~20 min; still 31 parts).
+  # P6-282: + `kronos-gpu-antrenare-513-v9-plin` (~20 min).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
