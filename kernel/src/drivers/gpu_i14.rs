@@ -10139,7 +10139,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             m.push(x);
         }
         lines.push(format!(
-            "{}: kronos --gpu: {}: produsele pe care regula le da lui mm_tc_v8n merg pe mm_tc_v9n dupa biti (--pas-v9, nota Cyber-GPU C-168_P3i): {} {} / {} {} / {} {} registre, SHA-256 verificate (aceleasi binare ca proba --mm-tc-v9), pack_mixed_fast_attn14; v7 si cozile _gelu / _geluf / _res / _pf neatinse (Cyber-GPU, scris inainte: lot 6 toate cele 86 mm_tc_v8n -> v9n (nn 36 / nt 13 / tn 37), lot 2 50 -> v9n (nt 13 / tn 37); oracolul lot 2 ACELEASI NUMERE; Y6 lot 6 ~96-105 ms pe pas daca proba da 27-31 TFLOP/s; DEDUS)",
+            "{}: kronos --gpu: {}: produsele pe care regula le da lui mm_tc_v8n merg pe mm_tc_v9n dupa biti (--pas-v9, nota Cyber-GPU C-168_P3i): {} {} / {} {} / {} {} registre, SHA-256 verificate (aceleasi binare ca proba --mm-tc-v9), pack_mixed_fast_attn14; v7 si cozile _gelu / _geluf / _res / _pf neatinse; mm_tc_v9n_nt urcat dar cu adresa 0 in pas (proba os-517: qkv-513 @64k 1,135 ms fata de mm_tc_v8n 1,006 ms, mai lent; nota P3i punctul 2), produsele qkv raman pe mm_tc_v8n (Cyber-GPU, scris inainte: lot 6 toate cele 86 mm_tc_v8n -> v9n (nn 36 / nt 13 / tn 37), lot 2 50 -> v9n (nt 13 / tn 37); oracolul lot 2 ACELEASI NUMERE; Y6 lot 6 ~96-105 ms pe pas daca proba da 27-31 TFLOP/s; DEDUS)",
             p, tag, progs[0].name, progs[0].registers, progs[1].name, progs[1].registers, progs[2].name, progs[2].registers
         ));
         Some((m[0], m[1], m[2]))
@@ -10635,7 +10635,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         // P6-272: with `--pas-rezidual-inainte-lipit`, the `_res` variants (`pack_mixed_fast_attn13`; `None` = `attn12`).
                         let rfw = res_maps.as_ref().map(|(a, b, c, d)| ts::ResFast { v7: a.va, v8: b.va, v8n: c.va, v8r: d.va });
                         // P6-275: with `--pas-v9`, the three v9n programs where the rule picks v8n (`pack_mixed_fast_attn14`; `None` = `attn13`).
-                        let v9p = v9_maps.as_ref().map(|(a, b, c)| ts::V9Programs { nn: 0, nt: 0, tn: 0, n_nn: a.va, n_nt: b.va, n_tn: c.va });
+                        // os-517 (`--mm-tc-v9`): X4 all six same bits, but qkv-513 @64k `mm_tc_v9n_nt` 1.135 ms vs `mm_tc_v8n` 1.006 ms
+                        // (slower) -> per note P3i point 2 its address stays 0 (those products stay on v8n); `_nn` / `_tn` loaded.
+                        let v9p = v9_maps.as_ref().map(|(a, _b, c)| ts::V9Programs { nn: 0, nt: 0, tn: 0, n_nn: a.va, n_nt: 0, n_tn: c.va });
                         let (zb, qmds, pk) = match (&via, attn, fast) {
                             (Some(v), at, f) if v8p.is_some() && v9p.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
                             (None, at, f) if v8p.is_some() && v9p.is_some() => ts::pack_mixed_fast_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
