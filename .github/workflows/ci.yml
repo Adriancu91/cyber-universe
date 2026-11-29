@@ -56,6 +56,7 @@ jobs:
   # P6-281: + `kronos-gpu-antrenare-513-dw-lat` (~20 min; still 31 parts).
   # P6-282: + `kronos-gpu-antrenare-513-v9-plin` (~20 min).
   # P6-284: + `kronos-gpu-mm-s8` (~7,5 min; still 31 parts).
+  # P6-285: + `kronos-gpu-antrenare-513-v9-nt-plin` (~20 min; table ~57.5 min out of 31, real parts ≤ ~48 min: still 31 parts).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
