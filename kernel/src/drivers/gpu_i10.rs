@@ -454,6 +454,9 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::mma16::MMA16_S8, c::mma16_s8_on_cpu, c::MMA16_S8_NEEDS);
             // P6-284 (C-169 I2): the int8 matmul on 128 x 128 tiles (`mm_s8`).
             cp.register_program_with_needs(nvidia_ga104::mm_s8::MM_S8, c::mm_s8_on_cpu, c::MM_S8_NEEDS);
+            // P6-286 (C-169 I3, cyber-gpu `a66d508`): the int8 matmul on the v9 skeleton (both operands K-major, flags TB only).
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::MM_S8_V9N_NT, c::mm_s8_v9n_nt_on_cpu, c::MM_S8_V9N_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::MM_S8_V9_NT, c::mm_s8_v9_nt_on_cpu, c::MM_S8_V9_NEEDS);
             // P6-218 (cyber-gpu `adc783c`): the grid-barrier probe's model.
             cp.register_program_with_needs(nvidia_ga104::grid_barrier::PROGRAM, c::grid_barrier_on_cpu, c::GRID_BARRIER_NEEDS);
             // P6-240 (cyber-gpu `ce8324a`): `token32`, the whole token in one launch (the list walked through the same models).

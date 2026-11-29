@@ -233,6 +233,14 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     bit față de `gpu_compute::mma_s8::mm_s8_ref`; apoi, doar dacă toate trec, formele #513 qkv-513 / -dx / -dw în VRAM (intrările
     urcate și recitite), 5 lansări fiecare, 6 rânduri din C + garda judecate față de oracol → `mm_s8 … ACEIASI BITI`,
     `proba mm_s8: TRECE / NU TRECE / NU A TERMINAT`, `kt mm_s8 <forma> … median ns … TOPS`. Test: `kronos-gpu-mm-s8`.
+    **P6-286 (C-169 I3, nota Cyber-GPU `C-169_I3_mm-s8-v9.md`, `a66d508`): 8 biți pe scheletul v9.** Cu `… --mm-tc … --mm-tc-s8-v9`
+    (după `--mm-tc-s8`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_S8V9_IN_CYCLE`; în build-ul de test `gpu mm-tc-sim s8v9`):
+    imediat înaintea probei `mm_tc`, `gpu_i14::mm_s8_v9_probe` verifică SHA-256 al lui `mm_s8_v9n_nt` (propus, 128 × 64) și
+    `mm_s8_v9_nt` (comparație, 128 × 128), le mapează cu pagina de pază și le lansează cu QMD-ul lor la treapta 100 KiB. Ambii
+    operanzi cu K pe rând (doar `TB`, +`BIAS`). Întâi cele 14 seturi mici ale notei (T322b–d) pe fiecare program pe care îl încap
+    (27 de rulări), bit cu bit față de `mm_s8_ref`; apoi, doar dacă toate trec, qkv / dX / dW întregi în VRAM (urcate și recitite
+    o dată), trei rulări (îngust @100k, lat @100k, îngust @64k) × 5 lansări, benzile + garda judecate →
+    `proba mm_s8_v9: TRECE …`, `kt mm_s8_v9n_nt@100k <forma> median ns`. Test: `kronos-gpu-mm-s8-v9`.
 
     **P6-218 (cyber-gpu `adc783c`, nota `C-157_P2zh_proba-barierei.md`): proba barierei pe toată placa.** Cu `test-placa … --bariera`
     (după `--p8`/`--p8-s8`, înainte de `--colsum`; `gpu_tur::BARRIER_IN_CYCLE`; în build-ul de test `gpu bariera-sim on`):

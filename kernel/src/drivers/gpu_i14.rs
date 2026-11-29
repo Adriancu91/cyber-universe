@@ -3455,6 +3455,12 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!("{}: kronos --gpu: proba mm_s8: oprita: {}", p, e));
             }
         }
+        // P6-286 (C-169 I3): the int8 matmul on the v9 skeleton (`… --mm-tc … --mm-tc-s8-v9`), after `mm_s8`, before `mm_tc`.
+        if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && super::gpu_tur::MM_TC_S8V9_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+            if let Err(e) = mm_s8_v9_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
+                lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: oprita: {}", p, e));
+            }
+        }
         if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
             if let Err(e) = mm_tc_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
                 lines.push(format!("{}: kronos --gpu: proba mm_tc: oprita: {}", p, e));
@@ -4934,6 +4940,498 @@ pub(crate) fn mm_s8_self_test() -> bool {
     let s = S8Mm { name: String::new(), m: 6144, n: 2304, k: 768, flags: 0, a: Vec::new(), b: Vec::new(), bias: Vec::new() };
     ok &= s8_tops_x100(&s, 1_000_000) == 2174; // 21,74 GOP in 1 ms = 21,74 TOPS
     ok &= s8_mm_bands(6144) == [0, 3071, 6142] && s8_mm_bands(2304) == [0, 1151, 2302];
+    ok
+}
+
+/// P6-286 (C-169 I3, cyber-gpu note `C-169_I3_mm-s8-v9.md`, `a66d508`): the runs of the big sets — (program, shared-memory
+/// step, name): the proposed narrow program and the wide one at 100 KiB, then the narrow one at 64 KiB (J11).
+const S8V9_RUNS: [(nvidia_ga104::mm_s8_v9::Program, u32, &str); 3] = [
+    (nvidia_ga104::mm_s8_v9::V9N_NT, STEP_100K, "mm_s8_v9n_nt@100k"),
+    (nvidia_ga104::mm_s8_v9::V9_NT, STEP_100K, "mm_s8_v9_nt@100k"),
+    (nvidia_ga104::mm_s8_v9::V9N_NT, STEP_64K, "mm_s8_v9n_nt@64k"),
+];
+
+/// P6-286: the `kt` rows of the big sets: [run][set][same bits (1/0), median ns, TOPS ×100].
+const S8V9_KT: [[[&str; 3]; 3]; 3] = [
+    [
+        ["kt mm_s8_v9n_nt@100k qkv-513 aceiasi biti (1/0)", "kt mm_s8_v9n_nt@100k qkv-513 median ns", "kt mm_s8_v9n_nt@100k qkv-513 TOPS x100"],
+        ["kt mm_s8_v9n_nt@100k qkv-513-dx aceiasi biti (1/0)", "kt mm_s8_v9n_nt@100k qkv-513-dx median ns", "kt mm_s8_v9n_nt@100k qkv-513-dx TOPS x100"],
+        ["kt mm_s8_v9n_nt@100k qkv-513-dw aceiasi biti (1/0)", "kt mm_s8_v9n_nt@100k qkv-513-dw median ns", "kt mm_s8_v9n_nt@100k qkv-513-dw TOPS x100"],
+    ],
+    [
+        ["kt mm_s8_v9_nt@100k qkv-513 aceiasi biti (1/0)", "kt mm_s8_v9_nt@100k qkv-513 median ns", "kt mm_s8_v9_nt@100k qkv-513 TOPS x100"],
+        ["kt mm_s8_v9_nt@100k qkv-513-dx aceiasi biti (1/0)", "kt mm_s8_v9_nt@100k qkv-513-dx median ns", "kt mm_s8_v9_nt@100k qkv-513-dx TOPS x100"],
+        ["kt mm_s8_v9_nt@100k qkv-513-dw aceiasi biti (1/0)", "kt mm_s8_v9_nt@100k qkv-513-dw median ns", "kt mm_s8_v9_nt@100k qkv-513-dw TOPS x100"],
+    ],
+    [
+        ["kt mm_s8_v9n_nt@64k qkv-513 aceiasi biti (1/0)", "kt mm_s8_v9n_nt@64k qkv-513 median ns", "kt mm_s8_v9n_nt@64k qkv-513 TOPS x100"],
+        ["kt mm_s8_v9n_nt@64k qkv-513-dx aceiasi biti (1/0)", "kt mm_s8_v9n_nt@64k qkv-513-dx median ns", "kt mm_s8_v9n_nt@64k qkv-513-dx TOPS x100"],
+        ["kt mm_s8_v9n_nt@64k qkv-513-dw aceiasi biti (1/0)", "kt mm_s8_v9n_nt@64k qkv-513-dw median ns", "kt mm_s8_v9n_nt@64k qkv-513-dw TOPS x100"],
+    ],
+];
+/// P6-286: the small sets of the note (Cyber-GPU's T322b–d), every one with flags `TB` (both operands K-major, B stored
+/// [n, k]) — four aligned shapes with and without `BIAS`, 128 × 192 × 128 (narrow only: n % 128 = 64), the extremes on
+/// K = 6 144 (all −128 × −128 and −128 × 127, bias ±2²⁰: the largest sums that still fit in i32), and the three #513
+/// shapes with M and N cut (K whole), with `BIAS`.
+fn s8v9_small_sets() -> Vec<S8Mm> {
+    use nvidia_ga104::mm_tc::{BIAS, TB};
+    let mut g = S8Lcg(0x3220_c169_0309);
+    let mut v = Vec::new();
+    for (m, n, k) in [(128usize, 128usize, 64usize), (128, 256, 128), (256, 128, 192), (384, 384, 64)] {
+        let a = g.i8s(m * k);
+        let b = g.i8s(n * k);
+        let bias = g.bias(n);
+        for flags in [TB, TB | BIAS] {
+            v.push(S8Mm { name: format!("{}x{}x{} optiuni {}", m, n, k, flags), m, n, k, flags, a: a.clone(), b: b.clone(), bias: bias.clone() });
+        }
+    }
+    let (m, n, k) = (128usize, 192usize, 128usize);
+    let (a, b) = (g.i8s(m * k), g.i8s(n * k));
+    v.push(S8Mm { name: format!("{}x{}x{} optiuni {} (doar ingust)", m, n, k, TB), m, n, k, flags: TB, a, b, bias: Vec::new() });
+    let (m, n, k) = (128usize, 128usize, 6_144usize);
+    let bias: Vec<i32> = (0..n).map(|i| if i % 2 == 0 { 1 << 20 } else { -(1 << 20) }).collect();
+    for (name, bv) in [("extrem -128 x -128", -128i8), ("extrem -128 x 127", 127i8)] {
+        v.push(S8Mm { name: String::from(name), m, n, k, flags: TB | BIAS, a: alloc::vec![-128i8; m * k], b: alloc::vec![bv; n * k], bias: bias.clone() });
+    }
+    for (what, m, n, k) in [("qkv taiat", 256usize, 256usize, 768usize), ("dX taiat", 128, 256, 2_304), ("dW taiat", 128, 128, 6_144)] {
+        let a = g.i8s(m * k);
+        let b = g.i8s(n * k);
+        let bias = g.bias(n);
+        v.push(S8Mm { name: format!("{} {}x{}x{}", what, m, n, k), m, n, k, flags: TB | BIAS, a, b, bias });
+    }
+    v
+}
+
+/// P6-286: the big sets — `i` = 0, 1, 2: the shapes of `qkv-513` (6 144 × 2 304 × 768, `TB | BIAS`), `qkv-513-dx`
+/// (6 144 × 768 × 2 304, `TB`) and `qkv-513-dw` (2 304 × 768 × 6 144, `TB`), with both operands generated K-major (the
+/// note: random data anyway, only m × n × k counts).
+fn s8v9_big_set(i: usize) -> Option<S8Mm> {
+    use nvidia_ga104::mm_tc_probe as tp;
+    let si = [tp::QKV_SET, tp::QKV_DX_SET, tp::QKV_DW_SET].get(i).copied()?;
+    let s = tp::set(si)?;
+    let (m, n, k) = (s.m as usize, s.n as usize, s.k as usize);
+    let mut g = S8Lcg(0x0322_5138 + i as u64);
+    let a = g.i8s(m * k);
+    let b = g.i8s(n * k);
+    let bias = g.bias(n);
+    let flags = nvidia_ga104::mm_tc::TB | (s.flags & nvidia_ga104::mm_tc::BIAS);
+    Some(S8Mm { name: String::from(s.name), m, n, k, flags, a, b, bias })
+}
+
+/// P6-286: `cbuf` and `QMD` of one `mm_s8_v9*` launch: `mm_s8_v9::cbuf` (refuses anything but `TB` / misaligned),
+/// the program's registers, block, grid and shared memory, at the given shared-memory step.
+fn s8v9_launch_bytes(prog: &nvidia_ga104::mm_s8_v9::Program, args: &nvidia_ga104::mm_tc::Args, prog_va: u64, zone_va: u64, step: u32) -> GpuResult<([u8; nvidia_ga104::mm_s8_v9::CBUF_BYTES], Vec<u8>)> {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    use nvidia_ga104::qmd::ComputeQmd;
+    let cb = s9::cbuf(prog, args).ok_or(bad("mm_s8_v9: argumente"))?;
+    let q = ComputeQmd {
+        program_va: prog_va,
+        registers: prog.registers,
+        cbuf0_va: zone_va,
+        cbuf0_size: s9::CBUF_BYTES as u32,
+        grid: prog.grid(args),
+        block: prog.block(),
+        release: None,
+    };
+    let bytes = if step == STEP_100K { q.to_bytes_with_sm_config_ga10x(&prog.shared(), STEP_100K)?.to_vec() } else { q.to_bytes_with_sm_config(&prog.shared(), step)?.to_vec() };
+    Ok((cb, bytes))
+}
+
+/// P6-286 (C-169 I3, cyber-gpu `a66d508`, note `C-169_I3_mm-s8-v9.md`): the int8 matmul on the v9 skeleton —
+/// `mm_s8_v9n_nt` (128 × 64 tiles, proposed) and `mm_s8_v9_nt` (128 × 128, comparison), both operands K-major (flags
+/// `TB` only) — right before the `mm_tc` probe (after `mm_s8` when asked too). Both SHA-256 first, both mapped with the
+/// guard page; the cbuf of `mm_s8_v9::cbuf`, the program's own QMD at the 100 KiB step. First the small sets of
+/// [`s8v9_small_sets`] in host RAM on every program they fit (C and a guard start as `0x7fff_fff7`), each judged **bit
+/// for bit** against `mm_s8_ref`; then, only if they all pass, the three #513 shapes of [`s8v9_big_set`] in VRAM, each
+/// uploaded and read back once, then the runs of [`S8V9_RUNS`] with 5 launches each and 6 rows of C + the guard judged.
+/// In SIMULARE the big launches are skipped. New for the board: only these two programs; no register write.
+#[allow(clippy::too_many_arguments)]
+fn mm_s8_v9_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+) -> GpuResult<()> {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    let label = if permit.is_some() { "placa" } else { "SIMULARE" };
+    for prog in s9::PROGRAMS {
+        let sha = sha256_hex(prog.code);
+        if sha != prog.sha256 {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: SHA-256 al programului {} = {}, nu cel din nota ({}): nimic trimis", p, prog.name, sha, prog.sha256));
+            return Err(bad("mm_s8_v9: SHA-256 gresit"));
+        }
+    }
+    let small = s8v9_small_sets();
+    for prog in s9::PROGRAMS {
+        lines.push(format!(
+            "{}: kronos --gpu: proba mm_s8_v9 ({}): programul {} ({} octeti, SHA-256 {}..., {} registre, blocuri de {}, {} B partajati, o bariera, placi 128 x {}), doar optiunea TB (+BIAS)",
+            p,
+            label,
+            prog.name,
+            prog.code.len(),
+            &prog.sha256[..16],
+            prog.registers,
+            prog.block()[0],
+            prog.shared().bytes,
+            prog.block_ncols()
+        ));
+    }
+    lines.push(format!(
+        "{}: kronos --gpu: proba mm_s8_v9: {} seturi mici (TB), fiecare pe programele pe care le incape, apoi qkv-513 / qkv-513-dx / qkv-513-dw (ingust @100k, lat @100k, ingust @64k), judecat bit cu bit; piesele verificate pe procesor: {}",
+        p,
+        small.len(),
+        if mm_s8_v9_self_test() { "DA" } else { "NU" }
+    ));
+    let mut progs = Vec::new();
+    for prog in s9::PROGRAMS {
+        let m = map_vram(st, program_map_bytes(prog.code.len() as u64))?;
+        put_bytes(st.mem.writer_mut(), m.pa, prog.code)?;
+        progs.push(m);
+    }
+    let zone = map_vram(st, PAGE)?;
+    let qmd_va = zone.va + s9::CBUF_BYTES as u64;
+    let most = small.iter().map(|s| s.layout().bytes as u64).max().unwrap_or(PAGE);
+    let buf = st.mem.alloc_sys_mapped(&arena_pages(0, most.div_ceil(PAGE))?)?;
+    if !buf.va.is_multiple_of(PAGE) {
+        return Err(bad("mm_s8_v9: bufferul nu e aliniat la 4 KiB"));
+    }
+    let mut maps = ctx.maps.clone();
+    maps.extend(progs.iter().copied());
+    maps.push(zone);
+    // 1. The small sets, in host RAM, on every program each fits.
+    let mut same = 0usize;
+    let mut run = 0usize;
+    let mut times: Vec<u64> = Vec::new();
+    let mut stopped = false;
+    'small: for (pi, prog) in s9::PROGRAMS.iter().enumerate() {
+        for (i, s) in small.iter().enumerate() {
+            if !s9::fits(prog, &s.args(buf.va)) {
+                continue;
+            }
+            run += 1;
+            let want = gpu_compute::mma_s8::mm_s8_ref(&s.product()).ok_or_else(|| bad("mm_s8_v9: un set iese din i32 (nu se trimite)"))?;
+            let lay = s.layout();
+            let mut bytes = s.inputs();
+            bytes.extend(core::iter::repeat_n(S8_UNWRITTEN.to_le_bytes(), (lay.bytes - lay.c) / 4).flatten());
+            ram_write(&buf, &bytes);
+            let (cb, q) = s8v9_launch_bytes(prog, &s.args(buf.va), progs[pi].va, zone.va, STEP_100K)?;
+            {
+                let w = st.mem.writer_mut();
+                put_bytes(w, zone.pa, &cb)?;
+                put_bytes(w, zone.pa + s9::CBUF_BYTES as u64, &q)?;
+            }
+            let sys = [ctx.sys.clone(), buf.clone()];
+            match mm_tc_launch(vbar, clock, journal, st, l, permit, doorbell, subs, ctx, &maps, &sys, qmd_va)? {
+                Ok(ns) => times.push(ns),
+                Err(got) => {
+                    lines.push(format!(
+                        "{}: kronos --gpu: proba mm_s8_v9: placa nu a terminat {} la setul {} ({}): ultima inregistrare = {:#x}; proba oprita, fara reincercare",
+                        p, prog.name, i, s.name, got
+                    ));
+                    stopped = true;
+                    break 'small;
+                }
+            }
+            let back = s8_words(&ram_read_at(&buf, lay.c as u64, (lay.bytes - lay.c) as u64));
+            let (c, guard) = back.split_at(s.m * s.n);
+            let guard_ok = guard.iter().all(|w| *w == S8_UNWRITTEN);
+            match (s8_first_diff(c, &want), guard_ok) {
+                (None, true) => {
+                    same += 1;
+                    lines.push(format!("{}: kronos --gpu: {} set {} {} ({}): ACEIASI BITI", p, prog.name, i, s.name, label));
+                }
+                (None, false) => lines.push(format!("{}: kronos --gpu: {} set {} {} ({}): C corect, dar garda de dupa C ATINSA", p, prog.name, i, s.name, label)),
+                (Some((at, nd)), _) => lines.push(format!(
+                    "{}: kronos --gpu: {} set {} {} ({}): DIFERA la ({}, {}): placa {}, oracol {} ({} cuvinte diferite din {}{}{})",
+                    p,
+                    prog.name,
+                    i,
+                    s.name,
+                    label,
+                    at / s.n,
+                    at % s.n,
+                    c[at],
+                    want[at],
+                    nd,
+                    want.len(),
+                    if c.contains(&S8_UNWRITTEN) { "; unele nescrise" } else { "" },
+                    if guard_ok { "" } else { "; garda ATINSA" }
+                )),
+            }
+        }
+    }
+    times.sort_unstable();
+    let small_ns = times.get(times.len() / 2).copied();
+    journal.push(Event::Value { what: "kt mm_s8_v9 seturi mici aceiasi biti", value: same as u32 });
+    lines.push(format!(
+        "{}: kronos --gpu: mm_s8_v9 seturile mici: {} / {} rulari cu aceiasi biti ca oracolul (mm_s8_ref), timp median {} ns",
+        p,
+        same,
+        run,
+        small_ns.map_or(String::from("?"), |n| format!("{}", n))
+    ));
+    let small_ok = !stopped && same == run;
+    // 2. The big sets, in VRAM, only after every small run passed.
+    let mut big_same = 0usize;
+    let mut big_run = 0usize;
+    if !small_ok && !stopped {
+        lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: seturile mari NU se lanseaza (nu toate seturile mici au aceiasi biti)", p));
+    }
+    if small_ok {
+        for bi in 0..S8_BIG_SETS {
+            let Some(s) = s8v9_big_set(bi) else { continue };
+            match s8v9_big(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &maps, &progs, zone, &s, bi, label)? {
+                Some((r, ok)) => {
+                    big_run += r;
+                    big_same += ok;
+                }
+                None => {
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+    }
+    let total = run + big_run;
+    let good = same + big_same;
+    let verdict = if stopped {
+        "NU A TERMINAT"
+    } else if good == total {
+        "TRECE"
+    } else {
+        "NU TRECE"
+    };
+    let ns = small_ns.map_or(String::from("?"), |n| format!("{}", n));
+    lines.push(format!(
+        "{}: kronos --gpu: proba mm_s8_v9: {}: {} / {} rulari cu aceiasi biti ca oracolul ({} pe seturi mici, {} mari rulate pe placa), timp median pe setul mic {} ns",
+        p, verdict, good, total, run, big_run, ns
+    ));
+    lines.push(format!("{}: kronos --gpu: kt mm_s8_v9 {} {}/{} median mic {} ns", p, verdict, good, total, ns));
+    if stopped {
+        Err(GpuError::Timeout { waited_us: WAIT_US })
+    } else {
+        Ok(())
+    }
+}
+
+/// P6-286: one big set of the `mm_s8_v9` probe (`bi` = 0 qkv-513, 1 -dx, 2 -dw): its buffer in VRAM, the inputs up and
+/// back once (compared byte for byte; nothing launched on a wrong upload), then every run of [`S8V9_RUNS`]: the bands and
+/// the guard filled with `0x7fff_fff7`, [`S8_REPEATS`] launches with their times, the bands and the guard back, judged on
+/// the CPU. `Some((runs judged, runs with the same bits))`, `None` = the board did not finish a copy or a launch.
+#[allow(clippy::too_many_arguments)]
+fn s8v9_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+    maps: &[Mapping],
+    progs: &[Mapping],
+    zone: Mapping,
+    s: &S8Mm,
+    bi: usize,
+    label: &str,
+) -> GpuResult<Option<(usize, usize)>> {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    let lay = s.layout();
+    let big = match map_vram(st, lay.bytes as u64) {
+        Ok(m) if m.va.is_multiple_of(PAGE) => m,
+        Ok(_) => {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: {} omis: bufferul din VRAM nu e aliniat la 4 KiB", p, s.name));
+            return Ok(Some((0, 0)));
+        }
+        Err(e) => {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: {} omis: {} MB de VRAM nu s-au putut lua ({:?})", p, s.name, lay.bytes / 1_000_000, e));
+            return Ok(Some((0, 0)));
+        }
+    };
+    let win = I11_BOARD_BYTES;
+    let host = st.mem.alloc_sys_mapped(&arena_pages(0, win / PAGE)?)?;
+    let cz = map_vram(st, PAGE)?;
+    let mut maps = maps.to_vec();
+    maps.push(big);
+    maps.push(cz);
+    let sys = [ctx.sys.clone(), host.clone()];
+    let copy = |vbar: &mut V, clock: &mut K, journal: &mut Journal, st: &mut GpuState, l: &mut Launched, doorbell: &mut Bell<'_, V>, subs: &mut u32, src: u64, dst: u64, len: u64| -> GpuResult<bool> {
+        {
+            let w = st.mem.writer_mut();
+            put_bytes(w, cz.pa, &transfer::copy_cbuf(src, dst, len)?)?;
+            put_bytes(w, cz.pa + 0x800, &transfer::copy_qmd(ctx.copy_va, cz.va, len)?.to_bytes()?)?;
+        }
+        Ok(mm_tc_launch(vbar, clock, journal, st, l, permit, doorbell, subs, ctx, &maps, &sys, cz.va + 0x800)?.is_ok())
+    };
+    // 1. The inputs, up and back, once for all the runs.
+    let t0 = crate::time::since_boot_us();
+    let inputs = s.inputs();
+    let mut same_up = true;
+    for (k, piece) in inputs.chunks(win as usize).enumerate() {
+        let at = k as u64 * win;
+        ram_write(&host, piece);
+        if !copy(vbar, clock, journal, st, l, doorbell, subs, host.va, big.va + at, (piece.len() as u64).next_multiple_of(16))? {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: {}: urcarea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, s.name, k));
+            return Ok(None);
+        }
+    }
+    for (k, piece) in inputs.chunks(win as usize).enumerate() {
+        let at = k as u64 * win;
+        if !copy(vbar, clock, journal, st, l, doorbell, subs, big.va + at, host.va, (piece.len() as u64).next_multiple_of(16))? {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: {}: recitirea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, s.name, k));
+            return Ok(None);
+        }
+        same_up &= ram_read(&host, piece.len() as u64) == piece;
+    }
+    let up_ms = t0.zip(crate::time::since_boot_us()).map_or(0, |(a, b)| b.saturating_sub(a) / 1000);
+    let fnv = fnv1a_bytes(&inputs);
+    drop(inputs);
+    if !same_up {
+        lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: {}: intrarile recitite din VRAM NU sunt cele urcate ({} octeti); nimic lansat", p, s.name, lay.c));
+        return Ok(Some((0, 0)));
+    }
+    lines.push(format!(
+        "{}: kronos --gpu: proba mm_s8_v9: {} ({} x {} x {}, optiuni {}, B tinut [n, k]): {} octeti de intrari i8 urcati si recititi identic din VRAM (fnv {:#010x}) in {} ms; bufferul {} octeti",
+        p, s.name, s.m, s.n, s.k, s.flags, lay.c, fnv, up_ms, lay.bytes
+    ));
+    let row = 4 * s.n;
+    let mut ranges: Vec<(usize, usize)> = s8_mm_bands(s.m).iter().map(|r| (lay.c + r * row, 2 * row)).collect();
+    ranges.push((lay.guard, 4 * S8_GUARD));
+    let mut judged = 0usize;
+    let mut good = 0usize;
+    for (ri, (prog, step, rname)) in S8V9_RUNS.iter().enumerate() {
+        let pi = s9::PROGRAMS.iter().position(|q| q.code == prog.code).unwrap_or(0);
+        if !s9::fits(prog, &s.args(big.va)) {
+            lines.push(format!("{}: kronos --gpu: proba {}: {} omis (nu se aliniaza blocului)", p, rname, s.name));
+            continue;
+        }
+        // 2. The bands and the guard filled with 0x7fff_fff7.
+        for &(o, n) in &ranges {
+            let bytes: Vec<u8> = core::iter::repeat_n(S8_UNWRITTEN.to_le_bytes(), n / 4).flatten().collect();
+            ram_write(&host, &bytes);
+            if !copy(vbar, clock, journal, st, l, doorbell, subs, host.va, big.va + o as u64, (n as u64).next_multiple_of(16))? {
+                lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: {}: umplerea benzilor nu s-a terminat; proba oprita, fara reincercare", p, s.name));
+                return Ok(None);
+            }
+        }
+        if permit.is_none() {
+            // SIMULARE: the bands and the guard come back as filled (nothing launched on them).
+            let mut untouched = true;
+            for &(o, n) in &ranges {
+                if !copy(vbar, clock, journal, st, l, doorbell, subs, big.va + o as u64, host.va, (n as u64).next_multiple_of(16))? {
+                    return Ok(None);
+                }
+                untouched &= s8_words(&ram_read(&host, n as u64)).iter().all(|w| *w == S8_UNWRITTEN);
+            }
+            lines.push(format!(
+                "{}: kronos --gpu: proba {} {} (SIMULARE): benzile si garda umplute cu 0x7fff_fff7 si recitite ({}); cele {} lansari sarite in simulare",
+                p,
+                rname,
+                s.name,
+                if untouched { "neatinse" } else { "ATINSE" },
+                S8_REPEATS
+            ));
+            continue;
+        }
+        // 3. The launches, each its own submission and time.
+        let (cb, q) = s8v9_launch_bytes(prog, &s.args(big.va), progs[pi].va, zone.va, *step)?;
+        {
+            let w = st.mem.writer_mut();
+            put_bytes(w, zone.pa, &cb)?;
+            put_bytes(w, zone.pa + s9::CBUF_BYTES as u64, &q)?;
+        }
+        let mut times = Vec::new();
+        let t0 = clock.now_us();
+        for r in 0..S8_REPEATS {
+            match mm_tc_launch(vbar, clock, journal, st, l, permit, doorbell, subs, ctx, &maps, &sys, zone.va + s9::CBUF_BYTES as u64)? {
+                Ok(ns) => times.push(ns),
+                Err(got) => {
+                    lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: placa nu a terminat {} la {}, lansarea {}: ultima inregistrare = {:#x}; proba oprita, fara reincercare", p, rname, s.name, r, got));
+                    return Ok(None);
+                }
+            }
+        }
+        let what = format!("{} pe setul {}", rname, s.name);
+        if let Some(w) = super::gpu_golden::speed_window_line(p, &what, t0, clock.now_us(), journal) {
+            lines.push(w);
+        }
+        // 4. The bands and the guard back, judged against the oracle on those rows.
+        let mut back = Vec::new();
+        for &(o, n) in &ranges {
+            if !copy(vbar, clock, journal, st, l, doorbell, subs, big.va + o as u64, host.va, (n as u64).next_multiple_of(16))? {
+                lines.push(format!("{}: kronos --gpu: proba mm_s8_v9: {}: citirea benzilor nu s-a terminat; proba oprita, fara reincercare", p, s.name));
+                return Ok(None);
+            }
+            back.push(s8_words(&ram_read(&host, n as u64)));
+        }
+        let guard_ok = back[3].iter().all(|w| *w == S8_UNWRITTEN);
+        let mut ok = guard_ok;
+        let mut first: Option<String> = None;
+        for (b2, r0) in s8_mm_bands(s.m).into_iter().enumerate() {
+            let want = s.rows_ref(r0, 2).ok_or_else(|| bad("mm_s8_v9: o banda iese din i32"))?;
+            if let Some((at, nd)) = s8_first_diff(&back[b2], &want) {
+                ok = false;
+                if first.is_none() {
+                    first = Some(format!("DIFERA la ({}, {}): placa {}, oracol {} ({} cuvinte diferite in banda)", r0 + at / s.n, at % s.n, back[b2][at], want[at], nd));
+                }
+            }
+        }
+        let mut sorted = times.clone();
+        sorted.sort_unstable();
+        let med = sorted[sorted.len() / 2];
+        let tops = s8_tops_x100(s, med);
+        journal.push(Event::Value { what: S8V9_KT[ri][bi][0], value: u32::from(ok) });
+        journal.push(Event::Value { what: S8V9_KT[ri][bi][1], value: med.min(u32::MAX as u64) as u32 });
+        journal.push(Event::Value { what: S8V9_KT[ri][bi][2], value: tops.min(u32::MAX as u64) as u32 });
+        let bits = match (&first, guard_ok) {
+            (Some(d), _) => d.clone(),
+            (None, true) => String::from("ACEIASI BITI (6 randuri, garda neatinsa)"),
+            (None, false) => String::from("benzile corecte, dar garda de dupa C ATINSA"),
+        };
+        lines.push(format!(
+            "{}: kronos --gpu: {} {} ({}): {}; {} lansari, median {} ns = {}.{:02} TOPS (timpii {:?} ns)",
+            p, rname, s.name, label, bits, S8_REPEATS, med, tops / 100, tops % 100, times
+        ));
+        lines.push(format!("{}: kronos --gpu: kt {} {} {} median {} ns {}.{:02} TOPS", p, rname, s.name, if ok { "TRECE" } else { "NU TRECE" }, med, tops / 100, tops % 100));
+        judged += 1;
+        good += usize::from(ok);
+    }
+    Ok(Some((judged, good)))
+}
+
+/// P6-286: self-test of the probe's pieces on the CPU — every small set fits i32 and fits the narrow program (the wide
+/// one all but the narrow-only width), the extremes give the note's sums, the big sets are `TB` and fit both programs,
+/// the cbuf equals `Args::cbuf`, the 27 `kt` names are distinct.
+pub(crate) fn mm_s8_v9_self_test() -> bool {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    let base = 0x10_0000u64;
+    let small = s8v9_small_sets();
+    let mut ok = small.len() == 14 && small.iter().all(|s| gpu_compute::mma_s8::mm_s8_ref(&s.product()).is_some());
+    ok &= small.iter().all(|s| s9::fits(&s9::V9N_NT, &s.args(base)));
+    ok &= small.iter().filter(|s| s9::fits(&s9::V9_NT, &s.args(base))).count() == 13;
+    ok &= gpu_compute::mma_s8::mm_s8_ref(&small[9].product()).is_some_and(|c| c[0] as i64 == 6_144 * 16_384 + (1 << 20));
+    ok &= gpu_compute::mma_s8::mm_s8_ref(&small[10].product()).is_some_and(|c| c[0] as i64 == -6_144 * 16_256 + (1 << 20));
+    for i in 0..S8_BIG_SETS {
+        let Some(s) = s8v9_big_set(i) else { return false };
+        let a = s.args(base);
+        ok &= a.flags & !nvidia_ga104::mm_tc::BIAS == nvidia_ga104::mm_tc::TB;
+        ok &= s9::PROGRAMS.iter().all(|p| s9::fits(p, &a) && s9::cbuf(p, &a) == a.cbuf());
+        ok &= s.a.len() == s.m * s.k && s.b.len() == s.n * s.k;
+    }
+    let mut names: Vec<&str> = S8V9_KT.iter().flatten().flatten().copied().collect();
+    names.sort_unstable();
+    names.dedup();
+    ok &= names.len() == 27;
     ok
 }
 
