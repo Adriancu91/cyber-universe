@@ -9653,6 +9653,13 @@ const KT_513_TAIL_PF: &str = "kt antrenare-513 coada cu citiri inainte in pas ra
 const KT_513_MM_V9: &str = "kt antrenare-513 mm_tc_v9n in pas (1/0)";
 /// P6-278: the shared-memory step (KiB) of every launch in #513's fast mixed step (64, or 100 with `--pas-100k`).
 const KT_513_FAST_SM_STEP_KIB: &str = "kt antrenare-513 treapta memoriei comune pas rapid KiB";
+/// P6-280: 1 when #513's fast mixed step took the shared-memory step per launch (`--pas-treapta[-ingust]`, note P3m).
+const KT_513_TIER_PER_LAUNCH: &str = "kt antrenare-513 treapta pe lansare (1/0)";
+/// P6-280: 1 when the wide `mm_tc_v9_nt` was loaded for the head (`--pas-treapta`, `wide_nt: true`).
+const KT_513_TIER_WIDE_NT: &str = "kt antrenare-513 mm_tc_v9_nt lat in pas (1/0)";
+/// P6-280: on the first step's list, the launches at 100 KiB (the v9 ones) and those on the wide `mm_tc_v9_nt`.
+const KT_513_TIER_LIFTED: &str = "kt antrenare-513 lansari la 100 KiB pe pas";
+const KT_513_TIER_WIDE: &str = "kt antrenare-513 lansari pe mm_tc_v9_nt lat pe pas";
 const KT_513_OUTSIDE_US: &str = "kt antrenare-513 us in afara placii pe pas (median)";
 /// P6-217 (note C-157_P2zg step 2): two batch slots (1/0), and the parts of steps 2..N sent while the step before ran.
 const KT_513_SLOTS: &str = "kt antrenare-513 doua locuri de lot (1/0)";
@@ -10068,6 +10075,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // shared-memory step (`pack_mixed_fast_attn14_ga10x`, one step on every launch; os-521: the board takes 26, same bits).
     let step100k_on = res_fwd_on && super::gpu_tur::TRAIN_513_STEP_100K_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let mixed_step: u32 = if step100k_on { nvidia_ga104::qmd::SM_CONFIG_STEP_100K } else { MIXED_FAST_STEP };
+    // P6-280 (`--pas-treapta[-ingust]`, cyber-gpu `5aef559`, note C-168_P3m): over `--pas-v9 --pas-100k`, 100 KiB only on
+    // the v9 launches (`V9Step::PerLaunch`), 64 KiB on the rest; with `wide_nt` the head on the wide `mm_tc_v9_nt`.
+    let tier_on = step100k_on
+        && super::gpu_tur::TRAIN_513_MM_V9_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)
+        && super::gpu_tur::TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    let wide_on = tier_on && super::gpu_tur::TRAIN_513_TIER_WIDE_NT_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    let tier = ts::V9Tier { step: if tier_on { ts::V9Step::PerLaunch } else { ts::V9Step::Whole }, wide_nt: wide_on };
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
         let pl = if fused_tile {
@@ -10464,10 +10478,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // the one without v9, `attn13`, byte for byte). P6-278 (note C-168_P3k): os-521 (`--mm-tc-100k`) at the 100 KiB step:
     // qkv `mm_tc_v9n_nt` 0.897 ms (v8r @64k 0.980), dX `mm_tc_v9n_nn` 0.829 ms (v8n @64k 0.940) -> both loaded with
     // `--pas-100k`; dW `mm_tc_v9n_tn` stays 0 (slower than v8n). SHA-256 of note P3h first, each with the tail page.
-    let v9_maps: Option<(Mapping, Mapping)> = if v8_maps.is_some() && step100k_on && super::gpu_tur::TRAIN_513_MM_V9_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+    let v9_maps: Option<(Mapping, Mapping, Option<Mapping>)> = if v8_maps.is_some() && step100k_on && super::gpu_tur::TRAIN_513_MM_V9_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         use nvidia_ga104::mm_tc_v9 as m9;
         // Note C-168_P3h: the SHA-256 of `mm_tc_v9n_nn`, `mm_tc_v9n_nt` (PROGRAMS[3], PROGRAMS[4]).
         let progs = [m9::PROGRAMS[3], m9::PROGRAMS[4]];
+        // P6-280: with `--pas-treapta` also the wide `mm_tc_v9_nt` (PROGRAMS[1], same binary as os-517 / os-521).
+        let wide = m9::PROGRAMS[1];
+        if wide_on && sha256_hex(wide.code) != wide.sha256 {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui mm_tc_v9_nt nu e cel din nota: nimic trimis", p, tag));
+            return Err(bad("pasul mixt rapid: SHA-256 mm_tc_v9_nt gresit"));
+        }
         if progs.iter().any(|g| sha256_hex(g.code) != g.sha256) {
             lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui mm_tc_v9n_nn / mm_tc_v9n_nt nu e cel din nota: nimic trimis", p, tag));
             return Err(bad("pasul mixt rapid: SHA-256 mm_tc_v9n gresit"));
@@ -10482,7 +10502,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: --pas-v9 cu --pas-100k (nota Cyber-GPU C-168_P3k; proba os-521 @100k: qkv mm_tc_v9n_nt 0,897 ms fata de v8r @64k 0,980, dX mm_tc_v9n_nn 0,829 ms fata de v8n @64k 0,940, aceiasi biti): produsele pe care regula le da lui mm_tc_v8n merg pe {} ({} registre) / {} ({} registre) dupa biti, SHA-256 verificate (aceleasi binare ca proba); mm_tc_v9n_tn cu adresa 0 (dW mai lent), produsele lui raman pe mm_tc_v8n",
             p, tag, progs[0].name, progs[0].registers, progs[1].name, progs[1].registers
         ));
-        Some((m[0], m[1]))
+        let w = if wide_on {
+            let x = map_vram(st, program_map_bytes(wide.code.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), x.pa, wide.code)?;
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-treapta: si {} ({} registre, 128 x 128, SHA-256 verificat, acelasi binar ca proba os-517 / os-521) pentru produsele _nt unde regula valurilor castiga (v9_wide_nt_wins; in #513: capul)",
+                p, tag, wide.name, wide.registers
+            ));
+            Some(x)
+        } else {
+            None
+        };
+        Some((m[0], m[1], w))
     } else {
         if v8_maps.is_some() && super::gpu_tur::TRAIN_513_MM_V9_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
             lines.push(format!(
@@ -10495,6 +10526,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.push(Event::Value { what: KT_513_MM_V9, value: u32::from(v9_maps.is_some()) });
     if fast_map.is_some() {
         journal.push(Event::Value { what: KT_513_FAST_SM_STEP_KIB, value: mixed_step >> 10 });
+    }
+    if fast_map.is_some() && step100k_on {
+        journal.push(Event::Value { what: KT_513_TIER_PER_LAUNCH, value: u32::from(tier_on) });
+        journal.push(Event::Value { what: KT_513_TIER_WIDE_NT, value: u32::from(wide_on) });
+    }
+    if tier_on {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: treapta memoriei comune pe lansare (--pas-treapta{}, nota Cyber-GPU C-168_P3m; pack_mixed_fast_attn14_tiered, cu --lot-prin-ram batch_ram::pack_mixed_fast_via_ram_attn14_tiered, V9Tier {{ step: PerLaunch, wide_nt: {} }}): 26 (100 KiB) doar in QMD-urile lansarilor v9, 17 (64 KiB) in rest (si copiile prin RAM); Cyber-GPU (scris inainte): oracolul lot 2 ACELEASI NUMERE, W7 lot 6 -0,5...-2 ms fata de --pas-100k{}",
+            p, tag, if wide_on { "" } else { "-ingust" }, wide_on, if wide_on { ", W8 capul lat -0,1...-0,3 ms" } else { "" }
+        ));
     }
     if step100k_on {
         lines.push(format!(
@@ -10745,8 +10786,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         maps.extend([a, b, c, d]);
     }
     // P6-275: the three `mm_tc_v9n` programs too.
-    if let Some((a, b)) = v9_maps {
+    if let Some((a, b, w)) = v9_maps {
         maps.extend([a, b]);
+        // P6-280: the wide `mm_tc_v9_nt` too (`--pas-treapta`).
+        maps.extend(w);
     }
     maps.extend(recs.iter().flatten().copied());
     let mut sys = alloc::vec![ctx.sys.clone(), stage.clone()];
@@ -10922,6 +10965,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-226 (PREDARE Cyber-GPU cab6742, note C-157_P2zl): the mixed step's profile names (step 1 only).
         mprof: Option<nvidia_ga104::train_profile::StepProfile>,
     }
+    // P6-280: the first step's counts of the step per launch (set in `prepare`, written after the steps).
+    let tier_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -10993,12 +11038,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         // os-517 (`--mm-tc-v9`): X4 all six same bits, but qkv-513 @64k `mm_tc_v9n_nt` 1.135 ms vs `mm_tc_v8n` 1.006 ms
                         // (slower) -> per note P3i point 2 its address stays 0 (those products stay on v8n); `_nn` / `_tn` loaded.
                         // P6-278: only with `--pas-100k` (os-521): `_nn` / `_nt`, `_tn` 0.
-                        let v9p = v9_maps.as_ref().map(|(a, b)| ts::V9Programs { nn: 0, nt: 0, tn: 0, n_nn: a.va, n_nt: b.va, n_tn: 0 });
+                        // P6-280: with `--pas-treapta`, `nt` = the wide `mm_tc_v9_nt` (only where `v9_wide_nt_wins`).
+                        let v9p = v9_maps.as_ref().map(|(a, b, w)| ts::V9Programs { nn: 0, nt: w.map_or(0, |w| w.va), tn: 0, n_nn: a.va, n_nt: b.va, n_tn: 0 });
                         // P6-278: with `--pas-100k`, the whole step at the 100 KiB step (`attn14_ga10x`; v9 optional).
                         if step100k_on && (v8p.is_none() || rfw.is_none()) {
                             return Err(bad("antrenare-513: NU A RULAT: --pas-100k cere pasul rapid cu --pas-v8 si --pas-rezidual-inainte-lipit; nimic trimis"));
                         }
                         let (zb, qmds, pk) = match (&via, attn, fast) {
+                            // P6-280: the step per launch (`V9Step::PerLaunch`, the rest at 64 KiB).
+                            (Some(v), at, f) if tier_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier, ctx.copy_va, ctl.va, v)?,
+                            (None, at, f) if tier_on => ts::pack_mixed_fast_attn14_tiered(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier, ctl.va)?,
                             (Some(v), at, f) if step100k_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_ga10x(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(mixed_step), ctx.copy_va, ctl.va, v)?,
                             (None, at, f) if step100k_on => ts::pack_mixed_fast_attn14_ga10x(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(mixed_step), ctl.va)?,
                             (Some(v), at, f) if v8p.is_some() && v9p.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
@@ -11034,6 +11083,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             return Err(bad("antrenare-513: NU A RULAT: un produs proj-dX+gelu nealiniat ar cadea pe mm_tc_gelu, neincarcat (--pas-gelu-lipit); nimic trimis"));
                         }
                         picks = Some(fast_picks_text(&pk));
+                        // P6-280: on the first step, how many launches went to 100 KiB / to the wide `mm_tc_v9_nt`.
+                        if k == 0 && tier_on {
+                            let lifted = ts::v9_lift_mask(&pk).iter().filter(|l| **l).count() as u32;
+                            let widened = pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32;
+                            tier_counts.set(Some((lifted, widened)));
+                        }
                         (zb, qmds, pk)
                     }
                     None => {
@@ -11367,13 +11422,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if let Some(w) = super::gpu_golden::speed_window_line(p, &what, steps_t0, clock.now_us(), journal) {
         lines.push(w);
     }
+    if let Some((lifted, widened)) = tier_counts.get() {
+        journal.push(Event::Value { what: KT_513_TIER_LIFTED, value: lifted });
+        journal.push(Event::Value { what: KT_513_TIER_WIDE, value: widened });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: treapta pe lansare: {} lansari la 100 KiB (v9), restul la 64 KiB; {} pe mm_tc_v9_nt lat (Cyber-GPU, lot 6 pe modelul mare: 49 la 26, capul lat)",
+            p, tag, lifted, widened
+        ));
+    }
     if mixed {
         journal.push(Event::Value { what: KT_513_MIXED_TC, value: tc_per_step as u32 });
         lines.push(format!("{}: kronos --gpu: {}: pasul mixt: {} lansari mm_tc pe pas (din {}), S = {}", p, tag, tc_per_step, n_launch, scale as u32));
         if fast_map.is_some() {
             lines.push(format!(
-                "{}: kronos --gpu: {}: alegerile mm_tc pe pas (--mixt-513-rapid, pack_mixed_fast{}, treapta memoriei comune {} KiB pe toate lansarile): {} (Cyber-GPU: {}, DEDUS{})",
-                p, tag, if attn16_map.is_some() { "_attn" } else { "" }, mixed_step >> 10, fast_picks,
+                "{}: kronos --gpu: {}: alegerile mm_tc pe pas (--mixt-513-rapid, pack_mixed_fast{}, treapta memoriei comune {}): {} (Cyber-GPU: {}, DEDUS{})",
+                p, tag, if attn16_map.is_some() { "_attn" } else { "" }, if tier_on { String::from("pe lansare, 100 KiB doar pe v9, 64 KiB in rest") } else { format!("{} KiB pe toate lansarile", mixed_step >> 10) }, fast_picks,
                 // P6-245: with `--pas-v5` the prediction of note C-157_P2zzf.
                 if fwd_map.is_some() { "12 pe attn_fwd_tc, niciun attn_fwd_tile3; restul alegerilor neschimbat (lot 6 fara garda v7 12 / v8n 135, cu garda 13 / 134; lot 2 v7 73 / v8 24 / v8n 50); oracolul lot 2 ACELEASI NUMERE; placa 126-130 ms pe pas la lot 6, cu garda 121-126 (os-504: 140,5)" } else if long_k != 0 { "lot 6: v7 13 / v8n 134 (garda P3e), aceleasi numere ca os-503; placa 132,0-135,8 ms pe pas la lot 6 (os-503: 140,7); lot 2 neschimbat (v7 73 / v8 24 / v8n 50)" } else if v8_maps.is_some() { "lot 2: v7 73 / v8 24 / v8n 50, lot 6: v7 12 / v8 0 / v8n 135 (vitezele masurate in os-500, nota P3c); oracolul mixt ACELEASI NUMERE; placa ~133 ms pe pas la lot 6 (os-496: 147,7)" } else if v7_map.is_some() { "147 pe mm_tc_v7, 0 pe mm_tc_v6 / mm_tc_v5; oracolul mixt ACELEASI NUMERE la lot 2; placa 137-162 ms pe pas la lot 6 (os-487: 200,77)" } else if v6_map.is_some() { "147 pe mm_tc_v6, 0 pe mm_tc_v5; placa x0,885-0,979 fata de pasul cu v5 la lot 2, x0,867-0,976 la lot 6" } else if v5_map.is_some() { "147 pe mm_tc_v5, 0 pe mm_tc_v4; placa ~78-84 ms pe pas la lot 2 (os-473: 97,1), 202-222 ms la lot 6" } else { "147 pe mm_tc_v4, inmultirile ~115-136 ms" },
                 if attn_v4_map.is_some() { "; atentia: 12 pe attn_back_tile_tc16_v4 asteptate (os-465: 0,52 ms fata de 0,87 ms pe lansare), aceiasi biti ca tc16" } else if attn16_map.is_some() { "; atentia: 12 pe attn_back_tile_tc16, ~2,2-4,0 ms mai putin pe pas, DEDUS" } else { "" }

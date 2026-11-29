@@ -786,6 +786,18 @@ pub static TRAIN_513_MM_V9_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// [--pas-coada-pf] [--pas-v9] --pas-100k`) and, in the test build, by `gpu pas-100k-sim on`. Off by default.
 pub static TRAIN_513_STEP_100K_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-280 (C-168 p.3 P3m, cyber-gpu `5aef559`, note `C-168_P3m_treapta-pe-lansare.md`): with
+/// [`TRAIN_513_STEP_100K_IN_CYCLE`] and [`TRAIN_513_MM_V9_IN_CYCLE`], #513's fast mixed step takes the shared-memory step
+/// per launch (`pack_mixed_fast_attn14_tiered` / `batch_ram::pack_mixed_fast_via_ram_attn14_tiered`, `V9Step::PerLaunch`):
+/// 26 (100 KiB) only in the QMDs of the v9 launches, 17 (64 KiB) in the rest. Set only by the cycle
+/// (`test-placa … --pas-v9 --pas-100k --pas-treapta` or `… --pas-treapta-ingust`) and, in the test build, by
+/// `gpu pas-treapta-sim lat|ingust`. Off by default.
+pub static TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-280: with [`TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE`], `wide_nt: true`: `mm_tc_v9_nt` (128x128, probed in os-517 /
+/// os-521) is loaded too and takes the `_nt` products where the wave rule wins (in #513: the head). `--pas-treapta` only.
+pub static TRAIN_513_TIER_WIDE_NT_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

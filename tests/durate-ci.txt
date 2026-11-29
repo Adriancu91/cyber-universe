@@ -226,6 +226,7 @@ kronos-gpu-antrenare-513-gelu-inainte 1800
 kronos-gpu-antrenare-513-rezidual-inainte 1800
 kronos-gpu-antrenare-513-coada-pf 1800
 kronos-gpu-antrenare-513-100k 1800
+kronos-gpu-antrenare-513-treapta-lansare 1800
 kronos-gpu-antrenare-513-ocupare 2000
 kronos-gpu-antrenare-513-lot-prin-ram 1800
 kronos-gpu-antrenare-513-doua-locuri 1800

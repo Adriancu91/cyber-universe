@@ -1872,6 +1872,26 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pas-coada-pf-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-gelu-lipit ... --pas-coada-pf)\n");
         }
+        Some("pas-treapta-sim") => {
+            // P6-280 (cyber-gpu note C-168_P3m): test build only, with `pas-v9-sim on` and `pas-100k-sim on`: the
+            // shared-memory step per launch (`pack_mixed_fast_attn14_tiered`); `lat` also the wide `mm_tc_v9_nt` on the head.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(w @ ("lat" | "ingust")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_TIER_WIDE_NT_IN_CYCLE.store(w == "lat", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-treapta-sim: pornita {} (SIMULARE: treapta memoriei comune pe lansare, 100 KiB doar pe lansarile v9, peste --pas-100k)\n", if w == "lat" { "cu capul lat" } else { "fara capul lat" });
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_TIER_PER_LAUNCH_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_TIER_WIDE_NT_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-treapta-sim: oprita\n");
+                }
+                _ => out!("folosire: gpu pas-treapta-sim lat|ingust|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu pas-treapta-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-v9 --pas-100k --pas-treapta)\n");
+        }
         Some("pas-100k-sim") => {
             // P6-278 (cyber-gpu note C-168_P3k): test build only, with `pas-rezidual-inainte-sim on`: the whole fast mixed
             // step at the 100 KiB shared-memory step (`pack_mixed_fast_attn14_ga10x`; with `pas-v9-sim on`, v9n_nn / _nt).
