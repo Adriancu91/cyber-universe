@@ -5277,8 +5277,8 @@ const V9_KT: [[&str; 4]; 6] = [
     [
         "kt mm_tc_v9_nn seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9_nn seturi rulate",
-        "kt mm_tc_v9_nn qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9_nn)",
+        "kt mm_tc_v9_nn dx median ns",
+        "kt mm_tc dx median ns (langa mm_tc_v9_nn)",
     ],
     [
         "kt mm_tc_v9_nt seturi cu aceiasi biti ca mm_tc",
@@ -5289,14 +5289,14 @@ const V9_KT: [[&str; 4]; 6] = [
     [
         "kt mm_tc_v9_tn seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9_tn seturi rulate",
-        "kt mm_tc_v9_tn qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9_tn)",
+        "kt mm_tc_v9_tn dw median ns",
+        "kt mm_tc dw median ns (langa mm_tc_v9_tn)",
     ],
     [
         "kt mm_tc_v9n_nn seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9n_nn seturi rulate",
-        "kt mm_tc_v9n_nn qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9n_nn)",
+        "kt mm_tc_v9n_nn dx median ns",
+        "kt mm_tc dx median ns (langa mm_tc_v9n_nn)",
     ],
     [
         "kt mm_tc_v9n_nt seturi cu aceiasi biti ca mm_tc",
@@ -5307,16 +5307,16 @@ const V9_KT: [[&str; 4]; 6] = [
     [
         "kt mm_tc_v9n_tn seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9n_tn seturi rulate",
-        "kt mm_tc_v9n_tn qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9n_tn)",
+        "kt mm_tc_v9n_tn dw median ns",
+        "kt mm_tc dw median ns (langa mm_tc_v9n_tn)",
     ],
 ];
 const V9_KT64: [[&str; 4]; 6] = [
     [
         "kt mm_tc_v9_nn@64k seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9_nn@64k seturi rulate",
-        "kt mm_tc_v9_nn@64k qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9_nn@64k)",
+        "kt mm_tc_v9_nn@64k dx median ns",
+        "kt mm_tc dx median ns (langa mm_tc_v9_nn@64k)",
     ],
     [
         "kt mm_tc_v9_nt@64k seturi cu aceiasi biti ca mm_tc",
@@ -5327,14 +5327,14 @@ const V9_KT64: [[&str; 4]; 6] = [
     [
         "kt mm_tc_v9_tn@64k seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9_tn@64k seturi rulate",
-        "kt mm_tc_v9_tn@64k qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9_tn@64k)",
+        "kt mm_tc_v9_tn@64k dw median ns",
+        "kt mm_tc dw median ns (langa mm_tc_v9_tn@64k)",
     ],
     [
         "kt mm_tc_v9n_nn@64k seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9n_nn@64k seturi rulate",
-        "kt mm_tc_v9n_nn@64k qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9n_nn@64k)",
+        "kt mm_tc_v9n_nn@64k dx median ns",
+        "kt mm_tc dx median ns (langa mm_tc_v9n_nn@64k)",
     ],
     [
         "kt mm_tc_v9n_nt@64k seturi cu aceiasi biti ca mm_tc",
@@ -5345,8 +5345,8 @@ const V9_KT64: [[&str; 4]; 6] = [
     [
         "kt mm_tc_v9n_tn@64k seturi cu aceiasi biti ca mm_tc",
         "kt mm_tc_v9n_tn@64k seturi rulate",
-        "kt mm_tc_v9n_tn@64k qkv median ns",
-        "kt mm_tc qkv median ns (langa mm_tc_v9n_tn@64k)",
+        "kt mm_tc_v9n_tn@64k dw median ns",
+        "kt mm_tc dw median ns (langa mm_tc_v9n_tn@64k)",
     ],
 ];
 
@@ -5478,7 +5478,14 @@ fn tc128_report(p: &str, label: &str, t: &Tc128, r: &[Tc128Set], stopped: Option
         ));
     }
     let same = r.iter().filter(|x| x.same).count();
-    let qkv = r.iter().find(|x| x.set == tp::QKV_SET);
+    // P6-276: a `mm_tc_v9` program is timed on the set of its own shape (`_nt` qkv-513, `_nn` qkv-513-dx, `_tn`
+    // qkv-513-dw; os-517 had the dX / dW times only in the stick report).
+    let speed_set = match t.kind {
+        Comp::V9(i) => [tp::QKV_DX_SET, tp::QKV_SET, tp::QKV_DW_SET][i as usize % 3],
+        _ => tp::QKV_SET,
+    };
+    let speed_name = tp::set(speed_set).map_or("?", |s| s.name);
+    let qkv = r.iter().find(|x| x.set == speed_set);
     journal.push(Event::Value { what: kt[0], value: same as u32 });
     journal.push(Event::Value { what: kt[1], value: r.len() as u32 });
     let speed = match qkv.and_then(|x| x.old.median_ns().zip(x.new.median_ns())) {
@@ -5486,9 +5493,9 @@ fn tc128_report(p: &str, label: &str, t: &Tc128, r: &[Tc128Set], stopped: Option
             journal.push(Event::Value { what: kt[2], value: b.min(u32::MAX as u64) as u32 });
             journal.push(Event::Value { what: kt[3], value: a.min(u32::MAX as u64) as u32 });
             let g = qkv.and_then(|x| x.new.gflops()).unwrap_or(0);
-            format!("qkv-513 mm_tc {} ns, {} {} ns ({}.{:02} TFLOP/s) = x{}.{:02}", a, n, b, g / 1000, (g % 1000) / 10, a / b, (a % b) * 100 / b)
+            format!("{} mm_tc {} ns, {} {} ns ({}.{:02} TFLOP/s) = x{}.{:02}", speed_name, a, n, b, g / 1000, (g % 1000) / 10, a / b, (a % b) * 100 / b)
         }
-        _ => String::from("qkv-513 fara timp (omis sau SIMULARE)"),
+        _ => format!("{} fara timp (omis sau SIMULARE)", speed_name),
     };
     let verdict = match stopped {
         Some(i) => format!("NU A TERMINAT (la setul {})", i),
@@ -10121,31 +10128,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     journal.push(Event::Value { what: KT_513_MM_V8R, value: u32::from(v8r_map.is_some()) });
-    // P6-275 (`--pas-v9`, cyber-gpu `157c397`, note C-168_P3i): the three 128×64 `mm_tc_v9n` programs (SHA-256 of note
-    // P3h first, each with the tail page); `pack_mixed_fast_attn14` moves every plain product the wave rule gives v8n to
-    // the v9n program of its TA / TB bits. The 128×128 ones stay 0 (at #513 the rule picks no v8 / v8r; note P3i).
-    let v9_maps = if v8_maps.is_some() && super::gpu_tur::TRAIN_513_MM_V9_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
-        use nvidia_ga104::mm_tc_v9 as m9;
-        // Note C-168_P3h: the SHA-256 of `mm_tc_v9n_nn`, `mm_tc_v9n_nt`, `mm_tc_v9n_tn` (PROGRAMS[3..6]).
-        let progs = [m9::PROGRAMS[3], m9::PROGRAMS[4], m9::PROGRAMS[5]];
-        if progs.iter().any(|g| sha256_hex(g.code) != g.sha256) {
-            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui mm_tc_v9n_nn / mm_tc_v9n_nt / mm_tc_v9n_tn nu e cel din nota: nimic trimis", p, tag));
-            return Err(bad("pasul mixt rapid: SHA-256 mm_tc_v9n gresit"));
-        }
-        let mut m: Vec<Mapping> = Vec::new();
-        for g in progs.iter() {
-            let x = map_vram(st, program_map_bytes(g.code.len() as u64))?;
-            put_bytes(st.mem.writer_mut(), x.pa, g.code)?;
-            m.push(x);
-        }
+    // P6-275 (`--pas-v9`, cyber-gpu `157c397`, note C-168_P3i) / P6-276: os-517 (`--mm-tc-v9`) gave the same bits on all six
+    // programs but none is faster than v8n / v8r on its shape (qkv v9n_nt 1.135 ms vs v8r 0.981, dX v9n_nn 0.997 vs v8n
+    // 0.948, dW v9n_tn 1.631 vs v8n 1.495). Per note P3i point 2 every v9 address is 0, so nothing is loaded and the step is
+    // the one without v9 (`attn13`), byte for byte. The option stays so the row keeps working.
+    let v9_maps: Option<(Mapping, Mapping, Mapping)> = None;
+    if v8_maps.is_some() && super::gpu_tur::TRAIN_513_MM_V9_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         lines.push(format!(
-            "{}: kronos --gpu: {}: produsele pe care regula le da lui mm_tc_v8n merg pe mm_tc_v9n dupa biti (--pas-v9, nota Cyber-GPU C-168_P3i): {} {} / {} {} / {} {} registre, SHA-256 verificate (aceleasi binare ca proba --mm-tc-v9), pack_mixed_fast_attn14; v7 si cozile _gelu / _geluf / _res / _pf neatinse; mm_tc_v9n_nt urcat dar cu adresa 0 in pas (proba os-517: qkv-513 @64k 1,135 ms fata de mm_tc_v8n 1,006 ms, mai lent; nota P3i punctul 2), produsele qkv raman pe mm_tc_v8n (Cyber-GPU, scris inainte: lot 6 toate cele 86 mm_tc_v8n -> v9n (nn 36 / nt 13 / tn 37), lot 2 50 -> v9n (nt 13 / tn 37); oracolul lot 2 ACELEASI NUMERE; Y6 lot 6 ~96-105 ms pe pas daca proba da 27-31 TFLOP/s; DEDUS)",
-            p, tag, progs[0].name, progs[0].registers, progs[1].name, progs[1].registers, progs[2].name, progs[2].registers
+            "{}: kronos --gpu: {}: --pas-v9 cerut, dar toate programele mm_tc_v9 au adresa 0 in pas (proba os-517: aceiasi biti, niciunul mai rapid pe forma lui: qkv v9n_nt 1,135 ms fata de v8r 0,981, dX v9n_nn 0,997 fata de v8n 0,948, dW v9n_tn 1,631 fata de v8n 1,495; nota Cyber-GPU P3i punctul 2): nimic urcat, pasul e cel fara v9",
+            p, tag
         ));
-        Some((m[0], m[1], m[2]))
-    } else {
-        None
-    };
+    }
     journal.push(Event::Value { what: KT_513_MM_V9, value: u32::from(v9_maps.is_some()) });
     // P6-268 (`--pas-gelu-lipit`, cyber-gpu `ea9bfd9`, note C-168_P5b): the three GELU' variants of the fast products
     // (SHA-256 first: `mm_tc_fast_gelu::check` and the sums of the note), each with the tail page like every program.
@@ -10637,7 +10630,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         // P6-275: with `--pas-v9`, the three v9n programs where the rule picks v8n (`pack_mixed_fast_attn14`; `None` = `attn13`).
                         // os-517 (`--mm-tc-v9`): X4 all six same bits, but qkv-513 @64k `mm_tc_v9n_nt` 1.135 ms vs `mm_tc_v8n` 1.006 ms
                         // (slower) -> per note P3i point 2 its address stays 0 (those products stay on v8n); `_nn` / `_tn` loaded.
-                        let v9p = v9_maps.as_ref().map(|(a, _b, c)| ts::V9Programs { nn: 0, nt: 0, tn: 0, n_nn: a.va, n_nt: 0, n_tn: c.va });
+                        let v9p = v9_maps.as_ref().map(|(a, _b, c)| ts::V9Programs { nn: 0, nt: 0, tn: 0, n_nn: a.va, n_nt: 0, n_tn: c.va }); // P6-276: always None
                         let (zb, qmds, pk) = match (&via, attn, fast) {
                             (Some(v), at, f) if v8p.is_some() && v9p.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
                             (None, at, f) if v8p.is_some() && v9p.is_some() => ts::pack_mixed_fast_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
