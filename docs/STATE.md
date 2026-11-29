@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-11-29 20:41–~20:57 UTC (22:41–~22:57 ora RO) — trecere scurtă programată, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 22:41. Nicio PREDARE nouă Cyber-GPU (ultima, P3p, e în P6-285), nicio comandă nouă cu `stare: nou` pentru noi. Fără cod nou.
+  - **CI run 46301824592 (nr. 530, `22db121`, P6-285) VERDE din prima** (așteptat în sesiune ~16 min) → **Release `os-530` publicat 20:51 UTC** (13 fișiere) și anunțat GATA DE TEST în hub cu cele 3 rânduri din `docs/plans/P6-285.md` (lot 2 oracolul, lot 6 P3p, martorul P3n lot 6, în aceeași pornire).
+  - Rânduri noi pe placă ale centrului (build mai vechi, cyber-gpu `408c69c`; `ciclu-auto-20261129-2244/2250`, `gpu-jurnal-251…255`): lot 6 `--pas-treapta-ingust` **111,55 ms pe pas** (27 538 simb/s), lot 6 `--pas-dw-v9` **110,09 ms** (27 904 simb/s); comparația e a centrului / Cyber-GPU.
+  - **Pentru sesiunea următoare:** (1) rezultatele os-530 / os-527 când le pune centrul; (2) PREDĂRI noi Cyber-GPU (C-169 I3, documentul v10).
 - 2026-11-29 20:11–~20:20 UTC (22:11–~22:20 ora RO) — trecere scurtă programată, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 22:11. Nicio PREDARE nouă Cyber-GPU (ultima, P3p, e în P6-285), niciun rezultat nou pe placă (ultimul: `gpu-jurnal-252`, os-529), nicio comandă nouă cu `stare: nou` pentru noi. Fără cod nou (un push cu cod ar anula CI 530).
   - **CI run 46301824592 (nr. 530, P6-285) încă în lucru la 20:11 UTC: 10 părți verzi, 18 în lucru, 3 părți + `stick` la coadă** (limita de 20 de mașini) → al doilea tur se termină ~20:40–20:55 UTC, ultimul ~21:20–21:30 UTC; Release `os-530` și GATA DE TEST într-o sesiune de după ~21:30 UTC.
   - **Pentru sesiunea următoare:** (1) CI 46301824592 → dacă e verde și Release-ul `os-530` există: GATA DE TEST în hub cu cele 3 rânduri din `docs/plans/P6-285.md`; dacă e roșu, repararea are prioritate; (2) rezultatele os-530 / os-527; (3) PREDĂRI noi Cyber-GPU (C-169 I3).
