@@ -241,6 +241,16 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     (27 de rulări), bit cu bit față de `mm_s8_ref`; apoi, doar dacă toate trec, qkv / dX / dW întregi în VRAM (urcate și recitite
     o dată), trei rulări (îngust @100k, lat @100k, îngust @64k) × 5 lansări, benzile + garda judecate →
     `proba mm_s8_v9: TRECE …`, `kt mm_s8_v9n_nt@100k <forma> median ns`. Test: `kronos-gpu-mm-s8-v9`.
+    **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
+    `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în
+    build-ul de test `gpu mm-tc-sim f16`): imediat înaintea probei `mm_tc`, `gpu_i14::mm_tc_v10_probe` verifică SHA-256 al lui
+    `mm_tc`, `mm_tc_v9n_nt`, `mm_tc_v10n_nt`, `mm_tc_v9_nt`, `mm_tc_v10_nt`, le mapează cu pagina de pază. A și B stau în
+    buffer ca f32 și ca copii f16 (`mm_tc_v10::to_f16`, pe procesor). Întâi cele 12 seturi mici ale notei (T325b): `mm_tc` =
+    reperul, apoi v9 `_nt` (f32) și v10 `_nt` (f16) pe fiecare set pe care îl încap (40 de rulări), bit cu bit față de
+    `mm_tc`; apoi, doar dacă toate trec, qkv-513 @100k în VRAM (intrările și copiile urcate și recitite o dată), în ordinea
+    v9n, v10n, v9, v10 × 5 lansări; v10n față de v9n, v9 față de v9n, v10 față de v9, bit cu bit pe 6 rânduri + gardă →
+    `proba mm_tc_v10: TRECE …`, `kt mm_tc_v10n_nt@100k qkv-513 …`, `poarta G-v10: …` (cel mai bun v10 ≤ 950 ‰ din cel mai
+    bun v9). Test: `kronos-gpu-mm-tc-f16`.
 
     **P6-218 (cyber-gpu `adc783c`, nota `C-157_P2zh_proba-barierei.md`): proba barierei pe toată placa.** Cu `test-placa … --bariera`
     (după `--p8`/`--p8-s8`, înainte de `--colsum`; `gpu_tur::BARRIER_IN_CYCLE`; în build-ul de test `gpu bariera-sim on`):
