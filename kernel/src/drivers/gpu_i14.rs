@@ -12344,6 +12344,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let (mut sent_ahead, mut held_back, mut timed_out) = (0usize, 0usize, false);
     // P6-250 (C-157 P2zzl: "the lot-6 step with many flags may pass 600 s too"): the steps against the max-speed window.
     let steps_t0 = clock.now_us();
+    // P6-288 (centrul de comanda, 30 nov 04:35): when each step ended (the OS clock of the window), to count the steps
+    // inside the max-speed window.
+    let mut step_ends: Vec<u64> = Vec::new();
     let mut run_steps = || -> GpuResult<()> {
         let mut next_prep: Option<Prep> = None;
         let mut prev_done: Option<u64> = None;
@@ -12502,6 +12505,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 host_us.push(us);
             }
             prev_done = now;
+            step_ends.push(clock.now_us());
             if !norm.is_finite() || !loss.is_finite() {
                 stopped = Some(format!("pasul {}: pierderea {:?} / norma gradientului {:?} nu e un numar{}", step, loss, norm, if mixed { " (scara S prea mare?)" } else { "" }));
                 return Ok(());
@@ -12625,6 +12629,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if let Some(w) = super::gpu_golden::speed_window_line(p, &what, steps_t0, clock.now_us(), journal) {
         lines.push(w);
     }
+    // P6-288: the steps one by one against the window (the line above only judges all of them together).
+    if let Some(w) = super::gpu_golden::speed_window_steps_line(p, &tag, steps_t0, &step_ends, journal) {
+        lines.push(w);
+    }
+    lines.push(format!(
+        "{}: kronos --gpu: {}: numaratoarea pasilor in fereastra de viteza (P6-288), verificata pe numere scrise: {}",
+        p,
+        tag,
+        if super::gpu_golden::speed_window_steps_self_test() { "MERGE (10 pasi de 110 ms de la 599,5 s: 4 in fereastra de 600 s, 6 in afara; toti 10 in 1 800 s)" } else { "GRESIT" }
+    ));
     if let Some((narrow, wide)) = dw_counts.get() {
         journal.push(Event::Value { what: KT_513_DW_NARROW_N, value: narrow });
         journal.push(Event::Value { what: KT_513_DW_WIDE_N, value: wide });

@@ -1025,6 +1025,59 @@ pub(super) fn speed_window_self_test() -> bool {
         && window_outside(114_900_000, &long, 804_000_000, 1_150_000_000).is_none()
 }
 
+/// P6-288 (centrul de comanda, 30 nov 04:35: "how many of the #513 steps are inside the speed window"): the journal value.
+pub(super) const KT_513_STEPS_IN_WINDOW: &str = "kt pas-513 pasi in fereastra de viteza maxima";
+/// P6-288: the journal value of the steps that ended after the window.
+pub(super) const KT_513_STEPS_OUTSIDE: &str = "kt pas-513 pasi in afara ferestrei de viteza maxima";
+
+/// P6-288: the pure count — of the steps that ran from `t0_us` and ended at `ends_us` (each step starts where the one
+/// before ended), how many ended inside the window accepted at `accepted_us`: `(inside, outside)`.
+fn steps_in_window(accepted_us: u64, plan: &nvidia_ga104::gsp::perf::BoostPlan, t0_us: u64, ends_us: &[u64]) -> (u32, u32) {
+    let (mut inside, mut outside, mut start) = (0u32, 0u32, t0_us);
+    for &end in ends_us {
+        if window_outside(accepted_us, plan, start, end).is_none() { inside += 1 } else { outside += 1 }
+        start = end;
+    }
+    (inside, outside)
+}
+
+/// P6-288: one line (and two journal values) — how many #513 steps ended inside the cycle's max-speed window, and the
+/// second (since the request) at which the first step outside ended. `None` without an accepted request (SIMULARE).
+pub(super) fn speed_window_steps_line(p: &str, what: &str, t0_us: u64, ends_us: &[u64], journal: &mut Journal) -> Option<String> {
+    let (at, plan) = (*SPEED_WINDOW.lock())?;
+    let (inside, outside) = steps_in_window(at, &plan, t0_us, ends_us);
+    journal.push(Event::Value { what: KT_513_STEPS_IN_WINDOW, value: inside });
+    journal.push(Event::Value { what: KT_513_STEPS_OUTSIDE, value: outside });
+    let last_s = ends_us.last().map_or(0, |e| e.saturating_sub(at) / 1_000_000);
+    Some(format!(
+        "{}: kt {} pasi in fereastra de viteza maxima {} din {} (cererea tine {} s; ultimul pas s-a terminat la {} s dupa cerere){}",
+        p,
+        what,
+        inside,
+        inside + outside,
+        plan.duration_s,
+        last_s,
+        if outside == 0 { "" } else { "; pasii din afara NU sunt la viteza maxima (cu --viteza-1800 cererea tine 1 800 s)" }
+    ))
+}
+
+/// P6-288: self-test of the step count — the 600 s plan accepted at 100 s (the window ends at 700 s): 10 steps of
+/// 110 ms from 690 s all end inside; the same 10 steps from 699,5 s: 4 inside (699,61 … 699,94 s), 6 outside; with the
+/// 1 800 s plan all 10 inside.
+pub(super) fn speed_window_steps_self_test() -> bool {
+    use nvidia_ga104::gsp::perf::BoostPlan;
+    let p = BoostPlan { enabled: true, ..BoostPlan::default() };
+    let long = BoostPlan { duration_s: 1800, ..p };
+    let at = 100_000_000u64;
+    let ends = |t0: u64| (1..=10u64).map(|k| t0 + k * 110_000).collect::<Vec<_>>();
+    let a = ends(690_000_000);
+    let b = ends(699_500_000);
+    steps_in_window(at, &p, 690_000_000, &a) == (10, 0)
+        && steps_in_window(at, &p, 699_500_000, &b) == (4, 6)
+        && steps_in_window(at, &long, 699_500_000, &b) == (10, 0)
+        && steps_in_window(at, &p, 0, &[]) == (0, 0)
+}
+
 /// P6-142: what the dashboard says the max-speed request did (`compare_boost`, `kw viteza maxima` rows + one line).
 pub(super) fn boost_seen_line(
     p: &str,
