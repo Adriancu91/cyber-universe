@@ -3516,6 +3516,11 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
 /// P6-161: the host RAM of the RAM ↔ VRAM probe (A = `M` bytes, then B = `2M`): one contiguous run below 4 GiB, pinned
 /// for the rest of the boot (the board wrote there) and reused by a later probe of the same boot when large enough.
 static RV_RAM: crate::sched::Mutex<Option<(u64, u64)>> = crate::sched::Mutex::new(None);
+/// P6-289 (E11): the largest launch zone the early staging run is sized for (os-531 lot 6: 944 KiB measured, 1 088 KiB
+/// estimated by the probe); a larger zone only means the run is asked for again at the old place.
+const E11_ZONE_MAX: u64 = 4 << 20;
+/// P6-289: the journal value — 1 when the staging run below 4 GiB was taken at the start of the #513 step.
+const KT_513_E11_EARLY: &str = "kt pas-513 ram contigua luata la inceput (E11)";
 
 /// P6-161: `pages` contiguous pinned host pages (base bus address), or `None` if the RAM below 4 GiB is too fragmented.
 fn ram_vram_host(pages: u64) -> Option<u64> {
@@ -11032,6 +11037,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let label = if board { "placa" } else { "SIMULARE" };
     let tag = if board { "antrenare #513 pe placa (arena in VRAM)" } else { "antrenare #513 pe placa (arena in VRAM; SIMULARE pe modelul mic)" };
     journal.push(Event::Value { what: KT_513_PASS, value: 0 });
+    // P6-289 (E11, centre notes 30 Nov 02:00-05:15: the first row of a boot with lot 6 and `--date-reale` stopped at "nu
+    // am 67424 KiB RAM contigua sub 4 GiB"): the start weights (373 MiB) and the lot-6 arena image are allocated frame by
+    // frame before the staging run is asked for, and the frame allocator's next-fit wraps into the RAM below 4 GiB. So the
+    // run is taken here, before any of them: the staging piece + two launch zones of up to `E11_ZONE_MAX` each. Later
+    // requests of the same boot reuse it when large enough (`ram_vram_host`); if it is not there now, nothing changes.
+    let e11_pages = (piece + 2 * E11_ZONE_MAX) / PAGE;
+    let e11_early = !board || ram_vram_host(e11_pages).is_some();
+    lines.push(format!(
+        "{}: kronos --gpu: {}: RAM contigua sub 4 GiB pentru lot si zona lansarilor (P6-289, E11) luata la inceput, inaintea greutatilor si a arenei: {}",
+        p,
+        tag,
+        if !board { String::from("nu e nevoie (SIMULARE)") } else if e11_early { format!("{} KiB, DA", (e11_pages * PAGE) >> 10) } else { format!("{} KiB, NU (se mai incearca la locul vechi)", (e11_pages * PAGE) >> 10) }
+    ));
+    journal.push(Event::Value { what: KT_513_E11_EARLY, value: e11_early as u32 });
     if split == 0 {
         return Err(bad("antrenare-513: zona inregistrarilor prea mica"));
     }
