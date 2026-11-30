@@ -375,31 +375,16 @@ pub(super) fn after<M: Mmio + ?Sized>(p: &str, bar0: &mut M, journal: &mut Journ
 
 /// P6-283 (E10): one LibOS log buffer, 64 KiB.
 const LOG_WORDS: usize = 0x10000 / 8;
-/// P6-283 (E10): at most this many non-zero words of each log buffer go to the journal when `i7-citit` fails.
-pub(super) const E10_WORDS: usize = 12;
-const E10_NAMES: [[&str; 5]; 3] = [
-    [
-        "e10 libos LOGINIT cuvantul 0 (jos)",
-        "e10 libos LOGINIT cuvinte nenule (din 8192)",
-        "e10 libos LOGINIT indexul cuvantului",
-        "e10 libos LOGINIT cuvant (jos)",
-        "e10 libos LOGINIT cuvant (sus)",
-    ],
-    [
-        "e10 libos LOGINTR cuvantul 0 (jos)",
-        "e10 libos LOGINTR cuvinte nenule (din 8192)",
-        "e10 libos LOGINTR indexul cuvantului",
-        "e10 libos LOGINTR cuvant (jos)",
-        "e10 libos LOGINTR cuvant (sus)",
-    ],
-    [
-        "e10 libos LOGRM cuvantul 0 (jos)",
-        "e10 libos LOGRM cuvinte nenule (din 8192)",
-        "e10 libos LOGRM indexul cuvantului",
-        "e10 libos LOGRM cuvant (jos)",
-        "e10 libos LOGRM cuvant (sus)",
-    ],
+/// P6-292 (C-170 U2): at most this many non-zero words of each log buffer are kept and written out (8192 in a buffer;
+/// os-529 / os-534 failures: LOGINIT 0x119, LOGRM 0x59; rows that worked: 0x6f / 0x27).
+pub(super) const E10_DUMP_MAX: usize = 512;
+const E10_NAMES: [[&str; 2]; 3] = [
+    ["e10 libos LOGINIT cuvantul 0 (jos)", "e10 libos LOGINIT cuvinte nenule (din 8192)"],
+    ["e10 libos LOGINTR cuvantul 0 (jos)", "e10 libos LOGINTR cuvinte nenule (din 8192)"],
+    ["e10 libos LOGRM cuvantul 0 (jos)", "e10 libos LOGRM cuvinte nenule (din 8192)"],
 ];
+/// P6-292: the journal name of one copied word (`text <name> = "<index> <word>"`, index and word in hex).
+const E10_DUMP_NAMES: [&str; 3] = ["e10 libos LOGINIT", "e10 libos LOGINTR", "e10 libos LOGRM"];
 
 /// What one log buffer holds: word 0, how many 8-byte words are not zero, the first non-zero ones (index, value).
 pub(super) struct LogSummary {
@@ -424,13 +409,56 @@ pub(super) fn summarize(words: &[u64], keep: usize) -> LogSummary {
     LogSummary { word0, nonzero: nonzero + usize::from(word0 != 0), first }
 }
 
+/// P6-292 (C-170 U2): the non-zero words of the three LibOS log buffers as they were at `i7-citit` (index, word),
+/// at most [`E10_DUMP_MAX`] per buffer — a copy in our RAM, so it can be written to the journal later.
+#[derive(Default)]
+pub(super) struct LogSnapshot {
+    pub words: [Vec<(u32, u64)>; 3],
+}
+
+impl LogSnapshot {
+    /// How many words the snapshot holds (all three buffers).
+    pub fn len(&self) -> usize {
+        self.words.iter().map(Vec::len).sum()
+    }
+}
+
+/// P6-292: one copied word as journal text: index (3 hex digits) and the 64-bit word (16 hex digits) — 20 characters,
+/// one journal line.
+pub(super) fn dump_text(index: u32, word: u64) -> String {
+    format!("{:03x} {:016x}", index, word)
+}
+
+/// P6-292: writes `snap` to the journal, one line per word (`text e10 libos LOGINIT = "0c3 0000000ce2855f00"`), and one
+/// report line saying when the copy was taken. Only journal lines — nothing is read from or written to the card.
+pub(super) fn libos_dump(p: &str, snap: &LogSnapshot, when: &str, journal: &mut Journal, lines: &mut Vec<String>) {
+    for (k, words) in snap.words.iter().enumerate() {
+        for &(i, w) in words {
+            journal.push_text(E10_DUMP_NAMES[k], E10_DUMP_NAMES[k], &dump_text(i, w));
+        }
+    }
+    lines.push(format!(
+        "{}: E10: {} cuvinte din jurnalele LibOS (LOGINIT {}, LOGINTR {}, LOGRM {}) copiate in jurnalul placii ({})",
+        p,
+        snap.len(),
+        snap.words[0].len(),
+        snap.words[1].len(),
+        snap.words[2].len(),
+        when
+    ));
+}
+
 /// P6-283 (E10, after os-524 / os-525: GSP RISC-V active at `i7-booter-gsp`, halted 0.9 s later at `i7-citit`, with
 /// the same register writes as the rows that worked): what GSP-RM wrote by DMA into its three LibOS log buffers and
-/// its status queue. **RAM only — nothing is read from or written to the card.** Always the counts; with `failed`
-/// also the first non-zero words of each buffer (for Cyber-GPU to decode against the 570.144 log format).
-pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Journal, lines: &mut Vec<String>) {
+/// its status queue. **RAM only — nothing is read from or written to the card.** Always the counts.
+/// P6-292 (C-170 U2, after os-529 / os-534: at a failure LOGINIT held 0x119 words, the 12 copied ones were the same as in
+/// the rows that worked): the whole non-zero content is copied; with `failed` it goes to the journal at once (the chain
+/// stops here), otherwise it is returned, and the chain writes it at its very end (journal lines cost ~27 ms each on the
+/// stick: not in the middle of the GSP-RM start).
+pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Journal, lines: &mut Vec<String>) -> LogSnapshot {
     use gpu_core::diag::Event;
     let mut parts = Vec::new();
+    let mut snap = LogSnapshot::default();
     for (k, &phys) in prep.logs.iter().enumerate() {
         let va = crate::mem::map::phys_to_virt(phys) as *const u64;
         let words: Vec<u64> = (0..LOG_WORDS)
@@ -438,15 +466,14 @@ pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Jou
             // 8-byte aligned (page start); volatile because GSP-RM writes it by DMA.
             .map(|i| unsafe { va.add(i).read_volatile() })
             .collect();
-        let s = summarize(&words, if failed { E10_WORDS } else { 0 });
+        let s = summarize(&words, E10_DUMP_MAX);
         let n = &E10_NAMES[k];
         journal.push(Event::Value { what: n[0], value: s.word0 as u32 });
         journal.push(Event::Value { what: n[1], value: s.nonzero as u32 });
-        for &(i, w) in &s.first {
-            journal.push(Event::Value { what: n[2], value: i });
-            journal.push(Event::Value { what: n[3], value: w as u32 });
-            journal.push(Event::Value { what: n[4], value: (w >> 32) as u32 });
+        if s.word0 != 0 {
+            snap.words[k].push((0, s.word0));
         }
+        snap.words[k].extend(s.first.iter().copied().take(E10_DUMP_MAX.saturating_sub(snap.words[k].len())));
         parts.push(format!("{} cuvantul 0 {:#x}, {} nenule", ["LOGINIT", "LOGINTR", "LOGRM"][k], s.word0, s.nonzero));
     }
     let ql = QueueLayout::standard();
@@ -459,8 +486,13 @@ pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Jou
         p,
         parts.join("; "),
         stat,
-        if failed { " (primele cuvinte nenule in jurnal)" } else { "" }
+        if failed { " (toate cuvintele nenule mai jos, in jurnal)" } else { " (cuvintele: in jurnal la finalul randului)" }
     ));
+    if failed {
+        libos_dump(p, &snap, "la i7-citit, la esec", journal, lines);
+        return LogSnapshot::default();
+    }
+    snap
 }
 
 /// The 4 files from the stick, verified (the official 570.144 set). Only the test-stick build reads them.

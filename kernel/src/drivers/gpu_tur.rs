@@ -1250,6 +1250,9 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
     let bm = gpu_pci::bus_master::BusMasterPermit::new("C-55 gpu lant (P6-42)");
     #[cfg(feature = "gpu-scrie")]
     let mut i7: Vec<gpu_i7::I7Prep> = Vec::new();
+    // P6-292 (C-170 U2, E10): the LibOS logs as they were at `i7-citit` in a row that worked, written at the chain's end.
+    #[cfg(feature = "gpu-scrie")]
+    let mut e10_snap: Option<gpu_i7::LogSnapshot> = None;
     #[cfg(feature = "gpu-scrie")]
     let mut gs: Option<gpu_golden::GpuState> = None;
     #[cfg(feature = "gpu-scrie")]
@@ -1350,7 +1353,7 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
             let r = gpu_i7::after(p, &mut win, j, &mut lines);
             refused += win.refused;
             if let Some(prep) = i7.last() {
-                gpu_i7::libos_logs(p, prep, r.is_err(), j, &mut lines);
+                e10_snap = Some(gpu_i7::libos_logs(p, prep, r.is_err(), j, &mut lines));
             }
             r
         }
@@ -1577,6 +1580,10 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
         refused += rw.refused + vf.refused;
     }
     drop(_guard);
+    #[cfg(feature = "gpu-scrie")]
+    if let Some(snap) = e10_snap.as_ref().filter(|s| s.len() > 0) {
+        gpu_i7::libos_dump(p, snap, "luate la i7-citit, scrise la finalul randului", &mut j, &mut lines);
+    }
     report_lines(p, &report, &mut lines);
     if refused > 0 {
         lines.push(format!("{}: adaptoarele OS au REFUZAT {} scrieri cerute in afara gardului", p, refused));
@@ -2095,6 +2102,7 @@ pub fn chain_sim(fault: bool, writes_allowed: bool, variant: Option<u8>, i9: sup
         lines.push(format!("{}: {}", p, r0.row()));
     }
     let mut i7p: Option<gpu_i7::I7Prep> = None;
+    let mut e10_snap: Option<gpu_i7::LogSnapshot> = None; // P6-292 (E10)
     let mut sim_peer: Option<gpu_i8::SimPeer> = None;
     let mut gs: Option<gpu_golden::GpuState> = None;
     let mut rm = gpu_sim::fake_rm::FakeRm::new();
@@ -2165,7 +2173,7 @@ pub fn chain_sim(fault: bool, writes_allowed: bool, variant: Option<u8>, i9: sup
         "i7-citit" => {
             let r = gpu_i7::after(p, &mut g, j, &mut lines);
             if let Some(prep) = i7p.as_ref() {
-                gpu_i7::libos_logs(p, prep, r.is_err(), j, &mut lines);
+                e10_snap = Some(gpu_i7::libos_logs(p, prep, r.is_err(), j, &mut lines));
             }
             r
         }
@@ -2405,6 +2413,10 @@ pub fn chain_sim(fault: bool, writes_allowed: bool, variant: Option<u8>, i9: sup
         }
         _ => Err(GpuError::NotPermitted(NOT_IN_OS)),
     });
+    if let Some(snap) = e10_snap.as_ref().filter(|s| s.len() > 0) {
+        gpu_i7::libos_dump(p, snap, "luate la i7-citit, scrise la finalul randului", &mut j, &mut lines);
+    }
+    sim_e10_dump_check(p, &mut j, &mut lines);
     report_lines(p, &report, &mut lines);
     // P6-101 (C-152 point 1, SIMULARE): the FLR trial — WPR2 is up after the chain; the reset from inside must lower
     // it, then I6 runs a second time on the same model (as Cyber-GPU's T138).
@@ -2441,6 +2453,29 @@ pub fn chain_sim(fault: bool, writes_allowed: bool, variant: Option<u8>, i9: sup
         report.writes
     ));
     gpu_i6::sim_lines(lines, "gpu lant")
+}
+
+/// P6-292 (SIMULARE): the model writes nothing into the LibOS logs, so the copy is checked on three words of the
+/// os-529 failure (`gpu-jurnal-267`, LOGINIT): one journal line each, in the agreed form, in order.
+#[cfg(feature = "test-gpu-sim")]
+fn sim_e10_dump_check(p: &str, j: &mut Journal, lines: &mut Vec<String>) {
+    let mut snap = gpu_i7::LogSnapshot::default();
+    snap.words[0] = alloc::vec![(0, 0x123), (2, 0x8060_0000_142d_2000), (4, 0x0000_000c_e285_5f00)];
+    snap.words[2] = alloc::vec![(0x0f, 0x0000_000c_e7ef_6fa0)];
+    let mut scratch = Journal::new(16);
+    let mut out = Vec::new();
+    gpu_i7::libos_dump(p, &snap, "proba", &mut scratch, &mut out);
+    let got: Vec<String> = scratch.events().map(|e| alloc::string::ToString::to_string(e)).collect();
+    let want = [
+        "text e10 libos LOGINIT = \"000 0000000000000123\"",
+        "text e10 libos LOGINIT = \"002 80600000142d2000\"",
+        "text e10 libos LOGINIT = \"004 0000000ce2855f00\"",
+        "text e10 libos LOGRM = \"00f 0000000ce7ef6fa0\"",
+    ];
+    assert!(got == want, "E10: copierea cuvintelor LibOS: {:?}", got);
+    assert!(out.len() == 1 && out[0].contains("4 cuvinte") && out[0].contains("LOGINIT 3, LOGINTR 0, LOGRM 1"), "E10: {:?}", out);
+    j.push(gpu_core::diag::Event::Note("SIMULARE: E10: copierea cuvintelor LibOS verificata (4 cuvinte)"));
+    lines.push(format!("{}: SIMULARE: E10: copierea cuvintelor LibOS verificata (4 cuvinte, o linie de jurnal fiecare)", p));
 }
 
 /// SIMULATION: step I6 (FWSEC-FRTS) on the model `g`; also the second I6 of the FLR trial (P6-101).

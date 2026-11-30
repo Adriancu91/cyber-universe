@@ -72,6 +72,14 @@ for k, ev, i6_ok in ((2, ok, True), (3, err, False)):
         e10 = [i for i, e in enumerate(ev) if "valoare e10 " in e]
         assert len(e10) == 7 and i7[0] < e10[0] and e10[-1] < step(ev, "i7-citit")[0], f"{k}: E10: {[ev[i] for i in e10]}"
         assert not [i for i in e10 if "cuvant (jos)" in ev[i]], f"{k}: E10: cuvinte copiate desi i7-citit a trecut"
+        # P6-292 (C-170 U2): on success the copied words (if GSP-RM wrote any) come only after the last step of the chain,
+        # never inside the GSP-RM start; each one `text e10 libos <LOG> = "<3 hex> <16 hex>"`.
+        dump = [i for i, e in enumerate(ev) if "text e10 libos " in e]
+        last = max(i for i, e in enumerate(ev) if e.startswith("pas "))
+        assert all(i > last for i in dump), f"{k}: E10: cuvinte copiate in mijlocul lantului"
+        assert all(re.search(r'= "[0-9a-f]{3} [0-9a-f]{16}"$', ev[i]) for i in dump), f"{k}: E10: forma cuvintelor"
+        assert any("E10: copierea cuvintelor LibOS verificata" in e for e in ev[last:]), f"{k}: E10: proba copierii lipseste"
+        print(f"{k}: E10: {len(dump)} cuvinte LibOS copiate la finalul randului")
         # P6-56 step 2: I8 passed with exactly one write, the GSP doorbell 0x110C00, then the chain stops at golden.
         r7, i8 = step(ev, "i7-citit")[0], step(ev, "i8-gsp-init")
         assert i8 and ev[i8[0]].endswith("ok"), f"{k}: I8 nu a trecut"
