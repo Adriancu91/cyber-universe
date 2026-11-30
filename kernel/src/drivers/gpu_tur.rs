@@ -837,6 +837,12 @@ pub static TRAIN_513_DW_FILLED_IN_CYCLE: core::sync::atomic::AtomicBool = core::
 /// `--pas-v9-nt-plin` only (cycle) and `gpu pas-dw-sim nt-plin` (test build). Off by default.
 pub static TRAIN_513_NT_FILLED_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-293 (C-168 v10 F3b, cyber-gpu `43a11d3`, note `C-168_V10_F3b_pas-v10.md`): with [`TRAIN_513_NT_FILLED_IN_CYCLE`],
+/// P3p's zone is finished by `v10_step::{plan, finish}`: the 13 `_nt` products on `mm_tc_v10*` (both operands read as
+/// f16 copies), the 13 `ln_fwd` that feed them on `ln_fwd_h16`, 13 `f16_copy` at the start of the step.
+/// `--pas-v10` only (cycle) and `gpu pas-dw-sim nt-plin-v10` (test build). Off by default.
+pub static TRAIN_513_V10_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

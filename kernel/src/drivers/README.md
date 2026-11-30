@@ -241,6 +241,15 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     (27 de rulări), bit cu bit față de `mm_s8_ref`; apoi, doar dacă toate trec, qkv / dX / dW întregi în VRAM (urcate și recitite
     o dată), trei rulări (îngust @100k, lat @100k, îngust @64k) × 5 lansări, benzile + garda judecate →
     `proba mm_s8_v9: TRECE …`, `kt mm_s8_v9n_nt@100k <forma> median ns`. Test: `kronos-gpu-mm-s8-v9`.
+    **P6-293 (C-168 v10 F3b, nota Cyber-GPU `C-168_V10_F3b_pas-v10.md`, `43a11d3`): v10 în pas.** Cu
+    `… --pas-treapta --pas-v9-nt-plin --pas-v10` (`gpu_tur::TRAIN_513_V10_IN_CYCLE`; în build-ul de test
+    `gpu pas-dw-sim nt-plin-v10`): `train_513_resident` încarcă 4 programe (`mm_tc_v10_nt` / `mm_tc_v10n_nt` = binarele os-535,
+    `ln_fwd_h16`, `f16_copy`; SHA-256 întâi), ia o zonă nouă de VRAM pentru copiile f16 (mărimea din `v10_step::plan` pe lista
+    pasului 1; ~123 MiB la lot 6; „NU A RULAT” dacă nu încape cu rezerva) și, la fiecare pas, după împachetarea P3p,
+    `v10_step::finish` rescrie zona pe loc: cele 13 `_nt` pe v10, cele 13 `ln_fwd` pe `ln_fwd_h16`, 13 `f16_copy` după copiile
+    lotului. Zona de control și numărul de lansări au marginea `straturi + 1`. Profilul pe programe e sărit (are alte nume).
+    Testat: `kronos-gpu-antrenare-513-v10` (SIMULARE, ACELEAȘI NUMERE față de oracol).
+
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în
     build-ul de test `gpu mm-tc-sim f16`): imediat înaintea probei `mm_tc`, `gpu_i14::mm_tc_v10_probe` verifică SHA-256 al lui

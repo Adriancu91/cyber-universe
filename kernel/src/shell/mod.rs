@@ -1939,26 +1939,29 @@ fn gpu(args: &[&str]) {
             // `lat` also the wide `mm_tc_v9_tn` on the head's dW (`V9TierWide { wide_tn: true }`).
             #[cfg(feature = "test-gpu-sim")]
             match args.get(1).copied() {
-                Some(w @ ("v9" | "lat" | "plin" | "nt-plin")) if args.len() == 2 => {
+                Some(w @ ("v9" | "lat" | "plin" | "nt-plin" | "nt-plin-v10")) if args.len() == 2 => {
+                    // P6-293: `nt-plin-v10` = `nt-plin` + v10 F3b (the 13 `_nt` on `mm_tc_v10*`; note C-168_V10_F3b).
                     // P6-285: `nt-plin` = `lat` + P3p (`_nt` after filling, dW on the old rule; note C-168_P3p).
                     // P6-282: `plin` = `lat` + the "after filling" wave rule (note C-168_P3o).
                     crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_DW_WIDE_IN_CYCLE.store(w != "v9", core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_DW_FILLED_IN_CYCLE.store(w == "plin", core::sync::atomic::Ordering::SeqCst);
-                    crate::drivers::gpu_tur::TRAIN_513_NT_FILLED_IN_CYCLE.store(w == "nt-plin", core::sync::atomic::Ordering::SeqCst);
-                    out!("gpu pas-dw-sim: pornita {} (SIMULARE: dW pe mm_tc_v9n_tn, peste --pas-treapta)\n", match w { "nt-plin" => "cu P3p (_nt dupa umplere, dW vechi)", "plin" => "cu regula dupa umplere", "lat" => "cu dW-ul capului lat", _ => "fara dW lat" });
+                    crate::drivers::gpu_tur::TRAIN_513_NT_FILLED_IN_CYCLE.store(w == "nt-plin" || w == "nt-plin-v10", core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_V10_IN_CYCLE.store(w == "nt-plin-v10", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-dw-sim: pornita {} (SIMULARE: dW pe mm_tc_v9n_tn, peste --pas-treapta)\n", match w { "nt-plin-v10" => "cu P3p + v10 (cele 13 _nt pe mm_tc_v10*)", "nt-plin" => "cu P3p (_nt dupa umplere, dW vechi)", "plin" => "cu regula dupa umplere", "lat" => "cu dW-ul capului lat", _ => "fara dW lat" });
                 }
                 Some("off") if args.len() == 2 => {
                     crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_DW_WIDE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_DW_FILLED_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_NT_FILLED_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_V10_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu pas-dw-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu pas-dw-sim v9|lat|plin|nt-plin|off\n"),
+                _ => out!("folosire: gpu pas-dw-sim v9|lat|plin|nt-plin|nt-plin-v10|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
-            out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat / --pas-v9-plin / --pas-v9-nt-plin)\n");
+            out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat / --pas-v9-plin / --pas-v9-nt-plin [--pas-v10])\n");
         }
         Some("pas-100k-sim") => {
             // P6-278 (cyber-gpu note C-168_P3k): test build only, with `pas-rezidual-inainte-sim on`: the whole fast mixed

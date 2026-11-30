@@ -11569,6 +11569,14 @@ const KT_513_DW_FILLED: &str = "kt antrenare-513 regula dupa umplere in pas (1/0
 const KT_513_FILLED_NT_N: &str = "kt antrenare-513 lansari pe mm_tc_v9_nt lat pe pas (dupa umplere)";
 /// P6-285: 1 when P3p (`--pas-v9-nt-plin`: `_nt` after filling, dW on the old rule) packed the step.
 const KT_513_NT_FILLED: &str = "kt antrenare-513 regula P3p (_nt dupa umplere, dW vechi) in pas (1/0)";
+// P6-293 (C-168 v10 F3b, note C-168_V10_F3b): the 13 `_nt` on v10 in the step, and what the first step's plan found.
+const KT_513_V10: &str = "kt antrenare-513 v10 F3b in pas (1/0)";
+const KT_513_V10_MM: &str = "kt antrenare-513 v10 lansari _nt pe mm_tc_v10_nt pe pas";
+const KT_513_V10N_MM: &str = "kt antrenare-513 v10 lansari _nt pe mm_tc_v10n_nt pe pas";
+const KT_513_V10_LN: &str = "kt antrenare-513 v10 lansari ln_fwd_h16 pe pas";
+const KT_513_V10_COPY: &str = "kt antrenare-513 v10 lansari f16_copy pe pas";
+const KT_513_V10_LEFT: &str = "kt antrenare-513 v10 lansari _nt ramase pe programul P3p pe pas";
+const KT_513_V10_MIB: &str = "kt antrenare-513 v10 copii f16 MiB";
 /// P6-285: on the first step's list, the wide `mm_tc_v9_nt` launches under P3p.
 const KT_513_NT_FILLED_N: &str = "kt antrenare-513 lansari pe mm_tc_v9_nt lat pe pas (P3p)";
 const KT_513_OUTSIDE_US: &str = "kt antrenare-513 us in afara placii pe pas (median)";
@@ -12019,6 +12027,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-285 (`--pas-v9-nt-plin`, cyber-gpu `caa02a9`, note C-168_P3p, replaces P3o): the same `V9TierWide`, packed with
     // `pack_mixed_fast_attn14_tiered_nt_filled`: `_nt` after filling (as P3o), dW on the old whole-wave rule (as P3n).
     let nt_filled_on = dw_wide_on && !dw_filled_on && super::gpu_tur::TRAIN_513_NT_FILLED_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-293 (`--pas-v10`, cyber-gpu `43a11d3`, note C-168_V10_F3b): P3p's zone finished by `v10_step::{plan, finish}`.
+    let v10_on = nt_filled_on && super::gpu_tur::TRAIN_513_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
         let pl = if fused_tile {
@@ -12109,9 +12119,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             return Err(bad("antrenare-513: zona de tranzit prea mare"));
         }
     }
+    // P6-293: v10 adds at most one `f16_copy` per `_nt` product (#513: 12 qkv + the head = layers + 1) and appends, after a
+    // 256-byte alignment, one slot per `ln_fwd_h16` cbuf and per `f16_copy` (cbuf + QMD): at most 2 x (layers + 1) slots.
+    let v10_most = if v10_on { a.layers + 1 } else { 0 };
+    n_launch += v10_most;
     let arena_bytes = probe0.bytes().next_multiple_of(PAGE);
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
-    let zone_bytes = (n_launch as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT }).next_multiple_of(PAGE);
+    let zone_bytes = ((n_launch + v10_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on { 256 } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
@@ -12494,6 +12508,37 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-293 (`--pas-v10`, note C-168_V10_F3b): the four F3b programs (the two v10 = the os-535 binaries), SHA-256 first,
+    // each with the tail page; only over P3p (the wide `mm_tc_v9_nt` and dW on v9 loaded).
+    let v10_maps: Option<[Mapping; 4]> = if v10_on {
+        use nvidia_ga104::{f16_copy as fc, ln_fwd as lf, mm_tc_v10 as v10};
+        if v9_maps.as_ref().is_none_or(|(_, _, w)| w.is_none()) || v9_tn_maps.is_none() {
+            lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: --pas-v10 cere pasul P3p (--pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin); nimic trimis", p, tag));
+            return Err(bad("pasul mixt rapid: --pas-v10 fara P3p"));
+        }
+        let codes: [(&str, &[u8], &str); 4] = [
+            (v10::V10_NT.name, v10::V10_NT.code, v10::V10_NT.sha256),
+            (v10::V10N_NT.name, v10::V10N_NT.code, v10::V10N_NT.sha256),
+            ("ln_fwd_h16", lf::LN_FWD_H16, lf::LN_FWD_H16_SHA256),
+            ("f16_copy", fc::F16_COPY, fc::F16_COPY_SHA256),
+        ];
+        if let Some((name, ..)) = codes.iter().find(|(_, c, h)| sha256_hex(c) != *h) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, name));
+            return Err(bad("pasul mixt rapid: SHA-256 v10 F3b gresit"));
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 4];
+        for (x, (_, c, _)) in m.iter_mut().zip(codes.iter()) {
+            *x = map_vram(st, program_map_bytes(c.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), x.pa, c)?;
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-v10 (nota Cyber-GPU C-168_V10_F3b, v10_step::plan + finish peste zona P3p): {} ({} registre) si {} ({} registre) — aceleasi binare ca proba os-535 —, ln_fwd_h16 ({} registre), f16_copy ({} registre), SHA-256 verificate",
+            p, tag, v10::V10_NT.name, v10::V10_NT.registers, v10::V10N_NT.name, v10::V10N_NT.registers, lf::H16_REGISTERS, fc::REGISTERS
+        ));
+        Some(m)
+    } else {
+        None
+    };
     if fast_map.is_some() {
         journal.push(Event::Value { what: KT_513_FAST_SM_STEP_KIB, value: mixed_step >> 10 });
     }
@@ -12504,6 +12549,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_DW_WIDE, value: u32::from(v9_tn_maps.is_some_and(|(_, w)| w.is_some())) });
         journal.push(Event::Value { what: KT_513_DW_FILLED, value: u32::from(dw_filled_on && v9_tn_maps.is_some()) });
         journal.push(Event::Value { what: KT_513_NT_FILLED, value: u32::from(nt_filled_on && v9_tn_maps.is_some()) });
+        journal.push(Event::Value { what: KT_513_V10, value: u32::from(v10_maps.is_some()) });
     }
     if tier_on {
         lines.push(format!(
@@ -12719,8 +12765,45 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     let mut race_shapes: Vec<RaceForm> = Vec::new();
+    // P6-293: the f16 copies' VRAM (outside the arena, 256-byte aligned, never cleared: each step writes its own copies
+    // before reading them), sized by `v10_step::plan` on step 1's list (the same shapes every step), mapped before the
+    // step so it is in the submissions' map list. Checked against the largest free piece first (the reserve kept).
+    let v10_f16: Option<Mapping> = if v10_maps.is_some() {
+        let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
+        let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
+        let ml = pl.step_mixed(Recipe::AdamW513, &adam1, 1, scale)?;
+        let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
+        let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
+        let ml = if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml };
+        let probe_base = (varena.va + varena.size).next_multiple_of(1 << 20);
+        let v = nvidia_ga104::v10_step::plan(&ml, (pl.w, 4 * pl.n_params as u64), probe_base, nvidia_ga104::v10_step::narrow_os535)?;
+        let bytes = v.f16_bytes.max(1).next_multiple_of(PAGE);
+        let (free, largest) = st.mem.vram_free();
+        if bytes + ARENA_RESERVE > largest {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: NU A RULAT: copiile f16 ale lui v10 ({} MiB) + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                p, tag, bytes >> 20, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+            ));
+            return Err(GpuError::OutOfMemory { requested: bytes });
+        }
+        if v.copies.len() > v10_most {
+            return Err(bad("antrenare-513: v10 are mai multe copii f16 decat marginea zonei"));
+        }
+        let m = map_vram(st, bytes)?;
+        journal.push(Event::Value { what: KT_513_V10_MIB, value: (v.f16_bytes >> 20) as u32 });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: v10 pe lista pasului 1: {} _nt pe mm_tc_v10*, {} ln_fwd -> ln_fwd_h16, {} f16_copy la inceputul pasului, {} _nt raman pe v9; copiile f16 {} MiB in VRAM (VRAM liber inainte {} MiB) (Cyber-GPU, #513 lot 6: 13 / 13 / 13, 0, 123 MiB)",
+            p, tag, v.mms.len(), v.lns.len(), v.copies.len(), v.left, v.f16_bytes >> 20, free >> 20
+        ));
+        Some(m)
+    } else {
+        None
+    };
     let mut maps = ctx.maps.clone();
     maps.push(varena);
+    // P6-293: the four F3b programs and the f16 copies.
+    maps.extend(v10_maps.iter().flatten().copied());
+    maps.extend(v10_f16);
     maps.extend(progs.iter().map(|(_, pm)| *pm));
     maps.extend(race_c);
     maps.extend(race_progs.iter().flatten().copied());
@@ -12952,6 +13035,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let dw_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
     // P6-282: the first step's count of the wide `mm_tc_v9_nt` under the "after filling" rule.
     let filled_nt: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
+    // P6-293: the first step's v10 counts (v10, v10n, ln_fwd_h16, f16_copy, left on v9).
+    let v10_counts: core::cell::Cell<Option<[u32; 5]>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -13093,6 +13178,33 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         if k == 0 && (dw_filled_on || nt_filled_on) {
                             filled_nt.set(Some(pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32));
                         }
+                        // P6-293 (`--pas-v10`, note C-168_V10_F3b): P3p's zone finished in place (the 13 `_nt` on v10, their
+                        // `ln_fwd` on `ln_fwd_h16`, the `f16_copy` launches after the batch copies of the RAM path).
+                        let (zb, qmds) = match (&v10_maps, &v10_f16) {
+                            (Some(m), Some(f)) => {
+                                use nvidia_ga104::v10_step as vs;
+                                let mut v = vs::plan(&ml, (plan.w, 4 * plan.n_params as u64), f.va, vs::narrow_os535)?;
+                                // `finish` takes only `_nt` launches P3p put on `mm_tc_v9*_nt` (all 13 on #513, J2 of the
+                                // note); one on another program (the small model's shapes, SIMULARE) keeps its P3p launch
+                                // and is counted with the ones left on v9; its `ln_fwd_h16` / `f16_copy` still run (same bits).
+                                let all = v.mms.len();
+                                v.mms.retain(|j| matches!(pk.get(j.index), Some(Some(ts::TcPick::V9Nt | ts::TcPick::V9nNt))));
+                                let off_v9 = all - v.mms.len();
+                                if v.f16_bytes > f.size || v.copies.len() > v10_most {
+                                    return Err(bad("antrenare-513: copiile f16 ale lui v10 nu incap in zona lor"));
+                                }
+                                let n_in = via.as_ref().map_or(0, |v| v.copies_in.len());
+                                let progs10 = vs::V10Programs { v10_nt: m[0].va, v10n_nt: m[1].va, ln_fwd_h16: m[2].va, f16_copy: m[3].va };
+                                let mut zb = zb;
+                                let (q2, kinds) = vs::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &v, progs10)?;
+                                if k == 0 {
+                                    let n = |want: vs::V10Kind| kinds.iter().filter(|x| **x == want).count() as u32;
+                                    v10_counts.set(Some([n(vs::V10Kind::V10 { narrow: false }), n(vs::V10Kind::V10 { narrow: true }), n(vs::V10Kind::LnH16), n(vs::V10Kind::Copy), (v.left + off_v9) as u32]));
+                                }
+                                (zb, q2)
+                            }
+                            _ => (zb, qmds),
+                        };
                         (zb, qmds, pk)
                     }
                     None => {
@@ -13484,6 +13596,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!(
             "{}: kronos --gpu: {}: dW pe v9: {} lansari pe mm_tc_v9n_tn, {} pe mm_tc_v9_tn lat (Cyber-GPU, lot 6 pe modelul mare: 36 ingust + 1 lat, dW-ul capului)",
             p, tag, narrow, wide
+        ));
+    }
+    if let Some([w, n, ln, cp, left]) = v10_counts.get() {
+        journal.push(Event::Value { what: KT_513_V10_MM, value: w });
+        journal.push(Event::Value { what: KT_513_V10N_MM, value: n });
+        journal.push(Event::Value { what: KT_513_V10_LN, value: ln });
+        journal.push(Event::Value { what: KT_513_V10_COPY, value: cp });
+        journal.push(Event::Value { what: KT_513_V10_LEFT, value: left });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: v10 F3b (--pas-v10, nota Cyber-GPU C-168_V10_F3b) pe pas: {} lansari pe mm_tc_v10_nt, {} pe mm_tc_v10n_nt, {} ln_fwd_h16, {} f16_copy, {} _nt ramase pe programul lor din P3p (Cyber-GPU, #513: 1 + 12, 13, 13, 0; 412 -> 425 lansari); Cyber-GPU (scris inainte): aceleasi pierderi ca P3p, H6 net -0,4...-1,0 ms pe pas fata de martorul P3p din aceeasi pornire (sub -0,3 ms: F3 nu intra singur in pas)",
+            p, tag, w, n, ln, cp, left
         ));
     }
     if let (Some(nt), true) = (filled_nt.get(), nt_filled_on) {
