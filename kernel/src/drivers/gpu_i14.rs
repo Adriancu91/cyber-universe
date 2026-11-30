@@ -3467,6 +3467,12 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: oprita: {}", p, e));
             }
         }
+        // P6-294 (C-168 v10 F4a): the f16-operand dX / dW (`… --mm-tc … --mm-tc-f16-dxdw`), after the `_nt` one, before `mm_tc`.
+        if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && super::gpu_tur::MM_TC_F16_DXDW_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+            if let Err(e) = mm_tc_v10_dxdw_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
+                lines.push(format!("{}: kronos --gpu: proba mm_tc_v10_dxdw: oprita: {}", p, e));
+            }
+        }
         if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
             if let Err(e) = mm_tc_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
                 lines.push(format!("{}: kronos --gpu: proba mm_tc: oprita: {}", p, e));
@@ -5587,10 +5593,18 @@ impl F16Mm {
     }
 
     /// The CPU model of `mm_tc` (`gpu_compute::mm_tc::model`, the adder fitted in os-335) on the rows `r0 .. r0 + rows`
-    /// only (no `TA`: the rows of A are contiguous). Information beside the bits against v9, not the verdict.
+    /// only (P6-294: with `TA` the columns `r0 .. r0 + rows` of the stored A [k, m] are gathered first). Information beside
+    /// the bits against v9, not the verdict.
     fn rows_model(&self, r0: usize, rows: usize) -> Option<Vec<f32>> {
+        let gathered: Vec<f32>;
+        let a = if self.flags & nvidia_ga104::mm_tc::TA != 0 {
+            gathered = (0..self.k).flat_map(|kk| self.a[kk * self.m + r0..kk * self.m + r0 + rows].iter().copied()).collect();
+            &gathered[..]
+        } else {
+            &self.a[r0 * self.k..(r0 + rows) * self.k]
+        };
         let p = gpu_compute::mm_tc::Product {
-            a: &self.a[r0 * self.k..(r0 + rows) * self.k],
+            a,
             b: &self.b,
             bias: (self.flags & nvidia_ga104::mm_tc::BIAS != 0).then_some(&self.bias[..]),
             m: rows,
@@ -5616,6 +5630,16 @@ struct V10Prog {
     narrow: Option<bool>,
     /// The program reads the f16 copies (v10).
     f16: bool,
+    /// P6-294: which `fits` decides (any v9 / v10 layout, not only `_nt`).
+    fit: V10Fit,
+}
+
+/// P6-294: the program family behind a [`V10Prog`], for its `fits`.
+#[derive(Clone, Copy)]
+enum V10Fit {
+    Tc,
+    V9(nvidia_ga104::mm_tc_v9::Program),
+    V10(nvidia_ga104::mm_tc_v10::Program),
 }
 
 impl V10Prog {
@@ -5628,27 +5652,64 @@ impl V10Prog {
     }
 
     fn fits(&self, a: &nvidia_ga104::mm_tc::Args) -> bool {
-        use nvidia_ga104::{mm_tc_v10 as v10, mm_tc_v9 as v9};
-        match (self.narrow, self.f16) {
-            (None, _) => a.cbuf().is_some(),
-            (Some(n), false) => v9::fits(if n { &v9::V9N_NT } else { &v9::V9_NT }, a),
-            (Some(n), true) => v10::fits(if n { &v10::V10N_NT } else { &v10::V10_NT }, a),
+        match self.fit {
+            V10Fit::Tc => a.cbuf().is_some(),
+            V10Fit::V9(p) => nvidia_ga104::mm_tc_v9::fits(&p, a),
+            V10Fit::V10(p) => nvidia_ga104::mm_tc_v10::fits_layout(&p, a),
         }
     }
+
+    /// P6-294: the layout a v10 program reads, in words for the report.
+    fn layout_text(&self) -> &'static str {
+        match self.fit {
+            V10Fit::V10(p) => match nvidia_ga104::mm_tc_v10::layout(&p) {
+                Some(nvidia_ga104::mm_tc::TB) => "doar optiunea TB (+BIAS)",
+                Some(nvidia_ga104::mm_tc::TA) => "doar optiunea TA: A tinut [k, m], B tinut [k, n] (+BIAS)",
+                _ => "fara optiuni: B tinut [k, n] (+BIAS)",
+            },
+            _ => "",
+        }
+    }
+}
+
+/// P6-294: a [`V10Prog`] from a v9 / v10 program (the `mm_tc` one is written out in [`v10_progs`]).
+fn v10prog_v9(p: nvidia_ga104::mm_tc_v9::Program) -> V10Prog {
+    V10Prog { name: p.name, code: p.code, sha256: p.sha256, registers: p.registers, block: p.block(), shared: p.shared(), narrow: Some(p.narrow), f16: false, fit: V10Fit::V9(p) }
+}
+
+/// P6-294: see [`v10prog_v9`].
+fn v10prog_v10(p: nvidia_ga104::mm_tc_v10::Program) -> V10Prog {
+    V10Prog { name: p.name, code: p.code, sha256: p.sha256, registers: p.registers, block: p.block(), shared: p.shared(), narrow: Some(p.narrow), f16: true, fit: V10Fit::V10(p) }
+}
+
+/// P6-294: `mm_tc` itself, the reference of bits on the small sets.
+fn v10prog_tc() -> V10Prog {
+    use nvidia_ga104::mm_tc as tc;
+    V10Prog { name: "mm_tc", code: tc::MM_TC, sha256: tc::MM_TC_SHA256, registers: tc::REGISTERS, block: tc::BLOCK, shared: tc::SHARED, narrow: None, f16: false, fit: V10Fit::Tc }
 }
 
 /// P6-290: the five programs, in the note's order for qkv-513 after `mm_tc`: `mm_tc`, `mm_tc_v9n_nt`, `mm_tc_v10n_nt`,
 /// `mm_tc_v9_nt`, `mm_tc_v10_nt`.
 fn v10_progs() -> [V10Prog; 5] {
-    use nvidia_ga104::{mm_tc as tc, mm_tc_v10 as v10, mm_tc_v9 as v9};
-    let v9p = |p: v9::Program| V10Prog { name: p.name, code: p.code, sha256: p.sha256, registers: p.registers, block: p.block(), shared: p.shared(), narrow: Some(p.narrow), f16: false };
-    let v10p = |p: v10::Program| V10Prog { name: p.name, code: p.code, sha256: p.sha256, registers: p.registers, block: p.block(), shared: p.shared(), narrow: Some(p.narrow), f16: true };
+    use nvidia_ga104::{mm_tc_v10 as v10, mm_tc_v9 as v9};
+    [v10prog_tc(), v10prog_v9(v9::V9N_NT), v10prog_v10(v10::V10N_NT), v10prog_v9(v9::V9_NT), v10prog_v10(v10::V10_NT)]
+}
+
+/// P6-294 (C-168 v10 F4a): the nine programs of the dX / dW probe: `mm_tc`, then dX in the note's order (`mm_tc_v9n_nn`,
+/// `mm_tc_v10n_nn_t2`, `mm_tc_v9_nn`, `mm_tc_v10_nn`), then dW in the note's order (`mm_tc_v9_tn`, `mm_tc_v10_tn`,
+/// `mm_tc_v9n_tn`, `mm_tc_v10n_tn_t2`).
+fn v10_dxdw_progs() -> [V10Prog; 9] {
+    use nvidia_ga104::{mm_tc_v10 as v10, mm_tc_v9 as v9};
     [
-        V10Prog { name: "mm_tc", code: tc::MM_TC, sha256: tc::MM_TC_SHA256, registers: tc::REGISTERS, block: tc::BLOCK, shared: tc::SHARED, narrow: None, f16: false },
-        v9p(v9::V9N_NT),
-        v10p(v10::V10N_NT),
-        v9p(v9::V9_NT),
-        v10p(v10::V10_NT),
+        v10prog_tc(),
+        v10prog_v9(v9::V9N_NN),
+        v10prog_v10(v10::V10N_NN),
+        v10prog_v9(v9::V9_NN),
+        v10prog_v10(v10::V10_NN),
+        v10prog_v9(v9::V9_TN),
+        v10prog_v10(v10::V10_TN),
+        v10prog_v9(v9::V9N_TN),
+        v10prog_v10(v10::V10N_TN),
     ]
 }
 
@@ -5697,6 +5758,47 @@ fn f16_big_set() -> Option<F16Mm> {
     Some(F16Mm { name: String::from(s.name), m, n, k, flags: nvidia_ga104::mm_tc::TB | nvidia_ga104::mm_tc::BIAS, a, b, bias })
 }
 
+/// P6-294 (C-168 v10 F4a, Cyber-GPU's T333b): the small sets of the dX / dW probe — for each layout (`_nn`: no flag, B
+/// stored [k, n]; `_tn`: `TA`, A stored [k, m]) and each block width w (64 narrow, 128 wide) the shapes 128 × w × 32,
+/// 256 × 2w × 64, 128 × 3w × 160 (m × n × k), with and without `BIAS` — 24 sets; a few values at the edges of f16, as T333.
+fn f16_dxdw_small_sets() -> Vec<F16Mm> {
+    use nvidia_ga104::mm_tc::{BIAS, TA};
+    let mut g = S8Lcg(0x0168_0333_0294);
+    let mut v = Vec::new();
+    for (layout, lname) in [(0u32, "nn"), (TA, "tn")] {
+        for w in [64usize, 128] {
+            for (m, k, n) in [(128usize, 32usize, w), (256, 64, 2 * w), (128, 160, 3 * w)] {
+                let mut a = f16_vals(&mut g, m * k);
+                let mut b = f16_vals(&mut g, k * n);
+                a[1] = 1.0 + 1.0 / 2048.0;
+                a[2] = 3.0e-6;
+                a[3] = -65504.0 / 1024.0;
+                a[m * k - 1] = 1.0e-8;
+                b[1] = 1.0 + 3.0 / 2048.0;
+                b[2] = 1.0e-8;
+                b[k * n - 2] = 6.0e-5;
+                let bias = f16_vals(&mut g, n);
+                for flags in [layout, layout | BIAS] {
+                    v.push(F16Mm { name: format!("_{} {}x{}x{} optiuni {} (bloc {})", lname, m, n, k, flags, if w == 64 { "ingust" } else { "lat" }), m, n, k, flags, a: a.clone(), b: b.clone(), bias: bias.clone() });
+                }
+            }
+        }
+    }
+    v
+}
+
+/// P6-294: the big set `i` of the dX / dW probe (0 = `qkv-513-dx`, 6 144 × 768 × 2 304, no flag; 1 = `qkv-513-dw`,
+/// 2 304 × 768 × 6 144, `TA`), the shapes and flags of `mm_tc_probe`, no bias, values in [−2, 2).
+fn f16_dxdw_big_set(i: usize) -> Option<F16Mm> {
+    use nvidia_ga104::mm_tc_probe as tp;
+    let s = tp::set([tp::QKV_DX_SET, tp::QKV_DW_SET].get(i).copied()?)?;
+    let (m, n, k) = (s.m as usize, s.n as usize, s.k as usize);
+    let mut g = S8Lcg(0x0294_0dd0 + i as u64);
+    let a = f16_vals(&mut g, m * k);
+    let b = f16_vals(&mut g, n * k);
+    Some(F16Mm { name: String::from(s.name), m, n, k, flags: s.flags & !nvidia_ga104::mm_tc::BIAS, a, b, bias: alloc::vec![0.0; n] })
+}
+
 /// P6-290: `cbuf` and `QMD` of one launch of `prog` on `args`: `mm_tc` at its own shared-memory size, v9 / v10 at the
 /// 100 KiB step (as v9 in the step).
 fn v10_launch_bytes(prog: &V10Prog, args: &nvidia_ga104::mm_tc::Args, prog_va: u64, zone_va: u64) -> GpuResult<([u8; nvidia_ga104::mm_tc::CBUF_BYTES], Vec<u8>)> {
@@ -5740,6 +5842,48 @@ const V10_KT: [[&str; 3]; 4] = [
     ["kt mm_tc_v10_nt@100k qkv-513 aceiasi biti ca v9 (1/0)", "kt mm_tc_v10_nt@100k qkv-513 median ns", "kt mm_tc_v10_nt@100k qkv-513 TFLOP/s x100"],
 ];
 
+/// P6-294: the `kt` rows of dX and dW in the dX / dW probe: [position in the shape's order][same bits as its reference
+/// (1/0), median ns, TFLOP/s ×100]. Position 0 is the first martor (judged on being written whole).
+const V10_DX_KT: [[&str; 3]; 4] = [
+    ["kt mm_tc_v9n_nn@100k dx (v10) scris (1/0)", "kt mm_tc_v9n_nn@100k dx (v10) median ns", "kt mm_tc_v9n_nn@100k dx (v10) TFLOP/s x100"],
+    ["kt mm_tc_v10n_nn_t2@100k dx aceiasi biti ca v9n (1/0)", "kt mm_tc_v10n_nn_t2@100k dx median ns", "kt mm_tc_v10n_nn_t2@100k dx TFLOP/s x100"],
+    ["kt mm_tc_v9_nn@100k dx (v10) aceiasi biti ca v9n (1/0)", "kt mm_tc_v9_nn@100k dx (v10) median ns", "kt mm_tc_v9_nn@100k dx (v10) TFLOP/s x100"],
+    ["kt mm_tc_v10_nn@100k dx aceiasi biti ca v9 (1/0)", "kt mm_tc_v10_nn@100k dx median ns", "kt mm_tc_v10_nn@100k dx TFLOP/s x100"],
+];
+
+/// P6-294: see [`V10_DX_KT`]; dW's order starts with the wide martor.
+const V10_DW_KT: [[&str; 3]; 4] = [
+    ["kt mm_tc_v9_tn@100k dw (v10) scris (1/0)", "kt mm_tc_v9_tn@100k dw (v10) median ns", "kt mm_tc_v9_tn@100k dw (v10) TFLOP/s x100"],
+    ["kt mm_tc_v10_tn@100k dw aceiasi biti ca v9 (1/0)", "kt mm_tc_v10_tn@100k dw median ns", "kt mm_tc_v10_tn@100k dw TFLOP/s x100"],
+    ["kt mm_tc_v9n_tn@100k dw (v10) aceiasi biti ca v9 (1/0)", "kt mm_tc_v9n_tn@100k dw (v10) median ns", "kt mm_tc_v9n_tn@100k dw (v10) TFLOP/s x100"],
+    ["kt mm_tc_v10n_tn_t2@100k dw aceiasi biti ca v9n (1/0)", "kt mm_tc_v10n_tn_t2@100k dw median ns", "kt mm_tc_v10n_tn_t2@100k dw TFLOP/s x100"],
+];
+
+/// P6-294: one big shape of an f16 probe: how to make it, the four programs (indices into the probe's list) in launch
+/// order — martor, its v10, the other martor, its v10 — their `kt` rows and the gate's name and `kt` rows.
+struct F16BigSpec {
+    make: fn() -> Option<F16Mm>,
+    order: [usize; 4],
+    kt: &'static [[&'static str; 3]; 4],
+    gate: &'static str,
+    gate_kt: [&'static str; 2],
+    pass: &'static str,
+    fail: &'static str,
+}
+
+/// P6-294: what differs between the `_nt` probe (P6-290) and the dX / dW probe: the name in the report, the programs
+/// (index 0 = `mm_tc`), the small sets, the plan line, the CPU self-test, the big shapes.
+struct F16Spec {
+    tag: &'static str,
+    progs: Vec<V10Prog>,
+    small: Vec<F16Mm>,
+    plan: &'static str,
+    self_test: fn() -> bool,
+    small_kt: &'static str,
+    big_label: &'static str,
+    bigs: Vec<F16BigSpec>,
+}
+
 /// P6-290 (C-168 v10 F2, cyber-gpu `2a20086`, note `C-168_V10_F1_mm-tc-f16.md`): the matmul `_nt` of v9 with A and B
 /// read as f16 copies — `mm_tc_v10n_nt` (128 × 64 tiles, proposed) and `mm_tc_v10_nt` (128 × 128) — right before the
 /// `mm_tc` probe (after `mm_s8` / `mm_s8_v9` when asked too). All five SHA-256 first ([`v10_progs`]), all mapped with the
@@ -5763,19 +5907,110 @@ fn mm_tc_v10_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     subs: &mut u32,
     ctx: &CopyCtx,
 ) -> GpuResult<()> {
+    let spec = F16Spec {
+        tag: "mm_tc_v10",
+        progs: v10_progs().to_vec(),
+        small: f16_small_sets(),
+        plan: "seturi mici (TB): mm_tc (reperul), apoi v9 _nt pe f32 si v10 _nt pe copiile f16 pe fiecare set pe care il incap, judecat bit cu bit fata de mm_tc; apoi qkv-513 @100k (v9n, v10n, v9, v10)",
+        self_test: mm_tc_v10_self_test,
+        small_kt: "kt mm_tc_v10 seturi mici aceiasi biti",
+        big_label: "qkv-513",
+        bigs: alloc::vec![F16BigSpec {
+            make: f16_big_set,
+            order: [1, 2, 3, 4],
+            kt: &V10_KT,
+            gate: "G-v10",
+            gate_kt: ["kt mm_tc_v10 poarta G-v10 (1/0)", "kt mm_tc_v10 cel mai bun v10 / cel mai bun v9 (promile)"],
+            pass: "TRECE, v10 merge mai departe (F3)",
+            fail: "NU TRECE, v10 se opreste",
+        }],
+    };
+    f16_probe(&spec, p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx)
+}
+
+/// P6-294 (C-168 v10 F4a/F4b, cyber-gpu `34ef008`, note `C-168_V10_F4a_dxdw.md`): dX (`_nn`) and dW (`_tn`) with A and B
+/// read as f16 copies — `mm_tc_v10_nn` / `mm_tc_v10n_nn_t2` and `mm_tc_v10_tn` / `mm_tc_v10n_tn_t2` — right before the
+/// `mm_tc` probe (after the `_nt` one when asked too). The nine SHA-256 first ([`v10_dxdw_progs`]); the 24 small sets of
+/// [`f16_dxdw_small_sets`] bit for bit against `mm_tc` (v9 and v10 of the set's layout); then, only if they all pass, dX
+/// `qkv-513-dx` and dW `qkv-513-dw` in VRAM @100k in the note's order, 5 launches each, and the gate G-v10b on each.
+/// New for the board: the four programs; no register write.
+#[allow(clippy::too_many_arguments)]
+fn mm_tc_v10_dxdw_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+) -> GpuResult<()> {
+    let spec = F16Spec {
+        tag: "mm_tc_v10_dxdw",
+        progs: v10_dxdw_progs().to_vec(),
+        small: f16_dxdw_small_sets(),
+        plan: "seturi mici (_nn si _tn): mm_tc (reperul), apoi v9 pe f32 si v10 pe copiile f16 de aceeasi asezare pe fiecare set pe care il incap, judecat bit cu bit fata de mm_tc; apoi dX qkv-513-dx @100k (v9n_nn, v10n_nn_t2, v9_nn, v10_nn) si dW qkv-513-dw @100k (v9_tn, v10_tn, v9n_tn, v10n_tn_t2)",
+        self_test: mm_tc_v10_dxdw_self_test,
+        small_kt: "kt mm_tc_v10_dxdw seturi mici aceiasi biti",
+        big_label: "dX si dW",
+        bigs: alloc::vec![
+            F16BigSpec {
+                make: || f16_dxdw_big_set(0),
+                order: [1, 2, 3, 4],
+                kt: &V10_DX_KT,
+                gate: "G-v10b dX",
+                gate_kt: ["kt mm_tc_v10 dx poarta G-v10b (1/0)", "kt mm_tc_v10 dx cel mai bun v10 / cel mai bun v9 (promile)"],
+                pass: "TRECE, dX pe v10 merge mai departe",
+                fail: "NU TRECE, dX pe v10 se opreste",
+            },
+            F16BigSpec {
+                make: || f16_dxdw_big_set(1),
+                order: [5, 6, 7, 8],
+                kt: &V10_DW_KT,
+                gate: "G-v10b dW",
+                gate_kt: ["kt mm_tc_v10 dw poarta G-v10b (1/0)", "kt mm_tc_v10 dw cel mai bun v10 / cel mai bun v9 (promile)"],
+                pass: "TRECE, dW pe v10 merge mai departe",
+                fail: "NU TRECE, dW pe v10 se opreste",
+            },
+        ],
+    };
+    f16_probe(&spec, p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx)
+}
+
+/// P6-290 / P6-294: the body of both f16 probes (see [`mm_tc_v10_probe`], [`mm_tc_v10_dxdw_probe`]).
+#[allow(clippy::too_many_arguments)]
+fn f16_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    spec: &F16Spec,
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+) -> GpuResult<()> {
     let label = if permit.is_some() { "placa" } else { "SIMULARE" };
-    let all = v10_progs();
+    let tag = spec.tag;
+    let all = &spec.progs;
     for prog in all {
         let sha = sha256_hex(prog.code);
         if sha != prog.sha256 {
-            lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: SHA-256 al programului {} = {}, nu cel din nota ({}): nimic trimis", p, prog.name, sha, prog.sha256));
+            lines.push(format!("{}: kronos --gpu: proba {}: SHA-256 al programului {} = {}, nu cel din nota ({}): nimic trimis", p, tag, prog.name, sha, prog.sha256));
             return Err(bad("mm_tc_v10: SHA-256 gresit"));
         }
     }
     for prog in all.iter().filter(|q| q.f16) {
         lines.push(format!(
-            "{}: kronos --gpu: proba mm_tc_v10 ({}): programul {} ({} octeti, SHA-256 {}..., {} registre, blocuri de {}, {} B partajati, o bariera, placi 128 x {}), A si B citite din copiile f16, doar optiunea TB (+BIAS)",
+            "{}: kronos --gpu: proba {} ({}): programul {} ({} octeti, SHA-256 {}..., {} registre, blocuri de {}, {} B partajati, o bariera, placi 128 x {}), A si B citite din copiile f16, {}",
             p,
+            tag,
             label,
             prog.name,
             prog.code.len(),
@@ -5783,16 +6018,12 @@ fn mm_tc_v10_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
             prog.registers,
             prog.block[0],
             prog.shared.bytes,
-            if prog.narrow == Some(true) { 64 } else { 128 }
+            if prog.narrow == Some(true) { 64 } else { 128 },
+            prog.layout_text()
         ));
     }
-    let small = f16_small_sets();
-    lines.push(format!(
-        "{}: kronos --gpu: proba mm_tc_v10: {} seturi mici (TB): mm_tc (reperul), apoi v9 _nt pe f32 si v10 _nt pe copiile f16 pe fiecare set pe care il incap, judecat bit cu bit fata de mm_tc; apoi qkv-513 @100k (v9n, v10n, v9, v10); piesele verificate pe procesor: {}",
-        p,
-        small.len(),
-        if mm_tc_v10_self_test() { "DA" } else { "NU" }
-    ));
+    let small = &spec.small;
+    lines.push(format!("{}: kronos --gpu: proba {}: {} {}; piesele verificate pe procesor: {}", p, tag, small.len(), spec.plan, if (spec.self_test)() { "DA" } else { "NU" }));
     let mut progs = Vec::new();
     for prog in all {
         let m = map_vram(st, program_map_bytes(prog.code.len() as u64))?;
@@ -5840,8 +6071,8 @@ fn mm_tc_v10_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 }
                 Err(got) => {
                     lines.push(format!(
-                        "{}: kronos --gpu: proba mm_tc_v10: placa nu a terminat {} la setul {} ({}): ultima inregistrare = {:#x}; proba oprita, fara reincercare",
-                        p, prog.name, i, s.name, got
+                        "{}: kronos --gpu: proba {}: placa nu a terminat {} la setul {} ({}): ultima inregistrare = {:#x}; proba oprita, fara reincercare",
+                        p, tag, prog.name, i, s.name, got
                     ));
                     stopped = true;
                     break 'small;
@@ -5900,29 +6131,39 @@ fn mm_tc_v10_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     times.sort_unstable();
     let small_ns = times.get(times.len() / 2).copied();
-    journal.push(Event::Value { what: "kt mm_tc_v10 seturi mici aceiasi biti", value: same as u32 });
+    journal.push(Event::Value { what: spec.small_kt, value: same as u32 });
     lines.push(format!(
-        "{}: kronos --gpu: mm_tc_v10 seturile mici: {} / {} rulari v9 / v10 cu aceiasi biti ca mm_tc, timp median {} ns",
+        "{}: kronos --gpu: {} seturile mici: {} / {} rulari v9 / v10 cu aceiasi biti ca mm_tc, timp median {} ns",
         p,
+        tag,
         same,
         run,
         small_ns.map_or(String::from("?"), |n| format!("{}", n))
     ));
     let small_ok = !stopped && same == run && run > 0;
-    // 2. qkv-513, in VRAM, only after every small run passed.
-    let mut big = None;
+    // 2. The big shapes, in VRAM, only after every small run passed.
+    let mut big_run = 0usize;
+    let mut big_same = 0usize;
+    let mut gates = Vec::new();
     if !small_ok && !stopped {
-        lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: qkv-513 NU se lanseaza (nu toate rularile mici au aceiasi biti ca mm_tc)", p));
+        lines.push(format!("{}: kronos --gpu: proba {}: {} NU se lanseaza (nu toate rularile mici au aceiasi biti ca mm_tc)", p, tag, spec.big_label));
     }
     if small_ok {
-        if let Some(s) = f16_big_set() {
-            match f16_big(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &maps, &progs, zone, &s, label)? {
-                Some(r) => big = Some(r),
-                None => stopped = true,
+        for b in &spec.bigs {
+            let Some(s) = (b.make)() else { continue };
+            match f16_big(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &maps, &progs, zone, &s, label, all, tag, b)? {
+                Some(r) => {
+                    big_run += r.judged;
+                    big_same += r.same;
+                    gates.extend(r.gate);
+                }
+                None => {
+                    stopped = true;
+                    break;
+                }
             }
         }
     }
-    let (big_run, big_same) = big.as_ref().map_or((0, 0), |b: &F16Big| (b.judged, b.same));
     let total = run + big_run;
     let good = same + big_same;
     let verdict = if stopped {
@@ -5934,13 +6175,13 @@ fn mm_tc_v10_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     let ns = small_ns.map_or(String::from("?"), |n| format!("{}", n));
     lines.push(format!(
-        "{}: kronos --gpu: proba mm_tc_v10: {}: {} / {} rulari cu aceiasi biti ({} pe seturi mici fata de mm_tc, {} pe qkv-513 rulate pe placa), timp median pe setul mic {} ns",
-        p, verdict, good, total, run, big_run, ns
+        "{}: kronos --gpu: proba {}: {}: {} / {} rulari cu aceiasi biti ({} pe seturi mici fata de mm_tc, {} pe {} rulate pe placa), timp median pe setul mic {} ns",
+        p, tag, verdict, good, total, run, big_run, spec.big_label, ns
     ));
-    if let Some(gate) = big.as_ref().and_then(|b| b.gate.clone()) {
+    for gate in gates {
         lines.push(format!("{}: kronos --gpu: {}", p, gate));
     }
-    lines.push(format!("{}: kronos --gpu: kt mm_tc_v10 {} {}/{} median mic {} ns", p, verdict, good, total, ns));
+    lines.push(format!("{}: kronos --gpu: kt {} {} {}/{} median mic {} ns", p, tag, verdict, good, total, ns));
     if stopped {
         Err(GpuError::Timeout { waited_us: WAIT_US })
     } else {
@@ -5948,18 +6189,18 @@ fn mm_tc_v10_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
 }
 
-/// P6-290: what qkv-513 gave: runs judged, runs with the expected bits, the gate line (only on the board).
+/// P6-290: what one big shape gave: runs judged, runs with the expected bits, the gate line (only on the board).
 struct F16Big {
     judged: usize,
     same: usize,
     gate: Option<String>,
 }
 
-/// P6-290: qkv-513 of the `mm_tc_v10` probe: its buffer in VRAM, the inputs and the f16 copies up and back once (compared
-/// byte for byte; nothing launched on a wrong upload), then programs 1..=4 of [`v10_progs`] in order: the bands and the
-/// guard filled with [`F16_UNWRITTEN`], [`S8_REPEATS`] launches with their times, the bands and the guard back. v9n is
-/// judged on being written whole; v10n against v9n, v9 against v9n, v10 against v9, bit for bit. `None` = the board did
-/// not finish a copy or a launch.
+/// P6-290 / P6-294: one big shape of an f16 probe: its buffer in VRAM, the inputs and the f16 copies up and back once
+/// (compared byte for byte; nothing launched on a wrong upload), then the four programs of `b.order`: the bands and the
+/// guard filled with [`F16_UNWRITTEN`], [`S8_REPEATS`] launches with their times, the bands and the guard back. The first
+/// is judged on being written whole; the second and third against the first, the fourth against the third, bit for bit;
+/// then the gate (best v10 ≤ 950 ‰ of best v9). `None` = the board did not finish a copy or a launch.
 #[allow(clippy::too_many_arguments)]
 fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
     p: &str,
@@ -5978,18 +6219,20 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
     zone: Mapping,
     s: &F16Mm,
     label: &str,
+    all: &[V10Prog],
+    tag: &str,
+    b: &F16BigSpec,
 ) -> GpuResult<Option<F16Big>> {
-    let all = v10_progs();
     let lay = s.layout();
     let none = F16Big { judged: 0, same: 0, gate: None };
     let big = match map_vram(st, lay.bytes as u64) {
         Ok(m) if m.va.is_multiple_of(PAGE) => m,
         Ok(_) => {
-            lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: {} omis: bufferul din VRAM nu e aliniat la 4 KiB", p, s.name));
+            lines.push(format!("{}: kronos --gpu: proba {}: {} omis: bufferul din VRAM nu e aliniat la 4 KiB", p, tag, s.name));
             return Ok(Some(none));
         }
         Err(e) => {
-            lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: {} omis: {} MB de VRAM nu s-au putut lua ({:?})", p, s.name, lay.bytes / 1_000_000, e));
+            lines.push(format!("{}: kronos --gpu: proba {}: {} omis: {} MB de VRAM nu s-au putut lua ({:?})", p, tag, s.name, lay.bytes / 1_000_000, e));
             return Ok(Some(none));
         }
     };
@@ -6016,14 +6259,14 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let at = k as u64 * win;
         ram_write(&host, piece);
         if !copy(vbar, clock, journal, st, l, doorbell, subs, host.va, big.va + at, (piece.len() as u64).next_multiple_of(16))? {
-            lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: {}: urcarea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, s.name, k));
+            lines.push(format!("{}: kronos --gpu: proba {}: {}: urcarea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, tag, s.name, k));
             return Ok(None);
         }
     }
     for (k, piece) in inputs.chunks(win as usize).enumerate() {
         let at = k as u64 * win;
         if !copy(vbar, clock, journal, st, l, doorbell, subs, big.va + at, host.va, (piece.len() as u64).next_multiple_of(16))? {
-            lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: {}: recitirea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, s.name, k));
+            lines.push(format!("{}: kronos --gpu: proba {}: {}: recitirea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, tag, s.name, k));
             return Ok(None);
         }
         same_up &= ram_read(&host, piece.len() as u64) == piece;
@@ -6032,12 +6275,17 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let fnv = fnv1a_bytes(&inputs);
     drop(inputs);
     if !same_up {
-        lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: {}: intrarile recitite din VRAM NU sunt cele urcate ({} octeti); nimic lansat", p, s.name, lay.c));
+        lines.push(format!("{}: kronos --gpu: proba {}: {}: intrarile recitite din VRAM NU sunt cele urcate ({} octeti); nimic lansat", p, tag, s.name, lay.c));
         return Ok(Some(none));
     }
+    let held = match (s.flags & nvidia_ga104::mm_tc::TA != 0, s.flags & nvidia_ga104::mm_tc::TB != 0) {
+        (false, true) => "B tinut [n, k]",
+        (false, false) => "B tinut [k, n]",
+        (true, _) => "A tinut [k, m], B tinut [k, n]",
+    };
     lines.push(format!(
-        "{}: kronos --gpu: proba mm_tc_v10: {} ({} x {} x {}, optiuni {}, B tinut [n, k]): {} octeti de intrari (f32 + copiile f16) urcati si recititi identic din VRAM (fnv {:#010x}) in {} ms; bufferul {} octeti",
-        p, s.name, s.m, s.n, s.k, s.flags, lay.c, fnv, up_ms, lay.bytes
+        "{}: kronos --gpu: proba {}: {} ({} x {} x {}, optiuni {}, {}): {} octeti de intrari (f32 + copiile f16) urcati si recititi identic din VRAM (fnv {:#010x}) in {} ms; bufferul {} octeti",
+        p, tag, s.name, s.m, s.n, s.k, s.flags, held, lay.c, fnv, up_ms, lay.bytes
     ));
     let row = 4 * s.n;
     let bands = s8_mm_bands(s.m);
@@ -6045,10 +6293,10 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
     ranges.push((lay.guard, 4 * S8_GUARD));
     let mut judged = 0usize;
     let mut good = 0usize;
-    // The bands of each program (index into `all`), for the comparisons, and the medians.
-    let mut got: [Option<Vec<Vec<u32>>>; 5] = [None, None, None, None, None];
-    let mut med: [Option<u64>; 5] = [None; 5];
-    for pi in 1..all.len() {
+    // The bands of each position of `b.order`, for the comparisons, and the medians.
+    let mut got: [Option<Vec<Vec<u32>>>; 4] = [None, None, None, None];
+    let mut med: [Option<u64>; 4] = [None; 4];
+    for (pos, &pi) in b.order.iter().enumerate() {
         let prog = all[pi];
         let rname = format!("{}@100k", prog.name);
         let args = s.args(big.va, prog.f16);
@@ -6061,7 +6309,7 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let bytes: Vec<u8> = core::iter::repeat_n(F16_UNWRITTEN.to_le_bytes(), n / 4).flatten().collect();
             ram_write(&host, &bytes);
             if !copy(vbar, clock, journal, st, l, doorbell, subs, host.va, big.va + o as u64, (n as u64).next_multiple_of(16))? {
-                lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: {}: umplerea benzilor nu s-a terminat; proba oprita, fara reincercare", p, s.name));
+                lines.push(format!("{}: kronos --gpu: proba {}: {}: umplerea benzilor nu s-a terminat; proba oprita, fara reincercare", p, tag, s.name));
                 return Ok(None);
             }
         }
@@ -6097,7 +6345,7 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
             match mm_tc_launch(vbar, clock, journal, st, l, permit, doorbell, subs, ctx, &maps, &sys, zone.va + nvidia_ga104::mm_tc::CBUF_BYTES as u64)? {
                 Ok(ns) => times.push(ns),
                 Err(got) => {
-                    lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: placa nu a terminat {} la {}, lansarea {}: ultima inregistrare = {:#x}; proba oprita, fara reincercare", p, rname, s.name, r, got));
+                    lines.push(format!("{}: kronos --gpu: proba {}: placa nu a terminat {} la {}, lansarea {}: ultima inregistrare = {:#x}; proba oprita, fara reincercare", p, tag, rname, s.name, r, got));
                     return Ok(None);
                 }
             }
@@ -6110,36 +6358,38 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let mut back = Vec::new();
         for &(o, n) in &ranges {
             if !copy(vbar, clock, journal, st, l, doorbell, subs, big.va + o as u64, host.va, (n as u64).next_multiple_of(16))? {
-                lines.push(format!("{}: kronos --gpu: proba mm_tc_v10: {}: citirea benzilor nu s-a terminat; proba oprita, fara reincercare", p, s.name));
+                lines.push(format!("{}: kronos --gpu: proba {}: {}: citirea benzilor nu s-a terminat; proba oprita, fara reincercare", p, tag, s.name));
                 return Ok(None);
             }
             back.push(f16_words(&ram_read(&host, n as u64)));
         }
         let guard_ok = back[3].iter().all(|w| *w == F16_UNWRITTEN);
         let written = back[..3].iter().all(|b| !b.contains(&F16_UNWRITTEN));
-        // The reference of bits: v9n for v10n and v9, v9 for v10; v9n itself only has to be written whole.
-        let refi = match pi {
-            2 | 3 => Some(1),
-            4 => Some(3),
+        // The reference of bits: the first for the second and third, the third for the fourth; the first itself only
+        // has to be written whole.
+        let refpos = match pos {
+            1 | 2 => Some(0),
+            3 => Some(2),
             _ => None,
         };
         let mut first: Option<String> = None;
         let mut ok = guard_ok && written;
-        if let Some(ri) = refi {
-            match &got[ri] {
+        if let Some(rp) = refpos {
+            let rn = all[b.order[rp]].name;
+            match &got[rp] {
                 Some(want) => {
                     for (b2, r0) in bands.iter().enumerate() {
                         if let Some((at, nd)) = f16_first_diff(&back[b2], &want[b2]) {
                             ok = false;
                             if first.is_none() {
-                                first = Some(format!("DIFERA de {} la ({}, {}): {:#010x}, {} {:#010x} ({} cuvinte diferite in banda)", all[ri].name, r0 + at / s.n, at % s.n, back[b2][at], all[ri].name, want[b2][at], nd));
+                                first = Some(format!("DIFERA de {} la ({}, {}): {:#010x}, {} {:#010x} ({} cuvinte diferite in banda)", rn, r0 + at / s.n, at % s.n, back[b2][at], rn, want[b2][at], nd));
                             }
                         }
                     }
                 }
                 None => {
                     ok = false;
-                    first = Some(format!("fara reper ({} nu a rulat)", all[ri].name));
+                    first = Some(format!("fara reper ({} nu a rulat)", rn));
                 }
             }
         }
@@ -6156,44 +6406,48 @@ fn f16_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
         sorted.sort_unstable();
         let m = sorted[sorted.len() / 2];
         let tf = if m == 0 { 0 } else { (2 * s.m as u64 * s.n as u64 * s.k as u64 * 100 / 1000).checked_div(m).unwrap_or(0) };
-        journal.push(Event::Value { what: V10_KT[pi - 1][0], value: u32::from(ok) });
-        journal.push(Event::Value { what: V10_KT[pi - 1][1], value: m.min(u32::MAX as u64) as u32 });
-        journal.push(Event::Value { what: V10_KT[pi - 1][2], value: tf.min(u32::MAX as u64) as u32 });
+        journal.push(Event::Value { what: b.kt[pos][0], value: u32::from(ok) });
+        journal.push(Event::Value { what: b.kt[pos][1], value: m.min(u32::MAX as u64) as u32 });
+        journal.push(Event::Value { what: b.kt[pos][2], value: tf.min(u32::MAX as u64) as u32 });
+        let short = |i: usize| all[b.order[i]].name.trim_start_matches("mm_tc_");
         let bits = match (&first, guard_ok, written) {
             (Some(d), _, _) => d.clone(),
             (None, _, false) => String::from("NESCRIS in parte (santinela ramasa in benzi)"),
             (None, false, true) => String::from("benzile corecte, dar garda de dupa C ATINSA"),
-            (None, true, true) if refi.is_some() => format!("ACEIASI BITI ca {} (6 randuri, garda neatinsa)", all[refi.unwrap_or(1)].name),
-            (None, true, true) => String::from("scris intreg (6 randuri, garda neatinsa; reperul pentru v10n si v9)"),
+            (None, true, true) => match refpos {
+                Some(rp) => format!("ACEIASI BITI ca {} (6 randuri, garda neatinsa)", all[b.order[rp]].name),
+                None => format!("scris intreg (6 randuri, garda neatinsa; reperul pentru {} si {})", short(1), short(2)),
+            },
         };
         lines.push(format!(
             "{}: kronos --gpu: {} {} ({}): {}; fata de modelul mm_tc pe procesor {} / {} cuvinte exacte (doar informatie); {} lansari, median {} ns = {}.{:02} TFLOP/s (timpii {:?} ns)",
             p, rname, s.name, label, bits, exact, words, S8_REPEATS, m, tf / 100, tf % 100, times
         ));
         lines.push(format!("{}: kronos --gpu: kt {} {} {} median {} ns {}.{:02} TFLOP/s", p, rname, s.name, if ok { "TRECE" } else { "NU TRECE" }, m, tf / 100, tf % 100));
-        got[pi] = Some(back);
-        med[pi] = Some(m);
+        got[pos] = Some(back);
+        med[pos] = Some(m);
         judged += 1;
         good += usize::from(ok);
     }
-    // 5. The gate G-v10 (note §3): the best v10 at least 5 % under the best v9, in this same start.
+    // 5. The gate (note §3): the best v10 at least 5 % under the best v9, in this same start.
     let best = |a: Option<u64>, b: Option<u64>| match (a, b) {
         (Some(x), Some(y)) => Some(x.min(y)),
         (x, None) => x,
         (None, y) => y,
     };
-    let gate = match (best(med[1], med[3]), best(med[2], med[4])) {
+    let gate = match (best(med[0], med[2]), best(med[1], med[3])) {
         (Some(v9), Some(v10)) if v9 > 0 => {
             let pm = v10 * 1000 / v9;
             let pass = v10 * 100 <= v9 * 95;
-            journal.push(Event::Value { what: "kt mm_tc_v10 poarta G-v10 (1/0)", value: u32::from(pass) });
-            journal.push(Event::Value { what: "kt mm_tc_v10 cel mai bun v10 / cel mai bun v9 (promile)", value: pm.min(u32::MAX as u64) as u32 });
+            journal.push(Event::Value { what: b.gate_kt[0], value: u32::from(pass) });
+            journal.push(Event::Value { what: b.gate_kt[1], value: pm.min(u32::MAX as u64) as u32 });
             Some(format!(
-                "poarta G-v10: cel mai bun v10 {} ns, cel mai bun v9 {} ns = {} promile ({}: pragul e 950 promile)",
+                "poarta {}: cel mai bun v10 {} ns, cel mai bun v9 {} ns = {} promile ({}: pragul e 950 promile)",
+                b.gate,
                 v10,
                 v9,
                 pm,
-                if pass { "TRECE, v10 merge mai departe (F3)" } else { "NU TRECE, v10 se opreste" }
+                if pass { b.pass } else { b.fail }
             ))
         }
         _ => None,
@@ -6229,6 +6483,48 @@ pub(crate) fn mm_tc_v10_self_test() -> bool {
     names.sort_unstable();
     names.dedup();
     ok &= names.len() == 12;
+    ok
+}
+
+/// P6-294: self-test of the dX / dW probe's pieces on the CPU — 24 small sets (12 `_nn`, 12 `_tn`), each fits `mm_tc`,
+/// the v9 and v10 of its own layout (the narrow ones always, the wide ones only where n % 128 = 0) and no program of the
+/// other layout, and `pick_layout` picks the v10 the probe runs; the f16 copies 16-byte aligned; dX is flags 0 and dW `TA`,
+/// both fit their four programs; the 24 `kt` names are distinct; the 9 programs' SHA-256 are the note's.
+pub(crate) fn mm_tc_v10_dxdw_self_test() -> bool {
+    use nvidia_ga104::mm_tc::{BIAS, TA};
+    let base = 0x10_0000u64;
+    let all = v10_dxdw_progs();
+    let small = f16_dxdw_small_sets();
+    let mut ok = small.len() == 24 && all.iter().filter(|p| p.f16).count() == 4;
+    let mut runs = 0usize;
+    for s in &small {
+        ok &= all[0].fits(&s.args(base, false));
+        let tn = s.flags & TA != 0;
+        for (i, prog) in all.iter().enumerate().skip(1) {
+            let mine = (i >= 5) == tn;
+            let want = mine && (prog.narrow == Some(true) || s.n.is_multiple_of(128));
+            let f = prog.fits(&s.args(base, prog.f16));
+            ok &= f == want;
+            runs += usize::from(f);
+            if f && prog.f16 {
+                ok &= matches!(prog.fit, V10Fit::V10(q) if nvidia_ga104::mm_tc_v10::pick_layout(&s.args(base, true), q.narrow) == Some(q));
+            }
+        }
+        let lay = s.layout();
+        ok &= lay.a16.is_multiple_of(16) && lay.b16.is_multiple_of(16) && lay.b16 - lay.a16 >= 2 * s.m * s.k && lay.c - lay.b16 >= 2 * s.n * s.k;
+        ok &= s.inputs().len() == lay.c;
+    }
+    ok &= runs == 80;
+    for (i, order) in [[1usize, 2, 3, 4], [5, 6, 7, 8]].iter().enumerate() {
+        let Some(b) = f16_dxdw_big_set(i) else { return false };
+        ok &= b.flags == if i == 0 { 0 } else { TA } && b.flags & BIAS == 0 && b.a.len() == b.m * b.k && b.b.len() == b.n * b.k;
+        ok &= order.iter().all(|&j| all[j].fits(&b.args(base, all[j].f16)));
+    }
+    ok &= all.iter().all(|p| sha256_hex(p.code) == p.sha256);
+    let mut names: Vec<&str> = V10_DX_KT.iter().chain(V10_DW_KT.iter()).flatten().copied().collect();
+    names.sort_unstable();
+    names.dedup();
+    ok &= names.len() == 24;
     ok
 }
 

@@ -260,6 +260,15 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     v9n, v10n, v9, v10 × 5 lansări; v10n față de v9n, v9 față de v9n, v10 față de v9, bit cu bit pe 6 rânduri + gardă →
     `proba mm_tc_v10: TRECE …`, `kt mm_tc_v10n_nt@100k qkv-513 …`, `poarta G-v10: …` (cel mai bun v10 ≤ 950 ‰ din cel mai
     bun v9). Test: `kronos-gpu-mm-tc-f16`.
+    **P6-294 (C-168 v10 F4a, nota Cyber-GPU `C-168_V10_F4a_dxdw.md`, `34ef008`): dX / dW cu operanzii citiți ca f16.** Cu
+    `… --mm-tc … --mm-tc-f16-dxdw` (după `--mm-tc-f16`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_DXDW_IN_CYCLE`;
+    în build-ul de test `gpu mm-tc-sim f16dxdw`): `gpu_i14::mm_tc_v10_dxdw_probe` (același corp ca proba `_nt`, `f16_probe`)
+    verifică SHA-256 a 9 programe (`mm_tc`, v9 `_nn` / `_tn` lat și îngust, `mm_tc_v10_nn`, `mm_tc_v10n_nn_t2`,
+    `mm_tc_v10_tn`, `mm_tc_v10n_tn_t2`). Întâi cele 24 de seturi mici ale notei (T333b: `_nn` și `_tn`, lățimi 64 / 128, cu
+    și fără BIAS): `mm_tc` = reperul, apoi v9 și v10 de aceeași așezare pe fiecare set pe care îl încap (80 de rulări), bit
+    cu bit față de `mm_tc`; apoi, doar dacă toate trec, @100k în VRAM: dX `qkv-513-dx` (v9n_nn, v10n_nn_t2, v9_nn, v10_nn)
+    și dW `qkv-513-dw` (v9_tn, v10_tn, v9n_tn, v10n_tn_t2) × 5 lansări, benzile + garda judecate → `proba mm_tc_v10_dxdw:
+    TRECE …`, `kt mm_tc_v10*@100k dx|dw …`, `poarta G-v10b dX|dW: …` (≤ 950 ‰). Test: `kronos-gpu-mm-tc-f16-dxdw`.
     **P6-291 (C-170 U1 a, „viteza maximă continuă aprobată”, Adrian 30 nov): cererea de viteză din nou în pașii #513.** Cu
     `test-placa --tablou-viteza … --antrenare-513 … [--date-reale] --viteza-513 [--lot-513 N]` și rândul deciziei în
     `decizii.md` (`gpu_tur::STEP_BOOST_IN_CYCLE`; în build-ul de test `gpu viteza-pas-sim on`): lanțul împrumută pasului I14

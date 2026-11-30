@@ -490,6 +490,13 @@ pub static MM_TC_S8V9_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::ato
 /// cycle (`test-placa … --mm-tc … --mm-tc-f16`) and, in the test build, by `gpu mm-tc-sim f16`. Off by default.
 pub static MM_TC_F16_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-294 (C-168 v10 F4a, cyber-gpu note `C-168_V10_F4a_dxdw.md`, `34ef008`): dX `mm_tc_v10_nn` / `mm_tc_v10n_nn_t2` and dW
+/// `mm_tc_v10_tn` / `mm_tc_v10n_tn_t2` (A and B read as f16 copies) on the note's 24 small sets bit for bit against `mm_tc`,
+/// then `qkv-513-dx` / `qkv-513-dw` @100k beside the v9 martors, right before the `mm_tc` probe (after the `_nt` one when
+/// asked too). Set only by the cycle (`test-placa … --mm-tc … --mm-tc-f16-dxdw`) and, in the test build, by
+/// `gpu mm-tc-sim f16dxdw`. Off by default.
+pub static MM_TC_F16_DXDW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-279 (C-168 p.3, cyber-gpu `0665360`, note P3l): the three diagnostic programs and their martor `mm_tc_v9n_nt` on
 /// qkv-513 with the tiled operands, after the probe's sets, at 64 KiB (and 100 KiB with [`MM_TC_100K_IN_CYCLE`]). Set only by
 /// the cycle (`test-placa … --mm-tc --mm-tc-diag --mm-tc-64k`) and, in the test build, by `gpu mm-tc-sim diag`. Off by default.

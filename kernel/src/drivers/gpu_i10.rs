@@ -460,6 +460,11 @@ impl SimGpu {
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);
+            // P6-294 (C-168 v10 F4a, cyber-gpu `34ef008`): dX / dW with the operands read as f16 copies.
+            cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NN, c::mm_tc_v10_nn_on_cpu, c::MM_TC_V10_DXDW_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NN, c::mm_tc_v10n_nn_on_cpu, c::MM_TC_V10N_DXDW_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_TN, c::mm_tc_v10_tn_on_cpu, c::MM_TC_V10_DXDW_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_TN, c::mm_tc_v10n_tn_on_cpu, c::MM_TC_V10N_DXDW_NEEDS);
             // P6-293 (C-168 v10 F3b, cyber-gpu `43a11d3`): the producers of the f16 copies in the step (`--pas-v10`).
             cp.register_program_with_needs(nvidia_ga104::ln_fwd::LN_FWD_H16, c::ln_fwd_h16_on_cpu, c::LN_FWD_H16_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::f16_copy::F16_COPY, c::f16_copy_on_cpu, c::F16_COPY_NEEDS);
