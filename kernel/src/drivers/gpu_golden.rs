@@ -952,7 +952,25 @@ const KS_CHAIN_S: &str = "ks lantul dupa cererea de viteza maxima s";
 const KS_OUTSIDE_SETS: &str = "ks seturi de timpi in afara ferestrei de viteza maxima";
 
 fn speed_window_mark(at_us: u64, plan: nvidia_ga104::gsp::perf::BoostPlan) {
-    *SPEED_WINDOW.lock() = Some((at_us, plan));
+    let mut w = SPEED_WINDOW.lock();
+    // P6-291 (C-170 U1 a): a request sent again inside the chain (`--viteza-513`) moves the window but keeps the count
+    // of the timed sets that already fell outside the first one (the summary at the end counts them all).
+    if w.is_none() {
+        SPEED_OUTSIDE.store(0, core::sync::atomic::Ordering::Relaxed);
+    }
+    *w = Some((at_us, plan));
+}
+
+/// P6-291 (SIMULARE): the window of a request the model accepted (`gpu viteza-pas-sim on`), with the cycle's plan.
+#[cfg(feature = "test-gpu-sim")]
+pub(super) fn speed_window_mark_model(at_us: u64) {
+    speed_window_mark(at_us, cycle_boost_plan());
+}
+
+/// P6-291 (SIMULARE): the model's window forgotten after #513's steps (outside the cycle there is no `boost_end`).
+#[cfg(feature = "test-gpu-sim")]
+pub(super) fn speed_window_forget() {
+    *SPEED_WINDOW.lock() = None;
     SPEED_OUTSIDE.store(0, core::sync::atomic::Ordering::Relaxed);
 }
 
@@ -1035,7 +1053,8 @@ pub(super) const KT_513_STEPS_OUTSIDE: &str = "kt pas-513 pasi in afara ferestre
 fn steps_in_window(accepted_us: u64, plan: &nvidia_ga104::gsp::perf::BoostPlan, t0_us: u64, ends_us: &[u64]) -> (u32, u32) {
     let (mut inside, mut outside, mut start) = (0u32, 0u32, t0_us);
     for &end in ends_us {
-        if window_outside(accepted_us, plan, start, end).is_none() { inside += 1 } else { outside += 1 }
+        // P6-291: a step that ended before the (renewed) request was accepted is not inside its window.
+        if end > accepted_us && window_outside(accepted_us, plan, start, end).is_none() { inside += 1 } else { outside += 1 }
         start = end;
     }
     (inside, outside)
@@ -1076,6 +1095,8 @@ pub(super) fn speed_window_steps_self_test() -> bool {
         && steps_in_window(at, &p, 699_500_000, &b) == (4, 6)
         && steps_in_window(at, &long, 699_500_000, &b) == (10, 0)
         && steps_in_window(at, &p, 0, &[]) == (0, 0)
+        // P6-291: the request renewed at 100 s after 5 steps that ended at 99,5 … 99,9 s: those 5 outside, the next 5 inside.
+        && steps_in_window(at, &p, 99_400_000, &(1..=10u64).map(|k| 99_400_000 + k * 110_000).collect::<Vec<_>>()) == (5, 5)
 }
 
 /// P6-142: what the dashboard says the max-speed request did (`compare_boost`, `kw viteza maxima` rows + one line).

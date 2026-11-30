@@ -251,6 +251,13 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     v9n, v10n, v9, v10 × 5 lansări; v10n față de v9n, v9 față de v9n, v10 față de v9, bit cu bit pe 6 rânduri + gardă →
     `proba mm_tc_v10: TRECE …`, `kt mm_tc_v10n_nt@100k qkv-513 …`, `poarta G-v10: …` (cel mai bun v10 ≤ 950 ‰ din cel mai
     bun v9). Test: `kronos-gpu-mm-tc-f16`.
+    **P6-291 (C-170 U1 a, „viteza maximă continuă aprobată”, Adrian 30 nov): cererea de viteză din nou în pașii #513.** Cu
+    `test-placa --tablou-viteza … --antrenare-513 … [--date-reale] --viteza-513 [--lot-513 N]` și rândul deciziei în
+    `decizii.md` (`gpu_tur::STEP_BOOST_IN_CYCLE`; în build-ul de test `gpu viteza-pas-sim on`): lanțul împrumută pasului I14
+    BAR0 și cozile GSP-RM ale lui I7 (`StepBoostHw`, puse înapoi după pas); după jumătate din pași `gpu_tur::step_boost`
+    trimite aceeași comandă ca la deschiderea canalului (`gpu_golden::boost_begin`, rândurile `ks`). Rândul
+    `aceiasi pasi inainte si dupa cererea de viteza din nou …` = placa median pe pașii dinainte și pe cei de după (pasul de la
+    graniță scos), plus valorile `kt pas-513 … cererea din nou …`. Test: `kronos-gpu-antrenare-513-doua-locuri`.
 
     **P6-218 (cyber-gpu `adc783c`, nota `C-157_P2zh_proba-barierei.md`): proba barierei pe toată placa.** Cu `test-placa … --bariera`
     (după `--p8`/`--p8-s8`, înainte de `--colsum`; `gpu_tur::BARRIER_IN_CYCLE`; în build-ul de test `gpu bariera-sim on`):

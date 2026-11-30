@@ -1036,6 +1036,116 @@ pub(super) fn step_dashboard(p: &str, what: &str, journal: &mut Journal, lines: 
     None
 }
 
+/// P6-291 (C-170 U1 a, Adrian 30 nov 14:39 `viteza maxima continua aprobata`): set by the cycle when the list asks
+/// for `--viteza-513` and DECIZII.md holds that decision: the max-speed request is sent again in the middle of #513's
+/// steps (after half of them), so the same steps are timed outside the window and inside it in one power-on.
+pub static STEP_BOOST_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-291: why the board write permit of the renewed request exists (journaled with its writes, as the chain's).
+#[cfg(feature = "gpu-scrie")]
+const STEP_BOOST_REASON: &str = "C-170 U1: cererea de viteza maxima trimisa din nou in mijlocul pasilor #513 (P6-291)";
+
+/// P6-291: what the chain lends to its I14 step for the renewed request: BAR0 (the GSP window is opened again here; the
+/// chain holds none open during I14) and the GSP-RM queues of I7, taken back right after the step.
+#[cfg(feature = "gpu-scrie")]
+struct StepBoostHw {
+    bar0: u64,
+    prep: gpu_i7::I7Prep,
+}
+
+// SAFETY: the value is moved out of the chain's `i7` list into `STEP_BOOST_HW` before the I14 step and moved back right
+// after it; the kernel runs the chain on one CPU and only the I14 step (through `step_boost`, behind the lock) uses it in
+// between, so the queues and the DMA pages it owns are never used from two places at once.
+#[cfg(feature = "gpu-scrie")]
+unsafe impl Send for StepBoostHw {}
+
+#[cfg(feature = "gpu-scrie")]
+static STEP_BOOST_HW: crate::sched::Mutex<Option<StepBoostHw>> = crate::sched::Mutex::new(None);
+
+/// P6-291 (SIMULARE): `gpu viteza-pas-sim on` = the next #513 run sends the request again after half its steps and the
+/// model accepts it (the window starts there); `off` = none.
+#[cfg(feature = "test-gpu-sim")]
+static STEP_BOOST_SIM: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-291 (SIMULARE): arms / disarms the modelled request of the next #513 run.
+#[cfg(feature = "test-gpu-sim")]
+pub fn sim_step_boost(on: bool) {
+    STEP_BOOST_SIM.store(on, core::sync::atomic::Ordering::SeqCst);
+}
+
+/// P6-291: true when the running #513 job may send the request again (lent by the chain, or the model armed).
+pub(super) fn step_boost_lent() -> bool {
+    #[cfg(feature = "gpu-scrie")]
+    if STEP_BOOST_HW.lock().is_some() {
+        return true;
+    }
+    #[cfg(feature = "test-gpu-sim")]
+    if STEP_BOOST_SIM.load(core::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    false
+}
+
+/// P6-291 (C-170 U1 a): the max-speed request sent again from inside #513's steps — the same command as the chain's
+/// (`gpu_golden::boost_begin`: `ks` rows, a refusal is a row), through the lent queues. `Some(true)` = accepted (the
+/// window starts now), `Some(false)` = sent but not accepted, `None` = nothing lent (the list did not ask).
+pub(super) fn step_boost<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut super::gpu_golden::GpuState,
+    lines: &mut Vec<String>,
+) -> Option<bool> {
+    #[cfg(feature = "gpu-scrie")]
+    {
+        let mut slot = STEP_BOOST_HW.lock();
+        if let Some(s) = slot.as_mut() {
+            let permit = match nvidia_ga104::gsp::HardwareWritePermit::new(STEP_BOOST_REASON) {
+                Ok(x) => x,
+                Err(e) => {
+                    lines.push(format!("{}: ks: cererea din nou NU se trimite: {}", p, e));
+                    return Some(false);
+                }
+            };
+            let mut rw = gpu_i6::hw::GspWriteWindow::new(s.bar0);
+            let r = gpu_golden::boost_begin(p, &mut rw, vbar, clock, journal, &mut s.prep, st, Some(&permit), lines, |_| {});
+            if rw.refused > 0 {
+                lines.push(format!("{}: ks: gardul GSP a REFUZAT {} scrieri la cererea din nou", p, rw.refused));
+            }
+            return Some(match r {
+                Ok(b) => matches!(b.answer, nvidia_ga104::gsp::perf::BoostAnswer::Accepted),
+                Err(e) => {
+                    lines.push(format!("{}: ks: cererea din nou nu s-a putut trimite: {}", p, e));
+                    false
+                }
+            });
+        }
+    }
+    #[cfg(feature = "test-gpu-sim")]
+    if STEP_BOOST_SIM.load(core::sync::atomic::Ordering::SeqCst) {
+        let _ = (&vbar, &st);
+        gpu_golden::speed_window_mark_model(clock.now_us());
+        journal.push(gpu_core::diag::Event::Note(STEP_BOOST_SIM_NOTE));
+        lines.push(format!("{}: ks: viteza maxima ceruta din nou (SIMULARE: modelul o accepta; fereastra porneste acum)", p));
+        return Some(true);
+    }
+    let _ = (p, vbar, clock, journal, st, lines);
+    None
+}
+
+/// P6-291 (SIMULARE): the journal note of the modelled request.
+#[cfg(feature = "test-gpu-sim")]
+const STEP_BOOST_SIM_NOTE: &str = "ks cererea din nou in pasii #513 (SIMULARE)";
+
+/// P6-291: after #513's steps — in SIMULARE the model's window is forgotten (no `boost_end` outside the cycle).
+pub(super) fn step_boost_after() {
+    #[cfg(feature = "test-gpu-sim")]
+    if STEP_BOOST_SIM.load(core::sync::atomic::Ordering::SeqCst) {
+        gpu_golden::speed_window_forget();
+    }
+}
+
 /// The page's address in SIMULARE (a system-memory address the RM model only records).
 #[cfg(feature = "test-gpu-sim")]
 const SIM_RUSD_PHYS: u64 = 0x0200_0000;
@@ -1361,6 +1471,12 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
                 if let Some(e) = early.take() {
                     *STEP_DASH_HW.lock() = Some(e);
                 }
+                // P6-291 (C-170 U1 a): with `--viteza-513`, the GSP-RM queues lent too, for the request sent again.
+                if boost_wanted && STEP_BOOST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+                    if let Some(prep) = i7.pop() {
+                        *STEP_BOOST_HW.lock() = Some(StepBoostHw { bar0, prep });
+                    }
+                }
             }
             let r = match s.id {
                 "i11-copiere" => {
@@ -1374,6 +1490,9 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
             };
             if let Some(e) = STEP_DASH_HW.lock().take() {
                 early = Some(e);
+            }
+            if let Some(b) = STEP_BOOST_HW.lock().take() {
+                i7.push(b.prep);
             }
             refused += vf.refused + db.refused;
             // P6-98 (C-148 point 3): the board's performance state, read once at the end of the chain (after I14 passed).

@@ -3695,6 +3695,73 @@ fn adam_runs_differ(a: &AdamRun, b: &AdamRun) -> Option<&'static str> {
 }
 
 /// P6-163: the median of the step times (us).
+/// P6-291 (C-170 U1 a): the journal values of the before / after comparison.
+const KT_513_BOOST_BEFORE_US: &str = "kt pas-513 placa median inainte de cererea din nou us";
+const KT_513_BOOST_AFTER_US: &str = "kt pas-513 placa median dupa cererea din nou us";
+const KT_513_BOOST_PERMILLE: &str = "kt pas-513 dupa / inainte de cererea din nou promile";
+const KT_513_BOOST_RM_US: &str = "kt pas-513 cererea din nou durata apelului us";
+
+/// P6-291: the pure split of the steps' board times around the renewed request sent after step `k` (1-based): the steps
+/// 1..=k before it, step k+1 (already in flight when the request went: half and half) apart, k+2.. after it.
+fn split_around_boost(board_ns: &[u64], k: usize) -> (&[u64], Option<u64>, &[u64]) {
+    let k = k.min(board_ns.len());
+    let before = &board_ns[..k];
+    let mid = board_ns.get(k).copied();
+    let after = board_ns.get(k + 1..).unwrap_or(&[]);
+    (before, mid, after)
+}
+
+/// P6-291: the ratio after / before in ‰ (`None` when a side is empty).
+fn boost_permille(before_us: u64, after_us: u64, n_before: usize, n_after: usize) -> Option<u64> {
+    (n_before > 0 && n_after > 0 && before_us > 0).then(|| after_us * 1000 / before_us)
+}
+
+/// P6-291: one line (and four journal values): the board's median per step before the renewed request and after it.
+fn steps_around_boost_line(p: &str, tag: &str, board_ns: &[u64], k: usize, accepted: bool, rm_us: u64, journal: &mut Journal) -> String {
+    let (before, mid, after) = split_around_boost(board_ns, k);
+    let (b, a) = (median_us(before), median_us(after));
+    journal.push(Event::Value { what: KT_513_BOOST_BEFORE_US, value: b.min(u32::MAX as u64) as u32 });
+    journal.push(Event::Value { what: KT_513_BOOST_AFTER_US, value: a.min(u32::MAX as u64) as u32 });
+    journal.push(Event::Value { what: KT_513_BOOST_RM_US, value: rm_us.min(u32::MAX as u64) as u32 });
+    let pm = boost_permille(b, a, before.len(), after.len());
+    if let Some(x) = pm {
+        journal.push(Event::Value { what: KT_513_BOOST_PERMILLE, value: x.min(u32::MAX as u64) as u32 });
+    }
+    format!(
+        "{}: kronos --gpu: {}: aceiasi pasi inainte si dupa cererea de viteza din nou (--viteza-513, C-170 U1; ceruta dupa pasul {}, {}, apelul {} us): placa median {} us inainte ({} pasi) / {} us dupa ({} pasi; pasul {} = {} us, la granita, nu intra); dupa / inainte = {}",
+        p,
+        tag,
+        k,
+        if accepted { "acceptata" } else { "NEACCEPTATA: pasii de dupa nu sunt in fereastra" },
+        rm_us,
+        b,
+        before.len(),
+        a,
+        after.len(),
+        k + 1,
+        mid.map_or_else(|| String::from("-"), |x| format!("{}", x / 1000)),
+        pm.map_or_else(|| String::from("- (o parte fara pasi)"), |x| format!("{} promile", x))
+    )
+}
+
+/// P6-291: self-test of the split on written numbers — 10 steps, the request after step 5: 5 before, step 6 apart,
+/// 4 after; 109 ms before and 100 ms after = 917 ‰; 2 steps (SIMULARE): 1 before, step 2 apart, none after.
+fn steps_around_boost_self_test() -> bool {
+    let ns: Vec<u64> = [109, 110, 108, 109, 109, 104, 100, 101, 99, 100].iter().map(|m| m * 1_000_000).collect();
+    let (b, m, a) = split_around_boost(&ns, 5);
+    let (b2, m2, a2) = split_around_boost(&ns[..2], 1);
+    b.len() == 5
+        && m == Some(104_000_000)
+        && a.len() == 4
+        && median_us(b) == 109_000
+        && median_us(a) == 100_000
+        && boost_permille(median_us(b), median_us(a), b.len(), a.len()) == Some(917)
+        && b2.len() == 1
+        && m2 == Some(110_000_000)
+        && a2.is_empty()
+        && boost_permille(109_000, 0, 1, 0).is_none()
+}
+
 fn median_us(ns: &[u64]) -> u64 {
     if ns.is_empty() {
         return 0;
@@ -13091,6 +13158,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-288 (centrul de comanda, 30 nov 04:35): when each step ended (the OS clock of the window), to count the steps
     // inside the max-speed window.
     let mut step_ends: Vec<u64> = Vec::new();
+    // P6-291 (C-170 U1 a, `--viteza-513`): the max-speed request sent again after half the steps, so the same steps run
+    // outside the window (before) and inside it (after); (after which step, accepted?, how long the RM call took in µs).
+    let boost_lent = super::gpu_tur::step_boost_lent();
+    let boost_after = (data.batches.len() / 2).max(1);
+    let mut boost_at: Option<(usize, bool, u64)> = None;
     let mut run_steps = || -> GpuResult<()> {
         let mut next_prep: Option<Prep> = None;
         let mut prev_done: Option<u64> = None;
@@ -13285,6 +13357,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     return Ok(());
                 }
             }
+            // P6-291: after half the steps (the next step's parts may already run: GSP-RM answers next to the work, as
+            // for NVIDIA's driver; no VRAM window is opened unless RM words are pending, none are here).
+            if boost_lent && boost_at.is_none() && step as usize == boost_after && (step as usize) < data.batches.len() {
+                let t = clock.now_us();
+                if let Some(acc) = super::gpu_tur::step_boost(p, vbar, clock, journal, st, lines) {
+                    boost_at = Some((step as usize, acc, clock.now_us().saturating_sub(t)));
+                }
+            }
         }
         Ok(())
     };
@@ -13377,12 +13457,27 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if let Some(w) = super::gpu_golden::speed_window_steps_line(p, &tag, steps_t0, &step_ends, journal) {
         lines.push(w);
     }
+    // P6-291 (C-170 U1 a): the same steps before the renewed request and after it, side by side.
+    if let Some((k, acc, rm_us)) = boost_at {
+        lines.push(steps_around_boost_line(p, &tag, &board_ns, k, acc, rm_us, journal));
+    } else if boost_lent {
+        lines.push(format!("{}: kronos --gpu: {}: cererea de viteza din nou (--viteza-513) NU s-a trimis (prea putini pasi sau proba oprita inainte de pasul {})", p, tag, boost_after));
+    }
+    super::gpu_tur::step_boost_after();
     lines.push(format!(
         "{}: kronos --gpu: {}: numaratoarea pasilor in fereastra de viteza (P6-288), verificata pe numere scrise: {}",
         p,
         tag,
         if super::gpu_golden::speed_window_steps_self_test() { "MERGE (10 pasi de 110 ms de la 599,5 s: 4 in fereastra de 600 s, 6 in afara; toti 10 in 1 800 s)" } else { "GRESIT" }
     ));
+    if boost_lent || boost_at.is_some() {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: impartirea pasilor in jurul cererii din nou (P6-291), verificata pe numere scrise: {}",
+            p,
+            tag,
+            if steps_around_boost_self_test() { "MERGE (10 pasi, cererea dupa pasul 5: 5 inainte, pasul 6 la granita, 4 dupa; 109 / 100 ms = 917 promile)" } else { "GRESIT" }
+        ));
+    }
     if let Some((narrow, wide)) = dw_counts.get() {
         journal.push(Event::Value { what: KT_513_DW_NARROW_N, value: narrow });
         journal.push(Event::Value { what: KT_513_DW_WIDE_N, value: wide });

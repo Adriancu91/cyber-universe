@@ -1283,6 +1283,24 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu adam-ram-sim: exista doar in build-ul de test (pe stick il porneste doar ciclul, test-placa --ram-vram --adam-ram)\n");
         }
+        Some("viteza-pas-sim") => {
+            // P6-291 (C-170 U1 a): test build only: the next #513 run sends the max-speed request again after half its
+            // steps and the model accepts it; on the stick it is `test-placa … --viteza-513` (with DECIZII.md's decision).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some("on") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::sim_step_boost(true);
+                    out!("gpu viteza-pas-sim: pornit (SIMULARE: cererea de viteza maxima trimisa din nou dupa jumatate din pasii #513)\n");
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::sim_step_boost(false);
+                    out!("gpu viteza-pas-sim: oprit\n");
+                }
+                _ => out!("folosire: gpu viteza-pas-sim on|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu viteza-pas-sim: exista doar in build-ul de test (pe stick: test-placa ... --viteza-513)\n");
+        }
         Some("tablou-pas-sim") => {
             // P6-192 (A4): test build only: a polling dashboard model lent to the next training run (#513's steps and the
             // race read it while they work); on the stick it is the early dashboard (`test-placa --tablou-viteza …`).
