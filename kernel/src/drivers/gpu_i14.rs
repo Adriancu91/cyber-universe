@@ -12108,6 +12108,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut mixed_prof_skip: Option<(usize, usize)> = None;
     // P6-192 (A4): the dashboard readings taken during the steps.
     let mut step_dash: Vec<super::gpu_golden::StepSample> = Vec::new();
+    // P6-287: the readings taken under load (two slots only: without them the host waits inside each submission).
+    let mut load_dash: Vec<super::gpu_golden::StepSample> = Vec::new();
     // P6-216: the pieces of the step outside the board, per step (µs): batch, list, submissions - board, results.
     let mut outside: [Vec<u64>; 4] = Default::default();
     journal.flush_live();
@@ -12400,7 +12402,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     next_prep = Some(prepare(st, k + 1)?);
                 }
                 t_wait0 = crate::time::since_boot_us();
+                let n_mine = mine.len();
                 for (j, (sn, first, n)) in mine.into_iter().enumerate() {
+                    // P6-287 (PREDARE Cyber-GPU `c58e028`, note C-157_OS530_ceasul-sub-sarcina): one dashboard reading
+                    // while the board works this step (before waiting for its second part, or its only one), so a slow
+                    // row can be told apart by the core clock under load (the reading after the step sees load 0 %).
+                    // Nothing new for the board: the same page read in RAM, another moment.
+                    if j == 1.min(n_mine.saturating_sub(1)) {
+                        if let Some(s) = super::gpu_tur::step_dashboard(p, &format!("sub sarcina in pasul #513 {} (inainte de partea {})", step, j + 1), journal, lines) {
+                            load_dash.push(s);
+                        }
+                    }
                     match wait_records(vbar, clock, journal, st, l, permit, &sn)? {
                         Ok(b) => {
                             let ns = transfer::analyze_sequence(&b, n, first)?;
@@ -12679,6 +12691,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if super::gpu_tur::step_dashboard_lent() {
         for row in super::gpu_golden::dash_summary(p, "in timpul pasilor #513", "tablou pasi-513", &step_dash) {
             lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, row));
+        }
+        // P6-287: the same summary for the readings under load (`kt tablou pas-513 sub-sarcina …`); with one slot none.
+        if slots_on {
+            for row in super::gpu_golden::dash_summary(p, "sub sarcina in pasii #513 (inainte de partea a doua)", "tablou pas-513 sub-sarcina", &load_dash) {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, row));
+            }
+        } else {
+            lines.push(format!("{}: kronos --gpu: {}: kw tabloul sub sarcina: necitit (doar cu `--doua-locuri`: fara ele OS-ul asteapta in fiecare trimitere)", p, tag));
         }
     }
     // P6-182: once, at the end: the total, the stages, the 8 longest tags, the programs.
