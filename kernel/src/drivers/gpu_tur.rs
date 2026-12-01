@@ -509,6 +509,13 @@ pub static Q8_S2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::
 /// the cycle (`test-placa --tablou-viteza … --mm-tc … --q8-s2 --q8-s2-viteza`) when DECIZII.md holds Adrian's decision.
 pub static Q8_S2_BOOST_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-299 (centre 1 Dec 11:30, after the second `--q8-s2` was identical to the microsecond): the three large shapes of
+/// `--q8-s2` in the reverse order (proj -> fc -> qkv), so one row tells whether the slowness of fc / proj follows the
+/// shape (qkv stays ~1 ms) or the order / the VRAM blocks taken later (qkv becomes slow). Set only by the cycle
+/// (`test-placa … --mm-tc … --q8-s2 [--q8-s2-viteza] --q8-s2-invers`) and, in the test build, by
+/// `gpu mm-tc-sim q8s2invers`. Off by default.
+pub static Q8_S2_REVERSE_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-279 (C-168 p.3, cyber-gpu `0665360`, note P3l): the three diagnostic programs and their martor `mm_tc_v9n_nt` on
 /// qkv-513 with the tiled operands, after the probe's sets, at 64 KiB (and 100 KiB with [`MM_TC_100K_IN_CYCLE`]). Set only by
 /// the cycle (`test-placa … --mm-tc --mm-tc-diag --mm-tc-64k`) and, in the test build, by `gpu mm-tc-sim diag`. Off by default.

@@ -6000,7 +6000,19 @@ fn q8_s2_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!("{}: kronos --gpu: proba q8_s2: formele mari NU se lanseaza (nu toate seturile mici au aceiasi biti)", p));
     }
     if small_ok {
-        for (fi, (fname, shape)) in ql::S2_SHAPES.iter().enumerate() {
+        // P6-299: `--q8-s2-invers` runs the same shapes (same seeds, same names) in the order proj -> fc -> qkv.
+        let reverse = super::gpu_tur::Q8_S2_REVERSE_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+        let mut order: Vec<usize> = (0..ql::S2_SHAPES.len()).collect();
+        if reverse {
+            order.reverse();
+            lines.push(format!(
+                "{}: kronos --gpu: proba q8_s2: formele mari in ordinea inversa ({}; --q8-s2-invers, P6-299)",
+                p,
+                order.iter().map(|&i| ql::S2_SHAPES[i].0).collect::<Vec<_>>().join(" -> ")
+            ));
+        }
+        for fi in order {
+            let (fname, shape) = &ql::S2_SHAPES[fi];
             match q8_s2_big(p, &mut io, lines, fi, fname, *shape, label)? {
                 Some((r, ok)) => {
                     big_run += r;
@@ -6131,7 +6143,7 @@ fn q8_s2_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
         return Ok(Some((0, 0)));
     }
     lines.push(format!(
-        "{}: kronos --gpu: proba q8_s2: {} ({} x {} x {}, t x k x n): {} octeti de intrari f32 urcati si recititi identic din VRAM (fnv {:#010x}) in {} ms; blocul {} MiB",
+        "{}: kronos --gpu: proba q8_s2: {} ({} x {} x {}, t x k x n): {} octeti de intrari f32 urcati si recititi identic din VRAM (fnv {:#010x}) in {} ms; blocul {} MiB (adresa VRAM {:#x}, va {:#x})",
         p,
         fname,
         s.t,
@@ -6140,7 +6152,9 @@ fn q8_s2_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
         in_len,
         fnv,
         up_ms,
-        y.bytes >> 20
+        y.bytes >> 20,
+        block.pa,
+        block.va
     ));
     let mut judged = 0usize;
     let mut good = 0usize;
