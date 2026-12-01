@@ -725,14 +725,19 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         let v = self.watch.observe(t_ms, &d, stamp, journal);
         self.last = Some(v);
         lines.push(format!(
-            "{}: kw tabloul {} (la {} ms): temperatura {}, ceasul nucleului {}, stare {}; ceasul termic: {}",
+            "{}: kw tabloul {} (la {} ms): temperatura {}, ceasul nucleului {}, stare {}; ceasul termic: {}; puterea {} din limita {}, motivele incetinirii {}",
             p,
             what,
             t_ms,
             d.temp_c().map_or_else(|| String::from("necitita"), |c| format!("{} grade C", c)),
             d.clk_graphics_mhz.map_or_else(|| String::from("necitit"), |x| format!("{} MHz", x)),
             d.pstate().map_or_else(|| String::from("necitita"), pstate_text),
-            verdict_text(v)
+            verdict_text(v),
+            // P6-300 (centre 1 dec 13:27): the power at the start of each row (and at every early read), after the
+            // verdict so the older lines' text stays a prefix.
+            d.avg_power_mw.map_or_else(|| String::from("necitita"), |x| format!("{}.{} W", x / 1000, (x % 1000) / 100)),
+            d.power_limit_mw.map_or_else(|| String::from("necitita"), |x| format!("{} W", x / 1000)),
+            d.reasons.map_or_else(|| String::from("necitite"), reasons_text)
         ));
         Some((d, v))
     }
@@ -810,6 +815,26 @@ pub(super) fn dash_text(d: &nvidia_ga104::gsp::rusd::Dashboard) -> String {
         d.reasons.map_or_else(n, reasons_text),
         d.temp_c().map_or_else(n, |c| format!("{} grade C", c)),
     )
+}
+
+/// P6-300 (the command centre, 1 dec 13:27): the dashboard at a thermal-watch stop, temperature and power first (the
+/// first 0x20 stop of the 13:03 cycle came without them in the report: 52 °C, 153 W were only in the stick journal).
+pub(super) fn stop_text(d: &nvidia_ga104::gsp::rusd::Dashboard) -> String {
+    let n = || String::from("necitit");
+    format!(
+        "temperatura {}, puterea {} din limita {}, ceasul nucleului {}, memoria {}, motivele incetinirii {}",
+        d.temp_c().map_or_else(n, |c| format!("{} grade C", c)),
+        d.avg_power_mw.map_or_else(n, |x| format!("{}.{} W", x / 1000, (x % 1000) / 100)),
+        d.power_limit_mw.map_or_else(n, |x| format!("{} W", x / 1000)),
+        d.clk_graphics_mhz.map_or_else(n, |x| format!("{} MHz", x)),
+        d.clk_memory_mhz.map_or_else(n, |x| format!("{} MHz", x)),
+        d.reasons.map_or_else(n, reasons_text),
+    )
+}
+
+/// P6-300: the line of a step / race stop by the thermal watch, with the dashboard read at that moment.
+pub(super) fn stop_line(where_: &str, s: &StepSample) -> String {
+    format!("ceasul termic {}: {}; tabloul la oprire: {}", where_, s.verdict, stop_text(&s.dash))
 }
 
 /// P6-192: median, min and max of the values read (`None` when none was read).
@@ -920,6 +945,9 @@ pub(super) fn dash_summary_self_test() -> bool {
         && verdict_text(nvidia_ga104::gsp::rusd_watch::Verdict::Stop(nvidia_ga104::gsp::rusd_watch::StopReason::Slowdown(0x20)))
             == "OPRIRE: incetinire termica / de urgenta (motive 0x20 = incetinire termica (software))"
         && dash_summary("t", "x", "k", &[]).len() == 1
+        // P6-300: the stop line carries the temperature and the power read at the stop.
+        && stop_line("dupa pasul 9", &StepSample { verdict: String::from("OPRIRE: x"), stop: true, ..d(1935, 153_000, 0x24) })
+            == "ceasul termic dupa pasul 9: OPRIRE: x; tabloul la oprire: temperatura 60 grade C, puterea 153.0 W din limita 290 W, ceasul nucleului 1935 MHz, memoria 9501 MHz, motivele incetinirii 0x24 = plafonul de putere, incetinire termica (software)"
 }
 
 /// P6-251 (C-157, PREDARE Cyber-GPU P2zzm, `b0810e3`): the duration (s) of the cycle's max-speed request asked by the

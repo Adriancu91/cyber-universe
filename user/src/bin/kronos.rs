@@ -841,7 +841,9 @@ fn on_gpu(o: &Opts, m: &mut Model, path: &str, n: usize, sim: bool, tok: Option<
     // The chain's last lines (its result) say where it stopped.
     let rest: Vec<&str> = lines.collect();
     // P6-98: also the board's performance state read at the end of the chain (`ks: …`, C-148 point 3).
-    for l in rest.iter().filter(|l| l.contains("kronos --gpu") || l.contains("rezultat lant") || l.contains(": ks: ")) {
+    // P6-300 (centre 1 dec 13:27): also the early dashboard's reads and the thermal watch (`kw …`: the temperature and
+    // the power at the start of each row, the summary with the stop), which never reached the cycle's report.
+    for l in rest.iter().filter(|l| l.contains("kronos --gpu") || l.contains("rezultat lant") || l.contains(": ks: ") || l.contains(": kw ")) {
         println!("kronos: lant: {}", l);
     }
     let per_s_x100 = rest.iter().find(|l| l.contains("kronos --gpu: generare (")).and_then(|l| speed_of(l));

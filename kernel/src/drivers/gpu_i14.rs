@@ -14560,10 +14560,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // and the board works ~98 % of the time here, so the values are those of the board at work. The thermal
             // watch's stop ends the steps.
             if let Some(s) = super::gpu_tur::step_dashboard(p, &format!("in timpul pasilor #513 (dupa pasul {})", step), journal, lines) {
-                let stop = s.stop.then(|| s.verdict.clone());
+                // P6-300: the stop line with the temperature and the power read at the stop.
+                let stop = s.stop.then(|| super::gpu_golden::stop_line(&format!("dupa pasul {}", step), &s));
                 step_dash.push(s);
                 if let Some(v) = stop {
-                    stopped = Some(format!("ceasul termic dupa pasul {}: {}", step, v));
+                    stopped = Some(v);
                     return Ok(());
                 }
             }
@@ -15018,10 +15019,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-192 (A4): the dashboard after each shape's variants; the thermal watch's stop ends the race (C-165).
             let what = format!("in timpul cursei (dupa forma {} din {})", fi + 1, race_shapes.len());
             if let Some(s) = super::gpu_tur::step_dashboard(p, &what, journal, lines) {
-                let stop = s.stop.then(|| s.verdict.clone());
+                // P6-300: the stop line with the temperature and the power read at the stop.
+                let stop = s.stop.then(|| super::gpu_golden::stop_line(&format!("dupa forma {}", fi + 1), &s));
                 race_dash.push(s);
                 if let Some(v) = stop {
-                    race_stopped = Some(format!("ceasul termic dupa forma {}: {}", fi + 1, v));
+                    race_stopped = Some(v);
                     break 'forms;
                 }
             }
