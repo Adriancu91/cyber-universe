@@ -3,7 +3,7 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
-- 2026-12-01 06:41–06:55 UTC (08:41–08:55 ora RO) — trecere scurtă programată (C-158), fără Adrian. Semnul `in-lucru`: `liber` → `ocupat` 08:42 → `liber`. Clona OS pe HEAD detașat → `main` refăcut din `origin/main` (`7afe682`). Fără cod nou.
+- 2026-12-01 06:41–06:42 UTC (08:41–08:42 ora RO) — trecere scurtă programată (C-158), fără Adrian. Semnul `in-lucru`: `liber` → `ocupat` 08:42 → `liber`. Clona OS pe HEAD detașat → `main` refăcut din `origin/main` (`7afe682`). Fără cod nou.
   - Nicio PREDARE nouă Cyber-GPU de legat: C-169 S4a (sesiunea 324, `35c3d3f`) = CALCUL, „nou pentru placă: nimic”, fără rând PREDARE; ultima PREDARE (S2, `997b1cc`) e deja P6-297 / os-542. Nicio comandă nouă pentru `cyber-universe`.
   - Placa: ultimul test OS = os-539 (07:01–07:11, poarta G-v10b trecută, deja citit); acum placa e la Kronos (S146 B R0 / R1). **os-541 și os-542 încă netestate.** CI 542 verde, nimic roșu.
   - Uneltele lungi din C-158 (p.5–10) sunt toate făcute (P6-139/140/143/144/146/148, P6-133); U3 a–c rămân după nota Cyber-GPU.
