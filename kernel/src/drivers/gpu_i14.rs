@@ -6027,10 +6027,36 @@ fn q8_s2_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         p, verdict, good, total, run, big_run
     ));
     lines.push(format!("{}: kronos --gpu: kt q8_s2 {} {}/{}", p, verdict, good, total));
+    // P6-298 (SIMULARE): the model's window of the requests sent again is forgotten (outside the cycle there is no
+    // `boost_end`); on the board the chain's `boost_end` closes it.
+    #[cfg(feature = "test-gpu-sim")]
+    if io.permit.is_none() && super::gpu_tur::q8_boost_lent() {
+        super::gpu_golden::speed_window_forget();
+    }
     if stopped {
         Err(GpuError::Timeout { waited_us: WAIT_US })
     } else {
         Ok(())
+    }
+}
+
+/// P6-298 (after os-542): the max-speed request sent again before one large shape of `--q8-s2` (`--q8-s2-viteza`, the
+/// command of P6-291 through the lent queues; in SIMULARE the armed model accepts it). One row:
+/// `kt q8 <forma> cererea de viteza din nou: acceptata | NEACCEPTATA (apelul N us)`. Nothing when the list did not ask.
+fn q8_renew_boost<V: Mmio + ?Sized, K: Clock + ?Sized>(p: &str, io: &mut Q8Io<'_, '_, V, K>, lines: &mut Vec<String>, fname: &str) {
+    if !super::gpu_tur::q8_boost_lent() {
+        return;
+    }
+    let t = io.clock.now_us();
+    if let Some(acc) = super::gpu_tur::step_boost(p, io.vbar, io.clock, io.journal, io.st, lines) {
+        let call_us = io.clock.now_us().saturating_sub(t);
+        lines.push(format!(
+            "{}: kronos --gpu: kt q8 {} cererea de viteza din nou: {} (apelul {} us; --q8-s2-viteza, P6-298)",
+            p,
+            fname,
+            if acc { "acceptata" } else { "NEACCEPTATA" },
+            call_us
+        ));
     }
 }
 
@@ -6069,6 +6095,7 @@ fn q8_s2_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
             counts[1],
             y.bytes >> 20
         ));
+        q8_renew_boost(p, io, lines, fname);
         return Ok(Some((0, 0)));
     }
     let block = match map_vram(io.st, y.bytes) {
@@ -6118,6 +6145,9 @@ fn q8_s2_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut judged = 0usize;
     let mut good = 0usize;
     let mut linear_ns = [0u64; 2];
+    // P6-298: with `--q8-s2-viteza`, the max-speed request sent again right before this shape's launches (after the
+    // upload), so the whole shape (~330 s on the board in os-542) runs inside the window.
+    q8_renew_boost(p, io, lines, fname);
     let w0 = io.clock.now_us();
     for (pi, (pr, pname)) in Q8_PRODUCTS.iter().enumerate() {
         let words = q8_out_words(s, pi);
@@ -14326,7 +14356,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut step_ends: Vec<u64> = Vec::new();
     // P6-291 (C-170 U1 a, `--viteza-513`): the max-speed request sent again after half the steps, so the same steps run
     // outside the window (before) and inside it (after); (after which step, accepted?, how long the RM call took in µs).
-    let boost_lent = super::gpu_tur::step_boost_lent();
+    let boost_lent = super::gpu_tur::step_boost_513_lent();
     let boost_after = (data.batches.len() / 2).max(1);
     let mut boost_at: Option<(usize, bool, u64)> = None;
     let mut run_steps = || -> GpuResult<()> {

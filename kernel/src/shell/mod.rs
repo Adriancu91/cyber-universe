@@ -1306,7 +1306,7 @@ fn gpu(args: &[&str]) {
             match args.get(1).copied() {
                 Some("on") if args.len() == 2 => {
                     crate::drivers::gpu_tur::sim_step_boost(true);
-                    out!("gpu viteza-pas-sim: pornit (SIMULARE: cererea de viteza maxima trimisa din nou dupa jumatate din pasii #513)\n");
+                    out!("gpu viteza-pas-sim: pornit (SIMULARE: cererea de viteza maxima trimisa din nou dupa jumatate din pasii #513 si inaintea fiecarei forme mari q8_s2)\n");
                 }
                 Some("off") if args.len() == 2 => {
                     crate::drivers::gpu_tur::sim_step_boost(false);

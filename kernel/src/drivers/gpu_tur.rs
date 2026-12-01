@@ -504,6 +504,11 @@ pub static MM_TC_F16_DXDW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync:
 /// `gpu mm-tc-sim q8s2`. Off by default.
 pub static Q8_S2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-298 (after os-542: fc / proj ran after the max-speed request had expired): the max-speed request sent again before
+/// each large shape of `--q8-s2` (the same command as `--viteza-513`, through the same lent GSP-RM queues). Set only by
+/// the cycle (`test-placa --tablou-viteza … --mm-tc … --q8-s2 --q8-s2-viteza`) when DECIZII.md holds Adrian's decision.
+pub static Q8_S2_BOOST_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-279 (C-168 p.3, cyber-gpu `0665360`, note P3l): the three diagnostic programs and their martor `mm_tc_v9n_nt` on
 /// qkv-513 with the tiled operands, after the probe's sets, at 64 KiB (and 100 KiB with [`MM_TC_100K_IN_CYCLE`]). Set only by
 /// the cycle (`test-placa … --mm-tc --mm-tc-diag --mm-tc-64k`) and, in the test build, by `gpu mm-tc-sim diag`. Off by default.
@@ -1106,6 +1111,26 @@ pub(super) fn step_boost_lent() -> bool {
     false
 }
 
+/// P6-298: true when #513's steps may send the request again: the list asked for it (`--viteza-513`) and the queues are
+/// lent, or the model is armed (a `--q8-s2-viteza` lending alone does not start a request in #513's steps).
+pub(super) fn step_boost_513_lent() -> bool {
+    #[cfg(feature = "test-gpu-sim")]
+    if STEP_BOOST_SIM.load(core::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    STEP_BOOST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && step_boost_lent()
+}
+
+/// P6-298: true when `--q8-s2` may send the request again before each large shape: the list asked for it
+/// (`--q8-s2-viteza`) and the queues are lent, or the model is armed (`gpu viteza-pas-sim on`).
+pub(super) fn q8_boost_lent() -> bool {
+    #[cfg(feature = "test-gpu-sim")]
+    if STEP_BOOST_SIM.load(core::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    Q8_S2_BOOST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && step_boost_lent()
+}
+
 /// P6-291 (C-170 U1 a): the max-speed request sent again from inside #513's steps — the same command as the chain's
 /// (`gpu_golden::boost_begin`: `ks` rows, a refusal is a row), through the lent queues. `Some(true)` = accepted (the
 /// window starts now), `Some(false)` = sent but not accepted, `None` = nothing lent (the list did not ask).
@@ -1495,7 +1520,11 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
                     *STEP_DASH_HW.lock() = Some(e);
                 }
                 // P6-291 (C-170 U1 a): with `--viteza-513`, the GSP-RM queues lent too, for the request sent again.
-                if boost_wanted && STEP_BOOST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+                // P6-298: and with `--q8-s2-viteza`, for the request sent again before each large shape of `--q8-s2`.
+                if boost_wanted
+                    && (STEP_BOOST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)
+                        || Q8_S2_BOOST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst))
+                {
                     if let Some(prep) = i7.pop() {
                         *STEP_BOOST_HW.lock() = Some(StepBoostHw { bar0, prep });
                     }
