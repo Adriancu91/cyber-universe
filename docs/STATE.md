@@ -3,6 +3,9 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-01 15:11–15:15 UTC (17:11–17:15 ora RO) — trecere scurtă programată (C-158), fără Adrian. Semnul `in-lucru`: `liber` → `ocupat` 17:12 → `liber`. Clona OS pe HEAD detașat → `main` din `origin/main` (`0e8a7ac`). Fără cod nou, deci fără `env-check` / build.
+  - Hub-ul neschimbat de la trecerea 16:50: nicio PREDARE nouă Cyber-GPU (încă `ocupat` din 15:12 pe nota `--pas-q8`), nicio comandă nouă cu `stare: nou` pentru `cyber-universe`, rezultatul os-545 încă nu e în hub. CI 545 verde, ultimul Release `os-545`.
+  - **Pentru sesiunea următoare:** neschimbat — (1) PREDAREA Cyber-GPU `--pas-q8` / S4 (F3d / F4b) când apare → Release. (2) Rezultatul os-545. (3) U3 a–c după nota Cyber-GPU.
 - 2026-12-01 14:41–14:50 UTC (16:41–16:50 ora RO) — trecere scurtă programată (C-158), fără Adrian. Semnul `in-lucru`: `liber` → `ocupat` 16:44 → `liber`. Clonele OS și hub pe HEAD detașat → `main` din `origin/main` (`a37361c`). Fără cod nou, deci fără `env-check` / build.
   - Nicio PREDARE nouă Cyber-GPU (Cyber-GPU `ocupat` din 15:12 pe nota `--pas-q8`, C-169 S2b / S4), nicio comandă nouă cu `stare: nou` pentru `cyber-universe`. Rezultatul os-545 încă nu e în hub (placa e la Kronos, S147). CI 545 verde, ultimul Release `os-545`.
   - **Pentru sesiunea următoare:** neschimbat — (1) PREDAREA Cyber-GPU `--pas-q8` / S4 (F3d / F4b) când apare → Release. (2) Rezultatul os-545 (temperatura la o eventuală nouă oprire 0x20). (3) U3 a–c după nota Cyber-GPU.
