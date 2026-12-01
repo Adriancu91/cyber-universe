@@ -258,6 +258,13 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     început, 264 de rotunjiri, 24 `ln_fwd_q8`. Profilul: `StepProfile::with_q8` (etapa `q8`). Verdictul pe datele reale la lot 2:
     oracolul Q3 al lui Kronos (Q1–Q4 din notă); la lot 6 doar numere finite (fără Q3). Sursa de inspirație: nota Cyber-GPU.
     Testat: `kronos-gpu-antrenare-513-q8` (SIMULARE, pierderea ≤ 2·10⁻³ față de oracolul procesorului).
+    **P6-302 (C-169 S4e, nota Cyber-GPU `C-169_S4e_pas-q8-v10.md`, `2ffe510`): capul pe v10 peste pasul pe 8 biți.** Cu
+    `… --pas-q8 [--pas-q8-v2] --pas-q8-v10` (`gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE`; în build-ul de test `gpu pas-dw-sim
+    nt-plin-q8-v10`): se încarcă și cele 4 programe ale lui `--pas-v10`; copiile f16 ale capului (tabelul simbolurilor +
+    y-ul lui `lnf`, ~28,5 MiB la lot 6) au zona lor, mărită din `q8_train::plan_v10_head` după zona pe 8 biți. La fiecare
+    pas: întâi `v10_step::finish` cu planul capului (`inainte:logit` pe `mm_tc_v10_nt`, `lnf` pe `ln_fwd_h16`, o
+    `f16_copy` după copiile lotului), apoi `q8_train::finish` pe lista lui, cu `n_in + 1`. Profilul: `with_v10` apoi
+    `with_q8`. Testat: `kronos-gpu-antrenare-513-q8-v10` (SIMULARE).
 
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în

@@ -66,6 +66,7 @@ jobs:
   # P6-301 (CI 546: teste-28 hit the 60-min limit right after its 8 scenarios passed — the old table under-counted
   # `kronos-gpu-mm-tc-v8r64`, 912 s, and the new q8 scenario, 1529 s): `tests/durate-ci.txt` remade from all 34 logs of
   # run 46690411107 (241 scenarios, 1007.8 min) -> ~30.4 min per part out of 34.
+  # P6-302: + `kronos-gpu-antrenare-513-q8-v10` (~25 min): table ~1033 min -> ~30.4 min per part out of 34 (still 34 parts).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
