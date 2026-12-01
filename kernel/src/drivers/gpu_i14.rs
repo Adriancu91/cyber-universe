@@ -13519,8 +13519,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     });
                     // P6-295: with `--pas-v10` the names follow `v10_step::finish` (the `f16_copy` launches in stage
                     // `f16`, `ln_fwd_h16`, `mm_tc_v10*_nt`), so the profile has as many names as QMDs.
-                    if let (Some(kinds), Some(pr)) = (v10_kinds.as_ref(), mprof.take()) {
-                        mprof = Some(pr.with_v10(kinds)?);
+                    // P6-296: only take the profile when v10 ran (a tuple would evaluate `mprof.take()` and drop it).
+                    if let Some(kinds) = v10_kinds.as_ref() {
+                        if let Some(pr) = mprof.take() {
+                            mprof = Some(pr.with_v10(kinds)?);
+                        }
                     }
                 }
                 (zb, qmds, None)
