@@ -239,3 +239,4 @@ kronos-gpu-antrenare-513-doua-locuri 1800
 kronos-gpu-antrenare-513-v9-plin 1800
 kronos-gpu-antrenare-513-v9-nt-plin 1800
 kronos-gpu-antrenare-513-v10 1800
+kronos-gpu-antrenare-513-q8 1800

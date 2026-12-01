@@ -62,6 +62,7 @@ jobs:
   # P6-293: + `kronos-gpu-antrenare-513-v10` (~20 min): table ~59.2 min out of 31 -> thirty-two QEMU parts (~58.3 min).
   # P6-294: + `kronos-gpu-mm-tc-f16-dxdw` (~22 min in QEMU here): table ~58.0 min out of 32 -> thirty-three QEMU parts (~56.7 min).
   # P6-297: + `kronos-gpu-q8-s2` (~7 min in QEMU here): table ~56.7 min out of 33 (still 33 parts).
+  # P6-301: + `kronos-gpu-antrenare-513-q8` (~20 min): table ~58.3 min out of 33 -> thirty-four QEMU parts (~56.7 min).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
@@ -71,71 +72,73 @@ jobs:
       matrix:
         include:
           - parte: teste-1
-            shard: 1/33
+            shard: 1/34
           - parte: teste-2
-            shard: 2/33
+            shard: 2/34
           - parte: teste-3
-            shard: 3/33
+            shard: 3/34
           - parte: teste-4
-            shard: 4/33
+            shard: 4/34
           - parte: teste-5
-            shard: 5/33
+            shard: 5/34
           - parte: teste-6
-            shard: 6/33
+            shard: 6/34
           - parte: teste-7
-            shard: 7/33
+            shard: 7/34
           - parte: teste-8
-            shard: 8/33
+            shard: 8/34
           - parte: teste-9
-            shard: 9/33
+            shard: 9/34
           - parte: teste-10
-            shard: 10/33
+            shard: 10/34
           - parte: teste-11
-            shard: 11/33
+            shard: 11/34
           - parte: teste-12
-            shard: 12/33
+            shard: 12/34
           - parte: teste-13
-            shard: 13/33
+            shard: 13/34
           - parte: teste-14
-            shard: 14/33
+            shard: 14/34
           - parte: teste-15
-            shard: 15/33
+            shard: 15/34
           - parte: teste-16
-            shard: 16/33
+            shard: 16/34
           - parte: teste-17
-            shard: 17/33
+            shard: 17/34
           - parte: teste-18
-            shard: 18/33
+            shard: 18/34
           - parte: teste-19
-            shard: 19/33
+            shard: 19/34
           - parte: teste-20
-            shard: 20/33
+            shard: 20/34
           - parte: teste-21
-            shard: 21/33
+            shard: 21/34
           - parte: teste-22
-            shard: 22/33
+            shard: 22/34
           - parte: teste-23
-            shard: 23/33
+            shard: 23/34
           - parte: teste-24
-            shard: 24/33
+            shard: 24/34
           - parte: teste-25
-            shard: 25/33
+            shard: 25/34
           - parte: teste-26
-            shard: 26/33
+            shard: 26/34
           - parte: teste-27
-            shard: 27/33
+            shard: 27/34
           - parte: teste-28
-            shard: 28/33
+            shard: 28/34
           - parte: teste-29
-            shard: 29/33
+            shard: 29/34
           - parte: teste-30
-            shard: 30/33
+            shard: 30/34
           - parte: teste-31
-            shard: 31/33
+            shard: 31/34
           - parte: teste-32
-            shard: 32/33
+            shard: 32/34
           - parte: teste-33
-            shard: 33/33
+            shard: 33/34
+          - parte: teste-34
+            shard: 34/34
           - parte: stick
             shard: ""
     steps:

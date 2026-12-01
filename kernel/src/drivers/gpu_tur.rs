@@ -869,6 +869,18 @@ pub static TRAIN_513_NT_FILLED_IN_CYCLE: core::sync::atomic::AtomicBool = core::
 /// `--pas-v10` only (cycle) and `gpu pas-dw-sim nt-plin-v10` (test build). Off by default.
 pub static TRAIN_513_V10_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-301 (C-169 S4d, cyber-gpu `7a61c9e`, note `C-169_S4d_pas-q8.md`): with [`TRAIN_513_NT_FILLED_IN_CYCLE`] (and
+/// instead of [`TRAIN_513_V10_IN_CYCLE`]), P3p's zone is finished by `q8_train::{plan, finish}`: the 4 Linear x 3 products
+/// of every layer on the 8-bit programs (`mm_s8_v9n_nt_rs*`), their weights' int8 copies remade at the start of the step,
+/// the roundings right before each product, the `ln_fwd` before qkv / fc on `ln_fwd_q8`.
+/// `--pas-q8` only (cycle) and `gpu pas-dw-sim nt-plin-q8` (test build). Off by default.
+pub static TRAIN_513_Q8_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-301 (C-169 S2b, same note §5): with [`TRAIN_513_Q8_IN_CYCLE`], every `q8_cols_t` of the step on `q8_cols_t_v2`
+/// (`q8_train::finish_cols_t_v2`, the same QMD list and bits). `--pas-q8-v2` only (cycle) and `gpu pas-dw-sim
+/// nt-plin-q8-v2` (test build). Off by default.
+pub static TRAIN_513_Q8_V2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

@@ -249,6 +249,15 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `v10_step::finish` rescrie zona pe loc: cele 13 `_nt` pe v10, cele 13 `ln_fwd` pe `ln_fwd_h16`, 13 `f16_copy` după copiile
     lotului. Zona de control și numărul de lansări au marginea `straturi + 1`. Profilul pe programe e sărit (are alte nume).
     Testat: `kronos-gpu-antrenare-513-v10` (SIMULARE, ACELEAȘI NUMERE față de oracol).
+    **P6-301 (C-169 S4d, nota Cyber-GPU `C-169_S4d_pas-q8.md`, `7a61c9e`): pasul întreg pe 8 biți.** Cu
+    `… --pas-treapta --pas-v9-nt-plin --pas-q8 [--pas-q8-v2]` (`gpu_tur::TRAIN_513_Q8_IN_CYCLE` / `_V2_`; în build-ul de test
+    `gpu pas-dw-sim nt-plin-q8 | nt-plin-q8-v2`), în locul lui v10: `train_513_resident` încarcă cele 8 programe (`q8_rows`,
+    `q8_colmax`, `q8_cols_t` sau `q8_cols_t_v2`, `ln_fwd_q8`, `mm_s8_v9n_nt_rs` + cozile `_res` / `_geluf` / `_gelu`; SHA-256
+    întâi), ia zona pe 8 biți în VRAM (mărimea din `q8_train::plan` pe lista pasului 1; ~181 MiB la lot 6) și, la fiecare pas,
+    după împachetarea P3p, `q8_train::finish` rescrie zona pe loc: 144 de produse pe int8, 144 de copii ale greutăților la
+    început, 264 de rotunjiri, 24 `ln_fwd_q8`. Profilul: `StepProfile::with_q8` (etapa `q8`). Verdictul pe datele reale la lot 2:
+    oracolul Q3 al lui Kronos (Q1–Q4 din notă); la lot 6 doar numere finite (fără Q3). Sursa de inspirație: nota Cyber-GPU.
+    Testat: `kronos-gpu-antrenare-513-q8` (SIMULARE, pierderea ≤ 2·10⁻³ față de oracolul procesorului).
 
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în

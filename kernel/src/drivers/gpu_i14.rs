@@ -12664,6 +12664,18 @@ const KT_513_V10_LN: &str = "kt antrenare-513 v10 lansari ln_fwd_h16 pe pas";
 const KT_513_V10_COPY: &str = "kt antrenare-513 v10 lansari f16_copy pe pas";
 const KT_513_V10_LEFT: &str = "kt antrenare-513 v10 lansari _nt ramase pe programul P3p pe pas";
 const KT_513_V10_MIB: &str = "kt antrenare-513 v10 copii f16 MiB";
+// P6-301 (C-169 S4d, note C-169_S4d_pas-q8): the 8-bit step, and what the first step's finish built.
+const KT_513_Q8: &str = "kt antrenare-513 pasul pe 8 biti in pas (1/0)";
+const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
+const KT_513_Q8_PRODUCTS: &str = "kt antrenare-513 q8 produse pe 8 biti pe pas";
+const KT_513_Q8_WEIGHTS: &str = "kt antrenare-513 q8 lansari copii ale greutatilor pe pas";
+const KT_513_Q8_ROUNDS: &str = "kt antrenare-513 q8 lansari rotunjiri pe pas";
+const KT_513_Q8_LN: &str = "kt antrenare-513 q8 lansari ln_fwd_q8 pe pas";
+const KT_513_Q8_LEFT: &str = "kt antrenare-513 q8 produse ramase pe programul P3p pe pas";
+const KT_513_Q8_QMDS: &str = "kt antrenare-513 q8 lansari pe pas (cu copiile lotului)";
+const KT_513_Q8_MIB: &str = "kt antrenare-513 q8 zona pe 8 biti MiB";
+// P6-301: the verdict against Kronos's Q3 (lot 2, real data): Q1-Q4 of the note, each 1/0.
+const KT_513_Q8_ORACLE: &str = "kt antrenare-513 q8 fata de oracolul Q3 (Q1-Q4 toate) (1/0)";
 /// P6-285: on the first step's list, the wide `mm_tc_v9_nt` launches under P3p.
 const KT_513_NT_FILLED_N: &str = "kt antrenare-513 lansari pe mm_tc_v9_nt lat pe pas (P3p)";
 const KT_513_OUTSIDE_US: &str = "kt antrenare-513 us in afara placii pe pas (median)";
@@ -13116,6 +13128,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let nt_filled_on = dw_wide_on && !dw_filled_on && super::gpu_tur::TRAIN_513_NT_FILLED_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-293 (`--pas-v10`, cyber-gpu `43a11d3`, note C-168_V10_F3b): P3p's zone finished by `v10_step::{plan, finish}`.
     let v10_on = nt_filled_on && super::gpu_tur::TRAIN_513_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-301 (`--pas-q8`, cyber-gpu `7a61c9e`, note C-169_S4d_pas-q8): P3p's zone finished by `q8_train::{plan, finish}`
+    // instead of v10 (both rewrite qkv: the line refuses them together; here v10 wins if both were ever set).
+    let q8_on = nt_filled_on && !v10_on && super::gpu_tur::TRAIN_513_Q8_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    let q8_v2_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
         let pl = if fused_tile {
@@ -13210,9 +13226,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // 256-byte alignment, one slot per `ln_fwd_h16` cbuf and per `f16_copy` (cbuf + QMD): at most 2 x (layers + 1) slots.
     let v10_most = if v10_on { a.layers + 1 } else { 0 };
     n_launch += v10_most;
+    // P6-301: the 8-bit step adds, per layer, at most 12 weight-copy launches (3 per Linear) and 24 roundings (fwd / dX 1,
+    // dW 4) = 36 (#513: 144 + 264 = 408), and appends, after a 256-byte alignment, one slot (cbuf + QMD) per added launch
+    // plus one cbuf per `ln_fwd_q8` (2 per layer): at most 38 x layers slots (#513: 432, the note's 995 328 B).
+    let q8_most = if q8_on { 36 * a.layers } else { 0 };
+    let q8_slots = if q8_on { 38 * a.layers } else { 0 };
+    n_launch += q8_most;
     let arena_bytes = probe0.bytes().next_multiple_of(PAGE);
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
-    let zone_bytes = ((n_launch + v10_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on { 256 } else { 0 }).next_multiple_of(PAGE);
+    let zone_bytes = ((n_launch + v10_most + q8_slots) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
@@ -13626,6 +13648,48 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8): the eight programs of the 8-bit step (the os-542 / os-543 binaries;
+    // with `--pas-q8-v2` `q8_cols_t_v2` at the `cols_t` address), SHA-256 first, each with the tail page; only over P3p.
+    let q8_maps: Option<[Mapping; 8]> = if q8_on {
+        use nvidia_ga104::{ln_fwd as lf, mm_s8_v9 as s9, q8_step as p8};
+        if v9_maps.as_ref().is_none_or(|(_, _, w)| w.is_none()) || v9_tn_maps.is_none() {
+            lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: --pas-q8 cere pasul P3p (--pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin); nimic trimis", p, tag));
+            return Err(bad("pasul mixt rapid: --pas-q8 fara P3p"));
+        }
+        let cols_t = if q8_v2_on { p8::COLS_T_V2 } else { p8::COLS_T };
+        let (res, gf, gb) = (s9::Tail::Res.program(), s9::Tail::GeluFwd.program(), s9::Tail::GeluBack.program());
+        let codes: [(&str, &[u8], &str, u32); 8] = [
+            (p8::ROWS.name, p8::ROWS.code, p8::ROWS.sha256, p8::ROWS.registers),
+            (p8::COLMAX.name, p8::COLMAX.code, p8::COLMAX.sha256, p8::COLMAX.registers),
+            (cols_t.name, cols_t.code, cols_t.sha256, cols_t.registers),
+            ("ln_fwd_q8", lf::LN_FWD_Q8, lf::LN_FWD_Q8_SHA256, lf::Q8_REGISTERS),
+            (s9::V9N_NT_RS.name, s9::V9N_NT_RS.code, s9::V9N_NT_RS.sha256, s9::V9N_NT_RS.registers),
+            (res.name, res.code, res.sha256, res.registers),
+            (gf.name, gf.code, gf.sha256, gf.registers),
+            (gb.name, gb.code, gb.sha256, gb.registers),
+        ];
+        if let Some((name, ..)) = codes.iter().find(|(_, c, h, _)| sha256_hex(c) != *h) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, name));
+            return Err(bad("pasul mixt rapid: SHA-256 al pasului pe 8 biti gresit"));
+        }
+        if codes.iter().any(|(_, c, ..)| c.len() > 0x1_0000) {
+            return Err(bad("pasul mixt rapid: un program pe 8 biti mai lung de 64 KiB"));
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 8];
+        for (x, (_, c, ..)) in m.iter_mut().zip(codes.iter()) {
+            *x = map_vram(st, program_map_bytes(c.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), x.pa, c)?;
+        }
+        let names: Vec<String> = codes.iter().map(|(n, _, _, r)| format!("{} ({} registre)", n, r)).collect();
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8{} (nota Cyber-GPU C-169_S4d_pas-q8, q8_train::plan + {} peste zona P3p, in locul lui v10): {} — aceleasi binare ca os-542 / os-543{} —, SHA-256 verificate",
+            p, tag, if q8_v2_on { " --pas-q8-v2" } else { "" }, if q8_v2_on { "finish_cols_t_v2" } else { "finish" }, names.join(", "),
+            if q8_v2_on { ", in afara de q8_cols_t_v2 (nou pe placa)" } else { "" }
+        ));
+        Some(m)
+    } else {
+        None
+    };
     if fast_map.is_some() {
         journal.push(Event::Value { what: KT_513_FAST_SM_STEP_KIB, value: mixed_step >> 10 });
     }
@@ -13637,6 +13701,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_DW_FILLED, value: u32::from(dw_filled_on && v9_tn_maps.is_some()) });
         journal.push(Event::Value { what: KT_513_NT_FILLED, value: u32::from(nt_filled_on && v9_tn_maps.is_some()) });
         journal.push(Event::Value { what: KT_513_V10, value: u32::from(v10_maps.is_some()) });
+        journal.push(Event::Value { what: KT_513_Q8, value: u32::from(q8_maps.is_some()) });
+        journal.push(Event::Value { what: KT_513_Q8_V2, value: u32::from(q8_maps.is_some() && q8_v2_on) });
     }
     if tier_on {
         lines.push(format!(
@@ -13886,8 +13952,46 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-301: the 8-bit step's VRAM (outside the arena, 256-byte aligned, never cleared: the int8 weight copies are
+    // remade at the start of every step, the scratch written before it is read), sized by `q8_train::plan` on step 1's
+    // list, mapped before the step so it is in the submissions' map list; checked against the largest free piece first.
+    let q8_zone: Option<Mapping> = if q8_maps.is_some() {
+        let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
+        let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
+        let ml = pl.step_mixed(Recipe::AdamW513, &adam1, 1, scale)?;
+        let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
+        let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
+        let ml = if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml };
+        let probe_base = (varena.va + varena.size).next_multiple_of(1 << 20);
+        let pb = 4 * pl.n_params as u64;
+        let q = nvidia_ga104::q8_train::plan(&ml, (pl.w, pb), (pl.g, pb), probe_base)?;
+        let bytes = q.bytes.max(1).next_multiple_of(PAGE);
+        let (free, largest) = st.mem.vram_free();
+        if bytes + ARENA_RESERVE > largest {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: NU A RULAT: zona pasului pe 8 biti ({} MiB) + rezerva {} MiB nu incape (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                p, tag, bytes >> 20, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+            ));
+            return Err(GpuError::OutOfMemory { requested: bytes });
+        }
+        if q.added_launches() > q8_most || q.added_launches() + q.lns.len() > q8_slots {
+            return Err(bad("antrenare-513: pasul pe 8 biti are mai multe lansari decat marginea zonei"));
+        }
+        let m = map_vram(st, bytes)?;
+        journal.push(Event::Value { what: KT_513_Q8_MIB, value: (q.bytes >> 20) as u32 });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: pasul pe 8 biti pe lista pasului 1: {} produse pe int8, {} ln_fwd -> ln_fwd_q8, {} Linear cu copiile greutatilor ({} lansari), {} lansari adaugate pe pas, {} produse raman pe programul P3p; zona {} MiB in VRAM (din care copiile int8 ale greutatilor {} MiB; VRAM liber inainte {} MiB) (Cyber-GPU, #513: 144, 24, 48, 144, 408, 0; ~181 MiB la lot 6, ~169 MiB la lot 2)",
+            p, tag, q.jobs.len(), q.lns.len(), q.weights.len(), 3 * q.weights.len(), q.added_launches(), q.left, q.bytes >> 20, q.weight_bytes >> 20, free >> 20
+        ));
+        Some(m)
+    } else {
+        None
+    };
     let mut maps = ctx.maps.clone();
     maps.push(varena);
+    // P6-301: the eight programs of the 8-bit step and its zone.
+    maps.extend(q8_maps.iter().flatten().copied());
+    maps.extend(q8_zone);
     // P6-293: the four F3b programs and the f16 copies.
     maps.extend(v10_maps.iter().flatten().copied());
     maps.extend(v10_f16);
@@ -14124,6 +14228,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let filled_nt: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-293: the first step's v10 counts (v10, v10n, ln_fwd_h16, f16_copy, left on v9).
     let v10_counts: core::cell::Cell<Option<[u32; 5]>> = core::cell::Cell::new(None);
+    // P6-301: the first step's 8-bit counts (products, weight copies, roundings, ln_fwd_q8, left, QMDs sent).
+    let q8_counts: core::cell::Cell<Option<[u32; 6]>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -14153,6 +14259,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let (mut tc, mut picks, mut mprof) = (None, None, None);
         // P6-295 (PREDARE Cyber-GPU fb0432b, note C-157_OS538_profil-v10): step 1's v10 kinds, for the profile names.
         let mut v10_kinds: Option<Vec<nvidia_ga104::v10_step::V10Kind>> = None;
+        // P6-301: step 1's 8-bit kinds, for the profile names (`StepProfile::with_q8`).
+        let mut q8_kinds: Option<Vec<nvidia_ga104::q8_train::Q8Kind>> = None;
         let (zb, qmds, list) = match tc_map {
             // P6-198: the mixed list (the 1x1x1 c/S product included) and its zone. P6-226: its profile through
             // `StepProfile::from_mixed` (each `mm_tc` named after the program really chosen; the RAM copies around it).
@@ -14295,6 +14403,41 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             }
                             _ => (zb, qmds),
                         };
+                        // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8): P3p's zone finished in place by `q8_train::finish`
+                        // (`finish_cols_t_v2` with `--pas-q8-v2`): the batch copies first and untouched, then the weight
+                        // copies, then P3p's list with each product's roundings right before it, then the copies out.
+                        let (zb, qmds) = match (&q8_maps, &q8_zone) {
+                            (Some(m), Some(z)) => {
+                                use nvidia_ga104::q8_train as qt;
+                                let pb = 4 * plan.n_params as u64;
+                                let q = qt::plan(&ml, (plan.w, pb), (plan.g, pb), z.va)?;
+                                if q.bytes > z.size || q.added_launches() > q8_most || q.added_launches() + q.lns.len() > q8_slots {
+                                    return Err(bad("antrenare-513: pasul pe 8 biti nu incape in zona lui"));
+                                }
+                                let n_in = via.as_ref().map_or(0, |v| v.copies_in.len());
+                                let progs8 = qt::Q8Programs { rows: m[0].va, colmax: m[1].va, cols_t: m[2].va, ln_fwd_q8: m[3].va, rs: m[4].va, rs_res: m[5].va, rs_geluf: m[6].va, rs_gelu: m[7].va };
+                                let mut zb = zb;
+                                let (q2, kinds) = if q8_v2_on {
+                                    qt::finish_cols_t_v2(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
+                                } else {
+                                    qt::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
+                                };
+                                if k == 0 {
+                                    let n = |f: &dyn Fn(&qt::Q8Kind) -> bool| kinds.iter().filter(|x| f(x)).count() as u32;
+                                    q8_counts.set(Some([
+                                        n(&|x| matches!(x, qt::Q8Kind::Product { .. })),
+                                        n(&|x| matches!(x, qt::Q8Kind::Weight { .. })),
+                                        n(&|x| matches!(x, qt::Q8Kind::Round { .. })),
+                                        n(&|x| matches!(x, qt::Q8Kind::LnQ8)),
+                                        q.left as u32,
+                                        q2.len() as u32,
+                                    ]));
+                                    q8_kinds = Some(kinds);
+                                }
+                                (zb, q2)
+                            }
+                            _ => (zb, qmds),
+                        };
                         (zb, qmds, pk)
                     }
                     None => {
@@ -14314,6 +14457,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     if let Some(kinds) = v10_kinds.as_ref() {
                         if let Some(pr) = mprof.take() {
                             mprof = Some(pr.with_v10(kinds)?);
+                        }
+                    }
+                    // P6-301: with `--pas-q8` the names follow `q8_train::finish` (stage `q8`: the weight copies and the
+                    // roundings; the products and `ln_fwd_q8` by program), as many names as QMDs.
+                    if let Some(kinds) = q8_kinds.as_ref() {
+                        if let Some(pr) = mprof.take() {
+                            mprof = Some(pr.with_q8(kinds)?);
                         }
                     }
                 }
@@ -14695,6 +14845,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!(
             "{}: kronos --gpu: {}: dW pe v9: {} lansari pe mm_tc_v9n_tn, {} pe mm_tc_v9_tn lat (Cyber-GPU, lot 6 pe modelul mare: 36 ingust + 1 lat, dW-ul capului)",
             p, tag, narrow, wide
+        ));
+    }
+    if let Some([pr, w, r, ln, left, all]) = q8_counts.get() {
+        journal.push(Event::Value { what: KT_513_Q8_PRODUCTS, value: pr });
+        journal.push(Event::Value { what: KT_513_Q8_WEIGHTS, value: w });
+        journal.push(Event::Value { what: KT_513_Q8_ROUNDS, value: r });
+        journal.push(Event::Value { what: KT_513_Q8_LN, value: ln });
+        journal.push(Event::Value { what: KT_513_Q8_LEFT, value: left });
+        journal.push(Event::Value { what: KT_513_Q8_QMDS, value: all });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: pasul pe 8 biti (--pas-q8{}, nota Cyber-GPU C-169_S4d_pas-q8) pe pas: {} produse pe mm_s8_v9n_nt_rs*, {} copii ale greutatilor, {} rotunjiri, {} ln_fwd_q8, {} produse ramase pe programul lor din P3p; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 144, 144, 264, 24, 0; Q5 820 + copiile lotului, prin RAM 827)",
+            p, tag, if q8_v2_on { " --pas-q8-v2" } else { "" }, pr, w, r, ln, left, all
         ));
     }
     if let Some([w, n, ln, cp, left]) = v10_counts.get() {
@@ -15125,6 +15287,45 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-261: on the real data, the verdict is oracle S141 (F32) on all 10 steps, with the tolerances written before the
     // run (the F32 step 1e-3; the mixed step as on the synthetic batches: the loss 1e-3, the norm 2e-3); PyTorch's own
     // bf16 run is shown beside it (how far bf16 alone moves the numbers).
+    // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8 §3, written before the board): at lot 2 the 8-bit step is judged against
+    // Kronos's oracle Q3 (S144, the same recipe with the 48 Linear on int8), not S141: Q1 step 1's loss within 2e-4 of
+    // Q3, Q2 steps 2-10 within 2e-3, Q3 step 1 at least 10x closer to Q3 than to S141 (it really runs on 8 bits), Q4 step
+    // 1's gradient norm within 1 %. Not bit for bit: the int8 rounding of the gradient carries ~1-2 % of noise. At lot 6
+    // there is no Q3: S141 only shown, the verdict = all numbers finite, 10 steps.
+    let q8_check = if q8_maps.is_some() && real && board {
+        let rel = |x: f32, o: f32| if x.is_finite() { ((x as f64 - o as f64) / o as f64).abs() } else { f64::INFINITY };
+        let complete = losses.len() == 10 && norms.len() == 10;
+        if bsz == 2 && complete {
+            let q3 = &am::Q3_L2_F32;
+            let s141 = &am::S141_L2_F32;
+            let q1 = rel(losses[0], q3[0].0);
+            let q2 = (1..10).map(|k| rel(losses[k], q3[k].0)).fold(0.0f64, f64::max);
+            let (dq3, ds141) = ((losses[0] as f64 - q3[0].0 as f64).abs(), (losses[0] as f64 - s141[0].0 as f64).abs());
+            let q4 = rel(norms[0], q3[0].1);
+            let ok = [q1 <= 2e-4, q2 <= 2e-3, dq3 * 10.0 <= ds141, q4 <= 1e-2];
+            let yes = |b: bool| if b { "DA" } else { "NU" };
+            lines.push(format!(
+                "{}: kronos --gpu: {}: pasul pe 8 biti fata de oracolul Q3 al lui Kronos (S144, lot 2, samanta 1134, lr 5e-5, F32, cele 48 Linear pe int8): {} — Q1 pasul 1 abaterea pierderii {:.1e} (<= 2e-4: {}); Q2 pasii 2-10 cea mai mare {:.1e} (<= 2e-3: {}); Q3 pasul 1 |q8 - Q3| = {:.2e}, |q8 - S141| = {:.2e} (de cel putin 10 ori mai aproape de Q3: {}); Q4 norma pasului 1 {:.6} fata de {:.6}, abaterea {:.1e} (<= 1 %: {}); pasul 1 {:.6} (Q3 {:.6}, S141 {:.6})",
+                p, tag, if ok.iter().all(|x| *x) { "ACELEASI NUMERE (pe 8 biti)" } else { "DIFERA" },
+                q1, yes(ok[0]), q2, yes(ok[1]), dq3, ds141, yes(ok[2]), norms[0], q3[0].1, q4, yes(ok[3]), losses[0], q3[0].0, s141[0].0
+            ));
+            Some((ok.iter().all(|x| *x), true))
+        } else {
+            let finite = complete && losses.iter().chain(norms.iter()).all(|x| x.is_finite());
+            lines.push(format!(
+                "{}: kronos --gpu: {}: pasul pe 8 biti la lot {}: fara oracol Q3 la acest lot (Kronos l-a scris doar la lot 2) — verdictul: {} pasi, toate numerele finite: {}; S141 doar afisat (randul urmator)",
+                p, tag, bsz, losses.len(), if finite { "DA" } else { "NU" }
+            ));
+            Some((finite, false))
+        }
+    } else {
+        None
+    };
+    if let Some((ok, judged)) = q8_check {
+        if judged {
+            journal.push(Event::Value { what: KT_513_Q8_ORACLE, value: u32::from(ok) });
+        }
+    }
     let real_check = if real && board {
         am::s141_tables(bsz).map(|(f32_t, bf16_t)| {
             let o = oracle_513_check(&losses, &norms, f32_t, f32_t.len(), if mixed { TOL_MIXED } else { (TOL, TOL) });
@@ -15133,7 +15334,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let tb = oracle_513_check(&bl, &bn, f32_t, f32_t.len(), (f64::INFINITY, f64::INFINITY));
             lines.push(format!(
                 "{}: kronos --gpu: {}: date reale fata de oracolul S141 F32 (lot {}, samanta 1134, lr 5e-5): {} — pasii 1-10: abaterea pierderii {:.1e}, a normei {:.1e} (toleranta {}); pasul 1 {:.6} (S141 {:.6}); fata de S141 bf16: {:.1e} / {:.1e}; bf16 al PyTorch fata de F32: {:.1e} / {:.1e}",
-                p, tag, bsz, if !o.pass { "DIFERA" } else if mixed { "ACELEASI NUMERE (mixt)" } else { "ACELEASI NUMERE" }, o.worst.0, o.worst.1,
+                p, tag, bsz, if q8_check.is_some() { "doar afisat (pasul pe 8 biti: verdictul e randul de mai sus)" } else if !o.pass { "DIFERA" } else if mixed { "ACELEASI NUMERE (mixt)" } else { "ACELEASI NUMERE" }, o.worst.0, o.worst.1,
                 if mixed { "pierderea 1e-3, norma 2e-3: pasul mixt" } else { "1e-3" },
                 losses.first().copied().unwrap_or(f32::NAN), f32_t[0].0, b.worst.0, b.worst.1, tb.worst.0, tb.worst.1
             ));
@@ -15141,6 +15342,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         })
     } else {
         None
+    };
+    // P6-301: with `--pas-q8` on the real data the 8-bit verdict replaces S141's.
+    let real_check = match (q8_check, real_check) {
+        (Some((ok, _)), Some(o)) => Some(Oracle513 { pass: ok, ..o }),
+        (_, r) => r,
     };
     let oracle = if real_check.is_some() { real_check } else if mixed { mixed_check } else { f32_check };
     if let Some(o) = &oracle {
@@ -15155,15 +15361,19 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         // P6-198: the mixed step against the F32 oracle with the mixed step's tolerances (as `--antrenare-mini --mixt`):
         // the loss 1e-3, the norm 2e-3; the weights only shown.
-        let same = if mixed {
+        // P6-301: the 8-bit step (SIMULARE): the loss within 2e-3 (Q2 of note C-169_S4d), the norm only shown (the int8
+        // rounding of the gradient moves it ~1-2 %, Cyber-GPU's T339).
+        let same = if q8_maps.is_some() {
+            worst_loss <= 2e-3
+        } else if mixed {
             worst_loss <= TOL_MIXED.0 && worst_norm <= TOL_MIXED.1
         } else {
             worst_loss <= TOL && worst_norm <= TOL && worst_w <= TOL
         };
         lines.push(format!(
             "{}: kronos --gpu: {}: lista placii pe bucati si parti fata de oracol: {} — abaterea pierderii {:.1e}, a normei {:.1e}, a greutatilor la sfarsit {:.1e} ({})",
-            p, tag, if !same { "DIFERA" } else if mixed { "ACELEASI NUMERE (mixt)" } else { "ACELEASI NUMERE" }, worst_loss, worst_norm, worst_w,
-            if mixed { "toleranta pasului mixt: pierderea 1e-3, norma 2e-3; greutatile doar afisate" } else { "toleranta 1e-3" }
+            p, tag, if !same { "DIFERA" } else if q8_maps.is_some() { "ACELEASI NUMERE (pe 8 biti)" } else if mixed { "ACELEASI NUMERE (mixt)" } else { "ACELEASI NUMERE" }, worst_loss, worst_norm, worst_w,
+            if q8_maps.is_some() { "toleranta pasului pe 8 biti: pierderea 2e-3; norma si greutatile doar afisate" } else if mixed { "toleranta pasului mixt: pierderea 1e-3, norma 2e-3; greutatile doar afisate" } else { "toleranta 1e-3" }
         ));
         // P6-184: the check of the oracle verdict (the small model cannot use the #513 oracle itself).
         let self_ok = oracle_513_self_test();
@@ -15184,6 +15394,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         "{}: kronos --gpu: {}: {}",
         p, tag,
         match (pass, board) {
+            (true, true) if real && q8_check.is_some_and(|(_, j)| j) => "TRECE (pasul #513 pe 8 biti pe datele reale, din greutatile #513 = oracolul Q3 al lui Kronos in pasii 1-10, Q1-Q4, toate numerele finite)",
+            (true, true) if real && q8_check.is_some() => "TRECE (pasul #513 pe 8 biti pe datele reale, fara oracol Q3 la acest lot: 10 pasi, toate numerele finite)",
             (true, true) if real => "TRECE (pasul #513 pe datele reale, din greutatile #513 = oracolul S141 in pasii 1-10, toate numerele finite)",
             (true, true) if oracle.is_some() => "TRECE (pasul #513 cu arena in VRAM = oracolul procesorului in pasii 1-9, toate numerele finite)",
             (true, true) => "TRECE (pasul #513 cu arena in VRAM: pierderea porneste de la ln V si scade, toate numerele finite)",
