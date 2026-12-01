@@ -13360,6 +13360,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         let t_batch = crate::time::since_boot_us();
         let (mut tc, mut picks, mut mprof) = (None, None, None);
+        // P6-295 (PREDARE Cyber-GPU fb0432b, note C-157_OS538_profil-v10): step 1's v10 kinds, for the profile names.
+        let mut v10_kinds: Option<Vec<nvidia_ga104::v10_step::V10Kind>> = None;
         let (zb, qmds, list) = match tc_map {
             // P6-198: the mixed list (the 1x1x1 c/S product included) and its zone. P6-226: its profile through
             // `StepProfile::from_mixed` (each `mm_tc` named after the program really chosen; the RAM copies around it).
@@ -13494,6 +13496,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 let mut zb = zb;
                                 let (q2, kinds) = vs::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &v, progs10)?;
                                 if k == 0 {
+                                    v10_kinds = Some(kinds.clone());
                                     let n = |want: vs::V10Kind| kinds.iter().filter(|x| **x == want).count() as u32;
                                     v10_counts.set(Some([n(vs::V10Kind::V10 { narrow: false }), n(vs::V10Kind::V10 { narrow: true }), n(vs::V10Kind::LnH16), n(vs::V10Kind::Copy), (v.left + off_v9) as u32]));
                                 }
@@ -13514,6 +13517,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         Some(v) => pr.with_copies(v.copies_in.len(), v.copies_out.len())?,
                         None => pr,
                     });
+                    // P6-295: with `--pas-v10` the names follow `v10_step::finish` (the `f16_copy` launches in stage
+                    // `f16`, `ln_fwd_h16`, `mm_tc_v10*_nt`), so the profile has as many names as QMDs.
+                    if let (Some(kinds), Some(pr)) = (v10_kinds.as_ref(), mprof.take()) {
+                        mprof = Some(pr.with_v10(kinds)?);
+                    }
                 }
                 (zb, qmds, None)
             }
