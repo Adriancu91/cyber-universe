@@ -1065,6 +1065,13 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_F16_DXDW_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: pornita cu dX / dW pe operanzii f16 (mm_tc_v10_nn, mm_tc_v10n_nn_t2, mm_tc_v10_tn, mm_tc_v10n_tn_t2) inaintea probei mm_tc (SIMULARE: seturile mici judecate bit cu bit fata de mm_tc pe model; dX si dW doar urcate si recitite; apoi mm_tc)\n");
                 }
+                // P6-297 (C-169 S2): `q8s2` = `mm_tc` + the short 8-bit row right before it (the small sets bit for bit
+                // against the oracle on the model; the lot-6 shapes only planned in simulation).
+                Some("q8s2") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::Q8_S2_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu mm-tc-sim: pornita cu randul scurt pe 8 biti (q8_linear: q8_rows, q8_colmax, q8_cols_t, q8_rescale, mm_s8_v9n_nt, mm_s8_v9n_nt_rs) inaintea probei mm_tc (SIMULARE: seturile mici judecate bit cu bit fata de oracol pe model; qkv / fc / proj doar planificate; apoi mm_tc)\n");
+                }
                 // P6-286 (C-169 I3): `s8v9` = `mm_tc` + `mm_s8_v9n_nt` / `mm_s8_v9_nt` right before it (the note's small sets bit
                 // for bit; qkv / dX / dW uploaded and read back, their launches skipped in simulation).
                 Some("s8v9") if args.len() == 2 => {
@@ -1147,9 +1154,10 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_S8V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_F16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_F16_DXDW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::Q8_S2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|onv9100k|doardw|diag|s8|s8v9|f16|f16dxdw|on128v4|on64k|off\n"),
+                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|onv9100k|doardw|diag|s8|s8v9|f16|f16dxdw|q8s2|on128v4|on64k|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu mm-tc-sim: exista doar in build-ul de test (pe stick proba mm_tc o porneste doar ciclul, test-placa --mm-tc)\n");

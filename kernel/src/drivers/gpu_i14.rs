@@ -3473,6 +3473,12 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!("{}: kronos --gpu: proba mm_tc_v10_dxdw: oprita: {}", p, e));
             }
         }
+        // P6-297 (C-169 S2): the short 8-bit row (`… --mm-tc … --q8-s2`), after the f16 probes, before `mm_tc`.
+        if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && super::gpu_tur::Q8_S2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+            if let Err(e) = q8_s2_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
+                lines.push(format!("{}: kronos --gpu: proba q8_s2: oprita: {}", p, e));
+            }
+        }
         if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
             if let Err(e) = mm_tc_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
                 lines.push(format!("{}: kronos --gpu: proba mm_tc: oprita: {}", p, e));
@@ -5516,6 +5522,747 @@ pub(crate) fn mm_s8_v9_self_test() -> bool {
     names.sort_unstable();
     names.dedup();
     ok &= names.len() == 27;
+    ok
+}
+
+/// P6-297 (C-169 S2): the sentinel every result word starts as (a NaN no program writes), and the guard after each `out`.
+const Q8_UNWRITTEN: u32 = 0x7fff_fff7;
+const Q8_GUARD_WORDS: usize = 64;
+/// P6-297: launches per list timed (after one warm-up run of the whole list), as the note asks.
+const Q8_REPEATS: usize = 20;
+
+/// P6-297: the data generator of Cyber-GPU's T336 (same seeds, same numbers): an LCG, rows whose magnitudes differ by up
+/// to 2^±12, row 5 all zero.
+struct Q8Rng(u64);
+
+impl Q8Rng {
+    fn unit(&mut self) -> f32 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32) / ((1u64 << 23) as f32) - 1.0
+    }
+
+    fn mat(&mut self, rows: usize, cols: usize, scale: f32) -> Vec<f32> {
+        let mut v = Vec::with_capacity(rows * cols);
+        for r in 0..rows {
+            // 2^e built from its bits (no `powi` without std); e is in [-12, 12].
+            let e = (r as i32 % 25) - 12;
+            let sc = scale * f32::from_bits(((e + 127) as u32) << 23);
+            for _ in 0..cols {
+                let u = self.unit();
+                v.push(if r == 5 { 0.0 } else { u * sc });
+            }
+        }
+        v
+    }
+}
+
+/// P6-297: one Linear of the row: its shape and its inputs (x [t, k], W [n, k], dY [t, n], bias [n]).
+struct Q8Set {
+    name: String,
+    s: nvidia_ga104::q8_linear::Shape,
+    x: Vec<f32>,
+    w: Vec<f32>,
+    dy: Vec<f32>,
+    b: Vec<f32>,
+}
+
+fn q8_set(name: String, s: nvidia_ga104::q8_linear::Shape, seed: u64) -> Q8Set {
+    let (t, k, n) = (s.t as usize, s.k as usize, s.n as usize);
+    let mut g = Q8Rng(seed);
+    let x = g.mat(t, k, 2.0);
+    let w = g.mat(n, k, 0.05);
+    let dy = g.mat(t, n, 1.0e-3);
+    let b: Vec<f32> = (0..n).map(|_| g.unit() * 0.1).collect();
+    Q8Set { name, s, x, w, dy, b }
+}
+
+/// P6-297: the note's four small shapes (t × k × n) with T336's seeds 11–14; the last (256 × 768 × 2 304) only on the
+/// board (on the model, in QEMU, it would take too long).
+const Q8_SMALL: [(u32, u32, u32, u64); 4] = [(128, 128, 256, 11), (256, 768, 128, 12), (128, 512, 128, 13), (256, 768, 2304, 14)];
+const Q8_SMALL_SIM: usize = 3;
+
+fn q8_small_set(i: usize) -> Option<Q8Set> {
+    let &(t, k, n, seed) = Q8_SMALL.get(i)?;
+    Some(q8_set(format!("{}x{}x{}", t, k, n), nvidia_ga104::q8_linear::Shape { t, k, n }, seed))
+}
+
+/// P6-297: where each buffer of a Linear sits in its VRAM block (offsets, 4 KiB apart); `out` twice (chain, fused),
+/// each followed by its guard.
+#[derive(Clone, Copy, Debug)]
+struct Q8Lay {
+    x: u64,
+    w: u64,
+    dy: u64,
+    bias: u64,
+    qa: u64,
+    qb: u64,
+    sa: u64,
+    sb: u64,
+    part: u64,
+    out: [u64; 2],
+    /// `[0, inputs)` = x, W, dY and the bias (what is uploaded).
+    inputs: u64,
+    bytes: u64,
+}
+
+fn q8_lay(s: nvidia_ga104::q8_linear::Shape) -> Q8Lay {
+    let z = nvidia_ga104::q8_linear::Sizes::of(s);
+    let (t, k, n) = (s.t as u64, s.k as u64, s.n as u64);
+    let mut at = 0u64;
+    let mut take = |len: u64| {
+        let o = at;
+        at += len.next_multiple_of(PAGE);
+        o
+    };
+    let x = take(4 * t * k);
+    let w = take(4 * n * k);
+    let dy = take(4 * t * n);
+    let bias = take(4 * n);
+    let inputs = take(0);
+    let qa = take(z.qa);
+    let qb = take(z.qb);
+    let sa = take(z.sa);
+    let sb = take(z.sb);
+    let part = take(z.part);
+    let out0 = take(z.out + 4 * Q8_GUARD_WORDS as u64);
+    let out1 = take(z.out + 4 * Q8_GUARD_WORDS as u64);
+    let bytes = take(0);
+    Q8Lay { x, w, dy, bias, qa, qb, sa, sb, part, out: [out0, out1], inputs, bytes }
+}
+
+fn q8_bufs(base: u64, y: &Q8Lay, e: usize) -> nvidia_ga104::q8_linear::Bufs {
+    nvidia_ga104::q8_linear::Bufs {
+        x: base + y.x,
+        w: base + y.w,
+        dy: base + y.dy,
+        bias: base + y.bias,
+        qa: base + y.qa,
+        qb: base + y.qb,
+        sa: base + y.sa,
+        sb: base + y.sb,
+        part: base + y.part,
+        out: base + y.out[e],
+    }
+}
+
+const Q8_PRODUCTS: [(nvidia_ga104::q8_linear::Product, &str); 3] = [
+    (nvidia_ga104::q8_linear::Product::Fwd, "fwd"),
+    (nvidia_ga104::q8_linear::Product::Dx, "dx"),
+    (nvidia_ga104::q8_linear::Product::Dw, "dw"),
+];
+const Q8_ENDINGS: [(nvidia_ga104::q8_linear::Ending, &str); 2] = [(nvidia_ga104::q8_linear::Ending::Chain, "chain"), (nvidia_ga104::q8_linear::Ending::Fused, "fused")];
+
+/// P6-297: words of the result of one product (fwd t·n, dX t·k, dW n·k).
+fn q8_out_words(s: nvidia_ga104::q8_linear::Shape, pi: usize) -> usize {
+    let (t, k, n) = (s.t as usize, s.k as usize, s.n as usize);
+    match pi {
+        0 => t * n,
+        1 => t * k,
+        _ => n * k,
+    }
+}
+
+/// P6-297: the `kt` sums per product: [shape][product][ending] (median ns of every launch, added).
+const Q8_KT_SUM: [[[&str; 2]; 3]; 3] = [
+    [
+        ["kt q8 qkv fwd chain suma ns", "kt q8 qkv fwd fused suma ns"],
+        ["kt q8 qkv dx chain suma ns", "kt q8 qkv dx fused suma ns"],
+        ["kt q8 qkv dw chain suma ns", "kt q8 qkv dw fused suma ns"],
+    ],
+    [
+        ["kt q8 fc fwd chain suma ns", "kt q8 fc fwd fused suma ns"],
+        ["kt q8 fc dx chain suma ns", "kt q8 fc dx fused suma ns"],
+        ["kt q8 fc dw chain suma ns", "kt q8 fc dw fused suma ns"],
+    ],
+    [
+        ["kt q8 proj fwd chain suma ns", "kt q8 proj fwd fused suma ns"],
+        ["kt q8 proj dx chain suma ns", "kt q8 proj dx fused suma ns"],
+        ["kt q8 proj dw chain suma ns", "kt q8 proj dw fused suma ns"],
+    ],
+];
+/// P6-297: fused = chain bit for bit (1/0): [shape][product].
+const Q8_KT_SAME: [[&str; 3]; 3] = [
+    ["kt q8 qkv fwd lipit=lant (1/0)", "kt q8 qkv dx lipit=lant (1/0)", "kt q8 qkv dw lipit=lant (1/0)"],
+    ["kt q8 fc fwd lipit=lant (1/0)", "kt q8 fc dx lipit=lant (1/0)", "kt q8 fc dw lipit=lant (1/0)"],
+    ["kt q8 proj fwd lipit=lant (1/0)", "kt q8 proj dx lipit=lant (1/0)", "kt q8 proj dw lipit=lant (1/0)"],
+];
+
+/// P6-297: the six programs of the row (four of `q8_step`, the int8 matmul and its fused ending): name, code, SHA-256.
+fn q8_programs() -> [(&'static str, &'static [u8], &'static str); 6] {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    use nvidia_ga104::q8_step as qs;
+    [
+        (qs::ROWS.name, qs::ROWS.code, qs::ROWS.sha256),
+        (qs::COLMAX.name, qs::COLMAX.code, qs::COLMAX.sha256),
+        (qs::COLS_T.name, qs::COLS_T.code, qs::COLS_T.sha256),
+        (qs::RESCALE.name, qs::RESCALE.code, qs::RESCALE.sha256),
+        (s9::V9N_NT.name, s9::V9N_NT.code, s9::V9N_NT.sha256),
+        (s9::V9N_NT_RS.name, s9::V9N_NT_RS.code, s9::V9N_NT_RS.sha256),
+    ]
+}
+
+/// P6-297: the board's pieces the probe moves through: the copy and launch path of `mm_tc_launch`, the host window
+/// (arena pages, `I11_BOARD_BYTES`), the copy zone, the launch zone (one page per launch of a list: cbuf at 0, QMD at
+/// 0x800) and the programs in VRAM.
+struct Q8Io<'a, 'b, V: Mmio + ?Sized, K: Clock + ?Sized> {
+    vbar: &'a mut V,
+    clock: &'a mut K,
+    journal: &'a mut Journal,
+    st: &'a mut GpuState,
+    l: &'a mut Launched,
+    permit: Option<&'a HardwareWritePermit>,
+    doorbell: &'a mut Bell<'b, V>,
+    subs: &'a mut u32,
+    ctx: &'a CopyCtx,
+    maps: Vec<Mapping>,
+    sys: [SysMapping; 2],
+    host: SysMapping,
+    cz: Mapping,
+    zone: Mapping,
+    /// Each program by its SHA-256 (a `const`'s bytes need not sit at one address).
+    progs: Vec<(&'static str, Mapping)>,
+}
+
+impl<V: Mmio + ?Sized, K: Clock + ?Sized> Q8Io<'_, '_, V, K> {
+    /// One submission of the QMD at `qmd_va`: `Some(ns)`, `None` = the board did not finish it.
+    fn submit(&mut self, qmd_va: u64) -> GpuResult<Option<u64>> {
+        Ok(mm_tc_launch(self.vbar, self.clock, self.journal, self.st, self.l, self.permit, self.doorbell, self.subs, self.ctx, &self.maps, &self.sys, qmd_va)?.ok())
+    }
+
+    /// One copy of `len` bytes (a multiple of 16) with the copy program.
+    fn copy(&mut self, src: u64, dst: u64, len: u64) -> GpuResult<bool> {
+        {
+            let w = self.st.mem.writer_mut();
+            put_bytes(w, self.cz.pa, &transfer::copy_cbuf(src, dst, len)?)?;
+            put_bytes(w, self.cz.pa + 0x800, &transfer::copy_qmd(self.ctx.copy_va, self.cz.va, len)?.to_bytes()?)?;
+        }
+        Ok(self.submit(self.cz.va + 0x800)?.is_some())
+    }
+
+    /// `bytes` up to VRAM at `dst`, a window at a time.
+    fn up(&mut self, dst: u64, bytes: &[u8]) -> GpuResult<bool> {
+        let win = I11_BOARD_BYTES as usize;
+        for (i, piece) in bytes.chunks(win).enumerate() {
+            ram_write(&self.host, piece);
+            if !self.copy(self.host.va, dst + (i * win) as u64, (piece.len() as u64).next_multiple_of(16))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `words` copies of `w` up to VRAM at `dst`.
+    fn fill(&mut self, dst: u64, words: usize, w: u32) -> GpuResult<bool> {
+        let win = I11_BOARD_BYTES as usize;
+        let chunk: Vec<u8> = core::iter::repeat_n(w.to_le_bytes(), win.min(4 * words) / 4).flatten().collect();
+        ram_write(&self.host, &chunk);
+        let mut done = 0usize;
+        while done < 4 * words {
+            let n = chunk.len().min(4 * words - done);
+            if !self.copy(self.host.va, dst + done as u64, (n as u64).next_multiple_of(16))? {
+                return Ok(false);
+            }
+            done += n;
+        }
+        Ok(true)
+    }
+
+    /// `len` bytes back from VRAM at `src`, a window at a time, each window handed to `f` with its offset.
+    fn down(&mut self, src: u64, len: usize, mut f: impl FnMut(usize, &[u8])) -> GpuResult<bool> {
+        let win = I11_BOARD_BYTES as usize;
+        let mut at = 0usize;
+        while at < len {
+            let n = win.min(len - at);
+            if !self.copy(src + at as u64, self.host.va, (n as u64).next_multiple_of(16))? {
+                return Ok(false);
+            }
+            f(at, &ram_read(&self.host, n as u64));
+            at += n;
+        }
+        Ok(true)
+    }
+
+    /// The cbuf and QMD of every launch of a list into the launch zone (page `j` for launch `j`): their QMD addresses.
+    fn prepare(&mut self, list: &nvidia_ga104::q8_linear::Launches) -> GpuResult<Vec<u64>> {
+        use nvidia_ga104::qmd::ComputeQmd;
+        let mut vas = Vec::new();
+        for (j, one) in list.iter().enumerate() {
+            let prog = self.progs.iter().find(|(h, _)| *h == one.sha256).map(|(_, m)| m.va).ok_or(bad("q8_s2: program neincarcat"))?;
+            let at = j as u64 * PAGE;
+            let q = ComputeQmd {
+                program_va: prog,
+                registers: one.registers,
+                cbuf0_va: self.zone.va + at,
+                cbuf0_size: one.cbuf.len() as u32,
+                grid: one.grid,
+                block: one.block,
+                release: None,
+            };
+            let bytes = if one.step_100k { q.to_bytes_with_sm_config_ga10x(&one.shared, STEP_100K)? } else { q.to_bytes_with_shared(&one.shared)? };
+            let w = self.st.mem.writer_mut();
+            put_bytes(w, self.zone.pa + at, &one.cbuf)?;
+            put_bytes(w, self.zone.pa + at + 0x800, &bytes)?;
+            vas.push(self.zone.va + at + 0x800);
+        }
+        Ok(vas)
+    }
+
+    /// The whole list once: every launch's time, or `Err(j)` = launch `j` did not finish.
+    fn run_list(&mut self, qmds: &[u64]) -> GpuResult<Result<Vec<u64>, usize>> {
+        let mut t = Vec::with_capacity(qmds.len());
+        for (j, &q) in qmds.iter().enumerate() {
+            match self.submit(q)? {
+                Some(ns) => t.push(ns),
+                None => return Ok(Err(j)),
+            }
+        }
+        Ok(Ok(t))
+    }
+}
+
+fn q8_bytes(v: &[f32]) -> impl Iterator<Item = u8> + '_ {
+    v.iter().flat_map(|x| x.to_le_bytes())
+}
+
+/// P6-297: the inputs of a set laid out as in [`q8_lay`] (`[0, inputs)`, zeros between).
+fn q8_inputs(y: &Q8Lay, s: &Q8Set) -> Vec<u8> {
+    let mut b = alloc::vec![0u8; y.inputs as usize];
+    for (at, v) in [(y.x, &s.x), (y.w, &s.w), (y.dy, &s.dy), (y.bias, &s.b)] {
+        for (i, byte) in q8_bytes(v).enumerate() {
+            b[at as usize + i] = byte;
+        }
+    }
+    b
+}
+
+/// P6-297 (C-169 S2, cyber-gpu `997b1cc`, note `C-169_S2_rand-8biti.md`): the short 8-bit row. The six programs of
+/// `q8_linear` (SHA-256 first, mapped with the guard page); every list run exactly as `q8_linear::launches` gives it,
+/// each launch its own submission. 1. The note's small sets (T336's data), fwd / dX / dW, chain and fused: `out` and a
+/// guard filled with `0x7fff_fff7`, the result read back and judged **bit for bit** against
+/// `gpu_compute::q8_step::linear_*` (`Order::Oracle`, Kronos A in F32). 2. Only if all pass: qkv / fc / proj at lot 6
+/// (`S2_SHAPES`, random data), on each product the chain into `out[0]` and the fused ending into `out[1]`, one warm-up and
+/// [`Q8_REPEATS`] runs of the whole list, the median of every launch (`kt q8 …`), the sums, and fused = chain bit for
+/// bit. In SIMULARE the big shapes are only planned (lists and sizes): nothing uploaded, nothing launched.
+/// New for the board: `q8_rows`, `q8_colmax`, `q8_cols_t`, `q8_rescale`, `mm_s8_v9n_nt_rs`; no register write.
+#[allow(clippy::too_many_arguments)]
+fn q8_s2_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+) -> GpuResult<()> {
+    use nvidia_ga104::q8_linear as ql;
+    let label = if permit.is_some() { "placa" } else { "SIMULARE" };
+    for (name, code, want) in q8_programs() {
+        let sha = sha256_hex(code);
+        if sha != want {
+            lines.push(format!("{}: kronos --gpu: proba q8_s2: SHA-256 al programului {} = {}, nu cel din nota ({}): nimic trimis", p, name, sha, want));
+            return Err(bad("q8_s2: SHA-256 gresit"));
+        }
+    }
+    for (name, code, sha) in q8_programs() {
+        lines.push(format!("{}: kronos --gpu: proba q8_s2 ({}): programul {} ({} octeti, SHA-256 {}...)", p, label, name, code.len(), &sha[..16]));
+    }
+    let n_small = if permit.is_some() { Q8_SMALL.len() } else { Q8_SMALL_SIM };
+    lines.push(format!(
+        "{}: kronos --gpu: proba q8_s2: lista de lansari q8_linear (lantul 15 / lipit 12 pe Linear); {} seturi mici (fwd / dX / dW, lantul si lipit) judecate bit cu bit fata de oracolul q8_step::linear_* (Kronos A, F32), apoi qkv / fc / proj la lot 6: lipit = lantul bit cu bit + timpul fiecarei lansari (mediana din {}); piesele verificate pe procesor: {}",
+        p,
+        n_small,
+        Q8_REPEATS,
+        if q8_s2_self_test() { "DA" } else { "NU" }
+    ));
+    let mut progs = Vec::new();
+    for (_, code, sha) in q8_programs() {
+        let m = map_vram(st, program_map_bytes(code.len() as u64))?;
+        put_bytes(st.mem.writer_mut(), m.pa, code)?;
+        progs.push((sha, m));
+    }
+    let zone = map_vram(st, ql::MAX_LAUNCHES as u64 * PAGE)?;
+    let cz = map_vram(st, PAGE)?;
+    let host = st.mem.alloc_sys_mapped(&arena_pages(0, I11_BOARD_BYTES / PAGE)?)?;
+    let mut maps = ctx.maps.clone();
+    maps.extend(progs.iter().map(|(_, m)| *m));
+    maps.push(zone);
+    maps.push(cz);
+    let sys = [ctx.sys.clone(), host.clone()];
+    let mut io = Q8Io { vbar, clock, journal, st, l, permit, doorbell, subs, ctx, maps, sys, host, cz, zone, progs };
+    // 1. The small sets.
+    let mut same = 0usize;
+    let mut run = 0usize;
+    let mut stopped = false;
+    'small: for si in 0..n_small {
+        let Some(set) = q8_small_set(si) else { continue };
+        let (t, k, n) = (set.s.t as usize, set.s.k as usize, set.s.n as usize);
+        let y = q8_lay(set.s);
+        let block = match map_vram(io.st, y.bytes) {
+            Ok(m) if m.va.is_multiple_of(PAGE) => m,
+            _ => {
+                lines.push(format!("{}: kronos --gpu: proba q8_s2: setul {}: {} octeti de VRAM nu s-au putut lua aliniat; proba oprita", p, set.name, y.bytes));
+                stopped = true;
+                break;
+            }
+        };
+        io.maps.push(block);
+        let o = gpu_compute::q8_step::Order::Oracle;
+        let want = [
+            gpu_compute::q8_step::linear_fwd(o, &set.x, &set.w, Some(&set.b), t, k, n)?,
+            gpu_compute::q8_step::linear_dx(o, &set.dy, &set.w, t, k, n)?,
+            gpu_compute::q8_step::linear_dw(o, &set.dy, &set.x, t, k, n)?,
+        ];
+        let inputs = q8_inputs(&y, &set);
+        let mut back_ok = io.up(block.va, &inputs)?;
+        let mut same_up = true;
+        back_ok &= io.down(block.va, inputs.len(), |at, b| same_up &= b == &inputs[at..at + b.len()])?;
+        if !back_ok {
+            lines.push(format!("{}: kronos --gpu: proba q8_s2: setul {}: urcarea / recitirea intrarilor nu s-a terminat; proba oprita, fara reincercare", p, set.name));
+            stopped = true;
+            break;
+        }
+        if !same_up {
+            lines.push(format!("{}: kronos --gpu: proba q8_s2: setul {}: intrarile recitite din VRAM NU sunt cele urcate; nimic lansat pe el", p, set.name));
+            run += 6;
+            continue;
+        }
+        for (ei, (e, ename)) in Q8_ENDINGS.iter().enumerate() {
+            for (pi, (pr, pname)) in Q8_PRODUCTS.iter().enumerate() {
+                run += 1;
+                let words = q8_out_words(set.s, pi);
+                let bufs = q8_bufs(block.va, &y, ei);
+                let Some(list) = ql::launches(*pr, *e, set.s, &bufs) else {
+                    lines.push(format!("{}: kronos --gpu: kt q8 set {} {} {}: REFUZAT de q8_linear (nimic lansat)", p, set.name, pname, ename));
+                    continue;
+                };
+                if !io.fill(bufs.out, words + Q8_GUARD_WORDS, Q8_UNWRITTEN)? {
+                    lines.push(format!("{}: kronos --gpu: proba q8_s2: umplerea lui out nu s-a terminat; proba oprita, fara reincercare", p));
+                    stopped = true;
+                    break 'small;
+                }
+                let qmds = io.prepare(&list)?;
+                if let Err(j) = io.run_list(&qmds)? {
+                    lines.push(format!(
+                        "{}: kronos --gpu: proba q8_s2: placa nu a terminat lansarea {} ({}) la setul {} {} {}; proba oprita, fara reincercare",
+                        p,
+                        j,
+                        list.iter().nth(j).map_or("?", |x| x.name),
+                        set.name,
+                        pname,
+                        ename
+                    ));
+                    stopped = true;
+                    break 'small;
+                }
+                let mut got = Vec::with_capacity(words + Q8_GUARD_WORDS);
+                if !io.down(bufs.out, 4 * (words + Q8_GUARD_WORDS), |_, b| got.extend(b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))))? {
+                    lines.push(format!("{}: kronos --gpu: proba q8_s2: citirea lui out nu s-a terminat; proba oprita, fara reincercare", p));
+                    stopped = true;
+                    break 'small;
+                }
+                let (c, guard) = got.split_at(words);
+                let guard_ok = guard.iter().all(|w| *w == Q8_UNWRITTEN);
+                let diffs: Vec<usize> = c.iter().zip(want[pi].iter()).enumerate().filter(|(_, (a, b))| **a != b.to_bits()).map(|(i, _)| i).collect();
+                let verdict = match (diffs.first(), guard_ok) {
+                    (None, true) => {
+                        same += 1;
+                        String::from("aceiasi biti")
+                    }
+                    (None, false) => String::from("DIFERIT (garda de dupa out ATINSA)"),
+                    (Some(&i), _) => format!(
+                        "DIFERIT (prima pozitie {}: placa {:#010x}, oracol {:#010x}; {} cuvinte diferite din {}{})",
+                        i,
+                        c[i],
+                        want[pi][i].to_bits(),
+                        diffs.len(),
+                        words,
+                        if c.contains(&Q8_UNWRITTEN) { "; unele nescrise" } else { "" }
+                    ),
+                };
+                lines.push(format!("{}: kronos --gpu: kt q8 set {} {} {}: {} ({}, {} lansari)", p, set.name, pname, ename, verdict, label, list.len()));
+            }
+        }
+    }
+    if n_small < Q8_SMALL.len() {
+        lines.push(format!("{}: kronos --gpu: proba q8_s2 (SIMULARE): setul {} doar pe placa (pe model ar dura prea mult)", p, Q8_SMALL.iter().skip(n_small).map(|s| format!("{}x{}x{}", s.0, s.1, s.2)).collect::<Vec<_>>().join(", ")));
+    }
+    io.journal.push(Event::Value { what: "kt q8 seturi mici aceiasi biti", value: same as u32 });
+    lines.push(format!("{}: kronos --gpu: q8_s2 seturile mici: {} / {} rulari cu aceiasi biti ca oracolul", p, same, run));
+    let small_ok = !stopped && same == run;
+    // 2. The three shapes of the step, at lot 6.
+    let mut big_same = 0usize;
+    let mut big_run = 0usize;
+    if !small_ok && !stopped {
+        lines.push(format!("{}: kronos --gpu: proba q8_s2: formele mari NU se lanseaza (nu toate seturile mici au aceiasi biti)", p));
+    }
+    if small_ok {
+        for (fi, (fname, shape)) in ql::S2_SHAPES.iter().enumerate() {
+            match q8_s2_big(p, &mut io, lines, fi, fname, *shape, label)? {
+                Some((r, ok)) => {
+                    big_run += r;
+                    big_same += ok;
+                }
+                None => {
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+    }
+    let total = run + big_run;
+    let good = same + big_same;
+    let verdict = if stopped {
+        "NU A TERMINAT"
+    } else if good == total {
+        "TRECE"
+    } else {
+        "NU TRECE"
+    };
+    lines.push(format!(
+        "{}: kronos --gpu: proba q8_s2: {}: {} / {} verdicte cu aceiasi biti ({} pe seturi mici fata de oracol, {} lipit = lantul pe formele mari rulate pe placa)",
+        p, verdict, good, total, run, big_run
+    ));
+    lines.push(format!("{}: kronos --gpu: kt q8_s2 {} {}/{}", p, verdict, good, total));
+    if stopped {
+        Err(GpuError::Timeout { waited_us: WAIT_US })
+    } else {
+        Ok(())
+    }
+}
+
+/// P6-297: one shape of `S2_SHAPES` (`fi` = 0 qkv, 1 fc, 2 proj). Its block in VRAM, random inputs up and back once,
+/// then per product: both `out`s and their guards filled with `0x7fff_fff7`, the chain list and the fused list each run
+/// once to warm up and [`Q8_REPEATS`] times with every launch timed; the two results read back window by window and
+/// compared word for word. `Some((verdicts, verdicts with the same bits))`; `None` = the board did not finish something.
+/// SIMULARE: only the lists are built (no VRAM taken, nothing uploaded, nothing launched).
+fn q8_s2_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    io: &mut Q8Io<'_, '_, V, K>,
+    lines: &mut Vec<String>,
+    fi: usize,
+    fname: &str,
+    s: nvidia_ga104::q8_linear::Shape,
+    label: &str,
+) -> GpuResult<Option<(usize, usize)>> {
+    use nvidia_ga104::q8_linear as ql;
+    let y = q8_lay(s);
+    if io.permit.is_none() {
+        let fake = 1u64 << 36;
+        let mut counts = [0usize; 2];
+        for (ei, (e, _)) in Q8_ENDINGS.iter().enumerate() {
+            for (pr, _) in Q8_PRODUCTS.iter() {
+                counts[ei] += ql::launches(*pr, *e, s, &q8_bufs(fake, &y, ei)).map_or(0, |l| l.len());
+            }
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: proba q8_s2 {} {}x{}x{} (SIMULARE): listele facute (lantul {} lansari, lipit {} pe Linear), blocul {} MiB de VRAM; nimic urcat, nimic lansat in simulare",
+            p,
+            fname,
+            s.t,
+            s.k,
+            s.n,
+            counts[0],
+            counts[1],
+            y.bytes >> 20
+        ));
+        return Ok(Some((0, 0)));
+    }
+    let block = match map_vram(io.st, y.bytes) {
+        Ok(m) if m.va.is_multiple_of(PAGE) => m,
+        Ok(_) => {
+            lines.push(format!("{}: kronos --gpu: proba q8_s2: {} omis: blocul din VRAM nu e aliniat la 4 KiB", p, fname));
+            return Ok(Some((0, 0)));
+        }
+        Err(e) => {
+            lines.push(format!("{}: kronos --gpu: proba q8_s2: {} omis: {} MiB de VRAM nu s-au putut lua ({:?})", p, fname, y.bytes >> 20, e));
+            return Ok(Some((0, 0)));
+        }
+    };
+    io.maps.push(block);
+    // 1. Random inputs (T336's distribution), up and back once, outside the clock.
+    let t0 = crate::time::since_boot_us();
+    let set = q8_set(String::from(fname), s, 0x5132_0000 + fi as u64);
+    let inputs = q8_inputs(&y, &set);
+    drop(set);
+    let mut same_up = true;
+    let mut ok = io.up(block.va, &inputs)?;
+    ok &= io.down(block.va, inputs.len(), |at, b| same_up &= b == &inputs[at..at + b.len()])?;
+    let up_ms = t0.zip(crate::time::since_boot_us()).map_or(0, |(a, b)| b.saturating_sub(a) / 1000);
+    let fnv = fnv1a_bytes(&inputs);
+    let in_len = inputs.len();
+    drop(inputs);
+    if !ok {
+        lines.push(format!("{}: kronos --gpu: proba q8_s2: {}: urcarea / recitirea intrarilor nu s-a terminat; proba oprita, fara reincercare", p, fname));
+        return Ok(None);
+    }
+    if !same_up {
+        lines.push(format!("{}: kronos --gpu: proba q8_s2: {}: intrarile recitite din VRAM NU sunt cele urcate; nimic lansat", p, fname));
+        return Ok(Some((0, 0)));
+    }
+    lines.push(format!(
+        "{}: kronos --gpu: proba q8_s2: {} ({} x {} x {}, t x k x n): {} octeti de intrari f32 urcati si recititi identic din VRAM (fnv {:#010x}) in {} ms; blocul {} MiB",
+        p,
+        fname,
+        s.t,
+        s.k,
+        s.n,
+        in_len,
+        fnv,
+        up_ms,
+        y.bytes >> 20
+    ));
+    let mut judged = 0usize;
+    let mut good = 0usize;
+    let mut linear_ns = [0u64; 2];
+    let w0 = io.clock.now_us();
+    for (pi, (pr, pname)) in Q8_PRODUCTS.iter().enumerate() {
+        let words = q8_out_words(s, pi);
+        for ei in 0..2 {
+            if !io.fill(block.va + y.out[ei], words + Q8_GUARD_WORDS, Q8_UNWRITTEN)? {
+                lines.push(format!("{}: kronos --gpu: proba q8_s2: {}: umplerea lui out nu s-a terminat; proba oprita, fara reincercare", p, fname));
+                return Ok(None);
+            }
+        }
+        for (ei, (e, ename)) in Q8_ENDINGS.iter().enumerate() {
+            let Some(list) = ql::launches(*pr, *e, s, &q8_bufs(block.va, &y, ei)) else {
+                lines.push(format!("{}: kronos --gpu: kt q8 {} {} {}: REFUZAT de q8_linear (nimic lansat)", p, fname, pname, ename));
+                continue;
+            };
+            let qmds = io.prepare(&list)?;
+            let mut times: Vec<Vec<u64>> = alloc::vec![Vec::with_capacity(Q8_REPEATS); qmds.len()];
+            for r in 0..=Q8_REPEATS {
+                match io.run_list(&qmds)? {
+                    Ok(t) => {
+                        if r > 0 {
+                            for (j, ns) in t.into_iter().enumerate() {
+                                times[j].push(ns);
+                            }
+                        }
+                    }
+                    Err(j) => {
+                        lines.push(format!(
+                            "{}: kronos --gpu: proba q8_s2: placa nu a terminat lansarea {} ({}) la {} {} {}, rularea {}; proba oprita, fara reincercare",
+                            p,
+                            j,
+                            list.iter().nth(j).map_or("?", |x| x.name),
+                            fname,
+                            pname,
+                            ename,
+                            r
+                        ));
+                        return Ok(None);
+                    }
+                }
+            }
+            let mut sum = 0u64;
+            for (j, one) in list.iter().enumerate() {
+                let med = median_ns(&times[j]);
+                sum += med;
+                lines.push(format!("{}: kronos --gpu: kt q8 {} {} {} {}#{}: {} ns", p, fname, pname, ename, one.name, j, med));
+            }
+            linear_ns[ei] += sum;
+            io.journal.push(Event::Value { what: Q8_KT_SUM[fi][pi][ei], value: sum.min(u32::MAX as u64) as u32 });
+            lines.push(format!("{}: kronos --gpu: kt q8 {} {} {} suma: {} ns ({} lansari, mediana din {} fiecare)", p, fname, pname, ename, sum, list.len(), Q8_REPEATS));
+        }
+        // fused = chain, word for word, window by window (both results stay in VRAM).
+        let len = 4 * (words + Q8_GUARD_WORDS);
+        let mut chain: Vec<u8> = Vec::new();
+        let mut first: Option<usize> = None;
+        let mut ndiff = 0usize;
+        let mut unwritten = 0usize;
+        let mut guard_ok = true;
+        let win = I11_BOARD_BYTES as usize;
+        let mut at = 0usize;
+        while at < len {
+            let n = win.min(len - at);
+            let mut ok = io.down(block.va + y.out[0] + at as u64, n, |_, b| chain = b.to_vec())?;
+            let mut fused: Vec<u8> = Vec::new();
+            ok &= io.down(block.va + y.out[1] + at as u64, n, |_, b| fused = b.to_vec())?;
+            if !ok {
+                lines.push(format!("{}: kronos --gpu: proba q8_s2: {}: citirea rezultatelor nu s-a terminat; proba oprita, fara reincercare", p, fname));
+                return Ok(None);
+            }
+            for (wi, (a, b)) in chain.chunks_exact(4).zip(fused.chunks_exact(4)).enumerate() {
+                let i = at / 4 + wi;
+                let (a, b) = (u32::from_le_bytes([a[0], a[1], a[2], a[3]]), u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+                if i >= words {
+                    guard_ok &= a == Q8_UNWRITTEN && b == Q8_UNWRITTEN;
+                    continue;
+                }
+                if a == Q8_UNWRITTEN || b == Q8_UNWRITTEN {
+                    unwritten += 1;
+                }
+                if a != b {
+                    ndiff += 1;
+                    if first.is_none() {
+                        first = Some(i);
+                    }
+                }
+            }
+            at += n;
+        }
+        let same_bits = ndiff == 0 && unwritten == 0 && guard_ok;
+        io.journal.push(Event::Value { what: Q8_KT_SAME[fi][pi], value: u32::from(same_bits) });
+        let verdict = if same_bits {
+            String::from("aceiasi biti")
+        } else {
+            format!(
+                "DIFERIT ({}{} cuvinte diferite din {}; {} nescrise; garda {})",
+                first.map_or(String::new(), |i| format!("prima pozitie {}; ", i)),
+                ndiff,
+                words,
+                unwritten,
+                if guard_ok { "neatinsa" } else { "ATINSA" }
+            )
+        };
+        lines.push(format!("{}: kronos --gpu: kt q8 {} {} lipit = lantul: {} ({})", p, fname, pname, verdict, label));
+        judged += 1;
+        good += usize::from(same_bits);
+    }
+    if let Some(w) = super::gpu_golden::speed_window_line(p, &format!("q8_s2 pe forma {}", fname), w0, io.clock.now_us(), io.journal) {
+        lines.push(w);
+    }
+    lines.push(format!(
+        "{}: kronos --gpu: kt q8 {} Linear intreg (fwd + dx + dw): lantul {} ns, lipit {} ns",
+        p, fname, linear_ns[0], linear_ns[1]
+    ));
+    Ok(Some((judged, good)))
+}
+
+/// P6-297: self-test of the probe's pieces on the CPU — T336's generator (row 5 zero, the scales), the layouts give
+/// buffers `q8_linear` accepts on every small and every big shape (15 / 12 launches per Linear), the `kt` names are
+/// distinct, and the six programs carry the SHA-256 of their code.
+pub(crate) fn q8_s2_self_test() -> bool {
+    use nvidia_ga104::q8_linear as ql;
+    let mut ok = true;
+    let mut g = Q8Rng(11);
+    let m = g.mat(6, 4, 2.0);
+    ok &= m[20..24].iter().all(|v| *v == 0.0) && m[..4].iter().all(|v| v.abs() <= 2.0 * f32::from_bits((115u32) << 23));
+    let base = 1u64 << 36;
+    let mut shapes: Vec<ql::Shape> = Q8_SMALL.iter().map(|&(t, k, n, _)| ql::Shape { t, k, n }).collect();
+    shapes.extend(ql::S2_SHAPES.iter().map(|(_, s)| *s));
+    for s in shapes {
+        let y = q8_lay(s);
+        let z = ql::Sizes::of(s);
+        ok &= y.out[1] >= y.out[0] + z.out + 4 * Q8_GUARD_WORDS as u64 && y.bytes > y.out[1];
+        for (ei, (e, _)) in Q8_ENDINGS.iter().enumerate() {
+            let mut n = 0usize;
+            for (pi, (pr, _)) in Q8_PRODUCTS.iter().enumerate() {
+                n += ql::launches(*pr, *e, s, &q8_bufs(base, &y, ei)).map_or(0, |l| l.len());
+                ok &= 4 * q8_out_words(s, pi) as u64 <= z.out;
+            }
+            ok &= n == if ei == 0 { 15 } else { 12 };
+        }
+    }
+    let mut names: Vec<&str> = Q8_KT_SUM.iter().flatten().flatten().copied().chain(Q8_KT_SAME.iter().flatten().copied()).collect();
+    names.sort_unstable();
+    names.dedup();
+    ok &= names.len() == 27;
+    ok &= q8_programs().iter().all(|(_, c, s)| sha256_hex(c) == *s);
     ok
 }
 

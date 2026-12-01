@@ -457,6 +457,12 @@ impl SimGpu {
             // P6-286 (C-169 I3, cyber-gpu `a66d508`): the int8 matmul on the v9 skeleton (both operands K-major, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::MM_S8_V9N_NT, c::mm_s8_v9n_nt_on_cpu, c::MM_S8_V9N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::MM_S8_V9_NT, c::mm_s8_v9_nt_on_cpu, c::MM_S8_V9_NEEDS);
+            // P6-297 (C-169 S2, cyber-gpu `997b1cc`): the pieces of an 8-bit Linear (`q8_linear`) and the fused ending.
+            cp.register_program_with_needs(nvidia_ga104::q8_step::ROWS.code, c::q8_rows_on_cpu, c::Q8_ROWS_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::q8_step::COLMAX.code, c::q8_colmax_on_cpu, c::Needs::default());
+            cp.register_program_with_needs(nvidia_ga104::q8_step::COLS_T.code, c::q8_cols_t_on_cpu, c::Q8_COLS_T_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::q8_step::RESCALE.code, c::q8_rescale_on_cpu, c::Needs::default());
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::MM_S8_V9N_NT_RS, c::mm_s8_v9n_nt_rs_on_cpu, c::MM_S8_V9N_RS_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);

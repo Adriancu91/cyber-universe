@@ -269,6 +269,16 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     cu bit față de `mm_tc`; apoi, doar dacă toate trec, @100k în VRAM: dX `qkv-513-dx` (v9n_nn, v10n_nn_t2, v9_nn, v10_nn)
     și dW `qkv-513-dw` (v9_tn, v10_tn, v9n_tn, v10n_tn_t2) × 5 lansări, benzile + garda judecate → `proba mm_tc_v10_dxdw:
     TRECE …`, `kt mm_tc_v10*@100k dx|dw …`, `poarta G-v10b dX|dW: …` (≤ 950 ‰). Test: `kronos-gpu-mm-tc-f16-dxdw`.
+    **P6-297 (C-169 S2, nota Cyber-GPU `C-169_S2_rand-8biti.md`, `997b1cc`): rândul scurt pe 8 biți.** Cu
+    `… --mm-tc … --q8-s2` (după `--mm-tc-f16-dxdw`, doar într-un rând cu `--mm-tc`; `gpu_tur::Q8_S2_IN_CYCLE`; în build-ul de
+    test `gpu mm-tc-sim q8s2`): `gpu_i14::q8_s2_probe` verifică SHA-256 a 6 programe (`q8_rows`, `q8_colmax`, `q8_cols_t`,
+    `q8_rescale`, `mm_s8_v9n_nt`, `mm_s8_v9n_nt_rs`) și rulează listele date de `nvidia_ga104::q8_linear::launches` (fwd /
+    dX / dW; lanțul 15, lipit 12 lansări pe Linear), fiecare lansare trimisă singură, toate bufferele în VRAM (structura
+    `Q8Io`: copieri prin fereastra de 8 MiB). Întâi 4 seturi mici (datele T336; pe model doar primele 3), `out` + gardă
+    umplute cu `0x7fff_fff7`, bit cu bit față de `gpu_compute::q8_step::linear_*` → `kt q8 set …`; apoi, doar dacă toate
+    trec, qkv / fc / proj la lot 6 (`S2_SHAPES`): lanțul în `out[0]`, lipit în `out[1]`, încălzire + 20 de rulări, mediana
+    fiecărei lansări (`kt q8 <forma> <produs> <capat> <program>#<i>: <ns>`), sumele, lipit = lanțul bit cu bit. În SIMULARE
+    formele mari doar se planifică. Test: `kronos-gpu-q8-s2`. Inspirație: testul T336 al Cyber-GPU (cod propriu).
     **P6-291 (C-170 U1 a, „viteza maximă continuă aprobată”, Adrian 30 nov): cererea de viteză din nou în pașii #513.** Cu
     `test-placa --tablou-viteza … --antrenare-513 … [--date-reale] --viteza-513 [--lot-513 N]` și rândul deciziei în
     `decizii.md` (`gpu_tur::STEP_BOOST_IN_CYCLE`; în build-ul de test `gpu viteza-pas-sim on`): lanțul împrumută pasului I14

@@ -61,6 +61,7 @@ jobs:
   # P6-290: + `kronos-gpu-mm-tc-f16` (~10 min; still 31 parts).
   # P6-293: + `kronos-gpu-antrenare-513-v10` (~20 min): table ~59.2 min out of 31 -> thirty-two QEMU parts (~58.3 min).
   # P6-294: + `kronos-gpu-mm-tc-f16-dxdw` (~22 min in QEMU here): table ~58.0 min out of 32 -> thirty-three QEMU parts (~56.7 min).
+  # P6-297: + `kronos-gpu-q8-s2` (~7 min in QEMU here): table ~56.7 min out of 33 (still 33 parts).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
