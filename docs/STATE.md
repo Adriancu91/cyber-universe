@@ -3,6 +3,9 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-01 07:11–07:16 UTC (09:11–09:16 ora RO) — trecere scurtă programată (C-158), fără Adrian. Semnul `in-lucru`: `liber` → `ocupat` 09:11 → `liber`. Clona OS pe HEAD detașat → `main` din `origin/main` (`9813442`). Fără cod nou.
+  - Nicio PREDARE nouă Cyber-GPU (sesiunea 325 a pornit C-169 S4b; S4a = CALCUL, nimic pentru placă), nicio comandă nouă pentru `cyber-universe`. Niciun ciclu nou pe placă după `ciclu-auto-20261201-0711` (os-539, deja citit). **os-541 și os-542 încă netestate.** CI 542 verde.
+  - **Pentru sesiunea următoare:** neschimbat — (1) rezultatul os-542 (`--q8-s2`) și os-541; (2) PREDĂRILE Cyber-GPU S4 / F3d / F4b când apar → Release; (3) U3 a–c după nota Cyber-GPU.
 - 2026-12-01 06:41–06:42 UTC (08:41–08:42 ora RO) — trecere scurtă programată (C-158), fără Adrian. Semnul `in-lucru`: `liber` → `ocupat` 08:42 → `liber`. Clona OS pe HEAD detașat → `main` refăcut din `origin/main` (`7afe682`). Fără cod nou.
   - Nicio PREDARE nouă Cyber-GPU de legat: C-169 S4a (sesiunea 324, `35c3d3f`) = CALCUL, „nou pentru placă: nimic”, fără rând PREDARE; ultima PREDARE (S2, `997b1cc`) e deja P6-297 / os-542. Nicio comandă nouă pentru `cyber-universe`.
   - Placa: ultimul test OS = os-539 (07:01–07:11, poarta G-v10b trecută, deja citit); acum placa e la Kronos (S146 B R0 / R1). **os-541 și os-542 încă netestate.** CI 542 verde, nimic roșu.
