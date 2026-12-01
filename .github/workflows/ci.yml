@@ -63,6 +63,9 @@ jobs:
   # P6-294: + `kronos-gpu-mm-tc-f16-dxdw` (~22 min in QEMU here): table ~58.0 min out of 32 -> thirty-three QEMU parts (~56.7 min).
   # P6-297: + `kronos-gpu-q8-s2` (~7 min in QEMU here): table ~56.7 min out of 33 (still 33 parts).
   # P6-301: + `kronos-gpu-antrenare-513-q8` (~20 min): table ~58.3 min out of 33 -> thirty-four QEMU parts (~56.7 min).
+  # P6-301 (CI 546: teste-28 hit the 60-min limit right after its 8 scenarios passed — the old table under-counted
+  # `kronos-gpu-mm-tc-v8r64`, 912 s, and the new q8 scenario, 1529 s): `tests/durate-ci.txt` remade from all 34 logs of
+  # run 46690411107 (241 scenarios, 1007.8 min) -> ~30.4 min per part out of 34.
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
