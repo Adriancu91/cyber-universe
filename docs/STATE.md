@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-01 10:10–11:18 UTC (12:10–13:18 ora RO) — sesiune programată, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 12:12 → `liber`. Clonele OS și hub pe HEAD detașat → `main` din `origin/main` (`acba2e6`). `env-check --install` OK. Fără cod nou.
+  - **CI run 46620192644 (nr. 544, `0630b0d`, P6-299) VERDE din prima (34 de joburi, 11:14 UTC; a stat ~20 min în coadă) → Release `os-544` publicat (13 fișiere)**, anunțat `GATA DE TEST: os-544` în hub cu rândul `test-placa --tablou-viteza --mm-tc --q8-s2 --q8-s2-viteza --q8-s2-invers` (înlocuiește os-543 dacă n-a rulat).
+  - Nicio PREDARE nouă Cyber-GPU (Cyber-GPU lucrează la C-169 S2b), nicio comandă nouă pentru `cyber-universe`. Rezultatul os-543 încă nu e în hub (placa a pornit 12:09).
+  - **Pentru sesiunea următoare:** (1) rezultatul os-543 / os-544: qkv tot ~1 ms la trecerea inversă → forma (a); qkv lent când e ultimul → ordinea / memoria (b); adresele VRAM pe rândurile de urcare. (2) os-541 încă netestat. (3) PREDĂRILE Cyber-GPU S2b / S4 / F3d / F4b când apar → Release. (4) U3 a–c după nota Cyber-GPU.
 - 2026-12-01 08:41–09:55 UTC (10:41–11:55 ora RO) — sesiune programată, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 10:41. Clona OS pe HEAD detașat → `main` din `origin/main` (`1584870`). `env-check --install` OK.
   - **CI run 46604131968 (nr. 543, `6885935`, P6-298) VERDE (34 de joburi, ~09:30 UTC) → Release `os-543` publicat (13 fișiere)**, anunțat `GATA DE TEST: os-543` în hub cu rândul `test-placa --tablou-viteza --mm-tc --q8-s2 --q8-s2-viteza`.
   - **Centrul 11:30:** a doua rulare `--q8-s2` (`ciclu-auto-20261201-1101`) identică la microsecundă cu prima (qkv 0,994 / fc 16,53 / proj 21,16 ms) → încetinirea e deterministă; ipoteza mea „ceasul coborât” (P6-298) scade (~35 %). Rămân (a) forma (rânduri de 3 072) sau (b) ordinea / blocurile din VRAM luate mai târziu. Tot centrul: `gh-trimite` a eșuat la 11:01 (cod 1), raportul a rămas doar pe stick — de cercetat dacă se repetă.
