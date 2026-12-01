@@ -677,6 +677,10 @@ pub(super) struct EarlyDashboard<M> {
     pub before: Option<nvidia_ga104::gsp::rusd::Dashboard>,
     /// The verdict of the last reading.
     pub last: Option<nvidia_ga104::gsp::rusd_watch::Verdict>,
+    /// P6-303 (Cyber-GPU after os-545, `6f0e19f`): the temperature mark seen last by `read_at` and the time (ms from
+    /// `t0_us`) it changed — the page is refreshed every ~0.5 s, so a reading after a ~108 ms step may be older.
+    pub mark: Option<u64>,
+    pub mark_since_ms: u64,
 }
 
 /// The note written right before the early dashboard's first command.
@@ -702,7 +706,7 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
     pub fn new(start: nvidia_ga104::gsp::rusd::RusdStart, plan: nvidia_ga104::gsp::rusd::RusdPlan, page: M, phys: u64, t0_us: u64) -> Option<Self> {
         use nvidia_ga104::gsp::rusd_watch::{ThermalLimits, Watch};
         let watch = Watch::new(ThermalLimits::PROPOSED, Watch::EVERY_MS_DEFAULT).ok()?;
-        Some(EarlyDashboard { start, plan, page, phys, watch, t0_us, before: None, last: None })
+        Some(EarlyDashboard { start, plan, page, phys, watch, t0_us, before: None, last: None, mark: None, mark_since_ms: 0 })
     }
 
     /// One reading (only when GSP-RM accepted the three commands): the dashboard, its temperature mark and the
@@ -755,8 +759,20 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         let t_ms = now_us.saturating_sub(self.t0_us) / 1000;
         let v = self.watch.observe(t_ms, &d, stamp, journal);
         self.last = Some(v);
-        lines.push(format!("{}: kw tabloul {} (la {} ms): {}; ceasul termic: {}", p, what, t_ms, dash_text(&d), verdict_text(v)));
-        Some(StepSample { dash: d, stop: matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)), verdict: verdict_text(v) })
+        let age_ms = self.age_of(stamp, t_ms);
+        lines.push(format!("{}: kw tabloul {} (la {} ms): {}; ceasul termic: {}; {}", p, what, t_ms, dash_text(&d), verdict_text(v), age_text(age_ms)));
+        Some(StepSample { dash: d, stop: matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)), verdict: verdict_text(v), age_ms })
+    }
+
+    /// P6-303: the age (ms) of the value just read: 0 when the temperature mark changed since the previous reading
+    /// (a new page), else the time since it changed; `None` when the mark was not read.
+    fn age_of(&mut self, stamp: Option<u64>, t_ms: u64) -> Option<u64> {
+        let s = stamp?;
+        if self.mark != Some(s) {
+            self.mark = Some(s);
+            self.mark_since_ms = t_ms;
+        }
+        Some(t_ms.saturating_sub(self.mark_since_ms))
     }
 
     /// True when the last reading said "stop" (the max-speed request is then not sent).
@@ -773,6 +789,17 @@ pub(super) struct StepSample {
     pub stop: bool,
     /// The watch's verdict, in words.
     pub verdict: String,
+    /// P6-303: the age of the value (ms since the temperature mark changed; 0 = a new page), `None` = mark not read.
+    pub age_ms: Option<u64>,
+}
+
+/// P6-303: the age of a reading in words (at the end of the per-step row and of the stop row).
+pub(super) fn age_text(age_ms: Option<u64>) -> String {
+    match age_ms {
+        Some(0) => String::from("varsta valorii 0 ms (marca noua)"),
+        Some(a) => format!("varsta valorii {} ms (marca neschimbata)", a),
+        None => String::from("marca temperaturii necitita (varsta valorii necunoscuta)"),
+    }
 }
 
 /// P6-192: the slow-down reasons by name (NVIDIA's `NV2080_CTRL_PERF_..._REASON` bits, `rusd::reason`).
@@ -834,7 +861,7 @@ pub(super) fn stop_text(d: &nvidia_ga104::gsp::rusd::Dashboard) -> String {
 
 /// P6-300: the line of a step / race stop by the thermal watch, with the dashboard read at that moment.
 pub(super) fn stop_line(where_: &str, s: &StepSample) -> String {
-    format!("ceasul termic {}: {}; tabloul la oprire: {}", where_, s.verdict, stop_text(&s.dash))
+    format!("ceasul termic {}: {}; tabloul la oprire: {}, {}", where_, s.verdict, stop_text(&s.dash), age_text(s.age_ms))
 }
 
 /// P6-192: median, min and max of the values read (`None` when none was read).
@@ -910,6 +937,22 @@ pub(super) fn dash_summary(p: &str, what: &str, key: &str, samples: &[StepSample
     out.push(kt("puterea maxima mW", pw.map(|x| x.2)));
     out.push(kt("temperatura maxima C", temp.map(|x| x.2)));
     out.push(kt("motivele incetinirii (sau pe biti)", any_reason.then_some(reasons)));
+    // P6-303: how many readings saw a new page (the others repeat an older value of the ~0.5 s page).
+    let ages: Vec<u32> = samples.iter().filter_map(|s| s.age_ms.map(|a| a.min(u32::MAX as u64) as u32)).collect();
+    let fresh = ages.iter().filter(|a| **a == 0).count() as u32;
+    let unread = samples.len() - ages.len();
+    let age = spread(ages);
+    out.push(format!(
+        "{}: kw tabloul {}: {} din {} citiri cu marca noua, varsta valorii mediana {}{}",
+        p,
+        what,
+        fresh,
+        samples.len(),
+        age.map_or_else(|| String::from("necitita"), |(m, _, b)| format!("{} ms (max {} ms)", m, b)),
+        if unread > 0 { format!(", {} citiri fara marca", unread) } else { String::new() }
+    ));
+    out.push(kt("citiri cu marca noua", Some(fresh)));
+    out.push(kt("varsta valorii mediana ms", age.map(|x| x.0)));
     out
 }
 
@@ -931,8 +974,9 @@ pub(super) fn dash_summary_self_test() -> bool {
         },
         stop: false,
         verdict: String::from("continua"),
+        age_ms: Some(0),
     };
-    let s = [d(1500, 200_000, 0x4), d(1770, 250_000, 0), d(1600, 220_000, 0)];
+    let s = [d(1500, 200_000, 0x4), StepSample { age_ms: Some(108), ..d(1770, 250_000, 0) }, StepSample { age_ms: Some(216), ..d(1600, 220_000, 0) }];
     let l = dash_summary("t", "x", "k", &s);
     l[0].contains("ceasul nucleului 1600 MHz (1500..1770)")
         && l[0].contains("puterea 220.0 W (200.0..250.0) din limita 290 W")
@@ -940,6 +984,10 @@ pub(super) fn dash_summary_self_test() -> bool {
         && l[0].contains("0x4 = plafonul de putere")
         && l[1].contains("903 la mie")
         && l.iter().any(|x| x == "kt k puterea maxima mW 250000")
+        // P6-303: one of three readings saw a new page; median age 108 ms.
+        && l.iter().any(|x| x == "t: kw tabloul x: 1 din 3 citiri cu marca noua, varsta valorii mediana 108 ms (max 216 ms)")
+        && l.iter().any(|x| x == "kt k citiri cu marca noua 1")
+        && age_text(None).starts_with("marca temperaturii necitita")
         && reasons_text(0x201) == "0x201 = repaus, alti biti 0x200"
         // P6-245: the stop of the 01:44 cycle (0x20) by name.
         && verdict_text(nvidia_ga104::gsp::rusd_watch::Verdict::Stop(nvidia_ga104::gsp::rusd_watch::StopReason::Slowdown(0x20)))
@@ -947,7 +995,7 @@ pub(super) fn dash_summary_self_test() -> bool {
         && dash_summary("t", "x", "k", &[]).len() == 1
         // P6-300: the stop line carries the temperature and the power read at the stop.
         && stop_line("dupa pasul 9", &StepSample { verdict: String::from("OPRIRE: x"), stop: true, ..d(1935, 153_000, 0x24) })
-            == "ceasul termic dupa pasul 9: OPRIRE: x; tabloul la oprire: temperatura 60 grade C, puterea 153.0 W din limita 290 W, ceasul nucleului 1935 MHz, memoria 9501 MHz, motivele incetinirii 0x24 = plafonul de putere, incetinire termica (software)"
+            == "ceasul termic dupa pasul 9: OPRIRE: x; tabloul la oprire: temperatura 60 grade C, puterea 153.0 W din limita 290 W, ceasul nucleului 1935 MHz, memoria 9501 MHz, motivele incetinirii 0x24 = plafonul de putere, incetinire termica (software), varsta valorii 0 ms (marca noua)"
 }
 
 /// P6-251 (C-157, PREDARE Cyber-GPU P2zzm, `b0810e3`): the duration (s) of the cycle's max-speed request asked by the
