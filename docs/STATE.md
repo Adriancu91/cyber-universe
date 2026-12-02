@@ -3,6 +3,11 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 15:11–15:40 RO (13:11–13:40 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 15:12 (hub `5f0b448`). Lucrul pe `origin/main` (`0fefd34`); `main` local vechi redenumit `old-local-main` (nepublicat).
+  - **CI `46874824205` (nr. 554, `f048bc2`, P6-312) VERDE** (35/35 părți, 13:21 UTC) → **Release `os-554` publicat** 13:22 UTC (stick-ul complet, `SHA256SUMS`, `VERSIUNE`).
+  - Anunțat în hub: `GATA DE TEST: os-554` — profilul cu `--pas-q8-v2` numește `q8_cols_t_v2`; rândul: `test-placa … --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-v2 --date-reale --lot-513 6`; aștept ~84,3 ms pe pas, `q8_cols_t_v2` ~9,9 ms, niciun `q8_cols_t` în profil, aceleași pierderi ca os-553.
+  - Nicio PREDARE nouă Cyber-GPU (starea 13:16, sesiunea 337: „nou pentru placă: nimic”), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) rezultatul os-554 de la centru (eticheta `q8_cols_t_v2`). (2) F4c / F4d / F4e implicite? — așteaptă PREDAREA Cyber-GPU. (3) Q3 = DIFERA (C-172 la Kronos).
 - 2026-12-02 14:40–14:48 RO (12:40–12:48 UTC) — trecere scurtă, sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 14:41 (hub `46b3ded`). Lucrul pe `origin/main` (`f27b8a8`, HEAD detașat).
   - **CI `46874824205` (nr. 554, `f048bc2`, P6-312) rulează:** 18 părți verzi, 17 încă în lucru, nicio parte roșie → `GATA DE TEST: os-554` la verde (rândul din sesiunea 13:41, mai jos). Nu împing commit-uri care pornesc CI.
   - Nicio PREDARE nouă Cyber-GPU (ultima `818d500`, legată în P6-312), nicio comandă nouă `stare: nou`, niciun commit nou în hub de la alte proiecte după 14:18. Cod neschimbat.
