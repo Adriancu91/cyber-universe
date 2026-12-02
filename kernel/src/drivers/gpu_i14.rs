@@ -12684,15 +12684,18 @@ const KT_513_V10_STEP_LAUNCHES: &str = "kt antrenare-513 v10 lansari pe pas dupa
 const KT_513_Q8: &str = "kt antrenare-513 pasul pe 8 biti in pas (1/0)";
 const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
 
-/// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every rounding launched on `q8_cols_t` is in
-/// fact `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the
-/// profile would print `q8_cols_t`. Renames only those roundings; every other kind (and the count) stays the same.
+/// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
+/// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
+/// would print `q8_cols_t`. P6-314 (os-554): the 144 launches per step are the weight copies (`Q8Kind::Weight`,
+/// they go through `with_cols_t_v2` too), not only roundings, so both kinds are renamed; products, other programs
+/// and the count stay the same.
 pub(crate) fn q8_label_v2(kinds: Vec<nvidia_ga104::q8_train::Q8Kind>) -> Vec<nvidia_ga104::q8_train::Q8Kind> {
     use nvidia_ga104::q8_train::Q8Kind as K;
     kinds
         .into_iter()
         .map(|k| match k {
             K::Round { prog: "q8_cols_t" } => K::Round { prog: "q8_cols_t_v2" },
+            K::Weight { prog: "q8_cols_t" } => K::Weight { prog: "q8_cols_t_v2" },
             other => other,
         })
         .collect()

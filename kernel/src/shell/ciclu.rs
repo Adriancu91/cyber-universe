@@ -4383,11 +4383,12 @@ pub fn self_test() {
     // nothing else is renamed and the count stays.
     {
         use nvidia_ga104::q8_train::Q8Kind as K;
-        let k = alloc::vec![K::Same, K::Weight { prog: "q8_rows" }, K::Round { prog: "q8_cols_t" }, K::Round { prog: "q8_rows" }, K::Product { prog: "q8_cols_t" }, K::LnQ8];
+        // P6-314 (os-554): the weight copies on `q8_cols_t` (144 launches per step) are renamed too.
+        let k = alloc::vec![K::Same, K::Weight { prog: "q8_rows" }, K::Weight { prog: "q8_cols_t" }, K::Round { prog: "q8_cols_t" }, K::Round { prog: "q8_rows" }, K::Product { prog: "q8_cols_t" }, K::LnQ8];
         let r = crate::drivers::gpu_i14::q8_label_v2(k);
-        let want = [K::Same, K::Weight { prog: "q8_rows" }, K::Round { prog: "q8_cols_t_v2" }, K::Round { prog: "q8_rows" }, K::Product { prog: "q8_cols_t" }, K::LnQ8];
+        let want = [K::Same, K::Weight { prog: "q8_rows" }, K::Weight { prog: "q8_cols_t_v2" }, K::Round { prog: "q8_cols_t_v2" }, K::Round { prog: "q8_rows" }, K::Product { prog: "q8_cols_t" }, K::LnQ8];
         assert!(r.len() == want.len() && r.iter().zip(want.iter()).all(|(a, b)| a == b), "ciclu: eticheta q8_cols_t_v2 in profil (P6-312)");
     }
-    crate::info!("test: ciclu-test: eticheta q8_cols_t_v2 in profil (P6-312) OK");
+    crate::info!("test: ciclu-test: eticheta q8_cols_t_v2 in profil (P6-312, P6-314: si copiile greutatilor) OK");
     crate::info!("test: ciclu-test: forma (cu --i9, implicit c135), test-placa, recuperarea, randul real din DECIZII.md, starea si fazele dupa repornire OK");
 }
