@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 22:11–22:20 RO (20:11–20:20 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 22:13. Lucrul pe `origin/main` (`09021f6`).
+  - **CI `46954993751` (nr. 558, `a4b8738`, P6-316) încă rulează** (la 22:15: 1 parte verde, 20 în lucru, 14 în coadă, nicio parte roșie) → `GATA DE TEST: os-558` la verde (~23:10 RO). Nu împing în `main` nimic care pornește CI.
+  - PREDARE nouă Cyber-GPU `C-172` (verdictul Q3 pentru `--pas-q8` = ACELEAȘI NUMERE): **fără cod de legat, nou pentru placă: nimic**; `--pas-q8` NU devine implicit (decid centrul / Adrian). Centrul: os-556 implicite OK (v10 105,30 ms, q8 84,15 ms). Nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) din sesiunea 20:11 de mai jos: CI 558 verde → `GATA DE TEST: os-558` cu rândurile scrise acolo; la roșu: reparare întâi. (2) Rezultatele os-557 / os-558.
 - 2026-12-02 20:11–21:45 RO (18:11–19:45 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 20:12 (hub `3878674`). Lucrul pe `origin/main` (`dec583a`), ramura `wip/P6-316`.
   - **CI `46934942662` (nr. 557, `33d3fa8`, P6-315) VERDE** (35/35) → **Release `os-557` publicat 19:26 UTC**. Anunțat în hub `GATA DE TEST: os-557` (`--pas-v10-cap-r`; rândurile martor / `--pas-v10 --pas-v10-cap-r` / martor, ca în sesiunea 19:11).
   - **Două PREDĂRI Cyber-GPU noi legate: P6-316** (`a4b8738`, în `main`): (1) `cafb234` (nota `C-157_OS554.md`): `--pas-q8-v10` însoțește mereu `--pas-q8` → `--pas-q8 [--pas-q8-v2]` îl primește implicit; martorul vechi `--pas-q8 --pas-q8-v2 --pas-q8-fara-v10`; `-v1` fără implicite. (2) `f4a9de2` (nota `C-169_F4q_pas-q8-cap-f16.md`, F4q): `--pas-q8-cap` doar după `--pas-q8-v10` (rândul scurt `--pas-q8 --pas-q8-cap`) = capul înapoi + eroarea pe f16 (`v10_head` + `v10_xent16` + `v10_xent_o16`) înainte de `q8_train::finish_cols_t_v2`; copia f16 a lui dY după zona pe 8 biți și copiile capului (+96 MiB la lot 6). Dependența `d53c018` → `f4a9de2`.
