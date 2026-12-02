@@ -3,6 +3,9 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 00:11–00:18 RO (22:11–22:18 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 00:12 (hub `11f46a4`). Lucrul pe `origin/main` (`7197a33`; `main` local refăcut din `origin/main`).
+  - CI 556–558 verzi. Niciun rezultat nou al plăcii după `ciclu-auto-20261202-2319` (tot os-556); os-557 / os-558 încă netestate. Nicio PREDARE nouă Cyber-GPU (ultima `a94d0b8`, fără cod; Cyber-GPU lucrează acum la S2c `q8_cols_t` v3). Nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) Rezultatele os-557 (`--pas-v10-cap-r`) și os-558 (`--pas-q8-cap`). (2) PREDĂRI noi Cyber-GPU (S2c) → un Release.
 - 2026-12-02 23:41–23:50 RO (21:41–21:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 23:42 (hub `1432349`). Lucrul pe `origin/main` (`060fa47`, ramura locală `lucru`; `main` local vechi neatins).
   - CI 557 și 558 verzi (ultimele rulări). Rezultatele noi din hub (`ciclu-auto-20261202-2248 / 2304 / 2319`) sunt tot pe **os-556** (commit `0fcb32a`): q8+v2 lot 2 39 428 µs; `--pas-v10` cu capul f16 explicit, lot 6, 105 585 µs; `--pas-q8 --pas-q8-v2 --pas-q8-v10` lot 6 83 954 µs (verdict DA). os-557 / os-558 încă netestate.
   - PREDARE nouă Cyber-GPU `a94d0b8` (os-556 citit): **fără cod de legat, nou pentru placă: nimic**. Mică precizare preluată în hub: în anunțurile os-557 / os-558 pierderile așteptate (1,0107 … 1,9418 / 1,0191 … 1,9514) sunt rotunjite; placa tipărește 10106 / 19417 și 10190 / 19513 — „aceleași pierderi” se citește față de martorul din aceeași pornire. Nicio comandă nouă `stare: nou`. Cod neschimbat.
