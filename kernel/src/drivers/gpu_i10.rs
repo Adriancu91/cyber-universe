@@ -87,7 +87,15 @@ pub(super) struct Add64 {
 /// = 7 832 B each; Cyber-GPU's answer of 7 Nov, `C-83_i14.md`). I10 had 4 KiB, too small for even one #513 token.
 /// P6-95 (C-141, answer to question 2 of Cyber-GPU's C-139 note): 32 KiB, because the way that passed on the board at os-306
 /// (an invalidation before every launch) needs 9 440 B per #513 token (`kronos_speed::ModelLimits::k513`).
-pub(super) const PUSH_BYTES: u64 = 0x8000;
+/// P6-307 (os-547: `--pas-q8` stopped with "bufferul de comenzi nu are loc pentru o parte a pasului"; Cyber-GPU's count,
+/// C-169 plan §32: the 8-bit step = 827 QMD = 39 728 B of commands per step, ~79 KiB with the next step made ready):
+/// 128 KiB, room for two such steps in flight and margin. The token paths keep sizing their batches on the old 32 KiB
+/// ([`PUSH_BYTES_TOKENS`]), so generation submits exactly as before.
+pub(super) const PUSH_BYTES: u64 = 0x20000;
+
+/// P6-307: the pushbuffer size the token paths (the batch of positions per doorbell, P6-145) size themselves on —
+/// the 32 KiB of P6-95, unchanged, so a larger area changes nothing in generation.
+pub(super) const PUSH_BYTES_TOKENS: u64 = 0x8000;
 
 /// What I10 keeps for the launch cost.
 pub(super) struct Launched {

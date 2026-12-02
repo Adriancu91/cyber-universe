@@ -846,7 +846,7 @@ fn run_model<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-145: the batch's positions per doorbell: as many as the pushbuffer area holds with `EachLaunch` (#513: 88
     // launches per position, 48 bytes each); the launch slots and the records grow with them.
     let lpp = kb::launches_per_position(m.layers.len());
-    let batch_max = if batch { (1..=m.context).take_while(|&q| 4 * kd::words(kd::SeqMode::EachLaunch, q * lpp) as u64 <= l.push.size).last().unwrap_or(0) } else { 0 };
+    let batch_max = if batch { (1..=m.context).take_while(|&q| 4 * kd::words(kd::SeqMode::EachLaunch, q * lpp) as u64 <= l.push.size.min(super::gpu_i10::PUSH_BYTES_TOKENS)).last().unwrap_or(0) } else { 0 };
     let slots_n = n.max(batch_max * lpp);
     let launches = map_vram(st, 512 * slots_n as u64)?;
     let (cb_up, q_up, rec_up) = (map_vram(st, PAGE)?, map_vram(st, PAGE)?, map_vram(st, PAGE)?);
@@ -12478,6 +12478,7 @@ const KT_513_ARENA_MIB: &str = "kt antrenare-513 arena in VRAM (MiB)";
 const KT_513_UP_MS: &str = "kt antrenare-513 urcarea arenei pe bucati (ms, placa)";
 const KT_513_LAUNCHES: &str = "kt antrenare-513 lansari pe pas";
 const KT_513_SUBS: &str = "kt antrenare-513 trimiteri pe pas";
+const KT_513_PUSH_STEP_BYTES: &str = "kt antrenare-513 octeti de comenzi pe pas (P6-307)";
 const KT_513_STEPS: &str = "kt antrenare-513 pasi";
 const KT_513_PROFILE: &str = "kt antrenare-513 profilul pasului (pasi cititi intregi)";
 const KT_513_US: &str = "kt antrenare-513 us pe pas placa (median, din inregistrari)";
@@ -12664,6 +12665,12 @@ const KT_513_V10_LN: &str = "kt antrenare-513 v10 lansari ln_fwd_h16 pe pas";
 const KT_513_V10_COPY: &str = "kt antrenare-513 v10 lansari f16_copy pe pas";
 const KT_513_V10_LEFT: &str = "kt antrenare-513 v10 lansari _nt ramase pe programul P3p pe pas";
 const KT_513_V10_MIB: &str = "kt antrenare-513 v10 copii f16 MiB";
+// P6-308 (C-168 v10 F4c-a, note C-168_V10_F4c_cap): the tied head's backward on v10, and what the first step's finish did.
+const KT_513_V10_CAP: &str = "kt antrenare-513 v10 capul inapoi in pas (1/0)";
+const KT_513_V10_CAP_DW: &str = "kt antrenare-513 v10 capul lansari pe mm_tc_v10_tn pe pas";
+const KT_513_V10_CAP_DX: &str = "kt antrenare-513 v10 capul lansari pe mm_tc_v10n_nn_t2 pe pas";
+const KT_513_V10_CAP_COPY: &str = "kt antrenare-513 v10 capul lansari f16_copy dlogits pe pas";
+const KT_513_V10_CAP_MIB: &str = "kt antrenare-513 v10 capul copia dlogits MiB";
 // P6-301 (C-169 S4d, note C-169_S4d_pas-q8): the 8-bit step, and what the first step's finish built.
 const KT_513_Q8: &str = "kt antrenare-513 pasul pe 8 biti in pas (1/0)";
 const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
@@ -13137,6 +13144,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_v2_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
+    // head's backward on the F4a programs (`v10_head::{plan, finish}` after `v10_step::finish`); `-dw` = only cap-dW.
+    let v10_cap_on = v10_on && super::gpu_tur::TRAIN_513_V10_CAP_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    let v10_cap_dx = v10_cap_on && !super::gpu_tur::TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
         let pl = if fused_tile {
@@ -13238,9 +13249,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_most = if q8_on { 36 * a.layers } else { 0 };
     let q8_slots = if q8_on { 38 * a.layers } else { 0 };
     n_launch += q8_most;
+    // P6-308: the head on v10 adds one launch (the `f16_copy` of `dlogits`) and appends, after a 256-byte alignment, its
+    // cbuf + QMD (one `SLOT_TC`; the note: + 2 304 B of control zone).
+    let cap_most = usize::from(v10_cap_on);
+    n_launch += cap_most;
     let arena_bytes = probe0.bytes().next_multiple_of(PAGE);
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
-    let zone_bytes = ((n_launch + v10_most + q8_slots) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 }).next_multiple_of(PAGE);
+    let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
@@ -13657,6 +13672,31 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-308 (`--pas-v10-cap`, note C-168_V10_F4c_cap): the two F4a programs of the head (the os-539 binaries: 88 / 88
+    // same bits on the small sets and the qkv shapes there), SHA-256 first, each with the tail page; only over `--pas-v10`.
+    let cap_maps: Option<[Mapping; 2]> = if v10_cap_on && v10_maps.is_some() {
+        use nvidia_ga104::mm_tc_v10 as v10;
+        let codes = [v10::V10_TN, v10::V10N_NN];
+        if let Some(pr) = codes.iter().find(|pr| sha256_hex(pr.code) != pr.sha256) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, pr.name));
+            return Err(bad("pasul mixt rapid: SHA-256 v10 F4c-a gresit"));
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 2];
+        for (x, pr) in m.iter_mut().zip(codes.iter()) {
+            *x = map_vram(st, program_map_bytes(pr.code.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), x.pa, pr.code)?;
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: {} (nota Cyber-GPU C-168_V10_F4c_cap, v10_head::plan + finish dupa v10_step::finish): {} ({} registre){} — aceleasi binare ca proba os-539 —, SHA-256 verificate; f16_copy pe dlogits imediat dupa eroarea (xent)",
+            p, tag, if v10_cap_dx { "--pas-v10-cap" } else { "--pas-v10-cap-dw (doar cap-dW; cap-dX ramane pe mm_tc_v7)" },
+            v10::V10_TN.name, v10::V10_TN.registers,
+            if v10_cap_dx { format!(" si {} ({} registre)", v10::V10N_NN.name, v10::V10N_NN.registers) } else { String::new() }
+        ));
+        Some(m)
+    } else {
+        None
+    };
+    journal.push(Event::Value { what: KT_513_V10_CAP, value: u32::from(cap_maps.is_some()) });
     // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8): the eight programs of the 8-bit step (the os-542 / os-543 binaries;
     // with `--pas-q8-v2` `q8_cols_t_v2` at the `cols_t` address), SHA-256 first, each with the tail page; only over P3p.
     let q8_maps: Option<[Mapping; 8]> = if q8_on {
@@ -13932,6 +13972,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // before reading them), sized by `v10_step::plan` on step 1's list (the same shapes every step), mapped before the
     // step so it is in the submissions' map list. Checked against the largest free piece first (the reserve kept).
     // P6-302: with `--pas-q8-v10` the head's copies are sized in the 8-bit block below (`q8_train::plan_v10_head`).
+    // P6-308: the `dlogits` copy of the head (`v10_head::plan` on the same list, after the v10 copies), sized here.
+    let mut cap_f16_bytes = 0u64;
     let v10_f16: Option<Mapping> = if v10_on && v10_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
@@ -13953,11 +13995,48 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if v.copies.len() > v10_most {
             return Err(bad("antrenare-513: v10 are mai multe copii f16 decat marginea zonei"));
         }
+        if cap_maps.is_some() {
+            // P6-308: on #513 the head's shapes fit the F4a programs (Cyber-GPU's count); the small SIMULARE model (E 64)
+            // does not (`mm_tc_v10_tn` wants 128-wide tiles): there the head stays on P3p, said in the report; on the
+            // board a refusal stops the row before anything is sent.
+            match nvidia_ga104::v10_head::plan(&ml, &v, (probe_base + v.f16_bytes).next_multiple_of(1 << 20), v10_cap_dx) {
+                Ok(h) => cap_f16_bytes = h.f16_bytes.max(1).next_multiple_of(PAGE),
+                Err(e) if !board => lines.push(format!(
+                    "{}: kronos --gpu: {}: capul inapoi pe v10: refuzat pe modelul mic ({}); capul ramane pe programele P3p (pe #513 formele capului incap, socoteala Cyber-GPU)",
+                    p, tag, e
+                )),
+                Err(e) => {
+                    lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: capul inapoi pe v10 refuzat de v10_head::plan ({}); nimic trimis", p, tag, e));
+                    return Err(e);
+                }
+            }
+        }
         let m = map_vram(st, bytes)?;
         journal.push(Event::Value { what: KT_513_V10_MIB, value: (v.f16_bytes >> 20) as u32 });
         lines.push(format!(
             "{}: kronos --gpu: {}: v10 pe lista pasului 1: {} _nt pe mm_tc_v10*, {} ln_fwd -> ln_fwd_h16, {} f16_copy la inceputul pasului, {} _nt raman pe v9; copiile f16 {} MiB in VRAM (VRAM liber inainte {} MiB) (Cyber-GPU, #513 lot 6: 13 / 13 / 13, 0, 123 MiB)",
             p, tag, v.mms.len(), v.lns.len(), v.copies.len(), v.left, v.f16_bytes >> 20, free >> 20
+        ));
+        Some(m)
+    } else {
+        None
+    };
+    // P6-308: the head's `dlogits` copy (32 / 96 MiB at lot 2 / 6 on #513), mapped before the step (in the submissions'
+    // map list), after the v10 copies; checked against the largest free piece first (the reserve kept).
+    let cap_f16: Option<Mapping> = if cap_f16_bytes > 0 && v10_f16.is_some() {
+        let (free, largest) = st.mem.vram_free();
+        if cap_f16_bytes + ARENA_RESERVE > largest {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: NU A RULAT: copia f16 a lui dlogits ({} MiB) + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                p, tag, cap_f16_bytes >> 20, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+            ));
+            return Err(GpuError::OutOfMemory { requested: cap_f16_bytes });
+        }
+        let m = map_vram(st, cap_f16_bytes)?;
+        journal.push(Event::Value { what: KT_513_V10_CAP_MIB, value: (cap_f16_bytes >> 20) as u32 });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: capul inapoi pe v10: copia f16 a lui dlogits {} MiB in VRAM (VRAM liber inainte {} MiB) (Cyber-GPU, #513: 32 MiB la lot 2, 96 MiB la lot 6)",
+            p, tag, cap_f16_bytes >> 20, free >> 20
         ));
         Some(m)
     } else {
@@ -14274,6 +14353,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let filled_nt: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-293: the first step's v10 counts (v10, v10n, ln_fwd_h16, f16_copy, left on v9).
     let v10_counts: core::cell::Cell<Option<[u32; 5]>> = core::cell::Cell::new(None);
+    // P6-308: the first step's head counts (cap-dW on v10, cap-dX on v10, the dlogits copy, QMDs sent).
+    let cap_counts: core::cell::Cell<Option<[u32; 4]>> = core::cell::Cell::new(None);
     // P6-301: the first step's 8-bit counts (products, weight copies, roundings, ln_fwd_q8, left, QMDs sent).
     let q8_counts: core::cell::Cell<Option<[u32; 6]>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
@@ -14305,6 +14386,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let (mut tc, mut picks, mut mprof) = (None, None, None);
         // P6-295 (PREDARE Cyber-GPU fb0432b, note C-157_OS538_profil-v10): step 1's v10 kinds, for the profile names.
         let mut v10_kinds: Option<Vec<nvidia_ga104::v10_step::V10Kind>> = None;
+        // P6-308: step 1's head kinds (`StepProfile::with_v10_head`).
+        let mut cap_kinds: Option<Vec<nvidia_ga104::v10_head::HeadKind>> = None;
         // P6-301: step 1's 8-bit kinds, for the profile names (`StepProfile::with_q8`).
         let mut q8_kinds: Option<Vec<nvidia_ga104::q8_train::Q8Kind>> = None;
         let (zb, qmds, list) = match tc_map {
@@ -14457,6 +14540,27 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     let n = |want: vs::V10Kind| kinds.iter().filter(|x| **x == want).count() as u32;
                                     v10_counts.set(Some([n(vs::V10Kind::V10 { narrow: false }), n(vs::V10Kind::V10 { narrow: true }), n(vs::V10Kind::LnH16), n(vs::V10Kind::Copy), (v.left + off_v9) as u32]));
                                 }
+                                // P6-308 (`--pas-v10-cap`, note C-168_V10_F4c_cap): the head's backward on the F4a
+                                // programs, on the same zone after v10 (the list's launch i is q2[n_in + copies + i]).
+                                let q2 = match (&cap_maps, &cap_f16) {
+                                    (Some(cm), Some(cf)) => {
+                                        use nvidia_ga104::v10_head as vh;
+                                        let h = vh::plan(&ml, &v, cf.va, v10_cap_dx)?;
+                                        if h.f16_bytes > cf.size {
+                                            return Err(bad("antrenare-513: copia f16 a lui dlogits nu incape in zona ei"));
+                                        }
+                                        let first = n_in + v.copies.len();
+                                        let hp = vh::HeadPrograms { v10_tn: cm[0].va, v10n_nn: cm[1].va, f16_copy: m[3].va };
+                                        let (q3, hk) = vh::finish(&mut zb, ctl.va, &ml, &q2, first, &pk, &h, hp)?;
+                                        if k == 0 {
+                                            let n = |want: vh::HeadKind| hk.iter().filter(|x| **x == want).count() as u32;
+                                            cap_counts.set(Some([n(vh::HeadKind::Dw), n(vh::HeadKind::Dx), n(vh::HeadKind::Copy), q3.len() as u32]));
+                                            cap_kinds = Some(hk);
+                                        }
+                                        q3
+                                    }
+                                    _ => q2,
+                                };
                                 (zb, q2)
                             }
                             _ => (zb, qmds),
@@ -14515,6 +14619,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     if let Some(kinds) = v10_kinds.as_ref() {
                         if let Some(pr) = mprof.take() {
                             mprof = Some(pr.with_v10(kinds)?);
+                        }
+                    }
+                    // P6-308: with `--pas-v10-cap` the copy of `dlogits` gets its name (`inapoi:cap-dY-f16`, stage `f16`)
+                    // and cap-dW / cap-dX their v10 programs.
+                    if let Some(kinds) = cap_kinds.as_ref() {
+                        if let Some(pr) = mprof.take() {
+                            mprof = Some(pr.with_v10_head(kinds)?);
                         }
                     }
                     // P6-301: with `--pas-q8` the names follow `q8_train::finish` (stage `q8`: the weight copies and the
@@ -14626,6 +14737,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let parts: Vec<&[u64]> = qmds.chunks(split).collect();
                 if parts.len() > recs[slot].len() {
                     return Err(bad("antrenare-513: mai multe parti decat zone de inregistrari"));
+                }
+                // P6-307 (os-547): the commands of one whole step must fit in the pushbuffer area (all its parts are
+                // in flight at once); said once, with the numbers, and refused before anything is sent if they do not.
+                if k == 0 {
+                    let need: u64 = parts.iter().map(|q| 4 * transfer::sequence_words_fresh(q.len()) as u64).sum();
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: comenzile unui pas: {} octeti ({} lansari in {} parti) din zona de comenzi de {} KiB (P6-307); cu pasul urmator pregatit: {} octeti{}",
+                        p, tag, need, qmds.len(), parts.len(), l.push.size >> 10, 2 * need,
+                        if 2 * need <= l.push.size { "" } else { " (al doilea pas asteapta locul)" }
+                    ));
+                    journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
+                    if need > l.push.size {
+                        return Err(bad("antrenare-513: comenzile unui pas nu incap in zona de comenzi (P6-307)"));
+                    }
                 }
                 while ahead.len() < parts.len() {
                     let j = ahead.len();
@@ -14935,6 +15060,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 p, tag, w, n, ln, cp, left
             ));
         }
+    }
+    if let Some([dw, dx, cp, all]) = cap_counts.get() {
+        journal.push(Event::Value { what: KT_513_V10_CAP_DW, value: dw });
+        journal.push(Event::Value { what: KT_513_V10_CAP_DX, value: dx });
+        journal.push(Event::Value { what: KT_513_V10_CAP_COPY, value: cp });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: capul inapoi pe v10 ({}, nota Cyber-GPU C-168_V10_F4c_cap) pe pas: {} lansari pe mm_tc_v10_tn, {} pe mm_tc_v10n_nn_t2, {} f16_copy pe dlogits; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 1, {}, 1; 425 -> 426); Cyber-GPU (scris inainte): aceleasi pierderi si norme ca martorul --pas-v10, copia dY 0,6-0,8 ms, cap-dW 780-950 la mie din 3 118 us, net -1,5...+0,5 ms pe pas (incredere 25 %; peste -0,3 ms: copia e prea scumpa)",
+            p, tag, if v10_cap_dx { "--pas-v10-cap" } else { "--pas-v10-cap-dw" }, dw, dx, cp, all, if v10_cap_dx { 1 } else { 0 }
+        ));
     }
     if let (Some(nt), true) = (filled_nt.get(), nt_filled_on) {
         journal.push(Event::Value { what: KT_513_NT_FILLED_N, value: nt });

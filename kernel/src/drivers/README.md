@@ -266,6 +266,16 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `f16_copy` după copiile lotului), apoi `q8_train::finish` pe lista lui, cu `n_in + 1`. Profilul: `with_v10` apoi
     `with_q8`. Testat: `kronos-gpu-antrenare-513-q8-v10` (SIMULARE).
 
+    **P6-307 (os-547): zona de comenzi 128 KiB.** `gpu_i10::PUSH_BYTES` = 128 KiB (era 32 KiB): pasul pe 8 biți are
+    39 728 B de comenzi (827 lansări) și toate părțile unui pas stau în zonă deodată; generarea își socotește lotul tot pe
+    32 KiB (`PUSH_BYTES_TOKENS`). La pasul 1 al #513 (două locuri) rândul `comenzile unui pas: … din zona de comenzi de …`.
+
+    **P6-308 (C-168 v10 F4c-a, nota Cyber-GPU `C-168_V10_F4c_cap.md`, `4f6aba9`): capul legat înapoi pe f16.** Cu
+    `… --pas-v10 --pas-v10-cap` (sau `--pas-v10-cap-dw`; `gpu_tur::TRAIN_513_V10_CAP_IN_CYCLE`; în build-ul de test
+    `gpu pas-dw-sim nt-plin-v10-cap`): `mm_tc_v10_tn` / `mm_tc_v10n_nn_t2`, copia f16 a lui `dlogits`, `v10_head::plan`
+    + `finish` după `v10_step::finish`, profilul `with_v10_head`. Testat: `kronos-gpu-antrenare-513-v10-cap` (SIMULARE;
+    pe modelul mic capul nu încape în v10 și rămâne pe P3p).
+
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în
     build-ul de test `gpu mm-tc-sim f16`): imediat înaintea probei `mm_tc`, `gpu_i14::mm_tc_v10_probe` verifică SHA-256 al lui

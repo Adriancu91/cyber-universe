@@ -886,6 +886,16 @@ pub static TRAIN_513_Q8_V2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// with `n_in + 1`. `--pas-q8-v10` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v10` (test build). Off by default.
 pub static TRAIN_513_Q8_V10_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-308 (C-168 v10 F4c-a, cyber-gpu `4f6aba9`, note `C-168_V10_F4c_cap.md`): with [`TRAIN_513_V10_IN_CYCLE`], the tied
+/// head's backward on the F4a programs too: `inapoi:cap-dW` on `mm_tc_v10_tn`, `inapoi:cap-dX` on `mm_tc_v10n_nn_t2`
+/// (not with [`TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE`]), one `f16_copy` of `dlogits` right after xent (`v10_head::{plan,
+/// finish}` after `v10_step::finish`). `--pas-v10-cap` / `--pas-v10-cap-dw` (cycle) and `gpu pas-dw-sim nt-plin-v10-cap`
+/// / `nt-plin-v10-cap-dw` (test build). Off by default.
+pub static TRAIN_513_V10_CAP_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-308: with [`TRAIN_513_V10_CAP_IN_CYCLE`], only cap-dW moves (`dx = false`: cap-dX stays on `mm_tc_v7`).
+pub static TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's
