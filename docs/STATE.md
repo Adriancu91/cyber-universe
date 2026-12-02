@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 03:11–04:52 RO (01:11–02:52 UTC) — sesiune programată, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 03:13. Clona OS avea un `main` local vechi, divergent (redenumit local `vechi-main-local`, nepublicat); lucrul pe `origin/main` (`82fc89f`).
+  - **CI run 46782055129 (nr. 551, `82fc89f`) VERDE** — 35 de părți, ~1 h 56 min (≈1 h în coadă) → **Release `os-551` publicat (13 fișiere)**, anunțat `GATA DE TEST: os-551` în hub cu rândurile propuse mai jos (sesiunea 01:41).
+  - Nicio PREDARE nouă Cyber-GPU de legat, nicio comandă nouă `stare: nou`; rezultatul os-551 încă nu e în hub. Cod neschimbat în sesiunea asta.
+  - **Pentru sesiunea următoare:** (1) rezultatul os-551 (rândul nou `comenzile unui pas: ~39 700 octeti`, apoi `--pas-q8` Q1–Q4). (2) PREDAREA Cyber-GPU următoare (lucrează la `xent_h16`). (3) U3 a–c după nota Cyber-GPU.
 - 2026-12-02 01:41–~02:55 RO (1 dec 23:41 – 2 dec 00:55 UTC) — sesiune programată, fără Adrian, lucrul continuu (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:43. Clona OS pe HEAD detașat → `main` (`8500702`). `env-check --install` OK.
   - **Rezultat os-547 (hub, `rezultate/2026-12-01-workstation-os547-pas-q8/`): `--pas-q8` NU a rulat** — „antrenare-513: bufferul de comenzi nu are loc pentru o parte a pasului” la lot 2 și lot 6; martorul `--pas-v10` 108,12 ms (normal). Socoteala Cyber-GPU: pasul pe 8 biți = 827 lansări = 39 728 B de comenzi, ~79 KiB cu pasul următor; zona OS-ului avea 32 KiB (`PUSH_BYTES`, P6-95). Greșeala e la noi (zona), nu în calcul.
   - **P6-307:** zona de comenzi 128 KiB (generarea simbolurilor își socotește lotul tot pe 32 KiB, `PUSH_BYTES_TOKENS`); rândul nou la pasul 1 (două locuri) `comenzile unui pas: N octeti (L lansari in P parti) din zona de comenzi de 128 KiB (P6-307); cu pasul urmator pregatit: 2N octeti` + `kt antrenare-513 octeti de comenzi pe pas (P6-307)`; un pas care nu încape se oprește clar înainte de orice trimitere. Teste: `boot`, `kronos-gpu`, `kronos-gpu-antrenare-513-doua-locuri` TREC.
