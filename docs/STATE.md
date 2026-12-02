@@ -3,6 +3,9 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 01:41–01:45 RO (23:41–23:45 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:41 (hub `bc19d45`). Lucrul pe `origin/main` (`c16fd4f`, ramura locală `lucru-0141`).
+  - CI 555–558 verzi. Niciun rezultat nou al plăcii după `ciclu-auto-20261202-2319` (tot os-556); os-557 / os-558 încă netestate. Nicio PREDARE nouă Cyber-GPU (starea Cyber-GPU tot 23:30), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) Rezultatele os-557 (`--pas-v10-cap-r`) și os-558 (`--pas-q8-cap`). (2) PREDĂRI noi Cyber-GPU (S2c) → un Release.
 - 2026-12-03 01:11–01:16 RO (23:11–23:16 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:13 (hub `e3f665d`). Lucrul pe `origin/main` (`dd90aee`, ramura locală `lucru-0113`; `main` local vechi, divergent, neatins).
   - CI 556–558 verzi. Niciun rezultat nou al plăcii după `ciclu-auto-20261202-2319` (tot os-556); os-557 / os-558 încă netestate. Nicio PREDARE nouă Cyber-GPU (starea Cyber-GPU tot 23:30, S2c în lucru), nicio comandă nouă `stare: nou`. Cod neschimbat.
   - **Pentru sesiunea următoare:** (1) Rezultatele os-557 (`--pas-v10-cap-r`) și os-558 (`--pas-q8-cap`). (2) PREDĂRI noi Cyber-GPU (S2c) → un Release.
