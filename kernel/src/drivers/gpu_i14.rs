@@ -12683,6 +12683,20 @@ const KT_513_V10_STEP_LAUNCHES: &str = "kt antrenare-513 v10 lansari pe pas dupa
 // P6-301 (C-169 S4d, note C-169_S4d_pas-q8): the 8-bit step, and what the first step's finish built.
 const KT_513_Q8: &str = "kt antrenare-513 pasul pe 8 biti in pas (1/0)";
 const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
+
+/// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every rounding launched on `q8_cols_t` is in
+/// fact `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the
+/// profile would print `q8_cols_t`. Renames only those roundings; every other kind (and the count) stays the same.
+pub(crate) fn q8_label_v2(kinds: Vec<nvidia_ga104::q8_train::Q8Kind>) -> Vec<nvidia_ga104::q8_train::Q8Kind> {
+    use nvidia_ga104::q8_train::Q8Kind as K;
+    kinds
+        .into_iter()
+        .map(|k| match k {
+            K::Round { prog: "q8_cols_t" } => K::Round { prog: "q8_cols_t_v2" },
+            other => other,
+        })
+        .collect()
+}
 // P6-302 (C-169 S4e, note C-169_S4e_pas-q8-v10): the head on `mm_tc_v10_nt` over the 8-bit step, and its f16 copies.
 const KT_513_Q8_V10: &str = "kt antrenare-513 q8 capul pe v10 in pas (1/0)";
 const KT_513_Q8_V10_MIB: &str = "kt antrenare-513 q8 capul pe v10 copii f16 MiB";
@@ -14720,7 +14734,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         q.left as u32,
                                         q2.len() as u32,
                                     ]));
-                                    q8_kinds = Some(kinds);
+                                    // P6-311 (note C-157_OS553 §mic): with `-v2` the profile names the program
+                                    // `q8_cols_t_v2` (the library keeps the v1 name, it is the address key).
+                                    q8_kinds = Some(if q8_v2_on { q8_label_v2(kinds) } else { kinds });
                                 }
                                 (zb, q2)
                             }
