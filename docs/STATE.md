@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 14:40–14:48 RO (12:40–12:48 UTC) — trecere scurtă, sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 14:41 (hub `46b3ded`). Lucrul pe `origin/main` (`f27b8a8`, HEAD detașat).
+  - **CI `46874824205` (nr. 554, `f048bc2`, P6-312) rulează:** 18 părți verzi, 17 încă în lucru, nicio parte roșie → `GATA DE TEST: os-554` la verde (rândul din sesiunea 13:41, mai jos). Nu împing commit-uri care pornesc CI.
+  - Nicio PREDARE nouă Cyber-GPU (ultima `818d500`, legată în P6-312), nicio comandă nouă `stare: nou`, niciun commit nou în hub de la alte proiecte după 14:18. Cod neschimbat.
+  - **Pentru sesiunea următoare:** aceleași trei puncte de mai jos (CI 554 → os-554; F4c / F4d / F4e implicite la PREDAREA Cyber-GPU; Q3 = DIFERA la Kronos).
 - 2026-12-02 14:11–14:20 RO (12:11–12:20 UTC) — trecere scurtă, sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 14:12. Clona veche `/home/claude/cyber-universe`: `main` local divergent redenumit local `vechi-local-main` (nepublicat), lucrul pe `origin/main` (`896ee77`).
   - **CI `46874824205` (nr. 554, `f048bc2`, P6-312) încă în coadă** (pornit 11:48 UTC) → `GATA DE TEST: os-554` abia la verde; nu împing commit-uri care pornesc CI.
   - Confirmarea centrului citită (hub `3a7a011`, umplutura 12:59, `gpu-jurnal-369…371`): tot f16 (`--pas-v10-cap --pas-v10-cap-x16 --pas-v10-cap-o16`) **105,22 ms = 29 197 simb/s** și 105,60 ms; `--pas-q8 --pas-q8-v2` **84,07 ms = 36 541 simb/s**; aceleași pierderi. Placa e în PAUZĂ (Adrian printează).
