@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 22:41–23:28 RO (20:41–21:28 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 22:41 (hub `38f4f49`) → `liber` 23:28 (hub `4ffda11`). Lucrul pe `origin/main` (`79b8131`).
+  - **CI `46954993751` (nr. 558, `a4b8738`, P6-316) VERDE** (35/35) → **Release `os-558` publicat 21:20 UTC** (13 fișiere). Anunțat în hub `GATA DE TEST: os-558` (`--pas-q8-v10` implicit, `--pas-q8-cap` F4q; rândurile martor / `--pas-q8-cap` / martor din sesiunea 20:11).
+  - Rezultatele noi din hub (`ciclu-auto-20261202-2029 / 2044 / 2059`) = confirmările os-556 ale centrului (v10 implicit 105 302 µs, q8 84 147 µs, martorul `--pas-v10-fara-cap` 108 451 µs), deja notate. Nicio PREDARE nouă Cyber-GPU de legat, nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) Rezultatele os-557 (`--pas-v10-cap-r`) și os-558 (`--pas-q8-cap`: aștept aceleași pierderi 1,0191 … 1,9514, ~81,2 ms pe pas). (2) PREDĂRI noi Cyber-GPU → un Release.
 - 2026-12-02 22:11–22:20 RO (20:11–20:20 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 22:13. Lucrul pe `origin/main` (`09021f6`).
   - **CI `46954993751` (nr. 558, `a4b8738`, P6-316) încă rulează** (la 22:15: 1 parte verde, 20 în lucru, 14 în coadă, nicio parte roșie) → `GATA DE TEST: os-558` la verde (~23:10 RO). Nu împing în `main` nimic care pornește CI.
   - PREDARE nouă Cyber-GPU `C-172` (verdictul Q3 pentru `--pas-q8` = ACELEAȘI NUMERE): **fără cod de legat, nou pentru placă: nimic**; `--pas-q8` NU devine implicit (decid centrul / Adrian). Centrul: os-556 implicite OK (v10 105,30 ms, q8 84,15 ms). Nicio comandă nouă `stare: nou`. Cod neschimbat.
