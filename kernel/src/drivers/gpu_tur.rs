@@ -906,6 +906,11 @@ pub static TRAIN_513_V10_X16_IN_CYCLE: core::sync::atomic::AtomicBool = core::sy
 /// (`v10_xent_o16::finish` after `v10_xent16::finish`). `--pas-v10-cap-o16` (cycle) / `gpu pas-dw-sim nt-plin-v10-cap-o16`.
 pub static TRAIN_513_V10_O16_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-315 (C-168 v10 F4f, cyber-gpu `d53c018`, note `C-168_V10_F4f_xent-r.md`): with [`TRAIN_513_V10_O16_IN_CYCLE`],
+/// `eroarea` on `xent_r` (each row of logits read once, kept in registers; same bits as `xent_o16`)
+/// (`v10_xent_r::finish` after `v10_xent_o16::finish`). `--pas-v10-cap-r` (cycle) / `gpu pas-dw-sim nt-plin-v10-cap-x16-o16-r-opt`.
+pub static TRAIN_513_V10_XR_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-309 (C-168 v10 F3d, cyber-gpu `52f81ea`, note `C-168_V10_F3d_opt-h16.md`): with [`TRAIN_513_V10_IN_CYCLE`],
 /// `opt:pas` on `opt_step_h16` (it writes the f16 copies of the weights) and the 13 weight `f16_copy` sent once, before
 /// step 1 (`v10_opt::{plan, finish}` last). `--pas-v10-opt` (cycle) / `gpu pas-dw-sim nt-plin-v10-opt`.
