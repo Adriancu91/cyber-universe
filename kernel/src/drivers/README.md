@@ -288,6 +288,11 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     --pas-v10-cap-o16` (`TRAIN_513_V10_O16_IN_CYCLE`): `eroarea` pe `xent_o16` — scrie doar copia f16 a lui dY, dY f32
     (192 MiB la lot 6) nu mai e scris și rămâne alocat (`v10_xent_o16::finish` după `v10_xent16::finish`, lista neschimbată);
     profilul `with_v10_xent_o16`. Testat în același scenariu (`gpu pas-dw-sim nt-plin-v10-cap-x16-o16-opt`).
+    **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
+    (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
+    --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește
+    `--pas-q8-v2`. Martorii vechi: `--pas-v10-fara-cap` (doar imediat după `--pas-v10`) și `--pas-q8-v1` (doar imediat după
+    `--pas-q8`). Textul I9 poartă opțiunile scrise, deci pasul și raportul sunt cele de mai sus. Testat: `ghpush`.
 
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în

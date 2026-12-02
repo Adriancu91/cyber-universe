@@ -33,7 +33,7 @@ def die(msg):
 
 def top_fn(lines, name):
     """The top-level function `name` (from its `fn` line to the first `}` in column 0)."""
-    pat = re.compile(r"^(pub )?fn " + re.escape(name) + r"\(")
+    pat = re.compile(r"^(pub )?fn " + re.escape(name) + r"[(<]")
     for i, l in enumerate(lines):
         if pat.match(l):
             for j in range(i, len(lines)):
@@ -66,6 +66,7 @@ def build_source():
         "fn i9_ok(x: &str) -> bool { [%s].contains(&x) }" % ", ".join('"%s"' % n for n in names),
         top_fn(lines, "board_command"),
         top_fn(lines, "board_command_form"),
+        top_fn(lines, "expand_defaults"),
         top_fn(lines, "board_refusal_hint"),
         MAIN,
     ]

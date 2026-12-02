@@ -2008,7 +2008,7 @@ fn gpu(args: &[&str]) {
                 _ => out!("folosire: gpu pas-dw-sim v9|lat|plin|nt-plin|nt-plin-v10|nt-plin-v10-cap|nt-plin-v10-cap-dw|nt-plin-v10-cap-x16|nt-plin-v10-opt|nt-plin-v10-cap-x16-opt|nt-plin-v10-cap-x16-o16-opt|nt-plin-q8|nt-plin-q8-v2|nt-plin-q8-v10|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
-            out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat / --pas-v9-plin / --pas-v9-nt-plin [--pas-v10 [--pas-v10-cap [--pas-v10-cap-x16 [--pas-v10-cap-o16]] | --pas-v10-cap-dw] [--pas-v10-opt] | --pas-q8 [--pas-q8-v2] [--pas-q8-v10]])\n");
+            out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat / --pas-v9-plin / --pas-v9-nt-plin [--pas-v10 [--pas-v10-cap [--pas-v10-cap-x16 [--pas-v10-cap-o16]] | --pas-v10-cap-dw | --pas-v10-fara-cap] [--pas-v10-opt] | --pas-q8 [--pas-q8-v2 | --pas-q8-v1] [--pas-q8-v10]]; capul f16 si -v2 implicite, P6-313)\n");
         }
         Some("pas-100k-sim") => {
             // P6-278 (cyber-gpu note C-168_P3k): test build only, with `pas-rezidual-inainte-sim on`: the whole fast mixed
