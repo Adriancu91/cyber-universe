@@ -3,6 +3,9 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 15:49–~15:55 RO (13:49 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 15:49 (hub `d73ace3`). Lucrul pe `origin/main` (`865faa8`).
+  - Rezultatul os-554 încă nu e în hub (ultimele jurnale `gpu-jurnal-369…371` = rândurile os-553 deja citite). Nicio PREDARE nouă Cyber-GPU (starea 13:16: „nou pentru placă: nimic”; Cyber-GPU lucrează la F4c/F4d/F4e), nicio comandă nouă `stare: nou`. Toate punctele 5–10 din C-158 sunt făcute; în TASKS nu e nicio sarcină liberă fără Adrian. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) rezultatul os-554 (eticheta `q8_cols_t_v2`, ~84,3 ms pe pas). (2) PREDAREA Cyber-GPU despre F4c / F4d / F4e implicite → un Release. (3) Q3 = DIFERA (C-172 la Kronos).
 - 2026-12-02 15:11–15:40 RO (13:11–13:40 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 15:12 (hub `5f0b448`). Lucrul pe `origin/main` (`0fefd34`); `main` local vechi redenumit `old-local-main` (nepublicat).
   - **CI `46874824205` (nr. 554, `f048bc2`, P6-312) VERDE** (35/35 părți, 13:21 UTC) → **Release `os-554` publicat** 13:22 UTC (stick-ul complet, `SHA256SUMS`, `VERSIUNE`).
   - Anunțat în hub: `GATA DE TEST: os-554` — profilul cu `--pas-q8-v2` numește `q8_cols_t_v2`; rândul: `test-placa … --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-v2 --date-reale --lot-513 6`; aștept ~84,3 ms pe pas, `q8_cols_t_v2` ~9,9 ms, niciun `q8_cols_t` în profil, aceleași pierderi ca os-553.
