@@ -293,6 +293,11 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `xent_r` — rândul de logit-uri citit o singură dată, ținut în registre (199), aceiași biți ca `xent_o16`
     (`v10_xent_r::finish` după `v10_xent_o16::finish`, lista neschimbată); profilul `with_v10_xent_r`. Testat în același
     scenariu (`gpu pas-dw-sim nt-plin-v10-cap-x16-o16-r-opt`).
+    **P6-316 (C-169 F4q, notele Cyber-GPU `C-157_OS554.md` / `C-169_F4q_pas-q8-cap-f16.md`, `cafb234` / `f4a9de2`):**
+    `--pas-q8 [--pas-q8-v2]` primește implicit `--pas-q8-v10` (martorul vechi: `--pas-q8 --pas-q8-v2 --pas-q8-fara-v10`);
+    `--pas-q8-cap` (doar după `--pas-q8-v10`; `TRAIN_513_Q8_CAP_IN_CYCLE`) pune peste pasul pe 8 biți capul f16 al căii f16
+    (`v10_head` + `v10_xent16` + `v10_xent_o16` după `v10_step::finish`, apoi `q8_train::finish_cols_t_v2`); copia f16 a lui
+    dY după zona pe 8 biți (+96 MiB la lot 6). Testat în scenariul `kronos-gpu-antrenare-513-q8-v10` (`gpu pas-dw-sim nt-plin-q8-v10-cap`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește
