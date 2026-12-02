@@ -284,6 +284,10 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     dY), copia capului iese din pas (`v10_xent16::finish` după `v10_head::finish`); profilul `with_v10_xent16`. Testat:
     `kronos-gpu-antrenare-513-v10-opt` (SIMULARE, `gpu pas-dw-sim nt-plin-v10-cap-x16-opt`; pe modelul mic capul rămâne pe
     P3p, deci acolo rulează doar F3d).
+    **P6-310 (C-168 v10 F4e, nota Cyber-GPU `C-168_V10_F4e_xent-o16.md`, `91ae844`):** `… --pas-v10-cap-x16
+    --pas-v10-cap-o16` (`TRAIN_513_V10_O16_IN_CYCLE`): `eroarea` pe `xent_o16` — scrie doar copia f16 a lui dY, dY f32
+    (192 MiB la lot 6) nu mai e scris și rămâne alocat (`v10_xent_o16::finish` după `v10_xent16::finish`, lista neschimbată);
+    profilul `with_v10_xent_o16`. Testat în același scenariu (`gpu pas-dw-sim nt-plin-v10-cap-x16-o16-opt`).
 
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în

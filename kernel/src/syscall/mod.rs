@@ -294,11 +294,20 @@ fn kronos_out(step: crate::drivers::gpu_tur::KronosStep, buf: u64, buf_len: u64)
                 Err(why) => alloc::format!("eroare {}\n", why.replace('\n', " ")),
             };
             // The chain already wrote its lines to the log (`gpu_i6::finish`).
+            // P6-311 (os-551): a line that does not fit is counted and the count said on the last line (room kept
+            // for it), so a cut report says so instead of silently losing its verdicts.
+            let room = (buf_len as usize).saturating_sub(96);
+            let mut dropped = 0usize;
             for l in &lines {
-                if out.len() + l.len() + 1 <= buf_len as usize {
+                if out.len() + l.len() + 1 <= room {
                     out.push_str(l);
                     out.push('\n');
+                } else {
+                    dropped += 1;
                 }
+            }
+            if dropped > 0 {
+                out.push_str(&alloc::format!("kronos --gpu: raspunsul lantului taiat: {} randuri nu au incaput\n", dropped));
             }
             out
         }

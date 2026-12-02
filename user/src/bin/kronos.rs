@@ -799,7 +799,9 @@ fn on_gpu(o: &Opts, m: &mut Model, path: &str, n: usize, sim: bool, tok: Option<
     if os_check {
         println!("kronos: --gpu: verificarea dupa placa: fiecare pozitie judecata in nucleu fata de motorul rapid al acestui program ({})", m.tune.describe());
     }
-    let mut buf = alloc::vec![0u8; 64 * 1024];
+    // P6-311 (os-551): 64 KiB no longer held the whole chain text of a long `--antrenare-513` row (lines that did not
+    // fit were dropped by the kernel: the verdicts at the end — S141 / Q3, the bench — never reached the report).
+    let mut buf = alloc::vec![0u8; 1024 * 1024];
     let t0 = now_ms();
     let mut got = cyber_user::gpu_kronos(&req, &mut buf);
     // P6-99 (C-148 point 2): the check after the board: the kernel asks for this engine's logits, one position at a time
