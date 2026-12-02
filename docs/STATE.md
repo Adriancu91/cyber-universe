@@ -3,6 +3,11 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 14:11–14:20 RO (12:11–12:20 UTC) — trecere scurtă, sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 14:12. Clona veche `/home/claude/cyber-universe`: `main` local divergent redenumit local `vechi-local-main` (nepublicat), lucrul pe `origin/main` (`896ee77`).
+  - **CI `46874824205` (nr. 554, `f048bc2`, P6-312) încă în coadă** (pornit 11:48 UTC) → `GATA DE TEST: os-554` abia la verde; nu împing commit-uri care pornesc CI.
+  - Confirmarea centrului citită (hub `3a7a011`, umplutura 12:59, `gpu-jurnal-369…371`): tot f16 (`--pas-v10-cap --pas-v10-cap-x16 --pas-v10-cap-o16`) **105,22 ms = 29 197 simb/s** și 105,60 ms; `--pas-q8 --pas-q8-v2` **84,07 ms = 36 541 simb/s**; aceleași pierderi. Placa e în PAUZĂ (Adrian printează).
+  - Nicio PREDARE nouă Cyber-GPU (ultima `818d500`, legată în P6-312), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) CI 554 verde → `GATA DE TEST: os-554` cu rândul din sesiunea 13:41 (mai jos); la roșu: reparare întâi (la roșu de mediu: commit nou, NU re-rulare). (2) F4c / F4d / F4e implicite? — așteaptă PREDAREA Cyber-GPU. (3) Q3 = DIFERA (C-172 la Kronos).
 - 2026-12-02 13:41–14:20 RO (11:41–12:20 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 13:43. Lucrat în clona nouă `/home/claude/cu` (clona veche `/home/claude/cyber-universe` are tot `main` local divergent — lăsat neatins).
   - **PREDARE Cyber-GPU nouă citită: `818d500`** (nota `C-157_OS553_q8-v2-f3d.md`, sesiunea Cyber-GPU 337): `-v2` câștigă −2,69 ms (84,32 ms = 36 433 simb/s, record), aceleași numere; **`--pas-q8-v2` poate însoți mereu `--pas-q8`**; **`--pas-v10-opt` (F3d) NU devine implicit** (+0,21 ms); `--pas-q8` rămâne record-candidat (verdictul Q3); fără cod de legat; „mic: eticheta `q8_cols_t_v2` în profil”.
   - **P6-312 făcut** (`f048bc2`): cu `--pas-q8-v2` profilul pasului numește programul `q8_cols_t_v2` (înainte scria `q8_cols_t`). Doar textul profilului; nimic nou pentru placă, dependența rămâne `91ae844`. Teste: `ghpush` (123, auto-testul etichetei), `boot` TREC; build-ul stick-ului se construiește.
