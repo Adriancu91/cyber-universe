@@ -110,6 +110,7 @@ kronos-gpu-antrenare-513-treapta 1112
 kronos-gpu-antrenare-513-treapta-lansare 702
 kronos-gpu-antrenare-513-v10 1571
 kronos-gpu-antrenare-513-v10-cap 1600
+kronos-gpu-antrenare-513-v10-opt 1650
 kronos-gpu-antrenare-513-v5 601
 kronos-gpu-antrenare-513-v6 610
 kronos-gpu-antrenare-513-v7 753

@@ -276,6 +276,15 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     + `finish` după `v10_step::finish`, profilul `with_v10_head`. Testat: `kronos-gpu-antrenare-513-v10-cap` (SIMULARE;
     pe modelul mic capul nu încape în v10 și rămâne pe P3p).
 
+    **P6-309 (C-168 v10 F3d + F4d, notele Cyber-GPU `C-168_V10_F3d_opt-h16.md` / `C-168_V10_F4d_xent-h16.md`, `52f81ea`).**
+    `… --pas-v10 … --pas-v10-opt` (`gpu_tur::TRAIN_513_V10_OPT_IN_CYCLE`): `opt:pas` pe `opt_step_h16` (scrie și copiile f16
+    ale greutăților; `v10_opt::plan` + `finish` ultimul pe zonă, tabelul de 208 B adăugat la zonă), cele 13 `f16_copy` ale
+    greutăților trimise o singură dată, înaintea pasului 1, ca trimitere proprie (`ctx.rec`); profilul `with_v10_opt`.
+    `… --pas-v10-cap --pas-v10-cap-x16` (`TRAIN_513_V10_X16_IN_CYCLE`): `eroarea` pe `xent_h16` (scrie ea copia f16 a lui
+    dY), copia capului iese din pas (`v10_xent16::finish` după `v10_head::finish`); profilul `with_v10_xent16`. Testat:
+    `kronos-gpu-antrenare-513-v10-opt` (SIMULARE, `gpu pas-dw-sim nt-plin-v10-cap-x16-opt`; pe modelul mic capul rămâne pe
+    P3p, deci acolo rulează doar F3d).
+
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în
     build-ul de test `gpu mm-tc-sim f16`): imediat înaintea probei `mm_tc`, `gpu_i14::mm_tc_v10_probe` verifică SHA-256 al lui

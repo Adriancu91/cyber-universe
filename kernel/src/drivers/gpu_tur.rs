@@ -896,6 +896,16 @@ pub static TRAIN_513_V10_CAP_IN_CYCLE: core::sync::atomic::AtomicBool = core::sy
 /// P6-308: with [`TRAIN_513_V10_CAP_IN_CYCLE`], only cap-dW moves (`dx = false`: cap-dX stays on `mm_tc_v7`).
 pub static TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-309 (C-168 v10 F4d, cyber-gpu `52f81ea`, note `C-168_V10_F4d_xent-h16.md`): with [`TRAIN_513_V10_CAP_IN_CYCLE`],
+/// `eroarea` on `xent_h16` (it writes the f16 copy of `dlogits` itself) and the head's `f16_copy` out of the step
+/// (`v10_xent16::finish` after `v10_head::finish`). `--pas-v10-cap-x16` (cycle) / `gpu pas-dw-sim nt-plin-v10-cap-x16`.
+pub static TRAIN_513_V10_X16_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-309 (C-168 v10 F3d, cyber-gpu `52f81ea`, note `C-168_V10_F3d_opt-h16.md`): with [`TRAIN_513_V10_IN_CYCLE`],
+/// `opt:pas` on `opt_step_h16` (it writes the f16 copies of the weights) and the 13 weight `f16_copy` sent once, before
+/// step 1 (`v10_opt::{plan, finish}` last). `--pas-v10-opt` (cycle) / `gpu pas-dw-sim nt-plin-v10-opt`.
+pub static TRAIN_513_V10_OPT_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

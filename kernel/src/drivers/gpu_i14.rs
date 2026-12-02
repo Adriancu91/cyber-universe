@@ -12671,6 +12671,13 @@ const KT_513_V10_CAP_DW: &str = "kt antrenare-513 v10 capul lansari pe mm_tc_v10
 const KT_513_V10_CAP_DX: &str = "kt antrenare-513 v10 capul lansari pe mm_tc_v10n_nn_t2 pe pas";
 const KT_513_V10_CAP_COPY: &str = "kt antrenare-513 v10 capul lansari f16_copy dlogits pe pas";
 const KT_513_V10_CAP_MIB: &str = "kt antrenare-513 v10 capul copia dlogits MiB";
+// P6-309 (C-168 v10 F4d / F3d, notes C-168_V10_F4d_xent-h16 / C-168_V10_F3d_opt-h16): xent_h16 and opt_step_h16 in the step.
+const KT_513_V10_X16: &str = "kt antrenare-513 v10 eroarea pe xent_h16 (1/0)";
+const KT_513_V10_X16_DROPPED: &str = "kt antrenare-513 v10 copii dY scoase din pas";
+const KT_513_V10_OPT: &str = "kt antrenare-513 v10 opt:pas pe opt_step_h16 (1/0)";
+const KT_513_V10_OPT_STARTUP: &str = "kt antrenare-513 v10 f16_copy mutate la pornire";
+const KT_513_V10_OPT_STARTUP_US: &str = "kt antrenare-513 v10 pornirea f16_copy pe placa (us)";
+const KT_513_V10_STEP_LAUNCHES: &str = "kt antrenare-513 v10 lansari pe pas dupa F3d / F4d";
 // P6-301 (C-169 S4d, note C-169_S4d_pas-q8): the 8-bit step, and what the first step's finish built.
 const KT_513_Q8: &str = "kt antrenare-513 pasul pe 8 biti in pas (1/0)";
 const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
@@ -13148,6 +13155,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // head's backward on the F4a programs (`v10_head::{plan, finish}` after `v10_step::finish`); `-dw` = only cap-dW.
     let v10_cap_on = v10_on && super::gpu_tur::TRAIN_513_V10_CAP_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let v10_cap_dx = v10_cap_on && !super::gpu_tur::TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-309 (`--pas-v10-cap-x16`, cyber-gpu `52f81ea`, note C-168_V10_F4d_xent-h16): over the head on v10, `eroarea` on
+    // `xent_h16` (writes the f16 copy of dY itself), the head's `f16_copy` out of the step.
+    let v10_x16_on = v10_cap_on && super::gpu_tur::TRAIN_513_V10_X16_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-309 (`--pas-v10-opt`, note C-168_V10_F3d_opt-h16): over `--pas-v10` (and the head), `opt:pas` on `opt_step_h16`,
+    // the 13 weight `f16_copy` sent once before step 1.
+    let v10_opt_on = v10_on && super::gpu_tur::TRAIN_513_V10_OPT_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
         let pl = if fused_tile {
@@ -13255,7 +13268,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     n_launch += cap_most;
     let arena_bytes = probe0.bytes().next_multiple_of(PAGE);
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
-    let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 }).next_multiple_of(PAGE);
+    let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 } + if v10_opt_on { nvidia_ga104::v10_opt::aux_bytes(v10_most) as u64 } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
@@ -13697,6 +13710,35 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     journal.push(Event::Value { what: KT_513_V10_CAP, value: u32::from(cap_maps.is_some()) });
+    // P6-309 (`--pas-v10-cap-x16` / `--pas-v10-opt`, cyber-gpu `52f81ea`): `xent_h16` and `opt_step_h16` (neither ran on a
+    // board yet), SHA-256 first, each with the tail page at a 256-aligned address; only over the head / over `--pas-v10`.
+    let load_h16 = |st: &mut GpuState, lines: &mut Vec<String>, name: &str, code: &[u8], sha: &str, regs: u32, note: &str, what: &str| -> GpuResult<Mapping> {
+        if sha256_hex(code) != sha {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, name));
+            return Err(bad("pasul mixt rapid: SHA-256 v10 F3d / F4d gresit"));
+        }
+        let m = map_vram(st, program_map_bytes(code.len() as u64))?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("pasul mixt rapid: program v10 F3d / F4d nealiniat"));
+        }
+        put_bytes(st.mem.writer_mut(), m.pa, code)?;
+        lines.push(format!("{}: kronos --gpu: {}: {} (nota Cyber-GPU {}): {} ({} registre), SHA-256 verificat; {}", p, tag, if name == "xent_h16" { "--pas-v10-cap-x16" } else { "--pas-v10-opt" }, note, name, regs, what));
+        Ok(m)
+    };
+    let x16_map: Option<Mapping> = if v10_x16_on && cap_maps.is_some() {
+        use nvidia_ga104::xent_h16 as xh;
+        Some(load_h16(st, lines, "xent_h16", xh::XENT_H16, xh::XENT_H16_SHA256, xh::REGISTERS, "C-168_V10_F4d_xent-h16, v10_xent16::finish dupa v10_head::finish", "eroarea scrie ea copia f16 a lui dY; copia f16_copy a capului iese din pas")?)
+    } else {
+        None
+    };
+    let opt_map: Option<Mapping> = if v10_opt_on && v10_maps.is_some() {
+        use nvidia_ga104::opt_step_h16 as oh;
+        Some(load_h16(st, lines, "opt_step_h16", oh::OPT_STEP_H16, oh::OPT_STEP_H16_SHA256, oh::REGISTERS, "C-168_V10_F3d_opt-h16, v10_opt::plan + finish ultimul", "opt:pas scrie si copiile f16 ale greutatilor; cele f16_copy ale greutatilor se trimit o data, inaintea pasului 1")?)
+    } else {
+        None
+    };
+    journal.push(Event::Value { what: KT_513_V10_X16, value: u32::from(x16_map.is_some()) });
+    journal.push(Event::Value { what: KT_513_V10_OPT, value: u32::from(opt_map.is_some()) });
     // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8): the eight programs of the 8-bit step (the os-542 / os-543 binaries;
     // with `--pas-q8-v2` `q8_cols_t_v2` at the `cols_t` address), SHA-256 first, each with the tail page; only over P3p.
     let q8_maps: Option<[Mapping; 8]> = if q8_on {
@@ -14120,6 +14162,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-293: the four F3b programs and the f16 copies.
     maps.extend(v10_maps.iter().flatten().copied());
     maps.extend(v10_f16);
+    // P6-309: the head's two F4a programs and its dY copy (P6-308 left them out of this list: the head never ran in
+    // SIMULARE, the small model refuses it), then `xent_h16` and `opt_step_h16`.
+    maps.extend(cap_maps.iter().flatten().copied());
+    maps.extend(cap_f16);
+    maps.extend(x16_map);
+    maps.extend(opt_map);
     maps.extend(progs.iter().map(|(_, pm)| *pm));
     maps.extend(race_c);
     maps.extend(race_progs.iter().flatten().copied());
@@ -14344,6 +14392,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         t_list: Option<u64>,
         // P6-226 (PREDARE Cyber-GPU cab6742, note C-157_P2zl): the mixed step's profile names (step 1 only).
         mprof: Option<nvidia_ga104::train_profile::StepProfile>,
+        // P6-309 (`--pas-v10-opt`): the 13 weight `f16_copy` QMDs `v10_opt::finish` moved out of the step (sent once,
+        // before step 1, only from step 1's zone).
+        startup: Vec<u64>,
     }
     // P6-280: the first step's counts of the step per launch (set in `prepare`, written after the steps).
     let tier_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
@@ -14355,6 +14406,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let v10_counts: core::cell::Cell<Option<[u32; 5]>> = core::cell::Cell::new(None);
     // P6-308: the first step's head counts (cap-dW on v10, cap-dX on v10, the dlogits copy, QMDs sent).
     let cap_counts: core::cell::Cell<Option<[u32; 4]>> = core::cell::Cell::new(None);
+    // P6-309: the first step's F4d counts (copies dropped, eroarea on xent_h16, QMDs sent) and F3d counts (copies moved to
+    // start-up, opt:pas on opt_step_h16, QMDs per step).
+    let x16_counts: core::cell::Cell<Option<[u32; 3]>> = core::cell::Cell::new(None);
+    let opt_counts: core::cell::Cell<Option<[u32; 3]>> = core::cell::Cell::new(None);
+    // P6-309: the start-up submission of `--pas-v10-opt` (QMDs, board time in ns).
+    let opt_startup: core::cell::Cell<Option<(u32, u64)>> = core::cell::Cell::new(None);
     // P6-301: the first step's 8-bit counts (products, weight copies, roundings, ln_fwd_q8, left, QMDs sent).
     let q8_counts: core::cell::Cell<Option<[u32; 6]>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
@@ -14388,6 +14445,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let mut v10_kinds: Option<Vec<nvidia_ga104::v10_step::V10Kind>> = None;
         // P6-308: step 1's head kinds (`StepProfile::with_v10_head`).
         let mut cap_kinds: Option<Vec<nvidia_ga104::v10_head::HeadKind>> = None;
+        // P6-309: step 1's F4d / F3d kinds (`StepProfile::with_v10_xent16` / `with_v10_opt`) and the start-up QMDs.
+        let mut x16_kinds: Option<Vec<nvidia_ga104::v10_xent16::XentKind>> = None;
+        let mut opt_kinds: Option<Vec<nvidia_ga104::v10_opt::OptKind>> = None;
+        let mut startup: Vec<u64> = Vec::new();
         // P6-301: step 1's 8-bit kinds, for the profile names (`StepProfile::with_q8`).
         let mut q8_kinds: Option<Vec<nvidia_ga104::q8_train::Q8Kind>> = None;
         let (zb, qmds, list) = match tc_map {
@@ -14555,11 +14616,47 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         if k == 0 {
                                             let n = |want: vh::HeadKind| hk.iter().filter(|x| **x == want).count() as u32;
                                             cap_counts.set(Some([n(vh::HeadKind::Dw), n(vh::HeadKind::Dx), n(vh::HeadKind::Copy), q3.len() as u32]));
+                                        }
+                                        // P6-309 (`--pas-v10-cap-x16`, note C-168_V10_F4d_xent-h16): `eroarea` on
+                                        // `xent_h16` (dl16 = the head plan's copy), the copy out of the step; same zone,
+                                        // same `first` as `v10_head::finish`.
+                                        let q3 = match &x16_map {
+                                            Some(xm) => {
+                                                use nvidia_ga104::v10_xent16 as vx;
+                                                let (qx, kx) = vx::finish(&mut zb, ctl.va, &ml, &q3, &hk, first, &h, xm.va)?;
+                                                if k == 0 {
+                                                    let n = |want: vx::XentKind| kx.iter().filter(|x| **x == want).count() as u32;
+                                                    x16_counts.set(Some([n(vx::XentKind::Dropped), n(vx::XentKind::XentH16), qx.len() as u32]));
+                                                    x16_kinds = Some(kx);
+                                                }
+                                                qx
+                                            }
+                                            None => q3,
+                                        };
+                                        if k == 0 {
                                             cap_kinds = Some(hk);
                                         }
                                         q3
                                     }
                                     _ => q2,
+                                };
+                                // P6-309 (`--pas-v10-opt`, note C-168_V10_F3d_opt-h16): last on the same zone, `opt:pas`
+                                // on `opt_step_h16` (its table appended to the zone), the weight copies out of the step:
+                                // sent once, before step 1 (`startup`), from step 1's zone.
+                                let q2 = match &opt_map {
+                                    Some(om) => {
+                                        use nvidia_ga104::v10_opt as vo;
+                                        let o = vo::plan(&ml, &v, (plan.w, 4 * plan.n_params as u64))?;
+                                        let r = vo::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?;
+                                        if k == 0 {
+                                            let n = |want: vo::OptKind| r.kinds.iter().filter(|x| **x == want).count() as u32;
+                                            opt_counts.set(Some([n(vo::OptKind::Startup), n(vo::OptKind::OptH16), r.step.len() as u32]));
+                                            opt_kinds = Some(r.kinds.clone());
+                                        }
+                                        startup = r.startup;
+                                        r.step
+                                    }
+                                    None => q2,
                                 };
                                 (zb, q2)
                             }
@@ -14628,6 +14725,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             mprof = Some(pr.with_v10_head(kinds)?);
                         }
                     }
+                    // P6-309: with `--pas-v10-cap-x16` the dY copy leaves and `eroarea` is `xent_h16`; with
+                    // `--pas-v10-opt` the weight copies leave (start-up) and `opt:pas` is `opt_step_h16` (in this order).
+                    if let Some(kinds) = x16_kinds.as_ref() {
+                        if let Some(pr) = mprof.take() {
+                            mprof = Some(pr.with_v10_xent16(kinds)?);
+                        }
+                    }
+                    if let Some(kinds) = opt_kinds.as_ref() {
+                        if let Some(pr) = mprof.take() {
+                            mprof = Some(pr.with_v10_opt(kinds)?);
+                        }
+                    }
                     // P6-301: with `--pas-q8` the names follow `q8_train::finish` (stage `q8`: the weight copies and the
                     // roundings; the products and `ln_fwd_q8` by program), as many names as QMDs.
                     if let Some(kinds) = q8_kinds.as_ref() {
@@ -14658,7 +14767,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         ram_write(ctl, &zb);
         let t_list = crate::time::since_boot_us();
-        Ok(Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof })
+        Ok(Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup })
     };
     // P6-217: one part of a step submitted and rung, not waited for: (what to wait for, first payload, launches).
     // `None` = the pushbuffer has no room for it until an earlier part is retired (nothing was submitted).
@@ -14701,7 +14810,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 Some(pr) => pr,
                 None => prepare(st, k)?,
             };
-            let Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof } = prep;
+            let Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup } = prep;
             if let Some(t) = tc {
                 tc_per_step = t;
             }
@@ -14730,6 +14839,32 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let mut step_ns: Vec<u64> = Vec::with_capacity(qmds.len());
             let mut busy = 0u64;
             let mut t_wait0 = t_list;
+            // P6-309 (`--pas-v10-opt`, note C-168_V10_F3d_opt-h16): the weight `f16_copy` launches `v10_opt::finish` moved
+            // out of the step go once, before step 1's parts, from step 1's zone (their cbufs are there), as their own
+            // submission waited for; never again (each `opt:pas` writes the copies the next step reads).
+            if k == 0 && !startup.is_empty() {
+                let n = startup.len();
+                put_bytes(st.mem.writer_mut(), ctx.rec.pa, &alloc::vec![0u8; 16 * (n + 1)])?;
+                let first = TOKEN_FIRST + STRIDE * *subs;
+                let mut words = alloc::vec![0u32; transfer::sequence_words_fresh(n)];
+                let mut pb = PushBuf::new(&mut words);
+                transfer::encode_sequence_fresh(&mut pb, &startup, ctx.rec.va, first)?;
+                let nw = pb.len();
+                let last = first + n as u32;
+                match run_records(vbar, clock, journal, st, l, permit, &words[..nw], ctx.rec, n as u64 + 1, last, &maps, &sys, doorbell)? {
+                    Ok(b) => {
+                        *subs += 1;
+                        let ns = transfer::analyze_sequence(&b, n, first)?;
+                        opt_startup.set(Some((n as u32, ns.iter().sum())));
+                    }
+                    Err(got) => {
+                        stopped = Some(format!("placa nu a terminat pornirea --pas-v10-opt ({} f16_copy ale greutatilor; ultima inregistrare {:#x}, asteptat {:#x})", n, got, last));
+                        return Ok(());
+                    }
+                }
+            } else if k == 0 && opt_map.is_some() {
+                return Err(bad("antrenare-513: --pas-v10-opt fara lista de pornire"));
+            }
             if slots_on {
                 // P6-217: this step's parts not yet sent (all of step 1; any the pushbuffer had no room for), then the
                 // next step made ready in the other slot while the board runs this one; each next part is sent as soon
@@ -15068,6 +15203,34 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!(
             "{}: kronos --gpu: {}: capul inapoi pe v10 ({}, nota Cyber-GPU C-168_V10_F4c_cap) pe pas: {} lansari pe mm_tc_v10_tn, {} pe mm_tc_v10n_nn_t2, {} f16_copy pe dlogits; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 1, {}, 1; 425 -> 426); Cyber-GPU (scris inainte): aceleasi pierderi si norme ca martorul --pas-v10, copia dY 0,6-0,8 ms, cap-dW 780-950 la mie din 3 118 us, net -1,5...+0,5 ms pe pas (incredere 25 %; peste -0,3 ms: copia e prea scumpa)",
             p, tag, if v10_cap_dx { "--pas-v10-cap" } else { "--pas-v10-cap-dw" }, dw, dx, cp, all, if v10_cap_dx { 1 } else { 0 }
+        ));
+    }
+    // P6-309: what F4d / F3d did on step 1, against Cyber-GPU's count (written before, notes C-168_V10_F4d_xent-h16 /
+    // C-168_V10_F3d_opt-h16).
+    if let Some([dropped, xh, all]) = x16_counts.get() {
+        journal.push(Event::Value { what: KT_513_V10_X16_DROPPED, value: dropped });
+        journal.push(Event::Value { what: KT_513_V10_STEP_LAUNCHES, value: all });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-v10-cap-x16 (nota Cyber-GPU C-168_V10_F4d_xent-h16) pe pas: {} lansare eroarea pe xent_h16, {} copie dY scoasa din pas; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 1, 1; 426 -> 425); Cyber-GPU (scris inainte): aceleasi pierderi si norme ca martorul --pas-v10-cap, net -0,3...-0,5 ms pe pas",
+            p, tag, xh, dropped, all
+        ));
+    }
+    if x16_map.is_some() && x16_counts.get().is_none() {
+        lines.push(format!("{}: kronos --gpu: {}: --pas-v10-cap-x16: nefolosit, capul a ramas pe programele P3p (modelul mic; pe #513 capul incape)", p, tag));
+    }
+    if let Some([moved, oh, all]) = opt_counts.get() {
+        journal.push(Event::Value { what: KT_513_V10_OPT_STARTUP, value: moved });
+        journal.push(Event::Value { what: KT_513_V10_STEP_LAUNCHES, value: all });
+        let start = match opt_startup.get() {
+            Some((n, ns)) => {
+                journal.push(Event::Value { what: KT_513_V10_OPT_STARTUP_US, value: u32::try_from(ns / 1000).unwrap_or(u32::MAX) });
+                format!("pornirea: {} f16_copy trimise o data, {} us pe placa", n, ns / 1000)
+            }
+            None => String::from("pornirea nu a rulat"),
+        };
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-v10-opt (nota Cyber-GPU C-168_V10_F3d_opt-h16) pe pas: {} lansare opt:pas pe opt_step_h16, {} f16_copy mutate la pornire; {}; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 1, 13; 425 -> 412, cu capul 426 -> 413); Cyber-GPU (scris inainte): aceleasi pierderi si norme ca martorul, net -0,2...-0,35 ms pe pas",
+            p, tag, oh, moved, start, all
         ));
     }
     if let (Some(nt), true) = (filled_nt.get(), nt_filled_on) {

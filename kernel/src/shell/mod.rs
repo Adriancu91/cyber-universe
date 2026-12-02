@@ -1963,7 +1963,7 @@ fn gpu(args: &[&str]) {
             // `lat` also the wide `mm_tc_v9_tn` on the head's dW (`V9TierWide { wide_tn: true }`).
             #[cfg(feature = "test-gpu-sim")]
             match args.get(1).copied() {
-                Some(w @ ("v9" | "lat" | "plin" | "nt-plin" | "nt-plin-v10" | "nt-plin-v10-cap" | "nt-plin-v10-cap-dw" | "nt-plin-q8" | "nt-plin-q8-v2" | "nt-plin-q8-v10")) if args.len() == 2 => {
+                Some(w @ ("v9" | "lat" | "plin" | "nt-plin" | "nt-plin-v10" | "nt-plin-v10-cap" | "nt-plin-v10-cap-dw" | "nt-plin-v10-cap-x16" | "nt-plin-v10-opt" | "nt-plin-v10-cap-x16-opt" | "nt-plin-q8" | "nt-plin-q8-v2" | "nt-plin-q8-v10")) if args.len() == 2 => {
                     // P6-308: `nt-plin-v10-cap` = `nt-plin-v10` + the head's backward on v10 (note C-168_V10_F4c_cap);
                     // `-dw` only cap-dW.
                     // P6-302: `nt-plin-q8-v10` = `nt-plin-q8` + the head on v10 (note C-169_S4e).
@@ -1978,10 +1978,14 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::TRAIN_513_V10_IN_CYCLE.store(w.starts_with("nt-plin-v10"), core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_V10_CAP_IN_CYCLE.store(w.starts_with("nt-plin-v10-cap"), core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE.store(w == "nt-plin-v10-cap-dw", core::sync::atomic::Ordering::SeqCst);
+                    // P6-309: `-x16` = + eroarea on xent_h16 (note C-168_V10_F4d_xent-h16); `-opt` = + opt:pas on
+                    // opt_step_h16, the weight copies at start-up (note C-168_V10_F3d_opt-h16).
+                    crate::drivers::gpu_tur::TRAIN_513_V10_X16_IN_CYCLE.store(w.starts_with("nt-plin-v10-cap-x16"), core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_V10_OPT_IN_CYCLE.store(w.starts_with("nt-plin-v10") && w.ends_with("-opt"), core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_IN_CYCLE.store(w.starts_with("nt-plin-q8"), core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.store(w == "nt-plin-q8-v2", core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.store(w == "nt-plin-q8-v10", core::sync::atomic::Ordering::SeqCst);
-                    out!("gpu pas-dw-sim: pornita {} (SIMULARE: dW pe mm_tc_v9n_tn, peste --pas-treapta)\n", match w { "nt-plin-v10-cap" => "cu P3p + v10 F3b + capul inapoi pe v10 (dW + dX)", "nt-plin-v10-cap-dw" => "cu P3p + v10 F3b + dW-ul capului pe v10", "nt-plin-q8-v10" => "cu P3p + pasul pe 8 biti + capul pe v10", "nt-plin-q8-v2" => "cu P3p + pasul pe 8 biti, q8_cols_t_v2", "nt-plin-q8" => "cu P3p + pasul pe 8 biti (cele 48 Linear pe int8)", "nt-plin-v10" => "cu P3p + v10 (cele 13 _nt pe mm_tc_v10*)", "nt-plin" => "cu P3p (_nt dupa umplere, dW vechi)", "plin" => "cu regula dupa umplere", "lat" => "cu dW-ul capului lat", _ => "fara dW lat" });
+                    out!("gpu pas-dw-sim: pornita {} (SIMULARE: dW pe mm_tc_v9n_tn, peste --pas-treapta)\n", match w { "nt-plin-v10-opt" => "cu P3p + v10 F3b + opt:pas pe opt_step_h16 (copiile greutatilor la pornire)", "nt-plin-v10-cap-x16" => "cu P3p + v10 F3b + capul inapoi pe v10 + eroarea pe xent_h16", "nt-plin-v10-cap-x16-opt" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + opt_step_h16", "nt-plin-v10-cap" => "cu P3p + v10 F3b + capul inapoi pe v10 (dW + dX)", "nt-plin-v10-cap-dw" => "cu P3p + v10 F3b + dW-ul capului pe v10", "nt-plin-q8-v10" => "cu P3p + pasul pe 8 biti + capul pe v10", "nt-plin-q8-v2" => "cu P3p + pasul pe 8 biti, q8_cols_t_v2", "nt-plin-q8" => "cu P3p + pasul pe 8 biti (cele 48 Linear pe int8)", "nt-plin-v10" => "cu P3p + v10 (cele 13 _nt pe mm_tc_v10*)", "nt-plin" => "cu P3p (_nt dupa umplere, dW vechi)", "plin" => "cu regula dupa umplere", "lat" => "cu dW-ul capului lat", _ => "fara dW lat" });
                 }
                 Some("off") if args.len() == 2 => {
                     crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -1991,15 +1995,17 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::TRAIN_513_V10_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_V10_CAP_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_V10_X16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_V10_OPT_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu pas-dw-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu pas-dw-sim v9|lat|plin|nt-plin|nt-plin-v10|nt-plin-v10-cap|nt-plin-v10-cap-dw|nt-plin-q8|nt-plin-q8-v2|nt-plin-q8-v10|off\n"),
+                _ => out!("folosire: gpu pas-dw-sim v9|lat|plin|nt-plin|nt-plin-v10|nt-plin-v10-cap|nt-plin-v10-cap-dw|nt-plin-v10-cap-x16|nt-plin-v10-opt|nt-plin-v10-cap-x16-opt|nt-plin-q8|nt-plin-q8-v2|nt-plin-q8-v10|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
-            out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat / --pas-v9-plin / --pas-v9-nt-plin [--pas-v10 [--pas-v10-cap | --pas-v10-cap-dw] | --pas-q8 [--pas-q8-v2] [--pas-q8-v10]])\n");
+            out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat / --pas-v9-plin / --pas-v9-nt-plin [--pas-v10 [--pas-v10-cap [--pas-v10-cap-x16] | --pas-v10-cap-dw] [--pas-v10-opt] | --pas-q8 [--pas-q8-v2] [--pas-q8-v10]])\n");
         }
         Some("pas-100k-sim") => {
             // P6-278 (cyber-gpu note C-168_P3k): test build only, with `pas-rezidual-inainte-sim on`: the whole fast mixed
