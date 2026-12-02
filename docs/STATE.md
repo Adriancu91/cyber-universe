@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-02 23:41–23:50 RO (21:41–21:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 23:42 (hub `1432349`). Lucrul pe `origin/main` (`060fa47`, ramura locală `lucru`; `main` local vechi neatins).
+  - CI 557 și 558 verzi (ultimele rulări). Rezultatele noi din hub (`ciclu-auto-20261202-2248 / 2304 / 2319`) sunt tot pe **os-556** (commit `0fcb32a`): q8+v2 lot 2 39 428 µs; `--pas-v10` cu capul f16 explicit, lot 6, 105 585 µs; `--pas-q8 --pas-q8-v2 --pas-q8-v10` lot 6 83 954 µs (verdict DA). os-557 / os-558 încă netestate.
+  - PREDARE nouă Cyber-GPU `a94d0b8` (os-556 citit): **fără cod de legat, nou pentru placă: nimic**. Mică precizare preluată în hub: în anunțurile os-557 / os-558 pierderile așteptate (1,0107 … 1,9418 / 1,0191 … 1,9514) sunt rotunjite; placa tipărește 10106 / 19417 și 10190 / 19513 — „aceleași pierderi” se citește față de martorul din aceeași pornire. Nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) Rezultatele os-557 (`--pas-v10-cap-r`) și os-558 (`--pas-q8-cap`). (2) PREDĂRI noi Cyber-GPU → un Release.
 - 2026-12-02 22:41–23:28 RO (20:41–21:28 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 22:41 (hub `38f4f49`) → `liber` 23:28 (hub `4ffda11`). Lucrul pe `origin/main` (`79b8131`).
   - **CI `46954993751` (nr. 558, `a4b8738`, P6-316) VERDE** (35/35) → **Release `os-558` publicat 21:20 UTC** (13 fișiere). Anunțat în hub `GATA DE TEST: os-558` (`--pas-q8-v10` implicit, `--pas-q8-cap` F4q; rândurile martor / `--pas-q8-cap` / martor din sesiunea 20:11).
   - Rezultatele noi din hub (`ciclu-auto-20261202-2029 / 2044 / 2059`) = confirmările os-556 ale centrului (v10 implicit 105 302 µs, q8 84 147 µs, martorul `--pas-v10-fara-cap` 108 451 µs), deja notate. Nicio PREDARE nouă Cyber-GPU de legat, nicio comandă nouă `stare: nou`. Cod neschimbat.
