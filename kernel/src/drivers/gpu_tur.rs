@@ -1091,6 +1091,62 @@ pub struct SimStepDash {
 #[cfg(feature = "test-gpu-sim")]
 static STEP_DASH_SIM: crate::sched::Mutex<Option<SimStepDash>> = crate::sched::Mutex::new(None);
 
+/// C-174 (SIMULARE): the second reading after 0x20 below 60 °C, checked on pages rendered by the RM model: 0x20 that
+/// goes away continues, 0x20 that stays stops, 0x20 at 65 °C and 0x40 stop at once without waiting, 0x20 that becomes
+/// 0x40 stops, 0x20 + 0x4 (power cap) is still a second look. The waits are counted, not slept.
+#[cfg(feature = "test-gpu-sim")]
+pub(super) fn second_look_self_test() -> bool {
+    let mk = |reasons: u32, temp_c: i32| {
+        let mut m = gpu_sim::fake_rm::SimRusd::new(gpu_sim::fake_rm::RusdRule::Accept);
+        m.phys = Some(SIM_RUSD_PHYS);
+        m.mask = nvidia_ga104::gsp::rusd::poll::DASHBOARD;
+        m.poll_ms = nvidia_ga104::gsp::rusd::POLL_MS_DEFAULT;
+        m.reasons = reasons;
+        m.temp_x256 = temp_c * 256;
+        m
+    };
+    // (stop, waited ms, screen lines, journal rows "kw 0x20 …")
+    let run = |first: (u32, i32), second: (u32, i32)| -> Option<(bool, u64, Vec<String>, Vec<(&'static str, u32)>)> {
+        let start = nvidia_ga104::gsp::rusd::RusdStart { init: Some(0), interval: Some(0), mask: Some(0) };
+        let plan = nvidia_ga104::gsp::rusd::RusdPlan { enabled: true, ..Default::default() };
+        let mut e = gpu_golden::EarlyDashboard::new(start, plan, SimRusdPage(vec![0u8; 4096]), SIM_RUSD_PHYS, 0)?;
+        let b = mk(first.0, first.1).render(1_000_000_000);
+        e.page.0[..b.len()].copy_from_slice(&b);
+        let m2 = mk(second.0, second.1);
+        let mut waited = 0u64;
+        let mut j = Journal::new(4096);
+        let mut lines = Vec::new();
+        let s = e.read_at("t", "x", 1_000_000, &mut j, &mut lines, &mut |page, ms| {
+            waited += ms;
+            let b = m2.render(1_000_000_000 + ms * 1_000_000);
+            page.0[..b.len()].copy_from_slice(&b);
+            1_000_000 + ms * 1000
+        })?;
+        let rows = j
+            .events()
+            .filter_map(|ev| match ev {
+                gpu_core::diag::Event::Value { what, value } if what.starts_with("kw 0x20") => Some((*what, *value)),
+                _ => None,
+            })
+            .collect();
+        Some((s.stop, waited, lines, rows))
+    };
+    let has = |l: &[String], x: &str| l.iter().any(|y| y.contains(x));
+    let ok = |r: Option<(bool, u64, Vec<String>, Vec<(&'static str, u32)>)>, stop: bool, waited: u64, text: &str, rows: &[(&str, u32)]| {
+        r.is_some_and(|(s, w, l, j)| s == stop && w == waited && (text.is_empty() || has(&l, text)) && j.len() == rows.len() && j.iter().zip(rows).all(|(a, b)| a.0 == b.0 && a.1 == b.1))
+    };
+    use gpu_golden::{KW_0X20_SECOND as SEC, KW_0X20_STOP as STOP, KW_0X20_TEMP as TEMP};
+    ok(run((0x20, 54), (0, 54)), false, 500, "0x20 a disparut: continua", &[(TEMP, 54), (SEC, 0), (STOP, 0)])
+        && ok(run((0x20, 54), (0x20, 55)), true, 500, "0x20 ramane: oprire", &[(TEMP, 54), (SEC, 0x20), (STOP, 1)])
+        && ok(run((0x20, 65), (0, 54)), true, 0, "oprire imediata, fara a doua citire (60 grade C sau peste", &[(TEMP, 65), (STOP, 1)])
+        && ok(run((0x40, 54), (0, 54)), true, 0, "", &[])
+        && ok(run((0x60, 54), (0, 54)), true, 0, "impreuna cu 0x08 / 0x40 / 0x80", &[(TEMP, 54), (STOP, 1)])
+        && ok(run((0x20, 54), (0x40, 54)), true, 500, "0x20 a disparut", &[(TEMP, 54), (SEC, 0x40), (STOP, 0)])
+        && ok(run((0x24, 59), (0x4, 59)), false, 500, "0x20 a disparut", &[(TEMP, 59), (SEC, 0x4), (STOP, 0)])
+        && ok(run((0, 54), (0x20, 54)), false, 0, "", &[])
+        && ok(run((0x20, 54), (0, 90)), true, 500, "0x20 a disparut", &[(TEMP, 54), (SEC, 0), (STOP, 0)])
+}
+
 /// P6-192 (SIMULARE): `on` = a polling dashboard model (P0, 1 770 MHz, load 97 %, 231 W of 290, 63 °C); `off` = none.
 #[cfg(feature = "test-gpu-sim")]
 pub fn sim_step_dashboard(on: bool) {
@@ -1140,7 +1196,12 @@ pub(super) fn step_dashboard(p: &str, what: &str, journal: &mut Journal, lines: 
     {
         let mut slot = STEP_DASH_HW.lock();
         if let Some(e) = slot.as_mut() {
-            return e.read_at(p, what, now, journal, lines);
+            // C-174: the second reading after 0x20 below 60 °C waits on the TSC (the page is our RAM, refreshed by the board).
+            return e.read_at(p, what, now, journal, lines, &mut |_, ms| {
+                let mut c = super::gpu::TscClock;
+                c.delay_us((ms * 1000) as u32);
+                c.now_us()
+            });
         }
     }
     #[cfg(feature = "test-gpu-sim")]
@@ -1149,7 +1210,15 @@ pub(super) fn step_dashboard(p: &str, what: &str, journal: &mut Journal, lines: 
         if let Some(s) = slot.as_mut() {
             let b = s.model.render(now.saturating_mul(1000).max(1));
             s.dash.page.0[..b.len()].copy_from_slice(&b);
-            return s.dash.read_at(p, what, now, journal, lines);
+            let SimStepDash { model, dash } = s;
+            return dash.read_at(p, what, now, journal, lines, &mut |page, ms| {
+                let mut c = super::gpu::TscClock;
+                c.delay_us((ms * 1000) as u32);
+                let t = c.now_us();
+                let b = model.render(t.saturating_mul(1000).max(1));
+                page.0[..b.len()].copy_from_slice(&b);
+                t
+            });
         }
     }
     let _ = (p, what, now, journal, lines);

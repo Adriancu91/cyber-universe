@@ -16109,7 +16109,19 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: rezumatul tabloului (P6-192), verificat pe numerele lui: {}",
             p, tag, if dash_ok { "MERGE" } else { "GRESIT" }
         ));
-        self_ok && dash_ok && pieces_ok && same && bad_w == 0 && losses.len() == steps
+        // C-174 (SIMULARE): the second reading after 0x20 below 60 °C, checked on the RM model's pages.
+        #[cfg(feature = "test-gpu-sim")]
+        let look_ok = {
+            let ok = super::gpu_tur::second_look_self_test();
+            lines.push(format!(
+                "{}: kronos --gpu: {}: ceasul termic, a doua citire la 0x20 sub 60 grade C (C-174), verificata pe pagini scrise: {}",
+                p, tag, if ok { "MERGE" } else { "GRESIT" }
+            ));
+            ok
+        };
+        #[cfg(not(feature = "test-gpu-sim"))]
+        let look_ok = true;
+        self_ok && dash_ok && look_ok && pieces_ok && same && bad_w == 0 && losses.len() == steps
     };
     journal.push(Event::Value { what: KT_513_PASS, value: u32::from(pass) });
     lines.push(format!(

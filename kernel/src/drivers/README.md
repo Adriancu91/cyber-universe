@@ -483,6 +483,11 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `rusd_stop_poll_only` (fără `INIT(0)`, ca de la os-323); dacă lanțul se oprește mai devreme, citirile se opresc oricum. Nicio comandă
     nouă pentru placă, doar momentul. În SIMULARE modelul tabloului trece în P0 / 1 770 MHz după o cerere acceptată (DEDUS).
     Test: `gpu-tablou-viteza`.
+    **P6-328 (C-174, Adrian 3 dec 19:05): a doua citire la 0x20 sub 60 °C.** `EarlyDashboard::confirm_0x20` (înainte de
+    `Watch::observe`, biblioteca neschimbată): 0x20 singurul motiv de oprire și temperatura < 60 °C → tabloul citit din nou după
+    500 ms, ceasul termic decide pe a doua citire (oprire doar dacă 0x20 rămâne); 0x08 / 0x40 / 0x80, 0x20 la ≥ 60 °C sau fără
+    temperatură și ≥ 85 °C = oprire imediată. Rândurile `kw 0x20 …` (temperatura, a doua citire, hotărârea). Test:
+    `second_look_self_test` în `kronos-gpu-antrenare-513-tablou`.
     **P6-145 (C-157 punctul 7, etapa 5 / P9, cyber-gpu `0d22357`, nota `C-157_P7_simbol-pe-placa.md`): simbolul ales rămâne pe
     placă — mai multe poziții pe o sonerie.** Doar în ciclu cu `test-placa … --argmax-fara-copie [--dieta2] --lot` (lista implicită
     `lipita-ln-32`; `gpu_tur::BATCH_IN_CYCLE`; în build-ul de test `gpu lot-sim on`). După textele cu o poziție pe trimitere, aceeași

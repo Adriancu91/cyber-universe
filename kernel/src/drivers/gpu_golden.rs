@@ -687,6 +687,23 @@ pub(super) struct EarlyDashboard<M> {
 pub(super) const DASHBOARD_EARLY: &str =
     "kd tabloul de bord pornit devreme (C-157 punctul 5): inainte de cererea de viteza maxima, tinut pornit pana la sfarsitul lantului";
 
+/// C-174 (Adrian, 3 dec 19:05): the wait before the second reading when 0x20 is seen below 60 °C.
+pub(super) const SECOND_LOOK_MS: u64 = 500;
+/// C-174: 0x20 gets a second reading only below this temperature (whole °C as the page gives it).
+pub(super) const SECOND_LOOK_BELOW_C: i32 = 60;
+/// C-174: journal rows for every 0x20 seen (temperature, second reading's reasons, decision).
+pub(super) const KW_0X20_TEMP: &str = "kw 0x20 vazut temperatura grade C";
+pub(super) const KW_0X20_SECOND: &str = "kw 0x20 a doua citire motive";
+pub(super) const KW_0X20_STOP: &str = "kw 0x20 hotarare oprire (1/0)";
+
+/// C-174: true when the page shows 0x20 as the only stop reason and a temperature below 60 °C (then a second reading
+/// after 0.5 s decides); every other stop stays immediate.
+pub(super) fn second_look_wanted(d: &nvidia_ga104::gsp::rusd::Dashboard) -> bool {
+    use nvidia_ga104::gsp::rusd::reason::SW_THERMAL_SLOWDOWN;
+    d.reasons.is_some_and(|r| r & nvidia_ga104::gsp::rusd_watch::STOP_REASONS == SW_THERMAL_SLOWDOWN)
+        && d.temp_c().is_some_and(|t| t < SECOND_LOOK_BELOW_C)
+}
+
 fn verdict_text(v: nvidia_ga104::gsp::rusd_watch::Verdict) -> String {
     use nvidia_ga104::gsp::rusd_watch::{StopReason, Verdict};
     match v {
@@ -726,6 +743,11 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         let d = kd::read_dashboard(&mut self.page, journal);
         let stamp = kw::temp_stamp(&mut self.page);
         let t_ms = clock.now_us().saturating_sub(self.t0_us) / 1000;
+        // C-174: 0x20 alone below 60 °C gets a second reading after 0.5 s (the clock waits; the page is ours, in RAM).
+        let (d, stamp, t_ms) = self.confirm_0x20(p, d, stamp, t_ms, &mut |_, ms| {
+            clock.delay_us((ms * 1000) as u32);
+            clock.now_us()
+        }, journal, lines);
         let v = self.watch.observe(t_ms, &d, stamp, journal);
         self.last = Some(v);
         lines.push(format!(
@@ -749,7 +771,18 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
     /// P6-192 (A4): one reading at `now_us` (the caller's clock) with the long line: both clocks, the P-state, the load,
     /// the power against its limit, the slow-down reasons by name, the temperature and the thermal watch's verdict.
     /// Only reads our own RAM page (no command). `None` = not polling.
-    pub fn read_at(&mut self, p: &str, what: &str, now_us: u64, journal: &mut Journal, lines: &mut Vec<String>) -> Option<StepSample> {
+    ///
+    /// C-174: `wait(page, ms)` waits `ms` milliseconds and returns the clock (µs) after it (in SIMULARE it also renders
+    /// the page again); it is called only for the second reading after 0x20 below 60 °C.
+    pub fn read_at(
+        &mut self,
+        p: &str,
+        what: &str,
+        now_us: u64,
+        journal: &mut Journal,
+        lines: &mut Vec<String>,
+        wait: &mut dyn FnMut(&mut M, u64) -> u64,
+    ) -> Option<StepSample> {
         use nvidia_ga104::gsp::{rusd as kd, rusd_watch as kw};
         if !self.start.polling() {
             return None;
@@ -757,11 +790,80 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         let d = kd::read_dashboard(&mut self.page, journal);
         let stamp = kw::temp_stamp(&mut self.page);
         let t_ms = now_us.saturating_sub(self.t0_us) / 1000;
+        let (d, stamp, t_ms) = self.confirm_0x20(p, d, stamp, t_ms, wait, journal, lines);
         let v = self.watch.observe(t_ms, &d, stamp, journal);
         self.last = Some(v);
         let age_ms = self.age_of(stamp, t_ms);
         lines.push(format!("{}: kw tabloul {} (la {} ms): {}; ceasul termic: {}; {}", p, what, t_ms, dash_text(&d), verdict_text(v), age_text(age_ms)));
         Some(StepSample { dash: d, stop: matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)), verdict: verdict_text(v), age_ms })
+    }
+
+    /// C-174 (Adrian, 3 dec 19:05; `cyber-gpu/docs/C-157_OS545.md` §2): the reading handed to the thermal watch. When
+    /// the page shows 0x20 (thermal slow-down, software) as the only stop reason and the temperature is read and below
+    /// 60 °C, the page is read again after 0.5 s and the watch decides on that second reading: it stops only if 0x20
+    /// is still there (or the reasons cannot be read). 0x08 / 0x40 / 0x80, 0x20 at 60 °C or above (or with the
+    /// temperature unread) and 85 °C stay an immediate stop; the watch and its limits are unchanged. Every 0x20 seen
+    /// goes to the journal (temperature, second reading, decision) and to one screen line.
+    #[allow(clippy::too_many_arguments)]
+    fn confirm_0x20(
+        &mut self,
+        p: &str,
+        d: nvidia_ga104::gsp::rusd::Dashboard,
+        stamp: Option<u64>,
+        t_ms: u64,
+        wait: &mut dyn FnMut(&mut M, u64) -> u64,
+        journal: &mut Journal,
+        lines: &mut Vec<String>,
+    ) -> (nvidia_ga104::gsp::rusd::Dashboard, Option<u64>, u64) {
+        use nvidia_ga104::gsp::rusd::reason::SW_THERMAL_SLOWDOWN;
+        use nvidia_ga104::gsp::{rusd as kd, rusd_watch as kw};
+        let Some(r) = d.reasons.filter(|r| r & SW_THERMAL_SLOWDOWN != 0) else {
+            return (d, stamp, t_ms);
+        };
+        if self.says_stop() {
+            return (d, stamp, t_ms);
+        }
+        let temp = d.temp_c();
+        journal.push(Event::Value { what: KW_0X20_TEMP, value: temp.map_or(u32::MAX, |t| t.max(0) as u32) });
+        let head = format!(
+            "{}: kw 0x20 vazut la {} ms ({}, motivele {})",
+            p,
+            t_ms,
+            temp.map_or_else(|| String::from("temperatura necitita"), |t| format!("{} grade C", t)),
+            reasons_text(r)
+        );
+        if !second_look_wanted(&d) {
+            journal.push(Event::Value { what: KW_0X20_STOP, value: 1 });
+            let why = if r & kw::STOP_REASONS != SW_THERMAL_SLOWDOWN {
+                "impreuna cu 0x08 / 0x40 / 0x80"
+            } else if temp.is_none() {
+                "temperatura necitita"
+            } else {
+                "60 grade C sau peste"
+            };
+            lines.push(format!("{}: oprire imediata, fara a doua citire ({}; C-174)", head, why));
+            return (d, stamp, t_ms);
+        }
+        let now_us = wait(&mut self.page, SECOND_LOOK_MS);
+        let d2 = kd::read_dashboard(&mut self.page, journal);
+        let stamp2 = kw::temp_stamp(&mut self.page);
+        let t2 = now_us.saturating_sub(self.t0_us) / 1000;
+        // Unreadable reasons on the second page = 0x20 not shown gone: keep the first reading's reasons (stop).
+        let d2 = if d2.reasons.is_none() { nvidia_ga104::gsp::rusd::Dashboard { reasons: d.reasons, ..d2 } } else { d2 };
+        let stays = d2.reasons.is_some_and(|x| x & SW_THERMAL_SLOWDOWN != 0);
+        journal.push(Event::Value { what: KW_0X20_SECOND, value: d2.reasons.unwrap_or(u32::MAX) });
+        journal.push(Event::Value { what: KW_0X20_STOP, value: u32::from(stays) });
+        lines.push(format!(
+            "{}: a doua citire dupa {} ms (la {} ms, {}; {}): motivele {} -> {} (C-174)",
+            head,
+            SECOND_LOOK_MS,
+            t2,
+            if stamp2.is_some() && stamp2 != stamp { "marca noua" } else { "marca neschimbata" },
+            d2.temp_c().map_or_else(|| String::from("temperatura necitita"), |t| format!("{} grade C", t)),
+            d2.reasons.map_or_else(|| String::from("necitite"), reasons_text),
+            if stays { "0x20 ramane: oprire" } else { "0x20 a disparut: continua (ceasul termic decide pe a doua citire)" }
+        ));
+        (d2, stamp2, t2)
     }
 
     /// P6-303: the age (ms) of the value just read: 0 when the temperature mark changed since the previous reading
