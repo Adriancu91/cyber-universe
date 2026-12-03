@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 06:10–06:56 RO (04:10–04:56 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 06:13 (hub `3379186`). Lucrul pe `origin/main` (`80b5642`, ramura locală `lucru-0610`; `main` local vechi, divergent, neatins — copie în `vechi-local-main`).
+  - **CI `47026619314` (nr. 561, `63948a3`, P6-318) VERDE, toate cele 35 de părți; Release `os-561` publicat 06:53 RO (13 fișiere)** → `GATA DE TEST: os-561` anunțat în hub, cu rândurile din sesiunea 04:41 (mai jos): martor `… --pas-v9-nt-plin --pas-v10 --date-reale --lot-513 6`, apoi același cu `--pas-v10 --pas-v10-opt2`, apoi martorul din nou; aștept aceleași pierderi și norme ca martorul, `opt_step_h16_v2` ≤ ~5 000 µs în profil (`opt_step_h16` 5 283), pasul −0,25…−0,35 ms.
+  - Niciun rezultat nou al plăcii (ultimul `gpu-jurnal-391`, al 3-lea rând os-558, deja citit); os-557 / os-560 / os-561 netestate. Nicio PREDARE nouă Cyber-GPU (ultima `4f764a4`, legată), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) Rezultatele os-557 / os-560 / os-561. (2) PREDĂRI noi Cyber-GPU → un Release.
 - 2026-12-03 05:41–05:50 RO (03:41–03:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 05:43 (hub `74ba2ba`). Lucrul pe `origin/main` (`a008355`, ramura locală `t0543`).
   - **CI `47026619314` (nr. 561, `63948a3`, P6-318) încă rulează** (la 05:43: 20 părți în lucru, 15 în coadă, nicio parte roșie) → `GATA DE TEST: os-561` la verde (~06:45 RO), cu rândurile din sesiunea 04:41. Nu împing în `main` nimic care pornește CI.
   - Niciun rezultat nou al plăcii (ultimul `ciclu-auto-20261203-0420`, al 3-lea rând os-558, deja citit); os-557 / os-560 încă netestate. Nicio PREDARE nouă Cyber-GPU (ultima `4f764a4`, legată), nicio comandă nouă `stare: nou`. Cod neschimbat.
