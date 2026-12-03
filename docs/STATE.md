@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 05:41–05:50 RO (03:41–03:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 05:43 (hub `74ba2ba`). Lucrul pe `origin/main` (`a008355`, ramura locală `t0543`).
+  - **CI `47026619314` (nr. 561, `63948a3`, P6-318) încă rulează** (la 05:43: 20 părți în lucru, 15 în coadă, nicio parte roșie) → `GATA DE TEST: os-561` la verde (~06:45 RO), cu rândurile din sesiunea 04:41. Nu împing în `main` nimic care pornește CI.
+  - Niciun rezultat nou al plăcii (ultimul `ciclu-auto-20261203-0420`, al 3-lea rând os-558, deja citit); os-557 / os-560 încă netestate. Nicio PREDARE nouă Cyber-GPU (ultima `4f764a4`, legată), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) din sesiunea 04:41: CI 561 verde → `GATA DE TEST: os-561` cu rândurile scrise acolo; la roșu: reparare întâi. (2) Rezultatele os-560 / os-557.
 - 2026-12-03 04:41–05:25 RO (02:41–03:25 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 04:43 (hub `29c60c7`). Lucrul pe `origin/main` (`1e28cf7`, ramura locală `s0443`; `main` local vechi, divergent, neatins).
   - **PREDARE nouă Cyber-GPU `4f764a4` (C-168 v10 F3e, nota `C-168_V10_F3e_opt-h16-v2.md`) legată: P6-318** (`63948a3`, în `main`): dependența `cc7cbd5` → `4f764a4`; opțiunea `--pas-v10-opt2` (pe locul lui `--pas-v10-opt`, niciodată împreună) = `opt_step_h16_v2` (SHA-256 `b34af779…f7b8e4`, 19 registre) + `v10_opt::finish_v2`; profilul numește `opt_step_h16_v2`; rândul `kt antrenare-513 v10 opt:pas pe opt_step_h16_v2`.
   - Teste: `ghpush` (123), `boot`, `kronos-gpu-antrenare-513-v10-opt` (104, mutat pe `nt-plin-v10-cap-x16-o16-r-opt2`, SIMULARE) TREC. `verifica-rand`: martorul și rândul `-opt2` PRIMITE, `-opt -opt2` REFUZAT.
