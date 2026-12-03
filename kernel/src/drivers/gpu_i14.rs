@@ -12685,6 +12685,8 @@ const KT_513_V10_STEP_LAUNCHES: &str = "kt antrenare-513 v10 lansari pe pas dupa
 // P6-301 (C-169 S4d, note C-169_S4d_pas-q8): the 8-bit step, and what the first step's finish built.
 const KT_513_Q8: &str = "kt antrenare-513 pasul pe 8 biti in pas (1/0)";
 const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
+// P6-317 (C-169 S2c, note C-169_S2c_q8-cols-t-v3).
+const KT_513_Q8_V3: &str = "kt antrenare-513 q8_cols_t_v3 in pas (1/0)";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -12692,12 +12694,21 @@ const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
 /// they go through `with_cols_t_v2` too), not only roundings, so both kinds are renamed; products, other programs
 /// and the count stay the same.
 pub(crate) fn q8_label_v2(kinds: Vec<nvidia_ga104::q8_train::Q8Kind>) -> Vec<nvidia_ga104::q8_train::Q8Kind> {
+    q8_label_as(kinds, "q8_cols_t_v2")
+}
+
+/// P6-317 (note C-169_S2c_q8-cols-t-v3, point 4): as [`q8_label_v2`], for `--pas-q8-v3` (`q8_cols_t_v3`).
+pub(crate) fn q8_label_v3(kinds: Vec<nvidia_ga104::q8_train::Q8Kind>) -> Vec<nvidia_ga104::q8_train::Q8Kind> {
+    q8_label_as(kinds, "q8_cols_t_v3")
+}
+
+fn q8_label_as(kinds: Vec<nvidia_ga104::q8_train::Q8Kind>, name: &'static str) -> Vec<nvidia_ga104::q8_train::Q8Kind> {
     use nvidia_ga104::q8_train::Q8Kind as K;
     kinds
         .into_iter()
         .map(|k| match k {
-            K::Round { prog: "q8_cols_t" } => K::Round { prog: "q8_cols_t_v2" },
-            K::Weight { prog: "q8_cols_t" } => K::Weight { prog: "q8_cols_t_v2" },
+            K::Round { prog: "q8_cols_t" } => K::Round { prog: name },
+            K::Weight { prog: "q8_cols_t" } => K::Weight { prog: name },
             other => other,
         })
         .collect()
@@ -13169,7 +13180,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-301 (`--pas-q8`, cyber-gpu `7a61c9e`, note C-169_S4d_pas-q8): P3p's zone finished by `q8_train::{plan, finish}`
     // instead of v10 (both rewrite qkv: the line refuses them together; here v10 wins if both were ever set).
     let q8_on = nt_filled_on && !v10_on && super::gpu_tur::TRAIN_513_Q8_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
-    let q8_v2_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-317 (`--pas-q8-v3`, cyber-gpu `cc7cbd5`, note C-169_S2c_q8-cols-t-v3): `q8_cols_t_v3` in place of v2 (v3 wins).
+    let q8_v3_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V3_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    let q8_v2_on = q8_on && !q8_v3_on && super::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -13792,7 +13805,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: --pas-q8 cere pasul P3p (--pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin); nimic trimis", p, tag));
             return Err(bad("pasul mixt rapid: --pas-q8 fara P3p"));
         }
-        let cols_t = if q8_v2_on { p8::COLS_T_V2 } else { p8::COLS_T };
+        let cols_t = if q8_v3_on { p8::COLS_T_V3 } else if q8_v2_on { p8::COLS_T_V2 } else { p8::COLS_T };
         let (res, gf, gb) = (s9::Tail::Res.program(), s9::Tail::GeluFwd.program(), s9::Tail::GeluBack.program());
         let codes: [(&str, &[u8], &str, u32); 8] = [
             (p8::ROWS.name, p8::ROWS.code, p8::ROWS.sha256, p8::ROWS.registers),
@@ -13819,8 +13832,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let names: Vec<String> = codes.iter().map(|(n, _, _, r)| format!("{} ({} registre)", n, r)).collect();
         lines.push(format!(
             "{}: kronos --gpu: {}: --pas-q8{} (nota Cyber-GPU C-169_S4d_pas-q8, q8_train::plan + {} peste zona P3p, in locul lui v10): {} — aceleasi binare ca os-542 / os-543{} —, SHA-256 verificate",
-            p, tag, if q8_v2_on { " --pas-q8-v2" } else { "" }, if q8_v2_on { "finish_cols_t_v2" } else { "finish" }, names.join(", "),
-            if q8_v2_on { ", in afara de q8_cols_t_v2 (nou pe placa)" } else { "" }
+            p, tag, if q8_v3_on { " --pas-q8-v3" } else if q8_v2_on { " --pas-q8-v2" } else { "" },
+            if q8_v3_on { "finish_cols_t_v3" } else if q8_v2_on { "finish_cols_t_v2" } else { "finish" }, names.join(", "),
+            if q8_v3_on { ", in afara de q8_cols_t_v3 (nou pe placa, SHA-256 18b73bac...f829)" } else if q8_v2_on { ", in afara de q8_cols_t_v2" } else { "" }
         ));
         Some(m)
     } else {
@@ -13839,6 +13853,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_V10, value: u32::from(v10_maps.is_some() && v10_on) });
         journal.push(Event::Value { what: KT_513_Q8, value: u32::from(q8_maps.is_some()) });
         journal.push(Event::Value { what: KT_513_Q8_V2, value: u32::from(q8_maps.is_some() && q8_v2_on) });
+        journal.push(Event::Value { what: KT_513_Q8_V3, value: u32::from(q8_maps.is_some() && q8_v3_on) });
         journal.push(Event::Value { what: KT_513_Q8_V10, value: u32::from(q8_maps.is_some() && v10_maps.is_some() && q8_v10_on) });
     }
     if tier_on {
@@ -14797,7 +14812,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 let n_in = via.as_ref().map_or(0, |v| v.copies_in.len()) + head_copies;
                                 let progs8 = qt::Q8Programs { rows: m[0].va, colmax: m[1].va, cols_t: m[2].va, ln_fwd_q8: m[3].va, rs: m[4].va, rs_res: m[5].va, rs_geluf: m[6].va, rs_gelu: m[7].va };
                                 let mut zb = zb;
-                                let (q2, kinds) = if q8_v2_on {
+                                let (q2, kinds) = if q8_v3_on {
+                                    qt::finish_cols_t_v3(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
+                                } else if q8_v2_on {
                                     qt::finish_cols_t_v2(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
                                 } else {
                                     qt::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
@@ -14814,7 +14831,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     ]));
                                     // P6-311 (note C-157_OS553 §mic): with `-v2` the profile names the program
                                     // `q8_cols_t_v2` (the library keeps the v1 name, it is the address key).
-                                    q8_kinds = Some(if q8_v2_on { q8_label_v2(kinds) } else { kinds });
+                                    // P6-317: with `-v3`, `q8_cols_t_v3`.
+                                    q8_kinds = Some(if q8_v3_on { q8_label_v3(kinds) } else if q8_v2_on { q8_label_v2(kinds) } else { kinds });
                                 }
                                 (zb, q2)
                             }
@@ -15309,7 +15327,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_Q8_QMDS, value: all });
         lines.push(format!(
             "{}: kronos --gpu: {}: pasul pe 8 biti (--pas-q8{}, nota Cyber-GPU C-169_S4d_pas-q8) pe pas: {} produse pe mm_s8_v9n_nt_rs*, {} copii ale greutatilor, {} rotunjiri, {} ln_fwd_q8, {} produse ramase pe programul lor din P3p; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 144, 144, 264, 24, 0; Q5 820 + copiile lotului, prin RAM 827)",
-            p, tag, if q8_v2_on { " --pas-q8-v2" } else { "" }, pr, w, r, ln, left, all
+            p, tag, if q8_v3_on { " --pas-q8-v3" } else if q8_v2_on { " --pas-q8-v2" } else { "" }, pr, w, r, ln, left, all
         ));
     }
     if let Some([w, n, ln, cp, left]) = v10_counts.get() {

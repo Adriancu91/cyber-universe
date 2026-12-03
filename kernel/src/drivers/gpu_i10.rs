@@ -478,6 +478,8 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::Tail::GeluFwd.program().code, c::mm_s8_v9n_nt_rs_geluf_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::Tail::GeluBack.program().code, c::mm_s8_v9n_nt_rs_gelu_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::q8_step::COLS_T_V2.code, c::q8_cols_t_on_cpu, c::Q8_COLS_T_V2_NEEDS);
+            // P6-317 (C-169 S2c, cyber-gpu `cc7cbd5`): `q8_cols_t_v3` (`--pas-q8-v3`), the column maximum in its own order.
+            cp.register_program_with_needs(nvidia_ga104::q8_step::COLS_T_V3.code, c::q8_cols_t_v3_on_cpu, c::Q8_COLS_T_V3_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);

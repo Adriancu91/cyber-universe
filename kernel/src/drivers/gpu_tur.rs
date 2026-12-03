@@ -881,6 +881,11 @@ pub static TRAIN_513_Q8_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::a
 /// nt-plin-q8-v2` (test build). Off by default.
 pub static TRAIN_513_Q8_V2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-317 (C-169 S2c, cyber-gpu `cc7cbd5`, note `C-169_S2c_q8-cols-t-v3.md`): with [`TRAIN_513_Q8_IN_CYCLE`], every
+/// `q8_cols_t` of the step on `q8_cols_t_v3` (`q8_train::finish_cols_t_v3`, the same QMD list and bits as v2), in place
+/// of v2. `--pas-q8-v3` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v3` (test build). Off by default.
+pub static TRAIN_513_Q8_V3_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-302 (C-169 S4e, cyber-gpu `2ffe510`, note `C-169_S4e_pas-q8-v10.md`): with [`TRAIN_513_Q8_IN_CYCLE`], the tied head
 /// (`inainte:logit`) on `mm_tc_v10_nt` too: `q8_train::plan_v10_head`, `v10_step::finish` first, then `q8_train::finish`
 /// with `n_in + 1`. `--pas-q8-v10` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v10` (test build). Off by default.

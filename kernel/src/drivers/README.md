@@ -298,6 +298,10 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `--pas-q8-cap` (doar după `--pas-q8-v10`; `TRAIN_513_Q8_CAP_IN_CYCLE`) pune peste pasul pe 8 biți capul f16 al căii f16
     (`v10_head` + `v10_xent16` + `v10_xent_o16` după `v10_step::finish`, apoi `q8_train::finish_cols_t_v2`); copia f16 a lui
     dY după zona pe 8 biți (+96 MiB la lot 6). Testat în scenariul `kronos-gpu-antrenare-513-q8-v10` (`gpu pas-dw-sim nt-plin-q8-v10-cap`).
+    **P6-317 (C-169 S2c, nota Cyber-GPU `C-169_S2c_q8-cols-t-v3.md`, `cc7cbd5`):** `--pas-q8 --pas-q8-v3` (în locul lui
+    `-v2`, doar imediat după `--pas-q8`; primește implicit `--pas-q8-v10`; `TRAIN_513_Q8_V3_IN_CYCLE`): `q8_step::COLS_T_V3`
+    la adresa `cols_t` și `q8_train::finish_cols_t_v3` (maximul coloanei pe toate cele 256 de fire; aceeași listă, aceiași
+    biți ca v2); profilul numește `q8_cols_t_v3`. Testat în scenariul `kronos-gpu-antrenare-513-q8` (`gpu pas-dw-sim nt-plin-q8-v3`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește
