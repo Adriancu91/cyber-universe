@@ -306,6 +306,13 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `--pas-v10-opt`, pe același loc; `TRAIN_513_V10_OPT_V2_IN_CYCLE`): `opt:pas` pe `opt_step_h16_v2` prin `v10_opt::finish_v2`
     (tabelul citit o dată pe warp: o citire, un vot, 4 schimburi între fire; aceiași biți ca `opt_step_h16`, 19 registre);
     profilul îl numește `opt_step_h16_v2`. Testat în scenariul `kronos-gpu-antrenare-513-v10-opt` (`gpu pas-dw-sim nt-plin-v10-cap-x16-o16-r-opt2`).
+    **P6-320 (C-169 S5-B, notele Cyber-GPU `C-169_S5B_q8-rows-cm.md` și `C-157_OS561_q8-v3.md`, `c65a349`):** `--pas-q8`
+    primește acum implicit `--pas-q8-v3` (martorul: `--pas-q8 --pas-q8-v2`; `--pas-q8 --pas-q8-fara-v10` rămâne pe v2).
+    `--pas-q8-rcm` (ultimul din grupul pe 8 biți, după `-cap` / `-fara-cap`, doar peste v2 / v3; `TRAIN_513_Q8_RCM_IN_CYCLE`):
+    `q8_step::ROWS_CM` la adresa lui și `q8_train::finish_rows_cm` — copiile int8 ale greutăților pe `q8_rows_cm` (`q8_rows` +
+    `q8_colmax` într-o trecere, 96 de lansări în loc de 144; aceiași biți). Doar dacă toate matricile i se potrivesc
+    (k % 128, k ≤ 3 072, n % 64 — #513 da, modelul mic din SIMULARE nu); altfel raportul scrie „q8_rows_cm NEFOLOSIT” și
+    copiile rămân pe programele vechi. Testat în scenariul `kronos-gpu-antrenare-513-q8` (`gpu pas-dw-sim nt-plin-q8-rcm`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește
