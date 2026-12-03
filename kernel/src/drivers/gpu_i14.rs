@@ -12693,6 +12693,8 @@ const KT_513_Q8_V2: &str = "kt antrenare-513 q8_cols_t_v2 in pas (1/0)";
 const KT_513_Q8_V3: &str = "kt antrenare-513 q8_cols_t_v3 in pas (1/0)";
 // P6-320 (C-169 S5-B, note C-169_S5B_q8-rows-cm).
 const KT_513_Q8_RCM: &str = "kt antrenare-513 q8_rows_cm in pas (1/0)";
+// P6-326 (C-169 S6, note C-169_S6_q8-dy-cm).
+const KT_513_Q8_DY: &str = "kt antrenare-513 perechi dX / dW cu dY citit o data";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -13192,6 +13194,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-320 (`--pas-q8-rcm`, cyber-gpu `c65a349`, note C-169_S5B_q8-rows-cm): the weight copies on `q8_rows_cm`, only over
     // `q8_cols_t` v2 / v3 (`finish_rows_cm` refuses v1).
     let q8_rcm_on = (q8_v2_on || q8_v3_on) && super::gpu_tur::TRAIN_513_Q8_RCM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-326 (`--pas-q8-dy`, cyber-gpu `502ee0d`, note C-169_S6_q8-dy-cm): dY of every dX / dW pair read once, only over
+    // `q8_cols_t` v2 / v3 (`finish_dy_cm` refuses v1); the same `q8_rows_cm` address as `--pas-q8-rcm`.
+    let q8_dy_on = (q8_v2_on || q8_v3_on) && super::gpu_tur::TRAIN_513_Q8_DY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -13870,7 +13875,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     // P6-320 (`--pas-q8-rcm`, note C-169_S5B_q8-rows-cm): `q8_rows_cm` at its own address (256-aligned, with the tail
     // page), SHA-256 first; `Q8Programs` stays as it is.
-    let rcm_map: Option<Mapping> = if q8_rcm_on && q8_maps.is_some() {
+    // P6-326: loaded for `--pas-q8-dy` too (one address for both uses).
+    let rcm_map: Option<Mapping> = if (q8_rcm_on || q8_dy_on) && q8_maps.is_some() {
         let r = nvidia_ga104::q8_step::ROWS_CM;
         if sha256_hex(r.code) != r.sha256 {
             lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, r.name));
@@ -13881,10 +13887,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         let x = map_vram(st, program_map_bytes(r.code.len() as u64))?;
         put_bytes(st.mem.writer_mut(), x.pa, r.code)?;
+        if q8_dy_on {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-dy (nota Cyber-GPU C-169_S6_q8-dy-cm, q8_train::finish_dy_cm): dY citit o data pe {} ({} registre, {} B; in jobul dX q8_rows_cm(dY), in jobul dW fara q8_colmax(dY), -48 de lansari pe pas la #513), SHA-256 881073c6...a144 verificat",
+                p, tag, r.name, r.registers, r.code.len()
+            ));
+        }
+        if q8_rcm_on {
         lines.push(format!(
             "{}: kronos --gpu: {}: --pas-q8-rcm (nota Cyber-GPU C-169_S5B_q8-rows-cm, q8_train::finish_rows_cm): copiile greutatilor pe {} ({} registre, {} B; q8_rows + q8_colmax intr-o trecere, 96 de lansari in loc de 144) — nou pe placa, SHA-256 881073c6...a144 verificat",
             p, tag, r.name, r.registers, r.code.len()
         ));
+        }
         Some(x)
     } else {
         None
@@ -14582,6 +14596,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_counts: core::cell::Cell<Option<[u32; 6]>> = core::cell::Cell::new(None);
     // P6-320: whether the first step's weight copies went on `q8_rows_cm` (the small SIMULARE model does not fit it).
     let q8_rcm_used: core::cell::Cell<Option<bool>> = core::cell::Cell::new(None);
+    // P6-326: how many dX / dW pairs of the first step read dY once (`Plan::dy_pairs`; 48 at #513).
+    let q8_dy_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -14891,11 +14907,19 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 // P6-320 (`--pas-q8-rcm`): the weight copies on `q8_rows_cm`, over v2 / v3 — only when
                                 // every weight matrix fits it (k % 128, k <= 3 072, n % 64: #513 does, the small
                                 // SIMULARE model does not); otherwise the old copies, said in the report (not silent).
-                                let use_rcm = rcm_map.as_ref().filter(|_| q.weight_launches_rows_cm().is_some());
+                                let use_rcm = rcm_map.as_ref().filter(|_| q8_rcm_on && q.weight_launches_rows_cm().is_some());
                                 if k == 0 {
                                     q8_rcm_used.set(Some(use_rcm.is_some()));
                                 }
-                                let (q2, kinds) = if let Some(rm) = use_rcm {
+                                // P6-326 (`--pas-q8-dy`): `finish_dy_cm` picks the pairs itself (`Plan::dy_pairs`); the
+                                // weight copies on `q8_rows_cm` too only where `--pas-q8-rcm` is given and fits.
+                                let use_dy = rcm_map.as_ref().filter(|_| q8_dy_on);
+                                if k == 0 && use_dy.is_some() {
+                                    q8_dy_pairs.set(Some(q.dy_pairs().len() as u32));
+                                }
+                                let (q2, kinds) = if let Some(rm) = use_dy {
+                                    qt::finish_dy_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 }, use_rcm.is_some())?
+                                } else if let Some(rm) = use_rcm {
                                     qt::finish_rows_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 })?
                                 } else if q8_v3_on {
                                     qt::finish_cols_t_v3(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
@@ -15426,7 +15450,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, if q8_v3_on { " --pas-q8-v3" } else if q8_v2_on { " --pas-q8-v2" } else { "" }, pr, w, r, ln, left, all
         ));
         // P6-320 (`--pas-q8-rcm`): used or not, in the journal and in words.
-        if rcm_map.is_some() {
+        if q8_rcm_on && rcm_map.is_some() {
             let used = q8_rcm_used.get() == Some(true);
             journal.push(Event::Value { what: KT_513_Q8_RCM, value: u32::from(used) });
             lines.push(if used {
@@ -15434,6 +15458,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             } else {
                 format!("{}: kronos --gpu: {}: --pas-q8-rcm: q8_rows_cm NEFOLOSIT: matricile modelului nu i se potrivesc (k % 128, k <= 3 072, n % 64; la #513 se potrivesc); copiile greutatilor pe q8_rows + q8_colmax, ca fara --pas-q8-rcm", p, tag)
             });
+        }
+        // P6-326 (`--pas-q8-dy`): the pairs that read dY once, in the journal and in words (0 = as without it).
+        if q8_dy_on && rcm_map.is_some() {
+            let pairs = q8_dy_pairs.get().unwrap_or(0);
+            journal.push(Event::Value { what: KT_513_Q8_DY, value: pairs });
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-dy: {} perechi dX / dW cu dY citit o data pe q8_rows_cm ({} lansari pe pas; Cyber-GPU, #513: 48 perechi, -48 de lansari){}",
+                p, tag, pairs, all, if pairs == 0 { "; NICIO PERECHE: formele modelului nu i se potrivesc lui q8_rows_cm, pasul ca fara --pas-q8-dy" } else { "" }
+            ));
         }
     }
     if let Some([w, n, ln, cp, left]) = v10_counts.get() {

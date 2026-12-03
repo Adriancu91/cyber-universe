@@ -891,6 +891,13 @@ pub static TRAIN_513_Q8_V3_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// same bits in SIMULARE). `--pas-q8-rcm` only (cycle) and `gpu pas-dw-sim nt-plin-q8-rcm` (test build). Off by default.
 pub static TRAIN_513_Q8_RCM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-326 (C-169 S6, cyber-gpu `502ee0d`, note `C-169_S6_q8-dy-cm.md`): with [`TRAIN_513_Q8_IN_CYCLE`] over `q8_cols_t`
+/// v2 / v3, the dY of every dX / dW pair read once (`q8_train::finish_dy_cm`: `q8_rows_cm` in the dX job, no
+/// `q8_colmax(dY)` in the dW job; 48 launches fewer per step at #513, the same bits in SIMULARE). With
+/// [`TRAIN_513_Q8_RCM_IN_CYCLE`] the weight copies stay on `q8_rows_cm` too. `--pas-q8-dy` only (cycle) and
+/// `gpu pas-dw-sim nt-plin-q8-rcm-dy` (test build). Off by default.
+pub static TRAIN_513_Q8_DY_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-302 (C-169 S4e, cyber-gpu `2ffe510`, note `C-169_S4e_pas-q8-v10.md`): with [`TRAIN_513_Q8_IN_CYCLE`], the tied head
 /// (`inainte:logit`) on `mm_tc_v10_nt` too: `q8_train::plan_v10_head`, `v10_step::finish` first, then `q8_train::finish`
 /// with `n_in + 1`. `--pas-q8-v10` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v10` (test build). Off by default.

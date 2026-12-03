@@ -319,6 +319,12 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `q8_colmax` într-o trecere, 96 de lansări în loc de 144; aceiași biți). Doar dacă toate matricile i se potrivesc
     (k % 128, k ≤ 3 072, n % 64 — #513 da, modelul mic din SIMULARE nu); altfel raportul scrie „q8_rows_cm NEFOLOSIT” și
     copiile rămân pe programele vechi. Testat în scenariul `kronos-gpu-antrenare-513-q8` (`gpu pas-dw-sim nt-plin-q8-rcm`).
+    **P6-326 (C-169 S6, nota Cyber-GPU `C-169_S6_q8-dy-cm.md`, `502ee0d`):** `--pas-q8-dy` (ultimul din grupul pe 8 biți,
+    după `-cap` / `-fara-cap` / `-rcm`, doar peste v2 / v3; `TRAIN_513_Q8_DY_IN_CYCLE`): `q8_train::finish_dy_cm` — la fiecare
+    pereche dX / dW a aceluiași Linear, jobul dX face `q8_rows_cm(dY)` (rândurile + maximele coloanelor), iar jobul dW nu mai
+    face `q8_colmax(dY)`: 48 de lansări mai puțin pe pas la #513, aceiași biți. Aceeași adresă `q8_rows_cm` ca la `-rcm`; cu
+    `-rcm` și copiile greutăților rămân pe `q8_rows_cm`. Perechile le alege `Plan::dy_pairs` (numărul lor în jurnal și în
+    raport; 0 = pasul ca fără `-dy`). Testat în `kronos-gpu-antrenare-513-q8` (`gpu pas-dw-sim nt-plin-q8-rcm-dy`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește
