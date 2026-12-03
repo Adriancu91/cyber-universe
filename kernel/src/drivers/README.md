@@ -330,6 +330,14 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     geamanii `_pf` din `mm_s8_v9::PF_PROGRAMS` (capătul `bias` / `res` / `u` citit cu o bucată înainte), încărcați în aceleași
     4 locuri din `q8_train::Q8Programs` — aceleași câmpuri QMD, aceiași biți. SHA-256 și `pf_of` verificate înainte.
     Testat în `kronos-gpu-antrenare-513-q8` (`gpu pas-dw-sim nt-plin-q8-rcm-dy-pf`).
+    **P6-329 (C-173 1b, nota Cyber-GPU `C-173_1b_q8-wq.md`, `c8a8915`):** `--pas-q8-wq` (în locul lui `-rcm`, imediat după
+    `-cap` / `-fara-cap`, doar peste v2 / v3; nu cu `-rcm` / `-dy`; `-pf` poate veni după; `TRAIN_513_Q8_WQ_IN_CYCLE`): copiile
+    int8 ale tuturor greutăților în 3 lansări (`q8_wmax`, `q8_wscale`, `q8_wq` peste un tabel de 3 KiB, `q8_train::finish_wq`)
+    în loc de 144. Programele cu SHA-256 verificat, fiecare la adresa lui; tabelul + maximele parțiale (~8 MB la #513) într-o
+    zonă VRAM separată, după zona pe 8 biți; tabelul scris o dată la primul pas, identic la următorii (altfel oprire). În
+    SIMULARE cele 3 programe au modelele lor pe procesor (`gpu_sim::cmdproc::q8_w*_on_cpu`). Rândul de jurnal
+    `kt antrenare-513 copiile greutatilor in 3 lansari (q8_wq)`. Testat în `kronos-gpu-antrenare-513-q8-wq`
+    (`gpu pas-dw-sim nt-plin-q8-wq-pf`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește

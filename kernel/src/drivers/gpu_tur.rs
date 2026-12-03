@@ -905,6 +905,13 @@ pub static TRAIN_513_Q8_DY_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// Off by default.
 pub static TRAIN_513_Q8_PF_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-329 (C-173 1b, cyber-gpu `c8a8915`, note `C-173_1b_q8-wq.md`): with [`TRAIN_513_Q8_IN_CYCLE`] over `q8_cols_t`
+/// v2 / v3, the int8 copies of all the weight matrices in 3 launches (`q8_wmax`, `q8_wscale`, `q8_wq` over one table,
+/// `q8_train::finish_wq`) in place of 144; the same bits in SIMULARE. Never with [`TRAIN_513_Q8_RCM_IN_CYCLE`] /
+/// [`TRAIN_513_Q8_DY_IN_CYCLE`] (the line refuses them together). `--pas-q8-wq` only (cycle) and
+/// `gpu pas-dw-sim nt-plin-q8-wq-pf` (test build). Off by default.
+pub static TRAIN_513_Q8_WQ_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-302 (C-169 S4e, cyber-gpu `2ffe510`, note `C-169_S4e_pas-q8-v10.md`): with [`TRAIN_513_Q8_IN_CYCLE`], the tied head
 /// (`inainte:logit`) on `mm_tc_v10_nt` too: `q8_train::plan_v10_head`, `v10_step::finish` first, then `q8_train::finish`
 /// with `n_in + 1`. `--pas-q8-v10` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v10` (test build). Off by default.

@@ -71,6 +71,7 @@ jobs:
   # cache save hit 60:06; that machine ran ~1.4-2x slower: -v7 753 -> 1058 s, -v8 611 -> 1062 s). `tests/durate-ci.txt` remade
   # from the 34 logs of run 47098674962 (244 scenarios, 1057 min): ~31.5 min per part out of 34 -> forty QEMU parts (~26.7 min),
   # so a part survives a machine ~2x slower than the table.
+  # P6-329: + `kronos-gpu-antrenare-513-q8-wq` (~18 min, 1100 s in the table): ~26.9 min per part out of 40 (still 40 parts).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04

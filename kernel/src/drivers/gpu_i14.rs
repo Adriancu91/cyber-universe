@@ -12697,6 +12697,8 @@ const KT_513_Q8_RCM: &str = "kt antrenare-513 q8_rows_cm in pas (1/0)";
 const KT_513_Q8_DY: &str = "kt antrenare-513 perechi dX / dW cu dY citit o data";
 // P6-327 (C-169 S7, note C-169_S7_mm-s8-pf).
 const KT_513_Q8_PF: &str = "kt antrenare-513 mm_s8 _pf in pas (1/0)";
+// P6-329 (C-173 1b, note C-173_1b_q8-wq): the weight-copy launches per step when they are `q8_wmax` / `q8_wscale` / `q8_wq`.
+const KT_513_Q8_WQ: &str = "kt antrenare-513 copiile greutatilor in 3 lansari (q8_wq)";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -12989,6 +12991,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let rec_cap = ((ctx.rec.size / 16) as usize).saturating_sub(1).min(STRIDE as usize - 1);
     let (a, mut bsz, tl, steps, piece, split) = if board {
         (train::M513, 2usize, 512usize, 10usize, 64u64 << 20, rec_cap)
+    } else if super::gpu_tur::TRAIN_513_Q8_WQ_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+        // P6-329 (`--pas-q8-wq`): `q8_wmax` / `q8_wq` take only n % 64, k % 128 (E 64 has k = 64), so the small SIMULARE
+        // model is Cyber-GPU's T368b mini model in width (E 128, 2 heads, head size 64 as #513); the rest as below.
+        (train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 32) }, 2usize, 32usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
     } else {
         (am::arch(am::VOCAB, 32), 2usize, 32usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
     };
@@ -13201,6 +13207,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_dy_on = (q8_v2_on || q8_v3_on) && super::gpu_tur::TRAIN_513_Q8_DY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-327 (`--pas-q8-pf`, cyber-gpu `34e9463`, note C-169_S7_mm-s8-pf): the four 8-bit products on their `_pf` twins.
     let q8_pf_on = q8_on && super::gpu_tur::TRAIN_513_Q8_PF_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-329 (`--pas-q8-wq`, cyber-gpu `c8a8915`, note C-173_1b_q8-wq): all the weight copies in 3 launches over one table,
+    // only over `q8_cols_t` v2 / v3 (`finish_wq` refuses v1) and never with `-rcm` / `-dy` (the line refuses them together).
+    let q8_wq_on = (q8_v2_on || q8_v3_on) && !q8_rcm_on && !q8_dy_on && super::gpu_tur::TRAIN_513_Q8_WQ_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -13924,6 +13933,33 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-329 (`--pas-q8-wq`, note C-173_1b_q8-wq): `q8_wmax`, `q8_wscale`, `q8_wq` (never ran on a board), SHA-256 first,
+    // each at its own 256-aligned address with the tail page.
+    let wq_maps: Option<[Mapping; 3]> = if q8_wq_on && q8_maps.is_some() {
+        let progs = nvidia_ga104::q8_step::W_PROGRAMS;
+        if let Some(r) = progs.iter().find(|r| sha256_hex(r.code) != r.sha256) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, r.name));
+            return Err(bad("pasul mixt rapid: SHA-256 al lui q8_wmax / q8_wscale / q8_wq gresit"));
+        }
+        if progs.iter().any(|r| r.code.len() > 0x1_0000) {
+            return Err(bad("pasul mixt rapid: q8_wmax / q8_wscale / q8_wq mai lung de 64 KiB"));
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 3];
+        for (x, r) in m.iter_mut().zip(progs.iter()) {
+            *x = map_vram(st, program_map_bytes(r.code.len() as u64))?;
+            if !x.va.is_multiple_of(256) {
+                return Err(bad("pasul mixt rapid: q8_wmax / q8_wscale / q8_wq nealiniat"));
+            }
+            put_bytes(st.mem.writer_mut(), x.pa, r.code)?;
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-wq (nota Cyber-GPU C-173_1b_q8-wq, q8_train::finish_wq): copiile int8 ale tuturor greutatilor in 3 lansari peste un tabel: {} — noi pe placa, SHA-256 verificate (4a14f38e... / fc120442... / 3ae57565...)",
+            p, tag, progs.iter().map(|r| format!("{} ({} registre, {} B)", r.name, r.registers, r.code.len())).collect::<Vec<_>>().join(", ")
+        ));
+        Some(m)
+    } else {
+        None
+    };
     if fast_map.is_some() {
         journal.push(Event::Value { what: KT_513_FAST_SM_STEP_KIB, value: mixed_step >> 10 });
     }
@@ -14237,6 +14273,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-302 (`--pas-q8-v10`, note C-169_S4e_pas-q8-v10): the head's f16 copies (the token table + lnf's y), sized by
     // `q8_train::plan_v10_head` on the same list after the 8-bit zone, mapped separately (never over it).
     let mut q8_cap_bytes = 0u64;
+    // P6-329: the bytes of the `q8_wq` table + partial maxima (`Plan::wq_area`), mapped on their own after the 8-bit zone.
+    let mut q8_wq_bytes = 0u64;
     let (q8_zone, q8_head_f16): (Option<Mapping>, Option<Mapping>) = if q8_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
@@ -14306,6 +14344,29 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         } else {
             None
         };
+        // P6-329 (`--pas-q8-wq`): the table's area sized on the same plan (its size does not depend on the base).
+        if wq_maps.is_some() {
+            let probe_wq = (q.base + q.bytes).next_multiple_of(1 << 20);
+            match q.wq_area(probe_wq, (pl.w, pb), (pl.g, pb)) {
+                Ok(a) => {
+                    let wb = a.bytes.max(1).next_multiple_of(PAGE);
+                    let hb = head.as_ref().map_or(0, |(_, hb)| *hb);
+                    if bytes + hb + q8_cap_bytes + wb + ARENA_RESERVE > largest {
+                        lines.push(format!(
+                            "{}: kronos --gpu: {}: NU A RULAT: zona pasului pe 8 biti + tabelul q8_wq ({} MiB) + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                            p, tag, (bytes + hb + q8_cap_bytes + wb) >> 20, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+                        ));
+                        return Err(GpuError::OutOfMemory { requested: bytes + hb + q8_cap_bytes + wb });
+                    }
+                    q8_wq_bytes = wb;
+                }
+                // As `-rcm` on a model it does not fit: the old copies, said in the report (not silent).
+                Err(e) => lines.push(format!(
+                    "{}: kronos --gpu: {}: --pas-q8-wq NEFOLOSIT: {} (q8_wmax / q8_wq cer n % 64, k % 128; la #513 se potrivesc); copiile greutatilor ca fara --pas-q8-wq",
+                    p, tag, e
+                )),
+            }
+        }
         let m = map_vram(st, bytes)?;
         journal.push(Event::Value { what: KT_513_Q8_MIB, value: (q.bytes >> 20) as u32 });
         lines.push(format!(
@@ -14345,12 +14406,29 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         cap_f16
     };
+    // P6-329 (`--pas-q8-wq`): the table + partial maxima of `q8_wq`, after the 8-bit zone (never over it).
+    let wq_zone: Option<Mapping> = if q8_wq_bytes > 0 && q8_zone.is_some() {
+        let m = map_vram(st, q8_wq_bytes)?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("antrenare-513: zona tabelului q8_wq nealiniata"));
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-wq: tabelul + maximele partiale {} KiB in VRAM (Cyber-GPU, #513: tabel 3 KiB + ~8 MB)",
+            p, tag, q8_wq_bytes >> 10
+        ));
+        Some(m)
+    } else {
+        None
+    };
     let mut maps = ctx.maps.clone();
     maps.push(varena);
     // P6-301: the eight programs of the 8-bit step and its zone.
     maps.extend(q8_maps.iter().flatten().copied());
     // P6-320: `q8_rows_cm` (`--pas-q8-rcm`).
     maps.extend(rcm_map);
+    // P6-329: `q8_wmax` / `q8_wscale` / `q8_wq` and their table.
+    maps.extend(wq_maps.iter().flatten().copied());
+    maps.extend(wq_zone);
     maps.extend(q8_zone);
     // P6-293: the four F3b programs and the f16 copies.
     maps.extend(v10_maps.iter().flatten().copied());
@@ -14622,6 +14700,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_rcm_used: core::cell::Cell<Option<bool>> = core::cell::Cell::new(None);
     // P6-326: how many dX / dW pairs of the first step read dY once (`Plan::dy_pairs`; 48 at #513).
     let q8_dy_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
+    // P6-329: the `q8_wq` table written once (at the first step); every later step must plan the same bytes.
+    let wq_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -14941,7 +15021,31 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 if k == 0 && use_dy.is_some() {
                                     q8_dy_pairs.set(Some(q.dy_pairs().len() as u32));
                                 }
-                                let (q2, kinds) = if let Some(rm) = use_dy {
+                                // P6-329 (`--pas-q8-wq`): the table at `wq_zone`, written once; then `finish_wq`.
+                                let use_wq = match (&wq_maps, &wq_zone) {
+                                    (Some(wm), Some(wz)) => {
+                                        let a = q.wq_area(wz.va, (plan.w, pb), (plan.g, pb))?;
+                                        if a.bytes > wz.size {
+                                            return Err(bad("antrenare-513: tabelul q8_wq nu incape in zona lui"));
+                                        }
+                                        let mut t = wq_table.borrow_mut();
+                                        match t.as_ref() {
+                                            None => {
+                                                put_bytes(st.mem.writer_mut(), wz.pa + (a.table - wz.va), &a.table_bytes)?;
+                                                *t = Some(a.table_bytes.clone());
+                                            }
+                                            Some(old) if *old != a.table_bytes => {
+                                                return Err(bad("antrenare-513: tabelul q8_wq s-a schimbat intre pasi"));
+                                            }
+                                            Some(_) => {}
+                                        }
+                                        Some((qt::WqPrograms { wmax: wm[0].va, wscale: wm[1].va, wq: wm[2].va }, a))
+                                    }
+                                    _ => None,
+                                };
+                                let (q2, kinds) = if let Some((wp, a)) = &use_wq {
+                                    qt::finish_wq(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, a, *wp, if q8_v3_on { 3 } else { 2 })?
+                                } else if let Some(rm) = use_dy {
                                     qt::finish_dy_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 }, use_rcm.is_some())?
                                 } else if let Some(rm) = use_rcm {
                                     qt::finish_rows_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 })?
@@ -15482,6 +15586,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             } else {
                 format!("{}: kronos --gpu: {}: --pas-q8-rcm: q8_rows_cm NEFOLOSIT: matricile modelului nu i se potrivesc (k % 128, k <= 3 072, n % 64; la #513 se potrivesc); copiile greutatilor pe q8_rows + q8_colmax, ca fara --pas-q8-rcm", p, tag)
             });
+        }
+        // P6-329 (`--pas-q8-wq`): the weight-copy launches (3 at #513 and on the small model), in the journal and in words.
+        if wq_zone.is_some() {
+            journal.push(Event::Value { what: KT_513_Q8_WQ, value: w });
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-wq: copiile greutatilor in {} lansari pe pas (q8_wmax, q8_wscale, q8_wq; {} lansari pe pas cu copiile lotului; Cyber-GPU, #513: 3 in loc de 144, 820 -> 679)",
+                p, tag, w, all
+            ));
         }
         // P6-326 (`--pas-q8-dy`): the pairs that read dY once, in the journal and in words (0 = as without it).
         if q8_dy_on && rcm_map.is_some() {
