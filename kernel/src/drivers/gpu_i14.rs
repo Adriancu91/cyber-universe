@@ -14503,6 +14503,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let (mut worst_loss, mut worst_norm) = (0.0f64, 0.0f64);
     let (mut board_ns, mut host_us, mut losses, mut norms): (Vec<u64>, Vec<u64>, Vec<f32>, Vec<f32>) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut stopped: Option<String> = None;
+    // P6-321: the step after which the thermal watch stopped the steps (`None` = it did not).
+    let mut thermal_after: Option<usize> = None;
     // P6-182 (os-395 report, Cyber-GPU's ask: "the time per kind of program for #513's step"): the P6-179 profile on
     // #513's list, every step (each part's records are read whole).
     let mut prof: Option<nvidia_ga104::train_profile::StepProfile> = None;
@@ -15241,6 +15243,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 step_dash.push(s);
                 if let Some(v) = stop {
                     stopped = Some(v);
+                    thermal_after = Some(step as usize);
                     return Ok(());
                 }
             }
@@ -15320,6 +15323,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     if let Some(why) = &stopped {
         lines.push(format!("{}: kronos --gpu: {}: {}; proba oprita, fara reincercare", p, tag, why));
+        // P6-321 (Cyber-GPU, C-157_OS561): the steps measured before a thermal stop, in numbers (information only).
+        if let (Some(after), Some(f), Some(z)) = (thermal_after, losses.first(), losses.last()) {
+            lines.push(super::gpu_golden::stopped_steps_line(p, &tag, after, data.batches.len(), losses.len(), us, tok_s, host_med, full_tok_s, *f, *z));
+        }
         lines.push(format!("{}: kronos --gpu: {}: NU A TERMINAT (vezi randul de mai sus)", p, tag));
         return Err(GpuError::Timeout { waited_us: WAIT_US });
     }

@@ -864,6 +864,30 @@ pub(super) fn stop_line(where_: &str, s: &StepSample) -> String {
     format!("ceasul termic {}: {}; tabloul la oprire: {}, {}", where_, s.verdict, stop_text(&s.dash), age_text(s.age_ms))
 }
 
+/// P6-321 (Cyber-GPU, note C-157_OS561 proposal): after a thermal-watch stop, the numbers of the steps already measured
+/// (os-561: the stop came after the last step and the report had no step time). Information only: the verdict stays
+/// "NU A TERMINAT". `after` = the step the watch stopped after, `total` = the steps asked for.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stopped_steps_line(
+    p: &str, tag: &str, after: usize, total: usize, measured: usize, board_us: u64, tok_s: u64, host_us: u64, full_tok_s: u64, first: f32,
+    last: f32,
+) -> String {
+    format!(
+        "{}: kronos --gpu: {}: cifrele pasilor masurati inainte de oprire ({} din {} pasi; ceasul termic a oprit dupa {}): timpul pe pas (median) placa {} us = {} simboluri/s, pasul intreg {} us = {} simboluri/s; pierderea la pornire {:.4}, la ultimul pas masurat {:.4} (doar informativ, proba ramane NU A TERMINAT)",
+        p,
+        tag,
+        measured,
+        total,
+        if after >= total { String::from("ultimul pas") } else { format!("pasul {}", after) },
+        board_us,
+        tok_s,
+        host_us,
+        full_tok_s,
+        first,
+        last
+    )
+}
+
 /// P6-192: median, min and max of the values read (`None` when none was read).
 fn spread(mut v: Vec<u32>) -> Option<(u32, u32, u32)> {
     if v.is_empty() {
@@ -993,6 +1017,10 @@ pub(super) fn dash_summary_self_test() -> bool {
         && verdict_text(nvidia_ga104::gsp::rusd_watch::Verdict::Stop(nvidia_ga104::gsp::rusd_watch::StopReason::Slowdown(0x20)))
             == "OPRIRE: incetinire termica / de urgenta (motive 0x20 = incetinire termica (software))"
         && dash_summary("t", "x", "k", &[]).len() == 1
+        // P6-321: the measured steps' numbers after a thermal stop (after the last step / after step 3 of 6).
+        && stopped_steps_line("t", "k", 6, 6, 6, 77_900, 40_000, 80_100, 38_900, 10.107, 1.9418)
+            == "t: kronos --gpu: k: cifrele pasilor masurati inainte de oprire (6 din 6 pasi; ceasul termic a oprit dupa ultimul pas): timpul pe pas (median) placa 77900 us = 40000 simboluri/s, pasul intreg 80100 us = 38900 simboluri/s; pierderea la pornire 10.1070, la ultimul pas masurat 1.9418 (doar informativ, proba ramane NU A TERMINAT)"
+        && stopped_steps_line("t", "k", 3, 6, 3, 1, 2, 3, 4, 0.0, 0.0).contains("(3 din 6 pasi; ceasul termic a oprit dupa pasul 3)")
         // P6-300: the stop line carries the temperature and the power read at the stop.
         && stop_line("dupa pasul 9", &StepSample { verdict: String::from("OPRIRE: x"), stop: true, ..d(1935, 153_000, 0x24) })
             == "ceasul termic dupa pasul 9: OPRIRE: x; tabloul la oprire: temperatura 60 grade C, puterea 153.0 W din limita 290 W, ceasul nucleului 1935 MHz, memoria 9501 MHz, motivele incetinirii 0x24 = plafonul de putere, incetinire termica (software), varsta valorii 0 ms (marca noua)"
