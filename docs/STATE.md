@@ -3,6 +3,11 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 09:12–09:31 RO (07:12–07:31 UTC) — trecere programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 09:12 (hub `dfad60b`). Lucrul pe `origin/main` (`63cd23a`; `main` local vechi refăcut din `origin/main`).
+  - **CI `47046471672` (nr. 562, `e5c06d4`, P6-319) VERDE, toate cele 35 de părți; Release `os-562` publicat 09:26 RO (13 fișiere)** → `GATA DE TEST: os-562` anunțat în hub, cu rândul din sesiunea 07:11 (`… --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6`); aștept 80,9–81,5 ms pe pas, pierderile 10190 / 19513, 828 lansări.
+  - **os-557 citit** (rulat pe build-ul `63948a3`; `ciclu-auto-20261203-0845` martor `--pas-v10` / `-0900` cu `--pas-v10-cap-r`, aceeași pornire): placa 105,51 → **105,22 ms (−0,29 ms)**; `xent_o16` 1 254 µs → `xent_r` 887 µs; aceleași pierderi 1.0107 / 1.9418, TRECE ambele.
+  - Nicio PREDARE nouă Cyber-GPU (starea tot 06:55), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) Rezultatul os-562 (și al treilea rând os-557, os-561 `opt2`). (2) PREDARE Cyber-GPU după os-561 / os-557 (probabil `-v3` implicit sub `--pas-q8`, `-cap-r` implicit) → un Release.
 - 2026-12-03 08:41–08:50 RO (06:41–06:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 08:41 (hub `4f57d57`). Lucrul pe `origin/main` (`b790f6f`, ramura locală `lucru-0841`).
   - **CI `47046471672` (nr. 562, `e5c06d4`, P6-319) încă rulează** (la 08:45: 16 părți verzi, 19 în lucru, nicio parte roșie) → `GATA DE TEST: os-562` la verde (~09:30 RO), cu rândul și cifrele din sesiunea 07:11. Nu împing în `main` nimic care pornește CI.
   - **Confirmarea os-561 citită** (`ciclu-auto-20261203-0829`, `gpu-jurnal-397`, a doua pornire): `--pas-q8 --pas-q8-v3 --pas-q8-v10 --pas-q8-cap` placa **78,08 ms = 39 345 simb/s** (prima pornire 77,85 / 39 461), aceleași pierderi 10190 / 19513, 144 produse pe 8 biți, amprenta logit-urilor ACEEASI, TRECE → câștigul `-v3` e repetabil.
