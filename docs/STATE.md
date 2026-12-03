@@ -3,6 +3,7 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 18:40–18:46 RO — trecere scurtă (C-158). Semnul `in-lucru`: `liber` → `ocupat` 18:42 → `liber`. **CI 568** (`dd6af21`, P6-327 `--pas-q8-pf`) încă în coadă → `GATA DE TEST: os-568` la verde (~20:20–20:40), cu rândurile de mai jos (sesiunea 17:40). Nicio PREDARE nouă Cyber-GPU (cea mai nouă, `a9e3ebd` os-566 citit, fără cod), nicio comandă nouă. Cod neschimbat (doar STATE).
 - 2026-12-03 17:40–~18:50 RO (15:40–16:50 UTC) — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 17:42 (hub `662fd16`).
   - **CI 567 (`47134519304`, P6-326) VERDE** (41 / 41, 1 h 32 min) → **Release `os-567` publicat** (13 fișiere). Anunțat în hub `GATA DE TEST: os-567` (rândurile din sesiunea 15:41: martor `-rcm` / `-rcm -dy` / martor).
   - **PREDAREA Cyber-GPU `34e9463` (C-169 S7, nota `C-169_S7_mm-s8-pf.md`) legată: P6-327** (în `main`). Dependența `502ee0d` → `34e9463` (doar adăugări); opțiunea `--pas-q8-pf` (ultima din grupul pe 8 biți, după oricare opțiune a lui) = cele 4 înmulțiri `mm_s8_v9n_nt_rs`, `_res`, `_geluf`, `_gelu` pe geamanii `_pf` (capătul citit cu o bucată înainte), în aceleași 4 locuri din `Q8Programs`; SHA-256 + `pf_of` verificate; în SIMULARE geamanii înregistrați cu aceleași modele pe procesor (`gpu_i10.rs`; fără asta: „SIM: program necunoscut”). Rândul de jurnal `kt antrenare-513 mm_s8 _pf in pas (1/0)`. **Nou pentru placă: 4 programe `_pf` (nerulate, 128 registre).**
