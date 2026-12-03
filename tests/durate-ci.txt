@@ -102,7 +102,7 @@ kronos-gpu-antrenare-513-ocupare 616
 kronos-gpu-antrenare-513-placi3 512
 kronos-gpu-antrenare-513-proba64 549
 kronos-gpu-antrenare-513-q8 1059
-kronos-gpu-antrenare-513-q8-wq 1100
+kronos-gpu-antrenare-513-q8-wq 1900
 kronos-gpu-antrenare-513-q8-v10 1103
 kronos-gpu-antrenare-513-rezidual-inainte 715
 kronos-gpu-antrenare-513-rezidual-lipit 681
