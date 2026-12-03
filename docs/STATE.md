@@ -3,6 +3,11 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 08:41–08:50 RO (06:41–06:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 08:41 (hub `4f57d57`). Lucrul pe `origin/main` (`b790f6f`, ramura locală `lucru-0841`).
+  - **CI `47046471672` (nr. 562, `e5c06d4`, P6-319) încă rulează** (la 08:45: 16 părți verzi, 19 în lucru, nicio parte roșie) → `GATA DE TEST: os-562` la verde (~09:30 RO), cu rândul și cifrele din sesiunea 07:11. Nu împing în `main` nimic care pornește CI.
+  - **Confirmarea os-561 citită** (`ciclu-auto-20261203-0829`, `gpu-jurnal-397`, a doua pornire): `--pas-q8 --pas-q8-v3 --pas-q8-v10 --pas-q8-cap` placa **78,08 ms = 39 345 simb/s** (prima pornire 77,85 / 39 461), aceleași pierderi 10190 / 19513, 144 produse pe 8 biți, amprenta logit-urilor ACEEASI, TRECE → câștigul `-v3` e repetabil.
+  - Nicio PREDARE nouă Cyber-GPU (ultima `6d10368`, legată în P6-319), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) CI 562 verde → `GATA DE TEST: os-562` cu rândul din sesiunea 07:11; la roșu: reparare întâi. (2) PREDARE Cyber-GPU după os-561 (probabil `-v3` implicit) → un Release. (3) Rezultatele os-557 / os-561 `opt2`.
 - 2026-12-03 08:10–08:20 RO (06:10–06:20 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 08:11 (hub `5b66327`). Lucrul pe `origin/main` (`2944bd3`).
   - **CI `47046471672` (nr. 562, `e5c06d4`, P6-319) încă rulează** (la 08:15: 20 părți în lucru, 15 în coadă, nicio parte roșie) → `GATA DE TEST: os-562` la verde (~09:30 RO), cu rândul și cifrele din sesiunea 07:11 (mai jos). Nu împing în `main` nimic care pornește CI.
   - **Rezultatul os-561 citit** (`rezultate/2026-12-03-workstation-os561-q8-v3`, `ciclu-auto-20261203-0729 / 0745 / 0800`): martor `--pas-q8 -v2 -v10 -cap` 81,55 / 81,23 ms; **`--pas-q8 --pas-q8-v3 --pas-q8-v10 --pas-q8-cap` 77,85 ms = 39 461 simb/s (−3,54 ms; prezis −1…−3)**, `q8_cols_t_v3` 6,51 ms, aceleași pierderi 1,0190 / 1,9513 → peste Windows + PyTorch (39 115, 100,9 %). Centrul rulează acum confirmarea (a doua pornire), plus os-557 `cap-r` și os-561 `opt2`.
