@@ -79,6 +79,7 @@ kronos-gpu-adam-ram 195
 kronos-gpu-antrenare-513 842
 kronos-gpu-antrenare-513-100k 742
 kronos-gpu-antrenare-513-atentie-ds 824
+kronos-gpu-antrenare-513-atentie-v5 824
 kronos-gpu-antrenare-513-atentie-fwd-tc 670
 kronos-gpu-antrenare-513-atentie-tc16 643
 kronos-gpu-antrenare-513-atentie-v4 630

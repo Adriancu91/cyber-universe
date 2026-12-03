@@ -346,6 +346,13 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     **P6-330 (nota Cyber-GPU `C-157_OS567_r3-dy.md`, `dbbee86`): `xent_r3` implicit.** Un `--pas-v10` simplu primește acum
     `--pas-v10-cap-r3` (eroarea pe `xent_r3`) în locul lui `--pas-v10-cap-r` (os-566 (c): 576 µs în loc de 890, −0,314 ms,
     aceleași numere). Martorul: `--pas-v10 --pas-v10-cap-r`. Nimic nou pentru placă. Testat: `ghpush`.
+    **P6-331 (C-173 (2) treapta A1, nota Cyber-GPU `C-173_A1_attn0-v5.md`, `c2755d5`): `--pas-atentie-v5`.** După tot grupul
+    pasului (sub `--pas-q8` sau `--pas-v10`), doar într-un rând cu `--atentie-ds` (`gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE`; în
+    build-ul de test `gpu atentie-tc16-sim on [v4] ds v5`): în slotul `v4` al `Attn0Programs` se încarcă
+    `attn_back_tile0_tc_v5` (SHA-256 verificat, pagina de pază) — aceleași argumente, bloc, grilă, memorie comună, 56 registre,
+    deci QMD-ul lui v4; lipsesc doar zerourile din dreapta plăcii diagonale, pe care pasul nu le citește. Proba `atentie-513`
+    rămâne pe v4. Jurnalul: `kt antrenare-513 dS pe v5 (1/0)`; în profil numele rămâne `attn_back_tile0_tc_v4`. Nou pentru
+    placă: programul `attn_back_tile0_tc_v5` (18 816 B). Testat: `kronos-gpu-antrenare-513-atentie-v5`, `boot`, `ghpush`.
 
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în
