@@ -494,6 +494,8 @@ impl SimGpu {
             // P6-309 (C-168 v10 F3d / F4d, cyber-gpu `52f81ea`): `opt_step_h16` (`--pas-v10-opt`) and `xent_h16`
             // (`--pas-v10-cap-x16`), registered as in Cyber-GPU's own tests (sim_c168_v10_f3c / sim_c168_v10_f4d).
             cp.register_program(nvidia_ga104::opt_step_h16::OPT_STEP_H16, c::opt_step_h16_on_cpu);
+            // P6-318 (C-168 v10 F3e, cyber-gpu `4f764a4`): `opt_step_h16_v2` (`--pas-v10-opt2`), as in sim_c168_v10_f3e.
+            cp.register_program(nvidia_ga104::opt_step_h16_v2::OPT_STEP_H16_V2, c::opt_step_h16_v2_on_cpu);
             cp.register_program_with_needs(nvidia_ga104::xent_h16::XENT_H16, c::xent_h16_on_cpu, c::XENT_NEEDS);
             // P6-310 (C-168 v10 F4e, cyber-gpu `91ae844`): `xent_o16` (`--pas-v10-cap-o16`), as in sim_c168_v10_f4e.
             cp.register_program_with_needs(nvidia_ga104::xent_o16::XENT_O16, c::xent_o16_on_cpu, c::XENT_NEEDS);

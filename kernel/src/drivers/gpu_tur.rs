@@ -926,6 +926,12 @@ pub static TRAIN_513_V10_XR_IN_CYCLE: core::sync::atomic::AtomicBool = core::syn
 /// step 1 (`v10_opt::{plan, finish}` last). `--pas-v10-opt` (cycle) / `gpu pas-dw-sim nt-plin-v10-opt`.
 pub static TRAIN_513_V10_OPT_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-318 (C-168 v10 F3e, cyber-gpu `4f764a4`, note `C-168_V10_F3e_opt-h16-v2.md`): with [`TRAIN_513_V10_OPT_IN_CYCLE`],
+/// `opt:pas` on `opt_step_h16_v2` (the table read once per warp: one read, a vote, 4 shuffles; same bits as
+/// `opt_step_h16`) through `v10_opt::finish_v2`, in place of `opt_step_h16`. `--pas-v10-opt2` (cycle) /
+/// `gpu pas-dw-sim nt-plin-v10-opt2` (test build). Off by default.
+pub static TRAIN_513_V10_OPT_V2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-260 (C-168 p.2 not done yet): in a board cycle (`test-placa …`) the training runs (`--antrenare-mini`,
 /// `--antrenare-513`) take the synthetic batches (MT19937, seed 0x164) even when Kronos's real data is on the stick
 /// (`/usb/antrenare/date`, copied on 27 nov for C-168): the board's verdicts (the #513 oracle tables, the mixed step's

@@ -12679,6 +12679,8 @@ const KT_513_V10_O16: &str = "kt antrenare-513 v10 eroarea pe xent_o16 (1/0)";
 // P6-315 (C-168 v10 F4f, note C-168_V10_F4f_xent-r): xent_r in the step (each logit row read once).
 const KT_513_V10_XR: &str = "kt antrenare-513 v10 eroarea pe xent_r (1/0)";
 const KT_513_V10_OPT: &str = "kt antrenare-513 v10 opt:pas pe opt_step_h16 (1/0)";
+// P6-318 (C-168 v10 F3e, note C-168_V10_F3e_opt-h16-v2).
+const KT_513_V10_OPT_V2: &str = "kt antrenare-513 v10 opt:pas pe opt_step_h16_v2 (1/0)";
 const KT_513_V10_OPT_STARTUP: &str = "kt antrenare-513 v10 f16_copy mutate la pornire";
 const KT_513_V10_OPT_STARTUP_US: &str = "kt antrenare-513 v10 pornirea f16_copy pe placa (us)";
 const KT_513_V10_STEP_LAUNCHES: &str = "kt antrenare-513 v10 lansari pe pas dupa F3d / F4d";
@@ -13203,6 +13205,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-309 (`--pas-v10-opt`, note C-168_V10_F3d_opt-h16): over `--pas-v10` (and the head), `opt:pas` on `opt_step_h16`,
     // the 13 weight `f16_copy` sent once before step 1.
     let v10_opt_on = v10_on && super::gpu_tur::TRAIN_513_V10_OPT_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-318 (`--pas-v10-opt2`, cyber-gpu `4f764a4`, note C-168_V10_F3e_opt-h16-v2): F3d with `opt_step_h16_v2`
+    // (`v10_opt::finish_v2`; the same lists, one byte of the `opt:pas` QMD differs).
+    let v10_opt_v2_on = v10_opt_on && super::gpu_tur::TRAIN_513_V10_OPT_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
         let pl = if fused_tile {
@@ -13764,7 +13769,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             return Err(bad("pasul mixt rapid: program v10 F3d / F4d nealiniat"));
         }
         put_bytes(st.mem.writer_mut(), m.pa, code)?;
-        lines.push(format!("{}: kronos --gpu: {}: {} (nota Cyber-GPU {}): {} ({} registre), SHA-256 verificat; {}", p, tag, match name { "xent_h16" => "--pas-v10-cap-x16", "xent_o16" => "--pas-v10-cap-o16", "xent_r" => "--pas-v10-cap-r", _ => "--pas-v10-opt" }, note, name, regs, what));
+        lines.push(format!("{}: kronos --gpu: {}: {} (nota Cyber-GPU {}): {} ({} registre), SHA-256 verificat; {}", p, tag, match name { "xent_h16" => "--pas-v10-cap-x16", "xent_o16" => "--pas-v10-cap-o16", "xent_r" => "--pas-v10-cap-r", "opt_step_h16_v2" => "--pas-v10-opt2", _ => "--pas-v10-opt" }, note, name, regs, what));
         Ok(m)
     };
     let x16_map: Option<Mapping> = if v10_x16_on && cap_maps.is_some() {
@@ -13773,7 +13778,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
-    let opt_map: Option<Mapping> = if v10_opt_on && v10_maps.is_some() {
+    let opt_map: Option<Mapping> = if v10_opt_v2_on && v10_maps.is_some() {
+        // P6-318: `opt_step_h16_v2` (never ran on a board) in place of `opt_step_h16`, at the same place in the QMD.
+        use nvidia_ga104::opt_step_h16_v2 as oh2;
+        Some(load_h16(st, lines, "opt_step_h16_v2", oh2::OPT_STEP_H16_V2, oh2::OPT_STEP_H16_V2_SHA256, oh2::REGISTERS, "C-168_V10_F3e_opt-h16-v2, v10_opt::plan + finish_v2 ultimul", "opt:pas scrie si copiile f16 ale greutatilor (tabelul citit o data pe warp: vot + 4 schimburi intre fire, fara bucla); cele f16_copy ale greutatilor se trimit o data, inaintea pasului 1")?)
+    } else if v10_opt_on && v10_maps.is_some() {
         use nvidia_ga104::opt_step_h16 as oh;
         Some(load_h16(st, lines, "opt_step_h16", oh::OPT_STEP_H16, oh::OPT_STEP_H16_SHA256, oh::REGISTERS, "C-168_V10_F3d_opt-h16, v10_opt::plan + finish ultimul", "opt:pas scrie si copiile f16 ale greutatilor; cele f16_copy ale greutatilor se trimit o data, inaintea pasului 1")?)
     } else {
@@ -13797,6 +13806,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.push(Event::Value { what: KT_513_V10_O16, value: u32::from(o16_map.is_some()) });
     journal.push(Event::Value { what: KT_513_V10_XR, value: u32::from(xr_map.is_some()) });
     journal.push(Event::Value { what: KT_513_V10_OPT, value: u32::from(opt_map.is_some()) });
+    journal.push(Event::Value { what: KT_513_V10_OPT_V2, value: u32::from(opt_map.is_some() && v10_opt_v2_on) });
     // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8): the eight programs of the 8-bit step (the os-542 / os-543 binaries;
     // with `--pas-q8-v2` `q8_cols_t_v2` at the `cols_t` address), SHA-256 first, each with the tail page; only over P3p.
     let q8_maps: Option<[Mapping; 8]> = if q8_on {
@@ -14783,7 +14793,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     Some(om) => {
                                         use nvidia_ga104::v10_opt as vo;
                                         let o = vo::plan(&ml, &v, (plan.w, 4 * plan.n_params as u64))?;
-                                        let r = vo::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?;
+                                        // P6-318: with `--pas-v10-opt2` `finish_v2` (opt_step_h16_v2 at `om.va`).
+                                        let r = if v10_opt_v2_on {
+                                            vo::finish_v2(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?
+                                        } else {
+                                            vo::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?
+                                        };
                                         if k == 0 {
                                             let n = |want: vo::OptKind| r.kinds.iter().filter(|x| **x == want).count() as u32;
                                             opt_counts.set(Some([n(vo::OptKind::Startup), n(vo::OptKind::OptH16), r.step.len() as u32]));
@@ -14887,7 +14902,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     if let Some(kinds) = opt_kinds.as_ref() {
                         if let Some(pr) = mprof.take() {
-                            mprof = Some(pr.with_v10_opt(kinds)?);
+                            // P6-318: with `--pas-v10-opt2` the optimizer is named `opt_step_h16_v2`.
+                            mprof = Some(if v10_opt_v2_on { pr.with_v10_opt_v2(kinds)? } else { pr.with_v10_opt(kinds)? });
                         }
                     }
                     // P6-301: with `--pas-q8` the names follow `q8_train::finish` (stage `q8`: the weight copies and the
@@ -15412,8 +15428,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             None => String::from("pornirea nu a rulat"),
         };
         lines.push(format!(
-            "{}: kronos --gpu: {}: --pas-v10-opt (nota Cyber-GPU C-168_V10_F3d_opt-h16) pe pas: {} lansare opt:pas pe opt_step_h16, {} f16_copy mutate la pornire; {}; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 1, 13; 425 -> 412, cu capul 426 -> 413); Cyber-GPU (scris inainte): aceleasi pierderi si norme ca martorul, net -0,2...-0,35 ms pe pas",
-            p, tag, oh, moved, start, all
+            "{}: kronos --gpu: {}: {} pe pas: {} lansare opt:pas pe {}, {} f16_copy mutate la pornire; {}; {} lansari pe pas cu copiile lotului (Cyber-GPU, #513: 1, 13; 425 -> 412, cu capul 426 -> 413); Cyber-GPU (scris inainte): {}",
+            p, tag,
+            if v10_opt_v2_on { "--pas-v10-opt2 (nota Cyber-GPU C-168_V10_F3e_opt-h16-v2)" } else { "--pas-v10-opt (nota Cyber-GPU C-168_V10_F3d_opt-h16)" },
+            oh, if v10_opt_v2_on { "opt_step_h16_v2" } else { "opt_step_h16" }, moved, start, all,
+            if v10_opt_v2_on { "aceleasi pierderi si norme ca martorul --pas-v10, opt_step_h16_v2 <= ~5 000 us (opt_step_h16 5 283), net -0,25...-0,35 ms pe pas" } else { "aceleasi pierderi si norme ca martorul, net -0,2...-0,35 ms pe pas" }
         ));
     }
     if let (Some(nt), true) = (filled_nt.get(), nt_filled_on) {
