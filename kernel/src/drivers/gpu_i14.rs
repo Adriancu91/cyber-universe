@@ -12609,6 +12609,8 @@ const KT_513_ATTN_TC16: &str = "kt antrenare-513 atentia pe f16 (1/0)";
 const KT_513_ATTN_V4: &str = "kt antrenare-513 atentia pe f16 v4 (1/0)";
 /// P6-241: dS of #513's fast mixed step on `attn_back_tile0_tc` / `_v4` (`--atentie-ds`).
 const KT_513_ATTN_DS: &str = "kt antrenare-513 dS pe f16 (1/0)";
+/// P6-331 (`--pas-atentie-v5`): 1 when the dS slot carried `attn_back_tile0_tc_v5` in place of v4.
+const KT_513_ATTN_V5: &str = "kt antrenare-513 dS pe v5 (1/0)";
 /// P6-245: 1 when #513's fast mixed step ran with `mm_tc_v5` on the aligned products (`--pas-v5`).
 const KT_513_MM_V5: &str = "kt antrenare-513 mm_tc_v5 in pas (1/0)";
 /// P6-247: 1 when #513's fast mixed step ran with `mm_tc_v6` first on the aligned products (`--pas-v6`).
@@ -13529,17 +13531,40 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         let m0 = map_vram(st, program_map_bytes(a0::ATTN_BACK_TILE0_TC.len() as u64))?;
         put_bytes(st.mem.writer_mut(), m0.pa, a0::ATTN_BACK_TILE0_TC)?;
-        let m4 = map_vram(st, program_map_bytes(a4::ATTN_BACK_TILE0_TC_V4.len() as u64))?;
-        put_bytes(st.mem.writer_mut(), m4.pa, a4::ATTN_BACK_TILE0_TC_V4)?;
+        // P6-331 (C-173 A1, cyber-gpu `c2755d5`, note C-173_A1_attn0-v5): with `--pas-atentie-v5`, v5 in v4's slot (the
+        // same arguments, block, grid, shared memory and registers, so v4's QMD stays valid; only the program address
+        // differs). The words right of the diagonal tile keep what was there: the step never reads them.
+        let v5 = super::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+        let m4 = if v5 {
+            use nvidia_ga104::attn_back_tile0_tc_v5 as a5;
+            if sha256_hex(a5::ATTN_BACK_TILE0_TC_V5) != a5::ATTN_BACK_TILE0_TC_V5_SHA256 {
+                lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_back_tile0_tc_v5 nu e cel din nota: nimic trimis", p, tag));
+                return Err(bad("pasul mixt rapid: SHA-256 attn_back_tile0_tc_v5 gresit"));
+            }
+            let m = map_vram(st, program_map_bytes(a5::ATTN_BACK_TILE0_TC_V5.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), m.pa, a5::ATTN_BACK_TILE0_TC_V5)?;
+            m
+        } else {
+            let m = map_vram(st, program_map_bytes(a4::ATTN_BACK_TILE0_TC_V4.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), m.pa, a4::ATTN_BACK_TILE0_TC_V4)?;
+            m
+        };
         lines.push(format!(
             "{}: kronos --gpu: {}: dS al atentiei pe circuitele f16 (--atentie-ds, nota Cyber-GPU C-157_P2zu): attn_back_tile0_tc_v4 unde forma e aliniata, attn_back_tile0_tc pe rest ({} registre, {} octeti partajati, SHA-256 verificate) in locul celor 12 lansari attn_back_tile0_3 din pas",
             p, tag, a0::REGISTERS, a0::SHARED.bytes
         ));
+        if v5 {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: dS pe attn_back_tile0_tc_v5 in locul lui v4 (--pas-atentie-v5, C-173 A1, nota Cyber-GPU C-173_A1_attn0-v5): {} registre, {} octeti partajati, SHA-256 verificat; fara zerourile din dreapta placii diagonale (12 scrieri de 128 de biti in loc de 16); in profil apare tot ca attn_back_tile0_tc_v4",
+                p, tag, nvidia_ga104::attn_back_tile0_tc_v5::REGISTERS, nvidia_ga104::attn_back_tile0_tc_v5::SHARED.bytes
+            ));
+        }
         Some((m0, m4))
     } else {
         None
     };
     journal.push(Event::Value { what: KT_513_ATTN_DS, value: u32::from(attn0_maps.is_some()) });
+    journal.push(Event::Value { what: KT_513_ATTN_V5, value: u32::from(attn0_maps.is_some() && super::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
     // P6-245 (`--pas-v5`, cyber-gpu `34961eb`, note C-157_P2zzf, after os-476: same bits, x1,41 over v4 at 64 KiB):
     // `mm_tc_v5` beside v4 (SHA-256 first, with the tail page); `pack_mixed_fast_attn5` picks it on every aligned product.
     let v5_map = if attn16_map.is_some() && super::gpu_tur::TRAIN_513_MM_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {

@@ -612,6 +612,8 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::attn_back_tile0_tc::ATTN_BACK_TILE0_TC, c::attn_back_tile0_tc_on_cpu, c::ATTN_BACK_TILE0_TC_NEEDS);
             // P6-235 (cyber-gpu note C-157_P2zt): the same dS with 128-bit loads / stores (refuses unaligned launches).
             cp.register_program_with_needs(nvidia_ga104::attn_back_tile0_tc_v4::ATTN_BACK_TILE0_TC_V4, c::attn_back_tile0_tc_v4_on_cpu, c::ATTN_BACK_TILE0_TC_V4_NEEDS);
+            // P6-331 (C-173 A1, cyber-gpu `c2755d5`): v4 without the zeros right of the diagonal tile (`--pas-atentie-v5`).
+            cp.register_program_with_needs(nvidia_ga104::attn_back_tile0_tc_v5::ATTN_BACK_TILE0_TC_V5, c::attn_back_tile0_tc_v5_on_cpu, c::ATTN_BACK_TILE0_TC_V5_NEEDS);
             // P6-262 (cyber-gpu note C-168_P4a): the attention forward on the tensor cores (the stand-in is
             // `gpu_compute::attn_fwd_tc::fwd_tile`, a hypothesis until the board runs it).
             cp.register_program_with_needs(nvidia_ga104::attn_fwd_tc::ATTN_FWD_TC, c::attn_fwd_tc_on_cpu, c::ATTN_FWD_TC_NEEDS);
