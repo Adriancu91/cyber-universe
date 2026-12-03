@@ -12695,6 +12695,8 @@ const KT_513_Q8_V3: &str = "kt antrenare-513 q8_cols_t_v3 in pas (1/0)";
 const KT_513_Q8_RCM: &str = "kt antrenare-513 q8_rows_cm in pas (1/0)";
 // P6-326 (C-169 S6, note C-169_S6_q8-dy-cm).
 const KT_513_Q8_DY: &str = "kt antrenare-513 perechi dX / dW cu dY citit o data";
+// P6-327 (C-169 S7, note C-169_S7_mm-s8-pf).
+const KT_513_Q8_PF: &str = "kt antrenare-513 mm_s8 _pf in pas (1/0)";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -13197,6 +13199,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-326 (`--pas-q8-dy`, cyber-gpu `502ee0d`, note C-169_S6_q8-dy-cm): dY of every dX / dW pair read once, only over
     // `q8_cols_t` v2 / v3 (`finish_dy_cm` refuses v1); the same `q8_rows_cm` address as `--pas-q8-rcm`.
     let q8_dy_on = (q8_v2_on || q8_v3_on) && super::gpu_tur::TRAIN_513_Q8_DY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-327 (`--pas-q8-pf`, cyber-gpu `34e9463`, note C-169_S7_mm-s8-pf): the four 8-bit products on their `_pf` twins.
+    let q8_pf_on = q8_on && super::gpu_tur::TRAIN_513_Q8_PF_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -13840,12 +13844,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         let cols_t = if q8_v3_on { p8::COLS_T_V3 } else if q8_v2_on { p8::COLS_T_V2 } else { p8::COLS_T };
         let (res, gf, gb) = (s9::Tail::Res.program(), s9::Tail::GeluFwd.program(), s9::Tail::GeluBack.program());
+        // P6-327 (`--pas-q8-pf`): the `_pf` twins at the same four slots (same QMD fields, `Q8Programs` unchanged).
+        let rs = s9::V9N_NT_RS;
+        let (rs, res, gf, gb) = if q8_pf_on {
+            let [a, b, c, d] = s9::PF_PROGRAMS;
+            if [(&rs, &a), (&res, &b), (&gf, &c), (&gb, &d)].iter().any(|(o, t)| s9::pf_of(o).map(|x| x.name) != Some(t.name)) {
+                return Err(bad("pasul mixt rapid: --pas-q8-pf: geamanul _pf nu se potriveste"));
+            }
+            (a, b, c, d)
+        } else {
+            (rs, res, gf, gb)
+        };
         let codes: [(&str, &[u8], &str, u32); 8] = [
             (p8::ROWS.name, p8::ROWS.code, p8::ROWS.sha256, p8::ROWS.registers),
             (p8::COLMAX.name, p8::COLMAX.code, p8::COLMAX.sha256, p8::COLMAX.registers),
             (cols_t.name, cols_t.code, cols_t.sha256, cols_t.registers),
             ("ln_fwd_q8", lf::LN_FWD_Q8, lf::LN_FWD_Q8_SHA256, lf::Q8_REGISTERS),
-            (s9::V9N_NT_RS.name, s9::V9N_NT_RS.code, s9::V9N_NT_RS.sha256, s9::V9N_NT_RS.registers),
+            (rs.name, rs.code, rs.sha256, rs.registers),
             (res.name, res.code, res.sha256, res.registers),
             (gf.name, gf.code, gf.sha256, gf.registers),
             (gb.name, gb.code, gb.sha256, gb.registers),
@@ -13869,6 +13884,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             if q8_v3_on { "finish_cols_t_v3" } else if q8_v2_on { "finish_cols_t_v2" } else { "finish" }, names.join(", "),
             if q8_v3_on { ", in afara de q8_cols_t_v3 (nou pe placa, SHA-256 18b73bac...f829)" } else if q8_v2_on { ", in afara de q8_cols_t_v2" } else { "" }
         ));
+        if q8_pf_on {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-pf (nota Cyber-GPU C-169_S7_mm-s8-pf, mm_s8_v9::PF_PROGRAMS): cele 4 inmultiri pe 8 biti pe geamanii _pf (capatul citit cu o bucata inainte; aceleasi campuri QMD, aceiasi biti), la adresele din Q8Programs — noi pe placa, SHA-256 verificate",
+                p, tag
+            ));
+        }
         Some(m)
     } else {
         None
@@ -13917,6 +13938,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_Q8, value: u32::from(q8_maps.is_some()) });
         journal.push(Event::Value { what: KT_513_Q8_V2, value: u32::from(q8_maps.is_some() && q8_v2_on) });
         journal.push(Event::Value { what: KT_513_Q8_V3, value: u32::from(q8_maps.is_some() && q8_v3_on) });
+        if q8_pf_on {
+            journal.push(Event::Value { what: KT_513_Q8_PF, value: u32::from(q8_maps.is_some()) });
+        }
         journal.push(Event::Value { what: KT_513_Q8_V10, value: u32::from(q8_maps.is_some() && v10_maps.is_some() && q8_v10_on) });
     }
     if tier_on {

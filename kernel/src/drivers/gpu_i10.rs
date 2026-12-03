@@ -482,6 +482,12 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::q8_step::COLS_T_V3.code, c::q8_cols_t_v3_on_cpu, c::Q8_COLS_T_V3_NEEDS);
             // P6-320 (C-169 S5-B, cyber-gpu `c65a349`): `q8_rows_cm` (`--pas-q8-rcm`), `q8_rows` + `q8_colmax` in one pass.
             cp.register_program_with_needs(nvidia_ga104::q8_step::ROWS_CM.code, c::q8_rows_cm_on_cpu, c::Q8_ROWS_CM_NEEDS);
+            // P6-327 (C-169 S7, cyber-gpu `34e9463`): the `_pf` twins of the four 8-bit products (`--pas-q8-pf`): the same
+            // arithmetic, only the ending's reads issued earlier, so the same CPU models and needs (as Cyber-GPU's T365a).
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_PF.code, c::mm_s8_v9n_nt_rs_on_cpu, c::MM_S8_V9N_RS_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_RES_PF.code, c::mm_s8_v9n_nt_rs_res_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELUF_PF.code, c::mm_s8_v9n_nt_rs_geluf_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELU_PF.code, c::mm_s8_v9n_nt_rs_gelu_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);
