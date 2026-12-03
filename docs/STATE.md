@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 03:41–03:50 RO (01:41–01:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 03:44 (hub `4100d72`). Lucrul pe `origin/main` (`0a263c0`, ramura locală `lucru-0344`).
+  - **CI `47005646366` (nr. 560, `21b09b6`, P6-317) încă rulează** (la 03:45: 19 părți verzi, 16 în lucru, nicio parte roșie) → `GATA DE TEST: os-560` la verde (~04:20 RO), cu rândurile din sesiunea 02:10. Nu împing în `main` nimic care pornește CI.
+  - Jurnalele noi din hub `gpu-jurnal-385…387` (puse 03:40) = jurnalele complete ale pornirilor deja citite (`ciclu-auto-20261202-2248 / 2304 / 2319`, os-556: 39 428 / 105 585 / 83 954 µs). Niciun rezultat nou pentru os-557 / os-558, nicio PREDARE nouă Cyber-GPU (ultima `cc7cbd5`, legată), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) CI 560 verde → `GATA DE TEST: os-560` cu rândurile din sesiunea 02:10; la roșu: reparare întâi. (2) Rezultatele os-558 (K2 după S154) și os-557.
 - 2026-12-03 03:11–03:20 RO (01:11–01:20 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 03:11 (hub `9f05c4b`). Lucrul pe `origin/main` (`27cb3d2`, ramura locală `lucru-0311`).
   - **CI `47005646366` (nr. 560, `21b09b6`, P6-317) încă rulează** (la 03:15: 1 parte verde, 18 în lucru, 16 în coadă, nicio parte roșie) → `GATA DE TEST: os-560` la verde (~04:20 RO), cu rândurile din sesiunea 02:10 (mai jos). Nu împing în `main` nimic care pornește CI.
   - Niciun rezultat nou al plăcii (ultimul tot `ciclu-auto-20261202-2319`, os-556); centrul a pus os-558 pe stick pentru K2 după S154 (martor / `--pas-q8-cap` / martor). Nicio PREDARE nouă Cyber-GPU (ultima `cc7cbd5`, legată în P6-317), nicio comandă nouă `stare: nou`. Propunerea centrului `idei/2026-12-03-centru-urmatorii-pasi-viteza.md` (înregistratorul de pas, reglorul automat) așteaptă aprobarea lui Adrian pe puncte — doar context. Cod neschimbat.
