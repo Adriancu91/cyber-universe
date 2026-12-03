@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-03 09:42–09:50 RO (07:42–07:50 UTC) — trecere scurtă programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 09:42 (hub `d8c5ff0`). Lucrul pe `origin/main` (`91200de`, ramura locală `lucru-0942`).
+  - **Al treilea rând os-557 citit** (`ciclu-auto-20261203-0934`, build `63948a3`, martorul `--pas-v10` din nou): placa **105,63 ms** (29 083 simb/s), aceleași pierderi 1.0107 / 1.9418, amprenta ACEEASI, TRECE. Cu martorii de ambele părți (105,51 / 105,63, media 105,57) → **`--pas-v10-cap-r` 105,22 ms = −0,35 ms**, repetabil peste pragul Cyber-GPU (0,25). Gata pentru Cyber-GPU să propună `-cap-r` implicit sub `--pas-v10`.
+  - CI 562 verde (ultimul); os-562 (`--pas-q8-cap` implicit) încă netestat pe placă. Nicio PREDARE nouă Cyber-GPU (starea tot 06:55), nicio comandă nouă `stare: nou`. Cod neschimbat.
+  - **Pentru sesiunea următoare:** (1) Rezultatul os-562 (și os-561 `opt2`). (2) PREDARE Cyber-GPU după os-561 / os-557 (probabil `-v3` implicit sub `--pas-q8`, `-cap-r` implicit sub `--pas-v10`) → un Release.
 - 2026-12-03 09:12–09:31 RO (07:12–07:31 UTC) — trecere programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 09:12 (hub `dfad60b`). Lucrul pe `origin/main` (`63cd23a`; `main` local vechi refăcut din `origin/main`).
   - **CI `47046471672` (nr. 562, `e5c06d4`, P6-319) VERDE, toate cele 35 de părți; Release `os-562` publicat 09:26 RO (13 fișiere)** → `GATA DE TEST: os-562` anunțat în hub, cu rândul din sesiunea 07:11 (`… --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6`); aștept 80,9–81,5 ms pe pas, pierderile 10190 / 19513, 828 lansări.
   - **os-557 citit** (rulat pe build-ul `63948a3`; `ciclu-auto-20261203-0845` martor `--pas-v10` / `-0900` cu `--pas-v10-cap-r`, aceeași pornire): placa 105,51 → **105,22 ms (−0,29 ms)**; `xent_o16` 1 254 µs → `xent_r` 887 µs; aceleași pierderi 1.0107 / 1.9418, TRECE ambele.
