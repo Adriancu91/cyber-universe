@@ -343,6 +343,9 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește
     `--pas-q8-v2`. Martorii vechi: `--pas-v10-fara-cap` (doar imediat după `--pas-v10`) și `--pas-q8-v1` (doar imediat după
     `--pas-q8`). Textul I9 poartă opțiunile scrise, deci pasul și raportul sunt cele de mai sus. Testat: `ghpush`.
+    **P6-330 (nota Cyber-GPU `C-157_OS567_r3-dy.md`, `dbbee86`): `xent_r3` implicit.** Un `--pas-v10` simplu primește acum
+    `--pas-v10-cap-r3` (eroarea pe `xent_r3`) în locul lui `--pas-v10-cap-r` (os-566 (c): 576 µs în loc de 890, −0,314 ms,
+    aceleași numere). Martorul: `--pas-v10 --pas-v10-cap-r`. Nimic nou pentru placă. Testat: `ghpush`.
 
     **P6-290 (C-168 v10 F2, nota Cyber-GPU `C-168_V10_F1_mm-tc-f16.md`, `2a20086`): operanzii citiți ca f16.** Cu
     `… --mm-tc … --mm-tc-f16` (după `--mm-tc-s8-v9`, doar într-un rând cu `--mm-tc`; `gpu_tur::MM_TC_F16_IN_CYCLE`; în
