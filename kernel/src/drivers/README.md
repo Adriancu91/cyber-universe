@@ -306,6 +306,12 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `--pas-v10-opt`, pe același loc; `TRAIN_513_V10_OPT_V2_IN_CYCLE`): `opt:pas` pe `opt_step_h16_v2` prin `v10_opt::finish_v2`
     (tabelul citit o dată pe warp: o citire, un vot, 4 schimburi între fire; aceiași biți ca `opt_step_h16`, 19 registre);
     profilul îl numește `opt_step_h16_v2`. Testat în scenariul `kronos-gpu-antrenare-513-v10-opt` (`gpu pas-dw-sim nt-plin-v10-cap-x16-o16-r-opt2`).
+    **P6-323 (C-168 v10 F4h, nota Cyber-GPU `C-168_V10_F4h_xent-r3.md`, `7f03562`):** `--pas-v10-cap-r3` (în locul lui
+    `--pas-v10-cap-r`, pe același loc, niciodată împreună; `--pas-v10 --pas-v10-cap-r3` primește capul și `-opt2` implicit;
+    `TRAIN_513_V10_XR3_IN_CYCLE`): `eroarea` pe `xent_r3` prin `v10_xent_r3::finish` după `v10_xent_o16::finish` (aceleași
+    argumente ca `v10_xent_r`); la rânduri de exact 16 384 fără măști pe element (79 de registre, 3 blocuri pe SM), altfel
+    bucla lui `xent_o16`; aceiași biți ca `xent_r`; profilul `with_v10_xent_r3`. Scenariul `kronos-gpu-antrenare-513-v10-opt`
+    rulează acum `gpu pas-dw-sim nt-plin-v10-cap-x16-o16-r3-opt2`.
     **P6-320 (C-169 S5-B, notele Cyber-GPU `C-169_S5B_q8-rows-cm.md` și `C-157_OS561_q8-v3.md`, `c65a349`):** `--pas-q8`
     primește acum implicit `--pas-q8-v3` (martorul: `--pas-q8 --pas-q8-v2`; `--pas-q8 --pas-q8-fara-v10` rămâne pe v2).
     `--pas-q8-rcm` (ultimul din grupul pe 8 biți, după `-cap` / `-fara-cap`, doar peste v2 / v3; `TRAIN_513_Q8_RCM_IN_CYCLE`):

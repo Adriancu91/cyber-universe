@@ -503,6 +503,8 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::xent_o16::XENT_O16, c::xent_o16_on_cpu, c::XENT_NEEDS);
             // P6-315 (C-168 v10 F4f, cyber-gpu `d53c018`): `xent_r` (`--pas-v10-cap-r`), as in sim_c168_v10_f4f.
             cp.register_program_with_needs(nvidia_ga104::xent_r::XENT_R, c::xent_r_on_cpu, c::XENT_NEEDS);
+            // P6-323 (C-168 v10 F4h, cyber-gpu `7f03562`): `xent_r3` (`--pas-v10-cap-r3`), as in sim_c168_v10_f4h.
+            cp.register_program_with_needs(nvidia_ga104::xent_r3::XENT_R3, c::xent_r3_on_cpu, c::XENT_R3_NEEDS);
             // P6-218 (cyber-gpu `adc783c`): the grid-barrier probe's model.
             cp.register_program_with_needs(nvidia_ga104::grid_barrier::PROGRAM, c::grid_barrier_on_cpu, c::GRID_BARRIER_NEEDS);
             // P6-240 (cyber-gpu `ce8324a`): `token32`, the whole token in one launch (the list walked through the same models).
