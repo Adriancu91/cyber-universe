@@ -371,7 +371,9 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `finish_cst`); zona (`Plan::csw_area`, ~1,2 MB la lot 6) după zona lui `-cst`, tabelele H scrise o dată, identice la pașii
     următori. `--pas-q8-lns` (`TRAIN_513_Q8_LNS_IN_CYCLE`, cere `-cst`, cu sau fără `-csw`): cele 24 de `ln_back_res` pe
     `ln_back_res_cs`, care face și dγ / dβ pe drum; cele 24 de `colsum_part` LayerNorm ies din pas (`q8_train::finish_lns`,
-    ultimul în lanț, fără zonă nouă). Profilul: `with_csw` / `with_lns` în locul lui `with_cst`. În SIMULARE
+    ultimul în lanț, fără zonă nouă). Profilul (P6-339, nota `C-157_OS579_cst-profil.md`, `daec9dc`): `mark_cst(cst, csw, lns)`
+    imediat după `from_mixed`, apoi `apply_cst_marks()` după ultimul `with_v10*`, înainte de `with_q8` (cu capul f16 pornit,
+    `with_cst` / `with_csw` / `with_lns` direct pe `from_mixed` opreau rândul: `profil: v10 cu alt numar de lansari`). În SIMULARE
     `gpu_sim::cmdproc::{q8_wmax_cs_on_cpu, q8_wscale_h_on_cpu, ln_back_res_cs_on_cpu}`. Rândurile de jurnal
     `kt antrenare-513 sume bias in q8_wmax_cs`, `kt antrenare-513 LayerNorm pe ln_back_res_cs`. Testat în
     `kronos-gpu-antrenare-513-q8-csw-lns` (`gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-lns-pf`).
