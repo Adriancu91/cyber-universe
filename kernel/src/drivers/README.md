@@ -348,6 +348,9 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     **P6-341 (centrul, 4 dec 14:25: os-579 `-wqa` −2,62 ms, aceleași pierderi):** `ciclu::expand_defaults` pune
     `--pas-q8-wqa` imediat după `--pas-q8-wq` (scris sau implicit); martorul vechi `--pas-q8-fara-wqa` (în locul lui `-wqa`,
     doar după `-wq`; cu el `-csw` e refuzat). Nimic nou pentru placă.
+    **P6-344 (Cyber-GPU `7c7f7cc`, nota `C-157_OS588.md`: os-588 `-cst` −1,39 ms, aceleași pierderi; regula centrului ≥ 0,8 ms):**
+    `ciclu::expand_defaults` pune `--pas-q8-cst` imediat după `--pas-q8-wqa` (scris sau implicit); martorul vechi
+    `--pas-q8-fara-cst` (în locul lui `-cst`; cu el `-csw`, `-lns`, `-wsu`, `-wsf` sunt refuzate). Nimic nou pentru placă.
     **P6-335 (notele Cyber-GPU `C-157_OS571_q8-wq.md`, `C-157_OS576_attn-v5.md`, `C-173_1a2_q8-cst.md`; `466d31c`):** implicite
     noi în `ciclu::expand_defaults` — `--pas-q8` peste `-v2` / `-v3` primește `--pas-q8-wq` (martorul `--pas-q8-fara-wq`), iar un
     rând `--pas-q8` / `--pas-v10` cu `--atentie-ds` primește `--pas-atentie-v5` (martorul `--pas-atentie-fara-v5`). Opțiunea nouă
