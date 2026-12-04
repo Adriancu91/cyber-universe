@@ -619,6 +619,8 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::ln_back_res_cs::LN_BACK_RES_CS, c::ln_back_res_cs_on_cpu, c::LN_BACK_RES_CS_NEEDS);
             // P6-336 (C-169 §63, cyber-gpu `42ea226`): the split probe's measuring program `mm_s8_v9n_nt_rs_ns` (`--mm-s8-desparte`).
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_NS.code, c::mm_s8_v9n_nt_rs_ns_on_cpu, c::MM_S8_V9N_RS_NS_NEEDS);
+            // P6-340 (C-169 §70, cyber-gpu `f6c6318`): the persistent `mm_s8_v9n_nt_rs_pp` (`--mm-s8-d3`, `--pas-q8-pp`).
+            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.code, c::mm_s8_v9n_nt_rs_pp_on_cpu, c::MM_S8_V9N_RS_PP_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);

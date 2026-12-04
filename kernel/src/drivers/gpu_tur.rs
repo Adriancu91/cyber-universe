@@ -512,6 +512,12 @@ pub static Q8_S2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::
 /// default.
 pub static MM_S8_SPLIT_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-340 (C-169 §70, cyber-gpu note `C-169_S70_mm-s8-pp.md`, `f6c6318`): with [`MM_S8_SPLIT_IN_CYCLE`], D3 too — the
+/// persistent `mm_s8_v9n_nt_rs_pp` (`grid_pp`, `cbuf_rs_pp`) bit for bit on the small sets (plus one of 216 tiles), then on
+/// the 8 shapes beside D0. Set only by the cycle (`… --mm-s8-desparte --mm-s8-d3`) and, in the test build, by
+/// `gpu mm-tc-sim s8d3`. Off by default.
+pub static MM_S8_D3_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-338 (C-173 3a, cyber-gpu note `C-173_3a_proba-gol.md`, `69c93fe`): the gap probe right after `i10-cost-lansare` —
 /// the same `add64` QMD, four series of 64 launches in one submission (nothing / the step's full cache invalidation /
 /// global data only / nothing), `kl gol …` rows. Nothing new for the board; never in the step. Set only by the cycle
@@ -949,6 +955,12 @@ pub static TRAIN_513_Q8_CSW_IN_CYCLE: core::sync::atomic::AtomicBool = core::syn
 /// launches out (`q8_train::finish_lns`), the same bits in SIMULARE. `--pas-q8-lns` only (cycle) and
 /// `gpu pas-dw-sim nt-plin-q8-wqa-cst-lns-pf` / `nt-plin-q8-wqa-cst-csw-lns-pf` (test build). Off by default.
 pub static TRAIN_513_Q8_LNS_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-340 (C-169 §70, cyber-gpu `f6c6318`, note C-169_S70_mm-s8-pp): the last rewrite of the 8-bit step — every product
+/// still on plain `mm_s8_v9n_nt_rs` on the persistent `mm_s8_v9n_nt_rs_pp` (`q8_train::finish_pp`), the same bits in
+/// SIMULARE; never with `-pf`. `--pas-q8-pp` only (cycle) and `gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-lns-pp` (test build).
+/// Off by default.
+pub static TRAIN_513_Q8_PP_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same

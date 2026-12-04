@@ -157,7 +157,7 @@ pub fn target(command: &str) -> Result<(String, String), &'static str> {
 
 /// Every `test-placa` option in the one order the line must keep (each at most once); the I9 text carries them as
 /// suffixes in this order. P6-236: shared with `board_refusal_hint`.
-const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, GAP_PROBE, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, MM_TC_S8, MM_TC_S8V9, MM_TC_F16, MM_TC_F16_DXDW, Q8_S2, Q8_S2_VITEZA, Q8_S2_INVERS, MM_S8_SPLIT, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_TIER_NARROW, TRAIN_513_DW_V9, TRAIN_513_DW_WIDE, TRAIN_513_DW_FILLED, TRAIN_513_NT_FILLED, TRAIN_513_V10, TRAIN_513_V10_NO_CAP, TRAIN_513_V10_CAP, TRAIN_513_V10_CAP_DW, TRAIN_513_V10_CAP_X16, TRAIN_513_V10_CAP_O16, TRAIN_513_V10_CAP_R, TRAIN_513_V10_CAP_R3, TRAIN_513_V10_OPT, TRAIN_513_V10_OPT2, TRAIN_513_V10_NO_OPT2, TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS, TRAIN_513_Q8_PF, TRAIN_513_ATTN_V5, TRAIN_513_ATTN_V6, TRAIN_513_ATTN_NO_V5, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE, VITEZA_513];
+const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, GAP_PROBE, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, MM_TC_S8, MM_TC_S8V9, MM_TC_F16, MM_TC_F16_DXDW, Q8_S2, Q8_S2_VITEZA, Q8_S2_INVERS, MM_S8_SPLIT, MM_S8_D3, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_TIER_NARROW, TRAIN_513_DW_V9, TRAIN_513_DW_WIDE, TRAIN_513_DW_FILLED, TRAIN_513_NT_FILLED, TRAIN_513_V10, TRAIN_513_V10_NO_CAP, TRAIN_513_V10_CAP, TRAIN_513_V10_CAP_DW, TRAIN_513_V10_CAP_X16, TRAIN_513_V10_CAP_O16, TRAIN_513_V10_CAP_R, TRAIN_513_V10_CAP_R3, TRAIN_513_V10_OPT, TRAIN_513_V10_OPT2, TRAIN_513_V10_NO_OPT2, TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS, TRAIN_513_Q8_PP, TRAIN_513_Q8_PF, TRAIN_513_ATTN_V5, TRAIN_513_ATTN_V6, TRAIN_513_ATTN_NO_V5, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE, VITEZA_513];
 
 /// P6-96: `test-placa [--i9 …]` of the automatic list -> the I9.
 pub fn board_command(command: &str) -> Option<Result<String, &'static str>> {
@@ -378,6 +378,10 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         // P6-336 (C-169 §63): the split probe likewise only in a row with `mm_tc`, last of its options.
         if all[at] == MM_S8_SPLIT && !out.split(' ').any(|w| w == MM_TC.trim()) {
+            return Some(Err(FORM));
+        }
+        // P6-340 (C-169 §70): D3 (the persistent program) only right after `--mm-s8-desparte` (beside its D0).
+        if all[at] == MM_S8_D3 && !out.ends_with(MM_S8_SPLIT) {
             return Some(Err(FORM));
         }
         // P6-149: the new chain only beside the old one.
@@ -710,6 +714,16 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         // P6-337 (note C-169_S67_q8-lns): the LayerNorm sums on `ln_back_res_cs` right after `--pas-q8-cst` or
         // `--pas-q8-csw` (it needs `-cst`'s partials; with or without `-csw`).
         if all[at] == TRAIN_513_Q8_LNS && !(out.ends_with(TRAIN_513_Q8_CST) || out.ends_with(TRAIN_513_Q8_CSW)) {
+            return Some(Err(FORM));
+        }
+        // P6-340 (note C-169_S70_mm-s8-pp): the products of plain `mm_s8_v9n_nt_rs` on the persistent `_pp`, the last
+        // rewrite of the 8-bit group, right after any of its options; never with `--pas-q8-pf` (`-pf` must come right
+        // after an 8-bit option, and `finish_pp` needs the plain `_rs` products, which `-pf` moves to its twins).
+        if all[at] == TRAIN_513_Q8_PP
+            && ![TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS]
+                .iter()
+                .any(|x| out.ends_with(x))
+        {
             return Some(Err(FORM));
         }
         // P6-331 (note C-173_A1_attn0-v5): dS on `attn_back_tile0_tc_v5` only where the step has dS on the f16 circuits
@@ -1493,6 +1507,11 @@ pub const Q8_S2_INVERS: &str = " --q8-s2-invers";
 /// `mm_tc` options, only with `--mm-tc` (`test-placa --tablou-viteza --mm-tc --mm-s8-desparte`). Never in the step.
 pub const MM_S8_SPLIT: &str = " --mm-s8-desparte";
 
+/// P6-340 (C-169 §70, cyber-gpu `f6c6318`, note `C-169_S70_mm-s8-pp.md`): with [`MM_S8_SPLIT`], D3 too — the persistent
+/// `mm_s8_v9n_nt_rs_pp` (at most 144 blocks, `grid_pp` / `cbuf_rs_pp`) on the same 8 shapes, K whole, beside D0; first
+/// bit for bit on the small sets (one with 216 tiles). `test-placa --tablou-viteza --mm-tc --mm-s8-desparte --mm-s8-d3`.
+pub const MM_S8_D3: &str = " --mm-s8-d3";
+
 /// P6-279 (C-168 p.3, cyber-gpu `0665360`, note `C-168_P3l_diag-timp.md`): suffix of the I9 text when the three diagnostic
 /// programs (`mm_tc_d1_l1`, `mm_tc_d2_nosts`, `mm_tc_d3_noldg`) and their martor `mm_tc_v9n_nt` run on qkv-513 with the
 /// tiled operands (the first K slice repeated), timed and compared bit for bit with `mm_tc` on the same operands, at the
@@ -2014,6 +2033,12 @@ pub const TRAIN_513_Q8_CSW: &str = " --pas-q8-csw";
 /// SIMULARE. `… --pas-q8-cst [--pas-q8-csw] --pas-q8-lns [--pas-q8-pf]`.
 pub const TRAIN_513_Q8_LNS: &str = " --pas-q8-lns";
 
+/// P6-340 (C-169 §70, cyber-gpu `f6c6318`, note C-169_S70_mm-s8-pp): the last rewrite of the 8-bit step — every product
+/// still on plain `mm_s8_v9n_nt_rs` (96 at #513) on the persistent `mm_s8_v9n_nt_rs_pp` (`q8_train::finish_pp`: in the
+/// QMD only the program address, the registers and the grid; two words in the cbuf), the same bits in SIMULARE. Right
+/// after any 8-bit option, never with `-pf`: `… --pas-q8-wqa --pas-q8-cst [--pas-q8-csw] [--pas-q8-lns] --pas-q8-pp`.
+pub const TRAIN_513_Q8_PP: &str = " --pas-q8-pp";
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note C-173_A1_attn0-v5): with [`TRAIN_513_ATTN_DS`], the step's 12 dS
 /// launches on `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (no zeros right of the diagonal tile; same
 /// numbers in SIMULARE). After the whole step group: `… --atentie-ds … [--pas-q8 … | --pas-v10 …] --pas-atentie-v5`.
@@ -2181,6 +2206,10 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         None => (i9, false),
     };
     let (i9, train_513_q8_pf) = match i9.strip_suffix(TRAIN_513_Q8_PF) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, train_513_q8_pp) = match i9.strip_suffix(TRAIN_513_Q8_PP) {
         Some(x) => (x, true),
         None => (i9, false),
     };
@@ -2489,6 +2518,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         None => (i9, false),
     };
     // P6-336: `--mm-s8-desparte` comes after the 8-bit row's options, so it is stripped first.
+    // P6-340: `--mm-s8-d3` right after `--mm-s8-desparte`, so it is stripped before it.
+    let (i9, mm_s8_d3) = match i9.strip_suffix(MM_S8_D3) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
     let (i9, mm_s8_split) = match i9.strip_suffix(MM_S8_SPLIT) {
         Some(x) => (x, true),
         None => (i9, false),
@@ -2850,6 +2884,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::Q8_S2_IN_CYCLE.store(mm_tc && q8_s2, core::sync::atomic::Ordering::SeqCst);
     // P6-336: the split probe of `mm_s8_v9n_nt_rs` too, only when the list asked for it.
     crate::drivers::gpu_tur::MM_S8_SPLIT_IN_CYCLE.store(mm_tc && mm_s8_split, core::sync::atomic::Ordering::SeqCst);
+    // P6-340: D3 (the persistent program) in the split probe, only when the list asked for it.
+    crate::drivers::gpu_tur::MM_S8_D3_IN_CYCLE.store(mm_tc && mm_s8_split && mm_s8_d3, core::sync::atomic::Ordering::SeqCst);
     // P6-338 (C-173 3a): the gap probe after the cost of an empty launch, only when the list asked for it.
     crate::drivers::gpu_tur::GAP_PROBE_IN_CYCLE.store(gap_probe, core::sync::atomic::Ordering::SeqCst);
     // P6-141 (C-161 point 4): the tiled attention probe only when the list asked for it, only after this chain's texts.
@@ -3021,6 +3057,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     // (`--pas-q8-lns`, over `-cst`) only with the 8-bit step.
     crate::drivers::gpu_tur::TRAIN_513_Q8_CSW_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_fused_back && train_513_fused_gelu_fast && train_513_fused_res_fwd && train_513_step_100k && train_513_mm_v9 && train_513_tier && train_513_nt_filled && train_513_q8 && (train_513_q8_v2 || train_513_q8_v3) && train_513_q8_cst && train_513_q8_wqa && train_513_q8_csw, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_Q8_LNS_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_fused_back && train_513_fused_gelu_fast && train_513_fused_res_fwd && train_513_step_100k && train_513_mm_v9 && train_513_tier && train_513_nt_filled && train_513_q8 && (train_513_q8_v2 || train_513_q8_v3) && train_513_q8_cst && train_513_q8_lns, core::sync::atomic::Ordering::SeqCst);
+    // P6-340: the products on the persistent `mm_s8_v9n_nt_rs_pp` (`--pas-q8-pp`) only with the 8-bit step, never with `-pf`.
+    crate::drivers::gpu_tur::TRAIN_513_Q8_PP_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_fused_back && train_513_fused_gelu_fast && train_513_fused_res_fwd && train_513_step_100k && train_513_mm_v9 && train_513_tier && train_513_nt_filled && train_513_q8 && (train_513_q8_v2 || train_513_q8_v3) && train_513_q8_pp && !train_513_q8_pf, core::sync::atomic::Ordering::SeqCst);
     // P6-269: `mm_tc_v8r` in the step only with `--pas-v8`.
     crate::drivers::gpu_tur::TRAIN_513_MM_V8R_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5 && train_513_mm_v6 && train_513_mm_v7 && train_513_mm_v8 && train_513_mm_v8r, core::sync::atomic::Ordering::SeqCst);
     // P6-190: the night race only when the list asked for it, last, after `--mm-placi`.
@@ -3147,6 +3185,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     if mm_tc && mm_s8_split {
         text.push_str("\n(proba de despartire a lui mm_s8_v9n_nt_rs: ceruta de lista (--mm-s8-desparte; C-169 §63, nota Cyber-GPU C-169_S63_mm-s8-desparte, 42ea226): imediat inaintea probei mm_tc (dupa randul scurt pe 8 biti, daca e cerut), programul pasului mm_s8_v9n_nt_rs si programul de proba mm_s8_v9n_nt_rs_ns (nou pentru placa: aceeasi imma, aceleasi citiri, scrie doar elementele egale cu santinela, iar cu santinela probei niciunul; 128 registre, SHA-256 verificat, mapat cu pagina de paza), treapta 100 KiB; intai 7 seturi mici in RAM: D0 bit cu bit fata de oracol (mm_s8_ref + rescale_gpu_order), D2 pe 2 seturi: C neatins; apoi, doar daca trec, cele 8 forme ale pasului la lot 6 intr-un buffer din VRAM (intrarile urcate si recitite o data): D0 forma intreaga, D1 acelasi program cu k = 64, D2 programul de proba cu k = 64, cate 20 de lansari, mediana; randuri kt mm_s8_desparte <forma> d0|d1|d2 si suma x12; asteptat D0 x12 11,6-12,6 ms, D1 x12 ~4,0 ms (2,6-5,5), D1 - D2 ~9 us pe val; nimic in pas, nicio scriere noua in registrele placii)\n");
     }
+    if mm_tc && mm_s8_split && mm_s8_d3 {
+        text.push_str("\n(D3 in proba de despartire: ceruta de lista (--mm-s8-d3; C-169 §70, nota Cyber-GPU C-169_S70_mm-s8-pp, f6c6318): programul persistent mm_s8_v9n_nt_rs_pp (nou pentru placa: aceleasi imma, citiri si scrieri ca mm_s8_v9n_nt_rs, cel mult 144 de blocuri care lucreaza placile pe rand; 100 080 B, 160 registre, SHA-256 verificat, mapat cu pagina de paza), grila grid_pp, cbuf cbuf_rs_pp; intai bit cu bit pe seturile mici (si unul de 216 placi), apoi pe cele 8 forme cu K intreg, langa D0, cate 20 de lansari, mediana; Cyber-GPU (scris inainte): suma D3 x 12 fata de D0 x 12 -0,4...-1,0 ms)");
+    }
     if mm_tc && q8_s2 {
         text.push_str("\n(randul scurt pe 8 biti: cerut de lista (--q8-s2; C-169 S2, nota Cyber-GPU C-169_S2_rand-8biti, 997b1cc): imediat inaintea probei mm_tc (dupa probele f16, daca sunt cerute), lista de lansari q8_linear a unui Linear pe 8 biti, fwd / dX / dW, in doua feluri: lantul (q8_rows / q8_colmax + q8_cols_t, mm_s8_v9n_nt, q8_rescale; 15 lansari pe Linear) si lipit (aceleasi, cu mm_s8_v9n_nt_rs la capat; 12 pe Linear); nou pentru placa: q8_rows, q8_colmax, q8_cols_t, q8_rescale, mm_s8_v9n_nt_rs (n-au rulat pe placa); SHA-256 verificate, mapate cu pagina de paza, toate bufferele in VRAM, fiecare lansare trimisa singura; intai 4 seturi mici (128x128x256, 256x768x128, 128x512x128, 256x768x2304, datele testului T336), out si o garda umplute inainte cu o santinela, verdict BIT CU BIT fata de oracolul q8_step::linear_* (Kronos A, F32); apoi, doar daca toate trec, qkv 3072x768x2304, fc 3072x768x3072, proj 3072x3072x768 (lot 6, date aleatoare): lantul si lipit, cate o incalzire + 20 de rulari ale listei, mediana fiecarei lansari (randuri kt q8 <forma> <produs> <capat> <program>#<i>: <ns>), suma pe produs si pe Linear, verdict lipit = lantul bit cu bit; prezis (Cyber-GPU): seturile mici = oracolul 85 %, lipit = lantul 90 %, qkv fwd 0,14-0,20 ms, Linear qkv intreg lantul 0,80-1,15 ms, lipit 0,62-0,95 ms)\n");
     }
@@ -3225,6 +3266,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         }
         if train_513_q8_csw {
             text.push_str("\n(sumele bias ale perechilor dX / dW facute de q8_wmax al perechii, cerut de lista (--pas-q8-csw; C-169 §65, PREDARE Cyber-GPU 1421e46, nota C-169_S65_q8-csw): q8_train::finish_csw, q8_wmax / q8_wscale ale celor 48 de perechi pe q8_wmax_cs / q8_wscale_h (placi de H = 56 randuri la lot 6), cele 48 de colsum_part bias ies din pas (494 -> 446 lansari cu capul), aceiasi biti in SIMULARE; nou pentru placa: q8_wmax_cs (5 104 B, SHA-256 82689bfd...a59cc5) si q8_wscale_h (3 264 B, a773cb5e...b78306), ~1,2 MB VRAM; Cyber-GPU (scris inainte): aceleasi 10 pierderi si norme, colsum_part 3,42 -> 1,0-1,2 ms, pasul -1,4...-2,3 ms)");
+        }
+        if train_513_q8_pp {
+            text.push_str("\n(inmultirile pe 8 biti pe programul persistent mm_s8_v9n_nt_rs_pp, cerut de lista (--pas-q8-pp; C-169 §70, PREDARE Cyber-GPU f6c6318, nota C-169_S70_mm-s8-pp): q8_train::finish_pp ultima rescriere, produsele inca pe mm_s8_v9n_nt_rs (96 la #513) trec pe _pp (cel mult 144 de blocuri, fiecare lucreaza placile b, b + 144, ...; in QMD doar adresa, registrele si grila, in cbuf doua cuvinte), lista QMD neschimbata, aceiasi biti in SIMULARE; nou pentru placa: mm_s8_v9n_nt_rs_pp (100 080 B, SHA-256 9210c22a...9151e0, 160 registre); Cyber-GPU (scris inainte): aceleasi 10 pierderi si norme, pasul -0,4...-1,0 ms)");
         }
         if train_513_q8_lns {
             text.push_str("\n(sumele LayerNorm facute de ln_back_res insusi, cerut de lista (--pas-q8-lns; C-169 §67, PREDARE Cyber-GPU 0ff732d, nota C-169_S67_q8-lns): q8_train::finish_lns, cele 24 de ln_back_res pe ln_back_res_cs, cele 24 de colsum_part LayerNorm ies din pas (446 -> 422 lansari cu capul peste -csw, 494 -> 470 fara), aceiasi biti in SIMULARE; nou pentru placa: ln_back_res_cs (5 520 B, SHA-256 3d3459dd...2b88a314, 53 registre), fara VRAM nou; Cyber-GPU (scris inainte): aceleasi 10 pierderi si norme, ln_back_res_cs 75-100 us pe lansare, pasul -0,5...-1,1 ms)");
@@ -3563,6 +3607,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::MM_TC_F16_DXDW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::Q8_S2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::MM_S8_SPLIT_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::MM_S8_D3_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::GAP_PROBE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_golden::BOOST_DURATION_S.store(0, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::ATTN_TILE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -3641,6 +3686,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_Q8_CST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_Q8_CSW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_Q8_LNS_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_Q8_PP_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::BOARD_SYNTH_BATCHES_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -4309,6 +4355,10 @@ pub fn self_test() {
     assert!(board_command("test-placa --tablou-viteza --mm-tc --q8-s2 --q8-s2-viteza --mm-s8-desparte").is_some_and(|r| r.is_ok()));
     assert!(board_command("test-placa --mm-s8-desparte").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --mm-tc --mm-s8-desparte --q8-s2").is_some_and(|r| r.is_err()));
+    // P6-340 (C-169 §70): `--mm-s8-d3` only right after `--mm-s8-desparte`.
+    assert!(board_command("test-placa --tablou-viteza --mm-tc --mm-s8-desparte --mm-s8-d3") == Some(Ok(String::from("c135 --tablou-viteza --mm-tc --mm-s8-desparte --mm-s8-d3"))));
+    assert!(board_command("test-placa --tablou-viteza --mm-tc --mm-s8-d3").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --mm-tc --mm-s8-d3 --mm-s8-desparte").is_some_and(|r| r.is_err()));
     // P6-298: `--q8-s2-viteza` only right after `--q8-s2`, with `--tablou-viteza`.
     assert!(board_command("test-placa --tablou-viteza --mm-tc --q8-s2 --q8-s2-viteza") == Some(Ok(String::from("c135 --tablou-viteza --mm-tc --q8-s2 --q8-s2-viteza"))));
     assert!(board_command("test-placa --mm-tc --q8-s2 --q8-s2-viteza").is_some_and(|r| r.is_err()));
@@ -4574,6 +4624,12 @@ pub fn self_test() {
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-v10 --pas-atentie-fara-v5 --date-reale --lot-513 6").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-v10-opt2 --pas-atentie-fara-v5 --date-reale --lot-513 6"))));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-cst --pas-q8-wqa --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-pf --pas-q8-cst --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    // P6-340: `--pas-q8-pp` right after any 8-bit option (over `-cst` / `-csw` / `-lns` as the note asks), never with `-pf`.
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-wqa --pas-q8-cst --pas-q8-csw --pas-q8-lns --pas-q8-pp --date-reale --lot-513 6").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-q8-wqa --pas-q8-cst --pas-q8-csw --pas-q8-lns --pas-q8-pp --pas-atentie-v5 --date-reale --lot-513 6"))));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-wqa --pas-q8-cst --pas-q8-pp --date-reale --lot-513 6").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-q8-wqa --pas-q8-cst --pas-q8-pp --pas-atentie-v5 --date-reale --lot-513 6"))));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-wqa --pas-q8-cst --pas-q8-lns --pas-q8-pp --pas-q8-pf --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-wqa --pas-q8-cst --pas-q8-lns --pas-q8-pf --pas-q8-pp --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --mm-tc --pas-q8-pp").is_some_and(|r| r.is_err()));
     // P6-337: `--pas-q8-csw` right after `-cst` over `-wqa`; `--pas-q8-lns` right after `-cst` or `-csw`; `-pf` after both.
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-wqa --pas-q8-cst --pas-q8-csw --date-reale --lot-513 6").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-q8-wq --pas-q8-wqa --pas-q8-cst --pas-q8-csw --pas-atentie-v5 --date-reale --lot-513 6"))));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-wqa --pas-q8-cst --pas-q8-csw --pas-q8-lns --pas-q8-pf --date-reale --lot-513 6").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-q8-wqa --pas-q8-cst --pas-q8-csw --pas-q8-lns --pas-q8-pf --pas-atentie-v5 --date-reale --lot-513 6"))));
