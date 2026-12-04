@@ -3,6 +3,11 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-04 01:40 – ~02:35 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:41 (hub `cac901a`; adresa hub-ului mutată la `Adriancu91/Cyber-hub`, remote actualizat). `env-check --install` OK.
+  - **CI 573 (`47221181622`, P6-330) VERDE** (41 / 41) → **Release `os-573` publicat** (00:27 UTC, 13 fișiere). Anunțat în hub `GATA DE TEST: os-573 — xent_r3 implicit sub --pas-v10` (rândurile din sesiunea 01:10, mai jos).
+  - **P6-331 (`--pas-atentie-v5`, PREDARE `c2755d5`) adus în `main`** (`6d265a0`, rebazat peste `59dbcbe`; `build` + `boot` TREC local) → **CI 575** (`47236711630`; 574 = rularea anulată a ramurii `wip/P6-331`).
+  - Nicio PREDARE nouă Cyber-GPU (ultima `c2755d5`, legată), nicio comandă nouă `stare: nou` pentru `cyber-universe`.
+  - **Pentru sesiunea următoare:** (1) CI 575 verde (~04:15 RO) → `GATA DE TEST: os-575 — --pas-atentie-v5 (C-173 A1)` cu rândurile și cifrele din sesiunea 01:10 (punctul 2, mai jos). (2) PREDĂRI noi Cyber-GPU. (3) Altfel coada C-158 (toate punctele făcute; P6-332 cod după ce TUF are Linux).
 - 2026-12-04 01:10 – ~01:38 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:11 (hub `ce5d703`). `env-check --install` OK. (Mașina a repornit o dată în mijlocul testelor; fișierele au rămas, testele reluate.)
   - **PREDAREA Cyber-GPU `c2755d5` (C-173 (2) treapta A1, nota `C-173_A1_attn0-v5.md`) legată: P6-331** (`99781d7`, pe `wip/P6-331`, NU în `main`, ca să nu oprească CI 573; rularea CI a ramurii anulată). Dependența `c8a8915` → `c2755d5`. Opțiunea nouă `--pas-atentie-v5` (după tot grupul pasului, doar cu `--atentie-ds`): programul dS `attn_back_tile0_tc_v5` în slotul lui v4 (fără zerourile din dreapta diagonalei; aceleași numere). Teste locale: scenariul nou `kronos-gpu-antrenare-513-atentie-v5` TRECE, `boot` TRECE, `ghpush` (123) TRECE; `verifica-rand.py` primește rândul nou.
   - **Comanda C-177 (TUF, „drumul scurt”): planul scris** — `docs/plans/P6-332.md` (doar plan, cum a cerut Adrian; codul după ce TUF are Linux).
