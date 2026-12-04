@@ -338,6 +338,13 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     SIMULARE cele 3 programe au modelele lor pe procesor (`gpu_sim::cmdproc::q8_w*_on_cpu`). Rândul de jurnal
     `kt antrenare-513 copiile greutatilor in 3 lansari (q8_wq)`. Testat în `kronos-gpu-antrenare-513-q8-wq`
     (`gpu pas-dw-sim nt-plin-q8-wq-pf`).
+    **P6-334 (C-173 (1a) pasul 1, nota Cyber-GPU `C-173_1a_q8-wqa.md`, `85f11f3`):** `--pas-q8-wqa` (imediat după `--pas-q8-wq`,
+    îl cere; `-pf` poate veni după; `TRAIN_513_Q8_WQA_IN_CYCLE`): dY și X ale fiecărei perechi dX / dW rotunjite pe aceleași trei
+    programe (`q8_train::finish_wq_dyx`, un tabel de 2 intrări pe pereche), 7 → 5 lansări pe pereche (48 de perechi la #513).
+    Zona perechilor (`Plan::dyx_area`, ~20 MB la lot 6) cartografiată după zona lui `-wq`; tabelele (6 144 B la #513) scrise o
+    dată la primul pas, identice la următorii (altfel oprire). Niciun program nou. Pe un model unde nu se potrivește: NEFOLOSIT,
+    spus în raport. Rândul de jurnal `kt antrenare-513 perechi dX / dW pe q8_wq`. Testat în `kronos-gpu-antrenare-513-q8-wqa`
+    (`gpu pas-dw-sim nt-plin-q8-wqa-pf`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește

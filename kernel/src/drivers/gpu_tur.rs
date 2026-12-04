@@ -912,6 +912,12 @@ pub static TRAIN_513_Q8_PF_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// `gpu pas-dw-sim nt-plin-q8-wq-pf` (test build). Off by default.
 pub static TRAIN_513_Q8_WQ_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-334 (C-173 1a step 1, cyber-gpu `85f11f3`, note `C-173_1a_q8-wqa.md`): with [`TRAIN_513_Q8_WQ_IN_CYCLE`], the
+/// roundings of dY and X of every dX / dW pair on the same three programs (`q8_wmax`, `q8_wscale`, `q8_wq` over a 2-entry
+/// table per pair, `q8_train::finish_wq_dyx`): 7 -> 5 launches per pair; the same bits in SIMULARE. Needs `-wq`.
+/// `--pas-q8-wqa` only (cycle) and `gpu pas-dw-sim nt-plin-q8-wqa-pf` (test build). Off by default.
+pub static TRAIN_513_Q8_WQA_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same
 /// arguments, block, grid, shared memory and 56 registers; only the zeros right of the diagonal tile are no longer
