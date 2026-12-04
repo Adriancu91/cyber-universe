@@ -377,6 +377,14 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `gpu_sim::cmdproc::{q8_wmax_cs_on_cpu, q8_wscale_h_on_cpu, ln_back_res_cs_on_cpu}`. Rândurile de jurnal
     `kt antrenare-513 sume bias in q8_wmax_cs`, `kt antrenare-513 LayerNorm pe ln_back_res_cs`. Testat în
     `kronos-gpu-antrenare-513-q8-csw-lns` (`gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-lns-pf`).
+    **P6-340 (nota Cyber-GPU `C-169_S70_mm-s8-pp.md`, `f6c6318`): programul persistent `mm_s8_v9n_nt_rs_pp`** (cel mult 144 de
+    blocuri, fiecare lucrează plăcile b, b + 144, …; 100 080 B, 160 registre; grila `grid_pp`, cbuf `cbuf_rs_pp`). (a) `--mm-s8-d3`
+    (`MM_S8_D3_IN_CYCLE`, doar după `--mm-s8-desparte`): D3 în proba de despărțire — bit cu bit pe seturile mici și pe un set de
+    216 plăci, apoi pe cele 8 forme cu K întreg lângă D0; rândurile `kt mm_s8_desparte <forma> d3 median ns` și `… d3 x12 us`.
+    Testat în `kronos-gpu-mm-s8-d3` (`gpu mm-tc-sim s8d3`). (b) `--pas-q8-pp` (`TRAIN_513_Q8_PP_IN_CYCLE`, niciodată cu `-pf`):
+    `q8_train::finish_pp` ultima rescriere a pasului pe 8 biți (în QMD doar adresa / registrele / grila, lista neschimbată);
+    rândul `kt antrenare-513 produse pe mm_s8_v9n_nt_rs_pp`. Testat în `kronos-gpu-antrenare-513-q8-pp`
+    (`gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-lns-pp`). Modelul în SIMULARE: `gpu_sim::cmdproc::mm_s8_v9n_nt_rs_pp_on_cpu`.
     **P6-338 (nota Cyber-GPU `C-173_3a_proba-gol.md`, `69c93fe`): proba golului `--proba-gol-lansari`** (în afara pasului,
     `GAP_PROBE_IN_CYCLE`, imediat după `--tablou*` / `--viteza-1800` sau prima): `gpu_i10::gap_step`, imediat după
     `i10-cost-lansare`, cu același QMD `add64` — o trimitere cu 4 serii × 64 lansări (`launch_cost::encode_gap_probe`: G1 nimic,

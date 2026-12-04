@@ -109,6 +109,7 @@ kronos-gpu-antrenare-513-q8-wq 1900
 kronos-gpu-antrenare-513-q8-wqa 1900
 kronos-gpu-antrenare-513-q8-cst 1900
 kronos-gpu-antrenare-513-q8-csw-lns 1900
+kronos-gpu-antrenare-513-q8-pp 1900
 kronos-gpu-antrenare-513-q8-v10 1103
 kronos-gpu-antrenare-513-rezidual-inainte 715
 kronos-gpu-antrenare-513-rezidual-lipit 681
@@ -158,6 +159,7 @@ kronos-gpu-lot 103
 kronos-gpu-mm-s8 336
 kronos-gpu-mm-s8-v9 789
 kronos-gpu-mm-s8-desparte 220
+kronos-gpu-mm-s8-d3 240
 kronos-gpu-mm-tc 295
 kronos-gpu-mm-tc-100k 627
 kronos-gpu-mm-tc-64k 177
