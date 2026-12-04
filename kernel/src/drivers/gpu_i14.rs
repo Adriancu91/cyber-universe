@@ -16063,12 +16063,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
                     // (before `with_copies` / `with_q8`, as the note asks).
-                    // P6-337: `with_csw` (`-csw`) or `with_lns` (`-lns`, with or without `-csw`) in place of `with_cst`.
-                    let pr = match (cst_prof.borrow().as_ref(), csw_prof.borrow().as_ref(), lns_prof.borrow().as_ref()) {
-                        (Some(c), s, Some(la)) => pr.with_lns(c, s, la)?,
-                        (Some(c), Some(s), None) => pr.with_csw(c, s)?,
-                        (Some(c), None, None) => pr.with_cst(c)?,
-                        _ => pr,
+                    // P6-337: `-csw` / `-lns` too.
+                    // P6-339 (note C-157_OS579_cst-profil): only MARK the sums here (nothing leaves the list yet, so
+                    // `with_copies` and every `with_v10*` still match); `apply_cst_marks` runs after the last `with_v10*`.
+                    let pr = match cst_prof.borrow().as_ref() {
+                        Some(c) => pr.mark_cst(c, csw_prof.borrow().as_ref(), lns_prof.borrow().as_ref())?,
+                        None => pr,
                     };
                     mprof = Some(match &via {
                         Some(v) => pr.with_copies(v.copies_in.len(), v.copies_out.len())?,
@@ -16117,6 +16117,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         if let Some(pr) = mprof.take() {
                             // P6-318: with `--pas-v10-opt2` the optimizer is named `opt_step_h16_v2`.
                             mprof = Some(if v10_opt_v2_on { pr.with_v10_opt_v2(kinds)? } else { pr.with_v10_opt(kinds)? });
+                        }
+                    }
+                    // P6-339: the marked sums leave now (after the last `with_v10*`, before `with_q8`); `colsum_tab`
+                    // goes right before the first `gnorm`.
+                    if cst_prof.borrow().is_some() {
+                        if let Some(pr) = mprof.take() {
+                            mprof = Some(pr.apply_cst_marks()?);
                         }
                     }
                     // P6-301: with `--pas-q8` the names follow `q8_train::finish` (stage `q8`: the weight copies and the
