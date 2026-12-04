@@ -83,6 +83,8 @@ jobs:
   # working, ~2× slower than usual): the four long 8-bit scenarios get 3 600 s, the job 75 min (was 60).
   # P6-340: + `kronos-gpu-mm-s8-d3` (240 s) and `kronos-gpu-antrenare-513-q8-pp` (as `-q8-csw-lns`, 3 600 s limit, 1900 s in the
   # table): ~31.5 min per part out of 40 (still 40 parts).
+  # P6-342: + `kronos-gpu-antrenare-513-q8-wsu` / `-q8-wsf` (as `-q8-pp`, 3 600 s limit, 1900 s each in the table): ~33 min
+  # per part out of 40 (still 40 parts).
   # P6-340: careful — a push whose LAST commit has [skip ci] anywhere in its message runs nothing (code commits before it included), and a run by
   # workflow_dispatch makes no Release (the release job needs a push); push code with a commit that does not skip CI.
   build-and-test:

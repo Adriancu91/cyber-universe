@@ -388,6 +388,14 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `q8_train::finish_pp` ultima rescriere a pasului pe 8 biți (în QMD doar adresa / registrele / grila, lista neschimbată);
     rândul `kt antrenare-513 produse pe mm_s8_v9n_nt_rs_pp`. Testat în `kronos-gpu-antrenare-513-q8-pp`
     (`gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-lns-pp`). Modelul în SIMULARE: `gpu_sim::cmdproc::mm_s8_v9n_nt_rs_pp_on_cpu`.
+    **P6-342 (notele Cyber-GPU `C-169_S72_q8-wsu.md` / `C-169_S72_q8-wsf.md`, `84380c2` / `74edfa0`): scara fără lansarea
+    `q8_wscale`**, peste `-wqa`, ultima rescriere a pasului pe 8 biți, niciodată amândouă, niciodată cu `-pf`. (U) `--pas-q8-wsu`
+    (`TRAIN_513_Q8_WSU_IN_CYCLE`): `q8_train::finish_wsu`, fiecare `q8_wscale` pe `q8_wscale_u` (8 citiri în zbor; în QMD doar
+    adresa și registrele); rândul `kt antrenare-513 lansari pe q8_wscale_u`. (F) `--pas-q8-wsf` (`TRAIN_513_Q8_WSF_IN_CYCLE`):
+    `Plan::wsf_area` (contoarele fâșiilor, zonă proprie de ~9 KiB, `counter_bytes` scris la fiecare facere a planului) +
+    `q8_train::finish_wsf`, fiecare `q8_wmax` + `q8_wscale` → un `q8_wmax_sc` (operații atomice, `membar.gpu`); rândul
+    `kt antrenare-513 q8_wscale lipite in q8_wmax_sc`. Testat în `kronos-gpu-antrenare-513-q8-wsu` / `-q8-wsf`
+    (`gpu pas-dw-sim nt-plin-q8-wqa-cst-wsu` / `-wsf`). Modelele în SIMULARE: `q8_wscale_on_cpu` (U), `q8_wmax_sc_on_cpu` (F).
     **P6-338 (nota Cyber-GPU `C-173_3a_proba-gol.md`, `69c93fe`): proba golului `--proba-gol-lansari`** (în afara pasului,
     `GAP_PROBE_IN_CYCLE`, imediat după `--tablou*` / `--viteza-1800` sau prima): `gpu_i10::gap_step`, imediat după
     `i10-cost-lansare`, cu același QMD `add64` — o trimitere cu 4 serii × 64 lansări (`launch_cost::encode_gap_probe`: G1 nimic,
