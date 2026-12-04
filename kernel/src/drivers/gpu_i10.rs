@@ -400,10 +400,127 @@ pub(super) fn cost_step<V: Mmio + ?Sized, K: Clock + ?Sized>(
     match r {
         Ok(m) => {
             lines.push(format!("{}: pas I10 cost lansare: ok (mediana {} ns, masurata de ceasul placii)", p, m));
+            // P6-338 (C-173 3a): the gap probe, only when the cycle asked for it, right after the cost of an empty launch.
+            if super::gpu_tur::GAP_PROBE_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+                gap_step(p, vbar, clock, journal, st, l, permit, lines, doorbell)?;
+            }
             Ok(m)
         }
         Err(e) => {
             lines.push(format!("{}: pas I10 cost lansare: ESEC: {} (oprit la prima eroare)", p, e));
+            Err(e)
+        }
+    }
+}
+
+/// P6-338 (C-173 3a, cyber-gpu note `C-173_3a_proba-gol.md`, `69c93fe`): launches per series of the gap probe.
+pub(super) const GAP_LAUNCHES: u32 = 64;
+/// Payload of the gap probe's first record (series `s` starts at `GAP_FIRST + s · 0x1_0000`).
+const GAP_FIRST: u32 = 0x600;
+
+/// The `kl gol …` journal rows: per series G1…G4, the median, min and max ns of one launch.
+const GAP_ROWS: [[&str; 3]; 4] = [
+    ["kl gol g1 median (ns)", "kl gol g1 minim (ns)", "kl gol g1 maxim (ns)"],
+    ["kl gol g2 median (ns)", "kl gol g2 minim (ns)", "kl gol g2 maxim (ns)"],
+    ["kl gol g3 median (ns)", "kl gol g3 minim (ns)", "kl gol g3 maxim (ns)"],
+    ["kl gol g4 median (ns)", "kl gol g4 minim (ns)", "kl gol g4 maxim (ns)"],
+];
+
+/// P6-338 (C-173 3a): the gap probe — the same `add64` QMD as `i10-cost-lansare`, four series of 64 launches in ONE
+/// submission (G1 nothing before each launch, G2 the step's full cache invalidation bit for bit, G3 the global-data bit
+/// alone, G4 nothing again = G1's witness), a timestamp record after each launch. Nothing new for the board: the
+/// program, the invalidation method and the timestamp release are all already sent by the step. Every record must be
+/// there (else an error, never a guessed number); the 5 lines of `GapProbe::lines` go to the screen and the stick, the
+/// medians / min / max as `kl gol …` rows. Never in the step.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn gap_step<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut dyn FnMut(&mut V, &mut Journal, u64, u32, &Ring<'_>) -> GpuResult<()>,
+) -> GpuResult<()> {
+    let n = GAP_LAUNCHES;
+    let r = (|| {
+        let w = st.space.as_ref().map(|(_, w)| w.clone()).ok_or(GpuError::InvalidArgument("proba golului: lipseste canalul de lucru"))?;
+        let per = (u64::from(n) + 1) * launch_cost::RECORD;
+        let bytes = per * launch_cost::GAP_SERIES.len() as u64;
+        let rec = st.mem.alloc_mapped(0x2000, 0x1000)?;
+        put_bytes(st.mem.writer_mut(), rec.pa, &alloc::vec![0u8; bytes as usize])?;
+        let mut words = alloc::vec![0u32; launch_cost::gap_probe_words(n as usize)];
+        let mut pb = PushBuf::new(&mut words);
+        launch_cost::encode_gap_probe(&mut pb, l.k.qmd.va, rec.va, n, GAP_FIRST)?;
+        let len = pb.len();
+        let bell = l.wq.submit(st.mem.writer_mut(), &words[..len])?;
+        if bell.bar0_offset != DOORBELL || bell.value != w.doorbell_token {
+            return Err(GpuError::InvalidArgument("proba golului: soneria nu e cea documentata sau jetonul difera"));
+        }
+        let root = st.mem.root();
+        let k = &l.k;
+        let maps = [w.ring, l.push, k.prog, k.cbuf, k.a, k.b, k.c, k.qmd, k.sem, rec];
+        let ring = Ring { root, ring_va: w.ring.va, entries: w.entries, userd_va: w.ring.va + w.userd_offset, maps: &maps, sys: &[] };
+        let last_series = launch_cost::GAP_SERIES.len() - 1;
+        let last_pa = rec.pa + per * last_series as u64 + launch_cost::RECORD * u64::from(n);
+        let want_last = launch_cost::gap_first_payload(GAP_FIRST, last_series).wrapping_add(n);
+        let wq = &mut l.wq;
+        let GpuState { pending, zone, vram_words, .. } = &mut *st;
+        let rec_bytes = kick_and_wait(vbar, clock, journal, permit, zone, pending, vram_words, root, (bell.bar0_offset, bell.value), &ring, doorbell, |rd, clock| {
+            let mut last = 0;
+            if poll_until(clock, WAIT_US, 100, || {
+                last = rd.read_u32(last_pa).ok()?;
+                (last == want_last).then_some(())
+            })
+            .is_err()
+            {
+                return Ok(Err(last));
+            }
+            let mut b = Vec::with_capacity(bytes as usize);
+            for o in (0..bytes).step_by(4) {
+                b.extend_from_slice(&rd.read_u32(rec.pa + o)?.to_le_bytes());
+            }
+            wq.update_get(rd)?;
+            Ok(Ok(b))
+        })?;
+        let b = match rec_bytes {
+            Ok(b) => b,
+            Err(last) => {
+                lines.push(format!(
+                    "{}: proba golului: ultima inregistrare = {:#x} dupa {} ms (asteptat {:#x}): placa nu a terminat",
+                    p, last, WAIT_US / 1000, want_last
+                ));
+                return Err(GpuError::Timeout { waited_us: WAIT_US });
+            }
+        };
+        let g = launch_cost::analyze_gap_probe(&b, n, GAP_FIRST)?;
+        for line in g.lines() {
+            lines.push(format!("{}: {}", p, line));
+            journal.push_text("proba golului", "proba golului (urmare)", &line);
+        }
+        for (s, rows) in g.series.iter().zip(GAP_ROWS.iter()) {
+            for (what, v) in rows.iter().zip([s.median_ns, s.min_ns, s.max_ns]) {
+                journal.push(gpu_core::diag::Event::Value { what, value: u32::try_from(v).unwrap_or(u32::MAX) });
+            }
+        }
+        Ok(g.extra_ns())
+    })();
+    match r {
+        Ok((g2, g3)) => {
+            lines.push(format!(
+                "{}: pas proba golului: ok ({} serii x {} lansari add64 intr-o trimitere; G2 - G1 = {} ns, G3 - G1 = {} ns pe lansare, ceasul placii)",
+                p,
+                launch_cost::GAP_SERIES.len(),
+                n,
+                g2,
+                g3
+            ));
+            Ok(())
+        }
+        Err(e) => {
+            lines.push(format!("{}: pas proba golului: ESEC: {} (oprit la prima eroare)", p, e));
             Err(e)
         }
     }

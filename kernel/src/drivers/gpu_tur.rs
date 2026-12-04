@@ -512,6 +512,12 @@ pub static Q8_S2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::
 /// default.
 pub static MM_S8_SPLIT_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-338 (C-173 3a, cyber-gpu note `C-173_3a_proba-gol.md`, `69c93fe`): the gap probe right after `i10-cost-lansare` —
+/// the same `add64` QMD, four series of 64 launches in one submission (nothing / the step's full cache invalidation /
+/// global data only / nothing), `kl gol …` rows. Nothing new for the board; never in the step. Set only by the cycle
+/// (`test-placa … --proba-gol-lansari`) and, in the test build, by `gpu proba-gol-sim on`. Off by default.
+pub static GAP_PROBE_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-298 (after os-542: fc / proj ran after the max-speed request had expired): the max-speed request sent again before
 /// each large shape of `--q8-s2` (the same command as `--viteza-513`, through the same lent GSP-RM queues). Set only by
 /// the cycle (`test-placa --tablou-viteza … --mm-tc … --q8-s2 --q8-s2-viteza`) when DECIZII.md holds Adrian's decision.

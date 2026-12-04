@@ -932,6 +932,25 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu colsum-sim: exista doar in build-ul de test (pe stick proba colsum o porneste doar ciclul, test-placa --colsum)\n");
         }
+        Some("proba-gol-sim") => {
+            // P6-338 (C-173 3a): test build only: the gap probe right after `i10-cost-lansare` of the next chain
+            // (`gpu lant --sim`, `kronos --gpu-sim`); in the stick's system only the cycle turns it on
+            // (`test-placa … --proba-gol-lansari`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some("on") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::GAP_PROBE_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu proba-gol-sim: pornita (dupa i10-cost-lansare: 4 serii x 64 lansari add64 intr-o trimitere; SIMULARE: ceasul modelului)\n");
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::GAP_PROBE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu proba-gol-sim: oprita\n");
+                }
+                _ => out!("folosire: gpu proba-gol-sim on|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu proba-gol-sim: exista doar in build-ul de test (pe stick proba o porneste doar ciclul, test-placa --proba-gol-lansari)\n");
+        }
         Some("mm-tc-sim") => {
             // P6-137 (C-161 point 4): test build only: the `mm_tc` probe (5 small sets; qkv-513 uploaded and read back,
             // its launches skipped in SIMULARE) after the next `kronos --gpu-sim`'s texts (in the stick's system only the

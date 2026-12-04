@@ -375,6 +375,12 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `gpu_sim::cmdproc::{q8_wmax_cs_on_cpu, q8_wscale_h_on_cpu, ln_back_res_cs_on_cpu}`. Rândurile de jurnal
     `kt antrenare-513 sume bias in q8_wmax_cs`, `kt antrenare-513 LayerNorm pe ln_back_res_cs`. Testat în
     `kronos-gpu-antrenare-513-q8-csw-lns` (`gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-lns-pf`).
+    **P6-338 (nota Cyber-GPU `C-173_3a_proba-gol.md`, `69c93fe`): proba golului `--proba-gol-lansari`** (în afara pasului,
+    `GAP_PROBE_IN_CYCLE`, imediat după `--tablou*` / `--viteza-1800` sau prima): `gpu_i10::gap_step`, imediat după
+    `i10-cost-lansare`, cu același QMD `add64` — o trimitere cu 4 serii × 64 lansări (`launch_cost::encode_gap_probe`: G1 nimic,
+    G2 invalidarea completă a pasului, G3 doar datele globale, G4 nimic), o înregistrare cu marca de timp după fiecare
+    (4 160 B); `analyze_gap_probe` → rândurile `gol …` (ecran + stick) și `kl gol g1…g4 median / minim / maxim (ns)`. Nimic
+    nou pentru placă. Testat în `gpu-proba-gol` (`gpu proba-gol-sim on` + `gpu lant --sim`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește

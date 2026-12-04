@@ -53,6 +53,7 @@ gpu-i6 64
 gpu-i9 101
 gpu-i9b 124
 gpu-i9c 92
+gpu-proba-gol 140
 gpu-rec 60
 gpu-ro 44
 gpu-scrie 54
