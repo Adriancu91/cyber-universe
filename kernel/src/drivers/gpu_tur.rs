@@ -504,6 +504,14 @@ pub static MM_TC_F16_DXDW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync:
 /// `gpu mm-tc-sim q8s2`. Off by default.
 pub static Q8_S2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-336 (C-169 §63, cyber-gpu note `C-169_S63_mm-s8-desparte.md`, `42ea226`): the split probe of `mm_s8_v9n_nt_rs` —
+/// D0 (the step's program, whole shape), D1 (the same with k = 64) and D2 (`mm_s8_v9n_nt_rs_ns`, k = 64, the probe
+/// sentinel: nothing written) on the 8 shapes of the 8-bit step at lot 6, @100k, the median of 20 launches each; first the
+/// small sets of D0 bit for bit and D2's "C untouched" in RAM. Right before the `mm_tc` probe. Never in the step. Set only
+/// by the cycle (`test-placa … --mm-tc … --mm-s8-desparte`) and, in the test build, by `gpu mm-tc-sim s8desparte`. Off by
+/// default.
+pub static MM_S8_SPLIT_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-298 (after os-542: fc / proj ran after the max-speed request had expired): the max-speed request sent again before
 /// each large shape of `--q8-s2` (the same command as `--viteza-513`, through the same lent GSP-RM queues). Set only by
 /// the cycle (`test-placa --tablou-viteza … --mm-tc … --q8-s2 --q8-s2-viteza`) when DECIZII.md holds Adrian's decision.

@@ -1072,6 +1072,13 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::Q8_S2_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: pornita cu randul scurt pe 8 biti (q8_linear: q8_rows, q8_colmax, q8_cols_t, q8_rescale, mm_s8_v9n_nt, mm_s8_v9n_nt_rs) inaintea probei mm_tc (SIMULARE: seturile mici judecate bit cu bit fata de oracol pe model; qkv / fc / proj doar planificate; apoi mm_tc)\n");
                 }
+                // P6-336 (C-169 §63): `s8desparte` = `mm_tc` + the split probe of `mm_s8_v9n_nt_rs` right before it (the small
+                // sets of D0 bit for bit and D2's "C untouched" on the model; the 8 shapes only prepared in simulation).
+                Some("s8desparte") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_S8_SPLIT_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu mm-tc-sim: pornita cu proba de despartire a lui mm_s8_v9n_nt_rs (D0 / D1 / D2) inaintea probei mm_tc (SIMULARE: seturile mici judecate pe model; cele 8 forme doar pregatite; apoi mm_tc)\n");
+                }
                 // P6-299: `q8s2invers` = `q8s2` with the large shapes in the order proj -> fc -> qkv.
                 Some("q8s2invers") if args.len() == 2 => {
                     crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
@@ -1162,10 +1169,11 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_F16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_F16_DXDW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::Q8_S2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_S8_SPLIT_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::Q8_S2_REVERSE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|onv9100k|doardw|diag|s8|s8v9|f16|f16dxdw|q8s2|q8s2invers|on128v4|on64k|off\n"),
+                _ => out!("folosire: gpu mm-tc-sim on|on128|onpf|onv4|onv5|onv6|onv6dxdw|onv7|onv8|onv8r|onv8r64|onv9|onv9100k|doardw|diag|s8|s8v9|f16|f16dxdw|q8s2|q8s2invers|s8desparte|on128v4|on64k|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu mm-tc-sim: exista doar in build-ul de test (pe stick proba mm_tc o porneste doar ciclul, test-placa --mm-tc)\n");
