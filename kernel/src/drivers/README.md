@@ -345,6 +345,15 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     dată la primul pas, identice la următorii (altfel oprire). Niciun program nou. Pe un model unde nu se potrivește: NEFOLOSIT,
     spus în raport. Rândul de jurnal `kt antrenare-513 perechi dX / dW pe q8_wq`. Testat în `kronos-gpu-antrenare-513-q8-wqa`
     (`gpu pas-dw-sim nt-plin-q8-wqa-pf`).
+    **P6-335 (notele Cyber-GPU `C-157_OS571_q8-wq.md`, `C-157_OS576_attn-v5.md`, `C-173_1a2_q8-cst.md`; `466d31c`):** implicite
+    noi în `ciclu::expand_defaults` — `--pas-q8` peste `-v2` / `-v3` primește `--pas-q8-wq` (martorul `--pas-q8-fara-wq`), iar un
+    rând `--pas-q8` / `--pas-v10` cu `--atentie-ds` primește `--pas-atentie-v5` (martorul `--pas-atentie-fara-v5`). Opțiunea nouă
+    `--pas-q8-cst` (`TRAIN_513_Q8_CST_IN_CYCLE`, în grupul pe 8 biți, după `-wqa`, înainte de `-pf`): a doua trecere a sumelor pe
+    coloane (98 de lansări `colsum` la #513) într-o singură lansare `colsum_tab` chiar înaintea primului `gnorm`
+    (`q8_train::finish_cst`, după orice `finish*`); zona sumelor (`cst_area`, ~26,7 MB la lot 6) după zonele lui 1b / 1a, tabelul
+    (3 136 B) scris o dată, identic la pașii următori; profilul `with_cst`. În SIMULARE `gpu_sim::cmdproc::colsum_tab_on_cpu`.
+    Rândul de jurnal `kt antrenare-513 sume pe colsum_tab`. Testat în `kronos-gpu-antrenare-513-q8-cst`
+    (`gpu pas-dw-sim nt-plin-q8-wqa-cst-pf`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește

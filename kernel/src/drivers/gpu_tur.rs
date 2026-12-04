@@ -918,6 +918,12 @@ pub static TRAIN_513_Q8_WQ_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// `--pas-q8-wqa` only (cycle) and `gpu pas-dw-sim nt-plin-q8-wqa-pf` (test build). Off by default.
 pub static TRAIN_513_Q8_WQA_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-335 (C-173 1a step 2, cyber-gpu `c1aac27`, note C-173_1a2_q8-cst): over the 8-bit step, the second pass of every
+/// split column sum (98 `colsum` launches at #513) in one `colsum_tab` launch right before the first `gnorm`
+/// (`q8_train::finish_cst`, a table of 3 KiB written once), the same bits in SIMULARE. `--pas-q8-cst` only (cycle) and
+/// `gpu pas-dw-sim nt-plin-q8-wqa-cst-pf` (test build). Off by default.
+pub static TRAIN_513_Q8_CST_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same
 /// arguments, block, grid, shared memory and 56 registers; only the zeros right of the diagonal tile are no longer

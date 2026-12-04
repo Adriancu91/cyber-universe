@@ -493,6 +493,8 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::q8_step::WMAX.code, c::q8_wmax_on_cpu, c::Q8_WMAX_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::q8_step::WSCALE.code, c::q8_wscale_on_cpu, c::Needs::default());
             cp.register_program_with_needs(nvidia_ga104::q8_step::WQ.code, c::q8_wq_on_cpu, c::Q8_WQ_NEEDS);
+            // P6-335 (C-173 1a step 2, cyber-gpu `c1aac27`): `colsum_tab` (`--pas-q8-cst`), as in Cyber-GPU's sim_c173_colsum_tab.
+            cp.register_program(nvidia_ga104::colsum_tab::COLSUM_TAB.code, c::colsum_tab_on_cpu);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);

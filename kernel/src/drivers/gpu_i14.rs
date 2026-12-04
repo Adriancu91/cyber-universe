@@ -12705,6 +12705,8 @@ const KT_513_Q8_PF: &str = "kt antrenare-513 mm_s8 _pf in pas (1/0)";
 const KT_513_Q8_WQ: &str = "kt antrenare-513 copiile greutatilor in 3 lansari (q8_wq)";
 // P6-334 (C-173 1a step 1, note C-173_1a_q8-wqa): the dX / dW pairs whose dY and X are rounded on `q8_wq` (0 = not used).
 const KT_513_Q8_WQA: &str = "kt antrenare-513 perechi dX / dW pe q8_wq";
+// P6-335 (C-173 1a step 2, note C-173_1a2_q8-cst): the second-pass `colsum` launches folded into one `colsum_tab` (0 = not used).
+const KT_513_Q8_CST: &str = "kt antrenare-513 sume pe colsum_tab";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -13219,6 +13221,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-334 (`--pas-q8-wqa`, cyber-gpu `85f11f3`, note C-173_1a_q8-wqa): over `-wq`, dY and X of every dX / dW pair on the
     // same three programs (`finish_wq_dyx`), 7 -> 5 launches per pair.
     let q8_wqa_on = q8_wq_on && super::gpu_tur::TRAIN_513_Q8_WQA_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-335 (`--pas-q8-cst`, cyber-gpu `c1aac27`, note C-173_1a2_q8-cst): over the 8-bit step (any of its `finish*`), the
+    // second pass of every split column sum in one `colsum_tab` launch right before the first `gnorm` (`finish_cst`).
+    let q8_cst_on = q8_on && super::gpu_tur::TRAIN_513_Q8_CST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -14010,6 +14015,30 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-335 (`--pas-q8-cst`, note C-173_1a2_q8-cst): `colsum_tab` (never ran on a board), SHA-256 first, at its own
+    // 256-aligned address with the tail page.
+    let cst_map: Option<Mapping> = if q8_cst_on && q8_maps.is_some() {
+        let r = &nvidia_ga104::colsum_tab::COLSUM_TAB;
+        if sha256_hex(r.code) != r.sha256 {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui colsum_tab nu e cel din nota: nimic trimis", p, tag));
+            return Err(bad("pasul mixt rapid: SHA-256 al lui colsum_tab gresit"));
+        }
+        if r.code.len() > 0x1_0000 {
+            return Err(bad("pasul mixt rapid: colsum_tab mai lung de 64 KiB"));
+        }
+        let m = map_vram(st, program_map_bytes(r.code.len() as u64))?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("pasul mixt rapid: colsum_tab nealiniat"));
+        }
+        put_bytes(st.mem.writer_mut(), m.pa, r.code)?;
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-cst (nota Cyber-GPU C-173_1a2_q8-cst, q8_train::finish_cst): a doua trecere a sumelor pe coloane intr-o singura lansare: {} ({} registre, {} B) — nou pe placa, SHA-256 verificat (ae2e021d...81f7c1c0)",
+            p, tag, r.name, r.registers, r.code.len()
+        ));
+        Some(m)
+    } else {
+        None
+    };
     if fast_map.is_some() {
         journal.push(Event::Value { what: KT_513_FAST_SM_STEP_KIB, value: mixed_step >> 10 });
     }
@@ -14326,6 +14355,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-329: the bytes of the `q8_wq` table + partial maxima (`Plan::wq_area`), mapped on their own after the 8-bit zone.
     let mut q8_wq_bytes = 0u64;
     let mut q8_wqa_bytes = 0u64;
+    // P6-335: the bytes of `colsum_tab`'s table + the sums' own partials (`q8_train::cst_area`), mapped after 1a / 1b.
+    let mut q8_cst_bytes = 0u64;
     let (q8_zone, q8_head_f16): (Option<Mapping>, Option<Mapping>) = if q8_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
@@ -14436,6 +14467,30 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 )),
             }
         }
+        // P6-335 (`--pas-q8-cst`): the sums' area sized on the same list (its size does not depend on the base); refused
+        // on a list it does not fit (said, not silent).
+        if cst_map.is_some() {
+            let probe_cst = (q.base + q.bytes + (64 << 20)).next_multiple_of(1 << 20);
+            match nvidia_ga104::q8_train::cst_area(&ml, probe_cst, &[]) {
+                Ok(c) => {
+                    let cb = c.bytes.max(1).next_multiple_of(PAGE);
+                    let hb = head.as_ref().map_or(0, |(_, hb)| *hb);
+                    let (free, largest) = st.mem.vram_free();
+                    if bytes + hb + q8_cap_bytes + q8_wq_bytes + q8_wqa_bytes + cb + ARENA_RESERVE > largest {
+                        lines.push(format!(
+                            "{}: kronos --gpu: {}: NU A RULAT: zona pasului pe 8 biti + zona sumelor (--pas-q8-cst, {} MiB) + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                            p, tag, cb >> 20, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+                        ));
+                        return Err(GpuError::OutOfMemory { requested: bytes + hb + q8_cap_bytes + q8_wq_bytes + q8_wqa_bytes + cb });
+                    }
+                    q8_cst_bytes = cb;
+                }
+                Err(e) => lines.push(format!(
+                    "{}: kronos --gpu: {}: --pas-q8-cst NEFOLOSIT: {}; sumele pe coloane ca fara --pas-q8-cst",
+                    p, tag, e
+                )),
+            }
+        }
         let m = map_vram(st, bytes)?;
         journal.push(Event::Value { what: KT_513_Q8_MIB, value: (q.bytes >> 20) as u32 });
         lines.push(format!(
@@ -14503,6 +14558,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-335 (`--pas-q8-cst`): the sums' area (table + partials), after 1a / 1b (`cst_area` checks again each step).
+    let cst_zone: Option<Mapping> = if q8_cst_bytes > 0 && q8_zone.is_some() && cst_map.is_some() {
+        let m = map_vram(st, q8_cst_bytes)?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("antrenare-513: zona sumelor colsum_tab nealiniata"));
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-cst: zona sumelor pe coloane (tabelul colsum_tab + partialele fiecarei sume) {} KiB in VRAM (Cyber-GPU, #513: ~26,7 MB la lot 6, 15,6 MB la lot 2)",
+            p, tag, q8_cst_bytes >> 10
+        ));
+        Some(m)
+    } else {
+        None
+    };
     let mut maps = ctx.maps.clone();
     maps.push(varena);
     // P6-301: the eight programs of the 8-bit step and its zone.
@@ -14513,6 +14582,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     maps.extend(wq_maps.iter().flatten().copied());
     maps.extend(wq_zone);
     maps.extend(dyx_zone);
+    // P6-335: `colsum_tab` and its area.
+    maps.extend(cst_map);
+    maps.extend(cst_zone);
     maps.extend(q8_zone);
     // P6-293: the four F3b programs and the f16 copies.
     maps.extend(v10_maps.iter().flatten().copied());
@@ -14788,6 +14860,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let wq_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
     let dyx_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
     let q8_wqa_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
+    // P6-335: `colsum_tab`'s table written once; the area of step 1 kept for the profile; the folded `colsum` launches.
+    let cst_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
+    let cst_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::CstArea>> = core::cell::RefCell::new(None);
+    let q8_cst_sums: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -15170,6 +15246,39 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 } else {
                                     qt::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
                                 };
+                                // P6-335 (`--pas-q8-cst`): on what the finish returned, the sums' partials in their own
+                                // area, the second-pass `colsum` launches out, one `colsum_tab` before the first `gnorm`;
+                                // its table written once, the same at every step.
+                                let (q2, kinds) = match (&cst_map, &cst_zone) {
+                                    (Some(cm), Some(cz)) => {
+                                        let mut avoid = alloc::vec![(z.va, z.size)];
+                                        avoid.extend(wq_zone.iter().chain(dyx_zone.iter()).map(|m| (m.va, m.size)));
+                                        let c = qt::cst_area(&ml, cz.va, &avoid)?;
+                                        if c.bytes > cz.size {
+                                            return Err(bad("antrenare-513: zona sumelor colsum_tab nu incape in zona ei"));
+                                        }
+                                        {
+                                            let mut t = cst_table.borrow_mut();
+                                            match t.as_ref() {
+                                                None => {
+                                                    put_bytes(st.mem.writer_mut(), cz.pa + (c.base - cz.va), &c.table_bytes)?;
+                                                    *t = Some(c.table_bytes.clone());
+                                                }
+                                                Some(old) if *old != c.table_bytes => {
+                                                    return Err(bad("antrenare-513: tabelul colsum_tab s-a schimbat intre pasi"));
+                                                }
+                                                Some(_) => {}
+                                            }
+                                        }
+                                        let r = qt::finish_cst(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &c, cm.va)?;
+                                        if k == 0 {
+                                            q8_cst_sums.set(Some(c.sums.iter().map(|x| x.sums.iter().flatten().count() as u32).sum()));
+                                            *cst_prof.borrow_mut() = Some(c);
+                                        }
+                                        r
+                                    }
+                                    _ => (q2, kinds),
+                                };
                                 if k == 0 {
                                     let n = |f: &dyn Fn(&qt::Q8Kind) -> bool| kinds.iter().filter(|x| f(x)).count() as u32;
                                     q8_counts.set(Some([
@@ -15198,6 +15307,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 };
                 if k == 0 {
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
+                    // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
+                    // (before `with_copies` / `with_q8`, as the note asks).
+                    let pr = match cst_prof.borrow().as_ref() {
+                        Some(c) => pr.with_cst(c)?,
+                        None => pr,
+                    };
                     mprof = Some(match &via {
                         Some(v) => pr.with_copies(v.copies_in.len(), v.copies_out.len())?,
                         None => pr,
@@ -15707,6 +15822,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-q8-wq: copiile greutatilor in {} lansari pe pas (q8_wmax, q8_wscale, q8_wq; {} lansari pe pas cu copiile lotului; Cyber-GPU, #513: 3 in loc de 144, 820 -> 679)",
                 p, tag, w, all
+            ));
+        }
+        // P6-335 (`--pas-q8-cst`): the `colsum` launches folded into `colsum_tab` (98 at #513), in the journal and in words.
+        if q8_cst_on && cst_map.is_some() {
+            let sums = q8_cst_sums.get().unwrap_or(0);
+            journal.push(Event::Value { what: KT_513_Q8_CST, value: sums });
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-cst: {} lansari colsum (a doua trecere a sumelor pe coloane) inlocuite de o singura lansare colsum_tab inaintea primului gnorm ({} lansari pe pas cu copiile lotului; Cyber-GPU, #513: 98 sume, 687 -> 590, cu --pas-q8-wqa 591 -> 494){}",
+                p, tag, sums, all, if sums == 0 { "; NEFOLOSIT: zona sumelor nu s-a putut face, pasul ca fara --pas-q8-cst" } else { "" }
             ));
         }
         // P6-334 (`--pas-q8-wqa`): the pairs whose dY and X are rounded on `q8_wq` (48 at #513), in the journal and in words.
