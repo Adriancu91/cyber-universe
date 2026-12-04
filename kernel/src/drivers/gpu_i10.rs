@@ -621,6 +621,10 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_NS.code, c::mm_s8_v9n_nt_rs_ns_on_cpu, c::MM_S8_V9N_RS_NS_NEEDS);
             // P6-340 (C-169 §70, cyber-gpu `f6c6318`): the persistent `mm_s8_v9n_nt_rs_pp` (`--mm-s8-d3`, `--pas-q8-pp`).
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.code, c::mm_s8_v9n_nt_rs_pp_on_cpu, c::MM_S8_V9N_RS_PP_NEEDS);
+            // P6-342 (C-169 §72, cyber-gpu `74edfa0`): `q8_wscale_u` (same model as `q8_wscale`) and `q8_wmax_sc`
+            // (`--pas-q8-wsu` / `--pas-q8-wsf`).
+            cp.register_program_with_needs(nvidia_ga104::q8_step::WSCALE_U.code, c::q8_wscale_on_cpu, c::Needs::default());
+            cp.register_program_with_needs(nvidia_ga104::q8_step::WMAX_SC.code, c::q8_wmax_sc_on_cpu, c::Q8_WMAX_SC_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);

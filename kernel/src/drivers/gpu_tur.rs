@@ -962,6 +962,19 @@ pub static TRAIN_513_Q8_LNS_IN_CYCLE: core::sync::atomic::AtomicBool = core::syn
 /// Off by default.
 pub static TRAIN_513_Q8_PP_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-342 (C-169 §72 (U), cyber-gpu `84380c2`, note C-169_S72_q8-wsu): over `-wqa`, every `q8_wscale` launch of the 8-bit
+/// step on `q8_wscale_u` (8 reads in flight; in the QMD only the address and the registers; `q8_train::finish_wsu` the
+/// last rewrite), the same bits in SIMULARE; never with `-wsf`. `--pas-q8-wsu` only (cycle) and
+/// `gpu pas-dw-sim nt-plin-q8-wqa-cst-wsu` (test build). Off by default.
+pub static TRAIN_513_Q8_WSU_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-342 (C-169 §72 (F), cyber-gpu `74edfa0`, note C-169_S72_q8-wsf): over `-wqa`, every `q8_wmax` + `q8_wscale` pair
+/// of the same table in one `q8_wmax_sc` launch (the last block of each strip makes its scales; strip counters in a
+/// ~9 KiB VRAM area written at every making of the plan; `q8_train::finish_wsf` the last rewrite), the same bits in
+/// SIMULARE; never with `-wsu`. `--pas-q8-wsf` only (cycle) and `gpu pas-dw-sim nt-plin-q8-wqa-cst-wsf` (test build).
+/// Off by default.
+pub static TRAIN_513_Q8_WSF_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same
 /// arguments, block, grid, shared memory and 56 registers; only the zeros right of the diagonal tile are no longer
