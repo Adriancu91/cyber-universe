@@ -77,6 +77,7 @@ jobs:
   # P6-334: + `kronos-gpu-antrenare-513-q8-wqa` (as `-q8-wq`, 1900 s in the table): ~28.4 min per part out of 40 (still 40 parts).
   # P6-335: + `kronos-gpu-antrenare-513-q8-cst` (as `-q8-wqa`, 1900 s in the table): ~29.2 min per part out of 40 (still 40 parts).
   # P6-336: + `kronos-gpu-mm-s8-desparte` (~2,5 min here, 220 s in the table; still 40 parts).
+  # P6-337: + `kronos-gpu-antrenare-513-q8-csw-lns` (as `-q8-cst`, 1900 s in the table): ~30 min per part out of 40 (still 40 parts).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04

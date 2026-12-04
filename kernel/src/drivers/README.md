@@ -364,6 +364,17 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     k = 64), câte 20 de lansări, mediana. Rânduri `kt mm_s8_desparte <forma> d0|d1|d2` și suma × 12. În SIMULARE
     `gpu_sim::cmdproc::mm_s8_v9n_nt_rs_ns_on_cpu`; formele mari doar pregătite. Testat în `kronos-gpu-mm-s8-desparte`
     (`gpu mm-tc-sim s8desparte`).
+    **P6-337 (notele Cyber-GPU `C-169_S65_q8-csw.md`, `C-169_S67_q8-lns.md`; `1421e46` / `0ff732d`): `--pas-q8-csw` și
+    `--pas-q8-lns`** (în grupul pe 8 biți, după `-cst`, înainte de `-pf`). `--pas-q8-csw` (`TRAIN_513_Q8_CSW_IN_CYCLE`, cere
+    `-wqa` și `-cst`): `q8_wmax` / `q8_wscale` ale celor 48 de perechi dX / dW pe `q8_wmax_cs` / `q8_wscale_h` (plăci de H = 56
+    rânduri la lot 6), care fac și suma bias a lui dY; cele 48 de `colsum_part` bias ies din pas (`q8_train::finish_csw` după
+    `finish_cst`); zona (`Plan::csw_area`, ~1,2 MB la lot 6) după zona lui `-cst`, tabelele H scrise o dată, identice la pașii
+    următori. `--pas-q8-lns` (`TRAIN_513_Q8_LNS_IN_CYCLE`, cere `-cst`, cu sau fără `-csw`): cele 24 de `ln_back_res` pe
+    `ln_back_res_cs`, care face și dγ / dβ pe drum; cele 24 de `colsum_part` LayerNorm ies din pas (`q8_train::finish_lns`,
+    ultimul în lanț, fără zonă nouă). Profilul: `with_csw` / `with_lns` în locul lui `with_cst`. În SIMULARE
+    `gpu_sim::cmdproc::{q8_wmax_cs_on_cpu, q8_wscale_h_on_cpu, ln_back_res_cs_on_cpu}`. Rândurile de jurnal
+    `kt antrenare-513 sume bias in q8_wmax_cs`, `kt antrenare-513 LayerNorm pe ln_back_res_cs`. Testat în
+    `kronos-gpu-antrenare-513-q8-csw-lns` (`gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-lns-pf`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește

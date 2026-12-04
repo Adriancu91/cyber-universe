@@ -932,6 +932,18 @@ pub static TRAIN_513_Q8_WQA_IN_CYCLE: core::sync::atomic::AtomicBool = core::syn
 /// `gpu pas-dw-sim nt-plin-q8-wqa-cst-pf` (test build). Off by default.
 pub static TRAIN_513_Q8_CST_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-337 (C-169 §65, cyber-gpu `1421e46`, note C-169_S65_q8-csw): over `-wqa` and `-cst`, the bias column sums of the
+/// 48 dX / dW pairs done by the pair's own `q8_wmax_cs` (+ `q8_wscale_h`), the 48 bias `colsum_part` launches out
+/// (`q8_train::finish_csw`), the same bits in SIMULARE. `--pas-q8-csw` only (cycle) and
+/// `gpu pas-dw-sim nt-plin-q8-wqa-cst-csw-pf` / `nt-plin-q8-wqa-cst-csw-lns-pf` (test build). Off by default.
+pub static TRAIN_513_Q8_CSW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-337 (C-169 §67, cyber-gpu `0ff732d`, note C-169_S67_q8-lns): over `-cst` (with or without `-csw`), the 24
+/// `ln_back_res` launches on `ln_back_res_cs`, which also make dgamma / dbeta on the way; the 24 LayerNorm `colsum_part`
+/// launches out (`q8_train::finish_lns`), the same bits in SIMULARE. `--pas-q8-lns` only (cycle) and
+/// `gpu pas-dw-sim nt-plin-q8-wqa-cst-lns-pf` / `nt-plin-q8-wqa-cst-csw-lns-pf` (test build). Off by default.
+pub static TRAIN_513_Q8_LNS_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same
 /// arguments, block, grid, shared memory and 56 registers; only the zeros right of the diagonal tile are no longer

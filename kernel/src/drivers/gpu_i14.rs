@@ -13296,6 +13296,10 @@ const KT_513_Q8_WQ: &str = "kt antrenare-513 copiile greutatilor in 3 lansari (q
 const KT_513_Q8_WQA: &str = "kt antrenare-513 perechi dX / dW pe q8_wq";
 // P6-335 (C-173 1a step 2, note C-173_1a2_q8-cst): the second-pass `colsum` launches folded into one `colsum_tab` (0 = not used).
 const KT_513_Q8_CST: &str = "kt antrenare-513 sume pe colsum_tab";
+// P6-337 (C-169 §65, note C-169_S65_q8-csw): the dX / dW pairs whose bias sum is made by `q8_wmax_cs` (0 = not used).
+const KT_513_Q8_CSW: &str = "kt antrenare-513 sume bias in q8_wmax_cs";
+// P6-337 (C-169 §67, note C-169_S67_q8-lns): the `ln_back_res` launches that also make the LayerNorm sums (0 = not used).
+const KT_513_Q8_LNS: &str = "kt antrenare-513 LayerNorm pe ln_back_res_cs";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -13813,6 +13817,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-335 (`--pas-q8-cst`, cyber-gpu `c1aac27`, note C-173_1a2_q8-cst): over the 8-bit step (any of its `finish*`), the
     // second pass of every split column sum in one `colsum_tab` launch right before the first `gnorm` (`finish_cst`).
     let q8_cst_on = q8_on && super::gpu_tur::TRAIN_513_Q8_CST_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-337 (`--pas-q8-csw`, cyber-gpu `1421e46`, note C-169_S65_q8-csw): over `-wqa` and `-cst`, the pairs' bias sums in
+    // their own `q8_wmax_cs` (`finish_csw`), the 48 bias `colsum_part` launches out.
+    let q8_csw_on = q8_wqa_on && q8_cst_on && super::gpu_tur::TRAIN_513_Q8_CSW_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-337 (`--pas-q8-lns`, cyber-gpu `0ff732d`, note C-169_S67_q8-lns): over `-cst`, the 24 `ln_back_res` on
+    // `ln_back_res_cs`, the 24 LayerNorm `colsum_part` launches out (`finish_lns`, last in the chain).
+    let q8_lns_on = q8_cst_on && super::gpu_tur::TRAIN_513_Q8_LNS_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -14628,6 +14638,57 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-337 (`--pas-q8-csw`, note C-169_S65_q8-csw): `q8_wmax_cs` and `q8_wscale_h` (never ran on a board), SHA-256
+    // first, each at its own 256-aligned address with the tail page.
+    let csw_maps: Option<[Mapping; 2]> = if q8_csw_on && cst_map.is_some() && wq_maps.is_some() {
+        let progs = [&nvidia_ga104::q8_step::WMAX_CS, &nvidia_ga104::q8_step::WSCALE_H];
+        if let Some(r) = progs.iter().find(|r| sha256_hex(r.code) != r.sha256) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, r.name));
+            return Err(bad("pasul mixt rapid: SHA-256 al lui q8_wmax_cs / q8_wscale_h gresit"));
+        }
+        if progs.iter().any(|r| r.code.len() > 0x1_0000) {
+            return Err(bad("pasul mixt rapid: q8_wmax_cs / q8_wscale_h mai lung de 64 KiB"));
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 2];
+        for (x, r) in m.iter_mut().zip(progs.iter()) {
+            *x = map_vram(st, program_map_bytes(r.code.len() as u64))?;
+            if !x.va.is_multiple_of(256) {
+                return Err(bad("pasul mixt rapid: q8_wmax_cs / q8_wscale_h nealiniat"));
+            }
+            put_bytes(st.mem.writer_mut(), x.pa, r.code)?;
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-csw (nota Cyber-GPU C-169_S65_q8-csw, q8_train::finish_csw): sumele bias ale perechilor dX / dW facute de q8_wmax al perechii: {} — noi pe placa, SHA-256 verificate (82689bfd...a59cc5 / a773cb5e...b78306)",
+            p, tag, progs.iter().map(|r| format!("{} ({} registre, {} B)", r.name, r.registers, r.code.len())).collect::<Vec<_>>().join(", ")
+        ));
+        Some(m)
+    } else {
+        None
+    };
+    // P6-337 (`--pas-q8-lns`, note C-169_S67_q8-lns): `ln_back_res_cs` (never ran on a board), SHA-256 first, at its own
+    // 256-aligned address with the tail page.
+    let lns_map: Option<Mapping> = if q8_lns_on && cst_map.is_some() {
+        use nvidia_ga104::ln_back_res_cs as lcs;
+        if sha256_hex(lcs::LN_BACK_RES_CS) != lcs::LN_BACK_RES_CS_SHA256 {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui ln_back_res_cs nu e cel din nota: nimic trimis", p, tag));
+            return Err(bad("pasul mixt rapid: SHA-256 al lui ln_back_res_cs gresit"));
+        }
+        if lcs::LN_BACK_RES_CS.len() > 0x1_0000 {
+            return Err(bad("pasul mixt rapid: ln_back_res_cs mai lung de 64 KiB"));
+        }
+        let m = map_vram(st, program_map_bytes(lcs::LN_BACK_RES_CS.len() as u64))?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("pasul mixt rapid: ln_back_res_cs nealiniat"));
+        }
+        put_bytes(st.mem.writer_mut(), m.pa, lcs::LN_BACK_RES_CS)?;
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-lns (nota Cyber-GPU C-169_S67_q8-lns, q8_train::finish_lns): sumele LayerNorm facute de ln_back_res insusi: ln_back_res_cs ({} registre, {} B) — nou pe placa, SHA-256 verificat (3d3459dd...2b88a314)",
+            p, tag, lcs::REGISTERS, lcs::LN_BACK_RES_CS.len()
+        ));
+        Some(m)
+    } else {
+        None
+    };
     if fast_map.is_some() {
         journal.push(Event::Value { what: KT_513_FAST_SM_STEP_KIB, value: mixed_step >> 10 });
     }
@@ -14946,6 +15007,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut q8_wqa_bytes = 0u64;
     // P6-335: the bytes of `colsum_tab`'s table + the sums' own partials (`q8_train::cst_area`), mapped after 1a / 1b.
     let mut q8_cst_bytes = 0u64;
+    // P6-337: the bytes of the `-csw` area (`Plan::csw_area`: the pairs' H tables + partial maxima), mapped after `-cst`'s.
+    let mut q8_csw_bytes = 0u64;
     let (q8_zone, q8_head_f16): (Option<Mapping>, Option<Mapping>) = if q8_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
@@ -15015,6 +15078,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         } else {
             None
         };
+        // P6-337: the probe pairs' area, kept for sizing `-csw`'s area.
+        let mut probe_d: Option<nvidia_ga104::q8_train::DyxArea> = None;
         // P6-329 (`--pas-q8-wq`): the table's area sized on the same plan (its size does not depend on the base).
         if wq_maps.is_some() {
             let probe_wq = (q.base + q.bytes).next_multiple_of(1 << 20);
@@ -15026,7 +15091,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     let db = if q8_wqa_on {
                         let probe_dyx = (probe_wq + a.bytes).next_multiple_of(1 << 20);
                         match q.dyx_area(probe_dyx, (pl.w, pb), (pl.g, pb), &a) {
-                            Ok(d) => d.bytes.max(1).next_multiple_of(PAGE),
+                            Ok(d) => {
+                                let db = d.bytes.max(1).next_multiple_of(PAGE);
+                                probe_d = Some(d);
+                                db
+                            }
                             Err(e) => {
                                 lines.push(format!(
                                     "{}: kronos --gpu: {}: --pas-q8-wqa NEFOLOSIT: {}; perechile dX / dW ca fara --pas-q8-wqa (doar --pas-q8-wq)",
@@ -15073,6 +15142,32 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         return Err(GpuError::OutOfMemory { requested: bytes + hb + q8_cap_bytes + q8_wq_bytes + q8_wqa_bytes + cb });
                     }
                     q8_cst_bytes = cb;
+                    // P6-337 (`--pas-q8-csw`): the pairs' H tables + partial maxima sized on the same plan, pairs and sums
+                    // (refused on a list it does not fit: said, not silent).
+                    if csw_maps.is_some() {
+                        let probe_csw = (probe_cst + c.bytes + (1 << 20)).next_multiple_of(1 << 20);
+                        let r = match &probe_d {
+                            Some(d) => q.csw_area(&ml, d, &c, probe_csw, &[]),
+                            None => Err(bad("zona perechilor --pas-q8-wqa nefolosita")),
+                        };
+                        match r {
+                            Ok(s) => {
+                                let sb = s.bytes.max(1).next_multiple_of(PAGE);
+                                if bytes + hb + q8_cap_bytes + q8_wq_bytes + q8_wqa_bytes + cb + sb + ARENA_RESERVE > largest {
+                                    lines.push(format!(
+                                        "{}: kronos --gpu: {}: NU A RULAT: zona pasului pe 8 biti + zona sumelor bias (--pas-q8-csw, {} KiB) + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                                        p, tag, sb >> 10, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+                                    ));
+                                    return Err(GpuError::OutOfMemory { requested: bytes + hb + q8_cap_bytes + q8_wq_bytes + q8_wqa_bytes + cb + sb });
+                                }
+                                q8_csw_bytes = sb;
+                            }
+                            Err(e) => lines.push(format!(
+                                "{}: kronos --gpu: {}: --pas-q8-csw NEFOLOSIT: {}; sumele bias ca fara --pas-q8-csw",
+                                p, tag, e
+                            )),
+                        }
+                    }
                 }
                 Err(e) => lines.push(format!(
                     "{}: kronos --gpu: {}: --pas-q8-cst NEFOLOSIT: {}; sumele pe coloane ca fara --pas-q8-cst",
@@ -15161,6 +15256,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-337 (`--pas-q8-csw`): the pairs' H tables + partial maxima, after `-cst`'s area (`csw_area` checks again each step).
+    let csw_zone: Option<Mapping> = if q8_csw_bytes > 0 && cst_zone.is_some() && csw_maps.is_some() {
+        let m = map_vram(st, q8_csw_bytes)?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("antrenare-513: zona sumelor bias q8_wmax_cs nealiniata"));
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-csw: zona sumelor bias (tabelele H ale perechilor + maximele partiale) {} KiB in VRAM (Cyber-GPU, #513: 1,22 MB la lot 6, 0,62 MB la lot 2)",
+            p, tag, q8_csw_bytes >> 10
+        ));
+        Some(m)
+    } else {
+        None
+    };
     let mut maps = ctx.maps.clone();
     maps.push(varena);
     // P6-301: the eight programs of the 8-bit step and its zone.
@@ -15174,6 +15283,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-335: `colsum_tab` and its area.
     maps.extend(cst_map);
     maps.extend(cst_zone);
+    // P6-337: `q8_wmax_cs` / `q8_wscale_h` and their area, `ln_back_res_cs`.
+    maps.extend(csw_maps.iter().flatten().copied());
+    maps.extend(csw_zone);
+    maps.extend(lns_map);
     maps.extend(q8_zone);
     // P6-293: the four F3b programs and the f16 copies.
     maps.extend(v10_maps.iter().flatten().copied());
@@ -15453,6 +15566,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let cst_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
     let cst_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::CstArea>> = core::cell::RefCell::new(None);
     let q8_cst_sums: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
+    // P6-337: `-csw`'s tables written once and its area for the profile; `-lns`'s area for the profile; the counts.
+    let csw_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
+    let csw_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::CswArea>> = core::cell::RefCell::new(None);
+    let lns_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::LnsArea>> = core::cell::RefCell::new(None);
+    let q8_csw_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
+    let q8_lns_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -15860,9 +15979,55 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                             }
                                         }
                                         let r = qt::finish_cst(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &c, cm.va)?;
+                                        // P6-337 (`--pas-q8-csw`): over `-wqa`'s pairs, their bias sums in `q8_wmax_cs`;
+                                        // the H tables written once, the same at every step.
+                                        let mut csw_used: Option<qt::CswArea> = None;
+                                        let r = match (&csw_maps, &csw_zone, &use_wq) {
+                                            (Some(sm), Some(sz), Some((_, _, Some(d)))) => {
+                                                let mut avoid = avoid.clone();
+                                                avoid.push((cz.va, cz.size));
+                                                let s = q.csw_area(&ml, d, &c, sz.va, &avoid)?;
+                                                if s.bytes > sz.size {
+                                                    return Err(bad("antrenare-513: zona sumelor bias q8_wmax_cs nu incape in zona ei"));
+                                                }
+                                                {
+                                                    let mut t = csw_table.borrow_mut();
+                                                    match t.as_ref() {
+                                                        None => {
+                                                            put_bytes(st.mem.writer_mut(), sz.pa + (s.base - sz.va), &s.table_bytes)?;
+                                                            *t = Some(s.table_bytes.clone());
+                                                        }
+                                                        Some(old) if *old != s.table_bytes => {
+                                                            return Err(bad("antrenare-513: tabelele q8_wmax_cs s-au schimbat intre pasi"));
+                                                        }
+                                                        Some(_) => {}
+                                                    }
+                                                }
+                                                let r = qt::finish_csw(&mut zb, ctl.va, &ml, &qmds, n_in, r, &q, d, &c, &s, [sm[0].va, sm[1].va])?;
+                                                csw_used = Some(s);
+                                                r
+                                            }
+                                            _ => r,
+                                        };
+                                        // P6-337 (`--pas-q8-lns`): last in the chain, the `ln_back_res` launches on
+                                        // `ln_back_res_cs` (no new area: the sums' partials of `-cst`).
+                                        let mut lns_used: Option<qt::LnsArea> = None;
+                                        let r = match &lns_map {
+                                            Some(lm) => {
+                                                let la = qt::lns_area(&ml, &c)?;
+                                                let r = qt::finish_lns(&mut zb, ctl.va, &ml, &qmds, n_in, r, &c, &la, lm.va)?;
+                                                lns_used = Some(la);
+                                                r
+                                            }
+                                            None => r,
+                                        };
                                         if k == 0 {
                                             q8_cst_sums.set(Some(c.sums.iter().map(|x| x.sums.iter().flatten().count() as u32).sum()));
                                             *cst_prof.borrow_mut() = Some(c);
+                                            q8_csw_pairs.set(csw_used.as_ref().map(|s| s.pairs.len() as u32));
+                                            q8_lns_pairs.set(lns_used.as_ref().map(|l| l.pairs.len() as u32));
+                                            *csw_prof.borrow_mut() = csw_used;
+                                            *lns_prof.borrow_mut() = lns_used;
                                         }
                                         r
                                     }
@@ -15898,9 +16063,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
                     // (before `with_copies` / `with_q8`, as the note asks).
-                    let pr = match cst_prof.borrow().as_ref() {
-                        Some(c) => pr.with_cst(c)?,
-                        None => pr,
+                    // P6-337: `with_csw` (`-csw`) or `with_lns` (`-lns`, with or without `-csw`) in place of `with_cst`.
+                    let pr = match (cst_prof.borrow().as_ref(), csw_prof.borrow().as_ref(), lns_prof.borrow().as_ref()) {
+                        (Some(c), s, Some(la)) => pr.with_lns(c, s, la)?,
+                        (Some(c), Some(s), None) => pr.with_csw(c, s)?,
+                        (Some(c), None, None) => pr.with_cst(c)?,
+                        _ => pr,
                     };
                     mprof = Some(match &via {
                         Some(v) => pr.with_copies(v.copies_in.len(), v.copies_out.len())?,
@@ -16420,6 +16588,24 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-q8-cst: {} lansari colsum (a doua trecere a sumelor pe coloane) inlocuite de o singura lansare colsum_tab inaintea primului gnorm ({} lansari pe pas cu copiile lotului; Cyber-GPU, #513: 98 sume, 687 -> 590, cu --pas-q8-wqa 591 -> 494){}",
                 p, tag, sums, all, if sums == 0 { "; NEFOLOSIT: zona sumelor nu s-a putut face, pasul ca fara --pas-q8-cst" } else { "" }
+            ));
+        }
+        // P6-337 (`--pas-q8-csw` / `--pas-q8-lns`): the bias sums in `q8_wmax_cs` (48 at #513) and the `ln_back_res` on
+        // `ln_back_res_cs` (24 at #513), in the journal and in words.
+        if q8_csw_on && csw_maps.is_some() {
+            let n = q8_csw_pairs.get().unwrap_or(0);
+            journal.push(Event::Value { what: KT_513_Q8_CSW, value: n });
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-csw: {} sume bias (colsum_part) facute de q8_wmax_cs al perechii, H = {} ({} lansari pe pas cu copiile lotului; Cyber-GPU, #513: 48, H = 56 la lot 6, 494 -> 446 cu capul){}",
+                p, tag, n, csw_prof.borrow().as_ref().map_or(0, |s| s.h), all, if n == 0 { "; NEFOLOSIT: zona sumelor bias nu s-a putut face, pasul ca fara --pas-q8-csw" } else { "" }
+            ));
+        }
+        if q8_lns_on && lns_map.is_some() {
+            let n = q8_lns_pairs.get().unwrap_or(0);
+            journal.push(Event::Value { what: KT_513_Q8_LNS, value: n });
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-lns: {} ln_back_res pe ln_back_res_cs, sumele LayerNorm facute pe drum ({} lansari pe pas cu copiile lotului; Cyber-GPU, #513: 24, 446 -> 422 cu capul peste -csw, 494 -> 470 fara){}",
+                p, tag, n, all, if n == 0 { "; NEFOLOSIT, pasul ca fara --pas-q8-lns" } else { "" }
             ));
         }
         // P6-334 (`--pas-q8-wqa`): the pairs whose dY and X are rounded on `q8_wq` (48 at #513), in the journal and in words.
