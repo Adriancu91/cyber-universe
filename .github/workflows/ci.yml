@@ -79,10 +79,12 @@ jobs:
   # P6-336: + `kronos-gpu-mm-s8-desparte` (~2,5 min here, 220 s in the table; still 40 parts).
   # P6-337: + `kronos-gpu-antrenare-513-q8-csw-lns` (as `-q8-cst`, 1900 s in the table): ~30 min per part out of 40 (still 40 parts).
   # P6-338: + `gpu-proba-gol` (as `gpu-tur`, 140 s in the table; still 40 parts).
+  # P6-338: CI 579 and CI 584 lost `kronos-gpu-antrenare-513-q8-wqa` only to the 2 700 s limit on a slow runner (still
+  # working, ~2× slower than usual): the four long 8-bit scenarios get 3 600 s, the job 75 min (was 60).
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
