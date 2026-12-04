@@ -919,6 +919,13 @@ pub static TRAIN_513_Q8_WQ_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// `gpu atentie-tc16-sim on [v4] ds v5` (test build). Off by default.
 pub static TRAIN_513_ATTN_V5_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-333 (C-173 (2) step A2, cyber-gpu `61ffcc8`, note `C-173_A2_attn0-v6.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
+/// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v6` (v5 without dP in memory: pass 2 recomputes
+/// the dP tile and writes dS once; the same arguments, block, grid, shared memory and 56 registers). Never together with
+/// [`TRAIN_513_ATTN_V5_IN_CYCLE`] (the same slot). The `atentie-513` probe stays on v4. `--pas-atentie-v6` only (cycle)
+/// and `gpu atentie-tc16-sim on [v4] ds v6` (test build). Off by default.
+pub static TRAIN_513_ATTN_V6_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-302 (C-169 S4e, cyber-gpu `2ffe510`, note `C-169_S4e_pas-q8-v10.md`): with [`TRAIN_513_Q8_IN_CYCLE`], the tied head
 /// (`inainte:logit`) on `mm_tc_v10_nt` too: `q8_train::plan_v10_head`, `v10_step::finish` first, then `q8_train::finish`
 /// with `n_in + 1`. `--pas-q8-v10` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v10` (test build). Off by default.

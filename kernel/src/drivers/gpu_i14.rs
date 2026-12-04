@@ -12611,6 +12611,8 @@ const KT_513_ATTN_V4: &str = "kt antrenare-513 atentia pe f16 v4 (1/0)";
 const KT_513_ATTN_DS: &str = "kt antrenare-513 dS pe f16 (1/0)";
 /// P6-331 (`--pas-atentie-v5`): 1 when the dS slot carried `attn_back_tile0_tc_v5` in place of v4.
 const KT_513_ATTN_V5: &str = "kt antrenare-513 dS pe v5 (1/0)";
+/// P6-333 (`--pas-atentie-v6`): 1 when the dS slot carried `attn_back_tile0_tc_v6` (no dP in memory) in place of v4.
+const KT_513_ATTN_V6: &str = "kt antrenare-513 dS pe v6 (1/0)";
 /// P6-245: 1 when #513's fast mixed step ran with `mm_tc_v5` on the aligned products (`--pas-v5`).
 const KT_513_MM_V5: &str = "kt antrenare-513 mm_tc_v5 in pas (1/0)";
 /// P6-247: 1 when #513's fast mixed step ran with `mm_tc_v6` first on the aligned products (`--pas-v6`).
@@ -13535,7 +13537,19 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // same arguments, block, grid, shared memory and registers, so v4's QMD stays valid; only the program address
         // differs). The words right of the diagonal tile keep what was there: the step never reads them.
         let v5 = super::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
-        let m4 = if v5 {
+        // P6-333 (C-173 A2, cyber-gpu `61ffcc8`, note C-173_A2_attn0-v6): with `--pas-atentie-v6`, v6 in the same slot (dP
+        // recomputed in pass 2 instead of written and read back; same arguments / block / grid / shared memory / registers).
+        let v6 = super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+        let m4 = if v6 {
+            use nvidia_ga104::attn_back_tile0_tc_v6 as a6;
+            if sha256_hex(a6::ATTN_BACK_TILE0_TC_V6) != a6::ATTN_BACK_TILE0_TC_V6_SHA256 {
+                lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_back_tile0_tc_v6 nu e cel din nota: nimic trimis", p, tag));
+                return Err(bad("pasul mixt rapid: SHA-256 attn_back_tile0_tc_v6 gresit"));
+            }
+            let m = map_vram(st, program_map_bytes(a6::ATTN_BACK_TILE0_TC_V6.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), m.pa, a6::ATTN_BACK_TILE0_TC_V6)?;
+            m
+        } else if v5 {
             use nvidia_ga104::attn_back_tile0_tc_v5 as a5;
             if sha256_hex(a5::ATTN_BACK_TILE0_TC_V5) != a5::ATTN_BACK_TILE0_TC_V5_SHA256 {
                 lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_back_tile0_tc_v5 nu e cel din nota: nimic trimis", p, tag));
@@ -13553,7 +13567,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: dS al atentiei pe circuitele f16 (--atentie-ds, nota Cyber-GPU C-157_P2zu): attn_back_tile0_tc_v4 unde forma e aliniata, attn_back_tile0_tc pe rest ({} registre, {} octeti partajati, SHA-256 verificate) in locul celor 12 lansari attn_back_tile0_3 din pas",
             p, tag, a0::REGISTERS, a0::SHARED.bytes
         ));
-        if v5 {
+        if v6 {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: dS pe attn_back_tile0_tc_v6 in locul lui v4 (--pas-atentie-v6, C-173 A2, nota Cyber-GPU C-173_A2_attn0-v6): {} registre, {} octeti partajati, SHA-256 verificat; fara dP in memorie (trecerea 2 recalculeaza placa dP, dS scris o data; 4 scrieri de 128 de biti); in profil apare tot ca attn_back_tile0_tc_v4",
+                p, tag, nvidia_ga104::attn_back_tile0_tc_v6::REGISTERS, nvidia_ga104::attn_back_tile0_tc_v6::SHARED.bytes
+            ));
+        } else if v5 {
             lines.push(format!(
                 "{}: kronos --gpu: {}: dS pe attn_back_tile0_tc_v5 in locul lui v4 (--pas-atentie-v5, C-173 A1, nota Cyber-GPU C-173_A1_attn0-v5): {} registre, {} octeti partajati, SHA-256 verificat; fara zerourile din dreapta placii diagonale (12 scrieri de 128 de biti in loc de 16); in profil apare tot ca attn_back_tile0_tc_v4",
                 p, tag, nvidia_ga104::attn_back_tile0_tc_v5::REGISTERS, nvidia_ga104::attn_back_tile0_tc_v5::SHARED.bytes
@@ -13564,7 +13583,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     journal.push(Event::Value { what: KT_513_ATTN_DS, value: u32::from(attn0_maps.is_some()) });
-    journal.push(Event::Value { what: KT_513_ATTN_V5, value: u32::from(attn0_maps.is_some() && super::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
+    journal.push(Event::Value { what: KT_513_ATTN_V5, value: u32::from(attn0_maps.is_some() && super::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && !super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
+    journal.push(Event::Value { what: KT_513_ATTN_V6, value: u32::from(attn0_maps.is_some() && super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
     // P6-245 (`--pas-v5`, cyber-gpu `34961eb`, note C-157_P2zzf, after os-476: same bits, x1,41 over v4 at 64 KiB):
     // `mm_tc_v5` beside v4 (SHA-256 first, with the tail page); `pack_mixed_fast_attn5` picks it on every aligned product.
     let v5_map = if attn16_map.is_some() && super::gpu_tur::TRAIN_513_MM_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
