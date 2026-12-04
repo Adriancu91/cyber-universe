@@ -3,6 +3,7 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-04 02:40 – 02:47 RO — trecere scurtă programată (C-158). Semnul `in-lucru`: `liber` → `ocupat` 02:41 (hub `577c5dd`). **CI 575** (`47236711630`, P6-331 `--pas-atentie-v5`) încă rulează (pornit 00:30 UTC) → `GATA DE TEST: os-575` la verde (~04:15 RO), cu rândurile din sesiunea 01:10. Nicio PREDARE nouă Cyber-GPU (ultima `c2755d5`, legată), nicio comandă nouă `stare: nou` pentru `cyber-universe`. Cod neschimbat (doar STATE). **Pentru sesiunea următoare:** aceleași trei puncte ca la sesiunea 01:40 (mai jos).
 - 2026-12-04 01:40 – ~02:35 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:41 (hub `cac901a`; adresa hub-ului mutată la `Adriancu91/Cyber-hub`, remote actualizat). `env-check --install` OK.
   - **CI 573 (`47221181622`, P6-330) VERDE** (41 / 41) → **Release `os-573` publicat** (00:27 UTC, 13 fișiere). Anunțat în hub `GATA DE TEST: os-573 — xent_r3 implicit sub --pas-v10` (rândurile din sesiunea 01:10, mai jos).
   - **P6-331 (`--pas-atentie-v5`, PREDARE `c2755d5`) adus în `main`** (`6d265a0`, rebazat peste `59dbcbe`; `build` + `boot` TREC local) → **CI 575** (`47236711630`; 574 = rularea anulată a ramurii `wip/P6-331`).
