@@ -13448,6 +13448,8 @@ const KT_513_Q8_PP: &str = "kt antrenare-513 produse pe mm_s8_v9n_nt_rs_pp";
 // into `q8_wmax_sc` (F) (0 = not used).
 const KT_513_Q8_WSU: &str = "kt antrenare-513 lansari pe q8_wscale_u";
 const KT_513_Q8_WSF: &str = "kt antrenare-513 q8_wscale lipite in q8_wmax_sc";
+// P6-343 (C-169 §75, note C-169_S75_q8-rw): the `ln_fwd_q8` + `q8_rows` launches moved to the one-warp-per-row twins.
+const KT_513_Q8_RW: &str = "kt antrenare-513 lansari pe ln_fwd_q8_w si q8_rows_w";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -13979,6 +13981,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // last rewrite, never both (F wins if both flags were set; the line refuses both).
     let q8_wsf_on = q8_wqa_on && super::gpu_tur::TRAIN_513_Q8_WSF_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let q8_wsu_on = q8_wqa_on && !q8_wsf_on && super::gpu_tur::TRAIN_513_Q8_WSU_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-343 (`--pas-q8-rw`, cyber-gpu `d1c50c6`, note C-169_S75_q8-rw): over the 8-bit step and any other option, the
+    // very last rewrite (`finish_rows_w`): `ln_fwd_q8` -> `ln_fwd_q8_w`, `q8_rows` -> `q8_rows_w` (one warp per row).
+    let q8_rw_on = q8_on && super::gpu_tur::TRAIN_513_Q8_RW_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -14901,6 +14906,38 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-343 (`--pas-q8-rw`, note C-169_S75_q8-rw): `ln_fwd_q8_w` and `q8_rows_w` (never ran on a board; blocks of 32
+    // threads), SHA-256 first, each at its own 256-aligned address with the tail page.
+    let rw_maps: Option<[Mapping; 2]> = if q8_rw_on && q8_maps.is_some() {
+        use nvidia_ga104::{ln_fwd as lf, q8_step as p8};
+        let codes: [(&str, &[u8], &str, u32); 2] = [
+            ("ln_fwd_q8_w", lf::LN_FWD_Q8_W, lf::LN_FWD_Q8_W_SHA256, lf::Q8W_REGISTERS),
+            (p8::ROWS_W.name, p8::ROWS_W.code, p8::ROWS_W.sha256, p8::ROWS_W.registers),
+        ];
+        if let Some((name, ..)) = codes.iter().find(|(_, c, h, _)| sha256_hex(c) != *h) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, name));
+            return Err(bad("pasul mixt rapid: SHA-256 al lui ln_fwd_q8_w / q8_rows_w gresit"));
+        }
+        // `q8_rows_w` is 76 496 B (the row unrolled, 24 vec4 per lane), so the cap is 128 KiB here, as for `_pp`.
+        if codes.iter().any(|(_, c, ..)| c.len() > 0x2_0000) {
+            return Err(bad("pasul mixt rapid: ln_fwd_q8_w / q8_rows_w mai lung de 128 KiB"));
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 2];
+        for (x, (_, c, ..)) in m.iter_mut().zip(codes.iter()) {
+            *x = map_vram(st, program_map_bytes(c.len() as u64))?;
+            if !x.va.is_multiple_of(256) {
+                return Err(bad("pasul mixt rapid: ln_fwd_q8_w / q8_rows_w nealiniat"));
+            }
+            put_bytes(st.mem.writer_mut(), x.pa, c)?;
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-rw (nota Cyber-GPU C-169_S75_q8-rw, q8_train::finish_rows_w ultima rescriere): ln_fwd_q8 -> ln_fwd_q8_w ({} registre, {} B) si q8_rows -> q8_rows_w ({} registre, {} B), un warp (32 de fire) pe rand, fara bariera si fara memorie comuna; grila, cbuf-ul si lista neschimbate — noi pe placa, SHA-256 verificate (bc81e27d...0643f, 6e57607d...a57e)",
+            p, tag, codes[0].3, codes[0].1.len(), codes[1].3, codes[1].1.len()
+        ));
+        Some(m)
+    } else {
+        None
+    };
     if fast_map.is_some() {
         journal.push(Event::Value { what: KT_513_FAST_SM_STEP_KIB, value: mixed_step >> 10 });
     }
@@ -15533,6 +15570,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-342: `q8_wscale_u` / `q8_wmax_sc` and the strip counters.
     maps.extend(ws_map);
     maps.extend(wsf_zone);
+    // P6-343: `ln_fwd_q8_w` and `q8_rows_w`.
+    maps.extend(rw_maps.iter().flatten().copied());
     maps.extend(q8_zone);
     // P6-293: the four F3b programs and the f16 copies.
     maps.extend(v10_maps.iter().flatten().copied());
@@ -15822,6 +15861,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_pp_products: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-342: the launches moved to `q8_wscale_u` / onto `q8_wmax_sc` (step 1).
     let q8_ws_moved: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
+    // P6-343: the launches moved to `ln_fwd_q8_w` / `q8_rows_w` (step 1).
+    let q8_rw_moved: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -16330,13 +16371,28 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     }
                                     _ => (q2, kinds),
                                 };
+                                // P6-343 (`--pas-q8-rw`, note C-169_S75_q8-rw): the very LAST rewrite, after every other
+                                // one: `ln_fwd_q8` -> `ln_fwd_q8_w`, `q8_rows` -> `q8_rows_w` (grid, cbuf, list unchanged).
+                                let (q2, kinds) = match &rw_maps {
+                                    Some(rw) => {
+                                        let r = qt::finish_rows_w(&mut zb, ctl.va, (q2, kinds), [m[3].va, rw[0].va, m[0].va, rw[1].va])?;
+                                        if k == 0 {
+                                            let ln = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::LnQ8W)).count() as u32;
+                                            let rows_w = nvidia_ga104::q8_step::ROWS_W.name;
+                                            let rows = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Round { prog } if *prog == rows_w)).count() as u32;
+                                            q8_rw_moved.set(Some([ln, rows]));
+                                        }
+                                        r
+                                    }
+                                    None => (q2, kinds),
+                                };
                                 if k == 0 {
                                     let n = |f: &dyn Fn(&qt::Q8Kind) -> bool| kinds.iter().filter(|x| f(x)).count() as u32;
                                     q8_counts.set(Some([
                                         n(&|x| matches!(x, qt::Q8Kind::Product { .. })),
                                         n(&|x| matches!(x, qt::Q8Kind::Weight { .. })),
                                         n(&|x| matches!(x, qt::Q8Kind::Round { .. })),
-                                        n(&|x| matches!(x, qt::Q8Kind::LnQ8)),
+                                        n(&|x| matches!(x, qt::Q8Kind::LnQ8 | qt::Q8Kind::LnQ8W)),
                                         q.left as u32,
                                         q2.len() as u32,
                                     ]));
@@ -16911,6 +16967,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-q8-pp: {} inmultiri pe programul persistent mm_s8_v9n_nt_rs_pp ({} lansari pe pas cu copiile lotului, aceleasi ca fara -pp; Cyber-GPU, #513: 96 produse, lista QMD neschimbata){}",
                 p, tag, n, all, if n == 0 { "; NEFOLOSIT, pasul ca fara --pas-q8-pp" } else { "" }
+            ));
+        }
+        // P6-343 (`--pas-q8-rw`): in the journal and in words.
+        if rw_maps.is_some() {
+            let [ln, rows] = q8_rw_moved.get().unwrap_or([0, 0]);
+            journal.push(Event::Value { what: KT_513_Q8_RW, value: ln + rows });
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-rw: {} ln_fwd_q8 pe ln_fwd_q8_w, {} q8_rows pe q8_rows_w ({} lansari pe pas cu copiile lotului, aceleasi ca fara -rw; Cyber-GPU, #513: 24 + 24){}",
+                p, tag, ln, rows, all, if ln + rows == 0 { "; NEFOLOSIT, pasul ca fara --pas-q8-rw" } else { "" }
             ));
         }
         // P6-342 (`--pas-q8-wsf` / `--pas-q8-wsu`): in the journal and in words.

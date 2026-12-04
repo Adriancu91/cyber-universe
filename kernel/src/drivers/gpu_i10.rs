@@ -625,6 +625,9 @@ impl SimGpu {
             // (`--pas-q8-wsu` / `--pas-q8-wsf`).
             cp.register_program_with_needs(nvidia_ga104::q8_step::WSCALE_U.code, c::q8_wscale_on_cpu, c::Needs::default());
             cp.register_program_with_needs(nvidia_ga104::q8_step::WMAX_SC.code, c::q8_wmax_sc_on_cpu, c::Q8_WMAX_SC_NEEDS);
+            // P6-343 (C-169 §75, cyber-gpu `d1c50c6`): `ln_fwd_q8_w` and `q8_rows_w`, one warp per row (`--pas-q8-rw`).
+            cp.register_program_with_needs(nvidia_ga104::ln_fwd::LN_FWD_Q8_W, c::ln_fwd_q8_w_on_cpu, c::ROWS_W_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::q8_step::ROWS_W.code, c::q8_rows_w_on_cpu, c::ROWS_W_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);
