@@ -975,6 +975,13 @@ pub static TRAIN_513_Q8_WSU_IN_CYCLE: core::sync::atomic::AtomicBool = core::syn
 /// Off by default.
 pub static TRAIN_513_Q8_WSF_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-343 (C-169 §75, cyber-gpu `d1c50c6`, note C-169_S75_q8-rw): every `ln_fwd_q8` launch of the 8-bit step on
+/// `ln_fwd_q8_w` and every `q8_rows` rounding on `q8_rows_w` (one warp per row, the row held in registers, no barrier,
+/// no shared memory; `q8_train::finish_rows_w`, the very last rewrite: in the QMD only the program, the registers, the
+/// block 256 -> 32 and the shared memory; the grid, the cbuf and the list unchanged), the same bits in SIMULARE.
+/// `--pas-q8-rw` only (cycle) and `gpu pas-dw-sim nt-plin-q8-wqa-cst-rw` (test build). Off by default.
+pub static TRAIN_513_Q8_RW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same
 /// arguments, block, grid, shared memory and 56 registers; only the zeros right of the diagonal tile are no longer
