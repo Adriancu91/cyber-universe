@@ -345,6 +345,9 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     dată la primul pas, identice la următorii (altfel oprire). Niciun program nou. Pe un model unde nu se potrivește: NEFOLOSIT,
     spus în raport. Rândul de jurnal `kt antrenare-513 perechi dX / dW pe q8_wq`. Testat în `kronos-gpu-antrenare-513-q8-wqa`
     (`gpu pas-dw-sim nt-plin-q8-wqa-pf`).
+    **P6-341 (centrul, 4 dec 14:25: os-579 `-wqa` −2,62 ms, aceleași pierderi):** `ciclu::expand_defaults` pune
+    `--pas-q8-wqa` imediat după `--pas-q8-wq` (scris sau implicit); martorul vechi `--pas-q8-fara-wqa` (în locul lui `-wqa`,
+    doar după `-wq`; cu el `-csw` e refuzat). Nimic nou pentru placă.
     **P6-335 (notele Cyber-GPU `C-157_OS571_q8-wq.md`, `C-157_OS576_attn-v5.md`, `C-173_1a2_q8-cst.md`; `466d31c`):** implicite
     noi în `ciclu::expand_defaults` — `--pas-q8` peste `-v2` / `-v3` primește `--pas-q8-wq` (martorul `--pas-q8-fara-wq`), iar un
     rând `--pas-q8` / `--pas-v10` cu `--atentie-ds` primește `--pas-atentie-v5` (martorul `--pas-atentie-fara-v5`). Opțiunea nouă
