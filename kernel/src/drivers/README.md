@@ -354,6 +354,16 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     (3 136 B) scris o dată, identic la pașii următori; profilul `with_cst`. În SIMULARE `gpu_sim::cmdproc::colsum_tab_on_cpu`.
     Rândul de jurnal `kt antrenare-513 sume pe colsum_tab`. Testat în `kronos-gpu-antrenare-513-q8-cst`
     (`gpu pas-dw-sim nt-plin-q8-wqa-cst-pf`).
+    **P6-336 (nota Cyber-GPU `C-169_S63_mm-s8-desparte.md`, `42ea226`): proba de despărțire `--mm-s8-desparte`** (în afara
+    pasului, ca `--mm-tc-s8` / os-531; `MM_S8_SPLIT_IN_CYCLE`, doar într-un rând cu `--mm-tc`, ultima opțiune a probei):
+    `gpu_i14::mm_s8_split_probe`, imediat înaintea probei `mm_tc`. Programul pasului `mm_s8_v9n_nt_rs` și programul de probă
+    `mm_s8_v9n_nt_rs_ns` (nou pe placă: aceeași `imma`, scrie doar elementele egale cu santinela, iar cu
+    `mm_s8_v9::PROBE_SENTINEL` niciunul), SHA-256 verificate, treapta 100 KiB. Întâi 7 seturi mici în RAM: D0 bit cu bit față de
+    `mm_s8_ref` + `q8_step::rescale_gpu_order`, D2 pe 2 seturi cu C și garda neatinse; apoi cele 8 forme ale pasului la lot 6
+    într-un singur buffer din VRAM (~47 MB, intrările urcate și recitite o dată): D0 (forma întreagă), D1 (k = 64), D2 (`_ns`,
+    k = 64), câte 20 de lansări, mediana. Rânduri `kt mm_s8_desparte <forma> d0|d1|d2` și suma × 12. În SIMULARE
+    `gpu_sim::cmdproc::mm_s8_v9n_nt_rs_ns_on_cpu`; formele mari doar pregătite. Testat în `kronos-gpu-mm-s8-desparte`
+    (`gpu mm-tc-sim s8desparte`).
     **P6-313 (nota Cyber-GPU `C-157_OS553_cap-f16.md`, `1b14bc1`): implicitele.** În `ciclu::board_command_form`
     (`expand_defaults`), un `--pas-v10` fără nicio alegere a capului primește `--pas-v10-cap --pas-v10-cap-x16
     --pas-v10-cap-o16` (os-553: aceleași numere, −2,82 ms pe pas), iar un `--pas-q8` fără `-v1` / `-v2` primește

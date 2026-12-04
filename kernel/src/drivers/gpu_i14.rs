@@ -3479,6 +3479,12 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!("{}: kronos --gpu: proba q8_s2: oprita: {}", p, e));
             }
         }
+        // P6-336 (C-169 §63): the split probe of `mm_s8_v9n_nt_rs` (`… --mm-tc … --mm-s8-desparte`), right before `mm_tc`.
+        if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && super::gpu_tur::MM_S8_SPLIT_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+            if let Err(e) = mm_s8_split_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
+                lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: oprita: {}", p, e));
+            }
+        }
         if super::gpu_tur::MM_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
             if let Err(e) = mm_tc_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
                 lines.push(format!("{}: kronos --gpu: proba mm_tc: oprita: {}", p, e));
@@ -5522,6 +5528,589 @@ pub(crate) fn mm_s8_v9_self_test() -> bool {
     names.sort_unstable();
     names.dedup();
     ok &= names.len() == 27;
+    ok
+}
+
+/// P6-336 (C-169 §63, cyber-gpu `42ea226`, note `C-169_S63_mm-s8-desparte.md`): the 8 shapes of the 8-bit step at lot 6
+/// (t = 3 072): name, m, n, k, BIAS (only the forward qkv has its bias in the step).
+const SPLIT_SHAPES: [(&str, u32, u32, u32, bool); 8] = [
+    ("inainte-qkv", 3_072, 2_304, 768, true),
+    ("dx-qkv", 3_072, 768, 2_304, false),
+    ("dx-out", 3_072, 768, 768, false),
+    ("dx-fc", 3_072, 768, 3_072, false),
+    ("dw-qkv", 2_304, 768, 3_072, false),
+    ("dw-out", 768, 768, 3_072, false),
+    ("dw-fc", 3_072, 768, 3_072, false),
+    ("dw-proj", 768, 3_072, 3_072, false),
+];
+/// P6-336: k of D1 / D2 (one slice of K: the "fixed part" of every wave of blocks).
+const SPLIT_K1: u32 = 64;
+/// P6-336: launches of every (shape, variant), the median kept (the note: 20).
+const SPLIT_REPEATS: usize = 20;
+/// P6-336: layers of the model (the sums × 12 of the note).
+const SPLIT_LAYERS: u64 = 12;
+/// P6-336: the `kt` rows of the journal: [shape][D0, D1, D2] median ns.
+const SPLIT_KT: [[&str; 3]; 8] = [
+    ["kt mm_s8_desparte inainte-qkv d0 median ns", "kt mm_s8_desparte inainte-qkv d1 median ns", "kt mm_s8_desparte inainte-qkv d2 median ns"],
+    ["kt mm_s8_desparte dx-qkv d0 median ns", "kt mm_s8_desparte dx-qkv d1 median ns", "kt mm_s8_desparte dx-qkv d2 median ns"],
+    ["kt mm_s8_desparte dx-out d0 median ns", "kt mm_s8_desparte dx-out d1 median ns", "kt mm_s8_desparte dx-out d2 median ns"],
+    ["kt mm_s8_desparte dx-fc d0 median ns", "kt mm_s8_desparte dx-fc d1 median ns", "kt mm_s8_desparte dx-fc d2 median ns"],
+    ["kt mm_s8_desparte dw-qkv d0 median ns", "kt mm_s8_desparte dw-qkv d1 median ns", "kt mm_s8_desparte dw-qkv d2 median ns"],
+    ["kt mm_s8_desparte dw-out d0 median ns", "kt mm_s8_desparte dw-out d1 median ns", "kt mm_s8_desparte dw-out d2 median ns"],
+    ["kt mm_s8_desparte dw-fc d0 median ns", "kt mm_s8_desparte dw-fc d1 median ns", "kt mm_s8_desparte dw-fc d2 median ns"],
+    ["kt mm_s8_desparte dw-proj d0 median ns", "kt mm_s8_desparte dw-proj d1 median ns", "kt mm_s8_desparte dw-proj d2 median ns"],
+];
+/// P6-336: the sums × 12 in µs: [D0, D1, D2].
+const SPLIT_KT_SUM: [&str; 3] = ["kt mm_s8_desparte d0 x12 us", "kt mm_s8_desparte d1 x12 us", "kt mm_s8_desparte d2 x12 us"];
+/// P6-336: the small sets of D0 / D2 passed (count).
+const SPLIT_KT_SMALL: &str = "kt mm_s8_desparte seturi mici trec";
+
+/// P6-336: one small set of the split probe: int8 operands both K-major (flags `TB`, + `BIAS`), positive scales, an f32
+/// bias; row 3 of A all zero (a whole row of C = the bias or 0).
+struct SplitSet {
+    name: String,
+    m: usize,
+    n: usize,
+    k: usize,
+    bias: bool,
+    a: Vec<i8>,
+    b: Vec<i8>,
+    sa: Vec<f32>,
+    sb: Vec<f32>,
+    bv: Vec<f32>,
+}
+
+/// P6-336: where the parts of a [`SplitSet`] (or of the big buffer) sit: A at 0, then B, sa, sb, the bias, C and a guard
+/// of [`S8_GUARD`] words after C; every part 256-byte aligned.
+#[derive(Clone, Copy)]
+struct SplitLayout {
+    b: usize,
+    sa: usize,
+    sb: usize,
+    bias: usize,
+    c: usize,
+    guard: usize,
+    bytes: usize,
+}
+
+impl SplitLayout {
+    fn of(a: usize, b: usize, m: usize, n: usize, c: usize) -> SplitLayout {
+        let up = |x: usize| x.next_multiple_of(256);
+        let lb = up(a);
+        let sa = up(lb + b);
+        let sb = up(sa + 4 * m);
+        let bias = up(sb + 4 * n);
+        let lc = up(bias + 4 * n);
+        let guard = lc + 4 * c;
+        SplitLayout { b: lb, sa, sb, bias, c: lc, guard, bytes: up(guard + 4 * S8_GUARD) }
+    }
+
+    fn args(&self, base: u64, m: u32, n: u32, k: u32, bias: bool) -> nvidia_ga104::mm_s8_v9::RsArgs {
+        use nvidia_ga104::mm_tc::{BIAS, TB};
+        nvidia_ga104::mm_s8_v9::RsArgs {
+            mm: nvidia_ga104::mm_tc::Args {
+                a: base,
+                b: base + self.b as u64,
+                c: base + self.c as u64,
+                bias: if bias { base + self.bias as u64 } else { 0 },
+                m,
+                n,
+                k,
+                flags: if bias { TB | BIAS } else { TB },
+            },
+            sa: base + self.sa as u64,
+            sb: base + self.sb as u64,
+        }
+    }
+}
+
+impl SplitSet {
+    fn layout(&self) -> SplitLayout {
+        SplitLayout::of(self.m * self.k, self.n * self.k, self.m, self.n, self.m * self.n)
+    }
+
+    fn args(&self, base: u64) -> nvidia_ga104::mm_s8_v9::RsArgs {
+        self.layout().args(base, self.m as u32, self.n as u32, self.k as u32, self.bias)
+    }
+
+    /// The inputs part of the buffer (`[0, c)`).
+    fn inputs(&self) -> Vec<u8> {
+        let lay = self.layout();
+        let mut v = alloc::vec![0u8; lay.c];
+        for (i, x) in self.a.iter().enumerate() {
+            v[i] = *x as u8;
+        }
+        for (i, x) in self.b.iter().enumerate() {
+            v[lay.b + i] = *x as u8;
+        }
+        for (off, f) in [(lay.sa, &self.sa), (lay.sb, &self.sb), (lay.bias, &self.bv)] {
+            for (i, x) in f.iter().enumerate() {
+                v[off + 4 * i..off + 4 * i + 4].copy_from_slice(&x.to_le_bytes());
+            }
+        }
+        v
+    }
+
+    /// The oracle: `mm_s8_ref` (flags `TB`, no bias), then `q8_step::rescale_gpu_order` (two `FMUL.FTZ`, one `FADD.FTZ`),
+    /// as Cyber-GPU's model of `mm_s8_v9n_nt_rs`; f32 bits.
+    fn want(&self) -> Option<Vec<u32>> {
+        let p = gpu_compute::mma_s8::ProductS8 { a: &self.a, b: &self.b, bias: None, m: self.m, n: self.n, k: self.k, flags: nvidia_ga104::mm_tc::TB };
+        let pv = gpu_compute::mma_s8::mm_s8_ref(&p)?;
+        let y = gpu_compute::q8_step::rescale_gpu_order(&pv, self.m, self.n, &self.sa, &self.sb, self.bias.then_some(&self.bv[..])).ok()?;
+        Some(y.iter().map(|f| f.to_bits()).collect())
+    }
+}
+
+/// P6-336: positive scales as Cyber-GPU's T384 (`(0.5 + u) / 127`), u in [0, 1).
+fn split_unit(g: &mut S8Lcg) -> f32 {
+    (g.next() >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// P6-336: the small sets — aligned edge shapes (narrow only: n % 128 = 64), with and without bias, and three cut #513
+/// shapes with K whole (768, 2 304, 3 072).
+fn split_small_sets() -> Vec<SplitSet> {
+    let mut g = S8Lcg(0x0063_c169_5a5a);
+    let mut v = Vec::new();
+    for (what, m, n, k, bias) in [
+        ("", 128usize, 128usize, 64usize, false),
+        ("", 128, 128, 64, true),
+        ("", 256, 128, 192, true),
+        ("(doar ingust) ", 128, 192, 128, false),
+        ("qkv taiat ", 256, 256, 768, true),
+        ("dX taiat ", 128, 256, 2_304, false),
+        ("dW taiat ", 128, 128, 3_072, false),
+    ] {
+        let mut a = g.i8s(m * k);
+        for x in &mut a[3 * k..4 * k] {
+            *x = 0;
+        }
+        let b = g.i8s(n * k);
+        let sa: Vec<f32> = (0..m).map(|_| (0.5 + split_unit(&mut g)) / 127.0).collect();
+        let sb: Vec<f32> = (0..n).map(|_| (0.5 + split_unit(&mut g)) / 127.0).collect();
+        let bv: Vec<f32> = (0..n).map(|_| split_unit(&mut g) - 0.5).collect();
+        v.push(SplitSet { name: format!("{}{}x{}x{}{}", what, m, n, k, if bias { " +bias" } else { "" }), m, n, k, bias, a, b, sa, sb, bv });
+    }
+    v
+}
+
+/// P6-336: the big buffer — one layout big enough for every shape of [`SPLIT_SHAPES`] (A, B, sa, sb, bias, C at their
+/// largest), shared by all of them (each shape uses the start of every part).
+fn split_big_layout() -> SplitLayout {
+    let max = |f: fn(&(&str, u32, u32, u32, bool)) -> usize| SPLIT_SHAPES.iter().map(f).max().unwrap_or(0);
+    SplitLayout::of(max(|s| (s.1 * s.3) as usize), max(|s| (s.2 * s.3) as usize), max(|s| s.1 as usize), max(|s| s.2 as usize), max(|s| (s.1 * s.2) as usize))
+}
+
+/// P6-336: the bytes of the big buffer's inputs at `[off, off + len)` (A and B: random int8 by position, so any piece
+/// can be made again to check the read-back; sa / sb: positive scales; the bias in [-0.5, 0.5); zeros between).
+fn split_big_bytes(lay: &SplitLayout, off: usize, len: usize) -> Vec<u8> {
+    let mix = |i: u64| -> u32 {
+        let mut z = i.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) as u32
+    };
+    (off..off + len)
+        .map(|i| {
+            if i < lay.sa {
+                mix(i as u64) as u8
+            } else if i < lay.c {
+                let (w, at) = (i / 4, i % 4);
+                let u = (mix(0x5ca1_e000_0000 + w as u64) >> 8) as f32 / (1u32 << 24) as f32;
+                let f = if i >= lay.bias { u - 0.5 } else { (0.5 + u) / 127.0 };
+                f.to_le_bytes()[at]
+            } else {
+                0
+            }
+        })
+        .collect()
+}
+
+/// P6-336: the QMD of one launch of `mm_s8_v9n_nt_rs` / `_ns` at the 100 KiB step (the step's step).
+fn split_qmd(prog: &nvidia_ga104::mm_s8_v9::Program, args: &nvidia_ga104::mm_tc::Args, prog_va: u64, zone_va: u64) -> GpuResult<Vec<u8>> {
+    use nvidia_ga104::qmd::ComputeQmd;
+    let q = ComputeQmd {
+        program_va: prog_va,
+        registers: prog.registers,
+        cbuf0_va: zone_va,
+        cbuf0_size: nvidia_ga104::mm_s8_v9::CBUF_BYTES as u32,
+        grid: prog.grid(args),
+        block: prog.block(),
+        release: None,
+    };
+    Ok(q.to_bytes_with_sm_config_ga10x(&prog.shared(), STEP_100K)?.to_vec())
+}
+
+/// P6-336: the cbuf of one variant: 0 = D0 (`V9N_NT_RS`, K whole), 1 = D1 (`V9N_NT_RS`, k = 64), 2 = D2 (`V9N_NT_RS_NS`,
+/// k = 64, [`nvidia_ga104::mm_s8_v9::PROBE_SENTINEL`]).
+fn split_cbuf(d: usize, args: &nvidia_ga104::mm_s8_v9::RsArgs) -> Option<[u8; nvidia_ga104::mm_s8_v9::CBUF_BYTES]> {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    let mut a = *args;
+    if d > 0 {
+        a.mm.k = SPLIT_K1;
+    }
+    if d == 2 { s9::cbuf_rs_ns(&a, s9::PROBE_SENTINEL) } else { s9::cbuf_rs(&s9::V9N_NT_RS, &a) }
+}
+
+/// P6-336 (C-169 §63, cyber-gpu `42ea226`, note `C-169_S63_mm-s8-desparte.md`): where the time of `mm_s8_v9n_nt_rs` goes
+/// — D0 (the step's program on the whole shape), D1 (the same with k = 64: start + first slice + the ending that writes C)
+/// and D2 (`mm_s8_v9n_nt_rs_ns`, k = 64, the probe sentinel: the same ending without its stores), right before the
+/// `mm_tc` probe. Both programs SHA-256 first, mapped with the guard page. First the small sets of [`split_small_sets`] in
+/// host RAM: D0 **bit for bit** against `mm_s8_ref` + `rescale_gpu_order` (C and the guard start as `0x7fff_fff7`), D2 on
+/// two of them: C and the guard UNTOUCHED. Then, only if all pass, the 8 shapes of [`SPLIT_SHAPES`] in one VRAM buffer
+/// (the inputs up and read back once), D0 / D1 / D2 × [`SPLIT_REPEATS`] launches each, the medians; D1 and D2: time only.
+/// In SIMULARE the big launches are skipped (their cbufs and QMDs are still built). Never in the step. New for the board:
+/// only `mm_s8_v9n_nt_rs_ns`; no register write.
+#[allow(clippy::too_many_arguments)]
+fn mm_s8_split_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+) -> GpuResult<()> {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    let label = if permit.is_some() { "placa" } else { "SIMULARE" };
+    let progs_def = [s9::V9N_NT_RS, s9::V9N_NT_RS_NS];
+    for prog in &progs_def {
+        let sha = sha256_hex(prog.code);
+        if sha != prog.sha256 {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: SHA-256 al programului {} = {}, nu cel din nota ({}): nimic trimis", p, prog.name, sha, prog.sha256));
+            return Err(bad("mm_s8_desparte: SHA-256 gresit"));
+        }
+        if prog.code.len() > 0x1_0000 {
+            return Err(bad("mm_s8_desparte: program mai lung de 64 KiB"));
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: proba mm_s8_desparte ({}): programul {} ({} octeti, SHA-256 {}..., {} registre, blocuri de {}, {} B partajati, placi 128 x {}), treapta 100 KiB",
+            p,
+            label,
+            prog.name,
+            prog.code.len(),
+            &prog.sha256[..16],
+            prog.registers,
+            prog.block()[0],
+            prog.shared().bytes,
+            prog.block_ncols()
+        ));
+    }
+    let small = split_small_sets();
+    lines.push(format!(
+        "{}: kronos --gpu: proba mm_s8_desparte: {} seturi mici (D0 bit cu bit, D2 pe 2: C neatins), apoi cele 8 forme ale pasului la lot 6 (D0 forma intreaga, D1 si D2 cu k = {}), cate {} lansari @100k, mediana; piesele verificate pe procesor: {}",
+        p,
+        small.len(),
+        SPLIT_K1,
+        SPLIT_REPEATS,
+        if mm_s8_split_self_test() { "DA" } else { "NU" }
+    ));
+    let mut progs = Vec::new();
+    for prog in &progs_def {
+        let m = map_vram(st, program_map_bytes(prog.code.len() as u64))?;
+        put_bytes(st.mem.writer_mut(), m.pa, prog.code)?;
+        progs.push(m);
+    }
+    let zone = map_vram(st, PAGE)?;
+    let qmd_va = zone.va + s9::CBUF_BYTES as u64;
+    let most = small.iter().map(|s| s.layout().bytes as u64).max().unwrap_or(PAGE);
+    let buf = st.mem.alloc_sys_mapped(&arena_pages(0, most.div_ceil(PAGE))?)?;
+    if !buf.va.is_multiple_of(PAGE) {
+        return Err(bad("mm_s8_desparte: bufferul nu e aliniat la 4 KiB"));
+    }
+    let mut maps = ctx.maps.clone();
+    maps.extend(progs.iter().copied());
+    maps.push(zone);
+    // 1. The small sets, in host RAM: D0 on every one, D2 on the ones with "qkv taiat" / 256x128x192.
+    let mut good = 0usize;
+    let mut run = 0usize;
+    let mut stopped = false;
+    'small: for (i, s) in small.iter().enumerate() {
+        let want = s.want().ok_or_else(|| bad("mm_s8_desparte: oracolul nu a putut calcula un set mic"))?;
+        let lay = s.layout();
+        let d2 = i == 2 || i == 4;
+        for d in [0usize, 2] {
+            if d == 2 && !d2 {
+                continue;
+            }
+            run += 1;
+            let args = s.args(buf.va);
+            // D2 on the small set keeps K whole (the "untouched" check is on the real ending's values).
+            let cb = if d == 2 { s9::cbuf_rs_ns(&args, s9::PROBE_SENTINEL) } else { s9::cbuf_rs(&s9::V9N_NT_RS, &args) };
+            let Some(cb) = cb else {
+                lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: setul {} ({}) nu se potriveste programului: proba oprita", p, i, s.name));
+                stopped = true;
+                break 'small;
+            };
+            let mut bytes = s.inputs();
+            bytes.extend(core::iter::repeat_n(S8_UNWRITTEN.to_le_bytes(), (lay.bytes - lay.c) / 4).flatten());
+            ram_write(&buf, &bytes);
+            let q = split_qmd(&progs_def[d / 2], &args.mm, progs[d / 2].va, zone.va)?;
+            {
+                let w = st.mem.writer_mut();
+                put_bytes(w, zone.pa, &cb)?;
+                put_bytes(w, zone.pa + s9::CBUF_BYTES as u64, &q)?;
+            }
+            let sys = [ctx.sys.clone(), buf.clone()];
+            if let Err(got) = mm_tc_launch(vbar, clock, journal, st, l, permit, doorbell, subs, ctx, &maps, &sys, qmd_va)? {
+                lines.push(format!(
+                    "{}: kronos --gpu: proba mm_s8_desparte: placa nu a terminat {} la setul {} ({}): ultima inregistrare = {:#x}; proba oprita, fara reincercare",
+                    p, progs_def[d / 2].name, i, s.name, got
+                ));
+                stopped = true;
+                break 'small;
+            }
+            let back: Vec<u32> = ram_read_at(&buf, lay.c as u64, (lay.bytes - lay.c) as u64).chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
+            let (c, guard) = back.split_at(s.m * s.n);
+            let fill = S8_UNWRITTEN as u32;
+            let guard_ok = guard.iter().all(|w| *w == fill);
+            let tag = if d == 0 { "D0 mm_s8_v9n_nt_rs" } else { "D2 mm_s8_v9n_nt_rs_ns (santinela probei)" };
+            let verdict = if d == 0 {
+                match c.iter().zip(want.iter()).position(|(x, y)| x != y) {
+                    None if guard_ok => {
+                        good += 1;
+                        String::from("ACEIASI BITI")
+                    }
+                    None => String::from("C corect, dar garda de dupa C ATINSA"),
+                    Some(at) => format!(
+                        "DIFERA la ({}, {}): placa {:#010x}, oracol {:#010x} ({} cuvinte diferite din {}{})",
+                        at / s.n,
+                        at % s.n,
+                        c[at],
+                        want[at],
+                        c.iter().zip(want.iter()).filter(|(x, y)| x != y).count(),
+                        want.len(),
+                        if guard_ok { "" } else { "; garda ATINSA" }
+                    ),
+                }
+            } else {
+                let touched = c.iter().filter(|w| **w != fill).count();
+                if touched == 0 && guard_ok {
+                    good += 1;
+                    String::from("C NEATINS (nicio scriere)")
+                } else {
+                    format!("C ATINS: {} cuvinte scrise din {}{}", touched, c.len(), if guard_ok { "" } else { "; garda ATINSA" })
+                }
+            };
+            lines.push(format!("{}: kronos --gpu: mm_s8_desparte set {} {} {} ({}): {}", p, i, s.name, tag, label, verdict));
+        }
+    }
+    journal.push(Event::Value { what: SPLIT_KT_SMALL, value: good as u32 });
+    lines.push(format!("{}: kronos --gpu: mm_s8_desparte seturile mici: {} / {} trec", p, good, run));
+    let small_ok = !stopped && good == run;
+    if !small_ok && !stopped {
+        lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: formele mari NU se lanseaza (nu toate seturile mici trec)", p));
+    }
+    // 2. The 8 shapes, in one VRAM buffer, only after every small run passed.
+    let mut sums = [0u64; 3];
+    let mut timed = 0usize;
+    if small_ok {
+        match split_big(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &maps, &progs, zone, label, &mut sums)? {
+            Some(n) => timed = n,
+            None => stopped = true,
+        }
+    }
+    let verdict = if stopped {
+        "NU A TERMINAT"
+    } else if !small_ok {
+        "NU TRECE"
+    } else {
+        "TRECE"
+    };
+    if timed == SPLIT_SHAPES.len() {
+        let ms = |ns: u64| format!("{}.{:03}", ns / 1_000_000, (ns / 1_000) % 1_000);
+        for (d, s) in sums.iter().enumerate() {
+            journal.push(Event::Value { what: SPLIT_KT_SUM[d], value: (s * SPLIT_LAYERS / 1_000).min(u32::MAX as u64) as u32 });
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: kt mm_s8_desparte suma x12: D0 {} ms, D1 {} ms, D2 {} ms, D1 - D2 {} ms (asteptat: D0 11,6-12,6; D1 ~4,0 (2,6-5,5); D1 - D2 ~9 us pe val)",
+            p,
+            ms(sums[0] * SPLIT_LAYERS),
+            ms(sums[1] * SPLIT_LAYERS),
+            ms(sums[2] * SPLIT_LAYERS),
+            ms(sums[1].saturating_sub(sums[2]) * SPLIT_LAYERS)
+        ));
+    }
+    lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: {}: seturi mici {} / {}, forme mari masurate {} / {}", p, verdict, good, run, timed, SPLIT_SHAPES.len()));
+    if stopped {
+        Err(GpuError::Timeout { waited_us: WAIT_US })
+    } else {
+        Ok(())
+    }
+}
+
+/// P6-336: the big part of the split probe: one VRAM buffer for all 8 shapes, the inputs up and read back once (nothing
+/// launched on a wrong upload), then D0 / D1 / D2 on every shape, [`SPLIT_REPEATS`] launches each, the median in the
+/// journal and in `sums`. `Some(shapes timed)`, `None` = the board did not finish a copy or a launch.
+#[allow(clippy::too_many_arguments)]
+fn split_big<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+    maps: &[Mapping],
+    progs: &[Mapping],
+    zone: Mapping,
+    label: &str,
+    sums: &mut [u64; 3],
+) -> GpuResult<Option<usize>> {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    let lay = split_big_layout();
+    let big = match map_vram(st, lay.bytes as u64) {
+        Ok(m) if m.va.is_multiple_of(PAGE) => m,
+        Ok(_) => {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: formele mari omise: bufferul din VRAM nu e aliniat la 4 KiB", p));
+            return Ok(Some(0));
+        }
+        Err(e) => {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: formele mari omise: {} MB de VRAM nu s-au putut lua ({:?})", p, lay.bytes / 1_000_000, e));
+            return Ok(Some(0));
+        }
+    };
+    // Every cbuf and QMD first (in SIMULARE too): a shape the programs refuse stops here, with nothing sent.
+    let mut launches = Vec::new();
+    for (name, m, n, k, bias) in SPLIT_SHAPES {
+        let args = lay.args(big.va, m, n, k, bias);
+        let mut row = Vec::new();
+        for d in 0..3 {
+            let Some(cb) = split_cbuf(d, &args) else {
+                lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: forma {} ({} x {} x {}) D{} nu se potriveste programului: formele mari omise", p, name, m, n, k, d));
+                return Ok(Some(0));
+            };
+            let prog = if d == 2 { s9::V9N_NT_RS_NS } else { s9::V9N_NT_RS };
+            let mut mm = args.mm;
+            if d > 0 {
+                mm.k = SPLIT_K1;
+            }
+            row.push((cb, split_qmd(&prog, &mm, progs[usize::from(d == 2)].va, zone.va)?, prog.grid(&mm)));
+        }
+        launches.push(row);
+    }
+    if permit.is_none() {
+        for ((name, m, n, k, _), row) in SPLIT_SHAPES.iter().zip(launches.iter()) {
+            lines.push(format!(
+                "{}: kronos --gpu: proba mm_s8_desparte {} {} x {} x {} (SIMULARE): D0 / D1 / D2 pregatite (grila {:?} / {:?} / {:?}); cele {} lansari sarite in simulare",
+                p, name, m, n, k, row[0].2, row[1].2, row[2].2, 3 * SPLIT_REPEATS
+            ));
+        }
+        return Ok(Some(0));
+    }
+    let win = I11_BOARD_BYTES;
+    let host = st.mem.alloc_sys_mapped(&arena_pages(0, win / PAGE)?)?;
+    let cz = map_vram(st, PAGE)?;
+    let mut maps = maps.to_vec();
+    maps.push(big);
+    maps.push(cz);
+    let sys = [ctx.sys.clone(), host.clone()];
+    let copy = |vbar: &mut V, clock: &mut K, journal: &mut Journal, st: &mut GpuState, l: &mut Launched, doorbell: &mut Bell<'_, V>, subs: &mut u32, src: u64, dst: u64, len: u64| -> GpuResult<bool> {
+        {
+            let w = st.mem.writer_mut();
+            put_bytes(w, cz.pa, &transfer::copy_cbuf(src, dst, len)?)?;
+            put_bytes(w, cz.pa + 0x800, &transfer::copy_qmd(ctx.copy_va, cz.va, len)?.to_bytes()?)?;
+        }
+        Ok(mm_tc_launch(vbar, clock, journal, st, l, permit, doorbell, subs, ctx, &maps, &sys, cz.va + 0x800)?.is_ok())
+    };
+    // 1. The inputs, up and back, once for all the shapes.
+    let t0 = crate::time::since_boot_us();
+    let mut same_up = true;
+    let pieces = lay.c.div_ceil(win as usize);
+    for k in 0..pieces {
+        let at = k * win as usize;
+        let piece = split_big_bytes(&lay, at, (lay.c - at).min(win as usize));
+        ram_write(&host, &piece);
+        if !copy(vbar, clock, journal, st, l, doorbell, subs, host.va, big.va + at as u64, (piece.len() as u64).next_multiple_of(16))? {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: urcarea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, k));
+            return Ok(None);
+        }
+    }
+    for k in 0..pieces {
+        let at = k * win as usize;
+        let piece = split_big_bytes(&lay, at, (lay.c - at).min(win as usize));
+        if !copy(vbar, clock, journal, st, l, doorbell, subs, big.va + at as u64, host.va, (piece.len() as u64).next_multiple_of(16))? {
+            lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: recitirea bucatii {} nu s-a terminat; proba oprita, fara reincercare", p, k));
+            return Ok(None);
+        }
+        same_up &= ram_read(&host, piece.len() as u64) == piece;
+    }
+    let up_ms = t0.zip(crate::time::since_boot_us()).map_or(0, |(a, b)| b.saturating_sub(a) / 1000);
+    if !same_up {
+        lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: intrarile recitite din VRAM NU sunt cele urcate ({} octeti); nimic lansat", p, lay.c));
+        return Ok(Some(0));
+    }
+    lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: {} octeti de intrari (A, B i8, scarile, bias) urcati si recititi identic din VRAM in {} ms; bufferul {} octeti", p, lay.c, up_ms, lay.bytes));
+    // 2. D0 / D1 / D2 on every shape, each launch its own submission and time.
+    let t0 = clock.now_us();
+    for (si, ((name, m, n, k, _), row)) in SPLIT_SHAPES.iter().zip(launches.iter()).enumerate() {
+        let mut med = [0u64; 3];
+        for (d, (cb, q, _)) in row.iter().enumerate() {
+            {
+                let w = st.mem.writer_mut();
+                put_bytes(w, zone.pa, cb)?;
+                put_bytes(w, zone.pa + s9::CBUF_BYTES as u64, q)?;
+            }
+            let mut times = Vec::with_capacity(SPLIT_REPEATS);
+            for r in 0..SPLIT_REPEATS {
+                match mm_tc_launch(vbar, clock, journal, st, l, permit, doorbell, subs, ctx, &maps, &sys, zone.va + s9::CBUF_BYTES as u64)? {
+                    Ok(ns) => times.push(ns),
+                    Err(got) => {
+                        lines.push(format!("{}: kronos --gpu: proba mm_s8_desparte: placa nu a terminat D{} pe {}, lansarea {}: ultima inregistrare = {:#x}; proba oprita, fara reincercare", p, d, name, r, got));
+                        return Ok(None);
+                    }
+                }
+            }
+            times.sort_unstable();
+            med[d] = times[times.len() / 2];
+            sums[d] += med[d];
+            journal.push(Event::Value { what: SPLIT_KT[si][d], value: med[d].min(u32::MAX as u64) as u32 });
+            lines.push(format!("{}: kronos --gpu: kt mm_s8_desparte {} d{}: {}", p, name, d, med[d]));
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: mm_s8_desparte {} {} x {} x {} ({}): D0 {} ns, D1 {} ns, D2 {} ns, D1 - D2 {} ns ({} lansari fiecare, mediana)",
+            p, name, m, n, k, label, med[0], med[1], med[2], med[1] as i64 - med[2] as i64, SPLIT_REPEATS
+        ));
+    }
+    if let Some(w) = super::gpu_golden::speed_window_line(p, "proba mm_s8_desparte", t0, clock.now_us(), journal) {
+        lines.push(w);
+    }
+    Ok(Some(SPLIT_SHAPES.len()))
+}
+
+/// P6-336: self-test of the split probe's pieces on the CPU — every small set fits `V9N_NT_RS` and has an oracle, every
+/// shape fits D0, D1 and D2 in the big layout, D2's cbuf = D1's but the sentinel at `SENTINEL_AT`, the big layout
+/// aligned (sb at 16), the 28 `kt` names distinct.
+pub(crate) fn mm_s8_split_self_test() -> bool {
+    use nvidia_ga104::mm_s8_v9 as s9;
+    let base = 0x10_0000u64;
+    let small = split_small_sets();
+    let mut ok = small.len() == 7 && small.iter().all(|s| s9::fits_rs(&s9::V9N_NT_RS, &s.args(base)) && s.want().is_some_and(|w| w.len() == s.m * s.n));
+    let lay = split_big_layout();
+    ok &= lay.sb.is_multiple_of(16) && lay.c > lay.bias;
+    for (_, m, n, k, bias) in SPLIT_SHAPES {
+        let a = lay.args(base, m, n, k, bias);
+        let (Some(d0), Some(d1), Some(d2)) = (split_cbuf(0, &a), split_cbuf(1, &a), split_cbuf(2, &a)) else { return false };
+        ok &= d0 != d1;
+        ok &= d1[..s9::SENTINEL_AT] == d2[..s9::SENTINEL_AT] && d1[s9::SENTINEL_AT + 4..] == d2[s9::SENTINEL_AT + 4..];
+        ok &= d2[s9::SENTINEL_AT..s9::SENTINEL_AT + 4] == s9::PROBE_SENTINEL.to_le_bytes();
+        ok &= s9::V9N_NT_RS.grid(&a.mm) == s9::V9N_NT_RS_NS.grid(&a.mm);
+    }
+    let bytes = split_big_bytes(&lay, lay.sa, 8);
+    ok &= f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) > 0.0;
+    let mut names: Vec<&str> = SPLIT_KT.iter().flatten().copied().collect();
+    names.extend(SPLIT_KT_SUM);
+    names.push(SPLIT_KT_SMALL);
+    names.sort_unstable();
+    names.dedup();
+    ok &= names.len() == 28;
     ok
 }
 

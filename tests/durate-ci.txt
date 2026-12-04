@@ -155,6 +155,7 @@ kronos-gpu-ln32-singur 89
 kronos-gpu-lot 103
 kronos-gpu-mm-s8 336
 kronos-gpu-mm-s8-v9 789
+kronos-gpu-mm-s8-desparte 220
 kronos-gpu-mm-tc 295
 kronos-gpu-mm-tc-100k 627
 kronos-gpu-mm-tc-64k 177
