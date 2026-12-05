@@ -195,6 +195,9 @@ extern "C" fn kernel_main() -> ! {
         if servicii::enabled("hub") {
             shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
         }
+        if servicii::enabled("copii") {
+            shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
+        }
         let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
         if !off.is_empty() {
             info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
@@ -3735,6 +3738,12 @@ fn test_copies() {
     assert!(gone == [n("copie-20261020-100000.cc"), n("copie-20261105-100000.cc"), n("copie-20261130-090000.cc"), n("copie-20261130-100000.cc")],
         "test copii: rotatia: {:?}", gone);
     assert!(copii::fits(1, copii::RESERVE + 1) && !copii::fits(2, copii::RESERVE + 1));
+    // Step 2, the schedule: none yet = due; the newest one counts; a missed one is due at once.
+    let t = copii::time_of("copie-20261205-100000.cc").expect("test copii: ora din nume");
+    assert_eq!(t, 20792 * 86400 + 10 * 3600);
+    assert!(copii::time_of("copie-20261205-100000-2.cc") == Some(t) && copii::time_of("altceva.cc").is_none());
+    assert!(copii::due(&[], t, 24) && !copii::due(&names, t + 3600, 24) && copii::due(&names, t + 24 * 3600 + 3600, 24));
+    assert!(copii::parse_conf("ore = 6").hours == 6 && copii::parse_conf("ore = 0").hours == 1 && copii::parse_conf("").hours == 24);
     // ustar: a long name with diacritics goes in and comes out the same, piece by piece.
     let long = format!("documente/{}/fisier ăîșțâ.txt", "d".repeat(120));
     let mut arch = Vec::new();
@@ -3756,7 +3765,7 @@ fn test_copies() {
         }).expect("test copii: scan");
     }
     assert!(scan.ended() && seen.first() == Some(&format!("{} 3", long)) && seen.concat().contains("abc") && seen.last().map(|s| s.as_str()) == Some("end"), "test copii: scan: {:?}", seen);
-    serial_println!("test: copii: lista neagra, cai, setari, rotatia, ustar pe bucati OK");
+    serial_println!("test: copii: lista neagra, cai, setari, rotatia, programarea, ustar pe bucati OK");
 
     // 2. The files of the test "stick".
     for d in ["/disk/documente", "/disk/documente/firmware", "/disk/documente/adanc", "/disk/documente/adanc/mai adanc", "/disk/config", "/disk/sincron", "/disk/hub"] {

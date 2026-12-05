@@ -54,18 +54,20 @@ fn key_path() -> String {
     format!("{}/hub/{}", root(), KEY_NAME)
 }
 
-/// The settings (`/usb/config/copii.toml`): which folders of the stick, the vault too, how many to keep.
+/// The settings (`/usb/config/copii.toml`): which folders of the stick, the vault too, how many to keep, how often.
 #[derive(Debug, PartialEq)]
 pub struct Conf {
     pub dirs: Vec<String>,
     pub vault: bool,
     pub keep: usize,
     pub weeks: usize,
+    /// Hours between two scheduled copies.
+    pub hours: u64,
 }
 
 impl Default for Conf {
     fn default() -> Self {
-        Conf { dirs: vec![String::from("documente"), String::from("config"), String::from("sincron")], vault: true, keep: 7, weeks: 4 }
+        Conf { dirs: vec![String::from("documente"), String::from("config"), String::from("sincron")], vault: true, keep: 7, weeks: 4, hours: 24 }
     }
 }
 
@@ -86,6 +88,7 @@ pub fn parse_conf(text: &str) -> Conf {
             "seif" => c.vault = v != "nu",
             "pastreaza" => c.keep = v.parse().unwrap_or(c.keep).clamp(1, 100),
             "saptamani" => c.weeks = v.parse().unwrap_or(c.weeks).min(52),
+            "ore" => c.hours = v.parse().unwrap_or(c.hours).clamp(1, 24 * 30),
             _ => {}
         }
     }
@@ -344,6 +347,51 @@ pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
+}
+
+/// The time (seconds since 1970) of a copy's name `copie-AAAALLZZ-HHMMSS…`.
+pub fn time_of(name: &str) -> Option<u64> {
+    let d = name.strip_prefix("copie-")?;
+    let t = d.get(9..15)?;
+    let day = day_of(name)?;
+    let (h, m, sec): (i64, i64, i64) = (t[..2].parse().ok()?, t[2..4].parse().ok()?, t[4..6].parse().ok()?);
+    u64::try_from(day * 86400 + h * 3600 + m * 60 + sec).ok()
+}
+
+/// Whether a scheduled copy is due: none yet, or the newest is `hours` old (a missed one is made at the first chance).
+pub fn due(names: &[String], now: u64, hours: u64) -> bool {
+    names.iter().filter_map(|n| time_of(n)).max().is_none_or(|t| now >= t + hours * 3600)
+}
+
+/// P6-TUF-41 step 2: the scheduled copies. A system thread looks every 10 minutes (the first time 5 minutes after
+/// start): with the copies' key, when a copy is due and the board is not busy, it makes one. Each new kind of failure
+/// is written once in the log (not every 10 minutes).
+pub fn start_schedule() {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    crate::sched::spawn_system(|| {
+        crate::sched::sleep_ms(5 * 60 * 1000);
+        let mut last_error = String::new();
+        loop {
+            let c = conf();
+            let (_, now) = stamp();
+            if key().is_ok() && now > 0 && due(&names(), now, c.hours) {
+                match make() {
+                    Ok(_) => last_error.clear(),
+                    Err(e) if e != last_error => {
+                        crate::warn!("copii: copia programata nu s-a facut: {}", e);
+                        last_error = e;
+                    }
+                    Err(_) => {}
+                }
+            }
+            crate::sched::sleep_ms(10 * 60 * 1000);
+        }
+    });
+    crate::info!("copii: copiile programate pornite (cel mult o data la {} ore, cand exista cheia)", conf().hours);
 }
 
 /// The day (since 1970) of a copy's name `copie-AAAALLZZ-HHMMSS[-n].cc`.

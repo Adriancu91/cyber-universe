@@ -133,8 +133,18 @@ proba de punere la loc. Formatul ustar e cel din POSIX. Codul e al nostru.
   - `tools/after-copii.sh` deschide pe gazdă ultima copie de pe discul de test, cu `tar` și sumele, și verifică că o cheie greșită e refuzată.
   - Regresiile `seif`, `servicii` și `stres` au TRECUT.
 
+## Treapta 2 — GATA: programarea
+- **Serviciul nou `copii`** (pornit implicit, se poate opri din Setări > Pornire sau cu `servicii opreste copii`).
+- Un fir de sistem se uită la fiecare 10 minute, prima dată la 5 minute după pornire.
+- Face o copie doar dacă:
+  - există cheia copiilor;
+  - cea mai nouă copie are cel puțin `ore` ore (implicit 24, din `copii.toml`);
+  - placa nu e ocupată.
+- O copie ratată (OS-ul era oprit) se face la prima ocazie.
+- O eroare nouă se scrie o singură dată în jurnal, nu la fiecare 10 minute.
+- Testat în scenariul `copii` (`time_of`, `due`, `ore = ...`). Captura `servicii.png` are rândul nou.
+
 ## Treptele următoare
-2. Programarea: serviciul `copii` din gestionarul de pornire, cu o rundă la `ore` ore, nu în primele 5 minute și nu cât placa e ocupată.
 3. Copia pe TUF, prin canalul rapid (`POST /os/copii/*`, `~/CyberCopii/`, verificată și acolo), fără seif.
 4. Aplicația `copii` (fereastră), pagina din Ajutor și vederea din panou, cu proba săptămânală de punere la loc.
 
