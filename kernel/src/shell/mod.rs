@@ -13,6 +13,7 @@ pub mod antrenare_sim;
 pub mod agentplaca;
 pub mod auto;
 pub mod ciclu;
+pub mod coada;
 pub mod compara;
 pub mod date_bucati;
 pub mod punct_control;
