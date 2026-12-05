@@ -8,6 +8,7 @@
 //! Link Status), ACPI 6.5 chapter 5 (MCFG, HPET, FADT) and the Intel/AMD CPUID documentation.
 
 pub mod despre;
+pub mod istoric;
 pub mod names;
 pub mod smbios;
 pub mod tco;

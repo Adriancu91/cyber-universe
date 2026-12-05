@@ -7,6 +7,7 @@
 //!   ajutor lista                 the subjects
 //!   ajutor <subiect>             one page (the subject can be shortened: `ajutor fis` = fisiere)
 //!   ajutor cauta <cuvinte>       the pages that have every word
+//!   ajutor pentru <program>      the window opened at that program's page (P6-TUF-50: what F1 starts)
 //! Inspiration (ideas only): `man` / `help` pages and the searchable help windows of desktop systems.
 #![no_std]
 #![no_main]
@@ -116,11 +117,17 @@ fn pages() -> Vec<Page> {
     out
 }
 
+/// P6-TUF-49: lower case without diacritics ("tastatură" finds "tastatura" and back).
+fn fold(s: &str) -> String {
+    s.chars().map(cyber_user::text::fold_char).collect::<String>()
+}
+
 /// How well the words of `query` (every one must match) fit page `p`; 0 = not at all.
 fn score(p: &Page, query: &str) -> u32 {
-    let (title, words, body) = (p.title.to_lowercase(), p.words.to_lowercase(), p.body.to_lowercase());
+    let (title, words, body) = (fold(&p.title), fold(&p.words), fold(&p.body));
     let mut total = 0;
-    for w in query.to_lowercase().split_whitespace() {
+    let query = fold(query);
+    for w in query.split_whitespace() {
         let s = if p.stem.starts_with(w) || title.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w)) {
             100
         } else if words.split(' ').any(|t| t.starts_with(w)) {
@@ -147,7 +154,7 @@ fn search<'a>(all: &'a [Page], query: &str) -> Vec<&'a Page> {
 
 /// The page asked for by `name`: the exact subject, the only one it starts, else the best search hit.
 fn find<'a>(all: &'a [Page], name: &str) -> Option<&'a Page> {
-    let n = name.to_lowercase();
+    let n = fold(name);
     if let Some(p) = all.iter().find(|p| p.stem == n) {
         return Some(p);
     }
@@ -156,6 +163,13 @@ fn find<'a>(all: &'a [Page], name: &str) -> Option<&'a Page> {
         return Some(starts[0]);
     }
     search(all, &n).into_iter().next()
+}
+
+/// P6-TUF-50: the page of `program` (its name in /bin): the subject with that name, else the page whose `program:` line
+/// starts it (with no argument), else none. The settings have several pages; theirs is `setari`.
+fn for_program(all: &[Page], program: &str) -> Option<usize> {
+    let program = if program == "settings" { "setari" } else { program };
+    all.iter().position(|p| p.stem == program).or_else(|| all.iter().position(|p| p.program == program))
 }
 
 /// `text` cut into lines of at most `cols` characters, at spaces when possible.
@@ -251,7 +265,7 @@ impl View {
             }
             KEY_UP => self.pick = self.pick.saturating_sub(1),
             KEY_DOWN => self.pick = (self.pick + 1).min(count.saturating_sub(1)),
-            c if (' '..='~').contains(&c) && self.query.len() < 40 => {
+            c if cyber_user::text::typed(c) && self.query.len() < 40 => {
                 self.query.push(c);
                 self.pick = 0;
                 let hits = search(all, &self.query);
@@ -263,7 +277,7 @@ impl View {
     }
 }
 
-fn window(all: &[Page]) -> i64 {
+fn window(all: &[Page], start: Option<(usize, String)>) -> i64 {
     let win = match Window::open("Ajutor", W, H) {
         Ok(w) => w,
         Err(e) => {
@@ -274,6 +288,10 @@ fn window(all: &[Page]) -> i64 {
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
     let mut v = View { query: String::new(), pick: 0, status: String::from("scrie ca sa cauti") };
+    if let Some((pick, status)) = start {
+        v.pick = pick;
+        v.status = status;
+    }
     println!("ajutor: fereastra, {} pagini", all.len());
     v.draw(all, &mut c, &win);
     while let Some(e) = win.wait_event() {
@@ -305,7 +323,15 @@ fn main() -> i64 {
     }
     let args: Vec<&str> = cyber_user::args().skip(1).collect();
     match args.as_slice() {
-        [] => window(&all),
+        [] => window(&all, None),
+        ["pentru", program] => {
+            let (i, status) = match for_program(&all, program) {
+                Some(i) => (i, format!("ajutor pentru {} (F1); scrie ca sa cauti altceva", program)),
+                None => (all.iter().position(|p| p.stem == "ajutor").unwrap_or(0), format!("nu exista o pagina pentru {}; scrie ca sa cauti", program)),
+            };
+            println!("ajutor: pentru {}: pagina {}", program, all[i].stem);
+            window(&all, Some((i, status)))
+        }
         ["lista"] => {
             for p in &all {
                 println!("ajutor: {:<18} {}", p.stem, p.title);

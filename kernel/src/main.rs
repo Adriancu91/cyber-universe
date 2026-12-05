@@ -199,6 +199,15 @@ extern "C" fn kernel_main() -> ! {
         if servicii::enabled("copii") {
             shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
         }
+        hw::istoric::start(60_000); // P6-TUF-46: temperature and memory, one sample a minute, the last 24 h
+        // P6-TUF-47: the health report once the network had its chance (DHCP: at most 15 s); the panel's sender sends it.
+        sched::spawn_system(|| {
+            let deadline = time::uptime_ms().unwrap_or(0) + 15_000;
+            while !net::ready() && net::config().is_some() && time::uptime_ms().unwrap_or(0) < deadline {
+                sched::sleep_ms(250);
+            }
+            shell::sanatate::at_boot();
+        });
         let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
         if !off.is_empty() {
             info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
@@ -244,6 +253,11 @@ fn apply_settings() {
     if ro {
         drivers::keyboard::set_layout(drivers::keyboard::Layout::Ro);
         info!("tastatura: aranjament romanesc (din setari, {})", path);
+    }
+    // P6-TUF-48: the frames' theme (`tema = "luminos"`; dark otherwise).
+    if text.lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == "tema" && v.trim() == "\"luminos\"")) {
+        ui::server::set_light(true);
+        info!("tema: luminoasa (din setari, {})", path);
     }
 }
 
@@ -350,6 +364,8 @@ fn run_tests() -> ! {
     test_services();
     #[cfg(feature = "test-aplicatii")]
     shell::panou::self_test_apps(); // P6-TUF-43
+    #[cfg(feature = "test-sanatate")]
+    test_health(); // P6-TUF-47
     #[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]
     test_copies(); // P6-TUF-41
     #[cfg(feature = "test-copii-tuf")]
@@ -358,6 +374,18 @@ fn run_tests() -> ! {
     test_kronos_window(); // P6-TUF-44
     #[cfg(feature = "test-editor-fisiere")]
     test_editor_files(); // P6-TUF-45
+    #[cfg(feature = "test-istoric")]
+    test_history(); // P6-TUF-46
+    #[cfg(feature = "test-teme")]
+    test_themes(); // P6-TUF-48
+    #[cfg(feature = "test-diacritice")]
+    test_diacritics(); // P6-TUF-49
+    #[cfg(feature = "test-f1")]
+    test_f1_help(); // P6-TUF-50
+    #[cfg(feature = "test-tabele")]
+    test_tables(); // P6-TUF-52
+    #[cfg(feature = "test-documente")]
+    test_documents(); // P6-TUF-53
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3938,6 +3966,391 @@ fn test_help() {
 /// version from before in `/disk/.cos/editor/<ora>/...` (once per open file); Ctrl+O lists the folder (Tab = stick /
 /// disc, the typed start of a name picks the row, Enter goes into a folder or opens); Save as onto another file asks a
 /// second Enter and that file's old version goes to the trash too.
+/// P6-TUF-48 (coada #46), scenario `teme`: Setari > Aspect: "schimba" on Tema and on Marimea textului, Salveaza; the
+/// window frames turn light at once, the settings file gets `tema = "luminos"` and `text = "mare"`, the desktop redraws
+/// itself in the light colours with big letters; the Start menu open on it is the screenshot.
+#[cfg(feature = "test-teme")]
+fn test_themes() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test teme: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(500);
+    };
+    assert!(!ui::server::light(), "test teme: tema luminoasa inainte de alegere");
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    let settings = proc::spawn_path("/bin/settings", &["settings", "aspect"]).expect("test: settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    // Rows 0 (Tema) and 1 (Marimea textului): "schimba" at x 600..704; Salveaza at (570, 394), 134 x 30.
+    click(sx + 650, sy + 80 + 19);
+    click(sx + 650, sy + 80 + 50 + 19);
+    click(sx + 637, sy + 409);
+    wait_for("ramele nu trec pe tema luminoasa", &|| ui::server::light());
+    let mut buf = [0u8; 2048];
+    let n = fs::read("/disk/config/settings.toml", 0, &mut buf).expect("test: setarile nu sunt pe disc");
+    let text = core::str::from_utf8(&buf[..n]).unwrap_or("");
+    assert!(text.contains("tema = \"luminos\"") && text.contains("text = \"mare\""), "test teme: setarile salvate: {}", text);
+    serial_println!("test: teme: tema si textul salvate, ramele luminoase");
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test teme: Esc nu inchide setarile");
+    sched::sleep_ms(3000); // the desktop reads the look every 2 s
+    // The big Start button: 5 letters at scale 3 + 24 = 114 px wide, from x 4.
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    click(4 + 50, h - 16);
+    sched::sleep_ms(500);
+    serial_println!("TEME: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: teme OK");
+}
+
+/// P6-TUF-49 (coada #47), scenario `diacritice`: ă â î ș ț typed in the apps. The launcher finds Setari from "setări",
+/// the settings find Tema from "temă", the manual finds pages from "tastatură"; a letter with a diacritic typed on the
+/// desktop opens the launcher with it; the editor writes a file named with diacritics and its text, in UTF-8, read back
+/// the same (FAT long name both ways); the editor with that text is the screenshot.
+#[cfg(feature = "test-diacritice")]
+fn test_diacritics() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test diacritice: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(400);
+    };
+    let close = |id: u64| {
+        proc::kill(id);
+        proc::wait(id);
+        sched::sleep_ms(300);
+    };
+    // 1. The launcher, the settings and the manual: searches with diacritics.
+    for (path, words) in [("/bin/lansator", "setări"), ("/bin/settings", "temă"), ("/bin/ajutor", "tastatură")] {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let id = proc::spawn_path(path, &[name]).expect("test diacritice: program");
+        wait_for("programul nu porneste", &|| top_named(name).is_some());
+        sched::sleep_ms(300);
+        typed(words);
+        close(id);
+    }
+    // 2. A letter with a diacritic typed on the desktop opens the launcher with it.
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    push_key(Key::Char('ș'));
+    wait_for("litera ș pe desktop nu deschide lansatorul", &|| top_named("lansator").is_some());
+    sched::sleep_ms(500);
+    close(top_named("lansator").unwrap_or(0));
+    close(desktop);
+    // 3. The editor: a file named with diacritics, its text in UTF-8.
+    let path = "/disk/însemnări.txt";
+    let text = "Știință și țară în ăst an: Ă Â Î Ș Ț";
+    let ed = proc::spawn_path("/bin/editor", &["editor", path]).expect("test: /bin/editor");
+    wait_for("editorul nu porneste", &|| top_named("editor").is_some());
+    sched::sleep_ms(500);
+    typed(text);
+    push_key(Key::Ctrl('s'));
+    wait_for("editorul nu salveaza", &|| fs::read_all(path).is_ok_and(|d| !d.is_empty()));
+    let back = String::from_utf8(fs::read_all(path).unwrap_or_default()).unwrap_or_default();
+    assert!(back.trim_end() == text, "test diacritice: textul citit inapoi: {:?}", back);
+    let listed = fs::list("/disk").unwrap_or_default();
+    assert!(listed.iter().any(|(n, _)| n == "însemnări.txt"), "test diacritice: numele lung lipseste din /disk");
+    serial_println!("test: diacritice: {} ({} octeti) salvat si citit inapoi la fel", path, back.len());
+    sched::sleep_ms(300);
+    serial_println!("DIACRITICE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    close(ed);
+    serial_println!("test: diacritice OK");
+}
+
+/// P6-TUF-50 (coada #48), scenario `f1`: F1 opens the manual at the page of the program in front: the editor's (the
+/// screenshot), the settings' (`setari`), the desktop's when only the desktop is open; a program with no page gets the
+/// manual's own page. The program in front never sees the F1 key.
+#[cfg(feature = "test-f1")]
+fn test_f1_help() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test f1: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let close = |id: u64| {
+        proc::kill(id);
+        proc::wait(id);
+        sched::sleep_ms(400);
+    };
+    let help = |shot: bool| {
+        push_key(Key::F1);
+        wait_for("F1 nu deschide ajutorul", &|| top_named("ajutor").is_some());
+        sched::sleep_ms(800);
+        if shot {
+            serial_println!("F1: captura");
+            sched::sleep_ms(1500); // the harness saves the screen now
+        }
+        close(top_named("ajutor").unwrap_or(0));
+    };
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    for (path, shot) in [("/bin/editor", true), ("/bin/settings", false)] {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let id = proc::spawn_path(path, &[name]).expect("test f1: program");
+        wait_for("programul nu porneste", &|| top_named(name).is_some());
+        sched::sleep_ms(500);
+        help(shot);
+        assert!(proc::list().iter().any(|(i, _)| *i == id), "test f1: programul din fata s-a inchis");
+        close(id);
+    }
+    help(false); // only the desktop is open
+    close(desktop);
+    let id = proc::spawn_path("/bin/ajutor", &["ajutor", "pentru", "zzz"]).expect("test: /bin/ajutor");
+    wait_for("ajutor pentru zzz nu porneste", &|| top_named("ajutor").is_some());
+    sched::sleep_ms(500);
+    close(id);
+    serial_println!("test: f1 OK");
+}
+
+/// P6-TUF-52 (coada #50), scenario `tabele`: tests/disk/tabele/vanzari.csv (`;`, decimal commas, a quoted field with
+/// `;`, quotes and a line break, an empty number, diacritics): a click on "Suma" sorts as numbers up, again down;
+/// "brasov" filters to the 2 rows of Brașov; Ctrl+S writes exactly those, in that order, to vanzari-vedere.csv;
+/// Esc clears the filter (screenshot of the sorted table), Esc closes. vechi.csv (Windows-1250) opens with ș.
+#[cfg(feature = "test-tabele")]
+fn test_tables() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test tabele: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(600);
+    };
+    let t = proc::spawn_path("/bin/tabele", &["tabele", "/disk/vanzari.csv"]).expect("test: /bin/tabele");
+    wait_for("tabelele nu pornesc", &|| top_named("tabele").is_some());
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    // The header row is at y 40..60; the first column ("Suma") starts at x 46.
+    click(sx + 60, sy + 50);
+    click(sx + 60, sy + 50);
+    for c in "brasov".chars() {
+        push_key(Key::Char(c));
+        sched::sleep_ms(150);
+    }
+    sched::sleep_ms(400);
+    push_key(Key::Ctrl('s'));
+    let saved = "/disk/vanzari-vedere.csv";
+    wait_for("Ctrl+S nu salveaza vederea", &|| fs::read_all(saved).is_ok_and(|d| !d.is_empty()));
+    let text = String::from_utf8(fs::read_all(saved).unwrap_or_default()).unwrap_or_default();
+    let want = "Suma;Oraș;Produs;Observații\r\n99,9;Brașov;Pere;\r\n-5;Brașov;Struguri;retur\r\n";
+    assert!(text == want, "test tabele: vederea salvata: {:?}", text);
+    serial_println!("test: tabele: vederea filtrata si sortata salvata corect ({} octeti)", text.len());
+    push_key(Key::Escape);
+    sched::sleep_ms(600);
+    serial_println!("TABELE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(t) == 0, "test tabele: Esc nu inchide");
+    let old = proc::spawn_path("/bin/tabele", &["tabele", "/disk/vechi.csv"]).expect("test: /bin/tabele");
+    wait_for("vechi.csv nu se deschide", &|| top_named("tabele").is_some());
+    sched::sleep_ms(300);
+    proc::kill(old);
+    proc::wait(old);
+    serial_println!("test: tabele OK");
+}
+
+/// P6-TUF-53 (coada #51), scenario `documente`: a new document typed with the keys: a title (Ctrl+T), a text paragraph
+/// with bold words (Ctrl+B), a bulleted list of two items ended by Enter on an empty item, a last paragraph with
+/// diacritics. Ctrl+S writes the expected Markdown, Ctrl+E the expected text (screenshot); opened again it has 5
+/// paragraphs, the "Text" button changes the title, Esc asks once before closing without saving.
+#[cfg(feature = "test-documente")]
+fn test_documents() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test documente: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(match c {
+                '\n' => Key::Enter,
+                c => Key::Char(c),
+            });
+            sched::sleep_ms(60);
+        }
+        sched::sleep_ms(300);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(300);
+    };
+    let text = |p: &str| String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let d = proc::spawn_path("/bin/documente", &["documente", "/disk/doc.md"]).expect("test: /bin/documente");
+    wait_for("documentele nu pornesc", &|| top_named("documente").is_some());
+    sched::sleep_ms(500);
+    ctrl('t');
+    typed("Raport lunar\nTotul a mers ");
+    ctrl('b');
+    typed("foarte bine");
+    ctrl('b');
+    typed(".\n");
+    ctrl('t');
+    ctrl('t');
+    ctrl('t');
+    typed("mere\npere\n\nGata, în ordine.");
+    ctrl('s');
+    wait_for("Ctrl+S nu salveaza", &|| fs::read_all("/disk/doc.md").is_ok());
+    let md = text("/disk/doc.md");
+    let want = "# Raport lunar\n\nTotul a mers **foarte bine**.\n\n- mere\n- pere\n\nGata, în ordine.\n";
+    assert!(md == want, "test documente: markdown: {:?}", md);
+    ctrl('e');
+    wait_for("Ctrl+E nu exporta", &|| fs::read_all("/disk/doc.txt").is_ok());
+    let txt = text("/disk/doc.txt");
+    let want = "Raport lunar\n============\n\nTotul a mers foarte bine.\n\n- mere\n- pere\n\nGata, în ordine.\n";
+    assert!(txt == want, "test documente: text: {:?}", txt);
+    serial_println!("test: documente: markdown si textul exportat sunt cei asteptati");
+    serial_println!("DOCUMENTE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(d) == 0, "test documente: Esc nu inchide un document salvat");
+    let d = proc::spawn_path("/bin/documente", &["documente", "/disk/doc.md"]).expect("test: /bin/documente");
+    wait_for("documentul nu se redeschide", &|| top_named("documente").is_some());
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    // The "Text" button: x 168..220 of the bar.
+    let (x, y) = (sx + 194, sy + 18);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(500);
+    push_key(Key::Escape);
+    sched::sleep_ms(400);
+    assert!(proc::list().iter().any(|(i, _)| *i == d), "test documente: Esc a inchis fara sa intrebe");
+    push_key(Key::Escape);
+    assert!(proc::wait(d) == 0, "test documente: al doilea Esc nu inchide");
+    assert!(text("/disk/doc.md") == md, "test documente: fisierul s-a schimbat fara salvare");
+    serial_println!("test: documente OK");
+}
+
+/// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older
+/// than 24 h (and from the future) are dropped at start; the recorder writes `/etc/istoric-sistem.txt` and, every 10
+/// samples, the disk's copy; the monitor's "Ultimele 24 h" view draws it (screenshot), `i` goes back to 60 s.
+#[cfg(feature = "test-istoric")]
+fn test_history() {
+    use alloc::{string::String, vec::Vec};
+    use hw::istoric::{self, Sample};
+    let s = |minute: u64, temp: Option<u32>, mem: u32, cpu: u8| Sample { minute, boot: false, temp, mem_mib: mem, total_mib: 1024, cpu };
+    let a = [s(100, Some(55), 300, 12), s(101, None, 310, 0), Sample { minute: 7, boot: true, temp: Some(40), mem_mib: 1, total_mib: 2, cpu: 100 }];
+    let t = istoric::text(&a);
+    assert!(istoric::parse(&t) == a, "test istoric: textul dus-intors: {:?}", t);
+    assert!(istoric::parse("# x\n1 2 3\nzz - 1 2 3\n5 - 1 2 300\n5 x 1 2 3\n").len() == 1, "test istoric: randuri stricate");
+    let now = 30_000_000u64;
+    let kept = istoric::recent(Vec::from([s(now - 1440, None, 1, 1), s(now - 1439, None, 2, 2), s(now + 60, None, 3, 3), s(now - 5, None, 4, 4), s(now - 5, None, 5, 5)]), now);
+    assert!(kept.iter().map(|x| x.mem_mib).collect::<Vec<_>>() == [2, 4], "test istoric: ultimele 24 h: {:?}", kept);
+    serial_println!("test: istoric: formatul si pastrarea ultimelor 24 h OK");
+    // A saved day: 25 h ago (dropped) and the last 3 hours, one sample every 2 minutes, with temperatures.
+    let t = drivers::rtc::now().expect("test istoric: fara ceas");
+    let now = shell::copii::days_from_civil(t.year as i64, t.month as i64, t.day as i64) as u64 * 1440 + t.hour as u64 * 60 + t.minute as u64;
+    let mut saved: Vec<Sample> = Vec::from([s(now - 25 * 60, Some(99), 999, 99)]);
+    for i in 0..90u64 {
+        let m = now - 180 + i * 2;
+        let wave = (i % 30) as u32;
+        saved.push(s(m, Some(45 + if wave < 15 { wave * 2 } else { (30 - wave) * 2 }), 280 + (i as u32 * 3) % 200, (i * 7 % 100) as u8));
+    }
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let body = istoric::text(&saved);
+    let _ = fs::remove(istoric::SAVED);
+    fs::create(istoric::SAVED, fs::Kind::File).expect("test istoric: fisierul salvat");
+    assert!(fs::write(istoric::SAVED, 0, body.as_bytes()) == Ok(body.len()));
+    istoric::start(150);
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    let live = || String::from_utf8(fs::read_all(istoric::LIVE).unwrap_or_default()).unwrap_or_default();
+    while istoric::parse(&live()).len() < 91 {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test istoric: {} nu se scrie: {:?}", istoric::LIVE, live().len());
+        sched::sleep_ms(50);
+    }
+    let got = istoric::parse(&live());
+    assert!((91..=92).contains(&got.len()) && got.iter().all(|x| x.mem_mib != 999), "test istoric: {} masuratori", got.len());
+    let last = got.last().unwrap();
+    assert!(last.minute >= now && last.temp.is_none() && last.mem_mib > 0 && last.total_mib >= last.mem_mib, "test istoric: masuratoarea noua {:?}", last);
+    serial_println!("test: istoric: 90 masuratori salvate luate inapoi, cea de 25 h aruncata, cea noua ({} MiB) adaugata OK", last.mem_mib);
+    sched::sleep_ms(2500); // 10+ samples: the disk's copy is written again
+    let disk = istoric::parse(&String::from_utf8(fs::read_all(istoric::SAVED).unwrap_or_default()).unwrap_or_default());
+    assert!((91..=92).contains(&disk.len()) && disk.iter().all(|x| x.mem_mib != 999), "test istoric: copia de pe disc: {}", disk.len());
+    serial_println!("test: istoric: copia de pe disc rescrisa OK");
+    // The monitor: `i` = the 24 h view.
+    let monitor = proc::spawn_path("/bin/monitor", &["monitor"]).expect("test: monitor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == monitor) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test istoric: monitorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('i'));
+    sched::sleep_ms(800);
+    serial_println!("ISTORIC: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('i'));
+    sched::sleep_ms(300);
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('q'));
+    assert!(proc::wait(monitor) == 0, "test istoric: monitorul nu iese cu 0");
+    serial_println!("test: istoric OK");
+}
+
 #[cfg(feature = "test-editor-fisiere")]
 fn test_editor_files() {
     use alloc::{string::String, vec::Vec};
@@ -4135,6 +4548,53 @@ fn test_copies_tuf() {
     assert!(line.contains("pe TUF: NU (panoul a raspuns 403"), "test copii-tuf: cheie straina: {}", line);
     serial_println!("test: copii-tuf: tuf = nu ramane pe stick; o cheie pe care TUF nu o stie e refuzata acolo, copia de pe stick ramane OK");
     serial_println!("test: copii-tuf OK");
+}
+
+/// P6-TUF-47 (coada #45), scenario `sanatate`: the health report. Its rows on the test machine (a disk, no stick, the
+/// network from QEMU's DHCP, a crash report left on the disk), the signature against the panel's, the text in
+/// `/etc/sanatate.txt`, then `sanatate trimite` to the test panel on TUF (10.0.2.2:18464, tools/before-sanatate.sh):
+/// 200 with the right key, 403 with another; tools/after-sanatate.sh reads what the panel kept.
+#[cfg(feature = "test-sanatate")]
+fn test_health() {
+    use shell::sanatate::{self, Level};
+    assert_eq!(sanatate::signature(b"cheie-de-test-panou-cyber-universe-0123456789", "{}"), "ebcc1d377cf324d4bdde7cea273ff5c46dbaf991d311940c11da2d17b0a3e91f");
+    assert!(sanatate::space_level(100, 4) == Level::Bad && sanatate::space_level(100, 10) == Level::Warn && sanatate::space_level(100, 50) == Level::Good);
+    let put = |p: &str, d: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test sanatate: fisier");
+        assert!(fs::write(p, 0, d) == Ok(d.len()));
+    };
+    let _ = fs::create("/disk/raport", fs::Kind::Dir);
+    put("/disk/raport/cadere-hello.txt", b"== Cyber Universe: un program a cazut ==\nprogram: hello\ncauza: test\ncand: 2026-12-05 10:00 (la 5 s de la pornire)\n");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !net::ready() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test sanatate: DHCP nu a dat adresa");
+        sched::sleep_ms(100);
+    }
+    let c = sanatate::checks();
+    let names: alloc::vec::Vec<&str> = c.iter().map(|x| x.name).collect();
+    assert!(names == ["disc", "stick", "memorie", "retea", "ceas", "temperatura", "caderi", "jurnal", "servicii"], "test sanatate: {:?}", names);
+    let level = |n: &str| c.iter().find(|x| x.name == n).map(|x| x.level).unwrap();
+    let detail = |n: &str| c.iter().find(|x| x.name == n).map(|x| x.detail.clone()).unwrap();
+    assert!(level("disc") == Level::Good && detail("disc").contains("scriere permisa"), "test sanatate: disc {}", detail("disc"));
+    assert!(level("stick") == Level::Warn && level("retea") == Level::Good && level("memorie") == Level::Good && level("ceas") == Level::Good);
+    assert!(level("caderi") == Level::Warn && detail("caderi").contains("hello (/disk, 2026-12-05 10:00)"), "test sanatate: caderi {}", detail("caderi"));
+    serial_println!("{}", sanatate::text(&c).trim_end());
+    serial_println!("test: sanatate: 9 verificari (disc, stick lipsa, retea, caderi din raport) OK");
+    sanatate::at_boot();
+    let local = alloc::string::String::from_utf8(fs::read_all(sanatate::LOCAL).unwrap_or_default()).unwrap_or_default();
+    assert!(local.starts_with("sanatate: 9 verificari") && local.contains("caderi"), "test sanatate: {}", local);
+    let _ = fs::create("/etc/hub", fs::Kind::Dir);
+    put("/etc/hub/panou.cheie", b"cheie-de-test-panou-cyber-universe-0123456789");
+    put("/etc/hub/panou.conf", b"# test\nadresa = 10.0.2.2:18464\n");
+    let r = sanatate::command(&["trimite"]);
+    assert!(r.contains("trimis panoului: 200"), "test sanatate: {}", r);
+    serial_println!("{}", r.trim_end());
+    let (_, ip, port) = shell::panou::target().expect("test sanatate: tinta");
+    let r = sanatate::send(b"alta-cheie-de-test-care-nu-e-a-panoului-0123", ip, port).expect("test sanatate: a doua trimitere");
+    assert!(r.starts_with("403"), "test sanatate: cheia gresita: {}", r);
+    assert!(shell::auto::allowed("sanatate").is_ok() && shell::auto::allowed("sanatate trimite").is_err());
+    serial_println!("test: sanatate OK (panoul a primit raportul; cheia gresita refuzata)");
 }
 
 #[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]

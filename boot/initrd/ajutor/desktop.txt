@@ -6,6 +6,7 @@ Desktopul porneste singur. Jos e bara:
 - Start: meniul cu toate programele din /bin; un clic porneste unul.
 - Cauta: lansatorul cu cautare. La fel daca scrii o litera direct pe desktop.
 - Dreapta: profilul de putere si ceasul (cu fusul orar din Setari).
+Culorile (intunecat / luminos) si marimea literelor se aleg in Setari > Aspect (vezi: ajutor aspect).
 Anunturile de pe bara (clic pe ele):
 - rosu "... a cazut": un program s-a oprit singur; raportul e in Jurnale. Clic = ascunde.
 - rosu "... a fost oprit": o aplicatie a incercat ceva ce nu are voie. Clic = Setari > Aplicatii si drepturi.

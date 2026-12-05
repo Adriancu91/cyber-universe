@@ -41,3 +41,25 @@ impl Line {
         core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
     }
 }
+
+/// P6-TUF-49 (coada #47): a key that is text to type: not a control key (Enter, Backspace, Esc...) and not one of the
+/// arrow / Home / End keys (`gfx::KEY_*`, private-use characters). Letters with diacritics (ă â î ș ț) are text.
+pub fn typed(c: char) -> bool {
+    !c.is_control() && !('\u{E000}'..='\u{F8FF}').contains(&c)
+}
+
+/// P6-TUF-49: lower case without diacritics, for searches: "Setări", "setari" and "SETĂRI" all give "setari", so the
+/// typed text finds the same with or without diacritics (the old cedilla forms ş ţ too).
+pub fn fold_char(c: char) -> char {
+    match c {
+        'ă' | 'â' | 'Ă' | 'Â' | 'á' | 'à' | 'ä' | 'Á' | 'À' | 'Ä' => 'a',
+        'î' | 'Î' | 'í' | 'Í' => 'i',
+        'ș' | 'ş' | 'Ș' | 'Ş' => 's',
+        'ț' | 'ţ' | 'Ț' | 'Ţ' => 't',
+        'é' | 'è' | 'ë' | 'É' => 'e',
+        'ó' | 'ö' | 'Ó' | 'Ö' => 'o',
+        'ú' | 'ü' | 'Ú' | 'Ü' => 'u',
+        c => c.to_ascii_lowercase(),
+    }
+}
+

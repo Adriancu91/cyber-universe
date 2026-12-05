@@ -29,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import sinc  # P6-TUF-35: the file sync, TUF's half
 import copii  # P6-TUF-41: the backups, TUF's half
+import sanatate  # P6-TUF-47: the health report at boot
 
 HUB = "Adriancu91/Cyber-hub"
 # The Kronos executor's queue (read only, as the command centre allowed on 5 Dec 09:00): its newest task lines.
@@ -81,6 +82,7 @@ TEST_COMMAND_KEY = b"cheie-de-test-comenzi-panou-cyber-universe-987654321"
 MAX_PICTURE = 4 * 1024 * 1024
 DEFAULT_PICTURES = os.path.expanduser("~/.local/share/cyber-panou/capturi")
 TEST_APPS_PORT = 18462
+TEST_HEALTH_PORT = 18464  # P6-TUF-47: the QEMU scenario `sanatate` (the guest: 10.0.2.2:18464)
 TEST_COPIES_PORT = 18463  # P6-TUF-41: the QEMU scenario `copii-tuf` (the guest: 10.0.2.2:18463)  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
 APP_NAME = re.compile(r"^[a-z0-9-]{1,32}$")
 
@@ -1093,6 +1095,7 @@ class Panel:
         self.notices = Notices()  # P6-TUF-38: main() gives it its file
         self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
         self.copies = None  # P6-TUF-41: a copii.Copies when the copies' key is there
+        self.health = None  # P6-TUF-47: a sanatate.Health when the OS listener is on
 
     def wake(self):
         with self.changed:
@@ -1229,6 +1232,7 @@ class Panel:
         out["notificari"] = self.notices.snapshot()
         out["capturi"] = self.pictures.snapshot() if self.pictures else None
         out["copii"] = self.copies.snapshot() if self.copies else None
+        out["sanatate"] = self.health.snapshot() if self.health else None
         return redact_all(out)
 
 
@@ -1280,6 +1284,14 @@ def make_handler(panel, page, receiver=None, os_only=False):
                                                  self.headers.get("X-Cyber-Semnatura"))
                 if os.environ.get("CYBER_PANOU_TEST"):
                     print(f"panou --test-aplicatii: /os/captura: {code} {text}", flush=True)
+                return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
+            if os_only and receiver is not None and path == "/os/sanatate" and panel.health is not None:
+                body = self._body(sanatate.MAX_BODY)
+                if body is None:
+                    return
+                code, text = panel.health.take(receiver.key, body, self.headers.get("X-Cyber-Semnatura"))
+                if os.environ.get("CYBER_PANOU_TEST"):
+                    print(f"panou --test-sanatate: /os/sanatate: {code} {text}", flush=True)
                 return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
             if os_only and path in ("/os/copii/bucata", "/os/copii/gata") and panel.copies is not None:
                 body = self._body(copii.UPLOAD_PIECE if path.endswith("bucata") else MAX_ASK)
@@ -1517,6 +1529,8 @@ def main(argv=None):
     ap.add_argument("--copii-cheie", default=copii.DEFAULT_KEY, help="P6-TUF-41: cheia copiilor (aceiasi octeti ca /usb/hub/copii.cheie)")
     ap.add_argument("--copii-dosar", default=copii.DEFAULT_DIR, help="P6-TUF-41: unde pastreaza TUF copiile")
     ap.add_argument("--test-copii", metavar="DOSAR", help="testul QEMU `copii-tuf`: primirea copiilor, cheia de test, 127.0.0.1:18463")
+    ap.add_argument("--sanatate", default=sanatate.DEFAULT_PATH, help="P6-TUF-47: unde tine panoul rapoartele de sanatate")
+    ap.add_argument("--test-sanatate", metavar="DOSAR", help="testul QEMU `sanatate`: raportul de la pornire, cheia de test, 127.0.0.1:18464")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -1535,6 +1549,15 @@ def main(argv=None):
         panel.copies = copii.Copies(copii.TEST_KEY, a.test_copii, keep=2)
         srv = ThreadingHTTPServer(("127.0.0.1", TEST_COPIES_PORT), make_handler(panel, b"", None, os_only=True))
         print(f"panou --test-copii: astept copiile pe 127.0.0.1:{TEST_COPIES_PORT}, in {a.test_copii}", flush=True)
+        srv.serve_forever()
+        return 0
+    if a.test_sanatate:
+        os.environ["CYBER_PANOU_TEST"] = "1"
+        panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
+        receiver = OsReceiver(TEST_KEY, panel)
+        panel.health = sanatate.Health(os.path.join(a.test_sanatate, "sanatate.json"))
+        srv = ThreadingHTTPServer(("127.0.0.1", TEST_HEALTH_PORT), make_handler(panel, b"", receiver, os_only=True))
+        print(f"panou --test-sanatate: astept raportul pe 127.0.0.1:{TEST_HEALTH_PORT}, in {a.test_sanatate}", flush=True)
         srv.serve_forever()
         return 0
     if a.test_aplicatii:
@@ -1592,6 +1615,9 @@ def main(argv=None):
         if len(key) < 32:
             sys.exit("panou: cheia e prea scurta (cel putin 32 de octeti)")
         receiver = OsReceiver(key, panel)
+        panel.health = sanatate.Health(a.sanatate)  # P6-TUF-47: signed with the same key as the states
+        panel.health.on_change = panel.wake
+        panel.health.announce = panel.notices.announce
         # P6-TUF-03: the buttons, only with the command key (made by tools/panou/os-qemu.sh pregateste).
         try:
             with open(a.cheie_comenzi, "rb") as f:

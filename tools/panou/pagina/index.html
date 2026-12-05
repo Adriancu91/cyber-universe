@@ -18,6 +18,11 @@
   .cip.bine { color:var(--verde); border-color:rgba(52,211,153,.35); }
   .cip.rau { color:var(--rosu); border-color:rgba(248,113,113,.35); }
   .cip.galben { color:var(--galben); border-color:rgba(245,185,66,.4); }
+  .san { display:flex; flex-wrap:wrap; column-gap:.5em; align-items:baseline; margin:.2em 0; }
+  .san > span:last-child { flex:1 1 14em; min-width:0; overflow-wrap:anywhere; }
+  .san b { min-width:5.5em; font-weight:600; }
+  .san .nivel { min-width:4.5em; font-size:.85em; text-transform:uppercase; letter-spacing:.04em; }
+  .san.bun .nivel { color:var(--verde); } .san.atentie .nivel { color:var(--galben); } .san.rau .nivel { color:var(--rosu); }
   .cip.record { color:var(--auriu); border-color:rgba(245,185,66,.4); }
   nav { display:flex; gap:4px; padding:0 14px; overflow-x:auto; border-bottom:1px solid var(--linie); scrollbar-width:none; }
   nav a { padding:10px 14px; color:var(--gri); text-decoration:none; white-space:nowrap; border-bottom:2px solid transparent; font-weight:500; }
@@ -297,10 +302,33 @@ function centreCard(S, n) {
   return c;
 }
 
+/* P6-TUF-47: the OS's health report at boot (one per boot), newest first; the history = one line per boot. */
+function healthCard(st) {
+  const v = st.sanatate, c = card("Sănătatea OS-ului la pornire");
+  if (!v) { c.append(el("div", "gol", "Raportul de sănătate vine pe canalul OS-ului (panoul primește stările).")); return c; }
+  const r = v.ultimul;
+  if (!r) { c.append(el("div", "gol", "Niciun raport încă: OS-ul îl trimite o dată la pornire, după prima stare.")); return c; }
+  const bad = r.verificari.filter(x => x.nivel === "rau").length, warn = r.verificari.filter(x => x.nivel === "atentie").length;
+  line(c, "Primit", since(r.primit_s, st.acum) + " · " + (r.versiune || "") + (r.ora ? " · ora OS-ului " + r.ora : ""));
+  c.append(el("div", bad ? "eroare" : "mic", bad ? (bad === 1 ? "1 problemă" : bad + " probleme") + (warn ? ", " + warn + " de urmărit" : "") : (warn ? warn + " de urmărit, nimic rău" : "Totul e bine.")));
+  r.verificari.forEach(x => {
+    const d = el("div", "san " + x.nivel);
+    d.append(el("span", "nivel", x.nivel === "rau" ? "rău" : x.nivel === "atentie" ? "atenție" : "bun"), el("b", null, x.nume), el("span", null, x.detaliu));
+    c.append(d);
+  });
+  const h = (v.istoric || []).slice(1, 6);
+  if (h.length) {
+    c.append(el("div", "eticheta", "Pornirile de dinainte:"));
+    list(c, h.map(x => clock(x.primit_s) + " (" + since(x.primit_s, st.acum) + "): " + x.bune + " bune, " + x.atentie + " atenție, " + x.rele + " rele" +
+      (x.rele_nume && x.rele_nume.length ? " — " + x.rele_nume.join(", ") : "")), "");
+  }
+  return c;
+}
+
 // ---------- tabs content ----------
 function renderAcum(st) {
   const f = document.getElementById("f-acum"), S = st.surse || {};
-  f.replaceChildren(band(st), grid(osCard(S), cycleCard(S, st.acum), centreCard(S, 3)));
+  f.replaceChildren(band(st), grid(osCard(S), healthCard(st), cycleCard(S, st.acum), centreCard(S, 3)));
 }
 /* The official record: placa/record.json (centre, 5 Dec 13:35); the centre's lines only when it is missing. */
 function officialRecord(S) {

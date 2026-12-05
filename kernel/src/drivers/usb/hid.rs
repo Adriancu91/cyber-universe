@@ -51,6 +51,7 @@ fn key_for(usage: u8, shift: bool, ctrl: bool, altgr: bool) -> Option<Key> {
         0x4A => return Some(Key::Home),
         0x4D => return Some(Key::End),
         0x4C => return Some(Key::Delete),
+        0x3A => return Some(Key::F1),
         _ => {}
     }
     let i = usage.checked_sub(4)? as usize;

@@ -55,20 +55,9 @@ const MAX_RESULTS: usize = 500;
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
-/// Lower case without diacritics, so that typed text (often without them) finds both.
+/// Lower case without diacritics, so that typed text (often without them) finds both (P6-TUF-49: `text::fold_char`).
 fn fold(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'ă' | 'â' | 'Ă' | 'Â' | 'á' | 'à' | 'ä' => 'a',
-            'î' | 'Î' | 'í' => 'i',
-            'ș' | 'ş' | 'Ș' | 'Ş' => 's',
-            'ț' | 'ţ' | 'Ț' | 'Ţ' => 't',
-            'é' | 'è' | 'ë' => 'e',
-            'ó' | 'ö' => 'o',
-            'ú' | 'ü' => 'u',
-            c => c.to_ascii_lowercase(),
-        })
-        .collect()
+    s.chars().map(cyber_user::text::fold_char).collect::<String>()
 }
 
 struct Entry {

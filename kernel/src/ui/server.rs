@@ -21,6 +21,31 @@ const TITLE_TEXT: u32 = 0x00FF_FFFF;
 const CLOSE_BG: u32 = 0x00C0_3838;
 pub const CLIENT_BG: u32 = 0x00F0_F0F0;
 
+/// P6-TUF-48 (coada #46): the light theme's frame (the dark one = the constants above, the default).
+const LIGHT_DESKTOP: u32 = 0x00D4_DCE4;
+const LIGHT_FRAME: u32 = 0x0090_A0B0;
+const LIGHT_TITLE_IDLE: u32 = 0x00B8_C4D0;
+const LIGHT_TITLE_IDLE_TEXT: u32 = 0x0020_3040;
+static LIGHT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// The theme of the frames and the desktop: light = true.
+pub fn set_light(on: bool) {
+    LIGHT.store(on, core::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn light() -> bool {
+    LIGHT.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// (desktop, frame, idle title, idle title text) of the theme now.
+fn look() -> (u32, u32, u32, u32) {
+    if light() {
+        (LIGHT_DESKTOP, LIGHT_FRAME, LIGHT_TITLE_IDLE, LIGHT_TITLE_IDLE_TEXT)
+    } else {
+        (DESKTOP, FRAME, TITLE_IDLE, TITLE_TEXT)
+    }
+}
+
 /// Arrow cursor: '#' = black outline, '.' = white inside, ' ' = transparent.
 #[rustfmt::skip]
 const CURSOR: [&str; 16] = [
@@ -92,6 +117,8 @@ pub struct Server {
     drag: Option<(WindowId, usize, usize)>,
     /// Screen area to compose again.
     damage: Option<Rect>,
+    /// P6-TUF-50: F1 was pressed with this program's window in front (taken by `take_help`).
+    help_for: Option<u64>,
 }
 
 impl Server {
@@ -106,6 +133,7 @@ impl Server {
             cursor: (w / 2, h / 2),
             buttons: 0,
             drag: None,
+            help_for: None,
             damage: Some(Rect::new(0, 0, w, h)),
         })
     }
@@ -113,6 +141,13 @@ impl Server {
     #[allow(dead_code)] // used by the self-tests now, by the desktop (P4-06)
     pub fn cursor(&self) -> (usize, usize) {
         self.cursor
+    }
+
+    /// P6-TUF-48: everything drawn again (the theme changed).
+    pub fn repaint(&mut self) {
+        let (w, h) = self.size();
+        self.add_damage(Rect::new(0, 0, w, h));
+        self.present();
     }
 
     fn add_damage(&mut self, r: Rect) {
@@ -261,11 +296,20 @@ impl Server {
         }
     }
 
-    /// Key presses go to the focused window.
+    /// Key presses go to the focused window. P6-TUF-50: F1 is kept: the program in front is noted for `take_help`.
     pub fn handle_key(&mut self, k: Key) {
+        if k == Key::F1 {
+            self.help_for = self.windows.last().map(|w| w.owner);
+            return;
+        }
         if let Some(top) = self.windows.last_mut() {
             top.events.push_back(Event::Key(k));
         }
+    }
+
+    /// P6-TUF-50: the program in front when F1 was pressed, once.
+    pub fn take_help(&mut self) -> Option<u64> {
+        self.help_for.take()
     }
 
     /// Handles every waiting mouse and keyboard event, then updates the screen. Returns whether there was any.
@@ -322,7 +366,8 @@ impl Server {
 
 /// Draws the desktop and `windows` (bottom to top; the last one has the focus color) into `area` of `s`.
 fn draw_windows<'a>(s: &mut Canvas, windows: impl ExactSizeIterator<Item = &'a Window>, area: Rect) {
-    s.fill(area, DESKTOP);
+    let (desktop, frame, idle, idle_text) = look();
+    s.fill(area, desktop);
     let top = windows.len().saturating_sub(1);
     for (i, w) in windows.enumerate() {
         let o = w.outer();
@@ -333,10 +378,10 @@ fn draw_windows<'a>(s: &mut Canvas, windows: impl ExactSizeIterator<Item = &'a W
             s.copy(o.x, o.y, o.w, o.h, w.client.pixels());
             continue;
         }
-        s.outline(o, BORDER, FRAME);
+        s.outline(o, BORDER, frame);
         let bar = w.title_bar();
-        s.fill(Rect::new(bar.x + BORDER, bar.y + BORDER, bar.w - 2 * BORDER, bar.h - BORDER), if i == top { TITLE_FOCUSED } else { TITLE_IDLE });
-        s.text(bar.x + 8, bar.y + (TITLE_H - 10) / 2 + 1, &w.title, TITLE_TEXT, 1);
+        s.fill(Rect::new(bar.x + BORDER, bar.y + BORDER, bar.w - 2 * BORDER, bar.h - BORDER), if i == top { TITLE_FOCUSED } else { idle });
+        s.text(bar.x + 8, bar.y + (TITLE_H - 10) / 2 + 1, &w.title, if i == top { TITLE_TEXT } else { idle_text }, 1);
         let c = w.close_button();
         s.fill(c, CLOSE_BG);
         for d in 4..CLOSE - 4 {
@@ -354,7 +399,7 @@ impl Server {
     /// Returns (width, height, pixels), or None when `window` is asked and there is none.
     pub fn capture(&self, skip: impl Fn(&Window) -> bool, window: bool) -> Option<(usize, usize, Vec<u32>)> {
         let (w, h) = self.size();
-        let mut s = Canvas::new(w, h, DESKTOP);
+        let mut s = Canvas::new(w, h, look().0);
         let kept: Vec<&Window> = self.windows.iter().filter(|x| !skip(x)).collect();
         draw_windows(&mut s, kept.iter().copied(), Rect::new(0, 0, w, h));
         let all = s.pixels();

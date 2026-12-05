@@ -1,0 +1,10 @@
+# Documente (scrisori, rapoarte)
+cuvinte: document scrisoare raport word titlu subtitlu lista aldin export text office redactare
+program: documente
+
+Un document nou se face in /usb/documente (document.md, document-2.md...); documente <fisier.md> deschide unul.
+Scrii normal; Enter = paragraf nou. Butoanele de sus (sau Ctrl+T) aleg felul paragrafului:
+Titlu, Subtitlu, Text, Lista (cu puncte), 1. Lista (numerotata). Intr-o lista Enter face punctul urmator;
+Enter pe un punct gol inchide lista. Aldin (Ctrl+B) porneste / opreste literele groase pentru ce scrii.
+Salveaza (Ctrl+S) pastreaza documentul; Export text (Ctrl+E) face langa el un .txt simplu, bun de trimis.
+Esc inchide; daca ceva nu e salvat, intreaba o data. Fisierul e Markdown, se poate citi si in Editor.

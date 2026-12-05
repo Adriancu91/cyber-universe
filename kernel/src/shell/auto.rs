@@ -289,6 +289,7 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["hw" | "lspci" | "lsusb" | "net" | "mem" | "uptime" | "caderi" | "raport" | "analiza", ..] => Ok(()),
         // P6-TUF-43: one harmless app started, pictured and closed (the panel's tab "Aplicatii").
         ["arata", app] if super::arata::APPS.contains(app) => Ok(()),
+        ["sanatate"] => Ok(()), // P6-TUF-47: the health report, reads only (`sanatate trimite` = only the panel's sender)
         ["help"] => Ok(()), // P6-TUF-02 (centre 09:16): the list of commands, reads only
         // P6-TUF-01 (C-179): the state sent to the live panel on TUF, on its own thread (reads only; the list goes on).
         ["panou", s] if s.parse::<u64>().is_ok() => Ok(()),

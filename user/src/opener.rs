@@ -1,13 +1,15 @@
 //! P6-TUF-32: which program opens a file, by its extension (the search window and Files use it).
 
 /// (extensions, program) in order; files with another extension open in the text editor.
-const APPS: [(&[&str], &str); 6] = [
+const APPS: [(&[&str], &str); 7] = [
     (&["png", "jpg", "jpeg", "bmp"], "/bin/imagini"),
     (&["pdf"], "/bin/pdf"),
     (&["wav", "flac", "ogg"], "/bin/player"),
     (&["avi"], "/bin/video"),
     (&["zip", "tar", "gz", "tgz"], "/bin/arhive"),
     (&["cum"], "/bin/modules"),
+    // P6-TUF-52: tables.
+    (&["csv", "tsv"], "/bin/tabele"),
 ];
 
 /// The program that opens `path` (`/bin/editor` for text and anything unknown).

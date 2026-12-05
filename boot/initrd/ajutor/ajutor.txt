@@ -1,7 +1,8 @@
 # Ajutorul
-cuvinte: manual help pagini subiecte cautare
+cuvinte: manual help pagini subiecte cautare f1
 program: 
 
+F1 in orice fereastra deschide ajutorul direct la pagina programului din fata.
 ajutor fara nimic deschide fereastra: subiectele in stanga, pagina in dreapta.
 Scrii ca sa cauti (in titluri, cuvinte si text); Sus / Jos alege subiectul;
 Enter porneste programul despre care e pagina; Esc sterge cautarea sau inchide.
