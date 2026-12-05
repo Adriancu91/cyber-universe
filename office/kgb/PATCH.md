@@ -4,6 +4,7 @@
   - `crates/kgb-store/` (cu testele și `src/bin/`);
   - `crates/kgb-core/` (cu testele și `tests/data/`);
   - `modules/kgb-calc/`, `modules/kgb-contracts/`, `modules/kgb-notes/` (#86), cu testele și `manifest.json`;
+  - `modules/kgb-write/` (#87), cu testele și `manifest.json`;
   - `LICENSES.md`.
 - **K.G.B. nu se modifică.** La o versiune nouă: se copiază din nou dosarele de mai sus, apoi se refac schimbările de jos. Fiecare e marcată în cod cu `Cyber Universe OS (office/kgb/PATCH.md)`.
 
@@ -82,6 +83,13 @@ Pe Windows / Linux nu se schimbă nimic. În OS, `std` e `cyber_std`, cu acelea�
   - `base64` e fără funcțiile implicite;
   - rândul de comentariu despre ora de vară stă acum deasupra lui `[target."cfg(windows)".dependencies]`.
 - **Altceva nu s-a schimbat.** Ora locală a mementourilor folosește pe OS ramura `cfg(not(windows))` a lui Adrian, la fel ca pe Linux.
+
+## Modulul `kgb-write` (#87)
+- **`src/lib.rs`:** blocul `cyber_std` ca `std` pe OS, înaintea primului `use`.
+- **`Cargo.toml`:**
+  - `base64` fără funcțiile implicite, cu `alloc`; înapoi cu `std` pe Windows / Linux;
+  - `zip` mutat în secțiunile pe ținte. Pe Windows / Linux rămâne exact ca în K.G.B. (`deflate`). Pe OS: `deflate-flate2` + `flate2` cu `rust_backend`, adică compresie în Rust curat (`office/vendor/`, P6-TUF-87).
+- **Codul nu e schimbat.** Arhivele scrise pe OS sunt zip standard, comprimate deflate, și se deschid la fel pe Windows.
 
 ## Fără schimbări în cod, acoperite de `cyber_std`
 - `Uuid::now_v7()`: `uuid` îl dă doar cu `std`. `cyber_std` îl dă ca funcție a unei trăsături din preludiu, cu ceasul OS-ului. Ordinea e păstrată în aceeași milisecundă.

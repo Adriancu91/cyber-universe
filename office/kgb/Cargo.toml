@@ -3,7 +3,7 @@
 # the copied crates need, so their own Cargo.toml stays as in K.G.B. apart from the lines in PATCH.md.
 [workspace]
 resolver = "3"
-members = ["kgb-store", "kgb-core", "modules/kgb-calc", "modules/kgb-contracts", "modules/kgb-notes"]
+members = ["kgb-store", "kgb-core", "modules/kgb-calc", "modules/kgb-contracts", "modules/kgb-notes", "modules/kgb-write"]
 
 [workspace.package]
 version = "0.1.0"

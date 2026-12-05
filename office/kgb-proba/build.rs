@@ -31,7 +31,7 @@ fn main() {
 
     let out = std::env::var("OUT_DIR").unwrap();
     let (mut mods, mut table) = (String::new(), String::from("pub const TESTS: &[(&str, fn())] = &[\n"));
-    for krate in ["kgb-store", "kgb-core", "kgb-calc", "kgb-contracts", "kgb-notes"] {
+    for krate in ["kgb-store", "kgb-core", "kgb-calc", "kgb-contracts", "kgb-notes", "kgb-write"] {
         let short = krate.trim_start_matches("kgb-");
         let at = if matches!(krate, "kgb-store" | "kgb-core") { krate.to_string() } else { format!("modules/{krate}") };
         let tests = format!("{dir}/../kgb/{at}/tests");

@@ -151,3 +151,19 @@ impl From<OsString> for String {
         s.inner
     }
 }
+
+impl<'a, 'b> PartialEq<&'b OsStr> for alloc::borrow::Cow<'a, OsStr> {
+    fn eq(&self, other: &&'b OsStr) -> bool {
+        **self == **other
+    }
+}
+impl<'a> From<&'a OsStr> for alloc::borrow::Cow<'a, OsStr> {
+    fn from(s: &'a OsStr) -> alloc::borrow::Cow<'a, OsStr> {
+        alloc::borrow::Cow::Borrowed(s)
+    }
+}
+impl<'a> From<OsString> for alloc::borrow::Cow<'a, OsStr> {
+    fn from(s: OsString) -> alloc::borrow::Cow<'a, OsStr> {
+        alloc::borrow::Cow::Owned(s)
+    }
+}

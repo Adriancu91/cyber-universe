@@ -29,6 +29,9 @@ pub enum ErrorKind {
     OutOfMemory,
     ConnectionRefused,
     ConnectionReset,
+    BrokenPipe,
+    FileTooLarge,
+    CrossesDevices,
     Other,
 }
 
@@ -54,6 +57,9 @@ impl ErrorKind {
             ErrorKind::OutOfMemory => "out of memory",
             ErrorKind::ConnectionRefused => "connection refused",
             ErrorKind::ConnectionReset => "connection reset",
+            ErrorKind::BrokenPipe => "broken pipe",
+            ErrorKind::FileTooLarge => "file too large",
+            ErrorKind::CrossesDevices => "cross-device link or rename",
             ErrorKind::Other => "other error",
         }
     }
@@ -349,9 +355,27 @@ impl Write for Vec<u8> {
     }
 }
 
+#[derive(Debug)]
 pub struct Take<R> {
     inner: R,
     limit: u64,
+}
+impl<R> Take<R> {
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+    pub fn set_limit(&mut self, limit: u64) {
+        self.limit = limit;
+    }
+    pub fn get_ref(&self) -> &R {
+        &self.inner
+    }
+    pub fn get_mut(&mut self) -> &mut R {
+        &mut self.inner
+    }
+    pub fn into_inner(self) -> R {
+        self.inner
+    }
 }
 impl<R: Read> Read for Take<R> {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
@@ -690,6 +714,21 @@ impl BufRead for &[u8] {
 }
 
 /// Writes are dropped (`std::io::sink`).
+/// A reader that gives the same byte forever (`std::io::repeat`).
+#[derive(Debug, Clone, Copy)]
+pub struct Repeat {
+    byte: u8,
+}
+pub fn repeat(byte: u8) -> Repeat {
+    Repeat { byte }
+}
+impl Read for Repeat {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        buf.fill(self.byte);
+        Ok(buf.len())
+    }
+}
+
 pub struct Sink;
 pub fn sink() -> Sink {
     Sink

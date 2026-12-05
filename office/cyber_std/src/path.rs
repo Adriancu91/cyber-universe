@@ -17,15 +17,29 @@ pub struct Path {
 /// One part of a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Component<'a> {
+    /// Never produced: Cyber Universe paths have no drive letters. Kept so code written for Windows compiles.
+    Prefix(PrefixComponent<'a>),
     RootDir,
     CurDir,
     ParentDir,
     Normal(&'a OsStr),
 }
 
+/// A Windows drive prefix (`C:`); see `Component::Prefix`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PrefixComponent<'a> {
+    raw: &'a OsStr,
+}
+impl<'a> PrefixComponent<'a> {
+    pub fn as_os_str(&self) -> &'a OsStr {
+        self.raw
+    }
+}
+
 impl<'a> Component<'a> {
     pub fn as_os_str(self) -> &'a OsStr {
         match self {
+            Component::Prefix(p) => p.as_os_str(),
             Component::RootDir => OsStr::from_str("/"),
             Component::CurDir => OsStr::from_str("."),
             Component::ParentDir => OsStr::from_str(".."),
@@ -209,6 +223,18 @@ impl Path {
     }
     pub fn metadata(&self) -> crate::io::Result<crate::fs::Metadata> {
         crate::fs::metadata(self)
+    }
+    pub fn symlink_metadata(&self) -> crate::io::Result<crate::fs::Metadata> {
+        crate::fs::symlink_metadata(self)
+    }
+    pub fn canonicalize(&self) -> crate::io::Result<PathBuf> {
+        crate::fs::canonicalize(self)
+    }
+    pub fn read_link(&self) -> crate::io::Result<PathBuf> {
+        crate::fs::read_link(self)
+    }
+    pub fn is_symlink(&self) -> bool {
+        false
     }
     pub fn read_dir(&self) -> crate::io::Result<crate::fs::ReadDir> {
         crate::fs::read_dir(self)
@@ -443,7 +469,7 @@ pub fn absolute<P: AsRef<Path>>(p: P) -> crate::io::Result<PathBuf> {
     let mut out = PathBuf::from("/");
     for c in p.components() {
         match c {
-            Component::RootDir | Component::CurDir => {}
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
             Component::ParentDir => {
                 out.pop();
             }

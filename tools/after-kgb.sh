@@ -18,4 +18,14 @@ mtype -i "$IMG@@1M" ::/kgb/MANIFEST > "$TMP/MANIFEST" || fail "depozitul /kgb nu
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["format"] == 2 and m["segments"], m' "$TMP/MANIFEST" \
     || fail "MANIFEST nu e JSON-ul K.G.B. așteptat"
 mdir -b -i "$IMG@@1M" ::/kgb/journal | grep -q "\.kjl" || fail "jurnalul depozitului lipsește"
-echo "[after-kgb] fsck.fat curat, depozitul K.G.B. de pe disc se citește din Linux (MANIFEST format 2)"
+# P6-TUF-87: the .docx written in the OS (zip + deflate) opens from Linux: every CRC right, the parts deflated, the text there.
+mcopy -n -i "$IMG@@1M" ::/kgb-scris.docx "$TMP/scris.docx" || fail "documentul /kgb-scris.docx lipsește"
+python3 -I -c '
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+assert z.testzip() is None, "CRC gresit"
+assert all(i.compress_type == zipfile.ZIP_DEFLATED for i in z.infolist()), "parti necomprimate"
+x = z.read("word/document.xml").decode("utf-8")
+assert x.count("Contract de închiriere — Ștefan și Țuțu, 1 234,50 lei") == 40, "textul lipseste"
+' "$TMP/scris.docx" || fail "documentul .docx scris în OS nu se deschide corect din Linux"
+echo "[after-kgb] fsck.fat curat, depozitul K.G.B. de pe disc se citește din Linux (MANIFEST format 2), .docx-ul scris în OS trece verificarea zip din Linux"

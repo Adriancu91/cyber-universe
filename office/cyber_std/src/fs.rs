@@ -164,6 +164,10 @@ impl core::fmt::Debug for File {
 }
 
 impl File {
+    /// FAT32 keeps no permission bits (see `set_permissions`).
+    pub fn set_permissions(&self, _perm: Permissions) -> io::Result<()> {
+        Ok(())
+    }
     pub fn open<P: AsRef<Path>>(p: P) -> io::Result<File> {
         OpenOptions::new().read(true).open(p)
     }
@@ -544,6 +548,16 @@ pub fn read_dir<P: AsRef<Path>>(p: P) -> io::Result<ReadDir> {
         entries.push(DirEntry { dir_path: p.to_path_buf(), name: String::from(name), dir });
     }
     Ok(ReadDir { entries: entries.into_iter() })
+}
+
+/// FAT32 has no links: every path is "not a link".
+pub fn read_link<P: AsRef<Path>>(p: P) -> io::Result<PathBuf> {
+    metadata(p)?;
+    Err(io::Error::new(ErrorKind::InvalidInput, "not a symbolic link"))
+}
+/// FAT32 keeps no permission bits; the OS's own rights (P6-TUF) decide, so this only checks that the path exists.
+pub fn set_permissions<P: AsRef<Path>>(p: P, _perm: Permissions) -> io::Result<()> {
+    metadata(p).map(|_| ())
 }
 
 pub fn canonicalize<P: AsRef<Path>>(p: P) -> io::Result<PathBuf> {

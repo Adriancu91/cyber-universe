@@ -13,10 +13,17 @@ kgb-core = { path = "../kgb/kgb-core" }
 kgb-calc = { path = "../kgb/modules/kgb-calc" }
 kgb-contracts = { path = "../kgb/modules/kgb-contracts" }
 kgb-notes = { path = "../kgb/modules/kgb-notes" }
+kgb-write = { path = "../kgb/modules/kgb-write" }
+zip = { version = "9.4.1", default-features = false, features = ["deflate-flate2"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "raw_value"] }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 blake3 = { version = "1.8.7", default-features = false, features = ["pure"] }
 uuid = { version = "1.29.0", default-features = false, features = ["v4", "v5", "v7", "serde"] }
+
+# P6-TUF-87: the crates adapted for the OS (office/vendor/, each with its LICENSE and PATCH.md).
+[patch.crates-io]
+zip = { path = "../vendor/zip" }
+flate2 = { path = "../vendor/flate2" }
 
 [profile.dev]
 panic = "abort"

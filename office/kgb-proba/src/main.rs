@@ -61,7 +61,21 @@ pub mod tempfile {
     }
 }
 
+/// The program's own stack is 64 KiB (kernel/src/proc); deflate (zip, P6-TUF-87) needs more, so everything runs on
+/// a thread with a desktop-sized stack, as a program on Windows / Linux would have.
+const STACK: usize = 8 * 1024 * 1024;
+
 fn main() -> i64 {
+    match std::thread::Builder::new().stack_size(STACK).spawn(run) {
+        Ok(h) => h.join().unwrap_or(1),
+        Err(e) => {
+            println!("kgb-proba: nu pot porni firul de lucru: {}", e);
+            1
+        }
+    }
+}
+
+fn run() -> i64 {
     let mut args = cyber_user::args().skip(1);
     let root = args.next().unwrap_or("/disk/kgb-teste");
     match root {
@@ -119,7 +133,45 @@ fn keep(dir: &str) -> i64 {
     println!("kgb-proba: depozit pastrat in {} (50 notite, compactat {:?})", dir, r);
     drop(s);
     cyber_user::sync(dir);
+    write_docx()
+}
+
+/// P6-TUF-87: a .docx written in the OS (zip + deflate through office/vendor), checked by kgb-write's own
+/// `check_doc`, left on the disk for `unzip -t` from Linux (tools/after-kgb.sh).
+const DOCX: &str = "/disk/kgb-scris.docx";
+const DOCX_TEXT: &str = "Contract de închiriere — Ștefan și Țuțu, 1 234,50 lei";
+
+fn write_docx() -> i64 {
+    use std::io::Write as _;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    z.start_file("[Content_Types].xml", o).unwrap();
+    z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#).unwrap();
+    z.start_file("word/document.xml", o).unwrap();
+    let mut body = String::new();
+    for _ in 0..40 {
+        body.push_str(&format!("<w:p><w:r><w:t>{DOCX_TEXT}</w:t></w:r></w:p>"));
+    }
+    write!(z, r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#).unwrap();
+    let data = z.finish().unwrap().into_inner();
+    if let Err(e) = kgb_write::check_doc("proba.docx", &data) {
+        println!("kgb-proba: kgb-write refuza documentul scris: {}", e);
+        return 1;
+    }
+    std::fs::write(DOCX, &data).expect("kgb-proba: scrierea .docx");
+    cyber_user::sync("/disk");
+    println!("kgb-proba: document .docx scris in {} ({} octeti, comprimat)", DOCX, data.len());
     0
+}
+
+/// Reads the .docx back from the disk (another program): the archive opens, the text is there, kgb-write accepts it.
+fn check_docx() -> bool {
+    use std::io::Read as _;
+    let data = std::fs::read(DOCX).expect("kgb-proba: citirea .docx");
+    let mut a = zip::ZipArchive::new(std::io::Cursor::new(&data[..])).expect("kgb-proba: arhiva .docx");
+    let mut xml = String::new();
+    a.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+    xml.matches(DOCX_TEXT).count() == 40 && kgb_write::check_doc("proba.docx", &data).is_ok()
 }
 
 /// Reads the store `keep` wrote (another program, so everything comes from the disk): every note, the index, the deleted one, a query.
@@ -133,5 +185,10 @@ fn check_kept(dir: &str) -> i64 {
     assert_eq!(s.query("notite", &q).unwrap().total, 10);
     assert!(s.recovery_report().torn_tail.is_none());
     println!("kgb-proba: depozitul recitit de alt program: 49 notite, indexul, cea stearsa, interogarea");
+    if !check_docx() {
+        println!("kgb-proba: documentul .docx recitit e GRESIT");
+        return 1;
+    }
+    println!("kgb-proba: documentul .docx recitit de alt program");
     0
 }
