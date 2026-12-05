@@ -41,6 +41,10 @@ const MAX_FILE: usize = 1024 * 1024;
 const MAX_ANSWER: usize = 4 * 1024 * 1024;
 
 fn main() -> i64 {
+    if cyber_user::acasa::guest() {
+        println!("gh-trimite: mod musafir: nimic nu se trimite");
+        return 1;
+    }
     let mut args: Vec<&str> = cyber_user::args().skip(1).collect();
     // F8 (P6-61 step 4): `--ramura os/<nume>` = the commit goes on that branch (made from main when missing), never main.
     let mut branch = None;

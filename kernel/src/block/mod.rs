@@ -269,6 +269,23 @@ pub fn read_speed(index: usize, max_bytes: u64, max_ms: u64) -> Option<(u64, u64
     Some((bytes, ms()))
 }
 
+/// P6-TUF-81 (test): tries to change sector 2047 (the gap before the first partition) of every disk straight through
+/// its driver, around the file system. Returns (disks tried, writes refused).
+#[cfg(feature = "test-musafir")]
+pub fn try_raw_writes() -> (usize, usize) {
+    let devs: Vec<Arc<dyn BlockDevice>> = DISKS.lock().iter().map(|d| d.dev.clone()).collect();
+    let mut refused = 0;
+    for dev in &devs {
+        let mut buf = alloc::vec![0u8; SECTOR];
+        let _ = dev.read(2047, &mut buf);
+        buf.iter_mut().for_each(|b| *b ^= 0x5a);
+        if dev.write(2047, &buf) == Err(BlockError::ReadOnly) {
+            refused += 1;
+        }
+    }
+    (devs.len(), refused)
+}
+
 /// P6-TUF-29 (tests): a checksum of the first `sectors` sectors of disk `index` (0 when there is no such disk).
 #[cfg(feature = "test-discuri")]
 pub fn checksum(index: usize, sectors: u64) -> u64 {

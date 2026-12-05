@@ -20,7 +20,7 @@ nici pe discul calculatorului, nici pe stick. Tot ce se face în modul musafir d
 1. **Funcția `acasa()`**, în nucleu și în `user/src`, dă rădăcina datelor după această regulă:
    - `/usb`, dacă există un stick în care se poate scrie;
    - altfel `/disk`, dacă discul are `cyber.rw`;
-   - altfel `/tmp` (memorie), cu un avertisment pe ecran: „nimic nu se păstrează după oprire”.
+   - altfel memoria (`/acasa`), cu un avertisment: „nimic nu se păstrează după oprire”. Alegerea e scrisă în `/etc/acasa.txt` (citit de programe prin `user/src/acasa.rs`).
 
    Alegerea se face o dată, la pornire, și poate fi văzută cu `acasa` în terminal.
 2. **Ordinea se poate schimba** cu setarea `acasa = "stick" | "disc" | "auto"`.
@@ -54,12 +54,12 @@ nici pe discul calculatorului, nici pe stick. Tot ce se face în modul musafir d
     - sau comanda `musafir` dată înainte de autentificare.
 
     Modul nu se poate opri fără o repornire.
-11. **Nucleul blochează orice scriere în afara `/tmp`:**
+11. **Nucleul blochează orice scriere pe un disc montat** (în memorie, `/`, `/tmp`, `/acasa`, merge):
     - `fs::write`, `create`, `remove`, `rename` și `flush` dau `FsError::ReadOnly`;
     - `/usb` și `/disk` se montează doar pentru citire;
     - pe FAT nu se scrie nici bitul de „disc murdar”.
 
-    Programele lucrează doar în `/tmp`: `acasa()` dă `/tmp/acasa`, cu dosarele goale.
+    Programele lucrează doar în memorie: `acasa()` dă `/acasa`, cu dosarele goale.
 12. **Ce mai e oprit:**
     - trimiterea în hub (`gh-trimite`);
     - rapoartele automate;
@@ -71,13 +71,22 @@ nici pe discul calculatorului, nici pe stick. Tot ce se face în modul musafir d
     Seiful nu se deschide.
 13. **Pe ecran:** o bandă permanentă „MOD MUSAFIR — nimic nu se salvează”, plus un rând în „Despre”.
 14. **Test:**
-    - un scenariu QEMU pornește în modul musafir și încearcă scrieri pe `/disk` și `/usb` (toate refuzate) și în `/tmp` (merge);
+    - un scenariu QEMU pornește în modul musafir și încearcă scrieri pe `/disk` și `/usb` (toate refuzate, și prin fișiere, și direct prin driver) și în `/acasa` (merge);
     - apoi oprește mașina și compară sumele SHA-256 ale imaginilor de disc înainte și după, care trebuie să fie identice;
     - acesta e testul principal: „nu scrie nimic nicăieri”, verificat pe octet.
 
 ### E. Unde văd toate astea
 15. **Setări → Sistem:** „Datele tale stau pe: stick (`/usb`)”, cu spațiul liber, plus butonul „Mută un dosar pe stick” (cere „Sigur?”).
 16. Pagină de ajutor `stick-acasa.txt`; MANUAL.
+
+## Stadiu (5 dec)
+- **Făcut:** pasul 1 (`acasa()` în nucleu și în programe, `/etc/acasa.txt`, comanda `acasa`, setarea `acasa = "disc"`),
+  pașii 10–14 fără intrarea Limine (comanda `musafir`, `cyber.musafir` pe linia de comandă, bariera în `fs` și în
+  driverele NVMe / SATA / USB, seiful refuzat, `gh-trimite` și trimiterea rapoartelor oprite, pornirea fără ce scrie),
+  testul `musafir` (sumele SHA-256 ale discului și stick-ului identice înainte și după), pagina `stick-acasa.txt`.
+- **Rămâne:** intrarea „musafir” în meniul Limine (🟡: meniul are `timeout: 0`; o intrare a doua cere un meniu vizibil —
+  întrebare pentru centru), banda permanentă pe ecran (13), etapele B (programele pe `acasa()`), C (Kronos pe stick),
+  E (Setări → Sistem) și răspunsurile la întrebări.
 
 ## Fișiere
 - Nou:
@@ -100,7 +109,7 @@ nici pe discul calculatorului, nici pe stick. Tot ce se face în modul musafir d
   - notițele și agenda salvează pe stick;
   - `acasa muta documente` copiază, iar lista neagră e respectată.
 - `acasa-disc`: setarea `acasa = "disc"` cu `cyber.rw` dă `/disk`.
-- `acasa-fara`: fără stick și fără `cyber.rw` dă `/tmp`, cu avertisment.
+- `acasa-fara`: fără stick și fără `cyber.rw` dă `/acasa` (memorie), cu avertisment.
 - `musafir`: scrierile refuzate, iar imaginile de disc au aceleași sume înainte și după (pasul 14).
 - `kronos-stick`: un model mic, copiat pe stick în bucăți de test (de câțiva MiB), se încarcă și răspunde la fel.
 - Trec și testele vechi: `copii`, `raport`, `test-pc`, `setari-mutare`, `profil`.

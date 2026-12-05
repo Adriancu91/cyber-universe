@@ -395,6 +395,9 @@ impl BlockDevice for UsbDisk {
     }
 
     fn write(&self, lba: u64, buf: &[u8]) -> Result<(), BlockError> {
+        if crate::acasa::guest() {
+            return Err(BlockError::ReadOnly); // P6-TUF-81: the guest mode writes nowhere
+        }
         if buf.len() % SECTOR != 0 {
             return Err(BlockError::BadBuffer);
         }

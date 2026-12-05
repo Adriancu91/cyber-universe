@@ -88,7 +88,13 @@ pub fn collect_files() {
             _ => "disc (hard disk, SSD sau stick USB)",
         };
         crate::info!("boot: pornit de pe {}", name);
+        // P6-TUF-81: `cyber.musafir` on the kernel command line = the guest mode, before any disk is mounted.
+        if crate::acasa::asked_at_boot(r.file().string().to_str().unwrap_or("")) {
+            crate::acasa::enter_guest("cyber.musafir la pornire");
+        }
     }
+    #[cfg(feature = "test-musafir")]
+    crate::acasa::enter_guest("testul musafir");
     let Some(response) = MODULES.get_response() else {
         crate::info!("boot: niciun fisier incarcat de Limine");
         return;

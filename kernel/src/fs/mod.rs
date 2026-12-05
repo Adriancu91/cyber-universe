@@ -277,7 +277,11 @@ fn part_rows(dev: &dyn crate::block::BlockDevice, entries: &[part::Entry], rw_at
 const FIRMWARE_DIR: [&str; 4] = ["firmware", "nvidia", "ga102", "gsp"];
 
 fn mount_fat(fat: fat32::Fat32, p: part::Found, at: &str) -> bool {
-    let rw = if fat.writable() { " (scriere permisa)" } else { "" };
+    let rw = match (fat.writable(), crate::acasa::guest()) {
+        (true, false) => " (scriere permisa)",
+        (true, true) => " (are cyber.rw, dar modul musafir nu scrie)",
+        _ => "",
+    };
     let ok = create_dirs(at).is_ok() && vfs::mount(at, Box::new(fat)).is_ok();
     if ok {
         crate::info!("fs: FAT32 ({}, {} MiB) montat la {}{}", p.table, p.sectors * 512 / (1024 * 1024), at, rw);
@@ -286,7 +290,7 @@ fn mount_fat(fat: fat32::Fat32, p: part::Found, at: &str) -> bool {
 }
 
 /// Creates `path` and every missing directory above it.
-fn create_dirs(path: &str) -> Result<(), FsError> {
+pub fn create_dirs(path: &str) -> Result<(), FsError> {
     let mut current = String::new();
     for c in vfs::components(path)? {
         current.push('/');
@@ -329,10 +333,12 @@ pub fn read_all(path: &str) -> Result<Vec<u8>, FsError> {
 }
 
 pub fn write(path: &str, offset: u64, data: &[u8]) -> Result<usize, FsError> {
+    crate::acasa::check(path)?;
     vfs::with_fs(path, |fs, p| fs.write(p, offset, data))
 }
 
 pub fn create(path: &str, kind: Kind) -> Result<(), FsError> {
+    crate::acasa::check(path)?;
     vfs::with_fs(path, |fs, p| fs.create(p, kind))
 }
 
@@ -343,11 +349,14 @@ pub fn list(path: &str) -> Result<Vec<(String, Kind)>, FsError> {
 
 #[allow(dead_code)] // used by the self-tests now, by the shell (P2-09)
 pub fn remove(path: &str) -> Result<(), FsError> {
+    crate::acasa::check(path)?;
     vfs::with_fs(path, |fs, p| fs.remove(p))
 }
 
 /// Renames a file (both paths on the same file system; used by /bin/actualizeaza, P6-08).
 pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
+    crate::acasa::check(from)?;
+    crate::acasa::check(to)?;
     vfs::with_fs2(from, to, |fs, a, b| fs.rename(a, b))
 }
 

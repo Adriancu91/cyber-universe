@@ -929,6 +929,7 @@ fn seif(op: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> i64 {
         Error::AlreadyExists => E_EXISTS,
         Error::Closed => E_SEIF_CLOSED,
         Error::TooBig => E_NO_MEMORY,
+        Error::Guest => E_DENIED,
         Error::Fs(e) => fs_error(e),
     };
     let r = match op {
