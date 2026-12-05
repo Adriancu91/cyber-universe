@@ -58,6 +58,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Taste si obiceiuri](#taste)
 - [Tema si marimea textului](#aspect)
 - [Terminalul](#terminal)
+- [Testeaza calculatorul (test-pc)](#test-pc)
 
 <a id="actualizari"></a>
 ## Actualizarile OS-ului
@@ -881,3 +882,20 @@ Un program pornit din terminal scrie acolo: run <program> [argumente].
 exit inchide tab-ul; fereastra se inchide cu ultimul tab.  
 
 ![Terminalul](../boot/initrd/ajutor/capturi/terminal.png)
+
+<a id="test-pc"></a>
+## Testeaza calculatorul (test-pc)
+
+Porneste: `test-pc`  
+Cuvinte de cautare: test verificare calculator pc hardware memorie disc sanatate temperatura diagnostic raport
+
+Pornesti orice calculator de pe stick si, in mai putin de 2 minute, afli cum sta:  
+procesorul, memoria (testata), fiecare disc (sanatatea lui si cat de repede citeste),  
+dispozitivele si cele fara driver, temperaturile, reteaua si sunetul.  
+Sus scrie verdictul: BUN, sau ATENTIE cu lista problemelor (erori de memorie, disc  
+bolnav sau care nu se citeste, temperaturi de peste 90 C).  
+Nu se scrie nimic pe discurile calculatorului: doar raportul, pe stick, in  
+raport/test-pc-<data>-<nr>.txt. Daca exista retea si tokenul GitHub e pe stick,  
+raportul pleaca si in hub, ca orice raport.  
+Din terminal: test-pc (sau test-pc --fara-hub). Pus in lista automata a stickului  
+(auto/teste.txt), ruleaza singur la pornire.  

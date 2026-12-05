@@ -252,6 +252,23 @@ fn clean(s: &str) -> String {
     s.chars().map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
 }
 
+/// P6-TUF-80 (`test-pc`): reads the start of disk `index` (1 MiB at a time) for at most `max_ms` or `max_bytes`;
+/// (bytes read, ms). None: no such disk or a read error. Read only.
+pub fn read_speed(index: usize, max_bytes: u64, max_ms: u64) -> Option<(u64, u64)> {
+    let dev = DISKS.lock().get(index).map(|d| d.dev.clone())?;
+    let chunk = (1 << 20) / SECTOR as u64;
+    let mut buf = alloc::vec![0u8; 1 << 20];
+    let t0 = crate::time::uptime_ms().unwrap_or(0);
+    let (mut lba, mut bytes) = (0u64, 0u64);
+    let ms = || crate::time::uptime_ms().unwrap_or(0) - t0;
+    while lba + chunk <= dev.sectors() && bytes < max_bytes && ms() < max_ms {
+        dev.read(lba, &mut buf).ok()?;
+        lba += chunk;
+        bytes += 1 << 20;
+    }
+    Some((bytes, ms()))
+}
+
 /// P6-TUF-29 (tests): a checksum of the first `sectors` sectors of disk `index` (0 when there is no such disk).
 #[cfg(feature = "test-discuri")]
 pub fn checksum(index: usize, sectors: u64) -> u64 {

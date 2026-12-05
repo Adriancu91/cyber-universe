@@ -290,6 +290,9 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         // P6-TUF-69 (coada #68): starts and closes the tools, reads the hardware; writes only with `--capturi` (stick).
         ["test-unelte"] | ["test-unelte", "--capturi"] => Ok(()),
         ["test-unelte", ..] => Err("test-unelte primeste doar `--capturi`"),
+        // P6-TUF-80 (coada #79): the computer's check-up; reads only, the report on the stick.
+        ["test-pc"] | ["test-pc", "--fara-hub"] => Ok(()),
+        ["test-pc", ..] => Err("test-pc primeste doar `--fara-hub`"),
         ["telefon"] => Ok(()), // P6-144 (C-158 point 9): the state + the screen sent to the hub (reads only)
         // P6-202/203 (C-166): the on-board agent: API questions with read-only tools, under the daily cap of agent.setari.
         // P6-204: `agent veghe` never ends by itself: in the list only with a number of tours (>= 1), so the list goes on.

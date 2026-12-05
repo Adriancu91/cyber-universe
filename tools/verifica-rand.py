@@ -12,6 +12,7 @@ shape so that the copy fails, the tool stops with an error (CI shows it) instead
 Use:
   tools/verifica-rand.py "test-placa --tablou-viteza --mm-tc ..."   one or more rows
   tools/verifica-rand.py "test-unelte"                              P6-TUF-69: also checked (the automatic list's allow-list)
+  tools/verifica-rand.py "test-pc"                                  P6-TUF-80: the check-up of the computer (read only)
   tools/verifica-rand.py --din docs/STATE.md                        every `test-placa ...` row between backticks
   tools/verifica-rand.py --din docs/STATE.md --ultima-sesiune        only the newest session entry of STATE.md
 Exit code: 0 = every row accepted, 1 = at least one row refused, 2 = the tool itself could not run.
@@ -28,7 +29,7 @@ GOLDEN = os.path.join(ROOT, "kernel/src/drivers/gpu_golden.rs")
 AUTO = os.path.join(ROOT, "kernel/src/shell/auto.rs")
 # P6-TUF-69 (centre, 5 Dec 19:52): rows other than `test-placa` that the tool checks too, with the allow-list of the
 # automatic mode (`auto.rs::allowed`, copied the same way).
-OTHER_ROWS = ("test-unelte",)
+OTHER_ROWS = ("test-unelte", "test-pc")
 
 
 def die(msg):
