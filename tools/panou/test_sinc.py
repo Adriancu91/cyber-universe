@@ -271,5 +271,56 @@ class Http(unittest.TestCase):
             self.assertIn("conflicte", json.loads(r.read())["sinc"])
 
 
+class Stress(unittest.TestCase):
+    """P6-TUF-42 (coada #40): odd names, empty files, a file of many pieces, hundreds of files."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.root = os.path.join(self.tmp, "CyberSync")
+        self.s = sinc.Sync(sinc.TEST_KEY, self.root, os.path.join(self.tmp, "stare"), max_file=8 << 20)
+
+    def test_odd_names_both_ways(self):
+        names = ["nume cu spatii.txt", "diacritice-ăîșțâ ĂÎȘȚÂ.txt", "n" * 200 + ".txt", ".incepe-cu-punct",
+                 "emoji-🙂.txt", "  spatii la capete  .txt", "dosar adanc/" * 8 + "jos.txt", "gol.txt"]
+        os_ = FakeOs(self.s, {n: (b"" if n == "gol.txt" else n.encode()) for n in names})
+        p = os_.round()
+        self.assertEqual(sorted(p["trimite"]), sorted(names))
+        for n in names:
+            with open(os.path.join(self.root, *n.split("/")), "rb") as f:
+                self.assertEqual(f.read(), b"" if n == "gol.txt" else n.encode())
+        tuf_name = "de pe TUF — ăîș 🙂.txt"
+        with open(os.path.join(self.root, tuf_name), "wb") as f:
+            f.write(b"x")
+        p = os_.round()
+        self.assertEqual([x[0] for x in p["ia"]], [tuf_name])
+        self.assertEqual(os_.files[tuf_name], b"x")
+
+    def test_big_file_many_pieces(self):
+        big = os.urandom(5 * 1024 * 1024 + 123)  # 21 pieces, the last one short
+        os_ = FakeOs(self.s, {"mare.bin": big})
+        os_.round()
+        with open(os.path.join(self.root, "mare.bin"), "rb") as f:
+            self.assertEqual(f.read(), big)
+        with open(os.path.join(self.root, "mare.bin"), "wb") as f:
+            f.write(big[::-1])
+        os_.round()
+        self.assertEqual(os_.files["mare.bin"], big[::-1])
+
+    def test_hundreds_of_files(self):
+        files = {f"d{i % 7}/f{i:04d}.txt": str(i).encode() for i in range(600)}
+        os_ = FakeOs(self.s, files)
+        p = os_.round()
+        self.assertEqual(len(p["trimite"]), 600)
+        p = os_.round()
+        self.assertEqual((p["trimite"], p["ia"]), ([], []))
+
+    def test_too_many_files_refused(self):
+        os_ = FakeOs(self.s, {f"f{i}": b"" for i in range(sinc.MAX_FILES + 1)})
+        listing = [[p, 0, sha(b"")] for p in os_.files]
+        code, why, _ = os_.call("lista", {"fisiere": listing, "ocupat": None})
+        self.assertEqual(code, 400)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
