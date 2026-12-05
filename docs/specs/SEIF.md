@@ -22,6 +22,9 @@ Un singur fișier criptat pe stick (`/usb/seif.cus`) sau pe disc (`/disk/seif.cu
   - lungimea valorii (u32);
   - valoarea.
 - Orice octet schimbat e prins de Poly1305: seiful nu se deschide și nu se citește nimic.
+- **Scrierea:** întâi `seif.cus.nou`, citit înapoi și verificat, apoi vechiul șters și noul redenumit. Dacă scrierea se oprește
+  între ultimii doi pași, la următoarea căutare `seif.cus.nou` (deja verificat) e pus la loc ca `seif.cus` (P6-356).
+- **Memoria Argon2** (64 MiB la seiful nou) e suprascrisă cu zero imediat după calculul cheii, nu doar eliberată (P6-356).
 
 ## Cine ce vede
 - **Cheia și valorile** stau doar în memoria nucleului (`kernel/src/seif.rs`). La închidere sunt șterse, suprascrise cu zero.

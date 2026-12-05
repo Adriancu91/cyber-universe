@@ -107,8 +107,21 @@ impl Error {
     }
 }
 
+/// Where the vault is. `save` writes `<place>.nou`, checks it, removes the old file, then renames: a stop between the
+/// last two steps leaves only `<place>.nou`, which was already checked, so it is put back in its place here instead of
+/// the vault looking lost (a `.nou` next to an existing vault is an unfinished write and is ignored, `save` removes it).
 fn find() -> Option<&'static str> {
-    PLACES.iter().copied().find(|p| fs::kind(p) == Ok(Kind::File))
+    for p in PLACES {
+        if fs::kind(p) == Ok(Kind::File) {
+            return Some(p);
+        }
+        let new = alloc::format!("{}.nou", p);
+        if fs::kind(&new) == Ok(Kind::File) && fs::rename(&new, p).is_ok() {
+            crate::warn!("seif: {} pus la loc din {} (scrierea de dinainte se oprise la redenumire)", p, new);
+            return Some(p);
+        }
+    }
+    None
 }
 
 fn derive(password: &[u8], salt: &[u8; 16], params: Params) -> Result<[u8; 32], Error> {
@@ -116,7 +129,18 @@ fn derive(password: &[u8], salt: &[u8; 16], params: Params) -> Result<[u8; 32], 
     memory.try_reserve_exact(argon2::blocks_needed(&params)).map_err(|_| Error::TooBig)?;
     memory.resize(argon2::blocks_needed(&params), [0; 128]);
     let mut key = [0u8; 32];
-    argon2::argon2id(&mut key, password, salt, &[], b"cyber-universe seif v1", params, &mut memory).map_err(|_| Error::Damaged)?;
+    let r = argon2::argon2id(&mut key, password, salt, &[], b"cyber-universe seif v1", params, &mut memory);
+    // The Argon2 memory holds everything needed to recompute the key (its last blocks give it): wiped before it is freed.
+    for b in memory.iter_mut() {
+        for x in b.iter_mut() {
+            // SAFETY: `x` is a valid, aligned, exclusive reference.
+            unsafe { core::ptr::write_volatile(x, 0) };
+        }
+    }
+    if r.is_err() {
+        wipe(&mut key);
+        return Err(Error::Damaged);
+    }
     Ok(key)
 }
 
@@ -341,14 +365,16 @@ pub fn change_password(new: &[u8]) -> Result<(), Error> {
     let mut salt = [0u8; 16];
     crate::random::fill(&mut salt);
     let key = derive(new, &salt, v.params)?;
-    let (old_key, old_salt) = (v.key, v.salt);
+    let (mut old_key, old_salt) = (v.key, v.salt);
     v.key = key;
     v.salt = salt;
     if let Err(e) = save(v) {
         v.key = old_key;
         v.salt = old_salt;
+        wipe(&mut old_key);
         return Err(e);
     }
+    wipe(&mut old_key);
     crate::info!("seif: parola schimbata");
     Ok(())
 }

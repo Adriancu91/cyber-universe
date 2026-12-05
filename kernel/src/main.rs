@@ -3613,6 +3613,15 @@ fn test_vault() {
     assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "parola veche") == 1, "test seif: parola veche merge inca");
     assert!(run(&["deschide", "--parola-din", "/disk/parola-noua.txt"], "parola noua") == 0, "test seif: parola noua nu merge");
     assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul s-a pierdut la schimbarea parolei");
+    // P6-356: a write stopped between removing the old file and renaming the new one leaves only `seif.cus.nou` (already
+    // checked): the next search puts it back, and it opens with the same password.
+    assert!(run(&["inchide"], "inchide inainte de .nou") == 0, "test seif: inchidere inainte de .nou");
+    let saved = fs::read_all("/disk/seif.cus").expect("test seif: seif.cus");
+    fs::rename("/disk/seif.cus", "/disk/seif.cus.nou").expect("test seif: redenumire in .nou");
+    assert!(seif::status() == 1, "test seif: seif.cus.nou ramas singur nu a fost pus la loc");
+    assert!(fs::read_all("/disk/seif.cus").as_deref() == Ok(&saved[..]) && fs::kind("/disk/seif.cus.nou").is_err(), "test seif: .nou pus gresit");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-noua.txt"], "dupa .nou") == 0, "test seif: dupa .nou nu se deschide");
+    serial_println!("test: seif .nou pus la loc OK");
 
     // Step 3: closing by itself. `inchide-dupa 5` saves the setting and sets the kernel's limit; a short limit (test
     // only) closes the unused vault at the next status question, as the desktop asks every 30 s.
