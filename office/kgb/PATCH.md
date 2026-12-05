@@ -3,6 +3,7 @@
 - **Sursa:** `Adriancu91/K.G.B`, commit `90c42f0` (13 nov). Copiate:
   - `crates/kgb-store/` (cu testele și `src/bin/`);
   - `crates/kgb-core/` (cu testele și `tests/data/`);
+  - `modules/kgb-calc/`, `modules/kgb-contracts/`, `modules/kgb-notes/` (#86), cu testele și `manifest.json`;
   - `LICENSES.md`.
 - **K.G.B. nu se modifică.** La o versiune nouă: se copiază din nou dosarele de mai sus, apoi se refac schimbările de jos. Fiecare e marcată în cod cu `Cyber Universe OS (office/kgb/PATCH.md)`.
 
@@ -73,6 +74,14 @@ Pe Windows / Linux nu se schimbă nimic. În OS, `std` e `cyber_std`, cu acelea�
   - `scrub`;
   - `diagnostic_report`;
   - `format_utc`.
+
+## Modulele `kgb-calc`, `kgb-contracts`, `kgb-notes` (#86)
+- **`src/lib.rs`:** după comentariul de început, același bloc ca la `kgb-store` (`cyber_std` ca `std` pe OS).
+- **`Cargo.toml`:** blocul `cyber_std` pe OS / funcțiile `std` pe Windows și Linux, pentru dependențele lor (`serde`, `serde_json`, `uuid`, `blake3`, `base64`).
+- **La `kgb-notes`:**
+  - `base64` e fără funcțiile implicite;
+  - rândul de comentariu despre ora de vară stă acum deasupra lui `[target."cfg(windows)".dependencies]`.
+- **Altceva nu s-a schimbat.** Ora locală a mementourilor folosește pe OS ramura `cfg(not(windows))` a lui Adrian, la fel ca pe Linux.
 
 ## Fără schimbări în cod, acoperite de `cyber_std`
 - `Uuid::now_v7()`: `uuid` îl dă doar cu `std`. `cyber_std` îl dă ca funcție a unei trăsături din preludiu, cu ceasul OS-ului. Ordinea e păstrată în aceeași milisecundă.

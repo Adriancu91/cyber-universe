@@ -1,0 +1,36 @@
+[package]
+name = "kgb-notes"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "K.G.B. module: notes, kept note by note; the Notes window of Cyber Office Studio (7.4l-2b)."
+
+[dependencies]
+kgb-core.workspace = true
+kgb-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+# The notebook of the COS Notes window (7.4l-2b): pictures stored once by hash, attachments as base64.
+blake3.workspace = true
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
+
+# --- Cyber Universe OS (office/kgb/PATCH.md): std from cyber_std on the OS, std features on a desktop.
+[target.'cfg(target_os = "none")'.dependencies]
+cyber_std.workspace = true
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+uuid = { workspace = true, features = ["std"] }
+blake3 = { workspace = true, features = ["std"] }
+base64 = { version = "0.22.1", features = ["std"] }
+# ---
+
+# The reminders (7.4l-2b-rem): local time with this PC's summer time, as the window's clock.
+[target."cfg(windows)".dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Time"] }
+
+[dev-dependencies]
+tempfile.workspace = true

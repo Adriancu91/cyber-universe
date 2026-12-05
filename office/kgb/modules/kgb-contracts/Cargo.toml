@@ -1,0 +1,27 @@
+[package]
+name = "kgb-contracts"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "K.G.B. module: contracts and subscriptions (step 7.9e) - contracts with clients and suppliers, the lines billed every month, quarter or year, what is due to be invoiced, expiries, notice deadlines and automatic renewals."
+
+[dependencies]
+kgb-core.workspace = true
+kgb-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+# --- Cyber Universe OS (office/kgb/PATCH.md): std from cyber_std on the OS, std features on a desktop.
+[target.'cfg(target_os = "none")'.dependencies]
+cyber_std.workspace = true
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+uuid = { workspace = true, features = ["std"] }
+# ---
+
+[dev-dependencies]
+tempfile.workspace = true

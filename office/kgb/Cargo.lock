@@ -333,6 +333,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "kgb-calc"
+version = "0.1.0"
+dependencies = [
+ "cyber_std",
+ "kgb-core",
+ "kgb-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "kgb-contracts"
+version = "0.1.0"
+dependencies = [
+ "cyber_std",
+ "kgb-core",
+ "kgb-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "kgb-core"
 version = "0.1.0"
 dependencies = [
@@ -352,6 +378,22 @@ dependencies = [
  "uuid",
  "windows-sys",
  "zeroize",
+]
+
+[[package]]
+name = "kgb-notes"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "blake3",
+ "cyber_std",
+ "kgb-core",
+ "kgb-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "windows-sys",
 ]
 
 [[package]]

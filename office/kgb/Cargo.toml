@@ -3,7 +3,7 @@
 # the copied crates need, so their own Cargo.toml stays as in K.G.B. apart from the lines in PATCH.md.
 [workspace]
 resolver = "3"
-members = ["kgb-store", "kgb-core"]
+members = ["kgb-store", "kgb-core", "modules/kgb-calc", "modules/kgb-contracts", "modules/kgb-notes"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ license = "LicenseRef-Kronos-Proprietary"
 
 [workspace.dependencies]
 kgb-store = { path = "kgb-store" }
+kgb-core = { path = "kgb-core" }
 blake3 = { version = "1.8.7", default-features = false, features = ["pure"] }
 crc32fast = { version = "1.5.4", default-features = false }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
