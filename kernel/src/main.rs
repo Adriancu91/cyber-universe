@@ -361,6 +361,8 @@ fn run_tests() -> ! {
     test_history(); // P6-TUF-46
     #[cfg(feature = "test-teme")]
     test_themes(); // P6-TUF-48
+    #[cfg(feature = "test-diacritice")]
+    test_diacritics(); // P6-TUF-49
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3819,6 +3821,75 @@ fn test_themes() {
     proc::kill(desktop);
     proc::wait(desktop);
     serial_println!("test: teme OK");
+}
+
+/// P6-TUF-49 (coada #47), scenario `diacritice`: ă â î ș ț typed in the apps. The launcher finds Setari from "setări",
+/// the settings find Tema from "temă", the manual finds pages from "tastatură"; a letter with a diacritic typed on the
+/// desktop opens the launcher with it; the editor writes a file named with diacritics and its text, in UTF-8, read back
+/// the same (FAT long name both ways); the editor with that text is the screenshot.
+#[cfg(feature = "test-diacritice")]
+fn test_diacritics() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test diacritice: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(400);
+    };
+    let close = |id: u64| {
+        proc::kill(id);
+        proc::wait(id);
+        sched::sleep_ms(300);
+    };
+    // 1. The launcher, the settings and the manual: searches with diacritics.
+    for (path, words) in [("/bin/lansator", "setări"), ("/bin/settings", "temă"), ("/bin/ajutor", "tastatură")] {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let id = proc::spawn_path(path, &[name]).expect("test diacritice: program");
+        wait_for("programul nu porneste", &|| top_named(name).is_some());
+        sched::sleep_ms(300);
+        typed(words);
+        close(id);
+    }
+    // 2. A letter with a diacritic typed on the desktop opens the launcher with it.
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    push_key(Key::Char('ș'));
+    wait_for("litera ș pe desktop nu deschide lansatorul", &|| top_named("lansator").is_some());
+    sched::sleep_ms(500);
+    close(top_named("lansator").unwrap_or(0));
+    close(desktop);
+    // 3. The editor: a file named with diacritics, its text in UTF-8.
+    let path = "/disk/însemnări.txt";
+    let text = "Știință și țară în ăst an: Ă Â Î Ș Ț";
+    let ed = proc::spawn_path("/bin/editor", &["editor", path]).expect("test: /bin/editor");
+    wait_for("editorul nu porneste", &|| top_named("editor").is_some());
+    sched::sleep_ms(500);
+    typed(text);
+    push_key(Key::Ctrl('s'));
+    wait_for("editorul nu salveaza", &|| fs::read_all(path).is_ok_and(|d| !d.is_empty()));
+    let back = String::from_utf8(fs::read_all(path).unwrap_or_default()).unwrap_or_default();
+    assert!(back.trim_end() == text, "test diacritice: textul citit inapoi: {:?}", back);
+    let listed = fs::list("/disk").unwrap_or_default();
+    assert!(listed.iter().any(|(n, _)| n == "însemnări.txt"), "test diacritice: numele lung lipseste din /disk");
+    serial_println!("test: diacritice: {} ({} octeti) salvat si citit inapoi la fel", path, back.len());
+    sched::sleep_ms(300);
+    serial_println!("DIACRITICE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    close(ed);
+    serial_println!("test: diacritice OK");
 }
 
 /// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older

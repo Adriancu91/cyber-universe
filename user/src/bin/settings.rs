@@ -221,15 +221,15 @@ fn inside(b: (usize, usize, usize, usize), top: usize, x: usize, y: usize) -> bo
 
 /// How well `word` (lower case) matches the entry; 0 = not at all.
 fn score(e: &Entry, word: &str) -> u32 {
-    let label = e.label.to_lowercase();
-    let panel = PANELS[e.panel].to_lowercase();
+    let label = e.label.chars().map(cyber_user::text::fold_char).collect::<String>();
+    let panel = PANELS[e.panel].chars().map(cyber_user::text::fold_char).collect::<String>();
     if label.split(' ').any(|t| t.starts_with(word)) {
         80
     } else if e.words.split(' ').any(|t| t.starts_with(word)) {
         60
     } else if panel.split(' ').any(|t| t.starts_with(word)) {
         40
-    } else if label.contains(word) || e.words.contains(word) || e.hint.to_lowercase().contains(word) {
+    } else if label.contains(word) || e.words.contains(word) || e.hint.chars().map(cyber_user::text::fold_char).collect::<String>().contains(word) {
         20
     } else {
         0
@@ -325,7 +325,7 @@ impl Settings {
     }
 
     fn search(&mut self) {
-        let q = self.query.to_lowercase();
+        let q = self.query.chars().map(cyber_user::text::fold_char).collect::<String>();
         let words: Vec<&str> = q.split(' ').filter(|w| !w.is_empty()).collect();
         let mut scored: Vec<(u32, usize)> = Vec::new();
         for (i, e) in ENTRIES.iter().enumerate() {
@@ -373,7 +373,7 @@ impl Settings {
             }
             KEY_UP if self.query.is_empty() => self.panel = self.panel.saturating_sub(1),
             KEY_DOWN if self.query.is_empty() => self.panel = (self.panel + 1).min(PANELS.len() - 1),
-            c if (' '..='~').contains(&c) && self.query.len() < 30 => {
+            c if cyber_user::text::typed(c) && self.query.len() < 30 => {
                 self.query.push(c);
                 self.search();
             }

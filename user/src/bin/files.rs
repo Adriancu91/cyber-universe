@@ -258,7 +258,7 @@ impl Files {
                 let name = self.input.take().unwrap_or_default();
                 self.rename_to(name.trim());
             }
-            c if (c as u32) >= 0x20 && c != '/' && text.len() < 64 => text.push(c),
+            c if cyber_user::text::typed(c) && c != '/' && text.len() < 64 => text.push(c),
             _ => {}
         }
     }

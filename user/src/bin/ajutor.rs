@@ -116,11 +116,17 @@ fn pages() -> Vec<Page> {
     out
 }
 
+/// P6-TUF-49: lower case without diacritics ("tastatură" finds "tastatura" and back).
+fn fold(s: &str) -> String {
+    s.chars().map(cyber_user::text::fold_char).collect::<String>()
+}
+
 /// How well the words of `query` (every one must match) fit page `p`; 0 = not at all.
 fn score(p: &Page, query: &str) -> u32 {
-    let (title, words, body) = (p.title.to_lowercase(), p.words.to_lowercase(), p.body.to_lowercase());
+    let (title, words, body) = (fold(&p.title), fold(&p.words), fold(&p.body));
     let mut total = 0;
-    for w in query.to_lowercase().split_whitespace() {
+    let query = fold(query);
+    for w in query.split_whitespace() {
         let s = if p.stem.starts_with(w) || title.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w)) {
             100
         } else if words.split(' ').any(|t| t.starts_with(w)) {
@@ -147,7 +153,7 @@ fn search<'a>(all: &'a [Page], query: &str) -> Vec<&'a Page> {
 
 /// The page asked for by `name`: the exact subject, the only one it starts, else the best search hit.
 fn find<'a>(all: &'a [Page], name: &str) -> Option<&'a Page> {
-    let n = name.to_lowercase();
+    let n = fold(name);
     if let Some(p) = all.iter().find(|p| p.stem == n) {
         return Some(p);
     }
@@ -251,7 +257,7 @@ impl View {
             }
             KEY_UP => self.pick = self.pick.saturating_sub(1),
             KEY_DOWN => self.pick = (self.pick + 1).min(count.saturating_sub(1)),
-            c if (' '..='~').contains(&c) && self.query.len() < 40 => {
+            c if cyber_user::text::typed(c) && self.query.len() < 40 => {
                 self.query.push(c);
                 self.pick = 0;
                 let hits = search(all, &self.query);

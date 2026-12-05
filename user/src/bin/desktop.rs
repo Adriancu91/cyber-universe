@@ -413,7 +413,7 @@ fn main() -> i64 {
         match d.win.wait_event_for(1000) {
             Err(()) => break,
             Ok(Some(Event::Key('\u{1b}'))) => break,
-            Ok(Some(Event::Key(k))) if k.is_ascii_alphanumeric() => {
+            Ok(Some(Event::Key(k))) if k.is_alphanumeric() => {
                 d.set_menu(false);
                 let mut b = [0u8; 4];
                 launcher(k.encode_utf8(&mut b));

@@ -1,9 +1,11 @@
 # Taste si obiceiuri
-cuvinte: scurtaturi tastatura esc enter tab mouse
+cuvinte: scurtaturi tastatura esc enter tab mouse diacritice romana
 program: 
 
 In aproape orice fereastra: Esc inchide (sau intai sterge ce ai scris), Enter alege, Sus / Jos muta,
 Tab schimba pagina sau campul, q iese din ferestrele fara text de scris.
 Pe desktop: o litera porneste lansatorul cu cautare.
 Aranjamentul tastaturii (romana / engleza): Setari > Ceas si limba > Tastatura.
+Cu aranjamentul roman, ă î â ș ț merg in toate ferestrele unde se scrie; cautarile gasesc la fel
+cu sau fara diacritice ("setări" = "setari"). Parola seifului: doar litere fara diacritice.
 In terminal: help arata comenzile shell-ului; ajutor <subiect> arata pagina de aici.

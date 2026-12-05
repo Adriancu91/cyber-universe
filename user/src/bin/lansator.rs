@@ -101,7 +101,7 @@ struct Launcher {
 /// How well `word` (lower case) matches the program; 0 = not at all.
 fn word_score(app: &App, word: &str) -> u32 {
     let name = app.name.as_str();
-    let title = app.title.to_lowercase();
+    let title = app.title.chars().map(cyber_user::text::fold_char).collect::<String>();
     if name == word {
         100
     } else if name.starts_with(word) {
@@ -147,7 +147,7 @@ impl Launcher {
 
     /// Recomputes the hits: every typed word must match; the best total first.
     fn search(&mut self) {
-        let query = self.query.to_lowercase();
+        let query = self.query.chars().map(cyber_user::text::fold_char).collect::<String>();
         let words: Vec<&str> = query.split(' ').filter(|w| !w.is_empty()).collect();
         let mut scored: Vec<(u32, usize)> = Vec::new();
         for (i, app) in self.apps.iter().enumerate() {
@@ -209,7 +209,7 @@ impl Launcher {
             }
             KEY_UP => self.pick = self.pick.saturating_sub(1),
             KEY_DOWN => self.pick = (self.pick + 1).min(self.hits.len().saturating_sub(1)),
-            c if (' '..='~').contains(&c) && self.query.len() < 40 => {
+            c if cyber_user::text::typed(c) && self.query.len() < 40 => {
                 self.query.push(c);
                 self.search();
             }
