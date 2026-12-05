@@ -363,6 +363,8 @@ fn run_tests() -> ! {
     test_themes(); // P6-TUF-48
     #[cfg(feature = "test-diacritice")]
     test_diacritics(); // P6-TUF-49
+    #[cfg(feature = "test-f1")]
+    test_f1_help(); // P6-TUF-50
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3890,6 +3892,58 @@ fn test_diacritics() {
     sched::sleep_ms(1500); // the harness saves the screen now
     close(ed);
     serial_println!("test: diacritice OK");
+}
+
+/// P6-TUF-50 (coada #48), scenario `f1`: F1 opens the manual at the page of the program in front: the editor's (the
+/// screenshot), the settings' (`setari`), the desktop's when only the desktop is open; a program with no page gets the
+/// manual's own page. The program in front never sees the F1 key.
+#[cfg(feature = "test-f1")]
+fn test_f1_help() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test f1: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let close = |id: u64| {
+        proc::kill(id);
+        proc::wait(id);
+        sched::sleep_ms(400);
+    };
+    let help = |shot: bool| {
+        push_key(Key::F1);
+        wait_for("F1 nu deschide ajutorul", &|| top_named("ajutor").is_some());
+        sched::sleep_ms(800);
+        if shot {
+            serial_println!("F1: captura");
+            sched::sleep_ms(1500); // the harness saves the screen now
+        }
+        close(top_named("ajutor").unwrap_or(0));
+    };
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    for (path, shot) in [("/bin/editor", true), ("/bin/settings", false)] {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let id = proc::spawn_path(path, &[name]).expect("test f1: program");
+        wait_for("programul nu porneste", &|| top_named(name).is_some());
+        sched::sleep_ms(500);
+        help(shot);
+        assert!(proc::list().iter().any(|(i, _)| *i == id), "test f1: programul din fata s-a inchis");
+        close(id);
+    }
+    help(false); // only the desktop is open
+    close(desktop);
+    let id = proc::spawn_path("/bin/ajutor", &["ajutor", "pentru", "zzz"]).expect("test: /bin/ajutor");
+    wait_for("ajutor pentru zzz nu porneste", &|| top_named("ajutor").is_some());
+    sched::sleep_ms(500);
+    close(id);
+    serial_println!("test: f1 OK");
 }
 
 /// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older

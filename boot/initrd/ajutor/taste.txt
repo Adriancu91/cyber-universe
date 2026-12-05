@@ -1,7 +1,8 @@
 # Taste si obiceiuri
-cuvinte: scurtaturi tastatura esc enter tab mouse diacritice romana
+cuvinte: scurtaturi tastatura esc enter tab mouse diacritice romana f1 ajutor
 program: 
 
+F1 in orice fereastra deschide Ajutorul la pagina programului din fata.
 In aproape orice fereastra: Esc inchide (sau intai sterge ce ai scris), Enter alege, Sus / Jos muta,
 Tab schimba pagina sau campul, q iese din ferestrele fara text de scris.
 Pe desktop: o litera porneste lansatorul cu cautare.

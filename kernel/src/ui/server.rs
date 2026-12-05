@@ -117,6 +117,8 @@ pub struct Server {
     drag: Option<(WindowId, usize, usize)>,
     /// Screen area to compose again.
     damage: Option<Rect>,
+    /// P6-TUF-50: F1 was pressed with this program's window in front (taken by `take_help`).
+    help_for: Option<u64>,
 }
 
 impl Server {
@@ -131,6 +133,7 @@ impl Server {
             cursor: (w / 2, h / 2),
             buttons: 0,
             drag: None,
+            help_for: None,
             damage: Some(Rect::new(0, 0, w, h)),
         })
     }
@@ -293,11 +296,20 @@ impl Server {
         }
     }
 
-    /// Key presses go to the focused window.
+    /// Key presses go to the focused window. P6-TUF-50: F1 is kept: the program in front is noted for `take_help`.
     pub fn handle_key(&mut self, k: Key) {
+        if k == Key::F1 {
+            self.help_for = self.windows.last().map(|w| w.owner);
+            return;
+        }
         if let Some(top) = self.windows.last_mut() {
             top.events.push_back(Event::Key(k));
         }
+    }
+
+    /// P6-TUF-50: the program in front when F1 was pressed, once.
+    pub fn take_help(&mut self) -> Option<u64> {
+        self.help_for.take()
     }
 
     /// Handles every waiting mouse and keyboard event, then updates the screen. Returns whether there was any.

@@ -179,6 +179,18 @@ pub fn running() -> bool {
     RUNNING.load(Ordering::Acquire)
 }
 
+/// P6-TUF-50: F1 opens the manual (`ajutor pentru <program>`) at the page of the program whose window was in front
+/// (the desktop's page when only the desktop is open).
+fn open_help(owner: u64) {
+    let name = crate::proc::list().into_iter().find(|(id, _)| *id == owner).map(|(_, n)| n).unwrap_or_default();
+    let program = name.rsplit('/').next().unwrap_or("").split_whitespace().next().unwrap_or("");
+    let program = if program.is_empty() { "desktop" } else { program };
+    match crate::proc::spawn_path("/bin/ajutor", &["ajutor", "pentru", program]) {
+        Ok(_) => crate::serial_println!("ui: F1: ajutor pentru {}", program),
+        Err(e) => crate::serial_println!("ui: F1: nu pot porni ajutorul ({:?})", e),
+    }
+}
+
 /// Feeds mouse and keyboard input to the server every 10 ms while it runs; stops it when the last
 /// window has closed and gives the screen back to the text console.
 fn input_thread() {
@@ -188,6 +200,7 @@ fn input_thread() {
             let mut guard = SERVER.lock();
             let Some(s) = guard.as_mut() else { break };
             let any = s.pump();
+            let help = s.take_help();
             if s.is_empty() {
                 *guard = None; // dropping the server turns text output back on
                 crate::gfx::console::clear(); // still under the lock: a new server cannot draw first
@@ -195,6 +208,9 @@ fn input_thread() {
                 break;
             }
             drop(guard);
+            if let Some(owner) = help {
+                open_help(owner);
+            }
             if any {
                 EVENTS.wake_all();
             }

@@ -57,6 +57,8 @@ pub const KEY_RIGHT: char = '\u{F703}';
 pub const KEY_DELETE: char = '\u{F728}';
 pub const KEY_HOME: char = '\u{F729}';
 pub const KEY_END: char = '\u{F72B}';
+/// P6-TUF-50: F1 (the window server keeps it and opens the manual; a program sees it only if that fails).
+pub const KEY_F1: char = '\u{F704}';
 
 /// Something that happened to the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

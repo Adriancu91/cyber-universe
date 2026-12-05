@@ -1,4 +1,4 @@
-# Aspectul: tema de culoare si marimea textului
+# Tema si marimea textului
 cuvinte: tema culori intunecat luminos fundal text litere mari marime font ochi aspect
 program: settings
 

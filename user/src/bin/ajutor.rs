@@ -7,6 +7,7 @@
 //!   ajutor lista                 the subjects
 //!   ajutor <subiect>             one page (the subject can be shortened: `ajutor fis` = fisiere)
 //!   ajutor cauta <cuvinte>       the pages that have every word
+//!   ajutor pentru <program>      the window opened at that program's page (P6-TUF-50: what F1 starts)
 //! Inspiration (ideas only): `man` / `help` pages and the searchable help windows of desktop systems.
 #![no_std]
 #![no_main]
@@ -164,6 +165,13 @@ fn find<'a>(all: &'a [Page], name: &str) -> Option<&'a Page> {
     search(all, &n).into_iter().next()
 }
 
+/// P6-TUF-50: the page of `program` (its name in /bin): the subject with that name, else the page whose `program:` line
+/// starts it (with no argument), else none. The settings have several pages; theirs is `setari`.
+fn for_program(all: &[Page], program: &str) -> Option<usize> {
+    let program = if program == "settings" { "setari" } else { program };
+    all.iter().position(|p| p.stem == program).or_else(|| all.iter().position(|p| p.program == program))
+}
+
 /// `text` cut into lines of at most `cols` characters, at spaces when possible.
 fn wrap(text: &str, cols: usize) -> Vec<String> {
     let mut out = Vec::new();
@@ -269,7 +277,7 @@ impl View {
     }
 }
 
-fn window(all: &[Page]) -> i64 {
+fn window(all: &[Page], start: Option<(usize, String)>) -> i64 {
     let win = match Window::open("Ajutor", W, H) {
         Ok(w) => w,
         Err(e) => {
@@ -280,6 +288,10 @@ fn window(all: &[Page]) -> i64 {
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
     let mut v = View { query: String::new(), pick: 0, status: String::from("scrie ca sa cauti") };
+    if let Some((pick, status)) = start {
+        v.pick = pick;
+        v.status = status;
+    }
     println!("ajutor: fereastra, {} pagini", all.len());
     v.draw(all, &mut c, &win);
     while let Some(e) = win.wait_event() {
@@ -311,7 +323,15 @@ fn main() -> i64 {
     }
     let args: Vec<&str> = cyber_user::args().skip(1).collect();
     match args.as_slice() {
-        [] => window(&all),
+        [] => window(&all, None),
+        ["pentru", program] => {
+            let (i, status) = match for_program(&all, program) {
+                Some(i) => (i, format!("ajutor pentru {} (F1); scrie ca sa cauti altceva", program)),
+                None => (all.iter().position(|p| p.stem == "ajutor").unwrap_or(0), format!("nu exista o pagina pentru {}; scrie ca sa cauti", program)),
+            };
+            println!("ajutor: pentru {}: pagina {}", program, all[i].stem);
+            window(&all, Some((i, status)))
+        }
         ["lista"] => {
             for p in &all {
                 println!("ajutor: {:<18} {}", p.stem, p.title);

@@ -63,7 +63,7 @@ pub fn window_present(id: u64, pixels: u64, area: u64, stride: u64) -> i64 {
 
 /// event_wait(id, timeout_ms) -> next event, packed: kind << 48 | data. Kind 1 = key (data = the
 /// character; Enter = '\n', Backspace = 8, Tab = '\t', Escape = 27, arrows U+F700..U+F703 (up, down,
-/// left, right), Delete U+F728, Home U+F729, End U+F72B); kind 2 = click (buttons << 32 | x << 16 | y);
+/// left, right), Delete U+F728, Home U+F729, End U+F72B, F1 U+F704 — normally kept by the window server, P6-TUF-50); kind 2 = click (buttons << 32 | x << 16 | y);
 /// kind 3 = a letter with Ctrl; 0 = no event within `timeout_ms` (0 = wait without limit). E_NOT_FOUND once the
 /// window is closed.
 pub fn event_wait(id: u64, timeout_ms: u64) -> i64 {
@@ -85,6 +85,7 @@ pub fn event_wait(id: u64, timeout_ms: u64) -> i64 {
                 Key::Delete => 0xF728,
                 Key::Home => 0xF729,
                 Key::End => 0xF72B,
+                Key::F1 => 0xF704,
                 Key::Ctrl(_) => unreachable!(),
             };
             (1 << 48 | c) as i64
