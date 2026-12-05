@@ -1,4 +1,4 @@
-# Navigatorul web
+# Navigatorul text
 cuvinte: internet pagina site browser https legaturi
 program: web
 
