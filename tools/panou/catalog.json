@@ -13,6 +13,7 @@
   {"cmd": "lsusb", "categorie": "Sistem", "nivel": "verde", "ce": "Dispozitivele USB conectate."},
   {"cmd": "cpu", "categorie": "Sistem", "nivel": "verde", "ce": "Nucleele procesorului (cu `porneste` le pornește pe celelalte)."},
   {"cmd": "caderi", "categorie": "Sistem", "nivel": "verde", "ce": "Programele care au căzut de la pornire și rapoartele lor."},
+  {"cmd": "sanatate", "categorie": "Sistem", "nivel": "verde", "ce": "Raportul de sănătate: disc, stick, memorie, rețea, ceas, căderi, erori din jurnal."},
   {"cmd": "copii", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Copiile de rezervă criptate: listă, copie acum, verificare, punere la loc (coș)."},
   {"cmd": "servicii", "categorie": "Sistem", "nivel": "galben", "ce": "Ce pornește cu OS-ul (desktop, actualizări, consolă, hub, seif); oprire / pornire."},
   {"cmd": "log", "categorie": "Sistem", "nivel": "verde", "ce": "Ultimele rânduri din jurnal, avertismentele, sumarul pe module."},

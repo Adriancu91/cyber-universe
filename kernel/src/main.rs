@@ -199,6 +199,14 @@ extern "C" fn kernel_main() -> ! {
         if servicii::enabled("copii") {
             shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
         }
+        // P6-TUF-47: the health report once the network had its chance (DHCP: at most 15 s); the panel's sender sends it.
+        sched::spawn_system(|| {
+            let deadline = time::uptime_ms().unwrap_or(0) + 15_000;
+            while !net::ready() && net::config().is_some() && time::uptime_ms().unwrap_or(0) < deadline {
+                sched::sleep_ms(250);
+            }
+            shell::sanatate::at_boot();
+        });
         let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
         if !off.is_empty() {
             info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
@@ -348,6 +356,8 @@ fn run_tests() -> ! {
     test_services();
     #[cfg(feature = "test-aplicatii")]
     shell::panou::self_test_apps(); // P6-TUF-43
+    #[cfg(feature = "test-sanatate")]
+    test_health(); // P6-TUF-47
     #[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]
     test_copies(); // P6-TUF-41
     #[cfg(feature = "test-copii-tuf")]
@@ -3747,6 +3757,53 @@ fn test_copies_tuf() {
     assert!(line.contains("pe TUF: NU (panoul a raspuns 403"), "test copii-tuf: cheie straina: {}", line);
     serial_println!("test: copii-tuf: tuf = nu ramane pe stick; o cheie pe care TUF nu o stie e refuzata acolo, copia de pe stick ramane OK");
     serial_println!("test: copii-tuf OK");
+}
+
+/// P6-TUF-47 (coada #45), scenario `sanatate`: the health report. Its rows on the test machine (a disk, no stick, the
+/// network from QEMU's DHCP, a crash report left on the disk), the signature against the panel's, the text in
+/// `/etc/sanatate.txt`, then `sanatate trimite` to the test panel on TUF (10.0.2.2:18464, tools/before-sanatate.sh):
+/// 200 with the right key, 403 with another; tools/after-sanatate.sh reads what the panel kept.
+#[cfg(feature = "test-sanatate")]
+fn test_health() {
+    use shell::sanatate::{self, Level};
+    assert_eq!(sanatate::signature(b"cheie-de-test-panou-cyber-universe-0123456789", "{}"), "ebcc1d377cf324d4bdde7cea273ff5c46dbaf991d311940c11da2d17b0a3e91f");
+    assert!(sanatate::space_level(100, 4) == Level::Bad && sanatate::space_level(100, 10) == Level::Warn && sanatate::space_level(100, 50) == Level::Good);
+    let put = |p: &str, d: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test sanatate: fisier");
+        assert!(fs::write(p, 0, d) == Ok(d.len()));
+    };
+    let _ = fs::create("/disk/raport", fs::Kind::Dir);
+    put("/disk/raport/cadere-hello.txt", b"== Cyber Universe: un program a cazut ==\nprogram: hello\ncauza: test\ncand: 2026-12-05 10:00 (la 5 s de la pornire)\n");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !net::ready() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test sanatate: DHCP nu a dat adresa");
+        sched::sleep_ms(100);
+    }
+    let c = sanatate::checks();
+    let names: alloc::vec::Vec<&str> = c.iter().map(|x| x.name).collect();
+    assert!(names == ["disc", "stick", "memorie", "retea", "ceas", "temperatura", "caderi", "jurnal", "servicii"], "test sanatate: {:?}", names);
+    let level = |n: &str| c.iter().find(|x| x.name == n).map(|x| x.level).unwrap();
+    let detail = |n: &str| c.iter().find(|x| x.name == n).map(|x| x.detail.clone()).unwrap();
+    assert!(level("disc") == Level::Good && detail("disc").contains("scriere permisa"), "test sanatate: disc {}", detail("disc"));
+    assert!(level("stick") == Level::Warn && level("retea") == Level::Good && level("memorie") == Level::Good && level("ceas") == Level::Good);
+    assert!(level("caderi") == Level::Warn && detail("caderi").contains("hello (/disk, 2026-12-05 10:00)"), "test sanatate: caderi {}", detail("caderi"));
+    serial_println!("{}", sanatate::text(&c).trim_end());
+    serial_println!("test: sanatate: 9 verificari (disc, stick lipsa, retea, caderi din raport) OK");
+    sanatate::at_boot();
+    let local = alloc::string::String::from_utf8(fs::read_all(sanatate::LOCAL).unwrap_or_default()).unwrap_or_default();
+    assert!(local.starts_with("sanatate: 9 verificari") && local.contains("caderi"), "test sanatate: {}", local);
+    let _ = fs::create("/etc/hub", fs::Kind::Dir);
+    put("/etc/hub/panou.cheie", b"cheie-de-test-panou-cyber-universe-0123456789");
+    put("/etc/hub/panou.conf", b"# test\nadresa = 10.0.2.2:18464\n");
+    let r = sanatate::command(&["trimite"]);
+    assert!(r.contains("trimis panoului: 200"), "test sanatate: {}", r);
+    serial_println!("{}", r.trim_end());
+    let (_, ip, port) = shell::panou::target().expect("test sanatate: tinta");
+    let r = sanatate::send(b"alta-cheie-de-test-care-nu-e-a-panoului-0123", ip, port).expect("test sanatate: a doua trimitere");
+    assert!(r.starts_with("403"), "test sanatate: cheia gresita: {}", r);
+    assert!(shell::auto::allowed("sanatate").is_ok() && shell::auto::allowed("sanatate trimite").is_err());
+    serial_println!("test: sanatate OK (panoul a primit raportul; cheia gresita refuzata)");
 }
 
 #[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]

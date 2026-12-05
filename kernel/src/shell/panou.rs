@@ -74,9 +74,9 @@ static COMMANDS_REFUSED: AtomicU32 = AtomicU32::new(0);
 
 /// The hub folder of the stick (`/etc/hub` in the QEMU test).
 fn dir() -> &'static str {
-    #[cfg(any(feature = "test-panou", feature = "test-aplicatii"))]
+    #[cfg(any(feature = "test-panou", feature = "test-aplicatii", feature = "test-sanatate"))]
     return "/etc/hub";
-    #[cfg(not(any(feature = "test-panou", feature = "test-aplicatii")))]
+    #[cfg(not(any(feature = "test-panou", feature = "test-aplicatii", feature = "test-sanatate")))]
     return super::hubcmd::dir();
 }
 
@@ -409,6 +409,11 @@ pub fn take_command(key: &[u8], command_key: &[u8], ip: crate::net::Ipv4, port: 
 }
 
 /// The key and the address from the stick, or why the sender cannot start.
+/// P6-TUF-47: the key and the address, for `sanatate trimite`.
+pub fn target() -> Result<(Vec<u8>, crate::net::Ipv4, u16), String> {
+    setup()
+}
+
 fn setup() -> Result<(Vec<u8>, crate::net::Ipv4, u16), String> {
     let d = dir();
     let key = fs::read_all(&format!("{}/{}", d, KEY_FILE))
@@ -482,6 +487,10 @@ fn run(max_rounds: Option<u32>) -> String {
             r => {
                 gone = 0;
                 last_lost = None;
+                // P6-TUF-47: the first state taken = the panel is there: the boot's health report goes once.
+                if r == Round::Taken {
+                    super::sanatate::send_once(&key, ip, port);
+                }
                 // P6-TUF-03: after a state taken, the panel may have a command (only with the command key).
                 if let (Round::Taken, Some(ck)) = (&r, &commands) {
                     let _ = take_command(&key, ck, ip, port);

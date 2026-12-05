@@ -13,6 +13,7 @@ pub mod antrenare_sim;
 pub mod agentplaca;
 pub mod auto;
 pub mod copii; // P6-TUF-41: backups on the stick
+pub mod sanatate; // P6-TUF-47: the health report at boot, for the panel
 pub mod ciclu;
 pub mod compara;
 pub mod date_bucati;
@@ -284,6 +285,7 @@ fn dispatch(line: &str) -> bool {
         "servicii" => out!("{}", crate::servicii::command(args)), // P6-TUF-40: what starts with the OS
         "arata" => out!("{}", arata::command(args)), // P6-TUF-43: start an app, take its picture, close it
         "copii" => out!("{}", copii::command(args)), // P6-TUF-41: backups
+        "sanatate" => out!("{}", sanatate::command(args)), // P6-TUF-47: the health report
         "remote" => remote(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
@@ -425,6 +427,7 @@ fn help() {
     out!("  timp <comanda>   cat a durat comanda (ms) si cum s-a schimbat memoria\n");
     out!("  uptime           de cat timp merge sistemul\n");
     out!("  caderi           programele cazute de la pornire si rapoartele lor (raport/cadere-*.txt)\n");
+    out!("  sanatate         raportul de sanatate: disc, stick, memorie, retea, ceas, caderi, jurnal ([trimite] = la panou)\n");
     out!("  compara <f1> <f2>  randurile care difera intre doua rapoarte sau jurnale\n");
     out!("  remote porneste [port]|opreste|stare  consola text prin retea (cheia din remote.cheie; implicit portul 2323)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
