@@ -3,6 +3,7 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-05 02:40–02:50 RO — trecere scurtă (C-158). Semnul `in-lucru`: `liber` → `ocupat` 02:42 (hub `e270fc8`) → `liber`. **CI 593** (`47452851574`, P6-343 `--pas-q8-rw` + P6-344 `-cst` implicit) rulează (18 părți în lucru, 23 în coadă) → Release `os-593` + `GATA DE TEST` la verde (~04:00–04:30 RO; rândurile: martor / `-rw` / martor / `-rw`, din sesiunea 00:11). Nicio PREDARE nouă Cyber-GPU (cea mai nouă tot `d1c50c6`, legată), nicio comandă nouă `stare: nou` pentru `cyber-universe`. Cod neschimbat (doar STATE). Notă: copia locală veche a `main` (commit-uri dinainte de rebazare) a fost aliniată la `origin/main`; istoria de pe GitHub neatinsă.
 - 2026-12-05 01:40 – ~02:20 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:41 (hub `cebdf43`). `env-check --install` OK.
   - **CI 592 VERDE** (`47436571225`, 42 / 42) → **Release `os-592` publicat** (13 fișiere). Anunțat în hub `GATA DE TEST: os-592 — --pas-q8-wsf (F) și --pas-q8-wsu (U), C-169 §72` (rândurile din sesiunea 22:40: martor / `-wsf` / `-wsu` / martor).
   - **P6-343 (`--pas-q8-rw`) + P6-344 (`-cst` implicit) rebazate pe `main` fără conflicte și puse în `main`** (ramura `wip/P6-344` rămâne cu commit-urile vechi, nerebazate; nu se mai folosește) → **CI 593** → Release `os-593` la verde (~04:00–04:30 RO). Teste locale peste `main`: build, `boot`, `ghpush` (123) TREC.
