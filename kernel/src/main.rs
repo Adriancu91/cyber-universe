@@ -427,6 +427,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-captura")]
     test_screenshot();
 
+    #[cfg(feature = "test-notite")]
+    test_notes();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1978,6 +1981,69 @@ fn test_screenshot() {
     let _ = proc::wait(calc);
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: captura OK");
+}
+
+/// P6-TUF-19, scenario `notite`: notes from the terminal (a new one, two tasks, one ticked, an error for a task that does
+/// not exist), then the window: Ctrl+N, a title, a line of text, a check list typed with Enter / Ctrl+T (Enter on an empty
+/// item ends the list), Ctrl+S; the file holds exactly that Markdown. Ctrl+D twice moves the note to notite/sterse.
+#[cfg(feature = "test-notite")]
+fn test_notes() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/notite", args).expect("test: /bin/notite");
+        proc::wait(id)
+    };
+    let text = |p: &str| alloc::string::String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    assert!(run(&["notite", "noua", "Cumparaturi"]) == 0, "test notite: noua");
+    assert!(run(&["notite", "sarcina", "1", "lapte"]) == 0 && run(&["notite", "sarcina", "1", "paine", "neagra"]) == 0, "test notite: sarcina");
+    assert!(run(&["notite", "bifeaza", "1", "2"]) == 0, "test notite: bifeaza");
+    assert!(run(&["notite", "bifeaza", "1", "3"]) == 1, "test notite: a 3-a sarcina nu exista");
+    assert!(run(&["notite", "lista"]) == 0 && run(&["notite", "arata", "1"]) == 0, "test notite: lista / arata");
+    assert!(text("/disk/notite/nota-001.md") == "# Cumparaturi\n- [ ] lapte\n- [x] paine neagra\n", "test notite: nota-001.md");
+    serial_println!("test: notite din terminal OK");
+    let win = proc::spawn_path("/bin/notite", &["notite"]).expect("test: /bin/notite");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test notite: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(match c {
+                '\n' => Key::Enter,
+                '\u{8}' => Key::Backspace,
+                c => Key::Char(c),
+            });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(200);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(300);
+    };
+    ctrl('n');
+    keys("Idei\ntext liber\n");
+    ctrl('t');
+    keys("de facut\n\n\u{8}\n");
+    keys("gata");
+    ctrl('t');
+    ctrl('s');
+    sched::sleep_ms(500);
+    let want = "# Idei\ntext liber\n- [ ] de facut\n- [x] gata\n";
+    let got = text("/disk/notite/nota-002.md");
+    assert!(got == want, "test notite: nota-002.md = {:?}", got);
+    serial_println!("NOTITE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    ctrl('d');
+    ctrl('d');
+    sched::sleep_ms(300);
+    assert!(fs::kind("/disk/notite/nota-002.md").is_err() && text("/disk/notite/sterse/nota-002.md") == want, "test notite: Ctrl+D nu a mutat nota");
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test notite: fereastra nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: notite OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
