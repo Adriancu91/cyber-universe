@@ -37,6 +37,9 @@ pub enum Kind {
     TextSize,
     /// P6-TUF-56: lock the screen after this many idle minutes (`blocare_dupa`; 0 = never).
     LockAfter,
+    /// P6-TUF-76: all the settings into one file (`setari-cyber.txt` on the stick), and back from it (checked).
+    Export,
+    Import,
 }
 
 pub struct Entry {
@@ -48,7 +51,7 @@ pub struct Entry {
     pub kind: Kind,
 }
 
-pub const ENTRIES: [Entry; 27] = [
+pub const ENTRIES: [Entry; 29] = [
     Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
     Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
     Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
@@ -76,5 +79,8 @@ pub const ENTRIES: [Entry; 27] = [
     Entry { panel: 2, label: "Blocare automata", hint: "ecranul se blocheaza dupa atatea minute fara folosire (parola seifului)", words: "blocare blocheaza ecran parola inactivitate pauza siguranta seif minute", kind: Kind::LockAfter },
     // P6-TUF-74: the profile (name, picture, colour) has its own window.
     Entry { panel: LOOK_PANEL, label: "Profil", hint: "numele, poza si culoarea ta", words: "profil nume poza avatar utilizator cont culoare salut", kind: Kind::Open("/bin/profil", "") },
+    // P6-TUF-76: moving the settings to another computer.
+    Entry { panel: 3, label: "Exporta setarile", hint: "toate setarile in setari-cyber.txt, pe stick", words: "export exporta salvare mutare alt calculator copie setari fisier transfer", kind: Kind::Export },
+    Entry { panel: 3, label: "Importa setarile", hint: "din setari-cyber.txt, cu verificare", words: "import importa restaurare mutare alt calculator setari fisier transfer", kind: Kind::Import },
     Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
 ];

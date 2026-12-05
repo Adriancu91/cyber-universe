@@ -39,6 +39,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Magazinul de aplicatii](#magazin)
 - [Module (aplicatii instalate)](#module)
 - [Monitorul de sistem](#monitor)
+- [Mutarea setarilor pe alt calculator](#mutare-setari)
 - [Navigatorul text](#web)
 - [Navigatorul web](#navigator)
 - [Notite](#notite)
@@ -582,6 +583,25 @@ Sistemul le noteaza singur o data pe minut, si cand monitorul e inchis; o copie 
 asa ca ziua se pastreaza si dupa o repornire. In masina virtuala nu exista senzor de temperatura.  
 
 ![Monitorul de sistem](../boot/initrd/ajutor/capturi/monitor.png)
+
+<a id="mutare-setari"></a>
+## Mutarea setarilor pe alt calculator
+
+Porneste: `settings importa`  
+Cuvinte de cautare: export import exporta importa setari mutare alt calculator copie transfer verificare
+
+Toate setarile (fusul orar, tastatura, tema, profilul cu poza lui...) intra intr-un singur  
+fisier, setari-cyber.txt, pe stick. Il duci pe celalalt calculator si il iei de acolo.  
+- Setari > Fisiere > Exporta setarile: face fisierul.  
+- Setari > Fisiere > Importa setarile: prima apasare verifica fisierul si spune cate  
+  setari se schimba; a doua ("Sigur?") le ia. Setarile vechi raman ca  
+  settings.toml.inainte-import, langa cele noi.  
+Fisierul are o semnatura de verificare (SHA-256): daca e stricat sau schimbat de mana,  
+importul e refuzat si nu se schimba nimic. Parolele, cheile si tokenurile nu intra  
+niciodata in fisier (raman in seiful calculatorului lor).  
+Din terminal: settings export [cale], settings verifica <cale>, settings import <cale>.  
+
+![Mutarea setarilor pe alt calculator](../boot/initrd/ajutor/capturi/mutare-setari.png)
 
 <a id="web"></a>
 ## Navigatorul text

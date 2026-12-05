@@ -18,7 +18,7 @@ OTHER = {"ajutor": "ajutor", "claude": "claude-app", "drepturi": "drepturi-setar
          "fisiere": "files-usb", "kronos": "kronos-fereastra", "retea": "retea-setari", "aspect": "teme",
          "terminal": "terminal2", "taste": "diacritice", "actualizari": "repornire", "web": "web-imagine",
          "module": "sysapps", "player": "player", "setari": "setari",
-         "lansator": "cautare-globala"}
+         "lansator": "cautare-globala", "mutare-setari": "setari-mutare"}
 
 # Pages about the whole screen: never cut.
 WHOLE = {"desktop", "aspect", "prima-pornire"}

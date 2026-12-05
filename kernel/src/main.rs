@@ -590,6 +590,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-cautare-globala")]
     test_global_search();
 
+    #[cfg(feature = "test-setari-mutare")]
+    test_settings_move();
+
     #[cfg(feature = "test-cauta")]
     test_search();
 
@@ -2807,6 +2810,108 @@ fn test_power() {
     assert!(proc::wait(win) == 0, "test putere: fereastra nu iese cu 0");
     assert!(read().contains("altceva = \"pastrat\""), "test putere: fereastra a pierdut alte randuri");
     serial_println!("test: putere OK");
+}
+
+/// P6-TUF-76, scenario `setari-mutare`: the settings go to one checked file and come back. From the terminal: export
+/// (the secret key left out, the profile picture in), verifica (changes nothing), import (merged; the old file kept;
+/// the picture back), a file changed by hand and a foreign file refused. Then the window's buttons in "Fisiere":
+/// Exporta, Importa (first press checks, "Sigur?" takes it).
+#[cfg(feature = "test-setari-mutare")]
+fn test_settings_move() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    const CFG: &str = "/disk/config/settings.toml";
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    let read = |p: &str| String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    let run = |prog: &str, args: &[&str]| -> i64 {
+        let mut all = alloc::vec![prog];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path(&alloc::format!("/bin/{}", prog), &all).expect("test: program");
+        proc::wait(id)
+    };
+    // This computer: a few settings, a secret, a picture.
+    put(CFG, b"# setari de proba\ntema = \"luminos\"\ntastatura = \"ro\"\nfus_orar = \"+2\"\nnume = \"Ana\"\ngithub_token = \"nu-pleaca\"\n");
+    assert!(run("profil", &["poza", "/ajutor/capturi/fisiere.png"]) == 0, "test setari mutare: poza de profil");
+    let bmp = fs::read_all("/disk/config/profil.bmp").unwrap_or_default();
+    assert!(run("settings", &["export", "/disk/export.txt"]) == 0, "test setari mutare: export");
+    let export = read("/disk/export.txt");
+    assert!(export.starts_with("# Setari Cyber Universe - export v1\n"), "test setari mutare: antetul: {:?}", export.get(..80));
+    assert!(export.contains("tema = \"luminos\"") && export.contains("poza_profil = \""), "test setari mutare: exportul nu are setarile sau poza");
+    assert!(!export.contains("token") && !export.contains("nu-pleaca"), "test setari mutare: secretul a iesit in export");
+    serial_println!("test: setari mutare: export {} octeti, fara secrete", export.len());
+    // "The other computer": other values, no picture.
+    put(CFG, b"tema = \"intunecat\"\ntastatura = \"us\"\nputere = \"economic\"\ngithub_token = \"al-lui\"\n");
+    let _ = fs::remove("/disk/config/profil.bmp");
+    assert!(run("settings", &["verifica", "/disk/export.txt"]) == 0, "test setari mutare: verifica");
+    assert!(read(CFG).contains("tema = \"intunecat\""), "test setari mutare: verifica a schimbat ceva");
+    assert!(run("settings", &["import", "/disk/export.txt"]) == 0, "test setari mutare: import");
+    let now = read(CFG);
+    for want in ["tema = \"luminos\"", "tastatura = \"ro\"", "fus_orar = \"+2\"", "nume = \"Ana\"", "putere = \"economic\"", "github_token = \"al-lui\""] {
+        assert!(now.contains(want), "test setari mutare: dupa import lipseste {}: {:?}", want, now);
+    }
+    assert!(read("/disk/config/settings.toml.inainte-import").contains("tema = \"intunecat\""), "test setari mutare: copia veche");
+    assert!(fs::read_all("/disk/config/profil.bmp").unwrap_or_default() == bmp, "test setari mutare: poza nu s-a intors la fel");
+    serial_println!("test: setari mutare: import OK (contopit, copia veche, poza)");
+    // Changed by hand (the check fails) and not ours: refused, nothing changes.
+    put("/disk/stricat.txt", export.replace("luminos", "intunecat").as_bytes());
+    assert!(run("settings", &["import", "/disk/stricat.txt"]) == 1, "test setari mutare: fisierul schimbat nu e refuzat");
+    put("/disk/strain.txt", b"tema = \"intunecat\"\n");
+    assert!(run("settings", &["import", "/disk/strain.txt"]) == 1, "test setari mutare: fisierul strain nu e refuzat");
+    assert!(read(CFG) == now, "test setari mutare: un import refuzat a schimbat setarile");
+    serial_println!("test: setari mutare: refuzurile OK");
+    // The window: Exporta, then (after a change) Importa twice.
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test setari mutare: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    // The first search hit's button ("Exporta" / "Importa"): row 0 of the list.
+    let press = || {
+        let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        let (x, y) = (sx + 650, sy + 80 + 19);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(1500);
+    };
+    let _ = fs::remove("/disk/setari-cyber.txt");
+    let win = proc::spawn_path("/bin/settings", &["settings", "exporta"]).expect("test: /bin/settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(800);
+    press();
+    assert!(read("/disk/setari-cyber.txt").contains("tema = \"luminos\""), "test setari mutare: butonul Exporta");
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test setari mutare: fereastra nu iese cu 0");
+    put(CFG, b"tema = \"intunecat\"\ntastatura = \"us\"\n");
+    let win = proc::spawn_path("/bin/settings", &["settings", "importa"]).expect("test: /bin/settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(800);
+    press();
+    assert!(read(CFG).contains("tema = \"intunecat\""), "test setari mutare: prima apasare a importat");
+    serial_println!("MUTARE: captura");
+    sched::sleep_ms(1500);
+    press();
+    assert!(read(CFG).contains("tema = \"luminos\""), "test setari mutare: Sigur? nu a importat");
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test setari mutare: fereastra nu iese cu 0");
+    serial_println!("test: setari mutare OK");
 }
 
 /// P6-TUF-75, scenario `cautare-globala`: the launcher finds programs, settings, manual pages and files (the names

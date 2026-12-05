@@ -1,0 +1,14 @@
+# Mutarea setarilor pe alt calculator
+cuvinte: export import exporta importa setari mutare alt calculator copie transfer verificare
+program: settings importa
+
+Toate setarile (fusul orar, tastatura, tema, profilul cu poza lui...) intra intr-un singur
+fisier, setari-cyber.txt, pe stick. Il duci pe celalalt calculator si il iei de acolo.
+- Setari > Fisiere > Exporta setarile: face fisierul.
+- Setari > Fisiere > Importa setarile: prima apasare verifica fisierul si spune cate
+  setari se schimba; a doua ("Sigur?") le ia. Setarile vechi raman ca
+  settings.toml.inainte-import, langa cele noi.
+Fisierul are o semnatura de verificare (SHA-256): daca e stricat sau schimbat de mana,
+importul e refuzat si nu se schimba nimic. Parolele, cheile si tokenurile nu intra
+niciodata in fisier (raman in seiful calculatorului lor).
+Din terminal: settings export [cale], settings verifica <cale>, settings import <cale>.

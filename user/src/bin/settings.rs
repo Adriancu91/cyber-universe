@@ -8,7 +8,14 @@
 //! P6-TUF-27 step 6: the panel "Aplicatii si drepturi": every installed app with what it asks for, what is allowed
 //! (Retrage takes one right back; Permite tot gives back what it asks for) and the newest refusals since boot.
 //! `settings drepturi` opens straight at it (the desktop's refusal notice does that).
-//! Inspiration (ideas only): the searchable, panel-based settings windows of desktop systems.
+//! P6-TUF-76 (coada #75): moving the settings to another computer, in one checked file (see `setari_mutare.rs`):
+//!   settings export [cale]       every setting and the profile picture into one file (default setari-cyber.txt on
+//!                                the stick, else on the disk)
+//!   settings verifica <cale>     checks a file and says what an import would change (changes nothing)
+//!   settings import <cale>       checks, then takes it (the old settings stay as settings.toml.inainte-import)
+//! The panel "Fisiere" has the same two as buttons (import: the first press checks, the second takes it).
+//! Inspiration (ideas only): the searchable, panel-based settings windows of desktop systems; the export / import of
+//! settings of desktop programs.
 #![no_std]
 #![no_main]
 
@@ -17,6 +24,11 @@ extern crate alloc;
 #[path = "../catalog.rs"]
 #[allow(dead_code)]
 mod catalog;
+#[path = "../profil.rs"]
+#[allow(dead_code)]
+mod profil;
+#[path = "../setari_mutare.rs"]
+mod setari_mutare;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -26,7 +38,7 @@ use cyber_user::settings;
 use cyber_user::{error_text, println};
 
 cyber_user::entry!(main);
-cyber_user::heap!(128 * 1024);
+cyber_user::heap!(512 * 1024);
 
 const W: usize = 720;
 const H: usize = 440;
@@ -193,6 +205,8 @@ struct Settings {
     status: String,
     /// P6-TUF-40: the service whose button was pressed once ("Sigur?"); a second press changes it.
     confirm: Option<usize>,
+    /// P6-TUF-76: the import file was checked by the first press; the second takes it.
+    import_ready: bool,
 }
 
 impl Settings {
@@ -258,6 +272,21 @@ impl Settings {
             Err(-5) => self.status = "salvare incompleta".to_string(),
             Err(e) => self.status = format!("nu pot salva: {}", error_text(e)),
         }
+    }
+
+    /// P6-TUF-76: the window's values from the settings file again (after an import).
+    fn reload(&mut self) {
+        let mut buf = [0u8; 4096];
+        let text = settings::read(&mut buf);
+        self.zone = settings::time_zone(text);
+        self.ro = settings::value(text, "tastatura") == Some("ro");
+        let (light, big) = cyber_user::tema::choice(text);
+        (self.light, self.big) = (light, big);
+        self.power = settings::power(text);
+        self.security_auto = settings::value(text, "actualizari_securitate") != Some("intreaba");
+        self.announce_others = settings::value(text, "actualizari_mari") != Some("oprit");
+        self.lock = LOCK_STEPS.iter().position(|&m| Some(m) == settings::value(text, "blocare_dupa").and_then(|v| v.parse().ok())).unwrap_or(0);
+        self.saved = self.values();
     }
 
     fn values(&self) -> (i32, bool, usize, bool, bool, bool, bool, usize) {
@@ -422,6 +451,37 @@ impl Settings {
                     println!("settings: {}", self.status);
                     return;
                 }
+                Kind::Export if inside(WIDE, top, x, y) => {
+                    self.status = match export_to(None) {
+                        Ok((p, keys, pic)) => format!("exportat: {} chei{} in {}", keys, if pic { " si poza" } else { "" }, p),
+                        Err(e) => e,
+                    };
+                    println!("settings: {}", self.status);
+                    return;
+                }
+                Kind::Import if inside(WIDE, top, x, y) => {
+                    let Some(path) = default_import() else {
+                        self.status = format!("nu gasesc {} (fa intai Exporta pe celalalt calculator)", setari_mutare::DEFAULT_PATHS.join(" sau "));
+                        println!("settings: import: {}", self.status);
+                        return;
+                    };
+                    let take = self.import_ready;
+                    self.import_ready = false;
+                    self.status = match import_from(path, take) {
+                        Ok(lines) if take => {
+                            self.reload();
+                            lines.last().cloned().unwrap_or_default()
+                        }
+                        Ok(lines) => {
+                            self.import_ready = true;
+                            println!("settings: import: {}", lines[0]);
+                            format!("{} verificat: {} schimbari; apasa Sigur? ca sa le iei", path, lines.len() - 1)
+                        }
+                        Err(e) => format!("refuzat: {}", e),
+                    };
+                    println!("settings: import: {}", self.status);
+                    return;
+                }
                 Kind::Startup if inside(WIDE, top, x, y) => {
                     self.panel = START_PANEL;
                     self.query.clear();
@@ -481,7 +541,7 @@ impl Settings {
                 let mut buf = [0u8; 1024];
                 cyber_user::last_crash(&mut buf).0.to_string()
             }
-            Kind::Open(..) | Kind::Rights | Kind::Startup => String::new(),
+            Kind::Open(..) | Kind::Rights | Kind::Startup | Kind::Export | Kind::Import => String::new(),
         }
     }
 
@@ -548,10 +608,13 @@ impl Settings {
                 Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers | Kind::Theme | Kind::TextSize | Kind::LockAfter => &[(WIDE, "schimba")],
                 Kind::Announced => &[(WIDE, "Sari")],
                 Kind::Open(..) | Kind::Rights | Kind::Startup => &[(WIDE, "Deschide")],
+                Kind::Export => &[(WIDE, "Exporta")],
+                Kind::Import if self.import_ready => &[(WIDE, "Sigur?")],
+                Kind::Import => &[(WIDE, "Importa")],
                 _ => &[],
             };
             for &(b, label) in buttons {
-                c.fill(b.0, top + b.1, b.2, b.3, BUTTON);
+                c.fill(b.0, top + b.1, b.2, b.3, if label == "Sigur?" { ASK } else { BUTTON });
                 c.text(b.0 + (b.2 - label.len() * 12) / 2, top + b.1 + 5, label, WHITE, 2);
             }
         }
@@ -562,7 +625,116 @@ impl Settings {
     }
 }
 
+/// "2026-12-05 21:03 UTC", or "" without a clock.
+fn now_text() -> String {
+    cyber_user::time().map(|t| format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute) + " UTC").unwrap_or_default()
+}
+
+/// Writes the export file (to `path`, else to the first default place that takes it); (path, keys, with picture).
+fn export_to(path: Option<&str>) -> Result<(String, usize, bool), String> {
+    let current = setari_mutare::current_text();
+    let picture = profil::PICTURE_PATHS.iter().find_map(|p| setari_mutare::read_file(p, 64 * 1024)).filter(|d| profil::bmp_pixels(d).is_some());
+    let (text, keys) = setari_mutare::export_text(&current, picture.as_deref(), &now_text());
+    let places: Vec<&str> = match path {
+        Some(p) => alloc::vec![p],
+        None => setari_mutare::DEFAULT_PATHS.to_vec(),
+    };
+    let mut last = String::from("niciun loc");
+    for p in places {
+        match setari_mutare::write_file(p, text.as_bytes()) {
+            Ok(()) => return Ok((p.to_string(), keys, picture.is_some())),
+            Err(e) => last = format!("{}: {}", p, error_text(e)),
+        }
+    }
+    Err(format!("nu pot scrie exportul ({})", last))
+}
+
+/// The first default export file that exists.
+fn default_import() -> Option<&'static str> {
+    setari_mutare::DEFAULT_PATHS.into_iter().find(|p| cyber_user::stat(p) >= 0)
+}
+
+/// Checks `path` and, with `take`, imports it. The lines for the terminal (the first one is the summary).
+fn import_from(path: &str, take: bool) -> Result<Vec<String>, String> {
+    let data = setari_mutare::read_file(path, 512 * 1024).ok_or_else(|| format!("nu pot citi {}", path))?;
+    let checked = setari_mutare::check(&data, |b| profil::bmp_pixels(b).is_some())?;
+    let current = setari_mutare::current_text();
+    let (changed, same) = setari_mutare::changes(&current, &checked);
+    let mut lines = alloc::vec![format!(
+        "{} verificat (SHA-256 bun, facut {}): {} chei, {} se schimba, {} la fel{}{}",
+        path,
+        if checked.made.is_empty() { "?" } else { &checked.made },
+        checked.pairs.len(),
+        changed.len(),
+        same,
+        if checked.picture.is_some() { ", cu poza de profil" } else { "" },
+        if checked.unknown.is_empty() { String::new() } else { format!(", necunoscute: {}", checked.unknown.join(" ")) }
+    )];
+    for (k, old, new) in &changed {
+        lines.push(format!("  {}: {} -> {}", k, old, new));
+    }
+    if !take {
+        return Ok(lines);
+    }
+    let text = setari_mutare::merged(&current, &checked)?;
+    let kept = setari_mutare::keep_old();
+    // A whole read first: `settings::save` refuses after a cut one.
+    let mut big = alloc::vec![0u8; 16 * 1024];
+    let _ = settings::read(&mut big);
+    let saved = settings::save(text.as_bytes()).map_err(|e| format!("nu pot salva setarile: {}", error_text(e)))?;
+    if let Some(bytes) = &checked.picture
+        && let Some(px) = profil::bmp_pixels(bytes)
+    {
+        profil::save_picture(saved, &px).map_err(|e| format!("setarile da, poza nu: {}", error_text(e)))?;
+    }
+    lines.push(format!("importat in {}{}", saved, kept.map(|k| format!("; cele vechi in {}", k)).unwrap_or_default()));
+    // The window frames follow the theme at once (as a save from the window does).
+    let mut buf = [0u8; 4096];
+    let (light, _) = cyber_user::tema::choice(settings::read(&mut buf));
+    cyber_user::set_ui_theme(light);
+    Ok(lines)
+}
+
+/// `settings export|verifica|import ...`; None when the arguments are for the window.
+fn command(args: &[&str]) -> Option<i64> {
+    match args {
+        ["export"] | ["export", _] => Some(match export_to(args.get(1).copied()) {
+            Ok((p, keys, pic)) => {
+                println!("settings: export: {} chei{} in {}", keys, if pic { " si poza de profil" } else { "" }, p);
+                0
+            }
+            Err(e) => {
+                println!("settings: export: {}", e);
+                1
+            }
+        }),
+        ["verifica", path] | ["import", path] => Some(match import_from(path, args[0] == "import") {
+            Ok(lines) => {
+                for l in lines {
+                    println!("settings: {}: {}", args[0], l);
+                }
+                0
+            }
+            Err(e) => {
+                println!("settings: {}: refuzat: {}", args[0], e);
+                1
+            }
+        }),
+        ["export", ..] | ["verifica", ..] | ["import", ..] => {
+            println!("folosire: settings export [cale] | settings verifica <cale> | settings import <cale>");
+            Some(2)
+        }
+        _ => None,
+    }
+}
+
 fn main() -> i64 {
+    {
+        let args: Vec<&str> = cyber_user::args().skip(1).collect();
+        if let Some(code) = command(&args) {
+            return code;
+        }
+    }
     let mut buf = [0u8; 2048];
     let text = settings::read(&mut buf);
     let (zone, ro) = (settings::time_zone(text), settings::value(text, "tastatura") == Some("ro"));
@@ -582,6 +754,7 @@ fn main() -> i64 {
         hits: Vec::new(),
         status: "scrie ca sa cauti; Esc = iesire".to_string(),
         confirm: None,
+        import_ready: false,
     };
     s.saved = s.values();
     let win = match Window::open("Setari", W, H) {
