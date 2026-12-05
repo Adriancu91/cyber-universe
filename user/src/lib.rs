@@ -556,6 +556,26 @@ pub fn audio_pending() -> Result<usize, i64> {
     if r < 0 { Err(r) } else { Ok(r as usize) }
 }
 
+/// P6-TUF-61: starts recording from the card's input (microphone or line in), 16-bit stereo at 48 kHz. System programs
+/// only; `E_NOT_FOUND` when the card has no input, `E_BUSY` while another recording runs.
+pub fn audio_record_start() -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 7, 0, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
+}
+
+/// Takes what was recorded since the last call (whole frames, at most `buf.len()` bytes; 0 = nothing new yet). Call it
+/// at least every half second: the card's ring holds about 0.68 s, and a recording nobody reads for 2 s stops.
+pub fn audio_record_read(buf: &mut [u8]) -> Result<usize, i64> {
+    let r = syscall3(SYS_AUDIO, 8, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if r < 0 { Err(r) } else { Ok(r as usize) }
+}
+
+/// Stops the recording.
+pub fn audio_record_stop() -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 9, 0, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
+}
+
 /// Stops the sound at once.
 pub fn audio_stop() -> Result<(), i64> {
     let r = syscall3(SYS_AUDIO, 5, 0, 0);

@@ -424,6 +424,8 @@ fn run_tests() -> ! {
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
     test_agenda(); // P6-TUF-60
+    #[cfg(feature = "test-inregistrare")]
+    test_recording(); // P6-TUF-61
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4265,6 +4267,56 @@ fn test_slideshow() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
     serial_println!("test: prezentare OK");
+}
+
+/// P6-TUF-61 (coada #59), scenario `inregistrare` (QEMU `hda-micro` with the `none` audio backend: the microphone gives
+/// silence): the card finds its microphone path; `inregistrare 2 <file>` writes a WAV of about 2 s whose sound the card
+/// really wrote (the ring starts filled with 0xA5); an existing file is refused; the window records and saves to
+/// `inregistrari/`; a recording nobody reads stops by itself.
+#[cfg(feature = "test-inregistrare")]
+fn test_recording() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/inregistrare", args).expect("test: /bin/inregistrare");
+        proc::wait(pid)
+    };
+    let input = drivers::hda::HDA.lock().as_ref().and_then(|h| h.input.clone());
+    assert!(input.is_some(), "test inregistrare: placa nu are intrare");
+    serial_println!("test: inregistrare: intrare {}", input.unwrap_or_default());
+    assert!(run(&["inregistrare", "2", "/disk/proba.wav"]) == 0, "test inregistrare: din terminal");
+    let wav = fs::read_all("/disk/proba.wav").expect("test inregistrare: proba.wav lipseste");
+    let data = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
+    assert!(wav.starts_with(b"RIFF") && &wav[8..16] == b"WAVEfmt " && &wav[36..40] == b"data", "test inregistrare: antet WAV gresit");
+    assert!(wav.len() == 44 + data && (300_000..=420_000).contains(&data), "test inregistrare: {} octeti de sunet pentru 2 s", data);
+    let marks = wav[44..].iter().filter(|&&b| b == 0xA5).count();
+    assert!(marks * 100 < data, "test inregistrare: placa nu a scris sunetul ({} octeti 0xA5)", marks);
+    serial_println!("test: inregistrare: {} octeti de sunet scrisi de placa", data);
+    assert!(fs::kind("/disk/.proba.wav.tmp").is_err(), "test inregistrare: fisierul temporar a ramas");
+    assert!(run(&["inregistrare", "1", "/disk/proba.wav"]) == 1, "test inregistrare: a scris peste un fisier");
+    assert!(run(&["inregistrare", "0"]) == 1, "test inregistrare: 0 secunde primite");
+
+    let app = proc::spawn_path("/bin/inregistrare", &["inregistrare"]).expect("test: /bin/inregistrare");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test inregistrare: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(300);
+    push_key(Key::Char(' '));
+    sched::sleep_ms(1500);
+    serial_println!("INREGISTRARE: captura");
+    sched::sleep_ms(700);
+    push_key(Key::Char(' '));
+    sched::sleep_ms(800);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test inregistrare: fereastra nu s-a inchis");
+    let saved = fs::read_all("/disk/inregistrari/inregistrare-001.wav").expect("test inregistrare: inregistrare-001.wav lipseste");
+    assert!(saved.len() > 44 + 192_000, "test inregistrare: fereastra a salvat doar {} octeti", saved.len());
+
+    assert!(drivers::hda::HDA.lock().as_mut().is_some_and(|h| h.record_start().is_ok()), "test inregistrare: pornirea din nucleu");
+    sched::sleep_ms(2600);
+    assert!(drivers::hda::HDA.lock().as_ref().is_some_and(|h| !h.recording), "test inregistrare: nu s-a oprit singura");
+    serial_println!("test: inregistrare OK");
 }
 
 /// P6-TUF-60 (coada #58), scenario `agenda`: the agenda and contacts, encrypted with a key that lives only in the vault.

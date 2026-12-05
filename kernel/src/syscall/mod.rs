@@ -713,6 +713,47 @@ fn audio(op: u64, a2: u64, a3: u64) -> i64 {
             }
             None => E_NOT_FOUND,
         },
+        // P6-TUF-61: recording (the microphone): system programs only, never an installed module.
+        7..=9 if crate::proc::with_rights(|r| r.is_installed_app()).unwrap_or(false) => {
+            crate::warn!("drepturi: {}: inregistrarea e doar pentru programele sistemului", crate::proc::current_name());
+            E_DENIED
+        }
+        7 => match HDA.lock().as_mut() {
+            Some(h) => match h.record_start() {
+                Ok(()) => {
+                    crate::info!("sunet: inregistrare pornita de {}", crate::proc::current_name());
+                    0
+                }
+                Err(e) => {
+                    crate::warn!("sunet: {}", e);
+                    if h.recording { E_BUSY } else { E_NOT_FOUND }
+                }
+            },
+            None => E_NOT_FOUND,
+        },
+        8 => {
+            if a3 > 256 * 1024 || !user_range_ok(a2, a3, true) {
+                return if a3 > 256 * 1024 { E_INVALID } else { E_FAULT };
+            }
+            // SAFETY: the whole range was just checked to be writable user memory of the current address space.
+            let out = unsafe { core::slice::from_raw_parts_mut(a2 as *mut u8, a3 as usize) };
+            match HDA.lock().as_mut() {
+                Some(h) if h.recording => h.record_read(out) as i64,
+                Some(_) => E_INVALID,
+                None => E_NOT_FOUND,
+            }
+        }
+        9 => match HDA.lock().as_mut() {
+            Some(h) => {
+                let was = h.recording;
+                h.record_stop();
+                if was {
+                    crate::info!("sunet: inregistrare oprita ({} octeti, {} depasiri)", h.captured, h.overruns);
+                }
+                0
+            }
+            None => E_NOT_FOUND,
+        },
         _ => E_INVALID,
     }
 }
