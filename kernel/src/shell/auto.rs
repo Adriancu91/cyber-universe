@@ -286,7 +286,8 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
     }
     match words.as_slice() {
         [] => Err("rand gol"),
-        ["hw" | "lspci" | "lsusb" | "net" | "mem" | "uptime" | "raport" | "analiza", ..] => Ok(()),
+        ["hw" | "lspci" | "lsusb" | "net" | "mem" | "uptime" | "caderi" | "raport" | "analiza", ..] => Ok(()),
+        ["help"] => Ok(()), // P6-TUF-02 (centre 09:16): the list of commands, reads only
         // P6-TUF-01 (C-179): the state sent to the live panel on TUF, on its own thread (reads only; the list goes on).
         ["panou", s] if s.parse::<u64>().is_ok() => Ok(()),
         ["panou", "opreste" | "stare"] => Ok(()),
@@ -629,10 +630,10 @@ pub(super) fn say(text: &str) {
 /// Boot-time self test of the allow-list (every `auto` test build).
 #[cfg(feature = "test-auto")]
 pub fn self_test() {
-    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare"] {
+    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help"] {
         assert!(allowed(ok).is_ok(), "auto: `{}` trebuia permis", ok);
     }
-    for bad in ["test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste"] {
+    for bad in ["test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
     crate::info!("test: lista alba a modului automat OK");

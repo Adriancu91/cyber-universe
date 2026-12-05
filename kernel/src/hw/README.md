@@ -78,3 +78,4 @@ placă într-un Release următor. În ciclu (`for_cycle`): termen 5 minute, hră
 Test: scenariul `tco` (QEMU q35, `-global ICH9-LPC.noreboot=false`): armat la ~4 s și hrănit 12 s → nicio repornire; apoi
 nehrănit → repornire (scenariul așteaptă resetarea).
 Încă nu: NO_REBOOT pe PCH seria 100+ (e în PMC, alt loc) — de lămurit după citirea de pe workstation.
+- `despre.rs` (P6-TUF-06): rândurile ferestrei „Despre sistem” (`/bin/despre`, prin `sysinfo` tip 4): versiunea, calculatorul, procesorul, memoria, ecranul, placa video, rețeaua, discurile; fără numere de serie sau adrese. Test: scenariul `despre`.

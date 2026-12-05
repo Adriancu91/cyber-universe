@@ -1,0 +1,1 @@
+Disc de test pentru scenariul ceas (P6-TUF-22): alarmele se scriu in config/alarme.txt.

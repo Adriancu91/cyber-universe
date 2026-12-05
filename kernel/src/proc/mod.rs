@@ -470,6 +470,11 @@ pub fn list() -> Vec<(u64, String)> {
     PROCS.lock().iter().map(|p| (p.thread, p.name.clone())).collect()
 }
 
+/// P6-TUF-30: the running programs with their permissions: (thread id, name, `Rights::describe`).
+pub fn rights_list() -> Vec<(u64, String, String)> {
+    PROCS.lock().iter().map(|p| (p.thread, p.name.clone(), p.rights.describe())).collect()
+}
+
 /// Whether the program on thread `id` is still running.
 pub fn running(id: u64) -> bool {
     PROCS.lock().iter().any(|p| p.thread == id)

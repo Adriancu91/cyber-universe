@@ -11,6 +11,10 @@
 //!   the old version.
 //! With `/usb/actualizare-automata` on the stick, `auto_update` runs `actualizeaza` at boot and restarts into the new
 //! version when there is one.
+//! P6-TUF-25 step 2 (decision of 5 Dec 11:49): `background_check` looks for a new release a few minutes after boot and
+//! then once a day (`/bin/actualizeaza --automat`: a signed security fix is installed by itself, the rest only announced),
+//! never while the board is busy (`update_refused`: the rules of `swap_refused` plus a long job running). An installed
+//! fix waits for the next restart Adrian chooses (the desktop shows the restart notice); nothing restarts by itself.
 //! Every confirmation and every return leaves a report in `raport/actualizare-<date>.txt` on the stick; with a GitHub
 //! token on the stick (`github.token`, fine-grained, only "Contents" of the hub) it is also sent to the hub
 //! (`Adriancu91/Cyber-hub`, `rezultate/os-actualizari/`) with `/bin/gh-trimite`.
@@ -155,6 +159,119 @@ pub fn return_to_old(dir: &str, why: &str) -> Result<(), String> {
     let _ = write_file(&path(dir, STORY), note.as_bytes());
     report(dir, &format!("REVENIRE: {}", note));
     Ok(())
+}
+
+/// P6-TUF-08 (centre 09:35, variant A): why `porneste vechi` must not run now, if it must not. The command is red: it
+/// changes the version under the board, so it is refused while the board may be busy with a test or a lab run
+/// (`laborator-ocupat.txt` on the stick not saying LIBER, the automatic test list `auto/teste.txt`) and while a new
+/// version is on trial (`boot/incercare.txt`: its own return must decide).
+pub fn swap_refused(dir: &str) -> Option<String> {
+    if let Ok(v) = fs::read_all(&path(dir, "laborator-ocupat.txt")) {
+        let first = String::from_utf8_lossy(&v).lines().next().unwrap_or("").trim().to_ascii_uppercase();
+        if !first.starts_with("LIBER") {
+            return Some(String::from("placa e ocupata (laborator-ocupat.txt pe stick nu spune LIBER)"));
+        }
+    }
+    if fs::kind(&path(dir, "auto/teste.txt")).is_ok() {
+        return Some(String::from("lista automata de teste (auto/teste.txt) e pe stick: un test al centrului e pornit"));
+    }
+    if let Some((state, version)) = read_marker(dir) {
+        return Some(format!("versiunea {} e in incercare ({}); intai trebuie confirmata sau intoarsa", version, state));
+    }
+    None
+}
+
+/// P6-TUF-25 step 2: why the background update must not run now: the board busy (`swap_refused`) or a long job
+/// (`lucrare`) running or waiting.
+pub fn update_refused(dir: &str) -> Option<String> {
+    swap_refused(dir).or_else(|| crate::shell::lucrare::running_job().map(|n| format!("lucrarea {} e in curs", n)))
+}
+
+/// P6-TUF-25 step 2: one background check: `/bin/actualizeaza --automat` unless the board is busy. Returns the exit
+/// code (None = not run: busy or no network).
+pub fn check_once(dir: &str) -> Option<i64> {
+    if let Some(why) = update_refused(dir) {
+        crate::info!("actualizare in fundal: sar peste ({})", why);
+        return None;
+    }
+    if !crate::net::wait_ready(20_000) {
+        crate::info!("actualizare in fundal: reteaua nu are adresa; sar peste");
+        return None;
+    }
+    let id = crate::proc::spawn_path("/bin/actualizeaza", &["actualizeaza", "--automat"]).ok()?;
+    let code = crate::proc::wait_child(id);
+    if read_marker(dir).is_some_and(|(s, _)| s == "de-incercat") {
+        let version = read_marker(dir).map(|(_, v)| v).unwrap_or_default();
+        crate::info!("actualizare in fundal: reparatia de securitate {} e pusa; porneste la urmatoarea repornire", version);
+        report(dir, &format!("INSTALAT SINGUR: reparatia de securitate {} ({}); porneste la urmatoarea repornire\n", version, now_text()));
+    }
+    Some(code)
+}
+
+/// P6-TUF-25 step 2: the system thread: first check 5 minutes after boot, then every 24 hours; after an error the
+/// next try comes sooner (1 h, doubling up to 24 h).
+#[cfg(not(feature = "qemu-test"))]
+pub fn start_background_check() {
+    crate::sched::spawn_system(|| {
+        const DAY_MS: u64 = 24 * 3600 * 1000;
+        let mut wait = 5 * 60 * 1000;
+        let mut retry = 3600 * 1000;
+        loop {
+            crate::sched::sleep_ms(wait);
+            wait = match check_once("/usb") {
+                Some(1) => {
+                    let w = retry;
+                    retry = (retry * 2).min(DAY_MS);
+                    w
+                }
+                _ => {
+                    retry = 3600 * 1000;
+                    DAY_MS
+                }
+            };
+        }
+    });
+}
+
+/// P6-TUF-08: swaps the running version (kernel, initrd, VERSIUNE) with the one kept in `boot/vechi/`, so the stick
+/// always holds two and a second swap goes back. Each file is written as `.nou` next to its new place and read back
+/// before anything is replaced; VERSIUNE goes last. Returns (the version now in place, the one now kept). The caller
+/// checks `swap_refused` first and asks for the restart.
+pub fn swap_with_old(dir: &str) -> Result<(String, String), String> {
+    let first_line = |p: &str| {
+        fs::read_all(&path(dir, p)).ok().and_then(|v| String::from_utf8_lossy(&v).lines().next().map(|l| String::from(l.trim())))
+    };
+    let (now, kept) = (first_line("VERSIUNE").unwrap_or_default(), first_line("boot/vechi/VERSIUNE").unwrap_or_default());
+    if kept.is_empty() {
+        return Err(String::from("nu exista o versiune de rezerva in boot/vechi/ (apare dupa prima actualizare)"));
+    }
+    for (dest, old) in KEPT {
+        let (a, b) = (path(dir, dest), path(dir, old));
+        let (cur, prev) = (fs::read_all(&a).map_err(|e| format!("{}: {}", dest, e.message()))?, fs::read_all(&b).map_err(|e| format!("{}: {}", old, e.message()))?);
+        if cur.is_empty() || prev.is_empty() {
+            return Err(format!("{} sau {} e gol", dest, old));
+        }
+        for (to, data) in [(&a, &prev), (&b, &cur)] {
+            let new = format!("{}.nou", to);
+            write_file(&new, data)?;
+            if fs::read_all(&new).ok().as_deref() != Some(&data[..]) {
+                return Err(format!("{}: ce am citit inapoi nu e ce am scris", new));
+            }
+        }
+    }
+    for (dest, old) in KEPT {
+        for to in [path(dir, dest), path(dir, old)] {
+            let new = format!("{}.nou", to);
+            let _ = fs::remove(&to);
+            fs::rename(&new, &to).map_err(|e| format!("{}: {}", to, e.message()))?;
+        }
+    }
+    fs::flush(&path(dir, "boot")).map_err(|e| format!("golirea discului: {}", e.message()))?;
+    let note = format!("porneste vechi: pe stick e acum {}, iar {} e pastrata in boot/vechi/ ({})\n", kept, now, now_text());
+    let _ = write_file(&path(dir, STORY), note.as_bytes());
+    report(dir, &format!("SCHIMB DE VERSIUNE: {}", note));
+    crate::warn!("revenire: {}", note.trim());
+    Ok((kept, now))
 }
 
 /// The system reached the desktop / shell (called by `main`): the trial thread may confirm the new version.

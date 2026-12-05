@@ -1,5 +1,6 @@
 //! System settings, kept in `PATHS` (stick first) as `key = "value"` lines (the same small TOML subset as module.toml).
-//! Keys: `fus_orar` (hours added to the computer's clock, e.g. "+3") and `tastatura` ("us" or "ro").
+//! Keys: `fus_orar` (hours added to the computer's clock, e.g. "+3"), `tastatura` ("us" or "ro") and `putere` (the power
+//! profile, P6-TUF-31: "economic", "echilibrat", "performanta").
 
 /// P6-61 (C-84 item 7): the settings live on the stick when it is mounted with writing (they travel with it);
 /// the test disk / older place `/disk/config/` is the fallback (read when the stick has none, written when the
@@ -51,6 +52,49 @@ pub fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+/// P6-TUF-25 step 3: the release the daily check announced (`actualizeaza --automat` writes it on the stick, or on the
+/// test disk), as (tag, kind, notes); None when nothing waits for Adrian's click.
+pub const ANNOUNCED: [&str; 2] = ["/usb/actualizare-disponibila.txt", "/disk/actualizare-disponibila.txt"];
+
+pub fn announced(buf: &mut [u8]) -> Option<(&str, &str, &str)> {
+    for path in ANNOUNCED {
+        let fd = crate::open(path);
+        if fd < 0 {
+            continue;
+        }
+        let n = crate::read(fd, buf).max(0) as usize;
+        crate::close(fd);
+        let mut lines = core::str::from_utf8(&buf[..n]).ok()?.lines();
+        let tag = lines.next().filter(|t| t.starts_with("os-"))?;
+        return Some((tag, lines.next().unwrap_or("?"), lines.next().unwrap_or("")));
+    }
+    None
+}
+
+/// P6-TUF-25 step 3: "Sari peste versiunea asta": the announcement goes and the daily check stays quiet about `tag`
+/// (`actualizare-sarita.txt` next to it). Returns the announcement's place, or the error.
+pub fn skip_announced(tag: &str) -> Result<&'static str, i64> {
+    for path in ANNOUNCED {
+        if crate::remove(path) < 0 {
+            continue;
+        }
+        let skipped = if path.starts_with("/usb") { "/usb/actualizare-sarita.txt" } else { "/disk/actualizare-sarita.txt" };
+        let _ = crate::remove(skipped);
+        let r = crate::create(skipped, false);
+        let fd = if r < 0 { r } else { crate::open(skipped) };
+        if fd < 0 {
+            return Err(fd);
+        }
+        let line = [tag.as_bytes(), b"\n"];
+        for part in line {
+            crate::write(fd as u64, part);
+        }
+        crate::close(fd);
+        return Ok(skipped);
+    }
+    Err(-3)
+}
+
 /// The time zone in hours (from "+3", "-1", "0"); 0 if not set.
 pub fn time_zone(text: &str) -> i32 {
     let Some(v) = value(text, "fus_orar") else { return 0 };
@@ -59,4 +103,52 @@ pub fn time_zone(text: &str) -> i32 {
         None => (1, v.trim_start_matches('+')),
     };
     digits.parse::<i32>().map(|h| (sign * h).clamp(-12, 14)).unwrap_or(0)
+}
+
+/// P6-TUF-31: the power profiles (setting value, name shown, what it is meant to do). Only the choice and its display
+/// exist; nothing changes on the machine yet (that needs the centre's thermal guard first).
+pub const POWER: [(&str, &str, &str); 3] = [
+    ("economic", "Economic", "mai putina caldura si zgomot: un singur nucleu, lucrari grele amanate"),
+    ("echilibrat", "Echilibrat", "implicit: cum merge sistemul azi"),
+    ("performanta", "Performanta", "tot procesorul la lucru, pentru compilari si calcule lungi"),
+];
+/// The profile used when none is chosen.
+pub const POWER_DEFAULT: usize = 1;
+
+/// The power profile in settings text (index in `POWER`); `POWER_DEFAULT` when not set or unknown.
+pub fn power(text: &str) -> usize {
+    value(text, "putere").and_then(|v| POWER.iter().position(|p| p.0 == v)).unwrap_or(POWER_DEFAULT)
+}
+
+/// Settings text with `key = "value"` set, written into `out`: the key's line replaced, or added at the end; every
+/// other line kept. Returns the length, or None when `out` is too small.
+pub fn with(text: &str, key: &str, value: &str, out: &mut [u8]) -> Option<usize> {
+    let mut n = 0;
+    let mut put = |s: &str, n: &mut usize| -> Option<()> {
+        let end = n.checked_add(s.len()).filter(|&e| e <= out.len())?;
+        out[*n..end].copy_from_slice(s.as_bytes());
+        *n = end;
+        Some(())
+    };
+    let mut done = false;
+    for line in text.lines() {
+        if line.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
+            if done {
+                continue;
+            }
+            done = true;
+            for part in [key, " = \"", value, "\"\n"] {
+                put(part, &mut n)?;
+            }
+        } else {
+            put(line, &mut n)?;
+            put("\n", &mut n)?;
+        }
+    }
+    if !done {
+        for part in [key, " = \"", value, "\"\n"] {
+            put(part, &mut n)?;
+        }
+    }
+    Some(n)
 }

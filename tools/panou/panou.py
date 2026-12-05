@@ -21,11 +21,16 @@ import argparse, collections, hmac, json, os, re, subprocess, sys, threading, ti
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HUB = "Adriancu91/Cyber-hub"
+# The Kronos executor's queue (read only, as the command centre allowed on 5 Dec 09:00): its newest task lines.
+KRONOS_REPO = "Adriancu91/cyberspace"
+KRONOS_QUEUE = "plan/coada.md"
 API = "https://api.github.com"
 POLL_S = 60
 # A source that has not changed for this long is shown as silent ("OS-ul nu mai trimite").
 STALE_S = 5 * 60
-MAX_FILE = 512 * 1024
+# While a test row boots the OS is quiet; the panel says "pornește" (yellow) for this long before "nu mai trimite" (red).
+BOOT_QUIET_S = 15 * 60
+MAX_FILE = 4 * 1024 * 1024  # the Kronos queue alone is ~1 MiB
 # The sources written by the OS itself (the others are written by the command centre).
 OS_SOURCES = ("agent", "puls", "os")
 # Step 3: the states the OS sends itself (docs/plans/P6-TUF-01.md, kernel/src/shell/panou.rs).
@@ -156,13 +161,159 @@ def parse_table(text):
     return rows
 
 
-def parse_queue(md):
-    """`placa/COADA.md` -> the queue table (first row = running now) + the 5 newest board-journal lines."""
+MONTHS = {"ian": 1, "feb": 2, "mar": 3, "apr": 4, "mai": 5, "iun": 6, "iul": 7, "aug": 8, "sep": 9, "oct": 10,
+          "noi": 11, "nov": 11, "dec": 12}
+CENTRE_LINE = re.compile(r"^- (\d{1,2}):(\d{2}), (\d{1,2}) ([a-zăî]{3})[a-zăî]*\.? \(([^)]+)\): (.+)$")
+RECORD = re.compile(r"record (\d{1,3}(?:[ \u00a0.]\d{3})*)\s*\((\d+(?:,\d+)?) ?%\)")
+CENTRE_KEPT = 8
+
+
+def line_time(day, month, hour, minute, now=None):
+    """'D mon HH:MM' (no year: this year, or last year when that would be in the future) -> epoch seconds."""
+    now = now or time.time()
+    year = time.localtime(now).tm_year
+    for y in (year, year - 1):
+        try:
+            t = time.mktime((y, month, day, hour, minute, 0, 0, 0, -1))
+        except (OverflowError, ValueError):
+            return None
+        if t <= now + 86400:
+            return t
+    return None
+
+
+def parse_queue(md, now=None):
+    """`placa/COADA.md` -> the centre's newest lines (they are added at the END: `- HH:MM, D dec (centru): …`), newest
+    first; the newest record (`record N (P %)`); the old table and the old board journal, kept small."""
     secs = sections(md)
     _, q = find_section(secs, "Coada")
     _, j = find_section(secs, "Jurnalul")
-    lines = [l.strip()[2:] for l in j.splitlines() if l.strip().startswith("- ")]
-    return {"coada": parse_table(q)[:10], "jurnal": lines[:5]}
+    lines = []
+    for raw in md.splitlines():
+        m = CENTRE_LINE.match(raw.strip())
+        if m and m[4][:3] in MONTHS:
+            lines.append({"ora_s": line_time(int(m[3]), MONTHS[m[4][:3]], int(m[1]), int(m[2]), now),
+                          "cand": f"{m[1]}:{m[2]}, {m[3]} {m[4]}", "cine": m[5], "text": m[6]})
+    rec = None
+    for m in RECORD.finditer(md):
+        rec = {"simboluri_s": m[1].replace("\u00a0", " "), "procent": m[2]}
+    old = [l.strip()[2:] for l in j.splitlines() if l.strip().startswith("- ")]
+    return {"randuri": lines[-CENTRE_KEPT:][::-1], "record": rec, "coada": parse_table(q)[:10], "jurnal": old[:3]}
+
+
+CYCLE_NAME = re.compile(r"ciclu-auto-(\d{8})-(\d{4})\.txt$")
+GPU_LOG = re.compile(r"gpu-jurnal-(\d+)\.txt$")
+
+
+def parse_cycle(name, text):
+    """One `ciclu-auto-AAAALLZZ-HHMM.txt` report of the OS (one row of a board test from the automatic list): when it
+    ended (the name's time) and started, what ran, the result, the speed lines (no end line = cut short)."""
+    m = CYCLE_NAME.search(name)
+    start = None
+    if m:
+        try:
+            start = time.mktime(time.strptime(m[1] + m[2], "%Y%m%d%H%M"))
+        except ValueError:
+            pass
+    out = {"nume": name, "inceput_s": start, "sfarsit_s": None, "in_lucru": None, "rezultat": None, "gata_ms": None, "viteza": []}
+    for line in text.splitlines():
+        if line.startswith("in lucru:") and out["in_lucru"] is None:
+            out["in_lucru"] = line[len("in lucru:"):].strip()[:300]
+        elif line.startswith("REZULTAT"):
+            out["rezultat"] = line[:400]
+        elif line.startswith("-- gata in "):
+            g = re.match(r"-- gata in (\d+) ms", line)
+            out["gata_ms"] = int(g[1]) if g else None
+        elif "simboluri/s" in line or "simb/s" in line:
+            out["viteza"].append(line.strip()[:200])
+    out["viteza"] = out["viteza"][-3:]
+    # The OS names the report when it writes it, at the END of the row: the start is that time minus the duration.
+    out["ora_s"] = out["sfarsit_s"] = start if out["gata_ms"] is not None else None
+    if start is not None and out["gata_ms"] is not None:
+        out["inceput_s"] = start - out["gata_ms"] / 1000
+    return out
+
+
+TASK_HEAD = re.compile(r"^### (S\d+) — (.+)$")
+
+
+def parse_kronos_queue(md):
+    """The executor's `plan/coada.md` -> the newest tasks (id, title, state): the ones in work first, then the last 3."""
+    tasks, cur = [], None
+    for line in md.splitlines():
+        m = TASK_HEAD.match(line.strip())
+        if m:
+            cur = {"id": m[1], "titlu": m[2].strip()[:200], "stare": None}
+            tasks.append(cur)
+        elif cur and cur["stare"] is None and line.startswith("- stare:"):
+            cur["stare"] = line[len("- stare:"):].strip().replace("**", "")[:300]
+    # The file is not always in number order (an archive part may follow): the newest = the highest numbers.
+    tasks.sort(key=lambda t: int(t["id"][1:]))
+    work = [t for t in tasks if t["stare"] and re.match(r"(in_lucru|în lucru)", t["stare"], re.I)]
+    return {"in_lucru": work[-3:][::-1], "ultimele": tasks[-3:][::-1]}
+
+
+def parse_kronos(md):
+    """`stare/kronos.md` (the Kronos supervisor's state) -> its time and the 'Acum' / 'Urmează' points."""
+    secs = sections(md)
+    out = {}
+    m = re.search(r"\*\*Actualizat:\*\*\s*([^\n·]*)", md)
+    if m:
+        out["actualizat"] = m[1].strip()
+        out["ora_s"] = parse_stamp(m[1])
+    for key, prefix in (("acum", "Acum"), ("urmeaza", "Urmează")):
+        _, body = find_section(secs, prefix)
+        out[key] = [l.strip()[2:].strip()[:400] for l in body.splitlines() if l.strip().startswith("- ")][:6]
+    return out
+
+
+KRONOS_ON_BOARD = re.compile(r"\b(S\d{3})\b[^.;]*\b(pe plac[ăa]|in_lucru|în lucru|ruleaz[ăa]|pornit)", re.I)
+STARTED = re.compile(r"\bpornit|\bpornesc|porneste-test", re.I)
+# A board test of the centre has 3 rows (GHID_OPUS: martor / proba / martor); each row leaves one ciclu-auto report.
+ROWS_PER_TEST = 3
+OS_TAG = re.compile(r"\bos-(\d{3,4})\b")
+
+
+def board_band(src, now):
+    """The big state band, DEDUCED from the sources (always with the line it came from): the centre's newest line that
+    started an os-N (younger than 3 h) with fewer than 3 row reports since = TEST OS (row k of 3); else the centre's
+    newest line (younger than 3 h) that puts Kronos on the board = ANTRENARE KRONOS; else the OS sending = OS PORNIT;
+    else LIBER."""
+    cyc = (src.get("rezultate") or {}).get("date") or {}
+    lines = ((src.get("placa") or {}).get("date") or {}).get("randuri") or []
+    tag = None
+    for l in lines:
+        m = OS_TAG.search(l["text"])
+        if m:
+            tag = "os-" + m[1]
+            break
+    # A test of several rows (one report per row): the centre's newest line that started an os-N, and the reports since.
+    for l in lines:
+        m = OS_TAG.search(l["text"])
+        if m and STARTED.search(l["text"]) and l.get("ora_s") and now - l["ora_s"] < 3 * 3600:
+            done = [t for t in cyc.get("inceputuri_s") or [] if t >= l["ora_s"]]  # report times = row ends
+            if len(done) < ROWS_PER_TEST:
+                # Each row restarts the OS (Windows -> OS): it is quiet until it boots, from the start line or the
+                # previous row's report.
+                return {"stare": "TEST OS", "ce": f"os-{m[1]} · rândul {len(done) + 1} din {ROWS_PER_TEST} (după rapoartele de azi)",
+                        "de_la_s": l["ora_s"], "rand_de_la_s": max([l["ora_s"]] + done),
+                        "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
+            break
+        if m:
+            break
+    for l in lines:
+        if l.get("ora_s") and now - l["ora_s"] < 3 * 3600:
+            k = KRONOS_ON_BOARD.search(l["text"])
+            if k and "gata" not in l["text"][k.start():k.end() + 12].lower():
+                return {"stare": "ANTRENARE KRONOS", "ce": k[1], "de_la_s": l["ora_s"],
+                        "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
+            break
+    os_fresh = [k for k in OS_SOURCES if k in src and src[k].get("ora_s") and now - src[k]["ora_s"] <= STALE_S]
+    if os_fresh:
+        return {"stare": "OS PORNIT", "ce": "fără test de placă în curs", "de_la_s": None,
+                "din": "OS-ul trimite (" + ", ".join(os_fresh) + ")"}
+    return {"stare": "LIBER", "ce": "nimic în curs, după sursele citite", "de_la_s": None,
+            "din": "niciun test în curs, niciun rând recent cu Kronos pe placă, OS-ul nu trimite"}
 
 
 def parse_puls(text):
@@ -189,8 +340,9 @@ class Hub:
     def __init__(self, folder=None, token=None):
         self.folder, self.token, self.etags = folder, token, {}
 
-    def _local(self, path, ref):
-        p = os.path.join(self.folder, "os-live" if ref == "os/live" else "main", path)
+    def _local(self, path, ref, repo=HUB):
+        top = "kronos" if repo == KRONOS_REPO else "os-live" if ref == "os/live" else "main"
+        p = os.path.join(self.folder, top, path)
         if os.path.isdir(p):
             return "dir", sorted(os.listdir(p))
         if not os.path.isfile(p):
@@ -198,16 +350,16 @@ class Hub:
         with open(p, "rb") as f:
             return "nou", f.read(MAX_FILE).decode("utf-8", "replace")
 
-    def get(self, path, ref="main"):
+    def get(self, path, ref="main", repo=HUB):
         """-> ("nou", text) | ("neschimbat", None) | ("lipsa", None) | ("dir", [names]); errors raise."""
         if self.folder:
-            return self._local(path, ref)
+            return self._local(path, ref, repo)
         if not self.token:
             # At boot without a login the keyring that keeps gh's token is locked: try again at every poll.
             self.token = gh_token()
             if not self.token:
                 raise RuntimeError("fara token GitHub (`gh auth token`; dupa pornire, pana la logare)")
-        url = f"{API}/repos/{HUB}/contents/{path}?ref={ref}"
+        url = f"{API}/repos/{repo}/contents/{path}?ref={ref}"
         req = urllib.request.Request(url, headers={
             "Accept": "application/vnd.github.raw", "User-Agent": "cyber-panou",
             "Authorization": f"Bearer {self.token}", "X-GitHub-Api-Version": "2022-11-28"})
@@ -274,6 +426,8 @@ class Panel:
         self.src = {}  # name -> {"date": …, "ora_s": …, "schimbat_s": …, "eroare": …}
         self.last_poll = None
         self.sessions = []  # the live sessions on os/live, as last listed (a 304 keeps them)
+        self.days = {}  # report folder -> names, as last listed (a 304 keeps them)
+        self.cycle_cache = {}
         self.changed = threading.Condition()  # woken at every state from the OS (the live streams wait on it)
         self.version = 0
 
@@ -292,9 +446,9 @@ class Panel:
                           "schimbat_s": time.time() if changed or "schimbat_s" not in old else old["schimbat_s"],
                           "eroare": None}
 
-    def _one(self, name, path, ref, parse):
+    def _one(self, name, path, ref, parse, repo=HUB):
         try:
-            kind, text = self.hub.get(path, ref)
+            kind, text = self.hub.get(path, ref, repo)
             if kind == "nou":
                 data = parse(text)
                 with self.lock:
@@ -308,10 +462,13 @@ class Panel:
                 self.src.setdefault(name, {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
             return "eroare"
 
-    def poll(self):
+    def poll(self, now=None):
         self._one("agent", "live/os-agent.md", "main", parse_agent)
         self._one("placa", "placa/COADA.md", "main", parse_queue)
         self._one("telefon", "live/telefon/stare.md", "os/live", parse_phone)
+        self._one("kronos", "stare/kronos.md", "main", parse_kronos)
+        self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
+        self._results(now)
         try:
             kind, names = self.hub.get("live", "os/live")
             if kind == "dir":
@@ -324,6 +481,41 @@ class Panel:
             with self.lock:
                 self.src.setdefault("puls", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
         self.last_poll = time.time()
+
+    def _results(self, now=None):
+        """The newest OS reports of today (`rezultate/os-automat/<azi>/`; before the first one of the day, yesterday's)."""
+        try:
+            for back in (0, 1):
+                day = time.strftime("%Y-%m-%d", time.localtime((now or time.time()) - back * 86400))
+                folder = f"rezultate/os-automat/{day}"
+                kind, names = self.hub.get(folder, "main")
+                if kind == "neschimbat":
+                    names = self.days.get(folder)
+                if kind == "lipsa" or not names:
+                    continue
+                self.days[folder] = names
+                cycles = sorted(n for n in names if CYCLE_NAME.search(n))
+                logs = sorted((int(GPU_LOG.search(n)[1]), n) for n in names if GPU_LOG.search(n))
+                starts = []
+                for n in cycles:
+                    m = CYCLE_NAME.search(n)
+                    try:
+                        starts.append(time.mktime(time.strptime(m[1] + m[2], "%Y%m%d%H%M")))
+                    except ValueError:
+                        pass
+                data = {"zi": day, "rapoarte": len(names), "gpu_jurnal": logs[-1][1] if logs else None,
+                        "ultimul": None, "inceputuri_s": starts}
+                if cycles:
+                    k, text = self.hub.get(f"{folder}/{cycles[-1]}", "main")
+                    if k == "nou":
+                        self.cycle_cache[cycles[-1]] = parse_cycle(cycles[-1], text)
+                    data["ultimul"] = self.cycle_cache.get(cycles[-1])
+                with self.lock:
+                    self._put("rezultate", data, (data["ultimul"] or {}).get("ora_s"))
+                return
+        except Exception as e:
+            with self.lock:
+                self.src.setdefault("rezultate", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
 
     def snapshot(self, now=None):
         now = now or time.time()
@@ -343,6 +535,10 @@ class Panel:
                 }
             os_live = [out["surse"][k] for k in OS_SOURCES if k in out["surse"]]
             out["os_tacut"] = all(s["tacut"] for s in os_live) if os_live else True
+            out["banda"] = board_band(self.src, now)
+            # Centre 09:15: a quiet OS is normal while a test row boots (Windows -> OS); red only after BOOT_QUIET_S.
+            row_from = out["banda"].get("rand_de_la_s")
+            out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
         return redact_all(out)
 
 
@@ -416,6 +612,12 @@ def make_handler(panel, page, receiver=None, os_only=False):
                 self._stream()
             elif path in ("/", "/index.html"):
                 self._send(200, page, "text/html; charset=utf-8")
+            elif path == "/catalog.json":
+                try:
+                    with open(os.path.join(HERE, "catalog.json"), "rb") as f:
+                        self._send(200, f.read(), "application/json")
+                except OSError:
+                    self._send(404, b"fara catalog\n", "text/plain; charset=utf-8")
             elif path == "/stare.json":
                 self._send(200, json.dumps(panel.snapshot(), ensure_ascii=False).encode(), "application/json")
             else:

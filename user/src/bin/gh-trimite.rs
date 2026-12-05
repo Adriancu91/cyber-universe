@@ -108,11 +108,28 @@ fn main() -> i64 {
             }
         };
     }
+    // P6-351 step 3: `--coada-stare <fisier>` = the OS's test-queue state, always the hub (`hub =` from /etc/github.conf),
+    // always `placa/coada-os-stare.md` (the one hub file the OS writes for its queue); no other path is possible here.
+    if args.first() == Some(&"--coada-stare") {
+        let Some(file) = args.get(1).copied() else {
+            println!("folosire: gh-trimite --coada-stare <fisier>");
+            return 1;
+        };
+        let c = config();
+        return match run(&c, file, &c.hub, QUEUE_STATE, "cyber-universe: starea cozii de teste OS", None) {
+            Ok(()) => 0,
+            Err(e) => {
+                println!("gh-trimite: {}", e);
+                1
+            }
+        };
+    }
     if args.len() < 3 {
         println!("folosire: gh-trimite <fisier> <proprietar/depozit> <cale in depozit> [mesaj]");
         println!("          gh-trimite --ramura os/<nume> <fisier> <proprietar/depozit> <cale>   (commit pe ramura os/..., nu pe main)");
         println!("          gh-trimite --rapoarte [dosar]   (rapoartele noi din {} -> hub, rezultate/os-automat/<data>/)", REPORTS_DIR);
         println!("          gh-trimite --raspuns <fisier> K-<nr>   (raspunsul la o comanda din hub -> {}K-<nr>.txt)", ANSWERS_DIR);
+        println!("          gh-trimite --coada-stare <fisier>   (starea cozii de teste OS -> {})", QUEUE_STATE);
         println!("  exemplu: gh-trimite /disk/note.txt Adriancu91/cyber-universe note/azi.txt   (token in /usb/github.token)");
         return 1;
     }
@@ -125,6 +142,9 @@ fn main() -> i64 {
         }
     }
 }
+
+/// P6-351: the OS's queue state in the hub (written only by the OS; the centre writes `placa/coada-os.md`).
+const QUEUE_STATE: &str = "placa/coada-os-stare.md";
 
 /// C-104: where the answers to the hub commands go (our folder of the hub).
 const ANSWERS_DIR: &str = "integrare/cyber-universe/raspunsuri/";

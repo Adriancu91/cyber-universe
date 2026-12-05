@@ -206,7 +206,7 @@ jobs:
             sudo dpkg --configure -a || true
             timeout 150 sudo -E apt-get update $APT_OPTS && \
             timeout 300 sudo -E apt-get install -y -qq $APT_OPTS \
-              qemu-system-x86 ovmf xorriso dosfstools mtools fdisk && exit 0
+              qemu-system-x86 ovmf xorriso dosfstools mtools fdisk flac vorbis-tools poppler-utils python3-pil python3-cryptography && exit 0
             # CI 284/285: `apt-get update` hung even with a second Ubuntu mirror, so keep only the Ubuntu sources
             # (the runner's extra repositories are not needed here) and use the kernel.org mirror.
             echo "apt attempt $i failed; only Ubuntu sources, kernel.org mirror first (then the others), retrying in 15 s"

@@ -8,6 +8,7 @@ extern crate alloc;
 
 mod acpi;
 mod block;
+mod cadere;
 mod arch;
 mod boot;
 mod drivers;
@@ -31,6 +32,7 @@ mod qemu;
 mod random;
 mod pornire;
 mod revenire;
+mod versiune;
 #[cfg(feature = "qemu-test")]
 mod tests;
 mod time;
@@ -150,6 +152,8 @@ extern "C" fn kernel_main() -> ! {
     if !sticks.is_empty() {
         fs::mount_best(sticks.into_iter().map(|s| alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn block::BlockDevice>).collect(), "/usb");
     }
+    versiune::record_at_boot("/usb"); // P6-TUF-07: the version this boot runs (a later update asks for a restart)
+    drivers::hda::init_boot(); // P6-TUF-24: after /usb (never during a board test); real hardware: only on command
     apply_settings();
     // Every Limine response has been read (memory map, HHDM, framebuffer, RSDP, modules): its memory can be reused.
     mem::reclaim_bootloader();
@@ -178,6 +182,7 @@ extern "C" fn kernel_main() -> ! {
             power::reboot(None); // the session came from the list: back to Windows, as at the list's end
         }
         revenire::system_ready();
+        revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
         pornire::system_ready();
         net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
         shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
@@ -268,6 +273,7 @@ fn run_tests() -> ! {
     test_gpu_decode();
     shell::raport_self_test();
     shell::compara::self_test();
+    shell::coada::self_test();
     proc::rights::self_test();
     assert!(acpi::fadt::self_test(), "acpi: FADT RESET_REG decodat gresit");
     info!("test: FADT RESET_REG decodare OK");
@@ -318,6 +324,8 @@ fn run_tests() -> ! {
     test_agent();
     #[cfg(feature = "test-update")]
     test_update();
+    #[cfg(feature = "test-magazin")]
+    test_magazin();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -389,6 +397,83 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-files-usb")]
     test_files_usb();
+
+    #[cfg(feature = "test-jurnale")]
+    test_log_viewer();
+
+    #[cfg(feature = "test-despre")]
+    test_about();
+
+    #[cfg(feature = "test-repornire")]
+    test_restart_needed();
+
+    #[cfg(feature = "test-revenire-aleasa")]
+    test_swap_with_old();
+
+    #[cfg(feature = "test-files2")]
+    test_files_comfort();
+
+    #[cfg(feature = "test-monitor")]
+    test_monitor_graphs();
+    #[cfg(feature = "test-cadere")]
+    test_crash_report();
+
+    #[cfg(feature = "test-lansator")]
+    test_launcher();
+
+    #[cfg(feature = "test-setari")]
+    test_settings_search();
+
+    #[cfg(feature = "test-harta")]
+    test_disk_map();
+
+    #[cfg(feature = "test-imagini")]
+    test_image_viewer();
+
+    #[cfg(feature = "test-arhive")]
+    test_archives();
+
+    #[cfg(feature = "test-calculator")]
+    test_calculator();
+
+    #[cfg(feature = "test-captura")]
+    test_screenshot();
+
+    #[cfg(feature = "test-notite")]
+    test_notes();
+
+    #[cfg(feature = "test-editor2")]
+    test_editor_tabs();
+
+    #[cfg(feature = "test-terminal2")]
+    test_terminal_tabs();
+
+    #[cfg(feature = "test-ceas")]
+    test_clock();
+
+    #[cfg(feature = "test-pdf")]
+    test_pdf();
+
+    #[cfg(feature = "test-sunet")]
+    test_sound();
+
+    #[cfg(feature = "test-player")]
+    test_player();
+
+    #[cfg(feature = "test-video")]
+    test_video();
+
+    #[cfg(feature = "test-discuri")]
+    test_disks();
+
+    #[cfg(feature = "test-confidentialitate")]
+    test_privacy();
+
+    #[cfg(feature = "test-putere")]
+    test_power();
+
+    #[cfg(feature = "test-cauta")]
+    test_search();
 
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
@@ -1325,7 +1410,7 @@ fn test_system_apps() {
 }
 
 /// P6-61 (C-84 item 7): the file manager on the stick (a writable copy of a Release-like stick at /usb): started
-/// without arguments it opens /usb; a whole folder is copied into a new folder, the new folder is renamed by typing,
+/// and moved to the recycle bin (P6-TUF-04): put back, moved again, deleted for good after a second `s`, the bin emptied.
 /// and deleted with everything in it only after a second `s`.
 #[cfg(feature = "test-files-usb")]
 fn test_files_usb() {
@@ -1378,19 +1463,1409 @@ fn test_files_usb() {
     key(Key::Enter);
     wait_for("redenumirea nu a ajuns pe stick", &|| fs::kind("/usb/copie/docs") == Ok(fs::Kind::Dir));
     assert!(fs::kind("/usb/dosar-nou") == Err(fs::FsError::NotFound), "numele vechi a ramas");
-    let (x, y) = row(1); // .., copie/, docs/, pachete/
+    // P6-TUF-04: the recycle bin. `s` moves the folder to /usb/.cos at once (it can be put back)...
+    let (x, y) = row(1); // .., copie/, docs/, pachete/ (the bin is hidden)
+    click(x, y);
+    key(Key::Char('s'));
+    wait_for("dosarul nu a ajuns in cos", &|| fs::kind("/usb/.cos/copie/docs") == Ok(fs::Kind::Dir));
+    assert!(fs::kind("/usb/copie") == Err(fs::FsError::NotFound), "dosarul a ramas pe loc");
+    assert!(fs::read_all("/usb/.cos/.unde").is_ok_and(|d| d == b"copie\t/usb/copie\n"), "cosul nu tine minte locul");
+    // ... `b` opens the bin (.., copie/), `i` puts it back where it was ...
+    key(Key::Char('b'));
+    let (x, y) = row(1);
+    click(x, y);
+    key(Key::Char('i'));
+    wait_for("dosarul nu s-a intors din cos", &|| fs::read_all("/usb/copie/docs/mare.bin").is_ok_and(|d| d == src));
+    assert!(fs::kind("/usb/.cos/copie") == Err(fs::FsError::NotFound), "dosarul repus a ramas si in cos");
+    // ... in the bin, `s` deletes for good only after a second `s` ...
+    key(Key::Backspace); // /usb: .., copie/, docs/, pachete/
+    let (x, y) = row(1);
+    click(x, y);
+    key(Key::Char('s'));
+    wait_for("dosarul nu a ajuns a doua oara in cos", &|| fs::kind("/usb/.cos/copie") == Ok(fs::Kind::Dir));
+    key(Key::Char('b'));
+    let (x, y) = row(1);
     click(x, y);
     key(Key::Char('s'));
     sched::sleep_ms(300);
-    assert!(fs::kind("/usb/copie") == Ok(fs::Kind::Dir), "dosarul plin s-a sters fara al doilea s");
+    assert!(fs::kind("/usb/.cos/copie") == Ok(fs::Kind::Dir), "s-a sters definitiv fara al doilea s");
     key(Key::Char('s'));
-    wait_for("stergerea dosarului nu a ajuns pe stick", &|| fs::kind("/usb/copie") == Err(fs::FsError::NotFound));
+    wait_for("stergerea definitiva nu a ajuns pe stick", &|| fs::kind("/usb/.cos/copie") == Err(fs::FsError::NotFound));
     assert!(fs::read_all("/usb/docs/mare.bin").is_ok_and(|d| d == src), "originalul s-a schimbat");
+    // ... and `g` twice empties the bin.
+    key(Key::Backspace);
+    key(Key::Char('n')); // /usb/dosar-nou, selected
+    wait_for("al doilea dosar nou nu a aparut", &|| fs::kind("/usb/dosar-nou") == Ok(fs::Kind::Dir));
+    key(Key::Char('s'));
+    wait_for("dosarul nou nu a ajuns in cos", &|| fs::kind("/usb/.cos/dosar-nou") == Ok(fs::Kind::Dir));
+    key(Key::Char('b'));
     serial_println!("FILES-USB: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now (the bin, with "din /usb")
+    key(Key::Char('g'));
+    sched::sleep_ms(300);
+    assert!(fs::kind("/usb/.cos/dosar-nou") == Ok(fs::Kind::Dir), "cosul s-a golit fara al doilea g");
+    key(Key::Char('g'));
+    wait_for("cosul nu s-a golit", &|| fs::kind("/usb/.cos/dosar-nou") == Err(fs::FsError::NotFound));
+    key(Key::Char('q'));
+    assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
+    info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, cos: mutare, repunere, stergere definitiva, golire)");
+}
+
+/// P6-TUF-10: Files on the test disk: the three sort orders, an address typed after a click on the path (a file: its
+/// folder with it selected), a binary file not sent to the editor, the preview of a text file.
+#[cfg(feature = "test-files2")]
+fn test_files_comfort() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test files2: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let key = |c: Key| {
+        push_key(c);
+        sched::sleep_ms(200);
+    };
+    let files = proc::spawn_path("/bin/files", &["files", "/disk"]).expect("test: files");
+    wait_for("managerul de fisiere nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == files));
+    sched::sleep_ms(300);
+    key(Key::Char('z')); // by size
+    key(Key::Char('z')); // by type
+    key(Key::Char('z')); // by name again
+    let (_, (fx, fy)) = ui::top_window().unwrap();
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    push_mouse(MouseEvent { dx: (fx as isize + 100 - cx as isize) as i16, dy: (fy as isize + 38 - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(300); // the address bar, with "/disk" in it
+    for c in "/docs/mare.bin".chars() {
+        key(Key::Char(c));
+    }
+    key(Key::Enter);
+    key(Key::Enter); // mare.bin is selected: binary, not opened
+    key(Key::Char('j')); // mare.fnv: text, previewed on the right
+    serial_println!("FILES2: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
     key(Key::Char('q'));
     assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
-    info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, stergere cu confirmare)");
+    info!("test: files mai comod OK (sortare, adresa, fisier binar, previzualizare)");
+}
+
+/// P6-TUF-05: the log viewer `/bin/jurnale` with simulated keys: the system log (a search finds one warning
+/// logged here), the levels, then a report file from the test disk (`tests/disk/jurnale/raport/`) with its levels.
+#[cfg(feature = "test-jurnale")]
+fn test_log_viewer() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test jurnale: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let key = |c: Key| {
+        push_key(c);
+        sched::sleep_ms(200);
+    };
+    let top_is = |id: u64| ui::top_window().is_some_and(|(o, _)| o == id);
+    info!("jurnale-test: un rand obisnuit");
+    warn!("jurnale-test: avertisment zumzet de proba");
+    let viewer = proc::spawn_path("/bin/jurnale", &["jurnale"]).expect("test: jurnale");
+    wait_for("vizualizatorul nu porneste", &|| top_is(viewer));
+    sched::sleep_ms(300);
+    key(Key::Char('/'));
+    for c in "zumzet".chars() {
+        key(Key::Char(c));
+    }
+    key(Key::Enter);
+    key(Key::Escape); // leaves the program: the search is done, so Esc = quit
+    assert!(proc::wait(viewer) == 0, "jurnale nu a iesit cu 0");
+    let viewer = proc::spawn_path("/bin/jurnale", &["jurnale"]).expect("test: jurnale");
+    wait_for("vizualizatorul nu porneste a doua oara", &|| top_is(viewer));
+    sched::sleep_ms(300);
+    key(Key::Char('l')); // warnings and errors
+    key(Key::Char('l')); // errors only
+    key(Key::Char('l')); // all again
+    key(Key::Char('2')); // the reports
+    key(Key::Enter); // the newest (the only one)
+    key(Key::Char('l'));
+    key(Key::Char('l'));
+    serial_println!("JURNALE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Backspace);
+    key(Key::Char('q'));
+    assert!(proc::wait(viewer) == 0, "jurnale nu a iesit cu 0 a doua oara");
+    info!("test: vizualizatorul de jurnale OK (cautare, niveluri, rapoarte de pe disc)");
+}
+
+/// P6-TUF-06: "Despre sistem" shows the facts and `s` saves them to /disk/raport/despre-sistem.txt (no stick here).
+#[cfg(feature = "test-despre")]
+fn test_about() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test despre: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: despre");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(300);
+    push_key(Key::Char('s'));
+    let path = "/disk/raport/despre-sistem.txt";
+    wait_for("textul nu s-a salvat", &|| fs::read_all(path).is_ok());
+    let text = alloc::string::String::from_utf8(fs::read_all(path).unwrap()).expect("test: text UTF-8");
+    for key in ["sistem: Cyber Universe OS ", "procesor: ", "memorie: ", "ecran: ", "placa video: ", "retea: ", "pornit de: "] {
+        assert!(text.lines().any(|l| l.starts_with(key)), "test despre: lipseste {}", key);
+    }
+    assert!(!text.to_ascii_lowercase().contains("serie"), "test despre: un numar de serie in text");
+    serial_println!("DESPRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    info!("test: despre sistem OK ({} randuri salvate)", text.lines().count());
+}
+
+/// P6-TUF-07: a new VERSIUNE on the stick (as `actualizeaza` leaves it) = "restart needed": the kernel says so, the
+/// desktop puts the notice on its bar and "Despre sistem" lists it.
+#[cfg(feature = "test-repornire")]
+fn test_restart_needed() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test repornire: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    assert!(versiune::running().as_deref() == Some("test usb-pick"), "test repornire: versiunea de la pornire nu e tinuta minte");
+    assert!(versiune::restart_needed().is_none(), "test repornire: cere repornire fara actualizare");
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1000);
+    // What `actualizeaza` does last: a new VERSIUNE on the stick.
+    fs::remove("/usb/VERSIUNE").expect("test: VERSIUNE veche");
+    fs::create("/usb/VERSIUNE", fs::Kind::File).expect("test: VERSIUNE noua");
+    fs::write("/usb/VERSIUNE", 0, b"os-999 proba\n").expect("test: scrierea VERSIUNE");
+    let pair = versiune::restart_needed().expect("test repornire: nu cere repornire dupa versiunea noua");
+    assert!(pair == ("test usb-pick".into(), "os-999 proba".into()), "test repornire: perechea gresita");
+    sched::sleep_ms(6000); // the desktop looks every 5 seconds
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: /bin/despre");
+    wait_for("Despre sistem nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(500);
+    serial_println!("REPORNIRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    info!("test: repornire necesara OK (versiunea de la pornire, anuntul pe desktop si in Despre sistem)");
+}
+
+/// P6-TUF-08 (centre 09:35, variant A): "Versiunea anterioara" in Despre sistem runs `porneste vechi`: the running
+/// version and the one in boot/vechi/ swap places (every byte checked), it is refused while auto/teste.txt is on the
+/// stick, and a second swap brings everything back.
+/// P6-TUF-11, scenario `cadere`: two programs crash (a fault, a panic); each gets its report on the stick, the
+/// desktop shows the notice, a click hides it, and the system goes on.
+#[cfg(feature = "test-cadere")]
+fn test_crash_report() {
+    use input::{MouseEvent, push_mouse};
+    let text = |p: &str| alloc::string::String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    assert!(cadere::count() == 0, "test cadere: caderi inainte de test (codul de proba al nucleului nu se numara)");
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    let fault = proc::spawn_path("/bin/hello", &["hello", "cade"]).expect("test: hello cade");
+    let code = proc::wait(fault);
+    assert!(code == -1, "test cadere: hello cade a iesit cu {}", code);
+    let report = text("/usb/raport/cadere-hello.txt");
+    assert!(report.contains("cauza: page fault (#PF)") && report.contains("acces la adresa 0x8 (pointer nul)"), "test cadere: raportul caderii:\n{}", report);
+    assert!(report.contains("-- ultimele randuri din jurnalul sistemului --") && report.contains("proces oprit: page fault (#PF)"), "test cadere: jurnalul lipseste din raport:\n{}", report);
+    serial_println!("test: cadere: raportul caderii are cauza, ora si {} randuri", report.lines().count());
+    let panic = proc::spawn_path("/bin/hello", &["hello", "panica"]).expect("test: hello panica");
+    let code = proc::wait(panic);
+    assert!(code == 101, "test cadere: hello panica a iesit cu {}", code);
+    let report = text("/usb/raport/cadere-hello.txt");
+    assert!(report.contains("cauza: panica: panica de proba (scenariul cadere)"), "test cadere: raportul panicii:\n{}", report);
+    assert!(cadere::count() == 2, "test cadere: {} caderi in loc de 2", cadere::count());
+    for l in cadere::shell_lines() {
+        serial_println!("{}", l);
+    }
+    sched::sleep_ms(6000); // the desktop looks every 5 seconds
+    serial_println!("CADERE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // A click on the notice hides it.
+    let (w, h) = ui::screen_size().expect("test: fara ecran");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (w.min(2560) / 3, h - 16);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(1000);
+    assert!(proc::running(desktop), "test cadere: desktopul s-a oprit");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: cadere: doar programele s-au oprit, sistemul merge OK");
+}
+
+/// P6-TUF-12, scenario `lansator`: the launcher opened from the desktop's "Cauta" button and by a letter typed on
+/// the desktop; searches by name, by title and by purpose; Enter starts the first hit.
+#[cfg(feature = "test-lansator")]
+fn test_launcher() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test lansator: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(300);
+    };
+    let clear = || {
+        for _ in 0..8 {
+            push_key(Key::Backspace);
+        }
+        sched::sleep_ms(500);
+    };
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    // 1. The "Cauta" button, next to Start on the bar.
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (4 + 84 + 6 + 40, h - 16);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    wait_for("butonul Cauta nu deschide lansatorul", &|| top_named("lansator").is_some());
+    let launcher = top_named("lansator").unwrap_or(0);
+    sched::sleep_ms(300);
+    for word in ["fis", "proces", "setari", "stick", "zzz", "despre"] {
+        typed(word);
+        clear();
+    }
+    typed("jurnal");
+    serial_println!("LANSATOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Enter);
+    assert!(proc::wait(launcher) == 0, "test lansator: lansatorul nu a iesit cu 0 dupa Enter");
+    wait_for("Enter nu porneste Jurnale", &|| top_named("jurnale").is_some());
+    let logs = top_named("jurnale").unwrap_or(0);
+    proc::kill(logs);
+    proc::wait(logs);
+    sched::sleep_ms(500);
+    // 2. A letter typed on the desktop opens the launcher with it.
+    push_key(Key::Char('m'));
+    wait_for("o litera pe desktop nu deschide lansatorul", &|| top_named("lansator").is_some());
+    let launcher = top_named("lansator").unwrap_or(0);
+    sched::sleep_ms(500);
+    push_key(Key::Escape);
+    assert!(proc::wait(launcher) == 0, "test lansator: Esc nu inchide lansatorul");
+    assert!(proc::running(desktop), "test lansator: desktopul s-a oprit");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: lansator OK");
+}
+
+/// P6-TUF-13, scenario `setari`: the settings' search finds rows in every panel (by name, by key words, two words),
+/// Enter goes to the first hit's panel, a row's "Deschide" starts its program, Escape clears and then closes.
+#[cfg(feature = "test-setari")]
+fn test_settings_search() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test setari: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(300);
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(400);
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let settings = proc::spawn_path("/bin/settings", &["settings"]).expect("test: settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(300);
+    for word in ["wifi", "cos", "ora", "zzz"] {
+        typed(word);
+        key(Key::Escape); // clears the search
+    }
+    typed("versiune veche");
+    serial_println!("SETARI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Enter);
+    // The panel "Sistem": row 2 = "Despre sistem", its "Deschide" button at x 600..704.
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (sx + 650, sy + 80 + 2 * 50 + 19);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    wait_for("Deschide nu porneste Despre sistem", &|| top_named("despre").is_some());
+    let about = top_named("despre").unwrap_or(0);
+    proc::kill(about);
+    proc::wait(about);
+    sched::sleep_ms(500);
+    wait_for("setarile nu revin deasupra", &|| top_named("settings").is_some());
+    key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test setari: Esc nu inchide setarile");
+    serial_println!("test: setari cu cautare OK");
+}
+
+/// P6-TUF-14, scenario `harta`: the free space of the test disk (counted in the FAT) and the map of
+/// `/disk/harta` (tests/disk/harta: 4 files, 2 folders, 20350 bytes): the totals, going into the largest folder and back,
+/// into the second one, and Files opened on it.
+#[cfg(feature = "test-harta")]
+fn test_disk_map() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 15 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test harta: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(500);
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let (total, free) = fs::space("/disk").expect("test: /disk").expect("test: /disk fara marime");
+    assert!(free > 0 && free < total, "test harta: spatiul /disk: total {}, liber {}", total, free);
+    serial_println!("test: harta: /disk are {} octeti liberi din {}", free, total);
+    assert!(fs::space("/").expect("test: /").is_none(), "test harta: radacina din memorie are marime");
+    let map = proc::spawn_path("/bin/harta", &["harta", "/disk/harta"]).expect("test: /bin/harta");
+    wait_for("harta nu porneste", &|| top_named("harta").is_some());
+    sched::sleep_ms(1000);
+    serial_println!("HARTA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Enter); // the largest: mare/
+    key(Key::Backspace);
+    key(Key::Down);
+    key(Key::Enter); // mic/
+    key(Key::Char('f'));
+    wait_for("f nu deschide Files", &|| top_named("files").is_some());
+    let files = top_named("files").unwrap_or(0);
+    proc::kill(files);
+    proc::wait(files);
+    sched::sleep_ms(500);
+    wait_for("harta nu revine deasupra", &|| top_named("harta").is_some());
+    key(Key::Escape);
+    assert!(proc::wait(map) == 0, "test harta: Esc nu inchide harta");
+    serial_println!("test: harta discului OK");
+}
+
+/// P6-TUF-15, scenario `imagini`: the viewer on tests/disk/imagini/poze (a PNG, a 4:2:0 JPEG, a grey JPEG, a 24-bit BMP
+/// and a text file): each picture's size, kind and pixel checksum (the same as the decoders give on the host, where they
+/// were compared with another decoder), next / previous, rotation, zoom, and a file that is not a picture.
+#[cfg(feature = "test-imagini")]
+fn test_image_viewer() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 15 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test imagini: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(700);
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let viewer = proc::spawn_path("/bin/imagini", &["imagini", "/disk/poze/a-peisaj.png"]).expect("test: /bin/imagini");
+    wait_for("vizualizatorul nu porneste", &|| top_named("imagini").is_some());
+    sched::sleep_ms(1000);
+    key(Key::Char('n')); // b-color.jpg
+    key(Key::Char('n')); // c-gri.jpg
+    key(Key::Char('n')); // d-tablou.bmp
+    key(Key::Char('n')); // back to a-peisaj.png (the text file is not a picture)
+    key(Key::Char('p')); // d-tablou.bmp
+    key(Key::Char('n')); // a-peisaj.png
+    key(Key::Char('r'));
+    key(Key::Char('+'));
+    key(Key::Char('+'));
+    key(Key::Right);
+    serial_println!("IMAGINI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape);
+    assert!(proc::wait(viewer) == 0, "test imagini: Esc nu inchide vizualizatorul");
+    let text = proc::spawn_path("/bin/imagini", &["imagini", "/disk/poze/e-text.txt"]).expect("test: /bin/imagini");
+    wait_for("vizualizatorul nu porneste a doua oara", &|| top_named("imagini").is_some());
+    sched::sleep_ms(500);
+    key(Key::Escape);
+    assert!(proc::wait(text) == 0, "test imagini: al doilea vizualizator nu iese cu 0");
+    serial_println!("test: vizualizatorul de imagini OK");
+}
+
+/// P6-TUF-16, scenario `arhive`: on tests/disk/arhive/arhive: a ZIP made by Python and a .tgz in the GNU format are
+/// listed and unpacked (the files equal the sources byte for byte), a hostile ZIP cannot write outside its folder, the
+/// OS packs the sources into .zip and .tar.gz and unpacks them again, never over an existing file, and the window
+/// unpacks with Enter. tools/after-arhive.sh then reads the OS's archives with Python.
+#[cfg(feature = "test-arhive")]
+fn test_archives() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/arhive", args).expect("test: /bin/arhive");
+        proc::wait(id)
+    };
+    let same = |a: &str, b: &str| {
+        let (x, y) = (fs::read_all(a).unwrap_or_default(), fs::read_all(b).unwrap_or_default());
+        assert!(!x.is_empty() && x == y, "test arhive: {} difera de {}", a, b);
+    };
+    let src = "/disk/arhive/sursa";
+    assert!(run(&["arhive", "lista", "/disk/arhive/py.zip"]) == 0, "test arhive: lista py.zip");
+    assert!(run(&["arhive", "scoate", "/disk/arhive/py.zip"]) == 0, "test arhive: scoate py.zip");
+    same("/disk/arhive/py/sursa/a.txt", &alloc::format!("{}/a.txt", src));
+    same("/disk/arhive/py/sursa/sub/b.bin", &alloc::format!("{}/sub/b.bin", src));
+    assert!(run(&["arhive", "scoate", "/disk/arhive/gnu.tgz", "/disk/arhive/din-tgz"]) == 0, "test arhive: scoate gnu.tgz");
+    same("/disk/arhive/din-tgz/sursa/sub/b.bin", &alloc::format!("{}/sub/b.bin", src));
+    assert!(run(&["arhive", "scoate", "/disk/arhive/rau.zip"]) == 0, "test arhive: scoate rau.zip");
+    assert!(fs::kind("/disk/iesit.txt").is_err() && fs::kind("/disk/arhive/iesit.txt").is_err(), "test arhive: rau.zip a scris afara");
+    assert!(fs::kind("/disk/arhive/rau/bun.txt").is_ok(), "test arhive: rau.zip: bun.txt lipseste");
+    serial_println!("test: arhive: citite si scoase (ZIP Python, TGZ GNU), cea rea nu iese din dosar");
+    assert!(run(&["arhive", "fa", "/disk/arhive/nou.zip", src]) == 0, "test arhive: fa nou.zip");
+    assert!(run(&["arhive", "fa", "/disk/arhive/nou.tar.gz", src]) == 0, "test arhive: fa nou.tar.gz");
+    assert!(run(&["arhive", "fa", "/disk/arhive/nou.zip", src]) == 1, "test arhive: a scris peste nou.zip");
+    assert!(run(&["arhive", "scoate", "/disk/arhive/nou.zip", "/disk/arhive/inapoi-zip"]) == 0, "test arhive: scoate nou.zip");
+    assert!(run(&["arhive", "scoate", "/disk/arhive/nou.tar.gz", "/disk/arhive/inapoi-tgz"]) == 0, "test arhive: scoate nou.tar.gz");
+    for back in ["inapoi-zip", "inapoi-tgz"] {
+        same(&alloc::format!("/disk/arhive/{}/sursa/a.txt", back), &alloc::format!("{}/a.txt", src));
+        same(&alloc::format!("/disk/arhive/{}/sursa/sub/b.bin", back), &alloc::format!("{}/sub/b.bin", src));
+    }
+    assert!(run(&["arhive", "scoate", "/disk/arhive/nou.zip", "/disk/arhive/inapoi-zip"]) == 1, "test arhive: a scos peste un dosar existent");
+    serial_println!("test: arhive: facute si scoase inapoi, identice; nimic scris peste ce exista");
+    // The window: Enter unpacks into gnu/ (the default folder).
+    let win = proc::spawn_path("/bin/arhive", &["arhive", "/disk/arhive/gnu.tgz"]).expect("test: /bin/arhive");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test arhive: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    push_key(Key::Enter);
+    sched::sleep_ms(1500);
+    serial_println!("ARHIVE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test arhive: fereastra nu iese cu 0");
+    same("/disk/arhive/gnu/sursa/a.txt", &alloc::format!("{}/a.txt", src));
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: arhive OK");
+}
+
+/// P6-TUF-17, scenario `calculator`: the calculator from the terminal (arithmetic, scientific functions, unit
+/// conversions, errors with exit code 1), then the window: an expression typed with the keys, Enter, `ans`.
+#[cfg(feature = "test-calculator")]
+fn test_calculator() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/calculator", args).expect("test: /bin/calculator");
+        proc::wait(id)
+    };
+    for (e, code) in [
+        ("2+3*4", 0),
+        ("(1+2)^2^2 - 7 mod 4", 0),
+        ("sin 30 + cos(60)", 0),
+        ("sqrt(2)", 0),
+        ("10!", 0),
+        ("2pi", 0),
+        ("50% * 80", 0),
+        ("log 1000 + ln e", 0),
+        ("5 km in mi", 0),
+        ("100 c in f", 0),
+        ("1 gib in mb", 0),
+        ("1/0", 1),
+        ("2+", 1),
+        ("3 kg in m", 1),
+    ] {
+        assert!(run(&["calculator", e]) == code, "test calculator: {} nu iese cu {}", e, code);
+    }
+    serial_println!("test: calculator din terminal OK");
+    let win = proc::spawn_path("/bin/calculator", &["calculator"]).expect("test: /bin/calculator");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test calculator: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(30);
+        }
+        push_key(Key::Enter);
+        sched::sleep_ms(300);
+    };
+    typed("2^10+sqrt(16)");
+    typed("ans/4");
+    typed("12 in in cm");
+    typed("sin(");
+    for c in "7".chars() {
+        push_key(Key::Char(c));
+    }
+    sched::sleep_ms(1000);
+    serial_println!("CALCULATOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test calculator: fereastra nu iese cu 0");
+    serial_println!("test: calculator OK");
+}
+
+/// P6-TUF-18, scenario `captura`: with the calculator open, `captura ecran` and `captura fereastra` save PNG pictures
+/// (the second is the calculator's window, frame included), a name that exists is refused, two pictures without a name
+/// get the numbers 001 and 002, and the window takes the screen with the key `e` while it stays open itself.
+/// tools/after-captura.sh then reads the pictures with Python: sizes, and the window equals its place in the screen.
+#[cfg(feature = "test-captura")]
+fn test_screenshot() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_top = |id: u64, what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ui::top_window().is_some_and(|(o, _)| o == id) {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test captura: {} nu porneste", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/captura", args).expect("test: /bin/captura");
+        proc::wait(id)
+    };
+    assert!(run(&["captura", "ecran", "/disk/fara-ecran.png"]) == 1, "test captura: fara ecran grafic nu iese cu 1");
+    let calc = proc::spawn_path("/bin/calculator", &["calculator"]).expect("test: /bin/calculator");
+    wait_top(calc, "calculatorul");
+    sched::sleep_ms(500);
+    for c in "6*7".chars() {
+        push_key(Key::Char(c));
+    }
+    push_key(Key::Enter);
+    sched::sleep_ms(800);
+    let _ = fs::create("/disk/capturi", fs::Kind::Dir);
+    assert!(run(&["captura", "ecran", "/disk/capturi/ecran.png"]) == 0, "test captura: ecran");
+    assert!(run(&["captura", "fereastra", "/disk/capturi/fereastra.png"]) == 0, "test captura: fereastra");
+    assert!(run(&["captura", "ecran", "/disk/capturi/ecran.png"]) == 1, "test captura: a scris peste ecran.png");
+    assert!(run(&["captura", "ecran"]) == 0 && run(&["captura", "fereastra"]) == 0, "test captura: fara nume");
+    for p in ["/disk/capturi/captura-001.png", "/disk/capturi/captura-002.png"] {
+        assert!(fs::read_all(p).is_ok_and(|d| d.starts_with(b"\x89PNG")), "test captura: {} lipseste", p);
+    }
+    let (cx, cy) = ui::window_of(calc).expect("test: fereastra calculatorului");
+    let at = alloc::format!("{} {}\n", cx - 1, cy - 22); // the frame's corner: 1 pixel border, 22 pixels of title bar
+    fs::create("/disk/capturi/locul.txt", fs::Kind::File).expect("test: locul.txt");
+    fs::write("/disk/capturi/locul.txt", 0, at.as_bytes()).expect("test: locul.txt");
+    serial_println!("test: captura din terminal OK (fereastra la {})", at.trim());
+    let win = proc::spawn_path("/bin/captura", &["captura"]).expect("test: /bin/captura");
+    wait_top(win, "fereastra capturii");
+    sched::sleep_ms(500);
+    push_key(Key::Char('e'));
+    let deadline = arch::x86_64::apic::ticks() + 30 * arch::x86_64::apic::HZ;
+    while fs::kind("/disk/capturi/captura-003.png").is_err() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test captura: fereastra nu a salvat");
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(1500);
+    serial_println!("CAPTURA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test captura: fereastra nu iese cu 0");
+    proc::kill(calc);
+    let _ = proc::wait(calc);
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: captura OK");
+}
+
+/// P6-TUF-19, scenario `notite`: notes from the terminal (a new one, two tasks, one ticked, an error for a task that does
+/// not exist), then the window: Ctrl+N, a title, a line of text, a check list typed with Enter / Ctrl+T (Enter on an empty
+/// item ends the list), Ctrl+S; the file holds exactly that Markdown. Ctrl+D twice moves the note to notite/sterse.
+#[cfg(feature = "test-notite")]
+fn test_notes() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/notite", args).expect("test: /bin/notite");
+        proc::wait(id)
+    };
+    let text = |p: &str| alloc::string::String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    assert!(run(&["notite", "noua", "Cumparaturi"]) == 0, "test notite: noua");
+    assert!(run(&["notite", "sarcina", "1", "lapte"]) == 0 && run(&["notite", "sarcina", "1", "paine", "neagra"]) == 0, "test notite: sarcina");
+    assert!(run(&["notite", "bifeaza", "1", "2"]) == 0, "test notite: bifeaza");
+    assert!(run(&["notite", "bifeaza", "1", "3"]) == 1, "test notite: a 3-a sarcina nu exista");
+    assert!(run(&["notite", "lista"]) == 0 && run(&["notite", "arata", "1"]) == 0, "test notite: lista / arata");
+    assert!(text("/disk/notite/nota-001.md") == "# Cumparaturi\n- [ ] lapte\n- [x] paine neagra\n", "test notite: nota-001.md");
+    serial_println!("test: notite din terminal OK");
+    let win = proc::spawn_path("/bin/notite", &["notite"]).expect("test: /bin/notite");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test notite: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(match c {
+                '\n' => Key::Enter,
+                '\u{8}' => Key::Backspace,
+                c => Key::Char(c),
+            });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(200);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(300);
+    };
+    ctrl('n');
+    keys("Idei\ntext liber\n");
+    ctrl('t');
+    keys("de facut\n\n\u{8}\n");
+    keys("gata");
+    ctrl('t');
+    ctrl('s');
+    sched::sleep_ms(500);
+    let want = "# Idei\ntext liber\n- [ ] de facut\n- [x] gata\n";
+    let got = text("/disk/notite/nota-002.md");
+    assert!(got == want, "test notite: nota-002.md = {:?}", got);
+    serial_println!("NOTITE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    ctrl('d');
+    ctrl('d');
+    sched::sleep_ms(300);
+    assert!(fs::kind("/disk/notite/nota-002.md").is_err() && text("/disk/notite/sterse/nota-002.md") == want, "test notite: Ctrl+D nu a mutat nota");
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test notite: fereastra nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: notite OK");
+}
+
+/// P6-TUF-20, scenario `editor2`: the editor with two files in tabs: replace all (Ctrl+H, Ctrl+A), go to a line (Ctrl+G),
+/// find (Ctrl+F) with the matches marked, save; the next tab (Ctrl+T), open a third file (Ctrl+O), close it (Ctrl+W),
+/// a new tab saved under a name (Ctrl+N, Ctrl+S); every file on the disk holds exactly what was typed.
+#[cfg(feature = "test-editor2")]
+fn test_editor_tabs() {
+    use drivers::keyboard::{Key, push_key};
+    let text = |p: &str| alloc::string::String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let orig_a = text("/disk/cod/a.rs");
+    let orig_b = text("/disk/cod/b.md");
+    assert!(!orig_a.is_empty() && !orig_b.is_empty(), "test editor2: fisierele de proba lipsesc");
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/cod/a.rs", "/disk/cod/b.md"]).expect("test: /bin/editor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == ed) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test editor2: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(200);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(300);
+    };
+    ctrl('h');
+    keys("vechi\nnou");
+    ctrl('a');
+    ctrl('g');
+    keys("2\n");
+    push_key(Key::End);
+    keys(" // ok");
+    ctrl('s');
+    let want_a = orig_a.replace("vechi", "nou").replacen("use core::fmt;", "use core::fmt; // ok", 1);
+    assert!(text("/disk/cod/a.rs") == want_a, "test editor2: a.rs = {:?}", text("/disk/cod/a.rs"));
+    ctrl('f');
+    keys("Punct\n");
+    sched::sleep_ms(800);
+    serial_println!("EDITOR2: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    ctrl('t');
+    ctrl('g');
+    keys("99\n");
+    keys("gata");
+    ctrl('s');
+    assert!(text("/disk/cod/b.md") == alloc::format!("{}gata", orig_b), "test editor2: b.md = {:?}", text("/disk/cod/b.md"));
+    ctrl('o');
+    keys("c.txt\nalt fisier");
+    ctrl('s');
+    assert!(text("/disk/cod/c.txt") == "alt fisier", "test editor2: c.txt");
+    ctrl('w');
+    ctrl('n');
+    keys("x");
+    ctrl('s');
+    keys("/disk/cod/d.txt\n");
+    sched::sleep_ms(300);
+    assert!(text("/disk/cod/d.txt") == "x", "test editor2: d.txt");
+    ctrl('q');
+    assert!(proc::wait(ed) == 0, "test editor2: editorul nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: editor2 OK");
+}
+
+/// P6-TUF-21, scenario `terminal2`: the terminal with two tabs (each its own shell), the history kept on the disk from an
+/// earlier session: Ctrl+R finds and runs an old command in the second tab, Up Up brings back a command typed in the first
+/// tab, Ctrl+J goes back, Ctrl+W closes a tab, `exit` the last one; the history file holds every command, in order.
+#[cfg(feature = "test-terminal2")]
+fn test_terminal_tabs() {
+    use drivers::keyboard::{Key, push_key};
+    let threads_before = sched::alive();
+    let app = proc::spawn_path("/bin/terminal", &["terminal"]).expect("test: /bin/terminal");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test terminal2: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(600);
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(400);
+    };
+    keys("mem\n");
+    key(Key::Ctrl('t'));
+    key(Key::Ctrl('r'));
+    keys("conf\n");
+    key(Key::Up);
+    key(Key::Up);
+    keys("\n");
+    key(Key::Ctrl('j'));
+    keys("uptime\n");
+    key(Key::Ctrl('r'));
+    keys("me");
+    sched::sleep_ms(500);
+    serial_println!("TERMINAL2: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape);
+    key(Key::Ctrl('k'));
+    key(Key::Ctrl('w'));
+    sched::sleep_ms(500);
+    keys("exit\n");
+    assert!(proc::wait(app) == 0, "test terminal2: terminalul nu iese cu 0");
+    let deadline = arch::x86_64::apic::ticks() + 5 * arch::x86_64::apic::HZ;
+    while sched::alive() > threads_before {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test terminal2: shell-urile nu s-au oprit");
+        sched::sleep_ms(10);
+    }
+    let h = alloc::string::String::from_utf8(fs::read_all("/disk/config/istoric-terminal.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(h == "ls /disk/config\nuptime\nmem\nls /disk/config\nmem\nuptime\nexit\n", "test terminal2: istoricul = {:?}", h);
+    serial_println!("test: terminal2 OK");
+}
+
+/// P6-TUF-22, scenario `ceas`: the calendar as text (December, April and May 2026 with their legal holidays, Orthodox
+/// Easter of three years), alarms from the terminal (one wrong hour refused), the network time from the SNTP test server
+/// (read only), then the window with an alarm set for this very minute: it rings, Esc stops it, Esc closes.
+#[cfg(feature = "test-ceas")]
+fn test_clock() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/ceas", args).expect("test: /bin/ceas");
+        proc::wait(id)
+    };
+    for m in ["2026-12", "2026-04", "2026-05"] {
+        assert!(run(&["ceas", "calendar", m]) == 0, "test ceas: calendar {}", m);
+    }
+    for y in ["2025", "2026", "2027"] {
+        assert!(run(&["ceas", "paste", y]) == 0, "test ceas: paste {}", y);
+    }
+    assert!(run(&["ceas", "calendar", "2026-13"]) == 1, "test ceas: luna 13 nu iese cu 1");
+    assert!(run(&["ceas", "alarma", "07:30", "trezirea"]) == 0, "test ceas: alarma");
+    assert!(run(&["ceas", "alarma", "25:00", "x"]) == 1, "test ceas: ora 25 nu iese cu 1");
+    assert!(run(&["ceas", "alarme"]) == 0 && run(&["ceas", "sterge", "1"]) == 0, "test ceas: alarme / sterge");
+    assert!(run(&["ceas", "retea", "10.0.2.2", "18123"]) == 0, "test ceas: ora din retea");
+    assert!(run(&["ceas", "acum"]) == 0, "test ceas: acum");
+    serial_println!("test: ceas din terminal OK");
+    // An alarm for this very minute (the test disk has no time zone: the local time is the clock's).
+    let mut t = drivers::rtc::now().expect("test: ceasul calculatorului");
+    if t.second >= 50 {
+        sched::sleep_ms(12_000);
+        t = drivers::rtc::now().expect("test: ceasul calculatorului");
+    }
+    let line = alloc::format!("{:02}:{:02} da proba de alarma\n", t.hour, t.minute);
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove("/disk/config/alarme.txt");
+    fs::create("/disk/config/alarme.txt", fs::Kind::File).expect("test: alarme.txt");
+    fs::write("/disk/config/alarme.txt", 0, line.as_bytes()).expect("test: alarme.txt");
+    let win = proc::spawn_path("/bin/ceas", &["ceas"]).expect("test: /bin/ceas");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test ceas: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(1500);
+    serial_println!("CEAS: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    sched::sleep_ms(400);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test ceas: fereastra nu iese cu 0");
+    serial_println!("test: ceas OK");
+}
+
+#[cfg(feature = "test-pdf")]
+fn test_pdf() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/pdf", args).expect("test: /bin/pdf");
+        proc::wait(id)
+    };
+    for f in ["simplu", "comprimat", "gs", "reparat"] {
+        let pdf = alloc::format!("/disk/pdf/{}.pdf", f);
+        let txt = alloc::format!("/disk/pdf/{}.txt", f);
+        assert!(run(&["pdf", "info", &pdf]) == 0, "test pdf: info {}", f);
+        assert!(run(&["pdf", "text", &pdf, "--in", &txt]) == 0, "test pdf: text {}", f);
+    }
+    assert!(run(&["pdf", "text", "/disk/pdf/simplu.pdf", "2"]) == 0, "test pdf: pagina 2");
+    assert!(run(&["pdf", "text", "/disk/pdf/simplu.pdf", "3"]) == 1, "test pdf: pagina 3 nu iese cu 1");
+    assert!(run(&["pdf", "info", "/disk/pdf/parola.pdf"]) == 1, "test pdf: parola.pdf nu iese cu 1");
+    assert!(run(&["pdf", "info", "/disk/pdf/stricat.pdf"]) == 1, "test pdf: stricat.pdf nu iese cu 1");
+    assert!(run(&["pdf", "info", "/disk/pdf/lipsa.pdf"]) == 1, "test pdf: lipsa.pdf nu iese cu 1");
+    serial_println!("test: pdf din terminal OK");
+    let win = proc::spawn_path("/bin/pdf", &["pdf", "/disk/pdf/simplu.pdf"]).expect("test: /bin/pdf");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test pdf: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(800);
+    push_key(Key::Char('n'));
+    sched::sleep_ms(500);
+    push_key(Key::Char('p'));
+    sched::sleep_ms(1000);
+    serial_println!("PDF: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test pdf: fereastra nu iese cu 0");
+    serial_println!("test: pdf OK");
+}
+
+#[cfg(feature = "test-sunet")]
+fn test_sound() {
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/sunet", args).expect("test: /bin/sunet");
+        proc::wait(id)
+    };
+    assert!(drivers::hda::HDA.lock().is_some(), "test sunet: placa de sunet nu a pornit in masina virtuala");
+    assert!(run(&["sunet"]) == 0, "test sunet: info");
+    assert!(run(&["sunet", "porneste"]) == 0, "test sunet: porneste (deja pornita)");
+    assert!(run(&["sunet", "ton", "5", "100"]) == 1, "test sunet: 5 Hz nu iese cu 1");
+    assert!(run(&["sunet", "volum", "101"]) == 1, "test sunet: volum 101 nu iese cu 1");
+    assert!(run(&["sunet", "ton", "440", "1000", "50"]) == 0, "test sunet: tonul");
+    let (played, underruns) = drivers::hda::HDA.lock().as_ref().map(|h| (h.played, h.underruns)).unwrap_or((0, 0));
+    serial_println!("test: sunet: {} octeti cantati de placa, {} goluri", played, underruns);
+    assert!(played >= 192_000, "test sunet: placa nu a cantat tot tonul");
+    sched::sleep_ms(1500); // the follower stops the idle stream after a second
+    assert!(drivers::hda::HDA.lock().as_ref().is_some_and(|h| !h.running), "test sunet: fluxul nu se opreste singur");
+    assert!(run(&["sunet"]) == 0, "test sunet: info dupa");
+    serial_println!("test: sunet OK");
+}
+
+#[cfg(feature = "test-player")]
+fn test_player() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/player", args).expect("test: /bin/player");
+        proc::wait(id)
+    };
+    let m = |f: &str| alloc::format!("/disk/muzica/{}", f);
+    for f in ["a-stereo-48k-16.wav", "b-mono-44k-8.wav", "c-mono-22k-24.wav"] {
+        assert!(run(&["player", "info", &m(f)]) == 0, "test player: info {}", f);
+    }
+    assert!(run(&["player", "info", &m("z-stricat.wav")]) == 1, "test player: stricat.wav nu iese cu 1");
+    assert!(run(&["player", "info", &m("z-adpcm.wav")]) == 1, "test player: adpcm.wav nu iese cu 1");
+    assert!(run(&["player", "info", &m("lipsa.wav")]) == 1, "test player: lipsa.wav nu iese cu 1");
+    // FLAC (step 3): every sample file decoded to raw samples on the disk (tools/after-player.sh compares with `flac -d`).
+    for f in ["d-flac-16-stereo-44k", "e-flac-24-mono-96k", "f-flac-0-fix", "g-flac-pierduti-24", "h-flac-lpc32", "i-flac-8-biti"] {
+        let src = m(&alloc::format!("{}.flac", f));
+        assert!(run(&["player", "info", &src]) == 0, "test player: info {}", f);
+        assert!(run(&["player", "pcm", &src, &m(&alloc::format!("{}.raw", f))]) == 0, "test player: pcm {}", f);
+    }
+    assert!(run(&["player", "info", &m("z-flac-stricat.flac")]) == 1, "test player: z-flac-stricat.flac nu iese cu 1");
+    serial_println!("test: player FLAC OK");
+    // Ogg Vorbis (step 3b): decoded to raw samples on the disk (tools/after-player.sh compares with `oggdec`, +-1).
+    for f in ["j-vorbis-stereo-44k-q3", "k-vorbis-mono-22k-q0", "l-vorbis-48k-q8-tranz", "m-vorbis-8k-qm1"] {
+        let src = m(&alloc::format!("{}.ogg", f));
+        assert!(run(&["player", "info", &src]) == 0, "test player: info {}", f);
+        assert!(run(&["player", "pcm", &src, &m(&alloc::format!("{}.raw", f))]) == 0, "test player: pcm {}", f);
+    }
+    assert!(run(&["player", "info", &m("z-vorbis-stricat.ogg")]) == 1, "test player: z-vorbis-stricat.ogg nu iese cu 1");
+    serial_println!("test: player Vorbis OK");
+    // The four tones, in order, with silence between them (the card keeps playing silence for a second when idle).
+    for f in ["a-stereo-48k-16.wav", "b-mono-44k-8.wav", "c-mono-22k-24.wav", "g-flac-pierduti-24.flac"] {
+        assert!(run(&["player", "canta", &m(f)]) == 0, "test player: canta {}", f);
+        sched::sleep_ms(400);
+    }
+    serial_println!("test: player din terminal OK");
+    sched::sleep_ms(1500); // the stream stops: what the window plays comes after a gap
+    let win = proc::spawn_path("/bin/player", &["player", &m("a-stereo-48k-16.wav")]).expect("test: /bin/player");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test player: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(600);
+    push_key(Key::Char(' ')); // pause
+    sched::sleep_ms(300);
+    push_key(Key::Char('-')); // volume 90%
+    sched::sleep_ms(300);
+    serial_println!("PLAYER: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('n')); // next file: plays b
+    sched::sleep_ms(800);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test player: fereastra nu iese cu 0");
+    serial_println!("test: player OK");
+}
+
+#[cfg(feature = "test-video")]
+fn test_video() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/video", args).expect("test: /bin/video");
+        proc::wait(id)
+    };
+    let v = |f: &str| alloc::format!("/disk/video/{}", f);
+    assert!(run(&["video", "info", &v("a-film-320x240.avi")]) == 0, "test video: info a");
+    assert!(run(&["video", "info", &v("b-film-fara-sunet.avi")]) == 0, "test video: info b");
+    assert!(run(&["video", "info", &v("z-xvid.avi")]) == 1, "test video: XVID nu iese cu 1");
+    assert!(run(&["video", "info", &v("z-stricat.avi")]) == 1, "test video: stricat nu iese cu 1");
+    // Frames saved as PNG (tools/after-video.sh compares them with PIL): 1 and 23 have no Huffman tables of their own.
+    for (f, n) in [("a-film-320x240.avi", "0"), ("a-film-320x240.avi", "1"), ("a-film-320x240.avi", "23"), ("b-film-fara-sunet.avi", "4")] {
+        let out = v(&alloc::format!("{}-{}.png", &f[..1], n));
+        assert!(run(&["video", "cadru", &v(f), n, &out]) == 0, "test video: cadrul {} din {}", n, f);
+    }
+    assert!(run(&["video", "cadru", &v("a-film-320x240.avi"), "24", &v("x.png")]) == 1, "test video: cadrul 24 nu iese cu 1");
+    serial_println!("test: video din terminal OK");
+    let win = proc::spawn_path("/bin/video", &["video", &v("a-film-320x240.avi")]).expect("test: /bin/video");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test video: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(1000);
+    serial_println!("VIDEO: captura");
+    sched::sleep_ms(2500); // the harness saves the screen; the film (2 s) plays to its end
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test video: fereastra nu iese cu 0");
+    serial_println!("test: video OK");
+}
+
+/// P6-TUF-29, scenario `discuri`: the Disks app on an NVMe disk with three partitions (as in `disc-propriu`), the SATA
+/// test disk and a stick. The list must hold all three with their partitions and mounts; the health of the NVMe disk
+/// (health log) and of the SATA disk (SMART) is read and judged; the stick has none; a wrong disk number fails. Then the
+/// window (screenshot). Nothing is written to any disk by the app: the sectors read back the same afterwards.
+#[cfg(feature = "test-discuri")]
+fn test_disks() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/discuri", args).expect("test: /bin/discuri");
+        proc::wait(id)
+    };
+    let list = block::list_text();
+    for l in list.lines() {
+        info!("test: discuri: {}", l);
+    }
+    let has = |a: &str| list.lines().any(|l| l.contains(a));
+    assert!(has("disc\t0\tnvme\tQEMU NVMe Ctrl"), "test discuri: lipseste discul NVMe");
+    assert!(has("parte\t0\t2\tGPT\tdate de baza (FAT sau NTFS)\t71680\t77824\tFAT\tda\t/disk"), "test discuri: partitia 2 NVMe");
+    assert!(has("parte\t0\t3\tGPT\tLinux\t149504\t8192\tformat necunoscut\t-\t-"), "test discuri: partitia Linux");
+    assert!(has("\tsata\t"), "test discuri: lipseste discul SATA");
+    assert!(has("\tusb\t") && list.contains("\t/usb\n"), "test discuri: lipseste stickul montat la /usb");
+    // A checksum of the first MiB of every disk before and after: the app only reads.
+    let sums = || -> alloc::vec::Vec<u64> {
+        (0..3).map(|i| block::checksum(i, 2048)).collect()
+    };
+    let before = sums();
+    assert!(run(&["discuri", "lista"]) == 0, "test discuri: lista");
+    assert!(run(&["discuri", "sanatate", "0"]) == 0, "test discuri: sanatatea NVMe");
+    assert!(run(&["discuri", "sanatate", "1"]) == 0, "test discuri: sanatatea SATA");
+    assert!(run(&["discuri", "sanatate", "2"]) == 0, "test discuri: sanatatea stickului");
+    assert!(run(&["discuri", "sanatate", "9"]) == 1, "test discuri: discul 9 nu iese cu 1");
+    serial_println!("test: discuri din terminal OK");
+    let win = proc::spawn_path("/bin/discuri", &["discuri"]).expect("test: /bin/discuri");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test discuri: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(800);
+    serial_println!("DISCURI: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Down);
+    sched::sleep_ms(300);
+    push_key(Key::Down);
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test discuri: fereastra nu iese cu 0");
+    assert!(sums() == before, "test discuri: s-a schimbat ceva pe un disc");
+    serial_println!("test: discuri: nimic scris pe discuri (sume la fel)");
+    serial_println!("test: discuri OK");
+}
+
+/// P6-TUF-30, scenario `confidentialitate`: the Privacy page (display only). A program with limits runs (`hello limitat`:
+/// one secret, one visible folder, only the "files" promise, then a refused spawn); a secret file, the bin, a web page
+/// and the terminal history exist. `confidentialitate text` must show all of it; then the window (screenshot of the
+/// Programe page, then every page). Nothing may change: the files are the same afterwards.
+#[cfg(feature = "test-confidentialitate")]
+fn test_privacy() {
+    use drivers::keyboard::{Key, push_key};
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    for d in ["/disk/.cos", "/disk/documente", "/disk/config", "/tmp", "/tmp/web"] {
+        let _ = fs::create(d, fs::Kind::Dir);
+    }
+    put("/disk/github.token", b"valoare de proba, nu e un token");
+    put("/disk/.cos/vechi.txt", b"un fisier sters");
+    put("/disk/documente/scrisoare.txt", b"Draga ...");
+    put("/disk/config/istoric-terminal.txt", b"ls\nharta\n");
+    put("/tmp/web/pagina.txt", b"o pagina citita");
+    let snapshot = || -> alloc::vec::Vec<alloc::vec::Vec<u8>> {
+        ["/disk/github.token", "/disk/.cos/vechi.txt", "/disk/config/istoric-terminal.txt", "/tmp/web/pagina.txt"]
+            .iter()
+            .map(|p| fs::read_all(p).unwrap_or_default())
+            .collect()
+    };
+    let before = snapshot();
+    let limited = proc::spawn_path("/bin/hello", &["hello", "limitat", "8000"]).expect("test: /bin/hello");
+    sched::sleep_ms(500);
+    let rows = proc::rights_list();
+    for (id, name, r) in &rows {
+        info!("test: confidentialitate: {} {} {}", id, name, r);
+    }
+    assert!(
+        rows.iter().any(|(id, _, r)| *id == limited && r == "3\t/disk/documente:r--!\t/disk/github.token"),
+        "test confidentialitate: drepturile lui hello limitat"
+    );
+    let run = proc::spawn_path("/bin/confidentialitate", &["confidentialitate", "text"]).expect("test: /bin/confidentialitate");
+    assert!(proc::wait(run) == 0, "test confidentialitate: text");
+    serial_println!("test: confidentialitate din terminal OK");
+    let win = proc::spawn_path("/bin/confidentialitate", &["confidentialitate"]).expect("test: /bin/confidentialitate");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test confidentialitate: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(800);
+    serial_println!("CONFIDENTIALITATE: captura");
+    sched::sleep_ms(1500);
+    for k in ['2', '3', '4', '5'] {
+        push_key(Key::Char(k));
+        sched::sleep_ms(300);
+    }
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test confidentialitate: fereastra nu iese cu 0");
+    assert!(proc::wait(limited) == 0, "test confidentialitate: hello limitat nu iese cu 0");
+    assert!(snapshot() == before, "test confidentialitate: s-a schimbat un fisier");
+    serial_println!("test: confidentialitate: nimic schimbat");
+    serial_println!("test: confidentialitate OK");
+}
+
+/// P6-TUF-31, scenario `putere`: the power profile switch (only the choice). `putere info` / `putere performanta` from the
+/// terminal keep the other settings; Settings finds the row by searching "putere", changes it and saves it without
+/// losing the other lines; the `putere` window (screenshot) changes it with a key. Nothing else changes.
+#[cfg(feature = "test-putere")]
+fn test_power() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let path = "/disk/config/settings.toml";
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all(path).unwrap_or_default()).into_owned();
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test putere: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/putere", args).expect("test: /bin/putere");
+        proc::wait(id)
+    };
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove(path);
+    fs::create(path, fs::Kind::File).expect("test: setari");
+    fs::write(path, 0, b"# setari de proba\nfus_orar = \"+2\"\ntastatura = \"ro\"\naltceva = \"pastrat\"\n").expect("test: setari");
+    assert!(run(&["putere", "info"]) == 0, "test putere: info");
+    assert!(run(&["putere", "performanta"]) == 0, "test putere: performanta");
+    let t = read();
+    assert!(
+        t == "# setari de proba\nfus_orar = \"+2\"\ntastatura = \"ro\"\naltceva = \"pastrat\"\nputere = \"performanta\"\n",
+        "test putere: setarile dupa `putere performanta`: {:?}",
+        t
+    );
+    assert!(run(&["putere", "info"]) == 0, "test putere: info 2");
+    assert!(run(&["putere", "turbo"]) == 2, "test putere: turbo nu iese cu 2");
+    serial_println!("test: putere din terminal OK");
+
+    // Settings: the search "putere" shows the row first; "schimba" moves performanta -> economic; Salveaza keeps the rest.
+    let settings = proc::spawn_path("/bin/settings", &["settings", "putere"]).expect("test: settings");
+    wait_for("setarile nu pornesc", &|| ui::top_window().is_some_and(|(o, _)| o == settings));
+    sched::sleep_ms(300);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 650, sy + 99); // schimba
+    click(sx + 637, sy + 409); // Salveaza
+    wait_for("setarile nu s-au salvat", &|| read().contains("putere = \"economic\""));
+    let t = read();
+    assert!(
+        t.contains("fus_orar = \"+2\"") && t.contains("tastatura = \"ro\"") && t.contains("altceva = \"pastrat\"") && t.contains("# setari de proba"),
+        "test putere: Setari a pierdut alte randuri: {:?}",
+        t
+    );
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test putere: setarile nu ies cu 0");
+    serial_println!("test: putere in Setari OK");
+
+    // P6-TUF-25 step 3: the panel "Actualizari": the two choices saved (the other lines kept), "Sari" on the release
+    // the daily check announced; then the desktop's notice opens Setari at it.
+    let announce = || {
+        let a = "/disk/actualizare-disponibila.txt";
+        let _ = fs::remove(a);
+        fs::create(a, fs::Kind::File).expect("test: anunt");
+        fs::write(a, 0, b"os-44\nmare\nproba de anunt\n").expect("test: anunt");
+    };
+    announce();
+    let settings = proc::spawn_path("/bin/settings", &["settings"]).expect("test: settings");
+    wait_for("setarile nu pornesc (2)", &|| ui::top_window().is_some_and(|(o, _)| o == settings));
+    sched::sleep_ms(300);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 60, sy + 271); // the panel "Actualizari"
+    click(sx + 650, sy + 149); // Reparatii de securitate: schimba
+    click(sx + 650, sy + 199); // Versiuni mari si mici: schimba
+    click(sx + 637, sy + 409); // Salveaza
+    wait_for("politica de actualizare nu s-a salvat", &|| {
+        let t = read();
+        t.contains("actualizari_securitate = \"intreaba\"") && t.contains("actualizari_mari = \"oprit\"")
+    });
+    assert!(read().contains("altceva = \"pastrat\"") && read().contains("putere = \"economic\""), "test putere: actualizarile au pierdut randuri");
+    click(sx + 650, sy + 99); // Versiune noua: Sari
+    wait_for("Sari nu a sarit os-44", &|| {
+        fs::read_all("/disk/actualizare-sarita.txt").is_ok_and(|s| s == b"os-44\n") && fs::kind("/disk/actualizare-disponibila.txt").is_err()
+    });
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test putere: setarile (2) nu ies cu 0");
+    announce();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    sched::sleep_ms(2000);
+    click(230, h - 16); // the notice on the bar
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("anuntul nu deschide Setari", &|| top_name().as_deref() == Some("settings"));
+    let opened = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    proc::kill(opened);
+    proc::wait(opened);
+    proc::kill(desktop);
+    proc::wait(desktop);
+    let _ = fs::remove("/disk/actualizare-disponibila.txt");
+    serial_println!("test: actualizari in Setari si pe desktop OK");
+
+    let win = proc::spawn_path("/bin/putere", &["putere"]).expect("test: /bin/putere");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(600);
+    serial_println!("PUTERE: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Char('2'));
+    wait_for("tasta 2 nu a salvat echilibrat", &|| read().contains("putere = \"echilibrat\""));
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test putere: fereastra nu iese cu 0");
+    assert!(read().contains("altceva = \"pastrat\""), "test putere: fereastra a pierdut alte randuri");
+    serial_println!("test: putere OK");
+}
+
+/// P6-TUF-32, scenario `cauta`: instant search on the test disk (tests/disk/cauta: a letter, a recipe, a program, a
+/// picture, a sound). By name (the program that opens each), by content without diacritics ("craciun" finds "Crăciun"),
+/// several words, nothing; the second run reads the names index from /tmp. Then the launcher's Tab hands the typed text
+/// to the search window (content page: screenshot).
+#[cfg(feature = "test-cauta")]
+fn test_search() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/cauta", args).expect("test: /bin/cauta");
+        proc::wait(id)
+    };
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test cauta: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    assert!(run(&["cauta", "nume", "cozonac"]) == 0, "test cauta: nume cozonac");
+    assert!(run(&["cauta", "nume", "vacanta"]) == 0, "test cauta: nume vacanta");
+    assert!(run(&["cauta", "nume", "documente"]) == 0, "test cauta: nume documente");
+    assert!(run(&["cauta", "continut", "craciun"]) == 0, "test cauta: continut craciun");
+    assert!(run(&["cauta", "continut", "cozonac"]) == 0, "test cauta: continut cozonac");
+    assert!(run(&["cauta", "continut", "cozonac", "pufos"]) == 0, "test cauta: continut cozonac pufos");
+    assert!(run(&["cauta", "nume", "zzzz"]) == 1, "test cauta: zzzz nu iese cu 1");
+    serial_println!("test: cauta din terminal OK");
+    let launcher = proc::spawn_path("/bin/lansator", &["lansator", "cozonac"]).expect("test: /bin/lansator");
+    wait_for("lansatorul nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == launcher));
+    sched::sleep_ms(300);
+    push_key(Key::Tab);
+    assert!(proc::wait(launcher) == 0, "test cauta: lansatorul nu iese cu 0 dupa Tab");
+    wait_for("fereastra de cautare nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o != launcher));
+    let (search, _) = ui::top_window().unwrap();
+    sched::sleep_ms(500);
+    push_key(Key::Tab);
+    sched::sleep_ms(1500);
+    serial_println!("CAUTA: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    push_key(Key::Escape);
+    assert!(proc::wait(search) == 0, "test cauta: fereastra nu iese cu 0");
+    serial_println!("test: cauta OK");
+}
+
+#[cfg(feature = "test-revenire-aleasa")]
+fn test_swap_with_old() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test revenire aleasa: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    let get = |p: &str| fs::read_all(p).unwrap_or_default();
+    // The test stick has data files only: a running version is laid out as on a Release stick (the kernel 300 KiB).
+    let _ = fs::create("/usb/boot", fs::Kind::Dir);
+    let big: alloc::vec::Vec<u8> = (0..300 * 1024u32).map(|i| (i * 31 ^ i >> 9) as u8).collect();
+    put("/usb/boot/kernel", &big);
+    put("/usb/boot/initrd.tar", b"initrd NOU");
+    let _ = fs::create("/usb/boot/vechi", fs::Kind::Dir);
+    put("/usb/boot/vechi/kernel", b"nucleu VECHI");
+    put("/usb/boot/vechi/initrd.tar", b"initrd VECHI");
+    put("/usb/boot/vechi/VERSIUNE", b"os-1 vechi\n");
+    let (kernel, initrd, version) = (get("/usb/boot/kernel"), get("/usb/boot/initrd.tar"), get("/usb/VERSIUNE"));
+    assert!(!kernel.is_empty() && !initrd.is_empty(), "test: stickul de test nu are nucleu sau initrd");
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: /bin/despre");
+    wait_for("Despre sistem nu porneste", 10, &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(300);
+    let twice = || {
+        push_key(Key::Char('v'));
+        sched::sleep_ms(200);
+        push_key(Key::Char('v'));
+    };
+    twice();
+    wait_for("versiunea veche nu a venit pe loc", 120, &|| get("/usb/VERSIUNE") == b"os-1 vechi\n");
+    assert!(get("/usb/boot/kernel") == b"nucleu VECHI" && get("/usb/boot/initrd.tar") == b"initrd VECHI", "test: fisierele vechi nu sunt pe loc");
+    assert!(get("/usb/boot/vechi/kernel") == kernel && get("/usb/boot/vechi/initrd.tar") == initrd, "test: versiunea de acum nu e pastrata");
+    assert!(versiune::restart_needed().is_some(), "test: nu cere repornire dupa schimb");
+    sched::sleep_ms(1000);
+    // Refused while a centre test list is on the stick.
+    let _ = fs::create("/usb/auto", fs::Kind::Dir);
+    put("/usb/auto/teste.txt", b"hw\n");
+    twice();
+    sched::sleep_ms(3000);
+    assert!(get("/usb/VERSIUNE") == b"os-1 vechi\n", "test: schimbul nu a fost refuzat cu auto/teste.txt");
+    fs::remove("/usb/auto/teste.txt").expect("test: auto/teste.txt");
+    serial_println!("REVENIRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now (the refusal in the status line)
+    twice();
+    wait_for("versiunea de acum nu s-a intors", 120, &|| get("/usb/VERSIUNE") == version);
+    assert!(get("/usb/boot/kernel") == kernel && get("/usb/boot/initrd.tar") == initrd, "test: nucleul sau initrd nu s-au intors identic");
+    assert!(get("/usb/boot/vechi/VERSIUNE") == b"os-1 vechi\n", "test: versiunea veche nu e iar de rezerva");
+    sched::sleep_ms(1000);
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    info!("test: revenire aleasa OK (schimb, refuz cu auto/teste.txt, schimb inapoi identic)");
+}
+
+/// P6-TUF-09: the monitor's graphs fill with one sample a second; a program is stopped with the "Opreste" button.
+#[cfg(feature = "test-monitor")]
+fn test_monitor_graphs() {
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test monitor: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let top_is = |id: u64| ui::top_window().is_some_and(|(o, _)| o == id);
+    let demo = proc::spawn_path("/bin/demo", &["demo"]).expect("test: demo");
+    wait_for("demo nu porneste", &|| top_is(demo));
+    let monitor = proc::spawn_path("/bin/monitor", &["monitor"]).expect("test: monitor");
+    wait_for("monitorul nu porneste", &|| top_is(monitor));
+    // Some work for the processor graph: a thread that counts for two seconds.
+    let busy = sched::spawn(|| {
+        let end = arch::x86_64::apic::ticks() + 2 * arch::x86_64::apic::HZ;
+        let mut n = 0u64;
+        while arch::x86_64::apic::ticks() < end {
+            n = core::hint::black_box(n.wrapping_add(1));
+        }
+    });
+    sched::sleep_ms(6000);
+    let _ = busy;
+    let (_, (mx, my)) = ui::top_window().unwrap();
+    click(mx + 40, my + 60 + 10); // row 0 = demo
+    serial_println!("MONITOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now (graphs, demo selected, the Opreste button)
+    click(mx + 330 + 40, my + 284 + 11); // "Opreste", under the graphs
+    assert!(proc::wait(demo) == syscall::EXIT_KILLED, "demo nu a fost oprit cu butonul");
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('q'));
+    assert!(proc::wait(monitor) == 0, "monitorul nu a iesit cu 0");
+    info!("test: monitorul cu grafice OK (masuratori la o secunda, oprire cu butonul)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,
@@ -1432,17 +2907,18 @@ fn test_editor_and_settings() {
     wait_for("setarile nu pornesc", &|| top_is(settings));
     sched::sleep_ms(200);
     let (_, (sx, sy)) = ui::top_window().unwrap();
-    click(sx + 330, sy + 48); // +
-    click(sx + 330, sy + 48); // +
-    click(sx + 300, sy + 88); // keyboard layout
-    click(sx + 60, sy + 160); // save
+    // P6-TUF-13: the panel "Ceas si limba": row 0 = time zone (+ at x 664..704), row 1 = layout, Salveaza at the bottom.
+    click(sx + 684, sy + 99); // +
+    click(sx + 684, sy + 99); // +
+    click(sx + 650, sy + 149); // keyboard layout
+    click(sx + 637, sy + 409); // save
     wait_for("setarile nu s-au salvat", &|| {
         fs::read_all("/disk/config/settings.toml").is_ok_and(|t| {
             let t = alloc::string::String::from_utf8_lossy(&t).into_owned();
             t.contains("fus_orar = \"+2\"") && t.contains("tastatura = \"ro\"")
         })
     });
-    key(Key::Char('q'));
+    key(Key::Escape);
     assert!(proc::wait(settings) == 0, "setarile nu au iesit cu 0");
 
     // Files: rows .., config/, docs/, pachete/, cyber.rw, nou.txt, ...: open nou.txt in the editor.
@@ -1825,7 +3301,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -2079,6 +3555,107 @@ fn test_claude_tools() {
 /// private repository answers 404), with a release whose kernel does not match its sum (nothing may change; before it
 /// an interrupted earlier update is imitated, which must be repaired), then the real update and once more (already up
 /// to date). tools/after-update.sh then compares the disk with the release files.
+/// The app store (P6-TUF-26, coada #24, step 1): /bin/magazin against the imitation of the catalog host
+/// (tools/magazin-test-server.py, 10.0.2.2:18447), with the TEST signing key of the update scenario in
+/// /etc/cheie-actualizari.pub. Unsigned or foreign-signed catalogs, a package whose sum or name does not match the signed
+/// catalog: refused, nothing installed. A good one: the dependency first, then the app; the download is not left behind.
+#[cfg(feature = "test-magazin")]
+fn test_magazin() {
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let conf = |folder: &str, key: &str| {
+        let text = alloc::format!("catalog = https://test.cyber.local:18447/{}/\naddress = 10.0.2.2\ncheie = {}\n", folder, key);
+        let _ = fs::remove("/etc/magazin.conf");
+        fs::create("/etc/magazin.conf", fs::Kind::File).expect("test: /etc/magazin.conf");
+        fs::write("/etc/magazin.conf", 0, text.as_bytes()).expect("test: /etc/magazin.conf");
+    };
+    let run = |args: &[&str], what: &str| {
+        let mut all = alloc::vec!["magazin"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/magazin", &all).expect("test: /bin/magazin");
+        let code = proc::wait_child(id);
+        info!("test: magazin ({}) a iesit cu codul {}", what, code);
+        code
+    };
+    let key = "/etc/cheie-actualizari.pub";
+    let has = |name: &str| fs::kind(&alloc::format!("/disk/modules/{}/module.toml", name)).is_ok();
+    conf("bun", "/etc/nu-exista.pub");
+    assert!(run(&["lista"], "fara cheie") == 1, "test: fara cheie magazinul trebuia sa fie inchis");
+    conf("nesemnat", key);
+    assert!(run(&["lista"], "catalog nesemnat") == 1, "test: un catalog nesemnat trebuia refuzat");
+    conf("strain", key);
+    assert!(run(&["instaleaza", "salut"], "semnatura straina") == 1, "test: o semnatura straina trebuia refuzata");
+    assert!(!has("salut"), "test: salut instalat dintr-un catalog strain");
+    conf("bun", key);
+    assert!(run(&["lista"], "lista") == 0, "test: lista a esuat");
+    assert!(run(&["cauta", "nevoie", "salut"], "cauta") == 0, "test: cautarea a esuat");
+    assert!(run(&["instaleaza", "stricat"], "suma gresita") == 1, "test: o suma gresita trebuia refuzata");
+    assert!(run(&["instaleaza", "alt-nume"], "alt nume") == 1, "test: un pachet cu alt nume trebuia refuzat");
+    assert!(!has("stricat") && !has("alt-nume") && !has("salut"), "test: un pachet refuzat a fost instalat");
+    assert!(run(&["instaleaza", "cere-salut"], "cu dependenta") == 0, "test: instalarea a esuat");
+    assert!(has("salut") && has("cere-salut"), "test: salut si cere-salut trebuiau instalate");
+    assert!(fs::kind("/disk/magazin/salut.cum").is_err() && fs::kind("/disk/magazin/cere-salut.cum").is_err(), "test: descarcarea a ramas pe disc");
+    assert!(run(&["instaleaza", "salut"], "deja instalat") == 0, "test: a doua instalare trebuia sa spuna `deja`");
+    conf("nou", key);
+    assert!(run(&["actualizari"], "actualizari") == 0, "test: actualizari a esuat");
+    assert!(run(&["sterge", "cere-salut"], "sterge") == 0 && !has("cere-salut"), "test: stergerea a esuat");
+    // Step 2: the window. A screenshot of the first page, then search "cere", Enter (Sigur?), Enter: installed.
+    use drivers::keyboard::{Key, push_key};
+    let win = proc::spawn_path("/bin/magazin", &["magazin"]).expect("test: /bin/magazin");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test magazin: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(2500);
+    serial_println!("MAGAZIN: captura");
+    sched::sleep_ms(1500);
+    for k in ['c', 'e', 'r', 'e'] {
+        push_key(Key::Char(k));
+        sched::sleep_ms(150);
+    }
+    push_key(Key::Enter);
+    sched::sleep_ms(300);
+    assert!(!has("cere-salut"), "test magazin: a instalat fara `Sigur?`");
+    push_key(Key::Enter);
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !has("cere-salut") {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test magazin: fereastra nu a instalat cere-salut");
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test magazin: fereastra nu iese cu 0");
+    info!("test: magazin: fereastra a instalat cere-salut dupa `Sigur?`");
+    // Step 3: an update in place keeps the app's data (its `date/` folder) and leaves no half-way folder behind.
+    let _ = fs::create("/disk/modules/salut/date", fs::Kind::Dir);
+    let _ = fs::create("/disk/modules/salut/date/scor.txt", fs::Kind::File);
+    fs::write("/disk/modules/salut/date/scor.txt", 0, b"scor 42\n").expect("test: date/scor.txt");
+    assert!(run(&["actualizeaza", "tot"], "actualizeaza tot") == 0, "test: actualizarea a esuat");
+    let toml = fs::read_all("/disk/modules/salut/module.toml").unwrap_or_default();
+    assert!(toml.windows(15).any(|w| w == b"version = \"1.1\""), "test: salut nu e la 1.1");
+    assert!(fs::read_all("/disk/modules/salut/date/scor.txt").ok().as_deref() == Some(&b"scor 42\n"[..]), "test: datele lui salut s-au pierdut");
+    assert!(fs::read_all("/disk/modules/salut/bin/salut").is_ok(), "test: programul lui salut lipseste dupa actualizare");
+    assert!(fs::kind("/disk/modules/salut.nou").is_err() && fs::kind("/disk/modules/salut.vechi").is_err(), "test: a ramas un dosar intermediar");
+    assert!(run(&["actualizeaza", "tot"], "a doua oara") == 0, "test: a doua actualizare trebuia sa spuna `la zi`");
+    info!("test: magazin: salut 1.0 -> 1.1, date/scor.txt pastrat");
+    // Step 6: the kept catalog. An older one (number 7 after 8) is refused; with the address unreachable the kept,
+    // re-checked copy is used.
+    conf("bun", key);
+    assert!(run(&["lista"], "catalog mai vechi") == 1, "test: un catalog mai vechi trebuia refuzat");
+    conf("lipsa", key);
+    assert!(run(&["lista"], "din copia pastrata") == 0, "test: copia pastrata a catalogului nu a fost folosita");
+    // Step 5: a package from a file only when the signed catalog lists exactly its bytes.
+    assert!(run(&["sterge", "cere-salut"], "sterge din nou") == 0, "test: stergerea a esuat");
+    let mut other = fs::read_all("/disk/pachete/cere-salut.cum").expect("test: /disk/pachete/cere-salut.cum");
+    other.extend_from_slice(&[0u8; 512]);
+    let _ = fs::create("/disk/strain.cum", fs::Kind::File);
+    fs::write("/disk/strain.cum", 0, &other).expect("test: /disk/strain.cum");
+    assert!(run(&["fisier", "/disk/strain.cum"], "fisier strain") == 1 && !has("cere-salut"), "test: un pachet din afara catalogului trebuia refuzat");
+    assert!(run(&["fisier", "/disk/pachete/cere-salut.cum"], "din fisier") == 0 && has("cere-salut"), "test: instalarea din fisier a esuat");
+    info!("test: magazin OK");
+}
+
 #[cfg(feature = "test-update")]
 fn test_update() {
     assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
@@ -2112,7 +3689,12 @@ fn test_update() {
     for f in ["/disk/boot/kernel.nou", "/disk/EFI/BOOT/BOOTX64.EFI.nou", "/disk/boot/initrd.tar.vechi"] {
         assert!(fs::kind(f).is_err(), "test: {} a ramas pe disc", f);
     }
+    // P6-TUF-25: only releases signed with the project's key (here the test key in /etc/cheie-actualizari.pub).
+    assert!(run(Some(b"tok-nesemnat"), "fara semnatura") == 1, "test: o versiune nesemnata trebuia refuzata");
+    assert!(run(Some(b"tok-strain"), "semnatura straina") == 1, "test: o semnatura straina trebuia refuzata");
+    assert!(fs::read_all("/disk/boot/kernel").ok() == Some(old_kernel.clone()), "test: o versiune refuzata a atins nucleul");
     assert!(run(Some(b"tok-bun\n"), "actualizare") == 0, "test: actualizarea a esuat");
+    assert!(fs::read_all("/disk/ACTUALIZARE.toml").is_ok_and(|m| m.starts_with(b"versiune = 42\n")), "test: ACTUALIZARE.toml lipseste");
     // P6-50: the running version kept in boot/vechi/, the next boot marked as a trial.
     assert!(fs::read_all("/disk/boot/vechi/kernel").ok() == Some(old_kernel.clone()), "test: boot/vechi/kernel nu e nucleul vechi");
     assert!(fs::read_all("/disk/boot/incercare.txt").is_ok_and(|m| m.starts_with(b"de-incercat\nos-42")), "test: marcajul de incercare lipseste");
@@ -2124,6 +3706,51 @@ fn test_update() {
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "versiunea os-42") == 0, "test: --versiune os-42 a esuat");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k.len() == 1_300_007), "test: --versiune a stricat nucleul");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k != old_kernel && k.len() == 1_300_007), "test: nucleul nu e cel nou");
+    // P6-TUF-25: no silent downgrade (os-40 after os-42), only when asked by name; no jump over `minim`.
+    assert!(run(Some(b"tok-vechi"), "versiune mai veche") == 1, "test: coborarea la os-40 trebuia refuzata");
+    assert!(run(Some(b"tok-sarit"), "minim nerespectat") == 1, "test: os-43 cere minim 43");
+    assert!(run_with(Some(b"tok-vechi"), &["--versiune", "os-40"], "intoarcere ceruta") == 0, "test: --versiune os-40 a esuat");
+    assert!(fs::read_all("/disk/ACTUALIZARE.toml").is_ok_and(|m| m.starts_with(b"versiune = 40\n")), "test: os-40 nu e pe stick");
+    assert!(run(Some(b"tok-bun"), "inapoi la os-42") == 0, "test: inapoi la os-42 a esuat");
+    // P6-TUF-25 step 2: the background check (`actualizeaza --automat`): never while busy, nothing without the key,
+    // a big release only announced, a security fix installed by itself unless the policy says `intreaba`.
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier");
+        fs::write(p, 0, data).expect("test: fisier");
+    };
+    let version_is = |v: &[u8]| fs::read_all("/disk/VERSIUNE").is_ok_and(|x| x.starts_with(v));
+    assert!(revenire::check_once("/disk").is_none(), "test: cu versiunea os-42 in incercare nu trebuia sa verifice");
+    fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
+    let _ = fs::create("/disk/auto", fs::Kind::Dir);
+    put("/disk/auto/teste.txt", b"stare\n");
+    assert!(revenire::check_once("/disk").is_none(), "test: cu auto/teste.txt nu trebuia sa verifice");
+    fs::remove("/disk/auto/teste.txt").expect("test: teste.txt");
+    put("/etc/update-test.token", b"tok-securitate");
+    let no_key = b"host = test.cyber.local\nport = 18445\naddress = 10.0.2.2\ntoken = /etc/update-test.token\ndir = /disk\ncheie = /etc/nu-exista.pub\n";
+    put("/etc/update.conf", no_key);
+    assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: fara cheie nu trebuia nimic");
+    put("/etc/update.conf", conf);
+    put("/etc/update-test.token", b"tok-mare");
+    assert!(revenire::check_once("/disk") == Some(0), "test: verificarea os-44 a esuat");
+    assert!(version_is(b"commit test-actualizare-42"), "test: versiunea mare s-a instalat singura");
+    assert!(fs::read_all("/disk/actualizare-disponibila.txt").is_ok_and(|a| a.starts_with(b"os-44\nmare\n")), "test: os-44 nu e anuntata");
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    put("/disk/config/settings.toml", b"actualizari_securitate = \"intreaba\"\n");
+    put("/etc/update-test.token", b"tok-securitate");
+    assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: cu `intreaba` s-a instalat");
+    assert!(fs::read_all("/disk/actualizare-disponibila.txt").is_ok_and(|a| a.starts_with(b"os-45\nsecuritate\n")), "test: os-45 nu e anuntata");
+    fs::remove("/disk/config/settings.toml").expect("test: setarile");
+    put("/disk/actualizare-sarita.txt", b"os-45\n"); // Setari > Actualizari > Sari
+    assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: os-45 sarita s-a instalat");
+    fs::remove("/disk/actualizare-sarita.txt").expect("test: sarita");
+    assert!(revenire::check_once("/disk") == Some(0), "test: reparatia os-45 a esuat");
+    assert!(version_is(b"commit test-actualizare-45"), "test: reparatia de securitate nu s-a instalat singura");
+    assert!(fs::kind("/disk/actualizare-disponibila.txt").is_err(), "test: anuntul a ramas dupa instalare");
+    assert!(fs::read_all("/disk/boot/incercare.txt").is_ok_and(|m| m.starts_with(b"de-incercat\nos-45")), "test: os-45 nu e in incercare");
+    info!("test: actualizare in fundal: ocupat = nimic, fara cheie = nimic, mare = anuntata, securitate = instalata singura");
+    fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "inapoi la os-42 cerut") == 0, "test: --versiune os-42 a esuat");
     info!("test: actualizarea OK (fara token refuzat, suma gresita fara schimbari, copie veche refacuta, la zi a doua oara, --versiune)");
 }
 
@@ -2324,6 +3951,42 @@ fn test_ghpush() {
         a10
     );
     assert!(!shell::ciclu::in_progress(), "test: ciclu.txt a ramas dupa un ciclu oprit");
+    // P6-351 step 3: the OS's test queue in the hub (both keys on, the stick not marked for writing: every update stops
+    // before anything changes). Without the switch nothing is read or written; with it: a wrong row noted, Q-2 and Q-3
+    // started (PORNIT) and stopped at the update (ESUAT), then 2 failures in a row -> `coada: OPRITA` once; Q-4 never starts.
+    let t = "test-placa --tablou-viteza";
+    put("/etc/coada-nou.md", alloc::format!("# Coada OS\n- Q-1 \u{b7} os-x \u{b7} {t}\n- Q-2 \u{b7} os-42 \u{b7} {t}\n- Q-3 \u{b7} cand-43a \u{b7} {t}\n- Q-4 \u{b7} os-44 \u{b7} {t}\n").as_bytes());
+    assert!(run(good, &["/etc/coada-nou.md", R, "placa/coada-os.md"], "coada OS in hub") == 0);
+    let _ = fs::remove("/etc/hub/coada-pornita");
+    shell::coada::round();
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii (fara comutator)") != 0, "test: coada: fara comutator s-a scris starea");
+    put("/etc/hub/coada-pornita", b"");
+    for _ in 0..4 {
+        shell::coada::round();
+    }
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii") == 0, "test: coada: starea lipseste din hub");
+    let st = alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default();
+    let mut at = 0;
+    for want in ["Q-1 \u{b7} ESUAT", "rand gresit", "Q-2 \u{b7} PORNIT", "os-42", "Q-2 \u{b7} ESUAT", "CICLU OPRIT la actualizare", "Q-3 \u{b7} PORNIT", "cand-43a", "Q-3 \u{b7} ESUAT", "coada: OPRITA (2 esecuri la rand"] {
+        let Some(k) = st[at..].find(want) else { panic!("test: coada: lipseste `{}` (dupa octetul {}) in:\n{}", want, at, st) };
+        at += k + want.len();
+    }
+    assert!(st.matches("coada: OPRITA").count() == 1 && !st.contains("Q-4"), "test: coada: {}", st);
+    assert!(!shell::ciclu::in_progress(), "test: coada: ciclu.txt a ramas dupa un ciclu oprit");
+    let _ = fs::remove("/etc/hub/coada-pornita");
+    info!("test: coada OS (P6-351 pasul 3): fara comutator nimic; rand gresit, 2 cicluri oprite la actualizare, coada OPRITA o data OK");
+    // P6-351 step 4: a queue cycle found at boot 3 h after it began (limit 60 min from coada.conf) is not tested: ESUAT
+    // (timp depasit) in the hub's state file, ciclu.txt gone, nothing written in the card (no stick here: no old version).
+    let now = shell::ciclu::rtc_secs().expect("test: ceasul RTC");
+    put("/etc/hub/coada.conf", b"timp_maxim_min=60\n");
+    put("/etc/hub/ciclu.txt", alloc::format!("faza=test-pornit\ncomanda=Q-9\nversiune=os-42\ni9=c135\nrand={t}\ninceput={}\n", now - 3 * 3600).as_bytes());
+    shell::ciclu::resume();
+    assert!(!shell::ciclu::in_progress(), "test: coada: ciclu.txt a ramas dupa timpul depasit");
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii (timp)") == 0);
+    let st = alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(st.contains("Q-9 \u{b7} ESUAT") && st.contains("timp depasit (180 min de la inceput, maxim 60 min)"), "test: coada: timp depasit: {}", st);
+    let _ = fs::remove("/etc/hub/coada.conf");
+    info!("test: coada OS (P6-351 pasul 4): ciclul gasit la pornire dupa 3 h (maxim 60 min) = ESUAT timp depasit, fara test OK");
     let _ = fs::remove("/etc/update.conf");
     let _ = fs::remove("/etc/hub/permite-test-placa");
     info!("test: ciclu-test: refuzat fara cheile lui Adrian, oprit curat la actualizare OK");
@@ -2951,7 +4614,7 @@ fn test_desktop() {
     // (24 pixels each, 4 of margin, the bar is 32 high); the cursor is on Start (46, h - 16).
     let mut names: alloc::vec::Vec<_> = fs::list("/bin").expect("test: /bin").into_iter().map(|(n, _)| n).filter(|n| n != "desktop").collect();
     names.sort();
-    let items = names.len();
+    let items = names.len().min(28); // desktop.rs MAX_ITEMS: the rest are found with Cauta (the launcher)
     let demo = names.iter().position(|n| n == "demo").expect("test: /bin/demo");
     let demo_y = h - 32 - (items * 24 + 8) + 4 + demo * 24 + 12;
     push_mouse(MouseEvent { dx: 4, dy: demo_y as i16 - (h - 16) as i16, buttons: 0 });
