@@ -3584,6 +3584,38 @@ fn test_app_rights() {
     run("versiunea 2 aprobata");
     modmgr::remove("drepturi").expect("test drepturi: stergere");
     assert!(fs::kind("/disk/modules/drepturi.drepturi").is_err(), "test drepturi: drepturile au ramas dupa stergere");
+
+    // Step 2 from the interface: the package opened the way Files opens it (`modules <cale.cum>`) asks first.
+    // Esc (Anuleaza): nothing installed. Enter (Permite): installed, with exactly the rights shown approved.
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test drepturi: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let open_pkg = || {
+        let app = proc::spawn_path("/bin/modules", &["modules", "/disk/pachete/drepturi.cum"]).expect("test: modules");
+        wait_for("fereastra Permite / Anuleaza nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == app));
+        sched::sleep_ms(300);
+        app
+    };
+    let app = open_pkg();
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 1 && fs::kind("/disk/modules/drepturi").is_err(), "test drepturi: Anuleaza a instalat");
+    let app = open_pkg();
+    serial_println!("DREPTURI: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Enter);
+    wait_for("Permite nu a instalat", &|| fs::kind("/disk/modules/drepturi/module.toml").is_ok() && !modmgr::approved("drepturi").is_empty());
+    let want = alloc::vec![alloc::string::String::from("retea"), alloc::string::String::from("fisiere:/disk/documente:citire")];
+    assert!(modmgr::approved("drepturi") == want, "test drepturi: aprobat din fereastra: {:?}", modmgr::approved("drepturi"));
+    sched::sleep_ms(300);
+    push_key(Key::Char('q'));
+    assert!(proc::wait(app) == 0, "test drepturi: fereastra Module nu iese cu 0");
+    modmgr::remove("drepturi").expect("test drepturi: stergere 2");
+    serial_println!("test: drepturi din fereastra OK");
     serial_println!("test: drepturi OK");
 }
 
