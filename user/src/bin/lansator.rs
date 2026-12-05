@@ -19,16 +19,14 @@ cyber_user::heap!(128 * 1024);
 
 const W: usize = 560;
 const H: usize = 420;
-const BOX_H: usize = 40;
-const ROW_H: usize = 28;
-const ROWS: usize = (H - BOX_H - 24) / ROW_H;
+/// P6-TUF-48: the colours come from the theme (`cyber_user::tema`), the sizes from the text size; the launcher's dark
+/// background stays a little lighter than the bar, as before.
+const DARK_BG: u32 = 0x00_14_1C_26;
 
-const BG: u32 = 0x00_14_1C_26;
-const BOX: u32 = 0x00_24_30_3C;
-const TEXT: u32 = 0x00_FF_FF_FF;
-const DIM: u32 = 0x00_80_90_A0;
-const PICK: u32 = 0x00_20_70_C0;
-const ACCENT: u32 = 0x00_40_D0_FF;
+/// Sizes for normal or big text: (letter scale, search box height, row height).
+fn sizes(big: bool) -> (usize, usize, usize) {
+    if big { (3, 48, 36) } else { (2, 40, 28) }
+}
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
 const CATALOG: [(&str, &str, &str); 43] = [
@@ -94,12 +92,16 @@ struct Launcher {
     hits: Vec<usize>,
     pick: usize,
     status: String,
+    /// P6-TUF-48: the colours and the sizes (letter scale, search box height, row height).
+    pal: cyber_user::tema::Palette,
+    bg: u32,
+    size: (usize, usize, usize),
 }
 
 /// How well `word` (lower case) matches the program; 0 = not at all.
 fn word_score(app: &App, word: &str) -> u32 {
     let name = app.name.as_str();
-    let title = app.title.to_lowercase();
+    let title = app.title.chars().map(cyber_user::text::fold_char).collect::<String>();
     if name == word {
         100
     } else if name.starts_with(word) {
@@ -135,14 +137,17 @@ impl Launcher {
         // Known programs in the catalog's order (the useful ones first), the rest after them by name.
         let rank = |a: &App| CATALOG.iter().position(|(n, _, _)| *n == a.name).unwrap_or(CATALOG.len());
         apps.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.name.cmp(&b.name)));
-        let mut l = Launcher { apps, query: String::new(), hits: Vec::new(), pick: 0, status: String::new() };
+        let (light, big) = cyber_user::tema::current();
+        let pal = cyber_user::tema::palette(light);
+        let bg = if light { pal.bar } else { DARK_BG };
+        let mut l = Launcher { apps, query: String::new(), hits: Vec::new(), pick: 0, status: String::new(), pal, bg, size: sizes(big) };
         l.search();
         l
     }
 
     /// Recomputes the hits: every typed word must match; the best total first.
     fn search(&mut self) {
-        let query = self.query.to_lowercase();
+        let query = self.query.chars().map(cyber_user::text::fold_char).collect::<String>();
         let words: Vec<&str> = query.split(' ').filter(|w| !w.is_empty()).collect();
         let mut scored: Vec<(u32, usize)> = Vec::new();
         for (i, app) in self.apps.iter().enumerate() {
@@ -204,7 +209,7 @@ impl Launcher {
             }
             KEY_UP => self.pick = self.pick.saturating_sub(1),
             KEY_DOWN => self.pick = (self.pick + 1).min(self.hits.len().saturating_sub(1)),
-            c if (' '..='~').contains(&c) && self.query.len() < 40 => {
+            c if cyber_user::text::typed(c) && self.query.len() < 40 => {
                 self.query.push(c);
                 self.search();
             }
@@ -213,10 +218,16 @@ impl Launcher {
         true
     }
 
+    /// How many hits fit in the list.
+    fn rows(&self) -> usize {
+        (H - self.size.1 - 24) / self.size.2
+    }
+
     fn click(&mut self, y: usize) -> bool {
-        if y >= BOX_H + 4 {
-            let row = (y - BOX_H - 4) / ROW_H;
-            if row < ROWS.min(self.hits.len()) {
+        let (_, box_h, row_h) = self.size;
+        if y >= box_h + 4 {
+            let row = (y - box_h - 4) / row_h;
+            if row < self.rows().min(self.hits.len()) {
                 return !self.launch(self.first_row() + row);
             }
         }
@@ -225,26 +236,28 @@ impl Launcher {
 
     /// The first hit shown (the list scrolls so that the chosen one is visible).
     fn first_row(&self) -> usize {
-        self.pick.saturating_sub(ROWS - 1)
+        self.pick.saturating_sub(self.rows() - 1)
     }
 
     fn draw(&self, c: &mut Canvas, win: &Window) {
-        c.fill(0, 0, W, H, BG);
-        c.fill(8, 6, W - 16, BOX_H - 10, BOX);
+        let (p, (scale, box_h, row_h)) = (self.pal, self.size);
+        c.fill(0, 0, W, H, self.bg);
+        c.fill(8, 6, W - 16, box_h - 10, p.surface);
         let typed = format!("Cauta: {}_", self.query);
-        c.text(16, 12, &typed, TEXT, 2);
+        c.text(16, 12, &typed, p.text, scale);
         let first = self.first_row();
-        for (row, &i) in self.hits.iter().skip(first).take(ROWS).enumerate() {
-            let y = BOX_H + 4 + row * ROW_H;
+        for (row, &i) in self.hits.iter().skip(first).take(self.rows()).enumerate() {
+            let y = box_h + 4 + row * row_h;
             let app = &self.apps[i];
-            if first + row == self.pick {
-                c.fill(4, y, W - 8, ROW_H - 2, PICK);
+            let picked = first + row == self.pick;
+            if picked {
+                c.fill(4, y, W - 8, row_h - 2, p.accent);
             }
-            c.text(14, y + 6, &app.title, TEXT, 2);
+            c.text(14, y + 6, &app.title, if picked { p.on_accent } else { p.text }, scale);
             let name_x = W - 10 - app.name.len() * 6;
-            c.text(name_x, y + 10, &app.name, if first + row == self.pick { TEXT } else { ACCENT }, 1);
+            c.text(name_x, y + row_h / 2 - 4, &app.name, if picked { p.on_accent } else { p.highlight }, 1);
         }
-        c.text(8, H - 16, &self.status, DIM, 1);
+        c.text(8, H - 16, &self.status, p.dim, 1);
         win.present_all(c);
     }
 }

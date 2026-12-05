@@ -58,7 +58,9 @@ const WHITE: u32 = 0x00_FF_FF_FF;
 /// P6-TUF-40: a button waiting for its second press ("Sigur? Da").
 const ASK: u32 = 0x00_B8_7A_00;
 
-const PANELS: [&str; 9] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe", "Actualizari", "Aplicatii si drepturi", "Pornire"];
+const PANELS: [&str; 10] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe", "Actualizari", "Aplicatii si drepturi", "Pornire", "Aspect"];
+/// P6-TUF-48: the panel of the theme and the text size.
+const LOOK_PANEL: usize = 9;
 /// P6-TUF-27: the panel drawn from the installed modules instead of `ENTRIES`.
 const RIGHTS_PANEL: usize = 7;
 /// P6-TUF-40: the panel of what starts with the OS (`settings::SERVICES`), one line each.
@@ -169,6 +171,9 @@ enum Kind {
     Rights,
     /// P6-TUF-40: goes to the panel "Pornire".
     Startup,
+    /// P6-TUF-48: the colour theme (`tema`: intunecat / luminos) and the text size (`text`: normal / mare).
+    Theme,
+    TextSize,
 }
 
 struct Entry {
@@ -180,7 +185,7 @@ struct Entry {
     kind: Kind,
 }
 
-const ENTRIES: [Entry; 23] = [
+const ENTRIES: [Entry; 25] = [
     Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
     Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
     Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
@@ -203,6 +208,8 @@ const ENTRIES: [Entry; 23] = [
     Entry { panel: 6, label: "Instaleaza acum", hint: "ia ultima versiune pe stick (intr-un terminal)", words: "update actualizare instaleaza acum versiune noua", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
     Entry { panel: RIGHTS_PANEL, label: "Aplicatii si drepturi", hint: "ce are voie fiecare aplicatie; retragere; refuzuri", words: "drepturi permisiuni aplicatii retrage refuz refuzuri confidentialitate acces", kind: Kind::Rights },
     Entry { panel: START_PANEL, label: "Pornire", hint: "ce porneste cu OS-ul: pornit / oprit", words: "pornire servicii start automat boot oprit desktop consola hub seif", kind: Kind::Startup },
+    Entry { panel: LOOK_PANEL, label: "Tema", hint: "culorile desktopului, ale lansatorului si ale ramelor", words: "tema culori culoare intunecat luminos intunecata luminoasa negru alb dark light aspect fundal", kind: Kind::Theme },
+    Entry { panel: LOOK_PANEL, label: "Marimea textului", hint: "litere mai mari pe bara, in meniul Start si in lansator", words: "text litere mari marime font scris citire ochi aspect", kind: Kind::TextSize },
     Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
 ];
 
@@ -214,15 +221,15 @@ fn inside(b: (usize, usize, usize, usize), top: usize, x: usize, y: usize) -> bo
 
 /// How well `word` (lower case) matches the entry; 0 = not at all.
 fn score(e: &Entry, word: &str) -> u32 {
-    let label = e.label.to_lowercase();
-    let panel = PANELS[e.panel].to_lowercase();
+    let label = e.label.chars().map(cyber_user::text::fold_char).collect::<String>();
+    let panel = PANELS[e.panel].chars().map(cyber_user::text::fold_char).collect::<String>();
     if label.split(' ').any(|t| t.starts_with(word)) {
         80
     } else if e.words.split(' ').any(|t| t.starts_with(word)) {
         60
     } else if panel.split(' ').any(|t| t.starts_with(word)) {
         40
-    } else if label.contains(word) || e.words.contains(word) || e.hint.to_lowercase().contains(word) {
+    } else if label.contains(word) || e.words.contains(word) || e.hint.chars().map(cyber_user::text::fold_char).collect::<String>().contains(word) {
         20
     } else {
         0
@@ -236,7 +243,10 @@ struct Settings {
     /// P6-TUF-25 step 3: `actualizari_securitate = automat` and `actualizari_mari = intreaba` (the defaults).
     security_auto: bool,
     announce_others: bool,
-    saved: (i32, bool, usize, bool, bool),
+    /// P6-TUF-48: the light theme and the big text.
+    light: bool,
+    big: bool,
+    saved: (i32, bool, usize, bool, bool, bool, bool),
     panel: usize,
     query: String,
     hits: Vec<usize>,
@@ -259,6 +269,8 @@ impl Settings {
             ("putere", settings::POWER[self.power].0),
             ("actualizari_securitate", if self.security_auto { "automat" } else { "intreaba" }),
             ("actualizari_mari", if self.announce_others { "intreaba" } else { "oprit" }),
+            ("tema", if self.light { "luminos" } else { "intunecat" }),
+            ("text", if self.big { "mare" } else { "normal" }),
         ];
         let mut text = String::from(base);
         for (key, value) in steps {
@@ -274,6 +286,11 @@ impl Settings {
         match settings::save(text.as_bytes()) {
             Ok(path) => {
                 self.status = format!("salvat in {}", path);
+                // P6-TUF-48: the window frames change at once; the desktop and the launcher read the file.
+                if self.light != self.saved.5 || self.big != self.saved.6 {
+                    cyber_user::set_ui_theme(self.light);
+                    println!("settings: tema {}, text {}", if self.light { "luminoasa" } else { "intunecata" }, if self.big { "mare" } else { "normal" });
+                }
                 self.saved = self.values();
                 println!(
                     "settings: salvat fus_orar {}{}, tastatura {}, putere {}{} in {}",
@@ -298,8 +315,8 @@ impl Settings {
         }
     }
 
-    fn values(&self) -> (i32, bool, usize, bool, bool) {
-        (self.zone, self.ro, self.power, self.security_auto, self.announce_others)
+    fn values(&self) -> (i32, bool, usize, bool, bool, bool, bool) {
+        (self.zone, self.ro, self.power, self.security_auto, self.announce_others, self.light, self.big)
     }
 
     /// The rows on the right: the panel's, or the search hits.
@@ -308,7 +325,7 @@ impl Settings {
     }
 
     fn search(&mut self) {
-        let q = self.query.to_lowercase();
+        let q = self.query.chars().map(cyber_user::text::fold_char).collect::<String>();
         let words: Vec<&str> = q.split(' ').filter(|w| !w.is_empty()).collect();
         let mut scored: Vec<(u32, usize)> = Vec::new();
         for (i, e) in ENTRIES.iter().enumerate() {
@@ -356,7 +373,7 @@ impl Settings {
             }
             KEY_UP if self.query.is_empty() => self.panel = self.panel.saturating_sub(1),
             KEY_DOWN if self.query.is_empty() => self.panel = (self.panel + 1).min(PANELS.len() - 1),
-            c if (' '..='~').contains(&c) && self.query.len() < 30 => {
+            c if cyber_user::text::typed(c) && self.query.len() < 30 => {
                 self.query.push(c);
                 self.search();
             }
@@ -444,6 +461,8 @@ impl Settings {
                 Kind::Power if inside(WIDE, top, x, y) => self.power = (self.power + 1) % settings::POWER.len(),
                 Kind::UpdateSecurity if inside(WIDE, top, x, y) => self.security_auto = !self.security_auto,
                 Kind::UpdateOthers if inside(WIDE, top, x, y) => self.announce_others = !self.announce_others,
+                Kind::Theme if inside(WIDE, top, x, y) => self.light = !self.light,
+                Kind::TextSize if inside(WIDE, top, x, y) => self.big = !self.big,
                 Kind::Announced if inside(WIDE, top, x, y) => {
                     let mut buf = [0u8; 512];
                     let tag = settings::announced(&mut buf).map(|(t, _, _)| String::from(t));
@@ -491,6 +510,8 @@ impl Settings {
             Kind::Power => String::from(settings::POWER[self.power].1),
             Kind::UpdateSecurity => String::from(if self.security_auto { "singure" } else { "intreaba" }),
             Kind::UpdateOthers => String::from(if self.announce_others { "anuntate" } else { "oprit" }),
+            Kind::Theme => String::from(if self.light { "luminoasa" } else { "intunecata" }),
+            Kind::TextSize => String::from(if self.big { "mare" } else { "normal" }),
             Kind::Announced => {
                 let mut buf = [0u8; 512];
                 match settings::announced(&mut buf) {
@@ -577,7 +598,7 @@ impl Settings {
             }
             let buttons: &[((usize, usize, usize, usize), &str)] = match e.kind {
                 Kind::Zone => &[(MINUS, "-"), (PLUS, "+")],
-                Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers => &[(WIDE, "schimba")],
+                Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers | Kind::Theme | Kind::TextSize => &[(WIDE, "schimba")],
                 Kind::Announced => &[(WIDE, "Sari")],
                 Kind::Open(..) | Kind::Rights | Kind::Startup => &[(WIDE, "Deschide")],
                 _ => &[],
@@ -598,13 +619,16 @@ fn main() -> i64 {
     let mut buf = [0u8; 2048];
     let text = settings::read(&mut buf);
     let (zone, ro) = (settings::time_zone(text), settings::value(text, "tastatura") == Some("ro"));
+    let (light, big) = cyber_user::tema::choice(text);
     let mut s = Settings {
         zone,
         ro,
         power: settings::power(text),
         security_auto: settings::value(text, "actualizari_securitate") != Some("intreaba"),
         announce_others: settings::value(text, "actualizari_mari") != Some("oprit"),
-        saved: (0, false, 0, false, false),
+        light,
+        big,
+        saved: (0, false, 0, false, false, false, false),
         panel: 0,
         query: String::new(),
         hits: Vec::new(),
@@ -624,6 +648,9 @@ fn main() -> i64 {
     if cyber_user::args().nth(1) == Some("drepturi") {
         s.panel = RIGHTS_PANEL;
         println!("settings: la panoul {}", PANELS[RIGHTS_PANEL]);
+    } else if cyber_user::args().nth(1) == Some("aspect") {
+        s.panel = LOOK_PANEL;
+        println!("settings: la panoul {}", PANELS[LOOK_PANEL]);
     } else if cyber_user::args().nth(1) == Some("pornire") {
         s.panel = START_PANEL;
         println!("settings: la panoul {}", PANELS[START_PANEL]);

@@ -491,7 +491,7 @@ impl Store {
     fn shown(&self) -> Vec<&App> {
         let Some(cat) = &self.cat else { return Vec::new() };
         let g = groups();
-        catalog::search(cat, &self.search)
+        catalog::search(cat, &self.search.chars().map(cyber_user::text::fold_char).collect::<String>())
             .into_iter()
             .filter(|a| match self.group {
                 0 => true,
@@ -752,8 +752,8 @@ fn gui() -> i64 {
                 s.search.pop();
                 s.pick = 0;
             }
-            Event::Key(k) if (k.is_ascii_alphanumeric() || k == ' ' || k == '-') && s.search.len() < 30 => {
-                s.search.push(k.to_ascii_lowercase());
+            Event::Key(k) if (k.is_alphanumeric() || k == ' ' || k == '-') && s.search.len() < 30 => {
+                s.search.extend(k.to_lowercase());
                 s.pick = 0;
                 s.confirm = None;
             }

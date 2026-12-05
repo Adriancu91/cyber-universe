@@ -73,6 +73,8 @@ pub const SYS_DISKS: u64 = 50;
 /// 5 list(buf) (names only), 6 change password(new), 7 remove(name). Only for programs without limits (the system's
 /// own); values never come out of here: a program gets one by opening the secret's path after asking for it.
 pub const SYS_SEIF: u64 = 51;
+/// P6-TUF-48 (coada #46): ui_theme(light): the frames and the desktop in the light (1) or dark (0) theme.
+pub const SYS_UI_THEME: u64 = 52;
 
 mod net;
 mod ui;
@@ -130,7 +132,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
         SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
-        | SYS_TERM_READ | SYS_TERM_WRITE => P_UI,
+        | SYS_TERM_READ | SYS_TERM_WRITE | SYS_UI_THEME => P_UI,
         SYS_MODULE => P_MODULE,
         SYS_AUDIO => P_AUDIO,
         _ => return None, // unknown: refused below as E_INVALID
@@ -184,6 +186,10 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_LIST => list(a1, a2, _a3, a4),
         SYS_TIME => time(),
         SYS_SCREEN_SIZE => ui::screen_size(),
+        SYS_UI_THEME => {
+            crate::ui::set_theme(a1 & 1 != 0);
+            0
+        }
         SYS_SCREEN_CAPTURE => ui::screen_capture(a1, a2, _a3),
         SYS_AUDIO => audio(a1, a2, _a3),
         SYS_DISKS => disks(a1, a2, _a3, a4),

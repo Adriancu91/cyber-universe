@@ -1,6 +1,9 @@
 # Monitorul de sistem
-cuvinte: procese procesor memorie task manager oprire program
+cuvinte: procese procesor memorie task manager oprire program temperatura istoric grafic 24 ore
 program: monitor
 
-Memoria, procesorul si programele care merg, la fiecare secunda.
-Clic pe un program, apoi o = il opreste. q sau Esc inchide.
+Memoria, procesorul si programele care merg, la fiecare secunda, cu grafice pe ultimele 60 de secunde.
+Clic pe un program, apoi o (sau butonul Opreste) = il opreste. q sau Esc inchide.
+i (sau butonul 24 h) arata temperatura procesorului si memoria pe ultimele 24 de ore.
+Sistemul le noteaza singur o data pe minut, si cand monitorul e inchis; o copie sta in /disk/config/istoric-sistem.txt,
+asa ca ziua se pastreaza si dupa o repornire. In masina virtuala nu exista senzor de temperatura.

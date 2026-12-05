@@ -52,6 +52,8 @@ pub const SYS_AUDIO: u64 = 49;
 /// P6-TUF-29: disks(op, index, buf, len): op 0 = disk and partition list as text, op 1 = health of disk `index`.
 pub const SYS_DISKS: u64 = 50;
 pub const SYS_SEIF: u64 = 51;
+/// P6-TUF-48: the window frames' theme (1 light, 0 dark).
+pub const SYS_UI_THEME: u64 = 52;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -135,6 +137,7 @@ pub mod https;
 pub mod net;
 pub mod opener;
 pub mod settings;
+pub mod tema;
 pub mod text;
 
 /// Negative results of system calls.
@@ -411,6 +414,11 @@ pub fn time() -> Option<DateTime> {
 /// Fills `buf` (at most 4096 bytes) with random bytes from the kernel.
 pub fn random(buf: &mut [u8]) -> bool {
     syscall3(SYS_RANDOM, buf.as_mut_ptr() as u64, buf.len() as u64, 0) == buf.len() as i64
+}
+
+/// P6-TUF-48 (coada #46): the window frames and the desktop behind them in the light or dark theme, at once.
+pub fn set_ui_theme(light: bool) -> i64 {
+    syscall3(SYS_UI_THEME, light as u64, 0, 0)
 }
 
 /// Width and height of the screen in pixels.

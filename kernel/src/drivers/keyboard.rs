@@ -26,6 +26,8 @@ pub enum Key {
     Delete,
     /// A letter pressed with Ctrl held (always lower case).
     Ctrl(char),
+    /// P6-TUF-50: F1, the help key (the window server opens the manual at the page of the program in front).
+    F1,
 }
 
 const QUEUE: usize = 64;
@@ -182,6 +184,7 @@ fn decode(scancode: u8) -> Option<Key> {
             CAPS.fetch_xor(true, Ordering::Relaxed);
             return None;
         }
+        0x3B if !released => return Some(Key::F1),
         _ => {}
     }
     if released {

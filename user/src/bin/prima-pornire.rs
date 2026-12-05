@@ -191,7 +191,7 @@ fn main() -> i64 {
             Event::Key(KEY_LEFT) if s.step == 1 => s.zone = (s.zone - 1).max(-12),
             Event::Key(KEY_RIGHT) if s.step == 1 => s.zone = (s.zone + 1).min(14),
             Event::Key('r') if s.step == 3 => {}
-            Event::Key(k) if s.step == 2 && (k.is_ascii_alphanumeric() || " -.".contains(k)) && s.name.len() < MAX_NAME => s.name.push(k),
+            Event::Key(k) if s.step == 2 && (k.is_alphanumeric() || " -.".contains(k)) && s.name.len() + k.len_utf8() <= MAX_NAME => s.name.push(k),
             Event::Click { x, y, buttons } if buttons & 1 != 0 => {
                 if inside(LATER, x, y) {
                     break;
