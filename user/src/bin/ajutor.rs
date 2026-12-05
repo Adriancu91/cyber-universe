@@ -14,6 +14,9 @@
 
 extern crate alloc;
 
+#[path = "../png.rs"]
+mod png;
+
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -21,7 +24,8 @@ use cyber_user::gfx::{Canvas, Event, KEY_DOWN, KEY_UP, Window};
 use cyber_user::{error_text, println};
 
 cyber_user::entry!(main);
-cyber_user::heap!(512 * 1024);
+// 2 MiB: a page picture (400 x 250) and its decoding need about 1 MiB.
+cyber_user::heap!(2 * 1024 * 1024);
 
 const DIR: &str = "/ajutor";
 const W: usize = 960;
@@ -207,6 +211,37 @@ struct View {
     query: String,
     pick: usize,
     status: String,
+    /// P6-TUF-71: the picture of the page shown (`/ajutor/capturi/<stem>.png`), loaded once per page.
+    shot: core::cell::RefCell<(String, Option<png::Picture>)>,
+}
+
+/// The picture of page `stem`, if the help has one.
+fn load_shot(stem: &str) -> Option<png::Picture> {
+    let data = read_all(&format!("{}/capturi/{}.png", DIR, stem))?;
+    png::decode(&data).ok()
+}
+
+/// Draws `pic` in the box (x, y, w, h), scaled down (never up) to fit, with a thin frame; the height used.
+fn draw_shot(c: &mut Canvas, pic: &png::Picture, x: usize, y: usize, w: usize, h: usize) -> usize {
+    if pic.width == 0 || pic.height == 0 || w < 40 || h < 40 {
+        return 0;
+    }
+    // Scale in 1/1024 steps: the smaller of the two fits, at most 1.
+    let s = (w * 1024 / pic.width).min(h * 1024 / pic.height).min(1024);
+    let (dw, dh) = (pic.width * s / 1024, pic.height * s / 1024);
+    if dw < 40 || dh < 25 {
+        return 0;
+    }
+    c.fill(x, y, dw + 2, dh + 2, DIM);
+    for row in 0..dh {
+        let sy = row * pic.height / dh;
+        let line = &pic.pixels[sy * pic.width..(sy + 1) * pic.width];
+        let at = (y + 1 + row) * c.width + x + 1;
+        for col in 0..dw {
+            c.pixels[at + col] = line[col * pic.width / dw];
+        }
+    }
+    dh + 2
 }
 
 impl View {
@@ -237,6 +272,13 @@ impl View {
                 }
                 c.text(TEXT_X, y, &l, TEXT, 1);
                 y += LINE_H;
+            }
+            let mut shot = self.shot.borrow_mut();
+            if shot.0 != p.stem {
+                *shot = (p.stem.clone(), load_shot(&p.stem));
+            }
+            if let Some(pic) = &shot.1 {
+                draw_shot(c, pic, TEXT_X, y + 4, W - TEXT_X - 12, (H - 44).saturating_sub(y + 4));
             }
             let hint = if p.program.is_empty() { String::from("Sus / Jos: alt subiect   Esc: inchide") } else { format!("Enter: porneste {}   Sus / Jos: alt subiect   Esc: inchide", p.program) };
             c.text(TEXT_X, H - 36, &hint, DIM, 1);
@@ -287,7 +329,7 @@ fn window(all: &[Page], start: Option<(usize, String)>) -> i64 {
     };
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
-    let mut v = View { query: String::new(), pick: 0, status: String::from("scrie ca sa cauti") };
+    let mut v = View { query: String::new(), pick: 0, status: String::from("scrie ca sa cauti"), shot: core::cell::RefCell::new((String::new(), None)) };
     if let Some((pick, status)) = start {
         v.pick = pick;
         v.status = status;

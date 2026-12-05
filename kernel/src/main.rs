@@ -3776,8 +3776,15 @@ fn test_first_start() {
 #[cfg(feature = "test-ajutor")]
 fn test_help() {
     use drivers::keyboard::{Key, push_key};
-    let names = fs::list("/ajutor").expect("test ajutor: /ajutor");
+    let names: alloc::vec::Vec<_> = fs::list("/ajutor").expect("test ajutor: /ajutor").into_iter().filter(|(n, _)| n.ends_with(".txt")).collect();
     assert!(names.len() >= 30, "test ajutor: doar {} pagini", names.len());
+    // P6-TUF-71: every picture in /ajutor/capturi belongs to a page, and most pages have one.
+    let shots = fs::list("/ajutor/capturi").expect("test ajutor: /ajutor/capturi");
+    for (s, _) in &shots {
+        let stem = s.strip_suffix(".png").expect("test ajutor: o captura fara .png");
+        assert!(names.iter().any(|(n, _)| n.strip_suffix(".txt") == Some(stem)), "test ajutor: captura {} fara pagina", s);
+    }
+    assert!(shots.len() * 4 >= names.len() * 3, "test ajutor: doar {} capturi la {} pagini", shots.len(), names.len());
     for (n, _) in &names {
         let text = alloc::string::String::from_utf8(fs::read_all(&alloc::format!("/ajutor/{}", n)).expect("test ajutor: pagina")).expect("test ajutor: text");
         assert!(text.starts_with("# ") && text.contains("\ncuvinte: "), "test ajutor: {}: fara titlu sau cuvinte", n);
@@ -3785,7 +3792,7 @@ fn test_help() {
         let bin = prog.split(' ').next().unwrap_or("");
         assert!(bin.is_empty() || fs::kind(&alloc::format!("/bin/{}", bin)).is_ok(), "test ajutor: {}: programul {} nu exista", n, bin);
     }
-    serial_println!("test: ajutor: {} pagini, toate cu programe care exista", names.len());
+    serial_println!("test: ajutor: {} pagini, toate cu programe care exista; {} capturi", names.len(), shots.len());
     let run = |args: &[&str]| -> i64 {
         let mut all = alloc::vec!["ajutor"];
         all.extend_from_slice(args);
