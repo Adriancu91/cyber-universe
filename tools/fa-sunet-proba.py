@@ -39,4 +39,34 @@ wav(os.path.join(out, 'c-mono-22k-24.wav'), 22050, 1, 24, [(v,) for v in tone(22
 open(os.path.join(out, 'z-stricat.wav'), 'wb').write(b'RIFX' + bytes(200))
 adpcm = struct.pack('<HHIIHH', 2, 1, 8000, 4000, 256, 4)
 open(os.path.join(out, 'z-adpcm.wav'), 'wb').write(b'RIFF' + struct.pack('<I', 4 + 8 + len(adpcm) + 8 + 256) + b'WAVE' + b'fmt ' + struct.pack('<I', len(adpcm)) + adpcm + b'data' + struct.pack('<I', 256) + bytes(256))
+# FLAC samples (P6-TUF-24 step 3), encoded by the reference `flac` tool with different settings so the decoder meets
+# every subframe kind: fixed predictors (-0), LPC up to order 32, stereo decorrelation, wasted bits, Rice escapes, 8/16/24 bits.
+import random, shutil, subprocess, tempfile
+random.seed(24)
+def noisy(rate, seconds, parts, noise):
+    n = int(rate * seconds)
+    edge = rate // 500
+    return [min(1.0, min(i, n - 1 - i) / edge) * sum(a * math.sin(2 * math.pi * hz * i / rate) for hz, a in parts) + random.uniform(-noise, noise) for i in range(n)]
+def flac(name, rate, channels, bits, frames, *opts, quantum=None):
+    with tempfile.TemporaryDirectory() as t:
+        src = os.path.join(t, 'x.wav')
+        if quantum:  # wasted bits: every sample a multiple of `quantum`
+            frames = [tuple(round(v * 8388607 / quantum) * quantum / 8388607 for v in f) for f in frames]
+        wav(src, rate, channels, bits, frames)
+        subprocess.run(['flac', '-s', '-f', *opts, '-o', os.path.join(out, name), src], check=True)
+if shutil.which('flac'):
+    l = noisy(44100, 1.2, [(440, 0.3), (660, 0.2)], 0.01)
+    r = noisy(44100, 1.2, [(440, 0.25), (550, 0.2)], 0.01)
+    flac('d-flac-16-stereo-44k.flac', 44100, 2, 16, list(zip(l, r)), '-8')
+    flac('e-flac-24-mono-96k.flac', 96000, 1, 24, [(v,) for v in noisy(96000, 0.6, [(660, 0.4)], 0.02)], '-5')
+    v = noisy(22050, 0.7, [(330, 0.5)], 0.005)
+    flac('f-flac-0-fix.flac', 22050, 2, 16, [(a, a * 0.9) for a in v], '-0')
+    flac('g-flac-pierduti-24.flac', 48000, 2, 24, list(zip(noisy(48000, 0.5, [(500, 0.4)], 0.0), noisy(48000, 0.5, [(750, 0.3)], 0.0))), '-5', quantum=256)
+    flac('h-flac-lpc32.flac', 48000, 1, 16, [(v,) for v in noisy(48000, 0.5, [(1200, 0.3), (2500, 0.1)], 0.3)], '--lax', '-l', '32', '-b', '4096', '-r', '0,15', '-e')
+    flac('i-flac-8-biti.flac', 16000, 1, 8, [(v,) for v in noisy(16000, 0.5, [(400, 0.6)], 0.02)], '-5')
+    bad = bytearray(open(os.path.join(out, 'd-flac-16-stereo-44k.flac'), 'rb').read())
+    bad[len(bad) // 2] ^= 0x5A
+    open(os.path.join(out, 'z-flac-stricat.flac'), 'wb').write(bytes(bad))
+else:
+    print('lipseste `flac` (sudo apt install flac): probele FLAC nu au fost refacute')
 print('probe de sunet in', out, ':', sorted(os.listdir(out)))

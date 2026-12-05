@@ -2310,8 +2310,16 @@ fn test_player() {
     assert!(run(&["player", "info", &m("z-stricat.wav")]) == 1, "test player: stricat.wav nu iese cu 1");
     assert!(run(&["player", "info", &m("z-adpcm.wav")]) == 1, "test player: adpcm.wav nu iese cu 1");
     assert!(run(&["player", "info", &m("lipsa.wav")]) == 1, "test player: lipsa.wav nu iese cu 1");
-    // The three tones, in order, with silence between them (the card keeps playing silence for a second when idle).
-    for f in ["a-stereo-48k-16.wav", "b-mono-44k-8.wav", "c-mono-22k-24.wav"] {
+    // FLAC (step 3): every sample file decoded to raw samples on the disk (tools/after-player.sh compares with `flac -d`).
+    for f in ["d-flac-16-stereo-44k", "e-flac-24-mono-96k", "f-flac-0-fix", "g-flac-pierduti-24", "h-flac-lpc32", "i-flac-8-biti"] {
+        let src = m(&alloc::format!("{}.flac", f));
+        assert!(run(&["player", "info", &src]) == 0, "test player: info {}", f);
+        assert!(run(&["player", "pcm", &src, &m(&alloc::format!("{}.raw", f))]) == 0, "test player: pcm {}", f);
+    }
+    assert!(run(&["player", "info", &m("z-flac-stricat.flac")]) == 1, "test player: z-flac-stricat.flac nu iese cu 1");
+    serial_println!("test: player FLAC OK");
+    // The four tones, in order, with silence between them (the card keeps playing silence for a second when idle).
+    for f in ["a-stereo-48k-16.wav", "b-mono-44k-8.wav", "c-mono-22k-24.wav", "g-flac-pierduti-24.flac"] {
         assert!(run(&["player", "canta", &m(f)]) == 0, "test player: canta {}", f);
         sched::sleep_ms(400);
     }

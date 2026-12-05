@@ -1,7 +1,8 @@
 //! Sound player (P6-TUF-24 step 2, coada #22 of the TUF lab): plays WAV files through the sound card (`SYS_AUDIO`).
 //! Window: space = play / pause, Left / Right = 5 s back / forward, + / - = volume, n / p = next / previous sound file of
 //! the same folder (it also goes on by itself at the end), Esc = quit. From the terminal or the agent:
-//! `player info <fisier>` and `player canta <fisier>` (plays to the end, no window).
+//! `player info <fisier>`, `player canta <fisier>` (plays to the end, no window) and `player pcm <fisier> <out.raw>` (the
+//! decoded samples, for checks against other decoders). Formats: WAV and FLAC.
 //! Inspiration (ideas only): the simple players of desktop systems. Formats from their public descriptions (`wav.rs`).
 #![no_std]
 #![no_main]
@@ -10,6 +11,8 @@ extern crate alloc;
 
 #[path = "../wav.rs"]
 mod wav;
+#[path = "../flac.rs"]
+mod flac;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -65,15 +68,20 @@ fn read_file(path: &str) -> Result<Vec<u8>, String> {
 
 fn is_sound(name: &str) -> bool {
     let l = name.to_ascii_lowercase();
-    l.ends_with(".wav")
+    l.ends_with(".wav") || l.ends_with(".flac")
 }
 
 fn load(path: &str) -> Result<Pcm, String> {
     let data = read_file(path)?;
-    if !is_sound(path) && data.get(0..4) != Some(b"RIFF") {
-        return Err(format!("{}: nu stiu formatul (stiu WAV)", path));
-    }
-    wav::parse(&data).map_err(|e| format!("{}: {}", path, e))
+    let r = match data.get(0..4) {
+        Some(b"fLaC") => flac::parse(&data),
+        Some(m) if &m[..3] == b"ID3" => flac::parse(&data),
+        Some(b"RIFF") => wav::parse(&data),
+        _ if path.to_ascii_lowercase().ends_with(".flac") => flac::parse(&data),
+        _ if path.to_ascii_lowercase().ends_with(".wav") => wav::parse(&data),
+        _ => return Err(format!("{}: nu stiu formatul (stiu WAV si FLAC)", path)),
+    };
+    r.map_err(|e| format!("{}: {}", path, e))
 }
 
 fn clock(frames: u64) -> String {
@@ -141,8 +149,51 @@ fn cli(args: &[&str]) -> i64 {
                 }
             }
         }
+        ["pcm", path, to] => {
+            // The decoded samples as they are (signed, little-endian, whole bytes per sample, interleaved): for checks
+            // against other decoders.
+            let p = match load(path) {
+                Ok(p) => p,
+                Err(e) => {
+                    println!("player: {}", e);
+                    return 1;
+                }
+            };
+            let width = (p.bits as usize).div_ceil(8);
+            let mut raw = Vec::with_capacity(p.samples.len() * width);
+            for &v in &p.samples {
+                raw.extend_from_slice(&v.to_le_bytes()[..width]);
+            }
+            let tmp = format!("{}.nou", to);
+            let _ = cyber_user::remove(&tmp);
+            let r = cyber_user::create(&tmp, false);
+            let fd = if r < 0 { r } else { open(&tmp) };
+            if fd < 0 {
+                println!("player: {}: {}", to, error_text(fd));
+                return 1;
+            }
+            let mut at = 0;
+            while at < raw.len() {
+                let n = cyber_user::write(fd as u64, &raw[at..(at + 60 * 1024).min(raw.len())]);
+                if n <= 0 {
+                    close(fd);
+                    println!("player: {}: scrierea a esuat", to);
+                    return 1;
+                }
+                at += n as usize;
+            }
+            close(fd);
+            let _ = cyber_user::remove(to);
+            if cyber_user::rename(&tmp, to) < 0 {
+                println!("player: {}: nu pot redenumi", to);
+                return 1;
+            }
+            let _ = cyber_user::sync(to);
+            println!("player: {} decodat in {} ({} esantioane de {} biti)", path, to, p.samples.len(), p.bits);
+            0
+        }
         _ => {
-            println!("folosire: player <fisier> | player info <fisier> | player canta <fisier>");
+            println!("folosire: player <fisier> | player info <fisier> | player canta <fisier> | player pcm <fisier> <iesire.raw>");
             1
         }
     }

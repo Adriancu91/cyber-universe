@@ -7,10 +7,12 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// A sound in memory, ready to play: samples scaled to 24 bits (-2^23 .. 2^23), frames of `channels` samples.
+/// A sound in memory, ready to play: signed samples of `bits` bits (as in the file; 8-bit WAV made signed, float
+/// scaled to 24 bits), frames of `channels` samples.
 pub struct Pcm {
     pub rate: u32,
     pub channels: u16,
+    pub bits: u16,
     /// What it was in the file, for the screen: "WAV PCM 16 biti" and so on.
     pub kind: String,
     pub samples: Vec<i32>,
@@ -23,11 +25,12 @@ impl Pcm {
     pub fn seconds(&self) -> f64 {
         self.frames() as f64 / self.rate.max(1) as f64
     }
-    /// Left and right of frame `i` (a mono sound gives the same on both).
+    /// Left and right of frame `i`, scaled to 24 bits (a mono sound gives the same on both).
     fn stereo(&self, i: usize) -> (i32, i32) {
         let c = self.channels as usize;
         let Some(f) = self.samples.get(i * c..i * c + c) else { return (0, 0) };
-        (f[0], if c > 1 { f[1] } else { f[0] })
+        let to24 = |v: i32| if self.bits <= 24 { v << (24 - self.bits) } else { v >> (self.bits - 24) };
+        (to24(f[0]), to24(if c > 1 { f[1] } else { f[0] }))
     }
     /// How many 48 kHz frames the whole sound lasts.
     pub fn out_frames(&self, out_rate: u32) -> u64 {
@@ -103,10 +106,10 @@ pub fn parse(d: &[u8]) -> Result<Pcm, String> {
     for i in 0..n {
         let s = &data[i * width..i * width + width];
         samples.push(match (format, bits) {
-            (1, 8) => (s[0] as i32 - 128) << 16,
-            (1, 16) => (i16::from_le_bytes([s[0], s[1]]) as i32) << 8,
+            (1, 8) => s[0] as i32 - 128,
+            (1, 16) => i16::from_le_bytes([s[0], s[1]]) as i32,
             (1, 24) => i32::from_le_bytes([0, s[0], s[1], s[2]]) >> 8,
-            (1, _) => i32::from_le_bytes([s[0], s[1], s[2], s[3]]) >> 8,
+            (1, _) => i32::from_le_bytes([s[0], s[1], s[2], s[3]]),
             _ => {
                 let f = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
                 let f = if f.is_nan() { 0.0 } else { f.clamp(-1.0, 1.0) };
@@ -114,5 +117,5 @@ pub fn parse(d: &[u8]) -> Result<Pcm, String> {
             }
         });
     }
-    Ok(Pcm { rate, channels, kind, samples })
+    Ok(Pcm { rate, channels, bits: if format == 3 { 24 } else { bits }, kind, samples })
 }

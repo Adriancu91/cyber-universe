@@ -4,6 +4,7 @@
 #   1. 1.00 s, left 440 Hz and right 880 Hz, peaks 50%   (WAV 16-bit stereo 48 kHz)
 #   2. 0.50 s, 1000 Hz on both, peak 50%                  (WAV 8-bit mono 44.1 kHz)
 #   3. 0.80 s, 300 Hz on both, peak 25%                   (WAV 24-bit mono 22.05 kHz, WAVE_FORMAT_EXTENSIBLE)
+#   4. 0.50 s, left 500 Hz peak 40%, right 750 Hz peak 30% (FLAC 24-bit stereo 48 kHz with wasted bits)
 # Frequencies +-0.5%, durations +-2%, peaks +-5%. The sounds are told apart by silences of 100 ms or more.
 set -euo pipefail
 WAV="$(cd "$(dirname "$0")/.." && pwd)/build/player.wav"
@@ -32,16 +33,29 @@ def hz(x):
     return (len(ups) - 1) / ((ups[-1] - ups[0]) / rate)
 def peak(x):
     return max(abs(v) for v in x[len(x) // 10: len(x) * 9 // 10])
-want = [(1.0, 440, 880, 0.5), (0.5, 1000, 1000, 0.5), (0.8, 300, 300, 0.25)]
+want = [(1.0, 440, 880, 0.5, 0.5), (0.5, 1000, 1000, 0.5, 0.5), (0.8, 300, 300, 0.25, 0.25), (0.5, 500, 750, 0.4, 0.3)]
 print('[after-player] %d sunete gasite' % len(segs))
-assert len(segs) >= 3, segs
-for k, ((a, b), (dur, fl, fr, amp)) in enumerate(zip(segs, want), 1):
+assert len(segs) >= 4, segs
+for k, ((a, b), (dur, fl, fr, al, ar)) in enumerate(zip(segs, want), 1):
     l, r = L[a:b + 1], R[a:b + 1]
     d, hl, hr, pl, pr = (b - a + 1) / rate, hz(l), hz(r), peak(l), peak(r)
     print('[after-player] sunetul %d: %.3f s, stanga %.1f Hz varf %d, dreapta %.1f Hz varf %d' % (k, d, hl, pl, hr, pr))
     assert abs(d - dur) <= 0.02 * dur, ('durata', k, d)
     assert abs(hl - fl) <= 0.005 * fl and abs(hr - fr) <= 0.005 * fr, ('frecventa', k, hl, hr)
-    for p in (pl, pr):
+    for p, amp in ((pl, al), (pr, ar)):
         assert abs(p - 32767 * amp) <= 0.05 * 32767 * amp, ('varf', k, p)
 PY
+# FLAC: the samples the OS decoded (`player pcm`, on the test disk) must be bit for bit those of the reference decoder.
+export MTOOLS_SKIP_CHECK=1
+IMG="$1"
+here="$(cd "$(dirname "$0")/.." && pwd)"
+command -v flac >/dev/null || { echo "[after-player] EȘUAT: lipsește flac (sudo apt install flac)"; exit 1; }
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+for f in d-flac-16-stereo-44k e-flac-24-mono-96k f-flac-0-fix g-flac-pierduti-24 h-flac-lpc32 i-flac-8-biti; do
+    mcopy -i "$IMG@@1M" "::/muzica/$f.raw" "$tmp/$f.os.raw" 2>/dev/null || { echo "[after-player] EȘUAT: $f.raw lipsește de pe disc"; exit 1; }
+    flac -s -d -f --force-raw-format --endian=little --sign=signed -o "$tmp/$f.ref.raw" "$here/tests/disk/player/muzica/$f.flac"
+    cmp -s "$tmp/$f.os.raw" "$tmp/$f.ref.raw" || { echo "[after-player] EȘUAT: $f.flac decodat altfel decât flac -d"; exit 1; }
+    echo "[after-player] $f.flac: $(stat -c %s "$tmp/$f.os.raw") octeti, identici cu flac -d"
+done
 echo "[after-player] OK"
