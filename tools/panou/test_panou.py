@@ -155,6 +155,19 @@ class Band(unittest.TestCase):
         self.assertNotEqual(panou.board_band(done, at("2026-12-05 09:05:00"))["stare"], "TEST OS")
         self.assertEqual(panou.board_band(self.src(lines), at("2026-12-05 11:30:00"))["stare"], "LIBER")  # > 3 h
 
+    def test_quiet_while_a_row_boots(self):
+        lines = ["- 08:00, 5 dec (centru): os-600 pe stick; pornit cu porneste-test.txt"]
+        b = panou.board_band(self.src(lines, ["2026-12-05 08:20:00"]), at("2026-12-05 08:30:00"))
+        self.assertEqual(b["rand_de_la_s"], at("2026-12-05 08:20:00"))  # row 2 started with row 1's report
+
+        def pill(now, reports=()):
+            p = panou.Panel(panou.Hub(DATA))
+            p.src = self.src(lines, reports)
+            return p.snapshot(at(now))["os_porneste"]
+        self.assertTrue(pill("2026-12-05 08:10:00"))  # 10 min after the start line: yellow
+        self.assertFalse(pill("2026-12-05 08:20:00"))  # 20 min of silence: red
+        self.assertTrue(pill("2026-12-05 08:25:00", ["2026-12-05 08:20:00"]))  # a new row: yellow again
+
     def test_kronos_on_board(self):
         lines = ["- 19:00, 5 dec (centru): S160 Kronos pe placă (1–4 rulări)"]
         b = panou.board_band(self.src(lines), at("2026-12-05 19:30:00"))

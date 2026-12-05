@@ -28,6 +28,8 @@ API = "https://api.github.com"
 POLL_S = 60
 # A source that has not changed for this long is shown as silent ("OS-ul nu mai trimite").
 STALE_S = 5 * 60
+# While a test row boots the OS is quiet; the panel says "pornește" (yellow) for this long before "nu mai trimite" (red).
+BOOT_QUIET_S = 15 * 60
 MAX_FILE = 4 * 1024 * 1024  # the Kronos queue alone is ~1 MiB
 # The sources written by the OS itself (the others are written by the command centre).
 OS_SOURCES = ("agent", "puls", "os")
@@ -291,8 +293,11 @@ def board_band(src, now):
         if m and STARTED.search(l["text"]) and l.get("ora_s") and now - l["ora_s"] < 3 * 3600:
             done = [t for t in cyc.get("inceputuri_s") or [] if t >= l["ora_s"]]  # report times = row ends
             if len(done) < ROWS_PER_TEST:
+                # Each row restarts the OS (Windows -> OS): it is quiet until it boots, from the start line or the
+                # previous row's report.
                 return {"stare": "TEST OS", "ce": f"os-{m[1]} · rândul {len(done) + 1} din {ROWS_PER_TEST} (după rapoartele de azi)",
-                        "de_la_s": l["ora_s"], "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
+                        "de_la_s": l["ora_s"], "rand_de_la_s": max([l["ora_s"]] + done),
+                        "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
             break
         if m:
             break
@@ -531,6 +536,9 @@ class Panel:
             os_live = [out["surse"][k] for k in OS_SOURCES if k in out["surse"]]
             out["os_tacut"] = all(s["tacut"] for s in os_live) if os_live else True
             out["banda"] = board_band(self.src, now)
+            # Centre 09:15: a quiet OS is normal while a test row boots (Windows -> OS); red only after BOOT_QUIET_S.
+            row_from = out["banda"].get("rand_de_la_s")
+            out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
         return redact_all(out)
 
 

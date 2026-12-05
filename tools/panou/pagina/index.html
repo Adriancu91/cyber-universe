@@ -17,6 +17,7 @@
   .cip { padding:5px 11px; border-radius:999px; font-size:13px; font-weight:600; border:1px solid var(--linie); background:var(--card2); }
   .cip.bine { color:var(--verde); border-color:rgba(52,211,153,.35); }
   .cip.rau { color:var(--rosu); border-color:rgba(248,113,113,.35); }
+  .cip.galben { color:var(--galben); border-color:rgba(245,185,66,.4); }
   .cip.record { color:var(--auriu); border-color:rgba(245,185,66,.4); }
   nav { display:flex; gap:4px; padding:0 14px; overflow-x:auto; border-bottom:1px solid var(--linie); scrollbar-width:none; }
   nav a { padding:10px 14px; color:var(--gri); text-decoration:none; white-space:nowrap; border-bottom:2px solid transparent; font-weight:500; }
@@ -365,6 +366,9 @@ function render(st) {
   if (!st.os_tacut && fresh.length) {
     pill.className = "cip bine";
     pill.textContent = "OS-ul trimite · " + age(Math.min(...fresh.map(x => x.varsta_s ?? 1e9)));
+  } else if (st.os_porneste) {
+    pill.className = "cip galben";
+    pill.textContent = "OS-ul pornește pentru test · rândul a început " + age(Math.max(0, st.acum - st.banda.rand_de_la_s));
   } else {
     pill.className = "cip rau";
     const ages = [S.os, S.agent, S.puls].filter(Boolean).map(x => x.varsta_s).filter(x => x != null);
