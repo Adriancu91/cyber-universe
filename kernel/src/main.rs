@@ -279,6 +279,13 @@ fn apply_settings() {
             info!("retea: DNS ales de mana din setari ({})", path);
         }
     }
+    // P6-TUF-56: lock the screen after `blocare_dupa` idle minutes (needs a vault; 0 or nothing = never).
+    if let Some(m) = text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "blocare_dupa").and_then(|(_, v)| v.trim().trim_matches('"').parse::<u64>().ok()) {
+        ui::set_idle_lock_minutes(m);
+        if m > 0 {
+            info!("blocare: ecranul se blocheaza dupa {} min fara folosire (din setari)", m);
+        }
+    }
     // P6-TUF-48: the frames' theme (`tema = "luminos"`; dark otherwise).
     if text.lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == "tema" && v.trim() == "\"luminos\"")) {
         ui::server::set_light(true);
@@ -409,6 +416,8 @@ fn run_tests() -> ! {
     test_devices(); // P6-TUF-54
     #[cfg(feature = "test-retea-setari")]
     test_network_settings(); // P6-TUF-55
+    #[cfg(feature = "test-blocare")]
+    test_lock_screen(); // P6-TUF-56
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4215,6 +4224,75 @@ fn test_navigator() {
     proc::kill(bad);
     proc::wait(bad);
     serial_println!("test: navigator OK");
+}
+
+/// P6-TUF-56 (coada #54), scenario `blocare`: without a vault the screen does not lock; with one, `blocare` locks it
+/// and closes the vault; the lock screen hides every window (also from screenshots) and takes every key; a wrong
+/// password leaves it locked, the right one unlocks it and opens the vault; idle time locks it by itself; after three
+/// wrong passwords typing waits 30 s.
+#[cfg(feature = "test-blocare")]
+fn test_lock_screen() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test blocare: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(40);
+        }
+        push_key(Key::Enter);
+    };
+    // A window, so the window server runs.
+    let app = proc::spawn_path("/bin/despre", &["despre"]).expect("test: /bin/despre");
+    wait_for("fereastra nu apare", 10, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    // No vault yet: nothing could unlock the screen, so it is not locked.
+    let b = proc::spawn_path("/bin/blocare", &["blocare"]).expect("test: /bin/blocare");
+    sched::sleep_ms(1500);
+    assert!(!ui::locked(), "test blocare: blocat fara seif");
+    proc::kill(b);
+    proc::wait(b);
+    serial_println!("test: blocare: fara seif nu se blocheaza");
+    seif::create("/disk/seif.cus", b"parola-ecran", cyber_crypto::argon2::Params { m: 1024, t: 1, p: 1 }).expect("test blocare: seif");
+    let b = proc::spawn_path("/bin/blocare", &["blocare"]).expect("test: /bin/blocare");
+    assert!(proc::wait(b) == 0, "test blocare: blocare a esuat");
+    assert!(ui::locked() && seif::is_closed(), "test blocare: ecranul nu e blocat sau seiful e deschis");
+    assert!(ui::capture(0, true).is_err(), "test blocare: o captura a unei ferestre in timp ce e blocat");
+    serial_println!("test: blocare: blocat, seiful inchis, capturile nu vad ferestrele");
+    sched::sleep_ms(500);
+    serial_println!("BLOCARE: captura");
+    sched::sleep_ms(1500);
+    typed("gresita");
+    sched::sleep_ms(3000);
+    assert!(ui::locked() && seif::is_closed(), "test blocare: parola gresita a deblocat");
+    typed("parola-ecran");
+    wait_for("parola buna nu deblocheaza", 10, &|| !ui::locked());
+    assert!(seif::status() == 2, "test blocare: seiful nu s-a deschis cu parola buna");
+    serial_println!("test: blocare: parola gresita refuzata, parola buna deblocheaza si deschide seiful");
+    // Idle: no key and no mouse for 2 s.
+    ui::set_idle_lock_ms(2000);
+    wait_for("nu se blocheaza singur", 10, &|| ui::locked());
+    ui::set_idle_lock_ms(0);
+    serial_println!("test: blocare: blocat singur dupa 2 s fara folosire");
+    for _ in 0..3 {
+        typed("nu");
+        sched::sleep_ms(1500);
+    }
+    typed("parola-ecran");
+    sched::sleep_ms(2000);
+    assert!(ui::locked(), "test blocare: a mers dupa 3 parole gresite fara asteptare");
+    serial_println!("test: blocare: dupa 3 parole gresite se asteapta");
+    sched::sleep_ms(29_000);
+    push_key(Key::Escape);
+    typed("parola-ecran");
+    wait_for("nu se deblocheaza dupa asteptare", 10, &|| !ui::locked());
+    proc::kill(app);
+    proc::wait(app);
+    serial_println!("test: blocare OK");
 }
 
 /// P6-TUF-55 (coada #53), scenario `retea-setari`: the Network window sets a fixed address (asks "Sigur?" first),
