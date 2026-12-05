@@ -1,0 +1,18 @@
+# The live panel as a user service on TUF (P6-TUF-01). Installed ONLY after Adrian's yes (see README.md):
+#   cp tools/panou/cyber-panou.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+#   systemctl --user enable --now cyber-panou
+[Unit]
+Description=Cyber Universe OS - panoul live (doar citire)
+After=network-online.target tailscaled.service
+
+[Service]
+# %h = the user's home; the copy of the repo the laboratory keeps on TUF.
+WorkingDirectory=%h/proiecte/cyber-universe/tools/panou
+ExecStart=/usr/bin/python3 panou.py
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

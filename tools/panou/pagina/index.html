@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cyber Universe OS — panou</title>
+<style>
+  :root { --fond:#0f1216; --card:#181d23; --linie:#2a313a; --text:#e6e9ee; --slab:#8d97a5;
+          --verde:#3fb27f; --rosu:#e5534b; --galben:#d6a13a; --albastru:#5b9bd5; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--fond); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
+  header { padding:14px 16px; border-bottom:1px solid var(--linie); display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  h1 { font-size:18px; margin:0; font-weight:600; flex:1 1 auto; }
+  .pastila { padding:6px 12px; border-radius:999px; font-weight:600; font-size:14px; }
+  .bine { background:rgba(63,178,127,.15); color:var(--verde); }
+  .rau { background:rgba(229,83,75,.15); color:var(--rosu); }
+  main { display:grid; gap:12px; padding:12px; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); }
+  section { background:var(--card); border:1px solid var(--linie); border-radius:10px; padding:12px 14px; min-width:0; }
+  section.tacut { border-color:var(--rosu); }
+  h2 { font-size:14px; margin:0 0 8px; color:var(--slab); text-transform:uppercase; letter-spacing:.04em;
+       display:flex; justify-content:space-between; gap:8px; }
+  h2 .varsta { text-transform:none; letter-spacing:0; font-weight:400; }
+  .rand { margin:4px 0; }
+  .eticheta { color:var(--slab); }
+  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12.5px/1.4 ui-monospace, monospace;
+        background:#11151a; border-radius:6px; padding:8px; max-height:340px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--linie); vertical-align:top; }
+  th { color:var(--slab); font-weight:500; }
+  tr.acum td { color:var(--albastru); font-weight:600; }
+  ul { margin:6px 0 0; padding-left:18px; }
+  li { margin:3px 0; }
+  .gol { color:var(--slab); font-style:italic; }
+  .eroare { color:var(--galben); font-size:13px; }
+  footer { padding:8px 16px 20px; color:var(--slab); font-size:12.5px; }
+  details summary { cursor:pointer; color:var(--slab); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cyber Universe OS — panou live</h1>
+  <span id="stare" class="pastila rau">se încarcă…</span>
+</header>
+<main id="cartonase"></main>
+<footer id="subsol"></footer>
+<script>
+"use strict";
+// All data is put on the page with textContent only (never as HTML): text from the OS cannot become page code.
+const REFRESH_MS = 30000;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = String(text);
+  return e;
+}
+
+function age(s) {
+  if (s === null || s === undefined) return "vârstă necunoscută";
+  if (s < 60) return "acum " + s + " s";
+  if (s < 3600) return "acum " + Math.floor(s / 60) + " min";
+  if (s < 86400) return "acum " + Math.floor(s / 3600) + " h " + Math.floor((s % 3600) / 60) + " min";
+  return "acum " + Math.floor(s / 86400) + " zile";
+}
+
+function card(title, src) {
+  const s = el("section");
+  const h = el("h2");
+  h.append(el("span", null, title));
+  if (src) {
+    h.append(el("span", "varsta", (src.ora_proprie ? "" : "schimbat ") + age(src.varsta_s)));
+    if (src.tacut) s.classList.add("tacut");
+  }
+  s.append(h);
+  if (src && src.eroare) s.append(el("div", "eroare", "citirea a dat eroare: " + src.eroare));
+  return s;
+}
+
+function line(parent, label, value) {
+  const d = el("div", "rand");
+  d.append(el("span", "eticheta", label + ": "), el("span", null, value));
+  parent.append(d);
+}
+
+function lines(parent, arr, empty) {
+  if (!arr || !arr.length) { parent.append(el("div", "gol", empty)); return; }
+  parent.append(el("pre", null, arr.join("\n")));
+}
+
+function render(st) {
+  const box = document.getElementById("cartonase");
+  box.replaceChildren();
+  const S = st.surse || {};
+  const ag = S.agent, pu = S.puls, pl = S.placa, te = S.telefon;
+
+  const pill = document.getElementById("stare");
+  const fresh = [ag, pu].filter(x => x && !x.tacut);
+  if (!st.os_tacut && fresh.length) {
+    pill.className = "pastila bine";
+    pill.textContent = "OS-ul trimite · " + age(Math.min(...fresh.map(x => x.varsta_s ?? 1e9)));
+  } else {
+    pill.className = "pastila rau";
+    const last = [ag, pu].filter(Boolean).map(x => x.varsta_s).filter(x => x !== null && x !== undefined);
+    pill.textContent = "OS-ul nu mai trimite" + (last.length ? " · ultima dată " + age(Math.min(...last)) : "");
+  }
+
+  // Now
+  const c1 = card("Acum", ag);
+  if (ag && ag.date) {
+    const d = ag.date;
+    if (d.actualizat) line(c1, "Actualizat", d.actualizat);
+    const r = d.rezumat || {};
+    for (const k of Object.keys(r)) line(c1, k, r[k]);
+    const cf = d.cifre || {};
+    if (cf.uptime) line(c1, "Pornit", cf.uptime.replace(/^pornit de /, "de "));
+    if (cf["lucrare stare"]) c1.append(el("pre", null, cf["lucrare stare"]));
+  } else c1.append(el("div", "gol", "agentul de bord n-a scris încă nimic în hub"));
+  box.append(c1);
+
+  // Memory / temperature
+  const c2 = card("Memorie și temperatură", ag);
+  const cf = (ag && ag.date && ag.date.cifre) || {};
+  if (cf.mem) c2.append(el("pre", null, cf.mem));
+  const sys = pu && pu.date && pu.date.sistem;
+  if (sys) { line(c2, "Sistem (puls)", ""); c2.append(el("pre", null, sys)); }
+  else c2.append(el("div", "gol", "temperatura vine doar cu pulsul sesiunii vii (pasul 3 o aduce mereu)"));
+  box.append(c2);
+
+  // Board
+  const c3 = card("Placa — coada", pl);
+  const q = (pl && pl.date && pl.date.coada) || [];
+  if (q.length) {
+    const t = el("table");
+    const cols = Object.keys(q[0]);
+    const hr = el("tr");
+    cols.forEach(c => hr.append(el("th", null, c)));
+    t.append(hr);
+    q.forEach((row, i) => {
+      const tr = el("tr", i === 0 ? "acum" : null);
+      cols.forEach(c => tr.append(el("td", null, row[c])));
+      t.append(tr);
+    });
+    c3.append(t);
+  } else c3.append(el("div", "gol", "coada nu se poate citi"));
+  const jl = (pl && pl.date && pl.date.jurnal) || [];
+  if (jl.length) {
+    c3.append(el("div", "eticheta", "Ultimele din jurnalul plăcii:"));
+    const ul = el("ul");
+    jl.forEach(x => ul.append(el("li", null, x)));
+    c3.append(ul);
+  }
+  box.append(c3);
+
+  // Deviations + log
+  const c4 = card("Jurnalul sistemului", ag);
+  const ab = (ag && ag.date && ag.date.abateri) || [];
+  if (ab.length) {
+    c4.append(el("div", "eticheta", "Abateri noi:"));
+    const ul = el("ul");
+    ab.forEach(x => ul.append(el("li", null, x)));
+    c4.append(ul);
+  }
+  lines(c4, ag && ag.date && ag.date.jurnal, "niciun rând important");
+  box.append(c4);
+
+  // Live session
+  const c5 = card("Sesiunea vie (canalul cu comenzi)", pu);
+  if (pu && pu.date) {
+    const p = pu.date;
+    line(c5, "Sesiunea", p.sesiune);
+    line(c5, "Stare", p.stare);
+    line(c5, "Ora OS", p.ora);
+    line(c5, "Comenzi rulate / refuzate", (p.rulate ?? "?") + " / " + (p.refuzate ?? "?"));
+    if (p.paza) line(c5, "Ceasul de pază", p.paza);
+  } else c5.append(el("div", "gol", "nicio sesiune vie în hub"));
+  box.append(c5);
+
+  // Phone summary
+  if (te && te.date) {
+    const c6 = card("Starea pentru telefon", te);
+    const det = el("details");
+    det.append(el("summary", null, "arată textul"));
+    det.append(el("pre", null, te.date.text));
+    c6.append(det);
+    box.append(c6);
+  }
+
+  const when = st.ultima_citire ? new Date(st.ultima_citire * 1000).toLocaleTimeString("ro-RO") : "—";
+  document.getElementById("subsol").textContent =
+    "Hub-ul citit de server la " + when + " (la ~1 min). Pagina se reîmprospătează la 30 s. Doar citire.";
+}
+
+async function tick() {
+  try {
+    const r = await fetch("stare.json", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    render(await r.json());
+  } catch (e) {
+    const pill = document.getElementById("stare");
+    pill.className = "pastila rau";
+    pill.textContent = "panoul nu răspunde (" + e.message + ")";
+  }
+}
+tick();
+setInterval(tick, REFRESH_MS);
+</script>
+</body>
+</html>
