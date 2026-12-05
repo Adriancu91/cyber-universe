@@ -22,3 +22,10 @@ pub fn var<K: AsRef<str>>(_key: K) -> Result<String, VarError> {
 pub fn args() -> impl Iterator<Item = String> {
     cyber_user::args().map(String::from)
 }
+
+/// What the program runs on.
+pub mod consts {
+    pub const OS: &str = "cyber-universe";
+    pub const ARCH: &str = "x86_64";
+    pub const FAMILY: &str = "";
+}

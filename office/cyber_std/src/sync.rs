@@ -1,16 +1,20 @@
-//! `Mutex` (a spin lock that yields to other threads) plus `Arc` and the atomics from `alloc` / `core`.
+//! `Mutex` (a ticket lock: threads get it in the order they asked, yielding the processor while they wait) plus `Arc`
+//! and the atomics from `alloc` / `core`. Fair order matters: a thread that takes the lock again right after
+//! releasing it must not starve the others (K.G.B.'s concurrency test has a reader that loops on the lock).
 pub use alloc::sync::{Arc, Weak};
 pub use core::sync::atomic;
 use core::cell::UnsafeCell;
 use core::ops::{Deref, DerefMut};
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 pub struct Mutex<T: ?Sized> {
-    held: AtomicBool,
+    /// The next ticket handed out, and the ticket whose turn it is.
+    next: AtomicU32,
+    serving: AtomicU32,
     value: UnsafeCell<T>,
 }
 
-// SAFETY: the value is reached only through a guard, and only one guard exists at a time (the `held` flag).
+// SAFETY: the value is reached only through a guard, and only one guard exists at a time (the ticket whose turn it is).
 unsafe impl<T: ?Sized + Send> Send for Mutex<T> {}
 // SAFETY: as above.
 unsafe impl<T: ?Sized + Send> Sync for Mutex<T> {}
@@ -37,7 +41,7 @@ impl<T> core::fmt::Display for PoisonError<T> {
 
 impl<T> Mutex<T> {
     pub const fn new(value: T) -> Mutex<T> {
-        Mutex { held: AtomicBool::new(false), value: UnsafeCell::new(value) }
+        Mutex { next: AtomicU32::new(0), serving: AtomicU32::new(0), value: UnsafeCell::new(value) }
     }
     pub fn into_inner(self) -> LockResult<T> {
         Ok(self.value.into_inner())
@@ -46,13 +50,18 @@ impl<T> Mutex<T> {
 
 impl<T: ?Sized> Mutex<T> {
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
-        while self.held.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        let ticket = self.next.fetch_add(1, Ordering::Relaxed);
+        while self.serving.load(Ordering::Acquire) != ticket {
             cyber_user::yield_now();
         }
         Ok(MutexGuard { m: self })
     }
     pub fn try_lock(&self) -> Option<MutexGuard<'_, T>> {
-        self.held.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| MutexGuard { m: self })
+        let now = self.serving.load(Ordering::Relaxed);
+        self.next
+            .compare_exchange(now, now.wrapping_add(1), Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| MutexGuard { m: self })
     }
     pub fn get_mut(&mut self) -> LockResult<&mut T> {
         Ok(self.value.get_mut())
@@ -83,6 +92,6 @@ impl<T: ?Sized> DerefMut for MutexGuard<'_, T> {
 }
 impl<T: ?Sized> Drop for MutexGuard<'_, T> {
     fn drop(&mut self) {
-        self.m.held.store(false, Ordering::Release);
+        self.m.serving.fetch_add(1, Ordering::Release);
     }
 }

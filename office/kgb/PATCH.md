@@ -2,6 +2,7 @@
 
 - **Sursa:** `Adriancu91/K.G.B`, commit `90c42f0` (13 nov). Copiate:
   - `crates/kgb-store/` (cu testele și `src/bin/`);
+  - `crates/kgb-core/` (cu testele și `tests/data/`);
   - `LICENSES.md`.
 - **K.G.B. nu se modifică.** La o versiune nouă: se copiază din nou dosarele de mai sus, apoi se refac schimbările de jos. Fiecare e marcată în cod cu `Cyber Universe OS (office/kgb/PATCH.md)`.
 
@@ -48,6 +49,38 @@ Pe Windows / Linux nu se schimbă nimic. În OS, `std` e `cyber_std`, cu acelea�
   - `fs::rename` peste un fișier existent face înlocuirea cu copie veche (`cyber_std::fs`);
   - `File::open(dosar)?.sync_all()` scrie tot ce e în așteptare pe disc.
 
+## `kgb-core/Cargo.toml`
+- `quick-xml` și `tracing-subscriber` au trecut din `[dependencies]` în `[target.'cfg(not(target_os = "none"))'.dependencies]`. Ambele cer `std`: unul e pentru știrile RSS, celălalt pentru jurnalul pe disc al aplicației Windows.
+- `base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }`, în loc de `base64 = "0.22.1"`.
+- Același bloc ca la `kgb-store`:
+  - `cyber_std` pe OS;
+  - funcțiile `std` pe Windows / Linux, pentru `serde`, `serde_json`, `uuid`, `blake3`, `base64`, `tracing`, `getrandom`, `zeroize`, `semver`.
+
+## `kgb-core/src/lib.rs`
+- Același început ca la `kgb-store` (`cyber_std` ca `std` pe OS).
+- `pub mod news;` are deasupra `#[cfg(not(target_os = "none"))]`. Știrile RSS cer `quick-xml`, care nu merge fără `std`.
+
+## `kgb-core/src/log.rs`
+- `#![cfg_attr(target_os = "none", allow(dead_code, unused_imports))]` după comentariul de început.
+- `#[cfg(not(target_os = "none"))]` pe:
+  - cele 3 rânduri `use tracing_subscriber::…`;
+  - `impl Layer for FileLayer`;
+  - `init`;
+  - `install_panic_hook`.
+- Pe OS rămân:
+  - scrierea cu rotație (`RotatingWriter`);
+  - `recent_problems`;
+  - `scrub`;
+  - `diagnostic_report`;
+  - `format_utc`.
+
+## Fără schimbări în cod, acoperite de `cyber_std`
+- `Uuid::now_v7()`: `uuid` îl dă doar cu `std`. `cyber_std` îl dă ca funcție a unei trăsături din preludiu, cu ceasul OS-ului. Ordinea e păstrată în aceeași milisecundă.
+- `std::panic::catch_unwind`: pe OS doar rulează funcția, pentru că o panică oprește programul (`panic = abort`). Diferența față de Windows: un modul care intră în panică oprește programul lui, nu doar comanda. Testul `module_panic` nu rulează în OS.
+- `std::thread`: firele OS-ului. Testul de concurență (`concurrency.rs`) rulează în OS.
+- `PathBuf` în JSON: scris ca text, ca pe Windows.
+
 ## Ce nu s-a schimbat
 - Formatul datelor (jurnal cu CRC32 pe cadru, `MANIFEST`, blobs) e **același** ca pe Windows (răspunsul centrului la #85, punctul 2).
-- Testele din `kgb-store/tests/` sunt neschimbate. Rulează pe gazdă (`cargo test`) și în OS (`kgb-proba`).
+- Testele din `kgb-store/tests/` și `kgb-core/tests/` sunt neschimbate. Rulează pe gazdă (`cargo test`) și în OS (`kgb-proba`). Cele câteva lăsate deoparte în OS sunt în `office/kgb-proba/build.rs`, fiecare cu motivul ei.
+- **Identitatea dispozitivului** (`identity.rs`) are protecția cheii doar pe Windows (DPAPI). Pe Linux pică și în K.G.B.-ul original (4 teste). În OS lipsește la fel, până decide centrul cu ce se sigilează cheia (propunere: seiful OS-ului).

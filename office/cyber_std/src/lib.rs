@@ -11,7 +11,7 @@ pub use core::{
     any, array, ascii, cell, char, clone, cmp, convert, default, error, f32, f64, future, hash, hint, iter, marker, mem,
     num, ops, option, pin, primitive, ptr, result, task,
 };
-pub use core::{assert, assert_eq, assert_ne, debug_assert, debug_assert_eq, matches, panic, todo, unimplemented,
+pub use core::{assert, assert_eq, assert_ne, debug_assert, debug_assert_eq, matches, todo, unimplemented,
     unreachable, write, writeln};
 
 pub mod collections;
@@ -19,9 +19,12 @@ pub mod env;
 pub mod ffi;
 pub mod fs;
 pub mod io;
+pub mod panic;
 pub mod path;
 pub mod sync;
+pub mod thread;
 pub mod time;
+pub mod uuid_now;
 
 /// What every module of a crate built on `cyber_std` sees without importing it (`#[prelude_import]`).
 pub mod prelude {
@@ -32,6 +35,7 @@ pub mod prelude {
         pub use alloc::vec::Vec;
         pub use alloc::{format, vec};
         pub use core::prelude::rust_2024::*;
+        pub use crate::uuid_now::UuidNow as _;
     }
     pub use rust_2024 as v1;
     pub use rust_2024 as rust_2021;

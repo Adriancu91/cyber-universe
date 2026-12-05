@@ -1,7 +1,8 @@
 //! P6-TUF-86 (scenario `kgb`): K.G.B.'s store (`kgb-store`, copied unchanged apart from office/kgb/PATCH.md) running in
-//! Cyber Universe OS on top of `cyber_std`. It runs the store's own test files (office/kgb/kgb-store/tests/*.rs, the
-//! ones `cargo test` runs on a desktop) one by one, on the FAT32 disk, then writes a store that the next boot reads
-//! again (`kgb-proba pastreaza` / `kgb-proba verifica`).
+//! Cyber Universe OS on top of `cyber_std`, then `kgb-core` (workspace, modules, permissions, documents...). It runs
+//! their own test files (office/kgb/<crate>/tests/*.rs, the ones `cargo test` runs on a desktop; build.rs lists the
+//! few left out and why) one by one, on the FAT32 disk, then writes a store that another program reads again
+//! (`kgb-proba pastreaza` / `kgb-proba verifica`).
 //!
 //! `kgb-proba [radacina] [filtru]`: the tests' folders go under `radacina` (default /disk/kgb-teste); `filtru` runs
 //! only the tests whose `file::name` contains it. A failed check stops the program with a panic (exit code 101).
@@ -20,7 +21,9 @@ use cyber_user::println;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 cyber_user::entry!(main);
-cyber_user::heap_mare!(16 * 1024 * 1024);
+// Small blocks in a 32 MiB heap, big ones (a test builds a 64 MiB file) from the kernel. A big block freed while
+// other threads run (the concurrency test) stays mapped until the program ends: harmless here.
+cyber_user::heap_mare!(32 * 1024 * 1024);
 
 include!(concat!(env!("OUT_DIR"), "/teste.rs"));
 
@@ -74,18 +77,18 @@ fn main() -> i64 {
     }
     let mut n = 0;
     let start = std::time::Instant::now();
-    for (file, name, f) in TESTS {
-        if !format!("{file}::{name}").contains(filter) {
+    for (name, f) in TESTS {
+        if !name.contains(filter) {
             continue;
         }
         let t0 = std::time::Instant::now();
         f();
-        println!("kgb-proba: {}::{} ok ({} ms)", file, name, t0.elapsed().as_millis());
+        println!("kgb-proba: {} ok ({} ms)", name, t0.elapsed().as_millis());
         n += 1;
     }
     let _ = std::fs::remove_dir_all(root);
     cyber_user::sync("/disk");
-    println!("kgb-proba: {} teste kgb-store trecute in OS ({} s)", n, start.elapsed().as_secs());
+    println!("kgb-proba: {} teste K.G.B. trecute in OS ({} s)", n, start.elapsed().as_secs());
     0
 }
 

@@ -3012,7 +3012,7 @@ fn test_fs_seek() {
     serial_println!("test: fs-seek OK");
 }
 
-/// P6-TUF-86: K.G.B.'s store (office/kgb/kgb-store) in the OS: its own test files run by /bin/kgb-proba on the FAT32
+/// P6-TUF-86: K.G.B.'s store and core (office/kgb/kgb-store, kgb-core) in the OS: their own test files run by /bin/kgb-proba on the FAT32
 /// disk, then a store written by one program and read again by another (from the disk, nothing kept in memory).
 /// tools/after-kgb.sh then runs fsck.fat and reads the store's files from Linux.
 #[cfg(feature = "test-kgb")]
@@ -3023,8 +3023,8 @@ fn test_kgb() {
         let id = proc::spawn_path("/bin/kgb-proba", &all).expect("test: /bin/kgb-proba");
         proc::wait(id)
     };
-    assert!(run(&[]) == 0, "test kgb: testele kgb-store");
-    serial_println!("test: kgb: testele lui kgb-store trec in OS");
+    assert!(run(&[]) == 0, "test kgb: testele K.G.B.");
+    serial_println!("test: kgb: testele K.G.B. trec in OS");
     assert!(run(&["pastreaza", "/disk/kgb"]) == 0, "test kgb: depozitul pastrat");
     assert!(run(&["verifica", "/disk/kgb"]) == 0, "test kgb: depozitul recitit");
     serial_println!("test: kgb: depozit scris de un program, recitit de altul");

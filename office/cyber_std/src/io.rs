@@ -532,6 +532,98 @@ impl<R: Read + Seek> Seek for BufReader<R> {
     }
 }
 
+/// Reading by lines (`std::io::BufRead`).
+pub trait BufRead: Read {
+    fn fill_buf(&mut self) -> Result<&[u8]>;
+    fn consume(&mut self, n: usize);
+
+    fn read_until(&mut self, byte: u8, out: &mut Vec<u8>) -> Result<usize> {
+        let start = out.len();
+        loop {
+            let (done, used) = {
+                let buf = self.fill_buf()?;
+                if buf.is_empty() {
+                    break;
+                }
+                match buf.iter().position(|&b| b == byte) {
+                    Some(i) => {
+                        out.extend_from_slice(&buf[..=i]);
+                        (true, i + 1)
+                    }
+                    None => {
+                        out.extend_from_slice(buf);
+                        (false, buf.len())
+                    }
+                }
+            };
+            self.consume(used);
+            if done {
+                break;
+            }
+        }
+        Ok(out.len() - start)
+    }
+    fn read_line(&mut self, out: &mut String) -> Result<usize> {
+        let mut v = Vec::new();
+        let n = self.read_until(b'\n', &mut v)?;
+        out.push_str(core::str::from_utf8(&v).map_err(|_| Error::from(ErrorKind::InvalidData))?);
+        Ok(n)
+    }
+    fn lines(self) -> Lines<Self>
+    where
+        Self: Sized,
+    {
+        Lines { r: self }
+    }
+}
+
+pub struct Lines<R> {
+    r: R,
+}
+impl<R: BufRead> Iterator for Lines<R> {
+    type Item = Result<String>;
+    fn next(&mut self) -> Option<Result<String>> {
+        let mut s = String::new();
+        match self.r.read_line(&mut s) {
+            Ok(0) => None,
+            Ok(_) => {
+                if s.ends_with('\n') {
+                    s.pop();
+                    if s.ends_with('\r') {
+                        s.pop();
+                    }
+                }
+                Some(Ok(s))
+            }
+            Err(e) => Some(Err(e)),
+        }
+    }
+}
+
+impl<R: Read> BufRead for BufReader<R> {
+    fn fill_buf(&mut self) -> Result<&[u8]> {
+        if self.pos >= self.buf.len() {
+            let cap = self.buf.capacity().max(1);
+            self.buf.resize(cap, 0);
+            let n = self.inner.read(&mut self.buf)?;
+            self.buf.truncate(n);
+            self.pos = 0;
+        }
+        Ok(&self.buf[self.pos..])
+    }
+    fn consume(&mut self, n: usize) {
+        self.pos = (self.pos + n).min(self.buf.len());
+    }
+}
+impl BufRead for &[u8] {
+    fn fill_buf(&mut self) -> Result<&[u8]> {
+        Ok(self)
+    }
+    fn consume(&mut self, n: usize) {
+        *self = &self[n..];
+    }
+}
+
 /// Writes are dropped (`std::io::sink`).
 pub struct Sink;
 pub fn sink() -> Sink {

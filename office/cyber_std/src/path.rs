@@ -452,3 +452,20 @@ pub fn absolute<P: AsRef<Path>>(p: P) -> crate::io::Result<PathBuf> {
     }
     Ok(out)
 }
+
+/// Paths are written as their text, as std does on Windows / Linux (same JSON in the K.G.B. formats).
+impl serde::Serialize for Path {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.inner)
+    }
+}
+impl serde::Serialize for PathBuf {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.inner)
+    }
+}
+impl<'de> serde::Deserialize<'de> for PathBuf {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<PathBuf, D::Error> {
+        <String as serde::Deserialize>::deserialize(d).map(PathBuf::from)
+    }
+}

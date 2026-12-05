@@ -1,6 +1,10 @@
 //! `Instant` from the time since the computer started, `SystemTime` from its clock (UTC, as the OS keeps it).
 pub use core::time::Duration;
 use core::ops::{Add, Sub};
+use core::sync::atomic::{AtomicU64, Ordering};
+
+/// The clock's time at start, in ms since 1970, plus 1 (0 = not read yet).
+static BOOT_MS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Instant {
@@ -76,13 +80,26 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 impl SystemTime {
     pub const UNIX_EPOCH: SystemTime = UNIX_EPOCH;
 
-    /// Now, from the computer's clock (seconds), plus the milliseconds since start for order within a second.
+    /// Now: the computer's clock (whole seconds) read once, then moved on by the milliseconds since start, so the
+    /// time only goes forward and has millisecond steps (K.G.B. orders its backups by it). At most 1 s behind the
+    /// clock; with no clock the count starts at 1970.
     pub fn now() -> SystemTime {
-        let Some(t) = cyber_user::time() else { return UNIX_EPOCH };
-        let days = days_from_civil(t.year as i64, t.month as u32, t.day as u32);
-        let secs = days * 86_400 + t.hour as i64 * 3600 + t.minute as i64 * 60 + t.second as i64;
-        let ms = cyber_user::mem_info().map(|m| m.uptime_ms % 1000).unwrap_or(0);
-        SystemTime { since_epoch: Duration::from_secs(secs.max(0) as u64) + Duration::from_millis(ms) }
+        let up = cyber_user::mem_info().map(|m| m.uptime_ms).unwrap_or(0);
+        let mut base = BOOT_MS.load(Ordering::Relaxed);
+        if base == 0 {
+            let clock_ms = match cyber_user::time() {
+                Some(t) => {
+                    let days = days_from_civil(t.year as i64, t.month as u32, t.day as u32);
+                    let secs = days * 86_400 + t.hour as i64 * 3600 + t.minute as i64 * 60 + t.second as i64;
+                    secs.max(0) as u64 * 1000
+                }
+                None => 0,
+            };
+            // +1 keeps 0 meaning "not read yet"; a race between threads only picks one of two equal readings.
+            base = clock_ms.saturating_sub(up) + 1;
+            BOOT_MS.store(base, Ordering::Relaxed);
+        }
+        SystemTime { since_epoch: Duration::from_millis(base - 1 + up) }
     }
     pub fn duration_since(&self, earlier: SystemTime) -> Result<Duration, SystemTimeError> {
         self.since_epoch.checked_sub(earlier.since_epoch).ok_or_else(|| SystemTimeError(earlier.since_epoch - self.since_epoch))

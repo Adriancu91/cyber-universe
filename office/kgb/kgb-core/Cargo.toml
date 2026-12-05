@@ -1,0 +1,47 @@
+[package]
+name = "kgb-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "K.G.B. core services (no UI): workspace, settings, identity, modules, permissions, logging."
+
+[dependencies]
+kgb-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+blake3.workspace = true
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+zeroize.workspace = true
+semver.workspace = true
+
+# --- Cyber Universe OS (office/kgb/PATCH.md): on the OS (target_os = "none") std comes from cyber_std; the RSS reader
+# (quick-xml, std only) and the log subscriber (tracing-subscriber, std only) stay on the desktop, as do the std
+# features of the other dependencies.
+[target.'cfg(target_os = "none")'.dependencies]
+cyber_std.workspace = true
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+# InfoNews (7.5): RSS / Atom feeds; the same version the modules already use (Cargo.lock).
+quick-xml = "0.42.0"
+tracing-subscriber.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+uuid = { workspace = true, features = ["std"] }
+blake3 = { workspace = true, features = ["std"] }
+base64 = { version = "0.22.1", features = ["std"] }
+tracing = { workspace = true, features = ["std"] }
+getrandom = { workspace = true, features = ["std"] }
+zeroize = { workspace = true, features = ["std"] }
+semver = { workspace = true, features = ["std"] }
+# ---
+
+[target."cfg(windows)".dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -9,7 +9,10 @@ description = "P6-TUF-86: the K.G.B. store (kgb-store) running in Cyber Universe
 cyber_user = { path = "../../user" }
 cyber_std = { path = "../cyber_std" }
 kgb-store = { path = "../kgb/kgb-store" }
+kgb-core = { path = "../kgb/kgb-core" }
 serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "raw_value"] }
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
+blake3 = { version = "1.8.7", default-features = false, features = ["pure"] }
 uuid = { version = "1.29.0", default-features = false, features = ["v4", "v5", "v7", "serde"] }
 
 [profile.dev]

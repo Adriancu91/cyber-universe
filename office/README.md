@@ -6,15 +6,21 @@ Planul: `docs/plans/P6-TUF-86.md`.
   - Proprietar: Adrian, cu licența K.G.B. Registrul licențelor e în `kgb/LICENSES.md`.
   - Codul e cel din K.G.B. Diferențele sunt doar cele scrise în `kgb/PATCH.md`.
   - **K.G.B. nu se modifică.** O versiune nouă se ia copiind din nou și refăcând `PATCH.md`.
-  - Azi copia are `kgb-store`, depozitul de date. `kgb-core` vine la pasul următor.
+  - Copia are `kgb-store` (depozitul de date) și `kgb-core` (spațiul de lucru, modulele, permisiunile, documentele, partenerii etc.), fără știrile RSS și fără jurnalul Windows.
 - **`cyber_std/`**: partea din `std` de care au nevoie cutiile K.G.B. (fișiere, căi, erori, timp, liste, blocări), scrisă de noi peste apelurile de sistem ale OS-ului (`cyber_user`).
   - O cutie K.G.B. o leagă cu `extern crate cyber_std as std;`, așa că `std::fs::File` din codul lui Adrian rămâne la fel.
   - Ce e diferit față de Windows sau Linux e scris la începutul fiecărui fișier. De exemplu, înlocuirea unui fișier prin `rename` se face cu o copie veche, pusă la loc dacă s-a tăiat curentul.
   - Dependențe străine:
     - `hashbrown` (MIT OR Apache-2.0), pentru `HashMap` / `HashSet`;
     - `getrandom` (MIT OR Apache-2.0), cu sursa noastră de numere aleatoare (`SYS_RANDOM`).
-- **`kgb-proba/`**: programul `/bin/kgb-proba`. Rulează în OS **testele lui `kgb-store`**, adică fișierele din `kgb/kgb-store/tests/`, aceleași pe care le rulează `cargo test` pe Windows sau Linux.
+- **`kgb-proba/`**: programul `/bin/kgb-proba`. Rulează în OS **testele lui `kgb-store` și `kgb-core`**, adică fișierele din `kgb/*/tests/`, aceleași pe care le rulează `cargo test` pe Windows sau Linux: 123 de teste în OS.
   - `build.rs` scoate doar rândurile `#[test]`; testele nu se rescriu.
+  - Testele lăsate deoparte în OS sunt listate, cu motivul, în `build.rs`:
+    - jurnalul aplicației Windows;
+    - prinderea panicii;
+    - cheia dispozitivului sigilată DPAPI (identitate, invitații, organizație, replicare: pică și pe Linux, în K.G.B.-ul original);
+    - procesul copil;
+    - știrile RSS.
   - Apoi programul scrie un depozit (`kgb-proba pastreaza`), iar alt program îl recitește de pe disc (`kgb-proba verifica`).
 
 ## Cum se testează
