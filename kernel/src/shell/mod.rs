@@ -60,7 +60,7 @@ fn program_capture_end() -> String {
 }
 
 /// P6-109: the exit code of the last program `run` started (0 before every live command; 127 = unknown command).
-static LAST_EXIT: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI64::new(0);
+pub(crate) static LAST_EXIT: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI64::new(0);
 
 /// Called by the `write` system call for console output: keeps a copy for the automatic mode's report.
 pub fn program_output(text: &str) {
@@ -273,6 +273,13 @@ fn dispatch(line: &str) -> bool {
         "log" => show_log(args),
         "timp" => time_command(args),
         "uptime" => uptime(),
+        "caderi" => {
+            // P6-TUF-11: the programs that crashed since boot and their reports
+            for l in crate::cadere::shell_lines() {
+                out!("{}\n", l);
+            }
+        }
+        "servicii" => out!("{}", crate::servicii::command(args)), // P6-TUF-40: what starts with the OS
         "remote" => remote(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
@@ -395,6 +402,7 @@ fn help() {
     out!("  raport           scrie pe stick /usb/raport/<data>-<nr>.txt: hw, lspci, net, jurnalele (fara chei)\n");
     out!("  ora [server [port]]  ora din retea (SNTP, implicit pool.ntp.org) fata de ceasul calculatorului (nu-l schimba)\n");
     out!("  test tot         autotestul OS-ului (procesor, ceas, stick, retea, placa video): PASS/FAIL + raport pe stick\n");
+    out!("  servicii         ce porneste cu OS-ul; servicii opreste|porneste <nume> (P6-TUF-40)\n");
     out!("  hub [comenzi|stare|decizii] [proiect]  citeste din Cyber Hub comenzile lui Adrian, starea, deciziile\n");
     out!("  hub ruleaza [--arata]  ruleaza comenzile lui Adrian din hub (os-comenzi.md), doar din lista alba; raport -> hub\n");
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");
@@ -410,12 +418,13 @@ fn help() {
     out!("  log --avertismente [n]  doar avertismentele si erorile; log --sumar = cate randuri pe nivel si pe modul\n");
     out!("  timp <comanda>   cat a durat comanda (ms) si cum s-a schimbat memoria\n");
     out!("  uptime           de cat timp merge sistemul\n");
+    out!("  caderi           programele cazute de la pornire si rapoartele lor (raport/cadere-*.txt)\n");
     out!("  compara <f1> <f2>  randurile care difera intre doua rapoarte sau jurnale\n");
     out!("  remote porneste [port]|opreste|stare  consola text prin retea (cheia din remote.cheie; implicit portul 2323)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
     out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
-    out!("  porneste [windows|os [--o-data|--fara-garda]]  ce porneste stick-ul data viitoare (fara: arata)\n");
+    out!("  porneste [windows|os [--o-data|--fara-garda]|vechi]  ce porneste stick-ul data viitoare (fara: arata; vechi = schimba cu versiunea de rezerva)\n");
     out!("  reboot [acpi|cf9|8042|triplu]  reporneste (implicit: toate metodele, pe rand)\n");
     out!("  exit             inchide terminalul (doar in fereastra Terminal)\n");
 }
@@ -426,14 +435,38 @@ fn porneste(args: &[&str]) {
     let choice = match args {
         [] => {
             out!("{}\n", status("/usb"));
+            let first = |p: &str| {
+                fs::read_all(p).ok().and_then(|v| String::from_utf8_lossy(&v).lines().next().map(|l| String::from(l.trim())))
+            };
+            out!(
+                "porneste: versiuni pe stick: acum {}, de rezerva {} (porneste vechi = le schimba)\n",
+                first("/usb/VERSIUNE").unwrap_or_else(|| String::from("-")),
+                first("/usb/boot/vechi/VERSIUNE").unwrap_or_else(|| String::from("niciuna"))
+            );
             return;
         }
         ["windows"] => Choice::Windows,
         ["os"] => Choice::OsGuarded,
         ["os", "--o-data"] => Choice::OsOnce,
         ["os", "--fara-garda"] => Choice::OsUnguarded,
+        // P6-TUF-08 (centre 09:35): the version kept in boot/vechi/ and the running one swap places; red, refused while
+        // the board may be busy.
+        ["vechi"] => {
+            if let Some(why) = crate::revenire::swap_refused("/usb") {
+                out!("porneste vechi: refuzat: {}\n", why);
+                return;
+            }
+            match crate::revenire::swap_with_old("/usb") {
+                Ok((now, kept)) => out!(
+                    "porneste vechi: gata - pe stick e acum {}; {} e pastrata in boot/vechi/ (inca un `porneste vechi` o aduce inapoi). Reporneste calculatorul (reboot).\n",
+                    now, kept
+                ),
+                Err(e) => out!("porneste vechi: nu s-a schimbat nimic sau doar o parte: {}\n", e),
+            }
+            return;
+        }
         _ => {
-            out!("folosire: porneste [windows | os [--o-data | --fara-garda]]\n");
+            out!("folosire: porneste [windows | os [--o-data | --fara-garda] | vechi]\n");
             return;
         }
     };
@@ -681,7 +714,9 @@ fn module(args: &[&str]) {
         ["start", name] => report(modmgr::start(name).map(|_| ())),
         ["stop", name] => report(modmgr::stop(name)),
         ["remove", name] => report(modmgr::remove(name)),
-        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove <nume>\n"),
+        ["aproba", name] => report(modmgr::approve(name).map(|r| out!("aprobat: {}\n", if r.is_empty() { String::from("doar dosarul lui") } else { r.join(", ") }))),
+        ["drepturi", name] => out!("{}: aprobate: {}\n", name, modmgr::approved(name).join(", ")),
+        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove|aproba|drepturi <nume>\n"),
     }
 }
 
@@ -2024,7 +2059,7 @@ fn gpu(args: &[&str]) {
             // `lat` also the wide `mm_tc_v9_tn` on the head's dW (`V9TierWide { wide_tn: true }`).
             #[cfg(feature = "test-gpu-sim")]
             match args.get(1).copied() {
-                Some(w @ ("v9" | "lat" | "plin" | "nt-plin" | "nt-plin-v10" | "nt-plin-v10-cap" | "nt-plin-v10-cap-dw" | "nt-plin-v10-cap-x16" | "nt-plin-v10-opt" | "nt-plin-v10-cap-x16-opt" | "nt-plin-v10-cap-x16-o16-opt" | "nt-plin-v10-cap-x16-o16-r-opt" | "nt-plin-v10-opt2" | "nt-plin-v10-cap-x16-o16-r-opt2" | "nt-plin-v10-cap-x16-o16-r3-opt2" | "nt-plin-q8" | "nt-plin-q8-v2" | "nt-plin-q8-v3" | "nt-plin-q8-rcm" | "nt-plin-q8-rcm-dy" | "nt-plin-q8-rcm-dy-pf" | "nt-plin-q8-wq-pf" | "nt-plin-q8-wqa-pf" | "nt-plin-q8-wqa-cst-pf" | "nt-plin-q8-wqa-cst-csw-lns-pf" | "nt-plin-q8-wqa-cst-csw-lns-pp" | "nt-plin-q8-wqa-cst-wsu" | "nt-plin-q8-wqa-cst-wsf" | "nt-plin-q8-wqa-cst-rw" | "nt-plin-q8-wqa-cst-pmax" | "nt-plin-q8-v10" | "nt-plin-q8-v10-cap")) if args.len() == 2 => {
+                Some(w @ ("v9" | "lat" | "plin" | "nt-plin" | "nt-plin-v10" | "nt-plin-v10-cap" | "nt-plin-v10-cap-dw" | "nt-plin-v10-cap-x16" | "nt-plin-v10-opt" | "nt-plin-v10-cap-x16-opt" | "nt-plin-v10-cap-x16-o16-opt" | "nt-plin-v10-cap-x16-o16-r-opt" | "nt-plin-v10-opt2" | "nt-plin-v10-cap-x16-o16-r-opt2" | "nt-plin-v10-cap-x16-o16-r3-opt2" | "nt-plin-q8" | "nt-plin-q8-v2" | "nt-plin-q8-v3" | "nt-plin-q8-rcm" | "nt-plin-q8-rcm-dy" | "nt-plin-q8-rcm-dy-pf" | "nt-plin-q8-wq-pf" | "nt-plin-q8-wqa-pf" | "nt-plin-q8-wqa-cst-pf" | "nt-plin-q8-wqa-cst-csw-lns-pf" | "nt-plin-q8-wqa-cst-csw-lns-pp" | "nt-plin-q8-wqa-cst-wsu" | "nt-plin-q8-wqa-cst-wsf" | "nt-plin-q8-wqa-cst-rw" | "nt-plin-q8-wqa-cst-pmax" | "nt-plin-q8-wqa-cst-pmax2" | "nt-plin-q8-v10" | "nt-plin-q8-v10-cap")) if args.len() == 2 => {
                     // P6-308: `nt-plin-v10-cap` = `nt-plin-v10` + the head's backward on v10 (note C-168_V10_F4c_cap);
                     // `-dw` only cap-dW.
                     // P6-302: `nt-plin-q8-v10` = `nt-plin-q8` + the head on v10 (note C-169_S4e).
@@ -2060,7 +2095,7 @@ fn gpu(args: &[&str]) {
                     // P6-326: `nt-plin-q8-rcm-dy` = `nt-plin-q8-rcm` with dY read once (note C-169_S6_q8-dy-cm).
                     crate::drivers::gpu_tur::TRAIN_513_Q8_DY_IN_CYCLE.store(w.starts_with("nt-plin-q8-rcm-dy"), core::sync::atomic::Ordering::SeqCst);
                     // P6-327: `nt-plin-q8-rcm-dy-pf` = `nt-plin-q8-rcm-dy` with the `_pf` products (note C-169_S7_mm-s8-pf).
-                    crate::drivers::gpu_tur::TRAIN_513_Q8_PF_IN_CYCLE.store(w == "nt-plin-q8-rcm-dy-pf" || w == "nt-plin-q8-wq-pf" || (w.starts_with("nt-plin-q8-wqa") && !w.ends_with("-pp") && !w.ends_with("-wsu") && !w.ends_with("-wsf") && !w.ends_with("-rw") && !w.ends_with("-pmax")), core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_Q8_PF_IN_CYCLE.store(w == "nt-plin-q8-rcm-dy-pf" || w == "nt-plin-q8-wq-pf" || (w.starts_with("nt-plin-q8-wqa") && !w.ends_with("-pp") && !w.ends_with("-wsu") && !w.ends_with("-wsf") && !w.ends_with("-rw") && !w.ends_with("-pmax") && !w.ends_with("-pmax2")), core::sync::atomic::Ordering::SeqCst);
                     // P6-329: `nt-plin-q8-wq-pf` = `nt-plin-q8-v3` with the weight copies in 3 launches (`q8_wq`) and the
                     // `_pf` products (note C-173_1b_q8-wq).
                     crate::drivers::gpu_tur::TRAIN_513_Q8_WQ_IN_CYCLE.store(w == "nt-plin-q8-wq-pf" || w.starts_with("nt-plin-q8-wqa"), core::sync::atomic::Ordering::SeqCst);
@@ -2087,10 +2122,13 @@ fn gpu(args: &[&str]) {
                     // P6-345: `nt-plin-q8-wqa-cst-pmax` = `nt-plin-q8-wqa-cst-pf` without `-pf`, the pairs' producers on
                     // their `_pm` twins and the pairs on the new tables (note C-169_S77_q8-pmax, `finish_pmax`).
                     crate::drivers::gpu_tur::TRAIN_513_Q8_PMAX_IN_CYCLE.store(w == "nt-plin-q8-wqa-cst-pmax", core::sync::atomic::Ordering::SeqCst);
+                    // P6-346: `nt-plin-q8-wqa-cst-pmax2` = `nt-plin-q8-wqa-cst-pmax` + the attention producers on their `_pm`
+                    // twins (note C-169_S81_q8-pmax2, `finish_pmax_attn`).
+                    crate::drivers::gpu_tur::TRAIN_513_Q8_PMAX2_IN_CYCLE.store(w == "nt-plin-q8-wqa-cst-pmax2", core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.store(w.starts_with("nt-plin-q8-v10"), core::sync::atomic::Ordering::SeqCst);
                     // P6-316: `nt-plin-q8-v10-cap` = + the f16 head over the 8-bit step (note C-169_F4q_pas-q8-cap-f16).
                     crate::drivers::gpu_tur::TRAIN_513_Q8_CAP_IN_CYCLE.store(w == "nt-plin-q8-v10-cap", core::sync::atomic::Ordering::SeqCst);
-                    out!("gpu pas-dw-sim: pornita {} (SIMULARE: dW pe mm_tc_v9n_tn, peste --pas-treapta)\n", match w { "nt-plin-v10-opt" => "cu P3p + v10 F3b + opt:pas pe opt_step_h16 (copiile greutatilor la pornire)", "nt-plin-v10-cap-x16" => "cu P3p + v10 F3b + capul inapoi pe v10 + eroarea pe xent_h16", "nt-plin-v10-cap-x16-opt" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + opt_step_h16", "nt-plin-v10-cap-x16-o16-opt" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + opt_step_h16", "nt-plin-v10-cap-x16-o16-r-opt" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + xent_r + opt_step_h16", "nt-plin-v10-opt2" => "cu P3p + v10 F3b + opt:pas pe opt_step_h16_v2 (copiile greutatilor la pornire)", "nt-plin-v10-cap-x16-o16-r-opt2" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + xent_r + opt_step_h16_v2", "nt-plin-v10-cap-x16-o16-r3-opt2" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + xent_r3 + opt_step_h16_v2", "nt-plin-v10-cap" => "cu P3p + v10 F3b + capul inapoi pe v10 (dW + dX)", "nt-plin-v10-cap-dw" => "cu P3p + v10 F3b + dW-ul capului pe v10", "nt-plin-q8-v10" => "cu P3p + pasul pe 8 biti + capul pe v10", "nt-plin-q8-v10-cap" => "cu P3p + pasul pe 8 biti + capul pe v10 + capul inapoi si eroarea pe f16 (F4q)", "nt-plin-q8-v2" => "cu P3p + pasul pe 8 biti, q8_cols_t_v2", "nt-plin-q8-v3" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3", "nt-plin-q8-rcm" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor pe q8_rows_cm", "nt-plin-q8-rcm-dy" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor si dY pe q8_rows_cm", "nt-plin-q8-rcm-dy-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor si dY pe q8_rows_cm + inmultirile _pf", "nt-plin-q8-wq-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + inmultirile _pf", "nt-plin-q8-wqa-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + inmultirile _pf", "nt-plin-q8-wqa-cst-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + inmultirile _pf", "nt-plin-q8-wqa-cst-csw-lns-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + sumele bias in q8_wmax_cs + sumele LayerNorm pe ln_back_res_cs + inmultirile _pf", "nt-plin-q8-wqa-cst-csw-lns-pp" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + sumele bias in q8_wmax_cs + sumele LayerNorm pe ln_back_res_cs + inmultirile pe programul persistent mm_s8_v9n_nt_rs_pp", "nt-plin-q8-wqa-cst-wsu" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + scarile pe q8_wscale_u", "nt-plin-q8-wqa-cst-wsf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + scarile facute de q8_wmax_sc", "nt-plin-q8-wqa-cst-rw" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + ln_fwd_q8_w si q8_rows_w (un warp pe rand)", "nt-plin-q8-wqa-cst-pmax" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + maximele perechilor facute de producatori (_gelu_pm / _geluf_pm, q8_wscale_g)", "nt-plin-q8" => "cu P3p + pasul pe 8 biti (cele 48 Linear pe int8)", "nt-plin-v10" => "cu P3p + v10 (cele 13 _nt pe mm_tc_v10*)", "nt-plin" => "cu P3p (_nt dupa umplere, dW vechi)", "plin" => "cu regula dupa umplere", "lat" => "cu dW-ul capului lat", _ => "fara dW lat" });
+                    out!("gpu pas-dw-sim: pornita {} (SIMULARE: dW pe mm_tc_v9n_tn, peste --pas-treapta)\n", match w { "nt-plin-v10-opt" => "cu P3p + v10 F3b + opt:pas pe opt_step_h16 (copiile greutatilor la pornire)", "nt-plin-v10-cap-x16" => "cu P3p + v10 F3b + capul inapoi pe v10 + eroarea pe xent_h16", "nt-plin-v10-cap-x16-opt" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + opt_step_h16", "nt-plin-v10-cap-x16-o16-opt" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + opt_step_h16", "nt-plin-v10-cap-x16-o16-r-opt" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + xent_r + opt_step_h16", "nt-plin-v10-opt2" => "cu P3p + v10 F3b + opt:pas pe opt_step_h16_v2 (copiile greutatilor la pornire)", "nt-plin-v10-cap-x16-o16-r-opt2" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + xent_r + opt_step_h16_v2", "nt-plin-v10-cap-x16-o16-r3-opt2" => "cu P3p + v10 F3b + capul pe v10 + xent_h16 + xent_o16 + xent_r3 + opt_step_h16_v2", "nt-plin-v10-cap" => "cu P3p + v10 F3b + capul inapoi pe v10 (dW + dX)", "nt-plin-v10-cap-dw" => "cu P3p + v10 F3b + dW-ul capului pe v10", "nt-plin-q8-v10" => "cu P3p + pasul pe 8 biti + capul pe v10", "nt-plin-q8-v10-cap" => "cu P3p + pasul pe 8 biti + capul pe v10 + capul inapoi si eroarea pe f16 (F4q)", "nt-plin-q8-v2" => "cu P3p + pasul pe 8 biti, q8_cols_t_v2", "nt-plin-q8-v3" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3", "nt-plin-q8-rcm" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor pe q8_rows_cm", "nt-plin-q8-rcm-dy" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor si dY pe q8_rows_cm", "nt-plin-q8-rcm-dy-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor si dY pe q8_rows_cm + inmultirile _pf", "nt-plin-q8-wq-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + inmultirile _pf", "nt-plin-q8-wqa-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + inmultirile _pf", "nt-plin-q8-wqa-cst-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + inmultirile _pf", "nt-plin-q8-wqa-cst-csw-lns-pf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + sumele bias in q8_wmax_cs + sumele LayerNorm pe ln_back_res_cs + inmultirile _pf", "nt-plin-q8-wqa-cst-csw-lns-pp" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + sumele bias in q8_wmax_cs + sumele LayerNorm pe ln_back_res_cs + inmultirile pe programul persistent mm_s8_v9n_nt_rs_pp", "nt-plin-q8-wqa-cst-wsu" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + scarile pe q8_wscale_u", "nt-plin-q8-wqa-cst-wsf" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + scarile facute de q8_wmax_sc", "nt-plin-q8-wqa-cst-rw" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + ln_fwd_q8_w si q8_rows_w (un warp pe rand)", "nt-plin-q8-wqa-cst-pmax" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + maximele perechilor facute de producatori (_gelu_pm / _geluf_pm, q8_wscale_g)", "nt-plin-q8-wqa-cst-pmax2" => "cu P3p + pasul pe 8 biti, q8_cols_t_v3 + copiile greutatilor in 3 lansari (q8_wq) + perechile dX / dW pe q8_wq + sumele pe coloane pe colsum_tab + maximele perechilor facute de producatori si de atentie (_gelu_pm / _geluf_pm, attn_fwd_tc_pm / attn_back_tile_tc16_v4_pm, q8_wscale_g)", "nt-plin-q8" => "cu P3p + pasul pe 8 biti (cele 48 Linear pe int8)", "nt-plin-v10" => "cu P3p + v10 (cele 13 _nt pe mm_tc_v10*)", "nt-plin" => "cu P3p (_nt dupa umplere, dW vechi)", "plin" => "cu regula dupa umplere", "lat" => "cu dW-ul capului lat", _ => "fara dW lat" });
                 }
                 Some("off") if args.len() == 2 => {
                     crate::drivers::gpu_tur::TRAIN_513_DW_V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -2122,11 +2160,12 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::TRAIN_513_Q8_WSF_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_RW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_PMAX_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_Q8_PMAX2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_Q8_CAP_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu pas-dw-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu pas-dw-sim v9|lat|plin|nt-plin|nt-plin-v10|nt-plin-v10-cap|nt-plin-v10-cap-dw|nt-plin-v10-cap-x16|nt-plin-v10-opt|nt-plin-v10-cap-x16-opt|nt-plin-v10-cap-x16-o16-opt|nt-plin-v10-cap-x16-o16-r-opt|nt-plin-v10-opt2|nt-plin-v10-cap-x16-o16-r-opt2|nt-plin-v10-cap-x16-o16-r3-opt2|nt-plin-q8|nt-plin-q8-v2|nt-plin-q8-v3|nt-plin-q8-rcm|nt-plin-q8-rcm-dy|nt-plin-q8-rcm-dy-pf|nt-plin-q8-wq-pf|nt-plin-q8-wqa-pf|nt-plin-q8-wqa-cst-pf|nt-plin-q8-wqa-cst-csw-lns-pf|nt-plin-q8-wqa-cst-csw-lns-pp|nt-plin-q8-wqa-cst-wsu|nt-plin-q8-wqa-cst-wsf|nt-plin-q8-wqa-cst-rw|nt-plin-q8-wqa-cst-pmax|nt-plin-q8-v10|nt-plin-q8-v10-cap|off\n"),
+                _ => out!("folosire: gpu pas-dw-sim v9|lat|plin|nt-plin|nt-plin-v10|nt-plin-v10-cap|nt-plin-v10-cap-dw|nt-plin-v10-cap-x16|nt-plin-v10-opt|nt-plin-v10-cap-x16-opt|nt-plin-v10-cap-x16-o16-opt|nt-plin-v10-cap-x16-o16-r-opt|nt-plin-v10-opt2|nt-plin-v10-cap-x16-o16-r-opt2|nt-plin-v10-cap-x16-o16-r3-opt2|nt-plin-q8|nt-plin-q8-v2|nt-plin-q8-v3|nt-plin-q8-rcm|nt-plin-q8-rcm-dy|nt-plin-q8-rcm-dy-pf|nt-plin-q8-wq-pf|nt-plin-q8-wqa-pf|nt-plin-q8-wqa-cst-pf|nt-plin-q8-wqa-cst-csw-lns-pf|nt-plin-q8-wqa-cst-csw-lns-pp|nt-plin-q8-wqa-cst-wsu|nt-plin-q8-wqa-cst-wsf|nt-plin-q8-wqa-cst-rw|nt-plin-q8-wqa-cst-pmax|nt-plin-q8-wqa-cst-pmax2|nt-plin-q8-v10|nt-plin-q8-v10-cap|off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pas-dw-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-treapta --pas-dw-lat / --pas-v9-plin / --pas-v9-nt-plin [--pas-v10 [--pas-v10-cap [--pas-v10-cap-x16 [--pas-v10-cap-o16 [--pas-v10-cap-r | --pas-v10-cap-r3]]] | --pas-v10-cap-dw | --pas-v10-fara-cap] [--pas-v10-opt | --pas-v10-opt2] | --pas-q8 [--pas-q8-v2 [--pas-q8-fara-v10] | --pas-q8-v1] [--pas-q8-v10 [--pas-q8-cap | --pas-q8-fara-cap]]]; capul f16 si -v2 implicite, P6-313; -v10 implicit, P6-316; -cap implicit, P6-319)\n");
@@ -2998,7 +3037,7 @@ fn hw_lista(detalii: bool) {
 }
 
 /// The processor's name from CPUID (leaves 0x8000_0002..4), or its vendor if the name is missing.
-fn cpu_name() -> String {
+pub(crate) fn cpu_name() -> String {
     use core::arch::x86_64::__cpuid;
     let words = |r: core::arch::x86_64::CpuidResult| [r.eax, r.ebx, r.ecx, r.edx];
     let mut bytes = Vec::new();

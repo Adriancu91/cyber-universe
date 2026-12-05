@@ -1,0 +1,8 @@
+# Claude
+cuvinte: chat intrebare ai asistent agent api
+program: claude-app
+
+Fereastra Claude: conversatia sus, casuta de scris jos; Enter trimite. Sus / Jos deruleaza, Esc inchide.
+Claude poate citi fisiere; scrierea si comenzile cer intai "Da".
+Din terminal: claude <intrebare>. Cheia e in claude.key (sau in seif); nu se afiseaza niciodata.
+agent: Claude pe calculator cu unelte doar de citire (agent ping, agent cheltuieli, agent <intrebare>).

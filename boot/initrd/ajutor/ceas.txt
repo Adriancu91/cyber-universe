@@ -1,0 +1,10 @@
+# Ceas, calendar si alarme
+cuvinte: ora data calendar alarma sarbatori trezire
+program: ceas
+
+Ora calculatorului cu fusul orar din Setari. Calendarul arata luna, cu ziua de azi si sarbatorile legale.
+Alarmele (config/alarme.txt) suna cat timp fereastra e deschisa.
+Taste: Stanga / Dreapta = luna, t = azi, a = alarma noua, Sus / Jos = alege una, spatiu = pornita / oprita,
+Delete = sterge, n = ora din retea (doar citita si comparata; ceasul nu se schimba),
+Esc = opreste alarma sau inchide.
+Din terminal: ceas acum | calendar [AAAA-LL] | paste AAAA | alarme | alarma HH:MM <text> | sterge N.

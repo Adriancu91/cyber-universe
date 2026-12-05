@@ -1,0 +1,4 @@
+test-tot: pornit
+scenariul boot: TRECUT
+scenariul net: PICAT (timp depasit)
+avertisment: discul e aproape plin

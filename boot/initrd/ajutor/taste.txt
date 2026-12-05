@@ -1,0 +1,9 @@
+# Taste si obiceiuri
+cuvinte: scurtaturi tastatura esc enter tab mouse
+program: 
+
+In aproape orice fereastra: Esc inchide (sau intai sterge ce ai scris), Enter alege, Sus / Jos muta,
+Tab schimba pagina sau campul, q iese din ferestrele fara text de scris.
+Pe desktop: o litera porneste lansatorul cu cautare.
+Aranjamentul tastaturii (romana / engleza): Setari > Ceas si limba > Tastatura.
+In terminal: help arata comenzile shell-ului; ajutor <subiect> arata pagina de aici.

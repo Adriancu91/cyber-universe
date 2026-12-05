@@ -1,0 +1,8 @@
+# Navigatorul web
+cuvinte: internet pagina site browser https legaturi
+program: web
+
+Navigator de text: titlul, paragrafele, listele, tabelele si legaturile numerotate [N].
+Paginile facute de JavaScript nu se vad (deocamdata pagini simple si documentatie).
+Din terminal: web <adresa> | web <N> (legatura N) | web --pagina <P> | web --legaturi
+| web --imagini | web --imagine <N>.

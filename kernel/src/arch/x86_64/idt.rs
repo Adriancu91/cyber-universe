@@ -119,7 +119,7 @@ fn fatal(name: &str, frame: &InterruptStackFrame, code: Option<u64>) -> ! {
     if frame.cs & 3 == 3 {
         // The fault happened in a user program: only that program stops; the kernel goes on.
         crate::error!("proces oprit: {} la RIP={:#x}", name, frame.rip);
-        crate::syscall::exit_current(-1);
+        crate::syscall::crash_exit(name, frame.rip, None);
     }
     crate::drivers::serial::force_unlock();
     crate::gfx::console::force_unlock();
@@ -163,6 +163,10 @@ extern "x86-interrupt" fn page_fault(frame: InterruptStackFrame, code: u64) {
             crate::mem::paging::translate(address),
             in_root
         );
+    }
+    if frame.cs & 3 == 3 {
+        crate::error!("proces oprit: page fault (#PF) la RIP={:#x}", frame.rip);
+        crate::syscall::crash_exit("page fault (#PF)", frame.rip, Some(address));
     }
     fatal("page fault (#PF)", &frame, Some(code));
 }

@@ -632,6 +632,9 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELU_PM.code, c::mm_s8_v9n_nt_rs_gelu_pm_on_cpu, c::MM_S8_V9N_RS_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELUF_PM.code, c::mm_s8_v9n_nt_rs_geluf_pm_on_cpu, c::MM_S8_V9N_RS_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::q8_step::WSCALE_G.code, c::q8_wscale_g_on_cpu, c::Needs::default());
+            // P6-346 (C-169 §81 / §83, cyber-gpu `ae0ea92`): the attention producers' `_pm` twins (`--pas-q8-pmax2`).
+            cp.register_program_with_needs(nvidia_ga104::attn_fwd_tc::ATTN_FWD_TC_PM, c::attn_fwd_tc_pm_on_cpu, c::ATTN_FWD_TC_PM_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_back_tile_tc16_v4::ATTN_BACK_TILE_TC16_V4_PM, c::attn_back_tile_tc16_v4_pm_on_cpu, c::ATTN_BACK_TILE_TC16_V4_PM_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);

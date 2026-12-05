@@ -1,0 +1,11 @@
+# Cautarea in fisiere
+cuvinte: gaseste fisier nume continut index cuvinte
+program: cauta
+
+Gaseste un fisier dupa nume sau dupa cuvintele din el; rezultatele se schimba la fiecare litera.
+- Nume: prima cautare face un index al stickului si discului (pastrat pana la oprire).
+  Butonul "Index nou" il face din nou.
+- Continut: Tab trece la cautarea in textul fisierelor (txt, md, rs, toml, csv, log, json, html...).
+Diacriticele si literele mari nu conteaza ("craciun" gaseste "Craciun" scris cu diacritice).
+Enter deschide fisierul in programul lui; Dreapta deschide dosarul lui in Fisiere; Esc sterge / inchide.
+Din terminal: cauta nume <cuvinte>, cauta continut <cuvinte>, cauta index.

@@ -21,8 +21,9 @@ kernel boot/kernel
 initrd.tar boot/initrd.tar
 limine.conf boot/limine/limine.conf
 limine-uefi-cd.bin boot/limine/limine-uefi-cd.bin
+ACTUALIZARE.toml ACTUALIZARE.toml
 VERSIUNE VERSIUNE
 LIST
 left="$(mdir -/ -b -i "$IMG@@1M" ::/ 2>/dev/null | grep -Ei '\.(nou|vechi)$|usb\.img$' || true)"
 [[ -z "$left" ]] || fail "au rămas fișiere: $left"
-echo "[after-update] cele 6 fișiere sunt identice cu versiunea, nimic în plus, discul e curat"
+echo "[after-update] cele 7 fișiere sunt identice cu versiunea, nimic în plus, discul e curat"

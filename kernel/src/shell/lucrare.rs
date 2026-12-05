@@ -347,7 +347,8 @@ pub fn resume_if_present() -> usize {
     n
 }
 
-/// P6-TUF-03: the first job whose state says it is running or waiting (the panel's commands keep away then).
+/// P6-TUF-03 / P6-TUF-25: the first job whose state says it is running or waiting (the panel's commands and the
+/// background update keep away then).
 pub fn running_job() -> Option<String> {
     names().into_iter().find(|n| load_state(n).is_some_and(|s| s.running()))
 }

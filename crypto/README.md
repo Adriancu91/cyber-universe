@@ -4,6 +4,8 @@
 - `sha2.rs` — SHA-256, SHA-384, SHA-512 (FIPS 180-4), dintr-o bucată (`digest`) sau pe bucăți (`update`, `finish`);
 - `hmac.rs` — HMAC (RFC 2104) peste orice `Digest`;
 - `hkdf.rs` — HKDF extract/expand (RFC 5869) și `expand_label` din TLS 1.3 (RFC 8446 §7.1);
+- `blake2b.rs` (P6-TUF-28) — BLAKE2b (RFC 7693), cu sau fără cheie, 1–64 de octeți; verificat cu vectorul din RFC și cu valori din `hashlib`;
+- `argon2.rs` (P6-TUF-28) — Argon2id versiunea 0x13 (RFC 9106), pentru cheia seifului. Memoria o dă cel care cheamă, iar la sfârșit e ștearsă. E verificat cu vectorul din RFC și cu trei seturi de parametri față de libargon2 (`python3-argon2` pe TUF);
 - `lib.rs` — trăsătura `Digest`, `ct_eq` (comparare în timp constant, pentru etichete);
 - `x25519.rs` (P5-11) — schimbul de chei X25519 (RFC 7748): câmp modulo 2^255 − 19 în 5 bucăți de 51 de biți,
   scara Montgomery în timp constant (schimbări fără ramificații), `x25519`, `x25519_base`;

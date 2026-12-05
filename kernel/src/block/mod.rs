@@ -28,6 +28,25 @@ pub trait BlockDevice: Send + Sync {
     fn flush(&self) -> Result<(), BlockError> {
         Ok(())
     }
+    /// P6-TUF-29: the device's own name (model), for the Disks app; empty when it has none.
+    fn model(&self) -> String {
+        String::new()
+    }
+    /// P6-TUF-29: what the device says about its own health (SMART / NVMe health log), only from reads. Devices that
+    /// cannot tell (sticks, images) keep this default.
+    fn health(&self) -> Result<Health, String> {
+        Err(String::from("discul nu spune nimic despre sanatatea lui (stick USB sau imagine)"))
+    }
+}
+
+/// P6-TUF-29: a disk's health as it reports it.
+pub struct Health {
+    /// "bun", "atentie" or "rau": the disk's own verdict together with the counters that matter.
+    pub verdict: &'static str,
+    /// Why the verdict is not "bun" (empty when it is).
+    pub why: String,
+    /// (name, value) rows in Romanian, in the order to show them.
+    pub rows: Vec<(String, String)>,
 }
 
 /// A disk image in memory (for now: a file loaded by Limine), read only.
@@ -113,6 +132,12 @@ impl BlockDevice for Shared {
     fn flush(&self) -> Result<(), BlockError> {
         self.0.flush()
     }
+    fn model(&self) -> String {
+        self.0.model()
+    }
+    fn health(&self) -> Result<Health, String> {
+        self.0.health()
+    }
 }
 
 /// P6-100 (C-148 point 5): what the OS saw of the computer's own disks at start-up (controller, model, size,
@@ -131,4 +156,119 @@ pub fn inventory() -> Vec<String> {
         return alloc::vec![String::from("niciun disc propriu (AHCI/NVMe) vazut de OS")];
     }
     rows
+}
+
+/// P6-TUF-29: one partition of a registered disk, as the Disks app shows it.
+pub struct PartRow {
+    /// 1, 2, ... (0: a disk without a partition table, formatted whole).
+    pub number: usize,
+    pub table: &'static str,
+    pub kind: String,
+    pub start: u64,
+    pub sectors: u64,
+    /// FAT, NTFS, exFAT, unknown (from the first sector).
+    pub content: &'static str,
+    /// Whether the partition has `cyber.rw` (Some only for FAT partitions the OS opened).
+    pub writable: Option<bool>,
+    /// Where it is mounted ("" = nowhere).
+    pub mounted: String,
+}
+
+/// P6-TUF-29: a disk the OS saw at start-up (own disks and sticks), kept so the Disks app can list it and ask it about
+/// its health later. Nothing here writes to a disk.
+pub struct Disk {
+    /// "nvme", "sata", "usb".
+    pub name: &'static str,
+    pub model: String,
+    pub sectors: u64,
+    pub parts: Vec<PartRow>,
+    dev: Arc<dyn BlockDevice>,
+}
+
+static DISKS: crate::sched::Mutex<Vec<Disk>> = crate::sched::Mutex::new(Vec::new());
+
+/// Adds a disk (with its partitions) to the list; returns its index.
+pub fn register(name: &'static str, dev: Arc<dyn BlockDevice>, parts: Vec<PartRow>) -> usize {
+    let mut disks = DISKS.lock();
+    disks.push(Disk { name, model: dev.model(), sectors: dev.sectors(), parts, dev });
+    disks.len() - 1
+}
+
+/// Sets the partitions of disk `index` (after the OS looked at them).
+pub fn set_parts(index: usize, parts: Vec<PartRow>) {
+    if let Some(d) = DISKS.lock().get_mut(index) {
+        d.parts = parts;
+    }
+}
+
+/// Notes that partition `start` of disk `index` is mounted at `at`.
+pub fn set_mounted(index: usize, start: u64, at: &str) {
+    if let Some(p) = DISKS.lock().get_mut(index).and_then(|d| d.parts.iter_mut().find(|p| p.start == start)) {
+        p.mounted = String::from(at);
+    }
+}
+
+/// The disk list as text for the Disks app, one tab-separated row per disk and partition:
+/// `disc\t<index>\t<name>\t<model>\t<sectors>` and
+/// `parte\t<index>\t<number>\t<table>\t<kind>\t<start>\t<sectors>\t<content>\t<da|nu|->\t<mounted or ->`.
+pub fn list_text() -> String {
+    let mut out = String::new();
+    for (i, d) in DISKS.lock().iter().enumerate() {
+        out += &alloc::format!("disc\t{}\t{}\t{}\t{}\n", i, d.name, clean(&d.model), d.sectors);
+        for p in &d.parts {
+            let rw = match p.writable {
+                Some(true) => "da",
+                Some(false) => "nu",
+                None => "-",
+            };
+            let at = if p.mounted.is_empty() { "-" } else { p.mounted.as_str() };
+            out += &alloc::format!(
+                "parte\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                i, p.number, p.table, clean(&p.kind), p.start, p.sectors, p.content, rw, at
+            );
+        }
+    }
+    out
+}
+
+/// The health of disk `index` as text: `verdict\t<bun|atentie|rau>\t<why>` then `<name>\t<value>` rows; asks the disk
+/// now (a read-only command). Err: no such disk.
+pub fn health_text(index: usize) -> Option<String> {
+    let dev = DISKS.lock().get(index)?.dev.clone();
+    Some(match dev.health() {
+        Ok(h) => {
+            let mut out = alloc::format!("verdict\t{}\t{}\n", h.verdict, clean(&h.why));
+            for (k, v) in &h.rows {
+                out += &alloc::format!("{}\t{}\n", clean(k), clean(v));
+            }
+            out
+        }
+        Err(why) => alloc::format!("verdict\tnecunoscut\t{}\n", clean(&why)),
+    })
+}
+
+/// A field without tabs or line ends (they separate the fields of the text above).
+fn clean(s: &str) -> String {
+    s.chars().map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
+}
+
+/// P6-TUF-29 (tests): a checksum of the first `sectors` sectors of disk `index` (0 when there is no such disk).
+#[cfg(feature = "test-discuri")]
+pub fn checksum(index: usize, sectors: u64) -> u64 {
+    let Some(dev) = DISKS.lock().get(index).map(|d| d.dev.clone()) else {
+        return 0;
+    };
+    let mut buf = alloc::vec![0u8; 64 * SECTOR];
+    let mut sum = 0xcbf2_9ce4_8422_2325u64;
+    let mut lba = 0;
+    while lba < sectors.min(dev.sectors()) {
+        if dev.read(lba, &mut buf).is_err() {
+            return 1;
+        }
+        for &b in &buf {
+            sum = (sum ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+        lba += 64;
+    }
+    sum
 }

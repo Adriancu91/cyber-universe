@@ -1,0 +1,13 @@
+# Fisiere
+cuvinte: dosare stick disc copiere lipire stergere redenumire cos gunoi explorer
+program: files
+
+Rasfoiesti dosarele, deschizi, copiezi, lipesti, stergi, faci un dosar, redenumesti.
+Butonul "Stick" duce la /usb; orice schimbare pe stick se scrie imediat (il poti scoate).
+Taste: Enter = deschide, Backspace = un dosar mai sus, j / k = urmatorul / precedentul,
+c = copiaza, v = lipeste, s = sterge (un dosar plin: s inca o data), n = dosar nou,
+r = redenumeste (scrii numele, Enter; Esc renunta), u = stickul, q = iesire.
+Fisierele se deschid dupa tip: poze in Imagini, PDF, sunete in Player, filme in Video,
+arhive in Arhive, pachete .cum in Module (cu intrebarea Permite / Anuleaza), restul in Editor.
+Ce stergi de pe stick ajunge in cos (/usb/.cos); din Setari > Fisiere > Cosul de gunoi il poti repune.
+Scrierea merge doar pe discurile marcate cu fisierul cyber.rw (niciodata pe discurile calculatorului).

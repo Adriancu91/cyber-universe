@@ -58,6 +58,8 @@ pub struct Manifest {
     /// Program to run on `start`, relative to the module's folder.
     pub start: Option<String>,
     pub depends: Vec<String>,
+    /// P6-TUF-27: the rights the module asks for (`drepturi`; see `proc::rights::module_rights`).
+    pub rights: Vec<String>,
 }
 
 /// Reads the small part of TOML that manifests use: `key = "text"` and `key = ["a", "b"]` lines,
@@ -82,13 +84,14 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ModError> {
             "version" => m.version = string(value)?,
             "description" => m.description = string(value)?,
             "start" => m.start = Some(string(value)?),
-            "depends" => {
+            k @ ("depends" | "drepturi") => {
                 let inner = value
                     .strip_prefix('[')
                     .and_then(|v| v.strip_suffix(']'))
-                    .ok_or(ModError::BadPackage("depends trebuie sa fie o lista [..]"))?;
+                    .ok_or(ModError::BadPackage("depends si drepturi trebuie sa fie liste [..]"))?;
                 for item in inner.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                    m.depends.push(string(item)?);
+                    let v = string(item)?;
+                    if k == "depends" { m.depends.push(v) } else { m.rights.push(v) }
                 }
             }
             _ => {} // unknown keys are allowed (newer packages)
@@ -157,9 +160,11 @@ fn write_index(names: &[String]) -> Result<(), ModError> {
     Ok(())
 }
 
-/// Installs the package at `package` (a `.cum` file). Returns its manifest.
-pub fn install(package: &str) -> Result<Manifest, ModError> {
-    let data = fs::read_all(package)?;
+/// A package read and checked: module.toml's text, its manifest, the other entries (name, is a folder, content).
+type Package<'a> = (String, Manifest, Vec<(String, bool, &'a [u8])>);
+
+/// Reads a `.cum` (tar) already loaded in `data` and checks its paths and module.toml.
+fn read_package(data: &[u8]) -> Result<Package<'_>, ModError> {
     let mut manifest = None;
     let mut files: Vec<(String, bool, &[u8])> = Vec::new();
     let mut bad = false;
@@ -178,6 +183,94 @@ pub fn install(package: &str) -> Result<Manifest, ModError> {
     }
     let toml_text = manifest.ok_or(ModError::BadPackage("lipseste module.toml"))?;
     let m = parse_manifest(&toml_text)?;
+    Ok((toml_text, m, files))
+}
+
+/// Writes a package's files into the new folder `base` (module.toml first).
+fn write_tree(base: &str, toml_text: &str, files: &[(String, bool, &[u8])]) -> Result<(), ModError> {
+    fs::create(base, Kind::Dir)?;
+    let toml = format!("{}/module.toml", base);
+    fs::create(&toml, Kind::File)?;
+    fs::write(&toml, 0, toml_text.as_bytes())?;
+    for (name, is_dir, content) in files {
+        let path = format!("{}/{}", base, name);
+        // Folders above the file (archives do not always list them).
+        let mut at = String::from(base);
+        let parts: Vec<&str> = name.split('/').collect();
+        for p in &parts[..parts.len() - 1] {
+            at = format!("{}/{}", at, p);
+            match fs::create(&at, Kind::Dir) {
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if *is_dir {
+            match fs::create(&path, Kind::Dir) {
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(e) => return Err(e.into()),
+            }
+        } else {
+            fs::create(&path, Kind::File)?;
+            fs::write(&path, 0, content)?;
+        }
+    }
+    Ok(())
+}
+
+/// The folder inside a module that holds its own data (P6-TUF-26): kept when the module is updated.
+pub const DATA: &str = "date";
+
+/// P6-TUF-26 step 3: replaces an installed module with the newer package at `package`, keeping its `date/` folder.
+/// The module must be stopped and the new version's dependencies installed. The new files are written next to the old
+/// ones first (`<name>.nou`); only then do the folders swap, so a failure while writing leaves the old module as it was.
+pub fn upgrade(package: &str) -> Result<Manifest, ModError> {
+    let data = fs::read_all(package)?;
+    let (toml_text, m, files) = read_package(&data)?;
+    let present = installed()?;
+    let old = present.iter().find(|p| p.name == m.name).ok_or(ModError::NotInstalled)?;
+    if let Some(d) = m.depends.iter().find(|d| !present.iter().any(|p| &p.name == *d)) {
+        return Err(ModError::MissingDependency(d.clone()));
+    }
+    if is_running(&m.name) {
+        return Err(ModError::Running);
+    }
+    // The package does not bring data of its own: the module's data stays the module's.
+    let files: Vec<(String, bool, &[u8])> =
+        files.into_iter().filter(|(n, _, _)| n != DATA && !n.starts_with("date/")).collect();
+    let (base, new, gone) = (dir(&m.name), format!("{}.nou", dir(&m.name)), format!("{}.vechi", dir(&m.name)));
+    for leftover in [&new, &gone] {
+        match remove_tree(leftover) {
+            Ok(()) | Err(FsError::NotFound) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    if let Err(e) = write_tree(&new, &toml_text, &files) {
+        let _ = remove_tree(&new);
+        return Err(e);
+    }
+    let data_dir = format!("{}/{}", base, DATA);
+    if fs::kind(&data_dir).is_ok() {
+        if let Err(e) = fs::rename(&data_dir, &format!("{}/{}", new, DATA)) {
+            let _ = remove_tree(&new);
+            return Err(e.into());
+        }
+    }
+    fs::rename(&base, &gone)?;
+    fs::rename(&new, &base)?;
+    let _ = remove_tree(&gone);
+    crate::info!("mod: actualizat {} {} -> {}", m.name, old.version, m.version);
+    let more = unapproved(&m);
+    if !more.is_empty() {
+        crate::info!("mod: {} cere drepturi noi: {} (porneste cu cele aprobate pana le aprobi)", m.name, more.join(", "));
+    }
+    Ok(m)
+}
+
+/// Installs the package at `package` (a `.cum` file). Returns its manifest.
+pub fn install(package: &str) -> Result<Manifest, ModError> {
+    grandfather()?;
+    let data = fs::read_all(package)?;
+    let (toml_text, m, files) = read_package(&data)?;
     let present = installed()?;
     if present.iter().any(|p| p.name == m.name) {
         return Err(ModError::AlreadyInstalled);
@@ -191,32 +284,7 @@ pub fn install(package: &str) -> Result<Manifest, ModError> {
     }
     let base = dir(&m.name);
     let copy = || -> Result<(), ModError> {
-        fs::create(&base, Kind::Dir)?;
-        let toml = format!("{}/module.toml", base);
-        fs::create(&toml, Kind::File)?;
-        fs::write(&toml, 0, toml_text.as_bytes())?;
-        for (name, is_dir, content) in &files {
-            let path = format!("{}/{}", base, name);
-            // Folders above the file (archives do not always list them).
-            let mut at = base.clone();
-            let parts: Vec<&str> = name.split('/').collect();
-            for p in &parts[..parts.len() - 1] {
-                at = format!("{}/{}", at, p);
-                match fs::create(&at, Kind::Dir) {
-                    Ok(()) | Err(FsError::AlreadyExists) => {}
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            if *is_dir {
-                match fs::create(&path, Kind::Dir) {
-                    Ok(()) | Err(FsError::AlreadyExists) => {}
-                    Err(e) => return Err(e.into()),
-                }
-            } else {
-                fs::create(&path, Kind::File)?;
-                fs::write(&path, 0, content)?;
-            }
-        }
+        write_tree(&base, &toml_text, &files)?;
         let mut names: Vec<String> = present.iter().map(|p| p.name.clone()).collect();
         names.push(m.name.clone());
         write_index(&names)
@@ -239,6 +307,113 @@ fn remove_tree(path: &str) -> Result<(), FsError> {
     fs::remove(path)
 }
 
+// ---- P6-TUF-27 (coada #25): the rights of each module, approved by Adrian ----
+// `<ROOT>/<name>.drepturi` holds the approved list (`drepturi = [..]`), next to the module's folder, so the module never
+// sees it (it sees only its own folder). Installing does not approve: `approve` does, after Adrian said yes to the list
+// the store showed him. A module without approved rights starts with only its own folder. The modules installed before
+// P6-TUF-27 get, once, the rights they had (all, or the ones their module.toml lists): `<ROOT>/.drepturi-v1` marks
+// that this was done.
+
+fn approved_path(name: &str) -> String {
+    format!("{}/{}.drepturi", ROOT, name)
+}
+
+/// The approved rights of a module (empty: none approved).
+pub fn approved(name: &str) -> Vec<String> {
+    let text = fs::read_all(&approved_path(name)).unwrap_or_default();
+    parse_manifest(&format!("name = \"{}\"\nversion = \"0\"\n{}", name, String::from_utf8_lossy(&text))).map(|m| m.rights).unwrap_or_default()
+}
+
+fn write_approved(name: &str, rights: &[String]) -> Result<(), ModError> {
+    let path = approved_path(name);
+    match fs::remove(&path) {
+        Ok(()) | Err(FsError::NotFound) => {}
+        Err(e) => return Err(e.into()),
+    }
+    fs::create(&path, Kind::File)?;
+    let list: Vec<String> = rights.iter().map(|r| format!("\"{}\"", r)).collect();
+    fs::write(&path, 0, format!("drepturi = [{}]\n", list.join(", ")).as_bytes())?;
+    Ok(())
+}
+
+/// Gives the modules installed before P6-TUF-27 their rights of before, once.
+fn grandfather() -> Result<(), ModError> {
+    let marker = format!("{}/.drepturi-v1", ROOT);
+    if fs::kind(ROOT).is_err() || fs::kind(&marker).is_ok() {
+        return Ok(());
+    }
+    for m in installed()? {
+        if fs::kind(&approved_path(&m.name)).is_err() {
+            let rights = if m.rights.is_empty() { alloc::vec![String::from("toate")] } else { m.rights.clone() };
+            write_approved(&m.name, &rights)?;
+            crate::info!("mod: {}: drepturile de pana acum, date o singura data ({})", m.name, rights.join(", "));
+        }
+    }
+    fs::create(&marker, Kind::File)?;
+    Ok(())
+}
+
+/// Approves the rights a module asks for (its module.toml), after Adrian's yes.
+pub fn approve(name: &str) -> Result<Vec<String>, ModError> {
+    grandfather()?;
+    let m = installed()?.into_iter().find(|m| m.name == name).ok_or(ModError::NotInstalled)?;
+    write_approved(name, &m.rights)?;
+    crate::info!("mod: {}: drepturi aprobate: {}", name, if m.rights.is_empty() { String::from("doar dosarul lui") } else { m.rights.join(", ") });
+    Ok(m.rights)
+}
+
+/// Takes back one approved right (`Some`) or all of them (`None`), from Setari (P6-TUF-27 step 6). A program of the
+/// module already running keeps what it started with until it ends; the next start gets the smaller list.
+pub fn revoke(name: &str, right: Option<&str>) -> Result<Vec<String>, ModError> {
+    grandfather()?;
+    let m = installed()?.into_iter().find(|m| m.name == name).ok_or(ModError::NotInstalled)?;
+    let mut list = approved(name);
+    if list.iter().any(|r| r == "toate") {
+        // "toate" (a module from before) becomes what it asks for, then that right comes off.
+        list = m.rights.clone();
+    }
+    match right {
+        Some(r) => list.retain(|x| x != r),
+        None => list.clear(),
+    }
+    write_approved(name, &list)?;
+    crate::info!("mod: {}: drept retras {}; raman: {}", name, right.unwrap_or("(toate)"), if list.is_empty() { String::from("doar dosarul lui") } else { list.join(", ") });
+    Ok(list)
+}
+
+/// Every installed module with what it asks for and what is approved: `name<TAB>asked,...<TAB>approved,...` lines.
+pub fn rights_table() -> Result<String, ModError> {
+    grandfather()?;
+    let mut out = String::new();
+    for m in installed()? {
+        out.push_str(&format!("{}\t{}\t{}\n", m.name, m.rights.join(","), approved(&m.name).join(",")));
+    }
+    Ok(out)
+}
+
+/// The rights a module asks for that are not approved (an update that wants more).
+pub fn unapproved(m: &Manifest) -> Vec<String> {
+    let ok = approved(&m.name);
+    if ok.iter().any(|r| r == "toate") {
+        return Vec::new();
+    }
+    m.rights.iter().filter(|r| r.as_str() != "fisiere-proprii" && !ok.contains(r)).cloned().collect()
+}
+
+/// The name of the module a program path belongs to (`/disk/modules/<name>/...`).
+pub fn owner_of(path: &str) -> Option<String> {
+    let canon = crate::proc::rights::canonical(path)?;
+    let rest = canon.strip_prefix(ROOT)?.strip_prefix('/')?;
+    let (name, _) = rest.split_once('/')?;
+    installed().ok()?.into_iter().find(|m| m.name == name).map(|m| m.name)
+}
+
+/// The rights a module's program starts with.
+pub fn rights_of(name: &str) -> crate::proc::rights::Rights {
+    let _ = grandfather();
+    crate::proc::rights::module_rights(name, &approved(name))
+}
+
 /// Starts a module's program. Returns its thread id.
 pub fn start(name: &str) -> Result<u64, ModError> {
     let m = installed()?.into_iter().find(|m| m.name == name).ok_or(ModError::NotInstalled)?;
@@ -248,7 +423,7 @@ pub fn start(name: &str) -> Result<u64, ModError> {
     let program = format!("{}/{}", dir(name), m.start.ok_or(ModError::NoProgram)?);
     // Logged before the spawn: the new program may run (and print) before the line after it.
     crate::info!("mod: pornesc {} ({})", name, program);
-    let id = crate::proc::spawn_path(&program, &[&program]).map_err(|_| ModError::Spawn)?;
+    let id = crate::proc::spawn_path_with(&program, &[&program], rights_of(name)).map_err(|_| ModError::Spawn)?;
     RUNNING.lock().push((String::from(name), id));
     crate::info!("mod: pornit {} (firul {})", name, id);
     Ok(id)
@@ -282,6 +457,7 @@ pub fn remove(name: &str) -> Result<(), ModError> {
         return Err(ModError::Running);
     }
     remove_tree(&dir(name))?;
+    let _ = fs::remove(&approved_path(name));
     let names: Vec<String> = present.iter().filter(|m| m.name != name).map(|m| m.name.clone()).collect();
     write_index(&names)?;
     crate::info!("mod: sters {}", name);

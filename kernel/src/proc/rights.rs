@@ -24,7 +24,8 @@ pub const P_INET: u64 = 1 << 3; // resolve, tcp, udp, net_info, ping
 pub const P_PROC: u64 = 1 << 4; // spawn, wait, kill
 pub const P_UI: u64 = 1 << 5; // windows, events, terminals, screen size
 pub const P_MODULE: u64 = 1 << 6; // the module manager
-pub const P_ALL: u64 = (1 << 7) - 1;
+pub const P_AUDIO: u64 = 1 << 7; // P6-TUF-27: the sound card (was in P_UI)
+pub const P_ALL: u64 = (1 << 8) - 1;
 
 /// Rights on a visible path.
 pub const R_READ: u8 = 1;
@@ -59,12 +60,59 @@ pub struct Rights {
     unveil_closed: bool,
     secrets: Vec<String>,
     secrets_closed: bool,
+    /// P6-TUF-27: the installed module these rights were given to (kept by the programs it starts), for the refusals.
+    module: Option<String>,
 }
 
 impl Default for Rights {
     fn default() -> Self {
-        Rights { promises: P_ALL, unveiled: None, unveil_closed: false, secrets: Vec::new(), secrets_closed: false }
+        Rights { promises: P_ALL, unveiled: None, unveil_closed: false, secrets: Vec::new(), secrets_closed: false, module: None }
     }
+}
+
+/// One refusal of an installed app (P6-TUF-27 step 5): the module, what it tried, the uptime in seconds.
+pub struct Refusal {
+    pub module: String,
+    pub what: String,
+    pub at_s: u64,
+}
+
+const MAX_REFUSALS: usize = 32;
+static REFUSALS: crate::sched::Mutex<Vec<Refusal>> = crate::sched::Mutex::new(Vec::new());
+static REFUSAL_COUNT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// What a refused promise group is, in words (the desktop notice and Setari show it).
+pub fn group_words(group: u64) -> &'static str {
+    match group {
+        P_INET => "internetul",
+        P_PROC => "pornirea altor programe",
+        P_UI => "ferestrele",
+        P_AUDIO => "sunetul",
+        P_MODULE => "modulele",
+        P_WPATH => "scrierea fisierelor",
+        P_RPATH => "citirea fisierelor",
+        _ => "un apel al sistemului",
+    }
+}
+
+/// Notes a refusal when the current program belongs to an installed module (the newest is kept first).
+pub fn record_refusal(what: &str) {
+    let Some(module) = crate::proc::with_rights(|r| r.module.clone()).flatten() else { return };
+    let at_s = crate::arch::x86_64::apic::ticks() / crate::arch::x86_64::apic::HZ;
+    let mut list = REFUSALS.lock();
+    list.insert(0, Refusal { module, what: what.into(), at_s });
+    list.truncate(MAX_REFUSALS);
+    REFUSAL_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// The refusals since boot as text: the count on the first line, then `module<TAB>what<TAB>seconds since boot`,
+/// newest first (at most `MAX_REFUSALS`).
+pub fn refusals_text() -> String {
+    let mut out = alloc::format!("{}\n", REFUSAL_COUNT.load(core::sync::atomic::Ordering::Relaxed));
+    for r in REFUSALS.lock().iter() {
+        out.push_str(&alloc::format!("{}\t{}\t{}\n", r.module, r.what, r.at_s));
+    }
+    out
 }
 
 /// `path` made absolute and canonical for the checks: lower case, no empty or `.` parts, `..` applied.
@@ -111,6 +159,70 @@ pub fn is_kernel_only(canon: &str) -> bool {
     is_secret(canon) && canon.rsplit_once('/').is_some_and(|(_, name)| KERNEL_ONLY_NAMES.contains(&name))
 }
 
+/// P6-TUF-27 (coada #25): what an installed module may do, from its `drepturi` list (module.toml, approved by Adrian):
+/// `ferestre`, `sunet`, `retea`, `procese`, `module`, `fisiere:<cale>:citire` or `:citire+scriere`, `secret:<cale>`,
+/// `fisiere-proprii` (always given: its own folder to read, its `date/` folder to read and write) and `toate` (the
+/// rights modules had before P6-TUF-27, given once to the modules already installed). An unknown word gives nothing.
+pub fn module_rights(name: &str, grants: &[String]) -> Rights {
+    if grants.iter().any(|g| g == "toate") {
+        return Rights { module: Some(name.into()), ..Rights::default() };
+    }
+    let base = alloc::format!("/disk/modules/{}", name);
+    let mut r = Rights { promises: P_STDIO | P_RPATH, unveiled: Some(Vec::new()), unveil_closed: false, secrets: Vec::new(), secrets_closed: false, module: Some(name.into()) };
+    let _ = r.unveil(&base, R_READ);
+    let _ = r.unveil(&alloc::format!("{}/date", base), R_READ | R_WRITE | R_CREATE);
+    let mut writes = true; // its own data folder
+    for g in grants {
+        match g.as_str() {
+            "ferestre" => r.promises |= P_UI,
+            "sunet" => r.promises |= P_AUDIO,
+            "retea" => r.promises |= P_INET,
+            "procese" => r.promises |= P_PROC,
+            "module" => r.promises |= P_MODULE,
+            g => {
+                if let Some(rest) = g.strip_prefix("fisiere:") {
+                    let (path, how) = rest.rsplit_once(':').unwrap_or((rest, "citire"));
+                    let bits = match how {
+                        "citire+scriere" => R_READ | R_WRITE | R_CREATE,
+                        _ => R_READ,
+                    };
+                    // Never a secret or the other modules' rights through a folder right.
+                    if canonical(path).is_some_and(|c| c != "/" && !is_secret(&c)) {
+                        let _ = r.unveil(path, bits);
+                        writes |= bits & R_WRITE != 0;
+                    }
+                } else if let Some(path) = g.strip_prefix("secret:") {
+                    let _ = r.ask_secret(path);
+                }
+            }
+        }
+    }
+    if writes {
+        r.promises |= P_WPATH;
+    }
+    // The files with the approved rights of every module stay hidden from every module.
+    r.unveil_closed = true;
+    r
+}
+
+/// A module's rights inside the limits of the program that starts it: the promises both have; each visible path only
+/// with the rights the starter itself has there.
+pub fn within(module: Rights, starter: &Rights) -> Rights {
+    let mut r = module;
+    r.promises &= starter.promises;
+    if let (Some(list), Some(_)) = (r.unveiled.as_mut(), starter.unveiled.as_ref()) {
+        for e in list.iter_mut() {
+            let keep = [R_READ, R_WRITE, R_CREATE].iter().filter(|&&b| starter.check_path(&e.0, b).is_ok()).fold(0, |a, b| a | b);
+            e.1 &= keep;
+        }
+    } else if r.unveiled.is_none() {
+        r.unveiled = starter.unveiled.clone();
+        r.unveil_closed = starter.unveil_closed;
+    }
+    r.secrets.retain(|s| starter.check_path(s, R_READ).is_ok() || !is_secret(s));
+    r
+}
+
 impl Rights {
     /// What a program started by this one gets: the same limits, no secrets.
     pub fn inherit(&self) -> Rights {
@@ -119,6 +231,11 @@ impl Rights {
 
     pub fn promises(&self) -> u64 {
         self.promises
+    }
+
+    /// No limits at all (the system's own programs): the vault's calls are only for these (P6-TUF-28).
+    pub fn unrestricted(&self) -> bool {
+        self.promises == P_ALL && self.unveiled.is_none()
     }
 
     /// `promise(mask)`: keeps only the groups in `mask`; returns the new mask.
@@ -182,6 +299,37 @@ impl Rights {
             Some((_, r)) if r & need == need => Ok(()),
             Some(_) => Err(Denied::NoRight),
         }
+    }
+
+    /// P6-TUF-30 (the Privacy app, display only): `<promises>\t<visible paths>\t<secrets>`. Promises as a number;
+    /// visible paths `-` (every path) or `path:rwc,...` (`-` for a right not held), `!` after the list when it is closed;
+    /// secrets `-` or their paths separated by commas, `!` when given up for good.
+    pub fn describe(&self) -> String {
+        let unveiled = match &self.unveiled {
+            None => String::from("-"),
+            Some(list) => {
+                let mut s = String::new();
+                for (i, (p, r)) in list.iter().enumerate() {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    s.push_str(p);
+                    s.push(':');
+                    s.push(if r & R_READ != 0 { 'r' } else { '-' });
+                    s.push(if r & R_WRITE != 0 { 'w' } else { '-' });
+                    s.push(if r & R_CREATE != 0 { 'c' } else { '-' });
+                }
+                if self.unveil_closed {
+                    s.push('!');
+                }
+                s
+            }
+        };
+        let mut secrets = if self.secrets.is_empty() { String::from("-") } else { self.secrets.join(",") };
+        if self.secrets_closed {
+            secrets.push('!');
+        }
+        alloc::format!("{}\t{}\t{}", self.promises, unveiled, secrets)
     }
 
     /// Whether the entry `name` of directory `dir` shows in `list` (hidden secrets and hidden paths do not).

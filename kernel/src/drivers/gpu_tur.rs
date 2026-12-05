@@ -990,6 +990,14 @@ pub static TRAIN_513_Q8_RW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// default.
 pub static TRAIN_513_Q8_PMAX_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-346 (C-169 §81 / §83, cyber-gpu `ae0ea92`, note C-169_S81_q8-pmax2): [`TRAIN_513_Q8_PMAX_IN_CYCLE`] plus the 24
+/// attention launches that write a pair's X / dY (`attn_fwd_tc` -> att of `out`, `attn_back_tile_tc16_v4` -> dqkv of `qkv`)
+/// on their `_pm` twins (`Plan::pmax_area_attn` + `q8_train::finish_pmax_attn` in place of `pmax_area` + `finish_pmax`,
+/// same place in the chain; list unchanged), the same bits as `-pmax` in SIMULARE. Needs `--pas-atentie-fwd-tc` and
+/// `--atentie-v4` (else the step runs as `-pmax`, said). `--pas-q8-pmax2` only (cycle) and `gpu pas-dw-sim
+/// nt-plin-q8-wqa-cst-pmax2` (test build). Off by default.
+pub static TRAIN_513_Q8_PMAX2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same
 /// arguments, block, grid, shared memory and 56 registers; only the zeros right of the diagonal tile are no longer

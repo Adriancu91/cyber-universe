@@ -1,0 +1,8 @@
+# Kronos
+cuvinte: model limbaj ai inteligenta text continuare
+program: kronos
+
+Modelul Kronos al proiectului, rulat pe procesor.
+Din terminal: kronos <text> continua textul si arata cate simboluri pe secunda.
+Optiuni: --model <cale> (implicit kronos_513_q8_0.kgr din /usb/kronos), --n <simboluri>.
+Chatul cu Kronos e si in panoul de pe TUF (fila Kronos).

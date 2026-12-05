@@ -45,6 +45,13 @@ pub const SYS_GPU_KRONOS: u64 = 43;
 pub const SYS_READ_LINE: u64 = 44;
 /// P6-99 (C-148 point 2): the answer to a question of the check after the board (`gpu_kronos` with `verificare os`).
 pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
+pub const SYS_CRASH: u64 = 46;
+pub const SYS_FS_SPACE: u64 = 47;
+pub const SYS_SCREEN_CAPTURE: u64 = 48;
+pub const SYS_AUDIO: u64 = 49;
+/// P6-TUF-29: disks(op, index, buf, len): op 0 = disk and partition list as text, op 1 = health of disk `index`.
+pub const SYS_DISKS: u64 = 50;
+pub const SYS_SEIF: u64 = 51;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -65,6 +72,9 @@ pub fn gpu_kronos_logits(pos: usize, logits: &[f32], buf: &mut [u8]) -> i64 {
 }
 /// Error: outside this program's promises or rights (P6-23).
 pub const E_DENIED: i64 = -24;
+pub const E_SEIF_DAMAGED: i64 = -25;
+pub const E_SEIF_PASSWORD: i64 = -26;
+pub const E_SEIF_CLOSED: i64 = -27;
 
 /// Permissions (P6-23, kernel/src/proc/rights.rs): a program can only narrow what it may do.
 pub mod rights {
@@ -76,6 +86,7 @@ pub mod rights {
     pub const PROC: u64 = 1 << 4;
     pub const UI: u64 = 1 << 5;
     pub const MODULE: u64 = 1 << 6;
+    pub const AUDIO: u64 = 1 << 7;
     pub const READ: u8 = 1;
     pub const WRITE: u8 = 2;
     pub const CREATE: u8 = 4;
@@ -122,6 +133,7 @@ pub mod gfx;
 pub mod heap;
 pub mod https;
 pub mod net;
+pub mod opener;
 pub mod settings;
 pub mod text;
 
@@ -156,6 +168,10 @@ pub fn error_text(e: i64) -> &'static str {
         -22 => "memorie insuficienta",
         -23 => "alte fire ale programului ruleaza",
         -24 => "nepermis (in afara promisiunilor sau drepturilor programului)",
+        -25 => "seiful e stricat sau nu e un seif",
+        -26 => "parola nu deschide seiful",
+        -27 => "seiful e inchis",
+        -28 => "fisierul de setari e prea mare pentru acest program",
         _ => "eroare",
     }
 }
@@ -219,6 +235,37 @@ pub mod modules {
     }
     pub fn remove(name: &str) -> i64 {
         op(4, name)
+    }
+    /// P6-TUF-26: replaces an installed module with the newer package at `path`, keeping its `date/` folder.
+    pub fn upgrade(path: &str) -> i64 {
+        op(5, path)
+    }
+    /// P6-TUF-27: approves the rights the installed module asks for (after Adrian's yes).
+    pub fn approve(name: &str) -> i64 {
+        op(6, name)
+    }
+    /// P6-TUF-27: the installed apps' refusals since boot: the count, then `module<TAB>what<TAB>seconds` lines.
+    pub fn refusals(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_MODULE, 7, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
+    /// P6-TUF-27: `name<TAB>asked,...<TAB>approved,...` for every installed module.
+    pub fn rights_table(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_MODULE, 8, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
+    /// P6-TUF-27: takes back one approved right (`Some`) or all of them.
+    pub fn revoke(name: &str, right: Option<&str>) -> i64 {
+        let mut b = [0u8; 256];
+        let mut n = name.len().min(256);
+        b[..n].copy_from_slice(&name.as_bytes()[..n]);
+        if let Some(r) = right {
+            let m = (r.len() + 1).min(256 - n);
+            if m > 0 {
+                b[n] = b' ';
+                b[n + 1..n + m].copy_from_slice(&r.as_bytes()[..m - 1]);
+                n += m;
+            }
+        }
+        syscall5(SYS_MODULE, 9, b.as_ptr() as u64, n as u64, 0, 0)
     }
 }
 
@@ -286,6 +333,33 @@ pub fn cpus() -> u64 {
 /// The running programs, one per line: `id processor_ticks name`. Returns the bytes written to `buf`.
 pub fn programs(buf: &mut [u8]) -> i64 {
     syscall3(SYS_SYSINFO, 1, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
+/// The newest kernel log lines (`[  12.345] INFO  module: text`, one per line) that fit in `buf`, whole lines.
+/// Returns the bytes written or a negative error.
+pub fn kernel_log(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 3, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
+/// The facts about this computer and the OS (`key: value` lines, no serial numbers or addresses). Returns the bytes
+/// written to `buf` or a negative error (P6-TUF-06).
+pub fn about(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 4, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
+/// P6-TUF-07: when a new OS version waits on the stick for a restart, (the running one, the new one), in `buf`.
+pub fn restart_needed(buf: &mut [u8]) -> Option<(&str, &str)> {
+    let n = syscall3(SYS_SYSINFO, 5, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if n <= 0 {
+        return None;
+    }
+    core::str::from_utf8(&buf[..n as usize]).ok()?.split_once('\t')
+}
+
+/// P6-TUF-30: the Privacy page's facts (see the kernel's sysinfo kind 7): `prog`, `secret` and `nucleu` rows,
+/// tab-separated. Returns the bytes written to `buf` or a negative error (E_INVALID: `buf` too small).
+pub fn privacy(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 7, buf.as_mut_ptr() as u64, buf.len() as u64)
 }
 
 /// Stops the program `id` (it ends with code -9).
@@ -369,6 +443,88 @@ pub fn read(fd: i64, buf: &mut [u8]) -> i64 {
 /// Closes a descriptor.
 pub fn close(fd: i64) -> i64 {
     syscall3(SYS_CLOSE, fd as u64, 0, 0)
+}
+
+/// P6-TUF-14: (total bytes, free bytes) of the disk or stick that holds `path`, or a negative error (`-1` for a file
+/// system in memory).
+pub fn fs_space(path: &str) -> Result<(u64, u64), i64> {
+    let mut b = [0u8; 16];
+    let r = syscall3(SYS_FS_SPACE, path.as_ptr() as u64, path.len() as u64, b.as_mut_ptr() as u64);
+    if r < 0 {
+        return Err(r);
+    }
+    let total = u64::from_le_bytes(b[..8].try_into().unwrap_or([0; 8]));
+    let free = u64::from_le_bytes(b[8..].try_into().unwrap_or([0; 8]));
+    Ok((total, free))
+}
+
+/// A picture of the screen (`window` = false) or of its topmost window (true), without the mouse cursor and without this
+/// program's own windows (P6-TUF-18), into `buf` (0x00RRGGBB, row after row). Returns (width, height).
+pub fn screen_capture(window: bool, buf: &mut [u32]) -> Result<(usize, usize), i64> {
+    let r = syscall3(SYS_SCREEN_CAPTURE, window as u64, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if r < 0 {
+        return Err(r);
+    }
+    Ok(((r & 0xFFFF) as usize, ((r >> 16) & 0xFFFF) as usize))
+}
+
+/// Sound (P6-TUF-24): the PCM format the card plays (16-bit little-endian stereo, interleaved).
+pub const AUDIO_RATE: u32 = 48_000;
+
+/// P6-TUF-29: the disks the OS saw, as tab-separated text (see the kernel's `block::list_text`): `disc` and `parte`
+/// rows. Returns the length written into `buf`.
+pub fn disks_list(buf: &mut [u8]) -> usize {
+    syscall4(SYS_DISKS, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64).max(0) as usize
+}
+
+/// P6-TUF-29: the health of disk `index` (asked now, read-only commands): `verdict\t<bun|atentie|rau|necunoscut>\t<why>`
+/// then `<name>\t<value>` rows. Err: no such disk.
+pub fn disk_health(index: usize, buf: &mut [u8]) -> Result<usize, i64> {
+    let r = syscall4(SYS_DISKS, 1, index as u64, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if r < 0 { Err(r) } else { Ok(r as usize) }
+}
+
+/// Text about the sound card (or why there is none) into `buf`; returns its length.
+pub fn audio_info(buf: &mut [u8]) -> usize {
+    syscall3(SYS_AUDIO, 0, buf.as_mut_ptr() as u64, buf.len() as u64).max(0) as usize
+}
+
+/// Starts the sound card (needed on real hardware). Its text, or the reason it was refused, goes into `buf`
+/// (NUL-ended): Ok(length) or Err((error, length)).
+pub fn audio_start(buf: &mut [u8]) -> Result<usize, (i64, usize)> {
+    let r = syscall3(SYS_AUDIO, 2, buf.as_mut_ptr() as u64, buf.len() as u64);
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    if r < 0 { Err((r, end)) } else { Ok((r as usize).min(buf.len())) }
+}
+
+/// Plays 16-bit stereo 48 kHz PCM (waits while the card's ring is full); returns the bytes taken.
+pub fn audio_write(pcm: &[u8]) -> Result<usize, i64> {
+    let r = syscall3(SYS_AUDIO, 1, pcm.as_ptr() as u64, pcm.len() as u64);
+    if r < 0 { Err(r) } else { Ok(r as usize) }
+}
+
+/// Volume of the card, 0..=100 (100 = 0 dB).
+pub fn audio_volume(v: u8) -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 3, v as u64, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
+}
+
+/// Waits until everything written was played (at most a few seconds).
+pub fn audio_drain() -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 4, 0, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
+}
+
+/// Bytes written to the card and not yet played (what is still in its ring).
+pub fn audio_pending() -> Result<usize, i64> {
+    let r = syscall3(SYS_AUDIO, 6, 0, 0);
+    if r < 0 { Err(r) } else { Ok(r as usize) }
+}
+
+/// Stops the sound at once.
+pub fn audio_stop() -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 5, 0, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
 }
 
 /// Size of the file at `path`, or a negative error.
@@ -460,7 +616,43 @@ macro_rules! entry {
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     println!("program: panica: {}", info.message());
+    // P6-TUF-11: the kernel writes the crash report (raport/cadere-<program>.txt) and ends the program with 101.
+    let mut m = Fixed { buf: [0; 240], len: 0 };
+    let _ = core::fmt::Write::write_fmt(&mut m, format_args!("{}", info.message()));
+    syscall3(SYS_CRASH, m.buf.as_ptr() as u64, m.len as u64, 0);
     exit(101)
+}
+
+/// A panic message without a heap (cut at 240 bytes).
+struct Fixed {
+    buf: [u8; 240],
+    len: usize,
+}
+
+impl core::fmt::Write for Fixed {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let n = s.len().min(self.buf.len() - self.len);
+        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+/// P6-TUF-11: the crashes since boot: how many, and the newest one as (program, cause), in `buf`.
+pub fn last_crash(buf: &mut [u8]) -> (u32, Option<(&str, &str)>) {
+    let n = syscall3(SYS_SYSINFO, 6, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if n <= 0 {
+        return (0, None);
+    }
+    let Ok(text) = core::str::from_utf8(&buf[..n as usize]) else { return (0, None) };
+    let mut lines = text.lines();
+    let count = lines.next().and_then(|l| l.trim().parse().ok()).unwrap_or(0);
+    let last = lines.last().and_then(|l| {
+        let mut f = l.split('\t');
+        let _number = f.next()?;
+        Some((f.next()?, f.next()?))
+    });
+    (count, last)
 }
 
 /// A new zero-filled memory region of `len` bytes (K6-03): returns its address (aligned to 2 MiB), or a negative error
@@ -519,5 +711,44 @@ pub mod thread {
     pub fn exit(code: i64) -> ! {
         syscall3(SYS_THREAD_EXIT, code as u64, 0, 0);
         unreachable!()
+    }
+}
+
+/// P6-TUF-28: the vault (kernel `SYS_SEIF`). Values never come back through these calls: a program reads a secret by
+/// opening its path after `rights::ask_secret`, as before.
+pub mod seif {
+    use super::{SYS_SEIF, syscall5};
+    /// 0 = no vault, 1 = closed, 2 = open.
+    pub fn status() -> i64 {
+        syscall5(SYS_SEIF, 0, 0, 0, 0, 0)
+    }
+    /// Opens it; the number of secrets inside, or an error (`E_SEIF_PASSWORD`, `E_SEIF_DAMAGED`).
+    pub fn open(password: &[u8]) -> i64 {
+        syscall5(SYS_SEIF, 1, password.as_ptr() as u64, password.len() as u64, 0, 0)
+    }
+    pub fn close() -> i64 {
+        syscall5(SYS_SEIF, 2, 0, 0, 0, 0)
+    }
+    /// A new empty vault (left open); `m_kib` 0 = the normal 64 MiB.
+    pub fn create(password: &[u8], m_kib: u64) -> i64 {
+        syscall5(SYS_SEIF, 3, password.as_ptr() as u64, password.len() as u64, m_kib, 0)
+    }
+    /// Puts a secret (its path, e.g. /usb/github.token) in the open vault.
+    pub fn put(name: &str, value: &[u8]) -> i64 {
+        syscall5(SYS_SEIF, 4, name.as_ptr() as u64, name.len() as u64, value.as_ptr() as u64, value.len() as u64)
+    }
+    /// The names in the open vault, one per line.
+    pub fn list(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_SEIF, 5, buf.as_mut_ptr() as u64, buf.len() as u64, 0, 0)
+    }
+    pub fn change_password(new: &[u8]) -> i64 {
+        syscall5(SYS_SEIF, 6, new.as_ptr() as u64, new.len() as u64, 0, 0)
+    }
+    pub fn remove(name: &str) -> i64 {
+        syscall5(SYS_SEIF, 7, name.as_ptr() as u64, name.len() as u64, 0, 0)
+    }
+    /// The vault closes by itself after `minutes` without use (0 = never).
+    pub fn close_after(minutes: u64) -> i64 {
+        syscall5(SYS_SEIF, 8, minutes, 0, 0, 0)
     }
 }

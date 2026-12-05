@@ -90,8 +90,25 @@ fn open_fat(dev: Box<dyn crate::block::BlockDevice>, at: &str) -> Option<(fat32:
 /// several sticks): the first one with both `cyber.rw` and `VERSIUNE` in its root (what a Release stick has),
 /// otherwise the first one with a FAT file system.
 pub fn mount_best(disks: Vec<Box<dyn crate::block::BlockDevice>>, at: &str) -> bool {
+    use alloc::sync::Arc;
+    use crate::block::{BlockDevice, Shared};
     let total = disks.len();
-    let mut opened: Vec<(fat32::Fat32, part::Found)> = disks.into_iter().filter_map(|d| open_fat(d, at)).collect();
+    // P6-TUF-29: every stick goes into the disk list of the Disks app, with the partition the OS opened.
+    let mut opened: Vec<(fat32::Fat32, part::Found)> = Vec::new();
+    let mut indexes: Vec<usize> = Vec::new();
+    for d in disks {
+        let dev: Arc<dyn BlockDevice> = Arc::from(d);
+        let index = crate::block::register("usb", dev.clone(), Vec::new());
+        let entries = part::list(dev.as_ref());
+        match open_fat(Box::new(Shared(dev.clone())), at) {
+            Some((f, p)) => {
+                crate::block::set_parts(index, part_rows(dev.as_ref(), &entries, &[(p.start, f.writable())]));
+                opened.push((f, p));
+                indexes.push(index);
+            }
+            None => crate::block::set_parts(index, part_rows(dev.as_ref(), &entries, &[])),
+        }
+    }
     if opened.is_empty() {
         return false;
     }
@@ -105,14 +122,22 @@ pub fn mount_best(disks: Vec<Box<dyn crate::block::BlockDevice>>, at: &str) -> b
         }
     }
     let (fat, p) = opened.swap_remove(pick.unwrap_or(0));
+    let index = indexes.swap_remove(pick.unwrap_or(0));
+    let start = p.start;
     let ok = mount_fat(fat, p, at);
+    if ok {
+        crate::block::set_mounted(index, start, at);
+    }
     // C-74: the test stick (written as an image) has no room for the NVIDIA firmware, so Adrian keeps both sticks in:
     // the first other disk that has the firmware folder is mounted read-only at `<at>2` (e.g. /usb2).
     if let Some(i) = opened.iter().position(|(f, _)| f.kind(&FIRMWARE_DIR).is_ok_and(|k| k == Kind::Dir)) {
         let (mut fat, p) = opened.swap_remove(i);
+        let index = indexes.swap_remove(i);
+        let start = p.start;
         fat.set_read_only();
         let second = alloc::format!("{}2", at);
         if mount_fat(fat, p, &second) {
+            crate::block::set_mounted(index, start, &second);
             crate::info!("fs: {}: al doilea stick, cu dosarul firmware/nvidia/ga102/gsp (doar citire)", second);
         }
     }
@@ -137,10 +162,12 @@ pub fn mount_own(disks: Vec<(&'static str, Box<dyn crate::block::BlockDevice>)>,
     use crate::block::{BlockDevice, Partition, Shared};
     let busy = kind(at).is_ok();
     // (file system, partition, disk name, partition number)
-    let mut marked: Option<(fat32::Fat32, part::Found, &'static str, usize)> = None;
-    let mut first: Option<(fat32::Fat32, part::Found, &'static str, usize)> = None;
+    // (file system, partition, disk name, partition number, disk index in block's list)
+    let mut marked: Option<(fat32::Fat32, part::Found, &'static str, usize, usize)> = None;
+    let mut first: Option<(fat32::Fat32, part::Found, &'static str, usize, usize)> = None;
     for (name, dev) in disks {
         let dev: Arc<dyn BlockDevice> = Arc::from(dev);
+        let index = crate::block::register(name, dev.clone(), Vec::new());
         let entries = part::list(dev.as_ref());
         let mut rw_at: Vec<(u64, bool)> = Vec::new();
         for c in part::fat_candidates(dev.as_ref()) {
@@ -150,11 +177,12 @@ pub fn mount_own(disks: Vec<(&'static str, Box<dyn crate::block::BlockDevice>)>,
             rw_at.push((c.start, fat.writable()));
             let number = entries.iter().find(|e| e.start == c.start).map(|e| e.number).unwrap_or(0);
             if fat.writable() && marked.is_none() {
-                marked = Some((fat, c, name, number));
+                marked = Some((fat, c, name, number, index));
             } else if first.is_none() {
-                first = Some((fat, c, name, number));
+                first = Some((fat, c, name, number, index));
             }
         }
+        crate::block::set_parts(index, part_rows(dev.as_ref(), &entries, &rw_at));
         if entries.is_empty() {
             let what = match rw_at.first() {
                 Some((_, true)) => "FAT fara tabela de partitii, cu cyber.rw",
@@ -188,11 +216,13 @@ pub fn mount_own(disks: Vec<(&'static str, Box<dyn crate::block::BlockDevice>)>,
     }
     let own = marked.is_some();
     match marked.or(first) {
-        Some((fat, p, name, number)) => {
+        Some((fat, p, name, number, index)) => {
             if own {
                 crate::info!("fs: {}: partitia {} ({}) de pe {} are cyber.rw: discul propriu, scriere permisa", at, number, p.table, name);
             }
+            let start = p.start;
             if mount_fat(fat, p, at) {
+                crate::block::set_mounted(index, start, at);
                 OWN_RW.store(own, core::sync::atomic::Ordering::Relaxed);
                 crate::block::note(format!(
                     "montat la {}: {} partitia {}{}",
@@ -205,6 +235,42 @@ pub fn mount_own(disks: Vec<(&'static str, Box<dyn crate::block::BlockDevice>)>,
         }
         None => note_failure(at, "niciun disc propriu cu o partitie FAT"),
     }
+}
+
+/// P6-TUF-29: the partitions of a disk for the Disks app: every entry of its table, or (no table) the whole disk when the
+/// OS opened a FAT file system on it. `rw_at`: (start, has cyber.rw) of the FAT partitions the OS opened.
+fn part_rows(dev: &dyn crate::block::BlockDevice, entries: &[part::Entry], rw_at: &[(u64, bool)]) -> Vec<crate::block::PartRow> {
+    use crate::block::PartRow;
+    let writable = |start: u64| rw_at.iter().find(|(s, _)| *s == start).map(|(_, w)| *w);
+    if entries.is_empty() {
+        return rw_at
+            .first()
+            .map(|&(start, w)| PartRow {
+                number: 0,
+                table: "fara tabela",
+                kind: String::from("tot discul"),
+                start,
+                sectors: dev.sectors().saturating_sub(start),
+                content: "FAT",
+                writable: Some(w),
+                mounted: String::new(),
+            })
+            .into_iter()
+            .collect();
+    }
+    entries
+        .iter()
+        .map(|e| PartRow {
+            number: e.number,
+            table: e.table,
+            kind: e.kind.clone(),
+            start: e.start,
+            sectors: e.sectors,
+            content: part::content(dev, e.start),
+            writable: writable(e.start),
+            mounted: String::new(),
+        })
+        .collect()
 }
 
 /// C-74: the folder of the NVIDIA GSP files on a stick (`nvidia_ga104::firmware::STICK_DIR` without `/usb/`).
@@ -283,6 +349,11 @@ pub fn remove(path: &str) -> Result<(), FsError> {
 /// Renames a file (both paths on the same file system; used by /bin/actualizeaza, P6-08).
 pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
     vfs::with_fs2(from, to, |fs, a, b| fs.rename(a, b))
+}
+
+/// P6-TUF-14: (total bytes, free bytes) of the volume that holds `path`; `None` when it has no fixed size.
+pub fn space(path: &str) -> Result<Option<(u64, u64)>, FsError> {
+    vfs::with_fs(path, |fs, _| Ok(fs.space()))
 }
 
 /// Writes out the cache of the disk that holds `path`.

@@ -1,0 +1,7 @@
+# Profilul de putere
+cuvinte: energie baterie economic performanta ventilator caldura
+program: putere
+
+Economic / echilibrat / performanta: deocamdata doar alegerea si afisarea pe bara.
+Efectul pe calculator vine dupa paza termica.
+1 / 2 / 3 sau clic = alege si salveaza, Esc inchide. Din terminal: putere info, putere <profil>.

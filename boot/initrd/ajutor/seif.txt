@@ -1,0 +1,10 @@
+# Seiful
+cuvinte: parola chei token secrete criptare github claude
+program: seif
+
+Un singur fisier criptat (seif.cus) cu tokenurile si cheile; il deschide doar parola ta.
+La pornire, desktopul arata fereastra de parola: literele apar ca *, Tab sau butonul Arata le arata,
+Enter deschide, Esc = mai tarziu. Cheia sta doar in memoria nucleului.
+Din terminal: seif stare | creeaza | deschide | inchide | importa (muta fisierele text in seif) | lista
+| schimba-parola | inchide-dupa <minute> (0 = niciodata).
+O parola uitata inseamna seif pierdut; tokenurile se pot face din nou pe GitHub sau la Anthropic.

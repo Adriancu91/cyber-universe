@@ -134,6 +134,10 @@ impl SpawnError {
 #[allow(dead_code)] // used by the self-tests now, by the shell (`run`, P2-09)
 /// Starts the program at `path` (an ELF file) with `args` (argument 0 should be the program's name).
 pub fn spawn_path(path: &str, args: &[&str]) -> Result<u64, SpawnError> {
+    // P6-TUF-27: a program of an installed module starts with that module's approved rights, whoever starts it.
+    if let Some(name) = crate::modmgr::owner_of(path) {
+        return spawn_path_with(path, args, crate::modmgr::rights_of(&name));
+    }
     let file = crate::fs::read_all(path).map_err(SpawnError::NotFound)?;
     spawn_elf(&file, args)
 }
@@ -142,7 +146,16 @@ pub fn spawn_path(path: &str, args: &[&str]) -> Result<u64, SpawnError> {
 pub fn spawn_elf(file: &[u8], args: &[&str]) -> Result<u64, SpawnError> {
     let mut space = AddressSpace::new().ok_or(SpawnError::NoMemory)?;
     let entry = elf::load(file, &mut space).map_err(SpawnError::BadElf)?;
-    start(space, entry, args)
+    start(space, entry, args, None)
+}
+
+/// P6-TUF-27: starts the program at `path` with the rights given from outside (an installed module's approved rights),
+/// kept inside the limits of the program that starts it. The program runs with them from its first instruction.
+pub fn spawn_path_with(path: &str, args: &[&str], given: rights::Rights) -> Result<u64, SpawnError> {
+    let file = crate::fs::read_all(path).map_err(SpawnError::NotFound)?;
+    let mut space = AddressSpace::new().ok_or(SpawnError::NoMemory)?;
+    let entry = elf::load(&file, &mut space).map_err(SpawnError::BadElf)?;
+    start(space, entry, args, Some(given))
 }
 
 /// Starts `code` (position-independent machine code) as a new process, without arguments.
@@ -158,11 +171,11 @@ pub fn spawn_flat(code: &[u8]) -> Result<u64, SpawnError> {
         // SAFETY: `f` is a fresh frame of this space, reachable through the HHDM; the chunk fits in a page.
         unsafe { core::ptr::copy_nonoverlapping(chunk.as_ptr(), phys_to_virt(f), chunk.len()) };
     }
-    start(space, CODE_BASE, &[])
+    start(space, CODE_BASE, &[], None)
 }
 
 /// Gives the process a stack with the arguments on top, then starts its thread at `entry`.
-fn start(mut space: AddressSpace, entry: u64, args: &[&str]) -> Result<u64, SpawnError> {
+fn start(mut space: AddressSpace, entry: u64, args: &[&str], given: Option<rights::Rights>) -> Result<u64, SpawnError> {
     let mut top_frame = 0;
     for p in 1..=STACK_PAGES {
         let f = space
@@ -202,7 +215,11 @@ fn start(mut space: AddressSpace, entry: u64, args: &[&str]) -> Result<u64, Spaw
     let terminal = crate::term::of_shell(sched::current_id())
         .or_else(|| current(&mut procs).and_then(|p| p.terminal));
     // A program started by another keeps its limits (it cannot escape them by spawning), without its secrets.
-    let rights = current(&mut procs).map(|p| p.rights.inherit()).unwrap_or_default();
+    let parent = current(&mut procs).map(|p| p.rights.inherit()).unwrap_or_default();
+    let rights = match given {
+        Some(g) => rights::within(g, &parent),
+        None => parent,
+    };
     procs.push(Process {
         thread,
         threads: Vec::new(),
@@ -468,6 +485,11 @@ pub fn terminal() -> Option<u64> {
 /// The running programs: (thread id, name).
 pub fn list() -> Vec<(u64, String)> {
     PROCS.lock().iter().map(|p| (p.thread, p.name.clone())).collect()
+}
+
+/// P6-TUF-30: the running programs with their permissions: (thread id, name, `Rights::describe`).
+pub fn rights_list() -> Vec<(u64, String, String)> {
+    PROCS.lock().iter().map(|p| (p.thread, p.name.clone(), p.rights.describe())).collect()
 }
 
 /// Whether the program on thread `id` is still running.

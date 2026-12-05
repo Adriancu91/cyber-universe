@@ -413,6 +413,13 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `-pf`. Rândurile `kt antrenare-513 producatori pe _gelu_pm / _geluf_pm` și `kt antrenare-513 zona maximelor producatorilor
     KiB`. Testat în `kronos-gpu-antrenare-513-q8-pmax` (`gpu pas-dw-sim nt-plin-q8-wqa-cst-pmax`). Modelele în SIMULARE:
     `mm_s8_v9n_nt_rs_gelu_pm_on_cpu`, `mm_s8_v9n_nt_rs_geluf_pm_on_cpu`, `q8_wscale_g_on_cpu`.
+    **P6-346 (nota Cyber-GPU `C-169_S81_q8-pmax2.md`, `ae0ea92`): `--pas-q8-pmax2`** (`TRAIN_513_Q8_PMAX2_IN_CYCLE`), în locul lui
+    `-pmax`, în același loc al lanțului: `Plan::pmax_area_attn` + `q8_train::finish_pmax_attn` — tot ce face `-pmax` și, în plus,
+    atenția care scrie X al lui `out` (`attn_fwd_tc` → `attn_fwd_tc_pm`) și dY al lui `qkv` (`attn_back_tile_tc16_v4` →
+    `attn_back_tile_tc16_v4_pm`) scrie și ea maximele parțiale; lista neschimbată. Zona ~29,49 MB la #513 lot 6. Cere
+    `--pas-atentie-fwd-tc` și `--atentie-v4`; altfel (sau dacă `pmax_area_attn` refuză) pasul merge ca `-pmax`, spus în raport.
+    Rândul `kt antrenare-513 atentii pe attn_fwd_tc_pm / attn_back_tile_tc16_v4_pm`. Testat în `kronos-gpu-antrenare-513-q8-pmax2`
+    (`gpu pas-dw-sim nt-plin-q8-wqa-cst-pmax2`). Modelele în SIMULARE: `attn_fwd_tc_pm_on_cpu`, `attn_back_tile_tc16_v4_pm_on_cpu`.
     **P6-338 (nota Cyber-GPU `C-173_3a_proba-gol.md`, `69c93fe`): proba golului `--proba-gol-lansari`** (în afara pasului,
     `GAP_PROBE_IN_CYCLE`, imediat după `--tablou*` / `--viteza-1800` sau prima): `gpu_i10::gap_step`, imediat după
     `i10-cost-lansare`, cu același QMD `add64` — o trimitere cu 4 serii × 64 lansări (`launch_cost::encode_gap_probe`: G1 nimic,
@@ -721,3 +728,27 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     fișierele de pe disc), `gpu-scrie` (build-ul stick-ului de test în QEMU: fără `DA` nimic, cu `DA` → „nicio placa NVIDIA”),
     `tools/after-gpu.sh` (gardul din sursă), `tools/release-files.sh` (nucleul normal nu conține adaptoarele). **Nimic nu a rulat pe placa
     reală**; pe RTX 3070 Ti doar în fereastra cu Adrian de față.
+- **`hda.rs` — placa de sunet Intel High Definition Audio (P6-TUF-24, pasul 1, coada #22 a Laboratorului TUF).**
+  - Ce face:
+    - resetează controlerul și vorbește cu codecul prin cozile CORB / RIRB, fără întreruperi;
+    - citește graful codecului și îl scrie în jurnal (`sunet:   nod ...`);
+    - alege fiecare pin de ieșire (difuzor, căști, ieșire de linie) care ajunge la un DAC, îl pornește și îi deschide amplificatoarele la 0 dB;
+    - cântă un flux: PCM 16 biți stereo, 48 kHz, dintr-un inel de 128 KiB în memorie DMA păzită (`frame::pin`, „hda”);
+    - un fir de sistem urmărește poziția plăcii (LPIB) la 10 ms și șterge ce s-a cântat, ca un inel lăsat gol să cânte liniște, nu sunet vechi;
+    - după o secundă fără nimic de cântat, fluxul se oprește singur.
+  - Pornirea, cu condițiile centrului (5 dec, 11:00):
+    - la boot doar sub hipervizor (QEMU, bitul CPUID `hypervisor`);
+    - pe hardware real e oprită până la `sunet porneste`;
+    - refuzată cât stickul are un test de placă (`revenire::swap_refused`: `laborator-ocupat.txt` ≠ LIBER sau `auto/teste.txt`);
+    - nimic în placa video.
+  - Programele o folosesc prin apelul `SYS_AUDIO` (49): text, cântă, pornește, volum, așteaptă golirea, oprește. Linia de comandă e `/bin/sunet`.
+  - Surse: specificația publică Intel HD Audio rev. 1.0a. Codul altor drivere nu a fost citit.
+  - Test: scenariul `sunet`, cu `-device intel-hda -device hda-output` și `-audiodev wav`. Python (`tools/after-sunet.sh`) verifică fișierul WAV scris de QEMU: 440 Hz ±0,5, 1,00 s ±2%, vârful și RMS ±5%, fără goluri.
+  - Pe placa TUF reală: neîncercat. Prima dată cu Adrian de față („se aude?”).
+
+- **Sănătatea discurilor (P6-TUF-29, coada #27 a Laboratorului TUF), doar citire.**
+  - `nvme.rs`: Get Log Page 02h (SMART / Health Information, NVMe Base 1.4 §5.14.1.2): temperatura, uzura, rezerva,
+    orele, pornirile, erorile; verdictul din avertizările discului.
+  - `ahci.rs`: SMART RETURN STATUS, READ DATA, READ THRESHOLDS (ATA8-ACS §7.52), numai dacă discul are SMART pornit;
+    OS-ul nu îl pornește niciodată singur.
+  - Se citesc doar la cerere (`SYS_DISKS` op 1, programul `discuri`). Test: scenariul `discuri`.

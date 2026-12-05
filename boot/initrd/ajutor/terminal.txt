@@ -1,0 +1,11 @@
+# Terminalul
+cuvinte: shell comenzi linie tab istoric consola
+program: terminal
+
+Shell-ul intr-o fereastra, cu tab-uri. "help" in terminal arata comenzile shell-ului.
+Taste: Ctrl+T tab nou, Ctrl+W inchide tab-ul, Ctrl+J / Ctrl+K tab-ul din stanga / dreapta,
+Sus / Jos = comenzile de dinainte, Ctrl+R = cauta in istoric (Enter ruleaza, Tab pune pe linie, Esc renunta),
+Ctrl+U / Ctrl+D = derulare, Ctrl+L = curata ecranul tab-ului.
+Istoricul (ultimele 500 de comenzi) e in config/istoric-terminal.txt pe stick.
+Un program pornit din terminal scrie acolo: run <program> [argumente].
+exit inchide tab-ul; fereastra se inchide cu ultimul tab.
