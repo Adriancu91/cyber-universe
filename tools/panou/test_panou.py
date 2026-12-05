@@ -162,11 +162,11 @@ class Band(unittest.TestCase):
     def test_os_test_rows(self):
         lines = ["- 08:00, 5 dec (centru): os-600 pe stick; pornit cu porneste-test.txt"]
         b = panou.board_band(self.src(lines, ["2026-12-05 08:20:00"]), at("2026-12-05 08:30:00"))
-        self.assertEqual((b["stare"], b["ce"][:25]), ("TEST OS", "os-600 · rândul 2 din 3 ("))
+        self.assertEqual((b["stare"], b["ce"][:25]), (panou.BAND_TEST, "os-600 · rândul 2 din 3 ("))
         self.assertIn("08:00, 5 dec", b["din"])
         done = self.src(lines, ["2026-12-05 08:20:00", "2026-12-05 08:40:00", "2026-12-05 09:00:00"])
-        self.assertNotEqual(panou.board_band(done, at("2026-12-05 09:05:00"))["stare"], "TEST OS")
-        self.assertEqual(panou.board_band(self.src(lines), at("2026-12-05 11:30:00"))["stare"], "LIBER")  # > 3 h
+        self.assertNotEqual(panou.board_band(done, at("2026-12-05 09:05:00"))["stare"], panou.BAND_TEST)
+        self.assertEqual(panou.board_band(self.src(lines), at("2026-12-05 11:30:00"))["stare"], panou.BAND_FREE)  # > 3 h
 
     def test_quiet_while_a_row_boots(self):
         lines = ["- 08:00, 5 dec (centru): os-600 pe stick; pornit cu porneste-test.txt"]
@@ -184,13 +184,43 @@ class Band(unittest.TestCase):
     def test_kronos_on_board(self):
         lines = ["- 19:00, 5 dec (centru): S160 Kronos pe placă (1–4 rulări)"]
         b = panou.board_band(self.src(lines), at("2026-12-05 19:30:00"))
-        self.assertEqual((b["stare"], b["ce"]), ("ANTRENARE KRONOS", "S160"))
+        self.assertEqual((b["stare"], b["ce"]), (panou.BAND_KRONOS, "S160"))
         gata = ["- 19:00, 5 dec (centru): S160 gata pe placă, liber"]
-        self.assertEqual(panou.board_band(self.src(gata), at("2026-12-05 19:30:00"))["stare"], "LIBER")
+        self.assertEqual(panou.board_band(self.src(gata), at("2026-12-05 19:30:00"))["stare"], panou.BAND_FREE)
+
+    def test_kronos_live_file(self):
+        """S162: the executor's live/kronos.json, fresh with ANTRENARE = Windows with Kronos; old or LIBER = not."""
+        live = panou.parse_kronos_live(json.dumps({"sarcina": "S160", "rulare": "r2", "stare": "ANTRENARE", "minut": 12,
+                                                   "minute_total": 60, "pas": 340, "actualizat": "2026-12-05T19:30:00"}))
+        src = self.src([])
+        src["kronos_live"] = {"date": live}
+        b = panou.board_band(src, at("2026-12-05 19:32:00"))
+        self.assertEqual((b["stare"], b["ce"]), (panou.BAND_KRONOS, "S160 · r2 · minutul 12 din 60 · pasul 340"))
+        self.assertIn("live/kronos.json", b["din"])
+        self.assertEqual(panou.board_band(src, at("2026-12-05 19:40:00"))["stare"], panou.BAND_FREE)  # 10 min old
+        src["kronos_live"]["date"] = dict(live, stare="LIBER")
+        self.assertEqual(panou.board_band(src, at("2026-12-05 19:32:00"))["stare"], panou.BAND_FREE)
+
+    def test_qemu_never_makes_the_band(self):
+        """Centre 5 Dec 18:53: the OS in QEMU on the TUF sending is not the workstation's OS."""
+        src = self.src([])
+        src[panou.QEMU_SOURCE] = {"ora_s": at("2026-12-05 09:00:00")}
+        self.assertEqual(panou.board_band(src, at("2026-12-05 09:01:00"))["stare"], panou.BAND_FREE)
+        p = panou.Panel(panou.Hub(DATA))
+        p.put_os({"forma": "cyber-panou-1", "nr": 1}, "qemu")
+        snap = p.snapshot()
+        self.assertIn(panou.QEMU_SOURCE, snap["surse"])
+        self.assertNotIn("os", snap["surse"])
+        self.assertTrue(snap["os_tacut"])  # the workstation's pill stays as it was
+        self.assertEqual(snap["banda"]["stare"], panou.BAND_FREE)
+        p.put_os({"forma": "cyber-panou-1", "nr": 2})  # from the home network = the workstation
+        snap = p.snapshot()
+        self.assertFalse(snap["os_tacut"])
+        self.assertEqual(snap["banda"]["stare"], panou.BAND_OS)
 
     def test_os_on_and_free(self):
-        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:02:00"))["stare"], "OS PORNIT")
-        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:30:00"))["stare"], "LIBER")
+        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:02:00"))["stare"], panou.BAND_OS)
+        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:30:00"))["stare"], panou.BAND_FREE)
 
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -315,7 +345,9 @@ class Server(unittest.TestCase):
             req = urllib.request.Request(base + "/os/stare", data=body, headers={"X-Cyber-Semnatura": sig})
             with urllib.request.urlopen(req) as resp:
                 self.assertEqual(resp.status, 200)
-            self.assertIn("os", p.snapshot()["surse"])
+            # From 127.0.0.1 = the OS in QEMU on the TUF: its own source, not the workstation's (centre 5 Dec 18:53).
+            self.assertIn(panou.QEMU_SOURCE, p.snapshot()["surse"])
+            self.assertNotIn("os", p.snapshot()["surse"])
         finally:
             srv.shutdown()
 

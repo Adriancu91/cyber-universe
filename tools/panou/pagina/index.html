@@ -65,6 +65,11 @@
   .banda.os { background:linear-gradient(90deg, rgba(59,130,246,.25), rgba(13,26,54,.6)); border-color:rgba(59,130,246,.5); }
   .banda.os .titlu { color:#8AB4FF; }
   .banda.liber .titlu { color:var(--text); }
+  /* Centre 5 Dec 18:53: say on every card which computer it is about; the OS in QEMU on the TUF has its own colour. */
+  .banda .calc { font-size:12px; font-weight:700; letter-spacing:.12em; color:var(--gri); margin-bottom:2px; }
+  section.qemu { border-color:rgba(167,139,250,.55); background:linear-gradient(180deg, rgba(167,139,250,.12), var(--card)); }
+  section.qemu h2 span:first-child { color:#C4B5FD; }
+  .cip.neutru { color:var(--text); border-color:var(--linie); }
 
   .cifra { font-size:24px; font-weight:700; color:var(--text); }
   .cifra small { font-size:13px; color:var(--gri); font-weight:400; }
@@ -247,8 +252,9 @@ window.addEventListener("hashchange", showTab);
 // ---------- pieces ----------
 function band(st) {
   const b = st.banda || { stare: "—", ce: "", din: "" };
-  const cls = { "TEST OS": "test", "ANTRENARE KRONOS": "kronos", "OS PORNIT": "os", "LIBER": "liber" }[b.stare] || "liber";
+  const cls = { "TEST OS PE PLACĂ": "test", "WINDOWS · KRONOS": "kronos", "OS PORNIT PE WORKSTATION": "os", "WINDOWS · LIBER": "liber" }[b.stare] || "liber";
   const d = el("div", "banda " + cls);
+  d.append(el("div", "calc", "WORKSTATION (Dell, placa video)"));
   d.append(el("div", "titlu", b.stare));
   d.append(el("div", "ce", (b.ce || "") + (b.de_la_s ? " · din " + clock(b.de_la_s) + " (" + since(b.de_la_s, st.acum) + ")" : "")));
   d.append(el("div", "din", "dedus din: " + (b.din || "—")));
@@ -257,7 +263,7 @@ function band(st) {
 function osCard(S) {
   const os = S.os, ag = S.agent;
   if (os && os.date) {
-    const d = os.date, c = card("OS-ul, direct (la câteva secunde)", os);
+    const d = os.date, c = card("Workstation · OS-ul, direct (la câteva secunde)", os);
     const m = el("div", "mini");
     const t = el("div"); t.append(el("div", "eticheta", "Temperatura"), el("div", "cifra", d.temp_c == null ? "—" : d.temp_c + " °C"));
     const r = el("div"); r.append(el("div", "eticheta", "Memorie liberă"), el("div", "cifra", d.memorie_libera_mib + " ")); r.lastChild.append(el("small", null, "MiB"));
@@ -268,7 +274,7 @@ function osCard(S) {
     line(c, "Teste pe placă în pornire", d.teste_placa);
     return c;
   }
-  const c = card("OS-ul (agentul de bord, la ~2 min)", ag);
+  const c = card("Workstation · OS-ul (agentul de bord, la ~2 min)", ag);
   if (ag && ag.date) {
     const d = ag.date, r = d.rezumat || {};
     if (d.actualizat) line(c, "Actualizat", d.actualizat);
@@ -280,8 +286,22 @@ function osCard(S) {
   } else c.append(el("div", "gol", "agentul de bord n-a scris încă nimic în hub"));
   return c;
 }
+/* The OS in QEMU on the TUF (the test lab): its states come from 127.0.0.1; never the workstation. */
+function qemuCard(S) {
+  const q = S.os_qemu, c = card("TUF · OS de test în QEMU (nu e workstation-ul)", q);
+  c.classList.add("qemu");
+  if (!q || !q.date) { c.append(el("div", "gol", "OS-ul din QEMU nu a trimis nimic de la pornirea panoului")); return c; }
+  const d = q.date, m = el("div", "mini");
+  const t = el("div"); t.append(el("div", "eticheta", "Memorie liberă"), el("div", "cifra", (d.memorie_libera_mib ?? "—") + " ")); t.lastChild.append(el("small", null, "MiB"));
+  const p = el("div"); p.append(el("div", "eticheta", "Pornit de"), el("div", "cifra", Math.floor((d.pornit_s || 0) / 60) + " ")); p.lastChild.append(el("small", null, "min"));
+  m.append(t, p);
+  c.append(m);
+  if (d.versiune) line(c, "Versiunea", d.versiune);
+  line(c, "Stare", q.tacut ? "nu mai trimite (QEMU oprit?)" : "trimite");
+  return c;
+}
 function cycleCard(S, now) {
-  const r = S.rezultate, c = card("Ultimul raport de test al OS-ului", r);
+  const r = S.rezultate, c = card("Workstation · ultimul raport de test pe placă (din hub)", r);
   const u = r && r.date && r.date.ultimul;
   if (!u) { c.append(el("div", "gol", "niciun raport de test azi")); return c; }
   line(c, "Raportul", u.nume);
@@ -294,7 +314,7 @@ function cycleCard(S, now) {
   return c;
 }
 function centreCard(S, n) {
-  const pl = S.placa, c = card("Rândurile centrului (cele mai noi sus)", pl);
+  const pl = S.placa, c = card("Hub · rândurile centrului (cele mai noi sus)", pl);
   const rows = (pl && pl.date && pl.date.randuri) || [];
   if (!rows.length) { c.append(el("div", "gol", "niciun rând de la centru")); return c; }
   const ul = el("ul");
@@ -305,7 +325,8 @@ function centreCard(S, n) {
 
 /* P6-TUF-47: the OS's health report at boot (one per boot), newest first; the history = one line per boot. */
 function healthCard(st) {
-  const v = st.sanatate, c = card("Sănătatea OS-ului la pornire");
+  const v = st.sanatate, c = card("Sănătatea la pornire · " + (st.sanatate_de_la || "OS-ul care trimite direct panoului"));
+  if (st.sanatate_de_la && st.sanatate_de_la.includes("QEMU")) c.classList.add("qemu");
   if (!v) { c.append(el("div", "gol", "Raportul de sănătate vine pe canalul OS-ului (panoul primește stările).")); return c; }
   const r = v.ultimul;
   if (!r) { c.append(el("div", "gol", "Niciun raport încă: OS-ul îl trimite o dată la pornire, după prima stare.")); return c; }
@@ -329,7 +350,7 @@ function healthCard(st) {
 // ---------- tabs content ----------
 function renderAcum(st) {
   const f = document.getElementById("f-acum"), S = st.surse || {};
-  f.replaceChildren(band(st), grid(osCard(S), healthCard(st), cycleCard(S, st.acum), centreCard(S, 3)));
+  f.replaceChildren(band(st), grid(osCard(S), qemuCard(S), healthCard(st), cycleCard(S, st.acum), centreCard(S, 3)));
 }
 /* The official record: placa/record.json (centre, 5 Dec 13:35); the centre's lines only when it is missing. */
 function officialRecord(S) {
@@ -380,8 +401,18 @@ function renderKronos(st) {
     q.append(ul);
   } else q.append(el("div", "gol", "plan/coada.md nu se poate citi"));
   chatCard(st);
-  const live = card("Antrenarea live");
-  live.append(el("div", "gol", "Executantul Kronos nu publică încă starea live (minut, pierdere, memoria și temperatura plăcii). Cerut prin C-182: live/kronos.json, la ~1 min."));
+  const kl = S.kronos_live, live = card("Workstation · antrenarea Kronos live (live/kronos.json)", kl);
+  if (kl && kl.date) {
+    const d = kl.date;
+    line(live, "Stare", (d.stare || "?") + (d.sarcina ? " · " + d.sarcina : "") + (d.rulare ? " · " + d.rulare : ""));
+    if (d.minut != null) line(live, "Minutul", d.minut + (d.minute_total ? " din " + d.minute_total : ""));
+    if (d.pas != null) line(live, "Pasul", String(d.pas));
+    if (d.pierdere != null) line(live, "Pierderea", String(d.pierdere));
+    if (d.memorie_mb != null) line(live, "Memoria plăcii", d.memorie_mb + " MB");
+    if (d.temperatura_c != null) line(live, "Temperatura plăcii", d.temperatura_c + " °C");
+    if (d.sfarsit_estimat) line(live, "Sfârșit estimat", String(d.sfarsit_estimat));
+    if (d.actualizat) line(live, "Actualizat", String(d.actualizat));
+  } else live.append(el("div", "gol", "Executantul Kronos nu publică acum starea live (apare pe ramura kronos/live a hub-ului doar cât rulează o antrenare)."));
   // The chat card stays where it is (a moved element loses the typing focus); the others are replaced.
   if (!kronosSlots) {
     kronosSlots = { band: el("div"), state: el("div"), queue: el("div"), live: el("div") };
@@ -670,17 +701,24 @@ async function loadJournal() {
 function renderJurnale(st) {
   const f = document.getElementById("jurnal-stare"), S = st.surse || {};
   const os = S.os, ag = S.agent, pu = S.puls, te = S.telefon;
-  const c1 = card("Ultimele rânduri trimise", os && os.date ? os : ag);
+  const c1 = card("Workstation · ultimele rânduri trimise", os && os.date ? os : ag);
   const ab = (ag && ag.date && ag.date.abateri) || [];
   if (ab.length) { c1.append(el("div", "eticheta", "Abateri noi:")); list(c1, ab, ""); }
   pre(c1, (os && os.date && os.date.jurnal) || (ag && ag.date && ag.date.jurnal), "niciun rând");
-  const c2 = card("Sesiunea vie (canalul cu comenzi)", pu);
+  const c2 = card("Workstation · sesiunea vie (canalul cu comenzi)", pu);
   if (pu && pu.date) {
     const p = pu.date;
     line(c2, "Sesiunea", p.sesiune); line(c2, "Stare", p.stare); line(c2, "Ora OS", p.ora);
     line(c2, "Rulate / refuzate", (p.rulate ?? "?") + " / " + (p.refuzate ?? "?"));
   } else c2.append(el("div", "gol", "nicio sesiune vie în hub"));
   const out = [c1, centreCard(S, 8), c2];
+  const q = S.os_qemu;
+  if (q && q.date) {
+    const cq = card("TUF · OS de test în QEMU · ultimele rânduri", q);
+    cq.classList.add("qemu");
+    pre(cq, q.date.jurnal, "niciun rând");
+    out.push(cq);
+  }
   if (te && te.date) {
     const c3 = card("Starea pentru telefon", te), det = el("details");
     det.append(el("summary", null, "arată textul"), el("pre", null, te.date.text)); c3.append(det); out.push(c3);
@@ -807,17 +845,22 @@ function render(st) {
   last = st;
   const S = st.surse || {};
   const pill = document.getElementById("stare");
+  // The pill is about the WORKSTATION only (centre 5 Dec 18:53); the OS in QEMU on the TUF has its own card.
   const fresh = [S.os, S.agent, S.puls].filter(x => x && !x.tacut);
+  const inWindows = st.banda && String(st.banda.stare).startsWith("WINDOWS");
   if (!st.os_tacut && fresh.length) {
     pill.className = "cip bine";
-    pill.textContent = "OS-ul trimite · " + age(Math.min(...fresh.map(x => x.varsta_s ?? 1e9)));
+    pill.textContent = "Workstation: OS-ul trimite · " + age(Math.min(...fresh.map(x => x.varsta_s ?? 1e9)));
   } else if (st.os_porneste) {
     pill.className = "cip galben";
-    pill.textContent = "OS-ul pornește pentru test · rândul a început " + age(Math.max(0, st.acum - st.banda.rand_de_la_s));
+    pill.textContent = "Workstation: OS-ul pornește pentru test · rândul a început " + age(Math.max(0, st.acum - st.banda.rand_de_la_s));
+  } else if (inWindows) {
+    pill.className = "cip neutru";
+    pill.textContent = "Workstation: în Windows · OS-ul nu rulează acolo acum";
   } else {
     pill.className = "cip rau";
     const ages = [S.os, S.agent, S.puls].filter(Boolean).map(x => x.varsta_s).filter(x => x != null);
-    pill.textContent = "OS-ul nu mai trimite" + (ages.length ? " · ultima dată " + age(Math.min(...ages)) : "");
+    pill.textContent = "Workstation: OS-ul nu mai trimite" + (ages.length ? " · ultima dată " + age(Math.min(...ages)) : "");
   }
   const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }

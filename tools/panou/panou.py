@@ -43,7 +43,13 @@ STALE_S = 5 * 60
 BOOT_QUIET_S = 15 * 60
 MAX_FILE = 4 * 1024 * 1024  # the Kronos queue alone is ~1 MiB
 # The sources written by the OS itself (the others are written by the command centre).
-OS_SOURCES = ("agent", "puls", "os")
+OS_SOURCES = ("agent", "puls", "os")  # the WORKSTATION's OS (hub + the home network); never the one in QEMU
+# Centre 5 Dec 18:53: the OS in QEMU on the TUF (its states come from 127.0.0.1) is its own source, shown apart and never
+# used for the band or the pill about the workstation.
+QEMU_SOURCE = "os_qemu"
+# The Kronos executor's live state (S162: `live/kronos.json` on the hub's `kronos/live` branch, ~every 60 s, only while
+# a training runs); older than this = not running.
+KRONOS_LIVE_S = 5 * 60
 # Step 3: the states the OS sends itself (docs/plans/P6-TUF-01.md, kernel/src/shell/panou.rs).
 FORM_OS = "cyber-panou-1"
 MAX_STATE = 64 * 1024
@@ -310,8 +316,8 @@ class Notices:
                 new |= self._see("test", last.get("nume"), "test", f"Test terminat: {last.get('nume')} — {res[:200]}")
             if os_quiet is not None:
                 new |= self._see("os", "tacut" if os_quiet else "trimite", "oprit" if os_quiet else "pornit",
-                                 "OS-ul nu mai trimite (laboratorul de teste s-a oprit sau rețeaua a căzut)" if os_quiet
-                                 else "OS-ul trimite din nou")
+                                 "OS-ul de pe workstation nu mai trimite (înapoi în Windows sau rețeaua a căzut)" if os_quiet
+                                 else "OS-ul de pe workstation trimite din nou")
             lab = (src.get("laborator") or {}).get("date")
             if lab and lab.get("ora_s"):
                 quiet = now - lab["ora_s"] > LAB_QUIET_S
@@ -436,11 +442,15 @@ ROWS_PER_TEST = 3
 OS_TAG = re.compile(r"\bos-(\d{3,4})\b")
 
 
+BAND_TEST, BAND_KRONOS, BAND_OS, BAND_FREE = "TEST OS PE PLACĂ", "WINDOWS · KRONOS", "OS PORNIT PE WORKSTATION", "WINDOWS · LIBER"
+
+
 def board_band(src, now):
-    """The big state band, DEDUCED from the sources (always with the line it came from): the centre's newest line that
-    started an os-N (younger than 3 h) with fewer than 3 row reports since = TEST OS (row k of 3); else the centre's
-    newest line (younger than 3 h) that puts Kronos on the board = ANTRENARE KRONOS; else the OS sending = OS PORNIT;
-    else LIBER."""
+    """The big state band of the WORKSTATION, DEDUCED from the sources (always with the line it came from), never from
+    the OS in QEMU on the TUF (centre, 5 Dec 18:53): the centre's newest line that started an os-N (younger than 3 h)
+    with fewer than 3 row reports since = TEST OS PE PLACĂ (row k of 3); else Kronos training on Windows (the
+    executor's `live/kronos.json` fresh with ANTRENARE, or the centre's newest line younger than 3 h that puts Kronos on
+    the board) = WINDOWS · KRONOS; else the workstation's OS sending = OS PORNIT PE WORKSTATION; else WINDOWS · LIBER."""
     cyc = (src.get("rezultate") or {}).get("date") or {}
     lines = ((src.get("placa") or {}).get("date") or {}).get("randuri") or []
     tag = None
@@ -457,25 +467,46 @@ def board_band(src, now):
             if len(done) < ROWS_PER_TEST:
                 # Each row restarts the OS (Windows -> OS): it is quiet until it boots, from the start line or the
                 # previous row's report.
-                return {"stare": "TEST OS", "ce": f"os-{m[1]} · rândul {len(done) + 1} din {ROWS_PER_TEST} (după rapoartele de azi)",
+                return {"stare": BAND_TEST, "ce": f"os-{m[1]} · rândul {len(done) + 1} din {ROWS_PER_TEST} (după rapoartele de azi)",
                         "de_la_s": l["ora_s"], "rand_de_la_s": max([l["ora_s"]] + done),
                         "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
             break
         if m:
             break
+    kl = (src.get("kronos_live") or {}).get("date") or {}
+    if kl.get("ora_s") and now - kl["ora_s"] <= KRONOS_LIVE_S and str(kl.get("stare", "")).upper().startswith("ANTREN"):
+        bits = [str(kl[k]) for k in ("sarcina", "rulare") if kl.get(k)]
+        if kl.get("minut") is not None:
+            bits.append(f"minutul {kl['minut']}" + (f" din {kl['minute_total']}" if kl.get("minute_total") else ""))
+        if kl.get("pas") is not None:
+            bits.append(f"pasul {kl['pas']}")
+        return {"stare": BAND_KRONOS, "ce": " · ".join(bits) or "antrenare", "de_la_s": None,
+                "din": "executantul Kronos (live/kronos.json, actualizat " + str(kl.get("actualizat", "?")) + ")"}
     for l in lines:
         if l.get("ora_s") and now - l["ora_s"] < 3 * 3600:
             k = KRONOS_ON_BOARD.search(l["text"])
             if k and "gata" not in l["text"][k.start():k.end() + 12].lower():
-                return {"stare": "ANTRENARE KRONOS", "ce": k[1], "de_la_s": l["ora_s"],
+                return {"stare": BAND_KRONOS, "ce": k[1], "de_la_s": l["ora_s"],
                         "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
             break
     os_fresh = [k for k in OS_SOURCES if k in src and src[k].get("ora_s") and now - src[k]["ora_s"] <= STALE_S]
     if os_fresh:
-        return {"stare": "OS PORNIT", "ce": "fără test de placă în curs", "de_la_s": None,
-                "din": "OS-ul trimite (" + ", ".join(os_fresh) + ")"}
-    return {"stare": "LIBER", "ce": "nimic în curs, după sursele citite", "de_la_s": None,
-            "din": "niciun test în curs, niciun rând recent cu Kronos pe placă, OS-ul nu trimite"}
+        return {"stare": BAND_OS, "ce": "fără test de placă în curs", "de_la_s": None,
+                "din": "OS-ul de pe workstation trimite (" + ", ".join(os_fresh) + ")"}
+    return {"stare": BAND_FREE, "ce": "nimic în curs pe workstation, după sursele citite", "de_la_s": None,
+            "din": "niciun test în curs, Kronos nu antrenează, OS-ul de pe workstation nu trimite"}
+
+
+def parse_kronos_live(text):
+    """`live/kronos.json` of the Kronos executor (S162) -> its fields; the time from `actualizat`."""
+    v = json.loads(text)
+    if not isinstance(v, dict):
+        raise ValueError("kronos.json: nu e un obiect")
+    keep = ("sarcina", "rulare", "stare", "minut", "minute_total", "pas", "pierdere", "memorie_mb", "temperatura_c",
+            "sfarsit_estimat", "actualizat")
+    out = {k: v[k] for k in keep if k in v}
+    out["ora_s"] = parse_stamp(str(v.get("actualizat", "")).replace("T", " "))
+    return out
 
 
 def parse_puls(text):
@@ -503,7 +534,7 @@ class Hub:
         self.folder, self.token, self.etags = folder, token, {}
 
     def _local(self, path, ref, repo=HUB):
-        top = "kronos" if repo == KRONOS_REPO else "os-live" if ref == "os/live" else "main"
+        top = "kronos" if repo == KRONOS_REPO else "os-live" if ref == "os/live" else "kronos-live" if ref == "kronos/live" else "main"
         p = os.path.join(self.folder, top, path)
         if os.path.isdir(p):
             return "dir", sorted(os.listdir(p))
@@ -560,8 +591,8 @@ class OsReceiver:
         good = hmac.new(self.key, FORM_OS.encode() + b"\n" + body, "sha256").hexdigest()
         return hmac.compare_digest(good, (signature or "").strip().lower())
 
-    def take(self, body, signature):
-        """-> (HTTP code, short text)."""
+    def take(self, body, signature, origin="workstation"):
+        """-> (HTTP code, short text). `origin`: "qemu" (127.0.0.1) or "workstation"."""
         if self.accept_limit is not None and self.taken >= self.accept_limit:
             return 410, "panoul nu mai vrea stari"
         good = hmac.new(self.key, FORM_OS.encode() + b"\n" + body, "sha256").hexdigest()
@@ -580,7 +611,7 @@ class OsReceiver:
             self.last = (up, nr)
             self.taken += 1
             self.states.append(v)
-        self.panel.put_os(v)
+        self.panel.put_os(v, origin)
         return 200, f"primit nr {nr}"
 
 
@@ -1124,16 +1155,18 @@ class Panel:
         self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
         self.copies = None  # P6-TUF-41: a copii.Copies when the copies' key is there
         self.health = None  # P6-TUF-47: a sanatate.Health when the OS listener is on
+        self.health_from = None  # which computer sent the last health report (centre 5 Dec 18:53)
 
     def wake(self):
         with self.changed:
             self.version += 1
             self.changed.notify_all()
 
-    def put_os(self, state):
-        """A state sent by the OS (step 3): its age counts from when it arrived (the OS clock may be off)."""
+    def put_os(self, state, origin="workstation"):
+        """A state sent by the OS (step 3): its age counts from when it arrived (the OS clock may be off). `origin`
+        "qemu" = the OS in QEMU on the TUF (from 127.0.0.1): its own source, never the workstation's."""
         with self.lock:
-            self._put("os", state, time.time())
+            self._put(QEMU_SOURCE if origin == "qemu" else "os", state, time.time())
         if isinstance(state, dict):
             self.oslog.add(state.get("jurnal"))
         with self.changed:
@@ -1171,6 +1204,7 @@ class Panel:
         self._one("kronos", "stare/kronos.md", "main", parse_kronos)
         self._one("laborator", "laborator-tuf/raport.md", "main", parse_lab)
         self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
+        self._one("kronos_live", "live/kronos.json", "kronos/live", parse_kronos_live)
         self._results(now)
         try:
             kind, names = self.hub.get("live", "os/live")
@@ -1247,7 +1281,7 @@ class Panel:
                     "date": s.get("date"), "ora_s": own, "eroare": s.get("eroare"),
                     "varsta_s": None if ref is None else max(0, int(now - ref)),
                     "ora_proprie": own is not None,
-                    "tacut": name in OS_SOURCES and (own is None or now - own > STALE_S),
+                    "tacut": (name in OS_SOURCES or name == QEMU_SOURCE) and (own is None or now - own > STALE_S),
                 }
             os_live = [out["surse"][k] for k in OS_SOURCES if k in out["surse"]]
             out["os_tacut"] = all(s["tacut"] for s in os_live) if os_live else True
@@ -1261,6 +1295,7 @@ class Panel:
         out["capturi"] = self.pictures.snapshot() if self.pictures else None
         out["copii"] = self.copies.snapshot() if self.copies else None
         out["sanatate"] = self.health.snapshot() if self.health else None
+        out["sanatate_de_la"] = self.health_from
         return redact_all(out)
 
 
@@ -1318,6 +1353,8 @@ def make_handler(panel, page, receiver=None, os_only=False):
                 if body is None:
                     return
                 code, text = panel.health.take(receiver.key, body, self.headers.get("X-Cyber-Semnatura"))
+                if code == 200:
+                    panel.health_from = self._computer()
                 if os.environ.get("CYBER_PANOU_TEST"):
                     print(f"panou --test-sanatate: /os/sanatate: {code} {text}", flush=True)
                 return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
@@ -1347,8 +1384,13 @@ def make_handler(panel, page, receiver=None, os_only=False):
             body = self._body(MAX_STATE)
             if body is None:
                 return
-            code, text = receiver.take(body, self.headers.get("X-Cyber-Semnatura"))
+            code, text = receiver.take(body, self.headers.get("X-Cyber-Semnatura"),
+                                       "qemu" if self.client_address[0] == "127.0.0.1" else "workstation")
             self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
+
+        def _computer(self):
+            """Who sent it: QEMU on the TUF reaches the listener from 127.0.0.1; the workstation, over the home network."""
+            return "OS-ul din QEMU de pe TUF" if self.client_address[0] == "127.0.0.1" else "OS-ul de pe workstation"
 
         def _from_os(self, path, cmds):
             """P6-TUF-03: the OS asks for a command / brings an answer; both signed with the state key."""
@@ -1366,7 +1408,7 @@ def make_handler(panel, page, receiver=None, os_only=False):
             if path == "/os/comenzi":
                 if v.get("forma") != FORM_OS or not isinstance(v.get("astept"), int):
                     return self._send(400, b"forma gresita\n", "text/plain; charset=utf-8")
-                who = "OS-ul din QEMU de pe TUF" if self.client_address[0] == "127.0.0.1" else "OS-ul de pe workstation"
+                who = self._computer()
                 raw = cmds.for_os(v["astept"], v.get("ocupat"), who)
                 if raw is None:
                     return self._send(204, b"", "text/plain; charset=utf-8")

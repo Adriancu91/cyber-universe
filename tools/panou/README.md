@@ -16,9 +16,13 @@ Planul: `docs/plans/P6-TUF-01.md`. Comenzile C-179 („panou”) și C-181 (vari
 ## v1 (P6-TUF-02): file, stare live, telecomanda, catalogul
 - File: **Acum · Placa · Kronos · OS · Aplicații și unelte · Jurnale** (fila aleasă rămâne în adresă, ex. `#placa`).
   Paleta sci-fi din SARCINA-02 și o singură coloană pe telefon.
-- **Banda de stare** (LIBER / TEST OS / ANTRENARE KRONOS / OS PORNIT) e **dedusă** din rândurile centrului de la sfârșitul
-  `placa/COADA.md` și din rapoartele `ciclu-auto-*` de azi (`rezultate/os-automat/<azi>/`; câte unul la sfârșitul fiecărui
-  rând, 3 rânduri pe test). Arată mereu rândul din care a dedus.
+- **Banda de stare e doar despre workstation** (WINDOWS · LIBER / TEST OS PE PLACĂ / WINDOWS · KRONOS / OS PORNIT PE
+  WORKSTATION) și e **dedusă** din rândurile centrului de la sfârșitul `placa/COADA.md`, din rapoartele `ciclu-auto-*` de
+  azi (`rezultate/os-automat/<azi>/`; câte unul la sfârșitul fiecărui rând, 3 rânduri pe test) și din starea live a
+  executantului Kronos (`live/kronos.json` pe ramura `kronos/live`, proaspătă de cel mult 5 min). Arată mereu de unde a
+  dedus. **OS-ul din QEMU de pe TUF** (stările lui vin de la 127.0.0.1) are sursa lui, `os_qemu`, și un cartonaș mov
+  separat („TUF · OS de test în QEMU”); nu schimbă niciodată banda sau pastila workstation-ului. Fiecare cartonaș spune
+  în titlu despre ce calculator e (centrul, 5 dec 18:53).
 - Recordul (cel mai nou „record N (P %)” al centrului) e mereu sus. Kronos: `stare/kronos.md`; chatul e închis până la
   aprobarea planului.
 - **Telecomanda** (fila OS) și **catalogul** (fila Aplicații) vin din `catalog.json`. În v1 niciun buton nu trimite nimic.
