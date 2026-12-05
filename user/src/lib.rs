@@ -365,6 +365,12 @@ pub fn privacy(buf: &mut [u8]) -> i64 {
     syscall3(SYS_SYSINFO, 7, buf.as_mut_ptr() as u64, buf.len() as u64)
 }
 
+/// P6-TUF-54: the device manager's facts (the kernel's sysinfo kind 8): `pci`, `usb` and `nucleu` rows,
+/// tab-separated. Returns the bytes written to `buf` or a negative error (E_INVALID: `buf` too small).
+pub fn devices(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 8, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
 /// Stops the program `id` (it ends with code -9).
 pub fn kill(id: u64) -> i64 {
     syscall3(SYS_KILL, id, 0, 0)

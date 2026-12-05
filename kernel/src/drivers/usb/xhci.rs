@@ -863,7 +863,10 @@ pub fn init_all() -> Vec<Xhci> {
     for dev in crate::pci::find_all(0x0C, 0x03, 0x30) {
         let index = out.len() as u8;
         match start(dev, index) {
-            Some(x) => out.push(x),
+            Some(x) => {
+                dev.claim("xhci");
+                out.push(x);
+            }
             None => crate::warn!("usb: controlerul XHCI {} nu porneste", dev.address()),
         }
     }

@@ -113,6 +113,19 @@ pub fn devices() -> Vec<xhci::UsbDevice> {
     CONTROLLERS.lock().iter().flat_map(|x| x.devices.iter().copied()).collect()
 }
 
+/// P6-TUF-54: our driver for a USB device and whether it runs ("pornit") — for the device manager.
+pub fn driver_of(d: &xhci::UsbDevice) -> (&'static str, &'static str) {
+    if d.hid[0].is_some() {
+        let running = KEYBOARDS.lock().iter().any(|(c, k)| *c == d.ctrl as usize && k.slot() == d.slot);
+        return ("usb-hid", if running { "pornit" } else { "nepornit" });
+    }
+    match d.class {
+        (0x08, 0x06, 0x50) => ("usb-stocare", "pornit la pornire (stick-ul e /usb)"),
+        (0x09, _, _) => ("xhci", "hub, pornit"),
+        _ => ("-", "fara driver"),
+    }
+}
+
 /// Runs `f` with controller `index` (for the device drivers). `None` if there is no such controller.
 pub fn with_controller<R>(index: u8, f: impl FnOnce(&mut xhci::Xhci) -> R) -> Option<R> {
     CONTROLLERS.lock().get_mut(index as usize).map(f)

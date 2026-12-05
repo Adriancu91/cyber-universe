@@ -1144,6 +1144,15 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
         },
         // P6-TUF-11: the crashes since boot (`cadere::summary`).
         6 => crate::cadere::summary().into_bytes(),
+        // P6-TUF-54: the device manager lines (`hw::dispozitive`).
+        8 => {
+            let mut text = alloc::string::String::new();
+            for l in crate::hw::dispozitive::lines() {
+                text.push_str(&l);
+                text.push('\n');
+            }
+            text.into_bytes()
+        }
         // P6-TUF-30: the Privacy page (display only). `prog<TAB>id<TAB>name<TAB>Rights::describe` per running program,
         // then `secret<TAB>path` for every secret file present (only its name, never its content) and
         // `nucleu<TAB>path` for the files only the kernel reads.

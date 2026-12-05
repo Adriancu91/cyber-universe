@@ -147,6 +147,17 @@ extern "C" fn kernel_main() -> ! {
     // cyber.rw wins, and every disk goes into the disk inventory.
     let nvme = drivers::nvme::init().map(|d| ("nvme", alloc::boxed::Box::new(d) as alloc::boxed::Box<dyn block::BlockDevice>));
     let sata = drivers::ahci::init().map(|d| ("sata", alloc::boxed::Box::new(d) as alloc::boxed::Box<dyn block::BlockDevice>));
+    // P6-TUF-54: the device manager shows which controller each disk driver took (both use the first one).
+    if nvme.is_some() {
+        if let Some(d) = pci::find(0x01, 0x08, 0x02) {
+            d.claim("nvme");
+        }
+    }
+    if sata.is_some() {
+        if let Some(d) = pci::find(0x01, 0x06, 0x01) {
+            d.claim("ahci");
+        }
+    }
     fs::mount_own([nvme, sata].into_iter().flatten().collect(), "/disk");
     drivers::nic::init_global();
     net::init();
@@ -371,6 +382,8 @@ fn run_tests() -> ! {
     test_documents(); // P6-TUF-53
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
+    #[cfg(feature = "test-dispozitive")]
+    test_devices(); // P6-TUF-54
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4177,6 +4190,56 @@ fn test_navigator() {
     proc::kill(bad);
     proc::wait(bad);
     serial_println!("test: navigator OK");
+}
+
+/// P6-TUF-54 (coada #52), scenario `dispozitive`: the device manager on QEMU with a USB keyboard and mouse and an
+/// HD Audio card. The kernel's lines name the driver that started each device; the window opens on PCI (screenshot),
+/// Tab goes to USB and Drivere, `s` saves the report, which has the same rows.
+#[cfg(feature = "test-dispozitive")]
+fn test_devices() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test dispozitive: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    // The kernel side: what started and what did not.
+    let lines = hw::dispozitive::lines();
+    let has = |start: &str, end: &str| lines.iter().any(|l| l.starts_with(start) && l.ends_with(end));
+    assert!(has("pci\t00:1f.2\t8086:2922", "\tahci\tpornit"), "test dispozitive: AHCI fara driver pornit: {:?}", lines);
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.contains("\t8086:10d3\t") && l.ends_with("\te1000\tpornit")), "test dispozitive: placa de retea");
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.ends_with("\txhci\tpornit")), "test dispozitive: controlerul USB");
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.contains("\t8086:2668\t") && l.ends_with("\thda\tpornit")), "test dispozitive: placa de sunet");
+    assert!(has("pci\t00:00.0\t8086:29c0", "nu are nevoie de driver"), "test dispozitive: puntea gazda");
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.contains("\t1234:1111\t") && l.ends_with("fara driver propriu")), "test dispozitive: placa video");
+    assert!(lines.iter().any(|l| l.starts_with("usb\t") && l.contains("\t0627:0001\t") && l.ends_with("\tusb-hid\tpornit")), "test dispozitive: tastatura USB");
+    assert!(lines.iter().filter(|l| l.starts_with("usb\t") && l.ends_with("\tusb-hid\tpornit")).count() == 2, "test dispozitive: tastatura si mouse-ul USB");
+    serial_println!("test: dispozitive: {} randuri de la nucleu, driverele pornite sunt cele asteptate", lines.len());
+    let app = proc::spawn_path("/bin/dispozitive", &["dispozitive"]).expect("test: /bin/dispozitive");
+    wait_for("fereastra nu apare", &|| top_named("dispozitive").is_some());
+    sched::sleep_ms(1500);
+    serial_println!("DISPOZITIVE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    for k in [Key::Tab, Key::Down, Key::Tab, Key::Char('s')] {
+        push_key(k);
+        sched::sleep_ms(400);
+    }
+    sched::sleep_ms(800);
+    let report = String::from_utf8(fs::read_all("/disk/raport/dispozitive.txt").expect("test dispozitive: raportul lipseste")).unwrap_or_default();
+    for want in ["== PCI (", "00:1f.2 | 8086:2922 |", "| ahci | pornit", "== USB (", "| usb-hid | pornit", "== Drivere (", "xhci | controlerul USB |", "ps2 | tastatura si mouse-ul PS/2"] {
+        assert!(report.contains(want), "test dispozitive: raportul nu are {:?}:\n{}", want, report);
+    }
+    serial_println!("test: dispozitive: raportul salvat are filele PCI, USB si Drivere");
+    push_key(Key::Char('q'));
+    proc::wait(app);
+    serial_println!("test: dispozitive OK");
 }
 
 /// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older

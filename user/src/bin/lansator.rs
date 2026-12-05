@@ -29,7 +29,7 @@ fn sizes(big: bool) -> (usize, usize, usize) {
 }
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 45] = [
+const CATALOG: [(&str, &str, &str); 46] = [
     ("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e"),
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
@@ -55,6 +55,7 @@ const CATALOG: [(&str, &str, &str); 45] = [
     ("settings", "Setari", "fus orar ceas ora tema preferinte configurare optiuni"),
     ("copii", "Copii de rezerva", "backup copie rezerva salvare restaurare pune la loc"),
     ("jurnale", "Jurnale", "log erori rapoarte caderi evenimente"),
+    ("dispozitive", "Dispozitive", "hardware drivere pci usb placa controler device manager gestionar periferice"),
     ("despre", "Despre sistem", "hardware versiune procesor memorie calculator informatii revenire"),
     ("network", "Retea", "internet ip wifi dhcp conexiune"),
     ("navigator", "Navigator web", "internet pagini browser site web https legaturi semne favorite descarcari formular cautare"),

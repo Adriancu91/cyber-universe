@@ -743,6 +743,9 @@ pub fn turn_on() -> Result<String, String> {
         return Err(format!("nu pornesc placa de sunet: {}", why));
     }
     let h = start()?;
+    if let Some(d) = crate::pci::find_all(0x04, 0x03, 0x00).into_iter().next() {
+        d.claim("hda");
+    }
     let text = h.describe();
     *HDA.lock() = Some(h);
     crate::sched::spawn_system(follow);
