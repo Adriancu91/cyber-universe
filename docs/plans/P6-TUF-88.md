@@ -31,7 +31,7 @@ Cele mai multe sunt cod Rust curat, fără sistem de operare dedesubt.
 
 Ce cer de la `std`:
 - `zip` (piesele de la #87);
-- ceas și fus orar (`chrono-tz` are tabelele în el, `iana-time-zone` citește fusul din sistem: în OS răspunde „Europe/Bucharest” din setări);
+- ceas și fus orar (`chrono-tz` are tabelele în el, `iana-time-zone` citește fusul din sistem: în OS răspunde „Europe/Bucharest”);
 - numere aleatoare (`rand` → `getrandom`, deja legat de `SYS_RANDOM`);
 - `thread_local` (`tracing-subscriber`, care oricum rămâne afară, ca la #85).
 
@@ -70,7 +70,7 @@ Dacă B e aprobat, pașii 2–4 trec pe B și nu se mai copiază nimic.
 ## Riscuri
 - **`umya-spreadsheet` e versiune beta** (fixată `=4.0.0-beta.1` în K.G.B.). La o versiune nouă, copia se reface.
 - **Mărimea programului.** `ironcalc` + `umya` adaugă câțiva MB la `kgb-proba` / modul. Încape, iar imaginea are acum 37 MB.
-- **Fusul orar.** Formulele cu dată (`TODAY`, `NOW`) cer ora locală. OS-ul are ceas și setări de fus (P6-TUF-81). Fără ele, se folosește UTC și se notează.
+- **Fusul orar.** Formulele cu dată (`TODAY`, `NOW`) cer ora locală. OS-ul citește ceasul calculatorului; fusul se ia din setări, iar dacă lipsește se folosește ora României și se notează.
 - **Fișierele cu parolă sunt refuzate** de verificarea modulului (`book::guard`), ca pe Windows. Criptarea din `umya` nu se folosește.
 
 ## Surse
