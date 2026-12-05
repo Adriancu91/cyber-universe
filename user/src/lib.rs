@@ -47,6 +47,7 @@ pub const SYS_READ_LINE: u64 = 44;
 pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
 pub const SYS_CRASH: u64 = 46;
 pub const SYS_FS_SPACE: u64 = 47;
+pub const SYS_SCREEN_CAPTURE: u64 = 48;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -405,6 +406,16 @@ pub fn fs_space(path: &str) -> Result<(u64, u64), i64> {
     let total = u64::from_le_bytes(b[..8].try_into().unwrap_or([0; 8]));
     let free = u64::from_le_bytes(b[8..].try_into().unwrap_or([0; 8]));
     Ok((total, free))
+}
+
+/// A picture of the screen (`window` = false) or of its topmost window (true), without the mouse cursor and without this
+/// program's own windows (P6-TUF-18), into `buf` (0x00RRGGBB, row after row). Returns (width, height).
+pub fn screen_capture(window: bool, buf: &mut [u32]) -> Result<(usize, usize), i64> {
+    let r = syscall3(SYS_SCREEN_CAPTURE, window as u64, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if r < 0 {
+        return Err(r);
+    }
+    Ok(((r & 0xFFFF) as usize, ((r >> 16) & 0xFFFF) as usize))
 }
 
 /// Size of the file at `path`, or a negative error.

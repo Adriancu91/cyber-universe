@@ -30,6 +30,9 @@
   (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
 - P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
   (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- P6-TUF-18: `captura` — poza ecranului sau a ferestrei de sus, în PNG (`png_fa.rs`, apelul nou `SYS_SCREEN_CAPTURE`):
+  fereastra (e / f / întârziere 3 s) sau `captura ecran|fereastra [fisier] [--dupa N]`; fără cursor și fără fereastra
+  capturii. Test: scenariul `captura` (+ `tools/after-captura.sh`).
 - P6-TUF-17: `calculator` — obișnuit + științific + conversii de unități (`mate.rs`, de la zero): `calculator 2^10`,
   `calculator 5 km in mi` din terminal sau fereastra cu butoane (Enter = calculează, `ans` = ultimul rezultat,
   deg/rad). Test: scenariul `calculator`.

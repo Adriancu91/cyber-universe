@@ -31,10 +31,11 @@ const PICK: u32 = 0x00_20_70_C0;
 const ACCENT: u32 = 0x00_40_D0_FF;
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 28] = [
+const CATALOG: [(&str, &str, &str); 29] = [
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
     ("arhive", "Arhive", "zip tar gz tgz comprima dezarhiveaza despacheteaza impacheteaza"),
+    ("captura", "Captura de ecran", "screenshot poza ecranului imprima print fereastra png"),
     ("calculator", "Calculator", "calcul socoteli matematica stiintific conversii unitati"),
     ("harta", "Harta discului", "spatiu disc stick plin ocupat mare dosare marime"),
     ("editor", "Editor de text", "scrie notite text fisier document"),

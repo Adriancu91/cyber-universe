@@ -56,6 +56,9 @@ pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
 pub const SYS_CRASH: u64 = 46;
 /// P6-TUF-14: fs_space(path, len, buf): writes (total bytes, free bytes) of the volume holding `path` as two u64.
 pub const SYS_FS_SPACE: u64 = 47;
+/// P6-TUF-18: screen_capture(window, buf, len): a picture of the screen (window = 0) or of its topmost window (1),
+/// without the cursor and the caller's own windows, as 0x00RRGGBB pixels into buf (len pixels). Returns w | h << 16.
+pub const SYS_SCREEN_CAPTURE: u64 = 48;
 
 mod net;
 mod ui;
@@ -109,7 +112,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC => P_WPATH,
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
-        SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_TERM_OPEN
+        SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
         | SYS_TERM_READ | SYS_TERM_WRITE => P_UI,
         SYS_MODULE => P_MODULE,
         _ => return None, // unknown: refused below as E_INVALID
@@ -161,6 +164,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_LIST => list(a1, a2, _a3, a4),
         SYS_TIME => time(),
         SYS_SCREEN_SIZE => ui::screen_size(),
+        SYS_SCREEN_CAPTURE => ui::screen_capture(a1, a2, _a3),
         SYS_SYSINFO => sysinfo(a1, a2, _a3),
         SYS_KILL => {
             if crate::proc::kill(a1) { 0 } else { E_NOT_FOUND }

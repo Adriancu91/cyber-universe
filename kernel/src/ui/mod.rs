@@ -90,6 +90,14 @@ pub fn present(owner: u64, id: WindowId, pixels: &[u32], stride: usize, r: Rect)
     Ok(())
 }
 
+/// A picture of the screen (or of its topmost window, `window`) without the cursor and without the windows of the program
+/// on thread `owner` (P6-TUF-18). `Err(NoWindow)` when there is no screen server or no window to take.
+pub fn capture(owner: u64, window: bool) -> Result<(usize, usize, alloc::vec::Vec<u32>), UiError> {
+    let guard = SERVER.lock();
+    let s = guard.as_ref().ok_or(UiError::NoWindow)?;
+    s.capture(|w| w.owner == owner, window).ok_or(UiError::NoWindow)
+}
+
 /// Waits for the next event of a window, at most `timeout_ms` (0 = no limit). `Ok(None)` when the time
 /// ran out, `Err(NoWindow)` once the window is closed.
 pub fn wait_event(owner: u64, id: WindowId, timeout_ms: u64) -> Result<Option<Event>, UiError> {

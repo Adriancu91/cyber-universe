@@ -424,6 +424,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-calculator")]
     test_calculator();
 
+    #[cfg(feature = "test-captura")]
+    test_screenshot();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1915,6 +1918,66 @@ fn test_calculator() {
     push_key(Key::Escape);
     assert!(proc::wait(win) == 0, "test calculator: fereastra nu iese cu 0");
     serial_println!("test: calculator OK");
+}
+
+/// P6-TUF-18, scenario `captura`: with the calculator open, `captura ecran` and `captura fereastra` save PNG pictures
+/// (the second is the calculator's window, frame included), a name that exists is refused, two pictures without a name
+/// get the numbers 001 and 002, and the window takes the screen with the key `e` while it stays open itself.
+/// tools/after-captura.sh then reads the pictures with Python: sizes, and the window equals its place in the screen.
+#[cfg(feature = "test-captura")]
+fn test_screenshot() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_top = |id: u64, what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ui::top_window().is_some_and(|(o, _)| o == id) {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test captura: {} nu porneste", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/captura", args).expect("test: /bin/captura");
+        proc::wait(id)
+    };
+    assert!(run(&["captura", "ecran", "/disk/fara-ecran.png"]) == 1, "test captura: fara ecran grafic nu iese cu 1");
+    let calc = proc::spawn_path("/bin/calculator", &["calculator"]).expect("test: /bin/calculator");
+    wait_top(calc, "calculatorul");
+    sched::sleep_ms(500);
+    for c in "6*7".chars() {
+        push_key(Key::Char(c));
+    }
+    push_key(Key::Enter);
+    sched::sleep_ms(800);
+    let _ = fs::create("/disk/capturi", fs::Kind::Dir);
+    assert!(run(&["captura", "ecran", "/disk/capturi/ecran.png"]) == 0, "test captura: ecran");
+    assert!(run(&["captura", "fereastra", "/disk/capturi/fereastra.png"]) == 0, "test captura: fereastra");
+    assert!(run(&["captura", "ecran", "/disk/capturi/ecran.png"]) == 1, "test captura: a scris peste ecran.png");
+    assert!(run(&["captura", "ecran"]) == 0 && run(&["captura", "fereastra"]) == 0, "test captura: fara nume");
+    for p in ["/disk/capturi/captura-001.png", "/disk/capturi/captura-002.png"] {
+        assert!(fs::read_all(p).is_ok_and(|d| d.starts_with(b"\x89PNG")), "test captura: {} lipseste", p);
+    }
+    let (cx, cy) = ui::window_of(calc).expect("test: fereastra calculatorului");
+    let at = alloc::format!("{} {}\n", cx - 1, cy - 22); // the frame's corner: 1 pixel border, 22 pixels of title bar
+    fs::create("/disk/capturi/locul.txt", fs::Kind::File).expect("test: locul.txt");
+    fs::write("/disk/capturi/locul.txt", 0, at.as_bytes()).expect("test: locul.txt");
+    serial_println!("test: captura din terminal OK (fereastra la {})", at.trim());
+    let win = proc::spawn_path("/bin/captura", &["captura"]).expect("test: /bin/captura");
+    wait_top(win, "fereastra capturii");
+    sched::sleep_ms(500);
+    push_key(Key::Char('e'));
+    let deadline = arch::x86_64::apic::ticks() + 30 * arch::x86_64::apic::HZ;
+    while fs::kind("/disk/capturi/captura-003.png").is_err() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test captura: fereastra nu a salvat");
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(1500);
+    serial_println!("CAPTURA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test captura: fereastra nu iese cu 0");
+    proc::kill(calc);
+    let _ = proc::wait(calc);
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: captura OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
