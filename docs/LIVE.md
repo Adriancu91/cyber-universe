@@ -222,6 +222,21 @@ două fișiere (rescrise de fiecare dată, ca `puls.json`):
 Pe telefon: GitHub → `Adriancu91/Cyber-hub` → ramura `os/live` → `live/telefon/stare.md`. Dacă hub-ul nu răspunde, fișierele rămân
 pe stick și ieșirea spune „nu a plecat în hub” (cod 1).
 
+## Panoul live: starea trimisă direct spre TUF (P6-TUF-01 pasul 3, C-179)
+
+Comanda `panou <secunde>` (1–300; pe lista albă, deci și ca rând în `auto\teste.txt`) pornește un fir de sistem care, la fiecare
+`<secunde>`, trimite starea calculatorului spre serverul panoului de pe laptopul TUF: un `POST /os/stare` (HTTP/1.0, TCP simplu,
+doar în rețeaua de acasă) cu corpul JSON `cyber-panou-1` și antetul `X-Cyber-Semnatura` (HMAC-SHA-256 peste
+`cyber-panou-1\n<corp>`). `panou opreste` îl oprește, `panou stare` spune câte au plecat. Doar citiri; nu scrie pe stick, nu atinge placa.
+
+- Pe stick: `hub\panou.cheie` (cel puțin 32 de octeți; **altă cheie decât `live.cheie`**, ascunsă de programe la fel) și
+  `hub\panou.conf` cu rândul `adresa = A.B.C.D:PORT` (adresa TUF în rețeaua de acasă; nu stă în repo sau în hub).
+- Câmpurile: `forma, nr, ora, pornit_s, versiune, stick, memorie_libera_mib, temp_c, temperatura, teste_placa, tablou_placa,
+  sesiune_vie, paza, jurnal` (ultimele 20 de rânduri, cel mult 200 de caractere fiecare; corpul cel mult 16 KiB).
+- Răspunsurile serverului: 200 primit, 403 semnătură greșită, 409 număr vechi, 410 „nu mai vreau” (3 la rând opresc trimiterea).
+  O stare care nu pleacă nu se repetă.
+- Serverul: `tools/panou/panou.py --adresa-os <adresa TUF de acasă>` (pagina rămâne doar pe Tailscale). Proba în QEMU: scenariul `panou`.
+
 ## Ce rămâne păzit de nucleu (neschimbat)
 Fișierele secrete nu se arată; scrieri pe disc doar pe partiții `cyber.rw`; placa video doar cu `permite-live-placa`
 (o pune doar centrul de comandă, după „da”-ul lui Adrian).
