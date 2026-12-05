@@ -6,6 +6,8 @@
 /// the test disk / older place `/disk/config/` is the fallback (read when the stick has none, written when the
 /// stick cannot be written).
 pub const PATHS: [(&str, &str); 2] = [("/usb/config", "/usb/config/settings.toml"), ("/disk/config", "/disk/config/settings.toml")];
+/// Where a new copy is written before it replaces the file (P6-TUF-42).
+const NEW_PATHS: [&str; 2] = ["/usb/config/settings.toml.nou", "/disk/config/settings.toml.nou"];
 
 /// Reads the first settings file that exists into `buf`; empty text if there is none.
 pub fn read(buf: &mut [u8]) -> &str {
@@ -15,30 +17,57 @@ pub fn read(buf: &mut [u8]) -> &str {
             continue;
         }
         let n = crate::read(fd, buf).max(0) as usize;
+        let mut more = [0u8; 1];
+        let cut = n == buf.len() && crate::read(fd, &mut more) > 0;
+        CUT.store(cut, core::sync::atomic::Ordering::Relaxed);
         crate::close(fd);
+        if cut {
+            // Only whole lines (a cut UTF-8 character would make the whole text unreadable).
+            let end = buf[..n].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+            return core::str::from_utf8(&buf[..end]).unwrap_or("");
+        }
         return core::str::from_utf8(&buf[..n]).unwrap_or("");
     }
     ""
 }
 
+/// P6-TUF-42: set by `read` when the file did not fit in the caller's buffer: a text built from it would lose the
+/// lines that did not fit, so `save` refuses until a whole read.
+static CUT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// `save`'s answer when the last `read` was cut: the settings file is bigger than this program can hold.
+pub const E_TOO_BIG: i64 = -28;
+
 /// Writes `text` to the first place that accepts it; returns that path, or the last error.
+/// P6-TUF-42: the text goes to `<path>.nou` first and replaces the old file only when it was written whole, so a full
+/// disk leaves the old settings as they were.
 pub fn save(text: &[u8]) -> Result<&'static str, i64> {
+    if CUT.load(core::sync::atomic::Ordering::Relaxed) {
+        return Err(E_TOO_BIG);
+    }
     let mut last = -3;
-    for (dir, path) in PATHS {
+    for ((dir, path), new) in PATHS.into_iter().zip(NEW_PATHS) {
         let _ = crate::create(dir, true); // may exist already; fails (and so does the file) when nothing is mounted there
-        let r = crate::remove(path);
-        let r = if r < 0 && r != -3 { r } else { crate::create(path, false) };
-        let fd = if r < 0 { r } else { crate::open(path) };
+        let _ = crate::remove(new);
+        let r = crate::create(new, false);
+        let fd = if r < 0 { r } else { crate::open(new) };
         if fd < 0 {
             last = fd;
             continue;
         }
         let n = crate::write(fd as u64, text);
         crate::close(fd);
-        if n == text.len() as i64 {
+        if n != text.len() as i64 {
+            let _ = crate::remove(new);
+            last = if n < 0 { n } else { -10 };
+            continue;
+        }
+        let r = crate::remove(path);
+        let r = if r < 0 && r != -3 { r } else { crate::rename(new, path) };
+        if r >= 0 {
             return Ok(path);
         }
-        last = if n < 0 { n } else { -5 };
+        last = r;
     }
     Err(last)
 }

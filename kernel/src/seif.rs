@@ -197,7 +197,18 @@ fn save(v: &Open) -> Result<(), Error> {
     let new = alloc::format!("{}.nou", v.path);
     let _ = fs::remove(&new);
     fs::create(&new, Kind::File).map_err(Error::Fs)?;
-    fs::write(&new, 0, &file).map_err(Error::Fs)?;
+    match fs::write(&new, 0, &file) {
+        Ok(n) if n == file.len() => {}
+        // P6-TUF-42: a full disk: no half-written copy is left behind; the old vault file was never touched.
+        Ok(_) => {
+            let _ = fs::remove(&new);
+            return Err(Error::Fs(FsError::NoSpace));
+        }
+        Err(e) => {
+            let _ = fs::remove(&new);
+            return Err(Error::Fs(e));
+        }
+    }
     let back = fs::read_all(&new).map_err(Error::Fs)?;
     let (_, mut entries) = unseal(&back, &v.key)?;
     let same = entries == v.entries;
@@ -307,14 +318,33 @@ pub fn put(name: &str, value: &[u8]) -> Result<(), Error> {
     expire(&mut g);
     let v = g.as_mut().ok_or(Error::Closed)?;
     v.last = now_ms();
-    match v.entries.iter_mut().find(|(n, _)| n == name) {
-        Some(e) => {
-            wipe(&mut e.1);
-            e.1 = value.to_vec();
+    // P6-TUF-42: a put that cannot be saved (a full disk) leaves the vault as it was, in memory too.
+    let old = match v.entries.iter_mut().find(|(n, _)| n == name) {
+        Some(e) => Some(core::mem::replace(&mut e.1, value.to_vec())),
+        None => {
+            v.entries.push((name.into(), value.to_vec()));
+            None
         }
-        None => v.entries.push((name.into(), value.to_vec())),
+    };
+    if let Err(e) = save(v) {
+        match old {
+            Some(prev) => {
+                if let Some(x) = v.entries.iter_mut().find(|(n, _)| n == name) {
+                    wipe(&mut x.1);
+                    x.1 = prev;
+                }
+            }
+            None => {
+                if let Some(mut x) = v.entries.pop() {
+                    wipe(&mut x.1);
+                }
+            }
+        }
+        return Err(e);
     }
-    save(v)?;
+    if let Some(mut prev) = old {
+        wipe(&mut prev);
+    }
     crate::info!("seif: {} pus in seif", name);
     Ok(())
 }

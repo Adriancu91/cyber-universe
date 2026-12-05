@@ -344,6 +344,8 @@ fn run_tests() -> ! {
     test_magazin();
     #[cfg(feature = "test-servicii")]
     test_services();
+    #[cfg(feature = "test-stres")]
+    test_stress();
     #[cfg(feature = "test-drepturi")]
     test_app_rights();
     #[cfg(feature = "test-seif")]
@@ -3878,6 +3880,172 @@ fn test_services() {
     assert!(proc::wait(app) == 0, "test servicii: Setari nu iese cu 0");
     serial_println!("test: servicii din Setari > Pornire OK");
     serial_println!("test: servicii OK");
+}
+
+/// P6-TUF-42 (coada #40): stress for the new tools on the FAT32 test disk. Odd names (spaces, diacritics, 200
+/// characters, a dot first, a deep folder); an 8 MiB file written and read back in pieces; a settings file bigger than
+/// the apps' buffer (the kernel keeps every line, Setari refuses to save instead of cutting it); a full disk (the
+/// settings keep their old text, the vault refuses a new entry and stays whole, everything works again once freed).
+#[cfg(feature = "test-stres")]
+fn test_stress() {
+    use alloc::{format, string::String, vec::Vec};
+    use cyber_crypto::{sha2::Sha256, Digest};
+    let root = "/disk/stres";
+    let _ = fs::create(root, fs::Kind::Dir);
+    let put = |path: &str, data: &[u8]| -> Result<usize, fs::FsError> {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File)?;
+        fs::write(path, 0, data)
+    };
+
+    // 1. Names.
+    let long = format!("{}.txt", "n".repeat(200));
+    let names: [&str; 9] = ["nume cu spatii.txt", "diacritice-ăîșțâ ĂÎȘȚÂ.txt", &long, ".incepe-cu-punct", "MAJUSCULE.TXT",
+        "a.b.c.d.txt", "fara-extensie", "emoji-🙂.txt", "  spatii la capete  .txt"];
+    for n in names {
+        let path = format!("{}/{}", root, n);
+        assert!(put(&path, n.as_bytes()).is_ok_and(|w| w == n.len()), "test stres: nu pot scrie `{}`", n);
+        assert!(fs::read_all(&path).ok().as_deref() == Some(n.as_bytes()), "test stres: `{}` citit altfel", n);
+    }
+    let listed: Vec<String> = fs::list(root).expect("test stres: lista").into_iter().map(|(n, _)| n).collect();
+    for n in names {
+        assert!(listed.iter().any(|l| l == n), "test stres: `{}` lipseste din lista: {:?}", n, listed);
+    }
+    // Two names that differ only in case are the same file on FAT32: the second create says it exists.
+    assert!(fs::create(&format!("{}/majuscule.txt", root), fs::Kind::File).is_err(), "test stres: majuscule.txt ar fi un al doilea fisier");
+    let mut deep = String::from(root);
+    for i in 0..12 {
+        deep.push_str(&format!("/nivel {}", i));
+        fs::create(&deep, fs::Kind::Dir).expect("test stres: dosar adanc");
+    }
+    let deep_file = format!("{}/adanc.txt", deep);
+    put(&deep_file, b"jos de tot").expect("test stres: fisier adanc");
+    assert!(fs::read_all(&deep_file).ok().as_deref() == Some(&b"jos de tot"[..]), "test stres: fisierul adanc");
+    fs::rename(&format!("{}/{}", root, long), &format!("{}/redenumit lung ș.txt", root)).expect("test stres: redenumire");
+    assert!(fs::read_all(&format!("{}/redenumit lung ș.txt", root)).is_ok_and(|d| d == long.as_bytes()), "test stres: dupa redenumire");
+    serial_println!("test: stres nume ciudate OK ({} nume, 12 dosare adanci, redenumire)", names.len());
+
+    // 2. A big file in pieces.
+    let big = format!("{}/mare.bin", root);
+    let _ = fs::remove(&big);
+    fs::create(&big, fs::Kind::File).expect("test stres: mare");
+    let piece: Vec<u8> = (0..64 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    let mut h = Sha256::new();
+    for i in 0..128u64 {
+        let mut p = piece.clone();
+        p[0] = i as u8;
+        assert!(fs::write(&big, i * p.len() as u64, &p).is_ok_and(|n| n == p.len()), "test stres: scriere mare la {}", i);
+        h.update(&p);
+    }
+    let want = h.finish();
+    let mut h = Sha256::new();
+    let mut buf = alloc::vec![0u8; 100_000];
+    let mut at = 0u64;
+    loop {
+        let n = fs::read(&big, at, &mut buf).expect("test stres: citire mare");
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        at += n as u64;
+    }
+    assert!(at == 8 << 20 && h.finish() == want, "test stres: fisierul de 8 MiB citit altfel ({} octeti)", at);
+    fs::remove(&big).expect("test stres: stergere mare");
+    serial_println!("test: stres fisier de 8 MiB OK");
+
+    // 3. A settings file bigger than the apps' 2 KiB buffer.
+    let file = "/disk/config/settings.toml";
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let mut text = String::from("tastatura = \"ro\"\n");
+    for i in 0..60 {
+        text.push_str(&format!("# rand de umplutura {:02} pentru testul de stres al setarilor ..........\n", i));
+    }
+    text.push_str("nume = \"Ultimul Rand\"\n");
+    assert!(text.len() > 3000);
+    put(file, text.as_bytes()).expect("test stres: setari mari");
+    servicii::set("hub", false).expect("test stres: servicii pe setari mari");
+    let after = String::from_utf8_lossy(&fs::read_all(file).unwrap_or_default()).into_owned();
+    assert!(after.contains("Ultimul Rand") && after.contains("umplutura 59") && after.contains("pornire_hub = \"oprit\""), "test stres: nucleul a pierdut randuri");
+    // Setari (2 KiB buffer) must refuse to save rather than cut the file.
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test stres: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(400);
+    };
+    let app = proc::spawn_path("/bin/settings", &["settings"]).expect("test: settings");
+    wait_for("Setari nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 720 - 150 + 60, sy + 440 - 46 + 15); // Salveaza
+    sched::sleep_ms(500);
+    let now = String::from_utf8_lossy(&fs::read_all(file).unwrap_or_default()).into_owned();
+    assert!(now == after, "test stres: Setari a taiat fisierul de setari ({} -> {} octeti)", after.len(), now.len());
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test stres: Setari nu iese cu 0");
+    serial_println!("test: stres setari mari OK (nucleul pastreaza tot, Setari refuza sa taie)");
+
+    // 4. A full disk.
+    put(file, b"tastatura = \"ro\"\n").expect("test stres: setari mici");
+    let _ = fs::remove("/disk/seif.cus");
+    seif::create("/disk/seif.cus", b"parola-de-test", cyber_crypto::argon2::Params { m: 64, t: 1, p: 1 }).expect("test stres: seif");
+    seif::put("a", b"1").expect("test stres: seif a");
+    let filler = format!("{}/umplutura.bin", root);
+    let _ = fs::remove(&filler);
+    fs::create(&filler, fs::Kind::File).expect("test stres: umplutura");
+    let block = alloc::vec![0x5Au8; 1 << 20];
+    let mut at = 0u64;
+    loop {
+        match fs::write(&filler, at, &block) {
+            Ok(n) if n == block.len() => at += n as u64,
+            Ok(n) => {
+                at += n as u64;
+                break;
+            }
+            Err(_) => break,
+        }
+    }
+    // The last clusters too (a smaller write may still fit; a cluster is at least 512 bytes).
+    for size in [65536usize, 4096, 512] {
+        while fs::write(&filler, at, &block[..size]).is_ok_and(|n| n == size) {
+            at += size as u64;
+        }
+    }
+    serial_println!("test: stres disc plin dupa {} MiB", at >> 20);
+    let before = fs::read_all(file).expect("test stres: setari");
+    let r = servicii::set("consola", false);
+    assert!(r.is_err(), "test stres: pe disc plin servicii a zis {:?}", r);
+    assert!(fs::read_all(file).ok().as_deref() == Some(&before[..]), "test stres: disc plin: setarile s-au stricat");
+    assert!(fs::create(&format!("{}/inca-unul.txt", root), fs::Kind::File).is_err() || fs::write(&format!("{}/inca-unul.txt", root), 0, &block[..65536]).map_or(true, |n| n < 65536), "test stres: discul nu e plin");
+    let _ = fs::remove(&format!("{}/inca-unul.txt", root));
+    let secret = alloc::vec![7u8; 200 * 1024];
+    let v = seif::put("mare", &secret);
+    assert!(v.is_err(), "test stres: seiful a primit o intrare pe disc plin");
+    assert!(seif::names().ok() == Some(alloc::vec![String::from("a")]), "test stres: seiful a pastrat in memorie intrarea nesalvata");
+    assert!(fs::kind("/disk/seif.cus.nou").is_err(), "test stres: a ramas seif.cus.nou");
+    seif::close();
+    assert!(seif::open(b"parola-de-test") == Ok(1), "test stres: seiful nu se mai deschide dupa discul plin");
+    serial_println!("test: stres disc plin: setarile raman intregi, servicii refuza ({}), seiful ramane intreg", r.unwrap_err());
+    fs::remove(&filler).expect("test stres: stergere umplutura");
+    seif::put("mare", &secret).expect("test stres: seiful dupa eliberare");
+    seif::close();
+    fs::remove("/disk/seif.cus").expect("test stres: stergere seif");
+    servicii::set("consola", false).expect("test stres: dupa eliberare");
+    assert!(!servicii::enabled("consola"), "test stres: dupa eliberare consola nu e oprita");
+    for n in names.iter().filter(|n| **n != long.as_str()) {
+        fs::remove(&format!("{}/{}", root, n)).expect("test stres: curatenie");
+    }
+    serial_println!("test: stres OK");
 }
 
 #[cfg(feature = "test-drepturi")]
