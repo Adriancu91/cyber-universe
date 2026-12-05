@@ -95,6 +95,14 @@ Ce lipsește:
   coborâre tăcută; `minim` respectat; CI scrie manifestul și semnează când are secretul. Până există cheia reală,
   OS-ul fără cheie verifică doar sumele (cu avertisment).
 
+- Pasul 2 făcut: `actualizeaza --automat`, rulat de un fir de sistem la 5 minute după pornire și apoi o dată pe zi
+  (după o eroare: 1 h, dublat până la 24 h). Nu rulează niciodată cât placa e ocupată (`update_refused`: regulile lui
+  `swap_refused` plus o `lucrare` în curs). Instalează singur doar o reparație **semnată** cu `fel = "securitate"`; restul e
+  doar anunțat în `<stick>/actualizare-disponibila.txt`. Fără cheie, nimic singur. Nu repornește singur.
+  - Abateri de la plan: politica stă în setările obișnuite (`config/settings.toml`: `actualizari_securitate =
+    "automat"|"intreaba"`, `actualizari_mari = "intreaba"|"oprit"`), nu într-un fișier separat. Descărcarea dinainte în
+    `boot/nou/` a versiunilor mari nu e făcută: se descarcă la clic (cum e acum).
+  - Rămân: panoul din Setări, anunțul pe desktop și fereastra „Instalează acum / Mai târziu / Sari peste”.
 - **De pus în `.github/workflows/ci.yml` de centru sau de sesiunea OS** (tokenul laboratorului nu are dreptul `workflow`):
   pasul „Fișierele pentru Release (P6-07)” primește mediul de mai jos; fără el `release-files.sh` lucrează ca înainte
   (fără manifest și fără semnătură).

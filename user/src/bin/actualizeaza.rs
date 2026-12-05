@@ -21,6 +21,12 @@
 //! the centre gives it) only the sums are checked, with a warning. A release older than the stick's (the versiune of
 //! its ACTUALIZARE.toml) is refused unless asked for by name (`--versiune`); one whose `minim` is above the stick's
 //! version too. The manifest is copied to the stick with the other files.
+//! P6-TUF-25 step 2: `--automat` is the background check the kernel runs (never while the board is busy: the kernel
+//! checks that). It installs by itself only a release that is signed with the project's key and whose manifest says
+//! `fel = "securitate"`, when the policy allows it (`actualizari_securitate = automat`, the default, in the settings);
+//! any other new release is only announced in `<stick>/actualizare-disponibila.txt` (versiune, fel, note) for Adrian
+//! to install with a click (`actualizari_mari = oprit` = not even announced). Without the key nothing is installed
+//! by itself.
 //! Exit code 0 = updated or already up to date, 1 = nothing changed because of an error.
 #![no_std]
 #![no_main]
@@ -58,6 +64,23 @@ const FILES: [(&str, &str); 7] = [
 ];
 /// Files a release may lack.
 const OPTIONAL: [&str; 1] = ["ACTUALIZARE.toml"];
+
+/// P6-TUF-25 step 2: what `--automat` may do by itself (from the settings; Adrian's decision of 5 Dec 11:49).
+#[derive(Clone, Copy)]
+struct Policy {
+    security_by_itself: bool,
+    announce_others: bool,
+}
+
+fn policy() -> Policy {
+    let mut buf = [0u8; 4096];
+    let text = cyber_user::settings::read(&mut buf);
+    let get = |k: &str| cyber_user::settings::value(text, k).unwrap_or("");
+    Policy { security_by_itself: get("actualizari_securitate") != "intreaba", announce_others: get("actualizari_mari") != "oprit" }
+}
+
+/// Where a release waiting for Adrian's click is announced (read by the desktop and by Setari).
+const ANNOUNCED: &str = "actualizare-disponibila.txt";
 
 /// P6-TUF-25: what `ACTUALIZARE.toml` says about a release.
 struct Manifest {
@@ -265,7 +288,7 @@ fn main() -> i64 {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--forteaza" => {}
+            "--forteaza" | "--automat" => {}
             "--versiune" => {
                 let tag = args.get(i + 1).cloned().unwrap_or_default();
                 if !valid_tag(&tag) {
@@ -283,7 +306,12 @@ fn main() -> i64 {
         i += 1;
     }
     let c = config();
-    match run(&c, force, wanted.as_deref()) {
+    let auto = args.iter().any(|a| a == "--automat").then(policy);
+    if auto.is_some() && (force || wanted.is_some()) {
+        println!("actualizeaza: --automat nu merge cu --forteaza sau --versiune");
+        return 1;
+    }
+    match run(&c, force, wanted.as_deref(), auto) {
         Ok(()) => 0,
         Err(e) => {
             cleanup(&c);
@@ -303,7 +331,7 @@ fn valid_tag(tag: &str) -> bool {
     tag.strip_prefix("os-").is_some_and(|n| !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
+fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> Result<(), String> {
     if !exists(&path_of(c, "cyber.rw")) {
         return Err(format!(
             "stick-ul ({}) nu e marcat pentru scriere: pune pe el, in radacina, un fisier gol numit cyber.rw",
@@ -356,7 +384,12 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
     };
     // P6-TUF-25: the signature over SHA256SUMS (it lists every file, the manifest too).
     let has = |name: &str| assets.iter().any(|a| a.get("name").and_then(Value::as_str) == Some(name));
-    match public_key(&c.key) {
+    let key = public_key(&c.key);
+    if auto.is_some() && key.is_none() {
+        println!("actualizeaza: automat: OS-ul nu are cheia de semnare ({}): nu instalez si nu anunt nimic singur", c.key);
+        return Ok(());
+    }
+    match key {
         Some(Ok(key)) => {
             if !has("SHA256SUMS.sig") {
                 return Err(format!("versiunea {} nu e semnata: OS-ul ia doar versiuni semnate de proiect", tag));
@@ -372,6 +405,7 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
     }
     let tag_number: Option<u32> = tag.strip_prefix("os-").and_then(|n| n.parse().ok());
     let on_stick = read_file(&path_of(c, "ACTUALIZARE.toml"), 4096).and_then(|t| manifest(&String::from_utf8_lossy(&t)));
+    let mut release_manifest: Option<Manifest> = None;
     if has("ACTUALIZARE.toml") {
         let data = download("ACTUALIZARE.toml")?;
         if Sha256::digest(&data) != sum_of("ACTUALIZARE.toml")? {
@@ -393,6 +427,7 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
                 return Err(format!("de la versiunea de pe stick ({}) nu se poate sari direct la {} (cere cel putin {})", cur.version, tag, m.minimum));
             }
         }
+        release_manifest = Some(m);
     }
     let version = download("VERSIUNE")?;
     if Sha256::digest(&version) != sum_of("VERSIUNE")? {
@@ -403,7 +438,33 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
     println!("actualizeaza: {}: {} ({})", if wanted.is_some() { "versiunea ceruta" } else { "ultima versiune" }, tag, commit(&version));
     if !force && current.as_deref() == Some(&version[..]) {
         println!("actualizeaza: stick-ul are deja aceasta versiune, nimic de facut");
+        let _ = cyber_user::remove(&path_of(c, ANNOUNCED));
         return Ok(());
+    }
+    // P6-TUF-25 step 2: by itself only a security fix (signed: the key was checked above); the rest waits for a click.
+    if let Some(p) = auto {
+        let kind = release_manifest.as_ref().map_or("necunoscut (fara ACTUALIZARE.toml)", |m| m.kind.as_str());
+        if !(kind == "securitate" && p.security_by_itself) {
+            if !p.announce_others {
+                println!("actualizeaza: automat: {} ({}) nu se anunta (actualizari_mari = oprit)", tag, kind);
+                return Ok(());
+            }
+            let notes = release_manifest.as_ref().map_or("", |m| m.notes.as_str());
+            let text = format!("{}\n{}\n{}\n", tag, kind, notes);
+            let file = path_of(c, ANNOUNCED);
+            let _ = cyber_user::remove(&file);
+            if cyber_user::create(&file, false) < 0 {
+                return Err(format!("nu pot scrie {}", file));
+            }
+            let fd = cyber_user::open(&file);
+            if fd < 0 || cyber_user::write(fd as u64, text.as_bytes()) != text.len() as i64 {
+                return Err(format!("nu pot scrie {}", file));
+            }
+            let _ = cyber_user::close(fd);
+            println!("actualizeaza: automat: {} ({}) asteapta acordul lui Adrian: anuntata in {}", tag, kind, ANNOUNCED);
+            return Ok(());
+        }
+        println!("actualizeaza: automat: {} e o reparatie de securitate semnata: o instalez singur", tag);
     }
 
     let files = files_of(&has);
@@ -457,6 +518,7 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
     if cyber_user::sync(&c.dir) < 0 {
         println!("actualizeaza: atentie: stick-ul nu a confirmat golirea memoriei; asteapta 10 secunde inainte sa-l scoti");
     }
+    let _ = cyber_user::remove(&path_of(c, ANNOUNCED));
     println!("actualizeaza: gata - stick-ul are acum {}. Reporneste calculatorul (prima pornire e o incercare: daca nu merge, revine singur la versiunea veche).", tag);
     Ok(())
 }

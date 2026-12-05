@@ -11,6 +11,7 @@ P6-TUF-25 (signed releases): every release has ACTUALIZARE.toml and SHA256SUMS.s
 SHA256SUMS made with a TEST key derived from a fixed text (not a secret: it only exists for this scenario).
 "tok-nesemnat" gets os-42 without SHA256SUMS.sig, "tok-strain" one signed with another key, "tok-vechi" has os-40 as
 the latest release (a downgrade), "tok-sarit" has os-43 whose manifest asks for at least version 43 on the stick.
+Step 2 (`actualizeaza --automat`): "tok-mare" has os-44, a big release (fel mare), "tok-securitate" os-45, a fix.
 `update-test-server.py --files DIR` only writes the release files to DIR (used by tools/after-update.sh).
 `update-test-server.py --cheie` prints the test public key (hex of 04||x||y; tools/build.sh puts it in the initrd).
 Inspiration (ideas only): signed package indexes of Linux distributions (one signature over the list of sums)."""
@@ -21,9 +22,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 D = sys.path[0] + "/../tls/tests/data"
 REPO = "Adriancu91/cyber-universe"
 TAG = "os-42"
-TOKENS = {"tok-bun", "tok-stricat", "tok-nesemnat", "tok-strain", "tok-vechi", "tok-sarit"}
+TOKENS = {"tok-bun", "tok-stricat", "tok-nesemnat", "tok-strain", "tok-vechi", "tok-sarit", "tok-mare", "tok-securitate"}
 # The release each token sees as the latest.
-LATEST = {"tok-vechi": 40, "tok-sarit": 43}
+LATEST = {"tok-vechi": 40, "tok-sarit": 43, "tok-mare": 44, "tok-securitate": 45}
 
 
 def test_key(seed):
@@ -55,7 +56,7 @@ def release_files(version=42, key=KEY):
         "limine.conf": b"timeout: 0\n\n/Cyber Universe OS (actualizat)\n    protocol: limine\n    kernel_path: boot():/boot/kernel\n",
         "limine-uefi-cd.bin": data("cd", 300_000),
         "cyber-universe-usb.img": b"nu se descarca",
-        "ACTUALIZARE.toml": (f'versiune = {version}\nfel = "securitate"\nminim = {43 if version == 43 else 0}\n'
+        "ACTUALIZARE.toml": (f'versiune = {version}\nfel = "{"mare" if version == 44 else "securitate"}"\nminim = {43 if version == 43 else 0}\n'
                              'note = "proba de actualizare semnata"\n').encode(),
         "VERSIUNE": f"commit test-actualizare-{version}\ndata 2026-10-22T00:00:00Z\n".encode(),
     }

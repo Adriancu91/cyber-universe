@@ -182,6 +182,7 @@ extern "C" fn kernel_main() -> ! {
             power::reboot(None); // the session came from the list: back to Windows, as at the list's end
         }
         revenire::system_ready();
+        revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
         pornire::system_ready();
         net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
         shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
@@ -3438,6 +3439,42 @@ fn test_update() {
     assert!(run_with(Some(b"tok-vechi"), &["--versiune", "os-40"], "intoarcere ceruta") == 0, "test: --versiune os-40 a esuat");
     assert!(fs::read_all("/disk/ACTUALIZARE.toml").is_ok_and(|m| m.starts_with(b"versiune = 40\n")), "test: os-40 nu e pe stick");
     assert!(run(Some(b"tok-bun"), "inapoi la os-42") == 0, "test: inapoi la os-42 a esuat");
+    // P6-TUF-25 step 2: the background check (`actualizeaza --automat`): never while busy, nothing without the key,
+    // a big release only announced, a security fix installed by itself unless the policy says `intreaba`.
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier");
+        fs::write(p, 0, data).expect("test: fisier");
+    };
+    let version_is = |v: &[u8]| fs::read_all("/disk/VERSIUNE").is_ok_and(|x| x.starts_with(v));
+    assert!(revenire::check_once("/disk").is_none(), "test: cu versiunea os-42 in incercare nu trebuia sa verifice");
+    fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
+    let _ = fs::create("/disk/auto", fs::Kind::Dir);
+    put("/disk/auto/teste.txt", b"stare\n");
+    assert!(revenire::check_once("/disk").is_none(), "test: cu auto/teste.txt nu trebuia sa verifice");
+    fs::remove("/disk/auto/teste.txt").expect("test: teste.txt");
+    put("/etc/update-test.token", b"tok-securitate");
+    let no_key = b"host = test.cyber.local\nport = 18445\naddress = 10.0.2.2\ntoken = /etc/update-test.token\ndir = /disk\ncheie = /etc/nu-exista.pub\n";
+    put("/etc/update.conf", no_key);
+    assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: fara cheie nu trebuia nimic");
+    put("/etc/update.conf", conf);
+    put("/etc/update-test.token", b"tok-mare");
+    assert!(revenire::check_once("/disk") == Some(0), "test: verificarea os-44 a esuat");
+    assert!(version_is(b"commit test-actualizare-42"), "test: versiunea mare s-a instalat singura");
+    assert!(fs::read_all("/disk/actualizare-disponibila.txt").is_ok_and(|a| a.starts_with(b"os-44\nmare\n")), "test: os-44 nu e anuntata");
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    put("/disk/config/settings.toml", b"actualizari_securitate = \"intreaba\"\n");
+    put("/etc/update-test.token", b"tok-securitate");
+    assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: cu `intreaba` s-a instalat");
+    assert!(fs::read_all("/disk/actualizare-disponibila.txt").is_ok_and(|a| a.starts_with(b"os-45\nsecuritate\n")), "test: os-45 nu e anuntata");
+    fs::remove("/disk/config/settings.toml").expect("test: setarile");
+    assert!(revenire::check_once("/disk") == Some(0), "test: reparatia os-45 a esuat");
+    assert!(version_is(b"commit test-actualizare-45"), "test: reparatia de securitate nu s-a instalat singura");
+    assert!(fs::kind("/disk/actualizare-disponibila.txt").is_err(), "test: anuntul a ramas dupa instalare");
+    assert!(fs::read_all("/disk/boot/incercare.txt").is_ok_and(|m| m.starts_with(b"de-incercat\nos-45")), "test: os-45 nu e in incercare");
+    info!("test: actualizare in fundal: ocupat = nimic, fara cheie = nimic, mare = anuntata, securitate = instalata singura");
+    fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "inapoi la os-42 cerut") == 0, "test: --versiune os-42 a esuat");
     info!("test: actualizarea OK (fara token refuzat, suma gresita fara schimbari, copie veche refacuta, la zi a doua oara, --versiune)");
 }
 
