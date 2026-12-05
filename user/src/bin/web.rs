@@ -22,7 +22,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use cyber_user::gfx::{Canvas, Event, Window};
-use cyber_user::net::{TcpStream, parse_ip, resolve};
+
 use cyber_user::{error_text, println};
 
 cyber_user::entry!(main);
@@ -32,6 +32,8 @@ cyber_user::heap!(8 * 1024 * 1024);
 mod http_client;
 #[path = "../html.rs"]
 mod html;
+#[path = "../web_get.rs"]
+mod web_get;
 #[path = "../png.rs"]
 mod png;
 
@@ -216,7 +218,7 @@ fn open_with(url: &str, method: &str, body: &[u8], page: usize, opts: &Options) 
     let (mut method, mut send) = (method.to_string(), body.to_vec());
     let body = loop {
         println!("web: deschid {}", url);
-        let resp = match get(&url, &method, &send, opts.address.as_deref(), "text/html, text/plain") {
+        let resp = match web_get::get(&url, &method, &send, opts.address.as_deref(), "text/html, text/plain", MAX_BODY) {
             Ok(r) => r,
             Err(e) => {
                 println!("web: {}", e);
@@ -307,61 +309,6 @@ fn show(title: &str, lines: &[String], links: &[String], page: usize, per_page: 
 fn looks_like_html(text: &str) -> bool {
     let head: String = text.chars().take(1024).collect::<String>().to_ascii_lowercase();
     ["<!doctype html", "<html", "<head", "<body", "<p>", "<h1", "<div", "<title"].iter().any(|t| head.contains(t))
-}
-
-/// GET (or POST with a form body) over HTTPS (http_client) or plain HTTP (HTTP/1.0, read until the server closes).
-fn get(url: &str, method: &str, body: &[u8], address: Option<&str>, accept: &str) -> Result<http_client::Response, String> {
-    let form_head = if method == "POST" { "Content-Type: application/x-www-form-urlencoded\r\n" } else { "" };
-    if url.starts_with("https://") {
-        let (host, port, path) = http_client::split_url(url).ok_or("adresa de neinteles")?;
-        let head = format!("Accept: {}\r\n{}", accept, form_head);
-        return http_client::request("web", address, &host, port, method, &path, &head, body, MAX_BODY);
-    }
-    let rest = url.strip_prefix("http://").ok_or("doar adrese https:// si http://")?;
-    let (authority, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], &rest[i..]),
-        None => (rest, "/"),
-    };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| "port invalid")?),
-        None => (authority, 80),
-    };
-    let ip = match address {
-        Some(a) => parse_ip(a).ok_or("adresa IP invalida")?,
-        None => resolve(host).map_err(|e| format!("{}: {}", host, error_text(e)))?,
-    };
-    let mut conn = TcpStream::connect(ip, port, 5000).map_err(|e| format!("{}:{}: {}", host, port, error_text(e)))?;
-    let length = if method == "POST" { format!("Content-Length: {}\r\n", body.len()) } else { String::new() };
-    let req = format!(
-        "{} {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: CyberUniverse-web\r\nAccept: {}\r\n{}{}Connection: close\r\n\r\n",
-        method, path, host, accept, form_head, length
-    );
-    conn.write_all(req.as_bytes()).map_err(|e| format!("trimitere: {}", error_text(e)))?;
-    if !body.is_empty() {
-        conn.write_all(body).map_err(|e| format!("trimitere: {}", error_text(e)))?;
-    }
-    let mut raw = Vec::new();
-    let mut buf = [0u8; 4096];
-    loop {
-        match conn.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => raw.extend_from_slice(&buf[..n]),
-            Err(e) => return Err(format!("primire: {}", error_text(e))),
-        }
-        if raw.len() > MAX_BODY + 64 * 1024 {
-            return Err(format!("raspuns prea mare (peste {} KiB)", MAX_BODY >> 10));
-        }
-    }
-    let end = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("raspuns HTTP de neinteles")?;
-    let head = String::from_utf8_lossy(&raw[..end]).into_owned();
-    let mut lines = head.split("\r\n");
-    let status = lines.next().and_then(|l| l.split(' ').nth(1)).and_then(|s| s.parse().ok()).ok_or("raspuns HTTP fara cod")?;
-    let location = lines.find_map(|l| {
-        let (k, v) = l.split_once(':')?;
-        k.trim().eq_ignore_ascii_case("location").then(|| v.trim().to_string())
-    });
-    raw.drain(..end + 4);
-    Ok(http_client::Response { status, location, etag: None, body: raw })
 }
 
 fn write_file(path: &str, data: &[u8]) -> bool {
@@ -494,7 +441,7 @@ fn show_image(n: usize, opts: &Options) -> i64 {
     println!("web: imaginea {}: {}", n, url);
     let mut redirects = 0;
     let data = loop {
-        let resp = match get(&url, "GET", &[], opts.address.as_deref(), "image/png, image/*") {
+        let resp = match web_get::get(&url, "GET", &[], opts.address.as_deref(), "image/png, image/*", MAX_BODY) {
             Ok(r) => r,
             Err(e) => {
                 println!("web: {}", e);

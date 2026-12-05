@@ -57,7 +57,7 @@ const CATALOG: [(&str, &str, &str); 45] = [
     ("jurnale", "Jurnale", "log erori rapoarte caderi evenimente"),
     ("despre", "Despre sistem", "hardware versiune procesor memorie calculator informatii revenire"),
     ("network", "Retea", "internet ip wifi dhcp conexiune"),
-    ("web", "Navigator web", "internet pagini browser site"),
+    ("navigator", "Navigator web", "internet pagini browser site web https legaturi semne favorite descarcari formular cautare"),
     ("fetch", "Descarca", "http descarcare internet fisier"),
     ("agent", "Agentul", "ia asistent automat comenzi ajutor"),
     ("claude-app", "Claude (fereastra)", "ia asistent chat intrebari"),
@@ -78,7 +78,8 @@ const CATALOG: [(&str, &str, &str); 45] = [
 ];
 
 /// Programs that are not for the launcher.
-const HIDDEN: [&str; 4] = ["desktop", "lansator", "gh-ia", "gh-trimite"];
+// `web` stays a terminal command; the launcher opens the windowed navigator (P6-TUF-51).
+const HIDDEN: [&str; 5] = ["desktop", "lansator", "gh-ia", "gh-trimite", "web"];
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 

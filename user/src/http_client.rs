@@ -17,6 +17,11 @@ pub struct Response {
     /// The `ETag` header (P6-109: conditional requests of the live channel).
     #[allow(dead_code)] // used by /bin/gh-ia only
     pub etag: Option<String>,
+    /// P6-TUF-51: `Content-Type` and `Content-Disposition` (the window browser: a page, a picture or a download).
+    #[allow(dead_code)]
+    pub content_type: Option<String>,
+    #[allow(dead_code)]
+    pub disposition: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -108,6 +113,7 @@ pub fn request(
     let status = lines.next().and_then(|l| l.split(' ').nth(1)).and_then(|s| s.parse().ok()).ok_or("raspuns HTTP fara cod")?;
     let mut location = None;
     let mut etag = None;
+    let (mut content_type, mut disposition) = (None, None);
     let mut chunked = false;
     for l in lines {
         let Some((name, value)) = l.split_once(':') else { continue };
@@ -116,6 +122,10 @@ pub fn request(
             location = Some(value.trim().to_string());
         } else if name == "etag" {
             etag = Some(value.trim().to_string());
+        } else if name == "content-type" {
+            content_type = Some(value.trim().to_string());
+        } else if name == "content-disposition" {
+            disposition = Some(value.trim().to_string());
         } else if name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked") {
             chunked = true;
         }
@@ -128,7 +138,7 @@ pub fn request(
         raw.truncate(e - end - 4);
     }
     let body = if chunked { dechunk(&raw).ok_or("corp chunked stricat")? } else { raw };
-    Ok(Response { status, location, etag, body })
+    Ok(Response { status, location, etag, content_type, disposition, body })
 }
 
 /// "https://host[:port]/path" -> (host, port, path).

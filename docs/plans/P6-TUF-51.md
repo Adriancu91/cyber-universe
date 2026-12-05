@@ -60,3 +60,22 @@ certificat greșit); captura ferestrei după fiecare pas; scenariile `web` vechi
 ## Surse
 Ideile din navigatoarele text și grafice simple; specificația publică WHATWG HTML (doar ca referință de nume, ca la
 `html.rs`), RFC 9110/9112 (HTTP), RFC 6266 (Content-Disposition). Fără cod din alte navigatoare.
+
+## Răspunsurile centrului (aplicate)
+1. Descărcările: `/usb/descarcari/`, pe disc (`/disk/descarcari/`) dacă stickul nu se poate scrie; nu pornesc singure;
+   fiecare e notată în `.de-pe-internet.txt` (nume, adresă, ora).
+2. „Acasă” = pagină locală cu semnele de carte (`semne.txt` în `/usb/config` sau `/disk/config`).
+3. Cookie-uri doar în memorie — în v1 nu se folosesc deloc (nici în memorie); vin cu prima nevoie reală.
+4. În lansator „Navigator web” deschide `navigator`; `web` rămâne comandă de terminal (ascunsă din lansator).
+
+## Ce s-a făcut (v1)
+- `user/src/bin/navigator.rs`: fereastră 960×660, bară cu < > Reîncarcă Acasă Semn și adresă; titluri mari,
+  legături subliniate, imagini PNG/JPEG/BMP (cel mult 40 pe pagină, 4 MiB fiecare) încărcate pe rând după text;
+  Tab prin legături, câmpuri și butoane; formulare GET/POST; istoric înainte/înapoi; pagină de eroare fără
+  „continuă oricum”; descărcări de cel mult 16 MiB, cu nume unic (`fisier-2.zip`).
+- `user/src/web_get.rs`: cererea HTTP/HTTPS comună cu `web`; `html.rs`: modul „marcat” (titluri, legături, imagini).
+- Test `navigator` (pagină, imagine, legătură, înapoi, două descărcări, formular, semn, Acasă, adresă greșită).
+
+## Limite v1 (cunoscute)
+Descărcarea se ține întreagă în memorie (≤16 MiB), fără bară de progres; fără cookie-uri; fără rotița mouse-ului;
+fără JavaScript și CSS (doar structura paginii).
