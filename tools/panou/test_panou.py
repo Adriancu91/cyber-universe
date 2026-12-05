@@ -127,7 +127,7 @@ class PanelState(unittest.TestCase):
     def test_snapshot_fresh_and_redacted(self):
         snap = self.panel().snapshot(now=at("2026-12-05 09:12:00"))
         s = snap["surse"]
-        self.assertEqual(set(s), {"agent", "placa", "record", "puls", "telefon", "kronos", "kronos_coada", "rezultate"})
+        self.assertEqual(set(s), {"agent", "placa", "record", "puls", "telefon", "kronos", "kronos_coada", "rezultate", "viteze"})
         # 13:35: the official record comes from placa/record.json, not from the centre's lines.
         r = s["record"]["date"]
         self.assertEqual((r["simboluri_s"], r["procent"], r["versiune"]), ("43 720", "111,8", "os-595"))
@@ -791,6 +791,55 @@ class AppPictures(unittest.TestCase):
             self.assertIsNone(again.get("ceas"))
         finally:
             shutil.rmtree(d)
+
+
+class SpeedHistory(unittest.TestCase):
+    """P6-TUF-79 (queue #78): the speed chart's data."""
+
+    def test_parse_speeds(self):
+        text = open(os.path.join(DATA, "main/rezultate/2026-12-05-workstation-os601-d3h/REZULTAT.md"), encoding="utf-8").read()
+        self.assertEqual(panou.parse_speeds(text), [(43959, "-pmax2")])  # the table without a step column is left out
+        rows = panou.parse_speeds("| Rând | Pas placă | simb/s |\n|---|---|---|\n| **a** | 1 | **41\u202f234** |\n| b | 2 | n/a |\n")
+        self.assertEqual(rows, [(41234, "a")])
+        self.assertEqual(panou.parse_speeds("nimic aici"), [])
+
+    def test_points_and_cache(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            path = os.path.join(tmp, "viteze.json")
+            clock = [at("2026-12-05 18:00:00")]
+            sp = panou.Speeds(path, clock=lambda: clock[0])
+            self.assertTrue(sp.due())
+            self.assertTrue(sp.refresh(panou.Hub(DATA)))
+            pts = sp.points()
+            self.assertEqual([(p["data"], p["simboluri_s"]) for p in pts],
+                             [("2026-12-04", 42948), ("2026-12-05", 43720), ("2026-12-05", 43959)])
+            self.assertEqual(pts[1]["rand"], "-pmax")
+            self.assertFalse(sp.due())  # read again only after SPEEDS_S
+            clock[0] += panou.SPEEDS_S
+            self.assertTrue(sp.due())
+            # A restart reads the file; the old folders are not asked for again.
+            asked = []
+
+            class Counting(panou.Hub):
+                def get(self, path, ref="main", repo=panou.HUB):
+                    asked.append(path)
+                    return super().get(path, ref, repo)
+            again = panou.Speeds(path, clock=lambda: clock[0] + 10 * 86400)
+            self.assertEqual(again.points(), pts)
+            self.assertFalse(again.refresh(Counting(DATA)))
+            self.assertEqual(asked, ["rezultate"])
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_panel_source(self):
+        panel = panou.Panel(panou.Hub(DATA))
+        panel.poll()
+        snap = panel.snapshot()
+        v = snap["surse"]["viteze"]["date"]
+        self.assertEqual(len(v["puncte"]), 3)
+        rec = snap["surse"]["record"]["date"]
+        self.assertEqual((rec["simboluri_s_nr"], rec["reper_windows"]), (43720, 39115))
 
 
 if __name__ == "__main__":

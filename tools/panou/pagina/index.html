@@ -86,6 +86,19 @@
 
   .cifra { font-size:24px; font-weight:700; color:var(--text); }
   .cifra small { font-size:13px; color:var(--gri); font-weight:400; }
+  /* P6-TUF-79: the speed chart (one axis: symbols/s; the record and Windows as reference lines). */
+  section.lat { grid-column:1 / -1; }
+  .grafic { width:100%; height:auto; display:block; margin-top:6px; }
+  .grafic text { fill:var(--gri); font-size:11px; font-family:inherit; }
+  .grafic .axa { stroke:var(--linie); stroke-width:1; }
+  .grafic .reper { stroke:var(--gri); stroke-width:1; stroke-dasharray:4 4; }
+  .grafic .record { stroke:var(--auriu); stroke-width:1; stroke-dasharray:6 4; }
+  .grafic .treapta { stroke:var(--auriu); stroke-width:2; fill:none; }
+  .grafic circle { fill:var(--cyan); stroke:var(--card); stroke-width:2; }
+  .grafic circle:hover { r:7; }
+  .legenda { display:flex; gap:16px; flex-wrap:wrap; font-size:12.5px; color:var(--gri); margin-top:4px; }
+  .legenda i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:6px; }
+  #vitezaInfo { min-height:18px; font-size:12.5px; color:var(--text); margin-top:4px; }
   .mini { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; }
 
   .cat { margin-bottom:14px; }
@@ -373,6 +386,97 @@ function officialRecord(S) {
   if (S.record && S.record.date) return S.record.date;
   return S.placa && S.placa.date && S.placa.date.record;
 }
+/* P6-TUF-79 (queue #78): the speed records over time, from every rezultate/<date>-…/REZULTAT.md (the best symbols/s of
+   the step in each) and placa/record.json (the official record and the Windows reference, as dashed lines). */
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = String(text);
+  return e;
+}
+function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+function speedCard(S) {
+  const src = S.viteze, rec = S.record && S.record.date;
+  const c = card("Viteza pasului în timp (simboluri/s)", src);
+  c.classList.add("lat");
+  const pts = (src && src.date && src.date.puncte) || [];
+  if (!pts.length) { c.append(el("div", "gol", "nicio viteză găsită încă în rezultate/")); return c; }
+  const W = 900, H = 300, L = 62, R = 120, T = 14, B = 34;
+  const win = rec && rec.reper_windows, official = rec && rec.simboluri_s_nr;
+  const vals = pts.map(p => p.simboluri_s).concat(win ? [win] : [], official ? [official] : []);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const step = (hi - lo) > 20000 ? 5000 : (hi - lo) > 6000 ? 2000 : 1000;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step + (hi % step === 0 ? step : 0);
+  const x = i => L + (pts.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (pts.length - 1));
+  const y = v => T + (hi - v) * (H - T - B) / (hi - lo);
+  const g = svg("svg", { viewBox: "0 0 " + W + " " + H, class: "grafic", role: "img",
+    "aria-label": "viteza pasului: " + pts.length + " rezultate, cel mai bun " + thousands(Math.max(...pts.map(p => p.simboluri_s))) + " simboluri/s" });
+  for (let v = lo; v <= hi; v += step) {
+    g.append(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "axa" }));
+    g.append(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, thousands(v)));
+  }
+  // The days under the axis: a label where a new day starts (at most ~10).
+  const every = Math.max(1, Math.ceil(pts.length / 10));
+  let shown = -every;
+  pts.forEach((p, i) => {
+    if ((i === 0 || p.data !== pts[i - 1].data) && i - shown >= every) {
+      shown = i;
+      g.append(svg("text", { x: x(i), y: H - 12, "text-anchor": "middle" }, p.data.slice(5).split("-").reverse().join(".")));
+    }
+  });
+  const refLine = (v, cls, label) => {
+    g.append(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: cls }));
+    g.append(svg("text", { x: W - R + 6, y: y(v) + 4 }, label));
+  };
+  if (win) refLine(win, "reper", "Windows " + thousands(win));
+  if (official) refLine(official, "record", "record " + thousands(official));
+  // The best so far, as steps.
+  let best = 0, d = "";
+  pts.forEach((p, i) => {
+    const before = best;
+    best = Math.max(best, p.simboluri_s);
+    d += i === 0 ? "M" + x(i) + " " + y(best) : (best !== before ? " L" + x(i) + " " + y(before) + " L" + x(i) + " " + y(best) : " L" + x(i) + " " + y(best));
+  });
+  g.append(svg("path", { d: d, class: "treapta" }));
+  const info = el("div", null, "");
+  info.id = "vitezaInfo";
+  const say = p => info.textContent = p.data + " · " + p.nume + " · " + thousands(p.simboluri_s) + " simb/s" +
+    (win ? " (" + (100 * p.simboluri_s / win).toFixed(1).replace(".", ",") + " % față de Windows)" : "") + (p.rand ? " · " + p.rand : "");
+  pts.forEach((p, i) => {
+    const dot = svg("circle", { cx: x(i), cy: y(p.simboluri_s), r: 4.5, tabindex: 0 });
+    dot.append(svg("title", {}, p.nume + ": " + thousands(p.simboluri_s) + " simb/s"));
+    dot.addEventListener("mouseenter", () => say(p));
+    dot.addEventListener("focus", () => say(p));
+    g.append(dot);
+  });
+  const leg = el("div", "legenda");
+  const key = (color, text, dashed) => {
+    const s = el("span"), i = el("i");
+    i.style.background = dashed ? "repeating-linear-gradient(90deg," + color + " 0 5px,transparent 5px 9px)" : color;
+    s.append(i, document.createTextNode(text));
+    leg.append(s);
+  };
+  key("var(--cyan)", "cea mai bună viteză dintr-un rezultat");
+  key("var(--auriu)", "cel mai bun până atunci");
+  key("var(--auriu)", "recordul oficial (placa/record.json)", true);
+  key("var(--gri)", "Windows (reper)", true);
+  info.textContent = "treci cu mouse-ul peste un punct; " + pts.length + " rezultate cu viteze";
+  c.append(g, leg, info);
+  // The same data as a table.
+  const det = el("details"), t = el("table"), hr = el("tr");
+  det.append(el("summary", null, "arată tabelul (" + pts.length + " rânduri)"));
+  ["Data", "Rezultatul", "simb/s", "Rândul"].forEach(h => hr.append(el("th", null, h)));
+  t.append(hr);
+  pts.slice().reverse().forEach(p => {
+    const tr = el("tr");
+    [p.data, p.nume, thousands(p.simboluri_s), p.rand].forEach(v => tr.append(el("td", null, v)));
+    t.append(tr);
+  });
+  det.append(t);
+  c.append(det);
+  return c;
+}
 function renderPlaca(st) {
   const f = document.getElementById("f-placa"), S = st.surse || {};
   const pl = S.placa, rec = officialRecord(S);
@@ -398,7 +502,7 @@ function renderPlaca(st) {
     det.append(t);
   }
   tc.append(det);
-  f.replaceChildren(band(st), grid(cycleCard(S, st.acum), rc, centreCard(S, 8), tc));
+  f.replaceChildren(band(st), grid(cycleCard(S, st.acum), rc, speedCard(S), centreCard(S, 8), tc));
 }
 function renderKronos(st) {
   const f = document.getElementById("f-kronos"), S = st.surse || {}, k = S.kronos;

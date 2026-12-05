@@ -184,3 +184,15 @@ Pulsul sesiunii live a OS-ului (`puls.json`) are câmpul `profil: {nume, culoare
 „Nume în panou: nu”). Panoul îl arată în antet: un cerc cu inițialele pe culoarea aleasă, lângă nume. Poza nu pleacă
 niciodată din OS. Culorile sunt aceleași ca în `user/src/profil.rs`; o culoare necunoscută devine „albastru”, numele
 se taie la 32 de caractere. Test: `test_puls_profile`.
+
+## Viteza pasului în timp (P6-TUF-79, coada #78)
+
+Fila **Placa** are graficul vitezei pasului de antrenare (simboluri/s) în timp:
+- un punct pentru fiecare dosar `rezultate/<data>-…/REZULTAT.md`: cea mai mare valoare din tabelele care au o coloană
+  `simb/s` (sau `simboluri/s`) și una despre pas; celelalte tabele (milisecunde de inferență, produse pe procesor) nu se iau;
+- linia în trepte „cel mai bun până atunci”; liniile punctate: recordul oficial și reperul Windows din `placa/record.json`;
+- trecând cu mouse-ul peste un punct apar data, dosarul, viteza, procentul față de Windows și rândul; sub grafic, același
+  lucru ca tabel.
+Dosarele se citesc o dată la 30 de minute: doar cele noi și cele din ultimele 2 zile (un rezultat poate primi o secțiune
+mai târziu). Ce s-a citit stă în `~/.local/share/cyber-panou/viteze.json`, ca o repornire să nu ceară iar ~200 de fișiere.
+Test: `test_panou.py` (`SpeedHistory`: tabelele, memoria pe disc, sursa `viteze`).

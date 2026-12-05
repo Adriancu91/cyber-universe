@@ -89,6 +89,15 @@ MAX_PICTURE = 4 * 1024 * 1024
 DEFAULT_PICTURES = os.path.expanduser("~/.local/share/cyber-panou/capturi")
 # P6-TUF-67 (queue #64): the weekly tools report written by unelte.py (cyber-unelte.timer)
 DEFAULT_TOOLS = os.path.expanduser("~/.local/share/cyber-panou/unelte.json")
+# P6-TUF-79 (queue #78): the speed history (the best symbols/s of every `rezultate/<date>-…/REZULTAT.md`), kept on disk
+# so that a restart does not read the ~200 folders again; read again only every SPEEDS_S, and only the new folders
+# and those of the last SPEEDS_RECENT_DAYS days (a result may get a later section).
+DEFAULT_SPEEDS = os.path.expanduser("~/.local/share/cyber-panou/viteze.json")
+SPEEDS_S = 30 * 60
+SPEEDS_RECENT_DAYS = 2
+SPEED_DIR = re.compile(r"^(\d{4}-\d{2}-\d{2})-[\w.-]+$")
+SPEED_HEADS = ("simb/s", "simboluri/s")
+SPEED_NUMBER = re.compile(r"^\s*([\d][\d \u00a0\u202f.]*)")
 TEST_APPS_PORT = 18462
 TEST_HEALTH_PORT = 18464  # P6-TUF-47: the QEMU scenario `sanatate` (the guest: 10.0.2.2:18464)
 TEST_COPIES_PORT = 18463  # P6-TUF-41: the QEMU scenario `copii-tuf` (the guest: 10.0.2.2:18463)  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
@@ -363,12 +372,97 @@ def parse_record(text):
     d = json.loads(text)
     out = {"simboluri_s": _thousands(d["simboluri_s"]), "procent": _percent(d["procent_windows"]),
            "versiune": str(d.get("versiune", ""))[:40], "piesa": str(d.get("piesa", ""))[:80],
-           "data": str(d.get("data", ""))[:20], "dovada": str(d.get("dovada", ""))[:160]}
+           "data": str(d.get("data", ""))[:20], "dovada": str(d.get("dovada", ""))[:160],
+           "simboluri_s_nr": int(d["simboluri_s"]), "reper_windows": int(d.get("reper_windows_simboluri_s") or 0)}
     opt = d.get("cel_mai_bun_cu_optiune")
     if isinstance(opt, dict) and "simboluri_s" in opt:
         out["optiune"] = {"simboluri_s": _thousands(opt["simboluri_s"]), "procent": _percent(opt.get("procent_windows", 0)),
                           "piesa": str(opt.get("piesa", ""))[:80], "dovada": str(opt.get("dovada", ""))[:160]}
     return out
+
+
+def parse_speeds(text):
+    """P6-TUF-79: the speeds of one REZULTAT.md: every row of a Markdown table that has a `simb/s` (or `simboluri/s`)
+    column and a column about the step ("pas"); -> [(symbols/s, the row's first cell)]. Other tables (inference ms,
+    CPU products) are left out: the record is the training step's speed."""
+    out, lines = [], text.split("\n")
+    for i, line in enumerate(lines[:-1]):
+        if not line.startswith("|") or not re.match(r"^\|\s*:?-", lines[i + 1]):
+            continue
+        head = [c.strip().lower() for c in line.strip().strip("|").split("|")]
+        cols = [k for k, h in enumerate(head) if h in SPEED_HEADS]
+        if not cols or not any("pas" in h for h in head):
+            continue
+        k = cols[0]
+        for row in lines[i + 2:]:
+            if not row.startswith("|"):
+                break
+            cells = [c.strip() for c in row.strip().strip("|").split("|")]
+            if k >= len(cells):
+                continue
+            m = SPEED_NUMBER.match(cells[k].replace("*", ""))
+            digits = re.sub(r"[ \u00a0\u202f.]", "", m[1]) if m else ""
+            if digits.isdigit() and 0 < int(digits) < 10_000_000:
+                label = re.sub(r"[*`]", "", cells[0]).strip()
+                out.append((int(digits), redact(label)[:80]))
+    return out
+
+
+class Speeds:
+    """P6-TUF-79: the best speed of every result folder, by date (cached in a file)."""
+
+    def __init__(self, path=None, clock=time.time):
+        self.path, self.clock, self.items, self.last = path, clock, {}, None
+        if path and os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    self.items = {k: v for k, v in json.load(f).items() if SPEED_DIR.match(k)}
+            except (OSError, ValueError):
+                self.items = {}
+
+    def due(self):
+        return self.last is None or self.clock() - self.last >= SPEEDS_S
+
+    def refresh(self, hub):
+        """Reads the new folders (and the recent ones again); a folder without speeds is remembered as empty."""
+        kind, names = hub.get("rezultate", "main")
+        self.last = self.clock()
+        if kind != "dir":
+            return False
+        recent = time.strftime("%Y-%m-%d", time.localtime(self.clock() - SPEEDS_RECENT_DAYS * 86400))
+        changed = False
+        for name in names:
+            m = SPEED_DIR.match(name)
+            if not m or (name in self.items and m[1] < recent):
+                continue
+            k, text = hub.get(f"rezultate/{name}/REZULTAT.md", "main")
+            if k == "neschimbat":
+                continue
+            rows = parse_speeds(text) if k == "nou" else []
+            best = max(rows) if rows else None
+            item = {"data": m[1], "simboluri_s": best[0] if best else None, "rand": best[1] if best else ""}
+            if self.items.get(name) != item:
+                self.items[name] = item
+                changed = True
+        if changed:
+            self._save()
+        return changed
+
+    def _save(self):
+        if not self.path:
+            return
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".nou"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.items, f, ensure_ascii=False)
+        os.replace(tmp, self.path)
+
+    def points(self):
+        """The folders with a speed, oldest first (by date, then the OS build number in the name)."""
+        def order(name):
+            n = re.search(r"-os-?(\d+)", name)
+            return (self.items[name]["data"], int(n[1]) if n else 0, name)
+        return [{"nume": n, **self.items[n]} for n in sorted(self.items, key=order) if self.items[n].get("simboluri_s")]
 
 
 CYCLE_NAME = re.compile(r"ciclu-auto-(\d{8})-(\d{4})\.txt$")
@@ -1176,6 +1270,7 @@ class Panel:
         self.copies = None  # P6-TUF-41: a copii.Copies when the copies' key is there
         self.health = None  # P6-TUF-47: a sanatate.Health when the OS listener is on
         self.health_from = None  # which computer sent the last health report (centre 5 Dec 18:53)
+        self.speeds = Speeds()  # P6-TUF-79: main() gives it its file
 
     def wake(self):
         with self.changed:
@@ -1226,6 +1321,7 @@ class Panel:
         self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
         self._one("kronos_live", "live/kronos.json", "kronos/live", parse_kronos_live)
         self._results(now)
+        self._speeds()
         try:
             kind, names = self.hub.get("live", "os/live")
             if kind == "dir":
@@ -1239,6 +1335,19 @@ class Panel:
                 self.src.setdefault("puls", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
         self.last_poll = time.time()
         self.check_notices(now)
+
+    def _speeds(self):
+        """P6-TUF-79: the speed history, every SPEEDS_S (the page gets it as the source `viteze`)."""
+        if not self.speeds.due():
+            return
+        try:
+            self.speeds.refresh(self.hub)
+            pts = self.speeds.points()
+            with self.lock:
+                self._put("viteze", {"puncte": pts}, None)
+        except Exception as e:
+            with self.lock:
+                self.src.setdefault("viteze", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
 
     def check_notices(self, now=None):
         """P6-TUF-38: the announcements; the page gets them with the next state."""
@@ -1722,6 +1831,7 @@ def main(argv=None):
     panel = Panel(Hub(a.dosar, token))
     panel.oslog = OsLog(a.jurnal_os)
     panel.notices = Notices(DEFAULT_NOTICES)
+    panel.speeds = Speeds(None if a.dosar else DEFAULT_SPEEDS)
     panel.command_journal = a.jurnal_comenzi
     panel.poll()
     if a.o_data:
