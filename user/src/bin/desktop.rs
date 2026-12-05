@@ -1,6 +1,8 @@
 //! The "Cyber Universe" desktop: the background with the name, a bar at the bottom with the Start
 //! button and the clock. Start opens a menu with the programs in /bin; a click on one starts it.
 //! Escape closes the desktop (the screen goes back to the text console).
+//! P6-TUF-12: the "Cauta" button next to Start, or a letter typed on the desktop, opens the launcher with search
+//! (`/bin/lansator`, the letter already typed).
 #![no_std]
 #![no_main]
 
@@ -23,6 +25,10 @@ const BAR_H: usize = 32;
 const MAX_W: usize = 2560;
 const START_X: usize = 4;
 const START_W: usize = 84;
+const SEARCH_X: usize = START_X + START_W + 6;
+const SEARCH_W: usize = 84;
+/// Where the bar's notices start (after Start and Cauta).
+const NOTICE_X: usize = SEARCH_X + SEARCH_W + 24;
 const ITEM_H: usize = 24;
 const MENU_W: usize = 200;
 const MAX_ITEMS: usize = 28;
@@ -102,6 +108,8 @@ impl Desktop {
         c.fill(0, 0, w, BAR_H, BAR);
         c.fill(START_X, 4, START_W, BAR_H - 8, if self.menu_open { LOGO } else { START });
         c.text(START_X + 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, "Start", TEXT, 2);
+        c.fill(SEARCH_X, 4, SEARCH_W, BAR_H - 8, MENU);
+        c.text(SEARCH_X + 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, "Cauta", TEXT, 2);
         self.clock = local_time();
         let mut s = [b'-', b'-', b':', b'-', b'-'];
         if let Some((h, m)) = self.clock {
@@ -130,7 +138,7 @@ impl Desktop {
             line.push("Repornire necesara: pe stick e ").push(new).push(" (merge ").push(running).push(")");
         }
         if !line.as_str().is_empty() {
-            let x = START_X + START_W + 24;
+            let x = NOTICE_X;
             let room = w.saturating_sub(x + 5 * 12 + 40);
             let n = line.as_str().chars().count();
             // Big letters when they fit before the clock, small ones otherwise.
@@ -178,7 +186,10 @@ impl Desktop {
         let (mx, my, mw, mh) = self.menu_rect();
         if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (START_X..START_X + START_W).contains(&x) {
             self.set_menu(!self.menu_open);
-        } else if y >= self.bar_y() && x >= START_X + START_W && self.crashes > self.crashes_seen {
+        } else if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (SEARCH_X..SEARCH_X + SEARCH_W).contains(&x) {
+            self.set_menu(false);
+            launcher("");
+        } else if y >= self.bar_y() && x >= NOTICE_X - 8 && self.crashes > self.crashes_seen {
             self.crashes_seen = self.crashes;
             println!("desktop: anuntul de cadere ascuns");
             self.draw_bar();
@@ -197,6 +208,16 @@ impl Desktop {
         } else if self.menu_open {
             self.set_menu(false);
         }
+    }
+}
+
+/// P6-TUF-12: opens the launcher, with `typed` already in its search box.
+fn launcher(typed: &str) {
+    let r = if typed.is_empty() { spawn("/bin/lansator") } else { cyber_user::spawn_with("/bin/lansator", typed) };
+    if r < 0 {
+        println!("desktop: /bin/lansator: {}", cyber_user::error_text(r));
+    } else {
+        println!("desktop: lansatorul deschis");
     }
 }
 
@@ -228,6 +249,11 @@ fn main() -> i64 {
         match d.win.wait_event_for(1000) {
             Err(()) => break,
             Ok(Some(Event::Key('\u{1b}'))) => break,
+            Ok(Some(Event::Key(k))) if k.is_ascii_alphanumeric() => {
+                d.set_menu(false);
+                let mut b = [0u8; 4];
+                launcher(k.encode_utf8(&mut b));
+            }
             Ok(Some(Event::Click { x, y, buttons })) if buttons & 1 != 0 => d.click(x, y),
             Ok(_) => {
                 ticks += 1;

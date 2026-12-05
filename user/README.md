@@ -30,6 +30,8 @@
   (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
 - P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
   (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- P6-TUF-12: `lansator` — căutare și pornire de programe (după nume, titlu, la ce folosesc); butonul „Cauta” de pe
+  bara desktopului sau o literă scrisă pe desktop îl deschid. Test: scenariul `lansator`.
 - P6-TUF-11: un program căzut (excepție sau panică) lasă `raport/cadere-<program>.txt` și un anunț roșu pe bara
   desktopului (clic = ascunde); `caderi` în shell; `hello cade` / `hello panica` = căderi de probă. Test: scenariul `cadere`.
 - P6-TUF-08: `despre` are butonul „Versiunea anterioara” (`v` de două ori) = `porneste vechi` (versiunea de acum și cea din

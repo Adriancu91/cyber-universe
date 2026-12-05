@@ -1,0 +1,257 @@
+//! The launcher with search (P6-TUF-12, coada #9 of the TUF lab = idei #11): type a few letters, the programs in /bin
+//! that match come first (by name, by their Romanian title or by what they are for: "proces" finds the monitor,
+//! "setari" the settings, "stick" the file manager). Enter starts the chosen one; Up/Down choose; a click starts the
+//! one under it; Esc closes. `lansator <text>` starts with that text typed (the desktop passes the first letter).
+//! Inspiration (ideas only): the search-to-launch boxes of desktop systems (type, see, press Enter).
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use cyber_user::gfx::{Canvas, Event, KEY_DOWN, KEY_UP, Window};
+use cyber_user::{error_text, println, spawn};
+
+cyber_user::entry!(main);
+cyber_user::heap!(128 * 1024);
+
+const W: usize = 560;
+const H: usize = 420;
+const BOX_H: usize = 40;
+const ROW_H: usize = 28;
+const ROWS: usize = (H - BOX_H - 24) / ROW_H;
+
+const BG: u32 = 0x00_14_1C_26;
+const BOX: u32 = 0x00_24_30_3C;
+const TEXT: u32 = 0x00_FF_FF_FF;
+const DIM: u32 = 0x00_80_90_A0;
+const PICK: u32 = 0x00_20_70_C0;
+const ACCENT: u32 = 0x00_40_D0_FF;
+
+/// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
+const CATALOG: [(&str, &str, &str); 24] = [
+    ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
+    ("editor", "Editor de text", "scrie notite text fisier document"),
+    ("terminal", "Terminal", "shell comenzi consola linie de comanda"),
+    ("monitor", "Monitor de sistem", "procese programe cpu procesor memorie grafice task manager opreste"),
+    ("settings", "Setari", "fus orar ceas ora tema preferinte configurare optiuni"),
+    ("jurnale", "Jurnale", "log erori rapoarte caderi evenimente"),
+    ("despre", "Despre sistem", "hardware versiune procesor memorie calculator informatii revenire"),
+    ("network", "Retea", "internet ip wifi dhcp conexiune"),
+    ("web", "Navigator web", "internet pagini browser site"),
+    ("fetch", "Descarca", "http descarcare internet fisier"),
+    ("agent", "Agentul", "ia asistent automat comenzi ajutor"),
+    ("claude-app", "Claude (fereastra)", "ia asistent chat intrebari"),
+    ("claude", "Claude (text)", "ia asistent chat intrebari"),
+    ("kronos", "Kronos", "ia model limbaj chat"),
+    ("kronos-calcul", "Kronos (calcul)", "ia model placa video gpu"),
+    ("modules", "Module", "pachete instalare extensii"),
+    ("actualizeaza", "Actualizare OS", "update versiune noua stick"),
+    ("demo", "Demo grafic", "animatie grafica"),
+    ("memorie", "Proba de memorie", "test ram"),
+    ("vectori", "Proba de vectori", "test calcul simd"),
+    ("fire", "Proba de fire", "test threads procesoare"),
+    ("cat", "Afiseaza un fisier", "text citeste"),
+    ("udp", "Proba UDP", "retea test"),
+    ("hello", "Salut (proba)", "test"),
+];
+
+/// Programs that are not for the launcher.
+const HIDDEN: [&str; 4] = ["desktop", "lansator", "gh-ia", "gh-trimite"];
+
+static mut PIXELS: [u32; W * H] = [0; W * H];
+
+struct App {
+    name: String,
+    title: String,
+    words: String,
+}
+
+struct Launcher {
+    apps: Vec<App>,
+    query: String,
+    hits: Vec<usize>,
+    pick: usize,
+    status: String,
+}
+
+/// How well `word` (lower case) matches the program; 0 = not at all.
+fn word_score(app: &App, word: &str) -> u32 {
+    let name = app.name.as_str();
+    let title = app.title.to_lowercase();
+    if name == word {
+        100
+    } else if name.starts_with(word) {
+        80
+    } else if title.split(' ').any(|t| t.starts_with(word)) {
+        70
+    } else if title.contains(word) {
+        50
+    } else if app.words.split(' ').any(|t| t.starts_with(word)) {
+        40
+    } else if name.contains(word) || app.words.contains(word) {
+        20
+    } else {
+        0
+    }
+}
+
+impl Launcher {
+    fn read() -> Launcher {
+        let mut buf = alloc::vec![0u8; 4096];
+        let n = cyber_user::list("/bin", &mut buf);
+        let mut apps = Vec::new();
+        if n > 0 {
+            for name in String::from_utf8_lossy(&buf[..n as usize]).lines() {
+                if name.is_empty() || name.ends_with('/') || HIDDEN.contains(&name) {
+                    continue;
+                }
+                let known = CATALOG.iter().find(|(n, _, _)| *n == name);
+                let (title, words) = known.map_or((name, ""), |&(_, t, w)| (t, w));
+                apps.push(App { name: name.to_string(), title: title.to_string(), words: words.to_string() });
+            }
+        }
+        // Known programs in the catalog's order (the useful ones first), the rest after them by name.
+        let rank = |a: &App| CATALOG.iter().position(|(n, _, _)| *n == a.name).unwrap_or(CATALOG.len());
+        apps.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.name.cmp(&b.name)));
+        let mut l = Launcher { apps, query: String::new(), hits: Vec::new(), pick: 0, status: String::new() };
+        l.search();
+        l
+    }
+
+    /// Recomputes the hits: every typed word must match; the best total first.
+    fn search(&mut self) {
+        let query = self.query.to_lowercase();
+        let words: Vec<&str> = query.split(' ').filter(|w| !w.is_empty()).collect();
+        let mut scored: Vec<(u32, usize)> = Vec::new();
+        for (i, app) in self.apps.iter().enumerate() {
+            let mut total = 0;
+            let mut all = true;
+            for w in &words {
+                let s = word_score(app, w);
+                all &= s > 0;
+                total += s;
+            }
+            if all {
+                scored.push((total, i));
+            }
+        }
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        self.hits = scored.into_iter().map(|(_, i)| i).collect();
+        self.pick = 0;
+        match self.hits.first() {
+            Some(&i) if !words.is_empty() => {
+                println!("lansator: \"{}\": {} rezultate, primul {}", self.query, self.hits.len(), self.apps[i].name);
+                self.status = "Enter = porneste, sus/jos = alege, Esc = iesire".to_string();
+            }
+            Some(_) => self.status = format!("{} programe; scrie ca sa cauti", self.hits.len()),
+            None => {
+                println!("lansator: \"{}\": nimic", self.query);
+                self.status = format!("niciun program pentru \"{}\"", self.query);
+            }
+        }
+    }
+
+    /// Starts the hit at `row`; true when it started (the launcher then closes).
+    fn launch(&mut self, row: usize) -> bool {
+        let Some(&i) = self.hits.get(row) else { return false };
+        let path = format!("/bin/{}", self.apps[i].name);
+        let r = spawn(&path);
+        if r < 0 {
+            self.status = format!("{}: {}", path, error_text(r));
+            println!("lansator: {}: {}", path, error_text(r));
+            return false;
+        }
+        println!("lansator: pornesc {}", path);
+        true
+    }
+
+    /// False when the launcher should close.
+    fn key(&mut self, k: char) -> bool {
+        match k {
+            '\u{1b}' => return false,
+            '\n' => return !self.launch(self.pick),
+            '\u{8}' => {
+                self.query.pop();
+                self.search();
+            }
+            KEY_UP => self.pick = self.pick.saturating_sub(1),
+            KEY_DOWN => self.pick = (self.pick + 1).min(self.hits.len().saturating_sub(1)),
+            c if (' '..='~').contains(&c) && self.query.len() < 40 => {
+                self.query.push(c);
+                self.search();
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn click(&mut self, y: usize) -> bool {
+        if y >= BOX_H + 4 {
+            let row = (y - BOX_H - 4) / ROW_H;
+            if row < ROWS.min(self.hits.len()) {
+                return !self.launch(self.first_row() + row);
+            }
+        }
+        true
+    }
+
+    /// The first hit shown (the list scrolls so that the chosen one is visible).
+    fn first_row(&self) -> usize {
+        self.pick.saturating_sub(ROWS - 1)
+    }
+
+    fn draw(&self, c: &mut Canvas, win: &Window) {
+        c.fill(0, 0, W, H, BG);
+        c.fill(8, 6, W - 16, BOX_H - 10, BOX);
+        let typed = format!("Cauta: {}_", self.query);
+        c.text(16, 12, &typed, TEXT, 2);
+        let first = self.first_row();
+        for (row, &i) in self.hits.iter().skip(first).take(ROWS).enumerate() {
+            let y = BOX_H + 4 + row * ROW_H;
+            let app = &self.apps[i];
+            if first + row == self.pick {
+                c.fill(4, y, W - 8, ROW_H - 2, PICK);
+            }
+            c.text(14, y + 6, &app.title, TEXT, 2);
+            let name_x = W - 10 - app.name.len() * 6;
+            c.text(name_x, y + 10, &app.name, if first + row == self.pick { TEXT } else { ACCENT }, 1);
+        }
+        c.text(8, H - 16, &self.status, DIM, 1);
+        win.present_all(c);
+    }
+}
+
+fn main() -> i64 {
+    let win = match Window::open("Lansator", W, H) {
+        Ok(w) => w,
+        Err(e) => {
+            println!("lansator: nu pot deschide fereastra ({})", error_text(e));
+            return 1;
+        }
+    };
+    // SAFETY: one thread; the only reference to PIXELS.
+    let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+    let mut l = Launcher::read();
+    println!("lansator: {} programe", l.apps.len());
+    if let Some(start) = cyber_user::args().nth(1) {
+        for ch in start.chars() {
+            l.key(ch);
+        }
+    }
+    l.draw(&mut c, &win);
+    while let Some(e) = win.wait_event() {
+        let go_on = match e {
+            Event::Key(k) => l.key(k),
+            Event::Click { y, buttons, .. } if buttons & 1 != 0 => l.click(y),
+            Event::Click { .. } | Event::Ctrl(_) => true,
+        };
+        if !go_on {
+            break;
+        }
+        l.draw(&mut c, &win);
+    }
+    0
+}

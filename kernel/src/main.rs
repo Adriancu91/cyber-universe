@@ -406,6 +406,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-cadere")]
     test_crash_report();
 
+    #[cfg(feature = "test-lansator")]
+    test_launcher();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1563,6 +1566,75 @@ fn test_crash_report() {
     proc::kill(desktop);
     proc::wait(desktop);
     serial_println!("test: cadere: doar programele s-au oprit, sistemul merge OK");
+}
+
+/// P6-TUF-12, scenario `lansator`: the launcher opened from the desktop's "Cauta" button and by a letter typed on
+/// the desktop; searches by name, by title and by purpose; Enter starts the first hit.
+#[cfg(feature = "test-lansator")]
+fn test_launcher() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test lansator: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(300);
+    };
+    let clear = || {
+        for _ in 0..8 {
+            push_key(Key::Backspace);
+        }
+        sched::sleep_ms(500);
+    };
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    // 1. The "Cauta" button, next to Start on the bar.
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (4 + 84 + 6 + 40, h - 16);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    wait_for("butonul Cauta nu deschide lansatorul", &|| top_named("lansator").is_some());
+    let launcher = top_named("lansator").unwrap_or(0);
+    sched::sleep_ms(300);
+    for word in ["fis", "proces", "setari", "stick", "zzz", "despre"] {
+        typed(word);
+        clear();
+    }
+    typed("jurnal");
+    serial_println!("LANSATOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Enter);
+    assert!(proc::wait(launcher) == 0, "test lansator: lansatorul nu a iesit cu 0 dupa Enter");
+    wait_for("Enter nu porneste Jurnale", &|| top_named("jurnale").is_some());
+    let logs = top_named("jurnale").unwrap_or(0);
+    proc::kill(logs);
+    proc::wait(logs);
+    sched::sleep_ms(500);
+    // 2. A letter typed on the desktop opens the launcher with it.
+    push_key(Key::Char('m'));
+    wait_for("o litera pe desktop nu deschide lansatorul", &|| top_named("lansator").is_some());
+    let launcher = top_named("lansator").unwrap_or(0);
+    sched::sleep_ms(500);
+    push_key(Key::Escape);
+    assert!(proc::wait(launcher) == 0, "test lansator: Esc nu inchide lansatorul");
+    assert!(proc::running(desktop), "test lansator: desktopul s-a oprit");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: lansator OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
