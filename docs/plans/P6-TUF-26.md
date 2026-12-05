@@ -85,8 +85,13 @@ Totul e verificat: doar pachete semnate de proiect, cu suma corectă.
   Fișiere: `user/src/catalog.rs`, `user/src/bin/magazin.rs`, `tools/mkcatalog.py`, `tools/magazin-test-server.py`.
   Adresa catalogului e în `/etc/magazin.conf` (`catalog`, `address`, `cheie`). Implicit e `cyber-magazin/releases/latest/download/`.
   Test QEMU: `magazin`.
+- **Pasul 2, gata (5 dec):** fereastra (`magazin` fără argumente), cu trei părți:
+  - stânga: categoriile și „Actualizări (n)”;
+  - mijloc: căutarea și lista, cu „instalat” sau „versiune nouă”;
+  - dreapta: pagina aplicației (versiunea, mărimea, descrierea, drepturile cerute, de ce are nevoie).
+  Butonul „Instalează” sau „Șterge” cere întâi „Sigur?”. Magazinul e și în lansator.
+  Test QEMU: `magazin`, cu captura `tests/screens/magazin.png`, care instalează din fereastră după „Sigur?”.
 - **Pașii următori:**
-  2. fereastra (categorii, căutare, pagina aplicației, fila Actualizări);
   3. `upgrade` pe loc în nucleu, păstrând datele;
   4. ștergerea, cu datele mutate în coș;
   5. „Instalează din fișier”, doar pentru pachete aflate în catalogul semnat;

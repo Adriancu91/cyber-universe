@@ -3472,6 +3472,34 @@ fn test_magazin() {
     conf("nou", key);
     assert!(run(&["actualizari"], "actualizari") == 0, "test: actualizari a esuat");
     assert!(run(&["sterge", "cere-salut"], "sterge") == 0 && !has("cere-salut"), "test: stergerea a esuat");
+    // Step 2: the window. A screenshot of the first page, then search "cere", Enter (Sigur?), Enter: installed.
+    use drivers::keyboard::{Key, push_key};
+    let win = proc::spawn_path("/bin/magazin", &["magazin"]).expect("test: /bin/magazin");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test magazin: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(2500);
+    serial_println!("MAGAZIN: captura");
+    sched::sleep_ms(1500);
+    for k in ['c', 'e', 'r', 'e'] {
+        push_key(Key::Char(k));
+        sched::sleep_ms(150);
+    }
+    push_key(Key::Enter);
+    sched::sleep_ms(300);
+    assert!(!has("cere-salut"), "test magazin: a instalat fara `Sigur?`");
+    push_key(Key::Enter);
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !has("cere-salut") {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test magazin: fereastra nu a instalat cere-salut");
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test magazin: fereastra nu iese cu 0");
+    info!("test: magazin: fereastra a instalat cere-salut dupa `Sigur?`");
     info!("test: magazin OK");
 }
 

@@ -1,5 +1,5 @@
-//! Magazin (P6-TUF-26, coada #24, step 1): the app store, for now as commands (the window comes in step 2).
-//!   magazin [lista]              the apps of the catalog, by category, with what is installed
+//! Magazin (P6-TUF-26, coada #24): the app store. Step 2: with no arguments, the window (see `gui`); the commands:
+//!   magazin lista                the apps of the catalog, by category, with what is installed
 //!   magazin cauta <cuvinte>      the apps whose name, description or category has every word
 //!   magazin instaleaza <nume>    downloads, checks and installs it (its missing dependencies first)
 //!   magazin actualizari          the installed apps that have a newer version in the catalog
@@ -19,6 +19,7 @@ use alloc::vec::Vec;
 use alloc::format;
 use cyber_crypto::sha2::Sha256;
 use cyber_user::println;
+use cyber_user::gfx::{Canvas, Event, KEY_DELETE, KEY_DOWN, KEY_UP, Window};
 
 cyber_user::entry!(main);
 cyber_user::heap!(24 * 1024 * 1024);
@@ -243,7 +244,7 @@ fn run(args: &[&str]) -> Result<(), String> {
         return Err("lista automata de teste e pe stick: nu schimb aplicatiile acum".to_string());
     }
     match args {
-        [] | ["lista"] => {
+        ["lista"] => {
             let cat = load(&c)?;
             let have = installed();
             show(&cat.apps.iter().collect::<Vec<_>>(), &have);
@@ -279,13 +280,16 @@ fn run(args: &[&str]) -> Result<(), String> {
             }
             println!("magazin: {} sters", name);
         }
-        _ => return Err("folosire: magazin [lista] | cauta <cuvinte> | instaleaza <nume> | actualizari | sterge <nume>".to_string()),
+        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | sterge <nume>".to_string()),
     }
     Ok(())
 }
 
 fn main() -> i64 {
     let args: Vec<&str> = cyber_user::args().skip(1).collect();
+    if args.is_empty() {
+        return gui();
+    }
     match run(&args) {
         Ok(()) => 0,
         Err(e) => {
@@ -293,4 +297,326 @@ fn main() -> i64 {
             1
         }
     }
+}
+
+// ---- The window (step 2) ----
+// Left: the categories and "Actualizari"; middle: the search line and the apps; right: the chosen app's page with its
+// button (Instaleaza / Sterge). Installing or removing asks "Sigur?" first and shows the rights the app asks for.
+// Keys: letters = search, Backspace, Up/Down = app, Tab = next category, Enter = the button, Delete = remove, Esc.
+// Inspiration (ideas only): the three-pane layout of desktop app stores (GNOME Software).
+
+const W: usize = 860;
+const H: usize = 540;
+const LEFT_W: usize = 170;
+const MID_X: usize = LEFT_W + 10;
+const MID_W: usize = 300;
+const PAGE_X: usize = MID_X + MID_W + 10;
+const TOP: usize = 44;
+const ROW_H: usize = 34;
+const LIST_Y: usize = TOP + 36;
+const ROWS: usize = (H - LIST_Y - 28) / ROW_H;
+const BUTTON_Y: usize = H - 80;
+
+const BG: u32 = 0x00_F4_F6_F8;
+const PANEL: u32 = 0x00_FF_FF_FF;
+const TEXT: u32 = 0x00_10_18_20;
+const DIM: u32 = 0x00_60_70_80;
+const ON: u32 = 0x00_20_70_C0;
+const PICK: u32 = 0x00_C8_DC_F0;
+const GOOD: u32 = 0x00_2E_9E_4F;
+const BAD: u32 = 0x00_C8_3C_3C;
+const WHITE: u32 = 0x00_FF_FF_FF;
+
+static mut PIXELS: [u32; W * H] = [0; W * H];
+
+struct Store {
+    conf: Config,
+    cat: Option<Catalog>,
+    error: String,
+    have: Vec<(String, String)>,
+    /// 0 = Toate, 1..=6 = the categories, 7 = Actualizari.
+    group: usize,
+    search: String,
+    pick: usize,
+    /// Waiting for "Sigur?": true = install, false = remove.
+    confirm: Option<bool>,
+    status: String,
+}
+
+fn groups() -> Vec<&'static str> {
+    let mut g = alloc::vec!["Toate"];
+    g.extend_from_slice(&catalog::CATEGORIES);
+    g.push("Actualizari");
+    g
+}
+
+impl Store {
+    fn reload(&mut self) {
+        match load(&self.conf) {
+            Ok(c) => {
+                self.cat = Some(c);
+                self.error.clear();
+            }
+            Err(e) => {
+                self.cat = None;
+                self.error = e;
+            }
+        }
+        self.have = installed();
+    }
+
+    fn installed_version(&self, name: &str) -> Option<&str> {
+        self.have.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    fn shown(&self) -> Vec<&App> {
+        let Some(cat) = &self.cat else { return Vec::new() };
+        let g = groups();
+        catalog::search(cat, &self.search)
+            .into_iter()
+            .filter(|a| match self.group {
+                0 => true,
+                i if i == g.len() - 1 => self.installed_version(&a.name).is_some_and(|v| catalog::newer(&a.version, v)),
+                i => a.category == g[i],
+            })
+            .collect()
+    }
+
+    fn chosen(&self) -> Option<&App> {
+        self.shown().get(self.pick).copied()
+    }
+
+    fn set_group(&mut self, g: usize) {
+        self.group = g % groups().len();
+        self.pick = 0;
+        self.confirm = None;
+    }
+
+    fn act(&mut self, c: &mut Canvas, win: &Window) {
+        let Some(a) = self.chosen().cloned() else { return };
+        let installing = self.installed_version(&a.name).is_none();
+        if self.confirm != Some(installing) {
+            self.confirm = Some(installing);
+            return;
+        }
+        self.confirm = None;
+        if exists(AUTO_TESTS) {
+            self.status = "lista automata de teste e pe stick: nu schimb aplicatiile acum".to_string();
+            return;
+        }
+        self.status = if installing { format!("descarc si verific {}...", a.name) } else { format!("sterg {}...", a.name) };
+        self.draw(c, win);
+        let r = if installing {
+            install(&self.conf, &a.name).map(|_| format!("{} {} instalat (verificat cu catalogul semnat)", a.name, a.version))
+        } else {
+            let r = cyber_user::modules::remove(&a.name);
+            if r < 0 { Err(format!("{}: {}", a.name, cyber_user::error_text(r))) } else { Ok(format!("{} sters", a.name)) }
+        };
+        self.status = match r {
+            Ok(t) => t,
+            Err(e) => format!("NU: {}", e),
+        };
+        println!("magazin: {}", self.status);
+        self.have = installed();
+    }
+
+    fn draw(&self, c: &mut Canvas, win: &Window) {
+        c.fill(0, 0, W, H, BG);
+        c.text(12, 10, "Magazin", TEXT, 2);
+        let note = "doar aplicatii semnate de proiect";
+        c.text(W - 12 - note.len() * 6, 16, note, DIM, 1);
+        // Left: the groups.
+        let updates = self.cat.as_ref().map_or(0, |cat| {
+            cat.apps.iter().filter(|a| self.installed_version(&a.name).is_some_and(|v| catalog::newer(&a.version, v))).count()
+        });
+        for (i, g) in groups().iter().enumerate() {
+            let y = TOP + i * 30;
+            if i == self.group {
+                c.fill(6, y - 4, LEFT_W - 6, 26, ON);
+            }
+            let label = if *g == "Actualizari" && updates > 0 { format!("{} ({})", g, updates) } else { g.to_string() };
+            c.text(14, y + 2, &label, if i == self.group { WHITE } else { TEXT }, 1);
+        }
+        // Middle: search and list.
+        c.fill(MID_X, TOP - 4, MID_W, 28, PANEL);
+        let search = if self.search.is_empty() { "scrie ca sa cauti".to_string() } else { format!("{}_", self.search) };
+        c.text(MID_X + 8, TOP + 2, &search, if self.search.is_empty() { DIM } else { TEXT }, 2);
+        c.fill(MID_X, LIST_Y - 4, MID_W, H - LIST_Y - 20, PANEL);
+        if self.cat.is_none() {
+            c.text(MID_X + 8, LIST_Y + 4, "Magazinul e inchis:", BAD, 1);
+            for (i, l) in wrap(&self.error, (MID_W - 16) / 6).iter().take(8).enumerate() {
+                c.text(MID_X + 8, LIST_Y + 20 + i * 12, l, TEXT, 1);
+            }
+        }
+        let shown = self.shown();
+        if self.cat.is_some() && shown.is_empty() {
+            c.text(MID_X + 8, LIST_Y + 4, "nicio aplicatie aici", DIM, 1);
+        }
+        let first = self.pick.saturating_sub(ROWS - 1);
+        for (i, a) in shown.iter().enumerate().skip(first).take(ROWS) {
+            let y = LIST_Y + (i - first) * ROW_H;
+            if i == self.pick {
+                c.fill(MID_X, y - 4, MID_W, ROW_H - 2, PICK);
+            }
+            c.text(MID_X + 8, y, &a.name, TEXT, 2);
+            let mark = match self.installed_version(&a.name) {
+                Some(v) if catalog::newer(&a.version, v) => ("versiune noua", ON),
+                Some(_) => ("instalat", GOOD),
+                None => ("", DIM),
+            };
+            c.text(MID_X + MID_W - 8 - mark.0.len() * 6, y + 4, mark.0, mark.1, 1);
+            let mut d = a.description.clone();
+            d.truncate((MID_W - 16) / 6);
+            c.text(MID_X + 8, y + 18, &d, DIM, 1);
+        }
+        // Right: the app's page.
+        let pw = W - PAGE_X - 8;
+        c.fill(PAGE_X, TOP - 4, pw, H - TOP - 16, PANEL);
+        if let Some(a) = self.chosen() {
+            let mut y = TOP + 4;
+            c.text(PAGE_X + 10, y, &a.name, TEXT, 2);
+            y += 26;
+            let mut lines = alloc::vec![
+                format!("versiunea {} - {}", a.version, a.category),
+                format!("marime: {} KiB", a.size.div_ceil(1024)),
+            ];
+            lines.push(match self.installed_version(&a.name) {
+                Some(v) if catalog::newer(&a.version, v) => format!("instalat: {} (in catalog: {})", v, a.version),
+                Some(v) => format!("instalat: {}", v),
+                None => "neinstalat".to_string(),
+            });
+            for l in &lines {
+                c.text(PAGE_X + 10, y, l, DIM, 1);
+                y += 14;
+            }
+            y += 8;
+            for l in wrap(&a.description, (pw - 20) / 6).iter().take(5) {
+                c.text(PAGE_X + 10, y, l, TEXT, 1);
+                y += 14;
+            }
+            y += 8;
+            c.text(PAGE_X + 10, y, "Drepturi cerute:", TEXT, 1);
+            y += 14;
+            let rights = if a.rights.is_empty() { "niciunul".to_string() } else { a.rights.join(", ") };
+            for l in wrap(&rights, (pw - 30) / 6).iter().take(3) {
+                c.text(PAGE_X + 20, y, l, DIM, 1);
+                y += 14;
+            }
+            if !a.depends.is_empty() {
+                y += 6;
+                c.text(PAGE_X + 10, y, &format!("Are nevoie de: {}", a.depends.join(", ")), TEXT, 1);
+            }
+            let installed = self.installed_version(&a.name).is_some();
+            let (label, color) = match (self.confirm, installed) {
+                (Some(true), _) => ("Sigur? Enter = Da, Esc = Nu", BAD),
+                (Some(false), _) => ("Sterg? Enter = Da, Esc = Nu", BAD),
+                (None, false) => ("Instaleaza", ON),
+                (None, true) => ("Sterge", DIM),
+            };
+            c.fill(PAGE_X + 10, BUTTON_Y, label.len() * 12 + 24, 32, color);
+            c.text(PAGE_X + 22, BUTTON_Y + 8, label, WHITE, 2);
+            if installed && self.installed_version(&a.name).is_some_and(|v| catalog::newer(&a.version, v)) {
+                c.text(PAGE_X + 10, BUTTON_Y - 16, "actualizarea pe loc vine la pasul urmator", DIM, 1);
+            }
+        }
+        let help = "litere: cauta   Sus/Jos: aplicatia   Tab: categoria   Enter: butonul   Esc: iesire";
+        c.text(12, H - 14, if self.status.is_empty() { help } else { &self.status }, if self.status.starts_with("NU") { BAD } else { DIM }, 1);
+        win.present_all(c);
+    }
+
+    fn click(&mut self, x: usize, y: usize, c: &mut Canvas, win: &Window) {
+        if x < LEFT_W && y >= TOP - 4 {
+            let i = (y + 4 - TOP) / 30;
+            if i < groups().len() {
+                self.set_group(i);
+            }
+        } else if (MID_X..MID_X + MID_W).contains(&x) && y >= LIST_Y - 4 {
+            let row = self.pick.saturating_sub(ROWS - 1) + (y + 4 - LIST_Y) / ROW_H;
+            if row < self.shown().len() {
+                self.pick = row;
+                self.confirm = None;
+            }
+        } else if x >= PAGE_X && (BUTTON_Y..BUTTON_Y + 32).contains(&y) {
+            self.act(c, win);
+        }
+    }
+}
+
+/// Splits a text into lines of at most `width` characters, at spaces.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for w in text.split_whitespace() {
+        if !cur.is_empty() && cur.len() + 1 + w.len() > width {
+            out.push(core::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(w);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn gui() -> i64 {
+    let win = match Window::open("Magazin", W, H) {
+        Ok(w) => w,
+        Err(e) => {
+            println!("magazin: nu pot deschide fereastra ({})", cyber_user::error_text(e));
+            return 1;
+        }
+    };
+    // SAFETY: one thread; the only reference to PIXELS.
+    let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+    let mut s = Store {
+        conf: config(),
+        cat: None,
+        error: "citesc catalogul...".to_string(),
+        have: Vec::new(),
+        group: 0,
+        search: String::new(),
+        pick: 0,
+        confirm: None,
+        status: String::new(),
+    };
+    s.draw(&mut c, &win);
+    s.reload();
+    s.draw(&mut c, &win);
+    while let Some(e) = win.wait_event() {
+        match e {
+            Event::Key('\u{1b}') if s.confirm.is_some() => s.confirm = None,
+            Event::Key('\u{1b}') => break,
+            Event::Key('\t') => s.set_group(s.group + 1),
+            Event::Key(KEY_UP) => {
+                s.pick = s.pick.saturating_sub(1);
+                s.confirm = None;
+            }
+            Event::Key(KEY_DOWN) => {
+                s.pick = (s.pick + 1).min(s.shown().len().saturating_sub(1));
+                s.confirm = None;
+            }
+            Event::Key('\n') => s.act(&mut c, &win),
+            Event::Key(KEY_DELETE) => {
+                if s.chosen().is_some_and(|a| s.installed_version(&a.name).is_some()) {
+                    s.act(&mut c, &win);
+                }
+            }
+            Event::Key('\u{8}') => {
+                s.search.pop();
+                s.pick = 0;
+            }
+            Event::Key(k) if (k.is_ascii_alphanumeric() || k == ' ' || k == '-') && s.search.len() < 30 => {
+                s.search.push(k.to_ascii_lowercase());
+                s.pick = 0;
+                s.confirm = None;
+            }
+            Event::Click { x, y, buttons } if buttons & 1 != 0 => s.click(x, y, &mut c, &win),
+            _ => {}
+        }
+        s.draw(&mut c, &win);
+    }
+    0
 }

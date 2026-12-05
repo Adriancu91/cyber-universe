@@ -31,7 +31,7 @@ const PICK: u32 = 0x00_20_70_C0;
 const ACCENT: u32 = 0x00_40_D0_FF;
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 38] = [
+const CATALOG: [(&str, &str, &str); 39] = [
     ("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e"),
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
@@ -70,6 +70,7 @@ const CATALOG: [(&str, &str, &str); 38] = [
     ("cat", "Afiseaza un fisier", "text citeste"),
     ("udp", "Proba UDP", "retea test"),
     ("hello", "Salut (proba)", "test"),
+    ("magazin", "Magazin de aplicatii", "aplicatii programe instaleaza descarca module pachete magazin noi"),
 ];
 
 /// Programs that are not for the launcher.
