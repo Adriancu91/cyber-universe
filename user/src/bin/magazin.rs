@@ -31,6 +31,7 @@ cyber_user::heap!(24 * 1024 * 1024);
 #[path = "../http_client.rs"]
 mod http_client;
 #[path = "../catalog.rs"]
+#[allow(dead_code)]
 mod catalog;
 use catalog::{App, Catalog};
 use http_client::{read_file, split_url};

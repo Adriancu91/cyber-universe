@@ -1,0 +1,8 @@
+# Captura de ecran
+cuvinte: screenshot poza ecran fereastra png
+program: captura
+
+Tot ecranul sau fereastra de sus, salvate ca PNG (fara cursor si fara fereastra capturii).
+Fereastra: butoanele "Tot ecranul", "Fereastra" si o intarziere de 3 secunde.
+Fisierele ajung in capturi/captura-NNN.png pe stick; unul existent nu se scrie niciodata peste.
+Din terminal: captura ecran|fereastra [fisier] [--dupa N].

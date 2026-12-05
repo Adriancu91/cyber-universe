@@ -1,0 +1,7 @@
+# Filme
+cuvinte: film avi mjpeg video
+program: video
+
+Reda filme AVI cu imagini Motion JPEG si sunet PCM. Sunetul tine ritmul; cadrele intarziate se sar.
+Taste: spatiu = reda / pauza, Stanga / Dreapta = 5 s, Esc = iesire.
+Din terminal: video info <fisier>, video cadru <fisier> <N> <iesire.png>.

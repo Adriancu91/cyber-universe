@@ -1,0 +1,7 @@
+# Harta discului
+cuvinte: spatiu ocupat liber plin dosare mari
+program: harta
+
+Unde s-a dus spatiul de pe stick sau disc: dosarul curent, cele mai mari primele, cu bare si procente.
+Enter sau clic = intra in dosar, Backspace = inapoi, f = deschide dosarul in Fisiere, Esc inchide.
+Din terminal: harta <dosar>.

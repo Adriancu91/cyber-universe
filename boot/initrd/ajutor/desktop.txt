@@ -1,0 +1,15 @@
+# Desktopul si bara
+cuvinte: start meniu bara ceas pornire ecran anunt notificare
+program: desktop
+
+Desktopul porneste singur. Jos e bara:
+- Start: meniul cu toate programele din /bin; un clic porneste unul.
+- Cauta: lansatorul cu cautare. La fel daca scrii o litera direct pe desktop.
+- Dreapta: profilul de putere si ceasul (cu fusul orar din Setari).
+Anunturile de pe bara (clic pe ele):
+- rosu "... a cazut": un program s-a oprit singur; raportul e in Jurnale. Clic = ascunde.
+- rosu "... a fost oprit": o aplicatie a incercat ceva ce nu are voie. Clic = Setari > Aplicatii si drepturi.
+- "Repornire necesara": pe stick e o versiune noua a OS-ului.
+- "Versiune noua": anuntata de verificarea zilnica. Clic = Setari > Actualizari.
+Daca exista un seif inchis, la pornire apare fereastra lui de parola (vezi: ajutor seif).
+Esc pe desktop il inchide (ecranul revine la consola text).

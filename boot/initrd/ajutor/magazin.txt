@@ -1,0 +1,8 @@
+# Magazinul de aplicatii
+cuvinte: aplicatii instalare catalog actualizare descarcare
+program: magazin
+
+Aplicatiile din catalogul semnat al proiectului, pe categorii; instalare, actualizare, stergere.
+Catalogul si pachetele se folosesc doar daca semnatura e buna. Inainte de "Sigur?" vezi drepturile cerute.
+Din terminal: magazin lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot
+| sterge <nume> | aproba <nume> | fisier <cale.cum>.

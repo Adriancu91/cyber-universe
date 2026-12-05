@@ -1,0 +1,9 @@
+# Confidentialitate
+cuvinte: acces secrete urme programe refuzuri intimitate
+program: confidentialitate
+
+Doar afisare: cine ce are voie si ce urme pastreaza OS-ul. Cinci pagini:
+Programe (drepturile fiecarui program care merge), Secrete (doar numele, niciodata continutul),
+Module, Urme (fisiere temporare, istoricul, conversatiile; f = deschide locul in Fisiere), Refuzuri.
+Tab sau 1-5 = pagina, Sus / Jos = rand, r = citeste din nou, Esc.
+Ca sa retragi un drept: Setari > Aplicatii si drepturi (ajutor drepturi).

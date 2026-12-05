@@ -330,6 +330,8 @@ fn run_tests() -> ! {
     test_app_rights();
     #[cfg(feature = "test-seif")]
     test_vault();
+    #[cfg(feature = "test-ajutor")]
+    test_help();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -3540,6 +3542,58 @@ fn test_vault() {
     proc::wait(desktop);
     serial_println!("test: seif la pornirea desktopului OK");
     serial_println!("test: seif OK");
+}
+
+/// P6-TUF-33 (coada #31), scenario `ajutor`: the help pages. Every page has a title, search words and a program that
+/// exists; the terminal commands (list, a shortened subject, a search, an unknown subject); the window: typing searches,
+/// Enter starts the page's program (`seif`, which prints the vault's state), Esc twice closes.
+#[cfg(feature = "test-ajutor")]
+fn test_help() {
+    use drivers::keyboard::{Key, push_key};
+    let names = fs::list("/ajutor").expect("test ajutor: /ajutor");
+    assert!(names.len() >= 30, "test ajutor: doar {} pagini", names.len());
+    for (n, _) in &names {
+        let text = alloc::string::String::from_utf8(fs::read_all(&alloc::format!("/ajutor/{}", n)).expect("test ajutor: pagina")).expect("test ajutor: text");
+        assert!(text.starts_with("# ") && text.contains("\ncuvinte: "), "test ajutor: {}: fara titlu sau cuvinte", n);
+        let prog = text.lines().find_map(|l| l.strip_prefix("program:")).map(str::trim).unwrap_or("");
+        let bin = prog.split(' ').next().unwrap_or("");
+        assert!(bin.is_empty() || fs::kind(&alloc::format!("/bin/{}", bin)).is_ok(), "test ajutor: {}: programul {} nu exista", n, bin);
+    }
+    serial_println!("test: ajutor: {} pagini, toate cu programe care exista", names.len());
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["ajutor"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/ajutor", &all).expect("test: /bin/ajutor");
+        proc::wait(id)
+    };
+    assert!(run(&["lista"]) == 0, "test ajutor: lista");
+    assert!(run(&["fis"]) == 0, "test ajutor: fis");
+    assert!(run(&["cauta", "parola"]) == 0, "test ajutor: cauta parola");
+    assert!(run(&["nimicxyz"]) == 1, "test ajutor: un subiect necunoscut nu iese cu 1");
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test ajutor: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let win = proc::spawn_path("/bin/ajutor", &["ajutor"]).expect("test: ajutor");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(300);
+    for ch in "seif".chars() {
+        push_key(Key::Char(ch));
+        sched::sleep_ms(30);
+    }
+    sched::sleep_ms(400);
+    serial_println!("AJUTOR: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Enter);
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    sched::sleep_ms(100);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test ajutor: fereastra nu iese cu 0");
+    serial_println!("test: ajutor OK");
 }
 
 /// P6-TUF-27 (coada #25), scenario `drepturi-aplicatii`: the rights of installed modules, set by the kernel from outside.
