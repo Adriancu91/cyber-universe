@@ -103,6 +103,11 @@ fn main() -> i64 {
         return match &args[1..] {
             [path, file] => match run(&c, &c.hub, path, file) {
                 Ok(()) => 0,
+                // P6-351: exit code 4 = the file is not in the hub (the OS's queue state before its first line).
+                Err(e) if e.contains(&MISSING_IN_REPO.replace("{}", &c.hub)) => {
+                    println!("gh-ia: {}", e);
+                    4
+                }
                 Err(e) => {
                     println!("gh-ia: {}", e);
                     1
@@ -259,6 +264,8 @@ fn list(c: &Config, repo: &str, dir: &str, branch: Option<&str>) -> Result<(), S
 const LIVE_BRANCH: &str = "os/live";
 /// The start of the error for a missing file or folder (the live channel's exit code 4: "not yet").
 const NOT_THERE: &str = "nu exista: ";
+/// P6-351: the words of a 404 on the default branch (`{}` = the repository).
+const MISSING_IN_REPO: &str = " nu exista in {}";
 
 /// P6-109: the names of a folder of the hub on `os/live`, with `If-None-Match` from `<file>.etag`.
 fn live_list(c: &Config, dir: &str, file: &str) -> Result<i64, String> {
@@ -329,7 +336,8 @@ fn fetch_on(c: &Config, repo: &str, path: &str, branch: Option<&str>) -> Result<
         401 => return Err("tokenul GitHub e gresit sau a expirat (401)".to_string()),
         403 => return Err("GitHub a refuzat (403): limita de cereri sau token fara drept de citire".to_string()),
         404 if branch.is_some() => return Err(format!("{}{}", NOT_THERE, path)),
-        404 => return Err(format!("{} nu exista in {} (sau depozitul e privat si lipseste tokenul)", path, repo)),
+        // P6-351: `--hub-ia` answers 4 (not there) on these words, apart from 1 (could not ask).
+        404 => return Err(format!("{}{} (sau depozitul e privat si lipseste tokenul)", path, MISSING_IN_REPO.replace("{}", repo))),
         s => return Err(format!("eroare {} de la GitHub", s)),
     }
     let j = core::str::from_utf8(&r.body).ok().and_then(|t| cyber_json::parse(t).ok()).ok_or("raspunsul GitHub nu e JSON")?;

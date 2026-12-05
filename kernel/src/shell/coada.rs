@@ -1,5 +1,7 @@
-//! P6-351 step 1 (command C-179): the OS's test queue in the hub — READING ONLY. Nothing here runs a test, touches the
-//! board or writes a file; the loop that acts on the answer comes in a later step (plan `docs/plans/P6-351.md`).
+//! P6-351 (command C-179): the OS's test queue in the hub. Step 1: reading it (pure functions). Step 3: `round`, called by
+//! the `hub asculta` loop after the hub commands — only when Adrian's switch `/usb/hub/coada-pornita` is on the stick and
+//! both cycle keys hold: it takes the next row, writes `PORNIT` in the hub and starts `ciclu::start_row`; the cycle's
+//! report (`ciclu::report`, after the restart) writes `GATA` / `ESUAT` through `note_end` (plan `docs/plans/P6-351.md`).
 //!
 //! One writer per file (the hub's rule):
 //! - `placa/coada-os.md`, written ONLY by the command centre, one test per line:
@@ -10,11 +12,15 @@
 //! means the cycle was cut (a restart in the middle): that row is resumed, never started a second time from zero.
 //! Two cycle failures in a row (ESUAT, wrong rows not counted) stop the queue.
 //! Idea: job queues of hardware test labs; our own code and format.
-// Used only by the self test until the queue loop (P6-351 step 3) calls it.
-#![cfg_attr(not(feature = "qemu-test"), allow(dead_code))]
-
-use super::ciclu;
+use super::{auto, ciclu, hubcmd};
+use crate::fs::{self, Kind};
 use alloc::{format, string::String, vec::Vec};
+
+/// The centre's queue and the OS's state file, in the hub.
+pub const QUEUE_HUB: &str = "placa/coada-os.md";
+pub const STATE_HUB: &str = "placa/coada-os-stare.md";
+/// At most this many wrong / lost rows noted in one round (then the next round goes on).
+const MAX_NOTES_PER_ROUND: usize = 5;
 
 /// Cycle failures in a row after which the queue stops by itself (C-179: "după 2 eșecuri la rând").
 pub const STOP_AFTER: usize = 2;
@@ -187,6 +193,140 @@ pub fn state_line(id: u32, what: &str, hhmm: &str, note: &str) -> String {
     }
 }
 
+/// P6-351 step 3: how a cycle's text ended, for the state file: (`GATA` | `ESUAT`, a short note on one line).
+pub fn end_of(body: &str) -> (&'static str, String) {
+    let line = |start: &str| body.lines().find(|l| l.trim_start().starts_with(start)).map(|l| String::from(l.trim()));
+    let (what, raw) = if let Some(l) = line("CICLU GATA") {
+        ("GATA", String::from(l.split_once("): ").map(|(_, r)| r).unwrap_or(l.as_str())))
+    } else if let Some(l) = line("CICLU OPRIT").or_else(|| line("CICLU ESUAT")) {
+        ("ESUAT", l)
+    } else {
+        ("ESUAT", String::from("ciclul nu a spus cum s-a terminat (vezi raportul)"))
+    };
+    // One line, no `·` (the separator of the state file), at most 160 characters.
+    let mut note: String = raw.replace('\u{b7}', "-").chars().filter(|c| *c != '\n' && *c != '\r').take(160).collect();
+    if note.is_empty() {
+        note = String::from("-");
+    }
+    (what, note)
+}
+
+fn switch_path() -> String {
+    format!("{}/coada-pornita", hubcmd::dir())
+}
+
+fn hhmm() -> String {
+    crate::drivers::rtc::now().map(|t| format!("{:02}:{:02}", t.hour, t.minute)).unwrap_or_else(|| String::from("--:--"))
+}
+
+/// One hub file through `/bin/gh-ia --hub-ia`: `Ok(None)` = not in the hub (exit code 4), `Err` = could not ask.
+fn fetch(hub_path: &str, local: &str) -> Result<Option<String>, String> {
+    let code = match crate::proc::spawn_path("/bin/gh-ia", &["gh-ia", "--hub-ia", hub_path, local]) {
+        Ok(id) => crate::proc::wait(id),
+        Err(e) => return Err(format!("/bin/gh-ia nu porneste: {}", e.message())),
+    };
+    match code {
+        0 => Ok(Some(String::from_utf8_lossy(&fs::read_all(local).unwrap_or_default()).into_owned())),
+        4 => Ok(None),
+        c => Err(format!("{} nu s-a putut lua din hub (codul {})", hub_path, c)),
+    }
+}
+
+/// Appends one line to the state file in the hub (read again first: the newest copy). `Err` = nothing changed there.
+fn append_state(line: &str) -> Result<(), String> {
+    let d = hubcmd::dir();
+    if fs::kind(d).is_err() && fs::create(d, Kind::Dir).is_err() {
+        return Err(format!("nu pot face {}", d));
+    }
+    let local = format!("{}/coada-os-stare.md", d);
+    let mut text = fetch(STATE_HUB, &local)?
+        .unwrap_or_else(|| String::from("# Starea cozii de teste OS (scrisa doar de Cyber Universe OS; coada o scrie centrul in coada-os.md)\n\n"));
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(line);
+    let _ = fs::remove(&local);
+    fs::create(&local, Kind::File).map_err(|e| format!("{}: {}", local, e.message()))?;
+    fs::write(&local, 0, text.as_bytes()).map_err(|e| format!("{}: {}", local, e.message()))?;
+    let _ = fs::flush(&local);
+    let code = match crate::proc::spawn_path("/bin/gh-trimite", &["gh-trimite", "--coada-stare", &local]) {
+        Ok(id) => crate::proc::wait(id),
+        Err(e) => return Err(format!("/bin/gh-trimite nu porneste: {}", e.message())),
+    };
+    if code == 0 { Ok(()) } else { Err(format!("gh-trimite --coada-stare: codul {}", code)) }
+}
+
+/// The end of a queue cycle (`ciclu::report` / `round`): `GATA` or `ESUAT` in the hub. Returns what happened, for the log.
+pub fn note_end(id: &str, body: &str) -> String {
+    let Some(nr) = id.strip_prefix("Q-").and_then(|n| n.parse::<u32>().ok()) else {
+        return format!("NU ({} nu e un rand al cozii)", id);
+    };
+    let (what, note) = end_of(body);
+    match append_state(&state_line(nr, what, &hhmm(), &note)) {
+        Ok(()) => format!("da ({} {})", what, note),
+        Err(e) => format!("NU ({}); runda urmatoare il noteaza ESUAT fara capat", e),
+    }
+}
+
+/// One look at the queue (the `hub asculta` loop, after the hub commands). Does nothing without the switch on the stick
+/// or while a cycle is in progress. A started row restarts the machine when its version is not the one on the stick.
+pub fn round() {
+    if fs::kind(&switch_path()).is_err() || ciclu::in_progress() {
+        return;
+    }
+    let d = hubcmd::dir();
+    let local_q = format!("{}/coada-os.md", d);
+    let local_s = format!("{}/coada-os-stare.md.citit", d);
+    for _ in 0..MAX_NOTES_PER_ROUND {
+        let queue = match fetch(QUEUE_HUB, &local_q) {
+            Ok(Some(t)) => t,
+            Ok(None) => return, // the centre has not made a queue yet
+            Err(e) => {
+                auto::say(&format!("coada: {}; incerc la runda urmatoare\n", e));
+                return;
+            }
+        };
+        let state = match fetch(STATE_HUB, &local_s) {
+            Ok(t) => t.unwrap_or_default(),
+            Err(e) => {
+                auto::say(&format!("coada: {}; incerc la runda urmatoare\n", e));
+                return;
+            }
+        };
+        let (line, start) = match next(&queue, &state) {
+            Next::Empty => return,
+            Next::Stopped(why) => {
+                if !state.lines().any(|l| l.trim_start_matches("- ").starts_with(STOPPED)) {
+                    let r = append_state(&format!("{} ({}; o porneste doar Adrian, prin centru)\n", STOPPED, why));
+                    auto::say(&format!("coada: OPRITA: {} (scris in hub: {})\n", why, if r.is_ok() { "da" } else { "NU" }));
+                }
+                return;
+            }
+            Next::Wrong(id, why) => (state_line(id, "ESUAT", &hhmm(), &format!("rand gresit: {}", why.replace('\u{b7}', "-"))), None),
+            // PORNIT without an end and no cycle on the stick: the cycle ended but its line never reached the hub.
+            Next::Resume(r) => (state_line(r.id, "ESUAT", &hhmm(), "fara capat in hub (raportul ciclului e in rezultate/os-automat)"), None),
+            Next::Start(r) => {
+                if let Err(e) = ciclu::keys() {
+                    auto::say(&format!("coada: Q-{} asteapta: {}\n", r.id, e));
+                    return;
+                }
+                (state_line(r.id, "PORNIT", &hhmm(), &r.release), Some(r))
+            }
+        };
+        if let Err(e) = append_state(&line) {
+            auto::say(&format!("coada: starea nu s-a scris in hub ({}); nimic pornit; incerc la runda urmatoare\n", e));
+            return;
+        }
+        let Some(r) = start else { continue };
+        let id = format!("Q-{}", r.id);
+        auto::say(&format!("coada: {} pornit: {} pe {}\n", id, r.test, r.release));
+        let text = ciclu::start_row(&id, &r.release, &r.test); // restarts the machine when a new version was put in place
+        auto::say(&text);
+        auto::say(&format!("coada: {}: capatul in hub: {}\n", id, note_end(&id, &text)));
+        return;
+    }
+}
+
 /// Boot-time self test (every test build).
 #[cfg(feature = "qemu-test")]
 pub fn self_test() {
@@ -233,5 +373,14 @@ pub fn self_test() {
     // 9. The same Q twice: the second is wrong.
     let dup = format!("- Q-7 \u{b7} os-1 \u{b7} {t}\n- Q-7 \u{b7} os-2 \u{b7} {t}\n");
     assert!(matches!(queue(&dup).as_slice(), [Ok(_), Err((7, _))]));
-    crate::info!("test: coada OS (P6-351): citire, reluare, randuri gresite, oprire dupa {} esecuri OK", STOP_AFTER);
+    // 10. (step 3) How a cycle's text ends in the state file; the note never carries the separator or a new line.
+    assert_eq!(end_of("== ciclu-test os-1 ==\nCICLU GATA (os-1): kronos --gpu: antrenare TRECE \u{b7} 3 ms\n"), ("GATA", String::from("kronos --gpu: antrenare TRECE - 3 ms")));
+    assert_eq!(end_of("x\nCICLU OPRIT la actualizare: versiunea veche\n").0, "ESUAT");
+    assert!(end_of("\nCICLU ESUAT: calculatorul a repornit\n").1.starts_with("CICLU ESUAT"));
+    assert_eq!(end_of("nimic").0, "ESUAT");
+    let (_, long) = end_of(&format!("CICLU OPRIT: {}", "x".repeat(400)));
+    assert!(long.chars().count() == 160 && !long.contains('\n'));
+    let line = state_line(9, end_of("CICLU GATA (os-9): TRECE").0, "14:00", &end_of("CICLU GATA (os-9): TRECE").1);
+    assert!(matches!(next(&format!("- Q-9 \u{b7} os-9 \u{b7} {t}\n"), &line), Next::Empty), "coada: GATA scris de end_of inchide randul");
+    crate::info!("test: coada OS (P6-351): citire, reluare, randuri gresite, oprire dupa {} esecuri, capatul ciclului OK", STOP_AFTER);
 }
