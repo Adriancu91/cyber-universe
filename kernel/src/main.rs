@@ -3874,6 +3874,19 @@ fn test_copies() {
     assert!(left.len() == 7 && !left.contains(&first), "test copii: dupa 8 copii raman {:?}", left);
     serial_println!("test: copii: 8 copii -> 7, cea mai veche in cos OK");
     serial_println!("COPII: ultima {}", left.last().unwrap());
+    // Step 4: the window lists them (screenshot), Esc closes it.
+    let app = proc::spawn_path("/bin/copii", &["copii"]).expect("test copii: /bin/copii");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test copii: fereastra nu se deschide");
+        sched::sleep_ms(20);
+    }
+    sched::sleep_ms(500);
+    serial_println!("COPII: captura");
+    sched::sleep_ms(1500);
+    drivers::keyboard::push_key(drivers::keyboard::Key::Escape);
+    assert!(proc::wait(app) == 0, "test copii: fereastra nu iese cu 0");
+    serial_println!("test: copii: fereastra cu lista OK");
 
     // 7. A full disk: the copy does not start, nothing is left behind.
     let (_, free) = fs::space("/disk").ok().flatten().expect("test copii: spatiul");

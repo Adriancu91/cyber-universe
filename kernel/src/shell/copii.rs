@@ -510,7 +510,7 @@ pub fn make() -> Result<String, String> {
     let tmp = format!("{}/{}.nou", dir, name);
     let written = (|| -> Result<u64, String> {
         let mut s = Sealer::new(&tmp, &master)?;
-        let mut entry = |s: &mut Sealer, n: &str, data: &[u8]| -> Result<(), String> {
+        let entry = |s: &mut Sealer, n: &str, data: &[u8]| -> Result<(), String> {
             s.push(&tar::header(n, data.len() as u64, secs)?)?;
             s.push(data)?;
             s.push(&[0u8; 512][..tar::padding(data.len() as u64)])

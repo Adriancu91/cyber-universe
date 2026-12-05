@@ -146,7 +146,16 @@ proba de punere la loc. Formatul ustar e cel din POSIX. Codul e al nostru.
 
 ## Treptele următoare
 3. Copia pe TUF, prin canalul rapid (`POST /os/copii/*`, `~/CyberCopii/`, verificată și acolo), fără seif.
-4. Aplicația `copii` (fereastră), pagina din Ajutor și vederea din panou, cu proba săptămânală de punere la loc.
+4. Vederea din panou și proba săptămânală de punere la loc (le fac odată cu treapta 3, pe ramura care are și panoul).
+
+## Treapta 4 (partea din OS) — GATA
+- **Aplicația `copii`** (`user/src/bin/copii.rs`):
+  - lista copiilor, cele mai noi primele, cu data și mărimea;
+  - butoanele „Fă o copie acum”, „Verifică” și „Pune la loc tot”; ultimul cere „Sigur?” și abia la a doua apăsare face ceva;
+  - fiecare buton deschide un terminal care rulează comanda `copii …`, deci se vede tot ce scrie nucleul;
+  - Sus / Jos sau clic alege o copie, `r` recitește lista, Esc închide; `copii lista` merge fără fereastră.
+- **Pagina din Ajutor:** `boot/initrd/ajutor/copii.txt`.
+- **Test:** în scenariul `copii`, fereastra se deschide cu 7 copii (captura `tests/screens/copii.png`) și se închide cu Esc. Scenariul `ajutor` a TRECUT.
 
 ## Stare
 - **5 dec:** planul.

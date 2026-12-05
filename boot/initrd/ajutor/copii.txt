@@ -1,0 +1,13 @@
+# Copii de rezerva
+cuvinte: backup copie rezerva salvare restaurare pune la loc arhiva
+program: copii
+
+Dosarele documente, config, sincron (si seiful) se copiaza pe stick, in /usb/copii, criptat.
+Fiecare copie e citita inapoi si verificata inainte sa primeasca numele final.
+Se pastreaza ultimele 7 copii, plus una pe saptamana, 4 saptamani; cele vechi merg in cos.
+Nu intra niciodata: firmware/, cheile (*.cheie), github.token, cyber.rw.
+Copiile programate: o data pe zi (ore = ... in config/copii.toml); se opresc din Setari > Pornire.
+Fereastra: Fa o copie acum, Verifica, Pune la loc tot (cere Sigur? inainte). Sus / Jos alege, Esc inchide.
+Din terminal: copii, copii acum, copii verifica <copie>, copii pune-la-loc <copie> [fisier], copii cheie.
+Pe alt calculator: tools/copii-deschide.py <copie> <cheie> face din copie un .tar obisnuit.
+Fara cheie copiile nu se deschid: pastreaz-o si in seif.
