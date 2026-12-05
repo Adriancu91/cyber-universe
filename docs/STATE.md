@@ -3,6 +3,10 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-05 19:40 – ~20:55 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 19:41. `env-check --install` OK. Nicio PREDARE nouă Cyber-GPU (ultima `33ec45c`, legată în P6-362), nicio comandă nouă `stare: nou`.
+  - **CI 604 VERDE** (41 / 41, ~20:45) → **Release `os-604` publicat** (paznicul P6-351 pasul 6 + scenariul `log` reparat). Nimic nou pentru placă → anunțat în hub fără rând de test.
+  - **`wip/P6-362` unit în `main`** (P6-362 crate-urile Cyber-GPU `33ec45c`, P6-363 `antrenare adunare-sim`): unire curată; build OK, `boot` + `antrenare-adunare-sim` TREC local. Push fără `[skip ci]` → **CI 605** → Release la verde (nimic nou pentru placă).
+  - **Pentru sesiunea următoare:** (1) CI 605 verde → Release-ul apare singur; anunță în hub (nimic nou pentru placă). Dacă e roșu: repară întâi. (2) P6-351: proba pe workstation cu Adrian (`permite-paznic`, `paznic proba`). (3) Adunarea în pașii de producție doar după o PREDARE Cyber-GPU cu `--pas-q8…`. (4) PREDĂRI noi / comenzi noi.
 - 2026-12-05 18:40 – ~19:30 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 18:43 (hub `8883507`). `env-check --install` OK. Copia locală era pe HEAD detașat → `main` aliniat la `origin/main`.
   - **CI 604** (`47542144286`, paznicul P6-351 pasul 6 + scenariul `log` reparat) merge încet pe GitHub: la ~19:15 **13 / 41 verzi, niciun roșu**. NU am împins nimic în `main` (doar acest STATE cu `[skip ci]`).
   - **PREDAREA Cyber-GPU `33ec45c` (C-170 G3 b, adunarea loturilor în motor, SIMULARE) legată: P6-362** pe **`wip/P6-362`**: crate-urile Cyber-GPU `df25557` → `33ec45c` (doar adăugări, verificat; include `33eb19b`). Nimic nou pentru placă, nicio probă cerută. `boot`, `kronos-gpu-mm-tc-d3h`, `ghpush` (125) TREC.
