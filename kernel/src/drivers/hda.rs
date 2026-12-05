@@ -959,6 +959,17 @@ pub fn turn_on() -> Result<String, String> {
     Ok(text)
 }
 
+/// P6-TUF-69: the card's state for a report, without ever starting it.
+pub fn state() -> String {
+    if let Some(h) = HDA.lock().as_ref() {
+        return format!("pornita: {}", h.describe());
+    }
+    match crate::pci::find_all(0x04, 0x03, 0x00).first() {
+        Some(d) => format!("placa HDA {:04x}:{:04x} gasita, oprita (nu o pornesc)", d.vendor, d.device),
+        None => String::from("nicio placa HDA"),
+    }
+}
+
 /// At boot: started only in a virtual machine; on real hardware the card is only named.
 pub fn init_boot() {
     if crate::pci::find_all(0x04, 0x03, 0x00).is_empty() {
