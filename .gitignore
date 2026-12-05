@@ -6,3 +6,4 @@ target/
 /limine/
 .DS_Store
 kernel/target/
+__pycache__/
