@@ -1,60 +1,143 @@
-//! Settings: the time zone of the clock and the keyboard layout, saved on the stick (/usb/config/settings.toml),
-//! else in /disk/config/settings.toml (P6-61)
-//! (the desktop reads the time zone; the layout is applied at start-up once the Romanian layout
-//! exists, P4-12). `q` or Escape closes the window.
+//! Settings (P6-TUF-13, coada #11 of the TUF lab = idei #14): panels on the left, a search box on top. The real
+//! settings are the time zone of the clock and the keyboard layout, saved on the stick (/usb/config/settings.toml),
+//! else in /disk/config/settings.toml (P6-61); the desktop reads the time zone, the layout is applied at start-up.
+//! The other rows lead to the tool that does the job (network, update, the bin, logs...), so a search for "wifi",
+//! "cos" or "versiune" finds the place even when it is another program.
+//! Typing searches (every word must match a row's name, panel, hint or key words); Enter goes to the first hit's panel;
+//! Up/Down change the panel; Escape clears the search, or closes the window when there is none.
+//! Inspiration (ideas only): the searchable, panel-based settings windows of desktop systems.
 #![no_std]
 #![no_main]
 
-use cyber_user::gfx::{Canvas, Event, Window};
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use cyber_user::gfx::{Canvas, Event, KEY_DOWN, KEY_UP, Window};
 use cyber_user::settings;
-use cyber_user::text::Line;
 use cyber_user::{error_text, println};
 
 cyber_user::entry!(main);
+cyber_user::heap!(128 * 1024);
 
-const W: usize = 400;
-const H: usize = 220;
+const W: usize = 720;
+const H: usize = 440;
+/// The search box across the top.
+const BOX_H: usize = 44;
+/// The panel list on the left.
+const LEFT_W: usize = 190;
+const PANEL_Y: usize = 52;
+const PANEL_H: usize = 34;
+/// The rows on the right: label and hint at RX, the value before CTRL_X, the buttons after it.
+pub const RX: usize = LEFT_W + 12;
+pub const ROW_Y: usize = 52 + 28;
+pub const ROW_H: usize = 50;
+pub const CTRL_X: usize = W - 200;
+/// Button rectangles relative to a row's top: (x, dy, w, h).
+pub const MINUS: (usize, usize, usize, usize) = (CTRL_X + 80, 6, 40, 26);
+pub const PLUS: (usize, usize, usize, usize) = (CTRL_X + 144, 6, 40, 26);
+pub const WIDE: (usize, usize, usize, usize) = (CTRL_X + 80, 6, 104, 26);
+pub const SAVE: (usize, usize, usize, usize) = (W - 150, H - 46, 134, 30);
+const ROWS_MAX: usize = (H - 52 - ROW_Y) / ROW_H;
+
 const BG: u32 = 0x00_F4_F6_F8;
+const SIDE: u32 = 0x00_E2_E7_EC;
 const TEXT: u32 = 0x00_10_18_20;
 const DIM: u32 = 0x00_60_70_80;
 const BUTTON: u32 = 0x00_20_70_C0;
+const PICK: u32 = 0x00_C8_DC_F0;
 const WHITE: u32 = 0x00_FF_FF_FF;
 
-/// Buttons: (x, y, w, h, label).
-const MINUS: (usize, usize, usize, usize, &str) = (260, 36, 40, 26, "-");
-const PLUS: (usize, usize, usize, usize, &str) = (310, 36, 40, 26, "+");
-const LAYOUT: (usize, usize, usize, usize, &str) = (260, 76, 100, 26, "schimba");
-const SAVE: (usize, usize, usize, usize, &str) = (20, 150, 120, 28, "Salveaza");
-/// Opens a terminal that runs /bin/actualizeaza (P6-08), so its messages are visible.
-const UPDATE: (usize, usize, usize, usize, &str) = (160, 150, 160, 28, "Actualizeaza");
+const PANELS: [&str; 6] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe"];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Zone,
+    Layout,
+    /// Starts a program (path, argument or "").
+    Open(&'static str, &'static str),
+    Clock,
+    Restart,
+    Crashes,
+}
+
+struct Entry {
+    panel: usize,
+    label: &'static str,
+    hint: &'static str,
+    /// Lower case, no diacritics (typed text has none).
+    words: &'static str,
+    kind: Kind,
+}
+
+const ENTRIES: [Entry; 15] = [
+    Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
+    Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
+    Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
+    Entry { panel: 1, label: "Retea", hint: "adresa, DHCP, placa de retea, Wi-Fi", words: "internet ip wifi dhcp conexiune cablu", kind: Kind::Open("/bin/network", "") },
+    Entry { panel: 1, label: "Navigator web", hint: "pagini de internet", words: "internet pagini browser site", kind: Kind::Open("/bin/web", "") },
+    Entry { panel: 2, label: "Actualizeaza OS", hint: "ia versiunea noua pe stick (intr-un terminal)", words: "update versiune noua actualizare stick", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
+    Entry { panel: 2, label: "Repornire necesara", hint: "dupa o actualizare, pana la repornire", words: "versiune noua restart repornire", kind: Kind::Restart },
+    Entry { panel: 2, label: "Despre sistem", hint: "hardware, versiunea, revenirea la cea veche", words: "hardware versiune veche anterioara revenire procesor memorie calculator", kind: Kind::Open("/bin/despre", "") },
+    Entry { panel: 2, label: "Monitor", hint: "procese, procesor, memorie; oprirea unui program", words: "procese cpu procesor memorie grafice task manager opreste", kind: Kind::Open("/bin/monitor", "") },
+    Entry { panel: 3, label: "Fisiere", hint: "stickul, discul, dosarele", words: "dosare stick disc usb documente explorer", kind: Kind::Open("/bin/files", "") },
+    Entry { panel: 3, label: "Cosul de gunoi", hint: "ce ai sters de pe stick; se poate repune", words: "cos gunoi sterse recuperare repune golire", kind: Kind::Open("/bin/files", "/usb/.cos") },
+    Entry { panel: 4, label: "Jurnale", hint: "jurnalul sistemului si rapoartele", words: "log erori rapoarte evenimente", kind: Kind::Open("/bin/jurnale", "") },
+    Entry { panel: 4, label: "Programe cazute", hint: "de la pornire; raportul e in Jurnale", words: "cadere caderi crash erori raport", kind: Kind::Crashes },
+    Entry { panel: 5, label: "Module", hint: "pachete instalate, pornite, oprite", words: "pachete instalare extensii module", kind: Kind::Open("/bin/modules", "") },
+    Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
+];
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
-fn inside(b: (usize, usize, usize, usize, &str), x: usize, y: usize) -> bool {
-    (b.0..b.0 + b.2).contains(&x) && (b.1..b.1 + b.3).contains(&y)
+fn inside(b: (usize, usize, usize, usize), top: usize, x: usize, y: usize) -> bool {
+    (b.0..b.0 + b.2).contains(&x) && (top + b.1..top + b.1 + b.3).contains(&y)
+}
+
+/// How well `word` (lower case) matches the entry; 0 = not at all.
+fn score(e: &Entry, word: &str) -> u32 {
+    let label = e.label.to_lowercase();
+    let panel = PANELS[e.panel].to_lowercase();
+    if label.split(' ').any(|t| t.starts_with(word)) {
+        80
+    } else if e.words.split(' ').any(|t| t.starts_with(word)) {
+        60
+    } else if panel.split(' ').any(|t| t.starts_with(word)) {
+        40
+    } else if label.contains(word) || e.words.contains(word) || e.hint.to_lowercase().contains(word) {
+        20
+    } else {
+        0
+    }
 }
 
 struct Settings {
     zone: i32,
     ro: bool,
-    status: Line,
+    saved: (i32, bool),
+    panel: usize,
+    query: String,
+    hits: Vec<usize>,
+    status: String,
 }
 
 impl Settings {
-    fn text(&self) -> Line {
-        let mut l = Line::new();
-        l.push("# Setarile Cyber Universe (aplicatia Setari)\nfus_orar = \"");
-        l.push(if self.zone < 0 { "-" } else { "+" }).num(self.zone.unsigned_abs() as u64);
-        l.push("\"\ntastatura = \"").push(if self.ro { "ro" } else { "us" }).push("\"\n");
-        l
+    fn text(&self) -> String {
+        format!(
+            "# Setarile Cyber Universe (aplicatia Setari)\nfus_orar = \"{}{}\"\ntastatura = \"{}\"\n",
+            if self.zone < 0 { "-" } else { "+" },
+            self.zone.unsigned_abs(),
+            if self.ro { "ro" } else { "us" }
+        )
     }
 
     fn save(&mut self) {
         let text = self.text();
-        self.status = Line::new();
-        match settings::save(text.as_str().as_bytes()) {
+        match settings::save(text.as_bytes()) {
             Ok(path) => {
-                self.status.push("salvat in ").push(path);
+                self.status = format!("salvat in {}", path);
+                self.saved = (self.zone, self.ro);
                 println!(
                     "settings: salvat fus_orar {}{}, tastatura {} in {}",
                     if self.zone < 0 { "-" } else { "+" },
@@ -63,29 +146,176 @@ impl Settings {
                     path
                 );
             }
-            Err(e) if e == -5 => {
-                self.status.push("salvare incompleta");
+            Err(-5) => self.status = "salvare incompleta".to_string(),
+            Err(e) => self.status = format!("nu pot salva: {}", error_text(e)),
+        }
+    }
+
+    /// The rows on the right: the panel's, or the search hits.
+    fn rows(&self) -> Vec<usize> {
+        if self.query.is_empty() { (0..ENTRIES.len()).filter(|&i| ENTRIES[i].panel == self.panel).collect() } else { self.hits.clone() }
+    }
+
+    fn search(&mut self) {
+        let q = self.query.to_lowercase();
+        let words: Vec<&str> = q.split(' ').filter(|w| !w.is_empty()).collect();
+        let mut scored: Vec<(u32, usize)> = Vec::new();
+        for (i, e) in ENTRIES.iter().enumerate() {
+            let s: Vec<u32> = words.iter().map(|w| score(e, w)).collect();
+            if !words.is_empty() && s.iter().all(|&v| v > 0) {
+                scored.push((s.iter().sum(), i));
             }
-            Err(e) => {
-                self.status.push("nu pot salva: ").push(error_text(e));
+        }
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        self.hits = scored.into_iter().map(|(_, i)| i).collect();
+        if self.query.is_empty() {
+            return;
+        }
+        match self.hits.first() {
+            Some(&i) => println!(
+                "settings: cautare \"{}\": {} rezultate, primul {} ({})",
+                self.query,
+                self.hits.len(),
+                ENTRIES[i].label,
+                PANELS[ENTRIES[i].panel]
+            ),
+            None => println!("settings: cautare \"{}\": nimic", self.query),
+        }
+    }
+
+    /// False when the window should close.
+    fn key(&mut self, k: char) -> bool {
+        match k {
+            '\u{1b}' if self.query.is_empty() => return false,
+            '\u{1b}' => {
+                self.query.clear();
+                self.search();
             }
+            '\u{8}' => {
+                self.query.pop();
+                self.search();
+            }
+            '\n' => {
+                if let Some(&i) = self.hits.first() {
+                    self.panel = ENTRIES[i].panel;
+                    println!("settings: la panoul {}", PANELS[self.panel]);
+                    self.query.clear();
+                    self.search();
+                }
+            }
+            KEY_UP if self.query.is_empty() => self.panel = self.panel.saturating_sub(1),
+            KEY_DOWN if self.query.is_empty() => self.panel = (self.panel + 1).min(PANELS.len() - 1),
+            c if (' '..='~').contains(&c) && self.query.len() < 30 => {
+                self.query.push(c);
+                self.search();
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn click(&mut self, x: usize, y: usize) {
+        if x < LEFT_W && y >= PANEL_Y {
+            let i = (y - PANEL_Y) / PANEL_H;
+            if i < PANELS.len() {
+                self.panel = i;
+                self.query.clear();
+                self.search();
+            }
+            return;
+        }
+        if inside(SAVE, 0, x, y) {
+            self.save();
+            return;
+        }
+        for (row, &i) in self.rows().iter().take(ROWS_MAX).enumerate() {
+            let top = ROW_Y + row * ROW_H;
+            match ENTRIES[i].kind {
+                Kind::Zone if inside(MINUS, top, x, y) => self.zone = (self.zone - 1).max(-12),
+                Kind::Zone if inside(PLUS, top, x, y) => self.zone = (self.zone + 1).min(14),
+                Kind::Layout if inside(WIDE, top, x, y) => self.ro = !self.ro,
+                Kind::Open(path, arg) if inside(WIDE, top, x, y) => {
+                    let r = if arg.is_empty() { cyber_user::spawn(path) } else { cyber_user::spawn_with(path, arg) };
+                    self.status = if r < 0 { format!("{}: {}", path, error_text(r)) } else { format!("pornit {}", path) };
+                    println!("settings: {}", self.status);
+                }
+                _ => continue,
+            }
+            if (self.zone, self.ro) != self.saved {
+                self.status = "schimbat; apasa Salveaza".to_string();
+            }
+            return;
+        }
+    }
+
+    /// The value shown before a row's buttons.
+    fn value(&self, kind: Kind) -> String {
+        match kind {
+            Kind::Zone => format!("UTC{}{}", if self.zone < 0 { "-" } else { "+" }, self.zone.unsigned_abs()),
+            Kind::Layout => String::from(if self.ro { "romana" } else { "engleza" }),
+            Kind::Clock => match cyber_user::time() {
+                Some(t) => format!("{:02}:{:02}", (t.hour as i32 + self.zone).rem_euclid(24), t.minute),
+                None => String::from("--:--"),
+            },
+            Kind::Restart => {
+                let mut buf = [0u8; 160];
+                match cyber_user::restart_needed(&mut buf) {
+                    Some((_, new)) => format!("da: {}", new),
+                    None => String::from("nu"),
+                }
+            }
+            Kind::Crashes => {
+                let mut buf = [0u8; 1024];
+                cyber_user::last_crash(&mut buf).0.to_string()
+            }
+            Kind::Open(..) => String::new(),
         }
     }
 
     fn draw(&self, c: &mut Canvas, win: &Window) {
         c.fill(0, 0, W, H, BG);
-        let mut zone = Line::new();
-        zone.push("Fus orar: UTC").push(if self.zone < 0 { "-" } else { "+" }).num(self.zone.unsigned_abs() as u64);
-        c.text(20, 42, zone.as_str(), TEXT, 2);
-        let mut layout = Line::new();
-        layout.push("Tastatura: ").push(if self.ro { "romana" } else { "engleza (SUA)" });
-        c.text(20, 82, layout.as_str(), TEXT, 2);
-        for b in [MINUS, PLUS, LAYOUT, SAVE, UPDATE] {
-            c.fill(b.0, b.1, b.2, b.3, BUTTON);
-            c.text(b.0 + (b.2 - b.4.len() * 12) / 2, b.1 + 4, b.4, WHITE, 2);
+        c.fill(8, 6, W - 16, BOX_H - 12, WHITE);
+        c.text(16, 13, &format!("Cauta in setari: {}_", self.query), TEXT, 2);
+        c.fill(0, BOX_H, LEFT_W, H - BOX_H, SIDE);
+        for (i, name) in PANELS.iter().enumerate() {
+            let y = PANEL_Y + i * PANEL_H;
+            if i == self.panel && self.query.is_empty() {
+                c.fill(4, y, LEFT_W - 8, PANEL_H - 4, PICK);
+            }
+            c.text(12, y + 7, name, TEXT, if name.len() * 12 <= LEFT_W - 20 { 2 } else { 1 });
         }
-        c.text(20, 120, "Aranjamentul tastaturii se aplica la urmatoarea pornire.", DIM, 1);
-        c.text(20, 196, self.status.as_str(), DIM, 1);
+        let title = if self.query.is_empty() {
+            String::from(PANELS[self.panel])
+        } else if self.hits.is_empty() {
+            format!("Nimic pentru \"{}\"", self.query)
+        } else {
+            format!("{} rezultate (Enter = la panoul primului)", self.hits.len())
+        };
+        c.text(RX, 54, &title, BUTTON, 2);
+        for (row, &i) in self.rows().iter().take(ROWS_MAX).enumerate() {
+            let e = &ENTRIES[i];
+            let top = ROW_Y + row * ROW_H;
+            c.text(RX, top + 4, e.label, TEXT, 2);
+            let hint = if self.query.is_empty() { String::from(e.hint) } else { format!("{} - {}", PANELS[e.panel], e.hint) };
+            c.text(RX, top + 26, &hint, DIM, 1);
+            let value = self.value(e.kind);
+            if !value.is_empty() {
+                c.text(CTRL_X + 72 - value.len() * 12, top + 10, &value, TEXT, 2);
+            }
+            let buttons: &[((usize, usize, usize, usize), &str)] = match e.kind {
+                Kind::Zone => &[(MINUS, "-"), (PLUS, "+")],
+                Kind::Layout => &[(WIDE, "schimba")],
+                Kind::Open(..) => &[(WIDE, "Deschide")],
+                _ => &[],
+            };
+            for &(b, label) in buttons {
+                c.fill(b.0, top + b.1, b.2, b.3, BUTTON);
+                c.text(b.0 + (b.2 - label.len() * 12) / 2, top + b.1 + 5, label, WHITE, 2);
+            }
+        }
+        c.fill(SAVE.0, SAVE.1, SAVE.2, SAVE.3, BUTTON);
+        c.text(SAVE.0 + (SAVE.2 - 8 * 12) / 2, SAVE.1 + 7, "Salveaza", WHITE, 2);
+        c.text(RX, H - 16, &self.status, DIM, 1);
         win.present_all(c);
     }
 }
@@ -93,7 +323,16 @@ impl Settings {
 fn main() -> i64 {
     let mut buf = [0u8; 512];
     let text = settings::read(&mut buf);
-    let mut s = Settings { zone: settings::time_zone(text), ro: settings::value(text, "tastatura") == Some("ro"), status: Line::new() };
+    let (zone, ro) = (settings::time_zone(text), settings::value(text, "tastatura") == Some("ro"));
+    let mut s = Settings {
+        zone,
+        ro,
+        saved: (zone, ro),
+        panel: 0,
+        query: String::new(),
+        hits: Vec::new(),
+        status: "scrie ca sa cauti; Esc = iesire".to_string(),
+    };
     let win = match Window::open("Setari", W, H) {
         Ok(w) => w,
         Err(e) => {
@@ -103,23 +342,20 @@ fn main() -> i64 {
     };
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+    if let Some(start) = cyber_user::args().nth(1) {
+        for ch in start.chars() {
+            s.key(ch);
+        }
+    }
     s.draw(&mut c, &win);
     while let Some(e) = win.wait_event() {
         match e {
-            Event::Key('q' | '\u{1b}') => break,
-            Event::Click { x, y, buttons } if buttons & 1 != 0 => {
-                if inside(MINUS, x, y) {
-                    s.zone = (s.zone - 1).max(-12);
-                } else if inside(PLUS, x, y) {
-                    s.zone = (s.zone + 1).min(14);
-                } else if inside(LAYOUT, x, y) {
-                    s.ro = !s.ro;
-                } else if inside(SAVE, x, y) {
-                    s.save();
-                } else if inside(UPDATE, x, y) {
-                    cyber_user::spawn_with("/bin/terminal", "run actualizeaza");
+            Event::Key(k) => {
+                if !s.key(k) {
+                    break;
                 }
             }
+            Event::Click { x, y, buttons } if buttons & 1 != 0 => s.click(x, y),
             _ => {}
         }
         s.draw(&mut c, &win);

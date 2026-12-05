@@ -409,6 +409,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-lansator")]
     test_launcher();
 
+    #[cfg(feature = "test-setari")]
+    test_settings_search();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1637,6 +1640,63 @@ fn test_launcher() {
     serial_println!("test: lansator OK");
 }
 
+/// P6-TUF-13, scenario `setari`: the settings' search finds rows in every panel (by name, by key words, two words),
+/// Enter goes to the first hit's panel, a row's "Deschide" starts its program, Escape clears and then closes.
+#[cfg(feature = "test-setari")]
+fn test_settings_search() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test setari: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(300);
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(400);
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let settings = proc::spawn_path("/bin/settings", &["settings"]).expect("test: settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(300);
+    for word in ["wifi", "cos", "ora", "zzz"] {
+        typed(word);
+        key(Key::Escape); // clears the search
+    }
+    typed("versiune veche");
+    serial_println!("SETARI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Enter);
+    // The panel "Sistem": row 2 = "Despre sistem", its "Deschide" button at x 600..704.
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (sx + 650, sy + 80 + 2 * 50 + 19);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    wait_for("Deschide nu porneste Despre sistem", &|| top_named("despre").is_some());
+    let about = top_named("despre").unwrap_or(0);
+    proc::kill(about);
+    proc::wait(about);
+    sched::sleep_ms(500);
+    wait_for("setarile nu revin deasupra", &|| top_named("settings").is_some());
+    key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test setari: Esc nu inchide setarile");
+    serial_println!("test: setari cu cautare OK");
+}
+
 #[cfg(feature = "test-revenire-aleasa")]
 fn test_swap_with_old() {
     use drivers::keyboard::{Key, push_key};
@@ -1736,17 +1796,18 @@ fn test_editor_and_settings() {
     wait_for("setarile nu pornesc", &|| top_is(settings));
     sched::sleep_ms(200);
     let (_, (sx, sy)) = ui::top_window().unwrap();
-    click(sx + 330, sy + 48); // +
-    click(sx + 330, sy + 48); // +
-    click(sx + 300, sy + 88); // keyboard layout
-    click(sx + 60, sy + 160); // save
+    // P6-TUF-13: the panel "Ceas si limba": row 0 = time zone (+ at x 664..704), row 1 = layout, Salveaza at the bottom.
+    click(sx + 684, sy + 99); // +
+    click(sx + 684, sy + 99); // +
+    click(sx + 650, sy + 149); // keyboard layout
+    click(sx + 637, sy + 409); // save
     wait_for("setarile nu s-au salvat", &|| {
         fs::read_all("/disk/config/settings.toml").is_ok_and(|t| {
             let t = alloc::string::String::from_utf8_lossy(&t).into_owned();
             t.contains("fus_orar = \"+2\"") && t.contains("tastatura = \"ro\"")
         })
     });
-    key(Key::Char('q'));
+    key(Key::Escape);
     assert!(proc::wait(settings) == 0, "setarile nu au iesit cu 0");
 
     // Files: rows .., config/, docs/, pachete/, cyber.rw, nou.txt, ...: open nou.txt in the editor.
