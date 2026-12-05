@@ -49,7 +49,7 @@ const BUTTON: u32 = 0x00_20_70_C0;
 const PICK: u32 = 0x00_C8_DC_F0;
 const WHITE: u32 = 0x00_FF_FF_FF;
 
-const PANELS: [&str; 6] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe"];
+const PANELS: [&str; 7] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe", "Actualizari"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -62,6 +62,12 @@ enum Kind {
     Crashes,
     /// P6-TUF-31: the power profile (only the choice; no effect on the machine yet).
     Power,
+    /// P6-TUF-25 step 3: the release announced by the daily check (its "Sari" skips it).
+    Announced,
+    /// P6-TUF-25 step 3: security fixes by themselves (`automat`) or only announced (`intreaba`).
+    UpdateSecurity,
+    /// P6-TUF-25 step 3: other releases announced (`intreaba`) or not even that (`oprit`).
+    UpdateOthers,
 }
 
 struct Entry {
@@ -73,7 +79,7 @@ struct Entry {
     kind: Kind,
 }
 
-const ENTRIES: [Entry; 17] = [
+const ENTRIES: [Entry; 21] = [
     Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
     Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
     Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
@@ -90,6 +96,10 @@ const ENTRIES: [Entry; 17] = [
     Entry { panel: 4, label: "Jurnale", hint: "jurnalul sistemului si rapoartele", words: "log erori rapoarte evenimente", kind: Kind::Open("/bin/jurnale", "") },
     Entry { panel: 4, label: "Programe cazute", hint: "de la pornire; raportul e in Jurnale", words: "cadere caderi crash erori raport", kind: Kind::Crashes },
     Entry { panel: 5, label: "Module", hint: "pachete instalate, pornite, oprite", words: "pachete instalare extensii module", kind: Kind::Open("/bin/modules", "") },
+    Entry { panel: 6, label: "Versiune noua", hint: "anuntata de verificarea zilnica; Sari = nu o mai anunta", words: "update actualizare versiune noua disponibila sari peste", kind: Kind::Announced },
+    Entry { panel: 6, label: "Reparatii de securitate", hint: "semnate: se instaleaza singure, niciodata cand placa e ocupata", words: "update actualizare securitate automat reparatii", kind: Kind::UpdateSecurity },
+    Entry { panel: 6, label: "Versiuni mari si mici", hint: "doar anuntate; se instaleaza numai cu acordul tau", words: "update actualizare versiune mare mica anunt", kind: Kind::UpdateOthers },
+    Entry { panel: 6, label: "Instaleaza acum", hint: "ia ultima versiune pe stick (intr-un terminal)", words: "update actualizare instaleaza acum versiune noua", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
     Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
 ];
 
@@ -120,7 +130,10 @@ struct Settings {
     zone: i32,
     ro: bool,
     power: usize,
-    saved: (i32, bool, usize),
+    /// P6-TUF-25 step 3: `actualizari_securitate = automat` and `actualizari_mari = intreaba` (the defaults).
+    security_auto: bool,
+    announce_others: bool,
+    saved: (i32, bool, usize, bool, bool),
     panel: usize,
     query: String,
     hits: Vec<usize>,
@@ -130,12 +143,18 @@ struct Settings {
 impl Settings {
     /// The settings file with this window's values; P6-TUF-31: every other line of the file is kept.
     fn text(&self) -> String {
-        let mut old = [0u8; 1024];
+        let mut old = [0u8; 2048];
         let current = settings::read(&mut old);
         let base = if current.is_empty() { "# Setarile Cyber Universe (aplicatia Setari)\n" } else { current };
         let zone = format!("{}{}", if self.zone < 0 { "-" } else { "+" }, self.zone.unsigned_abs());
-        let (mut a, mut b) = ([0u8; 1024], [0u8; 1024]);
-        let steps = [("fus_orar", zone.as_str()), ("tastatura", if self.ro { "ro" } else { "us" }), ("putere", settings::POWER[self.power].0)];
+        let (mut a, mut b) = ([0u8; 2048], [0u8; 2048]);
+        let steps = [
+            ("fus_orar", zone.as_str()),
+            ("tastatura", if self.ro { "ro" } else { "us" }),
+            ("putere", settings::POWER[self.power].0),
+            ("actualizari_securitate", if self.security_auto { "automat" } else { "intreaba" }),
+            ("actualizari_mari", if self.announce_others { "intreaba" } else { "oprit" }),
+        ];
         let mut text = String::from(base);
         for (key, value) in steps {
             let n = settings::with(&text, key, value, &mut a).unwrap_or(0);
@@ -150,19 +169,32 @@ impl Settings {
         match settings::save(text.as_bytes()) {
             Ok(path) => {
                 self.status = format!("salvat in {}", path);
-                self.saved = (self.zone, self.ro, self.power);
+                self.saved = self.values();
                 println!(
-                    "settings: salvat fus_orar {}{}, tastatura {}, putere {} in {}",
+                    "settings: salvat fus_orar {}{}, tastatura {}, putere {}{} in {}",
                     if self.zone < 0 { "-" } else { "+" },
                     self.zone.abs(),
                     if self.ro { "ro" } else { "us" },
                     settings::POWER[self.power].0,
+                    if (self.security_auto, self.announce_others) == (true, true) {
+                        String::new()
+                    } else {
+                        format!(
+                            ", actualizari securitate {} mari {}",
+                            if self.security_auto { "automat" } else { "intreaba" },
+                            if self.announce_others { "intreaba" } else { "oprit" }
+                        )
+                    },
                     path
                 );
             }
             Err(-5) => self.status = "salvare incompleta".to_string(),
             Err(e) => self.status = format!("nu pot salva: {}", error_text(e)),
         }
+    }
+
+    fn values(&self) -> (i32, bool, usize, bool, bool) {
+        (self.zone, self.ro, self.power, self.security_auto, self.announce_others)
     }
 
     /// The rows on the right: the panel's, or the search hits.
@@ -249,6 +281,21 @@ impl Settings {
                 Kind::Zone if inside(PLUS, top, x, y) => self.zone = (self.zone + 1).min(14),
                 Kind::Layout if inside(WIDE, top, x, y) => self.ro = !self.ro,
                 Kind::Power if inside(WIDE, top, x, y) => self.power = (self.power + 1) % settings::POWER.len(),
+                Kind::UpdateSecurity if inside(WIDE, top, x, y) => self.security_auto = !self.security_auto,
+                Kind::UpdateOthers if inside(WIDE, top, x, y) => self.announce_others = !self.announce_others,
+                Kind::Announced if inside(WIDE, top, x, y) => {
+                    let mut buf = [0u8; 512];
+                    let tag = settings::announced(&mut buf).map(|(t, _, _)| String::from(t));
+                    self.status = match tag {
+                        None => String::from("nicio versiune anuntata"),
+                        Some(t) => match settings::skip_announced(&t) {
+                            Ok(p) => format!("{} sarita (scris in {})", t, p),
+                            Err(e) => format!("nu pot sari {}: {}", t, error_text(e)),
+                        },
+                    };
+                    println!("settings: {}", self.status);
+                    return;
+                }
                 Kind::Open(path, arg) if inside(WIDE, top, x, y) => {
                     let r = if arg.is_empty() { cyber_user::spawn(path) } else { cyber_user::spawn_with(path, arg) };
                     self.status = if r < 0 { format!("{}: {}", path, error_text(r)) } else { format!("pornit {}", path) };
@@ -256,7 +303,7 @@ impl Settings {
                 }
                 _ => continue,
             }
-            if (self.zone, self.ro, self.power) != self.saved {
+            if self.values() != self.saved {
                 self.status = "schimbat; apasa Salveaza".to_string();
             }
             return;
@@ -269,6 +316,15 @@ impl Settings {
             Kind::Zone => format!("UTC{}{}", if self.zone < 0 { "-" } else { "+" }, self.zone.unsigned_abs()),
             Kind::Layout => String::from(if self.ro { "romana" } else { "engleza" }),
             Kind::Power => String::from(settings::POWER[self.power].1),
+            Kind::UpdateSecurity => String::from(if self.security_auto { "singure" } else { "intreaba" }),
+            Kind::UpdateOthers => String::from(if self.announce_others { "anuntate" } else { "oprit" }),
+            Kind::Announced => {
+                let mut buf = [0u8; 512];
+                match settings::announced(&mut buf) {
+                    Some((tag, kind, _)) => format!("{} ({})", tag, kind),
+                    None => String::from("nu"),
+                }
+            }
             Kind::Clock => match cyber_user::time() {
                 Some(t) => format!("{:02}:{:02}", (t.hour as i32 + self.zone).rem_euclid(24), t.minute),
                 None => String::from("--:--"),
@@ -320,7 +376,8 @@ impl Settings {
             }
             let buttons: &[((usize, usize, usize, usize), &str)] = match e.kind {
                 Kind::Zone => &[(MINUS, "-"), (PLUS, "+")],
-                Kind::Layout | Kind::Power => &[(WIDE, "schimba")],
+                Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers => &[(WIDE, "schimba")],
+                Kind::Announced => &[(WIDE, "Sari")],
                 Kind::Open(..) => &[(WIDE, "Deschide")],
                 _ => &[],
             };
@@ -337,19 +394,22 @@ impl Settings {
 }
 
 fn main() -> i64 {
-    let mut buf = [0u8; 512];
+    let mut buf = [0u8; 2048];
     let text = settings::read(&mut buf);
     let (zone, ro) = (settings::time_zone(text), settings::value(text, "tastatura") == Some("ro"));
     let mut s = Settings {
         zone,
         ro,
         power: settings::power(text),
-        saved: (zone, ro, settings::power(text)),
+        security_auto: settings::value(text, "actualizari_securitate") != Some("intreaba"),
+        announce_others: settings::value(text, "actualizari_mari") != Some("oprit"),
+        saved: (0, false, 0, false, false),
         panel: 0,
         query: String::new(),
         hits: Vec::new(),
         status: "scrie ca sa cauti; Esc = iesire".to_string(),
     };
+    s.saved = s.values();
     let win = match Window::open("Setari", W, H) {
         Ok(w) => w,
         Err(e) => {

@@ -52,6 +52,49 @@ pub fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+/// P6-TUF-25 step 3: the release the daily check announced (`actualizeaza --automat` writes it on the stick, or on the
+/// test disk), as (tag, kind, notes); None when nothing waits for Adrian's click.
+pub const ANNOUNCED: [&str; 2] = ["/usb/actualizare-disponibila.txt", "/disk/actualizare-disponibila.txt"];
+
+pub fn announced(buf: &mut [u8]) -> Option<(&str, &str, &str)> {
+    for path in ANNOUNCED {
+        let fd = crate::open(path);
+        if fd < 0 {
+            continue;
+        }
+        let n = crate::read(fd, buf).max(0) as usize;
+        crate::close(fd);
+        let mut lines = core::str::from_utf8(&buf[..n]).ok()?.lines();
+        let tag = lines.next().filter(|t| t.starts_with("os-"))?;
+        return Some((tag, lines.next().unwrap_or("?"), lines.next().unwrap_or("")));
+    }
+    None
+}
+
+/// P6-TUF-25 step 3: "Sari peste versiunea asta": the announcement goes and the daily check stays quiet about `tag`
+/// (`actualizare-sarita.txt` next to it). Returns the announcement's place, or the error.
+pub fn skip_announced(tag: &str) -> Result<&'static str, i64> {
+    for path in ANNOUNCED {
+        if crate::remove(path) < 0 {
+            continue;
+        }
+        let skipped = if path.starts_with("/usb") { "/usb/actualizare-sarita.txt" } else { "/disk/actualizare-sarita.txt" };
+        let _ = crate::remove(skipped);
+        let r = crate::create(skipped, false);
+        let fd = if r < 0 { r } else { crate::open(skipped) };
+        if fd < 0 {
+            return Err(fd);
+        }
+        let line = [tag.as_bytes(), b"\n"];
+        for part in line {
+            crate::write(fd as u64, part);
+        }
+        crate::close(fd);
+        return Ok(skipped);
+    }
+    Err(-3)
+}
+
 /// The time zone in hours (from "+3", "-1", "0"); 0 if not set.
 pub fn time_zone(text: &str) -> i32 {
     let Some(v) = value(text, "fus_orar") else { return 0 };

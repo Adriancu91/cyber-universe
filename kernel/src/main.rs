@@ -2578,6 +2578,49 @@ fn test_power() {
     assert!(proc::wait(settings) == 0, "test putere: setarile nu ies cu 0");
     serial_println!("test: putere in Setari OK");
 
+    // P6-TUF-25 step 3: the panel "Actualizari": the two choices saved (the other lines kept), "Sari" on the release
+    // the daily check announced; then the desktop's notice opens Setari at it.
+    let announce = || {
+        let a = "/disk/actualizare-disponibila.txt";
+        let _ = fs::remove(a);
+        fs::create(a, fs::Kind::File).expect("test: anunt");
+        fs::write(a, 0, b"os-44\nmare\nproba de anunt\n").expect("test: anunt");
+    };
+    announce();
+    let settings = proc::spawn_path("/bin/settings", &["settings"]).expect("test: settings");
+    wait_for("setarile nu pornesc (2)", &|| ui::top_window().is_some_and(|(o, _)| o == settings));
+    sched::sleep_ms(300);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 60, sy + 271); // the panel "Actualizari"
+    click(sx + 650, sy + 149); // Reparatii de securitate: schimba
+    click(sx + 650, sy + 199); // Versiuni mari si mici: schimba
+    click(sx + 637, sy + 409); // Salveaza
+    wait_for("politica de actualizare nu s-a salvat", &|| {
+        let t = read();
+        t.contains("actualizari_securitate = \"intreaba\"") && t.contains("actualizari_mari = \"oprit\"")
+    });
+    assert!(read().contains("altceva = \"pastrat\"") && read().contains("putere = \"economic\""), "test putere: actualizarile au pierdut randuri");
+    click(sx + 650, sy + 99); // Versiune noua: Sari
+    wait_for("Sari nu a sarit os-44", &|| {
+        fs::read_all("/disk/actualizare-sarita.txt").is_ok_and(|s| s == b"os-44\n") && fs::kind("/disk/actualizare-disponibila.txt").is_err()
+    });
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test putere: setarile (2) nu ies cu 0");
+    announce();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    sched::sleep_ms(2000);
+    click(230, h - 16); // the notice on the bar
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("anuntul nu deschide Setari", &|| top_name().as_deref() == Some("settings"));
+    let opened = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    proc::kill(opened);
+    proc::wait(opened);
+    proc::kill(desktop);
+    proc::wait(desktop);
+    let _ = fs::remove("/disk/actualizare-disponibila.txt");
+    serial_println!("test: actualizari in Setari si pe desktop OK");
+
     let win = proc::spawn_path("/bin/putere", &["putere"]).expect("test: /bin/putere");
     wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
     sched::sleep_ms(600);
@@ -3468,6 +3511,9 @@ fn test_update() {
     assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: cu `intreaba` s-a instalat");
     assert!(fs::read_all("/disk/actualizare-disponibila.txt").is_ok_and(|a| a.starts_with(b"os-45\nsecuritate\n")), "test: os-45 nu e anuntata");
     fs::remove("/disk/config/settings.toml").expect("test: setarile");
+    put("/disk/actualizare-sarita.txt", b"os-45\n"); // Setari > Actualizari > Sari
+    assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: os-45 sarita s-a instalat");
+    fs::remove("/disk/actualizare-sarita.txt").expect("test: sarita");
     assert!(revenire::check_once("/disk") == Some(0), "test: reparatia os-45 a esuat");
     assert!(version_is(b"commit test-actualizare-45"), "test: reparatia de securitate nu s-a instalat singura");
     assert!(fs::kind("/disk/actualizare-disponibila.txt").is_err(), "test: anuntul a ramas dupa instalare");

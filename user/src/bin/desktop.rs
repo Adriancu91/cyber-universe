@@ -76,6 +76,8 @@ struct Desktop {
     clock: Option<(u8, u8)>,
     /// P6-TUF-07: a new OS version waits on the stick for a restart (the notice is on the bar).
     restart: bool,
+    /// P6-TUF-25 step 3: a release announced by the daily check is on the bar (a click opens Setari at it).
+    announced: bool,
     /// P6-TUF-11: crashes since boot, and how many the user has already seen (a click on the notice hides it).
     crashes: u32,
     crashes_seen: u32,
@@ -148,6 +150,19 @@ impl Desktop {
         } else if let Some((running, new)) = restart {
             line.push("Repornire necesara: pe stick e ").push(new).push(" (merge ").push(running).push(")");
         }
+        // P6-TUF-25 step 3: after the crash and the restart notices, a release waiting for Adrian's click.
+        let mut ann_buf = [0u8; 512];
+        let announced = cyber_user::settings::announced(&mut ann_buf);
+        if let (true, Some((tag, kind, _))) = (line.as_str().is_empty(), announced) {
+            line.push("Versiune noua ").push(tag).push(" (").push(kind).push("): clic = Setari > Actualizari");
+        }
+        if announced.is_some() != self.announced {
+            match announced {
+                Some((tag, kind, _)) => println!("desktop: versiune noua anuntata: {} ({})", tag, kind),
+                None => println!("desktop: anuntul de versiune noua a disparut"),
+            }
+            self.announced = announced.is_some();
+        }
         if !line.as_str().is_empty() {
             let x = NOTICE_X;
             let room = w.saturating_sub(x + 5 * 12 + 40 + power_w + 12);
@@ -204,6 +219,9 @@ impl Desktop {
             self.crashes_seen = self.crashes;
             println!("desktop: anuntul de cadere ascuns");
             self.draw_bar();
+        } else if y >= self.bar_y() && x >= NOTICE_X - 8 && x < NOTICE_X + 400 && self.announced && !self.restart {
+            let r = cyber_user::spawn_with("/bin/settings", "versiune noua");
+            println!("desktop: anuntul de versiune noua -> Setari{}", if r < 0 { " (nu porneste)" } else { "" });
         } else if self.menu_open && (mx..mx + mw).contains(&x) && (my + 4..my + mh - 4).contains(&y) {
             let i = (y - my - 4) / ITEM_H;
             let mut path = [0u8; 40];
@@ -254,7 +272,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, crashes: 0, crashes_seen: 0, power: "" };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "" };
     let mut ticks = 0u32;
     d.draw_logo();
     d.draw_bar();
@@ -278,7 +296,9 @@ fn main() -> i64 {
                 let mut buf = [0u8; 160];
                 let mut crash_buf = [0u8; 1024];
                 let new_crash = ticks % 5 == 0 && cyber_user::last_crash(&mut crash_buf).0 != d.crashes;
-                if local_time() != d.clock || new_crash || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
+                let mut ann_buf = [0u8; 512];
+                let new_announced = ticks % 5 == 0 && cyber_user::settings::announced(&mut ann_buf).is_some() != d.announced;
+                if local_time() != d.clock || new_crash || new_announced || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
             }

@@ -443,6 +443,11 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
     }
     // P6-TUF-25 step 2: by itself only a security fix (signed: the key was checked above); the rest waits for a click.
     if let Some(p) = auto {
+        let skipped = read_file(&path_of(c, "actualizare-sarita.txt"), 64).map(|s| String::from_utf8_lossy(&s).trim().to_string());
+        if skipped.as_deref() == Some(tag.as_str()) {
+            println!("actualizeaza: automat: {} a fost sarita de Adrian (Setari > Actualizari); nu o mai anunt", tag);
+            return Ok(());
+        }
         let kind = release_manifest.as_ref().map_or("necunoscut (fara ACTUALIZARE.toml)", |m| m.kind.as_str());
         if !(kind == "securitate" && p.security_by_itself) {
             if !p.announce_others {

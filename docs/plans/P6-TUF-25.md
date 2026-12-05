@@ -102,7 +102,13 @@ Ce lipsește:
   - Abateri de la plan: politica stă în setările obișnuite (`config/settings.toml`: `actualizari_securitate =
     "automat"|"intreaba"`, `actualizari_mari = "intreaba"|"oprit"`), nu într-un fișier separat. Descărcarea dinainte în
     `boot/nou/` a versiunilor mari nu e făcută: se descarcă la clic (cum e acum).
-  - Rămân: panoul din Setări, anunțul pe desktop și fereastra „Instalează acum / Mai târziu / Sari peste”.
+- Pasul 3 făcut: în Setări, panoul „Actualizări”, cu rândurile:
+  - Versiune nouă, cu butonul „Sari”, care scrie `actualizare-sarita.txt`, iar verificarea zilnică nu o mai anunță;
+  - Reparații de securitate: singure sau întreabă;
+  - Versiuni mari și mici: anunțate sau oprit;
+  - Instalează acum.
+  Pe desktop, anunțul „Versiune nouă os-N (fel): clic = Setări > Actualizări” apare după anunțul de cădere și după cel de repornire.
+  „Mai târziu” înseamnă să nu faci nimic: anunțul rămâne.
 - **De pus în `.github/workflows/ci.yml` de centru sau de sesiunea OS** (tokenul laboratorului nu are dreptul `workflow`):
   pasul „Fișierele pentru Release (P6-07)” primește mediul de mai jos; fără el `release-files.sh` lucrează ca înainte
   (fără manifest și fără semnătură).
