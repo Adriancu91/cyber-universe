@@ -119,6 +119,16 @@
   .filtre select, .filtre input { background:#050916; border:1px solid var(--linie); border-radius:8px; padding:6px 8px; color:var(--text); font-size:13.5px; }
   .filtre input { flex:1; min-width:160px; }
   .filtre a { color:var(--cyan); border:1px solid rgba(34,211,238,.5); border-radius:8px; padding:6px 12px; text-decoration:none; }
+  #clopot { cursor:pointer; color:var(--gri); }
+  #clopot.noi { color:var(--auriu); border-color:rgba(245,185,66,.6); }
+  .lista-notificari { position:fixed; right:14px; top:58px; width:min(420px, 92vw); max-height:70vh; overflow:auto; z-index:8;
+                      background:var(--card); border:1px solid var(--linie); border-radius:12px; padding:10px 12px; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  .notif { border-left:3px solid var(--linie); padding:6px 10px; margin:6px 0; background:var(--card2); border-radius:6px; font-size:13.5px; }
+  .notif .cand { color:var(--gri); font-size:12px; }
+  .notif.record { border-left-color:var(--auriu); } .notif.test { border-left-color:var(--cyan); }
+  .notif.oprit { border-left-color:var(--rosu); } .notif.pornit { border-left-color:var(--verde); }
+  #toasturi { position:fixed; right:14px; bottom:14px; display:flex; flex-direction:column; gap:8px; z-index:10; width:min(380px, 92vw); }
+  #toasturi .notif { background:var(--card); box-shadow:0 8px 24px rgba(0,0,0,.55); cursor:pointer; margin:0; }
   .rasp button { background:var(--card2); color:var(--text); border:1px solid var(--linie); border-radius:8px; padding:5px 10px; cursor:pointer; font-size:13px; }
   .rasp button:hover { border-color:rgba(34,211,238,.5); }
   pre.jurnal { max-height:520px; }
@@ -131,7 +141,10 @@
   <div class="sigla">Cyber Universe <span>· panou live</span></div>
   <span id="record" class="cip record" hidden></span>
   <span id="stare" class="cip rau">se încarcă…</span>
+  <button id="clopot" class="cip" type="button" aria-label="notificări">🔔 <span id="clopot-n">0</span></button>
 </header>
+<div id="notificari" class="lista-notificari" hidden></div>
+<div id="toasturi"></div>
 <nav id="file">
   <a href="#acum" data-fila="acum">Acum</a>
   <a href="#placa" data-fila="placa">Placa</a>
@@ -633,6 +646,39 @@ function renderSinc(st) {
   f.replaceChildren(grid(...out));
 }
 
+// P6-TUF-38: notices (only in the page). The server finds them; the page shows a short note for each new one and keeps
+// the unread count on the bell (what was read is remembered in this browser only).
+const NOTE_KEY = "cyber-panou-notificari-citite";
+let noteRead = Number(localStorage.getItem(NOTE_KEY) || 0), noteShown = null;
+function noticeBox(n, now) {
+  const d = el("div", "notif " + n.fel);
+  d.append(el("div", null, n.text), el("div", "cand", clock(n.ora_s) + " · " + since(n.ora_s, now)));
+  return d;
+}
+function renderNotices(st) {
+  const L = st.notificari || [], top = L.reduce((m, n) => Math.max(m, n.id), 0);
+  if (noteShown === null) noteShown = top;  // the first look: no notes for old notices
+  L.filter(n => n.id > noteShown).reverse().forEach(n => {
+    const t = noticeBox(n, st.acum), box = document.getElementById("toasturi");
+    t.onclick = () => t.remove(); box.append(t);
+    setTimeout(() => t.remove(), 15000);
+  });
+  noteShown = Math.max(noteShown, top);
+  const unread = L.filter(n => n.id > noteRead).length, bell = document.getElementById("clopot");
+  document.getElementById("clopot-n").textContent = unread;
+  bell.classList.toggle("noi", unread > 0);
+  const list = document.getElementById("notificari");
+  list.replaceChildren(el("h2", null, "Notificări"));
+  if (!L.length) list.append(el("div", "gol", "nicio notificare încă (record nou, test terminat, laborator oprit)"));
+  L.forEach(n => list.append(noticeBox(n, st.acum)));
+}
+document.getElementById("clopot").onclick = () => {
+  const list = document.getElementById("notificari");
+  list.hidden = !list.hidden;
+  const top = ((last && last.notificari) || []).reduce((m, n) => Math.max(m, n.id), 0);
+  if (!list.hidden && top > noteRead) { noteRead = top; localStorage.setItem(NOTE_KEY, String(top)); if (last) renderNotices(last); }
+};
+
 function render(st) {
   last = st;
   const S = st.surse || {};
@@ -651,7 +697,7 @@ function render(st) {
   }
   const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
-  renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st); renderSinc(st);
+  renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st); renderSinc(st); renderNotices(st);
   document.getElementById("subsol").textContent =
     "Hub-ul citit de server la " + clock(st.ultima_citire) + " (la ~1 min) · pagina se reîmprospătează singură · doar citire";
 }

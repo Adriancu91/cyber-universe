@@ -521,5 +521,42 @@ class Journals(unittest.TestCase):
             srv.shutdown()
 
 
+class Announcements(unittest.TestCase):
+    """P6-TUF-38: the page's notices."""
+
+    def test_first_look_quiet_then_changes(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        clock = [1000.0]
+        n = panou.Notices(os.path.join(tmp, "n.json"), clock=lambda: clock[0])
+        rec = lambda s: {"record": {"date": {"simboluri_s": s, "procent": "100,0", "piesa": "p"}}}
+        self.assertFalse(n.check(rec("43 720"), False))  # the first look only remembers
+        self.assertFalse(n.check(rec("43 720"), False))
+        self.assertTrue(n.check(rec("44 001"), False))
+        self.assertIn("Record nou: 44 001", n.snapshot()[0]["text"])
+        test = {"rezultate": {"date": {"ultimul": {"nume": "ciclu-auto-1.txt", "gata_ms": 5, "rezultat": "REZULTAT: trece"}}}}
+        n.check(test, False)
+        test["rezultate"]["date"]["ultimul"] = {"nume": "ciclu-auto-2.txt", "gata_ms": 9, "rezultat": "REZULTAT: pica 10.1.2.3"}
+        self.assertTrue(n.check(test, False))
+        self.assertNotIn("10.1.2.3", n.snapshot()[0]["text"])  # redacted
+        self.assertTrue(n.check({}, True))
+        self.assertEqual(n.snapshot()[0]["fel"], "oprit")
+        self.assertFalse(n.check({}, None))  # no OS data: nothing said
+        lab = {"laborator": {"date": {"ora_s": 1000.0 - 4 * 3600}}}
+        n.check(lab, True)
+        lab["laborator"]["date"]["ora_s"] = 1000.0
+        self.assertTrue(n.check(lab, True))
+        self.assertIn("scrie din nou", n.snapshot()[0]["text"])
+        again = panou.Notices(os.path.join(tmp, "n.json"))  # kept across a restart
+        self.assertEqual(len(again.snapshot()), len(n.snapshot()))
+        self.assertTrue(again.check(rec("45 000"), False))
+        self.assertGreater(again.snapshot()[0]["id"], n.snapshot()[0]["id"])
+
+    def test_parse_lab(self):
+        v = panou.parse_lab("# x\n\n**Actualizat: 2026-12-05 15:10 (ora României)**\n\n## Acum — coada #36: ceva\n")
+        self.assertEqual(v["acum"], "coada #36: ceva")
+        self.assertEqual(time.strftime("%H:%M", time.localtime(v["ora_s"])), "15:10")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

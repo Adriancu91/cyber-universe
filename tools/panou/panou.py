@@ -60,6 +60,7 @@ FORM_LIVE = "cyber-live-1"
 SESSION = "panou"
 DEFAULT_COMMAND_KEY = os.path.expanduser("~/.config/cyber-panou/panou-comenzi.cheie")
 DEFAULT_JOURNAL = os.path.expanduser("~/.local/share/cyber-panou/jurnal-comenzi.txt")
+DEFAULT_NOTICES = os.path.expanduser("~/.local/share/cyber-panou/notificari.json")  # P6-TUF-38
 DEFAULT_OS_LOG = os.path.expanduser("~/.local/share/cyber-panou/jurnal-os.txt")  # P6-TUF-37: the OS log history
 OS_LOG_KEPT = 5000         # lines kept in memory (and in the file, after it is trimmed)
 OS_LOG_FILE_MAX = 2 << 20  # the file is cut back to OS_LOG_KEPT lines when it grows past this
@@ -237,6 +238,92 @@ def _thousands(n):
 
 def _percent(p):
     return f"{float(p):.1f}".replace(".", ",")
+
+
+LAB_STAMP = re.compile(r"\*\*Actualizat: (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
+LAB_QUIET_S = 3 * 3600  # P6-TUF-38: the TUF lab writes its report after every task; 3 h without one = stopped
+
+
+def parse_lab(text):
+    """`laborator-tuf/raport.md`: when the TUF lab last wrote its report (its own "Actualizat" line, Romanian time)."""
+    m = LAB_STAMP.search(text)
+    ora = time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M")) if m else None
+    first = next((l[len("## Acum — "):].strip() for l in text.splitlines() if l.startswith("## Acum — ")), "")
+    return {"ora_s": ora, "acum": first[:160]}
+
+
+class Notices:
+    """P6-TUF-38: what the page announces (only in the page, no e-mail): a new record, a board test finished, the OS
+    stopped / started sending, the TUF lab silent. Each check compares a key with the one seen before; the first look
+    only remembers it (no flood when the panel starts). Kept in a small file, so a restart of the panel still
+    announces what changed while it was off."""
+
+    KEPT = 50
+
+    def __init__(self, path=None, clock=time.time):
+        self.path, self.clock, self.lock = path, clock, threading.Lock()
+        self.keys, self.items, self.next_id = {}, collections.deque(maxlen=self.KEPT), 1
+        if path:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    v = json.load(f)
+                self.keys = dict(v.get("chei", {}))
+                self.items.extend(v.get("lista", []))
+                self.next_id = int(v.get("id", 1))
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+
+    def _see(self, name, key, kind, text):
+        """Remembers `key`; announces `text` when a key was seen before and this one differs. None = no data."""
+        if key is None:
+            return False
+        old = self.keys.get(name)
+        self.keys[name] = key
+        if old is None or old == key or text is None:
+            return False
+        self.items.append({"id": self.next_id, "ora_s": self.clock(), "fel": kind, "text": redact(text)[:300]})
+        self.next_id += 1
+        return True
+
+    def check(self, src, os_quiet, now=None):
+        now = now or self.clock()
+        new = False
+        with self.lock:
+            rec = (src.get("record") or {}).get("date")
+            if rec:
+                new |= self._see("record", f"{rec.get('simboluri_s')}|{rec.get('procent')}", "record",
+                                 f"Record nou: {rec.get('simboluri_s')} simb/s · {rec.get('procent')} % din Windows"
+                                 + (f" ({rec.get('piesa')})" if rec.get("piesa") else ""))
+            last = ((src.get("rezultate") or {}).get("date") or {}).get("ultimul")
+            if last and last.get("gata_ms") is not None:
+                res = last.get("rezultat") or "fara rand REZULTAT"
+                new |= self._see("test", last.get("nume"), "test", f"Test terminat: {last.get('nume')} — {res[:200]}")
+            if os_quiet is not None:
+                new |= self._see("os", "tacut" if os_quiet else "trimite", "oprit" if os_quiet else "pornit",
+                                 "OS-ul nu mai trimite (laboratorul de teste s-a oprit sau rețeaua a căzut)" if os_quiet
+                                 else "OS-ul trimite din nou")
+            lab = (src.get("laborator") or {}).get("date")
+            if lab and lab.get("ora_s"):
+                quiet = now - lab["ora_s"] > LAB_QUIET_S
+                new |= self._see("laborator", "tacut" if quiet else "scrie", "oprit" if quiet else "pornit",
+                                 "Laboratorul TUF nu a mai scris în raport de peste 3 ore" if quiet
+                                 else "Laboratorul TUF scrie din nou în raport")
+            if new and self.path:
+                self._save()
+        return new
+
+    def _save(self):
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path + ".nou", "w", encoding="utf-8") as f:
+                json.dump({"chei": self.keys, "lista": list(self.items), "id": self.next_id}, f, ensure_ascii=False)
+            os.replace(self.path + ".nou", self.path)
+        except OSError:
+            pass
+
+    def snapshot(self):
+        with self.lock:
+            return list(self.items)[-20:][::-1]
 
 
 def parse_record(text):
@@ -829,6 +916,7 @@ class Panel:
         self.commands = None  # P6-TUF-03: a Commands when the command key is there
         self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
         self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
+        self.notices = Notices()  # P6-TUF-38: main() gives it its file
 
     def wake(self):
         with self.changed:
@@ -874,6 +962,7 @@ class Panel:
         self._one("record", "placa/record.json", "main", parse_record)
         self._one("telefon", "live/telefon/stare.md", "os/live", parse_phone)
         self._one("kronos", "stare/kronos.md", "main", parse_kronos)
+        self._one("laborator", "laborator-tuf/raport.md", "main", parse_lab)
         self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
         self._results(now)
         try:
@@ -888,6 +977,19 @@ class Panel:
             with self.lock:
                 self.src.setdefault("puls", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
         self.last_poll = time.time()
+        self.check_notices(now)
+
+    def check_notices(self, now=None):
+        """P6-TUF-38: the announcements; the page gets them with the next state."""
+        now = now or time.time()
+        with self.lock:
+            src = {k: dict(v) for k, v in self.src.items()}
+        quiet = None
+        live = [src[k] for k in OS_SOURCES if k in src and src[k].get("ora_s")]
+        if live:
+            quiet = all(now - s["ora_s"] > STALE_S for s in live)
+        if self.notices.check(src, quiet, now):
+            self.wake()
 
     def _results(self, now=None):
         """The newest OS reports of today (`rezultate/os-automat/<azi>/`; before the first one of the day, yesterday's)."""
@@ -948,6 +1050,7 @@ class Panel:
             out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
         out["comenzi"] = self.commands.snapshot() if self.commands else None
         out["sinc"] = redact_all(self.sync.snapshot()) if self.sync else None
+        out["notificari"] = self.notices.snapshot()
         return redact_all(out)
 
 
@@ -1218,6 +1321,7 @@ def main(argv=None):
     token = None if a.dosar else gh_token()  # None: asked again at every poll (Hub.get)
     panel = Panel(Hub(a.dosar, token))
     panel.oslog = OsLog(a.jurnal_os)
+    panel.notices = Notices(DEFAULT_NOTICES)
     panel.poll()
     if a.o_data:
         print(json.dumps(panel.snapshot(), ensure_ascii=False, indent=1))
