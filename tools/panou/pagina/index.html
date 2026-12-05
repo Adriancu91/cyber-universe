@@ -5,48 +5,123 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cyber Universe OS — panou</title>
 <style>
-  :root { --fond:#0f1216; --card:#181d23; --linie:#2a313a; --text:#e6e9ee; --slab:#8d97a5;
-          --verde:#3fb27f; --rosu:#e5534b; --galben:#d6a13a; --albastru:#5b9bd5; }
+  :root { --fond:#060B1A; --card:#0D1A36; --card2:#0A142B; --linie:#1C2C52; --cyan:#22D3EE; --albastru:#3B82F6;
+          --auriu:#F5B942; --text:#E6F1FF; --gri:#7C8BA8; --verde:#34D399; --galben:#F5B942; --rosu:#F87171; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--fond); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
-  header { padding:14px 16px; border-bottom:1px solid var(--linie); display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
-  h1 { font-size:18px; margin:0; font-weight:600; flex:1 1 auto; }
-  .pastila { padding:6px 12px; border-radius:999px; font-weight:600; font-size:14px; }
-  .bine { background:rgba(63,178,127,.15); color:var(--verde); }
-  .rau { background:rgba(229,83,75,.15); color:var(--rosu); }
-  main { display:grid; gap:12px; padding:12px; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); }
-  section { background:var(--card); border:1px solid var(--linie); border-radius:10px; padding:12px 14px; min-width:0; }
-  section.tacut { border-color:var(--rosu); }
-  h2 { font-size:14px; margin:0 0 8px; color:var(--slab); text-transform:uppercase; letter-spacing:.04em;
-       display:flex; justify-content:space-between; gap:8px; }
+  html, body { margin:0; background:var(--fond); color:var(--text); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  body { background:radial-gradient(1200px 500px at 70% -200px, rgba(34,211,238,.10), transparent),
+                    radial-gradient(900px 400px at -10% 0, rgba(59,130,246,.10), transparent), var(--fond); min-height:100vh; }
+  header { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:14px 18px 10px; }
+  .sigla { font-weight:700; letter-spacing:.14em; font-size:15px; color:var(--cyan); text-transform:uppercase; flex:1 1 auto; }
+  .sigla span { color:var(--text); font-weight:400; letter-spacing:.06em; text-transform:none; }
+  .cip { padding:5px 11px; border-radius:999px; font-size:13px; font-weight:600; border:1px solid var(--linie); background:var(--card2); }
+  .cip.bine { color:var(--verde); border-color:rgba(52,211,153,.35); }
+  .cip.rau { color:var(--rosu); border-color:rgba(248,113,113,.35); }
+  .cip.record { color:var(--auriu); border-color:rgba(245,185,66,.4); }
+  nav { display:flex; gap:4px; padding:0 14px; overflow-x:auto; border-bottom:1px solid var(--linie); scrollbar-width:none; }
+  nav a { padding:10px 14px; color:var(--gri); text-decoration:none; white-space:nowrap; border-bottom:2px solid transparent; font-weight:500; }
+  nav a.activ { color:var(--cyan); border-bottom-color:var(--cyan); }
+  main { padding:14px; max-width:1300px; margin:0 auto; }
+  .fila { display:none; }
+  .fila.activa { display:block; }
+  .grila { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); }
+  section { background:linear-gradient(180deg, var(--card), var(--card2)); border:1px solid var(--linie); border-radius:12px;
+            padding:13px 15px; min-width:0; }
+  section.tacut { border-color:rgba(248,113,113,.55); }
+  h2 { font-size:12.5px; margin:0 0 9px; color:var(--gri); text-transform:uppercase; letter-spacing:.09em;
+       display:flex; justify-content:space-between; gap:8px; font-weight:600; }
   h2 .varsta { text-transform:none; letter-spacing:0; font-weight:400; }
-  .rand { margin:4px 0; }
-  .eticheta { color:var(--slab); }
-  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12.5px/1.4 ui-monospace, monospace;
-        background:#11151a; border-radius:6px; padding:8px; max-height:340px; overflow:auto; }
+  h3 { font-size:14px; margin:14px 0 6px; color:var(--cyan); font-weight:600; }
+  .rand { margin:3px 0; }
+  .eticheta { color:var(--gri); }
+  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12.5px/1.45 ui-monospace, "Cascadia Mono", monospace;
+        background:#050916; border:1px solid var(--linie); border-radius:8px; padding:8px 10px; max-height:360px; overflow:auto; color:#C9D7EE; }
   table { width:100%; border-collapse:collapse; font-size:13.5px; }
-  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--linie); vertical-align:top; }
-  th { color:var(--slab); font-weight:500; }
-  tr.acum td { color:var(--albastru); font-weight:600; }
+  td, th { text-align:left; padding:5px 6px; border-bottom:1px solid var(--linie); vertical-align:top; }
+  th { color:var(--gri); font-weight:500; }
   ul { margin:6px 0 0; padding-left:18px; }
-  li { margin:3px 0; }
-  .gol { color:var(--slab); font-style:italic; }
+  li { margin:4px 0; }
+  .gol { color:var(--gri); font-style:italic; }
   .eroare { color:var(--galben); font-size:13px; }
-  footer { padding:8px 16px 20px; color:var(--slab); font-size:12.5px; }
-  details summary { cursor:pointer; color:var(--slab); }
+  details summary { cursor:pointer; color:var(--gri); margin-top:8px; }
+  footer { padding:6px 18px 24px; color:var(--gri); font-size:12.5px; text-align:center; }
+
+  .banda { border-radius:14px; padding:16px 18px; margin-bottom:12px; border:1px solid var(--linie);
+           background:linear-gradient(90deg, rgba(124,139,168,.18), rgba(13,26,54,.6)); }
+  .banda .titlu { font-size:26px; font-weight:800; letter-spacing:.08em; }
+  .banda .ce { margin-top:4px; font-size:15px; }
+  .banda .din { margin-top:6px; font-size:12.5px; color:var(--gri); }
+  .banda.test { background:linear-gradient(90deg, rgba(34,211,238,.25), rgba(13,26,54,.6)); border-color:rgba(34,211,238,.5); }
+  .banda.test .titlu { color:var(--cyan); }
+  .banda.kronos { background:linear-gradient(90deg, rgba(245,185,66,.25), rgba(13,26,54,.6)); border-color:rgba(245,185,66,.5); }
+  .banda.kronos .titlu { color:var(--auriu); }
+  .banda.os { background:linear-gradient(90deg, rgba(59,130,246,.25), rgba(13,26,54,.6)); border-color:rgba(59,130,246,.5); }
+  .banda.os .titlu { color:#8AB4FF; }
+  .banda.liber .titlu { color:var(--text); }
+
+  .cifra { font-size:24px; font-weight:700; color:var(--text); }
+  .cifra small { font-size:13px; color:var(--gri); font-weight:400; }
+  .mini { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; }
+
+  .cat { margin-bottom:14px; }
+  .lista { display:grid; gap:8px; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); }
+  .cmd { display:flex; gap:10px; align-items:flex-start; padding:9px 10px; border:1px solid var(--linie); border-radius:10px; background:var(--card2); }
+  .cmd .punct { width:10px; height:10px; border-radius:50%; margin-top:6px; flex:0 0 auto; }
+  .verde .punct { background:var(--verde); box-shadow:0 0 8px rgba(52,211,153,.6); }
+  .galben .punct { background:var(--galben); }
+  .rosu .punct { background:var(--rosu); }
+  .cmd code { color:var(--cyan); font:13px ui-monospace, monospace; }
+  .cmd .desc { color:#C9D7EE; font-size:13.5px; }
+  .cmd button { margin-left:auto; flex:0 0 auto; background:transparent; color:var(--gri); border:1px solid var(--linie);
+                border-radius:8px; padding:4px 9px; font-size:12px; cursor:not-allowed; }
+  .stare-app { margin-left:auto; flex:0 0 auto; font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--linie); }
+  .stare-app.gata { color:var(--verde); border-color:rgba(52,211,153,.4); }
+  .stare-app.lucru { color:var(--cyan); border-color:rgba(34,211,238,.4); }
+  .stare-app.plan { color:var(--gri); }
+  .legenda { display:flex; flex-wrap:wrap; gap:14px; margin-bottom:12px; color:var(--gri); font-size:13px; }
+  .legenda span { display:inline-flex; gap:6px; align-items:center; }
+  .avert { border:1px solid rgba(245,185,66,.45); background:rgba(245,185,66,.08); color:#F8D58A; border-radius:10px; padding:9px 12px; margin-bottom:12px; font-size:13.5px; }
+
+  .chat { display:flex; flex-direction:column; gap:8px; }
+  .bule { min-height:180px; background:#050916; border:1px solid var(--linie); border-radius:10px; padding:12px; color:var(--gri); }
+  .bula { max-width:80%; padding:8px 12px; border-radius:12px; background:var(--card); color:var(--text); }
+  .intrare { display:flex; gap:8px; }
+  .intrare input { flex:1; background:var(--card2); border:1px solid var(--linie); border-radius:10px; padding:10px; color:var(--gri); }
+  .intrare button { background:var(--card2); border:1px solid var(--linie); color:var(--gri); border-radius:10px; padding:0 16px; cursor:not-allowed; }
+
+  @media (max-width:600px) { .grila { grid-template-columns:1fr; } .banda .titlu { font-size:21px; } main { padding:10px; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>Cyber Universe OS — panou live</h1>
-  <span id="stare" class="pastila rau">se încarcă…</span>
+  <div class="sigla">Cyber Universe <span>· panou live</span></div>
+  <span id="record" class="cip record" hidden></span>
+  <span id="stare" class="cip rau">se încarcă…</span>
 </header>
-<main id="cartonase"></main>
+<nav id="file">
+  <a href="#acum" data-fila="acum">Acum</a>
+  <a href="#placa" data-fila="placa">Placa</a>
+  <a href="#kronos" data-fila="kronos">Kronos</a>
+  <a href="#os" data-fila="os">OS</a>
+  <a href="#aplicatii" data-fila="aplicatii">Aplicații și unelte</a>
+  <a href="#jurnale" data-fila="jurnale">Jurnale</a>
+</nav>
+<main>
+  <div class="fila" id="f-acum"></div>
+  <div class="fila" id="f-placa"></div>
+  <div class="fila" id="f-kronos"></div>
+  <div class="fila" id="f-os"></div>
+  <div class="fila" id="f-aplicatii"></div>
+  <div class="fila" id="f-jurnale"></div>
+</main>
 <footer id="subsol"></footer>
 <script>
 "use strict";
-// All data is put on the page with textContent only (never as HTML): text from the OS cannot become page code.
+// All data goes on the page with textContent only (never as HTML): text from the OS or the hub cannot become page code.
+// Nothing on this page sends anything to the OS, the board, the tests or the trainings (P6-TUF-02, v1).
 const REFRESH_MS = 30000;
+const TABS = ["acum", "placa", "kronos", "os", "aplicatii", "jurnale"];
+let catalog = null, last = null;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -54,7 +129,6 @@ function el(tag, cls, text) {
   if (text !== undefined && text !== null) e.textContent = String(text);
   return e;
 }
-
 function age(s) {
   if (s === null || s === undefined) return "vârstă necunoscută";
   if (s < 60) return "acum " + s + " s";
@@ -62,157 +136,237 @@ function age(s) {
   if (s < 86400) return "acum " + Math.floor(s / 3600) + " h " + Math.floor((s % 3600) / 60) + " min";
   return "acum " + Math.floor(s / 86400) + " zile";
 }
-
+function since(t, now) { return t ? age(Math.max(0, Math.floor(now - t))) : ""; }
+function clock(t) { return t ? new Date(t * 1000).toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit" }) : "—"; }
 function card(title, src) {
-  const s = el("section");
-  const h = el("h2");
+  const s = el("section"), h = el("h2");
   h.append(el("span", null, title));
   if (src) {
-    h.append(el("span", "varsta", (src.ora_proprie ? "" : "schimbat ") + age(src.varsta_s)));
+    h.append(el("span", "varsta", (src.ora_proprie === false ? "schimbat " : "") + age(src.varsta_s)));
     if (src.tacut) s.classList.add("tacut");
   }
   s.append(h);
   if (src && src.eroare) s.append(el("div", "eroare", "citirea a dat eroare: " + src.eroare));
   return s;
 }
-
 function line(parent, label, value) {
   const d = el("div", "rand");
   d.append(el("span", "eticheta", label + ": "), el("span", null, value));
   parent.append(d);
 }
-
-function lines(parent, arr, empty) {
+function pre(parent, arr, empty) {
   if (!arr || !arr.length) { parent.append(el("div", "gol", empty)); return; }
   parent.append(el("pre", null, arr.join("\n")));
 }
+function list(parent, arr, empty) {
+  if (!arr || !arr.length) { parent.append(el("div", "gol", empty)); return; }
+  const ul = el("ul");
+  arr.forEach(x => ul.append(el("li", null, x)));
+  parent.append(ul);
+}
+function grid(...cards) { const g = el("div", "grila"); g.append(...cards); return g; }
 
-function render(st) {
-  const box = document.getElementById("cartonase");
-  box.replaceChildren();
-  const S = st.surse || {};
-  const ag = S.agent, pu = S.puls, pl = S.placa, te = S.telefon, os = S.os;
+// ---------- tabs ----------
+function showTab() {
+  const name = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "acum";
+  TABS.forEach(t => {
+    document.getElementById("f-" + t).classList.toggle("activa", t === name);
+    document.querySelector('nav a[data-fila="' + t + '"]').classList.toggle("activ", t === name);
+  });
+}
+window.addEventListener("hashchange", showTab);
 
-  const pill = document.getElementById("stare");
-  const fresh = [os, ag, pu].filter(x => x && !x.tacut);
-  if (!st.os_tacut && fresh.length) {
-    pill.className = "pastila bine";
-    pill.textContent = "OS-ul trimite · " + age(Math.min(...fresh.map(x => x.varsta_s ?? 1e9)));
-  } else {
-    pill.className = "pastila rau";
-    const last = [os, ag, pu].filter(Boolean).map(x => x.varsta_s).filter(x => x !== null && x !== undefined);
-    pill.textContent = "OS-ul nu mai trimite" + (last.length ? " · ultima dată " + age(Math.min(...last)) : "");
-  }
-
-  // Step 3: the state the OS sends itself, every few seconds
+// ---------- pieces ----------
+function band(st) {
+  const b = st.banda || { stare: "—", ce: "", din: "" };
+  const cls = { "TEST OS": "test", "ANTRENARE KRONOS": "kronos", "OS PORNIT": "os", "LIBER": "liber" }[b.stare] || "liber";
+  const d = el("div", "banda " + cls);
+  d.append(el("div", "titlu", b.stare));
+  d.append(el("div", "ce", (b.ce || "") + (b.de_la_s ? " · din " + clock(b.de_la_s) + " (" + since(b.de_la_s, st.acum) + ")" : "")));
+  d.append(el("div", "din", "dedus din: " + (b.din || "—")));
+  return d;
+}
+function osCard(S) {
+  const os = S.os, ag = S.agent;
   if (os && os.date) {
-    const d = os.date;
-    const c0 = card("Direct de la OS (la câteva secunde)", os);
-    line(c0, "Ora OS", d.ora);
-    line(c0, "Pornit de", d.pornit_s + " s");
-    line(c0, "Versiunea", d.versiune + (d.stick ? " · stick " + d.stick : ""));
-    line(c0, "Memorie liberă", d.memorie_libera_mib + " MiB");
-    line(c0, "Temperatura procesorului", d.temp_c === null || d.temp_c === undefined ? "necitită" : d.temp_c + " °C");
-    line(c0, "Teste pe placă în pornire", d.teste_placa);
-    line(c0, "Sesiune vie", d.sesiune_vie ? "pornită" : "nu");
-    if (d.paza) line(c0, "Ceasul de pază", d.paza);
-    if (d.tablou_placa && d.tablou_placa.length) c0.append(el("pre", null, d.tablou_placa.join("\n")));
-    lines(c0, d.jurnal, "jurnal gol");
-    box.append(c0);
+    const d = os.date, c = card("OS-ul, direct (la câteva secunde)", os);
+    const m = el("div", "mini");
+    const t = el("div"); t.append(el("div", "eticheta", "Temperatura"), el("div", "cifra", d.temp_c == null ? "—" : d.temp_c + " °C"));
+    const r = el("div"); r.append(el("div", "eticheta", "Memorie liberă"), el("div", "cifra", d.memorie_libera_mib + " ")); r.lastChild.append(el("small", null, "MiB"));
+    const p = el("div"); p.append(el("div", "eticheta", "Pornit de"), el("div", "cifra", Math.floor(d.pornit_s / 60) + " ")); p.lastChild.append(el("small", null, "min"));
+    m.append(t, r, p);
+    c.append(m);
+    line(c, "Versiunea", d.versiune + (d.stick ? " · stick " + d.stick : ""));
+    line(c, "Teste pe placă în pornire", d.teste_placa);
+    return c;
   }
-
-  // Now
-  const c1 = card("Acum", ag);
+  const c = card("OS-ul (agentul de bord, la ~2 min)", ag);
   if (ag && ag.date) {
-    const d = ag.date;
-    if (d.actualizat) line(c1, "Actualizat", d.actualizat);
-    const r = d.rezumat || {};
-    for (const k of Object.keys(r)) line(c1, k, r[k]);
+    const d = ag.date, r = d.rezumat || {};
+    if (d.actualizat) line(c, "Actualizat", d.actualizat);
+    Object.keys(r).forEach(k => line(c, k, r[k]));
     const cf = d.cifre || {};
-    if (cf.uptime) line(c1, "Pornit", cf.uptime.replace(/^pornit de /, "de "));
-    if (cf["lucrare stare"]) c1.append(el("pre", null, cf["lucrare stare"]));
-  } else c1.append(el("div", "gol", "agentul de bord n-a scris încă nimic în hub"));
-  box.append(c1);
-
-  // Memory / temperature
-  const c2 = card("Memorie și temperatură", ag);
-  const cf = (ag && ag.date && ag.date.cifre) || {};
-  if (cf.mem) c2.append(el("pre", null, cf.mem));
-  const sys = pu && pu.date && pu.date.sistem;
-  if (sys) { line(c2, "Sistem (puls)", ""); c2.append(el("pre", null, sys)); }
-  else c2.append(el("div", "gol", "temperatura vine doar cu pulsul sesiunii vii (pasul 3 o aduce mereu)"));
-  box.append(c2);
-
-  // Board
-  const c3 = card("Placa — coada", pl);
-  const q = (pl && pl.date && pl.date.coada) || [];
-  if (q.length) {
-    const t = el("table");
-    const cols = Object.keys(q[0]);
-    const hr = el("tr");
-    cols.forEach(c => hr.append(el("th", null, c)));
-    t.append(hr);
-    q.forEach((row, i) => {
-      const tr = el("tr", i === 0 ? "acum" : null);
-      cols.forEach(c => tr.append(el("td", null, row[c])));
-      t.append(tr);
-    });
-    c3.append(t);
-  } else c3.append(el("div", "gol", "coada nu se poate citi"));
-  const jl = (pl && pl.date && pl.date.jurnal) || [];
-  if (jl.length) {
-    c3.append(el("div", "eticheta", "Ultimele din jurnalul plăcii:"));
-    const ul = el("ul");
-    jl.forEach(x => ul.append(el("li", null, x)));
-    c3.append(ul);
-  }
-  box.append(c3);
-
-  // Deviations + log
-  const c4 = card("Jurnalul sistemului", ag);
-  const ab = (ag && ag.date && ag.date.abateri) || [];
-  if (ab.length) {
-    c4.append(el("div", "eticheta", "Abateri noi:"));
-    const ul = el("ul");
-    ab.forEach(x => ul.append(el("li", null, x)));
-    c4.append(ul);
-  }
-  lines(c4, ag && ag.date && ag.date.jurnal, "niciun rând important");
-  box.append(c4);
-
-  // Live session
-  const c5 = card("Sesiunea vie (canalul cu comenzi)", pu);
-  if (pu && pu.date) {
-    const p = pu.date;
-    line(c5, "Sesiunea", p.sesiune);
-    line(c5, "Stare", p.stare);
-    line(c5, "Ora OS", p.ora);
-    line(c5, "Comenzi rulate / refuzate", (p.rulate ?? "?") + " / " + (p.refuzate ?? "?"));
-    if (p.paza) line(c5, "Ceasul de pază", p.paza);
-  } else c5.append(el("div", "gol", "nicio sesiune vie în hub"));
-  box.append(c5);
-
-  // Phone summary
-  if (te && te.date) {
-    const c6 = card("Starea pentru telefon", te);
-    const det = el("details");
-    det.append(el("summary", null, "arată textul"));
-    det.append(el("pre", null, te.date.text));
-    c6.append(det);
-    box.append(c6);
-  }
-
-  const when = st.ultima_citire ? new Date(st.ultima_citire * 1000).toLocaleTimeString("ro-RO") : "—";
-  document.getElementById("subsol").textContent =
-    "Hub-ul citit de server la " + when + " (la ~1 min). Pagina se reîmprospătează la 30 s. Doar citire.";
+    if (cf.uptime) line(c, "Pornit", cf.uptime.replace(/^pornit de /, "de "));
+    if (cf.mem) line(c, "Memorie", cf.mem.replace(/^memorie: /, ""));
+    c.append(el("div", "gol", "temperatura vine cu canalul rapid (`panou 5` în OS)"));
+  } else c.append(el("div", "gol", "agentul de bord n-a scris încă nimic în hub"));
+  return c;
+}
+function cycleCard(S, now) {
+  const r = S.rezultate, c = card("Ultimul raport de test al OS-ului", r);
+  const u = r && r.date && r.date.ultimul;
+  if (!u) { c.append(el("div", "gol", "niciun raport de test azi")); return c; }
+  line(c, "Raportul", u.nume);
+  if (u.sfarsit_s) line(c, "Terminat", clock(u.sfarsit_s) + " (" + since(u.sfarsit_s, now) + "), după " + Math.round(u.gata_ms / 60000) + " min · început " + clock(u.inceput_s));
+  else line(c, "Stare", "fără «-- gata»: oprit înainte de sfârșit");
+  if (u.in_lucru) line(c, "Ce a rulat", u.in_lucru.slice(0, 160) + (u.in_lucru.length > 160 ? "…" : ""));
+  if (u.rezultat) c.append(el("pre", null, u.rezultat));
+  if (u.viteza && u.viteza.length) { c.append(el("div", "eticheta", "Viteza:")); pre(c, u.viteza, ""); }
+  if (r.date.gpu_jurnal) line(c, "Jurnalul plăcii", r.date.gpu_jurnal + " · " + r.date.rapoarte + " rapoarte azi");
+  return c;
+}
+function centreCard(S, n) {
+  const pl = S.placa, c = card("Rândurile centrului (cele mai noi sus)", pl);
+  const rows = (pl && pl.date && pl.date.randuri) || [];
+  if (!rows.length) { c.append(el("div", "gol", "niciun rând de la centru")); return c; }
+  const ul = el("ul");
+  rows.slice(0, n).forEach(r => { const li = el("li"); li.append(el("b", null, r.cand + " · "), el("span", null, r.text)); ul.append(li); });
+  c.append(ul);
+  return c;
 }
 
-// Live updates (step 3): the server pushes the state at every state from the OS; asking every 30 s goes on (ages, fallback).
-let live = false;
-if (window.EventSource) {
-  const es = new EventSource("evenimente");
-  es.onmessage = ev => { try { live = true; render(JSON.parse(ev.data)); } catch (e) {} };
-  es.onerror = () => { live = false; };
+// ---------- tabs content ----------
+function renderAcum(st) {
+  const f = document.getElementById("f-acum"), S = st.surse || {};
+  f.replaceChildren(band(st), grid(osCard(S), cycleCard(S, st.acum), centreCard(S, 3)));
+}
+function renderPlaca(st) {
+  const f = document.getElementById("f-placa"), S = st.surse || {};
+  const pl = S.placa, rec = pl && pl.date && pl.date.record;
+  const rc = card("Recordul", pl);
+  if (rec) {
+    const d = el("div", "cifra", rec.simboluri_s + " "); d.append(el("small", null, "simboluri/s"));
+    rc.append(d, el("div", "rand", rec.procent + " % față de Windows"));
+  } else rc.append(el("div", "gol", "niciun record în rândurile centrului"));
+  const tc = card("Tabelul vechi al cozii (nu mai e ținut la zi)", pl);
+  const q = (pl && pl.date && pl.date.coada) || [];
+  const det = el("details");
+  det.append(el("summary", null, q.length ? "arată tabelul (" + q.length + " rânduri)" : "gol"));
+  if (q.length) {
+    const t = el("table"), cols = Object.keys(q[0]), hr = el("tr");
+    cols.forEach(c => hr.append(el("th", null, c))); t.append(hr);
+    q.forEach(row => { const tr = el("tr"); cols.forEach(c => tr.append(el("td", null, row[c]))); t.append(tr); });
+    det.append(t);
+  }
+  tc.append(det);
+  f.replaceChildren(band(st), grid(cycleCard(S, st.acum), rc, centreCard(S, 8), tc));
+}
+function renderKronos(st) {
+  const f = document.getElementById("f-kronos"), S = st.surse || {}, k = S.kronos;
+  const c = card("Kronos — starea (supraveghetorul)", k);
+  if (k && k.date) {
+    if (k.date.actualizat) line(c, "Actualizat", k.date.actualizat);
+    c.append(el("h3", null, "Acum")); list(c, k.date.acum, "—");
+    c.append(el("h3", null, "Urmează")); list(c, k.date.urmeaza, "—");
+  } else c.append(el("div", "gol", "stare/kronos.md nu se poate citi"));
+  const ch = card("Chat cu Kronos");
+  const box = el("div", "chat"), b = el("div", "bule");
+  b.append(el("div", "bula", "În pregătire. Planul (P6-TUF-02, «Chatul cu Kronos») așteaptă centrul și supraveghetorul Kronos: Kronos ar răspunde pe TUF, pe procesor, fără să atingă placa."));
+  const inp = el("div", "intrare"), i = el("input"); i.placeholder = "Scrie lui Kronos… (încă închis)"; i.disabled = true;
+  const btn = el("button", null, "Trimite"); btn.disabled = true;
+  inp.append(i, btn); box.append(b, inp); ch.append(box);
+  const live = card("Antrenarea live");
+  live.append(el("div", "gol", "Executantul Kronos nu publică încă starea live (minut, pierdere, memoria și temperatura plăcii). Cerut centrului: live/kronos.json."));
+  f.replaceChildren(band(st), grid(c, ch, live));
+}
+function renderOS(st) {
+  const f = document.getElementById("f-os");
+  if (!catalog) { f.replaceChildren(el("div", "gol", "catalogul se încarcă…")); return; }
+  const busy = st && st.banda && (st.banda.stare === "TEST OS" || st.banda.stare === "ANTRENARE KRONOS");
+  const leg = el("div", "legenda");
+  [["verde", "doar citire (pe lista albă)"], ["galben", "schimbă ceva — cere confirmarea lui Adrian"], ["rosu", "atinge placa / testele / repornește — blocat cât placa e ocupată"]]
+    .forEach(([c, t]) => { const s = el("span", c); const p = el("span", "punct"); p.style.cssText = "width:10px;height:10px;border-radius:50%;display:inline-block"; s.append(p, el("span", null, t)); leg.append(s); });
+  leg.querySelectorAll(".verde .punct").forEach(p => p.style.background = "var(--verde)");
+  leg.querySelectorAll(".galben .punct").forEach(p => p.style.background = "var(--galben)");
+  leg.querySelectorAll(".rosu .punct").forEach(p => p.style.background = "var(--rosu)");
+  const warn = el("div", "avert", "Telecomanda v1 doar arată funcțiile: niciun buton nu trimite nimic. Comenzile semnate, lista albă și confirmarea vin cu planul P6-TUF-03, aprobat de Adrian." + (busy ? " Placa e ocupată acum: cele roșii ar fi blocate." : ""));
+  const out = [leg, warn];
+  catalog.categorii_comenzi.forEach(cat => {
+    const items = catalog.comenzi.filter(c => c.categorie === cat);
+    if (!items.length) return;
+    const d = el("div", "cat"); d.append(el("h3", null, cat + " · " + items.length));
+    const l = el("div", "lista");
+    items.forEach(c => {
+      const row = el("div", "cmd " + c.nivel), txt = el("div");
+      row.append(el("span", "punct"));
+      txt.append(el("code", null, c.cmd), el("div", "desc", c.ce));
+      const btn = el("button", null, c.nivel === "rosu" && busy ? "blocat" : c.nivel === "verde" ? "în curând" : "după P6-TUF-03");
+      btn.disabled = true;
+      row.append(txt, btn); l.append(row);
+    });
+    d.append(l); out.push(d);
+  });
+  f.replaceChildren(...out);
+}
+function renderApps() {
+  const f = document.getElementById("f-aplicatii");
+  if (!catalog) { f.replaceChildren(el("div", "gol", "catalogul se încarcă…")); return; }
+  const out = [];
+  const names = { "gata": ["gata", "gata"], "in lucru": ["lucru", "în lucru"], "planuit": ["plan", "plănuit"] };
+  catalog.categorii_aplicatii.forEach(cat => {
+    const items = catalog.aplicatii.filter(a => a.categorie === cat);
+    if (!items.length) return;
+    const d = el("div", "cat"); d.append(el("h3", null, cat + " · " + items.length));
+    const l = el("div", "lista");
+    items.forEach(a => {
+      const row = el("div", "cmd"), txt = el("div");
+      txt.append(el("code", null, a.nume), el("div", "desc", a.ce));
+      const [cls, label] = names[a.stare] || ["plan", a.stare];
+      row.append(txt, el("span", "stare-app " + cls, label)); l.append(row);
+    });
+    d.append(l); out.push(d);
+  });
+  f.replaceChildren(...out);
+}
+function renderJurnale(st) {
+  const f = document.getElementById("f-jurnale"), S = st.surse || {};
+  const os = S.os, ag = S.agent, pu = S.puls, te = S.telefon;
+  const c1 = card("Jurnalul sistemului", os && os.date ? os : ag);
+  const ab = (ag && ag.date && ag.date.abateri) || [];
+  if (ab.length) { c1.append(el("div", "eticheta", "Abateri noi:")); list(c1, ab, ""); }
+  pre(c1, (os && os.date && os.date.jurnal) || (ag && ag.date && ag.date.jurnal), "niciun rând");
+  const c2 = card("Sesiunea vie (canalul cu comenzi)", pu);
+  if (pu && pu.date) {
+    const p = pu.date;
+    line(c2, "Sesiunea", p.sesiune); line(c2, "Stare", p.stare); line(c2, "Ora OS", p.ora);
+    line(c2, "Rulate / refuzate", (p.rulate ?? "?") + " / " + (p.refuzate ?? "?"));
+  } else c2.append(el("div", "gol", "nicio sesiune vie în hub"));
+  const out = [c1, centreCard(S, 8), c2];
+  if (te && te.date) {
+    const c3 = card("Starea pentru telefon", te), det = el("details");
+    det.append(el("summary", null, "arată textul"), el("pre", null, te.date.text)); c3.append(det); out.push(c3);
+  }
+  f.replaceChildren(grid(...out));
+}
+
+function render(st) {
+  last = st;
+  const S = st.surse || {};
+  const pill = document.getElementById("stare");
+  const fresh = [S.os, S.agent, S.puls].filter(x => x && !x.tacut);
+  if (!st.os_tacut && fresh.length) {
+    pill.className = "cip bine";
+    pill.textContent = "OS-ul trimite · " + age(Math.min(...fresh.map(x => x.varsta_s ?? 1e9)));
+  } else {
+    pill.className = "cip rau";
+    const ages = [S.os, S.agent, S.puls].filter(Boolean).map(x => x.varsta_s).filter(x => x != null);
+    pill.textContent = "OS-ul nu mai trimite" + (ages.length ? " · ultima dată " + age(Math.min(...ages)) : "");
+  }
+  const rec = S.placa && S.placa.date && S.placa.date.record, rp = document.getElementById("record");
+  if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
+  renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st);
+  document.getElementById("subsol").textContent =
+    "Hub-ul citit de server la " + clock(st.ultima_citire) + " (la ~1 min) · pagina se reîmprospătează singură · doar citire";
 }
 
 async function tick() {
@@ -222,10 +376,23 @@ async function tick() {
     render(await r.json());
   } catch (e) {
     const pill = document.getElementById("stare");
-    pill.className = "pastila rau";
+    pill.className = "cip rau";
     pill.textContent = "panoul nu răspunde (" + e.message + ")";
   }
 }
+async function loadCatalog() {
+  try {
+    const r = await fetch("catalog.json", { cache: "no-store" });
+    if (r.ok) { catalog = await r.json(); renderApps(); if (last) renderOS(last); }
+  } catch (e) {}
+}
+// Live updates: the server pushes the state at every state from the OS; asking every 30 s goes on (ages, fallback).
+if (window.EventSource) {
+  const es = new EventSource("evenimente");
+  es.onmessage = ev => { try { render(JSON.parse(ev.data)); } catch (e) {} };
+}
+showTab();
+loadCatalog();
 tick();
 setInterval(tick, REFRESH_MS);
 </script>

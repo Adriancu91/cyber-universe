@@ -2,7 +2,7 @@
 """Tests of the live panel (P6-TUF-01 step 2), without network: the hub files come from test-date/ (made-up data;
 the addresses in them are from the documentation ranges 192.0.2.0/24 and a locally administered MAC).
 Run: python3 tools/panou/test_panou.py"""
-import json, os, shutil, sys, tempfile, threading, time, unittest, urllib.request
+import json, os, re, shutil, sys, tempfile, threading, time, unittest, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -31,10 +31,41 @@ class Parsers(unittest.TestCase):
         self.assertNotIn("ora_s", d)
 
     def test_queue(self):
-        d = panou.parse_queue(open(os.path.join(DATA, "main/placa/COADA.md"), encoding="utf-8").read())
+        d = panou.parse_queue(open(os.path.join(DATA, "main/placa/COADA.md"), encoding="utf-8").read(),
+                              now=at("2026-12-05 09:00:00"))
         self.assertEqual([r["Lucrarea"] for r in d["coada"]], ["os-600: gpu-tur", "S160"])
-        self.assertEqual(len(d["jurnal"]), 5)
-        self.assertTrue(d["jurnal"][0].startswith("5 dec 09:00"))
+        self.assertEqual(len(d["jurnal"]), 3)  # the old journal, kept small
+        # The centre's lines are at the END of the file: newest first here.
+        self.assertEqual([r["cand"] for r in d["randuri"]], ["08:40, 5 dec", "08:00, 5 dec", "07:10, 5 dec"])
+        self.assertEqual(d["randuri"][0]["ora_s"], at("2026-12-05 08:40:00"))
+        self.assertEqual(d["randuri"][0]["cine"], "centru")
+        self.assertEqual(d["record"], {"simboluri_s": "42 948", "procent": "109,8"})  # the newest record
+
+    def test_centre_lines_kept(self):
+        md = "".join(f"- 0{i}:00, 5 dec (centru): randul {i}\n" for i in range(10))
+        d = panou.parse_queue(md, now=at("2026-12-05 12:00:00"))
+        self.assertEqual(len(d["randuri"]), panou.CENTRE_KEPT)
+        self.assertEqual(d["randuri"][0]["text"], "randul 9")
+        # A line from December read in January belongs to last year.
+        d = panou.parse_queue("- 23:00, 31 dec (centru): x\n", now=at("2027-01-01 01:00:00"))
+        self.assertEqual(d["randuri"][0]["ora_s"], at("2026-12-31 23:00:00"))
+
+    def test_cycle(self):
+        name = "ciclu-auto-20261205-0820.txt"
+        d = panou.parse_cycle(name, open(os.path.join(DATA, "main/rezultate/os-automat/2026-12-05", name)).read())
+        self.assertEqual(d["sfarsit_s"], at("2026-12-05 08:20:00"))  # the name = the end of the row
+        self.assertEqual(d["inceput_s"], at("2026-12-05 08:00:00"))
+        self.assertEqual(d["in_lucru"], "test-placa --i9 c135 --pas-q8")
+        self.assertTrue(d["rezultat"].startswith("REZULTAT"))
+        self.assertEqual(len(d["viteza"]), 1)
+        cut = panou.parse_cycle("ciclu-auto-20261205-0900.txt", "in lucru: x\n")
+        self.assertIsNone(cut["sfarsit_s"])  # no end line: stopped before the end
+
+    def test_kronos(self):
+        d = panou.parse_kronos(open(os.path.join(DATA, "main/stare/kronos.md"), encoding="utf-8").read())
+        self.assertEqual(d["ora_s"], at("2026-12-05 08:15:00"))
+        self.assertEqual(d["acum"], ["Rețeta: R ≈ 1,43.", "S159 gata."])
+        self.assertEqual(d["urmeaza"], ["S160 noaptea, pe placă."])
 
     def test_puls(self):
         d = panou.parse_puls(open(os.path.join(DATA, "os-live/live/s-20261205-0900/puls.json")).read())
@@ -53,15 +84,17 @@ class Parsers(unittest.TestCase):
 
 
 class PanelState(unittest.TestCase):
-    def panel(self, folder=DATA):
+    def panel(self, folder=DATA, now=None):
         p = panou.Panel(panou.Hub(folder))
-        p.poll()
+        p.poll(now=now or at("2026-12-05 09:12:00"))
         return p
 
     def test_snapshot_fresh_and_redacted(self):
         snap = self.panel().snapshot(now=at("2026-12-05 09:12:00"))
         s = snap["surse"]
-        self.assertEqual(set(s), {"agent", "placa", "puls", "telefon"})
+        self.assertEqual(set(s), {"agent", "placa", "puls", "telefon", "kronos", "rezultate"})
+        self.assertEqual(s["rezultate"]["date"]["gpu_jurnal"], "gpu-jurnal-10.txt")  # by number, not by name
+        self.assertEqual(s["rezultate"]["date"]["ultimul"]["nume"], "ciclu-auto-20261205-0840.txt")
         self.assertEqual(s["puls"]["date"]["sesiune"], "s-20261205-0900")  # the newest session
         self.assertEqual(s["agent"]["varsta_s"], 120)
         self.assertFalse(s["agent"]["tacut"])
@@ -97,6 +130,80 @@ class PanelState(unittest.TestCase):
 def signed(key, state):
     body = json.dumps(state).encode()
     return body, panou.hmac.new(key, b"cyber-panou-1\n" + body, "sha256").hexdigest()
+
+
+class Band(unittest.TestCase):
+    def src(self, lines, reports=(), os_at=None):
+        q = panou.parse_queue("".join(l + "\n" for l in lines), now=at("2026-12-05 12:00:00"))
+        src = {"placa": {"date": q}, "rezultate": {"date": {"inceputuri_s": [at(r) for r in reports]}}}
+        if os_at:
+            src["agent"] = {"ora_s": at(os_at)}
+        return src
+
+    def test_os_test_rows(self):
+        lines = ["- 08:00, 5 dec (centru): os-600 pe stick; pornit cu porneste-test.txt"]
+        b = panou.board_band(self.src(lines, ["2026-12-05 08:20:00"]), at("2026-12-05 08:30:00"))
+        self.assertEqual((b["stare"], b["ce"][:25]), ("TEST OS", "os-600 · rândul 2 din 3 ("))
+        self.assertIn("08:00, 5 dec", b["din"])
+        done = self.src(lines, ["2026-12-05 08:20:00", "2026-12-05 08:40:00", "2026-12-05 09:00:00"])
+        self.assertNotEqual(panou.board_band(done, at("2026-12-05 09:05:00"))["stare"], "TEST OS")
+        self.assertEqual(panou.board_band(self.src(lines), at("2026-12-05 11:30:00"))["stare"], "LIBER")  # > 3 h
+
+    def test_kronos_on_board(self):
+        lines = ["- 19:00, 5 dec (centru): S160 Kronos pe placă (1–4 rulări)"]
+        b = panou.board_band(self.src(lines), at("2026-12-05 19:30:00"))
+        self.assertEqual((b["stare"], b["ce"]), ("ANTRENARE KRONOS", "S160"))
+        gata = ["- 19:00, 5 dec (centru): S160 gata pe placă, liber"]
+        self.assertEqual(panou.board_band(self.src(gata), at("2026-12-05 19:30:00"))["stare"], "LIBER")
+
+    def test_os_on_and_free(self):
+        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:02:00"))["stare"], "OS PORNIT")
+        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:30:00"))["stare"], "LIBER")
+
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+class Catalog(unittest.TestCase):
+    cat = json.load(open(os.path.join(HERE, "catalog.json"), encoding="utf-8"))
+
+    def test_every_help_command_is_in_the_catalog(self):
+        shell = open(os.path.join(ROOT, "kernel/src/shell/mod.rs"), encoding="utf-8").read()
+        body = shell[shell.index("fn help("):]
+        body = body[:body.index("\n}\n")]
+        names = set(re.findall(r'out!\("  ([a-z][a-z0-9-]*)', body))
+        have = {c["cmd"].split()[0] for c in self.cat["comenzi"]}
+        self.assertFalse(names - have, f"comenzi din help lipsa din catalog: {sorted(names - have)}")
+
+    def test_green_ones_are_on_the_allow_list(self):
+        src = open(os.path.join(ROOT, "kernel/src/shell/auto.rs"), encoding="utf-8").read()
+        allowed = src[src.index("pub fn allowed"):]
+        allowed = allowed[:allowed.index("\n}\n")]
+        for c in self.cat["comenzi"]:
+            if c["nivel"] == "verde":
+                words = c["cmd"].split()
+                # The sub-command matters only where the allow-list looks at it.
+                check = words[:2] if words[0] in ("gpu", "run", "wifi", "panou") else words[:1]
+                for w in check:
+                    self.assertTrue(f'"{w}"' in allowed, f"{c['cmd']}: `{w}` nu e pe lista alba")
+
+    def test_fields(self):
+        for c in self.cat["comenzi"]:
+            self.assertIn(c["nivel"], ("verde", "galben", "rosu"), c)
+            self.assertIn(c["categorie"], self.cat["categorii_comenzi"], c)
+        for a in self.cat["aplicatii"]:
+            self.assertIn(a["stare"], ("gata", "in lucru", "planuit"), a)
+            self.assertIn(a["categorie"], self.cat["categorii_aplicatii"], a)
+        # Everything that writes to the board is red.
+        for c in self.cat["comenzi"]:
+            if any(k in c["cmd"] for k in ("--scrie", "lant", "recupereaza", "--trezire", "test-placa", "reboot")):
+                self.assertEqual(c["nivel"], "rosu", c)
+
+    def test_page_has_the_six_tabs(self):
+        page = open(os.path.join(HERE, "pagina", "index.html"), encoding="utf-8").read()
+        for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale"):
+            self.assertIn(f'data-fila="{t}"', page)
+        self.assertNotIn("innerHTML", page)
 
 
 class OsStates(unittest.TestCase):
