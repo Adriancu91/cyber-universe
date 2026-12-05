@@ -1,0 +1,6 @@
+== test pe placa ==
+ora: 2026-12-05 08:20:00
+in lucru: test-placa --i9 c135 --pas-q8
+kronos: 16 simboluri noi in 220 ms = 72.7 simboluri/s
+REZULTAT TEST PLACA: toti pasii au trecut
+-- gata in 1200000 ms

@@ -15,15 +15,33 @@
   clic = pornește programul) și ceasul (din ceasul calculatorului, actualizat la fiecare minut). Esc îl închide.
   Din shell: comanda `desktop`. Test: scenariul `desktop`.
 - `mod_salut` — programul modulului de test `salut` (`modules/salut`); programele `mod_*` nu intră în `/bin`, ci în pachetele de module.
-- `monitor` — monitorul sistemului: memorie, procesor, programele care merg (actualizat la o secundă); clic pe un program + `o` îl oprește.
+- `monitor` — monitorul sistemului: memorie, procesor, programele care merg (actualizat la o secundă); clic pe un program + `o`
+  sau butonul roșu „Opreste” îl oprește. P6-TUF-09: grafice pe ultimele 60 s pentru procesor și memorie (idee luată din Task
+  Manager / System Monitor, cod scris de noi). Test: scenariul `monitor` (captura `tests/screens/monitor.png`).
 - `files` — managerul de fișiere: navigare, deschidere (directoare, programe), copiere/lipire de fișiere și de dosare întregi,
-  ștergere (un dosar plin: `s` de două ori), dosar nou (`n`), redenumire (`r`, scrii numele, Enter; Esc renunță), butonul
+  ștergere = mutare în **coșul de gunoi** al discului (`<disc>/.cos`, P6-TUF-04; butonul „Cos” / `b` îl deschide, acolo
+  „Repune” / `i` pune la loc, `s` de două ori șterge definitiv, `g` de două ori golește; biblioteca: `src/cos.rs`; idee luată
+  din comportamentul coșului din Windows / Ubuntu, cod scris de noi), dosar nou (`n`), redenumire (`r`, scrii numele, Enter; Esc renunță), butonul
   „Stick” (`u`) = `/usb`; mărimea fișierelor în dreapta. Fără argument pornește în `/usb` dacă e un stick, altfel în `/`.
   Pe stick, după fiecare schimbare scrie imediat tot pe stick („scris pe stick”), ca să-l poți scoate. Scrie doar pe discuri
   marcate `cyber.rw` (niciodată pe discurile calculatorului); fișierele secrete (token, chei) nu se văd și nu se copiază.
-  Butoane sus și taste (Enter, Backspace, j/k, c, v, s, n, r, u, q). Primul argument = directorul de pornire.
+  Butoane sus și taste (Enter, Backspace, j/k, c, v, s, n, r, u, b, i, g, l, z, q). P6-TUF-10: bara de adresă (`l` sau clic pe
+  cale), sortare (`z`: nume / mărime / tip), previzualizare în dreapta (primele rânduri ale unui text), deschidere după tip
+  (un fișier binar nu mai merge în editor). Test: scenariul `files2`. Primul argument = directorul de pornire.
   Test pentru amândouă: scenariul `sysapps` (clicuri și taste simulate, captura `tests/screens/sysapps.png`);
   pe stick: scenariul `files-usb` (P6-61, captura `tests/screens/files-usb.png`).
+- `jurnale [rapoarte]` — vizualizatorul de jurnale (P6-TUF-05): jurnalul sistemului (ca `log` din shell, cu ora ceasului)
+  și rapoartele din `/usb/raport` și `/disk/raport` (rapoarte de test, jurnalele plăcii). Filtre: nivel (`l`), modul (`m`),
+  căutare (`/`); erorile roșii, avertismentele portocalii. Idee luată din comportamentul Event Viewer (Windows) și Logs
+  (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
+- P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
+  (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- P6-TUF-08: `despre` are butonul „Versiunea anterioara” (`v` de două ori) = `porneste vechi` (versiunea de acum și cea din
+  `boot/vechi/` își schimbă locul; refuzat cât placa poate fi ocupată). Test: scenariul `revenire-aleasa`.
+- `despre` — „Despre sistem” (P6-TUF-06): versiunea OS-ului și hardware-ul exact (calculator, procesor, memorie, ecran,
+  placă video, rețea, discuri, de cât merge, temperatura), fără numere de serie sau adrese. `s` salvează textul în
+  `raport/despre-sistem.txt`. Idee luată din ferestrele „Despre” din Windows / Ubuntu, cod scris de noi. Test: scenariul
+  `despre` (captura `tests/screens/despre.png`).
 - `editor [fișier]` — editor de text: scriere, săgeți, Home, End, Backspace, Delete; Ctrl+S salvează, Ctrl+Q iese
   (de două ori dacă sunt modificări nesalvate); fișiere UTF-8 până la 64 KiB. Managerul de fișiere deschide aici
   fișierele care nu sunt programe.

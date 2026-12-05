@@ -3,6 +3,9 @@
 //! video card or waits for a "DA". Everything is decided here, in the OS, not by the model: a command outside the list
 //! is refused whatever the question said. Secrets (keys, tokens) are hidden by the kernel from every program that did
 //! not ask for them (P6-23), and the agent gives up its key right after reading it.
+//! Centre, 5 Dec 09:35 (P6-TUF-04): the agent has no tool that deletes a file of the user; if one is ever added, it must
+//! move the file to the recycle bin (`src/cos.rs`, `move_to_bin`), never delete it for good. Emptying the bin stays
+//! Adrian's alone (no automatic emptying).
 //!
 //! P6-219 (C-166 step 4): one tool that changes something, `repara`, limited to a white list decided here: the safe
 //! stop of a long job (`lucrare opreste <nume>`: after the step in progress) and a few values of `agent.setari` within
