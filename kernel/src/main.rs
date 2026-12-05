@@ -391,6 +391,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-jurnale")]
     test_log_viewer();
 
+    #[cfg(feature = "test-despre")]
+    test_about();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1439,6 +1442,35 @@ fn test_log_viewer() {
     key(Key::Char('q'));
     assert!(proc::wait(viewer) == 0, "jurnale nu a iesit cu 0 a doua oara");
     info!("test: vizualizatorul de jurnale OK (cautare, niveluri, rapoarte de pe disc)");
+}
+
+/// P6-TUF-06: "Despre sistem" shows the facts and `s` saves them to /disk/raport/despre-sistem.txt (no stick here).
+#[cfg(feature = "test-despre")]
+fn test_about() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test despre: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: despre");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(300);
+    push_key(Key::Char('s'));
+    let path = "/disk/raport/despre-sistem.txt";
+    wait_for("textul nu s-a salvat", &|| fs::read_all(path).is_ok());
+    let text = alloc::string::String::from_utf8(fs::read_all(path).unwrap()).expect("test: text UTF-8");
+    for key in ["sistem: Cyber Universe OS ", "procesor: ", "memorie: ", "ecran: ", "placa video: ", "retea: ", "pornit de: "] {
+        assert!(text.lines().any(|l| l.starts_with(key)), "test despre: lipseste {}", key);
+    }
+    assert!(!text.to_ascii_lowercase().contains("serie"), "test despre: un numar de serie in text");
+    serial_println!("DESPRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    info!("test: despre sistem OK ({} randuri salvate)", text.lines().count());
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,

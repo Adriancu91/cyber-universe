@@ -2996,7 +2996,7 @@ fn hw_lista(detalii: bool) {
 }
 
 /// The processor's name from CPUID (leaves 0x8000_0002..4), or its vendor if the name is missing.
-fn cpu_name() -> String {
+pub(crate) fn cpu_name() -> String {
     use core::arch::x86_64::__cpuid;
     let words = |r: core::arch::x86_64::CpuidResult| [r.eax, r.ebx, r.ecx, r.edx];
     let mut bytes = Vec::new();

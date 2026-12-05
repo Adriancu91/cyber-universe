@@ -812,6 +812,15 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
             }
             bytes
         }
+        // P6-TUF-06: the "Despre sistem" facts, `key: value` lines (no serial numbers, no addresses).
+        4 => {
+            let mut text = alloc::string::String::new();
+            for l in crate::hw::despre::lines() {
+                text.push_str(&l);
+                text.push('\n');
+            }
+            text.into_bytes()
+        }
         _ => return E_INVALID,
     };
     if (data.len() as u64) > len {

@@ -28,6 +28,10 @@
   și rapoartele din `/usb/raport` și `/disk/raport` (rapoarte de test, jurnalele plăcii). Filtre: nivel (`l`), modul (`m`),
   căutare (`/`); erorile roșii, avertismentele portocalii. Idee luată din comportamentul Event Viewer (Windows) și Logs
   (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
+- `despre` — „Despre sistem” (P6-TUF-06): versiunea OS-ului și hardware-ul exact (calculator, procesor, memorie, ecran,
+  placă video, rețea, discuri, de cât merge, temperatura), fără numere de serie sau adrese. `s` salvează textul în
+  `raport/despre-sistem.txt`. Idee luată din ferestrele „Despre” din Windows / Ubuntu, cod scris de noi. Test: scenariul
+  `despre` (captura `tests/screens/despre.png`).
 - `editor [fișier]` — editor de text: scriere, săgeți, Home, End, Backspace, Delete; Ctrl+S salvează, Ctrl+Q iese
   (de două ori dacă sunt modificări nesalvate); fișiere UTF-8 până la 64 KiB. Managerul de fișiere deschide aici
   fișierele care nu sunt programe.

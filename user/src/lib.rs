@@ -294,6 +294,12 @@ pub fn kernel_log(buf: &mut [u8]) -> i64 {
     syscall3(SYS_SYSINFO, 3, buf.as_mut_ptr() as u64, buf.len() as u64)
 }
 
+/// The facts about this computer and the OS (`key: value` lines, no serial numbers or addresses). Returns the bytes
+/// written to `buf` or a negative error (P6-TUF-06).
+pub fn about(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 4, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
 /// Stops the program `id` (it ends with code -9).
 pub fn kill(id: u64) -> i64 {
     syscall3(SYS_KILL, id, 0, 0)
