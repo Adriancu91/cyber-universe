@@ -16286,559 +16286,565 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // P6-265: and the aligned `attn_fwd_tile3` launches onto `MixedLaunch::AttnFwdTc`.
                 let ml = if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml };
                 tc = Some(ml.iter().filter(|x| matches!(x, ts::MixedLaunch::Tc { .. })).count());
-                let (zb, qmds, pk) = match fast_map {
-                    Some((pf, v4)) => {
-                        let progs = ts::TcPrograms { tc: tcm.va, pf: pf.va, v4: v4.va, gelu: 0 };
-                        let attn = attn16_map.as_ref().map(|m| ts::AttnTcProgram::Tc16(m.va));
-                        // P6-237: with `--atentie-v4`, the v4 winner on the aligned launches (`pack_mixed_fast_attn4`).
-                        let fast = attn_v4_map.as_ref().map(|m| ts::AttnTcFast::V4(m.va));
-                        // P6-241: with `--atentie-ds`, both dS programs (v4 picked on the aligned launches).
-                        let attn0 = attn0_maps.as_ref().map_or(ts::Attn0Programs { tc: 0, v4: 0 }, |(m0, m4)| ts::Attn0Programs { tc: m0.va, v4: m4.va });
-                        let with4 = fast.is_some() || attn0_maps.is_some();
-                        // P6-245: with `--pas-v5`, `mm_tc_v5` on every aligned product (`pack_mixed_fast_attn5`).
-                        let v5va = v5_map.as_ref().map_or(0, |m| m.va);
-                        // P6-247: with `--pas-v6`, `mm_tc_v6` first (`pack_mixed_fast_attn6`, v5 beside it).
-                        let v6va = v6_map.as_ref().map_or(0, |m| m.va);
-                        // P6-254: with `--pas-v7`, `mm_tc_v7` first (`pack_mixed_fast_attn7`, v6 / v5 beside it).
-                        let v7va = v7_map.as_ref().map_or(0, |m| m.va);
-                        // P6-259: with `--pas-v8`, v7 / v8 / v8n picked by shape (`pack_mixed_fast_attn8`); P6-260: the rates measured in os-500.
-                        let v8p = v8_maps.as_ref().map(|(a, b)| ts::V8Programs { v8: a.va, v8n: b.va, sms: nvidia_ga104::wave_model::SMS, rates: nvidia_ga104::mm_tc_v8::RATES_OS500 });
-                        // P6-264 / P6-265: the long-sum guard and `attn_fwd_tc` (`pack_mixed_fast_attn9`; both 0 = `attn8`).
-                        let fwd_va = fwd_map.as_ref().map_or(0, |m| m.va);
-                        let attn9 = long_k != 0 || fwd_va != 0;
-                        // P6-268: with `--pas-gelu-lipit`, the GELU' variants (`pack_mixed_fast_attn10`; `None` = `attn9`).
-                        let gf = gelu_maps.as_ref().map(|(a, b, c)| ts::GeluFast { v7: a.va, v8: b.va, v8n: c.va });
-                        // P6-269: with `--pas-v8r`, v8r where the rule picks v8 (`pack_mixed_fast_attn11`; 0 = `attn10`).
-                        let v8rva = v8r_map.as_ref().map_or(0, |m| m.va);
-                        // P6-271: with `--pas-gelu-inainte-lipit`, the `geluf` variants (`pack_mixed_fast_attn12`; `None` = `attn11`).
-                        let gfw = geluf_maps.as_ref().map(|(a, b, c)| ts::GeluFwdFast { v7: a.va, v8: b.va, v8n: c.va });
-                        // P6-272: with `--pas-rezidual-inainte-lipit`, the `_res` variants (`pack_mixed_fast_attn13`; `None` = `attn12`).
-                        let rfw = res_maps.as_ref().map(|(a, b, c, d)| ts::ResFast { v7: a.va, v8: b.va, v8n: c.va, v8r: d.va });
-                        // P6-275: with `--pas-v9`, the three v9n programs where the rule picks v8n (`pack_mixed_fast_attn14`; `None` = `attn13`).
-                        // os-517 (`--mm-tc-v9`): X4 all six same bits, but qkv-513 @64k `mm_tc_v9n_nt` 1.135 ms vs `mm_tc_v8n` 1.006 ms
-                        // (slower) -> per note P3i point 2 its address stays 0 (those products stay on v8n); `_nn` / `_tn` loaded.
-                        // P6-278: only with `--pas-100k` (os-521): `_nn` / `_nt`, `_tn` 0.
-                        // P6-280: with `--pas-treapta`, `nt` = the wide `mm_tc_v9_nt` (only where `v9_wide_nt_wins`).
-                        // P6-281: with `--pas-dw-v9` `n_tn` = `mm_tc_v9n_tn`; with `--pas-dw-lat` also `tn` = the wide `mm_tc_v9_tn`.
-                        let (tn_va, n_tn_va) = v9_tn_maps.as_ref().map_or((0, 0), |(n, w)| (w.map_or(0, |w| w.va), n.va));
-                        let v9p = v9_maps.as_ref().map(|(a, b, w)| ts::V9Programs { nn: 0, nt: w.map_or(0, |w| w.va), tn: tn_va, n_nn: a.va, n_nt: b.va, n_tn: n_tn_va });
-                        // P6-278: with `--pas-100k`, the whole step at the 100 KiB step (`attn14_ga10x`; v9 optional).
-                        if step100k_on && (v8p.is_none() || rfw.is_none()) {
-                            return Err(bad("antrenare-513: NU A RULAT: --pas-100k cere pasul rapid cu --pas-v8 si --pas-rezidual-inainte-lipit; nimic trimis"));
-                        }
-                        let (zb, qmds, pk) = match (&via, attn, fast) {
-                            // P6-285: `--pas-v9-nt-plin`: the same parameters, `_nt` after filling + dW on the old rule (note P3p).
-                            (Some(v), at, f) if nt_filled_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered_nt_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if nt_filled_on => ts::pack_mixed_fast_attn14_tiered_nt_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctl.va)?,
-                            // P6-282: `--pas-v9-plin`: the same parameters, the "after filling" wave rule (note P3o).
-                            (Some(v), at, f) if dw_filled_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if dw_filled_on => ts::pack_mixed_fast_attn14_tiered_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctl.va)?,
-                            // P6-281: dW on v9 (`V9TierWide`, `wide_tn` only with `--pas-dw-lat`).
-                            (Some(v), at, f) if dw_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered_wide(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if dw_on => ts::pack_mixed_fast_attn14_tiered_wide(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctl.va)?,
-                            // P6-280: the step per launch (`V9Step::PerLaunch`, the rest at 64 KiB).
-                            (Some(v), at, f) if tier_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier, ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if tier_on => ts::pack_mixed_fast_attn14_tiered(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier, ctl.va)?,
-                            (Some(v), at, f) if step100k_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_ga10x(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(mixed_step), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if step100k_on => ts::pack_mixed_fast_attn14_ga10x(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(mixed_step), ctl.va)?,
-                            (Some(v), at, f) if v8p.is_some() && v9p.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v8p.is_some() && v9p.is_some() => ts::pack_mixed_fast_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v8p.is_some() && rfw.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn13(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v8p.is_some() && rfw.is_some() => ts::pack_mixed_fast_attn13(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v8p.is_some() && gfw.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn12(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v8p.is_some() && gfw.is_some() => ts::pack_mixed_fast_attn12(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v8p.is_some() && v8rva != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn11(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v8p.is_some() && v8rva != 0 => ts::pack_mixed_fast_attn11(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v8p.is_some() && gf.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn10(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v8p.is_some() && gf.is_some() => ts::pack_mixed_fast_attn10(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v8p.is_some() && attn9 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn9(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v8p.is_some() && attn9 => ts::pack_mixed_fast_attn9(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v8p.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn8(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v8p.is_some() => ts::pack_mixed_fast_attn8(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v7va != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn7(&ml, prog_va, &progs, v5va, v6va, v7va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v7va != 0 => ts::pack_mixed_fast_attn7(&ml, prog_va, &progs, v5va, v6va, v7va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v6va != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn6(&ml, prog_va, &progs, v5va, v6va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v6va != 0 => ts::pack_mixed_fast_attn6(&ml, prog_va, &progs, v5va, v6va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if v5va != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn5(&ml, prog_va, &progs, v5va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if v5va != 0 => ts::pack_mixed_fast_attn5(&ml, prog_va, &progs, v5va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, f) if with4 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn4(&ml, prog_va, &progs, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, f) if with4 => ts::pack_mixed_fast_attn4(&ml, prog_va, &progs, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), None, None) => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram(&ml, prog_va, &progs, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, None, None) => ts::pack_mixed_fast(&ml, prog_va, &progs, Some(MIXED_FAST_STEP), ctl.va)?,
-                            (Some(v), at, _) => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn(&ml, prog_va, &progs, at, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
-                            (None, at, _) => ts::pack_mixed_fast_attn(&ml, prog_va, &progs, at, Some(MIXED_FAST_STEP), ctl.va)?,
-                        };
-                        // P6-268: `mm_tc_gelu` is not loaded (gelu: 0): a product that would fall on it is refused before
-                        // anything is sent (at #513 there is none; note C-168_P5b).
-                        if pk.contains(&Some(ts::TcPick::Gelu)) {
-                            return Err(bad("antrenare-513: NU A RULAT: un produs proj-dX+gelu nealiniat ar cadea pe mm_tc_gelu, neincarcat (--pas-gelu-lipit); nimic trimis"));
-                        }
-                        picks = Some(fast_picks_text(&pk));
-                        // P6-280: on the first step, how many launches went to 100 KiB / to the wide `mm_tc_v9_nt`.
-                        if k == 0 && tier_on {
-                            let lifted = ts::v9_lift_mask(&pk).iter().filter(|l| **l).count() as u32;
-                            let widened = pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32;
-                            tier_counts.set(Some((lifted, widened)));
-                        }
-                        if k == 0 && dw_on {
-                            let narrow = pk.iter().filter(|x| **x == Some(ts::TcPick::V9nTn)).count() as u32;
-                            let wide = pk.iter().filter(|x| **x == Some(ts::TcPick::V9Tn)).count() as u32;
-                            dw_counts.set(Some((narrow, wide)));
-                        }
-                        if k == 0 && (dw_filled_on || nt_filled_on) {
-                            filled_nt.set(Some(pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32));
-                        }
-                        // P6-293 (`--pas-v10`, note C-168_V10_F3b): P3p's zone finished in place (the 13 `_nt` on v10, their
-                        // `ln_fwd` on `ln_fwd_h16`, the `f16_copy` launches after the batch copies of the RAM path).
-                        // P6-302 (`--pas-q8-v10`, note C-169_S4e_pas-q8-v10): only the head, planned by
-                        // `q8_train::plan_v10_head` (the 8-bit plan on its zone first); v10 runs FIRST, then the 8-bit
-                        // finish takes v10's list with the f16 copy counted among the batch copies (`n_in + copies`).
-                        let mut head_copies = 0usize;
-                        let (zb, qmds) = match (&v10_maps, &v10_f16) {
-                            (Some(m), Some(f)) => {
-                                use nvidia_ga104::v10_step as vs;
-                                let mut v = match (q8_v10_on, &q8_zone) {
-                                    (true, Some(z)) => {
-                                        let pb = 4 * plan.n_params as u64;
-                                        let q = nvidia_ga104::q8_train::plan(&ml, (plan.w, pb), (plan.g, pb), z.va)?;
-                                        nvidia_ga104::q8_train::plan_v10_head(&ml, &q, (plan.w, pb), f.va)?
-                                    }
-                                    _ => vs::plan(&ml, (plan.w, 4 * plan.n_params as u64), f.va, vs::narrow_os535)?,
-                                };
-                                // `finish` takes only `_nt` launches P3p put on `mm_tc_v9*_nt` (all 13 on #513, J2 of the
-                                // note); one on another program (the small model's shapes, SIMULARE) keeps its P3p launch
-                                // and is counted with the ones left on v9; its `ln_fwd_h16` / `f16_copy` still run (same bits).
-                                let all = v.mms.len();
-                                v.mms.retain(|j| matches!(pk.get(j.index), Some(Some(ts::TcPick::V9Nt | ts::TcPick::V9nNt))));
-                                let off_v9 = all - v.mms.len();
-                                if v.f16_bytes > f.size || v.copies.len() > v10_most {
-                                    return Err(bad("antrenare-513: copiile f16 ale lui v10 nu incap in zona lor"));
-                                }
-                                let n_in = via.as_ref().map_or(0, |v| v.copies_in.len());
-                                let progs10 = vs::V10Programs { v10_nt: m[0].va, v10n_nt: m[1].va, ln_fwd_h16: m[2].va, f16_copy: m[3].va };
-                                let mut zb = zb;
-                                let (q2, kinds) = vs::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &v, progs10)?;
-                                head_copies = v.copies.len();
-                                if k == 0 {
-                                    v10_kinds = Some(kinds.clone());
-                                    let n = |want: vs::V10Kind| kinds.iter().filter(|x| **x == want).count() as u32;
-                                    v10_counts.set(Some([n(vs::V10Kind::V10 { narrow: false }), n(vs::V10Kind::V10 { narrow: true }), n(vs::V10Kind::LnH16), n(vs::V10Kind::Copy), (v.left + off_v9) as u32]));
-                                }
-                                // P6-308 (`--pas-v10-cap`, note C-168_V10_F4c_cap): the head's backward on the F4a
-                                // programs, on the same zone after v10 (the list's launch i is q2[n_in + copies + i]).
-                                let q2 = match (&cap_maps, &cap_f16) {
-                                    (Some(cm), Some(cf)) => {
-                                        use nvidia_ga104::v10_head as vh;
-                                        let h = vh::plan(&ml, &v, cf.va, v10_cap_dx)?;
-                                        if h.f16_bytes > cf.size {
-                                            return Err(bad("antrenare-513: copia f16 a lui dlogits nu incape in zona ei"));
-                                        }
-                                        let first = n_in + v.copies.len();
-                                        let hp = vh::HeadPrograms { v10_tn: cm[0].va, v10n_nn: cm[1].va, f16_copy: m[3].va };
-                                        let (q3, hk) = vh::finish(&mut zb, ctl.va, &ml, &q2, first, &pk, &h, hp)?;
-                                        if k == 0 {
-                                            let n = |want: vh::HeadKind| hk.iter().filter(|x| **x == want).count() as u32;
-                                            cap_counts.set(Some([n(vh::HeadKind::Dw), n(vh::HeadKind::Dx), n(vh::HeadKind::Copy), q3.len() as u32]));
-                                        }
-                                        // P6-309 (`--pas-v10-cap-x16`, note C-168_V10_F4d_xent-h16): `eroarea` on
-                                        // `xent_h16` (dl16 = the head plan's copy), the copy out of the step; same zone,
-                                        // same `first` as `v10_head::finish`.
-                                        let q3 = match &x16_map {
-                                            Some(xm) => {
-                                                use nvidia_ga104::v10_xent16 as vx;
-                                                let (qx, kx) = vx::finish(&mut zb, ctl.va, &ml, &q3, &hk, first, &h, xm.va)?;
-                                                if k == 0 {
-                                                    let n = |want: vx::XentKind| kx.iter().filter(|x| **x == want).count() as u32;
-                                                    x16_counts.set(Some([n(vx::XentKind::Dropped), n(vx::XentKind::XentH16), qx.len() as u32]));
-                                                    x16_kinds = Some(kx);
-                                                }
-                                                // P6-310 (`--pas-v10-cap-o16`, note C-168_V10_F4e_xent-o16): `eroarea`
-                                                // on `xent_o16`; same zone, same `first`, the list stays `qx`.
-                                                if let Some(om) = &o16_map {
-                                                    use nvidia_ga104::v10_xent_o16 as vo16;
-                                                    let ko = vo16::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va)?;
-                                                    if k == 0 {
-                                                        let n = ko.iter().filter(|x| **x == vo16::O16Kind::XentO16).count() as u32;
-                                                        o16_counts.set(Some([n, qx.len() as u32]));
-                                                        o16_kinds = Some(ko);
-                                                    }
-                                                    // P6-315 (`--pas-v10-cap-r`, note C-168_V10_F4f_xent-r): `eroarea`
-                                                    // on `xent_r`; same zone, same `first`, the list stays `qx`.
-                                                    if let Some(rm) = &xr_map {
-                                                        use nvidia_ga104::v10_xent_r as vr;
-                                                        let kr = vr::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va, rm.va)?;
-                                                        if k == 0 {
-                                                            let n = kr.iter().filter(|x| **x == vr::RKind::XentR).count() as u32;
-                                                            xr_counts.set(Some([n, qx.len() as u32]));
-                                                            xr_kinds = Some(kr);
-                                                        }
-                                                    }
-                                                    // P6-323 (`--pas-v10-cap-r3`, note C-168_V10_F4h_xent-r3): `eroarea`
-                                                    // on `xent_r3` in place of `xent_r`; same arguments, the list stays `qx`.
-                                                    if let Some(rm) = &xr3_map {
-                                                        use nvidia_ga104::v10_xent_r3 as vr3;
-                                                        let kr = vr3::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va, rm.va)?;
-                                                        if k == 0 {
-                                                            let n = kr.iter().filter(|x| **x == vr3::R3Kind::XentR3).count() as u32;
-                                                            xr3_counts.set(Some([n, qx.len() as u32]));
-                                                            xr3_kinds = Some(kr);
-                                                        }
-                                                    }
-                                                }
-                                                qx
-                                            }
-                                            None => q3,
-                                        };
-                                        if k == 0 {
-                                            cap_kinds = Some(hk);
-                                        }
-                                        q3
-                                    }
-                                    _ => q2,
-                                };
-                                // P6-309 (`--pas-v10-opt`, note C-168_V10_F3d_opt-h16): last on the same zone, `opt:pas`
-                                // on `opt_step_h16` (its table appended to the zone), the weight copies out of the step:
-                                // sent once, before step 1 (`startup`), from step 1's zone.
-                                let q2 = match &opt_map {
-                                    Some(om) => {
-                                        use nvidia_ga104::v10_opt as vo;
-                                        let o = vo::plan(&ml, &v, (plan.w, 4 * plan.n_params as u64))?;
-                                        // P6-318: with `--pas-v10-opt2` `finish_v2` (opt_step_h16_v2 at `om.va`).
-                                        let r = if v10_opt_v2_on {
-                                            vo::finish_v2(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?
-                                        } else {
-                                            vo::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?
-                                        };
-                                        if k == 0 {
-                                            let n = |want: vo::OptKind| r.kinds.iter().filter(|x| **x == want).count() as u32;
-                                            opt_counts.set(Some([n(vo::OptKind::Startup), n(vo::OptKind::OptH16), r.step.len() as u32]));
-                                            opt_kinds = Some(r.kinds.clone());
-                                        }
-                                        startup = r.startup;
-                                        r.step
-                                    }
-                                    None => q2,
-                                };
-                                (zb, q2)
+                // P6-366 pasul 2: the chain of the step (the packing, v10 / the head / the 8-bit finishes) as one closure on
+                // (plan, list, control zone), called once here with no change; the batch accumulation calls it a second time
+                // on a copy of the plan (g = acc) with its own zones.
+                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping| -> GpuResult<_> {
+                    Ok(match fast_map {
+                        Some((pf, v4)) => {
+                            let progs = ts::TcPrograms { tc: tcm.va, pf: pf.va, v4: v4.va, gelu: 0 };
+                            let attn = attn16_map.as_ref().map(|m| ts::AttnTcProgram::Tc16(m.va));
+                            // P6-237: with `--atentie-v4`, the v4 winner on the aligned launches (`pack_mixed_fast_attn4`).
+                            let fast = attn_v4_map.as_ref().map(|m| ts::AttnTcFast::V4(m.va));
+                            // P6-241: with `--atentie-ds`, both dS programs (v4 picked on the aligned launches).
+                            let attn0 = attn0_maps.as_ref().map_or(ts::Attn0Programs { tc: 0, v4: 0 }, |(m0, m4)| ts::Attn0Programs { tc: m0.va, v4: m4.va });
+                            let with4 = fast.is_some() || attn0_maps.is_some();
+                            // P6-245: with `--pas-v5`, `mm_tc_v5` on every aligned product (`pack_mixed_fast_attn5`).
+                            let v5va = v5_map.as_ref().map_or(0, |m| m.va);
+                            // P6-247: with `--pas-v6`, `mm_tc_v6` first (`pack_mixed_fast_attn6`, v5 beside it).
+                            let v6va = v6_map.as_ref().map_or(0, |m| m.va);
+                            // P6-254: with `--pas-v7`, `mm_tc_v7` first (`pack_mixed_fast_attn7`, v6 / v5 beside it).
+                            let v7va = v7_map.as_ref().map_or(0, |m| m.va);
+                            // P6-259: with `--pas-v8`, v7 / v8 / v8n picked by shape (`pack_mixed_fast_attn8`); P6-260: the rates measured in os-500.
+                            let v8p = v8_maps.as_ref().map(|(a, b)| ts::V8Programs { v8: a.va, v8n: b.va, sms: nvidia_ga104::wave_model::SMS, rates: nvidia_ga104::mm_tc_v8::RATES_OS500 });
+                            // P6-264 / P6-265: the long-sum guard and `attn_fwd_tc` (`pack_mixed_fast_attn9`; both 0 = `attn8`).
+                            let fwd_va = fwd_map.as_ref().map_or(0, |m| m.va);
+                            let attn9 = long_k != 0 || fwd_va != 0;
+                            // P6-268: with `--pas-gelu-lipit`, the GELU' variants (`pack_mixed_fast_attn10`; `None` = `attn9`).
+                            let gf = gelu_maps.as_ref().map(|(a, b, c)| ts::GeluFast { v7: a.va, v8: b.va, v8n: c.va });
+                            // P6-269: with `--pas-v8r`, v8r where the rule picks v8 (`pack_mixed_fast_attn11`; 0 = `attn10`).
+                            let v8rva = v8r_map.as_ref().map_or(0, |m| m.va);
+                            // P6-271: with `--pas-gelu-inainte-lipit`, the `geluf` variants (`pack_mixed_fast_attn12`; `None` = `attn11`).
+                            let gfw = geluf_maps.as_ref().map(|(a, b, c)| ts::GeluFwdFast { v7: a.va, v8: b.va, v8n: c.va });
+                            // P6-272: with `--pas-rezidual-inainte-lipit`, the `_res` variants (`pack_mixed_fast_attn13`; `None` = `attn12`).
+                            let rfw = res_maps.as_ref().map(|(a, b, c, d)| ts::ResFast { v7: a.va, v8: b.va, v8n: c.va, v8r: d.va });
+                            // P6-275: with `--pas-v9`, the three v9n programs where the rule picks v8n (`pack_mixed_fast_attn14`; `None` = `attn13`).
+                            // os-517 (`--mm-tc-v9`): X4 all six same bits, but qkv-513 @64k `mm_tc_v9n_nt` 1.135 ms vs `mm_tc_v8n` 1.006 ms
+                            // (slower) -> per note P3i point 2 its address stays 0 (those products stay on v8n); `_nn` / `_tn` loaded.
+                            // P6-278: only with `--pas-100k` (os-521): `_nn` / `_nt`, `_tn` 0.
+                            // P6-280: with `--pas-treapta`, `nt` = the wide `mm_tc_v9_nt` (only where `v9_wide_nt_wins`).
+                            // P6-281: with `--pas-dw-v9` `n_tn` = `mm_tc_v9n_tn`; with `--pas-dw-lat` also `tn` = the wide `mm_tc_v9_tn`.
+                            let (tn_va, n_tn_va) = v9_tn_maps.as_ref().map_or((0, 0), |(n, w)| (w.map_or(0, |w| w.va), n.va));
+                            let v9p = v9_maps.as_ref().map(|(a, b, w)| ts::V9Programs { nn: 0, nt: w.map_or(0, |w| w.va), tn: tn_va, n_nn: a.va, n_nt: b.va, n_tn: n_tn_va });
+                            // P6-278: with `--pas-100k`, the whole step at the 100 KiB step (`attn14_ga10x`; v9 optional).
+                            if step100k_on && (v8p.is_none() || rfw.is_none()) {
+                                return Err(bad("antrenare-513: NU A RULAT: --pas-100k cere pasul rapid cu --pas-v8 si --pas-rezidual-inainte-lipit; nimic trimis"));
                             }
-                            _ => (zb, qmds),
-                        };
-                        // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8): P3p's zone finished in place by `q8_train::finish`
-                        // (`finish_cols_t_v2` with `--pas-q8-v2`): the batch copies first and untouched, then the weight
-                        // copies, then P3p's list with each product's roundings right before it, then the copies out.
-                        let (zb, qmds) = match (&q8_maps, &q8_zone) {
-                            (Some(m), Some(z)) => {
-                                use nvidia_ga104::q8_train as qt;
-                                let pb = 4 * plan.n_params as u64;
-                                let q = qt::plan(&ml, (plan.w, pb), (plan.g, pb), z.va)?;
-                                if q.bytes > z.size || q.added_launches() > q8_most || q.added_launches() + q.lns.len() > q8_slots {
-                                    return Err(bad("antrenare-513: pasul pe 8 biti nu incape in zona lui"));
-                                }
-                                let n_in = via.as_ref().map_or(0, |v| v.copies_in.len()) + head_copies;
-                                let progs8 = qt::Q8Programs { rows: m[0].va, colmax: m[1].va, cols_t: m[2].va, ln_fwd_q8: m[3].va, rs: m[4].va, rs_res: m[5].va, rs_geluf: m[6].va, rs_gelu: m[7].va };
-                                let mut zb = zb;
-                                // P6-320 (`--pas-q8-rcm`): the weight copies on `q8_rows_cm`, over v2 / v3 — only when
-                                // every weight matrix fits it (k % 128, k <= 3 072, n % 64: #513 does, the small
-                                // SIMULARE model does not); otherwise the old copies, said in the report (not silent).
-                                let use_rcm = rcm_map.as_ref().filter(|_| q8_rcm_on && q.weight_launches_rows_cm().is_some());
-                                if k == 0 {
-                                    q8_rcm_used.set(Some(use_rcm.is_some()));
-                                }
-                                // P6-326 (`--pas-q8-dy`): `finish_dy_cm` picks the pairs itself (`Plan::dy_pairs`); the
-                                // weight copies on `q8_rows_cm` too only where `--pas-q8-rcm` is given and fits.
-                                let use_dy = rcm_map.as_ref().filter(|_| q8_dy_on);
-                                if k == 0 && use_dy.is_some() {
-                                    q8_dy_pairs.set(Some(q.dy_pairs().len() as u32));
-                                }
-                                // P6-329 (`--pas-q8-wq`): the table at `wq_zone`, written once; then `finish_wq`.
-                                let use_wq = match (&wq_maps, &wq_zone) {
-                                    (Some(wm), Some(wz)) => {
-                                        let a = q.wq_area(wz.va, (plan.w, pb), (plan.g, pb))?;
-                                        if a.bytes > wz.size {
-                                            return Err(bad("antrenare-513: tabelul q8_wq nu incape in zona lui"));
+                            let (zb, qmds, pk) = match (&via, attn, fast) {
+                                // P6-285: `--pas-v9-nt-plin`: the same parameters, `_nt` after filling + dW on the old rule (note P3p).
+                                (Some(v), at, f) if nt_filled_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered_nt_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if nt_filled_on => ts::pack_mixed_fast_attn14_tiered_nt_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctl.va)?,
+                                // P6-282: `--pas-v9-plin`: the same parameters, the "after filling" wave rule (note P3o).
+                                (Some(v), at, f) if dw_filled_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if dw_filled_on => ts::pack_mixed_fast_attn14_tiered_filled(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctl.va)?,
+                                // P6-281: dW on v9 (`V9TierWide`, `wide_tn` only with `--pas-dw-lat`).
+                                (Some(v), at, f) if dw_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered_wide(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if dw_on => ts::pack_mixed_fast_attn14_tiered_wide(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier_wide, ctl.va)?,
+                                // P6-280: the step per launch (`V9Step::PerLaunch`, the rest at 64 KiB).
+                                (Some(v), at, f) if tier_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier, ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if tier_on => ts::pack_mixed_fast_attn14_tiered(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, tier, ctl.va)?,
+                                (Some(v), at, f) if step100k_on => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_ga10x(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(mixed_step), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if step100k_on => ts::pack_mixed_fast_attn14_ga10x(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(mixed_step), ctl.va)?,
+                                (Some(v), at, f) if v8p.is_some() && v9p.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v8p.is_some() && v9p.is_some() => ts::pack_mixed_fast_attn14(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, v9p, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v8p.is_some() && rfw.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn13(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v8p.is_some() && rfw.is_some() => ts::pack_mixed_fast_attn13(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, rfw, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v8p.is_some() && gfw.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn12(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v8p.is_some() && gfw.is_some() => ts::pack_mixed_fast_attn12(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, gfw, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v8p.is_some() && v8rva != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn11(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v8p.is_some() && v8rva != 0 => ts::pack_mixed_fast_attn11(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, v8rva, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v8p.is_some() && gf.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn10(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v8p.is_some() && gf.is_some() => ts::pack_mixed_fast_attn10(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, gf, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v8p.is_some() && attn9 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn9(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v8p.is_some() && attn9 => ts::pack_mixed_fast_attn9(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, long_k, fwd_va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v8p.is_some() => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn8(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v8p.is_some() => ts::pack_mixed_fast_attn8(&ml, prog_va, &progs, v5va, v6va, v7va, v8p, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v7va != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn7(&ml, prog_va, &progs, v5va, v6va, v7va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v7va != 0 => ts::pack_mixed_fast_attn7(&ml, prog_va, &progs, v5va, v6va, v7va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v6va != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn6(&ml, prog_va, &progs, v5va, v6va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v6va != 0 => ts::pack_mixed_fast_attn6(&ml, prog_va, &progs, v5va, v6va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if v5va != 0 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn5(&ml, prog_va, &progs, v5va, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if v5va != 0 => ts::pack_mixed_fast_attn5(&ml, prog_va, &progs, v5va, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, f) if with4 => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn4(&ml, prog_va, &progs, at, f, attn0, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, f) if with4 => ts::pack_mixed_fast_attn4(&ml, prog_va, &progs, at, f, attn0, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), None, None) => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram(&ml, prog_va, &progs, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, None, None) => ts::pack_mixed_fast(&ml, prog_va, &progs, Some(MIXED_FAST_STEP), ctl.va)?,
+                                (Some(v), at, _) => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn(&ml, prog_va, &progs, at, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
+                                (None, at, _) => ts::pack_mixed_fast_attn(&ml, prog_va, &progs, at, Some(MIXED_FAST_STEP), ctl.va)?,
+                            };
+                            // P6-268: `mm_tc_gelu` is not loaded (gelu: 0): a product that would fall on it is refused before
+                            // anything is sent (at #513 there is none; note C-168_P5b).
+                            if pk.contains(&Some(ts::TcPick::Gelu)) {
+                                return Err(bad("antrenare-513: NU A RULAT: un produs proj-dX+gelu nealiniat ar cadea pe mm_tc_gelu, neincarcat (--pas-gelu-lipit); nimic trimis"));
+                            }
+                            picks = Some(fast_picks_text(&pk));
+                            // P6-280: on the first step, how many launches went to 100 KiB / to the wide `mm_tc_v9_nt`.
+                            if k == 0 && tier_on {
+                                let lifted = ts::v9_lift_mask(&pk).iter().filter(|l| **l).count() as u32;
+                                let widened = pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32;
+                                tier_counts.set(Some((lifted, widened)));
+                            }
+                            if k == 0 && dw_on {
+                                let narrow = pk.iter().filter(|x| **x == Some(ts::TcPick::V9nTn)).count() as u32;
+                                let wide = pk.iter().filter(|x| **x == Some(ts::TcPick::V9Tn)).count() as u32;
+                                dw_counts.set(Some((narrow, wide)));
+                            }
+                            if k == 0 && (dw_filled_on || nt_filled_on) {
+                                filled_nt.set(Some(pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32));
+                            }
+                            // P6-293 (`--pas-v10`, note C-168_V10_F3b): P3p's zone finished in place (the 13 `_nt` on v10, their
+                            // `ln_fwd` on `ln_fwd_h16`, the `f16_copy` launches after the batch copies of the RAM path).
+                            // P6-302 (`--pas-q8-v10`, note C-169_S4e_pas-q8-v10): only the head, planned by
+                            // `q8_train::plan_v10_head` (the 8-bit plan on its zone first); v10 runs FIRST, then the 8-bit
+                            // finish takes v10's list with the f16 copy counted among the batch copies (`n_in + copies`).
+                            let mut head_copies = 0usize;
+                            let (zb, qmds) = match (&v10_maps, &v10_f16) {
+                                (Some(m), Some(f)) => {
+                                    use nvidia_ga104::v10_step as vs;
+                                    let mut v = match (q8_v10_on, &q8_zone) {
+                                        (true, Some(z)) => {
+                                            let pb = 4 * plan.n_params as u64;
+                                            let q = nvidia_ga104::q8_train::plan(&ml, (plan.w, pb), (plan.g, pb), z.va)?;
+                                            nvidia_ga104::q8_train::plan_v10_head(&ml, &q, (plan.w, pb), f.va)?
                                         }
-                                        let mut t = wq_table.borrow_mut();
-                                        match t.as_ref() {
-                                            None => {
-                                                put_bytes(st.mem.writer_mut(), wz.pa + (a.table - wz.va), &a.table_bytes)?;
-                                                *t = Some(a.table_bytes.clone());
-                                            }
-                                            Some(old) if *old != a.table_bytes => {
-                                                return Err(bad("antrenare-513: tabelul q8_wq s-a schimbat intre pasi"));
-                                            }
-                                            Some(_) => {}
-                                        }
-                                        // P6-334 (`--pas-q8-wqa`): the pairs' tables at `dyx_zone`, written once, the
-                                        // same at every step; then `finish_wq_dyx` in place of `finish_wq`.
-                                        let d = match &dyx_zone {
-                                            Some(dz) => {
-                                                let d = q.dyx_area(dz.va, (plan.w, pb), (plan.g, pb), &a)?;
-                                                if d.bytes > dz.size {
-                                                    return Err(bad("antrenare-513: zona perechilor q8_wq nu incape in zona ei"));
-                                                }
-                                                let mut t = dyx_table.borrow_mut();
-                                                match t.as_ref() {
-                                                    None => {
-                                                        put_bytes(st.mem.writer_mut(), dz.pa + (d.base - dz.va), &d.table_bytes)?;
-                                                        *t = Some(d.table_bytes.clone());
-                                                    }
-                                                    Some(old) if *old != d.table_bytes => {
-                                                        return Err(bad("antrenare-513: tabelele perechilor q8_wq s-au schimbat intre pasi"));
-                                                    }
-                                                    Some(_) => {}
-                                                }
-                                                if k == 0 {
-                                                    q8_wqa_pairs.set(Some(d.pairs.len() as u32));
-                                                }
-                                                Some(d)
-                                            }
-                                            None => None,
-                                        };
-                                        Some((qt::WqPrograms { wmax: wm[0].va, wscale: wm[1].va, wq: wm[2].va }, a, d))
+                                        _ => vs::plan(&ml, (plan.w, 4 * plan.n_params as u64), f.va, vs::narrow_os535)?,
+                                    };
+                                    // `finish` takes only `_nt` launches P3p put on `mm_tc_v9*_nt` (all 13 on #513, J2 of the
+                                    // note); one on another program (the small model's shapes, SIMULARE) keeps its P3p launch
+                                    // and is counted with the ones left on v9; its `ln_fwd_h16` / `f16_copy` still run (same bits).
+                                    let all = v.mms.len();
+                                    v.mms.retain(|j| matches!(pk.get(j.index), Some(Some(ts::TcPick::V9Nt | ts::TcPick::V9nNt))));
+                                    let off_v9 = all - v.mms.len();
+                                    if v.f16_bytes > f.size || v.copies.len() > v10_most {
+                                        return Err(bad("antrenare-513: copiile f16 ale lui v10 nu incap in zona lor"));
                                     }
-                                    _ => None,
-                                };
-                                let (q2, kinds) = if let Some((wp, a, Some(d))) = &use_wq {
-                                    qt::finish_wq_dyx(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, a, *wp, d, if q8_v3_on { 3 } else { 2 })?
-                                } else if let Some((wp, a, None)) = &use_wq {
-                                    qt::finish_wq(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, a, *wp, if q8_v3_on { 3 } else { 2 })?
-                                } else if let Some(rm) = use_dy {
-                                    qt::finish_dy_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 }, use_rcm.is_some())?
-                                } else if let Some(rm) = use_rcm {
-                                    qt::finish_rows_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 })?
-                                } else if q8_v3_on {
-                                    qt::finish_cols_t_v3(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
-                                } else if q8_v2_on {
-                                    qt::finish_cols_t_v2(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
-                                } else {
-                                    qt::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
-                                };
-                                // P6-335 (`--pas-q8-cst`): on what the finish returned, the sums' partials in their own
-                                // area, the second-pass `colsum` launches out, one `colsum_tab` before the first `gnorm`;
-                                // its table written once, the same at every step.
-                                let (q2, kinds) = match (&cst_map, &cst_zone) {
-                                    (Some(cm), Some(cz)) => {
-                                        let mut avoid = alloc::vec![(z.va, z.size)];
-                                        avoid.extend(wq_zone.iter().chain(dyx_zone.iter()).map(|m| (m.va, m.size)));
-                                        let c = qt::cst_area(&ml, cz.va, &avoid)?;
-                                        if c.bytes > cz.size {
-                                            return Err(bad("antrenare-513: zona sumelor colsum_tab nu incape in zona ei"));
+                                    let n_in = via.as_ref().map_or(0, |v| v.copies_in.len());
+                                    let progs10 = vs::V10Programs { v10_nt: m[0].va, v10n_nt: m[1].va, ln_fwd_h16: m[2].va, f16_copy: m[3].va };
+                                    let mut zb = zb;
+                                    let (q2, kinds) = vs::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &v, progs10)?;
+                                    head_copies = v.copies.len();
+                                    if k == 0 {
+                                        v10_kinds = Some(kinds.clone());
+                                        let n = |want: vs::V10Kind| kinds.iter().filter(|x| **x == want).count() as u32;
+                                        v10_counts.set(Some([n(vs::V10Kind::V10 { narrow: false }), n(vs::V10Kind::V10 { narrow: true }), n(vs::V10Kind::LnH16), n(vs::V10Kind::Copy), (v.left + off_v9) as u32]));
+                                    }
+                                    // P6-308 (`--pas-v10-cap`, note C-168_V10_F4c_cap): the head's backward on the F4a
+                                    // programs, on the same zone after v10 (the list's launch i is q2[n_in + copies + i]).
+                                    let q2 = match (&cap_maps, &cap_f16) {
+                                        (Some(cm), Some(cf)) => {
+                                            use nvidia_ga104::v10_head as vh;
+                                            let h = vh::plan(&ml, &v, cf.va, v10_cap_dx)?;
+                                            if h.f16_bytes > cf.size {
+                                                return Err(bad("antrenare-513: copia f16 a lui dlogits nu incape in zona ei"));
+                                            }
+                                            let first = n_in + v.copies.len();
+                                            let hp = vh::HeadPrograms { v10_tn: cm[0].va, v10n_nn: cm[1].va, f16_copy: m[3].va };
+                                            let (q3, hk) = vh::finish(&mut zb, ctl.va, &ml, &q2, first, &pk, &h, hp)?;
+                                            if k == 0 {
+                                                let n = |want: vh::HeadKind| hk.iter().filter(|x| **x == want).count() as u32;
+                                                cap_counts.set(Some([n(vh::HeadKind::Dw), n(vh::HeadKind::Dx), n(vh::HeadKind::Copy), q3.len() as u32]));
+                                            }
+                                            // P6-309 (`--pas-v10-cap-x16`, note C-168_V10_F4d_xent-h16): `eroarea` on
+                                            // `xent_h16` (dl16 = the head plan's copy), the copy out of the step; same zone,
+                                            // same `first` as `v10_head::finish`.
+                                            let q3 = match &x16_map {
+                                                Some(xm) => {
+                                                    use nvidia_ga104::v10_xent16 as vx;
+                                                    let (qx, kx) = vx::finish(&mut zb, ctl.va, &ml, &q3, &hk, first, &h, xm.va)?;
+                                                    if k == 0 {
+                                                        let n = |want: vx::XentKind| kx.iter().filter(|x| **x == want).count() as u32;
+                                                        x16_counts.set(Some([n(vx::XentKind::Dropped), n(vx::XentKind::XentH16), qx.len() as u32]));
+                                                        x16_kinds = Some(kx);
+                                                    }
+                                                    // P6-310 (`--pas-v10-cap-o16`, note C-168_V10_F4e_xent-o16): `eroarea`
+                                                    // on `xent_o16`; same zone, same `first`, the list stays `qx`.
+                                                    if let Some(om) = &o16_map {
+                                                        use nvidia_ga104::v10_xent_o16 as vo16;
+                                                        let ko = vo16::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va)?;
+                                                        if k == 0 {
+                                                            let n = ko.iter().filter(|x| **x == vo16::O16Kind::XentO16).count() as u32;
+                                                            o16_counts.set(Some([n, qx.len() as u32]));
+                                                            o16_kinds = Some(ko);
+                                                        }
+                                                        // P6-315 (`--pas-v10-cap-r`, note C-168_V10_F4f_xent-r): `eroarea`
+                                                        // on `xent_r`; same zone, same `first`, the list stays `qx`.
+                                                        if let Some(rm) = &xr_map {
+                                                            use nvidia_ga104::v10_xent_r as vr;
+                                                            let kr = vr::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va, rm.va)?;
+                                                            if k == 0 {
+                                                                let n = kr.iter().filter(|x| **x == vr::RKind::XentR).count() as u32;
+                                                                xr_counts.set(Some([n, qx.len() as u32]));
+                                                                xr_kinds = Some(kr);
+                                                            }
+                                                        }
+                                                        // P6-323 (`--pas-v10-cap-r3`, note C-168_V10_F4h_xent-r3): `eroarea`
+                                                        // on `xent_r3` in place of `xent_r`; same arguments, the list stays `qx`.
+                                                        if let Some(rm) = &xr3_map {
+                                                            use nvidia_ga104::v10_xent_r3 as vr3;
+                                                            let kr = vr3::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va, rm.va)?;
+                                                            if k == 0 {
+                                                                let n = kr.iter().filter(|x| **x == vr3::R3Kind::XentR3).count() as u32;
+                                                                xr3_counts.set(Some([n, qx.len() as u32]));
+                                                                xr3_kinds = Some(kr);
+                                                            }
+                                                        }
+                                                    }
+                                                    qx
+                                                }
+                                                None => q3,
+                                            };
+                                            if k == 0 {
+                                                cap_kinds = Some(hk);
+                                            }
+                                            q3
                                         }
-                                        {
-                                            let mut t = cst_table.borrow_mut();
+                                        _ => q2,
+                                    };
+                                    // P6-309 (`--pas-v10-opt`, note C-168_V10_F3d_opt-h16): last on the same zone, `opt:pas`
+                                    // on `opt_step_h16` (its table appended to the zone), the weight copies out of the step:
+                                    // sent once, before step 1 (`startup`), from step 1's zone.
+                                    let q2 = match &opt_map {
+                                        Some(om) => {
+                                            use nvidia_ga104::v10_opt as vo;
+                                            let o = vo::plan(&ml, &v, (plan.w, 4 * plan.n_params as u64))?;
+                                            // P6-318: with `--pas-v10-opt2` `finish_v2` (opt_step_h16_v2 at `om.va`).
+                                            let r = if v10_opt_v2_on {
+                                                vo::finish_v2(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?
+                                            } else {
+                                                vo::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?
+                                            };
+                                            if k == 0 {
+                                                let n = |want: vo::OptKind| r.kinds.iter().filter(|x| **x == want).count() as u32;
+                                                opt_counts.set(Some([n(vo::OptKind::Startup), n(vo::OptKind::OptH16), r.step.len() as u32]));
+                                                opt_kinds = Some(r.kinds.clone());
+                                            }
+                                            startup = r.startup;
+                                            r.step
+                                        }
+                                        None => q2,
+                                    };
+                                    (zb, q2)
+                                }
+                                _ => (zb, qmds),
+                            };
+                            // P6-301 (`--pas-q8`, note C-169_S4d_pas-q8): P3p's zone finished in place by `q8_train::finish`
+                            // (`finish_cols_t_v2` with `--pas-q8-v2`): the batch copies first and untouched, then the weight
+                            // copies, then P3p's list with each product's roundings right before it, then the copies out.
+                            let (zb, qmds) = match (&q8_maps, &q8_zone) {
+                                (Some(m), Some(z)) => {
+                                    use nvidia_ga104::q8_train as qt;
+                                    let pb = 4 * plan.n_params as u64;
+                                    let q = qt::plan(&ml, (plan.w, pb), (plan.g, pb), z.va)?;
+                                    if q.bytes > z.size || q.added_launches() > q8_most || q.added_launches() + q.lns.len() > q8_slots {
+                                        return Err(bad("antrenare-513: pasul pe 8 biti nu incape in zona lui"));
+                                    }
+                                    let n_in = via.as_ref().map_or(0, |v| v.copies_in.len()) + head_copies;
+                                    let progs8 = qt::Q8Programs { rows: m[0].va, colmax: m[1].va, cols_t: m[2].va, ln_fwd_q8: m[3].va, rs: m[4].va, rs_res: m[5].va, rs_geluf: m[6].va, rs_gelu: m[7].va };
+                                    let mut zb = zb;
+                                    // P6-320 (`--pas-q8-rcm`): the weight copies on `q8_rows_cm`, over v2 / v3 — only when
+                                    // every weight matrix fits it (k % 128, k <= 3 072, n % 64: #513 does, the small
+                                    // SIMULARE model does not); otherwise the old copies, said in the report (not silent).
+                                    let use_rcm = rcm_map.as_ref().filter(|_| q8_rcm_on && q.weight_launches_rows_cm().is_some());
+                                    if k == 0 {
+                                        q8_rcm_used.set(Some(use_rcm.is_some()));
+                                    }
+                                    // P6-326 (`--pas-q8-dy`): `finish_dy_cm` picks the pairs itself (`Plan::dy_pairs`); the
+                                    // weight copies on `q8_rows_cm` too only where `--pas-q8-rcm` is given and fits.
+                                    let use_dy = rcm_map.as_ref().filter(|_| q8_dy_on);
+                                    if k == 0 && use_dy.is_some() {
+                                        q8_dy_pairs.set(Some(q.dy_pairs().len() as u32));
+                                    }
+                                    // P6-329 (`--pas-q8-wq`): the table at `wq_zone`, written once; then `finish_wq`.
+                                    let use_wq = match (&wq_maps, &wq_zone) {
+                                        (Some(wm), Some(wz)) => {
+                                            let a = q.wq_area(wz.va, (plan.w, pb), (plan.g, pb))?;
+                                            if a.bytes > wz.size {
+                                                return Err(bad("antrenare-513: tabelul q8_wq nu incape in zona lui"));
+                                            }
+                                            let mut t = wq_table.borrow_mut();
                                             match t.as_ref() {
                                                 None => {
-                                                    put_bytes(st.mem.writer_mut(), cz.pa + (c.base - cz.va), &c.table_bytes)?;
-                                                    *t = Some(c.table_bytes.clone());
+                                                    put_bytes(st.mem.writer_mut(), wz.pa + (a.table - wz.va), &a.table_bytes)?;
+                                                    *t = Some(a.table_bytes.clone());
                                                 }
-                                                Some(old) if *old != c.table_bytes => {
-                                                    return Err(bad("antrenare-513: tabelul colsum_tab s-a schimbat intre pasi"));
+                                                Some(old) if *old != a.table_bytes => {
+                                                    return Err(bad("antrenare-513: tabelul q8_wq s-a schimbat intre pasi"));
                                                 }
                                                 Some(_) => {}
                                             }
-                                        }
-                                        let r = qt::finish_cst(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &c, cm.va)?;
-                                        // P6-337 (`--pas-q8-csw`): over `-wqa`'s pairs, their bias sums in `q8_wmax_cs`;
-                                        // the H tables written once, the same at every step.
-                                        let mut csw_used: Option<qt::CswArea> = None;
-                                        let r = match (&csw_maps, &csw_zone, &use_wq) {
-                                            (Some(sm), Some(sz), Some((_, _, Some(d)))) => {
-                                                let mut avoid = avoid.clone();
-                                                avoid.push((cz.va, cz.size));
-                                                let s = q.csw_area(&ml, d, &c, sz.va, &avoid)?;
-                                                if s.bytes > sz.size {
-                                                    return Err(bad("antrenare-513: zona sumelor bias q8_wmax_cs nu incape in zona ei"));
-                                                }
-                                                {
-                                                    let mut t = csw_table.borrow_mut();
+                                            // P6-334 (`--pas-q8-wqa`): the pairs' tables at `dyx_zone`, written once, the
+                                            // same at every step; then `finish_wq_dyx` in place of `finish_wq`.
+                                            let d = match &dyx_zone {
+                                                Some(dz) => {
+                                                    let d = q.dyx_area(dz.va, (plan.w, pb), (plan.g, pb), &a)?;
+                                                    if d.bytes > dz.size {
+                                                        return Err(bad("antrenare-513: zona perechilor q8_wq nu incape in zona ei"));
+                                                    }
+                                                    let mut t = dyx_table.borrow_mut();
                                                     match t.as_ref() {
                                                         None => {
-                                                            put_bytes(st.mem.writer_mut(), sz.pa + (s.base - sz.va), &s.table_bytes)?;
-                                                            *t = Some(s.table_bytes.clone());
+                                                            put_bytes(st.mem.writer_mut(), dz.pa + (d.base - dz.va), &d.table_bytes)?;
+                                                            *t = Some(d.table_bytes.clone());
                                                         }
-                                                        Some(old) if *old != s.table_bytes => {
-                                                            return Err(bad("antrenare-513: tabelele q8_wmax_cs s-au schimbat intre pasi"));
+                                                        Some(old) if *old != d.table_bytes => {
+                                                            return Err(bad("antrenare-513: tabelele perechilor q8_wq s-au schimbat intre pasi"));
                                                         }
                                                         Some(_) => {}
                                                     }
+                                                    if k == 0 {
+                                                        q8_wqa_pairs.set(Some(d.pairs.len() as u32));
+                                                    }
+                                                    Some(d)
                                                 }
-                                                let r = qt::finish_csw(&mut zb, ctl.va, &ml, &qmds, n_in, r, &q, d, &c, &s, [sm[0].va, sm[1].va])?;
-                                                csw_used = Some(s);
-                                                r
-                                            }
-                                            _ => r,
-                                        };
-                                        // P6-337 (`--pas-q8-lns`): last in the chain, the `ln_back_res` launches on
-                                        // `ln_back_res_cs` (no new area: the sums' partials of `-cst`).
-                                        let mut lns_used: Option<qt::LnsArea> = None;
-                                        let r = match &lns_map {
-                                            Some(lm) => {
-                                                let la = qt::lns_area(&ml, &c)?;
-                                                let r = qt::finish_lns(&mut zb, ctl.va, &ml, &qmds, n_in, r, &c, &la, lm.va)?;
-                                                lns_used = Some(la);
-                                                r
-                                            }
-                                            None => r,
-                                        };
-                                        if k == 0 {
-                                            q8_cst_sums.set(Some(c.sums.iter().map(|x| x.sums.iter().flatten().count() as u32).sum()));
-                                            *cst_prof.borrow_mut() = Some(c);
-                                            q8_csw_pairs.set(csw_used.as_ref().map(|s| s.pairs.len() as u32));
-                                            q8_lns_pairs.set(lns_used.as_ref().map(|l| l.pairs.len() as u32));
-                                            *csw_prof.borrow_mut() = csw_used;
-                                            *lns_prof.borrow_mut() = lns_used;
+                                                None => None,
+                                            };
+                                            Some((qt::WqPrograms { wmax: wm[0].va, wscale: wm[1].va, wq: wm[2].va }, a, d))
                                         }
-                                        r
-                                    }
-                                    _ => (q2, kinds),
-                                };
-                                // P6-340 (`--pas-q8-pp`): the LAST rewrite, on whatever came last; the plain `_rs` products
-                                // (program at `Q8Programs::rs`) move to the persistent `_pp` (QMD list unchanged).
-                                let (q2, kinds) = match (&pp_map, &q8_maps) {
-                                    (Some(pm), Some(m8)) => {
-                                        let before = kinds.iter().filter(|x| **x == qt::Q8Kind::Product { prog: nvidia_ga104::mm_s8_v9::V9N_NT_RS.name }).count();
-                                        let r = qt::finish_pp(&mut zb, ctl.va, (q2, kinds), m8[4].va, pm.va)?;
-                                        let after = r.1.iter().filter(|x| **x == qt::Q8Kind::Product { prog: nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.name }).count();
-                                        if k == 0 {
-                                            q8_pp_products.set(Some(after.min(before) as u32));
-                                        }
-                                        r
-                                    }
-                                    _ => (q2, kinds),
-                                };
-                                // P6-345 (`--pas-q8-pmax`, note C-169_S77_q8-pmax): after `-cst` / `-pp`, before `-wsu` /
-                                // `-rw`: the pairs' producers on their `_pm` twins, the pairs on the new tables (written
-                                // once, the same at every step); the list unchanged.
-                                let (q2, kinds) = match (&pmax_maps, &pmax_zone, &wq_maps, &use_wq) {
-                                    (Some(pm), Some(xz), Some(wm), Some((wp, _, Some(d)))) => {
-                                        let mut avoid = alloc::vec![(z.va, z.size)];
-                                        avoid.extend(wq_zone.iter().chain(cst_zone.iter()).chain(csw_zone.iter()).chain(wsf_zone.iter()).map(|m| (m.va, m.size)));
-                                        // P6-346 (`--pas-q8-pmax2`): the area with the attention and `finish_pmax_attn`
-                                        // in place of `pmax_area` + `finish_pmax` (same place in the chain).
-                                        let attn_progs = match (&attn_pm_maps, &fwd_map, &attn_v4_map) {
-                                            (Some(am), Some(fm), Some(vm)) if q8_pmax2_used => Some(qt::AttnPmPrograms { fwd: fm.va, fwd_pm: am[0].va, back_v4: vm.va, back_pm: am[1].va }),
-                                            _ => None,
-                                        };
-                                        let x2 = match attn_progs {
-                                            Some(_) => Some(q.pmax_area_attn(&ml, d, xz.va, (plan.w, pb), (plan.g, pb), &avoid)?),
-                                            None => None,
-                                        };
-                                        let x1 = match x2 {
-                                            Some(_) => None,
-                                            None => Some(q.pmax_area(d, xz.va, (plan.w, pb), (plan.g, pb), &avoid)?),
-                                        };
-                                        let (x_base, x_bytes, x_table, x_pairs) = match (&x2, &x1) {
-                                            (Some(a), _) => (a.area.base, a.area.bytes, &a.area.table_bytes, a.area.pairs.len()),
-                                            (None, Some(a)) => (a.base, a.bytes, &a.table_bytes, a.pairs.len()),
-                                            (None, None) => return Err(bad("antrenare-513: zona maximelor producatorilor lipsa")),
-                                        };
-                                        if x_bytes > xz.size {
-                                            return Err(bad("antrenare-513: zona maximelor producatorilor nu incape in zona ei"));
-                                        }
-                                        {
-                                            let mut t = pmax_table.borrow_mut();
-                                            match t.as_ref() {
-                                                None => {
-                                                    put_bytes(st.mem.writer_mut(), xz.pa + (x_base - xz.va), x_table)?;
-                                                    *t = Some(x_table.clone());
-                                                }
-                                                Some(old) if old != x_table => {
-                                                    return Err(bad("antrenare-513: tabelele perechilor -pmax s-au schimbat intre pasi"));
-                                                }
-                                                Some(_) => {}
-                                            }
-                                        }
-                                        let _ = wm;
-                                        let new = qt::PmaxPrograms { gelu_pm: pm[0].va, geluf_pm: pm[1].va, wscale_g: pm[2].va };
-                                        let r = match (&x2, &x1, attn_progs) {
-                                            (Some(a), _, Some(ap)) => qt::finish_pmax_attn(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &q, progs8, *wp, d, a, new, ap)?,
-                                            (None, Some(a), _) => qt::finish_pmax(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &q, progs8, *wp, d, a, new)?,
-                                            _ => return Err(bad("antrenare-513: zona maximelor producatorilor lipsa")),
-                                        };
-                                        if k == 0 {
-                                            let (g, gf) = (nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELU_PM.name, nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELUF_PM.name);
-                                            let prods = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Product { prog } if *prog == g || *prog == gf)).count() as u32;
-                                            q8_pmax_moved.set(Some([prods, x_pairs as u32]));
-                                            q8_pmax2_attn.set(x2.as_ref().map(|a| a.attn.len() as u32));
-                                        }
-                                        r
-                                    }
-                                    _ => (q2, kinds),
-                                };
-                                // P6-342 (`--pas-q8-wsf` / `--pas-q8-wsu`): the LAST rewrite (after `-pp`), never both.
-                                // F: the counters written at every making of the plan (a step stopped half-way may have
-                                // left one != 0; a finished step leaves them as written), then `finish_wsf`.
-                                let (q2, kinds) = match (&ws_map, &wq_maps, &use_wq) {
-                                    (Some(sm), Some(wm), Some((_, a, Some(d)))) if q8_wsf_on => match &wsf_zone {
-                                        Some(fz) => {
+                                        _ => None,
+                                    };
+                                    let (q2, kinds) = if let Some((wp, a, Some(d))) = &use_wq {
+                                        qt::finish_wq_dyx(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, a, *wp, d, if q8_v3_on { 3 } else { 2 })?
+                                    } else if let Some((wp, a, None)) = &use_wq {
+                                        qt::finish_wq(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, a, *wp, if q8_v3_on { 3 } else { 2 })?
+                                    } else if let Some(rm) = use_dy {
+                                        qt::finish_dy_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 }, use_rcm.is_some())?
+                                    } else if let Some(rm) = use_rcm {
+                                        qt::finish_rows_cm(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8, rm.va, if q8_v3_on { 3 } else { 2 })?
+                                    } else if q8_v3_on {
+                                        qt::finish_cols_t_v3(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
+                                    } else if q8_v2_on {
+                                        qt::finish_cols_t_v2(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
+                                    } else {
+                                        qt::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &q, progs8)?
+                                    };
+                                    // P6-335 (`--pas-q8-cst`): on what the finish returned, the sums' partials in their own
+                                    // area, the second-pass `colsum` launches out, one `colsum_tab` before the first `gnorm`;
+                                    // its table written once, the same at every step.
+                                    let (q2, kinds) = match (&cst_map, &cst_zone) {
+                                        (Some(cm), Some(cz)) => {
                                             let mut avoid = alloc::vec![(z.va, z.size)];
-                                            avoid.extend(wq_zone.iter().chain(dyx_zone.iter()).chain(cst_zone.iter()).chain(csw_zone.iter()).map(|m| (m.va, m.size)));
-                                            let w = q.wsf_area(fz.va, (plan.w, pb), (plan.g, pb), a, Some(d), &avoid)?;
-                                            if w.bytes > fz.size {
-                                                return Err(bad("antrenare-513: zona contoarelor q8_wmax_sc nu incape in zona ei"));
+                                            avoid.extend(wq_zone.iter().chain(dyx_zone.iter()).map(|m| (m.va, m.size)));
+                                            let c = qt::cst_area(&ml, cz.va, &avoid)?;
+                                            if c.bytes > cz.size {
+                                                return Err(bad("antrenare-513: zona sumelor colsum_tab nu incape in zona ei"));
                                             }
-                                            put_bytes(st.mem.writer_mut(), fz.pa + (w.base - fz.va), &w.counter_bytes)?;
-                                            let before = kinds.len();
-                                            let r = qt::finish_wsf(&mut zb, ctl.va, (q2, kinds), &w, [wm[0].va, wm[1].va, sm.va])?;
+                                            {
+                                                let mut t = cst_table.borrow_mut();
+                                                match t.as_ref() {
+                                                    None => {
+                                                        put_bytes(st.mem.writer_mut(), cz.pa + (c.base - cz.va), &c.table_bytes)?;
+                                                        *t = Some(c.table_bytes.clone());
+                                                    }
+                                                    Some(old) if *old != c.table_bytes => {
+                                                        return Err(bad("antrenare-513: tabelul colsum_tab s-a schimbat intre pasi"));
+                                                    }
+                                                    Some(_) => {}
+                                                }
+                                            }
+                                            let r = qt::finish_cst(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &c, cm.va)?;
+                                            // P6-337 (`--pas-q8-csw`): over `-wqa`'s pairs, their bias sums in `q8_wmax_cs`;
+                                            // the H tables written once, the same at every step.
+                                            let mut csw_used: Option<qt::CswArea> = None;
+                                            let r = match (&csw_maps, &csw_zone, &use_wq) {
+                                                (Some(sm), Some(sz), Some((_, _, Some(d)))) => {
+                                                    let mut avoid = avoid.clone();
+                                                    avoid.push((cz.va, cz.size));
+                                                    let s = q.csw_area(&ml, d, &c, sz.va, &avoid)?;
+                                                    if s.bytes > sz.size {
+                                                        return Err(bad("antrenare-513: zona sumelor bias q8_wmax_cs nu incape in zona ei"));
+                                                    }
+                                                    {
+                                                        let mut t = csw_table.borrow_mut();
+                                                        match t.as_ref() {
+                                                            None => {
+                                                                put_bytes(st.mem.writer_mut(), sz.pa + (s.base - sz.va), &s.table_bytes)?;
+                                                                *t = Some(s.table_bytes.clone());
+                                                            }
+                                                            Some(old) if *old != s.table_bytes => {
+                                                                return Err(bad("antrenare-513: tabelele q8_wmax_cs s-au schimbat intre pasi"));
+                                                            }
+                                                            Some(_) => {}
+                                                        }
+                                                    }
+                                                    let r = qt::finish_csw(&mut zb, ctl.va, &ml, &qmds, n_in, r, &q, d, &c, &s, [sm[0].va, sm[1].va])?;
+                                                    csw_used = Some(s);
+                                                    r
+                                                }
+                                                _ => r,
+                                            };
+                                            // P6-337 (`--pas-q8-lns`): last in the chain, the `ln_back_res` launches on
+                                            // `ln_back_res_cs` (no new area: the sums' partials of `-cst`).
+                                            let mut lns_used: Option<qt::LnsArea> = None;
+                                            let r = match &lns_map {
+                                                Some(lm) => {
+                                                    let la = qt::lns_area(&ml, &c)?;
+                                                    let r = qt::finish_lns(&mut zb, ctl.va, &ml, &qmds, n_in, r, &c, &la, lm.va)?;
+                                                    lns_used = Some(la);
+                                                    r
+                                                }
+                                                None => r,
+                                            };
                                             if k == 0 {
-                                                q8_ws_moved.set(Some(before.saturating_sub(r.1.len()) as u32));
+                                                q8_cst_sums.set(Some(c.sums.iter().map(|x| x.sums.iter().flatten().count() as u32).sum()));
+                                                *cst_prof.borrow_mut() = Some(c);
+                                                q8_csw_pairs.set(csw_used.as_ref().map(|s| s.pairs.len() as u32));
+                                                q8_lns_pairs.set(lns_used.as_ref().map(|l| l.pairs.len() as u32));
+                                                *csw_prof.borrow_mut() = csw_used;
+                                                *lns_prof.borrow_mut() = lns_used;
+                                            }
+                                            r
+                                        }
+                                        _ => (q2, kinds),
+                                    };
+                                    // P6-340 (`--pas-q8-pp`): the LAST rewrite, on whatever came last; the plain `_rs` products
+                                    // (program at `Q8Programs::rs`) move to the persistent `_pp` (QMD list unchanged).
+                                    let (q2, kinds) = match (&pp_map, &q8_maps) {
+                                        (Some(pm), Some(m8)) => {
+                                            let before = kinds.iter().filter(|x| **x == qt::Q8Kind::Product { prog: nvidia_ga104::mm_s8_v9::V9N_NT_RS.name }).count();
+                                            let r = qt::finish_pp(&mut zb, ctl.va, (q2, kinds), m8[4].va, pm.va)?;
+                                            let after = r.1.iter().filter(|x| **x == qt::Q8Kind::Product { prog: nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.name }).count();
+                                            if k == 0 {
+                                                q8_pp_products.set(Some(after.min(before) as u32));
+                                            }
+                                            r
+                                        }
+                                        _ => (q2, kinds),
+                                    };
+                                    // P6-345 (`--pas-q8-pmax`, note C-169_S77_q8-pmax): after `-cst` / `-pp`, before `-wsu` /
+                                    // `-rw`: the pairs' producers on their `_pm` twins, the pairs on the new tables (written
+                                    // once, the same at every step); the list unchanged.
+                                    let (q2, kinds) = match (&pmax_maps, &pmax_zone, &wq_maps, &use_wq) {
+                                        (Some(pm), Some(xz), Some(wm), Some((wp, _, Some(d)))) => {
+                                            let mut avoid = alloc::vec![(z.va, z.size)];
+                                            avoid.extend(wq_zone.iter().chain(cst_zone.iter()).chain(csw_zone.iter()).chain(wsf_zone.iter()).map(|m| (m.va, m.size)));
+                                            // P6-346 (`--pas-q8-pmax2`): the area with the attention and `finish_pmax_attn`
+                                            // in place of `pmax_area` + `finish_pmax` (same place in the chain).
+                                            let attn_progs = match (&attn_pm_maps, &fwd_map, &attn_v4_map) {
+                                                (Some(am), Some(fm), Some(vm)) if q8_pmax2_used => Some(qt::AttnPmPrograms { fwd: fm.va, fwd_pm: am[0].va, back_v4: vm.va, back_pm: am[1].va }),
+                                                _ => None,
+                                            };
+                                            let x2 = match attn_progs {
+                                                Some(_) => Some(q.pmax_area_attn(&ml, d, xz.va, (plan.w, pb), (plan.g, pb), &avoid)?),
+                                                None => None,
+                                            };
+                                            let x1 = match x2 {
+                                                Some(_) => None,
+                                                None => Some(q.pmax_area(d, xz.va, (plan.w, pb), (plan.g, pb), &avoid)?),
+                                            };
+                                            let (x_base, x_bytes, x_table, x_pairs) = match (&x2, &x1) {
+                                                (Some(a), _) => (a.area.base, a.area.bytes, &a.area.table_bytes, a.area.pairs.len()),
+                                                (None, Some(a)) => (a.base, a.bytes, &a.table_bytes, a.pairs.len()),
+                                                (None, None) => return Err(bad("antrenare-513: zona maximelor producatorilor lipsa")),
+                                            };
+                                            if x_bytes > xz.size {
+                                                return Err(bad("antrenare-513: zona maximelor producatorilor nu incape in zona ei"));
+                                            }
+                                            {
+                                                let mut t = pmax_table.borrow_mut();
+                                                match t.as_ref() {
+                                                    None => {
+                                                        put_bytes(st.mem.writer_mut(), xz.pa + (x_base - xz.va), x_table)?;
+                                                        *t = Some(x_table.clone());
+                                                    }
+                                                    Some(old) if old != x_table => {
+                                                        return Err(bad("antrenare-513: tabelele perechilor -pmax s-au schimbat intre pasi"));
+                                                    }
+                                                    Some(_) => {}
+                                                }
+                                            }
+                                            let _ = wm;
+                                            let new = qt::PmaxPrograms { gelu_pm: pm[0].va, geluf_pm: pm[1].va, wscale_g: pm[2].va };
+                                            let r = match (&x2, &x1, attn_progs) {
+                                                (Some(a), _, Some(ap)) => qt::finish_pmax_attn(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &q, progs8, *wp, d, a, new, ap)?,
+                                                (None, Some(a), _) => qt::finish_pmax(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &q, progs8, *wp, d, a, new)?,
+                                                _ => return Err(bad("antrenare-513: zona maximelor producatorilor lipsa")),
+                                            };
+                                            if k == 0 {
+                                                let (g, gf) = (nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELU_PM.name, nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELUF_PM.name);
+                                                let prods = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Product { prog } if *prog == g || *prog == gf)).count() as u32;
+                                                q8_pmax_moved.set(Some([prods, x_pairs as u32]));
+                                                q8_pmax2_attn.set(x2.as_ref().map(|a| a.attn.len() as u32));
+                                            }
+                                            r
+                                        }
+                                        _ => (q2, kinds),
+                                    };
+                                    // P6-342 (`--pas-q8-wsf` / `--pas-q8-wsu`): the LAST rewrite (after `-pp`), never both.
+                                    // F: the counters written at every making of the plan (a step stopped half-way may have
+                                    // left one != 0; a finished step leaves them as written), then `finish_wsf`.
+                                    let (q2, kinds) = match (&ws_map, &wq_maps, &use_wq) {
+                                        (Some(sm), Some(wm), Some((_, a, Some(d)))) if q8_wsf_on => match &wsf_zone {
+                                            Some(fz) => {
+                                                let mut avoid = alloc::vec![(z.va, z.size)];
+                                                avoid.extend(wq_zone.iter().chain(dyx_zone.iter()).chain(cst_zone.iter()).chain(csw_zone.iter()).map(|m| (m.va, m.size)));
+                                                let w = q.wsf_area(fz.va, (plan.w, pb), (plan.g, pb), a, Some(d), &avoid)?;
+                                                if w.bytes > fz.size {
+                                                    return Err(bad("antrenare-513: zona contoarelor q8_wmax_sc nu incape in zona ei"));
+                                                }
+                                                put_bytes(st.mem.writer_mut(), fz.pa + (w.base - fz.va), &w.counter_bytes)?;
+                                                let before = kinds.len();
+                                                let r = qt::finish_wsf(&mut zb, ctl.va, (q2, kinds), &w, [wm[0].va, wm[1].va, sm.va])?;
+                                                if k == 0 {
+                                                    q8_ws_moved.set(Some(before.saturating_sub(r.1.len()) as u32));
+                                                }
+                                                r
+                                            }
+                                            None => (q2, kinds),
+                                        },
+                                        (Some(sm), Some(wm), Some(_)) if q8_wsu_on => {
+                                            let r = qt::finish_wsu(&mut zb, ctl.va, (q2, kinds), [wm[1].va, sm.va])?;
+                                            if k == 0 {
+                                                let u = nvidia_ga104::q8_step::WSCALE_U.name;
+                                                let n = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Weight { prog } | qt::Q8Kind::Round { prog } if *prog == u)).count();
+                                                q8_ws_moved.set(Some(n as u32));
+                                            }
+                                            r
+                                        }
+                                        _ => (q2, kinds),
+                                    };
+                                    // P6-343 (`--pas-q8-rw`, note C-169_S75_q8-rw): the very LAST rewrite, after every other
+                                    // one: `ln_fwd_q8` -> `ln_fwd_q8_w`, `q8_rows` -> `q8_rows_w` (grid, cbuf, list unchanged).
+                                    let (q2, kinds) = match &rw_maps {
+                                        Some(rw) => {
+                                            let r = qt::finish_rows_w(&mut zb, ctl.va, (q2, kinds), [m[3].va, rw[0].va, m[0].va, rw[1].va])?;
+                                            if k == 0 {
+                                                let ln = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::LnQ8W)).count() as u32;
+                                                let rows_w = nvidia_ga104::q8_step::ROWS_W.name;
+                                                let rows = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Round { prog } if *prog == rows_w)).count() as u32;
+                                                q8_rw_moved.set(Some([ln, rows]));
                                             }
                                             r
                                         }
                                         None => (q2, kinds),
-                                    },
-                                    (Some(sm), Some(wm), Some(_)) if q8_wsu_on => {
-                                        let r = qt::finish_wsu(&mut zb, ctl.va, (q2, kinds), [wm[1].va, sm.va])?;
-                                        if k == 0 {
-                                            let u = nvidia_ga104::q8_step::WSCALE_U.name;
-                                            let n = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Weight { prog } | qt::Q8Kind::Round { prog } if *prog == u)).count();
-                                            q8_ws_moved.set(Some(n as u32));
-                                        }
-                                        r
+                                    };
+                                    if k == 0 {
+                                        let n = |f: &dyn Fn(&qt::Q8Kind) -> bool| kinds.iter().filter(|x| f(x)).count() as u32;
+                                        q8_counts.set(Some([
+                                            n(&|x| matches!(x, qt::Q8Kind::Product { .. })),
+                                            n(&|x| matches!(x, qt::Q8Kind::Weight { .. })),
+                                            n(&|x| matches!(x, qt::Q8Kind::Round { .. })),
+                                            n(&|x| matches!(x, qt::Q8Kind::LnQ8 | qt::Q8Kind::LnQ8W)),
+                                            q.left as u32,
+                                            q2.len() as u32,
+                                        ]));
+                                        // P6-311 (note C-157_OS553 §mic): with `-v2` the profile names the program
+                                        // `q8_cols_t_v2` (the library keeps the v1 name, it is the address key).
+                                        // P6-317: with `-v3`, `q8_cols_t_v3`.
+                                        q8_kinds = Some(if q8_v3_on { q8_label_v3(kinds) } else if q8_v2_on { q8_label_v2(kinds) } else { kinds });
                                     }
-                                    _ => (q2, kinds),
-                                };
-                                // P6-343 (`--pas-q8-rw`, note C-169_S75_q8-rw): the very LAST rewrite, after every other
-                                // one: `ln_fwd_q8` -> `ln_fwd_q8_w`, `q8_rows` -> `q8_rows_w` (grid, cbuf, list unchanged).
-                                let (q2, kinds) = match &rw_maps {
-                                    Some(rw) => {
-                                        let r = qt::finish_rows_w(&mut zb, ctl.va, (q2, kinds), [m[3].va, rw[0].va, m[0].va, rw[1].va])?;
-                                        if k == 0 {
-                                            let ln = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::LnQ8W)).count() as u32;
-                                            let rows_w = nvidia_ga104::q8_step::ROWS_W.name;
-                                            let rows = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Round { prog } if *prog == rows_w)).count() as u32;
-                                            q8_rw_moved.set(Some([ln, rows]));
-                                        }
-                                        r
-                                    }
-                                    None => (q2, kinds),
-                                };
-                                if k == 0 {
-                                    let n = |f: &dyn Fn(&qt::Q8Kind) -> bool| kinds.iter().filter(|x| f(x)).count() as u32;
-                                    q8_counts.set(Some([
-                                        n(&|x| matches!(x, qt::Q8Kind::Product { .. })),
-                                        n(&|x| matches!(x, qt::Q8Kind::Weight { .. })),
-                                        n(&|x| matches!(x, qt::Q8Kind::Round { .. })),
-                                        n(&|x| matches!(x, qt::Q8Kind::LnQ8 | qt::Q8Kind::LnQ8W)),
-                                        q.left as u32,
-                                        q2.len() as u32,
-                                    ]));
-                                    // P6-311 (note C-157_OS553 §mic): with `-v2` the profile names the program
-                                    // `q8_cols_t_v2` (the library keeps the v1 name, it is the address key).
-                                    // P6-317: with `-v3`, `q8_cols_t_v3`.
-                                    q8_kinds = Some(if q8_v3_on { q8_label_v3(kinds) } else if q8_v2_on { q8_label_v2(kinds) } else { kinds });
+                                    (zb, q2)
                                 }
-                                (zb, q2)
-                            }
-                            _ => (zb, qmds),
-                        };
-                        (zb, qmds, pk)
-                    }
-                    None => {
-                        let (zb, qmds) = ts::pack_mixed(&ml, prog_va, tcm.va, ctl.va)?;
-                        (zb, qmds, alloc::vec![None; ml.len()])
-                    }
+                                _ => (zb, qmds),
+                            };
+                            (zb, qmds, pk)
+                        }
+                        None => {
+                            let (zb, qmds) = ts::pack_mixed(&ml, prog_va, tcm.va, ctl.va)?;
+                            (zb, qmds, alloc::vec![None; ml.len()])
+                        }
+                    })
                 };
+                let (zb, qmds, pk) = chain(&plan, &ml, ctl)?;
                 if k == 0 {
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
