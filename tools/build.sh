@@ -67,6 +67,11 @@ KERNEL="$BUILD/target-$MODE/x86_64-unknown-none/release/cyber_kernel"
 echo "[build] Construiesc programele utilizator..."
 ( cd "$ROOT/user" && cargo build --release --target-dir "$BUILD/target-user" )
 USER_BIN="$BUILD/target-user/x86_64-cyber-user/release"
+# P6-TUF-86: the office programs built on K.G.B. crates (office/, its own Cargo settings), also put in /bin.
+echo "[build] Construiesc programele office (K.G.B.)..."
+( cd "$ROOT/office/kgb-proba" && cargo build --release --target-dir "$BUILD/target-office" )
+OFFICE_BIN="$BUILD/target-office/x86_64-cyber-user/release"
+OFFICE_PROGRAMS=(kgb-proba)
 PROGRAMS=()
 # Programs named mod_* belong to modules (modules/*/module.toml), not to /bin.
 for src in "$ROOT"/user/src/bin/*.rs; do
@@ -85,6 +90,7 @@ INITRD_ROOT="$BUILD/initrd-$MODE"
 rm -rf "$INITRD_ROOT" && mkdir -p "$INITRD_ROOT/bin"
 cp -r "$ROOT/boot/initrd/." "$INITRD_ROOT/"
 for p in "${PROGRAMS[@]}"; do cp "$USER_BIN/$p" "$INITRD_ROOT/bin/$p"; done
+for p in "${OFFICE_PROGRAMS[@]}"; do cp "$OFFICE_BIN/$p" "$INITRD_ROOT/bin/$p"; done
 # Trusted web roots (tools/roots.py, Mozilla list) -> /etc/certs, looked up by name by /bin/fetch.
 mkdir -p "$INITRD_ROOT/etc/certs"
 # P6-TUF-25: the `update` (and P6-TUF-26 `magazin`) scenario's OS trusts the TEST signing key of tools/update-test-server.py (never a real build).

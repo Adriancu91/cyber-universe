@@ -1,0 +1,20 @@
+[package]
+name = "kgb-proba"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "P6-TUF-86: the K.G.B. store (kgb-store) running in Cyber Universe OS; scenario `kgb`"
+
+[dependencies]
+cyber_user = { path = "../../user" }
+cyber_std = { path = "../cyber_std" }
+kgb-store = { path = "../kgb/kgb-store" }
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "raw_value"] }
+uuid = { version = "1.29.0", default-features = false, features = ["v4", "v5", "v7", "serde"] }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"

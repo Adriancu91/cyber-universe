@@ -1,0 +1,28 @@
+# P6-TUF-86: the K.G.B. crates the OS uses, copied from Adriancu91/K.G.B at commit 90c42f0 (see README.md, PATCH.md).
+# The [workspace.package] and [workspace.dependencies] below are the K.G.B. ones (same versions), limited to what
+# the copied crates need, so their own Cargo.toml stays as in K.G.B. apart from the lines in PATCH.md.
+[workspace]
+resolver = "3"
+members = ["kgb-store"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "LicenseRef-Kronos-Proprietary"
+
+[workspace.dependencies]
+blake3 = { version = "1.8.7", default-features = false, features = ["pure"] }
+crc32fast = { version = "1.5.4", default-features = false }
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "raw_value"] }
+uuid = { version = "1.29.0", default-features = false, features = ["v4", "v5", "v7", "serde"] }
+windows-sys = "0.61.2"
+tempfile = "3.27.0"
+cyber_std = { path = "../cyber_std" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

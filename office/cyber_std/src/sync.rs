@@ -1,0 +1,88 @@
+//! `Mutex` (a spin lock that yields to other threads) plus `Arc` and the atomics from `alloc` / `core`.
+pub use alloc::sync::{Arc, Weak};
+pub use core::sync::atomic;
+use core::cell::UnsafeCell;
+use core::ops::{Deref, DerefMut};
+use core::sync::atomic::{AtomicBool, Ordering};
+
+pub struct Mutex<T: ?Sized> {
+    held: AtomicBool,
+    value: UnsafeCell<T>,
+}
+
+// SAFETY: the value is reached only through a guard, and only one guard exists at a time (the `held` flag).
+unsafe impl<T: ?Sized + Send> Send for Mutex<T> {}
+// SAFETY: as above.
+unsafe impl<T: ?Sized + Send> Sync for Mutex<T> {}
+
+/// A lock is never "poisoned" here: a panic ends the whole program (`panic = abort`).
+pub type LockResult<T> = Result<T, PoisonError<T>>;
+
+pub struct PoisonError<T>(T);
+impl<T> core::fmt::Debug for PoisonError<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("PoisonError")
+    }
+}
+impl<T> PoisonError<T> {
+    pub fn into_inner(self) -> T {
+        self.0
+    }
+}
+impl<T> core::fmt::Display for PoisonError<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("poisoned lock")
+    }
+}
+
+impl<T> Mutex<T> {
+    pub const fn new(value: T) -> Mutex<T> {
+        Mutex { held: AtomicBool::new(false), value: UnsafeCell::new(value) }
+    }
+    pub fn into_inner(self) -> LockResult<T> {
+        Ok(self.value.into_inner())
+    }
+}
+
+impl<T: ?Sized> Mutex<T> {
+    pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+        while self.held.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            cyber_user::yield_now();
+        }
+        Ok(MutexGuard { m: self })
+    }
+    pub fn try_lock(&self) -> Option<MutexGuard<'_, T>> {
+        self.held.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| MutexGuard { m: self })
+    }
+    pub fn get_mut(&mut self) -> LockResult<&mut T> {
+        Ok(self.value.get_mut())
+    }
+}
+
+impl<T: Default> Default for Mutex<T> {
+    fn default() -> Self {
+        Mutex::new(T::default())
+    }
+}
+
+pub struct MutexGuard<'a, T: ?Sized> {
+    m: &'a Mutex<T>,
+}
+impl<T: ?Sized> Deref for MutexGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: this guard is the only one (see `Mutex`).
+        unsafe { &*self.m.value.get() }
+    }
+}
+impl<T: ?Sized> DerefMut for MutexGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: this guard is the only one (see `Mutex`).
+        unsafe { &mut *self.m.value.get() }
+    }
+}
+impl<T: ?Sized> Drop for MutexGuard<'_, T> {
+    fn drop(&mut self) {
+        self.m.held.store(false, Ordering::Release);
+    }
+}

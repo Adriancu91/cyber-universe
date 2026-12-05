@@ -46,7 +46,7 @@ Am construit o cutie de probă cu exact versiunile din `Cargo.toml`-ul K.G.B.
 - `io`: `Read` / `Write` / `Seek` / `Error` / `ErrorKind`;
 - `path`: `Path` / `PathBuf` (șiruri cu `/`);
 - `time`: `Instant` din timpul de la pornire, `SystemTime` din ceasul calculatorului;
-- `collections`: `HashMap` / `HashSet`, peste `BTreeMap` (cheile sunt `String` / `Uuid`, care au ordine);
+- `collections`: `HashMap` / `HashSet` din cutia `hashbrown` (MIT / Apache; e tabela pe care o folosește și `std` în interior). La implementare a fost mai simplu decât `BTreeMap`: interfața e aceeași cu cea din `std`;
 - `sync`, `thread`, `mpsc`, peste firele OS-ului (K6-04).
 
 **Rămân câteva schimbări mici în codul lui Adrian**, scrise într-un fișier de diferențe păstrat lângă copie (`office/kgb/PATCH.md`), ca să se poată reface la o versiune nouă:
@@ -83,7 +83,7 @@ Dosarul de lucru K.G.B. stă sub „acasă” (P6-TUF-81): `<acasa>/kgb/`, adic�
 ## Riscuri
 - **`cyber_std` poate crește mult** dacă un modul folosește ceva rar din `std`. Răspunsul: se adaugă doar ce cere compilatorul, cu un test pentru fiecare piesă.
 - **Versiunile noi ale lui K.G.B.:** copia se reface din `PATCH.md`. Dacă centrul preferă, aceleași schimbări pot intra direct în K.G.B. ca funcție `no_std`; vezi întrebarea 1.
-- **`HashMap` peste `BTreeMap`:** ordinea de parcurgere diferă. Codul nu trebuie să depindă de ea; un test compară rezultatele interogărilor cu cele de pe gazdă.
+- **`HashMap` din `hashbrown`:** ordinea de parcurgere e alta decât pe Windows, dar și acolo e întâmplătoare, deci codul nu depinde de ea. Aceleași teste trec pe gazdă și în OS.
 
 ## Surse
 Codul lui Adrian (K.G.B., proprietar, preluat cu permisiunea din `OFFICE-IN-OS.md`). Dependențele străine au licențe MIT / Apache, cu notificările păstrate. Restul e cod scris de noi.

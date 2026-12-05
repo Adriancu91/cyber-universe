@@ -1,0 +1,11 @@
+# The same target and settings as user/ (D-014), plus getrandom's "custom" backend (cyber_std gives it SYS_RANDOM).
+[build]
+target = "../../user/x86_64-cyber-user.json"
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
+
+[target.x86_64-cyber-user]
+rustflags = ["-C", "relocation-model=static", "--cfg", "getrandom_backend=\"custom\""]

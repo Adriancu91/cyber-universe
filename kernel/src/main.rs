@@ -610,6 +610,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-fs-seek")]
     test_fs_seek();
 
+    #[cfg(feature = "test-kgb")]
+    test_kgb();
+
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
 
@@ -3007,6 +3010,26 @@ fn test_fs_seek() {
     serial_println!("test: fs-seek: si in memorie");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: fs-seek OK");
+}
+
+/// P6-TUF-86: K.G.B.'s store (office/kgb/kgb-store) in the OS: its own test files run by /bin/kgb-proba on the FAT32
+/// disk, then a store written by one program and read again by another (from the disk, nothing kept in memory).
+/// tools/after-kgb.sh then runs fsck.fat and reads the store's files from Linux.
+#[cfg(feature = "test-kgb")]
+fn test_kgb() {
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["kgb-proba"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/kgb-proba", &all).expect("test: /bin/kgb-proba");
+        proc::wait(id)
+    };
+    assert!(run(&[]) == 0, "test kgb: testele kgb-store");
+    serial_println!("test: kgb: testele lui kgb-store trec in OS");
+    assert!(run(&["pastreaza", "/disk/kgb"]) == 0, "test kgb: depozitul pastrat");
+    assert!(run(&["verifica", "/disk/kgb"]) == 0, "test kgb: depozitul recitit");
+    serial_println!("test: kgb: depozit scris de un program, recitit de altul");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: kgb OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
