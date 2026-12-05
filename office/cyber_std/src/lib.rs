@@ -8,7 +8,7 @@ extern crate alloc;
 
 pub use alloc::{borrow, boxed, fmt, format, rc, slice, str, string, vec};
 pub use core::{
-    any, array, ascii, cell, char, clone, cmp, convert, default, error, f32, f64, future, hash, hint, iter, marker, mem,
+    any, array, ascii, cell, char, clone, cmp, convert, default, error, f32, f64, future, hint, iter, marker, mem,
     num, ops, option, pin, primitive, ptr, result, task,
 };
 pub use core::{assert, assert_eq, assert_ne, debug_assert, debug_assert_eq, matches, todo, unimplemented,
@@ -18,6 +18,7 @@ pub mod collections;
 pub mod env;
 pub mod ffi;
 pub mod fs;
+pub mod hash;
 pub mod io;
 pub mod panic;
 pub mod path;

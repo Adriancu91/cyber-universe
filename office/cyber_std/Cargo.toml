@@ -9,7 +9,7 @@ description = "P6-TUF-86: the small part of Rust's std that the K.G.B. crates us
 cyber_user = { path = "../../user" }
 # HashMap / HashSet without std (MIT OR Apache-2.0); `serde` so maps of the K.G.B. formats (de)serialize as in std.
 hashbrown = { version = "0.16", default-features = false, features = ["default-hasher", "serde"] }
-serde = { version = "1.0.229", default-features = false }
+serde = { version = "1.0.229", default-features = false, features = ["alloc"] }
 # The random numbers of `uuid` (v4) come from the OS (SYS_RANDOM) through getrandom's "custom" backend
 # (built with --cfg getrandom_backend="custom", see office/kgb-proba/.cargo/config.toml).
 getrandom = { version = "0.4.3", default-features = false }

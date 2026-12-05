@@ -95,3 +95,110 @@ impl<T: ?Sized> Drop for MutexGuard<'_, T> {
         self.m.serving.fetch_add(1, Ordering::Release);
     }
 }
+
+/// A cell written at most once (`std::sync::OnceLock`): 0 empty, 1 being written, 2 ready.
+pub struct OnceLock<T> {
+    state: core::sync::atomic::AtomicU8,
+    value: UnsafeCell<core::mem::MaybeUninit<T>>,
+}
+// SAFETY: the value is only read after state 2 (Acquire), and written by the one caller that moved 0 -> 1.
+unsafe impl<T: Send + Sync> Sync for OnceLock<T> {}
+unsafe impl<T: Send> Send for OnceLock<T> {}
+
+impl<T> OnceLock<T> {
+    pub const fn new() -> OnceLock<T> {
+        OnceLock { state: core::sync::atomic::AtomicU8::new(0), value: UnsafeCell::new(core::mem::MaybeUninit::uninit()) }
+    }
+    pub fn get(&self) -> Option<&T> {
+        if self.state.load(Ordering::Acquire) == 2 {
+            // SAFETY: state 2 means the value was fully written and is never written again while shared.
+            Some(unsafe { (*self.value.get()).assume_init_ref() })
+        } else {
+            None
+        }
+    }
+    pub fn get_mut(&mut self) -> Option<&mut T> {
+        if *self.state.get_mut() == 2 {
+            // SAFETY: state 2 means initialised; `&mut self` gives exclusive access.
+            Some(unsafe { self.value.get_mut().assume_init_mut() })
+        } else {
+            None
+        }
+    }
+    pub fn set(&self, value: T) -> Result<(), T> {
+        let mut value = Some(value);
+        self.get_or_init(|| value.take().unwrap());
+        match value {
+            None => Ok(()),
+            Some(v) => Err(v),
+        }
+    }
+    pub fn get_or_init<F: FnOnce() -> T>(&self, f: F) -> &T {
+        loop {
+            match self.state.compare_exchange(0, 1, Ordering::Acquire, Ordering::Acquire) {
+                Ok(_) => {
+                    let v = f();
+                    // SAFETY: we own state 1, nobody else reads or writes the value until we publish 2.
+                    unsafe { (*self.value.get()).write(v) };
+                    self.state.store(2, Ordering::Release);
+                    break;
+                }
+                Err(2) => break,
+                Err(_) => crate::thread::yield_now(),
+            }
+        }
+        self.get().unwrap()
+    }
+    pub fn take(&mut self) -> Option<T> {
+        if *self.state.get_mut() == 2 {
+            *self.state.get_mut() = 0;
+            // SAFETY: it was initialised and the state now says empty, so it is read out exactly once.
+            Some(unsafe { self.value.get_mut().assume_init_read() })
+        } else {
+            None
+        }
+    }
+    pub fn into_inner(mut self) -> Option<T> {
+        self.take()
+    }
+}
+impl<T> Default for OnceLock<T> {
+    fn default() -> OnceLock<T> {
+        OnceLock::new()
+    }
+}
+impl<T: Clone> Clone for OnceLock<T> {
+    fn clone(&self) -> OnceLock<T> {
+        let c = OnceLock::new();
+        if let Some(v) = self.get() {
+            let _ = c.set(v.clone());
+        }
+        c
+    }
+}
+impl<T: core::fmt::Debug> core::fmt::Debug for OnceLock<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("OnceLock").field(&self.get()).finish()
+    }
+}
+impl<T: PartialEq> PartialEq for OnceLock<T> {
+    fn eq(&self, other: &OnceLock<T>) -> bool {
+        self.get() == other.get()
+    }
+}
+impl<T: Eq> Eq for OnceLock<T> {}
+impl<T> From<T> for OnceLock<T> {
+    fn from(v: T) -> OnceLock<T> {
+        let c = OnceLock::new();
+        let _ = c.set(v);
+        c
+    }
+}
+impl<T> Drop for OnceLock<T> {
+    fn drop(&mut self) {
+        if *self.state.get_mut() == 2 {
+            // SAFETY: initialised and dropped exactly once.
+            unsafe { self.value.get_mut().assume_init_drop() };
+        }
+    }
+}

@@ -104,6 +104,16 @@ impl Error {
             _ => None,
         }
     }
+    /// The inner error as type `E`, if that is what it holds; otherwise the error back.
+    pub fn downcast<E: core::error::Error + Send + Sync + 'static>(self) -> core::result::Result<E, Error> {
+        match self.repr {
+            Repr::Custom(k, e) => match e.downcast::<E>() {
+                Ok(inner) => Ok(*inner),
+                Err(e) => Err(Error { repr: Repr::Custom(k, e) }),
+            },
+            repr => Err(Error { repr }),
+        }
+    }
     pub fn into_inner(self) -> Option<Box<dyn core::error::Error + Send + Sync>> {
         match self.repr {
             Repr::Custom(_, e) => Some(e),
@@ -217,6 +227,55 @@ pub trait Read {
         Self: Sized,
     {
         Take { inner: self, limit }
+    }
+    fn bytes(self) -> Bytes<Self>
+    where
+        Self: Sized,
+    {
+        Bytes { inner: self }
+    }
+    fn chain<R: Read>(self, next: R) -> Chain<Self, R>
+    where
+        Self: Sized,
+    {
+        Chain { first: self, second: next, done_first: false }
+    }
+}
+
+/// The bytes of a reader one by one (`Read::bytes`).
+pub struct Bytes<R> {
+    inner: R,
+}
+impl<R: Read> Iterator for Bytes<R> {
+    type Item = Result<u8>;
+    fn next(&mut self) -> Option<Result<u8>> {
+        let mut b = [0u8; 1];
+        loop {
+            return match self.inner.read(&mut b) {
+                Ok(0) => None,
+                Ok(_) => Some(Ok(b[0])),
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => Some(Err(e)),
+            };
+        }
+    }
+}
+
+/// One reader after another (`Read::chain`).
+pub struct Chain<A, B> {
+    first: A,
+    second: B,
+    done_first: bool,
+}
+impl<A: Read, B: Read> Read for Chain<A, B> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        if !self.done_first {
+            match self.first.read(buf)? {
+                0 if !buf.is_empty() => self.done_first = true,
+                n => return Ok(n),
+            }
+        }
+        self.second.read(buf)
     }
 }
 
@@ -502,6 +561,12 @@ impl<R: Read> BufReader<R> {
         &mut self.inner
     }
 }
+impl<R: fmt::Debug> fmt::Debug for BufReader<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BufReader").field("reader", &self.inner).field("buffered", &(self.buf.len() - self.pos)).finish()
+    }
+}
+
 impl<R: Read> Read for BufReader<R> {
     fn read(&mut self, out: &mut [u8]) -> Result<usize> {
         if self.pos >= self.buf.len() {
