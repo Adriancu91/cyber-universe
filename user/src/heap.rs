@@ -199,3 +199,73 @@ macro_rules! heap {
         static HEAP: $crate::heap::Heap<{ $size }> = $crate::heap::Heap::new();
     };
 }
+
+/// P6-TUF-15/16: a heap of `N` bytes for small blocks plus, for blocks of `BIG` bytes and more (pictures, archives,
+/// whole files), regions of their own from the kernel (`mem_map`, freed with `mem_unmap` when dropped). The program
+/// image stays small (the kernel takes at most 64 MiB per program image) while big data can use free memory.
+/// For programs with one thread only: `mem_unmap` is refused while other threads run.
+pub struct Mixed<const N: usize> {
+    small: Heap<N>,
+}
+
+/// Blocks from this size up get a region of their own.
+pub const BIG: usize = 1024 * 1024;
+
+impl<const N: usize> Default for Mixed<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const N: usize> Mixed<N> {
+    pub const fn new() -> Mixed<N> {
+        Mixed { small: Heap::new() }
+    }
+}
+
+// SAFETY: small blocks go to a correct allocator; big ones are whole `mem_map` regions (2 MiB aligned, zero-filled,
+// so any alignment up to that holds), given back with `mem_unmap` with the same length.
+unsafe impl<const N: usize> GlobalAlloc for Mixed<N> {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if layout.size() >= BIG {
+            crate::mem_map(layout.size()).unwrap_or(core::ptr::null_mut())
+        } else {
+            // SAFETY: forwarded unchanged.
+            unsafe { self.small.alloc(layout) }
+        }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if layout.size() >= BIG {
+            crate::mem_unmap(ptr, layout.size());
+        } else {
+            // SAFETY: forwarded unchanged.
+            unsafe { self.small.dealloc(ptr, layout) }
+        }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if layout.size() < BIG && new_size < BIG {
+            // SAFETY: forwarded unchanged.
+            return unsafe { self.small.realloc(ptr, layout, new_size) };
+        }
+        // SAFETY: the same alignment with the new size is a valid layout; the old block holds `layout.size()` bytes.
+        unsafe {
+            let new = self.alloc(Layout::from_size_align_unchecked(new_size, layout.align()));
+            if !new.is_null() {
+                core::ptr::copy_nonoverlapping(ptr, new, layout.size().min(new_size));
+                self.dealloc(ptr, layout);
+            }
+            new
+        }
+    }
+}
+
+/// Gives the program a `Mixed` heap: `size` bytes for small blocks, kernel regions for big ones (see `Mixed`).
+#[macro_export]
+macro_rules! heap_mare {
+    ($size:expr) => {
+        #[global_allocator]
+        static HEAP: $crate::heap::Mixed<{ $size }> = $crate::heap::Mixed::new();
+    };
+}

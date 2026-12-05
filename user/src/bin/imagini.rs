@@ -25,53 +25,9 @@ use png::Picture;
 
 cyber_user::entry!(main);
 
-/// Small allocations come from an 8 MiB heap in the program; pictures, files and sample planes (1 MiB and more) get
-/// regions of their own from the kernel (`mem_map`), freed when dropped, so the program image stays small and a
-/// 2048 x 2048 picture fits next to its rotated copy.
-struct Memory {
-    small: cyber_user::heap::Heap<{ 8 * 1024 * 1024 }>,
-}
-
-const BIG: usize = 1024 * 1024;
-
-// SAFETY: `small` is a correct allocator; big blocks are whole `mem_map` regions (2 MiB aligned, zero-filled), given
-// back with `mem_unmap` with the same length; the program has one thread, so `mem_unmap` is never refused.
-unsafe impl core::alloc::GlobalAlloc for Memory {
-    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
-        if layout.size() >= BIG {
-            cyber_user::mem_map(layout.size()).unwrap_or(core::ptr::null_mut())
-        } else {
-            // SAFETY: forwarded unchanged.
-            unsafe { self.small.alloc(layout) }
-        }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: core::alloc::Layout) {
-        if layout.size() >= BIG {
-            cyber_user::mem_unmap(ptr, layout.size());
-        } else {
-            // SAFETY: forwarded unchanged.
-            unsafe { self.small.dealloc(ptr, layout) }
-        }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: core::alloc::Layout, new_size: usize) -> *mut u8 {
-        if layout.size() < BIG && new_size < BIG {
-            // SAFETY: forwarded unchanged.
-            return unsafe { self.small.realloc(ptr, layout, new_size) };
-        }
-        // SAFETY: a valid layout of the same alignment; the old block is valid for `layout.size()` bytes.
-        unsafe {
-            let new = self.alloc(core::alloc::Layout::from_size_align_unchecked(new_size, layout.align()));
-            if !new.is_null() {
-                core::ptr::copy_nonoverlapping(ptr, new, layout.size().min(new_size));
-                self.dealloc(ptr, layout);
-            }
-            new
-        }
-    }
-}
-
-#[global_allocator]
-static MEMORY: Memory = Memory { small: cyber_user::heap::Heap::new() };
+// Small blocks from an 8 MiB heap; pictures, files and sample planes (1 MiB and more) in kernel regions of their own,
+// so the program image stays small and a 2048 x 2048 picture fits next to its rotated copy.
+cyber_user::heap_mare!(8 * 1024 * 1024);
 
 const W: usize = 800;
 const H: usize = 600;

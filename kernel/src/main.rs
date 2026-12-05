@@ -418,6 +418,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-imagini")]
     test_image_viewer();
 
+    #[cfg(feature = "test-arhive")]
+    test_archives();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1793,6 +1796,62 @@ fn test_image_viewer() {
     key(Key::Escape);
     assert!(proc::wait(text) == 0, "test imagini: al doilea vizualizator nu iese cu 0");
     serial_println!("test: vizualizatorul de imagini OK");
+}
+
+/// P6-TUF-16, scenario `arhive`: on tests/disk/arhive/arhive: a ZIP made by Python and a .tgz in the GNU format are
+/// listed and unpacked (the files equal the sources byte for byte), a hostile ZIP cannot write outside its folder, the
+/// OS packs the sources into .zip and .tar.gz and unpacks them again, never over an existing file, and the window
+/// unpacks with Enter. tools/after-arhive.sh then reads the OS's archives with Python.
+#[cfg(feature = "test-arhive")]
+fn test_archives() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/arhive", args).expect("test: /bin/arhive");
+        proc::wait(id)
+    };
+    let same = |a: &str, b: &str| {
+        let (x, y) = (fs::read_all(a).unwrap_or_default(), fs::read_all(b).unwrap_or_default());
+        assert!(!x.is_empty() && x == y, "test arhive: {} difera de {}", a, b);
+    };
+    let src = "/disk/arhive/sursa";
+    assert!(run(&["arhive", "lista", "/disk/arhive/py.zip"]) == 0, "test arhive: lista py.zip");
+    assert!(run(&["arhive", "scoate", "/disk/arhive/py.zip"]) == 0, "test arhive: scoate py.zip");
+    same("/disk/arhive/py/sursa/a.txt", &alloc::format!("{}/a.txt", src));
+    same("/disk/arhive/py/sursa/sub/b.bin", &alloc::format!("{}/sub/b.bin", src));
+    assert!(run(&["arhive", "scoate", "/disk/arhive/gnu.tgz", "/disk/arhive/din-tgz"]) == 0, "test arhive: scoate gnu.tgz");
+    same("/disk/arhive/din-tgz/sursa/sub/b.bin", &alloc::format!("{}/sub/b.bin", src));
+    assert!(run(&["arhive", "scoate", "/disk/arhive/rau.zip"]) == 0, "test arhive: scoate rau.zip");
+    assert!(fs::kind("/disk/iesit.txt").is_err() && fs::kind("/disk/arhive/iesit.txt").is_err(), "test arhive: rau.zip a scris afara");
+    assert!(fs::kind("/disk/arhive/rau/bun.txt").is_ok(), "test arhive: rau.zip: bun.txt lipseste");
+    serial_println!("test: arhive: citite si scoase (ZIP Python, TGZ GNU), cea rea nu iese din dosar");
+    assert!(run(&["arhive", "fa", "/disk/arhive/nou.zip", src]) == 0, "test arhive: fa nou.zip");
+    assert!(run(&["arhive", "fa", "/disk/arhive/nou.tar.gz", src]) == 0, "test arhive: fa nou.tar.gz");
+    assert!(run(&["arhive", "fa", "/disk/arhive/nou.zip", src]) == 1, "test arhive: a scris peste nou.zip");
+    assert!(run(&["arhive", "scoate", "/disk/arhive/nou.zip", "/disk/arhive/inapoi-zip"]) == 0, "test arhive: scoate nou.zip");
+    assert!(run(&["arhive", "scoate", "/disk/arhive/nou.tar.gz", "/disk/arhive/inapoi-tgz"]) == 0, "test arhive: scoate nou.tar.gz");
+    for back in ["inapoi-zip", "inapoi-tgz"] {
+        same(&alloc::format!("/disk/arhive/{}/sursa/a.txt", back), &alloc::format!("{}/a.txt", src));
+        same(&alloc::format!("/disk/arhive/{}/sursa/sub/b.bin", back), &alloc::format!("{}/sub/b.bin", src));
+    }
+    assert!(run(&["arhive", "scoate", "/disk/arhive/nou.zip", "/disk/arhive/inapoi-zip"]) == 1, "test arhive: a scos peste un dosar existent");
+    serial_println!("test: arhive: facute si scoase inapoi, identice; nimic scris peste ce exista");
+    // The window: Enter unpacks into gnu/ (the default folder).
+    let win = proc::spawn_path("/bin/arhive", &["arhive", "/disk/arhive/gnu.tgz"]).expect("test: /bin/arhive");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test arhive: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    push_key(Key::Enter);
+    sched::sleep_ms(1500);
+    serial_println!("ARHIVE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test arhive: fereastra nu iese cu 0");
+    same("/disk/arhive/gnu/sursa/a.txt", &alloc::format!("{}/a.txt", src));
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: arhive OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
