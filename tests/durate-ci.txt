@@ -114,6 +114,7 @@ kronos-gpu-antrenare-513-q8-wsu 1900
 kronos-gpu-antrenare-513-q8-wsf 1900
 kronos-gpu-antrenare-513-q8-rw 1900
 kronos-gpu-antrenare-513-q8-pmax 1900
+kronos-gpu-antrenare-513-q8-pmax2 1900
 kronos-gpu-antrenare-513-q8-v10 1103
 kronos-gpu-antrenare-513-rezidual-inainte 715
 kronos-gpu-antrenare-513-rezidual-lipit 681

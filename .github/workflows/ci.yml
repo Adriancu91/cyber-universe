@@ -87,6 +87,7 @@ jobs:
   # per part out of 40 (still 40 parts).
   # P6-343: + `kronos-gpu-antrenare-513-q8-rw` (as `-q8-wsu`, 3 600 s limit, 1900 s in the table): ~34 min per part out of 40.
   # P6-345: + `kronos-gpu-antrenare-513-q8-pmax` (as `-q8-rw`, 3 600 s limit, 1900 s in the table): ~35 min per part out of 40.
+  # P6-346: + `kronos-gpu-antrenare-513-q8-pmax2` (as `-q8-pmax`, 3 600 s limit, 1900 s in the table): ~36 min per part out of 40.
   # P6-340: careful — a push whose LAST commit has [skip ci] anywhere in its message runs nothing (code commits before it included), and a run by
   # workflow_dispatch makes no Release (the release job needs a push); push code with a commit that does not skip CI.
   build-and-test:

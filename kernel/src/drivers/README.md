@@ -413,6 +413,13 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     `-pf`. Rândurile `kt antrenare-513 producatori pe _gelu_pm / _geluf_pm` și `kt antrenare-513 zona maximelor producatorilor
     KiB`. Testat în `kronos-gpu-antrenare-513-q8-pmax` (`gpu pas-dw-sim nt-plin-q8-wqa-cst-pmax`). Modelele în SIMULARE:
     `mm_s8_v9n_nt_rs_gelu_pm_on_cpu`, `mm_s8_v9n_nt_rs_geluf_pm_on_cpu`, `q8_wscale_g_on_cpu`.
+    **P6-346 (nota Cyber-GPU `C-169_S81_q8-pmax2.md`, `ae0ea92`): `--pas-q8-pmax2`** (`TRAIN_513_Q8_PMAX2_IN_CYCLE`), în locul lui
+    `-pmax`, în același loc al lanțului: `Plan::pmax_area_attn` + `q8_train::finish_pmax_attn` — tot ce face `-pmax` și, în plus,
+    atenția care scrie X al lui `out` (`attn_fwd_tc` → `attn_fwd_tc_pm`) și dY al lui `qkv` (`attn_back_tile_tc16_v4` →
+    `attn_back_tile_tc16_v4_pm`) scrie și ea maximele parțiale; lista neschimbată. Zona ~29,49 MB la #513 lot 6. Cere
+    `--pas-atentie-fwd-tc` și `--atentie-v4`; altfel (sau dacă `pmax_area_attn` refuză) pasul merge ca `-pmax`, spus în raport.
+    Rândul `kt antrenare-513 atentii pe attn_fwd_tc_pm / attn_back_tile_tc16_v4_pm`. Testat în `kronos-gpu-antrenare-513-q8-pmax2`
+    (`gpu pas-dw-sim nt-plin-q8-wqa-cst-pmax2`). Modelele în SIMULARE: `attn_fwd_tc_pm_on_cpu`, `attn_back_tile_tc16_v4_pm_on_cpu`.
     **P6-338 (nota Cyber-GPU `C-173_3a_proba-gol.md`, `69c93fe`): proba golului `--proba-gol-lansari`** (în afara pasului,
     `GAP_PROBE_IN_CYCLE`, imediat după `--tablou*` / `--viteza-1800` sau prima): `gpu_i10::gap_step`, imediat după
     `i10-cost-lansare`, cu același QMD `add64` — o trimitere cu 4 serii × 64 lansări (`launch_cost::encode_gap_probe`: G1 nimic,
