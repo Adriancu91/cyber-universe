@@ -328,6 +328,8 @@ fn run_tests() -> ! {
     shell::live::guard_test(); // P6-133
     #[cfg(feature = "test-ghpush")]
     test_ghpush();
+    #[cfg(feature = "test-panou")]
+    shell::panou::self_test(); // P6-TUF-01 step 3
     #[cfg(feature = "test-usb")]
     assert!(boot::medium() == boot::Medium::Disk, "test: pornit de pe {:?}, nu de pe stick", boot::medium());
     #[cfg(feature = "test-usb")]

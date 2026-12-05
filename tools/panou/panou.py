@@ -17,7 +17,7 @@ The GitHub token is the one `gh` already keeps on TUF (`gh auth token`), held in
 Python 3 standard library only; our own code (no frameworks). Ideas: status pages of hardware test farms
 (cards, data age, red on silence) — see README.md.
 """
-import argparse, json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import argparse, collections, hmac, json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HUB = "Adriancu91/Cyber-hub"
@@ -27,7 +27,17 @@ POLL_S = 60
 STALE_S = 5 * 60
 MAX_FILE = 512 * 1024
 # The sources written by the OS itself (the others are written by the command centre).
-OS_SOURCES = ("agent", "puls")
+OS_SOURCES = ("agent", "puls", "os")
+# Step 3: the states the OS sends itself (docs/plans/P6-TUF-01.md, kernel/src/shell/panou.rs).
+FORM_OS = "cyber-panou-1"
+MAX_STATE = 64 * 1024
+KEPT_STATES = 200
+MAX_STREAMS = 8
+DEFAULT_KEY = os.path.expanduser("~/.config/cyber-panou/panou.cheie")
+# The QEMU test (scenario `panou`): the same bytes as in kernel/src/shell/panou.rs::self_test (a test key, public).
+TEST_KEY = b"cheie-de-test-panou-cyber-universe-0123456789"
+TEST_PORT = 18460
+TEST_ACCEPT = 7
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -216,6 +226,41 @@ class Hub:
             raise
 
 
+class OsReceiver:
+    """Takes the states the OS posts (step 3): checks the signature, the form and that the number grows (a smaller
+    `pornit_s` = the OS restarted, numbers start again). `accept_limit` (tests): after so many, answer 410."""
+
+    def __init__(self, key, panel, accept_limit=None):
+        self.key, self.panel, self.accept_limit = key, panel, accept_limit
+        self.lock = threading.Lock()
+        self.last = None  # (pornit_s, nr) of the last state taken
+        self.states = collections.deque(maxlen=KEPT_STATES)
+        self.taken = 0
+
+    def take(self, body, signature):
+        """-> (HTTP code, short text)."""
+        if self.accept_limit is not None and self.taken >= self.accept_limit:
+            return 410, "panoul nu mai vrea stari"
+        good = hmac.new(self.key, FORM_OS.encode() + b"\n" + body, "sha256").hexdigest()
+        if not hmac.compare_digest(good, (signature or "").strip().lower()):
+            return 403, "semnatura gresita"
+        try:
+            v = json.loads(body.decode("utf-8"))
+            if not isinstance(v, dict) or v.get("forma") != FORM_OS:
+                raise ValueError("forma")
+            nr, up = int(v["nr"]), int(v["pornit_s"])
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+            return 400, "forma gresita"
+        with self.lock:
+            if self.last and up >= self.last[0] and nr <= self.last[1]:
+                return 409, f"numar vechi: astept peste {self.last[1]}"
+            self.last = (up, nr)
+            self.taken += 1
+            self.states.append(v)
+        self.panel.put_os(v)
+        return 200, f"primit nr {nr}"
+
+
 class Panel:
     """The panel's state: one entry per source, each with its fields, time of the data and time last seen changed."""
 
@@ -224,6 +269,16 @@ class Panel:
         self.src = {}  # name -> {"date": …, "ora_s": …, "schimbat_s": …, "eroare": …}
         self.last_poll = None
         self.sessions = []  # the live sessions on os/live, as last listed (a 304 keeps them)
+        self.changed = threading.Condition()  # woken at every state from the OS (the live streams wait on it)
+        self.version = 0
+
+    def put_os(self, state):
+        """A state sent by the OS (step 3): its age counts from when it arrived (the OS clock may be off)."""
+        with self.lock:
+            self._put("os", state, time.time())
+        with self.changed:
+            self.version += 1
+            self.changed.notify_all()
 
     def _put(self, name, data, ora_s):
         old = self.src.get(name, {})
@@ -286,7 +341,11 @@ class Panel:
         return redact_all(out)
 
 
-def make_handler(panel, page):
+def make_handler(panel, page, receiver=None, os_only=False):
+    """`os_only`: the listener on the home network (or QEMU's), which only takes `POST /os/stare`; the page and the
+    state are served only on the Tailscale listener."""
+    streams = threading.BoundedSemaphore(MAX_STREAMS)
+
     class H(BaseHTTPRequestHandler):
         server_version = "cyber-panou"
         sys_version = ""
@@ -302,9 +361,55 @@ def make_handler(panel, page):
             self.end_headers()
             self.wfile.write(body)
 
+        def do_POST(self):
+            path = self.path.split("?")[0]
+            if path != "/os/stare" or receiver is None:
+                return self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
+            try:
+                n = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                return self._send(411, b"lipseste lungimea\n", "text/plain; charset=utf-8")
+            if not 0 < n <= MAX_STATE:
+                return self._send(413, b"prea mare\n", "text/plain; charset=utf-8")
+            body = self.rfile.read(n)
+            code, text = receiver.take(body, self.headers.get("X-Cyber-Semnatura"))
+            self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
+
+        def _stream(self):
+            """`/evenimente` (text/event-stream): the whole state at once, then again at every state from the OS
+            (a comment every 25 s keeps the connection open). The page falls back to asking every 30 s."""
+            if not streams.acquire(blocking=False):
+                return self._send(503, b"prea multe ferestre deschise\n", "text/plain; charset=utf-8")
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                seen = -1
+                while True:
+                    with panel.changed:
+                        if panel.version == seen:
+                            panel.changed.wait(25)
+                        ver = panel.version
+                    if ver != seen:
+                        seen = ver
+                        data = json.dumps(panel.snapshot(), ensure_ascii=False)
+                        self.wfile.write(f"data: {data}\n\n".encode())
+                    else:
+                        self.wfile.write(b": viu\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                streams.release()
+
         def do_GET(self):
             path = self.path.split("?")[0]
-            if path in ("/", "/index.html"):
+            if os_only:
+                self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
+            elif path == "/evenimente":
+                self._stream()
+            elif path in ("/", "/index.html"):
                 self._send(200, page, "text/html; charset=utf-8")
             elif path == "/stare.json":
                 self._send(200, json.dumps(panel.snapshot(), ensure_ascii=False).encode(), "application/json")
@@ -337,7 +442,19 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--dosar", help="citeste fisierele hub-ului dintr-un dosar local (teste), nu din GitHub")
     ap.add_argument("--o-data", action="store_true", help="o singura citire, tipareste /stare.json si iese")
+    ap.add_argument("--adresa-os", help="pasul 3: adresa pe care primeste starile OS-ului (reteaua de acasa; QEMU: 127.0.0.1)")
+    ap.add_argument("--port-os", type=int, default=8766)
+    ap.add_argument("--cheie", default=DEFAULT_KEY, help="cheia panoului (aceiasi octeti ca /usb/hub/panou.cheie)")
+    ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
     a = ap.parse_args(argv)
+
+    if a.test_os:
+        panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
+        receiver = OsReceiver(TEST_KEY, panel, accept_limit=TEST_ACCEPT)
+        srv = ThreadingHTTPServer(("127.0.0.1", TEST_PORT), make_handler(panel, b"", receiver, os_only=True))
+        print(f"panou --test-os: primesc starile pe 127.0.0.1:{TEST_PORT}, {TEST_ACCEPT} apoi 410", flush=True)
+        srv.serve_forever()
+        return 0
 
     token = None
     if not a.dosar:
@@ -363,6 +480,21 @@ def main(argv=None):
             time.sleep(POLL_S)
             panel.poll()
     threading.Thread(target=loop, daemon=True).start()
+    receiver = None
+    if a.adresa_os:
+        if a.adresa_os in ("0.0.0.0", "::", ""):
+            sys.exit("panou: refuz sa primesc starile pe toate interfetele")
+        try:
+            with open(a.cheie, "rb") as f:
+                key = f.read()
+        except OSError:
+            sys.exit(f"panou: cheia {a.cheie} lipseste (aceiasi octeti ca /usb/hub/panou.cheie)")
+        if len(key) < 32:
+            sys.exit("panou: cheia e prea scurta (cel putin 32 de octeti)")
+        receiver = OsReceiver(key, panel)
+        os_srv = ThreadingHTTPServer((a.adresa_os, a.port_os), make_handler(panel, page, receiver, os_only=True))
+        threading.Thread(target=os_srv.serve_forever, daemon=True).start()
+        print(f"panou: primesc starile OS-ului pe portul {a.port_os}", flush=True)
     srv = ThreadingHTTPServer((addr, a.port), make_handler(panel, page))
     print(f"panou: ascult pe portul {srv.server_address[1]} (interfata Tailscale)", flush=True)
     try:

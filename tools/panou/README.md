@@ -13,6 +13,14 @@ Planul: `docs/plans/P6-TUF-01.md`. Comenzile C-179 („panou”) și C-181 (vari
 - Adresele IP și MAC din textele OS-ului sunt ascunse (`…`) înainte de afișare.
 - Doar citire: nu scrie nimic nicăieri, nu trimite comenzi.
 
+## Pasul 3: starea trimisă direct de OS
+- În OS: `panou 5` (vezi `docs/LIVE.md`, „Panoul live”) trimite starea la 5 s, semnată cu `panou.cheie`.
+- Pe TUF: `python3 tools/panou/panou.py --adresa-os <adresa TUF de acasă> --cheie ~/.config/cyber-panou/panou.cheie`
+  primește stările pe portul 8766, doar `POST /os/stare` (pe acea adresă nu se dă nici pagina, nici starea).
+- Pagina primește noutățile pe loc prin `/evenimente` (text/event-stream, scris de noi) și apare cartonașul
+  „Direct de la OS (la câteva secunde)” cu temperatura, memoria, tabloul plăcii și jurnalul.
+- Proba în QEMU: `CYBER_NET=1 tools/test.sh panou` (serverul în modul `--test-os`, pornit de `tools/before-panou.sh`).
+
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`); refuză `0.0.0.0`. Rețeaua de acasă
   și internetul nu-l văd.
@@ -33,7 +41,8 @@ după „da”-ul lui Adrian** (pașii sunt în capul fișierului).
 ## Test
 `python3 tools/panou/test_panou.py` — fără rețea, pe datele inventate din `test-date/` (adrese din intervalele de
 documentație 192.0.2.0/24 și un MAC local): cititorii, vârsta / tăcerea, ascunderea adreselor, fișiere stricate sau lipsă,
-serverul HTTP (pagina, `/stare.json`, 404, antete) și refuzul lui `0.0.0.0`.
+serverul HTTP (pagina, `/stare.json`, 404, antete) și refuzul lui `0.0.0.0`; pasul 3: semnătura (același vector ca în
+nucleu), numerele (409), repornirea OS-ului, forma (400), limita (410), adresa de acasă care primește doar stări, fluxul live.
 
 ## Depinde de
 Python 3 (doar biblioteca standard, fără pachete `pip`), `gh` autentificat, `tailscale` pe TUF.

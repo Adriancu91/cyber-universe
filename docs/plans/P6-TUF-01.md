@@ -39,7 +39,11 @@ Regulile de bază:
    - Înainte de afișare, adresele IP și MAC din textele OS-ului se înlocuiesc cu `…`. Așa o captură de ecran a panoului nu
      scapă nimic.
    Test: vezi „Test”.
-3. **Canalul rapid (în QEMU pe TUF).** OS-ul trimite starea **direct** spre serverul de pe TUF, la câteva secunde.
+3. **Canalul rapid (în QEMU pe TUF) — FĂCUT (5 dec, ramura `wip/tuf-panou`).** OS-ul trimite starea **direct** spre serverul de pe TUF, la câteva secunde.
+   *Cum s-a făcut, diferit de schița de mai jos:* trimiterea rulează pe un fir de sistem (`panou 5` pornește și se întoarce imediat, deci
+   lista automată merge mai departe; `panou opreste`, `panou stare`); nucleul trimite singur prin TCP-ul lui (fără program, fără
+   scrieri pe stick); semnătura e în antetul `X-Cyber-Semnatura`, peste `cyber-panou-1\n<corpul exact>`; serverul primește
+   stările pe o a doua adresă (`--adresa-os`, rețeaua de acasă; QEMU: 127.0.0.1), care nu dă nici pagina, nici starea.
    - În OS, o comandă nouă, `panou <secunde> [minute]` (pe lista albă, doar citiri). Pornește din shell sau dintr-un rând
      `panou 5` în `auto\teste.txt` și face o buclă: la fiecare `<secunde>` (implicit 5) adună starea într-un JSON
      (forma de mai jos), îl semnează și îl trimite cu `POST /os/stare` spre adresa din `/usb/hub/panou.conf`.
@@ -62,8 +66,10 @@ Regulile de bază:
  "jurnal":["[ 704.300] INFO  gpu: gpu0: i13-strat: TRECE", "…"],
  "semnatura":"<64 cifre hex>"}
 ```
-- `semnatura` = HMAC-SHA-256 cu cheia `/usb/hub/panou.cheie` (≥ 32 de octeți; aceeași pe TUF, în afara repo-ului) peste
-  `cyber-panou-1\n<nr>\n<ora>\n<restul JSON-ului fără semnatura, exact cum a fost trimis>`. Cheia e **alta decât `live.cheie`**:
+- Semnătura (FĂCUT așa): antetul HTTP `X-Cyber-Semnatura` = HMAC-SHA-256 cu cheia `/usb/hub/panou.cheie` (≥ 32 de octeți;
+  aceeași pe TUF, în afara repo-ului) peste `cyber-panou-1\n<corpul JSON exact cum a fost trimis>` (nu mai e câmp în JSON).
+  Câmpurile reale: `forma, nr, ora, pornit_s, versiune, stick, memorie_libera_mib, temp_c, temperatura, teste_placa,
+  tablou_placa, sesiune_vie, paza, jurnal`. Cheia e **alta decât `live.cheie`**:
   panoul doar citește, deci nu are nevoie de cheia care dă comenzi.
 - `nr` crește la fiecare trimitere și repornește de la 1 la fiecare pornire. Serverul ține minte `(pornit_s, nr)` și
   respinge o stare repetată sau mai veche.

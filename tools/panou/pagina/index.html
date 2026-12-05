@@ -91,17 +91,34 @@ function render(st) {
   const box = document.getElementById("cartonase");
   box.replaceChildren();
   const S = st.surse || {};
-  const ag = S.agent, pu = S.puls, pl = S.placa, te = S.telefon;
+  const ag = S.agent, pu = S.puls, pl = S.placa, te = S.telefon, os = S.os;
 
   const pill = document.getElementById("stare");
-  const fresh = [ag, pu].filter(x => x && !x.tacut);
+  const fresh = [os, ag, pu].filter(x => x && !x.tacut);
   if (!st.os_tacut && fresh.length) {
     pill.className = "pastila bine";
     pill.textContent = "OS-ul trimite · " + age(Math.min(...fresh.map(x => x.varsta_s ?? 1e9)));
   } else {
     pill.className = "pastila rau";
-    const last = [ag, pu].filter(Boolean).map(x => x.varsta_s).filter(x => x !== null && x !== undefined);
+    const last = [os, ag, pu].filter(Boolean).map(x => x.varsta_s).filter(x => x !== null && x !== undefined);
     pill.textContent = "OS-ul nu mai trimite" + (last.length ? " · ultima dată " + age(Math.min(...last)) : "");
+  }
+
+  // Step 3: the state the OS sends itself, every few seconds
+  if (os && os.date) {
+    const d = os.date;
+    const c0 = card("Direct de la OS (la câteva secunde)", os);
+    line(c0, "Ora OS", d.ora);
+    line(c0, "Pornit de", d.pornit_s + " s");
+    line(c0, "Versiunea", d.versiune + (d.stick ? " · stick " + d.stick : ""));
+    line(c0, "Memorie liberă", d.memorie_libera_mib + " MiB");
+    line(c0, "Temperatura procesorului", d.temp_c === null || d.temp_c === undefined ? "necitită" : d.temp_c + " °C");
+    line(c0, "Teste pe placă în pornire", d.teste_placa);
+    line(c0, "Sesiune vie", d.sesiune_vie ? "pornită" : "nu");
+    if (d.paza) line(c0, "Ceasul de pază", d.paza);
+    if (d.tablou_placa && d.tablou_placa.length) c0.append(el("pre", null, d.tablou_placa.join("\n")));
+    lines(c0, d.jurnal, "jurnal gol");
+    box.append(c0);
   }
 
   // Now
@@ -188,6 +205,14 @@ function render(st) {
   const when = st.ultima_citire ? new Date(st.ultima_citire * 1000).toLocaleTimeString("ro-RO") : "—";
   document.getElementById("subsol").textContent =
     "Hub-ul citit de server la " + when + " (la ~1 min). Pagina se reîmprospătează la 30 s. Doar citire.";
+}
+
+// Live updates (step 3): the server pushes the state at every state from the OS; asking every 30 s goes on (ages, fallback).
+let live = false;
+if (window.EventSource) {
+  const es = new EventSource("evenimente");
+  es.onmessage = ev => { try { live = true; render(JSON.parse(ev.data)); } catch (e) {} };
+  es.onerror = () => { live = false; };
 }
 
 async function tick() {

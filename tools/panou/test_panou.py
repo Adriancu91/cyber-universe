@@ -94,6 +94,49 @@ class PanelState(unittest.TestCase):
             shutil.rmtree(tmp)
 
 
+def signed(key, state):
+    body = json.dumps(state).encode()
+    return body, panou.hmac.new(key, b"cyber-panou-1\n" + body, "sha256").hexdigest()
+
+
+class OsStates(unittest.TestCase):
+    KEY = panou.TEST_KEY
+
+    def test_signature_vector_same_as_kernel(self):
+        # The same vector as kernel/src/shell/panou.rs::self_test: both sides sign the same text.
+        got = panou.hmac.new(self.KEY, b"cyber-panou-1\n" + b'{"nr":1}', "sha256").hexdigest()
+        self.assertEqual(got, "3e527d476f3084b6c44013ffec4a2be46761b212aac35cc1b35bf0c936119311")
+
+    def test_take(self):
+        p = panou.Panel(panou.Hub(DATA))
+        r = panou.OsReceiver(self.KEY, p)
+        st = {"forma": "cyber-panou-1", "nr": 1, "pornit_s": 100, "ora": "x", "jurnal": ["net 192.0.2.7"]}
+        body, sig = signed(self.KEY, st)
+        self.assertEqual(r.take(body, "0" * 64)[0], 403)
+        self.assertEqual(r.take(body, None)[0], 403)
+        self.assertEqual(r.take(body, sig)[0], 200)
+        self.assertEqual(r.take(body, sig)[0], 409)  # the same number again
+        b2, s2 = signed(self.KEY, dict(st, nr=2, pornit_s=105))
+        self.assertEqual(r.take(b2, s2)[0], 200)
+        b3, s3 = signed(self.KEY, dict(st, nr=1, pornit_s=3))  # the OS restarted: numbers start again
+        self.assertEqual(r.take(b3, s3)[0], 200)
+        b4, s4 = signed(self.KEY, {"forma": "alta", "nr": 9, "pornit_s": 9})
+        self.assertEqual(r.take(b4, s4)[0], 400)
+        snap = p.snapshot()
+        self.assertFalse(snap["surse"]["os"]["tacut"])
+        self.assertFalse(snap["os_tacut"])
+        self.assertNotIn("192.0.2.7", json.dumps(snap))
+        self.assertEqual(len(r.states), 3)
+
+    def test_accept_limit_then_410(self):
+        r = panou.OsReceiver(self.KEY, panou.Panel(panou.Hub(DATA)), accept_limit=2)
+        codes = []
+        for n in range(1, 5):
+            body, sig = signed(self.KEY, {"forma": "cyber-panou-1", "nr": n, "pornit_s": n})
+            codes.append(r.take(body, sig)[0])
+        self.assertEqual(codes, [200, 200, 410, 410])
+
+
 class Server(unittest.TestCase):
     def test_http(self):
         p = panou.Panel(panou.Hub(DATA))
@@ -113,6 +156,41 @@ class Server(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(base + "/../../etc/passwd")
             self.assertEqual(e.exception.code, 404)
+        finally:
+            srv.shutdown()
+
+    def test_os_listener_only_takes_states(self):
+        p = panou.Panel(panou.Hub(DATA))
+        r = panou.OsReceiver(panou.TEST_KEY, p)
+        srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina", r, os_only=True))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            for path in ("/", "/stare.json", "/evenimente"):  # the home network never sees the page or the state
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    urllib.request.urlopen(base + path)
+                self.assertEqual(e.exception.code, 404)
+            body, sig = signed(panou.TEST_KEY, {"forma": "cyber-panou-1", "nr": 1, "pornit_s": 1})
+            req = urllib.request.Request(base + "/os/stare", data=body, headers={"X-Cyber-Semnatura": sig})
+            with urllib.request.urlopen(req) as resp:
+                self.assertEqual(resp.status, 200)
+            self.assertIn("os", p.snapshot()["surse"])
+        finally:
+            srv.shutdown()
+
+    def test_stream_pushes_os_states(self):
+        p = panou.Panel(panou.Hub(DATA))
+        srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            resp = urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/evenimente", timeout=10)
+            first = resp.readline()
+            self.assertTrue(first.startswith(b"data: "))
+            resp.readline()
+            p.put_os({"forma": "cyber-panou-1", "nr": 5, "pornit_s": 9})
+            second = json.loads(resp.readline()[6:])
+            self.assertEqual(second["surse"]["os"]["date"]["nr"], 5)
+            resp.close()
         finally:
             srv.shutdown()
 
