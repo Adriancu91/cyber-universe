@@ -90,5 +90,54 @@ O copie se poate pune la loc oricând, întreagă sau un singur fișier. Nimic n
 Idei din documentația publică a uneltelor de copii de rezervă: rotația pe zile și săptămâni, verificarea după scriere,
 proba de punere la loc. Formatul ustar e cel din POSIX. Codul e al nostru.
 
+## Răspunsurile centrului (5 dec, 15:13)
+1. Implicit: `/usb/documente`, `/usb/config`, `/usb/sincron`, fără modelele Kronos. **Excluse oricum s-ar configura:**
+   dosarul `firmware/`, `claude.cheie*`, `github.token`, `cyber.rw`, orice `*.cheie`. Lista neagră e în cod, cu test.
+2. Seiful intră doar în copiile de pe stick, nu pe TUF.
+3. **Criptate amândouă** (stick și TUF), aceeași schemă ca la sincronizare, cu cheia proprie a copiilor în seif.
+4. La început doar copii întregi.
+
+## Treapta 1 — GATA (`wip/tuf-copii`): copiile de pe stick
+- **`kernel/src/fs/tar.rs`:**
+  - scriitor ustar (`header`, `padding`, `END`), cu nume lungi împărțite în prefix + nume;
+  - cititor pe bucăți (`Scan`), deci arhiva nu stă niciodată întreagă în memorie.
+- **`kernel/src/shell/copii.rs`:** `copii`, `copii acum`, `copii verifica <copie>`, `copii pune-la-loc <copie> [fisier]`, `copii cheie`.
+- **Forma:** `/usb/copii/copie-AAAALLZZ-HHMMSS.cc`.
+  - Antetul are 32 de octeți: `CYBCOPI1`, versiunea, mărimea bucății și 16 octeți aleatori.
+  - Urmează bucăți de 256 KiB criptate ChaCha20-Poly1305, fiecare cu eticheta ei.
+  - Cheia unei copii este HMAC(copii.cheie, „cyber-copii-1 cheie” ‖ cei 16 octeți aleatori).
+  - Datele asociate sunt antetul și un octet „ultima bucată”, deci o copie tăiată e prinsă.
+- **Cheia:**
+  - întâi din seif, cât e deschis (`/usb/hub/copii.cheie` ca secret), altfel din fișierul `/usb/hub/copii.cheie`;
+  - `copii cheie` o face o singură dată și nu o înlocuiește niciodată.
+- **Verificarea:**
+  - după scriere, copia se citește înapoi de pe stick și fiecare fișier se compară cu SHA-256 din `CUPRINS.txt`;
+  - abia apoi pierde `.nou` din nume;
+  - un fișier care se schimbă în timpul copiei o oprește.
+- **Punerea la loc:**
+  - întâi o verificare completă a copiei;
+  - apoi fiecare fișier merge în `<fișier>.nou` și ia locul celui vechi doar dacă suma e bună;
+  - cel vechi merge în `/usb/.cos/copii/<oră>/`;
+  - căile cu `..`, absolute sau de pe lista neagră sunt refuzate.
+- **Păstrarea:** cele mai noi 7, plus cea mai nouă din fiecare dintre cele 4 săptămâni dinainte (dacă săptămâna aceea nu are deja una păstrată). Restul merge în coș.
+- **Disc plin:** dacă mărimea calculată plus 64 MiB rezervă nu încape, copia nu pornește.
+- **`tools/copii-deschide.py <copie> <cheie>`** deschide o copie pe orice calculator (Linux sau Windows, cu Python și `cryptography`) și scrie `.tar`-ul simplu.
+- **Teste:**
+  - scenariul QEMU `copii` a TRECUT:
+    - lista neagră, căile, setările, rotația, ustar pe bucăți;
+    - copia făcută și verificată;
+    - refuzate: octet stricat, copie tăiată, cheie greșită, fără GATA.txt, cale cu `..`;
+    - un fișier pus la loc, apoi toate;
+    - 8 copii devin 7;
+    - pe disc plin, copia nu pornește.
+  - `tools/after-copii.sh` deschide pe gazdă ultima copie de pe discul de test, cu `tar` și sumele, și verifică că o cheie greșită e refuzată.
+  - Regresiile `seif`, `servicii` și `stres` au TRECUT.
+
+## Treptele următoare
+2. Programarea: serviciul `copii` din gestionarul de pornire, cu o rundă la `ore` ore, nu în primele 5 minute și nu cât placa e ocupată.
+3. Copia pe TUF, prin canalul rapid (`POST /os/copii/*`, `~/CyberCopii/`, verificată și acolo), fără seif.
+4. Aplicația `copii` (fereastră), pagina din Ajutor și vederea din panou, cu proba săptămânală de punere la loc.
+
 ## Stare
-- **5 dec:** planul (acesta). Codul începe după răspunsurile centrului. Între timp lucrez la #40 și la lotul #41–#48.
+- **5 dec:** planul.
+- **5 dec, după răspunsuri:** treapta 1 e gata (mai sus). Urmează treptele 2–4.

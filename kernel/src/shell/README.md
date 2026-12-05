@@ -104,3 +104,5 @@
   `gpu_compute::train` merge alături pe aceleași loturi → `ACELEASI NUMERE / DIFERA` (toleranța 1e-3). Depinde de `nvidia-ga104`,
   `gpu-sim`, `gpu-compute` (cyber-gpu). Inspirația: testul T165 al Cyber-GPU (cod propriu). Testat în scenariul `antrenare-mini-placa`.
 - **`servicii` — ce pornește cu OS-ul (P6-TUF-40):** `kernel/src/servicii.rs` — lista (desktop, actualizari, consola, hub, seif; testele automate și revenirea doar arătate), `servicii opreste|porneste <nume>` scrie `pornire_<nume>` în setări; aceeași listă în Setări > Pornire (🟡: a doua apăsare salvează). Test: scenariul `servicii`.
+
+- **`copii`** — copiile de rezervă (P6-TUF-41), vezi `copii.rs`.
