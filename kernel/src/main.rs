@@ -422,6 +422,8 @@ fn run_tests() -> ! {
     test_slideshow(); // P6-TUF-57
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
+    #[cfg(feature = "test-agenda")]
+    test_agenda(); // P6-TUF-60
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4263,6 +4265,80 @@ fn test_slideshow() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
     serial_println!("test: prezentare OK");
+}
+
+/// P6-TUF-60 (coada #58), scenario `agenda`: the agenda and contacts, encrypted with a key that lives only in the vault.
+/// Without a vault it stays locked; with a TEST vault (small Argon2, a test password) the key is made in the vault,
+/// never as a file, and the file on the disk holds no plain text; the window adds an event for today and deletes a
+/// contact (Delete twice); a closed vault locks it again, an opened one shows everything; one changed byte is refused.
+#[cfg(feature = "test-agenda")]
+fn test_agenda() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |prog: &str, args: &[&str]| -> i64 {
+        let pid = proc::spawn_path(prog, args).expect("test: program");
+        proc::wait(pid)
+    };
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 1, "test agenda: s-a deschis fara seif");
+    serial_println!("test: agenda: fara seif ramane blocata");
+    put("/disk/parola-agenda.txt", b"parola-de-test-agenda\n");
+    assert!(run("/bin/seif", &["seif", "creeaza", "--test", "--parola-din", "/disk/parola-agenda.txt"]) == 0, "test agenda: seiful de test");
+    assert!(run("/bin/agenda", &["agenda", "adauga", "2026-12-24", "18:00", "Cina", "de", "Craciun"]) == 0, "test agenda: adauga");
+    assert!(seif::get("/disk/agenda.cheie").is_some_and(|k| k.len() == 32), "test agenda: cheia nu e in seif");
+    assert!(fs::kind("/disk/agenda.cheie").is_err(), "test agenda: cheia e scrisa ca fisier");
+    let file = fs::read_all("/disk/agenda/agenda.cus").expect("test agenda: agenda.cus lipseste");
+    assert!(file.starts_with(b"CYBAGND1") && !file.windows(7).any(|w| w == b"Craciun"), "test agenda: fisierul nu e criptat");
+    serial_println!("test: agenda: cheia doar in seif, fisierul criptat ({} octeti)", file.len());
+    assert!(run("/bin/agenda", &["agenda", "contact-nou", "Ion", "Popescu,", "0722", "000", "111,", "ion@exemplu.ro"]) == 0, "test agenda: contact");
+    assert!(run("/bin/agenda", &["agenda", "adauga", "2026-02-30", "zi", "gresita"]) == 1, "test agenda: data gresita primita");
+    assert!(run("/bin/agenda", &["agenda", "contacte", "popescu"]) == 0, "test agenda: contacte");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typing = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(40);
+        }
+    };
+    let app = proc::spawn_path("/bin/agenda", &["agenda"]).expect("test: /bin/agenda");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test agenda: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    key(Key::Ctrl('n'), 300); // the date is today already; the hour field is the one in use
+    typing("09:30");
+    key(Key::Tab, 100);
+    typing("Sedinta de proba");
+    key(Key::Enter, 600);
+    serial_println!("AGENDA: captura");
+    sched::sleep_ms(800);
+    key(Key::Tab, 300);
+    key(Key::Delete, 300);
+    key(Key::Delete, 600);
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test agenda: fereastra nu s-a inchis");
+    assert!(run("/bin/agenda", &["agenda", "azi"]) == 0, "test agenda: azi");
+    assert!(run("/bin/agenda", &["agenda", "contacte"]) == 0, "test agenda: contacte dupa stergere");
+
+    seif::close();
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 1, "test agenda: s-a deschis cu seiful inchis");
+    assert!(run("/bin/seif", &["seif", "deschide", "--parola-din", "/disk/parola-agenda.txt"]) == 0, "test agenda: seiful nu se deschide");
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 0, "test agenda: lista dupa redeschidere");
+    let mut bad = fs::read_all("/disk/agenda/agenda.cus").expect("test agenda: agenda.cus");
+    let at = bad.len() / 2;
+    bad[at] ^= 1;
+    put("/disk/agenda/agenda.cus", &bad);
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 1, "test agenda: un octet schimbat a trecut");
+    serial_println!("test: agenda OK");
 }
 
 /// P6-TUF-59 (coada #57), scenario `foto`: the image editor without a window (steps, a PNG that opens again, refusals)
