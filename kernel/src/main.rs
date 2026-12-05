@@ -436,6 +436,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-terminal2")]
     test_terminal_tabs();
 
+    #[cfg(feature = "test-ceas")]
+    test_clock();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2173,6 +2176,56 @@ fn test_terminal_tabs() {
     let h = alloc::string::String::from_utf8(fs::read_all("/disk/config/istoric-terminal.txt").unwrap_or_default()).unwrap_or_default();
     assert!(h == "ls /disk/config\nuptime\nmem\nls /disk/config\nmem\nuptime\nexit\n", "test terminal2: istoricul = {:?}", h);
     serial_println!("test: terminal2 OK");
+}
+
+/// P6-TUF-22, scenario `ceas`: the calendar as text (December, April and May 2026 with their legal holidays, Orthodox
+/// Easter of three years), alarms from the terminal (one wrong hour refused), the network time from the SNTP test server
+/// (read only), then the window with an alarm set for this very minute: it rings, Esc stops it, Esc closes.
+#[cfg(feature = "test-ceas")]
+fn test_clock() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/ceas", args).expect("test: /bin/ceas");
+        proc::wait(id)
+    };
+    for m in ["2026-12", "2026-04", "2026-05"] {
+        assert!(run(&["ceas", "calendar", m]) == 0, "test ceas: calendar {}", m);
+    }
+    for y in ["2025", "2026", "2027"] {
+        assert!(run(&["ceas", "paste", y]) == 0, "test ceas: paste {}", y);
+    }
+    assert!(run(&["ceas", "calendar", "2026-13"]) == 1, "test ceas: luna 13 nu iese cu 1");
+    assert!(run(&["ceas", "alarma", "07:30", "trezirea"]) == 0, "test ceas: alarma");
+    assert!(run(&["ceas", "alarma", "25:00", "x"]) == 1, "test ceas: ora 25 nu iese cu 1");
+    assert!(run(&["ceas", "alarme"]) == 0 && run(&["ceas", "sterge", "1"]) == 0, "test ceas: alarme / sterge");
+    assert!(run(&["ceas", "retea", "10.0.2.2", "18123"]) == 0, "test ceas: ora din retea");
+    assert!(run(&["ceas", "acum"]) == 0, "test ceas: acum");
+    serial_println!("test: ceas din terminal OK");
+    // An alarm for this very minute (the test disk has no time zone: the local time is the clock's).
+    let mut t = drivers::rtc::now().expect("test: ceasul calculatorului");
+    if t.second >= 50 {
+        sched::sleep_ms(12_000);
+        t = drivers::rtc::now().expect("test: ceasul calculatorului");
+    }
+    let line = alloc::format!("{:02}:{:02} da proba de alarma\n", t.hour, t.minute);
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove("/disk/config/alarme.txt");
+    fs::create("/disk/config/alarme.txt", fs::Kind::File).expect("test: alarme.txt");
+    fs::write("/disk/config/alarme.txt", 0, line.as_bytes()).expect("test: alarme.txt");
+    let win = proc::spawn_path("/bin/ceas", &["ceas"]).expect("test: /bin/ceas");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test ceas: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(1500);
+    serial_println!("CEAS: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    sched::sleep_ms(400);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test ceas: fereastra nu iese cu 0");
+    serial_println!("test: ceas OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
