@@ -1323,7 +1323,7 @@ fn test_system_apps() {
 }
 
 /// P6-61 (C-84 item 7): the file manager on the stick (a writable copy of a Release-like stick at /usb): started
-/// without arguments it opens /usb; a whole folder is copied into a new folder, the new folder is renamed by typing,
+/// and moved to the recycle bin (P6-TUF-04): put back, moved again, deleted for good after a second `s`, the bin emptied.
 /// and deleted with everything in it only after a second `s`.
 #[cfg(feature = "test-files-usb")]
 fn test_files_usb() {
@@ -1376,19 +1376,52 @@ fn test_files_usb() {
     key(Key::Enter);
     wait_for("redenumirea nu a ajuns pe stick", &|| fs::kind("/usb/copie/docs") == Ok(fs::Kind::Dir));
     assert!(fs::kind("/usb/dosar-nou") == Err(fs::FsError::NotFound), "numele vechi a ramas");
-    let (x, y) = row(1); // .., copie/, docs/, pachete/
+    // P6-TUF-04: the recycle bin. `s` moves the folder to /usb/.cos at once (it can be put back)...
+    let (x, y) = row(1); // .., copie/, docs/, pachete/ (the bin is hidden)
+    click(x, y);
+    key(Key::Char('s'));
+    wait_for("dosarul nu a ajuns in cos", &|| fs::kind("/usb/.cos/copie/docs") == Ok(fs::Kind::Dir));
+    assert!(fs::kind("/usb/copie") == Err(fs::FsError::NotFound), "dosarul a ramas pe loc");
+    assert!(fs::read_all("/usb/.cos/.unde").is_ok_and(|d| d == b"copie\t/usb/copie\n"), "cosul nu tine minte locul");
+    // ... `b` opens the bin (.., copie/), `i` puts it back where it was ...
+    key(Key::Char('b'));
+    let (x, y) = row(1);
+    click(x, y);
+    key(Key::Char('i'));
+    wait_for("dosarul nu s-a intors din cos", &|| fs::read_all("/usb/copie/docs/mare.bin").is_ok_and(|d| d == src));
+    assert!(fs::kind("/usb/.cos/copie") == Err(fs::FsError::NotFound), "dosarul repus a ramas si in cos");
+    // ... in the bin, `s` deletes for good only after a second `s` ...
+    key(Key::Backspace); // /usb: .., copie/, docs/, pachete/
+    let (x, y) = row(1);
+    click(x, y);
+    key(Key::Char('s'));
+    wait_for("dosarul nu a ajuns a doua oara in cos", &|| fs::kind("/usb/.cos/copie") == Ok(fs::Kind::Dir));
+    key(Key::Char('b'));
+    let (x, y) = row(1);
     click(x, y);
     key(Key::Char('s'));
     sched::sleep_ms(300);
-    assert!(fs::kind("/usb/copie") == Ok(fs::Kind::Dir), "dosarul plin s-a sters fara al doilea s");
+    assert!(fs::kind("/usb/.cos/copie") == Ok(fs::Kind::Dir), "s-a sters definitiv fara al doilea s");
     key(Key::Char('s'));
-    wait_for("stergerea dosarului nu a ajuns pe stick", &|| fs::kind("/usb/copie") == Err(fs::FsError::NotFound));
+    wait_for("stergerea definitiva nu a ajuns pe stick", &|| fs::kind("/usb/.cos/copie") == Err(fs::FsError::NotFound));
     assert!(fs::read_all("/usb/docs/mare.bin").is_ok_and(|d| d == src), "originalul s-a schimbat");
+    // ... and `g` twice empties the bin.
+    key(Key::Backspace);
+    key(Key::Char('n')); // /usb/dosar-nou, selected
+    wait_for("al doilea dosar nou nu a aparut", &|| fs::kind("/usb/dosar-nou") == Ok(fs::Kind::Dir));
+    key(Key::Char('s'));
+    wait_for("dosarul nou nu a ajuns in cos", &|| fs::kind("/usb/.cos/dosar-nou") == Ok(fs::Kind::Dir));
+    key(Key::Char('b'));
     serial_println!("FILES-USB: captura");
-    sched::sleep_ms(1500); // the harness saves the screen now
+    sched::sleep_ms(1500); // the harness saves the screen now (the bin, with "din /usb")
+    key(Key::Char('g'));
+    sched::sleep_ms(300);
+    assert!(fs::kind("/usb/.cos/dosar-nou") == Ok(fs::Kind::Dir), "cosul s-a golit fara al doilea g");
+    key(Key::Char('g'));
+    wait_for("cosul nu s-a golit", &|| fs::kind("/usb/.cos/dosar-nou") == Err(fs::FsError::NotFound));
     key(Key::Char('q'));
     assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
-    info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, stergere cu confirmare)");
+    info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, cos: mutare, repunere, stergere definitiva, golire)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,
