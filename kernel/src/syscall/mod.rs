@@ -54,6 +54,8 @@ pub const SYS_READ_LINE: u64 = 44;
 pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
 /// P6-TUF-11: crash(msg, len): the program panicked; the kernel writes the crash report and ends it with code 101.
 pub const SYS_CRASH: u64 = 46;
+/// P6-TUF-14: fs_space(path, len, buf): writes (total bytes, free bytes) of the volume holding `path` as two u64.
+pub const SYS_FS_SPACE: u64 = 47;
 
 mod net;
 mod ui;
@@ -103,7 +105,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET => return None,
         SYS_WRITE | SYS_YIELD | SYS_SLEEP_MS | SYS_READ | SYS_CLOSE | SYS_TIME | SYS_SYSINFO | SYS_RANDOM
         | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE => P_STDIO,
-        SYS_OPEN | SYS_STAT | SYS_LIST | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
+        SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
         SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC => P_WPATH,
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
@@ -149,6 +151,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_READ => read(a1, a2, _a3),
         SYS_CLOSE => close(a1),
         SYS_STAT => stat(a1, a2),
+        SYS_FS_SPACE => fs_space(a1, a2, _a3),
         SYS_WINDOW_CREATE => ui::window_create(a1, a2, _a3),
         SYS_WINDOW_PRESENT => ui::window_present(a1, a2, _a3, a4),
         SYS_EVENT_WAIT => ui::event_wait(a1, a2),
@@ -632,6 +635,31 @@ fn close(fd: u64) -> i64 {
 }
 
 /// stat(path, path_len): the size of a file in bytes (a directory gives E_IS_DIR).
+/// P6-TUF-14: (total, free) bytes of the volume holding the path, into 16 bytes at `buf`; returns 16.
+fn fs_space(ptr: u64, len: u64, buf: u64) -> i64 {
+    let path = match user_path(ptr, len) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    if let Err(e) = path_allowed(&path, crate::proc::rights::R_READ) {
+        return e;
+    }
+    let (total, free) = match crate::fs::space(&path) {
+        Ok(Some(s)) => s,
+        Ok(None) => return E_INVALID,
+        Err(e) => return fs_error(e),
+    };
+    if !user_range_ok(buf, 16, true) {
+        return E_FAULT;
+    }
+    let mut out = [0u8; 16];
+    out[..8].copy_from_slice(&total.to_le_bytes());
+    out[8..].copy_from_slice(&free.to_le_bytes());
+    // SAFETY: the range was checked to be writable user memory of this program.
+    unsafe { core::ptr::copy_nonoverlapping(out.as_ptr(), buf as *mut u8, 16) };
+    16
+}
+
 fn stat(ptr: u64, len: u64) -> i64 {
     let path = match user_path(ptr, len) {
         Ok(p) => p,

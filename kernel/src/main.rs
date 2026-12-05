@@ -412,6 +412,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-setari")]
     test_settings_search();
 
+    #[cfg(feature = "test-harta")]
+    test_disk_map();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1695,6 +1698,52 @@ fn test_settings_search() {
     key(Key::Escape);
     assert!(proc::wait(settings) == 0, "test setari: Esc nu inchide setarile");
     serial_println!("test: setari cu cautare OK");
+}
+
+/// P6-TUF-14, scenario `harta`: the free space of the test disk (counted in the FAT) and the map of
+/// `/disk/harta` (tests/disk/harta: 4 files, 2 folders, 20350 bytes): the totals, going into the largest folder and back,
+/// into the second one, and Files opened on it.
+#[cfg(feature = "test-harta")]
+fn test_disk_map() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 15 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test harta: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(500);
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let (total, free) = fs::space("/disk").expect("test: /disk").expect("test: /disk fara marime");
+    assert!(free > 0 && free < total, "test harta: spatiul /disk: total {}, liber {}", total, free);
+    serial_println!("test: harta: /disk are {} octeti liberi din {}", free, total);
+    assert!(fs::space("/").expect("test: /").is_none(), "test harta: radacina din memorie are marime");
+    let map = proc::spawn_path("/bin/harta", &["harta", "/disk/harta"]).expect("test: /bin/harta");
+    wait_for("harta nu porneste", &|| top_named("harta").is_some());
+    sched::sleep_ms(1000);
+    serial_println!("HARTA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Enter); // the largest: mare/
+    key(Key::Backspace);
+    key(Key::Down);
+    key(Key::Enter); // mic/
+    key(Key::Char('f'));
+    wait_for("f nu deschide Files", &|| top_named("files").is_some());
+    let files = top_named("files").unwrap_or(0);
+    proc::kill(files);
+    proc::wait(files);
+    sched::sleep_ms(500);
+    wait_for("harta nu revine deasupra", &|| top_named("harta").is_some());
+    key(Key::Escape);
+    assert!(proc::wait(map) == 0, "test harta: Esc nu inchide harta");
+    serial_println!("test: harta discului OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]

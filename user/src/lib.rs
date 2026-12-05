@@ -46,6 +46,7 @@ pub const SYS_READ_LINE: u64 = 44;
 /// P6-99 (C-148 point 2): the answer to a question of the check after the board (`gpu_kronos` with `verificare os`).
 pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
 pub const SYS_CRASH: u64 = 46;
+pub const SYS_FS_SPACE: u64 = 47;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -391,6 +392,19 @@ pub fn read(fd: i64, buf: &mut [u8]) -> i64 {
 /// Closes a descriptor.
 pub fn close(fd: i64) -> i64 {
     syscall3(SYS_CLOSE, fd as u64, 0, 0)
+}
+
+/// P6-TUF-14: (total bytes, free bytes) of the disk or stick that holds `path`, or a negative error (`-1` for a file
+/// system in memory).
+pub fn fs_space(path: &str) -> Result<(u64, u64), i64> {
+    let mut b = [0u8; 16];
+    let r = syscall3(SYS_FS_SPACE, path.as_ptr() as u64, path.len() as u64, b.as_mut_ptr() as u64);
+    if r < 0 {
+        return Err(r);
+    }
+    let total = u64::from_le_bytes(b[..8].try_into().unwrap_or([0; 8]));
+    let free = u64::from_le_bytes(b[8..].try_into().unwrap_or([0; 8]));
+    Ok((total, free))
 }
 
 /// Size of the file at `path`, or a negative error.

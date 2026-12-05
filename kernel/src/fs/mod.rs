@@ -285,6 +285,11 @@ pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
     vfs::with_fs2(from, to, |fs, a, b| fs.rename(a, b))
 }
 
+/// P6-TUF-14: (total bytes, free bytes) of the volume that holds `path`; `None` when it has no fixed size.
+pub fn space(path: &str) -> Result<Option<(u64, u64)>, FsError> {
+    vfs::with_fs(path, |fs, _| Ok(fs.space()))
+}
+
 /// Writes out the cache of the disk that holds `path`.
 pub fn flush(path: &str) -> Result<(), FsError> {
     vfs::with_fs(path, |fs, _| fs.flush())

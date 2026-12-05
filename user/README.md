@@ -30,6 +30,8 @@
   (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
 - P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
   (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- P6-TUF-14: `harta` — harta spațiului pe disc (volumul plin cât, fâșie colorată, dosarele cele mai mari primele; Enter =
+  intră, Backspace = sus, f = în Fișiere). Apelul nou `fs_space`. Test: scenariul `harta`.
 - P6-TUF-13: `settings` — 6 panouri (Ceas și limbă, Rețea, Sistem, Fișiere, Jurnale, Programe) și căutare sus (scrii, Enter =
   la panoul primului rezultat; Esc golește, apoi închide). Test: scenariul `setari`.
 - P6-TUF-12: `lansator` — căutare și pornire de programe (după nume, titlu, la ce folosesc); butonul „Cauta” de pe
