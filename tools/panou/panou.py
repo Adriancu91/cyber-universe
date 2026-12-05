@@ -24,7 +24,7 @@ kernel checks every level again. Every command goes to `~/.local/share/cyber-pan
 Python 3 standard library only; our own code (no frameworks). Ideas: status pages of hardware test farms
 (cards, data age, red on silence) — see README.md.
 """
-import argparse, collections, hmac, json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import argparse, collections, hmac, json, os, re, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HUB = "Adriancu91/Cyber-hub"
@@ -56,6 +56,11 @@ FORM_LIVE = "cyber-live-1"
 SESSION = "panou"
 DEFAULT_COMMAND_KEY = os.path.expanduser("~/.config/cyber-panou/panou-comenzi.cheie")
 DEFAULT_JOURNAL = os.path.expanduser("~/.local/share/cyber-panou/jurnal-comenzi.txt")
+DEFAULT_OS_LOG = os.path.expanduser("~/.local/share/cyber-panou/jurnal-os.txt")  # P6-TUF-37: the OS log history
+OS_LOG_KEPT = 5000         # lines kept in memory (and in the file, after it is trimmed)
+OS_LOG_FILE_MAX = 2 << 20  # the file is cut back to OS_LOG_KEPT lines when it grows past this
+LOG_VIEW_MAX = 2000        # lines in one /jurnal.json answer
+LOG_LINE = re.compile(r"^\[\s*[\d.\-]+\]\s+(DEBUG|INFO|WARN|ERR)\s+([\w.\-]+):")
 CONFIRM_S = 60      # a yellow command's "Sigur?" token lives this long
 WAIT_TAKE_S = 60    # a queued command the OS has not taken in this long gets "fara raspuns"
 WAIT_ANSWER_S = 150  # a command taken (Kronos on the processor may need ~2 min) without an answer in this long, too
@@ -703,6 +708,108 @@ def kronos_reply(output):
     return output.strip()[-2000:]
 
 
+class OsLog:
+    """P6-TUF-37: the history of the OS system log. Every state carries only its newest lines, so a state's lines
+    overlap the ones already kept: only the lines after the longest overlap are new. Kept in memory and appended to a
+    file (`ora<TAB>line`), so a restart of the panel keeps the history."""
+
+    def __init__(self, path=None, clock=time.time):
+        self.path, self.clock, self.lock = path, clock, threading.Lock()
+        self.lines = collections.deque(maxlen=OS_LOG_KEPT)  # (ora text, line)
+        if path:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    for raw in f:
+                        ora, _, line = raw.rstrip("\n").partition("\t")
+                        if line:
+                            self.lines.append((ora, line))
+            except OSError:
+                pass
+
+    def add(self, new):
+        """Adds the lines of one state; returns how many were new."""
+        if not isinstance(new, list):
+            return 0
+        new = [x for x in new if isinstance(x, str)]
+        with self.lock:
+            kept = [l for _, l in list(self.lines)[-len(new):]] if new else []
+            skip = 0
+            for k in range(min(len(kept), len(new)), 0, -1):
+                if kept[-k:] == new[:k]:
+                    skip = k
+                    break
+            fresh = new[skip:]
+            ora = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.clock()))
+            for l in fresh:
+                self.lines.append((ora, l))
+            if fresh and self.path:
+                self._write(fresh, ora)
+            return len(fresh)
+
+    def _write(self, fresh, ora):
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.writelines(f"{ora}\t{l}\n" for l in fresh)
+            if os.path.getsize(self.path) > OS_LOG_FILE_MAX:
+                tmp = self.path + ".nou"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.writelines(f"{o}\t{l}\n" for o, l in self.lines)
+                os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def entries(self):
+        with self.lock:
+            return list(self.lines)
+
+
+def log_level(line):
+    """The level and module of one OS log line ("INFO", "net"); ("", "") for a line without them."""
+    m = LOG_LINE.match(line)
+    return (m[1], m[2]) if m else ("", "")
+
+
+def command_entries(path):
+    """The button journal (`ora<TAB>id<TAB>nr<TAB>nivel<TAB>text<TAB>what`) as (ora, line) pairs."""
+    out = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for raw in collections.deque(f, maxlen=OS_LOG_KEPT):
+                ora, _, rest = raw.rstrip("\n").partition("\t")
+                out.append((ora, rest.replace("\t", "  ")))
+    except (OSError, TypeError):
+        pass
+    return out
+
+
+def log_view(entries, source, level="toate", module="", search="", n=500):
+    """The lines of one journal after the filters, newest last. `level`: toate / avertismente (warnings and errors) /
+    erori. For the button journal a refusal or a command without an answer counts as an error."""
+    rows, modules = [], set()
+    words = [w for w in search.lower().split() if w]
+    for ora, line in entries:
+        if source == "os":
+            lvl, mod = log_level(line)
+        else:
+            bad = "REFUZAT" in line or "fara raspuns" in line
+            lvl, mod = ("ERR" if bad else "INFO"), ""
+        if mod:
+            modules.add(mod)
+        if level == "erori" and lvl != "ERR":
+            continue
+        if level == "avertismente" and lvl not in ("WARN", "ERR"):
+            continue
+        if module and mod != module:
+            continue
+        if words and not all(w in line.lower() for w in words):
+            continue
+        rows.append({"ora": ora, "rand": redact(line), "nivel": lvl, "modul": mod})
+    total = len(rows)
+    n = max(1, min(n, LOG_VIEW_MAX))
+    return {"sursa": source, "total": total, "randuri": rows[-n:], "module": sorted(modules)}
+
+
 class Panel:
     """The panel's state: one entry per source, each with its fields, time of the data and time last seen changed."""
 
@@ -716,6 +823,7 @@ class Panel:
         self.changed = threading.Condition()  # woken at every state from the OS (the live streams wait on it)
         self.version = 0
         self.commands = None  # P6-TUF-03: a Commands when the command key is there
+        self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
 
     def wake(self):
         with self.changed:
@@ -726,6 +834,8 @@ class Panel:
         """A state sent by the OS (step 3): its age counts from when it arrived (the OS clock may be off)."""
         with self.lock:
             self._put("os", state, time.time())
+        if isinstance(state, dict):
+            self.oslog.add(state.get("jurnal"))
         with self.changed:
             self.version += 1
             self.changed.notify_all()
@@ -969,6 +1079,36 @@ def make_handler(panel, page, receiver=None, os_only=False):
             finally:
                 streams.release()
 
+        def _journal(self, path):
+            """P6-TUF-37: `?sursa=os|comenzi&nivel=toate|avertismente|erori&modul=&cauta=&n=`; `.txt` downloads."""
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            arg = lambda k, d="": (q.get(k) or [d])[0][:200]
+            source = arg("sursa", "os")
+            if source not in ("os", "comenzi") or arg("nivel", "toate") not in ("toate", "avertismente", "erori"):
+                return self._send(400, b"filtru gresit\n", "text/plain; charset=utf-8")
+            try:
+                n = int(arg("n", "500"))
+            except ValueError:
+                n = 500
+            if source == "os":
+                entries = panel.oslog.entries()
+            else:
+                entries = command_entries(panel.commands.journal if panel.commands else None)
+            v = log_view(entries, source, arg("nivel", "toate"), arg("modul"), arg("cauta"),
+                         n if path.endswith(".json") else LOG_VIEW_MAX * 10)
+            if path.endswith(".json"):
+                return self._json(200, v)
+            body = "".join(f"{r['ora']}  {r['rand']}\n" for r in v["randuri"]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            name = f"jurnal-{source}-{time.strftime('%Y%m%d-%H%M')}.txt"
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
             path = self.path.split("?")[0]
             if os_only:
@@ -983,6 +1123,8 @@ def make_handler(panel, page, receiver=None, os_only=False):
                         self._send(200, f.read(), "application/json")
                 except OSError:
                     self._send(404, b"fara catalog\n", "text/plain; charset=utf-8")
+            elif path in ("/jurnal.json", "/jurnal.txt"):
+                self._journal(path)
             elif path == "/stare.json":
                 self._send(200, json.dumps(panel.snapshot(), ensure_ascii=False).encode(), "application/json")
             else:
@@ -1019,6 +1161,7 @@ def main(argv=None):
     ap.add_argument("--cheie", default=DEFAULT_KEY, help="cheia panoului (aceiasi octeti ca /usb/hub/panou.cheie)")
     ap.add_argument("--cheie-comenzi", default=DEFAULT_COMMAND_KEY, help="P6-TUF-03: cheia comenzilor (aceiasi octeti ca /usb/hub/panou-comenzi.cheie)")
     ap.add_argument("--jurnal-comenzi", default=DEFAULT_JOURNAL, help="P6-TUF-03: jurnalul butoanelor")
+    ap.add_argument("--jurnal-os", default=DEFAULT_OS_LOG, help="P6-TUF-37: istoricul jurnalului OS-ului")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -1035,6 +1178,7 @@ def main(argv=None):
 
     token = None if a.dosar else gh_token()  # None: asked again at every poll (Hub.get)
     panel = Panel(Hub(a.dosar, token))
+    panel.oslog = OsLog(a.jurnal_os)
     panel.poll()
     if a.o_data:
         print(json.dumps(panel.snapshot(), ensure_ascii=False, indent=1))
