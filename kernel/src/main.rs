@@ -432,6 +432,8 @@ fn run_tests() -> ! {
     test_compare(); // P6-TUF-63
     #[cfg(feature = "test-planificate")]
     test_scheduled(); // P6-TUF-64
+    #[cfg(feature = "test-git")]
+    test_git(); // P6-TUF-62
     #[cfg(feature = "test-kronos-rezumat")]
     test_summary(); // P6-TUF-65
     #[cfg(feature = "test-stres")]
@@ -4473,6 +4475,42 @@ fn test_compare() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test diferente: fereastra nu s-a inchis");
     serial_println!("test: diferente OK");
+}
+
+/// P6-TUF-62 (coada #60) steps 1–3, scenario `git`: the local Git client on a repository made by the real `git` on
+/// TUF (`tools/fa-git-proba.sh`: packed with deltas, one loose commit, a changed work tree). log / ramuri / show /
+/// status / diff give what `git` gives; `adauga .` + `commit` write objects, index and branch that `git fsck` and
+/// `git status` on TUF accept (`tools/after-git.sh`); a new repository from `init` too.
+#[cfg(feature = "test-git")]
+fn test_git() {
+    const D: &str = "/disk/git/depozit";
+    // The fixture keeps `.git` as `dotgit` (a .git folder cannot live inside our own repository).
+    fs::rename("/disk/git/depozit/dotgit", "/disk/git/depozit/.git").expect("test git: dotgit -> .git");
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/git", args).expect("test: /bin/git");
+        proc::wait(pid)
+    };
+    assert!(run(&["git", "-C", D, "log", "--scurt"]) == 0, "test git: log");
+    assert!(run(&["git", "-C", D, "log", "--scurt", "os/proba"]) == 0, "test git: log os/proba");
+    assert!(run(&["git", "-C", D, "ramuri"]) == 0, "test git: ramuri");
+    assert!(run(&["git", "-C", D, "show", "2528407"]) == 0, "test git: show");
+    assert!(run(&["git", "-C", D, "status", "--scurt"]) == 0, "test git: status");
+    assert!(run(&["git", "-C", D, "diff"]) == 0, "test git: diff");
+    serial_println!("test: git: citire OK");
+    assert!(run(&["git", "-C", D, "adauga", "jurnal.log"]) == 2, "test git: a pus un fisier ignorat");
+    assert!(run(&["git", "-C", D, "adauga", "."]) == 0, "test git: adauga");
+    assert!(run(&["git", "-C", D, "commit", "-m", "Facut in OS"]) == 0, "test git: commit");
+    assert!(run(&["git", "-C", D, "commit", "-m", "Iar"]) == 1, "test git: commit fara nimic nou");
+    assert!(run(&["git", "-C", D, "status"]) == 0, "test git: status dupa commit");
+    assert!(run(&["git", "-C", D, "log", "-n", "2"]) == 0, "test git: log dupa commit");
+    assert!(run(&["git", "-C", "/disk/git/nimic", "status"]) == 2, "test git: dosar fara depozit");
+    assert!(run(&["git", "init", "/disk/git/nou"]) == 0, "test git: init");
+    fs::create("/disk/git/nou/salut.txt", fs::Kind::File).expect("test git: salut.txt");
+    fs::write("/disk/git/nou/salut.txt", 0, b"salut din OS\n").expect("test git: salut.txt");
+    assert!(run(&["git", "-C", "/disk/git/nou", "adauga", "salut.txt"]) == 0, "test git: adauga in depozitul nou");
+    assert!(run(&["git", "-C", "/disk/git/nou", "commit", "-m", "Primul din OS"]) == 0, "test git: primul commit");
+    assert!(run(&["git", "-C", "/disk/git/nou", "status", "--scurt"]) == 0, "test git: status depozit nou");
+    serial_println!("test: git OK");
 }
 
 /// P6-TUF-61 (coada #59), scenario `inregistrare` (QEMU `hda-micro` with the `none` audio backend: the microphone gives

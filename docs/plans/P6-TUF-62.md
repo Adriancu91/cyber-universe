@@ -50,6 +50,25 @@ Sursa: documentația publică a formatelor Git (gitformat-pack, gitformat-index,
 4. **Autorul commit-urilor:** „Adrian <adriancu91@users.noreply.github.com>” scris în setări de Adrian, sau alt nume?
 5. **Ordinea:** pașii 1–3 (local, fără rețea) acum, pașii 4–5 după răspunsul la 1–2. De acord?
 
+## Răspunsurile centrului (5 dec, 18:57)
+1. Push doar pe ramuri `os/*` (și `wip/*` dacă le adaugă Adrian), din depozitele lui Adrian, listă albă în
+   `/usb/config/git.conf`; niciodată `main`, niciodată force.
+2. Token separat, fin, doar pentru Git (drepturi minime), în seif — nu `github.token`.
+3. Depozitele în `/usb/proiecte/<nume>/`.
+4. Autorul: „Adrian <adriancu91@users.noreply.github.com>” în setări (cheia `git_autor`, scrisă de Adrian).
+5. Ordinea: pașii 1–3 acum, 4–5 după.
+
+## Stare
+- **Pașii 1–3 făcuți** (ramura `wip/tuf-git-local`): `user/src/{git.rs,sha1.rs}`, `user/src/bin/git.rs`,
+  `png::{inflate_counted,zlib_counted,adler32}`, pagina `ajutor/git.txt`. Fără `-C`, `git` ia singurul depozit din
+  `/usb/proiecte/`. Testat: scenariul `git` (30 de verificări + `tools/after-git.sh`), `tools/git-nativ.sh` (nativ față de
+  `git` 2.x de pe TUF: 1 depozit cu delte OFS și REF + 40 aleatoare).
+- `git diff` dă aceleași bucăți ca `git diff` când alinierea e unică; altfel o aliniere la fel de scurtă (Myers),
+  verificată cu `git apply -R` (27 din 40 identice octet cu octet în testul aleator).
+- Fără detectarea redenumirilor în `status` (apar ca D + ??), fără biți de execuție (FAT nu îi are; modul din index se
+  păstrează).
+- Pașii 4–6 (rețea, push 🟡, fereastra) urmează, cu tokenul separat din seif.
+
 ## Riscuri
 - SHA-1 e slab ca securitate; aici e doar numele obiectelor (ca la Git). Integritatea vine din HTTPS verificat.
 - Un index scris greșit ar încurca Git-ul de pe Windows: de aceea testul 3 trece prin `git fsck` și `git status` pe TUF.

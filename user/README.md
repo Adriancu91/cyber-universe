@@ -327,3 +327,8 @@
   (`integrare/cyber-universe/os-comenzi.md`, lista albă în `kernel/src/shell/hubcmd.rs`). Test: `ghpush`.
 - F8 (P6-61): `gh-trimite --ramura os/<nume> …` (commit pe o ramură `os/…`, făcută din `main` cu API-ul „git refs” dacă
   lipsește; `main` refuzat) și `gh-ia --lista <depozit> [dosar] [--ramura r]`. Test: `ghpush` (serverul de imitație are ramuri).
+- `git` (P6-TUF-62, coada #60 a laboratorului, pașii 1–3, doar local): `status`, `diff`, `adauga`, `commit`, `log`, `show`,
+  `ramuri`, `init` pe depozite Git obișnuite (`.git`), cu `-C <dosar>` sau singurul depozit din `/usb/proiecte/`.
+  Codul e în `src/git.rs` (obiecte libere și din pachete cu delte OFS / REF, `packed-refs`, indexul v2 / v3,
+  `.gitignore`), `src/sha1.rs` și `png::zlib_counted`; autorul din setări (`git_autor`). Teste: scenariul `git`
+  (+ `tools/after-git.sh`: `git fsck --strict` și `git status` pe TUF) și `tools/git-nativ.sh` (nativ, față de `git`).
