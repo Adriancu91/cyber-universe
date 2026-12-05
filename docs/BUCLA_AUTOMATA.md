@@ -113,3 +113,17 @@ Comenzile manuale `gpu lant` / `run kronos --gpu` cer în continuare DA la tasta
   oprit, a repornit de mai multe ori): testul nu mai pornește, se pune la loc versiunea veche din `boot/vechi/` și rândul devine
   `ESUAT · CICLU ESUAT: timp depasit (<min> min de la inceput, maxim <N> min)`. Un ceas dat înapoi nu oprește ciclul.
 - **2 eșecuri la rând** → `coada: OPRITA` (o dată); o pornește din nou doar Adrian, prin centru.
+
+## Paznicul (ceasul de pază al plăcii de bază) — P6-351 pasul 6
+
+- **Fără cheie** (`/usb/hub/permite-paznic` lipsește de pe stick): ca până acum, OS-ul doar citește ceasul de pază (`hw`, `paznic`, raportul ciclului).
+- **Cu cheia** (o pune Adrian, la pasul 6 din P6-349): ciclul de test și sesiunea vie armează ceasul (~5 min).
+  Ciclul îl hrănește doar cât testul de pe placă mai scrie rânduri (pe serial sau în jurnal); 30 de minute fără niciun rând
+  = nu mai e hrănit → placa de bază repornește calculatorul. La sfârșitul ciclului (raportul) ceasul se oprește.
+- După o repornire făcută de paznic: versiunea veche din `boot/vechi/`, iar în raport și în starea cozii
+  `CICLU ESUAT: paznicul a repornit calculatorul: testul nu a mai scris nimic`.
+- **`paznic proba`** (doar cu cheia, doar fără ciclu, de mâna lui Adrian): armează cu termenul cel mai scurt și NU hrănește.
+  Dacă paznicul merge, calculatorul repornește în ~5 s (la pornirea următoare `hw` spune „ultima repornire a venit de la ceasul de paza”).
+  Dacă nu repornește, spune de ce: `NO_REBOOT` pus de firmware (al doilea termen a trecut fără repornire) sau ceasul nu numără.
+- Pe cipurile Intel seria 100 și mai noi (workstation-ul are seria 500, SMBus `8086:43a3`) bitul `NO_REBOOT` stă într-un registru
+  privat pe care OS-ul **nu îl scrie** (fișele publice nu-l descriu destul de exact); de aceea proba de mai sus.

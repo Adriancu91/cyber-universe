@@ -230,6 +230,19 @@ fn dispatch(line: &str) -> bool {
             ["uhl"] => analiza::run(false),
             _ => out!("folosire: hw sau hw lista [--detalii] sau hw uhl (= analiza)\n"),
         },
+        // P6-351 step 6: the chipset's watchdog (state; the probe only with Adrian's key, never during a test).
+        "paznic" => match args {
+            [] => out!(
+                "{}\narmarea: {}\n",
+                crate::hw::tco::line(),
+                if crate::hw::tco::armed_allowed() { "permisa (cheia e pe stick sau build de test)" } else { "doar citire (fara cheia /usb/hub/permite-paznic)" }
+            ),
+            ["proba"] => match crate::hw::tco::probe() {
+                Ok(p) => out!("{}\n", crate::hw::tco::probe_line(&p)),
+                Err(e) => out!("paznic proba: nu pornesc ({})\n", e),
+            },
+            _ => out!("folosire: paznic | paznic proba   (proba reporneste calculatorul daca paznicul merge)\n"),
+        },
         "raport" => raport::manual(),
         "analiza" => match args {
             [] => analiza::run(false), // C-117 (P6-86, P6-87)

@@ -2999,7 +2999,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     }
     // P6-104 (C-152 point 4): the processor's temperature; at or above TjMax - 10 the test does not start.
     text.push_str(&format!("{}\n", crate::hw::temp::line()));
-    // P6-103 (C-152 point 3): the chipset's watchdog; this Release only reads it on a real computer.
+    // P6-103 (C-152 point 3) / P6-351 step 6: the chipset's watchdog; armed on a real computer only with Adrian's key.
     text.push_str(&format!("{}\n", crate::hw::tco::for_cycle()));
     if let Some(why) = crate::hw::temp::too_hot() {
         let why = format!("CICLU OPRIT: {}; testul pe placa nu porneste", why);
@@ -4291,6 +4291,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
 
 /// After the restart: the report of a cycle in progress, the old version back when the cycle itself failed.
 fn report(s: &State, body: &str, ms: Option<u64>) {
+    crate::hw::tco::end_cycle(); // P6-351 step 6: the watchdog guards the cycle only
     let (reports, _) = raport::hub_paths();
     if fs::kind(reports).is_err() {
         let _ = fs::create(reports, Kind::Dir);
@@ -4361,7 +4362,9 @@ pub fn resume() {
                 Ok(()) => String::from("versiunea veche pusa la loc din boot/vechi/; repornesc in ea"),
                 Err(e) => format!("revenirea la versiunea veche NU a mers ({}); raman pe versiunea de acum", e),
             };
-            report(&s, &format!("\nCICLU ESUAT: calculatorul a repornit in timpul testului pe placa ({}); {}\n", s.tag, back), None);
+            // P6-351 step 6: a restart by the watchdog (the test hung) is named as such in the queue's state.
+            let why = if crate::hw::tco::last_reset_by_watchdog() { "paznicul a repornit calculatorul: testul nu a mai scris nimic" } else { "calculatorul a repornit in timpul testului pe placa" };
+            report(&s, &format!("\nCICLU ESUAT: {} ({}); {}\n", why, s.tag, back), None);
             if back.starts_with("versiunea veche") {
                 crate::sched::sleep_ms(1000);
                 crate::power::reboot(None);

@@ -69,6 +69,14 @@ pub fn error_count() -> usize {
     ERRORS.load(core::sync::atomic::Ordering::Relaxed)
 }
 
+/// P6-351 step 6: the uptime of the last logged line (serial or ring); the watchdog of a cycle is fed only while the
+/// test still writes lines (`hw::tco`).
+static LAST_LINE_MS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+pub fn last_line_ms() -> u64 {
+    LAST_LINE_MS.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 #[doc(hidden)]
 pub fn _log(level: Level, args: fmt::Arguments) {
     if level < MIN_LEVEL {
@@ -77,6 +85,7 @@ pub fn _log(level: Level, args: fmt::Arguments) {
     let mut line = LineBuf { buf: [0; 256], len: 0 };
     match crate::time::uptime_ms() {
         Some(ms) => {
+            LAST_LINE_MS.store(ms, core::sync::atomic::Ordering::Relaxed);
             let _ = write!(line, "[{:>4}.{:03}] ", ms / 1000, ms % 1000);
         }
         None => {
@@ -107,6 +116,7 @@ pub fn ring_only(args: fmt::Arguments) {
     let mut line = LineBuf { buf: [0; 256], len: 0 };
     match crate::time::uptime_ms() {
         Some(ms) => {
+            LAST_LINE_MS.store(ms, core::sync::atomic::Ordering::Relaxed);
             let _ = write!(line, "[{:>4}.{:03}] ", ms / 1000, ms % 1000);
         }
         None => {
