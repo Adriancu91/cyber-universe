@@ -171,6 +171,7 @@ pub fn error_text(e: i64) -> &'static str {
         -25 => "seiful e stricat sau nu e un seif",
         -26 => "parola nu deschide seiful",
         -27 => "seiful e inchis",
+        -28 => "fisierul de setari e prea mare pentru acest program",
         _ => "eroare",
     }
 }
