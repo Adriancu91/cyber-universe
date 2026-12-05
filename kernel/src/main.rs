@@ -198,6 +198,7 @@ extern "C" fn kernel_main() -> ! {
         if servicii::enabled("copii") {
             shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
         }
+        hw::istoric::start(60_000); // P6-TUF-46: temperature and memory, one sample a minute, the last 24 h
         let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
         if !off.is_empty() {
             info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
@@ -351,6 +352,8 @@ fn run_tests() -> ! {
     test_kronos_window(); // P6-TUF-44
     #[cfg(feature = "test-editor-fisiere")]
     test_editor_files(); // P6-TUF-45
+    #[cfg(feature = "test-istoric")]
+    test_history(); // P6-TUF-46
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -502,6 +505,9 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-cauta")]
     test_search();
+
+    #[cfg(feature = "test-monitor")]
+    test_monitor_graphs();
 
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
@@ -1504,6 +1510,50 @@ fn test_files_usb() {
     key(Key::Char('q'));
     assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
     info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, stergere cu confirmare)");
+}
+
+/// P6-TUF-09: the monitor's graphs fill with one sample a second; a program is stopped with the "Opreste" button.
+#[cfg(feature = "test-monitor")]
+fn test_monitor_graphs() {
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test monitor: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let top_is = |id: u64| ui::top_window().is_some_and(|(o, _)| o == id);
+    let demo = proc::spawn_path("/bin/demo", &["demo"]).expect("test: demo");
+    wait_for("demo nu porneste", &|| top_is(demo));
+    let monitor = proc::spawn_path("/bin/monitor", &["monitor"]).expect("test: monitor");
+    wait_for("monitorul nu porneste", &|| top_is(monitor));
+    // Some work for the processor graph: a thread that counts for two seconds.
+    let busy = sched::spawn(|| {
+        let end = arch::x86_64::apic::ticks() + 2 * arch::x86_64::apic::HZ;
+        let mut n = 0u64;
+        while arch::x86_64::apic::ticks() < end {
+            n = core::hint::black_box(n.wrapping_add(1));
+        }
+    });
+    sched::sleep_ms(6000);
+    let _ = busy;
+    let (_, (mx, my)) = ui::top_window().unwrap();
+    click(mx + 40, my + 60 + 10); // row 0 = demo
+    serial_println!("MONITOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now (graphs, demo selected, the Opreste button)
+    click(mx + 330 + 40, my + 284 + 11); // "Opreste", under the graphs
+    assert!(proc::wait(demo) == syscall::EXIT_KILLED, "demo nu a fost oprit cu butonul");
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('q'));
+    assert!(proc::wait(monitor) == 0, "monitorul nu a iesit cu 0");
+    info!("test: monitorul cu grafice OK (masuratori la o secunda, oprire cu butonul)");
 }
 
 /// P6-TUF-05: the log viewer `/bin/jurnale` with simulated keys: the system log (a search finds one warning
@@ -3708,6 +3758,71 @@ fn test_help() {
 /// version from before in `/disk/.cos/editor/<ora>/...` (once per open file); Ctrl+O lists the folder (Tab = stick /
 /// disc, the typed start of a name picks the row, Enter goes into a folder or opens); Save as onto another file asks a
 /// second Enter and that file's old version goes to the trash too.
+/// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older
+/// than 24 h (and from the future) are dropped at start; the recorder writes `/etc/istoric-sistem.txt` and, every 10
+/// samples, the disk's copy; the monitor's "Ultimele 24 h" view draws it (screenshot), `i` goes back to 60 s.
+#[cfg(feature = "test-istoric")]
+fn test_history() {
+    use alloc::{string::String, vec::Vec};
+    use hw::istoric::{self, Sample};
+    let s = |minute: u64, temp: Option<u32>, mem: u32, cpu: u8| Sample { minute, boot: false, temp, mem_mib: mem, total_mib: 1024, cpu };
+    let a = [s(100, Some(55), 300, 12), s(101, None, 310, 0), Sample { minute: 7, boot: true, temp: Some(40), mem_mib: 1, total_mib: 2, cpu: 100 }];
+    let t = istoric::text(&a);
+    assert!(istoric::parse(&t) == a, "test istoric: textul dus-intors: {:?}", t);
+    assert!(istoric::parse("# x\n1 2 3\nzz - 1 2 3\n5 - 1 2 300\n5 x 1 2 3\n").len() == 1, "test istoric: randuri stricate");
+    let now = 30_000_000u64;
+    let kept = istoric::recent(Vec::from([s(now - 1440, None, 1, 1), s(now - 1439, None, 2, 2), s(now + 60, None, 3, 3), s(now - 5, None, 4, 4), s(now - 5, None, 5, 5)]), now);
+    assert!(kept.iter().map(|x| x.mem_mib).collect::<Vec<_>>() == [2, 4], "test istoric: ultimele 24 h: {:?}", kept);
+    serial_println!("test: istoric: formatul si pastrarea ultimelor 24 h OK");
+    // A saved day: 25 h ago (dropped) and the last 3 hours, one sample every 2 minutes, with temperatures.
+    let t = drivers::rtc::now().expect("test istoric: fara ceas");
+    let now = shell::copii::days_from_civil(t.year as i64, t.month as i64, t.day as i64) as u64 * 1440 + t.hour as u64 * 60 + t.minute as u64;
+    let mut saved: Vec<Sample> = Vec::from([s(now - 25 * 60, Some(99), 999, 99)]);
+    for i in 0..90u64 {
+        let m = now - 180 + i * 2;
+        let wave = (i % 30) as u32;
+        saved.push(s(m, Some(45 + if wave < 15 { wave * 2 } else { (30 - wave) * 2 }), 280 + (i as u32 * 3) % 200, (i * 7 % 100) as u8));
+    }
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let body = istoric::text(&saved);
+    let _ = fs::remove(istoric::SAVED);
+    fs::create(istoric::SAVED, fs::Kind::File).expect("test istoric: fisierul salvat");
+    assert!(fs::write(istoric::SAVED, 0, body.as_bytes()) == Ok(body.len()));
+    istoric::start(150);
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    let live = || String::from_utf8(fs::read_all(istoric::LIVE).unwrap_or_default()).unwrap_or_default();
+    while istoric::parse(&live()).len() < 91 {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test istoric: {} nu se scrie: {:?}", istoric::LIVE, live().len());
+        sched::sleep_ms(50);
+    }
+    let got = istoric::parse(&live());
+    assert!((91..=92).contains(&got.len()) && got.iter().all(|x| x.mem_mib != 999), "test istoric: {} masuratori", got.len());
+    let last = got.last().unwrap();
+    assert!(last.minute >= now && last.temp.is_none() && last.mem_mib > 0 && last.total_mib >= last.mem_mib, "test istoric: masuratoarea noua {:?}", last);
+    serial_println!("test: istoric: 90 masuratori salvate luate inapoi, cea de 25 h aruncata, cea noua ({} MiB) adaugata OK", last.mem_mib);
+    sched::sleep_ms(2500); // 10+ samples: the disk's copy is written again
+    let disk = istoric::parse(&String::from_utf8(fs::read_all(istoric::SAVED).unwrap_or_default()).unwrap_or_default());
+    assert!((91..=92).contains(&disk.len()) && disk.iter().all(|x| x.mem_mib != 999), "test istoric: copia de pe disc: {}", disk.len());
+    serial_println!("test: istoric: copia de pe disc rescrisa OK");
+    // The monitor: `i` = the 24 h view.
+    let monitor = proc::spawn_path("/bin/monitor", &["monitor"]).expect("test: monitor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == monitor) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test istoric: monitorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('i'));
+    sched::sleep_ms(800);
+    serial_println!("ISTORIC: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('i'));
+    sched::sleep_ms(300);
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('q'));
+    assert!(proc::wait(monitor) == 0, "test istoric: monitorul nu iese cu 0");
+    serial_println!("test: istoric OK");
+}
+
 #[cfg(feature = "test-editor-fisiere")]
 fn test_editor_files() {
     use alloc::{string::String, vec::Vec};

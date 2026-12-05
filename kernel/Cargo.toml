@@ -98,6 +98,7 @@ test-servicii = ["qemu-test"]
 test-copii = ["qemu-test"] # P6-TUF-41: backups on the FAT32 test disk
 test-kronos-fereastra = ["qemu-test"] # P6-TUF-44: the Kronos chat window (tiny model)
 test-editor-fisiere = ["qemu-test"] # P6-TUF-45: the editor's file list and trash
+test-istoric = ["qemu-test"] # P6-TUF-46: the 24 h history of temperature and memory
 # P6-TUF-42 (coada #40): stress for the new tools (odd names, a big file, a big settings file, a full disk).
 test-stres = ["qemu-test"]
 test-seif = ["qemu-test"]
@@ -148,6 +149,7 @@ test-discuri = ["qemu-test"]
 test-confidentialitate = ["qemu-test"]
 test-putere = ["qemu-test"]
 test-cauta = ["qemu-test"]
+test-monitor = ["qemu-test"]
 # P4-10: text editor (keys typed by QEMU), settings, opening a text file from the file manager.
 test-editor = ["qemu-test"]
 # P4-11: the Modules app driven with the real (emulated) mouse: install, start, stop, remove.
