@@ -78,27 +78,29 @@ pub struct Window {
     pub owner: u64,
     /// The desktop: covers the screen, no frame, always below the other windows.
     pub background: bool,
+    /// P6-TUF-57: covers the whole screen without frame or title bar, stacked like any window (a slideshow).
+    pub full: bool,
 }
 
 impl Window {
     /// Frame, title bar and contents together, on the screen.
     pub fn outer(&self) -> Rect {
-        if self.background {
+        if self.background || self.full {
             return Rect::new(self.x, self.y, self.client.width, self.client.height);
         }
         Rect::new(self.x, self.y, self.client.width + 2 * BORDER, self.client.height + TITLE_H + BORDER)
     }
 
     pub fn client_origin(&self) -> (usize, usize) {
-        if self.background { (self.x, self.y) } else { (self.x + BORDER, self.y + TITLE_H) }
+        if self.background || self.full { (self.x, self.y) } else { (self.x + BORDER, self.y + TITLE_H) }
     }
 
     fn title_bar(&self) -> Rect {
-        Rect::new(self.x, self.y, if self.background { 0 } else { self.outer().w }, TITLE_H)
+        Rect::new(self.x, self.y, if self.background || self.full { 0 } else { self.outer().w }, TITLE_H)
     }
 
     fn close_button(&self) -> Rect {
-        if self.background {
+        if self.background || self.full {
             return Rect::new(0, 0, 0, 0);
         }
         let o = self.outer();
@@ -208,9 +210,21 @@ impl Server {
         if let Some(top) = self.windows.last() {
             self.add_damage(top.title_bar()); // loses the focus color
         }
-        let win = Window { id, x, y, title: String::from(title), client: Canvas::new(w, h, CLIENT_BG), events: VecDeque::new(), owner, background: false };
+        let win = Window { id, x, y, title: String::from(title), client: Canvas::new(w, h, CLIENT_BG), events: VecDeque::new(), owner, background: false, full: false };
         self.add_damage(win.outer());
         self.windows.push(win);
+        id
+    }
+
+    /// P6-TUF-57: a window over the whole screen, without frame, on top of the others (it gets the focus).
+    pub fn create_full(&mut self, owner: u64, title: &str) -> WindowId {
+        let (w, h) = (self.screen.width, self.screen.height);
+        let id = self.create_for(owner, title, 0, 0, w, h);
+        if let Some(win) = self.window_mut(id) {
+            win.full = true;
+            win.client = Canvas::new(w, h, 0);
+        }
+        self.add_damage(Rect::new(0, 0, w, h));
         id
     }
 
@@ -223,7 +237,7 @@ impl Server {
         let id = self.next_id;
         self.next_id += 1;
         let (w, h) = (self.screen.width, self.screen.height);
-        let win = Window { id, x: 0, y: 0, title: String::new(), client: Canvas::new(w, h, DESKTOP), events: VecDeque::new(), owner, background: true };
+        let win = Window { id, x: 0, y: 0, title: String::new(), client: Canvas::new(w, h, DESKTOP), events: VecDeque::new(), owner, background: true, full: false };
         self.add_damage(win.outer());
         self.windows.insert(0, win);
         Some(id)
@@ -515,7 +529,7 @@ fn draw_windows<'a>(s: &mut Canvas, windows: impl ExactSizeIterator<Item = &'a W
         if o.intersect(area).is_none() {
             continue;
         }
-        if w.background {
+        if w.background || w.full {
             s.copy(o.x, o.y, o.w, o.h, w.client.pixels());
             continue;
         }

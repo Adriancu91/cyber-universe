@@ -33,6 +33,13 @@ pub fn window_create(size: u64, title: u64, title_len: u64) -> i64 {
     // SAFETY: the range was checked to be mapped user memory of this program.
     let bytes = unsafe { core::slice::from_raw_parts(title as *const u8, title_len as usize) };
     let Ok(title) = core::str::from_utf8(bytes) else { return E_INVALID };
+    // P6-TUF-57: bit 62 = over the whole screen, without frame (the size is the screen's).
+    if size & 1 << 62 != 0 {
+        return match ui::create_full(sched::current_id(), title) {
+            Ok(id) => id as i64,
+            Err(e) => ui_error(e),
+        };
+    }
     let (w, h) = ((size & 0xFFFF_FFFF) as usize, (size >> 32) as usize);
     match ui::create_window(sched::current_id(), title, w, h) {
         Ok(id) => id as i64,

@@ -418,6 +418,8 @@ fn run_tests() -> ! {
     test_network_settings(); // P6-TUF-55
     #[cfg(feature = "test-blocare")]
     test_lock_screen(); // P6-TUF-56
+    #[cfg(feature = "test-prezentare")]
+    test_slideshow(); // P6-TUF-57
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4224,6 +4226,41 @@ fn test_navigator() {
     proc::kill(bad);
     proc::wait(bad);
     serial_println!("test: navigator OK");
+}
+
+/// P6-TUF-57 (coada #55), scenario `prezentare`: the slideshow over the whole screen (no frame, at 0,0) on the four test
+/// pictures: by itself after 2 s, Space pauses and goes on, the arrows / Home / End move, + makes it longer, Esc ends.
+#[cfg(feature = "test-prezentare")]
+fn test_slideshow() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test prezentare: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/prezentare", &["prezentare", "/disk/poze", "--secunde", "2"]).expect("test: /bin/prezentare");
+    wait_for("ecranul nu apare", 10, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    assert!(ui::window_of(app) == Some((0, 0)), "test prezentare: nu e pe tot ecranul: {:?}", ui::window_of(app));
+    serial_println!("test: prezentare: pe tot ecranul, fara rama");
+    sched::sleep_ms(2600); // the second picture by itself
+    serial_println!("PREZENTARE: captura");
+    sched::sleep_ms(800);
+    key(Key::Char(' '), 3000); // paused: nothing moves
+    key(Key::Char(' '), 300);
+    key(Key::Right, 500);
+    key(Key::Home, 500);
+    key(Key::End, 500);
+    key(Key::Left, 500);
+    key(Key::Char('+'), 300);
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
+    serial_println!("test: prezentare OK");
 }
 
 /// P6-TUF-56 (coada #54), scenario `blocare`: without a vault the screen does not lock; with one, `blocare` locks it

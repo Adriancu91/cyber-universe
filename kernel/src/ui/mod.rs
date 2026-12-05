@@ -59,6 +59,15 @@ fn started(guard: &mut Option<Server>) -> Result<&mut Server, UiError> {
     Ok(guard.as_mut().unwrap())
 }
 
+/// P6-TUF-57: opens a window over the whole screen (no frame) for the program on thread `owner`.
+pub fn create_full(owner: u64, title: &str) -> Result<WindowId, UiError> {
+    let mut guard = SERVER.lock();
+    let s = started(&mut guard)?;
+    let id = s.create_full(owner, title);
+    s.present();
+    Ok(id)
+}
+
 /// Opens the desktop window (the whole screen, below all others) for the program on thread `owner`.
 pub fn create_desktop(owner: u64) -> Result<WindowId, UiError> {
     let mut guard = SERVER.lock();

@@ -29,7 +29,7 @@ fn sizes(big: bool) -> (usize, usize, usize) {
 }
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 47] = [
+const CATALOG: [(&str, &str, &str); 48] = [
     ("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e"),
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
@@ -39,6 +39,7 @@ const CATALOG: [(&str, &str, &str); 47] = [
     ("ceas", "Ceas si calendar", "ora data calendar alarma trezire sarbatori luna ziua ceasul"),
     ("tabele", "Tabele (CSV)", "tabel tabele csv excel foaie de calcul coloane randuri sortare filtru date"),
     ("documente", "Documente", "document scrisoare raport word titlu lista aldin redactare text formatat office"),
+    ("prezentare", "Prezentare de imagini", "prezentare slideshow poze fotografii ecran intreg diapozitive album"),
     ("pdf", "Cititor PDF", "pdf document carte citire pagini text acrobat"),
     ("player", "Player de sunet", "muzica sunet audio cantec wav flac ogg vorbis asculta player difuzor"),
     ("video", "Player de filme", "film video avi mjpeg clip vizioneaza camera"),
