@@ -3,6 +3,8 @@
 //! `cyber_user::about`; no serial numbers or network addresses, so a screenshot can be shared).
 //! Buttons / keys: "Salveaza" (s) writes the same text to `raport/despre-sistem.txt` on the stick (or on the disk
 //! when there is no stick), so `trimite` can send it; "Reia" (f) reads again; q = quit.
+//! P6-TUF-08: "Versiunea anterioara" (v, twice) runs `porneste vechi` in a shell of its own (a terminal): the running
+//! version and the one kept in `boot/vechi/` swap places; the shell refuses it while the board may be busy.
 #![no_std]
 #![no_main]
 
@@ -34,13 +36,15 @@ const BUTTON: u32 = 0x00_20_70_C0;
 const TITLE: u32 = 0x00_20_50_90;
 const WHITE: u32 = 0x00_FF_FF_FF;
 
-const BUTTONS: [(&str, char); 2] = [("Salveaza", 's'), ("Reia", 'f')];
+const BUTTONS: [(&str, char); 3] = [("Salveaza", 's'), ("Reia", 'f'), ("Versiunea anterioara", 'v')];
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
 struct About {
     text: String,
     status: String,
+    /// `v` waits for a second press.
+    confirm_swap: bool,
 }
 
 impl About {
@@ -85,8 +89,47 @@ impl About {
         self.status = format!("nu pot salva: {}", error_text(last));
     }
 
+    /// Runs `porneste vechi` in a terminal shell and keeps its answer line.
+    fn swap(&mut self) {
+        let id = cyber_user::term::open();
+        if id < 0 {
+            self.status = format!("nu pot deschide un shell: {}", error_text(id));
+            return;
+        }
+        cyber_user::term::write(id, "porneste vechi\nexit\n");
+        let mut out = String::new();
+        let mut buf = [0u8; 2048];
+        for _ in 0..2400 {
+            // up to 2 minutes: the kernel and initrd (tens of MiB) are written and read back on the stick
+            let n = cyber_user::term::read(id, &mut buf);
+            if n < 0 {
+                break; // the shell ended
+            }
+            if n == 0 {
+                cyber_user::sleep_ms(50);
+                continue;
+            }
+            out.push_str(&String::from_utf8_lossy(&buf[..n as usize]));
+        }
+        let answer = out.lines().find(|l| l.starts_with("porneste vechi:")).unwrap_or("porneste vechi: fara raspuns de la shell");
+        println!("despre: {}", answer);
+        self.status = answer.to_string();
+        self.load();
+    }
+
     fn key(&mut self, k: char) -> bool {
+        if k != 'v' {
+            self.confirm_swap = false;
+        }
         match k {
+            'v' if !self.confirm_swap => {
+                self.confirm_swap = true;
+                self.status = "schimb versiunea de acum cu cea de rezerva (boot/vechi/)? apasa v inca o data".to_string();
+            }
+            'v' => {
+                self.confirm_swap = false;
+                self.swap();
+            }
             'q' | '\u{1b}' => return false,
             's' => self.save(),
             'f' => {
@@ -159,7 +202,11 @@ fn main() -> i64 {
     };
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
-    let mut a = About { text: String::new(), status: "s = salveaza in raport/, f = citeste din nou, q = iesire".to_string() };
+    let mut a = About {
+        text: String::new(),
+        status: "s = salveaza in raport/, f = citeste din nou, v = versiunea anterioara, q = iesire".to_string(),
+        confirm_swap: false,
+    };
     a.load();
     a.draw(&mut c, &win);
     while let Some(e) = win.wait_event() {

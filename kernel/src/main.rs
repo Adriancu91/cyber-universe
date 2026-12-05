@@ -399,6 +399,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-repornire")]
     test_restart_needed();
 
+    #[cfg(feature = "test-revenire-aleasa")]
+    test_swap_with_old();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1511,6 +1514,69 @@ fn test_restart_needed() {
     proc::kill(desktop);
     proc::wait(desktop);
     info!("test: repornire necesara OK (versiunea de la pornire, anuntul pe desktop si in Despre sistem)");
+}
+
+/// P6-TUF-08 (centre 09:35, variant A): "Versiunea anterioara" in Despre sistem runs `porneste vechi`: the running
+/// version and the one in boot/vechi/ swap places (every byte checked), it is refused while auto/teste.txt is on the
+/// stick, and a second swap brings everything back.
+#[cfg(feature = "test-revenire-aleasa")]
+fn test_swap_with_old() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test revenire aleasa: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    let get = |p: &str| fs::read_all(p).unwrap_or_default();
+    // The test stick has data files only: a running version is laid out as on a Release stick (the kernel 300 KiB).
+    let _ = fs::create("/usb/boot", fs::Kind::Dir);
+    let big: alloc::vec::Vec<u8> = (0..300 * 1024u32).map(|i| (i * 31 ^ i >> 9) as u8).collect();
+    put("/usb/boot/kernel", &big);
+    put("/usb/boot/initrd.tar", b"initrd NOU");
+    let _ = fs::create("/usb/boot/vechi", fs::Kind::Dir);
+    put("/usb/boot/vechi/kernel", b"nucleu VECHI");
+    put("/usb/boot/vechi/initrd.tar", b"initrd VECHI");
+    put("/usb/boot/vechi/VERSIUNE", b"os-1 vechi\n");
+    let (kernel, initrd, version) = (get("/usb/boot/kernel"), get("/usb/boot/initrd.tar"), get("/usb/VERSIUNE"));
+    assert!(!kernel.is_empty() && !initrd.is_empty(), "test: stickul de test nu are nucleu sau initrd");
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: /bin/despre");
+    wait_for("Despre sistem nu porneste", 10, &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(300);
+    let twice = || {
+        push_key(Key::Char('v'));
+        sched::sleep_ms(200);
+        push_key(Key::Char('v'));
+    };
+    twice();
+    wait_for("versiunea veche nu a venit pe loc", 120, &|| get("/usb/VERSIUNE") == b"os-1 vechi\n");
+    assert!(get("/usb/boot/kernel") == b"nucleu VECHI" && get("/usb/boot/initrd.tar") == b"initrd VECHI", "test: fisierele vechi nu sunt pe loc");
+    assert!(get("/usb/boot/vechi/kernel") == kernel && get("/usb/boot/vechi/initrd.tar") == initrd, "test: versiunea de acum nu e pastrata");
+    assert!(versiune::restart_needed().is_some(), "test: nu cere repornire dupa schimb");
+    sched::sleep_ms(1000);
+    // Refused while a centre test list is on the stick.
+    let _ = fs::create("/usb/auto", fs::Kind::Dir);
+    put("/usb/auto/teste.txt", b"hw\n");
+    twice();
+    sched::sleep_ms(3000);
+    assert!(get("/usb/VERSIUNE") == b"os-1 vechi\n", "test: schimbul nu a fost refuzat cu auto/teste.txt");
+    fs::remove("/usb/auto/teste.txt").expect("test: auto/teste.txt");
+    serial_println!("REVENIRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now (the refusal in the status line)
+    twice();
+    wait_for("versiunea de acum nu s-a intors", 120, &|| get("/usb/VERSIUNE") == version);
+    assert!(get("/usb/boot/kernel") == kernel && get("/usb/boot/initrd.tar") == initrd, "test: nucleul sau initrd nu s-au intors identic");
+    assert!(get("/usb/boot/vechi/VERSIUNE") == b"os-1 vechi\n", "test: versiunea veche nu e iar de rezerva");
+    sched::sleep_ms(1000);
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    info!("test: revenire aleasa OK (schimb, refuz cu auto/teste.txt, schimb inapoi identic)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,
