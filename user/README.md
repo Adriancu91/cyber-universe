@@ -30,6 +30,9 @@
   (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
 - P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
   (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- P6-TUF-17: `calculator` — obișnuit + științific + conversii de unități (`mate.rs`, de la zero): `calculator 2^10`,
+  `calculator 5 km in mi` din terminal sau fereastra cu butoane (Enter = calculează, `ans` = ultimul rezultat,
+  deg/rad). Test: scenariul `calculator`.
 - P6-TUF-16: `arhive` — ZIP / TAR / TAR.GZ: `arhive lista|scoate|fa ...` sau fereastra (`arhive <arhiva>`, Enter = scoate
   tot); nu scrie în afara dosarului nou și nici peste ce există. `heap_mare!` = heap mic + `mem_map` pentru blocuri mari.
   Test: scenariul `arhive` (+ `tools/after-arhive.sh`).

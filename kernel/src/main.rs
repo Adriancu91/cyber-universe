@@ -421,6 +421,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-arhive")]
     test_archives();
 
+    #[cfg(feature = "test-calculator")]
+    test_calculator();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1852,6 +1855,66 @@ fn test_archives() {
     same("/disk/arhive/gnu/sursa/a.txt", &alloc::format!("{}/a.txt", src));
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: arhive OK");
+}
+
+/// P6-TUF-17, scenario `calculator`: the calculator from the terminal (arithmetic, scientific functions, unit
+/// conversions, errors with exit code 1), then the window: an expression typed with the keys, Enter, `ans`.
+#[cfg(feature = "test-calculator")]
+fn test_calculator() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/calculator", args).expect("test: /bin/calculator");
+        proc::wait(id)
+    };
+    for (e, code) in [
+        ("2+3*4", 0),
+        ("(1+2)^2^2 - 7 mod 4", 0),
+        ("sin 30 + cos(60)", 0),
+        ("sqrt(2)", 0),
+        ("10!", 0),
+        ("2pi", 0),
+        ("50% * 80", 0),
+        ("log 1000 + ln e", 0),
+        ("5 km in mi", 0),
+        ("100 c in f", 0),
+        ("1 gib in mb", 0),
+        ("1/0", 1),
+        ("2+", 1),
+        ("3 kg in m", 1),
+    ] {
+        assert!(run(&["calculator", e]) == code, "test calculator: {} nu iese cu {}", e, code);
+    }
+    serial_println!("test: calculator din terminal OK");
+    let win = proc::spawn_path("/bin/calculator", &["calculator"]).expect("test: /bin/calculator");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test calculator: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(30);
+        }
+        push_key(Key::Enter);
+        sched::sleep_ms(300);
+    };
+    typed("2^10+sqrt(16)");
+    typed("ans/4");
+    typed("12 in in cm");
+    typed("sin(");
+    for c in "7".chars() {
+        push_key(Key::Char(c));
+    }
+    sched::sleep_ms(1000);
+    serial_println!("CALCULATOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test calculator: fereastra nu iese cu 0");
+    serial_println!("test: calculator OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
