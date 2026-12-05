@@ -80,6 +80,15 @@
   .stare-app.gata { color:var(--verde); border-color:rgba(52,211,153,.4); }
   .stare-app.lucru { color:var(--cyan); border-color:rgba(34,211,238,.4); }
   .stare-app.plan { color:var(--gri); }
+  /* P6-TUF-43: start an app in the OS and see its picture. */
+  .arata { display:grid; gap:14px; grid-template-columns:minmax(220px, 300px) 1fr; }
+  @media (max-width:760px) { .arata { grid-template-columns:1fr; } }
+  .arata .alege { display:flex; flex-wrap:wrap; gap:6px; align-content:flex-start; }
+  .arata .alege button { background:var(--card2); border:1px solid var(--linie); color:var(--text); border-radius:8px; padding:5px 10px; font:13px ui-monospace, monospace; cursor:pointer; }
+  .arata .alege button.ales { border-color:rgba(34,211,238,.7); background:rgba(34,211,238,.15); }
+  .arata .alege button:disabled { cursor:not-allowed; color:var(--gri); }
+  .arata .poza { min-height:200px; border:1px solid var(--linie); border-radius:10px; background:#050916; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:8px; }
+  .arata .poza img { max-width:100%; border-radius:6px; image-rendering:auto; }
   .legenda { display:flex; flex-wrap:wrap; gap:14px; margin-bottom:12px; color:var(--gri); font-size:13px; }
   .legenda span { display:inline-flex; gap:6px; align-items:center; }
   .avert { border:1px solid rgba(245,185,66,.45); background:rgba(245,185,66,.08); color:#F8D58A; border-radius:10px; padding:9px 12px; margin-bottom:12px; font-size:13.5px; }
@@ -115,6 +124,28 @@
   .intrare.activa button { cursor:pointer; color:var(--text); border-color:rgba(34,211,238,.5); }
 
   @media (max-width:600px) { .grila { grid-template-columns:1fr; } .banda .titlu { font-size:21px; } main { padding:10px; } }
+  .filtre { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .filtre select, .filtre input { background:#050916; border:1px solid var(--linie); border-radius:8px; padding:6px 8px; color:var(--text); font-size:13.5px; }
+  .filtre input { flex:1; min-width:160px; }
+  .filtre a { color:var(--cyan); border:1px solid rgba(34,211,238,.5); border-radius:8px; padding:6px 12px; text-decoration:none; }
+  #clopot { cursor:pointer; color:var(--gri); }
+  #clopot.noi { color:var(--auriu); border-color:rgba(245,185,66,.6); }
+  .lista-notificari { position:fixed; right:14px; top:58px; width:min(420px, 92vw); max-height:70vh; overflow:auto; z-index:8;
+                      background:var(--card); border:1px solid var(--linie); border-radius:12px; padding:10px 12px; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  .notif { border-left:3px solid var(--linie); padding:6px 10px; margin:6px 0; background:var(--card2); border-radius:6px; font-size:13.5px; }
+  .notif .cand { color:var(--gri); font-size:12px; }
+  .notif.record { border-left-color:var(--auriu); } .notif.test { border-left-color:var(--cyan); }
+  .notif.oprit { border-left-color:var(--rosu); } .notif.pornit { border-left-color:var(--verde); }
+  #toasturi { position:fixed; right:14px; bottom:14px; display:flex; flex-direction:column; gap:8px; z-index:10; width:min(380px, 92vw); }
+  #toasturi .notif { background:var(--card); box-shadow:0 8px 24px rgba(0,0,0,.55); cursor:pointer; margin:0; }
+  .sterge-chat { margin-top:8px; background:transparent; color:var(--gri); border:1px solid var(--linie); border-radius:8px; padding:5px 10px; cursor:pointer; font-size:12.5px; }
+  .sterge-chat:hover:not(:disabled) { color:var(--rosu); border-color:rgba(248,113,113,.5); }
+  .sterge-chat:disabled { opacity:.45; cursor:not-allowed; }
+  .rasp button { background:var(--card2); color:var(--text); border:1px solid var(--linie); border-radius:8px; padding:5px 10px; cursor:pointer; font-size:13px; }
+  .rasp button:hover { border-color:rgba(34,211,238,.5); }
+  pre.jurnal { max-height:520px; }
+  pre.jurnal .WARN { color:var(--galben); }
+  pre.jurnal .ERR { color:var(--rosu); }
 </style>
 </head>
 <body>
@@ -122,7 +153,10 @@
   <div class="sigla">Cyber Universe <span>· panou live</span></div>
   <span id="record" class="cip record" hidden></span>
   <span id="stare" class="cip rau">se încarcă…</span>
+  <button id="clopot" class="cip" type="button" aria-label="notificări">🔔 <span id="clopot-n">0</span></button>
 </header>
+<div id="notificari" class="lista-notificari" hidden></div>
+<div id="toasturi"></div>
 <nav id="file">
   <a href="#acum" data-fila="acum">Acum</a>
   <a href="#placa" data-fila="placa">Placa</a>
@@ -130,6 +164,7 @@
   <a href="#os" data-fila="os">OS</a>
   <a href="#aplicatii" data-fila="aplicatii">Aplicații și unelte</a>
   <a href="#jurnale" data-fila="jurnale">Jurnale</a>
+  <a href="#sinc" data-fila="sinc">Sincronizare și copii</a>
 </nav>
 <main>
   <div class="fila" id="f-acum"></div>
@@ -137,7 +172,8 @@
   <div class="fila" id="f-kronos"></div>
   <div class="fila" id="f-os"></div>
   <div class="fila" id="f-aplicatii"></div>
-  <div class="fila" id="f-jurnale"></div>
+  <div class="fila" id="f-sinc"></div>
+  <div class="fila" id="f-jurnale"><div id="jurnal-cauta"></div><div id="jurnal-stare"></div></div>
 </main>
 <footer id="subsol"></footer>
 <script>
@@ -146,7 +182,7 @@
 // P6-TUF-03: the buttons send commands to the panel's server (header X-Cyber-Panou); red ones are blocked, yellow ones
 // ask "Sigur? Da / Nu" first; the kernel checks every level again. Nothing here touches the board's tests or trainings.
 const REFRESH_MS = 30000;
-const TABS = ["acum", "placa", "kronos", "os", "aplicatii", "jurnale"];
+const TABS = ["acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc"];
 let catalog = null, last = null;
 
 function el(tag, cls, text) {
@@ -339,10 +375,10 @@ async function send(path, body) {
     return await r.json();
   } catch (e) { return { stare: "REFUZAT", motiv: "panoul nu răspunde (" + e.message + ")" }; }
 }
-function ask(text) {
+function ask(text, desc) {
   return new Promise(done => {
     const f = el("div", "fundal"), d = el("div", "dialog");
-    d.append(el("h3", null, "Sigur?"), el("div", "desc", "Comanda schimbă ceva în OS:"), el("code", null, text));
+    d.append(el("h3", null, "Sigur?"), el("div", "desc", desc || "Comanda schimbă ceva în OS:"), el("code", null, text));
     const bs = el("div", "butoane"), da = el("button", "da", "Da"), nu = el("button", null, "Nu");
     bs.append(nu, da); d.append(bs); f.append(d); document.body.append(f);
     const end = v => { f.remove(); done(v); };
@@ -445,15 +481,32 @@ function chatCard(st) {
       if (out.stare === "REFUZAT") note.textContent = "refuzat: " + (out.motiv || ""); else i.value = "";
     };
     btn.onclick = go; i.onkeydown = e => { if (e.key === "Enter") go(); };
-    inp.append(i, btn); box.append(b, inp, note); ch.append(box);
-    chatBuilt = { ch, b, i, btn, inp };
+    // P6-TUF-39: the conversation is kept on TUF; this button deletes it (after "Sigur?").
+    const del = el("button", "sterge-chat", "Șterge conversația");
+    del.onclick = async () => {
+      if (!(await ask("toată conversația cu Kronos", "Conversația se șterge de pe TUF și nu se mai poate recupera:"))) return;
+      const out = await send("panou/kronos/sterge", { da: true });
+      note.textContent = out.stare === "STERS" ? out.mesaj : "refuzat: " + (out.motiv || "");
+      setTimeout(tick, 400);
+    };
+    inp.append(i, btn); box.append(b, inp, note, del); ch.append(box);
+    chatBuilt = { ch, b, i, btn, inp, del };
   }
   const c = chatBuilt;
   c.inp.classList.toggle("activa", on); c.i.disabled = !on; c.btn.disabled = !on;
   if (!on) c.i.placeholder = "Chatul e oprit: lipsește cheia de comenzi pe acest panou";
-  const lst = ((st && st.comenzi && st.comenzi.lista) || []).filter(x => x.fel === "kronos").slice(0, 20).reverse();
+  // The kept conversation first (oldest at the top), then what is still on its way or was refused.
+  const hist = (st && st.comenzi && st.comenzi.kronos_istoric) || [];
+  const lst = ((st && st.comenzi && st.comenzi.lista) || []).filter(x => x.fel === "kronos" && x.stare !== "gata").slice(0, 20).reverse();
+  c.del.disabled = !on || (!hist.length && !lst.length);
   const bubbles = [];
-  if (!lst.length) bubbles.push(el("div", "bula", "Scrie o întrebare. Modelul doar continuă text (nu a fost antrenat pentru conversație), deci răspunsurile sunt scurte."));
+  hist.forEach(x => {
+    bubbles.push(el("div", "bula eu", x.intrebare));
+    const k = el("div", "bula", x.raspuns || "(niciun cuvânt)");
+    k.append(el("span", "timp", "Kronos · " + clock(x.ora_s) + " · " + ((x.durata_ms || 0) / 1000).toFixed(1) + " s"));
+    bubbles.push(k);
+  });
+  if (!lst.length && !hist.length) bubbles.push(el("div", "bula", "Scrie o întrebare. Modelul doar continuă text (nu a fost antrenat pentru conversație), deci răspunsurile sunt scurte."));
   lst.forEach(x => {
     bubbles.push(el("div", "bula eu", x.text));
     const k = el("div", "bula");
@@ -467,10 +520,56 @@ function chatCard(st) {
   if (atEnd) c.b.scrollTop = c.b.scrollHeight;
   return c.ch;
 }
+// P6-TUF-43: "Pornește și arată": `arata <aplicatie>` in the OS; the picture comes back on its own (POST /os/captura).
+const SHOT = { ales: null, astept: {} };  // the app on show; app -> time the button was pressed
+function buildShots() {
+  const c = card("Pornește și arată"), box = el("div", "arata"), pick = el("div", "alege"), pic = el("div", "poza");
+  pic.id = "arata-poza"; pick.id = "arata-alege";
+  c.append(el("div", "mic", "Alegi o aplicație: OS-ul din QEMU o pornește, îi face o captură a ecranului, o închide și trimite captura aici. Doar aplicații care arată lucruri (nimic pe placă, nimic schimbat)."));
+  (catalog.arata || []).forEach(a => {
+    const b = el("button", null, a); b.dataset.app = a;
+    b.onclick = async () => {
+      SHOT.ales = a; SHOT.astept[a] = Date.now() / 1000;
+      const note = document.getElementById("arata-nota"); renderShots(last);
+      const out = await send("panou/comanda", { text: "arata " + a });
+      if (out.stare === "REFUZAT") { delete SHOT.astept[a]; note.textContent = "refuzat: " + (out.motiv || ""); }
+      else note.textContent = "trimis · OS-ul pornește " + a + " și face captura (câteva secunde)";
+      renderShots(last);
+    };
+    pick.append(b);
+  });
+  const note = el("div", "mic"); note.id = "arata-nota";
+  const left = el("div"); left.append(pick, note);
+  box.append(left, pic); c.append(box);
+  return c;
+}
+function renderShots(st) {
+  const pick = document.getElementById("arata-alege"), pic = document.getElementById("arata-poza");
+  if (!pick || !pic) return;
+  const shots = (st && st.capturi) || {}, on = !!(st && st.comenzi);
+  pick.querySelectorAll("button").forEach(b => {
+    b.disabled = !on; b.classList.toggle("ales", b.dataset.app === SHOT.ales);
+    b.title = shots[b.dataset.app] ? "ultima captură " + clock(shots[b.dataset.app].ora_s) : "nicio captură încă";
+  });
+  if (!on) { pic.replaceChildren(el("div", "gol", "Butoanele sunt oprite pe acest panou (lipsește cheia de comenzi).")); return; }
+  const a = SHOT.ales || Object.keys(shots).sort((x, y) => shots[y].ora_s - shots[x].ora_s)[0];
+  if (!a) { pic.replaceChildren(el("div", "gol", "Alege o aplicație din stânga.")); return; }
+  const s = shots[a], waiting = SHOT.astept[a] && (!s || s.ora_s < SHOT.astept[a]);
+  if (s && !waiting) delete SHOT.astept[a];
+  const kids = [];
+  if (waiting) kids.push(el("div", "mic", "aștept captura nouă a lui " + a + "…"));
+  if (s) {
+    const img = el("img"); img.alt = "captura aplicației " + a; img.src = "captura/" + a + ".png?t=" + s.ora_s;
+    const old = pic.querySelector("img");
+    kids.push(old && old.getAttribute("src") === img.getAttribute("src") ? old : img,
+              el("div", "mic", a + " · " + s.latime + "×" + s.inaltime + " · " + Math.round(s.octeti / 1024) + " KiB · " + since(s.ora_s, st.acum)));
+  } else if (!waiting) kids.push(el("div", "gol", a + ": nicio captură încă"));
+  pic.replaceChildren(...kids);
+}
 function renderApps() {
   const f = document.getElementById("f-aplicatii");
   if (!catalog) { f.replaceChildren(el("div", "gol", "catalogul se încarcă…")); return; }
-  const out = [];
+  const out = [buildShots()];
   const names = { "gata": ["gata", "gata"], "in lucru": ["lucru", "în lucru"], "planuit": ["plan", "plănuit"] };
   catalog.categorii_aplicatii.forEach(cat => {
     const items = catalog.aplicatii.filter(a => a.categorie === cat);
@@ -486,11 +585,61 @@ function renderApps() {
     d.append(l); out.push(d);
   });
   f.replaceChildren(...out);
+  renderShots(last);
 }
+// P6-TUF-37: the whole history of the OS log (kept by the panel's server) and the button journal, with filters.
+const J = { sursa: "os", nivel: "toate", modul: "", cauta: "", timer: null, seq: 0 };
+function journalQuery() {
+  return "sursa=" + J.sursa + "&nivel=" + J.nivel + "&modul=" + encodeURIComponent(J.modul) + "&cauta=" + encodeURIComponent(J.cauta);
+}
+function buildJournalSearch() {
+  const c = card("Caută în jurnale"), f = el("div", "filtre");
+  const sel = (label, opts, key) => {
+    const s = el("select"); s.setAttribute("aria-label", label);
+    opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; s.append(o); });
+    s.onchange = () => { J[key] = s.value; if (key === "sursa") J.modul = ""; loadJournal(); };
+    return s;
+  };
+  const src = sel("sursa", [["os", "Jurnalul OS-ului"], ["comenzi", "Butoanele panoului"]], "sursa");
+  const lvl = sel("nivel", [["toate", "toate nivelurile"], ["avertismente", "avertismente și erori"], ["erori", "doar erori"]], "nivel");
+  const mod = sel("modul", [["", "toate modulele"]], "modul"); mod.id = "jurnal-modul";
+  const q = el("input"); q.type = "search"; q.placeholder = "caută cuvinte…"; q.setAttribute("aria-label", "caută");
+  q.oninput = () => { clearTimeout(J.timer); J.timer = setTimeout(() => { J.cauta = q.value.trim(); loadJournal(); }, 250); };
+  const dl = el("a", null, "Descarcă"); dl.id = "jurnal-descarca"; dl.href = "jurnal.txt?" + journalQuery();
+  f.append(src, lvl, mod, q, dl);
+  c.append(f, el("div", "mic", "se încarcă…"), el("pre", "jurnal"));
+  c.children[2].id = "jurnal-numar"; c.children[3].id = "jurnal-randuri";
+  document.getElementById("jurnal-cauta").replaceChildren(c);
+}
+async function loadJournal() {
+  const seq = ++J.seq;
+  document.getElementById("jurnal-descarca").href = "jurnal.txt?" + journalQuery();
+  try {
+    const r = await fetch("jurnal.json?" + journalQuery() + "&n=1000", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const v = await r.json();
+    if (seq !== J.seq) return;  // an older answer after a newer question
+    const mod = document.getElementById("jurnal-modul"), want = [""].concat(v.module || []);
+    if (mod.options.length !== want.length || want.some((m, i) => mod.options[i].value !== m)) {
+      mod.replaceChildren(...want.map(m => { const o = el("option", null, m || "toate modulele"); o.value = m; return o; }));
+      mod.value = want.includes(J.modul) ? J.modul : "";
+    }
+    const box = document.getElementById("jurnal-randuri"), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+    box.replaceChildren(...v.randuri.map(x => el("span", x.nivel, x.ora + "  " + x.rand + "\n")));
+    if (!v.randuri.length) box.textContent = "niciun rând cu aceste filtre";
+    if (stick) box.scrollTop = box.scrollHeight;
+    document.getElementById("jurnal-numar").textContent = v.total > v.randuri.length
+      ? v.total + " rânduri găsite · arăt ultimele " + v.randuri.length + " (Descarcă le dă pe toate)"
+      : v.total + " rânduri găsite";
+  } catch (e) {
+    if (seq === J.seq) document.getElementById("jurnal-numar").textContent = "jurnalul nu răspunde (" + e.message + ")";
+  }
+}
+
 function renderJurnale(st) {
-  const f = document.getElementById("f-jurnale"), S = st.surse || {};
+  const f = document.getElementById("jurnal-stare"), S = st.surse || {};
   const os = S.os, ag = S.agent, pu = S.puls, te = S.telefon;
-  const c1 = card("Jurnalul sistemului", os && os.date ? os : ag);
+  const c1 = card("Ultimele rânduri trimise", os && os.date ? os : ag);
   const ab = (ag && ag.date && ag.date.abateri) || [];
   if (ab.length) { c1.append(el("div", "eticheta", "Abateri noi:")); list(c1, ab, ""); }
   pre(c1, (os && os.date && os.date.jurnal) || (ag && ag.date && ag.date.jurnal), "niciun rând");
@@ -506,7 +655,120 @@ function renderJurnale(st) {
     det.append(el("summary", null, "arată textul"), el("pre", null, te.date.text)); c3.append(det); out.push(c3);
   }
   f.replaceChildren(grid(...out));
+  f.style.marginTop = "12px";
+  if (location.hash === "#jurnale") loadJournal();
 }
+
+// P6-TUF-35: the sync OS <-> TUF. Conflicts and deletions wait here for a click; the choice is used at the next round.
+const SYNC_WORDS = { os: "Păstrează OS", tuf: "Păstrează TUF", amandoua: "Amândouă", sterge: "Șterge", pune: "Pune la loc", anuleaza: "Anulează" };
+async function syncChoice(cale, alege, words, note) {
+  const yellow = ["os", "tuf", "sterge"].includes(alege);
+  if (yellow && !(await ask(cale, words))) return;
+  note.textContent = "trimit…";
+  const out = await send("panou/sinc", { cale, alege });
+  note.textContent = out.stare === "REFUZAT" ? "refuzat: " + (out.motiv || "") : "ales · se aplică la runda următoare";
+  if (out.stare !== "REFUZAT") setTimeout(tick, 600);
+}
+function syncRow(parent, item, chosen, buttons) {
+  const r = el("div", "rasp"), cap = el("div", "cap"), note = el("span", "eticheta");
+  cap.append(el("code", null, item.cale));
+  if (item.os !== undefined) cap.append(el("span", "eticheta", "OS " + (item.os || "—") + " · TUF " + (item.tuf || "—")));
+  r.append(cap);
+  const bs = el("div", "cap");
+  if (chosen) {
+    bs.append(el("span", "eticheta-stare trimisa", "ales: " + (SYNC_WORDS[chosen] || chosen)));
+    const b = el("button", null, "Anulează"); b.onclick = () => syncChoice(item.cale, "anuleaza", "", note); bs.append(b);
+  } else {
+    buttons.forEach(([alege, label, words]) => {
+      const b = el("button", null, label + (["os", "tuf", "sterge"].includes(alege) ? " 🟡" : ""));
+      b.onclick = () => syncChoice(item.cale, alege, words, note); bs.append(b);
+    });
+  }
+  bs.append(note); r.append(bs); parent.append(r);
+}
+// P6-TUF-41: the backups the OS sent to TUF (checked here), and the weekly probe.
+function copiesCard(st) {
+  const v = st.copii, c = card("Copii de rezervă pe TUF");
+  if (!v) { c.append(el("div", "gol", "Copiile sunt oprite pe acest panou: lipsește cheia copii.cheie (aceiași octeți ca /usb/hub/copii.cheie).")); return c; }
+  line(c, "Dosarul pe TUF", v.dosar + " · criptate, verificate la primire, fără seif");
+  const p = v.proba;
+  if (p) {
+    const d = el("div", p.bun ? "mic" : "eroare", "Proba săptămânală " + since(p.ora_s, st.acum) + " pe " + p.copie + ": " + (p.bun ? "BUNĂ · " : "A PICAT · ") + p.text);
+    c.append(d);
+  } else c.append(el("div", "mic", "Proba săptămânală: încă nu (o face singur, o dată pe săptămână)."));
+  if (!v.copii.length) { c.append(el("div", "gol", "nicio copie primită încă")); return c; }
+  v.copii.forEach(x => line(c, x.nume, (x.ora_s ? "primită " + since(x.ora_s, st.acum) + " · " : "") +
+    (x.fisiere != null ? x.fisiere + " fișiere · " : "") + (x.octeti != null ? Math.round(x.octeti / 1024) + " KiB" : "")));
+  return c;
+}
+function renderSinc(st) {
+  const f = document.getElementById("f-sinc"), v = st.sinc;
+  const c1 = card("Sincronizare OS ↔ TUF");
+  if (!v) {
+    c1.append(el("div", "gol", "Sincronizarea e oprită pe acest panou: lipsește cheia sinc.cheie (os-qemu.sh pregateste o face)."));
+    f.replaceChildren(grid(c1, copiesCard(st))); return;
+  }
+  line(c1, "Dosarul pe TUF", v.dosar); line(c1, "Pe OS", "/usb/sincron (comanda `sinc acum` sau `sinc <minute>`)");
+  const u = v.ultima_runda;
+  if (u) {
+    line(c1, "Ultima rundă", since(u.ora_s, st.acum) + (v.in_lucru ? " · o rundă e în lucru" : ""));
+    line(c1, "Mutate", u.spre_tuf + " spre TUF · " + u.spre_os + " spre OS · " + u.sterse_pe_os + " șterse pe OS · " + u.sterse_pe_tuf + " șterse pe TUF");
+    if (u.neterminate) line(c1, "Neterminate", u.neterminate + " (se reiau la runda următoare)");
+    (u.erori || []).forEach(e => c1.append(el("div", "eroare", e.cale + ": " + e.motiv)));
+  } else c1.append(el("div", "gol", v.in_lucru ? "prima rundă e în lucru" : "nicio rundă încă"));
+  const ch = v.alegeri || {};
+  const c2 = card("Conflicte (schimbat pe ambele părți · nimic suprascris)");
+  if (!v.conflicte.length) c2.append(el("div", "gol", "niciun conflict"));
+  v.conflicte.forEach(x => syncRow(c2, x, ch[x.cale], [
+    ["os", "Păstrează OS", "Versiunea de pe TUF se înlocuiește cu cea de pe OS (cea veche merge în coș):"],
+    ["tuf", "Păstrează TUF", "Versiunea de pe OS se înlocuiește cu cea de pe TUF (cea veche merge în coș):"],
+    ["amandoua", "Amândouă", ""]]));
+  const c3 = card("Șterse pe o singură parte (așteaptă un clic)");
+  if (!v.sters_pe_os.length && !v.sters_pe_tuf.length) c3.append(el("div", "gol", "nimic nu așteaptă"));
+  v.sters_pe_os.forEach(x => { c3.append(el("div", "eticheta", "șters pe OS:")); syncRow(c3, x, ch[x.cale], [
+    ["sterge", "Șterge și pe TUF", "Fișierul se șterge și de pe TUF (ajunge în coș):"], ["pune", "Pune la loc pe OS", ""]]); });
+  v.sters_pe_tuf.forEach(x => { c3.append(el("div", "eticheta", "șters pe TUF:")); syncRow(c3, x, ch[x.cale], [
+    ["sterge", "Șterge și pe OS", "Fișierul se șterge și de pe OS (ajunge în coșul stickului):"], ["pune", "Pune la loc pe TUF", ""]]); });
+  const out = [c1, c2, c3, copiesCard(st)];
+  if (v.sarite && v.sarite.length) {
+    const c4 = card("Sărite în ultima rundă");
+    list(c4, v.sarite.map(x => x.cale + " — " + x.motiv), ""); out.push(c4);
+  }
+  f.replaceChildren(grid(...out));
+}
+
+// P6-TUF-38: notices (only in the page). The server finds them; the page shows a short note for each new one and keeps
+// the unread count on the bell (what was read is remembered in this browser only).
+const NOTE_KEY = "cyber-panou-notificari-citite";
+let noteRead = Number(localStorage.getItem(NOTE_KEY) || 0), noteShown = null;
+function noticeBox(n, now) {
+  const d = el("div", "notif " + n.fel);
+  d.append(el("div", null, n.text), el("div", "cand", clock(n.ora_s) + " · " + since(n.ora_s, now)));
+  return d;
+}
+function renderNotices(st) {
+  const L = st.notificari || [], top = L.reduce((m, n) => Math.max(m, n.id), 0);
+  if (noteShown === null) noteShown = top;  // the first look: no notes for old notices
+  L.filter(n => n.id > noteShown).reverse().forEach(n => {
+    const t = noticeBox(n, st.acum), box = document.getElementById("toasturi");
+    t.onclick = () => t.remove(); box.append(t);
+    setTimeout(() => t.remove(), 15000);
+  });
+  noteShown = Math.max(noteShown, top);
+  const unread = L.filter(n => n.id > noteRead).length, bell = document.getElementById("clopot");
+  document.getElementById("clopot-n").textContent = unread;
+  bell.classList.toggle("noi", unread > 0);
+  const list = document.getElementById("notificari");
+  list.replaceChildren(el("h2", null, "Notificări"));
+  if (!L.length) list.append(el("div", "gol", "nicio notificare încă (record nou, test terminat, laborator oprit)"));
+  L.forEach(n => list.append(noticeBox(n, st.acum)));
+}
+document.getElementById("clopot").onclick = () => {
+  const list = document.getElementById("notificari");
+  list.hidden = !list.hidden;
+  const top = ((last && last.notificari) || []).reduce((m, n) => Math.max(m, n.id), 0);
+  if (!list.hidden && top > noteRead) { noteRead = top; localStorage.setItem(NOTE_KEY, String(top)); if (last) renderNotices(last); }
+};
 
 function render(st) {
   last = st;
@@ -526,7 +788,7 @@ function render(st) {
   }
   const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
-  renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st);
+  renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st); renderSinc(st); renderNotices(st); renderShots(st);
   document.getElementById("subsol").textContent =
     "Hub-ul citit de server la " + clock(st.ultima_citire) + " (la ~1 min) · pagina se reîmprospătează singură · doar citire";
 }
@@ -553,6 +815,8 @@ if (window.EventSource) {
   const es = new EventSource("evenimente");
   es.onmessage = ev => { try { render(JSON.parse(ev.data)); } catch (e) {} };
 }
+buildJournalSearch();
+window.addEventListener("hashchange", () => { if (location.hash === "#jurnale") loadJournal(); });
 showTab();
 loadCatalog();
 tick();

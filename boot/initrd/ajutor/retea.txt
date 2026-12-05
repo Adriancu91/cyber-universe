@@ -1,0 +1,7 @@
+# Reteaua
+cuvinte: internet ip dhcp dns ping cablu wifi conexiune
+program: network
+
+Aplicatia Retea arata adresa placii, masca, poarta, serverul DNS, DHCP si pachetele (la fiecare secunda),
+plus o casuta de ping: scrii o adresa sau un nume, Enter, vezi patru raspunsuri. Esc inchide.
+Wi-Fi nu exista inca (e doar un plan); merge cablul.

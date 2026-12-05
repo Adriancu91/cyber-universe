@@ -1,0 +1,9 @@
+# Despre sistem
+cuvinte: versiune hardware procesor memorie calculator revenire versiunea veche
+program: despre
+
+Versiunea OS-ului si hardware-ul exact: modelul, procesorul, memoria, ecranul, placile, discurile, temperatura.
+Fara numere de serie sau adrese de retea, ca o captura sa se poata trimite.
+s = salveaza textul in raport/despre-sistem.txt, f = citeste din nou, q = iesire.
+v de doua ori = "Versiunea anterioara": porneste versiunea pastrata in boot/vechi
+(refuzat cat placa poate fi ocupata).

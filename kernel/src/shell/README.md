@@ -41,6 +41,8 @@
   (1–60, implicit 2), până la Esc; `/usb/hub/asculta` (gol sau cu numărul de minute) = pornită la pornire pe un fir al sistemului,
   oprită cu `hub opreste`. Fiecare comandă (și cele refuzate) primește răspunsul ei în hub, `integrare/cyber-universe/raspunsuri/K-<nr>.txt`
   (`gh-trimite --raspuns`, doar acel dosar), copie pe stick în `/usb/hub/raspunsuri/`. Test: `ghpush` (3 runde la 1 s, K-5 apoi K-6).
+- **`sinc acum` / `sinc <minute>` — sincronizarea `/usb/sincron` ↔ `~/CyberSync` pe TUF (P6-TUF-35):** `sinc.rs` — OS-ul începe mereu; cereri `POST /os/sinc/{lista,trimite,ia,gata}` criptate ChaCha20-Poly1305 cu `hub/sinc.cheie` (altă cheie decât ale panoului), doar spre adrese din rețeaua de acasă, nicio rundă cât placa e ocupată. Comparația pe trei căi o face `tools/panou/sinc.py`; ștergerile doar după clic în panou; ce se înlocuiește merge în `/usb/.cos/sinc/`. Test: scenariul `sinc` (`tools/before-sinc.sh`, `tools/after-sinc.sh`). Idee: Unison/Syncthing (bază + trei căi); cod al nostru.
+- **`arata <aplicatie>` — o aplicație pornită, fotografiată și închisă, pentru fila Aplicații a panoului (P6-TUF-43):** `arata.rs` — doar aplicațiile din `APPS` (doar arată lucruri); `/bin/captura ecran` face PNG-ul în `<root>/capturi/panou-<aplicatie>.png`; pe canalul de comenzi al panoului, `panou.rs` îl trimite cu `POST /os/captura` (semnat cu `panou.cheie`, numele inclus). Test: scenariul `aplicatii` (`tools/before-aplicatii.sh`, `tools/after-aplicatii.sh`). Idee: capturile de la distanță ale panourilor de dispozitive; cod al nostru.
 - **`panou <secunde>` — starea trimisă spre panoul live de pe TUF (P6-TUF-01 pasul 3, C-179):** `panou.rs` — un fir de sistem trimite la fiecare `<secunde>` un `POST /os/stare` semnat (HMAC-SHA-256 cu `hub/panou.cheie`, altă cheie decât `live.cheie`) spre adresa din `hub/panou.conf`; doar citiri; 410 de 3 ori îl oprește. Test: scenariul `panou` (`tools/before-panou.sh`). Idee: balizele de stare ale fermelor de test hardware; cod al nostru. Forma: `docs/LIVE.md`, „Panoul live”.
 - **`live <minute>` — canalul viu (P6-108, P6-109, comanda C-159 pasul 1):** `live.rs` — poarta (semnătura HMAC-SHA-256 cu
   `/usb/hub/live.cheie`, numărul exact următor, o singură dată, placa doar cu `permite-live-placa`, ecoul exact) și bucla: deschide
@@ -104,3 +106,6 @@
   lansări, o trimitere pe pas) pe placa simulată (`gpu_sim::cmdproc`), cu starea AdamW a rulării urcată în arenă; oracolul
   `gpu_compute::train` merge alături pe aceleași loturi → `ACELEASI NUMERE / DIFERA` (toleranța 1e-3). Depinde de `nvidia-ga104`,
   `gpu-sim`, `gpu-compute` (cyber-gpu). Inspirația: testul T165 al Cyber-GPU (cod propriu). Testat în scenariul `antrenare-mini-placa`.
+- **`servicii` — ce pornește cu OS-ul (P6-TUF-40):** `kernel/src/servicii.rs` — lista (desktop, actualizari, consola, hub, seif; testele automate și revenirea doar arătate), `servicii opreste|porneste <nume>` scrie `pornire_<nume>` în setări; aceeași listă în Setări > Pornire (🟡: a doua apăsare salvează). Test: scenariul `servicii`.
+
+- **`copii`** — copiile de rezervă (P6-TUF-41), vezi `copii.rs`.

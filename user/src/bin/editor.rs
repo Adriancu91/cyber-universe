@@ -3,6 +3,9 @@
 //! Backspace, Delete; Ctrl+S save (asks a name for a new file), Ctrl+O open, Ctrl+N new tab, Ctrl+T next tab (or a
 //! click on the tab), Ctrl+W close the tab, Ctrl+F find (Enter = next), Ctrl+H replace (Enter = the next one, Ctrl+A =
 //! all), Ctrl+G go to a line, Ctrl+Q quit (twice when something is not saved). Files are UTF-8, at most 1 MiB.
+//! P6-TUF-45 (coada #43): Open and Save as show the folder's files (Tab = stick / disc, Up / Down / click, the typed
+//! start of a name picks the row, Enter goes into a folder); saving over a file puts its version from before this
+//! editor touched it in `<stick or disc>/.cos/editor/<date-time>/...`; Save as onto another existing file asks twice.
 //! Inspiration (ideas only): the tabbed editors of desktop systems (one file per tab, a gutter of line numbers, a find
 //! bar at the bottom) and the usual colour rules for Rust and Markdown.
 #![no_std]
@@ -89,8 +92,50 @@ fn load(path: &str) -> Result<(Vec<u8>, bool), String> {
     Ok((data, true))
 }
 
-/// Replaces the file: the new text goes to `<path>.nou` first, so a failed write never loses the old one.
-fn save_file(path: &str, data: &[u8]) -> Result<(), String> {
+/// The stick or the disk a path is on (`/usb`, `/disk`): the places with a trash. Elsewhere (`/etc`, `/tmp`) none.
+fn place_of(path: &str) -> Option<&'static str> {
+    ["/usb", "/disk"].into_iter().find(|p| path.strip_prefix(p).is_some_and(|r| r.starts_with('/')))
+}
+
+/// Moves `path` to `<place>/.cos/editor/<date-time>/<path inside the place>` (P6-TUF-45, coada #43), making the folders;
+/// a name already there gets `.2`, `.3`, ... Returns where it went.
+fn to_trash(path: &str) -> Result<String, String> {
+    let Some(place) = place_of(path) else {
+        return Err(format!("{}: nu are cos", path));
+    };
+    let rel = &path[place.len() + 1..];
+    let stamp = cyber_user::time()
+        .map(|t| format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second))
+        .unwrap_or_else(|| String::from("fara-ora"));
+    let mut dest = format!("{}/.cos/editor/{}/{}", place, stamp, rel);
+    let mut dir = String::from(place);
+    for part in dest[place.len() + 1..].split('/').collect::<Vec<_>>().split_last().map(|(_, d)| d.to_vec()).unwrap_or_default() {
+        dir.push('/');
+        dir.push_str(part);
+        if cyber_user::stat(&dir) == cyber_user::E_NOT_FOUND {
+            let r = create(&dir, true);
+            if r < 0 {
+                return Err(format!("cosul {}: {}", dir, error_text(r)));
+            }
+        }
+    }
+    let base = dest.clone();
+    let mut k = 2;
+    while cyber_user::stat(&dest) != cyber_user::E_NOT_FOUND {
+        dest = format!("{}.{}", base, k);
+        k += 1;
+    }
+    let r = cyber_user::rename(path, &dest);
+    if r < 0 {
+        return Err(format!("{} -> cos: {}", path, error_text(r)));
+    }
+    println!("editor: varianta veche a lui {} e in cos: {}", path, dest);
+    Ok(dest)
+}
+
+/// Replaces the file: the new text goes to `<path>.nou` first, so a failed write never loses the old one. `keep_old`:
+/// the file there now goes to the trash instead of being removed.
+fn save_file(path: &str, data: &[u8], keep_old: bool) -> Result<(), String> {
     let fresh = format!("{}.nou", path);
     let _ = cyber_user::remove(&fresh);
     let r = create(&fresh, false);
@@ -115,9 +160,17 @@ fn save_file(path: &str, data: &[u8]) -> Result<(), String> {
         return Err(format!("{}: salvare incompleta ({} din {} octeti)", path, done, data.len()));
     }
     if cyber_user::stat(path) >= 0 {
-        let r = cyber_user::remove(path);
-        if r < 0 {
-            return Err(format!("{}: {}", path, error_text(r)));
+        if keep_old {
+            // The version from before this editor touched it goes to the trash; if that fails nothing is replaced.
+            if let Err(e) = to_trash(path) {
+                let _ = cyber_user::remove(&fresh);
+                return Err(e);
+            }
+        } else {
+            let r = cyber_user::remove(path);
+            if r < 0 {
+                return Err(format!("{}: {}", path, error_text(r)));
+            }
         }
     }
     let r = cyber_user::rename(&fresh, path);
@@ -321,6 +374,8 @@ struct Doc {
     left: usize,
     modified: bool,
     lang: Lang,
+    /// The file as it was before this editor first saved over it is already in the trash.
+    trashed: bool,
 }
 
 impl Doc {
@@ -330,7 +385,7 @@ impl Doc {
         if lines.is_empty() {
             lines.push(Vec::new());
         }
-        Doc { path: path.to_string(), lines, row: 0, col: 0, top: 0, left: 0, modified: false, lang: lang_of(path) }
+        Doc { path: path.to_string(), lines, row: 0, col: 0, top: 0, left: 0, modified: false, lang: lang_of(path), trashed: false }
     }
 
     fn bytes(&self) -> Vec<u8> {
@@ -488,6 +543,10 @@ struct Editor {
     close_warned: bool,
     /// The bottom line holds the last search: the first key typed replaces it (as if it were selected).
     prefilled: bool,
+    /// Open / Save as: the chosen row of the file list (None = what is typed).
+    pick: Option<usize>,
+    /// Save as onto another file that exists: the path, waiting for a second Enter.
+    confirm: Option<String>,
 }
 
 impl Editor {
@@ -520,14 +579,17 @@ impl Editor {
 
     fn save(&mut self) {
         if self.doc().path.is_empty() {
-            self.start(Ask::SaveAs, "");
+            let here = self.here();
+            self.start(Ask::SaveAs, &here);
             return;
         }
         let data = self.doc().bytes();
         let path = self.doc().path.clone();
-        match save_file(&path, &data) {
+        let keep_old = !self.doc().trashed && place_of(&path).is_some();
+        match save_file(&path, &data, keep_old) {
             Ok(()) => {
                 self.doc().modified = false;
+                self.doc().trashed |= keep_old;
                 println!("editor: salvat {} ({} octeti)", path, data.len());
                 self.status = String::from("salvat");
             }
@@ -541,7 +603,27 @@ impl Editor {
     fn start(&mut self, ask: Ask, prefill: &str) {
         self.ask = ask;
         self.input = prefill.chars().collect();
-        self.prefilled = matches!(ask, Ask::Find | Ask::Replace) && !prefill.is_empty();
+        self.prefilled = matches!(ask, Ask::Find | Ask::Replace | Ask::Open | Ask::SaveAs) && !prefill.is_empty();
+        self.pick = None;
+        self.confirm = None;
+    }
+
+    /// Open / Save as show the file list.
+    fn files(&self) -> bool {
+        matches!(self.ask, Ask::Open | Ask::SaveAs)
+    }
+
+    /// The rows of the file list for what is typed now.
+    fn rows(&self) -> Vec<(String, bool)> {
+        let text: String = self.input.iter().collect();
+        let (dir, name) = split_input(&text);
+        entries(dir, name)
+    }
+
+    /// The folder to start Open / Save as in: the current file's, else the newest other tab's, else `/disk/`.
+    fn here(&self) -> String {
+        let with_path = |d: &Doc| d.path.rsplit_once('/').filter(|(a, _)| !a.is_empty()).map(|(a, _)| format!("{}/", a));
+        with_path(&self.docs[self.cur]).or_else(|| self.docs.iter().rev().find_map(with_path)).unwrap_or_else(|| String::from("/disk/"))
     }
 
     /// Moves the cursor to the next match of the search text; false when there is none.
@@ -628,21 +710,52 @@ impl Editor {
                 }
                 self.ask = Ask::None;
             }
-            Ask::Open => {
-                self.ask = Ask::None;
-                if !text.trim().is_empty() {
-                    self.open_path(text.trim());
+            Ask::Open | Ask::SaveAs => {
+                let text = String::from(text.trim());
+                let (dir, name) = split_input(&text);
+                let rows = entries(dir, name);
+                // Open takes the first row that fits what is typed; Save as only a row chosen with Up / Down.
+                let pick = self.pick.or((self.ask == Ask::Open && !name.is_empty() && !rows.is_empty()).then_some(0));
+                let path = match pick.and_then(|i| rows.get(i)) {
+                    Some((n, folder)) => {
+                        let p = apply_row(dir, n, *folder);
+                        if *folder {
+                            self.input = p.chars().collect();
+                            self.pick = None;
+                            return;
+                        }
+                        p
+                    }
+                    None => text,
+                };
+                if path.is_empty() || path.ends_with('/') {
+                    self.status = String::from("scrie un nume de fisier sau alege unul din lista");
+                    return;
                 }
-            }
-            Ask::SaveAs => {
-                self.ask = Ask::None;
-                if !text.trim().is_empty() {
-                    let p = text.trim().to_string();
-                    let d = self.doc();
-                    d.lang = lang_of(&p);
-                    d.path = p;
-                    self.save();
+                if self.ask == Ask::Open {
+                    self.ask = Ask::None;
+                    self.open_path(&path);
+                    return;
                 }
+                // Save as onto another file that exists: a second Enter, and its old version goes to the trash.
+                let other = path != self.doc().path && cyber_user::stat(&path) >= 0;
+                if other && self.confirm.as_deref() != Some(path.as_str()) {
+                    self.status = format!("{} exista: Enter din nou il inlocuieste (cel vechi merge in cos), Esc renunta", path);
+                    println!("editor: {} exista, cer confirmare", path);
+                    self.input = path.chars().collect();
+                    self.confirm = Some(path);
+                    self.pick = None;
+                    return;
+                }
+                self.ask = Ask::None;
+                self.confirm = None;
+                let d = self.doc();
+                if d.path != path {
+                    d.trashed = false;
+                }
+                d.lang = lang_of(&path);
+                d.path = path;
+                self.save();
             }
             Ask::None => {}
         }
@@ -659,9 +772,8 @@ impl Editor {
         match k {
             's' => self.save(),
             'o' => {
-                let d = &self.docs[self.cur].path;
-                let dir = d.rsplit_once('/').map(|(a, _)| format!("{}/", a)).unwrap_or_else(|| String::from("/disk/"));
-                self.start(Ask::Open, &dir);
+                let here = self.here();
+                self.start(Ask::Open, &here);
             }
             'n' => {
                 if self.docs.len() < MAX_TABS {
@@ -712,17 +824,41 @@ impl Editor {
         self.quit_warned = false;
         self.close_warned = false;
         if self.ask != Ask::None {
+            let files = self.files();
             match k {
-                '\u{1b}' => self.ask = Ask::None,
+                '\u{1b}' => {
+                    self.ask = Ask::None;
+                    self.confirm = None;
+                }
                 '\n' => self.answer(),
                 '\u{8}' => {
                     self.input.pop();
+                    self.pick = None;
+                    self.confirm = None;
+                }
+                KEY_DOWN if files => {
+                    let n = self.rows().len();
+                    self.pick = match self.pick {
+                        None if n > 0 => Some(0),
+                        Some(i) if i + 1 < n.min(LIST_ROWS) => Some(i + 1),
+                        p => p,
+                    };
+                }
+                KEY_UP if files => self.pick = self.pick.and_then(|i| i.checked_sub(1)),
+                '\t' if files => {
+                    let to = if self.input.iter().collect::<String>().starts_with("/usb/") { "/disk/" } else { "/usb/" };
+                    self.input = to.chars().collect();
+                    self.pick = None;
+                    self.confirm = None;
                 }
                 c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) && self.input.len() < 200 => {
-                    if self.prefilled {
+                    // Find / Replace: the first key replaces the last search. Open / Save as: a `/` first = a whole path.
+                    if self.prefilled && (!files || c == '/') {
                         self.input.clear();
                     }
                     self.input.push(c);
+                    self.pick = None;
+                    self.confirm = None;
                 }
                 _ => {}
             }
@@ -736,6 +872,22 @@ impl Editor {
     }
 
     fn click(&mut self, x: usize, y: usize) {
+        if self.files() {
+            for (i, (_, at)) in PLACES.iter().enumerate() {
+                let bx = LIST_X + 10 + i * 110;
+                if (bx..bx + 100).contains(&x) && (TOP + 8..TOP + 32).contains(&y) {
+                    self.input = at.chars().collect();
+                    self.pick = None;
+                    self.confirm = None;
+                    return;
+                }
+            }
+            if (LIST_X..LIST_X + LIST_W).contains(&x) && y >= LIST_Y && (y - LIST_Y) / LINE_H < self.rows().len().min(LIST_ROWS) {
+                self.pick = Some((y - LIST_Y) / LINE_H);
+                self.answer();
+            }
+            return;
+        }
         if y < TABS_H {
             let i = x / TAB_W;
             if i < self.docs.len() {
@@ -751,6 +903,44 @@ impl Editor {
                 d.col = (d.left + (x - GUTTER) / CHAR_W).min(d.lines[row].len());
             }
         }
+    }
+
+    /// The file list over the text: the two places (Tab switches), the folder, its rows (Up / Down / click).
+    fn draw_files(&self, c: &mut Canvas) {
+        let text: String = self.input.iter().collect();
+        let (dir, _) = split_input(&text);
+        let rows = self.rows();
+        let h = LIST_Y - TOP + LIST_ROWS * LINE_H + 40;
+        c.fill(LIST_X - 2, TOP - 2, LIST_W + 4, h + 4, CURSOR);
+        c.fill(LIST_X, TOP, LIST_W, h, BG);
+        for (i, (label, at)) in PLACES.iter().enumerate() {
+            let on = dir.starts_with(at);
+            let x = LIST_X + 10 + i * 110;
+            c.fill(x, TOP + 8, 100, 24, if on { CURSOR } else { TAB_OFF });
+            c.text(x + 10, TOP + 12, label, if on { BG } else { TEXT }, 2);
+        }
+        let shown: String = dir.chars().rev().take((LIST_W - 260) / 6).collect::<Vec<_>>().into_iter().rev().collect();
+        c.text(LIST_X + 240, TOP + 16, &shown, DIM, 1);
+        let place_missing = PLACES.iter().any(|(_, at)| dir == *at) && cyber_user::stat(dir.trim_end_matches('/')) < 0;
+        if rows.is_empty() {
+            let why = if place_missing { "(nu e pus / nu exista)" } else { "(nimic aici; scrie un nume nou)" };
+            c.text(LIST_X + 14, LIST_Y + 4, why, DIM, 2);
+        }
+        for (i, (name, folder)) in rows.iter().take(LIST_ROWS).enumerate() {
+            let y = LIST_Y + i * LINE_H;
+            if self.pick == Some(i) {
+                c.fill(LIST_X + 6, y - 2, LIST_W - 12, LINE_H, CURRENT);
+                c.fill(LIST_X + 6, y - 2, 4, LINE_H, CURSOR);
+            }
+            let label: String = if *folder { format!("{}/", name) } else { name.clone() };
+            let label: String = label.chars().take((LIST_W - 40) / CHAR_W).collect();
+            c.text(LIST_X + 16, y + 2, &label, if *folder { TYPE } else { TEXT }, 2);
+        }
+        if rows.len() > LIST_ROWS {
+            c.text(LIST_X + 16, LIST_Y + LIST_ROWS * LINE_H + 4, &format!("... si inca {} (scrie inceputul numelui)", rows.len() - LIST_ROWS), DIM, 1);
+        }
+        let help = if self.ask == Ask::SaveAs { "Sus/Jos alege, Enter intra in dosar sau salveaza, Tab stick/disc" } else { "Sus/Jos alege, Enter deschide, Tab stick/disc, Esc renunta" };
+        c.text(LIST_X + 16, TOP + h - 16, help, DIM, 1);
     }
 
     fn draw(&mut self, c: &mut Canvas, win: &Window) {
@@ -807,6 +997,9 @@ impl Editor {
                 c.fill(GUTTER + (d.col - d.left) * CHAR_W, y, 2, LINE_H - 2, CURSOR);
             }
         }
+        if self.files() {
+            self.draw_files(c);
+        }
         if self.ask != Ask::None {
             let label = match self.ask {
                 Ask::Find => "Cauta (Enter = urmatorul, Esc):",
@@ -845,6 +1038,67 @@ impl Editor {
     }
 }
 
+// ---- the file list of Open / Save as (P6-TUF-45, coada #43) ----
+
+/// The folder part of what is typed (up to the last `/`, kept) and the name part after it.
+fn split_input(input: &str) -> (&str, &str) {
+    match input.rfind('/') {
+        Some(i) => (&input[..=i], &input[i + 1..]),
+        None => ("/disk/", input),
+    }
+}
+
+/// The rows of the list for `dir`: `..` (when not at a place's top), then folders, then files, those starting with
+/// `prefix` (case ignored); `.cos` and the editor's own `.nou` files are not shown. (name, is a folder)
+fn entries(dir: &str, prefix: &str) -> Vec<(String, bool)> {
+    let mut buf = alloc::vec![0u8; 32 * 1024];
+    let n = cyber_user::list(dir.trim_end_matches('/'), &mut buf);
+    let mut v: Vec<(String, bool)> = Vec::new();
+    if n < 0 {
+        return v;
+    }
+    let low = prefix.to_lowercase();
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    for line in text.lines() {
+        let (name, folder) = match line.strip_suffix('/') {
+            Some(d) => (d, true),
+            None => (line, false),
+        };
+        if name.is_empty() || name == ".cos" || name.ends_with(".nou") || !name.to_lowercase().starts_with(&low) {
+            continue;
+        }
+        v.push((String::from(name), folder));
+    }
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    let top = dir.trim_end_matches('/').matches('/').count() <= 1;
+    if !top && "..".starts_with(&low) {
+        v.insert(0, (String::from(".."), true));
+    }
+    v
+}
+
+/// `dir` + a chosen row: a folder gives the new folder (ending in `/`), a file its full path.
+fn apply_row(dir: &str, name: &str, folder: bool) -> String {
+    if name == ".." {
+        let t = dir.trim_end_matches('/');
+        return match t.rfind('/') {
+            Some(i) if i > 0 => format!("{}/", &t[..i]),
+            _ => String::from(dir),
+        };
+    }
+    if folder {
+        format!("{}{}/", dir, name)
+    } else {
+        format!("{}{}", dir, name)
+    }
+}
+
+const LIST_ROWS: usize = 14;
+const LIST_X: usize = 60;
+const LIST_W: usize = W - 120;
+const LIST_Y: usize = TOP + 40;
+const PLACES: [(&str, &str); 2] = [("Stick", "/usb/"), ("Disc", "/disk/")];
+
 fn count_in(line: &[char], what: &[char]) -> usize {
     if what.is_empty() || line.len() < what.len() {
         return 0;
@@ -864,7 +1118,7 @@ fn count_in(line: &[char], what: &[char]) -> usize {
 
 fn main() -> i64 {
     let paths: Vec<String> = cyber_user::args().skip(1).map(|s| s.to_string()).collect();
-    let mut e = Editor { docs: Vec::new(), cur: 0, ask: Ask::None, input: Vec::new(), find: Vec::new(), status: String::new(), quit_warned: false, close_warned: false, prefilled: false };
+    let mut e = Editor { docs: Vec::new(), cur: 0, ask: Ask::None, input: Vec::new(), find: Vec::new(), status: String::new(), quit_warned: false, close_warned: false, prefilled: false, pick: None, confirm: None };
     for p in paths.iter().take(MAX_TABS) {
         e.open_path(p);
     }

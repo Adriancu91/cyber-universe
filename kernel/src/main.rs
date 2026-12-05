@@ -24,6 +24,8 @@ mod pci;
 mod power;
 mod proc;
 mod sched;
+mod seif;
+mod servicii; // P6-TUF-40: the start-up manager
 mod shell;
 mod syscall;
 mod term;
@@ -182,12 +184,28 @@ extern "C" fn kernel_main() -> ! {
             power::reboot(None); // the session came from the list: back to Windows, as at the list's end
         }
         revenire::system_ready();
-        revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
+        // P6-TUF-40: each of these can be turned off in Setari > Pornire (`pornire_<nume> = "oprit"`).
+        if servicii::enabled("actualizari") {
+            revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
+        }
         pornire::system_ready();
         shell::panou::start_at_boot(); // P6-TUF-03: only the QEMU OS on TUF has `hub/panou-la-pornire`
-        net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
-        shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
-        run_desktop(); // the desktop first; when it closes (Escape), the text shell
+        if servicii::enabled("consola") {
+            net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
+        }
+        if servicii::enabled("hub") {
+            shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
+        }
+        if servicii::enabled("copii") {
+            shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
+        }
+        let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
+        if !off.is_empty() {
+            info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
+        }
+        if servicii::enabled("desktop") {
+            run_desktop(&["desktop", "pornire"]); // the desktop first; when it closes (Escape), the text shell
+        }
         loop {
             shell::run();
         }
@@ -195,12 +213,12 @@ extern "C" fn kernel_main() -> ! {
 }
 
 /// Starts the desktop if there is a screen and a `/bin/desktop`, and waits until it closes. Returns
-/// whether it ran.
-fn run_desktop() -> bool {
+/// whether it ran. P6-TUF-34: a real start passes `pornire` (the first-start steps when there are no settings yet).
+fn run_desktop(args: &[&str]) -> bool {
     if ui::screen_size().is_none() {
         return false;
     }
-    match proc::spawn_path("/bin/desktop", &["desktop"]) {
+    match proc::spawn_path("/bin/desktop", args) {
         Ok(id) => {
             proc::wait(id);
             true
@@ -327,6 +345,28 @@ fn run_tests() -> ! {
     test_update();
     #[cfg(feature = "test-magazin")]
     test_magazin();
+    #[cfg(feature = "test-servicii")]
+    test_services();
+    #[cfg(feature = "test-aplicatii")]
+    shell::panou::self_test_apps(); // P6-TUF-43
+    #[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]
+    test_copies(); // P6-TUF-41
+    #[cfg(feature = "test-copii-tuf")]
+    test_copies_tuf(); // P6-TUF-41 step 3
+    #[cfg(feature = "test-kronos-fereastra")]
+    test_kronos_window(); // P6-TUF-44
+    #[cfg(feature = "test-editor-fisiere")]
+    test_editor_files(); // P6-TUF-45
+    #[cfg(feature = "test-stres")]
+    test_stress();
+    #[cfg(feature = "test-drepturi")]
+    test_app_rights();
+    #[cfg(feature = "test-seif")]
+    test_vault();
+    #[cfg(feature = "test-ajutor")]
+    test_help();
+    #[cfg(feature = "test-prima-pornire")]
+    test_first_start();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -337,6 +377,8 @@ fn run_tests() -> ! {
     shell::live::guard_test(); // P6-133
     #[cfg(feature = "test-ghpush")]
     test_ghpush();
+    #[cfg(feature = "test-sinc")]
+    shell::sinc::self_test(); // P6-TUF-35
     #[cfg(feature = "test-panou")]
     shell::panou::self_test(); // P6-TUF-01 step 3
     #[cfg(feature = "test-usb")]
@@ -3006,7 +3048,7 @@ fn test_terminal() {
         }
         drivers::keyboard::push_key(drivers::keyboard::Key::Escape);
     });
-    assert!(run_desktop(), "desktopul nu a pornit");
+    assert!(run_desktop(&["desktop"]), "desktopul nu a pornit");
     info!("test: desktop la pornire OK");
 }
 
@@ -3556,6 +3598,1009 @@ fn test_claude_tools() {
 /// private repository answers 404), with a release whose kernel does not match its sum (nothing may change; before it
 /// an interrupted earlier update is imitated, which must be repaired), then the real update and once more (already up
 /// to date). tools/after-update.sh then compares the disk with the release files.
+/// P6-TUF-28 (coada #26), scenario `seif`: the vault with a TEST password (from a test file, never a real one) and small
+/// Argon2 parameters. Create, import a test token (the plain file goes away, the value comes from the vault), list
+/// without values, close (memory wiped), a wrong password, one changed byte, a new password.
+#[cfg(feature = "test-seif")]
+fn test_vault() {
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    let run = |args: &[&str], what: &str| {
+        let mut all = alloc::vec!["seif"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/seif", &all).expect("test: /bin/seif");
+        let code = proc::wait_child(id);
+        info!("test: seif ({}) a iesit cu codul {}", what, code);
+        code
+    };
+    let token: &[u8] = b"tok-de-proba-pentru-seif\n";
+    put("/disk/github.token", token);
+    put("/disk/parola-test.txt", b"parola-de-test-1\n");
+    put("/disk/parola-noua.txt", b"alta-parola-de-test\n");
+    put("/disk/parola-gresita.txt", b"nu-e-parola-buna\n");
+    assert!(run(&["creeaza", "--test", "--parola-din", "/disk/parola-test.txt"], "creeaza") == 0, "test seif: creare");
+    assert!(run(&["importa"], "importa") == 0, "test seif: import");
+    assert!(fs::kind("/disk/github.token").is_err(), "test seif: fisierul text a ramas");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: valoarea din seif nu e tokenul");
+    let file = fs::read_all("/disk/seif.cus").expect("test: /disk/seif.cus");
+    assert!(!file.windows(12).any(|w| w == &token[..12]), "test seif: tokenul se vede in clar in seif.cus");
+    // A program that does not ask for the secret does not see it (cat opens it without asking).
+    let id = proc::spawn_path("/bin/cat", &["cat", "/disk/github.token"]).expect("test: /bin/cat");
+    assert!(proc::wait_child(id) != 0, "test seif: cat a citit secretul fara sa-l ceara");
+    assert!(run(&["lista"], "lista") == 0, "test seif: lista");
+    assert!(run(&["inchide"], "inchide") == 0 && seif::is_closed() && seif::get("/disk/github.token").is_none(), "test seif: inchiderea");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-gresita.txt"], "parola gresita") == 1, "test seif: parola gresita a deschis");
+    // One changed byte: refused, nothing read.
+    let mut bad = file.clone();
+    let at = bad.len() - 20;
+    bad[at] ^= 1;
+    put("/disk/seif.cus", &bad);
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "un octet schimbat") == 1 && seif::is_closed(), "test seif: un seif schimbat s-a deschis");
+    put("/disk/seif.cus", &file);
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "deschide") == 0, "test seif: deschidere");
+    assert!(run(&["schimba-parola", "--parola-din", "/disk/parola-noua.txt"], "schimba-parola") == 0, "test seif: schimbarea parolei");
+    assert!(run(&["inchide"], "inchide din nou") == 0, "test seif: inchidere");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "parola veche") == 1, "test seif: parola veche merge inca");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-noua.txt"], "parola noua") == 0, "test seif: parola noua nu merge");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul s-a pierdut la schimbarea parolei");
+    // P6-356: a write stopped between removing the old file and renaming the new one leaves only `seif.cus.nou` (already
+    // checked): the next search puts it back, and it opens with the same password.
+    assert!(run(&["inchide"], "inchide inainte de .nou") == 0, "test seif: inchidere inainte de .nou");
+    let saved = fs::read_all("/disk/seif.cus").expect("test seif: seif.cus");
+    fs::rename("/disk/seif.cus", "/disk/seif.cus.nou").expect("test seif: redenumire in .nou");
+    assert!(seif::status() == 1, "test seif: seif.cus.nou ramas singur nu a fost pus la loc");
+    assert!(fs::read_all("/disk/seif.cus").as_deref() == Ok(&saved[..]) && fs::kind("/disk/seif.cus.nou").is_err(), "test seif: .nou pus gresit");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-noua.txt"], "dupa .nou") == 0, "test seif: dupa .nou nu se deschide");
+    serial_println!("test: seif .nou pus la loc OK");
+
+    // Step 3: closing by itself. `inchide-dupa 5` saves the setting and sets the kernel's limit; a short limit (test
+    // only) closes the unused vault at the next status question, as the desktop asks every 30 s.
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    assert!(run(&["inchide-dupa", "5"], "inchide-dupa 5") == 0 && seif::idle_ms() == 300_000, "test seif: inchide-dupa 5");
+    let set = fs::read_all("/disk/config/settings.toml").unwrap_or_default();
+    assert!(set.windows(23).any(|w| w == b"seif_inchide_dupa = \"5\""), "test seif: setarea nu e salvata");
+    assert!(run(&["inchide-dupa", "x"], "inchide-dupa x") == 2, "test seif: inchide-dupa x");
+    seif::set_idle_ms(300);
+    sched::sleep_ms(500);
+    assert!(seif::status() == 1 && seif::is_closed(), "test seif: nu s-a inchis singur");
+    seif::set_idle_ms(0);
+    serial_println!("test: seif inchis singur OK");
+
+    // Step 3: the password window. A wrong password: refused, the window stays; the right one (typed after Tab shows
+    // the letters): opened, the window ends with 0. Not needed when the vault is open.
+    use drivers::keyboard::{Key, push_key};
+    let typ = |text: &str| {
+        for ch in text.chars() {
+            push_key(Key::Char(ch));
+            sched::sleep_ms(15);
+        }
+    };
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test seif: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let win = proc::spawn_path("/bin/seif", &["seif", "fereastra"]).expect("test: seif fereastra");
+    wait_for("fereastra de parola nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(300);
+    typ("parola-gresita");
+    push_key(Key::Enter);
+    sched::sleep_ms(2500);
+    assert!(seif::is_closed() && ui::top_window().is_some_and(|(o, _)| o == win), "test seif: parola gresita a deschis sau a inchis fereastra");
+    typ("alta-parola");
+    serial_println!("SEIF: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Tab);
+    typ("-de-test");
+    push_key(Key::Enter);
+    assert!(proc::wait(win) == 0 && !seif::is_closed(), "test seif: fereastra nu a deschis seiful cu parola buna");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul dupa fereastra");
+    assert!(run(&["fereastra"], "fereastra cu seiful deschis") == 0, "test seif: fereastra cand seiful e deschis");
+    serial_println!("test: seif fereastra OK");
+    // The desktop starts the window by itself when a closed vault exists.
+    seif::close();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("desktopul nu porneste fereastra seifului", &|| top_name().as_deref() == Some("seif"));
+    let shown = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    push_key(Key::Escape);
+    assert!(proc::wait(shown) == 1 && seif::is_closed(), "test seif: Esc (mai tarziu) nu iese cu 1");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: seif la pornirea desktopului OK");
+    serial_println!("test: seif OK");
+}
+
+/// P6-TUF-34 (coada #32), scenario `prima-pornire`: a start with no settings. `desktop pornire` opens the first-start
+/// steps; Esc (later) saves nothing; the second time: Romanian keyboard, time zone +3, a name, Termina; the settings
+/// have the three lines and the desktop greets. With settings saved, `desktop pornire` does not show the steps again.
+#[cfg(feature = "test-prima-pornire")]
+fn test_first_start() {
+    use drivers::keyboard::{Key, push_key};
+    for p in ["/usb/config/settings.toml", "/disk/config/settings.toml"] {
+        let _ = fs::remove(p);
+    }
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test prima pornire: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(120);
+    };
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/config/settings.toml").unwrap_or_default()).into_owned();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    wait_for("pasii primei porniri nu apar", &|| top_name().as_deref() == Some("prima-pornire"));
+    sched::sleep_ms(300);
+    let steps = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    key(Key::Escape);
+    assert!(proc::wait(steps) == 1 && fs::kind("/disk/config/settings.toml").is_err(), "test prima pornire: Esc a salvat ceva");
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    wait_for("pasii nu apar a doua oara", &|| top_name().as_deref() == Some("prima-pornire"));
+    sched::sleep_ms(300);
+    let steps = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    key(Key::Char('2'));
+    key(Key::Char('1')); // Romanian after all
+    key(Key::Enter);
+    key(Key::Right); // +2 -> +3
+    key(Key::Enter);
+    for ch in "Proba Test".chars() {
+        key(Key::Char(ch));
+    }
+    key(Key::Enter);
+    key(Key::Enter); // the network page
+    sched::sleep_ms(300);
+    serial_println!("PRIMA-PORNIRE: captura");
+    sched::sleep_ms(1500);
+    key(Key::Enter); // Termina
+    assert!(proc::wait(steps) == 0, "test prima pornire: Termina nu iese cu 0");
+    let t = read();
+    assert!(t.contains("tastatura = \"ro\"") && t.contains("fus_orar = \"+3\"") && t.contains("nume = \"Proba Test\""), "test prima pornire: setarile: {:?}", t);
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    // With settings: no steps; the desktop greets by name.
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    sched::sleep_ms(2500);
+    assert!(top_name().as_deref() != Some("prima-pornire"), "test prima pornire: pasii au aparut desi exista setari");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: prima pornire OK");
+}
+
+/// P6-TUF-33 (coada #31), scenario `ajutor`: the help pages. Every page has a title, search words and a program that
+/// exists; the terminal commands (list, a shortened subject, a search, an unknown subject); the window: typing searches,
+/// Enter starts the page's program (`seif`, which prints the vault's state), Esc twice closes.
+#[cfg(feature = "test-ajutor")]
+fn test_help() {
+    use drivers::keyboard::{Key, push_key};
+    let names = fs::list("/ajutor").expect("test ajutor: /ajutor");
+    assert!(names.len() >= 30, "test ajutor: doar {} pagini", names.len());
+    for (n, _) in &names {
+        let text = alloc::string::String::from_utf8(fs::read_all(&alloc::format!("/ajutor/{}", n)).expect("test ajutor: pagina")).expect("test ajutor: text");
+        assert!(text.starts_with("# ") && text.contains("\ncuvinte: "), "test ajutor: {}: fara titlu sau cuvinte", n);
+        let prog = text.lines().find_map(|l| l.strip_prefix("program:")).map(str::trim).unwrap_or("");
+        let bin = prog.split(' ').next().unwrap_or("");
+        assert!(bin.is_empty() || fs::kind(&alloc::format!("/bin/{}", bin)).is_ok(), "test ajutor: {}: programul {} nu exista", n, bin);
+    }
+    serial_println!("test: ajutor: {} pagini, toate cu programe care exista", names.len());
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["ajutor"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/ajutor", &all).expect("test: /bin/ajutor");
+        proc::wait(id)
+    };
+    assert!(run(&["lista"]) == 0, "test ajutor: lista");
+    assert!(run(&["fis"]) == 0, "test ajutor: fis");
+    assert!(run(&["cauta", "parola"]) == 0, "test ajutor: cauta parola");
+    assert!(run(&["nimicxyz"]) == 1, "test ajutor: un subiect necunoscut nu iese cu 1");
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test ajutor: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let win = proc::spawn_path("/bin/ajutor", &["ajutor"]).expect("test: ajutor");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(300);
+    for ch in "seif".chars() {
+        push_key(Key::Char(ch));
+        sched::sleep_ms(30);
+    }
+    sched::sleep_ms(400);
+    serial_println!("AJUTOR: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Enter);
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    sched::sleep_ms(100);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test ajutor: fereastra nu iese cu 0");
+    serial_println!("test: ajutor OK");
+}
+
+/// P6-TUF-27 (coada #25), scenario `drepturi-aplicatii`: the rights of installed modules, set by the kernel from outside.
+/// A module installed before P6-TUF-27 gets, once, its rights of before ("toate"). The test module `drepturi` asks for
+/// `retea` and `fisiere:/disk/documente:citire`: without approval it gets only its own folder; approved, exactly those;
+/// version 2 asks for `procese` too and starts with the old rights until that is approved. The file with the approved
+/// rights, the other folders and the secrets stay hidden from it.
+/// P6-TUF-40 (coada #38): the start-up manager. The shell's `servicii` turns one off and on in the settings file (every
+/// other line kept; the safety ones refused); then Setari > Pornire: the first press asks "Sigur?", the second saves,
+/// and the kernel reads the same key.
+/// P6-TUF-41 (coada #39): backups on the FAT32 test disk (`/disk` plays the stick): the black list, the rotation
+/// rule, a copy made and checked, one damaged byte / a cut copy / a copy without GATA.txt / a path with `..` refused,
+/// one file and then all put back (the old ones in the trash), 8 copies -> 7, a full disk refuses to start.
+/// P6-TUF-44 (coada #42), scenario `kronos-fereastra`: `kronos --fereastra` with the tiny model: two questions typed in
+/// the window (Enter asks), both exchanges in the history and drawn as bubbles (screenshot); "Sterge conversatia"
+/// pressed once only asks, the second press moves the history aside; Esc closes with 0. `kronos-chat` starts it too.
+/// P6-TUF-45 (coada #43), scenario `editor-fisiere`: the editor's file list and its trash. Saving over a file puts the
+/// version from before in `/disk/.cos/editor/<ora>/...` (once per open file); Ctrl+O lists the folder (Tab = stick /
+/// disc, the typed start of a name picks the row, Enter goes into a folder or opens); Save as onto another file asks a
+/// second Enter and that file's old version goes to the trash too.
+#[cfg(feature = "test-editor-fisiere")]
+fn test_editor_files() {
+    use alloc::{string::String, vec::Vec};
+    use drivers::keyboard::{Key, push_key};
+    let text = |p: &str| String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let put = |p: &str, d: &str| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test editor-fisiere: fisier");
+        assert!(fs::write(p, 0, d.as_bytes()) == Ok(d.len()));
+    };
+    let _ = fs::create("/disk/documente", fs::Kind::Dir);
+    let _ = fs::create("/disk/documente/scrisori", fs::Kind::Dir);
+    put("/disk/documente/a.txt", "prima varianta\n");
+    put("/disk/documente/b.txt", "b vechi\n");
+    put("/disk/documente/scrisori/c.txt", "scrisoare\n");
+    // Every file in the editor's trash (any time stamp): path inside the stamp -> text.
+    let trash = || -> Vec<(String, String)> {
+        let mut v = Vec::new();
+        for (stamp, _) in fs::list("/disk/.cos/editor").unwrap_or_default() {
+            for (name, _) in fs::list(&alloc::format!("/disk/.cos/editor/{}/documente", stamp)).unwrap_or_default() {
+                let p = alloc::format!("/disk/.cos/editor/{}/documente/{}", stamp, name);
+                v.push((alloc::format!("documente/{}", name), text(&p)));
+            }
+        }
+        v.sort();
+        v
+    };
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/documente/a.txt"]).expect("test: /bin/editor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == ed) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test editor-fisiere: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(match c {
+                '\n' => Key::Enter,
+                '\t' => Key::Tab,
+                '\u{2193}' => Key::Down,
+                c => Key::Char(c),
+            });
+            sched::sleep_ms(30);
+        }
+        sched::sleep_ms(300);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(400);
+    };
+    // 1. Saving over a.txt: the old one in the trash; a second save does not add another.
+    keys("X");
+    ctrl('s');
+    assert!(text("/disk/documente/a.txt") == "Xprima varianta\n", "test editor-fisiere: a.txt = {:?}", text("/disk/documente/a.txt"));
+    keys("Y");
+    ctrl('s');
+    assert!(text("/disk/documente/a.txt") == "XYprima varianta\n");
+    let t = trash();
+    assert!(t == [(String::from("documente/a.txt"), String::from("prima varianta\n"))], "test editor-fisiere: cosul: {:?}", t);
+    serial_println!("test: editor-fisiere: salvarea peste a.txt pune varianta veche in cos (o data) OK");
+    // 2. Ctrl+O: Tab to the stick (none here) and back, `scr` + Enter goes into scrisori/, `c` + Enter opens c.txt.
+    ctrl('o');
+    keys("\t");
+    keys("\t");
+    keys("documente/scr\n");
+    keys("c\n");
+    sched::sleep_ms(300);
+    // 3. A new tab, Save as: the list of /disk/documente/scrisori/ (screenshot), `..` with Down + Enter goes up,
+    // `b.txt` exists -> asks; the second Enter saves and b's old version goes to the trash.
+    ctrl('n');
+    keys("text nou");
+    ctrl('s');
+    sched::sleep_ms(500);
+    serial_println!("EDITOR-FISIERE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    keys("\u{2193}\n");
+    keys("b.txt\n");
+    assert!(text("/disk/documente/b.txt") == "b vechi\n", "test editor-fisiere: b.txt inlocuit fara a doua confirmare");
+    keys("\n");
+    assert!(text("/disk/documente/b.txt") == "text nou", "test editor-fisiere: b.txt = {:?}", text("/disk/documente/b.txt"));
+    let t = trash();
+    assert!(t.len() == 2 && t[1] == (String::from("documente/b.txt"), String::from("b vechi\n")), "test editor-fisiere: cosul: {:?}", t);
+    serial_println!("test: editor-fisiere: Salveaza ca peste b.txt cere Enter din nou, cel vechi in cos OK");
+    ctrl('q');
+    assert!(proc::wait(ed) == 0, "test editor-fisiere: editorul nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: editor-fisiere OK");
+}
+
+#[cfg(feature = "test-kronos-fereastra")]
+fn test_kronos_window() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test kronos fereastra: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(60);
+        }
+    };
+    let hist = "/disk/kronos-fereastra.txt";
+    let text = || alloc::string::String::from_utf8(fs::read_all(hist).unwrap_or_default()).unwrap_or_default();
+    let _ = fs::remove(hist);
+    let _ = fs::remove("/disk/kronos-fereastra-vechi-1.txt");
+    let args = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", hist, "--fereastra"];
+    let app = proc::spawn_path("/bin/kronos", &args).expect("test kronos fereastra: /bin/kronos");
+    wait_for("fereastra nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(1500); // the model is read after the window opens
+    typed("Ce faci?\n");
+    wait_for("primul raspuns nu ajunge in istoric", 60, &|| text().contains("Raspuns: "));
+    typed("Spune ceva despre mere\n");
+    wait_for("al doilea raspuns nu ajunge in istoric", 60, &|| text().matches("Raspuns: ").count() == 2);
+    let h = text();
+    assert!(h.starts_with("Intrebare: Ce faci?\nRaspuns: ") && h.contains("Intrebare: Spune ceva despre mere\nRaspuns: "), "test kronos fereastra: istoricul: {:?}", h);
+    serial_println!("test: kronos fereastra: 2 intrebari tastate, 2 raspunsuri in istoric OK");
+    sched::sleep_ms(500);
+    serial_println!("KRONOS-FEREASTRA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // "Sterge conversatia" (W-250..W-16, H-40..H-10 of the 720 x 480 window).
+    let click = || {
+        let (_, (sx, sy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
+        let (x, y) = (sx + 720 - 133, sy + 480 - 25);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(600);
+    };
+    click();
+    assert!(fs::read_all(hist).is_ok(), "test kronos fereastra: prima apasare a sters deja");
+    click();
+    wait_for("a doua apasare nu muta istoricul", 10, &|| fs::read_all(hist).is_err());
+    let old = fs::read_all("/disk/kronos-fereastra-vechi-1.txt").unwrap_or_default();
+    assert!(old == h.as_bytes(), "test kronos fereastra: istoricul mutat deoparte nu e acelasi");
+    serial_println!("test: kronos fereastra: Sterge cere Sigur?, apoi muta istoricul deoparte OK");
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test kronos fereastra: Esc nu inchide cu 0");
+    // The launcher's way in: kronos-chat starts `kronos --fereastra` (its window opens before the model is looked for).
+    let chat = proc::spawn_path("/bin/kronos-chat", &["kronos-chat"]).expect("test kronos fereastra: /bin/kronos-chat");
+    assert!(proc::wait(chat) == 0, "test kronos fereastra: kronos-chat nu porneste kronos");
+    let started = || proc::list().into_iter().find(|(id, n)| n == "kronos" && *id != app).map(|(id, _)| id);
+    // (kronos-chat's exit 0 = the spawn worked; the started kronos may already have left for want of a model)
+    sched::sleep_ms(2000);
+    if let Some(id) = started() {
+        proc::kill(id);
+        proc::wait(id);
+    }
+    serial_println!("test: kronos fereastra OK");
+}
+
+/// P6-TUF-41 step 3: each copy goes to the panel on TUF too (`panou.py --test-copii`, 10.0.2.2:18463), never with the
+/// vault in it; the panel checks it and answers its sum. `tuf = "nu"` keeps it on the stick; a key the panel does not
+/// know is refused there while the stick's copy is still made.
+#[cfg(feature = "test-copii-tuf")]
+fn test_copies_tuf() {
+    use shell::copii;
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test copii-tuf: fisier");
+        assert!(fs::write(path, 0, data) == Ok(data.len()), "test copii-tuf: scriere {}", path);
+    };
+    for d in ["/disk/documente", "/disk/config", "/disk/hub"] {
+        let _ = fs::create(d, fs::Kind::Dir);
+    }
+    put("/disk/documente/a.txt", b"pe TUF");
+    let big: alloc::vec::Vec<u8> = (0..1536 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 11) as u8).collect();
+    put("/disk/documente/mare.bin", &big); // more than one piece of 1 MiB
+    put("/disk/seif.cus", b"CYBSEIF1 seiful nu pleaca de pe stick");
+    put("/disk/hub/copii.cheie", b"cheie-de-test-copii-cyber-universe-0123456789");
+    put("/disk/hub/panou.conf", b"# test\nadresa = 10.0.2.2:18463\n");
+    put("/disk/config/copii.toml", b"pastreaza = 7\n");
+    assert!(net::wait_ready(5000), "test copii-tuf: DHCP nu a dat nicio adresa");
+    for i in 0..3 {
+        let line = copii::make().expect("test copii-tuf: copia");
+        serial_println!("{}", line);
+        assert!(line.contains("pe TUF: trimisa si verificata"), "test copii-tuf: copia {}: {}", i, line);
+    }
+    // The stick's copies keep the vault; TUF's do not (the panel refuses one that has it).
+    let first = copii::names().into_iter().next().unwrap();
+    let r = copii::command(&["trimite", &first]);
+    assert!(r.contains("panoul a refuzat") && r.contains("seif.cus"), "test copii-tuf: copia cu seif trimisa: {}", r);
+    serial_println!("test: copii-tuf: 3 copii trimise si verificate pe TUF, fara seif; cea cu seif refuzata OK");
+    put("/disk/config/copii.toml", b"pastreaza = 7\ntuf = \"nu\"\n");
+    let line = copii::make().expect("test copii-tuf: copia doar pe stick");
+    assert!(!line.contains("pe TUF"), "test copii-tuf: tuf = nu: {}", line);
+    put("/disk/config/copii.toml", b"pastreaza = 7\n");
+    put("/disk/hub/copii.cheie", b"alta-cheie-alta-cheie-alta-cheie-alta-00");
+    let line = copii::make().expect("test copii-tuf: copia cu alta cheie (pe stick merge)");
+    assert!(line.contains("pe TUF: NU (panoul a raspuns 403"), "test copii-tuf: cheie straina: {}", line);
+    serial_println!("test: copii-tuf: tuf = nu ramane pe stick; o cheie pe care TUF nu o stie e refuzata acolo, copia de pe stick ramane OK");
+    serial_println!("test: copii-tuf OK");
+}
+
+#[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]
+fn test_copies() {
+    use alloc::{format, string::String, vec::Vec};
+    use shell::copii;
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test copii: fisier");
+        assert!(fs::write(path, 0, data) == Ok(data.len()), "test copii: scriere {}", path);
+    };
+    let mkdir = |p: &str| {
+        let _ = fs::create(p, fs::Kind::Dir);
+    };
+    let read = |p: &str| fs::read_all(p).unwrap_or_default();
+
+    // 1. The rules, without files.
+    for bad in ["documente/firmware/nvidia.bin", "firmware/x", "config/claude.cheie", "config/claude.cheie.vechi", "documente/github.token",
+        "cyber.rw", "hub/sinc.cheie", "documente/X.CHEIE", "copii/copie-1.cc", ".cos/a",
+        // P6-360: every secret the kernel hides (claude.key too) and the whole hub folder (keys, switches, journals).
+        "config/claude.key", "documente/CLAUDE.KEY", "hub/panou-jurnal.txt", "hub/agent-placa.txt", "hub/la-pornire", "hub"] {
+        assert!(copii::excluded(bad), "test copii: `{}` trebuia exclus", bad);
+    }
+    for good in ["documente/a.txt", "config/settings.toml", "documente/firmware-notite.txt", "sincron/cheie.txt"] {
+        assert!(!copii::excluded(good), "test copii: `{}` exclus degeaba", good);
+    }
+    let c = crate::proc::rights::canonical("/etc/hub/copii.cheie").expect("test: cale");
+    assert!(crate::proc::rights::is_kernel_only(&c), "test copii: copii.cheie trebuie sa fie doar a nucleului");
+    for bad in ["", "/a", "a/../b", "..", "a//b", "a/./b", "a\nb"] {
+        assert!(!copii::safe_rel(bad), "test copii: cale `{:?}` acceptata", bad);
+    }
+    let c = copii::parse_conf("dosare = \"documente, /config/, ../x\"\nseif = \"nu\"\npastreaza = 3\n");
+    assert!(c.dirs == ["documente", "config"] && !c.vault && c.keep == 3 && c.weeks == 4, "test copii: setarile: {:?}", c);
+    assert_eq!(copii::days_from_civil(1970, 1, 1), 0);
+    assert_eq!(copii::days_from_civil(2026, 12, 5), 20792);
+    let today = copii::days_from_civil(2026, 12, 5); // a Saturday
+    let n = |s: &str| String::from(s);
+    // The newest 7 stay; this week already has copies kept, so its older ones (30 Nov) leave; of the 4 weeks before,
+    // the newest of each stays (25 Nov, 12 Nov, 6 Nov; none on 16-22 Nov); older than 4 weeks (20 Oct) leaves.
+    let names: Vec<String> = ["copie-20261020-100000.cc", "copie-20261105-100000.cc", "copie-20261106-100000.cc", "copie-20261112-100000.cc",
+        "copie-20261125-100000.cc", "copie-20261130-090000.cc", "copie-20261130-100000.cc", "copie-20261201-100000.cc", "copie-20261202-100000.cc",
+        "copie-20261203-100000.cc", "copie-20261203-110000.cc", "copie-20261204-100000.cc", "copie-20261205-100000.cc", "copie-20261205-110000.cc"]
+        .iter().map(|s| n(s)).collect();
+    let gone = copii::to_drop(&names, 7, 4, today);
+    assert!(gone == [n("copie-20261020-100000.cc"), n("copie-20261105-100000.cc"), n("copie-20261130-090000.cc"), n("copie-20261130-100000.cc")],
+        "test copii: rotatia: {:?}", gone);
+    assert!(copii::fits(1, copii::RESERVE + 1) && !copii::fits(2, copii::RESERVE + 1));
+    // Step 2, the schedule: none yet = due; the newest one counts; a missed one is due at once.
+    let t = copii::time_of("copie-20261205-100000.cc").expect("test copii: ora din nume");
+    assert_eq!(t, 20792 * 86400 + 10 * 3600);
+    assert!(copii::time_of("copie-20261205-100000-2.cc") == Some(t) && copii::time_of("altceva.cc").is_none());
+    assert!(copii::due(&[], t, 24) && !copii::due(&names, t + 3600, 24) && copii::due(&names, t + 24 * 3600 + 3600, 24));
+    assert!(copii::parse_conf("ore = 6").hours == 6 && copii::parse_conf("ore = 0").hours == 1 && copii::parse_conf("").hours == 24);
+    // ustar: a long name with diacritics goes in and comes out the same, piece by piece.
+    let long = format!("documente/{}/fisier ăîșțâ.txt", "d".repeat(120));
+    let mut arch = Vec::new();
+    arch.extend_from_slice(&fs::tar::header(&long, 3, 0).expect("test copii: antet"));
+    arch.extend_from_slice(b"abc");
+    arch.extend_from_slice(&[0u8; 509]);
+    arch.extend_from_slice(&fs::tar::END);
+    let mut seen = Vec::new();
+    let mut scan = fs::tar::Scan::default();
+    for piece in arch.chunks(7) {
+        scan.feed(piece, &mut |it| {
+            match it {
+                fs::tar::Item::File { name, size } => seen.push(format!("{} {}", name, size)),
+                fs::tar::Item::Data(d) => seen.push(String::from_utf8_lossy(d).into_owned()),
+                fs::tar::Item::FileEnd => seen.push(String::from("/")),
+                fs::tar::Item::End => seen.push(String::from("end")),
+            }
+            Ok(())
+        }).expect("test copii: scan");
+    }
+    assert!(scan.ended() && seen.first() == Some(&format!("{} 3", long)) && seen.concat().contains("abc") && seen.last().map(|s| s.as_str()) == Some("end"), "test copii: scan: {:?}", seen);
+    serial_println!("test: copii: lista neagra, cai, setari, rotatia, programarea, ustar pe bucati OK");
+
+    // 2. The files of the test "stick".
+    for d in ["/disk/documente", "/disk/documente/firmware", "/disk/documente/adanc", "/disk/documente/adanc/mai adanc", "/disk/config", "/disk/sincron", "/disk/hub"] {
+        mkdir(d);
+    }
+    put("/disk/documente/a.txt", b"varianta buna");
+    put("/disk/documente/nume cu spatii ăîș.txt", "diacritice: ăîșțâ".as_bytes());
+    let big: Vec<u8> = (0..1024 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    put("/disk/documente/mare.bin", &big);
+    put("/disk/documente/gol.txt", b"");
+    put("/disk/documente/adanc/mai adanc/jos.txt", b"jos de tot");
+    put("/disk/documente/firmware/nvidia.bin", b"NU SE COPIAZA");
+    put("/disk/documente/claude.cheie", b"NU SE COPIAZA");
+    put("/disk/documente/github.token", b"NU SE COPIAZA");
+    put("/disk/config/copii.toml", b"# test\npastreaza = 7\n");
+    put("/disk/sincron/s.txt", b"din sincron");
+    put("/disk/seif.cus", b"CYBSEIF1 seif de proba");
+    let _ = fs::remove("/disk/hub/copii.cheie");
+    let r = copii::command(&["acum"]);
+    assert!(r.contains("lipseste cheia"), "test copii: fara cheie: {}", r);
+    put("/disk/hub/copii.cheie", b"cheie-de-test-copii-cyber-universe-0123456789");
+    assert!(copii::command(&["cheie"]).contains("exista deja"), "test copii: cheia s-ar fi schimbat");
+
+    // 3. A copy, checked.
+    let line = copii::make().expect("test copii: copia");
+    serial_println!("{}", line);
+    assert!(line.contains("8 fisiere") && line.contains("verificata") && line.contains("sarite (lista neagra): 3"), "test copii: {}", line);
+    let first = copii::names().pop().expect("test copii: nicio copie");
+    let path = format!("/disk/copii/{}", first);
+    let v = copii::command(&["verifica", &first]);
+    assert!(v.contains("e buna: 8 fisiere"), "test copii: verifica: {}", v);
+    serial_println!("COPII: prima {}", first);
+
+    // 4. Damaged, cut, wrong key: refused.
+    let good = read(&path);
+    let key = read("/disk/hub/copii.cheie");
+    let mut bad = good.clone();
+    bad[good.len() / 2] ^= 0x40;
+    put("/disk/stricata.cc", &bad);
+    let e = copii::check("/disk/stricata.cc", &key).expect_err("test copii: octetul stricat nu e prins");
+    assert!(e.contains("nu se verifica"), "test copii: stricata: {}", e);
+    put("/disk/taiata.cc", &good[..good.len() - copii::PIECE / 2]);
+    assert!(copii::check("/disk/taiata.cc", &key).is_err(), "test copii: copia taiata trece");
+    assert!(copii::check(&path, b"alta-cheie-alta-cheie-alta-cheie-00").is_err(), "test copii: cheia gresita trece");
+    // Made by hand: no GATA.txt; a path with `..` in it.
+    let toc = |files: &[(&str, &[u8])]| {
+        let mut body = String::from("# cyber-copii-1 cuprins\n# copie: test\n");
+        for (p, d) in files {
+            body.push_str(&format!("{} {} {}\n", cyber_crypto::sha2::Sha256::digest(d).iter().map(|b| format!("{:02x}", b)).collect::<String>(), d.len(), p));
+        }
+        let sum: String = cyber_crypto::sha2::Sha256::digest(body.as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+        body.push_str(&format!("# suma: {}\n", sum));
+        body
+    };
+    let craft = |out: &str, files: &[(&str, &[u8])], end: bool| {
+        let mut s = copii::Sealer::new(out, &key).expect("test copii: sealer");
+        let mut one = |s: &mut copii::Sealer, n: &str, d: &[u8]| {
+            s.push(&fs::tar::header(n, d.len() as u64, 0).unwrap()).unwrap();
+            s.push(d).unwrap();
+            s.push(&[0u8; 512][..fs::tar::padding(d.len() as u64)]).unwrap();
+        };
+        let t = toc(files);
+        one(&mut s, "CUPRINS.txt", t.as_bytes());
+        for (p, d) in files {
+            one(&mut s, p, d);
+        }
+        if end {
+            one(&mut s, "GATA.txt", b"gata");
+        }
+        s.push(&fs::tar::END).unwrap();
+        s.finish().unwrap();
+    };
+    craft("/disk/copii/copie-fara-gata.cc.x", &[("documente/a.txt", b"x")], false);
+    let e = copii::check("/disk/copii/copie-fara-gata.cc.x", &key).expect_err("test copii: fara GATA trece");
+    assert!(e.contains("GATA"), "test copii: fara GATA: {}", e);
+    craft("/disk/copii/copie-urata.cc.x", &[("documente/../../etc/x", b"rau")], true);
+    let e = copii::restore("/disk/copii/copie-urata.cc.x", None).expect_err("test copii: `..` pus la loc");
+    assert!(e.contains("cale refuzata"), "test copii: `..`: {}", e);
+    assert!(fs::kind("/etc/x").is_err());
+    for p in ["/disk/stricata.cc", "/disk/taiata.cc", "/disk/copii/copie-fara-gata.cc.x", "/disk/copii/copie-urata.cc.x"] {
+        let _ = fs::remove(p);
+    }
+    serial_println!("test: copii: octet stricat, copie taiata, cheie gresita, fara GATA.txt, cale cu .. refuzate OK");
+
+    // 5. Put back: one file, then all.
+    put("/disk/documente/a.txt", b"varianta stricata");
+    let _ = fs::remove("/disk/documente/adanc/mai adanc/jos.txt");
+    let r = copii::command(&["pune-la-loc", &first, "documente/a.txt"]);
+    assert!(r.contains("1 fisiere puse la loc") && r.contains("1 vechi"), "test copii: un fisier: {}", r);
+    assert!(read("/disk/documente/a.txt") == b"varianta buna", "test copii: a.txt nu e cel bun");
+    assert!(fs::kind("/disk/documente/adanc/mai adanc/jos.txt").is_err(), "test copii: a pus la loc mai mult decat un fisier");
+    let trash: Vec<String> = fs::list("/disk/.cos/copii").unwrap_or_default().into_iter().map(|(n, _)| n).collect();
+    assert!(trash.iter().any(|t| read(&format!("/disk/.cos/copii/{}/documente/a.txt", t)) == b"varianta stricata"), "test copii: varianta veche nu e in cos: {:?}", trash);
+    let r = copii::command(&["pune-la-loc", &first]);
+    assert!(r.contains("8 fisiere puse la loc"), "test copii: toate: {}", r);
+    assert!(read("/disk/documente/adanc/mai adanc/jos.txt") == b"jos de tot" && read("/disk/documente/mare.bin") == big, "test copii: fisierele puse la loc");
+    assert!(read("/disk/documente/firmware/nvidia.bin") == b"NU SE COPIAZA");
+    assert!(copii::command(&["pune-la-loc", &first, "documente/nu-exista.txt"]).contains("nu e in copie"));
+    serial_println!("test: copii: un fisier pus la loc (cel vechi in cos), apoi toate OK");
+
+    // 6. Rotation: 8 copies today -> 7 kept.
+    for _ in 0..7 {
+        copii::make().expect("test copii: copie in plus");
+    }
+    let left = copii::names();
+    assert!(left.len() == 7 && !left.contains(&first), "test copii: dupa 8 copii raman {:?}", left);
+    serial_println!("test: copii: 8 copii -> 7, cea mai veche in cos OK");
+    serial_println!("COPII: ultima {}", left.last().unwrap());
+    // Step 4: the window lists them (screenshot), Esc closes it.
+    let app = proc::spawn_path("/bin/copii", &["copii"]).expect("test copii: /bin/copii");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test copii: fereastra nu se deschide");
+        sched::sleep_ms(20);
+    }
+    sched::sleep_ms(500);
+    serial_println!("COPII: captura");
+    sched::sleep_ms(1500);
+    drivers::keyboard::push_key(drivers::keyboard::Key::Escape);
+    assert!(proc::wait(app) == 0, "test copii: fereastra nu iese cu 0");
+    serial_println!("test: copii: fereastra cu lista OK");
+
+    // 7. A full disk: the copy does not start, nothing is left behind.
+    let (_, free) = fs::space("/disk").ok().flatten().expect("test copii: spatiul");
+    let fill = free.saturating_sub(copii::RESERVE + 512 * 1024);
+    let _ = fs::create("/disk/umplutura.bin", fs::Kind::File);
+    let chunk = alloc::vec![0x55u8; 1024 * 1024];
+    let mut at = 0u64;
+    while at < fill {
+        let n = (fill - at).min(chunk.len() as u64) as usize;
+        if fs::write("/disk/umplutura.bin", at, &chunk[..n]) != Ok(n) {
+            break;
+        }
+        at += n as u64;
+    }
+    let before = copii::names();
+    let e = copii::make().expect_err("test copii: copia a pornit pe discul plin");
+    assert!(e.contains("nu e loc"), "test copii: disc plin: {}", e);
+    assert!(copii::names() == before && !fs::list("/disk/copii").unwrap_or_default().iter().any(|(n, _)| n.ends_with(".nou")), "test copii: a ramas ceva");
+    fs::remove("/disk/umplutura.bin").expect("test copii: umplutura");
+    let _ = fs::flush("/disk");
+    serial_println!("test: copii: disc plin: copia nu porneste OK");
+    serial_println!("test: copii OK");
+}
+
+#[cfg(feature = "test-servicii")]
+fn test_services() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let file = "/disk/config/settings.toml";
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all(file).unwrap_or_default()).into_owned();
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove(file);
+    fs::create(file, fs::Kind::File).expect("test: setari");
+    fs::write(file, 0, b"tastatura = \"ro\"\n").expect("test: setari");
+    assert!(servicii::enabled("hub") && servicii::enabled("desktop") && servicii::enabled("nu-exista"), "test servicii: implicit pornite");
+    let list = servicii::command(&[]);
+    assert!(list.contains("desktop") && list.contains("pornit") && list.contains("mereu"), "test servicii: lista: {}", list);
+    let r = servicii::command(&["opreste", "hub"]);
+    assert!(r.contains("hub: oprit"), "test servicii: opreste: {}", r);
+    assert!(!servicii::enabled("hub") && servicii::enabled("desktop"), "test servicii: hub nu e oprit");
+    assert!(read().contains("tastatura = \"ro\"") && read().contains("pornire_hub = \"oprit\""), "test servicii: fisierul: {}", read());
+    assert!(servicii::command(&["opreste", "revenire"]).contains("siguranta"), "test servicii: revenirea s-a oprit");
+    assert!(servicii::command(&["opreste", "nimic"]).contains("nu exista"), "test servicii: un nume necunoscut");
+    servicii::command(&["porneste", "hub"]);
+    assert!(servicii::enabled("hub") && read().matches("pornire_hub").count() == 1, "test servicii: porneste: {}", read());
+    assert!(fs::kind("/disk/config/settings.toml.nou").is_err(), "test servicii: a ramas settings.toml.nou");
+    // A stop between "remove the old file" and "rename the new one" leaves only `.nou`: it is put back, not lost.
+    let whole = read();
+    fs::rename(file, "/disk/config/settings.toml.nou").expect("test: redenumire");
+    let _ = servicii::enabled("hub"); // the first read of the settings, as at start-up
+    assert!(fs::kind(file) == Ok(fs::Kind::File) && read() == whole, "test servicii: setarile nu au fost puse la loc: {}", read());
+    assert!(fs::kind("/disk/config/settings.toml.nou").is_err(), "test servicii: .nou a ramas dupa punerea la loc");
+    serial_println!("test: servicii din shell OK");
+
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test servicii: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(300);
+    };
+    let app = proc::spawn_path("/bin/settings", &["settings", "pornire"]).expect("test: settings");
+    wait_for("Setari nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    // The 5th line (seif): its button at (W - 16 - 110 .. W - 16, ROW_Y + 4 * LINE_H ..) of the 720 x 440 window.
+    let (bx, by) = (sx + 720 - 16 - 110 + 50, sy + 52 + 28 + 4 * 20 + 9);
+    click(bx, by);
+    assert!(servicii::enabled("seif"), "test servicii: prima apasare a schimbat deja");
+    serial_println!("SERVICII: captura");
+    sched::sleep_ms(1500);
+    click(bx, by);
+    wait_for("a doua apasare nu a oprit seiful", &|| !servicii::enabled("seif"));
+    assert!(read().contains("tastatura = \"ro\""), "test servicii: Setari a pierdut alte randuri: {}", read());
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test servicii: Setari nu iese cu 0");
+    serial_println!("test: servicii din Setari > Pornire OK");
+    serial_println!("test: servicii OK");
+}
+
+/// P6-TUF-42 (coada #40): stress for the new tools on the FAT32 test disk. Odd names (spaces, diacritics, 200
+/// characters, a dot first, a deep folder); an 8 MiB file written and read back in pieces; a settings file bigger than
+/// the apps' buffer (the kernel keeps every line, Setari refuses to save instead of cutting it); a full disk (the
+/// settings keep their old text, the vault refuses a new entry and stays whole, everything works again once freed).
+#[cfg(feature = "test-stres")]
+fn test_stress() {
+    use alloc::{format, string::String, vec::Vec};
+    use cyber_crypto::{sha2::Sha256, Digest};
+    let root = "/disk/stres";
+    let _ = fs::create(root, fs::Kind::Dir);
+    let put = |path: &str, data: &[u8]| -> Result<usize, fs::FsError> {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File)?;
+        fs::write(path, 0, data)
+    };
+
+    // 1. Names.
+    let long = format!("{}.txt", "n".repeat(200));
+    let names: [&str; 9] = ["nume cu spatii.txt", "diacritice-ăîșțâ ĂÎȘȚÂ.txt", &long, ".incepe-cu-punct", "MAJUSCULE.TXT",
+        "a.b.c.d.txt", "fara-extensie", "emoji-🙂.txt", "  spatii la capete  .txt"];
+    for n in names {
+        let path = format!("{}/{}", root, n);
+        assert!(put(&path, n.as_bytes()).is_ok_and(|w| w == n.len()), "test stres: nu pot scrie `{}`", n);
+        assert!(fs::read_all(&path).ok().as_deref() == Some(n.as_bytes()), "test stres: `{}` citit altfel", n);
+    }
+    let listed: Vec<String> = fs::list(root).expect("test stres: lista").into_iter().map(|(n, _)| n).collect();
+    for n in names {
+        assert!(listed.iter().any(|l| l == n), "test stres: `{}` lipseste din lista: {:?}", n, listed);
+    }
+    // Two names that differ only in case are the same file on FAT32: the second create says it exists.
+    assert!(fs::create(&format!("{}/majuscule.txt", root), fs::Kind::File).is_err(), "test stres: majuscule.txt ar fi un al doilea fisier");
+    let mut deep = String::from(root);
+    for i in 0..12 {
+        deep.push_str(&format!("/nivel {}", i));
+        fs::create(&deep, fs::Kind::Dir).expect("test stres: dosar adanc");
+    }
+    let deep_file = format!("{}/adanc.txt", deep);
+    put(&deep_file, b"jos de tot").expect("test stres: fisier adanc");
+    assert!(fs::read_all(&deep_file).ok().as_deref() == Some(&b"jos de tot"[..]), "test stres: fisierul adanc");
+    fs::rename(&format!("{}/{}", root, long), &format!("{}/redenumit lung ș.txt", root)).expect("test stres: redenumire");
+    assert!(fs::read_all(&format!("{}/redenumit lung ș.txt", root)).is_ok_and(|d| d == long.as_bytes()), "test stres: dupa redenumire");
+    serial_println!("test: stres nume ciudate OK ({} nume, 12 dosare adanci, redenumire)", names.len());
+
+    // 2. A big file in pieces.
+    let big = format!("{}/mare.bin", root);
+    let _ = fs::remove(&big);
+    fs::create(&big, fs::Kind::File).expect("test stres: mare");
+    let piece: Vec<u8> = (0..64 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    let mut h = Sha256::new();
+    for i in 0..128u64 {
+        let mut p = piece.clone();
+        p[0] = i as u8;
+        assert!(fs::write(&big, i * p.len() as u64, &p).is_ok_and(|n| n == p.len()), "test stres: scriere mare la {}", i);
+        h.update(&p);
+    }
+    let want = h.finish();
+    let mut h = Sha256::new();
+    let mut buf = alloc::vec![0u8; 100_000];
+    let mut at = 0u64;
+    loop {
+        let n = fs::read(&big, at, &mut buf).expect("test stres: citire mare");
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        at += n as u64;
+    }
+    assert!(at == 8 << 20 && h.finish() == want, "test stres: fisierul de 8 MiB citit altfel ({} octeti)", at);
+    fs::remove(&big).expect("test stres: stergere mare");
+    serial_println!("test: stres fisier de 8 MiB OK");
+
+    // 3. A settings file bigger than the apps' 2 KiB buffer.
+    let file = "/disk/config/settings.toml";
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let mut text = String::from("tastatura = \"ro\"\n");
+    for i in 0..60 {
+        text.push_str(&format!("# rand de umplutura {:02} pentru testul de stres al setarilor ..........\n", i));
+    }
+    text.push_str("nume = \"Ultimul Rand\"\n");
+    assert!(text.len() > 3000);
+    put(file, text.as_bytes()).expect("test stres: setari mari");
+    servicii::set("hub", false).expect("test stres: servicii pe setari mari");
+    let after = String::from_utf8_lossy(&fs::read_all(file).unwrap_or_default()).into_owned();
+    assert!(after.contains("Ultimul Rand") && after.contains("umplutura 59") && after.contains("pornire_hub = \"oprit\""), "test stres: nucleul a pierdut randuri");
+    // Setari (2 KiB buffer) must refuse to save rather than cut the file.
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test stres: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(400);
+    };
+    let app = proc::spawn_path("/bin/settings", &["settings"]).expect("test: settings");
+    wait_for("Setari nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 720 - 150 + 60, sy + 440 - 46 + 15); // Salveaza
+    sched::sleep_ms(500);
+    let now = String::from_utf8_lossy(&fs::read_all(file).unwrap_or_default()).into_owned();
+    assert!(now == after, "test stres: Setari a taiat fisierul de setari ({} -> {} octeti)", after.len(), now.len());
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test stres: Setari nu iese cu 0");
+    serial_println!("test: stres setari mari OK (nucleul pastreaza tot, Setari refuza sa taie)");
+
+    // 4. A full disk.
+    put(file, b"tastatura = \"ro\"\n").expect("test stres: setari mici");
+    let _ = fs::remove("/disk/seif.cus");
+    seif::create("/disk/seif.cus", b"parola-de-test", cyber_crypto::argon2::Params { m: 64, t: 1, p: 1 }).expect("test stres: seif");
+    seif::put("a", b"1").expect("test stres: seif a");
+    let filler = format!("{}/umplutura.bin", root);
+    let _ = fs::remove(&filler);
+    fs::create(&filler, fs::Kind::File).expect("test stres: umplutura");
+    let block = alloc::vec![0x5Au8; 1 << 20];
+    let mut at = 0u64;
+    loop {
+        match fs::write(&filler, at, &block) {
+            Ok(n) if n == block.len() => at += n as u64,
+            Ok(n) => {
+                at += n as u64;
+                break;
+            }
+            Err(_) => break,
+        }
+    }
+    // The last clusters too (a smaller write may still fit; a cluster is at least 512 bytes).
+    for size in [65536usize, 4096, 512] {
+        while fs::write(&filler, at, &block[..size]).is_ok_and(|n| n == size) {
+            at += size as u64;
+        }
+    }
+    serial_println!("test: stres disc plin dupa {} MiB", at >> 20);
+    let before = fs::read_all(file).expect("test stres: setari");
+    let r = servicii::set("consola", false);
+    assert!(r.is_err(), "test stres: pe disc plin servicii a zis {:?}", r);
+    assert!(fs::read_all(file).ok().as_deref() == Some(&before[..]), "test stres: disc plin: setarile s-au stricat");
+    assert!(fs::create(&format!("{}/inca-unul.txt", root), fs::Kind::File).is_err() || fs::write(&format!("{}/inca-unul.txt", root), 0, &block[..65536]).map_or(true, |n| n < 65536), "test stres: discul nu e plin");
+    let _ = fs::remove(&format!("{}/inca-unul.txt", root));
+    let secret = alloc::vec![7u8; 200 * 1024];
+    let v = seif::put("mare", &secret);
+    assert!(v.is_err(), "test stres: seiful a primit o intrare pe disc plin");
+    assert!(seif::names().ok() == Some(alloc::vec![String::from("a")]), "test stres: seiful a pastrat in memorie intrarea nesalvata");
+    assert!(fs::kind("/disk/seif.cus.nou").is_err(), "test stres: a ramas seif.cus.nou");
+    seif::close();
+    assert!(seif::open(b"parola-de-test") == Ok(1), "test stres: seiful nu se mai deschide dupa discul plin");
+    serial_println!("test: stres disc plin: setarile raman intregi, servicii refuza ({}), seiful ramane intreg", r.unwrap_err());
+    fs::remove(&filler).expect("test stres: stergere umplutura");
+    seif::put("mare", &secret).expect("test stres: seiful dupa eliberare");
+    seif::close();
+    fs::remove("/disk/seif.cus").expect("test stres: stergere seif");
+    servicii::set("consola", false).expect("test stres: dupa eliberare");
+    assert!(!servicii::enabled("consola"), "test stres: dupa eliberare consola nu e oprita");
+    for n in names.iter().filter(|n| **n != long.as_str()) {
+        fs::remove(&format!("{}/{}", root, n)).expect("test stres: curatenie");
+    }
+    serial_println!("test: stres OK");
+}
+
+#[cfg(feature = "test-drepturi")]
+fn test_app_rights() {
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    for d in ["/disk/documente", "/disk/config", "/disk/modules", "/disk/modules/vechi"] {
+        let _ = fs::create(d, fs::Kind::Dir);
+    }
+    put("/disk/documente/a.txt", b"un document");
+    put("/disk/config/x.txt", b"o setare");
+    put("/disk/github.token", b"valoare de proba, nu e un token");
+    // A module from before P6-TUF-27 (no marker yet).
+    put("/disk/modules/vechi/module.toml", b"name = \"vechi\"\nversion = \"1.0\"\n");
+    put("/disk/modules/index", b"vechi\n");
+    let _ = modmgr::rights_of("vechi");
+    assert!(modmgr::approved("vechi") == alloc::vec![alloc::string::String::from("toate")], "test drepturi: modulul vechi nu a primit drepturile de dinainte");
+    let run = |what: &str| {
+        serial_println!("test: drepturi: {}", what);
+        let id = modmgr::start("drepturi").expect("test drepturi: pornire");
+        let code = proc::wait(id);
+        assert!(code == 0, "test drepturi: programul modulului a iesit cu {}", code);
+    };
+    modmgr::install("/disk/pachete/drepturi.cum").expect("test drepturi: instalare");
+    assert!(modmgr::approved("drepturi").is_empty(), "test drepturi: instalarea a aprobat singura");
+    run("neaprobat");
+    assert!(fs::read_all("/disk/modules/drepturi/date/note.txt").is_ok(), "test drepturi: modulul nu si-a scris datele");
+    modmgr::approve("drepturi").expect("test drepturi: aprobare");
+    run("aprobat");
+    assert!(fs::kind("/disk/documente/b.txt").is_err(), "test drepturi: modulul a scris in documente");
+    modmgr::upgrade("/disk/pachete/drepturi-2.cum").expect("test drepturi: actualizare");
+    run("versiunea 2, inainte de aprobare");
+    modmgr::approve("drepturi").expect("test drepturi: aprobare 2");
+    run("versiunea 2 aprobata");
+    modmgr::remove("drepturi").expect("test drepturi: stergere");
+    assert!(fs::kind("/disk/modules/drepturi.drepturi").is_err(), "test drepturi: drepturile au ramas dupa stergere");
+
+    // Step 2 from the interface: the package opened the way Files opens it (`modules <cale.cum>`) asks first.
+    // Esc (Anuleaza): nothing installed. Enter (Permite): installed, with exactly the rights shown approved.
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test drepturi: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let open_pkg = || {
+        let app = proc::spawn_path("/bin/modules", &["modules", "/disk/pachete/drepturi.cum"]).expect("test: modules");
+        wait_for("fereastra Permite / Anuleaza nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == app));
+        sched::sleep_ms(300);
+        app
+    };
+    let app = open_pkg();
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 1 && fs::kind("/disk/modules/drepturi").is_err(), "test drepturi: Anuleaza a instalat");
+    let app = open_pkg();
+    serial_println!("DREPTURI: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Enter);
+    wait_for("Permite nu a instalat", &|| fs::kind("/disk/modules/drepturi/module.toml").is_ok() && !modmgr::approved("drepturi").is_empty());
+    let want = alloc::vec![alloc::string::String::from("retea"), alloc::string::String::from("fisiere:/disk/documente:citire")];
+    assert!(modmgr::approved("drepturi") == want, "test drepturi: aprobat din fereastra: {:?}", modmgr::approved("drepturi"));
+    sched::sleep_ms(300);
+    push_key(Key::Char('q'));
+    assert!(proc::wait(app) == 0, "test drepturi: fereastra Module nu iese cu 0");
+    serial_println!("test: drepturi din fereastra OK");
+
+    // Steps 5-6: the refusal is noted (the module tries `procese`, which it was not given); the desktop shows it once,
+    // a click opens Setari > Aplicatii si drepturi, where Retrage takes `retea` back.
+    run("din fereastra");
+    assert!(proc::rights::refusals_text().contains("drepturi\tpornirea altor programe"), "test drepturi: refuzul nu e notat: {}", proc::rights::refusals_text());
+    use input::{MouseEvent, push_mouse};
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let _ = modmgr::remove("vechi"); // only `drepturi` in the panel: its rows have fixed places
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    sched::sleep_ms(2000);
+    click(230, h - 16); // the refusal notice on the bar
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("anuntul de refuz nu deschide Setari", &|| top_name().as_deref() == Some("settings"));
+    let settings = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    sched::sleep_ms(400);
+    serial_println!("DREPTURI-SETARI: captura");
+    sched::sleep_ms(1500);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 644, sy + 129); // Retrage on "foloseste internetul"
+    wait_for("Retrage nu a retras reteaua", &|| modmgr::approved("drepturi") == alloc::vec![alloc::string::String::from("fisiere:/disk/documente:citire")]);
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test drepturi: Setari nu iese cu 0");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    modmgr::remove("drepturi").expect("test drepturi: stergere 2");
+    serial_println!("test: drepturi refuz, anunt si retragere OK");
+    serial_println!("test: drepturi OK");
+}
+
 /// The app store (P6-TUF-26, coada #24, step 1): /bin/magazin against the imitation of the catalog host
 /// (tools/magazin-test-server.py, 10.0.2.2:18447), with the TEST signing key of the update scenario in
 /// /etc/cheie-actualizari.pub. Unsigned or foreign-signed catalogs, a package whose sum or name does not match the signed

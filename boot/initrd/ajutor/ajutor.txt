@@ -1,0 +1,9 @@
+# Ajutorul
+cuvinte: manual help pagini subiecte cautare
+program: 
+
+ajutor fara nimic deschide fereastra: subiectele in stanga, pagina in dreapta.
+Scrii ca sa cauti (in titluri, cuvinte si text); Sus / Jos alege subiectul;
+Enter porneste programul despre care e pagina; Esc sterge cautarea sau inchide.
+Din terminal: ajutor lista | ajutor <subiect> | ajutor cauta <cuvinte>.
+Subiectul se poate scrie si pe scurt: ajutor fis = Fisiere.

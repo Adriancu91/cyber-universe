@@ -1,0 +1,9 @@
+# Sunet: playerul
+cuvinte: muzica audio wav flac ogg vorbis volum difuzor
+program: player
+
+Reda WAV, FLAC si Ogg Vorbis prin placa de sunet.
+Taste: spatiu = reda / pauza, Stanga / Dreapta = 5 s inapoi / inainte, + / - = volum,
+n / p = sunetul urmator / precedent din dosar (merge si singur mai departe), Esc = iesire.
+Din terminal: player info <fisier>, player canta <fisier>.
+Placa de sunet: sunet (ce placa e), sunet porneste, sunet volum <0..100>, sunet ton <Hz> <ms>, sunet opreste.

@@ -1,0 +1,8 @@
+# Discuri
+cuvinte: disc partitii spatiu sanatate smart nvme sata stick
+program: discuri
+
+Discurile vazute de OS, doar citire: modelul, marimea, partitiile, cat e de plin fiecare
+si sanatatea spusa de disc (bun / atentie / rau). Pe niciun disc nu se scrie nimic.
+Sus / Jos sau clic = discul, r = intreaba din nou de sanatate, Esc inchide.
+Din terminal: discuri lista, discuri sanatate <n>.

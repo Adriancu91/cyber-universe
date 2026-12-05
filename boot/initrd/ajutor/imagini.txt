@@ -1,0 +1,8 @@
+# Imagini
+cuvinte: poze fotografii png jpg jpeg bmp marire rotire
+program: imagini
+
+Deschide PNG, JPEG si BMP. n / p (sau butoanele) = poza urmatoare / precedenta din dosar.
++ si - maresc / micsoreaza, 0 = toata poza, 1 = 100 %, sagetile muta o poza marita,
+r = roteste un sfert spre dreapta, Esc inchide.
+Din terminal: imagini <fisier>; fara fisier, prima poza de pe stick.

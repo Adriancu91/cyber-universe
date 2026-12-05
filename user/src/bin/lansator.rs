@@ -31,7 +31,7 @@ const PICK: u32 = 0x00_20_70_C0;
 const ACCENT: u32 = 0x00_40_D0_FF;
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 39] = [
+const CATALOG: [(&str, &str, &str); 43] = [
     ("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e"),
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
@@ -45,12 +45,15 @@ const CATALOG: [(&str, &str, &str); 39] = [
     ("calculator", "Calculator", "calcul socoteli matematica stiintific conversii unitati"),
     ("harta", "Harta discului", "spatiu disc stick plin ocupat mare dosare marime"),
     ("confidentialitate", "Confidentialitate", "intimitate secrete drepturi permisiuni urme istoric temporare cine are acces"),
+    ("prima-pornire", "Prima pornire", "bun venit configurare inceput nume limba tastatura fus orar asistent"),
+    ("ajutor", "Ajutor", "help manual ghid intrebari cum fac pagini explicatii instructiuni"),
     ("putere", "Profil de putere", "energie baterie economie performanta caldura ventilator zgomot"),
     ("discuri", "Discuri", "disc ssd nvme sata hdd partitii sanatate smart temperatura stick"),
     ("editor", "Editor de text", "scrie notite text fisier document"),
     ("terminal", "Terminal", "shell comenzi consola linie de comanda"),
     ("monitor", "Monitor de sistem", "procese programe cpu procesor memorie grafice task manager opreste"),
     ("settings", "Setari", "fus orar ceas ora tema preferinte configurare optiuni"),
+    ("copii", "Copii de rezerva", "backup copie rezerva salvare restaurare pune la loc"),
     ("jurnale", "Jurnale", "log erori rapoarte caderi evenimente"),
     ("despre", "Despre sistem", "hardware versiune procesor memorie calculator informatii revenire"),
     ("network", "Retea", "internet ip wifi dhcp conexiune"),
@@ -59,6 +62,7 @@ const CATALOG: [(&str, &str, &str); 39] = [
     ("agent", "Agentul", "ia asistent automat comenzi ajutor"),
     ("claude-app", "Claude (fereastra)", "ia asistent chat intrebari"),
     ("claude", "Claude (text)", "ia asistent chat intrebari"),
+    ("kronos-chat", "Kronos (conversatie)", "ia model limbaj chat conversatie intrebari asistent fereastra"),
     ("kronos", "Kronos", "ia model limbaj chat"),
     ("kronos-calcul", "Kronos (calcul)", "ia model placa video gpu"),
     ("modules", "Module", "pachete instalare extensii"),

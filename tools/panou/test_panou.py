@@ -231,9 +231,9 @@ class Catalog(unittest.TestCase):
             if any(k in c["cmd"] for k in ("--scrie", "lant", "recupereaza", "--trezire", "test-placa", "reboot")):
                 self.assertEqual(c["nivel"], "rosu", c)
 
-    def test_page_has_the_six_tabs(self):
+    def test_page_has_the_seven_tabs(self):
         page = open(os.path.join(HERE, "pagina", "index.html"), encoding="utf-8").read()
-        for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale"):
+        for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc"):
             self.assertIn(f'data-fila="{t}"', page)
         self.assertNotIn("innerHTML", page)
 
@@ -421,6 +421,29 @@ class Buttons(unittest.TestCase):
         self.assertEqual(self.c.snapshot()["lista"][0]["iesire"], "buna ziua")
         self.assertEqual(panou.kronos_reply("kronos: model\nkronos: raspuns: lumea mare\nkronos: istoric salvat"), "lumea mare")
 
+    def test_kronos_history_kept_and_cleared(self):
+        path = os.path.join(self.tmp, "k.jsonl")
+        catalog = json.load(open(os.path.join(HERE, "catalog.json"), encoding="utf-8"))
+        c = panou.Commands(panou.TEST_COMMAND_KEY, catalog, None, clock=lambda: self.now[0], history=panou.KronosHistory(path))
+        for n, q in enumerate(["salut", "ce faci?"], 1):
+            c.submit(q, fel="kronos")
+            c.for_os(n, None, "QEMU")
+            c.answer({"nr": n, "stare": "ok", "cod": 0, "durata_ms": 900, "iesire": f"Kronos: raspuns {n} de la 10.0.0.9"})
+            self.now[0] += 2
+        c.submit("a treia", fel="kronos")  # still waiting: not in the history, not deleted
+        h = c.snapshot()["kronos_istoric"]
+        self.assertEqual([x["intrebare"] for x in h], ["salut", "ce faci?"])
+        self.assertNotIn("10.0.0.9", h[0]["raspuns"])  # redacted
+        again = panou.KronosHistory(path)  # a restart of the panel keeps it
+        self.assertEqual(len(again.snapshot()), 2)
+        code, out = c.clear_kronos()
+        self.assertEqual((code, out["stare"]), (200, "STERS"))
+        self.assertIn("2 schimburi", out["mesaj"])
+        self.assertFalse(os.path.exists(path))
+        snap = c.snapshot()
+        self.assertEqual(snap["kronos_istoric"], [])
+        self.assertEqual([i["text"] for i in snap["lista"]], ["a treia"])
+
     def test_journal(self):
         self.c.submit("mem")
         self.c.submit("reboot")
@@ -460,9 +483,185 @@ class Buttons(unittest.TestCase):
             with post(ob + "/os/raspuns", ans, {"X-Cyber-Semnatura": sig}) as resp:
                 self.assertEqual(resp.status, 200)
             self.assertEqual(p.snapshot()["comenzi"]["lista"][0]["stare"], "gata")
+            time.sleep(1.05)  # one button a second
+            with self.assertRaises(urllib.error.HTTPError) as e:  # P6-TUF-39: deleting needs the "Da"
+                post(pb + "/panou/kronos/sterge", b'{}', {"X-Cyber-Panou": "1"})
+            self.assertEqual(e.exception.code, 400)
+            time.sleep(1.05)
+            with post(pb + "/panou/kronos/sterge", b'{"da": true}', {"X-Cyber-Panou": "1"}) as resp:
+                self.assertEqual(json.loads(resp.read())["stare"], "STERS")
         finally:
             page.shutdown()
             osl.shutdown()
+
+
+class Journals(unittest.TestCase):
+    """P6-TUF-37: the OS log history, the filters and the two endpoints."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_overlap_keeps_each_line_once(self):
+        log = panou.OsLog(os.path.join(self.tmp, "os.txt"))
+        a = ["[   1.000] INFO  net: a", "[   2.000] WARN  usb: b", "[   3.000] INFO  net: c"]
+        self.assertEqual(log.add(a), 3)
+        self.assertEqual(log.add(a), 0)
+        self.assertEqual(log.add(a[1:] + ["[   4.000] ERR   fs: d"]), 1)
+        self.assertEqual([l for _, l in log.entries()], a + ["[   4.000] ERR   fs: d"])
+        again = panou.OsLog(os.path.join(self.tmp, "os.txt"))  # a restart of the panel keeps the history
+        self.assertEqual(len(again.entries()), 4)
+        self.assertEqual(log.add(None), 0)
+
+    def test_filters(self):
+        e = [("t", "[   1.000] INFO  net: legat la 192.168.1.7"), ("t", "[   2.000] WARN  usb: lent"),
+             ("t", "[   3.000] ERR   fs: disc plin"), ("t", "fara nivel")]
+        self.assertEqual(panou.log_view(e, "os")["total"], 4)
+        self.assertEqual(panou.log_view(e, "os", "avertismente")["total"], 2)
+        self.assertEqual([r["modul"] for r in panou.log_view(e, "os", "erori")["randuri"]], ["fs"])
+        self.assertEqual(panou.log_view(e, "os", module="usb")["total"], 1)
+        v = panou.log_view(e, "os", search="NET legat")
+        self.assertEqual(v["total"], 1)
+        self.assertNotIn("192.168", v["randuri"][0]["rand"])  # redacted
+        self.assertEqual(panou.log_view(e, "os")["module"], ["fs", "net", "usb"])
+        self.assertEqual(len(panou.log_view(e, "os", n=2)["randuri"]), 2)
+        c = [("t", "c1  nr=-  rosu  reboot  REFUZAT de panou: rosu"), ("t", "c2  nr=3  verde  mem  ok")]
+        self.assertEqual(panou.log_view(c, "comenzi", "erori")["total"], 1)
+
+    def test_endpoints(self):
+        p = panou.Panel(panou.Hub(DATA))
+        p.put_os({"forma": "x", "jurnal": ["[   1.000] INFO  net: unu", "[   2.000] ERR   fs: doi"]})
+        srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            with urllib.request.urlopen(base + "/jurnal.json?sursa=os&nivel=erori") as r:
+                v = json.loads(r.read())
+                self.assertEqual(v["total"], 1)
+                self.assertIn("doi", v["randuri"][0]["rand"])
+            with urllib.request.urlopen(base + "/jurnal.txt?sursa=os&cauta=unu") as r:
+                self.assertIn("attachment", r.headers["Content-Disposition"])
+                self.assertIn(b"net: unu", r.read())
+            with urllib.request.urlopen(base + "/jurnal.json?sursa=comenzi") as r:
+                self.assertEqual(json.loads(r.read())["total"], 0)  # no buttons on this panel
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(base + "/jurnal.json?sursa=altceva")
+            self.assertEqual(e.exception.code, 400)
+        finally:
+            srv.shutdown()
+
+
+class Announcements(unittest.TestCase):
+    """P6-TUF-38: the page's notices."""
+
+    def test_first_look_quiet_then_changes(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        clock = [1000.0]
+        n = panou.Notices(os.path.join(tmp, "n.json"), clock=lambda: clock[0])
+        rec = lambda s: {"record": {"date": {"simboluri_s": s, "procent": "100,0", "piesa": "p"}}}
+        self.assertFalse(n.check(rec("43 720"), False))  # the first look only remembers
+        self.assertFalse(n.check(rec("43 720"), False))
+        self.assertTrue(n.check(rec("44 001"), False))
+        self.assertIn("Record nou: 44 001", n.snapshot()[0]["text"])
+        test = {"rezultate": {"date": {"ultimul": {"nume": "ciclu-auto-1.txt", "gata_ms": 5, "rezultat": "REZULTAT: trece"}}}}
+        n.check(test, False)
+        test["rezultate"]["date"]["ultimul"] = {"nume": "ciclu-auto-2.txt", "gata_ms": 9, "rezultat": "REZULTAT: pica 10.1.2.3"}
+        self.assertTrue(n.check(test, False))
+        self.assertNotIn("10.1.2.3", n.snapshot()[0]["text"])  # redacted
+        self.assertTrue(n.check({}, True))
+        self.assertEqual(n.snapshot()[0]["fel"], "oprit")
+        self.assertFalse(n.check({}, None))  # no OS data: nothing said
+        lab = {"laborator": {"date": {"ora_s": 1000.0 - 4 * 3600}}}
+        n.check(lab, True)
+        lab["laborator"]["date"]["ora_s"] = 1000.0
+        self.assertTrue(n.check(lab, True))
+        self.assertIn("scrie din nou", n.snapshot()[0]["text"])
+        again = panou.Notices(os.path.join(tmp, "n.json"))  # kept across a restart
+        self.assertEqual(len(again.snapshot()), len(n.snapshot()))
+        self.assertTrue(again.check(rec("45 000"), False))
+        self.assertGreater(again.snapshot()[0]["id"], n.snapshot()[0]["id"])
+
+    def test_parse_lab(self):
+        v = panou.parse_lab("# x\n\n**Actualizat: 2026-12-05 15:10 (ora României)**\n\n## Acum — coada #36: ceva\n")
+        self.assertEqual(v["acum"], "coada #36: ceva")
+        self.assertEqual(time.strftime("%H:%M", time.localtime(v["ora_s"])), "15:10")
+
+
+def tiny_png(w=3, h=2):
+    """A PNG header good enough for `png_size` (the panel does not decode the picture)."""
+    ihdr = w.to_bytes(4, "big") + h.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0])
+    return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + ihdr + b"\0\0\0\0" + b"rest"
+
+
+class AppPictures(unittest.TestCase):
+    """P6-TUF-43: `arata <aplicatie>` in the OS, the picture sent to POST /os/captura, shown by the tab Aplicatii."""
+
+    def test_list_is_the_kernels(self):
+        src = open(os.path.join(ROOT, "kernel/src/shell/arata.rs"), encoding="utf-8").read()
+        block = src[src.index("pub const APPS"):]
+        block = block[:block.index("];")]
+        kernel = re.findall(r'"([a-z0-9-]+)"', block)
+        cat = json.load(open(os.path.join(HERE, "catalog.json"), encoding="utf-8"))
+        self.assertEqual(cat["arata"], kernel)
+        for bad in ("putere", "seif", "actualizeaza", "agent", "kronos", "magazin", "desktop", "fetch"):
+            self.assertNotIn(bad, kernel)
+        # every app on the list is a real program
+        for a in kernel:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "user/src/bin", a + ".rs")), a)
+
+    def test_signature_matches_the_kernel(self):
+        # The same text as `sign_picture` in panou.rs: "cyber-panou-1 captura <app>\n" + png.
+        self.assertEqual(panou.picture_signature(b"k" * 32, "ceas", b"x"),
+                         __import__("hmac").new(b"k" * 32, b"cyber-panou-1 captura ceas\nx", "sha256").hexdigest())
+
+    def test_take_and_serve(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = panou.Panel(panou.Hub(DATA))
+            p.pictures = panou.Pictures(d, ["settings", "ceas"], clock=lambda: 1000.0)
+            r = panou.OsReceiver(panou.TEST_KEY, p)
+            os_srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"", r, os_only=True))
+            pg_srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+            for x in (os_srv, pg_srv):
+                threading.Thread(target=x.serve_forever, daemon=True).start()
+            ob, pb = f"http://127.0.0.1:{os_srv.server_address[1]}", f"http://127.0.0.1:{pg_srv.server_address[1]}"
+
+            def post(app, body, sig):
+                req = urllib.request.Request(ob + "/os/captura", data=body, headers={"X-Cyber-Aplicatie": app, "X-Cyber-Semnatura": sig})
+                try:
+                    with urllib.request.urlopen(req) as resp:
+                        return resp.status
+                except urllib.error.HTTPError as e:
+                    return e.code
+            png = tiny_png(1280, 800)
+            good = panou.picture_signature(panou.TEST_KEY, "settings", png)
+            self.assertEqual(post("settings", png, "0" * 64), 403)
+            self.assertEqual(post("ceas", png, good), 403)  # signed for another app
+            self.assertEqual(post("putere", png, panou.picture_signature(panou.TEST_KEY, "putere", png)), 400)
+            self.assertEqual(post("../x", png, good), 400)
+            self.assertEqual(post("settings", b"nu e png", panou.picture_signature(panou.TEST_KEY, "settings", b"nu e png")), 400)
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(pb + "/captura/settings.png")
+            self.assertEqual(e.exception.code, 404)
+            self.assertEqual(post("settings", png, good), 200)
+            with urllib.request.urlopen(pb + "/captura/settings.png") as resp:
+                self.assertEqual(resp.read(), png)
+                self.assertEqual(resp.headers["Content-Type"], "image/png")
+            self.assertEqual(p.snapshot()["capturi"]["settings"], {"ora_s": 1000.0, "octeti": len(png), "latime": 1280, "inaltime": 800})
+            # the OS listener never serves the picture; the page listener never takes one
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(ob + "/captura/settings.png")
+            req = urllib.request.Request(pb + "/os/captura", data=png, headers={"X-Cyber-Aplicatie": "settings", "X-Cyber-Semnatura": good})
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(req)
+            os_srv.shutdown(); pg_srv.shutdown()
+            # kept across a restart of the panel
+            again = panou.Pictures(d, ["settings"])
+            self.assertEqual(again.get("settings"), png)
+            self.assertIsNone(again.get("ceas"))
+        finally:
+            shutil.rmtree(d)
 
 
 if __name__ == "__main__":

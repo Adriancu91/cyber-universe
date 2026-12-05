@@ -1,0 +1,10 @@
+# Drepturile aplicatiilor
+cuvinte: permisiuni acces retragere refuz internet fisiere aplicatii
+program: settings drepturi
+
+Fiecare aplicatie instalata are voie doar la ce ai aprobat (internetul, un dosar, sunetul...).
+Restul e ascuns sau refuzat. Isi tine mereu datele in dosarul ei.
+La instalare alegi Permite sau Anuleaza. O actualizare care cere mai mult merge cu drepturile vechi pana aprobi.
+Prima data cand o aplicatie e oprita, pe bara apare un anunt rosu; clic = panoul de mai jos.
+Setari > "Aplicatii si drepturi": ce cere si ce are fiecare aplicatie, ultimele refuzuri;
+Retrage = scoate un drept, Permite tot = le da inapoi. Aplicatia care merge deja le pastreaza pana se opreste.

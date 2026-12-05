@@ -4,6 +4,7 @@
  "categorii_comenzi": ["Sistem", "Placă video", "Rețea", "Fișiere și stick", "Actualizări", "Teste", "Agent și hub"],
  "comenzi": [
   {"cmd": "help", "categorie": "Sistem", "nivel": "verde", "ce": "Lista tuturor comenzilor."},
+  {"cmd": "arata", "categorie": "Sistem", "nivel": "verde", "ce": "Pornește o aplicație, îi face o captură pentru panou și o închide (fila Aplicații)."},
   {"cmd": "mem", "categorie": "Sistem", "nivel": "verde", "ce": "Memoria liberă și cea folosită."},
   {"cmd": "uptime", "categorie": "Sistem", "nivel": "verde", "ce": "De cât timp merge sistemul."},
   {"cmd": "caderi", "categorie": "Sistem", "nivel": "verde", "ce": "Programele care au căzut de la pornire și rapoartele lor."},
@@ -12,6 +13,9 @@
   {"cmd": "lspci", "categorie": "Sistem", "nivel": "verde", "ce": "Dispozitivele PCI (discuri, USB, rețea, placa video)."},
   {"cmd": "lsusb", "categorie": "Sistem", "nivel": "verde", "ce": "Dispozitivele USB conectate."},
   {"cmd": "cpu", "categorie": "Sistem", "nivel": "verde", "ce": "Nucleele procesorului (cu `porneste` le pornește pe celelalte)."},
+  {"cmd": "caderi", "categorie": "Sistem", "nivel": "verde", "ce": "Programele care au căzut de la pornire și rapoartele lor."},
+  {"cmd": "copii", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Copiile de rezervă criptate: listă, copie acum, verificare, punere la loc (coș)."},
+  {"cmd": "servicii", "categorie": "Sistem", "nivel": "galben", "ce": "Ce pornește cu OS-ul (desktop, actualizări, consolă, hub, seif); oprire / pornire."},
   {"cmd": "log", "categorie": "Sistem", "nivel": "verde", "ce": "Ultimele rânduri din jurnal, avertismentele, sumarul pe module."},
   {"cmd": "timp", "categorie": "Sistem", "nivel": "verde", "ce": "Cât a durat o comandă și cum s-a schimbat memoria."},
   {"cmd": "compara", "categorie": "Sistem", "nivel": "verde", "ce": "Rândurile care diferă între două rapoarte sau jurnale."},
@@ -63,6 +67,8 @@
   {"cmd": "agent veghe", "categorie": "Agent și hub", "nivel": "verde", "ce": "Starea calculatorului în hub la câteva minute (cu număr de ture)."},
   {"cmd": "telefon", "categorie": "Agent și hub", "nivel": "verde", "ce": "Starea și ecranul urcate în hub, pentru telefon."},
   {"cmd": "panou", "categorie": "Agent și hub", "nivel": "verde", "ce": "Trimite starea spre acest panou, la câteva secunde."},
+  {"cmd": "sinc", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Sincronizează /usb/sincron cu ~/CyberSync de pe TUF; conflictele și ștergerile se aleg în fila Sincronizare."},
+  {"cmd": "servicii", "categorie": "Sistem", "nivel": "rosu", "ce": "Ce pornește cu OS-ul (desktop, actualizări, consola, hub, seiful): pornește / oprește de la următoarea pornire; scrie în setări."},
   {"cmd": "hub", "categorie": "Agent și hub", "nivel": "galben", "ce": "Citește din hub comenzile, starea, deciziile."},
   {"cmd": "hub ruleaza", "categorie": "Agent și hub", "nivel": "galben", "ce": "Rulează comenzile lui Adrian din hub (doar lista albă)."},
   {"cmd": "hub asculta", "categorie": "Agent și hub", "nivel": "galben", "ce": "Ia comenzile din hub la câteva minute."},
@@ -71,9 +77,11 @@
   {"cmd": "live", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Canalul viu: comenzi semnate de centru (poate porni teste cu cheile)."},
   {"cmd": "agent-placa", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Test pe placă semnat de centru, prin agent."}
  ],
+ "arata": ["files", "monitor", "settings", "terminal", "memorie", "fire", "modules", "network", "editor", "web", "ajutor", "despre", "jurnale", "ceas", "calculator", "notite", "imagini", "harta", "discuri", "arhive", "lansator", "demo", "copii"],
  "categorii_aplicatii": ["Fișiere", "Sistem", "Rețea", "Birou", "Dezvoltare", "Kronos"],
  "aplicatii": [
   {"nume": "files", "categorie": "Fișiere", "stare": "gata", "ce": "Fișierele, în fereastră."},
+  {"nume": "copii", "categorie": "Fișiere", "stare": "gata", "ce": "Copiile de rezervă criptate (stick și TUF), verificate, puse la loc cu coș (coada #39)."},
   {"nume": "Coș de gunoi", "categorie": "Fișiere", "stare": "in lucru", "ce": "În Files: ștergerea mută în coș, Repune, golirea separată (coada #2, gata pe wip/tuf-cos, de unit)."},
   {"nume": "Files mai comod", "categorie": "Fișiere", "stare": "planuit", "ce": "Bară de adresă, previzualizare, sortare, tab-uri (coada #8)."},
   {"nume": "Hartă a spațiului pe disc", "categorie": "Fișiere", "stare": "planuit", "ce": "Ce ocupă stick-ul (coada #12)."},

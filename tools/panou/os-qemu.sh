@@ -2,7 +2,7 @@
 # P6-TUF-03 (B): Cyber Universe OS in QEMU on TUF, for the panel's buttons and the Kronos chat (on the processor; the
 # video card of the workstation is never touched). Everything it keeps is in ~/.local/share/cyber-panou/os/:
 #   cyber-universe.iso   the OS (a copy: the working copy changes branch)
-#   stick.img            its stick (FAT32, 1 GiB): cyber.rw, hub/panou.conf, hub/panou.cheie, hub/panou-comenzi.cheie,
+#   stick.img            its stick (FAT32, 1 GiB): cyber.rw, hub/panou.conf, hub/panou.cheie, hub/panou-comenzi.cheie, hub/sinc.cheie, hub/copii.cheie,
 #                        hub/panou-la-pornire, kronos/<model>.kgr
 #   serial.log           what the OS writes (rotated at start)
 #   tools/panou/os-qemu.sh pregateste [iso]   makes the folder, the stick and the keys (the keys only if missing;
@@ -37,6 +37,8 @@ case "${1:-}" in
         cp "$ISO" "$DATA/cyber-universe.iso"
         key panou.cheie
         key panou-comenzi.cheie
+        key sinc.cheie   # P6-TUF-35: the sync's own key
+        key copii.cheie  # P6-TUF-41: the backups' own key (the OS's copies on its stick and on TUF)
         if [[ ! -f "$STICK" ]]; then
             truncate -s 1G "$STICK"
             mkfs.fat -F 32 -n CYBERQEMU "$STICK" >/dev/null
@@ -49,7 +51,8 @@ case "${1:-}" in
         printf 'adresa = 10.0.2.2:%s\n' "$PORT_OS" > "$TMP/panou.conf"
         printf '2\n' > "$TMP/panou-la-pornire"
         mcopy -o -i "$STICK" "$TMP/cyber.rw" ::/cyber.rw
-        mcopy -o -i "$STICK" "$TMP/panou.conf" "$TMP/panou-la-pornire" "$CONF/panou.cheie" "$CONF/panou-comenzi.cheie" ::/hub/
+        mcopy -o -i "$STICK" "$TMP/panou.conf" "$TMP/panou-la-pornire" "$CONF/panou.cheie" "$CONF/panou-comenzi.cheie" "$CONF/sinc.cheie" "$CONF/copii.cheie" ::/hub/
+        mmd -i "$STICK" ::/sincron 2>/dev/null || true
         echo "[os-qemu] gata: $DATA (stick cu hub/panou.conf, cheile, panou-la-pornire)"
         ;;
     model)

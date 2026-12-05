@@ -1,0 +1,8 @@
+# Arhive
+cuvinte: zip tar gz arhiva despachetare impachetare
+program: arhive
+
+Deschide si face fisiere .zip, .tar si .tar.gz.
+Fereastra (arhive <arhiva>): lista si butonul "Scoate tot".
+Din terminal: arhive lista <arhiva> | arhive scoate <arhiva> [dosar] | arhive fa <arhiva> <cale>...
+Despachetarea scrie doar intr-un dosar nou (niciodata peste unul existent si niciodata in afara lui).

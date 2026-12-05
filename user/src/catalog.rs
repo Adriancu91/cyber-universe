@@ -209,6 +209,40 @@ pub fn package_manifest(data: &[u8]) -> Option<String> {
     None
 }
 
+/// `key = ["a", "b"]` from a module.toml (empty when missing).
+pub fn manifest_list(text: &str, key: &str) -> Vec<String> {
+    text.lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == key).then(|| list(v)).flatten()
+        })
+        .unwrap_or_default()
+}
+
+/// One right of the `drepturi` list in plain words (P6-TUF-27), for the windows that ask Adrian.
+pub fn right_words(r: &str) -> String {
+    let fixed = match r {
+        "ferestre" => Some("deschide ferestre"),
+        "sunet" => Some("reda sunet"),
+        "retea" => Some("foloseste internetul"),
+        "procese" => Some("porneste alte programe"),
+        "module" => Some("porneste si opreste module"),
+        "toate" => Some("tot ce poate un program al sistemului"),
+        _ => None,
+    };
+    if let Some(f) = fixed {
+        return f.to_string();
+    }
+    if let Some(rest) = r.strip_prefix("fisiere:") {
+        let (path, how) = rest.rsplit_once(':').unwrap_or((rest, "citire"));
+        return if how == "citire+scriere" { alloc::format!("citeste si scrie in dosarul {}", path) } else { alloc::format!("citeste dosarul {}", path) };
+    }
+    if let Some(path) = r.strip_prefix("secret:") {
+        return alloc::format!("citeste secretul {} (cheie sau token)", path);
+    }
+    alloc::format!("cere \"{}\" (necunoscut: nu se da)", r)
+}
+
 /// `key = "value"` from a module.toml.
 pub fn manifest_value(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|l| {

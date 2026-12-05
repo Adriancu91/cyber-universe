@@ -92,10 +92,25 @@ test-web = ["qemu-test"]
 # P6-08: /bin/actualizeaza against an imitation of GitHub (API + file storage) on the host, writing the test disk.
 test-update = ["qemu-test"]
 test-magazin = ["qemu-test"]
+test-drepturi = ["qemu-test"]
+# P6-TUF-40: the start-up manager (`servicii`, Setari > Pornire).
+test-servicii = ["qemu-test"]
+test-copii = ["qemu-test"] # P6-TUF-41: backups on the FAT32 test disk
+test-copii-tuf = ["test-copii"] # P6-TUF-41 step 3: the copies sent to the panel on TUF
+test-kronos-fereastra = ["qemu-test"] # P6-TUF-44: the Kronos chat window (tiny model)
+test-editor-fisiere = ["qemu-test"] # P6-TUF-45: the editor's file list and trash
+# P6-TUF-42 (coada #40): stress for the new tools (odd names, a big file, a big settings file, a full disk).
+test-stres = ["qemu-test"]
+test-seif = ["qemu-test"]
+test-ajutor = ["qemu-test"]
+test-prima-pornire = ["qemu-test"]
 # P6-09: /bin/gh-trimite against an imitation of the GitHub contents API on the host.
 test-ghpush = ["qemu-test"]
 # P6-TUF-01 step 3: `panou` (the state sent to the live panel) against tools/panou/panou.py in its test mode.
 test-panou = ["qemu-test"]
+test-aplicatii = ["qemu-test"] # P6-TUF-43: `arata` + the picture sent to the panel
+# P6-TUF-35: `sinc` (the file sync) against tools/panou/panou.py --test-sinc.
+test-sinc = ["qemu-test"]
 # P4-01: the harness moves the mouse and clicks; the kernel must receive both events.
 test-mouse = ["qemu-test"]
 test-usb-hotplug = ["qemu-test"]

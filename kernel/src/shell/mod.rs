@@ -12,6 +12,7 @@ pub mod antrenare_mini;
 pub mod antrenare_sim;
 pub mod agentplaca;
 pub mod auto;
+pub mod copii; // P6-TUF-41: backups on the stick
 pub mod ciclu;
 pub mod coada;
 pub mod compara;
@@ -20,6 +21,8 @@ pub mod punct_control;
 pub mod hubcmd;
 pub mod live;
 pub mod panou;
+pub mod arata; // P6-TUF-43: an app started and pictured for the panel
+pub mod sinc; // P6-TUF-35: the file sync OS <-> TUF
 pub mod lucrare;
 pub mod raport;
 mod testtot;
@@ -60,7 +63,7 @@ fn program_capture_end() -> String {
 }
 
 /// P6-109: the exit code of the last program `run` started (0 before every live command; 127 = unknown command).
-static LAST_EXIT: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI64::new(0);
+pub(crate) static LAST_EXIT: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI64::new(0);
 
 /// Called by the `write` system call for console output: keeps a copy for the automatic mode's report.
 pub fn program_output(text: &str) {
@@ -279,10 +282,14 @@ fn dispatch(line: &str) -> bool {
                 out!("{}\n", l);
             }
         }
+        "servicii" => out!("{}", crate::servicii::command(args)), // P6-TUF-40: what starts with the OS
+        "arata" => out!("{}", arata::command(args)), // P6-TUF-43: start an app, take its picture, close it
+        "copii" => out!("{}", copii::command(args)), // P6-TUF-41: backups
         "remote" => remote(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
         "telefon" => out!("{}", live::phone()), // C-158 point 9 (P6-144): the state on the phone
+        "sinc" => out!("{}", sinc::command(args)), // P6-TUF-35: the file sync with ~/CyberSync on TUF
         "panou" => out!("{}", panou::command(args)), // C-179 (P6-TUF-01 step 3): the state sent to the live panel on TUF
         "lucrare" => lucrare::command(args), // C-158 point 8 (P6-140): long jobs
         "reboot" => reboot(args),
@@ -400,6 +407,9 @@ fn help() {
     out!("  raport           scrie pe stick /usb/raport/<data>-<nr>.txt: hw, lspci, net, jurnalele (fara chei)\n");
     out!("  ora [server [port]]  ora din retea (SNTP, implicit pool.ntp.org) fata de ceasul calculatorului (nu-l schimba)\n");
     out!("  test tot         autotestul OS-ului (procesor, ceas, stick, retea, placa video): PASS/FAIL + raport pe stick\n");
+    out!("  arata <aplicatie>  porneste aplicatia, ii face o captura (capturi/panou-<aplicatie>.png), o inchide (P6-TUF-43)\n");
+    out!("  copii [acum|verifica|pune-la-loc|cheie]  copiile de rezerva criptate de pe stick (/usb/copii, P6-TUF-41)\n");
+    out!("  servicii         ce porneste cu OS-ul; servicii opreste|porneste <nume> (P6-TUF-40)\n");
     out!("  hub [comenzi|stare|decizii] [proiect]  citeste din Cyber Hub comenzile lui Adrian, starea, deciziile\n");
     out!("  hub ruleaza [--arata]  ruleaza comenzile lui Adrian din hub (os-comenzi.md), doar din lista alba; raport -> hub\n");
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");
@@ -407,6 +417,7 @@ fn help() {
     out!("  live <minute>    canalul viu (C-159): comenzi semnate din hub, live/<sesiune>/ pe ramura os/live; cere /usb/hub/live.cheie\n");
     out!("  agent-placa <nr> <semn> test-placa ...  doar agentul de bord: test pe placa semnat de centru (C-166 pasul 6)\n");
     out!("  lucrare <nume>   lucrare lunga din /usb/lucrari/<nume>.txt (ora, rapoarte, oprire, reluare); lucrare stare | opreste <nume>\n");
+    out!("  sinc acum        sincronizeaza /usb/sincron cu ~/CyberSync pe TUF (P6-TUF-35; sinc <minute> / opreste / stare)\n");
     out!("  panou <secunde>  trimite starea spre panoul live de pe TUF (P6-TUF-01; panou opreste / panou stare)\n");
     out!("  telefon          starea pe telefon (C-158 p.9): rezumat + ecranul urcate in hub, live/telefon/ (ramura os/live)\n");
     out!("  trimite          rapoartele noi din /usb/raport -> hub (rezultate/os-automat/<data>/), doar cu /usb/github.token\n");
@@ -710,7 +721,9 @@ fn module(args: &[&str]) {
         ["start", name] => report(modmgr::start(name).map(|_| ())),
         ["stop", name] => report(modmgr::stop(name)),
         ["remove", name] => report(modmgr::remove(name)),
-        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove <nume>\n"),
+        ["aproba", name] => report(modmgr::approve(name).map(|r| out!("aprobat: {}\n", if r.is_empty() { String::from("doar dosarul lui") } else { r.join(", ") }))),
+        ["drepturi", name] => out!("{}: aprobate: {}\n", name, modmgr::approved(name).join(", ")),
+        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove|aproba|drepturi <nume>\n"),
     }
 }
 

@@ -68,5 +68,47 @@ Sistemul pune limitele **din afară**, pentru fiecare aplicație instalată:
 - Modulele care există primesc **o singură dată, automat, exact drepturile pe care le folosesc azi**; după aceea,
   orice drept nou cere aprobare.
 
+## Stare
+- **Pasul 1, gata (5 dec), în nucleu:**
+  - **Grupa nouă `P_AUDIO`.** `SYS_AUDIO` a ieșit din `P_UI`. `P_ALL` are acum 8 biți.
+  - **`proc::rights::module_rights`** transformă lista `drepturi` în drepturi:
+    - promisiuni: `ferestre`, `sunet`, `retea`, `procese`, `module`;
+    - căi vizibile: `fisiere:<cale>:citire|citire+scriere`. Niciodată `/` și niciodată un secret;
+    - `secret:<cale>`;
+    - mereu: dosarul lui (citire) și `date/` (citire+scriere);
+    - `toate` = ca înainte.
+    Lista căilor e închisă, deci modulul nu poate cere mai mult.
+  - **`proc::spawn_path_with`:** programul pornește deja cu drepturile date, ținute în limitele celui care îl pornește (`rights::within`). `spawn_path` aplică singur drepturile modulului pentru orice program din `/disk/modules/<nume>/`, oricine l-ar porni (lansator, Fișiere, `mod start`).
+  - **`modmgr`:**
+    - `drepturi` se citește din module.toml;
+    - lista aprobată stă în `/disk/modules/<nume>.drepturi`, lângă dosarul modulului, deci modulul nu o vede;
+    - instalarea nu aprobă nimic. `approve` aprobă, prin `SYS_MODULE` 6 și `mod aproba <nume>`;
+    - modulele de dinainte primesc o singură dată drepturile de până acum (`.drepturi-v1`): toate, sau ce scrie în module.toml;
+    - o actualizare care cere mai mult pornește cu drepturile vechi și scrie în jurnal „cere drepturi noi”;
+    - ștergerea scoate și lista aprobată.
+  - **Magazinul** aprobă drepturile arătate înainte de „Sigur?” la instalare și la actualizarea din fereastră. Are și comanda `magazin aproba <nume>`.
+  - **Confidențialitate** arată grupa „sunet”.
+  - **Test QEMU `drepturi-aplicatii`**, cu modulul de probă `tests/modules/drepturi` (v1 și v2):
+    - modulul vechi primește „toate” o singură dată;
+    - neaprobat: doar datele lui;
+    - aprobat: rețea și citire în documente; scrierea în documente e refuzată; config, secretul și lista aprobată rămân ascunse;
+    - v2 cere `procese`: refuzat până la aprobare, apoi permis;
+    - după ștergere, lista aprobată dispare.
+- **Pasul 2 din interfață (5 dec):** fereastra „Permite / Anulează”.
+  - Un pachet `.cum` deschis din Fișiere (`modules <cale.cum>`) sau butonul „Instalează” din Module arată numele, versiunea și drepturile cerute, în cuvinte simple, plus ce rămâne ascuns.
+  - Permite (Enter) instalează și aprobă exact ce s-a arătat. Anulează (Esc) nu instalează nimic.
+  - Testul `drepturi-aplicatii` verifică ambele butoane; captura e `tests/screens/drepturi.png`. Testul `phase4` apasă și „Permite”.
+- **Pasul 5 (5 dec):** refuzurile.
+  - Nucleul notează fiecare refuz al unei aplicații instalate: aplicația, ce a încercat în cuvinte („internetul”, „pornirea altor programe”, „fișierul …”) și momentul. Le ține pe ultimele 32, cu numărătoarea de la pornire (`SYS_MODULE` 7).
+  - Programele pornite de o aplicație îi poartă numele, deci refuzurile lor sunt tot ale ei.
+  - Desktopul arată un anunț roșu pe bară la primul refuz al fiecărei aplicații din sesiune. Un clic deschide Setări > Aplicații și drepturi.
+- **Pasul 6 (5 dec):** panoul Setări > „Aplicații și drepturi” (`settings drepturi`; se găsește și căutând „drepturi”).
+  - Pentru fiecare aplicație: ce cere și dacă e permis.
+  - „Retrage” scoate un drept. „Restrânge” transformă „tot”-ul unui modul vechi în ce cere el. „Permite tot” dă înapoi ce cere. Toate prin `SYS_MODULE` 9 și 6.
+  - Aplicația care merge deja păstrează drepturile până se oprește.
+  - Dedesubt: ultimele 4 refuzuri.
+  - Testul: modulul de probă e refuzat la `procese`, desktopul arată anunțul, clicul deschide panoul, iar „Retrage” scoate `retea`. Captura e `tests/screens/drepturi-setari.png`, din scenariul `drepturi-setari`.
+- **Rămâne (pasul 7, separat):** un manifest și pentru programele din `/bin`, ca panoul să le arate și pe ele.
+
 ## Surse
 Idei din documentația publică OpenBSD pledge(2) / unveil(2), Android (permisiuni declarate în manifest, aprobate de utilizator, retrase din setări) și Flatpak (permisiuni în manifest, „portaluri”). Codul e al nostru.

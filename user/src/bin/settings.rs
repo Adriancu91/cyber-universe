@@ -5,11 +5,18 @@
 //! "cos" or "versiune" finds the place even when it is another program.
 //! Typing searches (every word must match a row's name, panel, hint or key words); Enter goes to the first hit's panel;
 //! Up/Down change the panel; Escape clears the search, or closes the window when there is none.
+//! P6-TUF-27 step 6: the panel "Aplicatii si drepturi": every installed app with what it asks for, what is allowed
+//! (Retrage takes one right back; Permite tot gives back what it asks for) and the newest refusals since boot.
+//! `settings drepturi` opens straight at it (the desktop's refusal notice does that).
 //! Inspiration (ideas only): the searchable, panel-based settings windows of desktop systems.
 #![no_std]
 #![no_main]
 
 extern crate alloc;
+
+#[path = "../catalog.rs"]
+#[allow(dead_code)]
+mod catalog;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -48,8 +55,98 @@ const DIM: u32 = 0x00_60_70_80;
 const BUTTON: u32 = 0x00_20_70_C0;
 const PICK: u32 = 0x00_C8_DC_F0;
 const WHITE: u32 = 0x00_FF_FF_FF;
+/// P6-TUF-40: a button waiting for its second press ("Sigur? Da").
+const ASK: u32 = 0x00_B8_7A_00;
 
-const PANELS: [&str; 7] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe", "Actualizari"];
+const PANELS: [&str; 9] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe", "Actualizari", "Aplicatii si drepturi", "Pornire"];
+/// P6-TUF-27: the panel drawn from the installed modules instead of `ENTRIES`.
+const RIGHTS_PANEL: usize = 7;
+/// P6-TUF-40: the panel of what starts with the OS (`settings::SERVICES`), one line each.
+const START_PANEL: usize = 8;
+/// Its lines: the first at ROW_Y, then every LINE_H; the button at the right end of a line.
+pub const LINE_H: usize = 20;
+pub const LINE_BTN: (usize, usize) = (W - 16 - 110, 110);
+const RED: u32 = 0x00_C0_30_30;
+
+/// What a button of the rights panel does.
+#[derive(Clone, PartialEq)]
+enum Act {
+    Revoke(String, String),
+    ApproveAll(String),
+}
+
+/// One line of the rights panel.
+struct Item {
+    text: String,
+    colour: u32,
+    scale: usize,
+    indent: usize,
+    button: Option<(&'static str, Act)>,
+}
+
+/// The lines of the rights panel: the apps with their rights, then the newest refusals.
+fn rights_items() -> Vec<Item> {
+    let mut out = Vec::new();
+    let mut buf = [0u8; 4096];
+    let n = cyber_user::modules::rights_table(&mut buf);
+    let table = if n > 0 { core::str::from_utf8(&buf[..n as usize]).unwrap_or("") } else { "" };
+    let split = |t: &str| -> Vec<String> { t.split(',').filter(|x| !x.is_empty()).map(String::from).collect() };
+    for l in table.lines() {
+        let mut parts = l.split('\t');
+        let name = parts.next().unwrap_or("");
+        let (asked, approved) = (split(parts.next().unwrap_or("")), split(parts.next().unwrap_or("")));
+        if name.is_empty() {
+            continue;
+        }
+        let all = approved.iter().any(|r| r == "toate");
+        let missing = !all && asked.iter().any(|r| r != "fisiere-proprii" && !approved.contains(r));
+        out.push(Item {
+            text: String::from(name),
+            colour: TEXT,
+            scale: 2,
+            indent: 0,
+            button: missing.then(|| ("Permite tot", Act::ApproveAll(String::from(name)))),
+        });
+        out.push(Item { text: String::from("isi tine datele in dosarul lui (mereu)"), colour: DIM, scale: 1, indent: 16, button: None });
+        if all {
+            out.push(Item {
+                text: String::from("TOT (modul de dinainte de drepturi)"),
+                colour: TEXT,
+                scale: 1,
+                indent: 16,
+                button: Some(("Restrange", Act::Revoke(String::from(name), String::from("toate")))),
+            });
+        }
+        for r in asked.iter().filter(|r| r.as_str() != "fisiere-proprii") {
+            let on = all || approved.contains(r);
+            out.push(Item {
+                text: format!("{}: {}", catalog::right_words(r), if on { "permis" } else { "retras" }),
+                colour: if on { TEXT } else { DIM },
+                scale: 1,
+                indent: 16,
+                button: (on && !all).then(|| ("Retrage", Act::Revoke(String::from(name), r.clone()))),
+            });
+        }
+    }
+    if out.is_empty() {
+        out.push(Item { text: String::from("Nicio aplicatie instalata."), colour: DIM, scale: 1, indent: 0, button: None });
+    }
+    let mut rb = [0u8; 2048];
+    let n = cyber_user::modules::refusals(&mut rb);
+    let text = if n > 0 { core::str::from_utf8(&rb[..n as usize]).unwrap_or("") } else { "" };
+    let mut lines = text.lines();
+    let count = lines.next().unwrap_or("0");
+    out.push(Item { text: format!("Refuzuri de la pornire: {}", count), colour: BUTTON, scale: 1, indent: 0, button: None });
+    let now = cyber_user::mem_info().map_or(0, |m| m.uptime_ms) / 1000;
+    for l in lines.take(4) {
+        let mut p = l.split('\t');
+        let (m, what, at) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0));
+        out.push(Item { text: format!("{}: {} (acum {} s)", m, what, now.saturating_sub(at)), colour: RED, scale: 1, indent: 16, button: None });
+    }
+    out
+}
+
+const ROWS_LINES: usize = (H - 52 - ROW_Y) / LINE_H;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -68,6 +165,10 @@ enum Kind {
     UpdateSecurity,
     /// P6-TUF-25 step 3: other releases announced (`intreaba`) or not even that (`oprit`).
     UpdateOthers,
+    /// P6-TUF-27: goes to the panel "Aplicatii si drepturi".
+    Rights,
+    /// P6-TUF-40: goes to the panel "Pornire".
+    Startup,
 }
 
 struct Entry {
@@ -79,7 +180,7 @@ struct Entry {
     kind: Kind,
 }
 
-const ENTRIES: [Entry; 21] = [
+const ENTRIES: [Entry; 23] = [
     Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
     Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
     Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
@@ -100,6 +201,8 @@ const ENTRIES: [Entry; 21] = [
     Entry { panel: 6, label: "Reparatii de securitate", hint: "semnate: se instaleaza singure, niciodata cand placa e ocupata", words: "update actualizare securitate automat reparatii", kind: Kind::UpdateSecurity },
     Entry { panel: 6, label: "Versiuni mari si mici", hint: "doar anuntate; se instaleaza numai cu acordul tau", words: "update actualizare versiune mare mica anunt", kind: Kind::UpdateOthers },
     Entry { panel: 6, label: "Instaleaza acum", hint: "ia ultima versiune pe stick (intr-un terminal)", words: "update actualizare instaleaza acum versiune noua", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
+    Entry { panel: RIGHTS_PANEL, label: "Aplicatii si drepturi", hint: "ce are voie fiecare aplicatie; retragere; refuzuri", words: "drepturi permisiuni aplicatii retrage refuz refuzuri confidentialitate acces", kind: Kind::Rights },
+    Entry { panel: START_PANEL, label: "Pornire", hint: "ce porneste cu OS-ul: pornit / oprit", words: "pornire servicii start automat boot oprit desktop consola hub seif", kind: Kind::Startup },
     Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
 ];
 
@@ -138,6 +241,8 @@ struct Settings {
     query: String,
     hits: Vec<usize>,
     status: String,
+    /// P6-TUF-40: the service whose button was pressed once ("Sigur?"); a second press changes it.
+    confirm: Option<usize>,
 }
 
 impl Settings {
@@ -260,6 +365,38 @@ impl Settings {
         true
     }
 
+    /// P6-TUF-40: a press on a service's button: the first asks "Sigur?", the second (on the same one) saves it.
+    fn click_service(&mut self, x: usize, y: usize) {
+        let i = (y >= ROW_Y).then(|| (y - ROW_Y) / LINE_H).filter(|&i| i < settings::SERVICES.len());
+        let on_button = (LINE_BTN.0..LINE_BTN.0 + LINE_BTN.1).contains(&x);
+        let Some(i) = i.filter(|&i| on_button && settings::SERVICES[i].2) else {
+            self.confirm = None;
+            return;
+        };
+        let (name, _, _) = settings::SERVICES[i];
+        let mut old = [0u8; 2048];
+        let current = String::from(settings::read(&mut old));
+        let on = settings::service_on(&current, name);
+        if self.confirm != Some(i) {
+            self.confirm = Some(i);
+            self.status = format!("Sigur? Apasa inca o data ca sa {} {}", if on { "opresti" } else { "pornesti" }, name);
+            return;
+        }
+        self.confirm = None;
+        let base = if current.is_empty() { "# Setarile Cyber Universe (aplicatia Setari)\n" } else { current.as_str() };
+        let mut out = [0u8; 2048];
+        let key = format!("pornire_{}", name);
+        let Some(n) = settings::with(base, &key, if on { "oprit" } else { "pornit" }, &mut out) else {
+            self.status = String::from("setarile sunt prea lungi");
+            return;
+        };
+        self.status = match settings::save(&out[..n]) {
+            Ok(path) => format!("{}: {} de la urmatoarea pornire ({})", name, if on { "oprit" } else { "porneste" }, path),
+            Err(e) => format!("nu pot salva: {}", error_text(e)),
+        };
+        println!("settings: pornire: {}", self.status);
+    }
+
     fn click(&mut self, x: usize, y: usize) {
         if x < LEFT_W && y >= PANEL_Y {
             let i = (y - PANEL_Y) / PANEL_H;
@@ -272,6 +409,30 @@ impl Settings {
         }
         if inside(SAVE, 0, x, y) {
             self.save();
+            return;
+        }
+        if self.panel == START_PANEL && self.query.is_empty() {
+            self.click_service(x, y);
+            return;
+        }
+        if self.panel == RIGHTS_PANEL && self.query.is_empty() {
+            let items = rights_items();
+            let Some(i) = (y >= ROW_Y).then(|| (y - ROW_Y) / LINE_H).filter(|&i| i < items.len().min(ROWS_LINES)) else { return };
+            let Some((_, act)) = items[i].button.clone() else { return };
+            if !(LINE_BTN.0..LINE_BTN.0 + LINE_BTN.1).contains(&x) {
+                return;
+            }
+            self.status = match act {
+                Act::Revoke(name, right) => {
+                    let r = cyber_user::modules::revoke(&name, Some(&right));
+                    if r < 0 { format!("nu pot retrage: {}", error_text(r)) } else { format!("{}: retras {} (de la urmatoarea pornire a aplicatiei)", name, right) }
+                }
+                Act::ApproveAll(name) => {
+                    let r = cyber_user::modules::approve(&name);
+                    if r < 0 { format!("nu pot permite: {}", error_text(r)) } else { format!("{}: permis tot ce cere", name) }
+                }
+            };
+            println!("settings: drepturi: {}", self.status);
             return;
         }
         for (row, &i) in self.rows().iter().take(ROWS_MAX).enumerate() {
@@ -294,6 +455,18 @@ impl Settings {
                         },
                     };
                     println!("settings: {}", self.status);
+                    return;
+                }
+                Kind::Startup if inside(WIDE, top, x, y) => {
+                    self.panel = START_PANEL;
+                    self.query.clear();
+                    self.search();
+                    return;
+                }
+                Kind::Rights if inside(WIDE, top, x, y) => {
+                    self.panel = RIGHTS_PANEL;
+                    self.query.clear();
+                    self.search();
                     return;
                 }
                 Kind::Open(path, arg) if inside(WIDE, top, x, y) => {
@@ -340,7 +513,7 @@ impl Settings {
                 let mut buf = [0u8; 1024];
                 cyber_user::last_crash(&mut buf).0.to_string()
             }
-            Kind::Open(..) => String::new(),
+            Kind::Open(..) | Kind::Rights | Kind::Startup => String::new(),
         }
     }
 
@@ -364,7 +537,35 @@ impl Settings {
             format!("{} rezultate (Enter = la panoul primului)", self.hits.len())
         };
         c.text(RX, 54, &title, BUTTON, 2);
-        for (row, &i) in self.rows().iter().take(ROWS_MAX).enumerate() {
+        if self.panel == RIGHTS_PANEL && self.query.is_empty() {
+            for (row, it) in rights_items().iter().take(ROWS_LINES).enumerate() {
+                let top = ROW_Y + row * LINE_H;
+                c.text(RX + it.indent, top + if it.scale == 2 { 1 } else { 5 }, &it.text, it.colour, it.scale);
+                if let Some((label, _)) = &it.button {
+                    c.fill(LINE_BTN.0, top + 1, LINE_BTN.1, LINE_H - 3, BUTTON);
+                    c.text(LINE_BTN.0 + (LINE_BTN.1 - label.len() * 6) / 2, top + 5, label, WHITE, 1);
+                }
+            }
+        }
+        if self.panel == START_PANEL && self.query.is_empty() {
+            let mut old = [0u8; 2048];
+            let text = settings::read(&mut old);
+            for (row, &(name, label, changeable)) in settings::SERVICES.iter().enumerate() {
+                let top = ROW_Y + row * LINE_H;
+                let on = settings::service_on(text, name);
+                let state = if !changeable { "mereu" } else if on { "pornit" } else { "OPRIT" };
+                c.text(RX, top + 5, &format!("{}: {}", label, state), if on { TEXT } else { DIM }, 1);
+                if changeable {
+                    let b = if self.confirm == Some(row) { "Sigur? Da" } else if on { "Opreste" } else { "Porneste" };
+                    c.fill(LINE_BTN.0, top + 1, LINE_BTN.1, LINE_H - 3, if self.confirm == Some(row) { ASK } else { BUTTON });
+                    c.text(LINE_BTN.0 + (LINE_BTN.1 - b.len() * 6) / 2, top + 5, b, WHITE, 1);
+                }
+            }
+            let note_y = ROW_Y + settings::SERVICES.len() * LINE_H + 10;
+            c.text(RX, note_y, "Se aplica la urmatoarea pornire. Siguranta (testele, revenirea) nu se opreste.", DIM, 1);
+        }
+        let rows = if (self.panel == RIGHTS_PANEL || self.panel == START_PANEL) && self.query.is_empty() { Vec::new() } else { self.rows() };
+        for (row, &i) in rows.iter().take(ROWS_MAX).enumerate() {
             let e = &ENTRIES[i];
             let top = ROW_Y + row * ROW_H;
             c.text(RX, top + 4, e.label, TEXT, 2);
@@ -378,7 +579,7 @@ impl Settings {
                 Kind::Zone => &[(MINUS, "-"), (PLUS, "+")],
                 Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers => &[(WIDE, "schimba")],
                 Kind::Announced => &[(WIDE, "Sari")],
-                Kind::Open(..) => &[(WIDE, "Deschide")],
+                Kind::Open(..) | Kind::Rights | Kind::Startup => &[(WIDE, "Deschide")],
                 _ => &[],
             };
             for &(b, label) in buttons {
@@ -408,6 +609,7 @@ fn main() -> i64 {
         query: String::new(),
         hits: Vec::new(),
         status: "scrie ca sa cauti; Esc = iesire".to_string(),
+        confirm: None,
     };
     s.saved = s.values();
     let win = match Window::open("Setari", W, H) {
@@ -419,7 +621,13 @@ fn main() -> i64 {
     };
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
-    if let Some(start) = cyber_user::args().nth(1) {
+    if cyber_user::args().nth(1) == Some("drepturi") {
+        s.panel = RIGHTS_PANEL;
+        println!("settings: la panoul {}", PANELS[RIGHTS_PANEL]);
+    } else if cyber_user::args().nth(1) == Some("pornire") {
+        s.panel = START_PANEL;
+        println!("settings: la panoul {}", PANELS[START_PANEL]);
+    } else if let Some(start) = cyber_user::args().nth(1) {
         for ch in start.chars() {
             s.key(ch);
         }

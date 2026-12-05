@@ -1,0 +1,10 @@
+# Notite
+cuvinte: note lista bifat sarcini markdown
+program: notite
+
+Text si liste de bifat, salvate singure ca fisiere mici in notite/ pe stick.
+Stanga: notitele; dreapta: notita deschisa. Se salveaza dupa Enter, dupa 2 s fara tastare si la Esc.
+Taste: Ctrl+N notita noua, Ctrl+T casuta (nimic / nebifata / bifata), Ctrl+S salveaza,
+Ctrl+D de doua ori = muta notita in notite/sterse/ (nimic nu se sterge), Tab = lista, Esc = salveaza si inchide.
+Din terminal: notite lista | arata N | noua <titlu> | adauga N <text>
+| sarcina N <text> | bifeaza N <al catelea>.

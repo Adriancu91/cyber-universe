@@ -3,6 +3,9 @@
 //! Escape closes the desktop (the screen goes back to the text console).
 //! P6-TUF-12: the "Cauta" button next to Start, or a letter typed on the desktop, opens the launcher with search
 //! (`/bin/lansator`, the letter already typed).
+//! P6-TUF-34: `desktop pornire` (the kernel's start) opens the first-start steps when there are no settings yet; the
+//! name given there is shown under the logo.
+//! P6-TUF-28: when a closed vault exists, the desktop starts its password window (`seif fereastra`) once.
 #![no_std]
 #![no_main]
 
@@ -83,6 +86,23 @@ struct Desktop {
     crashes_seen: u32,
     /// P6-TUF-31: the power profile shown in the bar ("" before the first drawing).
     power: &'static str,
+    /// P6-TUF-27: refusals of installed apps already looked at, the apps already shown this session (the notice comes
+    /// only at an app's first refusal), and the notice now on the bar (app, what it tried; a click opens Setari).
+    refusals_seen: u64,
+    notified: [[u8; 32]; 16],
+    notified_n: usize,
+    refusal: Option<([u8; 32], usize, [u8; 64], usize)>,
+}
+
+/// The number of refusals since boot and the text of the newest ones (`module<TAB>what<TAB>seconds` lines).
+fn refusals(buf: &mut [u8]) -> (u64, &str) {
+    let n = cyber_user::modules::refusals(buf);
+    if n <= 0 {
+        return (0, "");
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    let (count, rest) = text.split_once('\n').unwrap_or((text, ""));
+    (count.trim().parse().unwrap_or(0), rest)
 }
 
 impl Desktop {
@@ -102,6 +122,16 @@ impl Desktop {
         let w = c.text(0, 0, "Cyber Universe", LOGO, 3);
         let (x, y) = ((self.win.width.saturating_sub(w)) / 2, self.win.height / 3);
         self.win.draw(&c, x, y);
+        // P6-TUF-34: the name given at the first start, under the logo.
+        let mut buf = [0u8; 2048];
+        let name = cyber_user::settings::value(cyber_user::settings::read(&mut buf), "nume").unwrap_or("").trim();
+        if !name.is_empty() && name.len() <= 32 {
+            c.fill(0, 0, 320, 40, BACKGROUND);
+            let mut line = cyber_user::text::Line::new();
+            line.push("Salut, ").push(name).push("!");
+            let w = c.text(0, 0, line.as_str(), TEXT, 2);
+            self.win.draw(&c, (self.win.width.saturating_sub(w)) / 2, y + 48);
+        }
     }
 
     fn draw_bar(&mut self) {
@@ -141,9 +171,38 @@ impl Desktop {
             }
             self.crashes = crashes;
         }
+        // P6-TUF-27 step 5: an installed app refused something for the first time this session.
+        let mut ref_buf = [0u8; 2048];
+        let (count, recent) = refusals(&mut ref_buf);
+        if count > self.refusals_seen {
+            let fresh = (count - self.refusals_seen) as usize;
+            for l in recent.lines().take(fresh) {
+                let mut parts = l.split('\t');
+                let (module, what) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+                let known = self.notified[..self.notified_n].iter().any(|n| n.starts_with(module.as_bytes()) && n.get(module.len()) == Some(&0));
+                if module.is_empty() || module.len() >= 32 || known {
+                    continue;
+                }
+                if self.notified_n < self.notified.len() {
+                    self.notified[self.notified_n][..module.len()].copy_from_slice(module.as_bytes());
+                    self.notified_n += 1;
+                }
+                let (mut m, mut w) = ([0u8; 32], [0u8; 64]);
+                m[..module.len()].copy_from_slice(module.as_bytes());
+                let wl = what.len().min(64);
+                w[..wl].copy_from_slice(&what.as_bytes()[..wl]);
+                self.refusal = Some((m, module.len(), w, wl));
+                println!("desktop: {} a fost oprit: {} (primul refuz in sesiune)", module, what);
+            }
+            self.refusals_seen = count;
+        }
         let mut line = cyber_user::text::Line::new();
         let mut colour = NOTICE;
-        if let Some((program, cause)) = crash {
+        let refusal = self.refusal.as_ref().map(|(m, ml, w, wl)| (core::str::from_utf8(&m[..*ml]).unwrap_or("?"), core::str::from_utf8(&w[..*wl]).unwrap_or("?")));
+        if let (None, Some((module, what))) = (crash, refusal) {
+            line.push(module).push(" a fost oprit: ").push(what).push(" - clic = Setari > Aplicatii si drepturi");
+            colour = CRASH;
+        } else if let Some((program, cause)) = crash {
             // A crash is shown before the restart notice; a click on it hides it until the next one.
             line.push(program.rsplit('/').next().unwrap_or(program)).push(" a cazut: ").push(cause).push(" - raport in Jurnale, clic = ascunde");
             colour = CRASH;
@@ -219,6 +278,11 @@ impl Desktop {
             self.crashes_seen = self.crashes;
             println!("desktop: anuntul de cadere ascuns");
             self.draw_bar();
+        } else if y >= self.bar_y() && x >= NOTICE_X - 8 && x < NOTICE_X + 600 && self.refusal.is_some() {
+            self.refusal = None;
+            let r = cyber_user::spawn_with("/bin/settings", "drepturi");
+            println!("desktop: anuntul de refuz -> Setari > Aplicatii si drepturi{}", if r < 0 { " (nu porneste)" } else { "" });
+            self.draw_bar();
         } else if y >= self.bar_y() && x >= NOTICE_X - 8 && x < NOTICE_X + 400 && self.announced && !self.restart {
             let r = cyber_user::spawn_with("/bin/settings", "versiune noua");
             println!("desktop: anuntul de versiune noua -> Setari{}", if r < 0 { " (nu porneste)" } else { "" });
@@ -272,13 +336,27 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "" };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None };
     let mut ticks = 0u32;
     d.draw_logo();
     d.draw_bar();
     match d.clock {
         Some((h, m)) => println!("desktop: ceas {:02}:{:02}", h, m),
         None => println!("desktop: fara ceas"),
+    }
+    // P6-TUF-34: at a real start (`desktop pornire`, from the kernel) with no settings yet: the first-start steps.
+    let mut set_buf = [0u8; 2048];
+    if cyber_user::args().nth(1) == Some("pornire") && cyber_user::settings::read(&mut set_buf).is_empty() {
+        let r = spawn("/bin/prima-pornire");
+        println!("desktop: fara setari: prima pornire{}", if r < 0 { " (nu porneste)" } else { "" });
+    }
+    // P6-TUF-28 step 3: a closed vault asks for its password once, at the start of the desktop.
+    // P6-TUF-40: unless turned off in Setari > Pornire.
+    if cyber_user::seif::status() == 1 && cyber_user::settings::service_on(cyber_user::settings::read(&mut set_buf), "seif") {
+        let r = cyber_user::spawn_with("/bin/seif", "fereastra");
+        if r < 0 {
+            println!("desktop: nu pot porni fereastra seifului ({})", cyber_user::error_text(r));
+        }
     }
     loop {
         match d.win.wait_event_for(1000) {
@@ -292,13 +370,19 @@ fn main() -> i64 {
             Ok(Some(Event::Click { x, y, buttons })) if buttons & 1 != 0 => d.click(x, y),
             Ok(_) => {
                 ticks += 1;
+                // P6-TUF-28: asking the vault's status lets the kernel close it after the idle limit (wipes the key).
+                if ticks % 30 == 0 {
+                    cyber_user::seif::status();
+                }
                 // The clock every second; a new version on the stick (P6-TUF-07) and a crash (P6-TUF-11) every 5 seconds.
                 let mut buf = [0u8; 160];
                 let mut crash_buf = [0u8; 1024];
                 let new_crash = ticks % 5 == 0 && cyber_user::last_crash(&mut crash_buf).0 != d.crashes;
                 let mut ann_buf = [0u8; 512];
                 let new_announced = ticks % 5 == 0 && cyber_user::settings::announced(&mut ann_buf).is_some() != d.announced;
-                if local_time() != d.clock || new_crash || new_announced || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
+                let mut ref_buf = [0u8; 32];
+                let new_refusal = ticks % 5 == 0 && refusals(&mut ref_buf).0 != d.refusals_seen;
+                if local_time() != d.clock || new_crash || new_announced || new_refusal || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
             }
