@@ -11,7 +11,7 @@ Planul: `docs/plans/P6-TUF-01.md`. Comenzile C-179 („panou”) și C-181 (vari
   Jurnalul sistemului, Sesiunea vie, Starea pentru telefon. Fiecare cartonaș are vârsta datelor. Dacă agentul și pulsul
   tac peste 5 minute, pastila de sus devine roșie: „OS-ul nu mai trimite”.
 - Adresele IP și MAC din textele OS-ului sunt ascunse (`…`) înainte de afișare.
-- Doar citire: nu scrie nimic nicăieri, nu trimite comenzi.
+- Doar citire: nu scrie nimic nicăieri (comenzile au venit abia în P6-TUF-03, mai jos).
 
 ## v1 (P6-TUF-02): file, stare live, telecomanda, catalogul
 - File: **Acum · Placa · Kronos · OS · Aplicații și unelte · Jurnale** (fila aleasă rămâne în adresă, ex. `#placa`).
@@ -32,6 +32,30 @@ Planul: `docs/plans/P6-TUF-01.md`. Comenzile C-179 („panou”) și C-181 (vari
 - Pagina primește noutățile pe loc prin `/evenimente` (text/event-stream, scris de noi) și apare cartonașul
   „Direct de la OS (la câteva secunde)” cu temperatura, memoria, tabloul plăcii și jurnalul.
 - Proba în QEMU: `CYBER_NET=1 tools/test.sh panou` (serverul în modul `--test-os`, pornit de `tools/before-panou.sh`).
+
+## Panoul complet (P6-TUF-03): butoanele și chatul Kronos
+Planul: `docs/plans/P6-TUF-03.md`.
+- **Butoanele** din fila OS lucrează pe OS-ul din QEMU de pe TUF (pagina arată mereu pe ce OS):
+  - 🟢 rulează pe loc;
+  - 🟡 doar lista mică v2 (`ora`, `tastatura ro|us`, `ping`, `host`, `lucrare opreste|reia`, `hub opreste`, `trimite`)
+    și doar după „Sigur? Da”, cu un jeton de 60 s;
+  - 🔴 și celelalte 🟡 sunt gri („blocat în v2”).
+- **Drumul:** pagina → `POST /panou/comanda` (antetul `X-Cyber-Panou: 1`, cel mult 1/s) → coada din `panou.py`.
+  OS-ul își ia singur comanda (`POST /os/comenzi`, după fiecare stare) și trimite răspunsul (`POST /os/raspuns`).
+  Comanda e semnată cu cheia separată `panou-comenzi.cheie` și trece prin poarta canalului viu din nucleu, cu jurnalul
+  `panou-jurnal.txt`. Nucleul verifică singur nivelul și refuză tot când placa e ocupată.
+- **Jurnalul** comenzilor: `~/.local/share/cyber-panou/jurnal-comenzi.txt`.
+- **Chatul Kronos** (fila Kronos): `run kronos --n 48 --fara-ecran --intreaba <text>`, pe procesor, în OS-ul din QEMU.
+  Fără `--gpu`, deci placa nu e atinsă.
+- **OS-ul din QEMU:** `os-qemu.sh pregateste <iso>` face cheile (600) și discul de lucru;
+  `os-qemu.sh model <fișier> <sha256>` pune modelul, doar după ce suma se potrivește;
+  `cyber-os-qemu.service` îl pornește la fiecare pornire a TUF.
+  Modelul stă doar în `~/.local/share/cyber-panou/os/`, niciodată în repo sau hub.
+- **Probă:**
+  - `test_panou.py` (clasa `Buttons`);
+  - `CYBER_NET=1 tools/test.sh panou`: 🟢 rulat, 🔴 refuzat de OS, cheie greșită, număr repetat, „ocupat”.
+- **Surse:** cozile de comenzi semnate și numerotate ale laboratoarelor de test hardware și confirmarea în doi pași a
+  aplicațiilor de telecomandă. Doar ideea, codul e scris de noi.
 
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul

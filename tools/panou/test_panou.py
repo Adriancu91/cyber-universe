@@ -325,5 +325,132 @@ class Server(unittest.TestCase):
             panou.main(["--dosar", DATA, "--adresa", "0.0.0.0"])
 
 
+class Buttons(unittest.TestCase):
+    """P6-TUF-03: the commands' queue and the endpoints."""
+
+    def setUp(self):
+        self.now = [1000.0]
+        self.tmp = tempfile.mkdtemp()
+        catalog = json.load(open(os.path.join(HERE, "catalog.json"), encoding="utf-8"))
+        self.c = panou.Commands(panou.TEST_COMMAND_KEY, catalog, os.path.join(self.tmp, "j.txt"), clock=lambda: self.now[0])
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_levels_from_catalog(self):
+        self.assertEqual(self.c.level("mem"), "verde")
+        self.assertEqual(self.c.level("gpu tur"), "verde")
+        self.assertEqual(self.c.level("gpu tur --trezire"), "rosu")  # the longest command wins
+        self.assertEqual(self.c.level("ping cyber.local"), "galben")
+        self.assertIsNone(self.c.level("rm -rf"))
+
+    def test_green_signed_like_the_kernel(self):
+        code, item = self.c.submit("mem")
+        self.assertEqual((code, item["stare"]), (200, "in coada"))
+        raw = json.loads(self.c.for_os(7, None, "QEMU"))
+        self.assertEqual((raw["nr"], raw["sesiune"], raw["fel"], raw["text"]), (7, "panou", "comanda", "mem"))
+        canon = "cyber-live-1\npanou\n7\ncomanda\nmem".encode()
+        self.assertEqual(raw["semnatura"], panou.hmac.new(panou.TEST_COMMAND_KEY, canon, "sha256").hexdigest())
+        self.assertIsNone(self.c.for_os(8, None, "QEMU"))  # sent once
+        self.assertEqual(self.c.answer({"nr": 7, "stare": "ok", "cod": 0, "durata_ms": 3, "iesire": "libera 1 MiB"}), (200, "primit"))
+        self.assertEqual(self.c.snapshot()["lista"][0]["stare"], "gata")
+
+    def test_red_and_unknown_refused_here(self):
+        for text in ("reboot", "gpu i6 --scrie", "rm -rf /"):
+            code, item = self.c.submit(text)
+            self.assertEqual((code, item["stare"]), (403, "REFUZAT"))
+        self.assertIsNone(self.c.for_os(1, None, "QEMU"))
+
+    def test_yellow_waits_for_yes(self):
+        code, item = self.c.submit("ping cyber.local")
+        self.assertEqual(item["stare"], "asteapta Da")
+        self.assertIsNone(self.c.for_os(1, None, "QEMU"))  # nothing before "Da"
+        self.assertEqual(self.c.confirm("altceva", True)[0], 410)
+        self.assertEqual(self.c.confirm(item["jeton"], True)[1]["stare"], "in coada")
+        self.assertEqual(self.c.confirm(item["jeton"], True)[0], 410)  # the token is used once
+        self.assertEqual(json.loads(self.c.for_os(1, None, "QEMU"))["text"], "ping cyber.local")
+
+    def test_yellow_v2_only(self):
+        for ok in ("ora", "ora pool.ntp.org", "tastatura ro", "ping cyber.local", "host x", "lucrare opreste a", "hub opreste", "trimite"):
+            self.assertTrue(panou.yellow_v2(ok), ok)
+        for bad in ("run demo", "desktop", "exit", "tastatura de", "lucrare a", "hub ruleaza", "fetch x"):
+            self.assertFalse(panou.yellow_v2(bad), bad)
+        code, item = self.c.submit("desktop")
+        self.assertEqual((code, item["stare"]), (403, "REFUZAT"))
+        self.assertIn("neaprobat", item["motiv"])
+
+    def test_page_has_the_same_yellow_list(self):
+        page = open(os.path.join(HERE, "pagina", "index.html"), encoding="utf-8").read()
+        js = re.search(r"const YELLOW_V2 = (\[.*?\]);", page).group(1)
+        self.assertEqual(json.loads(js), list(panou.YELLOW_V2_ROWS))
+
+    def test_yellow_token_expires(self):
+        _, item = self.c.submit("ping cyber.local")
+        self.now[0] += 61
+        self.assertEqual(self.c.confirm(item["jeton"], True)[0], 410)
+        self.assertEqual(self.c.snapshot()["lista"][0]["stare"], "anulat")
+
+    def test_busy_os_takes_nothing(self):
+        self.c.submit("mem")
+        self.assertIsNone(self.c.for_os(1, "placa e ocupata", "workstation"))
+        self.assertEqual(self.c.snapshot()["lista"][0]["stare"], "ocupat")
+
+    def test_no_answer(self):
+        self.c.submit("mem")
+        self.now[0] += 61
+        self.assertEqual(self.c.snapshot()["lista"][0]["stare"], "fara raspuns")
+
+    def test_kronos_line(self):
+        self.c.submit('salut "Kronos"', fel="kronos")
+        raw = json.loads(self.c.for_os(1, None, "QEMU"))
+        self.assertEqual(raw["text"], "run kronos --n 48 --fara-ecran --intreaba salut 'Kronos'")
+        self.c.answer({"nr": 1, "stare": "ok", "cod": 0, "iesire": "kronos: model\nKronos: buna ziua\nkronos: (0 schimburi)"})
+        self.assertEqual(self.c.snapshot()["lista"][0]["iesire"], "buna ziua")
+        self.assertEqual(panou.kronos_reply("kronos: model\nkronos: raspuns: lumea mare\nkronos: istoric salvat"), "lumea mare")
+
+    def test_journal(self):
+        self.c.submit("mem")
+        self.c.submit("reboot")
+        j = open(os.path.join(self.tmp, "j.txt"), encoding="utf-8").read()
+        self.assertIn("\tverde\tmem\tin coada", j)
+        self.assertIn("\trosu\treboot\tREFUZAT de panou", j)
+
+    def test_endpoints(self):
+        p = panou.Panel(panou.Hub(DATA))
+        p.commands = self.c
+        r = panou.OsReceiver(panou.TEST_KEY, p)
+        page = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+        osl = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina", r, os_only=True))
+        for s in (page, osl):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        pb, ob = f"http://127.0.0.1:{page.server_address[1]}", f"http://127.0.0.1:{osl.server_address[1]}"
+        post = lambda url, data, headers: urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers))
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as e:  # no X-Cyber-Panou: another site's form
+                post(pb + "/panou/comanda", b'{"text":"mem"}', {})
+            self.assertEqual(e.exception.code, 403)
+            with post(pb + "/panou/comanda", b'{"text":"mem"}', {"X-Cyber-Panou": "1"}) as resp:
+                self.assertEqual(json.loads(resp.read())["stare"], "in coada")
+            with self.assertRaises(urllib.error.HTTPError) as e:  # the page listener has no /os/…
+                post(pb + "/os/comenzi", b"{}", {})
+            self.assertEqual(e.exception.code, 404)
+            with self.assertRaises(urllib.error.HTTPError) as e:  # the OS listener has no /panou/…
+                post(ob + "/panou/comanda", b'{"text":"mem"}', {"X-Cyber-Panou": "1"})
+            self.assertEqual(e.exception.code, 404)
+            body, sig = signed(panou.TEST_KEY, {"forma": "cyber-panou-1", "fel": "astept", "astept": 1, "ocupat": None})
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                post(ob + "/os/comenzi", body, {"X-Cyber-Semnatura": "0" * 64})
+            self.assertEqual(e.exception.code, 403)
+            with post(ob + "/os/comenzi", body, {"X-Cyber-Semnatura": sig}) as resp:
+                self.assertEqual(json.loads(resp.read())["text"], "mem")
+            ans, sig = signed(panou.TEST_KEY, {"forma": "cyber-live-1", "sesiune": "panou", "nr": 1, "ecou": "{}", "stare": "ok", "cod": 0, "iesire": "x"})
+            with post(ob + "/os/raspuns", ans, {"X-Cyber-Semnatura": sig}) as resp:
+                self.assertEqual(resp.status, 200)
+            self.assertEqual(p.snapshot()["comenzi"]["lista"][0]["stare"], "gata")
+        finally:
+            page.shutdown()
+            osl.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

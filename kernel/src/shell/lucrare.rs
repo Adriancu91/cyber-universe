@@ -347,6 +347,11 @@ pub fn resume_if_present() -> usize {
     n
 }
 
+/// P6-TUF-03: the first job whose state says it is running or waiting (the panel's commands keep away then).
+pub fn running_job() -> Option<String> {
+    names().into_iter().find(|n| load_state(n).is_some_and(|s| s.running()))
+}
+
 /// The job names (cards `<name>.txt`), sorted.
 fn names() -> Vec<String> {
     let mut v: Vec<String> = fs::list(DIR)

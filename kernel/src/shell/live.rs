@@ -764,7 +764,7 @@ impl Terminal {
 }
 
 /// Runs one shell line with everything it prints captured (inside the automatic mode's own capture, which is kept).
-fn run_captured(line: &str) -> String {
+pub(super) fn run_captured(line: &str) -> String {
     let outer = super::CAPTURE.lock().take();
     let outer_programs = super::PROGRAM_CAPTURE.lock().take();
     super::emit_capture_begin();
