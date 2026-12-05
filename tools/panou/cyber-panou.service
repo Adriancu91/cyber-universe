@@ -3,13 +3,14 @@
 #   cp tools/panou/cyber-panou.service ~/.config/systemd/user/ && systemctl --user daemon-reload
 #   systemctl --user enable --now cyber-panou && loginctl enable-linger   # linger: starts at boot, before any login
 [Unit]
-Description=Cyber Universe OS - panoul live (doar citire)
+Description=Cyber Universe OS - panoul live (butoane si chat prin OS-ul din QEMU)
 After=network-online.target tailscaled.service
 
 [Service]
 # %h = the user's home; a copy of tools/panou (not the working copy, whose branch changes).
 WorkingDirectory=%h/.local/share/cyber-panou
-ExecStart=/usr/bin/python3 panou.py
+# P6-TUF-03: also takes the states and the button answers of the OS in QEMU on TUF (127.0.0.1:8766).
+ExecStart=/usr/bin/python3 panou.py --adresa-os 127.0.0.1
 Restart=on-failure
 RestartSec=30
 NoNewPrivileges=yes
