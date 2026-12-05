@@ -349,6 +349,8 @@ fn run_tests() -> ! {
     test_copies(); // P6-TUF-41
     #[cfg(feature = "test-kronos-fereastra")]
     test_kronos_window(); // P6-TUF-44
+    #[cfg(feature = "test-editor-fisiere")]
+    test_editor_files(); // P6-TUF-45
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3702,6 +3704,99 @@ fn test_help() {
 /// P6-TUF-44 (coada #42), scenario `kronos-fereastra`: `kronos --fereastra` with the tiny model: two questions typed in
 /// the window (Enter asks), both exchanges in the history and drawn as bubbles (screenshot); "Sterge conversatia"
 /// pressed once only asks, the second press moves the history aside; Esc closes with 0. `kronos-chat` starts it too.
+/// P6-TUF-45 (coada #43), scenario `editor-fisiere`: the editor's file list and its trash. Saving over a file puts the
+/// version from before in `/disk/.cos/editor/<ora>/...` (once per open file); Ctrl+O lists the folder (Tab = stick /
+/// disc, the typed start of a name picks the row, Enter goes into a folder or opens); Save as onto another file asks a
+/// second Enter and that file's old version goes to the trash too.
+#[cfg(feature = "test-editor-fisiere")]
+fn test_editor_files() {
+    use alloc::{string::String, vec::Vec};
+    use drivers::keyboard::{Key, push_key};
+    let text = |p: &str| String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let put = |p: &str, d: &str| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test editor-fisiere: fisier");
+        assert!(fs::write(p, 0, d.as_bytes()) == Ok(d.len()));
+    };
+    let _ = fs::create("/disk/documente", fs::Kind::Dir);
+    let _ = fs::create("/disk/documente/scrisori", fs::Kind::Dir);
+    put("/disk/documente/a.txt", "prima varianta\n");
+    put("/disk/documente/b.txt", "b vechi\n");
+    put("/disk/documente/scrisori/c.txt", "scrisoare\n");
+    // Every file in the editor's trash (any time stamp): path inside the stamp -> text.
+    let trash = || -> Vec<(String, String)> {
+        let mut v = Vec::new();
+        for (stamp, _) in fs::list("/disk/.cos/editor").unwrap_or_default() {
+            for (name, _) in fs::list(&alloc::format!("/disk/.cos/editor/{}/documente", stamp)).unwrap_or_default() {
+                let p = alloc::format!("/disk/.cos/editor/{}/documente/{}", stamp, name);
+                v.push((alloc::format!("documente/{}", name), text(&p)));
+            }
+        }
+        v.sort();
+        v
+    };
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/documente/a.txt"]).expect("test: /bin/editor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == ed) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test editor-fisiere: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(match c {
+                '\n' => Key::Enter,
+                '\t' => Key::Tab,
+                '\u{2193}' => Key::Down,
+                c => Key::Char(c),
+            });
+            sched::sleep_ms(30);
+        }
+        sched::sleep_ms(300);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(400);
+    };
+    // 1. Saving over a.txt: the old one in the trash; a second save does not add another.
+    keys("X");
+    ctrl('s');
+    assert!(text("/disk/documente/a.txt") == "Xprima varianta\n", "test editor-fisiere: a.txt = {:?}", text("/disk/documente/a.txt"));
+    keys("Y");
+    ctrl('s');
+    assert!(text("/disk/documente/a.txt") == "XYprima varianta\n");
+    let t = trash();
+    assert!(t == [(String::from("documente/a.txt"), String::from("prima varianta\n"))], "test editor-fisiere: cosul: {:?}", t);
+    serial_println!("test: editor-fisiere: salvarea peste a.txt pune varianta veche in cos (o data) OK");
+    // 2. Ctrl+O: Tab to the stick (none here) and back, `scr` + Enter goes into scrisori/, `c` + Enter opens c.txt.
+    ctrl('o');
+    keys("\t");
+    keys("\t");
+    keys("documente/scr\n");
+    keys("c\n");
+    sched::sleep_ms(300);
+    // 3. A new tab, Save as: the list of /disk/documente/scrisori/ (screenshot), `..` with Down + Enter goes up,
+    // `b.txt` exists -> asks; the second Enter saves and b's old version goes to the trash.
+    ctrl('n');
+    keys("text nou");
+    ctrl('s');
+    sched::sleep_ms(500);
+    serial_println!("EDITOR-FISIERE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    keys("\u{2193}\n");
+    keys("b.txt\n");
+    assert!(text("/disk/documente/b.txt") == "b vechi\n", "test editor-fisiere: b.txt inlocuit fara a doua confirmare");
+    keys("\n");
+    assert!(text("/disk/documente/b.txt") == "text nou", "test editor-fisiere: b.txt = {:?}", text("/disk/documente/b.txt"));
+    let t = trash();
+    assert!(t.len() == 2 && t[1] == (String::from("documente/b.txt"), String::from("b vechi\n")), "test editor-fisiere: cosul: {:?}", t);
+    serial_println!("test: editor-fisiere: Salveaza ca peste b.txt cere Enter din nou, cel vechi in cos OK");
+    ctrl('q');
+    assert!(proc::wait(ed) == 0, "test editor-fisiere: editorul nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: editor-fisiere OK");
+}
+
 #[cfg(feature = "test-kronos-fereastra")]
 fn test_kronos_window() {
     use drivers::keyboard::{Key, push_key};
