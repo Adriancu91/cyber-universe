@@ -46,6 +46,10 @@
   frecvență (convertită la 48 kHz). Spațiu = cântă / pauză, ← → = 5 s, +/- = volum, n/p = fișierul din dosar (merge singur
   mai departe la sfârșit), Esc. `player info|canta <fisier>`, `player pcm <fisier> <iesire.raw>` (eșantioanele decodate). Test: scenariul `player` (+ `tools/after-player.sh` ascultă
   WAV-ul scris de QEMU: frecvențe, durate, amplitudini, stânga / dreapta; FLAC: bit cu bit ca `flac -d`; Vorbis: ±1 față de `oggdec`).
+- P6-TUF-24 (pasul 4): `video <fisier.avi>` — player de filme AVI cu Motion JPEG (cadrele prin `jpeg.rs`; cadrele fără tabele
+  Huffman primesc tabelele standard T.81 anexa K) și sunet PCM; sunetul dă ceasul, cadrele întârziate se sar. Spațiu, ← →, Esc.
+  `video info <fisier>`, `video cadru <fisier> <N> <iesire.png>`. Test: scenariul `video` (+ `tools/after-video.sh`: cadrele față
+  de PIL, sunetul din WAV-ul QEMU).
 - P6-TUF-21: `terminal` cu tab-uri (Ctrl+T / W / J / K, câte un shell pe tab) și istoric comun păstrat pe disc
   (`config/istoric-terminal.txt`): Sus / Jos, Ctrl+R caută, Ctrl+U / D derulează. Test: scenariile `terminal2` și `terminal`.
 - P6-TUF-20: `editor` mai bun — tab-uri (până la 5 fișiere, Ctrl+O / N / T / W), numere de rând, Ctrl+F caută,

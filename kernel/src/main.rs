@@ -449,6 +449,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-player")]
     test_player();
 
+    #[cfg(feature = "test-video")]
+    test_video();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2351,6 +2354,39 @@ fn test_player() {
     push_key(Key::Escape);
     assert!(proc::wait(win) == 0, "test player: fereastra nu iese cu 0");
     serial_println!("test: player OK");
+}
+
+#[cfg(feature = "test-video")]
+fn test_video() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/video", args).expect("test: /bin/video");
+        proc::wait(id)
+    };
+    let v = |f: &str| alloc::format!("/disk/video/{}", f);
+    assert!(run(&["video", "info", &v("a-film-320x240.avi")]) == 0, "test video: info a");
+    assert!(run(&["video", "info", &v("b-film-fara-sunet.avi")]) == 0, "test video: info b");
+    assert!(run(&["video", "info", &v("z-xvid.avi")]) == 1, "test video: XVID nu iese cu 1");
+    assert!(run(&["video", "info", &v("z-stricat.avi")]) == 1, "test video: stricat nu iese cu 1");
+    // Frames saved as PNG (tools/after-video.sh compares them with PIL): 1 and 23 have no Huffman tables of their own.
+    for (f, n) in [("a-film-320x240.avi", "0"), ("a-film-320x240.avi", "1"), ("a-film-320x240.avi", "23"), ("b-film-fara-sunet.avi", "4")] {
+        let out = v(&alloc::format!("{}-{}.png", &f[..1], n));
+        assert!(run(&["video", "cadru", &v(f), n, &out]) == 0, "test video: cadrul {} din {}", n, f);
+    }
+    assert!(run(&["video", "cadru", &v("a-film-320x240.avi"), "24", &v("x.png")]) == 1, "test video: cadrul 24 nu iese cu 1");
+    serial_println!("test: video din terminal OK");
+    let win = proc::spawn_path("/bin/video", &["video", &v("a-film-320x240.avi")]).expect("test: /bin/video");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test video: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(1000);
+    serial_println!("VIDEO: captura");
+    sched::sleep_ms(2500); // the harness saves the screen; the film (2 s) plays to its end
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test video: fereastra nu iese cu 0");
+    serial_println!("test: video OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
