@@ -122,6 +122,31 @@ pub fn power(text: &str) -> usize {
 
 /// Settings text with `key = "value"` set, written into `out`: the key's line replaced, or added at the end; every
 /// other line kept. Returns the length, or None when `out` is too small.
+/// P6-TUF-40: what starts with the OS (the same names as `kernel/src/servicii.rs`): name, what it is, may be turned
+/// off. The settings key is `pornire_<name>`; `"oprit"` = off, anything else (or no line) = on.
+pub const SERVICES: [(&str, &str, bool); 7] = [
+    ("desktop", "desktopul grafic (oprit = consola text)", true),
+    ("actualizari", "verificarea actualizarilor, in fundal", true),
+    ("consola", "consola de la distanta (cu remote.porneste)", true),
+    ("hub", "comenzile din hub (cu hub/la-pornire)", true),
+    ("seif", "fereastra seifului la pornire", true),
+    ("teste-automate", "lista automata de teste", false),
+    ("revenire", "revenirea la versiunea veche", false),
+];
+
+/// Whether service `name` starts with the OS, after the settings text.
+pub fn service_on(text: &str, name: &str) -> bool {
+    let mut key = [0u8; 40];
+    let k = b"pornire_";
+    if k.len() + name.len() > key.len() {
+        return true;
+    }
+    key[..k.len()].copy_from_slice(k);
+    key[k.len()..k.len() + name.len()].copy_from_slice(name.as_bytes());
+    let key = core::str::from_utf8(&key[..k.len() + name.len()]).unwrap_or("");
+    !SERVICES.iter().any(|s| s.0 == name && s.2) || value(text, key) != Some("oprit")
+}
+
 pub fn with(text: &str, key: &str, value: &str, out: &mut [u8]) -> Option<usize> {
     let mut n = 0;
     let mut put = |s: &str, n: &mut usize| -> Option<()> {
