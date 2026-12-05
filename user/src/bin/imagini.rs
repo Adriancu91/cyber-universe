@@ -1,7 +1,7 @@
 //! The image viewer (P6-TUF-15, coada #13 of the TUF lab = O2): PNG, JPEG and BMP pictures, decoded from scratch
 //! (`png.rs`, `jpeg.rs`, `bmp.rs`). `imagini <file>` opens a picture; the other pictures of its folder follow with
 //! n / p (or the buttons). The picture fits the window at first; + and - zoom (nearest pixel), 0 fits again, 1 = 100%,
-//! the arrows move a zoomed picture, r turns it a quarter clockwise, f starts the slideshow (`prezentare`) from it,
+//! the arrows move a zoomed picture, r turns it a quarter clockwise, f starts the slideshow (`prezentare`) from it, e opens it in the editor (`foto`),
 //! Esc closes. Without a file: the first picture on
 //! the stick (/usb, else /disk).
 //! Inspiration (ideas only): the simple photo viewers of desktop systems (one picture, next / previous, zoom, rotate).
@@ -139,6 +139,11 @@ impl Viewer {
             'f' if !self.names.is_empty() => {
                 let r = cyber_user::spawn_with("/bin/prezentare", &self.path());
                 println!("imagini: prezentare de la {} ({})", self.path(), if r < 0 { error_text(r) } else { "pornita" });
+            }
+            // P6-TUF-59: the image editor, on this picture.
+            'e' if self.picture.is_some() => {
+                let r = cyber_user::spawn_with("/bin/foto", &self.path());
+                println!("imagini: editor pentru {} ({})", self.path(), if r < 0 { error_text(r) } else { "pornit" });
             }
             'r' => {
                 if let Some(p) = &self.picture {

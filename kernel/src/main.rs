@@ -420,6 +420,8 @@ fn run_tests() -> ! {
     test_lock_screen(); // P6-TUF-56
     #[cfg(feature = "test-prezentare")]
     test_slideshow(); // P6-TUF-57
+    #[cfg(feature = "test-foto")]
+    test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4261,6 +4263,65 @@ fn test_slideshow() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
     serial_println!("test: prezentare OK");
+}
+
+/// P6-TUF-59 (coada #57), scenario `foto`: the image editor without a window (steps, a PNG that opens again, refusals)
+/// and in its window (turn, crop frame, resize, undo, gray, Ctrl+S to a new file, Esc twice when not saved).
+#[cfg(feature = "test-foto")]
+fn test_photo_editor() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/foto", args).expect("test: /bin/foto");
+        proc::wait(pid)
+    };
+    let steps = ["foto", "/disk/poze/a-peisaj.png", "-o", "/disk/poze/iesire.png", "marime", "50%", "dreapta", "lumina", "20",
+        "decupeaza", "5", "5", "30", "40", "gri"];
+    assert!(run(&steps) == 0, "test foto: pasii fara fereastra");
+    let out = fs::read_all("/disk/poze/iesire.png").expect("test foto: iesire.png lipseste");
+    assert!(out.starts_with(b"\x89PNG\r\n\x1a\n"), "test foto: iesire.png nu e PNG");
+    serial_println!("test: foto: iesire.png are {} octeti", out.len());
+    assert!(run(&["foto", "/disk/poze/iesire.png", "-o", "/disk/poze/iesire-2.png", "stanga"]) == 0, "test foto: PNG-ul nou nu se deschide");
+    assert!(run(&steps) == 1, "test foto: a scris peste un fisier");
+    assert!(run(&["foto", "/disk/poze/a-peisaj.png", "-o", "/disk/poze/x.png", "decupeaza", "100", "80", "50", "50"]) == 1,
+        "test foto: decupare in afara pozei primita");
+    assert!(run(&["foto", "/disk/poze/a-peisaj.png", "-o", "/disk/poze/x.png", "zboara"]) == 1, "test foto: pas necunoscut primit");
+    serial_println!("test: foto: refuzurile merg");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/foto", &["foto", "/disk/poze/b-color.jpg"]).expect("test: /bin/foto");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test foto: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    key(Key::Char('r'), 400);
+    key(Key::Char('c'), 300);
+    key(Key::Right, 150);
+    key(Key::Tab, 150);
+    key(Key::Left, 150);
+    key(Key::Up, 400);
+    serial_println!("FOTO: captura");
+    sched::sleep_ms(800);
+    key(Key::Enter, 400);
+    key(Key::Char('z'), 300);
+    key(Key::Down, 150);
+    key(Key::Down, 150);
+    key(Key::Enter, 400);
+    key(Key::Char('u'), 300);
+    key(Key::Char('g'), 300);
+    key(Key::Ctrl('s'), 800);
+    let saved = fs::read_all("/disk/poze/b-color-editat.png").expect("test foto: b-color-editat.png lipseste");
+    assert!(saved.starts_with(b"\x89PNG"), "test foto: salvarea nu e PNG");
+    key(Key::Char('+'), 300);
+    key(Key::Escape, 500);
+    assert!(ui::window_of(app).is_some(), "test foto: s-a inchis cu modificari nesalvate");
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test foto: nu s-a inchis cu Esc a doua oara");
+    serial_println!("test: foto OK");
 }
 
 /// P6-TUF-56 (coada #54), scenario `blocare`: without a vault the screen does not lock; with one, `blocare` locks it

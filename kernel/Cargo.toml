@@ -106,6 +106,7 @@ test-documente = ["qemu-test"] # P6-TUF-53: the simple document editor
 test-navigator = ["qemu-test"] # P6-TUF-51: the window browser on the test site
 test-dispozitive = ["qemu-test"] # P6-TUF-54: the device manager
 test-prezentare = ["qemu-test"] # P6-TUF-57: the slideshow
+test-foto = ["qemu-test"] # P6-TUF-59: the image editor
 test-blocare = ["qemu-test"] # P6-TUF-56: the lock screen
 test-retea-setari = ["qemu-test"] # P6-TUF-55: network settings (DHCP / fixed address / DNS) and the connection test
 test-teme = ["qemu-test"] # P6-TUF-48: the light theme and big text from Setari > Aspect
