@@ -236,6 +236,8 @@ class Catalog(unittest.TestCase):
         for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc"):
             self.assertIn(f'data-fila="{t}"', page)
         self.assertNotIn("innerHTML", page)
+        self.assertIn("export.txt?ce=toate", page)  # P6-TUF-58
+        self.assertIn("export.txt?ce=notificari", page)
 
 
 class OsStates(unittest.TestCase):
@@ -581,6 +583,57 @@ class Announcements(unittest.TestCase):
         self.assertEqual(len(again.snapshot()), len(n.snapshot()))
         self.assertTrue(again.check(rec("45 000"), False))
         self.assertGreater(again.snapshot()[0]["id"], n.snapshot()[0]["id"])
+
+    def test_export(self):
+        """P6-TUF-58: the button journal and the notices as one text file (also from the command line)."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        n = panou.Notices(os.path.join(tmp, "n.json"), clock=lambda: 1000.0)
+        n.announce("test", "Proba copiei a picat pe 10.1.2.3")
+        n.announce("record", "Record nou: 44 001")
+        c = [("2026-12-05 18:00:01", "c1  nr=3  verde  mem  ok"),
+             ("2026-12-05 18:01:00", "c2  nr=-  rosu  reboot  REFUZAT de panou: rosu, adresa 192.168.1.9")]
+        t = panou.export_text("toate", c, n.all(), now=2000.0)
+        self.assertIn("== Jurnalul de comenzi (2 randuri) ==", t)
+        self.assertIn("== Notificari (2) ==", t)
+        self.assertLess(t.index("Proba copiei"), t.index("Record nou"))  # oldest first
+        self.assertLess(t.index("c1  nr=3"), t.index("c2  nr=-"))
+        self.assertNotIn("10.1.2.3", t)
+        self.assertNotIn("192.168", t)
+        only = panou.export_text("notificari", c, n.all())
+        self.assertNotIn("Jurnalul de comenzi", only)
+        self.assertIn("[record]  Record nou", only)
+        self.assertIn("(nicio comanda trimisa)", panou.export_text("comenzi", [], []))
+        self.assertIn("(nicio notificare)", panou.export_text("notificari", [], []))
+        self.assertEqual(len(n.all()), 2)
+        p = panou.Panel(panou.Hub(DATA))
+        p.notices = n
+        srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            with urllib.request.urlopen(base + "/export.txt?ce=notificari") as r:
+                self.assertIn("attachment", r.headers["Content-Disposition"])
+                self.assertIn("panou-notificari-", r.headers["Content-Disposition"])
+                body = r.read().decode()
+                self.assertIn("Record nou: 44 001", body)
+                self.assertNotIn("10.1.2.3", body)
+            with urllib.request.urlopen(base + "/export.txt") as r:
+                self.assertIn("(nicio comanda trimisa)", r.read().decode())  # no buttons on this panel
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(base + "/export.txt?ce=altceva")
+            self.assertEqual(e.exception.code, 400)
+        finally:
+            srv.shutdown()
+        out = os.path.join(tmp, "dosar", "export.txt")
+        journal = os.path.join(tmp, "comenzi.txt")
+        with open(journal, "w", encoding="utf-8") as f:
+            f.write("2026-12-05 18:00:01\tc1\tnr=3\tverde\tmem\tok\n")
+        self.assertEqual(panou.main(["--exporta", out, "--ce", "comenzi", "--jurnal-comenzi", journal]), 0)
+        with open(out, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("2026-12-05 18:00:01  c1  nr=3  verde  mem  ok", text)
+        self.assertNotIn("Notificari", text)
 
     def test_parse_lab(self):
         v = panou.parse_lab("# x\n\n**Actualizat: 2026-12-05 15:10 (ora României)**\n\n## Acum — coada #36: ceva\n")

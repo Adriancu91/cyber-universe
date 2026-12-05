@@ -81,6 +81,14 @@ Clopoțelul din antet: record nou, test pe placă terminat, OS-ul oprit / pornit
 Doar în pagină (nimic nu pleacă din TUF). Serverul le găsește la fiecare citire a hub-ului și le ține în
 `~/.local/share/cyber-panou/notificari.json` (ultimele 50).
 
+## Exportul comenzilor și al notificărilor (P6-TUF-58)
+
+Un fișier text de păstrat, cu jurnalul butoanelor și / sau notificările, cele vechi primele, fără adrese:
+- în pagină: în clopoțel „Descarcă toate notificările”, în fila Jurnale „Export comenzi + notificări”
+  (`/export.txt?ce=toate|comenzi|notificari`);
+- pe TUF, din terminal: `python3 tools/panou/panou.py --exporta ~/panou-export.txt [--ce comenzi|notificari]`.
+Merge și când butoanele sunt oprite (jurnalul vechi rămâne în fișierul lui).
+
 ## Sincronizarea (P6-TUF-35)
 
 `sinc.py`: jumătatea de pe TUF a sincronizării `/usb/sincron` (OS) ↔ `~/CyberSync` (TUF). Pornește doar cu

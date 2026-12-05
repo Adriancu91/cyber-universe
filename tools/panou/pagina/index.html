@@ -133,6 +133,7 @@
   .filtre select, .filtre input { background:#050916; border:1px solid var(--linie); border-radius:8px; padding:6px 8px; color:var(--text); font-size:13.5px; }
   .filtre input { flex:1; min-width:160px; }
   .filtre a { color:var(--cyan); border:1px solid rgba(34,211,238,.5); border-radius:8px; padding:6px 12px; text-decoration:none; }
+  .lista-notificari a.mic { display:block; color:var(--cyan); margin:0 0 8px; }
   #clopot { cursor:pointer; color:var(--gri); }
   #clopot.noi { color:var(--auriu); border-color:rgba(245,185,66,.6); }
   .lista-notificari { position:fixed; right:14px; top:58px; width:min(420px, 92vw); max-height:70vh; overflow:auto; z-index:8;
@@ -634,7 +635,9 @@ function buildJournalSearch() {
   const q = el("input"); q.type = "search"; q.placeholder = "caută cuvinte…"; q.setAttribute("aria-label", "caută");
   q.oninput = () => { clearTimeout(J.timer); J.timer = setTimeout(() => { J.cauta = q.value.trim(); loadJournal(); }, 250); };
   const dl = el("a", null, "Descarcă"); dl.id = "jurnal-descarca"; dl.href = "jurnal.txt?" + journalQuery();
-  f.append(src, lvl, mod, q, dl);
+  // P6-TUF-58: the button journal and the notices in one text file to keep.
+  const all = el("a", null, "Export comenzi + notificări"); all.id = "export-toate"; all.href = "export.txt?ce=toate";
+  f.append(src, lvl, mod, q, dl, all);
   c.append(f, el("div", "mic", "se încarcă…"), el("pre", "jurnal"));
   c.children[2].id = "jurnal-numar"; c.children[3].id = "jurnal-randuri";
   document.getElementById("jurnal-cauta").replaceChildren(c);
@@ -787,7 +790,9 @@ function renderNotices(st) {
   document.getElementById("clopot-n").textContent = unread;
   bell.classList.toggle("noi", unread > 0);
   const list = document.getElementById("notificari");
-  list.replaceChildren(el("h2", null, "Notificări"));
+  const save = el("a", "mic", "Descarcă toate notificările (fișier text)"); save.href = "export.txt?ce=notificari";
+  save.id = "notificari-descarca";
+  list.replaceChildren(el("h2", null, "Notificări"), save);
   if (!L.length) list.append(el("div", "gol", "nicio notificare încă (record nou, test terminat, laborator oprit)"));
   L.forEach(n => list.append(noticeBox(n, st.acum)));
 }

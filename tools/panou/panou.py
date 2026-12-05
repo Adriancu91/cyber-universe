@@ -343,6 +343,11 @@ class Notices:
         with self.lock:
             return list(self.items)[-20:][::-1]
 
+    def all(self):
+        """P6-TUF-58: every kept notice, oldest first (for the text export)."""
+        with self.lock:
+            return list(self.items)
+
 
 def parse_record(text):
     """`placa/record.json` (the official record, kept by the centre since 5 Dec 13:35): the record and, smaller, the best
@@ -1050,6 +1055,28 @@ def command_entries(path):
     return out
 
 
+EXPORT_WHAT = {"toate": "comenzile si notificarile", "comenzi": "jurnalul de comenzi", "notificari": "notificarile"}
+
+
+def export_text(what, commands, notices, now=None):
+    """P6-TUF-58: the button journal and / or the kept notices as one plain text file, oldest first, addresses hidden.
+    `commands`: (ora, line) pairs as `command_entries` gives them; `notices`: `Notices.all()`."""
+    now = time.time() if now is None else now
+    stamp = lambda t: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+    out = [f"Panoul Cyber Universe OS - export: {EXPORT_WHAT[what]}", f"Facut: {stamp(now)} (ora TUF)", ""]
+    if what in ("toate", "comenzi"):
+        out += [f"== Jurnalul de comenzi ({len(commands)} randuri) ==",
+                "ora  id  numar  nivel  comanda  rezultat"]
+        out += [f"{ora}  {redact(line)}" for ora, line in commands] or ["(nicio comanda trimisa)"]
+        out.append("")
+    if what in ("toate", "notificari"):
+        out.append(f"== Notificari ({len(notices)}) ==")
+        out += [f"{stamp(n.get('ora_s') or 0)}  [{n.get('fel', '')}]  {redact(str(n.get('text', '')))}"
+                for n in notices] or ["(nicio notificare)"]
+        out.append("")
+    return "\n".join(out)
+
+
 def log_view(entries, source, level="toate", module="", search="", n=500):
     """The lines of one journal after the filters, newest last. `level`: toate / avertismente (warnings and errors) /
     erori. For the button journal a refusal or a command without an answer counts as an error."""
@@ -1093,6 +1120,7 @@ class Panel:
         self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
         self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
         self.notices = Notices()  # P6-TUF-38: main() gives it its file
+        self.command_journal = None  # P6-TUF-58: the button journal's file, exported even while the buttons are off
         self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
         self.copies = None  # P6-TUF-41: a copii.Copies when the copies' key is there
         self.health = None  # P6-TUF-47: a sanatate.Health when the OS listener is on
@@ -1457,6 +1485,25 @@ def make_handler(panel, page, receiver=None, os_only=False):
             self.end_headers()
             self.wfile.write(body)
 
+        def _export(self):
+            """P6-TUF-58: `/export.txt?ce=toate|comenzi|notificari`, a text file to keep."""
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            what = (q.get("ce") or ["toate"])[0]
+            if what not in EXPORT_WHAT:
+                return self._send(400, b"ce=toate, comenzi sau notificari\n", "text/plain; charset=utf-8")
+            journal = panel.commands.journal if panel.commands else panel.command_journal
+            body = export_text(what, command_entries(journal),
+                               panel.notices.all()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            name = f"panou-{what}-{time.strftime('%Y%m%d-%H%M')}.txt"
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
             path = self.path.split("?")[0]
             if os_only:
@@ -1473,6 +1520,8 @@ def make_handler(panel, page, receiver=None, os_only=False):
                     self._send(404, b"fara catalog\n", "text/plain; charset=utf-8")
             elif path in ("/jurnal.json", "/jurnal.txt"):
                 self._journal(path)
+            elif path == "/export.txt":
+                self._export()
             elif path.startswith("/captura/") and path.endswith(".png"):
                 png = panel.pictures.get(path[len("/captura/"):-4]) if panel.pictures else None
                 if png is None:
@@ -1531,6 +1580,9 @@ def main(argv=None):
     ap.add_argument("--test-copii", metavar="DOSAR", help="testul QEMU `copii-tuf`: primirea copiilor, cheia de test, 127.0.0.1:18463")
     ap.add_argument("--sanatate", default=sanatate.DEFAULT_PATH, help="P6-TUF-47: unde tine panoul rapoartele de sanatate")
     ap.add_argument("--test-sanatate", metavar="DOSAR", help="testul QEMU `sanatate`: raportul de la pornire, cheia de test, 127.0.0.1:18464")
+    ap.add_argument("--exporta", metavar="FISIER",
+                    help="P6-TUF-58: scrie jurnalul de comenzi si notificarile intr-un fisier text si iese")
+    ap.add_argument("--ce", choices=sorted(EXPORT_WHAT), default="toate", help="P6-TUF-58: ce intra in --exporta")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -1579,10 +1631,21 @@ def main(argv=None):
         srv.serve_forever()
         return 0
 
+    if a.exporta:
+        text = export_text(a.ce, command_entries(a.jurnal_comenzi), Notices(DEFAULT_NOTICES).all())
+        out = os.path.expanduser(a.exporta)
+        if os.path.dirname(out):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"panou: exportul ({EXPORT_WHAT[a.ce]}) e in {out}", flush=True)
+        return 0
+
     token = None if a.dosar else gh_token()  # None: asked again at every poll (Hub.get)
     panel = Panel(Hub(a.dosar, token))
     panel.oslog = OsLog(a.jurnal_os)
     panel.notices = Notices(DEFAULT_NOTICES)
+    panel.command_journal = a.jurnal_comenzi
     panel.poll()
     if a.o_data:
         print(json.dumps(panel.snapshot(), ensure_ascii=False, indent=1))
