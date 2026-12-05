@@ -46,6 +46,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Prezentarea de imagini](#prezentare)
 - [Prima pornire](#prima-pornire)
 - [Profilul de putere](#putere)
+- [Profilul tau](#profil)
 - [Reteaua](#retea)
 - [Sarcini planificate](#planificate)
 - [Seiful](#seif)
@@ -677,6 +678,21 @@ Efectul pe calculator vine dupa paza termica.
 1 / 2 / 3 sau clic = alege si salveaza, Esc inchide. Din terminal: putere info, putere <profil>.  
 
 ![Profilul de putere](../boot/initrd/ajutor/capturi/putere.png)
+
+<a id="profil"></a>
+## Profilul tau
+
+Porneste: `profil`  
+Cuvinte de cautare: profil nume poza avatar utilizator cont culoare salut panou initiale
+
+Numele, poza si culoarea ta. Desktopul te saluta cu ele: poza in cerc langa "Salut, <nume>!", sau initialele  
+pe culoarea aleasa cand nu ai poza. Sus/Jos alege randul; scrii direct numele; Enter schimba poza (pozele din  
+/usb/poze, /disk/poze, apoi stickul si discul; dupa ultima revin initialele), culoarea si cele doua alegeri.  
+Ctrl+S sau butonul Salveaza; Esc inchide. Poza se taie la mijloc, patrata, si se pastreaza mica (profil.bmp  
+langa setari). "Nume in panou": numele si culoarea apar in panoul live (doar ele; poza niciodata).  
+Din terminal: profil arata | nume <text> | poza <cale>|initiale | culoare <nume> | salut da|nu | panou da|nu.  
+
+![Profilul tau](../boot/initrd/ajutor/capturi/profil.png)
 
 <a id="retea"></a>
 ## Reteaua

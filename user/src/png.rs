@@ -110,6 +110,7 @@ const DIST_EXTRA: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7,
 const CL_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
 /// Inflates raw DEFLATE data; stops with an error past `limit` bytes of output.
+#[allow(dead_code)] // used by `arhive` (zip entries), not by every program that includes png.rs
 pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     inflate_counted(data, limit).map(|(out, _)| out)
 }

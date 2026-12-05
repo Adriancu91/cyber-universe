@@ -446,6 +446,8 @@ fn run_tests() -> ! {
     test_help();
     #[cfg(feature = "test-prima-pornire")]
     test_first_start();
+    #[cfg(feature = "test-profil")]
+    test_profile();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -3703,6 +3705,72 @@ fn test_vault() {
     proc::wait(desktop);
     serial_println!("test: seif la pornirea desktopului OK");
     serial_println!("test: seif OK");
+}
+
+/// P6-TUF-74 (coada #73), scenario `profil`: the profile from the terminal (name, colour, a picture made 96 x 96 BMP,
+/// back to the initials, the greeting off and on), what the live panel gets (`profil` in puls.json, null when the
+/// profile says no), the desktop greeting with the picture (screenshot), then the window: Down twice, Enter (the next
+/// colour), Ctrl+S saves, Esc closes.
+#[cfg(feature = "test-profil")]
+fn test_profile() {
+    use drivers::keyboard::{Key, push_key};
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove("/disk/config/settings.toml");
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["profil"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/profil", &all).expect("test: /bin/profil");
+        proc::wait(id)
+    };
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/config/settings.toml").unwrap_or_default()).into_owned();
+    let has = |k: &str, v: &str| read().contains(&alloc::format!("{} = \"{}\"", k, v));
+    assert!(run(&["nume", "Ana", "Maria"]) == 0 && has("nume", "Ana Maria"), "test profil: numele: {:?}", read());
+    assert!(run(&["culoare", "verde"]) == 0 && has("culoare_profil", "verde"), "test profil: culoarea");
+    assert!(run(&["culoare", "turcoaz"]) == 2, "test profil: o culoare necunoscuta nu iese cu 2");
+    assert!(run(&["poza", "/ajutor/capturi/calculator.png"]) == 0 && has("poza", "/ajutor/capturi/calculator.png"), "test profil: poza");
+    let bmp = fs::read_all("/disk/config/profil.bmp").unwrap_or_default();
+    assert!(bmp.len() == 54 + 96 * 96 * 3 && &bmp[..2] == b"BM", "test profil: profil.bmp are {} octeti", bmp.len());
+    assert!(run(&["poza", "/nu/exista.png"]) == 1 && has("poza", "/ajutor/capturi/calculator.png"), "test profil: o poza lipsa a schimbat ceva");
+    assert!(run(&["salut", "nu"]) == 0 && has("salut", "nu") && run(&["salut", "da"]) == 0, "test profil: salutul");
+    assert!(run(&["arata"]) == 0, "test profil: arata");
+    // The panel: the name and colour in the pulse; nothing when the profile says no.
+    assert!(servicii::profile_for_panel() == Some(("Ana Maria".into(), "verde".into())), "test profil: pentru panou: {:?}", servicii::profile_for_panel());
+    let sum = shell::live::Summary::default();
+    let puls = shell::live::puls_text("s-test", 1, 1, &sum, None);
+    assert!(puls.contains("\"profil\":{\"nume\":\"Ana Maria\",\"culoare\":\"verde\"}"), "test profil: puls.json: {}", puls);
+    assert!(run(&["panou", "nu"]) == 0 && servicii::profile_for_panel().is_none(), "test profil: panou nu");
+    assert!(shell::live::puls_text("s-test", 1, 1, &sum, None).contains("\"profil\":null"), "test profil: puls.json fara profil");
+    assert!(run(&["panou", "da"]) == 0, "test profil: panou da");
+    serial_println!("test: profil: terminal, poza 96x96, panou OK");
+
+    // The desktop greets with the picture.
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    sched::sleep_ms(2500);
+    serial_println!("PROFIL: captura desktop");
+    sched::sleep_ms(1500);
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    // The window: Down, Down (Culoare), Enter -> the colour after verde (portocaliu), Ctrl+S, Esc.
+    let win = proc::spawn_path("/bin/profil", &["profil"]).expect("test: profil");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test profil: fereastra nu porneste");
+        sched::sleep_ms(20);
+    }
+    sched::sleep_ms(300);
+    for k in [Key::Down, Key::Down, Key::Enter] {
+        push_key(k);
+        sched::sleep_ms(120);
+    }
+    serial_println!("PROFIL: captura fereastra");
+    sched::sleep_ms(1500);
+    push_key(Key::Ctrl('s'));
+    sched::sleep_ms(500);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test profil: fereastra nu iese cu 0");
+    assert!(has("culoare_profil", "portocaliu") && has("nume", "Ana Maria"), "test profil: fereastra nu a salvat: {:?}", read());
+    serial_println!("test: profil OK");
 }
 
 /// P6-TUF-34 (coada #32), scenario `prima-pornire`: a start with no settings. `desktop pornire` opens the first-start

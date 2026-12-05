@@ -190,7 +190,7 @@ struct Entry {
     kind: Kind,
 }
 
-const ENTRIES: [Entry; 26] = [
+const ENTRIES: [Entry; 27] = [
     Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
     Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
     Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
@@ -216,6 +216,8 @@ const ENTRIES: [Entry; 26] = [
     Entry { panel: LOOK_PANEL, label: "Tema", hint: "culorile desktopului, ale lansatorului si ale ramelor", words: "tema culori culoare intunecat luminos intunecata luminoasa negru alb dark light aspect fundal", kind: Kind::Theme },
     Entry { panel: LOOK_PANEL, label: "Marimea textului", hint: "litere mai mari pe bara, in meniul Start si in lansator", words: "text litere mari marime font scris citire ochi aspect", kind: Kind::TextSize },
     Entry { panel: 2, label: "Blocare automata", hint: "ecranul se blocheaza dupa atatea minute fara folosire (parola seifului)", words: "blocare blocheaza ecran parola inactivitate pauza siguranta seif minute", kind: Kind::LockAfter },
+    // P6-TUF-74: the profile (name, picture, colour) has its own window.
+    Entry { panel: LOOK_PANEL, label: "Profil", hint: "numele, poza si culoarea ta", words: "profil nume poza avatar utilizator cont culoare salut", kind: Kind::Open("/bin/profil", "") },
     Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
 ];
 

@@ -1320,6 +1320,11 @@ pub fn puls_text(s: &str, count: u32, next: u32, sum: &Summary, end: Option<&str
         ("refuzate", cyber_json::Value::int(sum.refused as i64)),
         ("paza", cyber_json::Value::str(&guard_state())),
         ("sistem", cyber_json::Value::str(&system_text())),
+        // P6-TUF-74: the profile's name and colour for the panel (null when the profile keeps them off the panel).
+        ("profil", match crate::servicii::profile_for_panel() {
+            Some((name, colour)) => cyber_json::Value::object([("nume", cyber_json::Value::str(&name)), ("culoare", cyber_json::Value::str(&colour))]),
+            None => cyber_json::Value::Null,
+        }),
     ])
     .write_to(&mut out);
     out
