@@ -415,6 +415,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-harta")]
     test_disk_map();
 
+    #[cfg(feature = "test-imagini")]
+    test_image_viewer();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1744,6 +1747,52 @@ fn test_disk_map() {
     key(Key::Escape);
     assert!(proc::wait(map) == 0, "test harta: Esc nu inchide harta");
     serial_println!("test: harta discului OK");
+}
+
+/// P6-TUF-15, scenario `imagini`: the viewer on tests/disk/imagini/poze (a PNG, a 4:2:0 JPEG, a grey JPEG, a 24-bit BMP
+/// and a text file): each picture's size, kind and pixel checksum (the same as the decoders give on the host, where they
+/// were compared with another decoder), next / previous, rotation, zoom, and a file that is not a picture.
+#[cfg(feature = "test-imagini")]
+fn test_image_viewer() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 15 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test imagini: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(700);
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let viewer = proc::spawn_path("/bin/imagini", &["imagini", "/disk/poze/a-peisaj.png"]).expect("test: /bin/imagini");
+    wait_for("vizualizatorul nu porneste", &|| top_named("imagini").is_some());
+    sched::sleep_ms(1000);
+    key(Key::Char('n')); // b-color.jpg
+    key(Key::Char('n')); // c-gri.jpg
+    key(Key::Char('n')); // d-tablou.bmp
+    key(Key::Char('n')); // back to a-peisaj.png (the text file is not a picture)
+    key(Key::Char('p')); // d-tablou.bmp
+    key(Key::Char('n')); // a-peisaj.png
+    key(Key::Char('r'));
+    key(Key::Char('+'));
+    key(Key::Char('+'));
+    key(Key::Right);
+    serial_println!("IMAGINI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape);
+    assert!(proc::wait(viewer) == 0, "test imagini: Esc nu inchide vizualizatorul");
+    let text = proc::spawn_path("/bin/imagini", &["imagini", "/disk/poze/e-text.txt"]).expect("test: /bin/imagini");
+    wait_for("vizualizatorul nu porneste a doua oara", &|| top_named("imagini").is_some());
+    sched::sleep_ms(500);
+    key(Key::Escape);
+    assert!(proc::wait(text) == 0, "test imagini: al doilea vizualizator nu iese cu 0");
+    serial_println!("test: vizualizatorul de imagini OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
