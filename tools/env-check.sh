@@ -33,7 +33,7 @@ if (( INSTALL )); then
         echo "Instalez QEMU, OVMF, xorriso, unelte FAT..."
         apt_tools() {
             $SUDO apt-get update -qq -o Acquire::Retries=3 && $SUDO apt-get install -y -qq qemu-system-x86 ovmf xorriso \
-                make curl python3 dosfstools mtools fdisk >/dev/null
+                make curl python3 dosfstools mtools fdisk flac vorbis-tools poppler-utils python3-pil python3-cryptography >/dev/null
         }
         if ! apt_tools; then
             # The main Ubuntu archive is sometimes unreachable (11 Nov 2026); fall back to the kernel.org mirror.
