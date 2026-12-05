@@ -34,6 +34,7 @@
   h2 .varsta { text-transform:none; letter-spacing:0; font-weight:400; }
   h3 { font-size:14px; margin:14px 0 6px; color:var(--cyan); font-weight:600; }
   .rand { margin:3px 0; }
+  .mic { margin:3px 0; font-size:12.5px; color:var(--gri); word-break:break-word; }
   .eticheta { color:var(--gri); }
   pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12.5px/1.45 ui-monospace, "Cascadia Mono", monospace;
         background:#050916; border:1px solid var(--linie); border-radius:8px; padding:8px 10px; max-height:360px; overflow:auto; color:#C9D7EE; }
@@ -90,6 +91,29 @@
   .intrare input { flex:1; background:var(--card2); border:1px solid var(--linie); border-radius:10px; padding:10px; color:var(--gri); }
   .intrare button { background:var(--card2); border:1px solid var(--linie); color:var(--gri); border-radius:10px; padding:0 16px; cursor:not-allowed; }
 
+  /* P6-TUF-03: the working buttons, the answers, the confirmation, the chat. */
+  .cmd input.arg { width:100%; margin-top:6px; background:#050916; border:1px solid var(--linie); border-radius:8px; padding:5px 8px; color:var(--text); font:13px ui-monospace, monospace; }
+  .cmd button.merge { cursor:pointer; color:var(--text); border-color:rgba(34,211,238,.5); background:rgba(34,211,238,.12); }
+  .cmd.galben button.merge { border-color:rgba(245,185,66,.6); background:rgba(245,185,66,.12); }
+  .tinta { font-size:13.5px; color:#C9D7EE; margin-bottom:10px; }
+  .rasp { border-bottom:1px solid var(--linie); padding:7px 0; }
+  .rasp .cap { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:13.5px; }
+  .rasp pre { max-height:260px; overflow:auto; }
+  .eticheta-stare { font-size:12px; padding:1px 8px; border-radius:999px; border:1px solid var(--linie); }
+  .eticheta-stare.gata { color:var(--verde); } .eticheta-stare.REFUZAT, .eticheta-stare.ocupat, .eticheta-stare.anulat { color:var(--rosu); }
+  .eticheta-stare.trimisa, .eticheta-stare.in.coada { color:var(--cyan); }
+  .fundal { position:fixed; inset:0; background:rgba(3,6,15,.75); display:flex; align-items:center; justify-content:center; z-index:9; }
+  .dialog { background:var(--card); border:1px solid rgba(245,185,66,.6); border-radius:14px; padding:18px; max-width:420px; width:90%; }
+  .dialog code { color:var(--auriu); font:15px ui-monospace, monospace; word-break:break-all; }
+  .dialog .butoane { display:flex; gap:10px; margin-top:14px; }
+  .dialog button { flex:1; padding:12px; border-radius:10px; font-size:16px; cursor:pointer; border:1px solid var(--linie); background:var(--card2); color:var(--text); }
+  .dialog button.da { border-color:rgba(245,185,66,.7); background:rgba(245,185,66,.18); }
+  .bule { display:flex; flex-direction:column; gap:8px; max-height:420px; overflow:auto; }
+  .bula.eu { align-self:flex-end; background:rgba(59,130,246,.25); }
+  .bula .timp { display:block; font-size:11.5px; color:var(--gri); margin-top:3px; }
+  .intrare.activa input { color:var(--text); }
+  .intrare.activa button { cursor:pointer; color:var(--text); border-color:rgba(34,211,238,.5); }
+
   @media (max-width:600px) { .grila { grid-template-columns:1fr; } .banda .titlu { font-size:21px; } main { padding:10px; } }
 </style>
 </head>
@@ -119,7 +143,8 @@
 <script>
 "use strict";
 // All data goes on the page with textContent only (never as HTML): text from the OS or the hub cannot become page code.
-// Nothing on this page sends anything to the OS, the board, the tests or the trainings (P6-TUF-02, v1).
+// P6-TUF-03: the buttons send commands to the panel's server (header X-Cyber-Panou); red ones are blocked, yellow ones
+// ask "Sigur? Da / Nu" first; the kernel checks every level again. Nothing here touches the board's tests or trainings.
 const REFRESH_MS = 30000;
 const TABS = ["acum", "placa", "kronos", "os", "aplicatii", "jurnale"];
 let catalog = null, last = null;
@@ -241,14 +266,25 @@ function renderAcum(st) {
   const f = document.getElementById("f-acum"), S = st.surse || {};
   f.replaceChildren(band(st), grid(osCard(S), cycleCard(S, st.acum), centreCard(S, 3)));
 }
+/* The official record: placa/record.json (centre, 5 Dec 13:35); the centre's lines only when it is missing. */
+function officialRecord(S) {
+  if (S.record && S.record.date) return S.record.date;
+  return S.placa && S.placa.date && S.placa.date.record;
+}
 function renderPlaca(st) {
   const f = document.getElementById("f-placa"), S = st.surse || {};
-  const pl = S.placa, rec = pl && pl.date && pl.date.record;
-  const rc = card("Recordul", pl);
+  const pl = S.placa, rec = officialRecord(S);
+  const rc = card("Recordul", S.record && S.record.date ? S.record : pl);
   if (rec) {
     const d = el("div", "cifra", rec.simboluri_s + " "); d.append(el("small", null, "simboluri/s"));
     rc.append(d, el("div", "rand", rec.procent + " % față de Windows"));
-  } else rc.append(el("div", "gol", "niciun record în rândurile centrului"));
+    if (rec.versiune) rc.append(el("div", "rand", rec.versiune + (rec.piesa ? " · " + rec.piesa : "") + (rec.data ? " · " + rec.data : "")));
+    if (rec.dovada) rc.append(el("div", "mic", "dovada: " + rec.dovada));
+    if (rec.optiune) {
+      const o = rec.optiune;
+      rc.append(el("div", "mic", "cel mai bun cu opțiune: " + o.simboluri_s + " simb/s · " + o.procent + " % · " + o.piesa));
+    }
+  } else rc.append(el("div", "gol", "niciun record (placa/record.json lipsește)"));
   const tc = card("Tabelul vechi al cozii (nu mai e ținut la zi)", pl);
   const q = (pl && pl.date && pl.date.coada) || [];
   const det = el("details");
@@ -278,44 +314,158 @@ function renderKronos(st) {
     (show || []).forEach(t => { const li = el("li"); li.append(el("b", null, t.id + " · "), el("span", null, t.titlu), el("div", "eticheta", "stare: " + (t.stare || "—"))); ul.append(li); });
     q.append(ul);
   } else q.append(el("div", "gol", "plan/coada.md nu se poate citi"));
-  const ch = card("Chat cu Kronos");
-  const box = el("div", "chat"), b = el("div", "bule");
-  b.append(el("div", "bula", "Kronos încă nu e legat aici. Va răspunde pe TUF, în OS-ul din QEMU, pe procesor — niciodată pe placă (aprobat de centru; greutățile vin de la supraveghetorul Kronos, C-182)."));
-  const inp = el("div", "intrare"), i = el("input"); i.placeholder = "Scrie lui Kronos… (încă nelegat)"; i.disabled = true;
-  const btn = el("button", null, "Trimite"); btn.disabled = true;
-  inp.append(i, btn); box.append(b, inp); ch.append(box);
+  chatCard(st);
   const live = card("Antrenarea live");
   live.append(el("div", "gol", "Executantul Kronos nu publică încă starea live (minut, pierdere, memoria și temperatura plăcii). Cerut prin C-182: live/kronos.json, la ~1 min."));
-  f.replaceChildren(band(st), grid(c, q, ch, live));
+  // The chat card stays where it is (a moved element loses the typing focus); the others are replaced.
+  if (!kronosSlots) {
+    kronosSlots = { band: el("div"), state: el("div"), queue: el("div"), live: el("div") };
+    const g = grid(kronosSlots.state, kronosSlots.queue, chatBuilt.ch, kronosSlots.live);
+    f.replaceChildren(kronosSlots.band, g);
+  }
+  kronosSlots.band.replaceChildren(band(st));
+  kronosSlots.state.replaceWith(c); kronosSlots.state = c;
+  kronosSlots.queue.replaceWith(q); kronosSlots.queue = q;
+  kronosSlots.live.replaceWith(live); kronosSlots.live = live;
+}
+// P6-TUF-03: the OS tab is built once (so typed arguments survive the live updates); only the target, the busy state
+// and the answers change at every state.
+let osBuilt = false, chatBuilt = null, kronosSlots = null;
+// The yellow rows that work in v2 (the same list as panou.py YELLOW_V2_ROWS and the kernel's `yellow`).
+const YELLOW_V2 = ["ora", "tastatura", "ping", "host", "lucrare", "hub opreste", "trimite"];
+async function send(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Cyber-Panou": "1" }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { stare: "REFUZAT", motiv: "panoul nu răspunde (" + e.message + ")" }; }
+}
+function ask(text) {
+  return new Promise(done => {
+    const f = el("div", "fundal"), d = el("div", "dialog");
+    d.append(el("h3", null, "Sigur?"), el("div", "desc", "Comanda schimbă ceva în OS:"), el("code", null, text));
+    const bs = el("div", "butoane"), da = el("button", "da", "Da"), nu = el("button", null, "Nu");
+    bs.append(nu, da); d.append(bs); f.append(d); document.body.append(f);
+    const end = v => { f.remove(); done(v); };
+    da.onclick = () => end(true); nu.onclick = () => end(false);
+  });
+}
+async function runCommand(text, note) {
+  note.textContent = "trimit…";
+  let out = await send("panou/comanda", { text });
+  if (out.jeton) {
+    const yes = await ask(text);
+    out = await send("panou/confirma", { jeton: out.jeton, da: yes });
+  }
+  note.textContent = out.stare === "REFUZAT" ? "refuzat: " + (out.motiv || "") : out.stare === "anulat" ? "anulat" : "trimis · răspunsul apare sus";
+  setTimeout(() => { note.textContent = ""; }, 8000);
+}
+function target(st) {
+  const c = st && st.comenzi;
+  if (!c) return "Butoanele sunt oprite pe acest panou: lipsește cheia de comenzi (panou-comenzi.cheie).";
+  const a = c.ultima_cerere;
+  if (!a) return "Comenzile merg pe OS-ul care le cere pe canalul rapid · niciun OS nu a cerut încă (OS-ul din QEMU de pe TUF pornește ca serviciu).";
+  const ago = Math.max(0, Math.floor(st.acum - a.ora_s));
+  return "Comenzile merg pe: " + a.de_la + " · a cerut " + age(ago) + (a.ocupat ? " · OCUPAT: " + a.ocupat + " (nu ia nicio comandă)" : "");
+}
+function answers(st, kronos) {
+  const lst = ((st.comenzi && st.comenzi.lista) || []).filter(i => (i.fel === "kronos") === kronos);
+  const box = el("div");
+  if (!lst.length) { box.append(el("div", "gol", "nicio comandă încă")); return box; }
+  lst.slice(0, 12).forEach(i => {
+    const r = el("div", "rasp"), cap = el("div", "cap");
+    cap.append(el("span", "eticheta-stare " + i.stare, i.stare), el("code", null, i.text), el("span", "eticheta", i.nivel + (i.nr ? " · nr " + i.nr : "") + (i.durata_ms != null ? " · " + i.durata_ms + " ms" : "")));
+    r.append(cap);
+    if (i.motiv) r.append(el("div", "eroare", i.motiv));
+    if (i.iesire) r.append(el("pre", null, i.iesire));
+    box.append(r);
+  });
+  return box;
 }
 function renderOS(st) {
   const f = document.getElementById("f-os");
   if (!catalog) { f.replaceChildren(el("div", "gol", "catalogul se încarcă…")); return; }
-  const busy = st && st.banda && (st.banda.stare === "TEST OS" || st.banda.stare === "ANTRENARE KRONOS");
-  const leg = el("div", "legenda");
-  [["verde", "doar citire (pe lista albă)"], ["galben", "schimbă ceva — cere confirmarea lui Adrian"], ["rosu", "atinge placa / testele / repornește — blocat cât placa e ocupată"]]
-    .forEach(([c, t]) => { const s = el("span", c); const p = el("span", "punct"); p.style.cssText = "width:10px;height:10px;border-radius:50%;display:inline-block"; s.append(p, el("span", null, t)); leg.append(s); });
-  leg.querySelectorAll(".verde .punct").forEach(p => p.style.background = "var(--verde)");
-  leg.querySelectorAll(".galben .punct").forEach(p => p.style.background = "var(--galben)");
-  leg.querySelectorAll(".rosu .punct").forEach(p => p.style.background = "var(--rosu)");
-  const warn = el("div", "avert", "Telecomanda v1 doar arată funcțiile: niciun buton nu trimite nimic. Comenzile semnate, lista albă și confirmarea vin cu planul P6-TUF-03, aprobat de Adrian." + (busy ? " Placa e ocupată acum: cele roșii ar fi blocate." : ""));
-  const out = [leg, warn];
-  catalog.categorii_comenzi.forEach(cat => {
-    const items = catalog.comenzi.filter(c => c.categorie === cat);
-    if (!items.length) return;
-    const d = el("div", "cat"); d.append(el("h3", null, cat + " · " + items.length));
-    const l = el("div", "lista");
-    items.forEach(c => {
-      const row = el("div", "cmd " + c.nivel), txt = el("div");
-      row.append(el("span", "punct"));
-      txt.append(el("code", null, c.cmd), el("div", "desc", c.ce));
-      const btn = el("button", null, c.nivel === "rosu" && busy ? "blocat" : c.nivel === "verde" ? "în curând" : "după P6-TUF-03");
-      btn.disabled = true;
-      row.append(txt, btn); l.append(row);
+  const on = !!(st && st.comenzi);
+  if (!osBuilt) {
+    osBuilt = true;
+    const leg = el("div", "legenda");
+    [["verde", "doar citire — merge pe loc"], ["galben", "schimbă ceva — întâi „Sigur? Da / Nu”"], ["rosu", "placa / testele / repornirea — blocat în v2"]]
+      .forEach(([c, t]) => { const sp = el("span", c), p = el("span", "punct"); p.style.cssText = "width:10px;height:10px;border-radius:50%;display:inline-block"; sp.append(p, el("span", null, t)); leg.append(sp); });
+    leg.querySelectorAll(".verde .punct").forEach(p => p.style.background = "var(--verde)");
+    leg.querySelectorAll(".galben .punct").forEach(p => p.style.background = "var(--galben)");
+    leg.querySelectorAll(".rosu .punct").forEach(p => p.style.background = "var(--rosu)");
+    const t = el("div", "tinta"); t.id = "os-tinta";
+    const res = card("Răspunsurile (cele mai noi sus)"); const rb = el("div"); rb.id = "os-raspunsuri"; res.append(rb);
+    const out = [t, leg, res];
+    catalog.categorii_comenzi.forEach(cat => {
+      const items = catalog.comenzi.filter(c => c.categorie === cat);
+      if (!items.length) return;
+      const d = el("div", "cat"); d.append(el("h3", null, cat + " · " + items.length));
+      const l = el("div", "lista");
+      items.forEach(c => {
+        const row = el("div", "cmd " + c.nivel), txt = el("div");
+        row.append(el("span", "punct"));
+        txt.style.flex = "1";
+        txt.append(el("code", null, c.cmd), el("div", "desc", c.ce));
+        const note = el("div", "eticheta");
+        let btn;
+        if (c.nivel === "rosu") {
+          btn = el("button", null, "blocat"); btn.disabled = true; btn.title = "Roșu: rămâne la centru și la paznic (v2)";
+        } else if (c.nivel === "galben" && !YELLOW_V2.includes(c.cmd)) {
+          btn = el("button", null, "după „da”"); btn.disabled = true; btn.title = "Galben încă neaprobat în v2: îl deschide Adrian";
+        } else {
+          const arg = el("input", "arg"); arg.value = c.cmd; arg.spellcheck = false; arg.setAttribute("aria-label", "comanda " + c.cmd);
+          txt.append(arg);
+          btn = el("button", "merge cere-cheie", c.nivel === "galben" ? "Rulează…" : "Rulează");
+          btn.onclick = () => runCommand(arg.value, note);
+          arg.onkeydown = e => { if (e.key === "Enter") btn.click(); };
+        }
+        txt.append(note);
+        row.append(txt, btn); l.append(row);
+      });
+      d.append(l); out.push(d);
     });
-    d.append(l); out.push(d);
+    f.replaceChildren(...out);
+  }
+  document.getElementById("os-tinta").textContent = target(st);
+  f.querySelectorAll("button.cere-cheie").forEach(b => { b.disabled = !on; });
+  document.getElementById("os-raspunsuri").replaceChildren(answers(st || {}, false));
+}
+function chatCard(st) {
+  const on = !!(st && st.comenzi);
+  if (!chatBuilt) {
+    const ch = card("Chat cu Kronos"), box = el("div", "chat"), b = el("div", "bule");
+    const note = el("div", "eticheta", "Kronos răspunde pe TUF, în OS-ul din QEMU, pe procesor — niciodată pe placa workstation-ului.");
+    const inp = el("div", "intrare"), i = el("input"), btn = el("button", null, "Trimite");
+    i.placeholder = "Scrie lui Kronos…"; i.maxLength = 300;
+    const go = async () => {
+      const text = i.value.trim(); if (!text) return;
+      btn.disabled = true;
+      const out = await send("panou/kronos", { text });
+      btn.disabled = false;
+      if (out.stare === "REFUZAT") note.textContent = "refuzat: " + (out.motiv || ""); else i.value = "";
+    };
+    btn.onclick = go; i.onkeydown = e => { if (e.key === "Enter") go(); };
+    inp.append(i, btn); box.append(b, inp, note); ch.append(box);
+    chatBuilt = { ch, b, i, btn, inp };
+  }
+  const c = chatBuilt;
+  c.inp.classList.toggle("activa", on); c.i.disabled = !on; c.btn.disabled = !on;
+  if (!on) c.i.placeholder = "Chatul e oprit: lipsește cheia de comenzi pe acest panou";
+  const lst = ((st && st.comenzi && st.comenzi.lista) || []).filter(x => x.fel === "kronos").slice(0, 20).reverse();
+  const bubbles = [];
+  if (!lst.length) bubbles.push(el("div", "bula", "Scrie o întrebare. Modelul doar continuă text (nu a fost antrenat pentru conversație), deci răspunsurile sunt scurte."));
+  lst.forEach(x => {
+    bubbles.push(el("div", "bula eu", x.text));
+    const k = el("div", "bula");
+    if (x.stare === "gata") { k.textContent = x.iesire || "(niciun cuvânt)"; k.append(el("span", "timp", "Kronos · " + ((x.durata_ms || 0) / 1000).toFixed(1) + " s")); }
+    else if (x.stare === "in coada" || x.stare === "trimisa") k.textContent = "Kronos se gândește…";
+    else { k.textContent = x.stare + (x.motiv ? ": " + x.motiv : ""); }
+    bubbles.push(k);
   });
-  f.replaceChildren(...out);
+  const atEnd = c.b.scrollTop + c.b.clientHeight >= c.b.scrollHeight - 20;
+  c.b.replaceChildren(...bubbles);
+  if (atEnd) c.b.scrollTop = c.b.scrollHeight;
+  return c.ch;
 }
 function renderApps() {
   const f = document.getElementById("f-aplicatii");
@@ -374,7 +524,7 @@ function render(st) {
     const ages = [S.os, S.agent, S.puls].filter(Boolean).map(x => x.varsta_s).filter(x => x != null);
     pill.textContent = "OS-ul nu mai trimite" + (ages.length ? " · ultima dată " + age(Math.min(...ages)) : "");
   }
-  const rec = S.placa && S.placa.date && S.placa.date.record, rp = document.getElementById("record");
+  const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
   renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st);
   document.getElementById("subsol").textContent =

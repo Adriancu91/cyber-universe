@@ -6,6 +6,7 @@
   {"cmd": "help", "categorie": "Sistem", "nivel": "verde", "ce": "Lista tuturor comenzilor."},
   {"cmd": "mem", "categorie": "Sistem", "nivel": "verde", "ce": "Memoria liberă și cea folosită."},
   {"cmd": "uptime", "categorie": "Sistem", "nivel": "verde", "ce": "De cât timp merge sistemul."},
+  {"cmd": "caderi", "categorie": "Sistem", "nivel": "verde", "ce": "Programele care au căzut de la pornire și rapoartele lor."},
   {"cmd": "hw", "categorie": "Sistem", "nivel": "verde", "ce": "Raportul hardware pe o pagină."},
   {"cmd": "hw lista", "categorie": "Sistem", "nivel": "verde", "ce": "Tot hardware-ul: procesor, memorie, PCI, Wi-Fi, USB, ACPI."},
   {"cmd": "lspci", "categorie": "Sistem", "nivel": "verde", "ce": "Dispozitivele PCI (discuri, USB, rețea, placa video)."},

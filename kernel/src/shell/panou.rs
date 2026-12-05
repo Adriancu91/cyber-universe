@@ -14,6 +14,16 @@
 //! sender). A state that does not leave is not repeated: the next one comes `<secunde>` later.
 //! Reads only: nothing on the stick is written, the video card is never touched.
 //!
+//! P6-TUF-03 (SARCINA-03, plan approved by the centre 5 Dec 12:38): the panel's buttons. With a second key
+//! `<hub>/panou-comenzi.cheie` on the stick (none = no commands, as before), after every state taken the sender asks
+//! `POST /os/comenzi` ("I wait for nr N", signed with `panou.cheie`) and may get one command in the live channel's
+//! form `cyber-live-1` (session `panou`), signed with `panou-comenzi.cheie`. It goes through the same gate as the live
+//! channel (`live::Gate`, its own journal `<hub>/panou-jurnal.txt`: the number written BEFORE it runs, never twice),
+//! then through the kernel's own levels, whatever the panel says: green = the automatic list's allow-list, yellow =
+//! the short `yellow` list, anything else (red: the board, the tests, restarts) refused. While the board may be busy
+//! (`busy`: `laborator-ocupat.txt` not LIBER, `auto/teste.txt`, a version on trial, a long job) no command runs, not
+//! even a green one. The answer (`r-N`, the exact echo, the output) goes back with `POST /os/raspuns`.
+//!
 //! Idea: status beacons of hardware test farms (the machine reports, the dashboard listens); our own code.
 
 use super::auto;
@@ -49,6 +59,16 @@ static NEXT_NR: AtomicU32 = AtomicU32::new(1);
 static SENT: AtomicU32 = AtomicU32::new(0);
 static REFUSED: AtomicU32 = AtomicU32::new(0);
 static LOST: AtomicU32 = AtomicU32::new(0);
+
+/// P6-TUF-03: the panel's command key (not `live.cheie`, not `panou.cheie`), its journal and the session name.
+pub const COMMAND_KEY_FILE: &str = "panou-comenzi.cheie";
+pub const COMMAND_JOURNAL: &str = "panou-jurnal.txt";
+pub const SESSION: &str = "panou";
+/// The largest output sent back (the end is kept) and the largest command answer read.
+const ANSWER_OUT: usize = 16 * 1024;
+const MAX_REPLY: usize = 64 * 1024;
+static COMMANDS_RUN: AtomicU32 = AtomicU32::new(0);
+static COMMANDS_REFUSED: AtomicU32 = AtomicU32::new(0);
 
 /// The hub folder of the stick (`/etc/hub` in the QEMU test).
 fn dir() -> &'static str {
@@ -139,20 +159,31 @@ pub fn body(nr: u32, log: &[String]) -> String {
 
 /// One `POST /os/stare`: the HTTP status, or why it did not leave.
 pub fn post(ip: crate::net::Ipv4, port: u16, body: &str, signature: &str) -> Result<u16, String> {
+    exchange(ip, port, "/os/stare", body, signature, 0).map(|(code, _)| code)
+}
+
+/// One signed `POST <path>` (HTTP/1.0: the server closes after the answer): the status and up to `max_body` bytes of
+/// the answer's body (0 = only the status line is read).
+fn exchange(ip: crate::net::Ipv4, port: u16, path: &str, body: &str, signature: &str, max_body: usize) -> Result<(u16, Vec<u8>), String> {
     use crate::net::tcp;
     let c = tcp::connect(ip, port, CONNECT_MS).map_err(|e| String::from(e.message()))?;
     let req = format!(
-        "POST /os/stare HTTP/1.0\r\nHost: panou\r\nContent-Type: application/json\r\nX-Cyber-Semnatura: {}\r\nContent-Length: {}\r\n\r\n{}",
+        "POST {} HTTP/1.0\r\nHost: panou\r\nContent-Type: application/json\r\nX-Cyber-Semnatura: {}\r\nContent-Length: {}\r\n\r\n{}",
+        path,
         signature,
         body.len(),
         body
     );
     let sent = tcp::send(c, req.as_bytes(), IO_MS);
-    let mut head = Vec::new();
+    let mut got = Vec::new();
     if sent.is_ok() {
-        while head.len() < 64 && !head.contains(&b'\n') {
-            match tcp::recv(c, 256, IO_MS) {
-                Ok(d) if !d.is_empty() => head.extend_from_slice(&d),
+        loop {
+            let enough = if max_body == 0 { got.contains(&b'\n') || got.len() >= 64 } else { got.len() >= max_body + 4096 };
+            if enough {
+                break;
+            }
+            match tcp::recv(c, 4096, IO_MS) {
+                Ok(d) if !d.is_empty() => got.extend_from_slice(&d),
                 _ => break,
             }
         }
@@ -160,11 +191,164 @@ pub fn post(ip: crate::net::Ipv4, port: u16, body: &str, signature: &str) -> Res
     tcp::close(c, 1_000);
     sent.map_err(|e| String::from(e.message()))?;
     // "HTTP/1.x NNN ..."
-    let line = String::from_utf8_lossy(&head);
-    line.split_whitespace()
+    let end = got.iter().position(|&b| b == b'\n').unwrap_or(got.len());
+    let code = String::from_utf8_lossy(&got[..end])
+        .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse::<u16>().ok())
-        .ok_or_else(|| String::from("raspuns HTTP fara cod"))
+        .ok_or_else(|| String::from("raspuns HTTP fara cod"))?;
+    let body = match got.windows(4).position(|w| w == b"\r\n\r\n") {
+        Some(i) if max_body > 0 => got[i + 4..].iter().copied().take(max_body).collect(),
+        _ => Vec::new(),
+    };
+    Ok((code, body))
+}
+
+/// P6-TUF-03: why the panel's commands must wait now (the same rules as the version swap, plus a long job), if so.
+/// `root` = the stick (`/usb`; `/etc` in the QEMU test).
+pub fn busy(root: &str) -> Option<String> {
+    if let Ok(v) = fs::read_all(&format!("{}/laborator-ocupat.txt", root)) {
+        let first = String::from_utf8_lossy(&v).lines().next().unwrap_or("").trim().to_ascii_uppercase();
+        if !first.starts_with("LIBER") {
+            return Some(String::from("placa e ocupata (laborator-ocupat.txt nu spune LIBER)"));
+        }
+    }
+    if fs::kind(&format!("{}/auto/teste.txt", root)).is_ok() {
+        return Some(String::from("lista automata de teste (auto/teste.txt) e pe stick"));
+    }
+    if fs::kind(&format!("{}/boot/incercare.txt", root)).is_ok() {
+        return Some(String::from("o versiune noua e in incercare"));
+    }
+    super::lucrare::running_job().map(|n| format!("lucrarea {} e in curs", n))
+}
+
+/// P6-TUF-03 step 3: the yellow commands of v2 (they change something small; the panel asks "Sigur?" first). Adrian
+/// adds others; until then they are refused like the red ones.
+pub fn yellow(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    matches!(
+        words.as_slice(),
+        ["ora"] | ["ora", _] | ["tastatura", "ro" | "us"] | ["ping", _] | ["host", _] | ["lucrare", "opreste" | "reia", _] | ["hub", "opreste"] | ["trimite"]
+    )
+}
+
+/// P6-TUF-03: the kernel's own level of a panel command: Ok("verde" / "galben") or why it is refused.
+pub fn level(text: &str) -> Result<&'static str, String> {
+    if super::live::writes_to_board(text) {
+        return Err(String::from("rosu: scrie in placa video; blocat in v2"));
+    }
+    if text.split_whitespace().next() == Some("live") {
+        return Err(String::from("rosu: sesiunea vie ramane a centrului"));
+    }
+    match auto::allowed(text) {
+        Ok(()) => Ok("verde"),
+        Err(_) if yellow(text) => Ok("galben"),
+        Err(why) => Err(format!("blocat in v2 (rosu sau galben neaprobat inca): {}", why)),
+    }
+}
+
+/// The command key, if the stick has one (none = the sender only sends states, as before P6-TUF-03).
+fn command_key() -> Option<Vec<u8>> {
+    fs::read_all(&format!("{}/{}", dir(), COMMAND_KEY_FILE)).ok().filter(|k| k.len() >= MIN_KEY)
+}
+
+fn journal_line(line: &str) {
+    let path = format!("{}/{}", dir(), COMMAND_JOURNAL);
+    let old = fs::read_all(&path).unwrap_or_default();
+    if old.is_empty() {
+        let _ = fs::create(&path, fs::Kind::File);
+    }
+    let _ = fs::write(&path, old.len() as u64, format!("{}\n", line).as_bytes());
+    let _ = fs::flush(dir());
+}
+
+/// The end of `s`, at most `max` bytes (on a character boundary).
+fn tail(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return String::from(s);
+    }
+    let mut i = s.len() - max;
+    while !s.is_char_boundary(i) {
+        i += 1;
+    }
+    format!("…{}", &s[i..])
+}
+
+/// P6-TUF-03: one question for a command after a state was taken; runs it (or refuses it) and sends the answer.
+/// Returns what happened, for the test (None = nothing waited).
+pub fn take_command(key: &[u8], command_key: &[u8], ip: crate::net::Ipv4, port: u16) -> Option<String> {
+    use super::live::{Gate, Outcome, Verdict, answer};
+    let journal = fs::read_all(&format!("{}/{}", dir(), COMMAND_JOURNAL)).unwrap_or_default();
+    let mut gate = Gate::from_journal(SESSION, &String::from_utf8_lossy(&journal));
+    let root = dir().rsplit_once('/').map_or("/usb", |(r, _)| r);
+    let root = if root.is_empty() { "/" } else { root };
+    let occupied = busy(root);
+    let mut ask = String::from("{");
+    let mut field = |name: &str, v: Value| {
+        if ask.len() > 1 {
+            ask.push(',');
+        }
+        cyber_json::write_string(name, &mut ask);
+        ask.push(':');
+        v.write_to(&mut ask);
+    };
+    field("forma", Value::str(FORM));
+    field("fel", Value::str("astept"));
+    field("astept", Value::int(i64::from(gate.next)));
+    field("ocupat", occupied.as_deref().map_or(Value::Null, Value::str));
+    ask.push('}');
+    let (code, raw) = exchange(ip, port, "/os/comenzi", &ask, &sign(key, &ask), MAX_REPLY).ok()?;
+    if code != 200 || raw.is_empty() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&raw).into_owned();
+    let (nr, result): (Option<u32>, Result<Outcome, String>) = match gate.check(command_key, false, &raw) {
+        Verdict::Refused { nr, why } => (nr, Err(why)),
+        Verdict::Run(cmd) => {
+            let refused = |why: String| {
+                journal_line(&format!("{} refuz {}", cmd.nr, why));
+                Err(why)
+            };
+            gate.take(cmd.nr);
+            let r = if let Some(why) = &occupied {
+                refused(format!("ocupat: {}; revin dupa", why))
+            } else if cmd.kind == "stare" {
+                journal_line(&format!("{} stare", cmd.nr));
+                Ok(Outcome { output: super::live::system_text(), ..Outcome::default() })
+            } else if cmd.kind != "comanda" {
+                refused(format!("felul {} nu e pentru panou (doar comanda, stare)", cmd.kind))
+            } else {
+                match level(&cmd.text) {
+                    Err(why) => refused(why),
+                    Ok(lvl) => {
+                        journal_line(&format!("{} incepe {} {}", cmd.nr, lvl, cmd.text));
+                        let start = crate::time::uptime_ms().unwrap_or(0);
+                        super::LAST_EXIT.store(0, Ordering::Relaxed);
+                        let output = super::live::run_captured(&cmd.text);
+                        let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(start);
+                        let code = super::LAST_EXIT.load(Ordering::Relaxed);
+                        journal_line(&format!("{} gata {} {} ms", cmd.nr, code, ms));
+                        Ok(Outcome { code, ms, output: tail(&output, ANSWER_OUT), ..Outcome::default() })
+                    }
+                }
+            };
+            (Some(cmd.nr), r)
+        }
+    };
+    let what = match &result {
+        Ok(o) => {
+            COMMANDS_RUN.fetch_add(1, Ordering::Relaxed);
+            format!("comanda nr {} rulata (cod {}, {} ms)", nr.unwrap_or(0), o.code, o.ms)
+        }
+        Err(why) => {
+            COMMANDS_REFUSED.fetch_add(1, Ordering::Relaxed);
+            format!("comanda nr {:?} REFUZATA: {}", nr, why)
+        }
+    };
+    auto::say(&format!("panou: {}\n", what));
+    let reply = answer(SESSION, nr, &raw, result.as_ref().map_err(|e| e.as_str()));
+    let _ = exchange(ip, port, "/os/raspuns", &reply, &sign(key, &reply), 0);
+    Some(what)
 }
 
 /// The key and the address from the stick, or why the sender cannot start.
@@ -216,6 +400,7 @@ fn run(max_rounds: Option<u32>) -> String {
             return format!("panou: {}", why);
         }
     };
+    let commands = command_key();
     let mut gone = 0u32;
     let mut rounds = 0u32;
     let mut last_lost: Option<String> = None;
@@ -237,9 +422,13 @@ fn run(max_rounds: Option<u32>) -> String {
                 }
                 last_lost = Some(why);
             }
-            _ => {
+            r => {
                 gone = 0;
                 last_lost = None;
+                // P6-TUF-03: after a state taken, the panel may have a command (only with the command key).
+                if let (Round::Taken, Some(ck)) = (&r, &commands) {
+                    let _ = take_command(&key, ck, ip, port);
+                }
             }
         }
         rounds += 1;
@@ -260,10 +449,12 @@ fn run(max_rounds: Option<u32>) -> String {
 
 fn counts() -> String {
     format!(
-        "{} trimise, {} refuzate, {} pierdute",
+        "{} trimise, {} refuzate, {} pierdute; comenzi: {} rulate, {} refuzate",
         SENT.load(Ordering::Relaxed),
         REFUSED.load(Ordering::Relaxed),
-        LOST.load(Ordering::Relaxed)
+        LOST.load(Ordering::Relaxed),
+        COMMANDS_RUN.load(Ordering::Relaxed),
+        COMMANDS_REFUSED.load(Ordering::Relaxed)
     )
 }
 
@@ -288,6 +479,19 @@ pub fn start(secs: u64) -> Result<String, String> {
         "panou: trimit starea la fiecare {} s spre {}.{}.{}.{}:{} (forma {}, semnata; `panou opreste`)\n",
         secs, ip[0], ip[1], ip[2], ip[3], port, FORM
     ))
+}
+
+/// P6-TUF-03 (B): the OS in QEMU on TUF (the `cyber-os-qemu` service) starts the sender by itself at boot when its stick
+/// has `<hub>/panou-la-pornire` (the seconds between two states). No such file on the workstation's stick = nothing.
+pub const AT_BOOT_FILE: &str = "panou-la-pornire";
+
+pub fn start_at_boot() {
+    let Ok(v) = fs::read_all(&format!("{}/{}", dir(), AT_BOOT_FILE)) else { return };
+    let secs = String::from_utf8_lossy(&v).trim().parse::<u64>().unwrap_or(2);
+    match start(secs) {
+        Ok(t) => crate::info!("{}", t.trim()),
+        Err(why) => crate::warn!("panou la pornire: {}", why),
+    }
 }
 
 /// `panou …` in the shell (and the line `panou <secunde>` of the automatic list).
@@ -393,4 +597,38 @@ pub fn self_test() {
     assert_eq!((SENT.load(Ordering::Relaxed), REFUSED.load(Ordering::Relaxed)), (6, 3), "test: {}", line);
     assert!(!RUNNING.load(Ordering::Acquire));
     info!("test: panou: 6 stari primite de server, oprit singur dupa 3 raspunsuri 410 OK");
+
+    // P6-TUF-03: the buttons. The test server sends, whatever the OS says: a green command, a red one signed right,
+    // one signed with the state key, the first one again, a yellow one, one while the board is busy; then nothing.
+    put(COMMAND_KEY_FILE, b"cheie-de-test-comenzi-panou-cyber-universe-987654321");
+    let _ = fs::remove(&format!("{}/{}", dir(), COMMAND_JOURNAL));
+    let _ = fs::remove("/etc/laborator-ocupat.txt");
+    let ck = command_key().expect("test: cheia comenzilor");
+    let mut next = || take_command(&key, &ck, ip, port).unwrap_or_default();
+    let r = next();
+    assert!(r.contains("nr 1 rulata"), "test: comanda verde: {}", r);
+    let r = next();
+    assert!(r.contains("Some(2) REFUZATA") && r.contains("blocat in v2"), "test: comanda rosie: {}", r);
+    let r = next();
+    assert!(r.contains("REFUZATA: semnatura gresita"), "test: semnata cu cheia starii: {}", r);
+    let r = next();
+    assert!(r.contains("REFUZATA: comanda repetata"), "test: comanda repetata: {}", r);
+    let r = next();
+    assert!(r.contains("nr 3 rulata"), "test: comanda galbena: {}", r);
+    let _ = fs::create("/etc/laborator-ocupat.txt", fs::Kind::File);
+    fs::write("/etc/laborator-ocupat.txt", 0, b"OCUPAT: test os-999\n").expect("test: laborator-ocupat");
+    let r = next();
+    assert!(r.contains("Some(4) REFUZATA: ocupat: placa e ocupata"), "test: ocupat: {}", r);
+    let _ = fs::remove("/etc/laborator-ocupat.txt");
+    assert!(take_command(&key, &ck, ip, port).is_none(), "test: dupa lista, nicio comanda");
+    let j = String::from_utf8_lossy(&fs::read_all(&format!("{}/{}", dir(), COMMAND_JOURNAL)).unwrap_or_default()).into_owned();
+    assert!(j.contains("1 incepe verde uptime") && j.contains("1 gata 0") && j.contains("2 refuz") && j.contains("3 incepe galben tastatura us") && j.contains("4 refuz ocupat"), "test: jurnalul: {}", j);
+    assert!(yellow("ping cyber.local") && !yellow("run demo") && level("gpu i6 --scrie").is_err() && level("live 5").is_err() && level("help") == Ok("verde"));
+    // The OS check of the merge: the command key and its journal are kernel-only secrets (no `cat`, no program).
+    for name in [COMMAND_KEY_FILE, COMMAND_JOURNAL] {
+        let c = crate::proc::rights::canonical(&format!("{}/{}", dir(), name)).expect("test: cale");
+        assert!(crate::proc::rights::is_kernel_only(&c), "test: {} trebuie sa fie doar a nucleului", name);
+    }
+    info!("test: panou: cheia comenzilor si jurnalul lor sunt doar ale nucleului OK");
+    info!("test: panou: butoanele: verde rulat, rosu/cheie gresita/repetata/ocupat refuzate de nucleu, galben rulat, jurnal OK");
 }

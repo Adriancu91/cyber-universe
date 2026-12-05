@@ -4,6 +4,7 @@
 Step 2 (read-only, v0): every ~60 s the server reads what the OS already puts in the Cyber Hub
   - `live/os-agent.md` (main)        the on-board agent's raw state + Claude's summary,
   - `placa/COADA.md` (main)          the board queue and the newest lines of the board journal,
+  - `placa/record.json` (main)       the official record (the centre, since 5 Dec 13:35) and the best with an option,
   - `live/<newest s-…>/puls.json`    the live channel's heartbeat (branch os/live, only while a session runs),
   - `live/telefon/stare.md`          the phone summary (branch os/live, when the OS made one),
 with conditional requests (ETag: an unchanged file costs nothing against the GitHub limit), turns them into fields
@@ -13,6 +14,12 @@ anything is shown.
 The server listens only on the TUF's Tailscale address (found at start with `tailscale ip -4`, never written in code),
 or on the address given with --adresa (tests: 127.0.0.1). It never binds to every interface.
 The GitHub token is the one `gh` already keeps on TUF (`gh auth token`), held in memory only.
+
+P6-TUF-03 (SARCINA-03, approved by the centre 5 Dec 12:38): the buttons. The page posts a command (`/panou/comanda`,
+`/panou/kronos`; header `X-Cyber-Panou: 1`); red ones are refused here, yellow ones wait for "Da" (`/panou/confirma`,
+a one-time token, 60 s); the OS takes them itself (`POST /os/comenzi`, after each state) in the live channel's form
+`cyber-live-1`, signed with the separate key `panou-comenzi.cheie`, and posts the answer (`POST /os/raspuns`). The
+kernel checks every level again. Every command goes to `~/.local/share/cyber-panou/jurnal-comenzi.txt`.
 
 Python 3 standard library only; our own code (no frameworks). Ideas: status pages of hardware test farms
 (cards, data age, red on silence) — see README.md.
@@ -44,6 +51,20 @@ TEST_KEY = b"cheie-de-test-panou-cyber-universe-0123456789"
 TEST_PORT = 18460
 TEST_ACCEPT = 7
 HERE = os.path.dirname(os.path.abspath(__file__))
+# P6-TUF-03: the commands.
+FORM_LIVE = "cyber-live-1"
+SESSION = "panou"
+DEFAULT_COMMAND_KEY = os.path.expanduser("~/.config/cyber-panou/panou-comenzi.cheie")
+DEFAULT_JOURNAL = os.path.expanduser("~/.local/share/cyber-panou/jurnal-comenzi.txt")
+CONFIRM_S = 60      # a yellow command's "Sigur?" token lives this long
+WAIT_TAKE_S = 60    # a queued command the OS has not taken in this long gets "fara raspuns"
+WAIT_ANSWER_S = 150  # a command taken (Kronos on the processor may need ~2 min) without an answer in this long, too
+MAX_ASK = 4 * 1024
+MAX_ANSWER = 256 * 1024
+KEPT_COMMANDS = 40
+KRONOS_MAX = 300    # characters of one chat message
+KRONOS_TOKENS = 48
+TEST_COMMAND_KEY = b"cheie-de-test-comenzi-panou-cyber-universe-987654321"
 
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")
@@ -199,6 +220,28 @@ def parse_queue(md, now=None):
         rec = {"simboluri_s": m[1].replace("\u00a0", " "), "procent": m[2]}
     old = [l.strip()[2:] for l in j.splitlines() if l.strip().startswith("- ")]
     return {"randuri": lines[-CENTRE_KEPT:][::-1], "record": rec, "coada": parse_table(q)[:10], "jurnal": old[:3]}
+
+
+def _thousands(n):
+    return f"{int(n):,}".replace(",", " ")
+
+
+def _percent(p):
+    return f"{float(p):.1f}".replace(".", ",")
+
+
+def parse_record(text):
+    """`placa/record.json` (the official record, kept by the centre since 5 Dec 13:35): the record and, smaller, the best
+    with an option still being confirmed."""
+    d = json.loads(text)
+    out = {"simboluri_s": _thousands(d["simboluri_s"]), "procent": _percent(d["procent_windows"]),
+           "versiune": str(d.get("versiune", ""))[:40], "piesa": str(d.get("piesa", ""))[:80],
+           "data": str(d.get("data", ""))[:20], "dovada": str(d.get("dovada", ""))[:160]}
+    opt = d.get("cel_mai_bun_cu_optiune")
+    if isinstance(opt, dict) and "simboluri_s" in opt:
+        out["optiune"] = {"simboluri_s": _thousands(opt["simboluri_s"]), "procent": _percent(opt.get("procent_windows", 0)),
+                          "piesa": str(opt.get("piesa", ""))[:80], "dovada": str(opt.get("dovada", ""))[:160]}
+    return out
 
 
 CYCLE_NAME = re.compile(r"ciclu-auto-(\d{8})-(\d{4})\.txt$")
@@ -394,6 +437,10 @@ class OsReceiver:
         self.states = collections.deque(maxlen=KEPT_STATES)
         self.taken = 0
 
+    def signed(self, body, signature):
+        good = hmac.new(self.key, FORM_OS.encode() + b"\n" + body, "sha256").hexdigest()
+        return hmac.compare_digest(good, (signature or "").strip().lower())
+
     def take(self, body, signature):
         """-> (HTTP code, short text)."""
         if self.accept_limit is not None and self.taken >= self.accept_limit:
@@ -418,6 +465,244 @@ class OsReceiver:
         return 200, f"primit nr {nr}"
 
 
+# P6-TUF-03: the yellow commands of v2 (the same list as `yellow` in kernel/src/shell/panou.rs); the catalog's other
+# yellow ones stay grey until Adrian asks for them.
+YELLOW_V2_ROWS = ("ora", "tastatura", "ping", "host", "lucrare", "hub opreste", "trimite")
+
+
+def yellow_v2(text):
+    w = text.split()
+    return (w in (["ora"], ["hub", "opreste"], ["trimite"])
+            or (len(w) == 2 and w[0] == "ora")
+            or (len(w) == 2 and w[0] == "tastatura" and w[1] in ("ro", "us"))
+            or (len(w) == 2 and w[0] in ("ping", "host"))
+            or (len(w) == 3 and w[0] == "lucrare" and w[1] in ("opreste", "reia")))
+
+
+class Commands:
+    """P6-TUF-03: the buttons' queue. The level comes from the catalog (the longest command whose words start the
+    text); the kernel checks it again on its own."""
+
+    def __init__(self, key, catalog, journal=None, clock=time.time):
+        self.key, self.journal, self.clock = key, journal, clock
+        self.levels = {c["cmd"]: c["nivel"] for c in catalog.get("comenzi", [])}
+        self.lock = threading.Lock()
+        self.items = collections.OrderedDict()  # id -> item (dict), the newest last
+        self.pending = {}  # yellow token -> (id, until)
+        self.next_id = 1
+        self.last_ask = None  # {"ora_s", "astept", "ocupat", "de_la"}
+        self.on_change = None
+
+    def level(self, text):
+        words = text.split()
+        best, lvl = 0, None
+        for cmd, n in self.levels.items():
+            w = cmd.split()
+            if len(w) > best and words[:len(w)] == w:
+                best, lvl = len(w), n
+        return lvl
+
+    def _log(self, item, what):
+        if not self.journal:
+            return
+        os.makedirs(os.path.dirname(self.journal), exist_ok=True)
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.clock()))
+        line = f"{stamp}\t{item['id']}\tnr={item.get('nr') or '-'}\t{item['nivel']}\t{item['text']}\t{what}\n"
+        with open(self.journal, "a", encoding="utf-8") as f:
+            f.write(line)
+
+    def _changed(self):
+        if self.on_change:
+            self.on_change()
+
+    def _new(self, text, lvl, fel):
+        item = {"id": self.next_id, "text": text, "nivel": lvl, "fel": fel, "stare": "in coada", "ora_s": self.clock(),
+                "nr": None, "iesire": "", "motiv": "", "cod": None, "durata_ms": None}
+        self.next_id += 1
+        self.items[item["id"]] = item
+        while len(self.items) > KEPT_COMMANDS:
+            self.items.popitem(last=False)
+        return item
+
+    def submit(self, text, fel="comanda"):
+        """-> (HTTP code, answer dict)."""
+        text = " ".join(str(text).split())
+        if not text or len(text) > 1000:
+            return 400, {"stare": "REFUZAT", "motiv": "comanda goala sau prea lunga"}
+        lvl = "verde" if fel == "kronos" else self.level(text)
+        with self.lock:
+            if lvl != "verde" and lvl != "galben":
+                item = self._new(text, lvl or "necunoscut", fel)
+                item["stare"], item["motiv"] = "REFUZAT", ("rosu: blocat in v2 (placa, testele, repornirea raman la centru si la paznic)"
+                                                         if lvl == "rosu" else "comanda nu e in catalog")
+                self._log(item, "REFUZAT de panou: " + item["motiv"])
+                self._changed()
+                return 403, dict(item)
+            if lvl == "galben" and not yellow_v2(text):
+                item = self._new(text, lvl, fel)
+                item["stare"], item["motiv"] = "REFUZAT", "galben neaprobat inca in v2 (doar ora, tastatura, ping, host, lucrare opreste/reia, hub opreste, trimite)"
+                self._log(item, "REFUZAT de panou: " + item["motiv"])
+                self._changed()
+                return 403, dict(item)
+            item = self._new(text, lvl, fel)
+            if lvl == "galben":
+                token = hmac.new(os.urandom(32), str(item["id"]).encode(), "sha256").hexdigest()[:24]
+                self.pending[token] = (item["id"], self.clock() + CONFIRM_S)
+                item["stare"] = "asteapta Da"
+                self._log(item, "cere confirmarea")
+                self._changed()
+                return 200, dict(item, jeton=token)
+            self._log(item, "in coada")
+            self._changed()
+            return 200, dict(item)
+
+    def confirm(self, token, yes):
+        with self.lock:
+            got = self.pending.pop(str(token), None)
+            if got and got[1] < self.clock() and self.items.get(got[0], {}).get("stare") == "asteapta Da":
+                item = self.items[got[0]]
+                item["stare"], item["motiv"] = "anulat", "fara Da in 60 s"
+                self._log(item, "anulat: fara Da in 60 s")
+            if not got or got[1] < self.clock() or got[0] not in self.items:
+                return 410, {"stare": "REFUZAT", "motiv": "confirmarea a expirat sau nu exista (60 s)"}
+            item = self.items[got[0]]
+            if yes:
+                item["stare"] = "in coada"
+                item["ora_s"] = self.clock()
+                self._log(item, "confirmat: Da")
+            else:
+                item["stare"], item["motiv"] = "anulat", "Adrian a spus Nu"
+                self._log(item, "anulat: Nu")
+            self._changed()
+            return 200, dict(item)
+
+    def expire(self):
+        now = self.clock()
+        with self.lock:
+            for token, (iid, until) in list(self.pending.items()):
+                if until < now:
+                    self.pending.pop(token)
+                    item = self.items.get(iid)
+                    if item and item["stare"] == "asteapta Da":
+                        item["stare"], item["motiv"] = "anulat", "fara Da in 60 s"
+                        self._log(item, "anulat: fara Da in 60 s")
+            for item in self.items.values():
+                if item["stare"] == "in coada" and now - item["ora_s"] > WAIT_TAKE_S:
+                    item["stare"], item["motiv"] = "fara raspuns", "OS-ul nu a cerut comenzi in 60 s (oprit sau ocupat)"
+                    self._log(item, "fara raspuns: neluata")
+                elif item["stare"] == "trimisa" and now - item["ora_s"] > WAIT_ANSWER_S:
+                    item["stare"], item["motiv"] = "fara raspuns", "OS-ul a luat comanda, dar nu a raspuns in 150 s"
+                    self._log(item, "fara raspuns: luata")
+
+    def sign(self, nr, fel, text):
+        canon = f"{FORM_LIVE}\n{SESSION}\n{nr}\n{fel}\n{text}".encode()
+        return hmac.new(self.key, canon, "sha256").hexdigest()
+
+    def for_os(self, wait_nr, occupied, who):
+        """The OS asks (it waits for `wait_nr`): the next queued command, signed, or None."""
+        self.expire()
+        with self.lock:
+            self.last_ask = {"ora_s": self.clock(), "astept": wait_nr, "ocupat": occupied, "de_la": who}
+            queued = [i for i in self.items.values() if i["stare"] == "in coada"]
+            if not queued:
+                return None
+            if occupied:
+                for item in queued:
+                    item["stare"], item["motiv"] = "ocupat", f"OS-ul e ocupat: {occupied}; incearca dupa"
+                    self._log(item, "ocupat: " + occupied)
+                self._changed()
+                return None
+            item = queued[0]
+            fel = "comanda"
+            text = item["text"] if item["fel"] != "kronos" else kronos_line(item["text"])
+            item.update(stare="trimisa", nr=wait_nr, ora_s=self.clock(), de_la=who)
+            self._log(item, f"trimisa la {who}")
+            self._changed()
+            return json.dumps({"nr": wait_nr, "sesiune": SESSION, "fel": fel, "text": text,
+                               "semnatura": self.sign(wait_nr, fel, text)}, ensure_ascii=False)
+
+    def answer(self, v):
+        """The OS's answer `r-N` (already checked as signed by the OS)."""
+        with self.lock:
+            nr = v.get("nr")
+            item = next((i for i in reversed(self.items.values()) if i["nr"] == nr and i["stare"] == "trimisa"), None)
+            if item is None:
+                return 409, "nicio comanda trimisa cu acest numar"
+            if v.get("stare") == "ok":
+                item.update(stare="gata", cod=v.get("cod"), durata_ms=v.get("durata_ms"), iesire=str(v.get("iesire", ""))[-16384:])
+                if item["fel"] == "kronos":
+                    item["iesire"] = kronos_reply(item["iesire"])
+                self._log(item, f"gata: cod {item['cod']}, {item['durata_ms']} ms")
+            else:
+                item.update(stare="REFUZAT", motiv=str(v.get("motiv", "?")))
+                self._log(item, "REFUZAT de OS: " + item["motiv"])
+            self._changed()
+            return 200, "primit"
+
+    def snapshot(self):
+        self.expire()
+        with self.lock:
+            return {"lista": [dict(i) for i in reversed(self.items.values())], "ultima_cerere": self.last_ask}
+
+
+class TestCommands:
+    """The QEMU scenario `panou` (P6-TUF-03): the commands the OS gets, in order, whatever it says (the kernel must
+    refuse the bad ones by itself): a green one, a red one signed right, one signed with the STATE key, the first
+    one again, a yellow one, one while the OS says it is busy; then nothing."""
+
+    def __init__(self, key):
+        self.key, self.sent, self.answers, self.first = key, 0, [], None
+        self.snapshot = lambda: None
+
+    def _cmd(self, nr, text, key=None):
+        canon = f"{FORM_LIVE}\n{SESSION}\n{nr}\ncomanda\n{text}".encode()
+        sig = hmac.new(key or self.key, canon, "sha256").hexdigest()
+        return json.dumps({"nr": nr, "sesiune": SESSION, "fel": "comanda", "text": text, "semnatura": sig})
+
+    def for_os(self, wait_nr, occupied, who):
+        self.sent += 1
+        step = self.sent
+        if step == 1:
+            self.first = self._cmd(wait_nr, "uptime")
+            raw = self.first
+        elif step == 2:
+            raw = self._cmd(wait_nr, "reboot")
+        elif step == 3:
+            raw = self._cmd(wait_nr, "mem", key=TEST_KEY)
+        elif step == 4:
+            raw = self.first
+        elif step == 5:
+            raw = self._cmd(wait_nr, "tastatura us")
+        elif step == 6:
+            raw = self._cmd(wait_nr, "mem")
+        else:
+            return None
+        print(f"panou --test-os: comanda {step} trimisa (astept {wait_nr}, ocupat: {occupied or 'nu'})", flush=True)
+        return raw
+
+    def answer(self, v):
+        self.answers.append(v)
+        echo_ok = v.get("ecou", "").startswith("{")
+        print(f"panou --test-os: raspunsul nr {v.get('nr')}: {v.get('stare')} {v.get('motiv', '')} (ecou {'da' if echo_ok else 'NU'})", flush=True)
+        return 200, "primit"
+
+
+def kronos_line(question):
+    """The shell line for one chat message (Kronos on the processor; never --gpu)."""
+    q = " ".join(question.replace('"', "'").split())[:KRONOS_MAX]
+    return f"run kronos --n {KRONOS_TOKENS} --fara-ecran --intreaba {q}"
+
+
+def kronos_reply(output):
+    """Only Kronos's answer from the program's output (its `Raspuns:` line), else the output's end."""
+    for line in reversed(output.splitlines()):
+        s = line.strip()
+        for tag in ("Kronos:", "kronos: raspuns:", "Raspuns:"):
+            if s.startswith(tag):
+                return s[len(tag):].strip()
+    return output.strip()[-2000:]
+
+
 class Panel:
     """The panel's state: one entry per source, each with its fields, time of the data and time last seen changed."""
 
@@ -430,6 +715,12 @@ class Panel:
         self.cycle_cache = {}
         self.changed = threading.Condition()  # woken at every state from the OS (the live streams wait on it)
         self.version = 0
+        self.commands = None  # P6-TUF-03: a Commands when the command key is there
+
+    def wake(self):
+        with self.changed:
+            self.version += 1
+            self.changed.notify_all()
 
     def put_os(self, state):
         """A state sent by the OS (step 3): its age counts from when it arrived (the OS clock may be off)."""
@@ -465,6 +756,7 @@ class Panel:
     def poll(self, now=None):
         self._one("agent", "live/os-agent.md", "main", parse_agent)
         self._one("placa", "placa/COADA.md", "main", parse_queue)
+        self._one("record", "placa/record.json", "main", parse_record)
         self._one("telefon", "live/telefon/stare.md", "os/live", parse_phone)
         self._one("kronos", "stare/kronos.md", "main", parse_kronos)
         self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
@@ -539,6 +831,7 @@ class Panel:
             # Centre 09:15: a quiet OS is normal while a test row boots (Windows -> OS); red only after BOOT_QUIET_S.
             row_from = out["banda"].get("rand_de_la_s")
             out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
+        out["comenzi"] = self.commands.snapshot() if self.commands else None
         return redact_all(out)
 
 
@@ -546,6 +839,7 @@ def make_handler(panel, page, receiver=None, os_only=False):
     """`os_only`: the listener on the home network (or QEMU's), which only takes `POST /os/stare`; the page and the
     state are served only on the Tailscale listener."""
     streams = threading.BoundedSemaphore(MAX_STREAMS)
+    rate, rate_lock = [0.0], threading.Lock()
 
     class H(BaseHTTPRequestHandler):
         server_version = "cyber-panou"
@@ -562,19 +856,90 @@ def make_handler(panel, page, receiver=None, os_only=False):
             self.end_headers()
             self.wfile.write(body)
 
-        def do_POST(self):
-            path = self.path.split("?")[0]
-            if path != "/os/stare" or receiver is None:
-                return self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
+        def _body(self, limit):
             try:
                 n = int(self.headers.get("Content-Length", ""))
             except ValueError:
-                return self._send(411, b"lipseste lungimea\n", "text/plain; charset=utf-8")
-            if not 0 < n <= MAX_STATE:
-                return self._send(413, b"prea mare\n", "text/plain; charset=utf-8")
-            body = self.rfile.read(n)
+                self._send(411, b"lipseste lungimea\n", "text/plain; charset=utf-8")
+                return None
+            if not 0 < n <= limit:
+                self._send(413, b"prea mare\n", "text/plain; charset=utf-8")
+                return None
+            return self.rfile.read(n)
+
+        def _json(self, code, v):
+            self._send(code, json.dumps(v, ensure_ascii=False).encode(), "application/json")
+
+        def do_POST(self):
+            path = self.path.split("?")[0]
+            cmds = panel.commands
+            if os_only and receiver is not None and path in ("/os/comenzi", "/os/raspuns") and cmds is not None:
+                return self._from_os(path, cmds)
+            if not os_only and path.startswith("/panou/"):
+                return self._from_page(path, cmds)
+            if path != "/os/stare" or receiver is None:
+                return self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
+            body = self._body(MAX_STATE)
+            if body is None:
+                return
             code, text = receiver.take(body, self.headers.get("X-Cyber-Semnatura"))
             self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
+
+        def _from_os(self, path, cmds):
+            """P6-TUF-03: the OS asks for a command / brings an answer; both signed with the state key."""
+            body = self._body(MAX_ASK if path == "/os/comenzi" else MAX_ANSWER)
+            if body is None:
+                return
+            if not receiver.signed(body, self.headers.get("X-Cyber-Semnatura")):
+                return self._send(403, b"semnatura gresita\n", "text/plain; charset=utf-8")
+            try:
+                v = json.loads(body.decode("utf-8"))
+                if not isinstance(v, dict):
+                    raise ValueError
+            except (ValueError, UnicodeDecodeError):
+                return self._send(400, b"forma gresita\n", "text/plain; charset=utf-8")
+            if path == "/os/comenzi":
+                if v.get("forma") != FORM_OS or not isinstance(v.get("astept"), int):
+                    return self._send(400, b"forma gresita\n", "text/plain; charset=utf-8")
+                who = "OS-ul din QEMU de pe TUF" if self.client_address[0] == "127.0.0.1" else "OS-ul de pe workstation"
+                raw = cmds.for_os(v["astept"], v.get("ocupat"), who)
+                if raw is None:
+                    return self._send(204, b"", "text/plain; charset=utf-8")
+                return self._send(200, raw.encode(), "application/json")
+            if v.get("forma") != FORM_LIVE or v.get("sesiune") != SESSION:
+                return self._send(400, b"forma gresita\n", "text/plain; charset=utf-8")
+            code, text = cmds.answer(v)
+            self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
+
+        def _from_page(self, path, cmds):
+            """P6-TUF-03: a button. Only with `X-Cyber-Panou: 1` (a form of another site cannot set it)."""
+            if self.headers.get("X-Cyber-Panou") != "1":
+                return self._send(403, b"lipseste antetul X-Cyber-Panou\n", "text/plain; charset=utf-8")
+            if cmds is None:
+                return self._json(503, {"stare": "REFUZAT", "motiv": "comenzile nu sunt pornite pe acest panou (lipseste cheia panou-comenzi.cheie)"})
+            body = self._body(MAX_ASK)
+            if body is None:
+                return
+            try:
+                v = json.loads(body.decode("utf-8"))
+                if not isinstance(v, dict):
+                    raise ValueError
+            except (ValueError, UnicodeDecodeError):
+                return self._json(400, {"stare": "REFUZAT", "motiv": "forma gresita"})
+            with rate_lock:
+                now = time.monotonic()
+                if now - rate[0] < 1.0:
+                    return self._json(429, {"stare": "REFUZAT", "motiv": "cel mult o comanda pe secunda"})
+                rate[0] = now
+            if path == "/panou/comanda":
+                code, out = cmds.submit(v.get("text", ""))
+            elif path == "/panou/kronos":
+                code, out = cmds.submit(v.get("text", ""), fel="kronos")
+            elif path == "/panou/confirma":
+                code, out = cmds.confirm(v.get("jeton", ""), v.get("da") is True)
+            else:
+                return self._json(404, {"stare": "REFUZAT", "motiv": "nu exista"})
+            self._json(code, redact_all(out))
 
         def _stream(self):
             """`/evenimente` (text/event-stream): the whole state at once, then again at every state from the OS
@@ -652,6 +1017,8 @@ def main(argv=None):
     ap.add_argument("--adresa-os", help="pasul 3: adresa pe care primeste starile OS-ului (reteaua de acasa; QEMU: 127.0.0.1)")
     ap.add_argument("--port-os", type=int, default=8766)
     ap.add_argument("--cheie", default=DEFAULT_KEY, help="cheia panoului (aceiasi octeti ca /usb/hub/panou.cheie)")
+    ap.add_argument("--cheie-comenzi", default=DEFAULT_COMMAND_KEY, help="P6-TUF-03: cheia comenzilor (aceiasi octeti ca /usb/hub/panou-comenzi.cheie)")
+    ap.add_argument("--jurnal-comenzi", default=DEFAULT_JOURNAL, help="P6-TUF-03: jurnalul butoanelor")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -660,6 +1027,7 @@ def main(argv=None):
     if a.test_os:
         panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
         receiver = OsReceiver(TEST_KEY, panel, accept_limit=TEST_ACCEPT)
+        panel.commands = TestCommands(TEST_COMMAND_KEY)
         srv = ThreadingHTTPServer(("127.0.0.1", TEST_PORT), make_handler(panel, b"", receiver, os_only=True))
         print(f"panou --test-os: primesc starile pe 127.0.0.1:{TEST_PORT}, {TEST_ACCEPT} apoi 410", flush=True)
         srv.serve_forever()
@@ -697,6 +1065,19 @@ def main(argv=None):
         if len(key) < 32:
             sys.exit("panou: cheia e prea scurta (cel putin 32 de octeti)")
         receiver = OsReceiver(key, panel)
+        # P6-TUF-03: the buttons, only with the command key (made by tools/panou/os-qemu.sh pregateste).
+        try:
+            with open(a.cheie_comenzi, "rb") as f:
+                ckey = f.read()
+            if len(ckey) < 32:
+                raise OSError("prea scurta")
+            with open(os.path.join(HERE, "catalog.json"), encoding="utf-8") as f:
+                catalog = json.load(f)
+            panel.commands = Commands(ckey, catalog, a.jurnal_comenzi)
+            panel.commands.on_change = panel.wake
+            print("panou: butoanele sunt pornite (cheia de comenzi gasita)", flush=True)
+        except (OSError, ValueError) as e:
+            print(f"panou: butoanele raman oprite ({a.cheie_comenzi}: {e})", flush=True)
         os_srv = ThreadingHTTPServer((a.adresa_os, a.port_os), make_handler(panel, page, receiver, os_only=True))
         threading.Thread(target=os_srv.serve_forever, daemon=True).start()
         print(f"panou: primesc starile OS-ului pe portul {a.port_os}", flush=True)

@@ -38,7 +38,9 @@ pub const SECRET_DIRS: &[&str] = &["/usb", "/disk", "/etc"];
 /// P6-113 (C-159 note of 21 Nov 13:00): the live channel's keys. Secret anywhere below the hub folders (at any depth),
 /// and kernel-only: no program may ask for them (the kernel's gate is the only reader).
 /// P6-223: and the journal of the agent's signed board commands (`shell::agentplaca`), so no program can reset it.
-pub const KERNEL_ONLY_NAMES: &[&str] = &["live.cheie", "permite-live-placa", "agent-placa.txt", "panou.cheie"];
+/// P6-TUF-03 (OS check of the merge): the panel's command key and its journal of numbers, for the same reasons.
+pub const KERNEL_ONLY_NAMES: &[&str] =
+    &["live.cheie", "permite-live-placa", "agent-placa.txt", "panou.cheie", "panou-comenzi.cheie", "panou-jurnal.txt"];
 pub const HUB_DIRS: &[&str] = &["/usb/hub", "/disk/hub", "/etc/hub"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

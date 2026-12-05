@@ -184,6 +184,7 @@ extern "C" fn kernel_main() -> ! {
         revenire::system_ready();
         revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
         pornire::system_ready();
+        shell::panou::start_at_boot(); // P6-TUF-03: only the QEMU OS on TUF has `hub/panou-la-pornire`
         net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
         shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
         run_desktop(); // the desktop first; when it closes (Escape), the text shell
