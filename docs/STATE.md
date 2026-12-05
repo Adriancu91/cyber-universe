@@ -3,6 +3,11 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-05 01:40 – ~02:20 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 01:41 (hub `cebdf43`). `env-check --install` OK.
+  - **CI 592 VERDE** (`47436571225`, 42 / 42) → **Release `os-592` publicat** (13 fișiere). Anunțat în hub `GATA DE TEST: os-592 — --pas-q8-wsf (F) și --pas-q8-wsu (U), C-169 §72` (rândurile din sesiunea 22:40: martor / `-wsf` / `-wsu` / martor).
+  - **P6-343 (`--pas-q8-rw`) + P6-344 (`-cst` implicit) rebazate pe `main` fără conflicte și puse în `main`** (ramura `wip/P6-344` rămâne cu commit-urile vechi, nerebazate; nu se mai folosește) → **CI 593** → Release `os-593` la verde (~04:00–04:30 RO). Teste locale peste `main`: build, `boot`, `ghpush` (123) TREC.
+  - Nicio PREDARE nouă Cyber-GPU după `d1c50c6` (§75, legată), nicio comandă nouă `stare: nou` pentru `cyber-universe`.
+  - **Pentru sesiunea următoare:** (1) CI 593 verde → `GATA DE TEST: os-593 — --pas-q8-rw (C-169 §75) + -cst implicit`, cu rândurile de la punctul (2) al sesiunii 00:11 (mai jos: martor / `-rw` / martor / `-rw`; aștept aceleași 10 pierderi, `ln_fwd_q8_w` 45–51 µs, `q8_rows_w` 121–132 µs pe strat, pasul −0,53…−0,75 ms). (2) PREDĂRI noi Cyber-GPU; altfel coada C-158.
 - 2026-12-05 00:11 – ~01:40 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 00:11 (hub `27e2f2f`). `env-check --install` OK.
   - **CI 591 VERDE** (41 / 41) → Release **`os-591`** (`-wqa` implicit, fără rând nou de test).
   - **P6-342 în `main`** (`088bdba` + `c0ac77d` + `cbe395f`, `--pas-q8-wsu` / `--pas-q8-wsf`) → **CI 592** (`47436571225`; la 01:35 15 / 41 verzi, restul rulează) → Release `os-592` la verde (~02:30–03:00).
