@@ -93,6 +93,8 @@ test-web = ["qemu-test"]
 test-update = ["qemu-test"]
 test-magazin = ["qemu-test"]
 test-drepturi = ["qemu-test"]
+# P6-TUF-40: the start-up manager (`servicii`, Setari > Pornire).
+test-servicii = ["qemu-test"]
 test-seif = ["qemu-test"]
 test-ajutor = ["qemu-test"]
 test-prima-pornire = ["qemu-test"]

@@ -25,6 +25,7 @@ mod power;
 mod proc;
 mod sched;
 mod seif;
+mod servicii; // P6-TUF-40: the start-up manager
 mod shell;
 mod syscall;
 mod term;
@@ -183,12 +184,25 @@ extern "C" fn kernel_main() -> ! {
             power::reboot(None); // the session came from the list: back to Windows, as at the list's end
         }
         revenire::system_ready();
-        revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
+        // P6-TUF-40: each of these can be turned off in Setari > Pornire (`pornire_<nume> = "oprit"`).
+        if servicii::enabled("actualizari") {
+            revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
+        }
         pornire::system_ready();
         shell::panou::start_at_boot(); // P6-TUF-03: only the QEMU OS on TUF has `hub/panou-la-pornire`
-        net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
-        shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
-        run_desktop(&["desktop", "pornire"]); // the desktop first; when it closes (Escape), the text shell
+        if servicii::enabled("consola") {
+            net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
+        }
+        if servicii::enabled("hub") {
+            shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
+        }
+        let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
+        if !off.is_empty() {
+            info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
+        }
+        if servicii::enabled("desktop") {
+            run_desktop(&["desktop", "pornire"]); // the desktop first; when it closes (Escape), the text shell
+        }
         loop {
             shell::run();
         }
@@ -328,6 +342,8 @@ fn run_tests() -> ! {
     test_update();
     #[cfg(feature = "test-magazin")]
     test_magazin();
+    #[cfg(feature = "test-servicii")]
+    test_services();
     #[cfg(feature = "test-drepturi")]
     test_app_rights();
     #[cfg(feature = "test-seif")]
@@ -3805,6 +3821,65 @@ fn test_help() {
 /// `retea` and `fisiere:/disk/documente:citire`: without approval it gets only its own folder; approved, exactly those;
 /// version 2 asks for `procese` too and starts with the old rights until that is approved. The file with the approved
 /// rights, the other folders and the secrets stay hidden from it.
+/// P6-TUF-40 (coada #38): the start-up manager. The shell's `servicii` turns one off and on in the settings file (every
+/// other line kept; the safety ones refused); then Setari > Pornire: the first press asks "Sigur?", the second saves,
+/// and the kernel reads the same key.
+#[cfg(feature = "test-servicii")]
+fn test_services() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let file = "/disk/config/settings.toml";
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all(file).unwrap_or_default()).into_owned();
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove(file);
+    fs::create(file, fs::Kind::File).expect("test: setari");
+    fs::write(file, 0, b"tastatura = \"ro\"\n").expect("test: setari");
+    assert!(servicii::enabled("hub") && servicii::enabled("desktop") && servicii::enabled("nu-exista"), "test servicii: implicit pornite");
+    let list = servicii::command(&[]);
+    assert!(list.contains("desktop") && list.contains("pornit") && list.contains("mereu"), "test servicii: lista: {}", list);
+    let r = servicii::command(&["opreste", "hub"]);
+    assert!(r.contains("hub: oprit"), "test servicii: opreste: {}", r);
+    assert!(!servicii::enabled("hub") && servicii::enabled("desktop"), "test servicii: hub nu e oprit");
+    assert!(read().contains("tastatura = \"ro\"") && read().contains("pornire_hub = \"oprit\""), "test servicii: fisierul: {}", read());
+    assert!(servicii::command(&["opreste", "revenire"]).contains("siguranta"), "test servicii: revenirea s-a oprit");
+    assert!(servicii::command(&["opreste", "nimic"]).contains("nu exista"), "test servicii: un nume necunoscut");
+    servicii::command(&["porneste", "hub"]);
+    assert!(servicii::enabled("hub") && read().matches("pornire_hub").count() == 1, "test servicii: porneste: {}", read());
+    serial_println!("test: servicii din shell OK");
+
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test servicii: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(300);
+    };
+    let app = proc::spawn_path("/bin/settings", &["settings", "pornire"]).expect("test: settings");
+    wait_for("Setari nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    // The 5th line (seif): its button at (W - 16 - 110 .. W - 16, ROW_Y + 4 * LINE_H ..) of the 720 x 440 window.
+    let (bx, by) = (sx + 720 - 16 - 110 + 50, sy + 52 + 28 + 4 * 20 + 9);
+    click(bx, by);
+    assert!(servicii::enabled("seif"), "test servicii: prima apasare a schimbat deja");
+    serial_println!("SERVICII: captura");
+    sched::sleep_ms(1500);
+    click(bx, by);
+    wait_for("a doua apasare nu a oprit seiful", &|| !servicii::enabled("seif"));
+    assert!(read().contains("tastatura = \"ro\""), "test servicii: Setari a pierdut alte randuri: {}", read());
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test servicii: Setari nu iese cu 0");
+    serial_println!("test: servicii din Setari > Pornire OK");
+    serial_println!("test: servicii OK");
+}
+
 #[cfg(feature = "test-drepturi")]
 fn test_app_rights() {
     let put = |p: &str, data: &[u8]| {

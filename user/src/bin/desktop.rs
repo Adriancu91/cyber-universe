@@ -351,7 +351,8 @@ fn main() -> i64 {
         println!("desktop: fara setari: prima pornire{}", if r < 0 { " (nu porneste)" } else { "" });
     }
     // P6-TUF-28 step 3: a closed vault asks for its password once, at the start of the desktop.
-    if cyber_user::seif::status() == 1 {
+    // P6-TUF-40: unless turned off in Setari > Pornire.
+    if cyber_user::seif::status() == 1 && cyber_user::settings::service_on(cyber_user::settings::read(&mut set_buf), "seif") {
         let r = cyber_user::spawn_with("/bin/seif", "fereastra");
         if r < 0 {
             println!("desktop: nu pot porni fereastra seifului ({})", cyber_user::error_text(r));
