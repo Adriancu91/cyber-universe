@@ -588,5 +588,81 @@ class Announcements(unittest.TestCase):
         self.assertEqual(time.strftime("%H:%M", time.localtime(v["ora_s"])), "15:10")
 
 
+def tiny_png(w=3, h=2):
+    """A PNG header good enough for `png_size` (the panel does not decode the picture)."""
+    ihdr = w.to_bytes(4, "big") + h.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0])
+    return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + ihdr + b"\0\0\0\0" + b"rest"
+
+
+class AppPictures(unittest.TestCase):
+    """P6-TUF-43: `arata <aplicatie>` in the OS, the picture sent to POST /os/captura, shown by the tab Aplicatii."""
+
+    def test_list_is_the_kernels(self):
+        src = open(os.path.join(ROOT, "kernel/src/shell/arata.rs"), encoding="utf-8").read()
+        block = src[src.index("pub const APPS"):]
+        block = block[:block.index("];")]
+        kernel = re.findall(r'"([a-z0-9-]+)"', block)
+        cat = json.load(open(os.path.join(HERE, "catalog.json"), encoding="utf-8"))
+        self.assertEqual(cat["arata"], kernel)
+        for bad in ("putere", "seif", "actualizeaza", "agent", "kronos", "magazin", "desktop", "fetch"):
+            self.assertNotIn(bad, kernel)
+        # every app on the list is a real program
+        for a in kernel:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "user/src/bin", a + ".rs")), a)
+
+    def test_signature_matches_the_kernel(self):
+        # The same text as `sign_picture` in panou.rs: "cyber-panou-1 captura <app>\n" + png.
+        self.assertEqual(panou.picture_signature(b"k" * 32, "ceas", b"x"),
+                         __import__("hmac").new(b"k" * 32, b"cyber-panou-1 captura ceas\nx", "sha256").hexdigest())
+
+    def test_take_and_serve(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = panou.Panel(panou.Hub(DATA))
+            p.pictures = panou.Pictures(d, ["settings", "ceas"], clock=lambda: 1000.0)
+            r = panou.OsReceiver(panou.TEST_KEY, p)
+            os_srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"", r, os_only=True))
+            pg_srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+            for x in (os_srv, pg_srv):
+                threading.Thread(target=x.serve_forever, daemon=True).start()
+            ob, pb = f"http://127.0.0.1:{os_srv.server_address[1]}", f"http://127.0.0.1:{pg_srv.server_address[1]}"
+
+            def post(app, body, sig):
+                req = urllib.request.Request(ob + "/os/captura", data=body, headers={"X-Cyber-Aplicatie": app, "X-Cyber-Semnatura": sig})
+                try:
+                    with urllib.request.urlopen(req) as resp:
+                        return resp.status
+                except urllib.error.HTTPError as e:
+                    return e.code
+            png = tiny_png(1280, 800)
+            good = panou.picture_signature(panou.TEST_KEY, "settings", png)
+            self.assertEqual(post("settings", png, "0" * 64), 403)
+            self.assertEqual(post("ceas", png, good), 403)  # signed for another app
+            self.assertEqual(post("putere", png, panou.picture_signature(panou.TEST_KEY, "putere", png)), 400)
+            self.assertEqual(post("../x", png, good), 400)
+            self.assertEqual(post("settings", b"nu e png", panou.picture_signature(panou.TEST_KEY, "settings", b"nu e png")), 400)
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(pb + "/captura/settings.png")
+            self.assertEqual(e.exception.code, 404)
+            self.assertEqual(post("settings", png, good), 200)
+            with urllib.request.urlopen(pb + "/captura/settings.png") as resp:
+                self.assertEqual(resp.read(), png)
+                self.assertEqual(resp.headers["Content-Type"], "image/png")
+            self.assertEqual(p.snapshot()["capturi"]["settings"], {"ora_s": 1000.0, "octeti": len(png), "latime": 1280, "inaltime": 800})
+            # the OS listener never serves the picture; the page listener never takes one
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(ob + "/captura/settings.png")
+            req = urllib.request.Request(pb + "/os/captura", data=png, headers={"X-Cyber-Aplicatie": "settings", "X-Cyber-Semnatura": good})
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(req)
+            os_srv.shutdown(); pg_srv.shutdown()
+            # kept across a restart of the panel
+            again = panou.Pictures(d, ["settings"])
+            self.assertEqual(again.get("settings"), png)
+            self.assertIsNone(again.get("ceas"))
+        finally:
+            shutil.rmtree(d)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -161,6 +161,11 @@ pub fn top_window() -> Option<(u64, (usize, usize))> {
     SERVER.lock().as_ref().and_then(|s| s.windows().last().map(|w| (w.owner, w.client_origin())))
 }
 
+/// Whether the program on thread `owner` has a window on the screen (P6-TUF-43: `arata` waits for it).
+pub fn has_window(owner: u64) -> bool {
+    SERVER.lock().as_ref().is_some_and(|s| s.windows().any(|w| w.owner == owner))
+}
+
 /// Where the mouse cursor is (the self-tests, and `muta` / `clic` of the live channel, P6-127).
 pub fn cursor() -> Option<(usize, usize)> {
     SERVER.lock().as_ref().map(|s| s.cursor())

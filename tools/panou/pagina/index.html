@@ -80,6 +80,15 @@
   .stare-app.gata { color:var(--verde); border-color:rgba(52,211,153,.4); }
   .stare-app.lucru { color:var(--cyan); border-color:rgba(34,211,238,.4); }
   .stare-app.plan { color:var(--gri); }
+  /* P6-TUF-43: start an app in the OS and see its picture. */
+  .arata { display:grid; gap:14px; grid-template-columns:minmax(220px, 300px) 1fr; }
+  @media (max-width:760px) { .arata { grid-template-columns:1fr; } }
+  .arata .alege { display:flex; flex-wrap:wrap; gap:6px; align-content:flex-start; }
+  .arata .alege button { background:var(--card2); border:1px solid var(--linie); color:var(--text); border-radius:8px; padding:5px 10px; font:13px ui-monospace, monospace; cursor:pointer; }
+  .arata .alege button.ales { border-color:rgba(34,211,238,.7); background:rgba(34,211,238,.15); }
+  .arata .alege button:disabled { cursor:not-allowed; color:var(--gri); }
+  .arata .poza { min-height:200px; border:1px solid var(--linie); border-radius:10px; background:#050916; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:8px; }
+  .arata .poza img { max-width:100%; border-radius:6px; image-rendering:auto; }
   .legenda { display:flex; flex-wrap:wrap; gap:14px; margin-bottom:12px; color:var(--gri); font-size:13px; }
   .legenda span { display:inline-flex; gap:6px; align-items:center; }
   .avert { border:1px solid rgba(245,185,66,.45); background:rgba(245,185,66,.08); color:#F8D58A; border-radius:10px; padding:9px 12px; margin-bottom:12px; font-size:13.5px; }
@@ -511,10 +520,56 @@ function chatCard(st) {
   if (atEnd) c.b.scrollTop = c.b.scrollHeight;
   return c.ch;
 }
+// P6-TUF-43: "Pornește și arată": `arata <aplicatie>` in the OS; the picture comes back on its own (POST /os/captura).
+const SHOT = { ales: null, astept: {} };  // the app on show; app -> time the button was pressed
+function buildShots() {
+  const c = card("Pornește și arată"), box = el("div", "arata"), pick = el("div", "alege"), pic = el("div", "poza");
+  pic.id = "arata-poza"; pick.id = "arata-alege";
+  c.append(el("div", "mic", "Alegi o aplicație: OS-ul din QEMU o pornește, îi face o captură a ecranului, o închide și trimite captura aici. Doar aplicații care arată lucruri (nimic pe placă, nimic schimbat)."));
+  (catalog.arata || []).forEach(a => {
+    const b = el("button", null, a); b.dataset.app = a;
+    b.onclick = async () => {
+      SHOT.ales = a; SHOT.astept[a] = Date.now() / 1000;
+      const note = document.getElementById("arata-nota"); renderShots(last);
+      const out = await send("panou/comanda", { text: "arata " + a });
+      if (out.stare === "REFUZAT") { delete SHOT.astept[a]; note.textContent = "refuzat: " + (out.motiv || ""); }
+      else note.textContent = "trimis · OS-ul pornește " + a + " și face captura (câteva secunde)";
+      renderShots(last);
+    };
+    pick.append(b);
+  });
+  const note = el("div", "mic"); note.id = "arata-nota";
+  const left = el("div"); left.append(pick, note);
+  box.append(left, pic); c.append(box);
+  return c;
+}
+function renderShots(st) {
+  const pick = document.getElementById("arata-alege"), pic = document.getElementById("arata-poza");
+  if (!pick || !pic) return;
+  const shots = (st && st.capturi) || {}, on = !!(st && st.comenzi);
+  pick.querySelectorAll("button").forEach(b => {
+    b.disabled = !on; b.classList.toggle("ales", b.dataset.app === SHOT.ales);
+    b.title = shots[b.dataset.app] ? "ultima captură " + clock(shots[b.dataset.app].ora_s) : "nicio captură încă";
+  });
+  if (!on) { pic.replaceChildren(el("div", "gol", "Butoanele sunt oprite pe acest panou (lipsește cheia de comenzi).")); return; }
+  const a = SHOT.ales || Object.keys(shots).sort((x, y) => shots[y].ora_s - shots[x].ora_s)[0];
+  if (!a) { pic.replaceChildren(el("div", "gol", "Alege o aplicație din stânga.")); return; }
+  const s = shots[a], waiting = SHOT.astept[a] && (!s || s.ora_s < SHOT.astept[a]);
+  if (s && !waiting) delete SHOT.astept[a];
+  const kids = [];
+  if (waiting) kids.push(el("div", "mic", "aștept captura nouă a lui " + a + "…"));
+  if (s) {
+    const img = el("img"); img.alt = "captura aplicației " + a; img.src = "captura/" + a + ".png?t=" + s.ora_s;
+    const old = pic.querySelector("img");
+    kids.push(old && old.getAttribute("src") === img.getAttribute("src") ? old : img,
+              el("div", "mic", a + " · " + s.latime + "×" + s.inaltime + " · " + Math.round(s.octeti / 1024) + " KiB · " + since(s.ora_s, st.acum)));
+  } else if (!waiting) kids.push(el("div", "gol", a + ": nicio captură încă"));
+  pic.replaceChildren(...kids);
+}
 function renderApps() {
   const f = document.getElementById("f-aplicatii");
   if (!catalog) { f.replaceChildren(el("div", "gol", "catalogul se încarcă…")); return; }
-  const out = [];
+  const out = [buildShots()];
   const names = { "gata": ["gata", "gata"], "in lucru": ["lucru", "în lucru"], "planuit": ["plan", "plănuit"] };
   catalog.categorii_aplicatii.forEach(cat => {
     const items = catalog.aplicatii.filter(a => a.categorie === cat);
@@ -530,6 +585,7 @@ function renderApps() {
     d.append(l); out.push(d);
   });
   f.replaceChildren(...out);
+  renderShots(last);
 }
 // P6-TUF-37: the whole history of the OS log (kept by the panel's server) and the button journal, with filters.
 const J = { sursa: "os", nivel: "toate", modul: "", cauta: "", timer: null, seq: 0 };
@@ -717,7 +773,7 @@ function render(st) {
   }
   const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
-  renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st); renderSinc(st); renderNotices(st);
+  renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st); renderSinc(st); renderNotices(st); renderShots(st);
   document.getElementById("subsol").textContent =
     "Hub-ul citit de server la " + clock(st.ultima_citire) + " (la ~1 min) · pagina se reîmprospătează singură · doar citire";
 }

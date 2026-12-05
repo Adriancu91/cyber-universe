@@ -343,6 +343,8 @@ fn run_tests() -> ! {
     test_magazin();
     #[cfg(feature = "test-servicii")]
     test_services();
+    #[cfg(feature = "test-aplicatii")]
+    shell::panou::self_test_apps(); // P6-TUF-43
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]

@@ -89,6 +89,13 @@ pentru OS; clicurile din fila „Sincronizare” vin pe `POST /panou/sinc` (ante
 ștergerile așteaptă un clic; „Păstrează OS / TUF” și „Șterge” cer întâi „Sigur?”. Nimic nu se pierde: coșul e
 `~/CyberSync/.sinc-cos/`. Teste: `python3 tools/panou/test_sinc.py`. Detalii: `docs/plans/P6-TUF-35.md`.
 
+## Pornește și arată (P6-TUF-43)
+Fila „Aplicații și unelte” are cardul „Pornește și arată”: un buton pentru fiecare aplicație din lista `arata` a
+catalogului (aceeași ca `APPS` din `kernel/src/shell/arata.rs`). Clicul trimite `arata <nume>`. OS-ul pornește
+aplicația, face captura ecranului cu `/bin/captura`, o închide și trimite PNG-ul semnat la `POST /os/captura`.
+Panoul păstrează ultima captură a fiecărei aplicații în `~/.local/share/cyber-panou/capturi/`, iar pagina o ia de la
+`/captura/<nume>.png`. Plan: `docs/plans/P6-TUF-43.md`.
+
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
   însuși; `--fara-local` o oprește); refuză `0.0.0.0`. Rețeaua de acasă

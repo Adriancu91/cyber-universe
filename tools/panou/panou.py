@@ -76,6 +76,11 @@ KEPT_COMMANDS = 40
 KRONOS_MAX = 300    # characters of one chat message
 KRONOS_TOKENS = 48
 TEST_COMMAND_KEY = b"cheie-de-test-comenzi-panou-cyber-universe-987654321"
+# P6-TUF-43: the pictures of `arata <aplicatie>` (POST /os/captura), the newest one per app.
+MAX_PICTURE = 4 * 1024 * 1024
+DEFAULT_PICTURES = os.path.expanduser("~/.local/share/cyber-panou/capturi")
+TEST_APPS_PORT = 18462  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
+APP_NAME = re.compile(r"^[a-z0-9-]{1,32}$")
 
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")
@@ -851,6 +856,97 @@ class TestCommands:
         return 200, "primit"
 
 
+def picture_signature(key, app, png):
+    """P6-TUF-43: HMAC-SHA-256 over `cyber-panou-1 captura <app>\n<png>` (the same as `sign_picture` in panou.rs)."""
+    return hmac.new(key, f"{FORM_OS} captura {app}\n".encode() + png, "sha256").hexdigest()
+
+
+def png_size(data):
+    """(width, height) of a PNG, or None when it is not one."""
+    if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    w, h = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    return (w, h) if 0 < w <= 8192 and 0 < h <= 8192 else None
+
+
+class Pictures:
+    """P6-TUF-43: the newest picture of each app the OS showed (`arata`), kept in `folder` (one PNG per app and
+    `capturi.json` with when and how big). `apps`: the names allowed (the catalog's `arata` list)."""
+
+    def __init__(self, folder, apps, clock=time.time):
+        self.folder, self.apps, self.clock = folder, set(apps), clock
+        self.lock = threading.Lock()
+        self.meta = {}
+        try:
+            with open(os.path.join(folder, "capturi.json"), encoding="utf-8") as f:
+                v = json.load(f)
+            self.meta = {k: m for k, m in v.items() if k in self.apps and isinstance(m, dict)}
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.on_change = None
+
+    def take(self, key, app, body, signature):
+        """-> (HTTP code, short text)."""
+        app = (app or "").strip()
+        if not APP_NAME.match(app) or app not in self.apps:
+            return 400, "aplicatie necunoscuta"
+        if not hmac.compare_digest(picture_signature(key, app, body), (signature or "").strip().lower()):
+            return 403, "semnatura gresita"
+        size = png_size(body)
+        if size is None:
+            return 400, "nu e PNG"
+        with self.lock:
+            os.makedirs(self.folder, exist_ok=True)
+            path = os.path.join(self.folder, app + ".png")
+            with open(path + ".nou", "wb") as f:
+                f.write(body)
+            os.replace(path + ".nou", path)
+            self.meta[app] = {"ora_s": self.clock(), "octeti": len(body), "latime": size[0], "inaltime": size[1]}
+            with open(os.path.join(self.folder, "capturi.json.nou"), "w", encoding="utf-8") as f:
+                json.dump(self.meta, f)
+            os.replace(os.path.join(self.folder, "capturi.json.nou"), os.path.join(self.folder, "capturi.json"))
+        if self.on_change:
+            self.on_change()
+        return 200, f"captura {app}: {size[0]}x{size[1]}, {len(body)} octeti"
+
+    def get(self, app):
+        """The PNG of `app`, or None."""
+        if app not in self.apps or app not in self.meta:
+            return None
+        try:
+            with open(os.path.join(self.folder, app + ".png"), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def snapshot(self):
+        with self.lock:
+            return {k: dict(v) for k, v in self.meta.items()}
+
+
+class TestApps:
+    """The QEMU scenario `aplicatii` (P6-TUF-43): `arata settings`, then `arata putere` (not on the list: the kernel
+    refuses it), then nothing."""
+
+    def __init__(self, key):
+        self.key, self.sent = key, 0
+        self.snapshot = lambda: None
+
+    def for_os(self, wait_nr, occupied, who):
+        self.sent += 1
+        text = {1: "arata settings", 2: "arata putere"}.get(self.sent)
+        if text is None:
+            return None
+        canon = f"{FORM_LIVE}\n{SESSION}\n{wait_nr}\ncomanda\n{text}".encode()
+        sig = hmac.new(self.key, canon, "sha256").hexdigest()
+        print(f"panou --test-aplicatii: comanda {self.sent} trimisa: {text}", flush=True)
+        return json.dumps({"nr": wait_nr, "sesiune": SESSION, "fel": "comanda", "text": text, "semnatura": sig})
+
+    def answer(self, v):
+        print(f"panou --test-aplicatii: raspunsul nr {v.get('nr')}: {v.get('stare')} {v.get('motiv', '')}", flush=True)
+        return 200, "primit"
+
+
 def kronos_line(question):
     """The shell line for one chat message (Kronos on the processor; never --gpu)."""
     q = " ".join(question.replace('"', "'").split())[:KRONOS_MAX]
@@ -985,6 +1081,7 @@ class Panel:
         self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
         self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
         self.notices = Notices()  # P6-TUF-38: main() gives it its file
+        self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
 
     def wake(self):
         with self.changed:
@@ -1119,6 +1216,7 @@ class Panel:
         out["comenzi"] = self.commands.snapshot() if self.commands else None
         out["sinc"] = redact_all(self.sync.snapshot()) if self.sync else None
         out["notificari"] = self.notices.snapshot()
+        out["capturi"] = self.pictures.snapshot() if self.pictures else None
         return redact_all(out)
 
 
@@ -1162,6 +1260,15 @@ def make_handler(panel, page, receiver=None, os_only=False):
             cmds = panel.commands
             if os_only and receiver is not None and path in ("/os/comenzi", "/os/raspuns") and cmds is not None:
                 return self._from_os(path, cmds)
+            if os_only and receiver is not None and path == "/os/captura" and panel.pictures is not None:
+                body = self._body(MAX_PICTURE)
+                if body is None:
+                    return
+                code, text = panel.pictures.take(receiver.key, self.headers.get("X-Cyber-Aplicatie"), body,
+                                                 self.headers.get("X-Cyber-Semnatura"))
+                if os.environ.get("CYBER_PANOU_TEST"):
+                    print(f"panou --test-aplicatii: /os/captura: {code} {text}", flush=True)
+                return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
             if os_only and path.startswith("/os/sinc/") and panel.sync is not None:
                 body = self._body(sinc.MAX_LIST if path == "/os/sinc/lista" else sinc.MAX_REQUEST)
                 if body is None:
@@ -1329,6 +1436,12 @@ def make_handler(panel, page, receiver=None, os_only=False):
                     self._send(404, b"fara catalog\n", "text/plain; charset=utf-8")
             elif path in ("/jurnal.json", "/jurnal.txt"):
                 self._journal(path)
+            elif path.startswith("/captura/") and path.endswith(".png"):
+                png = panel.pictures.get(path[len("/captura/"):-4]) if panel.pictures else None
+                if png is None:
+                    self._send(404, b"nicio captura\n", "text/plain; charset=utf-8")
+                else:
+                    self._send(200, png, "image/png")
             elif path == "/stare.json":
                 self._send(200, json.dumps(panel.snapshot(), ensure_ascii=False).encode(), "application/json")
             else:
@@ -1337,6 +1450,11 @@ def make_handler(panel, page, receiver=None, os_only=False):
         def log_message(self, fmt, *args):  # no client addresses in the TUF log
             pass
     return H
+
+
+def load_catalog():
+    with open(os.path.join(HERE, "catalog.json"), encoding="utf-8") as f:
+        return json.load(f)
 
 
 def tailscale_address():
@@ -1369,6 +1487,8 @@ def main(argv=None):
     ap.add_argument("--sinc-cheie", default=sinc.DEFAULT_KEY, help="P6-TUF-35: cheia sincronizarii (aceiasi octeti ca /usb/hub/sinc.cheie)")
     ap.add_argument("--sinc-dosar", default=sinc.DEFAULT_DIR, help="P6-TUF-35: dosarul sincronizat pe TUF")
     ap.add_argument("--test-sinc", metavar="DOSAR", help="testul QEMU `sinc`: doar sincronizarea, cheia de test, 127.0.0.1:18461")
+    ap.add_argument("--capturi", default=DEFAULT_PICTURES, help="P6-TUF-43: dosarul capturilor aplicatiilor")
+    ap.add_argument("--test-aplicatii", metavar="DOSAR", help="testul QEMU `aplicatii`: arata + captura, 127.0.0.1:18462")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -1379,6 +1499,16 @@ def main(argv=None):
         panel.sync = sinc.Sync(sinc.TEST_KEY, a.test_sinc, a.test_sinc.rstrip("/") + "-stare", max_file=TEST_SYNC_MAX_FILE)
         srv = ThreadingHTTPServer(("127.0.0.1", TEST_SYNC_PORT), make_handler(panel, b"", None, os_only=True))
         print(f"panou --test-sinc: sincronizarea pe 127.0.0.1:{TEST_SYNC_PORT}, dosarul {a.test_sinc}", flush=True)
+        srv.serve_forever()
+        return 0
+    if a.test_aplicatii:
+        os.environ["CYBER_PANOU_TEST"] = "1"
+        panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
+        receiver = OsReceiver(TEST_KEY, panel)
+        panel.commands = TestApps(TEST_COMMAND_KEY)
+        panel.pictures = Pictures(a.test_aplicatii, load_catalog().get("arata", []))
+        srv = ThreadingHTTPServer(("127.0.0.1", TEST_APPS_PORT), make_handler(panel, b"", receiver, os_only=True))
+        print(f"panou --test-aplicatii: astept pe 127.0.0.1:{TEST_APPS_PORT}, capturile in {a.test_aplicatii}", flush=True)
         srv.serve_forever()
         return 0
     if a.test_os:
@@ -1430,10 +1560,11 @@ def main(argv=None):
                 ckey = f.read()
             if len(ckey) < 32:
                 raise OSError("prea scurta")
-            with open(os.path.join(HERE, "catalog.json"), encoding="utf-8") as f:
-                catalog = json.load(f)
+            catalog = load_catalog()
             panel.commands = Commands(ckey, catalog, a.jurnal_comenzi, history=KronosHistory(DEFAULT_KRONOS_HISTORY))
             panel.commands.on_change = panel.wake
+            panel.pictures = Pictures(a.capturi, catalog.get("arata", []))  # P6-TUF-43
+            panel.pictures.on_change = panel.wake
             print("panou: butoanele sunt pornite (cheia de comenzi gasita)", flush=True)
         except (OSError, ValueError) as e:
             print(f"panou: butoanele raman oprite ({a.cheie_comenzi}: {e})", flush=True)

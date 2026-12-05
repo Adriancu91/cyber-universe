@@ -67,15 +67,22 @@ pub const SESSION: &str = "panou";
 /// The largest output sent back (the end is kept) and the largest command answer read.
 const ANSWER_OUT: usize = 16 * 1024;
 const MAX_REPLY: usize = 64 * 1024;
+/// P6-TUF-43: the largest picture sent (the panel takes up to the same).
+pub const MAX_PICTURE: usize = 4 * 1024 * 1024;
 static COMMANDS_RUN: AtomicU32 = AtomicU32::new(0);
 static COMMANDS_REFUSED: AtomicU32 = AtomicU32::new(0);
 
 /// The hub folder of the stick (`/etc/hub` in the QEMU test).
 fn dir() -> &'static str {
-    #[cfg(feature = "test-panou")]
+    #[cfg(any(feature = "test-panou", feature = "test-aplicatii"))]
     return "/etc/hub";
-    #[cfg(not(feature = "test-panou"))]
+    #[cfg(not(any(feature = "test-panou", feature = "test-aplicatii")))]
     return super::hubcmd::dir();
+}
+
+/// The folder of the panel's keys (`arata` keeps its pictures next to it, P6-TUF-43).
+pub fn hub_dir() -> &'static str {
+    dir()
 }
 
 /// `adresa = A.B.C.D:PORT` (comments with `#`, other names ignored) -> the address.
@@ -111,6 +118,26 @@ pub fn sign(key: &[u8], body: &str) -> String {
     let mut tag = [0u8; 32];
     cyber_crypto::hmac::hmac::<Sha256>(key, text.as_bytes(), &mut tag);
     tag.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// P6-TUF-43: the signature of a picture of `app`: HMAC-SHA-256 over `cyber-panou-1 captura <app>\n<png>` (the name
+/// is signed too, so a picture cannot be passed off as another app's).
+pub fn sign_picture(key: &[u8], app: &str, png: &[u8]) -> String {
+    let mut text = format!("{} captura {}\n", FORM, app).into_bytes();
+    text.extend_from_slice(png);
+    let mut tag = [0u8; 32];
+    cyber_crypto::hmac::hmac::<Sha256>(key, &text, &mut tag);
+    tag.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// P6-TUF-43: sends the picture `arata <app>` left to the panel (`POST /os/captura`): the HTTP code or why not.
+pub fn send_picture(key: &[u8], ip: crate::net::Ipv4, port: u16, app: &str) -> Result<u16, String> {
+    let png = fs::read_all(&super::arata::picture(app)).map_err(|_| String::from("captura lipseste"))?;
+    if png.len() > MAX_PICTURE {
+        return Err(format!("captura are {} octeti (cel mult {})", png.len(), MAX_PICTURE));
+    }
+    let extra = format!("X-Cyber-Aplicatie: {}\r\n", app);
+    exchange_raw(ip, port, "/os/captura", "image/png", &extra, &png, &sign_picture(key, app, &png), 0).map(|(code, _)| code)
 }
 
 fn cut(s: &str, max: usize) -> String {
@@ -165,16 +192,35 @@ pub fn post(ip: crate::net::Ipv4, port: u16, body: &str, signature: &str) -> Res
 /// One signed `POST <path>` (HTTP/1.0: the server closes after the answer): the status and up to `max_body` bytes of
 /// the answer's body (0 = only the status line is read).
 fn exchange(ip: crate::net::Ipv4, port: u16, path: &str, body: &str, signature: &str, max_body: usize) -> Result<(u16, Vec<u8>), String> {
+    exchange_raw(ip, port, path, "application/json", "", body.as_bytes(), signature, max_body)
+}
+
+/// The same with any body: its type and extra header lines (each ending in `\r\n`).
+#[allow(clippy::too_many_arguments)]
+fn exchange_raw(
+    ip: crate::net::Ipv4,
+    port: u16,
+    path: &str,
+    ctype: &str,
+    extra: &str,
+    body: &[u8],
+    signature: &str,
+    max_body: usize,
+) -> Result<(u16, Vec<u8>), String> {
     use crate::net::tcp;
     let c = tcp::connect(ip, port, CONNECT_MS).map_err(|e| String::from(e.message()))?;
-    let req = format!(
-        "POST {} HTTP/1.0\r\nHost: panou\r\nContent-Type: application/json\r\nX-Cyber-Semnatura: {}\r\nContent-Length: {}\r\n\r\n{}",
+    let mut req = format!(
+        "POST {} HTTP/1.0\r\nHost: panou\r\nContent-Type: {}\r\n{}X-Cyber-Semnatura: {}\r\nContent-Length: {}\r\n\r\n",
         path,
+        ctype,
+        extra,
         signature,
-        body.len(),
-        body
-    );
-    let sent = tcp::send(c, req.as_bytes(), IO_MS);
+        body.len()
+    )
+    .into_bytes();
+    req.extend_from_slice(body);
+    // A picture of a few hundred KiB needs longer than a state.
+    let sent = tcp::send(c, &req, IO_MS + (body.len() as u64 / 1024) * 20);
     let mut got = Vec::new();
     if sent.is_ok() {
         loop {
@@ -328,7 +374,18 @@ pub fn take_command(key: &[u8], command_key: &[u8], ip: crate::net::Ipv4, port: 
                         let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(start);
                         let code = super::LAST_EXIT.load(Ordering::Relaxed);
                         journal_line(&format!("{} gata {} {} ms", cmd.nr, code, ms));
-                        Ok(Outcome { code, ms, output: tail(&output, ANSWER_OUT), ..Outcome::default() })
+                        let mut output = tail(&output, ANSWER_OUT);
+                        // P6-TUF-43: the picture goes before the answer, so the panel has it when it shows the answer.
+                        if let (["arata", app], 0) = (cmd.text.split_whitespace().collect::<Vec<_>>().as_slice(), code) {
+                            let sent = send_picture(key, ip, port, app);
+                            journal_line(&format!("{} captura {:?}", cmd.nr, sent));
+                            output.push_str(&match sent {
+                                Ok(200) => String::from("captura trimisa panoului\n"),
+                                Ok(c) => format!("captura refuzata de panou (HTTP {})\n", c),
+                                Err(e) => format!("captura netrimisa: {}\n", e),
+                            });
+                        }
+                        Ok(Outcome { code, ms, output, ..Outcome::default() })
                     }
                 }
             };
@@ -626,3 +683,45 @@ pub fn self_test() {
     assert!(yellow("ping cyber.local") && !yellow("run demo") && level("gpu i6 --scrie").is_err() && level("live 5").is_err() && level("help") == Ok("verde"));
     info!("test: panou: butoanele: verde rulat, rosu/cheie gresita/repetata/ocupat refuzate de nucleu, galben rulat, jurnal OK");
 }
+
+/// P6-TUF-43: the QEMU scenario `aplicatii` against `panou.py --test-aplicatii` (10.0.2.2:18462): `arata settings` runs,
+/// its picture reaches the panel before the answer; `arata putere` (not on the list) is refused by the kernel.
+#[cfg(feature = "test-aplicatii")]
+pub fn self_test_apps() {
+    use crate::info;
+    let put = |name: &str, data: &[u8]| {
+        let path = format!("{}/{}", dir(), name);
+        let _ = fs::remove(&path);
+        fs::create(&path, fs::Kind::File).expect("test: fisier");
+        fs::write(&path, 0, data).expect("test: fisier");
+    };
+    let _ = fs::create(dir(), fs::Kind::Dir);
+    assert!(super::arata::command(&["putere"]).contains("nu e pe lista"), "test aplicatii: putere");
+    assert!(super::arata::command(&[]).contains("folosire"), "test aplicatii: fara nume");
+    assert!(level("arata settings") == Ok("verde") && level("arata putere").is_err() && level("arata").is_err(), "test aplicatii: nivelurile");
+    // A fixed vector, checked the same way by tools/panou/panou.py (picture_signature).
+    assert_eq!(sign_picture(b"cheie-de-test-panou-cyber-universe-0123456789", "ceas", b"x"), "185270be58516c18c22b6db2ef3dd8402d37f53a1ab9f7a429f24a54881d4f5e", "test aplicatii: semnatura");
+    info!("test: aplicatii: lista, nivelurile, folosirea OK");
+
+    assert!(crate::net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    put(KEY_FILE, b"cheie-de-test-panou-cyber-universe-0123456789");
+    put(CONF_FILE, b"# test\nadresa = 10.0.2.2:18462\n");
+    put(COMMAND_KEY_FILE, b"cheie-de-test-comenzi-panou-cyber-universe-987654321");
+    let _ = fs::remove(&format!("{}/{}", dir(), COMMAND_JOURNAL));
+    let _ = fs::remove("/etc/laborator-ocupat.txt");
+    let (key, ip, port) = setup().expect("test: setup");
+    let ck = command_key().expect("test: cheia comenzilor");
+    let r = take_command(&key, &ck, ip, port).unwrap_or_default();
+    assert!(r.contains("nr 1 rulata (cod 0"), "test aplicatii: arata settings: {}", r);
+    let png = fs::read_all(&super::arata::picture("settings")).expect("test aplicatii: captura lipseste");
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "test aplicatii: captura nu e PNG");
+    assert!(!crate::proc::list().iter().any(|(_, n)| n == "settings"), "test aplicatii: Setari a ramas deschisa");
+    let j = String::from_utf8_lossy(&fs::read_all(&format!("{}/{}", dir(), COMMAND_JOURNAL)).unwrap_or_default()).into_owned();
+    assert!(j.contains("1 incepe verde arata settings") && j.contains("1 captura Ok(200)"), "test aplicatii: jurnalul: {}", j);
+    info!("test: aplicatii: arata settings: captura de {} octeti primita de panou (200), Setari inchisa", png.len());
+    let r = take_command(&key, &ck, ip, port).unwrap_or_default();
+    assert!(r.contains("Some(2) REFUZATA"), "test aplicatii: arata putere: {}", r);
+    assert!(take_command(&key, &ck, ip, port).is_none(), "test aplicatii: dupa lista, nicio comanda");
+    info!("test: aplicatii OK");
+}
+
