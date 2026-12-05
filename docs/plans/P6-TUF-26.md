@@ -96,10 +96,12 @@ Totul e verificat: doar pachete semnate de proiect, cu suma corectă.
   - Fișierele noi se scriu întâi în `<nume>.nou`. Abia apoi dosarul `date/` al aplicației trece în cel nou și dosarele se schimbă între ele, deci o greșeală la scriere lasă modulul vechi neatins. Pachetul nu-și poate aduce propriul `date/`.
   - În magazin: `magazin actualizeaza <nume>|tot` și butonul „Actualizează” (cu „Sigur?”). Tasta Delete șterge.
   - Testul `magazin`: salut 1.0 → 1.1, cu `date/scor.txt` păstrat și fără dosare intermediare rămase.
-- **Pașii următori:**
-  4. ștergerea, cu datele mutate în coș;
-  5. „Instalează din fișier”, doar pentru pachete aflate în catalogul semnat;
-  6. cache-ul catalogului.
+- **Pașii 5 și 6, gata (5 dec):**
+  - `magazin fisier <cale.cum>` instalează un pachet de pe stick doar dacă exact octeții lui (suma SHA-256), numele și versiunea sunt în catalogul semnat. Orice alt pachet e refuzat.
+  - Catalogul verificat se păstrează în `/disk/config/magazin-catalog.toml` / `.sig`. Fără rețea, se folosește copia păstrată, verificată din nou.
+  - Un catalog cu număr mai mic decât cel păstrat e refuzat, ca să nu poată fi servit din nou un catalog vechi, cu probleme deja reparate.
+  - Testul `magazin` acoperă toate acestea.
+- **Rămâne pasul 4** (la ștergere, datele aplicației merg în coș). Coșul (`user/src/cos.rs`, P6-TUF-04) e pe ramura `wip/tuf-cos` / `wip/tuf-files2`, nu pe aceasta. Îl leg după ce sesiunea OS unește ramurile. Până atunci, ștergerea trece prin managerul de module, ca înainte.
 
 ## Surse
 Idei din documentația publică a magazinelor de aplicații de pe desktop (GNOME Software, F-Droid: catalog semnat separat de pachete). Formatul și codul sunt ale noastre.

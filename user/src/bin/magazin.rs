@@ -5,6 +5,8 @@
 //!   magazin actualizari          the installed apps that have a newer version in the catalog
 //!   magazin actualizeaza <nume>|tot  puts the newer version in place, keeping the app's data (its `date/` folder)
 //!   magazin sterge <nume>        removes an installed app (through the module manager)
+//!   magazin fisier <cale.cum>    installs a package from a file (a stick) only if the signed catalog lists exactly it
+//!                                (its SHA-256); anything else is refused: unsigned never
 //! The catalog (`catalog.toml` + `catalog.sig`) is read from the address in /etc/magazin.conf and taken only when its
 //! signature is good with the project's key (/etc/cheie-actualizari.pub, the same as for releases). Without the key,
 //! or with a bad or missing signature, nothing is shown and nothing is installed: unsigned never (Adrian, 5 Dec).
@@ -98,18 +100,51 @@ fn public_key(path: &str) -> Result<cyber_crypto::p256::PublicKey, String> {
         .ok_or_else(|| format!("cheia de semnare din {} e stricata", path))
 }
 
-/// The catalog, taken only when its signature is good.
+const CACHE_DIR: &str = "/disk/config";
+const CACHE_TEXT: &str = "/disk/config/magazin-catalog.toml";
+const CACHE_SIG: &str = "/disk/config/magazin-catalog.sig";
+
+/// Checks a catalog text against its signature and reads it.
+fn verified(key: &cyber_crypto::p256::PublicKey, text: &[u8], sig: &[u8]) -> Result<Catalog, String> {
+    if !key.verify::<Sha256>(text, sig) {
+        return Err("semnatura catalogului nu e buna: nu il folosesc".to_string());
+    }
+    catalog::parse(core::str::from_utf8(text).map_err(|_| "catalogul nu e text UTF-8")?)
+}
+
+/// The catalog, taken only when its signature is good (step 6: kept in /disk/config; used again when the address
+/// cannot be reached, its signature checked again; a catalog with a smaller number than the kept one is refused, so an
+/// old catalog with old, fixed problems cannot be served again).
 fn load(c: &Config) -> Result<Catalog, String> {
     let key = public_key(&c.key)?;
     let base = if c.catalog.ends_with('/') { c.catalog.clone() } else { format!("{}/", c.catalog) };
+    let kept = match (read_file(CACHE_TEXT, MAX_CATALOG), read_file(CACHE_SIG, 1024)) {
+        (Some(t), Some(g)) => verified(&key, &t, &g).ok(),
+        _ => None,
+    };
     println!("magazin: citesc catalogul");
-    let text = get(c, &format!("{}catalog.toml", base), MAX_CATALOG)?;
+    let text = match get(c, &format!("{}catalog.toml", base), MAX_CATALOG) {
+        Ok(t) => t,
+        Err(e) => {
+            let cat = kept.ok_or(e.clone())?;
+            println!("magazin: catalogul nu se poate citi ({}): folosesc copia pastrata, verificata (numarul {})", e, cat.number);
+            return Ok(cat);
+        }
+    };
     let sig = get(c, &format!("{}catalog.sig", base), 1024).map_err(|_| "catalogul nu e semnat: nu il folosesc".to_string())?;
-    if !key.verify::<Sha256>(&text, &sig) {
-        return Err("semnatura catalogului nu e buna: nu il folosesc".to_string());
+    let cat = verified(&key, &text, &sig)?;
+    if let Some(k) = &kept {
+        if cat.number < k.number {
+            return Err(format!("catalogul primit (numarul {}) e mai vechi decat cel stiut ({}): nu il folosesc", cat.number, k.number));
+        }
     }
-    let cat = catalog::parse(core::str::from_utf8(&text).map_err(|_| "catalogul nu e text UTF-8")?)?;
     println!("magazin: catalog semnat, verificat (numarul {}, {} aplicatii)", cat.number, cat.apps.len());
+    if kept.as_ref().is_none_or(|k| k.number != cat.number) {
+        let mut probe = [0u8; 1];
+        if cyber_user::list(CACHE_DIR, &mut probe) >= 0 || cyber_user::create(CACHE_DIR, true) >= 0 {
+            let _ = write_to(CACHE_TEXT, &text).and_then(|_| write_to(CACHE_SIG, &sig));
+        }
+    }
     Ok(cat)
 }
 
@@ -163,11 +198,16 @@ fn exists(path: &str) -> bool {
 }
 
 fn write_file(path: &str, data: &[u8]) -> Result<(), String> {
-    let _ = cyber_user::remove(path);
     let mut probe = [0u8; 1];
     if cyber_user::list(DOWNLOADS, &mut probe) < 0 && cyber_user::create(DOWNLOADS, true) < 0 {
         return Err(format!("nu pot crea dosarul {}", DOWNLOADS));
     }
+    write_to(path, data)
+}
+
+/// Writes `data` as the file `path` (an old one is replaced).
+fn write_to(path: &str, data: &[u8]) -> Result<(), String> {
+    let _ = cyber_user::remove(path);
     if cyber_user::create(path, false) < 0 {
         return Err(format!("nu pot crea {}", path));
     }
@@ -238,6 +278,37 @@ fn install(c: &Config, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Step 5: a package from a file, taken only when the signed catalog (or its kept copy) lists exactly these bytes.
+fn from_file(c: &Config, path: &str) -> Result<(), String> {
+    let data = read_file(path, MAX_PACKAGE).ok_or_else(|| format!("nu pot citi {}", path))?;
+    let sum = Sha256::digest(&data);
+    let inside = catalog::package_manifest(&data).ok_or_else(|| format!("{}: pachetul nu are module.toml", path))?;
+    let (name, version) = (catalog::manifest_value(&inside, "name"), catalog::manifest_value(&inside, "version"));
+    let cat = load(c)?;
+    let a = cat
+        .apps
+        .iter()
+        .find(|a| a.sha256 == sum && Some(&a.name) == name.as_ref() && Some(&a.version) == version.as_ref())
+        .ok_or_else(|| format!("{} nu e in catalogul semnat (suma lui nu e acolo): nu il instalez", path))?;
+    println!("magazin: {} este {} {} din catalogul semnat", path, a.name, a.version);
+    let have = installed();
+    if have.iter().any(|(n, _)| *n == a.name) {
+        println!("magazin: {} e deja instalat", a.name);
+        return Ok(());
+    }
+    let order = catalog::plan(&cat, &a.name, &|n| have.iter().any(|(h, _)| h == n))?;
+    for d in &order[..order.len() - 1] {
+        let dep = cat.apps.iter().find(|x| &x.name == d).ok_or("lipsa")?;
+        install_one(c, dep, false)?;
+    }
+    let r = cyber_user::modules::install(path);
+    if r < 0 {
+        return Err(format!("{}: managerul de module a refuzat: {}", a.name, cyber_user::error_text(r)));
+    }
+    println!("magazin: {} {} instalat din fisier (verificat cu catalogul semnat)", a.name, a.version);
+    Ok(())
+}
+
 /// Updates `name` (or every app with a newer version, `tot`); missing new dependencies are installed first.
 fn update(c: &Config, name: &str) -> Result<(), String> {
     let cat = load(c)?;
@@ -267,7 +338,7 @@ fn update(c: &Config, name: &str) -> Result<(), String> {
 
 fn run(args: &[&str]) -> Result<(), String> {
     let c = config();
-    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge") | Some(&"actualizeaza"));
+    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge") | Some(&"actualizeaza") | Some(&"fisier"));
     if changes && exists(AUTO_TESTS) {
         return Err("lista automata de teste e pe stick: nu schimb aplicatiile acum".to_string());
     }
@@ -288,6 +359,7 @@ fn run(args: &[&str]) -> Result<(), String> {
         }
         ["instaleaza", name] => install(&c, name)?,
         ["actualizeaza", name] => update(&c, name)?,
+        ["fisier", path] => from_file(&c, path)?,
         ["actualizari"] => {
             let cat = load(&c)?;
             let have = installed();
@@ -309,7 +381,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             }
             println!("magazin: {} sters", name);
         }
-        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot | sterge <nume>".to_string()),
+        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot | sterge <nume> | fisier <cale.cum>".to_string()),
     }
     Ok(())
 }

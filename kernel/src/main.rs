@@ -3512,6 +3512,20 @@ fn test_magazin() {
     assert!(fs::kind("/disk/modules/salut.nou").is_err() && fs::kind("/disk/modules/salut.vechi").is_err(), "test: a ramas un dosar intermediar");
     assert!(run(&["actualizeaza", "tot"], "a doua oara") == 0, "test: a doua actualizare trebuia sa spuna `la zi`");
     info!("test: magazin: salut 1.0 -> 1.1, date/scor.txt pastrat");
+    // Step 6: the kept catalog. An older one (number 7 after 8) is refused; with the address unreachable the kept,
+    // re-checked copy is used.
+    conf("bun", key);
+    assert!(run(&["lista"], "catalog mai vechi") == 1, "test: un catalog mai vechi trebuia refuzat");
+    conf("lipsa", key);
+    assert!(run(&["lista"], "din copia pastrata") == 0, "test: copia pastrata a catalogului nu a fost folosita");
+    // Step 5: a package from a file only when the signed catalog lists exactly its bytes.
+    assert!(run(&["sterge", "cere-salut"], "sterge din nou") == 0, "test: stergerea a esuat");
+    let mut other = fs::read_all("/disk/pachete/cere-salut.cum").expect("test: /disk/pachete/cere-salut.cum");
+    other.extend_from_slice(&[0u8; 512]);
+    let _ = fs::create("/disk/strain.cum", fs::Kind::File);
+    fs::write("/disk/strain.cum", 0, &other).expect("test: /disk/strain.cum");
+    assert!(run(&["fisier", "/disk/strain.cum"], "fisier strain") == 1 && !has("cere-salut"), "test: un pachet din afara catalogului trebuia refuzat");
+    assert!(run(&["fisier", "/disk/pachete/cere-salut.cum"], "din fisier") == 0 && has("cere-salut"), "test: instalarea din fisier a esuat");
     info!("test: magazin OK");
 }
 
