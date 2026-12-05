@@ -2662,6 +2662,18 @@ fn test_ghpush() {
     assert!(!shell::ciclu::in_progress(), "test: coada: ciclu.txt a ramas dupa un ciclu oprit");
     let _ = fs::remove("/etc/hub/coada-pornita");
     info!("test: coada OS (P6-351 pasul 3): fara comutator nimic; rand gresit, 2 cicluri oprite la actualizare, coada OPRITA o data OK");
+    // P6-351 step 4: a queue cycle found at boot 3 h after it began (limit 60 min from coada.conf) is not tested: ESUAT
+    // (timp depasit) in the hub's state file, ciclu.txt gone, nothing written in the card (no stick here: no old version).
+    let now = shell::ciclu::rtc_secs().expect("test: ceasul RTC");
+    put("/etc/hub/coada.conf", b"timp_maxim_min=60\n");
+    put("/etc/hub/ciclu.txt", alloc::format!("faza=test-pornit\ncomanda=Q-9\nversiune=os-42\ni9=c135\nrand={t}\ninceput={}\n", now - 3 * 3600).as_bytes());
+    shell::ciclu::resume();
+    assert!(!shell::ciclu::in_progress(), "test: coada: ciclu.txt a ramas dupa timpul depasit");
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii (timp)") == 0);
+    let st = alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(st.contains("Q-9 \u{b7} ESUAT") && st.contains("timp depasit (180 min de la inceput, maxim 60 min)"), "test: coada: timp depasit: {}", st);
+    let _ = fs::remove("/etc/hub/coada.conf");
+    info!("test: coada OS (P6-351 pasul 4): ciclul gasit la pornire dupa 3 h (maxim 60 min) = ESUAT timp depasit, fara test OK");
     let _ = fs::remove("/etc/update.conf");
     let _ = fs::remove("/etc/hub/permite-test-placa");
     info!("test: ciclu-test: refuzat fara cheile lui Adrian, oprit curat la actualizare OK");

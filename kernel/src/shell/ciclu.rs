@@ -65,6 +65,40 @@ pub struct State {
     pub i9: String,
     /// P6-351 step 3: the `test-placa …` row of a queue cycle (`Q-<nr>`, `coada.rs`); None = a hub command's cycle.
     pub row: Option<String>,
+    /// P6-351 step 4: when the cycle began (RTC seconds since 1970, `inceput=` in `ciclu.txt`); None = unknown.
+    pub started: Option<u64>,
+}
+
+/// P6-351 step 4: the longest a queue cycle may take, unless `/usb/hub/coada.conf` says `timp_maxim_min=<N>` (15…600).
+pub const MAX_MIN_DEFAULT: u32 = 90;
+
+/// The `timp_maxim_min=` line of `coada.conf`; missing, unreadable or outside 15…600 minutes = the default.
+pub fn parse_max_min(text: &str) -> u32 {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("timp_maxim_min="))
+        .filter_map(|v| v.trim().parse::<u32>().ok())
+        .find(|m| (15..=600).contains(m))
+        .unwrap_or(MAX_MIN_DEFAULT)
+}
+
+/// P6-351 step 4: `Some(minutes)` when a cycle that began at `started` has gone past `max_min` at `now` (both RTC
+/// seconds). Unknown times, or a clock that went backwards, never count as too long (the cycle goes on as before).
+pub fn too_long(started: Option<u64>, now: Option<u64>, max_min: u32) -> Option<u64> {
+    let (a, b) = (started?, now?);
+    let min = b.checked_sub(a)? / 60;
+    (min > max_min as u64).then_some(min)
+}
+
+/// The RTC as seconds since 1970 (the same clock writes and reads `inceput=`).
+pub fn rtc_secs() -> Option<u64> {
+    let t = crate::drivers::rtc::now()?;
+    let days = crate::net::sntp::days_from_civil(t.year as i64, t.month as u32, t.day as u32);
+    (days >= 0).then(|| days as u64 * 86_400 + t.hour as u64 * 3600 + t.minute as u64 * 60 + t.second as u64)
+}
+
+fn max_min() -> u32 {
+    let text = fs::read_all(&format!("{}/coada.conf", hubcmd::dir())).unwrap_or_default();
+    parse_max_min(&String::from_utf8_lossy(&text))
 }
 
 /// P6-96: the I9 the cycle uses when the command does not name one (the one that passed on the board at os-305/os-306).
@@ -963,7 +997,7 @@ fn permit_path() -> String {
 }
 
 pub fn parse_state(text: &str) -> Option<State> {
-    let (mut phase, mut id, mut tag, mut i9, mut row) = (None, None, None, String::from(I9_DEFAULT), None);
+    let (mut phase, mut id, mut tag, mut i9, mut row, mut started) = (None, None, None, String::from(I9_DEFAULT), None, None);
     for line in text.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         let v = v.trim();
@@ -980,10 +1014,11 @@ pub fn parse_state(text: &str) -> Option<State> {
             "versiune" => tag = Some(String::from(v)),
             "i9" if i9_ok(v) => i9 = String::from(v),
             "rand" if v.starts_with("test-placa ") => row = Some(String::from(v)),
+            "inceput" => started = v.parse::<u64>().ok(),
             _ => {}
         }
     }
-    Some(State { phase: phase?, id: id?, tag: tag?, i9, row })
+    Some(State { phase: phase?, id: id?, tag: tag?, i9, row, started })
 }
 
 fn read_state() -> Option<State> {
@@ -996,6 +1031,9 @@ fn state_text(s: &State) -> String {
     let mut text = format!("faza={}\ncomanda={}\nversiune={}\ni9={}\n", s.phase.name(), s.id, s.tag, s.i9);
     if let Some(r) = &s.row {
         text.push_str(&format!("rand={}\n", r));
+    }
+    if let Some(t) = s.started {
+        text.push_str(&format!("inceput={}\n", t));
     }
     text
 }
@@ -1075,13 +1113,13 @@ fn on_trial() -> bool {
 /// Step 1, from the hub command (both keys already checked): the update. Returns the answer's text; when a new version
 /// was put in place the machine restarts into it and this never returns.
 pub fn start(id: &str, tag: &str, i9: &str) -> String {
-    begin(State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(i9), row: None })
+    begin(State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(i9), row: None, started: rtc_secs() })
 }
 
 /// P6-351 step 3: a cycle for one row of the OS's hub queue (`coada::round`, both keys checked, `PORNIT` already in the
 /// hub): the same update / restart / test as `start`, with the queue's `test-placa …` row in place of the I9.
 pub fn start_row(id: &str, tag: &str, row: &str) -> String {
-    begin(State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(I9_DEFAULT), row: Some(String::from(row)) })
+    begin(State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(I9_DEFAULT), row: Some(String::from(row)), started: rtc_secs() })
 }
 
 fn begin(mut s: State) -> String {
@@ -4288,6 +4326,23 @@ fn report(s: &State, body: &str, ms: Option<u64>) {
 /// At boot (before listening): finishes a cycle in progress. Runs on the system thread that then listens.
 pub fn resume() {
     let Some(mut s) = read_state() else { return };
+    // P6-351 step 4: a queue cycle past its time (the machine was off, or restarted again and again) is not tested late.
+    if s.row.is_some() && s.phase != Phase::Update {
+        let max = max_min();
+        if let Some(min) = too_long(s.started, rtc_secs(), max) {
+            clear_state();
+            let back = match crate::revenire::return_to_old(STICK, &format!("ciclu-test {}: timp depasit ({} min)", s.tag, min)) {
+                Ok(()) => String::from("versiunea veche pusa la loc din boot/vechi/; repornesc in ea"),
+                Err(e) => format!("revenirea la versiunea veche NU a mers ({}); raman pe versiunea de acum", e),
+            };
+            report(&s, &format!("\nCICLU ESUAT: timp depasit ({} min de la inceput, maxim {} min); testul nu porneste, nicio scriere in placa; {}\n", min, max, back), None);
+            if back.starts_with("versiunea veche") {
+                crate::sched::sleep_ms(1000);
+                crate::power::reboot(None);
+            }
+            return;
+        }
+    }
     let returned = fs::read_all(&format!("{}/boot/revenit.txt", STICK))
         .is_ok_and(|t| String::from_utf8_lossy(&t).contains(s.tag.as_str()));
     match decide(Some(s.phase), on_trial(), returned) {
@@ -5461,12 +5516,27 @@ pub fn self_test() {
     assert!(!long_boost_found("- 2026-11-20 — ciclu-test activat (Adrian)\n- viteza maxima 600 s\n"));
     assert!(!decision_found("# Decizii\n- Teste complet automate: directia aprobata, fara activare\n"));
     assert!(!decision_found("ciclu-test activat\n"), "ciclu: doar un rand de decizie (`- `) conteaza");
-    let s = State { phase: Phase::TestStarted, id: String::from("K-12"), tag: String::from("os-300"), i9: String::from("c133"), row: None };
+    let s = State { phase: Phase::TestStarted, id: String::from("K-12"), tag: String::from("os-300"), i9: String::from("c133"), row: None, started: None };
     let text = state_text(&s);
     assert!(parse_state(&text) == Some(s.clone()), "ciclu: starea citita inapoi");
     // P6-351 step 3: a queue cycle keeps its row through the restart; a bad `rand=` line is dropped (then no row).
-    let q = State { phase: Phase::Test, id: String::from("Q-4"), tag: String::from("cand-597a"), i9: String::from(I9_DEFAULT), row: Some(String::from("test-placa --tablou-viteza")) };
+    let q = State { phase: Phase::Test, id: String::from("Q-4"), tag: String::from("cand-597a"), i9: String::from(I9_DEFAULT), row: Some(String::from("test-placa --tablou-viteza")), started: Some(1_796_000_000) };
     assert!(parse_state(&state_text(&q)) == Some(q.clone()), "ciclu: starea unui ciclu din coada citita inapoi");
+    // P6-351 step 4: the cycle's start time and the longest it may take.
+    assert!(state_text(&q).contains("inceput=1796000000\n"));
+    assert!(parse_state("faza=test\ncomanda=Q-4\nversiune=os-1\ninceput=abc\n").is_some_and(|x| x.started.is_none()));
+    assert_eq!(parse_max_min(""), MAX_MIN_DEFAULT);
+    assert_eq!(parse_max_min("# coada\ntimp_maxim_min=120\n"), 120);
+    assert_eq!(parse_max_min("timp_maxim_min=5\n"), MAX_MIN_DEFAULT, "ciclu: sub 15 min nu se primeste");
+    assert_eq!(parse_max_min("timp_maxim_min=9000\ntimp_maxim_min=45\n"), 45);
+    assert_eq!(parse_max_min("timp_maxim_min=-3\n"), MAX_MIN_DEFAULT);
+    let t0 = 1_796_000_000u64;
+    assert_eq!(too_long(Some(t0), Some(t0 + 90 * 60), 90), None, "ciclu: exact la limita nu e depasit");
+    assert_eq!(too_long(Some(t0), Some(t0 + 91 * 60), 90), Some(91));
+    assert_eq!(too_long(Some(t0), Some(t0 + 30 * 3600), 90), Some(1800), "ciclu: calculatorul oprit peste noapte");
+    assert_eq!(too_long(Some(t0), Some(t0 - 600), 90), None, "ciclu: ceasul dat inapoi nu opreste ciclul");
+    assert_eq!(too_long(None, Some(t0), 90), None);
+    assert_eq!(too_long(Some(t0), None, 90), None);
     assert!(command_of(&q) == "coada Q-4: test-placa --tablou-viteza (cand-597a)");
     assert!(parse_state("faza=test\ncomanda=Q-4\nversiune=os-1\nrand=rm -r /\n").is_some_and(|x| x.row.is_none()));
     assert!(command_of(&s) == "ciclu-test os-300 --i9 c133");

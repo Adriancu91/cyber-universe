@@ -103,3 +103,13 @@ refuz al plăcii = un rând, nimic altceva trimis. `gpu stare` arată ultimul ta
 De mână: `gpu lant --tablou` (cu DA). Lanțul al doilea al probei FLR nu citește tabloul.
 Din hub, cu sistemul deja pornit de pe stick și `hub asculta`: `ciclu-test os-<N>` (implicit I9 `c135`; `--i9 c125|c133|c135|os302`).
 Comenzile manuale `gpu lant` / `run kronos --gpu` cer în continuare DA la tastatură.
+
+## Coada de teste din hub (P6-351, C-179 pasul 2; oprită până la comutator)
+- Centrul scrie `placa/coada-os.md` (`- Q-<nr> · os-<N>|cand-<N><literă> · test-placa …`); OS-ul scrie doar `placa/coada-os-stare.md`
+  (`PORNIT` → `GATA` / `ESUAT`). OS-ul se uită la coadă în `hub asculta` doar dacă pe stick există `/usb/hub/coada-pornita`
+  și cele două chei ale ciclului (`permite-test-placa` + decizia din `DECIZII.md`).
+- **Timpul maxim al unui ciclu (pasul 4):** 90 de minute, sau `timp_maxim_min=<N>` (15…600) în `/usb/hub/coada.conf`. Ora de
+  început stă în `ciclu.txt` (`inceput=`). Dacă la pornire un ciclu din coadă e mai vechi decât limita (calculatorul a stat
+  oprit, a repornit de mai multe ori): testul nu mai pornește, se pune la loc versiunea veche din `boot/vechi/` și rândul devine
+  `ESUAT · CICLU ESUAT: timp depasit (<min> min de la inceput, maxim <N> min)`. Un ceas dat înapoi nu oprește ciclul.
+- **2 eșecuri la rând** → `coada: OPRITA` (o dată); o pornește din nou doar Adrian, prin centru.
