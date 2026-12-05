@@ -433,6 +433,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-editor2")]
     test_editor_tabs();
 
+    #[cfg(feature = "test-terminal2")]
+    test_terminal_tabs();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2115,6 +2118,61 @@ fn test_editor_tabs() {
     assert!(proc::wait(ed) == 0, "test editor2: editorul nu iese cu 0");
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: editor2 OK");
+}
+
+/// P6-TUF-21, scenario `terminal2`: the terminal with two tabs (each its own shell), the history kept on the disk from an
+/// earlier session: Ctrl+R finds and runs an old command in the second tab, Up Up brings back a command typed in the first
+/// tab, Ctrl+J goes back, Ctrl+W closes a tab, `exit` the last one; the history file holds every command, in order.
+#[cfg(feature = "test-terminal2")]
+fn test_terminal_tabs() {
+    use drivers::keyboard::{Key, push_key};
+    let threads_before = sched::alive();
+    let app = proc::spawn_path("/bin/terminal", &["terminal"]).expect("test: /bin/terminal");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test terminal2: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(600);
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(400);
+    };
+    keys("mem\n");
+    key(Key::Ctrl('t'));
+    key(Key::Ctrl('r'));
+    keys("conf\n");
+    key(Key::Up);
+    key(Key::Up);
+    keys("\n");
+    key(Key::Ctrl('j'));
+    keys("uptime\n");
+    key(Key::Ctrl('r'));
+    keys("me");
+    sched::sleep_ms(500);
+    serial_println!("TERMINAL2: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape);
+    key(Key::Ctrl('k'));
+    key(Key::Ctrl('w'));
+    sched::sleep_ms(500);
+    keys("exit\n");
+    assert!(proc::wait(app) == 0, "test terminal2: terminalul nu iese cu 0");
+    let deadline = arch::x86_64::apic::ticks() + 5 * arch::x86_64::apic::HZ;
+    while sched::alive() > threads_before {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test terminal2: shell-urile nu s-au oprit");
+        sched::sleep_ms(10);
+    }
+    let h = alloc::string::String::from_utf8(fs::read_all("/disk/config/istoric-terminal.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(h == "ls /disk/config\nuptime\nmem\nls /disk/config\nmem\nuptime\nexit\n", "test terminal2: istoricul = {:?}", h);
+    serial_println!("test: terminal2 OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
