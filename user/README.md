@@ -40,6 +40,10 @@
   fără cod străin. Test: scenariul `pdf` (+ `tools/after-pdf.sh` compară cuvintele cu `pdftotext`).
 - P6-TUF-24 (pasul 1): `sunet` — placa de sunet: `sunet` (ce placă, ce ieșiri), `sunet porneste` (pe hardware real e oprită
   până la această comandă), `sunet ton <Hz> <ms> [amplitudine%]`, `sunet volum <0..100>`, `sunet opreste`. Test: scenariul `sunet`.
+- P6-TUF-24 (pasul 2): `player <fisier>` — player de sunet: WAV PCM 8/16/24/32 biți și virgulă mobilă, mono sau stereo, orice
+  frecvență (convertită la 48 kHz). Spațiu = cântă / pauză, ← → = 5 s, +/- = volum, n/p = fișierul din dosar (merge singur
+  mai departe la sfârșit), Esc. `player info|canta <fisier>`. Test: scenariul `player` (+ `tools/after-player.sh` ascultă
+  WAV-ul scris de QEMU: frecvențe, durate, amplitudini, stânga / dreapta).
 - P6-TUF-21: `terminal` cu tab-uri (Ctrl+T / W / J / K, câte un shell pe tab) și istoric comun păstrat pe disc
   (`config/istoric-terminal.txt`): Sus / Jos, Ctrl+R caută, Ctrl+U / D derulează. Test: scenariile `terminal2` și `terminal`.
 - P6-TUF-20: `editor` mai bun — tab-uri (până la 5 fișiere, Ctrl+O / N / T / W), numere de rând, Ctrl+F caută,

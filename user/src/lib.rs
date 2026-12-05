@@ -453,6 +453,12 @@ pub fn audio_drain() -> Result<(), i64> {
     if r < 0 { Err(r) } else { Ok(()) }
 }
 
+/// Bytes written to the card and not yet played (what is still in its ring).
+pub fn audio_pending() -> Result<usize, i64> {
+    let r = syscall3(SYS_AUDIO, 6, 0, 0);
+    if r < 0 { Err(r) } else { Ok(r as usize) }
+}
+
 /// Stops the sound at once.
 pub fn audio_stop() -> Result<(), i64> {
     let r = syscall3(SYS_AUDIO, 5, 0, 0);

@@ -50,3 +50,4 @@ nu sunt citite ca cod (Linux e GPL). Codul e scris de la zero.
 
 ## Stare
 - 2026-12-05: pasul 1 (driverul HDA + `/bin/sunet`) gata pe `wip/tuf-sunet`. Scenariul `sunet` trece: tonul de 440 Hz ajunge identic în WAV-ul scris de QEMU. Condițiile centrului sunt respectate: pornit la boot doar în mașina virtuală, pe hardware real doar cu `sunet porneste`, refuzat cu test de placă pe stick. Placa reală e neîncercată.
+- 2026-12-05: pasul 2 (playerul WAV, `/bin/player`) gata pe `wip/tuf-player`. Scenariul `player` trece: trei fișiere cu formate diferite (16 biți stereo 48 kHz; 8 biți mono 44,1 kHz; 24 biți mono 22,05 kHz) se aud exact în WAV-ul scris de QEMU. Urmează FLAC.

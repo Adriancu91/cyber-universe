@@ -446,6 +446,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-sunet")]
     test_sound();
 
+    #[cfg(feature = "test-player")]
+    test_player();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2291,6 +2294,47 @@ fn test_sound() {
     assert!(drivers::hda::HDA.lock().as_ref().is_some_and(|h| !h.running), "test sunet: fluxul nu se opreste singur");
     assert!(run(&["sunet"]) == 0, "test sunet: info dupa");
     serial_println!("test: sunet OK");
+}
+
+#[cfg(feature = "test-player")]
+fn test_player() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/player", args).expect("test: /bin/player");
+        proc::wait(id)
+    };
+    let m = |f: &str| alloc::format!("/disk/muzica/{}", f);
+    for f in ["a-stereo-48k-16.wav", "b-mono-44k-8.wav", "c-mono-22k-24.wav"] {
+        assert!(run(&["player", "info", &m(f)]) == 0, "test player: info {}", f);
+    }
+    assert!(run(&["player", "info", &m("z-stricat.wav")]) == 1, "test player: stricat.wav nu iese cu 1");
+    assert!(run(&["player", "info", &m("z-adpcm.wav")]) == 1, "test player: adpcm.wav nu iese cu 1");
+    assert!(run(&["player", "info", &m("lipsa.wav")]) == 1, "test player: lipsa.wav nu iese cu 1");
+    // The three tones, in order, with silence between them (the card keeps playing silence for a second when idle).
+    for f in ["a-stereo-48k-16.wav", "b-mono-44k-8.wav", "c-mono-22k-24.wav"] {
+        assert!(run(&["player", "canta", &m(f)]) == 0, "test player: canta {}", f);
+        sched::sleep_ms(400);
+    }
+    serial_println!("test: player din terminal OK");
+    sched::sleep_ms(1500); // the stream stops: what the window plays comes after a gap
+    let win = proc::spawn_path("/bin/player", &["player", &m("a-stereo-48k-16.wav")]).expect("test: /bin/player");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test player: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(600);
+    push_key(Key::Char(' ')); // pause
+    sched::sleep_ms(300);
+    push_key(Key::Char('-')); // volume 90%
+    sched::sleep_ms(300);
+    serial_println!("PLAYER: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('n')); // next file: plays b
+    sched::sleep_ms(800);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test player: fereastra nu iese cu 0");
+    serial_println!("test: player OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]

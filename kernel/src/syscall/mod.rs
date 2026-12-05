@@ -62,7 +62,8 @@ pub const SYS_SCREEN_CAPTURE: u64 = 48;
 /// P6-TUF-24: audio(op, a2, a3): the sound card. op 0 = text about it into (buf a2, len a3), returns its length;
 /// 1 = play (buf a2, len a3) of 16-bit stereo 48 kHz PCM, waits while the ring is full, returns the bytes taken;
 /// 2 = start the card (explicit command on real hardware), its text or the reason it was refused into (a2, a3),
-/// NUL-ended; 3 = volume a2 (0..100); 4 = wait until everything written was played; 5 = stop now.
+/// NUL-ended; 3 = volume a2 (0..100); 4 = wait until everything written was played; 5 = stop now;
+/// 6 = bytes written and not yet played.
 pub const SYS_AUDIO: u64 = 49;
 
 mod net;
@@ -648,6 +649,13 @@ fn audio(op: u64, a2: u64, a3: u64) -> i64 {
             Some(h) => {
                 h.stop();
                 0
+            }
+            None => E_NOT_FOUND,
+        },
+        6 => match HDA.lock().as_mut() {
+            Some(h) => {
+                h.update();
+                h.pending() as i64
             }
             None => E_NOT_FOUND,
         },
