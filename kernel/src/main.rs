@@ -604,6 +604,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-musafir")]
     test_guest();
 
+    #[cfg(feature = "test-descarca")]
+    test_download();
+
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
 
@@ -2931,6 +2934,42 @@ fn test_games() {
 /// (the secret key left out, the profile picture in), verifica (changes nothing), import (merged; the old file kept;
 /// the picture back), a file changed by hand and a foreign file refused. Then the window's buttons in "Fisiere":
 /// Exporta, Importa (first press checks, "Sigur?" takes it).
+/// P6-TUF-85: the download accelerator against tools/descarca-test-server.py (10.0.2.2:18471): pieces in parallel with
+/// the checksum, a server that cuts connections and asks for pauses, a cut on purpose and the resume, a server without
+/// Range, a wrong checksum. tools/after-descarca.sh checks the files on the disk and what the server counted.
+#[cfg(feature = "test-descarca")]
+fn test_download() {
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["descarca"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/descarca", &all).expect("test: /bin/descarca");
+        proc::wait(id)
+    };
+    let s = "http://10.0.2.2:18471";
+    let _ = fs::create("/disk/d", fs::Kind::Dir);
+    let size = |p: &str| fs::read_all(p).map(|d| d.len()).unwrap_or(0);
+    assert!(run(&[&alloc::format!("{}/muta", s), "/disk/d/unu.bin", "--sha256", &alloc::format!("{}/fisier.bin.sha256", s)]) == 0, "test descarca: bucati + suma");
+    assert!(size("/disk/d/unu.bin") == 3 << 20 && fs::kind("/disk/d/unu.bin.descarc").is_err(), "test descarca: unu.bin");
+    serial_println!("test: descarca: 4 bucati in paralel, suma verificata");
+    assert!(run(&[&alloc::format!("{}/taie.bin", s), "/disk/d/taie.bin", "--bucati", "8"]) == 0, "test descarca: conexiuni taiate");
+    assert!(size("/disk/d/taie.bin") == 3 << 20, "test descarca: taie.bin");
+    serial_println!("test: descarca: 8 bucati, conexiuni taiate si pauze 503 trecute");
+    assert!(run(&[&alloc::format!("{}/relua.bin", s), "/disk/d/relua.bin", "--test-oprire-dupa", "1200000"]) == 2, "test descarca: oprirea");
+    assert!(fs::kind("/disk/d/relua.bin").is_err() && fs::kind("/disk/d/relua.bin.descarc/stare.txt").is_ok(), "test descarca: dupa oprire");
+    assert!(run(&[&alloc::format!("{}/relua.bin", s), "/disk/d/relua.bin"]) == 0, "test descarca: reluarea");
+    assert!(size("/disk/d/relua.bin") == 3 << 20, "test descarca: relua.bin");
+    serial_println!("test: descarca: oprita la jumatate si reluata");
+    assert!(run(&[&alloc::format!("{}/fara-range.bin", s), "/disk/d/fara.bin"]) == 0, "test descarca: fara Range");
+    assert!(size("/disk/d/fara.bin") == 1 << 20, "test descarca: fara.bin");
+    let bad = "0000000000000000000000000000000000000000000000000000000000000000";
+    assert!(run(&[&alloc::format!("{}/fisier.bin", s), "/disk/d/rau.bin", "--sha256", bad]) == 1, "test descarca: suma gresita");
+    assert!(fs::kind("/disk/d/rau.bin").is_err(), "test descarca: fisierul cu suma gresita a ramas");
+    assert!(run(&[&alloc::format!("{}/muta", s), "/disk/d/unu.bin"]) == 1, "test descarca: destinatia exista");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: descarca OK");
+}
+
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
 /// not through the files and not straight through the drivers; memory (`/acasa`) works. tools/after-musafir.sh then checks
 /// that both disk images are byte for byte the ones QEMU started with.

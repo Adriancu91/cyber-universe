@@ -18,6 +18,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Compararea fisierelor si dosarelor](#diferente)
 - [Confidentialitate](#confidentialitate)
 - [Copii de rezerva](#copii)
+- [Descarcari rapide (descarca)](#descarca)
 - [Desktopul si bara](#desktop)
 - [Despre sistem](#despre)
 - [Discuri](#discuri)
@@ -255,6 +256,20 @@ Pe alt calculator: tools/copii-deschide.py <copie> <cheie> face din copie un .ta
 Fara cheie copiile nu se deschid: pastreaz-o si in seif.  
 
 ![Copii de rezerva](../boot/initrd/ajutor/capturi/copii.png)
+
+<a id="descarca"></a>
+## Descarcari rapide (descarca)
+
+Porneste: `terminal`  
+Cuvinte de cautare: descarca download fisier mare viteza reluare intrerupere bucati suma sha256 internet
+
+In terminal: descarca <adresa> [unde] - fisierul se imparte in 4-8 bucati luate deodata  
+de pe server, deci merge mai repede. Daca se intrerupe (retea, curent), dai aceeasi  
+comanda din nou si continua de unde a ramas; nu se ia nimic de doua ori.  
+La final se lipesc bucatile si se arata suma SHA-256. Cu --sha256 <suma sau adresa>  
+suma se si verifica: daca nu se potriveste, fisierul se sterge.  
+Serverele sunt respectate: cel mult 8 conexiuni, iar daca serverul cere pauza se asteapta.  
+Fara alta destinatie, fisierul ajunge in dosarul descarcari/ de pe stick.  
 
 <a id="desktop"></a>
 ## Desktopul si bara
