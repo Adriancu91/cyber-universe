@@ -3847,6 +3847,13 @@ fn test_services() {
     assert!(servicii::command(&["opreste", "nimic"]).contains("nu exista"), "test servicii: un nume necunoscut");
     servicii::command(&["porneste", "hub"]);
     assert!(servicii::enabled("hub") && read().matches("pornire_hub").count() == 1, "test servicii: porneste: {}", read());
+    assert!(fs::kind("/disk/config/settings.toml.nou").is_err(), "test servicii: a ramas settings.toml.nou");
+    // A stop between "remove the old file" and "rename the new one" leaves only `.nou`: it is put back, not lost.
+    let whole = read();
+    fs::rename(file, "/disk/config/settings.toml.nou").expect("test: redenumire");
+    let _ = servicii::enabled("hub"); // the first read of the settings, as at start-up
+    assert!(fs::kind(file) == Ok(fs::Kind::File) && read() == whole, "test servicii: setarile nu au fost puse la loc: {}", read());
+    assert!(fs::kind("/disk/config/settings.toml.nou").is_err(), "test servicii: .nou a ramas dupa punerea la loc");
     serial_println!("test: servicii din shell OK");
 
     let wait_for = |what: &str, ok: &dyn Fn() -> bool| {

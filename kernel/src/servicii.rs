@@ -31,7 +31,23 @@ pub const SERVICES: [Service; 7] = [
 const PATHS: [(&str, &str); 2] = [("/usb/config", "/usb/config/settings.toml"), ("/disk/config", "/disk/config/settings.toml")];
 
 fn read() -> Option<(&'static str, String)> {
-    PATHS.iter().find_map(|(_, p)| fs::read_all(p).ok().map(|t| (*p, String::from_utf8_lossy(&t).into_owned())))
+    PATHS.iter().find_map(|(_, p)| {
+        restore(p);
+        fs::read_all(p).ok().map(|t| (*p, String::from_utf8_lossy(&t).into_owned()))
+    })
+}
+
+/// Both writers (`set` here and `settings::save` in the apps) write `<path>.nou` whole, remove the old file, then
+/// rename. A stop between the last two steps leaves only `<path>.nou`, already whole: it is put back in its place
+/// instead of the settings looking gone (a `.nou` next to an existing file is an unfinished write and is ignored).
+fn restore(path: &str) {
+    if fs::kind(path).is_ok() {
+        return;
+    }
+    let new = format!("{}.nou", path);
+    if fs::kind(&new) == Ok(Kind::File) && fs::rename(&new, path).is_ok() {
+        crate::warn!("servicii: {} pus la loc din {} (scrierea de dinainte se oprise la redenumire)", path, new);
+    }
 }
 
 fn key(name: &str) -> String {
