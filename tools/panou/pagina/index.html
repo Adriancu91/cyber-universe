@@ -115,6 +115,13 @@
   .intrare.activa button { cursor:pointer; color:var(--text); border-color:rgba(34,211,238,.5); }
 
   @media (max-width:600px) { .grila { grid-template-columns:1fr; } .banda .titlu { font-size:21px; } main { padding:10px; } }
+  .filtre { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .filtre select, .filtre input { background:#050916; border:1px solid var(--linie); border-radius:8px; padding:6px 8px; color:var(--text); font-size:13.5px; }
+  .filtre input { flex:1; min-width:160px; }
+  .filtre a { color:var(--cyan); border:1px solid rgba(34,211,238,.5); border-radius:8px; padding:6px 12px; text-decoration:none; }
+  pre.jurnal { max-height:520px; }
+  pre.jurnal .WARN { color:var(--galben); }
+  pre.jurnal .ERR { color:var(--rosu); }
 </style>
 </head>
 <body>
@@ -137,7 +144,7 @@
   <div class="fila" id="f-kronos"></div>
   <div class="fila" id="f-os"></div>
   <div class="fila" id="f-aplicatii"></div>
-  <div class="fila" id="f-jurnale"></div>
+  <div class="fila" id="f-jurnale"><div id="jurnal-cauta"></div><div id="jurnal-stare"></div></div>
 </main>
 <footer id="subsol"></footer>
 <script>
@@ -487,10 +494,59 @@ function renderApps() {
   });
   f.replaceChildren(...out);
 }
+// P6-TUF-37: the whole history of the OS log (kept by the panel's server) and the button journal, with filters.
+const J = { sursa: "os", nivel: "toate", modul: "", cauta: "", timer: null, seq: 0 };
+function journalQuery() {
+  return "sursa=" + J.sursa + "&nivel=" + J.nivel + "&modul=" + encodeURIComponent(J.modul) + "&cauta=" + encodeURIComponent(J.cauta);
+}
+function buildJournalSearch() {
+  const c = card("Caută în jurnale"), f = el("div", "filtre");
+  const sel = (label, opts, key) => {
+    const s = el("select"); s.setAttribute("aria-label", label);
+    opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; s.append(o); });
+    s.onchange = () => { J[key] = s.value; if (key === "sursa") J.modul = ""; loadJournal(); };
+    return s;
+  };
+  const src = sel("sursa", [["os", "Jurnalul OS-ului"], ["comenzi", "Butoanele panoului"]], "sursa");
+  const lvl = sel("nivel", [["toate", "toate nivelurile"], ["avertismente", "avertismente și erori"], ["erori", "doar erori"]], "nivel");
+  const mod = sel("modul", [["", "toate modulele"]], "modul"); mod.id = "jurnal-modul";
+  const q = el("input"); q.type = "search"; q.placeholder = "caută cuvinte…"; q.setAttribute("aria-label", "caută");
+  q.oninput = () => { clearTimeout(J.timer); J.timer = setTimeout(() => { J.cauta = q.value.trim(); loadJournal(); }, 250); };
+  const dl = el("a", null, "Descarcă"); dl.id = "jurnal-descarca"; dl.href = "jurnal.txt?" + journalQuery();
+  f.append(src, lvl, mod, q, dl);
+  c.append(f, el("div", "mic", "se încarcă…"), el("pre", "jurnal"));
+  c.children[2].id = "jurnal-numar"; c.children[3].id = "jurnal-randuri";
+  document.getElementById("jurnal-cauta").replaceChildren(c);
+}
+async function loadJournal() {
+  const seq = ++J.seq;
+  document.getElementById("jurnal-descarca").href = "jurnal.txt?" + journalQuery();
+  try {
+    const r = await fetch("jurnal.json?" + journalQuery() + "&n=1000", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const v = await r.json();
+    if (seq !== J.seq) return;  // an older answer after a newer question
+    const mod = document.getElementById("jurnal-modul"), want = [""].concat(v.module || []);
+    if (mod.options.length !== want.length || want.some((m, i) => mod.options[i].value !== m)) {
+      mod.replaceChildren(...want.map(m => { const o = el("option", null, m || "toate modulele"); o.value = m; return o; }));
+      mod.value = want.includes(J.modul) ? J.modul : "";
+    }
+    const box = document.getElementById("jurnal-randuri"), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+    box.replaceChildren(...v.randuri.map(x => el("span", x.nivel, x.ora + "  " + x.rand + "\n")));
+    if (!v.randuri.length) box.textContent = "niciun rând cu aceste filtre";
+    if (stick) box.scrollTop = box.scrollHeight;
+    document.getElementById("jurnal-numar").textContent = v.total > v.randuri.length
+      ? v.total + " rânduri găsite · arăt ultimele " + v.randuri.length + " (Descarcă le dă pe toate)"
+      : v.total + " rânduri găsite";
+  } catch (e) {
+    if (seq === J.seq) document.getElementById("jurnal-numar").textContent = "jurnalul nu răspunde (" + e.message + ")";
+  }
+}
+
 function renderJurnale(st) {
-  const f = document.getElementById("f-jurnale"), S = st.surse || {};
+  const f = document.getElementById("jurnal-stare"), S = st.surse || {};
   const os = S.os, ag = S.agent, pu = S.puls, te = S.telefon;
-  const c1 = card("Jurnalul sistemului", os && os.date ? os : ag);
+  const c1 = card("Ultimele rânduri trimise", os && os.date ? os : ag);
   const ab = (ag && ag.date && ag.date.abateri) || [];
   if (ab.length) { c1.append(el("div", "eticheta", "Abateri noi:")); list(c1, ab, ""); }
   pre(c1, (os && os.date && os.date.jurnal) || (ag && ag.date && ag.date.jurnal), "niciun rând");
@@ -506,6 +562,8 @@ function renderJurnale(st) {
     det.append(el("summary", null, "arată textul"), el("pre", null, te.date.text)); c3.append(det); out.push(c3);
   }
   f.replaceChildren(grid(...out));
+  f.style.marginTop = "12px";
+  if (location.hash === "#jurnale") loadJournal();
 }
 
 function render(st) {
@@ -553,6 +611,8 @@ if (window.EventSource) {
   const es = new EventSource("evenimente");
   es.onmessage = ev => { try { render(JSON.parse(ev.data)); } catch (e) {} };
 }
+buildJournalSearch();
+window.addEventListener("hashchange", () => { if (location.hash === "#jurnale") loadJournal(); });
 showTab();
 loadCatalog();
 tick();
