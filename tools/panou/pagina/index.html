@@ -164,7 +164,7 @@
   <a href="#os" data-fila="os">OS</a>
   <a href="#aplicatii" data-fila="aplicatii">Aplicații și unelte</a>
   <a href="#jurnale" data-fila="jurnale">Jurnale</a>
-  <a href="#sinc" data-fila="sinc">Sincronizare</a>
+  <a href="#sinc" data-fila="sinc">Sincronizare și copii</a>
 </nav>
 <main>
   <div class="fila" id="f-acum"></div>
@@ -686,12 +686,27 @@ function syncRow(parent, item, chosen, buttons) {
   }
   bs.append(note); r.append(bs); parent.append(r);
 }
+// P6-TUF-41: the backups the OS sent to TUF (checked here), and the weekly probe.
+function copiesCard(st) {
+  const v = st.copii, c = card("Copii de rezervă pe TUF");
+  if (!v) { c.append(el("div", "gol", "Copiile sunt oprite pe acest panou: lipsește cheia copii.cheie (aceiași octeți ca /usb/hub/copii.cheie).")); return c; }
+  line(c, "Dosarul pe TUF", v.dosar + " · criptate, verificate la primire, fără seif");
+  const p = v.proba;
+  if (p) {
+    const d = el("div", p.bun ? "mic" : "eroare", "Proba săptămânală " + since(p.ora_s, st.acum) + " pe " + p.copie + ": " + (p.bun ? "BUNĂ · " : "A PICAT · ") + p.text);
+    c.append(d);
+  } else c.append(el("div", "mic", "Proba săptămânală: încă nu (o face singur, o dată pe săptămână)."));
+  if (!v.copii.length) { c.append(el("div", "gol", "nicio copie primită încă")); return c; }
+  v.copii.forEach(x => line(c, x.nume, (x.ora_s ? "primită " + since(x.ora_s, st.acum) + " · " : "") +
+    (x.fisiere != null ? x.fisiere + " fișiere · " : "") + (x.octeti != null ? Math.round(x.octeti / 1024) + " KiB" : "")));
+  return c;
+}
 function renderSinc(st) {
   const f = document.getElementById("f-sinc"), v = st.sinc;
   const c1 = card("Sincronizare OS ↔ TUF");
   if (!v) {
     c1.append(el("div", "gol", "Sincronizarea e oprită pe acest panou: lipsește cheia sinc.cheie (os-qemu.sh pregateste o face)."));
-    f.replaceChildren(grid(c1)); return;
+    f.replaceChildren(grid(c1, copiesCard(st))); return;
   }
   line(c1, "Dosarul pe TUF", v.dosar); line(c1, "Pe OS", "/usb/sincron (comanda `sinc acum` sau `sinc <minute>`)");
   const u = v.ultima_runda;
@@ -714,7 +729,7 @@ function renderSinc(st) {
     ["sterge", "Șterge și pe TUF", "Fișierul se șterge și de pe TUF (ajunge în coș):"], ["pune", "Pune la loc pe OS", ""]]); });
   v.sters_pe_tuf.forEach(x => { c3.append(el("div", "eticheta", "șters pe TUF:")); syncRow(c3, x, ch[x.cale], [
     ["sterge", "Șterge și pe OS", "Fișierul se șterge și de pe OS (ajunge în coșul stickului):"], ["pune", "Pune la loc pe TUF", ""]]); });
-  const out = [c1, c2, c3];
+  const out = [c1, c2, c3, copiesCard(st)];
   if (v.sarite && v.sarite.length) {
     const c4 = card("Sărite în ultima rundă");
     list(c4, v.sarite.map(x => x.cale + " — " + x.motiv), ""); out.push(c4);

@@ -28,6 +28,7 @@ import argparse, collections, hmac, json, os, re, subprocess, sys, threading, ti
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import sinc  # P6-TUF-35: the file sync, TUF's half
+import copii  # P6-TUF-41: the backups, TUF's half
 
 HUB = "Adriancu91/Cyber-hub"
 # The Kronos executor's queue (read only, as the command centre allowed on 5 Dec 09:00): its newest task lines.
@@ -79,7 +80,8 @@ TEST_COMMAND_KEY = b"cheie-de-test-comenzi-panou-cyber-universe-987654321"
 # P6-TUF-43: the pictures of `arata <aplicatie>` (POST /os/captura), the newest one per app.
 MAX_PICTURE = 4 * 1024 * 1024
 DEFAULT_PICTURES = os.path.expanduser("~/.local/share/cyber-panou/capturi")
-TEST_APPS_PORT = 18462  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
+TEST_APPS_PORT = 18462
+TEST_COPIES_PORT = 18463  # P6-TUF-41: the QEMU scenario `copii-tuf` (the guest: 10.0.2.2:18463)  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
 APP_NAME = re.compile(r"^[a-z0-9-]{1,32}$")
 
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -317,6 +319,14 @@ class Notices:
             if new and self.path:
                 self._save()
         return new
+
+    def announce(self, kind, text):
+        """P6-TUF-41: an event that is not a change of a key (a failed backup probe, a refused copy)."""
+        with self.lock:
+            self.items.append({"id": self.next_id, "ora_s": self.clock(), "fel": kind, "text": redact(text)[:300]})
+            self.next_id += 1
+            if self.path:
+                self._save()
 
     def _save(self):
         try:
@@ -1082,6 +1092,7 @@ class Panel:
         self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
         self.notices = Notices()  # P6-TUF-38: main() gives it its file
         self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
+        self.copies = None  # P6-TUF-41: a copii.Copies when the copies' key is there
 
     def wake(self):
         with self.changed:
@@ -1217,6 +1228,7 @@ class Panel:
         out["sinc"] = redact_all(self.sync.snapshot()) if self.sync else None
         out["notificari"] = self.notices.snapshot()
         out["capturi"] = self.pictures.snapshot() if self.pictures else None
+        out["copii"] = self.copies.snapshot() if self.copies else None
         return redact_all(out)
 
 
@@ -1268,6 +1280,19 @@ def make_handler(panel, page, receiver=None, os_only=False):
                                                  self.headers.get("X-Cyber-Semnatura"))
                 if os.environ.get("CYBER_PANOU_TEST"):
                     print(f"panou --test-aplicatii: /os/captura: {code} {text}", flush=True)
+                return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
+            if os_only and path in ("/os/copii/bucata", "/os/copii/gata") and panel.copies is not None:
+                body = self._body(copii.UPLOAD_PIECE if path.endswith("bucata") else MAX_ASK)
+                if body is None:
+                    return
+                h = self.headers
+                if path.endswith("bucata"):
+                    code, text = panel.copies.piece(h.get("X-Cyber-Copie"), h.get("X-Cyber-Pozitie"), h.get("X-Cyber-Total"),
+                                                    body, h.get("X-Cyber-Semnatura"))
+                else:
+                    code, text = panel.copies.done(body, h.get("X-Cyber-Semnatura"))
+                    if os.environ.get("CYBER_PANOU_TEST"):
+                        print(f"panou --test-copii: /os/copii/gata: {code} {text}", flush=True)
                 return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
             if os_only and path.startswith("/os/sinc/") and panel.sync is not None:
                 body = self._body(sinc.MAX_LIST if path == "/os/sinc/lista" else sinc.MAX_REQUEST)
@@ -1489,6 +1514,9 @@ def main(argv=None):
     ap.add_argument("--test-sinc", metavar="DOSAR", help="testul QEMU `sinc`: doar sincronizarea, cheia de test, 127.0.0.1:18461")
     ap.add_argument("--capturi", default=DEFAULT_PICTURES, help="P6-TUF-43: dosarul capturilor aplicatiilor")
     ap.add_argument("--test-aplicatii", metavar="DOSAR", help="testul QEMU `aplicatii`: arata + captura, 127.0.0.1:18462")
+    ap.add_argument("--copii-cheie", default=copii.DEFAULT_KEY, help="P6-TUF-41: cheia copiilor (aceiasi octeti ca /usb/hub/copii.cheie)")
+    ap.add_argument("--copii-dosar", default=copii.DEFAULT_DIR, help="P6-TUF-41: unde pastreaza TUF copiile")
+    ap.add_argument("--test-copii", metavar="DOSAR", help="testul QEMU `copii-tuf`: primirea copiilor, cheia de test, 127.0.0.1:18463")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -1499,6 +1527,14 @@ def main(argv=None):
         panel.sync = sinc.Sync(sinc.TEST_KEY, a.test_sinc, a.test_sinc.rstrip("/") + "-stare", max_file=TEST_SYNC_MAX_FILE)
         srv = ThreadingHTTPServer(("127.0.0.1", TEST_SYNC_PORT), make_handler(panel, b"", None, os_only=True))
         print(f"panou --test-sinc: sincronizarea pe 127.0.0.1:{TEST_SYNC_PORT}, dosarul {a.test_sinc}", flush=True)
+        srv.serve_forever()
+        return 0
+    if a.test_copii:
+        os.environ["CYBER_PANOU_TEST"] = "1"
+        panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
+        panel.copies = copii.Copies(copii.TEST_KEY, a.test_copii, keep=2)
+        srv = ThreadingHTTPServer(("127.0.0.1", TEST_COPIES_PORT), make_handler(panel, b"", None, os_only=True))
+        print(f"panou --test-copii: astept copiile pe 127.0.0.1:{TEST_COPIES_PORT}, in {a.test_copii}", flush=True)
         srv.serve_forever()
         return 0
     if a.test_aplicatii:
@@ -1541,6 +1577,8 @@ def main(argv=None):
         while True:
             time.sleep(POLL_S)
             panel.poll()
+            if panel.copies:
+                panel.copies.probe()  # P6-TUF-41: once a week, the newest copy checked again
     threading.Thread(target=loop, daemon=True).start()
     receiver = None
     if a.adresa_os:
@@ -1568,6 +1606,15 @@ def main(argv=None):
             print("panou: butoanele sunt pornite (cheia de comenzi gasita)", flush=True)
         except (OSError, ValueError) as e:
             print(f"panou: butoanele raman oprite ({a.cheie_comenzi}: {e})", flush=True)
+        # P6-TUF-41: the backups, only with their own key (the same bytes as the stick's hub/copii.cheie).
+        try:
+            with open(a.copii_cheie, "rb") as f:
+                panel.copies = copii.Copies(f.read(), a.copii_dosar)
+            panel.copies.on_change = panel.wake
+            panel.copies.announce = panel.notices.announce
+            print("panou: copiile de rezerva sunt pornite (cheia copii.cheie gasita)", flush=True)
+        except (OSError, ValueError) as e:
+            print(f"panou: copiile de rezerva raman oprite ({a.copii_cheie}: {e})", flush=True)
         # P6-TUF-35: the sync, only with its own key (made by tools/panou/os-qemu.sh pregateste).
         try:
             with open(a.sinc_cheie, "rb") as f:

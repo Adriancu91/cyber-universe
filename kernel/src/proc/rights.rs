@@ -41,6 +41,7 @@ pub const SECRET_DIRS: &[&str] = &["/usb", "/disk", "/etc"];
 /// P6-223: and the journal of the agent's signed board commands (`shell::agentplaca`), so no program can reset it.
 /// P6-TUF-03 (OS check of the merge): the panel's command key and its journal of numbers, for the same reasons.
 /// P6-358 (OS check of P6-TUF-35): the sync key (it opens every file sent between the stick and TUF).
+/// P6-360 (OS check of P6-TUF-41): the copies' key (it opens every backup, the vault inside them too).
 pub const KERNEL_ONLY_NAMES: &[&str] = &[
     "live.cheie",
     "permite-live-placa",
@@ -49,6 +50,7 @@ pub const KERNEL_ONLY_NAMES: &[&str] = &[
     "panou-comenzi.cheie",
     "panou-jurnal.txt",
     "sinc.cheie",
+    "copii.cheie",
 ];
 pub const HUB_DIRS: &[&str] = &["/usb/hub", "/disk/hub", "/etc/hub"];
 

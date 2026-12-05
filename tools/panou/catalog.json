@@ -14,6 +14,7 @@
   {"cmd": "lsusb", "categorie": "Sistem", "nivel": "verde", "ce": "Dispozitivele USB conectate."},
   {"cmd": "cpu", "categorie": "Sistem", "nivel": "verde", "ce": "Nucleele procesorului (cu `porneste` le pornește pe celelalte)."},
   {"cmd": "caderi", "categorie": "Sistem", "nivel": "verde", "ce": "Programele care au căzut de la pornire și rapoartele lor."},
+  {"cmd": "copii", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Copiile de rezervă criptate: listă, copie acum, verificare, punere la loc (coș)."},
   {"cmd": "servicii", "categorie": "Sistem", "nivel": "galben", "ce": "Ce pornește cu OS-ul (desktop, actualizări, consolă, hub, seif); oprire / pornire."},
   {"cmd": "log", "categorie": "Sistem", "nivel": "verde", "ce": "Ultimele rânduri din jurnal, avertismentele, sumarul pe module."},
   {"cmd": "timp", "categorie": "Sistem", "nivel": "verde", "ce": "Cât a durat o comandă și cum s-a schimbat memoria."},
@@ -76,10 +77,11 @@
   {"cmd": "live", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Canalul viu: comenzi semnate de centru (poate porni teste cu cheile)."},
   {"cmd": "agent-placa", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Test pe placă semnat de centru, prin agent."}
  ],
- "arata": ["files", "monitor", "settings", "terminal", "memorie", "fire", "modules", "network", "editor", "web", "ajutor", "despre", "jurnale", "ceas", "calculator", "notite", "imagini", "harta", "discuri", "arhive", "lansator", "demo"],
+ "arata": ["files", "monitor", "settings", "terminal", "memorie", "fire", "modules", "network", "editor", "web", "ajutor", "despre", "jurnale", "ceas", "calculator", "notite", "imagini", "harta", "discuri", "arhive", "lansator", "demo", "copii"],
  "categorii_aplicatii": ["Fișiere", "Sistem", "Rețea", "Birou", "Dezvoltare", "Kronos"],
  "aplicatii": [
   {"nume": "files", "categorie": "Fișiere", "stare": "gata", "ce": "Fișierele, în fereastră."},
+  {"nume": "copii", "categorie": "Fișiere", "stare": "gata", "ce": "Copiile de rezervă criptate (stick și TUF), verificate, puse la loc cu coș (coada #39)."},
   {"nume": "Coș de gunoi", "categorie": "Fișiere", "stare": "in lucru", "ce": "În Files: ștergerea mută în coș, Repune, golirea separată (coada #2, gata pe wip/tuf-cos, de unit)."},
   {"nume": "Files mai comod", "categorie": "Fișiere", "stare": "planuit", "ce": "Bară de adresă, previzualizare, sortare, tab-uri (coada #8)."},
   {"nume": "Hartă a spațiului pe disc", "categorie": "Fișiere", "stare": "planuit", "ce": "Ce ocupă stick-ul (coada #12)."},

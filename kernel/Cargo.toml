@@ -95,6 +95,8 @@ test-magazin = ["qemu-test"]
 test-drepturi = ["qemu-test"]
 # P6-TUF-40: the start-up manager (`servicii`, Setari > Pornire).
 test-servicii = ["qemu-test"]
+test-copii = ["qemu-test"] # P6-TUF-41: backups on the FAT32 test disk
+test-copii-tuf = ["test-copii"] # P6-TUF-41 step 3: the copies sent to the panel on TUF
 # P6-TUF-42 (coada #40): stress for the new tools (odd names, a big file, a big settings file, a full disk).
 test-stres = ["qemu-test"]
 test-seif = ["qemu-test"]

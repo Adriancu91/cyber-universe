@@ -17,12 +17,13 @@ pub struct Service {
 }
 
 /// The same names as `cyber_user::settings::SERVICES` (the Settings app).
-pub const SERVICES: [Service; 7] = [
+pub const SERVICES: [Service; 8] = [
     Service { name: "desktop", label: "desktopul grafic (oprit = consola text)", changeable: true },
     Service { name: "actualizari", label: "verificarea actualizarilor, in fundal", changeable: true },
     Service { name: "consola", label: "consola de la distanta (cand exista remote.porneste)", changeable: true },
     Service { name: "hub", label: "comenzile din hub (cand exista hub/la-pornire)", changeable: true },
     Service { name: "seif", label: "fereastra seifului la pornire", changeable: true },
+    Service { name: "copii", label: "copiile de rezerva programate (cand exista cheia copiilor)", changeable: true },
     Service { name: "teste-automate", label: "lista automata de teste (auto/teste.txt)", changeable: false },
     Service { name: "revenire", label: "revenirea la versiunea veche daca cea noua nu porneste", changeable: false },
 ];

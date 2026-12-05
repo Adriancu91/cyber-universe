@@ -14,7 +14,7 @@ use alloc::{format, string::String};
 /// The apps `arata` may start (the same list as `arata` in tools/panou/catalog.json).
 pub const APPS: &[&str] = &[
     "files", "monitor", "settings", "terminal", "memorie", "fire", "modules", "network", "editor", "web", "ajutor",
-    "despre", "jurnale", "ceas", "calculator", "notite", "imagini", "harta", "discuri", "arhive", "lansator", "demo",
+    "despre", "jurnale", "ceas", "calculator", "notite", "imagini", "harta", "discuri", "arhive", "lansator", "demo", "copii",
 ];
 /// How long the app has to open its window, and how long it may draw before the picture.
 const OPEN_MS: u64 = 10_000;
