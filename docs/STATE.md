@@ -3,6 +3,11 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-05 18:10 – ~18:50 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 18:12 (hub `d3e1c62`). `env-check --install` OK. Nicio PREDARE nouă Cyber-GPU (ultima `33eb19b`), nicio comandă nouă `stare: nou`.
+  - **CI 603** (`47536387543`, unirile TUF 5–10) a picat la partea 13/40, scenariul **`log`**: textul așteptat cu lista din `/` și `/bin` era cel de dinainte de unirile TUF (acum apar `ajutor/`, `ajutor`, `copii`, iar rândul din jurnal e tăiat la lungimea maximă, deci „jurnale kronos” nu mai încap). Reparat în `tests/scenarios.txt` (așteptarea se oprește la `despre`). Nicio greșeală în cod.
+  - **`wip/P6-351-p6` (paznicul, P6-351 pasul 6) unit în `main`.** Teste locale TREC: `log boot paznic-proba tco tco-viu ghpush (125) update auto`. Push fără `[skip ci]` → **CI 604** (o înlocuiește pe 603) → Release la verde (nimic nou pentru placă; paznicul se armează doar cu cheia `permite-paznic`).
+  - Coada C-158: punctele 7–10 sunt deja făcute (P6-146, P6-140, P6-144, P6-148). P6-12 pasul 2 (fereastra MMIO fără cache) cere întâi jurnalul `log mmio` de pe calculatorul real → nu se poate face în cloud.
+  - **Pentru sesiunea următoare:** (1) CI 604 verde → Release-ul apare singur; anunță în hub (nimic nou pentru placă). Dacă e roșu: repară întâi (de văzut cu `gh api …/jobs` care parte). (2) P6-351: rămâne proba pe workstation cu Adrian (cheia `permite-paznic`, apoi `paznic proba`). (3) PREDĂRI noi Cyber-GPU / comenzi noi.
 - 2026-12-05 17:40 – ~18:05 RO — sesiune programată, fără Adrian (C-158). Semnul `in-lucru`: `liber` → `ocupat` 17:42 (hub `13f2d9d`). `env-check --install` OK. Copia locală era pe HEAD detașat, veche (commit-urile ei sunt deja pe `wip/P6-331…335`) → `main` aliniat la `origin/main`.
   - **PREDAREA Cyber-GPU `33eb19b`** (C-180 pasul 1b, `--proba-d3q` închisă fără placă) citită: **nimic de făcut în OS**, nimic nou pentru placă. Nicio comandă nouă `stare: nou`.
   - **CI 603** (`47536387543`, `11145b4`) stă încă în coada GitHub (la 18:00 tot `queued`). NU am împins nimic în `main` (doar acest STATE cu `[skip ci]`).
