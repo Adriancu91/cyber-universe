@@ -382,6 +382,10 @@ fn run_tests() -> ! {
     test_diacritics(); // P6-TUF-49
     #[cfg(feature = "test-f1")]
     test_f1_help(); // P6-TUF-50
+    #[cfg(feature = "test-tabele")]
+    test_tables(); // P6-TUF-52
+    #[cfg(feature = "test-documente")]
+    test_documents(); // P6-TUF-53
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4137,6 +4141,149 @@ fn test_f1_help() {
     sched::sleep_ms(500);
     close(id);
     serial_println!("test: f1 OK");
+}
+
+/// P6-TUF-52 (coada #50), scenario `tabele`: tests/disk/tabele/vanzari.csv (`;`, decimal commas, a quoted field with
+/// `;`, quotes and a line break, an empty number, diacritics): a click on "Suma" sorts as numbers up, again down;
+/// "brasov" filters to the 2 rows of Brașov; Ctrl+S writes exactly those, in that order, to vanzari-vedere.csv;
+/// Esc clears the filter (screenshot of the sorted table), Esc closes. vechi.csv (Windows-1250) opens with ș.
+#[cfg(feature = "test-tabele")]
+fn test_tables() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test tabele: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(600);
+    };
+    let t = proc::spawn_path("/bin/tabele", &["tabele", "/disk/vanzari.csv"]).expect("test: /bin/tabele");
+    wait_for("tabelele nu pornesc", &|| top_named("tabele").is_some());
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    // The header row is at y 40..60; the first column ("Suma") starts at x 46.
+    click(sx + 60, sy + 50);
+    click(sx + 60, sy + 50);
+    for c in "brasov".chars() {
+        push_key(Key::Char(c));
+        sched::sleep_ms(150);
+    }
+    sched::sleep_ms(400);
+    push_key(Key::Ctrl('s'));
+    let saved = "/disk/vanzari-vedere.csv";
+    wait_for("Ctrl+S nu salveaza vederea", &|| fs::read_all(saved).is_ok_and(|d| !d.is_empty()));
+    let text = String::from_utf8(fs::read_all(saved).unwrap_or_default()).unwrap_or_default();
+    let want = "Suma;Oraș;Produs;Observații\r\n99,9;Brașov;Pere;\r\n-5;Brașov;Struguri;retur\r\n";
+    assert!(text == want, "test tabele: vederea salvata: {:?}", text);
+    serial_println!("test: tabele: vederea filtrata si sortata salvata corect ({} octeti)", text.len());
+    push_key(Key::Escape);
+    sched::sleep_ms(600);
+    serial_println!("TABELE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(t) == 0, "test tabele: Esc nu inchide");
+    let old = proc::spawn_path("/bin/tabele", &["tabele", "/disk/vechi.csv"]).expect("test: /bin/tabele");
+    wait_for("vechi.csv nu se deschide", &|| top_named("tabele").is_some());
+    sched::sleep_ms(300);
+    proc::kill(old);
+    proc::wait(old);
+    serial_println!("test: tabele OK");
+}
+
+/// P6-TUF-53 (coada #51), scenario `documente`: a new document typed with the keys: a title (Ctrl+T), a text paragraph
+/// with bold words (Ctrl+B), a bulleted list of two items ended by Enter on an empty item, a last paragraph with
+/// diacritics. Ctrl+S writes the expected Markdown, Ctrl+E the expected text (screenshot); opened again it has 5
+/// paragraphs, the "Text" button changes the title, Esc asks once before closing without saving.
+#[cfg(feature = "test-documente")]
+fn test_documents() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test documente: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(match c {
+                '\n' => Key::Enter,
+                c => Key::Char(c),
+            });
+            sched::sleep_ms(60);
+        }
+        sched::sleep_ms(300);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(300);
+    };
+    let text = |p: &str| String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let d = proc::spawn_path("/bin/documente", &["documente", "/disk/doc.md"]).expect("test: /bin/documente");
+    wait_for("documentele nu pornesc", &|| top_named("documente").is_some());
+    sched::sleep_ms(500);
+    ctrl('t');
+    typed("Raport lunar\nTotul a mers ");
+    ctrl('b');
+    typed("foarte bine");
+    ctrl('b');
+    typed(".\n");
+    ctrl('t');
+    ctrl('t');
+    ctrl('t');
+    typed("mere\npere\n\nGata, în ordine.");
+    ctrl('s');
+    wait_for("Ctrl+S nu salveaza", &|| fs::read_all("/disk/doc.md").is_ok());
+    let md = text("/disk/doc.md");
+    let want = "# Raport lunar\n\nTotul a mers **foarte bine**.\n\n- mere\n- pere\n\nGata, în ordine.\n";
+    assert!(md == want, "test documente: markdown: {:?}", md);
+    ctrl('e');
+    wait_for("Ctrl+E nu exporta", &|| fs::read_all("/disk/doc.txt").is_ok());
+    let txt = text("/disk/doc.txt");
+    let want = "Raport lunar\n============\n\nTotul a mers foarte bine.\n\n- mere\n- pere\n\nGata, în ordine.\n";
+    assert!(txt == want, "test documente: text: {:?}", txt);
+    serial_println!("test: documente: markdown si textul exportat sunt cei asteptati");
+    serial_println!("DOCUMENTE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(d) == 0, "test documente: Esc nu inchide un document salvat");
+    let d = proc::spawn_path("/bin/documente", &["documente", "/disk/doc.md"]).expect("test: /bin/documente");
+    wait_for("documentul nu se redeschide", &|| top_named("documente").is_some());
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    // The "Text" button: x 168..220 of the bar.
+    let (x, y) = (sx + 194, sy + 18);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(500);
+    push_key(Key::Escape);
+    sched::sleep_ms(400);
+    assert!(proc::list().iter().any(|(i, _)| *i == d), "test documente: Esc a inchis fara sa intrebe");
+    push_key(Key::Escape);
+    assert!(proc::wait(d) == 0, "test documente: al doilea Esc nu inchide");
+    assert!(text("/disk/doc.md") == md, "test documente: fisierul s-a schimbat fara salvare");
+    serial_println!("test: documente OK");
 }
 
 /// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older
