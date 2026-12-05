@@ -22,7 +22,8 @@ Planul: `docs/plans/P6-TUF-01.md`. Comenzile C-179 („panou”) și C-181 (vari
 - Proba în QEMU: `CYBER_NET=1 tools/test.sh panou` (serverul în modul `--test-os`, pornit de `tools/before-panou.sh`).
 
 ## Siguranță
-- Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`); refuză `0.0.0.0`. Rețeaua de acasă
+- Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
+  însuși; `--fara-local` o oprește); refuză `0.0.0.0`. Rețeaua de acasă
   și internetul nu-l văd.
 - Token-ul GitHub e cel pe care `gh` îl ține deja pe TUF (`gh auth token`), doar în memorie; nu e scris în niciun fișier.
 - Pagina pune datele numai ca text (`textContent`), deci un text venit din OS nu poate deveni cod în pagină; antete
@@ -30,9 +31,11 @@ Planul: `docs/plans/P6-TUF-01.md`. Comenzile C-179 („panou”) și C-181 (vari
 
 ## Pornire pe TUF
 ```
-python3 tools/panou/panou.py            # ascultă pe adresa Tailscale, portul 8765
+python3 tools/panou/panou.py            # ascultă pe adresa Tailscale și pe 127.0.0.1, portul 8765
 python3 tools/panou/panou.py --o-data   # o singură citire, tipărește starea (verificare)
 ```
+Pe TUF însuși: **`http://127.0.0.1:8765/`** (nu `tuf:8765`: pe laptop numele `tuf` duce la 127.0.1.1, unde nu ascultă
+nimic, iar un Firefox cu VPN / DNS propriu nu întreabă Tailscale).
 Pe telefon (aplicația Tailscale pornită, același cont): `http://<adresa Tailscale a TUF>:8765/` (adresa o primește Adrian
 în chat, nu stă în repo), sau `http://tuf:8765/` dacă MagicDNS e pornit în Tailscale.
 Pornire singură la fiecare pornire a laptopului: `cyber-panou.service` (serviciu de utilizator) — **se instalează doar

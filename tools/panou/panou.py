@@ -445,6 +445,8 @@ def main(argv=None):
     ap.add_argument("--adresa-os", help="pasul 3: adresa pe care primeste starile OS-ului (reteaua de acasa; QEMU: 127.0.0.1)")
     ap.add_argument("--port-os", type=int, default=8766)
     ap.add_argument("--cheie", default=DEFAULT_KEY, help="cheia panoului (aceiasi octeti ca /usb/hub/panou.cheie)")
+    ap.add_argument("--fara-local", action="store_true",
+                    help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
     a = ap.parse_args(argv)
 
@@ -496,6 +498,12 @@ def main(argv=None):
         threading.Thread(target=os_srv.serve_forever, daemon=True).start()
         print(f"panou: primesc starile OS-ului pe portul {a.port_os}", flush=True)
     srv = ThreadingHTTPServer((addr, a.port), make_handler(panel, page))
+    # The laptop itself: its own name ("tuf") resolves to 127.0.1.1 and a browser with its own VPN / DNS does not ask
+    # Tailscale, so the page is also on the loopback address (only programs on TUF reach it).
+    if not a.fara_local and addr != "127.0.0.1":
+        local = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(panel, page))
+        threading.Thread(target=local.serve_forever, daemon=True).start()
+        print(f"panou: si pe http://127.0.0.1:{a.port}/ (doar de pe TUF)", flush=True)
     print(f"panou: ascult pe portul {srv.server_address[1]} (interfata Tailscale)", flush=True)
     try:
         srv.serve_forever()
