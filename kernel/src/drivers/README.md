@@ -732,3 +732,27 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     fișierele de pe disc), `gpu-scrie` (build-ul stick-ului de test în QEMU: fără `DA` nimic, cu `DA` → „nicio placa NVIDIA”),
     `tools/after-gpu.sh` (gardul din sursă), `tools/release-files.sh` (nucleul normal nu conține adaptoarele). **Nimic nu a rulat pe placa
     reală**; pe RTX 3070 Ti doar în fereastra cu Adrian de față.
+- **`hda.rs` — placa de sunet Intel High Definition Audio (P6-TUF-24, pasul 1, coada #22 a Laboratorului TUF).**
+  - Ce face:
+    - resetează controlerul și vorbește cu codecul prin cozile CORB / RIRB, fără întreruperi;
+    - citește graful codecului și îl scrie în jurnal (`sunet:   nod ...`);
+    - alege fiecare pin de ieșire (difuzor, căști, ieșire de linie) care ajunge la un DAC, îl pornește și îi deschide amplificatoarele la 0 dB;
+    - cântă un flux: PCM 16 biți stereo, 48 kHz, dintr-un inel de 128 KiB în memorie DMA păzită (`frame::pin`, „hda”);
+    - un fir de sistem urmărește poziția plăcii (LPIB) la 10 ms și șterge ce s-a cântat, ca un inel lăsat gol să cânte liniște, nu sunet vechi;
+    - după o secundă fără nimic de cântat, fluxul se oprește singur.
+  - Pornirea, cu condițiile centrului (5 dec, 11:00):
+    - la boot doar sub hipervizor (QEMU, bitul CPUID `hypervisor`);
+    - pe hardware real e oprită până la `sunet porneste`;
+    - refuzată cât stickul are un test de placă (`revenire::swap_refused`: `laborator-ocupat.txt` ≠ LIBER sau `auto/teste.txt`);
+    - nimic în placa video.
+  - Programele o folosesc prin apelul `SYS_AUDIO` (49): text, cântă, pornește, volum, așteaptă golirea, oprește. Linia de comandă e `/bin/sunet`.
+  - Surse: specificația publică Intel HD Audio rev. 1.0a. Codul altor drivere nu a fost citit.
+  - Test: scenariul `sunet`, cu `-device intel-hda -device hda-output` și `-audiodev wav`. Python (`tools/after-sunet.sh`) verifică fișierul WAV scris de QEMU: 440 Hz ±0,5, 1,00 s ±2%, vârful și RMS ±5%, fără goluri.
+  - Pe placa TUF reală: neîncercat. Prima dată cu Adrian de față („se aude?”).
+
+- **Sănătatea discurilor (P6-TUF-29, coada #27 a Laboratorului TUF), doar citire.**
+  - `nvme.rs`: Get Log Page 02h (SMART / Health Information, NVMe Base 1.4 §5.14.1.2): temperatura, uzura, rezerva,
+    orele, pornirile, erorile; verdictul din avertizările discului.
+  - `ahci.rs`: SMART RETURN STATUS, READ DATA, READ THRESHOLDS (ATA8-ACS §7.52), numai dacă discul are SMART pornit;
+    OS-ul nu îl pornește niciodată singur.
+  - Se citesc doar la cerere (`SYS_DISKS` op 1, programul `discuri`). Test: scenariul `discuri`.

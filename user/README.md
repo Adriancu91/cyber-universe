@@ -36,6 +36,78 @@
   (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
 - P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
   (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- P6-TUF-22: `ceas` — ceas mare, calendar cu sărbătorile legale (Paștele ortodox calculat) și alarme (`config/alarme.txt`)
+  care sună cât fereastra e deschisă; `n` = ora din rețea doar citită (SNTP). `ceas acum|calendar|paste|alarme|alarma|sterge|retea`.
+  Test: scenariul `ceas`.
+- P6-TUF-23 (v1): `pdf <fisier>` — cititor PDF doar pentru citire: textul paginilor la locul lui (fonturile standard
+  înlocuite cu literele noastre), n/p = pagina, +/-/0 = mărire, g = mergi la pagină. `pdf info|text <fisier> [pagina] [--in f.txt]`.
+  Citește tabele xref clasice și comprimate, fluxuri de obiecte, Flate/ASCIIHex/ASCII85/RunLength, fonturi Type0 cu ToUnicode;
+  repară tabela stricată prin căutare; refuză fișierele cu parolă. Inspirație: specificația publică PDF 1.7 (ISO 32000-1),
+  fără cod străin. Test: scenariul `pdf` (+ `tools/after-pdf.sh` compară cuvintele cu `pdftotext`).
+- P6-TUF-24 (pasul 1): `sunet` — placa de sunet: `sunet` (ce placă, ce ieșiri), `sunet porneste` (pe hardware real e oprită
+  până la această comandă), `sunet ton <Hz> <ms> [amplitudine%]`, `sunet volum <0..100>`, `sunet opreste`. Test: scenariul `sunet`.
+- P6-TUF-24 (pașii 2–3): `player <fisier>` — player de sunet: WAV PCM 8/16/24/32 biți și virgulă mobilă, FLAC (decodor de la
+  zero din RFC 9639: predictori fix și LPC, stereo decorelat, biți pierduți, CRC verificat), Ogg Vorbis (decodor de la zero din
+  specificația Xiph: cărți de coduri, podea 1, resturi 0–2, cuplare, IMDCT prin FFT; podeaua 0 veche refuzată), mono sau stereo, orice
+  frecvență (convertită la 48 kHz). Spațiu = cântă / pauză, ← → = 5 s, +/- = volum, n/p = fișierul din dosar (merge singur
+  mai departe la sfârșit), Esc. `player info|canta <fisier>`, `player pcm <fisier> <iesire.raw>` (eșantioanele decodate). Test: scenariul `player` (+ `tools/after-player.sh` ascultă
+  WAV-ul scris de QEMU: frecvențe, durate, amplitudini, stânga / dreapta; FLAC: bit cu bit ca `flac -d`; Vorbis: ±1 față de `oggdec`).
+- P6-TUF-24 (pasul 4): `video <fisier.avi>` — player de filme AVI cu Motion JPEG (cadrele prin `jpeg.rs`; cadrele fără tabele
+  Huffman primesc tabelele standard T.81 anexa K) și sunet PCM; sunetul dă ceasul, cadrele întârziate se sar. Spațiu, ← →, Esc.
+  `video info <fisier>`, `video cadru <fisier> <N> <iesire.png>`. Test: scenariul `video` (+ `tools/after-video.sh`: cadrele față
+  de PIL, sunetul din WAV-ul QEMU).
+- P6-TUF-21: `terminal` cu tab-uri (Ctrl+T / W / J / K, câte un shell pe tab) și istoric comun păstrat pe disc
+  (`config/istoric-terminal.txt`): Sus / Jos, Ctrl+R caută, Ctrl+U / D derulează. Test: scenariile `terminal2` și `terminal`.
+- P6-TUF-20: `editor` mai bun — tab-uri (până la 5 fișiere, Ctrl+O / N / T / W), numere de rând, Ctrl+F caută,
+  Ctrl+H înlocuiește (Ctrl+A = toate), Ctrl+G rândul, culori pentru Rust și Markdown, fișiere până la 1 MiB.
+  Test: scenariile `editor2` și `editor`.
+- P6-TUF-19: `notite` — notițe cu text și liste de bifat, salvate singure în `notite/nota-NNN.md` (Markdown `- [ ]`):
+  fereastra (Ctrl+N / Ctrl+T / Ctrl+S / Ctrl+D = mută în `notite/sterse`) sau `notite lista|arata|noua|adauga|sarcina|bifeaza`.
+  Test: scenariul `notite`.
+- P6-TUF-18: `captura` — poza ecranului sau a ferestrei de sus, în PNG (`png_fa.rs`, apelul nou `SYS_SCREEN_CAPTURE`):
+  fereastra (e / f / întârziere 3 s) sau `captura ecran|fereastra [fisier] [--dupa N]`; fără cursor și fără fereastra
+  capturii. Test: scenariul `captura` (+ `tools/after-captura.sh`).
+- P6-TUF-17: `calculator` — obișnuit + științific + conversii de unități (`mate.rs`, de la zero): `calculator 2^10`,
+  `calculator 5 km in mi` din terminal sau fereastra cu butoane (Enter = calculează, `ans` = ultimul rezultat,
+  deg/rad). Test: scenariul `calculator`.
+- P6-TUF-16: `arhive` — ZIP / TAR / TAR.GZ: `arhive lista|scoate|fa ...` sau fereastra (`arhive <arhiva>`, Enter = scoate
+  tot); nu scrie în afara dosarului nou și nici peste ce există. `heap_mare!` = heap mic + `mem_map` pentru blocuri mari.
+  Test: scenariul `arhive` (+ `tools/after-arhive.sh`).
+- P6-TUF-15: `imagini` — vizualizator PNG / JPEG / BMP (`jpeg.rs`, `bmp.rs` noi, de la zero): n / p = următoarea / anterioara din
+  dosar, + / - / 0 / 1 = mărire, r = rotire, săgeți = mutare. Test: scenariul `imagini`.
+- P6-TUF-32: `cauta` — căutare instantă în fișiere: rezultatele se schimbă la fiecare literă tastată.
+  - **Nume:** un index de nume al stickului și al discului, păstrat în `/tmp` pe sesiune.
+  - **Conținut** (Tab): un index de cuvinte al fișierelor text, cu rândul găsit afișat.
+  - Diacriticele și literele mari nu contează. Enter deschide fișierul cu programul potrivit (`opener.rs`, folosit și de Fișiere), Dreapta deschide dosarul.
+  - `cauta nume …`, `cauta continut …`, `cauta index`. În lansator, Tab trimite textul tastat la căutare.
+  - Test: scenariul `cauta`.
+- P6-TUF-31: `putere` — profilul de putere (economic / echilibrat / performanță), **doar alegerea și afișarea**:
+  - se salvează în setări (`putere`), păstrând celelalte rânduri;
+  - apare în bara desktopului și în Setări → Sistem;
+  - nimic nu se schimbă încă pe calculator (efectul așteaptă paza termică a centrului).
+
+  `putere info`, `putere <profil>`. Test: scenariul `putere`.
+- P6-TUF-30: `confidentialitate` — pagina de confidențialitate, **doar afișare**, cu cinci pagini:
+  - **Programe:** ce are voie fiecare program pornit (promisiuni, căi vizibile, secrete; „poate tot” când nu și-a pus limite);
+  - **Secrete:** fișierele secrete prezente (doar numele) și cine le folosește acum;
+  - **Module:** fără limite proprii până la P6-TUF-27;
+  - **Urme:** /tmp, pagini web, coș, istoricul terminalului, conversații Kronos, rapoarte; `f` le deschide în Fișiere;
+  - **Refuzuri:** ultimele refuzuri din jurnal.
+
+  `confidentialitate text` scrie totul ca text. Apelul `sysinfo` 7. Test: scenariul `confidentialitate` (cu `hello limitat`).
+- P6-TUF-29: `discuri` — discurile văzute de OS, **doar citire**: SSD NVMe, discuri SATA, stickuri; partițiile (fâșie +
+  rânduri: tabelă, tip, format, mărime, unde e montată, `cyber.rw`), cât e de plină fiecare partiție montată și sănătatea
+  spusă de disc (NVMe: jurnalul de sănătate; SATA: SMART), cu verdict bun / atenție / rău. `discuri lista`,
+  `discuri sanatate <n>`. Apelul nou `SYS_DISKS` (50). Test: scenariul `discuri` (NVMe + SATA + stick; sumele discurilor
+  la fel înainte și după).
+- P6-TUF-14: `harta` — harta spațiului pe disc (volumul plin cât, fâșie colorată, dosarele cele mai mari primele; Enter =
+  intră, Backspace = sus, f = în Fișiere). Apelul nou `fs_space`. Test: scenariul `harta`.
+- P6-TUF-13: `settings` — 6 panouri (Ceas și limbă, Rețea, Sistem, Fișiere, Jurnale, Programe) și căutare sus (scrii, Enter =
+  la panoul primului rezultat; Esc golește, apoi închide). Test: scenariul `setari`.
+- P6-TUF-12: `lansator` — căutare și pornire de programe (după nume, titlu, la ce folosesc); butonul „Cauta” de pe
+  bara desktopului sau o literă scrisă pe desktop îl deschid. Test: scenariul `lansator`.
+- P6-TUF-11: un program căzut (excepție sau panică) lasă `raport/cadere-<program>.txt` și un anunț roșu pe bara
+  desktopului (clic = ascunde); `caderi` în shell; `hello cade` / `hello panica` = căderi de probă. Test: scenariul `cadere`.
 - P6-TUF-08: `despre` are butonul „Versiunea anterioara” (`v` de două ori) = `porneste vechi` (versiunea de acum și cea din
   `boot/vechi/` își schimbă locul; refuzat cât placa poate fi ocupată). Test: scenariul `revenire-aleasa`.
 - `despre` — „Despre sistem” (P6-TUF-06): versiunea OS-ului și hardware-ul exact (calculator, procesor, memorie, ecran,

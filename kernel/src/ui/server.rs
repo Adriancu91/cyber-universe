@@ -306,30 +306,7 @@ impl Server {
     fn compose(&mut self, area: Rect) {
         let s = &mut self.screen;
         s.set_clip(Some(area));
-        s.fill(area, DESKTOP);
-        let top = self.windows.len().saturating_sub(1);
-        for (i, w) in self.windows.iter().enumerate() {
-            let o = w.outer();
-            if o.intersect(area).is_none() {
-                continue;
-            }
-            if w.background {
-                s.copy(o.x, o.y, o.w, o.h, w.client.pixels());
-                continue;
-            }
-            s.outline(o, BORDER, FRAME);
-            let bar = w.title_bar();
-            s.fill(Rect::new(bar.x + BORDER, bar.y + BORDER, bar.w - 2 * BORDER, bar.h - BORDER), if i == top { TITLE_FOCUSED } else { TITLE_IDLE });
-            s.text(bar.x + 8, bar.y + (TITLE_H - 10) / 2 + 1, &w.title, TITLE_TEXT, 1);
-            let c = w.close_button();
-            s.fill(c, CLOSE_BG);
-            for d in 4..CLOSE - 4 {
-                s.put(c.x + d, c.y + d, TITLE_TEXT);
-                s.put(c.x + CLOSE - 1 - d, c.y + d, TITLE_TEXT);
-            }
-            let (cx, cy) = w.client_origin();
-            s.copy(cx, cy, w.client.width, w.client.height, w.client.pixels());
-        }
+        draw_windows(s, self.windows.iter(), area);
         for (row, line) in CURSOR.iter().enumerate() {
             for (col, b) in line.bytes().enumerate() {
                 match b {
@@ -340,6 +317,56 @@ impl Server {
             }
         }
         s.set_clip(None);
+    }
+}
+
+/// Draws the desktop and `windows` (bottom to top; the last one has the focus color) into `area` of `s`.
+fn draw_windows<'a>(s: &mut Canvas, windows: impl ExactSizeIterator<Item = &'a Window>, area: Rect) {
+    s.fill(area, DESKTOP);
+    let top = windows.len().saturating_sub(1);
+    for (i, w) in windows.enumerate() {
+        let o = w.outer();
+        if o.intersect(area).is_none() {
+            continue;
+        }
+        if w.background {
+            s.copy(o.x, o.y, o.w, o.h, w.client.pixels());
+            continue;
+        }
+        s.outline(o, BORDER, FRAME);
+        let bar = w.title_bar();
+        s.fill(Rect::new(bar.x + BORDER, bar.y + BORDER, bar.w - 2 * BORDER, bar.h - BORDER), if i == top { TITLE_FOCUSED } else { TITLE_IDLE });
+        s.text(bar.x + 8, bar.y + (TITLE_H - 10) / 2 + 1, &w.title, TITLE_TEXT, 1);
+        let c = w.close_button();
+        s.fill(c, CLOSE_BG);
+        for d in 4..CLOSE - 4 {
+            s.put(c.x + d, c.y + d, TITLE_TEXT);
+            s.put(c.x + CLOSE - 1 - d, c.y + d, TITLE_TEXT);
+        }
+        let (cx, cy) = w.client_origin();
+        s.copy(cx, cy, w.client.width, w.client.height, w.client.pixels());
+    }
+}
+
+impl Server {
+    /// A picture of the screen without the mouse cursor and without the windows `skip` names (P6-TUF-18: the screenshot
+    /// program leaves itself out). `window` = only the topmost window left (frame and title bar included), not the desktop.
+    /// Returns (width, height, pixels), or None when `window` is asked and there is none.
+    pub fn capture(&self, skip: impl Fn(&Window) -> bool, window: bool) -> Option<(usize, usize, Vec<u32>)> {
+        let (w, h) = self.size();
+        let mut s = Canvas::new(w, h, DESKTOP);
+        let kept: Vec<&Window> = self.windows.iter().filter(|x| !skip(x)).collect();
+        draw_windows(&mut s, kept.iter().copied(), Rect::new(0, 0, w, h));
+        let all = s.pixels();
+        if !window {
+            return Some((w, h, all.to_vec()));
+        }
+        let o = kept.iter().rev().find(|x| !x.background)?.outer().intersect(Rect::new(0, 0, w, h))?;
+        let mut out = Vec::with_capacity(o.w * o.h);
+        for y in o.y..o.y + o.h {
+            out.extend_from_slice(&all[y * w + o.x..y * w + o.x + o.w]);
+        }
+        Some((o.w, o.h, out))
     }
 }
 

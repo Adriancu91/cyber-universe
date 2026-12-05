@@ -157,9 +157,11 @@ fn write_index(names: &[String]) -> Result<(), ModError> {
     Ok(())
 }
 
-/// Installs the package at `package` (a `.cum` file). Returns its manifest.
-pub fn install(package: &str) -> Result<Manifest, ModError> {
-    let data = fs::read_all(package)?;
+/// A package read and checked: module.toml's text, its manifest, the other entries (name, is a folder, content).
+type Package<'a> = (String, Manifest, Vec<(String, bool, &'a [u8])>);
+
+/// Reads a `.cum` (tar) already loaded in `data` and checks its paths and module.toml.
+fn read_package(data: &[u8]) -> Result<Package<'_>, ModError> {
     let mut manifest = None;
     let mut files: Vec<(String, bool, &[u8])> = Vec::new();
     let mut bad = false;
@@ -178,6 +180,89 @@ pub fn install(package: &str) -> Result<Manifest, ModError> {
     }
     let toml_text = manifest.ok_or(ModError::BadPackage("lipseste module.toml"))?;
     let m = parse_manifest(&toml_text)?;
+    Ok((toml_text, m, files))
+}
+
+/// Writes a package's files into the new folder `base` (module.toml first).
+fn write_tree(base: &str, toml_text: &str, files: &[(String, bool, &[u8])]) -> Result<(), ModError> {
+    fs::create(base, Kind::Dir)?;
+    let toml = format!("{}/module.toml", base);
+    fs::create(&toml, Kind::File)?;
+    fs::write(&toml, 0, toml_text.as_bytes())?;
+    for (name, is_dir, content) in files {
+        let path = format!("{}/{}", base, name);
+        // Folders above the file (archives do not always list them).
+        let mut at = String::from(base);
+        let parts: Vec<&str> = name.split('/').collect();
+        for p in &parts[..parts.len() - 1] {
+            at = format!("{}/{}", at, p);
+            match fs::create(&at, Kind::Dir) {
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if *is_dir {
+            match fs::create(&path, Kind::Dir) {
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(e) => return Err(e.into()),
+            }
+        } else {
+            fs::create(&path, Kind::File)?;
+            fs::write(&path, 0, content)?;
+        }
+    }
+    Ok(())
+}
+
+/// The folder inside a module that holds its own data (P6-TUF-26): kept when the module is updated.
+pub const DATA: &str = "date";
+
+/// P6-TUF-26 step 3: replaces an installed module with the newer package at `package`, keeping its `date/` folder.
+/// The module must be stopped and the new version's dependencies installed. The new files are written next to the old
+/// ones first (`<name>.nou`); only then do the folders swap, so a failure while writing leaves the old module as it was.
+pub fn upgrade(package: &str) -> Result<Manifest, ModError> {
+    let data = fs::read_all(package)?;
+    let (toml_text, m, files) = read_package(&data)?;
+    let present = installed()?;
+    let old = present.iter().find(|p| p.name == m.name).ok_or(ModError::NotInstalled)?;
+    if let Some(d) = m.depends.iter().find(|d| !present.iter().any(|p| &p.name == *d)) {
+        return Err(ModError::MissingDependency(d.clone()));
+    }
+    if is_running(&m.name) {
+        return Err(ModError::Running);
+    }
+    // The package does not bring data of its own: the module's data stays the module's.
+    let files: Vec<(String, bool, &[u8])> =
+        files.into_iter().filter(|(n, _, _)| n != DATA && !n.starts_with("date/")).collect();
+    let (base, new, gone) = (dir(&m.name), format!("{}.nou", dir(&m.name)), format!("{}.vechi", dir(&m.name)));
+    for leftover in [&new, &gone] {
+        match remove_tree(leftover) {
+            Ok(()) | Err(FsError::NotFound) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    if let Err(e) = write_tree(&new, &toml_text, &files) {
+        let _ = remove_tree(&new);
+        return Err(e);
+    }
+    let data_dir = format!("{}/{}", base, DATA);
+    if fs::kind(&data_dir).is_ok() {
+        if let Err(e) = fs::rename(&data_dir, &format!("{}/{}", new, DATA)) {
+            let _ = remove_tree(&new);
+            return Err(e.into());
+        }
+    }
+    fs::rename(&base, &gone)?;
+    fs::rename(&new, &base)?;
+    let _ = remove_tree(&gone);
+    crate::info!("mod: actualizat {} {} -> {}", m.name, old.version, m.version);
+    Ok(m)
+}
+
+/// Installs the package at `package` (a `.cum` file). Returns its manifest.
+pub fn install(package: &str) -> Result<Manifest, ModError> {
+    let data = fs::read_all(package)?;
+    let (toml_text, m, files) = read_package(&data)?;
     let present = installed()?;
     if present.iter().any(|p| p.name == m.name) {
         return Err(ModError::AlreadyInstalled);
@@ -191,32 +276,7 @@ pub fn install(package: &str) -> Result<Manifest, ModError> {
     }
     let base = dir(&m.name);
     let copy = || -> Result<(), ModError> {
-        fs::create(&base, Kind::Dir)?;
-        let toml = format!("{}/module.toml", base);
-        fs::create(&toml, Kind::File)?;
-        fs::write(&toml, 0, toml_text.as_bytes())?;
-        for (name, is_dir, content) in &files {
-            let path = format!("{}/{}", base, name);
-            // Folders above the file (archives do not always list them).
-            let mut at = base.clone();
-            let parts: Vec<&str> = name.split('/').collect();
-            for p in &parts[..parts.len() - 1] {
-                at = format!("{}/{}", at, p);
-                match fs::create(&at, Kind::Dir) {
-                    Ok(()) | Err(FsError::AlreadyExists) => {}
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            if *is_dir {
-                match fs::create(&path, Kind::Dir) {
-                    Ok(()) | Err(FsError::AlreadyExists) => {}
-                    Err(e) => return Err(e.into()),
-                }
-            } else {
-                fs::create(&path, Kind::File)?;
-                fs::write(&path, 0, content)?;
-            }
-        }
+        write_tree(&base, &toml_text, &files)?;
         let mut names: Vec<String> = present.iter().map(|p| p.name.clone()).collect();
         names.push(m.name.clone());
         write_index(&names)

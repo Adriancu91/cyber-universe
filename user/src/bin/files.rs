@@ -461,10 +461,16 @@ impl Files {
             self.go(d);
         } else {
             let p = join(&self.cwd, &name);
+            let app = cyber_user::opener::app_for(&p);
             match kind_of(&p, &head(&p, 1024)) {
                 FileKind::Program => {
                     let r = spawn(&p);
                     self.status = if r < 0 { format!("nu porneste: {}", error_text(r)) } else { format!("pornit: {}", p) };
+                }
+                // P6-TUF-32: pictures, PDFs, sound, films, archives in their program.
+                _ if app != "/bin/editor" => {
+                    let r = cyber_user::spawn_with(app, &p);
+                    self.status = if r < 0 { format!("{} nu porneste: {}", app, error_text(r)) } else { format!("deschis cu {}: {}", app, p) };
                 }
                 FileKind::Text => {
                     let r = cyber_user::spawn_with("/bin/editor", &p);

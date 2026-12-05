@@ -109,3 +109,23 @@ pub fn screen_size() -> i64 {
         None => E_INVALID,
     }
 }
+
+/// screen_capture(window, buf, len): see `SYS_SCREEN_CAPTURE`. E_INVALID when `buf` holds fewer than w * h pixels.
+pub fn screen_capture(window: u64, buf: u64, len: u64) -> i64 {
+    if window > 1 {
+        return E_INVALID;
+    }
+    let (w, h, pixels) = match ui::capture(sched::current_id(), window == 1) {
+        Ok(p) => p,
+        Err(e) => return ui_error(e),
+    };
+    if (len as usize) < pixels.len() {
+        return E_INVALID;
+    }
+    if buf % 4 != 0 || !user_range_ok(buf, pixels.len() as u64 * 4, true) {
+        return E_FAULT;
+    }
+    // SAFETY: the range was checked to be writable user memory of this program, and it is 4-byte aligned.
+    unsafe { core::ptr::copy_nonoverlapping(pixels.as_ptr(), buf as *mut u32, pixels.len()) };
+    (w | h << 16) as i64
+}

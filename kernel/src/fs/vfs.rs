@@ -60,6 +60,10 @@ pub trait FileSystem: Send + Sync {
     fn flush(&self) -> Result<(), FsError> {
         Ok(())
     }
+    /// P6-TUF-14: (total bytes, free bytes) of the volume; `None` for file systems in memory.
+    fn space(&self) -> Option<(u64, u64)> {
+        None
+    }
 }
 
 /// Splits an absolute path into components, resolving `.` and `..`.

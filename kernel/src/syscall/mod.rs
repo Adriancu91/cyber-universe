@@ -52,6 +52,23 @@ pub const SYS_GPU_KRONOS: u64 = 43;
 pub const SYS_READ_LINE: u64 = 44;
 /// P6-99 (C-148 point 2): `/bin/kronos`'s answer to a question of the check after the board (`gpu_kronos`).
 pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
+/// P6-TUF-11: crash(msg, len): the program panicked; the kernel writes the crash report and ends it with code 101.
+pub const SYS_CRASH: u64 = 46;
+/// P6-TUF-14: fs_space(path, len, buf): writes (total bytes, free bytes) of the volume holding `path` as two u64.
+pub const SYS_FS_SPACE: u64 = 47;
+/// P6-TUF-18: screen_capture(window, buf, len): a picture of the screen (window = 0) or of its topmost window (1),
+/// without the cursor and the caller's own windows, as 0x00RRGGBB pixels into buf (len pixels). Returns w | h << 16.
+pub const SYS_SCREEN_CAPTURE: u64 = 48;
+/// P6-TUF-24: audio(op, a2, a3): the sound card. op 0 = text about it into (buf a2, len a3), returns its length;
+/// 1 = play (buf a2, len a3) of 16-bit stereo 48 kHz PCM, waits while the ring is full, returns the bytes taken;
+/// 2 = start the card (explicit command on real hardware), its text or the reason it was refused into (a2, a3),
+/// NUL-ended; 3 = volume a2 (0..100); 4 = wait until everything written was played; 5 = stop now;
+/// 6 = bytes written and not yet played.
+pub const SYS_AUDIO: u64 = 49;
+/// P6-TUF-29: disks(op, index, buf, len): the disks the OS saw (reads only). op 0 = the disk and partition list as text
+/// (`block::list_text`); op 1 = the health of disk `index`, asked now (`block::health_text`). Returns the text length
+/// (cut to len), E_NOT_FOUND for no such disk.
+pub const SYS_DISKS: u64 = 50;
 
 mod net;
 mod ui;
@@ -98,16 +115,17 @@ pub const EXIT_KILLED: i64 = -9;
 fn group_of(nr: u64) -> Option<u64> {
     use crate::proc::rights::*;
     Some(match nr {
-        SYS_EXIT | SYS_THREAD_EXIT | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET => return None,
+        SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET => return None,
         SYS_WRITE | SYS_YIELD | SYS_SLEEP_MS | SYS_READ | SYS_CLOSE | SYS_TIME | SYS_SYSINFO | SYS_RANDOM
         | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE => P_STDIO,
-        SYS_OPEN | SYS_STAT | SYS_LIST | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
+        SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_DISKS | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
         SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC => P_WPATH,
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
-        SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_TERM_OPEN
+        SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
         | SYS_TERM_READ | SYS_TERM_WRITE => P_UI,
         SYS_MODULE => P_MODULE,
+        SYS_AUDIO => P_UI,
         _ => return None, // unknown: refused below as E_INVALID
     })
 }
@@ -147,6 +165,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_READ => read(a1, a2, _a3),
         SYS_CLOSE => close(a1),
         SYS_STAT => stat(a1, a2),
+        SYS_FS_SPACE => fs_space(a1, a2, _a3),
         SYS_WINDOW_CREATE => ui::window_create(a1, a2, _a3),
         SYS_WINDOW_PRESENT => ui::window_present(a1, a2, _a3, a4),
         SYS_EVENT_WAIT => ui::event_wait(a1, a2),
@@ -156,6 +175,9 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_LIST => list(a1, a2, _a3, a4),
         SYS_TIME => time(),
         SYS_SCREEN_SIZE => ui::screen_size(),
+        SYS_SCREEN_CAPTURE => ui::screen_capture(a1, a2, _a3),
+        SYS_AUDIO => audio(a1, a2, _a3),
+        SYS_DISKS => disks(a1, a2, _a3, a4),
         SYS_SYSINFO => sysinfo(a1, a2, _a3),
         SYS_KILL => {
             if crate::proc::kill(a1) { 0 } else { E_NOT_FOUND }
@@ -199,6 +221,17 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_GPU_KRONOS => gpu_kronos(a1, a2, _a3, a4),
         SYS_GPU_KRONOS_LOGITS => gpu_kronos_logits(a1, a2, _a3, a4, a5),
         SYS_READ_LINE => read_line(a1, a2),
+        SYS_CRASH => {
+            let msg = if a2 <= 512 && user_range_ok(a1, a2, false) {
+                // SAFETY: the range was checked to be readable user memory of this program.
+                let bytes = unsafe { core::slice::from_raw_parts(a1 as *const u8, a2 as usize) };
+                alloc::string::String::from_utf8_lossy(bytes).into_owned()
+            } else {
+                alloc::string::String::from("(mesaj ilizibil)")
+            };
+            crate::cadere::record(&alloc::format!("panica: {}", msg));
+            exit_current(101)
+        }
         _ => E_INVALID,
     }
 }
@@ -344,6 +377,20 @@ fn secret(op: u64, ptr: u64, len: u64) -> i64 {
 /// Ends the program running on this thread with `code` and the thread with it. On an additional thread (K6-04) the
 /// whole program ends too (its main thread is stopped and exits with `code`), unless this thread was itself asked to
 /// stop: then only this thread ends (the program is ending, or `kill`).
+/// P6-TUF-11: a user program faulted (`what` at `rip`, `address` for a page fault): the crash report is written on the
+/// program's own thread, then it ends with -1 as before.
+pub fn crash_exit(what: &str, rip: u64, address: Option<u64>) -> ! {
+    // SAFETY: as in `exit_current`: the fault came from ring 3, so this thread holds no kernel lock.
+    unsafe { core::arch::asm!("sti", options(nomem, nostack)) }
+    let cause = match address {
+        Some(a) if a < 0x1000 => alloc::format!("{} la RIP={:#x}: acces la adresa {:#x} (pointer nul)", what, rip, a),
+        Some(a) => alloc::format!("{} la RIP={:#x}: acces la adresa {:#x}", what, rip, a),
+        None => alloc::format!("{} la RIP={:#x}", what, rip),
+    };
+    crate::cadere::record(&cause);
+    exit_current(-1)
+}
+
 pub fn exit_current(code: i64) -> ! {
     // SAFETY: re-enables interrupts if an exception handler called us with them off; we are on the
     // thread's own kernel stack, which stays valid until the scheduler frees it after the switch.
@@ -520,6 +567,120 @@ fn fs_error(e: crate::fs::FsError) -> i64 {
     }
 }
 
+/// Copies `text` into the program's buffer (address, length), NUL-ended when it fits; returns the bytes copied.
+fn put_text(buf: u64, len: u64, text: &str) -> Result<usize, i64> {
+    if !user_range_ok(buf, len, true) {
+        return Err(E_FAULT);
+    }
+    let n = text.len().min(len as usize);
+    // SAFETY: the range was just checked to be writable user memory of the current address space; n <= len.
+    unsafe {
+        core::ptr::copy_nonoverlapping(text.as_ptr(), buf as *mut u8, n);
+        if n < len as usize {
+            (buf as *mut u8).add(n).write(0);
+        }
+    }
+    Ok(n)
+}
+
+/// The disks (P6-TUF-29): see `SYS_DISKS`.
+fn disks(op: u64, index: u64, buf: u64, len: u64) -> i64 {
+    let text = match op {
+        0 => crate::block::list_text(),
+        1 => match crate::block::health_text(index as usize) {
+            Some(t) => t,
+            None => return E_NOT_FOUND,
+        },
+        _ => return E_INVALID,
+    };
+    put_text(buf, len, &text).map_or_else(|e| e, |n| n as i64)
+}
+
+/// The sound card (P6-TUF-24): see `SYS_AUDIO`.
+fn audio(op: u64, a2: u64, a3: u64) -> i64 {
+    use crate::drivers::hda::{HDA, turn_on};
+    match op {
+        0 => {
+            let text = match HDA.lock().as_ref() {
+                Some(h) => h.describe(),
+                None if crate::pci::find_all(0x04, 0x03, 0x00).is_empty() => alloc::string::String::from("sunet: nu exista placa de sunet HD Audio\n"),
+                None => alloc::string::String::from("sunet: placa de sunet e oprita (pornire: sunet porneste)\n"),
+            };
+            put_text(a2, a3, &text).map_or_else(|e| e, |n| n as i64)
+        }
+        1 => {
+            if a3 > 256 * 1024 || !user_range_ok(a2, a3, false) {
+                return if a3 > 256 * 1024 { E_INVALID } else { E_FAULT };
+            }
+            // SAFETY: the whole range was just checked to be mapped user memory of the current address space.
+            let pcm = unsafe { core::slice::from_raw_parts(a2 as *const u8, a3 as usize) };
+            let mut done = 0;
+            while done < pcm.len() {
+                let n = match HDA.lock().as_mut() {
+                    Some(h) => h.write(&pcm[done..]),
+                    None => return E_NOT_FOUND,
+                };
+                done += n;
+                if done < pcm.len() {
+                    if sched::killed() {
+                        break;
+                    }
+                    sched::sleep_ms(10);
+                }
+            }
+            done as i64
+        }
+        2 => match turn_on() {
+            Ok(t) => put_text(a2, a3, &t).map_or_else(|e| e, |n| n as i64),
+            Err(e) => {
+                crate::warn!("sunet: {}", e);
+                let _ = put_text(a2, a3, &e);
+                if e.contains("nu pornesc") { E_BUSY } else { E_NOT_FOUND }
+            }
+        },
+        3 => match HDA.lock().as_mut() {
+            Some(h) => {
+                h.set_volume(a2.min(100) as u8);
+                0
+            }
+            None => E_NOT_FOUND,
+        },
+        4 => {
+            let deadline = crate::time::uptime_ms().unwrap_or(0) + 5000;
+            loop {
+                match HDA.lock().as_mut() {
+                    Some(h) => {
+                        h.update();
+                        if h.pending() == 0 {
+                            return 0;
+                        }
+                    }
+                    None => return E_NOT_FOUND,
+                }
+                if sched::killed() || crate::time::uptime_ms().unwrap_or(0) > deadline {
+                    return 0;
+                }
+                sched::sleep_ms(10);
+            }
+        }
+        5 => match HDA.lock().as_mut() {
+            Some(h) => {
+                h.stop();
+                0
+            }
+            None => E_NOT_FOUND,
+        },
+        6 => match HDA.lock().as_mut() {
+            Some(h) => {
+                h.update();
+                h.pending() as i64
+            }
+            None => E_NOT_FOUND,
+        },
+        _ => E_INVALID,
+    }
+}
+
 /// Copies a path the program passed as (address, length) into the kernel.
 fn user_path(ptr: u64, len: u64) -> Result<alloc::string::String, i64> {
     if len == 0 || len > PATH_MAX {
@@ -605,6 +766,31 @@ fn close(fd: u64) -> i64 {
 }
 
 /// stat(path, path_len): the size of a file in bytes (a directory gives E_IS_DIR).
+/// P6-TUF-14: (total, free) bytes of the volume holding the path, into 16 bytes at `buf`; returns 16.
+fn fs_space(ptr: u64, len: u64, buf: u64) -> i64 {
+    let path = match user_path(ptr, len) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    if let Err(e) = path_allowed(&path, crate::proc::rights::R_READ) {
+        return e;
+    }
+    let (total, free) = match crate::fs::space(&path) {
+        Ok(Some(s)) => s,
+        Ok(None) => return E_INVALID,
+        Err(e) => return fs_error(e),
+    };
+    if !user_range_ok(buf, 16, true) {
+        return E_FAULT;
+    }
+    let mut out = [0u8; 16];
+    out[..8].copy_from_slice(&total.to_le_bytes());
+    out[8..].copy_from_slice(&free.to_le_bytes());
+    // SAFETY: the range was checked to be writable user memory of this program.
+    unsafe { core::ptr::copy_nonoverlapping(out.as_ptr(), buf as *mut u8, 16) };
+    16
+}
+
 fn stat(ptr: u64, len: u64) -> i64 {
     let path = match user_path(ptr, len) {
         Ok(p) => p,
@@ -826,6 +1012,35 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
             Some((running, now)) => alloc::format!("{}\t{}", running, now).into_bytes(),
             None => alloc::vec::Vec::new(),
         },
+        // P6-TUF-11: the crashes since boot (`cadere::summary`).
+        6 => crate::cadere::summary().into_bytes(),
+        // P6-TUF-30: the Privacy page (display only). `prog<TAB>id<TAB>name<TAB>Rights::describe` per running program,
+        // then `secret<TAB>path` for every secret file present (only its name, never its content) and
+        // `nucleu<TAB>path` for the files only the kernel reads.
+        7 => {
+            use crate::proc::rights::{HUB_DIRS, KERNEL_ONLY_NAMES, SECRET_DIRS, SECRET_NAMES};
+            let mut text = alloc::string::String::new();
+            for (id, name, rights) in crate::proc::rights_list() {
+                text.push_str(&alloc::format!("prog\t{}\t{}\t{}\n", id, name, rights));
+            }
+            for dir in SECRET_DIRS {
+                for name in SECRET_NAMES {
+                    let path = alloc::format!("{}/{}", dir, name);
+                    if crate::fs::kind(&path).is_ok() {
+                        text.push_str(&alloc::format!("secret\t{}\n", path));
+                    }
+                }
+            }
+            for dir in HUB_DIRS {
+                for name in KERNEL_ONLY_NAMES {
+                    let path = alloc::format!("{}/{}", dir, name);
+                    if crate::fs::kind(&path).is_ok() {
+                        text.push_str(&alloc::format!("nucleu\t{}\n", path));
+                    }
+                }
+            }
+            text.into_bytes()
+        }
         _ => return E_INVALID,
     };
     if (data.len() as u64) > len {
@@ -884,6 +1099,7 @@ fn module(op: u64, ptr: u64, len: u64, buf: u64, buf_len: u64) -> i64 {
         2 => modmgr::start(&arg).map(|_| ()),
         3 => modmgr::stop(&arg),
         4 => modmgr::remove(&arg),
+        5 => modmgr::upgrade(&arg).map(|_| ()),
         _ => return E_INVALID,
     };
     r.map_or_else(err, |()| 0)

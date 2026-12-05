@@ -1,0 +1,1 @@
+Disc de test pentru scenariul captura (P6-TUF-18): capturile se scriu in capturi/.

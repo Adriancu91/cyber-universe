@@ -89,6 +89,10 @@ cp -r "$ROOT/boot/initrd/." "$INITRD_ROOT/"
 for p in "${PROGRAMS[@]}"; do cp "$USER_BIN/$p" "$INITRD_ROOT/bin/$p"; done
 # Trusted web roots (tools/roots.py, Mozilla list) -> /etc/certs, looked up by name by /bin/fetch.
 mkdir -p "$INITRD_ROOT/etc/certs"
+# P6-TUF-25: the `update` (and P6-TUF-26 `magazin`) scenario's OS trusts the TEST signing key of tools/update-test-server.py (never a real build).
+if [[ ",$EXTRA_FEATURES," == *",test-update,"* || ",$EXTRA_FEATURES," == *",test-magazin,"* ]]; then
+    python3 "$ROOT/tools/update-test-server.py" --cheie > "$INITRD_ROOT/etc/cheie-actualizari.pub"
+fi
 cp "$ROOT"/boot/certs/*.[0-9] "$INITRD_ROOT/etc/certs/"
 ( cd "$INITRD_ROOT" && tar --format=ustar --owner=0 --group=0 --sort=name -cf "$ISO_ROOT/boot/initrd.tar" * )
 echo "    module_path: boot():/boot/initrd.tar" >> "$ISO_ROOT/boot/limine/limine.conf"
@@ -173,7 +177,7 @@ MTOOLS_SKIP_CHECK=1 mcopy -o -i "$FWSTICK" "$BUILD/booter_load.proba" ::/firmwar
 # P6-100 (C-148 point 5): an "own disk" like the workstation's (scenario disc-propriu, attached as NVMe): GPT with an
 # EFI FAT32 partition WITHOUT cyber.rw first, then a FAT32 data partition WITH cyber.rw and kronos/ (the tiny model under
 # the name of #513), then a Linux partition. The OS must mount the second one at /disk.
-if [[ ",$EXTRA_FEATURES," == *",test-disc-propriu,"* ]]; then
+if [[ ",$EXTRA_FEATURES," == *",test-disc-propriu,"* || ",$EXTRA_FEATURES," == *",test-discuri,"* ]]; then
     OWN="$BUILD/disc-propriu.img"
     rm -f "$OWN" && truncate -s 80M "$OWN"
     printf 'label: gpt\nstart=2048, size=34M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=71680, size=38M, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=149504, size=4M, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4\n' \

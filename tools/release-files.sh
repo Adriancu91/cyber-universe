@@ -43,5 +43,24 @@ if [[ -f "$GS" && -f "$ROOT/build/cyber-universe-gpu-scrie-usb.img" ]]; then
     rm -rf "$ONE"
     FILES+=(stick-test-complet.zip)
 fi
+# P6-TUF-25: the manifest of the release (versiune = the number of the os-<N> tag; fel from the commit message:
+# [securitate] or [mare], otherwise mica) and the signature over SHA256SUMS, when the CI has the signing key.
+if [[ -n "${VERSIUNE_OS:-}" ]]; then
+    FEL="mica"
+    [[ "${MESAJ_COMMIT:-}" == *"[mare]"* ]] && FEL="mare"
+    [[ "${MESAJ_COMMIT:-}" == *"[securitate]"* ]] && FEL="securitate"
+    NOTE="$(printf '%s' "${MESAJ_COMMIT:-}" | head -n1 | tr -d '"\\' | cut -c1-120)"
+    printf 'versiune = %s\nfel = "%s"\nminim = 0\nnote = "%s"\n' "$VERSIUNE_OS" "$FEL" "$NOTE" > "$OUT/ACTUALIZARE.toml"
+    FILES+=(ACTUALIZARE.toml)
+fi
 ( cd "$OUT" && sha256sum "${FILES[@]}" > SHA256SUMS )
+if [[ -n "${CHEIE_SEMNARE_ACTUALIZARI:-}" ]]; then
+    KEYF="$(mktemp)"; trap 'rm -f "$KEYF"' EXIT
+    printf '%s\n' "$CHEIE_SEMNARE_ACTUALIZARI" > "$KEYF"
+    openssl dgst -sha256 -sign "$KEYF" -out "$OUT/SHA256SUMS.sig" "$OUT/SHA256SUMS"
+    rm -f "$KEYF"
+    echo "[release] SHA256SUMS semnat"
+else
+    echo "[release] atentie: fara cheia de semnare (secretul CHEIE_SEMNARE_ACTUALIZARI), versiunea nu e semnata"
+fi
 echo "[release] $(ls "$OUT" | wc -l) fisiere in build/release/"

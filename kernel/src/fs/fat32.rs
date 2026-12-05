@@ -844,4 +844,30 @@ impl FileSystem for Fat32 {
     fn flush(&self) -> Result<(), FsError> {
         self.dev.flush().map_err(io)
     }
+    /// P6-TUF-14: the free clusters are counted in the FAT (exact, whatever FSInfo says; ~4 bytes per cluster read
+    /// once, in 64 KiB pieces).
+    fn space(&self) -> Option<(u64, u64)> {
+        let total = self.clusters as u64 * self.cluster_bytes() as u64;
+        let mut buf = vec![0u8; 64 * 1024];
+        let per_read = (buf.len() / SECTOR) as u64;
+        let (first, last) = (2u64, self.clusters as u64 + 2); // FAT entries of the data clusters
+        let mut free = 0u64;
+        let mut sector = first * 4 / SECTOR as u64;
+        while sector * (SECTOR as u64 / 4) < last {
+            let n = per_read.min(self.fat_size - sector);
+            if n == 0 {
+                break;
+            }
+            let part = &mut buf[..n as usize * SECTOR];
+            self.dev.read(self.fat_start + sector, part).ok()?;
+            for (k, e) in part.chunks_exact(4).enumerate() {
+                let index = sector * (SECTOR as u64 / 4) + k as u64;
+                if (first..last).contains(&index) && u32::from_le_bytes([e[0], e[1], e[2], e[3]]) & 0x0FFF_FFFF == 0 {
+                    free += 1;
+                }
+            }
+            sector += n;
+        }
+        Some((total, free * self.cluster_bytes() as u64))
+    }
 }
