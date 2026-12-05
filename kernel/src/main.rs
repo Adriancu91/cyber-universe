@@ -426,6 +426,8 @@ fn run_tests() -> ! {
     test_agenda(); // P6-TUF-60
     #[cfg(feature = "test-inregistrare")]
     test_recording(); // P6-TUF-61
+    #[cfg(feature = "test-diferente")]
+    test_compare(); // P6-TUF-63
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4267,6 +4269,45 @@ fn test_slideshow() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
     serial_println!("test: prezentare OK");
+}
+
+/// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for
+/// them), the same file, two binary files, two folders (only on one side, different, the same, below a subfolder), a
+/// file against a folder refused; the window: the folder list, Enter on a differing file, the side-by-side view.
+#[cfg(feature = "test-diferente")]
+fn test_compare() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/diferente", args).expect("test: /bin/diferente");
+        proc::wait(pid)
+    };
+    assert!(run(&["diferente", "--text", "/disk/a/schimbat.txt", "/disk/b/schimbat.txt"]) == 1, "test diferente: fisiere diferite");
+    assert!(run(&["diferente", "--text", "/disk/a/la-fel.txt", "/disk/b/la-fel.txt"]) == 0, "test diferente: fisiere la fel");
+    assert!(run(&["diferente", "--text", "/disk/a/poza.bin", "/disk/b/poza.bin"]) == 1, "test diferente: binare");
+    assert!(run(&["diferente", "--text", "/disk/a", "/disk/b"]) == 1, "test diferente: dosare");
+    assert!(run(&["diferente", "--text", "/disk/a", "/disk/a/la-fel.txt"]) == 2, "test diferente: dosar cu fisier primit");
+    serial_println!("test: diferente: din terminal OK");
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/diferente", &["diferente", "/disk/a", "/disk/b"]).expect("test: /bin/diferente");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test diferente: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(400);
+    key(Key::End, 150);
+    key(Key::Up, 150);
+    key(Key::Enter, 500);
+    serial_println!("DIFERENTE: captura");
+    sched::sleep_ms(800);
+    key(Key::Char('n'), 300);
+    key(Key::Escape, 300);
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test diferente: fereastra nu s-a inchis");
+    serial_println!("test: diferente OK");
 }
 
 /// P6-TUF-61 (coada #59), scenario `inregistrare` (QEMU `hda-micro` with the `none` audio backend: the microphone gives
