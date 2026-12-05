@@ -167,6 +167,11 @@ fn remember(name: String, ip: Ipv4, ttl: u32) {
 }
 
 /// The address of `name`, from the cache or from `server`:`port`. `from_cache` tells which.
+/// P6-TUF-55: forgets every remembered answer (the name server changed: its answers may differ).
+pub fn forget() {
+    CACHE.lock().clear();
+}
+
 pub fn resolve_via(server: Ipv4, port: u16, name: &str) -> Result<(Ipv4, bool), Error> {
     if let Some(ip) = parse_ip(name) {
         return Ok((ip, false));

@@ -105,6 +105,7 @@ test-tabele = ["qemu-test"] # P6-TUF-52: the CSV table viewer
 test-documente = ["qemu-test"] # P6-TUF-53: the simple document editor
 test-navigator = ["qemu-test"] # P6-TUF-51: the window browser on the test site
 test-dispozitive = ["qemu-test"] # P6-TUF-54: the device manager
+test-retea-setari = ["qemu-test"] # P6-TUF-55: network settings (DHCP / fixed address / DNS) and the connection test
 test-teme = ["qemu-test"] # P6-TUF-48: the light theme and big text from Setari > Aspect
 # P6-TUF-42 (coada #40): stress for the new tools (odd names, a big file, a big settings file, a full disk).
 test-stres = ["qemu-test"]

@@ -224,6 +224,11 @@ pub fn within(module: Rights, starter: &Rights) -> Rights {
 }
 
 impl Rights {
+    /// P6-TUF-55: rights given to an installed app (a module), not to one of the system's own programs.
+    pub fn is_installed_app(&self) -> bool {
+        self.module.is_some()
+    }
+
     /// What a program started by this one gets: the same limits, no secrets.
     pub fn inherit(&self) -> Rights {
         Rights { secrets: Vec::new(), secrets_closed: false, ..self.clone() }

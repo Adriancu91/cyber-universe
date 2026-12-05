@@ -1,7 +1,7 @@
 //! DHCP client (RFC 2131, options from RFC 2132): asks the network for our address, mask, gateway and
 //! name server, and renews the lease when half of it has passed.
 
-use super::{Ipv4, config, set_config, udp};
+use super::{Ipv4, apply_lease, config, udp};
 use crate::arch::x86_64::apic;
 use alloc::vec::Vec;
 
@@ -105,7 +105,9 @@ pub fn obtain() -> Option<Lease> {
     })();
     udp::unbind(CLIENT);
     let lease = result?;
-    set_config(lease.ip, lease.mask, lease.gateway, lease.dns);
+    if !apply_lease(lease.ip, lease.mask, lease.gateway, lease.dns) {
+        return None; // a fixed address was set meanwhile
+    }
     Some(lease)
 }
 
@@ -121,6 +123,8 @@ pub fn renew(lease: &Lease) -> Option<Lease> {
     if kind != ACK {
         return None;
     }
-    set_config(new.ip, new.mask, new.gateway, new.dns);
+    if !apply_lease(new.ip, new.mask, new.gateway, new.dns) {
+        return None;
+    }
     Some(new)
 }

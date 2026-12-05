@@ -141,6 +141,7 @@ pub mod tema;
 pub mod text;
 
 /// Negative results of system calls.
+pub const E_INVALID: i64 = -1;
 pub const E_NOT_FOUND: i64 = -3;
 pub const E_IS_DIR: i64 = -4;
 

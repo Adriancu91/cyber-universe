@@ -256,6 +256,29 @@ fn apply_settings() {
         drivers::keyboard::set_layout(drivers::keyboard::Layout::Ro);
         info!("tastatura: aranjament romanesc (din setari, {})", path);
     }
+    // P6-TUF-55: the network settings (`retea = "fix"` with `retea_ip`, `retea_masca`, `retea_ruta`, `retea_dns`;
+    // with DHCP, `retea_dns` alone picks the name server). A broken fixed setting is ignored: DHCP stays.
+    if net::config().is_some() {
+        let value = |key: &str| {
+            text.lines()
+                .filter_map(|l| l.split_once('='))
+                .find(|(k, _)| k.trim() == key)
+                .map(|(_, v)| alloc::string::String::from(v.trim().trim_matches('"')))
+        };
+        let ip = |key: &str| value(key).and_then(|v| net::parse_ip(&v));
+        if value("retea").as_deref() == Some("fix") {
+            match (ip("retea_ip"), ip("retea_masca"), ip("retea_ruta").or(Some([0; 4])), ip("retea_dns").or(Some([0; 4]))) {
+                (Some(ip), Some(mask), Some(gateway), Some(dns)) => {
+                    net::set_mode(net::Mode::Fixed { ip, mask, gateway, dns });
+                    info!("retea: adresa fixa din setari ({})", path);
+                }
+                _ => warn!("retea: setarile de adresa fixa din {} sunt incomplete; raman pe DHCP", path),
+            }
+        } else if let Some(dns) = ip("retea_dns") {
+            net::set_mode(net::Mode::Dhcp { dns: Some(dns) });
+            info!("retea: DNS ales de mana din setari ({})", path);
+        }
+    }
     // P6-TUF-48: the frames' theme (`tema = "luminos"`; dark otherwise).
     if text.lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == "tema" && v.trim() == "\"luminos\"")) {
         ui::server::set_light(true);
@@ -384,6 +407,8 @@ fn run_tests() -> ! {
     test_navigator(); // P6-TUF-51
     #[cfg(feature = "test-dispozitive")]
     test_devices(); // P6-TUF-54
+    #[cfg(feature = "test-retea-setari")]
+    test_network_settings(); // P6-TUF-55
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4190,6 +4215,90 @@ fn test_navigator() {
     proc::kill(bad);
     proc::wait(bad);
     serial_println!("test: navigator OK");
+}
+
+/// P6-TUF-55 (coada #53), scenario `retea-setari`: the Network window sets a fixed address (asks "Sigur?" first),
+/// the kernel uses it at once and the settings file keeps it; the connection test checks the gateway and the name
+/// server (a wrong one fails); back to DHCP from the window; the boot-time reading of the `retea*` keys.
+#[cfg(feature = "test-retea-setari")]
+fn test_network_settings() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test retea-setari: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let keys = |ks: &[Key]| {
+        for k in ks {
+            push_key(*k);
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(300);
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(60);
+        }
+    };
+    let cfg = || net::config().expect("test retea-setari: fara placa");
+    let settings = || String::from_utf8(fs::read_all("/disk/config/settings.toml").unwrap_or_default()).unwrap_or_default();
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    assert!(cfg().ip == [10, 0, 2, 15] && net::mode() == net::Mode::Dhcp { dns: None }, "test retea-setari: DHCP la inceput");
+    let app = proc::spawn_path("/bin/network", &["network"]).expect("test: /bin/network");
+    wait_for("fereastra nu apare", 10, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(500);
+    // Mode: fixed; the fields start from DHCP's values. A new address and a name server, then Aplica twice.
+    keys(&[Key::Tab, Key::Enter, Key::Tab]);
+    keys(&[Key::Backspace; 12]);
+    typed("10.0.2.50");
+    keys(&[Key::Tab, Key::Tab, Key::Tab]);
+    typed("10.0.2.3");
+    keys(&[Key::Tab, Key::Enter]);
+    assert!(cfg().ip == [10, 0, 2, 15], "test retea-setari: s-a aplicat fara \"Sigur?\"");
+    keys(&[Key::Enter]);
+    wait_for("adresa fixa nu s-a aplicat", 5, &|| cfg().ip == [10, 0, 2, 50]);
+    let c = cfg();
+    assert!(c.mask == [255, 255, 255, 0] && c.gateway == [10, 0, 2, 2] && c.dns == [10, 0, 2, 3], "test retea-setari: {:?}", c);
+    let s = settings();
+    for want in ["retea = \"fix\"", "retea_ip = \"10.0.2.50\"", "retea_masca = \"255.255.255.0\"", "retea_ruta = \"10.0.2.2\"", "retea_dns = \"10.0.2.3\""] {
+        assert!(s.contains(want), "test retea-setari: setarile nu au {}:\n{}", want, s);
+    }
+    serial_println!("test: retea-setari: adresa fixa 10.0.2.50 aplicata si salvata");
+    // The connection test with the fixed address: card, gateway, DNS (answers or not, depending on the host).
+    keys(&[Key::Tab, Key::Enter]);
+    sched::sleep_ms(9000);
+    serial_println!("RETEA: captura");
+    sched::sleep_ms(1500);
+    // A name server that does not exist: DHCP again, with it chosen by hand; the test says DNS does not answer.
+    net::set_mode(net::Mode::Dhcp { dns: Some([10, 0, 2, 99]) });
+    wait_for("DHCP nu revine", 10, &|| cfg().ip == [10, 0, 2, 15]);
+    assert!(cfg().dns == [10, 0, 2, 99], "test retea-setari: DNS ales de mana: {:?}", cfg());
+    serial_println!("test: retea-setari: DHCP din nou, cu DNS ales de mana");
+    keys(&[Key::Enter]);
+    sched::sleep_ms(12000);
+    // Back to DHCP from the window, the name server field emptied: DHCP's own server again, the address kept.
+    keys(&[Key::Tab, Key::Tab, Key::Enter, Key::Tab]);
+    keys(&[Key::Backspace; 12]);
+    keys(&[Key::Tab, Key::Enter, Key::Enter]);
+    wait_for("DNS-ul DHCP nu revine", 5, &|| cfg().dns == [10, 0, 2, 3]);
+    assert!(cfg().ip == [10, 0, 2, 15] && net::mode() == net::Mode::Dhcp { dns: None }, "test retea-setari: inapoi la DHCP");
+    let s = settings();
+    assert!(s.contains("retea = \"dhcp\"") && s.contains("retea_dns = \"\""), "test retea-setari: setarile DHCP:\n{}", s);
+    serial_println!("test: retea-setari: inapoi la DHCP din fereastra, salvat");
+    push_key(Key::Escape);
+    proc::wait(app);
+    // At start-up: the keys are read (a fixed address), a broken one is ignored.
+    fs::write("/disk/config/settings.toml", 0, b"retea = \"fix\"\nretea_ip = \"10.0.2.60\"\nretea_masca = \"255.255.255.0\"\nretea_ruta = \"10.0.2.2\"\nretea_dns = \"10.0.2.3\"\n").expect("test: setari");
+    apply_settings();
+    assert!(cfg().ip == [10, 0, 2, 60], "test retea-setari: setarile de la pornire: {:?}", cfg());
+    net::set_mode(net::Mode::Dhcp { dns: None });
+    wait_for("DHCP nu revine dupa pornire", 10, &|| cfg().ip == [10, 0, 2, 15]);
+    serial_println!("test: retea-setari: adresa fixa citita la pornire, apoi DHCP din nou");
+    serial_println!("test: retea-setari OK");
 }
 
 /// P6-TUF-54 (coada #52), scenario `dispozitive`: the device manager on QEMU with a USB keyboard and mouse and an
