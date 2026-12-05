@@ -111,6 +111,7 @@ test-agenda = ["qemu-test"] # P6-TUF-60: agenda and contacts
 test-inregistrare = ["qemu-test"] # P6-TUF-61: sound recording
 test-diferente = ["qemu-test"] # P6-TUF-63: file and folder comparison (`diferente`)
 test-planificate = ["qemu-test"] # P6-TUF-64: the scheduled tasks (`planificate`)
+test-kronos-rezumat = ["qemu-test"] # P6-TUF-65: Kronos summarises a document (`kronos --rezuma`)
 test-blocare = ["qemu-test"] # P6-TUF-56: the lock screen
 test-retea-setari = ["qemu-test"] # P6-TUF-55: network settings (DHCP / fixed address / DNS) and the connection test
 test-teme = ["qemu-test"] # P6-TUF-48: the light theme and big text from Setari > Aspect

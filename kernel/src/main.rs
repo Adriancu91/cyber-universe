@@ -432,6 +432,8 @@ fn run_tests() -> ! {
     test_compare(); // P6-TUF-63
     #[cfg(feature = "test-planificate")]
     test_scheduled(); // P6-TUF-64
+    #[cfg(feature = "test-kronos-rezumat")]
+    test_summary(); // P6-TUF-65
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4384,6 +4386,57 @@ fn test_scheduled() {
     proc::kill(desk);
     proc::wait(desk);
     serial_println!("test: planificate OK");
+}
+
+/// P6-TUF-65 (coada #63), scenario `kronos-rezumat`: Kronos summarises a text file and a PDF in the terminal (the key
+/// sentences known in advance, a binary file refused), then a PDF in the window (`s` saves the summary next to it), then
+/// the editor's Ctrl+R starts the window by itself.
+#[cfg(feature = "test-kronos-rezumat")]
+fn test_summary() {
+    use drivers::keyboard::{Key, push_key};
+    let model = "/disk/kronos/mic_q8_0.kgr";
+    let run = |doc: &str| -> i64 {
+        let pid = proc::spawn_path("/bin/kronos", &["kronos", "--model", model, "--rezuma", doc]).expect("test: /bin/kronos");
+        proc::wait(pid)
+    };
+    assert!(run("/disk/rezumat/gradina.txt") == 0, "test rezumat: textul");
+    assert!(run("/disk/rezumat/gradina.pdf") == 0, "test rezumat: PDF-ul");
+    assert!(run("/disk/rezumat/date.bin") == 2, "test rezumat: fisierul binar");
+    serial_println!("test: kronos rezumat: din terminal OK");
+
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test rezumat: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let saved = "/disk/rezumat/gradina-rezumat.txt";
+    let _ = fs::remove(saved);
+    let app = proc::spawn_path("/bin/kronos", &["kronos", "--model", model, "--rezuma=/disk/rezumat/gradina.pdf"]).expect("test: /bin/kronos");
+    wait_for("fereastra nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    push_key(Key::Char('s'));
+    wait_for("rezumatul nu s-a salvat", 60, &|| fs::kind(saved).is_ok());
+    let text = alloc::string::String::from_utf8_lossy(&fs::read_all(saved).unwrap_or_default()).into_owned();
+    assert!(text.contains("Frazele cheie") && text.contains("- In concluzie, gradina comunitatii merge bine"), "test rezumat: fisierul {:?}", text);
+    sched::sleep_ms(300);
+    serial_println!("KRONOS-REZUMAT: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test rezumat: fereastra nu s-a inchis cu 0");
+
+    // The editor: Ctrl+R on the saved file opens Kronos' window (the default model place; Esc closes it either way).
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/rezumat/gradina.txt"]).expect("test: /bin/editor");
+    wait_for("editorul nu se deschide", 20, &|| ui::top_window().is_some_and(|(o, _)| o == ed));
+    sched::sleep_ms(300);
+    push_key(Key::Ctrl('r'));
+    wait_for("Ctrl+R nu deschide fereastra lui Kronos", 30, &|| ui::top_window().is_some_and(|(o, _)| o != ed));
+    sched::sleep_ms(2000);
+    push_key(Key::Escape);
+    wait_for("fereastra lui Kronos nu se inchide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == ed));
+    push_key(Key::Ctrl('q'));
+    assert!(proc::wait(ed) == 0, "test rezumat: editorul nu s-a inchis");
+    serial_println!("test: kronos rezumat OK");
 }
 
 #[cfg(feature = "test-diferente")]

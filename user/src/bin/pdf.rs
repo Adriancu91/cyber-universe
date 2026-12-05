@@ -94,6 +94,8 @@ fn load(path: &str) -> Result<Doc, String> {
 struct Viewer {
     doc: Doc,
     name: String,
+    /// P6-TUF-65: the whole path, for Kronos' summary (`k`).
+    path: String,
     page: usize,
     glyphs: Vec<Glyph>,
     /// Pixels per point; None = fit the page's width.
@@ -151,6 +153,11 @@ impl Viewer {
                 self.scroll = (0, 0);
             }
             'g' => self.goto = Some(String::new()),
+            // P6-TUF-65 (coada #63): Kronos summarises the document in its own window.
+            'k' => {
+                let r = cyber_user::spawn_with("/bin/kronos", &format!("--rezuma={}", self.path));
+                println!("pdf: k: rezumatul cu Kronos{}", if r < 0 { format!(" nu porneste: {}", error_text(r)) } else { String::new() });
+            }
             KEY_DOWN => self.scroll.1 += 80,
             KEY_UP => self.scroll.1 -= 80,
             KEY_RIGHT => self.scroll.0 += 80,
@@ -204,7 +211,7 @@ impl Viewer {
         let info = match &self.goto {
             Some(g) => format!("mergi la pagina: {}_  (Enter)", g),
             None => format!(
-                "{}   pagina {} / {}   {}%   n/p pagina  +/-/0 marire  g salt  Esc{}",
+                "{}   pagina {} / {}   {}%   n/p pagina  +/-/0 marire  g salt  k rezumat  Esc{}",
                 self.name,
                 self.page + 1,
                 self.doc.pages.len(),
@@ -308,7 +315,7 @@ fn main() -> i64 {
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
     let name = path.rsplit('/').next().unwrap_or(path).to_string();
-    let mut v = Viewer { doc, name, page: 0, glyphs: Vec::new(), zoom: None, scroll: (0, 0), goto: None };
+    let mut v = Viewer { doc, name, path: path.to_string(), page: 0, glyphs: Vec::new(), zoom: None, scroll: (0, 0), goto: None };
     v.show(0);
     v.draw(&mut c, &win);
     while let Some(e) = win.wait_event() {

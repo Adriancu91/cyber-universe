@@ -1,5 +1,5 @@
 # Kronos
-cuvinte: model limbaj ai inteligenta text continuare chat conversatie intrebare
+cuvinte: model limbaj ai inteligenta text continuare chat conversatie intrebare rezumat rezuma document pdf
 program: kronos-chat
 
 Modelul Kronos al proiectului, rulat pe procesor.
@@ -9,4 +9,8 @@ Sterge conversatia cere Sigur? si muta istoricul deoparte (conversatie-vechi-1.t
 Modelul doar continua text: raspunsul poate fi fara legatura. Esc inchide fereastra.
 Din terminal: kronos <text> continua textul si arata cate simboluri pe secunda.
 Optiuni: --model <cale> (implicit kronos_513_q8_0.kgr din /usb/kronos), --n <simboluri>.
+Rezumatul unui document: Ctrl+R in editor (fisierul salvat) sau k in cititorul PDF.
+Fereastra arata doua parti: Pe scurt = ce scrie Kronos (doar inceputul documentului incape in model),
+si Frazele cheie = cele mai importante fraze, luate chiar din text (fara model, din tot documentul).
+s = salveaza rezumatul langa document (<nume>-rezumat.txt). Din terminal: kronos --rezuma <fisier>.
 Chatul cu Kronos e si in panoul de pe TUF (fila Kronos).
