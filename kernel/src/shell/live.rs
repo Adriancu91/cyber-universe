@@ -899,8 +899,8 @@ fn session(minutes: u64, poll_ms: u64, puls_ms: u64, by_hand: bool) -> Result<Su
 /// P6-133 (C-159 step 4, C-158 point 6): the chipset watchdog (TCO, `hw/tco.rs`) armed while a live session runs — a
 /// frozen OS restarts by itself. A system thread reloads it every 10 s, but only while the session's loop has moved in
 /// the last 45 minutes (`tick`): a frozen scheduler AND a command stuck forever both end in a restart. Arming is allowed
-/// where `tco::armed_allowed` says (test builds; on the workstation only after a new command of Adrian — until then
-/// the session says `neactivat` and runs as before). If the cycle already feeds the watchdog, the session leaves it alone.
+/// where `tco::armed_allowed` says (test builds; on the workstation only with Adrian's key `/usb/hub/permite-paznic`,
+/// P6-351 step 6 — without it the session says `neactivat` and runs as before). If the cycle already feeds the watchdog, the session leaves it alone.
 pub const GUARD_SECS: u64 = 5 * 60;
 pub const STUCK_MS: u64 = 45 * 60_000;
 const GUARD_FEED_MS: u64 = 10_000;
@@ -994,7 +994,7 @@ pub fn guard_state() -> String {
     } else if crate::hw::tco::feeding() {
         String::from("armat de ciclu")
     } else if !crate::hw::tco::armed_allowed() {
-        String::from("neactivat (armarea pe calculatoare reale asteapta o comanda a lui Adrian)")
+        String::from("neactivat (pe calculatorul real doar cu cheia lui Adrian /usb/hub/permite-paznic)")
     } else {
         String::from("neactivat")
     }
