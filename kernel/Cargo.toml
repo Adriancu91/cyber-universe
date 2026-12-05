@@ -118,6 +118,7 @@ test-jurnale = ["qemu-test"]
 test-despre = ["qemu-test"]
 test-repornire = ["qemu-test"]
 test-revenire-aleasa = ["qemu-test"]
+test-files2 = ["qemu-test"]
 # P4-10: text editor (keys typed by QEMU), settings, opening a text file from the file manager.
 test-editor = ["qemu-test"]
 # P4-11: the Modules app driven with the real (emulated) mouse: install, start, stop, remove.

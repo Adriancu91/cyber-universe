@@ -404,6 +404,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-revenire-aleasa")]
     test_swap_with_old();
 
+    #[cfg(feature = "test-files2")]
+    test_files_comfort();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1339,7 +1342,7 @@ fn test_system_apps() {
 }
 
 /// P6-61 (C-84 item 7): the file manager on the stick (a writable copy of a Release-like stick at /usb): started
-/// without arguments it opens /usb; a whole folder is copied into a new folder, the new folder is renamed by typing,
+/// and moved to the recycle bin (P6-TUF-04): put back, moved again, deleted for good after a second `s`, the bin emptied.
 /// and deleted with everything in it only after a second `s`.
 #[cfg(feature = "test-files-usb")]
 fn test_files_usb() {
@@ -1392,19 +1395,94 @@ fn test_files_usb() {
     key(Key::Enter);
     wait_for("redenumirea nu a ajuns pe stick", &|| fs::kind("/usb/copie/docs") == Ok(fs::Kind::Dir));
     assert!(fs::kind("/usb/dosar-nou") == Err(fs::FsError::NotFound), "numele vechi a ramas");
-    let (x, y) = row(1); // .., copie/, docs/, pachete/
+    // P6-TUF-04: the recycle bin. `s` moves the folder to /usb/.cos at once (it can be put back)...
+    let (x, y) = row(1); // .., copie/, docs/, pachete/ (the bin is hidden)
+    click(x, y);
+    key(Key::Char('s'));
+    wait_for("dosarul nu a ajuns in cos", &|| fs::kind("/usb/.cos/copie/docs") == Ok(fs::Kind::Dir));
+    assert!(fs::kind("/usb/copie") == Err(fs::FsError::NotFound), "dosarul a ramas pe loc");
+    assert!(fs::read_all("/usb/.cos/.unde").is_ok_and(|d| d == b"copie\t/usb/copie\n"), "cosul nu tine minte locul");
+    // ... `b` opens the bin (.., copie/), `i` puts it back where it was ...
+    key(Key::Char('b'));
+    let (x, y) = row(1);
+    click(x, y);
+    key(Key::Char('i'));
+    wait_for("dosarul nu s-a intors din cos", &|| fs::read_all("/usb/copie/docs/mare.bin").is_ok_and(|d| d == src));
+    assert!(fs::kind("/usb/.cos/copie") == Err(fs::FsError::NotFound), "dosarul repus a ramas si in cos");
+    // ... in the bin, `s` deletes for good only after a second `s` ...
+    key(Key::Backspace); // /usb: .., copie/, docs/, pachete/
+    let (x, y) = row(1);
+    click(x, y);
+    key(Key::Char('s'));
+    wait_for("dosarul nu a ajuns a doua oara in cos", &|| fs::kind("/usb/.cos/copie") == Ok(fs::Kind::Dir));
+    key(Key::Char('b'));
+    let (x, y) = row(1);
     click(x, y);
     key(Key::Char('s'));
     sched::sleep_ms(300);
-    assert!(fs::kind("/usb/copie") == Ok(fs::Kind::Dir), "dosarul plin s-a sters fara al doilea s");
+    assert!(fs::kind("/usb/.cos/copie") == Ok(fs::Kind::Dir), "s-a sters definitiv fara al doilea s");
     key(Key::Char('s'));
-    wait_for("stergerea dosarului nu a ajuns pe stick", &|| fs::kind("/usb/copie") == Err(fs::FsError::NotFound));
+    wait_for("stergerea definitiva nu a ajuns pe stick", &|| fs::kind("/usb/.cos/copie") == Err(fs::FsError::NotFound));
     assert!(fs::read_all("/usb/docs/mare.bin").is_ok_and(|d| d == src), "originalul s-a schimbat");
+    // ... and `g` twice empties the bin.
+    key(Key::Backspace);
+    key(Key::Char('n')); // /usb/dosar-nou, selected
+    wait_for("al doilea dosar nou nu a aparut", &|| fs::kind("/usb/dosar-nou") == Ok(fs::Kind::Dir));
+    key(Key::Char('s'));
+    wait_for("dosarul nou nu a ajuns in cos", &|| fs::kind("/usb/.cos/dosar-nou") == Ok(fs::Kind::Dir));
+    key(Key::Char('b'));
     serial_println!("FILES-USB: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now (the bin, with "din /usb")
+    key(Key::Char('g'));
+    sched::sleep_ms(300);
+    assert!(fs::kind("/usb/.cos/dosar-nou") == Ok(fs::Kind::Dir), "cosul s-a golit fara al doilea g");
+    key(Key::Char('g'));
+    wait_for("cosul nu s-a golit", &|| fs::kind("/usb/.cos/dosar-nou") == Err(fs::FsError::NotFound));
+    key(Key::Char('q'));
+    assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
+    info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, cos: mutare, repunere, stergere definitiva, golire)");
+}
+
+/// P6-TUF-10: Files on the test disk: the three sort orders, an address typed after a click on the path (a file: its
+/// folder with it selected), a binary file not sent to the editor, the preview of a text file.
+#[cfg(feature = "test-files2")]
+fn test_files_comfort() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test files2: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let key = |c: Key| {
+        push_key(c);
+        sched::sleep_ms(200);
+    };
+    let files = proc::spawn_path("/bin/files", &["files", "/disk"]).expect("test: files");
+    wait_for("managerul de fisiere nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == files));
+    sched::sleep_ms(300);
+    key(Key::Char('z')); // by size
+    key(Key::Char('z')); // by type
+    key(Key::Char('z')); // by name again
+    let (_, (fx, fy)) = ui::top_window().unwrap();
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    push_mouse(MouseEvent { dx: (fx as isize + 100 - cx as isize) as i16, dy: (fy as isize + 38 - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(300); // the address bar, with "/disk" in it
+    for c in "/docs/mare.bin".chars() {
+        key(Key::Char(c));
+    }
+    key(Key::Enter);
+    key(Key::Enter); // mare.bin is selected: binary, not opened
+    key(Key::Char('j')); // mare.fnv: text, previewed on the right
+    serial_println!("FILES2: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
     key(Key::Char('q'));
     assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
-    info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, stergere cu confirmare)");
+    info!("test: files mai comod OK (sortare, adresa, fisier binar, previzualizare)");
 }
 
 /// P6-TUF-05: the log viewer `/bin/jurnale` with simulated keys: the system log (a search finds one warning

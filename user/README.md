@@ -17,11 +17,15 @@
 - `mod_salut` — programul modulului de test `salut` (`modules/salut`); programele `mod_*` nu intră în `/bin`, ci în pachetele de module.
 - `monitor` — monitorul sistemului: memorie, procesor, programele care merg (actualizat la o secundă); clic pe un program + `o` îl oprește.
 - `files` — managerul de fișiere: navigare, deschidere (directoare, programe), copiere/lipire de fișiere și de dosare întregi,
-  ștergere (un dosar plin: `s` de două ori), dosar nou (`n`), redenumire (`r`, scrii numele, Enter; Esc renunță), butonul
+  ștergere = mutare în **coșul de gunoi** al discului (`<disc>/.cos`, P6-TUF-04; butonul „Cos” / `b` îl deschide, acolo
+  „Repune” / `i` pune la loc, `s` de două ori șterge definitiv, `g` de două ori golește; biblioteca: `src/cos.rs`; idee luată
+  din comportamentul coșului din Windows / Ubuntu, cod scris de noi), dosar nou (`n`), redenumire (`r`, scrii numele, Enter; Esc renunță), butonul
   „Stick” (`u`) = `/usb`; mărimea fișierelor în dreapta. Fără argument pornește în `/usb` dacă e un stick, altfel în `/`.
   Pe stick, după fiecare schimbare scrie imediat tot pe stick („scris pe stick”), ca să-l poți scoate. Scrie doar pe discuri
   marcate `cyber.rw` (niciodată pe discurile calculatorului); fișierele secrete (token, chei) nu se văd și nu se copiază.
-  Butoane sus și taste (Enter, Backspace, j/k, c, v, s, n, r, u, q). Primul argument = directorul de pornire.
+  Butoane sus și taste (Enter, Backspace, j/k, c, v, s, n, r, u, b, i, g, l, z, q). P6-TUF-10: bara de adresă (`l` sau clic pe
+  cale), sortare (`z`: nume / mărime / tip), previzualizare în dreapta (primele rânduri ale unui text), deschidere după tip
+  (un fișier binar nu mai merge în editor). Test: scenariul `files2`. Primul argument = directorul de pornire.
   Test pentru amândouă: scenariul `sysapps` (clicuri și taste simulate, captura `tests/screens/sysapps.png`);
   pe stick: scenariul `files-usb` (P6-61, captura `tests/screens/files-usb.png`).
 - `jurnale [rapoarte]` — vizualizatorul de jurnale (P6-TUF-05): jurnalul sistemului (ca `log` din shell, cu ora ceasului)
