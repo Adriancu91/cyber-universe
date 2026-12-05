@@ -14,6 +14,13 @@
 //! puts the old version back if the new one never confirms.
 //! P6-75 (C-105): `actualizeaza --versiune os-<N>` asks for exactly that release (`/releases/tags/os-<N>`) instead of the
 //! latest one; everything else is the same.
+//! P6-TUF-25 step 1 (coada #23): a release may carry `SHA256SUMS.sig` (ECDSA P-256 over SHA256SUMS, DER, as `openssl
+//! dgst -sha256 -sign` writes it) and `ACTUALIZARE.toml` (versiune, fel = securitate|mica|mare, minim, note; listed in
+//! SHA256SUMS, so the signature covers it). When the OS has the project's public key (`/etc/cheie-actualizari.pub`,
+//! 65 bytes 04||x||y in hex; `cheie` in update.conf), only releases signed with it are taken. Without the key (until
+//! the centre gives it) only the sums are checked, with a warning. A release older than the stick's (the versiune of
+//! its ACTUALIZARE.toml) is refused unless asked for by name (`--versiune`); one whose `minim` is above the stick's
+//! version too. The manifest is copied to the stick with the other files.
 //! Exit code 0 = updated or already up to date, 1 = nothing changed because of an error.
 #![no_std]
 #![no_main]
@@ -39,14 +46,56 @@ use http_client::{read_file, split_url};
 const MAX_BODY: usize = 12 * 1024 * 1024;
 /// Release file -> place on the stick (docs/USB.md, variant B). VERSIUNE goes last, so it changes only when the
 /// rest did.
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 7] = [
     ("BOOTX64.EFI", "EFI/BOOT/BOOTX64.EFI"),
     ("kernel", "boot/kernel"),
     ("initrd.tar", "boot/initrd.tar"),
     ("limine.conf", "boot/limine/limine.conf"),
     ("limine-uefi-cd.bin", "boot/limine/limine-uefi-cd.bin"),
+    // P6-TUF-25: optional (older releases have none); kept on the stick for the next update's version checks.
+    ("ACTUALIZARE.toml", "ACTUALIZARE.toml"),
     ("VERSIUNE", "VERSIUNE"),
 ];
+/// Files a release may lack.
+const OPTIONAL: [&str; 1] = ["ACTUALIZARE.toml"];
+
+/// P6-TUF-25: what `ACTUALIZARE.toml` says about a release.
+struct Manifest {
+    version: u32,
+    kind: String,
+    minimum: u32,
+    notes: String,
+}
+
+fn manifest(text: &str) -> Option<Manifest> {
+    let mut m = Manifest { version: 0, kind: String::from("mare"), minimum: 0, notes: String::new() };
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let v = v.trim().trim_matches('"');
+        match k.trim() {
+            "versiune" => m.version = v.parse().ok()?,
+            "fel" if matches!(v, "securitate" | "mica" | "mare") => m.kind = v.to_string(),
+            "minim" => m.minimum = v.parse().unwrap_or(0),
+            "note" => m.notes = v.to_string(),
+            _ => {}
+        }
+    }
+    (m.version > 0).then_some(m)
+}
+
+/// The project's public key from `path` (hex of 04||x||y, spaces and line ends ignored); None when there is none.
+fn public_key(path: &str) -> Option<Result<cyber_crypto::p256::PublicKey, String>> {
+    let text = read_file(path, 1024)?;
+    let hex: Vec<u8> = text.iter().copied().filter(|b| b.is_ascii_hexdigit()).collect();
+    let bytes: Option<Vec<u8>> =
+        hex.chunks(2).map(|c| core::str::from_utf8(c).ok().and_then(|s| u8::from_str_radix(s, 16).ok())).collect();
+    Some(
+        bytes
+            .filter(|b| b.len() == 65)
+            .and_then(|b| cyber_crypto::p256::PublicKey::new(&b))
+            .ok_or_else(|| format!("cheia de semnare din {} e stricata", path)),
+    )
+}
 
 /// The files copied to boot/vechi/ before an update (P6-50): (place on the stick, its copy).
 const KEPT: [(&str, &str); 3] =
@@ -62,6 +111,8 @@ struct Config {
     address: Option<String>,
     token: String,
     dir: String,
+    /// P6-TUF-25: the project's public key for release signatures.
+    key: String,
 }
 
 fn config() -> Config {
@@ -72,6 +123,7 @@ fn config() -> Config {
         address: None,
         token: "/usb/github.token".to_string(),
         dir: "/usb".to_string(),
+        key: "/etc/cheie-actualizari.pub".to_string(),
     };
     let Some(text) = read_file("/etc/update.conf", 4096) else { return c };
     for line in core::str::from_utf8(&text).unwrap_or("").lines() {
@@ -88,6 +140,7 @@ fn config() -> Config {
             "address" => c.address = Some(value),
             "token" => c.token = value,
             "dir" => c.dir = value,
+            "cheie" => c.key = value,
             _ => println!("actualizeaza: /etc/update.conf: nume necunoscut: {}", name),
         }
     }
@@ -193,6 +246,11 @@ fn repair(c: &Config) {
     }
 }
 
+/// The files of a release to put on the stick: every one of FILES, without the optional ones it does not have.
+fn files_of(has: &dyn Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
+    FILES.iter().copied().filter(|(name, _)| !OPTIONAL.contains(name) || has(name)).collect()
+}
+
 fn cleanup(c: &Config) {
     for (_, rel) in FILES {
         let _ = cyber_user::remove(&format!("{}.nou", path_of(c, rel)));
@@ -296,6 +354,46 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
         }
         Ok(out)
     };
+    // P6-TUF-25: the signature over SHA256SUMS (it lists every file, the manifest too).
+    let has = |name: &str| assets.iter().any(|a| a.get("name").and_then(Value::as_str) == Some(name));
+    match public_key(&c.key) {
+        Some(Ok(key)) => {
+            if !has("SHA256SUMS.sig") {
+                return Err(format!("versiunea {} nu e semnata: OS-ul ia doar versiuni semnate de proiect", tag));
+            }
+            let sig = download("SHA256SUMS.sig")?;
+            if !key.verify::<Sha256>(sums.as_bytes(), &sig) {
+                return Err(format!("semnatura versiunii {} nu e buna (alt semnatar sau fisiere schimbate): nu o iau", tag));
+            }
+            println!("actualizeaza: semnatura verificata (cheia proiectului)");
+        }
+        Some(Err(e)) => return Err(e),
+        None => println!("actualizeaza: atentie: OS-ul nu are inca cheia de semnare ({}); verific doar sumele SHA-256", c.key),
+    }
+    let tag_number: Option<u32> = tag.strip_prefix("os-").and_then(|n| n.parse().ok());
+    let on_stick = read_file(&path_of(c, "ACTUALIZARE.toml"), 4096).and_then(|t| manifest(&String::from_utf8_lossy(&t)));
+    if has("ACTUALIZARE.toml") {
+        let data = download("ACTUALIZARE.toml")?;
+        if Sha256::digest(&data) != sum_of("ACTUALIZARE.toml")? {
+            return Err("ACTUALIZARE.toml nu se potriveste cu SHA256SUMS".to_string());
+        }
+        let m = manifest(&String::from_utf8_lossy(&data)).ok_or("ACTUALIZARE.toml stricat (lipseste versiunea)")?;
+        if tag_number.is_some_and(|n| n != m.version) {
+            return Err(format!("ACTUALIZARE.toml spune versiunea {}, dar eticheta e {}", m.version, tag));
+        }
+        println!("actualizeaza: fel: {} (versiunea {}){}{}", m.kind, m.version, if m.notes.is_empty() { "" } else { " - " }, m.notes);
+        if let Some(cur) = &on_stick {
+            if m.version < cur.version && wanted.is_none() {
+                return Err(format!(
+                    "{} e mai veche decat versiunea de pe stick ({}): nu cobor singur; pentru intoarcere: actualizeaza --versiune {} sau Revenire",
+                    tag, cur.version, tag
+                ));
+            }
+            if cur.version < m.minimum {
+                return Err(format!("de la versiunea de pe stick ({}) nu se poate sari direct la {} (cere cel putin {})", cur.version, tag, m.minimum));
+            }
+        }
+    }
     let version = download("VERSIUNE")?;
     if Sha256::digest(&version) != sum_of("VERSIUNE")? {
         return Err("VERSIUNE nu se potriveste cu SHA256SUMS".to_string());
@@ -308,8 +406,9 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
         return Ok(());
     }
 
+    let files = files_of(&has);
     // 1. Every file downloaded, checked and written next to the old one as <name>.nou.
-    for (name, rel) in FILES {
+    for &(name, rel) in &files {
         let sum = sum_of(name)?;
         let data = if name == "VERSIUNE" { version.clone() } else { download(name)? };
         let got = Sha256::digest(&data);
@@ -332,7 +431,7 @@ fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {
     // 2. Into place: old -> .vechi, .nou -> name, .vechi deleted. Each step leaves a startable stick or one that
     //    `repair` fixes at the next run.
     SWAPPING.store(true, Ordering::Relaxed);
-    for (_, rel) in FILES {
+    for &(_, rel) in &files {
         let dest = path_of(c, rel);
         let (new, old) = (format!("{}.nou", dest), format!("{}.vechi", dest));
         if exists(&dest) {

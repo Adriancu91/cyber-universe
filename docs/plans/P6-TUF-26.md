@@ -70,5 +70,10 @@ Totul e verificat: doar pachete semnate de proiect, cu suma corectă.
 1. Catalogul stă într-un depozit separat (`cyber-magazin`, propunere) sau în hub?
 2. Pachetele nesemnate să poată fi instalate deloc (cu „da”), sau niciodată?
 
+## Decizii (Adrian, 5 dec 11:49)
+
+- Catalogul stă într-un repo separat, `cyber-magazin`, făcut mai târziu de sesiunea OS sau de Adrian.
+- Pachete nesemnate: **niciodată** (nici cu „da”). Semnătura folosește aceeași cheie P-256 ca actualizările (P6-TUF-25).
+
 ## Surse
 Idei din documentația publică a magazinelor de aplicații de pe desktop (GNOME Software, F-Droid: catalog semnat separat de pachete). Formatul și codul sunt ale noastre.

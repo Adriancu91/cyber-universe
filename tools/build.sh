@@ -87,6 +87,10 @@ cp -r "$ROOT/boot/initrd/." "$INITRD_ROOT/"
 for p in "${PROGRAMS[@]}"; do cp "$USER_BIN/$p" "$INITRD_ROOT/bin/$p"; done
 # Trusted web roots (tools/roots.py, Mozilla list) -> /etc/certs, looked up by name by /bin/fetch.
 mkdir -p "$INITRD_ROOT/etc/certs"
+# P6-TUF-25: the `update` scenario's OS trusts the TEST signing key of tools/update-test-server.py (never a real build).
+if [[ ",$EXTRA_FEATURES," == *",test-update,"* ]]; then
+    python3 "$ROOT/tools/update-test-server.py" --cheie > "$INITRD_ROOT/etc/cheie-actualizari.pub"
+fi
 cp "$ROOT"/boot/certs/*.[0-9] "$INITRD_ROOT/etc/certs/"
 ( cd "$INITRD_ROOT" && tar --format=ustar --owner=0 --group=0 --sort=name -cf "$ISO_ROOT/boot/initrd.tar" * )
 echo "    module_path: boot():/boot/initrd.tar" >> "$ISO_ROOT/boot/limine/limine.conf"

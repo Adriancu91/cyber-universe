@@ -84,6 +84,28 @@ Ce lipsește:
 1. Reparațiile de securitate să se instaleze singure (implicit), sau să ceară și ele „da”?
 2. Cine ține cheia de semnare: doar CI-ul, sau și o copie la tine pe stick sau pe hârtie?
 
+## Decizii (Adrian, 5 dec 11:49)
+
+- Actualizările de securitate se instalează singure, dar **niciodată** în timpul unui test pe placă sau al unei antrenări
+  (`laborator-ocupat` ≠ LIBER, `auto\teste.txt` pe stick sau o `lucrare` în curs). Versiunile mari cer „da” de la Adrian.
+- Cheia de semnare: secret GitHub în CI (`CHEIE_SEMNARE_ACTUALIZARI`) + o copie **pe hârtie** la Adrian (nu pe stick).
+  Unealta: `tools/cheie-actualizari.py nou` (64 de caractere pentru hârtie, PEM pentru secret, cheia publică în
+  `boot/initrd/etc/cheie-actualizari.pub`); `din-hartie` o reface.
+- Pasul 1 făcut (`wip/tuf-actualizari`): `ACTUALIZARE.toml` + `SHA256SUMS.sig` verificate de `actualizeaza`; fără
+  coborâre tăcută; `minim` respectat; CI scrie manifestul și semnează când are secretul. Până există cheia reală,
+  OS-ul fără cheie verifică doar sumele (cu avertisment).
+
+- **De pus în `.github/workflows/ci.yml` de centru sau de sesiunea OS** (tokenul laboratorului nu are dreptul `workflow`):
+  pasul „Fișierele pentru Release (P6-07)” primește mediul de mai jos; fără el `release-files.sh` lucrează ca înainte
+  (fără manifest și fără semnătură).
+
+```yaml
+        env:
+          VERSIUNE_OS: ${{ github.run_number }}
+          MESAJ_COMMIT: ${{ github.event.head_commit.message }}
+          CHEIE_SEMNARE_ACTUALIZARI: ${{ secrets.CHEIE_SEMNARE_ACTUALIZARI }}
+```
+
 ## Surse
 - Ideile (nu codul) din documentația publică a actualizărilor A/B (Android, ChromeOS) și din The Update Framework (TUF, theupdateframework.io): semnături separate de server, fără coborâre, chei rotite.
 - FIPS 186-4 (ECDSA). Codul e al nostru (`crypto/`).

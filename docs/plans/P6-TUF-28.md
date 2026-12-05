@@ -62,6 +62,10 @@ Un **seif**: un singur fișier criptat pe stick, deschis cu o parolă pe care o 
 ## Întrebări pentru Adrian
 1. Pentru testele automate fără tine: varianta (a), (b) sau (c) din pasul 6? Propunerea e (a).
 
+## Decizii (Adrian, 5 dec 11:49)
+
+- Varianta (a): un token separat, cu drepturi minime (doar rapoartele în hub), ținut în afara seifului.
+
 ## Surse
 - RFC 9106 (Argon2), RFC 7693 (BLAKE2), RFC 8439 (ChaCha20-Poly1305).
 - Idei din documentația publică a seifurilor de parole (KeePassXC: KDBX cu Argon2; `pass`). Codul e al nostru.

@@ -63,5 +63,10 @@ Sistemul pune limitele **din afară**, pentru fiecare aplicație instalată:
 ## Întrebări pentru Adrian
 1. Modulele vechi fără declarație: blocate (propunere) sau lăsate libere o vreme?
 
+## Decizii (Adrian, 5 dec 11:49)
+
+- Modulele care există primesc **o singură dată, automat, exact drepturile pe care le folosesc azi**; după aceea,
+  orice drept nou cere aprobare.
+
 ## Surse
 Idei din documentația publică OpenBSD pledge(2) / unveil(2), Android (permisiuni declarate în manifest, aprobate de utilizator, retrase din setări) și Flatpak (permisiuni în manifest, „portaluri”). Codul e al nostru.

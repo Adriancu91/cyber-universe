@@ -3415,7 +3415,12 @@ fn test_update() {
     for f in ["/disk/boot/kernel.nou", "/disk/EFI/BOOT/BOOTX64.EFI.nou", "/disk/boot/initrd.tar.vechi"] {
         assert!(fs::kind(f).is_err(), "test: {} a ramas pe disc", f);
     }
+    // P6-TUF-25: only releases signed with the project's key (here the test key in /etc/cheie-actualizari.pub).
+    assert!(run(Some(b"tok-nesemnat"), "fara semnatura") == 1, "test: o versiune nesemnata trebuia refuzata");
+    assert!(run(Some(b"tok-strain"), "semnatura straina") == 1, "test: o semnatura straina trebuia refuzata");
+    assert!(fs::read_all("/disk/boot/kernel").ok() == Some(old_kernel.clone()), "test: o versiune refuzata a atins nucleul");
     assert!(run(Some(b"tok-bun\n"), "actualizare") == 0, "test: actualizarea a esuat");
+    assert!(fs::read_all("/disk/ACTUALIZARE.toml").is_ok_and(|m| m.starts_with(b"versiune = 42\n")), "test: ACTUALIZARE.toml lipseste");
     // P6-50: the running version kept in boot/vechi/, the next boot marked as a trial.
     assert!(fs::read_all("/disk/boot/vechi/kernel").ok() == Some(old_kernel.clone()), "test: boot/vechi/kernel nu e nucleul vechi");
     assert!(fs::read_all("/disk/boot/incercare.txt").is_ok_and(|m| m.starts_with(b"de-incercat\nos-42")), "test: marcajul de incercare lipseste");
@@ -3427,6 +3432,12 @@ fn test_update() {
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "versiunea os-42") == 0, "test: --versiune os-42 a esuat");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k.len() == 1_300_007), "test: --versiune a stricat nucleul");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k != old_kernel && k.len() == 1_300_007), "test: nucleul nu e cel nou");
+    // P6-TUF-25: no silent downgrade (os-40 after os-42), only when asked by name; no jump over `minim`.
+    assert!(run(Some(b"tok-vechi"), "versiune mai veche") == 1, "test: coborarea la os-40 trebuia refuzata");
+    assert!(run(Some(b"tok-sarit"), "minim nerespectat") == 1, "test: os-43 cere minim 43");
+    assert!(run_with(Some(b"tok-vechi"), &["--versiune", "os-40"], "intoarcere ceruta") == 0, "test: --versiune os-40 a esuat");
+    assert!(fs::read_all("/disk/ACTUALIZARE.toml").is_ok_and(|m| m.starts_with(b"versiune = 40\n")), "test: os-40 nu e pe stick");
+    assert!(run(Some(b"tok-bun"), "inapoi la os-42") == 0, "test: inapoi la os-42 a esuat");
     info!("test: actualizarea OK (fara token refuzat, suma gresita fara schimbari, copie veche refacuta, la zi a doua oara, --versiune)");
 }
 

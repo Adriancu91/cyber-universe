@@ -7,16 +7,40 @@ storage the API redirects to, both HTTPS (TLS 1.3, certificate for test.cyber.lo
   - storage on 127.0.0.1:18446: the file, with Content-Length; refuses requests that still carry the token (the real
     storage refuses them too) and the whole stick image (the update must not download it).
 Token "tok-bun" gets the right files; "tok-stricat" gets a kernel with one byte changed (its sum must not match).
-`update-test-server.py --files DIR` only writes the release files to DIR (used by tools/after-update.sh)."""
+P6-TUF-25 (signed releases): every release has ACTUALIZARE.toml and SHA256SUMS.sig, an ECDSA P-256 signature over
+SHA256SUMS made with a TEST key derived from a fixed text (not a secret: it only exists for this scenario).
+"tok-nesemnat" gets os-42 without SHA256SUMS.sig, "tok-strain" one signed with another key, "tok-vechi" has os-40 as
+the latest release (a downgrade), "tok-sarit" has os-43 whose manifest asks for at least version 43 on the stick.
+`update-test-server.py --files DIR` only writes the release files to DIR (used by tools/after-update.sh).
+`update-test-server.py --cheie` prints the test public key (hex of 04||x||y; tools/build.sh puts it in the initrd).
+Inspiration (ideas only): signed package indexes of Linux distributions (one signature over the list of sums)."""
 import hashlib, json, os, socket, ssl, sys, threading
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 D = sys.path[0] + "/../tls/tests/data"
 REPO = "Adriancu91/cyber-universe"
 TAG = "os-42"
-TOKENS = {"tok-bun", "tok-stricat"}
+TOKENS = {"tok-bun", "tok-stricat", "tok-nesemnat", "tok-strain", "tok-vechi", "tok-sarit"}
+# The release each token sees as the latest.
+LATEST = {"tok-vechi": 40, "tok-sarit": 43}
 
 
-def release_files():
+def test_key(seed):
+    n = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+    d = int.from_bytes(hashlib.sha256(seed.encode()).digest(), "big") % (n - 1) + 1
+    return ec.derive_private_key(d, ec.SECP256R1())
+
+
+KEY = test_key("cyber-universe: cheia de TEST pentru actualizari")
+FOREIGN = test_key("altcineva: cheie straina")
+
+
+def public_hex(key):
+    return key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint).hex()
+
+
+def release_files(version=42, key=KEY):
     """The files of the test release: deterministic bytes, a few clusters to a few thousand of them."""
     def data(seed, size):
         out, block = bytearray(), seed.encode()
@@ -31,12 +55,20 @@ def release_files():
         "limine.conf": b"timeout: 0\n\n/Cyber Universe OS (actualizat)\n    protocol: limine\n    kernel_path: boot():/boot/kernel\n",
         "limine-uefi-cd.bin": data("cd", 300_000),
         "cyber-universe-usb.img": b"nu se descarca",
-        "VERSIUNE": b"commit test-actualizare-42\ndata 2026-10-22T00:00:00Z\n",
+        "ACTUALIZARE.toml": (f'versiune = {version}\nfel = "securitate"\nminim = {43 if version == 43 else 0}\n'
+                             'note = "proba de actualizare semnata"\n').encode(),
+        "VERSIUNE": f"commit test-actualizare-{version}\ndata 2026-10-22T00:00:00Z\n".encode(),
     }
     sums = "".join(f"{hashlib.sha256(v).hexdigest()}  {k}\n" for k, v in files.items())
     files["SHA256SUMS"] = sums.encode()
+    if key is not None:
+        files["SHA256SUMS.sig"] = key.sign(files["SHA256SUMS"], ec.ECDSA(hashes.SHA256()))
     return files
 
+
+if len(sys.argv) == 2 and sys.argv[1] == "--cheie":
+    print(public_hex(KEY))
+    sys.exit(0)
 
 if len(sys.argv) == 3 and sys.argv[1] == "--files":
     os.makedirs(sys.argv[2], exist_ok=True)
@@ -44,8 +76,18 @@ if len(sys.argv) == 3 and sys.argv[1] == "--files":
         open(os.path.join(sys.argv[2], name), "wb").write(body)
     sys.exit(0)
 
-FILES = release_files()
-NAMES = list(FILES)
+RELEASES = {}
+
+
+def release_for(token, version):
+    """The files of release os-<version> as `token` sees them (cached: ECDSA signatures are randomised)."""
+    k = (token if token in ("tok-nesemnat", "tok-strain") else "", version)
+    if k not in RELEASES:
+        key = None if token == "tok-nesemnat" else FOREIGN if token == "tok-strain" else KEY
+        RELEASES[k] = release_files(version, key)
+    return RELEASES[k]
+
+
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.minimum_version = ssl.TLSVersion.TLSv1_3
 ctx.load_cert_chain(D + "/ec.pem", D + "/ec.key")
@@ -92,24 +134,33 @@ def api(conn):
     if token not in TOKENS:
         return reply(conn, 401, b'{"message":"Bad credentials"}', "application/json"), "401 token necunoscut"
     # P6-75 (C-105): `actualizeaza --versiune os-42` asks for the tag; any other tag is 404, as on GitHub.
-    if line in (f"GET /repos/{REPO}/releases/latest HTTP/1.1", f"GET /repos/{REPO}/releases/tags/{TAG} HTTP/1.1"):
+    # P6-TUF-25: the token's own latest release (os-40 for tok-vechi, os-43 for tok-sarit) exists as a tag too.
+    latest = LATEST.get(token, 42)
+    tags = {f"GET /repos/{REPO}/releases/tags/os-{v} HTTP/1.1": v for v in {42, latest}}
+    tags[f"GET /repos/{REPO}/releases/latest HTTP/1.1"] = latest
+    if line in tags:
         if h.get("accept") != "application/vnd.github+json":
             return reply(conn, 400, b"Accept gresit"), "400 accept"
-        assets = [{"url": f"https://test.cyber.local:18445/repos/{REPO}/releases/assets/{100 + i}", "id": 100 + i,
+        version = tags[line]
+        tag = f"os-{version}"
+        files = release_for(token, version)
+        assets = [{"url": f"https://test.cyber.local:18445/repos/{REPO}/releases/assets/{1000 * version + i}", "id": 1000 * version + i,
                    "name": n, "label": "", "uploader": {"login": "github-actions[bot]"}, "content_type": "application/octet-stream",
-                   "state": "uploaded", "size": len(FILES[n]), "browser_download_url": f"https://github.com/{REPO}/releases/download/{TAG}/{n}"}
-                  for i, n in enumerate(NAMES)]
-        body = json.dumps({"tag_name": TAG, "name": TAG, "draft": False, "prerelease": False,
+                   "state": "uploaded", "size": len(files[n]), "browser_download_url": f"https://github.com/{REPO}/releases/download/{tag}/{n}"}
+                  for i, n in enumerate(files)]
+        body = json.dumps({"tag_name": tag, "name": tag, "draft": False, "prerelease": False,
                            "body": "Construit și testat de CI (test).", "assets": assets}).encode()
         return reply(conn, 200, body, "application/json", chunked=True), "200 release"
     prefix = f"GET /repos/{REPO}/releases/assets/"
     if line.startswith(prefix) and line.endswith(" HTTP/1.1"):
-        n = int(line[len(prefix):-9]) - 100
+        version, n = divmod(int(line[len(prefix):-9]), 1000)
         if h.get("accept") != "application/octet-stream":
             return reply(conn, 400, b"Accept gresit"), "400 accept"
-        sig = "stricat" if token == "tok-stricat" else "bun"
-        loc = f"https://test.cyber.local:18446/stocare/{NAMES[n]}?semnatura={sig}"
-        return reply(conn, 302, b"", extra=f"Location: {loc}\r\n"), f"302 {NAMES[n]}"
+        names = list(release_for(token, version))
+        if n >= len(names):
+            return reply(conn, 404, b'{"message":"Not Found"}', "application/json"), "404 asset"
+        loc = f"https://test.cyber.local:18446/stocare/{version}/{names[n]}?semnatura={token}"
+        return reply(conn, 302, b"", extra=f"Location: {loc}\r\n"), f"302 {names[n]} (os-{version})"
     return reply(conn, 404, b'{"message":"Not Found"}', "application/json"), "404 " + line
 
 
@@ -118,13 +169,15 @@ def storage(conn):
     if "authorization" in h:
         return reply(conn, 400, b"<Error>Only one auth mechanism allowed</Error>", "application/xml"), "400 token trimis la stocare"
     path = line.split(" ")[1]
-    name, _, sig = path.removeprefix("/stocare/").partition("?semnatura=")
-    if name not in FILES:
+    where, _, token = path.removeprefix("/stocare/").partition("?semnatura=")
+    version, _, name = where.partition("/")
+    files = release_for(token, int(version)) if version.isdigit() else {}
+    if name not in files:
         return reply(conn, 404, b"nu exista"), "404 " + name
     if name == "cyber-universe-usb.img":
         return reply(conn, 500, b"imaginea intreaga nu trebuia ceruta"), "500 imaginea ceruta"
-    body = FILES[name]
-    if name == "kernel" and sig == "stricat":
+    body = files[name]
+    if name == "kernel" and token == "tok-stricat":
         body = body[:1000] + bytes([body[1000] ^ 1]) + body[1001:]
     return reply(conn, 200, body), f"200 {name} ({len(body)} octeti)"
 
