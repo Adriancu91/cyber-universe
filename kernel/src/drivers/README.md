@@ -405,6 +405,14 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     comună; în QMD doar programul, registrele, blocul 256 → 32 și memoria comună; grila, cbuf-ul și lista neschimbate, 24 + 24 la
     #513). Rândul `kt antrenare-513 lansari pe ln_fwd_q8_w si q8_rows_w`. Testat în `kronos-gpu-antrenare-513-q8-rw`
     (`gpu pas-dw-sim nt-plin-q8-wqa-cst-rw`). Modelele în SIMULARE: `ln_fwd_q8_w_on_cpu`, `q8_rows_w_on_cpu` (`ROWS_W_NEEDS`).
+    **P6-345 (nota Cyber-GPU `C-169_S77_q8-pmax.md`, `a0abc4a`): `--pas-q8-pmax`** (`TRAIN_513_Q8_PMAX_IN_CYCLE`), peste `-wqa`,
+    după `finish_cst` / `finish_pp`, înainte de `finish_wsu` / `finish_rows_w`: `q8_train::finish_pmax`, producătorii lui dY / X ai
+    perechilor (`mm_s8_v9n_nt_rs_gelu` / `_geluf`) pe gemenii `_gelu_pm` / `_geluf_pm` (scriu și maximele parțiale), perechile pe
+    un tabel nou (`q8_wmax` cu mai puține blocuri, `q8_wscale` → `q8_wscale_g`); lista neschimbată. Zona (`Plan::pmax_area`:
+    tabelele, scrise o dată, + parțialele; ~15,34 MB la #513 lot 6) mapată după toate celelalte. Niciodată cu `-csw` / `-wsf` /
+    `-pf`. Rândurile `kt antrenare-513 producatori pe _gelu_pm / _geluf_pm` și `kt antrenare-513 zona maximelor producatorilor
+    KiB`. Testat în `kronos-gpu-antrenare-513-q8-pmax` (`gpu pas-dw-sim nt-plin-q8-wqa-cst-pmax`). Modelele în SIMULARE:
+    `mm_s8_v9n_nt_rs_gelu_pm_on_cpu`, `mm_s8_v9n_nt_rs_geluf_pm_on_cpu`, `q8_wscale_g_on_cpu`.
     **P6-338 (nota Cyber-GPU `C-173_3a_proba-gol.md`, `69c93fe`): proba golului `--proba-gol-lansari`** (în afara pasului,
     `GAP_PROBE_IN_CYCLE`, imediat după `--tablou*` / `--viteza-1800` sau prima): `gpu_i10::gap_step`, imediat după
     `i10-cost-lansare`, cu același QMD `add64` — o trimitere cu 4 serii × 64 lansări (`launch_cost::encode_gap_probe`: G1 nimic,

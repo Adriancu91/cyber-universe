@@ -982,6 +982,14 @@ pub static TRAIN_513_Q8_WSF_IN_CYCLE: core::sync::atomic::AtomicBool = core::syn
 /// `--pas-q8-rw` only (cycle) and `gpu pas-dw-sim nt-plin-q8-wqa-cst-rw` (test build). Off by default.
 pub static TRAIN_513_Q8_RW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-345 (C-169 §77 / §80, cyber-gpu `a0abc4a`, note C-169_S77_q8-pmax): the 24 producers of the `-wqa` pairs' dY / X
+/// (`mm_s8_v9n_nt_rs_gelu` / `_geluf`) on their `_pm` twins, which also write the partial maxima, and the pairs'
+/// `q8_wmax` (fewer blocks) / `q8_wscale` -> `q8_wscale_g` on a new table (`q8_train::finish_pmax`, after `finish_cst` /
+/// `finish_pp`, before `finish_wsu` / `finish_rows_w`; list unchanged), the same bits in SIMULARE. Needs `-wqa`; never with
+/// `-csw`, `-wsf` or `-pf`. `--pas-q8-pmax` only (cycle) and `gpu pas-dw-sim nt-plin-q8-wqa-cst-pmax` (test build). Off by
+/// default.
+pub static TRAIN_513_Q8_PMAX_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-331 (C-173 (2) step A1, cyber-gpu `c2755d5`, note `C-173_A1_attn0-v5.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`],
 /// the step's dS slot (`Attn0Programs::v4`) gets `attn_back_tile0_tc_v5` in place of `attn_back_tile0_tc_v4` (the same
 /// arguments, block, grid, shared memory and 56 registers; only the zeros right of the diagonal tile are no longer

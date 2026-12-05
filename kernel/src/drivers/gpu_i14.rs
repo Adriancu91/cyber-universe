@@ -13450,6 +13450,10 @@ const KT_513_Q8_WSU: &str = "kt antrenare-513 lansari pe q8_wscale_u";
 const KT_513_Q8_WSF: &str = "kt antrenare-513 q8_wscale lipite in q8_wmax_sc";
 // P6-343 (C-169 §75, note C-169_S75_q8-rw): the `ln_fwd_q8` + `q8_rows` launches moved to the one-warp-per-row twins.
 const KT_513_Q8_RW: &str = "kt antrenare-513 lansari pe ln_fwd_q8_w si q8_rows_w";
+// P6-345 (C-169 §77, note C-169_S77_q8-pmax): the producers moved to their `_pm` twins (24 at #513; 0 = not used) and
+// the size of the partials' area in KiB.
+const KT_513_Q8_PMAX: &str = "kt antrenare-513 producatori pe _gelu_pm / _geluf_pm";
+const KT_513_Q8_PMAX_KIB: &str = "kt antrenare-513 zona maximelor producatorilor KiB";
 
 /// P6-311 (Cyber-GPU note C-157_OS553_q8-v2-f3d): with `--pas-q8-v2` every launch on `q8_cols_t` is in fact
 /// `q8_cols_t_v2`; `q8_train::finish_cols_t_v2` keeps the v1 name (it is the program-address key), so the profile
@@ -13984,6 +13988,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-343 (`--pas-q8-rw`, cyber-gpu `d1c50c6`, note C-169_S75_q8-rw): over the 8-bit step and any other option, the
     // very last rewrite (`finish_rows_w`): `ln_fwd_q8` -> `ln_fwd_q8_w`, `q8_rows` -> `q8_rows_w` (one warp per row).
     let q8_rw_on = q8_on && super::gpu_tur::TRAIN_513_Q8_RW_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-345 (`--pas-q8-pmax`, cyber-gpu `a0abc4a`, note C-169_S77_q8-pmax): over `-wqa`, the pairs' producers on their
+    // `_pm` twins (they write the partial maxima) and the pairs on a new table (`finish_pmax`, after `-cst` / `-pp`, before
+    // `-wsu` / `-rw`); never with `-csw`, `-wsf` or `-pf` (the line refuses them; here they win if ever set together).
+    let q8_pmax_on = q8_wqa_on && !q8_csw_on && !q8_wsf_on && !q8_pf_on && super::gpu_tur::TRAIN_513_Q8_PMAX_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-302 (`--pas-q8-v10`, cyber-gpu `2ffe510`, note C-169_S4e_pas-q8-v10): over the 8-bit step, the head on v10 too.
     let q8_v10_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-308 (`--pas-v10-cap` / `--pas-v10-cap-dw`, cyber-gpu `4f6aba9`, note C-168_V10_F4c_cap): over `--pas-v10`, the
@@ -14906,6 +14914,45 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-345 (`--pas-q8-pmax`, note C-169_S77_q8-pmax): `mm_s8_v9n_nt_rs_gelu_pm`, `_geluf_pm` and `q8_wscale_g` (never
+    // ran on a board), SHA-256 first, each at its own 256-aligned address with the tail page.
+    let pmax_maps: Option<[Mapping; 3]> = if q8_pmax_on && q8_maps.is_some() && wq_maps.is_some() {
+        use nvidia_ga104::{mm_s8_v9 as s9, q8_step as p8};
+        struct Code {
+            name: &'static str,
+            code: &'static [u8],
+            sha256: &'static str,
+            registers: u32,
+        }
+        let (g, gf, w) = (s9::V9N_NT_RS_GELU_PM, s9::V9N_NT_RS_GELUF_PM, p8::WSCALE_G);
+        let codes = [
+            Code { name: g.name, code: g.code, sha256: g.sha256, registers: g.registers },
+            Code { name: gf.name, code: gf.code, sha256: gf.sha256, registers: gf.registers },
+            Code { name: w.name, code: w.code, sha256: w.sha256, registers: w.registers },
+        ];
+        if let Some(r) = codes.iter().find(|r| sha256_hex(r.code) != r.sha256) {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, r.name));
+            return Err(bad("pasul mixt rapid: SHA-256 al lui _gelu_pm / _geluf_pm / q8_wscale_g gresit"));
+        }
+        if codes.iter().any(|r| r.code.len() > 0x2_0000) {
+            return Err(bad("pasul mixt rapid: _gelu_pm / _geluf_pm / q8_wscale_g mai lung de 128 KiB"));
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 3];
+        for (x, r) in m.iter_mut().zip(codes.iter()) {
+            *x = map_vram(st, program_map_bytes(r.code.len() as u64))?;
+            if !x.va.is_multiple_of(256) {
+                return Err(bad("pasul mixt rapid: _gelu_pm / _geluf_pm / q8_wscale_g nealiniat"));
+            }
+            put_bytes(st.mem.writer_mut(), x.pa, r.code)?;
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-pmax (nota Cyber-GPU C-169_S77_q8-pmax, q8_train::finish_pmax dupa -cst / -pp, inainte de -wsu / -rw): producatorii lui dY / X ai perechilor pe {} ({} registre, {} B) si {} ({} registre, {} B), care scriu si maximele partiale; perechile pe un tabel nou, q8_wscale -> {} ({} registre, {} B); lista neschimbata — noi pe placa, SHA-256 verificate (86473cbe...60f8, 002f6d06...15d8, b51d10ff...20af)",
+            p, tag, codes[0].name, codes[0].registers, codes[0].code.len(), codes[1].name, codes[1].registers, codes[1].code.len(), codes[2].name, codes[2].registers, codes[2].code.len()
+        ));
+        Some(m)
+    } else {
+        None
+    };
     // P6-343 (`--pas-q8-rw`, note C-169_S75_q8-rw): `ln_fwd_q8_w` and `q8_rows_w` (never ran on a board; blocks of 32
     // threads), SHA-256 first, each at its own 256-aligned address with the tail page.
     let rw_maps: Option<[Mapping; 2]> = if q8_rw_on && q8_maps.is_some() {
@@ -15260,6 +15307,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut q8_csw_bytes = 0u64;
     // P6-342: the bytes of the `-wsf` strip counters (`Plan::wsf_area`), mapped after the other areas.
     let mut q8_wsf_bytes = 0u64;
+    // P6-345: the bytes of the `-pmax` area (`Plan::pmax_area`: the pairs' new tables + the producers' partials).
+    let mut q8_pmax_bytes = 0u64;
     let (q8_zone, q8_head_f16): (Option<Mapping>, Option<Mapping>) = if q8_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
@@ -15368,6 +15417,35 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     q8_wq_bytes = wb;
                     q8_wqa_bytes = db;
+                    // P6-345 (`--pas-q8-pmax`): the producers' partials + the pairs' new tables (15,34 MB at #513 lot 6),
+                    // sized on the same plan and pairs; refused on a model it does not fit (said, not silent).
+                    if pmax_maps.is_some() {
+                        let r = match &probe_d {
+                            Some(d) => {
+                                let probe_pm = (d.base + d.bytes + (1 << 20)).next_multiple_of(1 << 20);
+                                q.pmax_area(d, probe_pm, (pl.w, pb), (pl.g, pb), &[])
+                            }
+                            None => Err(bad("zona perechilor --pas-q8-wqa nefolosita")),
+                        };
+                        match r {
+                            Ok(x) => {
+                                let xb = x.bytes.max(1).next_multiple_of(PAGE) + PAGE;
+                                let hb = head.as_ref().map_or(0, |(_, hb)| *hb);
+                                if bytes + hb + q8_cap_bytes + wb + db + xb + ARENA_RESERVE > largest {
+                                    lines.push(format!(
+                                        "{}: kronos --gpu: {}: NU A RULAT: zona pasului pe 8 biti + zona maximelor producatorilor (--pas-q8-pmax, {} MiB) + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                                        p, tag, xb >> 20, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+                                    ));
+                                    return Err(GpuError::OutOfMemory { requested: bytes + hb + q8_cap_bytes + wb + db + xb });
+                                }
+                                q8_pmax_bytes = xb;
+                            }
+                            Err(e) => lines.push(format!(
+                                "{}: kronos --gpu: {}: --pas-q8-pmax NEFOLOSIT: {}; perechile ca fara --pas-q8-pmax",
+                                p, tag, e
+                            )),
+                        }
+                    }
                     // P6-342 (`--pas-q8-wsf`): the strip counters' area (~9 KiB at #513), sized on the same plan and
                     // pairs; refused on a model it does not fit (said, not silent).
                     if q8_wsf_on && ws_map.is_some() {
@@ -15548,6 +15626,22 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-345 (`--pas-q8-pmax`): the pairs' new tables + the producers' partials, mapped after every other area (it must
+    // come after the pairs' partials: `pmax_area` addresses them from there and checks again each step).
+    let pmax_zone: Option<Mapping> = if q8_pmax_bytes > 0 && dyx_zone.is_some() && pmax_maps.is_some() {
+        let m = map_vram(st, q8_pmax_bytes)?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("antrenare-513: zona maximelor producatorilor nealiniata"));
+        }
+        journal.push(Event::Value { what: KT_513_Q8_PMAX_KIB, value: (q8_pmax_bytes >> 10) as u32 });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --pas-q8-pmax: zona maximelor producatorilor (tabelele noi ale perechilor + partialele) {} KiB in VRAM (Cyber-GPU, #513: 24 de perechi, 13 zone x 1 179 648 B = 15,34 MB la lot 6)",
+            p, tag, q8_pmax_bytes >> 10
+        ));
+        Some(m)
+    } else {
+        None
+    };
     let mut maps = ctx.maps.clone();
     maps.push(varena);
     // P6-301: the eight programs of the 8-bit step and its zone.
@@ -15572,6 +15666,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     maps.extend(wsf_zone);
     // P6-343: `ln_fwd_q8_w` and `q8_rows_w`.
     maps.extend(rw_maps.iter().flatten().copied());
+    // P6-345: `_gelu_pm` / `_geluf_pm` / `q8_wscale_g` and their area.
+    maps.extend(pmax_maps.iter().flatten().copied());
+    maps.extend(pmax_zone);
     maps.extend(q8_zone);
     // P6-293: the four F3b programs and the f16 copies.
     maps.extend(v10_maps.iter().flatten().copied());
@@ -15863,6 +15960,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_ws_moved: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-343: the launches moved to `ln_fwd_q8_w` / `q8_rows_w` (step 1).
     let q8_rw_moved: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
+    // P6-345: the pairs' new tables (written once) and the producers moved (step 1).
+    let pmax_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
+    let q8_pmax_moved: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
         let step = k as u32 + 1;
@@ -16333,6 +16433,42 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         let after = r.1.iter().filter(|x| **x == qt::Q8Kind::Product { prog: nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.name }).count();
                                         if k == 0 {
                                             q8_pp_products.set(Some(after.min(before) as u32));
+                                        }
+                                        r
+                                    }
+                                    _ => (q2, kinds),
+                                };
+                                // P6-345 (`--pas-q8-pmax`, note C-169_S77_q8-pmax): after `-cst` / `-pp`, before `-wsu` /
+                                // `-rw`: the pairs' producers on their `_pm` twins, the pairs on the new tables (written
+                                // once, the same at every step); the list unchanged.
+                                let (q2, kinds) = match (&pmax_maps, &pmax_zone, &wq_maps, &use_wq) {
+                                    (Some(pm), Some(xz), Some(wm), Some((wp, _, Some(d)))) => {
+                                        let mut avoid = alloc::vec![(z.va, z.size)];
+                                        avoid.extend(wq_zone.iter().chain(cst_zone.iter()).chain(csw_zone.iter()).chain(wsf_zone.iter()).map(|m| (m.va, m.size)));
+                                        let x = q.pmax_area(d, xz.va, (plan.w, pb), (plan.g, pb), &avoid)?;
+                                        if x.bytes > xz.size {
+                                            return Err(bad("antrenare-513: zona maximelor producatorilor nu incape in zona ei"));
+                                        }
+                                        {
+                                            let mut t = pmax_table.borrow_mut();
+                                            match t.as_ref() {
+                                                None => {
+                                                    put_bytes(st.mem.writer_mut(), xz.pa + (x.base - xz.va), &x.table_bytes)?;
+                                                    *t = Some(x.table_bytes.clone());
+                                                }
+                                                Some(old) if *old != x.table_bytes => {
+                                                    return Err(bad("antrenare-513: tabelele perechilor -pmax s-au schimbat intre pasi"));
+                                                }
+                                                Some(_) => {}
+                                            }
+                                        }
+                                        let _ = wm;
+                                        let new = qt::PmaxPrograms { gelu_pm: pm[0].va, geluf_pm: pm[1].va, wscale_g: pm[2].va };
+                                        let r = qt::finish_pmax(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &q, progs8, *wp, d, &x, new)?;
+                                        if k == 0 {
+                                            let (g, gf) = (nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELU_PM.name, nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELUF_PM.name);
+                                            let prods = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Product { prog } if *prog == g || *prog == gf)).count() as u32;
+                                            q8_pmax_moved.set(Some([prods, x.pairs.len() as u32]));
                                         }
                                         r
                                     }
@@ -16967,6 +17103,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-q8-pp: {} inmultiri pe programul persistent mm_s8_v9n_nt_rs_pp ({} lansari pe pas cu copiile lotului, aceleasi ca fara -pp; Cyber-GPU, #513: 96 produse, lista QMD neschimbata){}",
                 p, tag, n, all, if n == 0 { "; NEFOLOSIT, pasul ca fara --pas-q8-pp" } else { "" }
+            ));
+        }
+        // P6-345 (`--pas-q8-pmax`): in the journal and in words.
+        if pmax_maps.is_some() {
+            let [prods, pairs] = q8_pmax_moved.get().unwrap_or([0, 0]);
+            journal.push(Event::Value { what: KT_513_Q8_PMAX, value: prods });
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-pmax: {} producatori pe _gelu_pm / _geluf_pm, {} perechi pe tabelul nou (q8_wmax cu mai putine blocuri, q8_wscale -> q8_wscale_g); {} lansari pe pas cu copiile lotului, aceleasi ca fara -pmax (Cyber-GPU, #513: 24 producatori, 24 perechi){}",
+                p, tag, prods, pairs, all, if prods == 0 { "; NEFOLOSIT, pasul ca fara --pas-q8-pmax" } else { "" }
             ));
         }
         // P6-343 (`--pas-q8-rw`): in the journal and in words.
