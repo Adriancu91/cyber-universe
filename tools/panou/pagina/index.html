@@ -70,6 +70,9 @@
   section.qemu { border-color:rgba(167,139,250,.55); background:linear-gradient(180deg, rgba(167,139,250,.12), var(--card)); }
   section.qemu h2 span:first-child { color:#C4B5FD; }
   .cip.neutru { color:var(--text); border-color:var(--linie); }
+  .app-stari { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .app-stari .stare-app { margin-left:0; }
+  .stare-app.rau { color:var(--rosu); border-color:rgba(248,113,113,.35); }
   .unelte-filtre { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 12px; }
   .unelte-filtre button { cursor:pointer; }
   .unelte-filtre button.ales { outline:2px solid var(--linie); }
@@ -635,24 +638,85 @@ function renderShots(st) {
   } else if (!waiting) kids.push(el("div", "gol", a + ": nicio captură încă"));
   pic.replaceChildren(...kids);
 }
+// P6-TUF-70 (queue #70): each tool's real state — the code (in main / only on its branch), the QEMU tests of the
+// weekly tools report (#64) and real hardware (the `test-unelte` rows of the newest board test, #68).
+function toolRows() {
+  const m = {};
+  (tools ? tools.randuri : []).forEach(r => (r.programe || []).forEach(p => { if (!m[p]) m[p] = r; }));
+  return m;
+}
+function hwTools() {
+  const r = last && last.surse && last.surse.rezultate && last.surse.rezultate.date;
+  return (r && r.unelte_hw) || null;
+}
+function appPills(name, row, hw) {
+  const box = el("div", "app-stari");
+  const pill = (cls, text, title) => { const p = el("span", "stare-app " + cls, text); if (title) p.title = title; box.append(p); };
+  if (row) {
+    if (row.in_main) pill("gata", "în main");
+    else if (row.ramura) pill("lucru", "doar pe ramură", row.ramura);
+    else pill("plan", "fără cod");
+    const q = { "merge": ["gata", "QEMU: trec"], "pica": ["rau", "QEMU: pică"] }[row.stare] || ["plan", "QEMU: netestat"];
+    const res = Object.entries(row.rezultate || {}).map(([k, v]) => k + " " + v).join(", ");
+    pill(q[0], q[1], res || ((row.scenarii || []).join(" ") || "fără scenariu"));
+  }
+  const h = hw && hw.unelte && hw.unelte[name];
+  if (h) pill(h.ok ? "gata" : "rau", h.ok ? "hardware: pornește" : "hardware: pică", h.text + " · " + hw.raport);
+  else pill("plan", "hardware: încă nu");
+  return box;
+}
 function renderApps() {
   const f = document.getElementById("f-aplicatii");
   if (!catalog) { f.replaceChildren(el("div", "gol", "catalogul se încarcă…")); return; }
   const out = [buildShots()];
   const names = { "gata": ["gata", "gata"], "in lucru": ["lucru", "în lucru"], "planuit": ["plan", "plănuit"] };
+  const rows = toolRows(), hw = hwTools(), seen = new Set();
+  const byNr = {};
+  (tools ? tools.randuri : []).forEach(r => { byNr[r.nr] = r; });
+  // A catalog entry is the tool's program, or names its queue row ("coada #12") in its text.
+  const rowOf = a => {
+    if (rows[a.nume]) return [rows[a.nume], a.nume];
+    const m = /coada #(\d+[a-z]?)/.exec(a.ce || "");
+    const r = m && byNr[m[1]];
+    return r ? [r, (r.programe || [])[0] || a.nume] : [null, a.nume];
+  };
+  const legend = el("div", "mic");
+  legend.textContent = "Starea reală: codul (în main / doar pe ramura lui), testele QEMU din raportul uneltelor" +
+    (tools ? " (" + tools.generat + ")" : " (raportul nu s-a făcut încă)") + ", hardware-ul adevărat (rândul test-unelte" +
+    (hw ? " din " + hw.raport : ", încă nerulat pe workstation") + ").";
+  out.push(legend);
   catalog.categorii_aplicatii.forEach(cat => {
     const items = catalog.aplicatii.filter(a => a.categorie === cat);
     if (!items.length) return;
     const d = el("div", "cat"); d.append(el("h3", null, cat + " · " + items.length));
     const l = el("div", "lista");
     items.forEach(a => {
+      const [r, prog] = rowOf(a);
+      seen.add(a.nume);
+      if (r) (r.programe || []).forEach(p => seen.add(p));
       const row = el("div", "cmd"), txt = el("div");
       txt.append(el("code", null, a.nume), el("div", "desc", a.ce));
-      const [cls, label] = names[a.stare] || ["plan", a.stare];
-      row.append(txt, el("span", "stare-app " + cls, label)); l.append(row);
+      if (r) row.append(txt, appPills(prog, r, hw));
+      else {
+        const [cls, label] = names[a.stare] || ["plan", a.stare];
+        row.append(txt, el("span", "stare-app " + cls, label));
+      }
+      l.append(row);
     });
     d.append(l); out.push(d);
   });
+  // The tools of the queue that the catalog does not list yet.
+  const extra = Object.keys(rows).filter(p => !seen.has(p)).sort();
+  if (extra.length) {
+    const d = el("div", "cat"); d.append(el("h3", null, "Alte unelte din coada laboratorului · " + extra.length));
+    const l = el("div", "lista");
+    extra.forEach(p => {
+      const r = rows[p], row = el("div", "cmd"), txt = el("div");
+      txt.append(el("code", null, p), el("div", "desc", "#" + r.nr + " · " + r.titlu));
+      row.append(txt, appPills(p, r, hw)); l.append(row);
+    });
+    d.append(l); out.push(d);
+  }
   f.replaceChildren(...out);
   renderShots(last);
 }
@@ -874,6 +938,8 @@ function render(st) {
   const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
   renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st); renderSinc(st); renderNotices(st); renderShots(st);
+  const hwSig = JSON.stringify(hwTools());
+  if (hwSig !== lastHwSig) { lastHwSig = hwSig; renderApps(); }
   document.getElementById("subsol").textContent =
     "Hub-ul citit de server la " + clock(st.ultima_citire) + " (la ~1 min) · pagina se reîmprospătează singură · doar citire";
 }
@@ -882,7 +948,7 @@ function render(st) {
 // ---------- P6-TUF-67 (queue #64): the weekly tools report ----------
 const TOOL_STATES = [["toate", "toate", "neutru"], ["merge", "merg", "bine"], ["pica", "pică", "rau"],
   ["facut, netestat inca", "netestate încă", "galben"], ["plan", "doar plan", "neutru"], ["lipseste", "lipsesc", "neutru"]];
-let tools = null, toolsFilter = "toate";
+let tools = null, toolsFilter = "toate", lastHwSig = null;
 function toolStateClass(s) {
   return { "merge": "st-merge", "pica": "st-pica", "facut, netestat inca": "st-netestat", "plan": "st-plan", "lipseste": "st-lipseste" }[s] || "";
 }
@@ -931,6 +997,7 @@ async function loadTools() {
     tools = r.ok ? await r.json() : null;
   } catch (e) { tools = null; }
   renderTools();
+  renderApps();
 }
 
 async function tick() {

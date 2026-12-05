@@ -372,6 +372,8 @@ def parse_record(text):
 
 
 CYCLE_NAME = re.compile(r"ciclu-auto-(\d{8})-(\d{4})\.txt$")
+# P6-TUF-70 (queue #70): the rows `test-unelte` (P6-TUF-69) writes in the list's report on real hardware.
+HW_TOOL = re.compile(r"^unelte: ([a-z0-9_-]+): (OK|PICA)\b\s*(.*)$")
 GPU_LOG = re.compile(r"gpu-jurnal-(\d+)\.txt$")
 
 
@@ -385,8 +387,13 @@ def parse_cycle(name, text):
             start = time.mktime(time.strptime(m[1] + m[2], "%Y%m%d%H%M"))
         except ValueError:
             pass
-    out = {"nume": name, "inceput_s": start, "sfarsit_s": None, "in_lucru": None, "rezultat": None, "gata_ms": None, "viteza": []}
+    out = {"nume": name, "inceput_s": start, "sfarsit_s": None, "in_lucru": None, "rezultat": None, "gata_ms": None, "viteza": [],
+           "unelte": {}}
     for line in text.splitlines():
+        t = HW_TOOL.match(line.strip())
+        if t:
+            out["unelte"][t[1]] = {"ok": t[2] == "OK", "text": t[3][:160]}
+            continue
         if line.startswith("in lucru:") and out["in_lucru"] is None:
             out["in_lucru"] = line[len("in lucru:"):].strip()[:300]
         elif line.startswith("REZULTAT"):
@@ -1147,6 +1154,7 @@ class Panel:
         self.sessions = []  # the live sessions on os/live, as last listed (a 304 keeps them)
         self.days = {}  # report folder -> names, as last listed (a 304 keeps them)
         self.cycle_cache = {}
+        self.hw_tools = None  # P6-TUF-70: the newest `test-unelte` rows of a board test
         self.changed = threading.Condition()  # woken at every state from the OS (the live streams wait on it)
         self.version = 0
         self.commands = None  # P6-TUF-03: a Commands when the command key is there
@@ -1257,11 +1265,19 @@ class Panel:
                         pass
                 data = {"zi": day, "rapoarte": len(names), "gpu_jurnal": logs[-1][1] if logs else None,
                         "ultimul": None, "inceputuri_s": starts}
-                if cycles:
-                    k, text = self.hub.get(f"{folder}/{cycles[-1]}", "main")
+                # The last board test's rows (3): the newest one, and the newest with `test-unelte` rows (#70).
+                for n in cycles[-ROWS_PER_TEST:]:
+                    k, text = self.hub.get(f"{folder}/{n}", "main")
                     if k == "nou":
-                        self.cycle_cache[cycles[-1]] = parse_cycle(cycles[-1], text)
+                        self.cycle_cache[n] = parse_cycle(n, text)
+                if cycles:
                     data["ultimul"] = self.cycle_cache.get(cycles[-1])
+                for n in reversed(cycles[-ROWS_PER_TEST:]):
+                    c = self.cycle_cache.get(n)
+                    if c and c.get("unelte"):
+                        self.hw_tools = {"raport": n, "ora_s": c.get("ora_s") or c.get("inceput_s"), "unelte": c["unelte"]}
+                        break
+                data["unelte_hw"] = self.hw_tools
                 with self.lock:
                     self._put("rezultate", data, (data["ultimul"] or {}).get("ora_s"))
                 return

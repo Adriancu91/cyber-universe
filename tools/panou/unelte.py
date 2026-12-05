@@ -121,6 +121,25 @@ def own_branch(repo, path, refs):
     return best[1].removeprefix("origin/"), tip, added
 
 
+def commit_programs(repo, tip, path):
+    """The OS programs (user/src/bin/<name>.rs) of the row: the ones the plan's own commits added; for a row that
+    improved existing programs (no new one), the ones they changed, if at most 3 (a change to every program, like F1,
+    names no tool)."""
+    def names(flt):
+        out = []
+        text = git(repo, "log", "--format=", "--name-only", f"--diff-filter={flt}", "-E", f"--grep={plan_grep(path)}", tip, "--", "user/src/bin/")
+        for f in text.split():
+            m = re.match(r"user/src/bin/([A-Za-z0-9_-]+)\.rs$", f)
+            if m and m[1] not in out:
+                out.append(m[1])
+        return sorted(out)
+    added = names("A")
+    if added:
+        return added
+    changed = names("M")
+    return changed if len(changed) <= 3 else []
+
+
 def commit_scenarios(repo, tip, path, known):
     """Scenario lines added to tests/scenarios.txt by the plan's own commits."""
     out = []
@@ -205,7 +224,7 @@ def build(repo, queue_md, old=None, run=False, work=DEFAULT_WORK, log=sys.stderr
     ran_tips = {}
     for q in queue_rows(queue_md):
         row = {"nr": q["nr"], "titlu": q["titlu"][:160], "din": q["din"], "coada_stare": q["stare"],
-               "plan": None, "ramura": None, "varf": None, "in_main": False, "scenarii": [], "rezultate": {},
+               "plan": None, "ramura": None, "varf": None, "in_main": False, "scenarii": [], "programe": [], "rezultate": {},
                "rulat_s": None}
         ps = by_queue.get(q["nr"], [])
         if ps:
@@ -221,6 +240,7 @@ def build(repo, queue_md, old=None, run=False, work=DEFAULT_WORK, log=sys.stderr
                 for n in commit_scenarios(repo, tip, f, known):
                     if n not in row["scenarii"]:
                         row["scenarii"].insert(0, n)
+                row["programe"] = commit_programs(repo, tip, f)
                 plan_text = git(repo, "show", f"{tip}:{f}")
                 if panel_tests(plan_text, git(repo, "ls-tree", "-r", "--name-only", tip, "tools/panou/")):
                     row["scenarii"].append(PANEL_TESTS)

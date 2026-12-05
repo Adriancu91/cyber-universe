@@ -133,6 +133,13 @@ worktree separat (`~/.cache/cyber-unelte/lucru`). Rezultatul, `~/.local/share/cy
 „Unelte (raport)” (prin `GET /unelte.json`). De mână: `python3 unelte.py --text` (fără rulare, ~8 s) sau
 `python3 unelte.py --ruleaza [--doar 15,56]`.
 
+## Starea reală a aplicațiilor (P6-TUF-70)
+Fila „Aplicații” pune lângă fiecare unealtă trei pastile:
+- codul: „în main” / „doar pe ramură”;
+- testele QEMU din `unelte.json`;
+- hardware-ul adevărat: rândurile `unelte: <nume>: OK|PICA` scrise de `test-unelte` (P6-TUF-69) în rapoartele
+  `ciclu-auto` ale unui test de placă.
+
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
   însuși; `--fara-local` o oprește); refuză `0.0.0.0`. Rețeaua de acasă

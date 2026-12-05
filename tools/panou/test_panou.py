@@ -60,6 +60,16 @@ class Parsers(unittest.TestCase):
         self.assertEqual(len(d["viteza"]), 1)
         cut = panou.parse_cycle("ciclu-auto-20261205-0900.txt", "in lucru: x\n")
         self.assertIsNone(cut["sfarsit_s"])  # no end line: stopped before the end
+        self.assertEqual(d["unelte"], {})
+
+    def test_cycle_hardware_tools(self):
+        # P6-TUF-70: the `test-unelte` rows (P6-TUF-69) of a board test on real hardware.
+        text = ("in lucru: test-unelte\nunelte: files: OK fereastra in 420 ms, 37 culori\n"
+                "unelte: pdf: PICA nu apare fereastra in 5 s\nunelte: 41 din 44 pornesc; pica: pdf\n-- gata in 1000 ms\n")
+        d = panou.parse_cycle("ciclu-auto-20261205-0905.txt", text)
+        self.assertEqual(d["unelte"], {"files": {"ok": True, "text": "fereastra in 420 ms, 37 culori"},
+                                       "pdf": {"ok": False, "text": "nu apare fereastra in 5 s"}})
+        self.assertEqual(d["in_lucru"], "test-unelte")
 
     def test_kronos_queue(self):
         d = panou.parse_kronos_queue(open(os.path.join(DATA, "kronos/plan/coada.md"), encoding="utf-8").read())

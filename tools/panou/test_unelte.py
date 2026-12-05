@@ -100,6 +100,8 @@ class Repo(unittest.TestCase):
         sh(up, "git", "add", "-A"); sh(up, *g, "commit", "-q", "-m", "P6-TUF-23: planul PDF")
         sh(up, "git", "checkout", "-q", "-b", "wip/tuf-calculator")
         open(os.path.join(up, "docs/plans/P6-TUF-17.md"), "w").write(PLAN15)
+        os.makedirs(os.path.join(up, "user/src/bin"))
+        open(os.path.join(up, "user/src/bin/calculator.rs"), "w").write("fn main() {}\n")
         open(os.path.join(up, "tests/scenarios.txt"), "a").write(SCEN.split("\n", 1)[1])
         sh(up, "git", "add", "-A"); sh(up, *g, "commit", "-q", "-m", "P6-TUF-17: calculator")
         open(os.path.join(up, "tests/scenarios.txt"), "a").write("calc-extra | y | ok | z | - |\n")
@@ -129,6 +131,7 @@ class Repo(unittest.TestCase):
         self.assertEqual(rows["15"]["stare"], "facut, netestat inca")
         # From the plan's Test section, and the scenario its own commits added.
         self.assertEqual(rows["15"]["scenarii"], ["ajutor", "calc-extra", "calculator", "lansator"])
+        self.assertEqual(rows["15"]["programe"], ["calculator"])  # the program its own commits added (P6-TUF-70)
         self.assertEqual(rows["21"]["stare"], "plan")
         self.assertEqual(rows["30"]["stare"], "lipseste")
         self.assertEqual(rep["numar"]["lipseste"], 3)  # 1, 1b and 30 have no plan in this small repo
