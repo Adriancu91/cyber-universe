@@ -3,6 +3,7 @@
 //!   magazin cauta <cuvinte>      the apps whose name, description or category has every word
 //!   magazin instaleaza <nume>    downloads, checks and installs it (its missing dependencies first)
 //!   magazin actualizari          the installed apps that have a newer version in the catalog
+//!   magazin actualizeaza <nume>|tot  puts the newer version in place, keeping the app's data (its `date/` folder)
 //!   magazin sterge <nume>        removes an installed app (through the module manager)
 //! The catalog (`catalog.toml` + `catalog.sig`) is read from the address in /etc/magazin.conf and taken only when its
 //! signature is good with the project's key (/etc/cheie-actualizari.pub, the same as for releases). Without the key,
@@ -185,8 +186,8 @@ fn write_file(path: &str, data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Downloads one app, checks it against the signed catalog and installs it.
-fn install_one(c: &Config, a: &App) -> Result<(), String> {
+/// Downloads one app, checks it against the signed catalog and installs it (or, `upgrade`, replaces the installed one).
+fn install_one(c: &Config, a: &App, upgrade: bool) -> Result<(), String> {
     println!("magazin: descarc {} {} ({} KiB)", a.name, a.version, a.size.div_ceil(1024));
     let data = get(c, &a.url, MAX_PACKAGE)?;
     if Sha256::digest(&data) != a.sha256 {
@@ -206,12 +207,12 @@ fn install_one(c: &Config, a: &App) -> Result<(), String> {
     }
     let path = format!("{}/{}.cum", DOWNLOADS, a.name);
     write_file(&path, &data)?;
-    let r = cyber_user::modules::install(&path);
+    let r = if upgrade { cyber_user::modules::upgrade(&path) } else { cyber_user::modules::install(&path) };
     let _ = cyber_user::remove(&path);
     if r < 0 {
         return Err(format!("{}: managerul de module a refuzat: {}", a.name, cyber_user::error_text(r)));
     }
-    println!("magazin: {} {} verificat si instalat", a.name, a.version);
+    println!("magazin: {} {} verificat si {}", a.name, a.version, if upgrade { "pus in locul celei vechi (datele raman)" } else { "instalat" });
     Ok(())
 }
 
@@ -232,14 +233,41 @@ fn install(c: &Config, name: &str) -> Result<(), String> {
     }
     for n in &order {
         let app = cat.apps.iter().find(|a| &a.name == n).ok_or("lipsa")?;
-        install_one(c, app)?;
+        install_one(c, app, false)?;
+    }
+    Ok(())
+}
+
+/// Updates `name` (or every app with a newer version, `tot`); missing new dependencies are installed first.
+fn update(c: &Config, name: &str) -> Result<(), String> {
+    let cat = load(c)?;
+    let have = installed();
+    let newer: Vec<&App> = cat
+        .apps
+        .iter()
+        .filter(|a| (name == "tot" || a.name == name) && have.iter().any(|(n, v)| *n == a.name && catalog::newer(&a.version, v)))
+        .collect();
+    if newer.is_empty() {
+        if name != "tot" && !have.iter().any(|(n, _)| n == name) {
+            return Err(format!("{} nu e instalat", name));
+        }
+        println!("magazin: {} la zi", if name == "tot" { "toate aplicatiile sunt" } else { name });
+        return Ok(());
+    }
+    for a in newer {
+        let missing = catalog::plan(&cat, &a.name, &|n| n == a.name || installed().iter().any(|(h, _)| h == n))?;
+        for d in &missing {
+            let dep = cat.apps.iter().find(|x| &x.name == d).ok_or("lipsa")?;
+            install_one(c, dep, false)?;
+        }
+        install_one(c, a, true)?;
     }
     Ok(())
 }
 
 fn run(args: &[&str]) -> Result<(), String> {
     let c = config();
-    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge"));
+    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge") | Some(&"actualizeaza"));
     if changes && exists(AUTO_TESTS) {
         return Err("lista automata de teste e pe stick: nu schimb aplicatiile acum".to_string());
     }
@@ -259,6 +287,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             }
         }
         ["instaleaza", name] => install(&c, name)?,
+        ["actualizeaza", name] => update(&c, name)?,
         ["actualizari"] => {
             let cat = load(&c)?;
             let have = installed();
@@ -280,7 +309,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             }
             println!("magazin: {} sters", name);
         }
-        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | sterge <nume>".to_string()),
+        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot | sterge <nume>".to_string()),
     }
     Ok(())
 }
@@ -338,8 +367,8 @@ struct Store {
     group: usize,
     search: String,
     pick: usize,
-    /// Waiting for "Sigur?": true = install, false = remove.
-    confirm: Option<bool>,
+    /// Waiting for "Sigur?" before this action.
+    confirm: Option<Action>,
     status: String,
 }
 
@@ -392,11 +421,20 @@ impl Store {
         self.confirm = None;
     }
 
-    fn act(&mut self, c: &mut Canvas, win: &Window) {
+    /// What the button does for the chosen app.
+    fn action(&self, a: &App) -> Action {
+        match self.installed_version(&a.name) {
+            None => Action::Install,
+            Some(v) if catalog::newer(&a.version, v) => Action::Update,
+            Some(_) => Action::Remove,
+        }
+    }
+
+    fn act(&mut self, c: &mut Canvas, win: &Window, wanted: Option<Action>) {
         let Some(a) = self.chosen().cloned() else { return };
-        let installing = self.installed_version(&a.name).is_none();
-        if self.confirm != Some(installing) {
-            self.confirm = Some(installing);
+        let action = wanted.unwrap_or(self.action(&a));
+        if self.confirm != Some(action) {
+            self.confirm = Some(action);
             return;
         }
         self.confirm = None;
@@ -404,13 +442,19 @@ impl Store {
             self.status = "lista automata de teste e pe stick: nu schimb aplicatiile acum".to_string();
             return;
         }
-        self.status = if installing { format!("descarc si verific {}...", a.name) } else { format!("sterg {}...", a.name) };
+        self.status = match action {
+            Action::Install => format!("descarc si verific {}...", a.name),
+            Action::Update => format!("descarc si verific {} {}...", a.name, a.version),
+            Action::Remove => format!("sterg {}...", a.name),
+        };
         self.draw(c, win);
-        let r = if installing {
-            install(&self.conf, &a.name).map(|_| format!("{} {} instalat (verificat cu catalogul semnat)", a.name, a.version))
-        } else {
-            let r = cyber_user::modules::remove(&a.name);
-            if r < 0 { Err(format!("{}: {}", a.name, cyber_user::error_text(r))) } else { Ok(format!("{} sters", a.name)) }
+        let r = match action {
+            Action::Install => install(&self.conf, &a.name).map(|_| format!("{} {} instalat (verificat cu catalogul semnat)", a.name, a.version)),
+            Action::Update => update(&self.conf, &a.name).map(|_| format!("{} actualizat la {} (datele au ramas)", a.name, a.version)),
+            Action::Remove => {
+                let r = cyber_user::modules::remove(&a.name);
+                if r < 0 { Err(format!("{}: {}", a.name, cyber_user::error_text(r))) } else { Ok(format!("{} sters", a.name)) }
+            }
         };
         self.status = match r {
             Ok(t) => t,
@@ -506,17 +550,17 @@ impl Store {
                 y += 6;
                 c.text(PAGE_X + 10, y, &format!("Are nevoie de: {}", a.depends.join(", ")), TEXT, 1);
             }
-            let installed = self.installed_version(&a.name).is_some();
-            let (label, color) = match (self.confirm, installed) {
-                (Some(true), _) => ("Sigur? Enter = Da, Esc = Nu", BAD),
-                (Some(false), _) => ("Sterg? Enter = Da, Esc = Nu", BAD),
-                (None, false) => ("Instaleaza", ON),
-                (None, true) => ("Sterge", DIM),
+            let (label, color) = match (self.confirm, self.action(a)) {
+                (Some(Action::Remove), _) => ("Sterg? Enter = Da, Esc = Nu", BAD),
+                (Some(_), _) => ("Sigur? Enter = Da, Esc = Nu", BAD),
+                (None, Action::Install) => ("Instaleaza", ON),
+                (None, Action::Update) => ("Actualizeaza", ON),
+                (None, Action::Remove) => ("Sterge", DIM),
             };
             c.fill(PAGE_X + 10, BUTTON_Y, label.len() * 12 + 24, 32, color);
             c.text(PAGE_X + 22, BUTTON_Y + 8, label, WHITE, 2);
-            if installed && self.installed_version(&a.name).is_some_and(|v| catalog::newer(&a.version, v)) {
-                c.text(PAGE_X + 10, BUTTON_Y - 16, "actualizarea pe loc vine la pasul urmator", DIM, 1);
+            if self.action(a) == Action::Update {
+                c.text(PAGE_X + 10, BUTTON_Y - 16, "datele aplicatiei raman; Delete = sterge", DIM, 1);
             }
         }
         let help = "litere: cauta   Sus/Jos: aplicatia   Tab: categoria   Enter: butonul   Esc: iesire";
@@ -537,9 +581,16 @@ impl Store {
                 self.confirm = None;
             }
         } else if x >= PAGE_X && (BUTTON_Y..BUTTON_Y + 32).contains(&y) {
-            self.act(c, win);
+            self.act(c, win, None);
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Action {
+    Install,
+    Update,
+    Remove,
 }
 
 /// Splits a text into lines of at most `width` characters, at spaces.
@@ -598,10 +649,10 @@ fn gui() -> i64 {
                 s.pick = (s.pick + 1).min(s.shown().len().saturating_sub(1));
                 s.confirm = None;
             }
-            Event::Key('\n') => s.act(&mut c, &win),
+            Event::Key('\n') => s.act(&mut c, &win, s.confirm),
             Event::Key(KEY_DELETE) => {
                 if s.chosen().is_some_and(|a| s.installed_version(&a.name).is_some()) {
-                    s.act(&mut c, &win);
+                    s.act(&mut c, &win, Some(Action::Remove));
                 }
             }
             Event::Key('\u{8}') => {

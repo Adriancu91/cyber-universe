@@ -3500,6 +3500,18 @@ fn test_magazin() {
     push_key(Key::Escape);
     assert!(proc::wait(win) == 0, "test magazin: fereastra nu iese cu 0");
     info!("test: magazin: fereastra a instalat cere-salut dupa `Sigur?`");
+    // Step 3: an update in place keeps the app's data (its `date/` folder) and leaves no half-way folder behind.
+    let _ = fs::create("/disk/modules/salut/date", fs::Kind::Dir);
+    let _ = fs::create("/disk/modules/salut/date/scor.txt", fs::Kind::File);
+    fs::write("/disk/modules/salut/date/scor.txt", 0, b"scor 42\n").expect("test: date/scor.txt");
+    assert!(run(&["actualizeaza", "tot"], "actualizeaza tot") == 0, "test: actualizarea a esuat");
+    let toml = fs::read_all("/disk/modules/salut/module.toml").unwrap_or_default();
+    assert!(toml.windows(15).any(|w| w == b"version = \"1.1\""), "test: salut nu e la 1.1");
+    assert!(fs::read_all("/disk/modules/salut/date/scor.txt").ok().as_deref() == Some(&b"scor 42\n"[..]), "test: datele lui salut s-au pierdut");
+    assert!(fs::read_all("/disk/modules/salut/bin/salut").is_ok(), "test: programul lui salut lipseste dupa actualizare");
+    assert!(fs::kind("/disk/modules/salut.nou").is_err() && fs::kind("/disk/modules/salut.vechi").is_err(), "test: a ramas un dosar intermediar");
+    assert!(run(&["actualizeaza", "tot"], "a doua oara") == 0, "test: a doua actualizare trebuia sa spuna `la zi`");
+    info!("test: magazin: salut 1.0 -> 1.1, date/scor.txt pastrat");
     info!("test: magazin OK");
 }
 

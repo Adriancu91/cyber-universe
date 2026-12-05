@@ -91,8 +91,12 @@ Totul e verificat: doar pachete semnate de proiect, cu suma corectă.
   - dreapta: pagina aplicației (versiunea, mărimea, descrierea, drepturile cerute, de ce are nevoie).
   Butonul „Instalează” sau „Șterge” cere întâi „Sigur?”. Magazinul e și în lansator.
   Test QEMU: `magazin`, cu captura `tests/screens/magazin.png`, care instalează din fereastră după „Sigur?”.
+- **Pasul 3, gata (5 dec):** actualizarea pe loc.
+  - Nucleul are `modmgr::upgrade`, apelul `SYS_MODULE` 5, `cyber_user::modules::upgrade`.
+  - Fișierele noi se scriu întâi în `<nume>.nou`. Abia apoi dosarul `date/` al aplicației trece în cel nou și dosarele se schimbă între ele, deci o greșeală la scriere lasă modulul vechi neatins. Pachetul nu-și poate aduce propriul `date/`.
+  - În magazin: `magazin actualizeaza <nume>|tot` și butonul „Actualizează” (cu „Sigur?”). Tasta Delete șterge.
+  - Testul `magazin`: salut 1.0 → 1.1, cu `date/scor.txt` păstrat și fără dosare intermediare rămase.
 - **Pașii următori:**
-  3. `upgrade` pe loc în nucleu, păstrând datele;
   4. ștergerea, cu datele mutate în coș;
   5. „Instalează din fișier”, doar pentru pachete aflate în catalogul semnat;
   6. cache-ul catalogului.

@@ -227,6 +227,10 @@ pub mod modules {
     pub fn remove(name: &str) -> i64 {
         op(4, name)
     }
+    /// P6-TUF-26: replaces an installed module with the newer package at `path`, keeping its `date/` folder.
+    pub fn upgrade(path: &str) -> i64 {
+        op(5, path)
+    }
 }
 
 /// Starts the program at `path`. Returns its id or a negative error.

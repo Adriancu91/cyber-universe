@@ -4,7 +4,7 @@ test.cyber.local from tls/tests/data) on 127.0.0.1:18447, reached by the guest a
 The catalog is signed with the TEST key of tools/update-test-server.py (derived from a fixed text, not a secret).
   /bun/       catalog.toml + catalog.sig: salut 1.0, cere-salut 0.1 (needs salut), `stricat` (its sum does not match
               the package) and `alt-nume` (the package inside is salut)
-  /nou/       the same apps signed, with salut 1.1 (for `magazin actualizari`)
+  /nou/       the same apps signed, with salut 1.1 (salut-1.1.cum: for `magazin actualizari` / `actualizeaza`)
   /strain/    the good catalog signed with another key
   /nesemnat/  the good catalog without catalog.sig
   /pachete/<f>.cum  the module packages built by tools/build.sh (newest build/disk-*/pachete)."""
@@ -33,11 +33,29 @@ PACKAGES = {f: open(os.path.join(folder, f), "rb").read() for f in ("salut.cum",
 BASE = "https://test.cyber.local:18447/pachete/"
 
 
+def with_version(package, version):
+    """The same package with another version in module.toml (step 3: an update to put in place)."""
+    import io, tarfile
+    src, out = tarfile.open(fileobj=io.BytesIO(package)), io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as dst:
+        for m in src.getmembers():
+            data = src.extractfile(m).read() if m.isfile() else None
+            if m.name == "module.toml":
+                data = data.replace(b'version = "1.0"', f'version = "{version}"'.encode())
+                m.size = len(data)
+            dst.addfile(m, io.BytesIO(data) if data is not None else None)
+    return out.getvalue()
+
+
+PACKAGES["salut-1.1.cum"] = with_version(PACKAGES["salut.cum"], "1.1")
+
+
 def catalog(salut_version):
     s, c = PACKAGES["salut.cum"], PACKAGES["cere-salut.cum"]
     bad = hashlib.sha256(s + b"x").hexdigest()
     return mk.catalog(7 if salut_version == "1.0" else 8, [
-        mk.entry("salut", salut_version, s, BASE + "salut.cum", "Unelte", "Modul de proba: spune salut", ["fisiere-proprii"]),
+        mk.entry("salut", salut_version, s if salut_version == "1.0" else PACKAGES["salut-1.1.cum"],
+                 BASE + ("salut.cum" if salut_version == "1.0" else "salut-1.1.cum"), "Unelte", "Modul de proba: spune salut", ["fisiere-proprii"]),
         mk.entry("cere-salut", "0.1", c, BASE + "cere-salut.cum", "Dezvoltare", "Modul de proba care are nevoie de salut", [], ["salut"]),
         mk.entry("stricat", "1.0", s, BASE + "salut.cum", "Jocuri", "Pachet cu suma gresita", sha=bad),
         mk.entry("alt-nume", "1.0", s, BASE + "salut.cum", "Jocuri", "Pachet cu alt nume inauntru"),

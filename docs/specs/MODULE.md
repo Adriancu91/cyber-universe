@@ -33,6 +33,7 @@ program_source = "mod_salut"
 ## Pe disc
 
 - Modulele instalate stau în `/disk/modules/<nume>/` (discul trebuie să fie marcat pentru scriere cu fișierul `cyber.rw`).
+- `/disk/modules/<nume>/date/` — datele modulului (P6-TUF-26): rămân la actualizare; un pachet nu poate aduce `date/`.
 - `/disk/modules/index` — numele modulelor instalate, câte unul pe rând, în ordinea instalării.
 
 ## Construire

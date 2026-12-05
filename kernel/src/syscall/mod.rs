@@ -1099,6 +1099,7 @@ fn module(op: u64, ptr: u64, len: u64, buf: u64, buf_len: u64) -> i64 {
         2 => modmgr::start(&arg).map(|_| ()),
         3 => modmgr::stop(&arg),
         4 => modmgr::remove(&arg),
+        5 => modmgr::upgrade(&arg).map(|_| ()),
         _ => return E_INVALID,
     };
     r.map_or_else(err, |()| 0)
