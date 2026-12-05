@@ -353,6 +353,10 @@ fn run_tests() -> ! {
     test_copies(); // P6-TUF-41
     #[cfg(feature = "test-copii-tuf")]
     test_copies_tuf(); // P6-TUF-41 step 3
+    #[cfg(feature = "test-kronos-fereastra")]
+    test_kronos_window(); // P6-TUF-44
+    #[cfg(feature = "test-editor-fisiere")]
+    test_editor_files(); // P6-TUF-45
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3840,6 +3844,169 @@ fn test_help() {
 /// P6-TUF-41 (coada #39): backups on the FAT32 test disk (`/disk` plays the stick): the black list, the rotation
 /// rule, a copy made and checked, one damaged byte / a cut copy / a copy without GATA.txt / a path with `..` refused,
 /// one file and then all put back (the old ones in the trash), 8 copies -> 7, a full disk refuses to start.
+/// P6-TUF-44 (coada #42), scenario `kronos-fereastra`: `kronos --fereastra` with the tiny model: two questions typed in
+/// the window (Enter asks), both exchanges in the history and drawn as bubbles (screenshot); "Sterge conversatia"
+/// pressed once only asks, the second press moves the history aside; Esc closes with 0. `kronos-chat` starts it too.
+/// P6-TUF-45 (coada #43), scenario `editor-fisiere`: the editor's file list and its trash. Saving over a file puts the
+/// version from before in `/disk/.cos/editor/<ora>/...` (once per open file); Ctrl+O lists the folder (Tab = stick /
+/// disc, the typed start of a name picks the row, Enter goes into a folder or opens); Save as onto another file asks a
+/// second Enter and that file's old version goes to the trash too.
+#[cfg(feature = "test-editor-fisiere")]
+fn test_editor_files() {
+    use alloc::{string::String, vec::Vec};
+    use drivers::keyboard::{Key, push_key};
+    let text = |p: &str| String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let put = |p: &str, d: &str| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test editor-fisiere: fisier");
+        assert!(fs::write(p, 0, d.as_bytes()) == Ok(d.len()));
+    };
+    let _ = fs::create("/disk/documente", fs::Kind::Dir);
+    let _ = fs::create("/disk/documente/scrisori", fs::Kind::Dir);
+    put("/disk/documente/a.txt", "prima varianta\n");
+    put("/disk/documente/b.txt", "b vechi\n");
+    put("/disk/documente/scrisori/c.txt", "scrisoare\n");
+    // Every file in the editor's trash (any time stamp): path inside the stamp -> text.
+    let trash = || -> Vec<(String, String)> {
+        let mut v = Vec::new();
+        for (stamp, _) in fs::list("/disk/.cos/editor").unwrap_or_default() {
+            for (name, _) in fs::list(&alloc::format!("/disk/.cos/editor/{}/documente", stamp)).unwrap_or_default() {
+                let p = alloc::format!("/disk/.cos/editor/{}/documente/{}", stamp, name);
+                v.push((alloc::format!("documente/{}", name), text(&p)));
+            }
+        }
+        v.sort();
+        v
+    };
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/documente/a.txt"]).expect("test: /bin/editor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == ed) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test editor-fisiere: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(match c {
+                '\n' => Key::Enter,
+                '\t' => Key::Tab,
+                '\u{2193}' => Key::Down,
+                c => Key::Char(c),
+            });
+            sched::sleep_ms(30);
+        }
+        sched::sleep_ms(300);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(400);
+    };
+    // 1. Saving over a.txt: the old one in the trash; a second save does not add another.
+    keys("X");
+    ctrl('s');
+    assert!(text("/disk/documente/a.txt") == "Xprima varianta\n", "test editor-fisiere: a.txt = {:?}", text("/disk/documente/a.txt"));
+    keys("Y");
+    ctrl('s');
+    assert!(text("/disk/documente/a.txt") == "XYprima varianta\n");
+    let t = trash();
+    assert!(t == [(String::from("documente/a.txt"), String::from("prima varianta\n"))], "test editor-fisiere: cosul: {:?}", t);
+    serial_println!("test: editor-fisiere: salvarea peste a.txt pune varianta veche in cos (o data) OK");
+    // 2. Ctrl+O: Tab to the stick (none here) and back, `scr` + Enter goes into scrisori/, `c` + Enter opens c.txt.
+    ctrl('o');
+    keys("\t");
+    keys("\t");
+    keys("documente/scr\n");
+    keys("c\n");
+    sched::sleep_ms(300);
+    // 3. A new tab, Save as: the list of /disk/documente/scrisori/ (screenshot), `..` with Down + Enter goes up,
+    // `b.txt` exists -> asks; the second Enter saves and b's old version goes to the trash.
+    ctrl('n');
+    keys("text nou");
+    ctrl('s');
+    sched::sleep_ms(500);
+    serial_println!("EDITOR-FISIERE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    keys("\u{2193}\n");
+    keys("b.txt\n");
+    assert!(text("/disk/documente/b.txt") == "b vechi\n", "test editor-fisiere: b.txt inlocuit fara a doua confirmare");
+    keys("\n");
+    assert!(text("/disk/documente/b.txt") == "text nou", "test editor-fisiere: b.txt = {:?}", text("/disk/documente/b.txt"));
+    let t = trash();
+    assert!(t.len() == 2 && t[1] == (String::from("documente/b.txt"), String::from("b vechi\n")), "test editor-fisiere: cosul: {:?}", t);
+    serial_println!("test: editor-fisiere: Salveaza ca peste b.txt cere Enter din nou, cel vechi in cos OK");
+    ctrl('q');
+    assert!(proc::wait(ed) == 0, "test editor-fisiere: editorul nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: editor-fisiere OK");
+}
+
+#[cfg(feature = "test-kronos-fereastra")]
+fn test_kronos_window() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test kronos fereastra: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(60);
+        }
+    };
+    let hist = "/disk/kronos-fereastra.txt";
+    let text = || alloc::string::String::from_utf8(fs::read_all(hist).unwrap_or_default()).unwrap_or_default();
+    let _ = fs::remove(hist);
+    let _ = fs::remove("/disk/kronos-fereastra-vechi-1.txt");
+    let args = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", hist, "--fereastra"];
+    let app = proc::spawn_path("/bin/kronos", &args).expect("test kronos fereastra: /bin/kronos");
+    wait_for("fereastra nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(1500); // the model is read after the window opens
+    typed("Ce faci?\n");
+    wait_for("primul raspuns nu ajunge in istoric", 60, &|| text().contains("Raspuns: "));
+    typed("Spune ceva despre mere\n");
+    wait_for("al doilea raspuns nu ajunge in istoric", 60, &|| text().matches("Raspuns: ").count() == 2);
+    let h = text();
+    assert!(h.starts_with("Intrebare: Ce faci?\nRaspuns: ") && h.contains("Intrebare: Spune ceva despre mere\nRaspuns: "), "test kronos fereastra: istoricul: {:?}", h);
+    serial_println!("test: kronos fereastra: 2 intrebari tastate, 2 raspunsuri in istoric OK");
+    sched::sleep_ms(500);
+    serial_println!("KRONOS-FEREASTRA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // "Sterge conversatia" (W-250..W-16, H-40..H-10 of the 720 x 480 window).
+    let click = || {
+        let (_, (sx, sy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
+        let (x, y) = (sx + 720 - 133, sy + 480 - 25);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(600);
+    };
+    click();
+    assert!(fs::read_all(hist).is_ok(), "test kronos fereastra: prima apasare a sters deja");
+    click();
+    wait_for("a doua apasare nu muta istoricul", 10, &|| fs::read_all(hist).is_err());
+    let old = fs::read_all("/disk/kronos-fereastra-vechi-1.txt").unwrap_or_default();
+    assert!(old == h.as_bytes(), "test kronos fereastra: istoricul mutat deoparte nu e acelasi");
+    serial_println!("test: kronos fereastra: Sterge cere Sigur?, apoi muta istoricul deoparte OK");
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test kronos fereastra: Esc nu inchide cu 0");
+    // The launcher's way in: kronos-chat starts `kronos --fereastra` (its window opens before the model is looked for).
+    let chat = proc::spawn_path("/bin/kronos-chat", &["kronos-chat"]).expect("test kronos fereastra: /bin/kronos-chat");
+    assert!(proc::wait(chat) == 0, "test kronos fereastra: kronos-chat nu porneste kronos");
+    let started = || proc::list().into_iter().find(|(id, n)| n == "kronos" && *id != app).map(|(id, _)| id);
+    // (kronos-chat's exit 0 = the spawn worked; the started kronos may already have left for want of a model)
+    sched::sleep_ms(2000);
+    if let Some(id) = started() {
+        proc::kill(id);
+        proc::wait(id);
+    }
+    serial_println!("test: kronos fereastra OK");
+}
+
 /// P6-TUF-41 step 3: each copy goes to the panel on TUF too (`panou.py --test-copii`, 10.0.2.2:18463), never with the
 /// vault in it; the panel checks it and answers its sum. `tuf = "nu"` keeps it on the stick; a key the panel does not
 /// know is refused there while the stick's copy is still made.
