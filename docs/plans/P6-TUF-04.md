@@ -40,10 +40,12 @@ Scenariul QEMU `files-usb` (taste și clicuri simulate, pe o copie a stickului):
 `sysapps` verifică în continuare ștergerea pe disc (acum în coșul `/disk/.cos`).
 
 ## Riscuri
-- **Coșul ocupă loc pe disc** până e golit. Pe stick, mai târziu: o golire automată după o vârstă sau o mărime (de
-  hotărât de centru); acum golirea e doar manuală.
-- **Programele care șterg direct** (agentul, editorul, actualizarea) nu trec încă prin coș. Agentul ar trebui să treacă
-  (ideea #16) — pas separat, cu acordul centrului, ca să nu schimb comportamentul agentului fără plan.
+- **Coșul ocupă loc pe disc** până e golit. Golirea e doar manuală (centrul, 09:35: fără golire automată).
+- **Răspunsul centrului (5 dec, 09:35):** ștergerile agentului trec prin coș = DA; golire automată = NU (golirea doar
+  la cererea lui Adrian). Agentul de bord nu are azi nicio unealtă care șterge fișiere ale utilizatorului (doar își
+  rescrie propriile fișiere), deci nu e nimic de mutat acum. Regula e scrisă în antetul lui `src/agent_tools.rs`: o
+  unealtă de ștergere viitoare folosește `cos::move_to_bin`. Editorul și actualizarea șterg doar fișiere proprii
+  (copii temporare), nu fișiere ale lui Adrian.
 - **`.unde` pierdut sau stricat:** lucrurile rămân în coș și se repun sus pe disc.
 
 ## Surse (clean-room: idei, niciun cod citit sau copiat)
