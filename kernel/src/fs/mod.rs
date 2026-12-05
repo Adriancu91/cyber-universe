@@ -4,6 +4,7 @@
 pub mod bucati;
 pub mod fat32;
 pub mod part;
+pub mod pregatire;
 pub mod ramfs;
 pub mod tar;
 pub mod vfs;

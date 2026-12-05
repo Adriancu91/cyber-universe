@@ -845,3 +845,7 @@ Din hub, C-117 (ideea lui Adrian, 12 nov 23:27: „analizatorul UHL” în Cyber
 
 Sarcinile se generează de Claude Code din `ROADMAP.md` la închiderea fazei anterioare (P6-10),
 în același format, cu ID-uri `P7-xx` etc.
+- [~] **P6-364** PREDAREA Cyber-GPU `f495e03` (C-170 G3 b pasul 2c, adunarea pe lanțul `--pas-q8`): crate-urile `33ec45c` → `f495e03` (doar adăugări; nimic nou pentru placă). Plan: `docs/plans/P6-364.md`.
+- [~] **P6-365** Comanda C-184 (Adrian 5 dec 21:08): `pregateste-disc` — o partiție GPT nouă, goală, ≥ 100 GiB de pe SSD → FAT32 + `cyber.rw`, doar cu codul de pe ecran. Plan: `docs/plans/P6-365.md`.
+- [ ] **P6-366** (după P6-364) Adunarea loturilor pe placă: opțiunea `--pas-q8-adunare-2` (rândul de probă din nota `C-170_G3_adunarea-pe-lantul-q8`), doar fără capul v10 până la pasul 2d al lui Cyber-GPU. Plan: `docs/plans/P6-366.md`.
+

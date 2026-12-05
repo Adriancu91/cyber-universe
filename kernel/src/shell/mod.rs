@@ -204,6 +204,8 @@ fn dispatch(line: &str) -> bool {
                 out!("{}\n", row);
             }
         }
+        // P6-365 (C-184): one new, empty partition of the own disk -> FAT32 + cyber.rw, only with the code shown on screen.
+        "pregateste-disc" => crate::fs::pregatire::command(args).iter().for_each(|r| out!("{}\n", r)),
         "disc" => match args {
             // P6-146 (C-158 point 7): chunked data and safe rewrites on the own disk marked cyber.rw.
             ["bucati", base] => {
@@ -407,6 +409,7 @@ fn help() {
     out!("  mem              memoria libera si cea folosita\n");
     out!("  lspci            dispozitivele PCI (discuri, USB, retea...)\n");
     out!("  discuri          discurile calculatorului (controler, model, marime, partitii, cyber.rw); doar citire\n");
+    out!("  pregateste-disc  o partitie noua si goala (>= 100 GiB) de pe discul propriu -> FAT32 + cyber.rw; doar cu codul de pe ecran\n");
     out!("  disc             bucati <cale> | goleste | proba: date in bucati de cel mult 4 GiB, golirea discurilor\n");
     out!("  lsusb            dispozitivele USB conectate\n");
     out!("  net              placa de retea (adresa MAC, pachete)\n");

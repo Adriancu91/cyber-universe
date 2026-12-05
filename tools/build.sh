@@ -197,6 +197,27 @@ if [[ ",$EXTRA_FEATURES," == *",test-disc-propriu,"* || ",$EXTRA_FEATURES," == *
     MTOOLS_SKIP_CHECK=1 mmd -i "$OWN@@$((71680 * 512))" ::/kronos
     MTOOLS_SKIP_CHECK=1 mcopy -o -i "$OWN@@$((71680 * 512))" "$ROOT/tests/kronos/mini-q8.kgr" ::/kronos/kronos_513_q8_0.kgr
 fi
+# P6-365 (C-184): the workstation's SSD after Adrian shrinks C: (scenario pregateste-disc, attached as NVMe), as a sparse
+# file: GPT with an EFI FAT32 partition, an "NTFS" partition (Windows: an NTFS boot sector at the start and its copy at the
+# end, data after it), an EMPTY basic-data partition of 100 GiB + 1 MiB (the new one, no letter, not formatted) and a
+# small empty one (50 MiB). Only the third may be prepared.
+if [[ ",$EXTRA_FEATURES," == *",test-pregatire,"* ]]; then
+    PREP="$BUILD/disc-pregatire.img"
+    rm -f "$PREP" && truncate -s $(( 210124800 * 512 )) "$PREP"
+    printf 'label: gpt\nstart=2048, size=69632, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=71680, size=131072, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=202752, size=209717248, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=209920000, size=102400, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
+        | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$PREP"
+    PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n EFIPROBA --offset 2048 "$PREP" $((34 * 1024)) >/dev/null 2>&1
+    python3 - "$PREP" <<'PY3'
+import os, sys
+with open(sys.argv[1], "r+b") as f:
+    start, count = 71680, 131072
+    boot = bytearray(512)
+    boot[0:3] = b"\xebR\x90"; boot[3:11] = b"NTFS    "; boot[510:512] = b"\x55\xaa"
+    f.seek(start * 512); f.write(boot)
+    f.seek((start + 1) * 512); f.write(os.urandom(4 * 1024 * 1024))
+    f.seek((start + count - 1) * 512); f.write(boot)
+PY3
+fi
 # P6-83 (C-113): a 64 GiB stick like Adrian's Kingston (FAT32 from Windows: 32 KiB clusters, ~2 million of them, FAT
 # of ~16 MB), as a sparse file (a few MB on disk). FSInfo's "next free" hint points at the last cluster, so the first
 # allocations land more than 4 GiB into the disk and then wrap to the start of the FAT (scenario fat-mare).

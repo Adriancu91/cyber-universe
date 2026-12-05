@@ -512,6 +512,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-discuri")]
     test_disks();
 
+    #[cfg(feature = "test-pregatire")]
+    test_prepare_disk();
+
     #[cfg(feature = "test-confidentialitate")]
     test_privacy();
 
@@ -2583,6 +2586,87 @@ fn test_disks() {
     assert!(sums() == before, "test discuri: s-a schimbat ceva pe un disc");
     serial_println!("test: discuri: nimic scris pe discuri (sume la fel)");
     serial_println!("test: discuri OK");
+}
+
+/// P6-365 (C-184), scenario `pregateste-disc`: an NVMe disk like the workstation's SSD after Adrian shrinks C: (GPT: an
+/// EFI FAT32 partition, an "NTFS" partition = Windows, an empty basic-data partition of 100 GiB, a small empty one).
+/// The list must allow only the empty 100 GiB one; the others are refused with their reason; a code is needed (none,
+/// wrong, reused = refused, nothing written); with the right code that partition becomes FAT32 with `cyber.rw` (opened
+/// by the OS's own FAT driver, writable); the EFI and "NTFS" partitions and the partition table read back the same; a
+/// second preparation of the same partition is refused (it now has FAT).
+#[cfg(feature = "test-pregatire")]
+fn test_prepare_disk() {
+    use alloc::string::String;
+    use fs::pregatire;
+    let run = |args: &[&str]| -> String {
+        let rows = pregatire::command(args);
+        for r in &rows {
+            info!("test: pregatire: {}", r);
+        }
+        rows.join("\n")
+    };
+    assert!(pregatire::self_test(), "test pregatire: marimea FAT");
+    let (nvme, dev) = block::devices().into_iter().find(|(_, n, _)| *n == "nvme").map(|(i, _, d)| (i, d)).expect("test: discul NVMe");
+    // FNV-1a over a range of sectors.
+    let sum = |start: u64, count: u64| -> u64 {
+        let mut buf = alloc::vec![0u8; 64 * 512];
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut lba = start;
+        while lba < start + count {
+            let n = (start + count - lba).min(64);
+            dev.read(lba, &mut buf[..n as usize * 512]).expect("test: citire");
+            for &b in &buf[..n as usize * 512] {
+                h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+            }
+            lba += n;
+        }
+        h
+    };
+    // The table (34 sectors), the EFI partition, the "NTFS" partition, the small one, the GPT backup at the end.
+    let ranges = [(0u64, 34u64), (2048, 34 * 2048), (71680, 64 * 2048), (209_920_000, 50 * 2048), (dev.sectors() - 33, 33)];
+    let before: alloc::vec::Vec<u64> = ranges.iter().map(|&(s, c)| sum(s, c)).collect();
+    let list = run(&[]);
+    let d = alloc::format!("disc {} (nvme)", nvme);
+    let has = |t: &str, a: &str, b: &str| t.lines().any(|l| l.contains(a) && l.contains(b));
+    assert!(has(&list, &alloc::format!("{} partitia 1", d), "nu: tipul e EFI"), "test pregatire: EFI");
+    assert!(has(&list, &alloc::format!("{} partitia 2", d), "are deja NTFS"), "test pregatire: NTFS");
+    assert!(has(&list, &alloc::format!("{} partitia 3", d), "SE POATE PREGATI"), "test pregatire: partitia goala");
+    assert!(has(&list, &alloc::format!("{} partitia 4", d), "sub 100 GiB"), "test pregatire: partitia mica");
+    let n = alloc::format!("{}", nvme);
+    assert!(run(&[&n, "2"]).contains("refuzat"), "test pregatire: NTFS fara refuz");
+    assert!(run(&[&n, "4"]).contains("refuzat"), "test pregatire: partitia mica fara refuz");
+    assert!(run(&[&n, "3", "123456"]).contains("niciun cod cerut"), "test pregatire: fara cod cerut");
+    let shown = run(&[&n, "3"]);
+    let code = shown.split_whitespace().last().expect("test: codul").parse::<u32>().expect("test: codul e numar");
+    let wrong = alloc::format!("{}", if code == 999_999 { 100_000 } else { code + 1 });
+    assert!(run(&[&n, "3", &wrong]).contains("nu se potriveste"), "test pregatire: cod gresit");
+    // The code is gone after one try (right or wrong).
+    assert!(run(&[&n, "3", &alloc::format!("{}", code)]).contains("niciun cod cerut"), "test pregatire: codul refolosit");
+    let p3 = 71680 + 64 * 2048;
+    assert!(sum(p3, 64) == sum(p3 + 64, 64), "test pregatire: s-a scris ceva fara cod");
+    serial_println!("test: pregatire: fara cod / cod gresit / cod refolosit: refuzat, nimic scris");
+    let shown = run(&[&n, "3"]);
+    let code = shown.split_whitespace().last().expect("test: codul").parse::<u32>().expect("test: codul e numar");
+    let done = run(&[&n, "3", &alloc::format!("{}", code)]);
+    assert!(done.contains("GATA") && done.contains("cu cyber.rw"), "test pregatire: formatarea");
+    let after: alloc::vec::Vec<u64> = ranges.iter().map(|&(s, c)| sum(s, c)).collect();
+    assert!(after == before, "test pregatire: s-a schimbat ceva in afara partitiei 3");
+    serial_println!("test: pregatire: tabela, EFI, NTFS si partitia mica neatinse (sume la fel)");
+    // The OS's own FAT driver opens it, writable, and a file can be written and read back.
+    let fat = fs::fat32::Fat32::new(alloc::boxed::Box::new(block::Partition::new(
+        alloc::boxed::Box::new(block::Shared(dev.clone())), p3, 100 * 1024 * 1024 * 2 + 2048,
+    ))).expect("test: FAT32 nou");
+    assert!(fat.writable(), "test pregatire: fara cyber.rw");
+    serial_println!("test: pregatire: FAT32 deschis de OS, cu cyber.rw");
+    assert!(run(&[]).lines().any(|l| l.contains(&alloc::format!("{} partitia 3", d)) && l.contains("are deja FAT")), "test pregatire: a doua oara");
+    assert!(shell_refuses("pregateste-disc") && shell_refuses("pregateste-disc 0 3 123456"), "test pregatire: pe lista alba");
+    serial_println!("test: pregatire: refuzat in lista automata / hub");
+    serial_println!("test: pregatire OK");
+}
+
+#[cfg(feature = "test-pregatire")]
+fn shell_refuses(line: &str) -> bool {
+    shell::auto::allowed(line).is_err() && shell::hubcmd::allowed(line).is_err()
 }
 
 /// P6-TUF-30, scenario `confidentialitate`: the Privacy page (display only). A program with limits runs (`hello limitat`:

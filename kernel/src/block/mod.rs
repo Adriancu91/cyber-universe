@@ -194,6 +194,12 @@ pub fn register(name: &'static str, dev: Arc<dyn BlockDevice>, parts: Vec<PartRo
     disks.len() - 1
 }
 
+/// P6-365 (C-184): every registered disk as `(index, name, device)`, for `pregateste-disc` (which writes only to a
+/// partition that passed its checks).
+pub fn devices() -> Vec<(usize, &'static str, Arc<dyn BlockDevice>)> {
+    DISKS.lock().iter().enumerate().map(|(i, d)| (i, d.name, d.dev.clone())).collect()
+}
+
 /// Sets the partitions of disk `index` (after the OS looked at them).
 pub fn set_parts(index: usize, parts: Vec<PartRow>) {
     if let Some(d) = DISKS.lock().get_mut(index) {
