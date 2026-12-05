@@ -94,14 +94,29 @@ pub fn set(name: &str, on: bool) -> Result<String, String> {
             continue; // the file that exists is the one changed
         }
         let _ = fs::create(dir, Kind::Dir);
-        let _ = fs::remove(path);
-        match fs::create(path, Kind::File).and_then(|_| fs::write(path, 0, text.as_bytes())) {
+        // P6-TUF-42: the new text goes to `<path>.nou` first; only a whole copy replaces the old file (a full disk
+        // never leaves the settings half written or gone).
+        let new = format!("{}.nou", path);
+        let _ = fs::remove(&new);
+        match fs::create(&new, Kind::File).and_then(|_| fs::write(&new, 0, text.as_bytes())) {
             Ok(n) if n == text.len() => {
-                let _ = fs::flush(path);
-                return Ok(format!("{}: {} de la urmatoarea pornire ({})", name, if on { "porneste" } else { "oprit" }, path));
+                let swapped = fs::remove(path).or_else(|e| if e == fs::FsError::NotFound { Ok(()) } else { Err(e) }).and_then(|_| fs::rename(&new, path));
+                match swapped {
+                    Ok(()) => {
+                        let _ = fs::flush(path);
+                        return Ok(format!("{}: {} de la urmatoarea pornire ({})", name, if on { "porneste" } else { "oprit" }, path));
+                    }
+                    Err(e) => last = format!("{:?}", e),
+                }
             }
-            Ok(_) => last = String::from("scriere incompleta"),
-            Err(e) => last = format!("{:?}", e),
+            Ok(_) => {
+                let _ = fs::remove(&new);
+                last = String::from("scriere incompleta (discul e plin?)");
+            }
+            Err(e) => {
+                let _ = fs::remove(&new);
+                last = format!("{:?}", e);
+            }
         }
     }
     Err(format!("nu pot salva: {}", last))
