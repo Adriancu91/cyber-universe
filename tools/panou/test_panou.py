@@ -61,6 +61,12 @@ class Parsers(unittest.TestCase):
         cut = panou.parse_cycle("ciclu-auto-20261205-0900.txt", "in lucru: x\n")
         self.assertIsNone(cut["sfarsit_s"])  # no end line: stopped before the end
 
+    def test_kronos_queue(self):
+        d = panou.parse_kronos_queue(open(os.path.join(DATA, "kronos/plan/coada.md"), encoding="utf-8").read())
+        self.assertEqual([t["id"] for t in d["in_lucru"]], ["S160"])
+        self.assertEqual([t["id"] for t in d["ultimele"]], ["S161", "S160", "S159"])
+        self.assertEqual(d["ultimele"][0]["stare"], "aprobat (supraveghetor)")
+
     def test_kronos(self):
         d = panou.parse_kronos(open(os.path.join(DATA, "main/stare/kronos.md"), encoding="utf-8").read())
         self.assertEqual(d["ora_s"], at("2026-12-05 08:15:00"))
@@ -92,7 +98,7 @@ class PanelState(unittest.TestCase):
     def test_snapshot_fresh_and_redacted(self):
         snap = self.panel().snapshot(now=at("2026-12-05 09:12:00"))
         s = snap["surse"]
-        self.assertEqual(set(s), {"agent", "placa", "puls", "telefon", "kronos", "rezultate"})
+        self.assertEqual(set(s), {"agent", "placa", "puls", "telefon", "kronos", "kronos_coada", "rezultate"})
         self.assertEqual(s["rezultate"]["date"]["gpu_jurnal"], "gpu-jurnal-10.txt")  # by number, not by name
         self.assertEqual(s["rezultate"]["date"]["ultimul"]["nume"], "ciclu-auto-20261205-0840.txt")
         self.assertEqual(s["puls"]["date"]["sesiune"], "s-20261205-0900")  # the newest session

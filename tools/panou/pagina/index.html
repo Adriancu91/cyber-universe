@@ -269,15 +269,23 @@ function renderKronos(st) {
     c.append(el("h3", null, "Acum")); list(c, k.date.acum, "—");
     c.append(el("h3", null, "Urmează")); list(c, k.date.urmeaza, "—");
   } else c.append(el("div", "gol", "stare/kronos.md nu se poate citi"));
+  const kq = S.kronos_coada, q = card("Coada executantului Kronos (cyberspace, doar citire)", kq);
+  if (kq && kq.date) {
+    const show = (kq.date.in_lucru && kq.date.in_lucru.length) ? kq.date.in_lucru : kq.date.ultimele;
+    q.append(el("div", "eticheta", (kq.date.in_lucru && kq.date.in_lucru.length) ? "În lucru acum:" : "Ultimele sarcini:"));
+    const ul = el("ul");
+    (show || []).forEach(t => { const li = el("li"); li.append(el("b", null, t.id + " · "), el("span", null, t.titlu), el("div", "eticheta", "stare: " + (t.stare || "—"))); ul.append(li); });
+    q.append(ul);
+  } else q.append(el("div", "gol", "plan/coada.md nu se poate citi"));
   const ch = card("Chat cu Kronos");
   const box = el("div", "chat"), b = el("div", "bule");
-  b.append(el("div", "bula", "În pregătire. Planul (P6-TUF-02, «Chatul cu Kronos») așteaptă centrul și supraveghetorul Kronos: Kronos ar răspunde pe TUF, pe procesor, fără să atingă placa."));
-  const inp = el("div", "intrare"), i = el("input"); i.placeholder = "Scrie lui Kronos… (încă închis)"; i.disabled = true;
+  b.append(el("div", "bula", "Kronos încă nu e legat aici. Va răspunde pe TUF, în OS-ul din QEMU, pe procesor — niciodată pe placă (aprobat de centru; greutățile vin de la supraveghetorul Kronos, C-182)."));
+  const inp = el("div", "intrare"), i = el("input"); i.placeholder = "Scrie lui Kronos… (încă nelegat)"; i.disabled = true;
   const btn = el("button", null, "Trimite"); btn.disabled = true;
   inp.append(i, btn); box.append(b, inp); ch.append(box);
   const live = card("Antrenarea live");
-  live.append(el("div", "gol", "Executantul Kronos nu publică încă starea live (minut, pierdere, memoria și temperatura plăcii). Cerut centrului: live/kronos.json."));
-  f.replaceChildren(band(st), grid(c, ch, live));
+  live.append(el("div", "gol", "Executantul Kronos nu publică încă starea live (minut, pierdere, memoria și temperatura plăcii). Cerut prin C-182: live/kronos.json, la ~1 min."));
+  f.replaceChildren(band(st), grid(c, q, ch, live));
 }
 function renderOS(st) {
   const f = document.getElementById("f-os");

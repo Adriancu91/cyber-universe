@@ -21,11 +21,14 @@ import argparse, collections, hmac, json, os, re, subprocess, sys, threading, ti
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HUB = "Adriancu91/Cyber-hub"
+# The Kronos executor's queue (read only, as the command centre allowed on 5 Dec 09:00): its newest task lines.
+KRONOS_REPO = "Adriancu91/cyberspace"
+KRONOS_QUEUE = "plan/coada.md"
 API = "https://api.github.com"
 POLL_S = 60
 # A source that has not changed for this long is shown as silent ("OS-ul nu mai trimite").
 STALE_S = 5 * 60
-MAX_FILE = 512 * 1024
+MAX_FILE = 4 * 1024 * 1024  # the Kronos queue alone is ~1 MiB
 # The sources written by the OS itself (the others are written by the command centre).
 OS_SOURCES = ("agent", "puls", "os")
 # Step 3: the states the OS sends itself (docs/plans/P6-TUF-01.md, kernel/src/shell/panou.rs).
@@ -229,6 +232,25 @@ def parse_cycle(name, text):
     return out
 
 
+TASK_HEAD = re.compile(r"^### (S\d+) — (.+)$")
+
+
+def parse_kronos_queue(md):
+    """The executor's `plan/coada.md` -> the newest tasks (id, title, state): the ones in work first, then the last 3."""
+    tasks, cur = [], None
+    for line in md.splitlines():
+        m = TASK_HEAD.match(line.strip())
+        if m:
+            cur = {"id": m[1], "titlu": m[2].strip()[:200], "stare": None}
+            tasks.append(cur)
+        elif cur and cur["stare"] is None and line.startswith("- stare:"):
+            cur["stare"] = line[len("- stare:"):].strip().replace("**", "")[:300]
+    # The file is not always in number order (an archive part may follow): the newest = the highest numbers.
+    tasks.sort(key=lambda t: int(t["id"][1:]))
+    work = [t for t in tasks if t["stare"] and re.match(r"(in_lucru|în lucru)", t["stare"], re.I)]
+    return {"in_lucru": work[-3:][::-1], "ultimele": tasks[-3:][::-1]}
+
+
 def parse_kronos(md):
     """`stare/kronos.md` (the Kronos supervisor's state) -> its time and the 'Acum' / 'Urmează' points."""
     secs = sections(md)
@@ -313,8 +335,9 @@ class Hub:
     def __init__(self, folder=None, token=None):
         self.folder, self.token, self.etags = folder, token, {}
 
-    def _local(self, path, ref):
-        p = os.path.join(self.folder, "os-live" if ref == "os/live" else "main", path)
+    def _local(self, path, ref, repo=HUB):
+        top = "kronos" if repo == KRONOS_REPO else "os-live" if ref == "os/live" else "main"
+        p = os.path.join(self.folder, top, path)
         if os.path.isdir(p):
             return "dir", sorted(os.listdir(p))
         if not os.path.isfile(p):
@@ -322,16 +345,16 @@ class Hub:
         with open(p, "rb") as f:
             return "nou", f.read(MAX_FILE).decode("utf-8", "replace")
 
-    def get(self, path, ref="main"):
+    def get(self, path, ref="main", repo=HUB):
         """-> ("nou", text) | ("neschimbat", None) | ("lipsa", None) | ("dir", [names]); errors raise."""
         if self.folder:
-            return self._local(path, ref)
+            return self._local(path, ref, repo)
         if not self.token:
             # At boot without a login the keyring that keeps gh's token is locked: try again at every poll.
             self.token = gh_token()
             if not self.token:
                 raise RuntimeError("fara token GitHub (`gh auth token`; dupa pornire, pana la logare)")
-        url = f"{API}/repos/{HUB}/contents/{path}?ref={ref}"
+        url = f"{API}/repos/{repo}/contents/{path}?ref={ref}"
         req = urllib.request.Request(url, headers={
             "Accept": "application/vnd.github.raw", "User-Agent": "cyber-panou",
             "Authorization": f"Bearer {self.token}", "X-GitHub-Api-Version": "2022-11-28"})
@@ -418,9 +441,9 @@ class Panel:
                           "schimbat_s": time.time() if changed or "schimbat_s" not in old else old["schimbat_s"],
                           "eroare": None}
 
-    def _one(self, name, path, ref, parse):
+    def _one(self, name, path, ref, parse, repo=HUB):
         try:
-            kind, text = self.hub.get(path, ref)
+            kind, text = self.hub.get(path, ref, repo)
             if kind == "nou":
                 data = parse(text)
                 with self.lock:
@@ -439,6 +462,7 @@ class Panel:
         self._one("placa", "placa/COADA.md", "main", parse_queue)
         self._one("telefon", "live/telefon/stare.md", "os/live", parse_phone)
         self._one("kronos", "stare/kronos.md", "main", parse_kronos)
+        self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
         self._results(now)
         try:
             kind, names = self.hub.get("live", "os/live")
