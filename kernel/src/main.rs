@@ -1529,7 +1529,7 @@ fn test_restart_needed() {
 fn test_crash_report() {
     use input::{MouseEvent, push_mouse};
     let text = |p: &str| alloc::string::String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
-    let before = cadere::count(); // the boot's own tests may already have stopped a program on purpose
+    assert!(cadere::count() == 0, "test cadere: caderi inainte de test (codul de proba al nucleului nu se numara)");
     let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
     sched::sleep_ms(1500);
     let fault = proc::spawn_path("/bin/hello", &["hello", "cade"]).expect("test: hello cade");
@@ -1544,7 +1544,7 @@ fn test_crash_report() {
     assert!(code == 101, "test cadere: hello panica a iesit cu {}", code);
     let report = text("/usb/raport/cadere-hello.txt");
     assert!(report.contains("cauza: panica: panica de proba (scenariul cadere)"), "test cadere: raportul panicii:\n{}", report);
-    assert!(cadere::count() == before + 2, "test cadere: {} caderi in loc de {}", cadere::count(), before + 2);
+    assert!(cadere::count() == 2, "test cadere: {} caderi in loc de 2", cadere::count());
     for l in cadere::shell_lines() {
         serial_println!("{}", l);
     }

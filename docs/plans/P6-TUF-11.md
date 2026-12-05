@@ -44,7 +44,7 @@ Trec și `log`, `fire`, `desktop`, `repornire`, `jurnale`, `sysapps`, `boot` și
 
 ## Riscuri
 - **Raportul se scrie pe firul programului căzut,** cu întreruperile pornite. Căderea a venit din ring 3, deci firul nu ține niciun lacăt al nucleului.
-- **Codul brut pornit de testele nucleului** („(cod)”, fără fișier de program) nu primește fișier de raport. Primește doar rândul din jurnal, ca listele de fișiere ale testelor să nu se schimbe.
+- **Codul brut pornit de testele nucleului** („(cod)”, fără fișier de program) nu primește nici raport, nici anunț. Primește doar rândul din jurnal: acele căderi sunt intenționate, iar listele de fișiere ale testelor nu se schimbă.
 - **Un program care cade în buclă** rescrie același fișier (`cadere-<program>.txt`). Nu umple stickul.
 - **Ieșirea proprie a programului** (ce a scris pe ecran) nu e în raport. Raportul are doar jurnalul nucleului.
 

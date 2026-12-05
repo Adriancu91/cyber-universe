@@ -62,14 +62,17 @@ pub fn record(cause: &str) {
     let cause: String = cause.chars().map(|c| if c.is_control() { ' ' } else { c }).take(200).collect();
     let cause = cause.as_str();
     let program = crate::proc::current_name();
+    crate::error!("cadere: programul {} a cazut: {}", program, cause);
+    if program.starts_with('(') {
+        // Raw code started by the kernel's own tests ("(cod)", no program file): only the log line, no report, no
+        // notice (those faults are on purpose).
+        return;
+    }
     let number = COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
     let when = crate::revenire::now_text();
-    crate::error!("cadere: programul {} a cazut: {}", program, cause);
     let text = report_text(&program, cause, &when);
     let mut file = None;
-    // Raw code started by the kernel's own tests ("(cod)", no program file) gets no report file, only the log line.
-    let places: &[&str] = if program.starts_with('(') { &[] } else { &PLACES };
-    for &place in places {
+    for place in PLACES {
         if !matches!(crate::fs::kind(place), Ok(crate::fs::Kind::Dir)) {
             continue;
         }
@@ -85,7 +88,7 @@ pub fn record(cause: &str) {
             Err(e) => crate::warn!("cadere: raportul nu s-a scris: {}", e),
         }
     }
-    if file.is_none() && !places.is_empty() {
+    if file.is_none() {
         crate::warn!("cadere: niciun disc sau stick pentru raport; ramane doar in jurnal");
     }
     let mut list = CRASHES.lock();
