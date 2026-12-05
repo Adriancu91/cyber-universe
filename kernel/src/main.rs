@@ -196,6 +196,9 @@ extern "C" fn kernel_main() -> ! {
         if servicii::enabled("hub") {
             shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
         }
+        if servicii::enabled("copii") {
+            shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
+        }
         let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
         if !off.is_empty() {
             info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
@@ -345,6 +348,8 @@ fn run_tests() -> ! {
     test_services();
     #[cfg(feature = "test-aplicatii")]
     shell::panou::self_test_apps(); // P6-TUF-43
+    #[cfg(feature = "test-copii")]
+    test_copies(); // P6-TUF-41
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3696,6 +3701,223 @@ fn test_help() {
 /// P6-TUF-40 (coada #38): the start-up manager. The shell's `servicii` turns one off and on in the settings file (every
 /// other line kept; the safety ones refused); then Setari > Pornire: the first press asks "Sigur?", the second saves,
 /// and the kernel reads the same key.
+/// P6-TUF-41 (coada #39): backups on the FAT32 test disk (`/disk` plays the stick): the black list, the rotation
+/// rule, a copy made and checked, one damaged byte / a cut copy / a copy without GATA.txt / a path with `..` refused,
+/// one file and then all put back (the old ones in the trash), 8 copies -> 7, a full disk refuses to start.
+#[cfg(feature = "test-copii")]
+fn test_copies() {
+    use alloc::{format, string::String, vec::Vec};
+    use shell::copii;
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test copii: fisier");
+        assert!(fs::write(path, 0, data) == Ok(data.len()), "test copii: scriere {}", path);
+    };
+    let mkdir = |p: &str| {
+        let _ = fs::create(p, fs::Kind::Dir);
+    };
+    let read = |p: &str| fs::read_all(p).unwrap_or_default();
+
+    // 1. The rules, without files.
+    for bad in ["documente/firmware/nvidia.bin", "firmware/x", "config/claude.cheie", "config/claude.cheie.vechi", "documente/github.token",
+        "cyber.rw", "hub/sinc.cheie", "documente/X.CHEIE", "copii/copie-1.cc", ".cos/a"] {
+        assert!(copii::excluded(bad), "test copii: `{}` trebuia exclus", bad);
+    }
+    for good in ["documente/a.txt", "config/settings.toml", "documente/firmware-notite.txt", "sincron/cheie.txt"] {
+        assert!(!copii::excluded(good), "test copii: `{}` exclus degeaba", good);
+    }
+    for bad in ["", "/a", "a/../b", "..", "a//b", "a/./b", "a\nb"] {
+        assert!(!copii::safe_rel(bad), "test copii: cale `{:?}` acceptata", bad);
+    }
+    let c = copii::parse_conf("dosare = \"documente, /config/, ../x\"\nseif = \"nu\"\npastreaza = 3\n");
+    assert!(c.dirs == ["documente", "config"] && !c.vault && c.keep == 3 && c.weeks == 4, "test copii: setarile: {:?}", c);
+    assert_eq!(copii::days_from_civil(1970, 1, 1), 0);
+    assert_eq!(copii::days_from_civil(2026, 12, 5), 20792);
+    let today = copii::days_from_civil(2026, 12, 5); // a Saturday
+    let n = |s: &str| String::from(s);
+    // The newest 7 stay; this week already has copies kept, so its older ones (30 Nov) leave; of the 4 weeks before,
+    // the newest of each stays (25 Nov, 12 Nov, 6 Nov; none on 16-22 Nov); older than 4 weeks (20 Oct) leaves.
+    let names: Vec<String> = ["copie-20261020-100000.cc", "copie-20261105-100000.cc", "copie-20261106-100000.cc", "copie-20261112-100000.cc",
+        "copie-20261125-100000.cc", "copie-20261130-090000.cc", "copie-20261130-100000.cc", "copie-20261201-100000.cc", "copie-20261202-100000.cc",
+        "copie-20261203-100000.cc", "copie-20261203-110000.cc", "copie-20261204-100000.cc", "copie-20261205-100000.cc", "copie-20261205-110000.cc"]
+        .iter().map(|s| n(s)).collect();
+    let gone = copii::to_drop(&names, 7, 4, today);
+    assert!(gone == [n("copie-20261020-100000.cc"), n("copie-20261105-100000.cc"), n("copie-20261130-090000.cc"), n("copie-20261130-100000.cc")],
+        "test copii: rotatia: {:?}", gone);
+    assert!(copii::fits(1, copii::RESERVE + 1) && !copii::fits(2, copii::RESERVE + 1));
+    // Step 2, the schedule: none yet = due; the newest one counts; a missed one is due at once.
+    let t = copii::time_of("copie-20261205-100000.cc").expect("test copii: ora din nume");
+    assert_eq!(t, 20792 * 86400 + 10 * 3600);
+    assert!(copii::time_of("copie-20261205-100000-2.cc") == Some(t) && copii::time_of("altceva.cc").is_none());
+    assert!(copii::due(&[], t, 24) && !copii::due(&names, t + 3600, 24) && copii::due(&names, t + 24 * 3600 + 3600, 24));
+    assert!(copii::parse_conf("ore = 6").hours == 6 && copii::parse_conf("ore = 0").hours == 1 && copii::parse_conf("").hours == 24);
+    // ustar: a long name with diacritics goes in and comes out the same, piece by piece.
+    let long = format!("documente/{}/fisier ăîșțâ.txt", "d".repeat(120));
+    let mut arch = Vec::new();
+    arch.extend_from_slice(&fs::tar::header(&long, 3, 0).expect("test copii: antet"));
+    arch.extend_from_slice(b"abc");
+    arch.extend_from_slice(&[0u8; 509]);
+    arch.extend_from_slice(&fs::tar::END);
+    let mut seen = Vec::new();
+    let mut scan = fs::tar::Scan::default();
+    for piece in arch.chunks(7) {
+        scan.feed(piece, &mut |it| {
+            match it {
+                fs::tar::Item::File { name, size } => seen.push(format!("{} {}", name, size)),
+                fs::tar::Item::Data(d) => seen.push(String::from_utf8_lossy(d).into_owned()),
+                fs::tar::Item::FileEnd => seen.push(String::from("/")),
+                fs::tar::Item::End => seen.push(String::from("end")),
+            }
+            Ok(())
+        }).expect("test copii: scan");
+    }
+    assert!(scan.ended() && seen.first() == Some(&format!("{} 3", long)) && seen.concat().contains("abc") && seen.last().map(|s| s.as_str()) == Some("end"), "test copii: scan: {:?}", seen);
+    serial_println!("test: copii: lista neagra, cai, setari, rotatia, programarea, ustar pe bucati OK");
+
+    // 2. The files of the test "stick".
+    for d in ["/disk/documente", "/disk/documente/firmware", "/disk/documente/adanc", "/disk/documente/adanc/mai adanc", "/disk/config", "/disk/sincron", "/disk/hub"] {
+        mkdir(d);
+    }
+    put("/disk/documente/a.txt", b"varianta buna");
+    put("/disk/documente/nume cu spatii ăîș.txt", "diacritice: ăîșțâ".as_bytes());
+    let big: Vec<u8> = (0..1024 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    put("/disk/documente/mare.bin", &big);
+    put("/disk/documente/gol.txt", b"");
+    put("/disk/documente/adanc/mai adanc/jos.txt", b"jos de tot");
+    put("/disk/documente/firmware/nvidia.bin", b"NU SE COPIAZA");
+    put("/disk/documente/claude.cheie", b"NU SE COPIAZA");
+    put("/disk/documente/github.token", b"NU SE COPIAZA");
+    put("/disk/config/copii.toml", b"# test\npastreaza = 7\n");
+    put("/disk/sincron/s.txt", b"din sincron");
+    put("/disk/seif.cus", b"CYBSEIF1 seif de proba");
+    let _ = fs::remove("/disk/hub/copii.cheie");
+    let r = copii::command(&["acum"]);
+    assert!(r.contains("lipseste cheia"), "test copii: fara cheie: {}", r);
+    put("/disk/hub/copii.cheie", b"cheie-de-test-copii-cyber-universe-0123456789");
+    assert!(copii::command(&["cheie"]).contains("exista deja"), "test copii: cheia s-ar fi schimbat");
+
+    // 3. A copy, checked.
+    let line = copii::make().expect("test copii: copia");
+    serial_println!("{}", line);
+    assert!(line.contains("8 fisiere") && line.contains("verificata") && line.contains("sarite (lista neagra): 3"), "test copii: {}", line);
+    let first = copii::names().pop().expect("test copii: nicio copie");
+    let path = format!("/disk/copii/{}", first);
+    let v = copii::command(&["verifica", &first]);
+    assert!(v.contains("e buna: 8 fisiere"), "test copii: verifica: {}", v);
+    serial_println!("COPII: prima {}", first);
+
+    // 4. Damaged, cut, wrong key: refused.
+    let good = read(&path);
+    let key = read("/disk/hub/copii.cheie");
+    let mut bad = good.clone();
+    bad[good.len() / 2] ^= 0x40;
+    put("/disk/stricata.cc", &bad);
+    let e = copii::check("/disk/stricata.cc", &key).expect_err("test copii: octetul stricat nu e prins");
+    assert!(e.contains("nu se verifica"), "test copii: stricata: {}", e);
+    put("/disk/taiata.cc", &good[..good.len() - copii::PIECE / 2]);
+    assert!(copii::check("/disk/taiata.cc", &key).is_err(), "test copii: copia taiata trece");
+    assert!(copii::check(&path, b"alta-cheie-alta-cheie-alta-cheie-00").is_err(), "test copii: cheia gresita trece");
+    // Made by hand: no GATA.txt; a path with `..` in it.
+    let toc = |files: &[(&str, &[u8])]| {
+        let mut body = String::from("# cyber-copii-1 cuprins\n# copie: test\n");
+        for (p, d) in files {
+            body.push_str(&format!("{} {} {}\n", cyber_crypto::sha2::Sha256::digest(d).iter().map(|b| format!("{:02x}", b)).collect::<String>(), d.len(), p));
+        }
+        let sum: String = cyber_crypto::sha2::Sha256::digest(body.as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+        body.push_str(&format!("# suma: {}\n", sum));
+        body
+    };
+    let craft = |out: &str, files: &[(&str, &[u8])], end: bool| {
+        let mut s = copii::Sealer::new(out, &key).expect("test copii: sealer");
+        let mut one = |s: &mut copii::Sealer, n: &str, d: &[u8]| {
+            s.push(&fs::tar::header(n, d.len() as u64, 0).unwrap()).unwrap();
+            s.push(d).unwrap();
+            s.push(&[0u8; 512][..fs::tar::padding(d.len() as u64)]).unwrap();
+        };
+        let t = toc(files);
+        one(&mut s, "CUPRINS.txt", t.as_bytes());
+        for (p, d) in files {
+            one(&mut s, p, d);
+        }
+        if end {
+            one(&mut s, "GATA.txt", b"gata");
+        }
+        s.push(&fs::tar::END).unwrap();
+        s.finish().unwrap();
+    };
+    craft("/disk/copii/copie-fara-gata.cc.x", &[("documente/a.txt", b"x")], false);
+    let e = copii::check("/disk/copii/copie-fara-gata.cc.x", &key).expect_err("test copii: fara GATA trece");
+    assert!(e.contains("GATA"), "test copii: fara GATA: {}", e);
+    craft("/disk/copii/copie-urata.cc.x", &[("documente/../../etc/x", b"rau")], true);
+    let e = copii::restore("/disk/copii/copie-urata.cc.x", None).expect_err("test copii: `..` pus la loc");
+    assert!(e.contains("cale refuzata"), "test copii: `..`: {}", e);
+    assert!(fs::kind("/etc/x").is_err());
+    for p in ["/disk/stricata.cc", "/disk/taiata.cc", "/disk/copii/copie-fara-gata.cc.x", "/disk/copii/copie-urata.cc.x"] {
+        let _ = fs::remove(p);
+    }
+    serial_println!("test: copii: octet stricat, copie taiata, cheie gresita, fara GATA.txt, cale cu .. refuzate OK");
+
+    // 5. Put back: one file, then all.
+    put("/disk/documente/a.txt", b"varianta stricata");
+    let _ = fs::remove("/disk/documente/adanc/mai adanc/jos.txt");
+    let r = copii::command(&["pune-la-loc", &first, "documente/a.txt"]);
+    assert!(r.contains("1 fisiere puse la loc") && r.contains("1 vechi"), "test copii: un fisier: {}", r);
+    assert!(read("/disk/documente/a.txt") == b"varianta buna", "test copii: a.txt nu e cel bun");
+    assert!(fs::kind("/disk/documente/adanc/mai adanc/jos.txt").is_err(), "test copii: a pus la loc mai mult decat un fisier");
+    let trash: Vec<String> = fs::list("/disk/.cos/copii").unwrap_or_default().into_iter().map(|(n, _)| n).collect();
+    assert!(trash.iter().any(|t| read(&format!("/disk/.cos/copii/{}/documente/a.txt", t)) == b"varianta stricata"), "test copii: varianta veche nu e in cos: {:?}", trash);
+    let r = copii::command(&["pune-la-loc", &first]);
+    assert!(r.contains("8 fisiere puse la loc"), "test copii: toate: {}", r);
+    assert!(read("/disk/documente/adanc/mai adanc/jos.txt") == b"jos de tot" && read("/disk/documente/mare.bin") == big, "test copii: fisierele puse la loc");
+    assert!(read("/disk/documente/firmware/nvidia.bin") == b"NU SE COPIAZA");
+    assert!(copii::command(&["pune-la-loc", &first, "documente/nu-exista.txt"]).contains("nu e in copie"));
+    serial_println!("test: copii: un fisier pus la loc (cel vechi in cos), apoi toate OK");
+
+    // 6. Rotation: 8 copies today -> 7 kept.
+    for _ in 0..7 {
+        copii::make().expect("test copii: copie in plus");
+    }
+    let left = copii::names();
+    assert!(left.len() == 7 && !left.contains(&first), "test copii: dupa 8 copii raman {:?}", left);
+    serial_println!("test: copii: 8 copii -> 7, cea mai veche in cos OK");
+    serial_println!("COPII: ultima {}", left.last().unwrap());
+    // Step 4: the window lists them (screenshot), Esc closes it.
+    let app = proc::spawn_path("/bin/copii", &["copii"]).expect("test copii: /bin/copii");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test copii: fereastra nu se deschide");
+        sched::sleep_ms(20);
+    }
+    sched::sleep_ms(500);
+    serial_println!("COPII: captura");
+    sched::sleep_ms(1500);
+    drivers::keyboard::push_key(drivers::keyboard::Key::Escape);
+    assert!(proc::wait(app) == 0, "test copii: fereastra nu iese cu 0");
+    serial_println!("test: copii: fereastra cu lista OK");
+
+    // 7. A full disk: the copy does not start, nothing is left behind.
+    let (_, free) = fs::space("/disk").ok().flatten().expect("test copii: spatiul");
+    let fill = free.saturating_sub(copii::RESERVE + 512 * 1024);
+    let _ = fs::create("/disk/umplutura.bin", fs::Kind::File);
+    let chunk = alloc::vec![0x55u8; 1024 * 1024];
+    let mut at = 0u64;
+    while at < fill {
+        let n = (fill - at).min(chunk.len() as u64) as usize;
+        if fs::write("/disk/umplutura.bin", at, &chunk[..n]) != Ok(n) {
+            break;
+        }
+        at += n as u64;
+    }
+    let before = copii::names();
+    let e = copii::make().expect_err("test copii: copia a pornit pe discul plin");
+    assert!(e.contains("nu e loc"), "test copii: disc plin: {}", e);
+    assert!(copii::names() == before && !fs::list("/disk/copii").unwrap_or_default().iter().any(|(n, _)| n.ends_with(".nou")), "test copii: a ramas ceva");
+    fs::remove("/disk/umplutura.bin").expect("test copii: umplutura");
+    let _ = fs::flush("/disk");
+    serial_println!("test: copii: disc plin: copia nu porneste OK");
+    serial_println!("test: copii OK");
+}
+
 #[cfg(feature = "test-servicii")]
 fn test_services() {
     use drivers::keyboard::{Key, push_key};
