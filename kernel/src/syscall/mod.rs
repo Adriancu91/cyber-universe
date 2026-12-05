@@ -797,6 +797,21 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
         }
         // P6-19: processors that run threads (1 until `cpu porneste`, or all of them in SMP test builds).
         2 => sched::running_cpus().to_le_bytes().to_vec(),
+        // P6-TUF-05: the kernel log (the same lines as the shell's `log`), the newest that fit in `len`, whole lines.
+        3 => {
+            let mut text = alloc::string::String::new();
+            for l in crate::log::recent() {
+                text.push_str(&l);
+                text.push('\n');
+            }
+            let mut bytes = text.into_bytes();
+            if bytes.len() as u64 > len {
+                let cut = bytes.len() - len as usize;
+                let start = bytes[cut..].iter().position(|&c| c == b'\n').map_or(bytes.len(), |i| cut + i + 1);
+                bytes.drain(..start);
+            }
+            bytes
+        }
         _ => return E_INVALID,
     };
     if (data.len() as u64) > len {

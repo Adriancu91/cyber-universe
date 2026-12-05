@@ -388,6 +388,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-files-usb")]
     test_files_usb();
 
+    #[cfg(feature = "test-jurnale")]
+    test_log_viewer();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1389,6 +1392,53 @@ fn test_files_usb() {
     key(Key::Char('q'));
     assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
     info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, stergere cu confirmare)");
+}
+
+/// P6-TUF-05: the log viewer `/bin/jurnale` with simulated keys: the system log (a search finds one warning
+/// logged here), the levels, then a report file from the test disk (`tests/disk/jurnale/raport/`) with its levels.
+#[cfg(feature = "test-jurnale")]
+fn test_log_viewer() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test jurnale: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let key = |c: Key| {
+        push_key(c);
+        sched::sleep_ms(200);
+    };
+    let top_is = |id: u64| ui::top_window().is_some_and(|(o, _)| o == id);
+    info!("jurnale-test: un rand obisnuit");
+    warn!("jurnale-test: avertisment zumzet de proba");
+    let viewer = proc::spawn_path("/bin/jurnale", &["jurnale"]).expect("test: jurnale");
+    wait_for("vizualizatorul nu porneste", &|| top_is(viewer));
+    sched::sleep_ms(300);
+    key(Key::Char('/'));
+    for c in "zumzet".chars() {
+        key(Key::Char(c));
+    }
+    key(Key::Enter);
+    key(Key::Escape); // leaves the program: the search is done, so Esc = quit
+    assert!(proc::wait(viewer) == 0, "jurnale nu a iesit cu 0");
+    let viewer = proc::spawn_path("/bin/jurnale", &["jurnale"]).expect("test: jurnale");
+    wait_for("vizualizatorul nu porneste a doua oara", &|| top_is(viewer));
+    sched::sleep_ms(300);
+    key(Key::Char('l')); // warnings and errors
+    key(Key::Char('l')); // errors only
+    key(Key::Char('l')); // all again
+    key(Key::Char('2')); // the reports
+    key(Key::Enter); // the newest (the only one)
+    key(Key::Char('l'));
+    key(Key::Char('l'));
+    serial_println!("JURNALE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Backspace);
+    key(Key::Char('q'));
+    assert!(proc::wait(viewer) == 0, "jurnale nu a iesit cu 0 a doua oara");
+    info!("test: vizualizatorul de jurnale OK (cautare, niveluri, rapoarte de pe disc)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,
