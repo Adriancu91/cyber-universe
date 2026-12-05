@@ -430,6 +430,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-notite")]
     test_notes();
 
+    #[cfg(feature = "test-editor2")]
+    test_editor_tabs();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2044,6 +2047,74 @@ fn test_notes() {
     assert!(proc::wait(win) == 0, "test notite: fereastra nu iese cu 0");
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: notite OK");
+}
+
+/// P6-TUF-20, scenario `editor2`: the editor with two files in tabs: replace all (Ctrl+H, Ctrl+A), go to a line (Ctrl+G),
+/// find (Ctrl+F) with the matches marked, save; the next tab (Ctrl+T), open a third file (Ctrl+O), close it (Ctrl+W),
+/// a new tab saved under a name (Ctrl+N, Ctrl+S); every file on the disk holds exactly what was typed.
+#[cfg(feature = "test-editor2")]
+fn test_editor_tabs() {
+    use drivers::keyboard::{Key, push_key};
+    let text = |p: &str| alloc::string::String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let orig_a = text("/disk/cod/a.rs");
+    let orig_b = text("/disk/cod/b.md");
+    assert!(!orig_a.is_empty() && !orig_b.is_empty(), "test editor2: fisierele de proba lipsesc");
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/cod/a.rs", "/disk/cod/b.md"]).expect("test: /bin/editor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == ed) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test editor2: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(200);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(300);
+    };
+    ctrl('h');
+    keys("vechi\nnou");
+    ctrl('a');
+    ctrl('g');
+    keys("2\n");
+    push_key(Key::End);
+    keys(" // ok");
+    ctrl('s');
+    let want_a = orig_a.replace("vechi", "nou").replacen("use core::fmt;", "use core::fmt; // ok", 1);
+    assert!(text("/disk/cod/a.rs") == want_a, "test editor2: a.rs = {:?}", text("/disk/cod/a.rs"));
+    ctrl('f');
+    keys("Punct\n");
+    sched::sleep_ms(800);
+    serial_println!("EDITOR2: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    ctrl('t');
+    ctrl('g');
+    keys("99\n");
+    keys("gata");
+    ctrl('s');
+    assert!(text("/disk/cod/b.md") == alloc::format!("{}gata", orig_b), "test editor2: b.md = {:?}", text("/disk/cod/b.md"));
+    ctrl('o');
+    keys("c.txt\nalt fisier");
+    ctrl('s');
+    assert!(text("/disk/cod/c.txt") == "alt fisier", "test editor2: c.txt");
+    ctrl('w');
+    ctrl('n');
+    keys("x");
+    ctrl('s');
+    keys("/disk/cod/d.txt\n");
+    sched::sleep_ms(300);
+    assert!(text("/disk/cod/d.txt") == "x", "test editor2: d.txt");
+    ctrl('q');
+    assert!(proc::wait(ed) == 0, "test editor2: editorul nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: editor2 OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
