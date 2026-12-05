@@ -44,4 +44,9 @@
   marcată cu `cyber.rw`, atașată ca SATA; nucleul creează, scrie, suprascrie, șterge, redenumește și mută dosare
   (P6-61: intrarea `..` a dosarului mutat arată spre noul părinte; un dosar nu se poate muta în el însuși); apoi `tools/after-fatwrite.sh`
   verifică imaginea cu `fsck.fat -n` (fără erori) și citește fișierele cu mtools (conținut corect văzut din Linux).
+- **`pregatire.rs` (P6-365, C-184):** comanda `pregateste-disc` face dintr-o partiție GPT nouă de pe discul propriu
+  (SSD-ul workstation-ului) partiția de date a OS-ului: FAT32 (clustere de 32 KiB, eticheta `CYBERDATE`) + `cyber.rw`.
+  Doar dacă partiția e „date de bază”, fără niciun sistem de fișiere recunoscut, ≥ 100 GiB (≤ 2 TiB), nu e „cerută de
+  platformă” și omul tastează codul de 6 cifre afișat pe ecran (5 minute, o singură încercare). Nu e pe nicio listă albă.
+  Test: scenariul `pregateste-disc` + `tools/after-pregateste-disc.sh` (mtools, `fsck.fat`).
 - **Surse:** POSIX (formatul ustar); Microsoft „FAT32 File System Specification” (fatgen103); specificația UEFI (GPT); design propriu pentru VFS.
