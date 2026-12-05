@@ -15,7 +15,9 @@
   clic = pornește programul) și ceasul (din ceasul calculatorului, actualizat la fiecare minut). Esc îl închide.
   Din shell: comanda `desktop`. Test: scenariul `desktop`.
 - `mod_salut` — programul modulului de test `salut` (`modules/salut`); programele `mod_*` nu intră în `/bin`, ci în pachetele de module.
-- `monitor` — monitorul sistemului: memorie, procesor, programele care merg (actualizat la o secundă); clic pe un program + `o` îl oprește.
+- `monitor` — monitorul sistemului: memorie, procesor, programele care merg (actualizat la o secundă); clic pe un program + `o`
+  sau butonul roșu „Opreste” îl oprește. P6-TUF-09: grafice pe ultimele 60 s pentru procesor și memorie (idee luată din Task
+  Manager / System Monitor, cod scris de noi). Test: scenariul `monitor` (captura `tests/screens/monitor.png`).
 - `files` — managerul de fișiere: navigare, deschidere (directoare, programe), copiere/lipire de fișiere și de dosare întregi,
   ștergere = mutare în **coșul de gunoi** al discului (`<disc>/.cos`, P6-TUF-04; butonul „Cos” / `b` îl deschide, acolo
   „Repune” / `i` pune la loc, `s` de două ori șterge definitiv, `g` de două ori golește; biblioteca: `src/cos.rs`; idee luată

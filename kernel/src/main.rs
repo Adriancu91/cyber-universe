@@ -407,6 +407,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-files2")]
     test_files_comfort();
 
+    #[cfg(feature = "test-monitor")]
+    test_monitor_graphs();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1657,6 +1660,50 @@ fn test_swap_with_old() {
     push_key(Key::Char('q'));
     assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
     info!("test: revenire aleasa OK (schimb, refuz cu auto/teste.txt, schimb inapoi identic)");
+}
+
+/// P6-TUF-09: the monitor's graphs fill with one sample a second; a program is stopped with the "Opreste" button.
+#[cfg(feature = "test-monitor")]
+fn test_monitor_graphs() {
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test monitor: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let top_is = |id: u64| ui::top_window().is_some_and(|(o, _)| o == id);
+    let demo = proc::spawn_path("/bin/demo", &["demo"]).expect("test: demo");
+    wait_for("demo nu porneste", &|| top_is(demo));
+    let monitor = proc::spawn_path("/bin/monitor", &["monitor"]).expect("test: monitor");
+    wait_for("monitorul nu porneste", &|| top_is(monitor));
+    // Some work for the processor graph: a thread that counts for two seconds.
+    let busy = sched::spawn(|| {
+        let end = arch::x86_64::apic::ticks() + 2 * arch::x86_64::apic::HZ;
+        let mut n = 0u64;
+        while arch::x86_64::apic::ticks() < end {
+            n = core::hint::black_box(n.wrapping_add(1));
+        }
+    });
+    sched::sleep_ms(6000);
+    let _ = busy;
+    let (_, (mx, my)) = ui::top_window().unwrap();
+    click(mx + 40, my + 60 + 10); // row 0 = demo
+    serial_println!("MONITOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now (graphs, demo selected, the Opreste button)
+    click(mx + 330 + 40, my + 284 + 11); // "Opreste", under the graphs
+    assert!(proc::wait(demo) == syscall::EXIT_KILLED, "demo nu a fost oprit cu butonul");
+    drivers::keyboard::push_key(drivers::keyboard::Key::Char('q'));
+    assert!(proc::wait(monitor) == 0, "monitorul nu a iesit cu 0");
+    info!("test: monitorul cu grafice OK (masuratori la o secunda, oprire cu butonul)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,
