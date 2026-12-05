@@ -92,6 +92,10 @@ test-web = ["qemu-test"]
 # P6-08: /bin/actualizeaza against an imitation of GitHub (API + file storage) on the host, writing the test disk.
 test-update = ["qemu-test"]
 test-magazin = ["qemu-test"]
+test-drepturi = ["qemu-test"]
+test-seif = ["qemu-test"]
+test-ajutor = ["qemu-test"]
+test-prima-pornire = ["qemu-test"]
 # P6-09: /bin/gh-trimite against an imitation of the GitHub contents API on the host.
 test-ghpush = ["qemu-test"]
 # P6-TUF-01 step 3: `panou` (the state sent to the live panel) against tools/panou/panou.py in its test mode.

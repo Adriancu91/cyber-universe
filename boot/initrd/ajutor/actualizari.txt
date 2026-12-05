@@ -1,0 +1,9 @@
+# Actualizarile OS-ului
+cuvinte: update versiune noua stick repornire semnatura
+program: terminal run actualizeaza
+
+actualizeaza (in terminal) ia ultima versiune de pe GitHub, verifica fiecare fisier si abia apoi o pune pe stick.
+Daca ceva nu merge, versiunea veche ramane si stickul porneste ca inainte.
+Dupa actualizare, pe bara apare "Repornire necesara". Versiunea de dinainte se pastreaza: Despre sistem > v.
+Setari > Actualizari: reparatiile de securitate singure sau doar anuntate, versiunile mari doar anuntate,
+"Sari" pentru o versiune anuntata.

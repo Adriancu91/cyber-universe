@@ -1,0 +1,7 @@
+# Test module of the `drepturi-aplicatii` scenario (P6-TUF-27): its program tries every kind of right and prints what it got.
+name = "drepturi"
+version = "1.0"
+description = "Modul de proba pentru drepturile aplicatiilor"
+start = "bin/drepturi"
+drepturi = ["retea", "fisiere:/disk/documente:citire"]
+program_source = "mod_drepturi"

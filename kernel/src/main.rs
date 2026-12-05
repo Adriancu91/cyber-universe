@@ -24,6 +24,7 @@ mod pci;
 mod power;
 mod proc;
 mod sched;
+mod seif;
 mod shell;
 mod syscall;
 mod term;
@@ -187,7 +188,7 @@ extern "C" fn kernel_main() -> ! {
         shell::panou::start_at_boot(); // P6-TUF-03: only the QEMU OS on TUF has `hub/panou-la-pornire`
         net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
         shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
-        run_desktop(); // the desktop first; when it closes (Escape), the text shell
+        run_desktop(&["desktop", "pornire"]); // the desktop first; when it closes (Escape), the text shell
         loop {
             shell::run();
         }
@@ -195,12 +196,12 @@ extern "C" fn kernel_main() -> ! {
 }
 
 /// Starts the desktop if there is a screen and a `/bin/desktop`, and waits until it closes. Returns
-/// whether it ran.
-fn run_desktop() -> bool {
+/// whether it ran. P6-TUF-34: a real start passes `pornire` (the first-start steps when there are no settings yet).
+fn run_desktop(args: &[&str]) -> bool {
     if ui::screen_size().is_none() {
         return false;
     }
-    match proc::spawn_path("/bin/desktop", &["desktop"]) {
+    match proc::spawn_path("/bin/desktop", args) {
         Ok(id) => {
             proc::wait(id);
             true
@@ -327,6 +328,14 @@ fn run_tests() -> ! {
     test_update();
     #[cfg(feature = "test-magazin")]
     test_magazin();
+    #[cfg(feature = "test-drepturi")]
+    test_app_rights();
+    #[cfg(feature = "test-seif")]
+    test_vault();
+    #[cfg(feature = "test-ajutor")]
+    test_help();
+    #[cfg(feature = "test-prima-pornire")]
+    test_first_start();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -3006,7 +3015,7 @@ fn test_terminal() {
         }
         drivers::keyboard::push_key(drivers::keyboard::Key::Escape);
     });
-    assert!(run_desktop(), "desktopul nu a pornit");
+    assert!(run_desktop(&["desktop"]), "desktopul nu a pornit");
     info!("test: desktop la pornire OK");
 }
 
@@ -3556,6 +3565,341 @@ fn test_claude_tools() {
 /// private repository answers 404), with a release whose kernel does not match its sum (nothing may change; before it
 /// an interrupted earlier update is imitated, which must be repaired), then the real update and once more (already up
 /// to date). tools/after-update.sh then compares the disk with the release files.
+/// P6-TUF-28 (coada #26), scenario `seif`: the vault with a TEST password (from a test file, never a real one) and small
+/// Argon2 parameters. Create, import a test token (the plain file goes away, the value comes from the vault), list
+/// without values, close (memory wiped), a wrong password, one changed byte, a new password.
+#[cfg(feature = "test-seif")]
+fn test_vault() {
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    let run = |args: &[&str], what: &str| {
+        let mut all = alloc::vec!["seif"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/seif", &all).expect("test: /bin/seif");
+        let code = proc::wait_child(id);
+        info!("test: seif ({}) a iesit cu codul {}", what, code);
+        code
+    };
+    let token: &[u8] = b"tok-de-proba-pentru-seif\n";
+    put("/disk/github.token", token);
+    put("/disk/parola-test.txt", b"parola-de-test-1\n");
+    put("/disk/parola-noua.txt", b"alta-parola-de-test\n");
+    put("/disk/parola-gresita.txt", b"nu-e-parola-buna\n");
+    assert!(run(&["creeaza", "--test", "--parola-din", "/disk/parola-test.txt"], "creeaza") == 0, "test seif: creare");
+    assert!(run(&["importa"], "importa") == 0, "test seif: import");
+    assert!(fs::kind("/disk/github.token").is_err(), "test seif: fisierul text a ramas");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: valoarea din seif nu e tokenul");
+    let file = fs::read_all("/disk/seif.cus").expect("test: /disk/seif.cus");
+    assert!(!file.windows(12).any(|w| w == &token[..12]), "test seif: tokenul se vede in clar in seif.cus");
+    // A program that does not ask for the secret does not see it (cat opens it without asking).
+    let id = proc::spawn_path("/bin/cat", &["cat", "/disk/github.token"]).expect("test: /bin/cat");
+    assert!(proc::wait_child(id) != 0, "test seif: cat a citit secretul fara sa-l ceara");
+    assert!(run(&["lista"], "lista") == 0, "test seif: lista");
+    assert!(run(&["inchide"], "inchide") == 0 && seif::is_closed() && seif::get("/disk/github.token").is_none(), "test seif: inchiderea");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-gresita.txt"], "parola gresita") == 1, "test seif: parola gresita a deschis");
+    // One changed byte: refused, nothing read.
+    let mut bad = file.clone();
+    let at = bad.len() - 20;
+    bad[at] ^= 1;
+    put("/disk/seif.cus", &bad);
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "un octet schimbat") == 1 && seif::is_closed(), "test seif: un seif schimbat s-a deschis");
+    put("/disk/seif.cus", &file);
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "deschide") == 0, "test seif: deschidere");
+    assert!(run(&["schimba-parola", "--parola-din", "/disk/parola-noua.txt"], "schimba-parola") == 0, "test seif: schimbarea parolei");
+    assert!(run(&["inchide"], "inchide din nou") == 0, "test seif: inchidere");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "parola veche") == 1, "test seif: parola veche merge inca");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-noua.txt"], "parola noua") == 0, "test seif: parola noua nu merge");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul s-a pierdut la schimbarea parolei");
+
+    // Step 3: closing by itself. `inchide-dupa 5` saves the setting and sets the kernel's limit; a short limit (test
+    // only) closes the unused vault at the next status question, as the desktop asks every 30 s.
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    assert!(run(&["inchide-dupa", "5"], "inchide-dupa 5") == 0 && seif::idle_ms() == 300_000, "test seif: inchide-dupa 5");
+    let set = fs::read_all("/disk/config/settings.toml").unwrap_or_default();
+    assert!(set.windows(23).any(|w| w == b"seif_inchide_dupa = \"5\""), "test seif: setarea nu e salvata");
+    assert!(run(&["inchide-dupa", "x"], "inchide-dupa x") == 2, "test seif: inchide-dupa x");
+    seif::set_idle_ms(300);
+    sched::sleep_ms(500);
+    assert!(seif::status() == 1 && seif::is_closed(), "test seif: nu s-a inchis singur");
+    seif::set_idle_ms(0);
+    serial_println!("test: seif inchis singur OK");
+
+    // Step 3: the password window. A wrong password: refused, the window stays; the right one (typed after Tab shows
+    // the letters): opened, the window ends with 0. Not needed when the vault is open.
+    use drivers::keyboard::{Key, push_key};
+    let typ = |text: &str| {
+        for ch in text.chars() {
+            push_key(Key::Char(ch));
+            sched::sleep_ms(15);
+        }
+    };
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test seif: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let win = proc::spawn_path("/bin/seif", &["seif", "fereastra"]).expect("test: seif fereastra");
+    wait_for("fereastra de parola nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(300);
+    typ("parola-gresita");
+    push_key(Key::Enter);
+    sched::sleep_ms(2500);
+    assert!(seif::is_closed() && ui::top_window().is_some_and(|(o, _)| o == win), "test seif: parola gresita a deschis sau a inchis fereastra");
+    typ("alta-parola");
+    serial_println!("SEIF: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Tab);
+    typ("-de-test");
+    push_key(Key::Enter);
+    assert!(proc::wait(win) == 0 && !seif::is_closed(), "test seif: fereastra nu a deschis seiful cu parola buna");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul dupa fereastra");
+    assert!(run(&["fereastra"], "fereastra cu seiful deschis") == 0, "test seif: fereastra cand seiful e deschis");
+    serial_println!("test: seif fereastra OK");
+    // The desktop starts the window by itself when a closed vault exists.
+    seif::close();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("desktopul nu porneste fereastra seifului", &|| top_name().as_deref() == Some("seif"));
+    let shown = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    push_key(Key::Escape);
+    assert!(proc::wait(shown) == 1 && seif::is_closed(), "test seif: Esc (mai tarziu) nu iese cu 1");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: seif la pornirea desktopului OK");
+    serial_println!("test: seif OK");
+}
+
+/// P6-TUF-34 (coada #32), scenario `prima-pornire`: a start with no settings. `desktop pornire` opens the first-start
+/// steps; Esc (later) saves nothing; the second time: Romanian keyboard, time zone +3, a name, Termina; the settings
+/// have the three lines and the desktop greets. With settings saved, `desktop pornire` does not show the steps again.
+#[cfg(feature = "test-prima-pornire")]
+fn test_first_start() {
+    use drivers::keyboard::{Key, push_key};
+    for p in ["/usb/config/settings.toml", "/disk/config/settings.toml"] {
+        let _ = fs::remove(p);
+    }
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test prima pornire: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(120);
+    };
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/config/settings.toml").unwrap_or_default()).into_owned();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    wait_for("pasii primei porniri nu apar", &|| top_name().as_deref() == Some("prima-pornire"));
+    sched::sleep_ms(300);
+    let steps = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    key(Key::Escape);
+    assert!(proc::wait(steps) == 1 && fs::kind("/disk/config/settings.toml").is_err(), "test prima pornire: Esc a salvat ceva");
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    wait_for("pasii nu apar a doua oara", &|| top_name().as_deref() == Some("prima-pornire"));
+    sched::sleep_ms(300);
+    let steps = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    key(Key::Char('2'));
+    key(Key::Char('1')); // Romanian after all
+    key(Key::Enter);
+    key(Key::Right); // +2 -> +3
+    key(Key::Enter);
+    for ch in "Proba Test".chars() {
+        key(Key::Char(ch));
+    }
+    key(Key::Enter);
+    key(Key::Enter); // the network page
+    sched::sleep_ms(300);
+    serial_println!("PRIMA-PORNIRE: captura");
+    sched::sleep_ms(1500);
+    key(Key::Enter); // Termina
+    assert!(proc::wait(steps) == 0, "test prima pornire: Termina nu iese cu 0");
+    let t = read();
+    assert!(t.contains("tastatura = \"ro\"") && t.contains("fus_orar = \"+3\"") && t.contains("nume = \"Proba Test\""), "test prima pornire: setarile: {:?}", t);
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    // With settings: no steps; the desktop greets by name.
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    sched::sleep_ms(2500);
+    assert!(top_name().as_deref() != Some("prima-pornire"), "test prima pornire: pasii au aparut desi exista setari");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: prima pornire OK");
+}
+
+/// P6-TUF-33 (coada #31), scenario `ajutor`: the help pages. Every page has a title, search words and a program that
+/// exists; the terminal commands (list, a shortened subject, a search, an unknown subject); the window: typing searches,
+/// Enter starts the page's program (`seif`, which prints the vault's state), Esc twice closes.
+#[cfg(feature = "test-ajutor")]
+fn test_help() {
+    use drivers::keyboard::{Key, push_key};
+    let names = fs::list("/ajutor").expect("test ajutor: /ajutor");
+    assert!(names.len() >= 30, "test ajutor: doar {} pagini", names.len());
+    for (n, _) in &names {
+        let text = alloc::string::String::from_utf8(fs::read_all(&alloc::format!("/ajutor/{}", n)).expect("test ajutor: pagina")).expect("test ajutor: text");
+        assert!(text.starts_with("# ") && text.contains("\ncuvinte: "), "test ajutor: {}: fara titlu sau cuvinte", n);
+        let prog = text.lines().find_map(|l| l.strip_prefix("program:")).map(str::trim).unwrap_or("");
+        let bin = prog.split(' ').next().unwrap_or("");
+        assert!(bin.is_empty() || fs::kind(&alloc::format!("/bin/{}", bin)).is_ok(), "test ajutor: {}: programul {} nu exista", n, bin);
+    }
+    serial_println!("test: ajutor: {} pagini, toate cu programe care exista", names.len());
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["ajutor"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/ajutor", &all).expect("test: /bin/ajutor");
+        proc::wait(id)
+    };
+    assert!(run(&["lista"]) == 0, "test ajutor: lista");
+    assert!(run(&["fis"]) == 0, "test ajutor: fis");
+    assert!(run(&["cauta", "parola"]) == 0, "test ajutor: cauta parola");
+    assert!(run(&["nimicxyz"]) == 1, "test ajutor: un subiect necunoscut nu iese cu 1");
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test ajutor: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let win = proc::spawn_path("/bin/ajutor", &["ajutor"]).expect("test: ajutor");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(300);
+    for ch in "seif".chars() {
+        push_key(Key::Char(ch));
+        sched::sleep_ms(30);
+    }
+    sched::sleep_ms(400);
+    serial_println!("AJUTOR: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Enter);
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    sched::sleep_ms(100);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test ajutor: fereastra nu iese cu 0");
+    serial_println!("test: ajutor OK");
+}
+
+/// P6-TUF-27 (coada #25), scenario `drepturi-aplicatii`: the rights of installed modules, set by the kernel from outside.
+/// A module installed before P6-TUF-27 gets, once, its rights of before ("toate"). The test module `drepturi` asks for
+/// `retea` and `fisiere:/disk/documente:citire`: without approval it gets only its own folder; approved, exactly those;
+/// version 2 asks for `procese` too and starts with the old rights until that is approved. The file with the approved
+/// rights, the other folders and the secrets stay hidden from it.
+#[cfg(feature = "test-drepturi")]
+fn test_app_rights() {
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    for d in ["/disk/documente", "/disk/config", "/disk/modules", "/disk/modules/vechi"] {
+        let _ = fs::create(d, fs::Kind::Dir);
+    }
+    put("/disk/documente/a.txt", b"un document");
+    put("/disk/config/x.txt", b"o setare");
+    put("/disk/github.token", b"valoare de proba, nu e un token");
+    // A module from before P6-TUF-27 (no marker yet).
+    put("/disk/modules/vechi/module.toml", b"name = \"vechi\"\nversion = \"1.0\"\n");
+    put("/disk/modules/index", b"vechi\n");
+    let _ = modmgr::rights_of("vechi");
+    assert!(modmgr::approved("vechi") == alloc::vec![alloc::string::String::from("toate")], "test drepturi: modulul vechi nu a primit drepturile de dinainte");
+    let run = |what: &str| {
+        serial_println!("test: drepturi: {}", what);
+        let id = modmgr::start("drepturi").expect("test drepturi: pornire");
+        let code = proc::wait(id);
+        assert!(code == 0, "test drepturi: programul modulului a iesit cu {}", code);
+    };
+    modmgr::install("/disk/pachete/drepturi.cum").expect("test drepturi: instalare");
+    assert!(modmgr::approved("drepturi").is_empty(), "test drepturi: instalarea a aprobat singura");
+    run("neaprobat");
+    assert!(fs::read_all("/disk/modules/drepturi/date/note.txt").is_ok(), "test drepturi: modulul nu si-a scris datele");
+    modmgr::approve("drepturi").expect("test drepturi: aprobare");
+    run("aprobat");
+    assert!(fs::kind("/disk/documente/b.txt").is_err(), "test drepturi: modulul a scris in documente");
+    modmgr::upgrade("/disk/pachete/drepturi-2.cum").expect("test drepturi: actualizare");
+    run("versiunea 2, inainte de aprobare");
+    modmgr::approve("drepturi").expect("test drepturi: aprobare 2");
+    run("versiunea 2 aprobata");
+    modmgr::remove("drepturi").expect("test drepturi: stergere");
+    assert!(fs::kind("/disk/modules/drepturi.drepturi").is_err(), "test drepturi: drepturile au ramas dupa stergere");
+
+    // Step 2 from the interface: the package opened the way Files opens it (`modules <cale.cum>`) asks first.
+    // Esc (Anuleaza): nothing installed. Enter (Permite): installed, with exactly the rights shown approved.
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test drepturi: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let open_pkg = || {
+        let app = proc::spawn_path("/bin/modules", &["modules", "/disk/pachete/drepturi.cum"]).expect("test: modules");
+        wait_for("fereastra Permite / Anuleaza nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == app));
+        sched::sleep_ms(300);
+        app
+    };
+    let app = open_pkg();
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 1 && fs::kind("/disk/modules/drepturi").is_err(), "test drepturi: Anuleaza a instalat");
+    let app = open_pkg();
+    serial_println!("DREPTURI: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Enter);
+    wait_for("Permite nu a instalat", &|| fs::kind("/disk/modules/drepturi/module.toml").is_ok() && !modmgr::approved("drepturi").is_empty());
+    let want = alloc::vec![alloc::string::String::from("retea"), alloc::string::String::from("fisiere:/disk/documente:citire")];
+    assert!(modmgr::approved("drepturi") == want, "test drepturi: aprobat din fereastra: {:?}", modmgr::approved("drepturi"));
+    sched::sleep_ms(300);
+    push_key(Key::Char('q'));
+    assert!(proc::wait(app) == 0, "test drepturi: fereastra Module nu iese cu 0");
+    serial_println!("test: drepturi din fereastra OK");
+
+    // Steps 5-6: the refusal is noted (the module tries `procese`, which it was not given); the desktop shows it once,
+    // a click opens Setari > Aplicatii si drepturi, where Retrage takes `retea` back.
+    run("din fereastra");
+    assert!(proc::rights::refusals_text().contains("drepturi\tpornirea altor programe"), "test drepturi: refuzul nu e notat: {}", proc::rights::refusals_text());
+    use input::{MouseEvent, push_mouse};
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let _ = modmgr::remove("vechi"); // only `drepturi` in the panel: its rows have fixed places
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    sched::sleep_ms(2000);
+    click(230, h - 16); // the refusal notice on the bar
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("anuntul de refuz nu deschide Setari", &|| top_name().as_deref() == Some("settings"));
+    let settings = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    sched::sleep_ms(400);
+    serial_println!("DREPTURI-SETARI: captura");
+    sched::sleep_ms(1500);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 644, sy + 129); // Retrage on "foloseste internetul"
+    wait_for("Retrage nu a retras reteaua", &|| modmgr::approved("drepturi") == alloc::vec![alloc::string::String::from("fisiere:/disk/documente:citire")]);
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test drepturi: Setari nu iese cu 0");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    modmgr::remove("drepturi").expect("test drepturi: stergere 2");
+    serial_println!("test: drepturi refuz, anunt si retragere OK");
+    serial_println!("test: drepturi OK");
+}
+
 /// The app store (P6-TUF-26, coada #24, step 1): /bin/magazin against the imitation of the catalog host
 /// (tools/magazin-test-server.py, 10.0.2.2:18447), with the TEST signing key of the update scenario in
 /// /etc/cheie-actualizari.pub. Unsigned or foreign-signed catalogs, a package whose sum or name does not match the signed

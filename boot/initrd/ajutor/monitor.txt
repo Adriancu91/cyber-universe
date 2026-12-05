@@ -1,0 +1,6 @@
+# Monitorul de sistem
+cuvinte: procese procesor memorie task manager oprire program
+program: monitor
+
+Memoria, procesorul si programele care merg, la fiecare secunda.
+Clic pe un program, apoi o = il opreste. q sau Esc inchide.

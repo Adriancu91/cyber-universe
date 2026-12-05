@@ -1,0 +1,8 @@
+# GitHub si hub-ul
+cuvinte: trimite ia rapoarte hub token depozit
+program: terminal
+
+gh-trimite <fisier> <proprietar/depozit> <cale> [mesaj] pune un fisier pe GitHub.
+gh-trimite --rapoarte trimite in hub rapoartele noi din /usb/raport.
+gh-ia <proprietar/depozit> <cale> <fisier> ia un fisier; gh-ia --hub comenzi | stare | decizii citeste hub-ul.
+Tokenul e in github.token (sau in seif) si nu se afiseaza niciodata.

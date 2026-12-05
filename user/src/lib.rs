@@ -51,6 +51,7 @@ pub const SYS_SCREEN_CAPTURE: u64 = 48;
 pub const SYS_AUDIO: u64 = 49;
 /// P6-TUF-29: disks(op, index, buf, len): op 0 = disk and partition list as text, op 1 = health of disk `index`.
 pub const SYS_DISKS: u64 = 50;
+pub const SYS_SEIF: u64 = 51;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -71,6 +72,9 @@ pub fn gpu_kronos_logits(pos: usize, logits: &[f32], buf: &mut [u8]) -> i64 {
 }
 /// Error: outside this program's promises or rights (P6-23).
 pub const E_DENIED: i64 = -24;
+pub const E_SEIF_DAMAGED: i64 = -25;
+pub const E_SEIF_PASSWORD: i64 = -26;
+pub const E_SEIF_CLOSED: i64 = -27;
 
 /// Permissions (P6-23, kernel/src/proc/rights.rs): a program can only narrow what it may do.
 pub mod rights {
@@ -82,6 +86,7 @@ pub mod rights {
     pub const PROC: u64 = 1 << 4;
     pub const UI: u64 = 1 << 5;
     pub const MODULE: u64 = 1 << 6;
+    pub const AUDIO: u64 = 1 << 7;
     pub const READ: u8 = 1;
     pub const WRITE: u8 = 2;
     pub const CREATE: u8 = 4;
@@ -163,6 +168,9 @@ pub fn error_text(e: i64) -> &'static str {
         -22 => "memorie insuficienta",
         -23 => "alte fire ale programului ruleaza",
         -24 => "nepermis (in afara promisiunilor sau drepturilor programului)",
+        -25 => "seiful e stricat sau nu e un seif",
+        -26 => "parola nu deschide seiful",
+        -27 => "seiful e inchis",
         _ => "eroare",
     }
 }
@@ -230,6 +238,33 @@ pub mod modules {
     /// P6-TUF-26: replaces an installed module with the newer package at `path`, keeping its `date/` folder.
     pub fn upgrade(path: &str) -> i64 {
         op(5, path)
+    }
+    /// P6-TUF-27: approves the rights the installed module asks for (after Adrian's yes).
+    pub fn approve(name: &str) -> i64 {
+        op(6, name)
+    }
+    /// P6-TUF-27: the installed apps' refusals since boot: the count, then `module<TAB>what<TAB>seconds` lines.
+    pub fn refusals(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_MODULE, 7, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
+    /// P6-TUF-27: `name<TAB>asked,...<TAB>approved,...` for every installed module.
+    pub fn rights_table(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_MODULE, 8, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
+    /// P6-TUF-27: takes back one approved right (`Some`) or all of them.
+    pub fn revoke(name: &str, right: Option<&str>) -> i64 {
+        let mut b = [0u8; 256];
+        let mut n = name.len().min(256);
+        b[..n].copy_from_slice(&name.as_bytes()[..n]);
+        if let Some(r) = right {
+            let m = (r.len() + 1).min(256 - n);
+            if m > 0 {
+                b[n] = b' ';
+                b[n + 1..n + m].copy_from_slice(&r.as_bytes()[..m - 1]);
+                n += m;
+            }
+        }
+        syscall5(SYS_MODULE, 9, b.as_ptr() as u64, n as u64, 0, 0)
     }
 }
 
@@ -675,5 +710,44 @@ pub mod thread {
     pub fn exit(code: i64) -> ! {
         syscall3(SYS_THREAD_EXIT, code as u64, 0, 0);
         unreachable!()
+    }
+}
+
+/// P6-TUF-28: the vault (kernel `SYS_SEIF`). Values never come back through these calls: a program reads a secret by
+/// opening its path after `rights::ask_secret`, as before.
+pub mod seif {
+    use super::{SYS_SEIF, syscall5};
+    /// 0 = no vault, 1 = closed, 2 = open.
+    pub fn status() -> i64 {
+        syscall5(SYS_SEIF, 0, 0, 0, 0, 0)
+    }
+    /// Opens it; the number of secrets inside, or an error (`E_SEIF_PASSWORD`, `E_SEIF_DAMAGED`).
+    pub fn open(password: &[u8]) -> i64 {
+        syscall5(SYS_SEIF, 1, password.as_ptr() as u64, password.len() as u64, 0, 0)
+    }
+    pub fn close() -> i64 {
+        syscall5(SYS_SEIF, 2, 0, 0, 0, 0)
+    }
+    /// A new empty vault (left open); `m_kib` 0 = the normal 64 MiB.
+    pub fn create(password: &[u8], m_kib: u64) -> i64 {
+        syscall5(SYS_SEIF, 3, password.as_ptr() as u64, password.len() as u64, m_kib, 0)
+    }
+    /// Puts a secret (its path, e.g. /usb/github.token) in the open vault.
+    pub fn put(name: &str, value: &[u8]) -> i64 {
+        syscall5(SYS_SEIF, 4, name.as_ptr() as u64, name.len() as u64, value.as_ptr() as u64, value.len() as u64)
+    }
+    /// The names in the open vault, one per line.
+    pub fn list(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_SEIF, 5, buf.as_mut_ptr() as u64, buf.len() as u64, 0, 0)
+    }
+    pub fn change_password(new: &[u8]) -> i64 {
+        syscall5(SYS_SEIF, 6, new.as_ptr() as u64, new.len() as u64, 0, 0)
+    }
+    pub fn remove(name: &str) -> i64 {
+        syscall5(SYS_SEIF, 7, name.as_ptr() as u64, name.len() as u64, 0, 0)
+    }
+    /// The vault closes by itself after `minutes` without use (0 = never).
+    pub fn close_after(minutes: u64) -> i64 {
+        syscall5(SYS_SEIF, 8, minutes, 0, 0, 0)
     }
 }

@@ -1,0 +1,9 @@
+# Jurnale
+cuvinte: log erori rapoarte evenimente panica
+program: jurnale
+
+Jurnalul sistemului si rapoartele de pe stick (testele, jurnalele placii care raman dupa o panica).
+Butoane / taste: Sistem (1), Rapoarte (2; Enter deschide unul, Backspace inapoi),
+Nivel (l: toate / avertismente si erori / doar erori), Modul (m: net, gpu, usb...),
+Cauta (/: scrii un cuvant, Enter il pastreaza, Esc il sterge), Reia (f).
+j / k sau sagetile = un rand, J / K = o pagina, Home / End, q = iesire.

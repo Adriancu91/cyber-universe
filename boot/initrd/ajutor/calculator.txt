@@ -1,0 +1,8 @@
+# Calculatorul
+cuvinte: calcul socoteala stiintific conversie unitati matematica
+program: calculator
+
+Normal si stiintific in aceeasi fereastra, plus conversii: "5 km in mi", "100 c in f", "1 gib in mb".
+Scrii de la tastatura sau apesi butoanele; Enter sau = calculeaza; ans = ultimul rezultat.
+"deg/rad" schimba unitatea unghiurilor; Esc sterge, inca un Esc inchide.
+Din terminal: calculator <expresie> scrie rezultatul.

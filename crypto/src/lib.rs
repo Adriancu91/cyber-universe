@@ -3,7 +3,9 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod aead;
+pub mod argon2;
 pub mod bignum;
+pub mod blake2b;
 pub mod chacha20;
 pub mod der;
 pub mod ec;

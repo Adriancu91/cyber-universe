@@ -1,0 +1,9 @@
+# Module (aplicatii instalate)
+cuvinte: pachete instalare cum aplicatii pornire oprire stergere
+program: modules
+
+Modulele instalate (porneste, opreste, sterge) si pachetele din /disk/pachete (instaleaza).
+Clic pe un rand, apoi un buton de sus; q sau Esc inchide.
+Instalarea intreaba intai: arata ce va putea face aplicatia, in cuvinte simple,
+cu "Permite" (Enter) si "Anuleaza" (Esc). Un pachet .cum deschis din Fisiere pune aceeasi intrebare.
+Din terminal (shell): mod list, mod install <cale.cum>, mod aproba <nume>, mod drepturi <nume>.

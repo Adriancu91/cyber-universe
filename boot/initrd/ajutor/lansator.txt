@@ -1,0 +1,9 @@
+# Lansatorul
+cuvinte: pornire programe cautare start aplicatii
+program: lansator
+
+Scrii cateva litere; programele potrivite apar primele: dupa nume, dupa titlul in romana
+sau dupa la ce folosesc ("proces" gaseste Monitorul, "stick" gaseste Fisierele).
+Enter porneste programul ales; Sus / Jos aleg; un clic porneste; Esc inchide.
+Tab trimite textul scris la cautarea in fisiere (vezi: ajutor cauta).
+Din terminal: lansator <text> porneste cu textul deja scris.

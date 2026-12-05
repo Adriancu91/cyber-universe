@@ -1,0 +1,9 @@
+# Setarile
+cuvinte: configurare fus orar tastatura limba panouri optiuni
+program: settings
+
+Panouri in stanga, o casuta de cautare sus: scrii ("wifi", "cos", "versiune") si apar randurile potrivite;
+Enter duce la panoul primului.
+Setari adevarate: fusul orar, tastatura (romana / engleza), profilul de putere, actualizarile.
+Le salveaza butonul Salveaza (pe stick, in config/settings.toml). Celelalte randuri deschid unealta potrivita.
+Panoul "Aplicatii si drepturi": vezi ajutor drepturi. Sus / Jos schimba panoul; Esc sterge cautarea sau inchide.
