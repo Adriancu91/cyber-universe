@@ -503,7 +503,7 @@ j / k sau sagetile = un rand, J / K = o pagina, Home / End, q = iesire.
 ## Kronos
 
 Porneste: `kronos-chat`  
-Cuvinte de cautare: model limbaj ai inteligenta text continuare chat conversatie intrebare rezumat rezuma document pdf
+Cuvinte de cautare: model limbaj ai inteligenta text continuare chat conversatie intrebare rezumat rezuma document pdf intreaba
 
 Modelul Kronos al proiectului, rulat pe procesor.  
 Fereastra de conversatie: scrii intrebarea jos si apesi Enter; raspunsul apare in stanga.  
@@ -511,6 +511,7 @@ Conversatia se tine in /usb/kronos/conversatie.txt (aceeasi ca la kronos --conve
 Sterge conversatia cere Sigur? si muta istoricul deoparte (conversatie-vechi-1.txt), nu il pierde.  
 Modelul doar continua text: raspunsul poate fi fara legatura. Esc inchide fereastra.  
 Din terminal: kronos <text> continua textul si arata cate simboluri pe secunda.  
+Intrebare rapida din terminal: kronos intreaba "<intrebare>" raspunde pe procesor, fara placa video; schimbul ramane in istoric.  
 Optiuni: --model <cale> (implicit kronos_513_q8_0.kgr din /usb/kronos), --n <simboluri>.  
 Rezumatul unui document: Ctrl+R in editor (fisierul salvat) sau k in cititorul PDF.  
 Fereastra arata doua parti: Pe scurt = ce scrie Kronos (doar inceputul documentului incape in model),  

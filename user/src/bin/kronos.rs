@@ -29,6 +29,7 @@
 //! The tokenizer is the one inside the model file (`tokenizer.bpe`, `src/bpe.rs`, P6-27b). Generation stops at a
 //! special token (`<|endoftext|>`), at `--n` tokens or at the end of the context.
 //!
+//! `kronos intreaba "<intrebare>"` (P6-TUF-72, coada #71 of the TUF lab) is the same as `--intreaba`, for the terminal.
 //! `--intreaba <intrebare>` (P6-61, C-84 item 3): Kronos as an assistant. The prompt is the last exchanges of the history
 //! (`--istoric <cale>`, default `<dosar>/conversatie.txt` on the stick) plus `Intrebare: <q>\nRaspuns:`; generation stops
 //! at the end of the answer's first line; the exchange is appended to the history. The model only continues text (it
@@ -464,6 +465,8 @@ fn parse_args() -> Result<Opts, String> {
                 let j = val()?;
                 o.vectors = Some((j.into(), val()?.into()));
             }
+            // P6-TUF-72 (coada #71): `kronos intreaba "<intrebare>"`, the assistant in the terminal (= `--intreaba`).
+            "intreaba" if o.words.is_empty() && !o.ask => o.ask = true,
             _ if a.starts_with("--") => return Err(alloc::format!("argument necunoscut `{}`", a)),
             _ => o.words.push(a.into()),
         }
