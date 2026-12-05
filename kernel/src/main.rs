@@ -347,6 +347,8 @@ fn run_tests() -> ! {
     test_services();
     #[cfg(feature = "test-copii")]
     test_copies(); // P6-TUF-41
+    #[cfg(feature = "test-kronos-fereastra")]
+    test_kronos_window(); // P6-TUF-44
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3697,6 +3699,76 @@ fn test_help() {
 /// P6-TUF-41 (coada #39): backups on the FAT32 test disk (`/disk` plays the stick): the black list, the rotation
 /// rule, a copy made and checked, one damaged byte / a cut copy / a copy without GATA.txt / a path with `..` refused,
 /// one file and then all put back (the old ones in the trash), 8 copies -> 7, a full disk refuses to start.
+/// P6-TUF-44 (coada #42), scenario `kronos-fereastra`: `kronos --fereastra` with the tiny model: two questions typed in
+/// the window (Enter asks), both exchanges in the history and drawn as bubbles (screenshot); "Sterge conversatia"
+/// pressed once only asks, the second press moves the history aside; Esc closes with 0. `kronos-chat` starts it too.
+#[cfg(feature = "test-kronos-fereastra")]
+fn test_kronos_window() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test kronos fereastra: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(60);
+        }
+    };
+    let hist = "/disk/kronos-fereastra.txt";
+    let text = || alloc::string::String::from_utf8(fs::read_all(hist).unwrap_or_default()).unwrap_or_default();
+    let _ = fs::remove(hist);
+    let _ = fs::remove("/disk/kronos-fereastra-vechi-1.txt");
+    let args = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", hist, "--fereastra"];
+    let app = proc::spawn_path("/bin/kronos", &args).expect("test kronos fereastra: /bin/kronos");
+    wait_for("fereastra nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(1500); // the model is read after the window opens
+    typed("Ce faci?\n");
+    wait_for("primul raspuns nu ajunge in istoric", 60, &|| text().contains("Raspuns: "));
+    typed("Spune ceva despre mere\n");
+    wait_for("al doilea raspuns nu ajunge in istoric", 60, &|| text().matches("Raspuns: ").count() == 2);
+    let h = text();
+    assert!(h.starts_with("Intrebare: Ce faci?\nRaspuns: ") && h.contains("Intrebare: Spune ceva despre mere\nRaspuns: "), "test kronos fereastra: istoricul: {:?}", h);
+    serial_println!("test: kronos fereastra: 2 intrebari tastate, 2 raspunsuri in istoric OK");
+    sched::sleep_ms(500);
+    serial_println!("KRONOS-FEREASTRA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // "Sterge conversatia" (W-250..W-16, H-40..H-10 of the 720 x 480 window).
+    let click = || {
+        let (_, (sx, sy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
+        let (x, y) = (sx + 720 - 133, sy + 480 - 25);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(600);
+    };
+    click();
+    assert!(fs::read_all(hist).is_ok(), "test kronos fereastra: prima apasare a sters deja");
+    click();
+    wait_for("a doua apasare nu muta istoricul", 10, &|| fs::read_all(hist).is_err());
+    let old = fs::read_all("/disk/kronos-fereastra-vechi-1.txt").unwrap_or_default();
+    assert!(old == h.as_bytes(), "test kronos fereastra: istoricul mutat deoparte nu e acelasi");
+    serial_println!("test: kronos fereastra: Sterge cere Sigur?, apoi muta istoricul deoparte OK");
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test kronos fereastra: Esc nu inchide cu 0");
+    // The launcher's way in: kronos-chat starts `kronos --fereastra` (its window opens before the model is looked for).
+    let chat = proc::spawn_path("/bin/kronos-chat", &["kronos-chat"]).expect("test kronos fereastra: /bin/kronos-chat");
+    assert!(proc::wait(chat) == 0, "test kronos fereastra: kronos-chat nu porneste kronos");
+    let started = || proc::list().into_iter().find(|(id, n)| n == "kronos" && *id != app).map(|(id, _)| id);
+    // (kronos-chat's exit 0 = the spawn worked; the started kronos may already have left for want of a model)
+    sched::sleep_ms(2000);
+    if let Some(id) = started() {
+        proc::kill(id);
+        proc::wait(id);
+    }
+    serial_println!("test: kronos fereastra OK");
+}
+
 #[cfg(feature = "test-copii")]
 fn test_copies() {
     use alloc::{format, string::String, vec::Vec};
