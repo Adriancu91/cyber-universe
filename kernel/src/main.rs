@@ -593,6 +593,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-setari-mutare")]
     test_settings_move();
 
+    #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
+    test_games();
+
     #[cfg(feature = "test-cauta")]
     test_search();
 
@@ -2810,6 +2813,107 @@ fn test_power() {
     assert!(proc::wait(win) == 0, "test putere: fereastra nu iese cu 0");
     assert!(read().contains("altceva = \"pastrat\""), "test putere: fereastra a pierdut alte randuri");
     serial_println!("test: putere OK");
+}
+
+/// P6-TUF-77, scenarios `joc-2048`, `mine`, `sah`: each game checks its rules (`--verifica`: the sliding of 2048, the
+/// counting and uncovering of Mine, perft and a mate in one for chess), then is played in its window with the
+/// keyboard and the mouse, with a fixed seed (`--samanta`), and photographed.
+#[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
+fn test_games() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test jocuri: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let check = |name: &str| {
+        let id = proc::spawn_path(&alloc::format!("/bin/{}", name), &[name, "--verifica"]).expect("test: joc");
+        assert!(proc::wait(id) == 0, "test jocuri: {} --verifica", name);
+    };
+    let open = |name: &str| -> u64 {
+        let id = proc::spawn_path(&alloc::format!("/bin/{}", name), &[name, "--samanta", "5"]).expect("test: joc");
+        wait_for("fereastra nu apare", &|| ui::top_window().is_some_and(|(o, _)| o == id));
+        sched::sleep_ms(500);
+        id
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(150);
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(80);
+        }
+        sched::sleep_ms(300);
+    };
+    // A click at (x, y) of the window's contents.
+    let click = |x: usize, y: usize| {
+        let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        let (x, y) = (sx + x, sy + y);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(400);
+    };
+    let close = |id: u64| {
+        push_key(Key::Escape);
+        assert!(proc::wait(id) == 0, "test jocuri: Esc nu inchide jocul");
+    };
+    #[cfg(feature = "test-joc-2048")]
+    {
+        check("joc-2048");
+        let id = open("joc-2048");
+        for k in [Key::Left, Key::Up, Key::Right, Key::Down, Key::Left, Key::Up] {
+            key(k);
+        }
+        // The buttons under the board: "<" then "^" (y = 76 + 424 + 14 + 20).
+        click(16 + 35, 534);
+        click(16 + 78 + 35, 534);
+        serial_println!("JOC2048: captura");
+        sched::sleep_ms(1500);
+        close(id);
+        serial_println!("test: joc 2048 OK");
+    }
+    #[cfg(feature = "test-mine")]
+    {
+        check("mine");
+        let id = open("mine");
+        // The middle square by keyboard, a flag by keyboard, a click on a corner square, a flag by the button.
+        key(Key::Char(' '));
+        key(Key::Right);
+        key(Key::Right);
+        key(Key::Right);
+        key(Key::Char('f'));
+        // Squares of 480 / 9 = 53 pixels from (16, 56).
+        click(16 + 26, 56 + 26);
+        click(16 * 30 + 32 - 16 - 48, 27);
+        click(16 + 8 * 53 + 26, 56 + 26);
+        serial_println!("MINE: captura");
+        sched::sleep_ms(1500);
+        close(id);
+        serial_println!("test: mine OK");
+    }
+    #[cfg(feature = "test-sah")]
+    {
+        check("sah");
+        let id = open("sah");
+        typed("e2e4\n");
+        typed("e2e5\n");
+        // g1 -> f3 with the mouse (squares of 56 from (28, 16), rank 1 at the bottom).
+        click(28 + 6 * 56 + 28, 16 + 7 * 56 + 28);
+        click(28 + 5 * 56 + 28, 16 + 5 * 56 + 28);
+        typed("d2d4\n");
+        serial_println!("SAH: captura");
+        sched::sleep_ms(1500);
+        key(Key::Char('u'));
+        close(id);
+        serial_println!("test: sah OK");
+    }
 }
 
 /// P6-TUF-76, scenario `setari-mutare`: the settings go to one checked file and come back. From the terminal: export

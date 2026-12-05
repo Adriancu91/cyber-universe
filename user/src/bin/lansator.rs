@@ -39,7 +39,7 @@ fn sizes(big: bool) -> (usize, usize, usize) {
 }
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 53] = [
+const CATALOG: [(&str, &str, &str); 57] = [
     ("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e"),
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
@@ -92,6 +92,10 @@ const CATALOG: [(&str, &str, &str); 53] = [
     ("cat", "Afiseaza un fisier", "text citeste"),
     ("udp", "Proba UDP", "retea test"),
     ("hello", "Salut (proba)", "test"),
+    ("joc-2048", "2048 (joc)", "joc jocuri 2048 numere puzzle sageti distractie"),
+    ("mine", "Mine (joc)", "joc jocuri mine minesweeper bombe steag puzzle distractie"),
+    ("sah", "Sah (joc)", "joc jocuri sah chess regina rege calculator tabla distractie"),
+    ("profil", "Profil", "profil nume poza avatar utilizator cont culoare salut"),
     ("magazin", "Magazin de aplicatii", "aplicatii programe instaleaza descarca module pachete magazin noi"),
 ];
 

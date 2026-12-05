@@ -33,6 +33,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Harta discului](#harta)
 - [Imagini](#imagini)
 - [Inregistrarea audio](#inregistrare)
+- [Jocuri: 2048, Mine, Sah](#jocuri)
 - [Jurnale](#jurnale)
 - [Kronos](#kronos)
 - [Lansatorul si cautarea globala](#lansator)
@@ -486,6 +487,25 @@ Fisierul se asculta cu player. Doar programele sistemului pot inregistra; module
 Deocamdata incercat doar in masina virtuala (QEMU); pe laptop vine dupa verificarea placii.  
 
 ![Inregistrarea audio](../boot/initrd/ajutor/capturi/inregistrare.png)
+
+<a id="jocuri"></a>
+## Jocuri: 2048, Mine, Sah
+
+Porneste: `lansator joc`  
+Cuvinte de cautare: joc jocuri 2048 mine minesweeper sah chess distractie puzzle
+
+Trei jocuri mici, din lansator (scrie "joc"):  
+- 2048: sagetile (sau butoanele de sub tabla) muta toate piesele; doua piese egale  
+  care se ating devin una, cu suma lor. Tinta: piesa 2048. N = joc nou.  
+- Mine: clic pe un patrat il descopera; un numar spune cate mine il ating. F (sau  
+  butonul "Steag") pune un steag pe unde crezi ca e o mina. Primul patrat nu are  
+  niciodata mina. 1 = tabla mica (9 x 9), 2 = mare (16 x 16).  
+- Sah: tu ai albele. Clic pe o piesa, apoi pe patrat (punctele arata unde poate  
+  merge), sau scrie mutarea ("e2e4") si Enter. Calculatorul e slab: vede doar 2  
+  semimutari (1, 2, 3 schimba asta). U = inapoi, N = joc nou.  
+Esc inchide fiecare joc.  
+
+![Jocuri: 2048, Mine, Sah](../boot/initrd/ajutor/capturi/jocuri.png)
 
 <a id="jurnale"></a>
 ## Jurnale

@@ -21,7 +21,9 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("video", "/probe/proba.avi"), ("arhive", "/probe/proba.zip"), ("calculator", ""), ("captura", ""), ("notite", ""),
     ("ceas", ""), ("agenda", ""), ("documente", ""), ("tabele", "/probe/proba.csv"), ("diferente", ""), ("planificate", ""),
     ("ajutor", ""), ("confidentialitate", ""), ("putere", ""), ("magazin", ""), ("modules", ""), ("copii", ""),
-    ("navigator", ""), ("network", ""), ("inregistrare", ""),
+    ("navigator", ""), ("network", ""), ("inregistrare", ""), ("profil", ""),
+    // P6-TUF-77: the games (windows and mouse).
+    ("joc-2048", ""), ("mine", ""), ("sah", ""),
 ];
 
 /// Test builds: two that must fail without stopping the row (a program without a window, one missing from /bin).
