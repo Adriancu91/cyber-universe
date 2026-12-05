@@ -261,3 +261,106 @@ impl SimBoard {
         Ok(StepOut { programs: plan.programs().len() + plan.fused_programs().len(), loss, norm, launches: n, tc, arena: plan.bytes() })
     }
 }
+
+/// P6-363 (C-170 U3 b, cyber-gpu `33ec45c`, note `C-170_G3_adunarea-loturilor`): what one accumulated run gave back.
+pub struct AccumRun {
+    /// Mean loss of every optimizer step (the mean of its micro-batches' mean losses).
+    pub losses: Vec<f32>,
+    /// The gradient norm of every optimizer step (read after its last micro-batch).
+    pub norms: Vec<f32>,
+    pub weights: Vec<Vec<f32>>,
+    /// Launches of every optimizer step (all its micro-batches).
+    pub launches: Vec<usize>,
+    /// The arena with the accumulation area (`Plan::bytes` + `Accum::extra_bytes`).
+    pub arena: u64,
+    /// `Accum::extra_bytes` alone.
+    pub extra: u64,
+}
+
+impl SimBoard {
+    /// P6-363: `steps` AdamW steps (`adamw_513`'s recipe, clipping 1.0) of `n` micro-batches each, on the resident F32
+    /// golden-step plan (`Plan::new` + `resident`, the simple layout only), with `nvidia_ga104::grad_accum::Accum`:
+    /// micro-batch i of step s is `batches[pick(s, i)]`. At `n = 1` this is the plain resident step (`Plan::step`).
+    /// The weights start at `params`, AdamW at zero (`opt` gives lr / betas / eps / decay).
+    pub fn accum_run(
+        &mut self,
+        a: &Arch,
+        (batch, len): (usize, usize),
+        batches: &[(Vec<u32>, Vec<u32>)],
+        params: &[Vec<f32>],
+        opt: &AdamW,
+        n: usize,
+        steps: usize,
+        pick: &dyn Fn(usize, usize) -> usize,
+    ) -> Result<AccumRun, String> {
+        use nvidia_ga104::grad_accum::Accum;
+        fn e(what: &'static str) -> impl Fn(gpu_core::error::GpuError) -> String {
+            move |err| format!("{}: {:?}", what, err)
+        }
+        if self.layout != Layout::Simple || self.mixed || self.fused || self.recompute {
+            return Err(String::from("adunarea: doar pasul de aur F32 (atentia simpla, fara --mixt / --lipit / --recalcul)"));
+        }
+        let get = |s: usize, i: usize| batches.get(pick(s, i)).ok_or_else(|| String::from("adunarea: lotul lipseste"));
+        let (x0, y0) = get(0, 0)?;
+        let one = Plan::new(*a, batch, len, x0, HEAP).and_then(|p| p.resident()).map_err(e("planul rezident"))?;
+        let acc = Accum::new(&one, n).map_err(e("adunarea"))?;
+        let p0 = one.rebatch(x0).map_err(e("lotul 1"))?;
+        for (va, bytes) in p0.uploads(params, x0, y0).map_err(e("urcarile"))?.into_iter().chain(acc.uploads(&one)) {
+            self.cp.mem.write(va, &bytes);
+        }
+        let (mut losses, mut norms, mut launches) = (Vec::new(), Vec::new(), Vec::new());
+        for s in 0..steps {
+            let (mut sum, mut count, mut norm) = (0.0f64, 0usize, f32::NAN);
+            for i in 0..n {
+                let (x, y) = get(s, i)?;
+                let plan = one.rebatch(x).map_err(e("lotul nou"))?;
+                for (va, bytes) in plan.batch_uploads(x, y).map_err(e("urcarile lotului"))? {
+                    self.cp.mem.write(va, &bytes);
+                }
+                let list = acc.micro(&plan, i, Recipe::AdamW513, opt, s as u32 + 1).map_err(e("lista micro-lotului"))?;
+                count += list.len();
+                self.submit(&list)?;
+                let [(lr, ln), (nr, _)] = plan.step_reads();
+                let rows = self.cp.mem.read_f32s(lr, (ln / 4) as usize).map_err(e("citirea pierderilor"))?;
+                sum += ts::Outcome::mean_loss(&rows) as f64;
+                if i + 1 == n {
+                    norm = self.cp.mem.read_f32s(nr, 1).map_err(e("citirea normei"))?[0];
+                }
+            }
+            if !norm.is_finite() {
+                return Err(format!("adunarea: norma pasului {} nu e un numar ({})", s + 1, norm));
+            }
+            losses.push((sum / n as f64) as f32);
+            norms.push(norm);
+            launches.push(count);
+        }
+        let weights = one.unflat(&self.cp.mem.read_f32s(one.w, one.n_params).map_err(e("citirea greutatilor"))?).map_err(e("greutatile"))?;
+        Ok(AccumRun { losses, norms, weights, launches, arena: one.bytes() + acc.extra_bytes(), extra: acc.extra_bytes() })
+    }
+
+    /// One submission of `list` on the simulated board (the same path as `step`).
+    fn submit(&mut self, list: &[ts::Launch]) -> Result<(), String> {
+        fn e(what: &'static str) -> impl Fn(gpu_core::error::GpuError) -> String {
+            move |err| format!("{}: {:?}", what, err)
+        }
+        let (zone, qmds) = ts::pack(list, prog_va, ZONE).map_err(e("zona de control"))?;
+        if zone.len() as u64 > REC - ZONE {
+            return Err(String::from("zona de control prea mare"));
+        }
+        let n = list.len();
+        self.cp.mem.write(ZONE, &zone);
+        self.cp.mem.write(REC, &alloc::vec![0u8; 16 * (n + 1)]);
+        let mut w = alloc::vec![0u32; 2 + transfer::sequence_words_fresh(n)];
+        let mut pb = PushBuf::new(&mut w);
+        pb.inc(1, SET_OBJECT, &[AMPERE_COMPUTE_B]).map_err(e("pushbuffer"))?;
+        transfer::encode_sequence_fresh(&mut pb, &qmds, REC, self.first).map_err(e("pushbuffer"))?;
+        let nw = pb.len();
+        let bytes: Vec<u8> = w[..nw].iter().flat_map(|x| x.to_le_bytes()).collect();
+        self.cp.mem.write(PUSH, &bytes);
+        let entry = push::gpfifo_entry(PUSH, nw as u32, false).map_err(e("gpfifo"))?;
+        self.cp.run_gpfifo(&[(entry.entry0, entry.entry1)]).map_err(e("placa simulata"))?;
+        self.first = self.first.wrapping_add(n as u32 + 1);
+        self.launches += n;
+        Ok(())
+    }
+}

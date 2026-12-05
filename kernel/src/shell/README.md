@@ -106,6 +106,12 @@
   lansări, o trimitere pe pas) pe placa simulată (`gpu_sim::cmdproc`), cu starea AdamW a rulării urcată în arenă; oracolul
   `gpu_compute::train` merge alături pe aceleași loturi → `ACELEASI NUMERE / DIFERA` (toleranța 1e-3). Depinde de `nvidia-ga104`,
   `gpu-sim`, `gpu-compute` (cyber-gpu). Inspirația: testul T165 al Cyber-GPU (cod propriu). Testat în scenariul `antrenare-mini-placa`.
+- **`antrenare adunare-sim [--n 2|4|8] [--vocabular V]` (P6-363, C-170 U3 b, `antrenare_adunare.rs` + `SimBoard::accum_run`, doar build-ul `test-gpu-sim`):**
+  adunarea loturilor în lista plăcii (`nvidia_ga104::grad_accum::Accum`, cyber-gpu `33ec45c`): un pas AdamW pe n micro-loturi
+  (pierderea ÷ n, gradientele adunate cu `vadd`, tăierea 1,0, un singur pas), pe pasul de aur F32 rezident, pe placa simulată.
+  Două verificări ca T414 al Cyber-GPU: A3 (n = 2 cu același lot de două ori = pasul obișnuit, bit cu bit) și A4 (n loturi diferite
+  față de oracolul pe procesor, toleranța 1e-3). Pașii de producție (`--pas-q8…`) nu o folosesc încă. Testat în scenariul
+  `antrenare-adunare-sim`.
 - **`servicii` — ce pornește cu OS-ul (P6-TUF-40):** `kernel/src/servicii.rs` — lista (desktop, actualizari, consola, hub, seif; testele automate și revenirea doar arătate), `servicii opreste|porneste <nume>` scrie `pornire_<nume>` în setări; aceeași listă în Setări > Pornire (🟡: a doua apăsare salvează). Test: scenariul `servicii`.
 
 - **`copii`** — copiile de rezervă (P6-TUF-41), vezi `copii.rs`.
