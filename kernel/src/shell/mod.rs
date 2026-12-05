@@ -20,6 +20,7 @@ pub mod punct_control;
 pub mod hubcmd;
 pub mod live;
 pub mod panou;
+pub mod arata; // P6-TUF-43: an app started and pictured for the panel
 pub mod sinc; // P6-TUF-35: the file sync OS <-> TUF
 pub mod lucrare;
 pub mod raport;
@@ -281,6 +282,7 @@ fn dispatch(line: &str) -> bool {
             }
         }
         "servicii" => out!("{}", crate::servicii::command(args)), // P6-TUF-40: what starts with the OS
+        "arata" => out!("{}", arata::command(args)), // P6-TUF-43: start an app, take its picture, close it
         "remote" => remote(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
@@ -403,6 +405,7 @@ fn help() {
     out!("  raport           scrie pe stick /usb/raport/<data>-<nr>.txt: hw, lspci, net, jurnalele (fara chei)\n");
     out!("  ora [server [port]]  ora din retea (SNTP, implicit pool.ntp.org) fata de ceasul calculatorului (nu-l schimba)\n");
     out!("  test tot         autotestul OS-ului (procesor, ceas, stick, retea, placa video): PASS/FAIL + raport pe stick\n");
+    out!("  arata <aplicatie>  porneste aplicatia, ii face o captura (capturi/panou-<aplicatie>.png), o inchide (P6-TUF-43)\n");
     out!("  servicii         ce porneste cu OS-ul; servicii opreste|porneste <nume> (P6-TUF-40)\n");
     out!("  hub [comenzi|stare|decizii] [proiect]  citeste din Cyber Hub comenzile lui Adrian, starea, deciziile\n");
     out!("  hub ruleaza [--arata]  ruleaza comenzile lui Adrian din hub (os-comenzi.md), doar din lista alba; raport -> hub\n");

@@ -60,6 +60,8 @@ FORM_LIVE = "cyber-live-1"
 SESSION = "panou"
 DEFAULT_COMMAND_KEY = os.path.expanduser("~/.config/cyber-panou/panou-comenzi.cheie")
 DEFAULT_JOURNAL = os.path.expanduser("~/.local/share/cyber-panou/jurnal-comenzi.txt")
+DEFAULT_KRONOS_HISTORY = os.path.expanduser("~/.local/share/cyber-panou/kronos-istoric.jsonl")  # P6-TUF-39
+DEFAULT_NOTICES = os.path.expanduser("~/.local/share/cyber-panou/notificari.json")  # P6-TUF-38
 DEFAULT_OS_LOG = os.path.expanduser("~/.local/share/cyber-panou/jurnal-os.txt")  # P6-TUF-37: the OS log history
 OS_LOG_KEPT = 5000         # lines kept in memory (and in the file, after it is trimmed)
 OS_LOG_FILE_MAX = 2 << 20  # the file is cut back to OS_LOG_KEPT lines when it grows past this
@@ -74,6 +76,11 @@ KEPT_COMMANDS = 40
 KRONOS_MAX = 300    # characters of one chat message
 KRONOS_TOKENS = 48
 TEST_COMMAND_KEY = b"cheie-de-test-comenzi-panou-cyber-universe-987654321"
+# P6-TUF-43: the pictures of `arata <aplicatie>` (POST /os/captura), the newest one per app.
+MAX_PICTURE = 4 * 1024 * 1024
+DEFAULT_PICTURES = os.path.expanduser("~/.local/share/cyber-panou/capturi")
+TEST_APPS_PORT = 18462  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
+APP_NAME = re.compile(r"^[a-z0-9-]{1,32}$")
 
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")
@@ -237,6 +244,92 @@ def _thousands(n):
 
 def _percent(p):
     return f"{float(p):.1f}".replace(".", ",")
+
+
+LAB_STAMP = re.compile(r"\*\*Actualizat: (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
+LAB_QUIET_S = 3 * 3600  # P6-TUF-38: the TUF lab writes its report after every task; 3 h without one = stopped
+
+
+def parse_lab(text):
+    """`laborator-tuf/raport.md`: when the TUF lab last wrote its report (its own "Actualizat" line, Romanian time)."""
+    m = LAB_STAMP.search(text)
+    ora = time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M")) if m else None
+    first = next((l[len("## Acum — "):].strip() for l in text.splitlines() if l.startswith("## Acum — ")), "")
+    return {"ora_s": ora, "acum": first[:160]}
+
+
+class Notices:
+    """P6-TUF-38: what the page announces (only in the page, no e-mail): a new record, a board test finished, the OS
+    stopped / started sending, the TUF lab silent. Each check compares a key with the one seen before; the first look
+    only remembers it (no flood when the panel starts). Kept in a small file, so a restart of the panel still
+    announces what changed while it was off."""
+
+    KEPT = 50
+
+    def __init__(self, path=None, clock=time.time):
+        self.path, self.clock, self.lock = path, clock, threading.Lock()
+        self.keys, self.items, self.next_id = {}, collections.deque(maxlen=self.KEPT), 1
+        if path:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    v = json.load(f)
+                self.keys = dict(v.get("chei", {}))
+                self.items.extend(v.get("lista", []))
+                self.next_id = int(v.get("id", 1))
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+
+    def _see(self, name, key, kind, text):
+        """Remembers `key`; announces `text` when a key was seen before and this one differs. None = no data."""
+        if key is None:
+            return False
+        old = self.keys.get(name)
+        self.keys[name] = key
+        if old is None or old == key or text is None:
+            return False
+        self.items.append({"id": self.next_id, "ora_s": self.clock(), "fel": kind, "text": redact(text)[:300]})
+        self.next_id += 1
+        return True
+
+    def check(self, src, os_quiet, now=None):
+        now = now or self.clock()
+        new = False
+        with self.lock:
+            rec = (src.get("record") or {}).get("date")
+            if rec:
+                new |= self._see("record", f"{rec.get('simboluri_s')}|{rec.get('procent')}", "record",
+                                 f"Record nou: {rec.get('simboluri_s')} simb/s · {rec.get('procent')} % din Windows"
+                                 + (f" ({rec.get('piesa')})" if rec.get("piesa") else ""))
+            last = ((src.get("rezultate") or {}).get("date") or {}).get("ultimul")
+            if last and last.get("gata_ms") is not None:
+                res = last.get("rezultat") or "fara rand REZULTAT"
+                new |= self._see("test", last.get("nume"), "test", f"Test terminat: {last.get('nume')} — {res[:200]}")
+            if os_quiet is not None:
+                new |= self._see("os", "tacut" if os_quiet else "trimite", "oprit" if os_quiet else "pornit",
+                                 "OS-ul nu mai trimite (laboratorul de teste s-a oprit sau rețeaua a căzut)" if os_quiet
+                                 else "OS-ul trimite din nou")
+            lab = (src.get("laborator") or {}).get("date")
+            if lab and lab.get("ora_s"):
+                quiet = now - lab["ora_s"] > LAB_QUIET_S
+                new |= self._see("laborator", "tacut" if quiet else "scrie", "oprit" if quiet else "pornit",
+                                 "Laboratorul TUF nu a mai scris în raport de peste 3 ore" if quiet
+                                 else "Laboratorul TUF scrie din nou în raport")
+            if new and self.path:
+                self._save()
+        return new
+
+    def _save(self):
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path + ".nou", "w", encoding="utf-8") as f:
+                json.dump({"chei": self.keys, "lista": list(self.items), "id": self.next_id}, f, ensure_ascii=False)
+            os.replace(self.path + ".nou", self.path)
+        except OSError:
+            pass
+
+    def snapshot(self):
+        with self.lock:
+            return list(self.items)[-20:][::-1]
 
 
 def parse_record(text):
@@ -488,12 +581,68 @@ def yellow_v2(text):
             or (len(w) == 3 and w[0] == "lucrare" and w[1] in ("opreste", "reia")))
 
 
+class KronosHistory:
+    """P6-TUF-39: the chat with Kronos kept on TUF (one JSON line per answered question, only on this laptop), so a
+    restart of the panel keeps the conversation. `clear` deletes it (the page asks "Sigur?" first)."""
+
+    KEPT = 200
+
+    def __init__(self, path=None, clock=time.time):
+        self.path, self.clock, self.lock = path, clock, threading.Lock()
+        self.items = collections.deque(maxlen=self.KEPT)
+        if path:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    for raw in f:
+                        try:
+                            v = json.loads(raw)
+                        except ValueError:
+                            continue
+                        if isinstance(v, dict) and isinstance(v.get("intrebare"), str):
+                            self.items.append(v)
+            except OSError:
+                pass
+
+    def add(self, question, answer, ms):
+        v = {"ora_s": self.clock(), "intrebare": question[:KRONOS_MAX], "raspuns": str(answer)[:4000], "durata_ms": ms}
+        with self.lock:
+            self.items.append(v)
+            if self.path:
+                try:
+                    os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                    with open(self.path, "a", encoding="utf-8") as f:
+                        f.write(json.dumps(v, ensure_ascii=False) + "\n")
+                    if len(self.items) == self.KEPT and os.path.getsize(self.path) > 1 << 20:
+                        with open(self.path + ".nou", "w", encoding="utf-8") as f:
+                            f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in self.items)
+                        os.replace(self.path + ".nou", self.path)
+                except OSError:
+                    pass
+
+    def clear(self):
+        """Deletes the whole conversation; returns how many exchanges were deleted."""
+        with self.lock:
+            n = len(self.items)
+            self.items.clear()
+            if self.path:
+                try:
+                    os.remove(self.path)
+                except FileNotFoundError:
+                    pass
+            return n
+
+    def snapshot(self, n=50):
+        with self.lock:
+            return redact_all(list(self.items)[-n:])
+
+
 class Commands:
     """P6-TUF-03: the buttons' queue. The level comes from the catalog (the longest command whose words start the
     text); the kernel checks it again on its own."""
 
-    def __init__(self, key, catalog, journal=None, clock=time.time):
+    def __init__(self, key, catalog, journal=None, clock=time.time, history=None):
         self.key, self.journal, self.clock = key, journal, clock
+        self.history = history if history is not None else KronosHistory(clock=clock)  # P6-TUF-39
         self.levels = {c["cmd"]: c["nivel"] for c in catalog.get("comenzi", [])}
         self.lock = threading.Lock()
         self.items = collections.OrderedDict()  # id -> item (dict), the newest last
@@ -641,6 +790,7 @@ class Commands:
                 item.update(stare="gata", cod=v.get("cod"), durata_ms=v.get("durata_ms"), iesire=str(v.get("iesire", ""))[-16384:])
                 if item["fel"] == "kronos":
                     item["iesire"] = kronos_reply(item["iesire"])
+                    self.history.add(item["text"], item["iesire"], item.get("durata_ms"))
                 self._log(item, f"gata: cod {item['cod']}, {item['durata_ms']} ms")
             else:
                 item.update(stare="REFUZAT", motiv=str(v.get("motiv", "?")))
@@ -648,10 +798,20 @@ class Commands:
             self._changed()
             return 200, "primit"
 
+    def clear_kronos(self):
+        """P6-TUF-39: "Sterge conversatia": the history on TUF and the finished Kronos questions of this run."""
+        with self.lock:
+            n = self.history.clear()
+            for k in [k for k, i in self.items.items() if i["fel"] == "kronos" and i["stare"] not in ("in coada", "trimisa")]:
+                del self.items[k]
+        self._changed()
+        return 200, {"stare": "STERS", "mesaj": f"conversatia stearsa ({n} schimburi)"}
+
     def snapshot(self):
         self.expire()
         with self.lock:
-            return {"lista": [dict(i) for i in reversed(self.items.values())], "ultima_cerere": self.last_ask}
+            return {"lista": [dict(i) for i in reversed(self.items.values())], "ultima_cerere": self.last_ask,
+                    "kronos_istoric": self.history.snapshot()}
 
 
 class TestCommands:
@@ -693,6 +853,97 @@ class TestCommands:
         self.answers.append(v)
         echo_ok = v.get("ecou", "").startswith("{")
         print(f"panou --test-os: raspunsul nr {v.get('nr')}: {v.get('stare')} {v.get('motiv', '')} (ecou {'da' if echo_ok else 'NU'})", flush=True)
+        return 200, "primit"
+
+
+def picture_signature(key, app, png):
+    """P6-TUF-43: HMAC-SHA-256 over `cyber-panou-1 captura <app>\n<png>` (the same as `sign_picture` in panou.rs)."""
+    return hmac.new(key, f"{FORM_OS} captura {app}\n".encode() + png, "sha256").hexdigest()
+
+
+def png_size(data):
+    """(width, height) of a PNG, or None when it is not one."""
+    if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    w, h = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    return (w, h) if 0 < w <= 8192 and 0 < h <= 8192 else None
+
+
+class Pictures:
+    """P6-TUF-43: the newest picture of each app the OS showed (`arata`), kept in `folder` (one PNG per app and
+    `capturi.json` with when and how big). `apps`: the names allowed (the catalog's `arata` list)."""
+
+    def __init__(self, folder, apps, clock=time.time):
+        self.folder, self.apps, self.clock = folder, set(apps), clock
+        self.lock = threading.Lock()
+        self.meta = {}
+        try:
+            with open(os.path.join(folder, "capturi.json"), encoding="utf-8") as f:
+                v = json.load(f)
+            self.meta = {k: m for k, m in v.items() if k in self.apps and isinstance(m, dict)}
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.on_change = None
+
+    def take(self, key, app, body, signature):
+        """-> (HTTP code, short text)."""
+        app = (app or "").strip()
+        if not APP_NAME.match(app) or app not in self.apps:
+            return 400, "aplicatie necunoscuta"
+        if not hmac.compare_digest(picture_signature(key, app, body), (signature or "").strip().lower()):
+            return 403, "semnatura gresita"
+        size = png_size(body)
+        if size is None:
+            return 400, "nu e PNG"
+        with self.lock:
+            os.makedirs(self.folder, exist_ok=True)
+            path = os.path.join(self.folder, app + ".png")
+            with open(path + ".nou", "wb") as f:
+                f.write(body)
+            os.replace(path + ".nou", path)
+            self.meta[app] = {"ora_s": self.clock(), "octeti": len(body), "latime": size[0], "inaltime": size[1]}
+            with open(os.path.join(self.folder, "capturi.json.nou"), "w", encoding="utf-8") as f:
+                json.dump(self.meta, f)
+            os.replace(os.path.join(self.folder, "capturi.json.nou"), os.path.join(self.folder, "capturi.json"))
+        if self.on_change:
+            self.on_change()
+        return 200, f"captura {app}: {size[0]}x{size[1]}, {len(body)} octeti"
+
+    def get(self, app):
+        """The PNG of `app`, or None."""
+        if app not in self.apps or app not in self.meta:
+            return None
+        try:
+            with open(os.path.join(self.folder, app + ".png"), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def snapshot(self):
+        with self.lock:
+            return {k: dict(v) for k, v in self.meta.items()}
+
+
+class TestApps:
+    """The QEMU scenario `aplicatii` (P6-TUF-43): `arata settings`, then `arata putere` (not on the list: the kernel
+    refuses it), then nothing."""
+
+    def __init__(self, key):
+        self.key, self.sent = key, 0
+        self.snapshot = lambda: None
+
+    def for_os(self, wait_nr, occupied, who):
+        self.sent += 1
+        text = {1: "arata settings", 2: "arata putere"}.get(self.sent)
+        if text is None:
+            return None
+        canon = f"{FORM_LIVE}\n{SESSION}\n{wait_nr}\ncomanda\n{text}".encode()
+        sig = hmac.new(self.key, canon, "sha256").hexdigest()
+        print(f"panou --test-aplicatii: comanda {self.sent} trimisa: {text}", flush=True)
+        return json.dumps({"nr": wait_nr, "sesiune": SESSION, "fel": "comanda", "text": text, "semnatura": sig})
+
+    def answer(self, v):
+        print(f"panou --test-aplicatii: raspunsul nr {v.get('nr')}: {v.get('stare')} {v.get('motiv', '')}", flush=True)
         return 200, "primit"
 
 
@@ -829,6 +1080,8 @@ class Panel:
         self.commands = None  # P6-TUF-03: a Commands when the command key is there
         self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
         self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
+        self.notices = Notices()  # P6-TUF-38: main() gives it its file
+        self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
 
     def wake(self):
         with self.changed:
@@ -874,6 +1127,7 @@ class Panel:
         self._one("record", "placa/record.json", "main", parse_record)
         self._one("telefon", "live/telefon/stare.md", "os/live", parse_phone)
         self._one("kronos", "stare/kronos.md", "main", parse_kronos)
+        self._one("laborator", "laborator-tuf/raport.md", "main", parse_lab)
         self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
         self._results(now)
         try:
@@ -888,6 +1142,19 @@ class Panel:
             with self.lock:
                 self.src.setdefault("puls", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
         self.last_poll = time.time()
+        self.check_notices(now)
+
+    def check_notices(self, now=None):
+        """P6-TUF-38: the announcements; the page gets them with the next state."""
+        now = now or time.time()
+        with self.lock:
+            src = {k: dict(v) for k, v in self.src.items()}
+        quiet = None
+        live = [src[k] for k in OS_SOURCES if k in src and src[k].get("ora_s")]
+        if live:
+            quiet = all(now - s["ora_s"] > STALE_S for s in live)
+        if self.notices.check(src, quiet, now):
+            self.wake()
 
     def _results(self, now=None):
         """The newest OS reports of today (`rezultate/os-automat/<azi>/`; before the first one of the day, yesterday's)."""
@@ -948,6 +1215,8 @@ class Panel:
             out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
         out["comenzi"] = self.commands.snapshot() if self.commands else None
         out["sinc"] = redact_all(self.sync.snapshot()) if self.sync else None
+        out["notificari"] = self.notices.snapshot()
+        out["capturi"] = self.pictures.snapshot() if self.pictures else None
         return redact_all(out)
 
 
@@ -991,6 +1260,15 @@ def make_handler(panel, page, receiver=None, os_only=False):
             cmds = panel.commands
             if os_only and receiver is not None and path in ("/os/comenzi", "/os/raspuns") and cmds is not None:
                 return self._from_os(path, cmds)
+            if os_only and receiver is not None and path == "/os/captura" and panel.pictures is not None:
+                body = self._body(MAX_PICTURE)
+                if body is None:
+                    return
+                code, text = panel.pictures.take(receiver.key, self.headers.get("X-Cyber-Aplicatie"), body,
+                                                 self.headers.get("X-Cyber-Semnatura"))
+                if os.environ.get("CYBER_PANOU_TEST"):
+                    print(f"panou --test-aplicatii: /os/captura: {code} {text}", flush=True)
+                return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
             if os_only and path.startswith("/os/sinc/") and panel.sync is not None:
                 body = self._body(sinc.MAX_LIST if path == "/os/sinc/lista" else sinc.MAX_REQUEST)
                 if body is None:
@@ -1057,6 +1335,10 @@ def make_handler(panel, page, receiver=None, os_only=False):
                 rate[0] = now
             if path == "/panou/comanda":
                 code, out = cmds.submit(v.get("text", ""))
+            elif path == "/panou/kronos/sterge":
+                if v.get("da") is not True:
+                    return self._json(400, {"stare": "REFUZAT", "motiv": "lipseste confirmarea"})
+                code, out = cmds.clear_kronos()
             elif path == "/panou/kronos":
                 code, out = cmds.submit(v.get("text", ""), fel="kronos")
             elif path == "/panou/confirma":
@@ -1154,6 +1436,12 @@ def make_handler(panel, page, receiver=None, os_only=False):
                     self._send(404, b"fara catalog\n", "text/plain; charset=utf-8")
             elif path in ("/jurnal.json", "/jurnal.txt"):
                 self._journal(path)
+            elif path.startswith("/captura/") and path.endswith(".png"):
+                png = panel.pictures.get(path[len("/captura/"):-4]) if panel.pictures else None
+                if png is None:
+                    self._send(404, b"nicio captura\n", "text/plain; charset=utf-8")
+                else:
+                    self._send(200, png, "image/png")
             elif path == "/stare.json":
                 self._send(200, json.dumps(panel.snapshot(), ensure_ascii=False).encode(), "application/json")
             else:
@@ -1162,6 +1450,11 @@ def make_handler(panel, page, receiver=None, os_only=False):
         def log_message(self, fmt, *args):  # no client addresses in the TUF log
             pass
     return H
+
+
+def load_catalog():
+    with open(os.path.join(HERE, "catalog.json"), encoding="utf-8") as f:
+        return json.load(f)
 
 
 def tailscale_address():
@@ -1194,6 +1487,8 @@ def main(argv=None):
     ap.add_argument("--sinc-cheie", default=sinc.DEFAULT_KEY, help="P6-TUF-35: cheia sincronizarii (aceiasi octeti ca /usb/hub/sinc.cheie)")
     ap.add_argument("--sinc-dosar", default=sinc.DEFAULT_DIR, help="P6-TUF-35: dosarul sincronizat pe TUF")
     ap.add_argument("--test-sinc", metavar="DOSAR", help="testul QEMU `sinc`: doar sincronizarea, cheia de test, 127.0.0.1:18461")
+    ap.add_argument("--capturi", default=DEFAULT_PICTURES, help="P6-TUF-43: dosarul capturilor aplicatiilor")
+    ap.add_argument("--test-aplicatii", metavar="DOSAR", help="testul QEMU `aplicatii`: arata + captura, 127.0.0.1:18462")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -1204,6 +1499,16 @@ def main(argv=None):
         panel.sync = sinc.Sync(sinc.TEST_KEY, a.test_sinc, a.test_sinc.rstrip("/") + "-stare", max_file=TEST_SYNC_MAX_FILE)
         srv = ThreadingHTTPServer(("127.0.0.1", TEST_SYNC_PORT), make_handler(panel, b"", None, os_only=True))
         print(f"panou --test-sinc: sincronizarea pe 127.0.0.1:{TEST_SYNC_PORT}, dosarul {a.test_sinc}", flush=True)
+        srv.serve_forever()
+        return 0
+    if a.test_aplicatii:
+        os.environ["CYBER_PANOU_TEST"] = "1"
+        panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
+        receiver = OsReceiver(TEST_KEY, panel)
+        panel.commands = TestApps(TEST_COMMAND_KEY)
+        panel.pictures = Pictures(a.test_aplicatii, load_catalog().get("arata", []))
+        srv = ThreadingHTTPServer(("127.0.0.1", TEST_APPS_PORT), make_handler(panel, b"", receiver, os_only=True))
+        print(f"panou --test-aplicatii: astept pe 127.0.0.1:{TEST_APPS_PORT}, capturile in {a.test_aplicatii}", flush=True)
         srv.serve_forever()
         return 0
     if a.test_os:
@@ -1218,6 +1523,7 @@ def main(argv=None):
     token = None if a.dosar else gh_token()  # None: asked again at every poll (Hub.get)
     panel = Panel(Hub(a.dosar, token))
     panel.oslog = OsLog(a.jurnal_os)
+    panel.notices = Notices(DEFAULT_NOTICES)
     panel.poll()
     if a.o_data:
         print(json.dumps(panel.snapshot(), ensure_ascii=False, indent=1))
@@ -1254,10 +1560,11 @@ def main(argv=None):
                 ckey = f.read()
             if len(ckey) < 32:
                 raise OSError("prea scurta")
-            with open(os.path.join(HERE, "catalog.json"), encoding="utf-8") as f:
-                catalog = json.load(f)
-            panel.commands = Commands(ckey, catalog, a.jurnal_comenzi)
+            catalog = load_catalog()
+            panel.commands = Commands(ckey, catalog, a.jurnal_comenzi, history=KronosHistory(DEFAULT_KRONOS_HISTORY))
             panel.commands.on_change = panel.wake
+            panel.pictures = Pictures(a.capturi, catalog.get("arata", []))  # P6-TUF-43
+            panel.pictures.on_change = panel.wake
             print("panou: butoanele sunt pornite (cheia de comenzi gasita)", flush=True)
         except (OSError, ValueError) as e:
             print(f"panou: butoanele raman oprite ({a.cheie_comenzi}: {e})", flush=True)

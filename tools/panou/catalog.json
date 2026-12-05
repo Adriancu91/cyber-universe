@@ -4,6 +4,7 @@
  "categorii_comenzi": ["Sistem", "Placă video", "Rețea", "Fișiere și stick", "Actualizări", "Teste", "Agent și hub"],
  "comenzi": [
   {"cmd": "help", "categorie": "Sistem", "nivel": "verde", "ce": "Lista tuturor comenzilor."},
+  {"cmd": "arata", "categorie": "Sistem", "nivel": "verde", "ce": "Pornește o aplicație, îi face o captură pentru panou și o închide (fila Aplicații)."},
   {"cmd": "mem", "categorie": "Sistem", "nivel": "verde", "ce": "Memoria liberă și cea folosită."},
   {"cmd": "uptime", "categorie": "Sistem", "nivel": "verde", "ce": "De cât timp merge sistemul."},
   {"cmd": "caderi", "categorie": "Sistem", "nivel": "verde", "ce": "Programele care au căzut de la pornire și rapoartele lor."},
@@ -12,6 +13,8 @@
   {"cmd": "lspci", "categorie": "Sistem", "nivel": "verde", "ce": "Dispozitivele PCI (discuri, USB, rețea, placa video)."},
   {"cmd": "lsusb", "categorie": "Sistem", "nivel": "verde", "ce": "Dispozitivele USB conectate."},
   {"cmd": "cpu", "categorie": "Sistem", "nivel": "verde", "ce": "Nucleele procesorului (cu `porneste` le pornește pe celelalte)."},
+  {"cmd": "caderi", "categorie": "Sistem", "nivel": "verde", "ce": "Programele care au căzut de la pornire și rapoartele lor."},
+  {"cmd": "servicii", "categorie": "Sistem", "nivel": "galben", "ce": "Ce pornește cu OS-ul (desktop, actualizări, consolă, hub, seif); oprire / pornire."},
   {"cmd": "log", "categorie": "Sistem", "nivel": "verde", "ce": "Ultimele rânduri din jurnal, avertismentele, sumarul pe module."},
   {"cmd": "timp", "categorie": "Sistem", "nivel": "verde", "ce": "Cât a durat o comandă și cum s-a schimbat memoria."},
   {"cmd": "compara", "categorie": "Sistem", "nivel": "verde", "ce": "Rândurile care diferă între două rapoarte sau jurnale."},
@@ -73,6 +76,7 @@
   {"cmd": "live", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Canalul viu: comenzi semnate de centru (poate porni teste cu cheile)."},
   {"cmd": "agent-placa", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Test pe placă semnat de centru, prin agent."}
  ],
+ "arata": ["files", "monitor", "settings", "terminal", "memorie", "fire", "modules", "network", "editor", "web", "ajutor", "despre", "jurnale", "ceas", "calculator", "notite", "imagini", "harta", "discuri", "arhive", "lansator", "demo"],
  "categorii_aplicatii": ["Fișiere", "Sistem", "Rețea", "Birou", "Dezvoltare", "Kronos"],
  "aplicatii": [
   {"nume": "files", "categorie": "Fișiere", "stare": "gata", "ce": "Fișierele, în fereastră."},

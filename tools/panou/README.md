@@ -70,6 +70,17 @@ Planul: `docs/plans/P6-TUF-03.md`.
   apară), butonul **Descarcă**; avertismentele galbene, erorile roșii. La butoane, un refuz sau o comandă fără
   răspuns contează ca eroare.
 
+## Conversația cu Kronos (P6-TUF-39)
+
+Chatul se păstrează pe TUF în `~/.local/share/cyber-panou/kronos-istoric.jsonl` (doar pe acest laptop) și rămâne după o
+repornire a panoului. Butonul „Șterge conversația” cere „Sigur?” și șterge fișierul.
+
+## Notificările (P6-TUF-38)
+
+Clopoțelul din antet: record nou, test pe placă terminat, OS-ul oprit / pornit, laboratorul TUF tăcut peste 3 ore.
+Doar în pagină (nimic nu pleacă din TUF). Serverul le găsește la fiecare citire a hub-ului și le ține în
+`~/.local/share/cyber-panou/notificari.json` (ultimele 50).
+
 ## Sincronizarea (P6-TUF-35)
 
 `sinc.py`: jumătatea de pe TUF a sincronizării `/usb/sincron` (OS) ↔ `~/CyberSync` (TUF). Pornește doar cu
@@ -77,6 +88,13 @@ Planul: `docs/plans/P6-TUF-03.md`.
 pentru OS; clicurile din fila „Sincronizare” vin pe `POST /panou/sinc` (antetul `X-Cyber-Panou`). Conflictele și
 ștergerile așteaptă un clic; „Păstrează OS / TUF” și „Șterge” cer întâi „Sigur?”. Nimic nu se pierde: coșul e
 `~/CyberSync/.sinc-cos/`. Teste: `python3 tools/panou/test_sinc.py`. Detalii: `docs/plans/P6-TUF-35.md`.
+
+## Pornește și arată (P6-TUF-43)
+Fila „Aplicații și unelte” are cardul „Pornește și arată”: un buton pentru fiecare aplicație din lista `arata` a
+catalogului (aceeași ca `APPS` din `kernel/src/shell/arata.rs`). Clicul trimite `arata <nume>`. OS-ul pornește
+aplicația, face captura ecranului cu `/bin/captura`, o închide și trimite PNG-ul semnat la `POST /os/captura`.
+Panoul păstrează ultima captură a fiecărei aplicații în `~/.local/share/cyber-panou/capturi/`, iar pagina o ia de la
+`/captura/<nume>.png`. Plan: `docs/plans/P6-TUF-43.md`.
 
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
