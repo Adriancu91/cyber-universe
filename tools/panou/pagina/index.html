@@ -11,6 +11,9 @@
   html, body { margin:0; background:var(--fond); color:var(--text); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
   body { background:radial-gradient(1200px 500px at 70% -200px, rgba(34,211,238,.10), transparent),
                     radial-gradient(900px 400px at -10% 0, rgba(59,130,246,.10), transparent), var(--fond); min-height:100vh; }
+  .profil { display:inline-flex; align-items:center; gap:8px; }
+  .profil .avatar { width:22px; height:22px; border-radius:50%; color:#fff; font-size:11px; font-weight:600;
+    display:inline-flex; align-items:center; justify-content:center; }
   header { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:14px 18px 10px; }
   .sigla { font-weight:700; letter-spacing:.14em; font-size:15px; color:var(--cyan); text-transform:uppercase; flex:1 1 auto; }
   .sigla span { color:var(--text); font-weight:400; letter-spacing:.06em; text-transform:none; }
@@ -172,6 +175,7 @@
 <body>
 <header>
   <div class="sigla">Cyber Universe <span>· panou live</span></div>
+  <span id="profil" class="cip profil" hidden><span class="avatar" id="profil-av"></span><span id="profil-nume"></span></span>
   <span id="record" class="cip record" hidden></span>
   <span id="stare" class="cip rau">se încarcă…</span>
   <button id="clopot" class="cip" type="button" aria-label="notificări">🔔 <span id="clopot-n">0</span></button>
@@ -914,6 +918,20 @@ document.getElementById("clopot").onclick = () => {
   if (!list.hidden && top > noteRead) { noteRead = top; localStorage.setItem(NOTE_KEY, String(top)); if (last) renderNotices(last); }
 };
 
+// P6-TUF-74: the user's profile sent by the OS with its pulse (name and colour; the picture never leaves the OS).
+const PROFILE_COLOURS = {albastru:"#2070c0", verde:"#2e8b57", portocaliu:"#d07020", mov:"#7a4cc0", rosu:"#c03a3a", gri:"#5a6672"};
+function renderProfile(pu) {
+  const box = document.getElementById("profil"), p = pu && pu.profil;
+  if (!p) { box.hidden = true; return; }
+  const initials = p.nume.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
+  const av = document.getElementById("profil-av");
+  av.textContent = initials;
+  av.style.background = PROFILE_COLOURS[p.culoare] || PROFILE_COLOURS.albastru;
+  document.getElementById("profil-nume").textContent = p.nume;
+  box.title = "profilul din OS (Setari > Aspect > Profil)";
+  box.hidden = false;
+}
+
 function render(st) {
   last = st;
   const S = st.surse || {};
@@ -935,6 +953,7 @@ function render(st) {
     const ages = [S.os, S.agent, S.puls].filter(Boolean).map(x => x.varsta_s).filter(x => x != null);
     pill.textContent = "Workstation: OS-ul nu mai trimite" + (ages.length ? " · ultima dată " + age(Math.min(...ages)) : "");
   }
+  renderProfile(S.puls);
   const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
   renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st); renderSinc(st); renderNotices(st); renderShots(st);

@@ -89,6 +89,16 @@ class Parsers(unittest.TestCase):
         self.assertEqual(d["ora_s"], at("2026-12-05 09:11:00"))
         with self.assertRaises(ValueError):
             panou.parse_puls('{"forma":"alta"}')
+        self.assertNotIn("profil", d)
+
+    def test_puls_profile(self):
+        base = '{"forma":"cyber-live-1","ora":"2026-12-05 09:11:00",'
+        d = panou.parse_puls(base + '"profil":{"nume":" Ana Maria ","culoare":"verde"}}')
+        self.assertEqual(d["profil"], {"nume": "Ana Maria", "culoare": "verde"})
+        d = panou.parse_puls(base + '"profil":{"nume":"' + "x" * 50 + '","culoare":"<script>"}}')
+        self.assertEqual(d["profil"], {"nume": "x" * 32, "culoare": "albastru"})
+        for bad in ('null', '{"nume":""}', '"Ana"', '{"culoare":"verde"}'):
+            self.assertNotIn("profil", panou.parse_puls(base + '"profil":' + bad + '}'))
 
     def test_redact(self):
         t = "IPv4 192.0.2.7 MAC 02:00:00:aa:BB:01 v6 fe80::1:2:3:4 os-600 12:34:56 1.5157"

@@ -178,3 +178,9 @@ Python 3 (doar biblioteca standard, fără pachete `pip`), `gh` autentificat, `t
 ## Surse (clean-room: idei, niciun cod citit sau copiat)
 Panourile de stare ale fermelor de test hardware (cartonașe, vârsta datelor, roșu la tăcere); System Monitor din Ubuntu
 (ideea #6 din `laborator-tuf/idei-ubuntu.md`, doar ca afișare); API-ul public „contents” al GitHub (documentația GitHub).
+
+## Profilul utilizatorului (P6-TUF-74, coada #73)
+Pulsul sesiunii live a OS-ului (`puls.json`) are câmpul `profil: {nume, culoare}` (sau `null` când profilul din OS spune
+„Nume în panou: nu”). Panoul îl arată în antet: un cerc cu inițialele pe culoarea aleasă, lângă nume. Poza nu pleacă
+niciodată din OS. Culorile sunt aceleași ca în `user/src/profil.rs`; o culoare necunoscută devine „albastru”, numele
+se taie la 32 de caractere. Test: `test_puls_profile`.

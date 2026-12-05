@@ -525,7 +525,17 @@ def parse_puls(text):
     keep = ("sesiune", "puls", "ora", "stare", "astept_nr", "rulate", "refuzate", "paza", "sistem")
     out = {k: v[k] for k in keep if k in v}
     out["ora_s"] = parse_stamp(str(v.get("ora", "")))
+    # P6-TUF-74 (coada #73): the user's profile from the OS (name and colour only; null when the profile says no).
+    p = v.get("profil")
+    if isinstance(p, dict) and isinstance(p.get("nume"), str) and p["nume"].strip():
+        colour = p.get("culoare") if p.get("culoare") in PROFILE_COLOURS else "albastru"
+        out["profil"] = {"nume": p["nume"].strip()[:32], "culoare": colour}
     return out
+
+
+# The profile colours of the OS (user/src/profil.rs), by name.
+PROFILE_COLOURS = {"albastru": "#2070c0", "verde": "#2e8b57", "portocaliu": "#d07020", "mov": "#7a4cc0",
+                   "rosu": "#c03a3a", "gri": "#5a6672"}
 
 
 def parse_phone(md):
