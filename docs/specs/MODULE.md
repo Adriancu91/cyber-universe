@@ -15,6 +15,8 @@ Un subset mic de TOML: rânduri `cheie = "text"` sau `cheie = ["a", "b"]`, comen
 | `description` | nu | o propoziție despre modul (apare în `mod list`) |
 | `start` | nu | programul pornit de `mod start`, cale relativă în modul (ex. `"bin/salut"`) |
 | `depends` | nu | lista modulelor care trebuie să fie instalate înainte (ex. `["salut"]`) |
+| `categorie` | nu | P6-TUF-26: categoria din magazin (Birou, Internet, Sunet si video, Unelte, Jocuri, Dezvoltare; implicit Unelte) |
+| `drepturi` | nu | P6-TUF-26/27: drepturile cerute, arătate în magazin înainte de instalare (ex. `["fisiere-proprii"]`) |
 
 Cheile necunoscute sunt ignorate (pachetele mai noi pot adăuga chei). `program_source` e folosită doar la construire
 de `tools/mkmodule.sh`: programul din `user/src/bin/<program_source>.rs` e pus în pachet la calea din `start`.

@@ -323,6 +323,8 @@ fn run_tests() -> ! {
     test_agent();
     #[cfg(feature = "test-update")]
     test_update();
+    #[cfg(feature = "test-magazin")]
+    test_magazin();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -3172,7 +3174,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -3426,6 +3428,53 @@ fn test_claude_tools() {
 /// private repository answers 404), with a release whose kernel does not match its sum (nothing may change; before it
 /// an interrupted earlier update is imitated, which must be repaired), then the real update and once more (already up
 /// to date). tools/after-update.sh then compares the disk with the release files.
+/// The app store (P6-TUF-26, coada #24, step 1): /bin/magazin against the imitation of the catalog host
+/// (tools/magazin-test-server.py, 10.0.2.2:18447), with the TEST signing key of the update scenario in
+/// /etc/cheie-actualizari.pub. Unsigned or foreign-signed catalogs, a package whose sum or name does not match the signed
+/// catalog: refused, nothing installed. A good one: the dependency first, then the app; the download is not left behind.
+#[cfg(feature = "test-magazin")]
+fn test_magazin() {
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let conf = |folder: &str, key: &str| {
+        let text = alloc::format!("catalog = https://test.cyber.local:18447/{}/\naddress = 10.0.2.2\ncheie = {}\n", folder, key);
+        let _ = fs::remove("/etc/magazin.conf");
+        fs::create("/etc/magazin.conf", fs::Kind::File).expect("test: /etc/magazin.conf");
+        fs::write("/etc/magazin.conf", 0, text.as_bytes()).expect("test: /etc/magazin.conf");
+    };
+    let run = |args: &[&str], what: &str| {
+        let mut all = alloc::vec!["magazin"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/magazin", &all).expect("test: /bin/magazin");
+        let code = proc::wait_child(id);
+        info!("test: magazin ({}) a iesit cu codul {}", what, code);
+        code
+    };
+    let key = "/etc/cheie-actualizari.pub";
+    let has = |name: &str| fs::kind(&alloc::format!("/disk/modules/{}/module.toml", name)).is_ok();
+    conf("bun", "/etc/nu-exista.pub");
+    assert!(run(&["lista"], "fara cheie") == 1, "test: fara cheie magazinul trebuia sa fie inchis");
+    conf("nesemnat", key);
+    assert!(run(&["lista"], "catalog nesemnat") == 1, "test: un catalog nesemnat trebuia refuzat");
+    conf("strain", key);
+    assert!(run(&["instaleaza", "salut"], "semnatura straina") == 1, "test: o semnatura straina trebuia refuzata");
+    assert!(!has("salut"), "test: salut instalat dintr-un catalog strain");
+    conf("bun", key);
+    assert!(run(&["lista"], "lista") == 0, "test: lista a esuat");
+    assert!(run(&["cauta", "nevoie", "salut"], "cauta") == 0, "test: cautarea a esuat");
+    assert!(run(&["instaleaza", "stricat"], "suma gresita") == 1, "test: o suma gresita trebuia refuzata");
+    assert!(run(&["instaleaza", "alt-nume"], "alt nume") == 1, "test: un pachet cu alt nume trebuia refuzat");
+    assert!(!has("stricat") && !has("alt-nume") && !has("salut"), "test: un pachet refuzat a fost instalat");
+    assert!(run(&["instaleaza", "cere-salut"], "cu dependenta") == 0, "test: instalarea a esuat");
+    assert!(has("salut") && has("cere-salut"), "test: salut si cere-salut trebuiau instalate");
+    assert!(fs::kind("/disk/magazin/salut.cum").is_err() && fs::kind("/disk/magazin/cere-salut.cum").is_err(), "test: descarcarea a ramas pe disc");
+    assert!(run(&["instaleaza", "salut"], "deja instalat") == 0, "test: a doua instalare trebuia sa spuna `deja`");
+    conf("nou", key);
+    assert!(run(&["actualizari"], "actualizari") == 0, "test: actualizari a esuat");
+    assert!(run(&["sterge", "cere-salut"], "sterge") == 0 && !has("cere-salut"), "test: stergerea a esuat");
+    info!("test: magazin OK");
+}
+
 #[cfg(feature = "test-update")]
 fn test_update() {
     assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");

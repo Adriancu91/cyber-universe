@@ -75,5 +75,22 @@ Totul e verificat: doar pachete semnate de proiect, cu suma corectă.
 - Catalogul stă într-un repo separat, `cyber-magazin`, făcut mai târziu de sesiunea OS sau de Adrian.
 - Pachete nesemnate: **niciodată** (nici cu „da”). Semnătura folosește aceeași cheie P-256 ca actualizările (P6-TUF-25).
 
+## Stare
+- **Pasul 1, gata (5 dec):** catalogul semnat și programul `magazin`, deocamdată prin comenzi:
+  - comenzile: `magazin [lista]`, `cauta <cuvinte>`, `instaleaza <nume>`, `actualizari`, `sterge <nume>`;
+  - catalogul se ia doar cu semnătura bună, cu cheia actualizărilor. Fără cheie, magazinul e închis;
+  - pachetul e verificat cu suma din catalog, iar `module.toml` trebuie să aibă același nume și aceeași versiune ca în catalog;
+  - dependențele se instalează întâi, iar descărcarea se șterge după instalare;
+  - nimic nu se instalează cât `auto/teste.txt` e pe stick.
+  Fișiere: `user/src/catalog.rs`, `user/src/bin/magazin.rs`, `tools/mkcatalog.py`, `tools/magazin-test-server.py`.
+  Adresa catalogului e în `/etc/magazin.conf` (`catalog`, `address`, `cheie`). Implicit e `cyber-magazin/releases/latest/download/`.
+  Test QEMU: `magazin`.
+- **Pașii următori:**
+  2. fereastra (categorii, căutare, pagina aplicației, fila Actualizări);
+  3. `upgrade` pe loc în nucleu, păstrând datele;
+  4. ștergerea, cu datele mutate în coș;
+  5. „Instalează din fișier”, doar pentru pachete aflate în catalogul semnat;
+  6. cache-ul catalogului.
+
 ## Surse
 Idei din documentația publică a magazinelor de aplicații de pe desktop (GNOME Software, F-Droid: catalog semnat separat de pachete). Formatul și codul sunt ale noastre.
