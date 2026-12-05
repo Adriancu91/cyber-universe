@@ -388,6 +388,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-files-usb")]
     test_files_usb();
 
+    #[cfg(feature = "test-files2")]
+    test_files_comfort();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -1422,6 +1425,48 @@ fn test_files_usb() {
     key(Key::Char('q'));
     assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
     info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, cos: mutare, repunere, stergere definitiva, golire)");
+}
+
+/// P6-TUF-10: Files on the test disk: the three sort orders, an address typed after a click on the path (a file: its
+/// folder with it selected), a binary file not sent to the editor, the preview of a text file.
+#[cfg(feature = "test-files2")]
+fn test_files_comfort() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test files2: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let key = |c: Key| {
+        push_key(c);
+        sched::sleep_ms(200);
+    };
+    let files = proc::spawn_path("/bin/files", &["files", "/disk"]).expect("test: files");
+    wait_for("managerul de fisiere nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == files));
+    sched::sleep_ms(300);
+    key(Key::Char('z')); // by size
+    key(Key::Char('z')); // by type
+    key(Key::Char('z')); // by name again
+    let (_, (fx, fy)) = ui::top_window().unwrap();
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    push_mouse(MouseEvent { dx: (fx as isize + 100 - cx as isize) as i16, dy: (fy as isize + 38 - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(300); // the address bar, with "/disk" in it
+    for c in "/docs/mare.bin".chars() {
+        key(Key::Char(c));
+    }
+    key(Key::Enter);
+    key(Key::Enter); // mare.bin is selected: binary, not opened
+    key(Key::Char('j')); // mare.fnv: text, previewed on the right
+    serial_println!("FILES2: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Char('q'));
+    assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
+    info!("test: files mai comod OK (sortare, adresa, fisier binar, previzualizare)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,

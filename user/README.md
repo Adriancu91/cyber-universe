@@ -23,7 +23,9 @@
   „Stick” (`u`) = `/usb`; mărimea fișierelor în dreapta. Fără argument pornește în `/usb` dacă e un stick, altfel în `/`.
   Pe stick, după fiecare schimbare scrie imediat tot pe stick („scris pe stick”), ca să-l poți scoate. Scrie doar pe discuri
   marcate `cyber.rw` (niciodată pe discurile calculatorului); fișierele secrete (token, chei) nu se văd și nu se copiază.
-  Butoane sus și taste (Enter, Backspace, j/k, c, v, s, n, r, u, b, i, g, q). Primul argument = directorul de pornire.
+  Butoane sus și taste (Enter, Backspace, j/k, c, v, s, n, r, u, b, i, g, l, z, q). P6-TUF-10: bara de adresă (`l` sau clic pe
+  cale), sortare (`z`: nume / mărime / tip), previzualizare în dreapta (primele rânduri ale unui text), deschidere după tip
+  (un fișier binar nu mai merge în editor). Test: scenariul `files2`. Primul argument = directorul de pornire.
   Test pentru amândouă: scenariul `sysapps` (clicuri și taste simulate, captura `tests/screens/sysapps.png`);
   pe stick: scenariul `files-usb` (P6-61, captura `tests/screens/files-usb.png`).
 - `editor [fișier]` — editor de text: scriere, săgeți, Home, End, Backspace, Delete; Ctrl+S salvează, Ctrl+Q iese

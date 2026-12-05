@@ -5,7 +5,10 @@
 //! Mouse: click selects; the buttons at the top act on the selection. Keys: Enter = open,
 //! Backspace = up one folder, j / k = next / previous, c = copy, v = paste, s = delete (moves it to the
 //! recycle bin of that disk, P6-TUF-04), n = new folder, r = rename (type the name, Enter; Esc gives up),
-//! u = the stick, b = the recycle bin, q = quit. In the bin: i = put back where it was, s = delete for good
+//! u = the stick, b = the recycle bin, q = quit. P6-TUF-10: l (or a click on the path) = type an address, Enter goes
+//! there (a file: its folder, with it selected); z = sort by name / size / type; the right side previews the selected
+//! file (the first lines of a text, or what kind of file it is); Enter opens by type: programs start, text goes to the
+//! editor, other files are not opened in the editor (it would show them garbled). In the bin: i = put back where it was, s = delete for good
 //! (press s a second time), g = empty the bin (press g a second time). Where there is no bin (a disk that
 //! cannot rename), s deletes for good after a second s.
 //! The first argument is the folder to start in (default: /usb if there is a stick, otherwise `/`).
@@ -27,7 +30,10 @@ mod cos;
 cyber_user::entry!(main);
 cyber_user::heap!(1024 * 1024);
 
-const W: usize = 800;
+const W: usize = 1080;
+/// The list on the left (the buttons and the rows keep their places); the preview on the right.
+const LIST_W: usize = 800;
+const PREVIEW_X: usize = LIST_W + 12;
 const H: usize = 360;
 const BAR_H: usize = 28;
 const LIST_Y: usize = 48;
@@ -131,6 +137,55 @@ struct Files {
     confirm_empty: bool,
     /// In a bin: (name, where it came from).
     origins: Vec<(String, String)>,
+    /// The address being typed (`l`).
+    address: Option<String>,
+    /// 0 = by name, 1 = by size (largest first), 2 = by type (extension).
+    sort: usize,
+    /// The window's width: `W`, or `LIST_W` (no preview) on a screen narrower than `W`.
+    width: usize,
+}
+
+const SORTS: [&str; 3] = ["nume", "marime", "tip"];
+
+/// What a file is, from its first bytes.
+#[derive(PartialEq, Eq)]
+enum FileKind {
+    Program,
+    Text,
+    Binary,
+}
+
+fn extension(name: &str) -> String {
+    match name.rfind('.') {
+        Some(i) if i > 0 => name[i + 1..].to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// The first `max` bytes of a file.
+fn head(path: &str, max: usize) -> Vec<u8> {
+    let fd = open(path);
+    if fd < 0 {
+        return Vec::new();
+    }
+    let mut buf = alloc::vec![0u8; max];
+    let n = read(fd, &mut buf).max(0) as usize;
+    close(fd);
+    buf.truncate(n);
+    buf
+}
+
+/// Programs are in /bin or start with the ELF mark; text is UTF-8 without NUL bytes (a character cut at the end of
+/// the sample is fine); everything else is binary.
+fn kind_of(path: &str, sample: &[u8]) -> FileKind {
+    if path.starts_with("/bin/") || sample.starts_with(b"\x7fELF") {
+        return FileKind::Program;
+    }
+    let text = match core::str::from_utf8(sample) {
+        Ok(_) => true,
+        Err(e) => e.error_len().is_none(),
+    };
+    if text && !sample.contains(&0) { FileKind::Text } else { FileKind::Binary }
 }
 
 impl Files {
@@ -152,8 +207,16 @@ impl Files {
             let size = if dir { 0 } else { stat(&join(&self.cwd, &name)).max(0) as u64 };
             self.entries.push(Entry { name, dir, size });
         }
-        // Folders first, then files, each by name without regard to case (".." stays first).
-        self.entries[first..].sort_by(|a, b| (!a.dir, a.name.to_ascii_lowercase()).cmp(&(!b.dir, b.name.to_ascii_lowercase())));
+        // Folders first, then files, by the chosen order, then by name without regard to case (".." stays first).
+        let sort = self.sort;
+        self.entries[first..].sort_by(|a, b| {
+            let key = |e: &Entry| match sort {
+                1 => (!e.dir, u64::MAX - e.size, String::new(), e.name.to_ascii_lowercase()),
+                2 => (!e.dir, 0, extension(&e.name), e.name.to_ascii_lowercase()),
+                _ => (!e.dir, 0, String::new(), e.name.to_ascii_lowercase()),
+            };
+            key(a).cmp(&key(b))
+        });
         self.selected = self.selected.min(self.entries.len().saturating_sub(1));
         self.top = 0;
         println!("files: {} ({} intrari)", self.cwd, self.entries.len() - first);
@@ -205,6 +268,10 @@ impl Files {
             self.typing(k);
             return true;
         }
+        if self.address.is_some() {
+            self.address_typing(k);
+            return true;
+        }
         if k != 's' {
             self.confirm_delete = None;
         }
@@ -244,6 +311,21 @@ impl Files {
                 }
             }
             'i' => self.restore(),
+            'l' => {
+                self.address = Some(self.cwd.clone());
+                self.status = "scrie adresa, apoi Enter (Esc = renunt)".to_string();
+            }
+            'z' => {
+                self.sort = (self.sort + 1) % SORTS.len();
+                let keep = self.entries.get(self.selected).map(|e| e.name.clone());
+                self.load();
+                if let Some(i) = keep.and_then(|n| self.entries.iter().position(|e| e.name == n)) {
+                    self.selected = i;
+                }
+                let names: Vec<&str> = self.entries.iter().filter(|e| e.name != "..").map(|e| e.name.as_str()).collect();
+                println!("files: sortare dupa {}: {}", SORTS[self.sort], names.join(", "));
+                self.status = format!("sortare dupa {} (z = urmatoarea)", SORTS[self.sort]);
+            }
             'g' => self.empty_bin(),
             'u' => {
                 if is_dir(STICK) {
@@ -278,6 +360,46 @@ impl Files {
                 self.rename_to(name.trim());
             }
             c if (c as u32) >= 0x20 && c != '/' && text.len() < 64 => text.push(c),
+            _ => {}
+        }
+    }
+
+    /// A key while the address is typed: Enter goes to a folder, or to a file's folder with the file selected.
+    fn address_typing(&mut self, k: char) {
+        let Some(text) = self.address.as_mut() else { return };
+        match k {
+            '\u{1b}' => {
+                self.address = None;
+                self.status.clear();
+            }
+            '\u{8}' => {
+                text.pop();
+            }
+            '\n' => {
+                let mut to = self.address.take().unwrap_or_default().trim().to_string();
+                if !to.starts_with('/') {
+                    to = join(&self.cwd, &to);
+                }
+                while to.len() > 1 && to.ends_with('/') {
+                    to.pop();
+                }
+                let r = stat(&to);
+                if r == cyber_user::E_IS_DIR {
+                    println!("files: adresa {}", to);
+                    self.go(to);
+                } else if r >= 0 {
+                    let name = file_name(&to).to_string();
+                    println!("files: adresa {} (fisier)", to);
+                    self.go(parent(&to));
+                    if let Some(i) = self.entries.iter().position(|e| e.name == name) {
+                        self.selected = i;
+                        self.top = i.saturating_sub(ROWS - 1);
+                    }
+                } else {
+                    self.status = format!("{}: {}", to, error_text(r));
+                }
+            }
+            c if (c as u32) >= 0x20 && (c as u32) < 0xF000 && text.len() < 120 => text.push(c),
             _ => {}
         }
     }
@@ -339,14 +461,20 @@ impl Files {
             self.go(d);
         } else {
             let p = join(&self.cwd, &name);
-            if is_program(&p) {
-                let r = spawn(&p);
-                self.status = if r < 0 { format!("nu porneste: {}", error_text(r)) } else { format!("pornit: {}", p) };
-            } else {
-                // Everything else opens in the text editor.
-                let r = cyber_user::spawn_with("/bin/editor", &p);
-                self.status =
-                    if r < 0 { format!("editorul nu porneste: {}", error_text(r)) } else { format!("deschis in editor: {}", p) };
+            match kind_of(&p, &head(&p, 1024)) {
+                FileKind::Program => {
+                    let r = spawn(&p);
+                    self.status = if r < 0 { format!("nu porneste: {}", error_text(r)) } else { format!("pornit: {}", p) };
+                }
+                FileKind::Text => {
+                    let r = cyber_user::spawn_with("/bin/editor", &p);
+                    self.status =
+                        if r < 0 { format!("editorul nu porneste: {}", error_text(r)) } else { format!("deschis in editor: {}", p) };
+                }
+                FileKind::Binary => {
+                    println!("files: {} e un fisier binar, nu il deschid in editor", p);
+                    self.status = format!("{}: fisier binar ({}), niciun program pentru el inca", name, human(stat(&p).max(0) as u64));
+                }
             }
         }
     }
@@ -487,7 +615,9 @@ impl Files {
                 }
                 bx += w + 4;
             }
-        } else if y >= LIST_Y && self.input.is_none() {
+        } else if (30..LIST_Y).contains(&y) && x < LIST_W && self.input.is_none() && self.address.is_none() {
+            return self.key('l');
+        } else if y >= LIST_Y && x < LIST_W && self.input.is_none() {
             let i = self.top + (y - LIST_Y) / ROW_H;
             if i < self.entries.len() && (y - LIST_Y) / ROW_H < ROWS {
                 if i != self.selected {
@@ -500,8 +630,48 @@ impl Files {
         true
     }
 
+    /// The right side: what the selected entry is; for a text, its first lines.
+    fn draw_preview(&self, c: &mut Canvas) {
+        if self.width < W {
+            return; // a small screen: the list only
+        }
+        c.fill(LIST_W + 2, 30, 1, H - 50, DIM);
+        let Some(e) = self.entries.get(self.selected).filter(|e| e.name != "..") else { return };
+        let p = join(&self.cwd, &e.name);
+        c.text(PREVIEW_X, 34, &e.name, TEXT, 1);
+        let cols = (W - PREVIEW_X - 8) / 6;
+        let mut y = LIST_Y + 4;
+        if e.dir {
+            let n = list_dir(&p).map(|v| v.len()).unwrap_or(0);
+            c.text(PREVIEW_X, y, &format!("dosar, {} intrari (Enter = deschide)", n), DIM, 1);
+            return;
+        }
+        let sample = head(&p, 2048);
+        match kind_of(&p, &sample) {
+            FileKind::Program => {
+                c.text(PREVIEW_X, y, &format!("program, {} (Enter = porneste)", human(e.size)), DIM, 1);
+            }
+            FileKind::Binary => {
+                c.text(PREVIEW_X, y, &format!("fisier binar, {}", human(e.size)), DIM, 1);
+            }
+            FileKind::Text => {
+                c.text(PREVIEW_X, y, &format!("text, {} (Enter = editorul)", human(e.size)), DIM, 1);
+                y += 16;
+                let text = String::from_utf8_lossy(&sample);
+                for line in text.lines() {
+                    if y + 12 > H - 18 {
+                        break;
+                    }
+                    let shown: String = line.chars().take(cols).collect();
+                    c.text(PREVIEW_X, y, &shown, TEXT, 1);
+                    y += 12;
+                }
+            }
+        }
+    }
+
     fn draw(&self, c: &mut Canvas, win: &Window) {
-        c.fill(0, 0, W, H, BG);
+        c.fill(0, 0, self.width, H, BG);
         let mut bx = 4;
         for (label, _) in BUTTONS {
             let w = label.len() * 12 + 12;
@@ -509,17 +679,24 @@ impl Files {
             c.text(bx + 6, 6, label, WHITE, 2);
             bx += w + 4;
         }
-        if self.at_bin_top() {
+        if let Some(text) = &self.address {
+            c.fill(4, 31, LIST_W - 8, 14, INPUT);
+            let end = 6 + c.text(6, 34, text, TEXT, 1);
+            c.fill(end + 1, 33, 2, 10, TEXT);
+        } else if self.at_bin_top() {
             let t = format!("Cos de gunoi ({}) - i = repune, s = sterge definitiv, g = goleste", cos::volume(&self.cwd));
             c.text(6, 34, &t, FOLDER, 1);
         } else {
             c.text(6, 34, &self.cwd, DIM, 1);
         }
+        let s = format!("sortare: {} (z)", SORTS[self.sort]);
+        c.text(LIST_W - 8 - s.len() * 6, 34, &s, DIM, 1);
+        self.draw_preview(c);
         for (row, i) in (self.top..self.entries.len()).take(ROWS).enumerate() {
             let e = &self.entries[i];
             let y = LIST_Y + row * ROW_H;
             if i == self.selected {
-                c.fill(0, y, W, ROW_H, SELECTED);
+                c.fill(0, y, LIST_W, ROW_H, SELECTED);
             }
             if e.dir {
                 c.fill(8, y + 5, 12, 10, FOLDER);
@@ -539,10 +716,10 @@ impl Files {
             }
             if let Some((_, from)) = self.origins.iter().find(|(n, _)| *n == e.name) {
                 let s = format!("din {}", parent(from));
-                c.text(W - 8 - s.len() * 6, y + 4, &s, DIM, 1);
+                c.text(LIST_W - 8 - s.len() * 6, y + 4, &s, DIM, 1);
             } else if !e.dir {
                 let s = human(e.size);
-                c.text(W - 8 - s.len() * 6, y + 4, &s, DIM, 1);
+                c.text(LIST_W - 8 - s.len() * 6, y + 4, &s, DIM, 1);
             }
         }
         c.text(6, H - 14, &self.status, DIM, 1);
@@ -570,21 +747,6 @@ fn copy_tree(src: &str, dst: &str, depth: usize, n: &mut Count) -> Result<(), i6
         }
     }
     Ok(())
-}
-
-/// Programs are files in /bin, or ELF files.
-fn is_program(path: &str) -> bool {
-    if path.starts_with("/bin/") {
-        return true;
-    }
-    let fd = open(path);
-    if fd < 0 {
-        return false;
-    }
-    let mut magic = [0u8; 4];
-    let n = read(fd, &mut magic);
-    close(fd);
-    n == 4 && magic == *b"\x7fELF"
 }
 
 /// Copies a file; returns the bytes copied or a negative error.
@@ -623,7 +785,11 @@ fn main() -> i64 {
         None if is_dir(STICK) => STICK.to_string(),
         None => "/".to_string(),
     };
-    let win = match Window::open("Fisiere", W, H) {
+    let width = match cyber_user::screen_size() {
+        Some((sw, _)) if sw < W + 16 => LIST_W,
+        _ => W,
+    };
+    let win = match Window::open("Fisiere", width, H) {
         Ok(w) => w,
         Err(e) => {
             println!("files: nu pot deschide fereastra ({})", error_text(e));
@@ -631,7 +797,7 @@ fn main() -> i64 {
         }
     };
     // SAFETY: one thread; the only reference to PIXELS.
-    let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+    let mut c = Canvas::new(width, H, unsafe { &mut (&mut *core::ptr::addr_of_mut!(PIXELS))[..width * H] });
     let mut f = Files {
         cwd: start,
         entries: Vec::new(),
@@ -643,6 +809,9 @@ fn main() -> i64 {
         confirm_delete: None,
         confirm_empty: false,
         origins: Vec::new(),
+        address: None,
+        sort: 0,
+        width,
     };
     f.load();
     f.draw(&mut c, &win);
