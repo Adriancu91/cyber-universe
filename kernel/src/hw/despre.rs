@@ -23,7 +23,11 @@ pub fn lines() -> Vec<String> {
         .ok()
         .and_then(|v| String::from_utf8_lossy(&v).lines().next().map(|l| String::from(l.trim())))
         .filter(|l| !l.is_empty());
+    out.push(format!("versiunea pornita: {}", crate::versiune::running().as_deref().unwrap_or("-")));
     out.push(format!("versiunea de pe stick: {}", stick.as_deref().unwrap_or("-")));
+    if let Some((_, now)) = crate::versiune::restart_needed() {
+        out.push(format!("repornire necesara: da (pe stick e {}; porneste la repornire)", now));
+    }
     out.push(format!("cyber-gpu: {}", crate::drivers::gpu::CYBER_GPU_REV));
     let smbios = super::smbios::lines();
     if let Some(first) = smbios.first() {

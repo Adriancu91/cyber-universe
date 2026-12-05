@@ -821,6 +821,11 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
             }
             text.into_bytes()
         }
+        // P6-TUF-07: `running<TAB>on the stick` when a new version waits for a restart, nothing otherwise.
+        5 => match crate::versiune::restart_needed() {
+            Some((running, now)) => alloc::format!("{}\t{}", running, now).into_bytes(),
+            None => alloc::vec::Vec::new(),
+        },
         _ => return E_INVALID,
     };
     if (data.len() as u64) > len {

@@ -24,7 +24,8 @@
   heap folosit, heap rezervat, ms de la pornire, tick-uri libere ale procesorului, tick-uri pe secundă); tip 1: programele
   care merg, câte un rând `id tick-uri nume`; tip 3 (P6-TUF-05): jurnalul nucleului, cele mai noi rânduri întregi care
   încap în `buf` (pentru `/bin/jurnale`); tip 4 (P6-TUF-06): rândurile „Despre sistem” (`cheie: valoare`, fără numere de
-  serie sau adrese); `18 kill(id)`; `19 create(cale, lungime, tip)` (0 fișier, 1 director);
+  serie sau adrese); tip 5 (P6-TUF-07): `versiunea pornită<TAB>versiunea de pe stick` când o versiune nouă așteaptă
+  repornirea, altfel nimic; `18 kill(id)`; `19 create(cale, lungime, tip)` (0 fișier, 1 director);
   `20 remove(cale, lungime)`; `write(fd ≥ 3, ...)` scrie într-un fișier deschis, la poziția lui.
   `21 module(op, text, lungime, buf, mărime)` — managerul de module (0 listă, 1 instalare, 2 pornire, 3 oprire, 4 ștergere).
 - **Terminal (P4-13):** `22 term_open()` → id (pornește un shell pentru program); `23 term_read(id, buf, mărime)` → ce a

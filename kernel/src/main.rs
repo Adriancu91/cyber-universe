@@ -31,6 +31,7 @@ mod qemu;
 mod random;
 mod pornire;
 mod revenire;
+mod versiune;
 #[cfg(feature = "qemu-test")]
 mod tests;
 mod time;
@@ -150,6 +151,7 @@ extern "C" fn kernel_main() -> ! {
     if !sticks.is_empty() {
         fs::mount_best(sticks.into_iter().map(|s| alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn block::BlockDevice>).collect(), "/usb");
     }
+    versiune::record_at_boot("/usb"); // P6-TUF-07: the version this boot runs (a later update asks for a restart)
     apply_settings();
     // Every Limine response has been read (memory map, HHDM, framebuffer, RSDP, modules): its memory can be reused.
     mem::reclaim_bootloader();
@@ -393,6 +395,9 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-despre")]
     test_about();
+
+    #[cfg(feature = "test-repornire")]
+    test_restart_needed();
 
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
@@ -1471,6 +1476,41 @@ fn test_about() {
     push_key(Key::Char('q'));
     assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
     info!("test: despre sistem OK ({} randuri salvate)", text.lines().count());
+}
+
+/// P6-TUF-07: a new VERSIUNE on the stick (as `actualizeaza` leaves it) = "restart needed": the kernel says so, the
+/// desktop puts the notice on its bar and "Despre sistem" lists it.
+#[cfg(feature = "test-repornire")]
+fn test_restart_needed() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test repornire: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    assert!(versiune::running().as_deref() == Some("test usb-pick"), "test repornire: versiunea de la pornire nu e tinuta minte");
+    assert!(versiune::restart_needed().is_none(), "test repornire: cere repornire fara actualizare");
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1000);
+    // What `actualizeaza` does last: a new VERSIUNE on the stick.
+    fs::remove("/usb/VERSIUNE").expect("test: VERSIUNE veche");
+    fs::create("/usb/VERSIUNE", fs::Kind::File).expect("test: VERSIUNE noua");
+    fs::write("/usb/VERSIUNE", 0, b"os-999 proba\n").expect("test: scrierea VERSIUNE");
+    let pair = versiune::restart_needed().expect("test repornire: nu cere repornire dupa versiunea noua");
+    assert!(pair == ("test usb-pick".into(), "os-999 proba".into()), "test repornire: perechea gresita");
+    sched::sleep_ms(6000); // the desktop looks every 5 seconds
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: /bin/despre");
+    wait_for("Despre sistem nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(500);
+    serial_println!("REPORNIRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    info!("test: repornire necesara OK (versiunea de la pornire, anuntul pe desktop si in Despre sistem)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,
