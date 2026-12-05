@@ -4,6 +4,7 @@
 Step 2 (read-only, v0): every ~60 s the server reads what the OS already puts in the Cyber Hub
   - `live/os-agent.md` (main)        the on-board agent's raw state + Claude's summary,
   - `placa/COADA.md` (main)          the board queue and the newest lines of the board journal,
+  - `placa/record.json` (main)       the official record (the centre, since 5 Dec 13:35) and the best with an option,
   - `live/<newest s-…>/puls.json`    the live channel's heartbeat (branch os/live, only while a session runs),
   - `live/telefon/stare.md`          the phone summary (branch os/live, when the OS made one),
 with conditional requests (ETag: an unchanged file costs nothing against the GitHub limit), turns them into fields
@@ -219,6 +220,28 @@ def parse_queue(md, now=None):
         rec = {"simboluri_s": m[1].replace("\u00a0", " "), "procent": m[2]}
     old = [l.strip()[2:] for l in j.splitlines() if l.strip().startswith("- ")]
     return {"randuri": lines[-CENTRE_KEPT:][::-1], "record": rec, "coada": parse_table(q)[:10], "jurnal": old[:3]}
+
+
+def _thousands(n):
+    return f"{int(n):,}".replace(",", " ")
+
+
+def _percent(p):
+    return f"{float(p):.1f}".replace(".", ",")
+
+
+def parse_record(text):
+    """`placa/record.json` (the official record, kept by the centre since 5 Dec 13:35): the record and, smaller, the best
+    with an option still being confirmed."""
+    d = json.loads(text)
+    out = {"simboluri_s": _thousands(d["simboluri_s"]), "procent": _percent(d["procent_windows"]),
+           "versiune": str(d.get("versiune", ""))[:40], "piesa": str(d.get("piesa", ""))[:80],
+           "data": str(d.get("data", ""))[:20], "dovada": str(d.get("dovada", ""))[:160]}
+    opt = d.get("cel_mai_bun_cu_optiune")
+    if isinstance(opt, dict) and "simboluri_s" in opt:
+        out["optiune"] = {"simboluri_s": _thousands(opt["simboluri_s"]), "procent": _percent(opt.get("procent_windows", 0)),
+                          "piesa": str(opt.get("piesa", ""))[:80], "dovada": str(opt.get("dovada", ""))[:160]}
+    return out
 
 
 CYCLE_NAME = re.compile(r"ciclu-auto-(\d{8})-(\d{4})\.txt$")
@@ -733,6 +756,7 @@ class Panel:
     def poll(self, now=None):
         self._one("agent", "live/os-agent.md", "main", parse_agent)
         self._one("placa", "placa/COADA.md", "main", parse_queue)
+        self._one("record", "placa/record.json", "main", parse_record)
         self._one("telefon", "live/telefon/stare.md", "os/live", parse_phone)
         self._one("kronos", "stare/kronos.md", "main", parse_kronos)
         self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)

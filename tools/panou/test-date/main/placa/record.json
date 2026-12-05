@@ -1,0 +1,11 @@
+{
+  "simboluri_s": 43720,
+  "procent_windows": 111.8,
+  "us_pe_pas": 70265,
+  "reper_windows_simboluri_s": 39115,
+  "versiune": "os-595",
+  "piesa": "--pas-q8-pmax (implicit)",
+  "data": "2026-12-05 10:14",
+  "dovada": "rezultate/2026-12-05-workstation-os595-pmax/REZULTAT.md",
+  "cel_mai_bun_cu_optiune": {"simboluri_s": 44049, "procent_windows": 112.6, "piesa": "--pas-q8-pmax2 (opțiune, în confirmare)", "dovada": "rezultate/2026-12-05-workstation-os596-pmax2/REZULTAT.md"}
+}

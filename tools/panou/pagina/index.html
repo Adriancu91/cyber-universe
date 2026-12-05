@@ -34,6 +34,7 @@
   h2 .varsta { text-transform:none; letter-spacing:0; font-weight:400; }
   h3 { font-size:14px; margin:14px 0 6px; color:var(--cyan); font-weight:600; }
   .rand { margin:3px 0; }
+  .mic { margin:3px 0; font-size:12.5px; color:var(--gri); word-break:break-word; }
   .eticheta { color:var(--gri); }
   pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12.5px/1.45 ui-monospace, "Cascadia Mono", monospace;
         background:#050916; border:1px solid var(--linie); border-radius:8px; padding:8px 10px; max-height:360px; overflow:auto; color:#C9D7EE; }
@@ -265,14 +266,25 @@ function renderAcum(st) {
   const f = document.getElementById("f-acum"), S = st.surse || {};
   f.replaceChildren(band(st), grid(osCard(S), cycleCard(S, st.acum), centreCard(S, 3)));
 }
+/* The official record: placa/record.json (centre, 5 Dec 13:35); the centre's lines only when it is missing. */
+function officialRecord(S) {
+  if (S.record && S.record.date) return S.record.date;
+  return S.placa && S.placa.date && S.placa.date.record;
+}
 function renderPlaca(st) {
   const f = document.getElementById("f-placa"), S = st.surse || {};
-  const pl = S.placa, rec = pl && pl.date && pl.date.record;
-  const rc = card("Recordul", pl);
+  const pl = S.placa, rec = officialRecord(S);
+  const rc = card("Recordul", S.record && S.record.date ? S.record : pl);
   if (rec) {
     const d = el("div", "cifra", rec.simboluri_s + " "); d.append(el("small", null, "simboluri/s"));
     rc.append(d, el("div", "rand", rec.procent + " % față de Windows"));
-  } else rc.append(el("div", "gol", "niciun record în rândurile centrului"));
+    if (rec.versiune) rc.append(el("div", "rand", rec.versiune + (rec.piesa ? " · " + rec.piesa : "") + (rec.data ? " · " + rec.data : "")));
+    if (rec.dovada) rc.append(el("div", "mic", "dovada: " + rec.dovada));
+    if (rec.optiune) {
+      const o = rec.optiune;
+      rc.append(el("div", "mic", "cel mai bun cu opțiune: " + o.simboluri_s + " simb/s · " + o.procent + " % · " + o.piesa));
+    }
+  } else rc.append(el("div", "gol", "niciun record (placa/record.json lipsește)"));
   const tc = card("Tabelul vechi al cozii (nu mai e ținut la zi)", pl);
   const q = (pl && pl.date && pl.date.coada) || [];
   const det = el("details");
@@ -512,7 +524,7 @@ function render(st) {
     const ages = [S.os, S.agent, S.puls].filter(Boolean).map(x => x.varsta_s).filter(x => x != null);
     pill.textContent = "OS-ul nu mai trimite" + (ages.length ? " · ultima dată " + age(Math.min(...ages)) : "");
   }
-  const rec = S.placa && S.placa.date && S.placa.date.record, rp = document.getElementById("record");
+  const rec = officialRecord(S), rp = document.getElementById("record");
   if (rec) { rp.hidden = false; rp.textContent = "record " + rec.simboluri_s + " simb/s · " + rec.procent + " %"; }
   renderAcum(st); renderPlaca(st); renderKronos(st); renderOS(st); renderJurnale(st);
   document.getElementById("subsol").textContent =

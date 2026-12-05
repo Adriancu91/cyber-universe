@@ -89,6 +89,15 @@ class Parsers(unittest.TestCase):
             self.assertIn(good, r)
 
 
+class Record(unittest.TestCase):
+    def test_parse_and_broken(self):
+        r = panou.parse_record('{"simboluri_s": 1234567, "procent_windows": 99, "versiune": "os-1"}')
+        self.assertEqual((r["simboluri_s"], r["procent"]), ("1 234 567", "99,0"))
+        self.assertNotIn("optiune", r)
+        with self.assertRaises(Exception):
+            panou.parse_record("{nu e json")
+
+
 class PanelState(unittest.TestCase):
     def panel(self, folder=DATA, now=None):
         p = panou.Panel(panou.Hub(folder))
@@ -98,7 +107,11 @@ class PanelState(unittest.TestCase):
     def test_snapshot_fresh_and_redacted(self):
         snap = self.panel().snapshot(now=at("2026-12-05 09:12:00"))
         s = snap["surse"]
-        self.assertEqual(set(s), {"agent", "placa", "puls", "telefon", "kronos", "kronos_coada", "rezultate"})
+        self.assertEqual(set(s), {"agent", "placa", "record", "puls", "telefon", "kronos", "kronos_coada", "rezultate"})
+        # 13:35: the official record comes from placa/record.json, not from the centre's lines.
+        r = s["record"]["date"]
+        self.assertEqual((r["simboluri_s"], r["procent"], r["versiune"]), ("43 720", "111,8", "os-595"))
+        self.assertEqual((r["optiune"]["simboluri_s"], r["optiune"]["procent"]), ("44 049", "112,6"))
         self.assertEqual(s["rezultate"]["date"]["gpu_jurnal"], "gpu-jurnal-10.txt")  # by number, not by name
         self.assertEqual(s["rezultate"]["date"]["ultimul"]["nume"], "ciclu-auto-20261205-0840.txt")
         self.assertEqual(s["puls"]["date"]["sesiune"], "s-20261205-0900")  # the newest session
