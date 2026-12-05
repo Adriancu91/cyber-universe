@@ -97,6 +97,7 @@ test-drepturi = ["qemu-test"]
 # P6-TUF-40: the start-up manager (`servicii`, Setari > Pornire).
 test-servicii = ["qemu-test"]
 test-copii = ["qemu-test"] # P6-TUF-41: backups on the FAT32 test disk
+test-sanatate = ["qemu-test"] # P6-TUF-47: the health report at boot, sent to the test panel
 test-copii-tuf = ["test-copii"] # P6-TUF-41 step 3: the copies sent to the panel on TUF
 test-kronos-fereastra = ["qemu-test"] # P6-TUF-44: the Kronos chat window (tiny model)
 test-editor-fisiere = ["qemu-test"] # P6-TUF-45: the editor's file list and trash

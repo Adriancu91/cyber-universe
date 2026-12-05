@@ -107,6 +107,13 @@ Panoul păstrează ultima captură a fiecărei aplicații în `~/.local/share/cy
 - **Deschiderea pe orice calculator:** `tools/copii-deschide.py <copie> <cheie>`.
 - **Teste:** `test_copii.py` și scenariul QEMU `copii-tuf`.
 
+## Sănătatea OS-ului la pornire (P6-TUF-47)
+- **Ce trimite OS-ul:** o dată la fiecare pornire, după prima stare primită, raportul `sanatate` (disc, stick, memorie, rețea, ceas, temperatură, căderi, erori din jurnal, servicii oprite); fiecare rând e „bun”, „atenție” sau „rău”.
+- **Cum ajunge:** `POST /os/sanatate`, semnat cu aceeași cheie ca stările (`panou.cheie`), peste `cyber-sanatate-1\n` + corp.
+- **Unde se vede:** fila „Acum”, cardul „Sănătatea OS-ului la pornire”, plus pornirile de dinainte; un rând „rău” dă o notificare.
+- **Unde se ține:** `~/.local/share/cyber-panou/sanatate.json` (ultimul raport și câte o linie pentru ultimele 30 de porniri).
+- **Teste:** `test_sanatate.py` și scenariul QEMU `sanatate`.
+
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
   însuși; `--fara-local` o oprește); refuză `0.0.0.0`. Rețeaua de acasă
