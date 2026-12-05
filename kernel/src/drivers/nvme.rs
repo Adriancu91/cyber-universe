@@ -19,6 +19,8 @@ const SPIN_LIMIT: u32 = 20_000_000;
 const ADMIN_CREATE_SQ: u8 = 0x01;
 const ADMIN_CREATE_CQ: u8 = 0x05;
 const ADMIN_IDENTIFY: u8 = 0x06;
+/// P6-TUF-29: Get Log Page (§5.14); log 02h is SMART / Health Information (§5.14.1.2), read only.
+const ADMIN_GET_LOG_PAGE: u8 = 0x02;
 const IO_FLUSH: u8 = 0x00;
 const IO_WRITE: u8 = 0x01;
 /// P6-100: Flush commands that succeeded since start-up (the scenarios check that one was sent).
@@ -47,6 +49,7 @@ struct Controller {
 pub struct NvmeDisk {
     ctrl: crate::sched::Mutex<Controller>,
     sectors: u64,
+    model: alloc::string::String,
     /// Identify Controller byte 525 bit 0 (VWC): the SSD has a volatile write cache that Flush empties.
     cache: bool,
 }
@@ -217,6 +220,79 @@ impl BlockDevice for NvmeDisk {
         FLUSHES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
+
+    fn model(&self) -> alloc::string::String {
+        self.model.clone()
+    }
+
+    /// P6-TUF-29: the SMART / Health Information log (Get Log Page 02h, for the whole controller), read only.
+    fn health(&self) -> Result<crate::block::Health, alloc::string::String> {
+        let mut c = self.ctrl.lock();
+        let buffer = c.buffer;
+        // CDW10: log 02h, 128 dwords (512 bytes) -> NUMDL = 127.
+        if let Err(status) = c.run(false, ADMIN_GET_LOG_PAGE, 0xFFFF_FFFF, buffer, [0x02 | 127 << 16, 0, 0, 0, 0, 0]) {
+            return Err(alloc::format!("discul NVMe nu a dat jurnalul de sanatate (stare {:#x})", status));
+        }
+        Ok(health_from_log(&c.buffer()[..512]))
+    }
+}
+
+/// P6-TUF-29: reads the SMART / Health Information log (NVMe Base 1.4, figure 194) into rows and a verdict.
+fn health_from_log(b: &[u8]) -> crate::block::Health {
+    use alloc::{format, string::String, vec::Vec};
+    let u64_at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+    let warning = b[0];
+    let kelvin = u16::from_le_bytes([b[1], b[2]]) as i32;
+    let (spare, spare_min, used) = (b[3], b[4], b[5]);
+    let (read, written) = (u64_at(32), u64_at(48)); // in units of 1000 sectors of 512 bytes
+    let (cycles, hours, unsafe_off, media, errors) = (u64_at(112), u64_at(128), u64_at(144), u64_at(160), u64_at(176));
+    let mut bad: Vec<&str> = Vec::new();
+    let mut watch: Vec<String> = Vec::new();
+    if warning & 1 << 2 != 0 {
+        bad.push("discul spune ca fiabilitatea lui a scazut");
+    }
+    if warning & 1 << 3 != 0 {
+        bad.push("discul a trecut singur in doar citire");
+    }
+    if warning & 1 != 0 {
+        bad.push("rezerva de celule e sub prag");
+    }
+    if warning & 1 << 1 != 0 {
+        watch.push(String::from("temperatura e peste prag"));
+    }
+    if used >= 100 {
+        bad.push("uzura a ajuns la 100%");
+    } else if used >= 90 {
+        watch.push(format!("uzura {}%", used));
+    }
+    if media > 0 {
+        watch.push(format!("{} erori de date", media));
+    }
+    let (verdict, why) = if !bad.is_empty() {
+        ("rau", bad.join("; "))
+    } else if !watch.is_empty() {
+        ("atentie", watch.join("; "))
+    } else {
+        ("bun", String::new())
+    };
+    let bytes = |units: u64| {
+        let b = units.saturating_mul(512_000);
+        if b >= 10 << 30 { format!("{} GiB", b >> 30) } else { format!("{} MiB", b >> 20) }
+    };
+    let rows = alloc::vec![
+        (String::from("Temperatura"), if kelvin > 0 { format!("{} C", kelvin - 273) } else { String::from("necunoscuta") }),
+        (String::from("Uzura"), format!("{}% (100% = durata de viata promisa)", used)),
+        (String::from("Rezerva de celule"), format!("{}% (prag {}%)", spare, spare_min)),
+        (String::from("Ore de functionare"), format!("{}", hours)),
+        (String::from("Porniri"), format!("{}", cycles)),
+        (String::from("Opriri fara avertizare"), format!("{}", unsafe_off)),
+        (String::from("Erori de date"), format!("{}", media)),
+        (String::from("Erori in jurnal"), format!("{}", errors)),
+        (String::from("Citit in total"), bytes(read)),
+        (String::from("Scris in total"), bytes(written)),
+        (String::from("Avertizari ale discului"), format!("{:#04x}", warning)),
+    ];
+    crate::block::Health { verdict, why, rows }
 }
 
 /// Finds the first NVMe controller, starts it and returns namespace 1 as a disk.
@@ -274,5 +350,5 @@ pub fn init() -> Option<NvmeDisk> {
         sectors,
         if cache { "da, golita cu Flush" } else { "nu" }
     ));
-    Some(NvmeDisk { ctrl: crate::sched::Mutex::new(ctrl), sectors, cache })
+    Some(NvmeDisk { ctrl: crate::sched::Mutex::new(ctrl), sectors, model, cache })
 }

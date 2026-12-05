@@ -131,6 +131,8 @@ struct Bot {
 pub struct UsbDisk {
     bot: crate::sched::Mutex<Bot>,
     sectors: u64,
+    /// Vendor and product from INQUIRY (P6-TUF-29, the Disks app).
+    model: alloc::string::String,
 }
 
 impl Bot {
@@ -340,13 +342,17 @@ impl UsbDisk {
             return None;
         }
         crate::info!("usb: stocare {} ({} MiB)", name, (last + 1) / 2048);
-        Some(UsbDisk { bot: crate::sched::Mutex::new(bot), sectors: last + 1 })
+        Some(UsbDisk { bot: crate::sched::Mutex::new(bot), sectors: last + 1, model: name })
     }
 }
 
 impl BlockDevice for UsbDisk {
     fn sectors(&self) -> u64 {
         self.sectors
+    }
+
+    fn model(&self) -> alloc::string::String {
+        self.model.clone()
     }
 
     fn read(&self, lba: u64, buf: &mut [u8]) -> Result<(), BlockError> {

@@ -65,6 +65,10 @@ pub const SYS_SCREEN_CAPTURE: u64 = 48;
 /// NUL-ended; 3 = volume a2 (0..100); 4 = wait until everything written was played; 5 = stop now;
 /// 6 = bytes written and not yet played.
 pub const SYS_AUDIO: u64 = 49;
+/// P6-TUF-29: disks(op, index, buf, len): the disks the OS saw (reads only). op 0 = the disk and partition list as text
+/// (`block::list_text`); op 1 = the health of disk `index`, asked now (`block::health_text`). Returns the text length
+/// (cut to len), E_NOT_FOUND for no such disk.
+pub const SYS_DISKS: u64 = 50;
 
 mod net;
 mod ui;
@@ -114,7 +118,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET => return None,
         SYS_WRITE | SYS_YIELD | SYS_SLEEP_MS | SYS_READ | SYS_CLOSE | SYS_TIME | SYS_SYSINFO | SYS_RANDOM
         | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE => P_STDIO,
-        SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
+        SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_DISKS | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
         SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC => P_WPATH,
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
@@ -173,6 +177,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_SCREEN_SIZE => ui::screen_size(),
         SYS_SCREEN_CAPTURE => ui::screen_capture(a1, a2, _a3),
         SYS_AUDIO => audio(a1, a2, _a3),
+        SYS_DISKS => disks(a1, a2, _a3, a4),
         SYS_SYSINFO => sysinfo(a1, a2, _a3),
         SYS_KILL => {
             if crate::proc::kill(a1) { 0 } else { E_NOT_FOUND }
@@ -576,6 +581,19 @@ fn put_text(buf: u64, len: u64, text: &str) -> Result<usize, i64> {
         }
     }
     Ok(n)
+}
+
+/// The disks (P6-TUF-29): see `SYS_DISKS`.
+fn disks(op: u64, index: u64, buf: u64, len: u64) -> i64 {
+    let text = match op {
+        0 => crate::block::list_text(),
+        1 => match crate::block::health_text(index as usize) {
+            Some(t) => t,
+            None => return E_NOT_FOUND,
+        },
+        _ => return E_INVALID,
+    };
+    put_text(buf, len, &text).map_or_else(|e| e, |n| n as i64)
 }
 
 /// The sound card (P6-TUF-24): see `SYS_AUDIO`.

@@ -31,7 +31,7 @@ const PICK: u32 = 0x00_20_70_C0;
 const ACCENT: u32 = 0x00_40_D0_FF;
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 34] = [
+const CATALOG: [(&str, &str, &str); 35] = [
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
     ("arhive", "Arhive", "zip tar gz tgz comprima dezarhiveaza despacheteaza impacheteaza"),
@@ -43,6 +43,7 @@ const CATALOG: [(&str, &str, &str); 34] = [
     ("video", "Player de filme", "film video avi mjpeg clip vizioneaza camera"),
     ("calculator", "Calculator", "calcul socoteli matematica stiintific conversii unitati"),
     ("harta", "Harta discului", "spatiu disc stick plin ocupat mare dosare marime"),
+    ("discuri", "Discuri", "disc ssd nvme sata hdd partitii sanatate smart temperatura stick"),
     ("editor", "Editor de text", "scrie notite text fisier document"),
     ("terminal", "Terminal", "shell comenzi consola linie de comanda"),
     ("monitor", "Monitor de sistem", "procese programe cpu procesor memorie grafice task manager opreste"),

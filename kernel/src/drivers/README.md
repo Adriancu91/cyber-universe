@@ -745,3 +745,10 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
   - Surse: specificația publică Intel HD Audio rev. 1.0a. Codul altor drivere nu a fost citit.
   - Test: scenariul `sunet`, cu `-device intel-hda -device hda-output` și `-audiodev wav`. Python (`tools/after-sunet.sh`) verifică fișierul WAV scris de QEMU: 440 Hz ±0,5, 1,00 s ±2%, vârful și RMS ±5%, fără goluri.
   - Pe placa TUF reală: neîncercat. Prima dată cu Adrian de față („se aude?”).
+
+- **Sănătatea discurilor (P6-TUF-29, coada #27 a Laboratorului TUF), doar citire.**
+  - `nvme.rs`: Get Log Page 02h (SMART / Health Information, NVMe Base 1.4 §5.14.1.2): temperatura, uzura, rezerva,
+    orele, pornirile, erorile; verdictul din avertizările discului.
+  - `ahci.rs`: SMART RETURN STATUS, READ DATA, READ THRESHOLDS (ATA8-ACS §7.52), numai dacă discul are SMART pornit;
+    OS-ul nu îl pornește niciodată singur.
+  - Se citesc doar la cerere (`SYS_DISKS` op 1, programul `discuri`). Test: scenariul `discuri`.

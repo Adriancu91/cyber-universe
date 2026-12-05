@@ -171,7 +171,7 @@ MTOOLS_SKIP_CHECK=1 mcopy -o -i "$FWSTICK" "$BUILD/booter_load.proba" ::/firmwar
 # P6-100 (C-148 point 5): an "own disk" like the workstation's (scenario disc-propriu, attached as NVMe): GPT with an
 # EFI FAT32 partition WITHOUT cyber.rw first, then a FAT32 data partition WITH cyber.rw and kronos/ (the tiny model under
 # the name of #513), then a Linux partition. The OS must mount the second one at /disk.
-if [[ ",$EXTRA_FEATURES," == *",test-disc-propriu,"* ]]; then
+if [[ ",$EXTRA_FEATURES," == *",test-disc-propriu,"* || ",$EXTRA_FEATURES," == *",test-discuri,"* ]]; then
     OWN="$BUILD/disc-propriu.img"
     rm -f "$OWN" && truncate -s 80M "$OWN"
     printf 'label: gpt\nstart=2048, size=34M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=71680, size=38M, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=149504, size=4M, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4\n' \

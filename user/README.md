@@ -69,6 +69,11 @@
   Test: scenariul `arhive` (+ `tools/after-arhive.sh`).
 - P6-TUF-15: `imagini` — vizualizator PNG / JPEG / BMP (`jpeg.rs`, `bmp.rs` noi, de la zero): n / p = următoarea / anterioara din
   dosar, + / - / 0 / 1 = mărire, r = rotire, săgeți = mutare. Test: scenariul `imagini`.
+- P6-TUF-29: `discuri` — discurile văzute de OS, **doar citire**: SSD NVMe, discuri SATA, stickuri; partițiile (fâșie +
+  rânduri: tabelă, tip, format, mărime, unde e montată, `cyber.rw`), cât e de plină fiecare partiție montată și sănătatea
+  spusă de disc (NVMe: jurnalul de sănătate; SATA: SMART), cu verdict bun / atenție / rău. `discuri lista`,
+  `discuri sanatate <n>`. Apelul nou `SYS_DISKS` (50). Test: scenariul `discuri` (NVMe + SATA + stick; sumele discurilor
+  la fel înainte și după).
 - P6-TUF-14: `harta` — harta spațiului pe disc (volumul plin cât, fâșie colorată, dosarele cele mai mari primele; Enter =
   intră, Backspace = sus, f = în Fișiere). Apelul nou `fs_space`. Test: scenariul `harta`.
 - P6-TUF-13: `settings` — 6 panouri (Ceas și limbă, Rețea, Sistem, Fișiere, Jurnale, Programe) și căutare sus (scrii, Enter =

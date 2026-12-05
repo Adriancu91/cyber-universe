@@ -49,6 +49,8 @@ pub const SYS_CRASH: u64 = 46;
 pub const SYS_FS_SPACE: u64 = 47;
 pub const SYS_SCREEN_CAPTURE: u64 = 48;
 pub const SYS_AUDIO: u64 = 49;
+/// P6-TUF-29: disks(op, index, buf, len): op 0 = disk and partition list as text, op 1 = health of disk `index`.
+pub const SYS_DISKS: u64 = 50;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -421,6 +423,19 @@ pub fn screen_capture(window: bool, buf: &mut [u32]) -> Result<(usize, usize), i
 
 /// Sound (P6-TUF-24): the PCM format the card plays (16-bit little-endian stereo, interleaved).
 pub const AUDIO_RATE: u32 = 48_000;
+
+/// P6-TUF-29: the disks the OS saw, as tab-separated text (see the kernel's `block::list_text`): `disc` and `parte`
+/// rows. Returns the length written into `buf`.
+pub fn disks_list(buf: &mut [u8]) -> usize {
+    syscall4(SYS_DISKS, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64).max(0) as usize
+}
+
+/// P6-TUF-29: the health of disk `index` (asked now, read-only commands): `verdict\t<bun|atentie|rau|necunoscut>\t<why>`
+/// then `<name>\t<value>` rows. Err: no such disk.
+pub fn disk_health(index: usize, buf: &mut [u8]) -> Result<usize, i64> {
+    let r = syscall4(SYS_DISKS, 1, index as u64, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if r < 0 { Err(r) } else { Ok(r as usize) }
+}
 
 /// Text about the sound card (or why there is none) into `buf`; returns its length.
 pub fn audio_info(buf: &mut [u8]) -> usize {

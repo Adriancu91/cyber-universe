@@ -452,6 +452,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-video")]
     test_video();
 
+    #[cfg(feature = "test-discuri")]
+    test_disks();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2387,6 +2390,58 @@ fn test_video() {
     push_key(Key::Escape);
     assert!(proc::wait(win) == 0, "test video: fereastra nu iese cu 0");
     serial_println!("test: video OK");
+}
+
+/// P6-TUF-29, scenario `discuri`: the Disks app on an NVMe disk with three partitions (as in `disc-propriu`), the SATA
+/// test disk and a stick. The list must hold all three with their partitions and mounts; the health of the NVMe disk
+/// (health log) and of the SATA disk (SMART) is read and judged; the stick has none; a wrong disk number fails. Then the
+/// window (screenshot). Nothing is written to any disk by the app: the sectors read back the same afterwards.
+#[cfg(feature = "test-discuri")]
+fn test_disks() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/discuri", args).expect("test: /bin/discuri");
+        proc::wait(id)
+    };
+    let list = block::list_text();
+    for l in list.lines() {
+        info!("test: discuri: {}", l);
+    }
+    let has = |a: &str| list.lines().any(|l| l.contains(a));
+    assert!(has("disc\t0\tnvme\tQEMU NVMe Ctrl"), "test discuri: lipseste discul NVMe");
+    assert!(has("parte\t0\t2\tGPT\tdate de baza (FAT sau NTFS)\t71680\t77824\tFAT\tda\t/disk"), "test discuri: partitia 2 NVMe");
+    assert!(has("parte\t0\t3\tGPT\tLinux\t149504\t8192\tformat necunoscut\t-\t-"), "test discuri: partitia Linux");
+    assert!(has("\tsata\t"), "test discuri: lipseste discul SATA");
+    assert!(has("\tusb\t") && list.contains("\t/usb\n"), "test discuri: lipseste stickul montat la /usb");
+    // A checksum of the first MiB of every disk before and after: the app only reads.
+    let sums = || -> alloc::vec::Vec<u64> {
+        (0..3).map(|i| block::checksum(i, 2048)).collect()
+    };
+    let before = sums();
+    assert!(run(&["discuri", "lista"]) == 0, "test discuri: lista");
+    assert!(run(&["discuri", "sanatate", "0"]) == 0, "test discuri: sanatatea NVMe");
+    assert!(run(&["discuri", "sanatate", "1"]) == 0, "test discuri: sanatatea SATA");
+    assert!(run(&["discuri", "sanatate", "2"]) == 0, "test discuri: sanatatea stickului");
+    assert!(run(&["discuri", "sanatate", "9"]) == 1, "test discuri: discul 9 nu iese cu 1");
+    serial_println!("test: discuri din terminal OK");
+    let win = proc::spawn_path("/bin/discuri", &["discuri"]).expect("test: /bin/discuri");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test discuri: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(800);
+    serial_println!("DISCURI: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Down);
+    sched::sleep_ms(300);
+    push_key(Key::Down);
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test discuri: fereastra nu iese cu 0");
+    assert!(sums() == before, "test discuri: s-a schimbat ceva pe un disc");
+    serial_println!("test: discuri: nimic scris pe discuri (sume la fel)");
+    serial_println!("test: discuri OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
