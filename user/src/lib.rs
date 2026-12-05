@@ -288,6 +288,27 @@ pub fn programs(buf: &mut [u8]) -> i64 {
     syscall3(SYS_SYSINFO, 1, buf.as_mut_ptr() as u64, buf.len() as u64)
 }
 
+/// The newest kernel log lines (`[  12.345] INFO  module: text`, one per line) that fit in `buf`, whole lines.
+/// Returns the bytes written or a negative error.
+pub fn kernel_log(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 3, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
+/// The facts about this computer and the OS (`key: value` lines, no serial numbers or addresses). Returns the bytes
+/// written to `buf` or a negative error (P6-TUF-06).
+pub fn about(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 4, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
+/// P6-TUF-07: when a new OS version waits on the stick for a restart, (the running one, the new one), in `buf`.
+pub fn restart_needed(buf: &mut [u8]) -> Option<(&str, &str)> {
+    let n = syscall3(SYS_SYSINFO, 5, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if n <= 0 {
+        return None;
+    }
+    core::str::from_utf8(&buf[..n as usize]).ok()?.split_once('\t')
+}
+
 /// Stops the program `id` (it ends with code -9).
 pub fn kill(id: u64) -> i64 {
     syscall3(SYS_KILL, id, 0, 0)

@@ -15,6 +15,7 @@ const START: u32 = 0x00_20_70_C0;
 const MENU: u32 = 0x00_24_30_3C;
 const TEXT: u32 = 0x00_FF_FF_FF;
 const LOGO: u32 = 0x00_40_D0_FF;
+const NOTICE: u32 = 0x00_F5_B9_42;
 
 const BAR_H: usize = 32;
 const MAX_W: usize = 2560;
@@ -65,6 +66,8 @@ struct Desktop {
     apps: Apps,
     menu_open: bool,
     clock: Option<(u8, u8)>,
+    /// P6-TUF-07: a new OS version waits on the stick for a restart (the notice is on the bar).
+    restart: bool,
 }
 
 impl Desktop {
@@ -101,6 +104,24 @@ impl Desktop {
         }
         let text = core::str::from_utf8(&s).unwrap_or("--:--");
         c.text(w - 5 * 12 - 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, text, TEXT, 2);
+        let mut buf = [0u8; 160];
+        let restart = cyber_user::restart_needed(&mut buf);
+        if let Some((running, new)) = restart {
+            let mut line = cyber_user::text::Line::new();
+            line.push("Repornire necesara: pe stick e ").push(new).push(" (merge ").push(running).push(")");
+            let x = START_X + START_W + 24;
+            let room = w.saturating_sub(x + 5 * 12 + 40);
+            let n = line.as_str().chars().count();
+            // Big letters when they fit before the clock, small ones otherwise.
+            let scale = if n * 12 <= room { 2 } else { 1 };
+            let width = (n * 6 * scale + 16).min(room + 16);
+            c.fill(x - 8, 4, width, BAR_H - 8, NOTICE);
+            c.text(x, (BAR_H - scale * GLYPH_H) / 2 + 1, line.as_str(), BAR, scale);
+            if !self.restart {
+                println!("desktop: repornire necesara (merge {}, pe stick e {})", running, new);
+            }
+        }
+        self.restart = restart.is_some();
         let y = self.bar_y();
         self.win.draw(&c, 0, y);
     }
@@ -168,7 +189,8 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false };
+    let mut ticks = 0u32;
     d.draw_logo();
     d.draw_bar();
     match d.clock {
@@ -181,7 +203,10 @@ fn main() -> i64 {
             Ok(Some(Event::Key('\u{1b}'))) => break,
             Ok(Some(Event::Click { x, y, buttons })) if buttons & 1 != 0 => d.click(x, y),
             Ok(_) => {
-                if local_time() != d.clock {
+                ticks += 1;
+                // The clock every second; a new version on the stick (P6-TUF-07) every 5 seconds.
+                let mut buf = [0u8; 160];
+                if local_time() != d.clock || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
             }

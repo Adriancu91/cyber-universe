@@ -31,6 +31,7 @@ mod qemu;
 mod random;
 mod pornire;
 mod revenire;
+mod versiune;
 #[cfg(feature = "qemu-test")]
 mod tests;
 mod time;
@@ -150,6 +151,7 @@ extern "C" fn kernel_main() -> ! {
     if !sticks.is_empty() {
         fs::mount_best(sticks.into_iter().map(|s| alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn block::BlockDevice>).collect(), "/usb");
     }
+    versiune::record_at_boot("/usb"); // P6-TUF-07: the version this boot runs (a later update asks for a restart)
     apply_settings();
     // Every Limine response has been read (memory map, HHDM, framebuffer, RSDP, modules): its memory can be reused.
     mem::reclaim_bootloader();
@@ -387,6 +389,15 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-files-usb")]
     test_files_usb();
+
+    #[cfg(feature = "test-jurnale")]
+    test_log_viewer();
+
+    #[cfg(feature = "test-despre")]
+    test_about();
+
+    #[cfg(feature = "test-repornire")]
+    test_restart_needed();
 
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
@@ -1389,6 +1400,117 @@ fn test_files_usb() {
     key(Key::Char('q'));
     assert!(proc::wait(files) == 0, "files nu a iesit cu 0");
     info!("test: manager de fisiere pe stick OK (dosar nou, copiere de dosar, redenumire, stergere cu confirmare)");
+}
+
+/// P6-TUF-05: the log viewer `/bin/jurnale` with simulated keys: the system log (a search finds one warning
+/// logged here), the levels, then a report file from the test disk (`tests/disk/jurnale/raport/`) with its levels.
+#[cfg(feature = "test-jurnale")]
+fn test_log_viewer() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test jurnale: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let key = |c: Key| {
+        push_key(c);
+        sched::sleep_ms(200);
+    };
+    let top_is = |id: u64| ui::top_window().is_some_and(|(o, _)| o == id);
+    info!("jurnale-test: un rand obisnuit");
+    warn!("jurnale-test: avertisment zumzet de proba");
+    let viewer = proc::spawn_path("/bin/jurnale", &["jurnale"]).expect("test: jurnale");
+    wait_for("vizualizatorul nu porneste", &|| top_is(viewer));
+    sched::sleep_ms(300);
+    key(Key::Char('/'));
+    for c in "zumzet".chars() {
+        key(Key::Char(c));
+    }
+    key(Key::Enter);
+    key(Key::Escape); // leaves the program: the search is done, so Esc = quit
+    assert!(proc::wait(viewer) == 0, "jurnale nu a iesit cu 0");
+    let viewer = proc::spawn_path("/bin/jurnale", &["jurnale"]).expect("test: jurnale");
+    wait_for("vizualizatorul nu porneste a doua oara", &|| top_is(viewer));
+    sched::sleep_ms(300);
+    key(Key::Char('l')); // warnings and errors
+    key(Key::Char('l')); // errors only
+    key(Key::Char('l')); // all again
+    key(Key::Char('2')); // the reports
+    key(Key::Enter); // the newest (the only one)
+    key(Key::Char('l'));
+    key(Key::Char('l'));
+    serial_println!("JURNALE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Backspace);
+    key(Key::Char('q'));
+    assert!(proc::wait(viewer) == 0, "jurnale nu a iesit cu 0 a doua oara");
+    info!("test: vizualizatorul de jurnale OK (cautare, niveluri, rapoarte de pe disc)");
+}
+
+/// P6-TUF-06: "Despre sistem" shows the facts and `s` saves them to /disk/raport/despre-sistem.txt (no stick here).
+#[cfg(feature = "test-despre")]
+fn test_about() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test despre: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: despre");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(300);
+    push_key(Key::Char('s'));
+    let path = "/disk/raport/despre-sistem.txt";
+    wait_for("textul nu s-a salvat", &|| fs::read_all(path).is_ok());
+    let text = alloc::string::String::from_utf8(fs::read_all(path).unwrap()).expect("test: text UTF-8");
+    for key in ["sistem: Cyber Universe OS ", "procesor: ", "memorie: ", "ecran: ", "placa video: ", "retea: ", "pornit de: "] {
+        assert!(text.lines().any(|l| l.starts_with(key)), "test despre: lipseste {}", key);
+    }
+    assert!(!text.to_ascii_lowercase().contains("serie"), "test despre: un numar de serie in text");
+    serial_println!("DESPRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    info!("test: despre sistem OK ({} randuri salvate)", text.lines().count());
+}
+
+/// P6-TUF-07: a new VERSIUNE on the stick (as `actualizeaza` leaves it) = "restart needed": the kernel says so, the
+/// desktop puts the notice on its bar and "Despre sistem" lists it.
+#[cfg(feature = "test-repornire")]
+fn test_restart_needed() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test repornire: {}", what);
+            sched::sleep_ms(10);
+        }
+    };
+    assert!(versiune::running().as_deref() == Some("test usb-pick"), "test repornire: versiunea de la pornire nu e tinuta minte");
+    assert!(versiune::restart_needed().is_none(), "test repornire: cere repornire fara actualizare");
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1000);
+    // What `actualizeaza` does last: a new VERSIUNE on the stick.
+    fs::remove("/usb/VERSIUNE").expect("test: VERSIUNE veche");
+    fs::create("/usb/VERSIUNE", fs::Kind::File).expect("test: VERSIUNE noua");
+    fs::write("/usb/VERSIUNE", 0, b"os-999 proba\n").expect("test: scrierea VERSIUNE");
+    let pair = versiune::restart_needed().expect("test repornire: nu cere repornire dupa versiunea noua");
+    assert!(pair == ("test usb-pick".into(), "os-999 proba".into()), "test repornire: perechea gresita");
+    sched::sleep_ms(6000); // the desktop looks every 5 seconds
+    let about = proc::spawn_path("/bin/despre", &["despre"]).expect("test: /bin/despre");
+    wait_for("Despre sistem nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == about));
+    sched::sleep_ms(500);
+    serial_println!("REPORNIRE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Char('q'));
+    assert!(proc::wait(about) == 0, "despre nu a iesit cu 0");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    info!("test: repornire necesara OK (versiunea de la pornire, anuntul pe desktop si in Despre sistem)");
 }
 
 /// The editor gets real key presses from QEMU (letters, Enter, arrows, Home, End, Backspace, Delete,

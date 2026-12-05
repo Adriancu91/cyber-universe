@@ -24,6 +24,16 @@
   Butoane sus și taste (Enter, Backspace, j/k, c, v, s, n, r, u, q). Primul argument = directorul de pornire.
   Test pentru amândouă: scenariul `sysapps` (clicuri și taste simulate, captura `tests/screens/sysapps.png`);
   pe stick: scenariul `files-usb` (P6-61, captura `tests/screens/files-usb.png`).
+- `jurnale [rapoarte]` — vizualizatorul de jurnale (P6-TUF-05): jurnalul sistemului (ca `log` din shell, cu ora ceasului)
+  și rapoartele din `/usb/raport` și `/disk/raport` (rapoarte de test, jurnalele plăcii). Filtre: nivel (`l`), modul (`m`),
+  căutare (`/`); erorile roșii, avertismentele portocalii. Idee luată din comportamentul Event Viewer (Windows) și Logs
+  (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
+- P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
+  (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- `despre` — „Despre sistem” (P6-TUF-06): versiunea OS-ului și hardware-ul exact (calculator, procesor, memorie, ecran,
+  placă video, rețea, discuri, de cât merge, temperatura), fără numere de serie sau adrese. `s` salvează textul în
+  `raport/despre-sistem.txt`. Idee luată din ferestrele „Despre” din Windows / Ubuntu, cod scris de noi. Test: scenariul
+  `despre` (captura `tests/screens/despre.png`).
 - `editor [fișier]` — editor de text: scriere, săgeți, Home, End, Backspace, Delete; Ctrl+S salvează, Ctrl+Q iese
   (de două ori dacă sunt modificări nesalvate); fișiere UTF-8 până la 64 KiB. Managerul de fișiere deschide aici
   fișierele care nu sunt programe.
