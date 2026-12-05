@@ -202,7 +202,7 @@
   <a href="#os" data-fila="os">OS</a>
   <a href="#aplicatii" data-fila="aplicatii">Aplicații și unelte</a>
   <a href="#jurnale" data-fila="jurnale">Jurnale</a>
-  <a href="#sinc" data-fila="sinc">Sincronizare și copii</a>
+  <a href="#sinc" data-fila="sinc">Sincronizare, telefon și copii</a>
   <a href="#unelte" data-fila="unelte">Unelte (raport)</a>
 </nav>
 <main>
@@ -951,12 +951,48 @@ function copiesCard(st) {
     (x.fisiere != null ? x.fisiere + " fișiere · " : "") + (x.octeti != null ? Math.round(x.octeti / 1024) + " KiB" : "")));
   return c;
 }
+// P6-TUF-83: phone <-> OS. A file sent from here lands only in primite/ on TUF; the sync carries it to the OS
+// (/usb/sincron/primite/). What the OS puts in /usb/sincron/trimise/ comes back here to be taken.
+const phoneSize = b => b < 1024 ? b + " octeți" : b < 1 << 20 ? Math.round(b / 1024) + " KiB" : (b / 1048576).toFixed(1).replace(".", ",") + " MB";
+const phoneLink = n => { const a = el("a", null, n); a.href = "telefon/fisier/" + encodeURIComponent(n); a.download = n; return a; };
+async function phoneSend(input, note) {
+  const files = [...input.files];
+  if (!files.length) { note.textContent = "alege întâi un fișier sau o poză"; return; }
+  for (const f of files) {
+    note.textContent = "trimit " + f.name + "…";
+    let out;
+    try {
+      const r = await fetch("panou/telefon/trimite", { method: "POST", headers: { "X-Cyber-Panou": "1",
+        "X-Cyber-Nume": encodeURIComponent(f.name), "Content-Type": "application/octet-stream" }, body: f });
+      out = await r.json();
+    } catch (e) { out = { stare: "REFUZAT", motiv: "panoul nu răspunde (" + e.message + ")" }; }
+    if (out.stare !== "PRIMIT") { note.textContent = f.name + ": refuzat: " + (out.motiv || ""); return; }
+    note.textContent = "primit: " + out.nume + " · " + out.unde;
+  }
+  input.value = ""; setTimeout(tick, 600);
+}
+function phoneCard(st) {
+  const v = st.telefon, c = card("Telefon ↔ OS");
+  if (!v) { c.append(el("div", "gol", "Oprit: are nevoie de sincronizare (cheia sinc.cheie); fișierele ar rămâne pe TUF.")); return c; }
+  c.append(el("div", "mic", "Trimiți de aici o poză sau un fișier (cel mult " + v.max_mb + " MB): ajunge doar în /usb/sincron/primite/ " +
+    "la următoarea sincronizare. Nimic nu se rulează singur."));
+  const row = el("div", "cap"), input = el("input"), b = el("button", null, "Trimite în OS"), note = el("span", "eticheta");
+  input.type = "file"; input.multiple = true; b.onclick = () => phoneSend(input, note);
+  row.append(input, b, note); c.append(row);
+  c.append(el("div", "eticheta", "Primite (pe TUF, spre OS):"));
+  if (!v.primite.length) c.append(el("div", "gol", "nimic"));
+  v.primite.forEach(x => line(c, x.nume, phoneSize(x.marime) + " · " + since(x.ora, st.acum) + (x.program ? " · pare un program: nu se rulează" : "")));
+  c.append(el("div", "eticheta", "De la OS (din /usb/sincron/trimise/), de luat pe telefon:"));
+  if (!v.trimise.length) c.append(el("div", "gol", "nimic"));
+  v.trimise.forEach(x => { const d = el("div", "rand"); d.append(phoneLink(x.nume), el("span", "mic", " · " + phoneSize(x.marime) + " · " + since(x.ora, st.acum))); c.append(d); });
+  return c;
+}
 function renderSinc(st) {
   const f = document.getElementById("f-sinc"), v = st.sinc;
   const c1 = card("Sincronizare OS ↔ TUF");
   if (!v) {
     c1.append(el("div", "gol", "Sincronizarea e oprită pe acest panou: lipsește cheia sinc.cheie (os-qemu.sh pregateste o face)."));
-    f.replaceChildren(grid(c1, copiesCard(st))); return;
+    f.replaceChildren(grid(c1, phoneCard(st), copiesCard(st))); return;
   }
   line(c1, "Dosarul pe TUF", v.dosar); line(c1, "Pe OS", "/usb/sincron (comanda `sinc acum` sau `sinc <minute>`)");
   const u = v.ultima_runda;
@@ -979,7 +1015,7 @@ function renderSinc(st) {
     ["sterge", "Șterge și pe TUF", "Fișierul se șterge și de pe TUF (ajunge în coș):"], ["pune", "Pune la loc pe OS", ""]]); });
   v.sters_pe_tuf.forEach(x => { c3.append(el("div", "eticheta", "șters pe TUF:")); syncRow(c3, x, ch[x.cale], [
     ["sterge", "Șterge și pe OS", "Fișierul se șterge și de pe OS (ajunge în coșul stickului):"], ["pune", "Pune la loc pe TUF", ""]]); });
-  const out = [c1, c2, c3, copiesCard(st)];
+  const out = [c1, phoneCard(st), c2, c3, copiesCard(st)];
   if (v.sarite && v.sarite.length) {
     const c4 = card("Sărite în ultima rundă");
     list(c4, v.sarite.map(x => x.cale + " — " + x.motiv), ""); out.push(c4);

@@ -196,3 +196,25 @@ Fila **Placa** are graficul vitezei pasului de antrenare (simboluri/s) în timp:
 Dosarele se citesc o dată la 30 de minute: doar cele noi și cele din ultimele 2 zile (un rezultat poate primi o secțiune
 mai târziu). Ce s-a citit stă în `~/.local/share/cyber-panou/viteze.json`, ca o repornire să nu ceară iar ~200 de fișiere.
 Test: `test_panou.py` (`SpeedHistory`: tabelele, memoria pe disc, sursa `viteze`).
+
+## Telefon ↔ OS (P6-TUF-83, coada #82 = A1)
+`telefon.py` adaugă în fila „Sincronizare, telefon și copii” cardul **Telefon ↔ OS**. Se deschide de pe telefon, prin Tailscale, ca restul panoului.
+
+**De la telefon spre OS**
+- Butonul „Trimite în OS” face `POST /panou/telefon/trimite`, cu antetul `X-Cyber-Panou: 1`, numele în `X-Cyber-Nume` și fișierul în corp.
+- Fișierul ajunge **doar** în `~/CyberSync/primite/`. Sincronizarea existentă (P6-TUF-35, criptată, pornită de OS) îl duce pe stick, în `/usb/sincron/primite/`.
+- **Limite:** cel mult 25 MB pe fișier și 500 MB în tot dosarul.
+- **Numele:** se păstrează doar ultima parte, curățată (fără căi, fără nume ascunse, fără caractere de control). Dacă numele există deja, primește „ (2)”, „ (3)” și așa mai departe; nimic nu se suprascrie.
+- **Scrierea:** fișierul se scrie întâi întreg, sub un nume `.sinc-…` pe care sincronizarea îl sare, și abia apoi primește numele adevărat.
+- **Nimic nu se rulează:** fișierul nu primește niciodată drept de executare. Nici panoul, nici OS-ul nu-l rulează. Un nume care arată a program apare marcat „pare un program”.
+- Fără sincronizare (lipsește `sinc.cheie`), trimiterea e refuzată, pentru că fișierul n-ar ajunge în OS.
+- Ruta nu există pe ascultătorul OS-ului; e doar pe cel Tailscale.
+
+**De la OS spre telefon**
+- Ce pune OS-ul în `/usb/sincron/trimise/` ajunge în `~/CyberSync/trimise/`.
+- Telefonul îl ia de la `GET /telefon/fisier/<nume>`. Fișierul vine mereu ca descărcare, niciodată deschis în pagină.
+- Nu se dau fișierele ascunse, legăturile sau căile din afara dosarului.
+
+**Jurnal:** fiecare fișier primit intră în notificările panoului.
+
+**Test:** `python3 -m unittest test_telefon` are 6 teste: numele, limitele, fără suprascriere, fără drept de executare, rutele, antetul cerut, descărcarea.

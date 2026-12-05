@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sinc  # P6-TUF-35: the file sync, TUF's half
 import copii  # P6-TUF-41: the backups, TUF's half
 import sanatate  # P6-TUF-47: the health report at boot
+import telefon  # P6-TUF-83: files between the phone and the OS (through the sync)
 
 HUB = "Adriancu91/Cyber-hub"
 # The Kronos executor's queue (read only, as the command centre allowed on 5 Dec 09:00): its newest task lines.
@@ -1264,6 +1265,7 @@ class Panel:
         self.commands = None  # P6-TUF-03: a Commands when the command key is there
         self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
         self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
+        self.phone = None  # P6-TUF-83: a telefon.Phone when the sync is on (it carries the files)
         self.notices = Notices()  # P6-TUF-38: main() gives it its file
         self.command_journal = None  # P6-TUF-58: the button journal's file, exported even while the buttons are off
         self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
@@ -1428,6 +1430,7 @@ class Panel:
             out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
         out["comenzi"] = self.commands.snapshot() if self.commands else None
         out["sinc"] = redact_all(self.sync.snapshot()) if self.sync else None
+        out["telefon"] = self.phone.snapshot() if self.phone else None
         out["notificari"] = self.notices.snapshot()
         out["capturi"] = self.pictures.snapshot() if self.pictures else None
         out["copii"] = self.copies.snapshot() if self.copies else None
@@ -1561,6 +1564,8 @@ def make_handler(panel, page, receiver=None, os_only=False, tools_path=DEFAULT_T
                 return self._send(403, b"lipseste antetul X-Cyber-Panou\n", "text/plain; charset=utf-8")
             if path == "/panou/sinc":
                 return self._sync_choice()
+            if path == "/panou/telefon/trimite":
+                return self._phone_receive()
             if cmds is None:
                 return self._json(503, {"stare": "REFUZAT", "motiv": "comenzile nu sunt pornite pe acest panou (lipseste cheia panou-comenzi.cheie)"})
             body = self._body(MAX_ASK)
@@ -1590,6 +1595,22 @@ def make_handler(panel, page, receiver=None, os_only=False, tools_path=DEFAULT_T
             else:
                 return self._json(404, {"stare": "REFUZAT", "motiv": "nu exista"})
             self._json(code, redact_all(out))
+
+        def _phone_receive(self):
+            """P6-TUF-83: a file from the phone -> `~/CyberSync/primite/` only (the sync takes it to the OS)."""
+            if panel.phone is None:
+                return self._json(503, {"stare": "REFUZAT", "motiv": "sincronizarea nu e pornita (lipseste sinc.cheie): fisierele n-ar ajunge in OS"})
+            body = self._body(panel.phone.max_file)
+            if body is None:
+                return
+            try:
+                name = panel.phone.receive(urllib.parse.unquote(self.headers.get("X-Cyber-Nume", "")), body)
+            except telefon.Refused as e:
+                return self._json(e.code, {"stare": "REFUZAT", "motiv": e.why})
+            except OSError:
+                return self._json(500, {"stare": "REFUZAT", "motiv": "nu s-a putut scrie pe TUF"})
+            panel.wake()
+            self._json(200, {"stare": "PRIMIT", "nume": name, "unde": "primite/ (ajunge in OS la urmatoarea sincronizare)"})
 
         def _sync_choice(self):
             """P6-TUF-35: a click on a conflict or a waiting deletion (`{"cale": …, "alege": …}`)."""
@@ -1701,6 +1722,20 @@ def make_handler(panel, page, receiver=None, os_only=False, tools_path=DEFAULT_T
                 self._journal(path)
             elif path == "/export.txt":
                 self._export()
+            elif path.startswith("/telefon/fisier/"):
+                data = panel.phone.read_out(urllib.parse.unquote(path[len("/telefon/fisier/"):])) if panel.phone else None
+                if data is None:
+                    self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
+                else:
+                    # Always a download, never shown inline (a page from the OS cannot run in the panel's origin).
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(urllib.parse.unquote(path.rsplit("/", 1)[1])))
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(data)
             elif path.startswith("/captura/") and path.endswith(".png"):
                 png = panel.pictures.get(path[len("/captura/"):-4]) if panel.pictures else None
                 if png is None:
@@ -1898,6 +1933,7 @@ def main(argv=None):
             panel.sync = sinc.Sync(skey, a.sinc_dosar)
             panel.sync.on_change = panel.wake
             print("panou: sincronizarea e pornita (cheia sinc.cheie gasita)", flush=True)
+            panel.phone = telefon.Phone(a.sinc_dosar, journal=lambda t: panel.notices.announce("telefon", t))
         except (OSError, ValueError) as e:
             print(f"panou: sincronizarea ramane oprita ({a.sinc_cheie}: {e})", flush=True)
         os_srv = ThreadingHTTPServer((a.adresa_os, a.port_os), make_handler(panel, page, receiver, os_only=True))
