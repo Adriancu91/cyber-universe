@@ -57,6 +57,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Sunet: playerul](#player)
 - [Tabele (fisiere CSV)](#tabele)
 - [Taste si obiceiuri](#taste)
+- [Telefon <-> OS (poze si fisiere fara cablu)](#telefon)
 - [Tema si marimea textului](#aspect)
 - [Terminalul](#terminal)
 - [Testeaza calculatorul (test-pc)](#test-pc)
@@ -871,6 +872,19 @@ cu sau fara diacritice ("setări" = "setari"). Parola seifului: doar litere fara
 In terminal: help arata comenzile shell-ului; ajutor <subiect> arata pagina de aici.  
 
 ![Taste si obiceiuri](../boot/initrd/ajutor/capturi/taste.png)
+
+<a id="telefon"></a>
+## Telefon <-> OS (poze si fisiere fara cablu)
+
+Porneste: `files`  
+Cuvinte de cautare: telefon poza fisier trimite primeste mobil transfer sincronizare primite trimise
+
+De pe telefon: deschizi panoul (prin Tailscale), fila "Sincronizare, telefon si copii",  
+alegi o poza sau un fisier (cel mult 25 MB) si apesi "Trimite in OS". La urmatoarea  
+sincronizare (sinc acum) fisierul apare pe stick, in /usb/sincron/primite/.  
+Fisierele primite doar se pastreaza: nimic nu se ruleaza sau se deschide singur.  
+Spre telefon: pui fisierul in /usb/sincron/trimise/ (din Fisiere sau cu cp); dupa  
+sincronizare il vezi in panou, la "De la OS", si il descarci pe telefon.  
 
 <a id="aspect"></a>
 ## Tema si marimea textului
