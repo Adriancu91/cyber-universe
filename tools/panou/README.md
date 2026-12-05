@@ -13,6 +13,18 @@ Planul: `docs/plans/P6-TUF-01.md`. Comenzile C-179 („panou”) și C-181 (vari
 - Adresele IP și MAC din textele OS-ului sunt ascunse (`…`) înainte de afișare.
 - Doar citire: nu scrie nimic nicăieri, nu trimite comenzi.
 
+## v1 (P6-TUF-02): file, stare live, telecomanda, catalogul
+- File: **Acum · Placa · Kronos · OS · Aplicații și unelte · Jurnale** (fila aleasă rămâne în adresă, ex. `#placa`).
+  Paleta sci-fi din SARCINA-02 și o singură coloană pe telefon.
+- **Banda de stare** (LIBER / TEST OS / ANTRENARE KRONOS / OS PORNIT) e **dedusă** din rândurile centrului de la sfârșitul
+  `placa/COADA.md` și din rapoartele `ciclu-auto-*` de azi (`rezultate/os-automat/<azi>/`; câte unul la sfârșitul fiecărui
+  rând, 3 rânduri pe test). Arată mereu rândul din care a dedus.
+- Recordul (cel mai nou „record N (P %)” al centrului) e mereu sus. Kronos: `stare/kronos.md`; chatul e închis până la
+  aprobarea planului.
+- **Telecomanda** (fila OS) și **catalogul** (fila Aplicații) vin din `catalog.json`. În v1 niciun buton nu trimite nimic.
+  `test_panou.py` verifică două lucruri: că orice comandă din `help` e în catalog și că orice comandă 🟢 e pe lista albă din
+  `auto.rs`.
+
 ## Pasul 3: starea trimisă direct de OS
 - În OS: `panou 5` (vezi `docs/LIVE.md`, „Panoul live”) trimite starea la 5 s, semnată cu `panou.cheie`.
 - Pe TUF: `python3 tools/panou/panou.py --adresa-os <adresa TUF de acasă> --cheie ~/.config/cyber-panou/panou.cheie`
