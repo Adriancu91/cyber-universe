@@ -144,9 +144,29 @@ proba de punere la loc. Formatul ustar e cel din POSIX. Codul e al nostru.
 - O eroare nouă se scrie o singură dată în jurnal, nu la fiecare 10 minute.
 - Testat în scenariul `copii` (`time_of`, `due`, `ore = ...`). Captura `servicii.png` are rândul nou.
 
-## Treptele următoare
-3. Copia pe TUF, prin canalul rapid (`POST /os/copii/*`, `~/CyberCopii/`, verificată și acolo), fără seif.
-4. Vederea din panou și proba săptămânală de punere la loc (le fac odată cu treapta 3, pe ramura care are și panoul).
+## Treapta 3 — GATA (`wip/tuf-copii-tuf` = `wip/tuf-aplicatii` + `wip/tuf-copii`): copia pe TUF
+- **Trimiterea:**
+  - după copia de pe stick, OS-ul o trimite și panoului, cu `tuf = "nu"` în `copii.toml` rămâne doar pe stick;
+  - adresa e cea a panoului, din `hub/panou.conf`;
+  - pentru TUF se scrie o arhivă separată, fără `seif.cus`;
+  - transportul: `POST /os/copii/bucata` (bucăți de 1 MiB, cu poziția și totalul), apoi `POST /os/copii/gata` (nume, mărime, SHA-256);
+  - totul e semnat cu HMAC(copii.cheie, „cyber-copii-1 transport”).
+- **Pe TUF (`tools/panou/copii.py`):**
+  - bucățile vin doar în ordine;
+  - la „gata” se verifică suma întregii copii, apoi copia se deschide și se verifică pe dinăuntru (CUPRINS, sume, GATA);
+  - se refuză seiful, cheile, `firmware/` și căile cu `..`;
+  - abia apoi copia primește numele în `~/CyberCopii/`;
+  - răspunsul e suma SHA-256, pe care OS-ul o compară cu a lui;
+  - păstrarea e aceeași regulă ca pe stick, cu `.cos/` pe TUF.
+- **Proba săptămânală:** pe TUF, cea mai nouă copie se deschide și se verifică din nou. Dacă pică, apare o notificare în panou (P6-TUF-38).
+- **În panou:** fila „Sincronizare și copii” are cardul „Copii de rezervă pe TUF”, cu lista și proba.
+- **Când TUF nu primește copia** (panoul oprit, cheie străină), copia de pe stick rămâne. Rândul spune „pe TUF: NU (motiv)”, iar jurnalul are un avertisment.
+- **Cheia:** `os-qemu.sh pregateste` face `copii.cheie` pentru OS-ul din QEMU și pentru panou.
+- **Teste:**
+  - `test_copii.py` 9/9: forma, refuzurile, rotația (aceeași ca în nucleu), primirea pe HTTP, proba;
+  - scenariul QEMU `copii-tuf` a TRECUT: 3 copii trimise și verificate, cea cu seif refuzată, `tuf = "nu"`, cheie străină refuzată;
+  - `after-copii-tuf.sh`: pe TUF sunt 2 copii (testul păstrează 2), fără seif, iar cea veche e în coș;
+  - regresiile `copii`, `aplicatii`, `panou`, `sinc` și `servicii` au TRECUT; `test_panou` și `test_sinc` OK.
 
 ## Treapta 4 (partea din OS) — GATA
 - **Aplicația `copii`** (`user/src/bin/copii.rs`):
@@ -159,4 +179,4 @@ proba de punere la loc. Formatul ustar e cel din POSIX. Codul e al nostru.
 
 ## Stare
 - **5 dec:** planul.
-- **5 dec, după răspunsuri:** treapta 1 e gata (mai sus). Urmează treptele 2–4.
+- **5 dec, după răspunsuri:** treptele 1–4 sunt gata. Ramurile sunt `wip/tuf-copii` (OS) și `wip/tuf-copii-tuf` (OS + panou).

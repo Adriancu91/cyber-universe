@@ -197,7 +197,7 @@ fn exchange(ip: crate::net::Ipv4, port: u16, path: &str, body: &str, signature: 
 
 /// The same with any body: its type and extra header lines (each ending in `\r\n`).
 #[allow(clippy::too_many_arguments)]
-fn exchange_raw(
+pub(crate) fn exchange_raw(
     ip: crate::net::Ipv4,
     port: u16,
     path: &str,

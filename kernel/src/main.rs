@@ -348,8 +348,10 @@ fn run_tests() -> ! {
     test_services();
     #[cfg(feature = "test-aplicatii")]
     shell::panou::self_test_apps(); // P6-TUF-43
-    #[cfg(feature = "test-copii")]
+    #[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]
     test_copies(); // P6-TUF-41
+    #[cfg(feature = "test-copii-tuf")]
+    test_copies_tuf(); // P6-TUF-41 step 3
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3704,7 +3706,50 @@ fn test_help() {
 /// P6-TUF-41 (coada #39): backups on the FAT32 test disk (`/disk` plays the stick): the black list, the rotation
 /// rule, a copy made and checked, one damaged byte / a cut copy / a copy without GATA.txt / a path with `..` refused,
 /// one file and then all put back (the old ones in the trash), 8 copies -> 7, a full disk refuses to start.
-#[cfg(feature = "test-copii")]
+/// P6-TUF-41 step 3: each copy goes to the panel on TUF too (`panou.py --test-copii`, 10.0.2.2:18463), never with the
+/// vault in it; the panel checks it and answers its sum. `tuf = "nu"` keeps it on the stick; a key the panel does not
+/// know is refused there while the stick's copy is still made.
+#[cfg(feature = "test-copii-tuf")]
+fn test_copies_tuf() {
+    use shell::copii;
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test copii-tuf: fisier");
+        assert!(fs::write(path, 0, data) == Ok(data.len()), "test copii-tuf: scriere {}", path);
+    };
+    for d in ["/disk/documente", "/disk/config", "/disk/hub"] {
+        let _ = fs::create(d, fs::Kind::Dir);
+    }
+    put("/disk/documente/a.txt", b"pe TUF");
+    let big: alloc::vec::Vec<u8> = (0..1536 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 11) as u8).collect();
+    put("/disk/documente/mare.bin", &big); // more than one piece of 1 MiB
+    put("/disk/seif.cus", b"CYBSEIF1 seiful nu pleaca de pe stick");
+    put("/disk/hub/copii.cheie", b"cheie-de-test-copii-cyber-universe-0123456789");
+    put("/disk/hub/panou.conf", b"# test\nadresa = 10.0.2.2:18463\n");
+    put("/disk/config/copii.toml", b"pastreaza = 7\n");
+    assert!(net::wait_ready(5000), "test copii-tuf: DHCP nu a dat nicio adresa");
+    for i in 0..3 {
+        let line = copii::make().expect("test copii-tuf: copia");
+        serial_println!("{}", line);
+        assert!(line.contains("pe TUF: trimisa si verificata"), "test copii-tuf: copia {}: {}", i, line);
+    }
+    // The stick's copies keep the vault; TUF's do not (the panel refuses one that has it).
+    let first = copii::names().into_iter().next().unwrap();
+    let r = copii::command(&["trimite", &first]);
+    assert!(r.contains("panoul a refuzat") && r.contains("seif.cus"), "test copii-tuf: copia cu seif trimisa: {}", r);
+    serial_println!("test: copii-tuf: 3 copii trimise si verificate pe TUF, fara seif; cea cu seif refuzata OK");
+    put("/disk/config/copii.toml", b"pastreaza = 7\ntuf = \"nu\"\n");
+    let line = copii::make().expect("test copii-tuf: copia doar pe stick");
+    assert!(!line.contains("pe TUF"), "test copii-tuf: tuf = nu: {}", line);
+    put("/disk/config/copii.toml", b"pastreaza = 7\n");
+    put("/disk/hub/copii.cheie", b"alta-cheie-alta-cheie-alta-cheie-alta-00");
+    let line = copii::make().expect("test copii-tuf: copia cu alta cheie (pe stick merge)");
+    assert!(line.contains("pe TUF: NU (panoul a raspuns 403"), "test copii-tuf: cheie straina: {}", line);
+    serial_println!("test: copii-tuf: tuf = nu ramane pe stick; o cheie pe care TUF nu o stie e refuzata acolo, copia de pe stick ramane OK");
+    serial_println!("test: copii-tuf OK");
+}
+
+#[cfg(all(feature = "test-copii", not(feature = "test-copii-tuf")))]
 fn test_copies() {
     use alloc::{format, string::String, vec::Vec};
     use shell::copii;

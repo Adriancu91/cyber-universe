@@ -63,11 +63,13 @@ pub struct Conf {
     pub weeks: usize,
     /// Hours between two scheduled copies.
     pub hours: u64,
+    /// Whether each copy goes to TUF too (step 3; needs `hub/panou.conf`).
+    pub tuf: bool,
 }
 
 impl Default for Conf {
     fn default() -> Self {
-        Conf { dirs: vec![String::from("documente"), String::from("config"), String::from("sincron")], vault: true, keep: 7, weeks: 4, hours: 24 }
+        Conf { dirs: vec![String::from("documente"), String::from("config"), String::from("sincron")], vault: true, keep: 7, weeks: 4, hours: 24, tuf: true }
     }
 }
 
@@ -88,6 +90,7 @@ pub fn parse_conf(text: &str) -> Conf {
             "seif" => c.vault = v != "nu",
             "pastreaza" => c.keep = v.parse().unwrap_or(c.keep).clamp(1, 100),
             "saptamani" => c.weeks = v.parse().unwrap_or(c.weeks).min(52),
+            "tuf" => c.tuf = v != "nu",
             "ore" => c.hours = v.parse().unwrap_or(c.hours).clamp(1, 24 * 30),
             _ => {}
         }
@@ -508,15 +511,53 @@ pub fn make() -> Result<String, String> {
         }
     }
     let tmp = format!("{}/{}.nou", dir, name);
+    let size = write_archive(&tmp, &toc, &sums, &master, secs)?;
+    fs::rename(&tmp, &format!("{}/{}", dir, name)).map_err(|e| format!("{}: {}", name, e.message()))?;
+    let _ = fs::flush(&dir);
+    let gone = rotate(&c);
+    let mut line = format!("copii: {} ({} fisiere, {} KiB criptat), verificata", name, sums.len(), size.div_ceil(1024));
+    if !gone.is_empty() {
+        line.push_str(&format!("; mutate in cos: {}", gone.join(", ")));
+    }
+    if !skipped.is_empty() {
+        line.push_str(&format!("; sarite (lista neagra): {}", skipped.len()));
+    }
+    // Step 3: the copy on TUF too, never with the vault in it (centre, 5 Dec 15:13). A failure there does not undo the
+    // stick's copy: it is said in the line and in the log, and the next copy tries again.
+    if c.tuf && fs::kind(&format!("{}/hub/panou.conf", root())).is_ok() {
+        let tuf_sums: Vec<_> = sums.iter().filter(|x| x.0 != "seif.cus").cloned().collect();
+        let sent = if tuf_sums.len() == sums.len() {
+            send_to_tuf(&format!("{}/{}", dir, name), &name, &master)
+        } else {
+            let tmp = format!("{}/.tuf-{}", dir, name);
+            let r = write_archive(&tmp, &contents(&name, &tuf_sums), &tuf_sums, &master, secs).and_then(|_| send_to_tuf(&tmp, &name, &master));
+            let _ = fs::remove(&tmp);
+            r
+        };
+        match sent {
+            Ok(t) => line.push_str(&format!("; {}", t)),
+            Err(e) => {
+                crate::warn!("copii: copia nu a ajuns pe TUF: {}", e);
+                line.push_str(&format!("; pe TUF: NU ({})", e));
+            }
+        }
+    }
+    crate::info!("{}", line);
+    Ok(line)
+}
+
+/// Writes the archive (table of contents, the files read again and compared with their sums, GATA.txt) to `tmp`,
+/// encrypted, and reads it back. The file's size, or why not (then `tmp` is gone).
+fn write_archive(tmp: &str, toc: &str, sums: &[(String, u64, [u8; 32])], master: &[u8], secs: u64) -> Result<u64, String> {
     let written = (|| -> Result<u64, String> {
-        let mut s = Sealer::new(&tmp, &master)?;
+        let mut s = Sealer::new(tmp, master)?;
         let entry = |s: &mut Sealer, n: &str, data: &[u8]| -> Result<(), String> {
             s.push(&tar::header(n, data.len() as u64, secs)?)?;
             s.push(data)?;
             s.push(&[0u8; 512][..tar::padding(data.len() as u64)])
         };
         entry(&mut s, "CUPRINS.txt", toc.as_bytes())?;
-        for (rel, size, sum) in &sums {
+        for (rel, size, sum) in sums {
             s.push(&tar::header(rel, *size, secs)?)?;
             let again = hash_file(&format!("{}/{}", root(), rel), *size, |piece| s.push(piece))?;
             if &again != sum {
@@ -532,27 +573,72 @@ pub fn make() -> Result<String, String> {
     let size = match written {
         Ok(n) => n,
         Err(e) => {
-            let _ = fs::remove(&tmp);
+            let _ = fs::remove(tmp);
             return Err(e);
         }
     };
-    // Read back from the stick before it gets its name.
-    if let Err(e) = check(&tmp, &master) {
-        let _ = fs::remove(&tmp);
+    // Read back from the disk before it is used.
+    if let Err(e) = check(tmp, master) {
+        let _ = fs::remove(tmp);
         return Err(format!("verificarea dupa scriere a picat: {}", e));
     }
-    fs::rename(&tmp, &format!("{}/{}", dir, name)).map_err(|e| format!("{}: {}", name, e.message()))?;
-    let _ = fs::flush(&dir);
-    let gone = rotate(&c);
-    let mut line = format!("copii: {} ({} fisiere, {} KiB criptat), verificata", name, sums.len(), size.div_ceil(1024));
-    if !gone.is_empty() {
-        line.push_str(&format!("; mutate in cos: {}", gone.join(", ")));
+    Ok(size)
+}
+
+/// The size of one piece sent to TUF.
+const UPLOAD: usize = 1024 * 1024;
+
+fn mac(key: &[u8], parts: &[&[u8]]) -> String {
+    let mut text = Vec::new();
+    for p in parts {
+        text.extend_from_slice(p);
     }
-    if !skipped.is_empty() {
-        line.push_str(&format!("; sarite (lista neagra): {}", skipped.len()));
+    let mut out = [0u8; 32];
+    cyber_crypto::hmac::hmac::<Sha256>(key, &text, &mut out);
+    hex(&out)
+}
+
+/// P6-TUF-41 step 3: sends the copy at `path` to the panel on TUF (`POST /os/copii/bucata` in pieces of 1 MiB, then
+/// `POST /os/copii/gata`), signed with the transport key HMAC(copii.cheie, "cyber-copii-1 transport"). The panel opens
+/// and checks it and answers with its SHA-256, compared here. The address is the panel's (`hub/panou.conf`).
+pub fn send_to_tuf(path: &str, name: &str, master: &[u8]) -> Result<String, String> {
+    let conf = fs::read_all(&format!("{}/hub/panou.conf", root())).map_err(|_| String::from("lipseste hub/panou.conf"))?;
+    let (ip, port) = super::panou::parse_conf(&String::from_utf8_lossy(&conf))?;
+    let mut tk = [0u8; 32];
+    cyber_crypto::hmac::hmac::<Sha256>(master, b"cyber-copii-1 transport", &mut tk);
+    let total = fs::size(path).map_err(|e| format!("{}: {}", path, e.message()))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; UPLOAD];
+    let mut pos = 0u64;
+    while pos < total {
+        let want = ((total - pos) as usize).min(UPLOAD);
+        let n = fs::read(path, pos, &mut buf[..want]).map_err(|e| format!("{}: {}", path, e.message()))?;
+        if n != want {
+            return Err(format!("{}: citire scurta", path));
+        }
+        h.update(&buf[..n]);
+        let sig = mac(&tk, &[format!("cyber-copii-1 bucata {} {} {}\n", name, pos, total).as_bytes(), &buf[..n]]);
+        let extra = format!("X-Cyber-Copie: {}\r\nX-Cyber-Pozitie: {}\r\nX-Cyber-Total: {}\r\n", name, pos, total);
+        let (code, _) = super::panou::exchange_raw(ip, port, "/os/copii/bucata", "application/octet-stream", &extra, &buf[..n], &sig, 0)?;
+        if code != 200 {
+            return Err(format!("panoul a raspuns {} la bucata de la {}", code, pos));
+        }
+        pos += n as u64;
     }
-    crate::info!("{}", line);
-    Ok(line)
+    let mut sum = [0u8; 32];
+    h.finish_into(&mut sum);
+    let sum = hex(&sum);
+    let body = format!("{{\"nume\":\"{}\",\"total\":{},\"sha256\":\"{}\"}}", name, total, sum);
+    let sig = mac(&tk, &[b"cyber-copii-1 gata\n", body.as_bytes()]);
+    let (code, answer) = super::panou::exchange_raw(ip, port, "/os/copii/gata", "application/json", "", body.as_bytes(), &sig, 512)?;
+    let answer = String::from_utf8_lossy(&answer).trim().to_string();
+    if code != 200 {
+        return Err(format!("panoul a refuzat copia ({}: {})", code, answer));
+    }
+    if !answer.starts_with(&sum) {
+        return Err(String::from("panoul a primit altceva decat am trimis (suma difera)"));
+    }
+    Ok(format!("pe TUF: trimisa si verificata ({} KiB)", total.div_ceil(1024)))
 }
 
 /// The old copies the rotation sends to the trash (their names).
@@ -795,6 +881,14 @@ pub fn command(args: &[&str]) -> String {
         ["pune-la-loc", a] => restore(a, None).map(|l| format!("{}\n", l)).unwrap_or_else(fail),
         ["pune-la-loc", a, f] => restore(a, Some(f)).map(|l| format!("{}\n", l)).unwrap_or_else(fail),
         ["cheie"] => make_key(),
-        _ => String::from("folosire: copii [lista] | acum | verifica <copie> | pune-la-loc <copie> [fisier] | cheie\n"),
+        ["trimite", a] => {
+            // step 3: one copy of the stick sent to TUF by hand (only one without the vault in it)
+            let path = format!("{}/{}", copies_dir(), a);
+            match key().and_then(|k| check(&path, &k).map(|_| k)).and_then(|k| send_to_tuf(&path, a, &k)) {
+                Ok(l) => format!("copii: {}: {}\n", a, l),
+                Err(e) => fail(e),
+            }
+        }
+        _ => String::from("folosire: copii [lista] | acum | verifica <copie> | pune-la-loc <copie> [fisier] | trimite <copie> | cheie\n"),
     }
 }

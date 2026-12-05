@@ -96,6 +96,17 @@ aplicația, face captura ecranului cu `/bin/captura`, o închide și trimite PNG
 Panoul păstrează ultima captură a fiecărei aplicații în `~/.local/share/cyber-panou/capturi/`, iar pagina o ia de la
 `/captura/<nume>.png`. Plan: `docs/plans/P6-TUF-43.md`.
 
+## Copii de rezervă pe TUF (P6-TUF-41 treapta 3)
+- **Cum ajung:** fiecare copie făcută de OS (`copii acum` sau cea programată) vine și aici, fără seif:
+  - bucăți de 1 MiB la `POST /os/copii/bucata`, apoi `POST /os/copii/gata`;
+  - totul e semnat cu o cheie derivată din `copii.cheie`, care e alta decât cheile panoului și ale sincronizării.
+- **Ce verifică panoul:** deschide copia, verifică fiecare fișier cu sumele din `CUPRINS.txt` și refuză seiful și lista neagră. Abia apoi o păstrează în `~/CyberCopii/`, ca pe stick: 7, plus una pe săptămână timp de 4 săptămâni; restul merge în `~/CyberCopii/.cos/`.
+- **Proba săptămânală:** o dată pe săptămână, cea mai nouă copie se verifică din nou. Dacă pică, apare o notificare.
+- **Unde se vede:** fila „Sincronizare și copii”.
+- **Cheia:** `~/.config/cyber-panou/copii.cheie`, făcută de `os-qemu.sh pregateste`.
+- **Deschiderea pe orice calculator:** `tools/copii-deschide.py <copie> <cheie>`.
+- **Teste:** `test_copii.py` și scenariul QEMU `copii-tuf`.
+
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
   însuși; `--fara-local` o oprește); refuză `0.0.0.0`. Rețeaua de acasă
