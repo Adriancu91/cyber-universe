@@ -11,7 +11,7 @@
 | **W0** `wifi identifica` | găsește placa, citește configurația PCI și 5 registre de identitate (dacă placa e trează) | **nu** | gata în QEMU (P6-88), netestat pe laptop |
 | W1 pornirea plăcii | reset, încărcarea firmware-ului de pe stick, mesajul „ALIVE” | da, după „DA” | după poza W0 |
 | W2 scanare pasivă | lista rețelelor din jur (în hub doar numărul lor și canalele, **niciun nume de rețea**) | da, după „DA” | — |
-| W3 conectare | întâi o rețea deschisă de test, apoi WPA2 (parola doar într-un fișier pe stick) | da, după „DA” | — |
+| W3 conectare | întâi o rețea deschisă de test, apoi WPA2, apoi WPA3 (SAE); parola doar în seif (P6-TUF-28) | da, după „DA” | — |
 | W4 internet | DHCP, `trimite`, `hub asculta` prin Wi-Fi | da | — |
 
 ## Ce face Adrian la fiecare test pe laptop
@@ -27,3 +27,5 @@ video, pornirea lui va fi un pas separat, cu „DA”.
 - Driverul Windows nu se analizează.
 - Permis: iwlwifi (GPL-2.0 OR BSD-3) citit **ca specificație** (offset-uri, câmpuri, structuri) — codul îl scriem noi; standardele
   IEEE 802.11, RFC-urile WPA2; comportamentul observat pe placa lui Adrian.
+
+Planul detaliat al pașilor W1–W4 (firmware, WPA2/WPA3, teste fără placă): `docs/plans/P6-TUF-36.md`.
