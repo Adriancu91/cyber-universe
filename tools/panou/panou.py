@@ -202,6 +202,11 @@ class Hub:
         """-> ("nou", text) | ("neschimbat", None) | ("lipsa", None) | ("dir", [names]); errors raise."""
         if self.folder:
             return self._local(path, ref)
+        if not self.token:
+            # At boot without a login the keyring that keeps gh's token is locked: try again at every poll.
+            self.token = gh_token()
+            if not self.token:
+                raise RuntimeError("fara token GitHub (`gh auth token`; dupa pornire, pana la logare)")
         url = f"{API}/repos/{HUB}/contents/{path}?ref={ref}"
         req = urllib.request.Request(url, headers={
             "Accept": "application/vnd.github.raw", "User-Agent": "cyber-panou",
@@ -458,11 +463,7 @@ def main(argv=None):
         srv.serve_forever()
         return 0
 
-    token = None
-    if not a.dosar:
-        token = gh_token()
-        if not token:
-            sys.exit("panou: nu am token GitHub (`gh auth login` pe TUF)")
+    token = None if a.dosar else gh_token()  # None: asked again at every poll (Hub.get)
     panel = Panel(Hub(a.dosar, token))
     panel.poll()
     if a.o_data:

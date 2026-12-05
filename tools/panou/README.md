@@ -38,8 +38,13 @@ Pe TUF însuși: **`http://127.0.0.1:8765/`** (nu `tuf:8765`: pe laptop numele `
 nimic, iar un Firefox cu VPN / DNS propriu nu întreabă Tailscale).
 Pe telefon (aplicația Tailscale pornită, același cont): `http://<adresa Tailscale a TUF>:8765/` (adresa o primește Adrian
 în chat, nu stă în repo), sau `http://tuf:8765/` dacă MagicDNS e pornit în Tailscale.
-Pornire singură la fiecare pornire a laptopului: `cyber-panou.service` (serviciu de utilizator) — **se instalează doar
-după „da”-ul lui Adrian** (pașii sunt în capul fișierului).
+Pornire singură la fiecare pornire a laptopului (Adrian: „da”, 5 dec): `cyber-panou.service`, serviciu de utilizator
+(pașii de instalare în capul fișierului), cu `loginctl enable-linger`, deci pornește la boot, înainte de logare. Rulează
+dintr-o copie (`~/.local/share/cyber-panou`), nu din copia de lucru. Până la logare token-ul `gh` e încuiat: panoul
+pornește oricum, iar hub-ul se citește de la prima citire de după logare.
+- oprit: `systemctl --user stop cyber-panou` · pornit: `systemctl --user start cyber-panou`
+- fără pornire la boot: `systemctl --user disable cyber-panou` · starea și jurnalul: `systemctl --user status cyber-panou`,
+  `journalctl --user -u cyber-panou`
 
 ## Test
 `python3 tools/panou/test_panou.py` — fără rețea, pe datele inventate din `test-date/` (adrese din intervalele de

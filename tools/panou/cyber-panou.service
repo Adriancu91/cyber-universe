@@ -1,13 +1,14 @@
-# The live panel as a user service on TUF (P6-TUF-01). Installed ONLY after Adrian's yes (see README.md):
+# The live panel as a user service on TUF (P6-TUF-01; Adrian's yes on 5 Dec 2026). Installed once:
+#   mkdir -p ~/.local/share/cyber-panou && cp -r tools/panou/* ~/.local/share/cyber-panou/
 #   cp tools/panou/cyber-panou.service ~/.config/systemd/user/ && systemctl --user daemon-reload
-#   systemctl --user enable --now cyber-panou
+#   systemctl --user enable --now cyber-panou && loginctl enable-linger   # linger: starts at boot, before any login
 [Unit]
 Description=Cyber Universe OS - panoul live (doar citire)
 After=network-online.target tailscaled.service
 
 [Service]
-# %h = the user's home; the copy of the repo the laboratory keeps on TUF.
-WorkingDirectory=%h/proiecte/cyber-universe/tools/panou
+# %h = the user's home; a copy of tools/panou (not the working copy, whose branch changes).
+WorkingDirectory=%h/.local/share/cyber-panou
 ExecStart=/usr/bin/python3 panou.py
 Restart=on-failure
 RestartSec=30
