@@ -136,8 +136,10 @@ pub fn is_cycle(command: &str) -> bool {
     command.split_whitespace().next() == Some("ciclu-test")
 }
 
+/// `os-<N>`, or (P6-351 step 2, C-179) `cand-<N><letter>`: a TUF candidate prerelease (P6-348), the same files and
+/// SHA256SUMS as a Release.
 fn release_name(tag: &str) -> bool {
-    tag.strip_prefix("os-").is_some_and(|n| !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit()))
+    super::coada::release_ok(tag)
 }
 
 /// `--i9 <x>` checked against the chain's own list (`gpu_golden::i9_option`).
@@ -4276,7 +4278,8 @@ pub fn self_test() {
     assert!(target("ciclu-test os-281") == Ok((String::from("os-281"), String::from("c135"))), "ciclu: implicit I9 c135 (P6-96)");
     assert!(target("ciclu-test os-307 --i9 c133") == Ok((String::from("os-307"), String::from("c133"))));
     assert!(target("ciclu-test os-307 --i9 os302") == Ok((String::from("os-307"), String::from("os302"))));
-    for bad in ["ciclu-test", "ciclu-test 281", "ciclu-test os-", "ciclu-test os-28a", "ciclu-test os-1 DA", "ciclu-test os-1234567", "ciclu-test os-1 --i9", "ciclu-test os-1 --i9 c999", "ciclu-test os-1 --i9 c135 DA"] {
+    assert!(target("ciclu-test cand-597a") == Ok((String::from("cand-597a"), String::from("c135"))), "ciclu: candidatul TUF (P6-351)");
+    for bad in ["ciclu-test", "ciclu-test 281", "ciclu-test os-", "ciclu-test cand-597", "ciclu-test cand-597A", "ciclu-test os-28a", "ciclu-test os-1 DA", "ciclu-test os-1234567", "ciclu-test os-1 --i9", "ciclu-test os-1 --i9 c999", "ciclu-test os-1 --i9 c135 DA"] {
         assert!(target(bad).is_err(), "ciclu: `{}` trebuia refuzat", bad);
     }
     assert!(board_command("test-placa") == Some(Ok(String::from("c135"))));
