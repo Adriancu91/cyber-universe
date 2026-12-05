@@ -3,6 +3,8 @@
 //! Escape closes the desktop (the screen goes back to the text console).
 //! P6-TUF-12: the "Cauta" button next to Start, or a letter typed on the desktop, opens the launcher with search
 //! (`/bin/lansator`, the letter already typed).
+//! P6-TUF-34: `desktop pornire` (the kernel's start) opens the first-start steps when there are no settings yet; the
+//! name given there is shown under the logo.
 //! P6-TUF-28: when a closed vault exists, the desktop starts its password window (`seif fereastra`) once.
 #![no_std]
 #![no_main]
@@ -120,6 +122,16 @@ impl Desktop {
         let w = c.text(0, 0, "Cyber Universe", LOGO, 3);
         let (x, y) = ((self.win.width.saturating_sub(w)) / 2, self.win.height / 3);
         self.win.draw(&c, x, y);
+        // P6-TUF-34: the name given at the first start, under the logo.
+        let mut buf = [0u8; 2048];
+        let name = cyber_user::settings::value(cyber_user::settings::read(&mut buf), "nume").unwrap_or("").trim();
+        if !name.is_empty() && name.len() <= 32 {
+            c.fill(0, 0, 320, 40, BACKGROUND);
+            let mut line = cyber_user::text::Line::new();
+            line.push("Salut, ").push(name).push("!");
+            let w = c.text(0, 0, line.as_str(), TEXT, 2);
+            self.win.draw(&c, (self.win.width.saturating_sub(w)) / 2, y + 48);
+        }
     }
 
     fn draw_bar(&mut self) {
@@ -331,6 +343,12 @@ fn main() -> i64 {
     match d.clock {
         Some((h, m)) => println!("desktop: ceas {:02}:{:02}", h, m),
         None => println!("desktop: fara ceas"),
+    }
+    // P6-TUF-34: at a real start (`desktop pornire`, from the kernel) with no settings yet: the first-start steps.
+    let mut set_buf = [0u8; 2048];
+    if cyber_user::args().nth(1) == Some("pornire") && cyber_user::settings::read(&mut set_buf).is_empty() {
+        let r = spawn("/bin/prima-pornire");
+        println!("desktop: fara setari: prima pornire{}", if r < 0 { " (nu porneste)" } else { "" });
     }
     // P6-TUF-28 step 3: a closed vault asks for its password once, at the start of the desktop.
     if cyber_user::seif::status() == 1 {

@@ -187,7 +187,7 @@ extern "C" fn kernel_main() -> ! {
         pornire::system_ready();
         net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
         shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
-        run_desktop(); // the desktop first; when it closes (Escape), the text shell
+        run_desktop(&["desktop", "pornire"]); // the desktop first; when it closes (Escape), the text shell
         loop {
             shell::run();
         }
@@ -195,12 +195,12 @@ extern "C" fn kernel_main() -> ! {
 }
 
 /// Starts the desktop if there is a screen and a `/bin/desktop`, and waits until it closes. Returns
-/// whether it ran.
-fn run_desktop() -> bool {
+/// whether it ran. P6-TUF-34: a real start passes `pornire` (the first-start steps when there are no settings yet).
+fn run_desktop(args: &[&str]) -> bool {
     if ui::screen_size().is_none() {
         return false;
     }
-    match proc::spawn_path("/bin/desktop", &["desktop"]) {
+    match proc::spawn_path("/bin/desktop", args) {
         Ok(id) => {
             proc::wait(id);
             true
@@ -332,6 +332,8 @@ fn run_tests() -> ! {
     test_vault();
     #[cfg(feature = "test-ajutor")]
     test_help();
+    #[cfg(feature = "test-prima-pornire")]
+    test_first_start();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -2885,7 +2887,7 @@ fn test_terminal() {
         }
         drivers::keyboard::push_key(drivers::keyboard::Key::Escape);
     });
-    assert!(run_desktop(), "desktopul nu a pornit");
+    assert!(run_desktop(&["desktop"]), "desktopul nu a pornit");
     info!("test: desktop la pornire OK");
 }
 
@@ -3542,6 +3544,71 @@ fn test_vault() {
     proc::wait(desktop);
     serial_println!("test: seif la pornirea desktopului OK");
     serial_println!("test: seif OK");
+}
+
+/// P6-TUF-34 (coada #32), scenario `prima-pornire`: a start with no settings. `desktop pornire` opens the first-start
+/// steps; Esc (later) saves nothing; the second time: Romanian keyboard, time zone +3, a name, Termina; the settings
+/// have the three lines and the desktop greets. With settings saved, `desktop pornire` does not show the steps again.
+#[cfg(feature = "test-prima-pornire")]
+fn test_first_start() {
+    use drivers::keyboard::{Key, push_key};
+    for p in ["/usb/config/settings.toml", "/disk/config/settings.toml"] {
+        let _ = fs::remove(p);
+    }
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test prima pornire: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(120);
+    };
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/config/settings.toml").unwrap_or_default()).into_owned();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    wait_for("pasii primei porniri nu apar", &|| top_name().as_deref() == Some("prima-pornire"));
+    sched::sleep_ms(300);
+    let steps = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    key(Key::Escape);
+    assert!(proc::wait(steps) == 1 && fs::kind("/disk/config/settings.toml").is_err(), "test prima pornire: Esc a salvat ceva");
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    wait_for("pasii nu apar a doua oara", &|| top_name().as_deref() == Some("prima-pornire"));
+    sched::sleep_ms(300);
+    let steps = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    key(Key::Char('2'));
+    key(Key::Char('1')); // Romanian after all
+    key(Key::Enter);
+    key(Key::Right); // +2 -> +3
+    key(Key::Enter);
+    for ch in "Proba Test".chars() {
+        key(Key::Char(ch));
+    }
+    key(Key::Enter);
+    key(Key::Enter); // the network page
+    sched::sleep_ms(300);
+    serial_println!("PRIMA-PORNIRE: captura");
+    sched::sleep_ms(1500);
+    key(Key::Enter); // Termina
+    assert!(proc::wait(steps) == 0, "test prima pornire: Termina nu iese cu 0");
+    let t = read();
+    assert!(t.contains("tastatura = \"ro\"") && t.contains("fus_orar = \"+3\"") && t.contains("nume = \"Proba Test\""), "test prima pornire: setarile: {:?}", t);
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    // With settings: no steps; the desktop greets by name.
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop", "pornire"]).expect("test: desktop");
+    sched::sleep_ms(2500);
+    assert!(top_name().as_deref() != Some("prima-pornire"), "test prima pornire: pasii au aparut desi exista setari");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: prima pornire OK");
 }
 
 /// P6-TUF-33 (coada #31), scenario `ajutor`: the help pages. Every page has a title, search words and a program that
