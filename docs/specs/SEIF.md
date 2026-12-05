@@ -29,6 +29,6 @@ Un singur fișier criptat pe stick (`/usb/seif.cus`) sau pe disc (`/disk/seif.cu
   - a cerut secretul (`SYS_SECRET`, P6-23);
   - apoi deschide calea lui.
   Sunt aceleași reguli ca pentru fișierele text de dinainte.
-- **`SYS_SEIF`** (51): stare, deschide, închide, creează, pune, listă (doar nume), schimbă parola, scoate.
+- **`SYS_SEIF`** (51): stare, deschide, închide, creează, pune, listă (doar nume), schimbă parola, scoate, închide-după (8: minute fără folosire, 0 = niciodată; setarea `seif_inchide_dupa`, pusă de `seif` la fiecare deschidere).
   E permis doar programelor fără limite, adică programelor sistemului. Nu dă niciodată valori.
 - **Pornirile fără om** (decizia lui Adrian, (a)): un token separat, cu drepturi minime (doar rapoartele în hub), rămâne în afara seifului.

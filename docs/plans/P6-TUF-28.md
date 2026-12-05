@@ -79,10 +79,18 @@ Un **seif**: un singur fișier criptat pe stick, deschis cu o parolă pe care o 
     - după închidere memoria e ștearsă;
     - parola greșită și un octet schimbat sunt refuzate;
     - după schimbarea parolei, parola veche nu mai merge și cea nouă merge.
-- **Pașii următori:**
-  - fereastra de parolă de pe desktop, la pornire (azi `seif deschide` citește parola cu ecou, în terminal);
-  - închiderea după N minute fără activitate;
-  - nucleul să citească și el secretele din seif (azi le citește doar din fișiere; tokenul pentru pornirile fără om rămâne oricum în afara seifului).
+- **Pasul 3 (5 dec):** fereastra de parolă și închiderea singură.
+  - `seif fereastra`: literele apar ca `*`; Tab sau butonul „Arată” le arată. Enter deschide, Esc („Mai târziu”) închide fereastra. O parolă greșită golește câmpul și cere din nou.
+  - Desktopul o pornește singur, o dată, când există un seif închis.
+  - `seif inchide-dupa <minute>` (0 = niciodată) se salvează în setări (`seif_inchide_dupa`) și se aplică la fiecare deschidere. Nucleul închide seiful nefolosit la prima întrebare după limită. Desktopul întreabă la 30 s, deci cheia se șterge din memorie la cel mult 30 s după limită.
+  - Testul QEMU `seif` verifică în plus:
+    - setarea și limita;
+    - închiderea singură;
+    - fereastra: parola greșită e refuzată și fereastra rămâne, parola bună deschide seiful (scrisă cu Tab, ca să se vadă);
+    - fereastra nu apare când seiful e deschis;
+    - desktopul pornește fereastra, iar Esc o închide fără să deschidă seiful;
+    - captura `tests/screens/seif.png`.
+- **Rămâne:** nucleul să citească și el secretele din seif. Azi le citește doar din fișiere; tokenul pentru pornirile fără om rămâne oricum în afara seifului.
 
 ## Surse
 - RFC 9106 (Argon2), RFC 7693 (BLAKE2), RFC 8439 (ChaCha20-Poly1305).

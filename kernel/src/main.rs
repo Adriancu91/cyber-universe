@@ -3481,6 +3481,64 @@ fn test_vault() {
     assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "parola veche") == 1, "test seif: parola veche merge inca");
     assert!(run(&["deschide", "--parola-din", "/disk/parola-noua.txt"], "parola noua") == 0, "test seif: parola noua nu merge");
     assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul s-a pierdut la schimbarea parolei");
+
+    // Step 3: closing by itself. `inchide-dupa 5` saves the setting and sets the kernel's limit; a short limit (test
+    // only) closes the unused vault at the next status question, as the desktop asks every 30 s.
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    assert!(run(&["inchide-dupa", "5"], "inchide-dupa 5") == 0 && seif::idle_ms() == 300_000, "test seif: inchide-dupa 5");
+    let set = fs::read_all("/disk/config/settings.toml").unwrap_or_default();
+    assert!(set.windows(23).any(|w| w == b"seif_inchide_dupa = \"5\""), "test seif: setarea nu e salvata");
+    assert!(run(&["inchide-dupa", "x"], "inchide-dupa x") == 2, "test seif: inchide-dupa x");
+    seif::set_idle_ms(300);
+    sched::sleep_ms(500);
+    assert!(seif::status() == 1 && seif::is_closed(), "test seif: nu s-a inchis singur");
+    seif::set_idle_ms(0);
+    serial_println!("test: seif inchis singur OK");
+
+    // Step 3: the password window. A wrong password: refused, the window stays; the right one (typed after Tab shows
+    // the letters): opened, the window ends with 0. Not needed when the vault is open.
+    use drivers::keyboard::{Key, push_key};
+    let typ = |text: &str| {
+        for ch in text.chars() {
+            push_key(Key::Char(ch));
+            sched::sleep_ms(15);
+        }
+    };
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test seif: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let win = proc::spawn_path("/bin/seif", &["seif", "fereastra"]).expect("test: seif fereastra");
+    wait_for("fereastra de parola nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(300);
+    typ("parola-gresita");
+    push_key(Key::Enter);
+    sched::sleep_ms(2500);
+    assert!(seif::is_closed() && ui::top_window().is_some_and(|(o, _)| o == win), "test seif: parola gresita a deschis sau a inchis fereastra");
+    typ("alta-parola");
+    serial_println!("SEIF: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Tab);
+    typ("-de-test");
+    push_key(Key::Enter);
+    assert!(proc::wait(win) == 0 && !seif::is_closed(), "test seif: fereastra nu a deschis seiful cu parola buna");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul dupa fereastra");
+    assert!(run(&["fereastra"], "fereastra cu seiful deschis") == 0, "test seif: fereastra cand seiful e deschis");
+    serial_println!("test: seif fereastra OK");
+    // The desktop starts the window by itself when a closed vault exists.
+    seif::close();
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("desktopul nu porneste fereastra seifului", &|| top_name().as_deref() == Some("seif"));
+    let shown = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    push_key(Key::Escape);
+    assert!(proc::wait(shown) == 1 && seif::is_closed(), "test seif: Esc (mai tarziu) nu iese cu 1");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: seif la pornirea desktopului OK");
     serial_println!("test: seif OK");
 }
 

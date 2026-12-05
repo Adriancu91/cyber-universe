@@ -7,6 +7,11 @@
 //!                                   is put in, read back through the vault, then overwritten with zeros and deleted
 //!   seif lista                      the names inside (never the values)
 //!   seif schimba-parola             a new password (new salt, the same secrets)
+//!   seif inchide-dupa <minute>     the vault closes by itself after that many minutes without use (0 = never);
+//!                                   saved in the settings (`seif_inchide_dupa`) and applied at every opening
+//!   seif fereastra                  the password window (started by the desktop at boot): only when a closed vault
+//!                                   exists; the typed letters show as `*` (Tab or the eye button shows them), Enter
+//!                                   opens, Esc = later. A wrong password clears the field and asks again.
 //! `--parola-din <fisier>` reads the password from a file instead of the keyboard (tests only: a test password, never
 //! a real one). The values never pass through this program except while importing a file it already reads.
 //! A forgotten password means a lost vault: tokens and keys can be made again on GitHub or at Anthropic.
@@ -17,7 +22,8 @@ extern crate alloc;
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use cyber_user::{error_text, println, rights, seif};
+use cyber_user::gfx::{Canvas, Event, Window};
+use cyber_user::{error_text, println, rights, seif, settings};
 
 cyber_user::entry!(main);
 cyber_user::heap!(1024 * 1024);
@@ -119,6 +125,192 @@ fn list() -> i64 {
     0
 }
 
+/// The setting `seif_inchide_dupa` (minutes without use before the vault closes by itself; 0 or missing = never).
+fn idle_setting() -> u64 {
+    let mut buf = [0u8; 1024];
+    settings::value(settings::read(&mut buf), "seif_inchide_dupa").and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Hands the setting to the kernel (before every opening, so a restarted OS keeps it).
+fn apply_idle() {
+    seif::close_after(idle_setting());
+}
+
+fn close_after(arg: Option<&str>) -> i64 {
+    let Some(m) = arg.and_then(|a| a.parse::<u64>().ok()).filter(|m| *m <= 7 * 24 * 60) else {
+        println!("folosire: seif inchide-dupa <minute> (0 = niciodata; acum {})", idle_setting());
+        return 2;
+    };
+    let mut old = [0u8; 1024];
+    let text = settings::read(&mut old);
+    let base = if text.is_empty() { "# Setarile Cyber Universe\n" } else { text };
+    let mut out = [0u8; 1100];
+    let value = alloc::format!("{}", m);
+    let Some(n) = settings::with(base, "seif_inchide_dupa", &value, &mut out) else {
+        println!("seif: setarile sunt prea mari");
+        return 1;
+    };
+    match settings::save(&out[..n]) {
+        Ok(path) => {
+            seif::close_after(m);
+            if m == 0 {
+                println!("seif: ramane deschis pana la `seif inchide` sau oprire (salvat in {})", path);
+            } else {
+                println!("seif: se inchide singur dupa {} minute fara folosire (salvat in {})", m, path);
+            }
+            0
+        }
+        Err(e) => {
+            println!("seif: nu pot salva setarea: {}", error_text(e));
+            1
+        }
+    }
+}
+
+const W: usize = 560;
+const H: usize = 236;
+const BG: u32 = 0x00_F4_F6_F8;
+const TEXT: u32 = 0x00_10_18_20;
+const DIM: u32 = 0x00_60_70_80;
+const FIELD: u32 = 0x00_FF_FF_FF;
+const EDGE: u32 = 0x00_20_70_C0;
+const BAD: u32 = 0x00_C0_30_30;
+const BTN: u32 = 0x00_20_70_C0;
+const OFF: u32 = 0x00_DD_E3_EA;
+const WHITE: u32 = 0x00_FF_FF_FF;
+/// The field and the buttons (x, y, w, h).
+const FIELD_R: (usize, usize, usize, usize) = (16, 84, W - 32 - 96, 40);
+const SHOW_R: (usize, usize, usize, usize) = (W - 16 - 88, 84, 88, 40);
+const OPEN_R: (usize, usize, usize, usize) = (W - 16 - 150, H - 56, 150, 40);
+const LATER_R: (usize, usize, usize, usize) = (W - 16 - 150 - 12 - 150, H - 56, 150, 40);
+const MAX_PW: usize = 128;
+
+static mut PIXELS: [u32; W * H] = [0; W * H];
+
+fn inside(r: (usize, usize, usize, usize), x: usize, y: usize) -> bool {
+    x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3
+}
+
+struct Form {
+    pw: [u8; MAX_PW],
+    len: usize,
+    show: bool,
+    status: String,
+    bad: bool,
+}
+
+impl Form {
+    fn draw(&self, c: &mut Canvas, win: &Window) {
+        c.fill(0, 0, W, H, BG);
+        c.text(16, 14, "Seiful este inchis", TEXT, 2);
+        c.text(16, 44, "Scrie parola seifului ca programele sa-si primeasca tokenurile si cheile.", DIM, 1);
+        c.text(16, 60, "Parola nu iese din calculator; cheia sta doar in memoria nucleului.", DIM, 1);
+        let (x, y, w, h) = FIELD_R;
+        c.fill(x, y, w, h, EDGE);
+        c.fill(x + 2, y + 2, w - 4, h - 4, FIELD);
+        let mut shown = String::new();
+        let fits = (w - 24) / 16;
+        let from = self.len.saturating_sub(fits);
+        for &b in &self.pw[from..self.len] {
+            shown.push(if self.show { b as char } else { '*' });
+        }
+        shown.push('_');
+        c.text(x + 10, y + 12, &shown, TEXT, 2);
+        let (x, y, w, h) = SHOW_R;
+        c.fill(x, y, w, h, if self.show { BTN } else { OFF });
+        c.text(x + 10, y + 14, if self.show { "Ascunde" } else { "Arata" }, if self.show { WHITE } else { TEXT }, 1);
+        c.text(16, 136, &self.status, if self.bad { BAD } else { DIM }, 1);
+        c.text(16, 152, "Enter: deschide   Tab: arata/ascunde   Esc: mai tarziu", DIM, 1);
+        let (x, y, w, h) = LATER_R;
+        c.fill(x, y, w, h, OFF);
+        c.text(x + 20, y + 12, "Mai tarziu", TEXT, 2);
+        let (x, y, w, h) = OPEN_R;
+        c.fill(x, y, w, h, BTN);
+        c.text(x + 28, y + 12, "Deschide", WHITE, 2);
+        win.present_all(c);
+    }
+
+    fn clear(&mut self) {
+        self.pw.fill(0);
+        self.len = 0;
+    }
+}
+
+/// The password window. 0 = opened, 1 = closed by the user (or no window), 0 without a window when there is nothing
+/// to open (no vault, or already open).
+fn window() -> i64 {
+    if seif::status() != 1 {
+        println!("seif: fereastra nu e necesara (seiful nu exista sau e deja deschis)");
+        return 0;
+    }
+    let win = match Window::open("Seif", W, H) {
+        Ok(w) => w,
+        Err(e) => {
+            println!("seif: nu pot deschide fereastra ({})", error_text(e));
+            return 1;
+        }
+    };
+    // SAFETY: one thread; the only reference to PIXELS.
+    let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+    let mut f = Form { pw: [0; MAX_PW], len: 0, show: false, status: String::from("Seiful e inchis."), bad: false };
+    println!("seif: fereastra de parola deschisa");
+    f.draw(&mut c, &win);
+    let mut code = 1;
+    while let Some(e) = win.wait_event() {
+        let submit = match e {
+            Event::Key('\u{1b}') => break,
+            Event::Key('\n') => true,
+            Event::Key('\t') => {
+                f.show = !f.show;
+                false
+            }
+            Event::Key('\u{8}') => {
+                if f.len > 0 {
+                    f.len -= 1;
+                    f.pw[f.len] = 0;
+                }
+                false
+            }
+            Event::Key(k) if (' '..='~').contains(&k) => {
+                if f.len < MAX_PW {
+                    f.pw[f.len] = k as u8;
+                    f.len += 1;
+                }
+                false
+            }
+            Event::Click { x, y, buttons } if buttons & 1 != 0 => {
+                if inside(SHOW_R, x, y) {
+                    f.show = !f.show;
+                } else if inside(LATER_R, x, y) {
+                    break;
+                }
+                inside(OPEN_R, x, y)
+            }
+            _ => false,
+        };
+        if submit && f.len > 0 {
+            f.status = String::from("Se deschide... (cateva secunde)");
+            f.bad = false;
+            f.draw(&mut c, &win);
+            apply_idle();
+            let r = seif::open(&f.pw[..f.len]);
+            f.clear();
+            if r >= 0 {
+                println!("seif: deschis din fereastra ({} secrete)", r);
+                code = 0;
+                break;
+            }
+            println!("seif: fereastra: {}", error_text(r));
+            f.status = alloc::format!("{}. Mai incearca.", error_text(r));
+            f.bad = true;
+        }
+        f.draw(&mut c, &win);
+    }
+    f.clear();
+    win.close();
+    code
+}
+
 fn main() -> i64 {
     let args: Vec<&str> = cyber_user::args().skip(1).collect();
     let check = |r: i64, ok: &str| -> i64 {
@@ -155,18 +347,22 @@ fn main() -> i64 {
                 return 1;
             }
             let m = if args.contains(&"--test") { 1024 } else { 0 };
+            apply_idle();
             let r = seif::create(&p, m);
             p.fill(0);
             check(r, "creat si deschis")
         }
         Some("deschide") => {
             let Some(mut p) = password(&args, "Parola seifului:") else { return 1 };
+            apply_idle();
             let r = seif::open(&p);
             p.fill(0);
             check(r, &alloc::format!("deschis ({} secrete)", r.max(0)))
         }
         Some("inchide") => check(seif::close(), "inchis (cheia stearsa din memorie)"),
         Some("importa") => import(),
+        Some("fereastra") => window(),
+        Some("inchide-dupa") => close_after(args.get(1).copied()),
         Some("lista") => list(),
         Some("schimba-parola") => {
             let Some(mut p) = password(&args, "Parola noua:") else { return 1 };
@@ -175,7 +371,7 @@ fn main() -> i64 {
             check(r, "parola schimbata")
         }
         _ => {
-            println!("folosire: seif [stare] | creeaza | deschide | inchide | importa | lista | schimba-parola");
+            println!("folosire: seif [stare] | creeaza | deschide | inchide | importa | lista | schimba-parola | inchide-dupa <minute> | fereastra");
             2
         }
     }

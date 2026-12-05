@@ -3,6 +3,7 @@
 //! Escape closes the desktop (the screen goes back to the text console).
 //! P6-TUF-12: the "Cauta" button next to Start, or a letter typed on the desktop, opens the launcher with search
 //! (`/bin/lansator`, the letter already typed).
+//! P6-TUF-28: when a closed vault exists, the desktop starts its password window (`seif fereastra`) once.
 #![no_std]
 #![no_main]
 
@@ -280,6 +281,13 @@ fn main() -> i64 {
         Some((h, m)) => println!("desktop: ceas {:02}:{:02}", h, m),
         None => println!("desktop: fara ceas"),
     }
+    // P6-TUF-28 step 3: a closed vault asks for its password once, at the start of the desktop.
+    if cyber_user::seif::status() == 1 {
+        let r = cyber_user::spawn_with("/bin/seif", "fereastra");
+        if r < 0 {
+            println!("desktop: nu pot porni fereastra seifului ({})", cyber_user::error_text(r));
+        }
+    }
     loop {
         match d.win.wait_event_for(1000) {
             Err(()) => break,
@@ -292,6 +300,10 @@ fn main() -> i64 {
             Ok(Some(Event::Click { x, y, buttons })) if buttons & 1 != 0 => d.click(x, y),
             Ok(_) => {
                 ticks += 1;
+                // P6-TUF-28: asking the vault's status lets the kernel close it after the idle limit (wipes the key).
+                if ticks % 30 == 0 {
+                    cyber_user::seif::status();
+                }
                 // The clock every second; a new version on the stick (P6-TUF-07) and a crash (P6-TUF-11) every 5 seconds.
                 let mut buf = [0u8; 160];
                 let mut crash_buf = [0u8; 1024];

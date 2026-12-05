@@ -723,4 +723,8 @@ pub mod seif {
     pub fn remove(name: &str) -> i64 {
         syscall5(SYS_SEIF, 7, name.as_ptr() as u64, name.len() as u64, 0, 0)
     }
+    /// The vault closes by itself after `minutes` without use (0 = never).
+    pub fn close_after(minutes: u64) -> i64 {
+        syscall5(SYS_SEIF, 8, minutes, 0, 0, 0)
+    }
 }

@@ -10,6 +10,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use cyber_crypto::argon2::{self, Block, Params};
 
 use crate::fs::{self, FsError, Kind};
@@ -29,6 +30,8 @@ struct Open {
     params: Params,
     salt: [u8; 16],
     entries: Vec<(String, Vec<u8>)>,
+    /// Uptime (ms) of the last use: opening, or a secret read or put.
+    last: u64,
 }
 
 impl Drop for Open {
@@ -41,6 +44,32 @@ impl Drop for Open {
 }
 
 static VAULT: Mutex<Option<Open>> = Mutex::new(None);
+/// Close by itself after this many ms without use (0 = never). Set by `seif` from the setting `seif_inchide_dupa`.
+static IDLE_MS: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    crate::arch::x86_64::apic::ticks() * 1000 / crate::arch::x86_64::apic::HZ
+}
+
+/// Closes the vault held in `g` when it has not been used for longer than the idle limit. Every entry point calls it
+/// first, so no secret is served after the limit; the desktop asks for the status every 30 s, which wipes the memory
+/// soon after the limit even when nothing asks for a secret.
+fn expire(g: &mut Option<Open>) {
+    let idle = IDLE_MS.load(Ordering::Relaxed);
+    if idle > 0 && g.as_ref().is_some_and(|v| now_ms().saturating_sub(v.last) >= idle) {
+        *g = None;
+        crate::info!("seif: inchis singur dupa {} s fara folosire (cheia si valorile sterse din memorie)", idle / 1000);
+    }
+}
+
+/// The idle limit in ms (0 = never).
+pub fn set_idle_ms(ms: u64) {
+    IDLE_MS.store(ms, Ordering::Relaxed);
+}
+
+pub fn idle_ms() -> u64 {
+    IDLE_MS.load(Ordering::Relaxed)
+}
 
 /// Overwrites with zeros in a way the compiler keeps.
 fn wipe(b: &mut [u8]) {
@@ -191,7 +220,9 @@ fn unseal(file: &[u8], key: &[u8; 32]) -> Result<(Params, Vec<(String, Vec<u8>)>
 
 /// 0 = no vault, 1 = closed, 2 = open.
 pub fn status() -> u8 {
-    if VAULT.lock().is_some() {
+    let mut g = VAULT.lock();
+    expire(&mut g);
+    if g.is_some() {
         2
     } else if find().is_some() {
         1
@@ -208,7 +239,7 @@ pub fn create(path: &str, password: &[u8], params: Params) -> Result<(), Error> 
     let mut salt = [0u8; 16];
     crate::random::fill(&mut salt);
     let key = derive(password, &salt, params)?;
-    let v = Open { path: path.into(), key, params, salt, entries: Vec::new() };
+    let v = Open { path: path.into(), key, params, salt, entries: Vec::new(), last: now_ms() };
     save(&v)?;
     crate::info!("seif: creat {} (Argon2id {} KiB, {} treceri)", path, params.m, params.t);
     *VAULT.lock() = Some(v);
@@ -230,7 +261,7 @@ pub fn open(password: &[u8]) -> Result<usize, Error> {
     };
     let n = entries.len();
     crate::info!("seif: deschis ({} intrari)", n);
-    *VAULT.lock() = Some(Open { path: path.into(), key, params, salt, entries });
+    *VAULT.lock() = Some(Open { path: path.into(), key, params, salt, entries, last: now_ms() });
     Ok(n)
 }
 
@@ -249,7 +280,9 @@ pub fn is_closed() -> bool {
 /// Puts (or replaces) one secret; the vault is written and checked before this returns.
 pub fn put(name: &str, value: &[u8]) -> Result<(), Error> {
     let mut g = VAULT.lock();
+    expire(&mut g);
     let v = g.as_mut().ok_or(Error::Closed)?;
+    v.last = now_ms();
     match v.entries.iter_mut().find(|(n, _)| n == name) {
         Some(e) => {
             wipe(&mut e.1);
@@ -264,6 +297,7 @@ pub fn put(name: &str, value: &[u8]) -> Result<(), Error> {
 
 pub fn remove(name: &str) -> Result<bool, Error> {
     let mut g = VAULT.lock();
+    expire(&mut g);
     let v = g.as_mut().ok_or(Error::Closed)?;
     let before = v.entries.len();
     v.entries.retain_mut(|(n, val)| {
@@ -282,17 +316,27 @@ pub fn remove(name: &str) -> Result<bool, Error> {
 
 /// The names in the open vault (never the values).
 pub fn names() -> Result<Vec<String>, Error> {
-    Ok(VAULT.lock().as_ref().ok_or(Error::Closed)?.entries.iter().map(|(n, _)| n.clone()).collect())
+    let mut g = VAULT.lock();
+    expire(&mut g);
+    Ok(g.as_ref().ok_or(Error::Closed)?.entries.iter().map(|(n, _)| n.clone()).collect())
 }
 
 /// The value of the secret at the canonical `path`, while the vault is open.
 pub fn get(path: &str) -> Option<Vec<u8>> {
-    VAULT.lock().as_ref()?.entries.iter().find(|(n, _)| crate::proc::rights::canonical(n).as_deref() == Some(path)).map(|(_, v)| v.clone())
+    let mut g = VAULT.lock();
+    expire(&mut g);
+    let v = g.as_mut()?;
+    let found = v.entries.iter().find(|(n, _)| crate::proc::rights::canonical(n).as_deref() == Some(path)).map(|(_, v)| v.clone());
+    if found.is_some() {
+        v.last = now_ms();
+    }
+    found
 }
 
 /// A new password: new salt, new key, the same entries.
 pub fn change_password(new: &[u8]) -> Result<(), Error> {
     let mut g = VAULT.lock();
+    expire(&mut g);
     let v = g.as_mut().ok_or(Error::Closed)?;
     let mut salt = [0u8; 16];
     crate::random::fill(&mut salt);

@@ -910,6 +910,12 @@ fn seif(op: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> i64 {
             }
             Err(e) => Err(e),
         },
+        // Close by itself after `a1` minutes without use (0 = never); returns the minutes set before.
+        8 => {
+            let before = seif::idle_ms() / 60_000;
+            seif::set_idle_ms(a1.min(7 * 24 * 60) * 60_000);
+            Ok(before as i64)
+        }
         7 => match bytes(a1, a2) {
             Ok(n) => {
                 let name = alloc::string::String::from_utf8_lossy(&n).into_owned();
