@@ -62,6 +62,7 @@
   {"cmd": "agent veghe", "categorie": "Agent și hub", "nivel": "verde", "ce": "Starea calculatorului în hub la câteva minute (cu număr de ture)."},
   {"cmd": "telefon", "categorie": "Agent și hub", "nivel": "verde", "ce": "Starea și ecranul urcate în hub, pentru telefon."},
   {"cmd": "panou", "categorie": "Agent și hub", "nivel": "verde", "ce": "Trimite starea spre acest panou, la câteva secunde."},
+  {"cmd": "sinc", "categorie": "Agent și hub", "nivel": "rosu", "ce": "Sincronizează /usb/sincron cu ~/CyberSync de pe TUF; conflictele și ștergerile se aleg în fila Sincronizare."},
   {"cmd": "hub", "categorie": "Agent și hub", "nivel": "galben", "ce": "Citește din hub comenzile, starea, deciziile."},
   {"cmd": "hub ruleaza", "categorie": "Agent și hub", "nivel": "galben", "ce": "Rulează comenzile lui Adrian din hub (doar lista albă)."},
   {"cmd": "hub asculta", "categorie": "Agent și hub", "nivel": "galben", "ce": "Ia comenzile din hub la câteva minute."},

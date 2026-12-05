@@ -27,6 +27,8 @@ Python 3 standard library only; our own code (no frameworks). Ideas: status page
 import argparse, collections, hmac, json, os, re, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import sinc  # P6-TUF-35: the file sync, TUF's half
+
 HUB = "Adriancu91/Cyber-hub"
 # The Kronos executor's queue (read only, as the command centre allowed on 5 Dec 09:00): its newest task lines.
 KRONOS_REPO = "Adriancu91/cyberspace"
@@ -50,6 +52,8 @@ DEFAULT_KEY = os.path.expanduser("~/.config/cyber-panou/panou.cheie")
 TEST_KEY = b"cheie-de-test-panou-cyber-universe-0123456789"
 TEST_PORT = 18460
 TEST_ACCEPT = 7
+TEST_SYNC_PORT = 18461  # P6-TUF-35: the QEMU scenario `sinc` (the guest: 10.0.2.2:18461)
+TEST_SYNC_MAX_FILE = 64 * 1024
 HERE = os.path.dirname(os.path.abspath(__file__))
 # P6-TUF-03: the commands.
 FORM_LIVE = "cyber-live-1"
@@ -824,6 +828,7 @@ class Panel:
         self.version = 0
         self.commands = None  # P6-TUF-03: a Commands when the command key is there
         self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
+        self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
 
     def wake(self):
         with self.changed:
@@ -942,6 +947,7 @@ class Panel:
             row_from = out["banda"].get("rand_de_la_s")
             out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
         out["comenzi"] = self.commands.snapshot() if self.commands else None
+        out["sinc"] = redact_all(self.sync.snapshot()) if self.sync else None
         return redact_all(out)
 
 
@@ -985,6 +991,12 @@ def make_handler(panel, page, receiver=None, os_only=False):
             cmds = panel.commands
             if os_only and receiver is not None and path in ("/os/comenzi", "/os/raspuns") and cmds is not None:
                 return self._from_os(path, cmds)
+            if os_only and path.startswith("/os/sinc/") and panel.sync is not None:
+                body = self._body(sinc.MAX_LIST if path == "/os/sinc/lista" else sinc.MAX_REQUEST)
+                if body is None:
+                    return
+                code, out = panel.sync.handle(path, body)
+                return self._send(code, out, "application/octet-stream" if code == 200 else "text/plain; charset=utf-8")
             if not os_only and path.startswith("/panou/"):
                 return self._from_page(path, cmds)
             if path != "/os/stare" or receiver is None:
@@ -1025,6 +1037,8 @@ def make_handler(panel, page, receiver=None, os_only=False):
             """P6-TUF-03: a button. Only with `X-Cyber-Panou: 1` (a form of another site cannot set it)."""
             if self.headers.get("X-Cyber-Panou") != "1":
                 return self._send(403, b"lipseste antetul X-Cyber-Panou\n", "text/plain; charset=utf-8")
+            if path == "/panou/sinc":
+                return self._sync_choice()
             if cmds is None:
                 return self._json(503, {"stare": "REFUZAT", "motiv": "comenzile nu sunt pornite pe acest panou (lipseste cheia panou-comenzi.cheie)"})
             body = self._body(MAX_ASK)
@@ -1050,6 +1064,21 @@ def make_handler(panel, page, receiver=None, os_only=False):
             else:
                 return self._json(404, {"stare": "REFUZAT", "motiv": "nu exista"})
             self._json(code, redact_all(out))
+
+        def _sync_choice(self):
+            """P6-TUF-35: a click on a conflict or a waiting deletion (`{"cale": …, "alege": …}`)."""
+            if panel.sync is None:
+                return self._json(503, {"stare": "REFUZAT", "motiv": "sincronizarea nu e pornita (lipseste sinc.cheie)"})
+            body = self._body(MAX_ASK)
+            if body is None:
+                return
+            try:
+                v = json.loads(body.decode("utf-8"))
+                rel = sinc.safe_rel(v.get("cale"))
+            except (ValueError, UnicodeDecodeError, AttributeError, sinc.Refused):
+                return self._json(400, {"stare": "REFUZAT", "motiv": "forma gresita"})
+            code, out = panel.sync.choose(rel, v.get("alege"))
+            self._json(code, out)
 
         def _stream(self):
             """`/evenimente` (text/event-stream): the whole state at once, then again at every state from the OS
@@ -1162,11 +1191,21 @@ def main(argv=None):
     ap.add_argument("--cheie-comenzi", default=DEFAULT_COMMAND_KEY, help="P6-TUF-03: cheia comenzilor (aceiasi octeti ca /usb/hub/panou-comenzi.cheie)")
     ap.add_argument("--jurnal-comenzi", default=DEFAULT_JOURNAL, help="P6-TUF-03: jurnalul butoanelor")
     ap.add_argument("--jurnal-os", default=DEFAULT_OS_LOG, help="P6-TUF-37: istoricul jurnalului OS-ului")
+    ap.add_argument("--sinc-cheie", default=sinc.DEFAULT_KEY, help="P6-TUF-35: cheia sincronizarii (aceiasi octeti ca /usb/hub/sinc.cheie)")
+    ap.add_argument("--sinc-dosar", default=sinc.DEFAULT_DIR, help="P6-TUF-35: dosarul sincronizat pe TUF")
+    ap.add_argument("--test-sinc", metavar="DOSAR", help="testul QEMU `sinc`: doar sincronizarea, cheia de test, 127.0.0.1:18461")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
     a = ap.parse_args(argv)
 
+    if a.test_sinc:
+        panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
+        panel.sync = sinc.Sync(sinc.TEST_KEY, a.test_sinc, a.test_sinc.rstrip("/") + "-stare", max_file=TEST_SYNC_MAX_FILE)
+        srv = ThreadingHTTPServer(("127.0.0.1", TEST_SYNC_PORT), make_handler(panel, b"", None, os_only=True))
+        print(f"panou --test-sinc: sincronizarea pe 127.0.0.1:{TEST_SYNC_PORT}, dosarul {a.test_sinc}", flush=True)
+        srv.serve_forever()
+        return 0
     if a.test_os:
         panel = Panel(Hub(a.dosar or os.path.join(HERE, "test-date")))
         receiver = OsReceiver(TEST_KEY, panel, accept_limit=TEST_ACCEPT)
@@ -1222,6 +1261,15 @@ def main(argv=None):
             print("panou: butoanele sunt pornite (cheia de comenzi gasita)", flush=True)
         except (OSError, ValueError) as e:
             print(f"panou: butoanele raman oprite ({a.cheie_comenzi}: {e})", flush=True)
+        # P6-TUF-35: the sync, only with its own key (made by tools/panou/os-qemu.sh pregateste).
+        try:
+            with open(a.sinc_cheie, "rb") as f:
+                skey = f.read()
+            panel.sync = sinc.Sync(skey, a.sinc_dosar)
+            panel.sync.on_change = panel.wake
+            print("panou: sincronizarea e pornita (cheia sinc.cheie gasita)", flush=True)
+        except (OSError, ValueError) as e:
+            print(f"panou: sincronizarea ramane oprita ({a.sinc_cheie}: {e})", flush=True)
         os_srv = ThreadingHTTPServer((a.adresa_os, a.port_os), make_handler(panel, page, receiver, os_only=True))
         threading.Thread(target=os_srv.serve_forever, daemon=True).start()
         print(f"panou: primesc starile OS-ului pe portul {a.port_os}", flush=True)

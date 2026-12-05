@@ -329,6 +329,8 @@ fn run_tests() -> ! {
     shell::live::guard_test(); // P6-133
     #[cfg(feature = "test-ghpush")]
     test_ghpush();
+    #[cfg(feature = "test-sinc")]
+    shell::sinc::self_test(); // P6-TUF-35
     #[cfg(feature = "test-panou")]
     shell::panou::self_test(); // P6-TUF-01 step 3
     #[cfg(feature = "test-usb")]

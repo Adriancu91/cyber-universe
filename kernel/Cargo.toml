@@ -95,6 +95,8 @@ test-update = ["qemu-test"]
 test-ghpush = ["qemu-test"]
 # P6-TUF-01 step 3: `panou` (the state sent to the live panel) against tools/panou/panou.py in its test mode.
 test-panou = ["qemu-test"]
+# P6-TUF-35: `sinc` (the file sync) against tools/panou/panou.py --test-sinc.
+test-sinc = ["qemu-test"]
 # P4-01: the harness moves the mouse and clicks; the kernel must receive both events.
 test-mouse = ["qemu-test"]
 test-usb-hotplug = ["qemu-test"]

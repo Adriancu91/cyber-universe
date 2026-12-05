@@ -231,9 +231,9 @@ class Catalog(unittest.TestCase):
             if any(k in c["cmd"] for k in ("--scrie", "lant", "recupereaza", "--trezire", "test-placa", "reboot")):
                 self.assertEqual(c["nivel"], "rosu", c)
 
-    def test_page_has_the_six_tabs(self):
+    def test_page_has_the_seven_tabs(self):
         page = open(os.path.join(HERE, "pagina", "index.html"), encoding="utf-8").read()
-        for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale"):
+        for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc"):
             self.assertIn(f'data-fila="{t}"', page)
         self.assertNotIn("innerHTML", page)
 

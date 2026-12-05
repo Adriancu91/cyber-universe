@@ -70,6 +70,14 @@ Planul: `docs/plans/P6-TUF-03.md`.
   apară), butonul **Descarcă**; avertismentele galbene, erorile roșii. La butoane, un refuz sau o comandă fără
   răspuns contează ca eroare.
 
+## Sincronizarea (P6-TUF-35)
+
+`sinc.py`: jumătatea de pe TUF a sincronizării `/usb/sincron` (OS) ↔ `~/CyberSync` (TUF). Pornește doar cu
+`~/.config/cyber-panou/sinc.cheie` (o face `os-qemu.sh pregateste`). Primește `POST /os/sinc/*` doar pe ascultătorul
+pentru OS; clicurile din fila „Sincronizare” vin pe `POST /panou/sinc` (antetul `X-Cyber-Panou`). Conflictele și
+ștergerile așteaptă un clic; „Păstrează OS / TUF” și „Șterge” cer întâi „Sigur?”. Nimic nu se pierde: coșul e
+`~/CyberSync/.sinc-cos/`. Teste: `python3 tools/panou/test_sinc.py`. Detalii: `docs/plans/P6-TUF-35.md`.
+
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
   însuși; `--fara-local` o oprește); refuză `0.0.0.0`. Rețeaua de acasă

@@ -97,5 +97,31 @@ Un singur dosar ales rămâne la fel pe stick (OS) și pe TUF.
 ## Surse
 Idei din documentația publică a uneltelor de sincronizare: comparația pe trei căi cu o stare de bază, ca la Unison și Syncthing (conflictele păstrate ca fișiere separate). Codul e al nostru.
 
+## Răspunsurile centrului (5 dec, 14:39)
+1. Da: `/usb/sincron/` și `~/CyberSync/`.
+2. Criptat ChaCha20-Poly1305, cu cheie proprie (`sinc.cheie`); se mută în seiful #26 când seiful ajunge pe aceeași ramură.
+3. Ștergerile trec pe partea cealaltă doar după clic 🟡 și ajung întâi în coș.
+
+## Cum s-a făcut (abateri de la plan)
+- **Baza stă doar pe TUF** (`~/.local/share/cyber-panou/sinc/baza.json`), nu și pe stick: compararea o face oricum
+  `panou.py`. Un stick nou sau formatat nu poate șterge nimic: fișierele lipsă apar doar ca „șterse pe OS”.
+- **Repetarea cererilor:** `lista` dă un jeton de rundă (15 min). Fiecare `trimite` / `ia` / `gata` are jetonul și un
+  număr care crește. O `lista` repetată doar primește un plan nou, sigilat, deci nu strică nimic.
+- **Forma pe fir:** corp = nonce (12) || text criptat || etichetă (16); textul = antet JSON pe un rând, „\n”, octeții
+  fișierului; aad = `cyber-sinc-1 <cale>` (răspunsurile: `cyber-sinc-1 raspuns <cale>`, deci un răspuns nu poate fi
+  trimis înapoi drept cerere); cheia AEAD = HMAC-SHA-256(sinc.cheie, `cyber-sinc-1 cheie`).
+- **Coșul:** pe stick `/usb/.cos/sinc/<ora>/`, pe TUF `~/CyberSync/.sinc-cos/<ora>/`.
+- Comanda `sinc` e 🔴 în catalogul panoului (scrie pe stick): se pornește din shell-ul OS-ului, nu din butoane.
+
+## Fișiere
+`kernel/src/shell/sinc.rs`, `tools/panou/sinc.py`, `tools/panou/panou.py`, `tools/panou/pagina/index.html`,
+`tools/panou/test_sinc.py`, `tools/before-sinc.sh`, `tools/after-sinc.sh`, `tests/scenarios.txt` (`sinc`),
+`tools/panou/os-qemu.sh` (face `sinc.cheie`).
+
 ## Stare
-- **5 dec:** planul (acesta). Codul începe după ce centrul îl citește.
+- **5 dec:** planul.
+- **5 dec, după răspunsuri:** codul. `test_sinc.py` 10/10 (tabelul întreg, clicurile, căi rele, cheie greșită,
+  cerere repetată, limite, legături simbolice, rundă întreruptă, repornirea panoului, cele două ascultătoare).
+  QEMU `sinc` TRECUT (8 verificări + `after-sinc.sh`). Fila „Sincronizare” verificată în browser pe un panou de probă.
+- **Pornire pe TUF:** după ce ramura intră în OS-ul din QEMU: `tools/panou/os-qemu.sh pregateste` (face
+  `sinc.cheie` pe TUF și pe stick, plus `/sincron`), repornirea `cyber-panou`, apoi `sinc acum` în OS.
