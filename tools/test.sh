@@ -9,6 +9,8 @@
 #                                 duration (tools/shard.py + tests/durate-ci.txt), else every N-th scenario
 # Exit code: 0 = all passed, 1 = at least one failed.
 set -uo pipefail
+# P6-348 (C-181, TUF report): the same sort order and messages as on GitHub, whatever the system language.
+export LC_ALL=C.UTF-8
 source "$(dirname "${BASH_SOURCE[0]}")/qemu-common.sh"
 
 BUILD_FIRST=1
@@ -72,7 +74,16 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
     iso="$BUILD/cyber-universe-test.iso"
     [[ -n "$features" ]] && iso="$BUILD/cyber-universe-test-$(echo "$features" | tr ',' '-').iso"
     if (( BUILD_FIRST )); then
-        if ! "$ROOT/tools/build.sh" "${build_args[@]}" > "$BUILD/build-$name.log" 2>&1; then
+        # P6-348 (C-181, TUF report point 4): CYBER_BUILD_LOCKS=DIR:M = at most M builds at once across parallel copies
+        # (tools/candidat.sh), so a laptop running many QEMU does not overheat and the guests' clocks do not fall behind.
+        build_cmd=("$ROOT/tools/build.sh" "${build_args[@]}")
+        if [[ "${CYBER_BUILD_LOCKS:-}" == *:* ]]; then
+            lockdir="${CYBER_BUILD_LOCKS%:*}"; nlocks="${CYBER_BUILD_LOCKS##*:}"
+            build_cmd=(bash -c 'd=$1; n=$2; shift 2; while :; do for ((j = 0; j < n; j++)); do
+                exec 9>"$d/build-$j.lock"; if flock -n 9; then "$@"; exit $?; fi; exec 9>&-; done; sleep 2; done' \
+                _ "$lockdir" "$nlocks" "${build_cmd[@]}")
+        fi
+        if ! "${build_cmd[@]}" > "$BUILD/build-$name.log" 2>&1; then
             echo "[test] build eșuat:"; tail -30 "$BUILD/build-$name.log"
             failed=$((failed+1)); failed_names+=("$name"); continue
         fi

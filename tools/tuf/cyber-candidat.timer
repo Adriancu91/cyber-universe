@@ -1,0 +1,10 @@
+# P6-348: every 5 minutes, look whether the tip of main has `[candidat]` (tools/candidat.sh --doar-candidat).
+[Unit]
+Description=Cyber Universe: verifica la 5 minute daca e un candidat de placa nou
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
