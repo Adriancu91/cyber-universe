@@ -35,7 +35,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Inregistrarea audio](#inregistrare)
 - [Jurnale](#jurnale)
 - [Kronos](#kronos)
-- [Lansatorul](#lansator)
+- [Lansatorul si cautarea globala](#lansator)
 - [Magazinul de aplicatii](#magazin)
 - [Module (aplicatii instalate)](#module)
 - [Monitorul de sistem](#monitor)
@@ -523,18 +523,22 @@ Chatul cu Kronos e si in panoul de pe TUF (fila Kronos).
 ![Kronos](../boot/initrd/ajutor/capturi/kronos.png)
 
 <a id="lansator"></a>
-## Lansatorul
+## Lansatorul si cautarea globala
 
 Porneste: `lansator`  
-Cuvinte de cautare: pornire programe cautare start aplicatii
+Cuvinte de cautare: pornire programe cautare globala start aplicatii setari manual fisiere gaseste
 
-Scrii cateva litere; programele potrivite apar primele: dupa nume, dupa titlul in romana  
-sau dupa la ce folosesc ("proces" gaseste Monitorul, "stick" gaseste Fisierele).  
-Enter porneste programul ales; Sus / Jos aleg; un clic porneste; Esc inchide.  
-Tab trimite textul scris la cautarea in fisiere (vezi: ajutor cauta).  
+Scrii cateva litere si lansatorul cauta peste tot, intr-un singur loc:  
+- programele (dupa nume, titlu sau la ce folosesc: "proces" gaseste Monitorul);  
+- setarile (Enter deschide Setarile la randul gasit: "aranjament" gaseste Tastatura);  
+- paginile acestui manual (Enter deschide Ajutorul la pagina gasita);  
+- fisierele si dosarele al caror nume se potriveste (Enter deschide fisierul cu  
+  programul lui, dosarul in Fisiere). Lista de nume o face Cautarea, o data pe sesiune.  
+Ultimul rand cauta textul si in continutul fisierelor (la fel ca tasta Tab).  
+Sus / Jos aleg; un clic deschide; Esc inchide.  
 Din terminal: lansator <text> porneste cu textul deja scris.  
 
-![Lansatorul](../boot/initrd/ajutor/capturi/lansator.png)
+![Lansatorul si cautarea globala](../boot/initrd/ajutor/capturi/lansator.png)
 
 <a id="magazin"></a>
 ## Magazinul de aplicatii

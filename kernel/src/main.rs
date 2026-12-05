@@ -587,6 +587,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-putere")]
     test_power();
 
+    #[cfg(feature = "test-cautare-globala")]
+    test_global_search();
+
     #[cfg(feature = "test-cauta")]
     test_search();
 
@@ -2804,6 +2807,62 @@ fn test_power() {
     assert!(proc::wait(win) == 0, "test putere: fereastra nu iese cu 0");
     assert!(read().contains("altceva = \"pastrat\""), "test putere: fereastra a pierdut alte randuri");
     serial_println!("test: putere OK");
+}
+
+/// P6-TUF-75, scenario `cautare-globala`: the launcher finds programs, settings, manual pages and files (the names
+/// index made by `cauta` on the test disk of `cauta`), and Enter opens each kind where it belongs: a file with its
+/// program, a setting in Settings, a page in Help, the last row in Search. Screenshot: "fisiere" in every group.
+#[cfg(feature = "test-cautare-globala")]
+fn test_global_search() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test cautare globala: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let id = proc::spawn_path("/bin/cauta", &["cauta", "nume", "cozonac"]).expect("test: /bin/cauta");
+    assert!(proc::wait(id) == 0, "test cautare globala: cauta nu face indexul");
+    // One launcher per query; `downs` presses of Down, then Enter; `opened` must come to the front.
+    let open = |query: &str, downs: usize, opened: &str| {
+        let launcher = proc::spawn_path("/bin/lansator", &["lansator", query]).expect("test: /bin/lansator");
+        wait_for("lansatorul nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == launcher));
+        sched::sleep_ms(300);
+        for _ in 0..downs {
+            push_key(Key::Down);
+            sched::sleep_ms(100);
+        }
+        push_key(Key::Enter);
+        assert!(proc::wait(launcher) == 0, "test cautare globala: lansatorul nu iese cu 0 dupa Enter");
+        wait_for(opened, &|| top_named(opened).is_some());
+        sched::sleep_ms(800);
+        let id = top_named(opened).unwrap_or(0);
+        proc::kill(id);
+        proc::wait(id);
+        sched::sleep_ms(300);
+    };
+    // Two files: the shorter path first (the sound), then the recipe, opened in the editor.
+    open("cozonac", 1, "editor");
+    // A setting (no program has the word): Settings with the entry.
+    open("aranjament", 0, "settings");
+    // A manual page: Help at that page.
+    open("scurtaturi", 0, "ajutor");
+    // Nothing anywhere: the only row looks in the content.
+    open("craciun", 0, "cauta");
+    // The screenshot: one word in every group.
+    let launcher = proc::spawn_path("/bin/lansator", &["lansator", "fisiere"]).expect("test: /bin/lansator");
+    wait_for("lansatorul nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == launcher));
+    sched::sleep_ms(600);
+    serial_println!("CAUTARE: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    assert!(proc::wait(launcher) == 0, "test cautare globala: Esc nu inchide lansatorul");
+    serial_println!("test: cautare globala OK");
 }
 
 /// P6-TUF-32, scenario `cauta`: instant search on the test disk (tests/disk/cauta: a letter, a recipe, a program, a

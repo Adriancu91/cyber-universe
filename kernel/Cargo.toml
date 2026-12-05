@@ -167,6 +167,7 @@ test-discuri = ["qemu-test"]
 test-confidentialitate = ["qemu-test"]
 test-putere = ["qemu-test"]
 test-cauta = ["qemu-test"]
+test-cautare-globala = ["qemu-test"]
 test-monitor = ["qemu-test"]
 # P4-10: text editor (keys typed by QEMU), settings, opening a text file from the file manager.
 test-editor = ["qemu-test"]
