@@ -33,7 +33,7 @@ Trec și `seif`, `confidentialitate`, `copii`, `lansator`, `ajutor`, `f1`, `bloc
 
 ## Riscuri
 - Parola de seif uitată = agenda pierdută (ca orice din seif). De spus în ajutor — este.
-- Agenda nu intră încă în copiile de rezervă (`/usb/agenda` nu e în lista lor) — întrebare pentru centru.
+- Agenda intră în copiile de rezervă (răspunsul centrului, 5 dec 18:34): doar fișierul criptat; cheia rămâne în seif.
 - Captura `agenda.png` arată data zilei, deci se schimbă de la o zi la alta (ca ceasul din alte capturi).
 
 ## Surse

@@ -4988,7 +4988,7 @@ fn test_copies() {
     serial_println!("test: copii: lista neagra, cai, setari, rotatia, programarea, ustar pe bucati OK");
 
     // 2. The files of the test "stick".
-    for d in ["/disk/documente", "/disk/documente/firmware", "/disk/documente/adanc", "/disk/documente/adanc/mai adanc", "/disk/config", "/disk/sincron", "/disk/hub"] {
+    for d in ["/disk/documente", "/disk/documente/firmware", "/disk/documente/adanc", "/disk/documente/adanc/mai adanc", "/disk/config", "/disk/sincron", "/disk/hub", "/disk/agenda"] {
         mkdir(d);
     }
     put("/disk/documente/a.txt", b"varianta buna");
@@ -5002,6 +5002,7 @@ fn test_copies() {
     put("/disk/documente/github.token", b"NU SE COPIAZA");
     put("/disk/config/copii.toml", b"# test\npastreaza = 7\n");
     put("/disk/sincron/s.txt", b"din sincron");
+    put("/disk/agenda/agenda.cus", b"CYBAGND1 agenda criptata de proba"); // P6-TUF-60: the agenda is copied too
     put("/disk/seif.cus", b"CYBSEIF1 seif de proba");
     let _ = fs::remove("/disk/hub/copii.cheie");
     let r = copii::command(&["acum"]);
@@ -5012,11 +5013,11 @@ fn test_copies() {
     // 3. A copy, checked.
     let line = copii::make().expect("test copii: copia");
     serial_println!("{}", line);
-    assert!(line.contains("8 fisiere") && line.contains("verificata") && line.contains("sarite (lista neagra): 3"), "test copii: {}", line);
+    assert!(line.contains("9 fisiere") && line.contains("verificata") && line.contains("sarite (lista neagra): 3"), "test copii: {}", line);
     let first = copii::names().pop().expect("test copii: nicio copie");
     let path = format!("/disk/copii/{}", first);
     let v = copii::command(&["verifica", &first]);
-    assert!(v.contains("e buna: 8 fisiere"), "test copii: verifica: {}", v);
+    assert!(v.contains("e buna: 9 fisiere"), "test copii: verifica: {}", v);
     serial_println!("COPII: prima {}", first);
 
     // 4. Damaged, cut, wrong key: refused.
@@ -5080,7 +5081,7 @@ fn test_copies() {
     let trash: Vec<String> = fs::list("/disk/.cos/copii").unwrap_or_default().into_iter().map(|(n, _)| n).collect();
     assert!(trash.iter().any(|t| read(&format!("/disk/.cos/copii/{}/documente/a.txt", t)) == b"varianta stricata"), "test copii: varianta veche nu e in cos: {:?}", trash);
     let r = copii::command(&["pune-la-loc", &first]);
-    assert!(r.contains("8 fisiere puse la loc"), "test copii: toate: {}", r);
+    assert!(r.contains("9 fisiere puse la loc") && read("/disk/agenda/agenda.cus").starts_with(b"CYBAGND1"), "test copii: toate: {}", r);
     assert!(read("/disk/documente/adanc/mai adanc/jos.txt") == b"jos de tot" && read("/disk/documente/mare.bin") == big, "test copii: fisierele puse la loc");
     assert!(read("/disk/documente/firmware/nvidia.bin") == b"NU SE COPIAZA");
     assert!(copii::command(&["pune-la-loc", &first, "documente/nu-exista.txt"]).contains("nu e in copie"));
