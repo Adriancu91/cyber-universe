@@ -60,6 +60,8 @@ enum Kind {
     Clock,
     Restart,
     Crashes,
+    /// P6-TUF-31: the power profile (only the choice; no effect on the machine yet).
+    Power,
 }
 
 struct Entry {
@@ -71,7 +73,7 @@ struct Entry {
     kind: Kind,
 }
 
-const ENTRIES: [Entry; 16] = [
+const ENTRIES: [Entry; 17] = [
     Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
     Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
     Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
@@ -80,6 +82,7 @@ const ENTRIES: [Entry; 16] = [
     Entry { panel: 2, label: "Actualizeaza OS", hint: "ia versiunea noua pe stick (intr-un terminal)", words: "update versiune noua actualizare stick", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
     Entry { panel: 2, label: "Repornire necesara", hint: "dupa o actualizare, pana la repornire", words: "versiune noua restart repornire", kind: Kind::Restart },
     Entry { panel: 2, label: "Despre sistem", hint: "hardware, versiunea, revenirea la cea veche", words: "hardware versiune veche anterioara revenire procesor memorie calculator", kind: Kind::Open("/bin/despre", "") },
+    Entry { panel: 2, label: "Profil de putere", hint: "economic / echilibrat / performanta; doar alegerea, efectul vine mai tarziu", words: "putere energie baterie economie performanta caldura ventilator zgomot profil", kind: Kind::Power },
     Entry { panel: 2, label: "Monitor", hint: "procese, procesor, memorie; oprirea unui program", words: "procese cpu procesor memorie grafice task manager opreste", kind: Kind::Open("/bin/monitor", "") },
     Entry { panel: 3, label: "Fisiere", hint: "stickul, discul, dosarele", words: "dosare stick disc usb documente explorer", kind: Kind::Open("/bin/files", "") },
     Entry { panel: 3, label: "Cosul de gunoi", hint: "ce ai sters de pe stick; se poate repune", words: "cos gunoi sterse recuperare repune golire", kind: Kind::Open("/bin/files", "/usb/.cos") },
@@ -116,7 +119,8 @@ fn score(e: &Entry, word: &str) -> u32 {
 struct Settings {
     zone: i32,
     ro: bool,
-    saved: (i32, bool),
+    power: usize,
+    saved: (i32, bool, usize),
     panel: usize,
     query: String,
     hits: Vec<usize>,
@@ -124,13 +128,21 @@ struct Settings {
 }
 
 impl Settings {
+    /// The settings file with this window's values; P6-TUF-31: every other line of the file is kept.
     fn text(&self) -> String {
-        format!(
-            "# Setarile Cyber Universe (aplicatia Setari)\nfus_orar = \"{}{}\"\ntastatura = \"{}\"\n",
-            if self.zone < 0 { "-" } else { "+" },
-            self.zone.unsigned_abs(),
-            if self.ro { "ro" } else { "us" }
-        )
+        let mut old = [0u8; 1024];
+        let current = settings::read(&mut old);
+        let base = if current.is_empty() { "# Setarile Cyber Universe (aplicatia Setari)\n" } else { current };
+        let zone = format!("{}{}", if self.zone < 0 { "-" } else { "+" }, self.zone.unsigned_abs());
+        let (mut a, mut b) = ([0u8; 1024], [0u8; 1024]);
+        let steps = [("fus_orar", zone.as_str()), ("tastatura", if self.ro { "ro" } else { "us" }), ("putere", settings::POWER[self.power].0)];
+        let mut text = String::from(base);
+        for (key, value) in steps {
+            let n = settings::with(&text, key, value, &mut a).unwrap_or(0);
+            b[..n].copy_from_slice(&a[..n]);
+            text = String::from(core::str::from_utf8(&b[..n]).unwrap_or(""));
+        }
+        text
     }
 
     fn save(&mut self) {
@@ -138,12 +150,13 @@ impl Settings {
         match settings::save(text.as_bytes()) {
             Ok(path) => {
                 self.status = format!("salvat in {}", path);
-                self.saved = (self.zone, self.ro);
+                self.saved = (self.zone, self.ro, self.power);
                 println!(
-                    "settings: salvat fus_orar {}{}, tastatura {} in {}",
+                    "settings: salvat fus_orar {}{}, tastatura {}, putere {} in {}",
                     if self.zone < 0 { "-" } else { "+" },
                     self.zone.abs(),
                     if self.ro { "ro" } else { "us" },
+                    settings::POWER[self.power].0,
                     path
                 );
             }
@@ -235,6 +248,7 @@ impl Settings {
                 Kind::Zone if inside(MINUS, top, x, y) => self.zone = (self.zone - 1).max(-12),
                 Kind::Zone if inside(PLUS, top, x, y) => self.zone = (self.zone + 1).min(14),
                 Kind::Layout if inside(WIDE, top, x, y) => self.ro = !self.ro,
+                Kind::Power if inside(WIDE, top, x, y) => self.power = (self.power + 1) % settings::POWER.len(),
                 Kind::Open(path, arg) if inside(WIDE, top, x, y) => {
                     let r = if arg.is_empty() { cyber_user::spawn(path) } else { cyber_user::spawn_with(path, arg) };
                     self.status = if r < 0 { format!("{}: {}", path, error_text(r)) } else { format!("pornit {}", path) };
@@ -242,7 +256,7 @@ impl Settings {
                 }
                 _ => continue,
             }
-            if (self.zone, self.ro) != self.saved {
+            if (self.zone, self.ro, self.power) != self.saved {
                 self.status = "schimbat; apasa Salveaza".to_string();
             }
             return;
@@ -254,6 +268,7 @@ impl Settings {
         match kind {
             Kind::Zone => format!("UTC{}{}", if self.zone < 0 { "-" } else { "+" }, self.zone.unsigned_abs()),
             Kind::Layout => String::from(if self.ro { "romana" } else { "engleza" }),
+            Kind::Power => String::from(settings::POWER[self.power].1),
             Kind::Clock => match cyber_user::time() {
                 Some(t) => format!("{:02}:{:02}", (t.hour as i32 + self.zone).rem_euclid(24), t.minute),
                 None => String::from("--:--"),
@@ -305,7 +320,7 @@ impl Settings {
             }
             let buttons: &[((usize, usize, usize, usize), &str)] = match e.kind {
                 Kind::Zone => &[(MINUS, "-"), (PLUS, "+")],
-                Kind::Layout => &[(WIDE, "schimba")],
+                Kind::Layout | Kind::Power => &[(WIDE, "schimba")],
                 Kind::Open(..) => &[(WIDE, "Deschide")],
                 _ => &[],
             };
@@ -328,7 +343,8 @@ fn main() -> i64 {
     let mut s = Settings {
         zone,
         ro,
-        saved: (zone, ro),
+        power: settings::power(text),
+        saved: (zone, ro, settings::power(text)),
         panel: 0,
         query: String::new(),
         hits: Vec::new(),

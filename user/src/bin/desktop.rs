@@ -79,6 +79,8 @@ struct Desktop {
     /// P6-TUF-11: crashes since boot, and how many the user has already seen (a click on the notice hides it).
     crashes: u32,
     crashes_seen: u32,
+    /// P6-TUF-31: the power profile shown in the bar ("" before the first drawing).
+    power: &'static str,
 }
 
 impl Desktop {
@@ -117,6 +119,15 @@ impl Desktop {
         }
         let text = core::str::from_utf8(&s).unwrap_or("--:--");
         c.text(w - 5 * 12 - 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, text, TEXT, 2);
+        // P6-TUF-31: the power profile, small, before the clock (only the choice; no effect yet).
+        let power = power_profile();
+        let power_w = power.len() * 6 + 16;
+        c.fill(w - 5 * 12 - 24 - power_w, 8, power_w, BAR_H - 16, MENU);
+        c.text(w - 5 * 12 - 16 - power_w, (BAR_H - GLYPH_H) / 2, power, TEXT, 1);
+        if power != self.power {
+            println!("desktop: profil de putere {}", power);
+            self.power = power;
+        }
         let mut buf = [0u8; 160];
         let restart = cyber_user::restart_needed(&mut buf);
         let mut crash_buf = [0u8; 1024];
@@ -139,7 +150,7 @@ impl Desktop {
         }
         if !line.as_str().is_empty() {
             let x = NOTICE_X;
-            let room = w.saturating_sub(x + 5 * 12 + 40);
+            let room = w.saturating_sub(x + 5 * 12 + 40 + power_w + 12);
             let n = line.as_str().chars().count();
             // Big letters when they fit before the clock, small ones otherwise.
             let scale = if n * 12 <= room { 2 } else { 1 };
@@ -221,6 +232,12 @@ fn launcher(typed: &str) {
     }
 }
 
+/// P6-TUF-31: the name of the power profile chosen in the settings.
+fn power_profile() -> &'static str {
+    let mut buf = [0u8; 512];
+    cyber_user::settings::POWER[cyber_user::settings::power(cyber_user::settings::read(&mut buf))].1
+}
+
 /// Hour and minute of the computer's clock moved by the time zone from the settings (`settings` app).
 fn local_time() -> Option<(u8, u8)> {
     let mut buf = [0u8; 512];
@@ -237,7 +254,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, crashes: 0, crashes_seen: 0 };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, crashes: 0, crashes_seen: 0, power: "" };
     let mut ticks = 0u32;
     d.draw_logo();
     d.draw_bar();

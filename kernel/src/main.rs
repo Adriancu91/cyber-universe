@@ -458,6 +458,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-confidentialitate")]
     test_privacy();
 
+    #[cfg(feature = "test-putere")]
+    test_power();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2508,6 +2511,82 @@ fn test_privacy() {
     serial_println!("test: confidentialitate OK");
 }
 
+/// P6-TUF-31, scenario `putere`: the power profile switch (only the choice). `putere info` / `putere performanta` from the
+/// terminal keep the other settings; Settings finds the row by searching "putere", changes it and saves it without
+/// losing the other lines; the `putere` window (screenshot) changes it with a key. Nothing else changes.
+#[cfg(feature = "test-putere")]
+fn test_power() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let path = "/disk/config/settings.toml";
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all(path).unwrap_or_default()).into_owned();
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test putere: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/putere", args).expect("test: /bin/putere");
+        proc::wait(id)
+    };
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove(path);
+    fs::create(path, fs::Kind::File).expect("test: setari");
+    fs::write(path, 0, b"# setari de proba\nfus_orar = \"+2\"\ntastatura = \"ro\"\naltceva = \"pastrat\"\n").expect("test: setari");
+    assert!(run(&["putere", "info"]) == 0, "test putere: info");
+    assert!(run(&["putere", "performanta"]) == 0, "test putere: performanta");
+    let t = read();
+    assert!(
+        t == "# setari de proba\nfus_orar = \"+2\"\ntastatura = \"ro\"\naltceva = \"pastrat\"\nputere = \"performanta\"\n",
+        "test putere: setarile dupa `putere performanta`: {:?}",
+        t
+    );
+    assert!(run(&["putere", "info"]) == 0, "test putere: info 2");
+    assert!(run(&["putere", "turbo"]) == 2, "test putere: turbo nu iese cu 2");
+    serial_println!("test: putere din terminal OK");
+
+    // Settings: the search "putere" shows the row first; "schimba" moves performanta -> economic; Salveaza keeps the rest.
+    let settings = proc::spawn_path("/bin/settings", &["settings", "putere"]).expect("test: settings");
+    wait_for("setarile nu pornesc", &|| ui::top_window().is_some_and(|(o, _)| o == settings));
+    sched::sleep_ms(300);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 650, sy + 99); // schimba
+    click(sx + 637, sy + 409); // Salveaza
+    wait_for("setarile nu s-au salvat", &|| read().contains("putere = \"economic\""));
+    let t = read();
+    assert!(
+        t.contains("fus_orar = \"+2\"") && t.contains("tastatura = \"ro\"") && t.contains("altceva = \"pastrat\"") && t.contains("# setari de proba"),
+        "test putere: Setari a pierdut alte randuri: {:?}",
+        t
+    );
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test putere: setarile nu ies cu 0");
+    serial_println!("test: putere in Setari OK");
+
+    let win = proc::spawn_path("/bin/putere", &["putere"]).expect("test: /bin/putere");
+    wait_for("fereastra nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == win));
+    sched::sleep_ms(600);
+    serial_println!("PUTERE: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Char('2'));
+    wait_for("tasta 2 nu a salvat echilibrat", &|| read().contains("putere = \"echilibrat\""));
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test putere: fereastra nu iese cu 0");
+    assert!(read().contains("altceva = \"pastrat\""), "test putere: fereastra a pierdut alte randuri");
+    serial_println!("test: putere OK");
+}
+
 #[cfg(feature = "test-revenire-aleasa")]
 fn test_swap_with_old() {
     use drivers::keyboard::{Key, push_key};
@@ -4127,7 +4206,7 @@ fn test_desktop() {
     // (24 pixels each, 4 of margin, the bar is 32 high); the cursor is on Start (46, h - 16).
     let mut names: alloc::vec::Vec<_> = fs::list("/bin").expect("test: /bin").into_iter().map(|(n, _)| n).filter(|n| n != "desktop").collect();
     names.sort();
-    let items = names.len();
+    let items = names.len().min(28); // desktop.rs MAX_ITEMS: the rest are found with Cauta (the launcher)
     let demo = names.iter().position(|n| n == "demo").expect("test: /bin/demo");
     let demo_y = h - 32 - (items * 24 + 8) + 4 + demo * 24 + 12;
     push_mouse(MouseEvent { dx: 4, dy: demo_y as i16 - (h - 16) as i16, buttons: 0 });

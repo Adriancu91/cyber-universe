@@ -69,6 +69,12 @@
   Test: scenariul `arhive` (+ `tools/after-arhive.sh`).
 - P6-TUF-15: `imagini` — vizualizator PNG / JPEG / BMP (`jpeg.rs`, `bmp.rs` noi, de la zero): n / p = următoarea / anterioara din
   dosar, + / - / 0 / 1 = mărire, r = rotire, săgeți = mutare. Test: scenariul `imagini`.
+- P6-TUF-31: `putere` — profilul de putere (economic / echilibrat / performanță), **doar alegerea și afișarea**:
+  - se salvează în setări (`putere`), păstrând celelalte rânduri;
+  - apare în bara desktopului și în Setări → Sistem;
+  - nimic nu se schimbă încă pe calculator (efectul așteaptă paza termică a centrului).
+
+  `putere info`, `putere <profil>`. Test: scenariul `putere`.
 - P6-TUF-30: `confidentialitate` — pagina de confidențialitate, **doar afișare**, cu cinci pagini:
   - **Programe:** ce are voie fiecare program pornit (promisiuni, căi vizibile, secrete; „poate tot” când nu și-a pus limite);
   - **Secrete:** fișierele secrete prezente (doar numele) și cine le folosește acum;

@@ -1,5 +1,6 @@
 //! System settings, kept in `PATHS` (stick first) as `key = "value"` lines (the same small TOML subset as module.toml).
-//! Keys: `fus_orar` (hours added to the computer's clock, e.g. "+3") and `tastatura` ("us" or "ro").
+//! Keys: `fus_orar` (hours added to the computer's clock, e.g. "+3"), `tastatura` ("us" or "ro") and `putere` (the power
+//! profile, P6-TUF-31: "economic", "echilibrat", "performanta").
 
 /// P6-61 (C-84 item 7): the settings live on the stick when it is mounted with writing (they travel with it);
 /// the test disk / older place `/disk/config/` is the fallback (read when the stick has none, written when the
@@ -59,4 +60,52 @@ pub fn time_zone(text: &str) -> i32 {
         None => (1, v.trim_start_matches('+')),
     };
     digits.parse::<i32>().map(|h| (sign * h).clamp(-12, 14)).unwrap_or(0)
+}
+
+/// P6-TUF-31: the power profiles (setting value, name shown, what it is meant to do). Only the choice and its display
+/// exist; nothing changes on the machine yet (that needs the centre's thermal guard first).
+pub const POWER: [(&str, &str, &str); 3] = [
+    ("economic", "Economic", "mai putina caldura si zgomot: un singur nucleu, lucrari grele amanate"),
+    ("echilibrat", "Echilibrat", "implicit: cum merge sistemul azi"),
+    ("performanta", "Performanta", "tot procesorul la lucru, pentru compilari si calcule lungi"),
+];
+/// The profile used when none is chosen.
+pub const POWER_DEFAULT: usize = 1;
+
+/// The power profile in settings text (index in `POWER`); `POWER_DEFAULT` when not set or unknown.
+pub fn power(text: &str) -> usize {
+    value(text, "putere").and_then(|v| POWER.iter().position(|p| p.0 == v)).unwrap_or(POWER_DEFAULT)
+}
+
+/// Settings text with `key = "value"` set, written into `out`: the key's line replaced, or added at the end; every
+/// other line kept. Returns the length, or None when `out` is too small.
+pub fn with(text: &str, key: &str, value: &str, out: &mut [u8]) -> Option<usize> {
+    let mut n = 0;
+    let mut put = |s: &str, n: &mut usize| -> Option<()> {
+        let end = n.checked_add(s.len()).filter(|&e| e <= out.len())?;
+        out[*n..end].copy_from_slice(s.as_bytes());
+        *n = end;
+        Some(())
+    };
+    let mut done = false;
+    for line in text.lines() {
+        if line.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
+            if done {
+                continue;
+            }
+            done = true;
+            for part in [key, " = \"", value, "\"\n"] {
+                put(part, &mut n)?;
+            }
+        } else {
+            put(line, &mut n)?;
+            put("\n", &mut n)?;
+        }
+    }
+    if !done {
+        for part in [key, " = \"", value, "\"\n"] {
+            put(part, &mut n)?;
+        }
+    }
+    Some(n)
 }
