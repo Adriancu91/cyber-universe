@@ -1014,6 +1014,33 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
         },
         // P6-TUF-11: the crashes since boot (`cadere::summary`).
         6 => crate::cadere::summary().into_bytes(),
+        // P6-TUF-30: the Privacy page (display only). `prog<TAB>id<TAB>name<TAB>Rights::describe` per running program,
+        // then `secret<TAB>path` for every secret file present (only its name, never its content) and
+        // `nucleu<TAB>path` for the files only the kernel reads.
+        7 => {
+            use crate::proc::rights::{HUB_DIRS, KERNEL_ONLY_NAMES, SECRET_DIRS, SECRET_NAMES};
+            let mut text = alloc::string::String::new();
+            for (id, name, rights) in crate::proc::rights_list() {
+                text.push_str(&alloc::format!("prog\t{}\t{}\t{}\n", id, name, rights));
+            }
+            for dir in SECRET_DIRS {
+                for name in SECRET_NAMES {
+                    let path = alloc::format!("{}/{}", dir, name);
+                    if crate::fs::kind(&path).is_ok() {
+                        text.push_str(&alloc::format!("secret\t{}\n", path));
+                    }
+                }
+            }
+            for dir in HUB_DIRS {
+                for name in KERNEL_ONLY_NAMES {
+                    let path = alloc::format!("{}/{}", dir, name);
+                    if crate::fs::kind(&path).is_ok() {
+                        text.push_str(&alloc::format!("nucleu\t{}\n", path));
+                    }
+                }
+            }
+            text.into_bytes()
+        }
         _ => return E_INVALID,
     };
     if (data.len() as u64) > len {

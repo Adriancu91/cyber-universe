@@ -184,6 +184,37 @@ impl Rights {
         }
     }
 
+    /// P6-TUF-30 (the Privacy app, display only): `<promises>\t<visible paths>\t<secrets>`. Promises as a number;
+    /// visible paths `-` (every path) or `path:rwc,...` (`-` for a right not held), `!` after the list when it is closed;
+    /// secrets `-` or their paths separated by commas, `!` when given up for good.
+    pub fn describe(&self) -> String {
+        let unveiled = match &self.unveiled {
+            None => String::from("-"),
+            Some(list) => {
+                let mut s = String::new();
+                for (i, (p, r)) in list.iter().enumerate() {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    s.push_str(p);
+                    s.push(':');
+                    s.push(if r & R_READ != 0 { 'r' } else { '-' });
+                    s.push(if r & R_WRITE != 0 { 'w' } else { '-' });
+                    s.push(if r & R_CREATE != 0 { 'c' } else { '-' });
+                }
+                if self.unveil_closed {
+                    s.push('!');
+                }
+                s
+            }
+        };
+        let mut secrets = if self.secrets.is_empty() { String::from("-") } else { self.secrets.join(",") };
+        if self.secrets_closed {
+            secrets.push('!');
+        }
+        alloc::format!("{}\t{}\t{}", self.promises, unveiled, secrets)
+    }
+
     /// Whether the entry `name` of directory `dir` shows in `list` (hidden secrets and hidden paths do not).
     pub fn visible_entry(&self, dir: &str, name: &str) -> bool {
         let full = if dir.ends_with('/') { alloc::format!("{}{}", dir, name) } else { alloc::format!("{}/{}", dir, name) };

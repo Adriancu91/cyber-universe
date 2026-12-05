@@ -18,6 +18,19 @@ fn main() -> i64 {
             unsafe { (8 as *mut u64).write_volatile(1) };
         }
         Some("panica") => panic!("panica de proba (scenariul cadere)"),
+        // P6-TUF-30, scenario `confidentialitate`: a program with limits that stays a while (the Privacy page lists it):
+        // one secret, one visible folder (read), only the "files" promise; then a spawn it no longer may (a refusal).
+        Some("limitat") => {
+            let ok = rights::ask_secret("/disk/github.token") == 0
+                && rights::unveil("/disk/documente", rights::READ) == 0
+                && rights::unveil_close() == 0
+                && rights::promise(rights::STDIO | rights::RPATH) >= 0;
+            println!("hello: limitat {}", if ok { "gata" } else { "ESUAT" });
+            let refused = cyber_user::spawn("/bin/hello") == E_DENIED;
+            println!("hello: pornirea altui program {}", if refused { "refuzata" } else { "NEREFUZATA" });
+            cyber_user::sleep_ms(cyber_user::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(5000));
+            return if ok && refused { 0 } else { 1 };
+        }
         _ => {}
     }
     println!("hello din ELF");

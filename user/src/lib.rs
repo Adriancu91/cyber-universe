@@ -315,6 +315,12 @@ pub fn restart_needed(buf: &mut [u8]) -> Option<(&str, &str)> {
     core::str::from_utf8(&buf[..n as usize]).ok()?.split_once('\t')
 }
 
+/// P6-TUF-30: the Privacy page's facts (see the kernel's sysinfo kind 7): `prog`, `secret` and `nucleu` rows,
+/// tab-separated. Returns the bytes written to `buf` or a negative error (E_INVALID: `buf` too small).
+pub fn privacy(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 7, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
 /// Stops the program `id` (it ends with code -9).
 pub fn kill(id: u64) -> i64 {
     syscall3(SYS_KILL, id, 0, 0)

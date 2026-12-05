@@ -69,6 +69,14 @@
   Test: scenariul `arhive` (+ `tools/after-arhive.sh`).
 - P6-TUF-15: `imagini` — vizualizator PNG / JPEG / BMP (`jpeg.rs`, `bmp.rs` noi, de la zero): n / p = următoarea / anterioara din
   dosar, + / - / 0 / 1 = mărire, r = rotire, săgeți = mutare. Test: scenariul `imagini`.
+- P6-TUF-30: `confidentialitate` — pagina de confidențialitate, **doar afișare**, cu cinci pagini:
+  - **Programe:** ce are voie fiecare program pornit (promisiuni, căi vizibile, secrete; „poate tot” când nu și-a pus limite);
+  - **Secrete:** fișierele secrete prezente (doar numele) și cine le folosește acum;
+  - **Module:** fără limite proprii până la P6-TUF-27;
+  - **Urme:** /tmp, pagini web, coș, istoricul terminalului, conversații Kronos, rapoarte; `f` le deschide în Fișiere;
+  - **Refuzuri:** ultimele refuzuri din jurnal.
+
+  `confidentialitate text` scrie totul ca text. Apelul `sysinfo` 7. Test: scenariul `confidentialitate` (cu `hello limitat`).
 - P6-TUF-29: `discuri` — discurile văzute de OS, **doar citire**: SSD NVMe, discuri SATA, stickuri; partițiile (fâșie +
   rânduri: tabelă, tip, format, mărime, unde e montată, `cyber.rw`), cât e de plină fiecare partiție montată și sănătatea
   spusă de disc (NVMe: jurnalul de sănătate; SATA: SMART), cu verdict bun / atenție / rău. `discuri lista`,

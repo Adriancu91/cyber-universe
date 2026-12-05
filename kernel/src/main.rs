@@ -455,6 +455,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-discuri")]
     test_disks();
 
+    #[cfg(feature = "test-confidentialitate")]
+    test_privacy();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2442,6 +2445,67 @@ fn test_disks() {
     assert!(sums() == before, "test discuri: s-a schimbat ceva pe un disc");
     serial_println!("test: discuri: nimic scris pe discuri (sume la fel)");
     serial_println!("test: discuri OK");
+}
+
+/// P6-TUF-30, scenario `confidentialitate`: the Privacy page (display only). A program with limits runs (`hello limitat`:
+/// one secret, one visible folder, only the "files" promise, then a refused spawn); a secret file, the bin, a web page
+/// and the terminal history exist. `confidentialitate text` must show all of it; then the window (screenshot of the
+/// Programe page, then every page). Nothing may change: the files are the same afterwards.
+#[cfg(feature = "test-confidentialitate")]
+fn test_privacy() {
+    use drivers::keyboard::{Key, push_key};
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    for d in ["/disk/.cos", "/disk/documente", "/disk/config", "/tmp", "/tmp/web"] {
+        let _ = fs::create(d, fs::Kind::Dir);
+    }
+    put("/disk/github.token", b"valoare de proba, nu e un token");
+    put("/disk/.cos/vechi.txt", b"un fisier sters");
+    put("/disk/documente/scrisoare.txt", b"Draga ...");
+    put("/disk/config/istoric-terminal.txt", b"ls\nharta\n");
+    put("/tmp/web/pagina.txt", b"o pagina citita");
+    let snapshot = || -> alloc::vec::Vec<alloc::vec::Vec<u8>> {
+        ["/disk/github.token", "/disk/.cos/vechi.txt", "/disk/config/istoric-terminal.txt", "/tmp/web/pagina.txt"]
+            .iter()
+            .map(|p| fs::read_all(p).unwrap_or_default())
+            .collect()
+    };
+    let before = snapshot();
+    let limited = proc::spawn_path("/bin/hello", &["hello", "limitat", "8000"]).expect("test: /bin/hello");
+    sched::sleep_ms(500);
+    let rows = proc::rights_list();
+    for (id, name, r) in &rows {
+        info!("test: confidentialitate: {} {} {}", id, name, r);
+    }
+    assert!(
+        rows.iter().any(|(id, _, r)| *id == limited && r == "3\t/disk/documente:r--!\t/disk/github.token"),
+        "test confidentialitate: drepturile lui hello limitat"
+    );
+    let run = proc::spawn_path("/bin/confidentialitate", &["confidentialitate", "text"]).expect("test: /bin/confidentialitate");
+    assert!(proc::wait(run) == 0, "test confidentialitate: text");
+    serial_println!("test: confidentialitate din terminal OK");
+    let win = proc::spawn_path("/bin/confidentialitate", &["confidentialitate"]).expect("test: /bin/confidentialitate");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test confidentialitate: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(800);
+    serial_println!("CONFIDENTIALITATE: captura");
+    sched::sleep_ms(1500);
+    for k in ['2', '3', '4', '5'] {
+        push_key(Key::Char(k));
+        sched::sleep_ms(300);
+    }
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test confidentialitate: fereastra nu iese cu 0");
+    assert!(proc::wait(limited) == 0, "test confidentialitate: hello limitat nu iese cu 0");
+    assert!(snapshot() == before, "test confidentialitate: s-a schimbat un fisier");
+    serial_println!("test: confidentialitate: nimic schimbat");
+    serial_println!("test: confidentialitate OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]
