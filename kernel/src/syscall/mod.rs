@@ -59,6 +59,11 @@ pub const SYS_FS_SPACE: u64 = 47;
 /// P6-TUF-18: screen_capture(window, buf, len): a picture of the screen (window = 0) or of its topmost window (1),
 /// without the cursor and the caller's own windows, as 0x00RRGGBB pixels into buf (len pixels). Returns w | h << 16.
 pub const SYS_SCREEN_CAPTURE: u64 = 48;
+/// P6-TUF-24: audio(op, a2, a3): the sound card. op 0 = text about it into (buf a2, len a3), returns its length;
+/// 1 = play (buf a2, len a3) of 16-bit stereo 48 kHz PCM, waits while the ring is full, returns the bytes taken;
+/// 2 = start the card (explicit command on real hardware), its text or the reason it was refused into (a2, a3),
+/// NUL-ended; 3 = volume a2 (0..100); 4 = wait until everything written was played; 5 = stop now.
+pub const SYS_AUDIO: u64 = 49;
 
 mod net;
 mod ui;
@@ -115,6 +120,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
         | SYS_TERM_READ | SYS_TERM_WRITE => P_UI,
         SYS_MODULE => P_MODULE,
+        SYS_AUDIO => P_UI,
         _ => return None, // unknown: refused below as E_INVALID
     })
 }
@@ -165,6 +171,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_TIME => time(),
         SYS_SCREEN_SIZE => ui::screen_size(),
         SYS_SCREEN_CAPTURE => ui::screen_capture(a1, a2, _a3),
+        SYS_AUDIO => audio(a1, a2, _a3),
         SYS_SYSINFO => sysinfo(a1, a2, _a3),
         SYS_KILL => {
             if crate::proc::kill(a1) { 0 } else { E_NOT_FOUND }
@@ -550,6 +557,100 @@ fn fs_error(e: crate::fs::FsError) -> i64 {
         FsError::ReadOnly => E_READ_ONLY,
         FsError::NotEmpty => E_NOT_EMPTY,
         FsError::NoSpace => E_NO_SPACE,
+        _ => E_INVALID,
+    }
+}
+
+/// Copies `text` into the program's buffer (address, length), NUL-ended when it fits; returns the bytes copied.
+fn put_text(buf: u64, len: u64, text: &str) -> Result<usize, i64> {
+    if !user_range_ok(buf, len, true) {
+        return Err(E_FAULT);
+    }
+    let n = text.len().min(len as usize);
+    // SAFETY: the range was just checked to be writable user memory of the current address space; n <= len.
+    unsafe {
+        core::ptr::copy_nonoverlapping(text.as_ptr(), buf as *mut u8, n);
+        if n < len as usize {
+            (buf as *mut u8).add(n).write(0);
+        }
+    }
+    Ok(n)
+}
+
+/// The sound card (P6-TUF-24): see `SYS_AUDIO`.
+fn audio(op: u64, a2: u64, a3: u64) -> i64 {
+    use crate::drivers::hda::{HDA, turn_on};
+    match op {
+        0 => {
+            let text = match HDA.lock().as_ref() {
+                Some(h) => h.describe(),
+                None if crate::pci::find_all(0x04, 0x03, 0x00).is_empty() => alloc::string::String::from("sunet: nu exista placa de sunet HD Audio\n"),
+                None => alloc::string::String::from("sunet: placa de sunet e oprita (pornire: sunet porneste)\n"),
+            };
+            put_text(a2, a3, &text).map_or_else(|e| e, |n| n as i64)
+        }
+        1 => {
+            if a3 > 256 * 1024 || !user_range_ok(a2, a3, false) {
+                return if a3 > 256 * 1024 { E_INVALID } else { E_FAULT };
+            }
+            // SAFETY: the whole range was just checked to be mapped user memory of the current address space.
+            let pcm = unsafe { core::slice::from_raw_parts(a2 as *const u8, a3 as usize) };
+            let mut done = 0;
+            while done < pcm.len() {
+                let n = match HDA.lock().as_mut() {
+                    Some(h) => h.write(&pcm[done..]),
+                    None => return E_NOT_FOUND,
+                };
+                done += n;
+                if done < pcm.len() {
+                    if sched::killed() {
+                        break;
+                    }
+                    sched::sleep_ms(10);
+                }
+            }
+            done as i64
+        }
+        2 => match turn_on() {
+            Ok(t) => put_text(a2, a3, &t).map_or_else(|e| e, |n| n as i64),
+            Err(e) => {
+                crate::warn!("sunet: {}", e);
+                let _ = put_text(a2, a3, &e);
+                if e.contains("nu pornesc") { E_BUSY } else { E_NOT_FOUND }
+            }
+        },
+        3 => match HDA.lock().as_mut() {
+            Some(h) => {
+                h.set_volume(a2.min(100) as u8);
+                0
+            }
+            None => E_NOT_FOUND,
+        },
+        4 => {
+            let deadline = crate::time::uptime_ms().unwrap_or(0) + 5000;
+            loop {
+                match HDA.lock().as_mut() {
+                    Some(h) => {
+                        h.update();
+                        if h.pending() == 0 {
+                            return 0;
+                        }
+                    }
+                    None => return E_NOT_FOUND,
+                }
+                if sched::killed() || crate::time::uptime_ms().unwrap_or(0) > deadline {
+                    return 0;
+                }
+                sched::sleep_ms(10);
+            }
+        }
+        5 => match HDA.lock().as_mut() {
+            Some(h) => {
+                h.stop();
+                0
+            }
+            None => E_NOT_FOUND,
+        },
         _ => E_INVALID,
     }
 }

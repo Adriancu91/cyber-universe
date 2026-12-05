@@ -48,6 +48,7 @@ pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
 pub const SYS_CRASH: u64 = 46;
 pub const SYS_FS_SPACE: u64 = 47;
 pub const SYS_SCREEN_CAPTURE: u64 = 48;
+pub const SYS_AUDIO: u64 = 49;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -416,6 +417,46 @@ pub fn screen_capture(window: bool, buf: &mut [u32]) -> Result<(usize, usize), i
         return Err(r);
     }
     Ok(((r & 0xFFFF) as usize, ((r >> 16) & 0xFFFF) as usize))
+}
+
+/// Sound (P6-TUF-24): the PCM format the card plays (16-bit little-endian stereo, interleaved).
+pub const AUDIO_RATE: u32 = 48_000;
+
+/// Text about the sound card (or why there is none) into `buf`; returns its length.
+pub fn audio_info(buf: &mut [u8]) -> usize {
+    syscall3(SYS_AUDIO, 0, buf.as_mut_ptr() as u64, buf.len() as u64).max(0) as usize
+}
+
+/// Starts the sound card (needed on real hardware). Its text, or the reason it was refused, goes into `buf`
+/// (NUL-ended): Ok(length) or Err((error, length)).
+pub fn audio_start(buf: &mut [u8]) -> Result<usize, (i64, usize)> {
+    let r = syscall3(SYS_AUDIO, 2, buf.as_mut_ptr() as u64, buf.len() as u64);
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    if r < 0 { Err((r, end)) } else { Ok((r as usize).min(buf.len())) }
+}
+
+/// Plays 16-bit stereo 48 kHz PCM (waits while the card's ring is full); returns the bytes taken.
+pub fn audio_write(pcm: &[u8]) -> Result<usize, i64> {
+    let r = syscall3(SYS_AUDIO, 1, pcm.as_ptr() as u64, pcm.len() as u64);
+    if r < 0 { Err(r) } else { Ok(r as usize) }
+}
+
+/// Volume of the card, 0..=100 (100 = 0 dB).
+pub fn audio_volume(v: u8) -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 3, v as u64, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
+}
+
+/// Waits until everything written was played (at most a few seconds).
+pub fn audio_drain() -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 4, 0, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
+}
+
+/// Stops the sound at once.
+pub fn audio_stop() -> Result<(), i64> {
+    let r = syscall3(SYS_AUDIO, 5, 0, 0);
+    if r < 0 { Err(r) } else { Ok(()) }
 }
 
 /// Size of the file at `path`, or a negative error.

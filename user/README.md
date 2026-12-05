@@ -38,6 +38,8 @@
   Citește tabele xref clasice și comprimate, fluxuri de obiecte, Flate/ASCIIHex/ASCII85/RunLength, fonturi Type0 cu ToUnicode;
   repară tabela stricată prin căutare; refuză fișierele cu parolă. Inspirație: specificația publică PDF 1.7 (ISO 32000-1),
   fără cod străin. Test: scenariul `pdf` (+ `tools/after-pdf.sh` compară cuvintele cu `pdftotext`).
+- P6-TUF-24 (pasul 1): `sunet` — placa de sunet: `sunet` (ce placă, ce ieșiri), `sunet porneste` (pe hardware real e oprită
+  până la această comandă), `sunet ton <Hz> <ms> [amplitudine%]`, `sunet volum <0..100>`, `sunet opreste`. Test: scenariul `sunet`.
 - P6-TUF-21: `terminal` cu tab-uri (Ctrl+T / W / J / K, câte un shell pe tab) și istoric comun păstrat pe disc
   (`config/istoric-terminal.txt`): Sus / Jos, Ctrl+R caută, Ctrl+U / D derulează. Test: scenariile `terminal2` și `terminal`.
 - P6-TUF-20: `editor` mai bun — tab-uri (până la 5 fișiere, Ctrl+O / N / T / W), numere de rând, Ctrl+F caută,

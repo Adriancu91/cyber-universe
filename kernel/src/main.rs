@@ -153,6 +153,7 @@ extern "C" fn kernel_main() -> ! {
         fs::mount_best(sticks.into_iter().map(|s| alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn block::BlockDevice>).collect(), "/usb");
     }
     versiune::record_at_boot("/usb"); // P6-TUF-07: the version this boot runs (a later update asks for a restart)
+    drivers::hda::init_boot(); // P6-TUF-24: after /usb (never during a board test); real hardware: only on command
     apply_settings();
     // Every Limine response has been read (memory map, HHDM, framebuffer, RSDP, modules): its memory can be reused.
     mem::reclaim_bootloader();
@@ -441,6 +442,9 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-pdf")]
     test_pdf();
+
+    #[cfg(feature = "test-sunet")]
+    test_sound();
 
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
@@ -2266,6 +2270,27 @@ fn test_pdf() {
     push_key(Key::Escape);
     assert!(proc::wait(win) == 0, "test pdf: fereastra nu iese cu 0");
     serial_println!("test: pdf OK");
+}
+
+#[cfg(feature = "test-sunet")]
+fn test_sound() {
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/sunet", args).expect("test: /bin/sunet");
+        proc::wait(id)
+    };
+    assert!(drivers::hda::HDA.lock().is_some(), "test sunet: placa de sunet nu a pornit in masina virtuala");
+    assert!(run(&["sunet"]) == 0, "test sunet: info");
+    assert!(run(&["sunet", "porneste"]) == 0, "test sunet: porneste (deja pornita)");
+    assert!(run(&["sunet", "ton", "5", "100"]) == 1, "test sunet: 5 Hz nu iese cu 1");
+    assert!(run(&["sunet", "volum", "101"]) == 1, "test sunet: volum 101 nu iese cu 1");
+    assert!(run(&["sunet", "ton", "440", "1000", "50"]) == 0, "test sunet: tonul");
+    let (played, underruns) = drivers::hda::HDA.lock().as_ref().map(|h| (h.played, h.underruns)).unwrap_or((0, 0));
+    serial_println!("test: sunet: {} octeti cantati de placa, {} goluri", played, underruns);
+    assert!(played >= 192_000, "test sunet: placa nu a cantat tot tonul");
+    sched::sleep_ms(1500); // the follower stops the idle stream after a second
+    assert!(drivers::hda::HDA.lock().as_ref().is_some_and(|h| !h.running), "test sunet: fluxul nu se opreste singur");
+    assert!(run(&["sunet"]) == 0, "test sunet: info dupa");
+    serial_println!("test: sunet OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]

@@ -47,3 +47,6 @@ decoda), apoi un format modern. Fără sunet nu există player, deci prima treap
 Specificația publică Intel High Definition Audio (rev. 1.0a); specificațiile publice FLAC (RFC 9639), Vorbis I (Xiph.org),
 Ogg (RFC 3533), RIFF/WAVE (documentația Microsoft), AVI / MJPEG (documentația Microsoft OpenDML). Driverele altor sisteme
 nu sunt citite ca cod (Linux e GPL). Codul e scris de la zero.
+
+## Stare
+- 2026-12-05: pasul 1 (driverul HDA + `/bin/sunet`) gata pe `wip/tuf-sunet`. Scenariul `sunet` trece: tonul de 440 Hz ajunge identic în WAV-ul scris de QEMU. Condițiile centrului sunt respectate: pornit la boot doar în mașina virtuală, pe hardware real doar cu `sunet porneste`, refuzat cu test de placă pe stick. Placa reală e neîncercată.
