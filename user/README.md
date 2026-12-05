@@ -69,6 +69,12 @@
   Test: scenariul `arhive` (+ `tools/after-arhive.sh`).
 - P6-TUF-15: `imagini` — vizualizator PNG / JPEG / BMP (`jpeg.rs`, `bmp.rs` noi, de la zero): n / p = următoarea / anterioara din
   dosar, + / - / 0 / 1 = mărire, r = rotire, săgeți = mutare. Test: scenariul `imagini`.
+- P6-TUF-32: `cauta` — căutare instantă în fișiere: rezultatele se schimbă la fiecare literă tastată.
+  - **Nume:** un index de nume al stickului și al discului, păstrat în `/tmp` pe sesiune.
+  - **Conținut** (Tab): un index de cuvinte al fișierelor text, cu rândul găsit afișat.
+  - Diacriticele și literele mari nu contează. Enter deschide fișierul cu programul potrivit (`opener.rs`, folosit și de Fișiere), Dreapta deschide dosarul.
+  - `cauta nume …`, `cauta continut …`, `cauta index`. În lansator, Tab trimite textul tastat la căutare.
+  - Test: scenariul `cauta`.
 - P6-TUF-31: `putere` — profilul de putere (economic / echilibrat / performanță), **doar alegerea și afișarea**:
   - se salvează în setări (`putere`), păstrând celelalte rânduri;
   - apare în bara desktopului și în Setări → Sistem;

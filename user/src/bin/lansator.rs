@@ -31,7 +31,8 @@ const PICK: u32 = 0x00_20_70_C0;
 const ACCENT: u32 = 0x00_40_D0_FF;
 
 /// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 37] = [
+const CATALOG: [(&str, &str, &str); 38] = [
+    ("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e"),
     ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
     ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
     ("arhive", "Arhive", "zip tar gz tgz comprima dezarhiveaza despacheteaza impacheteaza"),
@@ -157,12 +158,12 @@ impl Launcher {
         match self.hits.first() {
             Some(&i) if !words.is_empty() => {
                 println!("lansator: \"{}\": {} rezultate, primul {}", self.query, self.hits.len(), self.apps[i].name);
-                self.status = "Enter = porneste, sus/jos = alege, Esc = iesire".to_string();
+                self.status = "Enter = porneste, sus/jos = alege, Tab = cauta in fisiere, Esc = iesire".to_string();
             }
             Some(_) => self.status = format!("{} programe; scrie ca sa cauti", self.hits.len()),
             None => {
                 println!("lansator: \"{}\": nimic", self.query);
-                self.status = format!("niciun program pentru \"{}\"", self.query);
+                self.status = format!("niciun program pentru \"{}\"; Tab = cauta in fisiere", self.query);
             }
         }
     }
@@ -186,6 +187,12 @@ impl Launcher {
         match k {
             '\u{1b}' => return false,
             '\n' => return !self.launch(self.pick),
+            // P6-TUF-32: Tab looks for the typed text in the files (names and content) instead of the programs.
+            '\t' if !self.query.is_empty() => {
+                let r = cyber_user::spawn_with("/bin/cauta", &self.query);
+                println!("lansator: caut \"{}\" in fisiere{}", self.query, if r < 0 { " (nu porneste)" } else { "" });
+                return r < 0;
+            }
             '\u{8}' => {
                 self.query.pop();
                 self.search();

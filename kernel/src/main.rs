@@ -461,6 +461,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-putere")]
     test_power();
 
+    #[cfg(feature = "test-cauta")]
+    test_search();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2585,6 +2588,51 @@ fn test_power() {
     assert!(proc::wait(win) == 0, "test putere: fereastra nu iese cu 0");
     assert!(read().contains("altceva = \"pastrat\""), "test putere: fereastra a pierdut alte randuri");
     serial_println!("test: putere OK");
+}
+
+/// P6-TUF-32, scenario `cauta`: instant search on the test disk (tests/disk/cauta: a letter, a recipe, a program, a
+/// picture, a sound). By name (the program that opens each), by content without diacritics ("craciun" finds "Crăciun"),
+/// several words, nothing; the second run reads the names index from /tmp. Then the launcher's Tab hands the typed text
+/// to the search window (content page: screenshot).
+#[cfg(feature = "test-cauta")]
+fn test_search() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/cauta", args).expect("test: /bin/cauta");
+        proc::wait(id)
+    };
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test cauta: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    assert!(run(&["cauta", "nume", "cozonac"]) == 0, "test cauta: nume cozonac");
+    assert!(run(&["cauta", "nume", "vacanta"]) == 0, "test cauta: nume vacanta");
+    assert!(run(&["cauta", "nume", "documente"]) == 0, "test cauta: nume documente");
+    assert!(run(&["cauta", "continut", "craciun"]) == 0, "test cauta: continut craciun");
+    assert!(run(&["cauta", "continut", "cozonac"]) == 0, "test cauta: continut cozonac");
+    assert!(run(&["cauta", "continut", "cozonac", "pufos"]) == 0, "test cauta: continut cozonac pufos");
+    assert!(run(&["cauta", "nume", "zzzz"]) == 1, "test cauta: zzzz nu iese cu 1");
+    serial_println!("test: cauta din terminal OK");
+    let launcher = proc::spawn_path("/bin/lansator", &["lansator", "cozonac"]).expect("test: /bin/lansator");
+    wait_for("lansatorul nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == launcher));
+    sched::sleep_ms(300);
+    push_key(Key::Tab);
+    assert!(proc::wait(launcher) == 0, "test cauta: lansatorul nu iese cu 0 dupa Tab");
+    wait_for("fereastra de cautare nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o != launcher));
+    let (search, _) = ui::top_window().unwrap();
+    sched::sleep_ms(500);
+    push_key(Key::Tab);
+    sched::sleep_ms(1500);
+    serial_println!("CAUTA: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    sched::sleep_ms(200);
+    push_key(Key::Escape);
+    assert!(proc::wait(search) == 0, "test cauta: fereastra nu iese cu 0");
+    serial_println!("test: cauta OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]

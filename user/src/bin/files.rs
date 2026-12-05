@@ -324,10 +324,10 @@ impl Files {
                 let r = spawn(&p);
                 self.status = if r < 0 { format!("nu porneste: {}", error_text(r)) } else { format!("pornit: {}", p) };
             } else {
-                // Everything else opens in the text editor.
-                let r = cyber_user::spawn_with("/bin/editor", &p);
-                self.status =
-                    if r < 0 { format!("editorul nu porneste: {}", error_text(r)) } else { format!("deschis in editor: {}", p) };
+                // P6-TUF-32: pictures, PDFs, sound, films, archives in their program; everything else in the text editor.
+                let app = cyber_user::opener::app_for(&p);
+                let r = cyber_user::spawn_with(app, &p);
+                self.status = if r < 0 { format!("{} nu porneste: {}", app, error_text(r)) } else { format!("deschis cu {}: {}", app, p) };
             }
         }
     }

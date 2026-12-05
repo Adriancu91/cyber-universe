@@ -128,6 +128,7 @@ pub mod gfx;
 pub mod heap;
 pub mod https;
 pub mod net;
+pub mod opener;
 pub mod settings;
 pub mod text;
 
