@@ -70,6 +70,13 @@
   section.qemu { border-color:rgba(167,139,250,.55); background:linear-gradient(180deg, rgba(167,139,250,.12), var(--card)); }
   section.qemu h2 span:first-child { color:#C4B5FD; }
   .cip.neutru { color:var(--text); border-color:var(--linie); }
+  .unelte-filtre { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 12px; }
+  .unelte-filtre button { cursor:pointer; }
+  .unelte-filtre button.ales { outline:2px solid var(--linie); }
+  td.st-merge { color:var(--verde); } td.st-pica { color:var(--rosu); font-weight:600; }
+  td.st-netestat { color:var(--galben); } td.st-plan, td.st-lipseste { color:var(--gri); }
+  td.teste span { margin-right:8px; white-space:nowrap; }
+  td.teste .trecut { color:var(--verde); } td.teste .picat { color:var(--rosu); }
 
   .cifra { font-size:24px; font-weight:700; color:var(--text); }
   .cifra small { font-size:13px; color:var(--gri); font-weight:400; }
@@ -176,6 +183,7 @@
   <a href="#aplicatii" data-fila="aplicatii">Aplicații și unelte</a>
   <a href="#jurnale" data-fila="jurnale">Jurnale</a>
   <a href="#sinc" data-fila="sinc">Sincronizare și copii</a>
+  <a href="#unelte" data-fila="unelte">Unelte (raport)</a>
 </nav>
 <main>
   <div class="fila" id="f-acum"></div>
@@ -184,6 +192,7 @@
   <div class="fila" id="f-os"></div>
   <div class="fila" id="f-aplicatii"></div>
   <div class="fila" id="f-sinc"></div>
+  <div class="fila" id="f-unelte"></div>
   <div class="fila" id="f-jurnale"><div id="jurnal-cauta"></div><div id="jurnal-stare"></div></div>
 </main>
 <footer id="subsol"></footer>
@@ -193,7 +202,7 @@
 // P6-TUF-03: the buttons send commands to the panel's server (header X-Cyber-Panou); red ones are blocked, yellow ones
 // ask "Sigur? Da / Nu" first; the kernel checks every level again. Nothing here touches the board's tests or trainings.
 const REFRESH_MS = 30000;
-const TABS = ["acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc"];
+const TABS = ["acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc", "unelte"];
 let catalog = null, last = null;
 
 function el(tag, cls, text) {
@@ -869,6 +878,61 @@ function render(st) {
     "Hub-ul citit de server la " + clock(st.ultima_citire) + " (la ~1 min) · pagina se reîmprospătează singură · doar citire";
 }
 
+
+// ---------- P6-TUF-67 (queue #64): the weekly tools report ----------
+const TOOL_STATES = [["toate", "toate", "neutru"], ["merge", "merg", "bine"], ["pica", "pică", "rau"],
+  ["facut, netestat inca", "netestate încă", "galben"], ["plan", "doar plan", "neutru"], ["lipseste", "lipsesc", "neutru"]];
+let tools = null, toolsFilter = "toate";
+function toolStateClass(s) {
+  return { "merge": "st-merge", "pica": "st-pica", "facut, netestat inca": "st-netestat", "plan": "st-plan", "lipseste": "st-lipseste" }[s] || "";
+}
+function toolStateText(s) {
+  return { "merge": "merge", "pica": "pică", "facut, netestat inca": "făcut, netestat încă", "plan": "doar plan", "lipseste": "lipsește" }[s] || s;
+}
+function renderTools() {
+  const f = document.getElementById("f-unelte");
+  const c = card("Hub · TUF · raportul săptămânal al uneltelor (duminică 03:00)");
+  if (!tools) {
+    c.append(el("div", "gol", "Raportul nu s-a făcut încă (cyber-unelte.timer, duminică la 03:00; sau tools/panou/unelte.py)."));
+    f.replaceChildren(c); return;
+  }
+  const n = tools.numar || {};
+  line(c, "Făcut la", tools.generat + (tools.rulat ? " · cu testele QEMU rulate acum" : " · fără rulare acum; rezultatele testelor sunt de la rularea anterioară, cât timp ramura nu s-a schimbat"));
+  line(c, "Pe scurt", tools.randuri.length + " rânduri în coadă · " + (n["merge"] || 0) + " merg · " + (n["pica"] || 0) + " pică · " +
+    (n["facut, netestat inca"] || 0) + " netestate încă · " + (n["plan"] || 0) + " doar plan · " + (n["lipseste"] || 0) + " lipsesc");
+  line(c, "Unde e codul", tools.in_main + " în main · " + tools.doar_pe_ramura + " doar pe ramura wip/tuf-*");
+  const bar = el("div", "unelte-filtre");
+  TOOL_STATES.forEach(([k, label, cls]) => {
+    const b = el("button", "cip " + cls + (toolsFilter === k ? " ales" : ""), label + (k === "toate" ? "" : " (" + (n[k] || 0) + ")"));
+    b.type = "button";
+    b.onclick = () => { toolsFilter = k; renderTools(); };
+    bar.append(b);
+  });
+  c.append(bar);
+  const t = el("table"), head = el("tr");
+  ["#", "Unealta", "Stare", "Ramura", "În main", "Teste"].forEach(h => head.append(el("th", null, h)));
+  t.append(head);
+  tools.randuri.filter(r => toolsFilter === "toate" || r.stare === toolsFilter).forEach(r => {
+    const tr = el("tr");
+    tr.append(el("td", null, r.nr), el("td", null, r.titlu), el("td", toolStateClass(r.stare), toolStateText(r.stare)),
+      el("td", null, r.ramura || "—"), el("td", null, r.in_main ? "da" : (r.ramura ? "nu" : "—")));
+    const td = el("td", "teste"), res = r.rezultate || {};
+    if (!r.scenarii.length) td.append(el("span", "gol", "—"));
+    r.scenarii.forEach(s => td.append(el("span", res[s] || "", s + (res[s] ? (res[s] === "trecut" ? " ✓" : " ✗") : ""))));
+    tr.append(td);
+    t.append(tr);
+  });
+  c.append(t);
+  f.replaceChildren(c);
+}
+async function loadTools() {
+  try {
+    const r = await fetch("unelte.json", { cache: "no-store" });
+    tools = r.ok ? await r.json() : null;
+  } catch (e) { tools = null; }
+  renderTools();
+}
+
 async function tick() {
   try {
     const r = await fetch("stare.json", { cache: "no-store" });
@@ -895,6 +959,8 @@ buildJournalSearch();
 window.addEventListener("hashchange", () => { if (location.hash === "#jurnale") loadJournal(); });
 showTab();
 loadCatalog();
+loadTools();
+setInterval(loadTools, 10 * 60 * 1000);
 tick();
 setInterval(tick, REFRESH_MS);
 </script>

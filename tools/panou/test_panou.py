@@ -330,6 +330,30 @@ class Server(unittest.TestCase):
         finally:
             srv.shutdown()
 
+    def test_tools_report(self):
+        # P6-TUF-67: /unelte.json serves the weekly report; 404 before the first one; never on the OS port.
+        p = panou.Panel(panou.Hub(DATA))
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "unelte.json")
+            srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina", tools_path=path))
+            osrv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"", None, os_only=True, tools_path=path))
+            for s in (srv, osrv):
+                threading.Thread(target=s.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    urllib.request.urlopen(base + "/unelte.json")
+                self.assertEqual(e.exception.code, 404)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"forma": "cyber-unelte-1", "randuri": []}, f)
+                with urllib.request.urlopen(base + "/unelte.json") as r:
+                    self.assertEqual(json.loads(r.read())["forma"], "cyber-unelte-1")
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    urllib.request.urlopen(f"http://127.0.0.1:{osrv.server_address[1]}/unelte.json")
+                self.assertEqual(e.exception.code, 404)
+            finally:
+                srv.shutdown(); osrv.shutdown()
+
     def test_os_listener_only_takes_states(self):
         p = panou.Panel(panou.Hub(DATA))
         r = panou.OsReceiver(panou.TEST_KEY, p)

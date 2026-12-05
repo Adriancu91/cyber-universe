@@ -126,6 +126,13 @@ Panoul păstrează ultima captură a fiecărei aplicații în `~/.local/share/cy
 - **Unde se ține:** `~/.local/share/cyber-panou/sanatate.json` (ultimul raport și câte o linie pentru ultimele 30 de porniri).
 - **Teste:** `test_sanatate.py` și scenariul QEMU `sanatate`.
 
+## Raportul uneltelor (P6-TUF-67)
+`unelte.py` face, o dată pe săptămână (duminică 03:00, `cyber-unelte.timer`), raportul fiecărui rând din coada
+laboratorului: plan, ramură, în `main` sau nu, scenariile QEMU ale rândului și dacă trec. Testele rulează într-un
+worktree separat (`~/.cache/cyber-unelte/lucru`). Rezultatul, `~/.local/share/cyber-panou/unelte.json`, îl arată fila
+„Unelte (raport)” (prin `GET /unelte.json`). De mână: `python3 unelte.py --text` (fără rulare, ~8 s) sau
+`python3 unelte.py --ruleaza [--doar 15,56]`.
+
 ## Siguranță
 - Ascultă **doar pe adresa Tailscale a TUF** (aflată la pornire cu `tailscale ip -4`) și pe `127.0.0.1` (doar laptopul
   însuși; `--fara-local` o oprește); refuză `0.0.0.0`. Rețeaua de acasă
@@ -152,6 +159,7 @@ pornește oricum, iar hub-ul se citește de la prima citire de după logare.
   `journalctl --user -u cyber-panou`
 
 ## Test
+`python3 test_unelte.py` (raportul uneltelor, pe un depozit git mic făcut în test).
 `python3 tools/panou/test_panou.py` — fără rețea, pe datele inventate din `test-date/` (adrese din intervalele de
 documentație 192.0.2.0/24 și un MAC local): cititorii, vârsta / tăcerea, ascunderea adreselor, fișiere stricate sau lipsă,
 serverul HTTP (pagina, `/stare.json`, 404, antete) și refuzul lui `0.0.0.0`; pasul 3: semnătura (același vector ca în

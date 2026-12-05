@@ -1,0 +1,16 @@
+# The weekly tools report (P6-TUF-67, queue #64 of the TUF lab), started by cyber-unelte.timer. Installed once:
+#   cp tools/panou/cyber-unelte.service tools/panou/cyber-unelte.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now cyber-unelte.timer
+# It reads the OS repo (git fetch + show only), runs the QEMU scenarios in its own worktree (~/.cache/cyber-unelte/lucru,
+# never the lab's checkout) and writes ~/.local/share/cyber-panou/unelte.json, which the panel's "Unelte" tab shows.
+[Unit]
+Description=Cyber Universe OS - raportul saptamanal al uneltelor (ce exista, ce teste trec, ce lipseste)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/cyber-panou
+ExecStart=/usr/bin/python3 unelte.py --depozit %h/proiecte/cyber-universe --coada %h/proiecte/cyber-hub/laborator-tuf/COADA-UNELTE.md --ruleaza
+Nice=10
+# All the scenarios of ~60 branches: hours; the timer runs it at night.
+TimeoutStartSec=20h
+NoNewPrivileges=yes

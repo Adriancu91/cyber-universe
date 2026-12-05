@@ -87,6 +87,8 @@ TEST_COMMAND_KEY = b"cheie-de-test-comenzi-panou-cyber-universe-987654321"
 # P6-TUF-43: the pictures of `arata <aplicatie>` (POST /os/captura), the newest one per app.
 MAX_PICTURE = 4 * 1024 * 1024
 DEFAULT_PICTURES = os.path.expanduser("~/.local/share/cyber-panou/capturi")
+# P6-TUF-67 (queue #64): the weekly tools report written by unelte.py (cyber-unelte.timer)
+DEFAULT_TOOLS = os.path.expanduser("~/.local/share/cyber-panou/unelte.json")
 TEST_APPS_PORT = 18462
 TEST_HEALTH_PORT = 18464  # P6-TUF-47: the QEMU scenario `sanatate` (the guest: 10.0.2.2:18464)
 TEST_COPIES_PORT = 18463  # P6-TUF-41: the QEMU scenario `copii-tuf` (the guest: 10.0.2.2:18463)  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
@@ -1299,7 +1301,7 @@ class Panel:
         return redact_all(out)
 
 
-def make_handler(panel, page, receiver=None, os_only=False):
+def make_handler(panel, page, receiver=None, os_only=False, tools_path=DEFAULT_TOOLS):
     """`os_only`: the listener on the home network (or QEMU's), which only takes `POST /os/stare`; the page and the
     state are served only on the Tailscale listener."""
     streams = threading.BoundedSemaphore(MAX_STREAMS)
@@ -1572,6 +1574,12 @@ def make_handler(panel, page, receiver=None, os_only=False):
                     self._send(200, png, "image/png")
             elif path == "/stare.json":
                 self._send(200, json.dumps(panel.snapshot(), ensure_ascii=False).encode(), "application/json")
+            elif path == "/unelte.json":
+                try:
+                    with open(tools_path, "rb") as f:
+                        self._send(200, f.read(), "application/json")
+                except OSError:
+                    self._send(404, b"raportul uneltelor nu s-a facut inca\n", "text/plain; charset=utf-8")
             else:
                 self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
 
@@ -1615,6 +1623,7 @@ def main(argv=None):
     ap.add_argument("--sinc-cheie", default=sinc.DEFAULT_KEY, help="P6-TUF-35: cheia sincronizarii (aceiasi octeti ca /usb/hub/sinc.cheie)")
     ap.add_argument("--sinc-dosar", default=sinc.DEFAULT_DIR, help="P6-TUF-35: dosarul sincronizat pe TUF")
     ap.add_argument("--test-sinc", metavar="DOSAR", help="testul QEMU `sinc`: doar sincronizarea, cheia de test, 127.0.0.1:18461")
+    ap.add_argument("--unelte", default=DEFAULT_TOOLS, help="P6-TUF-67: raportul saptamanal al uneltelor (unelte.py)")
     ap.add_argument("--capturi", default=DEFAULT_PICTURES, help="P6-TUF-43: dosarul capturilor aplicatiilor")
     ap.add_argument("--test-aplicatii", metavar="DOSAR", help="testul QEMU `aplicatii`: arata + captura, 127.0.0.1:18462")
     ap.add_argument("--copii-cheie", default=copii.DEFAULT_KEY, help="P6-TUF-41: cheia copiilor (aceiasi octeti ca /usb/hub/copii.cheie)")
@@ -1758,7 +1767,7 @@ def main(argv=None):
         os_srv = ThreadingHTTPServer((a.adresa_os, a.port_os), make_handler(panel, page, receiver, os_only=True))
         threading.Thread(target=os_srv.serve_forever, daemon=True).start()
         print(f"panou: primesc starile OS-ului pe portul {a.port_os}", flush=True)
-    srv = ThreadingHTTPServer((addr, a.port), make_handler(panel, page))
+    srv = ThreadingHTTPServer((addr, a.port), make_handler(panel, page, tools_path=a.unelte))
     # The laptop itself: its own name ("tuf") resolves to 127.0.1.1 and a browser with its own VPN / DNS does not ask
     # Tailscale, so the page is also on the loopback address (only programs on TUF reach it).
     if not a.fara_local and addr != "127.0.0.1":
