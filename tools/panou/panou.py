@@ -60,6 +60,7 @@ FORM_LIVE = "cyber-live-1"
 SESSION = "panou"
 DEFAULT_COMMAND_KEY = os.path.expanduser("~/.config/cyber-panou/panou-comenzi.cheie")
 DEFAULT_JOURNAL = os.path.expanduser("~/.local/share/cyber-panou/jurnal-comenzi.txt")
+DEFAULT_KRONOS_HISTORY = os.path.expanduser("~/.local/share/cyber-panou/kronos-istoric.jsonl")  # P6-TUF-39
 DEFAULT_NOTICES = os.path.expanduser("~/.local/share/cyber-panou/notificari.json")  # P6-TUF-38
 DEFAULT_OS_LOG = os.path.expanduser("~/.local/share/cyber-panou/jurnal-os.txt")  # P6-TUF-37: the OS log history
 OS_LOG_KEPT = 5000         # lines kept in memory (and in the file, after it is trimmed)
@@ -575,12 +576,68 @@ def yellow_v2(text):
             or (len(w) == 3 and w[0] == "lucrare" and w[1] in ("opreste", "reia")))
 
 
+class KronosHistory:
+    """P6-TUF-39: the chat with Kronos kept on TUF (one JSON line per answered question, only on this laptop), so a
+    restart of the panel keeps the conversation. `clear` deletes it (the page asks "Sigur?" first)."""
+
+    KEPT = 200
+
+    def __init__(self, path=None, clock=time.time):
+        self.path, self.clock, self.lock = path, clock, threading.Lock()
+        self.items = collections.deque(maxlen=self.KEPT)
+        if path:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    for raw in f:
+                        try:
+                            v = json.loads(raw)
+                        except ValueError:
+                            continue
+                        if isinstance(v, dict) and isinstance(v.get("intrebare"), str):
+                            self.items.append(v)
+            except OSError:
+                pass
+
+    def add(self, question, answer, ms):
+        v = {"ora_s": self.clock(), "intrebare": question[:KRONOS_MAX], "raspuns": str(answer)[:4000], "durata_ms": ms}
+        with self.lock:
+            self.items.append(v)
+            if self.path:
+                try:
+                    os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                    with open(self.path, "a", encoding="utf-8") as f:
+                        f.write(json.dumps(v, ensure_ascii=False) + "\n")
+                    if len(self.items) == self.KEPT and os.path.getsize(self.path) > 1 << 20:
+                        with open(self.path + ".nou", "w", encoding="utf-8") as f:
+                            f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in self.items)
+                        os.replace(self.path + ".nou", self.path)
+                except OSError:
+                    pass
+
+    def clear(self):
+        """Deletes the whole conversation; returns how many exchanges were deleted."""
+        with self.lock:
+            n = len(self.items)
+            self.items.clear()
+            if self.path:
+                try:
+                    os.remove(self.path)
+                except FileNotFoundError:
+                    pass
+            return n
+
+    def snapshot(self, n=50):
+        with self.lock:
+            return redact_all(list(self.items)[-n:])
+
+
 class Commands:
     """P6-TUF-03: the buttons' queue. The level comes from the catalog (the longest command whose words start the
     text); the kernel checks it again on its own."""
 
-    def __init__(self, key, catalog, journal=None, clock=time.time):
+    def __init__(self, key, catalog, journal=None, clock=time.time, history=None):
         self.key, self.journal, self.clock = key, journal, clock
+        self.history = history if history is not None else KronosHistory(clock=clock)  # P6-TUF-39
         self.levels = {c["cmd"]: c["nivel"] for c in catalog.get("comenzi", [])}
         self.lock = threading.Lock()
         self.items = collections.OrderedDict()  # id -> item (dict), the newest last
@@ -728,6 +785,7 @@ class Commands:
                 item.update(stare="gata", cod=v.get("cod"), durata_ms=v.get("durata_ms"), iesire=str(v.get("iesire", ""))[-16384:])
                 if item["fel"] == "kronos":
                     item["iesire"] = kronos_reply(item["iesire"])
+                    self.history.add(item["text"], item["iesire"], item.get("durata_ms"))
                 self._log(item, f"gata: cod {item['cod']}, {item['durata_ms']} ms")
             else:
                 item.update(stare="REFUZAT", motiv=str(v.get("motiv", "?")))
@@ -735,10 +793,20 @@ class Commands:
             self._changed()
             return 200, "primit"
 
+    def clear_kronos(self):
+        """P6-TUF-39: "Sterge conversatia": the history on TUF and the finished Kronos questions of this run."""
+        with self.lock:
+            n = self.history.clear()
+            for k in [k for k, i in self.items.items() if i["fel"] == "kronos" and i["stare"] not in ("in coada", "trimisa")]:
+                del self.items[k]
+        self._changed()
+        return 200, {"stare": "STERS", "mesaj": f"conversatia stearsa ({n} schimburi)"}
+
     def snapshot(self):
         self.expire()
         with self.lock:
-            return {"lista": [dict(i) for i in reversed(self.items.values())], "ultima_cerere": self.last_ask}
+            return {"lista": [dict(i) for i in reversed(self.items.values())], "ultima_cerere": self.last_ask,
+                    "kronos_istoric": self.history.snapshot()}
 
 
 class TestCommands:
@@ -1160,6 +1228,10 @@ def make_handler(panel, page, receiver=None, os_only=False):
                 rate[0] = now
             if path == "/panou/comanda":
                 code, out = cmds.submit(v.get("text", ""))
+            elif path == "/panou/kronos/sterge":
+                if v.get("da") is not True:
+                    return self._json(400, {"stare": "REFUZAT", "motiv": "lipseste confirmarea"})
+                code, out = cmds.clear_kronos()
             elif path == "/panou/kronos":
                 code, out = cmds.submit(v.get("text", ""), fel="kronos")
             elif path == "/panou/confirma":
@@ -1360,7 +1432,7 @@ def main(argv=None):
                 raise OSError("prea scurta")
             with open(os.path.join(HERE, "catalog.json"), encoding="utf-8") as f:
                 catalog = json.load(f)
-            panel.commands = Commands(ckey, catalog, a.jurnal_comenzi)
+            panel.commands = Commands(ckey, catalog, a.jurnal_comenzi, history=KronosHistory(DEFAULT_KRONOS_HISTORY))
             panel.commands.on_change = panel.wake
             print("panou: butoanele sunt pornite (cheia de comenzi gasita)", flush=True)
         except (OSError, ValueError) as e:

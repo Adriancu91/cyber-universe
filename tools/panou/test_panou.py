@@ -421,6 +421,29 @@ class Buttons(unittest.TestCase):
         self.assertEqual(self.c.snapshot()["lista"][0]["iesire"], "buna ziua")
         self.assertEqual(panou.kronos_reply("kronos: model\nkronos: raspuns: lumea mare\nkronos: istoric salvat"), "lumea mare")
 
+    def test_kronos_history_kept_and_cleared(self):
+        path = os.path.join(self.tmp, "k.jsonl")
+        catalog = json.load(open(os.path.join(HERE, "catalog.json"), encoding="utf-8"))
+        c = panou.Commands(panou.TEST_COMMAND_KEY, catalog, None, clock=lambda: self.now[0], history=panou.KronosHistory(path))
+        for n, q in enumerate(["salut", "ce faci?"], 1):
+            c.submit(q, fel="kronos")
+            c.for_os(n, None, "QEMU")
+            c.answer({"nr": n, "stare": "ok", "cod": 0, "durata_ms": 900, "iesire": f"Kronos: raspuns {n} de la 10.0.0.9"})
+            self.now[0] += 2
+        c.submit("a treia", fel="kronos")  # still waiting: not in the history, not deleted
+        h = c.snapshot()["kronos_istoric"]
+        self.assertEqual([x["intrebare"] for x in h], ["salut", "ce faci?"])
+        self.assertNotIn("10.0.0.9", h[0]["raspuns"])  # redacted
+        again = panou.KronosHistory(path)  # a restart of the panel keeps it
+        self.assertEqual(len(again.snapshot()), 2)
+        code, out = c.clear_kronos()
+        self.assertEqual((code, out["stare"]), (200, "STERS"))
+        self.assertIn("2 schimburi", out["mesaj"])
+        self.assertFalse(os.path.exists(path))
+        snap = c.snapshot()
+        self.assertEqual(snap["kronos_istoric"], [])
+        self.assertEqual([i["text"] for i in snap["lista"]], ["a treia"])
+
     def test_journal(self):
         self.c.submit("mem")
         self.c.submit("reboot")
@@ -460,6 +483,13 @@ class Buttons(unittest.TestCase):
             with post(ob + "/os/raspuns", ans, {"X-Cyber-Semnatura": sig}) as resp:
                 self.assertEqual(resp.status, 200)
             self.assertEqual(p.snapshot()["comenzi"]["lista"][0]["stare"], "gata")
+            time.sleep(1.05)  # one button a second
+            with self.assertRaises(urllib.error.HTTPError) as e:  # P6-TUF-39: deleting needs the "Da"
+                post(pb + "/panou/kronos/sterge", b'{}', {"X-Cyber-Panou": "1"})
+            self.assertEqual(e.exception.code, 400)
+            time.sleep(1.05)
+            with post(pb + "/panou/kronos/sterge", b'{"da": true}', {"X-Cyber-Panou": "1"}) as resp:
+                self.assertEqual(json.loads(resp.read())["stare"], "STERS")
         finally:
             page.shutdown()
             osl.shutdown()

@@ -129,6 +129,9 @@
   .notif.oprit { border-left-color:var(--rosu); } .notif.pornit { border-left-color:var(--verde); }
   #toasturi { position:fixed; right:14px; bottom:14px; display:flex; flex-direction:column; gap:8px; z-index:10; width:min(380px, 92vw); }
   #toasturi .notif { background:var(--card); box-shadow:0 8px 24px rgba(0,0,0,.55); cursor:pointer; margin:0; }
+  .sterge-chat { margin-top:8px; background:transparent; color:var(--gri); border:1px solid var(--linie); border-radius:8px; padding:5px 10px; cursor:pointer; font-size:12.5px; }
+  .sterge-chat:hover:not(:disabled) { color:var(--rosu); border-color:rgba(248,113,113,.5); }
+  .sterge-chat:disabled { opacity:.45; cursor:not-allowed; }
   .rasp button { background:var(--card2); color:var(--text); border:1px solid var(--linie); border-radius:8px; padding:5px 10px; cursor:pointer; font-size:13px; }
   .rasp button:hover { border-color:rgba(34,211,238,.5); }
   pre.jurnal { max-height:520px; }
@@ -469,15 +472,32 @@ function chatCard(st) {
       if (out.stare === "REFUZAT") note.textContent = "refuzat: " + (out.motiv || ""); else i.value = "";
     };
     btn.onclick = go; i.onkeydown = e => { if (e.key === "Enter") go(); };
-    inp.append(i, btn); box.append(b, inp, note); ch.append(box);
-    chatBuilt = { ch, b, i, btn, inp };
+    // P6-TUF-39: the conversation is kept on TUF; this button deletes it (after "Sigur?").
+    const del = el("button", "sterge-chat", "Șterge conversația");
+    del.onclick = async () => {
+      if (!(await ask("toată conversația cu Kronos", "Conversația se șterge de pe TUF și nu se mai poate recupera:"))) return;
+      const out = await send("panou/kronos/sterge", { da: true });
+      note.textContent = out.stare === "STERS" ? out.mesaj : "refuzat: " + (out.motiv || "");
+      setTimeout(tick, 400);
+    };
+    inp.append(i, btn); box.append(b, inp, note, del); ch.append(box);
+    chatBuilt = { ch, b, i, btn, inp, del };
   }
   const c = chatBuilt;
   c.inp.classList.toggle("activa", on); c.i.disabled = !on; c.btn.disabled = !on;
   if (!on) c.i.placeholder = "Chatul e oprit: lipsește cheia de comenzi pe acest panou";
-  const lst = ((st && st.comenzi && st.comenzi.lista) || []).filter(x => x.fel === "kronos").slice(0, 20).reverse();
+  // The kept conversation first (oldest at the top), then what is still on its way or was refused.
+  const hist = (st && st.comenzi && st.comenzi.kronos_istoric) || [];
+  const lst = ((st && st.comenzi && st.comenzi.lista) || []).filter(x => x.fel === "kronos" && x.stare !== "gata").slice(0, 20).reverse();
+  c.del.disabled = !on || (!hist.length && !lst.length);
   const bubbles = [];
-  if (!lst.length) bubbles.push(el("div", "bula", "Scrie o întrebare. Modelul doar continuă text (nu a fost antrenat pentru conversație), deci răspunsurile sunt scurte."));
+  hist.forEach(x => {
+    bubbles.push(el("div", "bula eu", x.intrebare));
+    const k = el("div", "bula", x.raspuns || "(niciun cuvânt)");
+    k.append(el("span", "timp", "Kronos · " + clock(x.ora_s) + " · " + ((x.durata_ms || 0) / 1000).toFixed(1) + " s"));
+    bubbles.push(k);
+  });
+  if (!lst.length && !hist.length) bubbles.push(el("div", "bula", "Scrie o întrebare. Modelul doar continuă text (nu a fost antrenat pentru conversație), deci răspunsurile sunt scurte."));
   lst.forEach(x => {
     bubbles.push(el("div", "bula eu", x.text));
     const k = el("div", "bula");

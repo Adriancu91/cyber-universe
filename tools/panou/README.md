@@ -70,6 +70,11 @@ Planul: `docs/plans/P6-TUF-03.md`.
   apară), butonul **Descarcă**; avertismentele galbene, erorile roșii. La butoane, un refuz sau o comandă fără
   răspuns contează ca eroare.
 
+## Conversația cu Kronos (P6-TUF-39)
+
+Chatul se păstrează pe TUF în `~/.local/share/cyber-panou/kronos-istoric.jsonl` (doar pe acest laptop) și rămâne după o
+repornire a panoului. Butonul „Șterge conversația” cere „Sigur?” și șterge fișierul.
+
 ## Notificările (P6-TUF-38)
 
 Clopoțelul din antet: record nou, test pe placă terminat, OS-ul oprit / pornit, laboratorul TUF tăcut peste 3 ore.
