@@ -93,6 +93,7 @@ test-web = ["qemu-test"]
 test-update = ["qemu-test"]
 test-magazin = ["qemu-test"]
 test-drepturi = ["qemu-test"]
+test-seif = ["qemu-test"]
 # P6-09: /bin/gh-trimite against an imitation of the GitHub contents API on the host.
 test-ghpush = ["qemu-test"]
 # P4-01: the harness moves the mouse and clicks; the kernel must receive both events.

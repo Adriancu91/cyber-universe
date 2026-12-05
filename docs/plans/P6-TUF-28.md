@@ -66,6 +66,24 @@ Un **seif**: un singur fișier criptat pe stick, deschis cu o parolă pe care o 
 
 - Varianta (a): un token separat, cu drepturi minime (doar rapoartele în hub), ținut în afara seifului.
 
+## Stare
+- **Pasul 1 (5 dec), în `crypto/`:** BLAKE2b și Argon2id, verificate cu vectorii RFC 7693 / 9106 și cu trei seturi de parametri față de libargon2.
+- **Pasul 2 (5 dec):** nucleul seifului și programul `seif`.
+  - `kernel/src/seif.rs` și `SYS_SEIF` 51. Formatul e în `docs/specs/SEIF.md`.
+  - Un secret care stă doar în seif se deschide și se citește prin calea lui, ca înainte, după ce programul l-a cerut.
+  - Comenzile: `seif stare | creeaza | deschide | inchide | importa | lista | schimba-parola`.
+  - Testul QEMU `seif`:
+    - creare și import: fișierul text dispare, valoarea vine din seif, iar `seif.cus` nu are tokenul în clar;
+    - `cat` fără cerere nu vede secretul;
+    - lista arată doar numele;
+    - după închidere memoria e ștearsă;
+    - parola greșită și un octet schimbat sunt refuzate;
+    - după schimbarea parolei, parola veche nu mai merge și cea nouă merge.
+- **Pașii următori:**
+  - fereastra de parolă de pe desktop, la pornire (azi `seif deschide` citește parola cu ecou, în terminal);
+  - închiderea după N minute fără activitate;
+  - nucleul să citească și el secretele din seif (azi le citește doar din fișiere; tokenul pentru pornirile fără om rămâne oricum în afara seifului).
+
 ## Surse
 - RFC 9106 (Argon2), RFC 7693 (BLAKE2), RFC 8439 (ChaCha20-Poly1305).
 - Idei din documentația publică a seifurilor de parole (KeePassXC: KDBX cu Argon2; `pass`). Codul e al nostru.

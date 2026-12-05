@@ -69,6 +69,10 @@ pub const SYS_AUDIO: u64 = 49;
 /// (`block::list_text`); op 1 = the health of disk `index`, asked now (`block::health_text`). Returns the text length
 /// (cut to len), E_NOT_FOUND for no such disk.
 pub const SYS_DISKS: u64 = 50;
+/// P6-TUF-28: the vault (`seif.rs`): 0 status, 1 open(password), 2 close, 3 create(password, m KiB), 4 put(name, value),
+/// 5 list(buf) (names only), 6 change password(new), 7 remove(name). Only for programs without limits (the system's
+/// own); values never come out of here: a program gets one by opening the secret's path after asking for it.
+pub const SYS_SEIF: u64 = 51;
 
 mod net;
 mod ui;
@@ -87,6 +91,9 @@ pub const E_NO_SPACE: i64 = -10; // disk full
 pub const E_NO_MEMORY: i64 = -22; // not enough free memory (mem_map, K6-03)
 pub const E_BUSY: i64 = -23; // other threads of the program still run (mem_unmap, K6-04)
 pub const E_DENIED: i64 = -24; // outside the program's promises or rights (P6-23)
+pub const E_SEIF_DAMAGED: i64 = -25; // P6-TUF-28: the vault file is changed or not a vault
+pub const E_SEIF_PASSWORD: i64 = -26; // P6-TUF-28: the password does not open the vault
+pub const E_SEIF_CLOSED: i64 = -27; // P6-TUF-28: the vault is closed
 // Module manager (call 21).
 pub const E_MOD_MISSING_DEPENDENCY: i64 = -11;
 pub const E_MOD_NEEDED: i64 = -12;
@@ -115,7 +122,7 @@ pub const EXIT_KILLED: i64 = -9;
 fn group_of(nr: u64) -> Option<u64> {
     use crate::proc::rights::*;
     Some(match nr {
-        SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET => return None,
+        SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET | SYS_SEIF => return None,
         SYS_WRITE | SYS_YIELD | SYS_SLEEP_MS | SYS_READ | SYS_CLOSE | SYS_TIME | SYS_SYSINFO | SYS_RANDOM
         | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE => P_STDIO,
         SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_DISKS | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
@@ -218,6 +225,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_PROMISE => crate::proc::with_rights(|r| r.promise(a1) as i64).unwrap_or(E_INVALID),
         SYS_UNVEIL => unveil(a1, a2, _a3),
         SYS_SECRET => secret(a1, a2, _a3),
+        SYS_SEIF => seif(a1, a2, _a3, a4, a5),
         SYS_GPU_KRONOS => gpu_kronos(a1, a2, _a3, a4),
         SYS_GPU_KRONOS_LOGITS => gpu_kronos_logits(a1, a2, _a3, a4, a5),
         SYS_READ_LINE => read_line(a1, a2),
@@ -703,11 +711,13 @@ fn open(ptr: u64, len: u64) -> i64 {
     if let Err(e) = path_allowed(&path, crate::proc::rights::R_READ) {
         return e;
     }
-    match crate::fs::kind(&path) {
-        Ok(crate::fs::Kind::File) => {}
+    let path = match crate::fs::kind(&path) {
+        Ok(crate::fs::Kind::File) => path,
         Ok(crate::fs::Kind::Dir) => return E_IS_DIR,
+        // P6-TUF-28: a secret that lives only in the open vault (the program asked for it: `path_allowed` above).
+        Err(crate::fs::FsError::NotFound) if vault_secret(&path).is_some() => alloc::format!("seif:{}", path),
         Err(e) => return fs_error(e),
-    }
+    };
     match crate::proc::add_file(crate::proc::OpenFile { path, offset: 0, socket: None }) {
         Some(fd) => fd as i64,
         None => E_TOO_MANY,
@@ -742,9 +752,19 @@ fn read(fd: u64, buf: u64, len: u64) -> i64 {
     };
     // Read into a kernel buffer first, so no file-system lock is held while touching user memory.
     let mut data = alloc::vec![0u8; len as usize];
-    let n = match crate::fs::read(&path, offset, &mut data) {
-        Ok(n) => n,
-        Err(e) => return fs_error(e),
+    let n = if let Some(secret) = path.strip_prefix("seif:") {
+        // P6-TUF-28: from the vault; closed meanwhile = the secret is gone.
+        let Some(mut value) = vault_secret(secret) else { return E_SEIF_CLOSED };
+        let from = (offset as usize).min(value.len());
+        let n = (value.len() - from).min(data.len());
+        data[..n].copy_from_slice(&value[from..from + n]);
+        value.fill(0);
+        n
+    } else {
+        match crate::fs::read(&path, offset, &mut data) {
+            Ok(n) => n,
+            Err(e) => return fs_error(e),
+        }
     };
     // SAFETY: [buf, buf + len) was checked to be writable user memory of the current address space; n <= len.
     unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), buf as *mut u8, n) };
@@ -802,8 +822,104 @@ fn stat(ptr: u64, len: u64) -> i64 {
     match crate::fs::kind(&path) {
         Ok(crate::fs::Kind::Dir) => E_IS_DIR,
         Ok(crate::fs::Kind::File) => crate::fs::size(&path).map(|s| s as i64).unwrap_or_else(fs_error),
+        Err(crate::fs::FsError::NotFound) if vault_secret(&path).is_some() => vault_secret(&path).map_or(0, |v| v.len() as i64),
         Err(e) => fs_error(e),
     }
+}
+
+/// P6-TUF-28: the value of a secret file that is in the open vault (`path` as the program wrote it).
+fn vault_secret(path: &str) -> Option<alloc::vec::Vec<u8>> {
+    let canon = crate::proc::rights::canonical(path)?;
+    if !crate::proc::rights::is_secret(&canon) {
+        return None;
+    }
+    crate::seif::get(&canon)
+}
+
+/// SYS_SEIF (P6-TUF-28).
+fn seif(op: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> i64 {
+    use crate::seif::{self, Error};
+    if op == 0 {
+        return seif::status() as i64;
+    }
+    if !crate::proc::with_rights(|r| r.unrestricted()).unwrap_or(true) {
+        crate::warn!("drepturi: {}: seiful e doar pentru programele sistemului", crate::proc::current_name());
+        return E_DENIED;
+    }
+    let bytes = |ptr: u64, len: u64| -> Result<alloc::vec::Vec<u8>, i64> {
+        if len > 64 * 1024 || !user_range_ok(ptr, len, false) {
+            return Err(E_FAULT);
+        }
+        // SAFETY: the range was checked to be readable user memory of this program.
+        Ok(unsafe { core::slice::from_raw_parts(ptr as *const u8, len as usize) }.to_vec())
+    };
+    let err = |e: Error| match e {
+        Error::None => E_NOT_FOUND,
+        Error::Damaged => E_SEIF_DAMAGED,
+        Error::WrongPassword => E_SEIF_PASSWORD,
+        Error::AlreadyExists => E_EXISTS,
+        Error::Closed => E_SEIF_CLOSED,
+        Error::TooBig => E_NO_MEMORY,
+        Error::Fs(e) => fs_error(e),
+    };
+    let r = match op {
+        1 | 3 | 6 => {
+            let mut password = match bytes(a1, a2) {
+                Ok(p) => p,
+                Err(e) => return e,
+            };
+            let r = match op {
+                1 => seif::open(&password).map(|n| n as i64),
+                3 => {
+                    let mut params = seif::DEFAULT;
+                    if a3 != 0 {
+                        params.m = a3.clamp(8, 1024 * 1024) as u32;
+                    }
+                    let place = if crate::fs::kind("/usb") == Ok(crate::fs::Kind::Dir) { seif::PLACES[0] } else { seif::PLACES[1] };
+                    seif::create(place, &password, params).map(|_| 0)
+                }
+                _ => seif::change_password(&password).map(|_| 0),
+            };
+            password.fill(0);
+            r
+        }
+        2 => {
+            seif::close();
+            Ok(0)
+        }
+        4 => {
+            let (name, mut value) = match (bytes(a1, a2), bytes(a3, a4)) {
+                (Ok(n), Ok(v)) => (n, v),
+                _ => return E_FAULT,
+            };
+            let name = alloc::string::String::from_utf8_lossy(&name).into_owned();
+            let ok = crate::proc::rights::canonical(&name).is_some_and(|c| crate::proc::rights::is_secret(&c));
+            let r = if ok { seif::put(&crate::proc::rights::canonical(&name).unwrap(), &value).map(|_| 0) } else { return E_INVALID };
+            value.fill(0);
+            r
+        }
+        5 => match seif::names() {
+            Ok(list) => {
+                let text = list.join("\n");
+                if text.len() as u64 > a2 || !user_range_ok(a1, text.len() as u64, true) {
+                    return E_INVALID;
+                }
+                // SAFETY: the range was checked to be writable user memory of this program.
+                unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), a1 as *mut u8, text.len()) };
+                Ok(text.len() as i64)
+            }
+            Err(e) => Err(e),
+        },
+        7 => match bytes(a1, a2) {
+            Ok(n) => {
+                let name = alloc::string::String::from_utf8_lossy(&n).into_owned();
+                seif::remove(&crate::proc::rights::canonical(&name).unwrap_or_default()).map(|g| g as i64)
+            }
+            Err(e) => return e,
+        },
+        _ => return E_INVALID,
+    };
+    r.unwrap_or_else(err)
 }
 
 /// spawn(path, length, arg, arg_length) -> id of the new program. Its arguments are its path and, if

@@ -186,6 +186,11 @@ impl Rights {
         self.promises
     }
 
+    /// No limits at all (the system's own programs): the vault's calls are only for these (P6-TUF-28).
+    pub fn unrestricted(&self) -> bool {
+        self.promises == P_ALL && self.unveiled.is_none()
+    }
+
     /// `promise(mask)`: keeps only the groups in `mask`; returns the new mask.
     pub fn promise(&mut self, mask: u64) -> u64 {
         self.promises &= mask & P_ALL;

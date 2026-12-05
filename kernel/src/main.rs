@@ -24,6 +24,7 @@ mod pci;
 mod power;
 mod proc;
 mod sched;
+mod seif;
 mod shell;
 mod syscall;
 mod term;
@@ -327,6 +328,8 @@ fn run_tests() -> ! {
     test_magazin();
     #[cfg(feature = "test-drepturi")]
     test_app_rights();
+    #[cfg(feature = "test-seif")]
+    test_vault();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -3430,6 +3433,57 @@ fn test_claude_tools() {
 /// private repository answers 404), with a release whose kernel does not match its sum (nothing may change; before it
 /// an interrupted earlier update is imitated, which must be repaired), then the real update and once more (already up
 /// to date). tools/after-update.sh then compares the disk with the release files.
+/// P6-TUF-28 (coada #26), scenario `seif`: the vault with a TEST password (from a test file, never a real one) and small
+/// Argon2 parameters. Create, import a test token (the plain file goes away, the value comes from the vault), list
+/// without values, close (memory wiped), a wrong password, one changed byte, a new password.
+#[cfg(feature = "test-seif")]
+fn test_vault() {
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    let run = |args: &[&str], what: &str| {
+        let mut all = alloc::vec!["seif"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/seif", &all).expect("test: /bin/seif");
+        let code = proc::wait_child(id);
+        info!("test: seif ({}) a iesit cu codul {}", what, code);
+        code
+    };
+    let token: &[u8] = b"tok-de-proba-pentru-seif\n";
+    put("/disk/github.token", token);
+    put("/disk/parola-test.txt", b"parola-de-test-1\n");
+    put("/disk/parola-noua.txt", b"alta-parola-de-test\n");
+    put("/disk/parola-gresita.txt", b"nu-e-parola-buna\n");
+    assert!(run(&["creeaza", "--test", "--parola-din", "/disk/parola-test.txt"], "creeaza") == 0, "test seif: creare");
+    assert!(run(&["importa"], "importa") == 0, "test seif: import");
+    assert!(fs::kind("/disk/github.token").is_err(), "test seif: fisierul text a ramas");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: valoarea din seif nu e tokenul");
+    let file = fs::read_all("/disk/seif.cus").expect("test: /disk/seif.cus");
+    assert!(!file.windows(12).any(|w| w == &token[..12]), "test seif: tokenul se vede in clar in seif.cus");
+    // A program that does not ask for the secret does not see it (cat opens it without asking).
+    let id = proc::spawn_path("/bin/cat", &["cat", "/disk/github.token"]).expect("test: /bin/cat");
+    assert!(proc::wait_child(id) != 0, "test seif: cat a citit secretul fara sa-l ceara");
+    assert!(run(&["lista"], "lista") == 0, "test seif: lista");
+    assert!(run(&["inchide"], "inchide") == 0 && seif::is_closed() && seif::get("/disk/github.token").is_none(), "test seif: inchiderea");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-gresita.txt"], "parola gresita") == 1, "test seif: parola gresita a deschis");
+    // One changed byte: refused, nothing read.
+    let mut bad = file.clone();
+    let at = bad.len() - 20;
+    bad[at] ^= 1;
+    put("/disk/seif.cus", &bad);
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "un octet schimbat") == 1 && seif::is_closed(), "test seif: un seif schimbat s-a deschis");
+    put("/disk/seif.cus", &file);
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "deschide") == 0, "test seif: deschidere");
+    assert!(run(&["schimba-parola", "--parola-din", "/disk/parola-noua.txt"], "schimba-parola") == 0, "test seif: schimbarea parolei");
+    assert!(run(&["inchide"], "inchide din nou") == 0, "test seif: inchidere");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-test.txt"], "parola veche") == 1, "test seif: parola veche merge inca");
+    assert!(run(&["deschide", "--parola-din", "/disk/parola-noua.txt"], "parola noua") == 0, "test seif: parola noua nu merge");
+    assert!(seif::get("/disk/github.token").as_deref() == Some(token), "test seif: tokenul s-a pierdut la schimbarea parolei");
+    serial_println!("test: seif OK");
+}
+
 /// P6-TUF-27 (coada #25), scenario `drepturi-aplicatii`: the rights of installed modules, set by the kernel from outside.
 /// A module installed before P6-TUF-27 gets, once, its rights of before ("toate"). The test module `drepturi` asks for
 /// `retea` and `fisiere:/disk/documente:citire`: without approval it gets only its own folder; approved, exactly those;
