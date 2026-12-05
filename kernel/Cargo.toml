@@ -101,6 +101,7 @@ test-editor-fisiere = ["qemu-test"] # P6-TUF-45: the editor's file list and tras
 test-istoric = ["qemu-test"] # P6-TUF-46: the 24 h history of temperature and memory
 test-diacritice = ["qemu-test"] # P6-TUF-49: ă â î ș ț typed in the apps
 test-f1 = ["qemu-test"] # P6-TUF-50: F1 opens the manual at the page of the program in front
+test-tabele = ["qemu-test"] # P6-TUF-52: the CSV table viewer
 test-teme = ["qemu-test"] # P6-TUF-48: the light theme and big text from Setari > Aspect
 # P6-TUF-42 (coada #40): stress for the new tools (odd names, a big file, a big settings file, a full disk).
 test-stres = ["qemu-test"]

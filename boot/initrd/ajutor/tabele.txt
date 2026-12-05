@@ -1,0 +1,11 @@
+# Tabele (fisiere CSV)
+cuvinte: tabel csv excel foaie calcul coloane randuri sortare filtru cautare date
+program: 
+
+Deschide un fisier .csv din Fisiere (sau din terminal: tabele <fisier.csv>). Primul rand e capul de tabel.
+Clic pe numele unei coloane = sorteaza dupa ea (inca un clic = invers). Numerele se sorteaza ca numere
+(si "1 234,5"), textul in ordine romaneasca, cu sau fara diacritice.
+Scrii = filtreaza randurile (fiecare cuvant trebuie sa fie in rand). Esc sterge filtrul, apoi inchide.
+Sus / Jos / Home / End aleg randul (jos se vede intreg); Stanga / Dreapta muta coloanele.
+Ctrl+S salveaza ce vezi (filtrat si sortat) langa fisier, ca <nume>-vedere.csv; fisierul tau ramane neatins.
+Separatorul (; , sau tab) se ghiceste; merg si fisierele din Excel salvate in Windows-1250.
