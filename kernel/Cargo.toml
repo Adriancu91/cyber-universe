@@ -128,6 +128,7 @@ test-notite = ["qemu-test"]
 test-editor2 = ["qemu-test"]
 test-terminal2 = ["qemu-test"]
 test-ceas = ["qemu-test"]
+test-pdf = ["qemu-test"]
 # P4-10: text editor (keys typed by QEMU), settings, opening a text file from the file manager.
 test-editor = ["qemu-test"]
 # P4-11: the Modules app driven with the real (emulated) mouse: install, start, stop, remove.

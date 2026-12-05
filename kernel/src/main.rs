@@ -439,6 +439,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-ceas")]
     test_clock();
 
+    #[cfg(feature = "test-pdf")]
+    test_pdf();
+
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
 
@@ -2226,6 +2229,43 @@ fn test_clock() {
     push_key(Key::Escape);
     assert!(proc::wait(win) == 0, "test ceas: fereastra nu iese cu 0");
     serial_println!("test: ceas OK");
+}
+
+#[cfg(feature = "test-pdf")]
+fn test_pdf() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let id = proc::spawn_path("/bin/pdf", args).expect("test: /bin/pdf");
+        proc::wait(id)
+    };
+    for f in ["simplu", "comprimat", "gs", "reparat"] {
+        let pdf = alloc::format!("/disk/pdf/{}.pdf", f);
+        let txt = alloc::format!("/disk/pdf/{}.txt", f);
+        assert!(run(&["pdf", "info", &pdf]) == 0, "test pdf: info {}", f);
+        assert!(run(&["pdf", "text", &pdf, "--in", &txt]) == 0, "test pdf: text {}", f);
+    }
+    assert!(run(&["pdf", "text", "/disk/pdf/simplu.pdf", "2"]) == 0, "test pdf: pagina 2");
+    assert!(run(&["pdf", "text", "/disk/pdf/simplu.pdf", "3"]) == 1, "test pdf: pagina 3 nu iese cu 1");
+    assert!(run(&["pdf", "info", "/disk/pdf/parola.pdf"]) == 1, "test pdf: parola.pdf nu iese cu 1");
+    assert!(run(&["pdf", "info", "/disk/pdf/stricat.pdf"]) == 1, "test pdf: stricat.pdf nu iese cu 1");
+    assert!(run(&["pdf", "info", "/disk/pdf/lipsa.pdf"]) == 1, "test pdf: lipsa.pdf nu iese cu 1");
+    serial_println!("test: pdf din terminal OK");
+    let win = proc::spawn_path("/bin/pdf", &["pdf", "/disk/pdf/simplu.pdf"]).expect("test: /bin/pdf");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test pdf: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(800);
+    push_key(Key::Char('n'));
+    sched::sleep_ms(500);
+    push_key(Key::Char('p'));
+    sched::sleep_ms(1000);
+    serial_println!("PDF: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test pdf: fereastra nu iese cu 0");
+    serial_println!("test: pdf OK");
 }
 
 #[cfg(feature = "test-revenire-aleasa")]

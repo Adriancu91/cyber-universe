@@ -33,6 +33,11 @@
 - P6-TUF-22: `ceas` — ceas mare, calendar cu sărbătorile legale (Paștele ortodox calculat) și alarme (`config/alarme.txt`)
   care sună cât fereastra e deschisă; `n` = ora din rețea doar citită (SNTP). `ceas acum|calendar|paste|alarme|alarma|sterge|retea`.
   Test: scenariul `ceas`.
+- P6-TUF-23 (v1): `pdf <fisier>` — cititor PDF doar pentru citire: textul paginilor la locul lui (fonturile standard
+  înlocuite cu literele noastre), n/p = pagina, +/-/0 = mărire, g = mergi la pagină. `pdf info|text <fisier> [pagina] [--in f.txt]`.
+  Citește tabele xref clasice și comprimate, fluxuri de obiecte, Flate/ASCIIHex/ASCII85/RunLength, fonturi Type0 cu ToUnicode;
+  repară tabela stricată prin căutare; refuză fișierele cu parolă. Inspirație: specificația publică PDF 1.7 (ISO 32000-1),
+  fără cod străin. Test: scenariul `pdf` (+ `tools/after-pdf.sh` compară cuvintele cu `pdftotext`).
 - P6-TUF-21: `terminal` cu tab-uri (Ctrl+T / W / J / K, câte un shell pe tab) și istoric comun păstrat pe disc
   (`config/istoric-terminal.txt`): Sus / Jos, Ctrl+R caută, Ctrl+U / D derulează. Test: scenariile `terminal2` și `terminal`.
 - P6-TUF-20: `editor` mai bun — tab-uri (până la 5 fișiere, Ctrl+O / N / T / W), numere de rând, Ctrl+F caută,
