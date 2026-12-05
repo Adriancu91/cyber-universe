@@ -8,6 +8,7 @@ extern crate alloc;
 
 mod acpi;
 mod block;
+mod cadere;
 mod arch;
 mod boot;
 mod drivers;
@@ -401,6 +402,9 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-revenire-aleasa")]
     test_swap_with_old();
+
+    #[cfg(feature = "test-cadere")]
+    test_crash_report();
 
     #[cfg(feature = "test-editor")]
     test_editor_and_settings();
@@ -1519,6 +1523,48 @@ fn test_restart_needed() {
 /// P6-TUF-08 (centre 09:35, variant A): "Versiunea anterioara" in Despre sistem runs `porneste vechi`: the running
 /// version and the one in boot/vechi/ swap places (every byte checked), it is refused while auto/teste.txt is on the
 /// stick, and a second swap brings everything back.
+/// P6-TUF-11, scenario `cadere`: two programs crash (a fault, a panic); each gets its report on the stick, the
+/// desktop shows the notice, a click hides it, and the system goes on.
+#[cfg(feature = "test-cadere")]
+fn test_crash_report() {
+    use input::{MouseEvent, push_mouse};
+    let text = |p: &str| alloc::string::String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    let before = cadere::count(); // the boot's own tests may already have stopped a program on purpose
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    let fault = proc::spawn_path("/bin/hello", &["hello", "cade"]).expect("test: hello cade");
+    let code = proc::wait(fault);
+    assert!(code == -1, "test cadere: hello cade a iesit cu {}", code);
+    let report = text("/usb/raport/cadere-hello.txt");
+    assert!(report.contains("cauza: page fault (#PF)") && report.contains("acces la adresa 0x8 (pointer nul)"), "test cadere: raportul caderii:\n{}", report);
+    assert!(report.contains("-- ultimele randuri din jurnalul sistemului --") && report.contains("proces oprit: page fault (#PF)"), "test cadere: jurnalul lipseste din raport:\n{}", report);
+    serial_println!("test: cadere: raportul caderii are cauza, ora si {} randuri", report.lines().count());
+    let panic = proc::spawn_path("/bin/hello", &["hello", "panica"]).expect("test: hello panica");
+    let code = proc::wait(panic);
+    assert!(code == 101, "test cadere: hello panica a iesit cu {}", code);
+    let report = text("/usb/raport/cadere-hello.txt");
+    assert!(report.contains("cauza: panica: panica de proba (scenariul cadere)"), "test cadere: raportul panicii:\n{}", report);
+    assert!(cadere::count() == before + 2, "test cadere: {} caderi in loc de {}", cadere::count(), before + 2);
+    for l in cadere::shell_lines() {
+        serial_println!("{}", l);
+    }
+    sched::sleep_ms(6000); // the desktop looks every 5 seconds
+    serial_println!("CADERE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // A click on the notice hides it.
+    let (w, h) = ui::screen_size().expect("test: fara ecran");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (w.min(2560) / 3, h - 16);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(1000);
+    assert!(proc::running(desktop), "test cadere: desktopul s-a oprit");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: cadere: doar programele s-au oprit, sistemul merge OK");
+}
+
 #[cfg(feature = "test-revenire-aleasa")]
 fn test_swap_with_old() {
     use drivers::keyboard::{Key, push_key};

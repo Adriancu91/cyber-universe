@@ -30,6 +30,8 @@
   (Ubuntu), cod scris de noi. Test: scenariul `jurnale` (captura `tests/screens/jurnale.png`).
 - P6-TUF-07: `desktop` arată pe bară, pe galben, „Repornire necesară” când pe stick e altă versiune decât cea pornită
   (după `actualizeaza`); `despre` are rândurile „versiunea pornită” și „repornire necesară”. Test: scenariul `repornire`.
+- P6-TUF-11: un program căzut (excepție sau panică) lasă `raport/cadere-<program>.txt` și un anunț roșu pe bara
+  desktopului (clic = ascunde); `caderi` în shell; `hello cade` / `hello panica` = căderi de probă. Test: scenariul `cadere`.
 - P6-TUF-08: `despre` are butonul „Versiunea anterioara” (`v` de două ori) = `porneste vechi` (versiunea de acum și cea din
   `boot/vechi/` își schimbă locul; refuzat cât placa poate fi ocupată). Test: scenariul `revenire-aleasa`.
 - `despre` — „Despre sistem” (P6-TUF-06): versiunea OS-ului și hardware-ul exact (calculator, procesor, memorie, ecran,

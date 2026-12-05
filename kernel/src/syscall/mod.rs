@@ -52,6 +52,8 @@ pub const SYS_GPU_KRONOS: u64 = 43;
 pub const SYS_READ_LINE: u64 = 44;
 /// P6-99 (C-148 point 2): `/bin/kronos`'s answer to a question of the check after the board (`gpu_kronos`).
 pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
+/// P6-TUF-11: crash(msg, len): the program panicked; the kernel writes the crash report and ends it with code 101.
+pub const SYS_CRASH: u64 = 46;
 
 mod net;
 mod ui;
@@ -98,7 +100,7 @@ pub const EXIT_KILLED: i64 = -9;
 fn group_of(nr: u64) -> Option<u64> {
     use crate::proc::rights::*;
     Some(match nr {
-        SYS_EXIT | SYS_THREAD_EXIT | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET => return None,
+        SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET => return None,
         SYS_WRITE | SYS_YIELD | SYS_SLEEP_MS | SYS_READ | SYS_CLOSE | SYS_TIME | SYS_SYSINFO | SYS_RANDOM
         | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE => P_STDIO,
         SYS_OPEN | SYS_STAT | SYS_LIST | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
@@ -199,6 +201,17 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_GPU_KRONOS => gpu_kronos(a1, a2, _a3, a4),
         SYS_GPU_KRONOS_LOGITS => gpu_kronos_logits(a1, a2, _a3, a4, a5),
         SYS_READ_LINE => read_line(a1, a2),
+        SYS_CRASH => {
+            let msg = if a2 <= 512 && user_range_ok(a1, a2, false) {
+                // SAFETY: the range was checked to be readable user memory of this program.
+                let bytes = unsafe { core::slice::from_raw_parts(a1 as *const u8, a2 as usize) };
+                alloc::string::String::from_utf8_lossy(bytes).into_owned()
+            } else {
+                alloc::string::String::from("(mesaj ilizibil)")
+            };
+            crate::cadere::record(&alloc::format!("panica: {}", msg));
+            exit_current(101)
+        }
         _ => E_INVALID,
     }
 }
@@ -344,6 +357,20 @@ fn secret(op: u64, ptr: u64, len: u64) -> i64 {
 /// Ends the program running on this thread with `code` and the thread with it. On an additional thread (K6-04) the
 /// whole program ends too (its main thread is stopped and exits with `code`), unless this thread was itself asked to
 /// stop: then only this thread ends (the program is ending, or `kill`).
+/// P6-TUF-11: a user program faulted (`what` at `rip`, `address` for a page fault): the crash report is written on the
+/// program's own thread, then it ends with -1 as before.
+pub fn crash_exit(what: &str, rip: u64, address: Option<u64>) -> ! {
+    // SAFETY: as in `exit_current`: the fault came from ring 3, so this thread holds no kernel lock.
+    unsafe { core::arch::asm!("sti", options(nomem, nostack)) }
+    let cause = match address {
+        Some(a) if a < 0x1000 => alloc::format!("{} la RIP={:#x}: acces la adresa {:#x} (pointer nul)", what, rip, a),
+        Some(a) => alloc::format!("{} la RIP={:#x}: acces la adresa {:#x}", what, rip, a),
+        None => alloc::format!("{} la RIP={:#x}", what, rip),
+    };
+    crate::cadere::record(&cause);
+    exit_current(-1)
+}
+
 pub fn exit_current(code: i64) -> ! {
     // SAFETY: re-enables interrupts if an exception handler called us with them off; we are on the
     // thread's own kernel stack, which stays valid until the scheduler frees it after the switch.
@@ -826,6 +853,8 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
             Some((running, now)) => alloc::format!("{}\t{}", running, now).into_bytes(),
             None => alloc::vec::Vec::new(),
         },
+        // P6-TUF-11: the crashes since boot (`cadere::summary`).
+        6 => crate::cadere::summary().into_bytes(),
         _ => return E_INVALID,
     };
     if (data.len() as u64) > len {

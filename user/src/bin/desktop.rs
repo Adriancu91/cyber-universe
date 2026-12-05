@@ -16,6 +16,8 @@ const MENU: u32 = 0x00_24_30_3C;
 const TEXT: u32 = 0x00_FF_FF_FF;
 const LOGO: u32 = 0x00_40_D0_FF;
 const NOTICE: u32 = 0x00_F5_B9_42;
+/// P6-TUF-11: the "a program crashed" notice.
+const CRASH: u32 = 0x00_E0_50_50;
 
 const BAR_H: usize = 32;
 const MAX_W: usize = 2560;
@@ -68,6 +70,9 @@ struct Desktop {
     clock: Option<(u8, u8)>,
     /// P6-TUF-07: a new OS version waits on the stick for a restart (the notice is on the bar).
     restart: bool,
+    /// P6-TUF-11: crashes since boot, and how many the user has already seen (a click on the notice hides it).
+    crashes: u32,
+    crashes_seen: u32,
 }
 
 impl Desktop {
@@ -106,17 +111,35 @@ impl Desktop {
         c.text(w - 5 * 12 - 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, text, TEXT, 2);
         let mut buf = [0u8; 160];
         let restart = cyber_user::restart_needed(&mut buf);
-        if let Some((running, new)) = restart {
-            let mut line = cyber_user::text::Line::new();
+        let mut crash_buf = [0u8; 1024];
+        let (crashes, last) = cyber_user::last_crash(&mut crash_buf);
+        let crash = last.filter(|_| crashes > self.crashes_seen);
+        if crashes != self.crashes {
+            if let Some((program, cause)) = last {
+                println!("desktop: program cazut: {} ({}), {} de la pornire", program, cause, crashes);
+            }
+            self.crashes = crashes;
+        }
+        let mut line = cyber_user::text::Line::new();
+        let mut colour = NOTICE;
+        if let Some((program, cause)) = crash {
+            // A crash is shown before the restart notice; a click on it hides it until the next one.
+            line.push(program.rsplit('/').next().unwrap_or(program)).push(" a cazut: ").push(cause).push(" - raport in Jurnale, clic = ascunde");
+            colour = CRASH;
+        } else if let Some((running, new)) = restart {
             line.push("Repornire necesara: pe stick e ").push(new).push(" (merge ").push(running).push(")");
+        }
+        if !line.as_str().is_empty() {
             let x = START_X + START_W + 24;
             let room = w.saturating_sub(x + 5 * 12 + 40);
             let n = line.as_str().chars().count();
             // Big letters when they fit before the clock, small ones otherwise.
             let scale = if n * 12 <= room { 2 } else { 1 };
             let width = (n * 6 * scale + 16).min(room + 16);
-            c.fill(x - 8, 4, width, BAR_H - 8, NOTICE);
+            c.fill(x - 8, 4, width, BAR_H - 8, colour);
             c.text(x, (BAR_H - scale * GLYPH_H) / 2 + 1, line.as_str(), BAR, scale);
+        }
+        if let Some((running, new)) = restart {
             if !self.restart {
                 println!("desktop: repornire necesara (merge {}, pe stick e {})", running, new);
             }
@@ -155,6 +178,10 @@ impl Desktop {
         let (mx, my, mw, mh) = self.menu_rect();
         if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (START_X..START_X + START_W).contains(&x) {
             self.set_menu(!self.menu_open);
+        } else if y >= self.bar_y() && x >= START_X + START_W && self.crashes > self.crashes_seen {
+            self.crashes_seen = self.crashes;
+            println!("desktop: anuntul de cadere ascuns");
+            self.draw_bar();
         } else if self.menu_open && (mx..mx + mw).contains(&x) && (my + 4..my + mh - 4).contains(&y) {
             let i = (y - my - 4) / ITEM_H;
             let mut path = [0u8; 40];
@@ -189,7 +216,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, crashes: 0, crashes_seen: 0 };
     let mut ticks = 0u32;
     d.draw_logo();
     d.draw_bar();
@@ -204,9 +231,11 @@ fn main() -> i64 {
             Ok(Some(Event::Click { x, y, buttons })) if buttons & 1 != 0 => d.click(x, y),
             Ok(_) => {
                 ticks += 1;
-                // The clock every second; a new version on the stick (P6-TUF-07) every 5 seconds.
+                // The clock every second; a new version on the stick (P6-TUF-07) and a crash (P6-TUF-11) every 5 seconds.
                 let mut buf = [0u8; 160];
-                if local_time() != d.clock || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
+                let mut crash_buf = [0u8; 1024];
+                let new_crash = ticks % 5 == 0 && cyber_user::last_crash(&mut crash_buf).0 != d.crashes;
+                if local_time() != d.clock || new_crash || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
             }

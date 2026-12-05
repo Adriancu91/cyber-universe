@@ -9,8 +9,16 @@ use cyber_user::{E_DENIED, E_NOT_FOUND, close, error_text, open, println, rights
 cyber_user::entry!(main);
 
 fn main() -> i64 {
-    if cyber_user::args().nth(1) == Some("drepturi") {
-        return permissions();
+    match cyber_user::args().nth(1) {
+        Some("drepturi") => return permissions(),
+        // P6-TUF-11, scenario `cadere`: a program that crashes on purpose (a write to address 8, or a panic).
+        Some("cade") => {
+            println!("hello: scriu la adresa 8");
+            // SAFETY: none: the fault is the point (the kernel stops only this program and writes the crash report).
+            unsafe { (8 as *mut u64).write_volatile(1) };
+        }
+        Some("panica") => panic!("panica de proba (scenariul cadere)"),
+        _ => {}
     }
     println!("hello din ELF");
     0

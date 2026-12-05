@@ -286,7 +286,7 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
     }
     match words.as_slice() {
         [] => Err("rand gol"),
-        ["hw" | "lspci" | "lsusb" | "net" | "mem" | "uptime" | "raport" | "analiza", ..] => Ok(()),
+        ["hw" | "lspci" | "lsusb" | "net" | "mem" | "uptime" | "caderi" | "raport" | "analiza", ..] => Ok(()),
         ["telefon"] => Ok(()), // P6-144 (C-158 point 9): the state + the screen sent to the hub (reads only)
         // P6-202/203 (C-166): the on-board agent: API questions with read-only tools, under the daily cap of agent.setari.
         // P6-204: `agent veghe` never ends by itself: in the list only with a number of tours (>= 1), so the list goes on.

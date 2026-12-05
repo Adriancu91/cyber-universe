@@ -45,6 +45,7 @@ pub const SYS_GPU_KRONOS: u64 = 43;
 pub const SYS_READ_LINE: u64 = 44;
 /// P6-99 (C-148 point 2): the answer to a question of the check after the board (`gpu_kronos` with `verificare os`).
 pub const SYS_GPU_KRONOS_LOGITS: u64 = 45;
+pub const SYS_CRASH: u64 = 46;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -481,7 +482,43 @@ macro_rules! entry {
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     println!("program: panica: {}", info.message());
+    // P6-TUF-11: the kernel writes the crash report (raport/cadere-<program>.txt) and ends the program with 101.
+    let mut m = Fixed { buf: [0; 240], len: 0 };
+    let _ = core::fmt::Write::write_fmt(&mut m, format_args!("{}", info.message()));
+    syscall3(SYS_CRASH, m.buf.as_ptr() as u64, m.len as u64, 0);
     exit(101)
+}
+
+/// A panic message without a heap (cut at 240 bytes).
+struct Fixed {
+    buf: [u8; 240],
+    len: usize,
+}
+
+impl core::fmt::Write for Fixed {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let n = s.len().min(self.buf.len() - self.len);
+        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+/// P6-TUF-11: the crashes since boot: how many, and the newest one as (program, cause), in `buf`.
+pub fn last_crash(buf: &mut [u8]) -> (u32, Option<(&str, &str)>) {
+    let n = syscall3(SYS_SYSINFO, 6, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if n <= 0 {
+        return (0, None);
+    }
+    let Ok(text) = core::str::from_utf8(&buf[..n as usize]) else { return (0, None) };
+    let mut lines = text.lines();
+    let count = lines.next().and_then(|l| l.trim().parse().ok()).unwrap_or(0);
+    let last = lines.last().and_then(|l| {
+        let mut f = l.split('\t');
+        let _number = f.next()?;
+        Some((f.next()?, f.next()?))
+    });
+    (count, last)
 }
 
 /// A new zero-filled memory region of `len` bytes (K6-03): returns its address (aligned to 2 MiB), or a negative error
