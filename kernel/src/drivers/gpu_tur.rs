@@ -541,6 +541,12 @@ pub static Q8_S2_REVERSE_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::
 /// the cycle (`test-placa … --mm-tc --mm-tc-diag --mm-tc-64k`) and, in the test build, by `gpu mm-tc-sim diag`. Off by default.
 pub static MM_TC_DIAG_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-347 (C-180 step 1, cyber-gpu `df25557`, note `C-180_d3h_proba`): `mm_tc_d3h` / `mm_tc_d3p` (f16 sums, time only) in the
+/// diagnostic part, right after their baseline `mm_tc_d3_noldg`, at 64 KiB (and 100 KiB), on the tiled operands moved into
+/// [0, 1]; judged by `mm_tc_diag::loop_ran`, not by bits. Set only by the cycle (`… --mm-tc-diag --mm-tc-64k --mm-tc-100k
+/// --proba-d3h`) and, in the test build, by `gpu mm-tc-sim d3h`. Off by default.
+pub static PROBA_D3H_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-141 (C-161 point 4, cyber-gpu `44a4d16`): the tiled training attention probe (`attn_fwd_tile` → `attn_back_tile0`
 /// → `attn_back_tile` on 5 small sets + `atentie-513-b4` for the time), after `kronos --gpu`'s texts (and after the other
 /// probes when asked). Set only by the cycle when the list asks for it (`test-placa … --atentie-placi`) and, in the test
