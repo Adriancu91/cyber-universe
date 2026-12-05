@@ -412,7 +412,7 @@ fn help() {
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
     out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
-    out!("  porneste [windows|os [--o-data|--fara-garda]]  ce porneste stick-ul data viitoare (fara: arata)\n");
+    out!("  porneste [windows|os [--o-data|--fara-garda]|vechi]  ce porneste stick-ul data viitoare (fara: arata; vechi = schimba cu versiunea de rezerva)\n");
     out!("  reboot [acpi|cf9|8042|triplu]  reporneste (implicit: toate metodele, pe rand)\n");
     out!("  exit             inchide terminalul (doar in fereastra Terminal)\n");
 }
@@ -423,14 +423,38 @@ fn porneste(args: &[&str]) {
     let choice = match args {
         [] => {
             out!("{}\n", status("/usb"));
+            let first = |p: &str| {
+                fs::read_all(p).ok().and_then(|v| String::from_utf8_lossy(&v).lines().next().map(|l| String::from(l.trim())))
+            };
+            out!(
+                "porneste: versiuni pe stick: acum {}, de rezerva {} (porneste vechi = le schimba)\n",
+                first("/usb/VERSIUNE").unwrap_or_else(|| String::from("-")),
+                first("/usb/boot/vechi/VERSIUNE").unwrap_or_else(|| String::from("niciuna"))
+            );
             return;
         }
         ["windows"] => Choice::Windows,
         ["os"] => Choice::OsGuarded,
         ["os", "--o-data"] => Choice::OsOnce,
         ["os", "--fara-garda"] => Choice::OsUnguarded,
+        // P6-TUF-08 (centre 09:35): the version kept in boot/vechi/ and the running one swap places; red, refused while
+        // the board may be busy.
+        ["vechi"] => {
+            if let Some(why) = crate::revenire::swap_refused("/usb") {
+                out!("porneste vechi: refuzat: {}\n", why);
+                return;
+            }
+            match crate::revenire::swap_with_old("/usb") {
+                Ok((now, kept)) => out!(
+                    "porneste vechi: gata - pe stick e acum {}; {} e pastrata in boot/vechi/ (inca un `porneste vechi` o aduce inapoi). Reporneste calculatorul (reboot).\n",
+                    now, kept
+                ),
+                Err(e) => out!("porneste vechi: nu s-a schimbat nimic sau doar o parte: {}\n", e),
+            }
+            return;
+        }
         _ => {
-            out!("folosire: porneste [windows | os [--o-data | --fara-garda]]\n");
+            out!("folosire: porneste [windows | os [--o-data | --fara-garda] | vechi]\n");
             return;
         }
     };
@@ -3009,7 +3033,7 @@ fn hw_lista(detalii: bool) {
 }
 
 /// The processor's name from CPUID (leaves 0x8000_0002..4), or its vendor if the name is missing.
-fn cpu_name() -> String {
+pub(crate) fn cpu_name() -> String {
     use core::arch::x86_64::__cpuid;
     let words = |r: core::arch::x86_64::CpuidResult| [r.eax, r.ebx, r.ecx, r.edx];
     let mut bytes = Vec::new();

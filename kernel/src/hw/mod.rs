@@ -7,6 +7,7 @@
 //! Written from the PCI Local Bus 3.0 / PCI Express Base specifications (configuration header, capability list,
 //! Link Status), ACPI 6.5 chapter 5 (MCFG, HPET, FADT) and the Intel/AMD CPUID documentation.
 
+pub mod despre;
 pub mod names;
 pub mod smbios;
 pub mod tco;
