@@ -50,6 +50,7 @@
   {"cmd": "cat", "categorie": "Fișiere și stick", "nivel": "verde", "ce": "Arată un fișier (cele secrete sunt refuzate)."},
   {"cmd": "raport", "categorie": "Fișiere și stick", "nivel": "verde", "ce": "Scrie pe stick raportul cu hw, lspci, net, jurnalele."},
   {"cmd": "discuri", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Discurile calculatorului, doar citire (nu e pe lista albă)."},
+  {"cmd": "pregateste-disc", "categorie": "Fișiere și stick", "nivel": "rosu", "ce": "Formatează o partiție nouă, goală, de pe SSD pentru OS (FAT32 + cyber.rw), doar cu codul de pe ecran (C-184)."},
   {"cmd": "disc", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Date în bucăți de 4 GiB, golirea discurilor."},
   {"cmd": "usb timp", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Cât au durat scrierile pe stick (nu e pe lista albă)."},
   {"cmd": "usb citire", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Schimbă mărimea citirii de pe stick."},

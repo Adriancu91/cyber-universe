@@ -408,12 +408,12 @@ pub fn take_command(key: &[u8], command_key: &[u8], ip: crate::net::Ipv4, port: 
     Some(what)
 }
 
-/// The key and the address from the stick, or why the sender cannot start.
 /// P6-TUF-47: the key and the address, for `sanatate trimite`.
 pub fn target() -> Result<(Vec<u8>, crate::net::Ipv4, u16), String> {
     setup()
 }
 
+/// The key and the address from the stick, or why the sender cannot start.
 fn setup() -> Result<(Vec<u8>, crate::net::Ipv4, u16), String> {
     let d = dir();
     let key = fs::read_all(&format!("{}/{}", d, KEY_FILE))
