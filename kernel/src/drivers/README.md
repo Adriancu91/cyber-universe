@@ -348,6 +348,10 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
     **P6-341 (centrul, 4 dec 14:25: os-579 `-wqa` −2,62 ms, aceleași pierderi):** `ciclu::expand_defaults` pune
     `--pas-q8-wqa` imediat după `--pas-q8-wq` (scris sau implicit); martorul vechi `--pas-q8-fara-wqa` (în locul lui `-wqa`,
     doar după `-wq`; cu el `-csw` e refuzat). Nimic nou pentru placă.
+    **P6-353 (Cyber-GPU `4cf8145`, nota `C-157_OS595_pmax-implicit.md`: os-595 `-pmax` −1,36 ms, aceleași 10 pierderi):**
+    `ciclu::expand_defaults` pune `--pas-q8-pmax` după `--pas-q8-wqa` (la locul lui: după ultima dintre `-wqa`, `-cst` / martorul
+    lui, `-lns`, `-pp`), dacă rândul nu are `-pmax`, `-pmax2`, martorul nou `--pas-q8-fara-pmax`, `-wsf`, `-csw` sau `-pf`.
+    După martor, `-wsu` / `-wsf` / `-rw` / `-pf` urmează regulile de dinainte. Nimic nou pentru placă.
     **P6-344 (Cyber-GPU `7c7f7cc`, nota `C-157_OS588.md`: os-588 `-cst` −1,39 ms, aceleași pierderi; regula centrului ≥ 0,8 ms):**
     `ciclu::expand_defaults` pune `--pas-q8-cst` imediat după `--pas-q8-wqa` (scris sau implicit); martorul vechi
     `--pas-q8-fara-cst` (în locul lui `-cst`; cu el `-csw`, `-lns`, `-wsu`, `-wsf` sunt refuzate). Nimic nou pentru placă.
