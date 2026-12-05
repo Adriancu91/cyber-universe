@@ -18,6 +18,8 @@ cyber_user::entry!(main);
 const NOTICE: u32 = 0x00_F5_B9_42;
 /// P6-TUF-11: the "a program crashed" notice.
 const CRASH: u32 = 0x00_E0_50_50;
+/// P6-TUF-64: the colour of a reminder of the scheduled tasks.
+const REMINDER: u32 = 0x00_5C_B8_E8;
 
 const BAR_H: usize = 32;
 const MAX_W: usize = 2560;
@@ -85,6 +87,8 @@ struct Desktop {
     /// P6-TUF-48: the look from the settings (light theme, big text) and its colours.
     look: (bool, bool),
     pal: cyber_user::tema::Palette,
+    /// P6-TUF-64: a reminder of the scheduled tasks is on the bar (a click hides it).
+    reminder: bool,
 }
 
 /// P6-TUF-48: the bar and menu sizes for normal or big text.
@@ -248,8 +252,21 @@ impl Desktop {
             // A crash is shown before the restart notice; a click on it hides it until the next one.
             line.push(program.rsplit('/').next().unwrap_or(program)).push(" a cazut: ").push(cause).push(" - raport in Jurnale, clic = ascunde");
             colour = CRASH;
-        } else if let Some((running, new)) = restart {
+        }
+        // P6-TUF-64: a reminder of the scheduled tasks, after the crash and refusal notices.
+        let mut rem_buf = [0u8; 256];
+        let reminder = if line.as_str().is_empty() { reminder(&mut rem_buf) } else { None };
+        if let Some((text, when)) = reminder {
+            line.push("Amintire (").push(when.get(11..).unwrap_or(when)).push("): ").push(text).push(" - clic = ascunde");
+            colour = REMINDER;
+        } else if let (true, Some((running, new))) = (line.as_str().is_empty(), restart) {
             line.push("Repornire necesara: pe stick e ").push(new).push(" (merge ").push(running).push(")");
+        }
+        if reminder.is_some() != self.reminder {
+            if let Some((text, _)) = reminder {
+                println!("desktop: amintire pe bara: {}", text);
+            }
+            self.reminder = reminder.is_some();
         }
         // P6-TUF-25 step 3: after the crash and the restart notices, a release waiting for Adrian's click.
         let mut ann_buf = [0u8; 512];
@@ -322,6 +339,12 @@ impl Desktop {
             self.crashes_seen = self.crashes;
             println!("desktop: anuntul de cadere ascuns");
             self.draw_bar();
+        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.reminder && self.refusal.is_none() {
+            for path in REMINDERS {
+                let _ = cyber_user::remove(path);
+            }
+            println!("desktop: amintirea ascunsa");
+            self.draw_bar();
         } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.refusal.is_some() {
             self.refusal = None;
             let r = cyber_user::spawn_with("/bin/settings", "drepturi");
@@ -364,6 +387,25 @@ fn power_profile() -> &'static str {
     cyber_user::settings::POWER[cyber_user::settings::power(cyber_user::settings::read(&mut buf))].1
 }
 
+/// P6-TUF-64: where the scheduled tasks put a reminder (text, date, task; `kernel/src/planificate.rs`).
+const REMINDERS: [&str; 2] = ["/usb/amintire.txt", "/disk/amintire.txt"];
+
+/// The reminder waiting on the bar: (text, "AAAA-LL-ZZ HH:MM").
+fn reminder(buf: &mut [u8]) -> Option<(&str, &str)> {
+    for path in REMINDERS {
+        let fd = cyber_user::open(path);
+        if fd < 0 {
+            continue;
+        }
+        let n = cyber_user::read(fd, buf).max(0) as usize;
+        cyber_user::close(fd);
+        let mut lines = core::str::from_utf8(&buf[..n]).ok()?.lines();
+        let text = lines.next().filter(|t| !t.is_empty())?;
+        return Some((text, lines.next().unwrap_or("")));
+    }
+    None
+}
+
 /// Hour and minute of the computer's clock moved by the time zone from the settings (`settings` app).
 fn local_time() -> Option<(u8, u8)> {
     let mut buf = [0u8; 512];
@@ -380,7 +422,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false };
     // P6-TUF-48: the theme of the settings, before the first drawing.
     d.look = cyber_user::tema::current();
     d.pal = cyber_user::tema::palette(d.look.0);

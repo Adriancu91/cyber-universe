@@ -96,6 +96,11 @@ pub fn parse_conf(text: &str) -> Conf {
     c
 }
 
+/// P6-TUF-64: the hours between two scheduled copies, for the list of scheduled tasks.
+pub fn hours() -> u64 {
+    conf().hours
+}
+
 fn conf() -> Conf {
     fs::read_all(&format!("{}/config/copii.toml", root())).map(|t| parse_conf(&String::from_utf8_lossy(&t))).unwrap_or_default()
 }

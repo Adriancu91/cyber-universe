@@ -279,6 +279,7 @@ fn dispatch(line: &str) -> bool {
             }
         }
         "servicii" => out!("{}", crate::servicii::command(args)), // P6-TUF-40: what starts with the OS
+        "planificate" => out!("{}", crate::planificate::command(args)), // P6-TUF-64: the scheduled tasks
         "copii" => out!("{}", copii::command(args)), // P6-TUF-41: backups
         "remote" => remote(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
@@ -402,6 +403,7 @@ fn help() {
     out!("  test tot         autotestul OS-ului (procesor, ceas, stick, retea, placa video): PASS/FAIL + raport pe stick\n");
     out!("  copii [acum|verifica|pune-la-loc|cheie]  copiile de rezerva criptate de pe stick (/usb/copii, P6-TUF-41)\n");
     out!("  servicii         ce porneste cu OS-ul; servicii opreste|porneste <nume> (P6-TUF-40)\n");
+    out!("  planificate      ce ruleaza la ora fixa; adauga|sterge|opreste|porneste|ruleaza, cu Sigur? (P6-TUF-64)\n");
     out!("  hub [comenzi|stare|decizii] [proiect]  citeste din Cyber Hub comenzile lui Adrian, starea, deciziile\n");
     out!("  hub ruleaza [--arata]  ruleaza comenzile lui Adrian din hub (os-comenzi.md), doar din lista alba; raport -> hub\n");
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");

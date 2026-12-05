@@ -26,6 +26,7 @@ mod proc;
 mod sched;
 mod seif;
 mod servicii; // P6-TUF-40: the start-up manager
+mod planificate; // P6-TUF-64: the scheduled tasks
 mod shell;
 mod syscall;
 mod term;
@@ -209,6 +210,7 @@ extern "C" fn kernel_main() -> ! {
         if servicii::enabled("copii") {
             shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
         }
+        planificate::start(); // P6-TUF-64: Adrian's scheduled tasks (planificate.txt; nothing in it = nothing runs)
         hw::istoric::start(60_000); // P6-TUF-46: temperature and memory, one sample a minute, the last 24 h
         let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
         if !off.is_empty() {
@@ -428,6 +430,8 @@ fn run_tests() -> ! {
     test_recording(); // P6-TUF-61
     #[cfg(feature = "test-diferente")]
     test_compare(); // P6-TUF-63
+    #[cfg(feature = "test-planificate")]
+    test_scheduled(); // P6-TUF-64
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4274,6 +4278,114 @@ fn test_slideshow() {
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for
 /// them), the same file, two binary files, two folders (only on one side, different, the same, below a subfolder), a
 /// file against a folder refused; the window: the folder list, Enter on a differing file, the side-by-side view.
+/// P6-TUF-64 (coada #62), scenario `planificate`: the rules of the times, the shell with "Sigur?", the runs at a fixed
+/// time (a reminder for the bar, a program started), then the window: on / off, a new task, a removal given up.
+#[cfg(feature = "test-planificate")]
+fn test_scheduled() {
+    use drivers::keyboard::{Key, push_key};
+    let read = |p: &str| alloc::string::String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    let (list, state) = ("/disk/config/planificate.txt", "/disk/config/planificate.stare");
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    // The rules: Saturday 2026-12-05 10:15.
+    let now = shell::copii::days_from_civil(2026, 12, 5) as u64 * 86400 + 10 * 3600 + 15 * 60;
+    assert!(planificate::date_text(now) == "2026-12-05 10:15", "test planificate: data {}", planificate::date_text(now));
+    let fri = planificate::parse_when(&["vineri", "20:30"]).unwrap();
+    assert!(planificate::date_text(planificate::last_slot(&fri, now).unwrap()) == "2026-12-04 20:30", "test planificate: vinerea trecuta");
+    let daily = planificate::parse_when(&["zilnic", "08:00"]).unwrap();
+    assert!(planificate::due(&daily, now - 86400, now) && !planificate::due(&daily, now - 3600, now), "test planificate: zilnic");
+    assert!(planificate::date_text(planificate::next(&daily, now, now)) == "2026-12-06 08:00", "test planificate: urmatoarea");
+    let every = planificate::parse_when(&["la", "4", "ore"]).unwrap();
+    assert!(planificate::due(&every, now - 4 * 3600, now) && !planificate::due(&every, now - 3 * 3600, now), "test planificate: la 4 ore");
+    assert!(planificate::parse_when(&["zilnic", "25:00"]).is_err() && planificate::parse_action(&["sterge", "tot"]).is_err(), "test planificate: gresite");
+    serial_println!("test: planificate: reguli OK");
+
+    let say = |args: &[&str]| {
+        let r = planificate::command(args);
+        serial_print!("{}", r);
+        r
+    };
+    let _ = fs::remove(list);
+    let _ = fs::remove(state);
+    let r = say(&["adauga", "pastile", "zilnic", "08:00", "amintire", "ia", "pastilele"]);
+    assert!(r.contains("Sigur?") && fs::kind(list).is_err(), "test planificate: a scris fara Sigur?");
+    assert!(say(&["confirma"]).contains("gata"), "test planificate: confirma");
+    assert!(read(list).contains("pastile | zilnic 08:00 | amintire ia pastilele | pornit"), "test planificate: lista {}", read(list));
+    assert!(say(&["adauga", "x", "zilnic", "08:00", "porneste", "desktop"]).contains("tine de sistem"), "test planificate: desktop pornit din program");
+    say(&["adauga", "salut", "la", "1", "ore", "porneste", "hello"]);
+    say(&["confirma"]);
+    say(&["opreste", "salut"]);
+    assert!(say(&["renunta"]).contains("renuntat") && read(list).contains("salut | la 1 ore | porneste hello | pornit"), "test planificate: renunta");
+    let l = say(&["lista"]);
+    assert!(l.contains("pastile") && l.contains("salut") && l.contains("urmeaza"), "test planificate: lista: {}", l);
+    serial_println!("test: planificate: din shell OK");
+
+    // Nothing runs the moment it is added; then, as if added two days ago, both run once.
+    let now = planificate::local_now();
+    assert!(now > 0 && planificate::tick(now).is_empty(), "test planificate: a rulat imediat dupa adaugare");
+    let old = alloc::format!("pastile {} nou\nsalut {} nou\n", now - 2 * 86400, now - 2 * 86400);
+    let _ = fs::remove(state);
+    fs::create(state, fs::Kind::File).expect("test: stare");
+    fs::write(state, 0, old.as_bytes()).expect("test: stare");
+    let ran = planificate::tick(now);
+    assert!(ran.len() == 2, "test planificate: au rulat {:?}", ran);
+    assert!(read("/disk/amintire.txt").starts_with("ia pastilele\n"), "test planificate: amintirea {}", read("/disk/amintire.txt"));
+    assert!(planificate::tick(now + 60).is_empty(), "test planificate: a rulat de doua ori");
+    assert!(read(state).contains("salut") && read(state).matches(" ok: ").count() == 2, "test planificate: starea {}", read(state));
+    sched::sleep_ms(500);
+    serial_println!("test: planificate: la ora fixa OK");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typ = |t: &str| {
+        for ch in t.chars() {
+            key(Key::Char(ch), 30);
+        }
+    };
+    let app = proc::spawn_path("/bin/planificate", &["planificate"]).expect("test: /bin/planificate");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test planificate: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(400);
+    key(Key::Char(' '), 300);
+    assert!(read(list).contains("pastile | zilnic 08:00 | amintire ia pastilele | pornit"), "test planificate: a oprit fara Sigur?");
+    key(Key::Enter, 400);
+    assert!(read(list).contains("pastile | zilnic 08:00 | amintire ia pastilele | oprit"), "test planificate: Spatiu: {}", read(list));
+    key(Key::Ctrl('n'), 300);
+    typ("copie-seara");
+    key(Key::Tab, 50);
+    for _ in 0..12 {
+        key(Key::Backspace, 20);
+    }
+    typ("vineri 20:30");
+    key(Key::Tab, 50);
+    for _ in 0..9 {
+        key(Key::Backspace, 20);
+    }
+    typ("copii");
+    key(Key::Enter, 300);
+    key(Key::Enter, 500);
+    assert!(read(list).contains("copie-seara | vineri 20:30 | copii | pornit"), "test planificate: sarcina noua: {}", read(list));
+    key(Key::Delete, 300);
+    serial_println!("PLANIFICATE: captura");
+    sched::sleep_ms(1500);
+    key(Key::Escape, 300);
+    assert!(read(list).contains("pastile |"), "test planificate: a sters dupa Esc");
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test planificate: fereastra nu s-a inchis");
+    // The reminder made at the fixed time is on the desktop's bar.
+    let desk = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(2500);
+    serial_println!("PLANIFICATE: bara");
+    sched::sleep_ms(1500);
+    proc::kill(desk);
+    proc::wait(desk);
+    serial_println!("test: planificate OK");
+}
+
 #[cfg(feature = "test-diferente")]
 fn test_compare() {
     use drivers::keyboard::{Key, push_key};
