@@ -231,9 +231,9 @@ class Catalog(unittest.TestCase):
             if any(k in c["cmd"] for k in ("--scrie", "lant", "recupereaza", "--trezire", "test-placa", "reboot")):
                 self.assertEqual(c["nivel"], "rosu", c)
 
-    def test_page_has_the_six_tabs(self):
+    def test_page_has_the_seven_tabs(self):
         page = open(os.path.join(HERE, "pagina", "index.html"), encoding="utf-8").read()
-        for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale"):
+        for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc"):
             self.assertIn(f'data-fila="{t}"', page)
         self.assertNotIn("innerHTML", page)
 
@@ -463,6 +463,62 @@ class Buttons(unittest.TestCase):
         finally:
             page.shutdown()
             osl.shutdown()
+
+
+class Journals(unittest.TestCase):
+    """P6-TUF-37: the OS log history, the filters and the two endpoints."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_overlap_keeps_each_line_once(self):
+        log = panou.OsLog(os.path.join(self.tmp, "os.txt"))
+        a = ["[   1.000] INFO  net: a", "[   2.000] WARN  usb: b", "[   3.000] INFO  net: c"]
+        self.assertEqual(log.add(a), 3)
+        self.assertEqual(log.add(a), 0)
+        self.assertEqual(log.add(a[1:] + ["[   4.000] ERR   fs: d"]), 1)
+        self.assertEqual([l for _, l in log.entries()], a + ["[   4.000] ERR   fs: d"])
+        again = panou.OsLog(os.path.join(self.tmp, "os.txt"))  # a restart of the panel keeps the history
+        self.assertEqual(len(again.entries()), 4)
+        self.assertEqual(log.add(None), 0)
+
+    def test_filters(self):
+        e = [("t", "[   1.000] INFO  net: legat la 192.168.1.7"), ("t", "[   2.000] WARN  usb: lent"),
+             ("t", "[   3.000] ERR   fs: disc plin"), ("t", "fara nivel")]
+        self.assertEqual(panou.log_view(e, "os")["total"], 4)
+        self.assertEqual(panou.log_view(e, "os", "avertismente")["total"], 2)
+        self.assertEqual([r["modul"] for r in panou.log_view(e, "os", "erori")["randuri"]], ["fs"])
+        self.assertEqual(panou.log_view(e, "os", module="usb")["total"], 1)
+        v = panou.log_view(e, "os", search="NET legat")
+        self.assertEqual(v["total"], 1)
+        self.assertNotIn("192.168", v["randuri"][0]["rand"])  # redacted
+        self.assertEqual(panou.log_view(e, "os")["module"], ["fs", "net", "usb"])
+        self.assertEqual(len(panou.log_view(e, "os", n=2)["randuri"]), 2)
+        c = [("t", "c1  nr=-  rosu  reboot  REFUZAT de panou: rosu"), ("t", "c2  nr=3  verde  mem  ok")]
+        self.assertEqual(panou.log_view(c, "comenzi", "erori")["total"], 1)
+
+    def test_endpoints(self):
+        p = panou.Panel(panou.Hub(DATA))
+        p.put_os({"forma": "x", "jurnal": ["[   1.000] INFO  net: unu", "[   2.000] ERR   fs: doi"]})
+        srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            with urllib.request.urlopen(base + "/jurnal.json?sursa=os&nivel=erori") as r:
+                v = json.loads(r.read())
+                self.assertEqual(v["total"], 1)
+                self.assertIn("doi", v["randuri"][0]["rand"])
+            with urllib.request.urlopen(base + "/jurnal.txt?sursa=os&cauta=unu") as r:
+                self.assertIn("attachment", r.headers["Content-Disposition"])
+                self.assertIn(b"net: unu", r.read())
+            with urllib.request.urlopen(base + "/jurnal.json?sursa=comenzi") as r:
+                self.assertEqual(json.loads(r.read())["total"], 0)  # no buttons on this panel
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(base + "/jurnal.json?sursa=altceva")
+            self.assertEqual(e.exception.code, 400)
+        finally:
+            srv.shutdown()
 
 
 if __name__ == "__main__":

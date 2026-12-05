@@ -20,6 +20,7 @@ pub mod punct_control;
 pub mod hubcmd;
 pub mod live;
 pub mod panou;
+pub mod sinc; // P6-TUF-35: the file sync OS <-> TUF
 pub mod lucrare;
 pub mod raport;
 mod testtot;
@@ -284,6 +285,7 @@ fn dispatch(line: &str) -> bool {
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
         "telefon" => out!("{}", live::phone()), // C-158 point 9 (P6-144): the state on the phone
+        "sinc" => out!("{}", sinc::command(args)), // P6-TUF-35: the file sync with ~/CyberSync on TUF
         "panou" => out!("{}", panou::command(args)), // C-179 (P6-TUF-01 step 3): the state sent to the live panel on TUF
         "lucrare" => lucrare::command(args), // C-158 point 8 (P6-140): long jobs
         "reboot" => reboot(args),
@@ -409,6 +411,7 @@ fn help() {
     out!("  live <minute>    canalul viu (C-159): comenzi semnate din hub, live/<sesiune>/ pe ramura os/live; cere /usb/hub/live.cheie\n");
     out!("  agent-placa <nr> <semn> test-placa ...  doar agentul de bord: test pe placa semnat de centru (C-166 pasul 6)\n");
     out!("  lucrare <nume>   lucrare lunga din /usb/lucrari/<nume>.txt (ora, rapoarte, oprire, reluare); lucrare stare | opreste <nume>\n");
+    out!("  sinc acum        sincronizeaza /usb/sincron cu ~/CyberSync pe TUF (P6-TUF-35; sinc <minute> / opreste / stare)\n");
     out!("  panou <secunde>  trimite starea spre panoul live de pe TUF (P6-TUF-01; panou opreste / panou stare)\n");
     out!("  telefon          starea pe telefon (C-158 p.9): rezumat + ecranul urcate in hub, live/telefon/ (ramura os/live)\n");
     out!("  trimite          rapoartele noi din /usb/raport -> hub (rezultate/os-automat/<data>/), doar cu /usb/github.token\n");
