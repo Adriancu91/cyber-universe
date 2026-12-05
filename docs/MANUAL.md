@@ -539,12 +539,14 @@ Din terminal: lansator <text> porneste cu textul deja scris.
 ## Magazinul de aplicatii
 
 Porneste: `magazin`  
-Cuvinte de cautare: aplicatii instalare catalog actualizare descarcare
+Cuvinte de cautare: aplicatii instalare catalog actualizare descarcare inapoi versiune veche revenire
 
 Aplicatiile din catalogul semnat al proiectului, pe categorii; instalare, actualizare, stergere.  
 Catalogul si pachetele se folosesc doar daca semnatura e buna. Inainte de "Sigur?" vezi drepturile cerute.  
 Din terminal: magazin lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot  
 | sterge <nume> | aproba <nume> | fisier <cale.cum>.  
+La actualizare, versiunea de dinainte a aplicatiei se pastreaza (doua versiuni in total): magazin inapoi <nume>  
+o pune la loc, iar a doua oara revine la cea noua; datele aplicatiei raman. Tot asa: mod inapoi <nume> in terminal.  
 
 ![Magazinul de aplicatii](../boot/initrd/ajutor/capturi/magazin.png)
 

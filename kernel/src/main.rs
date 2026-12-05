@@ -5599,8 +5599,25 @@ fn test_app_rights() {
     run("versiunea 2, inainte de aprobare");
     modmgr::approve("drepturi").expect("test drepturi: aprobare 2");
     run("versiunea 2 aprobata");
+    // P6-TUF-73 (coada #72): the version before the update was kept; back to it and forward again, the data moving along.
+    let version = || modmgr::installed().unwrap().into_iter().find(|m| m.name == "drepturi").map(|m| m.version).unwrap_or_default();
+    let (v2, v1) = (version(), modmgr::previous("drepturi").expect("test inapoi: versiunea dinainte nu s-a pastrat").version);
+    assert!(v1 != v2, "test inapoi: aceeasi versiune {}", v1);
+    let (back, kept) = modmgr::rollback("drepturi").expect("test inapoi: inapoi");
+    assert!(back.version == v1 && kept.version == v2 && version() == v1, "test inapoi: acum {} (asteptat {})", version(), v1);
+    assert!(modmgr::previous("drepturi").map(|m| m.version) == Some(v2.clone()), "test inapoi: versiunea {} nu s-a pastrat", v2);
+    assert!(fs::read_all("/disk/modules/drepturi/date/note.txt").is_ok(), "test inapoi: datele nu au venit cu versiunea veche");
+    run("inapoi la versiunea dinainte");
+    let id = modmgr::start("drepturi").expect("test inapoi: pornire");
+    assert!(modmgr::rollback("drepturi") == Err(modmgr::ModError::Running), "test inapoi: schimbata in timp ce merge");
+    proc::wait(id);
+    modmgr::rollback("drepturi").expect("test inapoi: din nou inainte");
+    assert!(version() == v2 && fs::read_all("/disk/modules/drepturi/date/note.txt").is_ok(), "test inapoi: inainte la {}", v2);
+    assert!(modmgr::rollback("nimic") == Err(modmgr::ModError::NotInstalled), "test inapoi: un modul care nu exista");
+    serial_println!("test: drepturi: inapoi {} -> {} -> {} OK, datele pastrate", v2, v1, v2);
     modmgr::remove("drepturi").expect("test drepturi: stergere");
     assert!(fs::kind("/disk/modules/drepturi.drepturi").is_err(), "test drepturi: drepturile au ramas dupa stergere");
+    assert!(fs::kind("/disk/modules/drepturi.inainte").is_err(), "test inapoi: versiunea dinainte a ramas dupa stergere");
 
     // Step 2 from the interface: the package opened the way Files opens it (`modules <cale.cum>`) asks first.
     // Esc (Anuleaza): nothing installed. Enter (Permite): installed, with exactly the rights shown approved.
@@ -5752,6 +5769,16 @@ fn test_magazin() {
     assert!(fs::kind("/disk/modules/salut.nou").is_err() && fs::kind("/disk/modules/salut.vechi").is_err(), "test: a ramas un dosar intermediar");
     assert!(run(&["actualizeaza", "tot"], "a doua oara") == 0, "test: a doua actualizare trebuia sa spuna `la zi`");
     info!("test: magazin: salut 1.0 -> 1.1, date/scor.txt pastrat");
+    // P6-TUF-73 (coada #72): `magazin inapoi` puts 1.0 back (1.1 kept), then 1.1 again; the data stays every time.
+    let at = |v: &str| {
+        let want = alloc::format!("version = \"{}\"", v);
+        fs::read_all("/disk/modules/salut/module.toml").unwrap_or_default().windows(want.len()).any(|w| w == want.as_bytes())
+    };
+    let data = || fs::read_all("/disk/modules/salut/date/scor.txt").ok().as_deref() == Some(&b"scor 42\n"[..]);
+    assert!(run(&["inapoi", "salut"], "inapoi") == 0 && at("1.0") && data(), "test: inapoi la 1.0 a esuat");
+    assert!(run(&["inapoi", "salut"], "inainte") == 0 && at("1.1") && data(), "test: inapoi la 1.1 a esuat");
+    assert!(run(&["inapoi", "cere-salut"], "fara versiune dinainte") == 1, "test: inapoi fara versiune dinainte trebuia refuzat");
+    info!("test: magazin: inapoi 1.1 -> 1.0 -> 1.1, date/scor.txt pastrat");
     // Step 6: the kept catalog. An older one (number 7 after 8) is refused; with the address unreachable the kept,
     // re-checked copy is used.
     conf("bun", key);

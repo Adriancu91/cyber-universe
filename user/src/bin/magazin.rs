@@ -5,6 +5,7 @@
 //!   magazin actualizari          the installed apps that have a newer version in the catalog
 //!   magazin actualizeaza <nume>|tot  puts the newer version in place, keeping the app's data (its `date/` folder)
 //!   magazin sterge <nume>        removes an installed app (through the module manager)
+//!   magazin inapoi <nume>        P6-TUF-73: back to the version kept from before the last update (and forward again)
 //!   magazin aproba <nume>        approves the rights an installed app asks for (P6-TUF-27; after an update that wants more)
 //!   magazin fisier <cale.cum>    installs a package from a file (a stick) only if the signed catalog lists exactly it
 //!                                (its SHA-256); anything else is refused: unsigned never
@@ -355,7 +356,7 @@ fn update(c: &Config, name: &str) -> Result<(), String> {
 
 fn run(args: &[&str]) -> Result<(), String> {
     let c = config();
-    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge") | Some(&"actualizeaza") | Some(&"fisier") | Some(&"aproba"));
+    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge") | Some(&"actualizeaza") | Some(&"fisier") | Some(&"aproba") | Some(&"inapoi"));
     if changes && exists(AUTO_TESTS) {
         return Err("lista automata de teste e pe stick: nu schimb aplicatiile acum".to_string());
     }
@@ -392,6 +393,21 @@ fn run(args: &[&str]) -> Result<(), String> {
                 show(&newer, &have);
             }
         }
+        // P6-TUF-73 (coada #72): back to the version kept from before the last update (the current one is kept instead).
+        ["inapoi", name] => {
+            let mut buf = [0u8; 64];
+            let n = cyber_user::modules::previous(name, &mut buf);
+            if n < 0 {
+                return Err(format!("{}: nu exista o versiune dinainte (se pastreaza la prima actualizare)", name));
+            }
+            let old = String::from_utf8_lossy(&buf[..n as usize]).into_owned();
+            let now = installed().into_iter().find(|(a, _)| a == name).map(|(_, v)| v).unwrap_or_default();
+            let r = cyber_user::modules::rollback(name);
+            if r < 0 {
+                return Err(format!("{}: {}", name, cyber_user::error_text(r)));
+            }
+            println!("magazin: {} inapoi la {} (versiunea {} pastrata: `magazin inapoi {}` revine la ea; datele raman)", name, old, now, name);
+        }
         ["sterge", name] => {
             let r = cyber_user::modules::remove(name);
             if r < 0 {
@@ -399,7 +415,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             }
             println!("magazin: {} sters", name);
         }
-        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot | sterge <nume> | aproba <nume> | fisier <cale.cum>".to_string()),
+        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot | sterge <nume> | inapoi <nume> | aproba <nume> | fisier <cale.cum>".to_string()),
     }
     Ok(())
 }

@@ -1269,6 +1269,7 @@ fn module(op: u64, ptr: u64, len: u64, buf: u64, buf_len: u64) -> i64 {
         ModError::Running => E_MOD_RUNNING,
         ModError::NotRunning => E_MOD_NOT_RUNNING,
         ModError::NoProgram => E_MOD_NO_PROGRAM,
+        ModError::NoPrevious => E_NOT_FOUND,
     };
     if op == 0 {
         let list = match modmgr::installed() {
@@ -1312,8 +1313,21 @@ fn module(op: u64, ptr: u64, len: u64, buf: u64, buf_len: u64) -> i64 {
         Ok(a) => a,
         Err(e) => return e,
     };
+    // P6-TUF-73: 11 = the version kept from before the last update of module `arg` (E_NOT_FOUND = none).
+    if op == 11 {
+        let Some(m) = modmgr::previous(&arg) else { return E_NOT_FOUND };
+        let n = m.version.len().min(buf_len as usize);
+        if !user_range_ok(buf, n as u64, true) {
+            return E_FAULT;
+        }
+        // SAFETY: the range was checked to be writable user memory of this program.
+        unsafe { core::ptr::copy_nonoverlapping(m.version.as_ptr(), buf as *mut u8, n) };
+        return n as i64;
+    }
     let r = match op {
         1 => modmgr::install(&arg).map(|_| ()),
+        // P6-TUF-73: 10 = back to the version from before the last update (and forward again).
+        10 => modmgr::rollback(&arg).map(|_| ()),
         // 9: takes back a right: "<name> <right>", or "<name>" for all of them.
         9 => match arg.split_once(' ') {
             Some((name, right)) => modmgr::revoke(name, Some(right)).map(|_| ()),
