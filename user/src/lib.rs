@@ -243,6 +243,29 @@ pub mod modules {
     pub fn approve(name: &str) -> i64 {
         op(6, name)
     }
+    /// P6-TUF-27: the installed apps' refusals since boot: the count, then `module<TAB>what<TAB>seconds` lines.
+    pub fn refusals(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_MODULE, 7, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
+    /// P6-TUF-27: `name<TAB>asked,...<TAB>approved,...` for every installed module.
+    pub fn rights_table(buf: &mut [u8]) -> i64 {
+        syscall5(SYS_MODULE, 8, 0, 0, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
+    /// P6-TUF-27: takes back one approved right (`Some`) or all of them.
+    pub fn revoke(name: &str, right: Option<&str>) -> i64 {
+        let mut b = [0u8; 256];
+        let mut n = name.len().min(256);
+        b[..n].copy_from_slice(&name.as_bytes()[..n]);
+        if let Some(r) = right {
+            let m = (r.len() + 1).min(256 - n);
+            if m > 0 {
+                b[n] = b' ';
+                b[n + 1..n + m].copy_from_slice(&r.as_bytes()[..m - 1]);
+                n += m;
+            }
+        }
+        syscall5(SYS_MODULE, 9, b.as_ptr() as u64, n as u64, 0, 0)
+    }
 }
 
 /// Starts the program at `path`. Returns its id or a negative error.

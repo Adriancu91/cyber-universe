@@ -362,6 +362,35 @@ pub fn approve(name: &str) -> Result<Vec<String>, ModError> {
     Ok(m.rights)
 }
 
+/// Takes back one approved right (`Some`) or all of them (`None`), from Setari (P6-TUF-27 step 6). A program of the
+/// module already running keeps what it started with until it ends; the next start gets the smaller list.
+pub fn revoke(name: &str, right: Option<&str>) -> Result<Vec<String>, ModError> {
+    grandfather()?;
+    let m = installed()?.into_iter().find(|m| m.name == name).ok_or(ModError::NotInstalled)?;
+    let mut list = approved(name);
+    if list.iter().any(|r| r == "toate") {
+        // "toate" (a module from before) becomes what it asks for, then that right comes off.
+        list = m.rights.clone();
+    }
+    match right {
+        Some(r) => list.retain(|x| x != r),
+        None => list.clear(),
+    }
+    write_approved(name, &list)?;
+    crate::info!("mod: {}: drept retras {}; raman: {}", name, right.unwrap_or("(toate)"), if list.is_empty() { String::from("doar dosarul lui") } else { list.join(", ") });
+    Ok(list)
+}
+
+/// Every installed module with what it asks for and what is approved: `name<TAB>asked,...<TAB>approved,...` lines.
+pub fn rights_table() -> Result<String, ModError> {
+    grandfather()?;
+    let mut out = String::new();
+    for m in installed()? {
+        out.push_str(&format!("{}\t{}\t{}\n", m.name, m.rights.join(","), approved(&m.name).join(",")));
+    }
+    Ok(out)
+}
+
 /// The rights a module asks for that are not approved (an update that wants more).
 pub fn unapproved(m: &Manifest) -> Vec<String> {
     let ok = approved(&m.name);

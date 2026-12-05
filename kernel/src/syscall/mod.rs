@@ -145,6 +145,7 @@ fn path_allowed(path: &str, need: u8) -> Result<(), i64> {
         Some(Err(Denied::Hidden)) => Err(E_NOT_FOUND),
         Some(Err(_)) => {
             crate::warn!("drepturi: {}: {} refuzat (fara drept)", crate::proc::current_name(), path);
+            crate::proc::rights::record_refusal(&alloc::format!("fisierul {}", path));
             Err(E_DENIED)
         }
     }
@@ -155,6 +156,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         && crate::proc::with_rights(|r| r.check_call(group)).is_some_and(|r| r.is_err())
     {
         crate::warn!("drepturi: {}: apelul {} refuzat (nu e in promisiuni)", crate::proc::current_name(), nr);
+        crate::proc::rights::record_refusal(crate::proc::rights::group_words(group));
         return E_DENIED;
     }
     match nr {
@@ -1212,12 +1214,35 @@ fn module(op: u64, ptr: u64, len: u64, buf: u64, buf_len: u64) -> i64 {
         unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), buf as *mut u8, text.len()) };
         return text.len() as i64;
     }
+    // P6-TUF-27: 7 = the refusals of the installed apps since boot, 8 = every module's asked and approved rights.
+    if op == 7 || op == 8 {
+        let text = if op == 7 {
+            crate::proc::rights::refusals_text()
+        } else {
+            match modmgr::rights_table() {
+                Ok(t) => t,
+                Err(e) => return err(e),
+            }
+        };
+        let n = text.len().min(buf_len as usize);
+        if !user_range_ok(buf, n as u64, true) {
+            return E_FAULT;
+        }
+        // SAFETY: the range was checked to be writable user memory of this program.
+        unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), buf as *mut u8, n) };
+        return n as i64;
+    }
     let arg = match user_path(ptr, len) {
         Ok(a) => a,
         Err(e) => return e,
     };
     let r = match op {
         1 => modmgr::install(&arg).map(|_| ()),
+        // 9: takes back a right: "<name> <right>", or "<name>" for all of them.
+        9 => match arg.split_once(' ') {
+            Some((name, right)) => modmgr::revoke(name, Some(right)).map(|_| ()),
+            None => modmgr::revoke(&arg, None).map(|_| ()),
+        },
         2 => modmgr::start(&arg).map(|_| ()),
         3 => modmgr::stop(&arg),
         4 => modmgr::remove(&arg),

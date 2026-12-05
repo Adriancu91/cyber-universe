@@ -94,10 +94,21 @@ Sistemul pune limitele **din afară**, pentru fiecare aplicație instalată:
     - aprobat: rețea și citire în documente; scrierea în documente e refuzată; config, secretul și lista aprobată rămân ascunse;
     - v2 cere `procese`: refuzat până la aprobare, apoi permis;
     - după ștergere, lista aprobată dispare.
-- **Pașii următori:**
-  - fereastra „Permite / Anulează” la `mod install` din Files (azi aprobarea vine din magazin sau din shell);
-  - notificarea pe desktop la primul refuz;
-  - panoul „Aplicații și drepturi” din Setări, cu retragerea.
+- **Pasul 2 din interfață (5 dec):** fereastra „Permite / Anulează”.
+  - Un pachet `.cum` deschis din Fișiere (`modules <cale.cum>`) sau butonul „Instalează” din Module arată numele, versiunea și drepturile cerute, în cuvinte simple, plus ce rămâne ascuns.
+  - Permite (Enter) instalează și aprobă exact ce s-a arătat. Anulează (Esc) nu instalează nimic.
+  - Testul `drepturi-aplicatii` verifică ambele butoane; captura e `tests/screens/drepturi.png`. Testul `phase4` apasă și „Permite”.
+- **Pasul 5 (5 dec):** refuzurile.
+  - Nucleul notează fiecare refuz al unei aplicații instalate: aplicația, ce a încercat în cuvinte („internetul”, „pornirea altor programe”, „fișierul …”) și momentul. Le ține pe ultimele 32, cu numărătoarea de la pornire (`SYS_MODULE` 7).
+  - Programele pornite de o aplicație îi poartă numele, deci refuzurile lor sunt tot ale ei.
+  - Desktopul arată un anunț roșu pe bară la primul refuz al fiecărei aplicații din sesiune. Un clic deschide Setări > Aplicații și drepturi.
+- **Pasul 6 (5 dec):** panoul Setări > „Aplicații și drepturi” (`settings drepturi`; se găsește și căutând „drepturi”).
+  - Pentru fiecare aplicație: ce cere și dacă e permis.
+  - „Retrage” scoate un drept. „Restrânge” transformă „tot”-ul unui modul vechi în ce cere el. „Permite tot” dă înapoi ce cere. Toate prin `SYS_MODULE` 9 și 6.
+  - Aplicația care merge deja păstrează drepturile până se oprește.
+  - Dedesubt: ultimele 4 refuzuri.
+  - Testul: modulul de probă e refuzat la `procese`, desktopul arată anunțul, clicul deschide panoul, iar „Retrage” scoate `retea`. Captura e `tests/screens/drepturi-setari.png`, din scenariul `drepturi-setari`.
+- **Rămâne (pasul 7, separat):** un manifest și pentru programele din `/bin`, ca panoul să le arate și pe ele.
 
 ## Surse
 Idei din documentația publică OpenBSD pledge(2) / unveil(2), Android (permisiuni declarate în manifest, aprobate de utilizator, retrase din setări) și Flatpak (permisiuni în manifest, „portaluri”). Codul e al nostru.

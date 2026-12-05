@@ -60,12 +60,59 @@ pub struct Rights {
     unveil_closed: bool,
     secrets: Vec<String>,
     secrets_closed: bool,
+    /// P6-TUF-27: the installed module these rights were given to (kept by the programs it starts), for the refusals.
+    module: Option<String>,
 }
 
 impl Default for Rights {
     fn default() -> Self {
-        Rights { promises: P_ALL, unveiled: None, unveil_closed: false, secrets: Vec::new(), secrets_closed: false }
+        Rights { promises: P_ALL, unveiled: None, unveil_closed: false, secrets: Vec::new(), secrets_closed: false, module: None }
     }
+}
+
+/// One refusal of an installed app (P6-TUF-27 step 5): the module, what it tried, the uptime in seconds.
+pub struct Refusal {
+    pub module: String,
+    pub what: String,
+    pub at_s: u64,
+}
+
+const MAX_REFUSALS: usize = 32;
+static REFUSALS: crate::sched::Mutex<Vec<Refusal>> = crate::sched::Mutex::new(Vec::new());
+static REFUSAL_COUNT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// What a refused promise group is, in words (the desktop notice and Setari show it).
+pub fn group_words(group: u64) -> &'static str {
+    match group {
+        P_INET => "internetul",
+        P_PROC => "pornirea altor programe",
+        P_UI => "ferestrele",
+        P_AUDIO => "sunetul",
+        P_MODULE => "modulele",
+        P_WPATH => "scrierea fisierelor",
+        P_RPATH => "citirea fisierelor",
+        _ => "un apel al sistemului",
+    }
+}
+
+/// Notes a refusal when the current program belongs to an installed module (the newest is kept first).
+pub fn record_refusal(what: &str) {
+    let Some(module) = crate::proc::with_rights(|r| r.module.clone()).flatten() else { return };
+    let at_s = crate::arch::x86_64::apic::ticks() / crate::arch::x86_64::apic::HZ;
+    let mut list = REFUSALS.lock();
+    list.insert(0, Refusal { module, what: what.into(), at_s });
+    list.truncate(MAX_REFUSALS);
+    REFUSAL_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// The refusals since boot as text: the count on the first line, then `module<TAB>what<TAB>seconds since boot`,
+/// newest first (at most `MAX_REFUSALS`).
+pub fn refusals_text() -> String {
+    let mut out = alloc::format!("{}\n", REFUSAL_COUNT.load(core::sync::atomic::Ordering::Relaxed));
+    for r in REFUSALS.lock().iter() {
+        out.push_str(&alloc::format!("{}\t{}\t{}\n", r.module, r.what, r.at_s));
+    }
+    out
 }
 
 /// `path` made absolute and canonical for the checks: lower case, no empty or `.` parts, `..` applied.
@@ -118,10 +165,10 @@ pub fn is_kernel_only(canon: &str) -> bool {
 /// rights modules had before P6-TUF-27, given once to the modules already installed). An unknown word gives nothing.
 pub fn module_rights(name: &str, grants: &[String]) -> Rights {
     if grants.iter().any(|g| g == "toate") {
-        return Rights::default();
+        return Rights { module: Some(name.into()), ..Rights::default() };
     }
     let base = alloc::format!("/disk/modules/{}", name);
-    let mut r = Rights { promises: P_STDIO | P_RPATH, unveiled: Some(Vec::new()), unveil_closed: false, secrets: Vec::new(), secrets_closed: false };
+    let mut r = Rights { promises: P_STDIO | P_RPATH, unveiled: Some(Vec::new()), unveil_closed: false, secrets: Vec::new(), secrets_closed: false, module: Some(name.into()) };
     let _ = r.unveil(&base, R_READ);
     let _ = r.unveil(&alloc::format!("{}/date", base), R_READ | R_WRITE | R_CREATE);
     let mut writes = true; // its own data folder

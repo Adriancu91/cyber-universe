@@ -84,6 +84,23 @@ struct Desktop {
     crashes_seen: u32,
     /// P6-TUF-31: the power profile shown in the bar ("" before the first drawing).
     power: &'static str,
+    /// P6-TUF-27: refusals of installed apps already looked at, the apps already shown this session (the notice comes
+    /// only at an app's first refusal), and the notice now on the bar (app, what it tried; a click opens Setari).
+    refusals_seen: u64,
+    notified: [[u8; 32]; 16],
+    notified_n: usize,
+    refusal: Option<([u8; 32], usize, [u8; 64], usize)>,
+}
+
+/// The number of refusals since boot and the text of the newest ones (`module<TAB>what<TAB>seconds` lines).
+fn refusals(buf: &mut [u8]) -> (u64, &str) {
+    let n = cyber_user::modules::refusals(buf);
+    if n <= 0 {
+        return (0, "");
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    let (count, rest) = text.split_once('\n').unwrap_or((text, ""));
+    (count.trim().parse().unwrap_or(0), rest)
 }
 
 impl Desktop {
@@ -142,9 +159,38 @@ impl Desktop {
             }
             self.crashes = crashes;
         }
+        // P6-TUF-27 step 5: an installed app refused something for the first time this session.
+        let mut ref_buf = [0u8; 2048];
+        let (count, recent) = refusals(&mut ref_buf);
+        if count > self.refusals_seen {
+            let fresh = (count - self.refusals_seen) as usize;
+            for l in recent.lines().take(fresh) {
+                let mut parts = l.split('\t');
+                let (module, what) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+                let known = self.notified[..self.notified_n].iter().any(|n| n.starts_with(module.as_bytes()) && n.get(module.len()) == Some(&0));
+                if module.is_empty() || module.len() >= 32 || known {
+                    continue;
+                }
+                if self.notified_n < self.notified.len() {
+                    self.notified[self.notified_n][..module.len()].copy_from_slice(module.as_bytes());
+                    self.notified_n += 1;
+                }
+                let (mut m, mut w) = ([0u8; 32], [0u8; 64]);
+                m[..module.len()].copy_from_slice(module.as_bytes());
+                let wl = what.len().min(64);
+                w[..wl].copy_from_slice(&what.as_bytes()[..wl]);
+                self.refusal = Some((m, module.len(), w, wl));
+                println!("desktop: {} a fost oprit: {} (primul refuz in sesiune)", module, what);
+            }
+            self.refusals_seen = count;
+        }
         let mut line = cyber_user::text::Line::new();
         let mut colour = NOTICE;
-        if let Some((program, cause)) = crash {
+        let refusal = self.refusal.as_ref().map(|(m, ml, w, wl)| (core::str::from_utf8(&m[..*ml]).unwrap_or("?"), core::str::from_utf8(&w[..*wl]).unwrap_or("?")));
+        if let (None, Some((module, what))) = (crash, refusal) {
+            line.push(module).push(" a fost oprit: ").push(what).push(" - clic = Setari > Aplicatii si drepturi");
+            colour = CRASH;
+        } else if let Some((program, cause)) = crash {
             // A crash is shown before the restart notice; a click on it hides it until the next one.
             line.push(program.rsplit('/').next().unwrap_or(program)).push(" a cazut: ").push(cause).push(" - raport in Jurnale, clic = ascunde");
             colour = CRASH;
@@ -220,6 +266,11 @@ impl Desktop {
             self.crashes_seen = self.crashes;
             println!("desktop: anuntul de cadere ascuns");
             self.draw_bar();
+        } else if y >= self.bar_y() && x >= NOTICE_X - 8 && x < NOTICE_X + 600 && self.refusal.is_some() {
+            self.refusal = None;
+            let r = cyber_user::spawn_with("/bin/settings", "drepturi");
+            println!("desktop: anuntul de refuz -> Setari > Aplicatii si drepturi{}", if r < 0 { " (nu porneste)" } else { "" });
+            self.draw_bar();
         } else if y >= self.bar_y() && x >= NOTICE_X - 8 && x < NOTICE_X + 400 && self.announced && !self.restart {
             let r = cyber_user::spawn_with("/bin/settings", "versiune noua");
             println!("desktop: anuntul de versiune noua -> Setari{}", if r < 0 { " (nu porneste)" } else { "" });
@@ -273,7 +324,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "" };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None };
     let mut ticks = 0u32;
     d.draw_logo();
     d.draw_bar();
@@ -310,7 +361,9 @@ fn main() -> i64 {
                 let new_crash = ticks % 5 == 0 && cyber_user::last_crash(&mut crash_buf).0 != d.crashes;
                 let mut ann_buf = [0u8; 512];
                 let new_announced = ticks % 5 == 0 && cyber_user::settings::announced(&mut ann_buf).is_some() != d.announced;
-                if local_time() != d.clock || new_crash || new_announced || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
+                let mut ref_buf = [0u8; 32];
+                let new_refusal = ticks % 5 == 0 && refusals(&mut ref_buf).0 != d.refusals_seen;
+                if local_time() != d.clock || new_crash || new_announced || new_refusal || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
             }

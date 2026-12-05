@@ -3614,8 +3614,40 @@ fn test_app_rights() {
     sched::sleep_ms(300);
     push_key(Key::Char('q'));
     assert!(proc::wait(app) == 0, "test drepturi: fereastra Module nu iese cu 0");
-    modmgr::remove("drepturi").expect("test drepturi: stergere 2");
     serial_println!("test: drepturi din fereastra OK");
+
+    // Steps 5-6: the refusal is noted (the module tries `procese`, which it was not given); the desktop shows it once,
+    // a click opens Setari > Aplicatii si drepturi, where Retrage takes `retea` back.
+    run("din fereastra");
+    assert!(proc::rights::refusals_text().contains("drepturi\tpornirea altor programe"), "test drepturi: refuzul nu e notat: {}", proc::rights::refusals_text());
+    use input::{MouseEvent, push_mouse};
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(250);
+    };
+    let _ = modmgr::remove("vechi"); // only `drepturi` in the panel: its rows have fixed places
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    sched::sleep_ms(2000);
+    click(230, h - 16); // the refusal notice on the bar
+    let top_name = || ui::top_window().and_then(|(o, _)| proc::list().into_iter().find(|(id, _)| *id == o).map(|(_, n)| n));
+    wait_for("anuntul de refuz nu deschide Setari", &|| top_name().as_deref() == Some("settings"));
+    let settings = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    sched::sleep_ms(400);
+    serial_println!("DREPTURI-SETARI: captura");
+    sched::sleep_ms(1500);
+    let (_, (sx, sy)) = ui::top_window().unwrap();
+    click(sx + 644, sy + 129); // Retrage on "foloseste internetul"
+    wait_for("Retrage nu a retras reteaua", &|| modmgr::approved("drepturi") == alloc::vec![alloc::string::String::from("fisiere:/disk/documente:citire")]);
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test drepturi: Setari nu iese cu 0");
+    proc::kill(desktop);
+    proc::wait(desktop);
+    modmgr::remove("drepturi").expect("test drepturi: stergere 2");
+    serial_println!("test: drepturi refuz, anunt si retragere OK");
     serial_println!("test: drepturi OK");
 }
 
