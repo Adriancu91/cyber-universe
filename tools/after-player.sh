@@ -58,4 +58,19 @@ for f in d-flac-16-stereo-44k e-flac-24-mono-96k f-flac-0-fix g-flac-pierduti-24
     cmp -s "$tmp/$f.os.raw" "$tmp/$f.ref.raw" || { echo "[after-player] EȘUAT: $f.flac decodat altfel decât flac -d"; exit 1; }
     echo "[after-player] $f.flac: $(stat -c %s "$tmp/$f.os.raw") octeti, identici cu flac -d"
 done
+# Ogg Vorbis: the OS's 16-bit samples against `oggdec` (vorbis-tools): same count, each within +-1 (float rounding).
+command -v oggdec >/dev/null || { echo "[after-player] EȘUAT: lipsește oggdec (sudo apt install vorbis-tools)"; exit 1; }
+for f in j-vorbis-stereo-44k-q3 k-vorbis-mono-22k-q0 l-vorbis-48k-q8-tranz m-vorbis-8k-qm1; do
+    mcopy -i "$IMG@@1M" "::/muzica/$f.raw" "$tmp/$f.os.raw" 2>/dev/null || { echo "[after-player] EȘUAT: $f.raw lipsește de pe disc"; exit 1; }
+    oggdec -Q -R -b 16 -e 0 -s 1 -o "$tmp/$f.ref.raw" "$here/tests/disk/player/muzica/$f.ogg"
+    python3 - "$tmp/$f.os.raw" "$tmp/$f.ref.raw" "$f" <<'PY' || { echo "[after-player] EȘUAT: $f.ogg decodat altfel decât oggdec"; exit 1; }
+import sys, struct
+a, b = open(sys.argv[1], 'rb').read(), open(sys.argv[2], 'rb').read()
+x, y = struct.unpack('<%dh' % (len(a) // 2), a), struct.unpack('<%dh' % (len(b) // 2), b)
+assert len(x) == len(y), ('numar de esantioane', len(x), len(y))
+worst = max(abs(p - q) for p, q in zip(x, y))
+print('[after-player] %s.ogg: %d esantioane, cel mult %d fata de oggdec' % (sys.argv[3], len(x), worst))
+assert worst <= 1, worst
+PY
+done
 echo "[after-player] OK"

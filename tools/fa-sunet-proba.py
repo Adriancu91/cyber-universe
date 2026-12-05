@@ -6,7 +6,7 @@ import math, os, struct, sys
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', 'tests', 'disk', 'player', 'muzica')
 os.makedirs(out, exist_ok=True)
 
-def wav(path, rate, channels, bits, frames, fmt=1, extensible=False):
+def wav(path, rate, channels, bits, frames, fmt=1, extensible=False, odd_chunk=True):
     """frames: list of tuples of floats in -1..1."""
     if bits == 8:
         data = b''.join(bytes(int(round(v * 127)) + 128 for v in f) for f in frames)
@@ -23,7 +23,8 @@ def wav(path, rate, channels, bits, frames, fmt=1, extensible=False):
     else:
         body = struct.pack('<HHIIHH', fmt, channels, rate, rate * block, block, bits)
     chunks = b'fmt ' + struct.pack('<I', len(body)) + body
-    chunks += b'LIST' + struct.pack('<I', 5) + b'INFO\x00\x00'  # an odd-sized chunk the reader must skip (with its pad byte)
+    if odd_chunk:  # an odd-sized chunk the reader must skip (with its pad byte); oggenc does not skip the pad
+        chunks += b'LIST' + struct.pack('<I', 5) + b'INFO\x00\x00'
     chunks += b'data' + struct.pack('<I', len(data)) + data + (b'\x00' if len(data) & 1 else b'')
     open(path, 'wb').write(b'RIFF' + struct.pack('<I', 4 + len(chunks)) + b'WAVE' + chunks)
 
@@ -69,4 +70,29 @@ if shutil.which('flac'):
     open(os.path.join(out, 'z-flac-stricat.flac'), 'wb').write(bytes(bad))
 else:
     print('lipseste `flac` (sudo apt install flac): probele FLAC nu au fost refacute')
+
+# Ogg / Vorbis samples (step 3b), encoded by `oggenc` (vorbis-tools) at different qualities, rates and channel counts:
+# coupled stereo, mono, a low quality (short blocks, few codebooks) and a high one.
+def ogg(name, rate, channels, frames, *opts):
+    with tempfile.TemporaryDirectory() as t:
+        src = os.path.join(t, 'x.wav')
+        wav(src, rate, channels, 16, frames, odd_chunk=False)
+        subprocess.run(['oggenc', '-Q', *opts, '-o', os.path.join(out, name), src], check=True)
+if shutil.which('oggenc'):
+    random.seed(25)
+    l = noisy(44100, 1.5, [(440, 0.3), (660, 0.15), (1320, 0.05)], 0.005)
+    r = noisy(44100, 1.5, [(440, 0.25), (554, 0.15)], 0.005)
+    ogg('j-vorbis-stereo-44k-q3.ogg', 44100, 2, list(zip(l, r)), '-q', '3')
+    ogg('k-vorbis-mono-22k-q0.ogg', 22050, 1, [(v,) for v in noisy(22050, 1.0, [(300, 0.5)], 0.0)], '-q', '0')
+    # A tone that starts and stops abruptly, with a click: short and long blocks alternate.
+    n = 48000
+    clicks = [(0.6 * math.sin(2 * math.pi * 500 * i / 48000) if (i // 6000) % 2 == 0 else 0.0) + (0.35 if i % 9000 == 0 else 0.0) for i in range(n)]
+    ogg('l-vorbis-48k-q8-tranz.ogg', 48000, 2, [(v, -v * 0.5) for v in clicks], '-q', '8')
+    ogg('m-vorbis-8k-qm1.ogg', 8000, 1, [(v,) for v in noisy(8000, 0.8, [(250, 0.5)], 0.01)], '-q', '-1')
+    good = open(os.path.join(out, 'k-vorbis-mono-22k-q0.ogg'), 'rb').read()
+    bad = bytearray(good)
+    bad[len(bad) * 2 // 3] ^= 0x33
+    open(os.path.join(out, 'z-vorbis-stricat.ogg'), 'wb').write(bytes(bad))
+else:
+    print('lipseste `oggenc` (sudo apt install vorbis-tools): probele Vorbis nu au fost refacute')
 print('probe de sunet in', out, ':', sorted(os.listdir(out)))

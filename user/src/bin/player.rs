@@ -2,7 +2,7 @@
 //! Window: space = play / pause, Left / Right = 5 s back / forward, + / - = volume, n / p = next / previous sound file of
 //! the same folder (it also goes on by itself at the end), Esc = quit. From the terminal or the agent:
 //! `player info <fisier>`, `player canta <fisier>` (plays to the end, no window) and `player pcm <fisier> <out.raw>` (the
-//! decoded samples, for checks against other decoders). Formats: WAV and FLAC.
+//! decoded samples, for checks against other decoders). Formats: WAV, FLAC and Ogg Vorbis.
 //! Inspiration (ideas only): the simple players of desktop systems. Formats from their public descriptions (`wav.rs`).
 #![no_std]
 #![no_main]
@@ -13,6 +13,8 @@ extern crate alloc;
 mod wav;
 #[path = "../flac.rs"]
 mod flac;
+#[path = "../vorbis.rs"]
+mod vorbis;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -68,7 +70,7 @@ fn read_file(path: &str) -> Result<Vec<u8>, String> {
 
 fn is_sound(name: &str) -> bool {
     let l = name.to_ascii_lowercase();
-    l.ends_with(".wav") || l.ends_with(".flac")
+    l.ends_with(".wav") || l.ends_with(".flac") || l.ends_with(".ogg") || l.ends_with(".oga")
 }
 
 fn load(path: &str) -> Result<Pcm, String> {
@@ -77,9 +79,10 @@ fn load(path: &str) -> Result<Pcm, String> {
         Some(b"fLaC") => flac::parse(&data),
         Some(m) if &m[..3] == b"ID3" => flac::parse(&data),
         Some(b"RIFF") => wav::parse(&data),
+        Some(b"OggS") => vorbis::parse(&data),
         _ if path.to_ascii_lowercase().ends_with(".flac") => flac::parse(&data),
         _ if path.to_ascii_lowercase().ends_with(".wav") => wav::parse(&data),
-        _ => return Err(format!("{}: nu stiu formatul (stiu WAV si FLAC)", path)),
+        _ => return Err(format!("{}: nu stiu formatul (stiu WAV, FLAC si Ogg Vorbis)", path)),
     };
     r.map_err(|e| format!("{}: {}", path, e))
 }
