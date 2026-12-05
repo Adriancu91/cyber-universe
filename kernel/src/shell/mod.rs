@@ -18,6 +18,7 @@ pub mod date_bucati;
 pub mod punct_control;
 pub mod hubcmd;
 pub mod live;
+pub mod panou;
 pub mod lucrare;
 pub mod raport;
 mod testtot;
@@ -275,6 +276,7 @@ fn dispatch(line: &str) -> bool {
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
         "telefon" => out!("{}", live::phone()), // C-158 point 9 (P6-144): the state on the phone
+        "panou" => out!("{}", panou::command(args)), // C-179 (P6-TUF-01 step 3): the state sent to the live panel on TUF
         "lucrare" => lucrare::command(args), // C-158 point 8 (P6-140): long jobs
         "reboot" => reboot(args),
         "porneste" => porneste(args),
@@ -398,6 +400,7 @@ fn help() {
     out!("  live <minute>    canalul viu (C-159): comenzi semnate din hub, live/<sesiune>/ pe ramura os/live; cere /usb/hub/live.cheie\n");
     out!("  agent-placa <nr> <semn> test-placa ...  doar agentul de bord: test pe placa semnat de centru (C-166 pasul 6)\n");
     out!("  lucrare <nume>   lucrare lunga din /usb/lucrari/<nume>.txt (ora, rapoarte, oprire, reluare); lucrare stare | opreste <nume>\n");
+    out!("  panou <secunde>  trimite starea spre panoul live de pe TUF (P6-TUF-01; panou opreste / panou stare)\n");
     out!("  telefon          starea pe telefon (C-158 p.9): rezumat + ecranul urcate in hub, live/telefon/ (ramura os/live)\n");
     out!("  trimite          rapoartele noi din /usb/raport -> hub (rezultate/os-automat/<data>/), doar cu /usb/github.token\n");
     out!("  log [cuvant] [n] ultimele n randuri din jurnal (implicit 30), doar cele cu cuvantul\n");
@@ -1128,6 +1131,15 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_DIAG_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu mm-tc-sim: pornita cu proba de diagnostic (SIMULARE: mm_tc simplu + @64k pe seturile mici; apoi qkv-513 cu operanzii repetati, urcat si recitit; martorul mm_tc_v9n_nt si cele trei mm_tc_d* urcate, lansarile sarite in simulare)\n");
                 }
+                // P6-347 (C-180 step 1): `d3h` = `diag` + `mm_tc_d3h` / `mm_tc_d3p` after `mm_tc_d3_noldg` (operands in [0, 1]).
+                Some("d3h") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_64K_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::MM_TC_DIAG_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::PROBA_D3H_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu mm-tc-sim: pornita cu proba d3h (SIMULARE: proba de diagnostic + mm_tc_d3h si mm_tc_d3p dupa mm_tc_d3_noldg, operanzii repetati mutati in [0, 1]; lansarile sarite in simulare)\n");
+                }
                 Some("onv8r64") if args.len() == 2 => {
                     crate::drivers::gpu_tur::MM_TC_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_V6_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
@@ -1191,6 +1203,7 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::MM_TC_100K_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_ONLY_DW_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_DIAG_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::PROBA_D3H_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_S8_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_S8V9_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::MM_TC_F16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);

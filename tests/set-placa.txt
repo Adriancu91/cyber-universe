@@ -1,0 +1,15 @@
+# P6-348 (C-177 / C-181): the board's safety set — the scenarios a board candidate (`tools/candidat.sh`) must pass before
+# a `cand-NNN` (prerelease) is published. Measured on the TUF laptop with KVM, 6 QEMU at once: 9 min 36 s cold, 7 min 32 s
+# warm (hub `laborator-tuf/raport.md`, 4 Dec). One scenario name per line; `#` = comment. The scenarios of the CHANGED
+# option are added per commit (`scenariu-placa: <name>` lines in the commit message, or `--extra`).
+boot
+ghpush
+update
+stick-complet
+gpu-i6
+gpu-tur
+gpu-i9
+gpu-i14d
+kronos-gpu-antrenare-513-atentie-ds
+kronos-gpu-antrenare-513-tablou
+kronos-gpu-antrenare-513-q8-csw-lns

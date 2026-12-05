@@ -9,6 +9,8 @@
 #   tools/build.sh --test --features "test-panic"
 #                            -> build/cyber-universe-test-test-panic.iso (extra scenario features)
 set -euo pipefail
+# P6-348 (C-181, TUF report): the same file order everywhere (the shell sorts `*` by the system language).
+export LC_ALL=C.UTF-8
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$ROOT/build"

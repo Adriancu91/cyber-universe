@@ -8531,8 +8531,14 @@ fn mm_tc_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if super::gpu_tur::MM_TC_100K_IN_CYCLE.load(ord) {
             steps.push(STEP_100K);
         }
+        // P6-347 (C-180 step 1): `--proba-d3h` adds `mm_tc_d3h` / `mm_tc_d3p` right after their baseline `mm_tc_d3_noldg`.
+        let d3h = super::gpu_tur::PROBA_D3H_IN_CYCLE.load(ord);
         for step in steps {
-            for kind in [Comp::V9(DIAG_MARTOR), Comp::Diag(0), Comp::Diag(1), Comp::Diag(2)] {
+            let mut kinds = alloc::vec![Comp::V9(DIAG_MARTOR), Comp::Diag(0), Comp::Diag(1), Comp::Diag(2)];
+            if d3h {
+                kinds.extend([Comp::Diag(D3H_FIRST), Comp::Diag(D3H_FIRST + 1)]);
+            }
+            for kind in kinds {
                 let n = Tc128::label(kind, Some(step));
                 let sha2 = sha256_hex(kind.program());
                 if sha2 != kind.sha() {
@@ -8818,7 +8824,7 @@ impl Comp {
             Comp::V8n => "mm_tc_v8n",
             Comp::V8r => "mm_tc_v8r",
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].name,
-            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].name,
+            Comp::Diag(i) => diag_program(i).name,
             Comp::Tc128V4 => "mm_tc128_v4",
             Comp::Tc => "mm_tc",
         }
@@ -8835,7 +8841,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::MM_TC_V8N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::MM_TC_V8R,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].code,
-            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].code,
+            Comp::Diag(i) => diag_program(i).code,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::MM_TC128_V4,
             Comp::Tc => nvidia_ga104::mm_tc::MM_TC,
         }
@@ -8852,7 +8858,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::MM_TC_V8N_SHA256,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::MM_TC_V8R_SHA256,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].sha256,
-            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].sha256,
+            Comp::Diag(i) => diag_program(i).sha256,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::MM_TC128_V4_SHA256,
             Comp::Tc => nvidia_ga104::mm_tc::MM_TC_SHA256,
         }
@@ -8869,7 +8875,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::REGISTERS_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::REGISTERS,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].registers,
-            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].registers,
+            Comp::Diag(i) => diag_program(i).registers,
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::REGISTERS,
             Comp::Tc => nvidia_ga104::mm_tc::REGISTERS,
         }
@@ -8886,7 +8892,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::BLOCK_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::BLOCK,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].block(),
-            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].block(),
+            Comp::Diag(i) => diag_program(i).block(),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::BLOCK,
             Comp::Tc => nvidia_ga104::mm_tc::BLOCK,
         }
@@ -8903,7 +8909,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::SHARED_N,
             Comp::V8r => nvidia_ga104::mm_tc_v8r::SHARED,
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].shared(),
-            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].shared(),
+            Comp::Diag(i) => diag_program(i).shared(),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::SHARED,
             Comp::Tc => nvidia_ga104::mm_tc::SHARED,
         }
@@ -8920,7 +8926,7 @@ impl Comp {
             Comp::V8n => nvidia_ga104::mm_tc_v8::grid_n(a),
             Comp::V8r => nvidia_ga104::mm_tc_v8r::grid(a),
             Comp::V9(i) => nvidia_ga104::mm_tc_v9::PROGRAMS[i as usize].grid(a),
-            Comp::Diag(i) => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize].grid(a),
+            Comp::Diag(i) => diag_program(i).grid(a),
             Comp::Tc128V4 => nvidia_ga104::mm_tc128_v4::grid(a),
             Comp::Tc => a.grid(),
         }
@@ -9192,11 +9198,27 @@ const V9_KT64: [[&str; 4]; 6] = [
     ],
 ];
 /// P6-279: placeholder `kt` names of the diagnostic programs (the diagnostic part writes its own rows, see [`diag_report`]).
-const DIAG_KT: [[&str; 4]; 3] = [
+/// P6-347 (C-180 step 1): indices 3 and 4 = `mm_tc_d3h` / `mm_tc_d3p` (`--proba-d3h`).
+const DIAG_KT: [[&str; 4]; 5] = [
     ["kt mm_tc_d1_l1 ?", "kt mm_tc_d1_l1 ?", "kt mm_tc_d1_l1 ?", "kt mm_tc_d1_l1 ?"],
     ["kt mm_tc_d2_nosts ?", "kt mm_tc_d2_nosts ?", "kt mm_tc_d2_nosts ?", "kt mm_tc_d2_nosts ?"],
     ["kt mm_tc_d3_noldg ?", "kt mm_tc_d3_noldg ?", "kt mm_tc_d3_noldg ?", "kt mm_tc_d3_noldg ?"],
+    ["kt mm_tc_d3h ?", "kt mm_tc_d3h ?", "kt mm_tc_d3h ?", "kt mm_tc_d3h ?"],
+    ["kt mm_tc_d3p ?", "kt mm_tc_d3p ?", "kt mm_tc_d3p ?", "kt mm_tc_d3p ?"],
 ];
+
+/// P6-347 (C-180 step 1, cyber-gpu `df25557`, note `C-180_d3h_proba`): the first diagnostic index of the two f16-sum
+/// programs (`mm_tc_diag::C180_PROGRAMS`, run only with `--proba-d3h`).
+const D3H_FIRST: u8 = 3;
+
+/// P6-279 / P6-347: the diagnostic program `i` — 0..3 = `mm_tc_diag::PROGRAMS` (d1, d2, d3), 3..5 =
+/// `mm_tc_diag::C180_PROGRAMS` (d3h, d3p; the same block, grid, cbuf and QMD as d3).
+fn diag_program(i: u8) -> nvidia_ga104::mm_tc_v9::Program {
+    match i.checked_sub(D3H_FIRST) {
+        None => nvidia_ga104::mm_tc_diag::PROGRAMS[i as usize],
+        Some(j) => nvidia_ga104::mm_tc_diag::C180_PROGRAMS[j as usize].0,
+    }
+}
 /// P6-277: the six `mm_tc_v9` at the 100 KiB step.
 const V9_KT100: [[&str; 4]; 6] = [
     [
@@ -9278,7 +9300,9 @@ struct Qkv128 {
     /// A copy or a launch the board did not finish (the line is written).
     stopped: bool,
     /// P6-210: the companion cannot take qkv-513 (`mm_tc_v4` and a misaligned product): not launched.
-    unfit: bool,
+    unfit: bool,    /// P6-347 (C-180 step 1): for `mm_tc_d3h` / `mm_tc_d3p`, `mm_tc_diag::loop_ran` on the bands read back (the bits are
+    /// not judged) and whether the guard after C stayed NaN; `None` = not judged (not run, or not one of the two).
+    loop_ran: Option<(Result<(), Option<nvidia_ga104::mm_tc_diag::Breach>>, bool)>,
 }
 
 /// P6-197: one set, `mm_tc` then `mm_tc128`: the same bytes?, the first differing word, both judgments (times).
@@ -9529,6 +9553,34 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
         tile_first_slice(&mut inputs[lay.a..lay.a + 4 * m * k], m, k);
         tile_first_slice(&mut inputs[lay.b..lay.b + 4 * n * k], n, k);
     }
+    // P6-347 (C-180 step 1, note `C-180_d3h_proba` point 2): with `--proba-d3h` the operands go into [0, 1] (A = |A| / 2,
+    // B and bias = |x| * 20; the set's own A is in [-2, 2], B and bias in [-0.05, 0.05]), so `loop_ran` can tell a whole
+    // K loop from a stopped one; `mm_tc` and the martors run on the same operands (their bits are still compared).
+    let d3h = tiled && t128.iter().any(|t| matches!(t.kind, Comp::Diag(i) if i >= D3H_FIRST));
+    let mut d3h_ops: Option<D3hOperands> = None;
+    if d3h {
+        let (m, n, k) = (set.m as usize, set.n as usize, set.k as usize);
+        unit_operands(&mut inputs[lay.a..lay.a + 4 * m * k], 0.5);
+        unit_operands(&mut inputs[lay.b..lay.b + 4 * n * k], 20.0);
+        unit_operands(&mut inputs[lay.bias..lay.bias + 4 * n], 20.0);
+        let f = |x: &[u8]| x.chunks_exact(4).map(|w| f32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect::<Vec<f32>>();
+        let rows = set.judged_rows();
+        let mut a = Vec::with_capacity(rows.len() * k);
+        for &r in &rows {
+            a.extend(f(&inputs[lay.a + 4 * r * k..lay.a + 4 * (r + 1) * k]));
+        }
+        let ops = D3hOperands { a, b: f(&inputs[lay.b..lay.b + 4 * n * k]), bias: f(&inputs[lay.bias..lay.bias + 4 * n]), rows: rows.len(), n, k };
+        let inside = ops.a.iter().chain(&ops.b).chain(&ops.bias).all(|x| (0.0..=1.0).contains(x));
+        lines.push(format!(
+            "{}: kronos --gpu: proba d3h: operanzii repetati mutati in [0, 1] (A = abs(A) / 2, B si bias = abs(x) * 20): {}; verificarea buclei pe {} randuri judecate x {} coloane x K {}",
+            p,
+            if inside { "DA" } else { "NU" },
+            ops.rows,
+            n,
+            k
+        ));
+        d3h_ops = Some(ops);
+    }
     let mut same = true;
     for (k, piece) in inputs.chunks(win as usize).enumerate() {
         let at = k as u64 * win;
@@ -9684,6 +9736,12 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             out2.extend_from_slice(&ram_read(&host, n as u64));
         }
+        // P6-347 (C-180 step 1): `mm_tc_d3h` / `mm_tc_d3p` are judged by `loop_ran` (the bands) and the guard, not by bits.
+        if let (Comp::Diag(i), Some(ops)) = (t.kind, d3h_ops.as_ref()) {
+            if let Some(j) = i.checked_sub(D3H_FIRST) {
+                q128.loop_ran = Some(ops.judge(&out2, nvidia_ga104::mm_tc_diag::C180_PROGRAMS[j as usize].1));
+            }
+        }
         q128.set = Some(Tc128Set::new(si, &out, &out2, times.clone(), times2)?);
     }
     if permit.is_none() {
@@ -9702,6 +9760,75 @@ fn mm_tc_qkv<V: Mmio + ?Sized, K: Clock + ?Sized>(
         return Ok(QkvOutcome::Skipped);
     }
     Ok(QkvOutcome::Judged(tp::judge_set(si, &out, &times)?))
+}
+
+/// P6-347 (C-180 step 1): what `mm_tc_diag::loop_ran` needs for the bands read back — the judged rows of A (tiled, in
+/// [0, 1]), all of B (n × k) and the bias, as f32.
+struct D3hOperands {
+    a: Vec<f32>,
+    b: Vec<f32>,
+    bias: Vec<f32>,
+    rows: usize,
+    n: usize,
+    k: usize,
+}
+
+impl D3hOperands {
+    /// `out` = the bands then the guard, as read back (`read_ranges`): `loop_ran` on the bands, and the guard still NaN.
+    fn judge(&self, out: &[u8], kind: nvidia_ga104::mm_tc_diag::SumF16) -> (Result<(), Option<nvidia_ga104::mm_tc_diag::Breach>>, bool) {
+        let c: Vec<f32> = out.chunks_exact(4).map(|w| f32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
+        let cells = self.rows * self.n;
+        if c.len() < cells {
+            return (Err(None), false);
+        }
+        let guard = out[4 * cells..].chunks(4).all(|w| w == nvidia_ga104::mm_tc_probe::FILL.to_le_bytes());
+        (nvidia_ga104::mm_tc_diag::loop_ran(&c[..cells], &self.a, &self.b, Some(&self.bias), self.rows, self.n, self.k, kind), guard)
+    }
+}
+
+/// P6-347 (C-180 step 1): in place, every f32 of `x` becomes `min(|x| * scale, 1)` (the note's operands in [0, 1]).
+fn unit_operands(x: &mut [u8], scale: f32) {
+    for w in x.chunks_exact_mut(4) {
+        let v = f32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        w.copy_from_slice(&(v.abs() * scale).min(1.0).to_le_bytes());
+    }
+}
+
+/// P6-347: [`D3hOperands::judge`] on a small product computed here (2 × 3 × 64, f16-exact operands in [0, 1], bias):
+/// the exact result passes for both kinds, half of the K loop does not, a NaN in the guard is seen.
+fn d3h_judge_self_test() -> bool {
+    use nvidia_ga104::mm_tc_diag::SumF16;
+    let (rows, n, k) = (2usize, 3usize, 64usize);
+    let a: Vec<f32> = (0..rows * k).map(|i| ((i * 7) % 16) as f32 / 16.0).collect();
+    let b: Vec<f32> = (0..n * k).map(|i| ((i * 5) % 8) as f32 / 8.0).collect();
+    let bias = alloc::vec![0.25f32, 0.5, 0.0];
+    let ops = D3hOperands { a, b, bias, rows, n, k };
+    let c = |kk: usize| -> Vec<u8> {
+        let mut v = Vec::new();
+        for r in 0..rows {
+            for col in 0..n {
+                let s: f32 = ops.bias[col] + (0..kk).map(|q| ops.a[r * k + q] * ops.b[col * k + q]).sum::<f32>();
+                v.extend_from_slice(&s.to_le_bytes());
+            }
+        }
+        v.extend_from_slice(&nvidia_ga104::mm_tc_probe::FILL.to_le_bytes());
+        v
+    };
+    let whole = c(k);
+    let half = c(k / 2);
+    let mut bad_guard = whole.clone();
+    let at = bad_guard.len() - 4;
+    bad_guard[at..].copy_from_slice(&1.0f32.to_le_bytes());
+    let mut ok = true;
+    for kind in [SumF16::Whole, SumF16::PerSlice32] {
+        ok &= ops.judge(&whole, kind) == (Ok(()), true);
+        ok &= matches!(ops.judge(&half, kind), (Err(Some(_)), true));
+        ok &= ops.judge(&bad_guard, kind) == (Ok(()), false);
+    }
+    let mut u = 2.0f32.to_le_bytes().to_vec();
+    u.extend_from_slice(&(-0.03f32).to_le_bytes());
+    unit_operands(&mut u, 0.5);
+    ok && u[..4] == 1.0f32.to_le_bytes() && u[4..] == 0.015f32.to_le_bytes()
 }
 
 /// P6-279 (note P3l): the martor of the diagnostic programs, `mm_tc_v9n_nt` (index 4 of `mm_tc_v9::PROGRAMS`).
@@ -9760,9 +9887,25 @@ fn diag_report(p: &str, label: &str, t: &[Tc128], q: &[Qkv128], journal: &mut Jo
         p,
         if tile_first_slice_self_test() { "DA" } else { "NU" }
     ));
+    // P6-347 (C-180 step 1): the f16-sum programs are measured against `mm_tc_d3_noldg` at the same step.
+    if t.iter().any(|x| matches!(x.kind, Comp::Diag(i) if i >= D3H_FIRST)) {
+        lines.push(format!(
+            "{}: kronos --gpu: proba d3h: verificarea buclei (mm_tc_diag::loop_ran + garda) incercata pe procesor (2 x 3 x 64: bucla intreaga trece, jumatate nu, garda atinsa se vede): {}",
+            p,
+            if d3h_judge_self_test() { "DA" } else { "NU" }
+        ));
+    }
+    let mut d3: [Option<u64>; 2] = [None, None];
     let mut ref_ns: Option<u64> = None;
     let mut martor: [Option<u64>; 2] = [None, None];
     for (x, r) in t.iter().zip(q) {
+        // P6-347: `mm_tc_d3h` / `mm_tc_d3p`: the loop check, the median, ‰ of d3 and TFLOP/s on qkv-513 (21,74 GFLOP).
+        if let Comp::Diag(i) = x.kind {
+            if let Some(j) = i.checked_sub(D3H_FIRST) {
+                d3h_report(p, label, x, r, j as usize, &d3, journal, lines);
+                continue;
+            }
+        }
         let n = x.name();
         let prog = match x.kind {
             Comp::V9(DIAG_MARTOR) => 0,
@@ -9795,6 +9938,9 @@ fn diag_report(p: &str, label: &str, t: &[Tc128], q: &[Qkv128], journal: &mut Jo
         if prog == 0 {
             martor[step] = ns;
         }
+        if prog == 3 && set.same {
+            d3[step] = ns;
+        }
         let bits = match (set.same, set.first_diff) {
             (true, _) => format!("ACEIASI BITI ca mm_tc pe operanzii repetati ({} cuvinte)", set.words),
             (false, Some(w)) => format!("DIFERA de mm_tc pe operanzii repetati (primul cuvant diferit {} din {}): bucla nu a rulat cum trebuie, timpul nu se foloseste", w, set.words),
@@ -9809,6 +9955,59 @@ fn diag_report(p: &str, label: &str, t: &[Tc128], q: &[Qkv128], journal: &mut Jo
     }
 }
 
+
+/// P6-347 (C-180 step 1): the `kt` rows of `mm_tc_d3h` / `mm_tc_d3p`: [program][step 64 / 100 KiB][loop whole and guard
+/// untouched (1/0), median ns, ‰ of `mm_tc_d3_noldg` at the same step].
+const D3H_ROWS: [[[&str; 3]; 2]; 2] = [
+    [
+        ["kt mm_tc_d3h@64k bucla intreaga (1/0)", "kt mm_tc_d3h@64k qkv median ns", "kt mm_tc_d3h@64k la mie din d3"],
+        ["kt mm_tc_d3h@100k bucla intreaga (1/0)", "kt mm_tc_d3h@100k qkv median ns", "kt mm_tc_d3h@100k la mie din d3"],
+    ],
+    [
+        ["kt mm_tc_d3p@64k bucla intreaga (1/0)", "kt mm_tc_d3p@64k qkv median ns", "kt mm_tc_d3p@64k la mie din d3"],
+        ["kt mm_tc_d3p@100k bucla intreaga (1/0)", "kt mm_tc_d3p@100k qkv median ns", "kt mm_tc_d3p@100k la mie din d3"],
+    ],
+];
+
+/// P6-347 (C-180 step 1, note `C-180_d3h_proba` points 3–4): one line for `mm_tc_d3h` / `mm_tc_d3p` at one step: the loop
+/// check (else its time is not used), the median, ‰ of `mm_tc_d3_noldg` from the same run and step, TFLOP/s.
+#[allow(clippy::too_many_arguments)]
+fn d3h_report(p: &str, label: &str, x: &Tc128, r: &Qkv128, j: usize, d3: &[Option<u64>; 2], journal: &mut Journal, lines: &mut Vec<String>) {
+    let n = x.name();
+    let step = usize::from(x.step == Some(STEP_100K));
+    let (Some(set), Some((ran, guard))) = (&r.set, &r.loop_ran) else {
+        let why = if r.stopped { "NU A TERMINAT" } else { "NERULAT (SIMULARE sau proba oprita)" };
+        lines.push(format!("{}: kronos --gpu: proba d3h {} ({}): {}", p, n, label, why));
+        return;
+    };
+    let whole = ran.is_ok() && *guard;
+    journal.push(Event::Value { what: D3H_ROWS[j][step][0], value: u32::from(whole) });
+    let check = match (ran, guard) {
+        (Ok(()), true) => String::from("bucla K INTREAGA (loop_ran Ok pe benzi, garda neatinsa)"),
+        (Ok(()), false) => String::from("garda de dupa C ATINSA: timpul nu se foloseste"),
+        (Err(Some(b)), _) => format!(
+            "bucla NU a rulat intreaga (Breach: indice {}, valoare {}, asteptat {:.6}, margine {:.6}): timpul nu se foloseste",
+            b.index, b.got, b.want, b.bound
+        ),
+        (Err(None), _) => String::from("verificarea nu a putut rula (marimi gresite): timpul nu se foloseste"),
+    };
+    let ns = set.new.median_ns();
+    let mut time = String::new();
+    if let (Some(b), true) = (ns, whole) {
+        journal.push(Event::Value { what: D3H_ROWS[j][step][1], value: b.min(u32::MAX as u64) as u32 });
+        // qkv-513: 2 * 6144 * 2304 * 768 = 21 743 271 936 FLOP; GFLOP/s = FLOP / ns.
+        let gflops = 21_743_271_936u64 / b.max(1);
+        time = format!("; {} ns = {}.{:02} TFLOP/s", b, gflops / 1000, (gflops % 1000) / 10);
+        if let Some(m) = d3[step].filter(|m| *m > 0) {
+            let pm = b * 1000 / m;
+            journal.push(Event::Value { what: D3H_ROWS[j][step][2], value: pm.min(u32::MAX as u64) as u32 });
+            time.push_str(&format!(" = {} la mie din mm_tc_d3_noldg ({} ns, aceeasi pornire si treapta)", pm, m));
+        } else {
+            time.push_str("; martorul mm_tc_d3_noldg fara timp folosibil la aceasta treapta");
+        }
+    }
+    lines.push(format!("{}: kronos --gpu: proba d3h {} ({}): {}{}", p, n, label, check, time));
+}
 
 /// P6-141 (C-161 point 4, C-160 point 7 fifth part; cyber-gpu note `C-160_P7e_atentia-pe-placi-proba.md`, commit
 /// `44a4d16`): the tiled training attention probe — the chain `attn_fwd_tile` (P, att) → `attn_back_tile0` (the rows of
