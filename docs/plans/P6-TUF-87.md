@@ -61,7 +61,7 @@ Completările din `cyber_std` sunt pe `wip/tuf-kgb` (commit `241e27d`). Scenariu
 1. `zip` + `flate2` copiate în `office/vendor/` (notificările MIT / Apache păstrate, `PATCH.md` cu diferențele).
 2. Piesele lipsă din `cyber_std`, fiecare cu un test în `kgb-proba`.
 3. `kgb-write` copiat. Testele lui intră în tabela din `kgb-proba` și rulează în scenariul `kgb`, plus un `.docx` scris pe disc și verificat din Linux (`unzip -t` în `after-kgb.sh`).
-4. Planul B (`P6-TUF-88`?) scris separat, cu proba unui `std` minim pe țintă (un „hello” cu `std::fs`).
+4. Planul B (`P6-TUF-89`, după planul foilor de calcul `P6-TUF-88`) scris separat, cu proba unui `std` minim pe țintă (un „hello” cu `std::fs`).
 
 ## Test
 - Scenariul `kgb`: testele `kgb-write` trec în OS, iar documentul `.docx` scris în OS trece `unzip -t` și are `word/document.xml`.
