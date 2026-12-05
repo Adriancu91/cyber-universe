@@ -100,6 +100,7 @@ def main():
     pending = []
     next_at = 0.0
     wait_from = None
+    sent_len = None  # P6-348: the serial text length when the last key was sent
     mon_sock = None
     screen_msg = None
     screen_ok = True
@@ -128,9 +129,11 @@ def main():
             mon_sock = socket.socket(socket.AF_UNIX)  # kept open until the end (closing it early drops the last key)
             mon_sock.connect(mon_path)
         if pending and pending[0].startswith("asteapta=") and time.time() >= next_at:
-            # Only output that came after the token became the next one counts (an earlier run may have printed it).
+            # Only output that came after the key before the token was sent counts (an earlier run may have printed
+            # it). P6-348 (C-181, TUF report): not "after the token became the next one" — with KVM a short command can
+            # print TEXT before the loop gets here, and the wait then never ended.
             if wait_from is None:
-                wait_from = len(text)
+                wait_from = sent_len if sent_len is not None else len(text)
             if pending[0].split("=", 1)[1].replace("~", " ") in text[wait_from:]:
                 pending.pop(0)
                 wait_from = None
@@ -141,6 +144,7 @@ def main():
                 next_at = max(next_at, time.time()) + float(c.split("=", 1)[1])
                 deadline += float(c.split("=", 1)[1])
             else:
+                sent_len = len(text)
                 mon_sock.sendall(f"{c}\n".encode())
                 next_at += 0.15  # the same cadence as before (one key every 0.15 s), not slowed by the read loop
 
