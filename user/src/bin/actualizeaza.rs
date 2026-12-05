@@ -240,9 +240,17 @@ fn main() -> i64 {
     }
 }
 
-/// `os-` followed by 1..6 digits (the tags CI gives the releases).
+/// `os-` followed by 1..6 digits (the tags CI gives the releases), or (P6-351 step 2, C-179) `cand-<N><one letter>`,
+/// a TUF candidate prerelease (P6-348) with the same files and SHA256SUMS.
 fn valid_tag(tag: &str) -> bool {
-    tag.strip_prefix("os-").is_some_and(|n| !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit()))
+    let digits = |n: &str| !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit());
+    if let Some(n) = tag.strip_prefix("os-") {
+        return digits(n);
+    }
+    tag.strip_prefix("cand-").is_some_and(|rest| {
+        let (n, letter) = rest.split_at(rest.len().saturating_sub(1));
+        letter.len() == 1 && letter.bytes().all(|b| b.is_ascii_lowercase()) && digits(n)
+    })
 }
 
 fn run(c: &Config, force: bool, wanted: Option<&str>) -> Result<(), String> {

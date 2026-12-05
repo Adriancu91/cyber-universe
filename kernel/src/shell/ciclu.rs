@@ -63,6 +63,8 @@ pub struct State {
     pub id: String,
     pub tag: String,
     pub i9: String,
+    /// P6-351 step 3: the `test-placa …` row of a queue cycle (`Q-<nr>`, `coada.rs`); None = a hub command's cycle.
+    pub row: Option<String>,
 }
 
 /// P6-96: the I9 the cycle uses when the command does not name one (the one that passed on the board at os-305/os-306).
@@ -136,8 +138,10 @@ pub fn is_cycle(command: &str) -> bool {
     command.split_whitespace().next() == Some("ciclu-test")
 }
 
+/// `os-<N>`, or (P6-351 step 2, C-179) `cand-<N><letter>`: a TUF candidate prerelease (P6-348), the same files and
+/// SHA256SUMS as a Release.
 fn release_name(tag: &str) -> bool {
-    tag.strip_prefix("os-").is_some_and(|n| !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit()))
+    super::coada::release_ok(tag)
 }
 
 /// `--i9 <x>` checked against the chain's own list (`gpu_golden::i9_option`).
@@ -959,7 +963,7 @@ fn permit_path() -> String {
 }
 
 pub fn parse_state(text: &str) -> Option<State> {
-    let (mut phase, mut id, mut tag, mut i9) = (None, None, None, String::from(I9_DEFAULT));
+    let (mut phase, mut id, mut tag, mut i9, mut row) = (None, None, None, String::from(I9_DEFAULT), None);
     for line in text.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         let v = v.trim();
@@ -975,10 +979,11 @@ pub fn parse_state(text: &str) -> Option<State> {
             "comanda" => id = Some(String::from(v)),
             "versiune" => tag = Some(String::from(v)),
             "i9" if i9_ok(v) => i9 = String::from(v),
+            "rand" if v.starts_with("test-placa ") => row = Some(String::from(v)),
             _ => {}
         }
     }
-    Some(State { phase: phase?, id: id?, tag: tag?, i9 })
+    Some(State { phase: phase?, id: id?, tag: tag?, i9, row })
 }
 
 fn read_state() -> Option<State> {
@@ -986,9 +991,18 @@ fn read_state() -> Option<State> {
     parse_state(&String::from_utf8_lossy(&bytes))
 }
 
+/// The text of `ciclu.txt` (P6-351: `rand=` only for a queue cycle).
+fn state_text(s: &State) -> String {
+    let mut text = format!("faza={}\ncomanda={}\nversiune={}\ni9={}\n", s.phase.name(), s.id, s.tag, s.i9);
+    if let Some(r) = &s.row {
+        text.push_str(&format!("rand={}\n", r));
+    }
+    text
+}
+
 fn write_state(s: &State) -> Result<(), String> {
     let p = state_path();
-    let text = format!("faza={}\ncomanda={}\nversiune={}\ni9={}\n", s.phase.name(), s.id, s.tag, s.i9);
+    let text = state_text(s);
     let _ = fs::remove(&p);
     fs::create(&p, Kind::File).map_err(|e| format!("{}: {}", p, e.message()))?;
     fs::write(&p, 0, text.as_bytes()).map_err(|e| format!("{}: {}", p, e.message()))?;
@@ -1061,7 +1075,18 @@ fn on_trial() -> bool {
 /// Step 1, from the hub command (both keys already checked): the update. Returns the answer's text; when a new version
 /// was put in place the machine restarts into it and this never returns.
 pub fn start(id: &str, tag: &str, i9: &str) -> String {
-    let mut s = State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(i9) };
+    begin(State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(i9), row: None })
+}
+
+/// P6-351 step 3: a cycle for one row of the OS's hub queue (`coada::round`, both keys checked, `PORNIT` already in the
+/// hub): the same update / restart / test as `start`, with the queue's `test-placa …` row in place of the I9.
+pub fn start_row(id: &str, tag: &str, row: &str) -> String {
+    begin(State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(I9_DEFAULT), row: Some(String::from(row)) })
+}
+
+fn begin(mut s: State) -> String {
+    let (id, tag) = (s.id.clone(), s.tag.clone());
+    let (id, tag) = (id.as_str(), tag.as_str());
     if let Err(e) = write_state(&s) {
         return format!("CICLU OPRIT inainte de actualizare: starea nu se poate scrie ({}); nimic schimbat\n", e);
     }
@@ -1081,8 +1106,10 @@ pub fn start(id: &str, tag: &str, i9: &str) -> String {
     }
     if on_trial() {
         text.push_str(&format!("\nversiunea {} e pe stick; repornesc in ea; testul si raportul vin dupa repornire, in acelasi fisier\n", tag));
-        let o = hubcmd::Order { id: String::from(id), command: command_of(&s) };
-        let _ = hubcmd::send_answer(&o, &text, None);
+        if s.row.is_none() {
+            let o = hubcmd::Order { id: String::from(id), command: command_of(&s) };
+            let _ = hubcmd::send_answer(&o, &text, None);
+        }
         crate::info!("ciclu-test {}: versiunea {} pusa; repornesc", id, tag);
         crate::sched::sleep_ms(1000);
         crate::power::reboot(None);
@@ -1094,6 +1121,9 @@ pub fn start(id: &str, tag: &str, i9: &str) -> String {
 
 /// The hub command a cycle answers (the same words Adrian's command had).
 fn command_of(s: &State) -> String {
+    if let Some(r) = &s.row {
+        return format!("coada {}: {} ({})", s.id, r, s.tag);
+    }
     if s.i9 == I9_DEFAULT {
         format!("ciclu-test {}", s.tag)
     } else {
@@ -1116,7 +1146,22 @@ fn test(s: &mut State) -> String {
             return format!("CICLU OPRIT: {}; nimic scris in placa\n", why);
         }
     };
-    let (text, result) = board_test(&s.i9, nth);
+    // P6-351 step 3: a queue cycle tests its own row (the same rules as `auto/teste.txt`, checked again here).
+    let i9 = match &s.row {
+        None if s.id.starts_with("Q-") => {
+            clear_state();
+            return String::from("CICLU OPRIT: ciclul cozii si-a pierdut randul (ciclu.txt); nimic scris in placa\n");
+        }
+        None => s.i9.clone(),
+        Some(r) => match board_command(r) {
+            Some(Ok(i9)) => i9,
+            _ => {
+                clear_state();
+                return format!("CICLU OPRIT: randul cozii nu mai trece verificarea ({}); nimic scris in placa\n", r);
+            }
+        },
+    };
+    let (text, result) = board_test(&i9, nth);
     board_finished(&result);
     clear_state();
     format!("{}\nCICLU GATA ({}): {}\n", text, s.tag, result)
@@ -4227,6 +4272,13 @@ fn report(s: &State, body: &str, ms: Option<u64>) {
         crate::warn!("ciclu-test {}: reteaua nu are adresa: raportul ramane pe stick ({})", s.id, path);
         return;
     }
+    if s.row.is_some() {
+        // P6-351 step 3: a queue cycle ends with its line in `placa/coada-os-stare.md` (the report goes with the others).
+        raport::send_to_hub();
+        let sent = super::coada::note_end(&s.id, body);
+        crate::info!("ciclu-test {}: capatul in starea cozii: {}", s.id, sent);
+        return;
+    }
     let o = hubcmd::Order { id: s.id.clone(), command: command_of(s) };
     let sent = hubcmd::send_answer(&o, body, ms);
     crate::info!("ciclu-test {}: raspuns in hub: {}", s.id, sent);
@@ -4307,7 +4359,8 @@ pub fn self_test() {
     assert!(target("ciclu-test os-281") == Ok((String::from("os-281"), String::from("c135"))), "ciclu: implicit I9 c135 (P6-96)");
     assert!(target("ciclu-test os-307 --i9 c133") == Ok((String::from("os-307"), String::from("c133"))));
     assert!(target("ciclu-test os-307 --i9 os302") == Ok((String::from("os-307"), String::from("os302"))));
-    for bad in ["ciclu-test", "ciclu-test 281", "ciclu-test os-", "ciclu-test os-28a", "ciclu-test os-1 DA", "ciclu-test os-1234567", "ciclu-test os-1 --i9", "ciclu-test os-1 --i9 c999", "ciclu-test os-1 --i9 c135 DA"] {
+    assert!(target("ciclu-test cand-597a") == Ok((String::from("cand-597a"), String::from("c135"))), "ciclu: candidatul TUF (P6-351)");
+    for bad in ["ciclu-test", "ciclu-test 281", "ciclu-test os-", "ciclu-test cand-597", "ciclu-test cand-597A", "ciclu-test os-28a", "ciclu-test os-1 DA", "ciclu-test os-1234567", "ciclu-test os-1 --i9", "ciclu-test os-1 --i9 c999", "ciclu-test os-1 --i9 c135 DA"] {
         assert!(target(bad).is_err(), "ciclu: `{}` trebuia refuzat", bad);
     }
     assert!(board_command("test-placa") == Some(Ok(String::from("c135"))));
@@ -5408,9 +5461,14 @@ pub fn self_test() {
     assert!(!long_boost_found("- 2026-11-20 — ciclu-test activat (Adrian)\n- viteza maxima 600 s\n"));
     assert!(!decision_found("# Decizii\n- Teste complet automate: directia aprobata, fara activare\n"));
     assert!(!decision_found("ciclu-test activat\n"), "ciclu: doar un rand de decizie (`- `) conteaza");
-    let s = State { phase: Phase::TestStarted, id: String::from("K-12"), tag: String::from("os-300"), i9: String::from("c133") };
-    let text = format!("faza={}\ncomanda={}\nversiune={}\ni9={}\n", s.phase.name(), s.id, s.tag, s.i9);
+    let s = State { phase: Phase::TestStarted, id: String::from("K-12"), tag: String::from("os-300"), i9: String::from("c133"), row: None };
+    let text = state_text(&s);
     assert!(parse_state(&text) == Some(s.clone()), "ciclu: starea citita inapoi");
+    // P6-351 step 3: a queue cycle keeps its row through the restart; a bad `rand=` line is dropped (then no row).
+    let q = State { phase: Phase::Test, id: String::from("Q-4"), tag: String::from("cand-597a"), i9: String::from(I9_DEFAULT), row: Some(String::from("test-placa --tablou-viteza")) };
+    assert!(parse_state(&state_text(&q)) == Some(q.clone()), "ciclu: starea unui ciclu din coada citita inapoi");
+    assert!(command_of(&q) == "coada Q-4: test-placa --tablou-viteza (cand-597a)");
+    assert!(parse_state("faza=test\ncomanda=Q-4\nversiune=os-1\nrand=rm -r /\n").is_some_and(|x| x.row.is_none()));
     assert!(command_of(&s) == "ciclu-test os-300 --i9 c133");
     // A state written by os-306 (no i9 line) reads back with the default.
     let old = parse_state("faza=test\ncomanda=K-3\nversiune=os-306\n");

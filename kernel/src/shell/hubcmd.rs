@@ -169,6 +169,8 @@ fn listen(interval_ms: u64, max_rounds: Option<u32>, by_hand: bool, mut before_r
             auto::say("hub asculta: `hub ruleaza` ruleaza acum; incerc la runda urmatoare\n");
         } else {
             run_inner(false, true);
+            // P6-351 step 3: the OS's test queue, only with Adrian's switch on the stick (`coada::round` checks it).
+            super::coada::round();
             RUNNING.store(false, Ordering::Release);
         }
         if max_rounds.is_some_and(|m| round >= m) {
