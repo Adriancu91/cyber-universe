@@ -290,6 +290,19 @@ pub fn start(secs: u64) -> Result<String, String> {
     ))
 }
 
+/// P6-TUF-03 (B): the OS in QEMU on TUF (the `cyber-os-qemu` service) starts the sender by itself at boot when its stick
+/// has `<hub>/panou-la-pornire` (the seconds between two states). No such file on the workstation's stick = nothing.
+pub const AT_BOOT_FILE: &str = "panou-la-pornire";
+
+pub fn start_at_boot() {
+    let Ok(v) = fs::read_all(&format!("{}/{}", dir(), AT_BOOT_FILE)) else { return };
+    let secs = String::from_utf8_lossy(&v).trim().parse::<u64>().unwrap_or(2);
+    match start(secs) {
+        Ok(t) => crate::info!("{}", t.trim()),
+        Err(why) => crate::warn!("panou la pornire: {}", why),
+    }
+}
+
 /// `panou …` in the shell (and the line `panou <secunde>` of the automatic list).
 pub fn command(args: &[&str]) -> String {
     match args {

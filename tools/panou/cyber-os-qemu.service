@@ -1,0 +1,20 @@
+# P6-TUF-03 (B): Cyber Universe OS in QEMU on TUF, for the panel's buttons and the Kronos chat (processor only; the
+# workstation and its video card are never touched). Installed once (SARCINA-03, 5 Dec 2026):
+#   tools/panou/os-qemu.sh pregateste            (the OS copy, its stick, the keys in ~/.config/cyber-panou/)
+#   cp tools/panou/os-qemu.sh ~/.local/share/cyber-panou/ && cp tools/qemu-common.sh ~/.local/share/cyber-panou/
+#   cp tools/panou/cyber-os-qemu.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+#   systemctl --user enable --now cyber-os-qemu
+# Stop: systemctl --user stop cyber-os-qemu (the OS has nothing to save: its stick is written as it goes).
+[Unit]
+Description=Cyber Universe OS in QEMU pe TUF (panoul: butoane si chat Kronos, pe procesor)
+After=cyber-panou.service
+
+[Service]
+WorkingDirectory=%h/.local/share/cyber-panou
+ExecStart=/bin/bash %h/.local/share/cyber-panou/os-qemu.sh porneste
+Restart=always
+RestartSec=20
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
