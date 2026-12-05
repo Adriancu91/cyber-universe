@@ -2325,6 +2325,30 @@ fn test_ghpush() {
         a10
     );
     assert!(!shell::ciclu::in_progress(), "test: ciclu.txt a ramas dupa un ciclu oprit");
+    // P6-351 step 3: the OS's test queue in the hub (both keys on, the stick not marked for writing: every update stops
+    // before anything changes). Without the switch nothing is read or written; with it: a wrong row noted, Q-2 and Q-3
+    // started (PORNIT) and stopped at the update (ESUAT), then 2 failures in a row -> `coada: OPRITA` once; Q-4 never starts.
+    let t = "test-placa --tablou-viteza";
+    put("/etc/coada-nou.md", alloc::format!("# Coada OS\n- Q-1 \u{b7} os-x \u{b7} {t}\n- Q-2 \u{b7} os-42 \u{b7} {t}\n- Q-3 \u{b7} cand-43a \u{b7} {t}\n- Q-4 \u{b7} os-44 \u{b7} {t}\n").as_bytes());
+    assert!(run(good, &["/etc/coada-nou.md", R, "placa/coada-os.md"], "coada OS in hub") == 0);
+    let _ = fs::remove("/etc/hub/coada-pornita");
+    shell::coada::round();
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii (fara comutator)") != 0, "test: coada: fara comutator s-a scris starea");
+    put("/etc/hub/coada-pornita", b"");
+    for _ in 0..4 {
+        shell::coada::round();
+    }
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii") == 0, "test: coada: starea lipseste din hub");
+    let st = alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default();
+    let mut at = 0;
+    for want in ["Q-1 \u{b7} ESUAT", "rand gresit", "Q-2 \u{b7} PORNIT", "os-42", "Q-2 \u{b7} ESUAT", "CICLU OPRIT la actualizare", "Q-3 \u{b7} PORNIT", "cand-43a", "Q-3 \u{b7} ESUAT", "coada: OPRITA (2 esecuri la rand"] {
+        let Some(k) = st[at..].find(want) else { panic!("test: coada: lipseste `{}` (dupa octetul {}) in:\n{}", want, at, st) };
+        at += k + want.len();
+    }
+    assert!(st.matches("coada: OPRITA").count() == 1 && !st.contains("Q-4"), "test: coada: {}", st);
+    assert!(!shell::ciclu::in_progress(), "test: coada: ciclu.txt a ramas dupa un ciclu oprit");
+    let _ = fs::remove("/etc/hub/coada-pornita");
+    info!("test: coada OS (P6-351 pasul 3): fara comutator nimic; rand gresit, 2 cicluri oprite la actualizare, coada OPRITA o data OK");
     let _ = fs::remove("/etc/update.conf");
     let _ = fs::remove("/etc/hub/permite-test-placa");
     info!("test: ciclu-test: refuzat fara cheile lui Adrian, oprit curat la actualizare OK");
