@@ -245,6 +245,11 @@ fn apply_settings() {
         drivers::keyboard::set_layout(drivers::keyboard::Layout::Ro);
         info!("tastatura: aranjament romanesc (din setari, {})", path);
     }
+    // P6-TUF-48: the frames' theme (`tema = "luminos"`; dark otherwise).
+    if text.lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == "tema" && v.trim() == "\"luminos\"")) {
+        ui::server::set_light(true);
+        info!("tema: luminoasa (din setari, {})", path);
+    }
 }
 
 /// Logs how long the kernel took to start and how much memory it uses (read by tools/metrics.sh).
@@ -354,6 +359,8 @@ fn run_tests() -> ! {
     test_editor_files(); // P6-TUF-45
     #[cfg(feature = "test-istoric")]
     test_history(); // P6-TUF-46
+    #[cfg(feature = "test-teme")]
+    test_themes(); // P6-TUF-48
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3758,6 +3765,62 @@ fn test_help() {
 /// version from before in `/disk/.cos/editor/<ora>/...` (once per open file); Ctrl+O lists the folder (Tab = stick /
 /// disc, the typed start of a name picks the row, Enter goes into a folder or opens); Save as onto another file asks a
 /// second Enter and that file's old version goes to the trash too.
+/// P6-TUF-48 (coada #46), scenario `teme`: Setari > Aspect: "schimba" on Tema and on Marimea textului, Salveaza; the
+/// window frames turn light at once, the settings file gets `tema = "luminos"` and `text = "mare"`, the desktop redraws
+/// itself in the light colours with big letters; the Start menu open on it is the screenshot.
+#[cfg(feature = "test-teme")]
+fn test_themes() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test teme: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(500);
+    };
+    assert!(!ui::server::light(), "test teme: tema luminoasa inainte de alegere");
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(1500);
+    let settings = proc::spawn_path("/bin/settings", &["settings", "aspect"]).expect("test: settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(500);
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    // Rows 0 (Tema) and 1 (Marimea textului): "schimba" at x 600..704; Salveaza at (570, 394), 134 x 30.
+    click(sx + 650, sy + 80 + 19);
+    click(sx + 650, sy + 80 + 50 + 19);
+    click(sx + 637, sy + 409);
+    wait_for("ramele nu trec pe tema luminoasa", &|| ui::server::light());
+    let mut buf = [0u8; 2048];
+    let n = fs::read("/disk/config/settings.toml", 0, &mut buf).expect("test: setarile nu sunt pe disc");
+    let text = core::str::from_utf8(&buf[..n]).unwrap_or("");
+    assert!(text.contains("tema = \"luminos\"") && text.contains("text = \"mare\""), "test teme: setarile salvate: {}", text);
+    serial_println!("test: teme: tema si textul salvate, ramele luminoase");
+    push_key(Key::Escape);
+    assert!(proc::wait(settings) == 0, "test teme: Esc nu inchide setarile");
+    sched::sleep_ms(3000); // the desktop reads the look every 2 s
+    // The big Start button: 5 letters at scale 3 + 24 = 114 px wide, from x 4.
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    click(4 + 50, h - 16);
+    sched::sleep_ms(500);
+    serial_println!("TEME: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    proc::kill(desktop);
+    proc::wait(desktop);
+    serial_println!("test: teme OK");
+}
+
 /// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older
 /// than 24 h (and from the future) are dropped at start; the recorder writes `/etc/istoric-sistem.txt` and, every 10
 /// samples, the disk's copy; the monitor's "Ultimele 24 h" view draws it (screenshot), `i` goes back to 60 s.

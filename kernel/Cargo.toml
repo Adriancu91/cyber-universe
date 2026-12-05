@@ -99,6 +99,7 @@ test-copii = ["qemu-test"] # P6-TUF-41: backups on the FAT32 test disk
 test-kronos-fereastra = ["qemu-test"] # P6-TUF-44: the Kronos chat window (tiny model)
 test-editor-fisiere = ["qemu-test"] # P6-TUF-45: the editor's file list and trash
 test-istoric = ["qemu-test"] # P6-TUF-46: the 24 h history of temperature and memory
+test-teme = ["qemu-test"] # P6-TUF-48: the light theme and big text from Setari > Aspect
 # P6-TUF-42 (coada #40): stress for the new tools (odd names, a big file, a big settings file, a full disk).
 test-stres = ["qemu-test"]
 test-seif = ["qemu-test"]

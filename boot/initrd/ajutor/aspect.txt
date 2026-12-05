@@ -1,0 +1,9 @@
+# Aspectul: tema de culoare si marimea textului
+cuvinte: tema culori intunecat luminos fundal text litere mari marime font ochi aspect
+program: settings
+
+Setari > Aspect (sau scrie "tema" in cautarea setarilor):
+- Tema: intunecata (albastru inchis, cum a fost mereu) sau luminoasa (gri-albastru deschis). Fara roz.
+- Marimea textului: normal sau mare (litere mai mari pe bara, in meniul Start si in lansator).
+Apasa "schimba", apoi Salveaza. Ramele ferestrelor se schimba pe loc, desktopul in cel mult 2 secunde,
+lansatorul la urmatoarea deschidere. Alegerea ramane si dupa repornire (in config/settings.toml).

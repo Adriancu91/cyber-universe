@@ -68,6 +68,14 @@ pub fn create_desktop(owner: u64) -> Result<WindowId, UiError> {
     Ok(id)
 }
 
+/// P6-TUF-48 (coada #46): the light or dark theme of the frames and the desktop, from now on (redrawn at once).
+pub fn set_theme(light: bool) {
+    server::set_light(light);
+    if let Some(s) = SERVER.lock().as_mut() {
+        s.repaint();
+    }
+}
+
 /// Size of the screen in pixels (`None` without a screen).
 pub fn screen_size() -> Option<(usize, usize)> {
     crate::gfx::console::with_console(|slot| slot.as_mut().map(|c| (c.framebuffer().width, c.framebuffer().height)))

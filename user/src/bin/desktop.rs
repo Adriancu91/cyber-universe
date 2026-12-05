@@ -14,12 +14,7 @@ use cyber_user::{println, spawn, time};
 
 cyber_user::entry!(main);
 
-const BACKGROUND: u32 = 0x00_18_28_38; // same as the window server's desktop color
-const BAR: u32 = 0x00_0D_15_20;
-const START: u32 = 0x00_20_70_C0;
-const MENU: u32 = 0x00_24_30_3C;
-const TEXT: u32 = 0x00_FF_FF_FF;
-const LOGO: u32 = 0x00_40_D0_FF;
+// P6-TUF-48: the other colours come from the theme (`cyber_user::tema`); the dark one is the original look.
 const NOTICE: u32 = 0x00_F5_B9_42;
 /// P6-TUF-11: the "a program crashed" notice.
 const CRASH: u32 = 0x00_E0_50_50;
@@ -27,18 +22,13 @@ const CRASH: u32 = 0x00_E0_50_50;
 const BAR_H: usize = 32;
 const MAX_W: usize = 2560;
 const START_X: usize = 4;
-const START_W: usize = 84;
-const SEARCH_X: usize = START_X + START_W + 6;
-const SEARCH_W: usize = 84;
-/// Where the bar's notices start (after Start and Cauta).
-const NOTICE_X: usize = SEARCH_X + SEARCH_W + 24;
-const ITEM_H: usize = 24;
-const MENU_W: usize = 200;
 const MAX_ITEMS: usize = 28;
-const MENU_H_MAX: usize = MAX_ITEMS * ITEM_H + 8;
+/// The biggest menu (big text): its pixels are kept for that size.
+const MENU_W_MAX: usize = 330;
+const MENU_H_MAX: usize = MAX_ITEMS * 32 + 8;
 
 static mut BAR_PIXELS: [u32; MAX_W * BAR_H] = [0; MAX_W * BAR_H];
-static mut MENU_PIXELS: [u32; MENU_W * MENU_H_MAX] = [0; MENU_W * MENU_H_MAX];
+static mut MENU_PIXELS: [u32; MENU_W_MAX * MENU_H_MAX] = [0; MENU_W_MAX * MENU_H_MAX];
 static mut LOGO_PIXELS: [u32; 320 * 40] = [0; 320 * 40];
 
 /// The programs in /bin (without the desktop itself), sorted by the file system.
@@ -92,6 +82,28 @@ struct Desktop {
     notified: [[u8; 32]; 16],
     notified_n: usize,
     refusal: Option<([u8; 32], usize, [u8; 64], usize)>,
+    /// P6-TUF-48: the look from the settings (light theme, big text) and its colours.
+    look: (bool, bool),
+    pal: cyber_user::tema::Palette,
+}
+
+/// P6-TUF-48: the bar and menu sizes for normal or big text.
+struct Layout {
+    scale: usize,
+    start_w: usize,
+    search_x: usize,
+    search_w: usize,
+    /// Where the bar's notices start (after Start and Cauta).
+    notice_x: usize,
+    item_h: usize,
+    menu_w: usize,
+}
+
+fn layout(big: bool) -> Layout {
+    let scale = cyber_user::tema::scale(big);
+    let start_w = 5 * 6 * scale + 24;
+    let search_x = START_X + start_w + 6;
+    Layout { scale, start_w, search_x, search_w: start_w, notice_x: search_x + start_w + 24, item_h: 8 * scale + 8, menu_w: if big { MENU_W_MAX } else { 200 } }
 }
 
 /// The number of refusals since boot and the text of the newest ones (`module<TAB>what<TAB>seconds` lines).
@@ -110,26 +122,53 @@ impl Desktop {
         self.win.height - BAR_H
     }
 
+    fn lay(&self) -> Layout {
+        layout(self.look.1)
+    }
+
+    /// The programs that fit in the menu above the bar.
+    fn menu_items(&self) -> usize {
+        self.apps.count.min(self.bar_y().saturating_sub(8) / self.lay().item_h)
+    }
+
     fn menu_rect(&self) -> (usize, usize, usize, usize) {
-        let h = self.apps.count * ITEM_H + 8;
-        (START_X, self.bar_y() - h, MENU_W, h)
+        let l = self.lay();
+        let h = self.menu_items() * l.item_h + 8;
+        (START_X, self.bar_y() - h, l.menu_w, h)
+    }
+
+    /// P6-TUF-48: reads the look again; on a change the whole desktop is drawn in the new colours.
+    fn check_look(&mut self) {
+        let look = cyber_user::tema::current();
+        if look == self.look {
+            return;
+        }
+        self.look = look;
+        self.pal = cyber_user::tema::palette(look.0);
+        println!("desktop: tema {}, text {}", if look.0 { "luminoasa" } else { "intunecata" }, if look.1 { "mare" } else { "normal" });
+        self.win.fill(0, 0, self.win.width, self.win.height, self.pal.background);
+        self.draw_logo();
+        if self.menu_open {
+            self.draw_menu();
+        }
+        self.draw_bar();
     }
 
     fn draw_logo(&self) {
         // SAFETY: one thread; the only reference to LOGO_PIXELS.
         let mut c = Canvas::new(320, 40, unsafe { &mut *core::ptr::addr_of_mut!(LOGO_PIXELS) });
-        c.fill(0, 0, 320, 40, BACKGROUND);
-        let w = c.text(0, 0, "Cyber Universe", LOGO, 3);
+        c.fill(0, 0, 320, 40, self.pal.background);
+        let w = c.text(0, 0, "Cyber Universe", self.pal.highlight, 3);
         let (x, y) = ((self.win.width.saturating_sub(w)) / 2, self.win.height / 3);
         self.win.draw(&c, x, y);
         // P6-TUF-34: the name given at the first start, under the logo.
         let mut buf = [0u8; 2048];
         let name = cyber_user::settings::value(cyber_user::settings::read(&mut buf), "nume").unwrap_or("").trim();
         if !name.is_empty() && name.len() <= 32 {
-            c.fill(0, 0, 320, 40, BACKGROUND);
+            c.fill(0, 0, 320, 40, self.pal.background);
             let mut line = cyber_user::text::Line::new();
             line.push("Salut, ").push(name).push("!");
-            let w = c.text(0, 0, line.as_str(), TEXT, 2);
+            let w = c.text(0, 0, line.as_str(), self.pal.text, 2);
             self.win.draw(&c, (self.win.width.saturating_sub(w)) / 2, y + 48);
         }
     }
@@ -139,23 +178,26 @@ impl Desktop {
         // SAFETY: one thread; the only reference to BAR_PIXELS.
         let pixels = unsafe { &mut (&mut *core::ptr::addr_of_mut!(BAR_PIXELS))[..w * BAR_H] };
         let mut c = Canvas::new(w, BAR_H, pixels);
-        c.fill(0, 0, w, BAR_H, BAR);
-        c.fill(START_X, 4, START_W, BAR_H - 8, if self.menu_open { LOGO } else { START });
-        c.text(START_X + 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, "Start", TEXT, 2);
-        c.fill(SEARCH_X, 4, SEARCH_W, BAR_H - 8, MENU);
-        c.text(SEARCH_X + 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, "Cauta", TEXT, 2);
+        let (p, l) = (self.pal, self.lay());
+        let ty = (BAR_H - l.scale * GLYPH_H) / 2 + 1;
+        c.fill(0, 0, w, BAR_H, p.bar);
+        c.fill(START_X, 4, l.start_w, BAR_H - 8, if self.menu_open { p.highlight } else { p.accent });
+        c.text(START_X + 12, ty, "Start", p.on_accent, l.scale);
+        c.fill(l.search_x, 4, l.search_w, BAR_H - 8, p.surface);
+        c.text(l.search_x + 12, ty, "Cauta", p.text, l.scale);
         self.clock = local_time();
         let mut s = [b'-', b'-', b':', b'-', b'-'];
         if let Some((h, m)) = self.clock {
             s = [b'0' + h / 10, b'0' + h % 10, b':', b'0' + m / 10, b'0' + m % 10];
         }
         let text = core::str::from_utf8(&s).unwrap_or("--:--");
-        c.text(w - 5 * 12 - 12, (BAR_H - 2 * GLYPH_H) / 2 + 1, text, TEXT, 2);
+        let clock_w = 5 * 6 * l.scale;
+        c.text(w - clock_w - 12, ty, text, p.text, l.scale);
         // P6-TUF-31: the power profile, small, before the clock (only the choice; no effect yet).
         let power = power_profile();
         let power_w = power.len() * 6 + 16;
-        c.fill(w - 5 * 12 - 24 - power_w, 8, power_w, BAR_H - 16, MENU);
-        c.text(w - 5 * 12 - 16 - power_w, (BAR_H - GLYPH_H) / 2, power, TEXT, 1);
+        c.fill(w - clock_w - 24 - power_w, 8, power_w, BAR_H - 16, p.surface);
+        c.text(w - clock_w - 16 - power_w, (BAR_H - GLYPH_H) / 2, power, p.text, 1);
         if power != self.power {
             println!("desktop: profil de putere {}", power);
             self.power = power;
@@ -223,14 +265,14 @@ impl Desktop {
             self.announced = announced.is_some();
         }
         if !line.as_str().is_empty() {
-            let x = NOTICE_X;
-            let room = w.saturating_sub(x + 5 * 12 + 40 + power_w + 12);
+            let x = l.notice_x;
+            let room = w.saturating_sub(x + clock_w + 40 + power_w + 12);
             let n = line.as_str().chars().count();
             // Big letters when they fit before the clock, small ones otherwise.
             let scale = if n * 12 <= room { 2 } else { 1 };
             let width = (n * 6 * scale + 16).min(room + 16);
             c.fill(x - 8, 4, width, BAR_H - 8, colour);
-            c.text(x, (BAR_H - scale * GLYPH_H) / 2 + 1, line.as_str(), BAR, scale);
+            c.text(x, (BAR_H - scale * GLYPH_H) / 2 + 1, line.as_str(), p.on_notice, scale);
         }
         if let Some((running, new)) = restart {
             if !self.restart {
@@ -247,10 +289,11 @@ impl Desktop {
         // SAFETY: one thread; the only reference to MENU_PIXELS.
         let pixels = unsafe { &mut (&mut *core::ptr::addr_of_mut!(MENU_PIXELS))[..w * h] };
         let mut c = Canvas::new(w, h, pixels);
-        c.fill(0, 0, w, h, MENU);
-        c.fill(0, 0, w, 1, START);
-        for i in 0..self.apps.count {
-            c.text(12, 4 + i * ITEM_H + (ITEM_H - 2 * GLYPH_H) / 2 + 1, self.apps.name(i), TEXT, 2);
+        let (p, l) = (self.pal, self.lay());
+        c.fill(0, 0, w, h, p.surface);
+        c.fill(0, 0, w, 1, p.accent);
+        for i in 0..self.menu_items() {
+            c.text(12, 4 + i * l.item_h + (l.item_h - l.scale * GLYPH_H) / 2 + 1, self.apps.name(i), p.text, l.scale);
         }
         self.win.draw(&c, x, y);
     }
@@ -259,35 +302,36 @@ impl Desktop {
         self.menu_open = open;
         if open {
             self.draw_menu();
-            println!("desktop: meniu deschis ({} programe)", self.apps.count);
+            println!("desktop: meniu deschis ({} programe)", self.menu_items());
         } else {
             let (x, y, w, h) = self.menu_rect();
-            self.win.fill(x, y, w, h, BACKGROUND);
+            self.win.fill(x, y, w, h, self.pal.background);
         }
         self.draw_bar();
     }
 
     fn click(&mut self, x: usize, y: usize) {
         let (mx, my, mw, mh) = self.menu_rect();
-        if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (START_X..START_X + START_W).contains(&x) {
+        let l = self.lay();
+        if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (START_X..START_X + l.start_w).contains(&x) {
             self.set_menu(!self.menu_open);
-        } else if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (SEARCH_X..SEARCH_X + SEARCH_W).contains(&x) {
+        } else if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (l.search_x..l.search_x + l.search_w).contains(&x) {
             self.set_menu(false);
             launcher("");
-        } else if y >= self.bar_y() && x >= NOTICE_X - 8 && self.crashes > self.crashes_seen {
+        } else if y >= self.bar_y() && x >= l.notice_x - 8 && self.crashes > self.crashes_seen {
             self.crashes_seen = self.crashes;
             println!("desktop: anuntul de cadere ascuns");
             self.draw_bar();
-        } else if y >= self.bar_y() && x >= NOTICE_X - 8 && x < NOTICE_X + 600 && self.refusal.is_some() {
+        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.refusal.is_some() {
             self.refusal = None;
             let r = cyber_user::spawn_with("/bin/settings", "drepturi");
             println!("desktop: anuntul de refuz -> Setari > Aplicatii si drepturi{}", if r < 0 { " (nu porneste)" } else { "" });
             self.draw_bar();
-        } else if y >= self.bar_y() && x >= NOTICE_X - 8 && x < NOTICE_X + 400 && self.announced && !self.restart {
+        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 400 && self.announced && !self.restart {
             let r = cyber_user::spawn_with("/bin/settings", "versiune noua");
             println!("desktop: anuntul de versiune noua -> Setari{}", if r < 0 { " (nu porneste)" } else { "" });
         } else if self.menu_open && (mx..mx + mw).contains(&x) && (my + 4..my + mh - 4).contains(&y) {
-            let i = (y - my - 4) / ITEM_H;
+            let i = ((y - my - 4) / l.item_h).min(self.menu_items().saturating_sub(1));
             let mut path = [0u8; 40];
             path[..5].copy_from_slice(b"/bin/");
             path[5..5 + self.apps.lens[i]].copy_from_slice(&self.apps.names[i][..self.apps.lens[i]]);
@@ -336,7 +380,14 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK };
+    // P6-TUF-48: the theme of the settings, before the first drawing.
+    d.look = cyber_user::tema::current();
+    d.pal = cyber_user::tema::palette(d.look.0);
+    if d.look != (false, false) {
+        d.win.fill(0, 0, d.win.width, d.win.height, d.pal.background);
+        println!("desktop: tema {}, text {}", if d.look.0 { "luminoasa" } else { "intunecata" }, if d.look.1 { "mare" } else { "normal" });
+    }
     let mut ticks = 0u32;
     d.draw_logo();
     d.draw_bar();
@@ -382,6 +433,9 @@ fn main() -> i64 {
                 let new_announced = ticks % 5 == 0 && cyber_user::settings::announced(&mut ann_buf).is_some() != d.announced;
                 let mut ref_buf = [0u8; 32];
                 let new_refusal = ticks % 5 == 0 && refusals(&mut ref_buf).0 != d.refusals_seen;
+                if ticks % 2 == 0 {
+                    d.check_look();
+                }
                 if local_time() != d.clock || new_crash || new_announced || new_refusal || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
