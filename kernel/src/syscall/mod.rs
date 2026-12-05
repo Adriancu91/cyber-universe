@@ -125,7 +125,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
         | SYS_TERM_READ | SYS_TERM_WRITE => P_UI,
         SYS_MODULE => P_MODULE,
-        SYS_AUDIO => P_UI,
+        SYS_AUDIO => P_AUDIO,
         _ => return None, // unknown: refused below as E_INVALID
     })
 }
@@ -1100,6 +1100,7 @@ fn module(op: u64, ptr: u64, len: u64, buf: u64, buf_len: u64) -> i64 {
         3 => modmgr::stop(&arg),
         4 => modmgr::remove(&arg),
         5 => modmgr::upgrade(&arg).map(|_| ()),
+        6 => modmgr::approve(&arg).map(|_| ()),
         _ => return E_INVALID,
     };
     r.map_or_else(err, |()| 0)

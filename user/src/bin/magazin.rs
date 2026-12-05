@@ -5,6 +5,7 @@
 //!   magazin actualizari          the installed apps that have a newer version in the catalog
 //!   magazin actualizeaza <nume>|tot  puts the newer version in place, keeping the app's data (its `date/` folder)
 //!   magazin sterge <nume>        removes an installed app (through the module manager)
+//!   magazin aproba <nume>        approves the rights an installed app asks for (P6-TUF-27; after an update that wants more)
 //!   magazin fisier <cale.cum>    installs a package from a file (a stick) only if the signed catalog lists exactly it
 //!                                (its SHA-256); anything else is refused: unsigned never
 //! The catalog (`catalog.toml` + `catalog.sig`) is read from the address in /etc/magazin.conf and taken only when its
@@ -253,6 +254,11 @@ fn install_one(c: &Config, a: &App, upgrade: bool) -> Result<(), String> {
         return Err(format!("{}: managerul de module a refuzat: {}", a.name, cyber_user::error_text(r)));
     }
     println!("magazin: {} {} verificat si {}", a.name, a.version, if upgrade { "pus in locul celei vechi (datele raman)" } else { "instalat" });
+    // P6-TUF-27: a new app gets the rights it showed before "Sigur?" / the command; an update that asks for more keeps
+    // the old ones until `aproba` (the kernel says which are new).
+    if !upgrade {
+        approve(&a.name)?;
+    }
     Ok(())
 }
 
@@ -306,6 +312,16 @@ fn from_file(c: &Config, path: &str) -> Result<(), String> {
         return Err(format!("{}: managerul de module a refuzat: {}", a.name, cyber_user::error_text(r)));
     }
     println!("magazin: {} {} instalat din fisier (verificat cu catalogul semnat)", a.name, a.version);
+    approve(&a.name)?;
+    Ok(())
+}
+
+fn approve(name: &str) -> Result<(), String> {
+    let r = cyber_user::modules::approve(name);
+    if r < 0 {
+        return Err(format!("{}: drepturile nu au putut fi aprobate: {}", name, cyber_user::error_text(r)));
+    }
+    println!("magazin: {}: drepturile cerute sunt aprobate", name);
     Ok(())
 }
 
@@ -338,7 +354,7 @@ fn update(c: &Config, name: &str) -> Result<(), String> {
 
 fn run(args: &[&str]) -> Result<(), String> {
     let c = config();
-    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge") | Some(&"actualizeaza") | Some(&"fisier"));
+    let changes = matches!(args.first(), Some(&"instaleaza") | Some(&"sterge") | Some(&"actualizeaza") | Some(&"fisier") | Some(&"aproba"));
     if changes && exists(AUTO_TESTS) {
         return Err("lista automata de teste e pe stick: nu schimb aplicatiile acum".to_string());
     }
@@ -360,6 +376,7 @@ fn run(args: &[&str]) -> Result<(), String> {
         ["instaleaza", name] => install(&c, name)?,
         ["actualizeaza", name] => update(&c, name)?,
         ["fisier", path] => from_file(&c, path)?,
+        ["aproba", name] => approve(name)?,
         ["actualizari"] => {
             let cat = load(&c)?;
             let have = installed();
@@ -381,7 +398,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             }
             println!("magazin: {} sters", name);
         }
-        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot | sterge <nume> | fisier <cale.cum>".to_string()),
+        _ => return Err("folosire: magazin (fereastra) | lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot | sterge <nume> | aproba <nume> | fisier <cale.cum>".to_string()),
     }
     Ok(())
 }
@@ -522,7 +539,10 @@ impl Store {
         self.draw(c, win);
         let r = match action {
             Action::Install => install(&self.conf, &a.name).map(|_| format!("{} {} instalat (verificat cu catalogul semnat)", a.name, a.version)),
-            Action::Update => update(&self.conf, &a.name).map(|_| format!("{} actualizat la {} (datele au ramas)", a.name, a.version)),
+            // The page showed the rights the new version asks for before "Sigur?": they are approved with it.
+            Action::Update => update(&self.conf, &a.name)
+                .and_then(|_| approve(&a.name))
+                .map(|_| format!("{} actualizat la {} (datele au ramas)", a.name, a.version)),
             Action::Remove => {
                 let r = cyber_user::modules::remove(&a.name);
                 if r < 0 { Err(format!("{}: {}", a.name, cyber_user::error_text(r))) } else { Ok(format!("{} sters", a.name)) }

@@ -82,6 +82,7 @@ pub mod rights {
     pub const PROC: u64 = 1 << 4;
     pub const UI: u64 = 1 << 5;
     pub const MODULE: u64 = 1 << 6;
+    pub const AUDIO: u64 = 1 << 7;
     pub const READ: u8 = 1;
     pub const WRITE: u8 = 2;
     pub const CREATE: u8 = 4;
@@ -230,6 +231,10 @@ pub mod modules {
     /// P6-TUF-26: replaces an installed module with the newer package at `path`, keeping its `date/` folder.
     pub fn upgrade(path: &str) -> i64 {
         op(5, path)
+    }
+    /// P6-TUF-27: approves the rights the installed module asks for (after Adrian's yes).
+    pub fn approve(name: &str) -> i64 {
+        op(6, name)
     }
 }
 

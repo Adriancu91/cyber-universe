@@ -107,6 +107,12 @@ mkdir -p "$DISK_ROOT/pachete"
 for m in "$ROOT"/modules/*/; do
     "$ROOT/tools/mkmodule.sh" "$m" "$USER_BIN" "$DISK_ROOT/pachete/$(basename "$m").cum"
 done
+# P6-TUF-27: the test module of the `drepturi-aplicatii` scenario (and its version 2 that asks for more), only on that disk.
+if [[ ",$EXTRA_FEATURES," == *",test-drepturi,"* ]]; then
+    for m in "$ROOT"/tests/modules/*/; do
+        "$ROOT/tools/mkmodule.sh" "$m" "$USER_BIN" "$DISK_ROOT/pachete/$(basename "$m").cum"
+    done
+fi
 python3 - "$DISK_ROOT/docs" <<'PY'
 import os, sys
 os.makedirs(sys.argv[1], exist_ok=True)  # boot/disk/docs/ is empty in git, so it may not exist

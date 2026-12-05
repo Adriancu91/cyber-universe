@@ -1,0 +1,7 @@
+# The same test module, version 2: it asks for one right more (procese), which needs a new approval.
+name = "drepturi"
+version = "2.0"
+description = "Modul de proba pentru drepturile aplicatiilor"
+start = "bin/drepturi"
+drepturi = ["retea", "fisiere:/disk/documente:citire", "procese"]
+program_source = "mod_drepturi"

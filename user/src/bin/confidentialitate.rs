@@ -68,15 +68,16 @@ struct Row {
 }
 
 /// Promise groups (kernel `proc::rights::P_*`) in words.
-const GROUPS: [(u64, &str); 6] = [
+const GROUPS: [(u64, &str); 7] = [
     (1 << 1, "citeste fisiere"),
     (1 << 2, "scrie fisiere"),
     (1 << 3, "internet"),
     (1 << 4, "porneste programe"),
     (1 << 5, "ferestre si sunet"),
     (1 << 6, "module"),
+    (1 << 7, "sunet"),
 ];
-const ALL: u64 = (1 << 7) - 1;
+const ALL: u64 = (1 << 8) - 1;
 
 fn human(bytes: u64) -> String {
     if bytes < 1024 {

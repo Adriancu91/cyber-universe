@@ -706,7 +706,9 @@ fn module(args: &[&str]) {
         ["start", name] => report(modmgr::start(name).map(|_| ())),
         ["stop", name] => report(modmgr::stop(name)),
         ["remove", name] => report(modmgr::remove(name)),
-        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove <nume>\n"),
+        ["aproba", name] => report(modmgr::approve(name).map(|r| out!("aprobat: {}\n", if r.is_empty() { String::from("doar dosarul lui") } else { r.join(", ") }))),
+        ["drepturi", name] => out!("{}: aprobate: {}\n", name, modmgr::approved(name).join(", ")),
+        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove|aproba|drepturi <nume>\n"),
     }
 }
 

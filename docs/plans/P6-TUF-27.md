@@ -68,5 +68,36 @@ Sistemul pune limitele **din afară**, pentru fiecare aplicație instalată:
 - Modulele care există primesc **o singură dată, automat, exact drepturile pe care le folosesc azi**; după aceea,
   orice drept nou cere aprobare.
 
+## Stare
+- **Pasul 1, gata (5 dec), în nucleu:**
+  - **Grupa nouă `P_AUDIO`.** `SYS_AUDIO` a ieșit din `P_UI`. `P_ALL` are acum 8 biți.
+  - **`proc::rights::module_rights`** transformă lista `drepturi` în drepturi:
+    - promisiuni: `ferestre`, `sunet`, `retea`, `procese`, `module`;
+    - căi vizibile: `fisiere:<cale>:citire|citire+scriere`. Niciodată `/` și niciodată un secret;
+    - `secret:<cale>`;
+    - mereu: dosarul lui (citire) și `date/` (citire+scriere);
+    - `toate` = ca înainte.
+    Lista căilor e închisă, deci modulul nu poate cere mai mult.
+  - **`proc::spawn_path_with`:** programul pornește deja cu drepturile date, ținute în limitele celui care îl pornește (`rights::within`). `spawn_path` aplică singur drepturile modulului pentru orice program din `/disk/modules/<nume>/`, oricine l-ar porni (lansator, Fișiere, `mod start`).
+  - **`modmgr`:**
+    - `drepturi` se citește din module.toml;
+    - lista aprobată stă în `/disk/modules/<nume>.drepturi`, lângă dosarul modulului, deci modulul nu o vede;
+    - instalarea nu aprobă nimic. `approve` aprobă, prin `SYS_MODULE` 6 și `mod aproba <nume>`;
+    - modulele de dinainte primesc o singură dată drepturile de până acum (`.drepturi-v1`): toate, sau ce scrie în module.toml;
+    - o actualizare care cere mai mult pornește cu drepturile vechi și scrie în jurnal „cere drepturi noi”;
+    - ștergerea scoate și lista aprobată.
+  - **Magazinul** aprobă drepturile arătate înainte de „Sigur?” la instalare și la actualizarea din fereastră. Are și comanda `magazin aproba <nume>`.
+  - **Confidențialitate** arată grupa „sunet”.
+  - **Test QEMU `drepturi-aplicatii`**, cu modulul de probă `tests/modules/drepturi` (v1 și v2):
+    - modulul vechi primește „toate” o singură dată;
+    - neaprobat: doar datele lui;
+    - aprobat: rețea și citire în documente; scrierea în documente e refuzată; config, secretul și lista aprobată rămân ascunse;
+    - v2 cere `procese`: refuzat până la aprobare, apoi permis;
+    - după ștergere, lista aprobată dispare.
+- **Pașii următori:**
+  - fereastra „Permite / Anulează” la `mod install` din Files (azi aprobarea vine din magazin sau din shell);
+  - notificarea pe desktop la primul refuz;
+  - panoul „Aplicații și drepturi” din Setări, cu retragerea.
+
 ## Surse
 Idei din documentația publică OpenBSD pledge(2) / unveil(2), Android (permisiuni declarate în manifest, aprobate de utilizator, retrase din setări) și Flatpak (permisiuni în manifest, „portaluri”). Codul e al nostru.

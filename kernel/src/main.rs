@@ -325,6 +325,8 @@ fn run_tests() -> ! {
     test_update();
     #[cfg(feature = "test-magazin")]
     test_magazin();
+    #[cfg(feature = "test-drepturi")]
+    test_app_rights();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -3428,6 +3430,51 @@ fn test_claude_tools() {
 /// private repository answers 404), with a release whose kernel does not match its sum (nothing may change; before it
 /// an interrupted earlier update is imitated, which must be repaired), then the real update and once more (already up
 /// to date). tools/after-update.sh then compares the disk with the release files.
+/// P6-TUF-27 (coada #25), scenario `drepturi-aplicatii`: the rights of installed modules, set by the kernel from outside.
+/// A module installed before P6-TUF-27 gets, once, its rights of before ("toate"). The test module `drepturi` asks for
+/// `retea` and `fisiere:/disk/documente:citire`: without approval it gets only its own folder; approved, exactly those;
+/// version 2 asks for `procese` too and starts with the old rights until that is approved. The file with the approved
+/// rights, the other folders and the secrets stay hidden from it.
+#[cfg(feature = "test-drepturi")]
+fn test_app_rights() {
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    for d in ["/disk/documente", "/disk/config", "/disk/modules", "/disk/modules/vechi"] {
+        let _ = fs::create(d, fs::Kind::Dir);
+    }
+    put("/disk/documente/a.txt", b"un document");
+    put("/disk/config/x.txt", b"o setare");
+    put("/disk/github.token", b"valoare de proba, nu e un token");
+    // A module from before P6-TUF-27 (no marker yet).
+    put("/disk/modules/vechi/module.toml", b"name = \"vechi\"\nversion = \"1.0\"\n");
+    put("/disk/modules/index", b"vechi\n");
+    let _ = modmgr::rights_of("vechi");
+    assert!(modmgr::approved("vechi") == alloc::vec![alloc::string::String::from("toate")], "test drepturi: modulul vechi nu a primit drepturile de dinainte");
+    let run = |what: &str| {
+        serial_println!("test: drepturi: {}", what);
+        let id = modmgr::start("drepturi").expect("test drepturi: pornire");
+        let code = proc::wait(id);
+        assert!(code == 0, "test drepturi: programul modulului a iesit cu {}", code);
+    };
+    modmgr::install("/disk/pachete/drepturi.cum").expect("test drepturi: instalare");
+    assert!(modmgr::approved("drepturi").is_empty(), "test drepturi: instalarea a aprobat singura");
+    run("neaprobat");
+    assert!(fs::read_all("/disk/modules/drepturi/date/note.txt").is_ok(), "test drepturi: modulul nu si-a scris datele");
+    modmgr::approve("drepturi").expect("test drepturi: aprobare");
+    run("aprobat");
+    assert!(fs::kind("/disk/documente/b.txt").is_err(), "test drepturi: modulul a scris in documente");
+    modmgr::upgrade("/disk/pachete/drepturi-2.cum").expect("test drepturi: actualizare");
+    run("versiunea 2, inainte de aprobare");
+    modmgr::approve("drepturi").expect("test drepturi: aprobare 2");
+    run("versiunea 2 aprobata");
+    modmgr::remove("drepturi").expect("test drepturi: stergere");
+    assert!(fs::kind("/disk/modules/drepturi.drepturi").is_err(), "test drepturi: drepturile au ramas dupa stergere");
+    serial_println!("test: drepturi OK");
+}
+
 /// The app store (P6-TUF-26, coada #24, step 1): /bin/magazin against the imitation of the catalog host
 /// (tools/magazin-test-server.py, 10.0.2.2:18447), with the TEST signing key of the update scenario in
 /// /etc/cheie-actualizari.pub. Unsigned or foreign-signed catalogs, a package whose sum or name does not match the signed

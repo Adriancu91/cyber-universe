@@ -24,7 +24,8 @@ pub const P_INET: u64 = 1 << 3; // resolve, tcp, udp, net_info, ping
 pub const P_PROC: u64 = 1 << 4; // spawn, wait, kill
 pub const P_UI: u64 = 1 << 5; // windows, events, terminals, screen size
 pub const P_MODULE: u64 = 1 << 6; // the module manager
-pub const P_ALL: u64 = (1 << 7) - 1;
+pub const P_AUDIO: u64 = 1 << 7; // P6-TUF-27: the sound card (was in P_UI)
+pub const P_ALL: u64 = (1 << 8) - 1;
 
 /// Rights on a visible path.
 pub const R_READ: u8 = 1;
@@ -109,6 +110,70 @@ pub fn is_secret(canon: &str) -> bool {
 /// A secret only the kernel reads (`secret(1, …)` refuses it).
 pub fn is_kernel_only(canon: &str) -> bool {
     is_secret(canon) && canon.rsplit_once('/').is_some_and(|(_, name)| KERNEL_ONLY_NAMES.contains(&name))
+}
+
+/// P6-TUF-27 (coada #25): what an installed module may do, from its `drepturi` list (module.toml, approved by Adrian):
+/// `ferestre`, `sunet`, `retea`, `procese`, `module`, `fisiere:<cale>:citire` or `:citire+scriere`, `secret:<cale>`,
+/// `fisiere-proprii` (always given: its own folder to read, its `date/` folder to read and write) and `toate` (the
+/// rights modules had before P6-TUF-27, given once to the modules already installed). An unknown word gives nothing.
+pub fn module_rights(name: &str, grants: &[String]) -> Rights {
+    if grants.iter().any(|g| g == "toate") {
+        return Rights::default();
+    }
+    let base = alloc::format!("/disk/modules/{}", name);
+    let mut r = Rights { promises: P_STDIO | P_RPATH, unveiled: Some(Vec::new()), unveil_closed: false, secrets: Vec::new(), secrets_closed: false };
+    let _ = r.unveil(&base, R_READ);
+    let _ = r.unveil(&alloc::format!("{}/date", base), R_READ | R_WRITE | R_CREATE);
+    let mut writes = true; // its own data folder
+    for g in grants {
+        match g.as_str() {
+            "ferestre" => r.promises |= P_UI,
+            "sunet" => r.promises |= P_AUDIO,
+            "retea" => r.promises |= P_INET,
+            "procese" => r.promises |= P_PROC,
+            "module" => r.promises |= P_MODULE,
+            g => {
+                if let Some(rest) = g.strip_prefix("fisiere:") {
+                    let (path, how) = rest.rsplit_once(':').unwrap_or((rest, "citire"));
+                    let bits = match how {
+                        "citire+scriere" => R_READ | R_WRITE | R_CREATE,
+                        _ => R_READ,
+                    };
+                    // Never a secret or the other modules' rights through a folder right.
+                    if canonical(path).is_some_and(|c| c != "/" && !is_secret(&c)) {
+                        let _ = r.unveil(path, bits);
+                        writes |= bits & R_WRITE != 0;
+                    }
+                } else if let Some(path) = g.strip_prefix("secret:") {
+                    let _ = r.ask_secret(path);
+                }
+            }
+        }
+    }
+    if writes {
+        r.promises |= P_WPATH;
+    }
+    // The files with the approved rights of every module stay hidden from every module.
+    r.unveil_closed = true;
+    r
+}
+
+/// A module's rights inside the limits of the program that starts it: the promises both have; each visible path only
+/// with the rights the starter itself has there.
+pub fn within(module: Rights, starter: &Rights) -> Rights {
+    let mut r = module;
+    r.promises &= starter.promises;
+    if let (Some(list), Some(_)) = (r.unveiled.as_mut(), starter.unveiled.as_ref()) {
+        for e in list.iter_mut() {
+            let keep = [R_READ, R_WRITE, R_CREATE].iter().filter(|&&b| starter.check_path(&e.0, b).is_ok()).fold(0, |a, b| a | b);
+            e.1 &= keep;
+        }
+    } else if r.unveiled.is_none() {
+        r.unveiled = starter.unveiled.clone();
+        r.unveil_closed = starter.unveil_closed;
+    }
+    r.secrets.retain(|s| starter.check_path(s, R_READ).is_ok() || !is_secret(s));
+    r
 }
 
 impl Rights {
