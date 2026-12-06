@@ -364,3 +364,69 @@ impl SimBoard {
         Ok(())
     }
 }
+
+/// P6-376 (C-183 G2, cyber-gpu `8a867ed`, note `C-183_G2_faza-pe-bucati`): what a patch-phase run gave back.
+pub struct PatchRun {
+    pub losses: Vec<f32>,
+    pub norms: Vec<f32>,
+    pub weights: Vec<Vec<f32>>,
+    /// Launches of one step.
+    pub launches: usize,
+    /// `Plan::bytes` of the patch plan.
+    pub arena: u64,
+}
+
+impl SimBoard {
+    /// P6-376: the three patch programs (`PROGRAMS_PATCH_EXTRA`: `emb_fwd_k`, `xent_k`, `emb_back_k`, slots 30–32,
+    /// clear of `mm_tc` / `mm_tc_gelu` at 24 / 25) with their CPU stand-ins.
+    pub fn with_patch_programs(mut self) -> Self {
+        for &prog in ts::PROGRAMS_PATCH_EXTRA.iter() {
+            let code = prog.code();
+            let _ = match prog {
+                Prog::EmbFwdK => self.cp.register_program(code, c::emb_fwd_k_on_cpu),
+                Prog::XentK => self.cp.register_program_with_needs(code, c::xent_k_on_cpu, c::XENT_NEEDS),
+                Prog::EmbBackK => self.cp.register_program(code, c::emb_back_k_on_cpu),
+                #[allow(unreachable_patterns)]
+                _ => continue,
+            };
+            self.cp.mem.write(prog_va(prog), code);
+        }
+        self
+    }
+
+    /// P6-376: `steps` patch-phase steps (`Plan::new_patches`, K tokens per patch, `adamw_513`'s list with `opt`'s
+    /// lr / betas / eps / decay, clipping 1.0) on the same `windows` (`batch` windows of `(n + 1)·k` tokens), as
+    /// Cyber-GPU's T424. The weights start at `params`, AdamW at zero.
+    pub fn patch_run(
+        &mut self,
+        a: &Arch,
+        (batch, n, k): (usize, usize, usize),
+        windows: &[u32],
+        params: &[Vec<f32>],
+        opt: &AdamW,
+        steps: usize,
+    ) -> Result<PatchRun, String> {
+        fn e(what: &'static str) -> impl Fn(gpu_core::error::GpuError) -> String {
+            move |err| format!("{}: {:?}", what, err)
+        }
+        let plan = Plan::new_patches(*a, batch, n, k, windows, HEAP).map_err(e("planul pe bucati"))?;
+        for (va, bytes) in plan.uploads_patches(params, windows).map_err(e("urcarile pe bucati"))? {
+            self.cp.mem.write(va, &bytes);
+        }
+        let (mut losses, mut norms, mut launches) = (Vec::new(), Vec::new(), 0);
+        for s in 1..=steps {
+            let list = plan.step(Recipe::AdamW513, opt, s as u32).map_err(e("lista pasului pe bucati"))?;
+            launches = list.len();
+            self.submit(&list)?;
+            let rows = self.cp.mem.read_f32s(plan.loss_rows, batch * n).map_err(e("citirea pierderilor"))?;
+            losses.push(ts::Outcome::mean_loss(&rows));
+            let norm = self.cp.mem.read_f32s(plan.res, 1).map_err(e("citirea normei"))?[0];
+            if !norm.is_finite() {
+                return Err(format!("pe bucati: norma pasului {} nu e un numar ({})", s, norm));
+            }
+            norms.push(norm);
+        }
+        let weights = plan.unflat(&self.cp.mem.read_f32s(plan.w, plan.n_params).map_err(e("citirea greutatilor"))?).map_err(e("greutatile"))?;
+        Ok(PatchRun { losses, norms, weights, launches, arena: plan.bytes() })
+    }
+}

@@ -11,6 +11,7 @@ pub mod antrenare_mini;
 #[cfg(feature = "test-gpu-sim")]
 pub mod antrenare_sim;
 pub mod antrenare_adunare;
+pub mod antrenare_bucati;
 pub mod agentplaca;
 pub mod auto;
 pub mod copii; // P6-TUF-41: backups on the stick
@@ -196,6 +197,8 @@ fn dispatch(line: &str) -> bool {
             ["mini", rest @ ..] => antrenare_mini::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-363 (C-170 U3 b): gradient accumulation in the board's list, SIMULARE only.
             ["adunare-sim", rest @ ..] => antrenare_adunare::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // P6-376 (C-183 G2): Kronos's patch phase (K tokens per patch) in the board's list, SIMULARE only.
+            ["bucati-sim", rest @ ..] => antrenare_bucati::command(rest).iter().for_each(|r| out!("{}\n", r)),
             _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
         },
         "discuri" => {
