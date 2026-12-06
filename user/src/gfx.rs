@@ -128,6 +128,14 @@ impl Window {
     }
 
     /// Opens the desktop: a window over the whole screen, always below the others, without a frame.
+    /// P6-TUF-57: a window over the whole screen, without frame or title bar, on top (a slideshow). Esc is the
+    /// program's to handle: there is no close button.
+    pub fn open_full(title: &str) -> Result<Window, i64> {
+        let (width, height) = crate::screen_size().ok_or(-1i64)?;
+        let id = syscall3(SYS_WINDOW_CREATE, 1 << 62, title.as_ptr() as u64, title.len() as u64);
+        if id < 0 { Err(id) } else { Ok(Window { id: id as u64, width, height }) }
+    }
+
     pub fn open_desktop() -> Result<Window, i64> {
         let (width, height) = crate::screen_size().ok_or(-1i64)?;
         let id = syscall3(SYS_WINDOW_CREATE, 1 << 63, 0, 0);

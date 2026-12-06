@@ -78,27 +78,29 @@ pub struct Window {
     pub owner: u64,
     /// The desktop: covers the screen, no frame, always below the other windows.
     pub background: bool,
+    /// P6-TUF-57: covers the whole screen without frame or title bar, stacked like any window (a slideshow).
+    pub full: bool,
 }
 
 impl Window {
     /// Frame, title bar and contents together, on the screen.
     pub fn outer(&self) -> Rect {
-        if self.background {
+        if self.background || self.full {
             return Rect::new(self.x, self.y, self.client.width, self.client.height);
         }
         Rect::new(self.x, self.y, self.client.width + 2 * BORDER, self.client.height + TITLE_H + BORDER)
     }
 
     pub fn client_origin(&self) -> (usize, usize) {
-        if self.background { (self.x, self.y) } else { (self.x + BORDER, self.y + TITLE_H) }
+        if self.background || self.full { (self.x, self.y) } else { (self.x + BORDER, self.y + TITLE_H) }
     }
 
     fn title_bar(&self) -> Rect {
-        Rect::new(self.x, self.y, if self.background { 0 } else { self.outer().w }, TITLE_H)
+        Rect::new(self.x, self.y, if self.background || self.full { 0 } else { self.outer().w }, TITLE_H)
     }
 
     fn close_button(&self) -> Rect {
-        if self.background {
+        if self.background || self.full {
             return Rect::new(0, 0, 0, 0);
         }
         let o = self.outer();
@@ -119,6 +121,34 @@ pub struct Server {
     damage: Option<Rect>,
     /// P6-TUF-50: F1 was pressed with this program's window in front (taken by `take_help`).
     help_for: Option<u64>,
+    /// P6-TUF-56: the lock screen, while the screen is locked.
+    lock: Option<Lock>,
+}
+
+/// P6-TUF-56 (coada #54): the lock screen. While it is up no window is drawn or gets input; the vault's password
+/// (typed here, checked by the kernel) opens it. Inspired by the lock screens of desktop systems; no code from them.
+pub struct Lock {
+    /// The password typed so far (wiped when it is checked or the lock ends).
+    typed: Vec<u8>,
+    message: String,
+    /// The typed password waits for `ui::input_thread` to check it (Argon2id takes about a second).
+    pub pending: Option<Vec<u8>>,
+    fails: u32,
+    /// No typing before this tick (after 3 wrong passwords).
+    wait_until: u64,
+    /// Hours added to the computer's clock for the time shown (the setting `fus_orar`).
+    zone: i32,
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        self.typed.fill(0);
+    }
+}
+
+fn wipe(v: &mut Vec<u8>) {
+    v.fill(0);
+    v.clear();
 }
 
 impl Server {
@@ -134,6 +164,7 @@ impl Server {
             buttons: 0,
             drag: None,
             help_for: None,
+            lock: None,
             damage: Some(Rect::new(0, 0, w, h)),
         })
     }
@@ -179,9 +210,21 @@ impl Server {
         if let Some(top) = self.windows.last() {
             self.add_damage(top.title_bar()); // loses the focus color
         }
-        let win = Window { id, x, y, title: String::from(title), client: Canvas::new(w, h, CLIENT_BG), events: VecDeque::new(), owner, background: false };
+        let win = Window { id, x, y, title: String::from(title), client: Canvas::new(w, h, CLIENT_BG), events: VecDeque::new(), owner, background: false, full: false };
         self.add_damage(win.outer());
         self.windows.push(win);
+        id
+    }
+
+    /// P6-TUF-57: a window over the whole screen, without frame, on top of the others (it gets the focus).
+    pub fn create_full(&mut self, owner: u64, title: &str) -> WindowId {
+        let (w, h) = (self.screen.width, self.screen.height);
+        let id = self.create_for(owner, title, 0, 0, w, h);
+        if let Some(win) = self.window_mut(id) {
+            win.full = true;
+            win.client = Canvas::new(w, h, 0);
+        }
+        self.add_damage(Rect::new(0, 0, w, h));
         id
     }
 
@@ -194,7 +237,7 @@ impl Server {
         let id = self.next_id;
         self.next_id += 1;
         let (w, h) = (self.screen.width, self.screen.height);
-        let win = Window { id, x: 0, y: 0, title: String::new(), client: Canvas::new(w, h, DESKTOP), events: VecDeque::new(), owner, background: true };
+        let win = Window { id, x: 0, y: 0, title: String::new(), client: Canvas::new(w, h, DESKTOP), events: VecDeque::new(), owner, background: true, full: false };
         self.add_damage(win.outer());
         self.windows.insert(0, win);
         Some(id)
@@ -239,8 +282,107 @@ impl Server {
         Rect::new(self.cursor.0, self.cursor.1, CURSOR_W, CURSOR_H)
     }
 
+    /// P6-TUF-56: puts the lock screen up (the windows stay, hidden, their programs keep running).
+    pub fn lock(&mut self, zone: i32) {
+        if self.lock.is_none() {
+            self.lock = Some(Lock { typed: Vec::new(), message: String::new(), pending: None, fails: 0, wait_until: 0, zone });
+            self.drag = None;
+            self.repaint();
+        }
+    }
+
+    pub fn locked(&self) -> bool {
+        self.lock.is_some()
+    }
+
+    /// The password typed on the lock screen, once, for checking.
+    pub fn take_password(&mut self) -> Option<Vec<u8>> {
+        self.lock.as_mut().and_then(|l| l.pending.take())
+    }
+
+    /// The check's answer: the right password takes the lock screen away.
+    pub fn password_checked(&mut self, ok: bool, why: &str) {
+        let Some(l) = self.lock.as_mut() else { return };
+        if ok {
+            self.lock = None;
+        } else {
+            l.fails += 1;
+            l.message = String::from(why);
+            if l.fails >= 3 {
+                let secs = 30u64 << (l.fails - 3).min(4);
+                l.wait_until = crate::arch::x86_64::apic::ticks() + secs * crate::arch::x86_64::apic::HZ;
+                l.message = alloc::format!("{}; prea multe incercari, asteapta {} s", why, secs);
+            }
+        }
+        self.repaint();
+    }
+
+    fn lock_key(&mut self, k: Key) {
+        let Some(l) = self.lock.as_mut() else { return };
+        if l.pending.is_some() {
+            return; // being checked
+        }
+        let now = crate::arch::x86_64::apic::ticks();
+        if now < l.wait_until {
+            return;
+        }
+        match k {
+            Key::Char(c) if l.typed.len() < 128 => {
+                let mut b = [0u8; 4];
+                l.typed.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
+                l.message.clear();
+            }
+            Key::Backspace => {
+                // A whole UTF-8 character.
+                while let Some(b) = l.typed.pop() {
+                    if b & 0xC0 != 0x80 {
+                        break;
+                    }
+                }
+            }
+            Key::Escape => wipe(&mut l.typed),
+            Key::Enter if !l.typed.is_empty() => {
+                l.pending = Some(core::mem::take(&mut l.typed));
+                l.message = String::from("verific parola...");
+            }
+            _ => {}
+        }
+        self.repaint();
+    }
+
+    /// Draws the lock screen over the whole of `area`.
+    fn draw_lock(&self, s: &mut Canvas, area: Rect) {
+        let Some(l) = self.lock.as_ref() else { return };
+        let (w, h) = (s.width, s.height);
+        s.fill(area, 0x0010_1820);
+        // Characters are 6 px wide at scale 1.
+        let mid = |text_w: usize| w.saturating_sub(text_w) / 2;
+        let title = "Cyber Universe OS";
+        s.text(mid(title.len() * 18), h / 2 - 120, title, 0x0040_D0FF, 3);
+        if let Some(t) = crate::drivers::rtc::now() {
+            let clock = alloc::format!("{:02}:{:02}", (t.hour as i32 + l.zone).rem_euclid(24), t.minute);
+            s.text(mid(clock.len() * 18), h / 2 - 76, &clock, 0x00FF_FFFF, 3);
+        }
+        let line = "Ecran blocat. Scrie parola seifului si apasa Enter.";
+        s.text(mid(line.len() * 6), h / 2 - 30, line, 0x00C0_CCD8, 1);
+        let bw = 320;
+        let bx = mid(bw);
+        s.fill(Rect::new(bx, h / 2 - 10, bw, 28), 0x0060_7080);
+        s.fill(Rect::new(bx + 1, h / 2 - 9, bw - 2, 26), 0x0024_303C);
+        let chars = core::str::from_utf8(&l.typed).map_or(l.typed.len(), |t| t.chars().count());
+        let dots: String = core::iter::repeat_n('*', chars.min(24)).chain(core::iter::once('_')).collect();
+        s.text(bx + 10, h / 2 - 5, &dots, 0x00FF_FFFF, 2);
+        let color = if l.message.starts_with("verific") { 0x00C0_CCD8 } else { 0x00FF_7070 };
+        s.text(mid(l.message.len() * 6), h / 2 + 30, &l.message, color, 1);
+        let hint = "Esc sterge ce ai scris. Programele deschise merg mai departe.";
+        s.text(mid(hint.len() * 6), h - 40, hint, 0x0080_90A0, 1);
+    }
+
     /// Moves the cursor and reacts to the left button: raise and focus, close, start or end a drag.
     pub fn handle_mouse(&mut self, e: MouseEvent) {
+        if self.lock.is_some() {
+            return; // nothing to click on the lock screen (and nothing behind it reachable)
+        }
         let old = self.cursor_rect();
         let (x, y) = (self.cursor.0 as isize + e.dx as isize, self.cursor.1 as isize + e.dy as isize);
         self.cursor = (x.clamp(0, self.screen.width as isize - 1) as usize, y.clamp(0, self.screen.height as isize - 1) as usize);
@@ -298,6 +440,10 @@ impl Server {
 
     /// Key presses go to the focused window. P6-TUF-50: F1 is kept: the program in front is noted for `take_help`.
     pub fn handle_key(&mut self, k: Key) {
+        if self.lock.is_some() {
+            self.lock_key(k);
+            return;
+        }
         if k == Key::F1 {
             self.help_for = self.windows.last().map(|w| w.owner);
             return;
@@ -348,6 +494,15 @@ impl Server {
 
     /// Redraws `area` of the back buffer: desktop, windows from bottom to top, cursor.
     fn compose(&mut self, area: Rect) {
+        if self.lock.is_some() {
+            // The back buffer is taken out while drawing (draw_lock borrows the server); its size goes with it.
+            let mut s = core::mem::replace(&mut self.screen, Canvas::new(0, 0, 0));
+            s.set_clip(Some(area));
+            self.draw_lock(&mut s, area);
+            s.set_clip(None);
+            self.screen = s;
+            return;
+        }
         let s = &mut self.screen;
         s.set_clip(Some(area));
         draw_windows(s, self.windows.iter(), area);
@@ -374,7 +529,7 @@ fn draw_windows<'a>(s: &mut Canvas, windows: impl ExactSizeIterator<Item = &'a W
         if o.intersect(area).is_none() {
             continue;
         }
-        if w.background {
+        if w.background || w.full {
             s.copy(o.x, o.y, o.w, o.h, w.client.pixels());
             continue;
         }
@@ -399,6 +554,15 @@ impl Server {
     /// Returns (width, height, pixels), or None when `window` is asked and there is none.
     pub fn capture(&self, skip: impl Fn(&Window) -> bool, window: bool) -> Option<(usize, usize, Vec<u32>)> {
         let (w, h) = self.size();
+        // P6-TUF-56: while locked, a picture shows only the lock screen (nothing of the windows behind it).
+        if self.lock.is_some() {
+            if window {
+                return None;
+            }
+            let mut s = Canvas::new(w, h, 0);
+            self.draw_lock(&mut s, Rect::new(0, 0, w, h));
+            return Some((w, h, s.pixels().to_vec()));
+        }
         let mut s = Canvas::new(w, h, look().0);
         let kept: Vec<&Window> = self.windows.iter().filter(|x| !skip(x)).collect();
         draw_windows(&mut s, kept.iter().copied(), Rect::new(0, 0, w, h));

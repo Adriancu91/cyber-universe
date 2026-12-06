@@ -75,6 +75,11 @@ pub const SYS_DISKS: u64 = 50;
 pub const SYS_SEIF: u64 = 51;
 /// P6-TUF-48 (coada #46): ui_theme(light): the frames and the desktop in the light (1) or dark (0) theme.
 pub const SYS_UI_THEME: u64 = 52;
+/// P6-TUF-55: net_mode(op, buf, len): 0 = read the mode into 17 bytes, 1 = set it from them (system programs only).
+pub const SYS_NET_MODE: u64 = 53;
+/// P6-TUF-56: lock(op, arg): 0 = lock the screen now, 1 = is it locked, 2 = lock after `arg` idle minutes (0 = never),
+/// 3 = that setting. Unlocking is only by typing the vault's password on the lock screen itself.
+pub const SYS_LOCK: u64 = 54;
 
 mod net;
 mod ui;
@@ -129,10 +134,10 @@ fn group_of(nr: u64) -> Option<u64> {
         | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE => P_STDIO,
         SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_DISKS | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
         SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC => P_WPATH,
-        SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING => P_INET,
+        SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING | SYS_NET_MODE => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
         SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
-        | SYS_TERM_READ | SYS_TERM_WRITE | SYS_UI_THEME => P_UI,
+        | SYS_TERM_READ | SYS_TERM_WRITE | SYS_UI_THEME | SYS_LOCK => P_UI,
         SYS_MODULE => P_MODULE,
         SYS_AUDIO => P_AUDIO,
         _ => return None, // unknown: refused below as E_INVALID
@@ -216,6 +221,26 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_UDP_SEND => net::udp_send(a1, a2, _a3, a4, a5),
         SYS_UDP_RECV => net::udp_recv(a1, a2, _a3, a4, a5),
         SYS_NET_INFO => net::net_info(a1, a2),
+        SYS_NET_MODE => net::net_mode(a1, a2, _a3),
+        SYS_LOCK => match a1 {
+            0 => match crate::ui::lock_screen() {
+                Ok(()) => 0,
+                Err(crate::ui::LockError::NoVault) => E_NOT_FOUND,
+                Err(crate::ui::LockError::NoScreen) => E_INVALID,
+            },
+            1 => crate::ui::locked() as i64,
+            // P6-370 (safety): an installed app may lock the screen, not turn the automatic lock off.
+            2 if crate::proc::with_rights(|r| r.is_installed_app()) == Some(true) => {
+                crate::warn!("drepturi: {}: schimbarea blocarii automate refuzata (doar programele sistemului)", crate::proc::current_name());
+                E_DENIED
+            }
+            2 => {
+                crate::ui::set_idle_lock_minutes(a2);
+                0
+            }
+            3 => crate::ui::idle_lock_minutes() as i64,
+            _ => E_INVALID,
+        },
         SYS_PING => net::ping(a1, a2, _a3),
         SYS_RANDOM => random(a1, a2),
         SYS_MEM_MAP => mem_map(a1),
@@ -1144,6 +1169,15 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
         },
         // P6-TUF-11: the crashes since boot (`cadere::summary`).
         6 => crate::cadere::summary().into_bytes(),
+        // P6-TUF-54: the device manager lines (`hw::dispozitive`).
+        8 => {
+            let mut text = alloc::string::String::new();
+            for l in crate::hw::dispozitive::lines() {
+                text.push_str(&l);
+                text.push('\n');
+            }
+            text.into_bytes()
+        }
         // P6-TUF-30: the Privacy page (display only). `prog<TAB>id<TAB>name<TAB>Rights::describe` per running program,
         // then `secret<TAB>path` for every secret file present (only its name, never its content) and
         // `nucleu<TAB>path` for the files only the kernel reads.

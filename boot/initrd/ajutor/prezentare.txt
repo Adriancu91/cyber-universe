@@ -1,0 +1,9 @@
+# Prezentarea de imagini
+cuvinte: prezentare slideshow poze fotografii ecran intreg diapozitive album
+program: prezentare
+
+Arata pozele unui dosar pe rand, pe tot ecranul (PNG, JPEG, BMP), fiecare 5 secunde.
+Spatiu = pauza / mai departe, sageti (sau n / p) = alta poza, Home / End = prima / ultima,
++ / - = mai mult / mai putin pe poza (2 ... 30 s), clic = urmatoarea, Esc = iesire.
+Din Imagini: tasta f porneste prezentarea de la poza deschisa.
+Din terminal: prezentare [dosar sau poza] [--secunde N]; fara nimic: /usb/poze, apoi /usb, /disk/poze, /disk.

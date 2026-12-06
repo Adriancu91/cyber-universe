@@ -59,6 +59,15 @@ fn started(guard: &mut Option<Server>) -> Result<&mut Server, UiError> {
     Ok(guard.as_mut().unwrap())
 }
 
+/// P6-TUF-57: opens a window over the whole screen (no frame) for the program on thread `owner`.
+pub fn create_full(owner: u64, title: &str) -> Result<WindowId, UiError> {
+    let mut guard = SERVER.lock();
+    let s = started(&mut guard)?;
+    let id = s.create_full(owner, title);
+    s.present();
+    Ok(id)
+}
+
 /// Opens the desktop window (the whole screen, below all others) for the program on thread `owner`.
 pub fn create_desktop(owner: u64) -> Result<WindowId, UiError> {
     let mut guard = SERVER.lock();
@@ -196,16 +205,101 @@ fn open_help(owner: u64) {
     }
 }
 
+/// P6-TUF-56: lock the screen after this many ms without a key or mouse move (0 = never). From the setting
+/// `blocare_dupa` (minutes), through `SYS_LOCK`.
+static IDLE_LOCK_MS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// Tick of the last key press or mouse move.
+static LAST_INPUT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Why the screen cannot be locked.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LockError {
+    /// No vault: its password is the one that unlocks, so there must be one.
+    NoVault,
+    NoScreen,
+}
+
+/// P6-TUF-56: locks the screen now. The vault closes too (its key and values wiped); the password that unlocks the
+/// screen opens it again.
+pub fn lock_screen() -> Result<(), LockError> {
+    if crate::seif::status() == 0 {
+        return Err(LockError::NoVault);
+    }
+    let zone = time_zone();
+    let mut guard = SERVER.lock();
+    let s = guard.as_mut().ok_or(LockError::NoScreen)?;
+    if !s.locked() {
+        crate::seif::close();
+        s.lock(zone);
+        crate::info!("ui: ecran blocat");
+    }
+    Ok(())
+}
+
+/// The setting `fus_orar` ("+2", "-1"; 0 when missing), for the lock screen's clock.
+fn time_zone() -> i32 {
+    let text = ["/usb/config/settings.toml", "/disk/config/settings.toml"].into_iter().find_map(|p| crate::fs::read_all(p).ok()).unwrap_or_default();
+    let text = alloc::string::String::from_utf8_lossy(&text);
+    let v = text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "fus_orar").map(|(_, v)| v.trim().trim_matches('"')).unwrap_or("0");
+    let (sign, digits) = match v.strip_prefix('-') {
+        Some(d) => (-1, d),
+        None => (1, v.trim_start_matches('+')),
+    };
+    digits.parse::<i32>().map(|h| (sign * h).clamp(-12, 14)).unwrap_or(0)
+}
+
+pub fn locked() -> bool {
+    SERVER.lock().as_ref().is_some_and(|s| s.locked())
+}
+
+pub fn set_idle_lock_minutes(m: u64) {
+    IDLE_LOCK_MS.store(m.min(24 * 60) * 60_000, Ordering::Relaxed);
+}
+
+/// The self-test's shorter idle limit (minutes would make it slow).
+#[cfg(feature = "test-blocare")]
+pub fn set_idle_lock_ms(ms: u64) {
+    IDLE_LOCK_MS.store(ms, Ordering::Relaxed);
+}
+
+pub fn idle_lock_minutes() -> u64 {
+    IDLE_LOCK_MS.load(Ordering::Relaxed) / 60_000
+}
+
+/// The lock screen's password, checked here (outside the server's lock: Argon2id takes about a second).
+fn check_password(mut password: alloc::vec::Vec<u8>) {
+    let result = crate::seif::open(&password);
+    password.fill(0);
+    let (ok, why) = match result {
+        Ok(_) => (true, ""),
+        Err(crate::seif::Error::WrongPassword) => (false, "parola gresita"),
+        Err(e) => (false, e.message()),
+    };
+    crate::info!("ui: {}", if ok { "ecran deblocat" } else { "deblocare refuzata" });
+    if let Some(s) = SERVER.lock().as_mut() {
+        s.password_checked(ok, why);
+    }
+}
+
 /// Feeds mouse and keyboard input to the server every 10 ms while it runs; stops it when the last
 /// window has closed and gives the screen back to the text console.
 fn input_thread() {
+    use crate::arch::x86_64::apic;
     loop {
         START.wait_until(|| RUNNING.load(Ordering::Acquire));
+        LAST_INPUT.store(apic::ticks(), Ordering::Relaxed);
         loop {
             let mut guard = SERVER.lock();
             let Some(s) = guard.as_mut() else { break };
             let any = s.pump();
             let help = s.take_help();
+            let password = s.take_password();
+            let now = apic::ticks();
+            if any {
+                LAST_INPUT.store(now, Ordering::Relaxed);
+            }
+            let idle = IDLE_LOCK_MS.load(Ordering::Relaxed);
+            let idle_too_long = idle > 0 && !s.locked() && (now - LAST_INPUT.load(Ordering::Relaxed)) * 1000 / apic::HZ >= idle;
             if s.is_empty() {
                 *guard = None; // dropping the server turns text output back on
                 crate::gfx::console::clear(); // still under the lock: a new server cannot draw first
@@ -215,6 +309,16 @@ fn input_thread() {
             drop(guard);
             if let Some(owner) = help {
                 open_help(owner);
+            }
+            if let Some(p) = password {
+                check_password(p);
+            }
+            if idle_too_long {
+                match lock_screen() {
+                    Ok(()) => crate::info!("ui: blocat singur dupa {} s fara folosire", idle / 1000),
+                    // No vault: asked again only after another idle period (not every 10 ms).
+                    Err(_) => LAST_INPUT.store(apic::ticks(), Ordering::Relaxed),
+                }
             }
             if any {
                 EVENTS.wake_all();

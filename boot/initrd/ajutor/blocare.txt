@@ -1,0 +1,10 @@
+# Blocarea ecranului
+cuvinte: blocare blocheaza ecran lock parola pauza plec siguranta seif inactivitate automat
+program: blocare
+
+"Blocheaza ecranul" (din lansator sau meniul Start; in terminal: blocare) ascunde toate ferestrele.
+Programele deschise merg mai departe. Se deblocheaza cu parola seifului: scrii parola, Enter.
+Seiful se inchide la blocare si se deschide din nou cu aceeasi parola. Fara seif nu se poate bloca
+(fa unul din "Seif"). Dupa 3 parole gresite astepti 30 s (apoi tot mai mult).
+Blocare automata: Setari > Sistem > "Blocare automata" (oprit, 5, 10, 15, 30, 60 min fara folosire);
+in terminal: blocare dupa <minute> (0 = niciodata). Pozele de ecran nu vad nimic in spatele blocarii.

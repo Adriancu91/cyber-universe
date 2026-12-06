@@ -1,0 +1,11 @@
+# Dispozitivele si driverele
+cuvinte: hardware drivere driver pci usb placa controler gestionar periferice device manager
+program: dispozitive
+
+Arata tot ce e in calculator, pe trei file: PCI (placile si controlerele), USB (ce e conectat)
+si Drivere (ce driver merge pentru fiecare). Doar citire: nu schimba nimic.
+Stare: "pornit" = driverul nostru il foloseste; "nepornit" = avem driver, dar nu l-a pornit
+(de exemplu placa de sunet pe un calculator adevarat); "fara driver" = nu avem inca unul.
+Placa video: imaginea vine prin firmware (UEFI), fara driver propriu.
+Taste: Tab sau 1 2 3 = alta fila, Sus/Jos = alt rand, s = salveaza raportul in raport/dispozitive.txt
+(pe stick, sau pe disc), f = citeste din nou, q = iesire. Din terminal: lspci, lsusb, hw lista.

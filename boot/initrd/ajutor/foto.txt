@@ -1,0 +1,16 @@
+# Editorul de imagini
+cuvinte: foto editor imagini poze decupare rotire marime luminozitate gri png
+program: foto
+
+Deschide o poza PNG, JPEG sau BMP si o salveaza, modificata, ca PNG nou langa ea
+(nume-editat.png); originalul ramane neatins.
+r / l = roteste un sfert la dreapta / stanga, h = in oglinda, v = rasturnata, g = gri,
++ / - = mai multa / mai putina lumina.
+c = decupare: sagetile muta coltul, Tab sau un clic = celalalt colt, Enter = taie, Esc = renunta.
+z = marime: sus / jos = 10%, stanga / dreapta = 1%, Enter = aplica (5% ... 400%).
+u sau Ctrl+Z = anuleaza ultimul pas (ultimii 4), s sau Ctrl+S = salveaza, Esc = inchide
+(de doua ori daca nu ai salvat). Butoanele de jos fac acelasi lucru.
+Din Imagini: tasta e deschide poza curenta in editor.
+Din terminal, fara fereastra: foto <poza> -o <iesire.png> <pasi>, de exemplu
+foto /usb/poze/a.jpg -o /usb/poze/mic.png marime 50% dreapta lumina 20 decupeaza 0 0 100 80
+Pasi: dreapta, stanga, oglinda, rastoarna, gri, lumina N, decupeaza X Y L I, marime L I sau N%.

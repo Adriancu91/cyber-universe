@@ -107,6 +107,11 @@ test-f1 = ["qemu-test"] # P6-TUF-50: F1 opens the manual at the page of the prog
 test-tabele = ["qemu-test"] # P6-TUF-52: the CSV table viewer
 test-documente = ["qemu-test"] # P6-TUF-53: the simple document editor
 test-navigator = ["qemu-test"] # P6-TUF-51: the window browser on the test site
+test-dispozitive = ["qemu-test"] # P6-TUF-54: the device manager
+test-prezentare = ["qemu-test"] # P6-TUF-57: the slideshow
+test-foto = ["qemu-test"] # P6-TUF-59: the image editor
+test-blocare = ["qemu-test"] # P6-TUF-56: the lock screen
+test-retea-setari = ["qemu-test"] # P6-TUF-55: network settings (DHCP / fixed address / DNS) and the connection test
 test-teme = ["qemu-test"] # P6-TUF-48: the light theme and big text from Setari > Aspect
 # P6-TUF-42 (coada #40): stress for the new tools (odd names, a big file, a big settings file, a full disk).
 test-stres = ["qemu-test"]
