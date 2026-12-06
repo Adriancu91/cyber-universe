@@ -22,7 +22,7 @@ mcopy -i "$IMG@@$OFF" ::/proba.bin "$TMP/inapoi.bin" || fail "mtools nu poate ci
 cmp -s "$TMP/proba.bin" "$TMP/inapoi.bin" || fail "fișierul citit înapoi diferă"
 python3 - "$IMG" <<'PY' || fail "câmpurile FAT32"
 import struct, sys
-start, size = 202752, 209717248
+start, size = 202752, 195311616
 with open(sys.argv[1], "rb") as f:
     def sec(n):
         f.seek((start + n) * 512); return f.read(512)
@@ -42,10 +42,10 @@ with open(sys.argv[1], "rb") as f:
         assert e[0] == 0x0FFFFFF8 and e[1] == 0x0FFFFFFF and e[2] & 0x0FFFFFFF >= 0x0FFFFFF8, "FAT %d" % k
 PY
 # fsck.fat on a sparse copy of the partition (the reserved area, both FATs and the first data clusters; the rest is
-# empty), so it does not read 100 GiB.
+# empty), so it does not read ~93 GiB.
 python3 - "$IMG" "$TMP/part.img" <<'PY' || fail "copia partiției"
 import struct, sys
-start, size = 202752, 209717248
+start, size = 202752, 195311616
 with open(sys.argv[1], "rb") as src, open(sys.argv[2], "wb") as dst:
     src.seek(start * 512); b = src.read(512)
     fz = struct.unpack_from("<I", b, 36)[0]
