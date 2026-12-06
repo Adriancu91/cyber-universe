@@ -6,13 +6,22 @@
 //! P6-TUF-34: `desktop pornire` (the kernel's start) opens the first-start steps when there are no settings yet; the
 //! name given there is shown under the logo.
 //! P6-TUF-28: when a closed vault exists, the desktop starts its password window (`seif fereastra`) once.
+//! P6-TUF-74: the profile (`profil`): its picture (or initials on its colour) next to the greeting; no greeting when
+//! the profile says `salut = "nu"`.
 #![no_std]
 #![no_main]
+
+extern crate alloc;
+
+#[path = "../profil.rs"]
+#[allow(dead_code)] // the desktop only reads the profile
+mod profil;
 
 use cyber_user::gfx::{Canvas, Event, GLYPH_H, Window};
 use cyber_user::{println, spawn, time};
 
 cyber_user::entry!(main);
+cyber_user::heap!(256 * 1024);
 
 // P6-TUF-48: the other colours come from the theme (`cyber_user::tema`); the dark one is the original look.
 const NOTICE: u32 = 0x00_F5_B9_42;
@@ -32,6 +41,9 @@ const MENU_H_MAX: usize = MAX_ITEMS * 32 + 8;
 static mut BAR_PIXELS: [u32; MAX_W * BAR_H] = [0; MAX_W * BAR_H];
 static mut MENU_PIXELS: [u32; MENU_W_MAX * MENU_H_MAX] = [0; MENU_W_MAX * MENU_H_MAX];
 static mut LOGO_PIXELS: [u32; 320 * 40] = [0; 320 * 40];
+/// P6-TUF-74: the profile's picture by the greeting.
+const AVATAR: usize = 56;
+static mut AVATAR_PIXELS: [u32; AVATAR * AVATAR] = [0; AVATAR * AVATAR];
 
 /// The programs in /bin (without the desktop itself), sorted by the file system.
 struct Apps {
@@ -165,15 +177,21 @@ impl Desktop {
         let w = c.text(0, 0, "Cyber Universe", self.pal.highlight, 3);
         let (x, y) = ((self.win.width.saturating_sub(w)) / 2, self.win.height / 3);
         self.win.draw(&c, x, y);
-        // P6-TUF-34: the name given at the first start, under the logo.
-        let mut buf = [0u8; 2048];
-        let name = cyber_user::settings::value(cyber_user::settings::read(&mut buf), "nume").unwrap_or("").trim();
-        if !name.is_empty() && name.len() <= 32 {
+        // P6-TUF-34: the name given at the first start, under the logo. P6-TUF-74: with the profile's picture.
+        let p = profil::Profile::read();
+        let name = p.name.as_str();
+        if p.greet && !name.is_empty() && name.len() <= 32 {
             c.fill(0, 0, 320, 40, self.pal.background);
             let mut line = cyber_user::text::Line::new();
             line.push("Salut, ").push(name).push("!");
             let w = c.text(0, 0, line.as_str(), self.pal.text, 2);
-            self.win.draw(&c, (self.win.width.saturating_sub(w)) / 2, y + 48);
+            let x = (self.win.width.saturating_sub(w + AVATAR + 12)) / 2;
+            self.win.draw(&c, x + AVATAR + 12, y + 48 + (AVATAR - GLYPH_H * 2) / 2);
+            // SAFETY: one thread; the only reference to AVATAR_PIXELS.
+            let mut a = Canvas::new(AVATAR, AVATAR, unsafe { &mut *core::ptr::addr_of_mut!(AVATAR_PIXELS) });
+            let pic = if p.picture.is_empty() { None } else { profil::load_picture() };
+            profil::draw(&mut a, 0, 0, AVATAR, &p, pic.as_deref(), self.pal.background);
+            self.win.draw(&a, x, y + 48);
         }
     }
 

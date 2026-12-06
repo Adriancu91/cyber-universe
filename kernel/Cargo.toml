@@ -124,6 +124,7 @@ test-stres = ["qemu-test"]
 test-seif = ["qemu-test"]
 test-ajutor = ["qemu-test"]
 test-prima-pornire = ["qemu-test"]
+test-profil = ["qemu-test"]
 # P6-09: /bin/gh-trimite against an imitation of the GitHub contents API on the host.
 test-ghpush = ["qemu-test"]
 # P6-TUF-01 step 3: `panou` (the state sent to the live panel) against tools/panou/panou.py in its test mode.
@@ -178,6 +179,11 @@ test-pregatire = ["qemu-test"]
 test-confidentialitate = ["qemu-test"]
 test-putere = ["qemu-test"]
 test-cauta = ["qemu-test"]
+test-cautare-globala = ["qemu-test"]
+test-setari-mutare = ["qemu-test"]
+test-joc-2048 = ["qemu-test"]
+test-mine = ["qemu-test"]
+test-sah = ["qemu-test"]
 # P4-10: text editor (keys typed by QEMU), settings, opening a text file from the file manager.
 test-editor = ["qemu-test"]
 # P4-11: the Modules app driven with the real (emulated) mouse: install, start, stop, remove.

@@ -8,7 +8,14 @@
 //! P6-TUF-27 step 6: the panel "Aplicatii si drepturi": every installed app with what it asks for, what is allowed
 //! (Retrage takes one right back; Permite tot gives back what it asks for) and the newest refusals since boot.
 //! `settings drepturi` opens straight at it (the desktop's refusal notice does that).
-//! Inspiration (ideas only): the searchable, panel-based settings windows of desktop systems.
+//! P6-TUF-76 (coada #75): moving the settings to another computer, in one checked file (see `setari_mutare.rs`):
+//!   settings export [cale]       every setting and the profile picture into one file (default setari-cyber.txt on
+//!                                the stick, else on the disk)
+//!   settings verifica <cale>     checks a file and says what an import would change (changes nothing)
+//!   settings import <cale>       checks, then takes it (the old settings stay as settings.toml.inainte-import)
+//! The panel "Fisiere" has the same two as buttons (import: the first press checks, the second takes it).
+//! Inspiration (ideas only): the searchable, panel-based settings windows of desktop systems; the export / import of
+//! settings of desktop programs.
 #![no_std]
 #![no_main]
 
@@ -17,6 +24,11 @@ extern crate alloc;
 #[path = "../catalog.rs"]
 #[allow(dead_code)]
 mod catalog;
+#[path = "../profil.rs"]
+#[allow(dead_code)]
+mod profil;
+#[path = "../setari_mutare.rs"]
+mod setari_mutare;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -26,7 +38,7 @@ use cyber_user::settings;
 use cyber_user::{error_text, println};
 
 cyber_user::entry!(main);
-cyber_user::heap!(128 * 1024);
+cyber_user::heap!(512 * 1024);
 
 const W: usize = 720;
 const H: usize = 440;
@@ -58,16 +70,9 @@ const WHITE: u32 = 0x00_FF_FF_FF;
 /// P6-TUF-40: a button waiting for its second press ("Sigur? Da").
 const ASK: u32 = 0x00_B8_7A_00;
 
-const PANELS: [&str; 10] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe", "Actualizari", "Aplicatii si drepturi", "Pornire", "Aspect"];
-/// P6-TUF-48: the panel of the theme and the text size.
-const LOOK_PANEL: usize = 9;
 /// P6-TUF-56: the idle minutes the "Blocare automata" button goes through (0 = never), and how they are saved.
 const LOCK_STEPS: [u64; 6] = [0, 5, 10, 15, 30, 60];
 const LOCK_TEXT: [&str; 6] = ["0", "5", "10", "15", "30", "60"];
-/// P6-TUF-27: the panel drawn from the installed modules instead of `ENTRIES`.
-const RIGHTS_PANEL: usize = 7;
-/// P6-TUF-40: the panel of what starts with the OS (`settings::SERVICES`), one line each.
-const START_PANEL: usize = 8;
 /// Its lines: the first at ROW_Y, then every LINE_H; the button at the right end of a line.
 pub const LINE_H: usize = 20;
 pub const LINE_BTN: (usize, usize) = (W - 16 - 110, 110);
@@ -153,71 +158,10 @@ fn rights_items() -> Vec<Item> {
 
 const ROWS_LINES: usize = (H - 52 - ROW_Y) / LINE_H;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Zone,
-    Layout,
-    /// Starts a program (path, argument or "").
-    Open(&'static str, &'static str),
-    Clock,
-    Restart,
-    Crashes,
-    /// P6-TUF-31: the power profile (only the choice; no effect on the machine yet).
-    Power,
-    /// P6-TUF-25 step 3: the release announced by the daily check (its "Sari" skips it).
-    Announced,
-    /// P6-TUF-25 step 3: security fixes by themselves (`automat`) or only announced (`intreaba`).
-    UpdateSecurity,
-    /// P6-TUF-25 step 3: other releases announced (`intreaba`) or not even that (`oprit`).
-    UpdateOthers,
-    /// P6-TUF-27: goes to the panel "Aplicatii si drepturi".
-    Rights,
-    /// P6-TUF-40: goes to the panel "Pornire".
-    Startup,
-    /// P6-TUF-48: the colour theme (`tema`: intunecat / luminos) and the text size (`text`: normal / mare).
-    Theme,
-    TextSize,
-    /// P6-TUF-56: lock the screen after this many idle minutes (`blocare_dupa`; 0 = never).
-    LockAfter,
-}
 
-struct Entry {
-    panel: usize,
-    label: &'static str,
-    hint: &'static str,
-    /// Lower case, no diacritics (typed text has none).
-    words: &'static str,
-    kind: Kind,
-}
-
-const ENTRIES: [Entry; 26] = [
-    Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
-    Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
-    Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
-    Entry { panel: 1, label: "Retea", hint: "adresa, DHCP, placa de retea, Wi-Fi", words: "internet ip wifi dhcp conexiune cablu", kind: Kind::Open("/bin/network", "") },
-    Entry { panel: 1, label: "Navigator web", hint: "pagini de internet", words: "internet pagini browser site", kind: Kind::Open("/bin/navigator", "") },
-    Entry { panel: 2, label: "Actualizeaza OS", hint: "ia versiunea noua pe stick (intr-un terminal)", words: "update versiune noua actualizare stick", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
-    Entry { panel: 2, label: "Repornire necesara", hint: "dupa o actualizare, pana la repornire", words: "versiune noua restart repornire", kind: Kind::Restart },
-    Entry { panel: 2, label: "Despre sistem", hint: "hardware, versiunea, revenirea la cea veche", words: "hardware versiune veche anterioara revenire procesor memorie calculator", kind: Kind::Open("/bin/despre", "") },
-    Entry { panel: 2, label: "Profil de putere", hint: "economic / echilibrat / performanta; doar alegerea, efectul vine mai tarziu", words: "putere energie baterie economie performanta caldura ventilator zgomot profil", kind: Kind::Power },
-    Entry { panel: 2, label: "Monitor", hint: "procese, procesor, memorie; oprirea unui program", words: "procese cpu procesor memorie grafice task manager opreste", kind: Kind::Open("/bin/monitor", "") },
-    Entry { panel: 3, label: "Fisiere", hint: "stickul, discul, dosarele", words: "dosare stick disc usb documente explorer", kind: Kind::Open("/bin/files", "") },
-    Entry { panel: 3, label: "Cosul de gunoi", hint: "ce ai sters de pe stick; se poate repune", words: "cos gunoi sterse recuperare repune golire", kind: Kind::Open("/bin/files", "/usb/.cos") },
-    Entry { panel: 3, label: "Harta discului", hint: "unde s-a dus spatiul de pe stick sau disc", words: "spatiu liber plin ocupat marime dosare stocare", kind: Kind::Open("/bin/harta", "") },
-    Entry { panel: 4, label: "Jurnale", hint: "jurnalul sistemului si rapoartele", words: "log erori rapoarte evenimente", kind: Kind::Open("/bin/jurnale", "") },
-    Entry { panel: 4, label: "Programe cazute", hint: "de la pornire; raportul e in Jurnale", words: "cadere caderi crash erori raport", kind: Kind::Crashes },
-    Entry { panel: 5, label: "Module", hint: "pachete instalate, pornite, oprite", words: "pachete instalare extensii module", kind: Kind::Open("/bin/modules", "") },
-    Entry { panel: 6, label: "Versiune noua", hint: "anuntata de verificarea zilnica; Sari = nu o mai anunta", words: "update actualizare versiune noua disponibila sari peste", kind: Kind::Announced },
-    Entry { panel: 6, label: "Reparatii de securitate", hint: "semnate: se instaleaza singure, niciodata cand placa e ocupata", words: "update actualizare securitate automat reparatii", kind: Kind::UpdateSecurity },
-    Entry { panel: 6, label: "Versiuni mari si mici", hint: "doar anuntate; se instaleaza numai cu acordul tau", words: "update actualizare versiune mare mica anunt", kind: Kind::UpdateOthers },
-    Entry { panel: 6, label: "Instaleaza acum", hint: "ia ultima versiune pe stick (intr-un terminal)", words: "update actualizare instaleaza acum versiune noua", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
-    Entry { panel: RIGHTS_PANEL, label: "Aplicatii si drepturi", hint: "ce are voie fiecare aplicatie; retragere; refuzuri", words: "drepturi permisiuni aplicatii retrage refuz refuzuri confidentialitate acces", kind: Kind::Rights },
-    Entry { panel: START_PANEL, label: "Pornire", hint: "ce porneste cu OS-ul: pornit / oprit", words: "pornire servicii start automat boot oprit desktop consola hub seif", kind: Kind::Startup },
-    Entry { panel: LOOK_PANEL, label: "Tema", hint: "culorile desktopului, ale lansatorului si ale ramelor", words: "tema culori culoare intunecat luminos intunecata luminoasa negru alb dark light aspect fundal", kind: Kind::Theme },
-    Entry { panel: LOOK_PANEL, label: "Marimea textului", hint: "litere mai mari pe bara, in meniul Start si in lansator", words: "text litere mari marime font scris citire ochi aspect", kind: Kind::TextSize },
-    Entry { panel: 2, label: "Blocare automata", hint: "ecranul se blocheaza dupa atatea minute fara folosire (parola seifului)", words: "blocare blocheaza ecran parola inactivitate pauza siguranta seif minute", kind: Kind::LockAfter },
-    Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
-];
+#[path = "../setari_lista.rs"]
+mod setari_lista;
+use setari_lista::{ENTRIES, Entry, Kind, LOOK_PANEL, PANELS, RIGHTS_PANEL, START_PANEL};
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
@@ -261,6 +205,8 @@ struct Settings {
     status: String,
     /// P6-TUF-40: the service whose button was pressed once ("Sigur?"); a second press changes it.
     confirm: Option<usize>,
+    /// P6-TUF-76: the import file was checked by the first press; the second takes it.
+    import_ready: bool,
 }
 
 impl Settings {
@@ -326,6 +272,21 @@ impl Settings {
             Err(-5) => self.status = "salvare incompleta".to_string(),
             Err(e) => self.status = format!("nu pot salva: {}", error_text(e)),
         }
+    }
+
+    /// P6-TUF-76: the window's values from the settings file again (after an import).
+    fn reload(&mut self) {
+        let mut buf = [0u8; 4096];
+        let text = settings::read(&mut buf);
+        self.zone = settings::time_zone(text);
+        self.ro = settings::value(text, "tastatura") == Some("ro");
+        let (light, big) = cyber_user::tema::choice(text);
+        (self.light, self.big) = (light, big);
+        self.power = settings::power(text);
+        self.security_auto = settings::value(text, "actualizari_securitate") != Some("intreaba");
+        self.announce_others = settings::value(text, "actualizari_mari") != Some("oprit");
+        self.lock = LOCK_STEPS.iter().position(|&m| Some(m) == settings::value(text, "blocare_dupa").and_then(|v| v.parse().ok())).unwrap_or(0);
+        self.saved = self.values();
     }
 
     fn values(&self) -> (i32, bool, usize, bool, bool, bool, bool, usize) {
@@ -490,6 +451,37 @@ impl Settings {
                     println!("settings: {}", self.status);
                     return;
                 }
+                Kind::Export if inside(WIDE, top, x, y) => {
+                    self.status = match export_to(None) {
+                        Ok((p, keys, pic)) => format!("exportat: {} chei{} in {}", keys, if pic { " si poza" } else { "" }, p),
+                        Err(e) => e,
+                    };
+                    println!("settings: {}", self.status);
+                    return;
+                }
+                Kind::Import if inside(WIDE, top, x, y) => {
+                    let Some(path) = default_import() else {
+                        self.status = format!("nu gasesc {} (fa intai Exporta pe celalalt calculator)", setari_mutare::DEFAULT_PATHS.join(" sau "));
+                        println!("settings: import: {}", self.status);
+                        return;
+                    };
+                    let take = self.import_ready;
+                    self.import_ready = false;
+                    self.status = match import_from(path, take) {
+                        Ok(lines) if take => {
+                            self.reload();
+                            lines.last().cloned().unwrap_or_default()
+                        }
+                        Ok(lines) => {
+                            self.import_ready = true;
+                            println!("settings: import: {}", lines[0]);
+                            format!("{} verificat: {} schimbari; apasa Sigur? ca sa le iei", path, lines.len() - 1)
+                        }
+                        Err(e) => format!("refuzat: {}", e),
+                    };
+                    println!("settings: import: {}", self.status);
+                    return;
+                }
                 Kind::Startup if inside(WIDE, top, x, y) => {
                     self.panel = START_PANEL;
                     self.query.clear();
@@ -549,7 +541,7 @@ impl Settings {
                 let mut buf = [0u8; 1024];
                 cyber_user::last_crash(&mut buf).0.to_string()
             }
-            Kind::Open(..) | Kind::Rights | Kind::Startup => String::new(),
+            Kind::Open(..) | Kind::Rights | Kind::Startup | Kind::Export | Kind::Import => String::new(),
         }
     }
 
@@ -616,10 +608,13 @@ impl Settings {
                 Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers | Kind::Theme | Kind::TextSize | Kind::LockAfter => &[(WIDE, "schimba")],
                 Kind::Announced => &[(WIDE, "Sari")],
                 Kind::Open(..) | Kind::Rights | Kind::Startup => &[(WIDE, "Deschide")],
+                Kind::Export => &[(WIDE, "Exporta")],
+                Kind::Import if self.import_ready => &[(WIDE, "Sigur?")],
+                Kind::Import => &[(WIDE, "Importa")],
                 _ => &[],
             };
             for &(b, label) in buttons {
-                c.fill(b.0, top + b.1, b.2, b.3, BUTTON);
+                c.fill(b.0, top + b.1, b.2, b.3, if label == "Sigur?" { ASK } else { BUTTON });
                 c.text(b.0 + (b.2 - label.len() * 12) / 2, top + b.1 + 5, label, WHITE, 2);
             }
         }
@@ -630,7 +625,116 @@ impl Settings {
     }
 }
 
+/// "2026-12-05 21:03 UTC", or "" without a clock.
+fn now_text() -> String {
+    cyber_user::time().map(|t| format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute) + " UTC").unwrap_or_default()
+}
+
+/// Writes the export file (to `path`, else to the first default place that takes it); (path, keys, with picture).
+fn export_to(path: Option<&str>) -> Result<(String, usize, bool), String> {
+    let current = setari_mutare::current_text();
+    let picture = profil::PICTURE_PATHS.iter().find_map(|p| setari_mutare::read_file(p, 64 * 1024)).filter(|d| profil::bmp_pixels(d).is_some());
+    let (text, keys) = setari_mutare::export_text(&current, picture.as_deref(), &now_text());
+    let places: Vec<&str> = match path {
+        Some(p) => alloc::vec![p],
+        None => setari_mutare::DEFAULT_PATHS.to_vec(),
+    };
+    let mut last = String::from("niciun loc");
+    for p in places {
+        match setari_mutare::write_file(p, text.as_bytes()) {
+            Ok(()) => return Ok((p.to_string(), keys, picture.is_some())),
+            Err(e) => last = format!("{}: {}", p, error_text(e)),
+        }
+    }
+    Err(format!("nu pot scrie exportul ({})", last))
+}
+
+/// The first default export file that exists.
+fn default_import() -> Option<&'static str> {
+    setari_mutare::DEFAULT_PATHS.into_iter().find(|p| cyber_user::stat(p) >= 0)
+}
+
+/// Checks `path` and, with `take`, imports it. The lines for the terminal (the first one is the summary).
+fn import_from(path: &str, take: bool) -> Result<Vec<String>, String> {
+    let data = setari_mutare::read_file(path, 512 * 1024).ok_or_else(|| format!("nu pot citi {}", path))?;
+    let checked = setari_mutare::check(&data, |b| profil::bmp_pixels(b).is_some())?;
+    let current = setari_mutare::current_text();
+    let (changed, same) = setari_mutare::changes(&current, &checked);
+    let mut lines = alloc::vec![format!(
+        "{} verificat (SHA-256 bun, facut {}): {} chei, {} se schimba, {} la fel{}{}",
+        path,
+        if checked.made.is_empty() { "?" } else { &checked.made },
+        checked.pairs.len(),
+        changed.len(),
+        same,
+        if checked.picture.is_some() { ", cu poza de profil" } else { "" },
+        if checked.unknown.is_empty() { String::new() } else { format!(", necunoscute: {}", checked.unknown.join(" ")) }
+    )];
+    for (k, old, new) in &changed {
+        lines.push(format!("  {}: {} -> {}", k, old, new));
+    }
+    if !take {
+        return Ok(lines);
+    }
+    let text = setari_mutare::merged(&current, &checked)?;
+    let kept = setari_mutare::keep_old();
+    // A whole read first: `settings::save` refuses after a cut one.
+    let mut big = alloc::vec![0u8; 16 * 1024];
+    let _ = settings::read(&mut big);
+    let saved = settings::save(text.as_bytes()).map_err(|e| format!("nu pot salva setarile: {}", error_text(e)))?;
+    if let Some(bytes) = &checked.picture
+        && let Some(px) = profil::bmp_pixels(bytes)
+    {
+        profil::save_picture(saved, &px).map_err(|e| format!("setarile da, poza nu: {}", error_text(e)))?;
+    }
+    lines.push(format!("importat in {}{}", saved, kept.map(|k| format!("; cele vechi in {}", k)).unwrap_or_default()));
+    // The window frames follow the theme at once (as a save from the window does).
+    let mut buf = [0u8; 4096];
+    let (light, _) = cyber_user::tema::choice(settings::read(&mut buf));
+    cyber_user::set_ui_theme(light);
+    Ok(lines)
+}
+
+/// `settings export|verifica|import ...`; None when the arguments are for the window.
+fn command(args: &[&str]) -> Option<i64> {
+    match args {
+        ["export"] | ["export", _] => Some(match export_to(args.get(1).copied()) {
+            Ok((p, keys, pic)) => {
+                println!("settings: export: {} chei{} in {}", keys, if pic { " si poza de profil" } else { "" }, p);
+                0
+            }
+            Err(e) => {
+                println!("settings: export: {}", e);
+                1
+            }
+        }),
+        ["verifica", path] | ["import", path] => Some(match import_from(path, args[0] == "import") {
+            Ok(lines) => {
+                for l in lines {
+                    println!("settings: {}: {}", args[0], l);
+                }
+                0
+            }
+            Err(e) => {
+                println!("settings: {}: refuzat: {}", args[0], e);
+                1
+            }
+        }),
+        ["export", ..] | ["verifica", ..] | ["import", ..] => {
+            println!("folosire: settings export [cale] | settings verifica <cale> | settings import <cale>");
+            Some(2)
+        }
+        _ => None,
+    }
+}
+
 fn main() -> i64 {
+    {
+        let args: Vec<&str> = cyber_user::args().skip(1).collect();
+        if let Some(code) = command(&args) {
+            return code;
+        }
+    }
     let mut buf = [0u8; 2048];
     let text = settings::read(&mut buf);
     let (zone, ro) = (settings::time_zone(text), settings::value(text, "tastatura") == Some("ro"));
@@ -650,6 +754,7 @@ fn main() -> i64 {
         hits: Vec::new(),
         status: "scrie ca sa cauti; Esc = iesire".to_string(),
         confirm: None,
+        import_ready: false,
     };
     s.saved = s.values();
     let win = match Window::open("Setari", W, H) {

@@ -752,7 +752,13 @@ fn module(args: &[&str]) {
         ["remove", name] => report(modmgr::remove(name)),
         ["aproba", name] => report(modmgr::approve(name).map(|r| out!("aprobat: {}\n", if r.is_empty() { String::from("doar dosarul lui") } else { r.join(", ") }))),
         ["drepturi", name] => out!("{}: aprobate: {}\n", name, modmgr::approved(name).join(", ")),
-        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove|aproba|drepturi <nume>\n"),
+        // P6-TUF-73 (coada #72): the version kept from before the last update; back to it (and forward again).
+        ["versiuni", name] => match (modmgr::installed().map(|l| l.into_iter().find(|m| m.name == *name)), modmgr::previous(name)) {
+            (Ok(Some(m)), p) => out!("{}: acum {}; dinainte {}\n", name, m.version, p.map(|p| p.version).unwrap_or_else(|| String::from("-"))),
+            _ => out!("mod: modulul nu e instalat\n"),
+        },
+        ["inapoi", name] => report(modmgr::rollback(name).map(|(b, n)| out!("{}: inapoi la {} ({} pastrata)\n", name, b.version, n.version))),
+        _ => out!("folosire: mod list | mod install <pachet.cum> | mod start|stop|remove|aproba|drepturi|versiuni|inapoi <nume>\n"),
     }
 }
 

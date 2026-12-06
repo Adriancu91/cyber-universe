@@ -17,7 +17,8 @@ BOX = (400, 250)
 OTHER = {"ajutor": "ajutor", "claude": "claude-app", "drepturi": "drepturi-setari", "editor": "editor2",
          "fisiere": "files-usb", "kronos": "kronos-fereastra", "retea": "retea-setari", "aspect": "teme",
          "terminal": "terminal2", "taste": "diacritice", "actualizari": "repornire", "web": "web-imagine",
-         "module": "sysapps", "player": "player", "setari": "setari"}
+         "module": "sysapps", "player": "player", "setari": "setari",
+         "lansator": "cautare-globala", "mutare-setari": "setari-mutare", "jocuri": "sah"}
 
 # Pages about the whole screen: never cut.
 WHOLE = {"desktop", "aspect", "prima-pornire"}

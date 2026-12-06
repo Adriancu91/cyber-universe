@@ -64,6 +64,20 @@ fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+/// P6-TUF-74 (coada #73): the profile's name and colour for the live panel, unless the profile says `profil_panou =
+/// "nu"` or has no name. Only these two travel (never the picture or anything else of the settings).
+pub fn profile_for_panel() -> Option<(String, String)> {
+    let (_, t) = read()?;
+    if value(&t, "profil_panou") == Some("nu") {
+        return None;
+    }
+    let name: String = value(&t, "nume")?.trim().chars().filter(|c| !c.is_control()).take(32).collect();
+    if name.is_empty() {
+        return None;
+    }
+    Some((name, String::from(value(&t, "culoare_profil").unwrap_or("albastru"))))
+}
+
 /// Whether `name` starts with the OS (unknown names and the fixed ones: always).
 pub fn enabled(name: &str) -> bool {
     let Some(s) = SERVICES.iter().find(|s| s.name == name) else { return true };

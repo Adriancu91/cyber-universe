@@ -244,6 +244,14 @@ pub mod modules {
     pub fn upgrade(path: &str) -> i64 {
         op(5, path)
     }
+    /// P6-TUF-73: back to the version kept from before the last update (the current one is kept in its place).
+    pub fn rollback(name: &str) -> i64 {
+        op(10, name)
+    }
+    /// P6-TUF-73: the version kept from before the last update of `name` (bytes written; E_NOT_FOUND = none).
+    pub fn previous(name: &str, buf: &mut [u8]) -> i64 {
+        syscall5(SYS_MODULE, 11, name.as_ptr() as u64, name.len() as u64, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
     /// P6-TUF-27: approves the rights the installed module asks for (after Adrian's yes).
     pub fn approve(name: &str) -> i64 {
         op(6, name)

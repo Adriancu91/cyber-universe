@@ -1,9 +1,13 @@
-# Lansatorul
-cuvinte: pornire programe cautare start aplicatii
+# Lansatorul si cautarea globala
+cuvinte: pornire programe cautare globala start aplicatii setari manual fisiere gaseste
 program: lansator
 
-Scrii cateva litere; programele potrivite apar primele: dupa nume, dupa titlul in romana
-sau dupa la ce folosesc ("proces" gaseste Monitorul, "stick" gaseste Fisierele).
-Enter porneste programul ales; Sus / Jos aleg; un clic porneste; Esc inchide.
-Tab trimite textul scris la cautarea in fisiere (vezi: ajutor cauta).
+Scrii cateva litere si lansatorul cauta peste tot, intr-un singur loc:
+- programele (dupa nume, titlu sau la ce folosesc: "proces" gaseste Monitorul);
+- setarile (Enter deschide Setarile la randul gasit: "aranjament" gaseste Tastatura);
+- paginile acestui manual (Enter deschide Ajutorul la pagina gasita);
+- fisierele si dosarele al caror nume se potriveste (Enter deschide fisierul cu
+  programul lui, dosarul in Fisiere). Lista de nume o face Cautarea, o data pe sesiune.
+Ultimul rand cauta textul si in continutul fisierelor (la fel ca tasta Tab).
+Sus / Jos aleg; un clic deschide; Esc inchide.
 Din terminal: lansator <text> porneste cu textul deja scris.
