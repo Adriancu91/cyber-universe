@@ -142,6 +142,12 @@ if [[ ",$EXTRA_FEATURES," == *",test-kronos-"* ]]; then
     for f in a.kgr kronos_459_q8_0.kgr kronos_477_q8_0.kgr kronos_513_q8_0.kgr; do cp "$ROOT/tests/kronos/mini-q8.kgr" "$DISK_ROOT/kronos-513/$f"; done
     for f in a.kgr kronos_459_q8_0.kgr kronos_477_q8_0.kgr; do cp "$ROOT/tests/kronos/mini-q8.kgr" "$DISK_ROOT/kronos-477/$f"; done
     for f in a.kgr kronos_459_q8_0.kgr; do cp "$ROOT/tests/kronos/mini-q8.kgr" "$DISK_ROOT/kronos-459/$f"; done
+    # P6-387: `kronos-rezumat` opens Kronos from the editor (Ctrl+R) without --model, so it takes "the first .kgr" of
+    # /disk/kronos, and mcopy -s copies in the host's readdir order (ext4 hash order differs between machines): on the
+    # CI runner of run 616 that was mini-f32.kgr (no real tokenizer) instead of mic_q8_0.kgr. Only one model there.
+    if [[ ",$EXTRA_FEATURES," == *",test-kronos-rezumat,"* ]]; then
+        find "$DISK_ROOT/kronos" -maxdepth 1 -iname '*.kgr' ! -name 'mic_q8_0.kgr' -delete
+    fi
 fi
 # P6-62 (C-83): I14 in `gpu lant --sim` reads Kronos's tiny control model (random weights, hub vectori/) from the disk.
 if [[ ",$EXTRA_FEATURES," == *",test-gpu-sim,"* ]]; then
