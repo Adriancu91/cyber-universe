@@ -757,6 +757,45 @@ impl FileSystem for Fat32 {
         Ok(data.len())
     }
 
+    /// P6-TUF-86: longer = a write of nothing at `len` (the gap reads as zeros, see `write`); shorter = the directory
+    /// entry gets the new size first, then the chain is cut after the last cluster still needed and the rest freed (a
+    /// stop in between leaves only lost clusters, which fsck takes back; never an entry pointing at free clusters).
+    fn truncate(&self, path: &[&str], len: u64) -> Result<(), FsError> {
+        self.check_writable()?;
+        if path.is_empty() {
+            return Err(FsError::IsADirectory);
+        }
+        let e = self.lookup(path)?;
+        if e.is_dir {
+            return Err(FsError::IsADirectory);
+        }
+        let size = e.size as u64;
+        if len > u32::MAX as u64 {
+            return Err(FsError::NoSpace);
+        }
+        if len >= size {
+            if len > size {
+                self.write(path, len, &[])?;
+            }
+            return Ok(());
+        }
+        let keep = len.div_ceil(self.cluster_bytes() as u64) as usize;
+        let chain = self.chain(e.cluster)?;
+        self.update_entry(&e, if keep == 0 { 0 } else { e.cluster }, len as u32)?;
+        if keep == 0 {
+            if e.cluster != 0 {
+                self.free_chain(e.cluster)?;
+            }
+        } else if keep < chain.len() {
+            self.set_fat(chain[keep - 1], EOC_MARK)?;
+            for &c in &chain[keep..] {
+                self.set_fat(c, 0)?;
+            }
+            self.update_fsinfo((chain.len() - keep) as i64)?;
+        }
+        Ok(())
+    }
+
     fn create(&self, path: &[&str], kind: Kind) -> Result<(), FsError> {
         self.check_writable()?;
         let (dir, name) = self.parent_and_name(path)?;

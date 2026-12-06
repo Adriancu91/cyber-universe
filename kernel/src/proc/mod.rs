@@ -23,7 +23,9 @@ const STACK_PAGES: u64 = 16;
 const ARGS_MAX: usize = PAGE_SIZE as usize;
 /// File descriptors 0..3 are the console; files opened by the program start at 3.
 pub const FIRST_FD: usize = 3;
-const MAX_FILES: usize = 32;
+/// P6-TUF-86: 256 (was 32): K.G.B.'s store keeps one reader open per journal segment (as on Windows / Linux, where a
+/// program may have 1024+). The table grows only as files are opened.
+const MAX_FILES: usize = 256;
 /// Additional threads a program may have at the same time (K6-04).
 pub const MAX_THREADS: usize = 64;
 /// Exit codes of ended additional threads kept for `thread_join`; the oldest are dropped past this.

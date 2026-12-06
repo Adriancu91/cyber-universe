@@ -1,0 +1,73 @@
+# P6-TUF-89 — Un `std` adevărat pentru Cyber Universe OS (varianta B de la #87) — PLAN, fără cod
+
+## Scop
+Biblioteca standard Rust (`std`) să știe de OS-ul nostru. Așa, orice cutie Rust care cere `std` (fișiere, fire, timp, rețea) se construiește pentru OS **neschimbată**:
+- `typst`, `hayro`, `lopdf` (PDF, ~350 de cutii);
+- `calamine`, `ironcalc`, `umya-spreadsheet` (foi de calcul, ~130);
+- programele noastre viitoare.
+
+Azi facem asta pe bucăți, cu `office/cyber_std` și copii adaptate în `office/vendor/` (varianta A). Merge, dar fiecare cutie copiată e încă un fișier de diferențe de întreținut.
+
+Răspunsul centrului la #87: **doar plan, fără cod până nu-l vede sesiunea OS.**
+
+## Cum stă `std` azi față de un OS nou (citit în sursa `rust-src` a nightly-ului instalat, 6 dec)
+- **`std` are deja un strat de sistem, `library/std/src/sys/`.** Pentru fiecare sistem, același set de module: `alloc`, `args`, `env`, `fs`, `io`, `os_str`, `path`, `random`, `stdio`, `thread`, `thread_local`, `time`, `sync`, `net`, `process`, `pipe`, `exit`. Restul lui `std` e comun.
+- **Ținta OS-ului are azi `os = "none"`.** Pentru un sistem pe care `std` nu-l cunoaște, se construiește doar ramura `unsupported`: totul răspunde „nu se poate” (`restricted_std`). Nu ajută singură.
+- **Model de mărime:** sistemele mici adăugate recent (de exemplu Motor OS, alt OS scris în Rust, pe care `std` îl cunoaște deja) au cam 2 200 de rânduri proprii în `sys/`, plus ~30 de locuri unde `std` alege sistemul (un rând `cfg` fiecare). Apelurile propriu-zise stau într-o cutie a lor. Am citit doar ca să estimez mărimea, fără cod luat.
+
+## Ce ar însemna pentru noi
+1. **Ținta `x86_64-cyber`**, cu `os = "cyber"`, în locul lui `x86_64-cyber-user.json` cu `os = "none"`, doar pentru programele care vor `std`. Programele `no_std` de azi rămân neatinse.
+2. **Stratul `sys/cyber`**, scris de noi peste apelurile de sistem existente (`cyber_user`). Bună parte există deja în `office/cyber_std`:
+   - `fs`: fișiere, dosare, poziție / scurtare (P6-TUF-86);
+   - `thread`: firele K6-04;
+   - `time`: ceasul și timpul de la pornire;
+   - `random`: `SYS_RANDOM`;
+   - `alloc`: `mem_map`;
+   - `stdio`: consola;
+   - `args`: argumentele programului.
+
+   La început, `process`, `pipe` și `net` răspund „nu se poate”. Rețeaua (TCP din `tls/`) e un pas al doilea.
+3. **Un apel nou în nucleu, `SYS_FUTEX`** (așteaptă / trezește pe o adresă). E un singur apel, cu test în QEMU. Blocările din `std` (`Mutex`, `Condvar`, `Once`) sunt construite peste el. Fără el merg și cu „cedează rândul” (cum face acum `cyber_std`), dar consumă procesor. 🟡 E o schimbare de nucleu, deci o decide sesiunea OS.
+4. **Firul principal cu stivă mai mare:** azi stiva are 64 KiB (`STACK_PAGES = 16`). Programele `std` se așteaptă la ~8 MiB. E o schimbare de nucleu, sau o rezolvă stratul `sys/cyber` pornind `main` pe un fir mare.
+5. **Unde stă codul `std` schimbat.** Varianta propusă:
+   - nightly-ul se fixează la o dată (azi `rust-toolchain.toml` spune doar `nightly`);
+   - se ține o copie a lui `library/` din acea dată, cu stratul nostru adăugat, într-un dosar al repo-ului (`std-cyber/`), cu licențele Rust (MIT / Apache-2.0) păstrate și un `PATCH.md`;
+   - construirea folosește copia (`-Zbuild-std` peste un `rust-src` local).
+
+   La o schimbare de nightly se reface copia și se mută stratul nostru.
+6. **După ce merge:** `office/cyber_std` și `office/vendor/` nu mai trebuie. Cutiile K.G.B. se copiază fără blocul `cyber_std`, iar `PATCH.md` rămâne doar cu diferențele de Windows.
+
+## Pași (după „da”)
+1. Fixarea nightly-ului. Copia `library/` în `std-cyber/`, cu ținta `x86_64-cyber` și un `sys/cyber` care întâi doar răspunde „nu se poate”. Proba: un „hello” cu `println!` construit cu `std`.
+2. `alloc`, `stdio`, `args`, `exit`, `time`, `random`. Test în QEMU: `hello-std` afișează argumentele, ora și un număr aleator.
+3. `fs` + `path` + `os_str`, din ce e deja scris în `cyber_std`. Test: scenariul `fs-seek` refăcut cu `std::fs`, plus `fsck.fat` curat.
+4. `thread` + `thread_local` + `sync`, cu `SYS_FUTEX` dacă e aprobat. Test: testul de concurență K.G.B. (`concurrency.rs`) cu `std`.
+5. `kgb-proba` construit cu `std`: aceleași 145 de teste, fără `cyber_std`.
+6. Abia apoi cutiile mari: `calamine` (foi de calcul) și `typst` (PDF), fiecare cu testul lui.
+
+## Test
+- Fiecare pas are scenariul lui în `tests/scenarios.txt`.
+- Programele `no_std` de azi nu se schimbă, deci toate scenariile vechi trebuie să treacă neatinse.
+
+## Cât durează
+O estimare: 1–2 săptămâni de lucru în laborator.
+- pașii 1–3: ~4 zile;
+- pasul 4: ~2 zile;
+- pașii 5–6: ~3 zile, plus ce cer cutiile mari.
+
+Fiecare nightly nou adaugă ~o oră de refăcut copia.
+
+## Riscuri
+- **`std` se schimbă des pe nightly.** Copia legată de o dată fixă evită surprizele, dar actualizarea cere muncă.
+- **Mărimea programelor crește.** `std` adaugă câteva sute de KB la fiecare program care îl folosește. Programele mici de azi rămân `no_std`.
+- **Panica:** `std` vrea să poată „desface” stiva. La noi rămâne `panic = abort`, ca acum.
+- **Licența.** Codul `std` copiat e MIT / Apache-2.0. Se păstrează notificările. Stratul nostru e proprietar, ca restul OS-ului.
+
+## Surse
+- Sursa `std` din `rust-src` (MIT / Apache-2.0): structura `sys/` și lista de sisteme, citite.
+- Motor OS (portul lui `std`): doar pentru estimarea mărimii. Nu e cod copiat.
+
+## Întrebări pentru sesiunea OS / centru
+1. Se aprobă direcția (copie fixă a lui `std` cu stratul nostru), înainte de orice cod?
+2. **`SYS_FUTEX`** în nucleu: da / nu? Fără el, blocările merg cu „cedează rândul”, mai încet.
+3. **Stiva firului principal:** se mărește în nucleu pentru programele `std`, sau o rezolvă stratul `sys/cyber`?

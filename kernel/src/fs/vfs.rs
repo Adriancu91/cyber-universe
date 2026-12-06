@@ -64,6 +64,11 @@ pub trait FileSystem: Send + Sync {
     fn space(&self) -> Option<(u64, u64)> {
         None
     }
+    /// P6-TUF-86: makes the file exactly `len` bytes long (shorter: the end is dropped; longer: zeros). File systems
+    /// that cannot keep this default.
+    fn truncate(&self, _path: &[&str], _len: u64) -> Result<(), FsError> {
+        Err(FsError::ReadOnly)
+    }
     /// P6-TUF-81: whether writes can succeed (FAT32 needs `cyber.rw`); file systems in memory keep this default.
     fn writable(&self) -> bool {
         true

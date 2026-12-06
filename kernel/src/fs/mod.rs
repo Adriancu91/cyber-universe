@@ -354,6 +354,12 @@ pub fn remove(path: &str) -> Result<(), FsError> {
     vfs::with_fs(path, |fs, p| fs.remove(p))
 }
 
+/// P6-TUF-86: makes a file exactly `len` bytes long.
+pub fn truncate(path: &str, len: u64) -> Result<(), FsError> {
+    crate::acasa::check(path)?;
+    vfs::with_fs(path, |fs, p| fs.truncate(p, len))
+}
+
 /// Renames a file (both paths on the same file system; used by /bin/actualizeaza, P6-08).
 pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
     crate::acasa::check(from)?;

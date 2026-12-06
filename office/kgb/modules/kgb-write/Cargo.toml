@@ -1,0 +1,32 @@
+[package]
+name = "kgb-write"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "K.G.B. module: text documents written in the document window copied from Cyber Office Studio (D-080), as versioned documents."
+
+[dependencies]
+kgb-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
+
+# --- Cyber Universe OS (office/kgb/PATCH.md): std from cyber_std on the OS, std features on a desktop.
+# On the OS `zip` deflates with flate2's pure-Rust backend (office/vendor/, P6-TUF-87), on a desktop as in K.G.B.
+[target.'cfg(target_os = "none")'.dependencies]
+cyber_std.workspace = true
+zip = { version = "9.4.1", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+uuid = { workspace = true, features = ["std"] }
+base64 = { version = "0.22.1", features = ["std"] }
+zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
+# ---
+
+[dev-dependencies]
+tempfile.workspace = true

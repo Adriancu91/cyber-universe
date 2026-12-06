@@ -638,6 +638,12 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-descarca")]
     test_download();
 
+    #[cfg(feature = "test-fs-seek")]
+    test_fs_seek();
+
+    #[cfg(feature = "test-kgb")]
+    test_kgb();
+
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
 
@@ -3108,6 +3114,62 @@ fn test_download() {
     assert!(run(&[&alloc::format!("{}/muta", s), "/disk/d/unu.bin"]) == 1, "test descarca: destinatia exista");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: descarca OK");
+}
+
+/// P6-TUF-86: SYS_SEEK + SYS_TRUNCATE from a program (`proba-seek`, on the FAT32 test disk), then truncation straight
+/// through `fs` on FAT32 and in memory. tools/after-fs-seek.sh then runs fsck.fat (freed clusters, the free count) and
+/// reads the files from Linux.
+#[cfg(feature = "test-fs-seek")]
+fn test_fs_seek() {
+    let id = proc::spawn_path("/bin/proba-seek", &["proba-seek", "/disk/seek"]).expect("test: /bin/proba-seek");
+    assert!(proc::wait(id) == 0, "test fs-seek: proba-seek a gasit greseli");
+    assert!(fs::read_all("/disk/seek/jurnal.bin").as_deref() == Ok(b"din nou\n".as_slice()), "test fs-seek: jurnal.bin");
+    assert!(fs::size("/disk/seek/scurtat.bin") == Ok(1000), "test fs-seek: scurtat.bin");
+    serial_println!("test: fs-seek: pozitie, scriere la capat, scurtare si marire dintr-un program");
+
+    // Straight through fs: shrinking a file of many clusters to inside its first cluster, twice the same length, growing.
+    let p = "/disk/seek/mare.bin";
+    fs::create(p, fs::Kind::File).unwrap();
+    let data: alloc::vec::Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
+    fs::write(p, 0, &data).unwrap();
+    let free_before = fs::space("/disk").ok().flatten().map(|s| s.1).unwrap_or(0);
+    fs::truncate(p, 300).unwrap();
+    fs::truncate(p, 300).unwrap();
+    let free_after = fs::space("/disk").ok().flatten().map(|s| s.1).unwrap_or(0);
+    assert!(fs::read_all(p).unwrap() == data[..300], "test fs-seek: mare.bin dupa scurtare");
+    assert!(free_after > free_before, "test fs-seek: clusterele nu s-au eliberat ({} -> {})", free_before, free_after);
+    serial_println!("test: fs-seek: FAT32 a eliberat {} octeti la scurtare", free_after - free_before);
+    // In memory (ramfs) the same calls work.
+    let _ = fs::create("/acasa", fs::Kind::Dir);
+    let m = "/acasa/seek.txt";
+    fs::create(m, fs::Kind::File).unwrap();
+    fs::write(m, 0, b"0123456789").unwrap();
+    fs::truncate(m, 4).unwrap();
+    fs::truncate(m, 6).unwrap();
+    assert!(fs::read_all(m).unwrap() == b"0123\0\0", "test fs-seek: in memorie");
+    serial_println!("test: fs-seek: si in memorie");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: fs-seek OK");
+}
+
+/// P6-TUF-86: K.G.B.'s store and core (office/kgb/kgb-store, kgb-core) in the OS: their own test files run by /bin/kgb-proba on the FAT32
+/// disk, then a store written by one program and read again by another (from the disk, nothing kept in memory).
+/// tools/after-kgb.sh then runs fsck.fat and reads the store's files from Linux.
+#[cfg(feature = "test-kgb")]
+fn test_kgb() {
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["kgb-proba"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/kgb-proba", &all).expect("test: /bin/kgb-proba");
+        proc::wait(id)
+    };
+    assert!(run(&[]) == 0, "test kgb: testele K.G.B.");
+    serial_println!("test: kgb: testele K.G.B. trec in OS");
+    assert!(run(&["pastreaza", "/disk/kgb"]) == 0, "test kgb: depozitul pastrat");
+    assert!(run(&["verifica", "/disk/kgb"]) == 0, "test kgb: depozitul recitit");
+    serial_println!("test: kgb: depozit scris de un program, recitit de altul");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: kgb OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
