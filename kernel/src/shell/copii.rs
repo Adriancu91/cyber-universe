@@ -69,7 +69,8 @@ pub struct Conf {
 
 impl Default for Conf {
     fn default() -> Self {
-        Conf { dirs: vec![String::from("documente"), String::from("config"), String::from("sincron")], vault: true, keep: 7, weeks: 4, hours: 24, tuf: true }
+        // P6-TUF-60 (centre, 5 Dec 18:34): the agenda too (its file is already encrypted; its key stays in the vault).
+        Conf { dirs: vec![String::from("documente"), String::from("config"), String::from("sincron"), String::from("agenda")], vault: true, keep: 7, weeks: 4, hours: 24, tuf: true }
     }
 }
 
@@ -96,6 +97,11 @@ pub fn parse_conf(text: &str) -> Conf {
         }
     }
     c
+}
+
+/// P6-TUF-64: the hours between two scheduled copies, for the list of scheduled tasks.
+pub fn hours() -> u64 {
+    conf().hours
 }
 
 fn conf() -> Conf {

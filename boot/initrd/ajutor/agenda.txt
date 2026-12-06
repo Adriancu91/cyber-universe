@@ -1,0 +1,14 @@
+# Agenda si contactele
+cuvinte: agenda calendar evenimente intalniri contacte telefon email adrese criptat seif
+program: agenda
+
+Evenimente (data, ora daca vrei, ce) si contacte (nume, telefon, e-mail, nota), pe stick,
+in /usb/agenda/agenda.cus, mereu criptate. Cheia sta doar in seif: prima deschidere, cu seiful
+deschis, o face singura. Cu seiful inchis agenda ramane blocata (deschide seiful, apoi Enter).
+Tab sau un clic = Agenda / Contacte. Scrie ca sa cauti in lista; Esc sterge cautarea.
+Ctrl+N = nou (data de azi e deja scrisa), Enter = schimba ce e ales, Del de doua ori = sterge.
+In formular: Tab / sageti = alt camp, Enter = salveaza, Esc = renunta.
+Evenimentele de azi sunt albastre, cele trecute gri.
+Din terminal: agenda azi, agenda lista, agenda adauga 2026-12-24 18:00 Cina,
+agenda contacte [cuvant], agenda contact-nou Ion Pop, 0722 000 111, ion@exemplu.ro
+Fara seif nu exista agenda: fa unul cu seif creeaza. O parola de seif uitata = agenda pierduta.

@@ -237,7 +237,7 @@ pub fn lock_screen() -> Result<(), LockError> {
 }
 
 /// The setting `fus_orar` ("+2", "-1"; 0 when missing), for the lock screen's clock.
-fn time_zone() -> i32 {
+pub fn time_zone() -> i32 {
     let text = ["/usb/config/settings.toml", "/disk/config/settings.toml"].into_iter().find_map(|p| crate::fs::read_all(p).ok()).unwrap_or_default();
     let text = alloc::string::String::from_utf8_lossy(&text);
     let v = text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "fus_orar").map(|(_, v)| v.trim().trim_matches('"')).unwrap_or("0");

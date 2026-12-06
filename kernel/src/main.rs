@@ -26,6 +26,7 @@ mod proc;
 mod sched;
 mod seif;
 mod servicii; // P6-TUF-40: the start-up manager
+mod planificate; // P6-TUF-64: the scheduled tasks
 mod shell;
 mod syscall;
 mod term;
@@ -210,6 +211,7 @@ extern "C" fn kernel_main() -> ! {
         if servicii::enabled("copii") {
             shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
         }
+        planificate::start(); // P6-TUF-64: Adrian's scheduled tasks (planificate.txt; nothing in it = nothing runs)
         hw::istoric::start(60_000); // P6-TUF-46: temperature and memory, one sample a minute, the last 24 h
         // P6-TUF-47: the health report once the network had its chance (DHCP: at most 15 s); the panel's sender sends it.
         sched::spawn_system(|| {
@@ -439,6 +441,14 @@ fn run_tests() -> ! {
     test_slideshow(); // P6-TUF-57
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
+    #[cfg(feature = "test-agenda")]
+    test_agenda(); // P6-TUF-60
+    #[cfg(feature = "test-inregistrare")]
+    test_recording(); // P6-TUF-61
+    #[cfg(feature = "test-diferente")]
+    test_compare(); // P6-TUF-63
+    #[cfg(feature = "test-planificate")]
+    test_scheduled(); // P6-TUF-64
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4458,6 +4468,277 @@ fn test_slideshow() {
     serial_println!("test: prezentare OK");
 }
 
+/// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for
+/// them), the same file, two binary files, two folders (only on one side, different, the same, below a subfolder), a
+/// file against a folder refused; the window: the folder list, Enter on a differing file, the side-by-side view.
+/// P6-TUF-64 (coada #62), scenario `planificate`: the rules of the times, the shell with "Sigur?", the runs at a fixed
+/// time (a reminder for the bar, a program started), then the window: on / off, a new task, a removal given up.
+#[cfg(feature = "test-planificate")]
+fn test_scheduled() {
+    use drivers::keyboard::{Key, push_key};
+    let read = |p: &str| alloc::string::String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    let (list, state) = ("/disk/config/planificate.txt", "/disk/config/planificate.stare");
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    // The rules: Saturday 2026-12-05 10:15.
+    let now = shell::copii::days_from_civil(2026, 12, 5) as u64 * 86400 + 10 * 3600 + 15 * 60;
+    assert!(planificate::date_text(now) == "2026-12-05 10:15", "test planificate: data {}", planificate::date_text(now));
+    let fri = planificate::parse_when(&["vineri", "20:30"]).unwrap();
+    assert!(planificate::date_text(planificate::last_slot(&fri, now).unwrap()) == "2026-12-04 20:30", "test planificate: vinerea trecuta");
+    let daily = planificate::parse_when(&["zilnic", "08:00"]).unwrap();
+    assert!(planificate::due(&daily, now - 86400, now) && !planificate::due(&daily, now - 3600, now), "test planificate: zilnic");
+    assert!(planificate::date_text(planificate::next(&daily, now, now)) == "2026-12-06 08:00", "test planificate: urmatoarea");
+    let every = planificate::parse_when(&["la", "4", "ore"]).unwrap();
+    assert!(planificate::due(&every, now - 4 * 3600, now) && !planificate::due(&every, now - 3 * 3600, now), "test planificate: la 4 ore");
+    assert!(planificate::parse_when(&["zilnic", "25:00"]).is_err() && planificate::parse_action(&["sterge", "tot"]).is_err(), "test planificate: gresite");
+    serial_println!("test: planificate: reguli OK");
+
+    let say = |args: &[&str]| {
+        let r = planificate::command(args);
+        serial_print!("{}", r);
+        r
+    };
+    let _ = fs::remove(list);
+    let _ = fs::remove(state);
+    let r = say(&["adauga", "pastile", "zilnic", "08:00", "amintire", "ia", "pastilele"]);
+    assert!(r.contains("Sigur?") && fs::kind(list).is_err(), "test planificate: a scris fara Sigur?");
+    assert!(say(&["confirma"]).contains("gata"), "test planificate: confirma");
+    assert!(read(list).contains("pastile | zilnic 08:00 | amintire ia pastilele | pornit"), "test planificate: lista {}", read(list));
+    assert!(say(&["adauga", "x", "zilnic", "08:00", "porneste", "desktop"]).contains("tine de sistem"), "test planificate: desktop pornit din program");
+    say(&["adauga", "salut", "la", "1", "ore", "porneste", "hello"]);
+    say(&["confirma"]);
+    say(&["opreste", "salut"]);
+    assert!(say(&["renunta"]).contains("renuntat") && read(list).contains("salut | la 1 ore | porneste hello | pornit"), "test planificate: renunta");
+    let l = say(&["lista"]);
+    assert!(l.contains("pastile") && l.contains("salut") && l.contains("urmeaza"), "test planificate: lista: {}", l);
+    serial_println!("test: planificate: din shell OK");
+
+    // Nothing runs the moment it is added; then, as if added two days ago, both run once.
+    let now = planificate::local_now();
+    assert!(now > 0 && planificate::tick(now).is_empty(), "test planificate: a rulat imediat dupa adaugare");
+    let old = alloc::format!("pastile {} nou\nsalut {} nou\n", now - 2 * 86400, now - 2 * 86400);
+    let _ = fs::remove(state);
+    fs::create(state, fs::Kind::File).expect("test: stare");
+    fs::write(state, 0, old.as_bytes()).expect("test: stare");
+    let ran = planificate::tick(now);
+    assert!(ran.len() == 2, "test planificate: au rulat {:?}", ran);
+    assert!(read("/disk/amintire.txt").starts_with("ia pastilele\n"), "test planificate: amintirea {}", read("/disk/amintire.txt"));
+    assert!(planificate::tick(now + 60).is_empty(), "test planificate: a rulat de doua ori");
+    assert!(read(state).contains("salut") && read(state).matches(" ok: ").count() == 2, "test planificate: starea {}", read(state));
+    sched::sleep_ms(500);
+    serial_println!("test: planificate: la ora fixa OK");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typ = |t: &str| {
+        for ch in t.chars() {
+            key(Key::Char(ch), 30);
+        }
+    };
+    let app = proc::spawn_path("/bin/planificate", &["planificate"]).expect("test: /bin/planificate");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test planificate: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(400);
+    key(Key::Char(' '), 300);
+    assert!(read(list).contains("pastile | zilnic 08:00 | amintire ia pastilele | pornit"), "test planificate: a oprit fara Sigur?");
+    key(Key::Enter, 400);
+    assert!(read(list).contains("pastile | zilnic 08:00 | amintire ia pastilele | oprit"), "test planificate: Spatiu: {}", read(list));
+    key(Key::Ctrl('n'), 300);
+    typ("copie-seara");
+    key(Key::Tab, 50);
+    for _ in 0..12 {
+        key(Key::Backspace, 20);
+    }
+    typ("vineri 20:30");
+    key(Key::Tab, 50);
+    for _ in 0..9 {
+        key(Key::Backspace, 20);
+    }
+    typ("copii");
+    key(Key::Enter, 300);
+    key(Key::Enter, 500);
+    assert!(read(list).contains("copie-seara | vineri 20:30 | copii | pornit"), "test planificate: sarcina noua: {}", read(list));
+    key(Key::Delete, 300);
+    serial_println!("PLANIFICATE: captura");
+    sched::sleep_ms(1500);
+    key(Key::Escape, 300);
+    assert!(read(list).contains("pastile |"), "test planificate: a sters dupa Esc");
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test planificate: fereastra nu s-a inchis");
+    // The reminder made at the fixed time is on the desktop's bar.
+    let desk = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(2500);
+    serial_println!("PLANIFICATE: bara");
+    sched::sleep_ms(1500);
+    proc::kill(desk);
+    proc::wait(desk);
+    serial_println!("test: planificate OK");
+}
+
+#[cfg(feature = "test-diferente")]
+fn test_compare() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/diferente", args).expect("test: /bin/diferente");
+        proc::wait(pid)
+    };
+    assert!(run(&["diferente", "--text", "/disk/a/schimbat.txt", "/disk/b/schimbat.txt"]) == 1, "test diferente: fisiere diferite");
+    assert!(run(&["diferente", "--text", "/disk/a/la-fel.txt", "/disk/b/la-fel.txt"]) == 0, "test diferente: fisiere la fel");
+    assert!(run(&["diferente", "--text", "/disk/a/poza.bin", "/disk/b/poza.bin"]) == 1, "test diferente: binare");
+    assert!(run(&["diferente", "--text", "/disk/a", "/disk/b"]) == 1, "test diferente: dosare");
+    assert!(run(&["diferente", "--text", "/disk/a", "/disk/a/la-fel.txt"]) == 2, "test diferente: dosar cu fisier primit");
+    serial_println!("test: diferente: din terminal OK");
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/diferente", &["diferente", "/disk/a", "/disk/b"]).expect("test: /bin/diferente");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test diferente: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(400);
+    key(Key::End, 150);
+    key(Key::Up, 150);
+    key(Key::Enter, 500);
+    serial_println!("DIFERENTE: captura");
+    sched::sleep_ms(800);
+    key(Key::Char('n'), 300);
+    key(Key::Escape, 300);
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test diferente: fereastra nu s-a inchis");
+    serial_println!("test: diferente OK");
+}
+
+/// P6-TUF-61 (coada #59), scenario `inregistrare` (QEMU `hda-micro` with the `none` audio backend: the microphone gives
+/// silence): the card finds its microphone path; `inregistrare 2 <file>` writes a WAV of about 2 s whose sound the card
+/// really wrote (the ring starts filled with 0xA5); an existing file is refused; the window records and saves to
+/// `inregistrari/`; a recording nobody reads stops by itself.
+#[cfg(feature = "test-inregistrare")]
+fn test_recording() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/inregistrare", args).expect("test: /bin/inregistrare");
+        proc::wait(pid)
+    };
+    let input = drivers::hda::HDA.lock().as_ref().and_then(|h| h.input.clone());
+    assert!(input.is_some(), "test inregistrare: placa nu are intrare");
+    serial_println!("test: inregistrare: intrare {}", input.unwrap_or_default());
+    assert!(run(&["inregistrare", "2", "/disk/proba.wav"]) == 0, "test inregistrare: din terminal");
+    let wav = fs::read_all("/disk/proba.wav").expect("test inregistrare: proba.wav lipseste");
+    let data = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
+    assert!(wav.starts_with(b"RIFF") && &wav[8..16] == b"WAVEfmt " && &wav[36..40] == b"data", "test inregistrare: antet WAV gresit");
+    assert!(wav.len() == 44 + data && (300_000..=420_000).contains(&data), "test inregistrare: {} octeti de sunet pentru 2 s", data);
+    let marks = wav[44..].iter().filter(|&&b| b == 0xA5).count();
+    assert!(marks * 100 < data, "test inregistrare: placa nu a scris sunetul ({} octeti 0xA5)", marks);
+    serial_println!("test: inregistrare: {} octeti de sunet scrisi de placa", data);
+    assert!(fs::kind("/disk/.proba.wav.tmp").is_err(), "test inregistrare: fisierul temporar a ramas");
+    assert!(run(&["inregistrare", "1", "/disk/proba.wav"]) == 1, "test inregistrare: a scris peste un fisier");
+    assert!(run(&["inregistrare", "0"]) == 1, "test inregistrare: 0 secunde primite");
+
+    let app = proc::spawn_path("/bin/inregistrare", &["inregistrare"]).expect("test: /bin/inregistrare");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test inregistrare: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(300);
+    push_key(Key::Char(' '));
+    sched::sleep_ms(1500);
+    serial_println!("INREGISTRARE: captura");
+    sched::sleep_ms(700);
+    push_key(Key::Char(' '));
+    sched::sleep_ms(800);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test inregistrare: fereastra nu s-a inchis");
+    let saved = fs::read_all("/disk/inregistrari/inregistrare-001.wav").expect("test inregistrare: inregistrare-001.wav lipseste");
+    assert!(saved.len() > 44 + 192_000, "test inregistrare: fereastra a salvat doar {} octeti", saved.len());
+
+    assert!(drivers::hda::HDA.lock().as_mut().is_some_and(|h| h.record_start().is_ok()), "test inregistrare: pornirea din nucleu");
+    sched::sleep_ms(2600);
+    assert!(drivers::hda::HDA.lock().as_ref().is_some_and(|h| !h.recording), "test inregistrare: nu s-a oprit singura");
+    serial_println!("test: inregistrare OK");
+}
+
+/// P6-TUF-60 (coada #58), scenario `agenda`: the agenda and contacts, encrypted with a key that lives only in the vault.
+/// Without a vault it stays locked; with a TEST vault (small Argon2, a test password) the key is made in the vault,
+/// never as a file, and the file on the disk holds no plain text; the window adds an event for today and deletes a
+/// contact (Delete twice); a closed vault locks it again, an opened one shows everything; one changed byte is refused.
+#[cfg(feature = "test-agenda")]
+fn test_agenda() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |prog: &str, args: &[&str]| -> i64 {
+        let pid = proc::spawn_path(prog, args).expect("test: program");
+        proc::wait(pid)
+    };
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 1, "test agenda: s-a deschis fara seif");
+    serial_println!("test: agenda: fara seif ramane blocata");
+    put("/disk/parola-agenda.txt", b"parola-de-test-agenda\n");
+    assert!(run("/bin/seif", &["seif", "creeaza", "--test", "--parola-din", "/disk/parola-agenda.txt"]) == 0, "test agenda: seiful de test");
+    assert!(run("/bin/agenda", &["agenda", "adauga", "2026-12-24", "18:00", "Cina", "de", "Craciun"]) == 0, "test agenda: adauga");
+    assert!(seif::get("/disk/agenda.cheie").is_some_and(|k| k.len() == 32), "test agenda: cheia nu e in seif");
+    assert!(fs::kind("/disk/agenda.cheie").is_err(), "test agenda: cheia e scrisa ca fisier");
+    let file = fs::read_all("/disk/agenda/agenda.cus").expect("test agenda: agenda.cus lipseste");
+    assert!(file.starts_with(b"CYBAGND1") && !file.windows(7).any(|w| w == b"Craciun"), "test agenda: fisierul nu e criptat");
+    serial_println!("test: agenda: cheia doar in seif, fisierul criptat ({} octeti)", file.len());
+    assert!(run("/bin/agenda", &["agenda", "contact-nou", "Ion", "Popescu,", "0722", "000", "111,", "ion@exemplu.ro"]) == 0, "test agenda: contact");
+    assert!(run("/bin/agenda", &["agenda", "adauga", "2026-02-30", "zi", "gresita"]) == 1, "test agenda: data gresita primita");
+    assert!(run("/bin/agenda", &["agenda", "contacte", "popescu"]) == 0, "test agenda: contacte");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typing = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(40);
+        }
+    };
+    let app = proc::spawn_path("/bin/agenda", &["agenda"]).expect("test: /bin/agenda");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test agenda: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    key(Key::Ctrl('n'), 300); // the date is today already; the hour field is the one in use
+    typing("09:30");
+    key(Key::Tab, 100);
+    typing("Sedinta de proba");
+    key(Key::Enter, 600);
+    serial_println!("AGENDA: captura");
+    sched::sleep_ms(800);
+    key(Key::Tab, 300);
+    key(Key::Delete, 300);
+    key(Key::Delete, 600);
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test agenda: fereastra nu s-a inchis");
+    assert!(run("/bin/agenda", &["agenda", "azi"]) == 0, "test agenda: azi");
+    assert!(run("/bin/agenda", &["agenda", "contacte"]) == 0, "test agenda: contacte dupa stergere");
+
+    seif::close();
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 1, "test agenda: s-a deschis cu seiful inchis");
+    assert!(run("/bin/seif", &["seif", "deschide", "--parola-din", "/disk/parola-agenda.txt"]) == 0, "test agenda: seiful nu se deschide");
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 0, "test agenda: lista dupa redeschidere");
+    let mut bad = fs::read_all("/disk/agenda/agenda.cus").expect("test agenda: agenda.cus");
+    let at = bad.len() / 2;
+    bad[at] ^= 1;
+    put("/disk/agenda/agenda.cus", &bad);
+    assert!(run("/bin/agenda", &["agenda", "lista"]) == 1, "test agenda: un octet schimbat a trecut");
+    serial_println!("test: agenda OK");
+}
+
 /// P6-TUF-59 (coada #57), scenario `foto`: the image editor without a window (steps, a PNG that opens again, refusals)
 /// and in its window (turn, crop frame, resize, undo, gray, Ctrl+S to a new file, Esc twice when not saved).
 #[cfg(feature = "test-foto")]
@@ -5106,7 +5387,7 @@ fn test_copies() {
     serial_println!("test: copii: lista neagra, cai, setari, rotatia, programarea, ustar pe bucati OK");
 
     // 2. The files of the test "stick".
-    for d in ["/disk/documente", "/disk/documente/firmware", "/disk/documente/adanc", "/disk/documente/adanc/mai adanc", "/disk/config", "/disk/sincron", "/disk/hub"] {
+    for d in ["/disk/documente", "/disk/documente/firmware", "/disk/documente/adanc", "/disk/documente/adanc/mai adanc", "/disk/config", "/disk/sincron", "/disk/hub", "/disk/agenda"] {
         mkdir(d);
     }
     put("/disk/documente/a.txt", b"varianta buna");
@@ -5120,6 +5401,7 @@ fn test_copies() {
     put("/disk/documente/github.token", b"NU SE COPIAZA");
     put("/disk/config/copii.toml", b"# test\npastreaza = 7\n");
     put("/disk/sincron/s.txt", b"din sincron");
+    put("/disk/agenda/agenda.cus", b"CYBAGND1 agenda criptata de proba"); // P6-TUF-60: the agenda is copied too
     put("/disk/seif.cus", b"CYBSEIF1 seif de proba");
     let _ = fs::remove("/disk/hub/copii.cheie");
     let r = copii::command(&["acum"]);
@@ -5130,11 +5412,11 @@ fn test_copies() {
     // 3. A copy, checked.
     let line = copii::make().expect("test copii: copia");
     serial_println!("{}", line);
-    assert!(line.contains("8 fisiere") && line.contains("verificata") && line.contains("sarite (lista neagra): 3"), "test copii: {}", line);
+    assert!(line.contains("9 fisiere") && line.contains("verificata") && line.contains("sarite (lista neagra): 3"), "test copii: {}", line);
     let first = copii::names().pop().expect("test copii: nicio copie");
     let path = format!("/disk/copii/{}", first);
     let v = copii::command(&["verifica", &first]);
-    assert!(v.contains("e buna: 8 fisiere"), "test copii: verifica: {}", v);
+    assert!(v.contains("e buna: 9 fisiere"), "test copii: verifica: {}", v);
     serial_println!("COPII: prima {}", first);
 
     // 4. Damaged, cut, wrong key: refused.
@@ -5198,7 +5480,7 @@ fn test_copies() {
     let trash: Vec<String> = fs::list("/disk/.cos/copii").unwrap_or_default().into_iter().map(|(n, _)| n).collect();
     assert!(trash.iter().any(|t| read(&format!("/disk/.cos/copii/{}/documente/a.txt", t)) == b"varianta stricata"), "test copii: varianta veche nu e in cos: {:?}", trash);
     let r = copii::command(&["pune-la-loc", &first]);
-    assert!(r.contains("8 fisiere puse la loc"), "test copii: toate: {}", r);
+    assert!(r.contains("9 fisiere puse la loc") && read("/disk/agenda/agenda.cus").starts_with(b"CYBAGND1"), "test copii: toate: {}", r);
     assert!(read("/disk/documente/adanc/mai adanc/jos.txt") == b"jos de tot" && read("/disk/documente/mare.bin") == big, "test copii: fisierele puse la loc");
     assert!(read("/disk/documente/firmware/nvidia.bin") == b"NU SE COPIAZA");
     assert!(copii::command(&["pune-la-loc", &first, "documente/nu-exista.txt"]).contains("nu e in copie"));

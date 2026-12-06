@@ -2,7 +2,7 @@
 cuvinte: backup copie rezerva salvare restaurare pune la loc arhiva
 program: copii
 
-Dosarele documente, config, sincron (si seiful) se copiaza pe stick, in /usb/copii, criptat.
+Dosarele documente, config, sincron, agenda (si seiful) se copiaza pe stick, in /usb/copii, criptat.
 Fiecare copie e citita inapoi si verificata inainte sa primeasca numele final.
 Se pastreaza ultimele 7 copii, plus una pe saptamana, 4 saptamani; cele vechi merg in cos.
 Nu intra niciodata: firmware/, cheile (*.cheie), github.token, cyber.rw.

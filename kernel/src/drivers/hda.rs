@@ -8,6 +8,11 @@
 //! DMA memory (`frame::pin`). A system thread follows the card's position (LPIB) every 10 ms, clears what was played (so an
 //! idle ring plays silence, never old sound) and stops the stream after a second of silence.
 //!
+//! P6-TUF-61 (coada #59): recording. The first input stream fills its own 128 KiB ring from an ADC whose path reaches
+//! an input pin (microphone first, then line in); a program takes what was captured (`SYS_AUDIO` ops 7-9, system programs
+//! only). The ring starts filled with 0xA5 (and every piece read is filled again), so a card that does not write shows up
+//! as a loud constant instead of passing for silence. Tested only in QEMU (`hda-micro` / `hda-duplex`) for now.
+//!
 //! Centre's conditions (5 Dec, 11:00): started at boot only under a hypervisor (QEMU); on real hardware it stays off until
 //! the explicit command (`sunet porneste`), and it is never started while the stick holds a board test (`swap_refused`).
 //! Only the sound card's own registers are touched.
@@ -30,6 +35,12 @@ const FORMAT_48K_16_STEREO: u16 = 0x0011;
 const STREAM_TAG: u8 = 1;
 /// Bytes kept between the card's position and new data after an underrun (the card fetches ahead into its FIFO).
 const LEAD: u64 = 4096;
+/// Stream tag of the recording stream (the ADC is told the same tag).
+const REC_TAG: u8 = 2;
+/// What the recording ring holds before the card writes into it.
+const REC_FILL: u8 = 0xA5;
+/// A recording nobody reads for this long stops by itself (its program died or forgot it).
+const REC_IDLE_MS: u64 = 2000;
 
 // Controller registers (offsets in BAR 0).
 const GCAP: u64 = 0x00;
@@ -84,6 +95,7 @@ const P_OUT_AMP: u32 = 0x12;
 
 /// Widget types (widget caps bits 23:20).
 const W_DAC: u32 = 0;
+const W_ADC: u32 = 1;
 const W_MIXER: u32 = 2;
 const W_SELECTOR: u32 = 3;
 const W_PIN: u32 = 4;
@@ -111,6 +123,9 @@ fn device_name(config: u32) -> &'static str {
         0 => "iesire de linie",
         1 => "difuzor",
         2 => "casti",
+        8 => "intrare de linie",
+        9 => "aux",
+        0xA => "microfon",
         _ => "alta",
     }
 }
@@ -148,6 +163,18 @@ pub struct Hda {
     last_lpib: u64,
     last_write_ms: u64,
     pub underruns: u64,
+    /// P6-TUF-61: the recording side (None = no input path on the codec or no input stream).
+    pub input: Option<String>,
+    rec_stream: u64,
+    rec_ring: *mut u8,
+    rec_bdl_phys: u64,
+    pub recording: bool,
+    /// Bytes ever captured by the card and taken by the program (absolute counts).
+    pub captured: u64,
+    pub taken: u64,
+    rec_lpib: u64,
+    rec_last_read_ms: u64,
+    pub overruns: u64,
 }
 
 // SAFETY: the raw pointers point at this driver's own pinned DMA memory and mapped registers; the driver lives behind
@@ -417,6 +444,72 @@ impl Hda {
         None
     }
 
+    /// P6-TUF-61: whether `target` (a pin) is reached from `nid` (an ADC, then mixers / selectors), as (node, connection
+    /// index) steps from the ADC; at most 5 widgets deep.
+    fn find_pin(widgets: &[Widget], nid: u8, target: u8, depth: usize, steps: &mut Vec<(u8, usize)>) -> bool {
+        if nid == target {
+            return true;
+        }
+        let Some(w) = widgets.iter().find(|w| w.nid == nid) else { return false };
+        if depth > 5 || !(w.kind() == W_ADC || w.kind() == W_MIXER || w.kind() == W_SELECTOR) || steps.iter().any(|s| s.0 == nid) {
+            return false;
+        }
+        for (i, &c) in w.conns.iter().enumerate() {
+            steps.push((nid, i));
+            if Self::find_pin(widgets, c, target, depth + 1, steps) {
+                return true;
+            }
+            steps.pop();
+        }
+        false
+    }
+
+    /// P6-TUF-61: one input path (microphone first, then line in, then aux) from a pin to an ADC: powered, selected,
+    /// unmuted at 0 dB, the pin's input on, the ADC told our recording tag and format. Its text, or None.
+    fn set_up_input(&mut self, widgets: &[Widget]) -> Option<String> {
+        let mut pins: Vec<&Widget> = widgets
+            .iter()
+            .filter(|w| w.kind() == W_PIN && w.pin_caps & 1 << 5 != 0 && w.config >> 30 != 1 && matches!(w.config >> 20 & 0xF, 8 | 9 | 0xA))
+            .collect();
+        pins.sort_by_key(|w| match w.config >> 20 & 0xF {
+            0xA => 0,
+            8 => 1,
+            _ => 2,
+        });
+        for pin in pins {
+            for adc in widgets.iter().filter(|w| w.kind() == W_ADC) {
+                let mut steps = Vec::new();
+                if !Self::find_pin(widgets, adc.nid, pin.nid, 0, &mut steps) {
+                    continue;
+                }
+                let mut text = format!("pin {:#04x} ({})", pin.nid, device_name(pin.config));
+                for &(nid, i) in steps.iter().rev() {
+                    let Some(w) = widgets.iter().find(|w| w.nid == nid) else { continue };
+                    let _ = self.verb(nid, SET_POWER, 0);
+                    if w.kind() != W_MIXER && w.conns.len() > 1 {
+                        let _ = self.verb(nid, SET_CONN_SELECT, i as u8);
+                    }
+                    if w.caps & 1 << 1 != 0 {
+                        let _ = self.verb4(nid, SET_AMP4, 0x4000 | 0x3000 | (i as u16) << 8 | (w.in_amp & 0x7F) as u16);
+                    }
+                    if w.kind() != W_ADC {
+                        text.push_str(&format!(" -> {:#04x}", nid));
+                    }
+                }
+                let _ = self.verb(pin.nid, SET_POWER, 0);
+                let _ = self.verb(pin.nid, SET_PIN_CTL, 0x20); // input on
+                if pin.caps & 1 << 1 != 0 {
+                    let _ = self.verb4(pin.nid, SET_AMP4, 0x4000 | 0x3000 | (pin.in_amp & 0x7F) as u16);
+                }
+                let _ = self.verb4(adc.nid, SET_FORMAT4, FORMAT_48K_16_STEREO);
+                let _ = self.verb(adc.nid, SET_STREAM, REC_TAG << 4);
+                text.push_str(&format!(" -> ADC {:#04x}", adc.nid));
+                return Some(text);
+            }
+        }
+        None
+    }
+
     /// Powers, selects and unmutes every output path; tells the DACs our stream tag and format.
     fn set_up_paths(&mut self, widgets: &[Widget]) -> Vec<Path> {
         let mut pins: Vec<&Widget> = widgets
@@ -495,7 +588,12 @@ impl Hda {
 
     /// Resets and programs the output stream (BDL, length, format, tag); it starts at position 0.
     fn stream_setup(&mut self) {
-        let sd = self.stream;
+        self.program_stream(self.stream, self.bdl_phys, STREAM_TAG);
+        self.last_lpib = 0;
+    }
+
+    /// Resets stream descriptor `sd` and points it at a ring of RING bytes in PIECES pieces (list at `bdl`).
+    fn program_stream(&mut self, sd: u64, bdl: u64, tag: u8) {
         self.w8(sd + SD_CTL, self.r8(sd + SD_CTL) & !0x02);
         self.wait(10, |h| h.r8(sd + SD_CTL) & 0x02 == 0);
         self.w8(sd + SD_CTL, 0x01);
@@ -503,13 +601,79 @@ impl Hda {
         self.w8(sd + SD_CTL, 0x00);
         self.wait(10, |h| h.r8(sd + SD_CTL) & 0x01 == 0);
         self.w8(sd + SD_STS, 0x1C);
-        self.w32(sd + SD_BDPL, self.bdl_phys as u32);
-        self.w32(sd + SD_BDPU, (self.bdl_phys >> 32) as u32);
+        self.w32(sd + SD_BDPL, bdl as u32);
+        self.w32(sd + SD_BDPU, (bdl >> 32) as u32);
         self.w32(sd + SD_CBL, RING as u32);
         self.w16(sd + SD_LVI, (PIECES - 1) as u16);
         self.w16(sd + SD_FMT, FORMAT_48K_16_STEREO);
-        self.w8(sd + SD_CTL + 2, STREAM_TAG << 4);
-        self.last_lpib = 0;
+        self.w8(sd + SD_CTL + 2, tag << 4);
+    }
+
+    /// P6-TUF-61: starts recording into the input ring (filled with REC_FILL first).
+    pub fn record_start(&mut self) -> Result<(), &'static str> {
+        if self.input.is_none() {
+            return Err("placa nu are o intrare de sunet (microfon sau linie)");
+        }
+        if self.recording {
+            return Err("inregistreaza deja");
+        }
+        // SAFETY: the recording ring is this driver's own RING bytes of DMA memory.
+        unsafe { core::ptr::write_bytes(self.rec_ring, REC_FILL, RING) };
+        dma_sync(self.rec_ring, RING);
+        self.program_stream(self.rec_stream, self.rec_bdl_phys, REC_TAG);
+        self.w8(self.rec_stream + SD_CTL, 0x02);
+        self.recording = true;
+        (self.captured, self.taken, self.rec_lpib, self.overruns) = (0, 0, 0, 0);
+        self.rec_last_read_ms = now_ms();
+        Ok(())
+    }
+
+    /// Follows the recording stream's position (bytes the card wrote).
+    pub fn record_update(&mut self) {
+        if !self.recording {
+            return;
+        }
+        let lpib = (self.r32(self.rec_stream + SD_LPIB) as u64).min(RING as u64 - 1);
+        self.captured += (lpib + RING as u64 - self.rec_lpib) % RING as u64;
+        self.rec_lpib = lpib;
+    }
+
+    /// Copies what was captured and not yet taken (whole frames) into `out`; the ring part read is filled again.
+    pub fn record_read(&mut self, out: &mut [u8]) -> usize {
+        self.record_update();
+        self.rec_last_read_ms = now_ms();
+        if self.captured - self.taken > (RING - 8192) as u64 {
+            // The program was too slow: the oldest sound was written over. Keep the newest half ring.
+            self.overruns += 1;
+            self.taken = self.captured - (RING / 2) as u64;
+        }
+        let n = ((self.captured - self.taken) as usize).min(out.len()) & !3;
+        let at = (self.taken % RING as u64) as usize;
+        let first = n.min(RING - at);
+        for (dst, src, len) in [(0usize, at, first), (first, 0, n - first)] {
+            if len == 0 {
+                continue;
+            }
+            // SAFETY: `src..src + len` is inside the ring (as in `clear`); the cached copy is dropped first so the bytes
+            // the card wrote by DMA are read; the destination is the caller's buffer of at least `n` bytes.
+            unsafe {
+                let p = self.rec_ring.add(src);
+                dma_sync(p, len);
+                core::ptr::copy_nonoverlapping(p, out.as_mut_ptr().add(dst), len);
+                core::ptr::write_bytes(p, REC_FILL, len);
+                dma_sync(p, len);
+            }
+        }
+        self.taken += n as u64;
+        n
+    }
+
+    pub fn record_stop(&mut self) {
+        if self.recording {
+            self.w8(self.rec_stream + SD_CTL, self.r8(self.rec_stream + SD_CTL) & !0x02);
+            self.wait(10, |h| h.r8(h.rec_stream + SD_CTL) & 0x02 == 0);
+            self.recording = false;
+        }
     }
 
     fn start_stream(&mut self) {
@@ -611,6 +775,14 @@ impl Hda {
         for p in &self.paths {
             s.push_str(&format!("sunet: iesire {}\n", p));
         }
+        match &self.input {
+            Some(i) => s.push_str(&format!(
+                "sunet: intrare {}{}\n",
+                i,
+                if self.recording { format!(", inregistreaza ({} octeti)", self.captured) } else { String::new() }
+            )),
+            None => s.push_str("sunet: fara intrare de inregistrare\n"),
+        }
         s.push_str(&format!(
             "sunet: volum {}%, flux {} (48000 Hz, 16 biti, stereo), {} octeti in asteptare, {} goluri\n",
             self.volume,
@@ -661,6 +833,16 @@ fn start() -> Result<Hda, String> {
         last_lpib: 0,
         last_write_ms: 0,
         underruns: 0,
+        input: None,
+        rec_stream: 0,
+        rec_ring: core::ptr::null_mut(),
+        rec_bdl_phys: 0,
+        recording: false,
+        captured: 0,
+        taken: 0,
+        rec_lpib: 0,
+        rec_last_read_ms: 0,
+        overruns: 0,
     };
     let gcap = h.r16(GCAP);
     let (oss, iss) = ((gcap >> 12 & 0xF) as u64, (gcap >> 8 & 0xF) as u64);
@@ -696,6 +878,9 @@ fn start() -> Result<Hda, String> {
         for p in &h.paths {
             crate::info!("sunet: iesire {}", p);
         }
+        if iss > 0 {
+            h.input = h.set_up_input(&widgets);
+        }
         break;
     }
     if h.paths.is_empty() {
@@ -721,6 +906,28 @@ fn start() -> Result<Hda, String> {
     h.ring = ring;
     h.stream_setup();
     crate::info!("sunet: flux de iesire la {:#x}, inel de {} KiB la {:#x} ({} bucati), lista la {:#x}", h.stream, RING / 1024, ring_phys, PIECES, bdl_phys);
+    if h.input.is_some() {
+        // P6-TUF-61: the first input stream, with its own list and ring.
+        let (rec_bdl_phys, rec_bdl) = dma_pages(1).ok_or("fara memorie DMA pentru lista inregistrarii")?;
+        let (rec_ring_phys, rec_ring) = dma_pages((RING as u64).div_ceil(PAGE_SIZE)).ok_or("fara memorie DMA pentru inelul inregistrarii")?;
+        for i in 0..PIECES {
+            let piece = (RING / PIECES) as u64;
+            // SAFETY: entry i of the recording BDL page, as for the output list above.
+            unsafe {
+                let e = rec_bdl.add(16 * i);
+                (e as *mut u64).write_volatile(rec_ring_phys + piece * i as u64);
+                (e.add(8) as *mut u32).write_volatile(piece as u32);
+                (e.add(12) as *mut u32).write_volatile(0);
+            }
+        }
+        dma_sync(rec_bdl, 16 * PIECES);
+        h.rec_stream = 0x80;
+        h.rec_bdl_phys = rec_bdl_phys;
+        h.rec_ring = rec_ring;
+        crate::info!("sunet: intrare {}, flux de intrare la {:#x}, inel la {:#x}", h.input.as_deref().unwrap_or(""), h.rec_stream, rec_ring_phys);
+    } else {
+        crate::info!("sunet: fara intrare de inregistrare");
+    }
     Ok(h)
 }
 
@@ -776,6 +983,11 @@ fn follow() {
         h.update();
         if h.running && h.pending() == 0 && now_ms().saturating_sub(h.last_write_ms) > 1000 {
             h.stop_stream();
+        }
+        h.record_update();
+        if h.recording && now_ms().saturating_sub(h.rec_last_read_ms) > REC_IDLE_MS {
+            crate::info!("sunet: inregistrarea s-a oprit singura (nimeni nu o mai citea)");
+            h.record_stop();
         }
     }
 }

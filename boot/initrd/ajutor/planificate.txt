@@ -1,0 +1,18 @@
+# Sarcini planificate
+cuvinte: planificate program ora fixa zilnic saptamanal amintire alarma copii automat cron
+program: planificate
+
+Ce ruleaza singur la o ora fixa. Fiecare sarcina are un nume, cand ruleaza si ce face:
+  cand:    zilnic 08:00  |  vineri 20:30 (o zi a saptamanii)  |  la 4 ore (de la ultima rulare)
+  ce face: copii (o copie de rezerva)  |  amintire <text> (un anunt pe bara, pana dai clic pe el)
+           |  porneste <program> (un program al OS-ului, de ex. agenda)
+Ora e cea de pe bara (ceasul calculatorului + fusul orar din Setari).
+O sarcina noua incepe sa numere de cand o adaugi; una ratata cat calculatorul era oprit
+ruleaza o singura data, la prima ocazie.
+Fereastra: Ctrl+N = sarcina noua, Spatiu = porneste / opreste, Del = sterge.
+Orice schimbare intreaba intai "Sigur?": Enter = da, Esc = nu.
+Din terminal: planificate (lista), planificate adauga pastile zilnic 08:00 amintire ia pastilele,
+planificate opreste|porneste|sterge <nume>, apoi planificate confirma (sau renunta);
+planificate ruleaza <nume> o porneste acum.
+Lista e in config/planificate.txt pe stick; ce a rulat, in config/planificate.stare.
+Copiile automate ale sistemului (la cateva ore) raman in Setari > Pornire.
