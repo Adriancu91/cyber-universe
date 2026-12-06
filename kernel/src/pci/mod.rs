@@ -29,6 +29,9 @@ struct Ecam {
 
 static DEVICES: crate::sched::Mutex<Vec<Device>> = crate::sched::Mutex::new(Vec::new());
 
+/// P6-TUF-54: which driver started which device ((bus, dev, func), driver), for the device manager.
+static CLAIMS: crate::sched::Mutex<Vec<((u8, u8, u8), &'static str)>> = crate::sched::Mutex::new(Vec::new());
+
 impl Device {
     pub fn read32(&self, offset: u16) -> u32 {
         // SAFETY: `config` is the mapped (uncached) configuration page of this function; offset < 4096, aligned.
@@ -143,6 +146,19 @@ impl Device {
     pub fn enable_as(&self, who: &str) {
         self.set_command_bit(1, "Memory Space", who);
         self.set_command_bit(2, "Bus Master", who);
+    }
+
+    /// Notes that `driver` started this device (called once the driver works, not when it only tries).
+    pub fn claim(&self, driver: &'static str) {
+        let at = (self.bus, self.dev, self.func);
+        let mut claims = CLAIMS.lock();
+        claims.retain(|c| c.0 != at);
+        claims.push((at, driver));
+    }
+
+    /// The driver that started this device, if one did.
+    pub fn driver(&self) -> Option<&'static str> {
+        CLAIMS.lock().iter().find(|c| c.0 == (self.bus, self.dev, self.func)).map(|c| c.1)
     }
 
     /// bus:device.function, as `lspci` shows it.

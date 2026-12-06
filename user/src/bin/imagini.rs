@@ -1,7 +1,8 @@
 //! The image viewer (P6-TUF-15, coada #13 of the TUF lab = O2): PNG, JPEG and BMP pictures, decoded from scratch
 //! (`png.rs`, `jpeg.rs`, `bmp.rs`). `imagini <file>` opens a picture; the other pictures of its folder follow with
 //! n / p (or the buttons). The picture fits the window at first; + and - zoom (nearest pixel), 0 fits again, 1 = 100%,
-//! the arrows move a zoomed picture, r turns it a quarter clockwise, Esc closes. Without a file: the first picture on
+//! the arrows move a zoomed picture, r turns it a quarter clockwise, f starts the slideshow (`prezentare`) from it, e opens it in the editor (`foto`),
+//! Esc closes. Without a file: the first picture on
 //! the stick (/usb, else /disk).
 //! Inspiration (ideas only): the simple photo viewers of desktop systems (one picture, next / previous, zoom, rotate).
 #![no_std]
@@ -15,12 +16,15 @@ mod png;
 mod jpeg;
 #[path = "../bmp.rs"]
 mod bmp;
+#[path = "../poze.rs"]
+mod poze;
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use cyber_user::gfx::{Canvas, Event, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, Window};
-use cyber_user::{close, error_text, open, println, read};
+use cyber_user::{error_text, println};
+use poze::{decode, pictures_in, read_file};
 use png::Picture;
 
 cyber_user::entry!(main);
@@ -33,8 +37,6 @@ const W: usize = 800;
 const H: usize = 600;
 const BAR_H: usize = 30;
 const VIEW_H: usize = H - BAR_H;
-/// The largest file read (bytes).
-const MAX_FILE: usize = 32 * 1024 * 1024;
 
 const BG: u32 = 0x00_20_22_26;
 const BAR: u32 = 0x00_E2_E7_EC;
@@ -47,64 +49,6 @@ const BUTTONS: [(usize, usize, &str, char); 6] =
     [(4, 36, "<", 'p'), (44, 36, ">", 'n'), (88, 36, "-", '-'), (128, 36, "+", '+'), (168, 60, "Fit", '0'), (232, 36, "R", 'r')];
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
-
-/// Whether the name looks like a picture this viewer opens.
-fn is_picture_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg", ".bmp"].iter().any(|e| lower.ends_with(e))
-}
-
-fn read_file(path: &str) -> Result<Vec<u8>, String> {
-    let size = cyber_user::stat(path);
-    if size < 0 {
-        return Err(format!("{}: {}", path, error_text(size)));
-    }
-    if size as usize > MAX_FILE {
-        return Err(format!("{}: fisier prea mare ({} octeti)", path, size));
-    }
-    let fd = open(path);
-    if fd < 0 {
-        return Err(format!("{}: {}", path, error_text(fd)));
-    }
-    let mut data = alloc::vec![0u8; size as usize];
-    let mut at = 0;
-    while at < data.len() {
-        let n = read(fd, &mut data[at..]);
-        if n <= 0 {
-            break;
-        }
-        at += n as usize;
-    }
-    close(fd);
-    data.truncate(at);
-    Ok(data)
-}
-
-/// The decoder chosen by the file's first bytes (not its name).
-fn decode(data: &[u8]) -> Result<Picture, String> {
-    if png::is_png(data) {
-        png::decode(data)
-    } else if jpeg::is_jpeg(data) {
-        jpeg::decode(data)
-    } else if bmp::is_bmp(data) {
-        bmp::decode(data)
-    } else {
-        Err(String::from("nu e o imagine PNG, JPEG sau BMP"))
-    }
-}
-
-/// The pictures in `dir`, by name.
-fn pictures_in(dir: &str) -> Vec<String> {
-    let mut buf = alloc::vec![0u8; 32 * 1024];
-    let n = cyber_user::list(dir, &mut buf);
-    if n <= 0 {
-        return Vec::new();
-    }
-    let mut names: Vec<String> =
-        String::from_utf8_lossy(&buf[..n as usize]).lines().filter(|l| !l.ends_with('/') && is_picture_name(l)).map(|l| l.to_string()).collect();
-    names.sort();
-    names
-}
 
 fn rotate(p: &Picture) -> Picture {
     let (w, h) = (p.width, p.height);
@@ -191,6 +135,16 @@ impl Viewer {
                 self.pan = (0, 0);
             }
             '1' => self.zoom = Some(256),
+            // P6-TUF-57: the slideshow, from this picture, over the whole screen.
+            'f' if !self.names.is_empty() => {
+                let r = cyber_user::spawn_with("/bin/prezentare", &self.path());
+                println!("imagini: prezentare de la {} ({})", self.path(), if r < 0 { error_text(r) } else { "pornita" });
+            }
+            // P6-TUF-59: the image editor, on this picture.
+            'e' if self.picture.is_some() => {
+                let r = cyber_user::spawn_with("/bin/foto", &self.path());
+                println!("imagini: editor pentru {} ({})", self.path(), if r < 0 { error_text(r) } else { "pornit" });
+            }
             'r' => {
                 if let Some(p) = &self.picture {
                     self.picture = Some(rotate(p));

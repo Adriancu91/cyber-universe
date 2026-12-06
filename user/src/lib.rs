@@ -141,6 +141,7 @@ pub mod tema;
 pub mod text;
 
 /// Negative results of system calls.
+pub const E_INVALID: i64 = -1;
 pub const E_NOT_FOUND: i64 = -3;
 pub const E_IS_DIR: i64 = -4;
 
@@ -359,10 +360,36 @@ pub fn restart_needed(buf: &mut [u8]) -> Option<(&str, &str)> {
     core::str::from_utf8(&buf[..n as usize]).ok()?.split_once('\t')
 }
 
+/// P6-TUF-56: the lock screen (the kernel's `SYS_LOCK`). Unlocking is only by typing the vault's password on it.
+pub mod lock {
+    use super::syscall3;
+    const SYS_LOCK: u64 = 54;
+    /// Locks the screen now (the vault closes too). `E_NOT_FOUND`: there is no vault, whose password would unlock it.
+    pub fn now() -> i64 {
+        syscall3(SYS_LOCK, 0, 0, 0)
+    }
+    pub fn is_locked() -> bool {
+        syscall3(SYS_LOCK, 1, 0, 0) == 1
+    }
+    /// Lock after `m` minutes without a key press or mouse move (0 = never), from now on.
+    pub fn set_idle_minutes(m: u64) {
+        syscall3(SYS_LOCK, 2, m, 0);
+    }
+    pub fn idle_minutes() -> u64 {
+        syscall3(SYS_LOCK, 3, 0, 0).max(0) as u64
+    }
+}
+
 /// P6-TUF-30: the Privacy page's facts (see the kernel's sysinfo kind 7): `prog`, `secret` and `nucleu` rows,
 /// tab-separated. Returns the bytes written to `buf` or a negative error (E_INVALID: `buf` too small).
 pub fn privacy(buf: &mut [u8]) -> i64 {
     syscall3(SYS_SYSINFO, 7, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
+/// P6-TUF-54: the device manager's facts (the kernel's sysinfo kind 8): `pci`, `usb` and `nucleu` rows,
+/// tab-separated. Returns the bytes written to `buf` or a negative error (E_INVALID: `buf` too small).
+pub fn devices(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_SYSINFO, 8, buf.as_mut_ptr() as u64, buf.len() as u64)
 }
 
 /// Stops the program `id` (it ends with code -9).

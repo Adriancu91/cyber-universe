@@ -10,6 +10,7 @@ pub const SYS_UDP_SEND: u64 = 28;
 pub const SYS_UDP_RECV: u64 = 29;
 pub const SYS_NET_INFO: u64 = 30;
 pub const SYS_PING: u64 = 31;
+pub const SYS_NET_MODE: u64 = 53;
 
 pub const E_TIMEOUT: i64 = -17;
 pub const E_REFUSED: i64 = -18;
@@ -133,6 +134,42 @@ pub fn info() -> Option<Info> {
         sent: u64_at(28),
         received: u64_at(36),
     })
+}
+
+/// P6-TUF-55: how the computer gets its address.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mode {
+    /// From the network (DHCP); `dns` = a name server chosen by hand instead of DHCP's.
+    Dhcp { dns: Option<Ipv4> },
+    Fixed { ip: Ipv4, mask: Ipv4, gateway: Ipv4, dns: Ipv4 },
+}
+
+/// The current mode (`Err(E_NO_NETWORK)` without a network card).
+pub fn mode() -> Result<Mode, i64> {
+    let mut r = [0u8; 17];
+    let n = syscall3(SYS_NET_MODE, 0, r.as_mut_ptr() as u64, r.len() as u64);
+    if n < 0 {
+        return Err(n);
+    }
+    let a = |i: usize| [r[1 + i * 4], r[2 + i * 4], r[3 + i * 4], r[4 + i * 4]];
+    Ok(if r[0] == 1 { Mode::Fixed { ip: a(0), mask: a(1), gateway: a(2), dns: a(3) } } else { Mode::Dhcp { dns: Some(a(3)).filter(|d| *d != [0; 4]) } })
+}
+
+/// Sets the mode now (the kernel checks the address, mask and gateway: `E_INVALID` when they do not fit together;
+/// `E_DENIED` for an installed app). Saving it for the next start is the Settings file's job (`retea*` keys).
+pub fn set_mode(m: Mode) -> Result<(), i64> {
+    let mut r = [0u8; 17];
+    match m {
+        Mode::Dhcp { dns } => r[13..17].copy_from_slice(&dns.unwrap_or([0; 4])),
+        Mode::Fixed { ip, mask, gateway, dns } => {
+            r[0] = 1;
+            for (i, a) in [ip, mask, gateway, dns].iter().enumerate() {
+                r[1 + i * 4..5 + i * 4].copy_from_slice(a);
+            }
+        }
+    }
+    let n = syscall3(SYS_NET_MODE, 1, r.as_ptr() as u64, r.len() as u64);
+    if n < 0 { Err(n) } else { Ok(()) }
 }
 
 /// One ping to `ip`: the round-trip time in milliseconds.

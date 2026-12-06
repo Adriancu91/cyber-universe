@@ -24,10 +24,16 @@ pub static NIC: crate::sched::Mutex<Option<Box<dyn Card>>> = crate::sched::Mutex
 
 /// Starts the first supported card (Intel first, then Realtek) and keeps it in `NIC`.
 pub fn init_global() {
-    let card: Option<Box<dyn Card>> = match super::e1000::init() {
-        Some(n) => Some(Box::new(n)),
-        None => super::rtl8168::init().map(|n| Box::new(n) as Box<dyn Card>),
+    let (card, name): (Option<Box<dyn Card>>, &'static str) = match super::e1000::init() {
+        Some(n) => (Some(Box::new(n)), "e1000"),
+        None => (super::rtl8168::init().map(|n| Box::new(n) as Box<dyn Card>), "rtl8168"),
     };
+    // P6-TUF-54: the card that started is the first one its driver supports (the same search as `init`).
+    if card.is_some() {
+        if let Some(d) = crate::pci::devices().into_iter().find(|d| driver_for(d.vendor, d.device) == Some(name)) {
+            d.claim(name);
+        }
+    }
     *NIC.lock() = card;
 }
 

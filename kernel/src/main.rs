@@ -147,6 +147,17 @@ extern "C" fn kernel_main() -> ! {
     // cyber.rw wins, and every disk goes into the disk inventory.
     let nvme = drivers::nvme::init().map(|d| ("nvme", alloc::boxed::Box::new(d) as alloc::boxed::Box<dyn block::BlockDevice>));
     let sata = drivers::ahci::init().map(|d| ("sata", alloc::boxed::Box::new(d) as alloc::boxed::Box<dyn block::BlockDevice>));
+    // P6-TUF-54: the device manager shows which controller each disk driver took (both use the first one).
+    if nvme.is_some() {
+        if let Some(d) = pci::find(0x01, 0x08, 0x02) {
+            d.claim("nvme");
+        }
+    }
+    if sata.is_some() {
+        if let Some(d) = pci::find(0x01, 0x06, 0x01) {
+            d.claim("ahci");
+        }
+    }
     fs::mount_own([nvme, sata].into_iter().flatten().collect(), "/disk");
     drivers::nic::init_global();
     net::init();
@@ -253,6 +264,36 @@ fn apply_settings() {
     if ro {
         drivers::keyboard::set_layout(drivers::keyboard::Layout::Ro);
         info!("tastatura: aranjament romanesc (din setari, {})", path);
+    }
+    // P6-TUF-55: the network settings (`retea = "fix"` with `retea_ip`, `retea_masca`, `retea_ruta`, `retea_dns`;
+    // with DHCP, `retea_dns` alone picks the name server). A broken fixed setting is ignored: DHCP stays.
+    if net::config().is_some() {
+        let value = |key: &str| {
+            text.lines()
+                .filter_map(|l| l.split_once('='))
+                .find(|(k, _)| k.trim() == key)
+                .map(|(_, v)| alloc::string::String::from(v.trim().trim_matches('"')))
+        };
+        let ip = |key: &str| value(key).and_then(|v| net::parse_ip(&v));
+        if value("retea").as_deref() == Some("fix") {
+            match (ip("retea_ip"), ip("retea_masca"), ip("retea_ruta").or(Some([0; 4])), ip("retea_dns").or(Some([0; 4]))) {
+                (Some(ip), Some(mask), Some(gateway), Some(dns)) => {
+                    net::set_mode(net::Mode::Fixed { ip, mask, gateway, dns });
+                    info!("retea: adresa fixa din setari ({})", path);
+                }
+                _ => warn!("retea: setarile de adresa fixa din {} sunt incomplete; raman pe DHCP", path),
+            }
+        } else if let Some(dns) = ip("retea_dns") {
+            net::set_mode(net::Mode::Dhcp { dns: Some(dns) });
+            info!("retea: DNS ales de mana din setari ({})", path);
+        }
+    }
+    // P6-TUF-56: lock the screen after `blocare_dupa` idle minutes (needs a vault; 0 or nothing = never).
+    if let Some(m) = text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "blocare_dupa").and_then(|(_, v)| v.trim().trim_matches('"').parse::<u64>().ok()) {
+        ui::set_idle_lock_minutes(m);
+        if m > 0 {
+            info!("blocare: ecranul se blocheaza dupa {} min fara folosire (din setari)", m);
+        }
     }
     // P6-TUF-48: the frames' theme (`tema = "luminos"`; dark otherwise).
     if text.lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == "tema" && v.trim() == "\"luminos\"")) {
@@ -388,6 +429,16 @@ fn run_tests() -> ! {
     test_documents(); // P6-TUF-53
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
+    #[cfg(feature = "test-dispozitive")]
+    test_devices(); // P6-TUF-54
+    #[cfg(feature = "test-retea-setari")]
+    test_network_settings(); // P6-TUF-55
+    #[cfg(feature = "test-blocare")]
+    test_lock_screen(); // P6-TUF-56
+    #[cfg(feature = "test-prezentare")]
+    test_slideshow(); // P6-TUF-57
+    #[cfg(feature = "test-foto")]
+    test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -4370,6 +4421,303 @@ fn test_navigator() {
     proc::kill(bad);
     proc::wait(bad);
     serial_println!("test: navigator OK");
+}
+
+/// P6-TUF-57 (coada #55), scenario `prezentare`: the slideshow over the whole screen (no frame, at 0,0) on the four test
+/// pictures: by itself after 2 s, Space pauses and goes on, the arrows / Home / End move, + makes it longer, Esc ends.
+#[cfg(feature = "test-prezentare")]
+fn test_slideshow() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test prezentare: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/prezentare", &["prezentare", "/disk/poze", "--secunde", "2"]).expect("test: /bin/prezentare");
+    wait_for("ecranul nu apare", 10, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    assert!(ui::window_of(app) == Some((0, 0)), "test prezentare: nu e pe tot ecranul: {:?}", ui::window_of(app));
+    serial_println!("test: prezentare: pe tot ecranul, fara rama");
+    sched::sleep_ms(2600); // the second picture by itself
+    serial_println!("PREZENTARE: captura");
+    sched::sleep_ms(800);
+    key(Key::Char(' '), 3000); // paused: nothing moves
+    key(Key::Char(' '), 300);
+    key(Key::Right, 500);
+    key(Key::Home, 500);
+    key(Key::End, 500);
+    key(Key::Left, 500);
+    key(Key::Char('+'), 300);
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
+    serial_println!("test: prezentare OK");
+}
+
+/// P6-TUF-59 (coada #57), scenario `foto`: the image editor without a window (steps, a PNG that opens again, refusals)
+/// and in its window (turn, crop frame, resize, undo, gray, Ctrl+S to a new file, Esc twice when not saved).
+#[cfg(feature = "test-foto")]
+fn test_photo_editor() {
+    use drivers::keyboard::{Key, push_key};
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/foto", args).expect("test: /bin/foto");
+        proc::wait(pid)
+    };
+    let steps = ["foto", "/disk/poze/a-peisaj.png", "-o", "/disk/poze/iesire.png", "marime", "50%", "dreapta", "lumina", "20",
+        "decupeaza", "5", "5", "30", "40", "gri"];
+    assert!(run(&steps) == 0, "test foto: pasii fara fereastra");
+    let out = fs::read_all("/disk/poze/iesire.png").expect("test foto: iesire.png lipseste");
+    assert!(out.starts_with(b"\x89PNG\r\n\x1a\n"), "test foto: iesire.png nu e PNG");
+    serial_println!("test: foto: iesire.png are {} octeti", out.len());
+    assert!(run(&["foto", "/disk/poze/iesire.png", "-o", "/disk/poze/iesire-2.png", "stanga"]) == 0, "test foto: PNG-ul nou nu se deschide");
+    assert!(run(&steps) == 1, "test foto: a scris peste un fisier");
+    assert!(run(&["foto", "/disk/poze/a-peisaj.png", "-o", "/disk/poze/x.png", "decupeaza", "100", "80", "50", "50"]) == 1,
+        "test foto: decupare in afara pozei primita");
+    assert!(run(&["foto", "/disk/poze/a-peisaj.png", "-o", "/disk/poze/x.png", "zboara"]) == 1, "test foto: pas necunoscut primit");
+    serial_println!("test: foto: refuzurile merg");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/foto", &["foto", "/disk/poze/b-color.jpg"]).expect("test: /bin/foto");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test foto: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    key(Key::Char('r'), 400);
+    key(Key::Char('c'), 300);
+    key(Key::Right, 150);
+    key(Key::Tab, 150);
+    key(Key::Left, 150);
+    key(Key::Up, 400);
+    serial_println!("FOTO: captura");
+    sched::sleep_ms(800);
+    key(Key::Enter, 400);
+    key(Key::Char('z'), 300);
+    key(Key::Down, 150);
+    key(Key::Down, 150);
+    key(Key::Enter, 400);
+    key(Key::Char('u'), 300);
+    key(Key::Char('g'), 300);
+    key(Key::Ctrl('s'), 800);
+    let saved = fs::read_all("/disk/poze/b-color-editat.png").expect("test foto: b-color-editat.png lipseste");
+    assert!(saved.starts_with(b"\x89PNG"), "test foto: salvarea nu e PNG");
+    key(Key::Char('+'), 300);
+    key(Key::Escape, 500);
+    assert!(ui::window_of(app).is_some(), "test foto: s-a inchis cu modificari nesalvate");
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test foto: nu s-a inchis cu Esc a doua oara");
+    serial_println!("test: foto OK");
+}
+
+/// P6-TUF-56 (coada #54), scenario `blocare`: without a vault the screen does not lock; with one, `blocare` locks it
+/// and closes the vault; the lock screen hides every window (also from screenshots) and takes every key; a wrong
+/// password leaves it locked, the right one unlocks it and opens the vault; idle time locks it by itself; after three
+/// wrong passwords typing waits 30 s.
+#[cfg(feature = "test-blocare")]
+fn test_lock_screen() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test blocare: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(40);
+        }
+        push_key(Key::Enter);
+    };
+    // A window, so the window server runs.
+    let app = proc::spawn_path("/bin/despre", &["despre"]).expect("test: /bin/despre");
+    wait_for("fereastra nu apare", 10, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    // No vault yet: nothing could unlock the screen, so it is not locked.
+    let b = proc::spawn_path("/bin/blocare", &["blocare"]).expect("test: /bin/blocare");
+    sched::sleep_ms(1500);
+    assert!(!ui::locked(), "test blocare: blocat fara seif");
+    proc::kill(b);
+    proc::wait(b);
+    serial_println!("test: blocare: fara seif nu se blocheaza");
+    seif::create("/disk/seif.cus", b"parola-ecran", cyber_crypto::argon2::Params { m: 1024, t: 1, p: 1 }).expect("test blocare: seif");
+    let b = proc::spawn_path("/bin/blocare", &["blocare"]).expect("test: /bin/blocare");
+    assert!(proc::wait(b) == 0, "test blocare: blocare a esuat");
+    assert!(ui::locked() && seif::is_closed(), "test blocare: ecranul nu e blocat sau seiful e deschis");
+    assert!(ui::capture(0, true).is_err(), "test blocare: o captura a unei ferestre in timp ce e blocat");
+    serial_println!("test: blocare: blocat, seiful inchis, capturile nu vad ferestrele");
+    sched::sleep_ms(500);
+    serial_println!("BLOCARE: captura");
+    sched::sleep_ms(1500);
+    typed("gresita");
+    sched::sleep_ms(3000);
+    assert!(ui::locked() && seif::is_closed(), "test blocare: parola gresita a deblocat");
+    typed("parola-ecran");
+    wait_for("parola buna nu deblocheaza", 10, &|| !ui::locked());
+    assert!(seif::status() == 2, "test blocare: seiful nu s-a deschis cu parola buna");
+    serial_println!("test: blocare: parola gresita refuzata, parola buna deblocheaza si deschide seiful");
+    // Idle: no key and no mouse for 2 s.
+    ui::set_idle_lock_ms(2000);
+    wait_for("nu se blocheaza singur", 10, &|| ui::locked());
+    ui::set_idle_lock_ms(0);
+    serial_println!("test: blocare: blocat singur dupa 2 s fara folosire");
+    for _ in 0..3 {
+        typed("nu");
+        sched::sleep_ms(1500);
+    }
+    typed("parola-ecran");
+    sched::sleep_ms(2000);
+    assert!(ui::locked(), "test blocare: a mers dupa 3 parole gresite fara asteptare");
+    serial_println!("test: blocare: dupa 3 parole gresite se asteapta");
+    sched::sleep_ms(29_000);
+    push_key(Key::Escape);
+    typed("parola-ecran");
+    wait_for("nu se deblocheaza dupa asteptare", 10, &|| !ui::locked());
+    proc::kill(app);
+    proc::wait(app);
+    serial_println!("test: blocare OK");
+}
+
+/// P6-TUF-55 (coada #53), scenario `retea-setari`: the Network window sets a fixed address (asks "Sigur?" first),
+/// the kernel uses it at once and the settings file keeps it; the connection test checks the gateway and the name
+/// server (a wrong one fails); back to DHCP from the window; the boot-time reading of the `retea*` keys.
+#[cfg(feature = "test-retea-setari")]
+fn test_network_settings() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test retea-setari: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let keys = |ks: &[Key]| {
+        for k in ks {
+            push_key(*k);
+            sched::sleep_ms(120);
+        }
+        sched::sleep_ms(300);
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(60);
+        }
+    };
+    let cfg = || net::config().expect("test retea-setari: fara placa");
+    let settings = || String::from_utf8(fs::read_all("/disk/config/settings.toml").unwrap_or_default()).unwrap_or_default();
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    assert!(cfg().ip == [10, 0, 2, 15] && net::mode() == net::Mode::Dhcp { dns: None }, "test retea-setari: DHCP la inceput");
+    let app = proc::spawn_path("/bin/network", &["network"]).expect("test: /bin/network");
+    wait_for("fereastra nu apare", 10, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    sched::sleep_ms(500);
+    // Mode: fixed; the fields start from DHCP's values. A new address and a name server, then Aplica twice.
+    keys(&[Key::Tab, Key::Enter, Key::Tab]);
+    keys(&[Key::Backspace; 12]);
+    typed("10.0.2.50");
+    keys(&[Key::Tab, Key::Tab, Key::Tab]);
+    typed("10.0.2.3");
+    keys(&[Key::Tab, Key::Enter]);
+    assert!(cfg().ip == [10, 0, 2, 15], "test retea-setari: s-a aplicat fara \"Sigur?\"");
+    keys(&[Key::Enter]);
+    wait_for("adresa fixa nu s-a aplicat", 5, &|| cfg().ip == [10, 0, 2, 50]);
+    let c = cfg();
+    assert!(c.mask == [255, 255, 255, 0] && c.gateway == [10, 0, 2, 2] && c.dns == [10, 0, 2, 3], "test retea-setari: {:?}", c);
+    let s = settings();
+    for want in ["retea = \"fix\"", "retea_ip = \"10.0.2.50\"", "retea_masca = \"255.255.255.0\"", "retea_ruta = \"10.0.2.2\"", "retea_dns = \"10.0.2.3\""] {
+        assert!(s.contains(want), "test retea-setari: setarile nu au {}:\n{}", want, s);
+    }
+    serial_println!("test: retea-setari: adresa fixa 10.0.2.50 aplicata si salvata");
+    // The connection test with the fixed address: card, gateway, DNS (answers or not, depending on the host).
+    keys(&[Key::Tab, Key::Enter]);
+    sched::sleep_ms(9000);
+    serial_println!("RETEA: captura");
+    sched::sleep_ms(1500);
+    // A name server that does not exist: DHCP again, with it chosen by hand; the test says DNS does not answer.
+    net::set_mode(net::Mode::Dhcp { dns: Some([10, 0, 2, 99]) });
+    wait_for("DHCP nu revine", 10, &|| cfg().ip == [10, 0, 2, 15]);
+    assert!(cfg().dns == [10, 0, 2, 99], "test retea-setari: DNS ales de mana: {:?}", cfg());
+    serial_println!("test: retea-setari: DHCP din nou, cu DNS ales de mana");
+    keys(&[Key::Enter]);
+    sched::sleep_ms(12000);
+    // Back to DHCP from the window, the name server field emptied: DHCP's own server again, the address kept.
+    keys(&[Key::Tab, Key::Tab, Key::Enter, Key::Tab]);
+    keys(&[Key::Backspace; 12]);
+    keys(&[Key::Tab, Key::Enter, Key::Enter]);
+    wait_for("DNS-ul DHCP nu revine", 5, &|| cfg().dns == [10, 0, 2, 3]);
+    assert!(cfg().ip == [10, 0, 2, 15] && net::mode() == net::Mode::Dhcp { dns: None }, "test retea-setari: inapoi la DHCP");
+    let s = settings();
+    assert!(s.contains("retea = \"dhcp\"") && s.contains("retea_dns = \"\""), "test retea-setari: setarile DHCP:\n{}", s);
+    serial_println!("test: retea-setari: inapoi la DHCP din fereastra, salvat");
+    push_key(Key::Escape);
+    proc::wait(app);
+    // At start-up: the keys are read (a fixed address), a broken one is ignored.
+    fs::write("/disk/config/settings.toml", 0, b"retea = \"fix\"\nretea_ip = \"10.0.2.60\"\nretea_masca = \"255.255.255.0\"\nretea_ruta = \"10.0.2.2\"\nretea_dns = \"10.0.2.3\"\n").expect("test: setari");
+    apply_settings();
+    assert!(cfg().ip == [10, 0, 2, 60], "test retea-setari: setarile de la pornire: {:?}", cfg());
+    net::set_mode(net::Mode::Dhcp { dns: None });
+    wait_for("DHCP nu revine dupa pornire", 10, &|| cfg().ip == [10, 0, 2, 15]);
+    serial_println!("test: retea-setari: adresa fixa citita la pornire, apoi DHCP din nou");
+    serial_println!("test: retea-setari OK");
+}
+
+/// P6-TUF-54 (coada #52), scenario `dispozitive`: the device manager on QEMU with a USB keyboard and mouse and an
+/// HD Audio card. The kernel's lines name the driver that started each device; the window opens on PCI (screenshot),
+/// Tab goes to USB and Drivere, `s` saves the report, which has the same rows.
+#[cfg(feature = "test-dispozitive")]
+fn test_devices() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test dispozitive: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    // The kernel side: what started and what did not.
+    let lines = hw::dispozitive::lines();
+    let has = |start: &str, end: &str| lines.iter().any(|l| l.starts_with(start) && l.ends_with(end));
+    assert!(has("pci\t00:1f.2\t8086:2922", "\tahci\tpornit"), "test dispozitive: AHCI fara driver pornit: {:?}", lines);
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.contains("\t8086:10d3\t") && l.ends_with("\te1000\tpornit")), "test dispozitive: placa de retea");
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.ends_with("\txhci\tpornit")), "test dispozitive: controlerul USB");
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.contains("\t8086:2668\t") && l.ends_with("\thda\tpornit")), "test dispozitive: placa de sunet");
+    assert!(has("pci\t00:00.0\t8086:29c0", "nu are nevoie de driver"), "test dispozitive: puntea gazda");
+    assert!(lines.iter().any(|l| l.starts_with("pci\t") && l.contains("\t1234:1111\t") && l.ends_with("fara driver propriu")), "test dispozitive: placa video");
+    assert!(lines.iter().any(|l| l.starts_with("usb\t") && l.contains("\t0627:0001\t") && l.ends_with("\tusb-hid\tpornit")), "test dispozitive: tastatura USB");
+    assert!(lines.iter().filter(|l| l.starts_with("usb\t") && l.ends_with("\tusb-hid\tpornit")).count() == 2, "test dispozitive: tastatura si mouse-ul USB");
+    serial_println!("test: dispozitive: {} randuri de la nucleu, driverele pornite sunt cele asteptate", lines.len());
+    let app = proc::spawn_path("/bin/dispozitive", &["dispozitive"]).expect("test: /bin/dispozitive");
+    wait_for("fereastra nu apare", &|| top_named("dispozitive").is_some());
+    sched::sleep_ms(1500);
+    serial_println!("DISPOZITIVE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    for k in [Key::Tab, Key::Down, Key::Tab, Key::Char('s')] {
+        push_key(k);
+        sched::sleep_ms(400);
+    }
+    sched::sleep_ms(800);
+    let report = String::from_utf8(fs::read_all("/disk/raport/dispozitive.txt").expect("test dispozitive: raportul lipseste")).unwrap_or_default();
+    for want in ["== PCI (", "00:1f.2 | 8086:2922 |", "| ahci | pornit", "== USB (", "| usb-hid | pornit", "== Drivere (", "xhci | controlerul USB |", "ps2 | tastatura si mouse-ul PS/2"] {
+        assert!(report.contains(want), "test dispozitive: raportul nu are {:?}:\n{}", want, report);
+    }
+    serial_println!("test: dispozitive: raportul salvat are filele PCI, USB si Drivere");
+    push_key(Key::Char('q'));
+    proc::wait(app);
+    serial_println!("test: dispozitive OK");
 }
 
 /// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older

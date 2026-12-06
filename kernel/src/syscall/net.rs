@@ -2,7 +2,7 @@
 //! on a TCP descriptor receive/send on the connection, `close` ends it (and a program's sockets are
 //! closed when it exits). Addresses travel as u32 in network order packed big-endian (a.b.c.d = a<<24|...).
 
-use super::{E_FAULT, E_INVALID, E_TOO_MANY, user_path, user_range_ok};
+use super::{E_DENIED, E_FAULT, E_INVALID, E_TOO_MANY, user_path, user_range_ok};
 use crate::net::{self, Ipv4, dns, tcp, udp};
 use crate::proc::{OpenFile, Socket};
 
@@ -177,6 +177,64 @@ pub fn net_info(buf: u64, len: u64) -> i64 {
     // SAFETY: [buf, buf + INFO_LEN) was checked to be writable user memory.
     unsafe { core::ptr::copy_nonoverlapping(r.as_ptr(), buf as *mut u8, INFO_LEN) };
     INFO_LEN as i64
+}
+
+/// P6-TUF-55: net_mode(op, buf, len). The 17 bytes: kind (0 = DHCP, 1 = fixed), address, mask, gateway, name server
+/// (for DHCP only the name server counts: 0.0.0.0 = the one DHCP gives). Op 0 reads, op 1 sets — only for the
+/// system's own programs (an installed app may use the network, not change how the computer joins it).
+pub fn net_mode(op: u64, buf: u64, len: u64) -> i64 {
+    const LEN: usize = 17;
+    if net::config().is_none() {
+        return E_NO_NETWORK;
+    }
+    if len < LEN as u64 || !user_range_ok(buf, LEN as u64, op == 0) {
+        return E_FAULT;
+    }
+    match op {
+        0 => {
+            let mut r = [0u8; LEN];
+            match net::mode() {
+                net::Mode::Dhcp { dns } => r[13..17].copy_from_slice(&dns.unwrap_or([0; 4])),
+                net::Mode::Fixed { ip, mask, gateway, dns } => {
+                    r[0] = 1;
+                    for (i, a) in [ip, mask, gateway, dns].iter().enumerate() {
+                        r[1 + i * 4..5 + i * 4].copy_from_slice(a);
+                    }
+                }
+            }
+            // SAFETY: [buf, buf + LEN) was checked to be writable user memory.
+            unsafe { core::ptr::copy_nonoverlapping(r.as_ptr(), buf as *mut u8, LEN) };
+            LEN as i64
+        }
+        1 => {
+            if crate::proc::with_rights(|r| r.is_installed_app()) == Some(true) {
+                crate::warn!("drepturi: {}: schimbarea setarilor de retea refuzata (doar programele sistemului)", crate::proc::current_name());
+                return E_DENIED;
+            }
+            let mut r = [0u8; LEN];
+            // SAFETY: [buf, buf + LEN) was checked to be readable user memory.
+            unsafe { core::ptr::copy_nonoverlapping(buf as *const u8, r.as_mut_ptr(), LEN) };
+            let a = |i: usize| -> Ipv4 { r[1 + i * 4..5 + i * 4].try_into().unwrap_or([0; 4]) };
+            let mode = match r[0] {
+                0 => net::Mode::Dhcp { dns: Some(a(3)).filter(|d| *d != [0; 4]) },
+                1 => {
+                    let (ip, mask, gateway, dns) = (a(0), a(1), a(2), a(3));
+                    let bits = u32::from_be_bytes(mask);
+                    let mask_ok = bits != 0 && bits.leading_ones() + bits.trailing_zeros() == 32;
+                    let host = u32::from_be_bytes(ip) & !bits;
+                    let same_net = gateway == [0; 4] || u32::from_be_bytes(gateway) & bits == u32::from_be_bytes(ip) & bits;
+                    if ip == [0; 4] || !mask_ok || host == 0 || host == !bits || !same_net {
+                        return E_INVALID;
+                    }
+                    net::Mode::Fixed { ip, mask, gateway, dns }
+                }
+                _ => return E_INVALID,
+            };
+            net::set_mode(mode);
+            0
+        }
+        _ => E_INVALID,
+    }
 }
 
 /// ping(ip, seq, timeout_ms): one echo request; the round-trip time in ms.

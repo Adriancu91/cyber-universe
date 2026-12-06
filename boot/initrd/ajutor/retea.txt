@@ -1,7 +1,12 @@
 # Reteaua
-cuvinte: internet ip dhcp dns ping cablu wifi conexiune
+cuvinte: internet ip dhcp dns ping cablu wifi conexiune adresa fixa statica masca ruta poarta test setari
 program: network
 
-Aplicatia Retea arata adresa placii, masca, poarta, serverul DNS, DHCP si pachetele (la fiecare secunda),
-plus o casuta de ping: scrii o adresa sau un nume, Enter, vezi patru raspunsuri. Esc inchide.
-Wi-Fi nu exista inca (e doar un plan); merge cablul.
+Aplicatia Retea arata adresa placii, masca, ruta (poarta), serverul DNS, DHCP si pachetele (la fiecare secunda),
+plus o casuta de ping: scrii o adresa sau un nume, Enter, vezi patru raspunsuri.
+Setari: "DHCP automat" (adresa vine de la router) sau "Adresa fixa" (scrii Adresa, Masca, Ruta, DNS).
+La DHCP poti alege doar serverul DNS (gol = cel dat de router). "Aplica" intreaba o data "Sigur?",
+apoi schimba acum si pastreaza alegerea pentru pornirea urmatoare (in setari, cheile retea*).
+"Test conexiune" verifica pe rand: placa si adresa, ruta, serverul DNS, internetul (github.com, HTTPS),
+si spune la fiecare pas ce sa verifici daca nu merge.
+Tab = urmatorul camp, Enter = ping / aplica / test, Esc = iesire. Wi-Fi nu exista inca; merge cablul.

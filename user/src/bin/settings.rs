@@ -61,6 +61,9 @@ const ASK: u32 = 0x00_B8_7A_00;
 const PANELS: [&str; 10] = ["Ceas si limba", "Retea", "Sistem", "Fisiere", "Jurnale", "Programe", "Actualizari", "Aplicatii si drepturi", "Pornire", "Aspect"];
 /// P6-TUF-48: the panel of the theme and the text size.
 const LOOK_PANEL: usize = 9;
+/// P6-TUF-56: the idle minutes the "Blocare automata" button goes through (0 = never), and how they are saved.
+const LOCK_STEPS: [u64; 6] = [0, 5, 10, 15, 30, 60];
+const LOCK_TEXT: [&str; 6] = ["0", "5", "10", "15", "30", "60"];
 /// P6-TUF-27: the panel drawn from the installed modules instead of `ENTRIES`.
 const RIGHTS_PANEL: usize = 7;
 /// P6-TUF-40: the panel of what starts with the OS (`settings::SERVICES`), one line each.
@@ -174,6 +177,8 @@ enum Kind {
     /// P6-TUF-48: the colour theme (`tema`: intunecat / luminos) and the text size (`text`: normal / mare).
     Theme,
     TextSize,
+    /// P6-TUF-56: lock the screen after this many idle minutes (`blocare_dupa`; 0 = never).
+    LockAfter,
 }
 
 struct Entry {
@@ -185,12 +190,12 @@ struct Entry {
     kind: Kind,
 }
 
-const ENTRIES: [Entry; 25] = [
+const ENTRIES: [Entry; 26] = [
     Entry { panel: 0, label: "Fus orar", hint: "ora ceasului = UTC + fusul (desktopul o arata)", words: "ora timp utc zona ceas vara iarna", kind: Kind::Zone },
     Entry { panel: 0, label: "Tastatura", hint: "aranjamentul; se aplica la urmatoarea pornire", words: "aranjament limba romana engleza taste diacritice", kind: Kind::Layout },
     Entry { panel: 0, label: "Ora acum", hint: "ceasul calculatorului cu fusul ales", words: "ora ceas timp data", kind: Kind::Clock },
     Entry { panel: 1, label: "Retea", hint: "adresa, DHCP, placa de retea, Wi-Fi", words: "internet ip wifi dhcp conexiune cablu", kind: Kind::Open("/bin/network", "") },
-    Entry { panel: 1, label: "Navigator web", hint: "pagini de internet", words: "internet pagini browser site", kind: Kind::Open("/bin/web", "") },
+    Entry { panel: 1, label: "Navigator web", hint: "pagini de internet", words: "internet pagini browser site", kind: Kind::Open("/bin/navigator", "") },
     Entry { panel: 2, label: "Actualizeaza OS", hint: "ia versiunea noua pe stick (intr-un terminal)", words: "update versiune noua actualizare stick", kind: Kind::Open("/bin/terminal", "run actualizeaza") },
     Entry { panel: 2, label: "Repornire necesara", hint: "dupa o actualizare, pana la repornire", words: "versiune noua restart repornire", kind: Kind::Restart },
     Entry { panel: 2, label: "Despre sistem", hint: "hardware, versiunea, revenirea la cea veche", words: "hardware versiune veche anterioara revenire procesor memorie calculator", kind: Kind::Open("/bin/despre", "") },
@@ -210,6 +215,7 @@ const ENTRIES: [Entry; 25] = [
     Entry { panel: START_PANEL, label: "Pornire", hint: "ce porneste cu OS-ul: pornit / oprit", words: "pornire servicii start automat boot oprit desktop consola hub seif", kind: Kind::Startup },
     Entry { panel: LOOK_PANEL, label: "Tema", hint: "culorile desktopului, ale lansatorului si ale ramelor", words: "tema culori culoare intunecat luminos intunecata luminoasa negru alb dark light aspect fundal", kind: Kind::Theme },
     Entry { panel: LOOK_PANEL, label: "Marimea textului", hint: "litere mai mari pe bara, in meniul Start si in lansator", words: "text litere mari marime font scris citire ochi aspect", kind: Kind::TextSize },
+    Entry { panel: 2, label: "Blocare automata", hint: "ecranul se blocheaza dupa atatea minute fara folosire (parola seifului)", words: "blocare blocheaza ecran parola inactivitate pauza siguranta seif minute", kind: Kind::LockAfter },
     Entry { panel: 5, label: "Lansator", hint: "cauta un program si porneste-l", words: "cautare programe aplicatii pornire start", kind: Kind::Open("/bin/lansator", "") },
 ];
 
@@ -246,7 +252,9 @@ struct Settings {
     /// P6-TUF-48: the light theme and the big text.
     light: bool,
     big: bool,
-    saved: (i32, bool, usize, bool, bool, bool, bool),
+    /// P6-TUF-56: index into `LOCK_STEPS`.
+    lock: usize,
+    saved: (i32, bool, usize, bool, bool, bool, bool, usize),
     panel: usize,
     query: String,
     hits: Vec<usize>,
@@ -271,6 +279,7 @@ impl Settings {
             ("actualizari_mari", if self.announce_others { "intreaba" } else { "oprit" }),
             ("tema", if self.light { "luminos" } else { "intunecat" }),
             ("text", if self.big { "mare" } else { "normal" }),
+            ("blocare_dupa", LOCK_TEXT[self.lock]),
         ];
         let mut text = String::from(base);
         for (key, value) in steps {
@@ -290,6 +299,10 @@ impl Settings {
                 if self.light != self.saved.5 || self.big != self.saved.6 {
                     cyber_user::set_ui_theme(self.light);
                     println!("settings: tema {}, text {}", if self.light { "luminoasa" } else { "intunecata" }, if self.big { "mare" } else { "normal" });
+                }
+                if self.lock != self.saved.7 {
+                    cyber_user::lock::set_idle_minutes(LOCK_STEPS[self.lock]);
+                    println!("settings: blocare automata: {}", if self.lock == 0 { "oprita".to_string() } else { format!("dupa {} min", LOCK_STEPS[self.lock]) });
                 }
                 self.saved = self.values();
                 println!(
@@ -315,8 +328,8 @@ impl Settings {
         }
     }
 
-    fn values(&self) -> (i32, bool, usize, bool, bool, bool, bool) {
-        (self.zone, self.ro, self.power, self.security_auto, self.announce_others, self.light, self.big)
+    fn values(&self) -> (i32, bool, usize, bool, bool, bool, bool, usize) {
+        (self.zone, self.ro, self.power, self.security_auto, self.announce_others, self.light, self.big, self.lock)
     }
 
     /// The rows on the right: the panel's, or the search hits.
@@ -463,6 +476,7 @@ impl Settings {
                 Kind::UpdateOthers if inside(WIDE, top, x, y) => self.announce_others = !self.announce_others,
                 Kind::Theme if inside(WIDE, top, x, y) => self.light = !self.light,
                 Kind::TextSize if inside(WIDE, top, x, y) => self.big = !self.big,
+                Kind::LockAfter if inside(WIDE, top, x, y) => self.lock = (self.lock + 1) % LOCK_STEPS.len(),
                 Kind::Announced if inside(WIDE, top, x, y) => {
                     let mut buf = [0u8; 512];
                     let tag = settings::announced(&mut buf).map(|(t, _, _)| String::from(t));
@@ -512,6 +526,7 @@ impl Settings {
             Kind::UpdateOthers => String::from(if self.announce_others { "anuntate" } else { "oprit" }),
             Kind::Theme => String::from(if self.light { "luminoasa" } else { "intunecata" }),
             Kind::TextSize => String::from(if self.big { "mare" } else { "normal" }),
+            Kind::LockAfter => if self.lock == 0 { String::from("oprit") } else { format!("{} min", LOCK_STEPS[self.lock]) },
             Kind::Announced => {
                 let mut buf = [0u8; 512];
                 match settings::announced(&mut buf) {
@@ -598,7 +613,7 @@ impl Settings {
             }
             let buttons: &[((usize, usize, usize, usize), &str)] = match e.kind {
                 Kind::Zone => &[(MINUS, "-"), (PLUS, "+")],
-                Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers | Kind::Theme | Kind::TextSize => &[(WIDE, "schimba")],
+                Kind::Layout | Kind::Power | Kind::UpdateSecurity | Kind::UpdateOthers | Kind::Theme | Kind::TextSize | Kind::LockAfter => &[(WIDE, "schimba")],
                 Kind::Announced => &[(WIDE, "Sari")],
                 Kind::Open(..) | Kind::Rights | Kind::Startup => &[(WIDE, "Deschide")],
                 _ => &[],
@@ -628,7 +643,8 @@ fn main() -> i64 {
         announce_others: settings::value(text, "actualizari_mari") != Some("oprit"),
         light,
         big,
-        saved: (0, false, 0, false, false, false, false),
+        saved: (0, false, 0, false, false, false, false, 0),
+        lock: LOCK_STEPS.iter().position(|&m| Some(m) == settings::value(text, "blocare_dupa").and_then(|v| v.parse().ok())).unwrap_or(0),
         panel: 0,
         query: String::new(),
         hits: Vec::new(),
