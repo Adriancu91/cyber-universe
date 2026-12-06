@@ -199,5 +199,24 @@ pub fn run() {
         sched::sleep_ms(10);
     }
     crate::info!("test: smp: nucleul {} rezervat doar pentru firul legat, celelalte fire pe restul (P6-386)", r.reserved);
+
+    // 8. P6-386 step 4: `on_reserved` runs the work on the reserved processor and unpins afterwards; with nothing
+    // reserved it does not pin (the board test runs exactly as before).
+    let (none, _) = sched::on_reserved(|| ());
+    assert!(none.is_none() && sched::pinned_cpu().is_none(), "smp: on_reserved a legat firul fara nucleu rezervat");
+    let last = n as usize - 1;
+    sched::reserve(Some(last)).expect("smp: rezervarea pentru on_reserved");
+    let (got, (ran_on, pinned)) = sched::on_reserved(|| {
+        let mut ok = true;
+        for _ in 0..5 {
+            sched::sleep_ms(2); // leaves the processor and comes back: still on the reserved one
+            ok &= sched::current_cpu() == last;
+        }
+        (if ok { Some(last) } else { None }, sched::pinned_cpu())
+    });
+    sched::reserve(None).expect("smp: eliberarea dupa on_reserved");
+    assert!(got == Some(last) && ran_on == Some(last) && pinned == Some(last), "smp: on_reserved nu a rulat pe nucleul {} ({:?}, {:?}, {:?})", last, got, ran_on, pinned);
+    assert!(sched::pinned_cpu().is_none() && sched::reserved_cpu().is_none(), "smp: legarea a ramas dupa on_reserved");
+    crate::info!("test: smp: {}", crate::shell::ciclu::reserved_line(last));
     crate::info!("test: smp: {} nuclee ruleaza fire; planificatorul SMP OK", n);
 }

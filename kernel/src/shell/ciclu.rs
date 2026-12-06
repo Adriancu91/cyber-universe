@@ -2381,6 +2381,20 @@ pub fn board_runs() -> usize {
 /// `nth` (P6-139) = which board test of this power-on this is (1 = the first: `gpu recupereaza`; 2.. = the reset from
 /// inside at the start of the chain instead).
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
+    // P6-386 step 4 (C-183 p.4): with a reserved processor (`cpu rezerva N` before), the thread that feeds the board runs
+    // only there for the whole test; nothing reserved = exactly as before (same text, no pinning).
+    match crate::sched::on_reserved(|| board_test_body(i9, nth)) {
+        (Some(cpu), (text, result)) => (format!("{}\n{}", reserved_line(cpu), text), result),
+        (None, r) => r,
+    }
+}
+
+/// P6-386 step 4: the report line saying the test's thread ran pinned to the reserved processor.
+pub fn reserved_line(cpu: usize) -> String {
+    format!("cpu: firul care hraneste placa legat de nucleul rezervat {} (P6-386)", cpu)
+}
+
+fn board_test_body(i9: &str, nth: usize) -> (String, String) {
     let (i9, batch_513) = split_batch_513(i9);
     // P6-291: `--viteza-513` is the last option (before `--lot-513 N`), so it is stripped first.
     let (i9, viteza_513) = match i9.strip_suffix(VITEZA_513) {

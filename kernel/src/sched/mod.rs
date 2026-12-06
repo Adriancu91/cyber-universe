@@ -376,6 +376,21 @@ pub fn reserved_cpu() -> Option<usize> {
     }
 }
 
+/// P6-386 step 4 (C-183 p.4): runs `f` on the reserved processor when one is reserved (`cpu rezerva N` before) and the
+/// calling thread is not pinned already; the thread is unpinned again afterwards. Returns the processor it was pinned to
+/// (`None` = nothing reserved or already pinned: `f` ran exactly as before, no pinning, no move).
+pub fn on_reserved<R>(f: impl FnOnce() -> R) -> (Option<usize>, R) {
+    let cpu = match (reserved_cpu(), pinned_cpu()) {
+        (Some(c), None) if pin_current(Some(c)).is_ok() => Some(c),
+        _ => None,
+    };
+    let r = f();
+    if cpu.is_some() {
+        let _ = pin_current(None); // `None` is never refused
+    }
+    (cpu, r)
+}
+
 /// The idle thread: sleeps until an interrupt, then lets whoever was woken run. The ready queue is checked with
 /// interrupts off and the sleep is `sti; hlt` (no interrupt can come between the two instructions), so a wake-up kick
 /// sent after the check is never lost (P6-36).
