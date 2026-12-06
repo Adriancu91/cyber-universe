@@ -15,7 +15,7 @@ use gpu_compute::run_loop::{KronosArgs, RunConfig};
 
 const USAGE: &str = "folosire: antrenare reteta <reteta.json> [--ferestre <ferestre.bin>] | antrenare reteta --proba   (reteta pachetului Kronos -> setarile buclei lungi; doar citire, pe procesor)";
 
-const FIXTURE: &str = include_str!("date_reteta/reteta_fixtura.json");
+pub const FIXTURE: &str = include_str!("date_reteta/reteta_fixtura.json");
 const EXPECTED: &str = include_str!("date_reteta/asteptat.txt");
 
 /// `comanda_windows` from a `reteta.json`: a one-line string. Kronos writes it with `json.dumps`; an escape (`\`)
