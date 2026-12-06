@@ -94,7 +94,7 @@ fn hex(d: &[u8; 32]) -> String {
 }
 
 /// SHA-256 of a file read in blocks; every block also goes to `all` when given (the whole sequence's hash).
-fn sha256_file(path: &str, mut all: Option<&mut cyber_crypto::sha2::Sha256>) -> Result<String, String> {
+pub(crate) fn sha256_file(path: &str, mut all: Option<&mut cyber_crypto::sha2::Sha256>) -> Result<String, String> {
     use cyber_crypto::{sha2::Sha256, Digest};
     let size = crate::fs::size(path).map_err(|e| format!("{}: {}", path, e.message()))?;
     let mut h = Sha256::new();

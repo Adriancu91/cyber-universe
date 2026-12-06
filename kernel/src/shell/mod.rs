@@ -14,6 +14,7 @@ pub mod antrenare_adunare;
 pub mod antrenare_bucati;
 pub mod antrenare_reteta;
 pub mod antrenare_kronos;
+pub mod antrenare_pachet;
 pub mod agentplaca;
 pub mod auto;
 pub mod copii; // P6-TUF-41: backups on the stick
@@ -206,7 +207,9 @@ fn dispatch(line: &str) -> bool {
             // P6-378 (C-183 A0): the recipe of a Kronos start package -> the long loop's settings (CPU, read only).
             ["reteta", rest @ ..] => antrenare_reteta::command(rest).iter().for_each(|r| out!("{}\n", r)),
             ["kronos-sim", rest @ ..] => antrenare_kronos::command(rest).iter().for_each(|r| out!("{}\n", r)),
-            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
+            // P6-381 (C-183 O1 pasul 2a): checks a Kronos start package (sums, recipe, windows, start keys; CPU, read only).
+            ["pachet", rest @ ..] => antrenare_pachet::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
         },
         "discuri" => {
             // P6-100 (C-148 point 5): the computer's own disks as seen at start-up (reads only).
