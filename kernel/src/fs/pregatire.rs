@@ -4,7 +4,7 @@
 //! Only a GPT partition that is all of:
 //! (a) of type "basic data" and holds no file system we recognise (no NTFS, FAT, exFAT, ReFS, BitLocker signature in its
 //!     first sectors or NTFS's backup boot sector in its last one; no boot signature 55 AA in its first sector),
-//! (b) at least 100 GiB (and below 2 TiB, the limit of FAT32 with 512-byte sectors),
+//! (b) at least 90 GiB (C-184, 6 Dec 05:54: the partition is "100 GB" = ~93 GiB; and below 2 TiB, the limit of FAT32 with 512-byte sectors),
 //! (c) not EFI / recovery / Microsoft reserved (follows from (a)) and not marked "required by the platform",
 //! (d) confirmed by a person with a code shown on screen (`pregateste-disc <disc> <partitie>` shows it,
 //!     `pregateste-disc <disc> <partitie> <cod>` formats). The command is on none of the white lists (auto list, hub,
@@ -27,8 +27,8 @@ use alloc::vec::Vec;
 use crate::block::{BlockDevice, Partition, Shared, SECTOR};
 use crate::fs::part;
 
-/// (b): at least 100 GiB.
-pub const MIN_SECTORS: u64 = 100 * 1024 * 1024 * 1024 / SECTOR as u64;
+/// (b): at least 90 GiB (a "100 GB" partition made by Windows is ~93 GiB).
+pub const MIN_SECTORS: u64 = 90 * 1024 * 1024 * 1024 / SECTOR as u64;
 /// FAT32 with 512-byte sectors: the total sector count is a 32-bit field.
 pub const MAX_SECTORS: u64 = u32::MAX as u64;
 /// 32 KiB clusters (Microsoft's table for volumes above 32 GiB).
@@ -148,7 +148,7 @@ fn judge(dev: &dyn BlockDevice, e: &part::Entry) -> Result<(), String> {
         return Err(format!("are deja {} — NU o ating", fs));
     }
     if e.sectors < MIN_SECTORS {
-        return Err(format!("{}, sub 100 GiB", size_text(e.sectors)));
+        return Err(format!("{}, sub 90 GiB", size_text(e.sectors)));
     }
     if e.sectors > MAX_SECTORS {
         return Err(String::from("peste 2 TiB (FAT32 nu poate)"));
@@ -377,7 +377,7 @@ const MARKER_TEXT: &[u8] = b"scriere permisa (pregateste-disc, C-184)\n";
 pub fn format_fat32(dev: &dyn BlockDevice, hidden: u64, serial: u32) -> Result<u64, String> {
     let total = dev.sectors();
     if !(MIN_SECTORS..=MAX_SECTORS).contains(&total) {
-        return Err(String::from("marime in afara limitelor (100 GiB ... 2 TiB)"));
+        return Err(String::from("marime in afara limitelor (90 GiB ... 2 TiB)"));
     }
     format_fat32_any(dev, hidden, serial)
 }

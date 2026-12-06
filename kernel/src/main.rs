@@ -2715,8 +2715,8 @@ fn test_disks() {
 }
 
 /// P6-365 (C-184), scenario `pregateste-disc`: an NVMe disk like the workstation's SSD after Adrian shrinks C: (GPT: an
-/// EFI FAT32 partition, an "NTFS" partition = Windows, an empty basic-data partition of 100 GiB, a small empty one).
-/// The list must allow only the empty 100 GiB one; the others are refused with their reason; a code is needed (none,
+/// EFI FAT32 partition, an "NTFS" partition = Windows, an empty basic-data partition of "100 GB" = ~93 GiB, a small
+/// empty one). The list must allow only the empty ~93 GiB one; the others are refused with their reason; a code is needed (none,
 /// wrong, reused = refused, nothing written); with the right code that partition becomes FAT32 with `cyber.rw` (opened
 /// by the OS's own FAT driver, writable); the EFI and "NTFS" partitions and the partition table read back the same; a
 /// second preparation of the same partition is refused (it now has FAT).
@@ -2757,7 +2757,7 @@ fn test_prepare_disk() {
     assert!(has(&list, &alloc::format!("{} partitia 1", d), "nu: tipul e EFI"), "test pregatire: EFI");
     assert!(has(&list, &alloc::format!("{} partitia 2", d), "are deja NTFS"), "test pregatire: NTFS");
     assert!(has(&list, &alloc::format!("{} partitia 3", d), "SE POATE PREGATI"), "test pregatire: partitia goala");
-    assert!(has(&list, &alloc::format!("{} partitia 4", d), "sub 100 GiB"), "test pregatire: partitia mica");
+    assert!(has(&list, &alloc::format!("{} partitia 4", d), "sub 90 GiB"), "test pregatire: partitia mica");
     let n = alloc::format!("{}", nvme);
     assert!(run(&[&n, "2"]).contains("refuzat"), "test pregatire: NTFS fara refuz");
     assert!(run(&[&n, "4"]).contains("refuzat"), "test pregatire: partitia mica fara refuz");

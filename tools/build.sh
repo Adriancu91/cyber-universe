@@ -205,12 +205,13 @@ if [[ ",$EXTRA_FEATURES," == *",test-disc-propriu,"* || ",$EXTRA_FEATURES," == *
 fi
 # P6-365 (C-184): the workstation's SSD after Adrian shrinks C: (scenario pregateste-disc, attached as NVMe), as a sparse
 # file: GPT with an EFI FAT32 partition, an "NTFS" partition (Windows: an NTFS boot sector at the start and its copy at the
-# end, data after it), an EMPTY basic-data partition of 100 GiB + 1 MiB (the new one, no letter, not formatted) and a
+# end, data after it), an EMPTY basic-data partition of "100 GB" as Windows makes it = 100 000 000 000 bytes
+# rounded down to 1 MiB, ~93.1 GiB (the new one, no letter, not formatted; C-184: minimum 90 GiB) and a
 # small empty one (50 MiB). Only the third may be prepared.
 if [[ ",$EXTRA_FEATURES," == *",test-pregatire,"* ]]; then
     PREP="$BUILD/disc-pregatire.img"
     rm -f "$PREP" && truncate -s $(( 210124800 * 512 )) "$PREP"
-    printf 'label: gpt\nstart=2048, size=69632, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=71680, size=131072, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=202752, size=209717248, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=209920000, size=102400, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
+    printf 'label: gpt\nstart=2048, size=69632, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=71680, size=131072, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=202752, size=195311616, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=209920000, size=102400, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
         | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$PREP"
     PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n EFIPROBA --offset 2048 "$PREP" $((34 * 1024)) >/dev/null 2>&1
     python3 - "$PREP" <<'PY3'

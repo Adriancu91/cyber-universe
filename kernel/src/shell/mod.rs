@@ -425,7 +425,7 @@ fn help() {
     out!("  mem              memoria libera si cea folosita\n");
     out!("  lspci            dispozitivele PCI (discuri, USB, retea...)\n");
     out!("  discuri          discurile calculatorului (controler, model, marime, partitii, cyber.rw); doar citire\n");
-    out!("  pregateste-disc  o partitie noua si goala (>= 100 GiB) de pe discul propriu -> FAT32 + cyber.rw; doar cu codul de pe ecran\n");
+    out!("  pregateste-disc  o partitie noua si goala (>= 90 GiB) de pe discul propriu -> FAT32 + cyber.rw; doar cu codul de pe ecran\n");
     out!("  disc             bucati <cale> | goleste | proba: date in bucati de cel mult 4 GiB, golirea discurilor\n");
     out!("  lsusb            dispozitivele USB conectate\n");
     out!("  net              placa de retea (adresa MAC, pachete)\n");
