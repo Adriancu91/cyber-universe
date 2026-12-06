@@ -16018,6 +16018,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let z1 = ChainZones { q8: q8_zone, v10_f16, cap_f16, wq: wq_zone, dyx: dyx_zone, cst: cst_zone, csw: csw_zone, wsf: wsf_zone, pmax: pmax_zone };
     let z2: Option<ChainZones> = match &acc2 {
         Some(acc) => {
+            // P6-366 pasul 4 (c): not with `--pas-v10-opt*` (the optimizer keeps only the second chain's f16 weight copies
+            // up to date: chain A's copies would go stale after step 1).
+            if opt_map.is_some() {
+                lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: adunarea N = 2 nu merge cu --pas-v10-opt; nimic trimis", p, tag));
+                return Err(bad("antrenare-513: adunarea nu merge cu --pas-v10-opt"));
+            }
             let need = z1.bytes();
             let (free, largest) = st.mem.vram_free();
             if need + ARENA_RESERVE > free {
@@ -16214,7 +16220,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut tc_per_step = 0usize;
     if mixed {
         let w = st.mem.writer_mut();
-        for (va, bytes) in plan0.mixed_uploads(scale)? {
+        // P6-366 pasul 4 (c): with the accumulation every step's optimizer runs on S·2: 1/(S·2) there (`Accum::mixed_uploads`).
+        let s0_scale = match &acc2 {
+            Some(acc) => acc.mixed_uploads(&plan0, scale)?,
+            None => plan0.mixed_uploads(scale)?,
+        };
+        for (va, bytes) in s0_scale {
             put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
         }
         lines.push(format!(
@@ -16222,11 +16233,28 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, scale as u32
         ));
     }
+    // P6-366 pasul 4 (c): `acc` = 0 once (`Accum::uploads`; the rows of `emb_pozitie` past the text length are never
+    // written, in `acc` as in `g`), in 1 MiB pieces (392 MB at #513).
+    if let Some(acc) = &acc2 {
+        let w = st.mem.writer_mut();
+        let zero = alloc::vec![0u8; 1 << 20];
+        let mut va = acc.acc;
+        while va < acc.end {
+            let n = ((acc.end - va) as usize).min(zero.len());
+            put_bytes(w, varena.pa + (va - varena.va), &zero[..n])?;
+            va += n as u64;
+        }
+    }
     // P6-217: slot 1's `res = [0, 1]` and 1/S, once (slot 0's came with the arena and the mixed uploads above).
     if slots_on {
         let s1 = plan0.slot(1)?;
         let w = st.mem.writer_mut();
-        for (va, bytes) in s1.slot_uploads().into_iter().chain(s1.mixed_uploads(scale)?) {
+        // P6-366 pasul 4 (c): and slot 1's (`Accum::mixed_uploads`).
+        let s1_scale = match &acc2 {
+            Some(acc) => acc.mixed_uploads(&s1, scale)?,
+            None => s1.mixed_uploads(scale)?,
+        };
+        for (va, bytes) in s1.slot_uploads().into_iter().chain(s1_scale) {
             put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
         }
         lines.push(format!(
@@ -16347,6 +16375,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-329: the `q8_wq` table written once (at the first step); every later step must plan the same bytes.
     // P6-366 pasul 4: these tables (and the step-1 areas for the profile) per chain, in `ChainTables`.
     let tabs1 = ChainTables::default();
+    // P6-366 pasul 4 (c): the accumulation's first chain (on `g = acc`, zones `z2`) has its own tables.
+    let tabs2 = ChainTables::default();
+    // P6-366 pasul 4 (c): step 1's accumulation counts (chain A's QMDs before the cut, chain G's before / after it, all sent).
+    let accum_counts: core::cell::Cell<Option<[u32; 4]>> = core::cell::Cell::new(None);
     let q8_wqa_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-335: `colsum_tab`'s table written once; the area of step 1 kept for the profile; the folded `colsum` launches.
     let q8_cst_sums: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
@@ -16410,13 +16442,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-198: the mixed list (the 1x1x1 c/S product included) and its zone. P6-226: its profile through
             // `StepProfile::from_mixed` (each `mm_tc` named after the program really chosen; the RAM copies around it).
             Some(tcm) => {
-                let ml = plan.step_mixed(Recipe::AdamW513, &adam, step, scale)?;
-                // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
-                let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
-                // P6-241: and the 12 `attn_back_tile0_3` (dS) launches onto `MixedLaunch::Attn0Tc`.
-                let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
-                // P6-265: and the aligned `attn_fwd_tile3` launches onto `MixedLaunch::AttnFwdTc`.
-                let ml = if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml };
+                // P6-366 pasul 4 (c): with the accumulation (`acc2`), every step is an N = 2 step on the same batch twice:
+                // the list of `step_mixed_accum(…, S, 2)` (the optimizer on S·2, 1/(S·2) at every slot's `res + 16`). The
+                // witness is the same row without `--pas-q8-adunare-2` (the rows alternate in one start).
+                let accum_now = acc2.is_some();
+                let mixed_list = |p: &Plan| -> GpuResult<Vec<ts::MixedLaunch>> {
+                    let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, scale, 2)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, scale)? };
+                    // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
+                    let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
+                    // P6-241: and the 12 `attn_back_tile0_3` (dS) launches onto `MixedLaunch::Attn0Tc`.
+                    let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
+                    // P6-265: and the aligned `attn_fwd_tile3` launches onto `MixedLaunch::AttnFwdTc`.
+                    Ok(if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml })
+                };
+                let ml = mixed_list(&plan)?;
                 tc = Some(ml.iter().filter(|x| matches!(x, ts::MixedLaunch::Tc { .. })).count());
                 // P6-366 pasul 2: the chain of the step (the packing, v10 / the head / the 8-bit finishes) as one closure on
                 // (plan, list, control zone), called once here with no change; the batch accumulation calls it a second time
@@ -16508,6 +16547,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 (Some(v), at, _) => nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn(&ml, prog_va, &progs, at, Some(MIXED_FAST_STEP), ctx.copy_va, ctl.va, v)?,
                                 (None, at, _) => ts::pack_mixed_fast_attn(&ml, prog_va, &progs, at, Some(MIXED_FAST_STEP), ctl.va)?,
                             };
+                            // P6-366 pasul 4 (c): where the optimizer starts, as the QMD of the list's first `opt:` launch
+                            // (launch i is qmds[n_in + i] right after P3p); the rewrites below keep that QMD in place, so
+                            // the cut is found again in the final list (Cyber-GPU T416 / T419 do the same).
+                            let cut_va = nvidia_ga104::grad_accum::opt_start(ml).and_then(|i| qmds.get(via.as_ref().map_or(0, |v| v.copies_in.len()) + i).copied());
                             // P6-268: `mm_tc_gelu` is not loaded (gelu: 0): a product that would fall on it is refused before
                             // anything is sent (at #513 there is none; note C-168_P5b).
                             if pk.contains(&Some(ts::TcPick::Gelu)) {
@@ -16972,15 +17015,55 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 }
                                 _ => (zb, qmds),
                             };
-                            (zb, qmds, pk)
+                            (zb, qmds, pk, cut_va)
                         }
                         None => {
                             let (zb, qmds) = ts::pack_mixed(&ml, prog_va, tcm.va, ctl.va)?;
-                            (zb, qmds, alloc::vec![None; ml.len()])
+                            let cut_va = nvidia_ga104::grad_accum::opt_start(ml).and_then(|i| qmds.get(i).copied());
+                            (zb, qmds, alloc::vec![None; ml.len()], cut_va)
                         }
                     })
                 };
-                let (zb, qmds, pk) = chain(&plan, &ml, ctl, &z1, &tabs1)?;
+                let (zb, qmds, pk) = match (accum_now, acc2.as_ref(), z2.as_ref(), ctls_a.get(slot)) {
+                    (false, ..) => {
+                        let (zb, qmds, pk, _) = chain(&plan, &ml, ctl, &z1, &tabs1)?;
+                        (zb, qmds, pk)
+                    }
+                    // P6-366 pasul 4 (c) (Cyber-GPU `Accum::micro_mixed`, T416 / T419): micro-batch 0 = the chain on a copy of
+                    // the plan with `g = acc` (zones `z2`, tables `tabs2`, launch zone `ctls_a[slot]`) up to the cut; micro-
+                    // batch 1 = the chain on `g` up to the cut, then `g = acc + g` ("adunare:final", packed after the first
+                    // chain's zone), then the second chain's optimizer. One submission: `A[..tA] + G[..tG] + vadd + G[tG..]`.
+                    // Chain A runs first so that every step-1 count / name above is chain G's (and k = 0 is never here).
+                    (true, Some(acc), Some(z2r), Some(ctl_a)) => {
+                        let mut pa = plan.clone();
+                        pa.g = acc.acc;
+                        let ml_a = mixed_list(&pa)?;
+                        let (zb_a, q_a, _, cut_a) = chain(&pa, &ml_a, ctl_a, z2r, &tabs2)?;
+                        let (zb, q_g, pk, cut_g) = chain(&plan, &ml, ctl, &z1, &tabs1)?;
+                        let ta = cut_a.and_then(|c| q_a.iter().position(|&q| q == c)).ok_or(bad("antrenare-513: NU A RULAT: adunarea: QMD-ul primei lansari opt: lipseste din lantul A; nimic trimis"))?;
+                        let tg = cut_g.and_then(|c| q_g.iter().position(|&q| q == c)).ok_or(bad("antrenare-513: NU A RULAT: adunarea: QMD-ul primei lansari opt: lipseste din lantul G; nimic trimis"))?;
+                        let off = (zb_a.len() as u64).div_ceil(256) * 256;
+                        let fin = Plan::vadd_launch((acc.acc, plan.g, plan.g), plan.n_params, "adunare:final")?;
+                        let (zv, qv) = ts::pack(&[fin], prog_va, ctl_a.va + off)?;
+                        if off + zv.len() as u64 > zone_bytes {
+                            return Err(bad("antrenare-513: zona de control a lantului A prea mare"));
+                        }
+                        let mut za = zb_a;
+                        za.resize(off as usize, 0);
+                        za.extend_from_slice(&zv);
+                        ram_write(ctl_a, &za);
+                        let mut q = Vec::with_capacity(ta + q_g.len() + qv.len());
+                        q.extend_from_slice(&q_a[..ta]);
+                        q.extend_from_slice(&q_g[..tg]);
+                        q.extend_from_slice(&qv);
+                        q.extend_from_slice(&q_g[tg..]);
+                        if k == 0 {
+                            accum_counts.set(Some([ta as u32, tg as u32, (q_g.len() - tg) as u32, q.len() as u32]));
+                        }
+                        (zb, q, pk)
+                    }
+                    _ => return Err(bad("antrenare-513: adunarea: lipseste zona acc, a doua copie a zonelor sau zona de comenzi a lantului A")),
+                };
                 if k == 0 {
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
@@ -17300,6 +17383,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             // P6-198: the mixed list's `res[0]` is S times the norm (S a power of two: the division is exact).
             let norm = if mixed { norm / scale } else { norm };
+            // P6-366 pasul 4 (c): with the accumulation `res[0]` is the norm of `acc + g` = 2 × the witness's (the same batch
+            // twice); the norm read is res[0] / (S · 2), exact (a power of two), so it compares with the witness / oracle.
+            let norm = if acc2.is_some() { norm / 2.0 } else { norm };
             let loss = Outcome::mean_loss(&rows);
             journal.flush_live();
             // P6-217: with two slots, the whole step = from the previous step's results to this one's (step 1: from its
@@ -17563,6 +17649,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-q8-rw: {} ln_fwd_q8 pe ln_fwd_q8_w, {} q8_rows pe q8_rows_w ({} lansari pe pas cu copiile lotului, aceleasi ca fara -rw; Cyber-GPU, #513: 24 + 24){}",
                 p, tag, ln, rows, all, if ln + rows == 0 { "; NEFOLOSIT, pasul ca fara --pas-q8-rw" } else { "" }
+            ));
+        }
+        // P6-366 pasul 4 (c): the accumulation in words (step 1's lists).
+        if let (Some(_), Some([ta, tg, after, all])) = (acc2.as_ref(), accum_counts.get()) {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-q8-adunare-2: fiecare pas = 2 micro-loturi pe acelasi lot intr-o singura trimitere: lantul A (g = acc) {} lansari pana la optimizator + lantul G {} + vadd (adunare:final) + optimizatorul {} = {} lansari pe pas (cu copiile lotului); norma afisata = res[0] / (S x 2), bruta exact 2 x martorul (Cyber-GPU T419, SIMULARE: aceleasi pierderi ca martorul)",
+                p, tag, ta, tg, after, all
             ));
         }
         // P6-342 (`--pas-q8-wsf` / `--pas-q8-wsu`): in the journal and in words.
