@@ -30,6 +30,7 @@ pub mod lucrare;
 pub mod raport;
 mod testtot;
 pub mod unelte_hw; // P6-TUF-69: `test-unelte`, which tools start on this computer
+pub mod testpc; // P6-TUF-80: `test-pc`, the check-up of the computer the stick started
 #[cfg(feature = "qemu-test")]
 pub use raport::self_test as raport_self_test;
 
@@ -255,6 +256,8 @@ fn dispatch(line: &str) -> bool {
         },
         "raport" => raport::manual(),
         "test-unelte" => unelte_hw::command(args, &mut |t| emit(t)),
+        "test-pc" => testpc::command(args, &mut |t| emit(t)),
+        "acasa" | "musafir" => crate::acasa::command(cmd, args, &mut |t| emit(t)),
         "analiza" => match args {
             [] => analiza::run(false), // C-117 (P6-86, P6-87)
             #[cfg(feature = "test-gpu-sim")]

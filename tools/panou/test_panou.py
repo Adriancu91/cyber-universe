@@ -60,6 +60,16 @@ class Parsers(unittest.TestCase):
         self.assertEqual(len(d["viteza"]), 1)
         cut = panou.parse_cycle("ciclu-auto-20261205-0900.txt", "in lucru: x\n")
         self.assertIsNone(cut["sfarsit_s"])  # no end line: stopped before the end
+        self.assertEqual(d["unelte"], {})
+
+    def test_cycle_hardware_tools(self):
+        # P6-TUF-70: the `test-unelte` rows (P6-TUF-69) of a board test on real hardware.
+        text = ("in lucru: test-unelte\nunelte: files: OK fereastra in 420 ms, 37 culori\n"
+                "unelte: pdf: PICA nu apare fereastra in 5 s\nunelte: 41 din 44 pornesc; pica: pdf\n-- gata in 1000 ms\n")
+        d = panou.parse_cycle("ciclu-auto-20261205-0905.txt", text)
+        self.assertEqual(d["unelte"], {"files": {"ok": True, "text": "fereastra in 420 ms, 37 culori"},
+                                       "pdf": {"ok": False, "text": "nu apare fereastra in 5 s"}})
+        self.assertEqual(d["in_lucru"], "test-unelte")
 
     def test_kronos_queue(self):
         d = panou.parse_kronos_queue(open(os.path.join(DATA, "kronos/plan/coada.md"), encoding="utf-8").read())
@@ -79,6 +89,16 @@ class Parsers(unittest.TestCase):
         self.assertEqual(d["ora_s"], at("2026-12-05 09:11:00"))
         with self.assertRaises(ValueError):
             panou.parse_puls('{"forma":"alta"}')
+        self.assertNotIn("profil", d)
+
+    def test_puls_profile(self):
+        base = '{"forma":"cyber-live-1","ora":"2026-12-05 09:11:00",'
+        d = panou.parse_puls(base + '"profil":{"nume":" Ana Maria ","culoare":"verde"}}')
+        self.assertEqual(d["profil"], {"nume": "Ana Maria", "culoare": "verde"})
+        d = panou.parse_puls(base + '"profil":{"nume":"' + "x" * 50 + '","culoare":"<script>"}}')
+        self.assertEqual(d["profil"], {"nume": "x" * 32, "culoare": "albastru"})
+        for bad in ('null', '{"nume":""}', '"Ana"', '{"culoare":"verde"}'):
+            self.assertNotIn("profil", panou.parse_puls(base + '"profil":' + bad + '}'))
 
     def test_redact(self):
         t = "IPv4 192.0.2.7 MAC 02:00:00:aa:BB:01 v6 fe80::1:2:3:4 os-600 12:34:56 1.5157"
@@ -107,7 +127,7 @@ class PanelState(unittest.TestCase):
     def test_snapshot_fresh_and_redacted(self):
         snap = self.panel().snapshot(now=at("2026-12-05 09:12:00"))
         s = snap["surse"]
-        self.assertEqual(set(s), {"agent", "placa", "record", "puls", "telefon", "kronos", "kronos_coada", "rezultate"})
+        self.assertEqual(set(s), {"agent", "placa", "record", "puls", "telefon", "kronos", "kronos_coada", "rezultate", "viteze"})
         # 13:35: the official record comes from placa/record.json, not from the centre's lines.
         r = s["record"]["date"]
         self.assertEqual((r["simboluri_s"], r["procent"], r["versiune"]), ("43 720", "111,8", "os-595"))
@@ -162,11 +182,11 @@ class Band(unittest.TestCase):
     def test_os_test_rows(self):
         lines = ["- 08:00, 5 dec (centru): os-600 pe stick; pornit cu porneste-test.txt"]
         b = panou.board_band(self.src(lines, ["2026-12-05 08:20:00"]), at("2026-12-05 08:30:00"))
-        self.assertEqual((b["stare"], b["ce"][:25]), ("TEST OS", "os-600 · rândul 2 din 3 ("))
+        self.assertEqual((b["stare"], b["ce"][:25]), (panou.BAND_TEST, "os-600 · rândul 2 din 3 ("))
         self.assertIn("08:00, 5 dec", b["din"])
         done = self.src(lines, ["2026-12-05 08:20:00", "2026-12-05 08:40:00", "2026-12-05 09:00:00"])
-        self.assertNotEqual(panou.board_band(done, at("2026-12-05 09:05:00"))["stare"], "TEST OS")
-        self.assertEqual(panou.board_band(self.src(lines), at("2026-12-05 11:30:00"))["stare"], "LIBER")  # > 3 h
+        self.assertNotEqual(panou.board_band(done, at("2026-12-05 09:05:00"))["stare"], panou.BAND_TEST)
+        self.assertEqual(panou.board_band(self.src(lines), at("2026-12-05 11:30:00"))["stare"], panou.BAND_FREE)  # > 3 h
 
     def test_quiet_while_a_row_boots(self):
         lines = ["- 08:00, 5 dec (centru): os-600 pe stick; pornit cu porneste-test.txt"]
@@ -184,13 +204,43 @@ class Band(unittest.TestCase):
     def test_kronos_on_board(self):
         lines = ["- 19:00, 5 dec (centru): S160 Kronos pe placă (1–4 rulări)"]
         b = panou.board_band(self.src(lines), at("2026-12-05 19:30:00"))
-        self.assertEqual((b["stare"], b["ce"]), ("ANTRENARE KRONOS", "S160"))
+        self.assertEqual((b["stare"], b["ce"]), (panou.BAND_KRONOS, "S160"))
         gata = ["- 19:00, 5 dec (centru): S160 gata pe placă, liber"]
-        self.assertEqual(panou.board_band(self.src(gata), at("2026-12-05 19:30:00"))["stare"], "LIBER")
+        self.assertEqual(panou.board_band(self.src(gata), at("2026-12-05 19:30:00"))["stare"], panou.BAND_FREE)
+
+    def test_kronos_live_file(self):
+        """S162: the executor's live/kronos.json, fresh with ANTRENARE = Windows with Kronos; old or LIBER = not."""
+        live = panou.parse_kronos_live(json.dumps({"sarcina": "S160", "rulare": "r2", "stare": "ANTRENARE", "minut": 12,
+                                                   "minute_total": 60, "pas": 340, "actualizat": "2026-12-05T19:30:00"}))
+        src = self.src([])
+        src["kronos_live"] = {"date": live}
+        b = panou.board_band(src, at("2026-12-05 19:32:00"))
+        self.assertEqual((b["stare"], b["ce"]), (panou.BAND_KRONOS, "S160 · r2 · minutul 12 din 60 · pasul 340"))
+        self.assertIn("live/kronos.json", b["din"])
+        self.assertEqual(panou.board_band(src, at("2026-12-05 19:40:00"))["stare"], panou.BAND_FREE)  # 10 min old
+        src["kronos_live"]["date"] = dict(live, stare="LIBER")
+        self.assertEqual(panou.board_band(src, at("2026-12-05 19:32:00"))["stare"], panou.BAND_FREE)
+
+    def test_qemu_never_makes_the_band(self):
+        """Centre 5 Dec 18:53: the OS in QEMU on the TUF sending is not the workstation's OS."""
+        src = self.src([])
+        src[panou.QEMU_SOURCE] = {"ora_s": at("2026-12-05 09:00:00")}
+        self.assertEqual(panou.board_band(src, at("2026-12-05 09:01:00"))["stare"], panou.BAND_FREE)
+        p = panou.Panel(panou.Hub(DATA))
+        p.put_os({"forma": "cyber-panou-1", "nr": 1}, "qemu")
+        snap = p.snapshot()
+        self.assertIn(panou.QEMU_SOURCE, snap["surse"])
+        self.assertNotIn("os", snap["surse"])
+        self.assertTrue(snap["os_tacut"])  # the workstation's pill stays as it was
+        self.assertEqual(snap["banda"]["stare"], panou.BAND_FREE)
+        p.put_os({"forma": "cyber-panou-1", "nr": 2})  # from the home network = the workstation
+        snap = p.snapshot()
+        self.assertFalse(snap["os_tacut"])
+        self.assertEqual(snap["banda"]["stare"], panou.BAND_OS)
 
     def test_os_on_and_free(self):
-        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:02:00"))["stare"], "OS PORNIT")
-        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:30:00"))["stare"], "LIBER")
+        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:02:00"))["stare"], panou.BAND_OS)
+        self.assertEqual(panou.board_band(self.src([], os_at="2026-12-05 09:00:00"), at("2026-12-05 09:30:00"))["stare"], panou.BAND_FREE)
 
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -236,6 +286,8 @@ class Catalog(unittest.TestCase):
         for t in ("acum", "placa", "kronos", "os", "aplicatii", "jurnale", "sinc"):
             self.assertIn(f'data-fila="{t}"', page)
         self.assertNotIn("innerHTML", page)
+        self.assertIn("export.txt?ce=toate", page)  # P6-TUF-58
+        self.assertIn("export.txt?ce=notificari", page)
 
 
 class OsStates(unittest.TestCase):
@@ -298,6 +350,30 @@ class Server(unittest.TestCase):
         finally:
             srv.shutdown()
 
+    def test_tools_report(self):
+        # P6-TUF-67: /unelte.json serves the weekly report; 404 before the first one; never on the OS port.
+        p = panou.Panel(panou.Hub(DATA))
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "unelte.json")
+            srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina", tools_path=path))
+            osrv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"", None, os_only=True, tools_path=path))
+            for s in (srv, osrv):
+                threading.Thread(target=s.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    urllib.request.urlopen(base + "/unelte.json")
+                self.assertEqual(e.exception.code, 404)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"forma": "cyber-unelte-1", "randuri": []}, f)
+                with urllib.request.urlopen(base + "/unelte.json") as r:
+                    self.assertEqual(json.loads(r.read())["forma"], "cyber-unelte-1")
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    urllib.request.urlopen(f"http://127.0.0.1:{osrv.server_address[1]}/unelte.json")
+                self.assertEqual(e.exception.code, 404)
+            finally:
+                srv.shutdown(); osrv.shutdown()
+
     def test_os_listener_only_takes_states(self):
         p = panou.Panel(panou.Hub(DATA))
         r = panou.OsReceiver(panou.TEST_KEY, p)
@@ -313,7 +389,9 @@ class Server(unittest.TestCase):
             req = urllib.request.Request(base + "/os/stare", data=body, headers={"X-Cyber-Semnatura": sig})
             with urllib.request.urlopen(req) as resp:
                 self.assertEqual(resp.status, 200)
-            self.assertIn("os", p.snapshot()["surse"])
+            # From 127.0.0.1 = the OS in QEMU on the TUF: its own source, not the workstation's (centre 5 Dec 18:53).
+            self.assertIn(panou.QEMU_SOURCE, p.snapshot()["surse"])
+            self.assertNotIn("os", p.snapshot()["surse"])
         finally:
             srv.shutdown()
 
@@ -582,6 +660,57 @@ class Announcements(unittest.TestCase):
         self.assertTrue(again.check(rec("45 000"), False))
         self.assertGreater(again.snapshot()[0]["id"], n.snapshot()[0]["id"])
 
+    def test_export(self):
+        """P6-TUF-58: the button journal and the notices as one text file (also from the command line)."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        n = panou.Notices(os.path.join(tmp, "n.json"), clock=lambda: 1000.0)
+        n.announce("test", "Proba copiei a picat pe 10.1.2.3")
+        n.announce("record", "Record nou: 44 001")
+        c = [("2026-12-05 18:00:01", "c1  nr=3  verde  mem  ok"),
+             ("2026-12-05 18:01:00", "c2  nr=-  rosu  reboot  REFUZAT de panou: rosu, adresa 192.168.1.9")]
+        t = panou.export_text("toate", c, n.all(), now=2000.0)
+        self.assertIn("== Jurnalul de comenzi (2 randuri) ==", t)
+        self.assertIn("== Notificari (2) ==", t)
+        self.assertLess(t.index("Proba copiei"), t.index("Record nou"))  # oldest first
+        self.assertLess(t.index("c1  nr=3"), t.index("c2  nr=-"))
+        self.assertNotIn("10.1.2.3", t)
+        self.assertNotIn("192.168", t)
+        only = panou.export_text("notificari", c, n.all())
+        self.assertNotIn("Jurnalul de comenzi", only)
+        self.assertIn("[record]  Record nou", only)
+        self.assertIn("(nicio comanda trimisa)", panou.export_text("comenzi", [], []))
+        self.assertIn("(nicio notificare)", panou.export_text("notificari", [], []))
+        self.assertEqual(len(n.all()), 2)
+        p = panou.Panel(panou.Hub(DATA))
+        p.notices = n
+        srv = panou.ThreadingHTTPServer(("127.0.0.1", 0), panou.make_handler(p, b"pagina"))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            with urllib.request.urlopen(base + "/export.txt?ce=notificari") as r:
+                self.assertIn("attachment", r.headers["Content-Disposition"])
+                self.assertIn("panou-notificari-", r.headers["Content-Disposition"])
+                body = r.read().decode()
+                self.assertIn("Record nou: 44 001", body)
+                self.assertNotIn("10.1.2.3", body)
+            with urllib.request.urlopen(base + "/export.txt") as r:
+                self.assertIn("(nicio comanda trimisa)", r.read().decode())  # no buttons on this panel
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(base + "/export.txt?ce=altceva")
+            self.assertEqual(e.exception.code, 400)
+        finally:
+            srv.shutdown()
+        out = os.path.join(tmp, "dosar", "export.txt")
+        journal = os.path.join(tmp, "comenzi.txt")
+        with open(journal, "w", encoding="utf-8") as f:
+            f.write("2026-12-05 18:00:01\tc1\tnr=3\tverde\tmem\tok\n")
+        self.assertEqual(panou.main(["--exporta", out, "--ce", "comenzi", "--jurnal-comenzi", journal]), 0)
+        with open(out, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("2026-12-05 18:00:01  c1  nr=3  verde  mem  ok", text)
+        self.assertNotIn("Notificari", text)
+
     def test_parse_lab(self):
         v = panou.parse_lab("# x\n\n**Actualizat: 2026-12-05 15:10 (ora României)**\n\n## Acum — coada #36: ceva\n")
         self.assertEqual(v["acum"], "coada #36: ceva")
@@ -662,6 +791,55 @@ class AppPictures(unittest.TestCase):
             self.assertIsNone(again.get("ceas"))
         finally:
             shutil.rmtree(d)
+
+
+class SpeedHistory(unittest.TestCase):
+    """P6-TUF-79 (queue #78): the speed chart's data."""
+
+    def test_parse_speeds(self):
+        text = open(os.path.join(DATA, "main/rezultate/2026-12-05-workstation-os601-d3h/REZULTAT.md"), encoding="utf-8").read()
+        self.assertEqual(panou.parse_speeds(text), [(43959, "-pmax2")])  # the table without a step column is left out
+        rows = panou.parse_speeds("| Rând | Pas placă | simb/s |\n|---|---|---|\n| **a** | 1 | **41\u202f234** |\n| b | 2 | n/a |\n")
+        self.assertEqual(rows, [(41234, "a")])
+        self.assertEqual(panou.parse_speeds("nimic aici"), [])
+
+    def test_points_and_cache(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            path = os.path.join(tmp, "viteze.json")
+            clock = [at("2026-12-05 18:00:00")]
+            sp = panou.Speeds(path, clock=lambda: clock[0])
+            self.assertTrue(sp.due())
+            self.assertTrue(sp.refresh(panou.Hub(DATA)))
+            pts = sp.points()
+            self.assertEqual([(p["data"], p["simboluri_s"]) for p in pts],
+                             [("2026-12-04", 42948), ("2026-12-05", 43720), ("2026-12-05", 43959)])
+            self.assertEqual(pts[1]["rand"], "-pmax")
+            self.assertFalse(sp.due())  # read again only after SPEEDS_S
+            clock[0] += panou.SPEEDS_S
+            self.assertTrue(sp.due())
+            # A restart reads the file; the old folders are not asked for again.
+            asked = []
+
+            class Counting(panou.Hub):
+                def get(self, path, ref="main", repo=panou.HUB):
+                    asked.append(path)
+                    return super().get(path, ref, repo)
+            again = panou.Speeds(path, clock=lambda: clock[0] + 10 * 86400)
+            self.assertEqual(again.points(), pts)
+            self.assertFalse(again.refresh(Counting(DATA)))
+            self.assertEqual(asked, ["rezultate"])
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_panel_source(self):
+        panel = panou.Panel(panou.Hub(DATA))
+        panel.poll()
+        snap = panel.snapshot()
+        v = snap["surse"]["viteze"]["date"]
+        self.assertEqual(len(v["puncte"]), 3)
+        rec = snap["surse"]["record"]["date"]
+        self.assertEqual((rec["simboluri_s_nr"], rec["reper_windows"]), (43720, 39115))
 
 
 if __name__ == "__main__":

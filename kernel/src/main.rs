@@ -7,6 +7,7 @@
 extern crate alloc;
 
 mod acpi;
+mod acasa; // P6-TUF-81: where your data lives, the guest mode
 mod block;
 mod cadere;
 mod arch;
@@ -169,6 +170,7 @@ extern "C" fn kernel_main() -> ! {
     versiune::record_at_boot("/usb"); // P6-TUF-07: the version this boot runs (a later update asks for a restart)
     drivers::hda::init_boot(); // P6-TUF-24: after /usb (never during a board test); real hardware: only on command
     apply_settings();
+    acasa::publish(); // P6-TUF-81: home = the stick, else the own disk with cyber.rw, else memory
     // Every Limine response has been read (memory map, HHDM, framebuffer, RSDP, modules): its memory can be reused.
     mem::reclaim_bootloader();
 
@@ -179,48 +181,54 @@ extern "C" fn kernel_main() -> ! {
 
     #[cfg(not(feature = "qemu-test"))]
     {
+        // P6-TUF-81: in the guest mode nothing that writes or sends runs at start-up (only the desktop and the shell).
+        let guest = acasa::guest();
         // P6-102: the boot switch first (`o-data` / `garda` put Windows as the next boot before anything can hang).
-        pornire::at_boot("/usb");
-        // P6-50: a new version on trial is confirmed later; one that never confirmed is replaced by the old one.
-        if revenire::at_boot("/usb") == revenire::Outcome::Returned {
-            power::reboot(None);
+        if !guest {
+            pornire::at_boot("/usb");
+            // P6-50: a new version on trial is confirmed later; one that never confirmed is replaced by the old one.
+            if revenire::at_boot("/usb") == revenire::Outcome::Returned {
+                power::reboot(None);
+            }
+            if revenire::auto_update("/usb") {
+                power::reboot(None); // `/usb/actualizare-automata`: a new version was put in place
+            }
+            // P6-130 (C-159 step 3): a live session that asked for the restart (`actualizeaza`) goes on here.
+            let resumed_from_list = shell::live::resume_if_asked();
+            shell::lucrare::resume_if_present(); // P6-140: a long job cut off (power, hang) goes on from its next step
+            shell::auto::run_if_present(); // P6-41: `/usb/auto/teste.txt` = the automatic test loop (restarts at the end)
+            if resumed_from_list {
+                power::reboot(None); // the session came from the list: back to Windows, as at the list's end
+            }
+            revenire::system_ready();
         }
-        if revenire::auto_update("/usb") {
-            power::reboot(None); // `/usb/actualizare-automata`: a new version was put in place
-        }
-        // P6-130 (C-159 step 3): a live session that asked for the restart (`actualizeaza`) goes on here.
-        let resumed_from_list = shell::live::resume_if_asked();
-        shell::lucrare::resume_if_present(); // P6-140: a long job cut off (power, hang) goes on from its next step
-        shell::auto::run_if_present(); // P6-41: `/usb/auto/teste.txt` = the automatic test loop (restarts at the end)
-        if resumed_from_list {
-            power::reboot(None); // the session came from the list: back to Windows, as at the list's end
-        }
-        revenire::system_ready();
         // P6-TUF-40: each of these can be turned off in Setari > Pornire (`pornire_<nume> = "oprit"`).
-        if servicii::enabled("actualizari") {
+        if !guest && servicii::enabled("actualizari") {
             revenire::start_background_check(); // P6-TUF-25 step 2: security fixes by themselves, never while busy
         }
-        pornire::system_ready();
-        shell::panou::start_at_boot(); // P6-TUF-03: only the QEMU OS on TUF has `hub/panou-la-pornire`
-        if servicii::enabled("consola") {
-            net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
-        }
-        if servicii::enabled("hub") {
-            shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
-        }
-        if servicii::enabled("copii") {
-            shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
-        }
-        planificate::start(); // P6-TUF-64: Adrian's scheduled tasks (planificate.txt; nothing in it = nothing runs)
-        hw::istoric::start(60_000); // P6-TUF-46: temperature and memory, one sample a minute, the last 24 h
-        // P6-TUF-47: the health report once the network had its chance (DHCP: at most 15 s); the panel's sender sends it.
-        sched::spawn_system(|| {
-            let deadline = time::uptime_ms().unwrap_or(0) + 15_000;
-            while !net::ready() && net::config().is_some() && time::uptime_ms().unwrap_or(0) < deadline {
-                sched::sleep_ms(250);
+        if !guest {
+            pornire::system_ready();
+            shell::panou::start_at_boot(); // P6-TUF-03: only the QEMU OS on TUF has `hub/panou-la-pornire`
+            if servicii::enabled("consola") {
+                net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
             }
-            shell::sanatate::at_boot();
-        });
+            if servicii::enabled("hub") {
+                shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
+            }
+            if servicii::enabled("copii") {
+                shell::copii::start_schedule(); // P6-TUF-41 step 2: the scheduled backups (only with the copies' key)
+            }
+            planificate::start(); // P6-TUF-64: Adrian's scheduled tasks (planificate.txt; nothing in it = nothing runs)
+            hw::istoric::start(60_000); // P6-TUF-46: temperature and memory, one sample a minute, the last 24 h
+            // P6-TUF-47: the health report once the network had its chance (DHCP: at most 15 s); the panel's sender sends it.
+            sched::spawn_system(|| {
+                let deadline = time::uptime_ms().unwrap_or(0) + 15_000;
+                while !net::ready() && net::config().is_some() && time::uptime_ms().unwrap_or(0) < deadline {
+                    sched::sleep_ms(250);
+                }
+                shell::sanatate::at_boot();
+            });
+        }
         let off: alloc::vec::Vec<&str> = servicii::names().into_iter().filter(|n| !servicii::enabled(n)).collect();
         if !off.is_empty() {
             info!("pornire: oprite din Setari > Pornire: {}", off.join(", "));
@@ -623,6 +631,12 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-setari-mutare")]
     test_settings_move();
+
+    #[cfg(feature = "test-musafir")]
+    test_guest();
+
+    #[cfg(feature = "test-descarca")]
+    test_download();
 
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
@@ -3060,6 +3074,81 @@ fn test_games() {
 /// (the secret key left out, the profile picture in), verifica (changes nothing), import (merged; the old file kept;
 /// the picture back), a file changed by hand and a foreign file refused. Then the window's buttons in "Fisiere":
 /// Exporta, Importa (first press checks, "Sigur?" takes it).
+/// P6-TUF-85: the download accelerator against tools/descarca-test-server.py (10.0.2.2:18471): pieces in parallel with
+/// the checksum, a server that cuts connections and asks for pauses, a cut on purpose and the resume, a server without
+/// Range, a wrong checksum. tools/after-descarca.sh checks the files on the disk and what the server counted.
+#[cfg(feature = "test-descarca")]
+fn test_download() {
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["descarca"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/descarca", &all).expect("test: /bin/descarca");
+        proc::wait(id)
+    };
+    let s = "http://10.0.2.2:18471";
+    let _ = fs::create("/disk/d", fs::Kind::Dir);
+    let size = |p: &str| fs::read_all(p).map(|d| d.len()).unwrap_or(0);
+    assert!(run(&[&alloc::format!("{}/muta", s), "/disk/d/unu.bin", "--sha256", &alloc::format!("{}/fisier.bin.sha256", s)]) == 0, "test descarca: bucati + suma");
+    assert!(size("/disk/d/unu.bin") == 3 << 20 && fs::kind("/disk/d/unu.bin.descarc").is_err(), "test descarca: unu.bin");
+    serial_println!("test: descarca: 4 bucati in paralel, suma verificata");
+    assert!(run(&[&alloc::format!("{}/taie.bin", s), "/disk/d/taie.bin", "--bucati", "8"]) == 0, "test descarca: conexiuni taiate");
+    assert!(size("/disk/d/taie.bin") == 3 << 20, "test descarca: taie.bin");
+    serial_println!("test: descarca: 8 bucati, conexiuni taiate si pauze 503 trecute");
+    assert!(run(&[&alloc::format!("{}/relua.bin", s), "/disk/d/relua.bin", "--test-oprire-dupa", "1200000"]) == 2, "test descarca: oprirea");
+    assert!(fs::kind("/disk/d/relua.bin").is_err() && fs::kind("/disk/d/relua.bin.descarc/stare.txt").is_ok(), "test descarca: dupa oprire");
+    assert!(run(&[&alloc::format!("{}/relua.bin", s), "/disk/d/relua.bin"]) == 0, "test descarca: reluarea");
+    assert!(size("/disk/d/relua.bin") == 3 << 20, "test descarca: relua.bin");
+    serial_println!("test: descarca: oprita la jumatate si reluata");
+    assert!(run(&[&alloc::format!("{}/fara-range.bin", s), "/disk/d/fara.bin"]) == 0, "test descarca: fara Range");
+    assert!(size("/disk/d/fara.bin") == 1 << 20, "test descarca: fara.bin");
+    let bad = "0000000000000000000000000000000000000000000000000000000000000000";
+    assert!(run(&[&alloc::format!("{}/fisier.bin", s), "/disk/d/rau.bin", "--sha256", bad]) == 1, "test descarca: suma gresita");
+    assert!(fs::kind("/disk/d/rau.bin").is_err(), "test descarca: fisierul cu suma gresita a ramas");
+    assert!(run(&[&alloc::format!("{}/muta", s), "/disk/d/unu.bin"]) == 1, "test descarca: destinatia exista");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: descarca OK");
+}
+
+/// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
+/// not through the files and not straight through the drivers; memory (`/acasa`) works. tools/after-musafir.sh then checks
+/// that both disk images are byte for byte the ones QEMU started with.
+#[cfg(feature = "test-musafir")]
+fn test_guest() {
+    use fs::FsError;
+    assert!(acasa::guest(), "test musafir: modul nu e pornit");
+    let home = alloc::string::String::from_utf8_lossy(&fs::read_all(acasa::FILE).unwrap_or_default()).into_owned();
+    assert!(home.contains("radacina = /acasa\n") && home.contains("musafir = da"), "test musafir: acasa.txt: {:?}", home);
+    serial_println!("test: musafir: acasa = memoria (/acasa)");
+    let mut tried = 0;
+    for root in ["/disk", "/usb"] {
+        assert!(fs::kind(root).is_ok(), "test musafir: {} nu e montat", root);
+        assert!(fs::read_all(&alloc::format!("{}/cyber.rw", root)).is_ok(), "test musafir: {} nu se citeste", root);
+        let f = alloc::format!("{}/musafir.txt", root);
+        assert!(fs::create(&f, fs::Kind::File) == Err(FsError::ReadOnly), "test musafir: create pe {}", root);
+        assert!(fs::write(&alloc::format!("{}/cyber.rw", root), 0, b"X") == Err(FsError::ReadOnly), "test musafir: write pe {}", root);
+        assert!(fs::remove(&alloc::format!("{}/cyber.rw", root)) == Err(FsError::ReadOnly), "test musafir: remove pe {}", root);
+        assert!(fs::rename(&alloc::format!("{}/cyber.rw", root), &alloc::format!("{}/altul.rw", root)) == Err(FsError::ReadOnly), "test musafir: rename pe {}", root);
+        assert!(!fs::vfs::writable(root), "test musafir: {} apare cu scriere", root);
+        tried += 4;
+    }
+    serial_println!("test: musafir: {} scrieri prin fisiere pe /disk si /usb, toate refuzate (doar citire)", tried);
+    let (disks, refused) = block::try_raw_writes();
+    assert!(disks >= 2 && refused == disks, "test musafir: scrieri direct pe disc: {} din {} refuzate", refused, disks);
+    serial_println!("test: musafir: scriere direct prin driver pe {} discuri: toate refuzate", disks);
+    let f = "/acasa/documente/nota.txt";
+    fs::create(f, fs::Kind::File).expect("test musafir: /acasa");
+    fs::write(f, 0, b"doar in memorie").expect("test musafir: scriere in /acasa");
+    assert!(fs::read_all(f).unwrap_or_default() == b"doar in memorie", "test musafir: /acasa citit inapoi");
+    serial_println!("test: musafir: in memorie (/acasa) se scrie normal");
+    assert!(seif::open(b"orice") == Err(seif::Error::Guest), "test musafir: seiful");
+    let id = proc::spawn_path("/bin/gh-trimite", &["gh-trimite", "--rapoarte"]).expect("test musafir: gh-trimite");
+    assert!(proc::wait(id) == 1, "test musafir: gh-trimite a incercat sa trimita");
+    serial_println!("test: musafir: seiful nu se deschide, nimic nu se trimite");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: musafir OK");
+}
+
 #[cfg(feature = "test-setari-mutare")]
 fn test_settings_move() {
     use alloc::string::String;

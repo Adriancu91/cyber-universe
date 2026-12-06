@@ -64,6 +64,10 @@ pub trait FileSystem: Send + Sync {
     fn space(&self) -> Option<(u64, u64)> {
         None
     }
+    /// P6-TUF-81: whether writes can succeed (FAT32 needs `cyber.rw`); file systems in memory keep this default.
+    fn writable(&self) -> bool {
+        true
+    }
 }
 
 /// Splits an absolute path into components, resolving `.` and `..`.
@@ -110,6 +114,26 @@ pub fn flush_all() -> Option<Vec<(String, Result<(), FsError>)>> {
             })
             .collect(),
     )
+}
+
+/// P6-TUF-81: whether `path` is on a mounted disk (anything but the root file system in memory).
+pub fn on_disk(path: &str) -> bool {
+    let Ok(parts) = components(path) else { return true };
+    let mounts = MOUNTS.lock();
+    mounts
+        .iter()
+        .filter(|m| m.at.len() <= parts.len() && m.at.iter().zip(&parts).all(|(a, b)| a == b))
+        .max_by_key(|m| m.at.len())
+        .is_some_and(|m| !m.at.is_empty())
+}
+
+/// P6-TUF-81: whether a disk is mounted exactly at `at` and can be written.
+pub fn writable(at: &str) -> bool {
+    let Ok(parts) = components(at) else { return false };
+    if parts.is_empty() {
+        return false;
+    }
+    MOUNTS.lock().iter().any(|m| m.at.iter().map(String::as_str).eq(parts.iter().copied()) && m.fs.writable())
 }
 
 /// Makes `fs` visible at the directory `at` (`/` for the root file system).

@@ -18,6 +18,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Compararea fisierelor si dosarelor](#diferente)
 - [Confidentialitate](#confidentialitate)
 - [Copii de rezerva](#copii)
+- [Descarcari rapide (descarca)](#descarca)
 - [Desktopul si bara](#desktop)
 - [Despre sistem](#despre)
 - [Discuri](#discuri)
@@ -53,11 +54,14 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Sarcini planificate](#planificate)
 - [Seiful](#seif)
 - [Setarile](#setari)
+- [Stickul e calculatorul tau (acasa, musafir)](#stick-acasa)
 - [Sunet: playerul](#player)
 - [Tabele (fisiere CSV)](#tabele)
 - [Taste si obiceiuri](#taste)
+- [Telefon <-> OS (poze si fisiere fara cablu)](#telefon)
 - [Tema si marimea textului](#aspect)
 - [Terminalul](#terminal)
+- [Testeaza calculatorul (test-pc)](#test-pc)
 
 <a id="actualizari"></a>
 ## Actualizarile OS-ului
@@ -252,6 +256,20 @@ Pe alt calculator: tools/copii-deschide.py <copie> <cheie> face din copie un .ta
 Fara cheie copiile nu se deschid: pastreaz-o si in seif.  
 
 ![Copii de rezerva](../boot/initrd/ajutor/capturi/copii.png)
+
+<a id="descarca"></a>
+## Descarcari rapide (descarca)
+
+Porneste: `terminal`  
+Cuvinte de cautare: descarca download fisier mare viteza reluare intrerupere bucati suma sha256 internet
+
+In terminal: descarca <adresa> [unde] - fisierul se imparte in 4-8 bucati luate deodata  
+de pe server, deci merge mai repede. Daca se intrerupe (retea, curent), dai aceeasi  
+comanda din nou si continua de unde a ramas; nu se ia nimic de doua ori.  
+La final se lipesc bucatile si se arata suma SHA-256. Cu --sha256 <suma sau adresa>  
+suma se si verifica: daca nu se potriveste, fisierul se sterge.  
+Serverele sunt respectate: cel mult 8 conexiuni, iar daca serverul cere pauza se asteapta.  
+Fara alta destinatie, fisierul ajunge in dosarul descarcari/ de pe stick.  
 
 <a id="desktop"></a>
 ## Desktopul si bara
@@ -807,6 +825,24 @@ Panoul "Aplicatii si drepturi": vezi ajutor drepturi. Panoul "Aspect": tema si m
 
 ![Setarile](../boot/initrd/ajutor/capturi/setari.png)
 
+<a id="stick-acasa"></a>
+## Stickul e calculatorul tau (acasa, musafir)
+
+Porneste: `terminal`  
+Cuvinte de cautare: stick acasa date documente musafir oaspete invitat privat portabil
+
+Datele tale stau intr-un singur loc, numit "acasa": pe stick, daca stickul are  
+cyber.rw; altfel pe discul calculatorului, doar daca are cyber.rw; altfel doar in  
+memorie (dosarul /acasa, care se pierde la oprire). Asa, cu stickul in orice  
+calculator ai setarile, seiful si documentele tale, si nu scrii nimic pe discul lui.  
+In terminal, comanda acasa arata unde stau datele acum si unde e seiful.  
+In setari, acasa = "disc" pune discul calculatorului tau inaintea stickului.  
+
+Modul musafir: comanda musafir (sau pornirea cu cyber.musafir). De atunci si pana  
+la repornire nu se mai scrie nimic nicaieri: nici pe disc, nici pe stick. Lucrezi  
+doar in memorie, seiful nu se deschide si nu se trimite nimic in hub. La oprire  
+nu ramane nicio urma.  
+
 <a id="player"></a>
 ## Sunet: playerul
 
@@ -852,6 +888,19 @@ In terminal: help arata comenzile shell-ului; ajutor <subiect> arata pagina de a
 
 ![Taste si obiceiuri](../boot/initrd/ajutor/capturi/taste.png)
 
+<a id="telefon"></a>
+## Telefon <-> OS (poze si fisiere fara cablu)
+
+Porneste: `files`  
+Cuvinte de cautare: telefon poza fisier trimite primeste mobil transfer sincronizare primite trimise
+
+De pe telefon: deschizi panoul (prin Tailscale), fila "Sincronizare, telefon si copii",  
+alegi o poza sau un fisier (cel mult 25 MB) si apesi "Trimite in OS". La urmatoarea  
+sincronizare (sinc acum) fisierul apare pe stick, in /usb/sincron/primite/.  
+Fisierele primite doar se pastreaza: nimic nu se ruleaza sau se deschide singur.  
+Spre telefon: pui fisierul in /usb/sincron/trimise/ (din Fisiere sau cu cp); dupa  
+sincronizare il vezi in panou, la "De la OS", si il descarci pe telefon.  
+
 <a id="aspect"></a>
 ## Tema si marimea textului
 
@@ -881,3 +930,20 @@ Un program pornit din terminal scrie acolo: run <program> [argumente].
 exit inchide tab-ul; fereastra se inchide cu ultimul tab.  
 
 ![Terminalul](../boot/initrd/ajutor/capturi/terminal.png)
+
+<a id="test-pc"></a>
+## Testeaza calculatorul (test-pc)
+
+Porneste: `test-pc`  
+Cuvinte de cautare: test verificare calculator pc hardware memorie disc sanatate temperatura diagnostic raport
+
+Pornesti orice calculator de pe stick si, in mai putin de 2 minute, afli cum sta:  
+procesorul, memoria (testata), fiecare disc (sanatatea lui si cat de repede citeste),  
+dispozitivele si cele fara driver, temperaturile, reteaua si sunetul.  
+Sus scrie verdictul: BUN, sau ATENTIE cu lista problemelor (erori de memorie, disc  
+bolnav sau care nu se citeste, temperaturi de peste 90 C).  
+Nu se scrie nimic pe discurile calculatorului: doar raportul, pe stick, in  
+raport/test-pc-<data>-<nr>.txt. Daca exista retea si tokenul GitHub e pe stick,  
+raportul pleaca si in hub, ca orice raport.  
+Din terminal: test-pc (sau test-pc --fara-hub). Pus in lista automata a stickului  
+(auto/teste.txt), ruleaza singur la pornire.  

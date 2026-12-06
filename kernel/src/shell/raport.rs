@@ -73,6 +73,10 @@ pub(super) fn hub_paths() -> (&'static str, &'static str) {
 /// minimal rights); without one, or without network, it says so and the reports stay on the stick. Called after
 /// `raport`, after `gpu lant`, and by the command `trimite`.
 pub fn send_to_hub() {
+    if crate::acasa::guest() {
+        super::emit("trimite: mod musafir: nimic nu se trimite\n");
+        return;
+    }
     let (dir, token) = hub_paths();
     if fs::kind(dir).is_err() {
         super::emit(&format!("trimite: {} nu exista: niciun raport de trimis\n", dir));

@@ -105,6 +105,18 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
         fi
     fi
     export DISK_IMG
+    # stick=NAME (P6-TUF-81): also a USB stick, a fresh copy of the test disk with cyber.rw (build/NAME), attached
+    # without snapshot so tools/after-<scenario>.sh can look at it.
+    STICK_IMG=""
+    if [[ "$qextra" =~ (^|[[:space:]])stick=([^[:space:]]+) ]]; then
+        STICK_IMG="$BUILD/${BASH_REMATCH[2]}"
+        qextra="${qextra/stick=${BASH_REMATCH[2]}/}"
+        cp "$BUILD/disk.img" "$STICK_IMG"
+        echo "scriere permisa" > "$BUILD/cyber.rw"
+        MTOOLS_SKIP_CHECK=1 mcopy -o -i "$STICK_IMG@@1M" "$BUILD/cyber.rw" ::/cyber.rw
+        qextra+=" -device qemu-xhci -drive if=none,id=stk,format=raw,snapshot=off,file=$STICK_IMG -device usb-storage,drive=stk"
+    fi
+    export STICK_IMG
     # timeout=N: this scenario needs longer than the default (e.g. the whole simulated GPU chain, P6-56).
     stimeout="$TIMEOUT"
     if [[ "$qextra" =~ (^|[[:space:]])timeout=([0-9]+) ]]; then

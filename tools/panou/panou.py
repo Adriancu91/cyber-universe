@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sinc  # P6-TUF-35: the file sync, TUF's half
 import copii  # P6-TUF-41: the backups, TUF's half
 import sanatate  # P6-TUF-47: the health report at boot
+import telefon  # P6-TUF-83: files between the phone and the OS (through the sync)
 
 HUB = "Adriancu91/Cyber-hub"
 # The Kronos executor's queue (read only, as the command centre allowed on 5 Dec 09:00): its newest task lines.
@@ -43,7 +44,13 @@ STALE_S = 5 * 60
 BOOT_QUIET_S = 15 * 60
 MAX_FILE = 4 * 1024 * 1024  # the Kronos queue alone is ~1 MiB
 # The sources written by the OS itself (the others are written by the command centre).
-OS_SOURCES = ("agent", "puls", "os")
+OS_SOURCES = ("agent", "puls", "os")  # the WORKSTATION's OS (hub + the home network); never the one in QEMU
+# Centre 5 Dec 18:53: the OS in QEMU on the TUF (its states come from 127.0.0.1) is its own source, shown apart and never
+# used for the band or the pill about the workstation.
+QEMU_SOURCE = "os_qemu"
+# The Kronos executor's live state (S162: `live/kronos.json` on the hub's `kronos/live` branch, ~every 60 s, only while
+# a training runs); older than this = not running.
+KRONOS_LIVE_S = 5 * 60
 # Step 3: the states the OS sends itself (docs/plans/P6-TUF-01.md, kernel/src/shell/panou.rs).
 FORM_OS = "cyber-panou-1"
 MAX_STATE = 64 * 1024
@@ -81,6 +88,17 @@ TEST_COMMAND_KEY = b"cheie-de-test-comenzi-panou-cyber-universe-987654321"
 # P6-TUF-43: the pictures of `arata <aplicatie>` (POST /os/captura), the newest one per app.
 MAX_PICTURE = 4 * 1024 * 1024
 DEFAULT_PICTURES = os.path.expanduser("~/.local/share/cyber-panou/capturi")
+# P6-TUF-67 (queue #64): the weekly tools report written by unelte.py (cyber-unelte.timer)
+DEFAULT_TOOLS = os.path.expanduser("~/.local/share/cyber-panou/unelte.json")
+# P6-TUF-79 (queue #78): the speed history (the best symbols/s of every `rezultate/<date>-…/REZULTAT.md`), kept on disk
+# so that a restart does not read the ~200 folders again; read again only every SPEEDS_S, and only the new folders
+# and those of the last SPEEDS_RECENT_DAYS days (a result may get a later section).
+DEFAULT_SPEEDS = os.path.expanduser("~/.local/share/cyber-panou/viteze.json")
+SPEEDS_S = 30 * 60
+SPEEDS_RECENT_DAYS = 2
+SPEED_DIR = re.compile(r"^(\d{4}-\d{2}-\d{2})-[\w.-]+$")
+SPEED_HEADS = ("simb/s", "simboluri/s")
+SPEED_NUMBER = re.compile(r"^\s*([\d][\d \u00a0\u202f.]*)")
 TEST_APPS_PORT = 18462
 TEST_HEALTH_PORT = 18464  # P6-TUF-47: the QEMU scenario `sanatate` (the guest: 10.0.2.2:18464)
 TEST_COPIES_PORT = 18463  # P6-TUF-41: the QEMU scenario `copii-tuf` (the guest: 10.0.2.2:18463)  # the QEMU scenario `aplicatii` (the guest: 10.0.2.2:18462)
@@ -310,8 +328,8 @@ class Notices:
                 new |= self._see("test", last.get("nume"), "test", f"Test terminat: {last.get('nume')} — {res[:200]}")
             if os_quiet is not None:
                 new |= self._see("os", "tacut" if os_quiet else "trimite", "oprit" if os_quiet else "pornit",
-                                 "OS-ul nu mai trimite (laboratorul de teste s-a oprit sau rețeaua a căzut)" if os_quiet
-                                 else "OS-ul trimite din nou")
+                                 "OS-ul de pe workstation nu mai trimite (înapoi în Windows sau rețeaua a căzut)" if os_quiet
+                                 else "OS-ul de pe workstation trimite din nou")
             lab = (src.get("laborator") or {}).get("date")
             if lab and lab.get("ora_s"):
                 quiet = now - lab["ora_s"] > LAB_QUIET_S
@@ -343,6 +361,11 @@ class Notices:
         with self.lock:
             return list(self.items)[-20:][::-1]
 
+    def all(self):
+        """P6-TUF-58: every kept notice, oldest first (for the text export)."""
+        with self.lock:
+            return list(self.items)
+
 
 def parse_record(text):
     """`placa/record.json` (the official record, kept by the centre since 5 Dec 13:35): the record and, smaller, the best
@@ -350,7 +373,8 @@ def parse_record(text):
     d = json.loads(text)
     out = {"simboluri_s": _thousands(d["simboluri_s"]), "procent": _percent(d["procent_windows"]),
            "versiune": str(d.get("versiune", ""))[:40], "piesa": str(d.get("piesa", ""))[:80],
-           "data": str(d.get("data", ""))[:20], "dovada": str(d.get("dovada", ""))[:160]}
+           "data": str(d.get("data", ""))[:20], "dovada": str(d.get("dovada", ""))[:160],
+           "simboluri_s_nr": int(d["simboluri_s"]), "reper_windows": int(d.get("reper_windows_simboluri_s") or 0)}
     opt = d.get("cel_mai_bun_cu_optiune")
     if isinstance(opt, dict) and "simboluri_s" in opt:
         out["optiune"] = {"simboluri_s": _thousands(opt["simboluri_s"]), "procent": _percent(opt.get("procent_windows", 0)),
@@ -358,7 +382,93 @@ def parse_record(text):
     return out
 
 
+def parse_speeds(text):
+    """P6-TUF-79: the speeds of one REZULTAT.md: every row of a Markdown table that has a `simb/s` (or `simboluri/s`)
+    column and a column about the step ("pas"); -> [(symbols/s, the row's first cell)]. Other tables (inference ms,
+    CPU products) are left out: the record is the training step's speed."""
+    out, lines = [], text.split("\n")
+    for i, line in enumerate(lines[:-1]):
+        if not line.startswith("|") or not re.match(r"^\|\s*:?-", lines[i + 1]):
+            continue
+        head = [c.strip().lower() for c in line.strip().strip("|").split("|")]
+        cols = [k for k, h in enumerate(head) if h in SPEED_HEADS]
+        if not cols or not any("pas" in h for h in head):
+            continue
+        k = cols[0]
+        for row in lines[i + 2:]:
+            if not row.startswith("|"):
+                break
+            cells = [c.strip() for c in row.strip().strip("|").split("|")]
+            if k >= len(cells):
+                continue
+            m = SPEED_NUMBER.match(cells[k].replace("*", ""))
+            digits = re.sub(r"[ \u00a0\u202f.]", "", m[1]) if m else ""
+            if digits.isdigit() and 0 < int(digits) < 10_000_000:
+                label = re.sub(r"[*`]", "", cells[0]).strip()
+                out.append((int(digits), redact(label)[:80]))
+    return out
+
+
+class Speeds:
+    """P6-TUF-79: the best speed of every result folder, by date (cached in a file)."""
+
+    def __init__(self, path=None, clock=time.time):
+        self.path, self.clock, self.items, self.last = path, clock, {}, None
+        if path and os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    self.items = {k: v for k, v in json.load(f).items() if SPEED_DIR.match(k)}
+            except (OSError, ValueError):
+                self.items = {}
+
+    def due(self):
+        return self.last is None or self.clock() - self.last >= SPEEDS_S
+
+    def refresh(self, hub):
+        """Reads the new folders (and the recent ones again); a folder without speeds is remembered as empty."""
+        kind, names = hub.get("rezultate", "main")
+        self.last = self.clock()
+        if kind != "dir":
+            return False
+        recent = time.strftime("%Y-%m-%d", time.localtime(self.clock() - SPEEDS_RECENT_DAYS * 86400))
+        changed = False
+        for name in names:
+            m = SPEED_DIR.match(name)
+            if not m or (name in self.items and m[1] < recent):
+                continue
+            k, text = hub.get(f"rezultate/{name}/REZULTAT.md", "main")
+            if k == "neschimbat":
+                continue
+            rows = parse_speeds(text) if k == "nou" else []
+            best = max(rows) if rows else None
+            item = {"data": m[1], "simboluri_s": best[0] if best else None, "rand": best[1] if best else ""}
+            if self.items.get(name) != item:
+                self.items[name] = item
+                changed = True
+        if changed:
+            self._save()
+        return changed
+
+    def _save(self):
+        if not self.path:
+            return
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".nou"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.items, f, ensure_ascii=False)
+        os.replace(tmp, self.path)
+
+    def points(self):
+        """The folders with a speed, oldest first (by date, then the OS build number in the name)."""
+        def order(name):
+            n = re.search(r"-os-?(\d+)", name)
+            return (self.items[name]["data"], int(n[1]) if n else 0, name)
+        return [{"nume": n, **self.items[n]} for n in sorted(self.items, key=order) if self.items[n].get("simboluri_s")]
+
+
 CYCLE_NAME = re.compile(r"ciclu-auto-(\d{8})-(\d{4})\.txt$")
+# P6-TUF-70 (queue #70): the rows `test-unelte` (P6-TUF-69) writes in the list's report on real hardware.
+HW_TOOL = re.compile(r"^unelte: ([a-z0-9_-]+): (OK|PICA)\b\s*(.*)$")
 GPU_LOG = re.compile(r"gpu-jurnal-(\d+)\.txt$")
 
 
@@ -372,8 +482,13 @@ def parse_cycle(name, text):
             start = time.mktime(time.strptime(m[1] + m[2], "%Y%m%d%H%M"))
         except ValueError:
             pass
-    out = {"nume": name, "inceput_s": start, "sfarsit_s": None, "in_lucru": None, "rezultat": None, "gata_ms": None, "viteza": []}
+    out = {"nume": name, "inceput_s": start, "sfarsit_s": None, "in_lucru": None, "rezultat": None, "gata_ms": None, "viteza": [],
+           "unelte": {}}
     for line in text.splitlines():
+        t = HW_TOOL.match(line.strip())
+        if t:
+            out["unelte"][t[1]] = {"ok": t[2] == "OK", "text": t[3][:160]}
+            continue
         if line.startswith("in lucru:") and out["in_lucru"] is None:
             out["in_lucru"] = line[len("in lucru:"):].strip()[:300]
         elif line.startswith("REZULTAT"):
@@ -431,11 +546,15 @@ ROWS_PER_TEST = 3
 OS_TAG = re.compile(r"\bos-(\d{3,4})\b")
 
 
+BAND_TEST, BAND_KRONOS, BAND_OS, BAND_FREE = "TEST OS PE PLACĂ", "WINDOWS · KRONOS", "OS PORNIT PE WORKSTATION", "WINDOWS · LIBER"
+
+
 def board_band(src, now):
-    """The big state band, DEDUCED from the sources (always with the line it came from): the centre's newest line that
-    started an os-N (younger than 3 h) with fewer than 3 row reports since = TEST OS (row k of 3); else the centre's
-    newest line (younger than 3 h) that puts Kronos on the board = ANTRENARE KRONOS; else the OS sending = OS PORNIT;
-    else LIBER."""
+    """The big state band of the WORKSTATION, DEDUCED from the sources (always with the line it came from), never from
+    the OS in QEMU on the TUF (centre, 5 Dec 18:53): the centre's newest line that started an os-N (younger than 3 h)
+    with fewer than 3 row reports since = TEST OS PE PLACĂ (row k of 3); else Kronos training on Windows (the
+    executor's `live/kronos.json` fresh with ANTRENARE, or the centre's newest line younger than 3 h that puts Kronos on
+    the board) = WINDOWS · KRONOS; else the workstation's OS sending = OS PORNIT PE WORKSTATION; else WINDOWS · LIBER."""
     cyc = (src.get("rezultate") or {}).get("date") or {}
     lines = ((src.get("placa") or {}).get("date") or {}).get("randuri") or []
     tag = None
@@ -452,25 +571,46 @@ def board_band(src, now):
             if len(done) < ROWS_PER_TEST:
                 # Each row restarts the OS (Windows -> OS): it is quiet until it boots, from the start line or the
                 # previous row's report.
-                return {"stare": "TEST OS", "ce": f"os-{m[1]} · rândul {len(done) + 1} din {ROWS_PER_TEST} (după rapoartele de azi)",
+                return {"stare": BAND_TEST, "ce": f"os-{m[1]} · rândul {len(done) + 1} din {ROWS_PER_TEST} (după rapoartele de azi)",
                         "de_la_s": l["ora_s"], "rand_de_la_s": max([l["ora_s"]] + done),
                         "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
             break
         if m:
             break
+    kl = (src.get("kronos_live") or {}).get("date") or {}
+    if kl.get("ora_s") and now - kl["ora_s"] <= KRONOS_LIVE_S and str(kl.get("stare", "")).upper().startswith("ANTREN"):
+        bits = [str(kl[k]) for k in ("sarcina", "rulare") if kl.get(k)]
+        if kl.get("minut") is not None:
+            bits.append(f"minutul {kl['minut']}" + (f" din {kl['minute_total']}" if kl.get("minute_total") else ""))
+        if kl.get("pas") is not None:
+            bits.append(f"pasul {kl['pas']}")
+        return {"stare": BAND_KRONOS, "ce": " · ".join(bits) or "antrenare", "de_la_s": None,
+                "din": "executantul Kronos (live/kronos.json, actualizat " + str(kl.get("actualizat", "?")) + ")"}
     for l in lines:
         if l.get("ora_s") and now - l["ora_s"] < 3 * 3600:
             k = KRONOS_ON_BOARD.search(l["text"])
             if k and "gata" not in l["text"][k.start():k.end() + 12].lower():
-                return {"stare": "ANTRENARE KRONOS", "ce": k[1], "de_la_s": l["ora_s"],
+                return {"stare": BAND_KRONOS, "ce": k[1], "de_la_s": l["ora_s"],
                         "din": "rândul centrului " + l["cand"] + ": " + l["text"][:160]}
             break
     os_fresh = [k for k in OS_SOURCES if k in src and src[k].get("ora_s") and now - src[k]["ora_s"] <= STALE_S]
     if os_fresh:
-        return {"stare": "OS PORNIT", "ce": "fără test de placă în curs", "de_la_s": None,
-                "din": "OS-ul trimite (" + ", ".join(os_fresh) + ")"}
-    return {"stare": "LIBER", "ce": "nimic în curs, după sursele citite", "de_la_s": None,
-            "din": "niciun test în curs, niciun rând recent cu Kronos pe placă, OS-ul nu trimite"}
+        return {"stare": BAND_OS, "ce": "fără test de placă în curs", "de_la_s": None,
+                "din": "OS-ul de pe workstation trimite (" + ", ".join(os_fresh) + ")"}
+    return {"stare": BAND_FREE, "ce": "nimic în curs pe workstation, după sursele citite", "de_la_s": None,
+            "din": "niciun test în curs, Kronos nu antrenează, OS-ul de pe workstation nu trimite"}
+
+
+def parse_kronos_live(text):
+    """`live/kronos.json` of the Kronos executor (S162) -> its fields; the time from `actualizat`."""
+    v = json.loads(text)
+    if not isinstance(v, dict):
+        raise ValueError("kronos.json: nu e un obiect")
+    keep = ("sarcina", "rulare", "stare", "minut", "minute_total", "pas", "pierdere", "memorie_mb", "temperatura_c",
+            "sfarsit_estimat", "actualizat")
+    out = {k: v[k] for k in keep if k in v}
+    out["ora_s"] = parse_stamp(str(v.get("actualizat", "")).replace("T", " "))
+    return out
 
 
 def parse_puls(text):
@@ -480,7 +620,17 @@ def parse_puls(text):
     keep = ("sesiune", "puls", "ora", "stare", "astept_nr", "rulate", "refuzate", "paza", "sistem")
     out = {k: v[k] for k in keep if k in v}
     out["ora_s"] = parse_stamp(str(v.get("ora", "")))
+    # P6-TUF-74 (coada #73): the user's profile from the OS (name and colour only; null when the profile says no).
+    p = v.get("profil")
+    if isinstance(p, dict) and isinstance(p.get("nume"), str) and p["nume"].strip():
+        colour = p.get("culoare") if p.get("culoare") in PROFILE_COLOURS else "albastru"
+        out["profil"] = {"nume": p["nume"].strip()[:32], "culoare": colour}
     return out
+
+
+# The profile colours of the OS (user/src/profil.rs), by name.
+PROFILE_COLOURS = {"albastru": "#2070c0", "verde": "#2e8b57", "portocaliu": "#d07020", "mov": "#7a4cc0",
+                   "rosu": "#c03a3a", "gri": "#5a6672"}
 
 
 def parse_phone(md):
@@ -498,7 +648,7 @@ class Hub:
         self.folder, self.token, self.etags = folder, token, {}
 
     def _local(self, path, ref, repo=HUB):
-        top = "kronos" if repo == KRONOS_REPO else "os-live" if ref == "os/live" else "main"
+        top = "kronos" if repo == KRONOS_REPO else "os-live" if ref == "os/live" else "kronos-live" if ref == "kronos/live" else "main"
         p = os.path.join(self.folder, top, path)
         if os.path.isdir(p):
             return "dir", sorted(os.listdir(p))
@@ -555,8 +705,8 @@ class OsReceiver:
         good = hmac.new(self.key, FORM_OS.encode() + b"\n" + body, "sha256").hexdigest()
         return hmac.compare_digest(good, (signature or "").strip().lower())
 
-    def take(self, body, signature):
-        """-> (HTTP code, short text)."""
+    def take(self, body, signature, origin="workstation"):
+        """-> (HTTP code, short text). `origin`: "qemu" (127.0.0.1) or "workstation"."""
         if self.accept_limit is not None and self.taken >= self.accept_limit:
             return 410, "panoul nu mai vrea stari"
         good = hmac.new(self.key, FORM_OS.encode() + b"\n" + body, "sha256").hexdigest()
@@ -575,7 +725,7 @@ class OsReceiver:
             self.last = (up, nr)
             self.taken += 1
             self.states.append(v)
-        self.panel.put_os(v)
+        self.panel.put_os(v, origin)
         return 200, f"primit nr {nr}"
 
 
@@ -1050,6 +1200,28 @@ def command_entries(path):
     return out
 
 
+EXPORT_WHAT = {"toate": "comenzile si notificarile", "comenzi": "jurnalul de comenzi", "notificari": "notificarile"}
+
+
+def export_text(what, commands, notices, now=None):
+    """P6-TUF-58: the button journal and / or the kept notices as one plain text file, oldest first, addresses hidden.
+    `commands`: (ora, line) pairs as `command_entries` gives them; `notices`: `Notices.all()`."""
+    now = time.time() if now is None else now
+    stamp = lambda t: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+    out = [f"Panoul Cyber Universe OS - export: {EXPORT_WHAT[what]}", f"Facut: {stamp(now)} (ora TUF)", ""]
+    if what in ("toate", "comenzi"):
+        out += [f"== Jurnalul de comenzi ({len(commands)} randuri) ==",
+                "ora  id  numar  nivel  comanda  rezultat"]
+        out += [f"{ora}  {redact(line)}" for ora, line in commands] or ["(nicio comanda trimisa)"]
+        out.append("")
+    if what in ("toate", "notificari"):
+        out.append(f"== Notificari ({len(notices)}) ==")
+        out += [f"{stamp(n.get('ora_s') or 0)}  [{n.get('fel', '')}]  {redact(str(n.get('text', '')))}"
+                for n in notices] or ["(nicio notificare)"]
+        out.append("")
+    return "\n".join(out)
+
+
 def log_view(entries, source, level="toate", module="", search="", n=500):
     """The lines of one journal after the filters, newest last. `level`: toate / avertismente (warnings and errors) /
     erori. For the button journal a refusal or a command without an answer counts as an error."""
@@ -1087,25 +1259,31 @@ class Panel:
         self.sessions = []  # the live sessions on os/live, as last listed (a 304 keeps them)
         self.days = {}  # report folder -> names, as last listed (a 304 keeps them)
         self.cycle_cache = {}
+        self.hw_tools = None  # P6-TUF-70: the newest `test-unelte` rows of a board test
         self.changed = threading.Condition()  # woken at every state from the OS (the live streams wait on it)
         self.version = 0
         self.commands = None  # P6-TUF-03: a Commands when the command key is there
         self.oslog = OsLog()  # P6-TUF-37: main() gives it its file
         self.sync = None  # P6-TUF-35: a sinc.Sync when the sync key is there
+        self.phone = None  # P6-TUF-83: a telefon.Phone when the sync is on (it carries the files)
         self.notices = Notices()  # P6-TUF-38: main() gives it its file
+        self.command_journal = None  # P6-TUF-58: the button journal's file, exported even while the buttons are off
         self.pictures = None  # P6-TUF-43: a Pictures when the buttons are on
         self.copies = None  # P6-TUF-41: a copii.Copies when the copies' key is there
         self.health = None  # P6-TUF-47: a sanatate.Health when the OS listener is on
+        self.health_from = None  # which computer sent the last health report (centre 5 Dec 18:53)
+        self.speeds = Speeds()  # P6-TUF-79: main() gives it its file
 
     def wake(self):
         with self.changed:
             self.version += 1
             self.changed.notify_all()
 
-    def put_os(self, state):
-        """A state sent by the OS (step 3): its age counts from when it arrived (the OS clock may be off)."""
+    def put_os(self, state, origin="workstation"):
+        """A state sent by the OS (step 3): its age counts from when it arrived (the OS clock may be off). `origin`
+        "qemu" = the OS in QEMU on the TUF (from 127.0.0.1): its own source, never the workstation's."""
         with self.lock:
-            self._put("os", state, time.time())
+            self._put(QEMU_SOURCE if origin == "qemu" else "os", state, time.time())
         if isinstance(state, dict):
             self.oslog.add(state.get("jurnal"))
         with self.changed:
@@ -1143,7 +1321,9 @@ class Panel:
         self._one("kronos", "stare/kronos.md", "main", parse_kronos)
         self._one("laborator", "laborator-tuf/raport.md", "main", parse_lab)
         self._one("kronos_coada", KRONOS_QUEUE, "main", parse_kronos_queue, KRONOS_REPO)
+        self._one("kronos_live", "live/kronos.json", "kronos/live", parse_kronos_live)
         self._results(now)
+        self._speeds()
         try:
             kind, names = self.hub.get("live", "os/live")
             if kind == "dir":
@@ -1157,6 +1337,19 @@ class Panel:
                 self.src.setdefault("puls", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
         self.last_poll = time.time()
         self.check_notices(now)
+
+    def _speeds(self):
+        """P6-TUF-79: the speed history, every SPEEDS_S (the page gets it as the source `viteze`)."""
+        if not self.speeds.due():
+            return
+        try:
+            self.speeds.refresh(self.hub)
+            pts = self.speeds.points()
+            with self.lock:
+                self._put("viteze", {"puncte": pts}, None)
+        except Exception as e:
+            with self.lock:
+                self.src.setdefault("viteze", {})["eroare"] = f"{type(e).__name__}: {e}"[:300]
 
     def check_notices(self, now=None):
         """P6-TUF-38: the announcements; the page gets them with the next state."""
@@ -1193,11 +1386,19 @@ class Panel:
                         pass
                 data = {"zi": day, "rapoarte": len(names), "gpu_jurnal": logs[-1][1] if logs else None,
                         "ultimul": None, "inceputuri_s": starts}
-                if cycles:
-                    k, text = self.hub.get(f"{folder}/{cycles[-1]}", "main")
+                # The last board test's rows (3): the newest one, and the newest with `test-unelte` rows (#70).
+                for n in cycles[-ROWS_PER_TEST:]:
+                    k, text = self.hub.get(f"{folder}/{n}", "main")
                     if k == "nou":
-                        self.cycle_cache[cycles[-1]] = parse_cycle(cycles[-1], text)
+                        self.cycle_cache[n] = parse_cycle(n, text)
+                if cycles:
                     data["ultimul"] = self.cycle_cache.get(cycles[-1])
+                for n in reversed(cycles[-ROWS_PER_TEST:]):
+                    c = self.cycle_cache.get(n)
+                    if c and c.get("unelte"):
+                        self.hw_tools = {"raport": n, "ora_s": c.get("ora_s") or c.get("inceput_s"), "unelte": c["unelte"]}
+                        break
+                data["unelte_hw"] = self.hw_tools
                 with self.lock:
                     self._put("rezultate", data, (data["ultimul"] or {}).get("ora_s"))
                 return
@@ -1219,7 +1420,7 @@ class Panel:
                     "date": s.get("date"), "ora_s": own, "eroare": s.get("eroare"),
                     "varsta_s": None if ref is None else max(0, int(now - ref)),
                     "ora_proprie": own is not None,
-                    "tacut": name in OS_SOURCES and (own is None or now - own > STALE_S),
+                    "tacut": (name in OS_SOURCES or name == QEMU_SOURCE) and (own is None or now - own > STALE_S),
                 }
             os_live = [out["surse"][k] for k in OS_SOURCES if k in out["surse"]]
             out["os_tacut"] = all(s["tacut"] for s in os_live) if os_live else True
@@ -1229,14 +1430,16 @@ class Panel:
             out["os_porneste"] = bool(out["os_tacut"] and row_from and now - row_from < BOOT_QUIET_S)
         out["comenzi"] = self.commands.snapshot() if self.commands else None
         out["sinc"] = redact_all(self.sync.snapshot()) if self.sync else None
+        out["telefon"] = self.phone.snapshot() if self.phone else None
         out["notificari"] = self.notices.snapshot()
         out["capturi"] = self.pictures.snapshot() if self.pictures else None
         out["copii"] = self.copies.snapshot() if self.copies else None
         out["sanatate"] = self.health.snapshot() if self.health else None
+        out["sanatate_de_la"] = self.health_from
         return redact_all(out)
 
 
-def make_handler(panel, page, receiver=None, os_only=False):
+def make_handler(panel, page, receiver=None, os_only=False, tools_path=DEFAULT_TOOLS):
     """`os_only`: the listener on the home network (or QEMU's), which only takes `POST /os/stare`; the page and the
     state are served only on the Tailscale listener."""
     streams = threading.BoundedSemaphore(MAX_STREAMS)
@@ -1290,6 +1493,8 @@ def make_handler(panel, page, receiver=None, os_only=False):
                 if body is None:
                     return
                 code, text = panel.health.take(receiver.key, body, self.headers.get("X-Cyber-Semnatura"))
+                if code == 200:
+                    panel.health_from = self._computer()
                 if os.environ.get("CYBER_PANOU_TEST"):
                     print(f"panou --test-sanatate: /os/sanatate: {code} {text}", flush=True)
                 return self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
@@ -1319,8 +1524,13 @@ def make_handler(panel, page, receiver=None, os_only=False):
             body = self._body(MAX_STATE)
             if body is None:
                 return
-            code, text = receiver.take(body, self.headers.get("X-Cyber-Semnatura"))
+            code, text = receiver.take(body, self.headers.get("X-Cyber-Semnatura"),
+                                       "qemu" if self.client_address[0] == "127.0.0.1" else "workstation")
             self._send(code, (text + "\n").encode(), "text/plain; charset=utf-8")
+
+        def _computer(self):
+            """Who sent it: QEMU on the TUF reaches the listener from 127.0.0.1; the workstation, over the home network."""
+            return "OS-ul din QEMU de pe TUF" if self.client_address[0] == "127.0.0.1" else "OS-ul de pe workstation"
 
         def _from_os(self, path, cmds):
             """P6-TUF-03: the OS asks for a command / brings an answer; both signed with the state key."""
@@ -1338,7 +1548,7 @@ def make_handler(panel, page, receiver=None, os_only=False):
             if path == "/os/comenzi":
                 if v.get("forma") != FORM_OS or not isinstance(v.get("astept"), int):
                     return self._send(400, b"forma gresita\n", "text/plain; charset=utf-8")
-                who = "OS-ul din QEMU de pe TUF" if self.client_address[0] == "127.0.0.1" else "OS-ul de pe workstation"
+                who = self._computer()
                 raw = cmds.for_os(v["astept"], v.get("ocupat"), who)
                 if raw is None:
                     return self._send(204, b"", "text/plain; charset=utf-8")
@@ -1354,6 +1564,8 @@ def make_handler(panel, page, receiver=None, os_only=False):
                 return self._send(403, b"lipseste antetul X-Cyber-Panou\n", "text/plain; charset=utf-8")
             if path == "/panou/sinc":
                 return self._sync_choice()
+            if path == "/panou/telefon/trimite":
+                return self._phone_receive()
             if cmds is None:
                 return self._json(503, {"stare": "REFUZAT", "motiv": "comenzile nu sunt pornite pe acest panou (lipseste cheia panou-comenzi.cheie)"})
             body = self._body(MAX_ASK)
@@ -1383,6 +1595,22 @@ def make_handler(panel, page, receiver=None, os_only=False):
             else:
                 return self._json(404, {"stare": "REFUZAT", "motiv": "nu exista"})
             self._json(code, redact_all(out))
+
+        def _phone_receive(self):
+            """P6-TUF-83: a file from the phone -> `~/CyberSync/primite/` only (the sync takes it to the OS)."""
+            if panel.phone is None:
+                return self._json(503, {"stare": "REFUZAT", "motiv": "sincronizarea nu e pornita (lipseste sinc.cheie): fisierele n-ar ajunge in OS"})
+            body = self._body(panel.phone.max_file)
+            if body is None:
+                return
+            try:
+                name = panel.phone.receive(urllib.parse.unquote(self.headers.get("X-Cyber-Nume", "")), body)
+            except telefon.Refused as e:
+                return self._json(e.code, {"stare": "REFUZAT", "motiv": e.why})
+            except OSError:
+                return self._json(500, {"stare": "REFUZAT", "motiv": "nu s-a putut scrie pe TUF"})
+            panel.wake()
+            self._json(200, {"stare": "PRIMIT", "nume": name, "unde": "primite/ (ajunge in OS la urmatoarea sincronizare)"})
 
         def _sync_choice(self):
             """P6-TUF-35: a click on a conflict or a waiting deletion (`{"cale": …, "alege": …}`)."""
@@ -1457,6 +1685,25 @@ def make_handler(panel, page, receiver=None, os_only=False):
             self.end_headers()
             self.wfile.write(body)
 
+        def _export(self):
+            """P6-TUF-58: `/export.txt?ce=toate|comenzi|notificari`, a text file to keep."""
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            what = (q.get("ce") or ["toate"])[0]
+            if what not in EXPORT_WHAT:
+                return self._send(400, b"ce=toate, comenzi sau notificari\n", "text/plain; charset=utf-8")
+            journal = panel.commands.journal if panel.commands else panel.command_journal
+            body = export_text(what, command_entries(journal),
+                               panel.notices.all()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            name = f"panou-{what}-{time.strftime('%Y%m%d-%H%M')}.txt"
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
             path = self.path.split("?")[0]
             if os_only:
@@ -1473,6 +1720,22 @@ def make_handler(panel, page, receiver=None, os_only=False):
                     self._send(404, b"fara catalog\n", "text/plain; charset=utf-8")
             elif path in ("/jurnal.json", "/jurnal.txt"):
                 self._journal(path)
+            elif path == "/export.txt":
+                self._export()
+            elif path.startswith("/telefon/fisier/"):
+                data = panel.phone.read_out(urllib.parse.unquote(path[len("/telefon/fisier/"):])) if panel.phone else None
+                if data is None:
+                    self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
+                else:
+                    # Always a download, never shown inline (a page from the OS cannot run in the panel's origin).
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(urllib.parse.unquote(path.rsplit("/", 1)[1])))
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(data)
             elif path.startswith("/captura/") and path.endswith(".png"):
                 png = panel.pictures.get(path[len("/captura/"):-4]) if panel.pictures else None
                 if png is None:
@@ -1481,6 +1744,12 @@ def make_handler(panel, page, receiver=None, os_only=False):
                     self._send(200, png, "image/png")
             elif path == "/stare.json":
                 self._send(200, json.dumps(panel.snapshot(), ensure_ascii=False).encode(), "application/json")
+            elif path == "/unelte.json":
+                try:
+                    with open(tools_path, "rb") as f:
+                        self._send(200, f.read(), "application/json")
+                except OSError:
+                    self._send(404, b"raportul uneltelor nu s-a facut inca\n", "text/plain; charset=utf-8")
             else:
                 self._send(404, b"nu exista\n", "text/plain; charset=utf-8")
 
@@ -1524,6 +1793,7 @@ def main(argv=None):
     ap.add_argument("--sinc-cheie", default=sinc.DEFAULT_KEY, help="P6-TUF-35: cheia sincronizarii (aceiasi octeti ca /usb/hub/sinc.cheie)")
     ap.add_argument("--sinc-dosar", default=sinc.DEFAULT_DIR, help="P6-TUF-35: dosarul sincronizat pe TUF")
     ap.add_argument("--test-sinc", metavar="DOSAR", help="testul QEMU `sinc`: doar sincronizarea, cheia de test, 127.0.0.1:18461")
+    ap.add_argument("--unelte", default=DEFAULT_TOOLS, help="P6-TUF-67: raportul saptamanal al uneltelor (unelte.py)")
     ap.add_argument("--capturi", default=DEFAULT_PICTURES, help="P6-TUF-43: dosarul capturilor aplicatiilor")
     ap.add_argument("--test-aplicatii", metavar="DOSAR", help="testul QEMU `aplicatii`: arata + captura, 127.0.0.1:18462")
     ap.add_argument("--copii-cheie", default=copii.DEFAULT_KEY, help="P6-TUF-41: cheia copiilor (aceiasi octeti ca /usb/hub/copii.cheie)")
@@ -1531,6 +1801,9 @@ def main(argv=None):
     ap.add_argument("--test-copii", metavar="DOSAR", help="testul QEMU `copii-tuf`: primirea copiilor, cheia de test, 127.0.0.1:18463")
     ap.add_argument("--sanatate", default=sanatate.DEFAULT_PATH, help="P6-TUF-47: unde tine panoul rapoartele de sanatate")
     ap.add_argument("--test-sanatate", metavar="DOSAR", help="testul QEMU `sanatate`: raportul de la pornire, cheia de test, 127.0.0.1:18464")
+    ap.add_argument("--exporta", metavar="FISIER",
+                    help="P6-TUF-58: scrie jurnalul de comenzi si notificarile intr-un fisier text si iese")
+    ap.add_argument("--ce", choices=sorted(EXPORT_WHAT), default="toate", help="P6-TUF-58: ce intra in --exporta")
     ap.add_argument("--fara-local", action="store_true",
                     help="nu asculta si pe 127.0.0.1 (implicit: pagina si pe TUF insusi, http://127.0.0.1:<port>/)")
     ap.add_argument("--test-os", action="store_true", help="testul QEMU `panou`: doar primirea, cheia de test, 127.0.0.1:18460")
@@ -1579,10 +1852,22 @@ def main(argv=None):
         srv.serve_forever()
         return 0
 
+    if a.exporta:
+        text = export_text(a.ce, command_entries(a.jurnal_comenzi), Notices(DEFAULT_NOTICES).all())
+        out = os.path.expanduser(a.exporta)
+        if os.path.dirname(out):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"panou: exportul ({EXPORT_WHAT[a.ce]}) e in {out}", flush=True)
+        return 0
+
     token = None if a.dosar else gh_token()  # None: asked again at every poll (Hub.get)
     panel = Panel(Hub(a.dosar, token))
     panel.oslog = OsLog(a.jurnal_os)
     panel.notices = Notices(DEFAULT_NOTICES)
+    panel.speeds = Speeds(None if a.dosar else DEFAULT_SPEEDS)
+    panel.command_journal = a.jurnal_comenzi
     panel.poll()
     if a.o_data:
         print(json.dumps(panel.snapshot(), ensure_ascii=False, indent=1))
@@ -1648,12 +1933,13 @@ def main(argv=None):
             panel.sync = sinc.Sync(skey, a.sinc_dosar)
             panel.sync.on_change = panel.wake
             print("panou: sincronizarea e pornita (cheia sinc.cheie gasita)", flush=True)
+            panel.phone = telefon.Phone(a.sinc_dosar, journal=lambda t: panel.notices.announce("telefon", t))
         except (OSError, ValueError) as e:
             print(f"panou: sincronizarea ramane oprita ({a.sinc_cheie}: {e})", flush=True)
         os_srv = ThreadingHTTPServer((a.adresa_os, a.port_os), make_handler(panel, page, receiver, os_only=True))
         threading.Thread(target=os_srv.serve_forever, daemon=True).start()
         print(f"panou: primesc starile OS-ului pe portul {a.port_os}", flush=True)
-    srv = ThreadingHTTPServer((addr, a.port), make_handler(panel, page))
+    srv = ThreadingHTTPServer((addr, a.port), make_handler(panel, page, tools_path=a.unelte))
     # The laptop itself: its own name ("tuf") resolves to 127.0.1.1 and a browser with its own VPN / DNS does not ask
     # Tailscale, so the page is also on the loopback address (only programs on TUF reach it).
     if not a.fara_local and addr != "127.0.0.1":

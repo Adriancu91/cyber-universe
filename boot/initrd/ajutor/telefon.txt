@@ -1,0 +1,10 @@
+# Telefon <-> OS (poze si fisiere fara cablu)
+cuvinte: telefon poza fisier trimite primeste mobil transfer sincronizare primite trimise
+program: files
+
+De pe telefon: deschizi panoul (prin Tailscale), fila "Sincronizare, telefon si copii",
+alegi o poza sau un fisier (cel mult 25 MB) si apesi "Trimite in OS". La urmatoarea
+sincronizare (sinc acum) fisierul apare pe stick, in /usb/sincron/primite/.
+Fisierele primite doar se pastreaza: nimic nu se ruleaza sau se deschide singur.
+Spre telefon: pui fisierul in /usb/sincron/trimise/ (din Fisiere sau cu cp); dupa
+sincronizare il vezi in panou, la "De la OS", si il descarci pe telefon.
