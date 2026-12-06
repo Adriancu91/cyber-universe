@@ -996,6 +996,12 @@ pub static TRAIN_513_Q8_RW_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync
 /// default.
 pub static TRAIN_513_Q8_PMAX_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-366 pasul 3 (C-170 G3 b, cyber-gpu `2fbd9e4`, note C-170_G3_adunarea-cu-capul-v10): batch accumulation N = 2 on
+/// `--pas-q8` — the arena grows by `acc` (`grad_accum::Accum::extra_bytes`) and the step chain's VRAM zones (8-bit zone,
+/// the head's f16 copies, the `-wq` / `-wqa` / `-cst` / `-csw` / `-wsf` / `-pmax` areas) are mapped a second time, checked
+/// for overlap and against the free VRAM. Nothing sets it yet (the cycle option comes with pas 5); off by default.
+pub static TRAIN_513_Q8_ACCUM2_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-346 (C-169 §81 / §83, cyber-gpu `ae0ea92`, note C-169_S81_q8-pmax2): [`TRAIN_513_Q8_PMAX_IN_CYCLE`] plus the 24
 /// attention launches that write a pair's X / dY (`attn_fwd_tc` -> att of `out`, `attn_back_tile_tc16_v4` -> dqkv of `qkv`)
 /// on their `_pm` twins (`Plan::pmax_area_attn` + `q8_train::finish_pmax_attn` in place of `pmax_area` + `finish_pmax`,

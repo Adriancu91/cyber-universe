@@ -8,6 +8,9 @@ the guest reaches them as 10.0.2.2. Pages:
   /doc/pagina2.html   reached by link 1; long, so it has several screen pages; links back with "../"
   /vechi              301 -> /doc/pagina2.html (redirects are followed)
   /text.txt           plain text, shown as it is
+  /navigator         P6-TUF-51 (the window browser): a heading, links (a page, a file to download), a picture
+                      inside a link, a search form
+  /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
 import socket, ssl, sys, threading
@@ -117,8 +120,22 @@ def png_test():
 
 PNG_TEST, PNG_SUM = png_test()
 
+# P6-TUF-51: the window browser's test page.
+NAVIGATOR = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Navigator de test</title></head><body>
+<h1>Pagina navigatorului</h1>
+<p>Un paragraf cu diacritice (ăîșțâ) si o <a href="/doc/pagina2.html">legatura spre documentatie</a>.</p>
+<p>Un fisier: <a href="/fisier.zip">arhiva de test</a>.</p>
+<p><a href="/"><img src="/x.png" alt="sigla"></a></p>
+<form action="/cauta" method="get">Cauta: <input type="text" name="q"> <input type="submit" value="Cauta"></form>
+<h2>Sfarsit</h2><p>Ultimul paragraf.</p>
+</body></html>
+"""
+ZIP_TEST = b"PK\x03\x04" + bytes(range(256)) * 4
+
 PAGES = {
     "/x.png": ("200 OK", "image/png", PNG_TEST),
+    "/navigator": ("200 OK", "text/html; charset=utf-8", NAVIGATOR.encode()),
+    "/fisier.zip": ("200 OK", "application/zip", ZIP_TEST),
     "/stil": ("200 OK", "text/html", STIL.encode()),
     "/formular": ("200 OK", "text/html", FORMS.encode()),
     "/": ("200 OK", "text/html; charset=utf-8", INDEX.encode()),

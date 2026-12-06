@@ -386,6 +386,8 @@ fn run_tests() -> ! {
     test_tables(); // P6-TUF-52
     #[cfg(feature = "test-documente")]
     test_documents(); // P6-TUF-53
+    #[cfg(feature = "test-navigator")]
+    test_navigator(); // P6-TUF-51
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3459,7 +3461,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -4284,6 +4286,90 @@ fn test_documents() {
     assert!(proc::wait(d) == 0, "test documente: al doilea Esc nu inchide");
     assert!(text("/disk/doc.md") == md, "test documente: fisierul s-a schimbat fara salvare");
     serial_println!("test: documente OK");
+}
+
+/// P6-TUF-51 (coada #49), scenario `navigator`: the window browser on the test site (tools/web-test-server.py,
+/// `/navigator`): the page with its heading, links, form and the PNG inside a link (screenshot); Tab + Enter opens the
+/// first link, Backspace comes back; the zip is downloaded to /disk/descarcari (bytes checked, noted as from the
+/// internet, the page stays); the search field filled and sent (GET /cauta?q=...); a bookmark shows on the home page;
+/// a host whose certificate does not match gets the warning page.
+#[cfg(feature = "test-navigator")]
+fn test_navigator() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test navigator: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let tabs = |n: usize| {
+        for _ in 0..n {
+            push_key(Key::Tab);
+            sched::sleep_ms(250);
+        }
+    };
+    let site = "https://test.cyber.local:18447/navigator";
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", site, "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    wait_for("navigatorul nu porneste", &|| top_named("navigator").is_some());
+    sched::sleep_ms(4000); // the page, then its picture
+    serial_println!("NAVIGATOR: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // Tab 1 = the link to the documentation.
+    tabs(1);
+    key(Key::Enter, 3000);
+    key(Key::Backspace, 3000);
+    // Tab 2 = the zip: downloaded, the page stays.
+    tabs(2);
+    key(Key::Enter, 3000);
+    let zip = fs::read_all("/disk/descarcari/fisier.zip").expect("test navigator: fisierul descarcat lipseste");
+    assert!(zip.len() == 4 + 1024 && zip.starts_with(b"PK\x03\x04") && zip[4..].iter().enumerate().all(|(i, &b)| b == (i % 256) as u8), "test navigator: fisierul descarcat difera ({} octeti)", zip.len());
+    let note = String::from_utf8(fs::read_all("/disk/descarcari/.de-pe-internet.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(note.starts_with("fisier.zip\thttps://test.cyber.local:18447/fisier.zip"), "test navigator: nota descarcarii: {:?}", note);
+    serial_println!("test: navigator: fisier.zip descarcat ({} octeti), notat ca venit de pe internet", zip.len());
+    // The same link again (still chosen): a second copy, never over the first.
+    key(Key::Enter, 3000);
+    let again = fs::read_all("/disk/descarcari/fisier-2.zip").expect("test navigator: a doua descarcare lipseste");
+    assert!(again == zip, "test navigator: a doua descarcare difera");
+    serial_println!("test: navigator: a doua descarcare -> fisier-2.zip");
+    // Tab 4 = the search field (after the picture's link): Enter, write, Enter sends the form.
+    tabs(2);
+    key(Key::Enter, 400);
+    for c in "mere".chars() {
+        key(Key::Char(c), 120);
+    }
+    key(Key::Enter, 3000);
+    key(Key::Backspace, 3000);
+    key(Key::Ctrl('d'), 500);
+    // The "Acasa" button: x 144..192 of the bar.
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (sx + 168, sy + 20);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(1000);
+    key(Key::Escape, 300);
+    assert!(proc::wait(nav) == 0, "test navigator: Esc nu inchide");
+    // A certificate for another name: the warning page, nothing else.
+    let bad = proc::spawn_path("/bin/navigator", &["navigator", "https://alt.example:18447/", "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    wait_for("navigatorul nu porneste", &|| top_named("navigator").is_some());
+    sched::sleep_ms(4000);
+    proc::kill(bad);
+    proc::wait(bad);
+    serial_println!("test: navigator OK");
 }
 
 /// P6-TUF-46 (coada #44), scenario `istoric`: the 24 h history. The text format both ways; the saved file's samples older

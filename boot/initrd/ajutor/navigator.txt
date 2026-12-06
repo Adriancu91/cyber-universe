@@ -1,0 +1,12 @@
+# Navigatorul web
+cuvinte: internet pagina site browser https legaturi semne favorite descarcari formular cautare
+program: navigator
+
+Scrie adresa sus si apasa Enter. Butoanele: < inapoi, > inainte, Reincarca, Acasa, Semn (pune pagina la semne).
+Tab trece prin legaturi, campuri si butoane; Enter deschide legatura sau trimite formularul.
+Ctrl+L = bara de adrese, Ctrl+D = semn, Backspace = inapoi. Pagina Acasa arata semnele tale.
+Doar HTTPS cu certificat verificat (sau HTTP simplu); nu exista "continua oricum".
+Fara JavaScript si fara parole salvate. Deocamdata nu foloseste cookie-uri (nici in memorie).
+Descarcarile merg in /usb/descarcari (sau /disk/descarcari), cel mult 16 MiB,
+nu pornesc singure si sunt notate in .de-pe-internet.txt ca venite de pe internet.
+Din terminal ramane si comanda text: web <adresa> (vezi pagina "Navigatorul text").

@@ -34,6 +34,15 @@ pub struct Form {
     pub fields: Vec<(String, String)>,
 }
 
+/// P6-TUF-51 (the window browser): `render_marked` puts these private-use characters in the lines, so a window can
+/// draw links, images and headings; they take no room when lines are wrapped. A link's text is between `LINK_START`
+/// and `LINK_END`, followed by its ` [N]`; an image is a line of its own, `IMAGE` + its number in `images` (from 1) +
+/// `IMAGE` + its `alt` text; a heading line starts with `HEADING` and the level digit.
+pub const LINK_START: char = '\u{E000}';
+pub const LINK_END: char = '\u{E001}';
+pub const IMAGE: char = '\u{E002}';
+pub const HEADING: char = '\u{E003}';
+
 /// Elements whose content is never shown.
 const HIDDEN: [&str; 7] = ["script", "style", "head", "template", "svg", "iframe", "object"];
 /// Elements that start and end a block of text.
@@ -45,6 +54,8 @@ const BLOCKS: [&str; 33] = [
 
 struct Builder {
     width: usize,
+    /// P6-TUF-51: the marks for the window browser are written.
+    marks: bool,
     lines: Vec<String>,
     /// The text of the block being built (spaces already collapsed, except in `<pre>`).
     text: String,
@@ -353,7 +364,16 @@ impl Builder {
         let ind = self.indent();
         let mut first = ind.clone();
         let mut rest = ind;
-        if self.heading > 0 {
+        let mut width = self.width;
+        if self.heading > 0 && self.marks {
+            first.push(HEADING);
+            first.push((b'0' + self.heading.min(9)) as char);
+            // Big letters: the first two levels are drawn larger, so their lines are shorter.
+            if self.heading <= 2 {
+                width = width * 2 / 3;
+            }
+            self.blank();
+        } else if self.heading > 0 {
             for _ in 0..self.heading {
                 first.push('#');
             }
@@ -368,7 +388,7 @@ impl Builder {
         let mut line = first;
         let mut empty = true;
         for w in words {
-            if !empty && chars(&line) + 1 + chars(w) > self.width {
+            if !empty && chars(&line) + 1 + chars(w) > width {
                 self.lines.push(core::mem::replace(&mut line, rest.clone()));
                 empty = true;
             }
@@ -522,6 +542,10 @@ impl Builder {
                     let l = h.to_ascii_lowercase();
                     !h.is_empty() && !h.starts_with('#') && !l.starts_with("javascript:") && !l.starts_with("mailto:")
                 });
+                if self.marks && self.open_link.is_some() {
+                    let mut m = [0u8; 4];
+                    self.push_text(LINK_START.encode_utf8(&mut m));
+                }
             }
             ("a", true) => {
                 if let Some(h) = self.open_link.take() {
@@ -530,6 +554,12 @@ impl Builder {
                     let mut s = String::from("[");
                     s.push_str(&n.to_string());
                     s.push(']');
+                    if self.marks {
+                        if self.text.ends_with(' ') {
+                            self.text.pop();
+                        }
+                        self.text.push(LINK_END);
+                    }
                     if !self.text.ends_with(' ') && self.pre == 0 && !self.text.is_empty() {
                         self.text.push(' ');
                     }
@@ -537,8 +567,20 @@ impl Builder {
                 }
             }
             ("img", _) => {
+                let shown = self.hidden == 0 && self.off.is_none();
                 if let Some(src) = attr(attrs, "src").map(|v| decode(v.trim())).filter(|v| !v.is_empty() && !v.starts_with("data:")) {
                     self.images.push(src);
+                    if self.marks && shown {
+                        // A line of its own: the window draws the picture there.
+                        self.flush();
+                        let mut line = self.indent();
+                        line.push(IMAGE);
+                        line.push_str(&self.images.len().to_string());
+                        line.push(IMAGE);
+                        line.push_str(attr(attrs, "alt").map(decode).unwrap_or_default().trim());
+                        self.lines.push(line);
+                        return;
+                    }
                 }
                 if let Some(alt) = attr(attrs, "alt").map(decode).filter(|a| !a.trim().is_empty()) {
                     self.push_text(" [imagine: ");
@@ -684,8 +726,9 @@ pub fn form_encode(fields: &[(String, String)]) -> String {
     out
 }
 
+/// The room `s` takes on a line (the marks of `render_marked` take none).
 fn chars(s: &str) -> usize {
-    s.chars().count()
+    s.chars().filter(|c| !('\u{E000}'..='\u{E0FF}').contains(c)).count()
 }
 
 /// The value of attribute `name` in the inside of a tag (`href="x" class=y`), quoted or not.
@@ -784,8 +827,19 @@ pub fn decode(s: &str) -> String {
 
 /// Turns an HTML page into text lines at most `width` characters wide (longer words stay whole).
 pub fn render(html: &str, width: usize) -> Doc {
+    render_with(html, width, false)
+}
+
+/// P6-TUF-51: as `render`, with the marks for the window browser (`LINK_START`...).
+#[allow(dead_code)] // used by /bin/navigator, not by /bin/web
+pub fn render_marked(html: &str, width: usize) -> Doc {
+    render_with(html, width, true)
+}
+
+fn render_with(html: &str, width: usize, marks: bool) -> Doc {
     let mut b = Builder {
         width: width.max(20),
+        marks,
         lines: Vec::new(),
         text: String::new(),
         links: Vec::new(),
