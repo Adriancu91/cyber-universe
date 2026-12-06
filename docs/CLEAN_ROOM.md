@@ -31,6 +31,9 @@ fără să încălcăm drepturi de autor sau licențe.
 | Limine | BSD-2-Clause | bootloader |
 | OVMF | BSD-2-Clause-Patent | firmware UEFI pentru teste în QEMU |
 | Crate-ul generat din antetele NVIDIA (prin Cyber-GPU) | MIT, notificarea NVIDIA păstrată | adrese și câmpuri de registre |
+| `zip` 9.4.1 (adaptat, `office/vendor/zip`, P6-TUF-87) | MIT, `LICENSE` păstrat lângă cod, schimbările în `PATCH.md` | arhive zip pentru `.docx` (modulele office K.G.B.) |
+| `flate2` 1.1.11 (adaptat, `office/vendor/flate2`, P6-TUF-87) | MIT OR Apache-2.0, licențele păstrate lângă cod, schimbările în `PATCH.md` | compresia deflate a lui `zip` |
+| Cutiile folosite neschimbate de modulele office K.G.B. (`hashbrown`, `serde`, `serde_json`, `uuid`, `blake3`, `base64`, `miniz_oxide`, `indexmap`, `memchr` etc.) | MIT / Apache-2.0 / BSD / CC0 / Unlicense; lista: `office/LICENTE.md` | descărcate de Cargo la construire, nu copiate în repo |
 
 Codul nostru: proprietar de la commit-ul de după `0bf1303` (D-015); versiunile anterioare au fost MIT.
 

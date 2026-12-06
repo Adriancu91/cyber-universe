@@ -80,6 +80,12 @@ pub const SYS_NET_MODE: u64 = 53;
 /// P6-TUF-56: lock(op, arg): 0 = lock the screen now, 1 = is it locked, 2 = lock after `arg` idle minutes (0 = never),
 /// 3 = that setting. Unlocking is only by typing the vault's password on the lock screen itself.
 pub const SYS_LOCK: u64 = 54;
+/// P6-TUF-86: seek(fd, offset, whence): moves the position of an open file (0 = from the start, 1 = from the current
+/// position, 2 = from the end; `offset` is signed); returns the new position. A socket or the console gives E_INVALID.
+pub const SYS_SEEK: u64 = 55;
+/// P6-TUF-86: truncate(fd, len): makes the open file exactly `len` bytes (shorter: the rest is freed; longer: zeros).
+/// Needs `wpath` and write rights on the file's path; the position does not move.
+pub const SYS_TRUNCATE: u64 = 56;
 
 mod net;
 mod ui;
@@ -131,9 +137,9 @@ fn group_of(nr: u64) -> Option<u64> {
     Some(match nr {
         SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET | SYS_SEIF => return None,
         SYS_WRITE | SYS_YIELD | SYS_SLEEP_MS | SYS_READ | SYS_CLOSE | SYS_TIME | SYS_SYSINFO | SYS_RANDOM
-        | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE => P_STDIO,
+        | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE | SYS_SEEK => P_STDIO,
         SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_DISKS | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
-        SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC => P_WPATH,
+        SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC | SYS_TRUNCATE => P_WPATH,
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING | SYS_NET_MODE => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
         SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
@@ -180,6 +186,8 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_OPEN => open(a1, a2),
         SYS_READ => read(a1, a2, _a3),
         SYS_CLOSE => close(a1),
+        SYS_SEEK => seek(a1, a2 as i64, _a3),
+        SYS_TRUNCATE => truncate(a1, a2),
         SYS_STAT => stat(a1, a2),
         SYS_FS_SPACE => fs_space(a1, a2, _a3),
         SYS_WINDOW_CREATE => ui::window_create(a1, a2, _a3),
@@ -848,6 +856,56 @@ fn read(fd: u64, buf: u64, len: u64) -> i64 {
         }
     });
     n as i64
+}
+
+/// The path and position of an open file descriptor (not a socket, not the console).
+fn file_of(fd: u64) -> Result<(usize, alloc::string::String, u64), i64> {
+    let Some(index) = (fd as usize).checked_sub(crate::proc::FIRST_FD) else { return Err(E_INVALID) };
+    match crate::proc::with_files(|f| f.get(index).and_then(|o| o.as_ref()).map(|o| (o.path.clone(), o.offset, o.socket.is_some()))) {
+        Some(Some((_, _, true))) => Err(E_INVALID),
+        Some(Some((path, offset, false))) => Ok((index, path, offset)),
+        _ => Err(E_BAD_FD),
+    }
+}
+
+/// seek(fd, offset, whence): see SYS_SEEK.
+fn seek(fd: u64, offset: i64, whence: u64) -> i64 {
+    let (index, path, now) = match file_of(fd) {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    let base: i64 = match whence {
+        0 => 0,
+        1 => now as i64,
+        2 if path.starts_with("seif:") => return E_INVALID,
+        2 => match crate::fs::size(&path) {
+            Ok(n) => n as i64,
+            Err(e) => return fs_error(e),
+        },
+        _ => return E_INVALID,
+    };
+    let Some(to) = base.checked_add(offset).filter(|&p| p >= 0) else { return E_INVALID };
+    crate::proc::with_files(|f| {
+        if let Some(Some(o)) = f.get_mut(index) {
+            o.offset = to as u64;
+        }
+    });
+    to
+}
+
+/// truncate(fd, len): see SYS_TRUNCATE.
+fn truncate(fd: u64, len: u64) -> i64 {
+    let (_, path, _) = match file_of(fd) {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    if len > i64::MAX as u64 || path.starts_with("seif:") {
+        return E_INVALID;
+    }
+    if let Err(e) = path_allowed(&path, crate::proc::rights::R_WRITE) {
+        return e;
+    }
+    crate::fs::truncate(&path, len).map_or_else(fs_error, |()| 0)
 }
 
 /// close(fd)

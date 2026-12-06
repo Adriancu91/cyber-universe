@@ -88,6 +88,16 @@ impl FileSystem for RamFs {
         }
     }
 
+    fn truncate(&self, path: &[&str], len: u64) -> Result<(), FsError> {
+        match find_mut(&mut self.root.lock(), path)? {
+            Node::File(data) => {
+                data.resize(len as usize, 0);
+                Ok(())
+            }
+            Node::Dir(_) => Err(FsError::IsADirectory),
+        }
+    }
+
     fn create(&self, path: &[&str], kind: Kind) -> Result<(), FsError> {
         let mut root = self.root.lock();
         let (dir, name) = parent(&mut root, path)?;

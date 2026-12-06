@@ -260,3 +260,5 @@ usb-pick 50
 web 35
 wifi 43
 windows 30
+fs-seek 45
+kgb 300

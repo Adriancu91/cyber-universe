@@ -54,6 +54,9 @@ pub const SYS_DISKS: u64 = 50;
 pub const SYS_SEIF: u64 = 51;
 /// P6-TUF-48: the window frames' theme (1 light, 0 dark).
 pub const SYS_UI_THEME: u64 = 52;
+/// P6-TUF-86: position in an open file, and its length.
+pub const SYS_SEEK: u64 = 55;
+pub const SYS_TRUNCATE: u64 = 56;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -500,6 +503,17 @@ pub fn open(path: &str) -> i64 {
 /// Reads into `buf` from the current position. Returns bytes read (0 = end of file) or a negative error.
 pub fn read(fd: i64, buf: &mut [u8]) -> i64 {
     syscall3(SYS_READ, fd as u64, buf.as_mut_ptr() as u64, buf.len() as u64)
+}
+
+/// P6-TUF-86: moves the position of an open file: `whence` 0 = from the start, 1 = from here, 2 = from the end.
+/// Returns the new position or a negative error.
+pub fn seek(fd: i64, offset: i64, whence: u64) -> i64 {
+    syscall3(SYS_SEEK, fd as u64, offset as u64, whence)
+}
+
+/// P6-TUF-86: makes the open file exactly `len` bytes long (the position stays where it was).
+pub fn truncate(fd: i64, len: u64) -> i64 {
+    syscall3(SYS_TRUNCATE, fd as u64, len, 0)
 }
 
 /// Closes a descriptor.
