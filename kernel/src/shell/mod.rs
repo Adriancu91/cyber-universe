@@ -2370,6 +2370,25 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pas-v6-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-v5 --pas-v6)\n");
         }
+        Some("pas-adunare-sim") => {
+            // P6-366 (C-170 G3 b, cyber-gpu note C-170_G3_adunarea-cu-capul-v10): test build only: in the next
+            // `antrenare-mini-sim vram-513-mixt rapid ram doua` over `pas-dw-sim nt-plin-q8-…`, every step an N = 2 step on
+            // the same batch twice (on the stick only the cycle turns it on, `test-placa … --pas-q8 … --pas-q8-adunare-2`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some("on") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-adunare-sim: pornita (SIMULARE: in pasul #513 pe 8 biti, fiecare pas = 2 micro-loturi pe acelasi lot, lantul A pe g = acc + lantul G + vadd + optimizatorul pe S x 2)\n");
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pas-adunare-sim: oprita\n");
+                }
+                _ => out!("folosire: gpu pas-adunare-sim on|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu pas-adunare-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --pas-q8 ... --pas-q8-adunare-2)\n");
+        }
         Some("pas-v5-sim") => {
             // P6-245 (cyber-gpu note C-157_P2zzf): test build only: in the next `antrenare-mini-sim vram-513-mixt rapid …`
             // with `atentie-tc16-sim on …`, the aligned products on `mm_tc_v5` (on the stick only the cycle turns it on,
