@@ -13,6 +13,7 @@ antrenare-mini-placa-kronos 606
 antrenare-mini-placa-lipit 379
 antrenare-mini-placa-mixt 306
 antrenare-mini-placa-mixt-lipit 871
+antrenare-bucati-sim 60
 antrenare-mini-placa-recalcul 307
 antrenare-mini-placi 309
 appnet 52
@@ -107,6 +108,7 @@ kronos-gpu-antrenare-513-proba64 549
 kronos-gpu-antrenare-513-q8 1059
 kronos-gpu-antrenare-513-q8-wq 1900
 kronos-gpu-antrenare-513-q8-wqa 1900
+kronos-gpu-antrenare-513-q8-adunare 2700
 kronos-gpu-antrenare-513-q8-cst 1900
 kronos-gpu-antrenare-513-q8-csw-lns 1900
 kronos-gpu-antrenare-513-q8-pp 1900
