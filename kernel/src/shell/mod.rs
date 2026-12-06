@@ -28,6 +28,7 @@ pub mod sinc; // P6-TUF-35: the file sync OS <-> TUF
 pub mod lucrare;
 pub mod raport;
 mod testtot;
+pub mod unelte_hw; // P6-TUF-69: `test-unelte`, which tools start on this computer
 #[cfg(feature = "qemu-test")]
 pub use raport::self_test as raport_self_test;
 
@@ -250,6 +251,7 @@ fn dispatch(line: &str) -> bool {
             _ => out!("folosire: paznic | paznic proba   (proba reporneste calculatorul daca paznicul merge)\n"),
         },
         "raport" => raport::manual(),
+        "test-unelte" => unelte_hw::command(args, &mut |t| emit(t)),
         "analiza" => match args {
             [] => analiza::run(false), // C-117 (P6-86, P6-87)
             #[cfg(feature = "test-gpu-sim")]

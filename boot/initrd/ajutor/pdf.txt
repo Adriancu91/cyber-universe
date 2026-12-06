@@ -1,8 +1,9 @@
 # PDF
-cuvinte: document carte pagini citire
+cuvinte: document carte pagini citire rezumat kronos
 program: pdf
 
 Arata textul fiecarei pagini la locul lui (desenele si pozele vin mai tarziu).
 Taste: n / p (sau spatiu / Backspace) = pagina urmatoare / precedenta, + / - / 0 = marire / latime,
 sagetile muta, g + numar + Enter = du-te la pagina, Esc inchide.
+k = rezumatul documentului cu Kronos, intr-o fereastra noua (vezi pagina Kronos).
 Din terminal: pdf info <fisier>, pdf text <fisier> [pagina].

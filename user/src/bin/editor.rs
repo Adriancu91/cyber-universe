@@ -2,7 +2,7 @@
 //! Markdown). `editor [file...]` opens each file in a tab (a missing file is a new one). Keys: arrows, Home, End,
 //! Backspace, Delete; Ctrl+S save (asks a name for a new file), Ctrl+O open, Ctrl+N new tab, Ctrl+T next tab (or a
 //! click on the tab), Ctrl+W close the tab, Ctrl+F find (Enter = next), Ctrl+H replace (Enter = the next one, Ctrl+A =
-//! all), Ctrl+G go to a line, Ctrl+Q quit (twice when something is not saved). Files are UTF-8, at most 1 MiB.
+//! all), Ctrl+G go to a line, Ctrl+R Kronos summarises the saved file (P6-TUF-65), Ctrl+Q quit (twice when something is not saved). Files are UTF-8, at most 1 MiB.
 //! P6-TUF-45 (coada #43): Open and Save as show the folder's files (Tab = stick / disc, Up / Down / click, the typed
 //! start of a name picks the row, Enter goes into a folder); saving over a file puts its version from before this
 //! editor touched it in `<stick or disc>/.cos/editor/<date-time>/...`; Save as onto another existing file asks twice.
@@ -807,6 +807,19 @@ impl Editor {
             }
             'a' if self.ask == Ask::ReplaceWith => self.replace_all(),
             'g' => self.start(Ask::Goto, ""),
+            // P6-TUF-65 (coada #63): Kronos summarises the saved file in its own window.
+            'r' => {
+                let (path, modified) = (self.doc().path.clone(), self.doc().modified);
+                self.status = if path.is_empty() {
+                    String::from("salveaza intai fisierul (Ctrl+S); rezumatul se face din fisierul salvat")
+                } else if modified {
+                    String::from("modificari nesalvate: Ctrl+S intai, rezumatul se face din fisierul salvat")
+                } else {
+                    let r = cyber_user::spawn_with("/bin/kronos", &format!("--rezuma={}", path));
+                    if r < 0 { format!("Kronos nu porneste: {}", error_text(r)) } else { format!("Kronos face rezumatul lui {} (fereastra lui)", path) }
+                };
+                println!("editor: Ctrl+R: {}", self.status);
+            }
             'q' => {
                 let unsaved = self.docs.iter().filter(|d| d.modified).count();
                 if unsaved == 0 || self.quit_warned {

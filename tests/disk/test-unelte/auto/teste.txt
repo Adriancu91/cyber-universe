@@ -1,0 +1,4 @@
+# scenariul test-unelte (P6-TUF-69): fiecare unealta pornita, fereastra verificata si inchisa; capturile pe disc
+ceas 10
+test-unelte --capturi
+uptime
