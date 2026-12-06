@@ -430,3 +430,48 @@ impl SimBoard {
         Ok(PatchRun { losses, norms, weights, launches, arena: plan.bytes() })
     }
 }
+
+impl SimBoard {
+    /// P6-379 (C-183 O1): **one** patch-phase step with the run's own AdamW state, as [`SimBoard::step`] is for the
+    /// token phase: the weights, m and v go up from `params` / `adam` (so a run can pass from patches to tokens with the
+    /// same AdamW, Cyber-GPU's 2d), the list is `Plan::new_patches`' with `adam`'s lr, and `params`, `adam.m`, `adam.v`,
+    /// `adam.t` come back as the board left them.
+    pub fn patch_step(
+        &mut self,
+        a: &Arch,
+        (batch, n, k): (usize, usize, usize),
+        windows: &[u32],
+        params: &mut [Vec<f32>],
+        adam: &mut AdamW,
+    ) -> Result<StepOut, String> {
+        fn e(what: &'static str) -> impl Fn(gpu_core::error::GpuError) -> String {
+            move |err| format!("{}: {:?}", what, err)
+        }
+        let plan = Plan::new_patches(*a, batch, n, k, windows, HEAP).map_err(e("planul pe bucati"))?;
+        for (va, bytes) in plan.uploads_patches(params, windows).map_err(e("urcarile pe bucati"))? {
+            self.cp.mem.write(va, &bytes);
+        }
+        let flat = |set: &[Vec<f32>]| set.iter().flatten().copied().collect::<Vec<f32>>();
+        self.cp.mem.write_f32s(plan.m, &flat(&adam.m));
+        self.cp.mem.write_f32s(plan.v, &flat(&adam.v));
+        let t = adam.t + 1;
+        let list = plan.step(Recipe::AdamW513, adam, t).map_err(e("lista pasului pe bucati"))?;
+        self.submit(&list)?;
+        let read = |va: u64, k: usize| self.cp.mem.read_f32s(va, k).map_err(e("citirea"));
+        let loss = ts::Outcome::mean_loss(&read(plan.loss_rows, batch * n)?);
+        let norm = read(plan.res, 1)?[0];
+        if !norm.is_finite() {
+            return Err(format!("pe bucati: norma pasului nu e un numar ({})", norm));
+        }
+        let new_w = plan.unflat(&read(plan.w, plan.n_params)?).map_err(e("greutatile"))?;
+        let new_m = plan.unflat(&read(plan.m, plan.n_params)?).map_err(e("m"))?;
+        let new_v = plan.unflat(&read(plan.v, plan.n_params)?).map_err(e("v"))?;
+        for (dst, src) in params.iter_mut().zip(new_w) {
+            *dst = src;
+        }
+        adam.m = new_m;
+        adam.v = new_v;
+        adam.t = t;
+        Ok(StepOut { programs: plan.programs().len(), loss, norm, launches: list.len(), tc: 0, arena: plan.bytes() })
+    }
+}
