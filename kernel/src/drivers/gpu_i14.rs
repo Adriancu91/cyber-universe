@@ -13921,6 +13921,67 @@ fn race_row(name: &str, f: &RaceForm, ns: Option<u64>, bits: RaceBits) -> String
 /// P6-215: the shared-memory step of every launch in #513's fast mixed step (the note C-157_P2zf: `Some(64 << 10)`).
 const MIXED_FAST_STEP: u32 = 64 << 10;
 
+/// P6-366 pasul 3: the VRAM zones one step chain of `--pas-q8` writes (the 8-bit zone, the head's f16 copies and dY
+/// copy, the `-wq` / `-wqa` / `-cst` / `-csw` / `-wsf` / `-pmax` areas). The batch accumulation runs the chain twice in
+/// one step (on `g = acc`, then on `g`), each on its own copy (Cyber-GPU did not verify sharing them between chains).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ChainZones {
+    q8: Option<Mapping>,
+    v10_f16: Option<Mapping>,
+    cap_f16: Option<Mapping>,
+    wq: Option<Mapping>,
+    dyx: Option<Mapping>,
+    cst: Option<Mapping>,
+    csw: Option<Mapping>,
+    wsf: Option<Mapping>,
+    pmax: Option<Mapping>,
+}
+
+impl ChainZones {
+    fn all(&self) -> [Option<Mapping>; 9] {
+        [self.q8, self.v10_f16, self.cap_f16, self.wq, self.dyx, self.cst, self.csw, self.wsf, self.pmax]
+    }
+
+    /// Bytes of every zone present.
+    fn bytes(&self) -> u64 {
+        self.all().iter().flatten().map(|m| m.size).sum()
+    }
+
+    /// The same zones mapped once more (same sizes, 256-byte aligned), in the same order.
+    fn second_copy(&self, map: &mut dyn FnMut(u64) -> GpuResult<Mapping>) -> GpuResult<Self> {
+        let mut one = |z: Option<Mapping>| -> GpuResult<Option<Mapping>> {
+            match z {
+                Some(m) => {
+                    let c = map(m.size)?;
+                    if !c.va.is_multiple_of(256) || c.size < m.size {
+                        return Err(GpuError::InvalidArgument("antrenare-513: a doua copie a zonelor nealiniata"));
+                    }
+                    Ok(Some(c))
+                }
+                None => Ok(None),
+            }
+        };
+        Ok(Self {
+            q8: one(self.q8)?,
+            v10_f16: one(self.v10_f16)?,
+            cap_f16: one(self.cap_f16)?,
+            wq: one(self.wq)?,
+            dyx: one(self.dyx)?,
+            cst: one(self.cst)?,
+            csw: one(self.csw)?,
+            wsf: one(self.wsf)?,
+            pmax: one(self.pmax)?,
+        })
+    }
+}
+
+/// P6-366 pasul 3: true when no two of the GPU VA ranges `(va, size)` overlap (empty ranges ignored).
+fn ranges_disjoint(r: &[(u64, u64)]) -> bool {
+    let mut v: Vec<(u64, u64)> = r.iter().copied().filter(|&(_, n)| n > 0).collect();
+    v.sort_unstable();
+    v.windows(2).all(|w| w[0].0.saturating_add(w[0].1) <= w[1].0)
+}
+
 fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     p: &str,
     vbar: &mut V,
@@ -14153,6 +14214,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-301 (`--pas-q8`, cyber-gpu `7a61c9e`, note C-169_S4d_pas-q8): P3p's zone finished by `q8_train::{plan, finish}`
     // instead of v10 (both rewrite qkv: the line refuses them together; here v10 wins if both were ever set).
     let q8_on = nt_filled_on && !v10_on && super::gpu_tur::TRAIN_513_Q8_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-366 pasul 3: batch accumulation N = 2 on the 8-bit step (`acc` in the arena + a second copy of the chain's zones).
+    let q8_acc2_on = q8_on && super::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-317 (`--pas-q8-v3`, cyber-gpu `cc7cbd5`, note C-169_S2c_q8-cols-t-v3): `q8_cols_t_v3` in place of v2 (v3 wins).
     let q8_v3_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V3_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let q8_v2_on = q8_on && !q8_v3_on && super::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
@@ -14327,7 +14390,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // cbuf + QMD (one `SLOT_TC`; the note: + 2 304 B of control zone).
     let cap_most = usize::from(v10_cap_on);
     n_launch += cap_most;
-    let arena_bytes = probe0.bytes().next_multiple_of(PAGE);
+    // P6-366 pasul 3: with the accumulation the arena also holds `acc` (4 x n_params, right after the plan's bytes).
+    let arena_bytes = if q8_acc2_on {
+        let acc = nvidia_ga104::grad_accum::Accum::new(&probe0, 2)?;
+        (acc.end - probe0.base).next_multiple_of(PAGE)
+    } else {
+        probe0.bytes().next_multiple_of(PAGE)
+    };
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
     let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 } + if v10_opt_on { nvidia_ga104::v10_opt::aux_bytes(v10_most) as u64 } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
@@ -14349,6 +14418,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     drop(probe0);
     let varena = map_vram(st, arena_bytes)?;
     let plan0 = resident(build(varena.va)?)?;
+    // P6-366 pasul 3: `acc` must end inside the arena mapped above (never past it).
+    let acc2 = if q8_acc2_on {
+        let acc = nvidia_ga104::grad_accum::Accum::new(&plan0, 2)?;
+        if acc.acc < varena.va || acc.end > varena.va + varena.size {
+            return Err(bad("antrenare-513: zona acc a adunarii iese din arena"));
+        }
+        Some(acc)
+    } else {
+        None
+    };
     if slots_on && plan0.batch_slots() != 2 {
         return Err(bad("antrenare-513: planul nu are doua locuri de lot"));
     }
@@ -15906,8 +15985,38 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-366 pasul 3: the chain's zones as one value (the closure below takes them as an argument); with the
+    // accumulation, a second copy of every zone present, checked against the free VRAM first and for overlap after.
+    let z1 = ChainZones { q8: q8_zone, v10_f16, cap_f16, wq: wq_zone, dyx: dyx_zone, cst: cst_zone, csw: csw_zone, wsf: wsf_zone, pmax: pmax_zone };
+    let z2: Option<ChainZones> = match &acc2 {
+        Some(acc) => {
+            let need = z1.bytes();
+            let (free, largest) = st.mem.vram_free();
+            if need + ARENA_RESERVE > free {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: NU A RULAT: adunarea N = 2: a doua copie a zonelor lantului {} KiB + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
+                    p, tag, need >> 10, ARENA_RESERVE >> 20, free >> 20, largest >> 20
+                ));
+                return Err(GpuError::OutOfMemory { requested: need });
+            }
+            let z = z1.second_copy(&mut |n| map_vram(st, n))?;
+            let mut r: Vec<(u64, u64)> = z1.all().iter().chain(z.all().iter()).flatten().map(|m| (m.va, m.size)).collect();
+            r.push((varena.va, varena.size));
+            if !ranges_disjoint(&r) || z.all().iter().flatten().any(|m| m.va < acc.end && acc.acc < m.va + m.size) {
+                return Err(bad("antrenare-513: adunarea: zonele lantului al doilea se suprapun"));
+            }
+            lines.push(format!(
+                "{}: kronos --gpu: {}: adunarea N = 2 (--pas-q8-adunare-2): zona acc {} MiB in arena + a doua copie a zonelor lantului {} KiB in VRAM ({} zone, fara suprapuneri; VRAM liber inainte {} MiB) (Cyber-GPU, #513: acc 392 MB)",
+                p, tag, acc.extra_bytes() >> 20, z.bytes() >> 10, z.all().iter().flatten().count(), free >> 20
+            ));
+            Some(z)
+        }
+        None => None,
+    };
     let mut maps = ctx.maps.clone();
     maps.push(varena);
+    // P6-366 pasul 3: the second copy of the chain's zones.
+    maps.extend(z2.iter().flat_map(|z| z.all()).flatten());
     // P6-301: the eight programs of the 8-bit step and its zone.
     maps.extend(q8_maps.iter().flatten().copied());
     // P6-320: `q8_rows_cm` (`--pas-q8-rcm`).
@@ -16289,7 +16398,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // P6-366 pasul 2: the chain of the step (the packing, v10 / the head / the 8-bit finishes) as one closure on
                 // (plan, list, control zone), called once here with no change; the batch accumulation calls it a second time
                 // on a copy of the plan (g = acc) with its own zones.
-                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping| -> GpuResult<_> {
+                // P6-366 pasul 3: the zones are an argument too (`z1` today; the accumulation's first chain gets `z2`).
+                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping, z: &ChainZones| -> GpuResult<_> {
+                    let ChainZones { q8: q8_zone, v10_f16, cap_f16, wq: wq_zone, dyx: dyx_zone, cst: cst_zone, csw: csw_zone, wsf: wsf_zone, pmax: pmax_zone } = *z;
                     Ok(match fast_map {
                         Some((pf, v4)) => {
                             let progs = ts::TcPrograms { tc: tcm.va, pf: pf.va, v4: v4.va, gelu: 0 };
@@ -16844,7 +16955,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                     })
                 };
-                let (zb, qmds, pk) = chain(&plan, &ml, ctl)?;
+                let (zb, qmds, pk) = chain(&plan, &ml, ctl, &z1)?;
                 if k == 0 {
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
