@@ -102,7 +102,7 @@ fn expected(name: &str) -> Option<&'static str> {
 }
 
 /// A KFE1 window list with this header and one step of windows (the package's FORMAT.md, as T433 builds it).
-fn kfe1(accumulation: u32, batch: u32, context: u32, k: u32) -> Vec<u8> {
+pub(super) fn kfe1(accumulation: u32, batch: u32, context: u32, k: u32) -> Vec<u8> {
     let groups = ["en", "wiki", "web", "carti", "ro_alt", "cod", "numere"];
     let mut f = b"KFE1".to_vec();
     f.extend(1u32.to_le_bytes());

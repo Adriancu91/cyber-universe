@@ -16,6 +16,7 @@ antrenare-mini-placa-mixt-lipit 871
 antrenare-bucati-sim 60
 antrenare-reteta 30
 antrenare-kronos-sim 480
+antrenare-pachet 30
 antrenare-mini-placa-recalcul 307
 antrenare-mini-placi 309
 appnet 52
