@@ -104,6 +104,10 @@
   scrise (`train::TOL_*`) → `antrenare proba: ACELEASI NUMERE / DIFERITE / NU A RULAT`. Depinde de `gpu-compute` (cyber-gpu) și de
   datele de pe disc (`/disk/antrenare/pas_de_aur_mic`, apoi `/usb/…`). Inspirația: testul T151 al Cyber-GPU (cod propriu). Testat în
   scenariul `antrenare` (+ `self_test` în `ghpush`).
+- **`antrenare reteta <reteta.json> [--ferestre <ferestre.bin>]` / `--proba` (P6-378, C-183 A0, `antrenare_reteta.rs`):** rețeta
+  pachetului de pornire Kronos (`comanda_windows`) → setările buclei lungi (`gpu_compute::run_recipe`, aceiași biți ca Kronos) +
+  verificarea listei de ferestre (KFE1). Doar procesor, doar citire. `--proba` = testul T433 al Cyber-GPU pe fixtura din
+  `date_reteta/` (scrisă de codul Kronos). Depinde de `gpu-compute` (cyber-gpu `9b09997`). Testat în scenariul `antrenare-reteta`.
 - **`antrenare mini … --placa-sim [--fara-oracol]` (P6-158, C-161 punctul 5, `antrenare_sim.rs`, doar build-ul `test-gpu-sim`):**
   pasul lui `antrenare mini` (P6-157) făcut de lista plăcii (`nvidia_ga104::train_step::Plan::step`, 13 programe, 75 de
   lansări, o trimitere pe pas) pe placa simulată (`gpu_sim::cmdproc`), cu starea AdamW a rulării urcată în arenă; oracolul
