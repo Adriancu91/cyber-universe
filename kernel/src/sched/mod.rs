@@ -8,6 +8,7 @@
 //! thread whose registers are not saved yet.
 
 mod mutex;
+pub mod reserve_probe;
 pub mod spin;
 mod switch;
 mod wait;
@@ -64,9 +65,34 @@ struct Thread {
     /// `wait_key` in that window clears this flag, and `block_current` then does not sleep (no lost wake-up when the
     /// waker runs on another processor).
     preparing: bool,
+    /// P6-386 (C-183 p.4): the only processor this thread may run on (`ANY_CPU` = any processor that is not reserved).
+    pin: u8,
+}
+
+/// `Thread::pin` of a thread that may run on any processor that is not reserved.
+const ANY_CPU: u8 = u8::MAX;
+/// P6-386: processors that run only the threads pinned to them (bit i = processor i). 0 = none (the usual case).
+static RESERVED: AtomicU64 = AtomicU64::new(0);
+/// P6-386: threads pinned to a processor right now (while 0 and nothing is reserved, every thread fits everywhere).
+static PINNED: AtomicU64 = AtomicU64::new(0);
+
+/// Whether nothing is pinned or reserved: then every thread may run on every processor, as before P6-386.
+fn no_placement() -> bool {
+    RESERVED.load(Ordering::Relaxed) == 0 && PINNED.load(Ordering::Relaxed) == 0
 }
 
 impl Thread {
+    /// Whether this thread may run on processor `cpu` (P6-386).
+    fn fits(&self, cpu: usize) -> bool {
+        if self.id == IDLE_ID {
+            return true;
+        }
+        match self.pin {
+            ANY_CPU => RESERVED.load(Ordering::Relaxed) & (1u64 << cpu) == 0,
+            p => usize::from(p) == cpu,
+        }
+    }
+
     /// Whether a wake-up can reach it: sleeping, about to sleep, or checking its condition before sleeping.
     fn waiting(&self) -> bool {
         self.state == State::Blocked || self.preparing
@@ -150,7 +176,7 @@ pub(crate) fn irq_restore(flags: u64) {
 
 /// A thread record for code already running on its own stack (the boot code, an additional processor's start).
 fn running_thread(id: u64) -> Box<Thread> {
-    Box::new(Thread { id, state: State::Ready, rsp: 0, wait_key: 0, wake_at: 0, root: 0, kstack_top: 0, system: false, killed: false, cpu_ticks: 0, _stack: None, fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false })
+    Box::new(Thread { id, state: State::Ready, rsp: 0, wait_key: 0, wake_at: 0, root: 0, kstack_top: 0, system: false, killed: false, cpu_ticks: 0, _stack: None, fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false, pin: ANY_CPU })
 }
 
 /// Makes the running boot code thread 0. Must run once, after the heap is ready.
@@ -257,7 +283,7 @@ fn new_thread_sized(id: u64, f: fn(), size: usize) -> Box<Thread> {
     let top = (stack.as_ptr() as u64 + size as u64) & !15;
     // SAFETY: the 56 bytes below `top` belong to `stack`, which the new thread owns.
     let rsp = unsafe { switch::initial_stack(top, f as *const () as usize) };
-    Box::new(Thread { id, state: State::Ready, rsp, wait_key: 0, wake_at: 0, root: 0, kstack_top: top, system: false, killed: false, cpu_ticks: 0, _stack: Some(stack), fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false })
+    Box::new(Thread { id, state: State::Ready, rsp, wait_key: 0, wake_at: 0, root: 0, kstack_top: top, system: false, killed: false, cpu_ticks: 0, _stack: Some(stack), fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false, pin: ANY_CPU })
 }
 
 /// An additional processor (K6-02b) becomes part of the scheduler: the code running now, on the processor's start
@@ -288,13 +314,76 @@ pub fn current_cpu() -> usize {
     i
 }
 
+/// P6-386 (C-183 p.4): pins the calling thread to processor `cpu` (`None` = any processor again) and moves it there
+/// at once. Refused when that processor does not run threads.
+pub fn pin_current(cpu: Option<usize>) -> Result<(), &'static str> {
+    let pin = match cpu {
+        None => ANY_CPU,
+        Some(c) if (c as u64) < running_cpus() && c < usize::from(ANY_CPU) => c as u8,
+        Some(_) => return Err("nucleul nu ruleaza fire"),
+    };
+    with_sched(|s| {
+        let t = s.cur();
+        match (t.pin == ANY_CPU, pin == ANY_CPU) {
+            (true, false) => _ = PINNED.fetch_add(1, Ordering::AcqRel),
+            (false, true) => _ = PINNED.fetch_sub(1, Ordering::AcqRel),
+            _ => {}
+        }
+        t.pin = pin;
+    });
+    yield_now(); // leaves this processor if it no longer fits here
+    Ok(())
+}
+
+/// P6-386: the processor the calling thread is pinned to (`None` = not pinned).
+#[allow(dead_code)] // used by the SMP test
+pub fn pinned_cpu() -> Option<usize> {
+    with_sched(|s| match s.cur().pin {
+        ANY_CPU => None,
+        p => Some(usize::from(p)),
+    })
+}
+
+/// P6-386: from now on processor `cpu` runs only the threads pinned to it (`None` = no processor is reserved). A thread
+/// that does not fit any more leaves it at its next tick (10 ms). Refused for a processor that does not run threads, and
+/// when it would leave no processor for the other threads.
+pub fn reserve(cpu: Option<usize>) -> Result<(), &'static str> {
+    let mask = match cpu {
+        None => 0,
+        Some(c) if (c as u64) < running_cpus() => 1u64 << c,
+        Some(_) => return Err("nucleul nu ruleaza fire"),
+    };
+    if mask != 0 && running_cpus() < 2 {
+        return Err("un singur nucleu ruleaza fire (porneste-le intai: cpu porneste)");
+    }
+    RESERVED.store(mask, Ordering::Release);
+    with_sched(|s| {
+        // Wakes every idle processor that has work it may now run (a thread that left the reserved one).
+        for i in 0..MAX_CPUS {
+            if i != percpu::index() && s.cpus[i].current.as_ref().is_some_and(|t| t.id == IDLE_ID) && !s.ready.is_empty() {
+                crate::arch::x86_64::apic::kick(i);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// P6-386: the reserved processor, if any.
+pub fn reserved_cpu() -> Option<usize> {
+    match RESERVED.load(Ordering::Acquire) {
+        0 => None,
+        m => Some(m.trailing_zeros() as usize),
+    }
+}
+
 /// The idle thread: sleeps until an interrupt, then lets whoever was woken run. The ready queue is checked with
 /// interrupts off and the sleep is `sti; hlt` (no interrupt can come between the two instructions), so a wake-up kick
 /// sent after the check is never lost (P6-36).
 fn idle_loop() {
     loop {
         let flags = irq_save();
-        let empty = with_sched(|s| s.ready.is_empty());
+        let me = percpu::index();
+        let empty = with_sched(|s| !s.ready.iter().any(|t| t.fits(me)));
         if empty {
             // SAFETY: re-enables interrupts and halts in one step (`sti` takes effect after the next instruction);
             // the next interrupt (tick, device, kick) resumes here.
@@ -318,6 +407,15 @@ fn kick_idle(s: &Scheduler) {
     }
     let me = percpu::index();
     let is_idle = |c: &Cpu| c.current.as_ref().is_some_and(|t| t.id == IDLE_ID);
+    if !no_placement() {
+        // P6-386: some threads fit only some processors: wake every idle processor that has a thread it may run.
+        for (i, c) in s.cpus.iter().enumerate() {
+            if i != me && is_idle(c) && s.ready.iter().any(|t| t.fits(i)) {
+                crate::arch::x86_64::apic::kick(i);
+            }
+        }
+        return;
+    }
     // This processor, if idle, takes one of them itself when the caller returns (e.g. a device interrupt woke a thread).
     let mut served = usize::from(is_idle(&s.cpus[me]));
     for (i, c) in s.cpus.iter().enumerate() {
@@ -493,8 +591,10 @@ pub fn yield_now() {
     // SAFETY: LOCK is held (and handed over across the switch below, see the module comment).
     let s = unsafe { &mut *core::ptr::addr_of_mut!(SCHED) };
     let cpu = percpu::index();
-    let runnable = s.cpus[cpu].current.as_ref().is_some_and(|t| t.state == State::Ready);
-    let next = match s.ready.pop_front() {
+    // P6-386: a thread pinned elsewhere, or not pinned on a reserved processor, must leave this processor.
+    let runnable = s.cpus[cpu].current.as_ref().is_some_and(|t| t.state == State::Ready && t.fits(cpu));
+    let pick = if no_placement() { Some(0) } else { s.ready.iter().position(|t| t.fits(cpu)) };
+    let next = match pick.and_then(|i| s.ready.remove(i)) {
         Some(t) => t,
         None if !runnable => s.cpus[cpu].idle.take().expect("sched: firul idle lipseste"),
         None => {
@@ -552,7 +652,14 @@ pub fn yield_now() {
 
 /// Ends the current thread. Never returns.
 pub fn exit() -> ! {
-    with_sched(|s| s.cur().state = State::Exited);
+    with_sched(|s| {
+        let t = s.cur();
+        t.state = State::Exited;
+        if t.pin != ANY_CPU {
+            t.pin = ANY_CPU;
+            PINNED.fetch_sub(1, Ordering::AcqRel);
+        }
+    });
     yield_now();
     unreachable!("sched: un fir terminat a fost reluat");
 }

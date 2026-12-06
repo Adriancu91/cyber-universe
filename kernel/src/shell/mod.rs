@@ -3175,7 +3175,45 @@ fn cpu(args: &[&str]) {
             let n = crate::arch::x86_64::smp::start_all();
             out!("cpu: {} nuclee pornite din {} (firele programelor ruleaza pe toate)\n", n, listed);
         }
-        Some(other) => out!("cpu: necunoscut: {} (cpu, cpu porneste)\n", other),
+        // P6-386 (C-183 p.4): one processor only for the thread that feeds the board; the others for everything else.
+        Some("rezerva") => match args.get(1).copied() {
+            None => match crate::sched::reserved_cpu() {
+                Some(c) => out!("cpu: nucleul {} e rezervat (ruleaza doar firele legate de el)\n", c),
+                None => out!("cpu: niciun nucleu rezervat\n"),
+            },
+            Some("nimic") => {
+                let _ = crate::sched::reserve(None);
+                out!("cpu: niciun nucleu rezervat; toate firele ruleaza pe toate nucleele\n");
+            }
+            Some(n) => match n.parse::<usize>() {
+                Ok(c) => match crate::sched::reserve(Some(c)) {
+                    Ok(()) => out!("cpu: nucleul {} rezervat: ruleaza doar firele legate de el (cpu rezerva nimic = inapoi)\n", c),
+                    Err(e) => out!("cpu: rezerva {}: {}\n", c, e),
+                },
+                Err(_) => out!("cpu: folosire: cpu rezerva [<nucleu> | nimic]\n"),
+            },
+        },
+        Some("proba-rezervare") => {
+            let steps = match args.get(1).map(|a| a.parse::<u64>()) {
+                None => 200,
+                Some(Ok(n)) if (10..=100_000).contains(&n) => n,
+                Some(_) => {
+                    out!("cpu: folosire: cpu proba-rezervare [pasi 10-100000]\n");
+                    return;
+                }
+            };
+            out!("cpu: proba-rezervare: {} pasi pe faza, 3 faze (doar procesorul; placa nu e atinsa)...\n", steps);
+            match crate::sched::reserve_probe::run(steps) {
+                Ok(r) => {
+                    for l in r.lines() {
+                        out!("{}\n", l);
+                        crate::info!("{}", l);
+                    }
+                }
+                Err(e) => out!("cpu: proba-rezervare: {}\n", e),
+            }
+        }
+        Some(other) => out!("cpu: necunoscut: {} (cpu, cpu porneste, cpu rezerva, cpu proba-rezervare)\n", other),
     }
 }
 

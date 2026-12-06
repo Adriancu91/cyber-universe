@@ -187,5 +187,17 @@ pub fn run() {
     while sched::alive() > 1 {
         sched::sleep_ms(10);
     }
+
+    // 7. P6-386 (C-183 p.4): a reserved processor runs only the thread pinned to it; the busy threads use the others.
+    let r = sched::reserve_probe::run(40).expect("smp: proba rezervarii");
+    for l in r.lines() {
+        crate::info!("{}", l);
+    }
+    assert!(r.placement_ok(), "smp: rezervarea nu a tinut (firul {} pasi pe alt nucleu, firele ocupate pe {:#b})", r.feeder_off, r.hog_cpus);
+    assert!(sched::reserved_cpu().is_none() && sched::pinned_cpu().is_none(), "smp: rezervarea a ramas dupa proba");
+    while sched::alive() > 1 {
+        sched::sleep_ms(10);
+    }
+    crate::info!("test: smp: nucleul {} rezervat doar pentru firul legat, celelalte fire pe restul (P6-386)", r.reserved);
     crate::info!("test: smp: {} nuclee ruleaza fire; planificatorul SMP OK", n);
 }
