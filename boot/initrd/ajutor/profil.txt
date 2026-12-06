@@ -1,0 +1,10 @@
+# Profilul tau
+cuvinte: profil nume poza avatar utilizator cont culoare salut panou initiale
+program: profil
+
+Numele, poza si culoarea ta. Desktopul te saluta cu ele: poza in cerc langa "Salut, <nume>!", sau initialele
+pe culoarea aleasa cand nu ai poza. Sus/Jos alege randul; scrii direct numele; Enter schimba poza (pozele din
+/usb/poze, /disk/poze, apoi stickul si discul; dupa ultima revin initialele), culoarea si cele doua alegeri.
+Ctrl+S sau butonul Salveaza; Esc inchide. Poza se taie la mijloc, patrata, si se pastreaza mica (profil.bmp
+langa setari). "Nume in panou": numele si culoarea apar in panoul live (doar ele; poza niciodata).
+Din terminal: profil arata | nume <text> | poza <cale>|initiale | culoare <nume> | salut da|nu | panou da|nu.

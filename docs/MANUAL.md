@@ -33,12 +33,14 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Harta discului](#harta)
 - [Imagini](#imagini)
 - [Inregistrarea audio](#inregistrare)
+- [Jocuri: 2048, Mine, Sah](#jocuri)
 - [Jurnale](#jurnale)
 - [Kronos](#kronos)
-- [Lansatorul](#lansator)
+- [Lansatorul si cautarea globala](#lansator)
 - [Magazinul de aplicatii](#magazin)
 - [Module (aplicatii instalate)](#module)
 - [Monitorul de sistem](#monitor)
+- [Mutarea setarilor pe alt calculator](#mutare-setari)
 - [Navigatorul text](#web)
 - [Navigatorul web](#navigator)
 - [Notite](#notite)
@@ -46,6 +48,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Prezentarea de imagini](#prezentare)
 - [Prima pornire](#prima-pornire)
 - [Profilul de putere](#putere)
+- [Profilul tau](#profil)
 - [Reteaua](#retea)
 - [Sarcini planificate](#planificate)
 - [Seiful](#seif)
@@ -485,6 +488,25 @@ Deocamdata incercat doar in masina virtuala (QEMU); pe laptop vine dupa verifica
 
 ![Inregistrarea audio](../boot/initrd/ajutor/capturi/inregistrare.png)
 
+<a id="jocuri"></a>
+## Jocuri: 2048, Mine, Sah
+
+Porneste: `lansator joc`  
+Cuvinte de cautare: joc jocuri 2048 mine minesweeper sah chess distractie puzzle
+
+Trei jocuri mici, din lansator (scrie "joc"):  
+- 2048: sagetile (sau butoanele de sub tabla) muta toate piesele; doua piese egale  
+  care se ating devin una, cu suma lor. Tinta: piesa 2048. N = joc nou.  
+- Mine: clic pe un patrat il descopera; un numar spune cate mine il ating. F (sau  
+  butonul "Steag") pune un steag pe unde crezi ca e o mina. Primul patrat nu are  
+  niciodata mina. 1 = tabla mica (9 x 9), 2 = mare (16 x 16).  
+- Sah: tu ai albele. Clic pe o piesa, apoi pe patrat (punctele arata unde poate  
+  merge), sau scrie mutarea ("e2e4") si Enter. Calculatorul e slab: vede doar 2  
+  semimutari (1, 2, 3 schimba asta). U = inapoi, N = joc nou.  
+Esc inchide fiecare joc.  
+
+![Jocuri: 2048, Mine, Sah](../boot/initrd/ajutor/capturi/jocuri.png)
+
 <a id="jurnale"></a>
 ## Jurnale
 
@@ -522,29 +544,35 @@ Chatul cu Kronos e si in panoul de pe TUF (fila Kronos).
 ![Kronos](../boot/initrd/ajutor/capturi/kronos.png)
 
 <a id="lansator"></a>
-## Lansatorul
+## Lansatorul si cautarea globala
 
 Porneste: `lansator`  
-Cuvinte de cautare: pornire programe cautare start aplicatii
+Cuvinte de cautare: pornire programe cautare globala start aplicatii setari manual fisiere gaseste
 
-Scrii cateva litere; programele potrivite apar primele: dupa nume, dupa titlul in romana  
-sau dupa la ce folosesc ("proces" gaseste Monitorul, "stick" gaseste Fisierele).  
-Enter porneste programul ales; Sus / Jos aleg; un clic porneste; Esc inchide.  
-Tab trimite textul scris la cautarea in fisiere (vezi: ajutor cauta).  
+Scrii cateva litere si lansatorul cauta peste tot, intr-un singur loc:  
+- programele (dupa nume, titlu sau la ce folosesc: "proces" gaseste Monitorul);  
+- setarile (Enter deschide Setarile la randul gasit: "aranjament" gaseste Tastatura);  
+- paginile acestui manual (Enter deschide Ajutorul la pagina gasita);  
+- fisierele si dosarele al caror nume se potriveste (Enter deschide fisierul cu  
+  programul lui, dosarul in Fisiere). Lista de nume o face Cautarea, o data pe sesiune.  
+Ultimul rand cauta textul si in continutul fisierelor (la fel ca tasta Tab).  
+Sus / Jos aleg; un clic deschide; Esc inchide.  
 Din terminal: lansator <text> porneste cu textul deja scris.  
 
-![Lansatorul](../boot/initrd/ajutor/capturi/lansator.png)
+![Lansatorul si cautarea globala](../boot/initrd/ajutor/capturi/lansator.png)
 
 <a id="magazin"></a>
 ## Magazinul de aplicatii
 
 Porneste: `magazin`  
-Cuvinte de cautare: aplicatii instalare catalog actualizare descarcare
+Cuvinte de cautare: aplicatii instalare catalog actualizare descarcare inapoi versiune veche revenire
 
 Aplicatiile din catalogul semnat al proiectului, pe categorii; instalare, actualizare, stergere.  
 Catalogul si pachetele se folosesc doar daca semnatura e buna. Inainte de "Sigur?" vezi drepturile cerute.  
 Din terminal: magazin lista | cauta <cuvinte> | instaleaza <nume> | actualizari | actualizeaza <nume>|tot  
 | sterge <nume> | aproba <nume> | fisier <cale.cum>.  
+La actualizare, versiunea de dinainte a aplicatiei se pastreaza (doua versiuni in total): magazin inapoi <nume>  
+o pune la loc, iar a doua oara revine la cea noua; datele aplicatiei raman. Tot asa: mod inapoi <nume> in terminal.  
 
 ![Magazinul de aplicatii](../boot/initrd/ajutor/capturi/magazin.png)
 
@@ -575,6 +603,25 @@ Sistemul le noteaza singur o data pe minut, si cand monitorul e inchis; o copie 
 asa ca ziua se pastreaza si dupa o repornire. In masina virtuala nu exista senzor de temperatura.  
 
 ![Monitorul de sistem](../boot/initrd/ajutor/capturi/monitor.png)
+
+<a id="mutare-setari"></a>
+## Mutarea setarilor pe alt calculator
+
+Porneste: `settings importa`  
+Cuvinte de cautare: export import exporta importa setari mutare alt calculator copie transfer verificare
+
+Toate setarile (fusul orar, tastatura, tema, profilul cu poza lui...) intra intr-un singur  
+fisier, setari-cyber.txt, pe stick. Il duci pe celalalt calculator si il iei de acolo.  
+- Setari > Fisiere > Exporta setarile: face fisierul.  
+- Setari > Fisiere > Importa setarile: prima apasare verifica fisierul si spune cate  
+  setari se schimba; a doua ("Sigur?") le ia. Setarile vechi raman ca  
+  settings.toml.inainte-import, langa cele noi.  
+Fisierul are o semnatura de verificare (SHA-256): daca e stricat sau schimbat de mana,  
+importul e refuzat si nu se schimba nimic. Parolele, cheile si tokenurile nu intra  
+niciodata in fisier (raman in seiful calculatorului lor).  
+Din terminal: settings export [cale], settings verifica <cale>, settings import <cale>.  
+
+![Mutarea setarilor pe alt calculator](../boot/initrd/ajutor/capturi/mutare-setari.png)
 
 <a id="web"></a>
 ## Navigatorul text
@@ -675,6 +722,21 @@ Efectul pe calculator vine dupa paza termica.
 1 / 2 / 3 sau clic = alege si salveaza, Esc inchide. Din terminal: putere info, putere <profil>.  
 
 ![Profilul de putere](../boot/initrd/ajutor/capturi/putere.png)
+
+<a id="profil"></a>
+## Profilul tau
+
+Porneste: `profil`  
+Cuvinte de cautare: profil nume poza avatar utilizator cont culoare salut panou initiale
+
+Numele, poza si culoarea ta. Desktopul te saluta cu ele: poza in cerc langa "Salut, <nume>!", sau initialele  
+pe culoarea aleasa cand nu ai poza. Sus/Jos alege randul; scrii direct numele; Enter schimba poza (pozele din  
+/usb/poze, /disk/poze, apoi stickul si discul; dupa ultima revin initialele), culoarea si cele doua alegeri.  
+Ctrl+S sau butonul Salveaza; Esc inchide. Poza se taie la mijloc, patrata, si se pastreaza mica (profil.bmp  
+langa setari). "Nume in panou": numele si culoarea apar in panoul live (doar ele; poza niciodata).  
+Din terminal: profil arata | nume <text> | poza <cale>|initiale | culoare <nume> | salut da|nu | panou da|nu.  
+
+![Profilul tau](../boot/initrd/ajutor/capturi/profil.png)
 
 <a id="retea"></a>
 ## Reteaua

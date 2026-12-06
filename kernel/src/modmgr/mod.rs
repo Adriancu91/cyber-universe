@@ -24,6 +24,8 @@ pub enum ModError {
     NotRunning,
     NoProgram,
     Spawn,
+    /// P6-TUF-73: no version kept from before an update.
+    NoPrevious,
 }
 
 impl ModError {
@@ -39,6 +41,7 @@ impl ModError {
             ModError::NotRunning => String::from("modulul nu merge"),
             ModError::NoProgram => String::from("modulul nu are program de pornire"),
             ModError::Spawn => String::from("programul modulului nu porneste"),
+            ModError::NoPrevious => String::from("nu exista o versiune dinainte (se pastreaza la prima actualizare)"),
         }
     }
 }
@@ -257,13 +260,69 @@ pub fn upgrade(package: &str) -> Result<Manifest, ModError> {
     }
     fs::rename(&base, &gone)?;
     fs::rename(&new, &base)?;
-    let _ = remove_tree(&gone);
-    crate::info!("mod: actualizat {} {} -> {}", m.name, old.version, m.version);
+    // P6-TUF-73 (coada #72): the version before stays as `<name>.inainte` (without its data, which moved on), so
+    // `rollback` can put it back; only one is kept (two versions in all).
+    let before = previous_dir(&m.name);
+    match remove_tree(&before) {
+        Ok(()) | Err(FsError::NotFound) => {}
+        Err(e) => crate::warn!("mod: versiunea dinainte a lui {} nu se poate sterge: {:?}", m.name, e),
+    }
+    if fs::rename(&gone, &before).is_err() {
+        let _ = remove_tree(&gone);
+    }
+    crate::info!("mod: actualizat {} {} -> {} (versiunea {} pastrata)", m.name, old.version, m.version, old.version);
     let more = unapproved(&m);
     if !more.is_empty() {
         crate::info!("mod: {} cere drepturi noi: {} (porneste cu cele aprobate pana le aprobi)", m.name, more.join(", "));
     }
     Ok(m)
+}
+
+/// P6-TUF-73: where the version before the last update of a module is kept.
+fn previous_dir(name: &str) -> String {
+    format!("{}/{}.inainte", ROOT, name)
+}
+
+/// P6-TUF-73: the version kept from before the last update, if any.
+pub fn previous(name: &str) -> Option<Manifest> {
+    // P6-373 (safety): only for an installed module (the name then has no `/` or `..`: no other folder is read).
+    if !installed().ok()?.iter().any(|m| m.name == name) {
+        return None;
+    }
+    let text = fs::read_all(&format!("{}/module.toml", previous_dir(name))).ok()?;
+    parse_manifest(&String::from_utf8_lossy(&text)).ok()
+}
+
+/// P6-TUF-73 (coada #72): puts back the version from before the last update; the version it replaces is kept in its
+/// place, so the same call goes forward again. The module must be stopped; its data (`date/`) moves with it.
+/// Returns (the version now installed, the version kept).
+pub fn rollback(name: &str) -> Result<(Manifest, Manifest), ModError> {
+    let present = installed()?;
+    let now = present.iter().find(|p| p.name == name).ok_or(ModError::NotInstalled)?.clone();
+    let back = previous(name).ok_or(ModError::NoPrevious)?;
+    if back.name != name {
+        return Err(ModError::NoPrevious);
+    }
+    if let Some(d) = back.depends.iter().find(|d| !present.iter().any(|p| &p.name == *d)) {
+        return Err(ModError::MissingDependency(d.clone()));
+    }
+    if is_running(name) {
+        return Err(ModError::Running);
+    }
+    let (base, before, swap) = (dir(name), previous_dir(name), format!("{}.schimb", dir(name)));
+    match remove_tree(&swap) {
+        Ok(()) | Err(FsError::NotFound) => {}
+        Err(e) => return Err(e.into()),
+    }
+    let data_dir = format!("{}/{}", base, DATA);
+    if fs::kind(&data_dir).is_ok() {
+        fs::rename(&data_dir, &format!("{}/{}", before, DATA))?;
+    }
+    fs::rename(&base, &swap)?;
+    fs::rename(&before, &base)?;
+    fs::rename(&swap, &before)?;
+    crate::info!("mod: {} inapoi la {} (versiunea {} pastrata)", name, back.version, now.version);
+    Ok((back, now))
 }
 
 /// Installs the package at `package` (a `.cum` file). Returns its manifest.
@@ -457,6 +516,7 @@ pub fn remove(name: &str) -> Result<(), ModError> {
         return Err(ModError::Running);
     }
     remove_tree(&dir(name))?;
+    let _ = remove_tree(&previous_dir(name));
     let _ = fs::remove(&approved_path(name));
     let names: Vec<String> = present.iter().filter(|m| m.name != name).map(|m| m.name.clone()).collect();
     write_index(&names)?;

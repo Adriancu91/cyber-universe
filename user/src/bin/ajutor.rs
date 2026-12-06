@@ -8,6 +8,8 @@
 //!   ajutor <subiect>             one page (the subject can be shortened: `ajutor fis` = fisiere)
 //!   ajutor cauta <cuvinte>       the pages that have every word
 //!   ajutor pentru <program>      the window opened at that program's page (P6-TUF-50: what F1 starts)
+//!   ajutor pagina <subiect>      the window opened at that page (P6-TUF-75: what the launcher's global search starts;
+//!                                one argument with a space, as `spawn_with` passes it, is split the same way)
 //! Inspiration (ideas only): `man` / `help` pages and the searchable help windows of desktop systems.
 #![no_std]
 #![no_main]
@@ -363,9 +365,21 @@ fn main() -> i64 {
         println!("ajutor: nu gasesc paginile ({})", DIR);
         return 1;
     }
-    let args: Vec<&str> = cyber_user::args().skip(1).collect();
+    let mut args: Vec<&str> = cyber_user::args().skip(1).collect();
+    // P6-TUF-75: `spawn_with` passes one argument; "pagina fisiere" arrives whole.
+    if args.len() == 1 && args[0].contains(' ') {
+        args = args[0].split(' ').filter(|w| !w.is_empty()).collect();
+    }
     match args.as_slice() {
         [] => window(&all, None),
+        ["pagina", stem] => {
+            let (i, status) = match all.iter().position(|p| p.stem == *stem) {
+                Some(i) => (i, format!("pagina {} (din cautare); scrie ca sa cauti altceva", stem)),
+                None => (0, format!("nu exista pagina {}; scrie ca sa cauti", stem)),
+            };
+            println!("ajutor: pagina {}", all[i].stem);
+            window(&all, Some((i, status)))
+        }
         ["pentru", program] => {
             let (i, status) = match for_program(&all, program) {
                 Some(i) => (i, format!("ajutor pentru {} (F1); scrie ca sa cauti altceva", program)),

@@ -27,7 +27,7 @@
   serie sau adrese); tip 5 (P6-TUF-07): `versiunea pornită<TAB>versiunea de pe stick` când o versiune nouă așteaptă
   repornirea, altfel nimic; `18 kill(id)`; `19 create(cale, lungime, tip)` (0 fișier, 1 director);
   `20 remove(cale, lungime)`; `write(fd ≥ 3, ...)` scrie într-un fișier deschis, la poziția lui.
-  `21 module(op, text, lungime, buf, mărime)` — managerul de module (0 listă, 1 instalare, 2 pornire, 3 oprire, 4 ștergere).
+  `21 module(op, text, lungime, buf, mărime)` — managerul de module (0 listă, 1 instalare, 2 pornire, 3 oprire, 4 ștergere, 5 actualizare, 6 aprobare, 7–9 drepturi, 10 înapoi la versiunea dinainte, 11 versiunea dinainte — P6-TUF-73).
 - **Terminal (P4-13):** `22 term_open()` → id (pornește un shell pentru program); `23 term_read(id, buf, mărime)` → ce a
   scris shell-ul (0 = nimic nou, `-3` după `exit`); `24 term_write(id, text, lungime)` — tastele din fereastră.
   Un program pornit dintr-un terminal scrie (fd 1, 2) în acel terminal.

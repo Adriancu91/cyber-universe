@@ -463,6 +463,8 @@ fn run_tests() -> ! {
     test_help();
     #[cfg(feature = "test-prima-pornire")]
     test_first_start();
+    #[cfg(feature = "test-profil")]
+    test_profile();
     #[cfg(feature = "test-revenire")]
     revenire::self_test();
     #[cfg(feature = "test-revenire")]
@@ -615,6 +617,15 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-putere")]
     test_power();
+
+    #[cfg(feature = "test-cautare-globala")]
+    test_global_search();
+
+    #[cfg(feature = "test-setari-mutare")]
+    test_settings_move();
+
+    #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
+    test_games();
 
     #[cfg(feature = "test-cauta")]
     test_search();
@@ -2944,6 +2955,265 @@ fn test_power() {
     serial_println!("test: putere OK");
 }
 
+/// P6-TUF-77, scenarios `joc-2048`, `mine`, `sah`: each game checks its rules (`--verifica`: the sliding of 2048, the
+/// counting and uncovering of Mine, perft and a mate in one for chess), then is played in its window with the
+/// keyboard and the mouse, with a fixed seed (`--samanta`), and photographed.
+#[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
+fn test_games() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test jocuri: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let check = |name: &str| {
+        let id = proc::spawn_path(&alloc::format!("/bin/{}", name), &[name, "--verifica"]).expect("test: joc");
+        assert!(proc::wait(id) == 0, "test jocuri: {} --verifica", name);
+    };
+    let open = |name: &str| -> u64 {
+        let id = proc::spawn_path(&alloc::format!("/bin/{}", name), &[name, "--samanta", "5"]).expect("test: joc");
+        wait_for("fereastra nu apare", &|| ui::top_window().is_some_and(|(o, _)| o == id));
+        sched::sleep_ms(500);
+        id
+    };
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(150);
+    };
+    let typed = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(80);
+        }
+        sched::sleep_ms(300);
+    };
+    // A click at (x, y) of the window's contents.
+    let click = |x: usize, y: usize| {
+        let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        let (x, y) = (sx + x, sy + y);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(400);
+    };
+    let close = |id: u64| {
+        push_key(Key::Escape);
+        assert!(proc::wait(id) == 0, "test jocuri: Esc nu inchide jocul");
+    };
+    #[cfg(feature = "test-joc-2048")]
+    {
+        check("joc-2048");
+        let id = open("joc-2048");
+        for k in [Key::Left, Key::Up, Key::Right, Key::Down, Key::Left, Key::Up] {
+            key(k);
+        }
+        // The buttons under the board: "<" then "^" (y = 76 + 424 + 14 + 20).
+        click(16 + 35, 534);
+        click(16 + 78 + 35, 534);
+        serial_println!("JOC2048: captura");
+        sched::sleep_ms(1500);
+        close(id);
+        serial_println!("test: joc 2048 OK");
+    }
+    #[cfg(feature = "test-mine")]
+    {
+        check("mine");
+        let id = open("mine");
+        // The middle square by keyboard, a flag by keyboard, a click on a corner square, a flag by the button.
+        key(Key::Char(' '));
+        key(Key::Right);
+        key(Key::Right);
+        key(Key::Right);
+        key(Key::Char('f'));
+        // Squares of 480 / 9 = 53 pixels from (16, 56).
+        click(16 + 26, 56 + 26);
+        click(16 * 30 + 32 - 16 - 48, 27);
+        click(16 + 8 * 53 + 26, 56 + 26);
+        serial_println!("MINE: captura");
+        sched::sleep_ms(1500);
+        close(id);
+        serial_println!("test: mine OK");
+    }
+    #[cfg(feature = "test-sah")]
+    {
+        check("sah");
+        let id = open("sah");
+        typed("e2e4\n");
+        typed("e2e5\n");
+        // g1 -> f3 with the mouse (squares of 56 from (28, 16), rank 1 at the bottom).
+        click(28 + 6 * 56 + 28, 16 + 7 * 56 + 28);
+        click(28 + 5 * 56 + 28, 16 + 5 * 56 + 28);
+        typed("d2d4\n");
+        serial_println!("SAH: captura");
+        sched::sleep_ms(1500);
+        key(Key::Char('u'));
+        close(id);
+        serial_println!("test: sah OK");
+    }
+}
+
+/// P6-TUF-76, scenario `setari-mutare`: the settings go to one checked file and come back. From the terminal: export
+/// (the secret key left out, the profile picture in), verifica (changes nothing), import (merged; the old file kept;
+/// the picture back), a file changed by hand and a foreign file refused. Then the window's buttons in "Fisiere":
+/// Exporta, Importa (first press checks, "Sigur?" takes it).
+#[cfg(feature = "test-setari-mutare")]
+fn test_settings_move() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    const CFG: &str = "/disk/config/settings.toml";
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let put = |p: &str, data: &[u8]| {
+        let _ = fs::remove(p);
+        fs::create(p, fs::Kind::File).expect("test: fisier nou");
+        fs::write(p, 0, data).expect("test: scriere");
+    };
+    let read = |p: &str| String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    let run = |prog: &str, args: &[&str]| -> i64 {
+        let mut all = alloc::vec![prog];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path(&alloc::format!("/bin/{}", prog), &all).expect("test: program");
+        proc::wait(id)
+    };
+    // This computer: a few settings, a secret, a picture.
+    put(CFG, b"# setari de proba\ntema = \"luminos\"\ntastatura = \"ro\"\nfus_orar = \"+2\"\nnume = \"Ana\"\ngithub_token = \"nu-pleaca\"\n");
+    assert!(run("profil", &["poza", "/ajutor/capturi/fisiere.png"]) == 0, "test setari mutare: poza de profil");
+    let bmp = fs::read_all("/disk/config/profil.bmp").unwrap_or_default();
+    assert!(run("settings", &["export", "/disk/export.txt"]) == 0, "test setari mutare: export");
+    let export = read("/disk/export.txt");
+    assert!(export.starts_with("# Setari Cyber Universe - export v1\n"), "test setari mutare: antetul: {:?}", export.get(..80));
+    assert!(export.contains("tema = \"luminos\"") && export.contains("poza_profil = \""), "test setari mutare: exportul nu are setarile sau poza");
+    assert!(!export.contains("token") && !export.contains("nu-pleaca"), "test setari mutare: secretul a iesit in export");
+    serial_println!("test: setari mutare: export {} octeti, fara secrete", export.len());
+    // "The other computer": other values, no picture.
+    put(CFG, b"tema = \"intunecat\"\ntastatura = \"us\"\nputere = \"economic\"\ngithub_token = \"al-lui\"\n");
+    let _ = fs::remove("/disk/config/profil.bmp");
+    assert!(run("settings", &["verifica", "/disk/export.txt"]) == 0, "test setari mutare: verifica");
+    assert!(read(CFG).contains("tema = \"intunecat\""), "test setari mutare: verifica a schimbat ceva");
+    assert!(run("settings", &["import", "/disk/export.txt"]) == 0, "test setari mutare: import");
+    let now = read(CFG);
+    for want in ["tema = \"luminos\"", "tastatura = \"ro\"", "fus_orar = \"+2\"", "nume = \"Ana\"", "putere = \"economic\"", "github_token = \"al-lui\""] {
+        assert!(now.contains(want), "test setari mutare: dupa import lipseste {}: {:?}", want, now);
+    }
+    assert!(read("/disk/config/settings.toml.inainte-import").contains("tema = \"intunecat\""), "test setari mutare: copia veche");
+    assert!(fs::read_all("/disk/config/profil.bmp").unwrap_or_default() == bmp, "test setari mutare: poza nu s-a intors la fel");
+    serial_println!("test: setari mutare: import OK (contopit, copia veche, poza)");
+    // Changed by hand (the check fails) and not ours: refused, nothing changes.
+    put("/disk/stricat.txt", export.replace("luminos", "intunecat").as_bytes());
+    assert!(run("settings", &["import", "/disk/stricat.txt"]) == 1, "test setari mutare: fisierul schimbat nu e refuzat");
+    put("/disk/strain.txt", b"tema = \"intunecat\"\n");
+    assert!(run("settings", &["import", "/disk/strain.txt"]) == 1, "test setari mutare: fisierul strain nu e refuzat");
+    assert!(read(CFG) == now, "test setari mutare: un import refuzat a schimbat setarile");
+    serial_println!("test: setari mutare: refuzurile OK");
+    // The window: Exporta, then (after a change) Importa twice.
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test setari mutare: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    // The first search hit's button ("Exporta" / "Importa"): row 0 of the list.
+    let press = || {
+        let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        let (x, y) = (sx + 650, sy + 80 + 19);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(1500);
+    };
+    let _ = fs::remove("/disk/setari-cyber.txt");
+    let win = proc::spawn_path("/bin/settings", &["settings", "exporta"]).expect("test: /bin/settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(800);
+    press();
+    assert!(read("/disk/setari-cyber.txt").contains("tema = \"luminos\""), "test setari mutare: butonul Exporta");
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test setari mutare: fereastra nu iese cu 0");
+    put(CFG, b"tema = \"intunecat\"\ntastatura = \"us\"\n");
+    let win = proc::spawn_path("/bin/settings", &["settings", "importa"]).expect("test: /bin/settings");
+    wait_for("setarile nu pornesc", &|| top_named("settings").is_some());
+    sched::sleep_ms(800);
+    press();
+    assert!(read(CFG).contains("tema = \"intunecat\""), "test setari mutare: prima apasare a importat");
+    serial_println!("MUTARE: captura");
+    sched::sleep_ms(1500);
+    press();
+    assert!(read(CFG).contains("tema = \"luminos\""), "test setari mutare: Sigur? nu a importat");
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test setari mutare: fereastra nu iese cu 0");
+    serial_println!("test: setari mutare OK");
+}
+
+/// P6-TUF-75, scenario `cautare-globala`: the launcher finds programs, settings, manual pages and files (the names
+/// index made by `cauta` on the test disk of `cauta`), and Enter opens each kind where it belongs: a file with its
+/// program, a setting in Settings, a page in Help, the last row in Search. Screenshot: "fisiere" in every group.
+#[cfg(feature = "test-cautare-globala")]
+fn test_global_search() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test cautare globala: {}", what);
+            sched::sleep_ms(20);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let id = proc::spawn_path("/bin/cauta", &["cauta", "nume", "cozonac"]).expect("test: /bin/cauta");
+    assert!(proc::wait(id) == 0, "test cautare globala: cauta nu face indexul");
+    // One launcher per query; `downs` presses of Down, then Enter; `opened` must come to the front.
+    let open = |query: &str, downs: usize, opened: &str| {
+        let launcher = proc::spawn_path("/bin/lansator", &["lansator", query]).expect("test: /bin/lansator");
+        wait_for("lansatorul nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == launcher));
+        sched::sleep_ms(300);
+        for _ in 0..downs {
+            push_key(Key::Down);
+            sched::sleep_ms(100);
+        }
+        push_key(Key::Enter);
+        assert!(proc::wait(launcher) == 0, "test cautare globala: lansatorul nu iese cu 0 dupa Enter");
+        wait_for(opened, &|| top_named(opened).is_some());
+        sched::sleep_ms(800);
+        let id = top_named(opened).unwrap_or(0);
+        proc::kill(id);
+        proc::wait(id);
+        sched::sleep_ms(300);
+    };
+    // Two files: the shorter path first (the sound), then the recipe, opened in the editor.
+    open("cozonac", 1, "editor");
+    // A setting (no program has the word): Settings with the entry.
+    open("aranjament", 0, "settings");
+    // A manual page: Help at that page.
+    open("scurtaturi", 0, "ajutor");
+    // Nothing anywhere: the only row looks in the content.
+    open("craciun", 0, "cauta");
+    // The screenshot: one word in every group.
+    let launcher = proc::spawn_path("/bin/lansator", &["lansator", "fisiere"]).expect("test: /bin/lansator");
+    wait_for("lansatorul nu porneste", &|| ui::top_window().is_some_and(|(o, _)| o == launcher));
+    sched::sleep_ms(600);
+    serial_println!("CAUTARE: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    assert!(proc::wait(launcher) == 0, "test cautare globala: Esc nu inchide lansatorul");
+    serial_println!("test: cautare globala OK");
+}
+
 /// P6-TUF-32, scenario `cauta`: instant search on the test disk (tests/disk/cauta: a letter, a recipe, a program, a
 /// picture, a sound). By name (the program that opens each), by content without diacritics ("craciun" finds "Crăciun"),
 /// several words, nothing; the second run reads the names index from /tmp. Then the launcher's Tab hands the typed text
@@ -3896,6 +4166,72 @@ fn test_vault() {
     proc::wait(desktop);
     serial_println!("test: seif la pornirea desktopului OK");
     serial_println!("test: seif OK");
+}
+
+/// P6-TUF-74 (coada #73), scenario `profil`: the profile from the terminal (name, colour, a picture made 96 x 96 BMP,
+/// back to the initials, the greeting off and on), what the live panel gets (`profil` in puls.json, null when the
+/// profile says no), the desktop greeting with the picture (screenshot), then the window: Down twice, Enter (the next
+/// colour), Ctrl+S saves, Esc closes.
+#[cfg(feature = "test-profil")]
+fn test_profile() {
+    use drivers::keyboard::{Key, push_key};
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove("/disk/config/settings.toml");
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["profil"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/profil", &all).expect("test: /bin/profil");
+        proc::wait(id)
+    };
+    let read = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/config/settings.toml").unwrap_or_default()).into_owned();
+    let has = |k: &str, v: &str| read().contains(&alloc::format!("{} = \"{}\"", k, v));
+    assert!(run(&["nume", "Ana", "Maria"]) == 0 && has("nume", "Ana Maria"), "test profil: numele: {:?}", read());
+    assert!(run(&["culoare", "verde"]) == 0 && has("culoare_profil", "verde"), "test profil: culoarea");
+    assert!(run(&["culoare", "turcoaz"]) == 2, "test profil: o culoare necunoscuta nu iese cu 2");
+    assert!(run(&["poza", "/ajutor/capturi/calculator.png"]) == 0 && has("poza", "/ajutor/capturi/calculator.png"), "test profil: poza");
+    let bmp = fs::read_all("/disk/config/profil.bmp").unwrap_or_default();
+    assert!(bmp.len() == 54 + 96 * 96 * 3 && &bmp[..2] == b"BM", "test profil: profil.bmp are {} octeti", bmp.len());
+    assert!(run(&["poza", "/nu/exista.png"]) == 1 && has("poza", "/ajutor/capturi/calculator.png"), "test profil: o poza lipsa a schimbat ceva");
+    assert!(run(&["salut", "nu"]) == 0 && has("salut", "nu") && run(&["salut", "da"]) == 0, "test profil: salutul");
+    assert!(run(&["arata"]) == 0, "test profil: arata");
+    // The panel: the name and colour in the pulse; nothing when the profile says no.
+    assert!(servicii::profile_for_panel() == Some(("Ana Maria".into(), "verde".into())), "test profil: pentru panou: {:?}", servicii::profile_for_panel());
+    let sum = shell::live::Summary::default();
+    let puls = shell::live::puls_text("s-test", 1, 1, &sum, None);
+    assert!(puls.contains("\"profil\":{\"nume\":\"Ana Maria\",\"culoare\":\"verde\"}"), "test profil: puls.json: {}", puls);
+    assert!(run(&["panou", "nu"]) == 0 && servicii::profile_for_panel().is_none(), "test profil: panou nu");
+    assert!(shell::live::puls_text("s-test", 1, 1, &sum, None).contains("\"profil\":null"), "test profil: puls.json fara profil");
+    assert!(run(&["panou", "da"]) == 0, "test profil: panou da");
+    serial_println!("test: profil: terminal, poza 96x96, panou OK");
+
+    // The desktop greets with the picture.
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    sched::sleep_ms(2500);
+    serial_println!("PROFIL: captura desktop");
+    sched::sleep_ms(1500);
+    proc::kill(desktop);
+    proc::wait(desktop);
+
+    // The window: Down, Down (Culoare), Enter -> the colour after verde (portocaliu), Ctrl+S, Esc.
+    let win = proc::spawn_path("/bin/profil", &["profil"]).expect("test: profil");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == win) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test profil: fereastra nu porneste");
+        sched::sleep_ms(20);
+    }
+    sched::sleep_ms(300);
+    for k in [Key::Down, Key::Down, Key::Enter] {
+        push_key(k);
+        sched::sleep_ms(120);
+    }
+    serial_println!("PROFIL: captura fereastra");
+    sched::sleep_ms(1500);
+    push_key(Key::Ctrl('s'));
+    sched::sleep_ms(500);
+    push_key(Key::Escape);
+    assert!(proc::wait(win) == 0, "test profil: fereastra nu iese cu 0");
+    assert!(has("culoare_profil", "portocaliu") && has("nume", "Ana Maria"), "test profil: fereastra nu a salvat: {:?}", read());
+    serial_println!("test: profil OK");
 }
 
 /// P6-TUF-34 (coada #32), scenario `prima-pornire`: a start with no settings. `desktop pornire` opens the first-start
@@ -5894,8 +6230,25 @@ fn test_app_rights() {
     run("versiunea 2, inainte de aprobare");
     modmgr::approve("drepturi").expect("test drepturi: aprobare 2");
     run("versiunea 2 aprobata");
+    // P6-TUF-73 (coada #72): the version before the update was kept; back to it and forward again, the data moving along.
+    let version = || modmgr::installed().unwrap().into_iter().find(|m| m.name == "drepturi").map(|m| m.version).unwrap_or_default();
+    let (v2, v1) = (version(), modmgr::previous("drepturi").expect("test inapoi: versiunea dinainte nu s-a pastrat").version);
+    assert!(v1 != v2, "test inapoi: aceeasi versiune {}", v1);
+    let (back, kept) = modmgr::rollback("drepturi").expect("test inapoi: inapoi");
+    assert!(back.version == v1 && kept.version == v2 && version() == v1, "test inapoi: acum {} (asteptat {})", version(), v1);
+    assert!(modmgr::previous("drepturi").map(|m| m.version) == Some(v2.clone()), "test inapoi: versiunea {} nu s-a pastrat", v2);
+    assert!(fs::read_all("/disk/modules/drepturi/date/note.txt").is_ok(), "test inapoi: datele nu au venit cu versiunea veche");
+    run("inapoi la versiunea dinainte");
+    let id = modmgr::start("drepturi").expect("test inapoi: pornire");
+    assert!(modmgr::rollback("drepturi") == Err(modmgr::ModError::Running), "test inapoi: schimbata in timp ce merge");
+    proc::wait(id);
+    modmgr::rollback("drepturi").expect("test inapoi: din nou inainte");
+    assert!(version() == v2 && fs::read_all("/disk/modules/drepturi/date/note.txt").is_ok(), "test inapoi: inainte la {}", v2);
+    assert!(modmgr::rollback("nimic") == Err(modmgr::ModError::NotInstalled), "test inapoi: un modul care nu exista");
+    serial_println!("test: drepturi: inapoi {} -> {} -> {} OK, datele pastrate", v2, v1, v2);
     modmgr::remove("drepturi").expect("test drepturi: stergere");
     assert!(fs::kind("/disk/modules/drepturi.drepturi").is_err(), "test drepturi: drepturile au ramas dupa stergere");
+    assert!(fs::kind("/disk/modules/drepturi.inainte").is_err(), "test inapoi: versiunea dinainte a ramas dupa stergere");
 
     // Step 2 from the interface: the package opened the way Files opens it (`modules <cale.cum>`) asks first.
     // Esc (Anuleaza): nothing installed. Enter (Permite): installed, with exactly the rights shown approved.
@@ -6047,6 +6400,16 @@ fn test_magazin() {
     assert!(fs::kind("/disk/modules/salut.nou").is_err() && fs::kind("/disk/modules/salut.vechi").is_err(), "test: a ramas un dosar intermediar");
     assert!(run(&["actualizeaza", "tot"], "a doua oara") == 0, "test: a doua actualizare trebuia sa spuna `la zi`");
     info!("test: magazin: salut 1.0 -> 1.1, date/scor.txt pastrat");
+    // P6-TUF-73 (coada #72): `magazin inapoi` puts 1.0 back (1.1 kept), then 1.1 again; the data stays every time.
+    let at = |v: &str| {
+        let want = alloc::format!("version = \"{}\"", v);
+        fs::read_all("/disk/modules/salut/module.toml").unwrap_or_default().windows(want.len()).any(|w| w == want.as_bytes())
+    };
+    let data = || fs::read_all("/disk/modules/salut/date/scor.txt").ok().as_deref() == Some(&b"scor 42\n"[..]);
+    assert!(run(&["inapoi", "salut"], "inapoi") == 0 && at("1.0") && data(), "test: inapoi la 1.0 a esuat");
+    assert!(run(&["inapoi", "salut"], "inainte") == 0 && at("1.1") && data(), "test: inapoi la 1.1 a esuat");
+    assert!(run(&["inapoi", "cere-salut"], "fara versiune dinainte") == 1, "test: inapoi fara versiune dinainte trebuia refuzat");
+    info!("test: magazin: inapoi 1.1 -> 1.0 -> 1.1, date/scor.txt pastrat");
     // Step 6: the kept catalog. An older one (number 7 after 8) is refused; with the address unreachable the kept,
     // re-checked copy is used.
     conf("bun", key);
