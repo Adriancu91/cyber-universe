@@ -3,6 +3,9 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-07 01:40 – ~01:50 RO — trecere scurtă, programată, fără Adrian (C-158). `in-lucru`: `liber` → `ocupat` 01:41 (hub `4b10e26`). `env-check --install` OK. Nicio comandă `nou`, nicio PREDARE nouă, niciun rezultat pentru os-616, niciun raport nou al listei de pe stick (C-179 p.3).
+  - **CI 618** (`47709752810`, P6-389) încă pe mașinile GitHub: la ~01:43 10 verzi, 20 în lucru, 11 în coadă (inclusiv `stick`), **niciun roșu**. Rularea wip `47703918858` (P6-388) s-a terminat **VERDE** (cifra ≤ 1 % tot lipsește, deci nu se unește încă).
+  - **Pentru sesiunea următoare:** neschimbat — (1) CI 618 verde → Release `os-618` (nimic nou pentru placă). Roșu → repară întâi. (2) Cifra `cpu proba-rezervare 500` ≤ 1 % → unește `wip/P6-386-p4` (CI-ul ramurii e deja verde). (3) Raportul listei de pe stick (C-179 p.3). (4) O1 pasul 4 doar după „da”; P6-351 cu Adrian.
 - 2026-12-07 01:10 – ~01:25 RO — trecere scurtă, programată, fără Adrian (C-158). `in-lucru`: `liber` → `ocupat` 01:12 (hub `c478d74`). `env-check --install` OK. Nicio comandă `nou`, nicio PREDARE nouă, niciun rezultat pentru os-616, niciun raport nou al listei de pe stick (C-179 p.3).
   - **CI 618** (`47709752810`, P6-389) încă pe mașinile GitHub: la ~01:20 1 verde, 15 în lucru, 25 în coadă, **niciun roșu**. Rularea wip `47703918858` (P6-388) tot în lucru.
   - **Pentru sesiunea următoare:** neschimbat — (1) CI 618 verde → Release `os-618` (nimic nou pentru placă). Roșu → repară întâi. (2) Cifra `cpu proba-rezervare 500` ≤ 1 % → unește `wip/P6-386-p4`. (3) Raportul listei de pe stick (C-179 p.3). (4) O1 pasul 4 doar după „da”; P6-351 cu Adrian.
