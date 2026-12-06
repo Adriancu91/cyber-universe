@@ -35,10 +35,10 @@ pub fn command(args: &[&str]) -> Vec<String> {
 }
 
 /// One file the recipe names: its path under the root, its sum, its size when the recipe gives one.
-struct Want {
-    path: String,
-    sha256: String,
-    bytes: Option<u64>,
+pub(super) struct Want {
+    pub(super) path: String,
+    pub(super) sha256: String,
+    pub(super) bytes: Option<u64>,
 }
 
 /// A plain relative path: segments not empty, not `.` / `..`, no `\`, no `:` (a Windows drive), not absolute.
@@ -60,7 +60,7 @@ fn sum(v: Option<&Value>, what: &str) -> Result<String, String> {
 
 /// Parses the `date` block: the chunk folder, the chunks (sorted by name, as `sume_date` lists them), the map, the
 /// tokenizer.
-fn parse(json: &str) -> Result<(String, Vec<Want>, Want, Want), String> {
+pub(super) fn parse(json: &str) -> Result<(String, Vec<Want>, Want, Want), String> {
     let v = cyber_json::parse_limited(json, 16 << 20).map_err(|e| format!("reteta.json: JSON gresit ({:?})", e))?;
     let d = v.get("date").filter(|d| !d.is_null()).ok_or("reteta.json: lipseste blocul date (pachet facut cu --fara-sume-date?)")?;
     let dir = relative(d.get("director_bucati").and_then(|x| x.as_str()).ok_or("date: lipseste director_bucati")?)?;
@@ -108,7 +108,7 @@ fn check_one(root: &str, w: &Want, what: &str) -> Result<u64, String> {
     Ok(size)
 }
 
-fn check(json: &str, root: &str, out: &mut Vec<String>) -> Result<(), String> {
+pub(super) fn check(json: &str, root: &str, out: &mut Vec<String>) -> Result<(), String> {
     let (dir, chunks, map, tok) = parse(json)?;
     // The folder holds exactly the files the recipe lists (sume_date hashes every file in it).
     let folder = format!("{}/{}", root, dir);

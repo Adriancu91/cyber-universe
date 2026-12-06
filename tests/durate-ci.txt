@@ -18,6 +18,7 @@ antrenare-reteta 30
 antrenare-kronos-sim 480
 antrenare-pachet 30
 antrenare-date-w2 40
+antrenare-kronos-date 300
 antrenare-mini-placa-recalcul 307
 antrenare-mini-placi 309
 appnet 52

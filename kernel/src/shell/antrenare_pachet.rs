@@ -23,10 +23,10 @@ use gpu_compute::run_loop::{KronosArgs, RunConfig};
 const USAGE: &str = "folosire: antrenare pachet <dosar> | antrenare pachet --proba <dosar>   (verifica pachetul de pornire Kronos: sumele SHA-256, reteta, ferestrele, cheile startului; doar citire, pe procesor)";
 
 /// The files every start package has (hub `integrare/kronos/PACHET_OS.md`).
-const FILES: [&str; 4] = ["FORMAT.md", "ferestre.bin", "reteta.json", "start_f32.kgr"];
+pub(super) const FILES: [&str; 4] = ["FORMAT.md", "ferestre.bin", "reteta.json", "start_f32.kgr"];
 /// How much of `start_f32.kgr` is read for its keys (the key area of the real file is at most a few MB: settings,
 /// vocabulary, tensor order).
-const KEY_AREA: u64 = 64 << 20;
+pub(super) const KEY_AREA: u64 = 64 << 20;
 
 pub fn command(args: &[&str]) -> Vec<String> {
     match args {
@@ -65,7 +65,7 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
     crate::fs::read_all(path).map_err(|e| format!("nu pot citi {}: {}", path, e.message()))
 }
 
-fn check(d: &str, out: &mut Vec<String>) -> Result<(), String> {
+pub(super) fn check(d: &str, out: &mut Vec<String>) -> Result<(), String> {
     // 1. The sums.
     let list = sums(core::str::from_utf8(&read(&format!("{}/SHA256SUMS", d))?).map_err(|_| String::from("SHA256SUMS nu e text"))?)?;
     for f in FILES {
@@ -141,7 +141,7 @@ fn check(d: &str, out: &mut Vec<String>) -> Result<(), String> {
 }
 
 /// A start file with the keys of a model of this shape and no tensors (the check reads only the key area).
-fn start_keys_only(layers: u64, heads: u64, n_emb: u64, ctx: u64) -> Vec<u8> {
+pub(super) fn start_keys_only(layers: u64, heads: u64, n_emb: u64, ctx: u64, vocab: i64) -> Vec<u8> {
     let kv: Vec<(&str, KeyValue)> = alloc::vec![
         ("arhitectura", KeyValue::Text("kronos_gpt")),
         ("fel", KeyValue::Text("f32")),
@@ -150,7 +150,7 @@ fn start_keys_only(layers: u64, heads: u64, n_emb: u64, ctx: u64) -> Vec<u8> {
         ("n_capete", KeyValue::Int(heads as i64)),
         ("n_emb", KeyValue::Int(n_emb as i64)),
         ("context", KeyValue::Int(ctx as i64)),
-        ("vocabular", KeyValue::Int(32000)),
+        ("vocabular", KeyValue::Int(vocab)),
         ("kronos.setari", KeyValue::Text("{}")),
         ("kronos.vocabular", KeyValue::Text("[]")),
         ("kronos.ordine", KeyValue::Text("[]")),
@@ -163,7 +163,7 @@ fn write(d: &str, name: &str, b: &[u8]) -> Result<(), String> {
     crate::fs::bucati::write_safe(&p, b).map_err(|e| format!("{}: {}", p, e.message()))
 }
 
-fn write_package(d: &str, files: &[(&str, Vec<u8>)], sums_of: &[&str]) -> Result<(), String> {
+pub(super) fn write_package(d: &str, files: &[(&str, Vec<u8>)], sums_of: &[&str]) -> Result<(), String> {
     let mut s = String::new();
     for (n, b) in files {
         write(d, n, b)?;
@@ -191,7 +191,7 @@ fn proba(d: &str) -> Vec<String> {
             ("FORMAT.md", Vec::from(&b"KFE1: vezi PACHET_OS.md\n"[..])),
             ("ferestre.bin", super::antrenare_reteta::kfe1(a.adunare as u32, a.lot as u32, a.context as u32, a.k_bucata() as u32)),
             ("reteta.json", Vec::from(super::antrenare_reteta::FIXTURE.as_bytes())),
-            ("start_f32.kgr", start_keys_only(a.straturi, a.capete, a.n_emb, a.context)),
+            ("start_f32.kgr", start_keys_only(a.straturi, a.capete, a.n_emb, a.context, 32000)),
         ]
     };
     let mut bad = 0usize;
@@ -220,7 +220,7 @@ fn proba(d: &str) -> Vec<String> {
             0 => {}
             1 => listed.retain(|n| *n != "start_f32.kgr"),
             2 => files[1].1 = super::antrenare_reteta::kfe1(a.adunare as u32, a.lot as u32 / 2, a.context as u32, a.k_bucata() as u32),
-            _ => files[3].1 = start_keys_only(a.straturi + 1, a.capete, a.n_emb, a.context),
+            _ => files[3].1 = start_keys_only(a.straturi + 1, a.capete, a.n_emb, a.context, 32000),
         }
         let res = write_package(d, &files, &listed).and_then(|_| {
             if i == 0 {

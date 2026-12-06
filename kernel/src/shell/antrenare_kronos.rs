@@ -45,12 +45,38 @@ pub fn command(args: &[&str]) -> Vec<String> {
         i += 2;
     }
     let mut rows = Vec::new();
-    match run(guard_at, dir.as_deref(), &mut rows) {
+    // The small model's random windows (MT19937, seed 0x379), drawn in the same order as before P6-384.
+    let mut g = super::date_bucati::Mt19937::new(0x379);
+    let mut random = |_step: u64, _phase: gpu_compute::run_loop::Phase, row_len: usize, rows_n: usize| -> Result<Vec<u32>, String> {
+        Ok((0..rows_n * row_len).map(|_| g.next_u32() % VOCAB as u32).collect())
+    };
+    let recipe = super::antrenare_reteta::FIXTURE;
+    match run_with("kronos-sim", recipe, "fixtura S160_A_t38", VOCAB, &mut random, guard_at, dir.as_deref(), &mut rows) {
         Ok(true) => rows.push(String::from("antrenare kronos-sim: TRECE")),
         Ok(false) => rows.push(String::from("antrenare kronos-sim: ESUAT")),
         Err(e) => rows.push(format!("antrenare kronos-sim: ESUAT: {}", e)),
     }
     rows
+}
+
+/// The small model's vocabulary in `kronos-sim` (random windows).
+#[cfg(feature = "test-gpu-sim")]
+const VOCAB: usize = 256;
+
+/// Where the windows of a step come from: `(step index from 0, phase, tokens per row, rows)` → the rows, one after the
+/// other. `kronos-sim` draws them at random; `kronos-date` (P6-384) reads the package's `ferestre.bin` from the W2 data.
+#[cfg(feature = "test-gpu-sim")]
+pub(super) type Source<'a> = dyn FnMut(u64, gpu_compute::run_loop::Phase, usize, usize) -> Result<Vec<u32>, String> + 'a;
+
+/// How many steps the simulated clock gives a recipe: (all, on patches).
+#[cfg(feature = "test-gpu-sim")]
+pub(super) fn sim_steps(budget_s: f64, patch_s: f64) -> (u64, u64) {
+    let up = |x: f64| -> u64 {
+        let q = x / STEP_S;
+        let t = q as u64;
+        if (t as f64) < q { t + 1 } else { t }
+    };
+    (up(budget_s), up(patch_s))
 }
 
 /// Seconds of the simulated clock per optimizer step: 2280 s / 95 s = 24 steps, 912 s of patches = 10 of them.
@@ -72,34 +98,48 @@ fn phase_word(p: gpu_compute::run_loop::Phase) -> &'static str {
 }
 
 #[cfg(feature = "test-gpu-sim")]
-fn run(guard_at: u64, dir: Option<&str>, rows: &mut Vec<String>) -> Result<bool, String> {
+/// The run. Its rows start with `antrenare kronos-sim:`; a caller with another `name` swaps the prefix afterwards.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_with(
+    name: &str,
+    recipe: &str,
+    recipe_label: &str,
+    vocab: usize,
+    source: &mut Source,
+    guard_at: u64,
+    dir: Option<&str>,
+    rows: &mut Vec<String>,
+) -> Result<bool, String> {
     use super::antrenare_mini as mini;
     use super::antrenare_sim::{Layout, SimBoard};
-    use super::date_bucati::Mt19937;
     use gpu_compute::kgr1::{self, OwnedValue};
     use gpu_compute::run_loop::{After, KronosArgs, LongRun, Next, Phase, RunConfig, StopReason};
     use gpu_compute::train::{self, AdamW, Batch, PatchBatch};
 
     const B: usize = 2;
     const T: usize = 32;
-    const VOCAB: usize = 256;
-    let a = mini::arch(VOCAB, T);
+    let a = mini::arch(vocab, T);
 
     // 1. The recipe of the package (the T433 fixture: S160_A_t38), the small model's batch, the simulated clock.
-    let args = KronosArgs::from_command(super::antrenare_reteta::comanda_windows(super::antrenare_reteta::FIXTURE)?)
+    let args = KronosArgs::from_command(super::antrenare_reteta::comanda_windows(recipe)?)
         .map_err(|e| format!("reteta: {}", e))?;
     let k = args.k_bucata() as usize;
     let n = T / k;
     let real = RunConfig::from_kronos(&args);
     let cfg = RunConfig { micro: 1, batch: B as u64, ctx: T as u64, signal_every_s: SIGNAL_S, ..real };
     rows.push(format!(
-        "antrenare kronos-sim: reteta pachetului (fixtura S160_A_t38): buget {} s, faza pe bucati {} s (K = {}), rata varf {}, incalzire {} s, racire {} s; ceasul simulat {} s pe pas",
+        "antrenare kronos-sim: reteta pachetului ({}): buget {} s, faza pe bucati {} s (K = {}), rata varf {}, incalzire {} s, racire {} s; ceasul simulat {} s pe pas",
+        recipe_label,
         cfg.budget_s, cfg.patch_s, k, cfg.lr.peak, cfg.lr.warmup_s, cfg.lr.cooldown_s, STEP_S
     ));
     rows.push(format!(
         "antrenare kronos-sim: modelul mic: vocabular {}, context {}, E 64, 4 capete, 2 straturi; lot {} (pe bucati {} pozitii x K {}); reteta reala: adunare {}, lot {}, context {} (SIMULARE, fara placa reala)",
-        VOCAB, T, B, n, k, real.micro, real.batch, real.ctx
+        vocab, T, B, n, k, real.micro, real.batch, real.ctx
     ));
+    let (want_all, want_patches) = sim_steps(cfg.budget_s, cfg.patch_s);
+    if guard_at > want_all {
+        return Err(format!("--paznic-la {} e dupa ultimul pas ({})", guard_at, want_all));
+    }
 
     // 2. The start file, as the package's `start_f32.kgr`: Kronos's keys + the `kronos.*` keys of the way back.
     let start = mini::initial(&a, 1163);
@@ -125,7 +165,6 @@ fn run(guard_at: u64, dir: Option<&str>, rows: &mut Vec<String>) -> Result<bool,
     let mut adam = AdamW::recipe_513(&params);
     let mut o_params = params.clone();
     let mut o_adam = adam.clone();
-    let mut g = Mt19937::new(0x379);
     let mut run = LongRun::new(cfg);
     let (mut now, mut worst_loss, mut snapshots) = (0.0f64, 0.0f64, 0usize);
     let mut csv = String::from("secunde,faza,pasi,rata,pierdere_medie,ultima_pierdere,norma,pasi_bucati,pasi_simboluri,simboluri\n");
@@ -165,7 +204,7 @@ fn run(guard_at: u64, dir: Option<&str>, rows: &mut Vec<String>) -> Result<bool,
         let (out, o_loss) = match phase {
             Phase::Patches => {
                 phases.0 += 1;
-                let w: Vec<u32> = (0..B * (n + 1) * k).map(|_| g.next_u32() % VOCAB as u32).collect();
+                let w = source(step - 1, phase, (n + 1) * k, B)?;
                 let out = board.patch_step(&a, (B, n, k), &w, &mut params, &mut adam)?;
                 let pb = PatchBatch::new(&w, B, k).map_err(|e| format!("ferestrele: {:?}", e))?;
                 let (l, mut gr) = train::loss_and_grad_patches(&a, &o_params, &pb).map_err(|e| format!("oracolul: {:?}", e))?;
@@ -175,7 +214,7 @@ fn run(guard_at: u64, dir: Option<&str>, rows: &mut Vec<String>) -> Result<bool,
             }
             Phase::Tokens => {
                 phases.1 += 1;
-                let w: Vec<u32> = (0..B * (T + 1)).map(|_| g.next_u32() % VOCAB as u32).collect();
+                let w = source(step - 1, phase, T + 1, B)?;
                 let (mut xs, mut ys) = (Vec::new(), Vec::new());
                 for b in 0..B {
                     let row = &w[b * (T + 1)..(b + 1) * (T + 1)];
@@ -239,14 +278,14 @@ fn run(guard_at: u64, dir: Option<&str>, rows: &mut Vec<String>) -> Result<bool,
         train::TOL_ADAMW_W_ABS,
         adam.t
     ));
-    let want_steps = if guard_at != 0 { guard_at } else { 24 };
+    let want_steps = if guard_at != 0 { guard_at } else { want_all };
     let loop_ok = sum.steps == want_steps
         && phases == (sum.patches.steps, sum.tokens.steps)
-        && (guard_at != 0 || (sum.patches.steps == 10 && sum.tokens.steps == 14 && sum.stopped.is_none()))
+        && (guard_at != 0 || (sum.patches.steps == want_patches && sum.tokens.steps == want_all - want_patches && sum.stopped.is_none()))
         && (guard_at == 0 || matches!(sum.stopped, Some(StopReason::Guard(_))));
 
     // 4. The trained model, as the OS will write it: header, then one tensor at a time (no second copy of the model).
-    let sursa = format!("antrenat in OS (kronos-sim, {} pasi)", sum.steps);
+    let sursa = format!("antrenat in OS ({}, {} pasi)", name, sum.steps);
     let out_keys = kgr1::carry_keys(&start_keys, &a, &sursa).map_err(|e| format!("cheile modelului: {:?}", e))?;
     let mut model = kgr1::header_f32(&kgr1::key_values(&out_keys), &a.tensors());
     for p in &params {
@@ -278,7 +317,8 @@ fn run(guard_at: u64, dir: Option<&str>, rows: &mut Vec<String>) -> Result<bool,
     let mut disk_ok = true;
     if let Some(d) = dir {
         let result = format!(
-            "{{\n \"rulare\": \"kronos-sim\",\n \"pasi\": {},\n \"pasi_bucati\": {},\n \"pasi_simboluri\": {},\n \"simboluri\": {},\n \"secunde\": {},\n \"ultima_pierdere\": {},\n \"ultima_rata\": {:e},\n \"oprit\": \"{}\",\n \"model\": \"model.kgr\",\n \"model_sha256\": \"{}\"\n}}\n",
+            "{{\n \"rulare\": \"{}\",\n \"pasi\": {},\n \"pasi_bucati\": {},\n \"pasi_simboluri\": {},\n \"simboluri\": {},\n \"secunde\": {},\n \"ultima_pierdere\": {},\n \"ultima_rata\": {:e},\n \"oprit\": \"{}\",\n \"model\": \"model.kgr\",\n \"model_sha256\": \"{}\"\n}}\n",
+            name,
             sum.steps,
             sum.patches.steps,
             sum.tokens.steps,
