@@ -90,10 +90,12 @@ jobs:
   # P6-346: + `kronos-gpu-antrenare-513-q8-pmax2` (as `-q8-pmax`, 3 600 s limit, 1900 s in the table): ~36 min per part out of 40.
   # P6-340: careful — a push whose LAST commit has [skip ci] anywhere in its message runs nothing (code commits before it included), and a run by
   # workflow_dispatch makes no Release (the release job needs a push); push code with a commit that does not skip CI.
+  # P6-382: 75 -> 100 min per part and `-q8-adunare` 3600 -> 5400 s (CI 612: GitHub's machines slow, the scenario stopped at 3600 s;
+  # in CI 611 it took 40.5 min). The table in tests/durate-ci.txt still plans ~45 min per part.
   build-and-test:
     name: ${{ matrix.parte }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
