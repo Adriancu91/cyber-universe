@@ -1,0 +1,10 @@
+# Sunday 03:00 (P6-TUF-67); Persistent: if TUF was off, it runs at the next start.
+[Unit]
+Description=Cyber Universe OS - raportul uneltelor, duminica la 03:00
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
