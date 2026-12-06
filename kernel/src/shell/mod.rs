@@ -306,6 +306,7 @@ fn dispatch(line: &str) -> bool {
         }
         "servicii" => out!("{}", crate::servicii::command(args)), // P6-TUF-40: what starts with the OS
         "arata" => out!("{}", arata::command(args)), // P6-TUF-43: start an app, take its picture, close it
+        "planificate" => out!("{}", crate::planificate::command(args)), // P6-TUF-64: the scheduled tasks
         "copii" => out!("{}", copii::command(args)), // P6-TUF-41: backups
         "sanatate" => out!("{}", sanatate::command(args)), // P6-TUF-47: the health report
         "remote" => remote(args),
@@ -434,6 +435,7 @@ fn help() {
     out!("  arata <aplicatie>  porneste aplicatia, ii face o captura (capturi/panou-<aplicatie>.png), o inchide (P6-TUF-43)\n");
     out!("  copii [acum|verifica|pune-la-loc|cheie]  copiile de rezerva criptate de pe stick (/usb/copii, P6-TUF-41)\n");
     out!("  servicii         ce porneste cu OS-ul; servicii opreste|porneste <nume> (P6-TUF-40)\n");
+    out!("  planificate      ce ruleaza la ora fixa; adauga|sterge|opreste|porneste|ruleaza, cu Sigur? (P6-TUF-64)\n");
     out!("  hub [comenzi|stare|decizii] [proiect]  citeste din Cyber Hub comenzile lui Adrian, starea, deciziile\n");
     out!("  hub ruleaza [--arata]  ruleaza comenzile lui Adrian din hub (os-comenzi.md), doar din lista alba; raport -> hub\n");
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");

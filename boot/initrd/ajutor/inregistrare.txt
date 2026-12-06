@@ -1,0 +1,11 @@
+# Inregistrarea audio
+cuvinte: inregistrare audio microfon sunet voce wav reportofon
+program: inregistrare
+
+Inregistreaza de la microfonul placii de sunet (sau de la intrarea de linie) intr-un fisier WAV
+(48 kHz, 16 biti, stereo), in inregistrari/inregistrare-NNN.wav pe stick.
+Spatiu, Enter sau un clic = porneste / opreste; Esc = inchide (salveaza ce inregistra).
+Bara de nivel arata cel mai tare sunet din ultima zecime de secunda. Cel mult 10 minute.
+Din terminal: inregistrare <secunde> [fisier.wav], de exemplu inregistrare 5
+Fisierul se asculta cu player. Doar programele sistemului pot inregistra; modulele instalate nu.
+Deocamdata incercat doar in masina virtuala (QEMU); pe laptop vine dupa verificarea placii.

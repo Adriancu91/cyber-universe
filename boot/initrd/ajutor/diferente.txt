@@ -1,0 +1,12 @@
+# Compararea fisierelor si dosarelor
+cuvinte: diferente compara diff fisiere dosare text schimbari versiuni
+program: diferente
+
+Doua fisiere text una langa alta: rosu = doar in primul, verde = doar in al doilea,
+galben = rand schimbat. n / p = diferenta urmatoare / precedenta, Sus / Jos / Spatiu = derulare,
+Stanga / Dreapta = lateral. Fisierele binare sunt doar spuse la fel sau diferite.
+Doua dosare: lista cu ce e doar intr-o parte, ce difera si ce e la fel (si in subdosare);
+Enter pe un fisier diferit il deschide, Esc te intoarce la lista.
+Din terminal: diferente --text <a> <b> scrie diferentele ca diff -u (sau lista, la dosare);
+codul de iesire: 0 = la fel, 1 = diferite, 2 = eroare. Fara nimic: diferente intreaba cele doua cai.
+(Comanda mica `compara` a sistemului ramane pentru rapoarte.)
