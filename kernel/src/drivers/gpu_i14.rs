@@ -13937,6 +13937,21 @@ struct ChainZones {
     pmax: Option<Mapping>,
 }
 
+/// P6-366 pasul 4: the tables a chain writes once (at its first step) into its own zones, and the areas of step 1 kept
+/// for the profile. Each chain has its own (they hold addresses of its zones): `t1` for the chain on `g`, `t2` for the
+/// accumulation's chain on `g = acc`.
+#[derive(Default)]
+struct ChainTables {
+    wq: core::cell::RefCell<Option<Vec<u8>>>,
+    dyx: core::cell::RefCell<Option<Vec<u8>>>,
+    cst: core::cell::RefCell<Option<Vec<u8>>>,
+    cst_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::CstArea>>,
+    csw: core::cell::RefCell<Option<Vec<u8>>>,
+    csw_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::CswArea>>,
+    lns_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::LnsArea>>,
+    pmax: core::cell::RefCell<Option<Vec<u8>>>,
+}
+
 impl ChainZones {
     fn all(&self) -> [Option<Mapping>; 9] {
         [self.q8, self.v10_f16, self.cap_f16, self.wq, self.dyx, self.cst, self.csw, self.wsf, self.pmax]
@@ -14439,9 +14454,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     {
         return Err(bad("antrenare-513: planul rezident difera intre adrese"));
     }
-    let Some(host) = ram_vram_host((piece + n_slots * zone_bytes) / PAGE) else {
-        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: nu am {} KiB RAM contigua sub 4 GiB; nimic trimis", p, tag, (piece + n_slots * zone_bytes) >> 10));
-        return Err(GpuError::OutOfMemory { requested: piece + n_slots * zone_bytes });
+    // P6-366 pasul 4: with the accumulation, the first chain (on `g = acc`) gets its own launch zone per slot, right
+    // after the slots' zones (its QMDs live beside the second chain's in the same step).
+    let n_ctl_a: u64 = if acc2.is_some() { n_slots } else { 0 };
+    let host_bytes = piece + (n_slots + n_ctl_a) * zone_bytes;
+    let Some(host) = ram_vram_host(host_bytes / PAGE) else {
+        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: nu am {} KiB RAM contigua sub 4 GiB; nimic trimis", p, tag, host_bytes >> 10));
+        return Err(GpuError::OutOfMemory { requested: host_bytes });
     };
     let count: usize = a.tensors().iter().map(|t| t.elements()).sum();
     let n_parts = n_launch.div_ceil(split);
@@ -15500,6 +15519,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // next step's parts never touch the records or the zone of the step the board is running.
     let mut ctls: Vec<SysMapping> = alloc::vec![ctl.clone()];
     let mut recs: [Vec<Mapping>; 2] = Default::default();
+    // P6-366 pasul 4: the accumulation's first-chain launch zones (one per slot), page-aligned like the others.
+    let mut ctls_a: Vec<SysMapping> = Vec::new();
+    for i in 0..n_ctl_a {
+        let c = st.mem.alloc_sys_mapped(&pages((piece + (n_slots + i) * zone_bytes) / PAGE, zone_bytes / PAGE))?;
+        if !c.va.is_multiple_of(PAGE) {
+            return Err(bad("antrenare-513: zona RAM nu e aliniata la 4 KiB"));
+        }
+        ctls_a.push(c);
+    }
     if slots_on {
         ctls.push(st.mem.alloc_sys_mapped(&pages((piece + zone_bytes) / PAGE, zone_bytes / PAGE))?);
         for r in recs.iter_mut() {
@@ -16006,8 +16034,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 return Err(bad("antrenare-513: adunarea: zonele lantului al doilea se suprapun"));
             }
             lines.push(format!(
-                "{}: kronos --gpu: {}: adunarea N = 2 (--pas-q8-adunare-2): zona acc {} MiB in arena + a doua copie a zonelor lantului {} KiB in VRAM ({} zone, fara suprapuneri; VRAM liber inainte {} MiB) (Cyber-GPU, #513: acc 392 MB)",
-                p, tag, acc.extra_bytes() >> 20, z.bytes() >> 10, z.all().iter().flatten().count(), free >> 20
+                "{}: kronos --gpu: {}: adunarea N = 2 (--pas-q8-adunare-2): zona acc {} MiB in arena + a doua copie a zonelor lantului {} KiB in VRAM ({} zone, fara suprapuneri; VRAM liber inainte {} MiB) + {} zone de comenzi ale lantului A in RAM ({} KiB fiecare) (Cyber-GPU, #513: acc 392 MB)",
+                p, tag, acc.extra_bytes() >> 20, z.bytes() >> 10, z.all().iter().flatten().count(), free >> 20, ctls_a.len(), zone_bytes >> 10
             ));
             Some(z)
         }
@@ -16109,6 +16137,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     maps.extend(recs.iter().flatten().copied());
     let mut sys = alloc::vec![ctx.sys.clone(), stage.clone()];
     sys.extend(ctls.iter().cloned());
+    sys.extend(ctls_a.iter().cloned());
     let prog_va = |want: ts::Prog| progs.iter().find(|(q, _)| *q == want).map_or(0, |(_, pm)| pm.va);
     // One launch of the copy program, as in `train_mini_resident`.
     let copy = |st: &mut GpuState, vbar: &mut V, clock: &mut K, journal: &mut Journal, l: &mut Launched, doorbell: &mut Bell<'_, V>, subs: &mut u32, src: u64, dst: u64, len: u64| -> GpuResult<Option<u64>> {
@@ -16316,17 +16345,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-326: how many dX / dW pairs of the first step read dY once (`Plan::dy_pairs`; 48 at #513).
     let q8_dy_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-329: the `q8_wq` table written once (at the first step); every later step must plan the same bytes.
-    let wq_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
-    let dyx_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
+    // P6-366 pasul 4: these tables (and the step-1 areas for the profile) per chain, in `ChainTables`.
+    let tabs1 = ChainTables::default();
     let q8_wqa_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-335: `colsum_tab`'s table written once; the area of step 1 kept for the profile; the folded `colsum` launches.
-    let cst_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
-    let cst_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::CstArea>> = core::cell::RefCell::new(None);
     let q8_cst_sums: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-337: `-csw`'s tables written once and its area for the profile; `-lns`'s area for the profile; the counts.
-    let csw_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
-    let csw_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::CswArea>> = core::cell::RefCell::new(None);
-    let lns_prof: core::cell::RefCell<Option<nvidia_ga104::q8_train::LnsArea>> = core::cell::RefCell::new(None);
     let q8_csw_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     let q8_lns_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-340: the products moved to `mm_s8_v9n_nt_rs_pp` (step 1).
@@ -16336,7 +16360,6 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-343: the launches moved to `ln_fwd_q8_w` / `q8_rows_w` (step 1).
     let q8_rw_moved: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
     // P6-345: the pairs' new tables (written once) and the producers moved (step 1).
-    let pmax_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
     let q8_pmax_moved: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
     // P6-346: the attention launches moved to their `_pm` twins (step 1; None = the step as `-pmax`).
     let q8_pmax2_attn: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
@@ -16399,8 +16422,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // (plan, list, control zone), called once here with no change; the batch accumulation calls it a second time
                 // on a copy of the plan (g = acc) with its own zones.
                 // P6-366 pasul 3: the zones are an argument too (`z1` today; the accumulation's first chain gets `z2`).
-                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping, z: &ChainZones| -> GpuResult<_> {
+                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping, z: &ChainZones, tb: &ChainTables| -> GpuResult<_> {
                     let ChainZones { q8: q8_zone, v10_f16, cap_f16, wq: wq_zone, dyx: dyx_zone, cst: cst_zone, csw: csw_zone, wsf: wsf_zone, pmax: pmax_zone } = *z;
+                    // P6-366 pasul 4: the written-once tables of this chain.
+                    let ChainTables { wq: wq_table, dyx: dyx_table, cst: cst_table, cst_prof, csw: csw_table, csw_prof, lns_prof, pmax: pmax_table } = tb;
                     Ok(match fast_map {
                         Some((pf, v4)) => {
                             let progs = ts::TcPrograms { tc: tcm.va, pf: pf.va, v4: v4.va, gelu: 0 };
@@ -16955,7 +16980,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                     })
                 };
-                let (zb, qmds, pk) = chain(&plan, &ml, ctl, &z1)?;
+                let (zb, qmds, pk) = chain(&plan, &ml, ctl, &z1, &tabs1)?;
                 if k == 0 {
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
@@ -16963,8 +16988,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     // P6-337: `-csw` / `-lns` too.
                     // P6-339 (note C-157_OS579_cst-profil): only MARK the sums here (nothing leaves the list yet, so
                     // `with_copies` and every `with_v10*` still match); `apply_cst_marks` runs after the last `with_v10*`.
-                    let pr = match cst_prof.borrow().as_ref() {
-                        Some(c) => pr.mark_cst(c, csw_prof.borrow().as_ref(), lns_prof.borrow().as_ref())?,
+                    let pr = match tabs1.cst_prof.borrow().as_ref() {
+                        Some(c) => pr.mark_cst(c, tabs1.csw_prof.borrow().as_ref(), tabs1.lns_prof.borrow().as_ref())?,
                         None => pr,
                     };
                     mprof = Some(match &via {
@@ -17018,7 +17043,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     // P6-339: the marked sums leave now (after the last `with_v10*`, before `with_q8`); `colsum_tab`
                     // goes right before the first `gnorm`.
-                    if cst_prof.borrow().is_some() {
+                    if tabs1.cst_prof.borrow().is_some() {
                         if let Some(pr) = mprof.take() {
                             mprof = Some(pr.apply_cst_marks()?);
                         }
@@ -17501,7 +17526,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             journal.push(Event::Value { what: KT_513_Q8_CSW, value: n });
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-q8-csw: {} sume bias (colsum_part) facute de q8_wmax_cs al perechii, H = {} ({} lansari pe pas cu copiile lotului; Cyber-GPU, #513: 48, H = 56 la lot 6, 494 -> 446 cu capul){}",
-                p, tag, n, csw_prof.borrow().as_ref().map_or(0, |s| s.h), all, if n == 0 { "; NEFOLOSIT: zona sumelor bias nu s-a putut face, pasul ca fara --pas-q8-csw" } else { "" }
+                p, tag, n, tabs1.csw_prof.borrow().as_ref().map_or(0, |s| s.h), all, if n == 0 { "; NEFOLOSIT: zona sumelor bias nu s-a putut face, pasul ca fara --pas-q8-csw" } else { "" }
             ));
         }
         // P6-340 (`--pas-q8-pp`): the products on `mm_s8_v9n_nt_rs_pp` (96 at #513), in the journal and in words.
