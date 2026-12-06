@@ -1,0 +1,15 @@
+# Stickul e calculatorul tau (acasa, musafir)
+cuvinte: stick acasa date documente musafir oaspete invitat privat portabil
+program: terminal
+
+Datele tale stau intr-un singur loc, numit "acasa": pe stick, daca stickul are
+cyber.rw; altfel pe discul calculatorului, doar daca are cyber.rw; altfel doar in
+memorie (dosarul /acasa, care se pierde la oprire). Asa, cu stickul in orice
+calculator ai setarile, seiful si documentele tale, si nu scrii nimic pe discul lui.
+In terminal, comanda acasa arata unde stau datele acum si unde e seiful.
+In setari, acasa = "disc" pune discul calculatorului tau inaintea stickului.
+
+Modul musafir: comanda musafir (sau pornirea cu cyber.musafir). De atunci si pana
+la repornire nu se mai scrie nimic nicaieri: nici pe disc, nici pe stick. Lucrezi
+doar in memorie, seiful nu se deschide si nu se trimite nimic in hub. La oprire
+nu ramane nicio urma.

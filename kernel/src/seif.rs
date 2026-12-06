@@ -91,6 +91,8 @@ pub enum Error {
     Closed,
     TooBig,
     Fs(FsError),
+    /// P6-TUF-81: the guest mode never opens the vault.
+    Guest,
 }
 
 impl Error {
@@ -103,6 +105,7 @@ impl Error {
             Error::Closed => "seiful e inchis",
             Error::TooBig => "seiful ar fi prea mare",
             Error::Fs(_) => "eroare de disc la seif",
+            Error::Guest => "in modul musafir seiful nu se deschide",
         }
     }
 }
@@ -282,6 +285,9 @@ pub fn create(path: &str, password: &[u8], params: Params) -> Result<(), Error> 
 }
 
 pub fn open(password: &[u8]) -> Result<usize, Error> {
+    if crate::acasa::guest() {
+        return Err(Error::Guest);
+    }
     let path = find().ok_or(Error::None)?;
     let file = fs::read_all(path).map_err(Error::Fs)?;
     let (params, salt) = parse_header(&file)?;

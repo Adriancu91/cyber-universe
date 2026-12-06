@@ -1,0 +1,11 @@
+# Descarcari rapide (descarca)
+cuvinte: descarca download fisier mare viteza reluare intrerupere bucati suma sha256 internet
+program: terminal
+
+In terminal: descarca <adresa> [unde] - fisierul se imparte in 4-8 bucati luate deodata
+de pe server, deci merge mai repede. Daca se intrerupe (retea, curent), dai aceeasi
+comanda din nou si continua de unde a ramas; nu se ia nimic de doua ori.
+La final se lipesc bucatile si se arata suma SHA-256. Cu --sha256 <suma sau adresa>
+suma se si verifica: daca nu se potriveste, fisierul se sterge.
+Serverele sunt respectate: cel mult 8 conexiuni, iar daca serverul cere pauza se asteapta.
+Fara alta destinatie, fisierul ajunge in dosarul descarcari/ de pe stick.

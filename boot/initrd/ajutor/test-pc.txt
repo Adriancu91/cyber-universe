@@ -1,0 +1,14 @@
+# Testeaza calculatorul (test-pc)
+cuvinte: test verificare calculator pc hardware memorie disc sanatate temperatura diagnostic raport
+program: test-pc
+
+Pornesti orice calculator de pe stick si, in mai putin de 2 minute, afli cum sta:
+procesorul, memoria (testata), fiecare disc (sanatatea lui si cat de repede citeste),
+dispozitivele si cele fara driver, temperaturile, reteaua si sunetul.
+Sus scrie verdictul: BUN, sau ATENTIE cu lista problemelor (erori de memorie, disc
+bolnav sau care nu se citeste, temperaturi de peste 90 C).
+Nu se scrie nimic pe discurile calculatorului: doar raportul, pe stick, in
+raport/test-pc-<data>-<nr>.txt. Daca exista retea si tokenul GitHub e pe stick,
+raportul pleaca si in hub, ca orice raport.
+Din terminal: test-pc (sau test-pc --fara-hub). Pus in lista automata a stickului
+(auto/teste.txt), ruleaza singur la pornire.

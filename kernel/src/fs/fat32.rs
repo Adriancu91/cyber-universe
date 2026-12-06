@@ -601,6 +601,10 @@ impl Fat32 {
 }
 
 impl FileSystem for Fat32 {
+    fn writable(&self) -> bool {
+        self.writable && !crate::acasa::guest()
+    }
+
     fn kind(&self, path: &[&str]) -> Result<Kind, FsError> {
         Ok(if self.lookup(path)?.is_dir { Kind::Dir } else { Kind::File })
     }

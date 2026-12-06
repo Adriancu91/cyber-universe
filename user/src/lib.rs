@@ -131,6 +131,7 @@ pub mod term {
     }
 }
 
+pub mod acasa; // P6-TUF-81: where your files live, the guest mode
 pub mod gfx;
 pub mod heap;
 pub mod https;
