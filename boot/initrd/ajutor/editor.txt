@@ -1,12 +1,12 @@
 # Editorul de text
-cuvinte: text scriere fisier salvare cautare inlocuire tab rust markdown
+cuvinte: text scriere fisier salvare cautare inlocuire tab rust markdown rezumat
 program: editor
 
 editor [fisier...] deschide fiecare fisier intr-un tab (unul care lipseste e nou).
 Taste: Ctrl+S salveaza (cere un nume pentru un fisier nou), Ctrl+O deschide, Ctrl+N tab nou,
 Ctrl+T tab-ul urmator, Ctrl+W inchide tab-ul, Ctrl+F cauta (Enter = urmatorul),
 Ctrl+H inlocuieste (Enter = urmatorul, Ctrl+A = toate), Ctrl+G du-te la randul...,
-Ctrl+Q iesire (de doua ori daca ceva nu e salvat).
+Ctrl+R rezumatul fisierului salvat cu Kronos (fereastra lui), Ctrl+Q iesire (de doua ori daca ceva nu e salvat).
 Culori pentru Rust si Markdown. Fisiere UTF-8, cel mult 1 MiB.
 Deschide si Salveaza ca arata lista dosarului: Tab trece intre stick si disc, Sus/Jos alege,
 Enter intra in dosar sau deschide; inceputul numelui scris alege randul; .. urca un dosar.

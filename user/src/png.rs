@@ -111,6 +111,13 @@ const CL_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 1
 
 /// Inflates raw DEFLATE data; stops with an error past `limit` bytes of output.
 pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
+    inflate_counted(data, limit).map(|(out, _)| out)
+}
+
+/// Like `inflate`, also saying how many input bytes the DEFLATE data took (P6-TUF-62: Git packs store the objects
+/// one after another without their compressed sizes). After a read fewer than 8 bits stay in `Bits`, so the bytes
+/// taken are exactly the bytes loaded.
+pub fn inflate_counted(data: &[u8], limit: usize) -> Result<(Vec<u8>, usize), &'static str> {
     let mut b = Bits { data, pos: 0, acc: 0, have: 0 };
     let mut out: Vec<u8> = Vec::new();
     loop {
@@ -181,7 +188,7 @@ pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
             return Err("imaginea are mai multe date decat spune antetul");
         }
         if last {
-            return Ok(out);
+            return Ok((out, b.pos));
         }
     }
 }
@@ -221,23 +228,35 @@ fn codes(b: &mut Bits, lit: &Huffman, dist: &Huffman, out: &mut Vec<u8>, limit: 
 
 /// zlib (RFC 1950): the 2-byte header, DEFLATE data, then the Adler-32 sum of what came out.
 pub fn zlib(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
+    zlib_counted(data, limit).map(|(out, _)| out)
+}
+
+/// The Adler-32 sum (RFC 1950) of `data`.
+pub fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut s) = (1u32, 0u32);
+    for &x in data {
+        a = (a + x as u32) % 65521;
+        s = (s + a) % 65521;
+    }
+    s << 16 | a
+}
+
+/// Like `zlib`, for a zlib stream at the start of `data` that may be followed by other bytes: (what came out, the bytes
+/// the stream took, its Adler-32 sum included).
+pub fn zlib_counted(data: &[u8], limit: usize) -> Result<(Vec<u8>, usize), &'static str> {
     if data.len() < 6 || data[0] & 0x0F != 8 || (u16::from_be_bytes([data[0], data[1]]) % 31) != 0 {
         return Err("antet zlib invalid");
     }
     if data[1] & 0x20 != 0 {
         return Err("zlib cu dictionar (nu apare in PNG)");
     }
-    let out = inflate(&data[2..], limit)?;
-    let (mut a, mut s) = (1u32, 0u32);
-    for &x in &out {
-        a = (a + x as u32) % 65521;
-        s = (s + a) % 65521;
-    }
-    let want = u32::from_be_bytes([data[data.len() - 4], data[data.len() - 3], data[data.len() - 2], data[data.len() - 1]]);
-    if (s << 16 | a) != want {
+    let (out, used) = inflate_counted(&data[2..], limit)?;
+    let end = 2 + used;
+    let sum = data.get(end..end + 4).ok_or("suma Adler-32 lipsa (date taiate)")?;
+    if adler32(&out) != u32::from_be_bytes([sum[0], sum[1], sum[2], sum[3]]) {
         return Err("suma Adler-32 gresita (date stricate)");
     }
-    Ok(out)
+    Ok((out, end + 4))
 }
 
 /// Whether the bytes start like a PNG file.

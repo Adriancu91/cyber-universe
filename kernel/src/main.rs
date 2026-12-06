@@ -449,6 +449,10 @@ fn run_tests() -> ! {
     test_compare(); // P6-TUF-63
     #[cfg(feature = "test-planificate")]
     test_scheduled(); // P6-TUF-64
+    #[cfg(feature = "test-git")]
+    test_git(); // P6-TUF-62
+    #[cfg(feature = "test-kronos-rezumat")]
+    test_summary(); // P6-TUF-65
     #[cfg(feature = "test-stres")]
     test_stress();
     #[cfg(feature = "test-drepturi")]
@@ -3965,8 +3969,15 @@ fn test_first_start() {
 #[cfg(feature = "test-ajutor")]
 fn test_help() {
     use drivers::keyboard::{Key, push_key};
-    let names = fs::list("/ajutor").expect("test ajutor: /ajutor");
+    let names: alloc::vec::Vec<_> = fs::list("/ajutor").expect("test ajutor: /ajutor").into_iter().filter(|(n, _)| n.ends_with(".txt")).collect();
     assert!(names.len() >= 30, "test ajutor: doar {} pagini", names.len());
+    // P6-TUF-71: every picture in /ajutor/capturi belongs to a page, and most pages have one.
+    let shots = fs::list("/ajutor/capturi").expect("test ajutor: /ajutor/capturi");
+    for (s, _) in &shots {
+        let stem = s.strip_suffix(".png").expect("test ajutor: o captura fara .png");
+        assert!(names.iter().any(|(n, _)| n.strip_suffix(".txt") == Some(stem)), "test ajutor: captura {} fara pagina", s);
+    }
+    assert!(shots.len() * 4 >= names.len() * 3, "test ajutor: doar {} capturi la {} pagini", shots.len(), names.len());
     for (n, _) in &names {
         let text = alloc::string::String::from_utf8(fs::read_all(&alloc::format!("/ajutor/{}", n)).expect("test ajutor: pagina")).expect("test ajutor: text");
         assert!(text.starts_with("# ") && text.contains("\ncuvinte: "), "test ajutor: {}: fara titlu sau cuvinte", n);
@@ -3974,7 +3985,7 @@ fn test_help() {
         let bin = prog.split(' ').next().unwrap_or("");
         assert!(bin.is_empty() || fs::kind(&alloc::format!("/bin/{}", bin)).is_ok(), "test ajutor: {}: programul {} nu exista", n, bin);
     }
-    serial_println!("test: ajutor: {} pagini, toate cu programe care exista", names.len());
+    serial_println!("test: ajutor: {} pagini, toate cu programe care exista; {} capturi", names.len(), shots.len());
     let run = |args: &[&str]| -> i64 {
         let mut all = alloc::vec!["ajutor"];
         all.extend_from_slice(args);
@@ -4579,6 +4590,58 @@ fn test_scheduled() {
     serial_println!("test: planificate OK");
 }
 
+/// P6-TUF-65 (coada #63), scenario `kronos-rezumat`: Kronos summarises a text file and a PDF in the terminal (the key
+/// sentences known in advance, a binary file refused), then a PDF in the window (`s` saves the summary next to it), then
+/// the editor's Ctrl+R starts the window by itself.
+#[cfg(feature = "test-kronos-rezumat")]
+fn test_summary() {
+    use drivers::keyboard::{Key, push_key};
+    let model = "/disk/kronos/mic_q8_0.kgr";
+    let run = |doc: &str| -> i64 {
+        let pid = proc::spawn_path("/bin/kronos", &["kronos", "--model", model, "--rezuma", doc]).expect("test: /bin/kronos");
+        proc::wait(pid)
+    };
+    assert!(run("/disk/rezumat/gradina.txt") == 0, "test rezumat: textul");
+    assert!(run("/disk/rezumat/gradina.pdf") == 0, "test rezumat: PDF-ul");
+    assert!(run("/disk/rezumat/date.bin") == 2, "test rezumat: fisierul binar");
+    serial_println!("test: kronos rezumat: din terminal OK");
+
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test rezumat: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let saved = "/disk/rezumat/gradina-rezumat.txt";
+    let _ = fs::remove(saved);
+    let app = proc::spawn_path("/bin/kronos", &["kronos", "--model", model, "--rezuma=/disk/rezumat/gradina.pdf"]).expect("test: /bin/kronos");
+    wait_for("fereastra nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    push_key(Key::Char('s'));
+    // P6-372: the file exists before its text is written (create, then write): wait for the text, not the name.
+    wait_for("rezumatul nu s-a salvat", 60, &|| fs::read_all(saved).is_ok_and(|t| t.ends_with(b"\n") && t.windows(14).any(|w| w == b"In concluzie, ")));
+    let text = alloc::string::String::from_utf8_lossy(&fs::read_all(saved).unwrap_or_default()).into_owned();
+    assert!(text.contains("Frazele cheie") && text.contains("- In concluzie, gradina comunitatii merge bine"), "test rezumat: fisierul {:?}", text);
+    sched::sleep_ms(300);
+    serial_println!("KRONOS-REZUMAT: captura");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test rezumat: fereastra nu s-a inchis cu 0");
+
+    // The editor: Ctrl+R on the saved file opens Kronos' window (the default model place; Esc closes it either way).
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/rezumat/gradina.txt"]).expect("test: /bin/editor");
+    wait_for("editorul nu se deschide", 20, &|| ui::top_window().is_some_and(|(o, _)| o == ed));
+    sched::sleep_ms(300);
+    push_key(Key::Ctrl('r'));
+    wait_for("Ctrl+R nu deschide fereastra lui Kronos", 30, &|| ui::top_window().is_some_and(|(o, _)| o != ed));
+    sched::sleep_ms(2000);
+    push_key(Key::Escape);
+    wait_for("fereastra lui Kronos nu se inchide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == ed));
+    push_key(Key::Ctrl('q'));
+    assert!(proc::wait(ed) == 0, "test rezumat: editorul nu s-a inchis");
+    serial_println!("test: kronos rezumat OK");
+}
+
 #[cfg(feature = "test-diferente")]
 fn test_compare() {
     use drivers::keyboard::{Key, push_key};
@@ -4613,6 +4676,42 @@ fn test_compare() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test diferente: fereastra nu s-a inchis");
     serial_println!("test: diferente OK");
+}
+
+/// P6-TUF-62 (coada #60) steps 1–3, scenario `git`: the local Git client on a repository made by the real `git` on
+/// TUF (`tools/fa-git-proba.sh`: packed with deltas, one loose commit, a changed work tree). log / ramuri / show /
+/// status / diff give what `git` gives; `adauga .` + `commit` write objects, index and branch that `git fsck` and
+/// `git status` on TUF accept (`tools/after-git.sh`); a new repository from `init` too.
+#[cfg(feature = "test-git")]
+fn test_git() {
+    const D: &str = "/disk/git/depozit";
+    // The fixture keeps `.git` as `dotgit` (a .git folder cannot live inside our own repository).
+    fs::rename("/disk/git/depozit/dotgit", "/disk/git/depozit/.git").expect("test git: dotgit -> .git");
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/git", args).expect("test: /bin/git");
+        proc::wait(pid)
+    };
+    assert!(run(&["git", "-C", D, "log", "--scurt"]) == 0, "test git: log");
+    assert!(run(&["git", "-C", D, "log", "--scurt", "os/proba"]) == 0, "test git: log os/proba");
+    assert!(run(&["git", "-C", D, "ramuri"]) == 0, "test git: ramuri");
+    assert!(run(&["git", "-C", D, "show", "2528407"]) == 0, "test git: show");
+    assert!(run(&["git", "-C", D, "status", "--scurt"]) == 0, "test git: status");
+    assert!(run(&["git", "-C", D, "diff"]) == 0, "test git: diff");
+    serial_println!("test: git: citire OK");
+    assert!(run(&["git", "-C", D, "adauga", "jurnal.log"]) == 2, "test git: a pus un fisier ignorat");
+    assert!(run(&["git", "-C", D, "adauga", "."]) == 0, "test git: adauga");
+    assert!(run(&["git", "-C", D, "commit", "-m", "Facut in OS"]) == 0, "test git: commit");
+    assert!(run(&["git", "-C", D, "commit", "-m", "Iar"]) == 1, "test git: commit fara nimic nou");
+    assert!(run(&["git", "-C", D, "status"]) == 0, "test git: status dupa commit");
+    assert!(run(&["git", "-C", D, "log", "-n", "2"]) == 0, "test git: log dupa commit");
+    assert!(run(&["git", "-C", "/disk/git/nimic", "status"]) == 2, "test git: dosar fara depozit");
+    assert!(run(&["git", "init", "/disk/git/nou"]) == 0, "test git: init");
+    fs::create("/disk/git/nou/salut.txt", fs::Kind::File).expect("test git: salut.txt");
+    fs::write("/disk/git/nou/salut.txt", 0, b"salut din OS\n").expect("test git: salut.txt");
+    assert!(run(&["git", "-C", "/disk/git/nou", "adauga", "salut.txt"]) == 0, "test git: adauga in depozitul nou");
+    assert!(run(&["git", "-C", "/disk/git/nou", "commit", "-m", "Primul din OS"]) == 0, "test git: primul commit");
+    assert!(run(&["git", "-C", "/disk/git/nou", "status", "--scurt"]) == 0, "test git: status depozit nou");
+    serial_println!("test: git OK");
 }
 
 /// P6-TUF-61 (coada #59), scenario `inregistrare` (QEMU `hda-micro` with the `none` audio backend: the microphone gives

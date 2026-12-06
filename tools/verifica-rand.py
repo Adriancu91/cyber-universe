@@ -11,6 +11,7 @@ shape so that the copy fails, the tool stops with an error (CI shows it) instead
 
 Use:
   tools/verifica-rand.py "test-placa --tablou-viteza --mm-tc ..."   one or more rows
+  tools/verifica-rand.py "test-unelte"                              P6-TUF-69: also checked (the automatic list's allow-list)
   tools/verifica-rand.py --din docs/STATE.md                        every `test-placa ...` row between backticks
   tools/verifica-rand.py --din docs/STATE.md --ultima-sesiune        only the newest session entry of STATE.md
 Exit code: 0 = every row accepted, 1 = at least one row refused, 2 = the tool itself could not run.
@@ -24,6 +25,11 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CICLU = os.path.join(ROOT, "kernel/src/shell/ciclu.rs")
 GOLDEN = os.path.join(ROOT, "kernel/src/drivers/gpu_golden.rs")
+AUTO = os.path.join(ROOT, "kernel/src/shell/auto.rs")
+ARATA = os.path.join(ROOT, "kernel/src/shell/arata.rs")
+# P6-TUF-69 (centre, 5 Dec 19:52): rows other than `test-placa` that the tool checks too, with the allow-list of the
+# automatic mode (`auto.rs::allowed`, copied the same way).
+OTHER_ROWS = ("test-unelte",)
 
 
 def die(msg):
@@ -48,6 +54,14 @@ def build_source():
         lines = f.read().split("\n")
     with open(GOLDEN, encoding="utf-8") as f:
         golden = f.read()
+    with open(AUTO, encoding="utf-8") as f:
+        auto_lines = f.read().split("\n")
+    # P6-372: `allowed` uses `super::arata::APPS` (P6-TUF-43); the list is copied the same way, into `mod arata`.
+    with open(ARATA, encoding="utf-8") as f:
+        a = re.search(r"^pub const APPS: &\[&str\] = &\[.*?\];$", f.read(), re.M | re.S)
+    if not a:
+        die("lista APPS nu se gaseste in arata.rs")
+    arata = "mod arata {\n%s\n}" % a.group(0)
     consts = [l for l in lines if re.match(r'^pub const [A-Z0-9_]+: &str = ".*";$', l)]
     consts += [l for l in lines if re.match(r"^pub const TRAIN_513_BATCH_MAX: usize = \d+;$", l)]
     options = [l for l in lines if l.startswith("const BOARD_OPTIONS: &[&str] = &[")]
@@ -68,6 +82,8 @@ def build_source():
         top_fn(lines, "board_command_form"),
         top_fn(lines, "expand_defaults"),
         top_fn(lines, "board_refusal_hint"),
+        arata,
+        top_fn(auto_lines, "allowed").replace("super::arata::", "arata::"),
         MAIN,
     ]
     return "\n\n".join(parts)
@@ -79,6 +95,16 @@ fn main() {
     let mut refused = 0;
     for row in std::io::stdin().lock().lines() {
         let row = row.unwrap();
+        if !row.starts_with("test-placa") {
+            match allowed(&row) {
+                Ok(()) => println!("PRIMIT\t{}\tlista alba a modului automat", row),
+                Err(why) => {
+                    refused += 1;
+                    println!("REFUZAT\t{}\t{}", row, why);
+                }
+            }
+            continue;
+        }
         match board_command(&row) {
             Some(Ok(i9)) => println!("PRIMIT\t{}\t{}", row, i9),
             Some(Err(_)) => {
@@ -109,7 +135,7 @@ def rows_from(path, newest_only):
         nxt = re.search(r"^(- |## )", text[start + 3 :], re.M)
         text = text[start : start + 3 + nxt.start()] if nxt else text[start:]
     rows = []
-    for r in re.findall(r"`(test-placa[^`]*)`", text):
+    for r in re.findall(r"`((?:test-placa|%s)[^`]*)`" % "|".join(OTHER_ROWS), text):
         # Abbreviated rows (`test-placa … --x`) are notes for people, not rows for the stick.
         if any(c in r for c in ("…", "...", "<", "[", "*")):
             continue
@@ -137,7 +163,7 @@ def main(argv):
             rows.append(" ".join(a.split()))
             i += 1
     if not rows:
-        print("verifica-rand: niciun rand `test-placa` de verificat")
+        print("verifica-rand: niciun rand `test-placa` / `test-unelte` de verificat")
         return 0
     rustc = os.environ.get("RUSTC", "rustc")
     with tempfile.TemporaryDirectory(prefix="verifica-rand-") as d:

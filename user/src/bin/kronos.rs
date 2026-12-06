@@ -29,6 +29,7 @@
 //! The tokenizer is the one inside the model file (`tokenizer.bpe`, `src/bpe.rs`, P6-27b). Generation stops at a
 //! special token (`<|endoftext|>`), at `--n` tokens or at the end of the context.
 //!
+//! `kronos intreaba "<intrebare>"` (P6-TUF-72, coada #71 of the TUF lab) is the same as `--intreaba`, for the terminal.
 //! `--intreaba <intrebare>` (P6-61, C-84 item 3): Kronos as an assistant. The prompt is the last exchanges of the history
 //! (`--istoric <cale>`, default `<dosar>/conversatie.txt` on the stick) plus `Intrebare: <q>\nRaspuns:`; generation stops
 //! at the end of the answer's first line; the exchange is appended to the history. The model only continues text (it
@@ -45,6 +46,12 @@
 //! P6-66 (C-87 item 1): after the board, the same text runs on the processor and one line compares the speeds (board
 //! clock vs processor) and says whether the tokens are identical (exit 1 if not).
 //!
+//! `--rezuma <cale>` (P6-TUF-65, coada #63): the summary of a document (a PDF's pages or a text file), on the processor:
+//! Kronos continues `Textul: <the start that fits> Rezumatul textului de mai sus, pe scurt:` up to an empty line (64
+//! tokens unless `--n`), and the key sentences of the whole text are picked without the model (`src/rezumat.rs`).
+//! `--rezuma=<cale>` (one argument, as the editor's Ctrl+R and the PDF reader's `k` start it) shows it in a window;
+//! `s` there saves `<nume>-rezumat.txt` next to the document.
+//!
 //! Exit codes: 0 ok, 1 reference mismatch, 2 bad arguments, 3 wrong SHA-256, 4 cannot read or parse the model.
 #![no_std]
 #![no_main]
@@ -59,6 +66,14 @@ mod unicode;
 mod jscan;
 #[path = "../bpe.rs"]
 mod bpe;
+#[path = "../rezumat.rs"]
+mod rezumat;
+#[path = "../png.rs"]
+#[allow(dead_code)] // only inflate is used, by the PDF reader
+mod png;
+#[path = "../pdf.rs"]
+#[allow(dead_code)] // only the text of the pages is used here
+mod pdf;
 #[path = "../kgr.rs"]
 #[allow(dead_code)] // the search part (Tuning::to_text, Mat::from_q8) is used by kronos-calcul
 mod kgr;
@@ -347,6 +362,9 @@ struct Opts {
     exam_chars: usize,
     /// `--examen-verifica`: the first window also with the cache, one position at a time (the same bits expected).
     exam_check: bool,
+    /// P6-TUF-65: `--rezuma <cale>` (in the terminal) or `--rezuma=<cale>` (one argument: the window, as the editor and
+    /// the PDF reader start it): the summary of a document.
+    summarize: Option<String>,
 }
 
 fn parse_args() -> Result<Opts, String> {
@@ -383,6 +401,7 @@ fn parse_args() -> Result<Opts, String> {
         exam: None,
         exam_chars: 100_000,
         exam_check: false,
+        summarize: None,
     };
     let mut args = cyber_user::args().skip(1);
     while let Some(a) = args.next() {
@@ -430,6 +449,11 @@ fn parse_args() -> Result<Opts, String> {
                 }
             }
             "--examen-verifica" => o.exam_check = true,
+            "--rezuma" => o.summarize = Some(val()?.into()),
+            _ if a.starts_with("--rezuma=") => {
+                o.summarize = Some(a["--rezuma=".len()..].into());
+                o.window = true;
+            }
             "--repetitie" => {
                 let p: f32 = val()?.parse().map_err(|_| String::from("--repetitie cere un numar (de ex. 1.3)"))?;
                 if !(p >= 1.0 && p <= 10.0) {
@@ -441,12 +465,17 @@ fn parse_args() -> Result<Opts, String> {
                 let j = val()?;
                 o.vectors = Some((j.into(), val()?.into()));
             }
+            // P6-TUF-72 (coada #71): `kronos intreaba "<intrebare>"`, the assistant in the terminal (= `--intreaba`).
+            "intreaba" if o.words.is_empty() && !o.ask => o.ask = true,
             _ if a.starts_with("--") => return Err(alloc::format!("argument necunoscut `{}`", a)),
             _ => o.words.push(a.into()),
         }
     }
     if o.spoil.is_some() && (o.gpu != Some(true) || o.kernel_check) {
         return Err("--strica-verificarea merge doar cu --gpu-sim (verificarea dupa placa, fara --verificare-nucleu)".into());
+    }
+    if o.summarize.is_some() && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty() || o.exam.is_some()) {
+        return Err("--rezuma merge singura: fara --conversatie, --gpu, --intreaba, --examen sau text".into());
     }
     if o.window && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty()) {
         return Err("--fereastra merge singura: fara --conversatie, --gpu, --intreaba sau text".into());
@@ -1633,7 +1662,324 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
     0
 }
 
+// ---- P6-TUF-65 (coada #63): "rezuma documentul" ----
+
+/// Tokens Kronos may write for a summary (unless `--n` says otherwise).
+const SUMMARY_TOKENS: usize = 64;
+/// The most bytes of a document read for the summary.
+const SUMMARY_MAX_FILE: usize = 16 << 20;
+
+/// The text of a document: the pages of a PDF, any other file as text.
+fn doc_text(path: &str) -> Result<String, String> {
+    let size = cyber_user::stat(path);
+    if size < 0 {
+        return Err(alloc::format!("{}: {}", path, cyber_user::error_text(size)));
+    }
+    if size as usize > SUMMARY_MAX_FILE {
+        return Err(alloc::format!("{}: prea mare pentru rezumat ({} MiB; cel mult 16)", path, size >> 20));
+    }
+    let bytes = read_all(path)?;
+    if path.to_ascii_lowercase().ends_with(".pdf") {
+        let doc = pdf::Doc::open(bytes.to_vec()).map_err(|e| alloc::format!("{}: {}", path, e))?;
+        let mut out = String::new();
+        for i in 0..doc.pages.len() {
+            for line in pdf::page_lines(&pdf::page_glyphs(&doc, i)) {
+                out.push_str(&line);
+                out.push('\n');
+            }
+            out.push('\n');
+        }
+        return Ok(out);
+    }
+    if bytes.iter().take(8192).any(|&b| b == 0) {
+        return Err(alloc::format!("{}: nu e un text (un fisier binar)", path));
+    }
+    Ok(String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// A summary: Kronos' lines and the key sentences of the text.
+struct Summary {
+    kronos: String,
+    keys: Vec<String>,
+    /// Words the model read, of all the words.
+    read_words: usize,
+    words: usize,
+    tokens: usize,
+    ms: u64,
+}
+
+/// The start of the text that fits in the context with room for `n` tokens; then greedy until an empty line.
+fn summarize(m: &mut Model, tok: &Tokenizer, text: &str, n: usize, context: usize) -> Result<Summary, String> {
+    let clean = rezumat::clean(text);
+    if rezumat::word_count(&clean) == 0 {
+        return Err(String::from("documentul nu are text (o poza scanata sau un PDF fara litere?)"));
+    }
+    // The key sentences from the text as it is: its line ends tell the titles apart (`clean` joins them).
+    let keys = rezumat::key_sentences(text, rezumat::how_many(rezumat::sentences(text).len()));
+    let frame = tok.encode(&alloc::format!("{}{}", rezumat::PROMPT_HEAD, rezumat::PROMPT_TAIL)).len();
+    let room = context.saturating_sub(n.min(context / 4) + frame + 2);
+    if room < 16 {
+        return Err(alloc::format!("contextul modelului ({} simboluri) e prea mic pentru un rezumat", context));
+    }
+    // Only the start of a long text fits: cut at a word on the tokens, then decode back.
+    let ids = tok.encode(&clean);
+    let part = if ids.len() <= room {
+        clean.clone()
+    } else {
+        let cut = tok.decode(&ids[..room]);
+        String::from(cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a))
+    };
+    let prompt = alloc::format!("{}{}{}", rezumat::PROMPT_HEAD, part, rezumat::PROMPT_TAIL);
+    let ids = tok.encode(&prompt);
+    let budget = n.min(context.saturating_sub(ids.len()));
+    m.reset();
+    let t0 = now_ms();
+    let mut logits = m.forward(&ids, false).map_err(|e| alloc::format!("{}", e))?;
+    let mut out: Vec<u32> = Vec::new();
+    while out.len() < budget {
+        let next = kgr::argmax(&logits);
+        if tok.is_special(next) {
+            break;
+        }
+        out.push(next);
+        if out.len() == budget || tok.decode(&out).trim_start().contains("\n\n") {
+            break;
+        }
+        logits = m.forward(&[next], false).map_err(|e| alloc::format!("{}", e))?;
+    }
+    Ok(Summary {
+        kronos: rezumat::trim_answer(&tok.decode(&out)),
+        keys,
+        read_words: rezumat::word_count(&part),
+        words: rezumat::word_count(&clean),
+        tokens: out.len(),
+        ms: now_ms() - t0,
+    })
+}
+
+/// The summary as text (shown in the terminal, saved from the window).
+fn summary_text(doc: &str, s: &Summary, model: &str) -> String {
+    let mut t = alloc::format!("Rezumat: {}\n\nPe scurt (Kronos, {}; modelul continua textul si poate gresi):\n", doc, model);
+    t += if s.kronos.is_empty() { "(Kronos nu a scris nimic)" } else { &s.kronos };
+    t += "\n\nFrazele cheie (luate din text, nu scrise de Kronos):\n";
+    for k in &s.keys {
+        t += &alloc::format!("- {}\n", k);
+    }
+    t += &alloc::format!(
+        "\nKronos a citit {} din {} cuvinte{}; {} simboluri in {} ms, pe procesor.\n",
+        s.read_words,
+        s.words,
+        if s.read_words < s.words { " (inceputul documentului)" } else { "" },
+        s.tokens,
+        s.ms
+    );
+    t
+}
+
+/// Where a summary is saved: next to the document, `<nume>-rezumat.txt`.
+fn summary_path(doc: &str) -> String {
+    let base = doc.rsplit_once('.').filter(|(a, b)| !b.contains('/') && !a.is_empty()).map_or(doc, |(a, _)| a);
+    alloc::format!("{}-rezumat.txt", base)
+}
+
+/// `kronos --rezuma <cale>`: the summary written in the terminal.
+fn summarize_terminal(m: &mut Model, tok: &Tokenizer, doc: &str, n: usize, context: usize, model: &str) -> i64 {
+    let text = match doc_text(doc) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("kronos: rezumat: {}", e);
+            return 2;
+        }
+    };
+    match summarize(m, tok, &text, n, context) {
+        Ok(s) => {
+            cyber_user::print!("{}", summary_text(doc, &s, model));
+            0
+        }
+        Err(e) => {
+            println!("kronos: rezumat: {}", e);
+            1
+        }
+    }
+}
+
+mod summary_win {
+    use super::*;
+    use cyber_user::gfx::{Canvas, Event, KEY_DOWN, KEY_UP, Window};
+
+    const W: usize = 760;
+    const H: usize = 520;
+    const TOP: usize = 56;
+    const LINE: usize = 16;
+    const CHARS: usize = 118; // characters per line at scale 1 (6 px each)
+    const BAR_Y: usize = H - 40;
+
+    const BG: u32 = 0x00_EE_F1_F5;
+    const TEXT: u32 = 0x00_10_18_20;
+    const DIM: u32 = 0x00_60_70_80;
+    const HEAD: u32 = 0x00_20_70_C0;
+    const KRONOS: u32 = 0x00_FF_FF_FF;
+    const ERR: u32 = 0x00_B0_20_20;
+
+    static mut PIXELS: [u32; W * H] = [0; W * H];
+
+    pub fn open() -> Result<(Window, Canvas<'static>), i64> {
+        let win = Window::open("Kronos - rezumat", W, H)?;
+        // SAFETY: one window per program; the only reference to PIXELS.
+        let c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+        Ok((win, c))
+    }
+
+    fn file_name(doc: &str) -> &str {
+        doc.rsplit('/').next().unwrap_or(doc)
+    }
+
+    pub fn loading(win: &Window, c: &mut Canvas, doc: &str) {
+        c.fill(0, 0, W, H, BG);
+        c.text(16, 12, &alloc::format!("Rezumat: {}", file_name(doc)), TEXT, 2);
+        c.text(16, 70, "Kronos citeste documentul (pe procesor)...", DIM, 2);
+        c.text(16, 100, "Un model mare poate avea nevoie de un minut.", DIM, 1);
+        win.present_all(c);
+    }
+
+    /// The rows shown: (colour, text); an empty text = a gap.
+    fn rows(doc: &str, r: &Result<Summary, String>, model: &str) -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        match r {
+            Err(e) => {
+                out.push((ERR, alloc::format!("Nu pot face rezumatul lui {}:", file_name(doc))));
+                for l in chat_win::wrap(e, CHARS) {
+                    out.push((ERR, l));
+                }
+            }
+            Ok(s) => {
+                out.push((HEAD, alloc::format!("Pe scurt - Kronos ({}); modelul continua textul si poate gresi:", model)));
+                let k = if s.kronos.is_empty() { String::from("(Kronos nu a scris nimic)") } else { s.kronos.clone() };
+                for l in chat_win::wrap(&k, CHARS - 2) {
+                    out.push((KRONOS, l));
+                }
+                out.push((TEXT, String::new()));
+                out.push((HEAD, String::from("Frazele cheie, luate din text (nu scrise de Kronos):")));
+                for key in &s.keys {
+                    for (i, l) in chat_win::wrap(key, CHARS - 4).into_iter().enumerate() {
+                        out.push((TEXT, alloc::format!("{} {}", if i == 0 { "-" } else { " " }, l)));
+                    }
+                }
+                out.push((TEXT, String::new()));
+                out.push((
+                    DIM,
+                    alloc::format!(
+                        "Kronos a citit {} din {} cuvinte{}; {} simboluri in {} ms.",
+                        s.read_words,
+                        s.words,
+                        if s.read_words < s.words { " (inceputul documentului)" } else { "" },
+                        s.tokens,
+                        s.ms
+                    ),
+                ));
+            }
+        }
+        out
+    }
+
+    fn draw(c: &mut Canvas, win: &Window, doc: &str, rows: &[(u32, String)], top: usize, status: &str) {
+        c.fill(0, 0, W, H, BG);
+        c.text(16, 12, &alloc::format!("Rezumat: {}", file_name(doc)), TEXT, 2);
+        let fit = (BAR_Y - TOP - 8) / LINE;
+        for (i, (colour, line)) in rows.iter().skip(top).take(fit).enumerate() {
+            let y = TOP + i * LINE;
+            if *colour == KRONOS && !line.is_empty() {
+                c.fill(12, y - 3, W - 24, LINE, KRONOS);
+                c.text(18, y, line, TEXT, 1);
+            } else {
+                c.text(16, y, line, *colour, 1);
+            }
+        }
+        c.fill(0, BAR_Y - 6, W, 1, DIM);
+        c.text(16, BAR_Y + 4, "s = salveaza langa document   Sus / Jos = derulare   Esc = inchide", DIM, 1);
+        c.text(16, BAR_Y + 20, status, TEXT, 1);
+        win.present_all(c);
+    }
+
+    /// Kronos stopped before the summary: the reason is in the log; the window says where to look and waits for Esc.
+    pub fn failed(win: Window, mut c: Canvas, code: i64) {
+        c.fill(0, 0, W, H, BG);
+        c.text(16, 12, "Rezumat: Kronos nu a pornit", ERR, 2);
+        let why = match code {
+            3 => "Modelul de pe stick nu are suma SHA-256 asteptata (fisier stricat sau alt model).",
+            4 => "Modelul Kronos nu se poate citi.",
+            _ => "Nu gasesc modelul Kronos (un fisier .kgr in kronos/ pe stick) sau nu se poate porni.",
+        };
+        c.text(16, 70, why, TEXT, 1);
+        c.text(16, 92, "Motorul spune exact ce lipseste in Jurnale (randurile kronos: ...). Modelul sta pe stick, in kronos/.", DIM, 1);
+        c.text(16, BAR_Y + 4, "Esc = inchide", DIM, 1);
+        win.present_all(&mut c);
+        println!("kronos: rezumat: Kronos nu a pornit (cod {})", code);
+        while let Some(e) = win.wait_event() {
+            if matches!(e, Event::Key('\u{1b}') | Event::Key('q')) {
+                break;
+            }
+        }
+    }
+
+    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, doc: &str, n: usize, context: usize, model: &str) -> i64 {
+        let r = doc_text(doc).and_then(|t| summarize(m, tok, &t, n, context));
+        match &r {
+            Ok(s) => println!(
+                "kronos: rezumat: {}: {} fraze cheie, Kronos a citit {} din {} cuvinte, {} simboluri in {} ms",
+                doc,
+                s.keys.len(),
+                s.read_words,
+                s.words,
+                s.tokens,
+                s.ms
+            ),
+            Err(e) => println!("kronos: rezumat: {}", e),
+        }
+        let rows = rows(doc, &r, model);
+        let mut top = 0;
+        let mut status = String::new();
+        draw(&mut c, &win, doc, &rows, top, &status);
+        while let Some(e) = win.wait_event() {
+            match e {
+                Event::Key('\u{1b}') | Event::Key('q') => break,
+                Event::Key('s') => {
+                    status = match &r {
+                        Ok(s) => {
+                            let to = summary_path(doc);
+                            match save(&to, summary_text(doc, s, model).as_bytes()) {
+                                Ok(()) => alloc::format!("salvat in {}", to),
+                                Err(e) => alloc::format!("nu s-a salvat: {}", e),
+                            }
+                        }
+                        Err(_) => String::from("nu e niciun rezumat de salvat"),
+                    };
+                    println!("kronos: rezumat: {}", status);
+                }
+                Event::Key(KEY_DOWN) if top + 1 < rows.len() => top += 1,
+                Event::Key(KEY_UP) => top = top.saturating_sub(1),
+                _ => {}
+            }
+            draw(&mut c, &win, doc, &rows, top, &status);
+        }
+        println!("kronos: rezumat: fereastra inchisa");
+        if r.is_ok() { 0 } else { 1 }
+    }
+}
+
+
 fn main() -> i64 {
+    // P6-TUF-65: a summary window still open here means Kronos stopped before the summary (no model, a bad file): the
+    // window says so and waits for Esc instead of vanishing.
+    let mut sum_window = None;
+    let code = run(&mut sum_window);
+    if let Some((win, canvas)) = sum_window.take() {
+        summary_win::failed(win, canvas, code);
+    }
+    code
+}
+
+fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas<'static>)>) -> i64 {
     let mut o = match parse_args() {
         Ok(o) => o,
         Err(e) => {
@@ -1643,7 +1989,18 @@ fn main() -> i64 {
     };
     // coada #42: the window opens before the model is read (a real model takes seconds), with a line saying so.
     let mut window = None;
-    if o.window {
+    if let (true, Some(doc)) = (o.window, &o.summarize) {
+        match summary_win::open() {
+            Ok((win, mut canvas)) => {
+                summary_win::loading(&win, &mut canvas, doc);
+                *sum_window = Some((win, canvas));
+            }
+            Err(e) => {
+                println!("kronos: nu pot deschide fereastra ({})", cyber_user::error_text(e));
+                return 2;
+            }
+        }
+    } else if o.window {
         match chat_win::open() {
             Ok((win, mut canvas)) => {
                 chat_win::loading(&win, &mut canvas, "Se incarca modelul...");
@@ -1805,7 +2162,7 @@ fn main() -> i64 {
         },
         if m.tune.proj_threads > 0 { "din reglaj sau --fire-proiectie" } else { "cate capete are modelul" }
     );
-    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || o.exam.is_some() {
+    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || o.exam.is_some() || o.summarize.is_some() {
         match Tokenizer::from_json(m.tokenizer, c.vocab) {
             Ok(t) => {
                 println!(
@@ -1864,6 +2221,16 @@ fn main() -> i64 {
     }
     if let (Some(path), Some(tok)) = (&o.exam, &tok) {
         let code = run_exam(&mut m, tok, path, o.exam_chars, o.exam_check);
+        kgr::stop_pool();
+        return code;
+    }
+    if let (Some(doc), Some(tok)) = (&o.summarize, &tok) {
+        let name = known.map(|k| k.name).unwrap_or("model necunoscut");
+        let n = if o.n != 32 { o.n } else { SUMMARY_TOKENS }; // 32 = the default of --n: a summary gets more
+        let code = match sum_window.take() {
+            Some((win, canvas)) => summary_win::run(win, canvas, &mut m, tok, doc, n, c.context, name),
+            None => summarize_terminal(&mut m, tok, doc, n, c.context, name),
+        };
         kgr::stop_pool();
         return code;
     }

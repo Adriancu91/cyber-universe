@@ -1,0 +1,16 @@
+# Git: depozitele de cod, fara Windows
+cuvinte: git depozit commit status diff istorie ramuri versiuni cod proiecte
+program: git
+
+Lucrezi cu un depozit Git obisnuit (dosarul .git), acelasi pe stick, pe TUF si pe Windows.
+Depozitele stau in /usb/proiecte/<nume>/; cu unul singur acolo, git il gaseste singur,
+altfel spui dosarul: git -C /usb/proiecte/<nume> <comanda>.
+  git status          ce s-a schimbat: pregatit pentru commit, schimbat, sters, neurmarit
+  git diff [fisier]   diferentele fata de index (ca git diff)
+  git adauga <fisier|dosar|.>   pune schimbarile in index (fisierele din .gitignore raman afara)
+  git commit -m "mesaj"         salveaza indexul ca un commit pe ramura curenta
+  git log [-n N] [--scurt]      istoria, cele mai noi sus; git show <commit>; git ramuri
+  git init <dosar>              un depozit nou, ramura main
+Autorul commit-urilor vine din setari: git_autor = "Nume <email>" (il scrie Adrian).
+Inca fara retea: clone / pull / push vin mai tarziu (push doar pe ramurile permise, niciodata main).
+Fara unire, rebase sau stash: le faci pe TUF / Windows.

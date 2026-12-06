@@ -1,0 +1,2 @@
+Fisiere mici de proba pentru `test-unelte` (P6-TUF-69): uneltele care cer un fisier il primesc pe acesta
+(pdf, player, video, arhive, tabele). Facute de testele noastre; doar citite.

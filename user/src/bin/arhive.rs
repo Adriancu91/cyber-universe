@@ -73,7 +73,7 @@ fn write_new(path: &str, data: &[u8]) -> Result<(), String> {
     }
     let mut at = 0;
     while at < data.len() {
-        let n = write(fd as u64, &data[at..(at + 1024 * 1024).min(data.len())]);
+        let n = write(fd as u64, &data[at..(at + 64 * 1024).min(data.len())]);
         if n <= 0 {
             close(fd);
             return Err(format!("{}: scrierea s-a oprit la {} octeti ({})", path, at, error_text(n)));

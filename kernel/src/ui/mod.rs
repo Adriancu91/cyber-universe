@@ -183,6 +183,14 @@ pub fn has_window(owner: u64) -> bool {
     SERVER.lock().as_ref().is_some_and(|s| s.windows().any(|w| w.owner == owner))
 }
 
+/// The owner of the topmost window (P6-TUF-69: `test-unelte` waits for a tool's window); None without windows.
+pub fn top_owner() -> Option<u64> {
+    if !RUNNING.load(Ordering::Acquire) {
+        return None;
+    }
+    SERVER.lock().as_ref().and_then(|s| s.windows().filter(|w| !w.background).last().map(|w| w.owner))
+}
+
 /// Where the mouse cursor is (the self-tests, and `muta` / `clic` of the live channel, P6-127).
 pub fn cursor() -> Option<(usize, usize)> {
     SERVER.lock().as_ref().map(|s| s.cursor())

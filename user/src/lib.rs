@@ -460,9 +460,27 @@ pub fn exit(code: i64) -> ! {
     unreachable!()
 }
 
+/// The most bytes one `write` system call takes (the kernel refuses more).
+pub const WRITE_MAX: usize = 64 * 1024;
+
 /// Writes `bytes` to the file descriptor `fd` (1 = console; an open file: at its position). Returns bytes written or a negative error.
+/// P6-TUF-69 (found by `test-unelte`): longer data goes in pieces of `WRITE_MAX` (the kernel refuses a larger call, so a
+/// 100 KiB screenshot, document or archive used to fail with "argument invalid"); an error after some pieces returns
+/// what was written.
 pub fn write(fd: u64, bytes: &[u8]) -> i64 {
-    syscall3(SYS_WRITE, fd, bytes.as_ptr() as u64, bytes.len() as u64)
+    let mut done = 0usize;
+    while done < bytes.len() || bytes.is_empty() {
+        let part = &bytes[done..(done + WRITE_MAX).min(bytes.len())];
+        let n = syscall3(SYS_WRITE, fd, part.as_ptr() as u64, part.len() as u64);
+        if n < 0 {
+            return if done == 0 { n } else { done as i64 };
+        }
+        done += n as usize;
+        if bytes.is_empty() || (n as usize) < part.len() {
+            break;
+        }
+    }
+    done as i64
 }
 
 /// Opens the file at `path` for reading. Returns a descriptor (>= 3) or a negative error.

@@ -108,7 +108,8 @@ pub fn run() {
     let _ = crate::fs::remove("/etc/conversatie.txt");
     let ask = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", "/etc/conversatie.txt", "--intreaba", "Ce", "faci?"];
     assert!(run_one(&ask) == 0, "kronos: --intreaba a esuat");
-    let ask2 = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", "/etc/conversatie.txt", "--intreaba", "Si", "acum?"];
+    // P6-TUF-72: the terminal form, `kronos intreaba "<intrebare>"` (the quotes are the shell's, kept in one word here).
+    let ask2 = ["kronos", "intreaba", "\"Si", "acum?\"", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", "/etc/conversatie.txt"];
     assert!(run_one(&ask2) == 0, "kronos: --intreaba (a doua) a esuat");
     let h = crate::fs::read_all("/etc/conversatie.txt").unwrap_or_default();
     let h = core::str::from_utf8(&h).unwrap_or("");
