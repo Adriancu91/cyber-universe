@@ -17,6 +17,7 @@
   {"cmd": "sanatate", "categorie": "Sistem", "nivel": "verde", "ce": "Raportul de sănătate: disc, stick, memorie, rețea, ceas, căderi, erori din jurnal."},
   {"cmd": "copii", "categorie": "Fișiere și stick", "nivel": "galben", "ce": "Copiile de rezervă criptate: listă, copie acum, verificare, punere la loc (coș)."},
   {"cmd": "servicii", "categorie": "Sistem", "nivel": "galben", "ce": "Ce pornește cu OS-ul (desktop, actualizări, consolă, hub, seif); oprire / pornire."},
+  {"cmd": "planificate", "categorie": "Sistem", "nivel": "galben", "ce": "Sarcinile planificate (copie, amintire, pornirea unui program al OS-ului la oră fixă): listă; schimbările cer „Sigur?” (P6-TUF-64)."},
   {"cmd": "log", "categorie": "Sistem", "nivel": "verde", "ce": "Ultimele rânduri din jurnal, avertismentele, sumarul pe module."},
   {"cmd": "timp", "categorie": "Sistem", "nivel": "verde", "ce": "Cât a durat o comandă și cum s-a schimbat memoria."},
   {"cmd": "compara", "categorie": "Sistem", "nivel": "verde", "ce": "Rândurile care diferă între două rapoarte sau jurnale."},
