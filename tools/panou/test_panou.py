@@ -165,6 +165,24 @@ class PanelState(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_agent_from_os_live_first(self):
+        # P6-389: the agent writes every tour on os/live; main only every ~30 min. The os/live page wins; without it, main.
+        tmp = tempfile.mkdtemp()
+        try:
+            shutil.copytree(DATA, tmp, dirs_exist_ok=True)
+            main = open(os.path.join(tmp, "main/live/os-agent.md"), encoding="utf-8").read()
+            os.makedirs(os.path.join(tmp, "os-live/live"), exist_ok=True)
+            with open(os.path.join(tmp, "os-live/live/os-agent.md"), "w", encoding="utf-8") as f:
+                f.write(main.replace("tura ", "tura 9", 1))
+            p = self.panel(tmp)
+            self.assertNotEqual(p.src["agent"]["date"], panou.parse_agent(main))
+            self.assertEqual(p.src["agent"]["date"], panou.parse_agent(main.replace("tura ", "tura 9", 1)))
+            os.remove(os.path.join(tmp, "os-live/live/os-agent.md"))
+            p = self.panel(tmp)
+            self.assertEqual(p.src["agent"]["date"], panou.parse_agent(main))
+        finally:
+            shutil.rmtree(tmp)
+
 
 def signed(key, state):
     body = json.dumps(state).encode()

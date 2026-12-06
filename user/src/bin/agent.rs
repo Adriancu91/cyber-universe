@@ -508,6 +508,10 @@ const ALERTS: [&str; 6] = ["ERR", "WARN", "NETERMINAT", "NU A TERMINAT", "DIFERA
 const COMMAND_MINUTES: u64 = 2;
 /// Where the live state goes in the hub (C-166 step 3).
 const LIVE_PATH: &str = "live/os-agent.md";
+/// P6-389 (centre note 7 Dec 00:10): every tour goes to this hub branch; `main` gets the page (and the day's log) only
+/// on the first tour, on a new alert, or every `MAIN_MINUTES` — not a commit on `main` every ~2 minutes.
+const LIVE_BRANCH: &str = "os/live";
+const MAIN_MINUTES: u64 = 30;
 
 fn alert(line: &str) -> bool {
     ALERTS.iter().any(|w| line.contains(w))
@@ -561,6 +565,20 @@ fn veghe(s: &Settings, minutes: u64, tours: u64, analysis: u64) -> i64 {
     // P6-209: Claude's last summary (time, text) and the minutes since it.
     let mut last: Option<(String, String)> = None;
     let mut since = 0u64;
+    // P6-389: the branch for every tour (made from `main` the first time); without it, only the rare `main` writes.
+    let branch_ok = match &token {
+        Some(t) => match github::create_branch(&gh, "agent", t, &gh.hub, LIVE_BRANCH) {
+            Ok(()) => true,
+            Err(e) if e.contains("exista deja") => true,
+            Err(e) => {
+                println!("agent: veghe: ramura {} din hub: {} (scriu doar pe main, rar)", LIVE_BRANCH, e);
+                false
+            }
+        },
+        None => false,
+    };
+    let mut since_main = 0u64;
+    let mut day_dirty = false;
     loop {
         tour += 1;
         let mut note = String::new();
@@ -634,20 +652,42 @@ fn veghe(s: &Settings, minutes: u64, tours: u64, analysis: u64) -> i64 {
             }
         }
         let _ = cyber_user::sync(&dir);
+        if analyse {
+            day_dirty = true;
+        }
+        // P6-389: `main` only on the first tour, on an alert, or every MAIN_MINUTES (the day's log goes along then).
+        let to_main = tour == 1 || !alerts.is_empty() || since_main >= MAIN_MINUTES || !branch_ok;
         let pushed = match &token {
             Some(t) => {
                 let hub_day = format!("rezultate/os-automat/{}/agent-{}.txt", &stamp[..10], day);
                 let msg = format!("agent: starea live, tura {}{}", tour, if alerts.is_empty() { "" } else { " (abatere)" });
-                let a = github::put_contents(&gh, "agent", t, &gh.hub, LIVE_PATH, md.as_bytes(), &msg);
-                let b = if analyse { github::put_contents(&gh, "agent", t, &gh.hub, &hub_day, day_log.as_bytes(), &msg).map(Some) } else { Ok(None) };
-                match (a, b) {
-                    (Ok(x), Ok(Some(y))) => format!("in hub: {} {}, {} {}", LIVE_PATH, x, hub_day, y),
-                    (Ok(x), Ok(None)) => format!("in hub: {} {}", LIVE_PATH, x),
-                    (Err(e), _) | (_, Err(e)) => format!("NU in hub: {}", e),
+                let mut said = Vec::new();
+                if branch_ok {
+                    said.push(match github::put_contents_on(&gh, "agent", t, &gh.hub, LIVE_PATH, md.as_bytes(), &msg, Some(LIVE_BRANCH)) {
+                        Ok(x) => format!("{} {} ({})", LIVE_PATH, x, LIVE_BRANCH),
+                        Err(e) => format!("NU pe {}: {}", LIVE_BRANCH, e),
+                    });
                 }
+                if to_main {
+                    let a = github::put_contents(&gh, "agent", t, &gh.hub, LIVE_PATH, md.as_bytes(), &msg);
+                    let b = if day_dirty { github::put_contents(&gh, "agent", t, &gh.hub, &hub_day, day_log.as_bytes(), &msg).map(Some) } else { Ok(None) };
+                    said.push(match (a, b) {
+                        (Ok(x), Ok(Some(y))) => {
+                            day_dirty = false;
+                            format!("{} {}, {} {} (main)", LIVE_PATH, x, hub_day, y)
+                        }
+                        (Ok(x), Ok(None)) => format!("{} {} (main)", LIVE_PATH, x),
+                        (Err(e), _) | (_, Err(e)) => format!("NU pe main: {}", e),
+                    });
+                    since_main = 0;
+                } else {
+                    said.push(format!("main la abatere sau peste ~{} min", MAIN_MINUTES.saturating_sub(since_main)));
+                }
+                format!("in hub: {}", said.join("; "))
             }
             None => String::from("doar pe stick (fara token)"),
         };
+        since_main += minutes.max(1);
         since += minutes;
         println!("agent: veghe tura {}: {} abateri noi; {}; {}", tour, alerts.len(), if analyse { "cu rezumat" } else { "doar cifre" }, pushed);
         // P6-222 (C-166 step 6): the centre's command channel on every tour and every ~2 minutes of the wait.

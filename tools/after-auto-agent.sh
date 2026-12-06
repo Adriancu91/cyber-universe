@@ -18,5 +18,9 @@ rtext="$(m mtype -i "$IMG@@1M" "::${rep#::}" 2>/dev/null)"
 grep -qF "auto: agent veghe pornit in fundal" <<<"$rtext" || { echo "[after-auto-agent] EȘUAT: raportul nu spune ca agentul a pornit"; exit 1; }
 k=$(grep -c 'agent: veghe tura ' <<<"$rtext")
 (( k == 1 )) || { echo "[after-auto-agent] EȘUAT: in raport trebuia doar tura finala (1 rand), sunt $k"; echo "$rtext" | grep 'agent:'; exit 1; }
+# P6-389 (centre note 7 Dec 00:10): the live page says where the automatic list is.
+page="$(m mtype -i "$IMG@@1M" ::/agent/live/os-agent.md 2>/dev/null)"
+grep -qF '$ lista automata' <<<"$page" || { echo "[after-auto-agent] EȘUAT: pagina live nu arata lista automata"; echo "$page" | head -40; exit 1; }
+row="$(grep -A1 -F '$ lista automata' <<<"$page" | tail -1)"
 if grep -qE 'tok-gh|sk-test' <<<"$text$rtext"; then echo "[after-auto-agent] EȘUAT: un secret in jurnal/raport"; exit 1; fi
-echo "[after-auto-agent] ok: $n ture in jurnalul zilei, raportul doar cu tura finala"
+echo "[after-auto-agent] ok: $n ture in jurnalul zilei, raportul doar cu tura finala; lista automata: $row"

@@ -306,6 +306,62 @@ fn list(path: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&buf[..n as usize]).into_owned())
 }
 
+/// P6-389: the automatic list (`auto/teste.txt`, kernel shell/auto.rs) as one line: running (the marker
+/// `auto/in-lucru.txt` names its report; the report's last `== [i/n] <command> ==` line = the row started last),
+/// waiting on the stick, or None when there is no list.
+fn auto_list() -> Option<String> {
+    for dir in ["/usb/auto", "/disk/auto"] {
+        let marker = format!("{}/in-lucru.txt", dir);
+        let fd = cyber_user::open(&marker);
+        if fd >= 0 {
+            let mut buf = [0u8; 512];
+            let n = cyber_user::read(fd, &mut buf);
+            cyber_user::close(fd);
+            let report = String::from_utf8_lossy(&buf[..n.max(0) as usize]).trim().to_string();
+            let row = last_row(&report);
+            return Some(format!(
+                "in lucru ({}); ultimul rand pornit: {}",
+                report,
+                row.as_deref().unwrap_or("niciunul inca")
+            ));
+        }
+        let fd = cyber_user::open(&format!("{}/teste.txt", dir));
+        if fd >= 0 {
+            cyber_user::close(fd);
+            return Some(format!("{}/teste.txt e pe disc, dar nu ruleaza (se porneste la urmatoarea pornire)", dir));
+        }
+    }
+    None
+}
+
+/// P6-389: the last `== [i/n] … ==` line of an automatic list's report, read in pieces (the report can be large).
+fn last_row(path: &str) -> Option<String> {
+    let fd = cyber_user::open(path);
+    if fd < 0 {
+        return None;
+    }
+    let (mut last, mut carry) = (None, Vec::new());
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = cyber_user::read(fd, &mut buf);
+        if n <= 0 {
+            break;
+        }
+        for &c in &buf[..n as usize] {
+            if c == b'\n' {
+                if carry.starts_with(b"== [") {
+                    last = Some(String::from_utf8_lossy(&carry).trim_matches(|c| c == '=' || c == ' ').to_string());
+                }
+                carry.clear();
+            } else if carry.len() < 600 {
+                carry.push(c);
+            }
+        }
+    }
+    cyber_user::close(fd);
+    last
+}
+
 fn read(path: &str, from: usize) -> Result<String, String> {
     let fd = cyber_user::open(path);
     if fd < 0 {
@@ -372,6 +428,11 @@ pub fn run(name: &str, input: &Value, root: &str, gh: Option<&Gh>, term: &mut Op
                     Ok(t) | Err(t) => out.push_str(&t),
                 }
                 out.push('\n');
+            }
+            // P6-389 (centre note 7 Dec 00:10, item 3): where the automatic list of the stick is, so a list that stops
+            // half-way shows in the live page.
+            if let Some(l) = auto_list() {
+                out.push_str(&format!("$ lista automata\n{}\n", l));
             }
             // P6-267 (hub note 28 Nov 10:52, Adrian's rule): no MAC address or serial leaves the machine.
             Ok(hide_ids(&out))
@@ -501,7 +562,7 @@ pub fn channel_command(nr: u32, text: &str, sig: Option<&str>, root: &str, term:
 /// P6-267 (hub note 28 Nov 10:52, Adrian's rule of 25 Nov: no serials or MAC addresses in the hub): `text` with every
 /// MAC address (six hex pairs joined by `:` or `-`) written as `xx:xx:xx:xx:xx:xx` and every value after the word
 /// `serial` (`serial ABC123`, `serial: …`, `serial=…`; at least 4 letters / digits with a digit among them) written as
-/// `(ascuns)`. Everything else stays byte for byte.
+/// `(ascuns)`. P6-389: and every IPv4 address written as `x.x.x.x`. Everything else stays byte for byte.
 pub fn hide_ids(text: &str) -> String {
     let b = text.as_bytes();
     let hex = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_hexdigit());
@@ -516,9 +577,44 @@ pub fn hide_ids(text: &str) -> String {
         // A longer run of pairs (an EUI-64) is hidden too: its first six pairs are.
         (0..6).all(|g| hex(i + 3 * g) && hex(i + 3 * g + 1) && (g == 5 || b[i + 3 * g + 2] == sep))
     };
+    // P6-389 (centre note 7 Dec 00:10: the workstation's address reached the hub): an IPv4 address = four numbers
+    // 0-255 joined by dots, not part of a longer run of digits and dots. Returns its length.
+    let digit = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_digit());
+    let ip_at = |i: usize| -> Option<usize> {
+        if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'.') {
+            return None;
+        }
+        let mut j = i;
+        for g in 0..4 {
+            let start = j;
+            let mut v = 0u32;
+            while digit(j) && j - start < 3 {
+                v = v * 10 + (b[j] - b'0') as u32;
+                j += 1;
+            }
+            if j == start || digit(j) || v > 255 {
+                return None;
+            }
+            if g < 3 {
+                if b.get(j) != Some(&b'.') {
+                    return None;
+                }
+                j += 1;
+            }
+        }
+        if b.get(j).is_some_and(|c| c.is_ascii_alphanumeric()) || (b.get(j) == Some(&b'.') && digit(j + 1)) {
+            return None;
+        }
+        Some(j - i)
+    };
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < b.len() {
+        if let Some(n) = ip_at(i) {
+            out.push_str("x.x.x.x");
+            i += n;
+            continue;
+        }
         if mac_at(i) {
             out.push_str("xx:xx:xx:xx:xx:xx");
             i += 17;

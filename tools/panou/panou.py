@@ -2,7 +2,8 @@
 """The live panel of Cyber Universe OS (P6-TUF-01, C-179 "panou"), served from the TUF laptop.
 
 Step 2 (read-only, v0): every ~60 s the server reads what the OS already puts in the Cyber Hub
-  - `live/os-agent.md` (main)        the on-board agent's raw state + Claude's summary,
+  - `live/os-agent.md` (os/live, else main) the on-board agent's raw state + Claude's summary (P6-389: every tour on
+                                     branch os/live, on main only every ~30 min / at an alert),
   - `placa/COADA.md` (main)          the board queue and the newest lines of the board journal,
   - `placa/record.json` (main)       the official record (the centre, since 5 Dec 13:35) and the best with an option,
   - `live/<newest s-…>/puls.json`    the live channel's heartbeat (branch os/live, only while a session runs),
@@ -656,6 +657,10 @@ class Hub:
             return "lipsa", None
         with open(p, "rb") as f:
             return "nou", f.read(MAX_FILE).decode("utf-8", "replace")
+
+    def forget(self, path, ref="main", repo=HUB):
+        """P6-389: drop the ETag of one file, so the next `get` reads it whole again."""
+        self.etags.pop(f"{API}/repos/{repo}/contents/{path}?ref={ref}", None)
 
     def get(self, path, ref="main", repo=HUB):
         """-> ("nou", text) | ("neschimbat", None) | ("lipsa", None) | ("dir", [names]); errors raise."""
@@ -1314,7 +1319,10 @@ class Panel:
             return "eroare"
 
     def poll(self, now=None):
-        self._one("agent", "live/os-agent.md", "main", parse_agent)
+        # P6-389: the agent's page from os/live (every tour); before the OS has put it there, from main.
+        if self._one("agent", "live/os-agent.md", "os/live", parse_agent) == "lipsa":
+            self.hub.forget("live/os-agent.md", "main")
+            self._one("agent", "live/os-agent.md", "main", parse_agent)
         self._one("placa", "placa/COADA.md", "main", parse_queue)
         self._one("record", "placa/record.json", "main", parse_record)
         self._one("telefon", "live/telefon/stare.md", "os/live", parse_phone)

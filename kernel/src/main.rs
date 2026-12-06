@@ -4072,7 +4072,7 @@ fn test_agent() {
     info!("test: agent: comanda semnata 7 a trecut poarta nucleului, board_test a refuzat-o (fara cheile lui Adrian)");
     let _ = fs::remove("/etc/hub/permite-live-placa");
     // P6-267: a MAC address and a serial in the log must not reach the live page or the day file.
-    warn!("test: net de proba pentru agent: placa pornita, MAC 52:54:00:ab:cd:ef, disc serial WD-123456789");
+    warn!("test: net de proba pentru agent: placa pornita, MAC 52:54:00:ab:cd:ef, adresa 192.168.1.37, disc serial WD-123456789");
     warn!("test: abatere de proba pentru agent veghe (P6-204)");
     // P6-209: `0 2 0` = Claude's summary on every tour (2 requests); then `0 2` = the settings' 10 minutes: the first
     // tour with the summary, the second only the raw numbers (1 request more).
@@ -4089,16 +4089,18 @@ fn test_agent() {
     let hidden = days.iter().any(|(name, _)| {
         let t = fs::read_all(&alloc::format!("/etc/agent/live/{}", name)).unwrap_or_default();
         let t = core::str::from_utf8(&t).unwrap_or("");
-        t.contains("MAC xx:xx:xx:xx:xx:xx, disc serial (ascuns)")
+        t.contains("MAC xx:xx:xx:xx:xx:xx, adresa x.x.x.x, disc serial (ascuns)")
     });
-    assert!(hidden, "test: agent veghe: randul de proba cu MAC / serial nu apare ascuns");
-    info!("test: agent veghe: adresa MAC si serialul ascunse (P6-267)");
+    assert!(hidden, "test: agent veghe: randul de proba cu MAC / IP / serial nu apare ascuns");
+    info!("test: agent veghe: adresa MAC, adresa IP si serialul ascunse (P6-267, P6-389)");
     info!("test: agent veghe: {} fisiere in /etc/agent/live", days.len());
     for (name, _) in days.iter() {
         let text = fs::read_all(&alloc::format!("/etc/agent/live/{}", name)).unwrap_or_default();
         assert!(!text.windows(6).any(|w| w == b"tok-gh" || w == b"sk-tes"), "test: un secret in {}", name);
         // P6-267: no MAC address (the test one, nor QEMU's 52:54:00:…) and no serial.
         assert!(!text.windows(8).any(|w| w == b"52:54:00") && !text.windows(9).any(|w| w == b"123456789"), "test: o adresa MAC sau un serial in {}", name);
+        // P6-389: no IP address (the test one, nor QEMU's 10.0.2.x from DHCP).
+        assert!(!text.windows(12).any(|w| w == b"192.168.1.37") && !text.windows(9).any(|w| w == b"10.0.2.15"), "test: o adresa IP in {}", name);
     }
     let ledger = fs::read_all("/etc/agent/cheltuieli.txt").expect("test: registrul");
     info!("test: agent veghe: {} cereri veghe in registru", core::str::from_utf8(&ledger).unwrap_or("").matches(" veghe intrare=").count());
