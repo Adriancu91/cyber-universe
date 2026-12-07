@@ -872,3 +872,18 @@ fn an_absolute_table_between_insets_keeps_its_width() {
     let (d, l) = lay(r#"<div style="position:relative; width:300px; height:50px"><table id=t style="position:absolute; left:0; right:0; border-spacing:0"><tr><td style="padding:0">XX</td></tr></table></div>"#, 400.0);
     assert_eq!(bb(&d, &l, "#t").w, 10.0);
 }
+
+#[test]
+fn a_new_formatting_context_moves_down_when_its_margin_does_not_fit() {
+    // 50px beside the float, but a 51px start margin: it goes below the float. A 50% width that does not fit too.
+    let (d, l) = lay(r#"<div style="width:100px"><div style="float:right; width:50px; height:40px"></div><div id=a style="display:flow-root; height:10px; margin-left:51px"></div></div><div style="width:100px"><div style="float:left; width:60px; height:40px"></div><div id=b style="overflow:hidden; width:50%; height:10px"></div></div>"#, 400.0);
+    assert_eq!(bb(&d, &l, "#a").y, 40.0);
+    assert_eq!(bb(&d, &l, "#b").y, 90.0);
+}
+
+#[test]
+fn an_empty_cleared_box_keeps_the_margin_past_its_top() {
+    // Clearance puts the box at 100; its 40px top and 140px bottom margins give 100px more inside the parent.
+    let (d, l) = lay(r#"<div id=p style="border-top:1px solid"><div style="float:left; width:10px; height:100px"></div><div style="clear:left; margin:40px 0 140px"></div></div>"#, 400.0);
+    assert_eq!(bb(&d, &l, "#p").h, 201.0);
+}

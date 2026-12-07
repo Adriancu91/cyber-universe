@@ -435,6 +435,8 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     // Clearance (CSS 2.1 §9.5.2): the box goes below the floats it clears.
     let clear = s.clear;
     let mut cleared_here = false;
+    // The top margin a box with clearance had (its border edge is placed past the floats instead).
+    let mut clear_top = 0.0;
     if clear != crate::style::Clear::None {
         let (l, r) = match clear {
             crate::style::Clear::Left => (true, false),
@@ -447,6 +449,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         if flow.y + m.value() < fy {
             flow.resolve(cx.boxes);
             flow.y = fy;
+            clear_top = frame.margin.top;
             frame.margin.top = 0.0;
             flow.cleared = true;
             cleared_here = true;
@@ -467,10 +470,14 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         let need = (!is_table && cx.boxes[b].kind != Kind::Replaced)
             .then_some(s.width)
             .flatten()
-            .filter(|w| !w.has_pct() && !s.border_box_sizing)
-            .map(|w| lp(w, cb_w) + frame.padding.h() + frame.border.h() + s.margin[if cb_rtl { 1 } else { 3 }].map_or(0.0, |m| lp(m, cb_w)) + s.margin[if cb_rtl { 3 } else { 1 }].map_or(0.0, |m| lp(m, cb_w).min(0.0)))
+            .map(|w| lp(w, cb_w) + if s.border_box_sizing { 0.0 } else { frame.padding.h() + frame.border.h() } + s.margin[if cb_rtl { 1 } else { 3 }].map_or(0.0, |m| lp(m, cb_w)) + s.margin[if cb_rtl { 3 } else { 1 }].map_or(0.0, |m| lp(m, cb_w).min(0.0)))
             // A table needs at least its narrowest (min-content) width.
-            .or_else(|| (is_table && !flow.floats.items.is_empty()).then(|| table::table_width(cx, b, 0.0, cb_w)));
+            .or_else(|| (is_table && !flow.floats.items.is_empty()).then(|| table::table_width(cx, b, 0.0, cb_w)))
+            // An auto width needs room for its start margin, padding and borders.
+            .or_else(|| {
+                (!is_table && s.width.is_none() && cx.boxes[b].kind != Kind::Replaced && !flow.floats.items.is_empty())
+                    .then(|| s.margin[if cb_rtl { 1 } else { 3 }].map_or(0.0, |m| lp(m, cb_w)).max(0.0) + frame.padding.h() + frame.border.h())
+            });
         let pv = frame.padding.v() + frame.border.v();
         let hh = spec_height(&s, cb_h, pv).map_or(1.0, |h| h + pv);
         let (mut a, mut z) = flow.floats.band(y, hh, cb_x, cb_x + cb_w);
@@ -617,8 +624,15 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             // An empty box: its margins collapse through it; it sits where the pending margins end.
             cx.boxes[b].frame.content.y = top;
         }
-        // An empty box placed by clearance drops its bottom margin: what follows starts at its border edge.
-        if !(still_awaiting && cleared_here) {
+        if still_awaiting && cleared_here {
+            // An empty box placed by clearance: its own margins collapse with those that follow, counted from where
+            // its top margin would start, but not through the parent's bottom (CSS 2.1 §8.3.1).
+            flow.y = top - clear_top;
+            flow.pending = Margin::default();
+            flow.pending.add(clear_top);
+            flow.pending.add(frame.margin.bottom);
+            flow.cleared = true;
+        } else {
             flow.pending.add(frame.margin.bottom);
         }
     } else if bottom_open {

@@ -525,3 +525,8 @@
   moștenite din ele) urmează familia: `monospace` singur are `medium` = 13px, ca în browsere; o lungime (`2em`,
   `20px`) rămâne cum e. Un tabel poziționat absolut cu `left` și `right` nu se mai întinde: lățimea lui automată e
   cea a conținutului (CSS Tables 3 §3.9.1). Așezare **8624** (+8), flex / grid 1573 (+1), nicio pierdere.
+- **7 dec (float-uri și clearance):** un bloc care începe un context nou (`overflow: hidden`, `flow-root`) coboară
+  sub float-uri și când lățimea lui e în procente, sau când e automată dar marginea de început, spațiul interior și
+  chenarul nu încap lângă float. O cutie goală cu clearance își păstrează marginile: se unesc cu ale fraților de după,
+  socotite de unde ar începe marginea ei de sus, dar nu trec prin marginea de jos a părintelui (CSS 2.1 §8.3.1).
+  Așezare **8630** (+6), flex / grid 1574 (+1), nicio pierdere.
