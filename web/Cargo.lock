@@ -11,4 +11,9 @@ name = "cyber_web"
 version = "0.1.0"
 dependencies = [
  "cyber_json",
+ "imagini-host",
 ]
+
+[[package]]
+name = "imagini-host"
+version = "0.1.0"

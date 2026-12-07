@@ -115,3 +115,15 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
   și simplu, YUV → RGB; tabelele constante extrase din textul RFC de `tools/vp8-tabele.py`). Comparate cu PIL în
   `tools/imagini-host`: fără pierderi identic; cu pierderi diferență de cel mult 1-2 niveluri (conversia de culoare e
   a noastră). Un WebP 1920x1200 se decodează în ~60 ms. Urmează pasul 7 (paginile obișnuite).
+- **7 dec, pasul 7 început:**
+  - **Probate:** documentația Python și blogul Rust se deschid în sistem (`navigator-public`, cu internet), cu toate
+    foile lor de stil. Conținutul e corect.
+  - **Rămân pentru N2:** meniurile și coloanele lor folosesc flexbox / grid. Le aduce treapta N2.
+  - **Corectat acum:** copiii unui container flex / grid nu mai plutesc (`float` nu li se aplică, CSS Flexbox §4). Bara
+    laterală a documentației Python nu mai iese din pagină.
+  - **Problemă deschisă:** Wikipedia nu se încarcă în QEMU, nici articolul Cluj-Napoca (2,5 MB), nici Dej (355 KB).
+    Rămâne „se încarcă” peste 60 s, deci e de căutat în rețea (TCP / TLS pe răspunsuri mari). Până atunci, Wikipedia e
+    scoasă din scenariu. Limita unei pagini a urcat de la 2 la 4 MiB.
+  - **SVG** (siglele siturilor) vine la N4.
+  - **Pus pe pauză pentru #98** (bara de progres măsurată), cerut urgent de Adrian. Unealta: `tools/navigator-progres.py`
+    + `web/examples/wpt.rs`. Prima bară: 23,9 %.

@@ -73,6 +73,11 @@
       testele `xmlViolation` sunt pentru ieșirea compatibilă XML, nu pentru un navigator);
     - arborele trece 1792 din 1792 de documente și fragmente, fiecare în ambele moduri (cu și fără scripting), adică
       3549 de rulări.
+  - **web-platform-tests (WPT)**, pentru bara de progres #98 (`tools/navigator-progres.py`):
+    `cargo run --release --example wpt -- <copie WPT> <fișier rezultate> <dosare...>`.
+    - Desenează fiecare test „reftest” și referința lui (800 x 600) și le compară.
+    - Testele cu JavaScript, SVG, canvas sau iframe contează ca picate.
+    - WPT nu e copiat în repo; scriptul îl cere la un commit fix.
   - **css-parsing-tests** (Simon Sapin, CC0, în `tests/css-parsing-tests/`): sintaxa 149 / 149, An+B 128 / 128,
     culorile 1822 / 1822 (hex, nume, hsl, hwb). `color()` cu spații de culoare (display-p3 ...) nu e încă făcut.
   - testele noastre: `tests/selectors.rs` (selectori, specificitate), `tests/style.rs` (cascadă, moștenire, unități,

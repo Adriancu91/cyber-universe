@@ -78,7 +78,7 @@ const PAGE_W: usize = W - SCROLLBAR;
 const LINE_H: usize = 22;
 const HOME: &str = "acasa:";
 /// The largest page, stylesheet and picture read, and the largest download (all kept in memory).
-const MAX_PAGE: usize = 2 * 1024 * 1024;
+const MAX_PAGE: usize = 4 * 1024 * 1024;
 const MAX_CSS: usize = 1024 * 1024;
 const MAX_SHEETS: usize = 12;
 const MAX_PICTURE: usize = 4 * 1024 * 1024;
