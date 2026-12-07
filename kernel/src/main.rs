@@ -5273,9 +5273,8 @@ fn test_navigator_public() {
         sched::sleep_ms(50);
     }
     sched::sleep_ms(8000);
-    // P6-TUF-92 step 7, the usual pages: documentation and a blog (each in its own tab). Wikipedia is left out until
-    // its pages load in QEMU (they stay "se incarca" past 60 s; see the plan's Stare).
-    for url in ["https://docs.python.org/3/tutorial/introduction.html", "https://blog.rust-lang.org/"] {
+    // P6-TUF-92 step 7, the usual pages: documentation, a blog and a long Wikipedia article (each in its own tab).
+    for url in ["https://docs.python.org/3/tutorial/introduction.html", "https://blog.rust-lang.org/", "https://ro.wikipedia.org/wiki/Cluj-Napoca"] {
         key(Key::Ctrl('t'), 1500);
         key(Key::Ctrl('l'), 300);
         for c in url.chars() {
