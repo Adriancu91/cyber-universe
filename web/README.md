@@ -46,9 +46,18 @@
       `right`, `top` + `bottom`, poziția statică);
     - `intrinsic`: lățimile min-content / max-content, ținute minte pe durata unei așezări.
 
-    Măsurarea textului trece prin trăsătura `Fonts` (pasul 4 aduce fonturile adevărate; testele folosesc `MonoFonts`).
+    Măsurarea textului trece prin trăsătura `Fonts` (testele de așezare folosesc `MonoFonts`, navigatorul `FontSet`).
+  - **Fonturile** (`font/`):
+    - `ttf`: cititorul TrueType — tabelele `head`, `hhea`, `maxp`, `OS/2`, `cmap` (formatele 4 și 12), `loca`, `glyf`
+      (glife simple și compuse, cu transformări și potrivirea punctelor), `hmtx`, `kern` (formatul 0);
+    - `raster`: rasterizatorul nostru — curbe pătratice împărțite în segmente, aria cu semn adunată pe celule
+      (regula non-zero, margini netezite exact după arie), înclinarea și îngroșarea făcute din contur;
+    - `FontSet`: alege fața după `font-family` (sans / serif / monospace), grosime și stil; ce lipsește se face din
+      fața obișnuită (înclinat, îngroșat); măsoară textul cu kerning; ține glifele randate în cache (pe mărime și
+      sfert de pixel); ș / ț lipsă dintr-un font se compun din s / t + virgula de dedesubt (familia Go le are).
+    - Fonturile: familia **Go** (Bigelow & Holmes, licență BSD-3, `boot/initrd/fonts/LICENSE-Go`).
 
-  Urmează: fonturile, pictarea — vezi `docs/plans/P6-TUF-92.md`.
+  Urmează: pictarea — vezi `docs/plans/P6-TUF-92.md`.
 - **Depinde de:** nimic (`no_std` + `alloc`). În teste: `cyber_json` (citește fișierele de test).
 - **Cum se testează:** `cargo test --release`:
   - **html5lib-tests** (licență MIT, în `tests/html5lib/`, cu `LICENSE` și `SURSA.txt`):
@@ -61,14 +70,16 @@
   - testele noastre: `tests/selectors.rs` (selectori, specificitate), `tests/style.rs` (cascadă, moștenire, unități,
     prescurtări, `@media`, `@supports`, indicii HTML, pseudo-elemente, filtrul strămoșilor), `tests/layout.rs`
     (lățimi, margini care se strâng, rânduri, spații albe, cutii inline, float / clear, shrink-to-fit, tabele,
-    poziționare, marcaje, blocuri anonime, imagini).
+    poziționare, marcaje, blocuri anonime, imagini), `tests/font.rs` (tabelele tuturor celor 6 fonturi Go, toate
+    glifele, cmap, metrici, măsurare, rasterizarea lui „O”: gol în mijloc, inel plin, margini netezite, cache,
+    înclinarea); `cargo test --release --test font show -- --ignored --nocapture` desenează câteva glife în text.
   - Viteza: `cargo run --release --example viteza -- pagina.html` (o pagină Wikipedia de 1,8 MB = 27 176 de noduri
     în ~30 ms pe TUF); `cargo run --release --example stil -- pagina.html foaie.css ...` (aceeași pagină cu cele
     două foi ale ei, 223 KB: CSS ~13 ms, cascada pentru 13 861 de elemente ~30 ms, 3 493 de stiluri distincte = 2,2 MiB;
-    așezarea întregii pagini ~16 ms, 13 522 de cutii); `--example lat` arată cutiile care ies în dreapta paginii.
+    așezarea întregii pagini ~16 ms cu fontul de test, ~22 ms cu fontul Go, 13 522 de cutii); `--example lat` arată cutiile care ies în dreapta paginii.
 - **Tabele generate:** `src/html/entities.rs` (`tools/entitati.py`, din `namedEntities.test`);
   `src/css/named_colors.rs` (`tools/culori.py`, din `color_keywords_*.json`).
 - **Surse:** standardul HTML (WHATWG): „Tokenization”, „Tree construction”, „Rendering”; CSS Syntax 3, Selectors 3 / 4,
-  CSS Color 4, CSS Values 4, CSS Cascade 4, Media Queries 4, CSS 2.1 (W3C). Filtrul strămoșilor e tehnica cunoscută
-  a filtrului Bloom, scrisă de noi. Cod propriu; niciun rând luat din alt navigator (Servo, WebKit, Blink, Gecko,
-  Ladybird), din html5lib sau din tinycss2 / rust-cssparser.
+  CSS Color 4, CSS Values 4, specificația OpenType (Microsoft / ISO 14496-22) pentru fonturi, CSS Cascade 4, Media Queries 4, CSS 2.1 (W3C). Filtrul strămoșilor e tehnica cunoscută
+  a filtrului Bloom, iar rasterizatorul tehnica clasică a ariei acumulate pe celule; ambele scrise de noi. Cod propriu; niciun rând luat din alt navigator (Servo, WebKit, Blink, Gecko,
+  Ladybird), din html5lib, din tinycss2 / rust-cssparser, din FreeType / stb_truetype / font-rs.

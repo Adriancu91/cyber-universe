@@ -32,7 +32,13 @@ fn main() {
     let t = Instant::now();
     let lay = cyber_web::layout::layout(&doc, &st, &cyber_web::layout::MonoFonts, &cyber_web::layout::NoResources, 1024.0, 768.0);
     let lines: usize = lay.boxes.iter().map(|b| b.lines.len()).sum();
-    println!("layout {:?}: {} cutii, {} randuri, pagina {}x{} px", t.elapsed(), lay.boxes.len(), lines, lay.width, lay.height);
+    println!("layout (font fix) {:?}: {} cutii, {} randuri, pagina {}x{} px", t.elapsed(), lay.boxes.len(), lines, lay.width, lay.height);
+    // The same with the Go fonts.
+    let fonts = go_fonts();
+    let t = Instant::now();
+    let lay = cyber_web::layout::layout(&doc, &st, &fonts, &cyber_web::layout::NoResources, 1024.0, 768.0);
+    let lines: usize = lay.boxes.iter().map(|b| b.lines.len()).sum();
+    println!("layout (Go) {:?}: {} cutii, {} randuri, pagina {}x{} px", t.elapsed(), lay.boxes.len(), lines, lay.width, lay.height);
     let mut ptrs: Vec<usize> = st.of.iter().flatten().map(|r| std::rc::Rc::as_ptr(r) as usize).collect();
     let elements = ptrs.len();
     ptrs.sort();
@@ -49,4 +55,22 @@ fn main() {
         std::mem::size_of::<ComputedStyle>(),
         ptrs.len() * std::mem::size_of::<ComputedStyle>() / 1024
     );
+}
+
+fn go_fonts() -> cyber_web::font::FontSet {
+    use cyber_web::font::{FontSet, Generic::*, Slot::*};
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../boot/initrd/fonts/");
+    let mut s = FontSet::new();
+    for (f, g, slot) in [
+        ("Go-Regular.ttf", &[Sans, Serif][..], Regular),
+        ("Go-Bold.ttf", &[Sans, Serif][..], Bold),
+        ("Go-Italic.ttf", &[Sans, Serif][..], Italic),
+        ("Go-Bold-Italic.ttf", &[Sans, Serif][..], BoldItalic),
+        ("Go-Mono.ttf", &[Mono][..], Regular),
+        ("Go-Mono-Bold.ttf", &[Mono][..], Bold),
+    ] {
+        let d: &'static [u8] = Box::leak(std::fs::read(format!("{dir}{f}")).unwrap().into_boxed_slice());
+        s.add(d, g, slot).unwrap();
+    }
+    s
 }

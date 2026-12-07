@@ -99,3 +99,7 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
   ei: cascada în ~30 ms pe TUF.
 - **7 dec, pasul 3 gata:** așezarea — bloc, inline, margini, float / clear, poziționare, tabele, liste, imagini;
   13 grupe de teste cu un font de test cu lățime fixă. Pagina Wikipedia întreagă: ~16 ms. Urmează pasul 4 (fonturi).
+- **7 dec, pasul 4 gata:** fonturile — cititorul TrueType (`web/src/font/ttf.rs`), rasterizatorul cu arie acumulată
+  (non-zero, margini netezite), alegerea feței, kerning, cache de glife pe sfert de pixel, înclinat / îngroșat făcut din
+  contur; familia Go în `boot/initrd/fonts/` (are singură ș / ț cu virgulă; compunerea s + virgulă rămâne pentru alte
+  fonturi). Wikipedia cu fontul Go: așezarea în ~22 ms. Urmează pasul 5 (pictarea + `/bin/navigator`).
