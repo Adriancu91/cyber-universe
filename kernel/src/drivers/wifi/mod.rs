@@ -9,6 +9,7 @@
 //! Register offsets and field layouts are facts taken from the public iwlwifi driver (`iwl-csr.h`, GPL-2.0 OR
 //! BSD-3-Clause) read as a specification; the code is ours. The Intel firmware and the Windows driver are never opened.
 
+pub mod comenzi;
 pub mod dma;
 pub mod fw;
 pub mod ieee80211;
@@ -16,6 +17,7 @@ pub mod ieee80211;
 pub mod imitata;
 pub mod pornire;
 pub mod regs;
+pub mod scanare;
 
 use crate::pci::Device;
 use alloc::{format, string::String, vec::Vec};
@@ -334,12 +336,13 @@ pub fn self_test() {
     crate::info!("test: wifi (W0) decodare OK (AX201, Qu/QuZ, HR, GP_CNTRL)");
     ieee80211::self_test();
     fw::self_test();
+    scanare::self_test();
 }
 
 /// `wifi porneste --sim [tacuta|negata|stricata]` (test builds, P6-TUF-91 step 3): W1 on the simulated adapter with the
 /// invented firmware image; the same driver code as on the real adapter. Ends with the adapter stopped.
 #[cfg(feature = "qemu-test")]
-pub fn start_simulated(mode: imitata::Mode) -> Vec<String> {
+pub fn start_simulated(mode: imitata::Mode, scan: bool) -> Vec<String> {
     let name = "iwlwifi-proba-77.ucode";
     let file = fw::build_test_image(fw::API_VERSION);
     let sums = format!("{}  {}\n", fw::sha256_hex(&file), name);
@@ -358,7 +361,22 @@ pub fn start_simulated(mode: imitata::Mode) -> Vec<String> {
     let r = pornire::start(&mut board, &file, &firmware, 1000, &mut log);
     out.extend(log.into_iter().map(|l| format!("wifi: {}", l)));
     match r {
-        Ok(_) => out.push(String::from("wifi: W1 reusit")),
+        Ok((mut adapter, _)) => {
+            out.push(String::from("wifi: W1 reusit"));
+            if scan {
+                let mut log = Vec::new();
+                let r = scanare::scan(&mut board, &mut adapter, &firmware, &mut log);
+                out.extend(log.into_iter().map(|l| format!("wifi: {}", l)));
+                match r {
+                    Ok(heard) => {
+                        out.extend(scanare::lines(&heard));
+                        let bss: Vec<ieee80211::Bss> = heard.into_iter().map(|h| h.bss).collect();
+                        out.push(format!("wifi: W2 reusit; pentru raport: {}", ieee80211::report_line(&bss)));
+                    }
+                    Err(e) => out.push(format!("wifi: scanarea a esuat: {}", e)),
+                }
+            }
+        }
         Err(e) => out.push(format!("wifi: pornirea a esuat: {}", e.text())),
     }
     pornire::stop(&mut board);

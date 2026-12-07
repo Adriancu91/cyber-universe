@@ -96,6 +96,25 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
   bună, `tacuta` (fără ALIVE), `negata` (fără `NIC_READY`), `stricata` (o copie diferă → ALIVE cu starea `DEAD`).
   **Test:** scenariul `wifi-pornire` (`wifi porneste --sim [tacuta|negata|stricata]`): pornirea reușită cu versiunile din
   ALIVE, cele trei refuzuri cu motivul lor, placa oprită la sfârșit în toate cazurile.
+- `wifi/comenzi.rs`, `scanare.rs` (pasul 4, W2): comenzile și scanarea **pasivă**.
+  - **Comenzile:** un buffer cu antetul „lat” (cmd, grup, secvență, lungime, versiune) și datele. Un TFD lung pe coada 0 arată
+    spre el, iar `HBUS_TARG_WRPTR` anunță placa. Comenzile vechi (grupul 0) pleacă în grupul „lung” 1. Răspunsul are aceeași
+    secvență. Pachetele cu bitul 15 al secvenței sunt notificări și se păstrează pentru cine le așteaptă.
+  - **După ALIVE:** `INIT_EXTENDED_CFG` (grupul 2, id 3, `IWL_INIT_NVM`), `NVM_ACCESS_COMPLETE` (grupul 0xC, id 0), apoi
+    notificarea `INIT_COMPLETE`. Urmează `TX_ANT_CONFIGURATION` și `SCAN_CFG` (forma redusă, lanțurile).
+  - **`SCAN_REQ_UMAC`:** forma versiunilor 14–17, 1940 de octeți. Versiunea e citită din tabelul de versiuni al
+    firmware-ului (înregistrarea TLV 48); altfel driverul refuză cu versiunea găsită. Cererea are steagurile
+    `PASS_ALL | NTFY_ITER_COMPLETE | FORCE_PASSIVE`, 110 TU pe canal, 13 canale de 2,4 GHz și 25 de 5 GHz. Nicio cerere
+    probe nu pleacă.
+  - **Cadrele auzite:** vin ca `RX_MPDU` (descriptor de 48 de octeți, apoi cadrul, cu 2 octeți mai târziu dacă e PAD) și
+    trec prin `ieee80211::parse`. Pentru fiecare BSSID se păstrează semnalul cel mai puternic.
+  - **Sfârșitul:** `SCAN_COMPLETE_UMAC` cu starea 1 (terminată). După 10 s fără ea, driverul trimite `SCAN_ABORT_UMAC` și
+    oprește placa.
+  - **De verificat pe placă:** numărul înregistrării TLV a versiunilor (48), banda în steagurile canalului, semnalul din
+    energiile lanțurilor (-energie = dBm) și forma comenzii de antene (o mască de 32 de biți).
+  - **Test:** la pornire (cererea, citirea `RX_MPDU`) și scenariul `wifi-scanare` (`wifi scaneaza --sim`). Placa imitată aude
+    4 rețele inventate (una ascunsă), fiecare de două ori, plus un cadru tăiat. Driverul le arată după semnal, ignoră cadrul
+    stricat și scrie rândul de raport fără nume: „4 retele; canale: 1, 6, 11, 36”.
 
 ## Plăci video (nivel 0, doar citire)
 

@@ -30,6 +30,9 @@ const TLV_ENABLED_CAPABILITIES: u32 = 30;
 const TLV_N_SCAN_CHANNELS: u32 = 31;
 const TLV_PAGING: u32 = 32;
 const TLV_FW_VERSION: u32 = 36;
+/// The versions of the commands this firmware speaks: entries of (cmd, group, cmd version, notification version).
+/// (Record number to check on the real file.)
+const TLV_CMD_VERSIONS: u32 = 48;
 
 /// Offsets that mark, inside the section list, the end of the first CPU's sections and the paging sections.
 const CPU1_CPU2_SEPARATOR: u32 = 0xFFFF_CCCC;
@@ -86,9 +89,16 @@ pub struct Firmware {
     /// API flags and capability bits, 32 per index: (index, bits).
     pub api: Vec<(u32, u32)>,
     pub capabilities: Vec<(u32, u32)>,
+    /// (group, command, version) for every command the firmware lists.
+    pub cmd_versions: Vec<(u8, u8, u8)>,
 }
 
 impl Firmware {
+    /// The version of command `cmd` in `group` (legacy commands are listed under group 0 or the "long" group 1).
+    pub fn cmd_version(&self, group: u8, cmd: u8) -> Option<u8> {
+        self.cmd_versions.iter().find(|&&(g, c, _)| c == cmd && (g == group || (group <= 1 && g <= 1))).map(|&(_, _, v)| v)
+    }
+
     pub fn has_capability(&self, bit: u32) -> bool {
         self.capabilities.iter().any(|&(i, b)| i == bit / 32 && b & (1 << (bit % 32)) != 0)
     }
@@ -180,6 +190,7 @@ pub fn parse(file: &[u8]) -> Result<Firmware, Error> {
         paging_size: None,
         api: Vec::new(),
         capabilities: Vec::new(),
+        cmd_versions: Vec::new(),
     };
     let (mut rt_part, mut init_part) = (0u8, 0u8);
     let mut at = HEADER;
@@ -207,6 +218,11 @@ pub fn parse(file: &[u8]) -> Result<Firmware, Error> {
             TLV_FW_VERSION if len >= 12 => fw.version = (le32(file, data), le32(file, data + 4), le32(file, data + 8)),
             TLV_API_CHANGES_SET if len >= 8 => fw.api.push((le32(file, data), le32(file, data + 4))),
             TLV_ENABLED_CAPABILITIES if len >= 8 => fw.capabilities.push((le32(file, data), le32(file, data + 4))),
+            TLV_CMD_VERSIONS => {
+                for e in file[data..data + len].chunks_exact(4) {
+                    fw.cmd_versions.push((e[1], e[0], e[2]));
+                }
+            }
             _ => {}
         }
         // Records are padded to 4 bytes; the padding may be missing after the last one.
@@ -309,6 +325,8 @@ pub fn build_test_image(major: u32) -> Vec<u8> {
     record(&mut out, TLV_N_SCAN_CHANNELS, &56u32.to_le_bytes());
     record(&mut out, TLV_ENABLED_CAPABILITIES, &[0, 0, 0, 0, 0x05, 0, 0, 0]);
     record(&mut out, TLV_API_CHANGES_SET, &[1, 0, 0, 0, 0x10, 0, 0, 0]);
+    // SCAN_REQ_UMAC (long group) version 14, SCAN_CFG_CMD version 3.
+    record(&mut out, TLV_CMD_VERSIONS, &[0x0D, 1, 14, 0, 0x0C, 1, 3, 0]);
     record(&mut out, TLV_SECURE_SEC_RT, &section(0x0040_0000, 3001, 1));
     record(&mut out, TLV_SECURE_SEC_RT, &section(0x0080_0000, 1024, 2));
     record(&mut out, TLV_SECURE_SEC_RT, &CPU1_CPU2_SEPARATOR.to_le_bytes());
@@ -332,6 +350,7 @@ pub fn self_test() {
     let s = fw.runtime.cpu1[0];
     assert!(img[s.offset] == section_first_byte(1), "wifi fw: datele sectiunii");
     assert!(fw.init.count() == 1 && fw.cpus == 2 && fw.scan_channels == Some(56) && fw.paging_size == Some(4096), "wifi fw: restul");
+    assert!(fw.cmd_version(1, 0x0D) == Some(14) && fw.cmd_version(0, 0x0D) == Some(14) && fw.cmd_version(2, 3).is_none(), "wifi fw: versiunile comenzilor");
     assert!(fw.has_capability(0) && !fw.has_capability(1) && fw.has_capability(2) && fw.api == [(1, 0x10)], "wifi fw: capabilitati");
     // The checksum list as `sha256sum` writes it; the driver refuses without it, with another sum, or another version.
     let sum = sha256_hex(&img);

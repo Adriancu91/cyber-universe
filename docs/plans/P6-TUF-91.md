@@ -112,4 +112,6 @@ Driverul e același cod în ambele cazuri. Așa se probează automatul de stări
     din nucleu și placa imitată o construiesc singure, deci nu e nevoie de niciun fișier în initrd.
 - **7 dec, pasul 3 făcut:** pornirea (W1) cu placa imitată, scenariul `wifi-pornire`. Merg: pornirea reușită, fără ALIVE,
   placa nu e gata, copie de firmware greșită. Valorile de verificat pe placă sunt notate în `kernel/src/drivers/README.md`.
+- **7 dec, pasul 4 făcut:** comenzile și scanarea pasivă (W2), cu placa imitată, scenariul `wifi-scanare`. Formatul exact
+  al comenzilor e notat în `kernel/src/drivers/README.md`, cu lista valorilor de verificat pe placă.
 

@@ -5,7 +5,10 @@
 //! order of the registers (see the README).
 
 use super::dma::at_phys;
+use super::comenzi::*;
 use super::fw::Firmware;
+use super::ieee80211::{Security, build_beacon};
+use super::scanare::*;
 use super::pornire::*;
 use super::regs::*;
 use alloc::{format, string::String, vec::Vec};
@@ -37,6 +40,10 @@ pub struct Imitata {
     free_next: usize,
     /// Used descriptors written.
     used: usize,
+    /// Commands read from the command queue.
+    cmd_read: usize,
+    /// Whether the firmware finished its init (INIT_COMPLETE sent).
+    init_done: bool,
     /// What happened, for the test.
     pub log: Vec<String>,
 }
@@ -56,6 +63,8 @@ impl Imitata {
             free_widx: 0,
             free_next: 0,
             used: 0,
+            cmd_read: 0,
+            init_done: false,
             log: Vec::new(),
         }
     }
@@ -69,6 +78,8 @@ impl Imitata {
         self.free_widx = 0;
         self.free_next = 0;
         self.used = 0;
+        self.cmd_read = 0;
+        self.init_done = false;
         self.log.push(String::from("reset"));
     }
 
@@ -160,6 +171,89 @@ impl Imitata {
     }
 }
 
+/// The networks this adapter "hears": invented names, locally administered addresses.
+const NETWORKS: [(&[u8], u8, Security, u8); 4] = [
+    (b"proba-1", 1, Security::Wpa2Personal, 52),
+    (b"proba-2", 6, Security::Wpa3Personal, 61),
+    (b"", 11, Security::Open, 70),
+    (b"proba-3", 36, Security::Wpa2Wpa3Personal, 58),
+];
+
+impl Imitata {
+    /// Reads the commands the driver put on the queue up to `wptr` and answers them.
+    fn commands(&mut self, wptr: u32) {
+        let c = at_phys(self.ctxt_ba, CTXT_SIZE);
+        let ring = u64::from_le_bytes(c[CTXT_CMD_QUEUE..CTXT_CMD_QUEUE + 8].try_into().unwrap_or([0; 8]));
+        while self.cmd_read % CMD_COUNT != wptr as usize % CMD_COUNT {
+            let tfd = at_phys(ring + ((self.cmd_read % CMD_COUNT) * TFD_SIZE) as u64, TFD_SIZE).to_vec();
+            self.cmd_read += 1;
+            let tbs = u16::from_le_bytes([tfd[0], tfd[1]]) & 0x1F;
+            let len = u16::from_le_bytes([tfd[2], tfd[3]]) as usize;
+            let addr = u64::from_le_bytes(tfd[4..12].try_into().unwrap_or([0; 8]));
+            if tbs != 1 || len < WIDE_HEADER {
+                self.log.push(format!("TFD gresit: {} TB, {} octeti", tbs, len));
+                continue;
+            }
+            let cmd = at_phys(addr, len).to_vec();
+            let (id, group, seq) = (cmd[0], cmd[1], u16::from_le_bytes([cmd[2], cmd[3]]));
+            let plen = u16::from_le_bytes([cmd[4], cmd[5]]) as usize;
+            let payload = &cmd[WIDE_HEADER..];
+            if plen != payload.len() {
+                self.log.push(format!("lungime gresita la comanda {:02x}", id));
+                continue;
+            }
+            self.log.push(format!("comanda {:x}.{:02x} v{}", group, id, cmd[7]));
+            self.rx(id, group, seq, &0u32.to_le_bytes());
+            match (group, id) {
+                (0xC, 0x00) => {
+                    self.init_done = true;
+                    self.rx(INIT_COMPLETE_NOTIF.1, 0, SEQ_UNSOLICITED, &[]);
+                }
+                (1, 0x0D) => self.scan(payload),
+                _ => {}
+            }
+        }
+    }
+
+    /// Answers a scan request: the beacons of the invented networks on the requested channels, then "completed".
+    fn scan(&mut self, req: &[u8]) {
+        let flags = u16::from_le_bytes([req[SCAN_GENERAL], req[SCAN_GENERAL + 1]]);
+        let mut status = SCAN_COMPLETED;
+        if req.len() != SCAN_REQ_SIZE || flags & FLAG_FORCE_PASSIVE == 0 || !self.init_done {
+            self.log.push(String::from("cerere de scanare refuzata (nu e pasiva, marime gresita sau fara init)"));
+            status = 2;
+        } else {
+            let count = req[SCAN_CHANNELS + CH_COUNT] as usize;
+            let channels: Vec<u8> = (0..count.min(CH_MAX)).map(|i| req[SCAN_CHANNELS + CH_CFG + i * CH_CFG_SIZE + 4]).collect();
+            for (n, &(ssid, ch, sec, energy)) in NETWORKS.iter().enumerate() {
+                if !channels.contains(&ch) {
+                    continue;
+                }
+                let beacon = build_beacon([0x02, 0, 0, 0, 0, n as u8 + 1], ssid, ch, sec);
+                // Each network heard twice, the second time weaker: the driver keeps one entry with the stronger signal.
+                for extra in [0u8, 9] {
+                    let mut d = alloc::vec![0u8; MPDU_DESC];
+                    d[MPDU_LEN..MPDU_LEN + 2].copy_from_slice(&(beacon.len() as u16).to_le_bytes());
+                    d[MPDU_ENERGY_A] = energy + extra;
+                    d[MPDU_ENERGY_B] = energy + extra + 3;
+                    d[MPDU_CHANNEL] = ch;
+                    d.extend_from_slice(&beacon);
+                    self.rx(RX_MPDU.1, 0, SEQ_UNSOLICITED, &d);
+                }
+            }
+            // A frame cut short: ignored by the driver.
+            let mut cut = alloc::vec![0u8; MPDU_DESC];
+            cut[MPDU_LEN] = 200;
+            cut.extend_from_slice(&[0x80, 0]);
+            self.rx(RX_MPDU.1, 0, SEQ_UNSOLICITED, &cut);
+        }
+        let mut done = [0u8; 16];
+        done[0..4].copy_from_slice(&req[0..4]);
+        done[6] = status;
+        self.rx(SCAN_COMPLETE_UMAC.1, 0, SEQ_UNSOLICITED, &done);
+    }
+}
+
 impl Bus for Imitata {
     fn read32(&mut self, off: u32) -> u32 {
         match off {
@@ -194,6 +288,7 @@ impl Bus for Imitata {
             CSR_CTXT_INFO_BA => self.ctxt_ba = (self.ctxt_ba & !0xFFFF_FFFF) | v as u64,
             o if o == CSR_CTXT_INFO_BA + 4 => self.ctxt_ba = (self.ctxt_ba & 0xFFFF_FFFF) | (v as u64) << 32,
             RFH_Q0_FRBDCB_WIDX_TRG => self.free_widx = v,
+            HBUS_TARG_WRPTR if self.ctxt_ba != 0 => self.commands(v & 0xFF),
             HBUS_PRPH_WADDR => self.prph_addr = v,
             HBUS_PRPH_WDAT => {
                 if self.prph_addr == (UREG_CPU_INIT_RUN & 0x000F_FFFF) | 3 << 24 && v == 1 {

@@ -312,6 +312,12 @@ fn dispatch(line: &str) -> bool {
                 }
             }
             #[cfg(feature = "qemu-test")]
+            ["scaneaza", "--sim"] => {
+                for l in crate::drivers::wifi::start_simulated(crate::drivers::wifi::imitata::Mode::Good, true) {
+                    out!("{}\n", l);
+                }
+            }
+            #[cfg(feature = "qemu-test")]
             ["porneste", "--sim", rest @ ..] => {
                 use crate::drivers::wifi::imitata::Mode;
                 let mode = match rest {
@@ -323,7 +329,7 @@ fn dispatch(line: &str) -> bool {
                 };
                 match mode {
                     Some(m) => {
-                        for l in crate::drivers::wifi::start_simulated(m) {
+                        for l in crate::drivers::wifi::start_simulated(m, false) {
                             out!("{}\n", l);
                         }
                     }
