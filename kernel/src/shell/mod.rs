@@ -311,6 +311,25 @@ fn dispatch(line: &str) -> bool {
                     out!("{}\n", l);
                 }
             }
+            #[cfg(feature = "qemu-test")]
+            ["porneste", "--sim", rest @ ..] => {
+                use crate::drivers::wifi::imitata::Mode;
+                let mode = match rest {
+                    [] => Some(Mode::Good),
+                    ["tacuta"] => Some(Mode::Silent),
+                    ["negata"] => Some(Mode::NotReady),
+                    ["stricata"] => Some(Mode::BadCopy),
+                    _ => None,
+                };
+                match mode {
+                    Some(m) => {
+                        for l in crate::drivers::wifi::start_simulated(m) {
+                            out!("{}\n", l);
+                        }
+                    }
+                    None => out!("folosire: wifi porneste --sim [tacuta|negata|stricata]\n"),
+                }
+            }
             _ => out!("folosire: wifi [identifica]   (placa Wi-Fi Intel, doar citire: pasul W0 din C-118)\n"),
         },
         "cpu" => cpu(args),

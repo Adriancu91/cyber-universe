@@ -9,8 +9,13 @@
 //! Register offsets and field layouts are facts taken from the public iwlwifi driver (`iwl-csr.h`, GPL-2.0 OR
 //! BSD-3-Clause) read as a specification; the code is ours. The Intel firmware and the Windows driver are never opened.
 
+pub mod dma;
 pub mod fw;
 pub mod ieee80211;
+#[cfg(feature = "qemu-test")]
+pub mod imitata;
+pub mod pornire;
+pub mod regs;
 
 use crate::pci::Device;
 use alloc::{format, string::String, vec::Vec};
@@ -329,4 +334,36 @@ pub fn self_test() {
     crate::info!("test: wifi (W0) decodare OK (AX201, Qu/QuZ, HR, GP_CNTRL)");
     ieee80211::self_test();
     fw::self_test();
+}
+
+/// `wifi porneste --sim [tacuta|negata|stricata]` (test builds, P6-TUF-91 step 3): W1 on the simulated adapter with the
+/// invented firmware image; the same driver code as on the real adapter. Ends with the adapter stopped.
+#[cfg(feature = "qemu-test")]
+pub fn start_simulated(mode: imitata::Mode) -> Vec<String> {
+    let name = "iwlwifi-proba-77.ucode";
+    let file = fw::build_test_image(fw::API_VERSION);
+    let sums = format!("{}  {}\n", fw::sha256_hex(&file), name);
+    let mut out = alloc::vec![String::from("SIMULARE: placa imitata, firmware inventat (nu e firmware Intel)")];
+    let firmware = match fw::check(&file, name, &sums) {
+        Ok(f) => f,
+        Err(e) => {
+            out.push(format!("wifi: firmware refuzat: {}", e.text()));
+            return out;
+        }
+    };
+    out.extend(fw::lines(&firmware).into_iter().map(|l| format!("wifi: {}", l)));
+    out.push(String::from("wifi: suma SHA-256 potrivita cu SUME.txt"));
+    let mut board = imitata::Imitata::new(mode, &file, &firmware);
+    let mut log = Vec::new();
+    let r = pornire::start(&mut board, &file, &firmware, 1000, &mut log);
+    out.extend(log.into_iter().map(|l| format!("wifi: {}", l)));
+    match r {
+        Ok(_) => out.push(String::from("wifi: W1 reusit")),
+        Err(e) => out.push(format!("wifi: pornirea a esuat: {}", e.text())),
+    }
+    pornire::stop(&mut board);
+    out.extend(board.log.iter().filter(|l| l.starts_with("context info")).map(|l| format!("wifi: placa imitata: {}", l)));
+    out.push(String::from("wifi: placa oprita (reset); memoria DMA pastrata pentru pornirea urmatoare"));
+    out.push(String::from("zero emisii radio"));
+    out
 }

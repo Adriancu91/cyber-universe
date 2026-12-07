@@ -62,7 +62,7 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
   în `test tot` (rândul „wifi”) și în `analiza` (componenta `wifi_adapter`). Pașii următori (W1–W4) în `docs/WIFI.md`.
 - **Test:** scenariul `wifi` (fără placă → „nicio placa Wi-Fi Intel”; `wifi identifica --sim` citește dispozitivul QEMU `edu`
   prin fereastră: `HW_IF_CONFIG@000=010000ed`), `analiza-gpu` (componenta în JSON), `testtot`; decodarea testată la pornire.
-- **Surse:** iwlwifi (`iwl-csr.h`, GPL-2.0 OR BSD-3) citit doar ca specificație — offset-uri și câmpuri, codul e scris de noi;
+- **Surse:** iwlwifi (`iwl-csr.h`, `iwl-prph.h`, `iwl-fh.h`, `fw/file.h`, `fw/api/ctxt-info.h`, `fw/api/alive.h`, `fw/api/cmdhdr.h`, `fw/api/rx.h`, `pcie/ctxt-info.c`, `pcie/trans-gen2.c`, `pcie/internal.h`; GPL-2.0 OR BSD-3) citit doar ca specificație — offset-uri și câmpuri, codul e scris de noi;
   PCI Local Bus / PCI Express Base. Firmware-ul Intel și driverul Windows nu se deschid (licența).
 - `wifi/ieee80211.rs` (P6-TUF-91 pasul 1, pentru W2): cititorul cadrelor beacon / probe response (IEEE 802.11-2020 §9.3.3,
   §9.4.2): BSSID, SSID (sau „ascunsă”), canalul (DS Parameter Set, altfel HT Operation), securitatea din RSN / WPA / bitul
@@ -76,6 +76,26 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
   dacă suma lui SHA-256 e cea scrisă de Adrian în `/usb/firmware/SUME.txt` (formatul `sha256sum`) și dacă e pentru
   versiunea API 77. Testele folosesc o imagine **inventată** (`build_test_image`, același format, octeți aleși de noi).
   **Test:** la pornire: imaginea bună, suma bună / lipsă / greșită, altă versiune, 5 fișiere stricate.
+- `wifi/regs.rs`, `dma.rs`, `pornire.rs` (pasul 3, W1): pornirea firmware-ului pe familia 22000 (AX201 = Qu / QuZ).
+  - Pașii: placa gata (`NIC_READY`, altfel `PREPARE` și încă o încercare), ceasul MAC (`INIT_DONE` → `MAC_CLOCK_READY`),
+    inelele RX (64 de descriptori, 56 de buffere de 4 KiB, starea) și inelul de comenzi (32 de TFD-uri lungi), structura
+    „context info” (1792 de octeți) cu secțiunile firmware-ului copiate în memoria DMA (LMAC, UMAC, paginare), adresa ei în
+    `CSR_CTXT_INFO_BA`, `UREG_CPU_INIT_RUN` = 1 prin registrele PRPH, apoi ALIVE pe inelul RX (cel mult 1 s): starea `CAFE`
+    și versiunile LMAC / UMAC.
+  - `stop`: întreruperile mascate, `SW_RESET`, ceasul eliberat.
+  - Memoria DMA e un singur bloc continuu între 16 MiB și 4 GiB, păzit (`frame::pin`, „wifi”) și păstrat pentru pornirile
+    următoare. Paza refuză oricum eliberarea paginilor pe care placa le-ar putea citi.
+  - Radioul nu emite nimic.
+  - **De verificat pe placă** (nu erau în părțile citite din specificație; placa imitată folosește aceleași valori):
+    - biții `NIC_READY` / `PREPARE` / `PREPARE_DONE` și felul în care se așteaptă;
+    - forma registrului `HBUS_TARG_WRPTR` pentru cozile de comenzi;
+    - antetul pachetelor RX (lungimea în biții 0–13, aliniere la 64 de octeți);
+    - bitul `HAP_WAKE` (driverul Linux folosește varianta „L1A”, a cărei valoare nu era în fișierele citite).
+- `wifi/imitata.rs` (doar build-urile de test): placa imitată. Răspunde la registrele pornirii, citește din memoria DMA
+  context info și copiile secțiunilor, le compară cu fișierul de firmware, apoi scrie ALIVE pe inelul RX. Modurile ei:
+  bună, `tacuta` (fără ALIVE), `negata` (fără `NIC_READY`), `stricata` (o copie diferă → ALIVE cu starea `DEAD`).
+  **Test:** scenariul `wifi-pornire` (`wifi porneste --sim [tacuta|negata|stricata]`): pornirea reușită cu versiunile din
+  ALIVE, cele trei refuzuri cu motivul lor, placa oprită la sfârșit în toate cazurile.
 
 ## Plăci video (nivel 0, doar citire)
 
