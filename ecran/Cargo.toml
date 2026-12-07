@@ -1,0 +1,11 @@
+[package]
+name = "cyber_ecran"
+version = "0.1.0"
+edition = "2024"
+license-file = "../LICENSE"
+description = "Cyber Universe's remote screen tiles (C-189 / P6-399): the screen cut in 64x64 tiles, only the changed ones sent. no_std + alloc, no dependencies."
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
