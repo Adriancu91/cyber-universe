@@ -19,7 +19,7 @@ struct B<'a> {
     res: &'a dyn Resources,
     boxes: Vec<LBox>,
     of_node: Vec<Vec<super::BoxId>>,
-    /// The list-item counters of the lists we are in: (next value, step).
+    /// The list-item counters of the lists we are in: (current value, a list item's default increment).
     lists: Vec<(i32, i32)>,
     quote_depth: usize,
     /// Boxes whose first line already has its ::first-letter (an inner one wins over an outer one).
@@ -315,9 +315,14 @@ impl<'a> B<'a> {
         if list {
             let e = self.doc.element(n).unwrap();
             let reversed = e.name == "ol" && e.attr("reversed").is_some();
-            let count = self.doc.children(n).iter().filter(|&&c| self.st.get(c).is_some_and(|cs| cs.display == Display::ListItem)).count() as i32;
-            let start = e.attr("start").and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(if reversed { count } else { 1 });
-            self.lists.push((start, if reversed { -1 } else { 1 }));
+            let start = e.attr("start").and_then(|v| v.trim().parse::<i32>().ok());
+            let cur = match (start, reversed) {
+                (Some(v), false) => v - 1,
+                (Some(v), true) => v + 1,
+                (None, false) => 0,
+                (None, true) => self.reversed_start(n),
+            };
+            self.lists.push((cur, if reversed { -1 } else { 1 }));
         }
         let inside = if s.display == Display::ListItem { self.list_marker(n, bx) } else { None };
         let mut entries = Vec::new();
@@ -514,20 +519,59 @@ impl<'a> B<'a> {
         Letter::Empty
     }
 
+    /// What element `n` (style `s`) does to the list-item counter of its list: its `counter-increment` (a list
+    /// item's default: 1, or -1 in a reversed list), then its `value` or `counter-set`. Returns the value after.
+    fn list_value(&mut self, n: Option<NodeId>, s: &ComputedStyle) -> i32 {
+        let (inc, set) = self.list_ops(n, s, self.lists.last().map_or(1, |l| l.1));
+        match self.lists.last_mut() {
+            Some((cur, _)) => {
+                *cur = set.unwrap_or(cur.wrapping_add(inc));
+                *cur
+            }
+            None => set.unwrap_or(1),
+        }
+    }
+
+    /// Element `n`'s (or a pseudo-element's, None) increment and set of the list-item counter (`dir`: a list item's
+    /// default increment).
+    fn list_ops(&self, n: Option<NodeId>, s: &ComputedStyle, dir: i32) -> (i32, Option<i32>) {
+        let find = |l: &Option<Rc<[(String, i32)]>>| l.iter().flat_map(|l| l.iter()).find(|(k, _)| k == "list-item").map(|t| t.1);
+        let item = s.display == Display::ListItem;
+        let inc = find(&s.counter_increment).unwrap_or(if item { dir } else { 0 });
+        let value = if item { n.and_then(|n| self.doc.element(n)).and_then(|e| e.attr("value")).and_then(|v| v.trim().parse::<i32>().ok()) } else { None };
+        (inc, value.or(find(&s.counter_set)))
+    }
+
+    /// A reversed list's counter before its first item, without `start` (CSS Lists 3 §4.4.2, HTML ordinal values),
+    /// the first value set, plus the counting down to that element; with none, the whole count down plus the last
+    /// step, so that the last item ends on that step's size.
+    fn reversed_start(&self, n: NodeId) -> i32 {
+        let (mut sum, mut last) = (0i32, 0i32);
+        // The list's descendants in tree order, not entering nested lists (they count on their own).
+        let mut stack: Vec<NodeId> = self.doc.children(n).iter().rev().copied().collect();
+        while let Some(c) = stack.pop() {
+            let Some(s) = self.st.get(c) else { continue };
+            if s.display == Display::None {
+                continue;
+            }
+            if !self.doc.is_html(c, &["ol", "ul", "menu", "dir"]) {
+                stack.extend(self.doc.children(c).iter().rev().copied());
+            }
+            let (inc, set) = self.list_ops(Some(c), s, -1);
+            if inc != 0 {
+                sum = sum.wrapping_sub(inc);
+                last = inc;
+            }
+            if let Some(v) = set {
+                return v.wrapping_add(sum);
+            }
+        }
+        sum.wrapping_sub(last)
+    }
+
     fn list_marker(&mut self, n: NodeId, bx: super::BoxId) -> Option<[Inline; 3]> {
         let s = self.boxes[bx].style.clone();
-        let value = {
-            let e = self.doc.element(n);
-            let own = e.and_then(|e| e.attr("value")).and_then(|v| v.trim().parse::<i32>().ok());
-            match self.lists.last_mut() {
-                Some((next, step)) => {
-                    let v = own.unwrap_or(*next);
-                    *next = v + *step;
-                    v
-                }
-                None => own.unwrap_or(1),
-            }
-        };
+        let value = self.list_value(Some(n), &s);
         let mstyle = self.st.marker(n).cloned().unwrap_or_else(|| s.clone());
         let text = if s.list_style_image.is_some() { "\u{2022} ".into() } else { marker_text(s.list_style_type, value) };
         if text.is_empty() {
@@ -647,14 +691,7 @@ impl<'a> B<'a> {
             }
             // A list item gets its marker, numbered in its list.
             if s.display == Display::ListItem {
-                let value = match self.lists.last_mut() {
-                    Some((next, step)) => {
-                        let v = *next;
-                        *next = v + *step;
-                        v
-                    }
-                    None => 1,
-                };
+                let value = self.list_value(None, &s);
                 let text = if s.list_style_image.is_some() { "\u{2022} ".into() } else { marker_text(s.list_style_type, value) };
                 if !text.is_empty() {
                     self.boxes[b].marker = Some((text, s.clone()));
@@ -862,6 +899,10 @@ impl<'a> B<'a> {
             && self.doc.element(k).is_some()
         {
             self.counter_ops(&s, self.doc.parent(k).unwrap_or(Document::ROOT));
+            // Other elements may count in their list's numbering too.
+            if s.display != Display::ListItem && !self.lists.is_empty() && self.list_ops(Some(k), &s, 0) != (0, None) {
+                self.list_value(Some(k), &s);
+            }
         }
     }
 

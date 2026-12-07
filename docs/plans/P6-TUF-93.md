@@ -617,3 +617,7 @@
   blocurile cu înălțime auto până la primul cu înălțime (Quirks Mode §3.5), și la așezare și la lățimile
   intrinseci; o cutie absolută între `top` și `bottom` dă înălțimea aceea conținutului când i se calculează
   lățimea (un element înlocuit cu `height: 100%` și proporție își ia lățimea din ea).
+- **8 dec (liste inverse):** numerotarea unei liste se ține ca un contor: fiecare element își aplică
+  `counter-increment: list-item` (implicit 1, sau -1 într-o listă inversă), apoi `value` / `counter-set`; și alte
+  elemente din listă care numără în `list-item` contează. O listă `reversed` fără `start` pornește de la prima
+  valoare dată plus pașii până la ea, iar fără valori de la suma pașilor plus ultimul pas (CSS Lists 3 §4.4.2).

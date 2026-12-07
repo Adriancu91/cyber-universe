@@ -1110,3 +1110,20 @@ fn quirks_percent_height_sees_through_auto_blocks() {
     assert_eq!(bb(&d, &l, "#p").h, 40.0);
     assert_eq!(bb(&d, &l, "#a").w, 60.0);
 }
+
+
+#[test]
+fn reversed_list_counts_down_to_values_and_custom_steps() {
+    // A value on the second item puts the first one above it; a custom step counts down by it, and the list ends
+    // on the last item's step; an element inside an item that counts in the list counts in the start too.
+    let (d, l) = lay(
+        r#"<ol reversed><li id=a>x<li value=6>y<li id=b>z</ol>
+        <ol reversed><li id=c>x<li style="counter-increment: list-item -2">y<li id=e>z</ol>
+        <ol reversed><li id=f>x<div style="counter-increment: list-item -1"></div><li id=g>y</ol>"#,
+        300.0,
+    );
+    let m = |q: &str| l.boxes[l.of_node[node(&d, q)][0]].marker.clone().map(|m| m.0).unwrap_or_default();
+    assert_eq!((m("#a"), m("#b")), ("7. ".into(), "5. ".into()));
+    assert_eq!((m("#c"), m("#e")), ("4. ".into(), "1. ".into()));
+    assert_eq!((m("#f"), m("#g")), ("3. ".into(), "1. ".into()));
+}
