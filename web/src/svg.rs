@@ -626,8 +626,8 @@ fn path_data(d: &str) -> Vec<Sub> {
 /// The inherited painting properties.
 #[derive(Clone, Debug)]
 struct St {
-    fill: Option<Rgba>,
-    stroke: Option<Rgba>,
+    fill: Option<PaintV>,
+    stroke: Option<PaintV>,
     stroke_width: f32,
     fill_opacity: f32,
     stroke_opacity: f32,
@@ -645,7 +645,7 @@ struct St {
 impl Default for St {
     fn default() -> St {
         St {
-            fill: Some(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }),
+            fill: Some(PaintV::Color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 })),
             stroke: None,
             stroke_width: 1.0,
             fill_opacity: 1.0,
@@ -670,6 +670,110 @@ fn opacity(v: &str) -> Option<f32> {
     Some(n.clamp(0.0, 1.0))
 }
 
+/// A `fill` or `stroke` value: a color, or a paint server (gradient, pattern) by id with its fallback color.
+#[derive(Clone, Debug)]
+enum PaintV {
+    Color(Rgba),
+    Server(String, Option<Rgba>),
+}
+
+/// A gradient's way past its ends (`spreadMethod`).
+#[derive(Clone, Copy, PartialEq)]
+enum Spread {
+    Pad,
+    Reflect,
+    Repeat,
+}
+
+/// A paint ready to color pixels (premultiplied RGBA in 0..1, from device coordinates).
+enum Painter {
+    Solid([f32; 4]),
+    Linear { inv: M, p0: (f32, f32), p1: (f32, f32), stops: Vec<(f32, [f32; 4])>, spread: Spread },
+    Radial { inv: M, c: (f32, f32), f: (f32, f32), r: f32, stops: Vec<(f32, [f32; 4])>, spread: Spread },
+    /// A pattern tile drawn at `scale` (x, y) device pixels per pattern unit.
+    Tile { inv: M, x: f32, y: f32, w: f32, h: f32, scale: (f32, f32), tw: usize, th: usize, px: Vec<[f32; 4]> },
+}
+
+fn premul(c: Rgba, a: f32) -> [f32; 4] {
+    let a = (c.a as f32 * a).clamp(0.0, 1.0);
+    [c.r as f32 / 255.0 * a, c.g as f32 / 255.0 * a, c.b as f32 / 255.0 * a, a]
+}
+
+fn spread(t: f32, s: Spread) -> f32 {
+    let fl = |v: f32| raster::libm_floor(v) as f32;
+    match s {
+        Spread::Pad => t.clamp(0.0, 1.0),
+        Spread::Repeat => t - fl(t),
+        Spread::Reflect => {
+            let u = t - 2.0 * fl(t / 2.0);
+            if u > 1.0 { 2.0 - u } else { u }
+        }
+    }
+}
+
+fn stop_color(stops: &[(f32, [f32; 4])], t: f32) -> [f32; 4] {
+    let Some(first) = stops.first() else { return [0.0; 4] };
+    if t <= first.0 {
+        return first.1;
+    }
+    for w in stops.windows(2) {
+        let ((a, ca), (b, cb)) = (w[0], w[1]);
+        if t <= b {
+            let k = if b > a { (t - a) / (b - a) } else { 1.0 };
+            return [0, 1, 2, 3].map(|i| ca[i] + (cb[i] - ca[i]) * k);
+        }
+    }
+    stops[stops.len() - 1].1
+}
+
+fn invert(m: &M) -> Option<M> {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
+    Some([a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])])
+}
+
+impl Painter {
+    fn at(&self, x: f32, y: f32) -> [f32; 4] {
+        match self {
+            Painter::Solid(c) => *c,
+            Painter::Linear { inv, p0, p1, stops, spread: s } => {
+                let (u, v) = apply(inv, x, y);
+                let (dx, dy) = (p1.0 - p0.0, p1.1 - p0.1);
+                let len2 = dx * dx + dy * dy;
+                let t = if len2 > 0.0 { ((u - p0.0) * dx + (v - p0.1) * dy) / len2 } else { 1.0 };
+                stop_color(stops, spread(t, *s))
+            }
+            Painter::Radial { inv, c, f, r, stops, spread: s } => {
+                let (u, v) = apply(inv, x, y);
+                // The circle through the point, of center f + t (c - f) and radius t r.
+                let (dx, dy) = (u - f.0, v - f.1);
+                let (ex, ey) = (c.0 - f.0, c.1 - f.1);
+                let a = ex * ex + ey * ey - r * r;
+                let b = dx * ex + dy * ey;
+                let dd = dx * dx + dy * dy;
+                let t = if a.abs() < 1e-9 {
+                    if b.abs() < 1e-9 { 0.0 } else { dd / (2.0 * b) }
+                } else {
+                    let disc = (b * b - a * dd).max(0.0);
+                    let sq = sqrt64(disc as f64) as f32;
+                    if a < 0.0 { (b - sq) / a } else { (b + sq) / a }
+                };
+                stop_color(stops, spread(t, *s))
+            }
+            Painter::Tile { inv, x: tx, y: ty, w, h, scale, tw, th, px } => {
+                let (u, v) = apply(inv, x, y);
+                let wrap = |d: f32, len: f32| d - raster::libm_floor(d / len) as f32 * len;
+                let (lx, ly) = (wrap(u - tx, *w), wrap(v - ty, *h));
+                let (sx, sy) = (((lx * scale.0) as usize).min(tw - 1), ((ly * scale.1) as usize).min(th - 1));
+                px[sy * tw + sx]
+            }
+        }
+    }
+}
+
 /// A canvas of premultiplied RGBA.
 struct Canvas {
     w: usize,
@@ -678,22 +782,18 @@ struct Canvas {
 }
 
 impl Canvas {
-    fn paint(&mut self, cov: &[u8], c: Rgba, alpha: f32) {
-        let a = (c.a as f32 * alpha).clamp(0.0, 1.0);
-        if a <= 0.0 {
-            return;
-        }
-        let (r, g, b) = (c.r as f32 / 255.0 * a, c.g as f32 / 255.0 * a, c.b as f32 / 255.0 * a);
-        for (p, &k) in self.px.iter_mut().zip(cov) {
+    fn paint(&mut self, cov: &[u8], paint: &Painter, alpha: f32) {
+        let w = self.w;
+        for (i, (p, &k)) in self.px.iter_mut().zip(cov).enumerate() {
             if k == 0 {
                 continue;
             }
-            let f = k as f32 / 255.0;
-            let inv = 1.0 - a * f;
-            p[0] = r * f + p[0] * inv;
-            p[1] = g * f + p[1] * inv;
-            p[2] = b * f + p[2] * inv;
-            p[3] = a * f + p[3] * inv;
+            let c = paint.at((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+            let f = k as f32 / 255.0 * alpha;
+            let inv = 1.0 - c[3] * f;
+            for j in 0..4 {
+                p[j] = c[j] * f + p[j] * inv;
+            }
         }
     }
 }
@@ -904,38 +1004,34 @@ impl Ctx<'_> {
         {
             st.font = f;
         }
-        let paint = |v: &str, cur: Option<Rgba>, st: &St| -> Option<Rgba> {
+        let paint = |v: &str, cur: &Option<PaintV>, st: &St| -> Option<PaintV> {
             let v = v.trim();
             if v.eq_ignore_ascii_case("none") {
                 return None;
             }
             if v.eq_ignore_ascii_case("inherit") {
-                return cur;
+                return cur.clone();
             }
             if v.eq_ignore_ascii_case("currentcolor") {
-                return Some(st.color);
+                return Some(PaintV::Color(st.color));
             }
             if let Some(r) = v.strip_prefix("url(") {
-                // A paint server (gradient, pattern) is not drawn yet: its fallback color, if any.
-                let fb = r.split_once(')').map(|x| x.1.trim()).unwrap_or("");
-                if let Some(id) = r.split(')').next().map(|s| s.trim().trim_matches(['"', '\'']).trim_start_matches('#'))
-                    && let Some(g) = self.root.find_id(id)
-                    && let Some(c) = first_stop(g)
-                {
-                    return Some(c);
-                }
-                return if fb.is_empty() || fb == "none" { None } else { color::parse_str(fb).and_then(|c| rgba(c, st)) };
+                let (inside, fb) = r.split_once(')').unwrap_or((r, ""));
+                let id = inside.trim().trim_matches(['"', '\'']).trim_start_matches('#');
+                let fb = fb.trim();
+                let fallback = if fb.is_empty() || fb == "none" { None } else { color::parse_str(fb).and_then(|c| rgba(c, st)) };
+                return Some(PaintV::Server(String::from(id), fallback));
             }
             match color::parse_str(v) {
-                Some(c) => rgba(c, st),
-                None => cur,
+                Some(c) => rgba(c, st).map(PaintV::Color),
+                None => cur.clone(),
             }
         };
         if let Some(v) = el.prop("fill") {
-            st.fill = paint(&v, parent.fill, &st);
+            st.fill = paint(&v, &parent.fill, &st);
         }
         if let Some(v) = el.prop("stroke") {
-            st.stroke = paint(&v, parent.stroke, &st);
+            st.stroke = paint(&v, &parent.stroke, &st);
         }
         if let Some(v) = el.prop("stroke-width")
             && let Some(w) = length(&v, 100.0, st.font)
@@ -1121,16 +1217,27 @@ impl Ctx<'_> {
         if let Some(subs) = shape
             && st.visible
         {
-            self.paint_shape(&subs, &st, &m, alpha, el.name == "line" || el.name == "polyline");
+            self.paint_shape(&subs, &st, &m, vp, alpha, el.name == "line" || el.name == "polyline");
         }
         self.depth -= 1;
     }
 
-    fn paint_shape(&mut self, subs: &[Sub], st: &St, m: &M, alpha: f32, open_only: bool) {
+    fn paint_shape(&mut self, subs: &[Sub], st: &St, m: &M, vp: Vp, alpha: f32, open_only: bool) {
         let (w, h) = (self.canvas.w, self.canvas.h);
         let polys: Vec<(Vec<(f32, f32)>, bool)> = subs.iter().map(|s| (flatten(s, m), s.closed)).collect();
-        if let Some(c) = st.fill
+        // The bounding box in user space (for objectBoundingBox units).
+        let bbox = {
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for s in subs {
+                for (x, y) in flatten(s, &ID) {
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                }
+            }
+            if x0 <= x1 { [x0, y0, x1 - x0, y1 - y0] } else { [0.0; 4] }
+        };
+        if let Some(fill) = &st.fill
             && !open_only
+            && let Some(c) = self.painter(fill, st, m, bbox, vp)
         {
             let mut lines = Vec::new();
             for (pts, _) in &polys {
@@ -1141,11 +1248,12 @@ impl Ctx<'_> {
             }
             if !lines.is_empty() {
                 let cov = raster::coverage(&lines, w, h, st.even_odd);
-                self.canvas.paint(&cov, c, alpha * st.fill_opacity);
+                self.canvas.paint(&cov, &c, alpha * st.fill_opacity);
             }
         }
-        if let Some(c) = st.stroke
+        if let Some(stroke) = &st.stroke
             && st.stroke_width > 0.0
+            && let Some(c) = self.painter(stroke, st, m, bbox, vp)
         {
             // The width scales with the transform (its mean scale; uneven scales are not followed).
             let k = sqrt64((m[0] * m[3] - m[1] * m[2]).abs() as f64) as f32;
@@ -1156,27 +1264,147 @@ impl Ctx<'_> {
             }
             if !lines.is_empty() {
                 let cov = raster::coverage(&lines, w, h, false);
-                self.canvas.paint(&cov, c, alpha * st.stroke_opacity);
+                self.canvas.paint(&cov, &c, alpha * st.stroke_opacity);
             }
         }
     }
-}
 
-/// The first stop color of a gradient (gradients are drawn as that color until they are supported).
-fn first_stop(g: &El) -> Option<Rgba> {
-    if !g.name.ends_with("Gradient") {
-        return None;
+    /// A paint ready for pixels: a color, or a gradient / pattern resolved against the shape (`m` its transform,
+    /// `bbox` its user-space bounding box).
+    fn painter(&mut self, p: &PaintV, st: &St, m: &M, bbox: [f32; 4], vp: Vp) -> Option<Painter> {
+        let (id, fallback) = match p {
+            PaintV::Color(c) => return Some(Painter::Solid(premul(*c, 1.0))),
+            PaintV::Server(id, fb) => (id, fb),
+        };
+        let fb = || fallback.map(|c| Painter::Solid(premul(c, 1.0)));
+        let root = self.root;
+        let Some(el) = root.find_id(id) else { return fb() };
+        // The attributes and children a server takes over from the ones it points to (`href`).
+        let mut chain = vec![el];
+        while chain.len() < 8 {
+            let last = chain[chain.len() - 1];
+            let Some(h) = last.attr("href").or_else(|| last.attr("xlink:href")).and_then(|h| h.strip_prefix('#')) else { break };
+            match root.find_id(h) {
+                Some(next) if !chain.iter().any(|c| core::ptr::eq(*c, next)) => chain.push(next),
+                _ => break,
+            }
+        }
+        let attr = |n: &str| chain.iter().find_map(|e| e.attr(n));
+        let bbox_units = |n: &str| attr(n) != Some("userSpaceOnUse");
+        let tf = attr(if el.name == "pattern" { "patternTransform" } else { "gradientTransform" }).map(transform).unwrap_or(ID);
+        match el.name.as_str() {
+            "linearGradient" | "radialGradient" => {
+                let obb = bbox_units("gradientUnits");
+                if obb && (bbox[2] <= 0.0 || bbox[3] <= 0.0) {
+                    return fb();
+                }
+                // A coordinate: a fraction of the box (objectBoundingBox) or a user-space length.
+                let coord = |n: &str, def: &str, along: f32| -> f32 {
+                    let v = attr(n).unwrap_or(def).trim();
+                    if obb {
+                        match v.strip_suffix('%') {
+                            Some(p) => p.trim().parse::<f32>().unwrap_or(0.0) / 100.0,
+                            None => v.parse().unwrap_or(0.0),
+                        }
+                    } else {
+                        length(v, along, st.font).unwrap_or(0.0)
+                    }
+                };
+                let space = if obb { mul(*m, mul([bbox[2], 0.0, 0.0, bbox[3], bbox[0], bbox[1]], tf)) } else { mul(*m, tf) };
+                let inv = invert(&space)?;
+                let stop_el = chain.iter().find(|e| e.kids.iter().any(|k| k.name == "stop")).copied().unwrap_or(el);
+                let mut stops: Vec<(f32, [f32; 4])> = Vec::new();
+                for k in stop_el.kids.iter().filter(|k| k.name == "stop") {
+                    let off = k.attr("offset").map(|v| {
+                        let v = v.trim();
+                        match v.strip_suffix('%') {
+                            Some(p) => p.trim().parse::<f32>().unwrap_or(0.0) / 100.0,
+                            None => v.parse().unwrap_or(0.0),
+                        }
+                    });
+                    let off = off.unwrap_or(0.0).clamp(0.0, 1.0).max(stops.last().map_or(0.0, |s| s.0));
+                    let c = k.prop("stop-color").and_then(|v| color::parse_str(&v)).and_then(|c| rgba(c, st));
+                    let o = k.prop("stop-opacity").and_then(|v| opacity(&v)).unwrap_or(1.0);
+                    stops.push((off, premul(c.unwrap_or(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }), o)));
+                }
+                match stops.len() {
+                    0 => return None,
+                    1 => return Some(Painter::Solid(stops[0].1)),
+                    _ => {}
+                }
+                let spread = match attr("spreadMethod") {
+                    Some("reflect") => Spread::Reflect,
+                    Some("repeat") => Spread::Repeat,
+                    _ => Spread::Pad,
+                };
+                if el.name == "linearGradient" {
+                    let p0 = (coord("x1", "0%", vp.w), coord("y1", "0%", vp.h));
+                    let p1 = (coord("x2", "100%", vp.w), coord("y2", "0%", vp.h));
+                    Some(Painter::Linear { inv, p0, p1, stops, spread })
+                } else {
+                    let c = (coord("cx", "50%", vp.w), coord("cy", "50%", vp.h));
+                    let r = coord("r", "50%", vp.diag());
+                    if r <= 0.0 {
+                        return Some(Painter::Solid(stops[stops.len() - 1].1));
+                    }
+                    let mut f = (attr("fx").map_or(c.0, |_| coord("fx", "50%", vp.w)), attr("fy").map_or(c.1, |_| coord("fy", "50%", vp.h)));
+                    // A focus outside the circle is moved onto it (SVG 1.1 §13.2.3).
+                    let (dx, dy) = (f.0 - c.0, f.1 - c.1);
+                    let d = sqrt64((dx * dx + dy * dy) as f64) as f32;
+                    if d > r * 0.99 {
+                        f = (c.0 + dx / d * r * 0.99, c.1 + dy / d * r * 0.99);
+                    }
+                    Some(Painter::Radial { inv, c, f, r, stops, spread })
+                }
+            }
+            "pattern" => {
+                if self.depth > 48 {
+                    return fb();
+                }
+                let obb = bbox_units("patternUnits");
+                let content_obb = attr("patternContentUnits") == Some("objectBoundingBox");
+                let val = |n: &str, along: f32, size: f32, off: f32| -> f32 {
+                    let Some(v) = attr(n) else { return 0.0 };
+                    let v = v.trim();
+                    if obb {
+                        let k = match v.strip_suffix('%') {
+                            Some(p) => p.trim().parse::<f32>().unwrap_or(0.0) / 100.0,
+                            None => v.parse().unwrap_or(0.0),
+                        };
+                        off + k * size
+                    } else {
+                        length(v, along, st.font).unwrap_or(0.0)
+                    }
+                };
+                let (x, y) = (val("x", vp.w, bbox[2], bbox[0]), val("y", vp.h, bbox[3], bbox[1]));
+                let (w, h) = (val("width", vp.w, bbox[2], 0.0), val("height", vp.h, bbox[3], 0.0));
+                if w <= 0.0 || h <= 0.0 {
+                    return None;
+                }
+                let space = mul(*m, tf);
+                let inv = invert(&space)?;
+                // The tile is drawn at the device scale of each axis, so that its edges fall where they will show.
+                let norm = |a: f32, b: f32| (sqrt64((a * a + b * b) as f64) as f32).max(0.01);
+                let scale = (norm(space[0], space[1]), norm(space[2], space[3]));
+                let (tw, th) = ((raster::libm_ceil(w * scale.0).max(1) as usize).clamp(1, 2048), (raster::libm_ceil(h * scale.1).max(1) as usize).clamp(1, 2048));
+                let scale = (tw as f32 / w, th as f32 / h);
+                let content = match chain.iter().find_map(|e| view_box(e)) {
+                    Some(vb) => view_box_matrix(vb, attr("preserveAspectRatio").unwrap_or(""), 0.0, 0.0, w, h),
+                    None if content_obb => [bbox[2], 0.0, 0.0, bbox[3], 0.0, 0.0],
+                    None => ID,
+                };
+                let cm = mul([scale.0, 0.0, 0.0, scale.1, 0.0, 0.0], content);
+                let kids_el = chain.iter().find(|e| !e.kids.is_empty()).copied().unwrap_or(el);
+                let mut sub = Ctx { root, canvas: Canvas { w: tw, h: th, px: vec![[0.0; 4]; tw * th] }, depth: self.depth + 8 };
+                let pst = sub.style_of(el, &St::default());
+                for k in &kids_el.kids {
+                    sub.draw(k, &pst, cm, vp, 1.0);
+                }
+                Some(Painter::Tile { inv, x, y, w, h, scale, tw, th, px: sub.canvas.px })
+            }
+            _ => fb(),
+        }
     }
-    let stop = g.kids.iter().find(|k| k.name == "stop")?;
-    let c = stop.prop("stop-color").unwrap_or_else(|| String::from("black"));
-    let mut c = match color::parse_str(&c)? {
-        Color::Rgba(c) => c,
-        Color::Current => return None,
-    };
-    if let Some(o) = stop.prop("stop-opacity").and_then(|v| opacity(&v)) {
-        c.a *= o as f64;
-    }
-    Some(c)
 }
 
 fn rgba(c: Color, st: &St) -> Option<Rgba> {

@@ -195,3 +195,7 @@
   (doar MathML). WPT: +135 (100 în `css-transforms`), 0 pierdute. Tot acum: elementele înlocuite cu `display: block`
   (de ex. `img { display: block }`) nu se desenau deloc — se desenează: +20, 3 pierdute (scriere verticală, nesuportată,
   care trecea doar pentru că imaginea lipsea din ambele). Bara **28,6 %**.
+- **7 dec, degradeuri și modele în SVG:** `linearGradient`, `radialGradient` (focar, unități, transformare,
+  `spreadMethod`, `href`) și `pattern` (placa desenată la scara ecranului pe fiecare axă, apoi repetată). WPT: **+103**
+  (testele `css-transforms/matrix` și `transform-origin` își desenează pătratul de verificare cu un model), 0 pierdute.
+  Bara **28,9 %**.

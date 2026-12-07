@@ -99,8 +99,10 @@
     fonturilor (`raster::coverage`). Un fundal SVG se desenează la mărimea plăcii lui (cu dimensiunile naturale
     lipsă completate ca în CSS Images 3 §5.3); un `<img>` SVG la mărimea lui implicită. Un `<svg>` scris direct în
     pagină e un element înlocuit (mărimea din `width` / `height` / `viewBox`, altfel 300 × 150), desenat la mărimea
-    cutiei lui. Încă nu: degradeuri și modele (se folosește prima culoare a degradeului), tăieri, măști, filtre, text,
-    stilurile paginii aplicate formelor SVG.
+    cutiei lui. Servere de vopsea: degradeu liniar și radial (cu focar,
+    `gradientUnits`, `gradientTransform`, `spreadMethod`, opriri moștenite prin `href`) și modele (`pattern`, cu
+    `patternUnits` / `patternContentUnits`, `viewBox`, `patternTransform`), cu culoarea de rezervă din `url(#x) culoare`.
+    Încă nu: tăieri, măști, filtre, text, stilurile paginii aplicate formelor SVG.
 
   - **Pictarea** (`paint`; ordinea din CSS 2.1 anexa E: `z-index` negativ sub conținutul obișnuit, elementele
     flex / grid în ordinea dată de `order`, `z-index` pe elementele flex / grid): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru

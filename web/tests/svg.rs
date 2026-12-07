@@ -90,3 +90,39 @@ fn use_and_inherited_paint() {
     assert_eq!(at(&px, 20, 5, 5), (255, 0, 128, 0));
     assert_eq!(at(&px, 20, 15, 5), (255, 255, 255, 0));
 }
+
+#[test]
+fn gradients_and_patterns() {
+    let s = Svg::parse(
+        r##"<svg width="100" height="40">
+            <defs>
+              <linearGradient id="g"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+              <linearGradient id="g2" href="#g" spreadMethod="pad"/>
+              <radialGradient id="r" gradientUnits="userSpaceOnUse" cx="80" cy="20" r="10">
+                <stop offset="0" stop-color="red"/><stop offset="100%" stop-color="blue"/></radialGradient>
+              <pattern id="p" patternUnits="userSpaceOnUse" width="4" height="4">
+                <rect width="2" height="4" fill="lime"/><rect x="2" width="2" height="4" fill="black"/></pattern>
+            </defs>
+            <rect width="50" height="10" fill="url(#g2)"/>
+            <rect x="60" width="40" height="40" fill="url(#r)"/>
+            <rect y="20" width="40" height="20" fill="url(#p) red"/>
+            <rect x="45" y="30" width="5" height="5" fill="url(#missing) yellow"/>
+        </svg>"##,
+    )
+    .unwrap();
+    let px = s.render(100, 40);
+    // Across the box: dark on the left, light on the right, mid-gray in the middle.
+    assert!(at(&px, 100, 1, 5).1 < 10);
+    assert!(at(&px, 100, 48, 5).1 > 240);
+    let mid = at(&px, 100, 25, 5).1;
+    assert!((120..=135).contains(&mid), "{mid}");
+    // Red at the radial center, blue past its radius (padded).
+    let c = at(&px, 100, 80, 20);
+    assert!(c.1 > 230 && c.3 < 30, "{c:?}");
+    assert_eq!(at(&px, 100, 98, 2), (255, 0, 0, 255));
+    // The pattern's stripes repeat every 4 px; a missing server falls back to its color.
+    assert_eq!(at(&px, 100, 1, 25), (255, 0, 255, 0));
+    assert_eq!(at(&px, 100, 3, 25), (255, 0, 0, 0));
+    assert_eq!(at(&px, 100, 9, 25), (255, 0, 255, 0));
+    assert_eq!(at(&px, 100, 47, 32), (255, 255, 255, 0));
+}
