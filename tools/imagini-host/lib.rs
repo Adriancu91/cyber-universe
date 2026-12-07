@@ -11,3 +11,6 @@ pub mod jpeg;
 #[path = "../../user/src/gif.rs"]
 #[allow(dead_code)]
 pub mod gif;
+#[path = "../../user/src/webp.rs"]
+#[allow(dead_code)]
+pub mod webp;

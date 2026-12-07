@@ -3,7 +3,7 @@
 //! standard parses it, the page's CSS (its `<style>` elements, `style` attributes and the stylesheets it links to),
 //! the cascade, CSS 2.1 layout (blocks, lines, floats, positioning, tables, lists) and text in the Go fonts of
 //! /fonts. The page comes over HTTPS only with a checked certificate (http_client.rs, web_get.rs); pictures (PNG,
-//! JPEG, GIF, BMP) take their place in the page as they arrive.
+//! JPEG, GIF, WebP, BMP) take their place in the page as they arrive.
 //!   navigator [adresa]          without an address: the home page (bookmarks and the latest pages visited)
 //! Bar: Inapoi, Inainte, Reincarca, Acasa, the address (a click or Ctrl+L to write; Enter opens), Semn (bookmark).
 //! Keys on the page: Up/Down, Home/End, Space = one screen down, Backspace = back, Tab = next link or field, Enter =
@@ -42,6 +42,9 @@ mod bmp;
 #[path = "../gif.rs"]
 #[allow(dead_code)]
 mod gif;
+#[path = "../webp.rs"]
+#[allow(dead_code)]
+mod webp;
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -607,6 +610,8 @@ fn decode_picture(data: &[u8]) -> Result<png::Picture, String> {
         bmp::decode(data)
     } else if gif::is_gif(data) {
         gif::decode(data)
+    } else if webp::is_webp(data) {
+        webp::decode(data)
     } else {
         Err(String::from("format de imagine necunoscut"))
     }
@@ -641,7 +646,7 @@ fn is_download(content_type: Option<&str>, disposition: Option<&str>) -> bool {
         return true;
     }
     let t = content_type.unwrap_or("text/html").to_ascii_lowercase();
-    !(t.starts_with("text/") || t.starts_with("image/png") || t.starts_with("image/jpeg") || t.starts_with("image/bmp") || t.starts_with("image/gif") || t.contains("html") || t.contains("xml"))
+    !(t.starts_with("text/") || t.starts_with("image/png") || t.starts_with("image/jpeg") || t.starts_with("image/bmp") || t.starts_with("image/gif") || t.starts_with("image/webp") || t.contains("html") || t.contains("xml"))
 }
 
 
@@ -832,7 +837,7 @@ impl Browser {
             return false;
         }
         let url = self.page.images[i].clone();
-        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/bmp", MAX_PICTURE)
+        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/webp, image/bmp", MAX_PICTURE)
             .map_err(|e| e.to_string())
             .and_then(|r| if r.status == 200 { decode_picture(&r.body) } else { Err(format!("serverul a raspuns {}", r.status)) });
         match result {

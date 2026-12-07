@@ -82,6 +82,30 @@ def main():
     white.alpha_composite(a)
     with open(os.path.join(D, "adam7-alfa.png.rgb"), "wb") as f:
         f.write(struct.pack("<HH", *a.size) + white.convert("RGB").tobytes())
+    # WebP lossless: a photo-like picture (predictor + colour transforms), few colours (colour indexing), alpha, a
+    # larger one (prefix groups by region), and every compression effort (method 0..6).
+    im.save(os.path.join(D, "vp8l.webp"), lossless=True)
+    im.quantize(12).convert("RGB").save(os.path.join(D, "vp8l-paleta.webp"), lossless=True)
+    im.quantize(2).convert("RGB").save(os.path.join(D, "vp8l-2culori.webp"), lossless=True)
+    picture(333, 211).save(os.path.join(D, "vp8l-mare.webp"), lossless=True, method=6)
+    picture(64, 40).save(os.path.join(D, "vp8l-m0.webp"), lossless=True, method=0)
+    noisy = picture(160, 120)
+    px, seed = noisy.load(), 12345
+    for y in range(120):
+        for x in range(160):
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+            r, g, b = px[x, y]
+            n = seed >> 16
+            px[x, y] = ((r + n % 41) % 256, (g + n % 23) % 256, (b + n % 67) % 256)
+    noisy.save(os.path.join(D, "vp8l-zgomot.webp"), lossless=True, method=4)
+    for n in ["vp8l.webp", "vp8l-paleta.webp", "vp8l-2culori.webp", "vp8l-mare.webp", "vp8l-m0.webp", "vp8l-zgomot.webp"]:
+        ref(n)
+    rgba.save(os.path.join(D, "vp8l-alfa.webp"), lossless=True)
+    a = Image.open(os.path.join(D, "vp8l-alfa.webp")).convert("RGBA")
+    white = Image.new("RGBA", a.size, (255, 255, 255, 255))
+    white.alpha_composite(a)
+    with open(os.path.join(D, "vp8l-alfa.webp.rgb"), "wb") as f:
+        f.write(struct.pack("<HH", *a.size) + white.convert("RGB").tobytes())
     # GIF: 256 colours, 16 colours, interlaced, transparent (over white), two frames (only the first is shown), a frame
     # smaller than the screen.
     im.quantize(256).save(os.path.join(D, "culori256.gif"))
