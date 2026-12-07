@@ -1039,6 +1039,15 @@ pub static TRAIN_513_ATTN_F1_IN_CYCLE: core::sync::atomic::AtomicBool = core::sy
 /// `gpu atentie-tc16-sim … h16` (test build). Off by default.
 pub static TRAIN_513_ATTN_H16_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-405 (C-173 F step F-e, cyber-gpu `7501050`, note `C-173_Fe_pas-atentie-fa.md`): the 8-bit step's attention on
+/// FlashAttention F7 — `Plan::with_flash` (lse in place of P), `step_mixed_flash`, the four programs
+/// (`flash_step::FlashPrograms`) put in by `flash_step::finish_flash` as the LAST rewrite of the zone, then
+/// `flash_step::splice_dsum` on the 8-bit chain's QMD list (one `attn_dsum` before every `attn_back_kv_fa`). Needs the
+/// whole attention on the f16 circuits (`--atentie-tc16`, `-v4`, `-ds`, `--pas-atentie-fwd-tc`); refused with `-f1`,
+/// `-h16`, `-v6`, `-pmax2`, the accumulation. The `atentie-513` probe is not run on a flash plan. `--pas-atentie-fa`
+/// only (cycle). Off by default.
+pub static TRAIN_513_ATTN_FA_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-302 (C-169 S4e, cyber-gpu `2ffe510`, note `C-169_S4e_pas-q8-v10.md`): with [`TRAIN_513_Q8_IN_CYCLE`], the tied head
 /// (`inainte:logit`) on `mm_tc_v10_nt` too: `q8_train::plan_v10_head`, `v10_step::finish` first, then `q8_train::finish`
 /// with `n_in + 1`. `--pas-q8-v10` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v10` (test build). Off by default.

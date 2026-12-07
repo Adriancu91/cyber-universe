@@ -769,6 +769,12 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::attn_back_h16::ATTN_BACK_TILE0_TC_H16, c::attn_back_tile0_tc_h16_on_cpu, c::ATTN_BACK_TILE0_TC_H16_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::attn_back_h16::ATTN_BACK_TILE_TC16_H16, c::attn_back_tile_tc16_h16_on_cpu, c::ATTN_BACK_TILE_TC16_H16_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::attn_back_h16::ATTN_BACK_TILE_TC16_H16_PM, c::attn_back_tile_tc16_h16_pm_on_cpu, c::ATTN_BACK_TILE_TC16_H16_PM_NEEDS);
+            // P6-405 (C-173 F-e, cyber-gpu `7501050`): FlashAttention F7's four programs (`--pas-atentie-fa`); the stand-ins are
+            // `gpu_compute::attn_flash` (bit for bit in cyber-gpu T442 / T445–T447), a hypothesis until the board runs them.
+            cp.register_program_with_needs(nvidia_ga104::attn_fwd_fa::ATTN_FWD_FA, c::attn_fwd_fa_on_cpu, c::ATTN_FWD_FA_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_dsum::ATTN_DSUM, c::attn_dsum_on_cpu, c::ATTN_DSUM_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_back_kv_fa::ATTN_BACK_KV_FA, c::attn_back_kv_fa_on_cpu, c::ATTN_BACK_KV_FA_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_back_h16::ATTN_BACK_TILE_TC16_H16_DQ, c::attn_back_tile_tc16_h16_dq_on_cpu, c::ATTN_BACK_TILE_TC16_H16_DQ_NEEDS);
             // P6-188 (cyber-gpu note C-157_P2x step 2): the tiled training matmul (`mm_train_tile`, the same cbuf as
             // `mm_train`, 8 KiB shared, one barrier).
             cp.register_program_with_needs(nvidia_ga104::mm_train_tile::MM_TRAIN_TILE, c::mm_train_tile_on_cpu, c::MM_TRAIN_TILE_NEEDS);
