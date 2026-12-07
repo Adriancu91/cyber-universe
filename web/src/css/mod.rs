@@ -1,5 +1,6 @@
 //! CSS: syntax (tokenizer + parser, CSS Syntax 3), then selectors, values and the cascade.
 
+pub mod calc;
 pub mod color;
 mod named_colors;
 pub mod media;

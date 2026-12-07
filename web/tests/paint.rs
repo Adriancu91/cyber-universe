@@ -133,3 +133,33 @@ fn hit_test() {
     let div = (0..p.doc.nodes.len()).find(|&n| p.doc.element(n).is_some_and(|e| e.attr("id") == Some("d"))).unwrap();
     assert_eq!(p.list.hit(5.0, 40.0), Some(div));
 }
+
+#[test]
+fn transforms() {
+    // translate with a percentage of the box; scale about the centre; a quarter turn; a 45° turn (a quad).
+    let p = render(
+        r#"<div style="position:absolute;left:0;top:0;width:20px;height:10px;background:red;transform:translate(50%, 100%)"></div>
+        <div style="position:absolute;left:100px;top:0;width:20px;height:20px;background:blue;scale:2"></div>
+        <div style="position:absolute;left:0;top:60px;width:40px;height:10px;background:lime;transform:rotate(90deg)"></div>
+        <div style="position:absolute;left:100px;top:80px;width:20px;height:20px;background:black;transform:rotate(45deg)"></div>"#,
+        0.0,
+    );
+    // Moved by (10, 10).
+    assert_eq!(at(&p, 5, 5), 0xFFFFFF);
+    assert_eq!(at(&p, 12, 12), 0xFF0000);
+    assert_eq!(at(&p, 29, 19), 0xFF0000);
+    // 20x20 at (100, 0) scaled 2 about its centre (110, 10): (90..130, -10..30).
+    assert_eq!(at(&p, 92, 25), 0x0000FF);
+    assert_eq!(at(&p, 128, 2), 0x0000FF);
+    assert_eq!(at(&p, 131, 5), 0xFFFFFF);
+    // 40x10 at (0, 60) turned about (20, 65): 10 wide, 40 high, (15..25, 45..85).
+    assert_eq!(at(&p, 20, 47), 0x00FF00);
+    assert_eq!(at(&p, 20, 83), 0x00FF00);
+    assert_eq!(at(&p, 5, 65), 0xFFFFFF);
+    // The diamond around (110, 90): its points reach ~14 px out, its corners' box stays empty.
+    assert_eq!(at(&p, 110, 77), 0x000000);
+    assert_eq!(at(&p, 123, 90), 0x000000);
+    assert_eq!(at(&p, 101, 81), 0xFFFFFF);
+    // The hit test follows the moved box.
+    assert!(p.list.hit(25.0, 15.0).is_some());
+}

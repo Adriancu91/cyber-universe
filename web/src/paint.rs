@@ -19,6 +19,62 @@ pub enum Item {
     Image { node: NodeId, r: Rect },
     PushClip(Rect),
     PopClip,
+    /// A filled quadrilateral (a rectangle under a rotation or skew), corners in order.
+    Quad { p: [(f32, f32); 4], color: Rgba },
+}
+
+/// A 2D affine matrix [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f.
+type M = [f32; 6];
+
+fn mul(a: M, b: M) -> M {
+    [
+        a[0] * b[0] + a[2] * b[1],
+        a[1] * b[0] + a[3] * b[1],
+        a[0] * b[2] + a[2] * b[3],
+        a[1] * b[2] + a[3] * b[3],
+        a[0] * b[4] + a[2] * b[5] + a[4],
+        a[1] * b[4] + a[3] * b[5] + a[5],
+    ]
+}
+
+fn apply(m: M, (x, y): (f32, f32)) -> (f32, f32) {
+    (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
+}
+
+fn corners(r: Rect) -> [(f32, f32); 4] {
+    [(r.x, r.y), (r.right(), r.y), (r.right(), r.bottom()), (r.x, r.bottom())]
+}
+
+fn bbox(p: &[(f32, f32)]) -> Rect {
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for &(x, y) in p {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/// True when the matrix keeps rectangles axis-aligned (scales, translations, quarter turns).
+fn axis_aligned(m: M) -> bool {
+    (m[1] == 0.0 && m[2] == 0.0) || (m[0] == 0.0 && m[3] == 0.0)
+}
+
+/// The transform of a box: its matrix about the transform origin (CSS Transforms 1 §6, Transforms 2 for the
+/// individual properties: translate, rotate, scale, then transform).
+fn matrix_of(s: &ComputedStyle, r: Rect) -> M {
+    let ox = r.x + s.transform_origin.0.resolve(r.w);
+    let oy = r.y + s.transform_origin.1.resolve(r.h);
+    let mut m: M = [1.0, 0.0, 0.0, 1.0, ox, oy];
+    for op in s.translate.iter().chain(s.rotate.iter()).chain(s.scale.iter()).chain(s.transform.iter()) {
+        let step = match *op {
+            crate::style::TOp::Translate(x, y) => [1.0, 0.0, 0.0, 1.0, x.resolve(r.w), y.resolve(r.h)],
+            crate::style::TOp::Matrix(k) => k,
+        };
+        m = mul(m, step);
+    }
+    mul(m, [1.0, 0.0, 0.0, 1.0, -ox, -oy])
 }
 
 /// A region the hit test looks at: the element of `node` covers `r`.
@@ -100,6 +156,51 @@ impl Builder<'_> {
         if alpha <= 0.0 {
             return;
         }
+        if !root && self.style(b).has_transform() {
+            let (i0, r0) = (self.out.items.len(), self.out.regions.len());
+            self.stack_inner(b, alpha, root);
+            let m = matrix_of(&self.style(b).clone(), self.lay.boxes[b].frame.border_box());
+            if m != [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
+                self.transform_from(i0, r0, m);
+            }
+            return;
+        }
+        self.stack_inner(b, alpha, root);
+    }
+
+    /// Moves what was added since (`i0`, `r0`) through the matrix `m`.
+    fn transform_from(&mut self, i0: usize, r0: usize, m: M) {
+        let aligned = axis_aligned(m);
+        for it in &mut self.out.items[i0..] {
+            match it {
+                Item::Rect { r, color } => {
+                    let p = corners(*r).map(|c| apply(m, c));
+                    *it = if aligned { Item::Rect { r: bbox(&p), color: *color } } else { Item::Quad { p, color: *color } };
+                }
+                Item::Quad { p, .. } => *p = p.map(|c| apply(m, c)),
+                Item::Image { r, .. } => *r = bbox(&corners(*r).map(|c| apply(m, c))),
+                Item::PushClip(r) => *r = bbox(&corners(*r).map(|c| apply(m, c))),
+                Item::Text { x, y, style, .. } => {
+                    (*x, *y) = apply(m, (*x, *y));
+                    // A uniform scale scales the text; other transforms only move it.
+                    let k = if m[1] == 0.0 && m[2] == 0.0 && m[0] == m[3] { m[0] } else { 1.0 };
+                    if k != 1.0 && k > 0.0 {
+                        let mut st = (**style).clone();
+                        st.font_size *= k;
+                        st.letter_spacing *= k;
+                        st.word_spacing *= k;
+                        *style = Rc::new(st);
+                    }
+                }
+                Item::PopClip => {}
+            }
+        }
+        for g in &mut self.out.regions[r0..] {
+            g.r = bbox(&corners(g.r).map(|c| apply(m, c)));
+        }
+    }
+
+    fn stack_inner(&mut self, b: BoxId, alpha: f32, root: bool) {
         if !root || self.lay.boxes[b].style.background_color.a > 0.0 {
             self.background(b, alpha, root);
         }
@@ -173,7 +274,7 @@ impl Builder<'_> {
                 floats.push(k);
             } else if matches!(self.lay.boxes[k].kind, Kind::InlineBlock | Kind::Replaced) {
                 // Painted with the inline content.
-            } else if self.style(k).opacity < 1.0 {
+            } else if self.style(k).opacity < 1.0 || self.style(k).has_transform() {
                 positioned.push(k);
             } else {
                 blocks.push(k);
@@ -435,6 +536,43 @@ pub fn draw(list: &DisplayList, t: &mut Target, fonts: &FontSet, images: &dyn Im
                 }
                 draw_text(t, clip, fonts, *x, *y, text, style, *color);
             }
+            Item::Quad { p, color } => fill_quad(t, clip, p, *color),
+        }
+    }
+}
+
+/// Fills a convex quadrilateral: a pixel is in when its centre is.
+fn fill_quad(t: &mut Target, clip: (i32, i32, i32, i32), p: &[(f32, f32); 4], color: Rgba) {
+    let cover = (color.a * 255.0 + 0.5) as u32;
+    if cover == 0 {
+        return;
+    }
+    let q = p.map(|(x, y)| (x - t.scroll_x, y - t.scroll_y));
+    let b = bbox(&q);
+    let y0 = floor(b.y).max(clip.1);
+    let y1 = (floor(b.bottom()) + 1).min(clip.3);
+    for y in y0..y1 {
+        let cy = y as f32 + 0.5;
+        let (mut xl, mut xr) = (f32::INFINITY, f32::NEG_INFINITY);
+        for i in 0..4 {
+            let (a, c) = (q[i], q[(i + 1) % 4]);
+            if (a.1 <= cy && c.1 > cy) || (c.1 <= cy && a.1 > cy) {
+                let x = a.0 + (cy - a.1) / (c.1 - a.1) * (c.0 - a.0);
+                xl = xl.min(x);
+                xr = xr.max(x);
+            }
+        }
+        if xl >= xr {
+            continue;
+        }
+        let x0 = floor(xl + 0.5).max(clip.0);
+        let x1 = floor(xr + 0.5).min(clip.2);
+        if x1 <= x0 {
+            continue;
+        }
+        let row = &mut t.pixels[y as usize * t.stride + x0 as usize..y as usize * t.stride + x1 as usize];
+        for px in row {
+            *px = blend(*px, color, cover);
         }
     }
 }

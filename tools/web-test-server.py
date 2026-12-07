@@ -14,7 +14,8 @@ the guest reaches them as 10.0.2.2. Pages:
   /n1                 P6-TUF-92 (navigator N1, our own engine): floats, positioning, a complex table, lists, font
                       sizes, a linked stylesheet (/n1.css) and a link at a known place for the click test
   /n1.css             its stylesheet
-  /n2                 P6-TUF-93 (navigator N2): flexbox and grid — a header row, a sidebar beside a growing column, wrapping
+  /n2                 P6-TUF-93 (navigator N2): flexbox and grid, var() / calc() / transform (the link the test clicks
+                      is placed by all three) — a header row, a sidebar beside a growing column, wrapping
                       cards with gaps, an auto-fill grid, grid areas, and a link placed only by flex alignment for the
                       click test
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
@@ -209,10 +210,11 @@ td, th { border: 1px solid #aab; padding: 4px 10px } th { background: #eef }
 N2 = """<!DOCTYPE html><html lang="ro"><head><meta charset="utf-8"><title>Pagina N2</title>
 <style>
 body { margin: 0; font-family: sans-serif; color: #203040 }
-#tinta-bara { display: flex; justify-content: flex-end; align-items: center; width: 720px; height: 400px;
-  position: absolute; left: 0; top: 0 }
-#tinta { display: block; width: 100px; height: 30px; background: #1a5fb4; color: white; text-decoration: none;
-  text-align: center; line-height: 30px }
+:root { --lat: 120px; --albastru: #1a5fb4 }
+#tinta-bara { display: flex; justify-content: flex-end; align-items: center; width: calc(var(--lat) * 6 - 100px);
+  height: 400px; position: absolute; left: 0; top: 0 }
+#tinta { display: block; width: 100px; height: 30px; background: var(--albastru); color: white; text-decoration: none;
+  text-align: center; line-height: 30px; transform: translateX(100%) }
 header { display: flex; justify-content: space-between; align-items: center; background: #1a5fb4; color: white;
   padding: 8px 16px }
 header nav { display: flex; gap: 16px }

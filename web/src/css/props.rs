@@ -123,6 +123,11 @@ props! {
     GridColumnEnd = "grid-column-end", false;
     GridLanesDirection = "grid-lanes-direction", false;
     FitTolerance = "fit-tolerance", false;
+    Transform = "transform", false;
+    TransformOrigin = "transform-origin", false;
+    Translate = "translate", false;
+    Rotate = "rotate", false;
+    Scale = "scale", false;
     // The custom properties (`--name`): every declaration of one carries this property (internal name).
     CustomProps = "-cyber-custom", true;
 }
@@ -179,11 +184,151 @@ pub enum Sv {
     /// grid-template-areas: the rows of cell names ("." = no area).
     Areas(Vec<Vec<String>>),
     Line(GridLine),
+    /// transform and the individual transform properties: the functions in order (empty for `none`).
+    Transform(Vec<TFn>),
+    /// transform-origin: x and y.
+    Pos(Len, Len),
     /// A custom property's declared value: its name (case-sensitive) and tokens.
     Custom(Rc<str>, Rc<[Cv]>),
     /// A value with var() inside: the declared property's name (a longhand or a shorthand) and its raw tokens.
     Pending(Rc<str>, Rc<[Cv]>),
     Wide(Wide),
+}
+
+/// One transform function (CSS Transforms 1 §12, 2D; the 3D forms keep their 2D part).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TFn {
+    Translate(Len, Len),
+    Scale(f32, f32),
+    /// Radians, clockwise.
+    Rotate(f32),
+    Skew(f32, f32),
+    /// matrix(a, b, c, d, e, f)
+    Matrix([f32; 6]),
+}
+
+/// An `<angle>` in radians (a unitless 0 is allowed).
+fn angle(c: &Cv) -> Option<f32> {
+    const PI: f32 = core::f32::consts::PI;
+    match c {
+        Cv::Token(Token::Dimension(n, u)) => {
+            let v = n.value as f32;
+            Some(match u.to_ascii_lowercase().as_str() {
+                "deg" => v * PI / 180.0,
+                "rad" => v,
+                "grad" => v * PI / 200.0,
+                "turn" => v * 2.0 * PI,
+                _ => return None,
+            })
+        }
+        Cv::Token(Token::Number(n)) if n.value == 0.0 => Some(0.0),
+        _ => None,
+    }
+}
+
+/// A number or a percentage (scale()), as a factor.
+fn factor(c: &Cv) -> Option<f32> {
+    match c {
+        Cv::Token(Token::Percentage(n)) => Some(n.value as f32 / 100.0),
+        _ => number(c),
+    }
+}
+
+/// The `transform` value: `none` or a list of transform functions.
+fn transform_list(v: &[&Cv]) -> Option<Vec<TFn>> {
+    if let [c] = v
+        && kw(c, &["none"]).is_some()
+    {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::new();
+    for c in v {
+        let Cv::Function(name, inner) = c else { return None };
+        let args: Vec<Vec<&Cv>> =
+            inner.split(|c| matches!(c, Cv::Token(Token::Comma))).map(|p| p.iter().filter(|c| !c.is_ws()).collect()).collect();
+        let one = |i: usize| -> Option<&Cv> {
+            match args.get(i).map(|a| a.as_slice()) {
+                Some([c]) => Some(*c),
+                _ => None,
+            }
+        };
+        let n = if args.len() == 1 && args[0].is_empty() { 0 } else { args.len() };
+        let len = |i: usize| length(one(i)?, true);
+        let f = match name.to_ascii_lowercase().as_str() {
+            "translate" if n == 1 => TFn::Translate(len(0)?, Len::ZERO),
+            "translate" if n == 2 => TFn::Translate(len(0)?, len(1)?),
+            "translatex" if n == 1 => TFn::Translate(len(0)?, Len::ZERO),
+            "translatey" if n == 1 => TFn::Translate(Len::ZERO, len(0)?),
+            "translatez" if n == 1 => {
+                length(one(0)?, false)?;
+                continue;
+            }
+            "translate3d" if n == 3 => {
+                length(one(2)?, false)?;
+                TFn::Translate(len(0)?, len(1)?)
+            }
+            "scale" if n == 1 => {
+                let k = factor(one(0)?)?;
+                TFn::Scale(k, k)
+            }
+            "scale" if n == 2 => TFn::Scale(factor(one(0)?)?, factor(one(1)?)?),
+            "scalex" if n == 1 => TFn::Scale(factor(one(0)?)?, 1.0),
+            "scaley" if n == 1 => TFn::Scale(1.0, factor(one(0)?)?),
+            "scalez" if n == 1 => {
+                factor(one(0)?)?;
+                continue;
+            }
+            "scale3d" if n == 3 => TFn::Scale(factor(one(0)?)?, factor(one(1)?)?),
+            "rotate" | "rotatez" if n == 1 => TFn::Rotate(angle(one(0)?)?),
+            "skew" if n == 1 => TFn::Skew(angle(one(0)?)?, 0.0),
+            "skew" if n == 2 => TFn::Skew(angle(one(0)?)?, angle(one(1)?)?),
+            "skewx" if n == 1 => TFn::Skew(angle(one(0)?)?, 0.0),
+            "skewy" if n == 1 => TFn::Skew(0.0, angle(one(0)?)?),
+            "matrix" if n == 6 => {
+                let mut m = [0.0; 6];
+                for (i, x) in m.iter_mut().enumerate() {
+                    *x = number(one(i)?)?;
+                }
+                TFn::Matrix(m)
+            }
+            _ => return None,
+        };
+        out.push(f);
+    }
+    Some(out)
+}
+
+/// transform-origin: one to three values (the z offset is read and left out).
+fn origin(v: &[&Cv]) -> Option<Sv> {
+    let (x_kw, y_kw) = (["left", "center", "right"], ["top", "center", "bottom"]);
+    let pos = |c: &Cv, kws: &[&str; 3]| -> Option<Len> {
+        if let Some(k) = ident(c) {
+            let i = kws.iter().position(|x| *x == k)?;
+            return Some(Len::pct(i as f32 * 50.0));
+        }
+        length(c, true)
+    };
+    let v = match v {
+        [a, b, z] => {
+            length(z, false)?;
+            [*a, *b]
+        }
+        [a, b] => [*a, *b],
+        [a] => {
+            // One value: a keyword names its axis; a length is x.
+            if let Some(k) = ident(a)
+                && (k == "top" || k == "bottom")
+            {
+                return Some(Sv::Pos(Len::pct(50.0), pos(a, &y_kw)?));
+            }
+            return Some(Sv::Pos(pos(a, &x_kw)?, Len::pct(50.0)));
+        }
+        _ => return None,
+    };
+    // Two values: x then y, unless the keywords say otherwise (`top left`).
+    let swapped = ident(v[0]).is_some_and(|k| k == "top" || k == "bottom") || ident(v[1]).is_some_and(|k| k == "left" || k == "right");
+    let (a, b) = if swapped { (v[1], v[0]) } else { (v[0], v[1]) };
+    Some(Sv::Pos(pos(a, &x_kw)?, pos(b, &y_kw)?))
 }
 
 /// A grid track's breadth (CSS Grid 1 §7.2).
@@ -390,6 +535,40 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         return align(p, v);
     }
     match p {
+        Transform => return transform_list(v).map(Sv::Transform),
+        TransformOrigin => return origin(v),
+        Translate => {
+            return match v {
+                [c] if kw(c, &["none"]).is_some() => Some(Sv::Transform(Vec::new())),
+                [x] => Some(Sv::Transform(vec![TFn::Translate(length(x, true)?, Len::ZERO)])),
+                [x, y] => Some(Sv::Transform(vec![TFn::Translate(length(x, true)?, length(y, true)?)])),
+                [x, y, z] => {
+                    length(z, false)?;
+                    Some(Sv::Transform(vec![TFn::Translate(length(x, true)?, length(y, true)?)]))
+                }
+                _ => None,
+            };
+        }
+        Rotate => {
+            return match v {
+                [c] if kw(c, &["none"]).is_some() => Some(Sv::Transform(Vec::new())),
+                [a] => Some(Sv::Transform(vec![TFn::Rotate(angle(a)?)])),
+                // An axis and an angle: only the z axis stays 2D.
+                [ax, a] if kw(ax, &["z"]).is_some() => Some(Sv::Transform(vec![TFn::Rotate(angle(a)?)])),
+                _ => None,
+            };
+        }
+        Scale => {
+            return match v {
+                [c] if kw(c, &["none"]).is_some() => Some(Sv::Transform(Vec::new())),
+                [x] => {
+                    let k = factor(x)?;
+                    Some(Sv::Transform(vec![TFn::Scale(k, k)]))
+                }
+                [x, y] | [x, y, _] => Some(Sv::Transform(vec![TFn::Scale(factor(x)?, factor(y)?)])),
+                _ => None,
+            };
+        }
         GridTemplateColumns | GridTemplateRows => {
             if let [c] = v
                 && kw(c, &["none"]).is_some()

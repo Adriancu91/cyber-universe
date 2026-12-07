@@ -30,8 +30,7 @@ impl Axis {
 
 fn breadth_px(b: CBreadth, base: Option<f32>) -> Option<f32> {
     match b {
-        CBreadth::Lp(Lp::Px(v)) => Some(v),
-        CBreadth::Lp(Lp::Pct(p)) => base.map(|b| b * p / 100.0),
+        CBreadth::Lp(v) => v.resolve_opt(base),
         _ => None,
     }
 }
@@ -220,11 +219,7 @@ struct Placed {
 fn place(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>, positioned: Option<BoxId>, push_abs: bool) -> Placed {
     let cs = cx.boxes[b].style.clone();
     let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, w.unwrap_or(0.0)));
-    let row_gap = cs.row_gap.map_or(0.0, |g| match (g, spec_h) {
-        (Lp::Px(v), _) => v,
-        (Lp::Pct(p), Some(h)) => h * p / 100.0,
-        _ => 0.0,
-    });
+    let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or(0.0));
     let mut cols = expand(&cs.grid_columns, w, col_gap);
     let mut rows = expand(&cs.grid_rows, spec_h, row_gap);
     // grid-template-areas: the explicit grid covers them; every area names its lines (§7.3).
@@ -449,11 +444,11 @@ fn size_tracks(defs: &[CTrack], contribs: &[Contrib], avail: Option<f32>, gap: f
             };
             // A percentage against an indefinite size behaves as auto (§7.2.1).
             let min = match min {
-                CBreadth::Lp(Lp::Pct(_)) if avail.is_none() => CBreadth::Auto,
+                CBreadth::Lp(v) if v.has_pct() && avail.is_none() => CBreadth::Auto,
                 m => m,
             };
             let max = match max {
-                CBreadth::Lp(Lp::Pct(_)) if avail.is_none() => CBreadth::Auto,
+                CBreadth::Lp(v) if v.has_pct() && avail.is_none() => CBreadth::Auto,
                 m => m,
             };
             let base = breadth_px(min, avail).unwrap_or(0.0);
@@ -724,16 +719,12 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     let cs = cx.boxes[b].style.clone();
     let p = place(cx, b, Some(w), spec_h, positioned, true);
     let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, w));
-    let row_gap = cs.row_gap.map_or(0.0, |g| match (g, spec_h) {
-        (Lp::Px(v), _) => v,
-        (Lp::Pct(q), Some(h)) => h * q / 100.0,
-        _ => 0.0,
-    });
+    let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or(0.0));
     let mut items = p.items;
     let _ = &items;
     // A percentage row gap in an indefinite height counts as 0 while sizing, then resolves against the height found.
     let row_gap_pct = match (cs.row_gap, spec_h) {
-        (Some(Lp::Pct(q)), None) => Some(q),
+        (Some(g), None) if g.has_pct() => Some(g),
         _ => None,
     };
 
@@ -809,7 +800,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     let row_sizes = size_tracks(&row_defs, &contribs, spec_h, row_gap, stretch_rows, &row_collapsed);
     let n_rows_open = row_collapsed.iter().filter(|c| !**c).count();
     let used_h: f32 = row_sizes.iter().sum::<f32>() + row_gap * n_rows_open.saturating_sub(1) as f32;
-    let row_gap = row_gap_pct.map_or(row_gap, |q| used_h * q / 100.0);
+    let row_gap = row_gap_pct.map_or(row_gap, |g| g.resolve(used_h));
     let (r_off, r_between) = match spec_h {
         Some(h) => distribute(cs.align_content, h - used_h, n_rows_open),
         None => (0.0, 0.0),
@@ -827,7 +818,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
         let (cw, mut ch) = (widths[i], heights[i]);
         // A percentage height resolves against the grid area (§6.1: the area is the containing block).
-        if matches!(it.s.height, Some(Lp::Pct(_)))
+        if it.s.height.is_some_and(|h| h.has_pct())
             && let Some(h) = spec_height(&it.s, Some(ah), pv)
         {
             ch = clamp_h(&it.s, h, Some(ah), pv);
@@ -944,11 +935,7 @@ fn lanes_setup(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>) -> La
     let cs = cx.boxes[b].style.clone();
     let row = cs.lanes_row;
     let gap_of = |g: Option<Lp>, base: Option<f32>| {
-        g.map_or(0.0, |g| match (g, base) {
-            (Lp::Px(v), _) => v,
-            (Lp::Pct(q), Some(x)) => x * q / 100.0,
-            _ => 0.0,
-        })
+        g.map_or(0.0, |g| g.resolve_opt(base).unwrap_or(0.0))
     };
     let (col_gap, row_gap) = (gap_of(cs.column_gap, w), gap_of(cs.row_gap, spec_h));
     let (gap, stack_gap) = if row { (row_gap, col_gap) } else { (col_gap, row_gap) };

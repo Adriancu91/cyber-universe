@@ -227,11 +227,7 @@ pub fn clamp_w(s: &ComputedStyle, w: f32, cb_w: f32, ph: f32) -> f32 {
 
 pub fn clamp_h(s: &ComputedStyle, h: f32, cb_h: Option<f32>, pv: f32) -> f32 {
     let adj = |v: f32| if s.border_box_sizing { (v - pv).max(0.0) } else { v };
-    let res = |v: Lp| match (v, cb_h) {
-        (Lp::Px(p), _) => Some(p),
-        (Lp::Pct(p), Some(c)) => Some(c * p / 100.0),
-        _ => None,
-    };
+    let res = |v: Lp| v.resolve_opt(cb_h);
     let mut h = h;
     if let Some(mx) = s.max_height.and_then(res) {
         h = h.min(adj(mx));
@@ -244,11 +240,7 @@ pub fn clamp_h(s: &ComputedStyle, h: f32, cb_h: Option<f32>, pv: f32) -> f32 {
 
 /// The specified height, when it resolves (a percentage needs a definite containing block height).
 pub fn spec_height(s: &ComputedStyle, cb_h: Option<f32>, pv: f32) -> Option<f32> {
-    let h = match (s.height?, cb_h) {
-        (Lp::Px(p), _) => p,
-        (Lp::Pct(p), Some(c)) => c * p / 100.0,
-        _ => return None,
-    };
+    let h = s.height?.resolve_opt(cb_h)?;
     Some(if s.border_box_sizing { (h - pv).max(0.0) } else { h })
 }
 

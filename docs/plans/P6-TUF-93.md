@@ -97,3 +97,12 @@
 - **7 dec, pasul 6 — variabilele CSS:**
   - `--nume` și `var()` (cu rezervă, în prescurtări, cicluri detectate), `web/src/css/vars.rs`; test în `web/tests/style.rs`;
   - WPT: așezarea de bază **5006 / 14870** (de la 4866); bara **26,0 %**. Urmează `calc()`, apoi transformările.
+- **7 dec, pasul 6 — `calc()` și transformările:**
+  - `calc()`, `min()`, `max()`, `clamp()` pe lungimi și numere (`web/src/css/calc.rs`); procentul rămâne până la
+    așezare (`Lp::Calc`);
+  - `transform`, `transform-origin`, `translate`, `rotate`, `scale` (2D) la desen: mutări, scalări și sferturi de
+    tură exacte, alte unghiuri ca patrulatere umplute; textul se mută și se scalează, nu se rotește încă;
+  - WPT: transformări **220 / 1214** (de la 109); flex / grid 1117; așezarea de bază 5023 (5033 cu `calc()` singur:
+    10 teste de bază pierdute la transformări, de cercetat); bara **26,3 %**;
+  - QEMU: în pagina `/n2`, legătura pe care testul dă clic e pusă la locul ei prin `var()`, `calc()` și
+    `translateX(100%)` împreună; `navigator-n2` trece.

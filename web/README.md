@@ -25,6 +25,11 @@
     - `vars`: variabilele CSS (`--nume`, moștenite) și `var()` cu valoare de rezervă, inclusiv în prescurtări;
       ciclurile și variabilele lipsă fac declarația invalidă (proprietatea rămâne moștenită / inițială), cum cere
       CSS Custom Properties 1; `env()` dă 0 pentru marginile sigure ale ecranului;
+    - `calc`: `calc()`, `min()`, `max()`, `clamp()` pe lungimi și numere (CSS Values 4 §10), cu `+ - * /` și
+      paranteze; unitățile se adună într-o combinație liniară, procentul rămâne până la așezare; plus `sin` / `cos`
+      proprii (fără bibliotecă), exacte la multiplii de 90°;
+    - transformările (`transform`, `transform-origin`, `translate`, `rotate`, `scale`; CSS Transforms 1 și 2, doar
+      2D): citite în `props`, calculate în `style` ca matrice;
     - `media`: `@media` (tipuri, `and` / `or` / `not`, `min-` / `max-`, sintaxa cu intervale `600px < width <= 900px`,
       orientarea, `prefers-color-scheme` ...);
     - `sheet`: foaia gata pentru cascadă (`@media` păstrat ca să se reevalueze la redimensionare, `@supports`,
@@ -82,6 +87,10 @@
     apoi cutiile poziționate după `z-index`; desenarea într-un tablou de pixeli 0x00RRGGBB, derulat și tăiat, cu
     amestec pentru transparență și glifele netezite; `DisplayList::hit` = testul de lovire (ce element e sub un punct).
     Fundalul paginii vine de la `html` sau, dacă lipsește, de la `body` (ca în standard).
+    Un element transformat se desenează ca unitate, apoi tot ce a desenat trece prin matricea lui: dreptunghiurile
+    rămân dreptunghiuri la mutări, scalări și sferturi de tură, altfel devin patrulatere umplute; textul se mută (și se
+    mărește la o scalare uniformă), dar nu se rotește încă; testul de lovire urmează cutia mutată. Încă lipsește:
+    transformarea ca bloc container pentru descendenții absoluți.
   - Folosit de `/bin/navigator` (`user/src/bin/navigator.rs`).
 
   Imaginile paginilor (PNG, JPEG și JPEG progresiv, GIF, WebP cu și fără pierderi, BMP) se decodează în `user/src/`,

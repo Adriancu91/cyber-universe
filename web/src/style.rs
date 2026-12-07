@@ -273,11 +273,13 @@ pub enum Repeat {
     NoRepeat,
 }
 
-/// A computed length-percentage: pixels, or a percentage resolved during layout.
+/// A computed length-percentage: pixels, or a percentage resolved during layout, or a math expression that
+/// still has a percentage in it (`calc(100% - 2em)`, `min(100%, 600px)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Lp {
     Px(f32),
     Pct(f32),
+    Calc(crate::css::calc::CalcLp),
 }
 
 impl Lp {
@@ -287,8 +289,75 @@ impl Lp {
         match self {
             Lp::Px(v) => v,
             Lp::Pct(p) => base * p / 100.0,
+            Lp::Calc(c) => c.resolve(base),
         }
     }
+    /// Pixels when the percentage base is known or not needed.
+    pub fn resolve_opt(self, base: Option<f32>) -> Option<f32> {
+        match (self, base) {
+            (Lp::Px(v), _) => Some(v),
+            (_, Some(b)) => Some(self.resolve(b)),
+            _ => None,
+        }
+    }
+    /// True when it depends on a percentage.
+    pub fn has_pct(self) -> bool {
+        !matches!(self, Lp::Px(_))
+    }
+}
+
+/// One computed transform step: a translation (percentages refer to the border box) or a matrix
+/// [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TOp {
+    Translate(Lp, Lp),
+    Matrix([f32; 6]),
+}
+
+impl ComputedStyle {
+    /// True when the box is transformed (it then paints as its own unit).
+    pub fn has_transform(&self) -> bool {
+        !(self.transform.is_empty() && self.translate.is_empty() && self.rotate.is_empty() && self.scale.is_empty())
+    }
+}
+
+fn t_op(f: &crate::css::props::TFn, cx: &LenCx) -> Option<TOp> {
+    use crate::css::props::TFn;
+    Some(match f {
+        TFn::Translate(x, y) => TOp::Translate(len_lp(x, cx)?, len_lp(y, cx)?),
+        TFn::Scale(x, y) => TOp::Matrix([*x, 0.0, 0.0, *y, 0.0, 0.0]),
+        TFn::Rotate(a) => {
+            let (s, c) = crate::css::calc::sin_cos(*a);
+            TOp::Matrix([c, s, -s, c, 0.0, 0.0])
+        }
+        TFn::Skew(ax, ay) => {
+            let tan = |a: f32| {
+                let (s, c) = crate::css::calc::sin_cos(a);
+                if c == 0.0 { 0.0 } else { s / c }
+            };
+            TOp::Matrix([1.0, tan(*ay), tan(*ax), 1.0, 0.0, 0.0])
+        }
+        TFn::Matrix(m) => TOp::Matrix(*m),
+    })
+}
+
+/// A specified length as a computed length-percentage.
+fn len_lp(l: &crate::css::values::Len, cx: &LenCx) -> Option<Lp> {
+    if l.is_pct() {
+        return Some(Lp::Pct(l.v));
+    }
+    if let Some(c) = &l.calc {
+        return Some(match c.compute(cx)? {
+            Err(px) => Lp::Px(px),
+            Ok(e) => Lp::Calc(e),
+        });
+    }
+    cx.px(l).map(Lp::Px)
+}
+
+/// A specified length in pixels, its percentage taken against `base`.
+fn len_px(l: &crate::css::values::Len, cx: &LenCx, base: f32) -> Option<f32> {
+    len_lp(l, cx).map(|v| v.resolve(base))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -418,6 +487,12 @@ pub struct ComputedStyle {
     pub lanes_track_reverse: bool,
     /// fit-tolerance: None = normal (1em); Some(Px(inf)) = infinite.
     pub fit_tolerance: Option<Lp>,
+    /// transform, then the individual translate / rotate / scale (each empty for none).
+    pub transform: Rc<[TOp]>,
+    pub translate: Rc<[TOp]>,
+    pub rotate: Rc<[TOp]>,
+    pub scale: Rc<[TOp]>,
+    pub transform_origin: (Lp, Lp),
     /// The custom properties (`--name`), inherited, var() already substituted inside them.
     pub custom: Rc<crate::css::vars::Custom>,
 }
@@ -515,6 +590,11 @@ impl ComputedStyle {
             lanes_track_reverse: false,
             fit_tolerance: None,
             custom: Rc::new(alloc::collections::BTreeMap::new()),
+            transform: Rc::from([]),
+            translate: Rc::from([]),
+            rotate: Rc::from([]),
+            scale: Rc::from([]),
+            transform_origin: (Lp::Pct(50.0), Lp::Pct(50.0)),
         }
     }
 
@@ -667,6 +747,11 @@ impl ComputedStyle {
             }
             FitTolerance => self.fit_tolerance = src.fit_tolerance,
             CustomProps => self.custom = src.custom.clone(),
+            Transform => self.transform = src.transform.clone(),
+            Translate => self.translate = src.translate.clone(),
+            Rotate => self.rotate = src.rotate.clone(),
+            Scale => self.scale = src.scale.clone(),
+            TransformOrigin => self.transform_origin = src.transform_origin,
         }
     }
 
@@ -675,8 +760,7 @@ impl ComputedStyle {
         use Prop::*;
         let lp = |v: &Sv| -> Option<Lp> {
             match v {
-                Sv::Len(l) if l.is_pct() => Some(Lp::Pct(l.v)),
-                Sv::Len(l) => cx.px(*l).map(Lp::Px),
+                Sv::Len(l) => len_lp(l, cx),
                 _ => None,
             }
         };
@@ -695,6 +779,23 @@ impl ComputedStyle {
             }
             // Resolved before the other properties, in `compute`.
             CustomProps => {}
+            Transform | Translate | Rotate | Scale => {
+                let ops: Rc<[TOp]> = match v {
+                    Sv::Transform(list) => list.iter().filter_map(|f| t_op(f, cx)).collect(),
+                    _ => Rc::from([]),
+                };
+                match p {
+                    Transform => self.transform = ops,
+                    Translate => self.translate = ops,
+                    Rotate => self.rotate = ops,
+                    _ => self.scale = ops,
+                }
+            }
+            TransformOrigin => {
+                if let Sv::Pos(x, y) = v {
+                    self.transform_origin = (len_lp(x, cx).unwrap_or(Lp::ZERO), len_lp(y, cx).unwrap_or(Lp::ZERO));
+                }
+            }
             FitTolerance => {
                 self.fit_tolerance = match v {
                     Sv::Kw("infinite") => Some(Lp::Px(f32::INFINITY)),
@@ -833,8 +934,7 @@ impl ComputedStyle {
             LineHeight => {
                 self.line_height = match v {
                     Sv::Num(n) => crate::style::LineHeight::Number(*n),
-                    Sv::Len(l) if l.is_pct() => crate::style::LineHeight::Px(self.font_size * l.v / 100.0),
-                    Sv::Len(l) => crate::style::LineHeight::Px(cx.px(*l).unwrap_or(0.0)),
+                    Sv::Len(l) => crate::style::LineHeight::Px(len_px(l, cx, self.font_size).unwrap_or(0.0)),
                     _ => crate::style::LineHeight::Normal,
                 }
             }
@@ -885,7 +985,9 @@ impl ComputedStyle {
                     "baseline" => crate::style::VerticalAlign::Baseline,
                     _ => match v {
                         // A percentage refers to the line height.
-                        Sv::Len(l) if l.is_pct() => crate::style::VerticalAlign::Len(Lp::Px(self.line_height_px() * l.v / 100.0)),
+                        Sv::Len(l) if l.is_pct() || l.unit == crate::css::values::Unit::Calc => {
+                            crate::style::VerticalAlign::Len(Lp::Px(len_px(l, cx, self.line_height_px()).unwrap_or(0.0)))
+                        }
                         _ => crate::style::VerticalAlign::Len(lp(v).unwrap_or(Lp::ZERO)),
                     },
                 }
@@ -1018,11 +1120,10 @@ fn font_size(v: &Sv, parent: f32, cx: &LenCx) -> f32 {
             "smaller" => parent / 1.2,
             _ => parent,
         },
-        Sv::Len(l) if l.is_pct() => parent * l.v / 100.0,
         Sv::Len(l) => {
-            // em / ex / ch refer to the parent's font size here.
+            // em / ex / ch and percentages refer to the parent's font size here.
             let pc = LenCx { font_size: parent, ..*cx };
-            pc.px(*l).unwrap_or(parent)
+            len_px(l, &pc, parent).unwrap_or(parent)
         }
         _ => parent,
     }
@@ -1353,8 +1454,7 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
 /// CSS 2.1 §9.7 and the other fix-ups that make computed values consistent.
 fn c_breadth(b: &Breadth, cx: &LenCx) -> CBreadth {
     match b {
-        Breadth::Len(l) if l.is_pct() => CBreadth::Lp(Lp::Pct(l.v)),
-        Breadth::Len(l) => CBreadth::Lp(Lp::Px(cx.px(*l).unwrap_or(0.0))),
+        Breadth::Len(l) => CBreadth::Lp(len_lp(l, cx).unwrap_or(Lp::ZERO)),
         Breadth::Fr(f) => CBreadth::Fr(*f),
         Breadth::Auto => CBreadth::Auto,
         Breadth::MinContent => CBreadth::MinContent,
@@ -1371,7 +1471,7 @@ fn c_track(t: &TrackSize, cx: &LenCx) -> CTrack {
             CTrack::MinMax(b, b)
         }
         TrackSize::MinMax(a, b) => CTrack::MinMax(c_breadth(a, cx), c_breadth(b, cx)),
-        TrackSize::FitContent(l) => CTrack::FitContent(if l.is_pct() { Lp::Pct(l.v) } else { Lp::Px(cx.px(*l).unwrap_or(0.0)) }),
+        TrackSize::FitContent(l) => CTrack::FitContent(len_lp(l, cx).unwrap_or(Lp::ZERO)),
     }
 }
 

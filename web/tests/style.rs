@@ -319,3 +319,32 @@ fn custom_properties_and_var() {
     assert_eq!(s("#f").margin[1], Some(Lp::Px(2.0)));
     assert_eq!(s("#f").margin[0], Some(Lp::Px(1.0)));
 }
+
+#[test]
+fn math_functions() {
+    let html = r#"<style>
+        html { font-size: 10px }
+        p { font-size: calc(1rem + 4px); margin-top: calc(2em - 4px); margin-left: calc((10px + 2px) * 3);
+            padding-top: min(5px, 2em); padding-left: clamp(1px, 50vw, 100px); z-index: calc(3 / 2);
+            line-height: calc(1em * 2); width: calc(100% - 20px); max-width: min(100%, 600px) }
+        .bad { margin-top: calc(10px + 5); margin-left: calc(10px -5px); padding-top: calc(10px * 2px) }
+    </style><p id=a>x</p><p id=b class=bad>y</p>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    let a = s("#a");
+    assert_eq!(a.font_size, 14.0);
+    assert_eq!(a.margin[0], Some(Lp::Px(24.0)));
+    assert_eq!(a.margin[3], Some(Lp::Px(36.0)));
+    assert_eq!(a.padding[0], Lp::Px(5.0));
+    assert_eq!(a.padding[3], Lp::Px(100.0));
+    assert_eq!(a.z_index, Some(2));
+    assert_eq!(a.line_height, LineHeight::Px(28.0));
+    assert_eq!(a.width.unwrap().resolve(500.0), 480.0);
+    assert_eq!(a.max_width.unwrap().resolve(500.0), 500.0);
+    assert_eq!(a.max_width.unwrap().resolve(1000.0), 600.0);
+    // Invalid expressions are dropped at parse time: the earlier declarations stay.
+    let b = s("#b");
+    assert_eq!(b.margin[0], Some(Lp::Px(24.0)));
+    assert_eq!(b.margin[3], Some(Lp::Px(36.0)));
+    assert_eq!(b.padding[0], Lp::Px(5.0));
+}

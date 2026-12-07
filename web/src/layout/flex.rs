@@ -73,11 +73,7 @@ fn align_of(s: &ComputedStyle, cs: &ComputedStyle) -> Align {
 }
 
 fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
-    match (v, base) {
-        (Lp::Px(p), _) => Some(p),
-        (Lp::Pct(p), Some(b)) => Some(b * p / 100.0),
-        _ => None,
-    }
+    v.resolve_opt(base)
 }
 
 /// Lays out an item's content at content width `w` (and a definite content height, if any); returns the
