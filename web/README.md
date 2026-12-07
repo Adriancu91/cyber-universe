@@ -84,6 +84,10 @@
       unei așezări.
 
     Măsurarea textului trece prin trăsătura `Fonts` (testele de așezare folosesc `MonoFonts`, navigatorul `FontSet`).
+  - **Textul bidirecțional** (`bidi`, scris de noi după anexa Unicode UAX #9): clasele de direcție pe intervale
+    (latină, ebraică, arabă, cifre, punctuație), nivelurile de încorporare, tipurile slabe și neutre, ordinea vizuală a
+    unei linii. `unicode-bidi`, `<bdo>`, `<bdi>` și `dir=auto` se traduc în caracterele de formatare din CSS Writing
+    Modes 3. Lipsesc perechile de paranteze (N0) și legarea textului din jurul unei izolări într-o singură secvență.
   - **Fonturile** (`font/`):
     - `ttf`: cititorul TrueType — tabelele `head`, `hhea`, `maxp`, `OS/2`, `cmap` (formatele 4 și 12), `loca`, `glyf`
       (glife simple și compuse, cu transformări și potrivirea punctelor), `hmtx`, `kern` (formatul 0);
@@ -161,6 +165,6 @@
 - **Tabele generate:** `src/html/entities.rs` (`tools/entitati.py`, din `namedEntities.test`);
   `src/css/named_colors.rs` (`tools/culori.py`, din `color_keywords_*.json`).
 - **Surse:** standardul HTML (WHATWG): „Tokenization”, „Tree construction”, „Rendering”; CSS Syntax 3, Selectors 3 / 4,
-  CSS Color 4, CSS Values 4, specificația OpenType (Microsoft / ISO 14496-22) pentru fonturi, CSS Cascade 4, Media Queries 4, CSS 2.1 (W3C). Filtrul strămoșilor e tehnica cunoscută
+  CSS Color 4, CSS Values 4, specificația OpenType (Microsoft / ISO 14496-22) pentru fonturi, CSS Cascade 4, Media Queries 4, CSS 2.1 (W3C), Unicode UAX #9. Filtrul strămoșilor e tehnica cunoscută
   a filtrului Bloom, iar rasterizatorul tehnica clasică a ariei acumulate pe celule; ambele scrise de noi. Cod propriu; niciun rând luat din alt navigator (Servo, WebKit, Blink, Gecko,
   Ladybird), din html5lib, din tinycss2 / rust-cssparser, din FreeType / stb_truetype / font-rs.

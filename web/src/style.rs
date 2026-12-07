@@ -520,6 +520,8 @@ pub struct ComputedStyle {
     pub letter_spacing: f32,
     pub word_spacing: f32,
     pub rtl: bool,
+    /// unicode-bidi: 0 normal, 1 embed, 2 isolate, 3 bidi-override, 4 isolate-override, 5 plaintext.
+    pub unicode_bidi: u8,
     /// `overflow-wrap: anywhere` (break-word too; `overflow_wrap_min` says whether it narrows min-content).
     pub overflow_wrap_anywhere: bool,
     /// `overflow-wrap: anywhere` alone: its break opportunities count for the min-content width.
@@ -675,6 +677,7 @@ impl ComputedStyle {
             letter_spacing: 0.0,
             word_spacing: 0.0,
             rtl: false,
+            unicode_bidi: 0,
             overflow_wrap_anywhere: false,
             overflow_wrap_min: false,
             word_break_all: false,
@@ -824,6 +827,7 @@ impl ComputedStyle {
                 self.border_color[side(p, BorderTopColor)] = src.border_color[side(p, BorderTopColor)]
             }
             BoxSizing => self.border_box_sizing = src.border_box_sizing,
+            UnicodeBidi => self.unicode_bidi = src.unicode_bidi,
             TransformBox => self.transform_fill_box = src.transform_fill_box,
             Prop::Color => self.color = src.color,
             BackgroundColor => self.background_color = src.background_color,
@@ -1173,6 +1177,7 @@ impl ComputedStyle {
                 }
             }
             BoxSizing => self.border_box_sizing = kw(v) == "border-box",
+            UnicodeBidi => self.unicode_bidi = ["normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"].iter().position(|k| *k == kw(v)).unwrap_or(0) as u8,
             TransformBox => self.transform_fill_box = matches!(kw(v), "fill-box" | "stroke-box"),
             Prop::Color => {
                 if let Sv::Color(c) = v {
@@ -2204,28 +2209,15 @@ pub fn presentational_hints(doc: &Document, id: NodeId) -> Vec<PDecl> {
         // Handled by the UA sheet's [type] rules; nothing to add.
         let _ = t;
     }
-    if let Some(dir) = a("dir").map(|s| s.to_ascii_lowercase()) {
+    // (`<bdi>` without `dir` is `auto`.)
+    if let Some(dir) = a("dir").map(|s| s.to_ascii_lowercase()).or_else(|| (name == "bdi").then(|| "auto".into())) {
         // `auto`: the direction of the first strong letter of the text (HTML §3.2.6.4), left to right without one.
-        let dir = if dir == "auto" { if first_strong_rtl(&doc.text_content(id)) { "rtl".into() } else { "ltr".into() } } else { dir };
+        let dir = if dir == "auto" { if crate::bidi::first_strong(&doc.text_content(id)) == Some(true) { "rtl".into() } else { "ltr".into() } } else { dir };
         if dir == "rtl" || dir == "ltr" {
             hint(&mut out, &alloc::format!("direction: {}", dir));
         }
     }
     out
-}
-
-/// Whether the first strongly directional letter is right to left (Hebrew, Arabic and the scripts near them).
-fn first_strong_rtl(t: &str) -> bool {
-    for c in t.chars() {
-        let u = c as u32;
-        if (0x0590..=0x08FF).contains(&u) || (0xFB1D..=0xFDFF).contains(&u) || (0xFE70..=0xFEFF).contains(&u) || (0x10800..=0x10FFF).contains(&u) || (0x1E800..=0x1EFFF).contains(&u) {
-            return true;
-        }
-        if c.is_alphabetic() {
-            return false;
-        }
-    }
-    false
 }
 
 fn ancestor_table(doc: &Document, id: NodeId) -> Option<NodeId> {

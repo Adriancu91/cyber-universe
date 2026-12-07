@@ -39,6 +39,12 @@
    testele (`web/tests/grid.rs`, WPT `css/css-grid`).
 6. Variabile și `calc()` (CSS Variables 1, CSS Values 4 §10); transformările la desen.
 7. Proba pe site-uri reale (`navigator-public`): Wikipedia și documentația Python cu coloanele lor, plus bara de progres.
+8. Textul bidirecțional (UAX #9, `web/src/bidi.rs`):
+   - clasele de direcție ale literelor, scrise de noi pe intervale (ebraică, arabă, cifre, semne de punctuație);
+   - nivelurile de încorporare (regulile X), apoi tipurile slabe (W1–W7), neutrele (N1–N2) și nivelurile (I1–I2);
+   - `unicode-bidi` (embed, isolate, bidi-override, isolate-override, plaintext) și `<bdo>` / `<bdi>` / `dir`;
+   - la fiecare linie: spațiile de la capăt revin la nivelul paragrafului (L1), apoi bucățile se inversează după
+     nivel (L2); cuvintele de nivel impar se desenează cu literele inversate, cu parantezele oglindite (L4).
 
 ## Fișiere
 - `web/src/css/props.rs`, `web/src/style.rs`
@@ -63,6 +69,7 @@
 ## Surse
 - CSS Flexible Box Layout Module Level 1, CSS Grid Layout Module Level 1, CSS Box Alignment 3, CSS Custom Properties 1,
   CSS Values and Units 4, CSS Transforms 1 (W3C).
+- Unicode Standard Annex #9 (Unicode Bidirectional Algorithm), CSS Writing Modes 3 §2 (`unicode-bidi`).
 - Testele publice WPT (BSD-3), doar rulate.
 - Cod propriu; niciun rând luat din alt navigator.
 
@@ -434,3 +441,9 @@
   - `text-align: start / end` urmează direcția (în dreapta-stânga, `start` = dreapta); `match-parent` ia alinierea
     părintelui; `text-align-last` nou; `dir=auto` ia direcția după prima literă cu direcție.
   - Pierderi acceptate: ~7 teste bidi care treceau din noroc (textul arab / ebraic nu e încă reordonat, UAX#9).
+- **7 dec (text bidirecțional, pasul 8):**
+  - `web/src/bidi.rs`: algoritmul UAX #9 scris de noi (clase pe intervale, regulile X, W, N, I și ordinea L2).
+  - Textul unui paragraf primește niveluri; cuvintele de nivel impar se desenează inversat, cu parantezele oglindite.
+  - O casetă în linie tăiată de reordonare apare în mai multe bucăți; marginile ei stau după direcția ei.
+  - `unicode-bidi`, `<bdo>`, `<bdi>`, `dir=auto`; `text-indent` pe partea dreaptă în dreapta-stânga.
+  - Pierderi acceptate: tab-urile în dreapta-stânga (2 teste) și un test „tentative”.

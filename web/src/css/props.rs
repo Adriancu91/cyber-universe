@@ -56,6 +56,7 @@ props! {
     BorderBottomColor = "border-bottom-color", false;
     BorderLeftColor = "border-left-color", false;
     BoxSizing = "box-sizing", false;
+    UnicodeBidi = "unicode-bidi", false;
     Color = "color", true;
     BackgroundColor = "background-color", false;
     BackgroundImage = "background-image", false;
@@ -845,6 +846,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             color_of(c)
         }
         BoxSizing => kw(c, &["content-box", "border-box"]).map(Sv::Kw),
+        UnicodeBidi => kw(c, &["normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"]).map(Sv::Kw),
         TransformBox => kw(c, &["content-box", "border-box", "fill-box", "stroke-box", "view-box"]).map(Sv::Kw),
         BackgroundImage | ListStyleImage => {
             if let Some(k) = kw(c, &["none"]) {

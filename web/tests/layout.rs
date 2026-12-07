@@ -686,3 +686,17 @@ fn generated_content_holds_images() {
     let f = img[0].frame.content;
     assert_eq!((f.x, f.w, f.h), (10.0, 30.0, 40.0));
 }
+
+#[test]
+fn right_to_left_words_are_reordered() {
+    // An override makes "abc" right to left: its letters are drawn reversed, after "x" on the left.
+    let (d, l) = lay("<p id=p>x <bdo dir=rtl>abc</bdo></p>", 400.0);
+    let p = l.of_node[node(&d, "#p")][0];
+    let text: String = l.boxes[p]
+        .lines
+        .iter()
+        .flat_map(|ln| ln.pieces.iter())
+        .filter_map(|pc| if let cyber_web::layout::Piece::Text { text, .. } = pc { Some(text.clone()) } else { None })
+        .collect();
+    assert!(text.contains("cba"), "{text}");
+}

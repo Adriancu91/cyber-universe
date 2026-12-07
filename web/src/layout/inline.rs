@@ -161,6 +161,116 @@ fn atom_width(cx: &Cx, a: &A) -> f32 {
     }
 }
 
+/// The bidi embedding levels of a container's atoms (UAX #9 over its whole text, `unicode-bidi` on its inline
+/// boxes as the formatting characters CSS Writing Modes 3 §2.4.2 lists), and the paragraph level; words of mixed
+/// levels are split. No levels when everything is left to right at level 0.
+fn bidi_levels(cx: &Cx, atoms: &mut Vec<A>, cs: &ComputedStyle) -> (Vec<u8>, u8) {
+    use crate::bidi::{self, Class};
+    let ctrl = |s: &ComputedStyle, open: bool| -> &'static [char] {
+        match (s.unicode_bidi, s.rtl, open) {
+            (1, false, true) => &['\u{202A}'],
+            (1, true, true) => &['\u{202B}'],
+            (2, false, true) => &['\u{2066}'],
+            (2, true, true) => &['\u{2067}'],
+            (3, false, true) => &['\u{202D}'],
+            (3, true, true) => &['\u{202E}'],
+            (4, false, true) => &['\u{2066}', '\u{202D}'],
+            (4, true, true) => &['\u{2067}', '\u{202E}'],
+            (5, _, true) => &['\u{2068}'],
+            (1 | 3, _, false) => &['\u{202C}'],
+            (2 | 5, _, false) => &['\u{2069}'],
+            (4, _, false) => &['\u{202C}', '\u{2069}'],
+            _ => &[],
+        }
+    };
+    // The characters, and for each atom the range of them it holds.
+    let mut chars: Vec<char> = Vec::new();
+    // (An override on the container itself covers all its text.)
+    if matches!(cs.unicode_bidi, 3 | 4) {
+        chars.push(if cs.rtl { '\u{202E}' } else { '\u{202D}' });
+    }
+    let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(atoms.len());
+    for a in atoms.iter() {
+        let s = chars.len();
+        match a {
+            A::Word { text, .. } => chars.extend(text.chars()),
+            A::Space { text, .. } => chars.extend(text.chars()),
+            A::Break(_) => chars.push(' '),
+            A::Atomic(_) => chars.push('\u{FFFC}'),
+            A::Start(ib, _) => chars.extend_from_slice(ctrl(&cx.boxes[*ib].style, true)),
+            A::End(ib, _) => chars.extend_from_slice(ctrl(&cx.boxes[*ib].style, false)),
+            _ => {}
+        }
+        ranges.push((s, chars.len()));
+    }
+    let cls: Vec<Class> = chars.iter().map(|&c| bidi::class(c)).collect();
+    let base = if cs.unicode_bidi == 5 { u8::from(bidi::first_strong(&chars.iter().collect::<String>()) == Some(true)) } else { u8::from(cs.rtl) };
+    if base == 0 && !cls.iter().any(|c| matches!(c, Class::R | Class::AL | Class::AN | Class::RLE | Class::RLO | Class::RLI | Class::FSI)) {
+        return (Vec::new(), 0);
+    }
+    let lv = bidi::levels(&cls, base);
+    // Per atom: words split where the level changes; an atom without characters takes the level next to it (the
+    // following one for a box start, the one before otherwise).
+    let mut out_atoms: Vec<A> = Vec::with_capacity(atoms.len());
+    let mut out: Vec<u8> = Vec::with_capacity(atoms.len());
+    let n = atoms.len();
+    for (k, a) in core::mem::take(atoms).into_iter().enumerate() {
+        let (s, e) = ranges[k];
+        let near = |fwd: bool| -> u8 {
+            if fwd {
+                (k + 1..n).find(|&m| ranges[m].1 > ranges[m].0).map_or(base, |m| lv[ranges[m].0])
+            } else {
+                (0..k).rev().find(|&m| ranges[m].1 > ranges[m].0).map_or(base, |m| lv[ranges[m].1 - 1])
+            }
+        };
+        match a {
+            // (The formatting characters are not drawn.)
+            A::Word { bx, text, w } if lv[s..e].iter().any(|l| *l != lv[s]) || text.chars().any(bidi_control) => {
+                let st = cx.boxes[bx].style.clone();
+                let ch: Vec<(char, u8)> = text.chars().zip(lv[s..e].iter().copied()).filter(|(c, _)| !bidi_control(*c)).collect();
+                if ch.is_empty() {
+                    // Only formatting characters: an empty word keeps the atom's place.
+                    out_atoms.push(A::Word { bx, text: String::new(), w: 0.0 });
+                    out.push(lv[s]);
+                }
+                let mut p = 0;
+                while p < ch.len() {
+                    let mut q = p + 1;
+                    while q < ch.len() && ch[q].1 == ch[p].1 {
+                        q += 1;
+                    }
+                    let piece: String = ch[p..q].iter().map(|c| c.0).collect();
+                    let pw = cx.fonts.width(&piece, &st);
+                    out_atoms.push(A::Word { bx, text: piece, w: pw });
+                    out.push(ch[p].1);
+                    p = q;
+                }
+                let _ = w;
+            }
+            A::Start(..) if e == s => {
+                out.push(near(true));
+                out_atoms.push(a);
+            }
+            A::Start(..) | A::End(..) if e > s => {
+                // (A box edge sits at the level outside the box.)
+                out.push(lv[s]);
+                out_atoms.push(a);
+            }
+            a => {
+                out.push(if e > s { lv[s] } else { near(false) });
+                out_atoms.push(a);
+            }
+        }
+    }
+    *atoms = out_atoms;
+    (out, base)
+}
+
+/// The bidi formatting characters (marks, embeddings, overrides, isolates): they act, they are not drawn.
+fn bidi_control(c: char) -> bool {
+    matches!(c as u32, 0x200E | 0x200F | 0x061C | 0x202A..=0x202E | 0x2066..=0x2069)
+}
+
 /// The leading box of an inline box: (ascent + half-leading, descent + half-leading).
 fn leading(cx: &Cx, s: &ComputedStyle) -> (f32, f32) {
     let (a, d) = cx.fonts.metrics(s);
@@ -192,6 +302,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     let mut atoms = atoms(cx, &items, w);
     cx.boxes[b].inlines = items;
     let cs = cx.boxes[b].style.clone();
+    let (mut lv, base_level) = bidi_levels(cx, &mut atoms, &cs);
     // The container's height, when definite, for the percentage heights of replaced elements on its lines.
     let cb_h = {
         let f = cx.boxes[b].frame;
@@ -331,6 +442,9 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                         let hw = cx.fonts.width(&head, &st);
                         atoms[j] = A::Word { bx, text: head, w: hw };
                         atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
+                        if !lv.is_empty() {
+                            lv.insert(j + 1, lv[j]);
+                        }
                         j += 1;
                         has_content = true;
                         break;
@@ -360,6 +474,9 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                     let hw = cx.fonts.width(&head, &st);
                     atoms[j - 1] = A::Word { bx, text: head, w: hw };
                     atoms.insert(j, A::Word { bx, text: tail, w: ww - hw });
+                    if !lv.is_empty() {
+                        lv.insert(j, lv[j - 1]);
+                    }
                     break;
                 }
                 if let Some((at, _)) = last_break {
@@ -376,6 +493,9 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                             let hw = cx.fonts.width(&head, &st);
                             atoms[j] = A::Word { bx, text: head, w: hw };
                             atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
+                        if !lv.is_empty() {
+                            lv.insert(j + 1, lv[j]);
+                        }
                             j += 1;
                             has_content = true;
                             break;
@@ -437,6 +557,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 continue;
             }
         }
+        let (line_start, line_end) = (i, j);
         let line = &atoms[i..j];
         i = j;
         let content = has_content || line.iter().any(|a| matches!(a, A::Start(_, w) | A::End(_, w) if *w > 0.0));
@@ -446,7 +567,10 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         } else {
             let y = flow.resolve(cx.boxes);
             let last_line = i >= atoms.len() || forced;
-            let s = place_line(cx, b, line, lx0 + ind, lx1, y, flow, strut, &cs, last_line, forced, first_line);
+            // (text-indent is on the start side: the right one in right-to-left text.)
+            let (ls, le) = if cs.rtl { (lx0, lx1 - ind) } else { (lx0 + ind, lx1) };
+            let line_lv = if lv.is_empty() { &[][..] } else { &lv[line_start..line_end] };
+            let s = place_line(cx, b, line, line_lv, base_level, ls, le, y, flow, strut, &cs, last_line, forced, first_line);
             first_line = false;
             let bottom = flow.y + flow.pending.value();
             for e in cx.abs.iter_mut().filter(|e| below.contains(&e.bx)) {
@@ -592,6 +716,8 @@ fn place_line(
     cx: &mut Cx,
     b: BoxId,
     line: &[A],
+    lv: &[u8],
+    base: u8,
     x_start: f32,
     x_end: f32,
     y: f32,
@@ -773,8 +899,103 @@ fn place_line(
         })
         .collect();
     let is_container = |bx: BoxId| owners.iter().find(|o| o.0 == bx).is_some_and(|o| o.1);
-    for (k, a) in line.iter().enumerate() {
+    // Bidi: white space at the line's end goes back to the paragraph level (L1), then the items take their visual
+    // order (L2); words at an odd level are drawn with their letters reversed and mirrored (L4).
+    let mut lvl = lv.to_vec();
+    for k in (0..lvl.len()).rev() {
+        match line[k] {
+            A::Space { .. } | A::Break(_) => lvl[k] = base,
+            // (Box edges and out-of-flow boxes are not characters: passed over.)
+            A::Start(..) | A::End(..) | A::Float(_) | A::Abs(_) => {}
+            _ => break,
+        }
+    }
+    let order: Vec<usize> = if lvl.is_empty() { (0..line.len()).collect() } else { crate::bidi::visual_order(&lvl) };
+    // Reordered lines: each inline box shows as many pieces as it has runs of items side by side (CSS Writing
+    // Modes 3 §2.4.3). Its start edge goes on its first piece in its own direction (the left one when left to
+    // right), its end edge on its last one; the edge items themselves take no room where the reordering put them.
+    let reordered = !lvl.is_empty();
+    let mut owners: Vec<Vec<BoxId>> = Vec::new();
+    let mut boxes_here: Vec<BoxId> = Vec::new();
+    // (Per visual position: the edges drawn before / after its item: (box, left side, width).)
+    let mut before: Vec<Vec<(BoxId, bool, f32)>> = Vec::new();
+    let mut after: Vec<Vec<(BoxId, bool, f32)>> = Vec::new();
+    if reordered {
+        let mut stack: Vec<BoxId> = open_before.clone();
+        boxes_here = open_before.clone();
+        for a in line {
+            if let A::Start(ib, _) = a {
+                stack.push(*ib);
+                boxes_here.push(*ib);
+            }
+            owners.push(stack.clone());
+            if let A::End(ib, _) = a
+                && let Some(p) = stack.iter().rposition(|s| s == ib)
+            {
+                stack.truncate(p);
+            }
+        }
+        before = alloc::vec![Vec::new(); order.len()];
+        after = alloc::vec![Vec::new(); order.len()];
+        // Outer boxes first: their edges go outside the inner ones'.
+        for &ib in &boxes_here {
+            let runs = runs_of(&order, &owners, ib);
+            let (Some(&(l0, _)), Some(&(_, r1))) = (runs.first(), runs.last()) else { continue };
+            let rtl = cx.boxes[ib].style.rtl;
+            let (lw, rw) = inline_edges(&cx.boxes[ib].style, x_end - x_start);
+            for a in line {
+                match a {
+                    // (The edges' widths are physical: the left one's on the left whatever the direction.)
+                    A::Start(b2, _) if *b2 == ib => {
+                        if rtl { after[r1].insert(0, (ib, false, rw)) } else { before[l0].push((ib, true, lw)) }
+                    }
+                    A::End(b2, _) if *b2 == ib => {
+                        if rtl { before[l0].push((ib, true, lw)) } else { after[r1].insert(0, (ib, false, rw)) }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    // In a right-to-left paragraph the preserved spaces that hang at the line's end are on its left: they hang out
+    // of the line there.
+    if reordered && base % 2 == 1 {
+        let hang: f32 = order.iter().take_while(|&&k| matches!(line[k], A::Space { .. }) && trailing_space(k)).filter(|&&k| pw[k]).map(|&k| atom_width(cx, &line[k])).sum();
+        x -= hang;
+    }
+    let mut edge_x: Vec<(BoxId, bool, f32)> = Vec::new();
+    let (mut pre_x, mut post_x) = (alloc::vec![0.0f32; order.len()], alloc::vec![0.0f32; order.len()]);
+    for (pos, &k) in order.iter().enumerate() {
+        let a = &line[k];
+        if reordered {
+            if pos > 0 {
+                for &(ib, left, ew) in &after[pos - 1] {
+                    edge_x.push((ib, left, x));
+                    x += ew;
+                }
+                post_x[pos - 1] = x;
+            }
+            pre_x[pos] = x;
+            for &(ib, left, ew) in &before[pos] {
+                edge_x.push((ib, left, x));
+                x += ew;
+            }
+        }
         match a {
+            A::Word { bx, text, w } if lvl.get(k).is_some_and(|l| l % 2 == 1) => {
+                let text: String = text.chars().rev().map(crate::bidi::mirror).collect();
+                match &mut cur_text {
+                    Some((cb, _, cw, ct)) if *cb == *bx => {
+                        ct.push_str(&text);
+                        *cw += w;
+                    }
+                    _ => {
+                        flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                        cur_text = Some((*bx, x, *w, text));
+                    }
+                }
+                x += w;
+            }
             A::Word { bx, text, w } => {
                 match &mut cur_text {
                     Some((cb, _, cw, ct)) if *cb == *bx => {
@@ -805,6 +1026,7 @@ fn place_line(
                 }
                 x += w + gw;
             }
+            A::Start(..) | A::End(..) if reordered => flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container),
             A::Start(ib, ew) => {
                 flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
                 let ml = cx.boxes[*ib].style.margin[3].map_or(0.0, |m| lp(m, x_end - x_start));
@@ -833,6 +1055,33 @@ fn place_line(
         }
     }
     flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+    if reordered {
+        if let Some(last) = after.last() {
+            for &(ib, left, ew) in last {
+                edge_x.push((ib, left, x));
+                x += ew;
+            }
+        }
+        if let Some(p) = post_x.last_mut() {
+            *p = x;
+        }
+        for &ib in boxes_here.iter().rev() {
+            let st = cx.boxes[ib].style.clone();
+            let m = |side: usize| st.margin[side].map_or(0.0, |m| lp(m, x_end - x_start));
+            let rw = inline_edges(&st, x_end - x_start).1;
+            let runs = runs_of(&order, &owners, ib);
+            for (r, &(p0, p1)) in runs.iter().enumerate() {
+                let left_edge = (r == 0).then(|| edge_x.iter().find(|e| e.0 == ib && e.1)).flatten();
+                let right_edge = (r + 1 == runs.len()).then(|| edge_x.iter().find(|e| e.0 == ib && !e.1)).flatten();
+                let sx = left_edge.map_or(pre_x[p0], |e| e.2 + m(3));
+                let ex = right_edge.map_or(post_x[p1], |e| e.2 + rw - m(1));
+                let has_start = if st.rtl { right_edge.is_some() } else { left_edge.is_some() };
+                let has_end = if st.rtl { left_edge.is_some() } else { right_edge.is_some() };
+                pieces.push(span_piece(cx, ib, sx, ex - sx, baseline + shift_of(ib), has_start, has_end));
+            }
+        }
+        spans.clear();
+    }
     // Inline boxes still open at the line's end.
     for (sb, sx, first) in spans.into_iter().rev() {
         pieces.push(span_piece(cx, sb, sx, x - sx, baseline + shift_of(sb), first, false));
@@ -843,13 +1092,34 @@ fn place_line(
     start_shift
 }
 
+/// The runs of visual positions (first, last) whose items lie inside inline box `ib`.
+fn runs_of(order: &[usize], owners: &[Vec<BoxId>], ib: BoxId) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut p = 0;
+    while p < order.len() {
+        if owners[order[p]].contains(&ib) {
+            let s = p;
+            while p + 1 < order.len() && owners[order[p + 1]].contains(&ib) {
+                p += 1;
+            }
+            runs.push((s, p));
+        }
+        p += 1;
+    }
+    runs
+}
+
 /// The inline boxes already open when a line starts (opened on earlier lines, not closed yet), outermost first.
 fn open_inline_boxes(cx: &Cx, b: BoxId, line: &[A]) -> Vec<BoxId> {
     // Walk the earlier lines' pieces: a span that is not `last` is still open.
     let mut open: Vec<BoxId> = Vec::new();
     if let Some(prev) = cx.boxes[b].lines.last() {
+        // (A box cut in pieces by reordered text is open only if none of its pieces ends it.)
         for p in &prev.pieces {
-            if let Piece::Span { bx, last: false, .. } = p {
+            if let Piece::Span { bx, last: false, .. } = p
+                && !open.contains(bx)
+                && !prev.pieces.iter().any(|q| matches!(q, Piece::Span { bx: b2, last: true, .. } if b2 == bx))
+            {
                 open.push(*bx);
             }
         }

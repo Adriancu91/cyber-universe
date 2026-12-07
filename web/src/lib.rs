@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+pub mod bidi;
 pub mod css;
 pub mod dataurl;
 pub mod dom;
