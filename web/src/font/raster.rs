@@ -111,12 +111,23 @@ impl Acc {
     }
 
     fn finish(self) -> Vec<u8> {
+        self.finish_rule(false)
+    }
+
+    /// The coverage of each pixel: the winding number clamped to 1 (non-zero), or folded so that odd windings are
+    /// inside and even ones outside (even-odd).
+    fn finish_rule(self, even_odd: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.w * self.h);
         for row in 0..self.h {
             let mut sum = 0.0f32;
             for c in 0..self.w {
                 sum += self.cells[row * (self.w + 2) + c];
-                let v = sum.abs().min(1.0);
+                let v = if even_odd {
+                    let f = sum.abs() % 2.0;
+                    if f <= 1.0 { f } else { 2.0 - f }
+                } else {
+                    sum.abs().min(1.0)
+                };
                 out.push((v * 255.0 + 0.5) as u8);
             }
         }
@@ -134,6 +145,16 @@ pub(crate) fn libm_sqrt(v: f32) -> f32 {
         x = 0.5 * (x + v / x);
     }
     x
+}
+
+/// The coverage of closed outlines given as straight edges (x0, y0, x1, y1) in pixels (y down) over a `w` × `h`
+/// bitmap; edges may lie partly outside it.
+pub fn coverage(lines: &[(f32, f32, f32, f32)], w: usize, h: usize, even_odd: bool) -> Vec<u8> {
+    let mut acc = Acc { w, h, cells: vec![0.0; (w + 2) * h] };
+    for &(x0, y0, x1, y1) in lines {
+        acc.line(x0, y0, x1, y1);
+    }
+    acc.finish_rule(even_odd)
 }
 
 /// Rasterizes `segs` (font units, y up) with `bbox` = (xmin, ymin, xmax, ymax) in font units.

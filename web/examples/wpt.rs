@@ -215,14 +215,19 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
         stack.extend(doc.children(n).iter());
         let urls: Vec<_> = st.get(n).map(|s| s.background_layers().into_iter().filter_map(|l| l.url).collect()).unwrap_or_default();
         for u in urls {
-            if pics.1.contains_key(&*u) {
+            if pics.1.contains_key(&*u) || pics.2.contains_key(&*u) {
                 continue;
             }
             let file = match u.strip_prefix("file://") {
                 Some(f) => PathBuf::from(f),
                 None => resolve(root, path, &u),
             };
-            if let Some(p) = std::fs::read(file).ok().and_then(|d| decode(&d)) {
+            let Ok(data) = std::fs::read(file) else { continue };
+            if cyber_web::svg::is_svg(&data) {
+                if let Some(v) = cyber_web::svg::Svg::from_bytes(&data) {
+                    pics.2.insert(String::from(&*u), v);
+                }
+            } else if let Some(p) = decode(&data) {
                 pics.1.insert(String::from(&*u), p);
             }
         }
@@ -236,11 +241,22 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
 }
 
 /// The decoded `<img>` pictures of a page, by element.
-struct Pics(std::collections::HashMap<NodeId, (Vec<u32>, usize, usize)>, std::collections::HashMap<String, (Vec<u32>, usize, usize)>);
+struct Pics(
+    std::collections::HashMap<NodeId, (Vec<u32>, usize, usize)>,
+    std::collections::HashMap<String, (Vec<u32>, usize, usize)>,
+    std::collections::HashMap<String, cyber_web::svg::Svg>,
+);
 
 /// A PNG, JPEG, GIF or WebP picture's pixels.
 fn decode(data: &[u8]) -> Option<(Vec<u32>, usize, usize)> {
     use imagini_host::{gif, jpeg, png, webp};
+    if cyber_web::svg::is_svg(data) {
+        // Drawn at its default size (an <img>).
+        let svg = cyber_web::svg::Svg::from_bytes(data)?;
+        let (w, h) = svg.default_size();
+        let (w, h) = ((w + 0.5) as usize, (h + 0.5) as usize);
+        return (w > 0 && h > 0).then(|| (svg.render(w, h), w, h));
+    }
     if data.starts_with(b"\x89PNG") {
         // Keep the transparency: the top byte is 255 - alpha, the color straight (un-composited from white).
         let (p, alpha) = png::decode_alpha(data).ok()?;
@@ -278,6 +294,9 @@ impl Images for Pics {
     fn url_picture(&self, url: &str) -> Option<(&[u32], usize, usize)> {
         self.1.get(url).map(|p| (&p.0[..], p.1, p.2))
     }
+    fn url_vector(&self, url: &str) -> Option<&cyber_web::svg::Svg> {
+        self.2.get(url)
+    }
 }
 
 /// Loads the page's pictures; refuses a page with an element we cannot draw at all.
@@ -302,7 +321,7 @@ fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
             _ => {}
         }
     }
-    Ok(Pics(out, std::collections::HashMap::new()))
+    Ok(Pics(out, std::collections::HashMap::new(), std::collections::HashMap::new()))
 }
 
 /// The `fuzzy` allowance of a test: (max difference per channel, number of differing pixels).

@@ -91,6 +91,15 @@
       sfert de pixel); ș / ț lipsă dintr-un font se compun din s / t + virgula de dedesubt (familia Go le are).
     - Fonturile: familia **Go** (Bigelow & Holmes, licență BSD-3, `boot/initrd/fonts/LICENSE-Go`).
 
+  - **Imaginile SVG** (`svg`, scris de noi după specificația SVG 1.1 / SVG 2 a W3C: gramatica căilor, conversia
+    arcelor din anexa F.6.5, potrivirea `viewBox` din §7.8): un cititor XML mic, formele (`rect` cu colțuri rotunde,
+    `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path` cu toate comenzile, inclusiv arcele), `g`, `svg` în
+    `svg`, `use` / `symbol`, transformările, `preserveAspectRatio`, umplere și contur (grosime, capete, îmbinări
+    miter / round / bevel), opacitățile, `fill-rule`. Formele se fac din segmente și se umplu cu rasterizatorul
+    fonturilor (`raster::coverage`). Un fundal SVG se desenează la mărimea plăcii lui (cu dimensiunile naturale
+    lipsă completate ca în CSS Images 3 §5.3); un `<img>` SVG la mărimea lui implicită. Încă nu: degradeuri și
+    modele (se folosește prima culoare a degradeului), tăieri, măști, filtre, text, `<svg>` direct în HTML.
+
   - **Pictarea** (`paint`; ordinea din CSS 2.1 anexa E: `z-index` negativ sub conținutul obișnuit, elementele
     flex / grid în ordinea dată de `order`, `z-index` pe elementele flex / grid): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru
     `overflow`) în ordinea din CSS 2.1 Anexa E, simplificată: fundalurile blocurilor, float-urile, conținutul inline,
@@ -129,7 +138,7 @@
     glifele, cmap, metrici, măsurare, rasterizarea lui „O”: gol în mijloc, inel plin, margini netezite, cache,
     înclinarea); `cargo test --release --test font show -- --ignored --nocapture` desenează câteva glife în text;
     `tests/paint.rs` (fundaluri, chenare, transparență, text netezit, subliniere, tăieri, derulare, ordinea de desen,
-    testul de lovire).
+    testul de lovire), `tests/svg.rs` (recunoașterea, mărimile naturale, forme, `viewBox`, căi, arce, contururi, `use`).
   - `cargo run --release --example randeaza -- pagina.html iesire.ppm [lățime] [foaie.css ...]` desenează o pagină
     întreagă într-o imagine, ca s-o vezi pe host.
   - Viteza: `cargo run --release --example viteza -- pagina.html` (o pagină Wikipedia de 1,8 MB = 27 176 de noduri

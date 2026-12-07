@@ -182,3 +182,11 @@
   separate prin virgulă (CSS Backgrounds 3 §2.2): primul strat e deasupra, listele mai scurte se repetă, culoarea doar în
   ultimul strat. Navigatorul descarcă imaginile tuturor straturilor. WPT: +6 (`background-image-00x`,
   `order-of-images`), 0 pierdute. QEMU: navigator, navigator-n2, navigator-public trec.
+- **7 dec, imagini SVG:** modul nou `web/src/svg.rs` (scris de noi după specificația SVG): forme, căi cu toate
+  comenzile (și arce), grupuri, `use`, transformări, `viewBox` / `preserveAspectRatio`, umplere și contur; desenat cu
+  rasterizatorul fonturilor. Fundalurile SVG se desenează la mărimea plăcii (dimensiunile naturale lipsă după CSS
+  Images 3 §5.3), `<img>` SVG la mărimea implicită. Navigatorul descarcă și SVG (`image/svg+xml`); pagina `/n2` are o
+  stea SVG peste un degrade (scenariul cere „imaginea de fundal 2 (SVG)”). WPT: **+210** (187 în
+  `background-size`), 3 pierdute: teste care treceau doar pentru că imaginea SVG nu se încărca (`alignment-baseline`
+  nesuportat; `<img>` SVG fără dimensiuni într-un flex pe coloană, care ar trebui să ia lățimea containerului).
+  Bara **28,3 %**. QEMU: navigator, navigator-n1, navigator-n2, navigator-public trec.

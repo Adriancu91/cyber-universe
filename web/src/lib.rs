@@ -11,3 +11,4 @@ pub mod html;
 pub mod layout;
 pub mod paint;
 pub mod style;
+pub mod svg;

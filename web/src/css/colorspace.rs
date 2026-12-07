@@ -272,12 +272,12 @@ fn to_polar(v: [f64; 3]) -> [f64; 3] {
     [v[0], c, if h < 0.0 { h + 360.0 } else { h }]
 }
 
-fn sqrt(x: f64) -> f64 {
+pub(crate) fn sqrt(x: f64) -> f64 {
     if x <= 0.0 { 0.0 } else { exp(0.5 * ln(x)) }
 }
 
 /// atan2 from a series for atan on |t| <= 1 (after range reduction).
-fn atan2(y: f64, x: f64) -> f64 {
+pub(crate) fn atan2(y: f64, x: f64) -> f64 {
     use core::f64::consts::{FRAC_PI_2, PI};
     if x == 0.0 && y == 0.0 {
         return 0.0;

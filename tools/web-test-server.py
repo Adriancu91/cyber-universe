@@ -17,7 +17,7 @@ the guest reaches them as 10.0.2.2. Pages:
   /n2                 P6-TUF-93 (navigator N2): flexbox and grid, var() / calc() / transform (the link the test clicks
                       is placed by all three) — a header row, a sidebar beside a growing column, wrapping
                       cards with gaps, an auto-fill grid, grid areas, and a link placed only by flex alignment for the
-                      click test; a background picture (url(x.png)), rounded corners and a gradient
+                      click test; a background picture (url(x.png)), rounded corners and a gradient under an SVG
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
@@ -225,7 +225,7 @@ header a { color: white }
 .carduri { display: flex; flex-wrap: wrap; gap: 8px }
 .card { flex: 1 1 140px; background: #fde8ef; border: 1px solid #c06; padding: 8px }
 .centru { display: flex; justify-content: center; align-items: center; height: 60px;
-  background: linear-gradient(to right, #efe, #9cf) }
+  background: url(s.svg) no-repeat 8px 50% / 44px 44px, linear-gradient(to right, #efe, #9cf) }
 .invers { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 6px }
 .invers span { background: #ffd; padding: 2px 8px }
 .grila { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px }
@@ -256,10 +256,20 @@ def picture_file(name):
     with open(os.path.join(IMAGES, name), "rb") as f:
         return f.read()
 
+# An SVG background (P6-TUF-93): a circle, a star path with a stroke, drawn by our own SVG code.
+SVG_TEST = """<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <circle cx="50" cy="50" r="46" fill="#1a5fb4"/>
+  <path d="M50 12 L61 38 L89 38 L66 55 L75 83 L50 66 L25 83 L34 55 L11 38 L39 38 Z" fill="#f6d32d"
+        stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+</svg>
+"""
+
 ZIP_TEST = b"PK\x03\x04" + bytes(range(256)) * 4
 
 PAGES = {
     "/x.png": ("200 OK", "image/png", PNG_TEST),
+    "/s.svg": ("200 OK", "image/svg+xml", SVG_TEST.encode()),
     "/navigator": ("200 OK", "text/html; charset=utf-8", NAVIGATOR.encode()),
     "/fisier.zip": ("200 OK", "application/zip", ZIP_TEST),
     "/stil": ("200 OK", "text/html", STIL.encode()),

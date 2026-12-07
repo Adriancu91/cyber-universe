@@ -118,6 +118,8 @@ struct Pic {
     w: usize,
     h: usize,
     px: Vec<u32>,
+    /// A background that is an SVG document: drawn by paint at its tile's size (`px` is then empty).
+    svg: Option<cyber_web::svg::Svg>,
 }
 
 /// The page as the engine sees it: the DOM, its styles, the laid-out boxes and what to draw.
@@ -227,18 +229,23 @@ impl<'a> PicSet<'a> {
 
 impl Resources for PicSet<'_> {
     fn image_size(&self, node: NodeId) -> Option<(f32, f32)> {
-        self.get(node).map(|p| (p.w as f32, p.h as f32))
+        self.get(node).filter(|p| p.w > 0).map(|p| (p.w as f32, p.h as f32))
     }
 }
 
 impl Images for PicSet<'_> {
     fn picture(&self, node: NodeId) -> Option<(&[u32], usize, usize)> {
-        self.get(node).map(|p| (&p.px[..], p.w, p.h))
+        self.get(node).filter(|p| p.w > 0).map(|p| (&p.px[..], p.w, p.h))
     }
 
     fn url_picture(&self, url: &str) -> Option<(&[u32], usize, usize)> {
         let i = self.bg_keys.iter().position(|k| k == url)?;
-        self.at(self.nodes.len() + i).map(|p| (&p.px[..], p.w, p.h))
+        self.at(self.nodes.len() + i).filter(|p| p.w > 0).map(|p| (&p.px[..], p.w, p.h))
+    }
+
+    fn url_vector(&self, url: &str) -> Option<&cyber_web::svg::Svg> {
+        let i = self.bg_keys.iter().position(|k| k == url)?;
+        self.at(self.nodes.len() + i).and_then(|p| p.svg.as_ref())
     }
 }
 
@@ -280,7 +287,7 @@ fn load_fonts() -> FontSet {
 fn shrink(p: png::Picture) -> Pic {
     let step = p.width.div_ceil(PIC_MAX_W).max(p.height.div_ceil(PIC_MAX_H)).max(1);
     if step == 1 {
-        return Pic { w: p.width, h: p.height, px: p.pixels };
+        return Pic { w: p.width, h: p.height, px: p.pixels, svg: None };
     }
     let (w, h) = (p.width.div_ceil(step), p.height.div_ceil(step));
     let mut px = alloc::vec![0u32; w * h];
@@ -289,7 +296,19 @@ fn shrink(p: png::Picture) -> Pic {
             px[y * w + x] = p.pixels[(y * step).min(p.height - 1) * p.width + (x * step).min(p.width - 1)];
         }
     }
-    Pic { w, h, px }
+    Pic { w, h, px, svg: None }
+}
+
+/// An SVG picture: a background keeps the document (paint draws it at the size it gets), an `<img>` is drawn
+/// once at its default size.
+fn svg_picture(data: &[u8], bg: bool) -> Result<Pic, String> {
+    let svg = cyber_web::svg::Svg::from_bytes(data).ok_or_else(|| String::from("SVG necitit"))?;
+    if bg {
+        return Ok(Pic { w: 0, h: 0, px: Vec::new(), svg: Some(svg) });
+    }
+    let (w, h) = svg.default_size();
+    let (w, h) = (((w + 0.5) as usize).clamp(1, PIC_MAX_W), ((h + 0.5) as usize).clamp(1, PIC_MAX_H));
+    Ok(Pic { w, h, px: svg.render(w, h), svg: None })
 }
 
 /// White space collapsed (for titles).
@@ -838,7 +857,11 @@ impl Browser {
             let h = format!("<html><head><title>{}</title></head><body style=\"margin:8px\"><img src=\"{}\" alt=\"{}\"></body></html>", escape(&name), escape(&url), escape(&name));
             self.page = self.local_page(&url, &h, false);
             if let Some(p) = self.page.pics.first_mut() {
-                *p = Some(decode_picture(&resp.body).ok().map(shrink));
+                *p = Some(if cyber_web::svg::is_svg(&resp.body) {
+                    svg_picture(&resp.body, false).ok()
+                } else {
+                    decode_picture(&resp.body).ok().map(shrink)
+                });
             }
             self.page.relayout(&self.fonts);
         } else {
@@ -910,23 +933,29 @@ impl Browser {
         }
         let url = self.page.images[i].clone();
         let bg = i >= self.page.img_nodes.len();
-        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/webp, image/bmp", MAX_PICTURE)
+        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/webp, image/bmp, image/svg+xml", MAX_PICTURE)
             .map_err(|e| e.to_string())
             .and_then(|r| {
                 if r.status != 200 {
                     Err(format!("serverul a raspuns {}", r.status))
+                } else if cyber_web::svg::is_svg(&r.body) {
+                    svg_picture(&r.body, bg)
                 } else if bg && png::is_png(&r.body) {
                     // A background keeps its transparency (what is under it shows through).
-                    decode_with_alpha(&r.body)
+                    decode_with_alpha(&r.body).map(shrink)
                 } else {
-                    decode_picture(&r.body)
+                    decode_picture(&r.body).map(shrink)
                 }
             });
         match result {
             Ok(p) => {
                 let kind = if bg { "imaginea de fundal" } else { "imaginea" };
-                println!("navigator: {} {} ({}x{}) din {}", kind, i + 1, p.width, p.height, url);
-                self.page.pics[i] = Some(Some(shrink(p)));
+                if p.svg.is_some() {
+                    println!("navigator: {} {} (SVG) din {}", kind, i + 1, url);
+                } else {
+                    println!("navigator: {} {} ({}x{}) din {}", kind, i + 1, p.w, p.h, url);
+                }
+                self.page.pics[i] = Some(Some(p));
                 // A background does not change the layout: drawing again is enough.
                 if !bg {
                     self.page.relayout(&self.fonts);

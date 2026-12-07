@@ -601,6 +601,10 @@ pub trait Images {
     fn url_picture(&self, _url: &str) -> Option<(&[u32], usize, usize)> {
         None
     }
+    /// A background picture that is an SVG document: drawn at the size its tile gets.
+    fn url_vector(&self, _url: &str) -> Option<&crate::svg::Svg> {
+        None
+    }
 }
 
 pub struct NoImages;
@@ -713,18 +717,31 @@ pub fn draw(list: &DisplayList, t: &mut Target, fonts: &FontSet, images: &dyn Im
             Item::Quad { p, color } => fill_quad(t, clip, p, *color),
             Item::RRect { r, radii, hole, color } => fill_rrect(t, clip, *r, radii, hole.as_ref(), &|_, _| *color),
             Item::Layer { r, radii, area, img, size, pos, rep, alpha } => {
-                let pic = match img {
+                let (pic, vector) = match img {
                     LayerImg::Url(u) => match images.url_picture(u) {
-                        Some(p) if p.1 > 0 && p.2 > 0 => Some(p),
-                        _ => continue,
+                        Some(p) if p.1 > 0 && p.2 > 0 => (Some(p), None),
+                        _ => match images.url_vector(u) {
+                            Some(v) => (None, Some(v)),
+                            None => continue,
+                        },
                     },
-                    LayerImg::Gradient(_) => None,
+                    LayerImg::Gradient(_) => (None, None),
                 };
-                let natural = pic.map(|p| (p.1 as f32, p.2 as f32));
+                let natural = match (pic, vector) {
+                    (Some(p), _) => (Some(p.1 as f32), Some(p.2 as f32), Some(p.1 as f32 / p.2 as f32)),
+                    (None, Some(v)) => v.natural(),
+                    _ => (None, None, None),
+                };
                 let (tw, th) = tile_size(*size, *area, natural, *rep);
                 if tw <= 0.0 || th <= 0.0 {
                     continue;
                 }
+                // A vector picture is drawn once at the tile's size.
+                let drawn = vector.map(|v| {
+                    let (pw, ph) = ((tw + 0.5) as usize, (th + 0.5) as usize);
+                    (v.render(pw.clamp(1, 4096), ph.clamp(1, 4096)), pw.clamp(1, 4096), ph.clamp(1, 4096))
+                });
+                let pic = pic.or(drawn.as_ref().map(|d| (d.0.as_slice(), d.1, d.2)));
                 let (ox, oy) = (area.x + pos.0.resolve(area.w - tw), area.y + pos.1.resolve(area.h - th));
                 let (area, rep, a) = (*area, *rep, *alpha);
                 let grad = match img {
@@ -752,25 +769,44 @@ pub fn draw(list: &DisplayList, t: &mut Target, fonts: &FontSet, images: &dyn Im
     }
 }
 
-/// The size of one background tile (CSS Backgrounds 3 §3.9, `round` §3.4): `natural` is the picture's own size
-/// (None for a gradient, which takes the positioning area's).
-fn tile_size(size: crate::style::BgSize, area: Rect, natural: Option<(f32, f32)>, rep: (Repeat, Repeat)) -> (f32, f32) {
+/// The size of one background tile (CSS Backgrounds 3 §3.9, `round` §3.4; CSS Images 3 §5.3 for pictures that lack
+/// some natural dimension): `natural` is the picture's own width, height and ratio (all None for a gradient,
+/// which takes the positioning area's size).
+fn tile_size(size: crate::style::BgSize, area: Rect, natural: (Option<f32>, Option<f32>, Option<f32>), rep: (Repeat, Repeat)) -> (f32, f32) {
     use crate::style::BgSize;
-    let (nw, nh) = natural.unwrap_or((area.w, area.h));
-    let ratio = if nh > 0.0 { nw / nh } else { 1.0 };
-    let (mut w, mut h, auto_w, auto_h) = match size {
-        BgSize::Cover | BgSize::Contain if natural.is_some() && nw > 0.0 && nh > 0.0 => {
-            let k = if matches!(size, BgSize::Cover) { (area.w / nw).max(area.h / nh) } else { (area.w / nw).min(area.h / nh) };
-            (nw * k, nh * k, false, false)
+    let (nw, nh, ratio) = natural;
+    let ratio = ratio.filter(|r| *r > 0.0 && r.is_finite());
+    // The largest size of that ratio inside the area (contain) or covering it (cover).
+    let fit = |cover: bool| match ratio {
+        Some(r) => {
+            let by_w = (area.w, area.w / r);
+            let by_h = (area.h * r, area.h);
+            if (by_w.1 <= area.h) != cover { by_w } else { by_h }
         }
-        BgSize::Cover | BgSize::Contain => (area.w, area.h, false, false),
+        None => (area.w, area.h),
+    };
+    let (mut w, mut h, auto_w, auto_h) = match size {
+        BgSize::Cover => {
+            let (w, h) = fit(true);
+            (w, h, false, false)
+        }
+        BgSize::Contain => {
+            let (w, h) = fit(false);
+            (w, h, false, false)
+        }
         BgSize::Lens(a, b) => match (a.map(|v| v.resolve(area.w)), b.map(|v| v.resolve(area.h))) {
             (Some(w), Some(h)) => (w, h, false, false),
-            (Some(w), None) if natural.is_some() => (w, w / ratio, false, true),
-            (None, Some(h)) if natural.is_some() => (h * ratio, h, true, false),
-            (Some(w), None) => (w, area.h, false, true),
-            (None, Some(h)) => (area.w, h, true, false),
-            (None, None) => (nw, nh, true, true),
+            (Some(w), None) => (w, ratio.map(|r| w / r).or(nh).unwrap_or(area.h), false, true),
+            (None, Some(h)) => (ratio.map(|r| h * r).or(nw).unwrap_or(area.w), h, true, false),
+            (None, None) => {
+                let (w, h) = match (nw, nh) {
+                    (Some(w), Some(h)) => (w, h),
+                    (Some(w), None) => (w, ratio.map(|r| w / r).unwrap_or(area.h)),
+                    (None, Some(h)) => (ratio.map(|r| h * r).unwrap_or(area.w), h),
+                    (None, None) => fit(false),
+                };
+                (w, h, true, true)
+            }
         },
     };
     // round: as many whole tiles as fit best; an automatic other side keeps the ratio.
