@@ -519,6 +519,24 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
             }
         }
     }
+    // A table height above what the rows need: the rows grow, in proportion to their heights (all alike when
+    // they have none). The height is the table's border box (CSS 2.1 §17.5.3; as browsers do).
+    let ts = cx.boxes[t].style.clone();
+    if g.rows > 0
+        && let Some(h) = ts.height.and_then(|v| v.resolve_opt(cb_h))
+    {
+        let h = super::block::clamp_h(&ts, h, cb_h, 0.0);
+        let (tp, tb) = edges(&ts, w);
+        let want = h - tp.v() - tb.v() - y - vs;
+        let have: f32 = row_h.iter().sum::<f32>() + vs * (g.rows as f32 - 1.0) + vs;
+        let extra = want - have + vs;
+        if extra > 0.0 {
+            let sum: f32 = row_h.iter().sum();
+            for rh in row_h.iter_mut() {
+                *rh += if sum > 0.0 { extra * *rh / sum } else { extra / g.rows as f32 };
+            }
+        }
+    }
     let mut row_y = Vec::with_capacity(g.rows + 1);
     for (ri, &r) in rows.iter().enumerate() {
         row_y.push(y);

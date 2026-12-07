@@ -468,3 +468,12 @@ fn collapsed_table_borders_are_shared_and_resolved() {
     let t = l.of_node[node(&d, "#t")][0];
     assert_eq!(l.boxes[t].frame.border.top, 5.0);
 }
+
+#[test]
+fn table_height_grows_its_rows() {
+    // 100px table, two rows of 20px content: each row grows by the same share (to 50px), up to max-height.
+    let (d, l) = lay(r#"<table style="height:100px; border-spacing:0"><tr><td id=a style="padding:0">a</td></tr><tr><td id=b style="padding:0">b</td></tr></table><table style="height:300px; max-height:60px; border-spacing:0"><tr><td id=c style="padding:0">c</td></tr></table>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#a").h, 50.0);
+    assert_eq!(bb(&d, &l, "#b").y, bb(&d, &l, "#a").y + 50.0);
+    assert_eq!(bb(&d, &l, "#c").h, 60.0);
+}

@@ -287,3 +287,6 @@
 - **7 dec, `line-height: normal` din metricile fontului:** înălțimea normală a rândului e urcarea + coborârea + spațiul
   dintre rânduri ale fontului (CSS Inline 3 §5.1), nu 1,2 em. Unitatea `lh` folosește încă 1,2 em la `normal` (stilul
   nu are acces la fonturi). WPT: +63, 7 pierdute (3 cu `lh` la `normal`).
+- **7 dec, înălțimea tabelului:** o înălțime (cu min / max) peste ce cer rândurile le crește, proporțional cu înălțimea
+  lor (egal când n-au), ca înălțime a casetei cu chenar. Multe referințe WPT sunt tabele cu înălțime: WPT +52,
+  0 pierdute. Bara trece de 30 %.
