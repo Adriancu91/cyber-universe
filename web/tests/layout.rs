@@ -477,3 +477,18 @@ fn table_height_grows_its_rows() {
     assert_eq!(bb(&d, &l, "#b").y, bb(&d, &l, "#a").y + 50.0);
     assert_eq!(bb(&d, &l, "#c").h, 60.0);
 }
+
+#[test]
+fn run_in_joins_the_following_block() {
+    // A run-in before a block: its text starts the block's first line, inside the block's border. Before inline
+    // content, or when it holds a block, it is a block of its own.
+    let (d, l) = lay(r#"<div id=h style="display:run-in">Head</div> <div id=t style="border:2px solid">Body</div><div id=h2 style="display:run-in">Two</div><span>x</span><div id=h3 style="display:run-in">Three<div>in</div></div><div>end</div>"#, 400.0);
+    let t = bb(&d, &l, "#t");
+    let head = texts(&d, &l, "#t");
+    assert!(head.iter().any(|(_, _, s)| s.contains("Head")), "{head:?}");
+    let h = texts(&d, &l, "#t").into_iter().find(|(_, _, s)| s.contains("Head")).unwrap();
+    assert!(h.0 >= t.x + 2.0 && h.1 >= t.y + 2.0);
+    assert_eq!(bb(&d, &l, "#h2").x, 0.0);
+    assert_eq!(bb(&d, &l, "#h2").w, 400.0);
+    assert_eq!(bb(&d, &l, "#h3").w, 400.0);
+}

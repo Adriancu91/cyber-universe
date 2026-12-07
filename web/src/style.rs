@@ -527,6 +527,8 @@ pub struct ComputedStyle {
     /// The legacy form: `-webkit-line-clamp`, used only in a `display: -webkit-box` with `-webkit-box-orient: vertical`.
     pub webkit_line_clamp: Option<u32>,
     pub webkit_box: bool,
+    /// `display: run-in` (computed as block; the box builder merges it into a following block).
+    pub run_in: bool,
     pub box_orient_vertical: bool,
     pub justify_content: Align,
     pub align_items: Align,
@@ -664,6 +666,7 @@ impl ComputedStyle {
             line_clamp: None,
             webkit_line_clamp: None,
             webkit_box: false,
+            run_in: false,
             box_orient_vertical: false,
             justify_content: Align::Normal,
             align_items: Align::Normal,
@@ -753,6 +756,7 @@ impl ComputedStyle {
                 self.display = src.display;
                 self.grid_lanes = src.grid_lanes;
                 self.webkit_box = src.webkit_box;
+                self.run_in = src.run_in;
             }
             Position => self.position = src.position,
             Float => self.float = src.float,
@@ -1008,6 +1012,7 @@ impl ComputedStyle {
                 self.display = crate::style::Display::from_kw(kw(v));
                 self.grid_lanes = kw(v).ends_with("grid-lanes");
                 self.webkit_box = kw(v).starts_with("-webkit-");
+                self.run_in = kw(v) == "run-in";
             }
             GridLanesDirection => {
                 let k = kw(v);
@@ -1904,6 +1909,9 @@ fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
         };
     }
     if s.display != Display::None {
+        if s.float != Float::None || is_root || matches!(s.position, Position::Absolute | Position::Fixed) {
+            s.run_in = false;
+        }
         if matches!(s.position, Position::Absolute | Position::Fixed) {
             s.float = Float::None;
             s.abs_inline = s.display.is_inline_level();
@@ -1916,6 +1924,7 @@ fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
         if !is_root && matches!(parent.display, Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid) {
             s.float = Float::None;
             s.display = s.display.blockified();
+            s.run_in = false;
         }
     }
     // Overflow: visible / clip pair with scroll / auto / hidden becomes auto / hidden (CSS Overflow 3 §3).

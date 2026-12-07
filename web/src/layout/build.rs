@@ -27,6 +27,8 @@ struct B<'a> {
     /// CSS counters in scope (CSS 2.1 §12.4.1): per name, the nested instances, innermost last, each with the
     /// element whose children's end closes its scope.
     counters: alloc::collections::BTreeMap<String, Vec<(i32, NodeId)>>,
+    /// A run-in waiting for the block it runs into: (that block, the run-in).
+    run_in: Option<(NodeId, NodeId)>,
 }
 
 /// What looking for the first letter in a box found.
@@ -69,7 +71,7 @@ fn first_letter_span(t: &str) -> Option<(usize, usize)> {
 }
 
 pub fn build(doc: &Document, st: &Styles, _fonts: &dyn Fonts, res: &dyn Resources, viewport: (f32, f32)) -> Layout {
-    let mut b = B { doc, st, res, boxes: Vec::new(), of_node: vec![Vec::new(); doc.nodes.len()], lists: Vec::new(), quote_depth: 0, lettered: Default::default(), counters: Default::default() };
+    let mut b = B { doc, st, res, boxes: Vec::new(), of_node: vec![Vec::new(); doc.nodes.len()], lists: Vec::new(), quote_depth: 0, lettered: Default::default(), counters: Default::default(), run_in: None };
     let root_el = doc.children(Document::ROOT).iter().copied().find(|&n| doc.element(n).is_some());
     let mut root = None;
     if let Some(r) = root_el
@@ -511,10 +513,21 @@ impl<'a> B<'a> {
     /// The boxes of `n`'s children (plus ::before / ::after), appended to `out`.
     /// `owner` styles bare text: the innermost open inline box, or the container.
     fn children_of(&mut self, n: NodeId, owner: super::BoxId, out: &mut Vec<Entry>, open: &mut Vec<super::BoxId>) {
+        if let Some((target, r)) = self.run_in
+            && target == n
+        {
+            self.run_in = None;
+            self.run_in_box(r, out, open);
+        }
         self.generated(n, 0, owner, out);
         let kids: Vec<NodeId> = self.doc.children(n).to_vec();
         let mut i = 0;
         while i < kids.len() {
+            if let Some(target) = self.runs_into(n, &kids, i) {
+                self.run_in = Some((target, kids[i]));
+                i += 1;
+                continue;
+            }
             if !self.table_part(kids[i]) {
                 self.node(kids[i], owner, out, open);
                 i += 1;
@@ -537,6 +550,63 @@ impl<'a> B<'a> {
             i = last + 1;
         }
         self.generated(n, 1, owner, out);
+    }
+
+    /// The block that the run-in `kids[i]` runs into (CSS 2.1 §9.2.3): the next sibling box, past white space and
+    /// out-of-flow siblings, when it is a block or list item in the flow. None when `kids[i]` is no run-in, holds a
+    /// block itself (it is then a block), or is followed by anything else.
+    fn runs_into(&self, n: NodeId, kids: &[NodeId], i: usize) -> Option<NodeId> {
+        let s = self.style(kids[i])?;
+        if !s.run_in || s.display != Display::Block || is_replaced(self.doc, kids[i]) || self.holds_block(kids[i]) {
+            return None;
+        }
+        // White space between them counts only when it is kept.
+        let collapses = self.style(n).is_none_or(|p| p.white_space.collapses_spaces());
+        for &k in &kids[i + 1..] {
+            match &self.doc.nodes[k].data {
+                NodeData::Text(t) if whitespace_only(t) && collapses => continue,
+                NodeData::Element(_) => {}
+                NodeData::Text(_) => return None,
+                _ => continue,
+            }
+            let Some(ks) = self.style(k) else { continue };
+            if ks.display == Display::None || ks.is_out_of_flow() {
+                continue;
+            }
+            let block = matches!(ks.display, Display::Block | Display::ListItem) && !ks.run_in && !is_replaced(self.doc, k);
+            return block.then_some(k);
+        }
+        None
+    }
+
+    /// Whether `n` has a block-level child in the flow (looking through inline boxes and `display: contents`).
+    fn holds_block(&self, n: NodeId) -> bool {
+        self.doc.children(n).iter().any(|&k| {
+            let Some(ks) = self.style(k) else { return false };
+            if ks.display == Display::None || ks.is_out_of_flow() {
+                return false;
+            }
+            if matches!(ks.display, Display::Inline | Display::Contents) {
+                return self.holds_block(k);
+            }
+            !ks.display.is_inline_level()
+        })
+    }
+
+    /// A run-in laid out as the first inline box of the block it runs into.
+    #[inline(never)]
+    fn run_in_box(&mut self, r: NodeId, out: &mut Vec<Entry>, open: &mut Vec<super::BoxId>) {
+        let Some(s) = self.style(r) else { return };
+        let mut s = (*s).clone();
+        s.display = Display::Inline;
+        self.enter_counters(r);
+        let ib = self.new_box(Kind::InlineBox, Some(r), Rc::new(s));
+        out.push(Entry::Inl(Inline::Start(ib)));
+        open.push(ib);
+        self.children_of(r, ib, out, open);
+        open.pop();
+        out.push(Entry::Inl(Inline::End(ib)));
+        self.leave_counters(r);
     }
 
     /// Wraps stray table parts in an anonymous table. Never inlined into `children_of`, which recurses once per level

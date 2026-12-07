@@ -290,3 +290,8 @@
 - **7 dec, înălțimea tabelului:** o înălțime (cu min / max) peste ce cer rândurile le crește, proporțional cu înălțimea
   lor (egal când n-au), ca înălțime a casetei cu chenar. Multe referințe WPT sunt tabele cu înălțime: WPT +52,
   0 pierdute. Bara trece de 30 %.
+- **7 dec, `display: run-in`:** un run-in urmat de un bloc în flux (sau de un element de listă; spațiile albe
+  restrânse, elementele ascunse, plutitoare sau poziționate absolut dintre ele nu contează) devine prima cutie
+  inline a acelui bloc. Rămâne bloc dacă are un bloc în el sau dacă urmează altceva. Inspirație: CSS 2.1 §9.2.3 și
+  CSS Display 3. WPT +24. Au căzut 9 teste care mergeau înainte doar din noroc: își schimbă pagina din JavaScript,
+  pe care rularea WPT nu îl execută.
