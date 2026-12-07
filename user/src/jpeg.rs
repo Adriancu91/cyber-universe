@@ -1,9 +1,10 @@
 //! JPEG pictures (P6-TUF-15, the image viewer): baseline and extended sequential Huffman JPEG, 8-bit samples, one
-//! (grey) or three (YCbCr) components, any sampling factors (4:4:4, 4:2:2, 4:2:0...), restart markers. Progressive
-//! and arithmetic-coded files are refused with a clear message. Pictures larger than `png::MAX_PIXELS` are scaled down
+//! (grey) or three (YCbCr) components, any sampling factors (4:4:4, 4:2:2, 4:2:0...), restart markers; P6-TUF-92
+//! (navigator N1): progressive Huffman JPEG too (spectral selection and successive approximation, Annex G).
+//! Arithmetic-coded and lossless files are refused with a clear message. Pictures larger than `png::MAX_PIXELS` are scaled down
 //! by a whole factor (the samples are decoded at full size first: ~1.5 bytes per pixel for 4:2:0).
 //! Written from the public specification (ITU-T T.81 = ISO/IEC 10918-1: markers, Huffman decoding F.2.2, the IDCT
-//! A.3.3) and JFIF 1.02 (YCbCr to RGB); no code from libjpeg or other decoders.
+//! A.3.3, the progressive scans G.1.2) and JFIF 1.02 (YCbCr to RGB); no code from libjpeg or other decoders.
 //! Included with `#[path]` together with `png.rs` (it returns a `png::Picture`).
 
 use crate::png::{MAX_PIXELS, Picture};
@@ -64,6 +65,9 @@ struct Component {
     pred: i32,
     /// The samples, `blocks_w * 8` wide (whole blocks, padded).
     plane: Vec<u8>,
+    /// Progressive files: the coefficients of every block (natural order, not yet multiplied by the quantizer),
+    /// filled in over several scans and turned into samples at the end.
+    coefs: Vec<i16>,
     blocks_w: usize,
     blocks_h: usize,
 }
@@ -188,6 +192,7 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
     let m = idct_matrix();
     let mut pos = 2;
     let mut frame_seen = false;
+    let mut progressive = false;
     loop {
         // The next marker (fill bytes 0xFF may precede it).
         while pos < data.len() && data[pos] != 0xFF {
@@ -207,7 +212,8 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
         let seg = data.get(pos + 2..pos + len).ok_or_else(|| String::from("JPEG taiat"))?;
         pos += len;
         match marker {
-            0xC0 | 0xC1 => {
+            0xC0 | 0xC1 | 0xC2 => {
+                progressive = marker == 0xC2;
                 if seg.len() < 6 || seg[0] != 8 {
                     return Err(String::from("JPEG cu esantioane de 12 biti: nu e suportat"));
                 }
@@ -226,7 +232,7 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
                     if !(1..=4).contains(&h) || !(1..=4).contains(&v) || c[2] > 3 {
                         return Err(String::from("JPEG stricat: esantionare gresita"));
                     }
-                    comps.push(Component { id: c[0], h, v, tq: c[2] as usize, td: 0, ta: 0, pred: 0, plane: Vec::new(), blocks_w: 0, blocks_h: 0 });
+                    comps.push(Component { id: c[0], h, v, tq: c[2] as usize, td: 0, ta: 0, pred: 0, plane: Vec::new(), coefs: Vec::new(), blocks_w: 0, blocks_h: 0 });
                 }
                 hmax = comps.iter().map(|c| c.h).max().unwrap_or(1);
                 vmax = comps.iter().map(|c| c.v).max().unwrap_or(1);
@@ -239,10 +245,13 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
                     c.blocks_w = mcus_x * c.h;
                     c.blocks_h = mcus_y * c.v;
                     c.plane = vec![0u8; c.blocks_w * 8 * c.blocks_h * 8];
+                    if progressive {
+                        c.coefs = vec![0i16; c.blocks_w * c.blocks_h * 64];
+                    }
                 }
                 frame_seen = true;
             }
-            0xC2 | 0xC6 | 0xCA | 0xCE => return Err(String::from("JPEG progresiv: nu e suportat inca (doar JPEG secvential)")),
+            0xC6 | 0xCA | 0xCE => return Err(String::from("JPEG progresiv diferential sau aritmetic: nu e suportat")),
             0xC3 | 0xC5 | 0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return Err(String::from("JPEG fara pierderi sau aritmetic: nu e suportat")),
             0xC4 => {
                 let mut at = 0;
@@ -289,7 +298,20 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
                     in_scan.push(c);
                 }
                 let mut bits = Bits { data, pos, acc: 0, count: 0 };
-                scan(&mut bits, &mut comps, &in_scan, &quant, &dc, &ac, &m, (width, height, hmax, vmax, restart))?;
+                if progressive {
+                    let at = 1 + 2 * ns;
+                    let (ss, se, a) = match (seg.get(at), seg.get(at + 1), seg.get(at + 2)) {
+                        (Some(&ss), Some(&se), Some(&a)) => (ss as usize, se as usize, a),
+                        _ => return Err(String::from("JPEG taiat")),
+                    };
+                    let p = Prog { ss, se, ah: (a >> 4) as u32, al: (a & 15) as u32 };
+                    if se > 63 || ss > se || (ss == 0 && se != 0) || (ss > 0 && ns != 1) || p.al > 13 {
+                        return Err(String::from("JPEG progresiv stricat: scanare gresita"));
+                    }
+                    prog_scan(&mut bits, &mut comps, &in_scan, &dc, &ac, (width, height, hmax, vmax, restart), p)?;
+                } else {
+                    scan(&mut bits, &mut comps, &in_scan, &quant, &dc, &ac, &m, (width, height, hmax, vmax, restart))?;
+                }
                 pos = bits.pos;
             }
             _ => {} // APPn, COM and the rest: skipped
@@ -297,6 +319,25 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
     }
     if !frame_seen || comps.is_empty() {
         return Err(String::from("JPEG fara imagine"));
+    }
+    if progressive {
+        // The coefficients gathered over all scans, multiplied by the quantizer, through the IDCT.
+        let mut f = [0f32; 64];
+        for c in comps.iter_mut() {
+            let q = &quant[c.tq];
+            let stride = c.blocks_w * 8;
+            for by in 0..c.blocks_h {
+                for bx in 0..c.blocks_w {
+                    let b = &c.coefs[(by * c.blocks_w + bx) * 64..][..64];
+                    for k in 0..64 {
+                        f[ZIGZAG[k]] = b[ZIGZAG[k]] as f32 * q[k];
+                    }
+                    let at = by * 8 * stride + bx * 8;
+                    idct(&f, &m, &mut c.plane[at..], stride);
+                }
+            }
+            c.coefs = Vec::new();
+        }
     }
     // A whole-factor reduction for pictures larger than the limit.
     let mut step = 1;
@@ -342,7 +383,8 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
     }
     let colour = if comps.len() == 1 { "gri" } else { "color" };
     let sub = if comps.len() == 3 { format!(", {}x{}", hmax, vmax) } else { String::new() };
-    let kind = if step > 1 { format!("JPEG {}{}, micsorat 1/{}", colour, sub, step) } else { format!("JPEG {}{}", colour, sub) };
+    let prog = if progressive { " progresiv" } else { "" };
+    let kind = if step > 1 { format!("JPEG{} {}{}, micsorat 1/{}", prog, colour, sub, step) } else { format!("JPEG{} {}{}", prog, colour, sub) };
     Ok(Picture { width: w, height: h, pixels, kind })
 }
 
@@ -390,7 +432,7 @@ fn scan(
         Ok(())
     };
     let mut done = 0usize;
-    let mut maybe_restart = |bits: &mut Bits, comps: &mut [Component], done: &mut usize, total: usize| {
+    let maybe_restart = |bits: &mut Bits, comps: &mut [Component], done: &mut usize, total: usize| {
         *done += 1;
         if restart > 0 && *done % restart == 0 && *done < total {
             bits.restart();
@@ -422,6 +464,160 @@ fn scan(
                     }
                 }
                 maybe_restart(bits, comps, &mut done, mx * my);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A progressive scan's band (`ss..=se` in zigzag order) and bit position: `ah` = the bit refined before (0 on the
+/// first pass), `al` = the bit this scan brings.
+#[derive(Clone, Copy)]
+struct Prog {
+    ss: usize,
+    se: usize,
+    ah: u32,
+    al: u32,
+}
+
+/// Adds the bit of a refinement scan to a coefficient that is already non-zero (G.1.2.3).
+fn refine(bits: &mut Bits, v: &mut i16, p1: i16) {
+    if bits.bit() == 1 && *v & p1 == 0 {
+        *v += if *v >= 0 { p1 } else { -p1 };
+    }
+}
+
+/// One scan of a progressive file (G.1.2): DC first / refinement (interleaved or not), AC first / refinement (always
+/// one component), with end-of-band runs over several blocks.
+fn prog_scan(
+    bits: &mut Bits,
+    comps: &mut [Component],
+    in_scan: &[usize],
+    dc: &[Huffman; 4],
+    ac: &[Huffman; 4],
+    (width, height, hmax, vmax, restart): (usize, usize, usize, usize, usize),
+    p: Prog,
+) -> Result<(), String> {
+    let mut eobrun = 0u32;
+    let p1: i16 = 1 << p.al;
+    let block = |bits: &mut Bits, c: &mut Component, bx: usize, by: usize, eobrun: &mut u32| -> Result<(), String> {
+        let at = (by * c.blocks_w + bx) * 64;
+        let Some(b) = c.coefs.get_mut(at..at + 64) else { return Ok(()) };
+        if p.ss == 0 {
+            // DC.
+            if p.ah == 0 {
+                let t = bits.decode(&dc[c.td])?;
+                c.pred += bits.extend(t);
+                b[0] = (c.pred << p.al) as i16;
+            } else if bits.bit() == 1 {
+                b[0] |= p1;
+            }
+            return Ok(());
+        }
+        if p.ah == 0 {
+            // AC, first pass.
+            if *eobrun > 0 {
+                *eobrun -= 1;
+                return Ok(());
+            }
+            let mut k = p.ss;
+            while k <= p.se {
+                let rs = bits.decode(&ac[c.ta])?;
+                let (r, s) = ((rs >> 4) as u32, rs & 15);
+                if s == 0 {
+                    if r < 15 {
+                        *eobrun = (1 << r) - 1 + if r > 0 { bits.bits(r) } else { 0 };
+                        break;
+                    }
+                    k += 16;
+                    continue;
+                }
+                k += r as usize;
+                if k > 63 {
+                    return Err(String::from("JPEG progresiv stricat: bloc prea lung"));
+                }
+                b[ZIGZAG[k]] = (bits.extend(s) << p.al) as i16;
+                k += 1;
+            }
+            return Ok(());
+        }
+        // AC, refinement: new coefficients of +-1 << al, and one more bit for those already non-zero.
+        let mut k = p.ss;
+        if *eobrun == 0 {
+            while k <= p.se {
+                let rs = bits.decode(&ac[c.ta])?;
+                let (mut r, s) = ((rs >> 4) as u32, rs & 15);
+                let mut val = 0i16;
+                if s != 0 {
+                    val = if bits.bit() == 1 { p1 } else { -p1 };
+                } else if r != 15 {
+                    *eobrun = (1 << r) + if r > 0 { bits.bits(r) } else { 0 };
+                    break;
+                }
+                while k <= p.se {
+                    let z = ZIGZAG[k];
+                    if b[z] != 0 {
+                        refine(bits, &mut b[z], p1);
+                    } else {
+                        if r == 0 {
+                            if val != 0 {
+                                b[z] = val;
+                            }
+                            k += 1;
+                            break;
+                        }
+                        r -= 1;
+                    }
+                    k += 1;
+                }
+            }
+        }
+        if *eobrun > 0 {
+            while k <= p.se {
+                let z = ZIGZAG[k];
+                if b[z] != 0 {
+                    refine(bits, &mut b[z], p1);
+                }
+                k += 1;
+            }
+            *eobrun -= 1;
+        }
+        Ok(())
+    };
+    let mut done = 0usize;
+    let after = |bits: &mut Bits, comps: &mut [Component], done: &mut usize, total: usize, eobrun: &mut u32| {
+        *done += 1;
+        if restart > 0 && *done % restart == 0 && *done < total {
+            bits.restart();
+            *eobrun = 0;
+            for &c in in_scan {
+                comps[c].pred = 0;
+            }
+        }
+    };
+    if in_scan.len() == 1 {
+        let c = in_scan[0];
+        let bw = (width * comps[c].h).div_ceil(hmax).div_ceil(8);
+        let bh = (height * comps[c].v).div_ceil(vmax).div_ceil(8);
+        for by in 0..bh {
+            for bx in 0..bw {
+                block(bits, &mut comps[c], bx, by, &mut eobrun)?;
+                after(bits, comps, &mut done, bw * bh, &mut eobrun);
+            }
+        }
+    } else {
+        let (mx, my) = (width.div_ceil(8 * hmax), height.div_ceil(8 * vmax));
+        for y in 0..my {
+            for x in 0..mx {
+                for &c in in_scan {
+                    let (h, v) = (comps[c].h, comps[c].v);
+                    for j in 0..v {
+                        for i in 0..h {
+                            block(bits, &mut comps[c], x * h + i, y * v + j, &mut eobrun)?;
+                        }
+                    }
+                }
+                after(bits, comps, &mut done, mx * my, &mut eobrun);
             }
         }
     }

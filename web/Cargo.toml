@@ -9,6 +9,7 @@ description = "Cyber Universe's own web engine (P6-TUF-92): HTML5 parsing (WHATW
 
 [dev-dependencies]
 cyber_json = { path = "../json" }
+imagini-host = { path = "../tools/imagini-host" }
 
 [profile.release]
 opt-level = 2

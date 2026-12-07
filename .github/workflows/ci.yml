@@ -271,6 +271,10 @@ jobs:
         if: matrix.parte == 'stick'
         run: cd web && cargo test --release -- --nocapture
 
+      - name: Decodoarele de imagini (PNG, JPEG progresiv, GIF, WebP) față de PIL, pe gazdă (tools/imagini-host, P6-TUF-92)
+        if: matrix.parte == 'stick'
+        run: cd tools/imagini-host && cargo test --release
+
       - name: Driver Realtek RTL8168 — față de modelul cipului, pe gazdă (rtl8168/)
         if: matrix.parte == 'stick'
         run: cd rtl8168 && cargo test --release
