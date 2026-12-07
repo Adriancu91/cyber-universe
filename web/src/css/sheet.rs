@@ -71,6 +71,8 @@ impl Sheet {
     }
 
     pub fn parse(css: &str, origin: Origin) -> Sheet {
+        // A byte order mark is not part of the sheet (CSS Syntax 3 §3.2).
+        let css = css.strip_prefix('\u{FEFF}').unwrap_or(css);
         let mut sh = Sheet { origin, rules: Vec::new(), media: Vec::new(), imports: Vec::new() };
         let items = parser::parse_stylesheet(css);
         sh.add(&items, &Vec::new(), true);

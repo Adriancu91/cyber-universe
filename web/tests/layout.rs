@@ -324,3 +324,11 @@ fn css_counters() {
     assert_eq!(first("#f"), "2.i");
     assert_eq!(first("#i"), "1.2");
 }
+
+#[test]
+fn byte_order_mark_is_not_text() {
+    // Not text, and the doctype after it still counts (no quirks mode).
+    let d = parse("\u{FEFF}<!DOCTYPE html><p>x</p>", Options::default());
+    assert!(!d.text_content(cyber_web::dom::Document::ROOT).contains('\u{FEFF}'));
+    assert_eq!(d.quirks, cyber_web::dom::Quirks::No);
+}

@@ -159,3 +159,6 @@
 - **7 dec, rândurile anonime:** într-un grup de rânduri sau într-un tabel, celulele și conținutul rătăcit de lângă ele
   stau acum în același rând anonim (regula 2 din §17.2.1); o celulă anonimă cu blocuri și text le păstrează pe
   amândouă (textul nu se mai pierde). WPT: așezarea de bază **6549** (+5, niciunul pierdut).
+- **7 dec, marcajul BOM:** un fișier HTML sau CSS care începe cu marcajul de ordine a octeților (U+FEFF) îl arăta ca
+  un pătrățel de text și putea trece pagina în modul „quirks”; acum e ignorat, cum cer HTML §13.2.3.1 și CSS Syntax 3.
+  - WPT: așezarea de bază **6623** (de la 6549), flex / grid **1269**: +95, niciunul pierdut. Bara **28,0 %**.

@@ -322,6 +322,8 @@ pub struct TreeBuilder {
 
 /// Parses a whole document.
 pub fn parse(html: &str, opts: Options) -> Document {
+    // A byte order mark is not content (HTML §13.2.3.1: the decoder drops it).
+    let html = html.strip_prefix('\u{FEFF}').unwrap_or(html);
     let mut b = TreeBuilder::new(html, opts);
     b.run();
     let mut doc = b.doc;
