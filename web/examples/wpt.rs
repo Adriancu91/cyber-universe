@@ -331,7 +331,11 @@ fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
             continue;
         }
         match e.name.as_str() {
-            "canvas" | "video" | "iframe" | "object" | "embed" | "audio" => return Err(format!("element nedesenat inca: {}", e.name)),
+            // Without scripts a canvas stays blank, and an iframe with no address shows about:blank: both are
+            // drawn as their boxes alone.
+            "canvas" => {}
+            "iframe" if e.attr("src").is_none_or(|v| v.trim().is_empty() || v.trim() == "about:blank") && e.attr("srcdoc").is_none() => {}
+            "video" | "iframe" | "object" | "embed" | "audio" => return Err(format!("element nedesenat inca: {}", e.name)),
             "img" => {
                 let Some(src) = e.attr("src").map(str::trim).filter(|s| !s.is_empty()) else { continue };
                 let Some(data) = fetch(root, path, src) else { continue };

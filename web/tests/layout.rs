@@ -539,3 +539,16 @@ fn block_width_from_height_and_aspect_ratio() {
     assert_eq!(bb(&d, &l, "#b").w, 100.0);
     assert_eq!(bb(&d, &l, "#c").w, 100.0);
 }
+
+#[test]
+fn canvas_size_and_block_level_static_position() {
+    // A canvas is its bitmap's size (width / height attributes), scaled through its ratio. A block-level absolute
+    // box after text starts at the line's start, below the line.
+    let (d, l) = lay(r#"<div style="height:100px"><canvas id=c width=10 height=20 style="height:100%"></canvas></div><div style="position:relative">text <div id=a style="position:absolute; width:5px; height:5px"></div></div>"#, 300.0);
+    let c = bb(&d, &l, "#c");
+    assert_eq!((c.w, c.h), (50.0, 100.0));
+    let a = bb(&d, &l, "#a");
+    let line = texts(&d, &l, "body > div:nth-child(2)");
+    assert_eq!(a.x, 0.0, "{line:?}");
+    assert!(a.y >= 100.0 + 10.0, "{a:?}");
+}

@@ -206,7 +206,12 @@ impl<'a> B<'a> {
                 self.boxes[bx].svg = Some(Rc::new(svg));
                 Some(size)
             }
-            "video" | "iframe" | "canvas" | "embed" | "object" | "svg" => Some((300.0, 150.0)),
+            // A canvas is its bitmap: width and height attributes (non-negative integers), 300 × 150 by default.
+            "canvas" => {
+                let dim = |a: &str, d: f32| e.attr(a).and_then(|v| v.trim().parse::<u32>().ok()).map_or(d, |v| v as f32);
+                Some((dim("width", 300.0), dim("height", 150.0)))
+            }
+            "video" | "iframe" | "embed" | "object" | "svg" => Some((300.0, 150.0)),
             "textarea" => Some((attr_n("cols").unwrap_or(20.0) * fs * 0.55, attr_n("rows").unwrap_or(2.0) * s.line_height_px())),
             "select" => {
                 let longest = self.select_text(n).chars().count().max(4) as f32;

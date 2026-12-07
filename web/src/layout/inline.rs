@@ -192,10 +192,15 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     let mut atoms = atoms(cx, &items, w);
     cx.boxes[b].inlines = items;
     let cs = cx.boxes[b].style.clone();
+    // The container's height, when definite, for the percentage heights of replaced elements on its lines.
+    let cb_h = {
+        let f = cx.boxes[b].frame;
+        super::block::spec_height(&cs, None, f.padding.v() + f.border.v())
+    };
     // Atomic inlines and floats get their sizes first.
     for a in &atoms {
         match a {
-            A::Atomic(k) => size_atomic(cx, *k, w, flow.positioned),
+            A::Atomic(k) => size_atomic(cx, *k, w, cb_h, flow.positioned),
             A::Float(k) => {
                 layout_float_box(cx, *k, w, flow.positioned);
             }
@@ -226,6 +231,8 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         let mut avail = lx1 - lx0 - ind;
         let mut width = 0.0f32;
         let mut has_content = false;
+        // Block-level absolute boxes after content on this line (their static position is below it).
+        let mut below: Vec<BoxId> = Vec::new();
         let mut last_break: Option<(usize, f32)> = None;
         let mut j = i;
         let mut forced = false;
@@ -266,18 +273,24 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 }
                 A::Abs(a) => {
                     let ks = cx.boxes[*a].style.clone();
-                    // A block-level box in right-to-left text: the static position is the container's right edge.
+                    // A block-level box starts where a block would: at the container's start edge (the right one
+                    // in right-to-left text), not after the line's content.
                     let rtl_block = cs.rtl && !ks.abs_inline;
+                    let ltr_block = !cs.rtl && !ks.abs_inline;
                     cx.abs.push(AbsPending {
                         bx: *a,
                         origin: flow.origin,
-                        sx: if rtl_block { x0 } else { lx0 + ind + width },
+                        sx: if rtl_block || ltr_block { x0 } else { lx0 + ind + width },
                         sy: line_y,
                         rtl_w: rtl_block.then_some(w),
                         cb: if ks.position == Position::Fixed { None } else { flow.positioned },
                         area: None,
                         align: None,
                     });
+                    // After content on the line, a block-level box starts below it, as a block would.
+                    if !ks.abs_inline && has_content {
+                        below.push(*a);
+                    }
                     j += 1;
                     continue;
                 }
@@ -410,8 +423,13 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
             let last_line = i >= atoms.len() || forced;
             let s = place_line(cx, b, line, lx0 + ind, lx1, y, flow, strut, &cs, last_line, forced, first_line);
             first_line = false;
+            let bottom = flow.y + flow.pending.value();
+            for e in cx.abs.iter_mut().filter(|e| below.contains(&e.bx)) {
+                e.sy = bottom;
+            }
             s
         };
+        below.clear();
         if shift != 0.0 {
             let ids: Vec<BoxId> = line.iter().filter_map(|a| if let A::Abs(k) = a { Some(*k) } else { None }).collect();
             for e in cx.abs.iter_mut().filter(|e| ids.contains(&e.bx)) {
@@ -501,11 +519,11 @@ fn place_float_at(cx: &mut Cx, flow: &mut Flow, f: BoxId, x0: f32, w: f32, y: f3
 }
 
 /// Sizes an atomic inline (its frame size; the position comes with its line).
-fn size_atomic(cx: &mut Cx, k: BoxId, cb_w: f32, positioned: Option<BoxId>) {
+fn size_atomic(cx: &mut Cx, k: BoxId, cb_w: f32, cb_h: Option<f32>, positioned: Option<BoxId>) {
     if cx.boxes[k].kind == Kind::Replaced {
         let s = cx.boxes[k].style.clone();
         let (p, b) = edges(&s, cb_w);
-        let (w, h) = replaced_size(&cx.boxes[k], cb_w, None);
+        let (w, h) = replaced_size(&cx.boxes[k], cb_w, cb_h);
         let f = &mut cx.boxes[k].frame;
         f.padding = p;
         f.border = b;

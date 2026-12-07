@@ -16,6 +16,9 @@ pub struct Cx<'a> {
     /// The root element's box: it starts a block formatting context, so its margins never collapse with its
     /// children's (CSS 2.1 §8.3.1, §9.4.1).
     pub doc_root: Option<BoxId>,
+    /// While intrinsic widths are measured: the definite content height of the box being measured, against which
+    /// its replaced children resolve percentage heights (CSS Sizing 3 §5.2.1).
+    pub icb_h: Option<f32>,
 }
 
 /// An absolutely positioned box waiting for the normal flow to end.

@@ -2054,7 +2054,8 @@ pub fn presentational_hints(doc: &Document, id: NodeId) -> Vec<PDecl> {
             }
         }
     }
-    if matches!(name, "table" | "td" | "th" | "img" | "iframe" | "video" | "canvas" | "embed" | "object" | "col" | "hr" | "input" | "applet" | "marquee") {
+    // (A canvas's width and height are its bitmap's size, its natural size: not hints.)
+    if matches!(name, "table" | "td" | "th" | "img" | "iframe" | "video" | "embed" | "object" | "col" | "hr" | "input" | "applet" | "marquee") {
         if let Some(w) = a("width").and_then(dim) {
             hint(&mut out, &alloc::format!("width: {}", w));
         }

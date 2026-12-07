@@ -11,9 +11,15 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         return w;
     }
     let kind = cx.boxes[b].kind;
+    let saved = cx.icb_h;
+    if kind != Kind::Replaced {
+        let s = &cx.boxes[b].style;
+        let f = cx.boxes[b].frame;
+        cx.icb_h = super::block::spec_height(s, None, f.padding.v() + f.border.v());
+    }
     let r = match kind {
         Kind::Replaced => {
-            let (w, _) = replaced_size(&cx.boxes[b], 0.0, None);
+            let (w, _) = replaced_size(&cx.boxes[b], 0.0, cx.icb_h);
             (w, w)
         }
         Kind::Table => super::table::intrinsic(cx, b),
@@ -34,6 +40,7 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             (mn, mx)
         }
     };
+    cx.icb_h = saved;
     cx.widths.insert(b, r);
     r
 }

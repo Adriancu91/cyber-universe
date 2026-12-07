@@ -337,3 +337,14 @@
     părinte e cunoscută.
 
   WPT +17, 0 pierdute.
+- **7 dec, canvas, iframe gol și poziția statică a blocurilor absolute:**
+  - Rularea WPT nu mai sare paginile cu `<canvas>` sau cu un `<iframe>` fără adresă. Fără scripturi, canvasul
+    rămâne gol, iar iframe-ul gol arată about:blank; ambele se desenează ca simple cutii.
+  - Mărimea naturală a unui canvas vine din atributele `width` / `height` (implicit 300 × 150). Aceste atribute
+    nu mai sunt tratate ca indicii de stil.
+  - Un element absolut de tip bloc aflat după text pe rând pornește, ca orice bloc, de la începutul rândului și
+    sub rândul acela.
+  - Înălțimile în procente ale elementelor înlocuite se calculează față de înălțimea definită a blocului care le
+    cuprinde, atât pe rânduri, cât și la măsurarea lățimilor intrinseci.
+
+  WPT +72. Au căzut 2 teste care mergeau înainte din noroc: unul folosește JavaScript, celălalt un font web.
