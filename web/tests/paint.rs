@@ -394,3 +394,15 @@ fn row_group_backgrounds_cover_their_rows() {
     assert_eq!(at(&p, 10, 15) & 0xFFFFFF, 0x00FF00);
     assert_eq!(at(&p, 10, 38) & 0xFFFFFF, 0x0000FF);
 }
+
+#[test]
+fn fixed_backgrounds_are_placed_in_the_viewport() {
+    // A 20px gradient band at the viewport's top: the box below it shows the second color only, and the band
+    // stays at the top of the screen when the page scrolls.
+    let html = r#"<div style="margin-top:40px; height:400px; background:linear-gradient(#00ff00 50%, #0000ff 50%) fixed; background-size:100% 20px; background-repeat:no-repeat"></div>"#;
+    let p = render(html, 0.0);
+    assert_eq!(at(&p, 10, 50) & 0xFFFFFF, 0xFFFFFF);
+    let p = render(html, 45.0);
+    assert_eq!(at(&p, 10, 5) & 0xFFFFFF, 0x00FF00);
+    assert_eq!(at(&p, 10, 15) & 0xFFFFFF, 0x0000FF);
+}

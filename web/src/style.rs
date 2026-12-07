@@ -295,6 +295,8 @@ pub struct BgLayer {
     pub repeat: (Repeat, Repeat),
     pub size: BgSize,
     pub position: (Lp, Lp),
+    /// background-attachment: fixed — placed in the viewport, not in the box.
+    pub fixed: bool,
 }
 
 /// background-repeat on one axis.
@@ -469,6 +471,8 @@ pub struct ComputedStyle {
     pub background_gradient: Option<Rc<CGradient>>,
     /// background-repeat: x, y.
     pub background_repeat: (Repeat, Repeat),
+    /// background-attachment: bit i set when layer i is `fixed` (placed in the viewport).
+    pub background_fixed: u32,
     pub background_position: (Lp, Lp),
     pub background_size: BgSize,
     /// The layers after the first (None: a single layer).
@@ -630,6 +634,7 @@ impl ComputedStyle {
             background_image: None,
             background_gradient: None,
             background_repeat: (Repeat::Repeat, Repeat::Repeat),
+            background_fixed: 0,
             background_position: (Lp::Pct(0.0), Lp::Pct(0.0)),
             background_size: BgSize::Lens(None, None),
             background_more: None,
@@ -824,6 +829,7 @@ impl ComputedStyle {
                 self.background_gradient = src.background_gradient.clone();
                 self.set_more(|m| &mut m.images, src.more().map(|m| m.images.clone()).unwrap_or_default());
             }
+            BackgroundAttachment => self.background_fixed = src.background_fixed,
             BackgroundRepeat => {
                 self.background_repeat = src.background_repeat;
                 self.set_more(|m| &mut m.repeat, src.more().map(|m| m.repeat.clone()).unwrap_or_default());
@@ -1008,6 +1014,7 @@ impl ComputedStyle {
             if let k @ 1.. = nth(m.pos_y.len()) {
                 l.position.1 = m.pos_y[k - 1];
             }
+            l.fixed = self.background_fixed >> i.min(31) & 1 != 0;
             l
         };
         let first = || BgLayer {
@@ -1016,6 +1023,7 @@ impl ComputedStyle {
             repeat: self.background_repeat,
             size: self.background_size,
             position: self.background_position,
+            fixed: self.background_fixed & 1 != 0,
         };
         (0..n).map(|i| pick(&first, i)).collect()
     }
@@ -1208,6 +1216,12 @@ impl ComputedStyle {
                 let (first, rest) = layers(v);
                 self.background_size = one(first);
                 self.set_more(|m| &mut m.size, rest.iter().map(one).collect());
+            }
+            BackgroundAttachment => {
+                let (first, rest) = layers(v);
+                // A shorter list repeats over the layers.
+                let list: Vec<&Sv> = core::iter::once(first).chain(rest).collect();
+                self.background_fixed = (0..32).filter(|i| kw(list[i % list.len()]) == "fixed").fold(0, |m, i| m | 1 << i);
             }
             BackgroundRepeat => {
                 let one = |v: &Sv| {

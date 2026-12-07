@@ -60,6 +60,7 @@ props! {
     BackgroundColor = "background-color", false;
     BackgroundImage = "background-image", false;
     BackgroundRepeat = "background-repeat", false;
+    BackgroundAttachment = "background-attachment", false;
     BackgroundPositionX = "background-position-x", false;
     BackgroundPositionY = "background-position-y", false;
     FontFamily = "font-family", true;
@@ -535,7 +536,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     if p == Content {
         return content(v);
     }
-    if matches!(p, BackgroundImage | BackgroundRepeat | BackgroundSize | BackgroundPositionX | BackgroundPositionY)
+    if matches!(p, BackgroundImage | BackgroundRepeat | BackgroundAttachment | BackgroundSize | BackgroundPositionX | BackgroundPositionY)
         && v.iter().any(|c| is_comma(c))
     {
         let layers = v.split(|c| is_comma(c)).map(|l| parse_longhand(p, l, &[])).collect::<Option<Vec<_>>>()?;
@@ -916,6 +917,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         OverflowWrap => kw(c, &["normal", "break-word", "anywhere"]).map(Sv::Kw),
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word"]).map(Sv::Kw),
         LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
+        BackgroundAttachment => kw(c, &["scroll", "fixed", "local"]).map(Sv::Kw),
         TextOverflow => kw(c, &["clip", "ellipsis"]).map(Sv::Kw),
         FlexDirection => kw(c, &["row", "row-reverse", "column", "column-reverse"]).map(Sv::Kw),
         FlexWrap => kw(c, &["nowrap", "wrap", "wrap-reverse"]).map(Sv::Kw),
@@ -1473,14 +1475,14 @@ fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
     // Each comma-separated layer sets its image, repeat, position and size; only the last one may hold the color.
     let layers: Vec<&[Cv]> = raw.split(is_comma).collect();
     let mut color = Sv::Color(Color::Rgba(color::Rgba::TRANSPARENT));
-    let (mut imgs, mut reps, mut xs, mut ys, mut sizes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut imgs, mut reps, mut xs, mut ys, mut sizes, mut atts) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (li, layer) in layers.iter().enumerate() {
         let last = li == layers.len() - 1;
         let v: Vec<&Cv> = layer.iter().filter(|c| !c.is_ws()).collect();
         let mut i = 0;
         let mut pos: Vec<&Cv> = Vec::new();
         let mut rep: Vec<&Cv> = Vec::new();
-        let (mut img, mut size) = (Sv::Kw("none"), Sv::Size(None, None));
+        let (mut img, mut size, mut att) = (Sv::Kw("none"), Sv::Size(None, None), Sv::Kw("scroll"));
         while i < v.len() {
             let c = v[i];
             if matches!(c, Cv::Token(Token::Delim('/'))) {
@@ -1499,7 +1501,9 @@ fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
                 img = im;
             } else if kw(c, REPEAT).is_some() {
                 rep.push(c);
-            } else if kw(c, &["scroll", "fixed", "local", "border-box", "padding-box", "content-box", "text"]).is_some() {
+            } else if let Some(k) = kw(c, &["scroll", "fixed", "local"]) {
+                att = Sv::Kw(k);
+            } else if kw(c, &["border-box", "padding-box", "content-box", "text"]).is_some() {
             } else if length(c, true).is_some() || kw(c, &["left", "right", "top", "bottom", "center"]).is_some() {
                 pos.push(c);
             } else {
@@ -1509,6 +1513,7 @@ fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         }
         imgs.push(img);
         sizes.push(size);
+        atts.push(att);
         reps.push(if rep.is_empty() { Sv::Int(0) } else { parse_longhand(BackgroundRepeat, &rep, &[])? });
         let (x, y) = if pos.is_empty() { (Sv::Len(Len::pct(0.0)), Sv::Len(Len::pct(0.0))) } else { position(&pos)? };
         xs.push(x);
@@ -1521,6 +1526,7 @@ fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         (BackgroundPositionX, per_layer(xs)),
         (BackgroundPositionY, per_layer(ys)),
         (BackgroundSize, per_layer(sizes)),
+        (BackgroundAttachment, per_layer(atts)),
     ])
 }
 
@@ -1631,7 +1637,7 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "border-right" => vec![BorderRightWidth, BorderRightStyle, BorderRightColor],
         "border-bottom" => vec![BorderBottomWidth, BorderBottomStyle, BorderBottomColor],
         "border-left" => vec![BorderLeftWidth, BorderLeftStyle, BorderLeftColor],
-        "background" => vec![BackgroundColor, BackgroundImage, BackgroundRepeat, BackgroundPositionX, BackgroundPositionY, BackgroundSize],
+        "background" => vec![BackgroundColor, BackgroundImage, BackgroundRepeat, BackgroundPositionX, BackgroundPositionY, BackgroundSize, BackgroundAttachment],
         "background-position" => vec![BackgroundPositionX, BackgroundPositionY],
         "font" => vec![FontStyle, FontVariant, FontWeight, FontSize, LineHeight, FontFamily],
         "list-style" => vec![ListStyleType, ListStylePosition, ListStyleImage],

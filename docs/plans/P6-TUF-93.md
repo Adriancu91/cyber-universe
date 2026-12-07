@@ -405,3 +405,11 @@
     începutul rândului.
 
   WPT +29, nicio pierdere.
+
+- **7 dec (`background-attachment: fixed`):**
+  - O imagine de fundal `fixed` se așază față de fereastră, nu față de cutie, și rămâne pe loc la derulare.
+  - Proprietatea se citește și din forma scurtă `background`.
+  - Într-o cutie transformată, sau în interiorul uneia, `fixed` se comportă ca `scroll`, cum cere standardul.
+
+  WPT +16. A căzut un test provizoriu („tentative”) care trecea din noroc: el folosește `will-change`, pe care
+  încă nu îl avem.

@@ -27,7 +27,8 @@ pub enum Item {
     /// A background image (a picture by URL or a gradient) over the positioning `area`, sized, placed and
     /// repeated as the style says, painted inside `r` (rounded by `radii`). The size is found when drawing, once the
     /// picture's own size is known.
-    Layer { r: Rect, radii: Radii, area: Rect, img: LayerImg, size: crate::style::BgSize, pos: (Lp, Lp), rep: (Repeat, Repeat), alpha: f32 },
+    /// `fixed`: `area` is the viewport at no scroll, and moves with the scroll.
+    Layer { r: Rect, radii: Radii, area: Rect, img: LayerImg, size: crate::style::BgSize, pos: (Lp, Lp), rep: (Repeat, Repeat), alpha: f32, fixed: bool },
 }
 
 /// What a background layer shows.
@@ -166,6 +167,11 @@ fn with_alpha(mut c: Rgba, k: f32) -> Rgba {
 }
 
 /// A style's background image layers, the bottom one first (the order they are painted in).
+/// The viewport at no scroll: where `background-attachment: fixed` places an image.
+fn viewport_of(lay: &Layout) -> Rect {
+    Rect { x: 0.0, y: 0.0, w: lay.viewport.0, h: lay.viewport.1 }
+}
+
 fn layers(s: &ComputedStyle) -> Vec<(LayerImg, crate::style::BgLayer)> {
     if !s.has_background_image() {
         return Vec::new();
@@ -191,11 +197,13 @@ struct Builder<'a> {
     out: DisplayList,
     /// The box whose background became the canvas's (the root, or body): it does not paint it again.
     canvas_src: Option<BoxId>,
+    /// How many transformed boxes are around the one being painted: inside one, `fixed` backgrounds scroll.
+    transformed: u32,
 }
 
 /// Builds the display list of a laid-out page.
 pub fn build(lay: &Layout) -> DisplayList {
-    let mut b = Builder { lay, out: DisplayList::default(), canvas_src: None };
+    let mut b = Builder { lay, out: DisplayList::default(), canvas_src: None, transformed: 0 };
     if let Some(root) = lay.root {
         // The canvas takes the root's background (or body's, when the root has none) over the whole page; its
         // images are still sized and placed against the root element's box (CSS Backgrounds 3 §2.11.2).
@@ -216,7 +224,7 @@ pub fn build(lay: &Layout) -> DisplayList {
             }
             let area = lay.boxes[root].frame.padding_box();
             for (img, l) in layers(&s) {
-                b.out.items.push(Item::Layer { r, radii: [(0.0, 0.0); 4], area, img, size: l.size, pos: l.position, rep: l.repeat, alpha: 1.0 });
+                b.out.items.push(Item::Layer { r, radii: [(0.0, 0.0); 4], area: if l.fixed { viewport_of(lay) } else { area }, img, size: l.size, pos: l.position, rep: l.repeat, alpha: 1.0, fixed: l.fixed });
             }
         }
         b.stack(root, 1.0, true);
@@ -245,7 +253,9 @@ impl Builder<'_> {
         }
         if !root && self.style(b).has_transform() {
             let (i0, r0) = (self.out.items.len(), self.out.regions.len());
+            self.transformed += 1;
             self.stack_inner(b, alpha, root);
+            self.transformed -= 1;
             let m = matrix_of(&self.style(b).clone(), self.lay.boxes[b].frame.border_box());
             if m != [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
                 self.transform_from(i0, r0, m);
@@ -522,7 +532,7 @@ impl Builder<'_> {
             // The positioning area is the padding box (CSS Backgrounds 3 §3.7).
             for (img, l) in layers(&s) {
                 let radii = radii.unwrap_or([(0.0, 0.0); 4]);
-                self.out.items.push(Item::Layer { r, radii, area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
+                self.out.items.push(Item::Layer { r, radii, area: if l.fixed && self.transformed == 0 { viewport_of(self.lay) } else { area }, img, size: l.size, pos: l.position, rep: l.repeat, alpha, fixed: l.fixed && self.transformed == 0 });
             }
         }
         // A table's column group and column backgrounds, under its rows (CSS 2.1 §17.5.1, layers 2 and 3), behind
@@ -568,7 +578,7 @@ impl Builder<'_> {
                         }
                         let Some(area) = area_of(c, is_group) else { continue };
                         for (img, l) in layers(st) {
-                            self.out.items.push(Item::Layer { r: cr, radii: [(0.0, 0.0); 4], area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
+                            self.out.items.push(Item::Layer { r: cr, radii: [(0.0, 0.0); 4], area: if l.fixed && self.transformed == 0 { viewport_of(self.lay) } else { area }, img, size: l.size, pos: l.position, rep: l.repeat, alpha, fixed: l.fixed && self.transformed == 0 });
                         }
                     }
                 }
@@ -599,7 +609,7 @@ impl Builder<'_> {
                             self.out.items.push(Item::Rect { r, color: with_alpha(g.background_color, alpha) });
                         }
                         for (img, l) in layers(&g) {
-                            self.out.items.push(Item::Layer { r, radii: [(0.0, 0.0); 4], area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
+                            self.out.items.push(Item::Layer { r, radii: [(0.0, 0.0); 4], area: if l.fixed && self.transformed == 0 { viewport_of(self.lay) } else { area }, img, size: l.size, pos: l.position, rep: l.repeat, alpha, fixed: l.fixed && self.transformed == 0 });
                         }
                     }
                 }
@@ -918,7 +928,9 @@ pub fn draw(list: &DisplayList, t: &mut Target, fonts: &FontSet, images: &dyn Im
             }
             Item::Quad { p, color } => fill_quad(t, clip, p, *color),
             Item::RRect { r, radii, hole, color } => fill_rrect(t, clip, *r, radii, hole.as_ref(), &|_, _| *color),
-            Item::Layer { r, radii, area, img, size, pos, rep, alpha } => {
+            Item::Layer { r, radii, area, img, size, pos, rep, alpha, fixed } => {
+                let moved = Rect { x: area.x + t.scroll_x, y: area.y + t.scroll_y, ..*area };
+                let area = if *fixed { &moved } else { area };
                 let (pic, vector) = match img {
                     LayerImg::Url(u) => match images.url_picture(u) {
                         Some(p) if p.1 > 0 && p.2 > 0 => (Some(p), None),
