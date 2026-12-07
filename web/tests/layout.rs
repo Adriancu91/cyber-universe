@@ -583,3 +583,28 @@ fn min_and_max_height_keep_the_last_margin_inside_only_when_they_change_the_heig
     // 30 + the margin collapsed through; 100 (the margin dropped); 20 (the margin dropped).
     assert_eq!((y("#f1"), y("#f2"), y("#f3")), (80.0, 190.0, 220.0));
 }
+
+#[test]
+fn a_new_formatting_context_moves_below_floats_it_does_not_fit_beside() {
+    // Floats 50 then 100 wide, 75px high each; a 200 × 50 overflow:hidden box at y = 50 overlaps both, so it goes
+    // beside the wider one, not the one at its top.
+    let (d, l) = lay(r#"<style>body{margin:0;width:400px}.f{float:left;clear:left;height:75px}
+        .n{overflow:hidden;width:200px;height:50px}</style><div class=f style="width:50px"></div>
+        <div class=f style="width:100px"></div><div class=n></div><div id=b class=n></div>
+        <div class=f style="width:250px;height:20px"></div><div id=c class=n style="width:350px"></div>"#, 400.0);
+    let r = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content;
+    assert_eq!((r("#b").x, r("#b").y), (100.0, 50.0));
+    // 350 fits neither beside the 100 wide float nor beside the 250 wide one below it: it goes below both.
+    assert_eq!((r("#c").x, r("#c").y), (0.0, 170.0));
+}
+
+#[test]
+fn margins_after_clearance_stay_inside_the_parent() {
+    // The empty box with clearance sits at the float's bottom (1px); the next sibling's top margin joins a margin
+    // with clearance, so it does not collapse through the parent's bottom: the parent is 1 + 99 high.
+    let (d, l) = lay(r#"<style>body{margin:0}</style><div id=p><div style="float:left;height:1px"></div>
+        <div style="clear:left;margin-bottom:20px"></div><div style="margin-top:99px"></div></div><div id=n></div>"#, 400.0);
+    let r = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content;
+    assert_eq!(r("#p").h, 100.0);
+    assert_eq!(r("#n").y, 100.0);
+}

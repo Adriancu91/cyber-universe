@@ -127,6 +127,8 @@ pub struct Flow {
     /// Where the next content goes (before the pending margin).
     pub y: f32,
     pub pending: Margin,
+    /// The pending margin joins a top margin with clearance: it does not collapse through the parent's bottom.
+    pub cleared: bool,
     /// Boxes whose top is not known yet: their top margins collapsed into `pending`.
     pub awaiting: Vec<BoxId>,
     /// The nearest positioned ancestor (the containing block for absolute boxes).
@@ -137,7 +139,7 @@ pub struct Flow {
 
 impl Flow {
     pub fn new(origin: Option<BoxId>, positioned: Option<BoxId>) -> Flow {
-        Flow { floats: Floats::default(), y: 0.0, pending: Margin::default(), awaiting: Vec::new(), positioned, origin }
+        Flow { floats: Floats::default(), y: 0.0, pending: Margin::default(), cleared: false, awaiting: Vec::new(), positioned, origin }
     }
 
     /// Places the pending margin: content starts here. Returns the new y.
@@ -148,6 +150,7 @@ impl Flow {
         }
         self.y = y;
         self.pending = Margin::default();
+        self.cleared = false;
         y
     }
 }
@@ -424,6 +427,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
 
     // Clearance (CSS 2.1 §9.5.2): the box goes below the floats it clears.
     let clear = s.clear;
+    let mut cleared_here = false;
     if clear != crate::style::Clear::None {
         let (l, r) = match clear {
             crate::style::Clear::Left => (true, false),
@@ -437,6 +441,8 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             flow.resolve(cx.boxes);
             flow.y = fy;
             frame.margin.top = 0.0;
+            flow.cleared = true;
+            cleared_here = true;
         }
     }
 
@@ -448,7 +454,32 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         // A formatting root sits beside the floats (CSS 2.1 §9.5): use the free band at its top.
         let mut m = flow.pending;
         m.add(frame.margin.top);
-        let (a, z) = flow.floats.band(flow.y + m.value(), 1.0, cb_x, cb_x + cb_w);
+        let mut y = flow.y + m.value();
+        // A box of fixed width moves down past the floats until it fits beside them, over its whole height when that
+        // is known. A positive margin at the end of the line does not count: it gives way, as when over-constrained.
+        let need = (!is_table && cx.boxes[b].kind != Kind::Replaced)
+            .then_some(s.width)
+            .flatten()
+            .filter(|w| !w.has_pct() && !s.border_box_sizing)
+            .map(|w| lp(w, cb_w) + frame.padding.h() + frame.border.h() + s.margin[if cb_rtl { 1 } else { 3 }].map_or(0.0, |m| lp(m, cb_w)) + s.margin[if cb_rtl { 3 } else { 1 }].map_or(0.0, |m| lp(m, cb_w).min(0.0)));
+        let pv = frame.padding.v() + frame.border.v();
+        let hh = spec_height(&s, cb_h, pv).map_or(1.0, |h| h + pv);
+        let (mut a, mut z) = flow.floats.band(y, hh, cb_x, cb_x + cb_w);
+        if let Some(need) = need {
+            let start = y;
+            while z - a < need - 0.01 && (a > cb_x + 0.01 || z < cb_x + cb_w - 0.01) {
+                let next = flow.floats.items.iter().filter(|(r, _)| r.bottom() > y && r.y < y + hh).map(|(r, _)| r.bottom()).fold(f32::MAX, f32::min);
+                if next == f32::MAX {
+                    break;
+                }
+                y = next;
+                (a, z) = flow.floats.band(y, hh, cb_x, cb_x + cb_w);
+            }
+            if y > start {
+                flow.resolve(cx.boxes);
+                flow.y = y - frame.margin.top;
+            }
+        }
         avail = z - a;
         x_off = a - cb_x;
     }
@@ -519,6 +550,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         let bottom = cx.boxes[b].frame.content.y + h + frame.padding.bottom + frame.border.bottom;
         flow.y = bottom;
         flow.pending = Margin::default();
+        flow.cleared = false;
         flow.pending.add(frame.margin.bottom);
         list_marker(cx, b);
         return;
@@ -560,7 +592,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     // margin is then dropped (an empty box still needs a zero min-height to collapse through).
     let natural = (flow.y - cx.boxes[b].frame.content.y).max(0.0);
     let clamped = (open_shape && !still_awaiting).then(|| clamp_h(&s, natural, cb_h, pv)).filter(|h| *h != natural);
-    let bottom_open = open_shape && clamped.is_none() && (!still_awaiting || lp(s.min_height, 0.0) == 0.0);
+    let bottom_open = open_shape && clamped.is_none() && (!still_awaiting || lp(s.min_height, 0.0) == 0.0) && (still_awaiting || !flow.cleared);
     if let Some(h) = clamped {
         let top = cx.boxes[b].frame.content.y;
         flow.resolve(cx.boxes);
@@ -576,7 +608,10 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             // An empty box: its margins collapse through it; it sits where the pending margins end.
             cx.boxes[b].frame.content.y = top;
         }
-        flow.pending.add(frame.margin.bottom);
+        // An empty box placed by clearance drops its bottom margin: what follows starts at its border edge.
+        if !(still_awaiting && cleared_here) {
+            flow.pending.add(frame.margin.bottom);
+        }
     } else if bottom_open {
         let top = cx.boxes[b].frame.content.y;
         cx.boxes[b].frame.content.h = (flow.y - top).max(0.0);

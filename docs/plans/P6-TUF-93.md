@@ -366,3 +366,18 @@
   - Un bloc gol cu `height: 0` lasă marginile să treacă prin el, ca un bloc gol cu înălțime automată.
 
   WPT +15, nicio pierdere.
+
+- **7 dec (blocuri noi lângă elementele flotante):**
+  - Un bloc care începe un context nou are lățimea fixă (de exemplu `overflow: hidden`). El coboară sub elementele
+    flotante până încape lângă ele.
+  - Verificarea se face pe toată înălțimea blocului, când aceasta e cunoscută, nu doar la marginea lui de sus.
+  - Marginea de la începutul rândului contează la potrivire. Cea de la capăt contează doar dacă e negativă.
+
+  WPT +13, nicio pierdere.
+
+- **7 dec (margini după `clear`):**
+  - Marginile care urmează după o cutie goală mutată de `clear` rămân în părinte. Ele nu mai trec prin marginea lui
+    de jos.
+  - Cutia goală mutată de `clear` nu mai păstrează marginea ei de jos.
+
+  WPT +3, nicio pierdere.
