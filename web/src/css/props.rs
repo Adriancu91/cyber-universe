@@ -114,6 +114,8 @@ props! {
     TextJustify = "text-justify", true;
     TabSize = "tab-size", true;
     MarginTrim = "margin-trim", false;
+    TextWrapMode = "text-wrap-mode", true;
+    TextWrapStyle = "text-wrap-style", true;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
     CounterReset = "counter-reset", false;
@@ -959,6 +961,8 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         Direction => kw(c, &["ltr", "rtl"]).map(Sv::Kw),
         OverflowWrap => kw(c, &["normal", "break-word", "anywhere"]).map(Sv::Kw),
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word", "auto-phrase"]).map(Sv::Kw),
+        TextWrapMode => kw(c, &["wrap", "nowrap"]).map(Sv::Kw),
+        TextWrapStyle => kw(c, &["auto", "balance", "stable", "pretty"]).map(Sv::Kw),
         LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
         TextJustify => kw(c, &["auto", "none", "inter-word", "inter-character", "distribute"]).map(Sv::Kw),
         TabSize => number(c).filter(|n| *n >= 0.0).map(Sv::Num).or_else(|| len_or(c, &[], false, true)),
@@ -1783,6 +1787,7 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "max-block-size" => vec![MaxHeight],
         "flex" => vec![FlexGrow, FlexShrink, FlexBasis],
         "flex-flow" => vec![FlexDirection, FlexWrap],
+        "text-wrap" => vec![TextWrapMode, TextWrapStyle],
         "gap" | "grid-gap" => vec![RowGap, ColumnGap],
         "grid-row-gap" => vec![RowGap],
         "grid-column-gap" => vec![ColumnGap],
@@ -1946,6 +1951,27 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
                 }
             }
             Some(vec![(FlexDirection, d.unwrap_or(Sv::Kw("row"))), (FlexWrap, w.unwrap_or(Sv::Kw("nowrap")))])
+        }
+        // text-wrap: <text-wrap-mode> || <text-wrap-style>.
+        "text-wrap" => {
+            let (mut m, mut st) = (None, None);
+            if v.is_empty() || v.len() > 2 {
+                return None;
+            }
+            for c in &v {
+                if m.is_none()
+                    && let Some(x) = parse_longhand(TextWrapMode, &[c], &[])
+                {
+                    m = Some(x);
+                } else if st.is_none()
+                    && let Some(x) = parse_longhand(TextWrapStyle, &[c], &[])
+                {
+                    st = Some(x);
+                } else {
+                    return None;
+                }
+            }
+            Some(vec![(TextWrapMode, m.unwrap_or(Sv::Kw("wrap"))), (TextWrapStyle, st.unwrap_or(Sv::Kw("auto")))])
         }
         "gap" | "grid-gap" => {
             let (a, b) = match v.as_slice() {

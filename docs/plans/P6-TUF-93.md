@@ -556,3 +556,8 @@
   `auto-phrase` = `keep-all` plus o ghicire simplă a frazelor japoneze (după kana, înainte de kanji / katakana);
   `<wbr>` e acum un loc de rupere. Așezare **8736** (+18); o pierdere acceptată: `auto-phrase-002` (thailandeză,
   trecea din întâmplare; cere dicționar de cuvinte).
+- **7 dec (`text-wrap`, spații Unicode):** `text-wrap` (scurtătură pentru `text-wrap-mode` + `text-wrap-style`)
+  e citit; `nowrap` / `wrap` se păstrează în `white-space`. `balance` așază rândurile de probă (pe o copie a
+  fluxului) și caută cea mai îngustă lățime cu același număr de rânduri și aceeași înălțime, fără să rupă
+  cuvinte; nu se aplică sub `line-clamp`. Spațiile Unicode (U+2000–200A, U+205F…) pe care fontul nu le are
+  primesc lățimea lor obișnuită și se desenează goale, nu ca pătrățel. Așezare **8761** (+25), nicio pierdere.

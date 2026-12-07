@@ -967,3 +967,24 @@ fn word_break_keeps_punctuation_and_cjk_words() {
     let a = lines(r#"<div id=a style="width:20px; font-size:10px">abcd<wbr>efgh</div>"#);
     assert_eq!(a.len(), 2, "{a:?}");
 }
+
+#[test]
+fn text_wrap_balance_and_nowrap() {
+    // The text of each line of #a; 5px letters at 10px.
+    let lines = |html: &str| {
+        let (d, l) = lay(html, 300.0);
+        let b = l.of_node[node(&d, "#a")][0];
+        l.boxes[b].lines.iter().map(|ln| ln.pieces.iter().filter_map(|p| if let Piece::Text { text, .. } = p { Some(text.clone()) } else { None }).collect::<String>().trim().to_string()).collect::<Vec<_>>()
+    };
+    // Greedy: "aaa bbb ccc" and "ddd"; balanced: two lines of two words.
+    let a = lines(r#"<div id=a style="width:55px; font-size:10px">aaa bbb ccc ddd</div>"#);
+    assert_eq!(a.len(), 2, "{a:?}");
+    assert_eq!(a[0], "aaa bbb ccc", "{a:?}");
+    let a = lines(r#"<div id=a style="width:55px; font-size:10px; text-wrap:balance">aaa bbb ccc ddd</div>"#);
+    assert_eq!(a, ["aaa bbb", "ccc ddd"], "{a:?}");
+    // text-wrap: nowrap keeps one line; the white-space shorthand sets wrapping again.
+    let a = lines(r#"<div id=a style="width:20px; font-size:10px; text-wrap:nowrap">aaa bbb</div>"#);
+    assert_eq!(a.len(), 1, "{a:?}");
+    let a = lines(r#"<div style="text-wrap:nowrap"><div id=a style="width:20px; font-size:10px; white-space:normal">aaa bbb</div></div>"#);
+    assert_eq!(a.len(), 2, "{a:?}");
+}

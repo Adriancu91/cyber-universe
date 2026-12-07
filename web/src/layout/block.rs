@@ -21,6 +21,8 @@ pub struct Cx<'a> {
     pub icb_h: Option<f32>,
     /// What grids hand to their subgrids (see `grid`).
     pub grid_sub: super::grid::SubState,
+    /// Inside a `line-clamp` container: its lines are not balanced (the clamp keeps the first ones as they are).
+    pub clamping: bool,
 }
 
 /// An absolutely positioned box waiting for the normal flow to end.
@@ -67,7 +69,7 @@ impl Margin {
 }
 
 /// The floats of one block formatting context (their margin boxes, in the context's coordinates).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Floats {
     pub items: Vec<(Rect, bool)>,
 }
@@ -129,6 +131,7 @@ impl Floats {
 }
 
 /// The state of a block formatting context while its in-flow boxes are placed.
+#[derive(Clone)]
 pub struct Flow {
     pub floats: Floats,
     /// Where the next content goes (before the pending margin).
@@ -680,6 +683,8 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
         return super::grid::layout_grid(cx, b, w, spec_h, positioned);
     }
     let mut flow = Flow::new(Some(b), positioned);
+    let was_clamping = cx.clamping;
+    cx.clamping |= cx.boxes[b].style.used_line_clamp().is_some();
     if !cx.boxes[b].inlines.is_empty() {
         super::inline::layout_lines(cx, b, 0.0, w, &mut flow);
     } else {
@@ -696,6 +701,7 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
             }
         }
     }
+    cx.clamping = was_clamping;
     let end = flow.y + flow.pending.value();
     flow.resolve(cx.boxes);
     let mut h = end.max(flow.floats.bottom());

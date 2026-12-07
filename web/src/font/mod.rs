@@ -224,7 +224,9 @@ impl FontSet {
             if let Some(p) = prev {
                 x += f.kerning(p, g) as f32 * s;
             }
-            out.push(Placed { face, glyph: g, x, below });
+            // A space the face lacks is drawn blank (as a plain space), not as the missing-glyph box.
+            let drawn = if matches!(c, '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}') && !f.has_char(c) { f.glyph_index(' ') } else { g };
+            out.push(Placed { face, glyph: drawn, x, below });
             x += advance_of(f, g, c) as f32 * s + extra + letter;
             if c == ' ' || c == '\u{a0}' {
                 x += word;
@@ -303,7 +305,26 @@ fn wide(c: char) -> bool {
 /// A glyph's advance in font units; a wide character the face lacks takes one em, as it would in the fallback
 /// font a page expects for it (its box is drawn in that space).
 fn advance_of(f: &ttf::Font<'_>, g: u16, c: char) -> u16 {
-    if wide(c) && !f.has_char(c) { f.units_per_em } else { f.advance(g) }
+    if f.has_char(c) {
+        return f.advance(g);
+    }
+    // Space separators the face lacks: their usual widths, in fractions of the em.
+    let em = f32::from(f.units_per_em);
+    let frac = match c {
+        '\u{2000}' | '\u{2002}' => 0.5,
+        '\u{2001}' | '\u{2003}' => 1.0,
+        '\u{2004}' => 1.0 / 3.0,
+        '\u{2005}' => 0.25,
+        '\u{2006}' => 1.0 / 6.0,
+        '\u{2007}' => return f.advance(f.glyph_index('0')),
+        '\u{2008}' => return f.advance(f.glyph_index('.')),
+        '\u{2009}' => 0.2,
+        '\u{200A}' => 0.1,
+        '\u{205F}' => 4.0 / 18.0,
+        _ if wide(c) => 1.0,
+        _ => return f.advance(g),
+    };
+    (em * frac) as u16
 }
 
 impl Fonts for FontSet {

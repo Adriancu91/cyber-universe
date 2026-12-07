@@ -545,6 +545,8 @@ pub struct ComputedStyle {
     pub word_break_keep: bool,
     /// `word-break: auto-phrase`: keep-all, with breaks between guessed phrases.
     pub word_break_phrase: bool,
+    /// `text-wrap-style: balance`.
+    pub wrap_balance: bool,
     /// `line-break: anywhere`: a break opportunity between any two characters, spaces included.
     pub line_break_anywhere: bool,
     /// line-break: loose (CSS Text 3 §5.3: lines may start with some CJK marks).
@@ -709,6 +711,7 @@ impl ComputedStyle {
             word_break_word: false,
             word_break_keep: false,
             word_break_phrase: false,
+            wrap_balance: false,
             line_break_anywhere: false,
             line_break_loose: false,
             text_justify_none: false,
@@ -943,6 +946,8 @@ impl ComputedStyle {
             TextJustify => self.text_justify_none = src.text_justify_none,
             TabSize => self.tab_size = src.tab_size,
             MarginTrim => self.margin_trim = src.margin_trim,
+            TextWrapStyle => self.wrap_balance = src.wrap_balance,
+            TextWrapMode => self.white_space = src.white_space,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
             CounterReset => self.counter_reset = src.counter_reset.clone(),
@@ -1456,6 +1461,18 @@ impl ComputedStyle {
             }
             TextJustify => self.text_justify_none = kw(v) == "none",
             MarginTrim => self.margin_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
+            TextWrapStyle => self.wrap_balance = kw(v) == "balance",
+            // text-wrap-mode is kept in white-space (which is its shorthand, with the collapsing part).
+            TextWrapMode => {
+                use crate::style::WhiteSpace as W;
+                self.white_space = match (kw(v), self.white_space) {
+                    ("nowrap", W::Normal) => W::NoWrap,
+                    ("nowrap", W::PreWrap | W::BreakSpaces) => W::Pre,
+                    ("wrap", W::NoWrap) => W::Normal,
+                    ("wrap", W::Pre) => W::PreWrap,
+                    (_, w) => w,
+                };
+            }
             TabSize => {
                 self.tab_size = match v {
                     Sv::Num(n) => (*n, false),

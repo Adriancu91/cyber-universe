@@ -449,6 +449,42 @@ fn va_shift(cx: &Cx, s: &ComputedStyle, parent: &ComputedStyle, own_top: f32, ow
 
 /// Lays out the lines of block container `b` between x0 and x0 + w of the flow's coordinates.
 pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
+    let cs = cx.boxes[b].style.clone();
+    let mut shrink = 0.0;
+    // (Balancing is for short texts, as in browsers, and not under line-clamp, which keeps the first lines.)
+    if cs.wrap_balance && cs.white_space.wraps() && !cx.clamping {
+        // text-wrap: balance (CSS Text 4 §6.1.2): the narrowest lines that keep the same lines count and height, laid
+        // out on trial (on a copy of the flow; the absolute boxes they record are dropped). They never get narrower
+        // than the longest word, so no word is broken for it.
+        let mut trial = |cx: &mut Cx, s: f32| {
+            let mut f = flow.clone();
+            let na = cx.abs.len();
+            lines_at(cx, b, x0, w, &mut f, s);
+            cx.abs.truncate(na);
+            let ls = &cx.boxes[b].lines;
+            (ls.len(), ls.last().map_or(0.0, |l| l.rect.y + l.rect.h))
+        };
+        let n0 = trial(cx, 0.0);
+        if (2..=6).contains(&n0.0) {
+            let words = inline_content_widths(cx, b, w).0;
+            let (mut lo, mut hi) = (0.0f32, (w - words).max(0.0));
+            for _ in 0..12 {
+                let mid = (lo + hi) / 2.0;
+                let t = trial(cx, mid);
+                if t.0 == n0.0 && t.1 <= n0.1 + 0.01 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            shrink = lo;
+        }
+    }
+    lines_at(cx, b, x0, w, flow, shrink);
+}
+
+/// The lines of a block, each line `shrink` narrower than the room it has (for balancing).
+fn lines_at(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow, shrink: f32) {
     // A box may be laid out again (flex items are measured first): start from no lines.
     cx.boxes[b].lines.clear();
     let items = core::mem::take(&mut cx.boxes[b].inlines);
@@ -495,7 +531,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         let est_h = tall.take().unwrap_or(strut.0 + strut.1);
         let (mut lx0, mut lx1) = flow.floats.band(line_y, est_h, x0, x0 + w);
         let ind = if first_line { indent } else { 0.0 };
-        let mut avail = lx1 - lx0 - ind;
+        let mut avail = lx1 - lx0 - ind - shrink;
         let mut width = 0.0f32;
         let mut has_content = false;
         // Block-level absolute boxes after content on this line (their static position is below it).
@@ -533,7 +569,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                         let band = flow.floats.band(line_y, est_h, x0, x0 + w);
                         lx0 = band.0;
                         lx1 = band.1;
-                        avail = lx1 - lx0 - ind;
+                        avail = lx1 - lx0 - ind - shrink;
                     } else {
                         deferred_floats.push(f);
                     }
