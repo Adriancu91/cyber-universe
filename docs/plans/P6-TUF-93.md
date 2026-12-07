@@ -129,3 +129,7 @@
   doua oară. Plus o greșeală veche: marginile copiilor treceau prin elementul rădăcină și îl coborau (CSS 2.1 §8.3.1
   spune că nu trec). Teste noi în `web/tests/paint.rs` și `web/tests/layout.rs`.
   - WPT: așezarea de bază **5305** (de la 5286), niciun test pierdut; bara **26,7 %**.
+- **7 dec, `::first-letter`:** prima literă a unui bloc (cu punctuația dinainte și de după, CSS 2.1 §5.12.2) primește
+  stilul ei; cu `float` devine o inițială mare. Tabelul de punctuație e generat din baza de date Unicode
+  (`web/src/layout/punct.rs`). Test în `web/tests/layout.rs`.
+  - WPT: așezarea de bază **5662** (de la 5305, +358, niciunul pierdut); bara **27,0 %**.

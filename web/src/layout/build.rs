@@ -22,10 +22,51 @@ struct B<'a> {
     /// The list-item counters of the lists we are in: (next value, step).
     lists: Vec<(i32, i32)>,
     quote_depth: usize,
+    /// Boxes whose first line already has its ::first-letter (an inner one wins over an outer one).
+    lettered: alloc::collections::BTreeSet<super::BoxId>,
+}
+
+/// What looking for the first letter in a box found.
+enum Letter {
+    Done,
+    /// Something that ends the search (an image, a line break, a table...).
+    Stop,
+    /// Nothing yet (empty, or only white space): look further.
+    Empty,
+}
+
+/// The ::first-letter part at the start of `t` (after its white space): (start, end) byte offsets, or None when
+/// there is no letter. Punctuation before and after the letter is included (CSS 2.1 §5.12.2), with the marks that
+/// combine with it.
+fn first_letter_span(t: &str) -> Option<(usize, usize)> {
+    let start = t.len() - t.trim_start_matches([' ', '\t', '\n', '\r', '\x0C']).len();
+    let mut it = t[start..].char_indices().map(|(i, c)| (i + start, c)).peekable();
+    // Leading punctuation, then one letter (or digit, or any other character that is not punctuation or space).
+    let mut end;
+    loop {
+        let (i, c) = it.next()?;
+        end = i + c.len_utf8();
+        if c.is_whitespace() {
+            return None;
+        }
+        if !super::punct::is_punct(c) {
+            break;
+        }
+    }
+    // Combining marks and the punctuation that follows.
+    while let Some(&(i, c)) = it.peek() {
+        let mark = matches!(c as u32, 0x300..=0x36F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F);
+        if !mark && !super::punct::is_punct(c) {
+            break;
+        }
+        end = i + c.len_utf8();
+        it.next();
+    }
+    Some((start, end))
 }
 
 pub fn build(doc: &Document, st: &Styles, _fonts: &dyn Fonts, res: &dyn Resources, viewport: (f32, f32)) -> Layout {
-    let mut b = B { doc, st, res, boxes: Vec::new(), of_node: vec![Vec::new(); doc.nodes.len()], lists: Vec::new(), quote_depth: 0 };
+    let mut b = B { doc, st, res, boxes: Vec::new(), of_node: vec![Vec::new(); doc.nodes.len()], lists: Vec::new(), quote_depth: 0, lettered: Default::default() };
     let root_el = doc.children(Document::ROOT).iter().copied().find(|&n| doc.element(n).is_some());
     let mut root = None;
     if let Some(r) = root_el
@@ -213,6 +254,7 @@ impl<'a> B<'a> {
         let flex = matches!(s.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid);
         if !has_blocks && !flex {
             self.boxes[bx].inlines = entries.into_iter().map(|e| if let Entry::Inl(i) = e { i } else { unreachable!() }).collect();
+            self.first_letter_of(n, bx);
             return;
         }
         // Wrap each run of inline items in an anonymous block (dropping runs of collapsible white space only).
@@ -251,6 +293,88 @@ impl<'a> B<'a> {
         }
         flush(self, &mut run, &mut kids);
         self.boxes[bx].children = kids;
+        if !flex {
+            self.first_letter_of(n, bx);
+        }
+    }
+
+    /// Applies element `n`'s ::first-letter style, if it has one, to the first letter of its box `bx`.
+    fn first_letter_of(&mut self, n: NodeId, bx: super::BoxId) {
+        let Some(fl) = self.st.first_letter(n).cloned() else { return };
+        if self.lettered.contains(&bx) {
+            return;
+        }
+        if let Letter::Done = self.put_letter(bx, &fl) {
+            self.lettered.insert(bx);
+        }
+    }
+
+    /// Looks for the first letter of box `bx`'s first line and wraps it in a box styled `fl`.
+    fn put_letter(&mut self, bx: super::BoxId, fl: &Rc<ComputedStyle>) -> Letter {
+        if self.lettered.contains(&bx) {
+            return Letter::Stop;
+        }
+        if !self.boxes[bx].inlines.is_empty() {
+            let r = self.letter_in_inlines(bx, fl);
+            if let Letter::Done = r {
+                self.lettered.insert(bx);
+            }
+            return r;
+        }
+        let kids = self.boxes[bx].children.clone();
+        for k in kids {
+            let ks = &self.boxes[k].style;
+            if ks.is_out_of_flow() {
+                continue;
+            }
+            if !matches!(self.boxes[k].kind, Kind::Block | Kind::AnonBlock) || matches!(ks.display, Display::Flex | Display::Grid) {
+                return Letter::Stop;
+            }
+            match self.put_letter(k, fl) {
+                Letter::Empty => continue,
+                r => return r,
+            }
+        }
+        Letter::Empty
+    }
+
+    fn letter_in_inlines(&mut self, bx: super::BoxId, fl: &Rc<ComputedStyle>) -> Letter {
+        let mut i = 0;
+        while i < self.boxes[bx].inlines.len() {
+            match &self.boxes[bx].inlines[i] {
+                Inline::Start(_) | Inline::End(_) | Inline::Float(_) | Inline::Abs(_) => {}
+                Inline::Atomic(_) | Inline::Break(_) => return Letter::Stop,
+                Inline::Text(owner, t) => {
+                    let owner = *owner;
+                    if whitespace_only(t) {
+                        i += 1;
+                        continue;
+                    }
+                    let Some((a, e)) = first_letter_span(t) else { return Letter::Stop };
+                    let t = t.clone();
+                    let mut put = Vec::new();
+                    if a > 0 {
+                        put.push(Inline::Text(owner, String::from(&t[..a])));
+                    }
+                    let letter = String::from(&t[a..e]);
+                    if fl.float != Float::None {
+                        let b = self.new_box(Kind::Block, None, fl.clone());
+                        self.boxes[b].inlines = vec![Inline::Text(b, letter)];
+                        put.push(Inline::Float(b));
+                    } else {
+                        let ib = self.new_box(Kind::InlineBox, None, fl.clone());
+                        put.extend([Inline::Start(ib), Inline::Text(ib, letter), Inline::End(ib)]);
+                    }
+                    if e < t.len() {
+                        put.push(Inline::Text(owner, String::from(&t[e..])));
+                    }
+                    self.boxes[bx].inlines.splice(i..=i, put);
+                    return Letter::Done;
+                }
+            }
+            i += 1;
+        }
+        Letter::Empty
     }
 
     fn list_marker(&mut self, n: NodeId, bx: super::BoxId) {

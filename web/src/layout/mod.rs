@@ -13,6 +13,7 @@ pub mod grid;
 pub mod inline;
 pub mod intrinsic;
 pub mod position;
+pub mod punct;
 pub mod table;
 
 use crate::dom::{Document, NodeId};

@@ -268,3 +268,22 @@ fn root_margins_do_not_collapse_with_children() {
     assert_eq!(bb(&d, &l, "html").y, 0.0);
     assert_eq!(bb(&d, &l, "#p").y, 16.0);
 }
+
+#[test]
+fn first_letter() {
+    // The first letter with the punctuation around it gets its own box (here bigger); a float makes a drop cap.
+    let (d, l) = lay(
+        r#"<style>body{margin:0;font:16px sans-serif} #a::first-letter{font-size:40px} #b::first-letter{float:left;font-size:48px}
+        #c::first-letter{font-size:40px}</style>
+        <p id=a>"(T)" urma</p><div id=b>Drop cap</div><div id=c><p>  <span>Xy</span></p></div>"#,
+        800.0,
+    );
+    let a = texts(&d, &l, "#a");
+    assert_eq!(a[0].2, "\"(T)\"");
+    assert!(a[0].1 > 0.0);
+    // The float takes the D out of the line: the rest starts to its right.
+    let b = texts(&d, &l, "#b");
+    assert!(b[0].2.starts_with("rop") && b[0].0 > 20.0);
+    // In a block inside: the first letter of the first line, past the white space and into the span.
+    assert_eq!(texts(&d, &l, "#c p")[0].2, "X");
+}
