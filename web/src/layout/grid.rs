@@ -1663,6 +1663,50 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
     let stack_total = if l.items.is_empty() { 0.0 } else { (running.iter().copied().fold(0.0f32, f32::max) - l.stack_gap).max(0.0) };
     // The container's size on the stacking axis: definite, or the tallest lane.
     let stack_size = if row { w } else { spec_h.unwrap_or(stack_total) };
+    // On the stacking axis an item's room reaches the next item below it in any of its lanes, or the container's end:
+    // an explicit `stretch` (normal acts as start there) fills it, center / end move the item in it.
+    let mut placed = placed;
+    for i in 0..placed.len() {
+        let (idx, start, _, a, z, extent) = placed[i];
+        let it = &l.items[idx].0;
+        let (own, all) = if row { (it.s.justify_self, cs.justify_items) } else { (it.s.align_self, cs.align_items) };
+        let al = if own == Align::Auto { all } else { own };
+        let size_set = if row { it.s.width.is_some() } else { it.s.height.is_some() };
+        let auto_margin = if row { it.margin[1].is_none() || it.margin[3].is_none() } else { it.margin[0].is_none() || it.margin[2].is_none() };
+        let next = placed[i + 1..].iter().filter(|q| q.3 < z && a < q.4).map(|q| q.1 - l.stack_gap).fold(f32::MAX, f32::min);
+        let limit = if next < f32::MAX { next } else { stack_size };
+        let grow = limit - start - extent;
+        // center / end: the item moves within that room. The room runs in the placement direction: under
+        // fill-reverse start / end (physical) swap, flex-start / flex-end (flow-start / flow-end) follow placement.
+        let rev = cs.lanes_fill_reverse;
+        let shift = match al {
+            Align::Center => 0.5,
+            Align::FlexEnd => 1.0,
+            Align::End | Align::SelfEnd if !rev => 1.0,
+            Align::Start | Align::SelfStart if rev => 1.0,
+            _ => 0.0,
+        };
+        if shift > 0.0 && !auto_margin {
+            placed[i].1 += (grow * shift).max(0.0);
+            continue;
+        }
+        if al != Align::Stretch || size_set || auto_margin || cx.boxes[it.bx].kind == Kind::Replaced {
+            continue;
+        }
+        if grow > 0.0 {
+            let f = &mut cx.boxes[it.bx].frame;
+            if row {
+                let w2 = clamp_w(&it.s, f.content.w + grow, w, it.pad.h() + it.bd.h());
+                placed[i].5 += w2 - f.content.w;
+                f.content.w = w2;
+            } else {
+                let pv = it.pad.v() + it.bd.v();
+                let h2 = clamp_h(&it.s, f.content.h + grow, spec_h, pv);
+                placed[i].5 += h2 - f.content.h;
+                f.content.h = h2;
+            }
+        }
+    }
     let mut first_baseline = None;
     for (idx, start, lane_off, _, _, extent) in placed {
         let it = &l.items[idx].0;

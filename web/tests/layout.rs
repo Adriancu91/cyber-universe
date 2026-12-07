@@ -1029,3 +1029,17 @@ fn break_spaces_keeps_other_spaces_with_the_letter_before() {
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(lines[0].starts_with("aa\u{2001}") && lines[1] == "bb", "{lines:?}");
 }
+
+#[test]
+fn grid_lanes_align_in_the_stacking_axis() {
+    // Two 50px lanes, 100px tall: #a (20px) has #c below it in lane 1 from y = 60; #b is alone in lane 2.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; grid-template-columns:50px 50px; height:100px; align-items:stretch">
+        <div id=a style="height:auto"><div style="height:20px"></div></div><div id=b style="height:60px; align-self:center"></div>
+        <div id=c style="height:10px"></div></div>"#, 300.0);
+    let f = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content;
+    // #c goes under #a (lane 1 is shorter), at 20; #a has no room to grow; #b is centred in its lane's 100px.
+    assert!((f("#c").y - 20.0).abs() < 0.5, "{:?}", f("#c"));
+    assert!((f("#b").y - 20.0).abs() < 0.5, "{:?}", f("#b"));
+    // #c has a height of its own, so it does not stretch.
+    assert!((f("#c").h - 10.0).abs() < 0.5, "{:?}", f("#c"));
+}

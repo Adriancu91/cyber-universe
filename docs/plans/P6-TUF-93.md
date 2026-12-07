@@ -587,3 +587,7 @@
   subgrid: lanele lui sunt pistele date de părinte; `grid-template-areas` numesc liniile lanelor. `contain`
   (layout / paint / content / strict) și `container-type: size` fac un context de formatare nou și opresc
   subgrid-ul (dimensiunea „size” nu e încă făcută). Flex / grid **1619** (+28), nicio pierdere.
+- **7 dec (grid-lanes, aliniere pe axa de stivuire):** spațiul unui element pe axa de stivuire ține până la
+  următorul element de sub el din oricare din lanele lui (sau până la capătul containerului): `stretch` explicit
+  îl umple, `center` / `end` mută elementul în el; sub `fill-reverse` start / end fizice se inversează, iar
+  `flex-start` / `flex-end` (`flow-*`) urmează plasarea. Flex / grid **1638** (+19), nicio pierdere.
