@@ -535,3 +535,7 @@
   ca bucată separată (CSS Text 3 §4.2). `tab-size` (număr de spații sau lungime) e acum citit. În XHTML, `attr()`
   caută numele atributului cu literele exacte (documentul știe acum dacă e XML). Conținutul generat cu `display:
   table-column(-group)` nu se arată. Așezare **8667** (+37), nicio pierdere.
+- **7 dec (`vertical-align: top / bottom`):** merge și pentru cutiile inline (cu tot ce e în ele), nu doar pentru
+  cele atomice. O cutie aliniată jos care face rândul mai înalt îl crește în sus (restul rândului stă jos), una
+  aliniată sus îl crește în jos (CSS 2.1 §10.8). Așezare **8675** (+8), flex / grid 1575 (+1). Pierdere acceptată:
+  `grid-lanes-baseline-alignment-affects-intrinsic-size-001` (test „tentative”, trecea din întâmplare).

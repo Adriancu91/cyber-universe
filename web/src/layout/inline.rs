@@ -1005,6 +1005,10 @@ fn place_line(
     let mut shifts: Vec<(BoxId, f32)> = Vec::new();
     let mut atomic_tops: Vec<(BoxId, f32)> = Vec::new();
     let mut late: Vec<(BoxId, bool)> = Vec::new(); // vertical-align top / bottom atomics
+    // vertical-align top / bottom inline boxes: (box, at top, subtree top, subtree bottom, where its subtree's
+    // shifts and atomic tops start, where they end).
+    #[allow(clippy::type_complexity)]
+    let mut late_ib: Vec<(BoxId, bool, f32, f32, (usize, usize), Option<(usize, usize)>)> = Vec::new();
     let open_before = open_inline_boxes(cx, b, line);
     for &ib in &open_before {
         let parent_shift = stack.last().map_or(0.0, |s| s.1);
@@ -1025,14 +1029,25 @@ fn place_line(
                 let parent = stack.last().map_or(cs.clone(), |s| (*cx.boxes[s.0].style).clone());
                 let (aa, d) = leading(cx, &st);
                 let sh = parent_shift + va_shift(cx, &st, &parent, -aa, d);
-                top = top.min(sh - aa);
-                bottom = bottom.max(sh + d);
+                if matches!(st.vertical_align, VerticalAlign::Top | VerticalAlign::Bottom) && late_ib.iter().all(|l| l.5.is_some()) {
+                    // An inline box aligned to the line's top or bottom: its subtree is placed once the line is known.
+                    late_ib.push((*ib, st.vertical_align == VerticalAlign::Top, sh - aa, sh + d, (shifts.len(), atomic_tops.len()), None));
+                } else if let Some(l) = late_ib.iter_mut().rev().find(|l| l.5.is_none()) {
+                    l.2 = l.2.min(sh - aa);
+                    l.3 = l.3.max(sh + d);
+                } else {
+                    top = top.min(sh - aa);
+                    bottom = bottom.max(sh + d);
+                }
                 stack.push((*ib, sh));
                 shifts.push((*ib, sh));
             }
             A::End(ib, _) => {
                 if let Some(p) = stack.iter().rposition(|s| s.0 == *ib) {
                     stack.truncate(p);
+                }
+                if let Some(l) = late_ib.iter_mut().find(|l| l.0 == *ib && l.5.is_none()) {
+                    l.5 = Some((shifts.len(), atomic_tops.len()));
                 }
             }
             A::Atomic(k) => {
@@ -1061,8 +1076,13 @@ fn place_line(
                     _ => {
                         let sh = parent_shift + va_shift(cx, &st, &parent, -base_from_top, mb.h - base_from_top);
                         let t = sh - base_from_top;
-                        top = top.min(t);
-                        bottom = bottom.max(t + mb.h);
+                        if let Some(l) = late_ib.iter_mut().rev().find(|l| l.5.is_none()) {
+                            l.2 = l.2.min(t);
+                            l.3 = l.3.max(t + mb.h);
+                        } else {
+                            top = top.min(t);
+                            bottom = bottom.max(t + mb.h);
+                        }
                         atomic_tops.push((*k, t));
                     }
                 }
@@ -1070,10 +1090,26 @@ fn place_line(
             _ => {}
         }
     }
-    for (k, _) in &late {
-        let h = cx.boxes[*k].frame.margin_box().h;
+    // Boxes aligned to the top grow the line downward; those aligned to the bottom grow it upward.
+    let late_h: Vec<(f32, bool)> = late.iter().map(|(k, at_top)| (cx.boxes[*k].frame.margin_box().h, *at_top)).chain(late_ib.iter().map(|l| (l.3 - l.2, l.1))).collect();
+    for &(h, at_top) in &late_h {
         if bottom - top < h {
-            bottom = top + h;
+            if at_top {
+                bottom = top + h;
+            } else {
+                top = bottom - h;
+            }
+        }
+    }
+    for l in &late_ib {
+        let delta = if l.1 { top - l.2 } else { bottom - l.3 };
+        let (s0, a0) = l.4;
+        let (s1, a1) = l.5.unwrap_or((shifts.len(), atomic_tops.len()));
+        for e in &mut shifts[s0..s1] {
+            e.1 += delta;
+        }
+        for e in &mut atomic_tops[a0..a1] {
+            e.1 += delta;
         }
     }
     let baseline = y - top;

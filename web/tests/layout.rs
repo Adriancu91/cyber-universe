@@ -912,3 +912,13 @@ fn generated_content_in_a_column_is_not_shown() {
     let (d, l) = lay(r#"<style>#a::after { content: "X"; display: table-column }</style><div id=a>t</div>"#, 400.0);
     assert_eq!(texts(&d, &l, "#a").len(), 1);
 }
+
+#[test]
+fn inline_boxes_align_to_the_line_top_and_bottom() {
+    // A tall span aligned to the bottom grows the line upward: the small text sits at the line's bottom.
+    let (d, l) = lay(r#"<div id=a style="font:10px/1 x">x<span id=s style="font-size:20px; vertical-align:bottom">X</span></div><div id=b style="font:10px/1 x">x<span style="font-size:20px; vertical-align:top">X</span></div>"#, 400.0);
+    let (a, b) = (texts(&d, &l, "#a"), texts(&d, &l, "#b"));
+    // The small x: lower in the first line than in the second.
+    assert!(a[0].1 > b[0].1 - 20.0 + 5.0, "{a:?} {b:?}");
+    assert_eq!(bb(&d, &l, "#a").h, 20.0);
+}
