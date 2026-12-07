@@ -103,3 +103,9 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
   (non-zero, margini netezite), alegerea feței, kerning, cache de glife pe sfert de pixel, înclinat / îngroșat făcut din
   contur; familia Go în `boot/initrd/fonts/` (are singură ș / ț cu virgulă; compunerea s + virgulă rămâne pentru alte
   fonturi). Wikipedia cu fontul Go: așezarea în ~22 ms. Urmează pasul 5 (pictarea + `/bin/navigator`).
+- **7 dec, pasul 5 gata:** pictarea (`web/src/paint.rs`: lista de desen în ordinea CSS 2.1 Anexa E, tăieri, transparență,
+  testul de lovire) și `/bin/navigator` pe motorul nou: foile de stil legate se aduc (cel mult 12, `@import` un nivel),
+  imaginile își iau locul și pagina se reașază când sosesc, clicul și Tab găsesc legăturile / câmpurile / butoanele pe
+  cutiile așezate, valorile câmpurilor se desenează peste controale. QEMU: `navigator` (20 verificări), `navigator-stil`,
+  `navigator-n1` (nou: captură + clic pe o legătură poziționată absolut), `web` — toate trec. Schimbare de
+  comportament: textul alb pe alb rămâne invizibil, ca în orice navigator (v2 îl făcea vizibil).

@@ -57,7 +57,14 @@
       sfert de pixel); ș / ț lipsă dintr-un font se compun din s / t + virgula de dedesubt (familia Go le are).
     - Fonturile: familia **Go** (Bigelow & Holmes, licență BSD-3, `boot/initrd/fonts/LICENSE-Go`).
 
-  Urmează: pictarea — vezi `docs/plans/P6-TUF-92.md`.
+  - **Pictarea** (`paint`): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru
+    `overflow`) în ordinea din CSS 2.1 Anexa E, simplificată: fundalurile blocurilor, float-urile, conținutul inline,
+    apoi cutiile poziționate după `z-index`; desenarea într-un tablou de pixeli 0x00RRGGBB, derulat și tăiat, cu
+    amestec pentru transparență și glifele netezite; `DisplayList::hit` = testul de lovire (ce element e sub un punct).
+    Fundalul paginii vine de la `html` sau, dacă lipsește, de la `body` (ca în standard).
+  - Folosit de `/bin/navigator` (`user/src/bin/navigator.rs`).
+
+  Urmează: imaginile noi (JPEG progresiv, GIF, WebP) — vezi `docs/plans/P6-TUF-92.md`.
 - **Depinde de:** nimic (`no_std` + `alloc`). În teste: `cyber_json` (citește fișierele de test).
 - **Cum se testează:** `cargo test --release`:
   - **html5lib-tests** (licență MIT, în `tests/html5lib/`, cu `LICENSE` și `SURSA.txt`):
@@ -72,7 +79,11 @@
     (lățimi, margini care se strâng, rânduri, spații albe, cutii inline, float / clear, shrink-to-fit, tabele,
     poziționare, marcaje, blocuri anonime, imagini), `tests/font.rs` (tabelele tuturor celor 6 fonturi Go, toate
     glifele, cmap, metrici, măsurare, rasterizarea lui „O”: gol în mijloc, inel plin, margini netezite, cache,
-    înclinarea); `cargo test --release --test font show -- --ignored --nocapture` desenează câteva glife în text.
+    înclinarea); `cargo test --release --test font show -- --ignored --nocapture` desenează câteva glife în text;
+    `tests/paint.rs` (fundaluri, chenare, transparență, text netezit, subliniere, tăieri, derulare, ordinea de desen,
+    testul de lovire).
+  - `cargo run --release --example randeaza -- pagina.html iesire.ppm [lățime] [foaie.css ...]` desenează o pagină
+    întreagă într-o imagine, ca s-o vezi pe host.
   - Viteza: `cargo run --release --example viteza -- pagina.html` (o pagină Wikipedia de 1,8 MB = 27 176 de noduri
     în ~30 ms pe TUF); `cargo run --release --example stil -- pagina.html foaie.css ...` (aceeași pagină cu cele
     două foi ale ei, 223 KB: CSS ~13 ms, cascada pentru 13 861 de elemente ~30 ms, 3 493 de stiluri distincte = 2,2 MiB;

@@ -11,6 +11,9 @@ the guest reaches them as 10.0.2.2. Pages:
   /navigator         P6-TUF-51 (the window browser): a heading, links (a page, a file to download), a picture
                       inside a link, a search form
   /stil2              P6-TUF-90 (navigator v2): colours, backgrounds, a centred block, a table in columns
+  /n1                 P6-TUF-92 (navigator N1, our own engine): floats, positioning, a complex table, lists, font
+                      sizes, a linked stylesheet (/n1.css) and a link at a known place for the click test
+  /n1.css             its stylesheet
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
@@ -164,6 +167,39 @@ p.dreapta { text-align: right }
 <p>Sfarsitul paginii cu stiluri.</p>
 </body></html>
 """
+# P6-TUF-92 (navigator N1): the engine's test page, with a linked stylesheet.
+N1 = """<!DOCTYPE html><html lang="ro"><head><meta charset="utf-8"><title>Pagina N1</title>
+<link rel="stylesheet" href="/n1.css">
+<style>.mare { font-size: 28px } .mic { font-size: 11px }</style></head><body>
+<a id="tinta" href="/doc/pagina2.html">TINTA</a>
+<h1>Motorul web N1 — ă î ș ț â</h1>
+<div class="float">Un float la dreapta, cu <b>text ingrosat</b> care se rupe pe mai multe randuri.</div>
+<p>Paragraf normal care curge in jurul float-ului din dreapta: <i>inclinat</i>, <u>subliniat</u>, <s>taiat</s>,
+<code>cod()</code> si o <a href="/navigator">legatura</a>. Al doilea rand, destul de lung ca sa se rupa frumos.</p>
+<ul><li>primul element</li><li>al doilea, cu o lista in el<ol><li>unu</li><li>doi</li></ol></li></ul>
+<table>
+<caption>Tabel cu celule unite</caption>
+<tr><th rowspan="2">Oras</th><th colspan="2">Locuitori</th></tr>
+<tr><th>2011</th><th>2021</th></tr>
+<tr><td>Bucuresti</td><td>1 883 425</td><td>1 716 961</td></tr>
+<tr><td>Cluj-Napoca</td><td colspan="2" class="centru">aproape 300 000</td></tr>
+</table>
+<p class="relativ">Paragraf mutat cu position: relative.</p>
+<p class="mare">Text mare, 28 px</p><p class="mic">Text mic, 11 px</p>
+<p><img src="/x.png" alt="sigla" width="96" height="64"></p>
+<form action="/cauta"><input name="q" placeholder="cauta..."> <input type="submit" value="Cauta"></form>
+</body></html>
+"""
+N1_CSS = """body { font-family: sans-serif; margin: 16px 24px; color: #203040 }
+h1 { color: #1a5fb4; border-bottom: 2px solid #1a5fb4; padding-bottom: 4px }
+.float { float: right; width: 220px; margin: 0 0 8px 12px; padding: 8px; background: #fde8ef; border: 1px dashed #c06 }
+table { border-collapse: separate; border: 1px solid #889; margin: 8px 0 }
+td, th { border: 1px solid #aab; padding: 4px 10px } th { background: #eef }
+.centru { text-align: center; background: #efe }
+.relativ { position: relative; left: 30px; background: #ffd }
+#tinta { position: absolute; left: 600px; top: 420px; font-size: 20px; padding: 6px 12px; background: #1a5fb4; color: white;
+  text-decoration: none }
+"""
 ZIP_TEST = b"PK\x03\x04" + bytes(range(256)) * 4
 
 PAGES = {
@@ -172,6 +208,8 @@ PAGES = {
     "/fisier.zip": ("200 OK", "application/zip", ZIP_TEST),
     "/stil": ("200 OK", "text/html", STIL.encode()),
     "/stil2": ("200 OK", "text/html; charset=utf-8", STIL2.encode()),
+    "/n1": ("200 OK", "text/html; charset=utf-8", N1.encode()),
+    "/n1.css": ("200 OK", "text/css", N1_CSS.encode()),
     "/formular": ("200 OK", "text/html", FORMS.encode()),
     "/": ("200 OK", "text/html; charset=utf-8", INDEX.encode()),
     "/doc/pagina2.html": ("200 OK", "text/html", PAGE2.encode()),

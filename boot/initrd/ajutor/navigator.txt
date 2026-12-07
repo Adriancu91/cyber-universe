@@ -8,9 +8,10 @@ Ctrl+L = bara de adrese, Ctrl+D = semn, Backspace = inapoi. Pagina Acasa arata s
 File: cel mult 6, pe banda de sub adresa. Ctrl+T = fila noua, Ctrl+W = inchide fila,
 Ctrl+J / Ctrl+K = fila urmatoare / anterioara. Clic pe fila o arata, clic pe x o inchide, + deschide una noua.
 Clic dreapta pe o legatura o deschide intr-o fila noua.
-Paginile au culorile, fundalurile, textul ingrosat, inclinat, subliniat sau centrat si tabelele pe coloane,
-cum le-a scris autorul (CSS de baza). Un text pe care nu l-ai putea citi se arata in culoarea obisnuita.
-Paginile moderne, facute cu CSS complicat si JavaScript, se arata ca text curat cu ceva culoare.
+Clic pe o legatura o deschide; clic pe un camp scrie in el (Enter trimite formularul); clic pe buton trimite.
+Paginile se deseneaza cu motorul nostru: HTML5, foile de stil ale paginii (si cele legate), litere de marimi
+diferite (fontul Go), float-uri, pozitionare, tabele, liste si imaginile la locul lor.
+Paginile foarte moderne (flexbox, grid, JavaScript) se vad deocamdata simplificat: le aduc treptele urmatoare.
 Doar HTTPS cu certificat verificat (sau HTTP simplu); nu exista "continua oricum".
 Fara JavaScript si fara parole salvate. Deocamdata nu foloseste cookie-uri (nici in memorie).
 Descarcarile merg in /usb/primite (sau /disk/primite), cel mult 16 MiB,
