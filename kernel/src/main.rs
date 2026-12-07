@@ -5097,8 +5097,9 @@ fn test_navigator_public() {
         for c in url.chars() {
             key(Key::Char(c), 40);
         }
-        // Every stylesheet and picture is its own HTTPS connection: give each page time.
-        key(Key::Enter, 90000);
+        // Every stylesheet and picture is its own HTTPS connection: give each page time. P6-395: 90 s was too short
+        // on a slow GitHub machine (CI 621: the blog's title came after the screenshot line), so 150 s.
+        key(Key::Enter, 150000);
     }
     serial_println!("NAVIGATOR-PUBLIC: captura");
     sched::sleep_ms(1500);
