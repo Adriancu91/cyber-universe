@@ -2024,15 +2024,38 @@ fn gpu(args: &[&str]) {
                         out!("gpu atentie-tc16-sim: dS pe attn_back_tile0_tc_v6 in locul lui v4 (SIMULARE, --pas-atentie-v6)\n");
                     }
                 }
+                // P6-398: `on v4 ds [v5] f1 | h16 | f1 h16` = the D1 pair in both slots (`--pas-atentie-h16`) and / or
+                // `attn_fwd_tc_f1` in `attn_fwd_tc`'s slot (`--pas-atentie-f1`; needs `gpu pas-atentie-fwd-tc-sim on`).
+                Some("on") if matches!(&args[2..], ["v4", "ds", "f1"] | ["v4", "ds", "h16"] | ["v4", "ds", "f1", "h16"] | ["v4", "ds", "v5", "f1"] | ["v4", "ds", "v5", "h16"] | ["v4", "ds", "v5", "f1", "h16"]) => {
+                    let v5 = args.contains(&"v5");
+                    let f1 = args.contains(&"f1");
+                    let h16 = args.contains(&"h16");
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_TC16_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V4_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_DS_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(v5, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.store(f1, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.store(h16, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu atentie-tc16-sim: pornita cu dS (SIMULARE: in pasul mixt rapid #513, dQ / dK / dV pe circuitele f16 si dS pe attn_back_tile0_tc_v4 unde forma e aliniata, altfel attn_back_tile0_tc)\n");
+                    if f1 {
+                        out!("gpu atentie-tc16-sim: atentia inainte pe attn_fwd_tc_f1 in locul lui attn_fwd_tc (SIMULARE, --pas-atentie-f1)\n");
+                    }
+                    if h16 {
+                        out!("gpu atentie-tc16-sim: dS in f16 pe attn_back_tile0_tc_h16 si dQKV pe attn_back_tile_tc16_h16 (SIMULARE, --pas-atentie-h16)\n");
+                    }
+                }
                 Some("off") if args.len() == 2 => {
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_V4_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_DS_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_TC16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu atentie-tc16-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu atentie-tc16-sim on [v4] [ds [v5|v6]]|off\n"),
+                _ => out!("folosire: gpu atentie-tc16-sim on [v4] [ds [v5|v6]] | on v4 ds [v5] [f1] [h16] | off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu atentie-tc16-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --mixt-513-rapid --atentie-tc16)\n");

@@ -267,6 +267,10 @@ jobs:
         if: matrix.parte == 'stick'
         run: cd json && cargo test --release
 
+      - name: Ecranul la distanță — plăcile ecranului, pe gazdă (ecran/, C-189 / P6-399 pasul 1)
+        if: matrix.parte == 'stick'
+        run: cd ecran && cargo test --release
+
       - name: Motorul web — parserul HTML5 și CSS față de testele publice html5lib / css-parsing-tests (web/, P6-TUF-92)
         if: matrix.parte == 'stick'
         run: cd web && cargo test --release -- --nocapture
@@ -299,6 +303,9 @@ jobs:
           # P6-264 / P6-265: the long-sum guard and attn_fwd_tc in the step only after --pas-v8.
           tools/verifica-rand.py "test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc"
           if tools/verifica-rand.py "test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-atentie-fwd-tc"; then echo "randul gresit a fost primit"; exit 1; fi
+          # P6-398: the F1 / D1 rows of the GATA DE TEST are accepted; D1 after `-v6` is refused.
+          tools/verifica-rand.py "test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-f1 --date-reale --lot-513 6" "test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-h16 --date-reale --lot-513 6"
+          if tools/verifica-rand.py "test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-v6 --pas-atentie-h16 --date-reale --lot-513 6"; then echo "randul gresit a fost primit"; exit 1; fi
           tools/verifica-rand.py --din docs/STATE.md --ultima-sesiune
 
       - name: Acces la cyber-gpu (repo privat, B-005)
