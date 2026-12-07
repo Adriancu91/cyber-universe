@@ -888,7 +888,26 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             Some(a) => (a[0].unwrap_or(-pad.left), a[1].unwrap_or(-pad.top)),
             None => (0.0, 0.0),
         };
-        cx.abs.push(AbsPending { bx: k, origin: Some(b), sx, sy, cb, area });
+        // Self-alignment in the area, or in the grid's content box when the grid is not the containing block (§9.2)
+        // (auto takes the container's *-items; normal, stretch and baseline act as start, last baseline as end).
+        let align = Some(()).map(|_| {
+            let share = |own: Align, items: Align, rtl_cb: bool, rtl_self: bool| -> f32 {
+                let a = if own == Align::Auto { items } else { own };
+                let start = |rtl: bool| if rtl { 1.0 } else { 0.0 };
+                match a {
+                    Align::Center => 0.5,
+                    Align::End | Align::FlexEnd | Align::LastBaseline => 1.0 - start(rtl_cb),
+                    Align::SelfEnd => 1.0 - start(rtl_self),
+                    Align::SelfStart => start(rtl_self),
+                    _ => start(rtl_cb),
+                }
+            };
+            (
+                (share(s.justify_self, cs.justify_items, cs.rtl, s.rtl), s.self_safe & 2 != 0),
+                (share(s.align_self, cs.align_items, false, false), s.self_safe & 1 != 0),
+            )
+        });
+        cx.abs.push(AbsPending { bx: k, origin: Some(b), sx, sy, cb, area, align });
     }
     let fb = first_baseline.map(|x| x.2);
     cx.boxes[b].first_baseline = fb;
@@ -1274,7 +1293,7 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         let s = cx.boxes[k].style.clone();
         if matches!(s.position, Position::Absolute | Position::Fixed) {
             let cb = if s.position == Position::Fixed { None } else { positioned };
-            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb, area: None });
+            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb, area: None, align: None });
         }
     }
     cx.boxes[b].first_baseline = first_baseline;

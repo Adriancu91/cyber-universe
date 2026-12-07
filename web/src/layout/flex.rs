@@ -173,8 +173,28 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     for k in cx.boxes[b].children.clone() {
         let s = cx.boxes[k].style.clone();
         if matches!(s.position, Position::Absolute | Position::Fixed) {
-            // Its static position: the container's content box start (§4.1).
-            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned }, area: None });
+            // Its static position: as if it were the sole flex item (§4.1): justify-content on the main axis,
+            // align-self on the cross axis, in the content box.
+            let fs = |flipped: bool| if flipped { 1.0 } else { 0.0 };
+            let main = match cs.justify_content {
+                Align::Center | Align::SpaceAround | Align::SpaceEvenly => 0.5,
+                Align::End => 1.0,
+                Align::FlexEnd => 1.0 - fs(reverse),
+                Align::FlexStart => fs(reverse),
+                _ => 0.0,
+            };
+            let own = if s.align_self == Align::Auto { cs.align_items } else { s.align_self };
+            let cross = match own {
+                Align::Center => 0.5,
+                Align::End | Align::SelfEnd | Align::LastBaseline => 1.0,
+                Align::Start | Align::SelfStart => 0.0,
+                Align::FlexEnd => 1.0 - fs(wrap_rev),
+                _ => fs(wrap_rev),
+            };
+            let main = (main, false);
+            let cross = (cross, s.self_safe & 1 != 0);
+            let align = Some(if row { (main, cross) } else { (cross, main) });
+            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned }, area: None, align });
             continue;
         }
         let (pad, bd) = edges(&s, w);

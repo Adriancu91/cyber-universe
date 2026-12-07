@@ -887,12 +887,29 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
 }
 
 /// justify-content / align-*: `[safe | unsafe]? <position>`, `[first | last]? baseline`, or a distribution keyword.
-/// The keyword list is per property (Box Alignment 3 §5–6); overflow safety is not modelled.
+/// The keyword list is per property (Box Alignment 3 §5–6); overflow safety only for align-self / justify-self.
 fn align(p: Prop, v: &[&Cv]) -> Option<Sv> {
+    // `safe` is kept for the self-alignment properties (the overflowing box then aligns to start).
+    let safe = matches!(v, [s, _] if kw(s, &["safe"]).is_some());
     let v = match v {
         [s, rest @ ..] if kw(s, &["safe", "unsafe"]).is_some() && rest.len() == 1 => rest,
         _ => v,
     };
+    if safe && matches!(p, Prop::AlignSelf | Prop::JustifySelf) {
+        const SAFE: [(&str, &str); 9] = [
+            ("center", "safe center"),
+            ("start", "safe start"),
+            ("end", "safe end"),
+            ("flex-start", "safe flex-start"),
+            ("flex-end", "safe flex-end"),
+            ("self-start", "safe self-start"),
+            ("self-end", "safe self-end"),
+            ("left", "safe left"),
+            ("right", "safe right"),
+        ];
+        let k = kw(v.first()?, &SAFE.map(|x| x.0))?;
+        return SAFE.iter().find(|x| x.0 == k).map(|x| Sv::Kw(x.1));
+    }
     let k = match v {
         // justify-items: legacy [left | right | center] keeps its value; plain `legacy` acts as normal here.
         [c] if p == Prop::JustifyItems && kw(c, &["legacy"]).is_some() => "normal",

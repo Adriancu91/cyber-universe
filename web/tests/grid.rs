@@ -192,3 +192,17 @@ fn grid_lanes_intrinsic_auto_repeat_and_direction() {
         <div id=a style="width:50px">a</div><div id=b style="width:20px">b</div></div>"#, 500.0);
     assert_eq!(xs(&d, &l, &["#a", "#b"]), vec![(0.0, 0.0), (0.0, 20.0)]);
 }
+
+#[test]
+fn absolute_children_align_in_their_area() {
+    // Auto insets: the grid area (the grid is the containing block) with align-self / justify-self; when it is not,
+    // the grid's content box. `safe` keeps an overflowing box at the start.
+    let (d, l) = lay(r#"<div style="display:grid; position:relative; width:40px; height:40px; grid:10px 20px 10px / 10px 20px 10px">
+        <div id=a style="position:absolute; grid-area:2/2/3/3; width:4px; height:4px; align-self:end; justify-self:center"></div>
+        <div id=b style="position:absolute; grid-area:2/2/3/3; width:4px; height:30px; align-self:safe end"></div></div>
+        <div style="display:flex; width:40px; height:40px; justify-content:center; align-items:end">
+        <div id=c style="position:absolute; width:4px; height:4px"></div></div>"#, 500.0);
+    assert_eq!((bb(&d, &l, "#a").x, bb(&d, &l, "#a").y), (18.0, 26.0));
+    assert_eq!(bb(&d, &l, "#b").y, 10.0);
+    assert_eq!((bb(&d, &l, "#c").x, bb(&d, &l, "#c").y), (18.0, 76.0));
+}

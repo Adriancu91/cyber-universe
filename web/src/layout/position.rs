@@ -172,17 +172,34 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
             }
             new_abs.append(&mut cx.abs);
         }
+        // The rectangle a grid child aligns in when its insets are auto.
+        let arect = match (p.area, p.origin) {
+            (None, Some(o)) => lay.boxes[o].frame.content,
+            _ => cb,
+        };
         let x = match (l, r) {
             (Some(l), _) => cb.x + l + ml,
             (None, Some(r)) => cb.right() - r - mr - w - ph,
             // Right to left: the static position of an inline-level box is its right edge (CSS 2.1 §10.3.7).
             _ if s.rtl && s.abs_inline => sx - mr - w - ph,
-            _ => sx + ml,
+            _ => match p.align {
+                Some(((fx, safe), _)) => {
+                    let free = arect.w - w - ph - ml - mr;
+                    arect.x + ml + if safe && free < 0.0 { 0.0 } else { fx * free }
+                }
+                None => sx + ml,
+            },
         };
         let y = match (t, bt) {
             (Some(t), _) => cb.y + t + mt,
             (None, Some(bb)) => cb.bottom() - bb - mb - h - pv,
-            _ => sy + mt,
+            _ => match p.align {
+                Some((_, (fy, safe))) => {
+                    let free = arect.h - h - pv - mt - mb;
+                    arect.y + mt + if safe && free < 0.0 { 0.0 } else { fy * free }
+                }
+                None => sy + mt,
+            },
         };
         {
             let f = &mut lay.boxes[b].frame;

@@ -229,3 +229,8 @@
   ca un inline-block, în ordinea dată de `order` (CSS Flexbox 1 §5.4, CSS Grid 1 §9), nu „turtit” (toate fundalurile,
   apoi tot conținutul); `::before` / `::after` cu `display: flex` / `grid` își păstrează textul ca element anonim.
   WPT: +16, 0 pierdute.
+- **7 dec, poziția statică a elementelor absolute din grid și flex:** cu inset-urile `auto`, un copil absolut al unui
+  grid se aliniază după `align-self` / `justify-self` în aria lui (grid-ul e blocul conținător) sau în cutia de
+  conținut a grid-ului (CSS Grid §9, CSS Align 3); al unui flex, după `justify-content` și `align-self`, ca singurul
+  element (Flexbox §4.1). `safe` la `align-self` / `justify-self`: cutia care nu încape stă la început.
+  WPT: +43, 4 pierdute (JavaScript, mod vertical — nefăcut, un test „tentative”).

@@ -137,7 +137,7 @@ pub enum Align {
 
 impl Align {
     fn from_kw(k: &str) -> Align {
-        match k {
+        match k.strip_prefix("safe ").unwrap_or(k) {
             "auto" => Align::Auto,
             "stretch" => Align::Stretch,
             "start" | "left" => Align::Start,
@@ -546,6 +546,8 @@ pub struct ComputedStyle {
     pub grid_lanes: bool,
     /// grid-lanes-direction: row (else column), fill-reverse, track-reverse.
     pub lanes_row: bool,
+    /// `safe` on align-self (bit 1) / justify-self (bit 2).
+    pub self_safe: u8,
     /// grid-lanes-direction without row / column (`normal`): the lane axis comes from the templates.
     pub lanes_dir_normal: bool,
     pub lanes_fill_reverse: bool,
@@ -671,6 +673,7 @@ impl ComputedStyle {
             grid_column: (GridLine::Auto, GridLine::Auto),
             grid_lanes: false,
             lanes_row: false,
+            self_safe: 0,
             lanes_dir_normal: true,
             lanes_fill_reverse: false,
             lanes_track_reverse: false,
@@ -847,12 +850,18 @@ impl ComputedStyle {
             WebkitBoxOrient => self.box_orient_vertical = src.box_orient_vertical,
             JustifyContent => self.justify_content = src.justify_content,
             AlignItems => self.align_items = src.align_items,
-            AlignSelf => self.align_self = src.align_self,
+            AlignSelf => {
+                self.align_self = src.align_self;
+                self.self_safe = (self.self_safe & !1) | (src.self_safe & 1);
+            }
             AlignContent => self.align_content = src.align_content,
             RowGap => self.row_gap = src.row_gap,
             ColumnGap => self.column_gap = src.column_gap,
             JustifyItems => self.justify_items = src.justify_items,
-            JustifySelf => self.justify_self = src.justify_self,
+            JustifySelf => {
+                self.justify_self = src.justify_self;
+                self.self_safe = (self.self_safe & !2) | (src.self_safe & 2);
+            }
             GridTemplateColumns => self.grid_columns = src.grid_columns.clone(),
             GridTemplateRows => self.grid_rows = src.grid_rows.clone(),
             GridTemplateAreas => self.grid_areas = src.grid_areas.clone(),
@@ -1348,12 +1357,18 @@ impl ComputedStyle {
             WebkitBoxOrient => self.box_orient_vertical = matches!(kw(v), "vertical" | "block-axis"),
             JustifyContent => self.justify_content = Align::from_kw(kw(v)),
             AlignItems => self.align_items = Align::from_kw(kw(v)),
-            AlignSelf => self.align_self = Align::from_kw(kw(v)),
+            AlignSelf => {
+                self.align_self = Align::from_kw(kw(v));
+                self.self_safe = (self.self_safe & !1) | kw(v).starts_with("safe ") as u8;
+            }
             AlignContent => self.align_content = Align::from_kw(kw(v)),
             RowGap => self.row_gap = lp(v),
             ColumnGap => self.column_gap = lp(v),
             JustifyItems => self.justify_items = Align::from_kw(kw(v)),
-            JustifySelf => self.justify_self = Align::from_kw(kw(v)),
+            JustifySelf => {
+                self.justify_self = Align::from_kw(kw(v));
+                self.self_safe = (self.self_safe & !2) | ((kw(v).starts_with("safe ") as u8) << 1);
+            }
             GridTemplateColumns | GridTemplateRows => {
                 let list: Rc<[CItem]> = if let Sv::Tracks(t) = v { Rc::from(t.iter().map(|i| c_item(i, cx)).collect::<Vec<_>>()) } else { Rc::from(Vec::new()) };
                 if p == GridTemplateColumns {

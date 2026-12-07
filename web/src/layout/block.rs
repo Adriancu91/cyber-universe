@@ -31,6 +31,11 @@ pub struct AbsPending {
     /// A grid container's child whose containing block is that grid: its area's edges (left, top, right, bottom),
     /// relative to the grid's content box; None for an edge that stays on the padding edge (Grid §9.1).
     pub area: Option<[Option<f32>; 4]>,
+    /// A grid child's self-alignment for an axis whose insets are both auto (CSS Align 3 §6.1, Grid §9): in its
+    /// area (with `area`), else in the padding box of `origin` (the grid); the share of the free space before it,
+    /// horizontally and vertically (0 start, 0.5 center, 1 end), and whether it is `safe` (an overflowing box goes
+    /// to the start).
+    pub align: Option<((f32, bool), (f32, bool))>,
 }
 
 /// Collapsing margins: the largest positive and the most negative.
@@ -414,7 +419,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
                 place_float(cx, flow, k, x0, w, positioned);
             } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
                 let y = flow.y + flow.pending.value();
-                cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned }, area: None });
+                cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
                 layout_block_child(cx, flow, k, x0, w, cb_h_kids);
             }
@@ -471,7 +476,7 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
                 place_float(cx, &mut flow, k, 0.0, w, positioned);
             } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
                 let y = flow.y + flow.pending.value();
-                cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned }, area: None });
+                cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
                 layout_block_child(cx, &mut flow, k, 0.0, w, spec_h);
             }
