@@ -517,7 +517,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     flow.positioned = saved_positioned;
 
     // Bottom.
-    let bottom_open = frame.border.bottom + frame.padding.bottom == 0.0 && spec_h.is_none() && lp(s.min_height, 0.0) == 0.0;
+    // A lone marker line is content: the box is not empty and its bottom is closed by that line.
+    let lone = lone_marker_line(cx, b);
+    let bottom_open = frame.border.bottom + frame.padding.bottom == 0.0 && spec_h.is_none() && lp(s.min_height, 0.0) == 0.0 && lone.is_none();
     let still_awaiting = flow.awaiting.contains(&b);
     if bottom_open && !content_top_known {
         // The last child's bottom margin collapses through this box's bottom.
@@ -536,7 +538,10 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     } else {
         flow.resolve(cx.boxes);
         let top = cx.boxes[b].frame.content.y;
-        let content_h = (flow.y - top).max(0.0);
+        let mut content_h = (flow.y - top).max(0.0);
+        if let Some(lh) = lone {
+            content_h = content_h.max(lh);
+        }
         let h = clamp_h(&s, ratio_or_content(&s, spec_h, content_h), cb_h, pv);
         cx.boxes[b].frame.content.h = h;
         flow.y = top + h + frame.padding.bottom + frame.border.bottom;
@@ -760,6 +765,17 @@ fn baselines(boxes: &[LBox], b: BoxId) -> (Option<f32>, Option<f32>) {
         if k != b && boxes[k].root {
             continue;
         }
+        // An outside marker of an item with no line makes a line of its own.
+        if boxes[k].lines.is_empty()
+            && let Some((_, mb)) = boxes[k].marker_at
+            && !boxes[k].style.list_style_inside
+        {
+            let y = if k == b { mb } else { boxes[k].frame.content.y + mb };
+            if first.is_none() {
+                first = Some(y - top);
+            }
+            last = Some(y - top);
+        }
         for l in &boxes[k].lines {
             if first.is_none() {
                 first = Some(l.baseline - top);
@@ -882,28 +898,29 @@ pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
     (w2, h2)
 }
 
-/// Places an outside list marker beside the first line (or the top) of a list item.
-/// `marker_at` is stored relative to the item's content box; `finish` makes it absolute.
-fn list_marker(cx: &mut Cx, b: BoxId) {
-    let Some((text, ms)) = cx.boxes[b].marker.clone() else { return };
-    if cx.boxes[b].style.list_style_inside {
-        return;
+/// The line height of an outside marker in a list item with no line inside: the item is at least that tall
+/// (the marker makes a line of its own, as in browsers).
+fn lone_marker_line(cx: &Cx, b: BoxId) -> Option<f32> {
+    let (_, ms) = cx.boxes[b].marker.as_ref()?;
+    if cx.boxes[b].style.list_style_inside || marker_line(cx, b).is_some() {
+        return None;
     }
+    Some(if ms.line_height == crate::style::LineHeight::Normal { cx.fonts.normal_line_height(ms) } else { ms.line_height_px() })
+}
+
+/// The baseline of the first line in list item `b` (relative to its content box), if it has one.
+fn marker_line(cx: &Cx, b: BoxId) -> Option<f32> {
     let f = cx.boxes[b].frame;
-    let (asc, _) = cx.fonts.metrics(&ms);
     // Coordinates of b's descendants: relative to b's content box when b is a root, else shared with b.
     let origin_y = if cx.boxes[b].root { 0.0 } else { f.content.y };
-    let mut base = None;
     let mut stack = alloc::vec![b];
     while let Some(k) = stack.pop() {
         if let Some(l) = cx.boxes[k].lines.first() {
-            base = Some(l.baseline - origin_y);
-            break;
+            return Some(l.baseline - origin_y);
         }
         if k != b && cx.boxes[k].root {
             if let Some(fb) = cx.boxes[k].first_baseline {
-                base = Some(cx.boxes[k].frame.content.y + fb - origin_y);
-                break;
+                return Some(cx.boxes[k].frame.content.y + fb - origin_y);
             }
             continue;
         }
@@ -913,6 +930,25 @@ fn list_marker(cx: &mut Cx, b: BoxId) {
             }
         }
     }
+    None
+}
+
+/// Places an outside list marker beside the first line (or the top) of a list item.
+/// `marker_at` is stored relative to the item's content box; `finish` makes it absolute.
+fn list_marker(cx: &mut Cx, b: BoxId) {
+    let Some((text, ms)) = cx.boxes[b].marker.clone() else { return };
+    if cx.boxes[b].style.list_style_inside {
+        return;
+    }
+    let (asc, _) = cx.fonts.metrics(&ms);
+    let base = marker_line(cx, b);
     let w = cx.fonts.width(&text, &ms);
-    cx.boxes[b].marker_at = Some((-w, base.unwrap_or(asc)));
+    // No line in the item: the marker sits on a line of its own, half-leading included.
+    let alone = || {
+        let (a, d) = cx.fonts.metrics(&ms);
+        let lh = if ms.line_height == crate::style::LineHeight::Normal { cx.fonts.normal_line_height(&ms) } else { ms.line_height_px() };
+        (lh - (a + d)) / 2.0 + asc
+    };
+    let base = base.unwrap_or_else(alone);
+    cx.boxes[b].marker_at = Some((-w, base));
 }

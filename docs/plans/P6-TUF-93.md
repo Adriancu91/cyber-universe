@@ -325,3 +325,7 @@
 - **7 dec, `rec2020` și rotații de tură întreagă:** culorile `color(rec2020 …)` se decodează cu puterea simplă
   2,4, cum cere acum CSS Color 4 §10.7. O rotație de un sfert de tură întreg (90°, 180°, 360°) dă exact 0 și ±1 în
   matrice, așa că rotate(360deg) nu mai desenează textul prin calea transformată. WPT +16, 0 pierdute.
+- **7 dec, marcatorul unui element de listă gol:** un element de listă fără conținut, cu marcator în afară, are
+  acum înălțimea unui rând: marcatorul își face un rând al lui, cu spațiul dintre rânduri inclus. Rândul servește
+  și ca linie de bază pentru cutia inline-block sau celula care îl cuprinde. Așa fac și browserele. WPT +6,
+  0 pierdute.

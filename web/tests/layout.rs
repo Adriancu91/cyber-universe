@@ -521,3 +521,11 @@ fn break_spaces_and_line_break_anywhere() {
     assert_eq!(lines(&format!(r#"<div id=a style="white-space:break-spaces; line-break:anywhere; {st}">X XX X</div>"#)), ["X XX", " X"]);
     assert_eq!(lines(&format!(r#"<div id=a style="word-break:break-all; {st}">XXXXXXXXXX</div>"#)), ["XXXX", "XXXX", "XX"]);
 }
+
+#[test]
+fn an_empty_list_item_has_the_line_of_its_marker() {
+    // An empty item with an outside marker is one line tall, and an inline-block holding it takes its baseline.
+    let (d, l) = lay(r#"<div id=d style="display:inline-block; font-size:10px; line-height:20px"><span id=li style="display:list-item"></span></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#li").h, 20.0);
+    assert_eq!(bb(&d, &l, "#d").h, 20.0);
+}
