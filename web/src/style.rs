@@ -541,6 +541,10 @@ pub struct ComputedStyle {
     pub word_break_all: bool,
     /// `word-break: break-word`: like `overflow-wrap: anywhere`, a word breaks only when it cannot fit otherwise.
     pub word_break_word: bool,
+    /// `word-break: keep-all`: no breaks between CJK letters.
+    pub word_break_keep: bool,
+    /// `word-break: auto-phrase`: keep-all, with breaks between guessed phrases.
+    pub word_break_phrase: bool,
     /// `line-break: anywhere`: a break opportunity between any two characters, spaces included.
     pub line_break_anywhere: bool,
     /// line-break: loose (CSS Text 3 §5.3: lines may start with some CJK marks).
@@ -703,6 +707,8 @@ impl ComputedStyle {
             overflow_wrap_min: false,
             word_break_all: false,
             word_break_word: false,
+            word_break_keep: false,
+            word_break_phrase: false,
             line_break_anywhere: false,
             line_break_loose: false,
             text_justify_none: false,
@@ -927,6 +933,8 @@ impl ComputedStyle {
             WordBreak => {
                 self.word_break_all = src.word_break_all;
                 self.word_break_word = src.word_break_word;
+                self.word_break_keep = src.word_break_keep;
+                self.word_break_phrase = src.word_break_phrase;
             }
             LineBreak => {
                 self.line_break_anywhere = src.line_break_anywhere;
@@ -1439,6 +1447,8 @@ impl ComputedStyle {
             WordBreak => {
                 self.word_break_all = kw(v) == "break-all";
                 self.word_break_word = kw(v) == "break-word";
+                self.word_break_keep = matches!(kw(v), "keep-all" | "auto-phrase");
+                self.word_break_phrase = kw(v) == "auto-phrase";
             }
             LineBreak => {
                 self.line_break_anywhere = kw(v) == "anywhere";

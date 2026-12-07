@@ -944,3 +944,26 @@ fn margin_trim_drops_the_margins_at_the_edges() {
     let (d, l) = lay(r#"<div id=a style="margin-trim:block; border:1px solid"><p style="margin:20px 0; height:10px"></p><p style="margin:20px 0; height:10px"></p></div>"#, 400.0);
     assert_eq!(bb(&d, &l, "#a").h, 2.0 + 10.0 + 20.0 + 10.0);
 }
+
+#[test]
+fn word_break_keeps_punctuation_and_cjk_words() {
+    // 5px letters at 10px. The text of each line of #a.
+    let lines = |html: &str| {
+        let (d, l) = lay(html, 300.0);
+        let b = l.of_node[node(&d, "#a")][0];
+        l.boxes[b].lines.iter().map(|ln| ln.pieces.iter().filter_map(|p| if let Piece::Text { text, .. } = p { Some(text.clone()) } else { None }).collect::<String>()).collect::<Vec<_>>()
+    };
+    // break-all never starts a line with a full stop: "XX XXX..." in 5 letters is "XX XX" and "X...".
+    let a = lines(r#"<div id=a style="word-break:break-all; width:25px; font-size:10px">XX XXX...</div>"#);
+    assert_eq!(a.len(), 2, "{a:?}");
+    assert!(a[1].starts_with("X."), "{a:?}");
+    // keep-all: no break between ideographs, but one after an ideographic comma.
+    let a = lines(r#"<div id=a style="word-break:keep-all; width:20px; font-size:10px">字字、字字</div>"#);
+    assert_eq!(a.len(), 2, "{a:?}");
+    // keep-all on a line where nothing fits: the ideographs break after all.
+    let a = lines(r#"<div id=a style="word-break:keep-all; width:0; font-size:10px">字字字</div>"#);
+    assert_eq!(a.len(), 3, "{a:?}");
+    // <wbr> is a break opportunity.
+    let a = lines(r#"<div id=a style="width:20px; font-size:10px">abcd<wbr>efgh</div>"#);
+    assert_eq!(a.len(), 2, "{a:?}");
+}

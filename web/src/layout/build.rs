@@ -902,6 +902,11 @@ impl<'a> B<'a> {
                     out.push(Entry::Inl(Inline::Break(b)));
                     return;
                 }
+                if e.ns == Ns::Html && e.name == "wbr" && s.display == Display::Inline && !s.is_out_of_flow() {
+                    // A line break opportunity, like a zero-width space (HTML §4.5.29).
+                    out.push(Entry::Inl(Inline::Text(owner, String::from("\u{200B}"))));
+                    return;
+                }
                 if e.ns == Ns::Html && e.name == "img" && self.res.image_size(k).is_none() && s.width.is_none() {
                     // An image without a size yet: its alt text stands in (as browsers do for broken images).
                     let alt = String::from(e.attr("alt").unwrap_or(""));

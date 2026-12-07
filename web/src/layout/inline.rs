@@ -198,6 +198,20 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                             prev_collapsible = false;
                             word_start = true;
                         }
+                        c if is_cjk(c) && s.word_break_keep => {
+                            // keep-all: CJK letters join like Latin ones; a break stays after commas and stops.
+                            word.push(c);
+                            let stop = matches!(c, '\u{3001}' | '\u{3002}' | '\u{FF0C}' | '\u{FF0E}' | '\u{FF61}' | '\u{FF64}');
+                            // auto-phrase guesses Japanese phrases: one ends where kana gives way to kanji or katakana.
+                            let phrase_end = s.word_break_phrase
+                                && matches!(c as u32, 0x3041..=0x309F)
+                                && next.is_some_and(|n| matches!(n as u32, 0x30A0..=0x30FF | 0x4E00..=0x9FFF));
+                            if (stop || phrase_end) && !next.is_some_and(no_break_before) {
+                                flush(&mut word, &mut out, &mut word_start);
+                                out.push(A::Space { bx: *b, w: 0.0, breakable: wraps, collapsible: false, text: "" });
+                            }
+                            prev_collapsible = false;
+                        }
                         c if is_cjk(c) => {
                             // Ideographs break on both sides, but not before closing or after opening punctuation.
                             let held = |c: char| no_break_before(c) && !(s.line_break_loose && loose_breaks_before(c));
@@ -649,7 +663,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 // No break opportunity yet: break inside the word when allowed, else overflow.
                 if let A::Word { bx, text, w: ww } = &atoms[j] {
                     let st = cx.boxes[*bx].style.clone();
-                    if (st.overflow_wrap_anywhere || breaks_anywhere(&st) || st.word_break_word) && st.white_space.wraps() && text.chars().count() > 1 {
+                    if (st.overflow_wrap_anywhere || breaks_anywhere(&st) || st.word_break_word || st.word_break_keep) && st.white_space.wraps() && text.chars().count() > 1 {
                         let (bx, text, ww) = (*bx, text.clone(), *ww);
                         let room = avail - width;
                         if let Some((head, tail)) = split_word(cx, &st, &text, room, width == 0.0) {
@@ -773,6 +787,24 @@ fn breaks_anywhere(st: &ComputedStyle) -> bool {
     st.word_break_all || st.line_break_anywhere
 }
 
+/// Whether `word-break: break-all` may break before `chars[k]`: never before closing punctuation, a solidus or a
+/// no-break space, nor after opening punctuation, a prefix sign or a no-break space (UAX #14 CL/IS/SY/GL/OP/PR).
+/// Under keep-all (only used when nothing else fits) the breaks are the usual ones next to CJK letters.
+fn letter_break_ok(st: &ComputedStyle, chars: &[char], k: usize) -> bool {
+    if k == 0 || k >= chars.len() {
+        return true;
+    }
+    let (a, b) = (chars[k - 1], chars[k]);
+    if st.word_break_keep && !st.line_break_anywhere && !st.overflow_wrap_anywhere && !st.word_break_word && !st.overflow_wrap_min {
+        return (is_cjk(a) || is_cjk(b)) && !no_break_before(b) && !no_break_after(a);
+    }
+    if st.line_break_anywhere || !st.word_break_all {
+        return true;
+    }
+    let prefix = matches!(a, '$' | '+' | '\\' | '\u{A3}' | '\u{A5}' | '\u{B1}' | '\u{20AC}' | '\u{2116}');
+    !(no_break_before(b) || matches!(b, '/' | '\u{A0}') || no_break_after(a) || prefix || a == '\u{A0}')
+}
+
 fn split_word(cx: &Cx, st: &ComputedStyle, text: &str, room: f32, line_empty: bool) -> Option<(String, String)> {
     let chars: Vec<char> = text.chars().collect();
     let mut k = 0;
@@ -793,7 +825,9 @@ fn split_word(cx: &Cx, st: &ComputedStyle, text: &str, room: f32, line_empty: bo
         k = 1;
     }
     // Never inside a grapheme cluster: back up to its start (or, on an empty line, go on to its end).
-    let joined = |k: usize| k > 0 && k < chars.len() && (extends(chars[k]) || chars[k - 1] == '\u{200D}');
+    let joined = |k: usize| {
+        k > 0 && k < chars.len() && (extends(chars[k]) || chars[k - 1] == '\u{200D}' || !letter_break_ok(st, &chars, k))
+    };
     let mut b = k;
     while joined(b) {
         b -= 1;
@@ -1420,13 +1454,26 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
                 if (breaks_anywhere(&st) || st.overflow_wrap_min || st.word_break_word) && st.white_space.wraps() && text.chars().count() > 1 {
                     // A break opportunity between any two letters: the widest letter (the first one with what
                     // comes before it, the last one with what follows).
-                    let mut buf = [0u8; 4];
-                    let cw: Vec<f32> = text.chars().map(|c| cx.fonts.width(c.encode_utf8(&mut buf), &st)).collect();
+                    // (Letters break-all may not separate count as one piece.)
+                    let chars: Vec<char> = text.chars().collect();
+                    let mut cw: Vec<f32> = Vec::new();
+                    let mut piece = String::new();
+                    for (k, &c) in chars.iter().enumerate() {
+                        if k > 0 && !letter_break_ok(&st, &chars, k) {
+                            piece.push(c);
+                            continue;
+                        }
+                        if !piece.is_empty() {
+                            cw.push(cx.fonts.width(&piece, &st));
+                        }
+                        piece = String::from(c);
+                    }
+                    cw.push(cx.fonts.width(&piece, &st));
                     min_w = min_w.max(word + cw[0]);
-                    for &c in &cw[1..cw.len() - 1] {
+                    for &c in cw.iter().take(cw.len().saturating_sub(1)).skip(1) {
                         min_w = min_w.max(c);
                     }
-                    word = cw[cw.len() - 1];
+                    word = if cw.len() > 1 { cw[cw.len() - 1] } else { word + cw[0] };
                 } else {
                     word += w;
                 }

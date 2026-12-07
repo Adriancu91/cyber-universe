@@ -958,7 +958,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         LetterSpacing | WordSpacing => len_or(c, &["normal"], true, false),
         Direction => kw(c, &["ltr", "rtl"]).map(Sv::Kw),
         OverflowWrap => kw(c, &["normal", "break-word", "anywhere"]).map(Sv::Kw),
-        WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word"]).map(Sv::Kw),
+        WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word", "auto-phrase"]).map(Sv::Kw),
         LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
         TextJustify => kw(c, &["auto", "none", "inter-word", "inter-character", "distribute"]).map(Sv::Kw),
         TabSize => number(c).filter(|n| *n >= 0.0).map(Sv::Num).or_else(|| len_or(c, &[], false, true)),

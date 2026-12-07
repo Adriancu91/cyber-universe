@@ -550,3 +550,9 @@
   containerele bloc: marginile copiilor lipite de începutul containerului (și cele unite cu ele, inclusiv ale
   cutiilor goale) și cele de la sfârșit se taie (CSS Box 4 §3.3). Direcția inline (pentru flex / grid) nu e încă
   făcută. Așezare **8718** (+29), nicio pierdere.
+- **7 dec (`word-break`):** `break-all` nu mai rupe înaintea punctuației de închidere, a lui `/` și a spațiului
+  fix, nici după paranteza de deschidere sau semnele de prefix (`$`, `\`); `keep-all` ține literele CJK
+  împreună (rupe doar după virgula și punctul ideografic, iar când nimic nu încape revine la rupturile obișnuite);
+  `auto-phrase` = `keep-all` plus o ghicire simplă a frazelor japoneze (după kana, înainte de kanji / katakana);
+  `<wbr>` e acum un loc de rupere. Așezare **8736** (+18); o pierdere acceptată: `auto-phrase-002` (thailandeză,
+  trecea din întâmplare; cere dicționar de cuvinte).
