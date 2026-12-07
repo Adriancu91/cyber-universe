@@ -258,9 +258,7 @@ fn place(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>, positioned:
     for k in cx.boxes[b].children.clone() {
         let s = cx.boxes[k].style.clone();
         if matches!(s.position, Position::Absolute | Position::Fixed) {
-            if push_abs {
-                cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned } });
-            }
+            let _ = (push_abs, positioned);
             continue;
         }
         let (pad, bd) = edges(&s, w.unwrap_or(0.0));
@@ -715,7 +713,14 @@ fn fit(margin: &mut [Option<f32>; 4], start: usize, end: usize, free: f32, al: A
 /// Lays out the items of grid container `b` (content width `w`, definite content height `spec_h` if any);
 /// returns the content height.
 pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
+    if cx.boxes[b].style.grid_lanes {
+        return layout_lanes(cx, b, w, spec_h, positioned);
+    }
     cx.boxes[b].root = true;
+    // Items are painted (and laid out) in order-modified document order (Flexbox §5.4, Grid §9).
+    let mut kids = core::mem::take(&mut cx.boxes[b].children);
+    kids.sort_by_key(|&k| cx.boxes[k].style.order);
+    cx.boxes[b].children = kids;
     let cs = cx.boxes[b].style.clone();
     let p = place(cx, b, Some(w), spec_h, positioned, true);
     let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, w));
@@ -726,6 +731,11 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     });
     let mut items = p.items;
     let _ = &items;
+    // A percentage row gap in an indefinite height counts as 0 while sizing, then resolves against the height found.
+    let row_gap_pct = match (cs.row_gap, spec_h) {
+        (Some(Lp::Pct(q)), None) => Some(q),
+        _ => None,
+    };
 
     // Columns.
     let col_defs: Vec<CTrack> = (0..p.ncols).map(|i| track_at(&p.cols, &cs.grid_auto_columns, p.col_shift, i)).collect();
@@ -745,6 +755,17 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         (col_pos[z - 1] + col_sizes[z - 1] - col_pos[a]).max(0.0)
     };
 
+    // The definite height of an item's rows, when they all have fixed sizes (for percentage heights while measuring).
+    let fixed_rows = |it: &GItem| -> Option<f32> {
+        let mut sum = row_gap * (it.row.1 - it.row.0 - 1).max(0) as f32;
+        for i in it.row.0..it.row.1 {
+            match track_at(&p.rows, &cs.grid_auto_rows, p.row_shift, i as usize) {
+                CTrack::MinMax(a, b) if a == b => sum += breadth_px(a, spec_h)?,
+                _ => return None,
+            }
+        }
+        Some(sum)
+    };
     // Item widths, then their heights at those widths (the row contributions).
     let mut widths = Vec::new();
     let mut heights = Vec::new();
@@ -765,9 +786,10 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let cw = clamp_w(&it.s, cw, aw, ph);
         marks.push(cx.abs.len());
         let pv = it.pad.v() + it.bd.v();
-        let sh = spec_height(&it.s, None, pv);
-        let h = layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, sh, None, positioned);
-        let h = clamp_h(&it.s, sh.unwrap_or(h), None, pv);
+        let area_h = fixed_rows(it);
+        let sh = spec_height(&it.s, area_h, pv);
+        let h = layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, sh, area_h, positioned);
+        let h = clamp_h(&it.s, sh.unwrap_or(h), area_h, pv);
         widths.push(cw);
         heights.push(h);
     }
@@ -787,6 +809,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     let row_sizes = size_tracks(&row_defs, &contribs, spec_h, row_gap, stretch_rows, &row_collapsed);
     let n_rows_open = row_collapsed.iter().filter(|c| !**c).count();
     let used_h: f32 = row_sizes.iter().sum::<f32>() + row_gap * n_rows_open.saturating_sub(1) as f32;
+    let row_gap = row_gap_pct.map_or(row_gap, |q| used_h * q / 100.0);
     let (r_off, r_between) = match spec_h {
         Some(h) => distribute(cs.align_content, h - used_h, n_rows_open),
         None => (0.0, 0.0),
@@ -803,6 +826,12 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let replaced = cx.boxes[it.bx].kind == Kind::Replaced;
         let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
         let (cw, mut ch) = (widths[i], heights[i]);
+        // A percentage height resolves against the grid area (§6.1: the area is the containing block).
+        if matches!(it.s.height, Some(Lp::Pct(_)))
+            && let Some(h) = spec_height(&it.s, Some(ah), pv)
+        {
+            ch = clamp_h(&it.s, h, Some(ah), pv);
+        }
         let al = self_align(it.s.align_self, cs.align_items, replaced);
         if al == Align::Stretch && it.s.height.is_none() && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
             let want = clamp_h(&it.s, (ah - it.m(0) - it.m(2) - pv).max(0.0), spec_h, pv);
@@ -833,6 +862,43 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             first_baseline = Some((it.row.0, it.col.0, base));
         }
     }
+    // Absolutely positioned children: the grid area of their lines is their containing block when the grid is
+    // (§9.1), and they start at that area; else they start at the grid's content box start (§9.2).
+    let pad = edges(&cs, w).0;
+    for k in cx.boxes[b].children.clone() {
+        let s = cx.boxes[k].style.clone();
+        if !matches!(s.position, Position::Absolute | Position::Fixed) {
+            continue;
+        }
+        let cb = if s.position == Position::Fixed { None } else { positioned };
+        let area = if cb == Some(b) {
+            let edge = |axis: &Axis, l: &GridLine, start: bool, shift: usize, pos: &[f32], sizes: &[f32]| -> Option<f32> {
+                let i = resolve_line(axis, l, start)? + shift as i32;
+                if i < 0 || i as usize > sizes.len() {
+                    return None;
+                }
+                let i = i as usize;
+                // A start edge is its track's start; an end edge the previous track's end (the gap is outside).
+                Some(if (start && i < sizes.len()) || i == 0 { pos[i] } else { pos[i - 1] + sizes[i - 1] })
+            };
+            let (cs0, ce0) = (&s.grid_column.0, &s.grid_column.1);
+            let (rs0, re0) = (&s.grid_row.0, &s.grid_row.1);
+            Some([
+                edge(&p.cols, cs0, true, p.col_shift, &col_pos, &col_sizes),
+                edge(&p.rows, rs0, true, p.row_shift, &row_pos, &row_sizes),
+                edge(&p.cols, ce0, false, p.col_shift, &col_pos, &col_sizes),
+                edge(&p.rows, re0, false, p.row_shift, &row_pos, &row_sizes),
+            ])
+        } else {
+            None
+        };
+        // With auto insets the box sits at its area's start (the padding box start when the lines are auto).
+        let (sx, sy) = match area {
+            Some(a) => (a[0].unwrap_or(-pad.left), a[1].unwrap_or(-pad.top)),
+            None => (0.0, 0.0),
+        };
+        cx.abs.push(AbsPending { bx: k, origin: Some(b), sx, sy, cb, area });
+    }
     let fb = first_baseline.map(|x| x.2);
     cx.boxes[b].first_baseline = fb;
     cx.boxes[b].last_baseline = fb;
@@ -842,6 +908,9 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
 /// (min-content, max-content) of a grid container's content box: its columns sized for an indefinite width
 /// with the items' min-content (then max-content) contributions.
 pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
+    if cx.boxes[b].style.grid_lanes {
+        return lanes_intrinsic_widths(cx, b);
+    }
     let cs = cx.boxes[b].style.clone();
     let p = place(cx, b, None, None, None, false);
     let col_gap = cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
@@ -859,5 +928,260 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     let gaps = col_gap * open.saturating_sub(1) as f32;
     let mn: f32 = size_tracks(&defs, &mins, None, col_gap, false, &collapsed).iter().sum::<f32>() + gaps;
     let mx: f32 = size_tracks(&defs, &maxs, None, col_gap, false, &collapsed).iter().sum::<f32>() + gaps;
+    (mn, mx.max(mn))
+}
+
+/// The items of a grid-lanes container (CSS Grid 3): their lane placement (definite, or auto), the gap and the lane
+/// track list, with the auto-placed items contributing to every lane they could go to (§ grid axis track sizing).
+struct Lanes {
+    items: Vec<(GItem, Result<(i32, i32), i32>)>,
+    defs: Vec<CTrack>,
+    gap: f32,
+    stack_gap: f32,
+}
+
+fn lanes_setup(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>) -> Lanes {
+    let cs = cx.boxes[b].style.clone();
+    let row = cs.lanes_row;
+    let gap_of = |g: Option<Lp>, base: Option<f32>| {
+        g.map_or(0.0, |g| match (g, base) {
+            (Lp::Px(v), _) => v,
+            (Lp::Pct(q), Some(x)) => x * q / 100.0,
+            _ => 0.0,
+        })
+    };
+    let (col_gap, row_gap) = (gap_of(cs.column_gap, w), gap_of(cs.row_gap, spec_h));
+    let (gap, stack_gap) = if row { (row_gap, col_gap) } else { (col_gap, row_gap) };
+    let (list, avail) = if row { (&cs.grid_rows, spec_h) } else { (&cs.grid_columns, w) };
+    let mut axis = expand(list, avail, gap);
+    if axis.tracks.is_empty() {
+        axis.tracks.push(CTrack::MinMax(CBreadth::Auto, CBreadth::Auto));
+    }
+    let n = axis.tracks.len() as i32;
+    let mut items = Vec::new();
+    for k in cx.boxes[b].children.clone() {
+        let s = cx.boxes[k].style.clone();
+        if matches!(s.position, Position::Absolute | Position::Fixed) {
+            continue;
+        }
+        let (pad, bd) = edges(&s, w.unwrap_or(0.0));
+        let margin = [0, 1, 2, 3].map(|i| s.margin[i].map(|m| lp(m, w.unwrap_or(0.0))));
+        let lines = if row { &s.grid_row } else { &s.grid_column };
+        let place = match place_axis(&axis, lines) {
+            Ok((a, z)) => {
+                let a = a.clamp(0, n - 1);
+                Ok((a, z.clamp(a + 1, n)))
+            }
+            Err(span) => Err(span.clamp(1, n)),
+        };
+        items.push((GItem { bx: k, s, pad, bd, margin, col: (0, 0), row: (0, 0) }, place));
+    }
+    items.sort_by_key(|(it, _)| it.s.order);
+    Lanes { items, defs: axis.tracks, gap, stack_gap }
+}
+
+/// The contributions of the items to the lanes: a definite item to its own lanes, an auto-placed one to every place.
+fn lane_contribs(l: &Lanes, sizes: &[(f32, f32)]) -> Vec<Contrib> {
+    let n = l.defs.len() as i32;
+    let mut out = Vec::new();
+    for ((_, place), &(mn, mx)) in l.items.iter().zip(sizes) {
+        match place {
+            Ok((a, z)) => out.push(Contrib { span: (*a as usize, *z as usize), min: mn, max: mx }),
+            Err(span) => {
+                for a in 0..=(n - span) {
+                    out.push(Contrib { span: (a as usize, (a + span) as usize), min: mn, max: mx });
+                }
+            }
+        }
+    }
+    out
+}
+
+fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
+    cx.boxes[b].root = true;
+    let mut kids = core::mem::take(&mut cx.boxes[b].children);
+    kids.sort_by_key(|&k| cx.boxes[k].style.order);
+    cx.boxes[b].children = kids;
+    let cs = cx.boxes[b].style.clone();
+    let row = cs.lanes_row;
+    let mut l = lanes_setup(cx, b, Some(w), spec_h);
+    let n = l.defs.len();
+    let no_collapse = vec![false; n];
+    let tol = match cs.fit_tolerance {
+        None => cs.font_size,
+        Some(t) => t.resolve(if row { w } else { spec_h.unwrap_or(0.0) }),
+    };
+
+    // Column lanes: widths from the items' inline contributions; each item laid out at its lane width.
+    // Row lanes: the items' widths are their max-content (fit-content) widths; the heights at those widths size the lanes.
+    let mut widths = Vec::new();
+    let mut outer_sizes = Vec::new();
+    if row {
+        for (it, _) in &l.items {
+            let ph = it.pad.h() + it.bd.h();
+            let spec = it.s.width.map(|v| lp(v, w)).map(|v| if it.s.border_box_sizing { (v - ph).max(0.0) } else { v });
+            let cw = match spec {
+                Some(v) => v,
+                None if cx.boxes[it.bx].kind == Kind::Replaced => replaced_size(&cx.boxes[it.bx], w, None).0,
+                None => shrink_to_fit(cx, it.bx, (w - it.m(1) - it.m(3) - ph).max(0.0)),
+            };
+            let cw = clamp_w(&it.s, cw, w, ph);
+            let pv = it.pad.v() + it.bd.v();
+            let sh = spec_height(&it.s, None, pv);
+            let mark = cx.abs.len();
+            let h = layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, sh, None, positioned);
+            cx.abs.truncate(mark);
+            let h = clamp_h(&it.s, sh.unwrap_or(h), None, pv);
+            widths.push(cw);
+            let o = h + pv + it.m(0) + it.m(2);
+            outer_sizes.push((o, o));
+        }
+    } else {
+        for (it, _) in &l.items {
+            outer_sizes.push(intrinsic::margin_box_widths(cx, it.bx));
+        }
+    }
+    let contribs = lane_contribs(&l, &outer_sizes);
+    let avail = if row { spec_h } else { Some(w) };
+    let stretch = matches!(if row { cs.align_content } else { cs.justify_content }, Align::Normal | Align::Stretch);
+    let sizes = size_tracks(&l.defs, &contribs, avail, l.gap, stretch, &no_collapse);
+    let used: f32 = sizes.iter().sum::<f32>() + l.gap * n.saturating_sub(1) as f32;
+    let (off, between) = match avail {
+        Some(a) => distribute(if row { cs.align_content } else { cs.justify_content }, a - used, n),
+        None => (0.0, 0.0),
+    };
+    let mut pos = positions(&sizes, l.gap, off, between, &no_collapse);
+    let lane_total = avail.unwrap_or(used);
+    if cs.lanes_track_reverse {
+        // Lane 1 at the end of the grid axis.
+        for i in 0..n {
+            pos[i] = lane_total - pos[i] - sizes[i];
+        }
+    }
+    let lane_span = |a: usize, z: usize| -> (f32, f32) {
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for i in a..z {
+            lo = lo.min(pos[i]);
+            hi = hi.max(pos[i] + sizes[i]);
+        }
+        (lo, (hi - lo).max(0.0))
+    };
+
+    // Stacking: each item goes where it sits earliest (ties within the tolerance go to the first lane).
+    let mut running = vec![0.0f32; n];
+    let mut placed = Vec::new();
+    for (idx, (it, place)) in l.items.iter_mut().enumerate() {
+        let (a, z) = match *place {
+            Ok((a, z)) => (a as usize, z as usize),
+            Err(span) => {
+                let span = span as usize;
+                let at = |s: usize| running[s..s + span].iter().copied().fold(0.0f32, f32::max);
+                let best = (0..=n - span).map(at).fold(f32::MAX, f32::min);
+                let s = (0..=n - span).find(|&s| at(s) <= best + tol + 0.001).unwrap_or(0);
+                (s, s + span)
+            }
+        };
+        let start = running[a..z].iter().copied().fold(0.0f32, f32::max);
+        let (lane_pos, lane_size) = lane_span(a, z);
+        let replaced = cx.boxes[it.bx].kind == Kind::Replaced;
+        let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
+        let (cw, ch, extent);
+        if row {
+            // The lane is the item's height (stretched unless aligned otherwise).
+            let al = self_align(it.s.align_self, cs.align_items, replaced);
+            let w0 = widths[idx];
+            let natural = outer_sizes[idx].0 - pv - it.m(0) - it.m(2);
+            let h = if al == Align::Stretch && it.s.height.is_none() && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
+                clamp_h(&it.s, (lane_size - it.m(0) - it.m(2) - pv).max(0.0), None, pv)
+            } else {
+                natural
+            };
+            let mark = cx.abs.len();
+            layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, w0, Some(h), Some(lane_size), positioned);
+            let _ = mark;
+            let free = lane_size - h - pv - it.margin[0].unwrap_or(0.0) - it.margin[2].unwrap_or(0.0);
+            let dy = fit(&mut it.margin, 0, 2, free, al);
+            cw = w0;
+            ch = h;
+            extent = w0 + ph + it.m(1) + it.m(3);
+            it.col = (0, 0);
+            placed.push((idx, start, lane_pos + dy, a, z, extent));
+        } else {
+            let js = self_align(it.s.justify_self, cs.justify_items, replaced);
+            let avail_w = (lane_size - it.m(1) - it.m(3) - ph).max(0.0);
+            let spec = it.s.width.map(|v| lp(v, lane_size)).map(|v| if it.s.border_box_sizing { (v - ph).max(0.0) } else { v });
+            let w0 = match spec {
+                Some(v) => v,
+                None if replaced => replaced_size(&cx.boxes[it.bx], lane_size, None).0,
+                None if js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some() => avail_w,
+                None => shrink_to_fit(cx, it.bx, avail_w),
+            };
+            let w0 = clamp_w(&it.s, w0, lane_size, ph);
+            let sh = spec_height(&it.s, None, pv);
+            let h = layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, w0, sh, None, positioned);
+            let h = clamp_h(&it.s, sh.unwrap_or(h), None, pv);
+            let free = lane_size - w0 - ph - it.margin[1].unwrap_or(0.0) - it.margin[3].unwrap_or(0.0);
+            let dx = fit(&mut it.margin, 3, 1, free, js);
+            cw = w0;
+            ch = h;
+            extent = h + pv + it.m(0) + it.m(2);
+            placed.push((idx, start, lane_pos + dx, a, z, extent));
+        }
+        for r in running.iter_mut().take(z).skip(a) {
+            *r = start + extent + l.stack_gap;
+        }
+        let f = &mut cx.boxes[it.bx].frame;
+        f.padding = it.pad;
+        f.border = it.bd;
+        f.content.w = cw;
+        f.content.h = ch;
+    }
+    let stack_total = if l.items.is_empty() { 0.0 } else { (running.iter().copied().fold(0.0f32, f32::max) - l.stack_gap).max(0.0) };
+    // The container's size on the stacking axis: definite, or the tallest lane.
+    let stack_size = if row { w } else { spec_h.unwrap_or(stack_total) };
+    let mut first_baseline = None;
+    for (idx, start, lane_off, _, _, extent) in placed {
+        let it = &l.items[idx].0;
+        let s = if cs.lanes_fill_reverse { stack_size - start - extent } else { start };
+        let f = &mut cx.boxes[it.bx].frame;
+        f.margin = Edges { top: it.m(0), right: it.m(1), bottom: it.m(2), left: it.m(3) };
+        let (x, y) = if row { (s, lane_off) } else { (lane_off, s) };
+        f.content.x = x + it.m(3) + it.bd.left + it.pad.left;
+        f.content.y = y + it.m(0) + it.bd.top + it.pad.top;
+        let (cy, chh) = (f.content.y, f.content.h);
+        if first_baseline.is_none() {
+            first_baseline = Some(cy + cx.boxes[it.bx].first_baseline.unwrap_or(chh + it.pad.bottom + it.bd.bottom));
+        }
+    }
+    for k in cx.boxes[b].children.clone() {
+        let s = cx.boxes[k].style.clone();
+        if matches!(s.position, Position::Absolute | Position::Fixed) {
+            let cb = if s.position == Position::Fixed { None } else { positioned };
+            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb, area: None });
+        }
+    }
+    cx.boxes[b].first_baseline = first_baseline;
+    cx.boxes[b].last_baseline = first_baseline;
+    let _ = &mut l;
+    if row { used } else { stack_total }
+}
+
+/// (min-content, max-content) widths of a grid-lanes container.
+fn lanes_intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
+    let cs = cx.boxes[b].style.clone();
+    let l = lanes_setup(cx, b, None, None);
+    let sizes: Vec<(f32, f32)> = l.items.iter().map(|(it, _)| intrinsic::margin_box_widths(cx, it.bx)).collect();
+    if cs.lanes_row {
+        // Every item could be in one lane: the widest single item, or all of them side by side.
+        let mn = sizes.iter().map(|s| s.0).fold(0.0, f32::max);
+        let mx = sizes.iter().map(|s| s.1).sum::<f32>() + l.stack_gap * sizes.len().saturating_sub(1) as f32;
+        return (mn, mx.max(mn));
+    }
+    let n = l.defs.len();
+    let gaps = l.gap * n.saturating_sub(1) as f32;
+    let no = vec![false; n];
+    let mins: Vec<(f32, f32)> = sizes.iter().map(|s| (s.0, s.0)).collect();
+    let mn: f32 = size_tracks(&l.defs, &lane_contribs(&l, &mins), None, l.gap, false, &no).iter().sum::<f32>() + gaps;
+    let mx: f32 = size_tracks(&l.defs, &lane_contribs(&l, &sizes), None, l.gap, false, &no).iter().sum::<f32>() + gaps;
     (mn, mx.max(mn))
 }

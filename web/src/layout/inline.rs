@@ -254,6 +254,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                         sx: lx0 + ind + width,
                         sy: line_y,
                         cb: if ks.position == Position::Fixed { None } else { flow.positioned },
+                        area: None,
                     });
                     j += 1;
                     continue;

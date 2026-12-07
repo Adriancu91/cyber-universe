@@ -57,8 +57,8 @@ impl Display {
             "table-caption" => Display::TableCaption,
             "flex" => Display::Flex,
             "inline-flex" => Display::InlineFlex,
-            "grid" => Display::Grid,
-            "inline-grid" => Display::InlineGrid,
+            "grid" | "grid-lanes" => Display::Grid,
+            "inline-grid" | "inline-grid-lanes" => Display::InlineGrid,
             "contents" => Display::Contents,
             "flow-root" => Display::FlowRoot,
             _ => Display::Inline,
@@ -410,6 +410,14 @@ pub struct ComputedStyle {
     /// grid-row-start / -end, grid-column-start / -end.
     pub grid_row: (GridLine, GridLine),
     pub grid_column: (GridLine, GridLine),
+    /// display: grid-lanes / inline-grid-lanes (CSS Grid 3); `display` holds Grid / InlineGrid then.
+    pub grid_lanes: bool,
+    /// grid-lanes-direction: row (else column), fill-reverse, track-reverse.
+    pub lanes_row: bool,
+    pub lanes_fill_reverse: bool,
+    pub lanes_track_reverse: bool,
+    /// fit-tolerance: None = normal (1em); Some(Px(inf)) = infinite.
+    pub fit_tolerance: Option<Lp>,
 }
 
 const MEDIUM: f32 = 16.0;
@@ -499,6 +507,11 @@ impl ComputedStyle {
             grid_flow_dense: false,
             grid_row: (GridLine::Auto, GridLine::Auto),
             grid_column: (GridLine::Auto, GridLine::Auto),
+            grid_lanes: false,
+            lanes_row: false,
+            lanes_fill_reverse: false,
+            lanes_track_reverse: false,
+            fit_tolerance: None,
         }
     }
 
@@ -544,7 +557,10 @@ impl ComputedStyle {
         use Prop::*;
         let side = |p: Prop, first: Prop| p as usize - first as usize;
         match p {
-            Display => self.display = src.display,
+            Display => {
+                self.display = src.display;
+                self.grid_lanes = src.grid_lanes;
+            }
             Position => self.position = src.position,
             Float => self.float = src.float,
             Clear => self.clear = src.clear,
@@ -641,6 +657,12 @@ impl ComputedStyle {
             GridRowEnd => self.grid_row.1 = src.grid_row.1.clone(),
             GridColumnStart => self.grid_column.0 = src.grid_column.0.clone(),
             GridColumnEnd => self.grid_column.1 = src.grid_column.1.clone(),
+            GridLanesDirection => {
+                self.lanes_row = src.lanes_row;
+                self.lanes_fill_reverse = src.lanes_fill_reverse;
+                self.lanes_track_reverse = src.lanes_track_reverse;
+            }
+            FitTolerance => self.fit_tolerance = src.fit_tolerance,
         }
     }
 
@@ -657,7 +679,22 @@ impl ComputedStyle {
         let kw = |v: &Sv| if let Sv::Kw(k) = v { *k } else { "" };
         let side = |p: Prop, first: Prop| p as usize - first as usize;
         match p {
-            Display => self.display = crate::style::Display::from_kw(kw(v)),
+            Display => {
+                self.display = crate::style::Display::from_kw(kw(v));
+                self.grid_lanes = kw(v).ends_with("grid-lanes");
+            }
+            GridLanesDirection => {
+                let k = kw(v);
+                self.lanes_row = k.starts_with("row");
+                self.lanes_fill_reverse = k.contains("fill-reverse");
+                self.lanes_track_reverse = k.contains("track-reverse");
+            }
+            FitTolerance => {
+                self.fit_tolerance = match v {
+                    Sv::Kw("infinite") => Some(Lp::Px(f32::INFINITY)),
+                    _ => lp(v),
+                }
+            }
             Position => {
                 self.position = match kw(v) {
                     "relative" | "sticky" => crate::style::Position::Relative,

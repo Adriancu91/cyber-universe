@@ -89,7 +89,17 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
         guard += 1;
         let p = queue.remove(0);
         let cb = match p.cb {
-            Some(c) if lay.boxes[c].kind != Kind::InlineBox => lay.boxes[c].frame.padding_box(),
+            Some(c) if lay.boxes[c].kind != Kind::InlineBox => {
+                let mut r = lay.boxes[c].frame.padding_box();
+                if let Some(a) = p.area {
+                    // A grid area: its edges from the grid lines, the others stay on the padding edges.
+                    let cnt = lay.boxes[c].frame.content;
+                    let (l, t) = (a[0].map_or(r.x, |v| cnt.x + v), a[1].map_or(r.y, |v| cnt.y + v));
+                    let (rr, bb) = (a[2].map_or(r.right(), |v| cnt.x + v), a[3].map_or(r.bottom(), |v| cnt.y + v));
+                    r = Rect { x: l, y: t, w: (rr - l).max(0.0), h: (bb - t).max(0.0) };
+                }
+                r
+            }
             _ => viewport,
         };
         let (sx, sy) = match p.origin {

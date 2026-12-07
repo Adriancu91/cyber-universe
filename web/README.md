@@ -57,7 +57,10 @@
       strânse, nume de linii, zonele din `grid-template-areas`), așezarea elementelor (§8: numere, nume, `span`, linii
       negative, apoi așezarea automată pe rânduri sau coloane, `dense`), dimensionarea liniilor (§11: mărimi fixe,
       mărimi din conținut, creșterea până la limite, `fr`, întinderea liniilor `auto`), alinierea liniilor și a
-      elementelor în zona lor (inclusiv margini `auto`); teste în `tests/grid.rs`;
+      elementelor în zona lor (inclusiv margini `auto`), înălțimile în procente față de zonă, elementele absolute cu
+      zona lor drept bloc conținător; și **`grid-lanes`** (CSS Grid 3, „masonry”): benzile din lista de linii,
+      fiecare element în banda unde stă cel mai sus (cu `fit-tolerance`), direcțiile `row` / `column`, `fill-reverse`,
+      `track-reverse`; teste în `tests/grid.rs`;
     - `intrinsic`: lățimile min-content / max-content, ținute minte pe durata unei așezări.
 
     Măsurarea textului trece prin trăsătura `Fonts` (testele de așezare folosesc `MonoFonts`, navigatorul `FontSet`).
@@ -71,7 +74,8 @@
       sfert de pixel); ș / ț lipsă dintr-un font se compun din s / t + virgula de dedesubt (familia Go le are).
     - Fonturile: familia **Go** (Bigelow & Holmes, licență BSD-3, `boot/initrd/fonts/LICENSE-Go`).
 
-  - **Pictarea** (`paint`): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru
+  - **Pictarea** (`paint`; ordinea din CSS 2.1 anexa E: `z-index` negativ sub conținutul obișnuit, elementele
+    flex / grid în ordinea dată de `order`, `z-index` pe elementele flex / grid): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru
     `overflow`) în ordinea din CSS 2.1 Anexa E, simplificată: fundalurile blocurilor, float-urile, conținutul inline,
     apoi cutiile poziționate după `z-index`; desenarea într-un tablou de pixeli 0x00RRGGBB, derulat și tăiat, cu
     amestec pentru transparență și glifele netezite; `DisplayList::hit` = testul de lovire (ce element e sub un punct).

@@ -87,3 +87,10 @@
   - WPT: așezarea de bază **4810 / 14870** (de la 3285); flex / grid **893 / 4025**; bara **25,5 %**;
   - QEMU: pagina `/n2` are acum și o galerie `auto-fill` și o grilă cu zone; `navigator-n2` trece.
   - Urmează: alinierea în grid (37 / 456 în WPT), `grid-lanes` (CSS Grid 3, 158 / 1077), apoi restul flexbox.
+- **7 dec, grid — a doua trecere:**
+  - pictarea: `z-index` negativ sub conținutul obișnuit (CSS 2.1 anexa E), `order` și `z-index` la elementele
+    flex / grid;
+  - grid: înălțimile în procente față de zonă, golurile în procente, elementele absolute în zona lor;
+  - `grid-lanes` (CSS Grid 3, „masonry”), direcțiile și `fit-tolerance`;
+  - WPT: flex / grid **1109 / 4025** (de la 893); așezarea de bază 4866; bara **25,9 %**;
+  - multe teste `grid-lanes` rămase au pagini de referință cu `transform` (pasul 6).

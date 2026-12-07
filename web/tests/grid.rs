@@ -138,3 +138,40 @@ fn inline_grid_shrinks_to_its_columns() {
     let (d, l) = lay(r#"<p><span id=k style="display:inline-grid; grid-template-columns:auto auto; column-gap:4px"><span>ab</span><span>cdef</span></span></p>"#, 500.0);
     assert_eq!(bb(&d, &l, "#k").w, 34.0);
 }
+
+#[test]
+fn percentage_heights_and_gaps() {
+    // A percentage height resolves against the grid area.
+    let (d, l) = lay(r#"<div style="display:grid; grid-template-columns:100px; grid-template-rows:80px"><div id=a style="height:50%">a</div></div>"#, 500.0);
+    assert_eq!(bb(&d, &l, "#a").h, 40.0);
+    // A percentage row gap in an auto height: 0 while sizing, then 10% of the height found (40px).
+    let (d, l) = lay(r#"<div id=k style="display:grid; grid-template-rows:20px 20px; row-gap:10%"><div id=a>a</div><div id=b>b</div></div>"#, 500.0);
+    assert_eq!(bb(&d, &l, "#k").h, 40.0);
+    assert_eq!(bb(&d, &l, "#b").y, 24.0);
+}
+
+#[test]
+fn absolute_children_use_their_grid_area() {
+    let (d, l) = lay(r#"<div style="display:grid; position:relative; grid-template-columns:50px 60px 70px; grid-template-rows:30px 40px; column-gap:5px">
+        <div id=x style="position:absolute; grid-column:2 / 4; grid-row:2; left:0; right:0; top:0; bottom:0"></div>
+        <div id=y style="position:absolute; grid-column:2; width:10px; height:10px"></div></div>"#, 500.0);
+    // Columns at 0, 55, 120; rows at 0, 30.
+    assert_eq!(bb(&d, &l, "#x"), r(55.0, 30.0, 135.0, 40.0));
+    assert_eq!((bb(&d, &l, "#y").x, bb(&d, &l, "#y").y), (55.0, 0.0), "auto insets: the area's start");
+}
+
+#[test]
+fn grid_lanes_columns() {
+    // Each item goes to the lane where it sits highest; with fit-tolerance 0 the first such lane.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; grid-template-columns:100px 100px 100px; fit-tolerance:0">
+        <div id=a style="height:50px">a</div><div id=b style="height:20px">b</div><div id=c style="height:30px">c</div>
+        <div id=e style="height:10px">e</div><div id=f style="height:10px; grid-column:span 2">f</div></div>"#, 500.0);
+    assert_eq!(xs(&d, &l, &["#a", "#b", "#c"]), vec![(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)]);
+    assert_eq!((bb(&d, &l, "#e").x, bb(&d, &l, "#e").y), (100.0, 20.0));
+    // f spans two lanes: lanes 2-3 are free from 30px, lanes 1-2 only from 50px.
+    assert_eq!(bb(&d, &l, "#f"), r(100.0, 30.0, 200.0, 10.0));
+    // grid-lanes-direction: row — the lanes are rows and the items flow sideways.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; grid-lanes-direction:row; grid-template-rows:20px 20px; fit-tolerance:0">
+        <div id=a style="width:50px">a</div><div id=b style="width:20px">b</div><div id=c style="width:10px">c</div></div>"#, 500.0);
+    assert_eq!(xs(&d, &l, &["#a", "#b", "#c"]), vec![(0.0, 0.0), (0.0, 20.0), (20.0, 20.0)]);
+}

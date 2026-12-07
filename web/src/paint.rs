@@ -6,7 +6,7 @@ use crate::css::color::{Color, Rgba};
 use crate::dom::NodeId;
 use crate::font::FontSet;
 use crate::layout::{BoxId, Inline, Kind, Layout, Piece, Rect};
-use crate::style::{BorderStyle, ComputedStyle, Overflow, Position};
+use crate::style::{BorderStyle, ComputedStyle, Display, Overflow, Position};
 use alloc::{rc::Rc, string::String, vec::Vec};
 
 /// One thing to draw. Coordinates are page coordinates (before scrolling).
@@ -112,23 +112,32 @@ impl Builder<'_> {
         // In-flow blocks: backgrounds and borders, in tree order.
         let mut blocks = Vec::new();
         self.blocks(b, &mut blocks, &mut floats, &mut positioned);
+        // Positioned descendants by z-index (stable: tree order among equals); the negative ones go right after this
+        // unit's own background, under its in-flow content (CSS 2.1 Appendix E, step 3).
+        positioned.sort_by_key(|&p| self.style(p).z_index.unwrap_or(0));
+        let below = positioned.iter().take_while(|&&p| self.style(p).z_index.is_some_and(|z| z < 0)).count();
+        for &p in &positioned[..below] {
+            self.stack(p, alpha, false);
+        }
         for &k in &blocks {
             self.background(k, alpha, false);
         }
         for f in floats {
             self.stack(f, alpha, false);
         }
-        // Inline content of b and of its in-flow blocks.
-        self.inline_content(b, alpha, &mut positioned);
+        // Inline content of b and of its in-flow blocks (positioned boxes met there are added after the others).
+        let mut later = Vec::new();
+        self.inline_content(b, alpha, &mut later);
         for k in blocks {
-            self.inline_content(k, alpha, &mut positioned);
+            self.inline_content(k, alpha, &mut later);
         }
         if let Some(_) = clip {
             self.out.items.push(Item::PopClip);
         }
-        // Positioned descendants, by z-index (stable: tree order among equals).
-        positioned.sort_by_key(|&p| self.style(p).z_index.unwrap_or(0));
-        for p in positioned {
+        let mut rest: Vec<BoxId> = positioned[below..].to_vec();
+        rest.extend(later);
+        rest.sort_by_key(|&p| self.style(p).z_index.unwrap_or(0));
+        for p in rest {
             self.stack(p, alpha, false);
         }
     }
@@ -155,8 +164,10 @@ impl Builder<'_> {
     /// Collects b's in-flow block descendants (stopping at units painted on their own).
     fn blocks(&self, b: BoxId, blocks: &mut Vec<BoxId>, floats: &mut Vec<BoxId>, positioned: &mut Vec<BoxId>) {
         let bx = &self.lay.boxes[b];
+        // Flex and grid items with a z-index make stacking contexts, like positioned boxes (Flexbox §4.3, Grid §9).
+        let items = matches!(bx.style.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid);
         for &k in bx.captions.iter().chain(bx.children.iter()) {
-            if self.positioned(k) {
+            if self.positioned(k) || (items && self.style(k).z_index.is_some()) {
                 positioned.push(k);
             } else if self.is_float(k) {
                 floats.push(k);

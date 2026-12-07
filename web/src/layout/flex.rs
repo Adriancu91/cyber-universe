@@ -133,6 +133,10 @@ fn column_item_width(cx: &mut Cx, it: &Item, w: f32, stretch: bool) -> f32 {
 /// returns the content height.
 pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
     cx.boxes[b].root = true;
+    // Items are painted (and laid out) in order-modified document order (Flexbox §5.4, Grid §9).
+    let mut kids = core::mem::take(&mut cx.boxes[b].children);
+    kids.sort_by_key(|&k| cx.boxes[k].style.order);
+    cx.boxes[b].children = kids;
     let cs = cx.boxes[b].style.clone();
     let row = cs.flex_direction.is_row();
     let reverse = cs.flex_direction.is_reverse();
@@ -159,7 +163,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let s = cx.boxes[k].style.clone();
         if matches!(s.position, Position::Absolute | Position::Fixed) {
             // Its static position: the container's content box start (§4.1).
-            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned } });
+            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned }, area: None });
             continue;
         }
         let (pad, bd) = edges(&s, w);

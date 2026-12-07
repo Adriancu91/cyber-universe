@@ -120,6 +120,8 @@ props! {
     GridRowEnd = "grid-row-end", false;
     GridColumnStart = "grid-column-start", false;
     GridColumnEnd = "grid-column-end", false;
+    GridLanesDirection = "grid-lanes-direction", false;
+    FitTolerance = "fit-tolerance", false;
 }
 
 impl Prop {
@@ -232,7 +234,7 @@ fn kw(c: &Cv, list: &[&'static str]) -> Option<&'static str> {
 const DISPLAY: &[&str] = &[
     "none", "block", "inline", "inline-block", "list-item", "table", "inline-table", "table-row-group", "table-header-group",
     "table-footer-group", "table-row", "table-column-group", "table-column", "table-cell", "table-caption", "flex",
-    "inline-flex", "grid", "inline-grid", "contents", "flow-root", "run-in", "ruby", "ruby-text",
+    "inline-flex", "grid", "inline-grid", "grid-lanes", "inline-grid-lanes", "contents", "flow-root", "run-in", "ruby", "ruby-text",
 ];
 const BORDER_STYLE: &[&str] = &["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
 const BORDER_WIDTH: &[&str] = &["thin", "medium", "thick"];
@@ -415,6 +417,31 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             }));
         }
         GridRowStart | GridRowEnd | GridColumnStart | GridColumnEnd => return grid_line(v).map(Sv::Line),
+        // CSS Grid 3: [row | column] || fill-reverse || track-reverse, kept as one keyword.
+        GridLanesDirection => {
+            let (mut dir, mut fill, mut track) = (None, false, false);
+            for c in v {
+                match kw(c, &["row", "column", "fill-reverse", "track-reverse"])? {
+                    "fill-reverse" if !fill => fill = true,
+                    "track-reverse" if !track => track = true,
+                    d @ ("row" | "column") if dir.is_none() => dir = Some(d),
+                    _ => return None,
+                }
+            }
+            if v.is_empty() {
+                return None;
+            }
+            const ALL: [&str; 8] = ["column", "column fill-reverse", "column track-reverse", "column fill-reverse track-reverse", "row", "row fill-reverse", "row track-reverse", "row fill-reverse track-reverse"];
+            let i = (dir == Some("row")) as usize * 4 + fill as usize + track as usize * 2;
+            return Some(Sv::Kw(ALL[i]));
+        }
+        FitTolerance => {
+            let [c] = v else { return None };
+            if let Some(k) = kw(c, &["normal", "infinite"]) {
+                return Some(Sv::Kw(k));
+            }
+            return length(c, true).filter(|l| l.v >= 0.0).map(Sv::Len);
+        }
         _ => {}
     }
     let [c] = v else { return None };
@@ -1181,6 +1208,7 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "place-content" => vec![AlignContent, JustifyContent],
         "place-items" => vec![AlignItems, JustifyItems],
         "place-self" => vec![AlignSelf, JustifySelf],
+        "item-tolerance" | "flow-tolerance" => vec![FitTolerance],
         "grid-row" => vec![GridRowStart, GridRowEnd],
         "grid-column" => vec![GridColumnStart, GridColumnEnd],
         "grid-area" => vec![GridRowStart, GridColumnStart, GridRowEnd, GridColumnEnd],
@@ -1335,6 +1363,7 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
             out.push((q, parse_longhand(q, rest, raw).unwrap_or(Sv::Kw("normal"))));
             Some(out)
         }
+        "item-tolerance" | "flow-tolerance" => Some(vec![(FitTolerance, parse_longhand(FitTolerance, &v, raw)?)]),
         "grid-row" | "grid-column" | "grid-area" => grid_lines_short(&v, &longhands),
         "grid-template" => grid_template(&v),
         "grid" => grid_short(&v),

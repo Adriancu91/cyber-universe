@@ -107,6 +107,20 @@ fn paint_order() {
     let p = render(r#"<div style="float:left;width:30px;height:30px;background:#0f0"></div><div style="height:50px;background:#00f"></div>"#, 0.0);
     assert_eq!(at(&p, 10, 10), 0x00FF00);
     assert_eq!(at(&p, 100, 10), 0x0000FF);
+    // A negative z-index goes under the in-flow content (CSS 2.1 Appendix E); grid items are painted in `order`.
+    let p = render(
+        r#"<div style="position:absolute;top:0;left:0;width:50px;height:50px;background:#f00;z-index:-1"></div>
+           <div style="display:grid;grid-template-columns:40px"><div style="height:40px;background:#0f0"></div></div>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 20, 20), 0x00FF00);
+    assert_eq!(at(&p, 45, 45), 0xFF0000);
+    let p = render(
+        r#"<div style="display:grid;grid-template-columns:40px"><div style="grid-area:1/1;height:40px;background:#0f0;order:1"></div>
+           <div style="grid-area:1/1;height:40px;background:#f00"></div></div>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 20, 20), 0x00FF00, "the item with order 1 is painted last");
 }
 
 #[test]
