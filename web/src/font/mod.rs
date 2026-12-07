@@ -166,6 +166,11 @@ impl FontSet {
 
     /// Lays out `text` in a face at `size` pixels: one entry per drawn glyph, with kerning.
     pub fn shape(&self, text: &str, face: Face, size: f32) -> (Vec<Placed>, f32) {
+        self.shape_spaced(text, face, size, 0.0, 0.0)
+    }
+
+    /// As `shape`, with CSS `letter-spacing` after every character and `word-spacing` after every space.
+    pub fn shape_spaced(&self, text: &str, face: Face, size: f32, letter: f32, word: f32) -> (Vec<Placed>, f32) {
         let f = &self.faces[face.index];
         let s = self.scale(face, size);
         let extra = face.embolden * size;
@@ -191,7 +196,10 @@ impl FontSet {
                 x += f.kerning(p, g) as f32 * s;
             }
             out.push(Placed { face, glyph: g, x, below });
-            x += f.advance(g) as f32 * s + extra;
+            x += f.advance(g) as f32 * s + extra + letter;
+            if c == ' ' || c == '\u{a0}' {
+                x += word;
+            }
             prev = Some(g);
         }
         (out, x)

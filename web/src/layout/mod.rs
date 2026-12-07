@@ -273,6 +273,9 @@ pub(crate) fn finish(lay: &mut Layout, root: BoxId) {
     while let Some((b, dx, dy)) = stack.pop() {
         let bx = &mut lay.boxes[b];
         bx.frame.shift(dx, dy);
+        // A formatting root's own lines (like its descendants) are relative to its content box.
+        let (ldx, ldy) = if bx.root { (bx.frame.content.x, bx.frame.content.y) } else { (dx, dy) };
+        let (dx, dy) = (ldx, ldy);
         for l in &mut bx.lines {
             l.rect.x += dx;
             l.rect.y += dy;

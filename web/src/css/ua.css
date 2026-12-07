@@ -21,7 +21,7 @@ input, select, button, textarea, img, video, iframe, canvas, embed, object, mete
 ruby { display: ruby; }
 rt { display: ruby-text; }
 
-html { color: CanvasText; background-color: Canvas; font-family: serif; font-size: medium; line-height: normal; }
+html { color: CanvasText; font-family: serif; font-size: medium; line-height: normal; }
 body { margin: 8px; }
 
 /* Sections and headings (the font sizes of the standard). */
