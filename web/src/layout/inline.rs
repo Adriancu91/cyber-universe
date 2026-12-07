@@ -4,7 +4,7 @@
 
 use super::block::{AbsPending, Cx, Flow, edges, layout_float_box, lp, replaced_size};
 use super::{BoxId, Inline, Kind, Line, Piece, Rect};
-use crate::style::{ComputedStyle, Float, Position, TextAlign, TextTransform, VerticalAlign};
+use crate::style::{ComputedStyle, Float, Position, TextAlign, TextTransform, VerticalAlign, WhiteSpace};
 use alloc::{string::String, vec::Vec};
 
 #[derive(Clone, Debug)]
@@ -280,7 +280,9 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                     k += 1;
                 }
             }
-            if width + aw + ends > avail + 0.01 && has_content && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
+            // Spaces never push to the next line: collapsible ones vanish, pre-wrap ones hang.
+            let hangs = matches!(atoms[j], A::Space { bx, collapsible: false, .. } if cx.boxes[bx].style.white_space == WhiteSpace::PreWrap);
+            if width + aw + ends > avail + 0.01 && has_content && !hangs && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
                 if let Some((at, _)) = last_break {
                     j = at;
                     break;
@@ -472,12 +474,26 @@ fn place_line(
             _ => break,
         }
     }
-    let trailing_space = |idx: usize| -> bool {
-        // A collapsible space followed on this line only by End / Float / Abs / Break atoms.
-        matches!(line[idx], A::Space { collapsible: true, .. }) && line[idx + 1..].iter().all(|a| matches!(a, A::End(..) | A::Float(_) | A::Abs(_) | A::Break(_) | A::Space { collapsible: true, .. }))
+    // Spaces at the end of the line: collapsible ones go away; preserved ones under pre-wrap hang (CSS Text 3
+    // §4.1.3) when they would overflow, and then do not count for alignment (they are still painted).
+    let pw: Vec<bool> = line
+        .iter()
+        .map(|a| matches!(a, A::Space { bx, collapsible: false, .. } if cx.boxes[*bx].style.white_space == WhiteSpace::PreWrap))
+        .collect();
+    let end_kind = |k: usize, hang: bool| {
+        matches!(line[k], A::End(..) | A::Float(_) | A::Abs(_) | A::Break(_) | A::Space { collapsible: true, .. }) || (hang && pw[k])
     };
-    let used: f32 = (0..line.len()).filter(|&k| !trailing_space(k)).map(|k| atom_width(cx, &line[k])).sum();
+    let trailing_with = |idx: usize, hang: bool| -> bool {
+        (matches!(line[idx], A::Space { collapsible: true, .. }) || (hang && pw[idx])) && (idx + 1..line.len()).all(|k| end_kind(k, hang))
+    };
     let avail = x_end - x_start;
+    let hang = {
+        let all: f32 = (0..line.len()).filter(|&k| !trailing_with(k, false)).map(|k| atom_width(cx, &line[k])).sum();
+        all > avail + 0.01
+    };
+    let trailing: Vec<bool> = (0..line.len()).map(|k| trailing_with(k, hang)).collect();
+    let trailing_space = |idx: usize| trailing[idx];
+    let used: f32 = (0..line.len()).filter(|&k| !trailing_space(k)).map(|k| atom_width(cx, &line[k])).sum();
     let extra = (avail - used).max(0.0);
     let (mut x, justify_gap) = match cs.text_align {
         TextAlign::Right | TextAlign::End => (x_start + extra, 0.0),
@@ -613,10 +629,10 @@ fn place_line(
                 x += w;
             }
             A::Space { bx, w, breakable, text, .. } => {
-                if trailing_space(k) {
+                if trailing_space(k) && !pw[k] {
                     continue;
                 }
-                let gw = if *breakable { justify_gap } else { 0.0 };
+                let gw = if *breakable && !trailing_space(k) { justify_gap } else { 0.0 };
                 match &mut cur_text {
                     Some((cb, _, cw, ct)) if *cb == *bx => {
                         ct.push_str(text);

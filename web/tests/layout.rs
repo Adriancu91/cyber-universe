@@ -345,3 +345,12 @@ fn generated_flex_container_keeps_its_text() {
     let (d, l) = lay(r#"<style>#g::after { content: "abc"; display: flex; width: 100px }</style><div id=g></div>"#, 300.0);
     assert!(bb(&d, &l, "#g").h > 0.0);
 }
+
+#[test]
+fn pre_wrap_trailing_spaces_hang_only_when_they_overflow() {
+    // They fit: they count for text-align. They overflow: they hang and the text aligns without them.
+    let (d, l) = lay(r#"<div style="white-space:pre-wrap; width:50px; text-align:right"><span id=a style="display:inline-block">A</span>  </div>
+        <div style="white-space:pre-wrap; width:10px; text-align:right"><span id=b style="display:inline-block">A</span>    </div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#a").x, 35.0);
+    assert_eq!(bb(&d, &l, "#b").x, 5.0);
+}
