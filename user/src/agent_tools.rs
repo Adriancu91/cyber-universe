@@ -551,6 +551,22 @@ pub fn channel_command(nr: u32, text: &str, sig: Option<&str>, root: &str, term:
                 }
             }
         },
+        // P6-400 (C-188): `pregateste-disc` from afar, only with the centre's signature; the kernel checks it (`agent-disc`)
+        // together with the number, the stick file `hub/permite-disc` and the disk guards (one SATA disk of that size, never NVMe).
+        [first, ..] if *first == "pregateste-disc-semnat" => match sig {
+            None => Err("pregateste-disc-semnat fara semnatura centrului (`· semn: <64 hex>`); OS-ul a refuzat-o".to_string()),
+            Some(sig) if sig.len() != 64 || !sig.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                Err("semnatura trebuie sa aiba 64 de cifre hex; OS-ul a refuzat comanda".to_string())
+            }
+            Some(sig) => {
+                let out = claude_tools::run_command_for(&format!("agent-disc {} {} {}", nr, sig, text.trim()), term, BOARD_MS)?;
+                if out.trim_start().starts_with("REFUZAT:") || out.contains("\nREFUZAT:") {
+                    Err(out)
+                } else {
+                    Ok(out)
+                }
+            }
+        },
         _ if white_listed(text.trim()) => claude_tools::run_command(text.trim(), term),
         _ => Err(format!(
             "`{}` nu e in lista canalului (stare, tablou, jurnal, repara ..., comenzile de citire din lista alba); OS-ul a refuzat-o",

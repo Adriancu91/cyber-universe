@@ -247,3 +247,23 @@ Fișierele secrete nu se arată; scrieri pe disc doar pe partiții `cyber.rw`; p
    `os/live`: întâi doar citiri (`hw`, `mem`, `stare`, `gpu stare`), apoi probele de refuz (semnătură greșită, număr greșit,
    comandă repetată, `gpu lant` fără `permite-live-placa`), la sfârșit `gata`.
 3. Compară `ecou` din fiecare `r-NNNN.json` cu ce ai trimis, octet cu octet.
+
+## `pregateste-disc` de la distanță (P6-400, comanda C-188)
+
+Pentru SSD-ul SATA al workstation-ului, fără Adrian la tastatură. Trei porți, toate în nucleu (`kernel/src/shell/agentplaca.rs`):
+
+1. **Semnătura centrului** — aceeași ca la `test-placa` prin canalul agentului (P6-223): HMAC-SHA-256 cu `/usb/hub/live.cheie`
+   peste `cyber-agent-1\n<nr>\n<comanda>` (`tools/agent-semneaza.py` al centrului merge neschimbat).
+2. **Numărul o singură dată** — același jurnal ca la placă (`/usb/hub/agent-placa.txt`): numărul trebuie să fie mai mare decât tot ce s-a luat.
+3. **Fișierul `/usb/hub/permite-disc`** pe stick (pus de centru doar pentru pornirea respectivă).
+
+Comanda semnată: `pregateste-disc-semnat <sectoare> sata <partitie>` (ex. Kingston-ul: `pregateste-disc-semnat 468862128 sata 2`).
+
+- **Pe canalul agentului** (`live/os-agent-comenzi.md`): `- 41 · nou · pregateste-disc-semnat 468862128 sata 2 · semn: <64 hex>`.
+- **În `auto/teste.txt`**: `agent-disc 41 <64 hex> pregateste-disc-semnat 468862128 sata 2`.
+
+Garduri: exact UN disc SATA cu acel număr de sectoare (altfel refuz); **discul NVMe (Windows) e refuzat mereu**, orice ar scrie
+comanda; partiția trece aceleași verificări ca de mână (GPT „date de bază”, fără sistem de fișiere la început / la sfârșit, ≥ 90 GiB,
+nu EFI / recuperare / rezervată / „cerută de platformă”). Raportul are tabela de partiții ÎNAINTE și DUPĂ (fără serii de disc) și
+rândul `pregateste-disc: GATA: … cu cyber.rw`; un refuz se termină cu `REFUZAT: …` și nu scrie nimic. Proba: scenariul QEMU
+`pregateste-disc-semnat` (Kingston SATA + NVMe-ul cu Windows atașate împreună).

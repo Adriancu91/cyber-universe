@@ -214,7 +214,7 @@ fi
 # end, data after it), an EMPTY basic-data partition of "100 GB" as Windows makes it = 100 000 000 000 bytes
 # rounded down to 1 MiB, ~93.1 GiB (the new one, no letter, not formatted; C-184: minimum 90 GiB) and a
 # small empty one (50 MiB). Only the third may be prepared.
-if [[ ",$EXTRA_FEATURES," == *",test-pregatire,"* ]]; then
+if [[ ",$EXTRA_FEATURES," == *",test-pregatire,"* || ",$EXTRA_FEATURES," == *",test-pregatire-semnat,"* ]]; then
     PREP="$BUILD/disc-pregatire.img"
     rm -f "$PREP" && truncate -s $(( 210124800 * 512 )) "$PREP"
     printf 'label: gpt\nstart=2048, size=69632, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=71680, size=131072, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=202752, size=195311616, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nstart=209920000, size=102400, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
@@ -236,7 +236,7 @@ fi
 # basic-data partition to the end, RAW. Old data of the Acer's Windows stays where `clean` did not reach: an old NTFS
 # boot sector at sector 2048 (inside the reserved one now) and old file contents inside the new partition (no file
 # system signature at its start: Windows shows it RAW). Sparse; scenario pregateste-disc-sata (attached as the SATA disk).
-if [[ ",$EXTRA_FEATURES," == *",test-pregatire-sata,"* ]]; then
+if [[ ",$EXTRA_FEATURES," == *",test-pregatire-sata,"* || ",$EXTRA_FEATURES," == *",test-pregatire-semnat,"* ]]; then
     KING="$BUILD/disc-sata-kingston.img"
     rm -f "$KING" && truncate -s $(( 468862128 * 512 )) "$KING"
     python3 - "$KING" <<'PY4'

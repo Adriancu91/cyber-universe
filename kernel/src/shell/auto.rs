@@ -345,6 +345,8 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["run", "kronos" | "kronos-calcul", ..] => Ok(()),
         ["run", ..] => Err("programul nu e pe lista alba (doar kronos, kronos-calcul)"),
         ["reboot", ..] => Err("repornirea o face bucla, la final"),
+        // P6-400 (C-188): the signed disk line; its own gate (signature, number, hub/permite-disc) is in agentplaca.rs.
+        ["agent-disc", ..] => Ok(()),
         ["test-placa", ..] => Err("test-placa scrie in placa video: doar cu cheile lui Adrian (verificate cand vine comanda)"),
         #[cfg(feature = "test-auto")]
         ["test-blocheaza" | "test-jurnal" | "test-asteapta" | "test-panica", ..] => Ok(()),

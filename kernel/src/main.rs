@@ -629,6 +629,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-pregatire-sata")]
     test_prepare_sata();
 
+    #[cfg(feature = "test-pregatire-semnat")]
+    test_prepare_signed();
+
     #[cfg(feature = "test-confidentialitate")]
     test_privacy();
 
@@ -2797,6 +2800,105 @@ fn test_prepare_disk() {
     assert!(shell_refuses("pregateste-disc") && shell_refuses("pregateste-disc 0 3 123456"), "test pregatire: pe lista alba");
     serial_println!("test: pregatire: refuzat in lista automata / hub");
     serial_println!("test: pregatire OK");
+}
+
+/// P6-400 (C-188), scenario `pregateste-disc-semnat`: the Kingston SATA disk of P6-394 plus the NVMe disk of P6-365
+/// (Windows' disk, with its own empty ~93 GiB partition that WOULD pass by hand). `agent-disc` must refuse, with nothing
+/// written: no `permite-disc`, a wrong signature, a wrong size, the NVMe kind, the MSR; then the good line formats
+/// partition 2 of the SATA disk only (table, MSR, GPT backup and the whole NVMe table area unchanged), and the same line
+/// again is refused (number taken). The pure gate and the disk choice (two matches) are checked too.
+#[cfg(feature = "test-pregatire-semnat")]
+fn test_prepare_signed() {
+    use alloc::format;
+    use alloc::string::String;
+    shell::agentplaca::disk_self_test();
+    assert!(fs::pregatire::pick_self_test(), "test pregatire-semnat: alegerea discului");
+    let (_, sata) = block::devices().into_iter().find(|(_, n, _)| *n == "sata").map(|(i, _, d)| (i, d)).expect("test: discul SATA");
+    let (_, nvme) = block::devices().into_iter().find(|(_, n, _)| *n == "nvme").map(|(i, _, d)| (i, d)).expect("test: discul NVMe");
+    let sum = |dev: &alloc::sync::Arc<dyn block::BlockDevice>, start: u64, count: u64| -> u64 {
+        let mut buf = alloc::vec![0u8; 64 * 512];
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut lba = start;
+        while lba < start + count {
+            let n = (start + count - lba).min(64);
+            dev.read(lba, &mut buf[..n as usize * 512]).expect("test: citire");
+            for &b in &buf[..n as usize * 512] {
+                h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+            }
+            lba += n;
+        }
+        h
+    };
+    let e2 = fs::part::list(sata.as_ref()).into_iter().find(|e| e.number == 2).expect("test: partitia 2");
+    let snapshot = || -> alloc::vec::Vec<u64> {
+        let mut v: alloc::vec::Vec<u64> = [(0u64, 34u64), (34, 32768), (sata.sectors() - 33, 33)].iter().map(|&(s, c)| sum(&sata, s, c)).collect();
+        // The NVMe disk: its table and the first sectors of every partition.
+        v.push(sum(&nvme, 0, 34));
+        for e in fs::part::list(nvme.as_ref()) {
+            v.push(sum(&nvme, e.start, 16));
+        }
+        v
+    };
+    let p2_head = || sum(&sata, e2.start, 16);
+    let before = snapshot();
+    let p2_before = p2_head();
+    let _ = fs::create("/etc/hub", fs::Kind::Dir);
+    let put = |p: &str, d: &[u8]| {
+        let _ = fs::create(p, fs::Kind::File);
+        fs::write(p, 0, d).expect("test: scriere");
+    };
+    let key = b"cheie-de-proba-pregateste-disc-semnat-P6-400";
+    put("/etc/hub/live.cheie", key);
+    let _ = fs::remove("/etc/hub/permite-disc");
+    let kingston = format!("{}", sata.sectors());
+    let line = |nr: u32, cmd: &str, sig: Option<&str>| -> String {
+        let s = sig.map(String::from).unwrap_or_else(|| shell::agentplaca::sign(key, nr, cmd));
+        let out = shell::live::run_captured_pub(&format!("agent-disc {} {} {}", nr, s, cmd));
+        for r in out.lines() {
+            info!("test: pregatire-semnat: [{}] {}", nr, r);
+        }
+        out
+    };
+    let good = format!("pregateste-disc-semnat {} sata 2", kingston);
+    // 1. No permite-disc on the stick.
+    assert!(line(1, &good, None).contains("REFUZAT: comanda scrie pe disc: fara fisierul hub/permite-disc"), "test pregatire-semnat: fara permite-disc");
+    put("/etc/hub/permite-disc", b"da\n");
+    // 2. Wrong signature.
+    assert!(line(2, &good, Some(&"ab".repeat(32))).contains("REFUZAT: semnatura gresita"), "test pregatire-semnat: semnatura");
+    // 3. Wrong size (one sector more).
+    let wrong = format!("pregateste-disc-semnat {} sata 2", sata.sectors() + 1);
+    assert!(line(3, &wrong, None).contains("niciun disc SATA cu"), "test pregatire-semnat: marimea");
+    // 4. The NVMe disk, with its right size and its partition that passes by hand: refused anyway.
+    let nv = format!("pregateste-disc-semnat {} nvme 3", nvme.sectors());
+    assert!(line(4, &nv, None).contains("discul NVMe (cu Windows) nu se pregateste niciodata"), "test pregatire-semnat: NVMe");
+    let nv2 = format!("pregateste-disc-semnat {} sata 3", nvme.sectors());
+    assert!(line(5, &nv2, None).contains("niciun disc SATA cu"), "test pregatire-semnat: NVMe numit sata");
+    // 5. The MSR of the SATA disk.
+    let msr = format!("pregateste-disc-semnat {} sata 1", kingston);
+    let r = line(6, &msr, None);
+    assert!(r.contains("tabela INAINTE") && r.contains("rezervata Microsoft") && r.contains("REFUZAT"), "test pregatire-semnat: MSR");
+    assert!(snapshot() == before && p2_head() == p2_before, "test pregatire-semnat: un refuz a scris ceva");
+    serial_println!("test: pregatire-semnat: fara permite-disc / semnatura gresita / marime gresita / NVMe / MSR: refuzat, nimic scris");
+    // 6. The good line.
+    let done = line(7, &good, None);
+    assert!(done.contains("tabela INAINTE") && done.contains("pregateste-disc: GATA: disc") && done.contains("tabela DUPA"), "test pregatire-semnat: formatarea");
+    assert!(!done.contains("REFUZAT"), "test pregatire-semnat: refuz la linia buna");
+    assert!(snapshot() == before, "test pregatire-semnat: s-a schimbat ceva in afara partitiei 2 a discului SATA");
+    serial_println!("test: pregatire-semnat: tabela, MSR, copia GPT si discul NVMe neatinse (sume la fel)");
+    let fat = fs::fat32::Fat32::new(alloc::boxed::Box::new(block::Partition::new(
+        alloc::boxed::Box::new(block::Shared(sata.clone())), e2.start, e2.sectors,
+    ))).expect("test: FAT32 nou");
+    assert!(fat.writable(), "test pregatire-semnat: fara cyber.rw");
+    serial_println!("test: pregatire-semnat: FAT32 deschis de OS, cu cyber.rw");
+    // 7. The same signed line again (number taken), and a fresh number on the now formatted partition.
+    assert!(line(7, &good, None).contains("comanda repetata"), "test pregatire-semnat: repetata");
+    assert!(line(8, &good, None).contains("are deja FAT"), "test pregatire-semnat: a doua oara");
+    let journal = String::from_utf8(fs::read_all("/etc/hub/agent-placa.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(journal.contains("7 incepe") && journal.contains("7 gata"), "test pregatire-semnat: jurnalul numerelor");
+    // 8. The list allows the line (its own gate decides); `pregateste-disc` itself stays off the list.
+    assert!(shell::auto::allowed(&format!("agent-disc 9 {} {}", "0".repeat(64), good)).is_ok(), "test pregatire-semnat: lista");
+    assert!(shell::auto::allowed("pregateste-disc 1 2 123456").is_err(), "test pregatire-semnat: pregateste-disc pe lista");
+    serial_println!("test: pregatire-semnat OK");
 }
 
 /// P6-394 (C-184, 7 Dec 09:18), scenario `pregateste-disc-sata`: Adrian's SATA SSD as Windows left it — a Kingston
