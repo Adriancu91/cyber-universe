@@ -96,4 +96,6 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
 - **7 dec, pasul 1 gata:** HTML5 + DOM; html5lib-tests: tokenizatorul 7027 / 7027, arborele 1792 / 1792 (ambele moduri).
 - **7 dec, pasul 2 gata:** CSS — sintaxa, selectorii, culorile, valorile, `@media` / `@supports`, cascada și valorile
   calculate, foaia implicită, indiciile HTML; css-parsing-tests 2099 / 2099 + testele noastre. Pagina Wikipedia cu foile
-  ei: cascada în ~30 ms pe TUF. Urmează pasul 3 (layout).
+  ei: cascada în ~30 ms pe TUF.
+- **7 dec, pasul 3 gata:** așezarea — bloc, inline, margini, float / clear, poziționare, tabele, liste, imagini;
+  13 grupe de teste cu un font de test cu lățime fixă. Pagina Wikipedia întreagă: ~16 ms. Urmează pasul 4 (fonturi).

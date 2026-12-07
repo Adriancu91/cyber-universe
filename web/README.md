@@ -29,7 +29,26 @@
     (float / absolut → bloc), propagarea decorațiilor de text, stilurile pentru `::before` / `::after` / `::marker`.
     Elementele cu aceleași reguli și același părinte împart același stil.
 
-  Urmează: așezarea (layout), fonturile, pictarea — vezi `docs/plans/P6-TUF-92.md`.
+  - **Așezarea** (`layout/`, CSS 2.1 §8–§10, §17):
+    - `build`: arborele de cutii — blocuri anonime în jurul textului de lângă blocuri, elementele inline rupte în jurul
+      unui bloc, rândurile și celulele lipsă ale tabelelor, marcajele listelor (`ol start`, `li value`, `reversed`,
+      cifre romane, litere), textul din `::before` / `::after` (cu ghilimele „” pentru limba română), imaginile
+      fără mărime arătate prin textul `alt`, controalele formularelor cu mărimea lor;
+    - `block`: lățimile (§10.3.3, marginile `auto`), înălțimile, strângerea marginilor (cu o „margine în așteptare”),
+      `clear`, float-urile (lista lor pe context, banda liberă la fiecare rând), contextele noi (overflow, inline-block,
+      celule) care ocolesc float-urile;
+    - `inline`: spațiile albe (`normal` / `pre` / `nowrap` / `pre-wrap` / `pre-line`), cuvintele și locurile de rupere
+      (spații, CJK, cratimă, `overflow-wrap` / `word-break`), rândurile umplute lacom în jurul float-urilor,
+      `text-align` (și `justify`), `text-indent`, `vertical-align`, înălțimea rândului din „leading”-ul cutiilor;
+    - `table`: grila cu `colspan` / `rowspan`, lățimile automate ale coloanelor (între min-content și max-content),
+      `border-spacing`, înălțimile rândurilor, `vertical-align` în celule, titlurile (`caption`) sus sau jos;
+    - `position`: `relative`, apoi `absolute` / `fixed` în blocul care le conține (lățime „shrink-to-fit”, `left` +
+      `right`, `top` + `bottom`, poziția statică);
+    - `intrinsic`: lățimile min-content / max-content, ținute minte pe durata unei așezări.
+
+    Măsurarea textului trece prin trăsătura `Fonts` (pasul 4 aduce fonturile adevărate; testele folosesc `MonoFonts`).
+
+  Urmează: fonturile, pictarea — vezi `docs/plans/P6-TUF-92.md`.
 - **Depinde de:** nimic (`no_std` + `alloc`). În teste: `cyber_json` (citește fișierele de test).
 - **Cum se testează:** `cargo test --release`:
   - **html5lib-tests** (licență MIT, în `tests/html5lib/`, cu `LICENSE` și `SURSA.txt`):
@@ -40,10 +59,13 @@
   - **css-parsing-tests** (Simon Sapin, CC0, în `tests/css-parsing-tests/`): sintaxa 149 / 149, An+B 128 / 128,
     culorile 1822 / 1822 (hex, nume, hsl, hwb). `color()` cu spații de culoare (display-p3 ...) nu e încă făcut.
   - testele noastre: `tests/selectors.rs` (selectori, specificitate), `tests/style.rs` (cascadă, moștenire, unități,
-    prescurtări, `@media`, `@supports`, indicii HTML, pseudo-elemente, filtrul strămoșilor).
+    prescurtări, `@media`, `@supports`, indicii HTML, pseudo-elemente, filtrul strămoșilor), `tests/layout.rs`
+    (lățimi, margini care se strâng, rânduri, spații albe, cutii inline, float / clear, shrink-to-fit, tabele,
+    poziționare, marcaje, blocuri anonime, imagini).
   - Viteza: `cargo run --release --example viteza -- pagina.html` (o pagină Wikipedia de 1,8 MB = 27 176 de noduri
     în ~30 ms pe TUF); `cargo run --release --example stil -- pagina.html foaie.css ...` (aceeași pagină cu cele
-    două foi ale ei, 223 KB: CSS ~13 ms, cascada pentru 13 861 de elemente ~30 ms, 3 493 de stiluri distincte = 2,2 MiB).
+    două foi ale ei, 223 KB: CSS ~13 ms, cascada pentru 13 861 de elemente ~30 ms, 3 493 de stiluri distincte = 2,2 MiB;
+    așezarea întregii pagini ~16 ms, 13 522 de cutii); `--example lat` arată cutiile care ies în dreapta paginii.
 - **Tabele generate:** `src/html/entities.rs` (`tools/entitati.py`, din `namedEntities.test`);
   `src/css/named_colors.rs` (`tools/culori.py`, din `color_keywords_*.json`).
 - **Surse:** standardul HTML (WHATWG): „Tokenization”, „Tree construction”, „Rendering”; CSS Syntax 3, Selectors 3 / 4,

@@ -1,0 +1,584 @@
+//! Block formatting contexts (CSS 2.1 §9.4.1, §9.5, §10.3, §10.6, §8.3.1): widths, auto heights,
+//! margin collapsing (with a "pending margin" that resolves when content is placed), clearance and floats.
+
+use super::{BoxId, Fonts, Frame, Kind, LBox, Rect, intrinsic, table};
+use crate::style::{ComputedStyle, Display, Float, Lp, Overflow, Position};
+use alloc::vec::Vec;
+
+pub struct Cx<'a> {
+    pub fonts: &'a dyn Fonts,
+    pub boxes: &'a mut Vec<LBox>,
+    pub viewport: (f32, f32),
+    /// Absolutely positioned boxes met during the flow, laid out at the end.
+    pub abs: Vec<AbsPending>,
+    /// Intrinsic widths already computed (see `intrinsic`).
+    pub widths: alloc::collections::BTreeMap<BoxId, (f32, f32)>,
+}
+
+/// An absolutely positioned box waiting for the normal flow to end.
+#[derive(Clone, Copy, Debug)]
+pub struct AbsPending {
+    pub bx: BoxId,
+    /// Its static position, relative to the content box of `origin` (None: the page).
+    pub origin: Option<BoxId>,
+    pub sx: f32,
+    pub sy: f32,
+    /// The containing block: the nearest positioned ancestor's box (None: the viewport).
+    pub cb: Option<BoxId>,
+}
+
+/// Collapsing margins: the largest positive and the most negative.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Margin {
+    pos: f32,
+    neg: f32,
+}
+
+impl Margin {
+    pub fn add(&mut self, m: f32) {
+        if m >= 0.0 {
+            self.pos = self.pos.max(m);
+        } else {
+            self.neg = self.neg.min(m);
+        }
+    }
+    pub fn value(&self) -> f32 {
+        self.pos + self.neg
+    }
+}
+
+/// The floats of one block formatting context (their margin boxes, in the context's coordinates).
+#[derive(Default)]
+pub struct Floats {
+    pub items: Vec<(Rect, bool)>,
+}
+
+impl Floats {
+    /// The free band [x0, x1) for content between y and y + h.
+    pub fn band(&self, y: f32, h: f32, mut x0: f32, mut x1: f32) -> (f32, f32) {
+        let h = h.max(0.01);
+        for (r, left) in &self.items {
+            if r.y < y + h && r.bottom() > y && r.w > 0.0 {
+                if *left {
+                    x0 = x0.max(r.right());
+                } else {
+                    x1 = x1.min(r.x);
+                }
+            }
+        }
+        (x0, x1)
+    }
+
+    /// Where a float of margin box w × h goes: as high as possible from `y`, beside the earlier floats.
+    pub fn place(&mut self, w: f32, h: f32, left: bool, mut y: f32, x0: f32, x1: f32) -> (f32, f32) {
+        // Not above an earlier float's top (CSS 2.1 §9.5.1 rule 5).
+        for (r, _) in &self.items {
+            y = y.max(r.y);
+        }
+        loop {
+            let (a, b) = self.band(y, h, x0, x1);
+            let fits = b - a >= w - 0.01;
+            let nothing_beside = (a - x0).abs() < 0.01 && (b - x1).abs() < 0.01;
+            if fits || nothing_beside {
+                let x = if left { a } else { b - w };
+                self.items.push((Rect { x, y, w, h }, left));
+                return (x, y);
+            }
+            // Move down to the next float bottom.
+            let next = self.items.iter().filter(|(r, _)| r.bottom() > y && r.y < y + h.max(0.01)).map(|(r, _)| r.bottom()).fold(f32::MAX, f32::min);
+            if next == f32::MAX {
+                let x = if left { a } else { b - w };
+                self.items.push((Rect { x, y, w, h }, left));
+                return (x, y);
+            }
+            y = next;
+        }
+    }
+
+    pub fn clear(&self, left: bool, right: bool) -> f32 {
+        self.items.iter().filter(|(_, l)| (*l && left) || (!*l && right)).map(|(r, _)| r.bottom()).fold(f32::MIN, f32::max)
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.items.iter().map(|(r, _)| r.bottom()).fold(0.0, f32::max)
+    }
+}
+
+/// The state of a block formatting context while its in-flow boxes are placed.
+pub struct Flow {
+    pub floats: Floats,
+    /// Where the next content goes (before the pending margin).
+    pub y: f32,
+    pub pending: Margin,
+    /// Boxes whose top is not known yet: their top margins collapsed into `pending`.
+    pub awaiting: Vec<BoxId>,
+    /// The nearest positioned ancestor (the containing block for absolute boxes).
+    pub positioned: Option<BoxId>,
+    /// The formatting root these coordinates belong to.
+    pub origin: Option<BoxId>,
+}
+
+impl Flow {
+    pub fn new(origin: Option<BoxId>, positioned: Option<BoxId>) -> Flow {
+        Flow { floats: Floats::default(), y: 0.0, pending: Margin::default(), awaiting: Vec::new(), positioned, origin }
+    }
+
+    /// Places the pending margin: content starts here. Returns the new y.
+    pub fn resolve(&mut self, boxes: &mut [LBox]) -> f32 {
+        let y = self.y + self.pending.value();
+        for b in self.awaiting.drain(..) {
+            boxes[b].frame.content.y = y;
+        }
+        self.y = y;
+        self.pending = Margin::default();
+        y
+    }
+}
+
+pub fn lp(v: Lp, base: f32) -> f32 {
+    v.resolve(base)
+}
+
+/// The used padding and border widths.
+pub fn edges(s: &ComputedStyle, cb_w: f32) -> (super::Edges, super::Edges) {
+    let p = super::Edges { top: lp(s.padding[0], cb_w), right: lp(s.padding[1], cb_w), bottom: lp(s.padding[2], cb_w), left: lp(s.padding[3], cb_w) };
+    // A side whose style is none / hidden has no border (styles made by layout itself skip the cascade's fix-up).
+    let bw = |i: usize| if matches!(s.border_style[i], crate::style::BorderStyle::None | crate::style::BorderStyle::Hidden) { 0.0 } else { s.border_width[i] };
+    let b = super::Edges { top: bw(0), right: bw(1), bottom: bw(2), left: bw(3) };
+    (p, b)
+}
+
+/// True when the box starts a new block formatting context (CSS 2.1 §9.4.1).
+pub fn is_formatting_root(b: &LBox) -> bool {
+    let s = &b.style;
+    matches!(b.kind, Kind::InlineBlock | Kind::Replaced | Kind::Table | Kind::TableCell | Kind::TableCaption)
+        || s.is_out_of_flow()
+        || s.overflow_x != Overflow::Visible && s.overflow_x != Overflow::Clip
+        || matches!(s.display, Display::FlowRoot | Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid)
+}
+
+/// Lays out the root element's box in the initial containing block (the viewport).
+pub fn layout_root(cx: &mut Cx, root: BoxId, vw: f32, vh: f32) {
+    let mut flow = Flow::new(None, None);
+    layout_block_child(cx, &mut flow, root, 0.0, vw, Some(vh));
+    flow.resolve(cx.boxes);
+}
+
+/// Content width for a block-level box in normal flow (CSS 2.1 §10.3.3), with the horizontal margins.
+fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fixed: Option<f32>) -> f32 {
+    let ph = frame.padding.h() + frame.border.h();
+    let ml = s.margin[3].map(|m| lp(m, cb_w));
+    let mr = s.margin[1].map(|m| lp(m, cb_w));
+    let mut w = fixed.or_else(|| s.width.map(|v| lp(v, cb_w))).map(|w| if s.border_box_sizing && fixed.is_none() { (w - ph).max(0.0) } else { w });
+    if let Some(ww) = w {
+        w = Some(clamp_w(s, ww, cb_w, ph));
+    }
+    match w {
+        None => {
+            let (l, r) = (ml.unwrap_or(0.0), mr.unwrap_or(0.0));
+            let w = clamp_w(s, (avail_w - l - r - ph).max(0.0), cb_w, ph);
+            frame.margin.left = l;
+            frame.margin.right = avail_w - l - ph - w;
+            if s.width.is_none() && w > avail_w - l - r - ph {
+                frame.margin.right = r;
+            }
+            frame.margin.right = r.max(frame.margin.right.min(r));
+            w
+        }
+        Some(w) => {
+            let free = avail_w - w - ph;
+            match (ml, mr) {
+                (None, None) => {
+                    let half = (free / 2.0).max(0.0);
+                    frame.margin.left = half;
+                    frame.margin.right = free - half;
+                }
+                (None, Some(r)) => {
+                    frame.margin.right = r;
+                    frame.margin.left = (free - r).max(0.0);
+                }
+                (Some(l), None) => {
+                    frame.margin.left = l;
+                    frame.margin.right = free - l;
+                }
+                (Some(l), Some(r)) => {
+                    // Over-constrained: margin-right gives way (left-to-right).
+                    frame.margin.left = l;
+                    frame.margin.right = r;
+                }
+            }
+            w
+        }
+    }
+}
+
+/// min-width / max-width on a content width.
+pub fn clamp_w(s: &ComputedStyle, w: f32, cb_w: f32, ph: f32) -> f32 {
+    let adj = |v: f32| if s.border_box_sizing { (v - ph).max(0.0) } else { v };
+    let mut w = w;
+    if let Some(mx) = s.max_width {
+        w = w.min(adj(lp(mx, cb_w)));
+    }
+    w.max(adj(lp(s.min_width, cb_w)))
+}
+
+pub fn clamp_h(s: &ComputedStyle, h: f32, cb_h: Option<f32>, pv: f32) -> f32 {
+    let adj = |v: f32| if s.border_box_sizing { (v - pv).max(0.0) } else { v };
+    let res = |v: Lp| match (v, cb_h) {
+        (Lp::Px(p), _) => Some(p),
+        (Lp::Pct(p), Some(c)) => Some(c * p / 100.0),
+        _ => None,
+    };
+    let mut h = h;
+    if let Some(mx) = s.max_height.and_then(res) {
+        h = h.min(adj(mx));
+    }
+    if let Some(mn) = res(s.min_height) {
+        h = h.max(adj(mn));
+    }
+    h
+}
+
+/// The specified height, when it resolves (a percentage needs a definite containing block height).
+pub fn spec_height(s: &ComputedStyle, cb_h: Option<f32>, pv: f32) -> Option<f32> {
+    let h = match (s.height?, cb_h) {
+        (Lp::Px(p), _) => p,
+        (Lp::Pct(p), Some(c)) => c * p / 100.0,
+        _ => return None,
+    };
+    Some(if s.border_box_sizing { (h - pv).max(0.0) } else { h })
+}
+
+/// Lays out one in-flow block-level box of a flow, at the flow's position, in a containing block
+/// [cb_x, cb_x + cb_w) of the flow's coordinates.
+pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>) {
+    let s = cx.boxes[b].style.clone();
+    let root = is_formatting_root(&cx.boxes[b]);
+    let mut frame = Frame::default();
+    let (p, bd) = edges(&s, cb_w);
+    frame.padding = p;
+    frame.border = bd;
+    frame.margin.top = s.margin[0].map_or(0.0, |m| lp(m, cb_w));
+    frame.margin.bottom = s.margin[2].map_or(0.0, |m| lp(m, cb_w));
+
+    // Clearance (CSS 2.1 §9.5.2): the box goes below the floats it clears.
+    let clear = s.clear;
+    if clear != crate::style::Clear::None {
+        let (l, r) = match clear {
+            crate::style::Clear::Left => (true, false),
+            crate::style::Clear::Right => (false, true),
+            _ => (true, true),
+        };
+        let fy = flow.floats.clear(l, r);
+        let mut m = flow.pending;
+        m.add(frame.margin.top);
+        if flow.y + m.value() < fy {
+            flow.resolve(cx.boxes);
+            flow.y = fy;
+            frame.margin.top = 0.0;
+        }
+    }
+
+    let is_table = cx.boxes[b].kind == Kind::Table;
+    // Width.
+    let mut avail = cb_w;
+    let mut x_off = 0.0;
+    if root || is_table {
+        // A formatting root sits beside the floats (CSS 2.1 §9.5): use the free band at its top.
+        let mut m = flow.pending;
+        m.add(frame.margin.top);
+        let (a, z) = flow.floats.band(flow.y + m.value(), 1.0, cb_x, cb_x + cb_w);
+        avail = z - a;
+        x_off = a - cb_x;
+    }
+    let fixed_w = if is_table { Some(table::table_width(cx, b, avail - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)), cb_w)) } else { None };
+    let w = block_width(&s, &mut frame, cb_w, avail, fixed_w);
+    frame.content.w = w;
+    frame.content.x = cb_x + x_off + frame.margin.left + frame.border.left + frame.padding.left;
+    cx.boxes[b].frame = frame;
+
+    let pv = frame.padding.v() + frame.border.v();
+    let spec_h = spec_height(&s, cb_h, pv);
+    let positioned = if s.is_positioned() { Some(b) } else { flow.positioned };
+
+    // Top: the margin collapses with what is pending unless border, padding or a new context separates.
+    flow.pending.add(frame.margin.top);
+    let top_closed = frame.border.top + frame.padding.top > 0.0 || root || is_table;
+    if top_closed {
+        let y = flow.resolve(cx.boxes);
+        cx.boxes[b].frame.content.y = y + frame.border.top + frame.padding.top;
+        flow.y = cx.boxes[b].frame.content.y;
+    } else {
+        flow.awaiting.push(b);
+        cx.boxes[b].frame.content.y = flow.y + flow.pending.value();
+    }
+
+    if root || is_table {
+        // A new formatting context: laid out in its own coordinates, then it takes its height in this flow.
+        cx.boxes[b].root = true;
+        let h = if is_table {
+            table::layout_table(cx, b, w, positioned, cb_h)
+        } else {
+            layout_root_content(cx, b, w, spec_h, positioned)
+        };
+        let h = clamp_h(&s, spec_h.unwrap_or(h), cb_h, pv);
+        cx.boxes[b].frame.content.h = h;
+        let bottom = cx.boxes[b].frame.content.y + h + frame.padding.bottom + frame.border.bottom;
+        flow.y = bottom;
+        flow.pending = Margin::default();
+        flow.pending.add(frame.margin.bottom);
+        list_marker(cx, b);
+        return;
+    }
+
+    let content_top_known = top_closed;
+    // Content.
+    let saved_positioned = flow.positioned;
+    flow.positioned = positioned;
+    if !cx.boxes[b].inlines.is_empty() {
+        let x0 = cx.boxes[b].frame.content.x;
+        super::inline::layout_lines(cx, b, x0, w, flow);
+    } else {
+        let kids = cx.boxes[b].children.clone();
+        let cb_h_kids = spec_h;
+        let x0 = cx.boxes[b].frame.content.x;
+        for k in kids {
+            let ks = cx.boxes[k].style.clone();
+            if ks.float != Float::None {
+                place_float(cx, flow, k, x0, w, positioned);
+            } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
+                let y = flow.y + flow.pending.value();
+                cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned } });
+            } else {
+                layout_block_child(cx, flow, k, x0, w, cb_h_kids);
+            }
+        }
+    }
+    flow.positioned = saved_positioned;
+
+    // Bottom.
+    let bottom_open = frame.border.bottom + frame.padding.bottom == 0.0 && spec_h.is_none() && lp(s.min_height, 0.0) == 0.0;
+    let still_awaiting = flow.awaiting.contains(&b);
+    if bottom_open && !content_top_known {
+        // The last child's bottom margin collapses through this box's bottom.
+        let top = if still_awaiting { flow.y + flow.pending.value() } else { cx.boxes[b].frame.content.y };
+        let h = if still_awaiting { 0.0 } else { (flow.y - top).max(0.0) };
+        cx.boxes[b].frame.content.h = h;
+        if still_awaiting {
+            // An empty box: its margins collapse through it; it sits where the pending margins end.
+            cx.boxes[b].frame.content.y = top;
+        }
+        flow.pending.add(frame.margin.bottom);
+    } else if bottom_open {
+        let top = cx.boxes[b].frame.content.y;
+        cx.boxes[b].frame.content.h = (flow.y - top).max(0.0);
+        flow.pending.add(frame.margin.bottom);
+    } else {
+        flow.resolve(cx.boxes);
+        let top = cx.boxes[b].frame.content.y;
+        let content_h = (flow.y - top).max(0.0);
+        let h = clamp_h(&s, spec_h.unwrap_or(content_h), cb_h, pv);
+        cx.boxes[b].frame.content.h = h;
+        flow.y = top + h + frame.padding.bottom + frame.border.bottom;
+        flow.pending.add(frame.margin.bottom);
+    }
+    list_marker(cx, b);
+}
+
+/// The content of a formatting root of content width `w`; returns the content height (auto).
+pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
+    cx.boxes[b].root = true;
+    let mut flow = Flow::new(Some(b), positioned);
+    if !cx.boxes[b].inlines.is_empty() {
+        super::inline::layout_lines(cx, b, 0.0, w, &mut flow);
+    } else {
+        let kids = cx.boxes[b].children.clone();
+        for k in kids {
+            let ks = cx.boxes[k].style.clone();
+            if ks.float != Float::None {
+                place_float(cx, &mut flow, k, 0.0, w, positioned);
+            } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
+                let y = flow.y + flow.pending.value();
+                cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned } });
+            } else {
+                layout_block_child(cx, &mut flow, k, 0.0, w, spec_h);
+            }
+        }
+    }
+    let end = flow.y + flow.pending.value();
+    flow.resolve(cx.boxes);
+    let h = end.max(flow.floats.bottom());
+    // Baselines for inline-block / cells: the first and last line inside.
+    let (fb, lb) = baselines(cx.boxes, b);
+    cx.boxes[b].first_baseline = fb;
+    cx.boxes[b].last_baseline = lb;
+    h
+}
+
+/// First / last line baselines inside a formatting root, relative to its content top.
+fn baselines(boxes: &[LBox], b: BoxId) -> (Option<f32>, Option<f32>) {
+    let top = 0.0;
+    let mut first = None;
+    let mut last = None;
+    let mut stack = alloc::vec![b];
+    // In-flow descendants in document order share the root's coordinates (the root's own lines too).
+    let mut order = Vec::new();
+    while let Some(k) = stack.pop() {
+        order.push(k);
+        if k != b && boxes[k].root {
+            continue;
+        }
+        for &c in boxes[k].children.iter().rev() {
+            if !boxes[c].style.is_out_of_flow() {
+                stack.push(c);
+            }
+        }
+    }
+    for k in order {
+        if k != b && boxes[k].root {
+            continue;
+        }
+        for l in &boxes[k].lines {
+            if first.is_none() {
+                first = Some(l.baseline - top);
+            }
+            last = Some(l.baseline - top);
+        }
+    }
+    (first, last)
+}
+
+/// Shrink-to-fit width (CSS 2.1 §10.3.5): min(max(min-content, available), max-content), content box.
+pub fn shrink_to_fit(cx: &mut Cx, b: BoxId, avail: f32) -> f32 {
+    let (mn, mx) = intrinsic::content_widths(cx, b);
+    mn.max(avail).min(mx)
+}
+
+/// Lays out a float and places it in the flow's float list; `cb_x`, `cb_w`: its containing block.
+pub fn place_float(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, positioned: Option<BoxId>) {
+    let y = flow.y + flow.pending.value();
+    let (mw, mh) = layout_float_box(cx, b, cb_w, positioned);
+    let left = cx.boxes[b].style.float == Float::Left;
+    let s = cx.boxes[b].style.clone();
+    let mut y0 = y;
+    if s.clear != crate::style::Clear::None {
+        let (l, r) = match s.clear {
+            crate::style::Clear::Left => (true, false),
+            crate::style::Clear::Right => (false, true),
+            _ => (true, true),
+        };
+        y0 = y0.max(flow.floats.clear(l, r));
+    }
+    let (x, fy) = flow.floats.place(mw, mh, left, y0, cb_x, cb_x + cb_w);
+    let f = &mut cx.boxes[b].frame;
+    f.content.x = x + f.margin.left + f.border.left + f.padding.left;
+    f.content.y = fy + f.margin.top + f.border.top + f.padding.top;
+}
+
+/// Sizes a float / inline-block / absolutely positioned box's content as a formatting root;
+/// returns its margin box size. The position is set by the caller.
+pub fn layout_float_box(cx: &mut Cx, b: BoxId, cb_w: f32, positioned: Option<BoxId>) -> (f32, f32) {
+    let s = cx.boxes[b].style.clone();
+    let mut frame = Frame::default();
+    let (p, bd) = edges(&s, cb_w);
+    frame.padding = p;
+    frame.border = bd;
+    frame.margin.top = s.margin[0].map_or(0.0, |m| lp(m, cb_w));
+    frame.margin.bottom = s.margin[2].map_or(0.0, |m| lp(m, cb_w));
+    frame.margin.left = s.margin[3].map_or(0.0, |m| lp(m, cb_w));
+    frame.margin.right = s.margin[1].map_or(0.0, |m| lp(m, cb_w));
+    let ph = frame.padding.h() + frame.border.h();
+    let pv = frame.padding.v() + frame.border.v();
+    cx.boxes[b].frame = frame;
+    cx.boxes[b].root = true;
+    let kind = cx.boxes[b].kind;
+    let (w, h);
+    if kind == Kind::Replaced {
+        let (rw, rh) = replaced_size(&cx.boxes[b], cb_w, None);
+        w = rw;
+        h = rh;
+    } else if kind == Kind::Table {
+        let avail = cb_w - frame.margin.h();
+        w = table::table_width(cx, b, avail, cb_w);
+        h = table::layout_table(cx, b, w, positioned, None);
+    } else {
+        let spec = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
+        let ww = match spec {
+            Some(v) => clamp_w(&s, v, cb_w, ph),
+            None => clamp_w(&s, shrink_to_fit(cx, b, (cb_w - frame.margin.h() - ph).max(0.0)), cb_w, ph),
+        };
+        w = ww;
+        let spec_h = spec_height(&s, None, pv);
+        let ch = layout_root_content(cx, b, w, spec_h, if s.is_positioned() { Some(b) } else { positioned });
+        h = clamp_h(&s, spec_h.unwrap_or(ch), None, pv);
+    }
+    let f = &mut cx.boxes[b].frame;
+    f.content.w = w;
+    f.content.h = h;
+    list_marker(cx, b);
+    let f = cx.boxes[b].frame;
+    (f.margin_box().w, f.margin_box().h)
+}
+
+/// The used size of a replaced element (CSS 2.1 §10.3.2, §10.6.2), content box.
+pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
+    let s = &b.style;
+    let (p, bd) = edges(s, cb_w);
+    let ph = p.h() + bd.h();
+    let pv = p.v() + bd.v();
+    let w = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
+    let h = spec_height(s, cb_h, pv);
+    let (iw, ih) = b.intrinsic.unwrap_or((0.0, 0.0));
+    let ratio = if ih > 0.0 { iw / ih } else { 0.0 };
+    let (w, h) = match (w, h) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, if ratio > 0.0 { w / ratio } else { ih }),
+        (None, Some(h)) => (if ratio > 0.0 { h * ratio } else { iw }, h),
+        (None, None) => (iw, ih),
+    };
+    let w2 = clamp_w(s, w, cb_w, ph);
+    let h2 = clamp_h(s, h, cb_h, pv);
+    // Keep the ratio when only one of them was clamped and the other was automatic.
+    if (w2 - w).abs() > 0.01 && s.height.is_none() && ratio > 0.0 {
+        return (w2, clamp_h(s, w2 / ratio, cb_h, pv));
+    }
+    if (h2 - h).abs() > 0.01 && s.width.is_none() && ratio > 0.0 {
+        return (clamp_w(s, h2 * ratio, cb_w, ph), h2);
+    }
+    (w2, h2)
+}
+
+/// Places an outside list marker beside the first line (or the top) of a list item.
+/// `marker_at` is stored relative to the item's content box; `finish` makes it absolute.
+fn list_marker(cx: &mut Cx, b: BoxId) {
+    let Some((text, ms)) = cx.boxes[b].marker.clone() else { return };
+    if cx.boxes[b].style.list_style_inside {
+        return;
+    }
+    let f = cx.boxes[b].frame;
+    let (asc, _) = cx.fonts.metrics(&ms);
+    // Coordinates of b's descendants: relative to b's content box when b is a root, else shared with b.
+    let origin_y = if cx.boxes[b].root { 0.0 } else { f.content.y };
+    let mut base = None;
+    let mut stack = alloc::vec![b];
+    while let Some(k) = stack.pop() {
+        if let Some(l) = cx.boxes[k].lines.first() {
+            base = Some(l.baseline - origin_y);
+            break;
+        }
+        if k != b && cx.boxes[k].root {
+            if let Some(fb) = cx.boxes[k].first_baseline {
+                base = Some(cx.boxes[k].frame.content.y + fb - origin_y);
+                break;
+            }
+            continue;
+        }
+        for &c in cx.boxes[k].children.iter().rev() {
+            if !cx.boxes[c].style.is_out_of_flow() {
+                stack.push(c);
+            }
+        }
+    }
+    let w = cx.fonts.width(&text, &ms);
+    cx.boxes[b].marker_at = Some((-w, base.unwrap_or(asc)));
+}

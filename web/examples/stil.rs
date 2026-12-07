@@ -29,6 +29,10 @@ fn main() {
     let t = Instant::now();
     let st = style_document(&doc, &sheets, dev);
     let t_style = t.elapsed();
+    let t = Instant::now();
+    let lay = cyber_web::layout::layout(&doc, &st, &cyber_web::layout::MonoFonts, &cyber_web::layout::NoResources, 1024.0, 768.0);
+    let lines: usize = lay.boxes.iter().map(|b| b.lines.len()).sum();
+    println!("layout {:?}: {} cutii, {} randuri, pagina {}x{} px", t.elapsed(), lay.boxes.len(), lines, lay.width, lay.height);
     let mut ptrs: Vec<usize> = st.of.iter().flatten().map(|r| std::rc::Rc::as_ptr(r) as usize).collect();
     let elements = ptrs.len();
     ptrs.sort();

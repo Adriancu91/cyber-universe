@@ -1,0 +1,73 @@
+//! Intrinsic widths (CSS Sizing 3 §5): min-content and max-content, for shrink-to-fit boxes and table columns.
+//! Results are cached per box for one layout.
+
+use super::block::{Cx, clamp_w, edges, replaced_size};
+use super::{BoxId, Kind};
+use crate::style::Lp;
+
+/// (min-content, max-content) of the content box.
+pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
+    if let Some(&w) = cx.widths.get(&b) {
+        return w;
+    }
+    let kind = cx.boxes[b].kind;
+    let r = match kind {
+        Kind::Replaced => {
+            let (w, _) = replaced_size(&cx.boxes[b], 0.0, None);
+            (w, w)
+        }
+        Kind::Table => super::table::intrinsic(cx, b),
+        _ if !cx.boxes[b].inlines.is_empty() => super::inline::inline_content_widths(cx, b, 0.0),
+        _ => {
+            let kids = cx.boxes[b].children.clone();
+            let (mut mn, mut mx) = (0.0f32, 0.0f32);
+            for k in kids {
+                if matches!(cx.boxes[k].style.position, crate::style::Position::Absolute | crate::style::Position::Fixed) {
+                    continue;
+                }
+                let (a, z) = margin_box_widths(cx, k);
+                mn = mn.max(a);
+                mx = mx.max(z);
+            }
+            (mn, mx)
+        }
+    };
+    cx.widths.insert(b, r);
+    r
+}
+
+/// (min-content, max-content) of the margin box, a fixed width counting as both.
+pub fn margin_box_widths(cx: &mut Cx, k: BoxId) -> (f32, f32) {
+    let s = cx.boxes[k].style.clone();
+    let (p, bd) = edges(&s, 0.0);
+    let m = |v: Option<Lp>| match v {
+        Some(Lp::Px(x)) => x,
+        _ => 0.0,
+    };
+    let ph = p.h() + bd.h();
+    let outer = ph + m(s.margin[1]) + m(s.margin[3]);
+    if let Some(Lp::Px(w)) = s.width
+        && cx.boxes[k].kind != Kind::Table
+    {
+        let w = if s.border_box_sizing { (w - ph).max(0.0) } else { w };
+        let w = clamp_w(&s, w, 0.0, ph);
+        return (w + outer, w + outer);
+    }
+    let (mut mn, mut mx) = content_widths(cx, k);
+    if let Some(Lp::Px(w)) = s.width {
+        // A table's width is a minimum.
+        mn = mn.max(w - ph);
+        mx = mx.max(w - ph);
+    }
+    if let Some(Lp::Px(v)) = s.max_width {
+        let v = if s.border_box_sizing { v - ph } else { v };
+        mx = mx.min(v).max(mn.min(v));
+        mn = mn.min(v);
+    }
+    if let Lp::Px(v) = s.min_width {
+        let v = if s.border_box_sizing { v - ph } else { v };
+        mn = mn.max(v);
+        mx = mx.max(v);
+    }
+    (mn + outer, mx.max(mn) + outer)
+}
