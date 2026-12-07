@@ -8,7 +8,7 @@ use super::map::PAGE_SIZE;
 use super::{frame, paging};
 use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::null_mut;
-use core::sync::atomic::AtomicBool;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Start of the heap's virtual area (well above the HHDM, unused by Limine).
 pub const HEAP_START: u64 = 0xFFFF_9000_0000_0000;
@@ -36,6 +36,11 @@ struct Heap {
 
 static mut HEAP: Heap = Heap { head: null_mut(), mapped: 0, used: 0 };
 static LOCK: AtomicBool = AtomicBool::new(false);
+/// P6-396 (centrul, 7 dec 11:10: ~29 ms per step outside the board at `--pas-q8-adunare-2`): free-list nodes walked by
+/// `alloc` / `insert` since boot (the allocator is first-fit on one address-ordered list: its cost grows with the number
+/// of free blocks), and how many times the heap grew. Diagnostics only; incremented under `LOCK`.
+static WALKED: AtomicU64 = AtomicU64::new(0);
+static GROWS: AtomicU64 = AtomicU64::new(0);
 
 fn with_heap<R>(f: impl FnOnce(&mut Heap) -> R) -> R {
     let irq = crate::sched::spin::lock(&LOCK);
@@ -53,12 +58,15 @@ impl Heap {
     unsafe fn insert(&mut self, addr: usize, size: usize) {
         let mut prev: *mut FreeBlock = null_mut();
         let mut cur = self.head;
+        let mut walked = 0u64;
         // SAFETY (whole block): every node in the list is a valid FreeBlock inside mapped heap memory.
         unsafe {
             while !cur.is_null() && (cur as usize) < addr {
                 prev = cur;
                 cur = (*cur).next;
+                walked += 1;
             }
+            WALKED.fetch_add(walked, Ordering::Relaxed);
             let node = addr as *mut FreeBlock;
             node.write(FreeBlock { size, next: cur });
             if !cur.is_null() && addr + size == cur as usize {
@@ -93,6 +101,7 @@ impl Heap {
         }
         // SAFETY: the range was just mapped and nothing uses it.
         unsafe { self.insert(start as usize, bytes as usize) };
+        GROWS.fetch_add(1, Ordering::Relaxed);
         true
     }
 
@@ -102,9 +111,11 @@ impl Heap {
         loop {
             let mut prev: *mut FreeBlock = null_mut();
             let mut cur = self.head;
+            let mut walked = 0u64;
             // SAFETY: list nodes are valid FreeBlocks in mapped heap memory.
             unsafe {
                 while !cur.is_null() {
+                    walked += 1;
                     let start = cur as usize;
                     let end = start + (*cur).size;
                     let mut alloc_start = start.next_multiple_of(align);
@@ -123,12 +134,14 @@ impl Heap {
                             self.insert(alloc_end, end - alloc_end);
                         }
                         self.used += size;
+                        WALKED.fetch_add(walked, Ordering::Relaxed);
                         return alloc_start as *mut u8;
                     }
                     prev = cur;
                     cur = (*cur).next;
                 }
             }
+            WALKED.fetch_add(walked, Ordering::Relaxed);
             let want = (size + align) as u64;
             if !self.grow(want.max(INITIAL_SIZE)) {
                 return null_mut();
@@ -174,4 +187,28 @@ pub fn init() -> bool {
 /// (bytes in use, bytes mapped)
 pub fn stats() -> (usize, u64) {
     with_heap(|h| (h.used, h.mapped))
+}
+
+/// P6-396: the free list as it is now: (free blocks, the longest one in bytes, free bytes). Walks the whole list once
+/// under the lock (a diagnostic: call it outside timed work).
+pub fn free_list() -> (usize, usize, usize) {
+    with_heap(|h| {
+        let (mut n, mut longest, mut total) = (0usize, 0usize, 0usize);
+        let mut cur = h.head;
+        while !cur.is_null() {
+            // SAFETY: every node on the list was written by `insert` inside the mapped heap and is only changed under
+            // `LOCK`, which `with_heap` holds here.
+            let (size, next) = unsafe { ((*cur).size, (*cur).next) };
+            n += 1;
+            longest = longest.max(size);
+            total += size;
+            cur = next;
+        }
+        (n, longest, total)
+    })
+}
+
+/// P6-396: (free-list nodes walked by the allocator since boot, times the heap grew since boot).
+pub fn work() -> (u64, u64) {
+    (WALKED.load(Ordering::Relaxed), GROWS.load(Ordering::Relaxed))
 }

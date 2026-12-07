@@ -13921,6 +13921,48 @@ fn race_row(name: &str, f: &RaceForm, ns: Option<u64>, bits: RaceBits) -> String
 /// P6-215: the shared-memory step of every launch in #513's fast mixed step (the note C-157_P2zf: `Some(64 << 10)`).
 const MIXED_FAST_STEP: u32 = 64 << 10;
 
+/// P6-396 (centrul, 7 dec 11:10: `--pas-q8-adunare-2` gave a board step in prediction but ~29 ms per step outside it,
+/// step 1 of 157 s): the processor's side of #513's steps — the heap before and after, every step's pieces and the mean
+/// of the whole steps 2..N next to the median (a step the processor saw late makes the next one look shorter than the
+/// board: the median alone hides that). Text only; nothing is sent to the board.
+fn cpu_side_lines(
+    p: &str,
+    tag: &str,
+    before: ((usize, u64), (usize, usize, usize), (u64, u64)),
+    steps: &[[u64; 9]],
+    host_us: &[u64],
+) -> Vec<String> {
+    let mib = |b: u64| b >> 20;
+    let heap = |(used, mapped): (usize, u64), (n, longest, free): (usize, usize, usize)| {
+        format!(
+            "folosit {} MiB din {} MiB mapati, {} blocuri libere (cea mai lunga {} KiB, libere {} MiB)",
+            mib(used as u64), mib(mapped), n, longest >> 10, mib(free as u64)
+        )
+    };
+    let after = (crate::mem::heap::stats(), crate::mem::heap::free_list(), crate::mem::heap::work());
+    let mut out = alloc::vec![format!(
+        "{}: kronos --gpu: {}: procesorul in pasi (P6-396): heap-ul inainte de pasi: {}; dupa pasi: {}; in pasi alocatorul a parcurs {} noduri ale listei libere, heap-ul a crescut de {} ori",
+        p, tag, heap(before.0, before.1), heap(after.0, after.1), after.2 .0.saturating_sub(before.2 .0), after.2 .1.saturating_sub(before.2 .1)
+    )];
+    for (k, c) in steps.iter().enumerate() {
+        out.push(format!(
+            "{}: kronos --gpu: {}: procesorul in pasul {} (us): pregatit aici {}, partile lui trimise aici {}, pasul urmator pregatit {}, asteptarea partilor {}, partile urmatoare trimise {}, tabloul sub sarcina {}, rezultatele + jurnalul + randul {}, tabloul dupa pas {}; alocatorul a parcurs {} noduri",
+            p, tag, k + 1, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]
+        ));
+    }
+    if host_us.len() >= 2 {
+        let rest = &host_us[1..];
+        let mean = rest.iter().sum::<u64>() / rest.len() as u64;
+        let mut v = rest.to_vec();
+        v.sort_unstable();
+        out.push(format!(
+            "{}: kronos --gpu: {}: pasul intreg pe pasii 2..{}: media {} us, mediana {} us, cel mai scurt {} us, cel mai lung {} us (media = timpul real pe pas)",
+            p, tag, host_us.len(), mean, v[v.len() / 2], v[0], v[v.len() - 1]
+        ));
+    }
+    out
+}
+
 /// P6-366 pasul 3: the VRAM zones one step chain of `--pas-q8` writes (the 8-bit zone, the head's f16 copies and dY
 /// copy, the `-wq` / `-wqa` / `-cst` / `-csw` / `-wsf` / `-pmax` areas). The batch accumulation runs the chain twice in
 /// one step (on `g = acc`, then on `g`), each on its own copy (Cyber-GPU did not verify sharing them between chains).
@@ -17195,15 +17237,25 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let boost_lent = super::gpu_tur::step_boost_513_lent();
     let boost_after = (data.batches.len() / 2).max(1);
     let mut boost_at: Option<(usize, bool, u64)> = None;
+    // P6-396 (centrul, 7 dec 11:10: adunare-2 ~29 ms per step outside the board, step 1 157 s): the processor's side of
+    // every step, in µs — [this step prepared here, its parts sent here, the next step prepared, waiting for the parts,
+    // the next step's parts sent meanwhile, the dashboard under load, the results + journal + line, the dashboard after,
+    // free-list nodes the allocator walked during the step]; and the heap before / after the steps.
+    let mut cpu_steps: Vec<[u64; 9]> = Vec::new();
+    let heap_before = (crate::mem::heap::stats(), crate::mem::heap::free_list(), crate::mem::heap::work());
     let mut run_steps = || -> GpuResult<()> {
         let mut next_prep: Option<Prep> = None;
         let mut prev_done: Option<u64> = None;
         for (k, (x, y)) in data.batches.iter().enumerate() {
             let step = k as u32 + 1;
+            let c_t0 = crate::time::since_boot_us().unwrap_or(0);
+            let c_w0 = crate::mem::heap::work().0;
+            let mut cs = [0u64; 9];
             let prep = match next_prep.take() {
                 Some(pr) => pr,
                 None => prepare(st, k)?,
             };
+            cs[0] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_t0);
             let Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup } = prep;
             if let Some(t) = tc {
                 tc_per_step = t;
@@ -17281,6 +17333,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         return Err(bad("antrenare-513: comenzile unui pas nu incap in zona de comenzi (P6-307)"));
                     }
                 }
+                let c_s0 = crate::time::since_boot_us().unwrap_or(0);
                 while ahead.len() < parts.len() {
                     let j = ahead.len();
                     match send_part(st, vbar, clock, journal, l, doorbell, subs, recs[slot][j], parts[j])? {
@@ -17289,9 +17342,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                 }
                 let mine = core::mem::take(&mut ahead);
+                let c_s1 = crate::time::since_boot_us().unwrap_or(0);
+                cs[1] = c_s1.saturating_sub(c_s0);
                 if k + 1 < data.batches.len() {
                     next_prep = Some(prepare(st, k + 1)?);
                 }
+                cs[2] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_s1);
                 t_wait0 = crate::time::since_boot_us();
                 let n_mine = mine.len();
                 for (j, (sn, first, n)) in mine.into_iter().enumerate() {
@@ -17300,11 +17356,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     // row can be told apart by the core clock under load (the reading after the step sees load 0 %).
                     // Nothing new for the board: the same page read in RAM, another moment.
                     if j == 1.min(n_mine.saturating_sub(1)) {
-                        if let Some(s) = super::gpu_tur::step_dashboard(p, &format!("sub sarcina in pasul #513 {} (inainte de partea {})", step, j + 1), journal, lines) {
+                        let c_d0 = crate::time::since_boot_us().unwrap_or(0);
+                        let dash = super::gpu_tur::step_dashboard(p, &format!("sub sarcina in pasul #513 {} (inainte de partea {})", step, j + 1), journal, lines);
+                        if let Some(s) = dash {
                             load_dash.push(s);
                         }
+                        cs[5] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_d0);
                     }
-                    match wait_records(vbar, clock, journal, st, l, permit, &sn)? {
+                    let c_q0 = crate::time::since_boot_us().unwrap_or(0);
+                    let waited = wait_records(vbar, clock, journal, st, l, permit, &sn)?;
+                    cs[3] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_q0);
+                    match waited {
                         Ok(b) => {
                             let ns = transfer::analyze_sequence(&b, n, first)?;
                             busy += ns.iter().sum::<u64>();
@@ -17319,7 +17381,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     if let Some(np) = next_prep.as_ref() {
                         let np_parts: Vec<&[u64]> = np.qmds.chunks(split).collect();
                         if ahead.len() == j && j < np_parts.len() && j < recs[np.slot].len() {
-                            match send_part(st, vbar, clock, journal, l, doorbell, subs, recs[np.slot][j], np_parts[j])? {
+                            let c_a0 = crate::time::since_boot_us().unwrap_or(0);
+                            let sent = send_part(st, vbar, clock, journal, l, doorbell, subs, recs[np.slot][j], np_parts[j])?;
+                            cs[4] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_a0);
+                            match sent {
                                 Some(sn) => {
                                     ahead.push(sn);
                                     sent_ahead += 1;
@@ -17421,10 +17486,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}; placa {} us ({} trimiteri), pasul intreg {} us",
                 p, tag, step, loss, norm, oracle_part, busy / 1000, n_parts, host_us.last().copied().unwrap_or(0)
             ));
+            if let Some(a3) = t_subs {
+                cs[6] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(a3);
+            }
+            cs[8] = crate::mem::heap::work().0.saturating_sub(c_w0);
+            cpu_steps.push(cs);
+            let c_d1 = crate::time::since_boot_us().unwrap_or(0);
             // P6-192 (A4): the dashboard right after the step (outside its clock). GSP-RM writes the page every 500 ms
             // and the board works ~98 % of the time here, so the values are those of the board at work. The thermal
             // watch's stop ends the steps.
-            if let Some(s) = super::gpu_tur::step_dashboard(p, &format!("in timpul pasilor #513 (dupa pasul {})", step), journal, lines) {
+            let dash = super::gpu_tur::step_dashboard(p, &format!("in timpul pasilor #513 (dupa pasul {})", step), journal, lines);
+            if let Some(c) = cpu_steps.last_mut() {
+                c[7] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_d1);
+                c[8] = crate::mem::heap::work().0.saturating_sub(c_w0);
+            }
+            if let Some(s) = dash {
                 // P6-300: the stop line with the temperature and the power read at the stop.
                 let stop = s.stop.then(|| super::gpu_golden::stop_line(&format!("dupa pasul {}", step), &s));
                 step_dash.push(s);
@@ -17459,6 +17535,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     drop(hold);
     journal.set_hold_values(false);
     journal.set_routine(None);
+    // P6-396: the processor's side of the steps (see `cpu_steps`), written even when the steps stopped early.
+    lines.extend(cpu_side_lines(p, &tag, heap_before, &cpu_steps, &host_us));
     steps_r?;
     lines.push(format!(
         "{}: kronos --gpu: {}: tabloul de dupa fiecare pas tinut in jurnal cu scrierile rutinei (P2zzj, set_hold_values; scris pe stick la golire / la iesirea din rutina)",
