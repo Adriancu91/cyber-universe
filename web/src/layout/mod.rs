@@ -156,6 +156,8 @@ pub struct LBox {
     pub cols: Vec<Option<crate::style::Lp>>,
     /// A table's caption heights above and below: its background and borders are only around the rows.
     pub captions_h: (f32, f32),
+    /// A table row's row group: its background is drawn under the row (CSS 2.1 §17.5.1, layer 3).
+    pub group: Option<Rc<ComputedStyle>>,
     /// Replaced elements: the intrinsic size, when known.
     pub intrinsic: Option<(f32, f32)>,
     /// An `<svg>` element in the page: the picture it draws.
@@ -189,6 +191,7 @@ impl LBox {
             captions: Vec::new(),
             cols: Vec::new(),
             captions_h: (0.0, 0.0),
+            group: None,
             intrinsic: None,
             svg: None,
             marker: None,

@@ -854,6 +854,9 @@ impl<'a> B<'a> {
             }
         }
         self.flush_row(&gs, &mut run, &mut rows);
+        for &r in &rows {
+            self.boxes[r].group = Some(gs.clone());
+        }
         rows
     }
 

@@ -264,3 +264,5 @@
 - **7 dec, legendele tabelului și părțile rătăcite:** `<caption>` stă în afara chenarului și fundalului tabelului, cât
   toată lățimea lui (CSS 2.1 §17.4); părțile de tabel ajunse într-o celulă anonimă primesc un tabel anonim al lor
   (§17.2.1). WPT: +15, 0 pierdute.
+- **7 dec, fundalul grupurilor de rânduri:** culoarea de fundal a unui `<tbody>` / `<thead>` / `<tfoot>` (sau
+  `display: table-row-group`) se desenează sub rândurile lui (CSS 2.1 §17.5.1, stratul 3). WPT: +21, 0 pierdute.

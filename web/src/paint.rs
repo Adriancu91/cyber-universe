@@ -490,6 +490,13 @@ impl Builder<'_> {
         if !s.visible || bx.kind == Kind::InlineBox {
             return;
         }
+        // A row's row group background, under the row's own.
+        if let Some(g) = &bx.group
+            && g.visible
+            && g.background_color.a > 0.0
+        {
+            self.out.items.push(Item::Rect { r, color: with_alpha(g.background_color, alpha) });
+        }
         let radii = radii_of(&s, r);
         if !canvas && s.background_color.a > 0.0 {
             let color = with_alpha(s.background_color, alpha);

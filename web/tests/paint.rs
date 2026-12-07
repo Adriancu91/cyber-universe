@@ -327,3 +327,11 @@ fn flex_items_paint_whole_and_generated_flex_text_shows() {
     assert_eq!(at(&p, 5, 5), 0xFF0000);
     assert_eq!(at(&p, 15, 5), 0x0000FF);
 }
+
+#[test]
+fn row_group_background_is_drawn_under_its_rows_and_captions_outside_the_table_background() {
+    let p = render(r#"<table style="border-spacing:0; background:#0000ff; caption-side:bottom"><caption style="height:20px"></caption><tbody style="background:#00ff00"><tr><td style="padding:0"><div style="width:40px; height:30px"></div></td></tr></tbody></table>"#, 0.0);
+    assert_eq!(at(&p, 10, 10) & 0xFFFFFF, 0x00FF00);
+    // The caption below the rows is outside the table's blue background.
+    assert_eq!(at(&p, 10, 40) & 0xFFFFFF, 0xFFFFFF);
+}
