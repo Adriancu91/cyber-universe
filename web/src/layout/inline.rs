@@ -324,13 +324,24 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         let line = &atoms[i..j];
         i = j;
         let content = has_content || line.iter().any(|a| matches!(a, A::Start(_, w) | A::End(_, w) if *w > 0.0));
-        if !content {
-            continue;
+        let shift = if !content {
+            // An empty line: an inline-level absolute box sits where text-align puts a zero-width inline.
+            align_shift(cs.text_align, lx1 - lx0 - ind)
+        } else {
+            let y = flow.resolve(cx.boxes);
+            let last_line = i >= atoms.len() || forced;
+            let s = place_line(cx, b, line, lx0 + ind, lx1, y, flow, strut, &cs, last_line, forced, first_line);
+            first_line = false;
+            s
+        };
+        if shift != 0.0 {
+            let ids: Vec<BoxId> = line.iter().filter_map(|a| if let A::Abs(k) = a { Some(*k) } else { None }).collect();
+            for e in cx.abs.iter_mut().filter(|e| ids.contains(&e.bx)) {
+                if cx.boxes[e.bx].style.abs_inline {
+                    e.sx += shift;
+                }
+            }
         }
-        let y = flow.resolve(cx.boxes);
-        let last_line = i >= atoms.len() || forced;
-        place_line(cx, b, line, lx0 + ind, lx1, y, flow, strut, &cs, last_line, forced, first_line);
-        first_line = false;
     }
     // The open-ended pieces count of `n` changes when words split: finish with any trailing floats.
     let line_y = flow.y + flow.pending.value();
@@ -405,7 +416,16 @@ fn size_atomic(cx: &mut Cx, k: BoxId, cb_w: f32, positioned: Option<BoxId>) {
     }
 }
 
-/// Positions the atoms of one line box at y, between x_start and x_end.
+/// How far text-align moves a line's start when `extra` space is left on it.
+fn align_shift(a: TextAlign, extra: f32) -> f32 {
+    match a {
+        TextAlign::Right | TextAlign::End => extra.max(0.0),
+        TextAlign::Center => extra.max(0.0) / 2.0,
+        _ => 0.0,
+    }
+}
+
+/// Positions the atoms of one line box at y, between x_start and x_end; gives how far text-align moved its start.
 #[allow(clippy::too_many_arguments)]
 fn place_line(
     cx: &mut Cx,
@@ -420,7 +440,7 @@ fn place_line(
     last_line: bool,
     forced: bool,
     _first: bool,
-) {
+) -> f32 {
     // Trailing collapsible spaces do not count.
     let mut end = line.len();
     while end > 0 {
@@ -457,6 +477,7 @@ fn place_line(
         }
         _ => (x_start, 0.0),
     };
+    let start_shift = x - x_start;
     let _ = end;
 
     // Vertical metrics: shifts of the inline boxes, then the line's top and bottom around the baseline 0.
@@ -632,6 +653,7 @@ fn place_line(
     let rect = Rect { x: x_start, y, w: x_end - x_start, h: line_h };
     cx.boxes[b].lines.push(Line { rect, baseline, pieces });
     flow.y = y + line_h;
+    start_shift
 }
 
 /// The inline boxes already open when a line starts (opened on earlier lines, not closed yet), outermost first.

@@ -157,6 +157,8 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
         let x = match (l, r) {
             (Some(l), _) => cb.x + l + ml,
             (None, Some(r)) => cb.right() - r - mr - w - ph,
+            // Right to left: the static position of an inline-level box is its right edge (CSS 2.1 §10.3.7).
+            _ if s.rtl && s.abs_inline => sx - mr - w - ph,
             _ => sx + ml,
         };
         let y = match (t, bt) {

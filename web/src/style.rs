@@ -495,6 +495,9 @@ pub struct ComputedStyle {
     pub transform_origin: (Lp, Lp),
     /// The custom properties (`--name`), inherited, var() already substituted inside them.
     pub custom: Rc<crate::css::vars::Custom>,
+    /// An absolutely positioned box that was inline-level before blockification: its static position follows
+    /// the line's text-align (CSS 2.1 §10.3.7, the hypothetical inline box).
+    pub abs_inline: bool,
 }
 
 const MEDIUM: f32 = 16.0;
@@ -595,6 +598,7 @@ impl ComputedStyle {
             rotate: Rc::from([]),
             scale: Rc::from([]),
             transform_origin: (Lp::Pct(50.0), Lp::Pct(50.0)),
+            abs_inline: false,
         }
     }
 
@@ -1492,6 +1496,7 @@ fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
     if s.display != Display::None {
         if matches!(s.position, Position::Absolute | Position::Fixed) {
             s.float = Float::None;
+            s.abs_inline = s.display.is_inline_level();
             s.display = s.display.blockified();
         } else if s.float != Float::None || is_root {
             s.display = s.display.blockified();

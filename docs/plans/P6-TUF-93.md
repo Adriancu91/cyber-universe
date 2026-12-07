@@ -106,3 +106,6 @@
     10 teste de bază pierdute la transformări, de cercetat); bara **26,3 %**;
   - QEMU: în pagina `/n2`, legătura pe care testul dă clic e pusă la locul ei prin `var()`, `calc()` și
     `translateX(100%)` împreună; `navigator-n2` trece.
+- **7 dec, cele 10 teste de bază pierdute:** 7 arătau o greșeală veche — poziția statică a unei cutii absolute
+  care era „inline” nu ținea seama de `text-align` (și, la `direction: rtl`, de marginea dreaptă); acum ține
+  (CSS 2.1 §10.3.7). Celelalte 3 cer JavaScript și treceau doar din întâmplare. Așezarea de bază: **5030**.
