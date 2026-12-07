@@ -245,3 +245,7 @@
 - **7 dec, unitatea `lh` și `line-clamp: auto`:** `lh` = înălțimea rândului elementului (CSS Values 4), și în `calc()`;
   `line-clamp: auto` păstrează rândurile care încap în `height` / `max-height` (CSS Overflow 4 §4.3), cu „…” la
   ultimul. WPT: +33, 6 pierdute (toate cu script: treceau din întâmplare).
+- **7 dec, `width` / `min-width` / `max-width`: `min-content`, `max-content`, `fit-content`, `fit-content(L)`** (CSS Sizing 3
+  §3.2, CSS Sizing 4): cuvintele-cheie se rezolvă înainte de așezare, din lățimile intrinseci ale conținutului;
+  `fit-content` = încadrarea între min și max-content. WPT: +81, 34 pierdute (subgrid / grid-lanes și scrisul vertical,
+  care treceau din întâmplare). Bara 29,5 % → 29,6 %.

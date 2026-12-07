@@ -431,6 +431,13 @@ pub struct ComputedStyle {
     pub inset: [Option<Lp>; 4],
     /// None = auto (also for min-content / max-content / fit-content at this step).
     pub width: Option<Lp>,
+    /// width / min-width / max-width keywords (CSS Sizing 3 §3.2): 1 min-content, 2 max-content, 3 fit-content
+    /// (with `fit_limit` for fit-content(<length>)); turned into lengths, or for a block's fit-content its width,
+    /// at layout.
+    pub width_kw: u8,
+    pub min_width_kw: u8,
+    pub max_width_kw: u8,
+    pub fit_limit: Option<Lp>,
     pub height: Option<Lp>,
     pub min_width: Lp,
     pub min_height: Lp,
@@ -582,6 +589,10 @@ impl ComputedStyle {
             clear: Clear::None,
             inset: [None; 4],
             width: None,
+            width_kw: 0,
+            min_width_kw: 0,
+            max_width_kw: 0,
+            fit_limit: None,
             height: None,
             min_width: Lp::ZERO,
             min_height: Lp::ZERO,
@@ -747,17 +758,25 @@ impl ComputedStyle {
             Float => self.float = src.float,
             Clear => self.clear = src.clear,
             Top | Right | Bottom | Left => self.inset[side(p, Top)] = src.inset[side(p, Top)],
-            Width => self.width = src.width,
+            Width => {
+                self.width = src.width;
+                self.width_kw = src.width_kw;
+                self.fit_limit = src.fit_limit;
+            }
             Height => self.height = src.height,
             MinWidth => {
                 self.min_width = src.min_width;
                 self.min_width_auto = src.min_width_auto;
+                self.min_width_kw = src.min_width_kw;
             }
             MinHeight => {
                 self.min_height = src.min_height;
                 self.min_height_auto = src.min_height_auto;
             }
-            MaxWidth => self.max_width = src.max_width,
+            MaxWidth => {
+                self.max_width = src.max_width;
+                self.max_width_kw = src.max_width_kw;
+            }
             MaxHeight => self.max_height = src.max_height,
             MarginTop | MarginRight | MarginBottom | MarginLeft => self.margin[side(p, MarginTop)] = src.margin[side(p, MarginTop)],
             PaddingTop | PaddingRight | PaddingBottom | PaddingLeft => self.padding[side(p, PaddingTop)] = src.padding[side(p, PaddingTop)],
@@ -1054,17 +1073,25 @@ impl ComputedStyle {
                 }
             }
             Top | Right | Bottom | Left => self.inset[side(p, Top)] = lp(v),
-            Width => self.width = lp(v),
+            Width => {
+                self.width = lp(v);
+                self.width_kw = size_kw(v);
+                self.fit_limit = if let Sv::FitLen(l) = v { len_lp(l, cx) } else { None };
+            }
             Height => self.height = lp(v),
             MinWidth => {
                 self.min_width = lp(v).unwrap_or(Lp::ZERO);
                 self.min_width_auto = kw(v) == "auto";
+                self.min_width_kw = size_kw(v);
             }
             MinHeight => {
                 self.min_height = lp(v).unwrap_or(Lp::ZERO);
                 self.min_height_auto = kw(v) == "auto";
             }
-            MaxWidth => self.max_width = lp(v),
+            MaxWidth => {
+                self.max_width = lp(v);
+                self.max_width_kw = size_kw(v);
+            }
             MaxHeight => self.max_height = lp(v),
             MarginTop | MarginRight | MarginBottom | MarginLeft => self.margin[side(p, MarginTop)] = lp(v),
             PaddingTop | PaddingRight | PaddingBottom | PaddingLeft => self.padding[side(p, PaddingTop)] = lp(v).unwrap_or(Lp::ZERO),
@@ -1727,6 +1754,16 @@ impl<'a> Styler<'a> {
 }
 
 /// Computes a style from the winning declarations.
+/// The intrinsic size keyword of a width value (see `ComputedStyle::width_kw`).
+fn size_kw(v: &Sv) -> u8 {
+    match v {
+        Sv::Kw("min-content") => 1,
+        Sv::Kw("max-content") => 2,
+        Sv::Kw("fit-content") | Sv::FitLen(_) => 3,
+        _ => 0,
+    }
+}
+
 /// The property on the other horizontal side (left and right swapped).
 fn swap_sides(p: Prop) -> Prop {
     use Prop::*;

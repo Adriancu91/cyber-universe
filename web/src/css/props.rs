@@ -228,6 +228,8 @@ pub enum Sv {
     Ratio(f32, bool),
     /// The SVG painting properties (fill, stroke and the rest): the value as SVG reads it.
     Text(String),
+    /// width / min-width / max-width: `fit-content(<length-percentage>)`.
+    FitLen(Len),
     /// A custom property's declared value: its name (case-sensitive) and tokens.
     Custom(Rc<str>, Rc<[Cv]>),
     /// A value with var() inside: the declared property's name (a longhand or a shorthand) and its raw tokens.
@@ -786,6 +788,14 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         Float => kw(c, &["none", "left", "right", "inline-start", "inline-end"]).map(Sv::Kw),
         Clear => kw(c, &["none", "left", "right", "both", "inline-start", "inline-end"]).map(Sv::Kw),
         Top | Right | Bottom | Left => len_or(c, &["auto"], true, false),
+        Width | MinWidth | MaxWidth if matches!(c, Cv::Function(f, _) if f.eq_ignore_ascii_case("fit-content")) => {
+            let Cv::Function(_, inner) = c else { return None };
+            let args: Vec<&Cv> = inner.iter().filter(|c| !c.is_ws()).collect();
+            match args.as_slice() {
+                [a] => length(a, true).filter(|l| l.v >= 0.0).map(Sv::FitLen),
+                _ => None,
+            }
+        }
         Width | Height => len_or(c, &["auto", "min-content", "max-content", "fit-content"], true, true),
         MinWidth | MinHeight => len_or(c, &["auto", "min-content", "max-content", "fit-content"], true, true),
         MaxWidth | MaxHeight => len_or(c, &["none", "min-content", "max-content", "fit-content"], true, true),

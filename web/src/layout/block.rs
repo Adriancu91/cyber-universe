@@ -171,9 +171,62 @@ pub fn is_formatting_root(b: &LBox) -> bool {
 
 /// Lays out the root element's box in the initial containing block (the viewport).
 pub fn layout_root(cx: &mut Cx, root: BoxId, vw: f32, vh: f32) {
+    resolve_size_keywords(cx);
     let mut flow = Flow::new(None, None);
     layout_block_child(cx, &mut flow, root, 0.0, vw, Some(vh));
     flow.resolve(cx.boxes);
+}
+
+/// width / min-width / max-width: min-content and max-content become the box's own intrinsic widths (CSS Sizing 3
+/// §3.2; they do not depend on the containing block). fit-content needs the available width: see `fit_width`.
+fn resolve_size_keywords(cx: &mut Cx) {
+    // Deepest first (boxes come after their ancestors): an ancestor's intrinsic width then sees its descendants'.
+    for b in (0..cx.boxes.len()).rev() {
+        let s = cx.boxes[b].style.clone();
+        if s.width_kw == 0 && s.min_width_kw == 0 && s.max_width_kw == 0 {
+            continue;
+        }
+        if !matches!(s.width_kw, 1 | 2) && !matches!(s.min_width_kw, 1 | 2) && !matches!(s.max_width_kw, 1 | 2) {
+            continue;
+        }
+        let (mn, mx) = intrinsic::content_widths(cx, b);
+        let (p, bd) = edges(&s, 0.0);
+        let extra = if s.border_box_sizing { p.h() + bd.h() } else { 0.0 };
+        let px = |k: u8| match k {
+            1 => Some(Lp::Px(mn + extra)),
+            2 => Some(Lp::Px(mx + extra)),
+            _ => None,
+        };
+        let st = alloc::rc::Rc::make_mut(&mut cx.boxes[b].style);
+        if let Some(v) = px(s.width_kw) {
+            st.width = Some(v);
+        }
+        if let Some(v) = px(s.min_width_kw) {
+            st.min_width = v;
+        }
+        if let Some(v) = px(s.max_width_kw) {
+            st.max_width = Some(v);
+        }
+    }
+}
+
+/// A block-level box's fit-content width (`width: fit-content` or `fit-content(<length>)`), content box, for an
+/// available width (margins out): min(max-content, max(min-content, the available width or the given length)).
+fn fit_width(cx: &mut Cx, b: BoxId, avail: f32, cb_w: f32) -> Option<f32> {
+    let s = cx.boxes[b].style.clone();
+    if s.width_kw != 3 || cx.boxes[b].kind == Kind::Replaced {
+        return None;
+    }
+    let (p, bd) = edges(&s, cb_w);
+    let ph = p.h() + bd.h();
+    let ml = s.margin[3].map_or(0.0, |m| lp(m, cb_w));
+    let mr = s.margin[1].map_or(0.0, |m| lp(m, cb_w));
+    let room = match s.fit_limit {
+        Some(l) => lp(l, cb_w) - if s.border_box_sizing { ph } else { 0.0 },
+        None => avail - ml - mr - ph,
+    };
+    let (mn, mx) = intrinsic::content_widths(cx, b);
+    Some(mn.max(room).min(mx).max(0.0))
 }
 
 /// Content width for a block-level box in normal flow (CSS 2.1 §10.3.3), with the horizontal margins.
@@ -359,7 +412,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     let fixed_w = if is_table {
         Some(table::table_width(cx, b, avail - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)), cb_w))
     } else {
-        replaced.map(|r| r.0)
+        replaced.map(|r| r.0).or_else(|| fit_width(cx, b, avail, cb_w))
     };
     let w = block_width(&s, &mut frame, cb_w, avail, fixed_w);
     frame.content.w = w;

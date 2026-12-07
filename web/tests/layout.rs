@@ -365,3 +365,14 @@ d</div><div id=h style="line-height:15px; height:2lh"></div>"#, 300.0);
     assert_eq!(bb(&d, &l, "#c").h, 40.0);
     assert_eq!(bb(&d, &l, "#h").h, 30.0);
 }
+
+#[test]
+fn width_min_max_and_fit_content_keywords() {
+    // "aaa bbb" in 10px Ahem-like glyphs: min-content is one word, max-content both; fit-content(L) clamps.
+    let (d, l) = lay(r#"<div style="font-size:10px"><div id=mn style="width:min-content">aaaa bb</div><div id=mx style="width:max-content">aaaa bb</div><div id=f style="width:fit-content(30px)">aaaa bb</div><div id=m style="max-width:min-content">aaaa bb</div></div>"#, 300.0);
+    let (mn, mx) = (bb(&d, &l, "#mn").w, bb(&d, &l, "#mx").w);
+    assert!(mn > 0.0 && mn < mx, "{mn} {mx}");
+    assert!(mx < 300.0);
+    assert_eq!(bb(&d, &l, "#f").w, mn.max(30.0).min(mx));
+    assert_eq!(bb(&d, &l, "#m").w, mn);
+}
