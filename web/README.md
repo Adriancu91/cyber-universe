@@ -13,7 +13,9 @@
       `:lang()`, `:checked` / `:disabled` / `:placeholder-shown` ..., pseudo-elementele, specificitatea;
       un filtru al strămoșilor (tabel Bloom cu numărători) care sare repede peste selectorii care nu se pot potrivi;
     - `color`: culorile CSS 3 / 4 (hex 3/4/6/8, cele 148 de nume, culorile de sistem, `rgb()` / `hsl()` / `hwb()`,
-      sintaxa veche cu virgule și cea nouă cu `none` și `/ alfa`);
+      sintaxa veche cu virgule și cea nouă cu `none` și `/ alfa`); spațiile de culoare din CSS Color 4 (`lab()`,
+      `lch()`, `oklab()`, `oklch()`, `color()` cu `srgb`, `display-p3`, `rec2020`, `a98-rgb`, `prophoto-rgb`, `xyz`),
+      aduse în sRGB de `colorspace` (matricile din specificație, OKLab după definiția publicată de Björn Ottosson);
     - `values`, `props`: unitățile (`px em rem ex ch pt pc in cm mm q vw vh vmin vmax %`), ~75 de proprietăți
       și prescurtările lor (`margin`, `padding`, `border*`, `background`, `font`, `list-style`, `overflow`,
       `text-decoration`, `inset`, `border-spacing`, cele logice `margin-block` / `padding-inline` ...);

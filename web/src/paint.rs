@@ -615,15 +615,21 @@ fn pixel_box(r: Rect, t: &Target, clip: (i32, i32, i32, i32)) -> Option<(usize, 
     Some((x0 as usize, y0 as usize, x1 as usize, y1 as usize))
 }
 
+/// A channel 0..=255 (a float, from the color functions) as a byte, rounded.
+fn byte(v: f64) -> u32 {
+    (v.clamp(0.0, 255.0) + 0.5) as u32
+}
+
 fn blend(dst: u32, c: Rgba, cover: u32) -> u32 {
     // cover: 0..=255 (coverage × alpha).
+    let (r, g, b) = (byte(c.r), byte(c.g), byte(c.b));
     if cover >= 255 {
-        return (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32;
+        return r << 16 | g << 8 | b;
     }
     let k = cover;
     let mix = |d: u32, s: u32| (s * k + d * (255 - k) + 127) / 255;
     let (dr, dg, db) = (dst >> 16 & 0xFF, dst >> 8 & 0xFF, dst & 0xFF);
-    mix(dr, c.r as u32) << 16 | mix(dg, c.g as u32) << 8 | mix(db, c.b as u32)
+    mix(dr, r) << 16 | mix(dg, g) << 8 | mix(db, b)
 }
 
 /// Draws the display list. Text needs `fonts`; when it has no faces, text is skipped.

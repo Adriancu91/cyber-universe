@@ -165,3 +165,7 @@
 - **7 dec, fișierele XHTML din teste:** parserul HTML are un mod `xml` (`html::Options`) în care `<div/>` se închide
   pe loc, ca în XML; unealta WPT îl folosește pentru `.xht` / `.xhtml`. Nu e un parser XML complet.
   WPT: așezarea de bază **6632**, flex / grid **1289** (+29, niciunul pierdut).
+- **7 dec, culorile moderne:** `lab()`, `lch()`, `oklab()`, `oklch()` și `color()` (CSS Color 4 §8–§10; Tailwind 4
+  își scrie toată paleta în `oklch`), culorile de sistem învechite (§6.3) și rotunjirea canalelor la desen (înainte
+  erau trunchiate: o diferență de 1 la multe culori `hsl()`). `web/src/css/colorspace.rs`, cu teste.
+  - WPT: așezarea de bază **6784** (de la 6632): +154, 2 pierdute (culori mult în afara gamei). Bara **28,1 %**.
