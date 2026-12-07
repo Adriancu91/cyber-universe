@@ -622,3 +622,28 @@ fn a_right_to_left_table_puts_its_first_column_at_the_right() {
     let x = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content.x;
     assert_eq!(x("#b") + 50.0, x("#a"));
 }
+
+struct OneImage;
+impl cyber_web::layout::Resources for OneImage {
+    fn image_size(&self, _: NodeId) -> Option<(f32, f32)> {
+        None
+    }
+    fn url_size(&self, url: &str) -> Option<(f32, f32)> {
+        (url == "a.png").then_some((30.0, 40.0))
+    }
+}
+
+#[test]
+fn generated_content_holds_images() {
+    // "ab" then a 30 × 40 image, then "c"; an image that does not load is left out.
+    let html = r#"<style>div::before{content:"ab" url(a.png) url(missing.png) "c"}</style><div id=d></div>"#;
+    let doc = parse(&(String::from(BASE) + html), Options::default());
+    let dev = Device { width: 400.0, height: 600.0, print: false };
+    let sheets: Vec<Sheet> = style_elements(&doc, &dev).iter().map(|s| Sheet::parse(s, Origin::Author)).collect();
+    let st = style_document(&doc, &sheets, dev);
+    let l = layout(&doc, &st, &MonoFonts, &OneImage, 400.0, 600.0);
+    let img: Vec<_> = l.boxes.iter().filter(|b| b.url.is_some()).collect();
+    assert_eq!(img.len(), 1);
+    let f = img[0].frame.content;
+    assert_eq!((f.x, f.w, f.h), (10.0, 30.0, 40.0));
+}

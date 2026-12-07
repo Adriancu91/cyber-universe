@@ -182,6 +182,8 @@ pub struct LBox {
     pub intrinsic: Option<(f32, f32)>,
     /// An `<svg>` element in the page: the picture it draws.
     pub svg: Option<Rc<crate::svg::Svg>>,
+    /// An image from generated content (`content: url(...)`): its address.
+    pub url: Option<Rc<str>>,
     /// An outside list marker: its text and the box whose style draws it.
     pub marker: Option<(String, Rc<ComputedStyle>)>,
     pub colspan: u16,
@@ -218,6 +220,7 @@ impl LBox {
             collapsed: None,
             intrinsic: None,
             svg: None,
+            url: None,
             marker: None,
             colspan: 1,
             rowspan: 1,
@@ -248,6 +251,10 @@ pub trait Fonts {
 pub trait Resources {
     /// The natural size of an image element, when it is loaded.
     fn image_size(&self, node: NodeId) -> Option<(f32, f32)>;
+    /// The natural size of an image by its address (generated content), when it is loaded.
+    fn url_size(&self, _url: &str) -> Option<(f32, f32)> {
+        None
+    }
 }
 
 pub struct NoResources;

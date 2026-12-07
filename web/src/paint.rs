@@ -346,9 +346,8 @@ impl Builder<'_> {
     }
 
     fn stack_content(&mut self, b: BoxId, alpha: f32, root: bool) {
-        if !root || self.lay.boxes[b].style.background_color.a > 0.0 {
-            self.background(b, alpha, root);
-        }
+        // The root paints its borders even when its background went to the canvas (`background` skips that part).
+        self.background(b, alpha, root);
         let clip = self.clip_of(b);
         if let Some(c) = clip {
             self.out.items.push(Item::PushClip(c));
@@ -631,6 +630,12 @@ impl Builder<'_> {
         if bx.kind == Kind::Replaced {
             if let Some(n) = bx.node {
                 self.out.items.push(Item::Image { node: n, r: bx.frame.content, svg: bx.svg.clone() });
+            } else if let Some(u) = bx.url.clone() {
+                // An image of generated content: drawn as one picture filling its content box.
+                let c = bx.frame.content;
+                let size = crate::style::BgSize::Lens(Some(Lp::Px(c.w)), Some(Lp::Px(c.h)));
+                let rep = (Repeat::NoRepeat, Repeat::NoRepeat);
+                self.out.items.push(Item::Layer { r: c, radii: [(0.0, 0.0); 4], area: c, img: LayerImg::Url(u), size, pos: (Lp::ZERO, Lp::ZERO), rep, alpha, fixed: false });
             }
         }
     }

@@ -413,3 +413,10 @@
 
   WPT +16. A căzut un test provizoriu („tentative”) care trecea din noroc: el folosește `will-change`, pe care
   încă nu îl avem.
+
+- **7 dec (rădăcina și imagini în conținutul generat):**
+  - Chenarul elementului `html` se desenează și atunci când fundalul lui a trecut pe toată pânza paginii.
+  - `content: url(...)` în `::before` / `::after` pune imaginea în text, între bucățile de text generat. Și navigatorul
+    din sistem încarcă aceste imagini. O imagine care nu se încarcă este lăsată deoparte.
+
+  WPT +18, nicio pierdere.

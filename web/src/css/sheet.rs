@@ -68,8 +68,17 @@ impl Sheet {
     pub fn resolve_urls(&mut self, f: &dyn Fn(&str) -> String) {
         for r in &mut self.rules {
             for d in &mut r.decls {
-                if let Sv::Url(u) = &mut d.value {
-                    *u = f(u);
+                match &mut d.value {
+                    Sv::Url(u) => *u = f(u),
+                    // The images of generated content.
+                    Sv::Content(items) => {
+                        for it in items.iter_mut() {
+                            if let super::props::ContentItem::Url(u) = it {
+                                *u = f(u);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

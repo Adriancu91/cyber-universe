@@ -215,7 +215,15 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     let mut stack = vec![Document::ROOT];
     while let Some(n) = stack.pop() {
         stack.extend(doc.children(n).iter());
-        let urls: Vec<_> = st.get(n).map(|s| s.background_layers().into_iter().filter_map(|l| l.url).collect()).unwrap_or_default();
+        let mut urls: Vec<_> = st.get(n).map(|s| s.background_layers().into_iter().filter_map(|l| l.url).collect()).unwrap_or_default();
+        // Images in ::before / ::after content.
+        for s in [st.before(n), st.after(n)].into_iter().flatten() {
+            for it in s.content.iter().flat_map(|c| c.iter()) {
+                if let cyber_web::css::props::ContentItem::Url(u) = it {
+                    urls.push(std::rc::Rc::from(u.as_str()));
+                }
+            }
+        }
         for u in urls {
             if pics.1.contains_key(&*u) || pics.2.contains_key(&*u) {
                 continue;
@@ -301,6 +309,9 @@ fn decode(data: &[u8]) -> Option<(Vec<u32>, usize, usize)> {
 impl cyber_web::layout::Resources for Pics {
     fn image_size(&self, node: NodeId) -> Option<(f32, f32)> {
         self.0.get(&node).map(|p| (p.1 as f32, p.2 as f32))
+    }
+    fn url_size(&self, url: &str) -> Option<(f32, f32)> {
+        self.1.get(url).map(|p| (p.1 as f32, p.2 as f32))
     }
 }
 

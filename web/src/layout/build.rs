@@ -437,6 +437,8 @@ impl<'a> B<'a> {
         let Some(items) = s.content.clone() else { return };
         self.counter_ops(&s, n);
         let mut text = String::new();
+        // Images split the text: (text before, image box) in order.
+        let mut images: Vec<(String, super::BoxId)> = Vec::new();
         let e = self.doc.element(n);
         let lang_ro = self.lang_of(n).is_some_and(|l| l.starts_with("ro"));
         for it in items.iter() {
@@ -471,26 +473,47 @@ impl<'a> B<'a> {
                     let parts: Vec<String> = all.iter().map(|&v| counter_text(style, v)).collect();
                     text.push_str(&parts.join(sep.as_str()));
                 }
+                // An image that does not load is left out.
+                ContentItem::Url(u) => {
+                    if let Some(size) = self.res.url_size(u) {
+                        let img = self.new_box(Kind::Replaced, None, anon_style(&s, Display::Inline));
+                        self.boxes[img].intrinsic = Some(size);
+                        self.boxes[img].url = Some(Rc::from(u.as_str()));
+                        images.push((core::mem::take(&mut text), img));
+                    }
+                }
             }
         }
+        // The content as inline items styled by `by`.
+        let items_of = |by: super::BoxId, images: &[(String, super::BoxId)], text: &str| -> Vec<Inline> {
+            let mut v = Vec::new();
+            for (t, img) in images {
+                if !t.is_empty() {
+                    v.push(Inline::Text(by, t.clone()));
+                }
+                v.push(Inline::Atomic(*img));
+            }
+            v.push(Inline::Text(by, String::from(text)));
+            v
+        };
         let _ = owner;
         if s.display.is_inline_level() && !s.is_out_of_flow() && s.display == Display::Inline {
             let ib = self.new_box(Kind::InlineBox, None, s.clone());
             out.push(Entry::Inl(Inline::Start(ib)));
-            out.push(Entry::Inl(Inline::Text(ib, text)));
+            out.extend(items_of(ib, &images, &text).into_iter().map(Entry::Inl));
             out.push(Entry::Inl(Inline::End(ib)));
         } else {
             let kind = if s.display.is_inline_level() && !s.is_out_of_flow() { Kind::InlineBlock } else { Kind::Block };
             let b = self.new_box(kind, None, s.clone());
             if matches!(s.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid) {
                 // A flex or grid container: its text is an anonymous item (CSS Flexbox 1 §4).
-                if !whitespace_only(&text) {
+                if !whitespace_only(&text) || !images.is_empty() {
                     let anon = self.new_box(Kind::AnonBlock, None, anon_style(&s, Display::Block));
-                    self.boxes[anon].inlines = vec![Inline::Text(b, text)];
+                    self.boxes[anon].inlines = items_of(b, &images, &text);
                     self.boxes[b].children.push(anon);
                 }
             } else {
-                self.boxes[b].inlines = vec![Inline::Text(b, text)];
+                self.boxes[b].inlines = items_of(b, &images, &text);
             }
             out.push(if kind == Kind::InlineBlock {
                 Entry::Inl(Inline::Atomic(b))

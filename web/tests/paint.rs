@@ -406,3 +406,10 @@ fn fixed_backgrounds_are_placed_in_the_viewport() {
     assert_eq!(at(&p, 10, 5) & 0xFFFFFF, 0x00FF00);
     assert_eq!(at(&p, 10, 15) & 0xFFFFFF, 0x0000FF);
 }
+
+#[test]
+fn the_root_border_shows_when_its_background_goes_to_the_canvas() {
+    let p = render(r#"<style>html{border:4px solid #0000ff; background:transparent} body{background:#00ff00}</style>x"#, 0.0);
+    assert_eq!(at(&p, 1, 8) & 0xFFFFFF, 0x0000FF);
+    assert_eq!(at(&p, 10, 140) & 0xFFFFFF, 0x00FF00);
+}

@@ -231,6 +231,10 @@ impl Resources for PicSet<'_> {
     fn image_size(&self, node: NodeId) -> Option<(f32, f32)> {
         self.get(node).filter(|p| p.w > 0).map(|p| (p.w as f32, p.h as f32))
     }
+
+    fn url_size(&self, url: &str) -> Option<(f32, f32)> {
+        self.url_picture(url).map(|p| (p.1 as f32, p.2 as f32))
+    }
 }
 
 impl Images for PicSet<'_> {
@@ -501,7 +505,10 @@ fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut d
     // The background pictures the styles ask for (each address once; inline ones are relative to the page).
     for &n in &order {
         let Some(s) = styles.get(n) else { continue };
-        for u in s.background_layers().into_iter().filter_map(|l| l.url) {
+        // The images of ::before / ::after content too.
+        let generated = [styles.before(n), styles.after(n)].into_iter().flatten().flat_map(|g| g.content.iter().flat_map(|c| c.iter()));
+        let generated: Vec<alloc::rc::Rc<str>> = generated.filter_map(|it| if let cyber_web::css::props::ContentItem::Url(u) = it { Some(alloc::rc::Rc::from(u.as_str())) } else { None }).collect();
+        for u in s.background_layers().into_iter().filter_map(|l| l.url).chain(generated) {
             if u.is_empty() || page.bg_keys.iter().any(|k| **k == *u) {
                 continue;
             }

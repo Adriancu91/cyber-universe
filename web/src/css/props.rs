@@ -192,6 +192,8 @@ pub enum ContentItem {
     Counter(String, String),
     /// counters(name, separator, style)
     Counters(String, String, String),
+    /// An image: url(...).
+    Url(String),
 }
 
 /// A specified value.
@@ -499,6 +501,7 @@ fn content(v: &[&Cv]) -> Option<Sv> {
     for c in v {
         out.push(match c {
             Cv::Token(Token::Str(s)) => ContentItem::Str(s.clone()),
+            c if url(c).is_some() => ContentItem::Url(url(c)?),
             Cv::Function(f, args) if f.eq_ignore_ascii_case("attr") => {
                 let a = args.iter().find(|c| !c.is_ws())?.ident()?;
                 ContentItem::Attr(a.to_ascii_lowercase())
