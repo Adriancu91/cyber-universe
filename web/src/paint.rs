@@ -165,13 +165,25 @@ fn with_alpha(mut c: Rgba, k: f32) -> Rgba {
     c
 }
 
-/// A style's background image layer, if it has one.
-fn layer_img(s: &ComputedStyle) -> Option<LayerImg> {
-    match (&s.background_gradient, &s.background_image) {
-        (Some(g), _) => Some(LayerImg::Gradient(g.clone())),
-        (None, Some(u)) => Some(LayerImg::Url(u.clone())),
-        _ => None,
+/// A style's background image layers, the bottom one first (the order they are painted in).
+fn layers(s: &ComputedStyle) -> Vec<(LayerImg, crate::style::BgLayer)> {
+    if !s.has_background_image() {
+        return Vec::new();
     }
+    let mut out: Vec<_> = s
+        .background_layers()
+        .into_iter()
+        .filter_map(|l| {
+            let img = match (&l.gradient, &l.url) {
+                (Some(g), _) => LayerImg::Gradient(g.clone()),
+                (None, Some(u)) => LayerImg::Url(u.clone()),
+                _ => return None,
+            };
+            Some((img, l))
+        })
+        .collect();
+    out.reverse();
+    out
 }
 
 struct Builder<'a> {
@@ -187,7 +199,7 @@ pub fn build(lay: &Layout) -> DisplayList {
     if let Some(root) = lay.root {
         // The canvas takes the root's background (or body's, when the root has none) over the whole page; its
         // images are still sized and placed against the root element's box (CSS Backgrounds 3 §2.11.2).
-        let has_bg = |s: &ComputedStyle| s.background_color.a > 0.0 || s.background_gradient.is_some() || s.background_image.is_some();
+        let has_bg = |s: &ComputedStyle| s.background_color.a > 0.0 || s.has_background_image();
         let mut src = root;
         if !has_bg(&lay.boxes[root].style)
             && let Some(&body) = lay.boxes[root].children.first()
@@ -202,10 +214,9 @@ pub fn build(lay: &Layout) -> DisplayList {
             if s.background_color.a > 0.0 {
                 b.out.items.push(Item::Rect { r, color: s.background_color });
             }
-            if let Some(img) = layer_img(&s) {
-                let area = lay.boxes[root].frame.padding_box();
-                let (size, pos, rep) = (s.background_size, s.background_position, s.background_repeat);
-                b.out.items.push(Item::Layer { r, radii: [(0.0, 0.0); 4], area, img, size, pos, rep, alpha: 1.0 });
+            let area = lay.boxes[root].frame.padding_box();
+            for (img, l) in layers(&s) {
+                b.out.items.push(Item::Layer { r, radii: [(0.0, 0.0); 4], area, img, size: l.size, pos: l.position, rep: l.repeat, alpha: 1.0 });
             }
         }
         b.stack(root, 1.0, true);
@@ -422,13 +433,13 @@ impl Builder<'_> {
                 None => Item::Rect { r, color },
             });
         }
-        if let Some(img) = layer_img(&s)
-            && !canvas
-        {
+        if !canvas {
             // The positioning area is the padding box (CSS Backgrounds 3 §3.7).
             let area = bx.frame.padding_box();
-            let (size, pos, rep) = (s.background_size, s.background_position, s.background_repeat);
-            self.out.items.push(Item::Layer { r, radii: radii.unwrap_or([(0.0, 0.0); 4]), area, img, size, pos, rep, alpha });
+            for (img, l) in layers(&s) {
+                let radii = radii.unwrap_or([(0.0, 0.0); 4]);
+                self.out.items.push(Item::Layer { r, radii, area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
+            }
         }
         if let Some(radii) = radii
             && self.rounded_border(r, &s, radii, alpha)

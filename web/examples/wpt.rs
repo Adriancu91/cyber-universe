@@ -213,16 +213,18 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     let mut stack = vec![Document::ROOT];
     while let Some(n) = stack.pop() {
         stack.extend(doc.children(n).iter());
-        let Some(u) = st.get(n).and_then(|s| s.background_image.clone()) else { continue };
-        if pics.1.contains_key(&*u) {
-            continue;
-        }
-        let file = match u.strip_prefix("file://") {
-            Some(f) => PathBuf::from(f),
-            None => resolve(root, path, &u),
-        };
-        if let Some(p) = std::fs::read(file).ok().and_then(|d| decode(&d)) {
-            pics.1.insert(String::from(&*u), p);
+        let urls: Vec<_> = st.get(n).map(|s| s.background_layers().into_iter().filter_map(|l| l.url).collect()).unwrap_or_default();
+        for u in urls {
+            if pics.1.contains_key(&*u) {
+                continue;
+            }
+            let file = match u.strip_prefix("file://") {
+                Some(f) => PathBuf::from(f),
+                None => resolve(root, path, &u),
+            };
+            if let Some(p) = std::fs::read(file).ok().and_then(|d| decode(&d)) {
+                pics.1.insert(String::from(&*u), p);
+            }
         }
     }
     let fonts = fonts();

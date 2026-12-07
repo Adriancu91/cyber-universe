@@ -178,3 +178,7 @@
   apelează o dată pe fiecare nivel al arborelui, deci fiecare nivel ocupa 6,4 KB de stivă. Stilurile cutiilor anonime se
   fac acum într-o funcție separată (`anon_style`, neinlinată); `children_of` ocupă 128 de octeți. Pagina se desenează
   nativ cu 8 KB de stivă; 60 de niveluri de `<div>` încap în 64 KB. QEMU: navigator, navigator-n2, navigator-public trec.
+- **7 dec, mai multe straturi de fundal:** `background` și `background-image / -repeat / -size / -position` acceptă liste
+  separate prin virgulă (CSS Backgrounds 3 §2.2): primul strat e deasupra, listele mai scurte se repetă, culoarea doar în
+  ultimul strat. Navigatorul descarcă imaginile tuturor straturilor. WPT: +6 (`background-image-00x`,
+  `order-of-images`), 0 pierdute. QEMU: navigator, navigator-n2, navigator-public trec.

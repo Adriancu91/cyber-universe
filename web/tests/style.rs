@@ -360,3 +360,35 @@ fn logical_shorthands() {
     assert_eq!(p.border_width, [3.0, 4.0, 3.0, 2.0]);
     assert_eq!(p.inset, [Some(Lp::Px(1.0)), Some(Lp::Px(7.0)), Some(Lp::Px(1.0)), Some(Lp::Px(5.0))]);
 }
+
+#[test]
+fn several_background_layers() {
+    let html = r#"<style>
+        #a { background: url(top.png) no-repeat right 10px / 20px auto, linear-gradient(red, blue), url(under.png) #0f0 }
+        #b { background-image: url(1.png), url(2.png), url(3.png); background-repeat: repeat-x, no-repeat }
+        #c { background: url(x.png), url(y.png); background-image: none }
+        #d { background-position: left, right bottom }
+    </style><div id=a></div><div id=b></div><div id=c></div><div id=d></div>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    let a = s("#a").background_layers();
+    assert_eq!(a.len(), 3);
+    assert_eq!(a[0].url.as_deref(), Some("top.png"));
+    assert_eq!(a[0].repeat, (Repeat::NoRepeat, Repeat::NoRepeat));
+    assert_eq!(a[0].position, (Lp::Pct(100.0), Lp::Px(10.0)));
+    assert_eq!(a[0].size, BgSize::Lens(Some(Lp::Px(20.0)), None));
+    assert!(a[1].gradient.is_some() && a[1].url.is_none());
+    assert_eq!(a[1].repeat, (Repeat::Repeat, Repeat::Repeat));
+    assert_eq!(a[2].url.as_deref(), Some("under.png"));
+    assert_eq!(s("#a").background_color, rgb(0, 255, 0));
+    // Shorter lists repeat over the images.
+    let b = s("#b").background_layers();
+    assert_eq!(b.iter().map(|l| l.repeat.0).collect::<Vec<_>>(), [Repeat::Repeat, Repeat::NoRepeat, Repeat::Repeat]);
+    assert_eq!(b[2].url.as_deref(), Some("3.png"));
+    // A single later value drops the earlier layers.
+    let c = s("#c");
+    assert_eq!(c.background_layers().len(), 1);
+    assert!(!c.has_background_image());
+    assert!(c.background_more.as_ref().is_none_or(|m| m.images.is_empty()));
+    assert_eq!(s("#d").background_more.as_ref().unwrap().pos_x, [Lp::Pct(100.0)]);
+}

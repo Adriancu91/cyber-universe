@@ -97,7 +97,7 @@
     apoi cutiile poziționate după `z-index`; desenarea într-un tablou de pixeli 0x00RRGGBB, derulat și tăiat, cu
     amestec pentru transparență și glifele netezite; `DisplayList::hit` = testul de lovire (ce element e sub un punct).
     Fundalul paginii vine de la `html` sau, dacă lipsește, de la `body` (ca în standard).
-    Fundalurile: culoarea, apoi imaginea (`url()` prin `Images::url_picture`, cu transparență, sau un degrade),
+    Fundalurile: culoarea, apoi straturile de imagine (mai multe, separate prin virgulă: ultimul jos, primul sus), fiecare (`url()` prin `Images::url_picture`, cu transparență, sau un degrade),
     așezată în cutia de umplere, mărită, poziționată și repetată ca în CSS Backgrounds 3; marginile se aliniază
     la pixeli ca dreptunghiurile simple.
     Un element transformat se desenează ca unitate, apoi tot ce a desenat trece prin matricea lui: dreptunghiurile

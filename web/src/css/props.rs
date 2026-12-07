@@ -206,6 +206,8 @@ pub enum Sv {
     Pos(Len, Len),
     /// background-size: width and height (None = auto).
     Size(Option<Len>, Option<Len>),
+    /// The background list properties with several layers (comma-separated): one value per layer, the top one first.
+    Layers(Vec<Sv>),
     /// background-image: a gradient.
     Gradient(Rc<super::gradient::Specified>),
     /// aspect-ratio: width / height, and whether `auto` came with it (a replaced element's own ratio wins).
@@ -511,6 +513,12 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     if p == Content {
         return content(v);
     }
+    if matches!(p, BackgroundImage | BackgroundRepeat | BackgroundSize | BackgroundPositionX | BackgroundPositionY)
+        && v.iter().any(|c| is_comma(c))
+    {
+        let layers = v.split(|c| is_comma(c)).map(|l| parse_longhand(p, l, &[])).collect::<Option<Vec<_>>>()?;
+        return Some(Sv::Layers(layers));
+    }
     if p == TextDecorationLine {
         let mut bits = 0;
         for c in v {
@@ -568,9 +576,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         return v.last().and_then(|c| c.ident()).map(|_| Sv::Kw("auto"));
     }
     if p == BackgroundSize {
-        // The first layer's size (the others are not drawn yet).
-        let first: Vec<&Cv> = v.split(|c| matches!(c, Cv::Token(Token::Comma))).next()?.to_vec();
-        return bg_size(&first);
+        return bg_size(v);
     }
     if p == BackgroundRepeat {
         // Per axis: 0 repeat, 1 no-repeat, 2 space, 3 round; the value is x * 4 + y.
@@ -1332,23 +1338,27 @@ fn bg_size(v: &[&Cv]) -> Option<Sv> {
     }
 }
 
+fn is_comma(c: &Cv) -> bool {
+    matches!(c, Cv::Token(Token::Comma))
+}
+
+/// One value per layer, or the value alone when there is one layer.
+fn per_layer(mut v: Vec<Sv>) -> Sv {
+    if v.len() == 1 { v.pop().unwrap_or(Sv::Kw("none")) } else { Sv::Layers(v) }
+}
+
 fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
-    // Several layers: the color comes from the last one, the image from the first (the others are later steps).
-    let layers: Vec<&[Cv]> = raw.split(|c| matches!(c, Cv::Token(Token::Comma))).collect();
-    let mut out = vec![
-        (BackgroundColor, Sv::Color(Color::Rgba(color::Rgba::TRANSPARENT))),
-        (BackgroundImage, Sv::Kw("none")),
-        (BackgroundRepeat, Sv::Int(0)),
-        (BackgroundPositionX, Sv::Len(Len::pct(0.0))),
-        (BackgroundPositionY, Sv::Len(Len::pct(0.0))),
-        (BackgroundSize, Sv::Size(None, None)),
-    ];
+    // Each comma-separated layer sets its image, repeat, position and size; only the last one may hold the color.
+    let layers: Vec<&[Cv]> = raw.split(is_comma).collect();
+    let mut color = Sv::Color(Color::Rgba(color::Rgba::TRANSPARENT));
+    let (mut imgs, mut reps, mut xs, mut ys, mut sizes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (li, layer) in layers.iter().enumerate() {
         let last = li == layers.len() - 1;
         let v: Vec<&Cv> = layer.iter().filter(|c| !c.is_ws()).collect();
         let mut i = 0;
         let mut pos: Vec<&Cv> = Vec::new();
         let mut rep: Vec<&Cv> = Vec::new();
+        let (mut img, mut size) = (Sv::Kw("none"), Sv::Size(None, None));
         while i < v.len() {
             let c = v[i];
             if matches!(c, Cv::Token(Token::Delim('/'))) {
@@ -1358,18 +1368,13 @@ fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
                 while i < v.len() && i < start + 2 && (length(v[i], true).is_some() || kw(v[i], &["auto", "cover", "contain"]).is_some()) {
                     i += 1;
                 }
-                let size = bg_size(&v[start..i])?;
-                if li == 0 {
-                    out[5].1 = size;
-                }
+                size = bg_size(&v[start..i])?;
                 continue;
             }
             if last && let Some(col) = color_of(c) {
-                out[0].1 = col;
-            } else if let Some(img) = parse_longhand(BackgroundImage, &[c], &[]) {
-                if li == 0 {
-                    out[1].1 = img;
-                }
+                color = col;
+            } else if let Some(im) = parse_longhand(BackgroundImage, &[c], &[]) {
+                img = im;
             } else if kw(c, REPEAT).is_some() {
                 rep.push(c);
             } else if kw(c, &["scroll", "fixed", "local", "border-box", "padding-box", "content-box", "text"]).is_some() {
@@ -1380,18 +1385,21 @@ fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
             }
             i += 1;
         }
-        if li == 0 {
-            if !rep.is_empty() {
-                out[2].1 = parse_longhand(BackgroundRepeat, &rep, &[])?;
-            }
-            if !pos.is_empty() {
-                let (x, y) = position(&pos)?;
-                out[3].1 = x;
-                out[4].1 = y;
-            }
-        }
+        imgs.push(img);
+        sizes.push(size);
+        reps.push(if rep.is_empty() { Sv::Int(0) } else { parse_longhand(BackgroundRepeat, &rep, &[])? });
+        let (x, y) = if pos.is_empty() { (Sv::Len(Len::pct(0.0)), Sv::Len(Len::pct(0.0))) } else { position(&pos)? };
+        xs.push(x);
+        ys.push(y);
     }
-    Some(out)
+    Some(vec![
+        (BackgroundColor, color),
+        (BackgroundImage, per_layer(imgs)),
+        (BackgroundRepeat, per_layer(reps)),
+        (BackgroundPositionX, per_layer(xs)),
+        (BackgroundPositionY, per_layer(ys)),
+        (BackgroundSize, per_layer(sizes)),
+    ])
 }
 
 /// background-position with one or two values (the four-value form is a later step).
@@ -1630,9 +1638,14 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         }
         "background" => background(raw),
         "background-position" => {
-            let first: Vec<&Cv> = raw.split(|c| matches!(c, Cv::Token(Token::Comma))).next()?.iter().filter(|c| !c.is_ws()).collect();
-            let (x, y) = position(&first)?;
-            Some(vec![(BackgroundPositionX, x), (BackgroundPositionY, y)])
+            let (mut xs, mut ys) = (Vec::new(), Vec::new());
+            for layer in raw.split(is_comma) {
+                let v: Vec<&Cv> = layer.iter().filter(|c| !c.is_ws()).collect();
+                let (x, y) = position(&v)?;
+                xs.push(x);
+                ys.push(y);
+            }
+            Some(vec![(BackgroundPositionX, per_layer(xs)), (BackgroundPositionY, per_layer(ys))])
         }
         "font" => font(&v, raw),
         "list-style" => {

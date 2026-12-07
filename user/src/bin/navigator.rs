@@ -481,12 +481,14 @@ fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut d
     let styles = style_document(&doc, &sheets, dev);
     // The background pictures the styles ask for (each address once; inline ones are relative to the page).
     for &n in &order {
-        let Some(u) = styles.get(n).and_then(|s| s.background_image.clone()) else { continue };
-        if u.is_empty() || page.bg_keys.iter().any(|k| **k == *u) {
-            continue;
+        let Some(s) = styles.get(n) else { continue };
+        for u in s.background_layers().into_iter().filter_map(|l| l.url) {
+            if u.is_empty() || page.bg_keys.iter().any(|k| **k == *u) {
+                continue;
+            }
+            page.images.push(html::resolve(&base, &u).unwrap_or_else(|| String::from(&*u)));
+            page.bg_keys.push(String::from(&*u));
         }
-        page.images.push(html::resolve(&base, &u).unwrap_or_else(|| String::from(&*u)));
-        page.bg_keys.push(String::from(&*u));
     }
     page.pics = page.images.iter().map(|_| None).collect();
     let pics = PicSet::of(&page);

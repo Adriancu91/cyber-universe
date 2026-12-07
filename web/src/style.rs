@@ -276,6 +276,27 @@ pub enum BgSize {
     Lens(Option<Lp>, Option<Lp>),
 }
 
+/// The background layers after the first, per property (CSS Backgrounds 3 §2.2): an empty list means the property
+/// has one value. The number of layers is the number of images; shorter lists repeat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BgMore {
+    pub images: Vec<(Option<Rc<str>>, Option<Rc<CGradient>>)>,
+    pub repeat: Vec<(Repeat, Repeat)>,
+    pub size: Vec<BgSize>,
+    pub pos_x: Vec<Lp>,
+    pub pos_y: Vec<Lp>,
+}
+
+/// One background layer, as painted.
+#[derive(Clone, Debug)]
+pub struct BgLayer {
+    pub url: Option<Rc<str>>,
+    pub gradient: Option<Rc<CGradient>>,
+    pub repeat: (Repeat, Repeat),
+    pub size: BgSize,
+    pub position: (Lp, Lp),
+}
+
 /// background-repeat on one axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Repeat {
@@ -433,6 +454,8 @@ pub struct ComputedStyle {
     pub background_repeat: (Repeat, Repeat),
     pub background_position: (Lp, Lp),
     pub background_size: BgSize,
+    /// The layers after the first (None: a single layer).
+    pub background_more: Option<Rc<BgMore>>,
     pub font_family: Rc<[String]>,
     pub font_size: f32,
     pub font_weight: u16,
@@ -567,6 +590,7 @@ impl ComputedStyle {
             background_repeat: (Repeat::Repeat, Repeat::Repeat),
             background_position: (Lp::Pct(0.0), Lp::Pct(0.0)),
             background_size: BgSize::Lens(None, None),
+            background_more: None,
             font_family: Rc::from(vec![String::from("serif")]),
             font_size: MEDIUM,
             font_weight: 400,
@@ -731,11 +755,24 @@ impl ComputedStyle {
             BackgroundImage => {
                 self.background_image = src.background_image.clone();
                 self.background_gradient = src.background_gradient.clone();
+                self.set_more(|m| &mut m.images, src.more().map(|m| m.images.clone()).unwrap_or_default());
             }
-            BackgroundRepeat => self.background_repeat = src.background_repeat,
-            BackgroundSize => self.background_size = src.background_size,
-            BackgroundPositionX => self.background_position.0 = src.background_position.0,
-            BackgroundPositionY => self.background_position.1 = src.background_position.1,
+            BackgroundRepeat => {
+                self.background_repeat = src.background_repeat;
+                self.set_more(|m| &mut m.repeat, src.more().map(|m| m.repeat.clone()).unwrap_or_default());
+            }
+            BackgroundSize => {
+                self.background_size = src.background_size;
+                self.set_more(|m| &mut m.size, src.more().map(|m| m.size.clone()).unwrap_or_default());
+            }
+            BackgroundPositionX => {
+                self.background_position.0 = src.background_position.0;
+                self.set_more(|m| &mut m.pos_x, src.more().map(|m| m.pos_x.clone()).unwrap_or_default());
+            }
+            BackgroundPositionY => {
+                self.background_position.1 = src.background_position.1;
+                self.set_more(|m| &mut m.pos_y, src.more().map(|m| m.pos_y.clone()).unwrap_or_default());
+            }
             FontFamily => self.font_family = src.font_family.clone(),
             FontSize => self.font_size = src.font_size,
             FontWeight => self.font_weight = src.font_weight,
@@ -825,6 +862,66 @@ impl ComputedStyle {
     }
 
     /// Applies one specified value (already checked by the property's grammar).
+    fn more(&self) -> Option<&BgMore> {
+        self.background_more.as_deref()
+    }
+
+    /// Sets one property's later background layers (dropping the whole record when no property has any).
+    fn set_more<T>(&mut self, field: impl Fn(&mut BgMore) -> &mut Vec<T>, v: Vec<T>) {
+        if v.is_empty() && self.background_more.is_none() {
+            return;
+        }
+        let m = Rc::make_mut(self.background_more.get_or_insert_with(Default::default));
+        *field(m) = v;
+        if *m == BgMore::default() {
+            self.background_more = None;
+        }
+    }
+
+    /// The background layers, the top one first (CSS Backgrounds 3 §2.2): one per image, the other lists repeated
+    /// to that length.
+    pub fn background_layers(&self) -> Vec<BgLayer> {
+        let more = self.more();
+        let n = 1 + more.map_or(0, |m| m.images.len());
+        let pick = |first: &dyn Fn() -> BgLayer, i: usize| -> BgLayer {
+            let mut l = first();
+            if i == 0 {
+                return l;
+            }
+            let Some(m) = more else { return l };
+            let nth = |len: usize| i % (len + 1);
+            (l.url, l.gradient) = m.images[i - 1].clone();
+            if let k @ 1.. = nth(m.repeat.len()) {
+                l.repeat = m.repeat[k - 1];
+            }
+            if let k @ 1.. = nth(m.size.len()) {
+                l.size = m.size[k - 1];
+            }
+            if let k @ 1.. = nth(m.pos_x.len()) {
+                l.position.0 = m.pos_x[k - 1];
+            }
+            if let k @ 1.. = nth(m.pos_y.len()) {
+                l.position.1 = m.pos_y[k - 1];
+            }
+            l
+        };
+        let first = || BgLayer {
+            url: self.background_image.clone(),
+            gradient: self.background_gradient.clone(),
+            repeat: self.background_repeat,
+            size: self.background_size,
+            position: self.background_position,
+        };
+        (0..n).map(|i| pick(&first, i)).collect()
+    }
+
+    /// Whether any background layer has an image.
+    pub fn has_background_image(&self) -> bool {
+        self.background_image.is_some()
+            || self.background_gradient.is_some()
+            || self.more().is_some_and(|m| m.images.iter().any(|(u, g)| u.is_some() || g.is_some()))
+    }
+
     fn apply(&mut self, p: Prop, v: &Sv, parent: &ComputedStyle, cx: &LenCx) {
         use Prop::*;
         let lp = |v: &Sv| -> Option<Lp> {
@@ -961,23 +1058,29 @@ impl ComputedStyle {
                 }
             }
             BackgroundImage => {
-                self.background_image = if let Sv::Url(u) = v { Some(Rc::from(u.as_str())) } else { None };
                 let current = self.color;
-                self.background_gradient = match v {
-                    Sv::Gradient(g) => g
-                        .map(
-                            |c| match c {
-                                crate::css::color::Color::Current => current,
-                                crate::css::color::Color::Rgba(c) => *c,
-                            },
-                            |l| len_lp(l, cx),
-                        )
-                        .map(Rc::new),
-                    _ => None,
+                let one = |v: &Sv| -> (Option<Rc<str>>, Option<Rc<CGradient>>) {
+                    let url = if let Sv::Url(u) = v { Some(Rc::from(u.as_str())) } else { None };
+                    let gradient = match v {
+                        Sv::Gradient(g) => g
+                            .map(
+                                |c| match c {
+                                    crate::css::color::Color::Current => current,
+                                    crate::css::color::Color::Rgba(c) => *c,
+                                },
+                                |l| len_lp(l, cx),
+                            )
+                            .map(Rc::new),
+                        _ => None,
+                    };
+                    (url, gradient)
                 };
+                let (first, rest) = layers(v);
+                (self.background_image, self.background_gradient) = one(first);
+                self.set_more(|m| &mut m.images, rest.iter().map(one).collect());
             }
             BackgroundSize => {
-                self.background_size = match v {
+                let one = |v: &Sv| match v {
                     Sv::Kw("cover") => BgSize::Cover,
                     Sv::Kw("contain") => BgSize::Contain,
                     Sv::Size(a, b) => {
@@ -985,29 +1088,41 @@ impl ComputedStyle {
                         BgSize::Lens(f(a), f(b))
                     }
                     _ => BgSize::Lens(None, None),
-                }
+                };
+                let (first, rest) = layers(v);
+                self.background_size = one(first);
+                self.set_more(|m| &mut m.size, rest.iter().map(one).collect());
             }
             BackgroundRepeat => {
-                let code = if let Sv::Int(c) = v { *c } else { 0 };
-                let axis = |k: i32| match k {
-                    1 => Repeat::NoRepeat,
-                    2 => Repeat::Space,
-                    3 => Repeat::Round,
-                    _ => Repeat::Repeat,
+                let one = |v: &Sv| {
+                    let code = if let Sv::Int(c) = v { *c } else { 0 };
+                    let axis = |k: i32| match k {
+                        1 => Repeat::NoRepeat,
+                        2 => Repeat::Space,
+                        3 => Repeat::Round,
+                        _ => Repeat::Repeat,
+                    };
+                    (axis(code / 4), axis(code % 4))
                 };
-                self.background_repeat = (axis(code / 4), axis(code % 4));
+                let (first, rest) = layers(v);
+                self.background_repeat = one(first);
+                self.set_more(|m| &mut m.repeat, rest.iter().map(one).collect());
             }
             BackgroundPositionX | BackgroundPositionY => {
-                let val = match kw(v) {
+                let one = |v: &Sv| match kw(v) {
                     "left" | "top" => Lp::Pct(0.0),
                     "center" => Lp::Pct(50.0),
                     "right" | "bottom" => Lp::Pct(100.0),
                     _ => lp(v).unwrap_or(Lp::ZERO),
                 };
+                let (first, rest) = layers(v);
+                let rest = rest.iter().map(one).collect();
                 if p == BackgroundPositionX {
-                    self.background_position.0 = val;
+                    self.background_position.0 = one(first);
+                    self.set_more(|m| &mut m.pos_x, rest);
                 } else {
-                    self.background_position.1 = val;
+                    self.background_position.1 = one(first);
+                    self.set_more(|m| &mut m.pos_y, rest);
                 }
             }
             FontFamily => {
@@ -1872,4 +1987,12 @@ pub fn style_elements(doc: &Document, device: &Device) -> Vec<String> {
         stack.extend(doc.children(n).iter().rev());
     }
     out
+}
+
+/// A background list value: the first layer's value and the others'.
+fn layers(v: &Sv) -> (&Sv, &[Sv]) {
+    match v {
+        Sv::Layers(l) if !l.is_empty() => (&l[0], &l[1..]),
+        _ => (v, &[]),
+    }
 }
