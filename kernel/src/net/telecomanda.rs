@@ -189,14 +189,20 @@ pub fn status() -> String {
         Some((a, p)) => format!("se uita: {}:{}", ip(a), p),
         None => String::from("nimeni nu se uita"),
     };
+    // P6-404: started by a list (`telecomanda <minute>`): when the machine restarts by itself.
+    let left = match crate::shell::auto::stay_left_ms() {
+        Some(ms) => format!("; repornire automata in {} min {} s", ms / 60_000, ms / 1000 % 60),
+        None => String::new(),
+    };
     format!(
-        "telecomanda: merge pe portul {} (cheia din {}); {}{}; sesiuni: {}; chei gresite: {}",
+        "telecomanda: merge pe portul {} (cheia din {}); {}{}; sesiuni: {}; chei gresite: {}{}",
         PORT.load(Ordering::Relaxed),
         *KEY_FROM.lock(),
         client,
         if controlling() { " (CONTROL: tastatura si mouse de la distanta)" } else { " (doar vedere)" },
         SESSIONS.load(Ordering::Relaxed),
-        FAILS.load(Ordering::Relaxed)
+        FAILS.load(Ordering::Relaxed),
+        left
     )
 }
 

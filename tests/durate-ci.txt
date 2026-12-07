@@ -26,6 +26,8 @@ appwindow 63
 auto 29
 auto-agent 41
 auto-ceas 11
+auto-telecomanda 20
+auto-telecomanda-fara-cheie 11
 auto-intrerupt 29
 auto-placa 30
 boot 47

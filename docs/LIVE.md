@@ -296,5 +296,10 @@ rândul `pregateste-disc: GATA: … cu cyber.rw`; un refuz se termină cu `REFUZ
   portul serial, ca s-o poată citi testul), una greșită refuzată, cea bună acceptată, textul cu diacritice + Enter și mouse-ul ajung în
   cozile nucleului exact; clicul fără desktop refuzat cu motivul; o comandă de placă oprește controlul pe loc și `control` e refuzat
   până se termină; a treia verificare a ecranului = aceeași sumă.
-- Urmează: fila „Ecran OS” în panoul de pe TUF (pasul 3, cu laboratorul), parola într-o fereastră a desktopului, apoi proba de ~30 min
-  pe workstation.
+- **Pornirea de probă din listă (pasul 5, P6-404):** rândul `telecomanda <minute>` (1–120) în `auto\teste.txt` nu e o comandă, ci o
+  setare a listei: după ultimul rând, OS-ul pornește `telecomanda` (portul 2324, cheia `telecomanda.cheie` de pe stick), închide lista
+  (redenumită, ca de obicei), merge mai departe la desktop și **repornește singur după <minute>** (înapoi în Windows). Raportul listei
+  spune ora și adresa; `telecomanda stare` arată cât a mai rămas. Fără cheie (sau fără rețea / ecran) motivul intră în raport și
+  repornirea vine imediat, ca la orice listă. Nimic pentru placa video. Exemplu pentru proba de ~30 min: o listă cu `uptime` și
+  `telecomanda 30`. Proba: scenariile QEMU `auto-telecomanda` și `auto-telecomanda-fara-cheie`.
+- Urmează: fila „Ecran OS” în panoul de pe TUF (pasul 3, cu laboratorul), apoi proba de ~30 min pe workstation.
