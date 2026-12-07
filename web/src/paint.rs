@@ -425,7 +425,12 @@ impl Builder<'_> {
         let bx = &self.lay.boxes[b];
         // Flex and grid items with a z-index make stacking contexts, like positioned boxes (Flexbox §4.3, Grid §9).
         let items = matches!(bx.style.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid);
-        for &k in bx.captions.iter().chain(bx.children.iter()) {
+        let mut kids: Vec<BoxId> = bx.captions.iter().chain(bx.children.iter()).copied().collect();
+        if items {
+            // Order-modified document order (stable: tree order among equals).
+            kids.sort_by_key(|&k| self.style(k).order);
+        }
+        for k in kids {
             if self.lay.boxes[k].clamped {
                 continue;
             }
@@ -440,6 +445,11 @@ impl Builder<'_> {
                 // Painted with the inline content (flex and grid items are never in a line: they paint here).
             } else if self.style(k).opacity < 1.0 || self.style(k).has_transform() {
                 positioned.push(k);
+            } else if items {
+                // A flex or grid item paints like an inline block, whole, in order-modified document order
+                // (CSS Flexbox 1 §5.4, CSS Grid 1 §9): with the floats, which paint the same way, before any inline
+                // content (a flex or grid container has none of its own).
+                floats.push(k);
             } else {
                 blocks.push(k);
                 if self.clip_of(k).is_some() {

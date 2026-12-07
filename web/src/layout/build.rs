@@ -475,7 +475,16 @@ impl<'a> B<'a> {
         } else {
             let kind = if s.display.is_inline_level() && !s.is_out_of_flow() { Kind::InlineBlock } else { Kind::Block };
             let b = self.new_box(kind, None, s.clone());
-            self.boxes[b].inlines = vec![Inline::Text(b, text)];
+            if matches!(s.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid) {
+                // A flex or grid container: its text is an anonymous item (CSS Flexbox 1 §4).
+                if !whitespace_only(&text) {
+                    let anon = self.new_box(Kind::AnonBlock, None, anon_style(&s, Display::Block));
+                    self.boxes[anon].inlines = vec![Inline::Text(b, text)];
+                    self.boxes[b].children.push(anon);
+                }
+            } else {
+                self.boxes[b].inlines = vec![Inline::Text(b, text)];
+            }
             out.push(if kind == Kind::InlineBlock {
                 Entry::Inl(Inline::Atomic(b))
             } else if s.float != Float::None {

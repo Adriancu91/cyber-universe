@@ -338,3 +338,10 @@ fn byte_order_mark_is_not_text() {
     assert!(!d.text_content(cyber_web::dom::Document::ROOT).contains('\u{FEFF}'));
     assert_eq!(d.quirks, cyber_web::dom::Quirks::No);
 }
+
+#[test]
+fn generated_flex_container_keeps_its_text() {
+    // ::after with display: flex: its text becomes an anonymous flex item.
+    let (d, l) = lay(r#"<style>#g::after { content: "abc"; display: flex; width: 100px }</style><div id=g></div>"#, 300.0);
+    assert!(bb(&d, &l, "#g").h > 0.0);
+}

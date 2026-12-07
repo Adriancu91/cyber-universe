@@ -225,3 +225,7 @@
   se măsoară împreună cu capetele inline care se închid după el (marginea negativă din `firefox-bug-1881495`).
   WPT: +144, 20 pierdute (17 subgrid în grid-lanes, încă nefăcut, și 3 cu JavaScript — treceau din întâmplare).
   Capturile QEMU navigator / n1 / stil s-au schimbat: celulele de tabel nu mai țin spațiul final. Bara **29,4 %**.
+- **7 dec, pictarea elementelor flex / grid și textul generat flex:** fiecare element flex / grid se pictează întreg,
+  ca un inline-block, în ordinea dată de `order` (CSS Flexbox 1 §5.4, CSS Grid 1 §9), nu „turtit” (toate fundalurile,
+  apoi tot conținutul); `::before` / `::after` cu `display: flex` / `grid` își păstrează textul ca element anonim.
+  WPT: +16, 0 pierdute.

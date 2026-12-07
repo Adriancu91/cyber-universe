@@ -314,3 +314,16 @@ fn overflow_clips_positioned_descendants_it_contains() {
     assert_eq!(at(&p, 52, 10), 0xFFFFFF);
     assert_eq!(at(&p, 70, 35), 0x00FF00);
 }
+
+#[test]
+fn flex_items_paint_whole_and_generated_flex_text_shows() {
+    // Each flex item paints like an inline block: b's background covers a's overflowing child.
+    let p = render(
+        r#"<style>body { margin: 0 } .f { display: flex } .f > div { width: 10px; height: 10px; flex: none }</style>
+        <div class=f><div><div style="width: 20px; height: 10px; background: red"></div></div>
+        <div style="background: blue"></div></div>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 5, 5), 0xFF0000);
+    assert_eq!(at(&p, 15, 5), 0x0000FF);
+}
