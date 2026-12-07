@@ -55,7 +55,7 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
 
 ## Wi-Fi (C-118, pasul W0: doar citire)
 
-- `wifi.rs` — comanda `wifi` / `wifi identifica` (P6-88): funcțiile Intel de clasă 02:80 din PCI (AX201 = `8086:43F0`, CNVi la
+- `wifi/mod.rs` — comanda `wifi` / `wifi identifica` (P6-88): funcțiile Intel de clasă 02:80 din PCI (AX201 = `8086:43F0`, CNVi la
   `00:14.3` pe ASUS TUF F15): ID-uri, subsistem, revizie, integrat (magistrala 0 = CNVi) sau pe M.2, Command, starea D, BAR-uri,
   legătura PCIe, lista de capabilități; **doar dacă** firmware-ul a lăsat placa în D0 cu Memory Space pornit, cinci registre CSR
   (`HW_IF_CONFIG`, `RESET`, `GP_CNTRL`, `HW_REV`, `HW_RF_ID`) prin fereastra doar-citire a nivelului 0 GPU. Zero scrieri. Intră și
@@ -64,6 +64,12 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
   prin fereastră: `HW_IF_CONFIG@000=010000ed`), `analiza-gpu` (componenta în JSON), `testtot`; decodarea testată la pornire.
 - **Surse:** iwlwifi (`iwl-csr.h`, GPL-2.0 OR BSD-3) citit doar ca specificație — offset-uri și câmpuri, codul e scris de noi;
   PCI Local Bus / PCI Express Base. Firmware-ul Intel și driverul Windows nu se deschid (licența).
+- `wifi/ieee80211.rs` (P6-TUF-91 pasul 1, pentru W2): cititorul cadrelor beacon / probe response (IEEE 802.11-2020 §9.3.3,
+  §9.4.2): BSSID, SSID (sau „ascunsă”), canalul (DS Parameter Set, altfel HT Operation), securitatea din RSN / WPA / bitul
+  Privacy (deschisă, WEP, WPA, WPA2, WPA3, WPA2/WPA3, Enterprise, OWE). Un cadru cu elemente care trec de capăt e refuzat întreg.
+  `report_line` = rândul pentru hub: doar numărul de rețele și canalele, niciodată nume sau adrese.
+  **Test:** la pornire (build-urile de test), cu cadre construite de test: 9 feluri de securitate, rețele ascunse, probe
+  response cu HT Control, 7 cadre stricate refuzate.
 
 ## Plăci video (nivel 0, doar citire)
 
