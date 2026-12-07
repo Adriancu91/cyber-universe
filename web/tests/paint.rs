@@ -1,0 +1,121 @@
+//! Painting: the display list, the drawn pixels and the hit test.
+
+use cyber_web::css::media::Device;
+use cyber_web::css::sheet::{Origin, Sheet};
+use cyber_web::dom::Document;
+use cyber_web::font::{FontSet, Generic, Slot};
+use cyber_web::html::{Options, parse};
+use cyber_web::layout::{Layout, NoResources, layout};
+use cyber_web::paint::{DisplayList, NoImages, Target, build, draw};
+use cyber_web::style::{style_document, style_elements};
+
+fn fonts() -> FontSet {
+    let mut s = FontSet::new();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../boot/initrd/fonts/");
+    for (f, slot) in [("Go-Regular.ttf", Slot::Regular), ("Go-Bold.ttf", Slot::Bold)] {
+        let d: &'static [u8] = Box::leak(std::fs::read(format!("{dir}{f}")).unwrap().into_boxed_slice());
+        s.add(d, &[Generic::Sans, Generic::Serif, Generic::Mono], slot).unwrap();
+    }
+    s
+}
+
+struct Page {
+    doc: Document,
+    lay: Layout,
+    list: DisplayList,
+    px: Vec<u32>,
+}
+
+const W: usize = 200;
+const H: usize = 150;
+
+fn render(html: &str, scroll_y: f32) -> Page {
+    let f = fonts();
+    let doc = parse(&format!("<!doctype html><style>html,body{{margin:0}} body{{font:16px sans-serif}}</style>{html}"), Options::default());
+    let dev = Device { width: W as f32, height: H as f32, print: false };
+    let sheets: Vec<Sheet> = style_elements(&doc, &dev).iter().map(|s| Sheet::parse(s, Origin::Author)).collect();
+    let st = style_document(&doc, &sheets, dev);
+    let lay = layout(&doc, &st, &f, &NoResources, W as f32, H as f32);
+    let list = build(&lay);
+    let mut px = vec![0x00FF_FFFF; W * H];
+    draw(&list, &mut Target { pixels: &mut px, width: W, height: H, stride: W, scroll_x: 0.0, scroll_y }, &f, &NoImages);
+    Page { doc, lay, list, px }
+}
+
+fn at(p: &Page, x: usize, y: usize) -> u32 {
+    p.px[y * W + x]
+}
+
+#[test]
+fn backgrounds_and_borders() {
+    let p = render(r#"<div style="margin:10px;width:50px;height:20px;background:#f00;border:5px solid #00f"></div>"#, 0.0);
+    assert_eq!(at(&p, 12, 12), 0x0000FF); // border
+    assert_eq!(at(&p, 30, 25), 0xFF0000); // background
+    assert_eq!(at(&p, 69, 39), 0x0000FF); // bottom-right border corner (10 + 5 + 50 + 5 = 70)
+    assert_eq!(at(&p, 71, 25), 0xFFFFFF); // outside
+    // Half-transparent: blended with white.
+    let p = render(r#"<div style="height:10px;background:rgba(0,0,0,0.5)"></div>"#, 0.0);
+    let v = at(&p, 5, 5) & 0xFF;
+    assert!((126..=129).contains(&v), "{v:x}");
+    // The body's background covers the whole canvas.
+    let p = render(r#"<body style="background:#0f0"><p style="margin:0">x</p>"#, 0.0);
+    assert_eq!(at(&p, W - 1, H - 1), 0x00FF00);
+}
+
+#[test]
+fn text_is_drawn_with_smooth_edges() {
+    let p = render(r#"<p style="margin:0;color:#000;font-size:20px">Hello</p>"#, 0.0);
+    let ink: Vec<u32> = p.px[..W * 30].iter().map(|v| 255 - (v & 0xFF)).collect();
+    assert!(ink.iter().filter(|&&v| v == 255).count() > 40);
+    assert!(ink.iter().any(|&v| v > 30 && v < 220));
+    // Nothing right of the text's width.
+    let w = p.lay.boxes.iter().flat_map(|b| b.lines.iter()).map(|l| l.pieces.len()).sum::<usize>();
+    assert!(w >= 1);
+    assert!((100..W).all(|x| (0..30).all(|y| at(&p, x, y) == 0xFFFFFF)));
+    // Underline: a full row of ink under the baseline.
+    let p = render(r#"<p style="margin:0;font-size:20px"><u>________ abc</u></p>"#, 0.0);
+    assert!((0..30).any(|y| (40..60).all(|x| at(&p, x, y) != 0xFFFFFF)));
+}
+
+#[test]
+fn clipping_and_scrolling() {
+    let p = render(r#"<div style="width:40px;height:20px;overflow:hidden"><div style="width:100px;height:100px;background:#f00"></div></div>"#, 0.0);
+    assert_eq!(at(&p, 39, 19), 0xFF0000);
+    assert_eq!(at(&p, 41, 5), 0xFFFFFF);
+    assert_eq!(at(&p, 5, 21), 0xFFFFFF);
+    // Scrolled down by 30 px: a box at y 40..60 shows at 10..30.
+    let p = render(r#"<div style="margin-top:40px;height:20px;background:#00f"></div>"#, 30.0);
+    assert_eq!(at(&p, 5, 9), 0xFFFFFF);
+    assert_eq!(at(&p, 5, 10), 0x0000FF);
+    assert_eq!(at(&p, 5, 29), 0x0000FF);
+    assert_eq!(at(&p, 5, 30), 0xFFFFFF);
+}
+
+#[test]
+fn paint_order() {
+    // A positioned box paints over a later in-flow one; a higher z-index over a lower one.
+    let p = render(
+        r#"<div style="position:absolute;top:0;left:0;width:50px;height:50px;background:#f00;z-index:2"></div>
+           <div style="position:absolute;top:10px;left:10px;width:50px;height:50px;background:#0f0;z-index:1"></div>
+           <div style="height:100px;background:#00f"></div>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 20, 20), 0xFF0000);
+    assert_eq!(at(&p, 55, 55), 0x00FF00);
+    assert_eq!(at(&p, 100, 80), 0x0000FF);
+    // A float paints over the in-flow block's background, the block's text over the float's background.
+    let p = render(r#"<div style="float:left;width:30px;height:30px;background:#0f0"></div><div style="height:50px;background:#00f"></div>"#, 0.0);
+    assert_eq!(at(&p, 10, 10), 0x00FF00);
+    assert_eq!(at(&p, 100, 10), 0x0000FF);
+}
+
+#[test]
+fn hit_test() {
+    let p = render(r#"<p style="margin:0">Text <a href="/x" id="l">legatura</a> mai departe</p><div id="d" style="height:40px"></div>"#, 0.0);
+    let link = (0..p.doc.nodes.len()).find(|&n| p.doc.element(n).is_some_and(|e| e.attr("id") == Some("l"))).unwrap();
+    // Somewhere on the first line, right of "Text ", is the link.
+    let hit = (40..120).find_map(|x| p.list.hit(x as f32, 10.0).filter(|&n| n == link));
+    assert_eq!(hit, Some(link));
+    let div = (0..p.doc.nodes.len()).find(|&n| p.doc.element(n).is_some_and(|e| e.attr("id") == Some("d"))).unwrap();
+    assert_eq!(p.list.hit(5.0, 40.0), Some(div));
+}

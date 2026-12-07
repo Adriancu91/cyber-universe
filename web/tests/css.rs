@@ -198,3 +198,95 @@ fn one_rule() {
 fn blocks_contents() {
     run("blocks_contents.json", |i| items(&parser::parse_block_contents(i)));
 }
+
+/// The color files: the expected result is null or "rgb(r, g, b)" / "rgba(r, g, b, a)", compared by value.
+fn run_color(file: &str) {
+    use cyber_web::css::color::{self, Color};
+    let text = std::fs::read_to_string(format!("tests/css-parsing-tests/{}", file)).unwrap();
+    let all = cyber_json::parse(&text).unwrap();
+    let list = all.as_array().unwrap();
+    let (mut pass, mut fail) = (0, 0);
+    for pair in list.chunks(2) {
+        let input = pair[0].as_str().unwrap();
+        let got = color::parse_str(input);
+        let ok = match (&got, pair[1].as_str()) {
+            (None, None) => true,
+            (Some(Color::Rgba(c)), Some(want)) => {
+                let inner = want.trim_start_matches("rgba(").trim_start_matches("rgb(").trim_end_matches(')');
+                let w: Vec<f64> = inner.split(", ").map(|x| x.parse().unwrap()).collect();
+                let a = if w.len() == 4 { w[3] } else { 1.0 };
+                (c.r - w[0]).abs() < 0.01 && (c.g - w[1]).abs() < 0.01 && (c.b - w[2]).abs() < 0.01 && (c.a - a).abs() < 1e-5
+            }
+            (Some(Color::Current), Some(w)) => w == "currentcolor",
+            _ => false,
+        };
+        if ok {
+            pass += 1;
+        } else {
+            fail += 1;
+            if fail <= 8 {
+                eprintln!("{}: {:?}\n  astept {}\n  am     {:?}", file, input, show(&pair[1]), got);
+            }
+        }
+    }
+    eprintln!("{}: {} trec, {} nu", file, pass, fail);
+    assert_eq!(fail, 0, "{}", file);
+}
+
+#[test]
+fn color_hex() {
+    run_color("color_hexadecimal_3.json");
+    run_color("color_hexadecimal_4.json");
+}
+
+#[test]
+fn color_keywords() {
+    run_color("color_keywords_3.json");
+    run_color("color_keywords_4.json");
+}
+
+#[test]
+fn color_hsl() {
+    run_color("color_hsl_3.json");
+    run_color("color_hsl_4.json");
+}
+
+#[test]
+fn color_hwb() {
+    run_color("color_hwb_4.json");
+}
+
+#[test]
+fn an_plus_b() {
+    use cyber_web::css::selectors::parse_anb;
+    run("An+B.json", |i| match parse_anb(&parser::parse_component_values(i)) {
+        Some((a, b)) => arr(vec![num(a as f64), num(b as f64)]),
+        None => Value::Null,
+    });
+}
+
+#[test]
+fn rgb_functions() {
+    use cyber_web::css::color::{Color, Rgba, parse_str};
+    let c = |s: &str| match parse_str(s) {
+        Some(Color::Rgba(c)) => Some((c.r, c.g, c.b, c.a)),
+        Some(Color::Current) => Some((-1.0, 0.0, 0.0, 0.0)),
+        None => None,
+    };
+    assert_eq!(c("rgb(255, 0, 0)"), Some((255.0, 0.0, 0.0, 1.0)));
+    assert_eq!(c("RGBA(0,0,0,.5)"), Some((0.0, 0.0, 0.0, 0.5)));
+    assert_eq!(c("rgb(100%, 50%, 0%)"), Some((255.0, 127.5, 0.0, 1.0)));
+    assert_eq!(c("rgb(300 -5 none / 25%)"), Some((255.0, 0.0, 0.0, 0.25)));
+    assert_eq!(c("rgba(1 2 3)"), Some((1.0, 2.0, 3.0, 1.0)));
+    assert_eq!(c("rgb(10%, 0, 0)"), None);
+    assert_eq!(c("rgb(1, 2 3)"), None);
+    assert_eq!(c("rgb(1 2)"), None);
+    assert_eq!(c("rgb(1, 2, 3,)"), None);
+    assert_eq!(c("rgb(1 2 3 / )"), None);
+    assert_eq!(c("rgb(none, 2, 3)"), None);
+    assert_eq!(c("hsl(120deg 100% 50%)"), Some((0.0, 255.0, 0.0, 1.0)));
+    assert_eq!(c("hsl(0.5turn, 100%, 50%)"), Some((0.0, 255.0, 255.0, 1.0)));
+    assert_eq!(c("CurrentColor"), Some((-1.0, 0.0, 0.0, 0.0)));
+    assert_eq!(c("LinkText"), Some((0.0, 0.0, 238.0, 1.0)));
+    assert_eq!(Rgba { r: 255.0, g: 127.5, b: 0.0, a: 0.5 }.to_argb(), 0x80FF8000);
+}

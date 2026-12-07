@@ -266,6 +266,13 @@ pub fn declarations_of(block: &[Cv]) -> Vec<Declaration> {
     decl_list(&mut p).into_iter().filter_map(|i| if let Item::Decl(d) = i { Some(d) } else { None }).collect()
 }
 
+/// The rules inside an at-rule's block (`@media { ... }`).
+pub fn rules_of(block: &[Cv]) -> Vec<Item> {
+    let mut p = P { t: Vec::new(), i: 0 };
+    flatten(block, &mut p.t);
+    p.rule_list(false)
+}
+
 /// Turns component values back into tokens (used to re-parse a block's contents).
 fn flatten(cvs: &[Cv], out: &mut Vec<Token>) {
     for c in cvs {

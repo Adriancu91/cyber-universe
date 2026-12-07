@@ -92,4 +92,20 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
 - **Nu se copiază cod din Servo, WebKit, Blink, Gecko, Ladybird sau alt navigator.** Totul e scris de noi după standard.
 
 ## Stare
-- **7 dec:** planul (acesta), pe ramura `wip/tuf-navigator-n1` (pornită din `wip/tuf-navigator-v2`). Urmează pasul 1.
+- **7 dec:** planul (acesta), pe ramura `wip/tuf-navigator-n1` (pornită din `wip/tuf-navigator-v2`).
+- **7 dec, pasul 1 gata:** HTML5 + DOM; html5lib-tests: tokenizatorul 7027 / 7027, arborele 1792 / 1792 (ambele moduri).
+- **7 dec, pasul 2 gata:** CSS — sintaxa, selectorii, culorile, valorile, `@media` / `@supports`, cascada și valorile
+  calculate, foaia implicită, indiciile HTML; css-parsing-tests 2099 / 2099 + testele noastre. Pagina Wikipedia cu foile
+  ei: cascada în ~30 ms pe TUF.
+- **7 dec, pasul 3 gata:** așezarea — bloc, inline, margini, float / clear, poziționare, tabele, liste, imagini;
+  13 grupe de teste cu un font de test cu lățime fixă. Pagina Wikipedia întreagă: ~16 ms. Urmează pasul 4 (fonturi).
+- **7 dec, pasul 4 gata:** fonturile — cititorul TrueType (`web/src/font/ttf.rs`), rasterizatorul cu arie acumulată
+  (non-zero, margini netezite), alegerea feței, kerning, cache de glife pe sfert de pixel, înclinat / îngroșat făcut din
+  contur; familia Go în `boot/initrd/fonts/` (are singură ș / ț cu virgulă; compunerea s + virgulă rămâne pentru alte
+  fonturi). Wikipedia cu fontul Go: așezarea în ~22 ms. Urmează pasul 5 (pictarea + `/bin/navigator`).
+- **7 dec, pasul 5 gata:** pictarea (`web/src/paint.rs`: lista de desen în ordinea CSS 2.1 Anexa E, tăieri, transparență,
+  testul de lovire) și `/bin/navigator` pe motorul nou: foile de stil legate se aduc (cel mult 12, `@import` un nivel),
+  imaginile își iau locul și pagina se reașază când sosesc, clicul și Tab găsesc legăturile / câmpurile / butoanele pe
+  cutiile așezate, valorile câmpurilor se desenează peste controale. QEMU: `navigator` (20 verificări), `navigator-stil`,
+  `navigator-n1` (nou: captură + clic pe o legătură poziționată absolut), `web` — toate trec. Schimbare de
+  comportament: textul alb pe alb rămâne invizibil, ca în orice navigator (v2 îl făcea vizibil).

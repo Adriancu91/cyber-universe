@@ -294,6 +294,7 @@ fn doctype_quirks(d: &Doctype) -> Quirks {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     /// Scripting enabled for the parser (only changes how `noscript` is parsed). The browser has no JavaScript at N1.
     pub scripting: bool,

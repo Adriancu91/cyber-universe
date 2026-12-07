@@ -1,0 +1,225 @@
+//! Layout on small pages with a fixed-width test font: every character is 0.5 em wide, ascent 0.8 em,
+//! descent 0.2 em. With `font: 10px/20px` a character is 5 px, a line 20 px, the baseline 13 px below its top.
+
+use cyber_web::css::media::Device;
+use cyber_web::css::selectors::{parse_list_str, select_all};
+use cyber_web::css::sheet::{Origin, Sheet};
+use cyber_web::dom::{Document, NodeId};
+use cyber_web::html::{Options, parse};
+use cyber_web::layout::{Layout, MonoFonts, NoResources, Piece, Rect, layout};
+use cyber_web::style::{style_document, style_elements};
+
+const BASE: &str = "<style>html, body { margin: 0; font: 10px/20px x } p { margin: 0 }</style>";
+
+fn lay(html: &str, w: f32) -> (Document, Layout) {
+    let doc = parse(&(String::from(BASE) + html), Options::default());
+    let dev = Device { width: w, height: 600.0, print: false };
+    let sheets: Vec<Sheet> = style_elements(&doc, &dev).iter().map(|s| Sheet::parse(s, Origin::Author)).collect();
+    let st = style_document(&doc, &sheets, dev);
+    let l = layout(&doc, &st, &MonoFonts, &NoResources, w, 600.0);
+    (doc, l)
+}
+
+fn node(d: &Document, sel: &str) -> NodeId {
+    select_all(d, Document::ROOT, &parse_list_str(sel).unwrap())[0]
+}
+
+/// The border box of the element's first box.
+fn bb(d: &Document, l: &Layout, sel: &str) -> Rect {
+    let b = l.of_node[node(d, sel)][0];
+    l.boxes[b].frame.border_box()
+}
+
+/// The lines of the element's first box: (x, y, text) of every text piece.
+fn texts(d: &Document, l: &Layout, sel: &str) -> Vec<(f32, f32, String)> {
+    let b = l.of_node[node(d, sel)][0];
+    l.boxes[b].lines.iter().flat_map(|ln| ln.pieces.iter()).filter_map(|p| if let Piece::Text { x, y, text, .. } = p { Some((*x, *y, text.clone())) } else { None }).collect()
+}
+
+fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect { x, y, w, h }
+}
+
+#[test]
+fn block_widths_and_auto_margins() {
+    let (d, l) = lay(r#"<div id=a style="width:100px; margin:0 auto; padding:5px; border:1px solid">x</div>
+        <div id=b style="margin: 0 10px 0 20px; padding: 0 5%">y</div>
+        <div id=c style="width: 50%; box-sizing: border-box; padding: 0 10px; margin-left: auto">z</div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#a"), r(94.0, 0.0, 112.0, 32.0));
+    let b = l.boxes[l.of_node[node(&d, "#b")][0]].frame;
+    assert_eq!((b.content.x, b.content.w), (35.0, 240.0));
+    assert_eq!(bb(&d, &l, "#c"), r(150.0, 52.0, 150.0, 20.0));
+}
+
+#[test]
+fn margins_collapse() {
+    let (d, l) = lay(r#"<div id=o style="margin:10px 0"><p id=p style="margin:20px 0">a</p></div>
+        <div id=e style="margin: 30px 0"></div><div id=n style="margin-top:5px">b</div>
+        <div id=q style="padding-top:1px; margin-top: 7px"><p style="margin-top:8px" id=r>c</p></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#o"), r(0.0, 20.0, 300.0, 20.0), "the child's margin goes through the parent's top");
+    assert_eq!(bb(&d, &l, "#p").y, 20.0);
+    // After #o: margins 20 (p) / 10 (div) / 30 + 30 (empty div) / 5 → the largest, 30.
+    assert_eq!(bb(&d, &l, "#n").y, 40.0 + 30.0);
+    assert_eq!(bb(&d, &l, "#e").h, 0.0);
+    // Padding stops the collapse: the child's margin stays inside.
+    let q = bb(&d, &l, "#q");
+    assert_eq!(q.y, 90.0 + 7.0);
+    assert_eq!(bb(&d, &l, "#r").y, q.y + 1.0 + 8.0);
+}
+
+#[test]
+fn lines_wrap_and_align() {
+    let (d, l) = lay(r#"<p id=a style="width:50px">aaa bbb ccc</p>
+        <p id=b style="width:50px; text-align:right">aa bb</p>
+        <p id=c style="width:50px; text-align:center">aa</p>
+        <p id=j style="width:50px; text-align:justify">a b c d e f g</p>
+        <p id=i style="width:100px; text-indent: 10px">xx</p>"#, 300.0);
+    assert_eq!(texts(&d, &l, "#a"), vec![(0.0, 13.0, "aaa bbb".into()), (0.0, 33.0, "ccc".into())]);
+    assert_eq!(bb(&d, &l, "#a").h, 40.0);
+    assert_eq!(texts(&d, &l, "#b")[0].0, 25.0);
+    assert_eq!(texts(&d, &l, "#c")[0].0, 20.0);
+    // Justify: "a b c d e" (45 px) fills 50 px on the first line: 4 gaps of 1.25 px more; the last line stays left.
+    let j = texts(&d, &l, "#j");
+    assert_eq!(j[0].2, "a b c d e");
+    assert_eq!(j.last().unwrap().0, 0.0);
+    let jb = l.boxes[l.of_node[node(&d, "#j")][0]].lines[0].pieces.clone();
+    if let Piece::Text { w, .. } = &jb[0] {
+        assert!((*w - 50.0).abs() < 0.01, "{}", w);
+    }
+    assert_eq!(texts(&d, &l, "#i")[0].0, 10.0);
+}
+
+#[test]
+fn white_space() {
+    let (d, l) = lay("<p id=a>  a   b \n c  </p><pre id=b style='font: 10px/20px x'>x  y\nz</pre><p id=c>a<br><br>b</p><p id=d style='width:20px;white-space:nowrap'>aa bb cc</p>", 300.0);
+    assert_eq!(texts(&d, &l, "#a"), vec![(0.0, 13.0, "a b c".into())]);
+    let pre = texts(&d, &l, "#b");
+    assert_eq!(pre[0].2, "x  y");
+    assert_eq!(pre[1].2, "z");
+    assert_eq!(pre[1].1 - pre[0].1, 20.0);
+    assert_eq!(bb(&d, &l, "#c").h, 60.0, "a, an empty line, b");
+    assert_eq!(texts(&d, &l, "#d").len(), 1);
+}
+
+#[test]
+fn inline_boxes_and_line_height() {
+    let (d, l) = lay(r#"<p id=a>x <span id=s style="font-size:20px; line-height: 40px">BIG</span> y</p>
+        <p id=b>a <b id=bb style="padding: 0 3px; border-left: 2px solid">bold</b> c</p>"#, 300.0);
+    // The span's leading box: ascent 16 + (40 - 20) / 2 = 26 above its baseline, 4 + 10 = 14 below.
+    let a = bb(&d, &l, "#a");
+    assert_eq!(a.h, 26.0 + 14.0);
+    let t = texts(&d, &l, "#a");
+    assert_eq!(t[0].1, 26.0, "the baseline is 26 px below the line top");
+    let b = texts(&d, &l, "#b");
+    assert_eq!(b[1].0, 10.0 + 5.0, "a + space, then 2 px border + 3 px padding");
+    assert_eq!(b[1].2, "bold");
+    assert_eq!(b[2].0, 15.0 + 20.0 + 3.0);
+}
+
+#[test]
+fn floats_and_clear() {
+    let (d, l) = lay(r#"<div id=w style="width:100px"><div id=f style="float:left; width:30px; height:30px"></div>
+        <p id=t>aa bb cc dd eee</p><p id=c style="clear:both">z</p>
+        <div id=g style="float:right; width:20px; height:10px"></div><div id=h style="float:right; width:20px; height:10px"></div></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#f"), r(0.0, 0.0, 30.0, 30.0));
+    let t = texts(&d, &l, "#t");
+    assert_eq!(t[0], (30.0, 13.0, "aa bb cc dd".into()));
+    assert_eq!(t[1], (30.0, 33.0, "eee".into()), "still beside the float (it ends at 30)");
+    assert_eq!(bb(&d, &l, "#t").x, 0.0, "the block itself ignores the float");
+    assert_eq!(bb(&d, &l, "#c").y, 40.0);
+    assert_eq!(bb(&d, &l, "#g").x, 80.0);
+    assert_eq!(bb(&d, &l, "#h").x, 60.0);
+}
+
+#[test]
+fn float_shrinks_to_fit_and_bfc_avoids_floats() {
+    let (d, l) = lay(r#"<div style="width:200px"><div id=f style="float:left">abc def</div>
+        <div id=o style="overflow:hidden">x</div></div><div id=ib style="display:inline-block">hello</div> z"#, 300.0);
+    assert_eq!(bb(&d, &l, "#f").w, 35.0);
+    let o = bb(&d, &l, "#o");
+    assert_eq!((o.x, o.w), (35.0, 165.0));
+    assert_eq!(bb(&d, &l, "#ib").w, 25.0);
+}
+
+#[test]
+fn tables() {
+    let (d, l) = lay(r#"<table id=t style="border-spacing:2px"><tr><td id=a>aa</td><td id=b>bbbb</td></tr>
+        <tr><td colspan=2 id=c>c</td></tr></table>
+        <table id=u style="width:200px; border-spacing:0"><tr><td id=x>x</td><td id=y>yyy</td></tr></table>"#, 300.0);
+    // Cells have 1 px padding (UA sheet): aa = 10 + 2, bbbb = 20 + 2.
+    assert_eq!(bb(&d, &l, "#a"), r(2.0, 2.0, 12.0, 22.0));
+    assert_eq!(bb(&d, &l, "#b"), r(16.0, 2.0, 22.0, 22.0));
+    assert_eq!(bb(&d, &l, "#c"), r(2.0, 26.0, 36.0, 22.0));
+    assert_eq!(bb(&d, &l, "#t"), r(0.0, 0.0, 40.0, 50.0));
+    // A wider table spreads the room in proportion to the max-content widths (7 and 17).
+    let x = bb(&d, &l, "#x");
+    let y = bb(&d, &l, "#y");
+    assert!((x.w - 200.0 * 7.0 / 24.0).abs() < 0.01, "{}", x.w);
+    assert!((y.w - 200.0 * 17.0 / 24.0).abs() < 0.01);
+}
+
+#[test]
+fn positioning() {
+    let (d, l) = lay(r#"<div id=p style="position:relative; margin-left: 50px; width:100px; height:100px; padding:5px">
+        <div id=a style="position:absolute; right:0; top:10px; width:20px; height:20px"></div>
+        <div id=r style="position:relative; left:7px; top:3px">rel</div>
+        <span id=s style="position:absolute">static</span></div>
+        <div id=f style="position:fixed; bottom:0; left:0; width:10px; height:10px"></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#a"), r(50.0 + 110.0 - 20.0, 10.0, 20.0, 20.0));
+    assert_eq!(bb(&d, &l, "#r"), r(55.0 + 7.0, 5.0 + 3.0, 100.0, 20.0));
+    assert_eq!(texts(&d, &l, "#r")[0].0, 62.0);
+    assert_eq!(bb(&d, &l, "#f"), r(0.0, 590.0, 10.0, 10.0));
+    assert_eq!(bb(&d, &l, "#s").x, 55.0);
+}
+
+#[test]
+fn list_markers() {
+    let (d, l) = lay(r#"<ol id=o style="padding-left: 40px; margin:0"><li id=a>one</li><li id=b value=7>two</li><li>x</li></ol>
+        <ul style="list-style: square inside; margin:0; padding:0"><li id=c>in</li></ul>"#, 300.0);
+    let a = l.boxes[l.of_node[node(&d, "#a")][0]].clone();
+    let (text, _) = a.marker.clone().unwrap();
+    assert_eq!(text, "1. ");
+    assert_eq!(a.marker_at, Some((40.0 - 15.0, 13.0)));
+    let b = l.boxes[l.of_node[node(&d, "#b")][0]].marker.clone().unwrap();
+    assert_eq!(b.0, "7. ");
+    let lis = select_all(&d, Document::ROOT, &parse_list_str("li").unwrap());
+    assert_eq!(l.boxes[l.of_node[lis[2]][0]].marker.clone().unwrap().0, "8. ");
+    // Inside markers are not placed outside.
+    assert!(l.boxes[l.of_node[node(&d, "#c")][0]].marker_at.is_none());
+}
+
+#[test]
+fn anonymous_blocks_and_split_inlines() {
+    let (d, l) = lay(r#"<div id=a>text<p id=p>block</p>more</div><div id=b><span id=s>in<div id=q>out</div>after</span></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#a").h, 60.0);
+    assert_eq!(bb(&d, &l, "#p").y, 20.0);
+    assert_eq!(bb(&d, &l, "#q").y, 80.0);
+    assert_eq!(bb(&d, &l, "#b").h, 60.0);
+}
+
+#[test]
+fn images_keep_their_ratio() {
+    let (d, l) = lay(r#"<p><img id=i src=x width=40 height=20 style="width:80px"><img id=j src=y style="width:10px;height:10px;vertical-align:middle"></p>"#, 300.0);
+    // Only the width is given by CSS: the height attribute (a hint) still applies.
+    let i = bb(&d, &l, "#i");
+    assert_eq!((i.w, i.h), (80.0, 20.0));
+    let j = bb(&d, &l, "#j");
+    assert_eq!((j.w, j.h), (10.0, 10.0));
+}
+
+#[test]
+#[ignore]
+fn debug_dump() {
+    let (d, l) = lay(r#"<div id=w style="width:100px"><div id=f style="float:left; width:30px; height:30px"></div><p id=t>aa</p></div>"#, 300.0);
+    for (i, b) in l.boxes.iter().enumerate() {
+        eprintln!("{} {:?} node={:?} root={} frame={:?} kids={:?} inl={:?}", i, b.kind, b.node.map(|n| d.element(n).map(|e| e.name.clone())), b.root, b.frame, b.children, b.inlines);
+    }
+}
+
+#[test]
+fn atomic_inlines_wrap() {
+    let (d, l) = lay(r#"<div id=w style="width:50px"><span style="display:inline-block;width:20px;height:10px"></span><span style="display:inline-block;width:20px;height:10px"></span><span id=t style="display:inline-block;width:20px;height:10px"></span></div>"#, 300.0);
+    let t = bb(&d, &l, "#t");
+    assert_eq!(t.x, 0.0, "the third one goes on the next line");
+    assert!(t.y > 0.0);
+}

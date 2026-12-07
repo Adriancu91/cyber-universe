@@ -1,0 +1,247 @@
+//! Tables (CSS 2.1 §17): the grid of rows and cells (colspan / rowspan), the automatic column widths
+//! (§17.5.2.2: every column between its min-content and max-content width), border-spacing,
+//! row heights, vertical-align in cells, captions above or below.
+
+use super::block::{Cx, edges, layout_root_content, lp, spec_height};
+use super::{BoxId, Frame};
+use crate::style::{Lp, VerticalAlign};
+use alloc::{vec, vec::Vec};
+
+struct Grid {
+    /// (cell, row, column, colspan, rowspan)
+    cells: Vec<(BoxId, usize, usize, usize, usize)>,
+    cols: usize,
+    rows: usize,
+}
+
+fn grid(cx: &Cx, t: BoxId) -> Grid {
+    let rows = &cx.boxes[t].children;
+    let mut taken: Vec<Vec<bool>> = vec![Vec::new(); rows.len()];
+    let mut cells = Vec::new();
+    let mut cols = 0;
+    for (ri, &r) in rows.iter().enumerate() {
+        let mut c = 0;
+        for &cell in &cx.boxes[r].children {
+            while taken[ri].get(c).copied().unwrap_or(false) {
+                c += 1;
+            }
+            let cs = cx.boxes[cell].colspan.max(1) as usize;
+            let rs_raw = cx.boxes[cell].rowspan as usize;
+            // rowspan=0 spans to the end of the table (of the row group, at N1 of the table).
+            let rs = if rs_raw == 0 { rows.len() - ri } else { rs_raw.min(rows.len() - ri) }.max(1);
+            for rr in ri..ri + rs {
+                let row = &mut taken[rr];
+                if row.len() < c + cs {
+                    row.resize(c + cs, false);
+                }
+                for x in c..c + cs {
+                    row[x] = true;
+                }
+            }
+            cells.push((cell, ri, c, cs, rs));
+            c += cs;
+            cols = cols.max(c);
+        }
+        cols = cols.max(taken[ri].len());
+    }
+    Grid { cells, cols, rows: rows.len() }
+}
+
+fn spacing(cx: &Cx, t: BoxId) -> (f32, f32) {
+    let s = &cx.boxes[t].style;
+    if s.border_collapse { (0.0, 0.0) } else { s.border_spacing }
+}
+
+/// Column (min, max) widths of the cells' border boxes.
+fn columns(cx: &mut Cx, g: &Grid) -> (Vec<f32>, Vec<f32>) {
+    let mut mn = vec![0.0f32; g.cols];
+    let mut mx = vec![0.0f32; g.cols];
+    let mut multi = Vec::new();
+    for &(cell, _, c, cs, _) in &g.cells {
+        let (a, z) = super::intrinsic::margin_box_widths(cx, cell);
+        if cs == 1 {
+            mn[c] = mn[c].max(a);
+            mx[c] = mx[c].max(z);
+        } else {
+            multi.push((c, cs, a, z));
+        }
+    }
+    // Spanning cells: spread what the spanned columns lack, evenly.
+    multi.sort_by_key(|m| m.1);
+    for (c, cs, a, z) in multi {
+        let have_mn: f32 = mn[c..c + cs].iter().sum();
+        let have_mx: f32 = mx[c..c + cs].iter().sum();
+        if a > have_mn {
+            let add = (a - have_mn) / cs as f32;
+            for v in &mut mn[c..c + cs] {
+                *v += add;
+            }
+        }
+        if z > have_mx {
+            let add = (z - have_mx) / cs as f32;
+            for v in &mut mx[c..c + cs] {
+                *v += add;
+            }
+        }
+    }
+    for i in 0..g.cols {
+        mx[i] = mx[i].max(mn[i]);
+    }
+    (mn, mx)
+}
+
+/// (min, max) content width of the table box.
+pub fn intrinsic(cx: &mut Cx, t: BoxId) -> (f32, f32) {
+    let g = grid(cx, t);
+    let (mn, mx) = columns(cx, &g);
+    let (hs, _) = spacing(cx, t);
+    let sp = if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };
+    let mut a = mn.iter().sum::<f32>() + sp;
+    let mut z = mx.iter().sum::<f32>() + sp;
+    for &c in &cx.boxes[t].captions.clone() {
+        let (cm, _) = super::intrinsic::margin_box_widths(cx, c);
+        a = a.max(cm);
+        z = z.max(cm);
+    }
+    (a, z)
+}
+
+/// The table's used content width, given the width available to its margin box.
+pub fn table_width(cx: &mut Cx, t: BoxId, avail: f32, cb_w: f32) -> f32 {
+    let s = cx.boxes[t].style.clone();
+    let (p, b) = edges(&s, cb_w);
+    let ph = p.h() + b.h();
+    let (mn, mx) = intrinsic(cx, t);
+    match s.width {
+        Some(w) => {
+            let w = lp(w, cb_w);
+            let w = if s.border_box_sizing { w - ph } else { w };
+            w.max(mn)
+        }
+        None => (avail - ph).min(mx).max(mn),
+    }
+}
+
+/// Lays out the table's rows and captions in a content box of width `w`; returns the content height.
+pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb_h: Option<f32>) -> f32 {
+    cx.boxes[t].root = true;
+    let g = grid(cx, t);
+    let (mn, mx) = columns(cx, &g);
+    let (hs, vs) = spacing(cx, t);
+    let sp = if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };
+    let avail = (w - sp).max(0.0);
+    let (smn, smx): (f32, f32) = (mn.iter().sum(), mx.iter().sum());
+    let widths: Vec<f32> = if smx <= avail {
+        if smx > 0.0 { mx.iter().map(|m| m + (avail - smx) * m / smx).collect() } else { vec![avail / g.cols.max(1) as f32; g.cols] }
+    } else if smn >= avail {
+        mn.clone()
+    } else {
+        let f = (avail - smn) / (smx - smn);
+        mn.iter().zip(&mx).map(|(a, z)| a + (z - a) * f).collect()
+    };
+    let mut col_x = Vec::with_capacity(g.cols + 1);
+    let mut x = hs;
+    for cw in &widths {
+        col_x.push(x);
+        x += cw + hs;
+    }
+    col_x.push(x);
+
+    let mut y = 0.0;
+    // Captions on top.
+    let captions = cx.boxes[t].captions.clone();
+    for &c in &captions {
+        if !cx.boxes[c].style.caption_bottom {
+            y = caption(cx, c, w, y, positioned);
+        }
+    }
+    y += vs;
+    let rows = cx.boxes[t].children.clone();
+    // Cells laid out at their widths; heights first.
+    let mut cell_h: Vec<f32> = Vec::with_capacity(g.cells.len());
+    for &(cell, _, c, cs, _) in &g.cells {
+        let cw = col_x[c + cs] - col_x[c] - hs;
+        let s = cx.boxes[cell].style.clone();
+        let (p, b) = edges(&s, w);
+        let mut f = Frame { padding: p, border: b, ..Frame::default() };
+        f.content.w = (cw - p.h() - b.h()).max(0.0);
+        f.content.x = col_x[c] + b.left + p.left;
+        cx.boxes[cell].frame = f;
+        let h = layout_root_content(cx, cell, f.content.w, None, positioned);
+        let h = spec_height(&s, None, p.v() + b.v()).map_or(h, |sh| sh.max(h));
+        cell_h.push(h + p.v() + b.v());
+    }
+    let mut row_h = vec![0.0f32; g.rows];
+    for (ri, &r) in rows.iter().enumerate() {
+        if let Some(Lp::Px(h)) = cx.boxes[r].style.height {
+            row_h[ri] = h;
+        }
+    }
+    for (k, &(_, ri, _, _, rs)) in g.cells.iter().enumerate() {
+        if rs == 1 {
+            row_h[ri] = row_h[ri].max(cell_h[k]);
+        }
+    }
+    for (k, &(_, ri, _, _, rs)) in g.cells.iter().enumerate() {
+        if rs > 1 {
+            let have: f32 = row_h[ri..ri + rs].iter().sum::<f32>() + vs * (rs as f32 - 1.0);
+            if cell_h[k] > have {
+                row_h[ri + rs - 1] += cell_h[k] - have;
+            }
+        }
+    }
+    let mut row_y = Vec::with_capacity(g.rows + 1);
+    for (ri, &r) in rows.iter().enumerate() {
+        row_y.push(y);
+        let f = &mut cx.boxes[r].frame;
+        *f = Frame::default();
+        f.content = super::Rect { x: hs, y, w: (w - 2.0 * hs).max(0.0), h: row_h[ri] };
+        y += row_h[ri] + vs;
+    }
+    row_y.push(y);
+    // Cells: full row height, content placed by vertical-align.
+    for (k, &(cell, ri, _, _, rs)) in g.cells.iter().enumerate() {
+        let full = row_y[ri + rs] - row_y[ri] - vs;
+        let s = cx.boxes[cell].style.clone();
+        let f = cx.boxes[cell].frame;
+        let content_h = cell_h[k] - f.padding.v() - f.border.v();
+        let free = (full - cell_h[k]).max(0.0);
+        let off = match s.vertical_align {
+            VerticalAlign::Top => 0.0,
+            VerticalAlign::Bottom => free,
+            VerticalAlign::Middle => free / 2.0,
+            _ => {
+                // Baseline: the first line's baseline aligned with the row's first cell's; at N1 like top.
+                0.0
+            }
+        };
+        let fr = &mut cx.boxes[cell].frame;
+        fr.padding.top += off;
+        fr.padding.bottom += free - off;
+        fr.content.y = row_y[ri] + fr.border.top + fr.padding.top;
+        fr.content.h = content_h;
+    }
+    // Captions at the bottom.
+    for &c in &captions {
+        if cx.boxes[c].style.caption_bottom {
+            y = caption(cx, c, w, y, positioned);
+        }
+    }
+    let _ = cb_h;
+    y
+}
+
+fn caption(cx: &mut Cx, c: BoxId, w: f32, y: f32, positioned: Option<BoxId>) -> f32 {
+    let s = cx.boxes[c].style.clone();
+    let (p, b) = edges(&s, w);
+    let mut f = Frame { padding: p, border: b, ..Frame::default() };
+    f.margin.top = s.margin[0].map_or(0.0, |m| lp(m, w));
+    f.margin.bottom = s.margin[2].map_or(0.0, |m| lp(m, w));
+    f.content.w = (w - p.h() - b.h()).max(0.0);
+    f.content.x = b.left + p.left;
+    f.content.y = y + f.margin.top + b.top + p.top;
+    cx.boxes[c].frame = f;
+    let h = layout_root_content(cx, c, f.content.w, None, positioned);
+    cx.boxes[c].frame.content.h = h;
+    cx.boxes[c].frame.margin_box().bottom()
+}
