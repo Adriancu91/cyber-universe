@@ -249,3 +249,7 @@
   §3.2, CSS Sizing 4): cuvintele-cheie se rezolvă înainte de așezare, din lățimile intrinseci ale conținutului;
   `fit-content` = încadrarea între min și max-content. WPT: +81, 34 pierdute (subgrid / grid-lanes și scrisul vertical,
   care treceau din întâmplare). Bara 29,5 % → 29,6 %.
+- **7 dec, `aspect-ratio` în grid și în lățimile intrinseci:** un element de grid fără înălțime își ia înălțimea din
+  raport (și lățimea din înălțime), iar alinierea `normal` se poartă ca `start` (CSS Grid §6.6); o înălțime fixă cu raport
+  dă lățimea min-content; `min-height` / `max-height` se transferă pe lățime (CSS Sizing 4 §5.1). WPT: +25, 2 pierdute
+  (una cu `overflow: auto` în grid, una subgrid în grid-lanes). Bara 29,6 %.

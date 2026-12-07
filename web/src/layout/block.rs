@@ -281,10 +281,28 @@ fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fi
 pub fn clamp_w(s: &ComputedStyle, w: f32, cb_w: f32, ph: f32) -> f32 {
     let adj = |v: f32| if s.border_box_sizing { (v - ph).max(0.0) } else { v };
     let mut w = w;
-    if let Some(mx) = s.max_width {
-        w = w.min(adj(lp(mx, cb_w)));
+    let own_max = s.max_width.map(|mx| adj(lp(mx, cb_w)));
+    let own_min = adj(lp(s.min_width, cb_w));
+    if let Some(mx) = own_max {
+        w = w.min(mx);
     }
-    w.max(adj(lp(s.min_width, cb_w)))
+    // With aspect-ratio and an automatic height, fixed min / max heights transfer to the width (CSS Sizing 4 §5.1),
+    // a transferred maximum floored by the own minimum and a transferred minimum capped by the own maximum.
+    if let Some((r, _)) = s.aspect_ratio
+        && s.height.is_none()
+        && (s.width.is_none() || s.width_kw != 0)
+    {
+        if let Some(Lp::Px(mh)) = s.max_height {
+            w = w.min(adj(mh * r).max(own_min));
+        }
+        if let Lp::Px(mh) = s.min_height
+            && mh > 0.0
+        {
+            let t = adj(mh * r);
+            w = w.max(own_max.map_or(t, |m| t.min(m)));
+        }
+    }
+    w.max(own_min)
 }
 
 pub fn clamp_h(s: &ComputedStyle, h: f32, cb_h: Option<f32>, pv: f32) -> f32 {

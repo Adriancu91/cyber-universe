@@ -55,6 +55,17 @@ pub fn margin_box_widths(cx: &mut Cx, k: BoxId) -> (f32, f32) {
         let w = clamp_w(&s, w, 0.0, ph);
         return (w + outer, w + outer);
     }
+    // aspect-ratio with a fixed height gives the width (CSS Sizing 4 §5.1), at least min-content while min-width is auto.
+    if s.width.is_none()
+        && cx.boxes[k].kind != Kind::Replaced
+        && !matches!(s.display, crate::style::Display::TableCell | crate::style::Display::TableRow | crate::style::Display::TableColumn)
+        && let Some(Lp::Px(h)) = s.height
+        && let Some(w) = super::block::ratio_width(&s, if s.border_box_sizing { (h - p.v() - bd.v()).max(0.0) } else { h }, ph, p.v() + bd.v())
+    {
+        let w = super::block::ratio_width_min(cx, k, w);
+        let w = clamp_w(&s, w, 0.0, ph);
+        return (w + outer, w + outer);
+    }
     let (mut mn, mut mx) = content_widths(cx, k);
     if let Some(Lp::Px(w)) = s.width {
         // A table's width is a minimum.

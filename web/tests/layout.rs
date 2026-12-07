@@ -376,3 +376,13 @@ fn width_min_max_and_fit_content_keywords() {
     assert_eq!(bb(&d, &l, "#f").w, mn.max(30.0).min(mx));
     assert_eq!(bb(&d, &l, "#m").w, mn);
 }
+
+#[test]
+fn aspect_ratio_in_grid_items_and_intrinsic_widths() {
+    // A grid item's ratio gives its height (normal alignment acts as start); a fixed height plus ratio gives a
+    // min-content contribution; a max-height transfers to the width.
+    let (d, l) = lay(r#"<div style="display:grid"><div id=g style="width:100px; aspect-ratio:1/1"></div></div><div id=m style="width:min-content"><div style="height:60px; aspect-ratio:2/1"></div></div><div id=t style="max-height:50px; aspect-ratio:1/1; width:max-content"><div style="width:200px"></div></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#g").h, 100.0);
+    assert_eq!(bb(&d, &l, "#m").w, 120.0);
+    assert_eq!(bb(&d, &l, "#t").w, 50.0);
+}

@@ -765,9 +765,19 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let aw = area_w(it);
         let ph = it.pad.h() + it.bd.h();
         let replaced = cx.boxes[it.bx].kind == Kind::Replaced;
-        let js = self_align(it.s.justify_self, if cs.justify_items == Align::Normal { Align::Normal } else { cs.justify_items }, replaced);
+        let js = self_align(it.s.justify_self, if cs.justify_items == Align::Normal { Align::Normal } else { cs.justify_items }, replaced || it.s.aspect_ratio.is_some());
         let avail = (aw - it.m(1) - it.m(3) - ph).max(0.0);
         let spec = it.s.width.map(|v| lp(v, aw)).map(|v| if it.s.border_box_sizing { (v - ph).max(0.0) } else { v });
+        let pv = it.pad.v() + it.bd.v();
+        let area_h = fixed_rows(it);
+        // aspect-ratio with a definite height gives the width.
+        let spec = spec.or_else(|| {
+            (!replaced && js != Align::Stretch).then(|| spec_height(&it.s, area_h, pv).and_then(|h| super::block::ratio_width(&it.s, h, ph, pv))).flatten()
+        });
+        let spec = match spec {
+            Some(v) if it.s.width.is_none() => Some(super::block::ratio_width_min(cx, it.bx, v)),
+            v => v,
+        };
         let cw = match spec {
             Some(v) => v,
             None if replaced => replaced_size(&cx.boxes[it.bx], aw, None).0,
@@ -776,11 +786,10 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         };
         let cw = clamp_w(&it.s, cw, aw, ph);
         marks.push(cx.abs.len());
-        let pv = it.pad.v() + it.bd.v();
-        let area_h = fixed_rows(it);
         let sh = spec_height(&it.s, area_h, pv);
+        let sh = sh.or_else(|| (!replaced).then(|| super::block::ratio_height(&it.s, cw, ph, pv)).flatten().map(|h| clamp_h(&it.s, h, area_h, pv)));
         let h = layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, sh, area_h, positioned);
-        let h = clamp_h(&it.s, sh.unwrap_or(h), area_h, pv);
+        let h = clamp_h(&it.s, super::block::ratio_or_content(&it.s, sh, h), area_h, pv);
         widths.push(cw);
         heights.push(h);
     }
@@ -823,7 +832,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         {
             ch = clamp_h(&it.s, h, Some(ah), pv);
         }
-        let al = self_align(it.s.align_self, cs.align_items, replaced);
+        let al = self_align(it.s.align_self, cs.align_items, replaced || it.s.aspect_ratio.is_some());
         if al == Align::Stretch && it.s.height.is_none() && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
             let want = clamp_h(&it.s, (ah - it.m(0) - it.m(2) - pv).max(0.0), spec_h, pv);
             if (want - ch).abs() > 0.01 {
@@ -835,7 +844,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             }
         }
         // Auto margins take the free space; else the self-alignment.
-        let js = self_align(it.s.justify_self, cs.justify_items, replaced);
+        let js = self_align(it.s.justify_self, cs.justify_items, replaced || it.s.aspect_ratio.is_some());
         let free_x = aw - cw - ph - it.margin[1].unwrap_or(0.0) - it.margin[3].unwrap_or(0.0);
         let free_y = ah - ch - pv - it.margin[0].unwrap_or(0.0) - it.margin[2].unwrap_or(0.0);
         let dx = fit(&mut it.margin, 3, 1, free_x, js);
