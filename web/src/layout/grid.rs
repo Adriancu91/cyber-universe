@@ -1584,6 +1584,9 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
     // Stacking: each item goes where it sits earliest (ties within the tolerance go to the first lane).
     let mut running = vec![0.0f32; n];
     let mut placed = Vec::new();
+    // Dense packing (grid-lanes-pack: dense): what each lane holds, (start, end) on the stacking axis.
+    let dense = cs.lanes_dense || cs.grid_flow_dense;
+    let mut held: Vec<Vec<(f32, f32)>> = vec![Vec::new(); n];
     for (idx, (it, place)) in l.items.iter_mut().enumerate() {
         let (a, z) = match *place {
             Ok((a, z)) => (a as usize, z as usize),
@@ -1659,8 +1662,47 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
             extent = h + pv + it.m(0) + it.m(2);
             placed.push((idx, start, lane_pos + dx, a, z, extent));
         }
+        let (mut a, mut z, mut start) = (a, z, start);
+        if dense {
+            // The earliest opening the item fits in (then the start-most), among the places of the same lane size
+            // (its layout stays valid there); a definitely placed item keeps its lanes.
+            let span = z - a;
+            let size = lane_span(a, z).1;
+            let firsts: Vec<usize> = if place.is_ok() { alloc::vec![a] } else { (0..=n - span).filter(|&s| !collapsed[s..s + span].iter().any(|c| *c)).collect() };
+            let fits = |s: usize, y: f32| (s..s + span).all(|j| held[j].iter().all(|&(h0, h1)| y + extent + l.stack_gap <= h0 + 0.01 || y >= h1 + l.stack_gap - 0.01));
+            // (With the fit tolerance: the start-most of the places within it of the earliest one.)
+            let mut options: Vec<(f32, usize)> = alloc::vec![(start, a)];
+            for &s in &firsts {
+                if (lane_span(s, s + span).1 - size).abs() > 0.5 {
+                    continue;
+                }
+                let ys = core::iter::once(0.0).chain((s..s + span).flat_map(|j| held[j].iter().map(|h| h.1 + l.stack_gap)));
+                for y in ys {
+                    if y < start - 0.01 && fits(s, y) {
+                        options.push((y, s));
+                    }
+                }
+            }
+            let earliest = options.iter().map(|o| o.0).fold(f32::MAX, f32::min);
+            let best = options
+                .iter()
+                .filter(|o| o.0 <= earliest + tol + 0.01)
+                .min_by(|p, q| p.1.cmp(&q.1).then(p.0.partial_cmp(&q.0).unwrap_or(core::cmp::Ordering::Equal)))
+                .copied()
+                .filter(|&(y, s)| (y, s) != (start, a));
+            if let Some((y, s)) = best
+                && let Some(p) = placed.last_mut()
+            {
+                let off = p.2 - lane_span(a, z).0;
+                (a, z, start) = (s, s + span, y);
+                *p = (idx, start, lane_span(a, z).0 + off, a, z, extent);
+            }
+            for h in held.iter_mut().take(z).skip(a) {
+                h.push((start, start + extent));
+            }
+        }
         for r in running.iter_mut().take(z).skip(a) {
-            *r = start + extent + l.stack_gap;
+            *r = r.max(start + extent + l.stack_gap);
         }
         let f = &mut cx.boxes[it.bx].frame;
         f.padding = it.pad;

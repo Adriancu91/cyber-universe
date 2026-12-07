@@ -619,6 +619,8 @@ pub struct ComputedStyle {
     /// grid-lanes-direction without row / column (`normal`): the lane axis comes from the templates.
     pub lanes_dir_normal: bool,
     pub lanes_fill_reverse: bool,
+    /// `grid-lanes-pack: dense`.
+    pub lanes_dense: bool,
     pub lanes_track_reverse: bool,
     /// fit-tolerance: None = normal (1em); Some(Px(inf)) = infinite.
     pub fit_tolerance: Option<Lp>,
@@ -767,6 +769,7 @@ impl ComputedStyle {
             self_safe: 0,
             lanes_dir_normal: true,
             lanes_fill_reverse: false,
+            lanes_dense: false,
             lanes_track_reverse: false,
             fit_tolerance: None,
             custom: Rc::new(alloc::collections::BTreeMap::new()),
@@ -959,6 +962,7 @@ impl ComputedStyle {
             TextWrapStyle => self.wrap_balance = src.wrap_balance,
             WhiteSpaceTrim => self.ws_trim = src.ws_trim,
             Contain => self.contain = src.contain,
+            GridLanesPack => self.lanes_dense = src.lanes_dense,
             ContainerType => self.container = src.container,
             WhiteSpaceCollapse => self.white_space = src.white_space,
             TextWrapMode => self.white_space = src.white_space,
@@ -1478,6 +1482,7 @@ impl ComputedStyle {
             TextWrapStyle => self.wrap_balance = kw(v) == "balance",
             WhiteSpaceTrim => self.ws_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
             Contain => self.contain = if let Sv::Int(i) = v { *i as u8 } else { 0 },
+            GridLanesPack => self.lanes_dense = kw(v) == "dense",
             ContainerType => self.container = matches!(kw(v), "size" | "inline-size"),
             // white-space-collapse is kept in white-space with the wrapping (discard and preserve-spaces are not
             // done: they keep the current value).

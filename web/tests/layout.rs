@@ -1053,3 +1053,14 @@ fn grid_lanes_row_item_percent_height_and_minmax_count() {
     assert!((f("#a").h - 50.0).abs() < 0.5, "{:?}", f("#a"));
     assert!((f("#b").y - f("#a").y - 50.0).abs() < 0.5, "{:?} {:?}", f("#a"), f("#b"));
 }
+
+#[test]
+fn grid_lanes_dense_packing_fills_openings() {
+    // Lanes of 50px: #a 20px, #b 60px, then #c spans both from y = 60; #d (40px) fits in the hole under #a.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; grid-template-columns:50px 50px; grid-lanes-pack:dense; fit-tolerance:0">
+        <div id=a style="height:20px"></div><div id=b style="height:60px"></div>
+        <div id=c style="height:10px; grid-column:span 2"></div><div id=d style="height:40px"></div></div>"#, 300.0);
+    let f = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content;
+    assert!((f("#c").y - 60.0).abs() < 0.5, "{:?}", f("#c"));
+    assert!((f("#d").y - 20.0).abs() < 0.5 && f("#d").x < 1.0, "{:?}", f("#d"));
+}

@@ -594,3 +594,7 @@
 - **8 dec (grid-lanes pe rânduri, `minmax` la numărare):** în lanele pe rânduri, înălțimea în procente a unui
   element e din lana lui, după ce lana e calculată; la numărarea repetărilor `auto-fill` / `auto-fit`, o pistă
   `minmax(min, max)` cu max < min contează cu min (Grid §7.2.3.2). Flex / grid **1657** (+19), nicio pierdere.
+- **8 dec (`grid-lanes-pack: dense`):** proprietatea e citită (și `grid-auto-flow: dense` merge la fel); un
+  element merge în cea mai de sus deschidere în care încape (golurile rămase sub elementele mai scurte), apoi în
+  cea mai din stânga, cu toleranța `fit-tolerance`; doar printre locurile cu aceeași lățime, ca așezarea lui să
+  rămână valabilă. Flex / grid **1692** (+35), nicio pierdere.

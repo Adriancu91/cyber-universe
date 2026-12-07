@@ -119,6 +119,7 @@ props! {
     WhiteSpaceTrim = "white-space-trim", false;
     WhiteSpaceCollapse = "white-space-collapse", true;
     Contain = "contain", false;
+    GridLanesPack = "grid-lanes-pack", false;
     ContainerType = "container-type", false;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
@@ -1042,6 +1043,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word", "auto-phrase"]).map(Sv::Kw),
         TextWrapMode => kw(c, &["wrap", "nowrap"]).map(Sv::Kw),
         ContainerType => kw(c, &["normal", "size", "inline-size", "scroll-state"]).map(Sv::Kw),
+        GridLanesPack => kw(c, &["normal", "dense"]).map(Sv::Kw),
         WhiteSpaceCollapse => kw(c, &["collapse", "discard", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"]).map(Sv::Kw),
         TextWrapStyle => kw(c, &["auto", "balance", "stable", "pretty"]).map(Sv::Kw),
         LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
