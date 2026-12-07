@@ -14,4 +14,8 @@ fi
 if grep -qF "$(cat "$ROOT/build/telecomanda-test.cheie")" "$ROOT/build/serial-telecomanda.log"; then
     echo "[telecomanda] ESUAT: cheia apare pe portul serial"; exit 1
 fi
+# P6-399 step 4: the one-time password is shown only on the screen (`print!`), never on the serial port / the log.
+if grep -q "parola unica: " "$ROOT/build/serial-telecomanda.log"; then
+    echo "[telecomanda] ESUAT: parola unica de control apare pe portul serial"; exit 1
+fi
 echo "[telecomanda] clientul: toate verificarile au trecut; doua copii PNG ale ecranului; cheia nu apare pe serial"

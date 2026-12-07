@@ -14,9 +14,16 @@
 //!   while the network is slow the frames in between are simply never made (nothing waits in a queue);
 //! - `HSH ` + frame number (u32) + a hash of the whole screen in that frame (u64), after a `verifica` from the client:
 //!   the client's copy must give the same hash.
-//! The client sends lines: `verifica` (a frame now + its hash) or `gata` (end of the session). Nothing the client sends
-//! reaches the keyboard or the mouse (that is step 4, with its own one-time password). One session at a time; every
-//! connection is logged. Nothing of the screen is written anywhere (not to the stick, not to the hub).
+//! The client sends lines: `verifica` (a frame now + its hash) or `gata` (end of the session). One session at a time;
+//! every connection is logged. Nothing of the screen is written anywhere (not to the stick, not to the hub).
+//!
+//! Control (step 4): the session starts view-only. `control` makes the OS show a one-time password of 8 digits ON ITS
+//! SCREEN (only there: never in the log, the reports or the hub), valid 2 minutes; `parola <cod>` with it turns control
+//! on (3 wrong → no more control in this session). Then `tasta <nume>`, `text <text>`, `mouse <dx> <dy> <butoane>`,
+//! `clic <x> <y> [stanga|dreapta]` and `atingere <x> <y>` go into the kernel's key and mouse queues, like the real
+//! keyboard and mouse; `vedere` goes back to view only. Control is refused, and taken away at once, while the board is
+//! busy (a board command running, the lab's lock, the automatic list, a version on trial, a long job); while control is
+//! on, the console shell refuses every line that writes to the video card (`shell::run`). Every answer is a `TXT `.
 
 use super::remote_crypto::{self, Channel, HELLO_LEN, Hello};
 use super::tcp;
@@ -56,6 +63,16 @@ static SESSIONS: AtomicU32 = AtomicU32::new(0);
 static KEY: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static KEY_FROM: Mutex<&'static str> = Mutex::new("");
 static CLIENT: Mutex<Option<(super::Ipv4, u16)>> = Mutex::new(None);
+/// A board command running in a shell (set by `shell::run` around it): control is refused meanwhile.
+static BOARD: AtomicU32 = AtomicU32::new(0);
+/// Whether the open session controls the keyboard and the mouse now.
+static CONTROL: AtomicBool = AtomicBool::new(false);
+/// How long a one-time password is good for.
+const CODE_MS: u64 = 120_000;
+const CODE_TRIES: u32 = 3;
+/// The longest `text` in one message (the key queue holds 64).
+const TEXT_MAX: usize = 200;
+const LINE_MAX: usize = 256;
 
 fn ip(a: super::Ipv4) -> String {
     format!("{}.{}.{}.{}", a[0], a[1], a[2], a[3])
@@ -124,6 +141,42 @@ pub fn watching() -> bool {
     CLIENT.lock().is_some()
 }
 
+/// Whether someone controls the keyboard and the mouse from afar now.
+pub fn controlling() -> bool {
+    CONTROL.load(Ordering::Acquire)
+}
+
+/// The local person takes the keyboard and the mouse back (`telecomanda vedere`). `false` if nobody controlled them.
+pub fn take_control_back() -> bool {
+    let was = CONTROL.swap(false, Ordering::AcqRel);
+    if was {
+        crate::info!("telecomanda: control oprit de pe calculator (doar vedere)");
+    }
+    was
+}
+
+/// Marks a board command as running (control refused) until the returned guard is dropped.
+pub fn board_busy() -> BoardGuard {
+    BOARD.fetch_add(1, Ordering::AcqRel);
+    BoardGuard(())
+}
+
+pub struct BoardGuard(());
+
+impl Drop for BoardGuard {
+    fn drop(&mut self) {
+        BOARD.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Why control is not allowed now, if so.
+fn busy() -> Option<String> {
+    if BOARD.load(Ordering::Acquire) > 0 {
+        return Some(String::from("ruleaza o comanda pe placa video"));
+    }
+    crate::shell::panou::busy("/usb")
+}
+
 pub fn status() -> String {
     if !running() {
         return String::from("telecomanda: oprit (`telecomanda porneste` il porneste; cheia: telecomanda.cheie pe stick sau pe disc)");
@@ -133,10 +186,11 @@ pub fn status() -> String {
         None => String::from("nimeni nu se uita"),
     };
     format!(
-        "telecomanda: merge pe portul {} (cheia din {}, doar vedere); {}; sesiuni: {}; chei gresite: {}",
+        "telecomanda: merge pe portul {} (cheia din {}); {}{}; sesiuni: {}; chei gresite: {}",
         PORT.load(Ordering::Relaxed),
         *KEY_FROM.lock(),
         client,
+        if controlling() { " (CONTROL: tastatura si mouse de la distanta)" } else { " (doar vedere)" },
         SESSIONS.load(Ordering::Relaxed),
         FAILS.load(Ordering::Relaxed)
     )
@@ -254,6 +308,9 @@ fn connection(id: u32, in_row: &mut u32, paused_until: &mut u64) {
     *CLIENT.lock() = Some((addr, port));
     crate::info!("telecomanda: sesiune deschisa pentru {} (criptata, doar vedere)", who);
     let (frames, bytes, why) = session(id, &mut ch, early);
+    if CONTROL.swap(false, Ordering::AcqRel) {
+        crate::info!("telecomanda: control oprit (sesiunea s-a inchis)");
+    }
     *CLIENT.lock() = None;
     tcp::close(id, 2000);
     crate::info!("telecomanda: sesiune inchisa ({}): {} cadre, {} KiB trimisi; {}", who, frames, bytes / 1024, why);
@@ -277,7 +334,9 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
     let started = now_ms();
     let mut next = 0u64;
     let mut line = Vec::new();
-    let hello = b"TXT OK: Cyber Universe OS, ecranul (criptat, doar vedere)";
+    let mut control = Control::default();
+    let mut next_busy = 0u64;
+    let hello = b"TXT OK: Cyber Universe OS, ecranul (criptat, doar vedere; `control` cere parola unica pentru tastatura si mouse)";
     match send_msg(id, ch, hello) {
         Some(n) => sent += n,
         None => return (0, 0, "clientul nu a primit salutul"),
@@ -291,20 +350,35 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
             let _ = send_msg(id, ch, b"TXT telecomanda: 4 ore: inchid sesiunea (conecteaza-te din nou)");
             return (frames, sent, "4 ore");
         }
+        // The board got busy while someone controls: back to view only, at once.
+        if CONTROL.load(Ordering::Acquire) && now_ms() >= next_busy {
+            next_busy = now_ms() + 500;
+            if let Some(why) = busy() {
+                CONTROL.store(false, Ordering::Release);
+                crate::info!("telecomanda: control oprit: {} (raman doar vedere)", why);
+                let _ = send_msg(id, ch, format!("TXT CONTROL OPRIT: {} (raman doar vedere)", why).as_bytes());
+            }
+        }
         // What the client asked for.
         let mut check = false;
+        let mut answers: Vec<String> = Vec::new();
         loop {
             match ch.open(&mut inbox) {
                 Ok(Some(p)) => {
                     for b in p {
                         if b == b'\n' {
-                            match core::str::from_utf8(&line).map(str::trim) {
+                            match core::str::from_utf8(&line).map(|l| l.trim_end_matches('\r')) {
                                 Ok("verifica") => check = true,
                                 Ok("gata") => return (frames, sent, "clientul a spus gata"),
-                                _ => crate::warn!("telecomanda: cerere necunoscuta de la client (ignorata)"),
+                                Ok(l) => {
+                                    if let Some(a) = control.line(l) {
+                                        answers.push(a);
+                                    }
+                                }
+                                Err(_) => answers.push(String::from("TXT REFUZAT: randul nu e UTF-8")),
                             }
                             line.clear();
-                        } else if line.len() < 64 {
+                        } else if line.len() < LINE_MAX {
                             line.push(b);
                         }
                     }
@@ -314,6 +388,12 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
                     crate::warn!("telecomanda: record stricat de la client ({:?}): inchid sesiunea", e);
                     return (frames, sent, "record stricat");
                 }
+            }
+        }
+        for a in answers {
+            match send_msg(id, ch, a.as_bytes()) {
+                Some(n) => sent += n,
+                None => return (frames, sent, "clientul nu mai primeste"),
             }
         }
         if inbox.len() > INBOX_MAX {
@@ -362,6 +442,222 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
     }
 }
 
+/// One session's control state: the one-time password asked for, the wrong tries.
+#[derive(Default)]
+struct Control {
+    code: Option<([u8; 8], u64)>,
+    wrong: u32,
+}
+
+impl Control {
+    /// A line from the client other than `verifica` / `gata`: the answer to send back (`TXT ...`), if any.
+    fn line(&mut self, l: &str) -> Option<String> {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        let Some((&cmd, args)) = words.split_first() else { return None };
+        // Everything after the first space (`text` keeps its spaces; `parola 1234 5678` is one code).
+        let rest = l.trim_start().split_once(' ').map(|(_, r)| r).unwrap_or("");
+        match cmd {
+            "control" => Some(self.ask()),
+            "parola" => Some(self.password(rest)),
+            "vedere" => {
+                if CONTROL.swap(false, Ordering::AcqRel) {
+                    crate::info!("telecomanda: control oprit la cererea clientului (doar vedere)");
+                }
+                Some(String::from("TXT VEDERE: doar vedere"))
+            }
+            "tasta" | "text" | "mouse" | "clic" | "atingere" => {
+                if !CONTROL.load(Ordering::Acquire) {
+                    return Some(String::from("TXT CONTROL REFUZAT: intai `control` si `parola <cod>` (acum doar vedere)"));
+                }
+                if let Some(why) = busy() {
+                    CONTROL.store(false, Ordering::Release);
+                    crate::info!("telecomanda: control oprit: {} (raman doar vedere)", why);
+                    return Some(format!("TXT CONTROL OPRIT: {} (raman doar vedere)", why));
+                }
+                match input(cmd, args, rest) {
+                    Ok(()) => None,
+                    Err(e) => Some(format!("TXT REFUZAT: {}", e)),
+                }
+            }
+            _ => {
+                crate::warn!("telecomanda: cerere necunoscuta de la client (ignorata)");
+                Some(String::from("TXT REFUZAT: cerere necunoscuta"))
+            }
+        }
+    }
+
+    fn ask(&mut self) -> String {
+        if CONTROL.load(Ordering::Acquire) {
+            return String::from("TXT CONTROL OK: controlul e deja pornit");
+        }
+        if self.wrong >= CODE_TRIES {
+            return format!("TXT CONTROL REFUZAT: {} parole gresite in sesiunea asta (conecteaza-te din nou)", CODE_TRIES);
+        }
+        if let Some(why) = busy() {
+            crate::info!("telecomanda: control cerut, refuzat: {}", why);
+            return format!("TXT CONTROL REFUZAT: {} (doar vedere)", why);
+        }
+        let mut r = [0u8; 8];
+        crate::random::fill(&mut r);
+        let code = r.map(|b| b'0' + b % 10);
+        r.fill(0);
+        self.code = Some((code, now_ms() + CODE_MS));
+        let text = core::str::from_utf8(&code).unwrap_or("");
+        // Only on the screen: `print!` does not go to the log (the reports and the hub never see it).
+        crate::print!(
+            "\n==== TELECOMANDA: cineva cere controlul tastaturii si al mouse-ului ====\n==== parola unica: {} {}  (valabila {} s; daca nu esti tu, scrie `telecomanda opreste`) ====\n\n",
+            &text[..4],
+            &text[4..],
+            CODE_MS / 1000
+        );
+        #[cfg(feature = "test-telecomanda")]
+        crate::info!("test: telecomanda: parola de test {}", text);
+        crate::info!("telecomanda: control cerut: parola unica afisata pe ecran (nu si in jurnal)");
+        format!("TXT CONTROL: parola unica e pe ecranul OS-ului (valabila {} s): trimite `parola <cod>`", CODE_MS / 1000)
+    }
+
+    fn password(&mut self, got: &str) -> String {
+        if CONTROL.load(Ordering::Acquire) {
+            return String::from("TXT CONTROL OK: controlul e deja pornit");
+        }
+        let Some((code, until)) = self.code else {
+            return String::from("TXT CONTROL REFUZAT: intai `control` (parola apare pe ecranul OS-ului)");
+        };
+        if now_ms() > until {
+            self.code = None;
+            return String::from("TXT CONTROL REFUZAT: parola a expirat; cere alta cu `control`");
+        }
+        let digits: Vec<u8> = got.bytes().filter(|b| !matches!(b, b' ' | b'-' | b'\t')).collect();
+        // Every byte compared, whatever the first difference (no timing hint).
+        let same = digits.len() == code.len() && digits.iter().zip(code.iter()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0;
+        if !same {
+            self.wrong += 1;
+            crate::warn!("telecomanda: parola de control gresita ({} din {})", self.wrong, CODE_TRIES);
+            if self.wrong >= CODE_TRIES {
+                self.code = None;
+                return format!("TXT CONTROL REFUZAT: {} parole gresite: controlul e blocat in sesiunea asta", CODE_TRIES);
+            }
+            return format!("TXT CONTROL REFUZAT: parola gresita ({} incercari ramase)", CODE_TRIES - self.wrong);
+        }
+        self.code = None;
+        if let Some(why) = busy() {
+            return format!("TXT CONTROL REFUZAT: {} (doar vedere)", why);
+        }
+        CONTROL.store(true, Ordering::Release);
+        crate::warn!("telecomanda: CONTROL PORNIT: tastatura si mouse-ul de la distanta (pana la `vedere` / sfarsitul sesiunii)");
+        String::from("TXT CONTROL OK: tastatura si mouse-ul sunt ale tale (`vedere` le da inapoi)")
+    }
+}
+
+/// The key named in a `tasta` message.
+fn key_named(name: &str) -> Option<crate::drivers::keyboard::Key> {
+    use crate::drivers::keyboard::Key;
+    Some(match name {
+        "Enter" => Key::Enter,
+        "Backspace" => Key::Backspace,
+        "Tab" => Key::Tab,
+        "Esc" => Key::Escape,
+        "Stanga" => Key::Left,
+        "Dreapta" => Key::Right,
+        "Sus" => Key::Up,
+        "Jos" => Key::Down,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "Delete" => Key::Delete,
+        "F1" => Key::F1,
+        "Spatiu" => Key::Char(' '),
+        n => {
+            let mut c = n.chars();
+            match (c.next(), c.next(), c.next(), c.next(), c.next(), c.next()) {
+                (Some(ch), None, ..) if !ch.is_control() => Key::Char(ch),
+                (Some('C'), Some('t'), Some('r'), Some('l'), Some('-'), Some(l)) if l.is_ascii_lowercase() && c.next().is_none() => {
+                    Key::Ctrl(l)
+                }
+                _ => return None,
+            }
+        }
+    })
+}
+
+/// Waits (at most 1 s) until the key queue has room for `n` more keys.
+fn room_for_keys(n: usize) -> bool {
+    let start = now_ms();
+    while crate::drivers::keyboard::pending() + n > 60 {
+        if now_ms() - start > 1_000 {
+            return false;
+        }
+        sched::sleep_ms(10);
+    }
+    true
+}
+
+/// A control message into the kernel's queues (only while control is on).
+fn input(cmd: &str, args: &[&str], rest: &str) -> Result<(), String> {
+    use crate::drivers::keyboard::{Key, push_key};
+    use crate::input::{MouseEvent, push_mouse};
+    match (cmd, args) {
+        ("tasta", [name]) => {
+            let k = key_named(name).ok_or_else(|| format!("tasta necunoscuta: {}", name))?;
+            if !room_for_keys(1) {
+                return Err(String::from("coada tastaturii e plina"));
+            }
+            push_key(k);
+            Ok(())
+        }
+        ("text", _) if !rest.is_empty() => {
+            if rest.chars().count() > TEXT_MAX {
+                return Err(format!("text prea lung (cel mult {} caractere pe mesaj)", TEXT_MAX));
+            }
+            if rest.chars().any(|c| c.is_control()) {
+                return Err(String::from("textul are caractere de control (Enter / Tab merg cu `tasta`)"));
+            }
+            for (i, c) in rest.chars().enumerate() {
+                if i % 16 == 0 && !room_for_keys(16) {
+                    return Err(String::from("coada tastaturii e plina"));
+                }
+                push_key(Key::Char(c));
+            }
+            Ok(())
+        }
+        ("mouse", [dx, dy, b]) => {
+            let (Ok(dx), Ok(dy), Ok(b)) = (dx.parse::<i16>(), dy.parse::<i16>(), b.parse::<u8>()) else {
+                return Err(String::from("folosire: mouse <dx> <dy> <butoane 0-7>"));
+            };
+            if b > 7 || !(-2000..=2000).contains(&dx) || !(-2000..=2000).contains(&dy) {
+                return Err(String::from("mouse: dx, dy intre -2000 si 2000, butoane 0-7"));
+            }
+            push_mouse(MouseEvent { dx, dy, buttons: b });
+            Ok(())
+        }
+        ("clic" | "atingere", [x, y, rest @ ..]) => {
+            let (Ok(x), Ok(y)) = (x.parse::<usize>(), y.parse::<usize>()) else {
+                return Err(String::from("folosire: clic <x> <y> [stanga|dreapta]"));
+            };
+            let button = match (cmd, rest) {
+                ("atingere", []) | ("clic", [] | ["stanga"]) => 1u8,
+                ("clic", ["dreapta"]) => 2,
+                _ => return Err(String::from("folosire: clic <x> <y> [stanga|dreapta] / atingere <x> <y>")),
+            };
+            let Some(at) = crate::ui::cursor().filter(|_| crate::ui::running()) else {
+                return Err(String::from("desktopul nu ruleaza: clicul are nevoie de cursor (merg `tasta` / `text` / `mouse`)"));
+            };
+            let (w, h) = crate::ui::screen_size().unwrap_or((usize::MAX, usize::MAX));
+            let (x, y) = (x.min(w.saturating_sub(1)), y.min(h.saturating_sub(1)));
+            let (mut dx, mut dy) = (x as i64 - at.0 as i64, y as i64 - at.1 as i64);
+            while dx != 0 || dy != 0 {
+                let (sx, sy) = (dx.clamp(-1000, 1000), dy.clamp(-1000, 1000));
+                push_mouse(MouseEvent { dx: sx as i16, dy: sy as i16, buttons: 0 });
+                dx -= sx;
+                dy -= sy;
+            }
+            push_mouse(MouseEvent { dx: 0, dy: 0, buttons: button });
+            push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+            Ok(())
+        }
+        _ => Err(format!("folosire gresita: {}", cmd)),
+    }
+}
+
 /// Self-test without the network: the packed frames rebuild the screen exactly, and the labels give other keys than
 /// the remote console's.
 #[cfg(feature = "qemu-test")]
@@ -386,5 +682,16 @@ pub fn self_test() {
     let mut b = remote_crypto::derive_labeled(SALT_LABEL, TH_LABEL, key, &hs, &hs.bytes, &hc.bytes, true).unwrap();
     let mut rec = a.seal(remote_crypto::AUTH);
     assert!(b.open(&mut rec).is_err(), "telecomanda: cheile remote nu trebuie sa deschida ecranul");
+    use crate::drivers::keyboard::Key;
+    assert_eq!(key_named("Enter"), Some(Key::Enter));
+    assert_eq!(key_named("a"), Some(Key::Char('a')));
+    assert_eq!(key_named("ș"), Some(Key::Char('ș')));
+    assert_eq!(key_named("Ctrl-c"), Some(Key::Ctrl('c')));
+    assert_eq!(key_named("Ctrl-cc"), None);
+    assert_eq!(key_named("Altceva"), None);
+    let mut c = Control::default();
+    assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: fara control nu ajung tastele");
+    assert!(c.line("parola 12345678").unwrap().contains("intai `control`"));
+    assert!(!controlling());
     crate::info!("test: telecomanda: placile si cheile separate OK");
 }

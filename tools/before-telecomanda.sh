@@ -7,4 +7,4 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 key="$ROOT/build/telecomanda-test.cheie"
 python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "$key"
 MTOOLS_SKIP_CHECK=1 mcopy -o -i "$DISK_IMG@@1M" "$key" ::/telecomanda.cheie
-exec python3 "$ROOT/tools/telecomanda-test.py" "$key" "$ROOT/build/telecomanda-client.log" "$ROOT/build/telecomanda-ecran"
+exec python3 "$ROOT/tools/telecomanda-test.py" "$key" "$ROOT/build/telecomanda-client.log" "$ROOT/build/telecomanda-ecran" "$ROOT/build/serial-telecomanda.log.live"
