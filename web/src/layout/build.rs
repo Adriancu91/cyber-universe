@@ -500,10 +500,58 @@ impl<'a> B<'a> {
     fn children_of(&mut self, n: NodeId, owner: super::BoxId, out: &mut Vec<Entry>, open: &mut Vec<super::BoxId>) {
         self.generated(n, 0, owner, out);
         let kids: Vec<NodeId> = self.doc.children(n).to_vec();
-        for k in kids {
-            self.node(k, owner, out, open);
+        let mut i = 0;
+        while i < kids.len() {
+            if !self.table_part(kids[i]) {
+                self.node(kids[i], owner, out, open);
+                i += 1;
+                continue;
+            }
+            // Table parts outside a table: the consecutive ones (with the white space between them) go into an
+            // anonymous table (CSS 2.1 §17.2.1, rule 3).
+            let mut end = i + 1;
+            let mut last = i;
+            while end < kids.len() {
+                let k = kids[end];
+                if self.table_part(k) {
+                    last = end;
+                } else if !matches!(&self.doc.nodes[k].data, NodeData::Text(t) if whitespace_only(t)) {
+                    break;
+                }
+                end += 1;
+            }
+            let parent = self.style(n).unwrap_or_else(|| Rc::new(ComputedStyle::initial()));
+            let mut st = ComputedStyle::inherit_from(&parent, &ComputedStyle::initial());
+            let inline = parent.display == Display::Inline;
+            st.display = if inline { Display::InlineTable } else { Display::Table };
+            let t = self.table_of(None, Rc::new(st), kids[i..=last].to_vec());
+            if inline {
+                out.push(Entry::Inl(Inline::Atomic(t)));
+            } else {
+                self.block_in_flow(t, out, open);
+            }
+            i = last + 1;
         }
         self.generated(n, 1, owner, out);
+    }
+
+    /// A table part (row group, row, cell, column, caption) that needs a table around it.
+    fn table_part(&self, k: NodeId) -> bool {
+        self.doc.element(k).is_some()
+            && self.st.get(k).is_some_and(|s| {
+                !s.is_out_of_flow()
+                    && matches!(
+                        s.display,
+                        Display::TableRowGroup
+                            | Display::TableHeaderGroup
+                            | Display::TableFooterGroup
+                            | Display::TableRow
+                            | Display::TableCell
+                            | Display::TableColumn
+                            | Display::TableColumnGroup
+                            | Display::TableCaption
+                    )
+            })
     }
 
     /// An element's counter-reset, then counter-set, then counter-increment (CSS Lists 3 §4.5); new instances live
@@ -655,12 +703,17 @@ impl<'a> B<'a> {
     /// A table: captions, then the rows (header groups first, footers last), with anonymous rows / cells
     /// where the markup lacks them.
     fn table(&mut self, n: NodeId, s: Rc<ComputedStyle>) -> super::BoxId {
+        let kids: Vec<NodeId> = self.doc.children(n).to_vec();
+        self.table_of(Some(n), s, kids)
+    }
+
+    /// A table box (of element `n`, or anonymous) holding the boxes of `kids`.
+    fn table_of(&mut self, n: Option<NodeId>, s: Rc<ComputedStyle>, kids: Vec<NodeId>) -> super::BoxId {
         let kind = Kind::Table;
-        let t = self.new_box(kind, Some(n), s.clone());
+        let t = self.new_box(kind, n, s.clone());
         let (mut head, mut body, mut foot) = (Vec::new(), Vec::new(), Vec::new());
         let mut captions = Vec::new();
         let mut stray: Vec<NodeId> = Vec::new();
-        let kids: Vec<NodeId> = self.doc.children(n).to_vec();
         let flush_stray = |me: &mut Self, stray: &mut Vec<NodeId>, rows: &mut Vec<super::BoxId>| {
             if stray.is_empty() {
                 return;

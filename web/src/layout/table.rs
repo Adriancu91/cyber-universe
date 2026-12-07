@@ -237,11 +237,14 @@ fn caption(cx: &mut Cx, c: BoxId, w: f32, y: f32, positioned: Option<BoxId>) -> 
     let mut f = Frame { padding: p, border: b, ..Frame::default() };
     f.margin.top = s.margin[0].map_or(0.0, |m| lp(m, w));
     f.margin.bottom = s.margin[2].map_or(0.0, |m| lp(m, w));
-    f.content.w = (w - p.h() - b.h()).max(0.0);
+    // Its own width (narrower than the table: placed at the start) and height, when it has them.
+    let own_w = s.width.map(|v| lp(v, w)).map(|v| if s.border_box_sizing { v - p.h() - b.h() } else { v });
+    f.content.w = own_w.unwrap_or(w - p.h() - b.h()).max(0.0);
     f.content.x = b.left + p.left;
     f.content.y = y + f.margin.top + b.top + p.top;
     cx.boxes[c].frame = f;
-    let h = layout_root_content(cx, c, f.content.w, None, positioned);
-    cx.boxes[c].frame.content.h = h;
+    let own_h = spec_height(&s, None, p.v() + b.v());
+    let h = layout_root_content(cx, c, f.content.w, own_h, positioned);
+    cx.boxes[c].frame.content.h = own_h.unwrap_or(h);
     cx.boxes[c].frame.margin_box().bottom()
 }

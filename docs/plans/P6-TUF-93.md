@@ -150,3 +150,9 @@
   secțiunile în documentații. Test în `web/tests/layout.rs`.
   - WPT: așezarea de bază **6488** (de la 6353): +140, 5 pierdute care treceau din întâmplare (`@counter-style`,
     forma bulinelor). Bara **27,8 %**.
+- **7 dec, tabelele anonime:** celulele, rândurile și grupurile de rânduri puse direct într-un bloc (fără `<table>`)
+  primesc un tabel anonim în jur (CSS 2.1 §17.2.1, regula 3; `inline-table` într-un element inline); titlul
+  (`caption`) își păstrează lățimea și înălțimea proprii.
+  - WPT: așezarea de bază **6544** (de la 6488): +62; 9 pierdute: 3 cer JavaScript, 3 sunt transformări pe un
+    grup de rânduri (grupul nu are încă o cutie a lui, se notează pentru mai târziu), restul sunt cazuri cu blocuri
+    în elemente inline. Bara **27,9 %**.
