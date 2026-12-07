@@ -1,13 +1,14 @@
 //! The properties the engine knows (CSS 2.1 plus what static pages use today), their value grammars, and
 //! the shorthands expanded into longhands. A value the grammar does not accept drops the declaration,
-//! as CSS Syntax §5 and CSS Cascade §4 say. Custom properties and var() come later in N2; a value using var()
-//! is dropped for now.
+//! as CSS Syntax §5 and CSS Cascade §4 say. Custom properties (`--name`) keep their tokens; a value using
+//! var() is kept raw for every longhand it sets and parsed at computed-value time, after the substitution
+//! (CSS Variables 1 §3).
 
 use super::color::{self, Color};
 use super::parser::Cv;
 use super::tokenizer::Token;
 use super::values::{Len, ident, integer, length, number, url};
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{rc::Rc, string::String, vec, vec::Vec};
 
 macro_rules! props {
     ($($v:ident = $n:literal, $inh:literal;)*) => {
@@ -122,6 +123,8 @@ props! {
     GridColumnEnd = "grid-column-end", false;
     GridLanesDirection = "grid-lanes-direction", false;
     FitTolerance = "fit-tolerance", false;
+    // The custom properties (`--name`): every declaration of one carries this property (internal name).
+    CustomProps = "-cyber-custom", true;
 }
 
 impl Prop {
@@ -176,6 +179,10 @@ pub enum Sv {
     /// grid-template-areas: the rows of cell names ("." = no area).
     Areas(Vec<Vec<String>>),
     Line(GridLine),
+    /// A custom property's declared value: its name (case-sensitive) and tokens.
+    Custom(Rc<str>, Rc<[Cv]>),
+    /// A value with var() inside: the declared property's name (a longhand or a shorthand) and its raw tokens.
+    Pending(Rc<str>, Rc<[Cv]>),
     Wide(Wide),
 }
 
@@ -944,7 +951,7 @@ fn flex(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
     ])
 }
 
-fn uses_var(v: &[Cv]) -> bool {
+pub fn uses_var(v: &[Cv]) -> bool {
     v.iter().any(|c| match c {
         Cv::Function(n, inner) => n.eq_ignore_ascii_case("var") || n.eq_ignore_ascii_case("env") || uses_var(inner),
         Cv::Block(_, inner) => uses_var(inner),
@@ -1153,8 +1160,11 @@ fn font(v: &[&Cv], raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
 
 /// Parses a declaration into longhands; None when the property is unknown or the value invalid.
 pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
-    if uses_var(raw) || name.starts_with("--") {
-        return None;
+    if name.starts_with("--") && name.len() > 2 {
+        // A custom property: any tokens (leading / trailing white space dropped).
+        let a = raw.iter().position(|c| !c.is_ws()).unwrap_or(raw.len());
+        let z = raw.iter().rposition(|c| !c.is_ws()).map_or(a, |i| i + 1);
+        return Some(vec![(CustomProps, Sv::Custom(Rc::from(name), Rc::from(&raw[a..z])))]);
     }
     let v: Vec<&Cv> = raw.iter().filter(|c| !c.is_ws()).collect();
     let name = name.to_ascii_lowercase();
@@ -1216,6 +1226,12 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "grid" => vec![GridTemplateRows, GridTemplateColumns, GridTemplateAreas, GridAutoRows, GridAutoColumns, GridAutoFlow],
         _ => vec![Prop::from_name(&name).filter(|p| !p.name().starts_with("-cyber"))?],
     };
+    // var(): checked at computed-value time, for every longhand the property sets.
+    if uses_var(raw) {
+        let name: Rc<str> = Rc::from(name.as_str());
+        let raw: Rc<[Cv]> = Rc::from(raw);
+        return Some(longhands.into_iter().map(|p| (p, Sv::Pending(name.clone(), raw.clone()))).collect());
+    }
     // inherit / initial / unset / revert apply to every longhand.
     if let [c] = v.as_slice()
         && let Some(w) = kw(c, &["inherit", "initial", "unset", "revert", "revert-layer"])

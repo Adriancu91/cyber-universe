@@ -176,7 +176,8 @@ fn invalid_values_are_dropped() {
     assert_eq!(p.width, None);
     assert_eq!(p.display, Display::InlineBlock);
     assert_eq!(p.padding[0], Lp::ZERO);
-    assert_eq!(p.font_size, 20.0);
+    // var(--x) with no --x: invalid at computed-value time, so font-size is unset (inherited), not the earlier 20px.
+    assert_eq!(p.font_size, 16.0);
     assert_eq!(p.text_align, TextAlign::Center);
     assert!(!p.visible);
 }
@@ -288,4 +289,33 @@ fn ancestor_filter_changes_nothing() {
             }
         }
     }
+}
+
+#[test]
+fn custom_properties_and_var() {
+    let html = r#"<style>
+        :root { --main: rgb(0, 128, 0); --gap: 7px; --pad: var(--gap); }
+        p { color: var(--main); margin: var(--gap) 0 var(--missing, 3px); padding-left: var(--pad) }
+        .over { --main: blue }
+        .cycle { --a: var(--b); --b: var(--a); color: var(--a, red) }
+        .bad { color: var(--nothing) }
+        .init { --main: initial; color: var(--main, rgb(1, 2, 3)) }
+        .shortfb { margin: var(--none, 1px 2px) }
+    </style><div class=over><p id=a>x</p></div><p id=b>y</p>
+    <div style="color: rgb(9,9,9)"><p class=cycle id=c>z</p><p class=bad id=d>w</p></div><p class=init id=e>v</p>
+    <p class=shortfb id=f>s</p>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("#b").color, rgb(0, 128, 0));
+    assert_eq!(s("#a").color, rgb(0, 0, 255));
+    assert_eq!(s("#b").margin[0], Some(Lp::Px(7.0)));
+    assert_eq!(s("#b").margin[2], Some(Lp::Px(3.0)));
+    assert_eq!(s("#b").padding[3], Lp::Px(7.0));
+    // A cycle makes both invalid: the fallback is used.
+    assert_eq!(s("#c").color, rgb(255, 0, 0));
+    // Invalid at computed-value time: color is inherited (unset).
+    assert_eq!(s("#d").color, rgb(9, 9, 9));
+    assert_eq!(s("#e").color, rgb(1, 2, 3));
+    assert_eq!(s("#f").margin[1], Some(Lp::Px(2.0)));
+    assert_eq!(s("#f").margin[0], Some(Lp::Px(1.0)));
 }

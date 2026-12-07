@@ -21,8 +21,10 @@
       `align-items` / `-self` / `-content`, `row-gap` / `column-gap` și prescurtările `flex`, `flex-flow`, `gap`,
       `place-*`; și cele grid: `grid-template-columns` / `-rows` (cu `repeat()`, `auto-fill` / `auto-fit`, `minmax()`,
       `fit-content()`, `fr`, nume de linii), `grid-template-areas`, `grid-auto-*`, `grid-row` / `grid-column` /
-      `grid-area`, prescurtările `grid-template` și `grid`, `justify-items` / `-self`; `var()` vine tot la N2
-      (declarația e ignorată până atunci);
+      `grid-area`, prescurtările `grid-template` și `grid`, `justify-items` / `-self`;
+    - `vars`: variabilele CSS (`--nume`, moștenite) și `var()` cu valoare de rezervă, inclusiv în prescurtări;
+      ciclurile și variabilele lipsă fac declarația invalidă (proprietatea rămâne moștenită / inițială), cum cere
+      CSS Custom Properties 1; `env()` dă 0 pentru marginile sigure ale ecranului;
     - `media`: `@media` (tipuri, `and` / `or` / `not`, `min-` / `max-`, sintaxa cu intervale `600px < width <= 900px`,
       orientarea, `prefers-color-scheme` ...);
     - `sheet`: foaia gata pentru cascadă (`@media` păstrat ca să se reevalueze la redimensionare, `@supports`,

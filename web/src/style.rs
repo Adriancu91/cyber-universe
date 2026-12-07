@@ -418,6 +418,8 @@ pub struct ComputedStyle {
     pub lanes_track_reverse: bool,
     /// fit-tolerance: None = normal (1em); Some(Px(inf)) = infinite.
     pub fit_tolerance: Option<Lp>,
+    /// The custom properties (`--name`), inherited, var() already substituted inside them.
+    pub custom: Rc<crate::css::vars::Custom>,
 }
 
 const MEDIUM: f32 = 16.0;
@@ -512,6 +514,7 @@ impl ComputedStyle {
             lanes_fill_reverse: false,
             lanes_track_reverse: false,
             fit_tolerance: None,
+            custom: Rc::new(alloc::collections::BTreeMap::new()),
         }
     }
 
@@ -663,6 +666,7 @@ impl ComputedStyle {
                 self.lanes_track_reverse = src.lanes_track_reverse;
             }
             FitTolerance => self.fit_tolerance = src.fit_tolerance,
+            CustomProps => self.custom = src.custom.clone(),
         }
     }
 
@@ -689,6 +693,8 @@ impl ComputedStyle {
                 self.lanes_fill_reverse = k.contains("fill-reverse");
                 self.lanes_track_reverse = k.contains("track-reverse");
             }
+            // Resolved before the other properties, in `compute`.
+            CustomProps => {}
             FitTolerance => {
                 self.fit_tolerance = match v {
                     Sv::Kw("infinite") => Some(Lp::Px(f32::INFINITY)),
@@ -1299,11 +1305,32 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
         win[x.prop as usize] = Some(&x.value);
     }
     let mut s = ComputedStyle::inherit_from(parent, initial);
+    // Custom properties first: the other values may substitute them.
+    let own: Vec<(Rc<str>, Rc<[crate::css::parser::Cv]>)> =
+        decls.iter().filter_map(|x| if let Sv::Custom(n, v) = &x.value { Some((n.clone(), v.clone())) } else { None }).collect();
+    if !own.is_empty() {
+        s.custom = Rc::new(crate::css::vars::resolve(&parent.custom, &own));
+    }
     // font-size first (em depends on it), then color (currentcolor depends on it), then the rest.
     let mut cx = LenCx { font_size: parent.font_size, root_font_size, vw: d.width, vh: d.height };
     let order = [Prop::FontSize, Prop::Color].into_iter().chain(props::ALL.iter().copied().filter(|p| *p != Prop::FontSize && *p != Prop::Color));
     for p in order {
+        if p == Prop::CustomProps {
+            continue;
+        }
         let Some(v) = win[p as usize] else { continue };
+        // var(): substitute, then parse with the property's grammar; invalid means unset (the inherited or
+        // initial value, which `s` already holds).
+        let resolved;
+        let v = if let Sv::Pending(name, raw) = v {
+            let Some(toks) = crate::css::vars::substitute(raw, &s.custom) else { continue };
+            let Some(list) = props::parse_declaration(name, &toks) else { continue };
+            let Some((_, val)) = list.into_iter().find(|(q, _)| *q == p) else { continue };
+            resolved = val;
+            &resolved
+        } else {
+            v
+        };
         match v {
             Sv::Wide(w) => {
                 let inherit = *w == Wide::Inherit || (*w == Wide::Unset && p.inherited());

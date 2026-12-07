@@ -94,3 +94,6 @@
   - `grid-lanes` (CSS Grid 3, „masonry”), direcțiile și `fit-tolerance`;
   - WPT: flex / grid **1109 / 4025** (de la 893); așezarea de bază 4866; bara **25,9 %**;
   - multe teste `grid-lanes` rămase au pagini de referință cu `transform` (pasul 6).
+- **7 dec, pasul 6 — variabilele CSS:**
+  - `--nume` și `var()` (cu rezervă, în prescurtări, cicluri detectate), `web/src/css/vars.rs`; test în `web/tests/style.rs`;
+  - WPT: așezarea de bază **5006 / 14870** (de la 4866); bara **26,0 %**. Urmează `calc()`, apoi transformările.

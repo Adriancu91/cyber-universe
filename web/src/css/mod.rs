@@ -6,6 +6,7 @@ pub mod media;
 pub mod parser;
 pub mod props;
 pub mod values;
+pub mod vars;
 pub mod selectors;
 pub mod sheet;
 pub mod tokenizer;
