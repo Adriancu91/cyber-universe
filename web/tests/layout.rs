@@ -1018,3 +1018,14 @@ fn texts_line(html: &str) -> String {
     let b = l.of_node[node(&d, "#a")][0];
     l.boxes[b].lines[0].pieces.iter().filter_map(|p| if let Piece::Text { text, .. } = p { Some(text.clone()) } else { None }).collect()
 }
+
+#[test]
+fn break_spaces_keeps_other_spaces_with_the_letter_before() {
+    // 20px lines of 5px letters: "aa" + an em quad (10px at 10px) does not fit in 15px, but the em quad allows no
+    // break before it, so it stays with "aa"; the next line starts with "bb".
+    let (d, l) = lay("<div id=a style=\"white-space:break-spaces; width:15px; font-size:10px\">aa\u{2001}bb</div>", 300.0);
+    let b = l.of_node[node(&d, "#a")][0];
+    let lines: Vec<String> = l.boxes[b].lines.iter().map(|ln| ln.pieces.iter().filter_map(|p| if let Piece::Text { text, .. } = p { Some(text.clone()) } else { None }).collect()).collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].starts_with("aa\u{2001}") && lines[1] == "bb", "{lines:?}");
+}

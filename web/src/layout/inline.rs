@@ -197,6 +197,16 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                             // (It is not white space: a space after it stays.)
                             prev_collapsible = false;
                         }
+                        // break-spaces (without break-all): the other space separators do not wrap on their own; they go with what is
+                        // before them (no break before), with a break after (CSS Text 3 §4.1.3, UAX #14 BA).
+                        c if other_space(c).is_some() && s.white_space == WhiteSpace::BreakSpaces && !breaks_anywhere(&s) => {
+                            word.push(c);
+                            flush(&mut word, &mut out, &mut word_start);
+                            if !matches!(c, '\u{2007}' | '\u{202F}') {
+                                out.push(A::Space { bx: *b, w: 0.0, breakable: wraps, collapsible: false, text: "" });
+                            }
+                            prev_collapsible = false;
+                        }
                         c if other_space(c).is_some() => {
                             flush(&mut word, &mut out, &mut word_start);
                             let text = other_space(c).unwrap_or(" ");
@@ -223,7 +233,10 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                         }
                         c if is_cjk(c) => {
                             // Ideographs break on both sides, but not before closing or after opening punctuation.
-                            let held = |c: char| no_break_before(c) && !(s.line_break_loose && loose_breaks_before(c));
+                            let held = |c: char| {
+                                (no_break_before(c) && !(s.line_break_loose && loose_breaks_before(c)))
+                                    || (s.white_space == WhiteSpace::BreakSpaces && !breaks_anywhere(&s) && other_space(c).is_some())
+                            };
                             if !held(c) {
                                 flush(&mut word, &mut out, &mut word_start);
                             }

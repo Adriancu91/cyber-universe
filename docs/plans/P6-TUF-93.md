@@ -574,3 +574,6 @@
   spațiul alb de la marginile interioare (spații, tab-uri, rânduri noi păstrate; nu U+3000), iar la începutul unui
   bloc doar până la ultimul rând nou. Spațiile rămase alăturate se strâng după tăiere. `white-space-collapse` e
   citit și ținut în `white-space`. Așezare **8827** (+16), nicio pierdere.
+- **7 dec (spațiile speciale sub `break-spaces`):** U+2000–200A, U+3000 și celelalte separatoare de spațiu nu
+  mai trec singure pe rândul următor sub `break-spaces`: merg cu ce e înaintea lor (fără rupere înainte, cu rupere
+  după), ca în UAX #14; cu `break-all` rămâne regula veche. Așezare **8846** (+19), nicio pierdere.
