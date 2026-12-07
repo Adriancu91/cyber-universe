@@ -178,6 +178,138 @@ pub fn predefined(space: &str, v: [f64; 3]) -> Option<[f64; 3]> {
     })
 }
 
+const D65_TO_D50: [[f64; 3]; 3] = [
+    [1.0479298208405488, 0.022946793341019088, -0.05019222954313557],
+    [0.029627815688159344, 0.990434484573249, -0.01707382502938514],
+    [-0.009243058152591178, 0.015055144896577895, 0.7518742899580008],
+];
+
+fn cbrt(x: f64) -> f64 {
+    odd(x, |x| pow(x, 1.0 / 3.0))
+}
+
+/// sRGB 0..=1 to a space's coordinates, for `color-mix()` (CSS Color 5 §2). Polar spaces give (L, C, H) / (H, S, L).
+pub fn from_srgb(space: &str, v: [f64; 3]) -> Option<[f64; 3]> {
+    let lin = v.map(srgb_decode);
+    Some(match space {
+        "srgb" => v,
+        "srgb-linear" => lin,
+        "xyz" | "xyz-d65" => mul(&LIN_SRGB_TO_XYZ, lin),
+        "xyz-d50" => mul(&D65_TO_D50, mul(&LIN_SRGB_TO_XYZ, lin)),
+        "lab" | "lch" => {
+            const K: f64 = 24389.0 / 27.0;
+            const E: f64 = 216.0 / 24389.0;
+            let xyz = mul(&D65_TO_D50, mul(&LIN_SRGB_TO_XYZ, lin));
+            let white = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
+            let f = |t: f64| if t > E { cbrt(t) } else { (K * t + 16.0) / 116.0 };
+            let (fx, fy, fz) = (f(xyz[0] / white[0]), f(xyz[1]), f(xyz[2] / white[2]));
+            let lab = [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)];
+            if space == "lch" { to_polar(lab) } else { lab }
+        }
+        "oklab" | "oklch" => {
+            let l = cbrt(0.4122214708 * lin[0] + 0.5363325363 * lin[1] + 0.0514459929 * lin[2]);
+            let m = cbrt(0.2119034982 * lin[0] + 0.6806995451 * lin[1] + 0.1073969566 * lin[2]);
+            let s = cbrt(0.0883024619 * lin[0] + 0.2817188376 * lin[1] + 0.6299787005 * lin[2]);
+            let ok = [
+                0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+            ];
+            if space == "oklch" { to_polar(ok) } else { ok }
+        }
+        "hsl" => {
+            let (mx, mn) = (v[0].max(v[1]).max(v[2]), v[0].min(v[1]).min(v[2]));
+            let l = (mx + mn) / 2.0;
+            let d = mx - mn;
+            if d == 0.0 {
+                [f64::NAN, 0.0, l * 100.0]
+            } else {
+                let s = if l == 0.0 || l == 1.0 { 0.0 } else { (mx - l) / l.min(1.0 - l) };
+                let h = if mx == v[0] {
+                    (v[1] - v[2]) / d + if v[1] < v[2] { 6.0 } else { 0.0 }
+                } else if mx == v[1] {
+                    (v[2] - v[0]) / d + 2.0
+                } else {
+                    (v[0] - v[1]) / d + 4.0
+                };
+                [h * 60.0, s * 100.0, l * 100.0]
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// The other way: a space's coordinates to sRGB 0..=1 (clipped).
+pub fn to_srgb(space: &str, v: [f64; 3]) -> Option<[f64; 3]> {
+    Some(match space {
+        "lab" => lab(v[0], v[1], v[2]),
+        "lch" => {
+            let (a, b) = polar(v[1], v[2]);
+            lab(v[0], a, b)
+        }
+        "oklab" => oklab(v[0], v[1], v[2]),
+        "oklch" => {
+            let (a, b) = polar(v[1], v[2]);
+            oklab(v[0], a, b)
+        }
+        "hsl" => {
+            let (h, s, l) = (if v[0].is_nan() { 0.0 } else { v[0] }, v[1] / 100.0, v[2] / 100.0);
+            let f = |n: f64| {
+                let k = (n + h / 30.0) % 12.0;
+                let a = s * l.min(1.0 - l);
+                l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+            };
+            [f(0.0), f(8.0), f(4.0)].map(|c| c.clamp(0.0, 1.0))
+        }
+        _ => predefined(space, v)?,
+    })
+}
+
+/// (L, a, b) to (L, C, H); the hue is NaN (missing) for an achromatic color.
+fn to_polar(v: [f64; 3]) -> [f64; 3] {
+    let c = sqrt(v[1] * v[1] + v[2] * v[2]);
+    let h = if c < 1e-6 { f64::NAN } else { atan2(v[2], v[1]) * 180.0 / core::f64::consts::PI };
+    [v[0], c, if h < 0.0 { h + 360.0 } else { h }]
+}
+
+fn sqrt(x: f64) -> f64 {
+    if x <= 0.0 { 0.0 } else { exp(0.5 * ln(x)) }
+}
+
+/// atan2 from a series for atan on |t| <= 1 (after range reduction).
+fn atan2(y: f64, x: f64) -> f64 {
+    use core::f64::consts::{FRAC_PI_2, PI};
+    if x == 0.0 && y == 0.0 {
+        return 0.0;
+    }
+    let atan = |t: f64| -> f64 {
+        // atan t = 2 atan(t / (1 + sqrt(1 + t²))): halves the argument twice, then the series converges fast.
+        let mut t = t;
+        let mut k = 1.0;
+        for _ in 0..3 {
+            t /= 1.0 + sqrt(1.0 + t * t);
+            k *= 2.0;
+        }
+        let (mut sum, mut p, t2) = (0.0, t, t * t);
+        let mut n = 1.0;
+        let mut sign = 1.0;
+        while n < 40.0 {
+            sum += sign * p / n;
+            p *= t2;
+            n += 2.0;
+            sign = -sign;
+        }
+        k * sum
+    };
+    if x.abs() >= y.abs() {
+        let a = atan(y / x);
+        if x > 0.0 { a } else if y >= 0.0 { a + PI } else { a - PI }
+    } else {
+        let a = atan(x / y);
+        if y > 0.0 { FRAC_PI_2 - a } else { -FRAC_PI_2 - a }
+    }
+}
+
 /// sRGB 0..=1 to linear-light XYZ (D65): for tests of the round trip.
 pub fn srgb_to_xyz(v: [f64; 3]) -> [f64; 3] {
     mul(&LIN_SRGB_TO_XYZ, v.map(srgb_decode))
@@ -205,5 +337,29 @@ mod tests {
         assert_eq!(px(predefined("display-p3", [1.0, 1.0, 1.0]).unwrap()), [255, 255, 255]);
         let xyz = srgb_to_xyz([0.0, 128.0 / 255.0, 0.0]);
         assert_eq!(px(predefined("xyz", xyz).unwrap()), [0, 128, 0]);
+        // Round trips through every space color-mix() uses.
+        let c = [0.2, 0.6, 0.8];
+        for sp in ["srgb", "srgb-linear", "xyz", "xyz-d50", "lab", "lch", "oklab", "oklch", "hsl"] {
+            let back = to_srgb(sp, from_srgb(sp, c).unwrap()).unwrap();
+            assert_eq!(px(back), px(c), "{sp}");
+        }
+        assert!((atan2(1.0, -1.0) - 3.0 * core::f64::consts::FRAC_PI_4).abs() < 1e-12);
+    }
+
+    #[test]
+    fn color_mix() {
+        use crate::css::color::{Color, parse_str};
+        let rgba = |s: &str| match parse_str(s) {
+            Some(Color::Rgba(c)) => [c.r, c.g, c.b, c.a].map(|v| (v * 100.0 + 0.5) as i64 as f64 / 100.0),
+            _ => panic!("{s}"),
+        };
+        assert_eq!(rgba("color-mix(in srgb, red, blue)"), [127.5, 0.0, 127.5, 1.0]);
+        assert_eq!(rgba("color-mix(in srgb, red 25%, blue)"), [63.75, 0.0, 191.25, 1.0]);
+        // Tailwind's opacity: black at half, mixed with transparent in OKLab.
+        assert_eq!(rgba("color-mix(in oklab, black 50%, transparent)"), [0.0, 0.0, 0.0, 0.5]);
+        // Percentages under 100% in total lower the alpha.
+        assert_eq!(rgba("color-mix(in srgb, red 30%, red 20%)")[3], 0.5);
+        // Hues: the shorter way round (red 0° and blue 240° meet at 300°, magenta).
+        assert_eq!(rgba("color-mix(in hsl, red, blue)"), [255.0, 0.0, 255.0, 1.0]);
     }
 }

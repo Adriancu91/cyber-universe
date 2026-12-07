@@ -7,7 +7,7 @@ use super::colorspace;
 use super::named_colors::NAMED;
 use super::parser::{self, Cv};
 use super::tokenizer::Token;
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 /// sRGB with channels in 0..=255 (not rounded) and alpha in 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +67,7 @@ pub fn parse(cv: &Cv) -> Option<Color> {
     match cv {
         Cv::Token(Token::Hash(h, _)) => hex(h).map(Color::Rgba),
         Cv::Token(Token::Ident(name)) => keyword(name),
+        Cv::Function(name, args) if name.eq_ignore_ascii_case("color-mix") => color_mix(args).map(Color::Rgba),
         Cv::Function(name, args) => function(name, args).map(Color::Rgba),
         _ => None,
     }
@@ -379,4 +380,92 @@ fn function(name: &str, list: &[Cv]) -> Option<Rgba> {
         }
         _ => None,
     }
+}
+
+/// `color-mix(in <space> [<hue> hue]?, <color> <percentage>?, <color> <percentage>?)` (CSS Color 5 §2): mixed with
+/// premultiplied alpha in that space. `currentcolor` inside is not supported (the mix is dropped).
+fn color_mix(list: &[Cv]) -> Option<Rgba> {
+    let parts: Vec<Vec<&Cv>> = list.split(|c| matches!(c, Cv::Token(Token::Comma))).map(|p| p.iter().filter(|c| !c.is_ws()).collect()).collect();
+    let [head, one, two] = parts.as_slice() else { return None };
+    let id = |c: &&Cv| c.ident().map(|s| s.to_ascii_lowercase());
+    if head.first().and_then(id).as_deref() != Some("in") {
+        return None;
+    }
+    let space = head.get(1).and_then(id)?;
+    let polar = matches!(space.as_str(), "lch" | "oklch" | "hsl");
+    let method = match head.len() {
+        2 => String::from("shorter"),
+        4 if polar && head.get(3).and_then(id).as_deref() == Some("hue") => head.get(2).and_then(id)?,
+        _ => return None,
+    };
+    if !matches!(method.as_str(), "shorter" | "longer" | "increasing" | "decreasing") {
+        return None;
+    }
+    let side = |p: &[&Cv]| -> Option<(Rgba, Option<f64>)> {
+        let mut color = None;
+        let mut pct = None;
+        for c in p {
+            match c {
+                Cv::Token(Token::Percentage(n)) if pct.is_none() && (0.0..=100.0).contains(&n.value) => pct = Some(n.value),
+                _ if color.is_none() => match parse(c)? {
+                    Color::Rgba(r) => color = Some(r),
+                    Color::Current => return None,
+                },
+                _ => return None,
+            }
+        }
+        Some((color?, pct))
+    };
+    let (c1, p1) = side(one)?;
+    let (c2, p2) = side(two)?;
+    let (p1, p2) = match (p1, p2) {
+        (None, None) => (50.0, 50.0),
+        (Some(a), None) => (a, 100.0 - a),
+        (None, Some(b)) => (100.0 - b, b),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let sum = p1 + p2;
+    if sum <= 0.0 {
+        return None;
+    }
+    let mult = if sum < 100.0 { sum / 100.0 } else { 1.0 };
+    let (w1, w2) = (p1 / sum, p2 / sum);
+    let to = |c: Rgba| colorspace::from_srgb(&space, [c.r / 255.0, c.g / 255.0, c.b / 255.0]);
+    let (mut v1, mut v2) = (to(c1)?, to(c2)?);
+    // The hue's index (polar spaces), and a missing hue taking the other one's.
+    let hi = if space == "hsl" { 0 } else { 2 };
+    if polar {
+        if v1[hi].is_nan() {
+            v1[hi] = if v2[hi].is_nan() { 0.0 } else { v2[hi] };
+        }
+        if v2[hi].is_nan() {
+            v2[hi] = v1[hi];
+        }
+        let d = v2[hi] - v1[hi];
+        match method.as_str() {
+            "shorter" if d > 180.0 => v1[hi] += 360.0,
+            "shorter" if d < -180.0 => v2[hi] += 360.0,
+            "longer" if (0.0..180.0).contains(&d) && d != 0.0 => v1[hi] += 360.0,
+            "longer" if (-180.0..0.0).contains(&d) => v2[hi] += 360.0,
+            "increasing" if d < 0.0 => v2[hi] += 360.0,
+            "decreasing" if d > 0.0 => v1[hi] += 360.0,
+            _ => {}
+        }
+    }
+    let a = c1.a * w1 + c2.a * w2;
+    let mut v = [0.0; 3];
+    for i in 0..3 {
+        v[i] = if polar && i == hi {
+            v1[i] * w1 + v2[i] * w2
+        } else if a > 0.0 {
+            (v1[i] * c1.a * w1 + v2[i] * c2.a * w2) / a
+        } else {
+            0.0
+        };
+    }
+    if polar {
+        v[hi] -= floor(v[hi] / 360.0) * 360.0;
+    }
+    let ch = colorspace::to_srgb(&space, v)?;
+    Some(Rgba { r: ch[0] * 255.0, g: ch[1] * 255.0, b: ch[2] * 255.0, a: a * mult })
 }

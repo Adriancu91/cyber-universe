@@ -169,3 +169,7 @@
   își scrie toată paleta în `oklch`), culorile de sistem învechite (§6.3) și rotunjirea canalelor la desen (înainte
   erau trunchiate: o diferență de 1 la multe culori `hsl()`). `web/src/css/colorspace.rs`, cu teste.
   - WPT: așezarea de bază **6784** (de la 6632): +154, 2 pierdute (culori mult în afara gamei). Bara **28,1 %**.
+- **7 dec, `color-mix()`:** amestecul a două culori într-un spațiu dat (CSS Color 5 §2: `srgb`, `srgb-linear`, `lab`,
+  `lch`, `oklab`, `oklch`, `hsl`, `xyz`), cu alfa premultiplicat și metodele de nuanță. Tailwind 4 își scrie așa
+  transparența (`bg-black/50` = `color-mix(in oklab, … 50%, transparent)`). Teste în `colorspace.rs`.
+  WPT: +2 (testele `color-mix` cer mai ales JavaScript), 1 pierdut (`currentcolor` în amestec, încă nesuportat).
