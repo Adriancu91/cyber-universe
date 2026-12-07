@@ -3,6 +3,7 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-07 03:40 – ~03:48 RO — trecere scurtă, programată, fără Adrian (C-158). `in-lucru`: `liber` → `ocupat` 03:42 (hub `86876b9`). Nicio comandă `nou`, nicio PREDARE nouă, niciun rezultat pentru os-616, niciun raport nou al listei de pe stick (C-179 p.3). CI `main` verde (ultima rulare `47709752810`). Nimic de construit; pașii pentru sesiunea următoare rămân cei de la sesiunea 02:10.
 - 2026-12-07 02:10 – ~03:05 RO — sesiune programată, fără Adrian (C-158). `in-lucru`: `liber` → `ocupat` 02:11 (hub `ec156b0`). `env-check --install` OK. Nicio comandă `nou`, nicio PREDARE nouă, niciun rezultat pentru os-616, niciun raport nou al listei de pe stick (C-179 p.3).
   - **CI 618 VERDE** (`47709752810`, P6-389, 42 / 42, fără re-rulări; ultimele părți s-au terminat ~02:55) → **Release `os-618` publicat** (00:50 UTC). Nimic nou pentru placă; aduce agentul fără IP cu turele pe `os/live` — de pus pe stick-ul workstation-ului. Anunțat în hub.
   - **Pentru sesiunea următoare:** (1) Cifra `cpu proba-rezervare 500` ≤ 1 % → unește `wip/P6-386-p4` (P6-388; CI-ul ramurii e verde) → Release separat pentru placă. > 1 % → întâi de înțeles de ce. (2) Raportul listei de pe stick (C-179 p.3), dacă apare. (3) O1 pasul 4 doar după „da”; P6-351 cu Adrian. (4) PREDARE nouă / comandă `nou` au prioritate.
