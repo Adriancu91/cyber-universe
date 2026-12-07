@@ -735,7 +735,8 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         GridLanesDirection => {
             let (mut dir, mut fill, mut track) = (None, false, false);
             for c in v {
-                match kw(c, &["row", "column", "fill-reverse", "track-reverse"])? {
+                match kw(c, &["row", "column", "fill-reverse", "track-reverse", "normal"])? {
+                    "normal" if v.len() == 1 => {}
                     "fill-reverse" if !fill => fill = true,
                     "track-reverse" if !track => track = true,
                     d @ ("row" | "column") if dir.is_none() => dir = Some(d),
@@ -745,8 +746,27 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             if v.is_empty() {
                 return None;
             }
-            const ALL: [&str; 8] = ["column", "column fill-reverse", "column track-reverse", "column fill-reverse track-reverse", "row", "row fill-reverse", "row track-reverse", "row fill-reverse track-reverse"];
-            let i = (dir == Some("row")) as usize * 4 + fill as usize + track as usize * 2;
+            // Without row / column the direction is `normal`: taken from the templates (CSS Grid 3 §2.3).
+            const ALL: [&str; 12] = [
+                "column",
+                "column fill-reverse",
+                "column track-reverse",
+                "column fill-reverse track-reverse",
+                "row",
+                "row fill-reverse",
+                "row track-reverse",
+                "row fill-reverse track-reverse",
+                "normal",
+                "normal fill-reverse",
+                "normal track-reverse",
+                "normal fill-reverse track-reverse",
+            ];
+            let d = match dir {
+                Some("row") => 1,
+                Some(_) => 0,
+                None => 2,
+            };
+            let i = d * 4 + fill as usize + track as usize * 2;
             return Some(Sv::Kw(ALL[i]));
         }
         FitTolerance => {

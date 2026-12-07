@@ -175,3 +175,20 @@ fn grid_lanes_columns() {
         <div id=a style="width:50px">a</div><div id=b style="width:20px">b</div><div id=c style="width:10px">c</div></div>"#, 500.0);
     assert_eq!(xs(&d, &l, &["#a", "#b", "#c"]), vec![(0.0, 0.0), (0.0, 20.0), (20.0, 20.0)]);
 }
+
+#[test]
+fn grid_lanes_intrinsic_auto_repeat_and_direction() {
+    // repeat(auto-fill, auto): the hypothetical lane is the widest item (100px), so three lanes fit in 300px.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; width:300px; grid-template-columns:repeat(auto-fill, auto); fit-tolerance:0">
+        <div id=a style="width:100px; height:10px"></div><div id=b style="width:100px; height:10px"></div>
+        <div id=c style="width:100px; height:10px"></div><div id=e style="width:100px; height:10px"></div></div>"#, 500.0);
+    assert_eq!(xs(&d, &l, &["#a", "#b", "#c", "#e"]), vec![(0.0, 0.0), (100.0, 0.0), (200.0, 0.0), (0.0, 10.0)]);
+    // auto-fit: the empty lane between the fixed one and the placed items collapses.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; width:300px; grid-template-columns:100px repeat(auto-fit, auto)">
+        <div id=a style="width:100px; height:10px; grid-column:3"></div></div>"#, 500.0);
+    assert_eq!(xs(&d, &l, &["#a"]), vec![(100.0, 0.0)]);
+    // grid-lanes-direction: normal with only grid-template-rows: row lanes.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; grid-template-rows:20px 20px; fit-tolerance:0">
+        <div id=a style="width:50px">a</div><div id=b style="width:20px">b</div></div>"#, 500.0);
+    assert_eq!(xs(&d, &l, &["#a", "#b"]), vec![(0.0, 0.0), (0.0, 20.0)]);
+}

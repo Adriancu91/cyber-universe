@@ -217,3 +217,11 @@
   `stroke-width`, opacitățile, `fill-rule`, capetele și îmbinările, `stroke-miterlimit`, `vector-effect`) intră în
   cascada CSS; atributele cu același nume sunt indicii de prezentare (SVG 2 §6.6), deci regulile paginii le bat.
   `vector-effect: non-scaling-stroke` ține grosimea liniei în pixeli. WPT: +2 (unul pierdut pe drum și recâștigat).
+- **7 dec, grid-lanes: repetări automate cu piste intrinseci, `auto-fit`, direcția `normal`:** `repeat(auto-fill, auto)`
+  (și `min-content`, `max-content`, `fit-content`, amestecate) numără repetările din mărimile ipotetice ale pistelor,
+  cu toate elementele socotite auto-plasate (CSS Grid 3 §3.1.1); `auto-fit` strânge benzile goale (§3.3.1);
+  `grid-lanes-direction: normal` (inițial) face benzi pe rânduri când e dat doar `grid-template-rows` (§2.3).
+  Tot acum: spațiile de la capătul rândului nu mai intră în lățimea max-content (CSS Text 3 §4.1.3), iar un cuvânt
+  se măsoară împreună cu capetele inline care se închid după el (marginea negativă din `firefox-bug-1881495`).
+  WPT: +144, 20 pierdute (17 subgrid în grid-lanes, încă nefăcut, și 3 cu JavaScript — treceau din întâmplare).
+  Capturile QEMU navigator / n1 / stil s-au schimbat: celulele de tabel nu mai țin spațiul final. Bara **29,4 %**.

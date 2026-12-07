@@ -546,6 +546,8 @@ pub struct ComputedStyle {
     pub grid_lanes: bool,
     /// grid-lanes-direction: row (else column), fill-reverse, track-reverse.
     pub lanes_row: bool,
+    /// grid-lanes-direction without row / column (`normal`): the lane axis comes from the templates.
+    pub lanes_dir_normal: bool,
     pub lanes_fill_reverse: bool,
     pub lanes_track_reverse: bool,
     /// fit-tolerance: None = normal (1em); Some(Px(inf)) = infinite.
@@ -669,6 +671,7 @@ impl ComputedStyle {
             grid_column: (GridLine::Auto, GridLine::Auto),
             grid_lanes: false,
             lanes_row: false,
+            lanes_dir_normal: true,
             lanes_fill_reverse: false,
             lanes_track_reverse: false,
             fit_tolerance: None,
@@ -711,6 +714,12 @@ impl ComputedStyle {
             Color::Current => self.color,
             Color::Rgba(r) => r,
         }
+    }
+
+    /// Whether a grid-lanes container's lanes are rows (CSS Grid 3 §2.3): asked for, or with `normal`, when only
+    /// grid-template-rows is given.
+    pub fn lanes_rows(&self) -> bool {
+        if self.lanes_dir_normal { self.grid_columns.is_empty() && !self.grid_rows.is_empty() } else { self.lanes_row }
     }
 
     pub fn is_positioned(&self) -> bool {
@@ -859,6 +868,7 @@ impl ComputedStyle {
             GridColumnEnd => self.grid_column.1 = src.grid_column.1.clone(),
             GridLanesDirection => {
                 self.lanes_row = src.lanes_row;
+                self.lanes_dir_normal = src.lanes_dir_normal;
                 self.lanes_fill_reverse = src.lanes_fill_reverse;
                 self.lanes_track_reverse = src.lanes_track_reverse;
             }
@@ -974,6 +984,7 @@ impl ComputedStyle {
             GridLanesDirection => {
                 let k = kw(v);
                 self.lanes_row = k.starts_with("row");
+                self.lanes_dir_normal = k.is_empty() || k.starts_with("normal");
                 self.lanes_fill_reverse = k.contains("fill-reverse");
                 self.lanes_track_reverse = k.contains("track-reverse");
             }

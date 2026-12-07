@@ -77,8 +77,10 @@
       elementelor în zona lor (inclusiv margini `auto`), înălțimile în procente față de zonă, elementele absolute cu
       zona lor drept bloc conținător; și **`grid-lanes`** (CSS Grid 3, „masonry”): benzile din lista de linii,
       fiecare element în banda unde stă cel mai sus (cu `fit-tolerance`), direcțiile `row` / `column`, `fill-reverse`,
-      `track-reverse`; teste în `tests/grid.rs`;
-    - `intrinsic`: lățimile min-content / max-content, ținute minte pe durata unei așezări.
+      `track-reverse`, direcția `normal` luată din șabloane, repetări automate cu piste intrinseci (`repeat(auto-fill,
+      auto)`) și `auto-fit` cu benzile goale strânse; teste în `tests/grid.rs`;
+    - `intrinsic`: lățimile min-content / max-content (fără spațiile de la capătul rândului), ținute minte pe durata
+      unei așezări.
 
     Măsurarea textului trece prin trăsătura `Fonts` (testele de așezare folosesc `MonoFonts`, navigatorul `FontSet`).
   - **Fonturile** (`font/`):

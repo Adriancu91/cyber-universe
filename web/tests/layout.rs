@@ -139,6 +139,12 @@ fn float_shrinks_to_fit_and_bfc_avoids_floats() {
     let o = bb(&d, &l, "#o");
     assert_eq!((o.x, o.w), (35.0, 165.0));
     assert_eq!(bb(&d, &l, "#ib").w, 25.0);
+    // Spaces at the end of a line do not count in the max-content width; a word fits with the negative end margin
+    // of the inline that closes after it.
+    let (d, l) = lay(r#"<div id=f style="float:left">abc <span>def </span> </div>
+        <div id=g style="float:left; width:34px">abc <span style="margin-right:-1px">def</span></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#f").w, 35.0);
+    assert_eq!(bb(&d, &l, "#g").h, bb(&d, &l, "#f").h);
 }
 
 #[test]

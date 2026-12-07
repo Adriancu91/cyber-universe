@@ -269,7 +269,17 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
             }
             let aw = atom_width(cx, &atoms[j]);
             let is_space = matches!(atoms[j], A::Space { .. });
-            if width + aw > avail + 0.01 && has_content && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
+            // A word must fit with the inline ends that close right after it (their margins, borders, padding,
+            // negative ones included), up to the next break opportunity.
+            let mut ends = 0.0;
+            if let A::Word { .. } = atoms[j] {
+                let mut k = j + 1;
+                while let Some(A::End(_, w)) = atoms.get(k) {
+                    ends += *w;
+                    k += 1;
+                }
+            }
+            if width + aw + ends > avail + 0.01 && has_content && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
                 if let Some((at, _)) = last_break {
                     j = at;
                     break;
@@ -699,13 +709,17 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
     let mut line = indent;
     let mut word = 0.0f32;
     let mut floats_w = 0.0f32;
+    // Collapsible spaces at the end of a line are removed (CSS Text 3 §4.1.3): their width since the last content.
+    let mut tail = 0.0f32;
     for a in &atoms {
         match a {
             A::Word { w, .. } => {
                 word += w;
                 line += w;
+                tail = 0.0;
             }
-            A::Space { w, breakable, .. } => {
+            A::Space { w, breakable, collapsible, .. } => {
+                tail = if *collapsible { tail + w } else { 0.0 };
                 if *breakable {
                     min_w = min_w.max(word);
                     word = 0.0;
@@ -723,6 +737,7 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
                 min_w = min_w.max(word).max(mn);
                 word = 0.0;
                 line += mx;
+                tail = 0.0;
             }
             A::Float(k) => {
                 let (mn, mx) = super::intrinsic::margin_box_widths(cx, *k);
@@ -730,15 +745,16 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
                 floats_w += mx;
             }
             A::Break(_) => {
-                min_w = min_w.max(word);
+                min_w = min_w.max(word - tail);
                 word = 0.0;
-                max_w = max_w.max(line);
+                max_w = max_w.max(line - tail);
                 line = 0.0;
+                tail = 0.0;
             }
             A::Abs(_) => {}
         }
     }
-    min_w = min_w.max(word);
-    max_w = max_w.max(line) + floats_w;
+    min_w = min_w.max(word - tail);
+    max_w = max_w.max(line - tail) + floats_w;
     (min_w, max_w)
 }

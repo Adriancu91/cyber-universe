@@ -929,23 +929,121 @@ struct Lanes {
     defs: Vec<CTrack>,
     gap: f32,
     stack_gap: f32,
+    /// Each item's span in the lanes, before it is clamped to the lane count.
+    spans: Vec<i32>,
+    /// The tracks of an auto-fit repeat, [start, end).
+    auto_fit: Option<(usize, usize)>,
+}
+
+/// The auto-fit lanes that collapse (CSS Grid 3 §3.3.1): the lanes of definitely placed items are occupied, and so
+/// are as many other lanes as the auto-placed items span together; the rest of the repeat collapses.
+fn lanes_collapsed(l: &Lanes) -> Vec<bool> {
+    let n = l.defs.len();
+    let mut out = vec![false; n];
+    let Some((a, z)) = l.auto_fit else { return out };
+    let mut occupied = vec![false; n];
+    let mut auto = 0usize;
+    for (_, place) in &l.items {
+        match place {
+            Ok((s, e)) => occupied[*s as usize..*e as usize].iter_mut().for_each(|o| *o = true),
+            Err(span) => auto += *span as usize,
+        }
+    }
+    for o in occupied.iter_mut().filter(|o| !**o).take(auto) {
+        *o = true;
+    }
+    for i in a..z.min(n) {
+        out[i] = !occupied[i];
+    }
+    out
+}
+
+/// The auto repeat of a lane track list whose tracks are intrinsic (CSS Grid 3 §3.1.1): its index in the list and
+/// its number of tracks.
+fn intrinsic_repeat(list: &[CItem]) -> Option<(usize, usize)> {
+    list.iter().enumerate().find_map(|(i, it)| match it {
+        CItem::Repeat(RepeatCount::AutoFill | RepeatCount::AutoFit, body) => {
+            let sizes: Vec<&CTrack> = body.iter().filter_map(|b| if let CItem::Size(t) = b { Some(t) } else { None }).collect();
+            sizes
+                .iter()
+                .any(|t| matches!(t, CTrack::MinMax(mn, mx) if !matches!(mn, CBreadth::Lp(_)) && !matches!(mx, CBreadth::Lp(_))))
+                .then_some((i, sizes.len()))
+        }
+        _ => None,
+    })
+}
+
+/// The repetitions of an intrinsic auto repeat (CSS Grid 3 §3.1.1): the listing is written out often enough for
+/// every auto placement of the widest spanner, every item counts as auto-placed, and the largest track at each
+/// index of the repeat is its hypothetical size; with those sizes the repeat is counted like a fixed one.
+fn intrinsic_repeat_count(list: &[CItem], (ri, k): (usize, usize), spans: &[i32], sizes: &[(f32, f32)], avail: f32, gap: f32) -> u32 {
+    let CItem::Repeat(kind, body) = &list[ri] else { return 1 };
+    let widest = spans.iter().copied().max().unwrap_or(1).max(1);
+    let reps = (2 + (widest - 2).div_euclid(k.max(1) as i32)).max(1) as u32;
+    let mut hyp_list = list.to_vec();
+    hyp_list[ri] = CItem::Repeat(RepeatCount::Count(reps), body.clone());
+    let defs = expand(&hyp_list, None, gap).tracks;
+    let n = defs.len() as i32;
+    let mut contribs = Vec::new();
+    // Sized under a max-content constraint: the tracks reach their growth limits
+    for (&span, &(mn, mx)) in spans.iter().zip(sizes) {
+        let span = span.clamp(1, n.max(1));
+        for a in 0..=(n - span) {
+            contribs.push(Contrib { span: (a as usize, (a + span) as usize), min: mn, max: mx });
+        }
+    }
+    // (as if the free space were unlimited).
+    let sized = size_tracks(&defs, &contribs, Some(1.0e7), gap, false, &vec![false; defs.len()]);
+    let start = expand(&list[..ri], None, gap).tracks.len();
+    let mut hyp = vec![0.0f32; k];
+    for r in 0..reps as usize {
+        for (j, h) in hyp.iter_mut().enumerate() {
+            *h = h.max(sized.get(start + r * k + j).copied().unwrap_or(0.0));
+        }
+    }
+    // Count with the hypothetical sizes as fixed tracks.
+    let mut j = 0;
+    let fixed: Vec<CItem> = body
+        .iter()
+        .map(|it| match it {
+            CItem::Size(_) => {
+                let px = CBreadth::Lp(Lp::Px(hyp[j]));
+                j += 1;
+                CItem::Size(CTrack::MinMax(px, px))
+            }
+            other => other.clone(),
+        })
+        .collect();
+    let mut count_list = list.to_vec();
+    count_list[ri] = CItem::Repeat(*kind, fixed);
+    let total = expand(&count_list, Some(avail), gap).tracks.len();
+    let mut none_list = list.to_vec();
+    none_list.remove(ri);
+    let others = expand(&none_list, None, gap).tracks.len();
+    (total.saturating_sub(others) / k.max(1)).max(1) as u32
 }
 
 fn lanes_setup(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>) -> Lanes {
+    lanes_setup_list(cx, b, w, spec_h, None)
+}
+
+fn lanes_setup_list(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>, list_override: Option<&[CItem]>) -> Lanes {
     let cs = cx.boxes[b].style.clone();
-    let row = cs.lanes_row;
+    let row = cs.lanes_rows();
     let gap_of = |g: Option<Lp>, base: Option<f32>| {
         g.map_or(0.0, |g| g.resolve_opt(base).unwrap_or(0.0))
     };
     let (col_gap, row_gap) = (gap_of(cs.column_gap, w), gap_of(cs.row_gap, spec_h));
     let (gap, stack_gap) = if row { (row_gap, col_gap) } else { (col_gap, row_gap) };
     let (list, avail) = if row { (&cs.grid_rows, spec_h) } else { (&cs.grid_columns, w) };
+    let list: &[CItem] = list_override.unwrap_or(list);
     let mut axis = expand(list, avail, gap);
     if axis.tracks.is_empty() {
         axis.tracks.push(CTrack::MinMax(CBreadth::Auto, CBreadth::Auto));
     }
     let n = axis.tracks.len() as i32;
     let mut items = Vec::new();
+    let mut spans = Vec::new();
     for k in cx.boxes[b].children.clone() {
         let s = cx.boxes[k].style.clone();
         if matches!(s.position, Position::Absolute | Position::Fixed) {
@@ -954,17 +1052,26 @@ fn lanes_setup(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>) -> La
         let (pad, bd) = edges(&s, w.unwrap_or(0.0));
         let margin = [0, 1, 2, 3].map(|i| s.margin[i].map(|m| lp(m, w.unwrap_or(0.0))));
         let lines = if row { &s.grid_row } else { &s.grid_column };
-        let place = match place_axis(&axis, lines) {
+        let raw = place_axis(&axis, lines);
+        let place = match raw {
             Ok((a, z)) => {
                 let a = a.clamp(0, n - 1);
                 Ok((a, z.clamp(a + 1, n)))
             }
             Err(span) => Err(span.clamp(1, n)),
         };
-        items.push((GItem { bx: k, s, pad, bd, margin, col: (0, 0), row: (0, 0) }, place));
+        let span = match raw {
+            Ok((a, z)) => z - a,
+            Err(span) => span,
+        };
+        items.push((GItem { bx: k, s, pad, bd, margin, col: (0, 0), row: (0, 0) }, place, span));
     }
-    items.sort_by_key(|(it, _)| it.s.order);
-    Lanes { items, defs: axis.tracks, gap, stack_gap }
+    items.sort_by_key(|(it, _, _)| it.s.order);
+    for (_, _, span) in &items {
+        spans.push(*span);
+    }
+    let items = items.into_iter().map(|(it, place, _)| (it, place)).collect();
+    Lanes { items, defs: axis.tracks, gap, stack_gap, spans, auto_fit: axis.auto_fit }
 }
 
 /// The contributions of the items to the lanes: a definite item to its own lanes, an auto-placed one to every place.
@@ -990,10 +1097,8 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
     kids.sort_by_key(|&k| cx.boxes[k].style.order);
     cx.boxes[b].children = kids;
     let cs = cx.boxes[b].style.clone();
-    let row = cs.lanes_row;
+    let row = cs.lanes_rows();
     let mut l = lanes_setup(cx, b, Some(w), spec_h);
-    let n = l.defs.len();
-    let no_collapse = vec![false; n];
     let tol = match cs.fit_tolerance {
         None => cs.font_size,
         Some(t) => t.resolve(if row { w } else { spec_h.unwrap_or(0.0) }),
@@ -1028,16 +1133,39 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
             outer_sizes.push(intrinsic::margin_box_widths(cx, it.bx));
         }
     }
-    let contribs = lane_contribs(&l, &outer_sizes);
     let avail = if row { spec_h } else { Some(w) };
+    let list = if row { &cs.grid_rows } else { &cs.grid_columns };
+    if let Some(r) = intrinsic_repeat(list)
+        && let Some(a) = avail
+    {
+        let count = intrinsic_repeat_count(list, r, &l.spans, &outer_sizes, a, l.gap);
+        let mut fixed = list.to_vec();
+        let mut fit = false;
+        if let CItem::Repeat(kind, body) = &list[r.0] {
+            fit = *kind == RepeatCount::AutoFit;
+            fixed[r.0] = CItem::Repeat(RepeatCount::Count(count), body.clone());
+        }
+        l = lanes_setup_list(cx, b, Some(w), spec_h, Some(&fixed));
+        if fit {
+            let start = expand(&list[..r.0], None, l.gap).tracks.len();
+            l.auto_fit = Some((start, start + count as usize * r.1));
+        }
+    }
+    let n = l.defs.len();
+    let collapsed = lanes_collapsed(&l);
+    let open = collapsed.iter().filter(|c| !**c).count();
+    let contribs: Vec<Contrib> = lane_contribs(&l, &outer_sizes)
+        .into_iter()
+        .filter(|c| matches!(c.span, (a, z) if !collapsed[a..z].iter().any(|x| *x)) || l.auto_fit.is_none())
+        .collect();
     let stretch = matches!(if row { cs.align_content } else { cs.justify_content }, Align::Normal | Align::Stretch);
-    let sizes = size_tracks(&l.defs, &contribs, avail, l.gap, stretch, &no_collapse);
-    let used: f32 = sizes.iter().sum::<f32>() + l.gap * n.saturating_sub(1) as f32;
+    let sizes = size_tracks(&l.defs, &contribs, avail, l.gap, stretch, &collapsed);
+    let used: f32 = sizes.iter().sum::<f32>() + l.gap * open.saturating_sub(1) as f32;
     let (off, between) = match avail {
-        Some(a) => distribute(if row { cs.align_content } else { cs.justify_content }, a - used, n),
+        Some(a) => distribute(if row { cs.align_content } else { cs.justify_content }, a - used, open),
         None => (0.0, 0.0),
     };
-    let mut pos = positions(&sizes, l.gap, off, between, &no_collapse);
+    let mut pos = positions(&sizes, l.gap, off, between, &collapsed);
     let lane_total = avail.unwrap_or(used);
     if cs.lanes_track_reverse {
         // Lane 1 at the end of the grid axis.
@@ -1063,8 +1191,10 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
             Err(span) => {
                 let span = span as usize;
                 let at = |s: usize| running[s..s + span].iter().copied().fold(0.0f32, f32::max);
-                let best = (0..=n - span).map(at).fold(f32::MAX, f32::min);
-                let s = (0..=n - span).find(|&s| at(s) <= best + tol + 0.001).unwrap_or(0);
+                // A collapsed lane takes no auto-placed item.
+                let ok = |s: &usize| !collapsed[*s..*s + span].iter().any(|c| *c);
+                let best = (0..=n - span).filter(ok).map(at).fold(f32::MAX, f32::min);
+                let s = (0..=n - span).filter(ok).find(|&s| at(s) <= best + tol + 0.001).unwrap_or(0);
                 (s, s + span)
             }
         };
@@ -1158,7 +1288,7 @@ fn lanes_intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     let cs = cx.boxes[b].style.clone();
     let l = lanes_setup(cx, b, None, None);
     let sizes: Vec<(f32, f32)> = l.items.iter().map(|(it, _)| intrinsic::margin_box_widths(cx, it.bx)).collect();
-    if cs.lanes_row {
+    if cs.lanes_rows() {
         // Every item could be in one lane: the widest single item, or all of them side by side.
         let mn = sizes.iter().map(|s| s.0).fold(0.0, f32::max);
         let mx = sizes.iter().map(|s| s.1).sum::<f32>() + l.stack_gap * sizes.len().saturating_sub(1) as f32;
