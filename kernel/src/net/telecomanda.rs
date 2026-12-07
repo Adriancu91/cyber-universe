@@ -19,7 +19,11 @@
 //!
 //! Control (step 4): the session starts view-only. `control` makes the OS show a one-time password of 8 digits ON ITS
 //! SCREEN (only there: never in the log, the reports or the hub), valid 2 minutes; `parola <cod>` with it turns control
-//! on (3 wrong → no more control in this session). Then `tasta <nume>`, `text <text>`, `mouse <dx> <dy> <butoane>`,
+//! on (3 wrong → no more control in this session). While that password is alive (asked, not yet used, not expired, not
+//! blocked) the client gets NO frames: the password is on the screen, and the screen is what the client sees, so a frame
+//! would hand it the password and the guard would prove nothing (step 4b). `verifica` is answered `TXT ASCUNS` meanwhile.
+//! With the desktop running the console is covered, so the password is also shown in a small window of the kernel
+//! (`code_window`), closed as soon as the password is no longer alive; the frames come back only after it closed. Then `tasta <nume>`, `text <text>`, `mouse <dx> <dy> <butoane>`,
 //! `clic <x> <y> [stanga|dreapta]` and `atingere <x> <y>` go into the kernel's key and mouse queues, like the real
 //! keyboard and mouse; `vedere` goes back to view only. Control is refused, and taken away at once, while the board is
 //! busy (a board command running, the lab's lock, the automatic list, a version on trial, a long job); while control is
@@ -335,6 +339,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
     let mut next = 0u64;
     let mut line = Vec::new();
     let mut control = Control::default();
+    let mut hidden = false;
     let mut next_busy = 0u64;
     let hello = b"TXT OK: Cyber Universe OS, ecranul (criptat, doar vedere; `control` cere parola unica pentru tastatura si mouse)";
     match send_msg(id, ch, hello) {
@@ -399,7 +404,31 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
         if inbox.len() > INBOX_MAX {
             return (frames, sent, "prea multe date de la client");
         }
-        if check || now_ms() >= next {
+        // Step 4b: no frame while the one-time password is on the screen (it would carry the password to the client).
+        control.tidy();
+        let hide = control.hidden() || control.window.is_some();
+        if hide != hidden {
+            hidden = hide;
+            let note: &[u8] = if hide {
+                crate::info!("telecomanda: ecranul ascuns cat parola e pe ecran");
+                b"TXT ASCUNS: ecranul nu se trimite cat parola unica e pe ecranul OS-ului"
+            } else {
+                crate::info!("telecomanda: ecranul se vede din nou");
+                b"TXT VAZUT: ecranul se trimite din nou"
+            };
+            match send_msg(id, ch, note) {
+                Some(n) => sent += n,
+                None => return (frames, sent, "clientul nu mai primeste"),
+            }
+        }
+        if hidden && check {
+            check = false;
+            match send_msg(id, ch, b"TXT ASCUNS: verificarea dupa ce parola nu mai e pe ecran") {
+                Some(n) => sent += n,
+                None => return (frames, sent, "clientul nu mai primeste"),
+            }
+        }
+        if !hidden && (check || now_ms() >= next) {
             next = now_ms() + FRAME_MS;
             let Some((w, h, px)) = crate::gfx::console::capture_rgb() else {
                 return (frames, sent, "ecranul a disparut");
@@ -447,9 +476,38 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
 struct Control {
     code: Option<([u8; 8], u64)>,
     wrong: u32,
+    /// Step 4b: the kernel's window showing the password while the desktop covers the console.
+    window: Option<crate::ui::server::WindowId>,
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        self.close_window();
+    }
 }
 
 impl Control {
+    /// Whether a one-time password is on the OS's screen and still usable: then no frame may leave (step 4b).
+    fn hidden(&self) -> bool {
+        self.code.is_some_and(|(_, until)| now_ms() <= until)
+    }
+
+    /// Forgets a dead password (expired) and closes its window, so the frames can come back.
+    fn tidy(&mut self) {
+        if self.code.is_some_and(|(_, until)| now_ms() > until) {
+            self.code = None;
+        }
+        if self.code.is_none() {
+            self.close_window();
+        }
+    }
+
+    fn close_window(&mut self) {
+        if let Some(id) = self.window.take() {
+            let _ = crate::ui::close_window(0, id);
+        }
+    }
+
     /// A line from the client other than `verifica` / `gata`: the answer to send back (`TXT ...`), if any.
     fn line(&mut self, l: &str) -> Option<String> {
         let words: Vec<&str> = l.split_whitespace().collect();
@@ -510,6 +568,11 @@ impl Control {
             &text[4..],
             CODE_MS / 1000
         );
+        // The desktop covers the console: the password goes into a window of the kernel too (step 4b).
+        self.close_window();
+        if crate::ui::running() {
+            self.window = code_window(&code);
+        }
         #[cfg(feature = "test-telecomanda")]
         crate::info!("test: telecomanda: parola de test {}", text);
         crate::info!("telecomanda: control cerut: parola unica afisata pe ecran (nu si in jurnal)");
@@ -547,6 +610,22 @@ impl Control {
         crate::warn!("telecomanda: CONTROL PORNIT: tastatura si mouse-ul de la distanta (pana la `vedere` / sfarsitul sesiunii)");
         String::from("TXT CONTROL OK: tastatura si mouse-ul sunt ale tale (`vedere` le da inapoi)")
     }
+}
+
+/// Step 4b: a small window of the kernel (owner 0) with the one-time password, for when the desktop covers the console.
+fn code_window(code: &[u8; 8]) -> Option<crate::ui::server::WindowId> {
+    use crate::gfx::canvas::{Canvas, Rect};
+    let (w, h) = (420usize, 120usize);
+    let id = crate::ui::create_window(0, "Telecomanda: parola unica", w, h).ok()?;
+    let mut c = Canvas::new(w, h, 0x0020_2830);
+    let text = core::str::from_utf8(code).unwrap_or("");
+    let shown = format!("{} {}", &text[..4], &text[4..]);
+    c.text(16, 12, "Cineva cere tastatura si mouse-ul de la distanta.", 0x00FF_D060, 1);
+    c.text((w - shown.len() * 18) / 2, 40, &shown, 0x00FF_FFFF, 3);
+    let note = format!("valabila {} s; daca nu esti tu: `telecomanda opreste`", CODE_MS / 1000);
+    c.text(16, 92, &note, 0x00C0_CCD8, 1);
+    let _ = crate::ui::present(0, id, c.pixels(), w, Rect::new(0, 0, w, h));
+    Some(id)
 }
 
 /// The key named in a `tasta` message.
@@ -693,5 +772,23 @@ pub fn self_test() {
     assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: fara control nu ajung tastele");
     assert!(c.line("parola 12345678").unwrap().contains("intai `control`"));
     assert!(!controlling());
+    // Step 4b: a live password hides the screen; a dead one does not.
+    c.code = Some(([b'1'; 8], now_ms() + 60_000));
+    assert!(c.hidden(), "telecomanda: parola vie = ecran ascuns");
+    c.code = Some(([b'1'; 8], now_ms().saturating_sub(1)));
+    c.tidy();
+    assert!(!c.hidden() && c.code.is_none(), "telecomanda: parola expirata = ecranul se vede");
+    // The password's window (as with the desktop running): opened by the kernel, closed by `tidy` once the password died.
+    let id = code_window(b"12345678").expect("telecomanda: fereastra parolei");
+    assert!(crate::ui::has_window(0), "telecomanda: fereastra parolei pe ecran");
+    c.window = Some(id);
+    c.tidy();
+    assert!(c.window.is_none() && !crate::ui::has_window(0), "telecomanda: fereastra parolei inchisa");
+    let mut waited = 0;
+    while crate::ui::running() && waited < 200 {
+        crate::sched::sleep_ms(10);
+        waited += 1;
+    }
+    crate::info!("test: telecomanda: parola ascunde ecranul, fereastra parolei OK");
     crate::info!("test: telecomanda: placile si cheile separate OK");
 }
