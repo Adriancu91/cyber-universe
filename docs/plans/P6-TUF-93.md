@@ -539,3 +539,7 @@
   cele atomice. O cutie aliniată jos care face rândul mai înalt îl crește în sus (restul rândului stă jos), una
   aliniată sus îl crește în jos (CSS 2.1 §10.8). Așezare **8675** (+8), flex / grid 1575 (+1). Pierdere acceptată:
   `grid-lanes-baseline-alignment-affects-intrinsic-size-001` (test „tentative”, trecea din întâmplare).
+- **7 dec (`<object>` / `<embed>`):** un `object` sau `embed` cu o imagine se desenează ca imaginea (cu mărimea și
+  proporția ei); un `object` a cărui resursă nu se poate arăta își arată conținutul (HTML §4.8.7), în navigator
+  la fel (acolo nu se descarcă încă resursa, deci se vede mereu conținutul). Așezare **8680** (+5), flex / grid
+  1576 (+1), nicio pierdere.

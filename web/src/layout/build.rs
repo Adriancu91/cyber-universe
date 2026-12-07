@@ -84,8 +84,13 @@ pub fn build(doc: &Document, st: &Styles, _fonts: &dyn Fonts, res: &dyn Resource
     Layout { boxes: b.boxes, root, viewport, height: 0.0, width: 0.0, of_node: b.of_node }
 }
 
-fn is_replaced(doc: &Document, n: NodeId) -> bool {
+/// An element drawn as a picture rather than from its content. An `object` is one only when its resource (an image)
+/// is loaded; otherwise its content is shown instead (HTML §4.8.7).
+fn is_replaced(doc: &Document, res: &dyn Resources, n: NodeId) -> bool {
     let Some(e) = doc.element(n) else { return false };
+    if e.ns == Ns::Html && e.name == "object" {
+        return res.image_size(n).is_some();
+    }
     if e.ns == Ns::Svg && e.name == "svg" {
         return true;
     }
@@ -207,7 +212,7 @@ impl<'a> B<'a> {
 
     /// A block-level (or out-of-flow, or atomic inline) box for element `n`.
     fn block_level(&mut self, n: NodeId, s: Rc<ComputedStyle>) -> super::BoxId {
-        if is_replaced(self.doc, n) {
+        if is_replaced(self.doc, self.res, n) {
             return self.replaced(n, s);
         }
         match s.display {
@@ -240,6 +245,8 @@ impl<'a> B<'a> {
                 let dim = |a: &str, d: f32| e.attr(a).and_then(|v| v.trim().parse::<u32>().ok()).map_or(d, |v| v as f32);
                 Some((dim("width", 300.0), dim("height", 150.0)))
             }
+            // An embedded image is drawn as one.
+            "embed" | "object" if self.res.image_size(n).is_some() => self.res.image_size(n),
             // The default object size: no ratio of its own (CSS Images 3 §4.1).
             "video" | "iframe" | "embed" | "object" | "svg" => {
                 self.boxes[bx].no_ratio = true;
@@ -711,7 +718,7 @@ impl<'a> B<'a> {
     /// block itself (it is then a block), or is followed by anything else.
     fn runs_into(&self, n: NodeId, kids: &[NodeId], i: usize) -> Option<NodeId> {
         let s = self.style(kids[i])?;
-        if !s.run_in || s.display != Display::Block || is_replaced(self.doc, kids[i]) || self.holds_block(kids[i]) {
+        if !s.run_in || s.display != Display::Block || is_replaced(self.doc, self.res, kids[i]) || self.holds_block(kids[i]) {
             return None;
         }
         // White space between them counts only when it is kept.
@@ -727,7 +734,7 @@ impl<'a> B<'a> {
             if ks.display == Display::None || ks.is_out_of_flow() {
                 continue;
             }
-            let block = matches!(ks.display, Display::Block | Display::ListItem) && !ks.run_in && !is_replaced(self.doc, k);
+            let block = matches!(ks.display, Display::Block | Display::ListItem) && !ks.run_in && !is_replaced(self.doc, self.res, k);
             return block.then_some(k);
         }
         None
@@ -902,7 +909,7 @@ impl<'a> B<'a> {
                     out.push(Entry::Inl(Inline::Abs(b)));
                     return;
                 }
-                if is_replaced(self.doc, k) {
+                if is_replaced(self.doc, self.res, k) {
                     let b = self.replaced(k, s.clone());
                     if s.display.is_inline_level() {
                         out.push(Entry::Inl(Inline::Atomic(b)));

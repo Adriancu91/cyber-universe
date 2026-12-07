@@ -355,7 +355,18 @@ fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
             // drawn as their boxes alone.
             "canvas" => {}
             "iframe" if e.attr("src").is_none_or(|v| v.trim().is_empty() || v.trim() == "about:blank") && e.attr("srcdoc").is_none() => {}
-            "video" | "iframe" | "object" | "embed" | "audio" => return Err(format!("element nedesenat inca: {}", e.name)),
+            // An object or embed of an image is drawn as that image; an object we cannot show shows its content.
+            "object" | "embed" => {
+                let src = if e.name == "object" { e.attr("data") } else { e.attr("src") };
+                match src.and_then(|u| fetch(root, path, u)).and_then(|d| decode(&d)) {
+                    Some(p) => {
+                        out.insert(n, p);
+                    }
+                    None if e.name == "object" => {}
+                    None => return Err(format!("element nedesenat inca: {}", e.name)),
+                }
+            }
+            "video" | "iframe" | "audio" => return Err(format!("element nedesenat inca: {}", e.name)),
             "img" => {
                 let Some(src) = cyber_web::html::image_url(doc, n) else { continue };
                 let Some(data) = fetch(root, path, src) else { continue };

@@ -922,3 +922,9 @@ fn inline_boxes_align_to_the_line_top_and_bottom() {
     assert!(a[0].1 > b[0].1 - 20.0 + 5.0, "{a:?} {b:?}");
     assert_eq!(bb(&d, &l, "#a").h, 20.0);
 }
+
+#[test]
+fn an_object_that_cannot_be_shown_shows_its_content() {
+    let (d, l) = lay(r#"<div><object data="missing.png">Fallback</object></div>"#, 400.0);
+    assert_eq!(texts(&d, &l, "object")[0].2, "Fallback");
+}
