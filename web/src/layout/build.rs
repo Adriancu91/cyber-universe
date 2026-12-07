@@ -731,6 +731,7 @@ impl<'a> B<'a> {
         let (mut head, mut body, mut foot) = (Vec::new(), Vec::new(), Vec::new());
         let mut captions = Vec::new();
         let mut cols = Vec::new();
+        let mut col_styles = Vec::new();
         // Children that are not rows, groups, columns or captions: an anonymous row around the consecutive ones.
         let mut run: Vec<NodeId> = Vec::new();
         for k in kids {
@@ -766,12 +767,13 @@ impl<'a> B<'a> {
                     let r = self.row(k, ks);
                     body.push(r);
                 }
-                Display::TableColumn | Display::TableColumnGroup => self.table_columns(k, &ks, &mut cols),
+                Display::TableColumn | Display::TableColumnGroup => self.table_columns(k, &ks, None, &mut cols, &mut col_styles),
                 _ => run.push(k),
             }
         }
         self.flush_row(&s, &mut run, &mut body);
         self.boxes[t].cols = cols;
+        self.boxes[t].col_styles = col_styles;
         let mut rows = head;
         rows.extend(body);
         rows.extend(foot);
@@ -781,7 +783,9 @@ impl<'a> B<'a> {
     }
 
     /// The columns of a `<col>` (`span` of them) or a `<colgroup>` (its `<col>`s, else `span` columns of its width).
-    fn table_columns(&mut self, k: NodeId, ks: &ComputedStyle, out: &mut Vec<Option<crate::style::Lp>>) {
+    /// The columns of a `<col>` (`span` of them) or a `<colgroup>` (its `<col>`s, else `span` columns of its width),
+    /// with their styles (column, column group) for borders and backgrounds.
+    fn table_columns(&mut self, k: NodeId, ks: &Rc<ComputedStyle>, group: Option<&Rc<ComputedStyle>>, out: &mut Vec<Option<crate::style::Lp>>, styles: &mut Vec<super::ColStyle>) {
         let span = self.doc.element(k).and_then(|e| e.attr("span")).and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(1).clamp(1, 1000);
         if ks.display == Display::TableColumnGroup {
             let before = out.len();
@@ -789,15 +793,21 @@ impl<'a> B<'a> {
                 if let Some(cs) = self.style(c)
                     && cs.display == Display::TableColumn
                 {
-                    self.table_columns(c, &cs, out);
+                    self.table_columns(c, &cs, Some(ks), out, styles);
                 }
             }
             if out.len() > before {
                 return;
             }
+            for _ in 0..span {
+                out.push(ks.width);
+                styles.push((None, Some(ks.clone())));
+            }
+            return;
         }
         for _ in 0..span {
             out.push(ks.width);
+            styles.push((Some(ks.clone()), group.cloned()));
         }
     }
 

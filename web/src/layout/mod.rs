@@ -141,6 +141,9 @@ pub struct Line {
     pub pieces: Vec<Piece>,
 }
 
+/// A table column's style and its column group's.
+pub type ColStyle = (Option<Rc<ComputedStyle>>, Option<Rc<ComputedStyle>>);
+
 /// One side of a cell's collapsed border (CSS 2.1 §17.6.2): its width, style and color (of style `src`).
 #[derive(Clone, Debug)]
 pub struct CBorder {
@@ -163,6 +166,10 @@ pub struct LBox {
     pub captions: Vec<BoxId>,
     /// A table's columns from `<col>` / `<colgroup>`: their widths (None: auto).
     pub cols: Vec<Option<crate::style::Lp>>,
+    /// The styles of those columns: (the `<col>`, its `<colgroup>`).
+    pub col_styles: Vec<ColStyle>,
+    /// A cell's first column.
+    pub col: u32,
     /// A table's caption heights above and below: its background and borders are only around the rows.
     pub captions_h: (f32, f32),
     /// A table row's row group: its background is drawn under the row (CSS 2.1 §17.5.1, layer 3).
@@ -203,6 +210,8 @@ impl LBox {
             inlines: Vec::new(),
             captions: Vec::new(),
             cols: Vec::new(),
+            col_styles: Vec::new(),
+            col: 0,
             captions_h: (0.0, 0.0),
             group: None,
             border_src: None,

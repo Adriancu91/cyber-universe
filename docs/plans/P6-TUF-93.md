@@ -281,3 +281,6 @@
   celula păstrează jumătate din fiecare latură, tabelul jumătate din marginile exterioare (fără padding), iar chenarul
   întreg se desenează centrat pe linia grilei. Coloanele (`<col>`) nu participă încă. WPT: +95, 5 pierdute (toate
   schimbă chenarul din JavaScript, pe care testele de imagine nu-l rulează).
+- **7 dec, coloanele în chenare unite și fundalul coloanelor:** `<col>` și `<colgroup>` participă la alegerea
+  chenarului (după rând și grup de rânduri, înaintea tabelului), iar culoarea lor de fundal se desenează sub rânduri,
+  în celulele coloanei (CSS 2.1 §17.5.1). WPT: +50, 6 pierdute (schimbări din JavaScript).

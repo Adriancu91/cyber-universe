@@ -335,3 +335,13 @@ fn row_group_background_is_drawn_under_its_rows_and_captions_outside_the_table_b
     // The caption below the rows is outside the table's blue background.
     assert_eq!(at(&p, 10, 40) & 0xFFFFFF, 0xFFFFFF);
 }
+
+#[test]
+fn column_backgrounds_and_collapsed_column_borders() {
+    // The second column's background shows behind its cell; its 6px border wins over the cells' none.
+    let p = render(r#"<table style="border-collapse:collapse"><col><col style="background:#00ff00; border:6px solid #0000ff"><tr><td style="padding:0"><div style="width:30px;height:30px"></div></td><td style="padding:0"><div style="width:30px;height:30px"></div></td></tr></table>"#, 0.0);
+    assert_eq!(at(&p, 50, 15) & 0xFFFFFF, 0x00FF00);
+    // The shared vertical edge between the columns is the column's blue border.
+    let blue = (25..45).any(|x| at(&p, x, 15) & 0xFFFFFF == 0x0000FF);
+    assert!(blue);
+}

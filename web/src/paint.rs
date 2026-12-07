@@ -512,6 +512,23 @@ impl Builder<'_> {
                 self.out.items.push(Item::Layer { r, radii, area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
             }
         }
+        // A table's column group and column backgrounds, under its rows (CSS 2.1 §17.5.1, layers 2 and 3), behind
+        // each cell of the column.
+        if bx.kind == Kind::Table && bx.col_styles.iter().any(|(c, g)| [c, g].iter().any(|s| s.as_ref().is_some_and(|s| s.background_color.a > 0.0))) {
+            let cols = bx.col_styles.clone();
+            for &row in &bx.children.clone() {
+                for &cell in &self.lay.boxes[row].children.clone() {
+                    let cb = &self.lay.boxes[cell];
+                    let Some((col, group)) = cols.get(cb.col as usize) else { continue };
+                    let cr = cb.frame.border_box();
+                    for st in [group, col].into_iter().flatten() {
+                        if st.visible && st.background_color.a > 0.0 {
+                            self.out.items.push(Item::Rect { r: cr, color: with_alpha(st.background_color, alpha) });
+                        }
+                    }
+                }
+            }
+        }
         let collapsed_part = s.border_collapse && matches!(bx.kind, Kind::Table | Kind::TableRow);
         if let Some(cb) = bx.collapsed.clone() {
             self.collapsed_borders(r, &cb, alpha);
