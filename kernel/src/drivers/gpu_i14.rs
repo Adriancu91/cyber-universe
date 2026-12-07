@@ -14291,8 +14291,6 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let ld = |a: &core::sync::atomic::AtomicBool| a.load(core::sync::atomic::Ordering::SeqCst);
         let why = if !q8_on {
             Some("cere pasul pe 8 biti (--pas-q8)")
-        } else if q8_acc2_on {
-            Some("nu se amesteca cu --pas-q8-adunare-2 (neprobat)")
         } else if ld(&super::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE) || ld(&super::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE) || ld(&super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE) {
             Some("nu se amesteca cu --pas-atentie-f1 / -h16 / -v6 (F7 ia aceleasi locuri)")
         } else if ld(&super::gpu_tur::TRAIN_513_Q8_PMAX2_IN_CYCLE) {
@@ -16661,10 +16659,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // witness is the same row without `--pas-q8-adunare-2` (the rows alternate in one start).
                 let accum_now = acc2.is_some();
                 let mixed_list = |p: &Plan| -> GpuResult<Vec<ts::MixedLaunch>> {
-                    // P6-405 (`--pas-atentie-fa`): the flash list (never with the accumulation: refused above); its
-                    // attention launches still name today's tensor-core programs until `finish_flash` rewrites the zone.
+                    // P6-405 (`--pas-atentie-fa`): the flash list; its attention launches still name today's tensor-core
+                    // programs until `finish_flash` rewrites the zone.
+                    // P6-406 (note C-173_Fe point 7, cyber-gpu `89632df`, T453): with the accumulation, both chains (the
+                    // plan and its copy with `g = acc`) take `step_mixed_flash_accum(…, S, 2)` (the optimizer on S·2); each
+                    // chain gets `finish_flash` last + `splice_dsum` below, and the cut is looked up the same way.
                     if fa_on {
-                        return p.step_mixed_flash(Recipe::AdamW513, &adam, step, scale);
+                        return if accum_now { p.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, scale, 2) } else { p.step_mixed_flash(Recipe::AdamW513, &adam, step, scale) };
                     }
                     let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, scale, 2)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, scale)? };
                     // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
