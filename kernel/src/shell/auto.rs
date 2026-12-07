@@ -102,6 +102,18 @@ fn watch_stop(out: &mut Report) {
     out.add(&super::program_capture_end());
 }
 
+/// P6-391: `== heap <when>: <used> / <mapped> KiB (limita <max> MiB) ==` for the report.
+fn heap_line(when: &str) -> String {
+    let (used, mapped) = crate::mem::heap::stats();
+    format!("== heap {}: {} / {} KiB (limita {} MiB) ==\n", when, used / 1024, mapped / 1024, crate::mem::heap::HEAP_MAX / (1024 * 1024))
+}
+
+/// P6-391: true while the list (or a long job taken up at boot) runs unattended with the safety clock armed — the panic
+/// handler then restarts the machine instead of halting forever (nobody is there to see the screen).
+pub fn unattended() -> bool {
+    DEADLINE_MS.load(Ordering::Relaxed) != 0
+}
+
 /// Runs the list if there is one (never returns then: the machine restarts). Without a list: returns at once.
 pub fn run_if_present() {
     let list = format!("{}/teste.txt", DIR);
@@ -140,6 +152,8 @@ pub fn run_if_present() {
     let total = plan.commands.len();
     for (i, cmd) in plan.commands.iter().enumerate() {
         out.add(&format!("\n== [{}/{}] {} ==\n", i + 1, total, cmd));
+        // P6-391 (centre note 7 Dec 06:03): the kernel heap before every command, so a command that keeps memory shows.
+        out.add(&heap_line("inainte"));
         // P6-206 (C-166 step 3): `agent veghe` in the background from the first board test or long job on.
         let first = cmd.split_whitespace().next().unwrap_or("");
         if first.starts_with("test-placa") || first == "lucrare" {
@@ -217,6 +231,7 @@ pub fn run_if_present() {
         out.add(&format!("-- gata in {} ms\n", ms));
         ran += 1;
     }
+    out.add(&heap_line("la sfarsitul listei"));
     watch_stop(&mut out);
     // P6-236: refused board lines written for the hub are sent once more at the end (a board test after them already
     // sent them; the ledger of `gh-trimite` keeps a report from going twice).
@@ -332,7 +347,7 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["reboot", ..] => Err("repornirea o face bucla, la final"),
         ["test-placa", ..] => Err("test-placa scrie in placa video: doar cu cheile lui Adrian (verificate cand vine comanda)"),
         #[cfg(feature = "test-auto")]
-        ["test-blocheaza" | "test-jurnal" | "test-asteapta", ..] => Ok(()),
+        ["test-blocheaza" | "test-jurnal" | "test-asteapta" | "test-panica", ..] => Ok(()),
         _ => Err("comanda nu e pe lista alba"),
     }
 }

@@ -1,0 +1,5 @@
+# scenariul auto-panica (P6-391): a doua comanda face panica intentionat; masina trebuie sa reporneasca singura
+ceas 5
+uptime
+test-panica
+uptime

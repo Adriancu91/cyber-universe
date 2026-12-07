@@ -357,6 +357,9 @@ fn dispatch(line: &str) -> bool {
                 core::hint::spin_loop();
             }
         }
+        // Test builds (P6-391): a panic in the middle of the list (scenario `auto-panica`: the machine must restart by itself).
+        #[cfg(feature = "test-auto")]
+        "test-panica" => panic!("test-panica: panica intentionata in lista automata"),
         // Test builds: waits up to <seconds> for a file (scenario `auto-agent`: the background agent's first tour).
         #[cfg(feature = "test-auto")]
         "test-asteapta" => match args {
