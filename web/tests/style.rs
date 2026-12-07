@@ -448,3 +448,17 @@ fn flow_start_and_contain() {
     // strict with another keyword is invalid.
     assert_eq!(st.get(find(&d, "#b")).unwrap().contain, 0);
 }
+
+#[test]
+fn line_clamp_and_webkit_form_share_the_value() {
+    // The later of the two wins; the -webkit- one works only in a vertical -webkit-box. `<integer> auto` is read.
+    let (d, st) = styled(
+        r#"<div id=a style="line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4"></div>
+        <div id=b style="line-clamp:4;-webkit-line-clamp:3"></div><div id=c style="line-clamp:3 auto"></div>"#,
+        DESKTOP,
+    );
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("#a").used_line_clamp(), Some(4));
+    assert_eq!(s("#b").used_line_clamp(), None);
+    assert_eq!((s("#c").used_line_clamp(), s("#c").line_clamp_auto), (Some(3), true));
+}

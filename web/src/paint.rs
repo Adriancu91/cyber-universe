@@ -482,6 +482,7 @@ impl Builder<'_> {
         }
         for k in kids {
             if self.lay.boxes[k].clamped {
+                self.unclamped_positioned(k, positioned);
                 continue;
             }
             if self.positioned(k) || (items && self.style(k).z_index.is_some()) {
@@ -516,6 +517,22 @@ impl Builder<'_> {
                 Inline::Float(f) => floats.push(*f),
                 Inline::Abs(a) => positioned.push(*a),
                 _ => {}
+            }
+        }
+    }
+
+    /// The positioned boxes inside a box hidden by line-clamp that stay shown (their containing block is not
+    /// hidden: CSS Overflow 4 §4.3).
+    fn unclamped_positioned(&self, b: BoxId, positioned: &mut Vec<BoxId>) {
+        let bx = &self.lay.boxes[b];
+        let abs = bx.inlines.iter().filter_map(|i| if let Inline::Abs(a) = i { Some(*a) } else { None });
+        for k in bx.children.iter().copied().chain(abs) {
+            if !self.lay.boxes[k].clamped && self.positioned(k) {
+                if !positioned.contains(&k) {
+                    positioned.push(k);
+                }
+            } else if self.lay.boxes[k].clamped {
+                self.unclamped_positioned(k, positioned);
             }
         }
     }

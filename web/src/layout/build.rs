@@ -81,7 +81,7 @@ pub fn build(doc: &Document, st: &Styles, _fonts: &dyn Fonts, res: &dyn Resource
         b.counter_ops(&s.clone(), Document::ROOT);
         root = Some(b.block_level(r, s.clone()));
     }
-    Layout { boxes: b.boxes, root, viewport, height: 0.0, width: 0.0, of_node: b.of_node }
+    Layout { boxes: b.boxes, root, viewport, height: 0.0, width: 0.0, of_node: b.of_node, quirks: doc.quirks == crate::dom::Quirks::Full }
 }
 
 /// An element drawn as a picture rather than from its content. An `object` is one only when its resource (an image)
@@ -955,7 +955,6 @@ impl<'a> B<'a> {
                         _ => W::PreWrap,
                     };
                     t.line_clamp = None;
-                    t.webkit_line_clamp = None;
                     Rc::new(t)
                 } else {
                     s

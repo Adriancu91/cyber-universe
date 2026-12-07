@@ -362,9 +362,10 @@ pub enum TOp {
 }
 
 impl ComputedStyle {
-    /// The number of lines kept by `line-clamp` (or its legacy `-webkit-` form, inside a vertical `-webkit-box`).
+    /// The number of lines kept by `line-clamp` (0: as many as fit the height); its legacy `-webkit-` form works only
+    /// inside a vertical `-webkit-box`.
     pub fn used_line_clamp(&self) -> Option<u32> {
-        self.line_clamp.or(if self.webkit_box && self.box_orient_vertical { self.webkit_line_clamp } else { None })
+        if self.line_clamp_legacy && !(self.webkit_box && self.box_orient_vertical) { None } else { self.line_clamp }
     }
 
     /// True when the box is transformed (it then paints as its own unit).
@@ -581,10 +582,13 @@ pub struct ComputedStyle {
     /// None = auto (also `content` and the intrinsic keywords at this step).
     pub flex_basis: Option<Lp>,
     pub order: i32,
-    /// `line-clamp` (CSS Overflow 4 §4): the lines kept; the rest of the content is not shown.
+    /// `line-clamp` (CSS Overflow 4 §4): the lines kept (0 for `auto`: those that fit the height); the rest of the
+    /// content is not shown. `line-clamp` and `-webkit-line-clamp` set it alike, the later one in the cascade winning.
     pub line_clamp: Option<u32>,
-    /// The legacy form: `-webkit-line-clamp`, used only in a `display: -webkit-box` with `-webkit-box-orient: vertical`.
-    pub webkit_line_clamp: Option<u32>,
+    /// `line-clamp: <integer> auto`: no more lines than fit the height either.
+    pub line_clamp_auto: bool,
+    /// Set by `-webkit-line-clamp`: used only in a `display: -webkit-box` with `-webkit-box-orient: vertical`.
+    pub line_clamp_legacy: bool,
     pub webkit_box: bool,
     /// `display: run-in` (computed as block; the box builder merges it into a following block).
     pub run_in: bool,
@@ -747,7 +751,8 @@ impl ComputedStyle {
             flex_basis: None,
             order: 0,
             line_clamp: None,
-            webkit_line_clamp: None,
+            line_clamp_auto: false,
+            line_clamp_legacy: false,
             webkit_box: false,
             run_in: false,
             box_orient_vertical: false,
@@ -987,8 +992,11 @@ impl ComputedStyle {
             FlexShrink => self.flex_shrink = src.flex_shrink,
             FlexBasis => self.flex_basis = src.flex_basis,
             Order => self.order = src.order,
-            LineClamp => self.line_clamp = src.line_clamp,
-            WebkitLineClamp => self.webkit_line_clamp = src.webkit_line_clamp,
+            LineClamp | WebkitLineClamp => {
+                self.line_clamp = src.line_clamp;
+                self.line_clamp_auto = src.line_clamp_auto;
+                self.line_clamp_legacy = src.line_clamp_legacy;
+            }
             WebkitBoxOrient => self.box_orient_vertical = src.box_orient_vertical,
             JustifyContent => self.justify_content = src.justify_content,
             AlignItems => self.align_items = src.align_items,
@@ -1566,14 +1574,15 @@ impl ComputedStyle {
             FlexBasis => self.flex_basis = lp(v),
             Order => self.order = if let Sv::Int(i) = v { *i } else { 0 },
             // `auto` is kept as 0: as many lines as the height allows.
-            LineClamp => {
+            LineClamp | WebkitLineClamp => {
                 self.line_clamp = match v {
-                    Sv::Int(i) => Some(*i as u32),
+                    Sv::Int(i) => Some(i.unsigned_abs()),
                     Sv::Kw("auto") => Some(0),
                     _ => None,
-                }
+                };
+                self.line_clamp_auto = matches!(v, Sv::Int(i) if *i < 0);
+                self.line_clamp_legacy = p == WebkitLineClamp;
             }
-            WebkitLineClamp => self.webkit_line_clamp = if let Sv::Int(i) = v { Some(*i as u32) } else { None },
             WebkitBoxOrient => self.box_orient_vertical = matches!(kw(v), "vertical" | "block-axis"),
             JustifyContent => self.justify_content = Align::from_kw(kw(v)),
             AlignItems => self.align_items = Align::from_kw(kw(v)),

@@ -1082,3 +1082,31 @@ fn flex_wrap_balance_evens_lines() {
     assert_eq!(bb(&d, &l, "#col").h, 100.0);
     assert_eq!(bb(&d, &l, "#w").y, bb(&d, &l, "#w0").y);
 }
+
+
+#[test]
+fn line_clamp_auto_counts_margins_and_keeps_outside_abspos() {
+    // Max 100px: with the 15px bottom margin, the fifth line (ending at 100) no longer fits, so four stay and the
+    // box ends after the margin. An absolutely positioned box whose containing block is outside stays shown;
+    // one inside a hidden positioned block is hidden with it.
+    let (d, l) = lay(
+        r#"<div id=c style="line-clamp:auto;max-height:100px"><div style="margin:0 0 15px">1<br>2<br>3<br>4<br>5</div><div id=a style="position:absolute"></div><div style="position:relative">6<div id=h style="position:absolute"></div></div></div>"#,
+        300.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").h, 95.0);
+    let shown = |sel: &str| !l.boxes[l.of_node[node(&d, sel)][0]].clamped;
+    assert!(shown("#a"));
+    assert!(!shown("#h"));
+}
+
+#[test]
+fn quirks_percent_height_sees_through_auto_blocks() {
+    // Without a doctype (as here) a percentage height resolves against the nearest block with a height, past auto
+    // ones. An absolutely positioned box between top and bottom lends that height to its content's intrinsic width
+    // (a square canvas at height 100% is as wide as the box is tall).
+    let html = r#"<div style="height:80px"><div><div id=p style="height:50%"></div></div></div>
+        <div style="position:relative;height:60px"><div id=a style="position:absolute;top:0;bottom:0"><canvas style="height:100%" width=10 height=10></canvas></div></div>"#;
+    let (d, l) = lay(html, 300.0);
+    assert_eq!(bb(&d, &l, "#p").h, 40.0);
+    assert_eq!(bb(&d, &l, "#a").w, 60.0);
+}

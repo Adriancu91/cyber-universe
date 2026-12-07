@@ -1,7 +1,7 @@
 //! Block formatting contexts (CSS 2.1 §9.4.1, §9.5, §10.3, §10.6, §8.3.1): widths, auto heights,
 //! margin collapsing (with a "pending margin" that resolves when content is placed), clearance and floats.
 
-use super::{BoxId, Fonts, Frame, Kind, LBox, Piece, Rect, intrinsic, table};
+use super::{BoxId, Fonts, Frame, Inline, Kind, LBox, Piece, Rect, intrinsic, table};
 use crate::style::{ComputedStyle, Display, Float, Lp, Overflow, Position};
 use alloc::{string::String, vec::Vec};
 
@@ -23,6 +23,11 @@ pub struct Cx<'a> {
     pub grid_sub: super::grid::SubState,
     /// Inside a `line-clamp` container: its lines are not balanced (the clamp keeps the first ones as they are).
     pub clamping: bool,
+    /// The height a box's intrinsic widths see as definite though its own height is auto: an absolutely positioned
+    /// box's height between top and bottom.
+    pub given_h: Option<(BoxId, f32)>,
+    /// The document is in quirks mode: a percentage height sees through auto-height blocks (Quirks §3.5).
+    pub quirks: bool,
 }
 
 /// An absolutely positioned box waiting for the normal flow to end.
@@ -591,7 +596,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     } else {
         let kids = cx.boxes[b].children.clone();
         // Anonymous blocks are skipped when percentages look for their containing block (CSS 2.1 §9.2.1.1).
-        let cb_h_kids = if cx.boxes[b].kind == Kind::AnonBlock { cb_h } else { spec_h };
+        // (In quirks mode an auto-height block passes its containing block's height on, too.)
+        let see_through = cx.quirks && spec_h.is_none() && s.height.is_none() && !s.is_out_of_flow() && s.display == Display::Block;
+        let cb_h_kids = if cx.boxes[b].kind == Kind::AnonBlock || see_through { cb_h } else { spec_h };
         let x0 = cx.boxes[b].frame.content.x;
         // margin-trim: the margins of the children at this box's start and end edges are trimmed (CSS Box 4 §3.3).
         let trim = cx.boxes[b].style.margin_trim;
@@ -710,19 +717,25 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
     let mut h = end.max(flow.floats.bottom());
     // line-clamp: auto (0 here) keeps the lines that fit in the height, or else in max-height (CSS Overflow 4 §4.3).
     let clamp = match cx.boxes[b].style.used_line_clamp() {
-        Some(0) => {
+        Some(n) if n == 0 || cx.boxes[b].style.line_clamp_auto => {
             let s = &cx.boxes[b].style;
             let f = cx.boxes[b].frame;
             let pv = f.padding.v() + f.border.v();
             let max = s.max_height.and_then(|m| if let Lp::Px(v) = m { Some(v) } else { None }).map(|v| if s.border_box_sizing { v - pv } else { v });
             // (A min-height above the max-height wins: CSS 2.1 §10.7.)
             let min = if let Lp::Px(v) = s.min_height { if s.border_box_sizing { v - pv } else { v } } else { 0.0 };
-            spec_h.or(max.map(|m| m.max(min))).map(|limit| fitting_lines(cx.boxes, b, limit).max(1))
+            let fit = spec_h.or(max.map(|m| m.max(min))).map(|limit| (fitting_lines(cx.boxes, b, limit).max(1), Some(limit)));
+            // `<integer> auto`: whichever clamp point comes first.
+            match fit {
+                Some((k, limit)) if n == 0 || k < n as usize => Some((k, limit)),
+                _ if n > 0 => Some((n as usize, None)),
+                _ => None,
+            }
         }
-        n => n.map(|n| n as usize),
+        n => n.map(|n| (n as usize, None)),
     };
-    if let Some(n) = clamp
-        && let Some(ch) = clamp_lines(cx, b, n)
+    if let Some((n, limit)) = clamp
+        && let Some(ch) = clamp_lines(cx, b, n, limit)
     {
         h = ch;
     }
@@ -761,9 +774,12 @@ fn fitting_lines(boxes: &[LBox], b: BoxId, limit: f32) -> usize {
         if k != b && boxes[k].root {
             continue;
         }
-        let end: f32 = order.iter().filter(|&&q| q != b && contains(boxes, q, k)).map(|&q| boxes[q].frame.padding.bottom + boxes[q].frame.border.bottom).sum();
+        let end = closing(boxes, &order, b, k);
+        // A line in the overflow of a block around it ends with that block: clamping there would not shorten it.
+        let cap = order.iter().filter(|&&q| q != b && contains(boxes, q, k)).map(|&q| boxes[q].frame.content).fold(f32::INFINITY, |m, c| m.min(c.y + c.h));
         for l in &boxes[k].lines {
-            if l.rect.y + l.rect.h + end > limit + 0.5 {
+            let bottom = (l.rect.y + l.rect.h).min(cap);
+            if bottom + end > limit + 0.5 {
                 return n;
             }
             n += 1;
@@ -772,10 +788,27 @@ fn fitting_lines(boxes: &[LBox], b: BoxId, limit: f32) -> usize {
     n
 }
 
+/// What the blocks around box `k` (inside formatting root `b`) add below a line of `k` were it to end them: their
+/// bottom padding and borders, and their bottom margins, adjoining ones collapsed (CSS 2.1 §8.3.1).
+fn closing(boxes: &[LBox], order: &[BoxId], b: BoxId, k: BoxId) -> f32 {
+    let (mut total, mut m) = (0.0f32, 0.0f32);
+    for &q in order.iter().rev().filter(|&&q| q != b && contains(boxes, q, k)) {
+        let f = &boxes[q].frame;
+        let pb = f.padding.bottom + f.border.bottom;
+        if pb > 0.0 {
+            total += m + pb;
+            m = 0.0;
+        }
+        m = m.max(f.margin.bottom);
+    }
+    total + m
+}
+
 /// `line-clamp: n` on formatting root `b` (CSS Overflow 4 §4.3): the lines after the n-th, and the boxes after it,
 /// are not shown; the n-th line ends with "…" (`block-ellipsis: auto`). Returns the content height up to the end of
-/// the n-th line, or None when there are no more than n lines.
-fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize) -> Option<f32> {
+/// the n-th line, or None when there are no more than n lines. With `line-clamp: auto` (`limit`: the height to fit),
+/// empty blocks after that line that still fit stay, and then the clamp point follows a box: no ellipsis.
+fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize, limit: Option<f32>) -> Option<f32> {
     let order = flow_order(cx.boxes, b);
     let mut seen = 0;
     let mut at = None;
@@ -794,80 +827,154 @@ fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize) -> Option<f32> {
     // The last line kept: in this box, or the last box before it that has lines.
     let k = order[i];
     cx.boxes[k].lines.truncate(keep);
-    // The boxes after this point start below the clamp (none of them holds it: those come before): hidden.
-    for &later in &order[i + 1..] {
-        hide(cx.boxes, later);
-    }
-    let last = order[..=i].iter().rev().copied().find(|&q| !cx.boxes[q].lines.is_empty() && (q == b || !cx.boxes[q].root))?;
-    // The ellipsis must fit in the line: words before it go, from the end, back to a break opportunity
-    // (CSS Overflow 4 §4.4).
-    if let Some(ln) = cx.boxes[last].lines.last()
-        && let Some(Piece::Text { bx, .. }) = ln.pieces.iter().rev().find(|p| matches!(p, Piece::Text { .. }))
-    {
-        let st = cx.boxes[*bx].style.clone();
-        let ell = cx.fonts.width("\u{2026}", &st);
-        let right = ln.rect.x + ln.rect.w;
-        // Only at soft wrap opportunities: none in text that does not wrap.
-        let tries = if st.white_space.wraps() { 64 } else { 0 };
-        for _ in 0..tries {
-            let ln = cx.boxes[last].lines.last_mut()?;
-            let Some(pi) = ln.pieces.iter().rposition(|p| matches!(p, Piece::Text { .. })) else { break };
-            let Piece::Text { bx, x, w, text, .. } = &ln.pieces[pi] else { break };
-            if x + w + ell <= right + 0.5 {
+    let li = order[..=i].iter().rposition(|&q| !cx.boxes[q].lines.is_empty() && (q == order[0] || !cx.boxes[q].root))?;
+    let last = order[li];
+    // The boxes after the last line kept start below the clamp (those holding it come before it): hidden, empty
+    // ones and the box whose lines all went included.
+    let mut after = None;
+    if let Some(limit) = limit {
+        for (j, &q) in order.iter().enumerate().skip(li + 1) {
+            if contains(cx.boxes, last, q) {
+                continue;
+            }
+            let f = &cx.boxes[q].frame;
+            // (An empty block's margins collapse through it, with the ones before it.)
+            let r = f.border_box();
+            let end = if r.h > 0.0 { r.y + r.h + f.margin.bottom } else { r.y };
+            if !cx.boxes[q].lines.is_empty() || end > limit + 0.5 {
                 break;
             }
-            let (bx, x) = (*bx, *x);
-            let trimmed = text.trim_end_matches(' ');
-            match trimmed.rfind(' ') {
-                Some(sp) if ln.pieces.len() > 1 || sp > 0 => {
-                    let keep = String::from(&trimmed[..sp]);
-                    let st = cx.boxes[bx].style.clone();
-                    let nw = cx.fonts.width(&keep, &st);
-                    let ln = cx.boxes[last].lines.last_mut()?;
-                    if let Piece::Text { w, text, .. } = &mut ln.pieces[pi] {
-                        *w = nw;
-                        *text = keep;
-                    }
-                }
-                // A whole word left: it goes too when an earlier piece can end the line.
-                _ if ln.pieces[..pi].iter().any(|p| matches!(p, Piece::Text { .. })) => {
-                    ln.pieces.remove(pi);
-                }
-                _ => break,
+            // (An anonymous block, around out-of-flow boxes only, does not count.)
+            if cx.boxes[q].node.is_some() {
+                after = Some(j);
             }
-            let _ = x;
+        }
+    }
+    for &later in &order[after.unwrap_or(li) + 1..] {
+        if !contains(cx.boxes, last, later) {
+            hide(cx.boxes, later);
+        }
+    }
+    if after.is_none() {
+        // The ellipsis must fit in the line: words before it go, from the end, back to a break opportunity
+        // (CSS Overflow 4 §4.4).
+        if let Some(ln) = cx.boxes[last].lines.last()
+            && let Some(Piece::Text { bx, .. }) = ln.pieces.iter().rev().find(|p| matches!(p, Piece::Text { .. }))
+        {
+            let st = cx.boxes[*bx].style.clone();
+            let ell = cx.fonts.width("\u{2026}", &st);
+            let right = ln.rect.x + ln.rect.w;
+            // Only at soft wrap opportunities: none in text that does not wrap.
+            let tries = if st.white_space.wraps() { 64 } else { 0 };
+            for _ in 0..tries {
+                let ln = cx.boxes[last].lines.last_mut()?;
+                let Some(pi) = ln.pieces.iter().rposition(|p| matches!(p, Piece::Text { .. })) else { break };
+                let Piece::Text { bx, x, w, text, .. } = &ln.pieces[pi] else { break };
+                if x + w + ell <= right + 0.5 {
+                    break;
+                }
+                let (bx, x) = (*bx, *x);
+                let trimmed = text.trim_end_matches(' ');
+                match trimmed.rfind(' ') {
+                    Some(sp) if ln.pieces.len() > 1 || sp > 0 => {
+                        let keep = String::from(&trimmed[..sp]);
+                        let st = cx.boxes[bx].style.clone();
+                        let nw = cx.fonts.width(&keep, &st);
+                        let ln = cx.boxes[last].lines.last_mut()?;
+                        if let Piece::Text { w, text, .. } = &mut ln.pieces[pi] {
+                            *w = nw;
+                            *text = keep;
+                        }
+                    }
+                    // A whole word left: it goes too when an earlier piece can end the line.
+                    _ if ln.pieces[..pi].iter().any(|p| matches!(p, Piece::Text { .. })) => {
+                        ln.pieces.remove(pi);
+                    }
+                    _ => break,
+                }
+                let _ = x;
+            }
         }
     }
     let line = cx.boxes[last].lines.last()?.clone();
-    // The ellipsis after the line's last text (in that text's style).
-    let text_end = line.pieces.iter().filter_map(|p| if let Piece::Text { bx, x, w, .. } = p { Some((*bx, x + w)) } else { None }).last();
-    if let Some((tb, x_end)) = text_end {
-        let st = cx.boxes[tb].style.clone();
-        let w = cx.fonts.width("\u{2026}", &st);
-        cx.boxes[last].lines.last_mut().unwrap().pieces.push(Piece::Text { bx: tb, x: x_end, y: line.baseline, w, text: String::from("\u{2026}") });
-    }
-    // The blocks that hold the clamp point end with it, innermost first, each with its bottom padding and border.
-    let mut bottom = line.rect.y + line.rect.h;
-    for &q in order[1..=i].iter().rev() {
-        if contains(cx.boxes, q, last) {
-            let f = &mut cx.boxes[q].frame;
-            f.content.h = (bottom - f.content.y).max(0.0);
-            bottom = f.content.y + f.content.h + f.padding.bottom + f.border.bottom;
+    if after.is_none() {
+        // The ellipsis at the end of the line's text (on the left in right-to-left text), styled like the block's
+        // root inline box, not like the inline box it ends (CSS Overflow 4 §4.4).
+        let texts = line.pieces.iter().filter_map(|p| if let Piece::Text { x, w, .. } = p { Some((*x, x + w)) } else { None });
+        let (left, right) = texts.fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), (a, z)| (l.min(a), r.max(z)));
+        if left.is_finite() {
+            let st = cx.boxes[last].style.clone();
+            let w = cx.fonts.width("\u{2026}", &st);
+            let x = if st.rtl { left - w } else { right };
+            cx.boxes[last].lines.last_mut().unwrap().pieces.push(Piece::Text { bx: last, x, y: line.baseline, w, text: String::from("\u{2026}") });
         }
     }
-    Some(bottom)
+    // Floats met in inline content after the clamp point (placed below the last line kept) are hidden too.
+    let below = line.rect.y + line.rect.h - 0.5;
+    for &q in &order[..=li] {
+        let floats: Vec<BoxId> = cx.boxes[q].inlines.iter().filter_map(|i| if let Inline::Float(f) = i { Some(*f) } else { None }).collect();
+        for f in floats {
+            if cx.boxes[f].frame.margin_box().y >= below {
+                hide(cx.boxes, f);
+            }
+        }
+    }
+    // The blocks that hold the clamp point end with it, innermost first, each with its bottom padding and border;
+    // a bottom margin stays inside the first block below it with bottom padding or border (else it collapses on).
+    let mut bottom = line.rect.y + line.rect.h;
+    let mut m = 0.0f32;
+    for &q in order[1..=li].iter().rev() {
+        if contains(cx.boxes, q, last) {
+            let f = &mut cx.boxes[q].frame;
+            let pb = f.padding.bottom + f.border.bottom;
+            if pb > 0.0 {
+                bottom += m;
+                m = 0.0;
+            }
+            // (A block with a set length height keeps it.)
+            if !matches!(cx.boxes[q].style.height, Some(Lp::Px(_))) {
+                cx.boxes[q].frame.content.h = (bottom - cx.boxes[q].frame.content.y).max(0.0);
+            }
+            let f = &cx.boxes[q].frame;
+            bottom = f.content.y + f.content.h + pb;
+            m = m.max(f.margin.bottom);
+        }
+    }
+    let mut end = bottom + m;
+    // Empty blocks kept after it.
+    if let Some(j) = after {
+        let f = &cx.boxes[order[j]].frame;
+        let r = f.border_box();
+        end = end.max(if r.h > 0.0 { r.y + r.h + f.margin.bottom } else { r.y });
+    }
+    Some(end)
 }
 
 fn contains(boxes: &[LBox], a: BoxId, b: BoxId) -> bool {
     a == b || boxes[a].children.iter().any(|&c| contains(boxes, c, b))
 }
 
+/// Hides box `b` after a line-clamp point with what it holds; an absolutely positioned box stays when its containing
+/// block is not hidden too, CSS Overflow 4 §4.3. `positioned` / `transformed`: a hidden ancestor holds absolutely /
+/// fixed positioned descendants.
 fn hide(boxes: &mut [LBox], b: BoxId) {
+    hide_under(boxes, b, false, false);
+}
+
+fn hide_under(boxes: &mut [LBox], b: BoxId, positioned: bool, transformed: bool) {
     boxes[b].clamped = true;
     boxes[b].lines.clear();
-    let kids = boxes[b].children.clone();
+    let transformed = transformed || boxes[b].style.has_transform();
+    let positioned = positioned || transformed || boxes[b].style.position != Position::Static;
+    // Absolutely positioned boxes met in inline content sit in the inlines, not the children.
+    let abs = boxes[b].inlines.iter().filter_map(|i| if let Inline::Abs(a) = i { Some(*a) } else { None });
+    let kids: Vec<BoxId> = boxes[b].children.iter().copied().chain(abs).collect();
     for k in kids {
-        hide(boxes, k);
+        match boxes[k].style.position {
+            Position::Fixed if !transformed => continue,
+            Position::Absolute if !positioned => continue,
+            _ => hide_under(boxes, k, positioned, transformed),
+        }
     }
 }
 

@@ -298,6 +298,8 @@ pub struct Layout {
     pub width: f32,
     /// For every DOM node, the boxes it produced (an inline element split around blocks has several).
     pub of_node: Vec<Vec<BoxId>>,
+    /// The document is in quirks mode.
+    pub quirks: bool,
 }
 
 impl Layout {
@@ -310,7 +312,7 @@ impl Layout {
 pub fn layout(doc: &Document, styles: &Styles, fonts: &dyn Fonts, res: &dyn Resources, width: f32, height: f32) -> Layout {
     let mut lay = build::build(doc, styles, fonts, res, (width, height));
     if let Some(root) = lay.root {
-        let mut cx = block::Cx { fonts, boxes: &mut lay.boxes, viewport: (width, height), abs: Vec::new(), widths: alloc::collections::BTreeMap::new(), doc_root: Some(root), icb_h: None, grid_sub: Default::default(), clamping: false };
+        let mut cx = block::Cx { fonts, boxes: &mut lay.boxes, viewport: (width, height), abs: Vec::new(), widths: alloc::collections::BTreeMap::new(), doc_root: Some(root), icb_h: None, grid_sub: Default::default(), clamping: false, given_h: None, quirks: lay.quirks };
         block::layout_root(&mut cx, root, width, height);
         let abs = core::mem::take(&mut cx.abs);
         finish(&mut lay, root);

@@ -568,6 +568,11 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         let layers = v.split(|c| is_comma(c)).map(|l| parse_longhand(p, l, &[])).collect::<Option<Vec<_>>>()?;
         return Some(Sv::Layers(layers));
     }
+    // line-clamp: <integer> auto (the lines, and no more than fit in the height): kept as the negative number.
+    if p == LineClamp && v.len() == 2 {
+        let n = integer(v[0]).filter(|n| *n > 0)?;
+        return (kw(v[1], &["auto"])? == "auto").then_some(Sv::Int(-n));
+    }
     // flex-wrap: nowrap | [wrap | wrap-reverse] || balance.
     if p == FlexWrap && v.len() == 2 {
         let a = kw(v[0], &["wrap", "wrap-reverse", "balance"])?;
@@ -1071,7 +1076,6 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         FlexGrow | FlexShrink => number(c).filter(|n| *n >= 0.0).map(Sv::Num),
         FlexBasis => len_or(c, &["auto", "content", "min-content", "max-content", "fit-content"], true, true),
         Order => integer(c).map(Sv::Int),
-        // `auto` (clamp at the box's height) is read but not applied yet.
         LineClamp | WebkitLineClamp => kw(c, &["none", "auto"]).map(Sv::Kw).or_else(|| integer(c).filter(|n| *n > 0).map(Sv::Int)),
         WebkitBoxOrient => kw(c, &["horizontal", "vertical", "inline-axis", "block-axis"]).map(Sv::Kw),
         RowGap | ColumnGap => len_or(c, &["normal"], true, true),

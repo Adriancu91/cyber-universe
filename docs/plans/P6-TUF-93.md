@@ -604,3 +604,16 @@
   pătratelor golurilor, la egalitate cu mai multe elemente pe primele linii (Flexbox 2 §9.7). Mărimea intrinsecă
   și o coloană cu înălțime auto iau lungimea cea mai mică ce încape pe `flex-line-count` linii; într-o coloană,
   lățimea oferită elementelor se împarte la numărul de linii. `display: -webkit-box` nu se împachetează niciodată.
+- **8 dec (`line-clamp: auto`, margini și poziționate):** un rând se potrivește în înălțime doar împreună cu
+  marginile, padding-ul și bordurile de jos ale blocurilor din jurul lui (marginile alăturate se combină); un rând
+  aflat în depășirea unui bloc se termină odată cu blocul. Blocurile goale de după ultimul rând care încap rămân, și
+  atunci punctul de tăiere urmează o cutie: fără „…”. Blocul cu toate rândurile tăiate e ascuns întreg. O cutie
+  absolută rămâne vizibilă când blocul ei conținător nu e ascuns (una fixă doar sub un `transform` ascuns).
+  Tot aici: „…” ia stilul blocului (nu al cutiei inline în care se termină rândul) și stă la stânga în text de la
+  dreapta la stânga; un bloc cu înălțime fixă își păstrează înălțimea la tăiere; float-urile de după tăietură se
+  ascund; `line-clamp` și `-webkit-line-clamp` scriu aceeași valoare (câștigă ultima din cascadă, iar cea
+  `-webkit-` merge doar într-un `-webkit-box` vertical); `line-clamp: <n> auto` taie unde ajunge primul.
+- **8 dec (înălțimi în procente):** în modul „quirks” (pagină fără doctype) o înălțime în procente trece de
+  blocurile cu înălțime auto până la primul cu înălțime (Quirks Mode §3.5), și la așezare și la lățimile
+  intrinseci; o cutie absolută între `top` și `bottom` dă înălțimea aceea conținutului când i se calculează
+  lățimea (un element înlocuit cu `height: 100%` și proporție își ia lățimea din ea).

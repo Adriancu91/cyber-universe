@@ -230,7 +230,7 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
         let mut new_abs = Vec::new();
         let (w, h);
         {
-            let mut cx = Cx { fonts, boxes: &mut lay.boxes, viewport: lay.viewport, abs: Vec::new(), widths: BTreeMap::new(), doc_root: None, icb_h: None, grid_sub: Default::default(), clamping: false };
+            let mut cx = Cx { fonts, boxes: &mut lay.boxes, viewport: lay.viewport, abs: Vec::new(), widths: BTreeMap::new(), doc_root: None, icb_h: None, grid_sub: Default::default(), clamping: false, given_h: None, quirks: lay.quirks };
             let kind = cx.boxes[b].kind;
             if kind == Kind::Replaced {
                 let (rw, rh) = replaced_size(&cx.boxes[b], cb.w, Some(cb.h));
@@ -257,6 +257,9 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     (None, Some(l), Some(r)) if kind != Kind::Table => (cb.w - l - r - ml - mr - ph).max(0.0),
                     _ => {
                         let avail = (cb.w - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - ph).max(0.0);
+                        if let (Some(t), Some(bb), None) = (t, bt, s.height) {
+                            cx.given_h = Some((b, (cb.h - t - bb - mt - mb - pv).max(0.0)));
+                        }
                         shrink_to_fit(&mut cx, b, avail)
                     }
                 };

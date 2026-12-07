@@ -15,7 +15,9 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     if kind != Kind::Replaced {
         let s = &cx.boxes[b].style;
         let f = cx.boxes[b].frame;
-        cx.icb_h = super::block::spec_height(s, None, f.padding.v() + f.border.v());
+        cx.icb_h = super::block::spec_height(s, None, f.padding.v() + f.border.v()).or(cx.given_h.filter(|g| g.0 == b).map(|g| g.1))
+            // (In quirks mode, an auto height lets the one around it through.)
+            .or(if cx.quirks && s.height.is_none() { saved } else { None });
     }
     let r = match kind {
         Kind::Replaced => {
