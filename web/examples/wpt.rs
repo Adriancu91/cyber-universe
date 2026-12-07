@@ -86,6 +86,10 @@ fn main() {
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+    if dir.is_file() {
+        out.push(dir.to_path_buf());
+        return;
+    }
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
@@ -293,6 +297,18 @@ fn reftest(root: &Path, path: &Path) -> Result<(), String> {
         let reference = cached(root, &resolve(root, path, &href))?;
         if flat(&test) && flat(&reference) {
             return Err(String::from("ambele imagini sunt goale"));
+        }
+        // WPT_DUMP=dir: the test's and the reference's pictures as PPM files, to look at.
+        if let Ok(d) = std::env::var("WPT_DUMP") {
+            let ppm = |px: &[u32], name: &str| {
+                let mut out = format!("P6\n{W} {H}\n255\n").into_bytes();
+                for v in px {
+                    out.extend([(v >> 16) as u8, (v >> 8) as u8, *v as u8]);
+                }
+                let _ = std::fs::write(Path::new(&d).join(name), out);
+            };
+            ppm(&test, "test.ppm");
+            ppm(&reference, "ref.ppm");
         }
         let (mut worst, mut count) = (0i32, 0usize);
         for (a, b) in test.iter().zip(reference.iter()) {

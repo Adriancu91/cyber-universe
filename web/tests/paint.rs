@@ -163,3 +163,12 @@ fn transforms() {
     // The hit test follows the moved box.
     assert!(p.list.hit(25.0, 15.0).is_some());
 }
+
+#[test]
+fn images_as_flex_and_grid_items_are_painted() {
+    for d in ["flex", "grid"] {
+        let p = render(&format!(r#"<div style="display:{d}"><img width=20 height=20 src=x.png></div>"#), 0.0);
+        let n = p.list.items.iter().filter(|i| matches!(i, cyber_web::paint::Item::Image { .. })).count();
+        assert_eq!(n, 1, "{d}");
+    }
+}

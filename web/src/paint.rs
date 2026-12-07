@@ -272,8 +272,8 @@ impl Builder<'_> {
                 positioned.push(k);
             } else if self.is_float(k) {
                 floats.push(k);
-            } else if matches!(self.lay.boxes[k].kind, Kind::InlineBlock | Kind::Replaced) {
-                // Painted with the inline content.
+            } else if !items && matches!(self.lay.boxes[k].kind, Kind::InlineBlock | Kind::Replaced) {
+                // Painted with the inline content (flex and grid items are never in a line: they paint here).
             } else if self.style(k).opacity < 1.0 || self.style(k).has_transform() {
                 positioned.push(k);
             } else {
