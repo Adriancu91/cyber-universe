@@ -1720,10 +1720,39 @@ impl<'a> Styler<'a> {
 }
 
 /// Computes a style from the winning declarations.
+/// The property on the other horizontal side (left and right swapped).
+fn swap_sides(p: Prop) -> Prop {
+    use Prop::*;
+    match p {
+        MarginLeft => MarginRight,
+        MarginRight => MarginLeft,
+        PaddingLeft => PaddingRight,
+        PaddingRight => PaddingLeft,
+        BorderLeftWidth => BorderRightWidth,
+        BorderRightWidth => BorderLeftWidth,
+        BorderLeftStyle => BorderRightStyle,
+        BorderRightStyle => BorderLeftStyle,
+        BorderLeftColor => BorderRightColor,
+        BorderRightColor => BorderLeftColor,
+        Left => Right,
+        Right => Left,
+        p => p,
+    }
+}
+
 fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, root_font_size: f32, d: &Device) -> ComputedStyle {
+    // The direction first: flow-relative inline declarations swap left and right in a right-to-left element.
+    let rtl = match decls.iter().rev().find(|x| x.prop == Prop::Direction).map(|x| &x.value) {
+        Some(Sv::Kw(k)) => *k == "rtl",
+        Some(Sv::Wide(Wide::Initial)) => false,
+        _ => parent.rtl,
+    };
     let mut win: [Option<&Sv>; props::COUNT] = [None; props::COUNT];
+    let mut flipped = [false; props::COUNT];
     for x in decls {
-        win[x.prop as usize] = Some(&x.value);
+        let p = if x.flip && rtl { swap_sides(x.prop) } else { x.prop };
+        win[p as usize] = Some(&x.value);
+        flipped[p as usize] = x.flip && rtl;
     }
     let mut s = ComputedStyle::inherit_from(parent, initial);
     // Custom properties first: the other values may substitute them.
@@ -1752,7 +1781,8 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
         let v = if let Sv::Pending(name, raw) = v {
             let Some(toks) = crate::css::vars::substitute(raw, &s.custom) else { continue };
             let Some(list) = props::parse_declaration(name, &toks) else { continue };
-            let Some((_, val)) = list.into_iter().find(|(q, _)| *q == p) else { continue };
+            let want = if flipped[p as usize] { swap_sides(p) } else { p };
+            let Some((_, val)) = list.into_iter().find(|(q, _)| *q == want) else { continue };
             resolved = val;
             &resolved
         } else {

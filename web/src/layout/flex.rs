@@ -193,7 +193,12 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             };
             let main = (main, false);
             let cross = (cross, s.self_safe & 1 != 0);
-            let align = Some(if row { (main, cross) } else { (cross, main) });
+            let (mut hx, vy) = if row { (main, cross) } else { (cross, main) };
+            // Right to left: the horizontal start is the right edge.
+            if cs.rtl {
+                hx.0 = 1.0 - hx.0;
+            }
+            let align = Some((hx, vy));
             cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned }, area: None, align });
             continue;
         }
@@ -587,6 +592,9 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             let top = f.content.y;
             first_baseline = Some(top + cx.boxes[it.bx].first_baseline.unwrap_or(ch + it.pad.bottom + it.bd.bottom));
         }
+    }
+    if cs.rtl {
+        super::grid::mirror_items(cx, b, w);
     }
     cx.boxes[b].first_baseline = first_baseline;
     cx.boxes[b].last_baseline = first_baseline;

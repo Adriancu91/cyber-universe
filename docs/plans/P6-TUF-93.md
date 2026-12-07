@@ -234,3 +234,8 @@
   conținut a grid-ului (CSS Grid §9, CSS Align 3); al unui flex, după `justify-content` și `align-self`, ca singurul
   element (Flexbox §4.1). `safe` la `align-self` / `justify-self`: cutia care nu încape stă la început.
   WPT: +43, 4 pierdute (JavaScript, mod vertical — nefăcut, un test „tentative”).
+- **7 dec, dreapta-la-stânga în grid / flex și proprietățile logice:** un grid sau flex cu `direction: rtl` își
+  oglindește elementele (prima coloană / primul element la dreapta), cu ariile elementelor absolute; proprietățile
+  `*-inline-start` / `*-inline-end` / `*-inline` (margini, padding, chenare, inset) își schimbă partea în elementele
+  `rtl` (CSS Logical 1 §4), cu ordinea din cascadă păstrată. WPT: +13, 7 pierdute (toate cu scriere verticală, încă
+  nefăcută; treceau din întâmplare). Bara **29,5 %**.

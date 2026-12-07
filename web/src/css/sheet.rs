@@ -20,6 +20,9 @@ pub struct PDecl {
     pub prop: Prop,
     pub value: Sv,
     pub important: bool,
+    /// From a flow-relative inline property (margin-inline-start, inset-inline…): left and right trade places in
+    /// a right-to-left element (CSS Logical Properties 1 §4).
+    pub flip: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -44,7 +47,9 @@ pub fn decls_from(list: &[parser::Declaration]) -> Vec<PDecl> {
     let mut out = Vec::new();
     for d in list {
         if let Some(lh) = props::parse_declaration(&d.name, &d.value) {
-            out.extend(lh.into_iter().map(|(prop, value)| PDecl { prop, value, important: d.important }));
+            let n = d.name.to_ascii_lowercase();
+            let flip = n.contains("-inline") && !n.ends_with("inline-size");
+            out.extend(lh.into_iter().map(|(prop, value)| PDecl { prop, value, important: d.important, flip }));
         }
     }
     out

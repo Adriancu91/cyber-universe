@@ -206,3 +206,15 @@ fn absolute_children_align_in_their_area() {
     assert_eq!(bb(&d, &l, "#b").y, 10.0);
     assert_eq!((bb(&d, &l, "#c").x, bb(&d, &l, "#c").y), (18.0, 76.0));
 }
+
+#[test]
+fn right_to_left_grid_and_flex_and_logical_margins() {
+    // direction: rtl — the first column / item starts at the right edge.
+    let (d, l) = lay(r#"<div dir=rtl style="display:grid; width:100px; grid-template-columns:30px 30px">
+        <div id=a style="height:5px"></div><div id=b style="height:5px"></div></div>
+        <div dir=rtl style="display:flex; width:100px"><div id=c style="width:10px; height:5px"></div>
+        <div id=e style="width:10px; height:5px; margin-inline-start:5px"></div></div>"#, 500.0);
+    assert_eq!((bb(&d, &l, "#a").x, bb(&d, &l, "#b").x), (70.0, 40.0));
+    // margin-inline-start is the right margin in a right-to-left element.
+    assert_eq!((bb(&d, &l, "#c").x, bb(&d, &l, "#e").x), (90.0, 75.0));
+}

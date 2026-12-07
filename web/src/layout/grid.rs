@@ -853,6 +853,9 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             first_baseline = Some((it.row.0, it.col.0, base));
         }
     }
+    if cs.rtl {
+        mirror_items(cx, b, w);
+    }
     // Absolutely positioned children: the grid area of their lines is their containing block when the grid is
     // (§9.1), and they start at that area; else they start at the grid's content box start (§9.2).
     let pad = edges(&cs, w).0;
@@ -882,6 +885,11 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             ])
         } else {
             None
+        };
+        // Right to left: the columns run from the right edge.
+        let area = match area {
+            Some([l, t, r, bt]) if cs.rtl => Some([r.map(|r| w - r), t, l.map(|l| w - l), bt]),
+            a => a,
         };
         // With auto insets the box sits at its area's start (the padding box start when the lines are auto).
         let (sx, sy) = match area {
@@ -975,6 +983,18 @@ fn lanes_collapsed(l: &Lanes) -> Vec<bool> {
         out[i] = !occupied[i];
     }
     out
+}
+
+/// Right to left (CSS Writing Modes 3 §2.1): the in-flow items, laid out left to right, are mirrored in the content
+/// box of width `w` (their frames are relative to it).
+pub(super) fn mirror_items(cx: &mut Cx, b: BoxId, w: f32) {
+    for k in cx.boxes[b].children.clone() {
+        if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) {
+            continue;
+        }
+        let m = cx.boxes[k].frame.margin_box();
+        cx.boxes[k].frame.content.x += w - (m.x + m.w) - m.x;
+    }
 }
 
 /// The auto repeat of a lane track list whose tracks are intrinsic (CSS Grid 3 §3.1.1): its index in the list and
