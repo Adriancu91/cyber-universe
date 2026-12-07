@@ -1522,9 +1522,15 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
         s.custom = Rc::new(crate::css::vars::resolve(&parent.custom, &own));
     }
     // font-size first (em depends on it), then color (currentcolor depends on it), then the rest.
-    let mut cx = LenCx { font_size: parent.font_size, root_font_size, vw: d.width, vh: d.height };
-    let order = [Prop::FontSize, Prop::Color].into_iter().chain(props::ALL.iter().copied().filter(|p| *p != Prop::FontSize && *p != Prop::Color));
+    // font-family before them: ex and ch depend on the font (font-size's own use them from the parent's).
+    let (ex, ch) = LenCx::ratios(&parent.font_family);
+    let mut cx = LenCx { font_size: parent.font_size, root_font_size, vw: d.width, vh: d.height, ex, ch };
+    let first = [Prop::FontFamily, Prop::FontSize, Prop::Color];
+    let order = first.into_iter().chain(props::ALL.iter().copied().filter(|p| !first.contains(p)));
     for p in order {
+        if p == Prop::Color {
+            (cx.ex, cx.ch) = LenCx::ratios(&s.font_family);
+        }
         if p == Prop::CustomProps {
             continue;
         }

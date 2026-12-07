@@ -409,5 +409,14 @@ fn load_fonts() -> cyber_web::font::FontSet {
         let d: &'static [u8] = Box::leak(std::fs::read(format!("{dir}{f}")).unwrap().into_boxed_slice());
         s.add(d, g, slot).unwrap();
     }
+    // The test font Ahem, from the WPT checkout (it is not part of the browser).
+    if let Some(root) = std::env::args().nth(1)
+        && let Ok(d) = std::fs::read(format!("{root}/fonts/Ahem.ttf"))
+    {
+        let d: &'static [u8] = Box::leak(d.into_boxed_slice());
+        for slot in [Regular, Bold, Italic, BoldItalic] {
+            s.add(d, &[Ahem], slot).unwrap();
+        }
+    }
     s
 }

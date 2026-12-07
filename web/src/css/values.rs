@@ -59,9 +59,17 @@ pub struct LenCx {
     pub root_font_size: f32,
     pub vw: f32,
     pub vh: f32,
+    /// The x-height and the width of "0" of the font, in ems (a fixed guess; the test font Ahem's own values).
+    pub ex: f32,
+    pub ch: f32,
 }
 
 impl LenCx {
+    /// (ex, ch) in ems for a font-family list.
+    pub fn ratios(family: &[alloc::string::String]) -> (f32, f32) {
+        if crate::font::FontSet::generic(family) == crate::font::Generic::Ahem { (0.8, 1.0) } else { (0.5, 0.5) }
+    }
+
     /// Absolute pixels; None for a percentage (it stays relative until layout).
     pub fn px(&self, l: &Len) -> Option<f32> {
         let v = l.v;
@@ -69,8 +77,8 @@ impl LenCx {
             Unit::Px => v,
             Unit::Em => v * self.font_size,
             Unit::Rem => v * self.root_font_size,
-            Unit::Ex => v * self.font_size * 0.5,
-            Unit::Ch => v * self.font_size * 0.5,
+            Unit::Ex => v * self.font_size * self.ex,
+            Unit::Ch => v * self.font_size * self.ch,
             Unit::Pt => v * 96.0 / 72.0,
             Unit::Pc => v * 16.0,
             Unit::In => v * 96.0,

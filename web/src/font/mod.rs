@@ -26,6 +26,9 @@ pub enum Generic {
     Sans,
     Serif,
     Mono,
+    /// The `Ahem` test font of the web-platform tests (each glyph an em square): only when one is added, as the
+    /// WPT runner does from the test checkout; elsewhere a page asking for it gets the sans-serif faces.
+    Ahem,
 }
 
 /// A face chosen for a style, plus what has to be made up.
@@ -107,6 +110,7 @@ impl FontSet {
         for f in families {
             let f = f.to_ascii_lowercase();
             match f.as_str() {
+                "ahem" => return Generic::Ahem,
                 "monospace" | "ui-monospace" => return Generic::Mono,
                 "serif" | "ui-serif" => return Generic::Serif,
                 "sans-serif" | "system-ui" | "ui-sans-serif" | "-apple-system" | "blinkmacsystemfont" => return Generic::Sans,

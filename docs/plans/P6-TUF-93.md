@@ -138,3 +138,9 @@
   `display: -webkit-box` e citit ca flex (orizontal) sau bloc propriu (vertical). Test în `web/tests/layout.rs`.
   - WPT: așezarea de bază **5745** (de la 5662): +95; 11 teste `line-clamp` pierdute, care treceau doar din
     întâmplare (cer JavaScript, sau ordinea dintre `line-clamp` și `-webkit-line-clamp` în aceeași regulă). Bara **27,1 %**.
+- **7 dec, fontul de test Ahem:** multe teste WPT (peste 1600 doar în CSS 2) scriu cu fontul `Ahem`, în care
+  fiecare literă e un pătrat plin. Unealta WPT îl citește acum din dosarul testelor (`fonts/Ahem.ttf`; nu intră
+  în repo și nici în navigatorul din OS, care la `Ahem` folosește fontul fără serife). Unitățile `ex` / `ch` țin
+  seama de el (0,8 em / 1 em). Mai departe se vede ce greșește cu adevărat așezarea, nu fontul.
+  - WPT: așezarea de bază **6353** (de la 5745), flex / grid **1248** (de la 1177): +694; 15 pierdute, care
+    treceau din întâmplare (cer `@font-face`, fonturi descărcate de pagină). Bara **27,7 %**.
