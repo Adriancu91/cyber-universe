@@ -156,3 +156,6 @@
   - WPT: așezarea de bază **6544** (de la 6488): +62; 9 pierdute: 3 cer JavaScript, 3 sunt transformări pe un
     grup de rânduri (grupul nu are încă o cutie a lui, se notează pentru mai târziu), restul sunt cazuri cu blocuri
     în elemente inline. Bara **27,9 %**.
+- **7 dec, rândurile anonime:** într-un grup de rânduri sau într-un tabel, celulele și conținutul rătăcit de lângă ele
+  stau acum în același rând anonim (regula 2 din §17.2.1); o celulă anonimă cu blocuri și text le păstrează pe
+  amândouă (textul nu se mai pierde). WPT: așezarea de bază **6549** (+5, niciunul pierdut).

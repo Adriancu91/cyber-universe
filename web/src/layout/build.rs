@@ -709,31 +709,19 @@ impl<'a> B<'a> {
 
     /// A table box (of element `n`, or anonymous) holding the boxes of `kids`.
     fn table_of(&mut self, n: Option<NodeId>, s: Rc<ComputedStyle>, kids: Vec<NodeId>) -> super::BoxId {
-        let kind = Kind::Table;
-        let t = self.new_box(kind, n, s.clone());
+        let t = self.new_box(Kind::Table, n, s.clone());
         let (mut head, mut body, mut foot) = (Vec::new(), Vec::new(), Vec::new());
         let mut captions = Vec::new();
-        let mut stray: Vec<NodeId> = Vec::new();
-        let flush_stray = |me: &mut Self, stray: &mut Vec<NodeId>, rows: &mut Vec<super::BoxId>| {
-            if stray.is_empty() {
-                return;
-            }
-            let row = me.anon_row(&s);
-            let cell = me.anon_cell(&s);
-            me.cell_content(cell, stray);
-            me.boxes[row].children.push(cell);
-            rows.push(row);
-            stray.clear();
-        };
+        // Children that are not rows, groups, columns or captions: an anonymous row around the consecutive ones.
+        let mut run: Vec<NodeId> = Vec::new();
         for k in kids {
             let ks = match &self.doc.nodes[k].data {
                 NodeData::Element(_) => match self.style(k) {
                     Some(ks) => ks,
                     None => continue,
                 },
-                NodeData::Text(t) if whitespace_only(t) => continue,
-                NodeData::Text(_) => {
-                    stray.push(k);
+                NodeData::Text(t) if !whitespace_only(t) => {
+                    run.push(k);
                     continue;
                 }
                 _ => continue,
@@ -746,7 +734,7 @@ impl<'a> B<'a> {
                     captions.push(c);
                 }
                 Display::TableHeaderGroup | Display::TableRowGroup | Display::TableFooterGroup => {
-                    flush_stray(self, &mut stray, &mut body);
+                    self.flush_row(&s, &mut run, &mut body);
                     let rows = self.row_group(k);
                     match ks.display {
                         Display::TableHeaderGroup if head.is_empty() => head = rows,
@@ -755,28 +743,15 @@ impl<'a> B<'a> {
                     }
                 }
                 Display::TableRow => {
-                    flush_stray(self, &mut stray, &mut body);
+                    self.flush_row(&s, &mut run, &mut body);
                     let r = self.row(k, ks);
                     body.push(r);
                 }
                 Display::TableColumn | Display::TableColumnGroup => {}
-                Display::TableCell => {
-                    // A cell outside a row: an anonymous row around the consecutive cells.
-                    flush_stray(self, &mut stray, &mut body);
-                    let c = self.cell(k, ks);
-                    match body.last() {
-                        Some(&r) if self.boxes[r].node.is_none() => self.boxes[r].children.push(c),
-                        _ => {
-                            let r = self.anon_row(&s);
-                            self.boxes[r].children.push(c);
-                            body.push(r);
-                        }
-                    }
-                }
-                _ => stray.push(k),
+                _ => run.push(k),
             }
         }
-        flush_stray(self, &mut stray, &mut body);
+        self.flush_row(&s, &mut run, &mut body);
         let mut rows = head;
         rows.extend(body);
         rows.extend(foot);
@@ -822,40 +797,53 @@ impl<'a> B<'a> {
     fn row_group_inner(&mut self, g: NodeId) -> Vec<super::BoxId> {
         let gs = self.style(g).unwrap();
         let mut rows = Vec::new();
+        let mut run: Vec<NodeId> = Vec::new();
         let kids: Vec<NodeId> = self.doc.children(g).to_vec();
         for k in kids {
-            let Some(ks) = (if self.doc.element(k).is_some() { self.style(k) } else { None }) else { continue };
-            match ks.display {
-                Display::None => {}
-                Display::TableRow => rows.push(self.row(k, ks)),
-                Display::TableCell => {
-                    let c = self.cell(k, ks);
-                    match rows.last() {
-                        Some(&r) if self.boxes[r].node.is_none() => self.boxes[r].children.push(c),
-                        _ => {
-                            let r = self.anon_row(&gs);
-                            self.boxes[r].children.push(c);
-                            rows.push(r);
+            match &self.doc.nodes[k].data {
+                NodeData::Element(_) => {
+                    let Some(ks) = self.style(k) else { continue };
+                    match ks.display {
+                        Display::None => {}
+                        Display::TableRow => {
+                            self.flush_row(&gs, &mut run, &mut rows);
+                            rows.push(self.row(k, ks));
                         }
+                        _ => run.push(k),
                     }
                 }
-                _ => {
-                    let r = self.anon_row(&gs);
-                    let c = self.anon_cell(&gs);
-                    self.cell_content(c, &[k]);
-                    self.boxes[r].children.push(c);
-                    rows.push(r);
-                }
+                NodeData::Text(t) if !whitespace_only(t) => run.push(k),
+                _ => {}
             }
         }
+        self.flush_row(&gs, &mut run, &mut rows);
         rows
+    }
+
+    /// The children of a row group or table that are not rows: an anonymous row around the consecutive ones
+    /// (CSS 2.1 §17.2.1, rule 2).
+    fn flush_row(&mut self, parent: &Rc<ComputedStyle>, run: &mut Vec<NodeId>, rows: &mut Vec<super::BoxId>) {
+        if run.is_empty() {
+            return;
+        }
+        let r = self.anon_row(parent);
+        let nodes = core::mem::take(run);
+        let rs = self.boxes[r].style.clone();
+        self.row_cells(r, &rs, &nodes);
+        rows.push(r);
     }
 
     fn row_inner(&mut self, r: NodeId, rs: Rc<ComputedStyle>) -> super::BoxId {
         let row = self.new_box(Kind::TableRow, Some(r), rs.clone());
         let kids: Vec<NodeId> = self.doc.children(r).to_vec();
+        self.row_cells(row, &rs, &kids);
+        row
+    }
+
+    /// A row's cells from nodes: cells as they are, the consecutive other children in an anonymous cell.
+    fn row_cells(&mut self, row: super::BoxId, rs: &Rc<ComputedStyle>, kids: &[NodeId]) {
         let mut stray = Vec::new();
-        for k in kids {
+        for &k in kids {
             let ks = match &self.doc.nodes[k].data {
                 NodeData::Element(_) => self.style(k),
                 NodeData::Text(t) if !whitespace_only(t) => {
@@ -870,7 +858,7 @@ impl<'a> B<'a> {
             }
             if ks.display == Display::TableCell {
                 if !stray.is_empty() {
-                    let c = self.anon_cell(&rs);
+                    let c = self.anon_cell(rs);
                     self.cell_content(c, &stray);
                     self.boxes[row].children.push(c);
                     stray.clear();
@@ -882,11 +870,10 @@ impl<'a> B<'a> {
             }
         }
         if !stray.is_empty() {
-            let c = self.anon_cell(&rs);
+            let c = self.anon_cell(rs);
             self.cell_content(c, &stray);
             self.boxes[row].children.push(c);
         }
-        row
     }
 
     fn cell_inner(&mut self, k: NodeId, ks: Rc<ComputedStyle>) -> super::BoxId {
@@ -910,11 +897,34 @@ impl<'a> B<'a> {
         if entries.iter().all(|e| matches!(e, Entry::Inl(_))) {
             self.boxes[cell].inlines = entries.into_iter().map(|e| if let Entry::Inl(i) = e { i } else { unreachable!() }).collect();
         } else {
+            // Inline content next to blocks goes into anonymous blocks (white space alone is dropped).
+            let st = self.boxes[cell].style.clone();
+            let mut run: Vec<Inline> = Vec::new();
+            let flush = |me: &mut Self, run: &mut Vec<Inline>| {
+                let meaningful = run.iter().any(|i| match i {
+                    Inline::Text(_, t) => !whitespace_only(t),
+                    Inline::Start(_) | Inline::End(_) => false,
+                    _ => true,
+                });
+                if meaningful {
+                    let mut a = ComputedStyle::inherit_from(&st, &ComputedStyle::initial());
+                    a.display = Display::Block;
+                    let anon = me.new_box(Kind::AnonBlock, None, Rc::new(a));
+                    me.boxes[anon].inlines = core::mem::take(run);
+                    me.boxes[cell].children.push(anon);
+                }
+                run.clear();
+            };
             for e in entries {
-                if let Entry::Block(b) = e {
-                    self.boxes[cell].children.push(b);
+                match e {
+                    Entry::Inl(i) => run.push(i),
+                    Entry::Block(b) => {
+                        flush(self, &mut run);
+                        self.boxes[cell].children.push(b);
+                    }
                 }
             }
+            flush(self, &mut run);
         }
     }
 }
