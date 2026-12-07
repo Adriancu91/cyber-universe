@@ -253,3 +253,5 @@
   raport (și lățimea din înălțime), iar alinierea `normal` se poartă ca `start` (CSS Grid §6.6); o înălțime fixă cu raport
   dă lățimea min-content; `min-height` / `max-height` se transferă pe lățime (CSS Sizing 4 §5.1). WPT: +25, 2 pierdute
   (una cu `overflow: auto` în grid, una subgrid în grid-lanes). Bara 29,6 %.
+- **7 dec, `aspect-ratio` la elementele flex:** un element întins pe un singur rând cu înălțime definită își ia lățimea din
+  raport; într-o coloană, lățimea deja rezolvată dă înălțimea de bază (CSS Flexbox §9.2 pasul 3E). WPT: +7, 0 pierdute.

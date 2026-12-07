@@ -73,16 +73,29 @@ fn align_of(s: &ComputedStyle, cs: &ComputedStyle) -> Align {
 }
 
 /// A non-replaced item's main size from its aspect-ratio and definite cross size.
-fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>) -> Option<f32> {
+/// `stretched`: the item is stretched in a single-line container, so a definite container cross size is its own
+/// (§9.8 item 1).
+fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: bool) -> Option<f32> {
     if cx.boxes[it.bx].kind == Kind::Replaced || it.s.aspect_ratio.is_none() {
         return None;
     }
     let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
+    let auto_margins = if row { it.margin[0].is_none() || it.margin[2].is_none() } else { it.margin[1].is_none() || it.margin[3].is_none() };
+    let stretched = stretched && !auto_margins;
     if row {
-        let h = spec_height(&it.s, cross_def, pv)?;
+        let h = spec_height(&it.s, cross_def, pv).or_else(|| {
+            let c = cross_def.filter(|_| stretched && it.s.height.is_none())?;
+            Some(clamp_h(&it.s, (c - it.margin[0].unwrap_or(0.0) - it.margin[2].unwrap_or(0.0) - pv).max(0.0), cross_def, pv))
+        })?;
         super::block::ratio_width(&it.s, h, ph, pv)
     } else {
-        it.s.width?;
+        // The item's width is resolved first (stretched, fixed or fit-content): the ratio turns it into the
+        // max-content height (§9.2 step 3E). The min / max heights are ignored for the base size, so a fit-content
+        // width they changed through the ratio is not used.
+        let transferred = it.s.max_height.is_some() || !matches!(it.s.min_height, Lp::Px(0.0));
+        if it.s.width.is_none() && !stretched && transferred {
+            return None;
+        }
         super::block::ratio_height(&it.s, it.cross, ph, pv)
     }
 }
@@ -267,7 +280,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             None => match spec_main {
                 Some(v) => v,
                 // aspect-ratio with a definite cross size gives the main size (§9.2 step 3B).
-                None => match ratio_main(cx, it, row, cross_def) {
+                None => match ratio_main(cx, it, row, cross_def, single && align_of(&it.s, &cs) == Align::Stretch) {
                     Some(v) => v,
                     None => content(cx, it),
                 },

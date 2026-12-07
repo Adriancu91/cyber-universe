@@ -386,3 +386,12 @@ fn aspect_ratio_in_grid_items_and_intrinsic_widths() {
     assert_eq!(bb(&d, &l, "#m").w, 120.0);
     assert_eq!(bb(&d, &l, "#t").w, 50.0);
 }
+
+#[test]
+fn aspect_ratio_flex_items_from_stretched_or_fitted_cross_size() {
+    // A stretched item in a single-line row with a definite height takes its width from the ratio; in a column the
+    // resolved width gives the height.
+    let (d, l) = lay(r#"<div style="display:flex; height:100px"><div id=r style="aspect-ratio:1/1; min-width:0"></div></div><div style="display:flex; flex-direction:column; align-items:start"><div id=c style="aspect-ratio:2/1; flex:0 0 auto; min-height:0; min-width:100px"></div></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#r").w, 100.0);
+    assert_eq!(bb(&d, &l, "#c").h, 50.0);
+}
