@@ -577,3 +577,8 @@
 - **7 dec (spațiile speciale sub `break-spaces`):** U+2000–200A, U+3000 și celelalte separatoare de spațiu nu
   mai trec singure pe rândul următor sub `break-spaces`: merg cu ce e înaintea lor (fără rupere înainte, cu rupere
   după), ca în UAX #14; cu `break-all` rămâne regula veche. Așezare **8846** (+19), nicio pierdere.
+- **7 dec (`display` cu două cuvinte):** `display: inline flex`, `block flow-root`, `inline grid-lanes`,
+  `list-item block`… (CSS Display 3 §2) sunt citite și ținute ca cuvântul unic echivalent; combinațiile pe care
+  nu le facem (de ex. `inline list-item`) se aruncă. Așezare **8845** (−1), flex / grid **1591** (+15): 42
+  câștigate, 28 pierdute — toate pierderile treceau din întâmplare (ambele părți ieșeau blocuri) și cer acum
+  lucruri pe care nu le avem (`flow-start`/`flow-end`, scripturi, subgrid în grid-lanes).

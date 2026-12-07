@@ -876,6 +876,40 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             }
             return length(c, true).filter(|l| l.v >= 0.0).map(Sv::Len);
         }
+        // The multi-keyword display (CSS Display 3 §2): <display-outside> || <display-inside> [|| list-item], kept as
+        // the single keyword it equals.
+        Display if v.len() > 1 => {
+            let (mut outer, mut inner, mut item) = (None, None, false);
+            for c in v {
+                match kw(c, &["block", "inline", "run-in", "flow", "flow-root", "table", "flex", "grid", "grid-lanes", "ruby", "list-item"])? {
+                    o @ ("block" | "inline" | "run-in") if outer.is_none() => outer = Some(o),
+                    "list-item" if !item => item = true,
+                    i if inner.is_none() && !matches!(i, "block" | "inline" | "run-in" | "list-item") => inner = Some(i),
+                    _ => return None,
+                }
+            }
+            let inner = inner.unwrap_or("flow");
+            let k = match (outer.unwrap_or("block"), inner, item) {
+                ("block", "flow" | "flow-root", true) => "list-item",
+                (_, _, true) => return None,
+                ("block", "flow", _) => "block",
+                ("block", "flow-root", _) => "flow-root",
+                ("inline", "flow", _) => "inline",
+                ("inline", "flow-root", _) => "inline-block",
+                ("run-in", "flow", _) => "run-in",
+                ("block", "table", _) => "table",
+                ("inline", "table", _) => "inline-table",
+                ("block", "flex", _) => "flex",
+                ("inline", "flex", _) => "inline-flex",
+                ("block", "grid", _) => "grid",
+                ("inline", "grid", _) => "inline-grid",
+                ("block", "grid-lanes", _) => "grid-lanes",
+                ("inline", "grid-lanes", _) => "inline-grid-lanes",
+                ("inline", "ruby", _) => "ruby",
+                _ => return None,
+            };
+            return Some(Sv::Kw(k));
+        }
         _ => {}
     }
     let [c] = v else { return None };

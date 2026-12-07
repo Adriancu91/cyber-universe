@@ -426,3 +426,15 @@ fn margin_trim_keywords_make_bits() {
     let t = |q: &str| st.get(find(&d, q)).unwrap().margin_trim;
     assert_eq!((t("#a"), t("#b"), t("#c")), (3, 6, 0));
 }
+
+#[test]
+fn multi_keyword_display() {
+    let (d, st) = styled(r#"<div id=a style="display: inline flex"></div><div id=b style="display: flow-root inline"></div><div id=c style="display: list-item block"></div><div id=e style="display: inline list-item"></div><div id=f style="display: block block"></div>"#, DESKTOP);
+    let s = |sel: &str| st.get(find(&d, sel)).unwrap().display;
+    assert_eq!(s("#a"), Display::InlineFlex);
+    assert_eq!(s("#b"), Display::InlineBlock);
+    assert_eq!(s("#c"), Display::ListItem);
+    // Not supported (an inline list item) or invalid: the declaration is dropped.
+    assert_eq!(s("#e"), Display::Block);
+    assert_eq!(s("#f"), Display::Block);
+}
