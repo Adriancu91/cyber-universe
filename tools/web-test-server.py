@@ -10,6 +10,7 @@ the guest reaches them as 10.0.2.2. Pages:
   /text.txt           plain text, shown as it is
   /navigator         P6-TUF-51 (the window browser): a heading, links (a page, a file to download), a picture
                       inside a link, a search form
+  /stil2              P6-TUF-90 (navigator v2): colours, backgrounds, a centred block, a table in columns
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
@@ -130,6 +131,39 @@ NAVIGATOR = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Navigator
 <h2>Sfarsit</h2><p>Ultimul paragraf.</p>
 </body></html>
 """
+# P6-TUF-90 (navigator v2): colours, backgrounds, bold / italic / underline / strike, a centred block, white text
+# on white (must still be readable), a table laid out in columns, a nested table (laid out cell by cell), a picture.
+STIL2 = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Stiluri de test</title>
+<style>
+body { color: #203040 }
+.rosu { color: #c02020 }
+.cutie { background-color: #fff4d0; text-align: center }
+#nota { font-style: italic; color: rgb(30, 110, 60) }
+p.dreapta { text-align: right }
+.ascuns-alb { color: white }
+.meniu a { color: white }
+</style></head><body>
+<h1>Pagina cu stiluri</h1>
+<p>Text normal, <b>ingrosat</b>, <i>inclinat</i>, <u>subliniat</u>, <s>taiat</s>, <code>cod()</code> si <mark>marcat</mark>.</p>
+<p class="rosu">Un paragraf rosu cu o <a href="/doc/pagina2.html">legatura</a> in el.</p>
+<div class="cutie"><p>Un bloc galben, centrat.</p></div>
+<p id="nota">O nota verde, inclinata.</p>
+<p class="dreapta">Text la dreapta</p>
+<p class="ascuns-alb">Text alb pe fundal alb: trebuie sa se vada.</p>
+<p><span style="background:#203040; color:#ffffff">alb pe albastru inchis</span> si <font color="#a000a0">font mov</font>.</p>
+<table>
+<tr><th>Oras</th><th>Locuitori</th><th>Judet</th></tr>
+<tr><td>Bucuresti</td><td>1 716 000</td><td>Ilfov (capitala)</td></tr>
+<tr><td>Cluj-Napoca</td><td>286 000</td><td><a href="/">Cluj</a></td></tr>
+<tr><td>Iasi</td><td>271 000</td><td>Iasi</td></tr>
+</table>
+<table><tr><td>exterior
+<table><tr><td>a1</td><td>b1</td></tr><tr><td>a2</td><td>b2</td></tr></table>
+</td><td>a doua celula exterioara</td></tr></table>
+<p><img src="/x.png" alt="sigla"></p>
+<p>Sfarsitul paginii cu stiluri.</p>
+</body></html>
+"""
 ZIP_TEST = b"PK\x03\x04" + bytes(range(256)) * 4
 
 PAGES = {
@@ -137,6 +171,7 @@ PAGES = {
     "/navigator": ("200 OK", "text/html; charset=utf-8", NAVIGATOR.encode()),
     "/fisier.zip": ("200 OK", "application/zip", ZIP_TEST),
     "/stil": ("200 OK", "text/html", STIL.encode()),
+    "/stil2": ("200 OK", "text/html; charset=utf-8", STIL2.encode()),
     "/formular": ("200 OK", "text/html", FORMS.encode()),
     "/": ("200 OK", "text/html; charset=utf-8", INDEX.encode()),
     "/doc/pagina2.html": ("200 OK", "text/html", PAGE2.encode()),

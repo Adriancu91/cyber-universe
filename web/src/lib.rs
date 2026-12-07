@@ -1,0 +1,9 @@
+//! Cyber Universe's own web engine (P6-TUF-92, the browser's step N1): HTML5 parsing as the WHATWG standard says,
+//! the DOM, and (next) CSS and layout. `no_std` + `alloc`, no dependencies; tested on the host with `cargo test`.
+#![no_std]
+
+extern crate alloc;
+
+pub mod css;
+pub mod dom;
+pub mod html;

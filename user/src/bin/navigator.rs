@@ -6,8 +6,12 @@
 //! Bar: Inapoi, Inainte, Reincarca, Acasa, the address (a click or Ctrl+L to write; Enter opens), Semn (bookmark).
 //! Keys on the page: Up/Down, Home/End, Space = one screen down, Backspace = back, Tab = next link, Enter = open it,
 //! Ctrl+D = bookmark, Esc = close. A link to a file that is not a page (or sent as an attachment) is downloaded to
-//! /usb/descarcari/ (/disk/descarcari/ when the stick cannot be written), never over another file, never started;
+//! /usb/primite/ (/disk/primite/ when the stick cannot be written), never over another file, never started;
 //! each one is noted in `.de-pe-internet.txt` of that folder ("downloaded from the internet").
+//! v2 (P6-TUF-90, coada #95): basic CSS drawn (colours, backgrounds, bold / italic / underlined / struck text, centred
+//! and right-aligned blocks), tables in columns with lines between the cells, and tabs: a strip under the bar, at most
+//! 6; Ctrl+T = a new tab, Ctrl+W = close it, Ctrl+J / Ctrl+K = next / previous (as in the terminal), a right click on a
+//! link opens it in a new tab.
 //! Cookies are not kept at all (none sent, none saved); passwords are never saved.
 //! Test option: --adresa A (connect to A instead of resolving the name), as /bin/web.
 //! Inspiration (ideas only): simple graphical and text browsers; WHATWG HTML and RFC 9110/6266 as references.
@@ -48,7 +52,10 @@ const H: usize = 660;
 const BAR_H: usize = 40;
 const STATUS_H: usize = 20;
 const MARGIN: usize = 16;
-const PAGE_Y: usize = BAR_H + 6;
+/// P6-TUF-90: the strip of tabs under the bar.
+const TAB_H: usize = 24;
+const MAX_TABS: usize = 6;
+const PAGE_Y: usize = BAR_H + TAB_H + 6;
 const PAGE_H: usize = H - PAGE_Y - STATUS_H;
 const SCROLLBAR: usize = 10;
 /// Characters per line of text (letters at scale 2 = 12 px).
@@ -73,6 +80,7 @@ const BUTTON: u32 = 0x00_20_70_C0;
 const WHITE: u32 = 0x00_FF_FF_FF;
 const FOCUS: u32 = 0x00_C8_DC_F0;
 const WARN: u32 = 0x00_B0_30_20;
+const GRID: u32 = 0x00_B8_C4_D0;
 
 /// The buttons of the bar: label, x, width; the address box is between them.
 const BUTTONS: [(&str, usize, usize); 5] = [("<", 6, 30), (">", 40, 30), ("Reincarca", 74, 66), ("Acasa", 144, 48), ("Semn", W - 54, 48)];
@@ -93,6 +101,9 @@ enum Target {
 struct Seg {
     text: String,
     target: Option<Target>,
+    /// P6-TUF-90: its style (a number in `Page::styles`), and whether it is the gap between two table cells.
+    style: usize,
+    sep: bool,
 }
 
 enum RowKind {
@@ -100,11 +111,17 @@ enum RowKind {
     Heading(u8, Vec<Seg>),
     /// Picture number (from 0) and its alt text; the link it opens, if it is inside one.
     Picture(usize, String, Option<usize>),
+    /// P6-TUF-90: a ruled line of a table, so many letters wide.
+    Rule(usize),
 }
 
 struct Row {
     kind: RowKind,
     indent: usize,
+    /// P6-TUF-90: the style of the block the line is in (its background and alignment), 0 = none.
+    block: usize,
+    /// A line of a table in columns (its letters stay where they are: the link numbers become spaces).
+    table: bool,
 }
 
 /// A decoded picture, already made small enough for the page.
@@ -125,6 +142,23 @@ struct Page {
     pics: Vec<Option<Option<Pic>>>,
     /// A warning page (certificate, network...): drawn in red.
     error: bool,
+    /// P6-TUF-90: the styles of the page (html::Doc::styles), its own background, its tables in columns.
+    styles: Vec<html::Style>,
+    page_bg: Option<u32>,
+    tables: usize,
+}
+
+/// P6-TUF-90: a tab not shown: its page (pictures let go), its history and where it was.
+struct Tab {
+    page: Page,
+    back: Vec<String>,
+    forward: Vec<String>,
+    scroll: usize,
+    chosen: Option<Target>,
+}
+
+fn empty_page() -> Page {
+    Page { url: String::from(HOME), title: String::new(), rows: Vec::new(), links: Vec::new(), images: Vec::new(), forms: Vec::new(), pics: Vec::new(), error: false, styles: Vec::new(), page_bg: None, tables: 0 }
 }
 
 /// Where the bar's text box is used: the address, or a form field (form, field name).
@@ -150,6 +184,9 @@ struct Browser {
     spots: Vec<(usize, usize, usize, usize, Target)>,
     /// The height of the whole page as last laid out.
     total_h: usize,
+    /// P6-TUF-90: the tabs; the one shown (`active`) is None there, its state is in the fields above.
+    tabs: Vec<Option<Tab>>,
+    active: usize,
 }
 
 /// The settings folder (stick first), as the settings use it.
@@ -230,23 +267,44 @@ fn normalise(typed: &str) -> String {
     s
 }
 
-/// The lines of a rendered page made into rows with their pieces (links found, the ` [N]` numbers hidden).
+/// Whether `c` is one of the marks html.rs puts in the lines (they take no room).
+fn is_mark(c: char) -> bool {
+    ('\u{E000}'..='\u{E0FF}').contains(&c)
+}
+
+/// The lines of a rendered page made into rows with their pieces (links found, the ` [N]` numbers hidden, the style
+/// marks followed).
 fn rows_of(doc: &html::Doc) -> Vec<Row> {
-    // The text of all lines with a '\n' between them, each letter with its link number (when inside a link).
+    // The text of all lines with a '\n' between them, each letter with its link number (when inside a link) and, in a
+    // table in columns, the cell it is in (a link is never spread over two cells).
     let mut chars: Vec<char> = Vec::new();
+    let mut cell_of: Vec<usize> = Vec::new();
     for l in &doc.lines {
-        chars.extend(l.chars());
+        let table = l.trim_start_matches(' ').starts_with(html::TABLE_ROW);
+        let mut cell = 0;
+        for c in l.chars() {
+            if c == html::CELL {
+                cell += 1;
+            }
+            chars.push(c);
+            cell_of.push(if table { cell } else { usize::MAX });
+        }
         chars.push('\n');
+        cell_of.push(usize::MAX);
     }
     let mut link_of: Vec<Option<usize>> = alloc::vec![None; chars.len()];
     let mut hide: Vec<bool> = alloc::vec![false; chars.len()];
-    let mut open: Option<usize> = None;
+    // The links open, by cell.
+    let mut open: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
-            html::LINK_START => open = Some(i),
+            html::LINK_START => {
+                open.retain(|o| o.0 != cell_of[i]);
+                open.push((cell_of[i], i));
+            }
             html::LINK_END => {
-                // Its number: " [N]" after it (maybe on the next line).
+                // Its number: "[N]" right after it (or " [N]", maybe on the next line).
                 let mut j = i + 1;
                 while j < chars.len() && (chars[j] == ' ' || chars[j] == '\n') {
                     j += 1;
@@ -261,9 +319,10 @@ fn rows_of(doc: &html::Doc) -> Vec<Row> {
                     }
                 }
                 if chars.get(k) == Some(&']') && n > 0 {
-                    let start = open.take().unwrap_or(i);
+                    let cell = cell_of[i];
+                    let start = open.iter().position(|o| o.0 == cell).map_or(i, |p| open.remove(p).1);
                     for (p, slot) in link_of.iter_mut().enumerate().take(i).skip(start) {
-                        if chars[p] != '\n' {
+                        if chars[p] != '\n' && cell_of[p] == cell {
                             *slot = Some(n - 1);
                         }
                     }
@@ -273,7 +332,7 @@ fn rows_of(doc: &html::Doc) -> Vec<Row> {
                         }
                     }
                     // A link with no text (a picture only) keeps its number visible.
-                    if (start + 1..i).all(|p| chars[p] == ' ' || chars[p] == '\n') {
+                    if (start + 1..i).all(|p| chars[p] == ' ' || chars[p] == '\n' || is_mark(chars[p]) || cell_of[p] != cell) {
                         for p in j..=k {
                             hide[p] = false;
                             link_of[p] = Some(n - 1);
@@ -288,18 +347,39 @@ fn rows_of(doc: &html::Doc) -> Vec<Row> {
     }
     let mut rows = Vec::new();
     let mut start = 0;
+    // The style the text has at this point (it goes on from line to line).
+    let mut style = 0usize;
     for l in &doc.lines {
         let n = l.chars().count();
         let range = start..start + n;
         start += n + 1;
         let indent = l.chars().take_while(|&c| c == ' ').count();
-        let body: Vec<usize> = range.clone().skip(indent).collect();
+        let mut body: Vec<usize> = range.clone().skip(indent).collect();
+        let (mut block, mut table) = (0, false);
+        loop {
+            match body.first().map(|&p| chars[p]) {
+                Some(html::BLOCK) => {
+                    block = body.get(1).and_then(|&p| html::style_of(chars[p])).unwrap_or(0);
+                    body.drain(..body.len().min(2));
+                }
+                Some(html::TABLE_ROW) => {
+                    table = true;
+                    body.remove(0);
+                }
+                _ => break,
+            }
+        }
         let first = body.first().map(|&p| chars[p]);
+        if first == Some(html::TABLE_RULE) {
+            let width: String = body.iter().skip(1).map(|&p| chars[p]).collect();
+            rows.push(Row { kind: RowKind::Rule(width.parse().unwrap_or(0)), indent, block: 0, table: true });
+            continue;
+        }
         if first == Some(html::IMAGE) {
             let rest: String = body.iter().skip(1).map(|&p| chars[p]).collect();
             let (num, alt) = rest.split_once(html::IMAGE).unwrap_or((&rest, ""));
             let n = num.parse::<usize>().unwrap_or(1).saturating_sub(1);
-            rows.push(Row { kind: RowKind::Picture(n, String::from(alt), body.first().and_then(|&p| link_of[p])), indent });
+            rows.push(Row { kind: RowKind::Picture(n, String::from(alt), body.first().and_then(|&p| link_of[p])), indent, block, table: false });
             continue;
         }
         let (level, skip) = if first == Some(html::HEADING) {
@@ -310,18 +390,33 @@ fn rows_of(doc: &html::Doc) -> Vec<Row> {
         let mut segs: Vec<Seg> = Vec::new();
         for &p in body.iter().skip(skip) {
             let c = chars[p];
-            if hide[p] || ('\u{E000}'..='\u{E0FF}').contains(&c) {
+            if let Some(st) = html::style_of(c) {
+                style = st;
                 continue;
             }
-            let target = link_of[p].map(Target::Link);
+            if c == html::CELL {
+                segs.push(Seg { text: String::new(), target: None, style, sep: true });
+                continue;
+            }
+            let (c, target) = if hide[p] {
+                // In a table the hidden number keeps its room, so the columns stay straight.
+                if !table {
+                    continue;
+                }
+                (' ', None)
+            } else if is_mark(c) {
+                continue;
+            } else {
+                (c, link_of[p].map(Target::Link))
+            };
             match segs.last_mut() {
-                Some(s) if s.target == target => s.text.push(c),
-                _ => segs.push(Seg { text: c.to_string(), target }),
+                Some(s) if !s.sep && s.target == target && s.style == style => s.text.push(c),
+                _ => segs.push(Seg { text: c.to_string(), target, style, sep: false }),
             }
         }
         // Form pieces in plain text: "[F1.nume: valoare]" (a field) and "[F1: buton ...]" (send).
         let segs = form_pieces(segs);
-        rows.push(Row { kind: if level > 0 { RowKind::Heading(level, segs) } else { RowKind::Text(segs) }, indent });
+        rows.push(Row { kind: if level > 0 { RowKind::Heading(level, segs) } else { RowKind::Text(segs) }, indent, block, table });
     }
     rows
 }
@@ -330,10 +425,11 @@ fn rows_of(doc: &html::Doc) -> Vec<Row> {
 fn form_pieces(segs: Vec<Seg>) -> Vec<Seg> {
     let mut out = Vec::new();
     for s in segs {
-        if s.target.is_some() || !s.text.contains("[F") {
+        if s.target.is_some() || s.sep || !s.text.contains("[F") {
             out.push(s);
             continue;
         }
+        let style = s.style;
         let mut rest = s.text.as_str();
         while let Some(a) = rest.find("[F") {
             let Some(b) = rest[a..].find(']').map(|b| a + b) else { break };
@@ -347,18 +443,18 @@ fn form_pieces(segs: Vec<Seg>) -> Vec<Seg> {
                 _ => None,
             };
             let Some(t) = target else {
-                out.push(Seg { text: String::from(&rest[..b + 1]), target: None });
+                out.push(Seg { text: String::from(&rest[..b + 1]), target: None, style, sep: false });
                 rest = &rest[b + 1..];
                 continue;
             };
             if a > 0 {
-                out.push(Seg { text: String::from(&rest[..a]), target: None });
+                out.push(Seg { text: String::from(&rest[..a]), target: None, style, sep: false });
             }
-            out.push(Seg { text: String::from(&rest[a..b + 1]), target: Some(t) });
+            out.push(Seg { text: String::from(&rest[a..b + 1]), target: Some(t), style, sep: false });
             rest = &rest[b + 1..];
         }
         if !rest.is_empty() {
-            out.push(Seg { text: String::from(rest), target: None });
+            out.push(Seg { text: String::from(rest), target: None, style, sep: false });
         }
     }
     out
@@ -424,8 +520,7 @@ fn is_download(content_type: Option<&str>, disposition: Option<&str>) -> bool {
 
 impl Browser {
     fn new(address: Option<String>) -> Browser {
-        let page = Page { url: String::from(HOME), title: String::new(), rows: Vec::new(), links: Vec::new(), images: Vec::new(), forms: Vec::new(), pics: Vec::new(), error: false };
-        Browser { page, back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, spots: Vec::new(), total_h: 0 }
+        Browser { page: empty_page(), back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, spots: Vec::new(), total_h: 0, tabs: alloc::vec![None], active: 0 }
     }
 
     /// The page made from HTML text.
@@ -433,12 +528,13 @@ impl Browser {
         let doc = if text.trim_start().starts_with('<') || text.contains("<html") || text.contains("<p") {
             html::render_marked(text, COLS)
         } else {
-            html::Doc { title: String::new(), lines: text.lines().map(String::from).collect(), links: Vec::new(), forms: Vec::new(), images: Vec::new() }
+            html::Doc { title: String::new(), lines: text.lines().map(String::from).collect(), links: Vec::new(), forms: Vec::new(), images: Vec::new(), styles: Vec::new(), page_bg: None, tables: 0 }
         };
         let links = doc.links.iter().map(|l| html::resolve(url, l).unwrap_or_else(|| l.clone())).collect();
         let images: Vec<String> = doc.images.iter().map(|l| html::resolve(url, l).unwrap_or_else(|| l.clone())).collect();
         let pics = images.iter().map(|_| None).collect();
-        Page { url: String::from(url), title: doc.title.clone(), rows: rows_of(&doc), links, images, forms: doc.forms, pics, error }
+        let rows = rows_of(&doc);
+        Page { url: String::from(url), title: doc.title, rows, links, images, forms: doc.forms, pics, error, styles: doc.styles, page_bg: doc.page_bg, tables: doc.tables }
     }
 
     /// The home page: the bookmarks, then the latest pages visited.
@@ -470,7 +566,7 @@ impl Browser {
                 break;
             }
         }
-        h.push_str("</ul><p>Scrie o adresa sus (clic pe ea sau Ctrl+L) si apasa Enter. Fara JavaScript; descarcarile merg in dosarul descarcari.</p></body></html>");
+        h.push_str("</ul><p>Scrie o adresa sus (clic pe ea sau Ctrl+L) si apasa Enter. Fara JavaScript; descarcarile merg in dosarul primite. Ctrl+T deschide o fila noua.</p></body></html>");
         Browser::page_from(HOME, &h, false)
     }
 
@@ -567,13 +663,16 @@ impl Browser {
         }
         self.status = if resp.status == 200 { String::from("gata") } else { format!("serverul a raspuns {}", resp.status) };
         println!(
-            "navigator: deschis {} ({}): {} randuri, {} legaturi, {} imagini, {} formulare",
+            "navigator: deschis {} ({}): {} randuri, {} legaturi, {} imagini, {} formulare, {} stiluri, {} tabele pe coloane; titlu: {}",
             url,
             resp.status,
             self.page.rows.len(),
             self.page.links.len(),
             self.page.images.len(),
-            self.page.forms.len()
+            self.page.forms.len(),
+            self.page.styles.len().saturating_sub(1),
+            self.page.tables,
+            self.page.title
         );
         if resp.status == 200 {
             self.remember_visit();
@@ -598,7 +697,8 @@ impl Browser {
 
     /// Saves a download in the downloads folder, under a new name, and notes where it came from.
     fn download(&mut self, url: &str, disposition: Option<&str>, data: &[u8]) {
-        let dir = ["/usb/descarcari", "/disk/descarcari"]
+        // P6-TUF-90 (coada #95): the downloads go to the "received" folder.
+        let dir = ["/usb/primite", "/disk/primite"]
             .into_iter()
             .find(|d| have_dir(d) && {
                 // The stick may be mounted without writing: try a small file.
@@ -693,6 +793,84 @@ impl Browser {
             Err(e) => format!("nu pot salva semnele: {}", error_text(e)),
         };
         println!("navigator: {}", self.status);
+    }
+
+    /// P6-TUF-90: the tab shown, put away (its pictures let go: they load again when it is shown).
+    fn stash(&mut self) -> Tab {
+        let mut page = core::mem::replace(&mut self.page, empty_page());
+        for p in page.pics.iter_mut() {
+            *p = None;
+        }
+        Tab { page, back: core::mem::take(&mut self.back), forward: core::mem::take(&mut self.forward), scroll: self.scroll, chosen: self.chosen.take() }
+    }
+
+    fn show(&mut self, t: Tab) {
+        self.page = t.page;
+        self.back = t.back;
+        self.forward = t.forward;
+        self.scroll = t.scroll;
+        self.chosen = t.chosen;
+        self.edit = Edit::None;
+    }
+
+    fn switch_tab(&mut self, i: usize) {
+        if i == self.active || i >= self.tabs.len() {
+            return;
+        }
+        let t = self.stash();
+        self.tabs[self.active] = Some(t);
+        if let Some(n) = self.tabs[i].take() {
+            self.show(n);
+        }
+        self.active = i;
+        self.status = format!("fila {} din {}", i + 1, self.tabs.len());
+        println!("navigator: {}: {}", self.status, self.page.url);
+    }
+
+    /// A new tab after the others, opened at `url`.
+    fn new_tab(&mut self, url: &str, win: &Window, c: &mut Canvas) {
+        if self.tabs.len() >= MAX_TABS {
+            self.status = format!("cel mult {} file; inchide una cu Ctrl+W", MAX_TABS);
+            return;
+        }
+        let t = self.stash();
+        self.tabs[self.active] = Some(t);
+        self.tabs.push(None);
+        self.active = self.tabs.len() - 1;
+        self.scroll = 0;
+        self.edit = Edit::None;
+        println!("navigator: fila noua ({} file)", self.tabs.len());
+        self.open(url, "GET", &[], false, win, c);
+    }
+
+    fn close_tab(&mut self) {
+        if self.tabs.len() == 1 {
+            self.status = String::from("e singura fila; Esc inchide navigatorul");
+            return;
+        }
+        self.tabs.remove(self.active);
+        self.active = self.active.min(self.tabs.len() - 1);
+        if let Some(n) = self.tabs[self.active].take() {
+            self.show(n);
+        }
+        self.status = format!("fila inchisa; raman {}", self.tabs.len());
+        println!("navigator: fila inchisa ({} file), arat {}", self.tabs.len(), self.page.url);
+    }
+
+    /// The title shown on tab `i`.
+    fn tab_title(&self, i: usize) -> String {
+        let page = if i == self.active { Some(&self.page) } else { self.tabs.get(i).and_then(|t| t.as_ref()).map(|t| &t.page) };
+        match page {
+            Some(p) if !p.title.is_empty() => p.title.clone(),
+            Some(p) if p.url == HOME => String::from("Acasa"),
+            Some(p) => p.url.clone(),
+            None => String::new(),
+        }
+    }
+
+    /// The width of a tab on the strip.
+    fn tab_w(&self) -> usize {
+        ((W - 50) / self.tabs.len().max(1) - 4).min(180)
     }
 
     /// Sends form `f` with field `name` set to `value` (the other fields keep their values).
@@ -819,7 +997,7 @@ impl Browser {
             match &r.kind {
                 RowKind::Text(s) | RowKind::Heading(_, s) => s.iter().filter_map(|s| s.target.clone()).for_each(&mut add),
                 RowKind::Picture(_, _, Some(l)) => add(Target::Link(*l)),
-                RowKind::Picture(..) => {}
+                RowKind::Picture(..) | RowKind::Rule(_) => {}
             }
             y += self.row_height(r);
         }
@@ -832,6 +1010,7 @@ impl Browser {
             RowKind::Text(_) => LINE_H,
             RowKind::Heading(1, _) => 36,
             RowKind::Heading(..) => 28,
+            RowKind::Rule(_) => 7,
             RowKind::Picture(i, _, _) => match self.page.pics.get(*i) {
                 Some(Some(Some(p))) => p.h + 8,
                 _ => LINE_H,
@@ -860,6 +1039,20 @@ impl Browser {
             }
             return true;
         }
+        if (BAR_H..BAR_H + TAB_H).contains(&y) {
+            let tw = self.tab_w();
+            let i = x.saturating_sub(6) / (tw + 4);
+            let tab_x = 6 + i * (tw + 4);
+            if i < self.tabs.len() && x >= tab_x && x < tab_x + tw {
+                self.switch_tab(i);
+                if x >= tab_x + tw - 16 {
+                    self.close_tab();
+                }
+            } else if i == self.tabs.len() && x >= tab_x && x < tab_x + 24 {
+                self.new_tab(HOME, win, c);
+            }
+            return true;
+        }
         if x >= W - SCROLLBAR && (PAGE_Y..PAGE_Y + PAGE_H).contains(&y) {
             // The scroll bar: jump there.
             let max = self.total_h.saturating_sub(PAGE_H);
@@ -875,12 +1068,25 @@ impl Browser {
         true
     }
 
+    /// P6-TUF-90: a right click on a link opens it in a new tab.
+    fn right_click(&mut self, x: usize, y: usize, win: &Window, c: &mut Canvas) {
+        let hit = self.spots.iter().find(|(sx, sy, sw, sh, _)| (*sx..sx + sw).contains(&x) && (*sy..sy + sh).contains(&y)).map(|s| s.4.clone());
+        if let Some(Target::Link(n)) = hit {
+            if let Some(url) = self.page.links.get(n).cloned() {
+                println!("navigator: legatura {} intr-o fila noua -> {}", n + 1, url);
+                self.new_tab(&url, win, c);
+            }
+        }
+    }
+
     fn draw(&mut self, c: &mut Canvas, win: &Window) {
-        c.fill(0, 0, W, H, BG);
+        let page_bg = self.page.page_bg.unwrap_or(BG);
+        c.fill(0, 0, W, H, page_bg);
         // The page.
         self.spots.clear();
         let mut y = 0usize;
         let rows = core::mem::take(&mut self.page.rows);
+        let plain = html::Style::default();
         for r in &rows {
             let h = self.row_height(r);
             let top = y;
@@ -890,25 +1096,56 @@ impl Browser {
             }
             let wy = PAGE_Y + top - self.scroll;
             let x0 = MARGIN + r.indent * 12;
+            let inside = wy >= PAGE_Y && wy + h <= PAGE_Y + PAGE_H;
+            let block = self.page.styles.get(r.block).unwrap_or(&plain);
+            // The block's background, the whole width of the page.
+            let row_bg = block.bg.unwrap_or(page_bg);
+            if block.bg.is_some() && inside {
+                c.fill(MARGIN / 2, wy, W - SCROLLBAR - MARGIN, h, row_bg);
+            }
             match &r.kind {
+                RowKind::Rule(width) => {
+                    if inside {
+                        c.fill(x0, wy + h / 2, (width * 12).min(W - SCROLLBAR - x0), 1, GRID);
+                    }
+                }
                 RowKind::Text(segs) | RowKind::Heading(_, segs) => {
-                    let (scale, colour, bold) = match &r.kind {
+                    let (scale, colour, heading_bold) = match &r.kind {
                         RowKind::Heading(1, _) => (3, BLUE, false),
                         RowKind::Heading(2, _) => (2, BLUE, true),
                         RowKind::Heading(..) => (2, TEXT, true),
                         _ => (2, if self.page.error { WARN } else { TEXT }, false),
                     };
+                    let heading = matches!(r.kind, RowKind::Heading(..));
+                    let seg_w = |s: &Seg| if s.sep { html::CELL_GAP * 6 * scale } else { s.text.chars().count() * 6 * scale };
                     let mut x = x0;
+                    // Centred or to the right: the line's width moved inside the room left.
+                    if block.align != 0 && !r.table {
+                        let used: usize = segs.iter().map(seg_w).sum();
+                        let room = (W - SCROLLBAR - MARGIN).saturating_sub(x0);
+                        x += if block.align == 1 { room.saturating_sub(used) / 2 } else { room.saturating_sub(used) };
+                    }
                     let ty = wy + (h - 8 * scale) / 2;
                     for s in segs {
-                        let w = s.text.chars().count() * 6 * scale;
+                        let w = seg_w(s);
+                        if s.sep {
+                            if inside {
+                                c.fill(x + w / 2, wy, 1, h, GRID);
+                            }
+                            x += w;
+                            continue;
+                        }
+                        let st = self.page.styles.get(s.style).unwrap_or(&plain);
+                        let back = st.bg.unwrap_or(row_bg);
+                        if st.bg.is_some() && inside {
+                            c.fill(x, wy, w, h, back);
+                        }
                         let fg = match &s.target {
                             Some(Target::Link(n)) => {
                                 if self.chosen == Some(Target::Link(*n)) {
                                     c.fill(x, wy + 1, w, h - 2, FOCUS);
                                 }
-                                c.fill(x, ty + 8 * scale, w, 1, LINK);
-                                LINK
+                                readable(st.color.unwrap_or(LINK), back)
                             }
                             Some(t @ Target::Field(..)) => {
                                 c.fill(x, wy + 1, w, h - 2, if self.chosen.as_ref() == Some(t) { FOCUS } else { FIELD });
@@ -918,12 +1155,22 @@ impl Browser {
                                 c.fill(x, wy + 1, w, h - 2, BUTTON);
                                 WHITE
                             }
-                            None => colour,
+                            None => readable(if self.page.error { colour } else { st.color.unwrap_or(colour) }, back),
                         };
-                        if wy >= PAGE_Y && wy + h <= PAGE_Y + PAGE_H {
-                            c.text(x, ty, &s.text, fg, scale);
-                            if bold {
+                        if inside {
+                            if st.italic && !heading {
+                                c.text_italic(x, ty, &s.text, fg, scale);
+                            } else {
+                                c.text(x, ty, &s.text, fg, scale);
+                            }
+                            if heading_bold || (st.bold && !heading) {
                                 c.text(x + 1, ty, &s.text, fg, scale);
+                            }
+                            if matches!(s.target, Some(Target::Link(_))) || st.underline {
+                                c.fill(x, ty + 8 * scale, w, 1, fg);
+                            }
+                            if st.strike {
+                                c.fill(x, ty + 4 * scale, w, 1, fg);
                             }
                         }
                         if let Some(t) = &s.target {
@@ -952,8 +1199,8 @@ impl Browser {
                             Some(Some(None)) => format!("[imagine: {}]", if alt.is_empty() { "fara descriere" } else { alt }),
                             _ => format!("[imagine: {} ...]", if alt.is_empty() { "se incarca" } else { alt }),
                         };
-                        if wy >= PAGE_Y && wy + h <= PAGE_Y + PAGE_H {
-                            c.text(x0, wy + 3, &label, if link.is_some() { LINK } else { DIM }, 2);
+                        if inside {
+                            c.text(x0, wy + 3, &label, if link.is_some() { LINK } else { readable(DIM, page_bg) }, 2);
                         }
                         if let Some(n) = link {
                             self.spots.push((x0, wy, label.chars().count() * 12, h, Target::Link(*n)));
@@ -990,6 +1237,25 @@ impl Browser {
         let n = text.chars().count();
         let visible: String = text.chars().skip(n.saturating_sub(cols)).collect();
         c.text(ADDR_X + 8, 6 + (BAR_H - 12 - 7) / 2, &visible, if self.page.error && !active { WARN } else { TEXT }, 1);
+        // P6-TUF-90: the tabs.
+        c.fill(0, BAR_H, W, TAB_H + 6, BAR);
+        let tw = self.tab_w();
+        for i in 0..self.tabs.len() {
+            let tx = 6 + i * (tw + 4);
+            let on = i == self.active;
+            c.fill(tx, BAR_H, tw, TAB_H, if on { WHITE } else { 0x00_E2_E7_EC });
+            if on {
+                c.fill(tx, BAR_H, tw, 2, BUTTON);
+            }
+            let title: String = self.tab_title(i).chars().take((tw.saturating_sub(26)) / 6).collect();
+            c.text(tx + 6, BAR_H + (TAB_H - 7) / 2, &title, if on { TEXT } else { DIM }, 1);
+            c.text(tx + tw - 12, BAR_H + (TAB_H - 7) / 2, "x", DIM, 1);
+        }
+        if self.tabs.len() < MAX_TABS {
+            let tx = 6 + self.tabs.len() * (tw + 4);
+            c.fill(tx, BAR_H + 2, 24, TAB_H - 4, BUTTON);
+            c.text(tx + 9, BAR_H + (TAB_H - 7) / 2, "+", WHITE, 1);
+        }
         // The status line.
         c.fill(0, H - STATUS_H, W, STATUS_H, BAR);
         let title = if self.page.title.is_empty() { String::new() } else { format!("{}  |  ", self.page.title) };
@@ -997,6 +1263,20 @@ impl Browser {
         let line: String = line.chars().take((W - 16) / 6).collect();
         c.text(8, H - STATUS_H + 6, &line, DIM, 1);
         win.present_all(c);
+    }
+}
+
+/// P6-TUF-90: a text colour that can be read on `bg`: when the page's colour is too close to the background (white
+/// text meant for a picture we do not draw, say), black or white instead, whichever stands out.
+fn readable(fg: u32, bg: u32) -> u32 {
+    let light = |c: u32| ((c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) / 1000;
+    let (a, b) = (light(fg), light(bg));
+    if a.abs_diff(b) >= 70 {
+        fg
+    } else if b > 128 {
+        TEXT
+    } else {
+        WHITE
     }
 }
 
@@ -1070,9 +1350,20 @@ fn main() -> i64 {
                 b.input = if b.page.url == HOME { String::new() } else { b.page.url.clone() };
             }
             Some(Event::Ctrl('d')) => b.bookmark(),
+            Some(Event::Ctrl('t')) => b.new_tab(HOME, &win, &mut c),
+            Some(Event::Ctrl('w')) => b.close_tab(),
+            Some(Event::Ctrl('j')) => {
+                let n = (b.active + 1) % b.tabs.len();
+                b.switch_tab(n);
+            }
+            Some(Event::Ctrl('k')) => {
+                let n = (b.active + b.tabs.len() - 1) % b.tabs.len();
+                b.switch_tab(n);
+            }
             Some(Event::Click { x, y, buttons }) if buttons & 1 != 0 => {
                 b.click(x, y, &win, &mut c);
             }
+            Some(Event::Click { x, y, buttons }) if buttons & 2 != 0 => b.right_click(x, y, &win, &mut c),
             _ => {}
         }
         b.draw(&mut c, &win);

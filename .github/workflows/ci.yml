@@ -267,6 +267,10 @@ jobs:
         if: matrix.parte == 'stick'
         run: cd json && cargo test --release
 
+      - name: Motorul web — parserul HTML5 și CSS față de testele publice html5lib / css-parsing-tests (web/, P6-TUF-92)
+        if: matrix.parte == 'stick'
+        run: cd web && cargo test --release -- --nocapture
+
       - name: Driver Realtek RTL8168 — față de modelul cipului, pe gazdă (rtl8168/)
         if: matrix.parte == 'stick'
         run: cd rtl8168 && cargo test --release
