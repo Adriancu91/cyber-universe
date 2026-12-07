@@ -159,6 +159,34 @@ pub fn counter_text(kind: &str, n: i32) -> String {
             let c: Vec<char> = g.chars().collect();
             if n >= 1 && (n as usize) <= c.len() { format!("{}", c[n as usize - 1]) } else { format!("{}", n) }
         }
+        // Additive systems: one letter per decimal digit, from the largest (CSS Counter Styles 3 §6.1).
+        "armenian" | "upper-armenian" | "lower-armenian" | "georgian" => {
+            let max = if kind == "georgian" { 19999 } else { 9999 };
+            if !(1..=max).contains(&n) {
+                return format!("{}", n);
+            }
+            let letter = |v: i32, pos: u32| -> char {
+                let i = (pos * 9 + v as u32 - 1) as usize;
+                match kind {
+                    "georgian" => "აბგდევზჱთიკლმნჲოპჟრსტჳფქღყშჩცძწჭხჴჯჰჵ".chars().nth(i).unwrap_or('?'),
+                    "lower-armenian" => char::from_u32(0x561 + i as u32).unwrap_or('?'),
+                    _ => char::from_u32(0x531 + i as u32).unwrap_or('?'),
+                }
+            };
+            let mut out = String::new();
+            if n >= 10000 {
+                out.push('ჵ');
+            }
+            let mut pos = 4;
+            while pos > 0 {
+                pos -= 1;
+                let d = (n / 10i32.pow(pos)) % 10;
+                if d > 0 {
+                    out.push(letter(d, pos));
+                }
+            }
+            out
+        }
         _ => format!("{}", n),
     }
 }
@@ -290,10 +318,22 @@ impl<'a> B<'a> {
             self.first_letter_of(n, bx);
             return;
         }
+        // The edges a block inside inline boxes adds: an End followed by a Start of the same box later on.
+        let mut cut_at: Vec<Option<bool>> = alloc::vec![None; entries.len()];
+        for (k, e) in entries.iter().enumerate() {
+            if let Entry::Inl(Inline::End(ib)) = e
+                && let Some(j) = entries[k + 1..].iter().position(|e| matches!(e, Entry::Inl(Inline::Start(i)) if i == ib))
+            {
+                cut_at[k] = Some(false);
+                cut_at[k + 1 + j] = Some(true);
+            }
+        }
         // Wrap each run of inline items in an anonymous block (dropping runs of collapsible white space only).
         let mut run: Vec<Inline> = Vec::new();
+        let mut run_cuts: Vec<(super::BoxId, bool)> = Vec::new();
         let mut kids = Vec::new();
-        let flush = |me: &mut Self, run: &mut Vec<Inline>, kids: &mut Vec<super::BoxId>| {
+        let flush = |me: &mut Self, run: &mut Vec<Inline>, cuts: &mut Vec<(super::BoxId, bool)>, kids: &mut Vec<super::BoxId>| {
+            let cuts = core::mem::take(cuts);
             if run.is_empty() {
                 return;
             }
@@ -305,24 +345,30 @@ impl<'a> B<'a> {
             if meaningful {
                 let anon = me.new_box(Kind::AnonBlock, None, anon_style(&s, Display::Block));
                 me.boxes[anon].inlines = core::mem::take(run);
+                me.boxes[anon].cuts = cuts;
                 kids.push(anon);
             }
             run.clear();
         };
-        for e in entries {
+        for (e, cut) in entries.into_iter().zip(cut_at) {
             match e {
                 Entry::Inl(Inline::Abs(b)) if flex => {
-                    flush(self, &mut run, &mut kids);
+                    flush(self, &mut run, &mut run_cuts, &mut kids);
                     kids.push(b);
                 }
-                Entry::Inl(i) => run.push(i),
+                Entry::Inl(i) => {
+                    if let (Some(start), Inline::Start(ib) | Inline::End(ib)) = (cut, &i) {
+                        run_cuts.push((*ib, start));
+                    }
+                    run.push(i)
+                }
                 Entry::Block(b) => {
-                    flush(self, &mut run, &mut kids);
+                    flush(self, &mut run, &mut run_cuts, &mut kids);
                     kids.push(b);
                 }
             }
         }
-        flush(self, &mut run, &mut kids);
+        flush(self, &mut run, &mut run_cuts, &mut kids);
         self.boxes[bx].children = kids;
         if !flex {
             self.first_letter_of(n, bx);
@@ -519,6 +565,21 @@ impl<'a> B<'a> {
                 }
             } else {
                 self.boxes[b].inlines = items_of(b, &images, &text);
+            }
+            // A list item gets its marker, numbered in its list.
+            if s.display == Display::ListItem {
+                let value = match self.lists.last_mut() {
+                    Some((next, step)) => {
+                        let v = *next;
+                        *next = v + *step;
+                        v
+                    }
+                    None => 1,
+                };
+                let text = if s.list_style_image.is_some() { "\u{2022} ".into() } else { marker_text(s.list_style_type, value) };
+                if !text.is_empty() {
+                    self.boxes[b].marker = Some((text, s.clone()));
+                }
             }
             out.push(if kind == Kind::InlineBlock {
                 Entry::Inl(Inline::Atomic(b))
@@ -990,8 +1051,33 @@ impl<'a> B<'a> {
     fn row_inner(&mut self, r: NodeId, rs: Rc<ComputedStyle>) -> super::BoxId {
         let row = self.new_box(Kind::TableRow, Some(r), rs.clone());
         let kids: Vec<NodeId> = self.doc.children(r).to_vec();
+        self.pseudo_cell(r, 0, row, &rs);
         self.row_cells(row, &rs, &kids);
+        self.pseudo_cell(r, 1, row, &rs);
         row
+    }
+
+    /// A row's ::before (0) or ::after (1): a cell of its own, or inside an anonymous one (CSS 2.1 §17.2.1).
+    fn pseudo_cell(&mut self, r: NodeId, which: u8, row: super::BoxId, rs: &Rc<ComputedStyle>) {
+        let mut out = Vec::new();
+        self.generated(r, which, row, &mut out);
+        match out.as_slice() {
+            [] => {}
+            [Entry::Block(b)] if self.boxes[*b].style.display == Display::TableCell => {
+                self.boxes[*b].kind = Kind::TableCell;
+                self.boxes[row].children.push(*b);
+            }
+            _ => {
+                let c = self.anon_cell(rs);
+                for e in out {
+                    match e {
+                        Entry::Inl(i) => self.boxes[c].inlines.push(i),
+                        Entry::Block(b) => self.boxes[c].children.push(b),
+                    }
+                }
+                self.boxes[row].children.push(c);
+            }
+        }
     }
 
     /// A row's cells from nodes: cells as they are, the consecutive other children in an anonymous cell.

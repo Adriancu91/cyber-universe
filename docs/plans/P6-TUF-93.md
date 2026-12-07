@@ -494,5 +494,9 @@
   `position: relative` își mută textul (și cele din alt inline). Un rând prea lung pentru linie iese pe partea de
   final: în dreapta-la-stânga, spre stânga (CSS Text 3 §6.1). Fundalurile inline-urilor de pe un rând se desenează de la
   cel exterior spre cel interior. Așezare **8496** (+40). Pierdere acceptată: `position-sticky-hyperlink` (cere JS
-  pentru derulare). Rămas: marginile unui inline tăiat de un bloc din interior (prima parte fără margine dreaptă,
-  ultima fără stânga).
+  pentru derulare).
+- **7 dec (conținut generat, inline-uri tăiate):** partea unui inline de după un bloc din interiorul lui nu mai are
+  marginea, chenarul și spațiul interior din stânga, iar partea dinainte nu le are în dreapta (CSS 2.1 §9.2.1.1).
+  Numerotarea armeană (mare / mică) și georgiană, sisteme aditive (CSS Counter Styles 3 §6.1). `::before` / `::after`
+  cu `display: list-item` primesc marcaj; cele cu `display: table-cell` într-un rând devin celule (sau stau într-o
+  celulă anonimă). Așezare **8518** (+22), nicio pierdere.

@@ -791,3 +791,32 @@ fn an_overflowing_right_to_left_line_overflows_on_the_left() {
     let (d, l) = lay(r#"<div style="direction:rtl; width:100px"><span id=a style="display:inline-block; width:150px; height:10px"></span></div>"#, 400.0);
     assert_eq!(bb(&d, &l, "#a").x, -50.0);
 }
+
+#[test]
+fn a_block_cuts_the_edges_of_the_inline_around_it() {
+    // The part after the block starts without the inline's left padding and border.
+    let (d, l) = lay(r#"<div><span style="padding:0 10px; border:2px solid">aa<div>bb</div>cc</span></div>"#, 400.0);
+    let _ = d;
+    let at = |want: &str| l.boxes.iter().flat_map(|b| b.lines.iter()).flat_map(|ln| ln.pieces.iter()).find_map(|p| if let Piece::Text { x, text, .. } = p && text == want { Some(*x) } else { None }).unwrap();
+    assert_eq!(at("aa"), 12.0);
+    assert_eq!(at("cc"), 0.0);
+}
+
+#[test]
+fn armenian_and_georgian_numbers_add_their_letters() {
+    let marker_text = |k: &str, n: i32| String::from(cyber_web::layout::build::marker_text(k, n).trim_end_matches(". "));
+    assert_eq!(marker_text("upper-armenian", 1), "\u{531}");
+    assert_eq!(marker_text("armenian", 1999), "\u{54C}\u{54B}\u{542}\u{539}");
+    assert_eq!(marker_text("lower-armenian", 12), "\u{56A}\u{562}");
+    assert_eq!(marker_text("georgian", 10001), "\u{10F5}\u{10D0}");
+}
+
+#[test]
+fn generated_list_items_and_cells() {
+    // An ::after list item gets a marker; a row's ::before cell comes first in the row.
+    let (d, l) = lay(r#"<style>#a::after { content: "x"; display: list-item } #r::before { content: "P"; display: table-cell }</style><div id=a>t</div><div style="display:table"><div id=r style="display:table-row"><div style="display:table-cell">A</div></div></div>"#, 400.0);
+    assert!(l.boxes.iter().any(|b| b.node.is_none() && b.marker.is_some()));
+    let row = l.of_node[node(&d, "#r")][0];
+    assert_eq!(l.boxes[row].children.len(), 2);
+    assert!(l.boxes[l.boxes[row].children[0]].node.is_none());
+}

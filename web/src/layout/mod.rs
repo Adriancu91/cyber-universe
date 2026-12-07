@@ -199,6 +199,9 @@ pub struct LBox {
     pub root: bool,
     /// Past a `line-clamp`: not shown.
     pub clamped: bool,
+    /// The inline boxes cut by a block inside them whose parts here start after it (true) or end before it (false):
+    /// those parts have no edges on that side (CSS 2.1 §9.2.1.1).
+    pub cuts: Vec<(BoxId, bool)>,
     /// The baseline of the first / last line inside, relative to the content box top (for inline-block and table cells).
     pub first_baseline: Option<f32>,
     pub last_baseline: Option<f32>,
@@ -232,6 +235,7 @@ impl LBox {
             marker_at: None,
             root: false,
             clamped: false,
+            cuts: Vec::new(),
             first_baseline: None,
             last_baseline: None,
         }

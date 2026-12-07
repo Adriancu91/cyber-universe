@@ -90,13 +90,15 @@ pub(crate) fn inline_edges(s: &ComputedStyle, cb_w: f32) -> (f32, f32) {
 }
 
 /// White space processing and word splitting of a container's inline items.
-pub(crate) fn atoms(cx: &Cx, items: &[Inline], cb_w: f32) -> Vec<A> {
+pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
     let mut out = Vec::new();
     let mut prev_collapsible = true;
+    // (The sides where a block cut an inline box have no edges.)
+    let cut = |b: BoxId, start: bool| cx.boxes[c].cuts.contains(&(b, start));
     for it in items {
         match it {
-            Inline::Start(b) => out.push(A::Start(*b, inline_edges(&cx.boxes[*b].style, cb_w).0)),
-            Inline::End(b) => out.push(A::End(*b, inline_edges(&cx.boxes[*b].style, cb_w).1)),
+            Inline::Start(b) => out.push(A::Start(*b, if cut(*b, true) { 0.0 } else { inline_edges(&cx.boxes[*b].style, cb_w).0 })),
+            Inline::End(b) => out.push(A::End(*b, if cut(*b, false) { 0.0 } else { inline_edges(&cx.boxes[*b].style, cb_w).1 })),
             Inline::Atomic(b) => {
                 out.push(A::Atomic(*b));
                 prev_collapsible = false;
@@ -415,7 +417,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     // A box may be laid out again (flex items are measured first): start from no lines.
     cx.boxes[b].lines.clear();
     let items = core::mem::take(&mut cx.boxes[b].inlines);
-    let mut atoms = atoms(cx, &items, w);
+    let mut atoms = atoms(cx, b, &items, w);
     cx.boxes[b].inlines = items;
     let cs = cx.boxes[b].style.clone();
     let (mut lv, mut bases) = bidi_levels(cx, &mut atoms, &cs);
@@ -1172,17 +1174,19 @@ fn place_line(
             A::Start(..) | A::End(..) if reordered => flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container),
             A::Start(ib, ew) => {
                 flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
-                let ml = cx.boxes[*ib].style.margin[3].map_or(0.0, |m| lp(m, x_end - x_start));
-                spans.push((*ib, x + ml, true));
+                let cut = cx.boxes[b].cuts.contains(&(*ib, true));
+                let ml = if cut { 0.0 } else { cx.boxes[*ib].style.margin[3].map_or(0.0, |m| lp(m, x_end - x_start)) };
+                spans.push((*ib, x + ml, !cut));
                 x += ew;
             }
             A::End(ib, ew) => {
                 flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
-                let mr = cx.boxes[*ib].style.margin[1].map_or(0.0, |m| lp(m, x_end - x_start));
+                let cut = cx.boxes[b].cuts.contains(&(*ib, false));
+                let mr = if cut { 0.0 } else { cx.boxes[*ib].style.margin[1].map_or(0.0, |m| lp(m, x_end - x_start)) };
                 x += ew;
                 if let Some(p) = spans.iter().rposition(|s| s.0 == *ib) {
                     let (sb, sx, first) = spans.remove(p);
-                    pieces.push(span_piece(cx, sb, sx, x - mr - sx, baseline + shift_of(sb), first, true));
+                    pieces.push(span_piece(cx, sb, sx, x - mr - sx, baseline + shift_of(sb), first, !cut));
                 }
             }
             A::Atomic(k2) => {
@@ -1285,7 +1289,7 @@ fn span_piece(cx: &Cx, ib: BoxId, x: f32, w: f32, base: f32, first: bool, last: 
 /// Min-content and max-content widths of inline content (for shrink-to-fit and tables).
 pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f32) {
     let items = core::mem::take(&mut cx.boxes[b].inlines);
-    let atoms = atoms(cx, &items, cb_w);
+    let atoms = atoms(cx, b, &items, cb_w);
     cx.boxes[b].inlines = items;
     for a in &atoms {
         if let A::Atomic(k) | A::Float(k) = a {

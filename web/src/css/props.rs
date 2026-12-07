@@ -447,7 +447,8 @@ const BORDER_WIDTH: &[&str] = &["thin", "medium", "thick"];
 const FONT_SIZE: &[&str] = &["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large", "larger", "smaller"];
 const LIST_STYLE: &[&str] = &[
     "none", "disc", "circle", "square", "decimal", "decimal-leading-zero", "lower-roman", "upper-roman", "lower-alpha",
-    "upper-alpha", "lower-latin", "upper-latin", "lower-greek", "disclosure-open", "disclosure-closed",
+    "upper-alpha", "lower-latin", "upper-latin", "lower-greek", "disclosure-open", "disclosure-closed", "armenian",
+    "upper-armenian", "lower-armenian", "georgian",
 ];
 const REPEAT: &[&str] = &["repeat", "repeat-x", "repeat-y", "no-repeat", "space", "round"];
 /// Box Alignment 3 keywords for the flex properties ("left" / "right" are accepted for justify-content).
