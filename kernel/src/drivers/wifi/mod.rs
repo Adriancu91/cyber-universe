@@ -339,8 +339,152 @@ pub fn self_test() {
     scanare::self_test();
 }
 
-/// `wifi porneste --sim [tacuta|negata|stricata]` (test builds, P6-TUF-91 step 3): W1 on the simulated adapter with the
-/// invented firmware image; the same driver code as on the real adapter. Ends with the adapter stopped.
+/// Where Adrian puts the firmware and its checksum list (step 6 of the plan).
+pub const FW_DIR: &str = "/usb/firmware";
+
+/// W1 (and W2 if `scan`) on `board` with an already checked firmware file; always ends with the adapter stopped.
+fn run(board: &mut dyn regs::Bus, file: &[u8], firmware: &fw::Firmware, scan: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut log = Vec::new();
+    let r = pornire::start(board, file, firmware, 1000, &mut log);
+    out.extend(log.into_iter().map(|l| format!("wifi: {}", l)));
+    match r {
+        Ok((mut adapter, _)) => {
+            out.push(String::from("wifi: W1 reusit"));
+            if scan {
+                let mut log = Vec::new();
+                let r = scanare::scan(board, &mut adapter, firmware, &mut log);
+                out.extend(log.into_iter().map(|l| format!("wifi: {}", l)));
+                match r {
+                    Ok(heard) => {
+                        out.extend(scanare::lines(&heard));
+                        let bss: Vec<ieee80211::Bss> = heard.into_iter().map(|h| h.bss).collect();
+                        out.push(format!("wifi: W2 reusit; pentru raport: {}", ieee80211::report_line(&bss)));
+                    }
+                    Err(e) => out.push(format!("wifi: scanarea a esuat: {}", e)),
+                }
+            }
+        }
+        Err(e) => out.push(format!("wifi: pornirea a esuat: {}", e.text())),
+    }
+    pornire::stop(board);
+    out
+}
+
+/// The firmware file on the stick: a `.ucode` listed in `SUME.txt` (the `-77` one first). (name, bytes, sums text).
+fn firmware_on_stick() -> Result<(String, Vec<u8>, String), String> {
+    let sums_path = format!("{}/SUME.txt", FW_DIR);
+    let sums = crate::fs::read_all(&sums_path).map_err(|_| format!("lipseste {} (Adrian il scrie cand descarca firmware-ul)", sums_path))?;
+    let sums = String::from_utf8_lossy(&sums).into_owned();
+    let mut names: Vec<String> = crate::fs::list(FW_DIR)
+        .map_err(|_| format!("lipseste dosarul {} de pe stick", FW_DIR))?
+        .into_iter()
+        .map(|(n, _)| n)
+        .filter(|n| n.ends_with(".ucode") && fw::expected_sum(&sums, n).is_some())
+        .collect();
+    names.sort_by_key(|n| !n.contains(&format!("-{}.", fw::API_VERSION)));
+    let name = names.into_iter().next().ok_or_else(|| format!("niciun fisier .ucode din {} trecut in SUME.txt", FW_DIR))?;
+    let file = crate::fs::read_all(&format!("{}/{}", FW_DIR, name)).map_err(|e| format!("{}: nu se citeste ({:?})", name, e))?;
+    Ok((name, file, sums))
+}
+
+/// Everything `wifi porneste` / `wifi scaneaza` checks before asking DA (nothing written yet).
+pub struct Ready {
+    device: Device,
+    bar0: u64,
+    name: String,
+    file: Vec<u8>,
+    firmware: fw::Firmware,
+}
+
+/// Before the DA question: the adapter (in D0, BAR0 of memory), the firmware file and its checksum. Lines to show and,
+/// if all is in order, what `run_real` needs.
+pub fn prepare_real() -> (Vec<String>, Option<Ready>) {
+    let mut out = Vec::new();
+    let Some(device) = adapters(false).into_iter().next() else {
+        out.push(String::from("wifi: nicio placa Wi-Fi Intel gasita in PCI; nimic pornit"));
+        return (out, None);
+    };
+    if power_state(&device).is_some_and(|p| p != 0) {
+        out.push(String::from("wifi: placa nu e in D0 (n-o trezim); nimic pornit"));
+        return (out, None);
+    }
+    let Some(bar0) = crate::drivers::gpu::bars(&device).into_iter().find(|b| b.index == 0 && !b.io).map(|b| b.phys) else {
+        out.push(String::from("wifi: BAR0 lipseste sau nu e de memorie; nimic pornit"));
+        return (out, None);
+    };
+    out.push(format!(
+        "wifi: placa {:02x}:{:02x}.{} {:04x}:{:04x} {}",
+        device.bus, device.dev, device.func, device.vendor, device.device,
+        model_name(device.vendor, device.device).unwrap_or("model necunoscut")
+    ));
+    let (name, file, sums) = match firmware_on_stick() {
+        Ok(f) => f,
+        Err(e) => {
+            out.push(format!("wifi: firmware: {}; nimic pornit", e));
+            return (out, None);
+        }
+    };
+    let firmware = match fw::check(&file, &name, &sums) {
+        Ok(f) => f,
+        Err(e) => {
+            out.push(format!("wifi: firmware {} refuzat: {}; nimic pornit", name, e.text()));
+            return (out, None);
+        }
+    };
+    out.extend(fw::lines(&firmware).into_iter().map(|l| format!("wifi: {}", l)));
+    out.push(format!("wifi: {}: suma SHA-256 potrivita cu SUME.txt", name));
+    (out, Some(Ready { device, bar0, name, file, firmware }))
+}
+
+/// The real adapter's registers: BAR0, mapped uncached (16 KiB: CSR, HBUS, the RX shadow registers).
+struct Mmio {
+    base: u64,
+}
+
+const BAR0_MAP: u64 = 16 * 1024;
+
+impl regs::Bus for Mmio {
+    fn read32(&mut self, off: u32) -> u32 {
+        // SAFETY: `base` maps BAR0's first 16 KiB uncached; every offset the driver uses is below that and 4-byte aligned.
+        unsafe { ((self.base + off as u64) as *const u32).read_volatile() }
+    }
+    fn write32(&mut self, off: u32, v: u32) {
+        // SAFETY: as in `read32`.
+        unsafe { ((self.base + off as u64) as *mut u32).write_volatile(v) }
+    }
+}
+
+/// After DA: Memory Space and Bus Master on, BAR0 mapped, W1 (and W2), the adapter stopped at the end.
+pub fn run_real(r: Ready, scan: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    crate::info!("wifi: DA primit; pornesc {} cu {}{}", r.device.device, r.name, if scan { " si scanez pasiv" } else { "" });
+    r.device.enable_as("wifi");
+    let base = match crate::mem::paging::map_mmio(r.bar0, BAR0_MAP) {
+        Ok(b) => b,
+        Err(e) => {
+            out.push(format!("wifi: BAR0 nu se mapeaza ({:?}); nimic pornit", e));
+            return out;
+        }
+    };
+    let mut board = Mmio { base };
+    out.extend(run(&mut board, &r.file, &r.firmware, scan));
+    out.push(String::from("wifi: placa oprita (reset)"));
+    for l in &out {
+        crate::info!("{}", l);
+    }
+    out
+}
+
+/// The `test tot` row about the firmware on the stick (read only: no adapter touched).
+pub fn firmware_summary() -> Result<String, String> {
+    let (name, file, sums) = firmware_on_stick()?;
+    let f = fw::check(&file, &name, &sums).map_err(|e| format!("{}: {}", name, e.text()))?;
+    Ok(format!("{}: suma potrivita, versiunea {}.{}.{}, {} sectiuni", name, f.version.0, f.version.1, f.version.2, f.runtime.count()))
+}
+
+/// `wifi porneste --sim [tacuta|negata|stricata]` / `wifi scaneaza --sim` (test builds, P6-TUF-91 steps 3–4): W1 (and W2)
+/// on the simulated adapter with the invented firmware image; the same driver code as on the real adapter.
 #[cfg(feature = "qemu-test")]
 pub fn start_simulated(mode: imitata::Mode, scan: bool) -> Vec<String> {
     let name = "iwlwifi-proba-77.ucode";
@@ -357,29 +501,7 @@ pub fn start_simulated(mode: imitata::Mode, scan: bool) -> Vec<String> {
     out.extend(fw::lines(&firmware).into_iter().map(|l| format!("wifi: {}", l)));
     out.push(String::from("wifi: suma SHA-256 potrivita cu SUME.txt"));
     let mut board = imitata::Imitata::new(mode, &file, &firmware);
-    let mut log = Vec::new();
-    let r = pornire::start(&mut board, &file, &firmware, 1000, &mut log);
-    out.extend(log.into_iter().map(|l| format!("wifi: {}", l)));
-    match r {
-        Ok((mut adapter, _)) => {
-            out.push(String::from("wifi: W1 reusit"));
-            if scan {
-                let mut log = Vec::new();
-                let r = scanare::scan(&mut board, &mut adapter, &firmware, &mut log);
-                out.extend(log.into_iter().map(|l| format!("wifi: {}", l)));
-                match r {
-                    Ok(heard) => {
-                        out.extend(scanare::lines(&heard));
-                        let bss: Vec<ieee80211::Bss> = heard.into_iter().map(|h| h.bss).collect();
-                        out.push(format!("wifi: W2 reusit; pentru raport: {}", ieee80211::report_line(&bss)));
-                    }
-                    Err(e) => out.push(format!("wifi: scanarea a esuat: {}", e)),
-                }
-            }
-        }
-        Err(e) => out.push(format!("wifi: pornirea a esuat: {}", e.text())),
-    }
-    pornire::stop(&mut board);
+    out.extend(run(&mut board, &file, &firmware, scan));
     out.extend(board.log.iter().filter(|l| l.starts_with("context info")).map(|l| format!("wifi: placa imitata: {}", l)));
     out.push(String::from("wifi: placa oprita (reset); memoria DMA pastrata pentru pornirea urmatoare"));
     out.push(String::from("zero emisii radio"));

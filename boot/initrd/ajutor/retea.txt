@@ -9,4 +9,4 @@ La DHCP poti alege doar serverul DNS (gol = cel dat de router). "Aplica" intreab
 apoi schimba acum si pastreaza alegerea pentru pornirea urmatoare (in setari, cheile retea*).
 "Test conexiune" verifica pe rand: placa si adresa, ruta, serverul DNS, internetul (github.com, HTTPS),
 si spune la fiecare pas ce sa verifici daca nu merge.
-Tab = urmatorul camp, Enter = ping / aplica / test, Esc = iesire. Wi-Fi nu exista inca; merge cablul.
+Tab = urmatorul camp, Enter = ping / aplica / test, Esc = iesire. Wi-Fi e in lucru (vezi pagina Wi-Fi); merge cablul.

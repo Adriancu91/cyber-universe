@@ -119,11 +119,19 @@ fn wifi() -> Check {
     }
 }
 
+/// P6-TUF-91: the Wi-Fi firmware on the stick, checked (read only; the adapter is not touched).
+fn wifi_firmware() -> Check {
+    match crate::drivers::wifi::firmware_summary() {
+        Ok(d) => pass("wifi-firmware", d),
+        Err(e) => Check { name: "wifi-firmware", verdict: Verdict::Missing, detail: e },
+    }
+}
+
 /// `test tot`: runs every check, prints, writes the report on the stick and sends it to the hub.
 pub fn run() {
     super::emit("test tot: autotestul OS-ului (doar citiri; un fisier mic de proba pe stick)\n");
     let mount = super::raport::writable_mount();
-    let checks = [processor(), clock(), timer(), stick(mount.as_deref()), network(), video(), wifi()];
+    let checks = [processor(), clock(), timer(), stick(mount.as_deref()), network(), video(), wifi(), wifi_firmware()];
     let mut text = String::from("== test tot: autotestul Cyber Universe OS ==\n");
     for c in &checks {
         let v = match c.verdict {

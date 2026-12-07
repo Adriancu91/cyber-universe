@@ -114,4 +114,11 @@ Driverul e același cod în ambele cazuri. Așa se probează automatul de stări
   placa nu e gata, copie de firmware greșită. Valorile de verificat pe placă sunt notate în `kernel/src/drivers/README.md`.
 - **7 dec, pasul 4 făcut:** comenzile și scanarea pasivă (W2), cu placa imitată, scenariul `wifi-scanare`. Formatul exact
   al comenzilor e notat în `kernel/src/drivers/README.md`, cu lista valorilor de verificat pe placă.
+- **7 dec, pasul 5 făcut:**
+  - Comenzile reale `wifi porneste` / `wifi scaneaza` verifică întâi placa (D0, BAR0), firmware-ul de pe stick
+    (`/usb/firmware`, suma din `SUME.txt`, versiunea 77). Apoi întreabă DA. Abia după DA pornesc Memory Space și Bus Master,
+    mapează BAR0 și rulează același cod ca placa imitată. Placa se oprește la sfârșit.
+  - `test tot` are rândul nou „wifi-firmware”: verifică doar fișierul, fără să atingă placa.
+  - Documentația e actualizată: `docs/WIFI.md` (pașii probei pe laptop), pagina de ajutor `wifi`.
+  - **Rămâne doar pasul 6** (proba pe placă, cu Adrian și cu DA), pe care îl programează centrul.
 
