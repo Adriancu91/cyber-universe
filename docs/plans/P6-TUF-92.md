@@ -109,3 +109,9 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
   cutiile așezate, valorile câmpurilor se desenează peste controale. QEMU: `navigator` (20 verificări), `navigator-stil`,
   `navigator-n1` (nou: captură + clic pe o legătură poziționată absolut), `web` — toate trec. Schimbare de
   comportament: textul alb pe alb rămâne invizibil, ca în orice navigator (v2 îl făcea vizibil).
+- **7 dec, pasul 6 gata:** imaginile noi, toate scrise de noi după specificațiile publice: JPEG progresiv (+ PNG
+  întrețesut Adam7), GIF (primul cadru, transparență, întrețesere), WebP fără pierderi (VP8L, cu alfa) și cu pierderi
+  (VP8 după RFC 6386: antet, segmente, moduri 16x16 / 4x4 / croma, coeficienți, transformate, filtrul de buclă normal
+  și simplu, YUV → RGB; tabelele constante extrase din textul RFC de `tools/vp8-tabele.py`). Comparate cu PIL în
+  `tools/imagini-host`: fără pierderi identic; cu pierderi diferență de cel mult 1-2 niveluri (conversia de culoare e
+  a noastră). Un WebP 1920x1200 se decodează în ~60 ms. Urmează pasul 7 (paginile obișnuite).

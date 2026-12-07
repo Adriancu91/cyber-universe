@@ -432,7 +432,7 @@ fn scan(
         Ok(())
     };
     let mut done = 0usize;
-    let mut maybe_restart = |bits: &mut Bits, comps: &mut [Component], done: &mut usize, total: usize| {
+    let maybe_restart = |bits: &mut Bits, comps: &mut [Component], done: &mut usize, total: usize| {
         *done += 1;
         if restart > 0 && *done % restart == 0 && *done < total {
             bits.restart();
@@ -500,7 +500,7 @@ fn prog_scan(
 ) -> Result<(), String> {
     let mut eobrun = 0u32;
     let p1: i16 = 1 << p.al;
-    let mut block = |bits: &mut Bits, c: &mut Component, bx: usize, by: usize, eobrun: &mut u32| -> Result<(), String> {
+    let block = |bits: &mut Bits, c: &mut Component, bx: usize, by: usize, eobrun: &mut u32| -> Result<(), String> {
         let at = (by * c.blocks_w + bx) * 64;
         let Some(b) = c.coefs.get_mut(at..at + 64) else { return Ok(()) };
         if p.ss == 0 {
@@ -585,7 +585,7 @@ fn prog_scan(
         Ok(())
     };
     let mut done = 0usize;
-    let mut after = |bits: &mut Bits, comps: &mut [Component], done: &mut usize, total: usize, eobrun: &mut u32| {
+    let after = |bits: &mut Bits, comps: &mut [Component], done: &mut usize, total: usize, eobrun: &mut u32| {
         *done += 1;
         if restart > 0 && *done % restart == 0 && *done < total {
             bits.restart();

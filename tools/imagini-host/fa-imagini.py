@@ -106,6 +106,21 @@ def main():
     white.alpha_composite(a)
     with open(os.path.join(D, "vp8l-alfa.webp.rgb"), "wb") as f:
         f.write(struct.pack("<HH", *a.size) + white.convert("RGB").tobytes())
+    # Lossy WebP (VP8): ordinary, very low quality (strong loop filter, B_PRED and 16x16 modes), large, noisy (many
+    # tokens), tiny with odd sides, and with an alpha plane (composited over white like the lossless one).
+    im.save(os.path.join(D, "vp8.webp"), quality=80)
+    im.save(os.path.join(D, "vp8-q10.webp"), quality=10)
+    picture(333, 211).save(os.path.join(D, "vp8-mare.webp"), quality=75, method=6)
+    noisy.save(os.path.join(D, "vp8-zgomot.webp"), quality=95)
+    picture(7, 5).save(os.path.join(D, "vp8-mic.webp"), quality=50)
+    for n in ["vp8.webp", "vp8-q10.webp", "vp8-mare.webp", "vp8-zgomot.webp", "vp8-mic.webp"]:
+        ref(n)
+    rgba.save(os.path.join(D, "vp8-alfa.webp"), quality=80)
+    a = Image.open(os.path.join(D, "vp8-alfa.webp")).convert("RGBA")
+    white = Image.new("RGBA", a.size, (255, 255, 255, 255))
+    white.alpha_composite(a)
+    with open(os.path.join(D, "vp8-alfa.webp.rgb"), "wb") as f:
+        f.write(struct.pack("<HH", *a.size) + white.convert("RGB").tobytes())
     # GIF: 256 colours, 16 colours, interlaced, transparent (over white), two frames (only the first is shown), a frame
     # smaller than the screen.
     im.quantize(256).save(os.path.join(D, "culori256.gif"))

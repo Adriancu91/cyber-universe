@@ -38,5 +38,26 @@ fn broken_files_are_refused() {
     for cut in [16, 30, data.len() / 3, data.len() - 10] {
         let _ = webp::decode(&data[..cut]); // must not panic
     }
+    for name in ["vp8.webp", "vp8-alfa.webp", "vp8-zgomot.webp"] {
+        let data = std::fs::read(format!("{dir}{name}")).unwrap();
+        for cut in [16, 30, 40, data.len() / 3, data.len() / 2, data.len() - 10] {
+            let _ = webp::decode(&data[..cut]);
+        }
+        // Damaged bytes inside the frame must not panic either.
+        for at in (40..data.len()).step_by(37) {
+            let mut d = data.clone();
+            d[at] ^= 0x5A;
+            let _ = webp::decode(&d);
+        }
+    }
     assert!(webp::decode(b"RIFF\x04\0\0\0WEBPxxxx").is_err());
+}
+
+#[test]
+fn lossy() {
+    // The colour conversion and chroma interpolation are ours (not libwebp's), so pixels differ by a few levels.
+    for n in ["vp8.webp", "vp8-q10.webp", "vp8-mare.webp", "vp8-zgomot.webp", "vp8-mic.webp"] {
+        assert!(check(n, 2, 0.1).contains("cu pierderi"));
+    }
+    check("vp8-alfa.webp", 3, 0.6);
 }

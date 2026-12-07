@@ -64,7 +64,8 @@
     Fundalul paginii vine de la `html` sau, dacă lipsește, de la `body` (ca în standard).
   - Folosit de `/bin/navigator` (`user/src/bin/navigator.rs`).
 
-  Urmează: imaginile noi (JPEG progresiv, GIF, WebP) — vezi `docs/plans/P6-TUF-92.md`.
+  Imaginile paginilor (PNG, JPEG și JPEG progresiv, GIF, WebP cu și fără pierderi, BMP) se decodează în `user/src/`,
+  testate pe host în `tools/imagini-host`.
 - **Depinde de:** nimic (`no_std` + `alloc`). În teste: `cyber_json` (citește fișierele de test).
 - **Cum se testează:** `cargo test --release`:
   - **html5lib-tests** (licență MIT, în `tests/html5lib/`, cu `LICENSE` și `SURSA.txt`):

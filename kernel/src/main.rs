@@ -4989,7 +4989,7 @@ fn test_navigator_n1() {
         assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-n1: navigatorul nu porneste");
         sched::sleep_ms(50);
     }
-    sched::sleep_ms(5000); // the page, its stylesheet, then its picture
+    sched::sleep_ms(8000); // the page, its stylesheet, then its four pictures
     serial_println!("NAVIGATOR-N1: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
     // The link: page (600, 420) + its padding; the page starts 70 px below the window's top.
