@@ -623,6 +623,45 @@ fn a_right_to_left_table_puts_its_first_column_at_the_right() {
     assert_eq!(x("#b") + 50.0, x("#a"));
 }
 
+#[test]
+fn min_and_max_sizes_reach_tables_columns_and_percentages() {
+    // A percentage min-height of a definite parent, a table's max-width, a column's min-width.
+    let (d, l) = lay(
+        r#"<div style="height:40px"><div id=a style="min-height:100%"></div></div>
+<div id=t style="display:table; width:300px; max-width:100px"><div style="display:table-cell">x</div></div>
+<div style="display:table"><div id=c style="display:table-column; min-width:70px"></div><div style="display:table-cell" id=d></div></div>"#,
+        400.0,
+    );
+    let f = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame;
+    assert_eq!(f("#a").content.h, 40.0);
+    assert_eq!(f("#t").content.w, 100.0);
+    assert!(f("#d").border_box().w >= 70.0);
+}
+
+#[test]
+fn content_too_wide_beside_a_float_moves_below_it() {
+    let (d, l) = lay(
+        r#"<div style="width:200px"><span style="float:left;width:100px;height:40px"></span><span id=b style="display:inline-block;width:150px;height:20px"></span></div>"#,
+        400.0,
+    );
+    let f = l.boxes[l.of_node[node(&d, "#b")][0]].frame;
+    assert_eq!((f.content.x, f.content.y >= 40.0), (0.0, true));
+}
+
+#[test]
+fn an_iframe_keeps_its_default_width_with_a_given_height() {
+    let (d, l) = lay(r#"<iframe id=f style="height:50px; border:0"></iframe>"#, 400.0);
+    let f = l.boxes[l.of_node[node(&d, "#f")][0]].frame;
+    assert_eq!((f.content.w, f.content.h), (300.0, 50.0));
+}
+
+#[test]
+fn start_alignment_follows_the_direction() {
+    let (d, l) = lay(r#"<div dir=rtl style="width:200px"><span id=s style="display:inline-block;width:50px;height:10px"></span></div>"#, 400.0);
+    let f = l.boxes[l.of_node[node(&d, "#s")][0]].frame;
+    assert_eq!(f.content.x + 50.0, 200.0 + l.boxes[l.of_node[node(&d, "div")][0]].frame.content.x);
+}
+
 struct OneImage;
 impl cyber_web::layout::Resources for OneImage {
     fn image_size(&self, _: NodeId) -> Option<(f32, f32)> {

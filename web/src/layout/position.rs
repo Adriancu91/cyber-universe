@@ -223,7 +223,7 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                 f.content.w = w;
                 cx.boxes[b].frame = f;
                 if kind == Kind::Table {
-                    h = super::table::layout_table(&mut cx, b, w, Some(b), Some(cb.h));
+                    h = super::table::layout_table(&mut cx, b, w, Some(b), Some(cb.h), true);
                 } else {
                     let ch = super::block::layout_root_ratio(&mut cx, b, w, spec_h, Some(b));
                     h = clamp_h(&s, super::block::ratio_or_content(&s, spec_h, ch), Some(cb.h), pv);
@@ -272,7 +272,10 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                 _ => {}
             }
         }
+        // Over-constrained: the end inset gives way, `left` when the containing block is right to left (§10.3.7).
+        let cb_rtl = p.cb.is_some_and(|c| lay.boxes[c].style.rtl);
         let x = match (l, r) {
+            (Some(_), Some(r)) if cb_rtl => cb.right() - r - mr - w - ph,
             (Some(l), _) => cb.x + l + ml,
             (None, Some(r)) => cb.right() - r - mr - w - ph,
             // Right to left: the static position of an inline-level box is its right edge (CSS 2.1 §10.3.7).

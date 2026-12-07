@@ -2,7 +2,7 @@
 //! (§17.5.2.2: every column between its min-content and max-content width), border-spacing,
 //! row heights, vertical-align in cells, captions above or below.
 
-use super::block::{Cx, edges, layout_root_content, lp, spec_height};
+use super::block::{Cx, clamp_h, clamp_w, edges, layout_root_content, lp, spec_height};
 use super::{BoxId, CBorder, Frame};
 use crate::style::{BorderStyle, ComputedStyle, Lp, VerticalAlign};
 use alloc::{rc::Rc, vec, vec::Vec};
@@ -406,7 +406,7 @@ pub fn table_width(cx: &mut Cx, t: BoxId, avail: f32, cb_w: f32) -> f32 {
         Some(w) if is_fixed(&s) => {
             // Fixed layout: the specified width, or the columns' when they need more.
             let w = lp(w, cb_w);
-            let w = if s.border_box_sizing { w - ph } else { w };
+            let w = clamp_w(&s, if s.border_box_sizing { w - ph } else { w }, cb_w, ph);
             let g = grid(cx, t);
             let (hs, _) = spacing(cx, t);
             let need: f32 = fixed_specified(cx, t, &g, w, hs).iter().flatten().sum::<f32>() + if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };
@@ -415,14 +415,14 @@ pub fn table_width(cx: &mut Cx, t: BoxId, avail: f32, cb_w: f32) -> f32 {
         Some(w) => {
             let w = lp(w, cb_w);
             let w = if s.border_box_sizing { w - ph } else { w };
-            w.max(mn)
+            clamp_w(&s, w, cb_w, ph).max(mn)
         }
-        None => (avail - ph).min(mx).max(mn),
+        None => clamp_w(&s, (avail - ph).min(mx), cb_w, ph).max(mn),
     }
 }
 
 /// Lays out the table's rows and captions in a content box of width `w`; returns the content height.
-pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb_h: Option<f32>) -> f32 {
+pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb_h: Option<f32>, own_min: bool) -> f32 {
     cx.boxes[t].root = true;
     let g = grid(cx, t);
     collapse_borders(cx, t, &g);
@@ -532,10 +532,10 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
     // A table height above what the rows need: the rows grow, in proportion to their heights (all alike when
     // they have none). The height is the table's border box (CSS 2.1 §17.5.3; as browsers do).
     let ts = cx.boxes[t].style.clone();
-    if g.rows > 0
-        && let Some(h) = ts.height.and_then(|v| v.resolve_opt(cb_h))
-    {
-        let h = super::block::clamp_h(&ts, h, cb_h, 0.0);
+    // (min-height counts too, without a height, except for a flex item: its container applies it.)
+    let given = ts.height.and_then(|v| v.resolve_opt(cb_h));
+    let h = if own_min || given.is_some() { clamp_h(&ts, given.unwrap_or(0.0), cb_h, 0.0) } else { 0.0 };
+    if g.rows > 0 && h > 0.0 {
         let (tp, tb) = edges(&ts, w);
         let want = h - tp.v() - tb.v() - y - vs;
         let have: f32 = row_h.iter().sum::<f32>() + vs * (g.rows as f32 - 1.0) + vs;
@@ -557,8 +557,11 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
     }
     row_y.push(y);
     // Cells: full row height, content placed by vertical-align.
+    // (Where each cell's stretched content box ends below its row's top: the baseline of a cell without lines.)
+    let mut content_end = vec![0.0f32; g.cells.len()];
     for (k, &(cell, ri, _, _, rs)) in g.cells.iter().enumerate() {
         let full = row_y[ri + rs] - row_y[ri] - vs;
+        content_end[k] = full - cx.boxes[cell].frame.padding.bottom - cx.boxes[cell].frame.border.bottom;
         let s = cx.boxes[cell].style.clone();
         let f = cx.boxes[cell].frame;
         let content_h = cell_h[k] - f.padding.v() - f.border.v();
@@ -585,7 +588,7 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
         let b = row_base[ri].or_else(|| g.cells.iter().position(|c| c.1 == ri).map(|k| {
             let cell = g.cells[k].0;
             let f = cx.boxes[cell].frame;
-            f.content.y - row_y[ri] + cx.boxes[cell].first_baseline.unwrap_or(f.content.h).min(f.content.h)
+            cx.boxes[cell].first_baseline.map_or(content_end[k], |b| f.content.y - row_y[ri] + b.min(f.content.h))
         }));
         row_y[ri] + b.unwrap_or(0.0)
     });
@@ -615,12 +618,12 @@ fn caption(cx: &mut Cx, c: BoxId, w: f32, y: f32, positioned: Option<BoxId>, dx:
     f.margin.bottom = s.margin[2].map_or(0.0, |m| lp(m, w));
     // Its own width (narrower than the table: placed at the start) and height, when it has them.
     let own_w = s.width.map(|v| lp(v, w)).map(|v| if s.border_box_sizing { v - p.h() - b.h() } else { v });
-    f.content.w = own_w.unwrap_or(w - p.h() - b.h()).max(0.0);
+    f.content.w = clamp_w(&s, own_w.unwrap_or(w - p.h() - b.h()), w, p.h() + b.h()).max(0.0);
     f.content.x = dx + b.left + p.left;
     f.content.y = y + dy + f.margin.top + b.top + p.top;
     cx.boxes[c].frame = f;
-    let own_h = spec_height(&s, None, p.v() + b.v());
+    let own_h = spec_height(&s, None, p.v() + b.v()).map(|h| clamp_h(&s, h, None, p.v() + b.v()));
     let h = layout_root_content(cx, c, f.content.w, own_h, positioned);
-    cx.boxes[c].frame.content.h = own_h.unwrap_or(h);
+    cx.boxes[c].frame.content.h = clamp_h(&s, own_h.unwrap_or(h), None, p.v() + b.v());
     cx.boxes[c].frame.margin_box().bottom() - dy
 }

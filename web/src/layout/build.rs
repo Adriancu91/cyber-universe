@@ -203,6 +203,7 @@ impl<'a> B<'a> {
             "svg" if e.ns == Ns::Svg => {
                 let svg = crate::svg::Svg::from_dom(self.doc, n, Some(self.st));
                 let size = svg.default_size();
+                self.boxes[bx].no_ratio = svg.natural().2.is_none();
                 self.boxes[bx].svg = Some(Rc::new(svg));
                 Some(size)
             }
@@ -211,7 +212,11 @@ impl<'a> B<'a> {
                 let dim = |a: &str, d: f32| e.attr(a).and_then(|v| v.trim().parse::<u32>().ok()).map_or(d, |v| v as f32);
                 Some((dim("width", 300.0), dim("height", 150.0)))
             }
-            "video" | "iframe" | "embed" | "object" | "svg" => Some((300.0, 150.0)),
+            // The default object size: no ratio of its own (CSS Images 3 §4.1).
+            "video" | "iframe" | "embed" | "object" | "svg" => {
+                self.boxes[bx].no_ratio = true;
+                Some((300.0, 150.0))
+            }
             "textarea" => Some((attr_n("cols").unwrap_or(20.0) * fs * 0.55, attr_n("rows").unwrap_or(2.0) * s.line_height_px())),
             "select" => {
                 let longest = self.select_text(n).chars().count().max(4) as f32;
@@ -884,6 +889,7 @@ impl<'a> B<'a> {
     /// The columns of a `<col>` (`span` of them) or a `<colgroup>` (its `<col>`s, else `span` columns of its width),
     /// with their styles (column, column group) for borders and backgrounds.
     fn table_columns(&mut self, k: NodeId, ks: &Rc<ComputedStyle>, group: Option<&Rc<ComputedStyle>>, out: &mut Vec<Option<crate::style::Lp>>, styles: &mut Vec<super::ColStyle>) {
+        let width = col_width(ks);
         let span = self.doc.element(k).and_then(|e| e.attr("span")).and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(1).clamp(1, 1000);
         if ks.display == Display::TableColumnGroup {
             let before = out.len();
@@ -898,13 +904,13 @@ impl<'a> B<'a> {
                 return;
             }
             for _ in 0..span {
-                out.push(ks.width);
+                out.push(width);
                 styles.push((None, Some(ks.clone())));
             }
             return;
         }
         for _ in 0..span {
-            out.push(ks.width);
+            out.push(width);
             styles.push((Some(ks.clone()), group.cloned()));
         }
     }
@@ -1102,4 +1108,19 @@ fn anon_style(parent: &ComputedStyle, display: Display) -> Rc<ComputedStyle> {
     let mut st = ComputedStyle::inherit_from(parent, &ComputedStyle::initial());
     st.display = display;
     Rc::new(st)
+}
+
+/// A column's width: its `width` within fixed min-width / max-width (an absent width takes a fixed minimum).
+fn col_width(s: &ComputedStyle) -> Option<crate::style::Lp> {
+    use crate::style::Lp;
+    let min = if let Lp::Px(v) = s.min_width { v } else { 0.0 };
+    let max = match s.max_width {
+        Some(Lp::Px(v)) => v,
+        _ => f32::INFINITY,
+    };
+    match s.width {
+        Some(Lp::Px(w)) => Some(Lp::Px(w.min(max).max(min))),
+        None if min > 0.0 => Some(Lp::Px(min)),
+        w => w,
+    }
 }

@@ -521,7 +521,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     cx.boxes[b].frame = frame;
 
     let pv = frame.padding.v() + frame.border.v();
-    let spec_h = spec_height(&s, cb_h, pv).or_else(|| ratio_height(&s, w, frame.padding.h() + frame.border.h(), pv).map(|h| clamp_h(&s, h, cb_h, pv)));
+    let spec_h = spec_height(&s, cb_h, pv).or_else(|| ratio_height(&s, w, frame.padding.h() + frame.border.h(), pv)).map(|h| clamp_h(&s, h, cb_h, pv));
     let positioned = if s.is_positioned() { Some(b) } else { flow.positioned };
 
     // Top: the margin collapses with what is pending unless border, padding or a new context separates.
@@ -540,7 +540,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         // A new formatting context: laid out in its own coordinates, then it takes its height in this flow.
         cx.boxes[b].root = true;
         let h = if is_table {
-            clamp_h(&s, ratio_or_content(&s, spec_h, table::layout_table(cx, b, w, positioned, cb_h)), cb_h, pv)
+            clamp_h(&s, ratio_or_content(&s, spec_h, table::layout_table(cx, b, w, positioned, cb_h, true)), cb_h, pv)
         } else if let Some((_, rh)) = replaced {
             rh
         } else {
@@ -592,7 +592,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     // margin is then dropped (an empty box still needs a zero min-height to collapse through).
     let natural = (flow.y - cx.boxes[b].frame.content.y).max(0.0);
     let clamped = (open_shape && !still_awaiting).then(|| clamp_h(&s, natural, cb_h, pv)).filter(|h| *h != natural);
-    let bottom_open = open_shape && clamped.is_none() && (!still_awaiting || lp(s.min_height, 0.0) == 0.0) && (still_awaiting || !flow.cleared);
+    let bottom_open = open_shape && clamped.is_none() && (!still_awaiting || clamp_h(&s, 0.0, cb_h, pv) == 0.0) && (still_awaiting || !flow.cleared);
     if let Some(h) = clamped {
         let top = cx.boxes[b].frame.content.y;
         flow.resolve(cx.boxes);
@@ -897,6 +897,11 @@ pub fn place_float(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32,
 /// Sizes a float / inline-block / absolutely positioned box's content as a formatting root;
 /// returns its margin box size. The position is set by the caller.
 pub fn layout_float_box(cx: &mut Cx, b: BoxId, cb_w: f32, positioned: Option<BoxId>) -> (f32, f32) {
+    layout_atomic_box(cx, b, cb_w, None, positioned)
+}
+
+/// `layout_float_box` with the containing block's definite height, for percentage heights (inline-blocks).
+pub fn layout_atomic_box(cx: &mut Cx, b: BoxId, cb_w: f32, cb_h: Option<f32>, positioned: Option<BoxId>) -> (f32, f32) {
     settle_table_borders(cx, b);
     let s = cx.boxes[b].style.clone();
     let mut frame = Frame::default();
@@ -914,26 +919,26 @@ pub fn layout_float_box(cx: &mut Cx, b: BoxId, cb_w: f32, positioned: Option<Box
     let kind = cx.boxes[b].kind;
     let (w, h);
     if kind == Kind::Replaced {
-        let (rw, rh) = replaced_size(&cx.boxes[b], cb_w, None);
+        let (rw, rh) = replaced_size(&cx.boxes[b], cb_w, cb_h);
         w = rw;
         h = rh;
     } else if kind == Kind::Table {
         let avail = cb_w - frame.margin.h();
         w = table::table_width(cx, b, avail, cb_w);
-        let content = table::layout_table(cx, b, w, positioned, None);
+        let content = table::layout_table(cx, b, w, positioned, None, true);
         // The specified height (min / max applied), unless the rows need more: a table never cuts its rows.
-        h = clamp_h(&s, spec_height(&s, None, pv).map_or(content, |sh| sh.max(content)), None, pv).max(content);
+        h = clamp_h(&s, spec_height(&s, cb_h, pv).map_or(content, |sh| sh.max(content)), cb_h, pv).max(content);
     } else {
         let spec = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
-        let spec = spec.or_else(|| spec_height(&s, None, pv).and_then(|h| ratio_width(&s, h, ph, pv)).map(|v| ratio_width_min(cx, b, v)));
+        let spec = spec.or_else(|| spec_height(&s, cb_h, pv).and_then(|h| ratio_width(&s, h, ph, pv)).map(|v| ratio_width_min(cx, b, v)));
         let ww = match spec {
             Some(v) => clamp_w(&s, v, cb_w, ph),
             None => clamp_w(&s, shrink_to_fit(cx, b, (cb_w - frame.margin.h() - ph).max(0.0)), cb_w, ph),
         };
         w = ww;
-        let spec_h = spec_height(&s, None, pv).or_else(|| ratio_height(&s, w, ph, pv).map(|h| clamp_h(&s, h, None, pv)));
+        let spec_h = spec_height(&s, cb_h, pv).or_else(|| ratio_height(&s, w, ph, pv)).map(|h| clamp_h(&s, h, cb_h, pv));
         let ch = layout_root_ratio(cx, b, w, spec_h, if s.is_positioned() { Some(b) } else { positioned });
-        h = clamp_h(&s, ratio_or_content(&s, spec_h, ch), None, pv);
+        h = clamp_h(&s, ratio_or_content(&s, spec_h, ch), cb_h, pv);
     }
     let f = &mut cx.boxes[b].frame;
     f.content.w = w;
@@ -952,7 +957,7 @@ pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
     let w = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
     let h = spec_height(s, cb_h, pv);
     let (iw, ih) = b.intrinsic.unwrap_or((0.0, 0.0));
-    let natural = if ih > 0.0 { iw / ih } else { 0.0 };
+    let natural = if ih > 0.0 && !b.no_ratio { iw / ih } else { 0.0 };
     // aspect-ratio: `auto <ratio>` keeps the picture's own ratio when it has one; `<ratio>` alone replaces it.
     let ratio = match s.aspect_ratio {
         Some((r, auto)) if !auto || natural == 0.0 => r,

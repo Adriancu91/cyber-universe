@@ -420,3 +420,17 @@
     din sistem încarcă aceste imagini. O imagine care nu se încarcă este lăsată deoparte.
 
   WPT +18, nicio pierdere.
+- **7 dec (min / max pe tabele, coloane și procente):**
+  - `min-height` în procente se calculează față de un părinte cu înălțime fixă (o cutie goală nu mai dispare).
+  - Înălțimea dată unei cutii este întâi limitată de min / max, iar copiii o folosesc pe cea limitată.
+  - Tabelele respectă `min-width` / `max-width`; legenda (caption) respectă min / max pe ambele axe.
+  - `min-height` pe tabel lungește rândurile; o coloană ia `min-width` / `max-width` ca lățime.
+  - Un inline-block primește înălțimea părintelui pentru procente; o celulă goală are linia de bază jos.
+  - Un `<iframe>`, `<video>` sau `<svg>` fără proporție proprie păstrează lățimea implicită (300) când i se dă
+    doar înălțimea.
+  - Un conținut prea lat pentru linia îngustată de un float coboară sub float (CSS 2.1 §9.5). Textul care nu
+    are voie să se rupă (`nowrap`, `pre`) rămâne lângă float, cum fac și browserele.
+  - Absolut cu `left` și `right` date amândouă, într-un bloc dreapta-stânga: cedează `left`.
+  - `text-align: start / end` urmează direcția (în dreapta-stânga, `start` = dreapta); `match-parent` ia alinierea
+    părintelui; `text-align-last` nou; `dir=auto` ia direcția după prima literă cu direcție.
+  - Pierderi acceptate: ~7 teste bidi care treceau din noroc (textul arab / ebraic nu e încă reordonat, UAX#9).

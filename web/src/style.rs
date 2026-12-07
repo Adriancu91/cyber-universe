@@ -484,6 +484,8 @@ pub struct ComputedStyle {
     pub small_caps: bool,
     pub line_height: LineHeight,
     pub text_align: TextAlign,
+    /// text-align-last; `auto` is None.
+    pub text_align_last: Option<TextAlign>,
     /// This element's own text-decoration-line bits (props::UNDERLINE ...).
     pub decoration: u8,
     pub decoration_color: Color,
@@ -645,6 +647,7 @@ impl ComputedStyle {
             small_caps: false,
             line_height: LineHeight::Normal,
             text_align: TextAlign::Start,
+            text_align_last: None,
             decoration: 0,
             decoration_color: Color::Current,
             decorations_in_effect: 0,
@@ -853,6 +856,7 @@ impl ComputedStyle {
             FontVariant => self.small_caps = src.small_caps,
             LineHeight => self.line_height = src.line_height,
             TextAlign => self.text_align = src.text_align,
+            TextAlignLast => self.text_align_last = src.text_align_last,
             TextDecorationLine => self.decoration = src.decoration,
             TextDecorationColor => self.decoration_color = src.decoration_color,
             TextIndent => self.text_indent = src.text_indent,
@@ -1289,16 +1293,8 @@ impl ComputedStyle {
                     _ => crate::style::LineHeight::Normal,
                 }
             }
-            TextAlign => {
-                self.text_align = match kw(v) {
-                    "left" => crate::style::TextAlign::Left,
-                    "right" => crate::style::TextAlign::Right,
-                    "center" => crate::style::TextAlign::Center,
-                    "justify" => crate::style::TextAlign::Justify,
-                    "end" => crate::style::TextAlign::End,
-                    _ => crate::style::TextAlign::Start,
-                }
-            }
+            TextAlign => self.text_align = align_kw(kw(v), parent).unwrap_or(crate::style::TextAlign::Start),
+            TextAlignLast => self.text_align_last = align_kw(kw(v), parent),
             TextDecorationLine => self.decoration = if let Sv::Int(b) = v { *b as u8 } else { 0 },
             TextDecorationColor => {
                 if let Sv::Color(c) = v {
@@ -1511,6 +1507,25 @@ impl ComputedStyle {
 }
 
 /// The font size for `font-size: v`, given the parent's.
+/// A text-align keyword; `match-parent` is the parent's alignment with start / end made physical by its
+/// direction, `auto` (text-align-last) None.
+fn align_kw(k: &str, parent: &ComputedStyle) -> Option<TextAlign> {
+    Some(match k {
+        "left" => TextAlign::Left,
+        "right" => TextAlign::Right,
+        "center" => TextAlign::Center,
+        "justify" => TextAlign::Justify,
+        "end" => TextAlign::End,
+        "start" => TextAlign::Start,
+        "match-parent" => match (parent.text_align, parent.rtl) {
+            (TextAlign::Start, false) | (TextAlign::End, true) => TextAlign::Left,
+            (TextAlign::Start, true) | (TextAlign::End, false) => TextAlign::Right,
+            (a, _) => a,
+        },
+        _ => return None,
+    })
+}
+
 fn font_size(v: &Sv, parent: f32, cx: &LenCx) -> f32 {
     match v {
         Sv::Kw(k) => match *k {
@@ -2189,12 +2204,28 @@ pub fn presentational_hints(doc: &Document, id: NodeId) -> Vec<PDecl> {
         // Handled by the UA sheet's [type] rules; nothing to add.
         let _ = t;
     }
-    if let Some(dir) = a("dir").map(|s| s.to_ascii_lowercase())
-        && (dir == "rtl" || dir == "ltr")
-    {
-        hint(&mut out, &alloc::format!("direction: {}", dir));
+    if let Some(dir) = a("dir").map(|s| s.to_ascii_lowercase()) {
+        // `auto`: the direction of the first strong letter of the text (HTML §3.2.6.4), left to right without one.
+        let dir = if dir == "auto" { if first_strong_rtl(&doc.text_content(id)) { "rtl".into() } else { "ltr".into() } } else { dir };
+        if dir == "rtl" || dir == "ltr" {
+            hint(&mut out, &alloc::format!("direction: {}", dir));
+        }
     }
     out
+}
+
+/// Whether the first strongly directional letter is right to left (Hebrew, Arabic and the scripts near them).
+fn first_strong_rtl(t: &str) -> bool {
+    for c in t.chars() {
+        let u = c as u32;
+        if (0x0590..=0x08FF).contains(&u) || (0xFB1D..=0xFDFF).contains(&u) || (0xFE70..=0xFEFF).contains(&u) || (0x10800..=0x10FFF).contains(&u) || (0x1E800..=0x1EFFF).contains(&u) {
+            return true;
+        }
+        if c.is_alphabetic() {
+            return false;
+        }
+    }
+    false
 }
 
 fn ancestor_table(doc: &Document, id: NodeId) -> Option<NodeId> {

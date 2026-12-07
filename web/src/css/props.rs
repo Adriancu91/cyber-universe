@@ -70,6 +70,7 @@ props! {
     FontVariant = "font-variant", true;
     LineHeight = "line-height", true;
     TextAlign = "text-align", true;
+    TextAlignLast = "text-align-last", true;
     TextDecorationLine = "text-decoration-line", false;
     TextDecorationColor = "text-decoration-color", false;
     TextIndent = "text-indent", true;
@@ -887,10 +888,10 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
                 "-webkit-center" | "-moz-center" => "center",
                 "-webkit-left" => "left",
                 "-webkit-right" => "right",
-                "match-parent" => "start",
                 k => k,
             })
         }),
+        TextAlignLast => kw(c, &["auto", "left", "right", "center", "justify", "start", "end", "match-parent"]).map(Sv::Kw),
         TextIndent => len_or(c, &[], true, false),
         TextTransform => kw(c, &["none", "capitalize", "uppercase", "lowercase"]).map(Sv::Kw),
         WhiteSpace => kw(c, &["normal", "pre", "nowrap", "pre-wrap", "pre-line", "break-spaces"]).map(Sv::Kw),

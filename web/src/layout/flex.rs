@@ -133,7 +133,7 @@ pub(crate) fn layout_box_content(cx: &mut Cx, k: BoxId, s: &ComputedStyle, pad: 
             }
             replaced_size(&cx.boxes[k], w, cb_h).1
         }
-        Kind::Table => table::layout_table(cx, k, w, positioned, cb_h),
+        Kind::Table => table::layout_table(cx, k, w, positioned, cb_h, false),
         _ => layout_root_content(cx, k, w, spec_h, positioned),
     }
 }

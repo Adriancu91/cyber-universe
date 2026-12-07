@@ -195,7 +195,8 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     // The container's height, when definite, for the percentage heights of replaced elements on its lines.
     let cb_h = {
         let f = cx.boxes[b].frame;
-        super::block::spec_height(&cs, None, f.padding.v() + f.border.v())
+        let pv = f.padding.v() + f.border.v();
+        super::block::spec_height(&cs, None, pv).map(|h| super::block::clamp_h(&cs, h, None, pv))
     };
     // Atomic inlines and floats get their sizes first.
     for a in &atoms {
@@ -412,12 +413,36 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         }
         // `n` grows when a word was split.
         n = atoms.len();
+        // Content too wide for a line shortened by floats moves down until it fits or no float is beside it
+        // (CSS 2.1 §9.5). (Not when the line placed a float itself.)
+        // Floats this line placed already stay placed: only a leading run of them (with spaces and
+        // empty inline edges) is passed over.
+        let lead = atoms[i..j].iter().take_while(|a| matches!(a, A::Float(_) | A::Space { .. } | A::Start(_, 0.0) | A::End(_, 0.0))).count();
+        let restart = i + atoms[i..i + lead].iter().rposition(|a| matches!(a, A::Float(_))).map_or(0, |k| k + 1);
+        // (Trailing spaces hang; text that may not wrap stays beside the floats, as browsers do.)
+        let trail: f32 = atoms[restart..j].iter().rev().take_while(|a| matches!(a, A::Space { .. })).map(|a| atom_width(cx, a)).sum();
+        let wraps = cs.white_space.wraps() && atoms[restart..j].iter().all(|a| !matches!(a, A::Word { bx, .. } if !cx.boxes[*bx].style.white_space.wraps()));
+        if has_content
+            && wraps
+            && width - trail > avail + 0.01
+            && (lx0 > x0 + 0.01 || lx1 < x0 + w - 0.01)
+            && !atoms[restart..j].iter().any(|a| matches!(a, A::Float(_)))
+        {
+            let next = flow.floats.items.iter().filter(|(r, _)| r.w > 0.0 && r.y < line_y + est_h.max(0.01) && r.bottom() > line_y).map(|(r, _)| r.bottom()).fold(f32::MAX, f32::min);
+            if next < f32::MAX {
+                flow.resolve(cx.boxes);
+                flow.y = flow.y.max(next);
+                // (The line starts again, after the floats it placed.)
+                i = restart;
+                continue;
+            }
+        }
         let line = &atoms[i..j];
         i = j;
         let content = has_content || line.iter().any(|a| matches!(a, A::Start(_, w) | A::End(_, w) if *w > 0.0));
         let shift = if !content {
             // An empty line: an inline-level absolute box sits where text-align puts a zero-width inline.
-            align_shift(cs.text_align, lx1 - lx0 - ind)
+            align_shift(physical_align(&cs), lx1 - lx0 - ind)
         } else {
             let y = flow.resolve(cx.boxes);
             let last_line = i >= atoms.len() || forced;
@@ -535,7 +560,20 @@ fn size_atomic(cx: &mut Cx, k: BoxId, cb_w: f32, cb_h: Option<f32>, positioned: 
         f.content.h = h;
         cx.boxes[k].root = true;
     } else {
-        layout_float_box(cx, k, cb_w, positioned);
+        super::block::layout_atomic_box(cx, k, cb_w, cb_h, positioned);
+    }
+}
+
+/// text-align with `start` / `end` turned into left / right by the direction.
+fn physical_align(cs: &ComputedStyle) -> TextAlign {
+    physical(cs.text_align, cs.rtl)
+}
+
+fn physical(a: TextAlign, rtl: bool) -> TextAlign {
+    match (a, rtl) {
+        (TextAlign::Start, false) | (TextAlign::End, true) => TextAlign::Left,
+        (TextAlign::Start, true) | (TextAlign::End, false) => TextAlign::Right,
+        (a, _) => a,
     }
 }
 
@@ -606,10 +644,19 @@ fn place_line(
     let trailing_space = |idx: usize| trailing[idx];
     let used: f32 = (0..line.len()).filter(|&k| !trailing_space(k)).map(|k| atom_width(cx, &line[k])).sum();
     let extra = (avail - used).max(0.0);
-    let (mut x, justify_gap) = match cs.text_align {
-        TextAlign::Right | TextAlign::End => (x_start + extra, 0.0),
+    // (A justified last line aligns to the start, the right edge in right-to-left text.)
+    // The last line (and one before a forced break): text-align-last, or by default text-align with justify
+    // turned to start.
+    let last = last_line || forced;
+    let align = match (last, cs.text_align_last) {
+        (true, Some(a)) => physical(a, cs.rtl),
+        (true, None) if cs.text_align == TextAlign::Justify => physical(TextAlign::Start, cs.rtl),
+        _ => physical_align(cs),
+    };
+    let (mut x, justify_gap) = match align {
+        TextAlign::Right => (x_start + extra, 0.0),
         TextAlign::Center => (x_start + extra / 2.0, 0.0),
-        TextAlign::Justify if !last_line && !forced => {
+        TextAlign::Justify => {
             let gaps = (0..line.len()).filter(|&k| matches!(line[k], A::Space { breakable: true, .. }) && !trailing_space(k)).count();
             (x_start, if gaps > 0 { extra / gaps as f32 } else { 0.0 })
         }
