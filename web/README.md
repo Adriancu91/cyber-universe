@@ -53,7 +53,8 @@
     - `build`: arborele de cutii — blocuri anonime în jurul textului de lângă blocuri, elementele inline rupte în jurul
       unui bloc, rândurile și celulele lipsă ale tabelelor, marcajele listelor (`ol start`, `li value`, `reversed`,
       cifre romane, litere), textul din `::before` / `::after` (cu ghilimele „” pentru limba română), `line-clamp` (și forma veche `-webkit-line-clamp` în `display: -webkit-box`):
-      rândurile de după al N-lea nu se arată, al N-lea se termină cu „…”; prima literă (`::first-letter`, cu
+      rândurile de după al N-lea nu se arată, al N-lea se termină cu „…” (`line-clamp: auto`: câte încap în
+      `height` / `max-height`); prima literă (`::first-letter`, cu
       punctuația din jurul ei, după clasele Unicode Ps / Pe / Pi / Pf / Po; ca `float` face o inițială mare), imaginile
       fără mărime arătate prin textul `alt`, controalele formularelor cu mărimea lor;
     - `block`: lățimile (§10.3.3, marginile `auto`), înălțimile, strângerea marginilor (cu o „margine în așteptare”),

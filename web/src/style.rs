@@ -1352,7 +1352,14 @@ impl ComputedStyle {
             FlexShrink => self.flex_shrink = if let Sv::Num(n) = v { *n } else { 1.0 },
             FlexBasis => self.flex_basis = lp(v),
             Order => self.order = if let Sv::Int(i) = v { *i } else { 0 },
-            LineClamp => self.line_clamp = if let Sv::Int(i) = v { Some(*i as u32) } else { None },
+            // `auto` is kept as 0: as many lines as the height allows.
+            LineClamp => {
+                self.line_clamp = match v {
+                    Sv::Int(i) => Some(*i as u32),
+                    Sv::Kw("auto") => Some(0),
+                    _ => None,
+                }
+            }
             WebkitLineClamp => self.webkit_line_clamp = if let Sv::Int(i) = v { Some(*i as u32) } else { None },
             WebkitBoxOrient => self.box_orient_vertical = matches!(kw(v), "vertical" | "block-axis"),
             JustifyContent => self.justify_content = Align::from_kw(kw(v)),
@@ -1764,8 +1771,9 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
     // font-size first (em depends on it), then color (currentcolor depends on it), then the rest.
     // font-family before them: ex and ch depend on the font (font-size's own use them from the parent's).
     let (ex, ch) = LenCx::ratios(&parent.font_family);
-    let mut cx = LenCx { font_size: parent.font_size, root_font_size, vw: d.width, vh: d.height, ex, ch };
-    let first = [Prop::FontFamily, Prop::FontSize, Prop::Color];
+    let mut cx = LenCx { font_size: parent.font_size, root_font_size, vw: d.width, vh: d.height, ex, ch, lh: parent.line_height_px() };
+    // line-height after font-size: `lh` in the other properties is the element's own line height.
+    let first = [Prop::FontFamily, Prop::FontSize, Prop::LineHeight, Prop::Color];
     let order = first.into_iter().chain(props::ALL.iter().copied().filter(|p| !first.contains(p)));
     for p in order {
         if p == Prop::Color {
@@ -1773,6 +1781,10 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
         }
         if p == Prop::CustomProps {
             continue;
+        }
+        // Past line-height (set or inherited): `lh` is now this element's.
+        if p == Prop::Color {
+            cx.lh = s.line_height_px();
         }
         let Some(v) = win[p as usize] else { continue };
         // var(): substitute, then parse with the property's grammar; invalid means unset (the inherited or
@@ -1803,6 +1815,7 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
         if p == Prop::FontSize {
             cx.font_size = s.font_size;
         }
+
     }
     s
 }

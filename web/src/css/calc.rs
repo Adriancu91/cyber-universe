@@ -9,10 +9,10 @@ use super::tokenizer::Token;
 use super::values::{LenCx, Unit, unit_of};
 use alloc::{boxed::Box, vec::Vec};
 
-const N: usize = 10;
-const PCT: usize = 9;
+const N: usize = 11;
+const PCT: usize = 10;
 
-/// A linear combination of units: px, em, rem, ex, ch, vw, vh, vmin, vmax, %.
+/// A linear combination of units: px, em, rem, ex, ch, vw, vh, vmin, vmax, lh, %.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lin(pub [f32; N]);
 
@@ -33,13 +33,14 @@ fn slot(u: Unit) -> (usize, f32) {
         Unit::Vh => (6, 1.0),
         Unit::Vmin => (7, 1.0),
         Unit::Vmax => (8, 1.0),
+        Unit::Lh => (9, 1.0),
         Unit::Percent => (PCT, 1.0),
         Unit::Calc => (0, 0.0),
     }
 }
 
 const SLOT_UNITS: [Unit; N] =
-    [Unit::Px, Unit::Em, Unit::Rem, Unit::Ex, Unit::Ch, Unit::Vw, Unit::Vh, Unit::Vmin, Unit::Vmax, Unit::Percent];
+    [Unit::Px, Unit::Em, Unit::Rem, Unit::Ex, Unit::Ch, Unit::Vw, Unit::Vh, Unit::Vmin, Unit::Vmax, Unit::Lh, Unit::Percent];
 
 impl Lin {
     fn unit(v: f32, u: Unit) -> Lin {
@@ -60,7 +61,8 @@ impl Lin {
             + a[5] * cx.vw / 100.0
             + a[6] * cx.vh / 100.0
             + a[7] * vmin / 100.0
-            + a[8] * vmax / 100.0;
+            + a[8] * vmax / 100.0
+            + a[9] * cx.lh;
         (px, a[PCT])
     }
     /// The single unit this is, if only one is used.

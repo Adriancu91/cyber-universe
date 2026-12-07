@@ -106,7 +106,7 @@ fn in_parens(c: &Cv, d: &Device) -> Option<bool> {
 }
 
 fn value_px(c: &Cv) -> Option<f32> {
-    let cx = LenCx { font_size: 16.0, root_font_size: 16.0, vw: 0.0, vh: 0.0, ex: 0.5, ch: 0.5 };
+    let cx = LenCx { font_size: 16.0, root_font_size: 16.0, vw: 0.0, vh: 0.0, ex: 0.5, ch: 0.5, lh: 19.2 };
     cx.px(&length(c, false)?)
 }
 

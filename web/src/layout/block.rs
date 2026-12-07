@@ -485,8 +485,19 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
     let end = flow.y + flow.pending.value();
     flow.resolve(cx.boxes);
     let mut h = end.max(flow.floats.bottom());
-    if let Some(n) = cx.boxes[b].style.used_line_clamp()
-        && let Some(ch) = clamp_lines(cx, b, n as usize)
+    // line-clamp: auto (0 here) keeps the lines that fit in the height, or else in max-height (CSS Overflow 4 §4.3).
+    let clamp = match cx.boxes[b].style.used_line_clamp() {
+        Some(0) => {
+            let s = &cx.boxes[b].style;
+            let f = cx.boxes[b].frame;
+            let pv = f.padding.v() + f.border.v();
+            let max = s.max_height.and_then(|m| if let Lp::Px(v) = m { Some(v) } else { None }).map(|v| if s.border_box_sizing { v - pv } else { v });
+            spec_h.or(max).map(|limit| fitting_lines(cx.boxes, b, limit).max(1))
+        }
+        n => n.map(|n| n as usize),
+    };
+    if let Some(n) = clamp
+        && let Some(ch) = clamp_lines(cx, b, n)
     {
         h = ch;
     }
@@ -514,6 +525,23 @@ fn flow_order(boxes: &[LBox], b: BoxId) -> Vec<BoxId> {
         }
     }
     order
+}
+
+/// How many lines of formatting root `b`, from the first, end within `limit` of its content top.
+fn fitting_lines(boxes: &[LBox], b: BoxId, limit: f32) -> usize {
+    let mut n = 0;
+    for k in flow_order(boxes, b) {
+        if k != b && boxes[k].root {
+            continue;
+        }
+        for l in &boxes[k].lines {
+            if l.rect.y + l.rect.h > limit + 0.5 {
+                return n;
+            }
+            n += 1;
+        }
+    }
+    n
 }
 
 /// `line-clamp: n` on formatting root `b` (CSS Overflow 4 §4.3): the lines after the n-th, and the boxes after it,

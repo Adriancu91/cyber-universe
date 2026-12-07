@@ -354,3 +354,14 @@ fn pre_wrap_trailing_spaces_hang_only_when_they_overflow() {
     assert_eq!(bb(&d, &l, "#a").x, 35.0);
     assert_eq!(bb(&d, &l, "#b").x, 5.0);
 }
+
+#[test]
+fn lh_unit_and_line_clamp_auto() {
+    // max-height: 2lh with 20px lines: line-clamp: auto keeps the two lines that fit.
+    let (d, l) = lay(r#"<div id=c style="line-clamp:auto; max-height:2lh; line-height:20px; white-space:pre">a
+b
+c
+d</div><div id=h style="line-height:15px; height:2lh"></div>"#, 300.0);
+    assert_eq!(bb(&d, &l, "#c").h, 40.0);
+    assert_eq!(bb(&d, &l, "#h").h, 30.0);
+}

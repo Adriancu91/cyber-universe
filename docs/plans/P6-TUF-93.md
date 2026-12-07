@@ -242,3 +242,6 @@
 - **7 dec, spațiile de la capăt în `pre-wrap`:** spațiile păstrate de la capătul rândului nu mai împing textul pe rândul
   următor și „atârnă” când n-ar încăpea (CSS Text 3 §4.1.3): atunci nu mai contează la `text-align`, dar se pictează.
   WPT: +28, 0 pierdute.
+- **7 dec, unitatea `lh` și `line-clamp: auto`:** `lh` = înălțimea rândului elementului (CSS Values 4), și în `calc()`;
+  `line-clamp: auto` păstrează rândurile care încap în `height` / `max-height` (CSS Overflow 4 §4.3), cu „…” la
+  ultimul. WPT: +33, 6 pierdute (toate cu script: treceau din întâmplare).

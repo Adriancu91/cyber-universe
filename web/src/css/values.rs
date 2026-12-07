@@ -22,6 +22,8 @@ pub enum Unit {
     Vh,
     Vmin,
     Vmax,
+    /// The element's line height (CSS Values 4 §6.1.1).
+    Lh,
     Percent,
     /// A math function (`calc()` …): the expression is in `Len::calc`.
     Calc,
@@ -62,6 +64,8 @@ pub struct LenCx {
     /// The x-height and the width of "0" of the font, in ems (a fixed guess; the test font Ahem's own values).
     pub ex: f32,
     pub ch: f32,
+    /// The used line height in pixels (for `lh`).
+    pub lh: f32,
 }
 
 impl LenCx {
@@ -89,6 +93,7 @@ impl LenCx {
             Unit::Vh => v * self.vh / 100.0,
             Unit::Vmin => v * if self.vw < self.vh { self.vw } else { self.vh } / 100.0,
             Unit::Vmax => v * if self.vw > self.vh { self.vw } else { self.vh } / 100.0,
+            Unit::Lh => v * self.lh,
             Unit::Percent => return None,
             Unit::Calc => return l.calc.as_ref()?.to_px(self, None),
         })
@@ -118,6 +123,7 @@ pub fn unit_of(u: &str) -> Option<Unit> {
         b"vh" | b"svh" | b"lvh" | b"dvh" => Unit::Vh,
         b"vmin" => Unit::Vmin,
         b"vmax" => Unit::Vmax,
+        b"lh" => Unit::Lh,
         _ => return None,
     })
 }
