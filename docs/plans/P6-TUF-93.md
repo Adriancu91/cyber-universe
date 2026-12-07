@@ -381,3 +381,27 @@
   - Cutia goală mutată de `clear` nu mai păstrează marginea ei de jos.
 
   WPT +3, nicio pierdere.
+
+- **7 dec (tabele):**
+  - Două chenare de tabel la fel de late și de același stil se întâlnesc. Câștigă celula din stânga, sau din dreapta
+    în scrisul de la dreapta la stânga. Pe verticală câștigă celula de deasupra.
+  - Un tabel inline sau flotant își ia înălțimea cerută. Dacă rândurile lui au nevoie de mai mult loc, înălțimea
+    crește cât e nevoie.
+
+  WPT +12, nicio pierdere.
+
+- **7 dec (`clip: rect()`):**
+  - Proprietatea CSS 2.1 `clip` taie o cutie poziționată absolut și tot ce e în ea. Forma este
+    `rect(sus, dreapta, jos, stânga)`, cu virgule sau fără, iar `auto` înseamnă marginea cutiei.
+  - Pe cutiile care nu sunt poziționate absolut, `clip` nu are efect.
+
+  WPT +45. A căzut un test care mergea din noroc: folosește JavaScript ca să scoată tăierea.
+
+- **7 dec (fundaluri în tabele, tabele de la dreapta la stânga):**
+  - Grupurile de rânduri (`tbody`, `thead`...) își desenează și imaginile de fundal, nu doar culoarea. Imaginea se
+    așază pe toată suprafața grupului și apare sub fiecare rând.
+  - La fel pentru coloane și grupuri de coloane: imaginea se așază pe toată coloana.
+  - Într-un tabel scris de la dreapta la stânga, prima coloană stă în dreapta. Chenarele comune se aleg tot după
+    începutul rândului.
+
+  WPT +29, nicio pierdere.

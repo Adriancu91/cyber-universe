@@ -221,14 +221,17 @@ fn collapse_borders(cx: &mut Cx, t: BoxId, g: &Grid) {
         (Some(x), Some(y)) => Rc::ptr_eq(x, y),
         _ => false,
     };
+    // The physical sides at the start and the end of the rows (columns run right to left in a right-to-left table).
+    let (st, en) = if ts.rtl { (1, 3) } else { (3, 1) };
     for (k, &(cell, r0, c0, cs, rs)) in g.cells.iter().enumerate() {
         let (r1, c1) = (r0 + rs, c0 + cs);
         let own = &srcs[k];
-        let mut sides: [Vec<Cand>; 4] = [vec![cand(own, 0, 6)], vec![cand(own, 1, 6)], vec![cand(own, 2, 6)], vec![cand(own, 3, 6)]];
+        let mut sides: [Vec<Cand>; 4] = [vec![cand(own, 0, 6)], vec![cand(own, en, 6)], vec![cand(own, 2, 6)], vec![cand(own, st, 6)]];
         // Top: the cells above, the rows on both sides of the line, a row group starting here, the table.
         for c in c0..c1 {
+            // Among equal borders the cell above wins (it comes first).
             if r0 > 0 && let Some(o) = owner[r0 - 1][c] && o != k {
-                sides[0].push(cand(&srcs[o], 2, 6));
+                sides[0].insert(0, cand(&srcs[o], 2, 6));
             }
             if r1 < g.rows && let Some(o) = owner[r1][c] && o != k {
                 sides[2].push(cand(&srcs[o], 0, 6));
@@ -277,34 +280,34 @@ fn collapse_borders(cx: &mut Cx, t: BoxId, g: &Grid) {
         }
         if let Some((col, cg)) = cst.get(c0) {
             if let Some(s) = col {
-                sides[3].push(cand(s, 3, 3));
+                sides[st].push(cand(s, st, 3));
             }
             if let Some(s) = cg && (c0 == 0 || !same_cg(c0 - 1, c0)) {
-                sides[3].push(cand(s, 3, 2));
+                sides[st].push(cand(s, st, 2));
             }
         }
         if c0 > 0 && let Some((col, cg)) = cst.get(c0 - 1) {
             if let Some(s) = col {
-                sides[3].push(cand(s, 1, 3));
+                sides[st].push(cand(s, en, 3));
             }
             if let Some(s) = cg && !same_cg(c0 - 1, c0) {
-                sides[3].push(cand(s, 1, 2));
+                sides[st].push(cand(s, en, 2));
             }
         }
         if let Some((col, cg)) = cst.get(c1 - 1) {
             if let Some(s) = col {
-                sides[1].push(cand(s, 1, 3));
+                sides[en].push(cand(s, en, 3));
             }
             if let Some(s) = cg && (c1 == g.cols || !same_cg(c1 - 1, c1)) {
-                sides[1].push(cand(s, 1, 2));
+                sides[en].push(cand(s, en, 2));
             }
         }
         if c1 < g.cols && let Some((col, cg)) = cst.get(c1) {
             if let Some(s) = col {
-                sides[1].push(cand(s, 3, 3));
+                sides[en].push(cand(s, st, 3));
             }
             if let Some(s) = cg && !same_cg(c1 - 1, c1) {
-                sides[1].push(cand(s, 3, 2));
+                sides[en].push(cand(s, st, 2));
             }
         }
         if r0 == 0 {
@@ -315,30 +318,31 @@ fn collapse_borders(cx: &mut Cx, t: BoxId, g: &Grid) {
         }
         // Left / right: the cells beside, and at the table's edges the rows, row groups and table.
         for r in r0..r1 {
+            // Among equal borders the cell at the start of the row wins.
             if c0 > 0 && let Some(o) = owner[r][c0 - 1] && o != k {
-                sides[3].push(cand(&srcs[o], 1, 6));
+                sides[st].insert(0, cand(&srcs[o], en, 6));
             }
             if c1 < g.cols && let Some(o) = owner[r][c1] && o != k {
-                sides[1].push(cand(&srcs[o], 3, 6));
+                sides[en].push(cand(&srcs[o], st, 6));
             }
             if c0 == 0 {
-                sides[3].push(cand(&row_s[r], 3, 5));
+                sides[st].push(cand(&row_s[r], st, 5));
                 if let Some(gs) = &group[r] {
-                    sides[3].push(cand(gs, 3, 4));
+                    sides[st].push(cand(gs, st, 4));
                 }
             }
             if c1 == g.cols {
-                sides[1].push(cand(&row_s[r], 1, 5));
+                sides[en].push(cand(&row_s[r], en, 5));
                 if let Some(gs) = &group[r] {
-                    sides[1].push(cand(gs, 1, 4));
+                    sides[en].push(cand(gs, en, 4));
                 }
             }
         }
         if c0 == 0 {
-            sides[3].push(cand(&ts, 3, 1));
+            sides[st].push(cand(&ts, st, 1));
         }
         if c1 == g.cols {
-            sides[1].push(cand(&ts, 1, 1));
+            sides[en].push(cand(&ts, en, 1));
         }
         let none = || CBorder { width: 0.0, style: BorderStyle::None, color: crate::css::color::Color::Current, src: own.clone() };
         let res: [CBorder; 4] = sides.map(|c| match winner(c) {
@@ -351,7 +355,10 @@ fn collapse_borders(cx: &mut Cx, t: BoxId, g: &Grid) {
             ns.border_width[i] = res[i].width / 2.0;
             ns.border_style[i] = if res[i].width > 0.0 { BorderStyle::Solid } else { BorderStyle::None };
         }
-        for (i, on_edge) in [r0 == 0, c1 == g.cols, r1 == g.rows, c0 == 0].into_iter().enumerate() {
+        let mut edge = [r0 == 0, false, r1 == g.rows, false];
+        edge[st] = c0 == 0;
+        edge[en] = c1 == g.cols;
+        for (i, on_edge) in edge.into_iter().enumerate() {
             if on_edge {
                 outer[i] = outer[i].max(res[i].width);
             }
@@ -434,6 +441,7 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
         let f = (avail - smn) / (smx - smn);
         mn.iter().zip(&mx).map(|(a, z)| a + (z - a) * f).collect()
     };
+    let rtl = cx.boxes[t].style.rtl;
     let mut col_x = Vec::with_capacity(g.cols + 1);
     let mut x = hs;
     for cw in &widths {
@@ -464,7 +472,9 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
         cx.boxes[cell].col = c as u32;
         let mut f = Frame { padding: p, border: b, ..Frame::default() };
         f.content.w = (cw - p.h() - b.h()).max(0.0);
-        f.content.x = col_x[c] + b.left + p.left;
+        // Right to left: the first column at the right.
+        let left = if rtl { col_x[g.cols] - col_x[c + cs] + hs } else { col_x[c] };
+        f.content.x = left + b.left + p.left;
         cx.boxes[cell].frame = f;
         let h = layout_root_content(cx, cell, f.content.w, None, positioned);
         let h = spec_height(&s, None, p.v() + b.v()).map_or(h, |sh| sh.max(h));

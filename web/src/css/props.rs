@@ -80,6 +80,7 @@ props! {
     ListStyleImage = "list-style-image", true;
     OverflowX = "overflow-x", false;
     OverflowClipMargin = "overflow-clip-margin", false;
+    Clip = "clip", false;
     Fill = "fill", true;
     Stroke = "stroke", true;
     StrokeWidth = "stroke-width", true;
@@ -219,6 +220,8 @@ pub enum Sv {
     Pos(Len, Len),
     /// background-size: width and height (None = auto).
     Size(Option<Len>, Option<Len>),
+    /// clip: rect(top, right, bottom, left) (None = auto).
+    ClipRect([Option<Len>; 4]),
     /// overflow-clip-margin: the box the clip starts from and how far beyond it.
     ClipMargin(&'static str, Len),
     /// The background list properties with several layers (comma-separated): one value per layer, the top one first.
@@ -599,6 +602,35 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     }
     if (Fill as usize..=VectorEffect as usize).contains(&(p as usize)) {
         return svg_text(p, v).map(Sv::Text);
+    }
+    if p == Clip {
+        // auto | rect(<top>, <right>, <bottom>, <left>), each a length or auto; the commas may be left out, all
+        // of them (CSS 2.1 §11.1.2).
+        if let [c] = v
+            && kw(c, &["auto"]).is_some()
+        {
+            return Some(Sv::Kw("auto"));
+        }
+        let [Cv::Function(name, inner)] = v else { return None };
+        if !name.eq_ignore_ascii_case("rect") {
+            return None;
+        }
+        let parts: Vec<&Cv> = inner.iter().filter(|c| !c.is_ws()).collect();
+        let commas = parts.iter().filter(|c| matches!(c, Cv::Token(Token::Comma))).count();
+        let vals: Vec<&Cv> = parts.iter().copied().filter(|c| !matches!(c, Cv::Token(Token::Comma))).collect();
+        if vals.len() != 4 || (commas != 0 && commas != 3) {
+            return None;
+        }
+        if commas == 3 && (0..4).any(|i| matches!(parts[2 * i], Cv::Token(Token::Comma))) {
+            return None;
+        }
+        let mut out = [None, None, None, None];
+        for (o, c) in out.iter_mut().zip(vals) {
+            if kw(c, &["auto"]).is_none() {
+                *o = Some(length(c, false)?);
+            }
+        }
+        return Some(Sv::ClipRect(out));
     }
     if p == OverflowClipMargin {
         // <visual-box> || <length [0,∞]> (CSS Overflow 4 §3.3).

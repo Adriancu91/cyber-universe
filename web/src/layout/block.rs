@@ -920,7 +920,9 @@ pub fn layout_float_box(cx: &mut Cx, b: BoxId, cb_w: f32, positioned: Option<Box
     } else if kind == Kind::Table {
         let avail = cb_w - frame.margin.h();
         w = table::table_width(cx, b, avail, cb_w);
-        h = table::layout_table(cx, b, w, positioned, None);
+        let content = table::layout_table(cx, b, w, positioned, None);
+        // The specified height (min / max applied), unless the rows need more: a table never cuts its rows.
+        h = clamp_h(&s, spec_height(&s, None, pv).map_or(content, |sh| sh.max(content)), None, pv).max(content);
     } else {
         let spec = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
         let spec = spec.or_else(|| spec_height(&s, None, pv).and_then(|h| ratio_width(&s, h, ph, pv)).map(|v| ratio_width_min(cx, b, v)));

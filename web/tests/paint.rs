@@ -359,3 +359,38 @@ fn normal_line_height_comes_from_the_font() {
     let h = lay.boxes.iter().find(|b| !b.lines.is_empty()).map(|b| b.lines[0].rect.h).unwrap();
     assert!((h - want).abs() < 0.01, "{h} {want}");
 }
+
+#[test]
+fn equal_collapsed_borders_go_to_the_cell_on_the_left_and_above() {
+    // Same width and style, different colors: the left cell's right border and the upper cell's bottom border win.
+    let td = "padding:0; border:10px solid #00ff00";
+    let p = render(&format!(r#"<table style="border-collapse:collapse"><tr><td style="{td}"></td><td style="{td}; border-left-color:#ff0000"></td></tr>
+        <tr><td style="{td}; border-top-color:#ff0000"></td><td style="{td}; border-color:#ff0000 #00ff00 #00ff00 #ff0000"></td></tr></table>"#), 0.0);
+    // Three 10px borders each way, the cells empty: a 30 × 30 square.
+    for y in 0..30 {
+        for x in 0..30 {
+            assert_eq!(at(&p, x, y) & 0xFFFFFF, 0x00FF00, "at {x},{y}");
+        }
+    }
+}
+
+#[test]
+fn clip_rect_cuts_an_absolute_box_and_its_content() {
+    // rect(10px, auto, 20px, 5px): from x 5 to the right edge (40) and from y 10 to 20; a static box ignores it.
+    let p = render(r#"<div style="position:absolute; width:40px; height:40px; background:#00ff00; clip:rect(10px auto 20px 5px)"><div style="width:60px; height:30px; background:#0000ff"></div></div>
+        <div style="margin-top:60px; width:20px; height:20px; background:#ff0000; clip:rect(0,1px,1px,0)"></div>"#, 0.0);
+    assert_eq!(at(&p, 2, 15) & 0xFFFFFF, 0xFFFFFF);
+    assert_eq!(at(&p, 10, 15) & 0xFFFFFF, 0x0000FF);
+    assert_eq!(at(&p, 10, 25) & 0xFFFFFF, 0xFFFFFF);
+    assert_eq!(at(&p, 45, 15) & 0xFFFFFF, 0xFFFFFF);
+    assert_eq!(at(&p, 10, 70) & 0xFFFFFF, 0xFF0000);
+}
+
+#[test]
+fn row_group_backgrounds_cover_their_rows() {
+    // A gradient on the row group spans both rows: green at the top of the first, blue at the bottom of the second.
+    let p = render(r#"<table style="border-spacing:0"><tbody style="background:linear-gradient(#00ff00 50%, #0000ff 50%)"><tr><td style="padding:0;width:20px;height:20px"></td></tr><tr><td style="padding:0;height:20px"></td></tr></tbody></table>"#, 0.0);
+    assert_eq!(at(&p, 10, 2) & 0xFFFFFF, 0x00FF00);
+    assert_eq!(at(&p, 10, 15) & 0xFFFFFF, 0x00FF00);
+    assert_eq!(at(&p, 10, 38) & 0xFFFFFF, 0x0000FF);
+}

@@ -316,6 +316,26 @@ impl Builder<'_> {
     }
 
     fn stack_inner(&mut self, b: BoxId, alpha: f32, root: bool) {
+        // clip: rect() cuts an absolutely positioned box and everything inside it (CSS 2.1 §11.1.2).
+        let s = self.style(b);
+        let cut = match s.clip_rect {
+            Some(c) if matches!(s.position, Position::Absolute | Position::Fixed) => {
+                let r = self.lay.boxes[b].frame.border_box();
+                let (t, rt, bt, l) = (c[0].unwrap_or(0.0), c[1].unwrap_or(r.w), c[2].unwrap_or(r.h), c[3].unwrap_or(0.0));
+                Some(Rect { x: r.x + l, y: r.y + t, w: (rt - l).max(0.0), h: (bt - t).max(0.0) })
+            }
+            _ => None,
+        };
+        if let Some(c) = cut {
+            self.out.items.push(Item::PushClip(c));
+        }
+        self.stack_content(b, alpha, root);
+        if cut.is_some() {
+            self.out.items.push(Item::PopClip);
+        }
+    }
+
+    fn stack_content(&mut self, b: BoxId, alpha: f32, root: bool) {
         if !root || self.lay.boxes[b].style.background_color.a > 0.0 {
             self.background(b, alpha, root);
         }
@@ -490,13 +510,6 @@ impl Builder<'_> {
         if !s.visible || bx.kind == Kind::InlineBox {
             return;
         }
-        // A row's row group background, under the row's own.
-        if let Some(g) = &bx.group
-            && g.visible
-            && g.background_color.a > 0.0
-        {
-            self.out.items.push(Item::Rect { r, color: with_alpha(g.background_color, alpha) });
-        }
         let radii = radii_of(&s, r);
         if !canvas && s.background_color.a > 0.0 {
             let color = with_alpha(s.background_color, alpha);
@@ -514,19 +527,83 @@ impl Builder<'_> {
         }
         // A table's column group and column backgrounds, under its rows (CSS 2.1 §17.5.1, layers 2 and 3), behind
         // each cell of the column.
-        if bx.kind == Kind::Table && bx.col_styles.iter().any(|(c, g)| [c, g].iter().any(|s| s.as_ref().is_some_and(|s| s.background_color.a > 0.0))) {
+        let painted = |s: &Option<Rc<ComputedStyle>>| s.as_ref().is_some_and(|s| s.background_color.a > 0.0 || s.has_background_image());
+        if bx.kind == Kind::Table && bx.col_styles.iter().any(|(c, g)| painted(c) || painted(g)) {
             let cols = bx.col_styles.clone();
-            for &row in &bx.children.clone() {
+            let rows = bx.children.clone();
+            // A column's area (for its images): its cells' horizontal extent, over all the rows; a column group's
+            // spans its columns.
+            let mut span: Vec<Option<(f32, f32)>> = alloc::vec![None; cols.len()];
+            for &row in &rows {
+                for &cell in &self.lay.boxes[row].children {
+                    let cb = &self.lay.boxes[cell];
+                    let (c, r) = (cb.col as usize, cb.frame.border_box());
+                    if cb.colspan <= 1 && c < span.len() {
+                        span[c] = Some(span[c].map_or((r.x, r.right()), |(a, z)| (a.min(r.x), z.max(r.right()))));
+                    }
+                }
+            }
+            let (top, bottom) = match (rows.first(), rows.last()) {
+                (Some(&a), Some(&z)) => (self.lay.boxes[a].frame.border_box().y, self.lay.boxes[z].frame.border_box().bottom()),
+                _ => (0.0, 0.0),
+            };
+            let area_of = |c: usize, group: bool| -> Option<Rect> {
+                let same = |k: usize| if group { cols[k].1.as_ref().zip(cols[c].1.as_ref()).is_some_and(|(a, b)| Rc::ptr_eq(a, b)) } else { k == c };
+                let (a, z) = (0..cols.len()).filter(|&k| same(k)).filter_map(|k| span[k]).fold(None, |acc: Option<(f32, f32)>, (a, z)| Some(acc.map_or((a, z), |(x, y)| (x.min(a), y.max(z)))))?;
+                Some(Rect { x: a, y: top, w: z - a, h: bottom - top })
+            };
+            for &row in &rows {
                 for &cell in &self.lay.boxes[row].children.clone() {
                     let cb = &self.lay.boxes[cell];
-                    let Some((col, group)) = cols.get(cb.col as usize) else { continue };
+                    let c = cb.col as usize;
+                    let Some((col, group)) = cols.get(c) else { continue };
                     let cr = cb.frame.border_box();
-                    for st in [group, col].into_iter().flatten() {
-                        if st.visible && st.background_color.a > 0.0 {
+                    for (st, is_group) in [(group, true), (col, false)] {
+                        let Some(st) = st else { continue };
+                        if !st.visible {
+                            continue;
+                        }
+                        if st.background_color.a > 0.0 {
                             self.out.items.push(Item::Rect { r: cr, color: with_alpha(st.background_color, alpha) });
+                        }
+                        let Some(area) = area_of(c, is_group) else { continue };
+                        for (img, l) in layers(st) {
+                            self.out.items.push(Item::Layer { r: cr, radii: [(0.0, 0.0); 4], area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
                         }
                     }
                 }
+            }
+        }
+        // The row groups' backgrounds, over the columns' and under the rows' (layer 4): the color and images over
+        // each row of a group, the images placed in the group's whole area.
+        if bx.kind == Kind::Table {
+            let rows = bx.children.clone();
+            let mut i = 0;
+            while i < rows.len() {
+                let Some(g) = self.lay.boxes[rows[i]].group.clone() else {
+                    i += 1;
+                    continue;
+                };
+                let mut j = i + 1;
+                while j < rows.len() && self.lay.boxes[rows[j]].group.as_ref().is_some_and(|h| Rc::ptr_eq(h, &g)) {
+                    j += 1;
+                }
+                if g.visible {
+                    let first = self.lay.boxes[rows[i]].frame.border_box();
+                    let last = self.lay.boxes[rows[j - 1]].frame.border_box();
+                    let area = Rect { x: first.x, y: first.y, w: first.w, h: last.bottom() - first.y };
+                    // Drawn row by row: not in the spacing between the rows.
+                    for &row in &rows[i..j] {
+                        let r = self.lay.boxes[row].frame.border_box();
+                        if g.background_color.a > 0.0 {
+                            self.out.items.push(Item::Rect { r, color: with_alpha(g.background_color, alpha) });
+                        }
+                        for (img, l) in layers(&g) {
+                            self.out.items.push(Item::Layer { r, radii: [(0.0, 0.0); 4], area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
+                        }
+                    }
+                }
+                i = j;
             }
         }
         let collapsed_part = s.border_collapse && matches!(bx.kind, Kind::Table | Kind::TableRow);

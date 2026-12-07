@@ -496,6 +496,9 @@ pub struct ComputedStyle {
     pub overflow_x: Overflow,
     /// overflow-clip-margin: the clip's box (0 padding, 1 content, 2 border) and its outset in pixels.
     pub clip_margin: (u8, f32),
+    /// clip (absolutely positioned boxes): top, right, bottom, left from the border box's top left corner, in
+    /// pixels (None = that edge of the border box). None: auto.
+    pub clip_rect: Option<[Option<f32>; 4]>,
     /// The SVG painting properties set by style sheets (fill, stroke…, in `props::SVG_PROPS` order), as text.
     pub svg: Option<Rc<[Option<String>; 10]>>,
     pub overflow_y: Overflow,
@@ -650,6 +653,7 @@ impl ComputedStyle {
             list_style_image: None,
             overflow_x: Overflow::Visible,
             clip_margin: (0, 0.0),
+            clip_rect: None,
             svg: None,
             overflow_y: Overflow::Visible,
             visible: true,
@@ -854,6 +858,7 @@ impl ComputedStyle {
             ListStyleImage => self.list_style_image = src.list_style_image.clone(),
             OverflowX => self.overflow_x = src.overflow_x,
             OverflowClipMargin => self.clip_margin = src.clip_margin,
+            Clip => self.clip_rect = src.clip_rect,
             Fill | Stroke | StrokeWidth | FillOpacity | StrokeOpacity | FillRule | StrokeLinecap | StrokeLinejoin | StrokeMiterlimit | VectorEffect => {
                 let i = props::svg_slot(p).unwrap_or(0);
                 let v = src.svg.as_ref().and_then(|s| s[i].clone());
@@ -1344,6 +1349,12 @@ impl ComputedStyle {
             Fill | Stroke | StrokeWidth | FillOpacity | StrokeOpacity | FillRule | StrokeLinecap | StrokeLinejoin | StrokeMiterlimit | VectorEffect => {
                 if let Sv::Text(t) = v {
                     self.set_svg(props::svg_slot(p).unwrap_or(0), Some(t.clone()));
+                }
+            }
+            Clip => {
+                self.clip_rect = match v {
+                    Sv::ClipRect(r) => Some(r.clone().map(|l| l.and_then(|l| len_lp(&l, cx)).map(|l| l.resolve(0.0)))),
+                    _ => None,
                 }
             }
             OverflowClipMargin => {

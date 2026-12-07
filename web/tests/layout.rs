@@ -608,3 +608,17 @@ fn margins_after_clearance_stay_inside_the_parent() {
     assert_eq!(r("#p").h, 100.0);
     assert_eq!(r("#n").y, 100.0);
 }
+
+#[test]
+fn an_inline_table_takes_its_specified_height() {
+    let (d, l) = lay(r#"<div style="display:inline-table; width:50px; height:50px; border:25px solid" id=t></div>"#, 400.0);
+    let f = l.boxes[l.of_node[node(&d, "#t")][0]].frame;
+    assert_eq!((f.border_box().w, f.border_box().h), (100.0, 100.0));
+}
+
+#[test]
+fn a_right_to_left_table_puts_its_first_column_at_the_right() {
+    let (d, l) = lay(r#"<table dir=rtl style="border-spacing:0"><tr><td id=a style="padding:0;width:100px"></td><td id=b style="padding:0;width:50px"></td></tr></table>"#, 400.0);
+    let x = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content.x;
+    assert_eq!(x("#b") + 50.0, x("#a"));
+}
