@@ -3,9 +3,9 @@
 //! row heights, vertical-align in cells, captions above or below.
 
 use super::block::{Cx, edges, layout_root_content, lp, spec_height};
-use super::{BoxId, Frame};
-use crate::style::{Lp, VerticalAlign};
-use alloc::{vec, vec::Vec};
+use super::{BoxId, CBorder, Frame};
+use crate::style::{BorderStyle, ComputedStyle, Lp, VerticalAlign};
+use alloc::{rc::Rc, vec, vec::Vec};
 
 struct Grid {
     /// (cell, row, column, colspan, rowspan)
@@ -146,9 +146,181 @@ fn is_fixed(s: &crate::style::ComputedStyle) -> bool {
     s.table_layout_fixed && s.width.is_some()
 }
 
+/// A border candidate: (style, width, color, its style, origin rank: cell 4, row 3, row group 2, table 1).
+type Cand = (BorderStyle, f32, crate::css::color::Color, Rc<ComputedStyle>, u8);
+
+fn cand(s: &Rc<ComputedStyle>, side: usize, origin: u8) -> Cand {
+    (s.border_style[side], s.border_width[side], s.border_color[side], s.clone(), origin)
+}
+
+/// The border-conflict winner (CSS 2.1 §17.6.2.1): hidden wins, none loses, then the wider, then by style
+/// (double, solid, dashed, dotted, ridge, outset, groove, inset), then the cell over the row, row group and table;
+/// among equals the first one (the one left / above).
+fn winner(cands: Vec<Cand>) -> Option<Cand> {
+    let rank = |s: BorderStyle| match s {
+        BorderStyle::Double => 8,
+        BorderStyle::Solid => 7,
+        BorderStyle::Dashed => 6,
+        BorderStyle::Dotted => 5,
+        BorderStyle::Ridge => 4,
+        BorderStyle::Outset => 3,
+        BorderStyle::Groove => 2,
+        BorderStyle::Inset => 1,
+        _ => 0,
+    };
+    if let Some(h) = cands.iter().find(|c| c.0 == BorderStyle::Hidden) {
+        return Some(h.clone());
+    }
+    let mut best: Option<Cand> = None;
+    for c in cands {
+        if c.0 == BorderStyle::None || c.1 <= 0.0 {
+            continue;
+        }
+        let better = match &best {
+            None => true,
+            Some(b) => (c.1, rank(c.0), c.4) > (b.1, rank(b.0), b.4),
+        };
+        if better {
+            best = Some(c);
+        }
+    }
+    best
+}
+
+/// border-collapse: collapse — every cell side gets the winning border of the cells, rows, row groups and table
+/// meeting there; the cell is laid out with half of each (its style's borders are replaced by those halves) and
+/// the whole border is drawn centred on the grid line. The table itself keeps half of its border and no padding
+/// (see `edges`).
+fn collapse_borders(cx: &mut Cx, t: BoxId, g: &Grid) {
+    let ts = cx.boxes[t].border_src.clone().unwrap_or_else(|| cx.boxes[t].style.clone());
+    if !ts.border_collapse {
+        return;
+    }
+    let mut outer = [0.0f32; 4];
+    let rows = cx.boxes[t].children.clone();
+    // The cell covering each slot.
+    let mut owner = vec![vec![None::<usize>; g.cols]; g.rows];
+    for (k, &(_, r, c, cs, rs)) in g.cells.iter().enumerate() {
+        for row in owner.iter_mut().skip(r).take(rs) {
+            for slot in row.iter_mut().skip(c).take(cs) {
+                *slot = Some(k);
+            }
+        }
+    }
+    let src = |cx: &mut Cx, cell: BoxId| -> Rc<ComputedStyle> {
+        if cx.boxes[cell].border_src.is_none() {
+            cx.boxes[cell].border_src = Some(cx.boxes[cell].style.clone());
+        }
+        cx.boxes[cell].border_src.clone().unwrap()
+    };
+    let srcs: Vec<Rc<ComputedStyle>> = g.cells.iter().map(|&(cell, ..)| src(cx, cell)).collect();
+    let row_s: Vec<Rc<ComputedStyle>> = rows.iter().map(|&r| cx.boxes[r].style.clone()).collect();
+    let group: Vec<Option<Rc<ComputedStyle>>> = rows.iter().map(|&r| cx.boxes[r].group.clone()).collect();
+    let same_group = |a: usize, b: usize| match (&group[a], &group[b]) {
+        (Some(x), Some(y)) => Rc::ptr_eq(x, y),
+        _ => false,
+    };
+    for (k, &(cell, r0, c0, cs, rs)) in g.cells.iter().enumerate() {
+        let (r1, c1) = (r0 + rs, c0 + cs);
+        let own = &srcs[k];
+        let mut sides: [Vec<Cand>; 4] = [vec![cand(own, 0, 4)], vec![cand(own, 1, 4)], vec![cand(own, 2, 4)], vec![cand(own, 3, 4)]];
+        // Top: the cells above, the rows on both sides of the line, a row group starting here, the table.
+        for c in c0..c1 {
+            if r0 > 0 && let Some(o) = owner[r0 - 1][c] && o != k {
+                sides[0].push(cand(&srcs[o], 2, 4));
+            }
+            if r1 < g.rows && let Some(o) = owner[r1][c] && o != k {
+                sides[2].push(cand(&srcs[o], 0, 4));
+            }
+        }
+        sides[0].push(cand(&row_s[r0], 0, 3));
+        if r0 > 0 {
+            sides[0].push(cand(&row_s[r0 - 1], 2, 3));
+        }
+        sides[2].push(cand(&row_s[r1 - 1], 2, 3));
+        if r1 < g.rows {
+            sides[2].push(cand(&row_s[r1], 0, 3));
+        }
+        if let Some(gs) = &group[r0] && (r0 == 0 || !same_group(r0 - 1, r0)) {
+            sides[0].push(cand(gs, 0, 2));
+        }
+        if r0 > 0 && let Some(gs) = &group[r0 - 1] && !same_group(r0 - 1, r0) {
+            sides[0].push(cand(gs, 2, 2));
+        }
+        if let Some(gs) = &group[r1 - 1] && (r1 == g.rows || !same_group(r1 - 1, r1)) {
+            sides[2].push(cand(gs, 2, 2));
+        }
+        if r1 < g.rows && let Some(gs) = &group[r1] && !same_group(r1 - 1, r1) {
+            sides[2].push(cand(gs, 0, 2));
+        }
+        if r0 == 0 {
+            sides[0].push(cand(&ts, 0, 1));
+        }
+        if r1 == g.rows {
+            sides[2].push(cand(&ts, 2, 1));
+        }
+        // Left / right: the cells beside, and at the table's edges the rows, row groups and table.
+        for r in r0..r1 {
+            if c0 > 0 && let Some(o) = owner[r][c0 - 1] && o != k {
+                sides[3].push(cand(&srcs[o], 1, 4));
+            }
+            if c1 < g.cols && let Some(o) = owner[r][c1] && o != k {
+                sides[1].push(cand(&srcs[o], 3, 4));
+            }
+            if c0 == 0 {
+                sides[3].push(cand(&row_s[r], 3, 3));
+                if let Some(gs) = &group[r] {
+                    sides[3].push(cand(gs, 3, 2));
+                }
+            }
+            if c1 == g.cols {
+                sides[1].push(cand(&row_s[r], 1, 3));
+                if let Some(gs) = &group[r] {
+                    sides[1].push(cand(gs, 1, 2));
+                }
+            }
+        }
+        if c0 == 0 {
+            sides[3].push(cand(&ts, 3, 1));
+        }
+        if c1 == g.cols {
+            sides[1].push(cand(&ts, 1, 1));
+        }
+        let none = || CBorder { width: 0.0, style: BorderStyle::None, color: crate::css::color::Color::Current, src: own.clone() };
+        let res: [CBorder; 4] = sides.map(|c| match winner(c) {
+            Some((st, w, col, s, _)) if st != BorderStyle::Hidden => CBorder { width: w, style: st, color: col, src: s },
+            _ => none(),
+        });
+        // The cell's own borders become half of the collapsed ones (for its layout; drawing uses `collapsed`).
+        let mut ns = (**own).clone();
+        for i in 0..4 {
+            ns.border_width[i] = res[i].width / 2.0;
+            ns.border_style[i] = if res[i].width > 0.0 { BorderStyle::Solid } else { BorderStyle::None };
+        }
+        for (i, on_edge) in [r0 == 0, c1 == g.cols, r1 == g.rows, c0 == 0].into_iter().enumerate() {
+            if on_edge {
+                outer[i] = outer[i].max(res[i].width);
+            }
+        }
+        cx.boxes[cell].style = Rc::new(ns);
+        cx.boxes[cell].collapsed = Some(Rc::new(res));
+    }
+    // The table's border (half of which it keeps, see `edges`): the widest collapsed border on each outer edge.
+    if cx.boxes[t].border_src.is_none() {
+        cx.boxes[t].border_src = Some(ts.clone());
+    }
+    let mut ns = (*ts).clone();
+    for i in 0..4 {
+        ns.border_width[i] = outer[i];
+        ns.border_style[i] = if outer[i] > 0.0 { BorderStyle::Solid } else { BorderStyle::None };
+    }
+    cx.boxes[t].style = Rc::new(ns);
+}
+
 /// (min, max) content width of the table box.
 pub fn intrinsic(cx: &mut Cx, t: BoxId) -> (f32, f32) {
     let g = grid(cx, t);
+    collapse_borders(cx, t, &g);
     let (mn, mx) = columns(cx, t, &g);
     let (hs, _) = spacing(cx, t);
     let sp = if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };
@@ -164,10 +336,11 @@ pub fn intrinsic(cx: &mut Cx, t: BoxId) -> (f32, f32) {
 
 /// The table's used content width, given the width available to its margin box.
 pub fn table_width(cx: &mut Cx, t: BoxId, avail: f32, cb_w: f32) -> f32 {
+    // (First: with collapsed borders this settles the table's own.)
+    let (mn, mx) = intrinsic(cx, t);
     let s = cx.boxes[t].style.clone();
     let (p, b) = edges(&s, cb_w);
     let ph = p.h() + b.h();
-    let (mn, mx) = intrinsic(cx, t);
     match s.width {
         Some(w) if is_fixed(&s) => {
             // Fixed layout: the specified width, or the columns' when they need more.
@@ -191,6 +364,7 @@ pub fn table_width(cx: &mut Cx, t: BoxId, avail: f32, cb_w: f32) -> f32 {
 pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb_h: Option<f32>) -> f32 {
     cx.boxes[t].root = true;
     let g = grid(cx, t);
+    collapse_borders(cx, t, &g);
     let (mn, mx) = columns(cx, t, &g);
     let (hs, vs) = spacing(cx, t);
     let sp = if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };

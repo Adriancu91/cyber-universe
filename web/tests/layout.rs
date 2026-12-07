@@ -451,3 +451,20 @@ fn absolute_auto_margins_center_and_rtl_static_position() {
     assert_eq!((c.x, c.y), (50.0, 60.0));
     assert_eq!(bb(&d, &l, "#r").x, 170.0);
 }
+
+#[test]
+fn collapsed_table_borders_are_shared_and_resolved() {
+    // Two cells, 4px and 10px borders: the shared edge is the wider one (10px), each cell keeps half of each of its
+    // edges; the table keeps half of the outer edges.
+    let (d, l) = lay(r#"<table id=t style="border-collapse:collapse"><tr><td id=a style="padding:0; border:4px solid; width:20px; height:20px"></td><td id=b style="padding:0; border:10px solid; width:20px; height:20px"></td></tr></table>"#, 300.0);
+    let (a, b) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"));
+    // a: left 2 (half of 4) + 20 + right 5 (half of the shared 10).
+    assert_eq!(a.w, 27.0);
+    assert_eq!(b.x, a.x + a.w);
+    let cell = l.of_node[node(&d, "#a")][0];
+    let c = l.boxes[cell].collapsed.clone().unwrap();
+    assert_eq!((c[1].width, c[3].width), (10.0, 4.0));
+    // The top edge of the row: the widest cell border on it, 10px, half of it in the table.
+    let t = l.of_node[node(&d, "#t")][0];
+    assert_eq!(l.boxes[t].frame.border.top, 5.0);
+}

@@ -155,6 +155,12 @@ pub fn lp(v: Lp, base: f32) -> f32 {
 
 /// The used padding and border widths.
 pub fn edges(s: &ComputedStyle, cb_w: f32) -> (super::Edges, super::Edges) {
+    // A table with collapsed borders has no padding, and half of its border (the other half is the cells'; CSS 2.1
+    // §17.6.2).
+    if s.border_collapse && matches!(s.display, Display::Table | Display::InlineTable) {
+        let bw = |i: usize| if matches!(s.border_style[i], crate::style::BorderStyle::None | crate::style::BorderStyle::Hidden) { 0.0 } else { s.border_width[i] / 2.0 };
+        return (super::Edges::default(), super::Edges { top: bw(0), right: bw(1), bottom: bw(2), left: bw(3) });
+    }
     let p = super::Edges { top: lp(s.padding[0], cb_w), right: lp(s.padding[1], cb_w), bottom: lp(s.padding[2], cb_w), left: lp(s.padding[3], cb_w) };
     // A side whose style is none / hidden has no border (styles made by layout itself skip the cascade's fix-up).
     let bw = |i: usize| if matches!(s.border_style[i], crate::style::BorderStyle::None | crate::style::BorderStyle::Hidden) { 0.0 } else { s.border_width[i] };
@@ -386,9 +392,18 @@ pub fn spec_height(s: &ComputedStyle, cb_h: Option<f32>, pv: f32) -> Option<f32>
     Some(if s.border_box_sizing { (h - pv).max(0.0) } else { h })
 }
 
+/// A table with collapsed borders takes its border from its cells' (see `table::collapse_borders`): settled before
+/// its frame is read.
+pub(super) fn settle_table_borders(cx: &mut Cx, b: BoxId) {
+    if cx.boxes[b].kind == Kind::Table && cx.boxes[b].style.border_collapse {
+        table::intrinsic(cx, b);
+    }
+}
+
 /// Lays out one in-flow block-level box of a flow, at the flow's position, in a containing block
 /// [cb_x, cb_x + cb_w) of the flow's coordinates.
 pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>) {
+    settle_table_borders(cx, b);
     let s = cx.boxes[b].style.clone();
     let root = is_formatting_root(&cx.boxes[b]) || cx.doc_root == Some(b);
     let mut frame = Frame::default();
@@ -785,6 +800,7 @@ pub fn place_float(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32,
 /// Sizes a float / inline-block / absolutely positioned box's content as a formatting root;
 /// returns its margin box size. The position is set by the caller.
 pub fn layout_float_box(cx: &mut Cx, b: BoxId, cb_w: f32, positioned: Option<BoxId>) -> (f32, f32) {
+    settle_table_borders(cx, b);
     let s = cx.boxes[b].style.clone();
     let mut frame = Frame::default();
     let (p, bd) = edges(&s, cb_w);

@@ -512,7 +512,12 @@ impl Builder<'_> {
                 self.out.items.push(Item::Layer { r, radii, area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });
             }
         }
-        if let Some(radii) = radii
+        let collapsed_part = s.border_collapse && matches!(bx.kind, Kind::Table | Kind::TableRow);
+        if let Some(cb) = bx.collapsed.clone() {
+            self.collapsed_borders(r, &cb, alpha);
+        } else if collapsed_part {
+            // A table / row with collapsed borders: its borders are drawn by the cells.
+        } else if let Some(radii) = radii
             && self.rounded_border(r, &s, radii, alpha)
         {
             // Drawn as one ring.
@@ -523,6 +528,33 @@ impl Builder<'_> {
             if let Some(n) = bx.node {
                 self.out.items.push(Item::Image { node: n, r: bx.frame.content, svg: bx.svg.clone() });
             }
+        }
+    }
+
+    /// A cell's collapsed borders, each centred on the grid line through the cell's border box edge (the vertical
+    /// ones over the corners).
+    fn collapsed_borders(&mut self, r: Rect, cb: &[crate::layout::CBorder; 4], alpha: f32) {
+        let (t, rt, b, l) = (cb[0].width, cb[1].width, cb[2].width, cb[3].width);
+        let rects = [
+            Rect { x: r.x, y: r.y - t / 2.0, w: r.w, h: t },
+            Rect { x: r.right() - rt / 2.0, y: r.y - t / 2.0, w: rt, h: r.h + (t + b) / 2.0 },
+            Rect { x: r.x, y: r.bottom() - b / 2.0, w: r.w, h: b },
+            Rect { x: r.x - l / 2.0, y: r.y - t / 2.0, w: l, h: r.h + (t + b) / 2.0 },
+        ];
+        for side in 0..4 {
+            let e = &cb[side];
+            if e.width <= 0.0 {
+                continue;
+            }
+            let mut st = (*e.src).clone();
+            st.border_style = [BorderStyle::None; 4];
+            st.border_style[side] = e.style;
+            st.border_width = [0.0; 4];
+            st.border_width[side] = e.width;
+            st.border_color[side] = e.color;
+            let mut sides = [false; 4];
+            sides[side] = true;
+            self.borders(rects[side], &st, sides, alpha);
         }
     }
 

@@ -141,6 +141,15 @@ pub struct Line {
     pub pieces: Vec<Piece>,
 }
 
+/// One side of a cell's collapsed border (CSS 2.1 §17.6.2): its width, style and color (of style `src`).
+#[derive(Clone, Debug)]
+pub struct CBorder {
+    pub width: f32,
+    pub style: crate::style::BorderStyle,
+    pub color: crate::css::color::Color,
+    pub src: Rc<ComputedStyle>,
+}
+
 #[derive(Clone, Debug)]
 pub struct LBox {
     pub kind: Kind,
@@ -158,6 +167,10 @@ pub struct LBox {
     pub captions_h: (f32, f32),
     /// A table row's row group: its background is drawn under the row (CSS 2.1 §17.5.1, layer 3).
     pub group: Option<Rc<ComputedStyle>>,
+    /// A cell of a table with collapsed borders: its original style (the borders are resolved from it) and the
+    /// resolved borders of its four sides (top, right, bottom, left), drawn centred on the grid lines.
+    pub border_src: Option<Rc<ComputedStyle>>,
+    pub collapsed: Option<Rc<[CBorder; 4]>>,
     /// Replaced elements: the intrinsic size, when known.
     pub intrinsic: Option<(f32, f32)>,
     /// An `<svg>` element in the page: the picture it draws.
@@ -192,6 +205,8 @@ impl LBox {
             cols: Vec::new(),
             captions_h: (0.0, 0.0),
             group: None,
+            border_src: None,
+            collapsed: None,
             intrinsic: None,
             svg: None,
             marker: None,

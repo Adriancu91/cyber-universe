@@ -40,6 +40,7 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
 
 /// (min-content, max-content) of the margin box, a fixed width counting as both.
 pub fn margin_box_widths(cx: &mut Cx, k: BoxId) -> (f32, f32) {
+    super::block::settle_table_borders(cx, k);
     let s = cx.boxes[k].style.clone();
     let (p, bd) = edges(&s, 0.0);
     let m = |v: Option<Lp>| match v {

@@ -276,3 +276,8 @@
 - **7 dec, poziționarea absolută: margini auto și dreapta-la-stânga:** cu ambele inseturi date, marginile `auto` iau
   spațiul rămas (centrare; CSS 2.1 §10.3.7, §10.6.4; negativ: pe partea de sfârșit); o casetă de bloc cu inseturi
   `auto` într-un container `rtl` pornește de la marginea dreaptă. WPT: +20, 0 pierdute.
+- **7 dec, `border-collapse: collapse`:** fiecare latură de celulă primește chenarul câștigător dintre celule, rânduri,
+  grupuri de rânduri și tabel (CSS 2.1 §17.6.2.1: `hidden` câștigă, apoi cel mai lat, apoi stilul, apoi originea);
+  celula păstrează jumătate din fiecare latură, tabelul jumătate din marginile exterioare (fără padding), iar chenarul
+  întreg se desenează centrat pe linia grilei. Coloanele (`<col>`) nu participă încă. WPT: +95, 5 pierdute (toate
+  schimbă chenarul din JavaScript, pe care testele de imagine nu-l rulează).
