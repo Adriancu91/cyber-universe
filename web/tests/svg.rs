@@ -126,3 +126,16 @@ fn gradients_and_patterns() {
     assert_eq!(at(&px, 100, 9, 25), (255, 0, 255, 0));
     assert_eq!(at(&px, 100, 47, 32), (255, 255, 255, 0));
 }
+
+#[test]
+fn data_urls() {
+    use cyber_web::dataurl::parse;
+    let (m, b) = parse("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7").unwrap();
+    assert_eq!(m, "image/gif");
+    assert!(b.starts_with(b"GIF89a"));
+    assert_eq!(parse("data:,a%20b").unwrap(), ("text/plain".into(), b"a b".to_vec()));
+    let (m, b) = parse("DATA:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E").unwrap();
+    assert_eq!((m.as_str(), b.as_slice()), ("image/svg+xml", &b"<svg></svg>"[..]));
+    assert!(parse("data:image/png;base64,A").is_none());
+    assert!(parse("https://x/").is_none());
+}

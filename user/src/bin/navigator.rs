@@ -675,15 +675,20 @@ fn decode_with_alpha(data: &[u8]) -> Result<png::Picture, String> {
     Ok(p)
 }
 
+/// A picture in the form paint takes; PNG and GIF keep their transparency (what is under them shows through).
 fn decode_picture(data: &[u8]) -> Result<png::Picture, String> {
     if png::is_png(data) {
-        png::decode(data)
+        decode_with_alpha(data)
     } else if jpeg::is_jpeg(data) {
         jpeg::decode(data)
     } else if bmp::is_bmp(data) {
         bmp::decode(data)
     } else if gif::is_gif(data) {
-        gif::decode(data)
+        let (mut p, alpha) = gif::decode_alpha(data)?;
+        for (v, &a) in p.pixels.iter_mut().zip(alpha.iter()) {
+            *v |= (255 - a as u32) << 24;
+        }
+        Ok(p)
     } else if webp::is_webp(data) {
         webp::decode(data)
     } else {
@@ -933,20 +938,16 @@ impl Browser {
         }
         let url = self.page.images[i].clone();
         let bg = i >= self.page.img_nodes.len();
-        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/webp, image/bmp, image/svg+xml", MAX_PICTURE)
-            .map_err(|e| e.to_string())
-            .and_then(|r| {
-                if r.status != 200 {
-                    Err(format!("serverul a raspuns {}", r.status))
-                } else if cyber_web::svg::is_svg(&r.body) {
-                    svg_picture(&r.body, bg)
-                } else if bg && png::is_png(&r.body) {
-                    // A background keeps its transparency (what is under it shows through).
-                    decode_with_alpha(&r.body).map(shrink)
-                } else {
-                    decode_picture(&r.body).map(shrink)
-                }
-            });
+        // A data: URL carries the picture itself; anything else is fetched.
+        let body = match cyber_web::dataurl::parse(&url) {
+            Some((_, bytes)) => Ok(bytes),
+            None => web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/webp, image/bmp, image/svg+xml", MAX_PICTURE)
+                .map_err(|e| e.to_string())
+                .and_then(|r| if r.status != 200 { Err(format!("serverul a raspuns {}", r.status)) } else { Ok(r.body) }),
+        };
+        let result = body.and_then(|body| if cyber_web::svg::is_svg(&body) { svg_picture(&body, bg) } else { decode_picture(&body).map(shrink) });
+        // A data: URL is shown by its start only.
+        let url = if url.len() > 40 && url.starts_with("data:") { format!("{}…", url.chars().take(30).collect::<String>()) } else { url };
         match result {
             Ok(p) => {
                 let kind = if bg { "imaginea de fundal" } else { "imaginea" };

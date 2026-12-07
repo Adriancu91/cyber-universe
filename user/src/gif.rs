@@ -133,6 +133,16 @@ fn lzw(data: &[u8], min: u32, count: usize) -> Result<Vec<u8>, String> {
 }
 
 pub fn decode(data: &[u8]) -> Result<Picture, String> {
+    decode_inner(data).map(|r| r.0)
+}
+
+/// The picture and its opacity per pixel (0 where the GIF is transparent, 255 elsewhere; empty when all opaque).
+/// The pixels themselves stay composited over white, as `decode` gives them.
+pub fn decode_alpha(data: &[u8]) -> Result<(Picture, Vec<u8>), String> {
+    decode_inner(data)
+}
+
+fn decode_inner(data: &[u8]) -> Result<(Picture, Vec<u8>), String> {
     if !is_gif(data) {
         return Err(String::from("nu e GIF"));
     }
@@ -186,6 +196,8 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
                 // The screen: the background colour (white when the frame's background is transparent).
                 let bg = if transparent == Some(bg_index) || global.is_empty() { WHITE } else { global.get(bg_index).copied().unwrap_or(WHITE) };
                 let mut pixels = vec![bg; w * h];
+                // What the frame does not cover is transparent when the GIF has transparency.
+                let mut alpha = vec![if transparent.is_some() { 0u8 } else { 255 }; w * h];
                 let interlaced = f & 0x40 != 0;
                 // The rows of an interlaced frame come in four passes: every 8th from 0, every 8th from 4, every 4th
                 // from 2, every 2nd from 1.
@@ -210,10 +222,14 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
                             continue;
                         }
                         pixels[y * w + x] = table.get(v as usize).copied().unwrap_or(0);
+                        alpha[y * w + x] = 255;
                     }
                 }
                 let anim = if has_more_frames(data, at + 1) { ", animat (primul cadru)" } else { "" };
-                return Ok(Picture { width: w, height: h, pixels, kind: format!("GIF {} culori{}", table.len(), anim) });
+                if alpha.iter().all(|&a| a == 255) {
+                    alpha = Vec::new();
+                }
+                return Ok((Picture { width: w, height: h, pixels, kind: format!("GIF {} culori{}", table.len(), anim) }, alpha));
             }
             0x3B => return Err(String::from("GIF fara imagine")),
             _ => return Err(format!("GIF stricat: bloc necunoscut 0x{:02x}", b)),

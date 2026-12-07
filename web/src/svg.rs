@@ -24,6 +24,8 @@ struct El {
     name: String,
     attrs: Vec<(String, String)>,
     kids: Vec<El>,
+    /// In an HTML page: the element's computed CSS style (its `transform` wins over the attribute).
+    css: Option<alloc::rc::Rc<crate::style::ComputedStyle>>,
 }
 
 impl El {
@@ -217,7 +219,7 @@ fn parse_xml(s: &str) -> Option<El> {
                 }
             }
             i += j.min(rest.len()).max(1);
-            let e = El { name, attrs, kids: Vec::new() };
+            let e = El { name, attrs, kids: Vec::new(), css: None };
             if self_close {
                 attach(&mut stack, &mut root, e);
             } else {
@@ -1078,10 +1080,8 @@ impl Ctx<'_> {
         }
         let st = self.style_of(el, parent);
         let alpha = alpha * el.prop("opacity").and_then(|v| opacity(&v)).unwrap_or(1.0);
-        let m = match el.attr("transform") {
-            Some(t) => mul(m, transform(t)),
-            None => m,
-        };
+        let parent_m = m;
+        let m = mul(parent_m, local_transform(el, vp, st.font, None));
         let lx = |n: &str| el.attr(n).and_then(|v| length(v, vp.w, st.font)).unwrap_or(0.0);
         let ly = |n: &str| el.attr(n).and_then(|v| length(v, vp.h, st.font)).unwrap_or(0.0);
         let shape: Option<Vec<Sub>> = match el.name.as_str() {
@@ -1217,6 +1217,8 @@ impl Ctx<'_> {
         if let Some(subs) = shape
             && st.visible
         {
+            // transform-box: fill-box puts the origin and percentages on the shape's own box.
+            let m = if fill_box(el) { mul(parent_m, local_transform(el, vp, st.font, Some(bbox_of(&subs)))) } else { m };
             self.paint_shape(&subs, &st, &m, vp, alpha, el.name == "line" || el.name == "polyline");
         }
         self.depth -= 1;
@@ -1226,15 +1228,7 @@ impl Ctx<'_> {
         let (w, h) = (self.canvas.w, self.canvas.h);
         let polys: Vec<(Vec<(f32, f32)>, bool)> = subs.iter().map(|s| (flatten(s, m), s.closed)).collect();
         // The bounding box in user space (for objectBoundingBox units).
-        let bbox = {
-            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-            for s in subs {
-                for (x, y) in flatten(s, &ID) {
-                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
-                }
-            }
-            if x0 <= x1 { [x0, y0, x1 - x0, y1 - y0] } else { [0.0; 4] }
-        };
+        let bbox = bbox_of(subs);
         if let Some(fill) = &st.fill
             && !open_only
             && let Some(c) = self.painter(fill, st, m, bbox, vp)
@@ -1407,6 +1401,89 @@ impl Ctx<'_> {
     }
 }
 
+/// The user-space bounding box (x, y, w, h) of some subpaths.
+fn bbox_of(subs: &[Sub]) -> [f32; 4] {
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for s in subs {
+        for (x, y) in flatten(s, &ID) {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    if x0 <= x1 { [x0, y0, x1 - x0, y1 - y0] } else { [0.0; 4] }
+}
+
+fn fill_box(el: &El) -> bool {
+    el.css.as_ref().is_some_and(|s| s.transform_fill_box) || matches!(el.attr("transform-box"), Some("fill-box" | "stroke-box"))
+}
+
+/// A `transform-origin` value (one to three parts, the third ignored) in the reference box `rb`.
+fn origin(v: &str, rb: [f32; 4], font: f32) -> Option<(f32, f32)> {
+    let parts: Vec<&str> = v.split_whitespace().collect();
+    let x_of = |p: &str| match p {
+        "left" => Some(0.0),
+        "center" => Some(rb[2] / 2.0),
+        "right" => Some(rb[2]),
+        _ => length(p, rb[2], font),
+    };
+    let y_of = |p: &str| match p {
+        "top" => Some(0.0),
+        "center" => Some(rb[3] / 2.0),
+        "bottom" => Some(rb[3]),
+        _ => length(p, rb[3], font),
+    };
+    let (x, y) = match parts.as_slice() {
+        [a] if matches!(*a, "top" | "bottom") => (rb[2] / 2.0, y_of(a)?),
+        [a] => (x_of(a)?, rb[3] / 2.0),
+        // The vertical part first only between two keywords.
+        [a, b, ..] if matches!(*a, "top" | "bottom") || matches!(*b, "left" | "right") => {
+            let kw = |p: &str| matches!(p, "left" | "right" | "top" | "bottom" | "center");
+            if !kw(a) || !kw(b) {
+                return None;
+            }
+            (x_of(b)?, y_of(a)?)
+        }
+        [a, b, ..] => (x_of(a)?, y_of(b)?),
+        [] => return None,
+    };
+    Some((rb[0] + x, rb[1] + y))
+}
+
+/// An element's own transform (CSS Transforms 1 §6–7 for SVG): the CSS `transform` if the page's style gives one, else
+/// the attribute, around `transform-origin`, in the reference box: the view box, or the shape's box (`bbox`) under
+/// `transform-box: fill-box`.
+fn local_transform(el: &El, vp: Vp, font: f32, bbox: Option<[f32; 4]>) -> M {
+    let rb = match bbox {
+        Some(b) if fill_box(el) => b,
+        _ => [0.0, 0.0, vp.w, vp.h],
+    };
+    let css = el.css.as_ref().filter(|s| s.has_transform());
+    let core = match css {
+        Some(s) => {
+            let mut m = ID;
+            for op in s.translate.iter().chain(s.rotate.iter()).chain(s.scale.iter()).chain(s.transform.iter()) {
+                let step = match *op {
+                    crate::style::TOp::Translate(x, y) => [1.0, 0.0, 0.0, 1.0, x.resolve(rb[2]), y.resolve(rb[3])],
+                    crate::style::TOp::Matrix(k) => k,
+                };
+                m = mul(m, step);
+            }
+            m
+        }
+        None => match el.attr("transform") {
+            Some(t) => transform(t),
+            None => return ID,
+        },
+    };
+    let o = match el.attr("transform-origin").and_then(|v| origin(v, rb, font)) {
+        Some(o) => o,
+        None => match &el.css {
+            Some(s) => (rb[0] + s.transform_origin.0.resolve(rb[2]), rb[1] + s.transform_origin.1.resolve(rb[3])),
+            None => (0.0, 0.0),
+        },
+    };
+    mul(mul([1.0, 0.0, 0.0, 1.0, o.0, o.1], core), [1.0, 0.0, 0.0, 1.0, -o.0, -o.1])
+}
+
 fn rgba(c: Color, st: &St) -> Option<Rgba> {
     Some(match c {
         Color::Rgba(c) => c,
@@ -1420,8 +1497,8 @@ impl Svg {
     }
 
     /// An `<svg>` element of an HTML page (its subtree in the SVG namespace).
-    pub fn from_dom(doc: &crate::dom::Document, n: crate::dom::NodeId) -> Svg {
-        fn el(doc: &crate::dom::Document, n: crate::dom::NodeId, depth: usize) -> Option<El> {
+    pub fn from_dom(doc: &crate::dom::Document, n: crate::dom::NodeId, styles: Option<&crate::style::Styles>) -> Svg {
+        fn el(doc: &crate::dom::Document, n: crate::dom::NodeId, styles: Option<&crate::style::Styles>, depth: usize) -> Option<El> {
             let e = doc.element(n)?;
             if e.ns != crate::dom::Ns::Svg || depth > 64 {
                 return None;
@@ -1434,10 +1511,11 @@ impl Svg {
                     None => (a.name.clone(), a.value.clone()),
                 })
                 .collect();
-            let kids = doc.children(n).iter().filter_map(|&k| el(doc, k, depth + 1)).collect();
-            Some(El { name: e.name.clone(), attrs, kids })
+            let kids = doc.children(n).iter().filter_map(|&k| el(doc, k, styles, depth + 1)).collect();
+            let css = styles.and_then(|st| st.get(n)).cloned();
+            Some(El { name: e.name.clone(), attrs, kids, css })
         }
-        Svg { root: el(doc, n, 0).unwrap_or_else(|| El { name: String::from("svg"), ..El::default() }) }
+        Svg { root: el(doc, n, styles, 0).unwrap_or_else(|| El { name: String::from("svg"), ..El::default() }) }
     }
 
     pub fn from_bytes(data: &[u8]) -> Option<Svg> {

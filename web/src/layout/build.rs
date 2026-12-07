@@ -199,7 +199,7 @@ impl<'a> B<'a> {
         let size = match e.name.as_str() {
             "img" => self.res.image_size(n),
             "svg" if e.ns == Ns::Svg => {
-                let svg = crate::svg::Svg::from_dom(self.doc, n);
+                let svg = crate::svg::Svg::from_dom(self.doc, n, Some(self.st));
                 let size = svg.default_size();
                 self.boxes[bx].svg = Some(Rc::new(svg));
                 Some(size)

@@ -266,3 +266,19 @@ fn inline_svg_is_drawn_at_its_box_size() {
     assert_eq!(at(&p, 60, 20), 0x0000FF);
     assert_eq!(at(&p, 79, 1), 0xFFFFFF);
 }
+
+#[test]
+fn svg_shapes_take_css_transforms_and_origins() {
+    // The page's CSS moves the first square (over its transform attribute); the second turns around its own corner.
+    let p = render(
+        r#"<style>body { margin: 0 } svg { display: block } .m { transform: translate(40px, 0) }</style>
+        <svg width="100" height="40"><rect class="m" width="20" height="20" fill="lime" transform="translate(5 5)"/>
+        <rect x="70" width="20" height="20" fill="blue" transform="rotate(90)" transform-origin="70 20"/></svg>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 50, 10), 0x00FF00);
+    assert_eq!(at(&p, 10, 10), 0xFFFFFF);
+    // Turned a quarter (clockwise, y going down) around (70, 20): the square now spans x 70..90, y 20..40.
+    assert_eq!(at(&p, 80, 30), 0x0000FF);
+    assert_eq!(at(&p, 80, 10), 0xFFFFFF);
+}

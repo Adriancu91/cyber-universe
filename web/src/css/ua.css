@@ -111,3 +111,6 @@ img:is([sizes="auto" i], [sizes^="auto," i]) { contain: size; }
 [dir=rtl i] { direction: rtl; }
 [dir=ltr i] { direction: ltr; }
 rt { font-size: 50%; }
+
+/* SVG shapes and groups turn around their user space's origin (CSS Transforms 1 §7, the UA rule for SVG). */
+svg * { transform-origin: 0 0; }

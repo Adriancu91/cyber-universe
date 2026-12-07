@@ -445,6 +445,8 @@ pub struct ComputedStyle {
     pub border_style: [BorderStyle; 4],
     pub border_color: [Color; 4],
     pub border_box_sizing: bool,
+    /// transform-box: fill-box or stroke-box (an SVG shape's own box) rather than the view box.
+    pub transform_fill_box: bool,
     pub color: Rgba,
     pub background_color: Rgba,
     pub background_image: Option<Rc<str>>,
@@ -583,6 +585,7 @@ impl ComputedStyle {
             border_style: [BorderStyle::None; 4],
             border_color: [Color::Current; 4],
             border_box_sizing: false,
+            transform_fill_box: false,
             color: Rgba::BLACK,
             background_color: Rgba::TRANSPARENT,
             background_image: None,
@@ -750,6 +753,7 @@ impl ComputedStyle {
                 self.border_color[side(p, BorderTopColor)] = src.border_color[side(p, BorderTopColor)]
             }
             BoxSizing => self.border_box_sizing = src.border_box_sizing,
+            TransformBox => self.transform_fill_box = src.transform_fill_box,
             Prop::Color => self.color = src.color,
             BackgroundColor => self.background_color = src.background_color,
             BackgroundImage => {
@@ -1046,6 +1050,7 @@ impl ComputedStyle {
                 }
             }
             BoxSizing => self.border_box_sizing = kw(v) == "border-box",
+            TransformBox => self.transform_fill_box = matches!(kw(v), "fill-box" | "stroke-box"),
             Prop::Color => {
                 if let Sv::Color(c) = v {
                     self.color = parent.resolve(*c);
@@ -1810,6 +1815,16 @@ fn legacy_color(v: &str) -> Option<String> {
 pub fn presentational_hints(doc: &Document, id: NodeId) -> Vec<PDecl> {
     let mut out = Vec::new();
     let Some(e) = doc.element(id) else { return out };
+    // An outermost <svg>: its width and height attributes are its CSS size (SVG 2 §8.2, geometry properties).
+    if e.ns == Ns::Svg && e.name == "svg" && !doc.parent(id).and_then(|p| doc.element(p)).is_some_and(|p| p.ns == Ns::Svg) {
+        for n in ["width", "height"] {
+            if let Some(v) = e.attr(n).map(str::trim).filter(|v| !v.is_empty()) {
+                let unitless = v.parse::<f32>().is_ok();
+                hint(&mut out, &alloc::format!("{n}: {v}{}", if unitless { "px" } else { "" }));
+            }
+        }
+        return out;
+    }
     if e.ns != Ns::Html {
         return out;
     }

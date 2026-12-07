@@ -199,3 +199,12 @@
   `spreadMethod`, `href`) și `pattern` (placa desenată la scara ecranului pe fiecare axă, apoi repetată). WPT: **+103**
   (testele `css-transforms/matrix` și `transform-origin` își desenează pătratul de verificare cu un model), 0 pierdute.
   Bara **28,9 %**.
+- **7 dec, SVG cu stilurile paginii, `data:`, imagini bloc:** transformarea CSS pe formele SVG (bate atributul),
+  `transform-origin` (atribut / CSS, implicit 0 0 prin foaia agentului) și `transform-box: fill-box` (proprietate nouă);
+  `width` / `height` ale `<svg>`-ului din pagină devin mărimea lui CSS. Un element înlocuit cu `display: block` își
+  păstrează mărimea proprie (nu se mai întinde pe lățime cu înălțimea 0). Blocurile anonime sunt sărite la procentele
+  de înălțime (CSS 2.1 §9.2.1.1). Adrese `data:` (modul nou `dataurl`, base64 / procente) în unealta WPT și în
+  navigator; GIF-urile își păstrează transparența (`gif::decode_alpha`), iar navigatorul desenează PNG-urile și
+  GIF-urile din `<img>` cu transparența lor. WPT: **+121**, 1 pierdut (`background-image-no-repeat-does-not-wrap`:
+  imaginea `data:` se vede acum, dar o cutie absolută cu `will-change` nu e tăiată de `overflow: hidden` al părintelui
+  poziționat — defect de tăiere de reparat). Bara **29,2 %**. QEMU: navigator, n1, n2, stil, web, navigator-public trec.

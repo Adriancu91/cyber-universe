@@ -102,7 +102,11 @@
     cutiei lui. Servere de vopsea: degradeu liniar și radial (cu focar,
     `gradientUnits`, `gradientTransform`, `spreadMethod`, opriri moștenite prin `href`) și modele (`pattern`, cu
     `patternUnits` / `patternContentUnits`, `viewBox`, `patternTransform`), cu culoarea de rezervă din `url(#x) culoare`.
-    Încă nu: tăieri, măști, filtre, text, stilurile paginii aplicate formelor SVG.
+    Transformarea din CSS (foi de stil, `style`) bate atributul `transform`; `transform-origin` (atribut sau CSS,
+    implicit 0 0 pentru forme) și `transform-box: fill-box`. `width` / `height` pe `<svg>`-ul din pagină sunt mărimea
+    lui CSS. Încă nu: tăieri, măști, filtre, text, `fill` / `stroke` din foile de stil.
+  - **`data:`** (`dataurl`, după RFC 2397 și Fetch): adresele care își poartă singure conținutul (base64 sau
+    procente), folosite des pentru iconițe; navigatorul și unealta WPT le citesc fără rețea.
 
   - **Pictarea** (`paint`; ordinea din CSS 2.1 anexa E: `z-index` negativ sub conținutul obișnuit, elementele
     flex / grid în ordinea dată de `order`, `z-index` pe elementele flex / grid): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru

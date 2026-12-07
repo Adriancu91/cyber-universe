@@ -349,7 +349,13 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         avail = z - a;
         x_off = a - cb_x;
     }
-    let fixed_w = if is_table { Some(table::table_width(cx, b, avail - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)), cb_w)) } else { None };
+    // A block-level replaced element keeps its own size (CSS 2.1 §10.3.4, §10.6.2), not the stretched width.
+    let replaced = (cx.boxes[b].kind == Kind::Replaced).then(|| replaced_size(&cx.boxes[b], cb_w, cb_h));
+    let fixed_w = if is_table {
+        Some(table::table_width(cx, b, avail - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)), cb_w))
+    } else {
+        replaced.map(|r| r.0)
+    };
     let w = block_width(&s, &mut frame, cb_w, avail, fixed_w);
     frame.content.w = w;
     frame.content.x = cb_x + x_off + frame.margin.left + frame.border.left + frame.padding.left;
@@ -375,11 +381,12 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         // A new formatting context: laid out in its own coordinates, then it takes its height in this flow.
         cx.boxes[b].root = true;
         let h = if is_table {
-            table::layout_table(cx, b, w, positioned, cb_h)
+            clamp_h(&s, ratio_or_content(&s, spec_h, table::layout_table(cx, b, w, positioned, cb_h)), cb_h, pv)
+        } else if let Some((_, rh)) = replaced {
+            rh
         } else {
-            layout_root_ratio(cx, b, w, spec_h, positioned)
+            clamp_h(&s, ratio_or_content(&s, spec_h, layout_root_ratio(cx, b, w, spec_h, positioned)), cb_h, pv)
         };
-        let h = clamp_h(&s, ratio_or_content(&s, spec_h, h), cb_h, pv);
         cx.boxes[b].frame.content.h = h;
         let bottom = cx.boxes[b].frame.content.y + h + frame.padding.bottom + frame.border.bottom;
         flow.y = bottom;
@@ -398,7 +405,8 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         super::inline::layout_lines(cx, b, x0, w, flow);
     } else {
         let kids = cx.boxes[b].children.clone();
-        let cb_h_kids = spec_h;
+        // Anonymous blocks are skipped when percentages look for their containing block (CSS 2.1 §9.2.1.1).
+        let cb_h_kids = if cx.boxes[b].kind == Kind::AnonBlock { cb_h } else { spec_h };
         let x0 = cx.boxes[b].frame.content.x;
         for k in kids {
             let ks = cx.boxes[k].style.clone();

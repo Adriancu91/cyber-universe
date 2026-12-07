@@ -131,6 +131,7 @@ props! {
     FitTolerance = "fit-tolerance", false;
     Transform = "transform", false;
     TransformOrigin = "transform-origin", false;
+    TransformBox = "transform-box", false;
     Translate = "translate", false;
     Rotate = "rotate", false;
     Scale = "scale", false;
@@ -737,6 +738,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             color_of(c)
         }
         BoxSizing => kw(c, &["content-box", "border-box"]).map(Sv::Kw),
+        TransformBox => kw(c, &["content-box", "border-box", "fill-box", "stroke-box", "view-box"]).map(Sv::Kw),
         BackgroundImage | ListStyleImage => {
             if let Some(k) = kw(c, &["none"]) {
                 return Some(Sv::Kw(k));

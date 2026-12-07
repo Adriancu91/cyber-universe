@@ -218,11 +218,7 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
             if pics.1.contains_key(&*u) || pics.2.contains_key(&*u) {
                 continue;
             }
-            let file = match u.strip_prefix("file://") {
-                Some(f) => PathBuf::from(f),
-                None => resolve(root, path, &u),
-            };
-            let Ok(data) = std::fs::read(file) else { continue };
+            let Some(data) = fetch(root, path, &u) else { continue };
             if cyber_web::svg::is_svg(&data) {
                 if let Some(v) = cyber_web::svg::Svg::from_bytes(&data) {
                     pics.2.insert(String::from(&*u), v);
@@ -238,6 +234,18 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     let mut px = vec![0x00FF_FFFFu32; W * H];
     draw(&list, &mut Target { pixels: &mut px, width: W, height: H, stride: W, scroll_x: 0.0, scroll_y: 0.0 }, fonts, &pics);
     Ok(px)
+}
+
+/// A resource the page names: a `data:` URL's bytes, or a file of the test suite.
+fn fetch(root: &Path, path: &Path, url: &str) -> Option<Vec<u8>> {
+    if let Some((_, bytes)) = cyber_web::dataurl::parse(url) {
+        return Some(bytes);
+    }
+    let file = match url.strip_prefix("file://") {
+        Some(f) => PathBuf::from(f),
+        None => resolve(root, path, url),
+    };
+    std::fs::read(file).ok()
 }
 
 /// The decoded `<img>` pictures of a page, by element.
@@ -269,10 +277,17 @@ fn decode(data: &[u8]) -> Option<(Vec<u32>, usize, usize)> {
         }
         return Some((px, p.width, p.height));
     }
+    if gif::is_gif(data) {
+        // Transparent pixels keep their transparency (the top byte is 255 - alpha).
+        let (p, alpha) = gif::decode_alpha(data).ok()?;
+        let mut px = p.pixels;
+        for (v, &a) in px.iter_mut().zip(alpha.iter()) {
+            *v |= (255 - a as u32) << 24;
+        }
+        return Some((px, p.width, p.height));
+    }
     let pic = if data.starts_with(&[0xFF, 0xD8]) {
         jpeg::decode(data)
-    } else if gif::is_gif(data) {
-        gif::decode(data)
     } else if webp::is_webp(data) {
         webp::decode(data)
     } else {
@@ -317,7 +332,7 @@ fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
             "canvas" | "video" | "iframe" | "object" | "embed" | "audio" => return Err(format!("element nedesenat inca: {}", e.name)),
             "img" => {
                 let Some(src) = e.attr("src").map(str::trim).filter(|s| !s.is_empty()) else { continue };
-                let Ok(data) = std::fs::read(resolve(root, path, src)) else { continue };
+                let Some(data) = fetch(root, path, src) else { continue };
                 if let Some(p) = decode(&data) {
                     out.insert(n, p);
                 }
