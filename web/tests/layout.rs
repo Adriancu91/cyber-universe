@@ -426,3 +426,18 @@ fn captions_sit_outside_the_table_border_and_stray_parts_get_a_table() {
     // (An empty row group draws nothing: it has no box, not a bordered block.)
     assert!(l.of_node[node(&d, "#g")].is_empty());
 }
+
+#[test]
+fn line_clamp_ellipsis_fits_and_clamped_descendants_keep_their_bottom_edge() {
+    // Width 60px (12 characters): "aaaa bbbb cc" fills line 1; the ellipsis would overflow, so "cc" goes.
+    let (d, l) = lay(r#"<div id=c style="line-clamp:1; width:60px">aaaa bbbb cc dddd</div><div id=o style="line-clamp:auto; max-height:80px"><div id=i style="padding:10px 0; white-space:pre">1
+2
+3
+4</div></div>"#, 300.0);
+    let t = texts(&d, &l, "#c");
+    assert_eq!(t.first().map(|x| x.2.as_str()), Some("aaaa bbbb"));
+    assert_eq!(t.last().map(|x| x.2.as_str()), Some("\u{2026}"));
+    // 10 + 3 lines of 20 + 10 = 80: three lines, and the inner box keeps its bottom padding.
+    assert_eq!(bb(&d, &l, "#i").h, 80.0);
+    assert_eq!(bb(&d, &l, "#o").h, 80.0);
+}

@@ -266,3 +266,7 @@
   (§17.2.1). WPT: +15, 0 pierdute.
 - **7 dec, fundalul grupurilor de rânduri:** culoarea de fundal a unui `<tbody>` / `<thead>` / `<tfoot>` (sau
   `display: table-row-group`) se desenează sub rândurile lui (CSS 2.1 §17.5.1, stratul 3). WPT: +21, 0 pierdute.
+- **7 dec, `line-clamp`: „…” încape în rând și blocurile tăiate își păstrează marginea de jos:** cuvintele de la capăt
+  pleacă până la o oportunitate de rupere ca să încapă „…” (CSS Overflow 4 §4.4); blocurile care conțin punctul de tăiere
+  se termină cu padding-ul și chenarul lor de jos, care contează și la `line-clamp: auto`; un `min-height` peste
+  `max-height` câștigă. WPT: +11, 0 pierdute.

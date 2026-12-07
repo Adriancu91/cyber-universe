@@ -563,7 +563,9 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
             let f = cx.boxes[b].frame;
             let pv = f.padding.v() + f.border.v();
             let max = s.max_height.and_then(|m| if let Lp::Px(v) = m { Some(v) } else { None }).map(|v| if s.border_box_sizing { v - pv } else { v });
-            spec_h.or(max).map(|limit| fitting_lines(cx.boxes, b, limit).max(1))
+            // (A min-height above the max-height wins: CSS 2.1 §10.7.)
+            let min = if let Lp::Px(v) = s.min_height { if s.border_box_sizing { v - pv } else { v } } else { 0.0 };
+            spec_h.or(max.map(|m| m.max(min))).map(|limit| fitting_lines(cx.boxes, b, limit).max(1))
         }
         n => n.map(|n| n as usize),
     };
@@ -599,14 +601,17 @@ fn flow_order(boxes: &[LBox], b: BoxId) -> Vec<BoxId> {
 }
 
 /// How many lines of formatting root `b`, from the first, end within `limit` of its content top.
+/// A line fits when the bottom padding and borders of the blocks around it fit too.
 fn fitting_lines(boxes: &[LBox], b: BoxId, limit: f32) -> usize {
     let mut n = 0;
-    for k in flow_order(boxes, b) {
+    let order = flow_order(boxes, b);
+    for &k in &order {
         if k != b && boxes[k].root {
             continue;
         }
+        let end: f32 = order.iter().filter(|&&q| q != b && contains(boxes, q, k)).map(|&q| boxes[q].frame.padding.bottom + boxes[q].frame.border.bottom).sum();
         for l in &boxes[k].lines {
-            if l.rect.y + l.rect.h > limit + 0.5 {
+            if l.rect.y + l.rect.h + end > limit + 0.5 {
                 return n;
             }
             n += 1;
@@ -642,6 +647,45 @@ fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize) -> Option<f32> {
         hide(cx.boxes, later);
     }
     let last = order[..=i].iter().rev().copied().find(|&q| !cx.boxes[q].lines.is_empty() && (q == b || !cx.boxes[q].root))?;
+    // The ellipsis must fit in the line: words before it go, from the end, back to a break opportunity
+    // (CSS Overflow 4 §4.4).
+    if let Some(ln) = cx.boxes[last].lines.last()
+        && let Some(Piece::Text { bx, .. }) = ln.pieces.iter().rev().find(|p| matches!(p, Piece::Text { .. }))
+    {
+        let st = cx.boxes[*bx].style.clone();
+        let ell = cx.fonts.width("\u{2026}", &st);
+        let right = ln.rect.x + ln.rect.w;
+        // Only at soft wrap opportunities: none in text that does not wrap.
+        let tries = if st.white_space.wraps() { 64 } else { 0 };
+        for _ in 0..tries {
+            let ln = cx.boxes[last].lines.last_mut()?;
+            let Some(pi) = ln.pieces.iter().rposition(|p| matches!(p, Piece::Text { .. })) else { break };
+            let Piece::Text { bx, x, w, text, .. } = &ln.pieces[pi] else { break };
+            if x + w + ell <= right + 0.5 {
+                break;
+            }
+            let (bx, x) = (*bx, *x);
+            let trimmed = text.trim_end_matches(' ');
+            match trimmed.rfind(' ') {
+                Some(sp) if ln.pieces.len() > 1 || sp > 0 => {
+                    let keep = String::from(&trimmed[..sp]);
+                    let st = cx.boxes[bx].style.clone();
+                    let nw = cx.fonts.width(&keep, &st);
+                    let ln = cx.boxes[last].lines.last_mut()?;
+                    if let Piece::Text { w, text, .. } = &mut ln.pieces[pi] {
+                        *w = nw;
+                        *text = keep;
+                    }
+                }
+                // A whole word left: it goes too when an earlier piece can end the line.
+                _ if ln.pieces[..pi].iter().any(|p| matches!(p, Piece::Text { .. })) => {
+                    ln.pieces.remove(pi);
+                }
+                _ => break,
+            }
+            let _ = x;
+        }
+    }
     let line = cx.boxes[last].lines.last()?.clone();
     // The ellipsis after the line's last text (in that text's style).
     let text_end = line.pieces.iter().filter_map(|p| if let Piece::Text { bx, x, w, .. } = p { Some((*bx, x + w)) } else { None }).last();
@@ -650,12 +694,13 @@ fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize) -> Option<f32> {
         let w = cx.fonts.width("\u{2026}", &st);
         cx.boxes[last].lines.last_mut().unwrap().pieces.push(Piece::Text { bx: tb, x: x_end, y: line.baseline, w, text: String::from("\u{2026}") });
     }
-    let bottom = line.rect.y + line.rect.h;
-    // The blocks that hold the clamp point end with it.
-    for &q in order.iter().take(i).skip(1) {
+    // The blocks that hold the clamp point end with it, innermost first, each with its bottom padding and border.
+    let mut bottom = line.rect.y + line.rect.h;
+    for &q in order[1..=i].iter().rev() {
         if contains(cx.boxes, q, last) {
             let f = &mut cx.boxes[q].frame;
             f.content.h = (bottom - f.content.y).max(0.0);
+            bottom = f.content.y + f.content.h + f.padding.bottom + f.border.bottom;
         }
     }
     Some(bottom)
