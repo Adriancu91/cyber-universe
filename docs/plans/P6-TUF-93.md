@@ -500,3 +500,11 @@
   Numerotarea armeană (mare / mică) și georgiană, sisteme aditive (CSS Counter Styles 3 §6.1). `::before` / `::after`
   cu `display: list-item` primesc marcaj; cele cu `display: table-cell` într-un rând devin celule (sau stau într-o
   celulă anonimă). Așezare **8518** (+22), nicio pierdere.
+- **7 dec (text: justify, spații):** `text-align: justify` se vede acum: fiecare spațiu întins e o bucată separată,
+  deci cuvintele se desenează unde le pune justificarea (înainte lățimea se calcula, dar textul rămânea lipit).
+  `text-justify: none` oprește justificarea; tab-urile păstrate nu se întind și doar conținutul de după ultimul tab
+  se justifică (CSS Text 3 §7.1.1); spațiul fără întrerupere și ceilalți separatori de cuvinte (etiopian, egeean,
+  ugaritic, fenician) se întind și ei (§7.2). Un spațiu după ZWSP nu se mai contopește; un spațiu contopit care
+  poate rupe rândul lasă ruptura pe spațiul cu care s-a unit. `capitalize` nu mai face majusculă la o literă care
+  continuă un cuvânt peste marginea unui inline. `text-indent` negativ intră în lățimea minimă, iar lățimea maximă
+  nu mai scade sub cea minimă. Așezare **8544** (+26), nicio pierdere.

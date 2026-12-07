@@ -78,13 +78,15 @@ fn lines_wrap_and_align() {
     assert_eq!(bb(&d, &l, "#a").h, 40.0);
     assert_eq!(texts(&d, &l, "#b")[0].0, 25.0);
     assert_eq!(texts(&d, &l, "#c")[0].0, 20.0);
-    // Justify: "a b c d e" (45 px) fills 50 px on the first line: 4 gaps of 1.25 px more; the last line stays left.
+    // Justify: "a b c d e" (45 px) fills 50 px on the first line: 4 gaps of 1.25 px more, each word drawn where they
+    // put it; the last line stays left.
     let j = texts(&d, &l, "#j");
-    assert_eq!(j[0].2, "a b c d e");
+    let first: String = j.iter().take_while(|t| t.1 == j[0].1).map(|t| t.2.as_str()).collect();
+    assert_eq!(first, "a b c d e");
     assert_eq!(j.last().unwrap().0, 0.0);
     let jb = l.boxes[l.of_node[node(&d, "#j")][0]].lines[0].pieces.clone();
-    if let Piece::Text { w, .. } = &jb[0] {
-        assert!((*w - 50.0).abs() < 0.01, "{}", w);
+    if let Some(Piece::Text { x, w, .. }) = jb.last() {
+        assert!((*x + *w - 50.0).abs() < 0.01, "{} {}", x, w);
     }
     assert_eq!(texts(&d, &l, "#i")[0].0, 10.0);
 }
@@ -819,4 +821,13 @@ fn generated_list_items_and_cells() {
     let row = l.of_node[node(&d, "#r")][0];
     assert_eq!(l.boxes[row].children.len(), 2);
     assert!(l.boxes[l.boxes[row].children[0]].node.is_none());
+}
+
+#[test]
+fn justified_lines_spread_their_words() {
+    // Each word of a justified line is drawn where its stretched spaces put it; text-justify: none turns it off.
+    let (d, l) = lay(r#"<div id=a style="width:60px; text-align:justify; white-space:pre-line">XXX XXX XXX XXX XXX</div><div id=b style="width:60px; text-align:justify; text-justify:none">XXX XXX XXX XXX XXX</div>"#, 400.0);
+    let (a, b) = (texts(&d, &l, "#a"), texts(&d, &l, "#b"));
+    assert!(a.iter().any(|t| t.2 == "XXX" && t.0 > 41.0), "{a:?}");
+    assert_eq!(b[0].2, "XXX XXX XXX", "{b:?}");
 }

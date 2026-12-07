@@ -542,6 +542,8 @@ pub struct ComputedStyle {
     pub line_break_anywhere: bool,
     /// line-break: loose (CSS Text 3 §5.3: lines may start with some CJK marks).
     pub line_break_loose: bool,
+    /// text-justify: none (CSS Text 3 §7.2: justification is turned off).
+    pub text_justify_none: bool,
     pub text_overflow_ellipsis: bool,
     pub quotes: Option<Rc<[(String, String)]>>,
     /// counter-reset / counter-set / counter-increment (CSS Lists 3 §4): (name, value) pairs.
@@ -695,6 +697,7 @@ impl ComputedStyle {
             word_break_word: false,
             line_break_anywhere: false,
             line_break_loose: false,
+            text_justify_none: false,
             text_overflow_ellipsis: false,
             quotes: None,
             counter_reset: None,
@@ -916,6 +919,7 @@ impl ComputedStyle {
                 self.line_break_anywhere = src.line_break_anywhere;
                 self.line_break_loose = src.line_break_loose;
             }
+            TextJustify => self.text_justify_none = src.text_justify_none,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
             CounterReset => self.counter_reset = src.counter_reset.clone(),
@@ -1425,6 +1429,7 @@ impl ComputedStyle {
                 self.line_break_anywhere = kw(v) == "anywhere";
                 self.line_break_loose = kw(v) == "loose";
             }
+            TextJustify => self.text_justify_none = kw(v) == "none",
             TextOverflow => self.text_overflow_ellipsis = kw(v) == "ellipsis",
             CounterReset | CounterSet | CounterIncrement => {
                 let c = if let Sv::Counters(c) = v { (!c.is_empty()).then(|| Rc::from(c.clone())) } else { None };

@@ -116,8 +116,10 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                 let newlines = ws.keeps_newlines();
                 let wraps = ws.wraps();
                 let space_w = cx.fonts.width(" ", &s) + s.word_spacing + s.letter_spacing;
+                let justified = cx.boxes[c].style.text_align == TextAlign::Justify || cx.boxes[c].style.text_align_last == Some(TextAlign::Justify);
                 let mut word = String::new();
-                let mut word_start = true;
+                // A word that goes on across inline box edges is still the same word (for capitalize).
+                let mut word_start = !matches!(out.iter().rev().find(|a| !matches!(a, A::Start(..) | A::End(..))), Some(A::Word { .. }));
                 let flush = |word: &mut String, out: &mut Vec<A>, word_start: &mut bool| {
                     if word.is_empty() {
                         return;
@@ -149,6 +151,13 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                             word_start = true;
                             if collapse {
                                 if prev_collapsible {
+                                    // A collapsed space that may wrap still lets the line break where it was, on
+                                    // the space it joined (CSS Text 3 §4.1.1, §5.1).
+                                    if wraps
+                                        && let Some(A::Space { breakable, collapsible: true, .. }) = out.iter_mut().rev().find(|a| !matches!(a, A::Start(..) | A::End(..)))
+                                    {
+                                        *breakable = true;
+                                    }
                                     continue;
                                 }
                                 prev_collapsible = true;
@@ -162,10 +171,21 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                             out.push(A::Space { bx: *b, w: space_w * 8.0, breakable: wraps, collapsible: false, text: "        " });
                             prev_collapsible = false;
                         }
+                        // In justified text a no-break space is a word separator too (CSS Text 3 §7.2).
+                        c if justified && word_separator(c).is_some() => {
+                            flush(&mut word, &mut out, &mut word_start);
+                            let text = word_separator(c).unwrap_or(" ");
+                            let w = cx.fonts.width(text, &s) + s.word_spacing + s.letter_spacing;
+                            out.push(A::Space { bx: *b, w, breakable: false, collapsible: false, text });
+                            prev_collapsible = false;
+                            word_start = true;
+                        }
                         '\u{AD}' => {}
                         '\u{200B}' => {
                             flush(&mut word, &mut out, &mut word_start);
                             out.push(A::Space { bx: *b, w: 0.0, breakable: wraps, collapsible: false, text: "" });
+                            // (It is not white space: a space after it stays.)
+                            prev_collapsible = false;
                         }
                         c if other_space(c).is_some() => {
                             flush(&mut word, &mut out, &mut word_start);
@@ -836,6 +856,26 @@ fn physical(a: TextAlign, rtl: bool) -> TextAlign {
     }
 }
 
+/// The word separators other than the space that justification stretches (CSS Text 3 §7.2): no-break space,
+/// Ethiopic word space, Aegean, Ugaritic and Phoenician word dividers.
+fn word_separator(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{A0}' => "\u{A0}",
+        '\u{1361}' => "\u{1361}",
+        '\u{10100}' => "\u{10100}",
+        '\u{10101}' => "\u{10101}",
+        '\u{1039F}' => "\u{1039F}",
+        '\u{1091F}' => "\u{1091F}",
+        _ => return None,
+    })
+}
+
+/// A justification opportunity: a space where the line may break or another word separator, but not a preserved
+/// tab (CSS Text 3 §7.3).
+fn justifies(a: &A) -> bool {
+    matches!(a, A::Space { breakable, text, .. } if (*breakable || text.chars().next().and_then(word_separator).is_some()) && *text != "        ")
+}
+
 /// How far text-align moves a line's start when `extra` space is left on it.
 fn align_shift(a: TextAlign, extra: f32) -> f32 {
     match a {
@@ -919,11 +959,14 @@ fn place_line(
         (true, None) if cs.text_align == TextAlign::Justify => physical(TextAlign::Start, rtl),
         _ => physical(cs.text_align, rtl),
     };
+    // Only the content after the last preserved tab is justified (CSS Text 3 §7.1.1).
+    let after_tab = line.iter().rposition(|a| matches!(a, A::Space { text: "        ", .. })).map_or(0, |k| k + 1);
     let (mut x, justify_gap) = match align {
         TextAlign::Right => (x_start + extra, 0.0),
         TextAlign::Center => (x_start + extra / 2.0, 0.0),
+        TextAlign::Justify if cs.text_justify_none => (x_start, 0.0),
         TextAlign::Justify => {
-            let gaps = (0..line.len()).filter(|&k| matches!(line[k], A::Space { breakable: true, .. }) && !trailing_space(k)).count();
+            let gaps = (after_tab..line.len()).filter(|&k| justifies(&line[k]) && !trailing_space(k)).count();
             (x_start, if gaps > 0 { extra / gaps as f32 } else { 0.0 })
         }
         _ => (x_start, 0.0),
@@ -1154,11 +1197,19 @@ fn place_line(
                 }
                 x += w;
             }
-            A::Space { bx, w, breakable, text, .. } => {
+            A::Space { bx, w, text, .. } => {
                 if trailing_space(k) && !pw[k] && !always[k] && last_always.is_none_or(|h| k > h) {
                     continue;
                 }
-                let gw = if *breakable && !trailing_space(k) { justify_gap } else { 0.0 };
+                let gw = if k >= after_tab && justifies(&line[k]) && !trailing_space(k) { justify_gap } else { 0.0 };
+                // A justified space is a piece of its own, so the words after it are drawn where they are.
+                if gw > 0.0 {
+                    flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                    cur_text = Some((*bx, x, w + gw, String::from(*text)));
+                    flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                    x += w + gw;
+                    continue;
+                }
                 match &mut cur_text {
                     Some((cb, _, cw, ct)) if *cb == *bx => {
                         ct.push_str(text);
@@ -1302,7 +1353,7 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
     let mut max_w = 0.0f32;
     let mut line = indent;
     // The first line's indent is part of its first unbreakable piece.
-    let mut lead = indent.max(0.0);
+    let mut lead = indent;
     let mut word = lead;
     let mut floats_w = 0.0f32;
     // Collapsible spaces at the end of a line are removed (CSS Text 3 §4.1.3): their width since the last content.
@@ -1367,6 +1418,6 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
         }
     }
     min_w = min_w.max(word - tail);
-    max_w = max_w.max(line - tail) + floats_w;
+    max_w = (max_w.max(line - tail) + floats_w).max(min_w);
     (min_w, max_w)
 }
