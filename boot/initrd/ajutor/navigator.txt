@@ -1,12 +1,19 @@
 # Navigatorul web
-cuvinte: internet pagina site browser https legaturi semne favorite descarcari formular cautare
+cuvinte: internet pagina site browser https legaturi semne favorite descarcari primite formular cautare file tab culori tabel
 program: navigator
 
 Scrie adresa sus si apasa Enter. Butoanele: < inapoi, > inainte, Reincarca, Acasa, Semn (pune pagina la semne).
 Tab trece prin legaturi, campuri si butoane; Enter deschide legatura sau trimite formularul.
 Ctrl+L = bara de adrese, Ctrl+D = semn, Backspace = inapoi. Pagina Acasa arata semnele tale.
+File: cel mult 6, pe banda de sub adresa. Ctrl+T = fila noua, Ctrl+W = inchide fila,
+Ctrl+J / Ctrl+K = fila urmatoare / anterioara. Clic pe fila o arata, clic pe x o inchide, + deschide una noua.
+Clic dreapta pe o legatura o deschide intr-o fila noua.
+Clic pe o legatura o deschide; clic pe un camp scrie in el (Enter trimite formularul); clic pe buton trimite.
+Paginile se deseneaza cu motorul nostru: HTML5, foile de stil ale paginii (si cele legate), litere de marimi
+diferite (fontul Go), float-uri, pozitionare, tabele, liste si imaginile la locul lor.
+Paginile foarte moderne (flexbox, grid, JavaScript) se vad deocamdata simplificat: le aduc treptele urmatoare.
 Doar HTTPS cu certificat verificat (sau HTTP simplu); nu exista "continua oricum".
 Fara JavaScript si fara parole salvate. Deocamdata nu foloseste cookie-uri (nici in memorie).
-Descarcarile merg in /usb/descarcari (sau /disk/descarcari), cel mult 16 MiB,
+Descarcarile merg in /usb/primite (sau /disk/primite), cel mult 16 MiB,
 nu pornesc singure si sunt notate in .de-pe-internet.txt ca venite de pe internet.
 Din terminal ramane si comanda text: web <adresa> (vezi pagina "Navigatorul text").

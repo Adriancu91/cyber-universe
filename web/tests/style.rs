@@ -1,0 +1,291 @@
+//! The cascade and computed values on small pages, written by us after the examples of CSS 2.1 and CSS Cascade.
+
+use cyber_web::css::color::{Color, Rgba};
+use cyber_web::css::media::Device;
+use cyber_web::css::selectors::parse_list_str;
+use cyber_web::css::sheet::{Origin, Sheet};
+use cyber_web::dom::{Document, NodeId};
+use cyber_web::html::{Options, parse};
+use cyber_web::style::*;
+
+const DESKTOP: Device = Device { width: 1024.0, height: 768.0, print: false };
+
+fn styled(html: &str, device: Device) -> (Document, Styles) {
+    let doc = parse(html, Options::default());
+    let sheets: Vec<Sheet> = style_elements(&doc, &device).iter().map(|s| Sheet::parse(s, Origin::Author)).collect();
+    let st = style_document(&doc, &sheets, device);
+    (doc, st)
+}
+
+fn find(doc: &Document, sel: &str) -> NodeId {
+    let l = parse_list_str(sel).unwrap();
+    cyber_web::css::selectors::select_all(doc, Document::ROOT, &l)[0]
+}
+
+fn rgb(r: u8, g: u8, b: u8) -> Rgba {
+    Rgba::rgb(r, g, b)
+}
+
+#[test]
+fn defaults_of_the_browser() {
+    let (d, st) = styled("<h1>T</h1><p>a <a href=x>b</a> <b>c</b><ul><li>x</ul><pre>p</pre>", DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("head").display, Display::None);
+    assert_eq!(s("html").display, Display::Block);
+    assert_eq!(s("body").margin[0], Some(Lp::Px(8.0)));
+    assert_eq!(s("h1").font_size, 32.0);
+    assert_eq!(s("h1").font_weight, 700);
+    assert_eq!(s("h1").margin[0], Some(Lp::Px(32.0 * 0.67)));
+    assert_eq!(s("p").margin[2], Some(Lp::Px(16.0)));
+    assert_eq!(s("a").color, rgb(0, 0, 238));
+    assert_eq!(s("a").decorations_in_effect, 1);
+    assert_eq!(s("b").font_weight, 700);
+    assert_eq!(s("li").display, Display::ListItem);
+    assert_eq!(s("li").list_style_type, "disc");
+    assert_eq!(s("ul").padding[3], Lp::Px(40.0));
+    assert_eq!(s("pre").white_space, WhiteSpace::Pre);
+    assert_eq!(&*s("pre").font_family, &["monospace".to_string()]);
+    assert_eq!(&*s("p").font_family, &["serif".to_string()]);
+}
+
+#[test]
+fn cascade_order() {
+    let html = r#"<style>
+        p { color: red }
+        #x { color: green }
+        p.c { color: blue }
+        p { color: yellow !important }
+        .imp { color: purple }
+        div p { margin-top: 3px } p { margin-top: 4px }
+        span { color: red !important }
+    </style>
+    <p id=x class=c>1</p><p class=imp>2</p><div><p id=m>3</p></div>
+    <span style="color: blue !important">4</span><i style="color: blue" class=c id=x>5</i>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("p#x").color, rgb(255, 255, 0), "!important beats specificity");
+    assert_eq!(s("p.imp").color, rgb(255, 255, 0));
+    assert_eq!(s("#m").margin[0], Some(Lp::Px(3.0)), "higher specificity beats later order");
+    assert_eq!(s("span").color, rgb(0, 0, 255), "style attribute !important beats author !important");
+    assert_eq!(s("i").color, rgb(0, 0, 255), "style attribute beats #id");
+}
+
+#[test]
+fn inheritance_and_units() {
+    let html = r#"<style>
+        html { font-size: 20px }
+        div { color: rgb(1,2,3); border: 1px solid; font-size: 150%; line-height: 1.5; padding: 2em }
+        p { font-size: 2rem; border: inherit; width: 50% }
+        span { font-size: 0.5em; margin: 1ex; letter-spacing: .1em }
+        em { color: initial; font-size: larger }
+        b { all-unknown: 1px; line-height: 10px; color: currentcolor; border-color: unset; font-weight: bolder }
+        q { border-style: solid; border-color: currentcolor; color: lime; }
+    </style>
+    <div><p><span>a<em>b</em></span><b>c</b><q>d</q></p></div>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    let div = s("div");
+    assert_eq!(div.font_size, 30.0);
+    assert_eq!(div.padding[0], Lp::Px(60.0), "em refers to the element's own font size");
+    assert_eq!(div.border_width, [1.0; 4]);
+    assert_eq!(div.border_color[0], Color::Current);
+    let p = s("p");
+    assert_eq!(p.font_size, 40.0, "rem refers to the root");
+    assert_eq!(p.color, rgb(1, 2, 3), "color inherits");
+    assert_eq!(p.border_width, [1.0; 4], "border: inherit");
+    assert_eq!(p.width, Some(Lp::Pct(50.0)));
+    assert_eq!(p.line_height, LineHeight::Number(1.5), "a number line-height inherits as a number");
+    assert_eq!(p.line_height_px(), 60.0);
+    let span = s("span");
+    assert_eq!(span.font_size, 20.0);
+    assert_eq!(span.margin[0], Some(Lp::Px(10.0)));
+    assert!((span.letter_spacing - 2.0).abs() < 1e-4);
+    let em = s("em");
+    assert_eq!(em.color, Rgba::BLACK);
+    assert_eq!(em.font_size, 24.0);
+    let b = s("b");
+    assert_eq!(b.line_height, LineHeight::Px(10.0));
+    assert_eq!(b.font_weight, 700);
+    let q = s("q");
+    assert_eq!(q.resolve(q.border_color[2]), rgb(0, 255, 0), "currentcolor is the element's own color");
+}
+
+#[test]
+fn shorthands() {
+    let html = r#"<style>
+        #a { margin: 1px 2px; padding: 1px 2px 3px; border: 2px dashed #f00; border-left: thick double }
+        #b { font: italic bold 12px/1.5 "Liberation Sans", Arial, sans-serif }
+        #c { background: #fff url("x.png") no-repeat right top; list-style: square inside }
+        #d { margin: 0 auto; border-width: 1px 0; border-style: solid none; overflow: hidden; text-decoration: underline red }
+        #e { margin-block: 5px 6px; padding-inline: 7px; inset: 0 auto auto 0; position: absolute }
+    </style><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    let a = s("#a");
+    assert_eq!(a.margin, [Some(Lp::Px(1.0)), Some(Lp::Px(2.0)), Some(Lp::Px(1.0)), Some(Lp::Px(2.0))]);
+    assert_eq!(a.padding, [Lp::Px(1.0), Lp::Px(2.0), Lp::Px(3.0), Lp::Px(2.0)]);
+    assert_eq!(a.border_width, [2.0, 2.0, 2.0, 5.0]);
+    assert_eq!(a.border_style[0], BorderStyle::Dashed);
+    assert_eq!(a.border_style[3], BorderStyle::Double);
+    assert_eq!(a.border_color[0], Color::Rgba(rgb(255, 0, 0)));
+    assert_eq!(a.border_color[3], Color::Current);
+    let b = s("#b");
+    assert!(b.italic);
+    assert_eq!(b.font_weight, 700);
+    assert_eq!(b.font_size, 12.0);
+    assert_eq!(b.line_height, LineHeight::Number(1.5));
+    assert_eq!(&*b.font_family, &["Liberation Sans".to_string(), "Arial".into(), "sans-serif".into()]);
+    let c = s("#c");
+    assert_eq!(c.background_color, rgb(255, 255, 255));
+    assert_eq!(c.background_image.as_deref(), Some("x.png"));
+    assert_eq!(c.background_repeat, Repeat::NoRepeat);
+    assert_eq!(c.background_position, (Lp::Pct(100.0), Lp::Pct(0.0)));
+    assert_eq!(c.list_style_type, "square");
+    assert!(c.list_style_inside);
+    let dd = s("#d");
+    assert_eq!(dd.margin[1], None);
+    assert_eq!(dd.border_width, [1.0, 0.0, 1.0, 0.0]);
+    assert_eq!(dd.overflow_x, Overflow::Hidden);
+    assert_eq!(dd.decorations_in_effect, 1);
+    assert_eq!(dd.decorations_color, rgb(255, 0, 0));
+    let e = s("#e");
+    assert_eq!(e.margin[0], Some(Lp::Px(5.0)));
+    assert_eq!(e.margin[2], Some(Lp::Px(6.0)));
+    assert_eq!(e.padding[1], Lp::Px(7.0));
+    assert_eq!(e.inset, [Some(Lp::ZERO), None, None, Some(Lp::ZERO)]);
+    assert_eq!(e.position, Position::Absolute);
+}
+
+#[test]
+fn invalid_values_are_dropped() {
+    let html = r#"<style>
+        p { color: green; color: nonsense; margin-top: 5px; margin-top: 5; width: -3px; display: inline-block; display: weird }
+        p { padding: 1px 2px 3px 4px 5px; font-size: 20px; font-size: var(--x); }
+        @media (min-width: 2000px) { p { color: red } }
+        @media screen and (max-width: 1100px) { p { text-align: center } }
+        @media print { p { color: red } }
+        @supports (display: grid) { p { visibility: hidden } }
+        @supports (display: weird) { p { color: red } }
+        @font-face { font-family: X; src: url(x.woff) }
+        p:unknown-pseudo, p { color: red }
+    </style><p>x</p>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let p = st.get(find(&d, "p")).unwrap().clone();
+    assert_eq!(p.color, rgb(0, 128, 0));
+    assert_eq!(p.margin[0], Some(Lp::Px(5.0)));
+    assert_eq!(p.width, None);
+    assert_eq!(p.display, Display::InlineBlock);
+    assert_eq!(p.padding[0], Lp::ZERO);
+    assert_eq!(p.font_size, 20.0);
+    assert_eq!(p.text_align, TextAlign::Center);
+    assert!(!p.visible);
+}
+
+#[test]
+fn media_queries() {
+    let html = r#"<style>
+        p { color: black }
+        @media (max-width: 600px) { p { color: red } }
+        @media (600px < width <= 900px) { p { color: green } }
+        @media not all and (orientation: portrait) { p { margin-top: 1px } }
+        @media screen, print and (min-width: 1px) { p { margin-left: 2px } }
+    </style><p>x</p>"#;
+    for (w, h, col, top) in [(500.0, 900.0, rgb(255, 0, 0), 16.0), (800.0, 600.0, rgb(0, 128, 0), 1.0), (1200.0, 800.0, Rgba::BLACK, 1.0)] {
+        let (d, st) = styled(html, Device { width: w, height: h, print: false });
+        let p = st.get(find(&d, "p")).unwrap().clone();
+        assert_eq!(p.color, col, "width {}", w);
+        assert_eq!(p.margin[0], Some(Lp::Px(top)), "width {}", w);
+        assert_eq!(p.margin[3], Some(Lp::Px(2.0)));
+    }
+}
+
+#[test]
+fn blockification_and_pseudo_elements() {
+    let html = r#"<style>
+        .f { float: left } .a { position: absolute; float: right } td.x { float: left }
+        p::before { content: "[" attr(title) "]"; color: red } p::after { content: none }
+        li::marker { color: blue }
+    </style><span class=f>1</span><span class=a>2</span><table><tr><td class=x>3</td></tr></table>
+    <p title=t>x</p><ul><li>y</li></ul>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s(".f").display, Display::Block);
+    assert_eq!(s(".a").display, Display::Block);
+    assert_eq!(s(".a").float, Float::None);
+    assert_eq!(s("td.x").display, Display::Block);
+    let p = find(&d, "p");
+    let before = st.before(p).expect("::before");
+    assert_eq!(before.color, rgb(255, 0, 0));
+    assert_eq!(before.content.as_ref().unwrap().len(), 3);
+    assert!(st.after(p).is_none(), "content: none generates no box");
+    assert_eq!(st.marker(find(&d, "li")).unwrap().color, rgb(0, 0, 255));
+}
+
+#[test]
+fn presentational_hints() {
+    let html = r##"<body bgcolor="#ffcc00" text=navy><table border=1 cellpadding=4 cellspacing=0 width=80% align=center>
+        <tr><td bgcolor=red align=right valign=top nowrap width=30>a</td></tr></table>
+        <font color=green size=5 face="Arial">f</font><center>c</center><img src=x width=10 height="20" align=left>
+        <hr size=1 noshade><p align=center>p</p></body>"##;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("body").background_color, rgb(255, 204, 0));
+    assert_eq!(s("body").color, rgb(0, 0, 128));
+    let t = s("table");
+    assert_eq!(t.width, Some(Lp::Pct(80.0)));
+    assert_eq!(t.margin[1], None);
+    assert_eq!(t.border_width[0], 1.0);
+    assert_eq!(t.border_spacing, (0.0, 0.0));
+    let td = s("td");
+    assert_eq!(td.background_color, rgb(255, 0, 0));
+    assert_eq!(td.text_align, TextAlign::Right);
+    assert_eq!(td.vertical_align, VerticalAlign::Top);
+    assert_eq!(td.white_space, WhiteSpace::NoWrap);
+    assert_eq!(td.padding[0], Lp::Px(4.0));
+    assert_eq!(td.border_width[0], 1.0);
+    assert_eq!(td.width, Some(Lp::Px(30.0)));
+    let f = s("font");
+    assert_eq!(f.color, rgb(0, 128, 0));
+    assert_eq!(f.font_size, 24.0);
+    assert_eq!(&*f.font_family, &["Arial".to_string()]);
+    assert_eq!(s("center").text_align, TextAlign::Center);
+    let img = s("img");
+    assert_eq!((img.width, img.height), (Some(Lp::Px(10.0)), Some(Lp::Px(20.0))));
+    assert_eq!(img.float, Float::Left);
+    assert_eq!(s("hr").border_style[0], BorderStyle::Solid);
+    assert_eq!(s("p").text_align, TextAlign::Center);
+}
+
+#[test]
+fn style_sharing_keeps_results() {
+    let mut html = String::from("<style>li:nth-child(odd){color:red} li.x{color:blue}</style><ul>");
+    for i in 0..200 {
+        html.push_str(if i % 7 == 0 { "<li class=x>a</li>" } else { "<li>a</li>" });
+    }
+    let (d, st) = styled(&html, DESKTOP);
+    let lis = cyber_web::css::selectors::select_all(&d, Document::ROOT, &parse_list_str("li").unwrap());
+    for (i, &li) in lis.iter().enumerate() {
+        let want = if i % 7 == 0 { rgb(0, 0, 255) } else if i % 2 == 0 { rgb(255, 0, 0) } else { Rgba::BLACK };
+        assert_eq!(st.get(li).unwrap().color, want, "li {}", i);
+    }
+}
+
+#[test]
+fn ancestor_filter_changes_nothing() {
+    // Each selector colours what it matches; the cascade (with the filter) must agree with select_all (without).
+    let sels = ["div.a p + p span", "#m > ul li.k", "section div:not(.a) em", ".a ~ div i", "body > div.a > p", "ul ul li", "div p ~ p b"];
+    let page = r#"<div class=a id=m><p>1 <span>s</span></p><p>2 <span>t</span><b>b</b></p>
+        <ul><li class=k>k<ul><li>i</li></ul></li></ul></div><div><i>x</i><em>e</em></div>
+        <section><div class="a b"><em>f</em></div><div><em>g</em></div></section>"#;
+    for (i, sel) in sels.iter().enumerate() {
+        let css = format!("<style>{} {{ z-index: {} }}</style>", sel, i + 1);
+        let (d, st) = styled(&(css + page), DESKTOP);
+        let want = cyber_web::css::selectors::select_all(&d, Document::ROOT, &parse_list_str(sel).unwrap());
+        assert!(!want.is_empty(), "{}", sel);
+        for n in 0..d.nodes.len() {
+            if let Some(s) = st.get(n) {
+                assert_eq!(s.z_index == Some(i as i32 + 1), want.contains(&n), "{} node {}", sel, n);
+            }
+        }
+    }
+}

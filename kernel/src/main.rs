@@ -439,6 +439,12 @@ fn run_tests() -> ! {
     test_documents(); // P6-TUF-53
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
+    #[cfg(feature = "test-navigator-stil")]
+    test_navigator_style(); // P6-TUF-90
+    #[cfg(feature = "test-navigator-public")]
+    test_navigator_public(); // P6-TUF-90
+    #[cfg(feature = "test-navigator-n1")]
+    test_navigator_n1(); // P6-TUF-92
     #[cfg(feature = "test-dispozitive")]
     test_devices(); // P6-TUF-54
     #[cfg(feature = "test-retea-setari")]
@@ -3947,7 +3953,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -4851,7 +4857,7 @@ fn test_documents() {
 
 /// P6-TUF-51 (coada #49), scenario `navigator`: the window browser on the test site (tools/web-test-server.py,
 /// `/navigator`): the page with its heading, links, form and the PNG inside a link (screenshot); Tab + Enter opens the
-/// first link, Backspace comes back; the zip is downloaded to /disk/descarcari (bytes checked, noted as from the
+/// first link, Backspace comes back; the zip is downloaded to /disk/primite (bytes checked, noted as from the
 /// internet, the page stays); the search field filled and sent (GET /cauta?q=...); a bookmark shows on the home page;
 /// a host whose certificate does not match gets the warning page.
 #[cfg(feature = "test-navigator")]
@@ -4895,14 +4901,14 @@ fn test_navigator() {
     // Tab 2 = the zip: downloaded, the page stays.
     tabs(2);
     key(Key::Enter, 3000);
-    let zip = fs::read_all("/disk/descarcari/fisier.zip").expect("test navigator: fisierul descarcat lipseste");
+    let zip = fs::read_all("/disk/primite/fisier.zip").expect("test navigator: fisierul descarcat lipseste");
     assert!(zip.len() == 4 + 1024 && zip.starts_with(b"PK\x03\x04") && zip[4..].iter().enumerate().all(|(i, &b)| b == (i % 256) as u8), "test navigator: fisierul descarcat difera ({} octeti)", zip.len());
-    let note = String::from_utf8(fs::read_all("/disk/descarcari/.de-pe-internet.txt").unwrap_or_default()).unwrap_or_default();
+    let note = String::from_utf8(fs::read_all("/disk/primite/.de-pe-internet.txt").unwrap_or_default()).unwrap_or_default();
     assert!(note.starts_with("fisier.zip\thttps://test.cyber.local:18447/fisier.zip"), "test navigator: nota descarcarii: {:?}", note);
     serial_println!("test: navigator: fisier.zip descarcat ({} octeti), notat ca venit de pe internet", zip.len());
     // The same link again (still chosen): a second copy, never over the first.
     key(Key::Enter, 3000);
-    let again = fs::read_all("/disk/descarcari/fisier-2.zip").expect("test navigator: a doua descarcare lipseste");
+    let again = fs::read_all("/disk/primite/fisier-2.zip").expect("test navigator: a doua descarcare lipseste");
     assert!(again == zip, "test navigator: a doua descarcare difera");
     serial_println!("test: navigator: a doua descarcare -> fisier-2.zip");
     // Tab 4 = the search field (after the picture's link): Enter, write, Enter sends the form.
@@ -4931,6 +4937,107 @@ fn test_navigator() {
     proc::kill(bad);
     proc::wait(bad);
     serial_println!("test: navigator OK");
+}
+
+/// P6-TUF-90 (coada #95), scenario `navigator-stil`: the browser v2 on the test page /stil2 (colours, backgrounds, a
+/// centred block, white text on white, a table in columns, a nested table cell by cell, a picture): the screenshot,
+/// then the tabs: Ctrl+T opens the home page in a second tab, Ctrl+K / Ctrl+J move between them, Ctrl+W closes one
+/// and the first tab comes back with its page (and its picture loaded again).
+#[cfg(feature = "test-navigator-stil")]
+fn test_navigator_style() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let site = "https://test.cyber.local:18447/stil2";
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", site, "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-stil: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(4000); // the page, then its picture
+    serial_println!("NAVIGATOR-STIL: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Ctrl('t'), 1500);
+    key(Key::Ctrl('k'), 2500);
+    key(Key::Ctrl('j'), 1500);
+    key(Key::Ctrl('w'), 2500);
+    key(Key::Ctrl('w'), 800); // the last tab is never closed
+    key(Key::Escape, 300);
+    assert!(proc::wait(nav) == 0, "test navigator-stil: Esc nu inchide");
+    serial_println!("test: navigator-stil OK");
+}
+
+/// P6-TUF-92 (coada #95, N1), scenario `navigator-n1`: the browser on our own engine, page /n1 (a linked stylesheet,
+/// a float, a complex table, lists, font sizes, a picture with its size): the screenshot, then a mouse click on the
+/// link the page puts at a known place (`position: absolute; left: 600px; top: 420px`): the hit test on the laid-out
+/// boxes must find it and open its page; Backspace comes back, Esc closes.
+#[cfg(feature = "test-navigator-n1")]
+fn test_navigator_n1() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    let site = "https://test.cyber.local:18447/n1";
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", site, "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-n1: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(5000); // the page, its stylesheet, then its picture
+    serial_println!("NAVIGATOR-N1: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // The link: page (600, 420) + its padding; the page starts 70 px below the window's top.
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (sx + 620, sy + 70 + 432);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(3000);
+    push_key(Key::Backspace);
+    sched::sleep_ms(3000);
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    assert!(proc::wait(nav) == 0, "test navigator-n1: Esc nu inchide");
+    serial_println!("test: navigator-n1 OK");
+}
+
+/// P6-TUF-90 (coada #95), scenario `navigator-public` (needs the internet, CYBER_NET=1): three simple public sites
+/// through verified HTTPS, each in its own tab (Ctrl+T, Ctrl+L, the address, Enter); the scenario checks their titles.
+#[cfg(feature = "test-navigator-public")]
+fn test_navigator_public() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", "https://example.com/"]).expect("test: /bin/navigator");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-public: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(8000);
+    for url in ["https://www.debian.org/", "https://www.gnu.org/"] {
+        key(Key::Ctrl('t'), 1500);
+        key(Key::Ctrl('l'), 300);
+        for c in url.chars() {
+            key(Key::Char(c), 40);
+        }
+        key(Key::Enter, 12000);
+    }
+    serial_println!("NAVIGATOR-PUBLIC: captura");
+    sched::sleep_ms(1500);
+    key(Key::Escape, 300);
+    assert!(proc::wait(nav) == 0, "test navigator-public: Esc nu inchide");
+    serial_println!("test: navigator-public OK");
 }
 
 /// P6-TUF-57 (coada #55), scenario `prezentare`: the slideshow over the whole screen (no frame, at 0,0) on the four test
@@ -7600,8 +7707,47 @@ fn test_keyboard() {
     info!("test: tastatura OK");
 }
 
+/// P6-391: set on the first panic; a panic inside the handler (e.g. the heap is full and the message needs memory) goes
+/// straight to the end.
+static PANICKING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-391 (centre note 7 Dec 06:03): after a panic during the automatic list nobody sees the screen and the safety clock
+/// thread no longer runs, so the workstation stayed in the OS all night. Here the machine restarts by itself after ~15 s
+/// (busy wait on the TSC, interrupts may be off); the next boot from the stick finds `auto/in-lucru.txt` and writes
+/// INTRERUPT in the report. Attended (no list) the screen keeps the message, as before.
+/// P6-391: how long the screen keeps the message before the unattended restart (test builds: 1 s).
+#[cfg(not(feature = "qemu-test"))]
+const PANIC_REBOOT_US: u64 = 15_000_000;
+#[cfg(feature = "qemu-test")]
+const PANIC_REBOOT_US: u64 = 1_000_000;
+
+/// Test builds outside a list: QEMU exits with the failure code (scenario `panic`), as before P6-391.
+fn panic_end() -> ! {
+    if shell::auto::unattended() {
+        let t0 = time::since_boot_us();
+        let mut spins: u64 = 0;
+        loop {
+            core::hint::spin_loop();
+            spins += 1;
+            match (t0, time::since_boot_us()) {
+                (Some(a), Some(b)) if b.saturating_sub(a) >= PANIC_REBOOT_US => break,
+                (None, _) | (_, None) if spins > 300_000_000 => break,
+                _ => {}
+            }
+        }
+        power::reboot(None)
+    }
+    #[cfg(feature = "qemu-test")]
+    qemu::exit(qemu::ExitCode::Failed);
+    #[cfg(not(feature = "qemu-test"))]
+    halt_forever()
+}
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
+    if PANICKING.swap(true, core::sync::atomic::Ordering::SeqCst) {
+        panic_end();
+    }
     // The panicking code may hold an output lock; break it so the message always gets out.
     drivers::serial::force_unlock();
     gfx::console::force_unlock();
@@ -7611,8 +7757,8 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     }
     // P6-98 (C-148 point 1): the gpu journal's held rows go to the stick first (never waits for a lock).
     drivers::gpu_i6::panic_flush();
-    #[cfg(feature = "qemu-test")]
-    qemu::exit(qemu::ExitCode::Failed);
-    #[cfg(not(feature = "qemu-test"))]
-    halt_forever();
+    if shell::auto::unattended() {
+        error!("PANIC in lista automata: repornesc in ~{} s (la urmatoarea pornire de pe stick raportul primeste INTRERUPT)", PANIC_REBOOT_US / 1_000_000);
+    }
+    panic_end()
 }

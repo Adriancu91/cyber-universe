@@ -260,6 +260,9 @@ fn open_with(url: &str, method: &str, body: &[u8], page: usize, opts: &Options) 
             links: Vec::new(),
             forms: Vec::new(),
             images: Vec::new(),
+            styles: Vec::new(),
+            page_bg: None,
+            tables: 0,
         }
     };
     let mut links = Vec::new();

@@ -48,6 +48,24 @@ impl Canvas<'_> {
         }
         s.chars().count() * advance
     }
+
+    /// P6-TUF-90: as `text`, leaning to the right (italic): the top rows of each glyph are moved right, a pixel for
+    /// every few rows.
+    pub fn text_italic(&mut self, x: usize, y: usize, s: &str, color: u32, scale: usize) -> usize {
+        let advance = (GLYPH_W + 1) * scale;
+        for (i, c) in s.chars().enumerate() {
+            let x0 = x + i * advance;
+            for (gy, bits) in font::glyph(c).iter().enumerate() {
+                let lean = (GLYPH_H - 1 - gy) * scale / 4;
+                for gx in 0..GLYPH_W {
+                    if bits & (1 << (GLYPH_W - 1 - gx)) != 0 {
+                        self.fill(x0 + gx * scale + lean, y + gy * scale, scale, scale, color);
+                    }
+                }
+            }
+        }
+        s.chars().count() * advance
+    }
 }
 
 pub const KEY_UP: char = '\u{F700}';

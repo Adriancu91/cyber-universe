@@ -1,16 +1,22 @@
-//! The window browser (P6-TUF-51, coada #49 of the TUF lab = O4 a): simple pages in a window, without JavaScript.
-//! The page comes from the same pieces as /bin/web (html.rs with the window marks, http_client.rs: HTTPS only with a
-//! checked certificate, web_get.rs); titles are big, links blue and underlined (a click opens them), pictures (PNG,
-//! JPEG, BMP) stand in the page, form fields are filled in the address bar and sent with Enter.
+//! The window browser (P6-TUF-51, coada #49 of the TUF lab = O4 a; P6-TUF-92 = treapta N1 of coada #95): pages in a
+//! window, without JavaScript, drawn by our own web engine (`web/`, the crate `cyber_web`): HTML5 as the WHATWG
+//! standard parses it, the page's CSS (its `<style>` elements, `style` attributes and the stylesheets it links to),
+//! the cascade, CSS 2.1 layout (blocks, lines, floats, positioning, tables, lists) and text in the Go fonts of
+//! /fonts. The page comes over HTTPS only with a checked certificate (http_client.rs, web_get.rs); pictures (PNG,
+//! JPEG, BMP) take their place in the page as they arrive.
 //!   navigator [adresa]          without an address: the home page (bookmarks and the latest pages visited)
 //! Bar: Inapoi, Inainte, Reincarca, Acasa, the address (a click or Ctrl+L to write; Enter opens), Semn (bookmark).
-//! Keys on the page: Up/Down, Home/End, Space = one screen down, Backspace = back, Tab = next link, Enter = open it,
-//! Ctrl+D = bookmark, Esc = close. A link to a file that is not a page (or sent as an attachment) is downloaded to
-//! /usb/descarcari/ (/disk/descarcari/ when the stick cannot be written), never over another file, never started;
-//! each one is noted in `.de-pe-internet.txt` of that folder ("downloaded from the internet").
+//! Keys on the page: Up/Down, Home/End, Space = one screen down, Backspace = back, Tab = next link or field, Enter =
+//! open it (in a field: write in it, Enter sends the form), Ctrl+D = bookmark, Esc = close. A click on a link opens
+//! it, on a field writes in it, on a button sends the form. A link to a file that is not a page (or sent as an
+//! attachment) is downloaded to /usb/primite/ (/disk/primite/ when the stick cannot be written), never over another
+//! file, never started; each one is noted in `.de-pe-internet.txt` of that folder ("downloaded from the internet").
+//! Tabs: a strip under the bar, at most 6; Ctrl+T = a new tab, Ctrl+W = close it, Ctrl+J / Ctrl+K = next / previous,
+//! a right click on a link opens it in a new tab.
 //! Cookies are not kept at all (none sent, none saved); passwords are never saved.
 //! Test option: --adresa A (connect to A instead of resolving the name), as /bin/web.
-//! Inspiration (ideas only): simple graphical and text browsers; WHATWG HTML and RFC 9110/6266 as references.
+//! Inspiration (ideas only): WHATWG HTML, CSS 2.1 and RFC 9110 / 6266 as references; the engine's sources are listed
+//! in web/README.md.
 #![no_std]
 #![no_main]
 
@@ -34,11 +40,19 @@ mod jpeg;
 #[allow(dead_code)]
 mod bmp;
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use cyber_user::gfx::{Canvas, Event, KEY_DOWN, KEY_END, KEY_HOME, KEY_UP, Window};
 use cyber_user::{error_text, println};
+use cyber_web::css::media::{self, Device};
+use cyber_web::css::sheet::{Origin, Sheet};
+use cyber_web::dom::{Document, NodeId};
+use cyber_web::font::{FontSet, Generic, Slot};
+use cyber_web::layout::{Layout, Rect, Resources};
+use cyber_web::paint::{self, DisplayList, Images, Item};
+use cyber_web::style::{Styles, style_document};
 
 cyber_user::entry!(main);
 cyber_user::heap!(56 * 1024 * 1024);
@@ -47,31 +61,33 @@ const W: usize = 960;
 const H: usize = 660;
 const BAR_H: usize = 40;
 const STATUS_H: usize = 20;
-const MARGIN: usize = 16;
-const PAGE_Y: usize = BAR_H + 6;
+/// P6-TUF-90: the strip of tabs under the bar.
+const TAB_H: usize = 24;
+const MAX_TABS: usize = 6;
+const PAGE_Y: usize = BAR_H + TAB_H + 6;
 const PAGE_H: usize = H - PAGE_Y - STATUS_H;
 const SCROLLBAR: usize = 10;
-/// Characters per line of text (letters at scale 2 = 12 px).
-const COLS: usize = (W - 2 * MARGIN - SCROLLBAR) / 12;
+/// The width the page is laid out in.
+const PAGE_W: usize = W - SCROLLBAR;
 const LINE_H: usize = 22;
 const HOME: &str = "acasa:";
-/// The largest page and picture read, and the largest download (all kept in memory in this first version).
+/// The largest page, stylesheet and picture read, and the largest download (all kept in memory).
 const MAX_PAGE: usize = 2 * 1024 * 1024;
+const MAX_CSS: usize = 1024 * 1024;
+const MAX_SHEETS: usize = 12;
 const MAX_PICTURE: usize = 4 * 1024 * 1024;
 const MAX_DOWNLOAD: usize = 16 * 1024 * 1024;
 const MAX_PICTURES: usize = 40;
-const PIC_MAX_H: usize = 420;
+/// A picture larger than this is made smaller (memory); its place in the page keeps the size the page asks for.
+const PIC_MAX_W: usize = PAGE_W;
+const PIC_MAX_H: usize = 1600;
 
 const BG: u32 = 0x00_FF_FF_FF;
 const BAR: u32 = 0x00_F4_F6_F8;
 const TEXT: u32 = 0x00_10_18_20;
 const DIM: u32 = 0x00_60_70_80;
-const BLUE: u32 = 0x00_1A_5F_B4;
-const LINK: u32 = 0x00_1A_5F_B4;
-const FIELD: u32 = 0x00_E8_F0_FA;
 const BUTTON: u32 = 0x00_20_70_C0;
 const WHITE: u32 = 0x00_FF_FF_FF;
-const FOCUS: u32 = 0x00_C8_DC_F0;
 const WARN: u32 = 0x00_B0_30_20;
 
 /// The buttons of the bar: label, x, width; the address box is between them.
@@ -81,7 +97,7 @@ const ADDR_W: usize = W - 54 - 6 - ADDR_X;
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
-/// What a piece of the page does when clicked.
+/// What a part of the page does when clicked.
 #[derive(Clone, PartialEq, Debug)]
 enum Target {
     Link(usize),
@@ -89,42 +105,63 @@ enum Target {
     Submit(usize),
 }
 
-/// A piece of a line: its text, and what it does.
-struct Seg {
-    text: String,
-    target: Option<Target>,
-}
-
-enum RowKind {
-    Text(Vec<Seg>),
-    Heading(u8, Vec<Seg>),
-    /// Picture number (from 0) and its alt text; the link it opens, if it is inside one.
-    Picture(usize, String, Option<usize>),
-}
-
-struct Row {
-    kind: RowKind,
-    indent: usize,
-}
-
-/// A decoded picture, already made small enough for the page.
+/// A decoded picture, made small enough to keep.
 struct Pic {
     w: usize,
     h: usize,
     px: Vec<u32>,
 }
 
+/// The page as the engine sees it: the DOM, its styles, the laid-out boxes and what to draw.
+struct Engine {
+    doc: Document,
+    styles: Styles,
+    lay: Layout,
+    list: DisplayList,
+}
+
 struct Page {
     url: String,
     title: String,
-    rows: Vec<Row>,
-    links: Vec<String>,
-    images: Vec<String>,
-    forms: Vec<html::Form>,
-    /// Pictures: not tried yet (None), failed (Some(None)), decoded.
-    pics: Vec<Option<Option<Pic>>>,
-    /// A warning page (certificate, network...): drawn in red.
+    /// A warning page (certificate, network...): the address is drawn in red.
     error: bool,
+    engine: Option<Engine>,
+    /// Every link (`a href`), resolved, in page order; `targets` points into it.
+    links: Vec<String>,
+    /// The pictures (`img src`), resolved, with their elements; not tried yet (None), failed (Some(None)), decoded.
+    images: Vec<String>,
+    img_nodes: Vec<NodeId>,
+    pics: Vec<Option<Option<Pic>>>,
+    forms: Vec<html::Form>,
+    /// Links, fields and buttons in page order, with their elements: what Tab goes through and clicks find.
+    targets: Vec<(Target, NodeId)>,
+    /// The page's stylesheets (its `<style>` elements and the linked ones that loaded).
+    sheets: usize,
+}
+
+/// P6-TUF-90: a tab not shown: its page (pictures let go), its history and where it was.
+struct Tab {
+    page: Page,
+    back: Vec<String>,
+    forward: Vec<String>,
+    scroll: usize,
+    chosen: Option<Target>,
+}
+
+fn empty_page() -> Page {
+    Page {
+        url: String::from(HOME),
+        title: String::new(),
+        error: false,
+        engine: None,
+        links: Vec::new(),
+        images: Vec::new(),
+        img_nodes: Vec::new(),
+        pics: Vec::new(),
+        forms: Vec::new(),
+        targets: Vec::new(),
+        sheets: 0,
+    }
 }
 
 /// Where the bar's text box is used: the address, or a form field (form, field name).
@@ -146,10 +183,338 @@ struct Browser {
     chosen: Option<Target>,
     status: String,
     address: Option<String>,
-    /// Clickable places of the last drawing: x, y, w, h (window coordinates), target.
-    spots: Vec<(usize, usize, usize, usize, Target)>,
-    /// The height of the whole page as last laid out.
-    total_h: usize,
+    /// P6-TUF-90: the tabs; the one shown (`active`) is None there, its state is in the fields above.
+    tabs: Vec<Option<Tab>>,
+    active: usize,
+    fonts: FontSet,
+}
+
+/// The pictures of a page, for layout (their sizes) and painting (their pixels).
+struct PicSet<'a> {
+    nodes: &'a [NodeId],
+    pics: &'a [Option<Option<Pic>>],
+}
+
+impl PicSet<'_> {
+    fn get(&self, node: NodeId) -> Option<&Pic> {
+        let i = self.nodes.iter().position(|&n| n == node)?;
+        match self.pics.get(i) {
+            Some(Some(Some(p))) => Some(p),
+            _ => None,
+        }
+    }
+}
+
+impl Resources for PicSet<'_> {
+    fn image_size(&self, node: NodeId) -> Option<(f32, f32)> {
+        self.get(node).map(|p| (p.w as f32, p.h as f32))
+    }
+}
+
+impl Images for PicSet<'_> {
+    fn picture(&self, node: NodeId) -> Option<(&[u32], usize, usize)> {
+        self.get(node).map(|p| (&p.px[..], p.w, p.h))
+    }
+}
+
+fn device() -> Device {
+    Device { width: PAGE_W as f32, height: PAGE_H as f32, print: false }
+}
+
+/// The Go fonts from /fonts (read once; they stay for the program's life).
+fn load_fonts() -> FontSet {
+    let mut s = FontSet::new();
+    let all: [(&str, &[Generic], Slot); 6] = [
+        ("Go-Regular.ttf", &[Generic::Sans, Generic::Serif], Slot::Regular),
+        ("Go-Bold.ttf", &[Generic::Sans, Generic::Serif], Slot::Bold),
+        ("Go-Italic.ttf", &[Generic::Sans, Generic::Serif], Slot::Italic),
+        ("Go-Bold-Italic.ttf", &[Generic::Sans, Generic::Serif], Slot::BoldItalic),
+        ("Go-Mono.ttf", &[Generic::Mono], Slot::Regular),
+        ("Go-Mono-Bold.ttf", &[Generic::Mono], Slot::Bold),
+    ];
+    for (name, g, slot) in all {
+        match read_all(&format!("/fonts/{}", name), 1024 * 1024) {
+            Some(d) => {
+                let d: &'static [u8] = d.leak();
+                if s.add(d, g, slot).is_err() {
+                    println!("navigator: fontul {} nu se poate citi", name);
+                }
+            }
+            None => println!("navigator: lipseste fontul /fonts/{}", name),
+        }
+    }
+    s
+}
+
+/// A picture made small enough to keep (at most `PIC_MAX_W` x `PIC_MAX_H`, proportions kept).
+fn shrink(p: png::Picture) -> Pic {
+    let step = p.width.div_ceil(PIC_MAX_W).max(p.height.div_ceil(PIC_MAX_H)).max(1);
+    if step == 1 {
+        return Pic { w: p.width, h: p.height, px: p.pixels };
+    }
+    let (w, h) = (p.width.div_ceil(step), p.height.div_ceil(step));
+    let mut px = alloc::vec![0u32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            px[y * w + x] = p.pixels[(y * step).min(p.height - 1) * p.width + (x * step).min(p.width - 1)];
+        }
+    }
+    Pic { w, h, px }
+}
+
+/// White space collapsed (for titles).
+fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_text_field(kind: &str) -> bool {
+    matches!(kind, "" | "text" | "search" | "email" | "url" | "tel" | "number" | "password")
+}
+
+/// One stylesheet of the page, in page order.
+enum SheetSrc {
+    Inline(String),
+    Link(String),
+}
+
+/// The page made from HTML (or plain) text. `fetch` brings the linked stylesheets (None when there is no network).
+fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut dyn FnMut(&str) -> Option<String>) -> Page {
+    let looks_html = text.trim_start().starts_with('<') || text.contains("<html") || text.contains("<p") || text.contains("<body");
+    let doc = if looks_html {
+        cyber_web::html::parse(text, cyber_web::html::Options::default())
+    } else {
+        cyber_web::html::parse(&format!("<pre>{}</pre>", escape(text)), cyber_web::html::Options::default())
+    };
+    let dev = device();
+    let mut page = empty_page();
+    page.url = String::from(url);
+    page.error = error;
+    let mut base = String::from(url);
+    let mut sources: Vec<SheetSrc> = Vec::new();
+    let mut form_of: BTreeMap<NodeId, usize> = BTreeMap::new();
+    // The elements in page order.
+    let mut order = Vec::new();
+    let mut stack = alloc::vec![Document::ROOT];
+    while let Some(n) = stack.pop() {
+        order.push(n);
+        stack.extend(doc.children(n).iter().rev());
+    }
+    for &n in &order {
+        let Some(e) = doc.element(n) else { continue };
+        if e.ns != cyber_web::dom::Ns::Html {
+            continue;
+        }
+        let attr = |a: &str| e.attr(a).map(|v| v.trim());
+        match e.name.as_str() {
+            "title" if page.title.is_empty() => page.title = collapse(&doc.text_content(n)),
+            "base" => {
+                if let Some(h) = attr("href").and_then(|h| html::resolve(url, h)) {
+                    base = h;
+                }
+            }
+            "style" => {
+                if attr("media").is_none_or(|m| media::eval_str(m, &dev)) {
+                    sources.push(SheetSrc::Inline(doc.text_content(n)));
+                }
+            }
+            "link" => {
+                let rel = attr("rel").unwrap_or("").to_ascii_lowercase();
+                let stylesheet = rel.split_ascii_whitespace().any(|r| r == "stylesheet") && !rel.contains("alternate");
+                if stylesheet && attr("media").is_none_or(|m| media::eval_str(m, &dev)) {
+                    if let Some(h) = attr("href").and_then(|h| html::resolve(&base, h)) {
+                        sources.push(SheetSrc::Link(h));
+                    }
+                }
+            }
+            "a" => {
+                if let Some(h) = attr("href") {
+                    if !h.to_ascii_lowercase().starts_with("javascript:") {
+                        let full = html::resolve(&base, h).unwrap_or_else(|| String::from(h));
+                        page.targets.push((Target::Link(page.links.len()), n));
+                        page.links.push(full);
+                    }
+                }
+            }
+            "img" => {
+                if let Some(s) = attr("src").filter(|s| !s.is_empty()) {
+                    page.images.push(html::resolve(&base, s).unwrap_or_else(|| String::from(s)));
+                    page.img_nodes.push(n);
+                }
+            }
+            "form" => {
+                form_of.insert(n, page.forms.len());
+                let method = attr("method").unwrap_or("get").to_ascii_lowercase();
+                page.forms.push(html::Form { action: String::from(attr("action").unwrap_or("")), method, fields: Vec::new() });
+            }
+            "input" | "textarea" | "select" | "button" => {
+                // The form it belongs to: the nearest form element around it.
+                let mut p = doc.parent(n);
+                let f = loop {
+                    match p {
+                        Some(q) if form_of.contains_key(&q) => break Some(form_of[&q]),
+                        Some(q) => p = doc.parent(q),
+                        None => break None,
+                    }
+                };
+                let Some(f) = f else { continue };
+                let name = String::from(attr("name").unwrap_or(""));
+                let kind = if e.name == "input" { attr("type").unwrap_or("").to_ascii_lowercase() } else { e.name.clone() };
+                let disabled = e.attr("disabled").is_some();
+                let submit = match e.name.as_str() {
+                    "button" => attr("type").is_none_or(|t| t.eq_ignore_ascii_case("submit")),
+                    "input" => kind == "submit" || kind == "image",
+                    _ => false,
+                };
+                if submit {
+                    page.targets.push((Target::Submit(f), n));
+                    continue;
+                }
+                match kind.as_str() {
+                    "button" | "reset" | "file" | "submit" | "image" => {}
+                    "checkbox" | "radio" => {
+                        if e.attr("checked").is_some() && !name.is_empty() && !disabled {
+                            page.forms[f].fields.push((name, String::from(attr("value").unwrap_or("on"))));
+                        }
+                    }
+                    "hidden" => {
+                        if !name.is_empty() {
+                            page.forms[f].fields.push((name, String::from(e.attr("value").unwrap_or(""))));
+                        }
+                    }
+                    "select" => {
+                        // The selected option, else the first.
+                        let mut opts = Vec::new();
+                        let mut st = alloc::vec![n];
+                        while let Some(k) = st.pop() {
+                            if doc.is_html(k, &["option"]) {
+                                opts.push(k);
+                            }
+                            st.extend(doc.children(k).iter().rev());
+                        }
+                        let pick = opts.iter().find(|&&o| doc.element(o).is_some_and(|e| e.attr("selected").is_some())).or(opts.first());
+                        if let (Some(&o), false) = (pick, name.is_empty()) {
+                            let oe = doc.element(o).unwrap();
+                            let v = oe.attr("value").map(String::from).unwrap_or_else(|| collapse(&doc.text_content(o)));
+                            page.forms[f].fields.push((name, v));
+                        }
+                    }
+                    "textarea" => {
+                        if !name.is_empty() {
+                            page.forms[f].fields.push((name.clone(), doc.text_content(n)));
+                            page.targets.push((Target::Field(f, name), n));
+                        }
+                    }
+                    k if is_text_field(k) => {
+                        if !name.is_empty() && !disabled {
+                            page.forms[f].fields.push((name.clone(), String::from(e.attr("value").unwrap_or(""))));
+                            page.targets.push((Target::Field(f, name), n));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    // The stylesheets, in page order (a linked one's @import first, one level deep).
+    let mut sheets = Vec::new();
+    let mut fetched = 0;
+    for s in sources {
+        match s {
+            SheetSrc::Inline(t) => sheets.push(Sheet::parse(&t, Origin::Author)),
+            SheetSrc::Link(u) => {
+                if fetched >= MAX_SHEETS {
+                    continue;
+                }
+                fetched += 1;
+                let Some(t) = fetch(&u) else { continue };
+                let sheet = Sheet::parse(&t, Origin::Author);
+                for (imp, m) in &sheet.imports {
+                    if fetched >= MAX_SHEETS || !media::eval(m, &dev) {
+                        continue;
+                    }
+                    fetched += 1;
+                    if let Some(t) = html::resolve(&u, imp).and_then(|iu| fetch(&iu)) {
+                        sheets.push(Sheet::parse(&t, Origin::Author));
+                    }
+                }
+                sheets.push(sheet);
+            }
+        }
+    }
+    page.sheets = sheets.len();
+    let styles = style_document(&doc, &sheets, dev);
+    page.pics = page.images.iter().map(|_| None).collect();
+    let pics = PicSet { nodes: &page.img_nodes, pics: &page.pics };
+    let lay = cyber_web::layout::layout(&doc, &styles, fonts, &pics, PAGE_W as f32, PAGE_H as f32);
+    let list = paint::build(&lay);
+    page.engine = Some(Engine { doc, styles, lay, list });
+    page
+}
+
+impl Page {
+    /// Lays the page out again (a picture arrived and has its size now).
+    fn relayout(&mut self, fonts: &FontSet) {
+        let Some(e) = self.engine.as_mut() else { return };
+        let pics = PicSet { nodes: &self.img_nodes, pics: &self.pics };
+        e.lay = cyber_web::layout::layout(&e.doc, &e.styles, fonts, &pics, PAGE_W as f32, PAGE_H as f32);
+        e.list = paint::build(&e.lay);
+    }
+
+    fn height(&self) -> usize {
+        self.engine.as_ref().map_or(0, |e| (e.lay.height.max(0.0) + 0.5) as usize)
+    }
+
+    fn boxes(&self) -> usize {
+        self.engine.as_ref().map_or(0, |e| e.lay.boxes.len())
+    }
+
+    /// True when the page shows no text at all.
+    fn blank(&self) -> bool {
+        self.engine.as_ref().is_none_or(|e| e.doc.text_content(Document::ROOT).trim().is_empty())
+    }
+
+    /// The link, field or button at page point (x, y): the element hit, or the nearest one around it.
+    fn target_at(&self, x: f32, y: f32) -> Option<Target> {
+        let e = self.engine.as_ref()?;
+        let mut n = e.list.hit(x, y);
+        while let Some(k) = n {
+            if let Some((t, _)) = self.targets.iter().find(|(_, tn)| *tn == k) {
+                return Some(t.clone());
+            }
+            n = e.doc.parent(k);
+        }
+        None
+    }
+
+    fn node_of(&self, t: &Target) -> Option<NodeId> {
+        self.targets.iter().find(|(o, _)| o == t).map(|(_, n)| *n)
+    }
+
+    /// Where `node` is drawn: the places painted for it or for what is inside it.
+    fn rects_of(&self, node: NodeId) -> Vec<Rect> {
+        let Some(e) = self.engine.as_ref() else { return Vec::new() };
+        e.list
+            .regions
+            .iter()
+            .filter(|g| {
+                let mut k = Some(g.node);
+                while let Some(q) = k {
+                    if q == node {
+                        return true;
+                    }
+                    k = e.doc.parent(q);
+                }
+                false
+            })
+            .map(|g| g.r)
+            .collect()
+    }
+
+    /// The top of a target in the page (for bringing it into sight).
+    fn target_y(&self, node: NodeId) -> usize {
+        self.rects_of(node).iter().map(|r| r.y).fold(f32::MAX, |a, b| if b < a { b } else { a }).max(0.0) as usize
+    }
 }
 
 /// The settings folder (stick first), as the settings use it.
@@ -230,154 +595,6 @@ fn normalise(typed: &str) -> String {
     s
 }
 
-/// The lines of a rendered page made into rows with their pieces (links found, the ` [N]` numbers hidden).
-fn rows_of(doc: &html::Doc) -> Vec<Row> {
-    // The text of all lines with a '\n' between them, each letter with its link number (when inside a link).
-    let mut chars: Vec<char> = Vec::new();
-    for l in &doc.lines {
-        chars.extend(l.chars());
-        chars.push('\n');
-    }
-    let mut link_of: Vec<Option<usize>> = alloc::vec![None; chars.len()];
-    let mut hide: Vec<bool> = alloc::vec![false; chars.len()];
-    let mut open: Option<usize> = None;
-    let mut i = 0;
-    while i < chars.len() {
-        match chars[i] {
-            html::LINK_START => open = Some(i),
-            html::LINK_END => {
-                // Its number: " [N]" after it (maybe on the next line).
-                let mut j = i + 1;
-                while j < chars.len() && (chars[j] == ' ' || chars[j] == '\n') {
-                    j += 1;
-                }
-                let mut k = j;
-                let mut n = 0usize;
-                if chars.get(k) == Some(&'[') {
-                    k += 1;
-                    while let Some(d) = chars.get(k).and_then(|c| c.to_digit(10)) {
-                        n = n * 10 + d as usize;
-                        k += 1;
-                    }
-                }
-                if chars.get(k) == Some(&']') && n > 0 {
-                    let start = open.take().unwrap_or(i);
-                    for (p, slot) in link_of.iter_mut().enumerate().take(i).skip(start) {
-                        if chars[p] != '\n' {
-                            *slot = Some(n - 1);
-                        }
-                    }
-                    for (p, h) in hide.iter_mut().enumerate().take(k + 1).skip(i + 1) {
-                        if chars[p] != '\n' {
-                            *h = true;
-                        }
-                    }
-                    // A link with no text (a picture only) keeps its number visible.
-                    if (start + 1..i).all(|p| chars[p] == ' ' || chars[p] == '\n') {
-                        for p in j..=k {
-                            hide[p] = false;
-                            link_of[p] = Some(n - 1);
-                        }
-                    }
-                    i = k;
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    let mut rows = Vec::new();
-    let mut start = 0;
-    for l in &doc.lines {
-        let n = l.chars().count();
-        let range = start..start + n;
-        start += n + 1;
-        let indent = l.chars().take_while(|&c| c == ' ').count();
-        let body: Vec<usize> = range.clone().skip(indent).collect();
-        let first = body.first().map(|&p| chars[p]);
-        if first == Some(html::IMAGE) {
-            let rest: String = body.iter().skip(1).map(|&p| chars[p]).collect();
-            let (num, alt) = rest.split_once(html::IMAGE).unwrap_or((&rest, ""));
-            let n = num.parse::<usize>().unwrap_or(1).saturating_sub(1);
-            rows.push(Row { kind: RowKind::Picture(n, String::from(alt), body.first().and_then(|&p| link_of[p])), indent });
-            continue;
-        }
-        let (level, skip) = if first == Some(html::HEADING) {
-            (body.get(1).and_then(|&p| chars[p].to_digit(10)).unwrap_or(1) as u8, 2)
-        } else {
-            (0, 0)
-        };
-        let mut segs: Vec<Seg> = Vec::new();
-        for &p in body.iter().skip(skip) {
-            let c = chars[p];
-            if hide[p] || ('\u{E000}'..='\u{E0FF}').contains(&c) {
-                continue;
-            }
-            let target = link_of[p].map(Target::Link);
-            match segs.last_mut() {
-                Some(s) if s.target == target => s.text.push(c),
-                _ => segs.push(Seg { text: c.to_string(), target }),
-            }
-        }
-        // Form pieces in plain text: "[F1.nume: valoare]" (a field) and "[F1: buton ...]" (send).
-        let segs = form_pieces(segs);
-        rows.push(Row { kind: if level > 0 { RowKind::Heading(level, segs) } else { RowKind::Text(segs) }, indent });
-    }
-    rows
-}
-
-/// Splits the plain pieces of a line at the form marks of html.rs and gives them their targets.
-fn form_pieces(segs: Vec<Seg>) -> Vec<Seg> {
-    let mut out = Vec::new();
-    for s in segs {
-        if s.target.is_some() || !s.text.contains("[F") {
-            out.push(s);
-            continue;
-        }
-        let mut rest = s.text.as_str();
-        while let Some(a) = rest.find("[F") {
-            let Some(b) = rest[a..].find(']').map(|b| a + b) else { break };
-            let inner = &rest[a + 2..b];
-            let digits = inner.chars().take_while(|c| c.is_ascii_digit()).count();
-            let form = inner[..digits].parse::<usize>().ok().filter(|&f| f > 0);
-            let after = &inner[digits..];
-            let target = match (form, after.chars().next()) {
-                (Some(f), Some('.')) => after[1..].split_once(':').map(|(name, _)| Target::Field(f - 1, String::from(name))),
-                (Some(f), Some(':')) if after.contains("buton") => Some(Target::Submit(f - 1)),
-                _ => None,
-            };
-            let Some(t) = target else {
-                out.push(Seg { text: String::from(&rest[..b + 1]), target: None });
-                rest = &rest[b + 1..];
-                continue;
-            };
-            if a > 0 {
-                out.push(Seg { text: String::from(&rest[..a]), target: None });
-            }
-            out.push(Seg { text: String::from(&rest[a..b + 1]), target: Some(t) });
-            rest = &rest[b + 1..];
-        }
-        if !rest.is_empty() {
-            out.push(Seg { text: String::from(rest), target: None });
-        }
-    }
-    out
-}
-
-/// A picture made small enough: at most the page's width and `PIC_MAX_H` high (every n-th pixel).
-fn shrink(p: png::Picture) -> Pic {
-    let max_w = W - 2 * MARGIN - SCROLLBAR;
-    let step = p.width.div_ceil(max_w).max(p.height.div_ceil(PIC_MAX_H)).max(1);
-    let (w, h) = (p.width.div_ceil(step), p.height.div_ceil(step));
-    let mut px = alloc::vec![0u32; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            px[y * w + x] = p.pixels[(y * step).min(p.height - 1) * p.width + (x * step).min(p.width - 1)];
-        }
-    }
-    Pic { w, h, px }
-}
-
 fn decode_picture(data: &[u8]) -> Result<png::Picture, String> {
     if png::is_png(data) {
         png::decode(data)
@@ -422,28 +639,22 @@ fn is_download(content_type: Option<&str>, disposition: Option<&str>) -> bool {
     !(t.starts_with("text/") || t.starts_with("image/png") || t.starts_with("image/jpeg") || t.starts_with("image/bmp") || t.contains("html") || t.contains("xml"))
 }
 
+
 impl Browser {
-    fn new(address: Option<String>) -> Browser {
-        let page = Page { url: String::from(HOME), title: String::new(), rows: Vec::new(), links: Vec::new(), images: Vec::new(), forms: Vec::new(), pics: Vec::new(), error: false };
-        Browser { page, back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, spots: Vec::new(), total_h: 0 }
+    fn new(address: Option<String>, fonts: FontSet) -> Browser {
+        Browser { page: empty_page(), back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, tabs: alloc::vec![None], active: 0, fonts }
     }
 
-    /// The page made from HTML text.
-    fn page_from(url: &str, text: &str, error: bool) -> Page {
-        let doc = if text.trim_start().starts_with('<') || text.contains("<html") || text.contains("<p") {
-            html::render_marked(text, COLS)
-        } else {
-            html::Doc { title: String::new(), lines: text.lines().map(String::from).collect(), links: Vec::new(), forms: Vec::new(), images: Vec::new() }
-        };
-        let links = doc.links.iter().map(|l| html::resolve(url, l).unwrap_or_else(|| l.clone())).collect();
-        let images: Vec<String> = doc.images.iter().map(|l| html::resolve(url, l).unwrap_or_else(|| l.clone())).collect();
-        let pics = images.iter().map(|_| None).collect();
-        Page { url: String::from(url), title: doc.title.clone(), rows: rows_of(&doc), links, images, forms: doc.forms, pics, error }
+    /// A page made here (home, warnings): no stylesheets to bring.
+    fn local_page(&self, url: &str, text: &str, error: bool) -> Page {
+        build_page(url, text, error, &self.fonts, &mut |_| None)
     }
 
     /// The home page: the bookmarks, then the latest pages visited.
     fn home(&self) -> Page {
-        let mut h = String::from("<html><head><title>Acasa</title></head><body><h1>Acasa</h1><h2>Semne de carte</h2><ul>");
+        let mut h = String::from(
+            "<html><head><title>Acasa</title><style>body{font-family:sans-serif;margin:24px 32px;color:#102030} h1{color:#1a5fb4} li{margin:4px 0}</style></head><body><h1>Acasa</h1><h2>Semne de carte</h2><ul>",
+        );
         let marks = read_text(&format!("{}/semne.txt", config_dir()));
         let mut any = false;
         for l in marks.lines() {
@@ -470,8 +681,18 @@ impl Browser {
                 break;
             }
         }
-        h.push_str("</ul><p>Scrie o adresa sus (clic pe ea sau Ctrl+L) si apasa Enter. Fara JavaScript; descarcarile merg in dosarul descarcari.</p></body></html>");
-        Browser::page_from(HOME, &h, false)
+        h.push_str("</ul><p>Scrie o adresa sus (clic pe ea sau Ctrl+L) si apasa Enter. Fara JavaScript; descarcarile merg in dosarul primite. Ctrl+T deschide o fila noua.</p></body></html>");
+        self.local_page(HOME, &h, false)
+    }
+
+    /// A warning page in red.
+    fn warning(&self, url: &str, title: &str, paras: &[&str]) -> Page {
+        let mut h = format!("<html><head><title>{0}</title></head><body style=\"font-family:sans-serif;margin:24px 32px;color:#b03020\"><h1>{0}</h1>", escape(title));
+        for p in paras {
+            h.push_str(&format!("<p>{}</p>", p));
+        }
+        h.push_str("</body></html>");
+        self.local_page(url, &h, true)
     }
 
     /// Opens `url` (GET, or POST with `body`); `remember` = the current page goes on the back list.
@@ -504,12 +725,11 @@ impl Browser {
                 Ok(r) => r,
                 Err(e) => {
                     println!("navigator: {}: {}", url, e);
-                    let msg = format!(
-                        "<html><head><title>Nu se poate deschide</title></head><body><h1>Pagina nu se poate deschide</h1><p>{}</p><p>{}</p><p>Verifica adresa si reteaua. Paginile HTTPS se deschid doar cu un certificat verificat; nu exista \"continua oricum\".</p></body></html>",
-                        escape(&url),
-                        escape(&e)
+                    self.page = self.warning(
+                        &url,
+                        "Pagina nu se poate deschide",
+                        &[&escape(&url), &escape(&e), "Verifica adresa si reteaua. Paginile HTTPS se deschid doar cu un certificat verificat; nu exista \"continua oricum\"."],
                     );
-                    self.page = Browser::page_from(&url, &msg, true);
                     self.status = e;
                     return;
                 }
@@ -520,12 +740,8 @@ impl Browser {
                     // P6-369: never from HTTPS down to plain HTTP behind the user's back.
                     if url.starts_with("https://") && !next.starts_with("https://") {
                         println!("navigator: redirectionare refuzata (din HTTPS spre HTTP): {}", next);
-                        let msg = format!(
-                            "<html><head><title>Redirectionare refuzata</title></head><body><h1>Redirectionare refuzata</h1><p>{}</p><p>Pagina sigura (HTTPS) trimitea spre o adresa nesigura: {}</p><p>Daca vrei totusi, scrie adresa sus.</p></body></html>",
-                            escape(&url),
-                            escape(&next)
-                        );
-                        self.page = Browser::page_from(&url, &msg, true);
+                        let why = format!("Pagina sigura (HTTPS) trimitea spre o adresa nesigura: {}", escape(&next));
+                        self.page = self.warning(&url, "Redirectionare refuzata", &[&escape(&url), &why, "Daca vrei totusi, scrie adresa sus."]);
                         self.status = String::from("redirectionare din HTTPS spre HTTP refuzata");
                         return;
                     }
@@ -553,30 +769,115 @@ impl Browser {
         if resp.status == 200 && t.starts_with("image/") {
             // A picture by itself: a page with just it.
             let name = download_name(&url, None);
-            let h = format!("<html><head><title>{}</title></head><body><img src=\"{}\" alt=\"{}\"></body></html>", escape(&name), escape(&url), escape(&name));
-            self.page = Browser::page_from(&url, &h, false);
-            self.page.pics[0] = Some(decode_picture(&resp.body).ok().map(shrink));
+            let h = format!("<html><head><title>{}</title></head><body style=\"margin:8px\"><img src=\"{}\" alt=\"{}\"></body></html>", escape(&name), escape(&url), escape(&name));
+            self.page = self.local_page(&url, &h, false);
+            if let Some(p) = self.page.pics.first_mut() {
+                *p = Some(decode_picture(&resp.body).ok().map(shrink));
+            }
+            self.page.relayout(&self.fonts);
         } else {
             let text = String::from_utf8_lossy(&resp.body[..resp.body.len().min(MAX_PAGE)]).into_owned();
             let error = resp.status != 200;
-            self.page = Browser::page_from(&url, &text, error);
-            if error && self.page.rows.is_empty() {
-                let h = format!("<html><body><h1>Serverul a raspuns {}</h1></body></html>", resp.status);
-                self.page = Browser::page_from(&url, &h, true);
+            let address = self.address.clone();
+            let mut fetch = |u: &str| -> Option<String> {
+                match web_get::get(u, "GET", &[], address.as_deref(), "text/css,*/*;q=0.1", MAX_CSS) {
+                    Ok(r) if r.status == 200 => {
+                        println!("navigator: foaia de stil {} ({} octeti)", u, r.body.len());
+                        Some(String::from_utf8_lossy(&r.body).into_owned())
+                    }
+                    Ok(r) => {
+                        println!("navigator: foaia de stil {}: serverul a raspuns {}", u, r.status);
+                        None
+                    }
+                    Err(e) => {
+                        println!("navigator: foaia de stil {}: {}", u, e);
+                        None
+                    }
+                }
+            };
+            self.page = build_page(&url, &text, error, &self.fonts, &mut fetch);
+            if error && self.page.blank() {
+                self.page = self.warning(&url, &format!("Serverul a raspuns {}", resp.status), &[]);
             }
         }
         self.status = if resp.status == 200 { String::from("gata") } else { format!("serverul a raspuns {}", resp.status) };
         println!(
-            "navigator: deschis {} ({}): {} randuri, {} legaturi, {} imagini, {} formulare",
+            "navigator: deschis {} ({}): {} cutii, {} legaturi, {} imagini, {} formulare, {} foi de stil; titlu: {}",
             url,
             resp.status,
-            self.page.rows.len(),
+            self.page.boxes(),
             self.page.links.len(),
             self.page.images.len(),
-            self.page.forms.len()
+            self.page.forms.len(),
+            self.page.sheets,
+            self.page.title
         );
         if resp.status == 200 {
             self.remember_visit();
+        }
+    }
+
+    /// Loads the next picture not tried yet; false when there is none left.
+    fn load_one_picture(&mut self) -> bool {
+        let Some(i) = self.page.pics.iter().position(|p| p.is_none()) else { return false };
+        if i >= MAX_PICTURES {
+            for p in self.page.pics.iter_mut().skip(MAX_PICTURES) {
+                *p = Some(None);
+            }
+            return false;
+        }
+        let url = self.page.images[i].clone();
+        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/bmp", MAX_PICTURE)
+            .map_err(|e| e.to_string())
+            .and_then(|r| if r.status == 200 { decode_picture(&r.body) } else { Err(format!("serverul a raspuns {}", r.status)) });
+        match result {
+            Ok(p) => {
+                println!("navigator: imaginea {} ({}x{}) din {}", i + 1, p.width, p.height, url);
+                self.page.pics[i] = Some(Some(shrink(p)));
+                self.page.relayout(&self.fonts);
+            }
+            Err(e) => {
+                println!("navigator: imaginea {}: {}", i + 1, e);
+                self.page.pics[i] = Some(None);
+            }
+        }
+        true
+    }
+
+    /// P6-TUF-90: the tab shown, put away (its pictures let go: they load again when it is shown).
+    fn stash(&mut self) -> Tab {
+        let mut page = core::mem::replace(&mut self.page, empty_page());
+        let had = page.pics.iter().any(|p| matches!(p, Some(Some(_))));
+        for p in page.pics.iter_mut() {
+            *p = None;
+        }
+        if had {
+            page.relayout(&self.fonts);
+        }
+        Tab { page, back: core::mem::take(&mut self.back), forward: core::mem::take(&mut self.forward), scroll: self.scroll, chosen: self.chosen.take() }
+    }
+
+    /// The current value of a form's field.
+    fn field_value(&self, f: usize, name: &str) -> String {
+        self.page.forms.get(f).and_then(|fm| fm.fields.iter().find(|(n, _)| n == name)).map(|(_, v)| v.clone()).unwrap_or_default()
+    }
+
+    /// A click on a target of the page.
+    fn activate(&mut self, t: Target, win: &Window, c: &mut Canvas) {
+        match t {
+            Target::Link(n) => {
+                if let Some(url) = self.page.links.get(n).cloned() {
+                    println!("navigator: legatura {} -> {}", n + 1, url);
+                    self.open(&url, "GET", &[], true, win, c);
+                }
+            }
+            Target::Field(f, name) => {
+                self.input = self.field_value(f, &name);
+                self.status = format!("scrie in campul {} al formularului {}; Enter = trimite, Esc = renunta", name, f + 1);
+                self.chosen = Some(Target::Field(f, name.clone()));
+                self.edit = Edit::Field(f, name);
+            }
+            Target::Submit(f) => self.submit(f, None, win, c),
         }
     }
 
@@ -598,7 +899,8 @@ impl Browser {
 
     /// Saves a download in the downloads folder, under a new name, and notes where it came from.
     fn download(&mut self, url: &str, disposition: Option<&str>, data: &[u8]) {
-        let dir = ["/usb/descarcari", "/disk/descarcari"]
+        // P6-TUF-90 (coada #95): the downloads go to the "received" folder.
+        let dir = ["/usb/primite", "/disk/primite"]
             .into_iter()
             .find(|d| have_dir(d) && {
                 // The stick may be mounted without writing: try a small file.
@@ -631,32 +933,6 @@ impl Browser {
             Err(e) => self.status = format!("descarcarea nu s-a putut salva: {}", error_text(e)),
         }
         println!("navigator: {}", self.status);
-    }
-
-    /// Loads the next picture not tried yet; false when there is none left.
-    fn load_one_picture(&mut self) -> bool {
-        let Some(i) = self.page.pics.iter().position(|p| p.is_none()) else { return false };
-        if i >= MAX_PICTURES {
-            for p in self.page.pics.iter_mut().skip(MAX_PICTURES) {
-                *p = Some(None);
-            }
-            return false;
-        }
-        let url = self.page.images[i].clone();
-        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/bmp", MAX_PICTURE)
-            .map_err(|e| e.to_string())
-            .and_then(|r| if r.status == 200 { decode_picture(&r.body) } else { Err(format!("serverul a raspuns {}", r.status)) });
-        match result {
-            Ok(p) => {
-                println!("navigator: imaginea {} ({}x{}) din {}", i + 1, p.width, p.height, url);
-                self.page.pics[i] = Some(Some(shrink(p)));
-            }
-            Err(e) => {
-                println!("navigator: imaginea {}: {}", i + 1, e);
-                self.page.pics[i] = Some(None);
-            }
-        }
-        true
     }
 
     fn go_back(&mut self, win: &Window, c: &mut Canvas) {
@@ -695,6 +971,75 @@ impl Browser {
         println!("navigator: {}", self.status);
     }
 
+    fn show(&mut self, t: Tab) {
+        self.page = t.page;
+        self.back = t.back;
+        self.forward = t.forward;
+        self.scroll = t.scroll;
+        self.chosen = t.chosen;
+        self.edit = Edit::None;
+    }
+
+    fn switch_tab(&mut self, i: usize) {
+        if i == self.active || i >= self.tabs.len() {
+            return;
+        }
+        let t = self.stash();
+        self.tabs[self.active] = Some(t);
+        if let Some(n) = self.tabs[i].take() {
+            self.show(n);
+        }
+        self.active = i;
+        self.status = format!("fila {} din {}", i + 1, self.tabs.len());
+        println!("navigator: {}: {}", self.status, self.page.url);
+    }
+
+    /// A new tab after the others, opened at `url`.
+    fn new_tab(&mut self, url: &str, win: &Window, c: &mut Canvas) {
+        if self.tabs.len() >= MAX_TABS {
+            self.status = format!("cel mult {} file; inchide una cu Ctrl+W", MAX_TABS);
+            return;
+        }
+        let t = self.stash();
+        self.tabs[self.active] = Some(t);
+        self.tabs.push(None);
+        self.active = self.tabs.len() - 1;
+        self.scroll = 0;
+        self.edit = Edit::None;
+        println!("navigator: fila noua ({} file)", self.tabs.len());
+        self.open(url, "GET", &[], false, win, c);
+    }
+
+    fn close_tab(&mut self) {
+        if self.tabs.len() == 1 {
+            self.status = String::from("e singura fila; Esc inchide navigatorul");
+            return;
+        }
+        self.tabs.remove(self.active);
+        self.active = self.active.min(self.tabs.len() - 1);
+        if let Some(n) = self.tabs[self.active].take() {
+            self.show(n);
+        }
+        self.status = format!("fila inchisa; raman {}", self.tabs.len());
+        println!("navigator: fila inchisa ({} file), arat {}", self.tabs.len(), self.page.url);
+    }
+
+    /// The title shown on tab `i`.
+    fn tab_title(&self, i: usize) -> String {
+        let page = if i == self.active { Some(&self.page) } else { self.tabs.get(i).and_then(|t| t.as_ref()).map(|t| &t.page) };
+        match page {
+            Some(p) if !p.title.is_empty() => p.title.clone(),
+            Some(p) if p.url == HOME => String::from("Acasa"),
+            Some(p) => p.url.clone(),
+            None => String::new(),
+        }
+    }
+
+    /// The width of a tab on the strip.
+    fn tab_w(&self) -> usize {
+        ((W - 50) / self.tabs.len().max(1) - 4).min(180)
+    }
+
     /// Sends form `f` with field `name` set to `value` (the other fields keep their values).
     fn submit(&mut self, f: usize, set: Option<(&str, &str)>, win: &Window, c: &mut Canvas) {
         let Some(form) = self.page.forms.get(f).cloned() else { return };
@@ -718,27 +1063,8 @@ impl Browser {
         }
     }
 
-    /// A click on a target of the page.
-    fn activate(&mut self, t: Target, win: &Window, c: &mut Canvas) {
-        match t {
-            Target::Link(n) => {
-                if let Some(url) = self.page.links.get(n).cloned() {
-                    println!("navigator: legatura {} -> {}", n + 1, url);
-                    self.open(&url, "GET", &[], true, win, c);
-                }
-            }
-            Target::Field(f, name) => {
-                let value = self.page.forms.get(f).and_then(|fm| fm.fields.iter().find(|(n, _)| *n == name)).map(|(_, v)| v.clone()).unwrap_or_default();
-                self.input = value;
-                self.status = format!("scrie in campul {} al formularului {}; Enter = trimite, Esc = renunta", name, f + 1);
-                self.edit = Edit::Field(f, name);
-            }
-            Target::Submit(f) => self.submit(f, None, win, c),
-        }
-    }
-
     fn scroll_by(&mut self, down: bool, amount: usize) {
-        let max = self.total_h.saturating_sub(PAGE_H);
+        let max = self.max_scroll();
         self.scroll = if down { (self.scroll + amount).min(max) } else { self.scroll.saturating_sub(amount) };
     }
 
@@ -778,10 +1104,10 @@ impl Browser {
             KEY_HOME => self.scroll = 0,
             KEY_END => self.scroll_by(true, usize::MAX / 2),
             '\t' => {
-                let all = self.targets();
+                let all = &self.page.targets;
                 if !all.is_empty() {
                     let next = self.chosen.as_ref().and_then(|t| all.iter().position(|(a, _)| a == t)).map_or(0, |i| (i + 1) % all.len());
-                    let (t, y) = all[next].clone();
+                    let (t, node) = all[next].clone();
                     self.status = match &t {
                         Target::Link(n) => format!("legatura {}: {} (Enter = deschide)", n + 1, self.page.links.get(*n).map_or("", |s| s.as_str())),
                         Target::Field(f, name) => format!("campul {} al formularului {} (Enter = scrie in el)", name, f + 1),
@@ -790,8 +1116,9 @@ impl Browser {
                     println!("navigator: ales {}", self.status);
                     self.chosen = Some(t);
                     // Bring it into sight.
+                    let y = self.page.target_y(node);
                     if y < self.scroll || y + LINE_H > self.scroll + PAGE_H {
-                        self.scroll = y.saturating_sub(PAGE_H / 3);
+                        self.scroll = y.saturating_sub(PAGE_H / 3).min(self.max_scroll());
                     }
                 }
             }
@@ -805,38 +1132,16 @@ impl Browser {
         true
     }
 
-    /// Every link, field and button of the page in reading order (once each), with the y (in the page) of its first
-    /// piece: what Tab goes through.
-    fn targets(&self) -> Vec<(Target, usize)> {
-        let mut out: Vec<(Target, usize)> = Vec::new();
-        let mut y = 0;
-        for r in &self.page.rows {
-            let mut add = |t: Target| {
-                if !out.iter().any(|(o, _)| *o == t) {
-                    out.push((t, y));
-                }
-            };
-            match &r.kind {
-                RowKind::Text(s) | RowKind::Heading(_, s) => s.iter().filter_map(|s| s.target.clone()).for_each(&mut add),
-                RowKind::Picture(_, _, Some(l)) => add(Target::Link(*l)),
-                RowKind::Picture(..) => {}
-            }
-            y += self.row_height(r);
-        }
-        out
+    fn max_scroll(&self) -> usize {
+        self.page.height().saturating_sub(PAGE_H)
     }
 
-    fn row_height(&self, r: &Row) -> usize {
-        match &r.kind {
-            RowKind::Text(s) if s.is_empty() => LINE_H / 2,
-            RowKind::Text(_) => LINE_H,
-            RowKind::Heading(1, _) => 36,
-            RowKind::Heading(..) => 28,
-            RowKind::Picture(i, _, _) => match self.page.pics.get(*i) {
-                Some(Some(Some(p))) => p.h + 8,
-                _ => LINE_H,
-            },
+    /// The target under window point (x, y), if it is on the page.
+    fn target_at(&self, x: usize, y: usize) -> Option<Target> {
+        if x >= PAGE_W || !(PAGE_Y..PAGE_Y + PAGE_H).contains(&y) {
+            return None;
         }
+        self.page.target_at(x as f32, (y - PAGE_Y + self.scroll) as f32)
     }
 
     fn click(&mut self, x: usize, y: usize, win: &Window, c: &mut Canvas) -> bool {
@@ -860,118 +1165,119 @@ impl Browser {
             }
             return true;
         }
-        if x >= W - SCROLLBAR && (PAGE_Y..PAGE_Y + PAGE_H).contains(&y) {
-            // The scroll bar: jump there.
-            let max = self.total_h.saturating_sub(PAGE_H);
-            self.scroll = max * (y - PAGE_Y) / PAGE_H.max(1);
+        if (BAR_H..BAR_H + TAB_H).contains(&y) {
+            let tw = self.tab_w();
+            let i = x.saturating_sub(6) / (tw + 4);
+            let tab_x = 6 + i * (tw + 4);
+            if i < self.tabs.len() && x >= tab_x && x < tab_x + tw {
+                self.switch_tab(i);
+                if x >= tab_x + tw - 16 {
+                    self.close_tab();
+                }
+            } else if i == self.tabs.len() && x >= tab_x && x < tab_x + 24 {
+                self.new_tab(HOME, win, c);
+            }
             return true;
         }
-        let hit = self.spots.iter().find(|(sx, sy, sw, sh, _)| (*sx..sx + sw).contains(&x) && (*sy..sy + sh).contains(&y)).map(|s| s.4.clone());
-        if let Some(t) = hit {
+        if x >= W - SCROLLBAR && (PAGE_Y..PAGE_Y + PAGE_H).contains(&y) {
+            // The scroll bar: jump there.
+            self.scroll = self.max_scroll() * (y - PAGE_Y) / PAGE_H.max(1);
+            return true;
+        }
+        if let Some(t) = self.target_at(x, y) {
             self.activate(t, win, c);
-        } else if self.edit == Edit::Address {
+        } else if self.edit != Edit::None {
             self.edit = Edit::None;
+            self.status.clear();
         }
         true
     }
 
-    fn draw(&mut self, c: &mut Canvas, win: &Window) {
-        c.fill(0, 0, W, H, BG);
-        // The page.
-        self.spots.clear();
-        let mut y = 0usize;
-        let rows = core::mem::take(&mut self.page.rows);
-        for r in &rows {
-            let h = self.row_height(r);
-            let top = y;
-            y += h;
-            if top + h <= self.scroll || top >= self.scroll + PAGE_H {
-                continue;
-            }
-            let wy = PAGE_Y + top - self.scroll;
-            let x0 = MARGIN + r.indent * 12;
-            match &r.kind {
-                RowKind::Text(segs) | RowKind::Heading(_, segs) => {
-                    let (scale, colour, bold) = match &r.kind {
-                        RowKind::Heading(1, _) => (3, BLUE, false),
-                        RowKind::Heading(2, _) => (2, BLUE, true),
-                        RowKind::Heading(..) => (2, TEXT, true),
-                        _ => (2, if self.page.error { WARN } else { TEXT }, false),
-                    };
-                    let mut x = x0;
-                    let ty = wy + (h - 8 * scale) / 2;
-                    for s in segs {
-                        let w = s.text.chars().count() * 6 * scale;
-                        let fg = match &s.target {
-                            Some(Target::Link(n)) => {
-                                if self.chosen == Some(Target::Link(*n)) {
-                                    c.fill(x, wy + 1, w, h - 2, FOCUS);
-                                }
-                                c.fill(x, ty + 8 * scale, w, 1, LINK);
-                                LINK
-                            }
-                            Some(t @ Target::Field(..)) => {
-                                c.fill(x, wy + 1, w, h - 2, if self.chosen.as_ref() == Some(t) { FOCUS } else { FIELD });
-                                TEXT
-                            }
-                            Some(Target::Submit(_)) => {
-                                c.fill(x, wy + 1, w, h - 2, BUTTON);
-                                WHITE
-                            }
-                            None => colour,
-                        };
-                        if wy >= PAGE_Y && wy + h <= PAGE_Y + PAGE_H {
-                            c.text(x, ty, &s.text, fg, scale);
-                            if bold {
-                                c.text(x + 1, ty, &s.text, fg, scale);
-                            }
-                        }
-                        if let Some(t) = &s.target {
-                            self.spots.push((x, wy, w, h, t.clone()));
-                        }
-                        x += w;
-                    }
-                }
-                RowKind::Picture(i, alt, link) => match self.page.pics.get(*i) {
-                    Some(Some(Some(p))) => {
-                        for py in 0..p.h {
-                            let sy = wy + 4 + py;
-                            if sy < PAGE_Y || sy >= PAGE_Y + PAGE_H {
-                                continue;
-                            }
-                            let row = &p.px[py * p.w..(py + 1) * p.w];
-                            let w = p.w.min(W - SCROLLBAR - x0);
-                            c.pixels[sy * W + x0..sy * W + x0 + w].copy_from_slice(&row[..w]);
-                        }
-                        if let Some(n) = link {
-                            self.spots.push((x0, wy + 4, p.w, p.h, Target::Link(*n)));
-                        }
-                    }
-                    state => {
-                        let label = match state {
-                            Some(Some(None)) => format!("[imagine: {}]", if alt.is_empty() { "fara descriere" } else { alt }),
-                            _ => format!("[imagine: {} ...]", if alt.is_empty() { "se incarca" } else { alt }),
-                        };
-                        if wy >= PAGE_Y && wy + h <= PAGE_Y + PAGE_H {
-                            c.text(x0, wy + 3, &label, if link.is_some() { LINK } else { DIM }, 2);
-                        }
-                        if let Some(n) = link {
-                            self.spots.push((x0, wy, label.chars().count() * 12, h, Target::Link(*n)));
-                        }
-                    }
-                },
+    /// P6-TUF-90: a right click on a link opens it in a new tab.
+    fn right_click(&mut self, x: usize, y: usize, win: &Window, c: &mut Canvas) {
+        if let Some(Target::Link(n)) = self.target_at(x, y) {
+            if let Some(url) = self.page.links.get(n).cloned() {
+                println!("navigator: legatura {} intr-o fila noua -> {}", n + 1, url);
+                self.new_tab(&url, win, c);
             }
         }
-        self.page.rows = rows;
-        self.total_h = y;
+    }
+
+    /// What the page cannot draw by itself: the values in the fields and buttons, and the frame of the chosen target.
+    fn overlay(&self) -> DisplayList {
+        let mut out = DisplayList::default();
+        let Some(e) = self.page.engine.as_ref() else { return out };
+        for (t, node) in &self.page.targets {
+            let (text, hint) = match t {
+                Target::Field(f, name) => {
+                    let editing = self.edit == Edit::Field(*f, name.clone());
+                    let v = if editing { format!("{}_", self.input) } else { self.field_value(*f, name) };
+                    let el = e.doc.element(*node);
+                    if el.is_some_and(|el| el.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("password"))) {
+                        (v.chars().map(|ch| if ch == '_' && editing { '_' } else { '\u{2022}' }).collect(), false)
+                    } else if v.is_empty() {
+                        (String::from(el.and_then(|el| el.attr("placeholder")).unwrap_or("")), true)
+                    } else {
+                        (v, false)
+                    }
+                }
+                Target::Submit(_) if e.doc.is_html(*node, &["input"]) => {
+                    (String::from(e.doc.element(*node).and_then(|el| el.attr("value")).unwrap_or("Trimite")), false)
+                }
+                _ => continue,
+            };
+            let Some(&b) = e.lay.of_node.get(*node).and_then(|v| v.first()) else { continue };
+            let bx = &e.lay.boxes[b];
+            let r = bx.frame.content;
+            if text.is_empty() || r.w <= 0.0 {
+                continue;
+            }
+            let s = bx.style.clone();
+            let face = self.fonts.pick(&s);
+            let (asc, desc, _) = self.fonts.vmetrics(face, s.font_size);
+            let y = r.y + (r.h - asc - desc) / 2.0 + asc;
+            let x = if matches!(t, Target::Submit(_)) { r.x + ((r.w - self.fonts.measure(&text, face, s.font_size)) / 2.0).max(0.0) } else { r.x + 1.0 };
+            let mut color = s.color;
+            if hint {
+                color.a *= 0.5;
+            }
+            out.items.push(Item::PushClip(bx.frame.padding_box()));
+            out.items.push(Item::Text { x, y, text, style: s, color });
+            out.items.push(Item::PopClip);
+        }
+        // The chosen link, field or button: a frame around each place it is drawn.
+        if let Some(node) = self.chosen.as_ref().and_then(|t| self.page.node_of(t)) {
+            let blue = cyber_web::css::color::Rgba { r: 0x20 as f64, g: 0x70 as f64, b: 0xC0 as f64, a: 1.0 };
+            for r in self.page.rects_of(node) {
+                let (x, y, w, h) = (r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0);
+                for side in [Rect { x, y, w, h: 2.0 }, Rect { x, y: y + h - 2.0, w, h: 2.0 }, Rect { x, y, w: 2.0, h }, Rect { x: x + w - 2.0, y, w: 2.0, h }] {
+                    out.items.push(Item::Rect { r: side, color: blue });
+                }
+            }
+        }
+        out
+    }
+
+    fn draw(&mut self, c: &mut Canvas, win: &Window) {
+        c.fill(0, 0, W, H, BG);
+        // The page, scrolled, in its part of the window.
+        self.scroll = self.scroll.min(self.max_scroll());
+        if let Some(e) = self.page.engine.as_ref() {
+            let extra = self.overlay();
+            let pics = PicSet { nodes: &self.page.img_nodes, pics: &self.page.pics };
+            let mut t = paint::Target { pixels: &mut c.pixels[PAGE_Y * W..(PAGE_Y + PAGE_H) * W], width: PAGE_W, height: PAGE_H, stride: W, scroll_x: 0.0, scroll_y: self.scroll as f32 };
+            paint::draw(&e.list, &mut t, &self.fonts, &pics);
+            paint::draw(&extra, &mut t, &self.fonts, &pics);
+        }
         // The scroll bar.
-        if self.total_h > PAGE_H {
-            let bar_h = (PAGE_H * PAGE_H / self.total_h).max(20);
-            let bar_y = PAGE_Y + (PAGE_H - bar_h) * self.scroll / self.total_h.saturating_sub(PAGE_H).max(1);
+        let total = self.page.height();
+        if total > PAGE_H {
+            let bar_h = (PAGE_H * PAGE_H / total).max(20);
+            let bar_y = PAGE_Y + (PAGE_H - bar_h) * self.scroll / self.max_scroll().max(1);
             c.fill(W - SCROLLBAR, PAGE_Y, SCROLLBAR, PAGE_H, BAR);
             c.fill(W - SCROLLBAR + 2, bar_y, SCROLLBAR - 4, bar_h, DIM);
         }
-        // The bar on top (drawn last: it covers what is scrolled under it).
+        // The bar on top.
         c.fill(0, 0, W, PAGE_Y, BAR);
         for &(label, x, w) in &BUTTONS {
             let off = (label == "<" && self.back.is_empty()) || (label == ">" && self.forward.is_empty());
@@ -990,6 +1296,25 @@ impl Browser {
         let n = text.chars().count();
         let visible: String = text.chars().skip(n.saturating_sub(cols)).collect();
         c.text(ADDR_X + 8, 6 + (BAR_H - 12 - 7) / 2, &visible, if self.page.error && !active { WARN } else { TEXT }, 1);
+        // P6-TUF-90: the tabs.
+        c.fill(0, BAR_H, W, TAB_H + 6, BAR);
+        let tw = self.tab_w();
+        for i in 0..self.tabs.len() {
+            let tx = 6 + i * (tw + 4);
+            let on = i == self.active;
+            c.fill(tx, BAR_H, tw, TAB_H, if on { WHITE } else { 0x00_E2_E7_EC });
+            if on {
+                c.fill(tx, BAR_H, tw, 2, BUTTON);
+            }
+            let title: String = self.tab_title(i).chars().take((tw.saturating_sub(26)) / 6).collect();
+            c.text(tx + 6, BAR_H + (TAB_H - 7) / 2, &title, if on { TEXT } else { DIM }, 1);
+            c.text(tx + tw - 12, BAR_H + (TAB_H - 7) / 2, "x", DIM, 1);
+        }
+        if self.tabs.len() < MAX_TABS {
+            let tx = 6 + self.tabs.len() * (tw + 4);
+            c.fill(tx, BAR_H + 2, 24, TAB_H - 4, BUTTON);
+            c.text(tx + 9, BAR_H + (TAB_H - 7) / 2, "+", WHITE, 1);
+        }
         // The status line.
         c.fill(0, H - STATUS_H, W, STATUS_H, BAR);
         let title = if self.page.title.is_empty() { String::new() } else { format!("{}  |  ", self.page.title) };
@@ -1035,7 +1360,7 @@ fn main() -> i64 {
     };
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
-    let mut b = Browser::new(address);
+    let mut b = Browser::new(address, load_fonts());
     let first = start.unwrap_or_else(|| String::from(HOME));
     b.open(&first, "GET", &[], false, &win, &mut c);
     b.draw(&mut c, &win);
@@ -1070,9 +1395,20 @@ fn main() -> i64 {
                 b.input = if b.page.url == HOME { String::new() } else { b.page.url.clone() };
             }
             Some(Event::Ctrl('d')) => b.bookmark(),
+            Some(Event::Ctrl('t')) => b.new_tab(HOME, &win, &mut c),
+            Some(Event::Ctrl('w')) => b.close_tab(),
+            Some(Event::Ctrl('j')) => {
+                let n = (b.active + 1) % b.tabs.len();
+                b.switch_tab(n);
+            }
+            Some(Event::Ctrl('k')) => {
+                let n = (b.active + b.tabs.len() - 1) % b.tabs.len();
+                b.switch_tab(n);
+            }
             Some(Event::Click { x, y, buttons }) if buttons & 1 != 0 => {
                 b.click(x, y, &win, &mut c);
             }
+            Some(Event::Click { x, y, buttons }) if buttons & 2 != 0 => b.right_click(x, y, &win, &mut c),
             _ => {}
         }
         b.draw(&mut c, &win);

@@ -172,8 +172,13 @@ dependencies = [
  "cyber_crypto",
  "cyber_json",
  "cyber_tls",
+ "cyber_web",
  "gpu-compute",
 ]
+
+[[package]]
+name = "cyber_web"
+version = "0.1.0"
 
 [[package]]
 name = "digest"
