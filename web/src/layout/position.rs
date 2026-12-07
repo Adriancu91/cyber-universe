@@ -51,38 +51,87 @@ fn shift_box(lay: &mut Layout, k: BoxId, dx: f32, dy: f32) {
     }
 }
 
-/// Relative positioning: shifts each relatively positioned box with everything drawn inside it.
-pub fn apply_relative(lay: &mut Layout) {
+/// Relative positioning: shifts each relatively positioned box with everything drawn inside it. Percentages refer
+/// to the containing block (the nearest element box around it); a vertical one counts as `auto` when that block's
+/// height depends on its content. Returns each box's parent and its own shift (for the static positions of the
+/// absolutes, which are not moved here).
+pub fn apply_relative(lay: &mut Layout) -> (Vec<Option<BoxId>>, Vec<(f32, f32)>) {
     let (vw, vh) = lay.viewport;
+    let mut parent: Vec<Option<BoxId>> = vec![None; lay.boxes.len()];
+    for p in 0..lay.boxes.len() {
+        let bx = &lay.boxes[p];
+        for k in bx.children.iter().chain(bx.captions.iter()) {
+            parent[*k] = Some(p);
+        }
+        // Inside the inline content, the inline boxes around a box are its parents.
+        let mut open = vec![p];
+        for i in &bx.inlines {
+            match i {
+                Inline::Start(k) => {
+                    parent[*k] = open.last().copied();
+                    open.push(*k);
+                }
+                Inline::End(_) if open.len() > 1 => {
+                    open.pop();
+                }
+                Inline::Atomic(a) | Inline::Float(a) => parent[*a] = Some(p),
+                Inline::Abs(a) => parent[*a] = open.last().copied(),
+                _ => {}
+            }
+        }
+    }
+    let mut own = vec![(0.0, 0.0); lay.boxes.len()];
     for b in 0..lay.boxes.len() {
         let s = lay.boxes[b].style.clone();
-        if s.position != Position::Relative || lay.boxes[b].kind == Kind::InlineBox {
+        if s.position != Position::Relative {
             continue;
         }
-        let _ = vh;
-        let cbw = vw;
-        let dx = match (s.inset[3], s.inset[1]) {
-            (Some(l), _) => lp(l, cbw),
-            (None, Some(r)) => -lp(r, cbw),
+        let mut cb = parent[b];
+        while let Some(c) = cb
+            && (lay.boxes[c].node.is_none() || lay.boxes[c].kind == Kind::InlineBox)
+        {
+            cb = parent[c];
+        }
+        let (cbw, cbh, rtl) = match cb {
+            Some(c) => {
+                let cs = &lay.boxes[c].style;
+                let fixed = matches!(cs.height, Some(h) if !h.has_pct());
+                (lay.boxes[c].frame.content.w, fixed.then_some(lay.boxes[c].frame.content.h), cs.rtl)
+            }
+            None => (vw, Some(vh), false),
+        };
+        // A vertical percentage against an indefinite height is `auto`.
+        let vert = |v: Option<Lp>| v.and_then(|v| if v.has_pct() { cbh.map(|h| lp(v, h)) } else { Some(lp(v, 0.0)) });
+        let (l, r) = (s.inset[3].map(|v| lp(v, cbw)), s.inset[1].map(|v| lp(v, cbw)));
+        let dx = match (l, r) {
+            (Some(_), Some(r)) if rtl => -r,
+            (Some(l), _) => l,
+            (None, Some(r)) => -r,
             _ => 0.0,
         };
-        let dy = match (s.inset[0], s.inset[2]) {
-            (Some(Lp::Px(t)), _) => t,
-            (None, Some(Lp::Px(bm))) => -bm,
+        let dy = match (vert(s.inset[0]), vert(s.inset[2])) {
+            (Some(t), _) => t,
+            (None, Some(bm)) => -bm,
             _ => 0.0,
         };
         if dx == 0.0 && dy == 0.0 {
+            continue;
+        }
+        own[b] = (dx, dy);
+        // Inline boxes are moved where their lines are drawn; only the absolutes inside follow them here.
+        if lay.boxes[b].kind == Kind::InlineBox {
             continue;
         }
         for k in subtree(lay, b) {
             shift_box(lay, k, dx, dy);
         }
     }
+    (parent, own)
 }
 
 /// Lays out the absolutely positioned boxes (and those found inside them), in page coordinates.
 pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsPending>) {
-    apply_relative(lay);
+    let (parent, own) = apply_relative(lay);
     let viewport = Rect { x: 0.0, y: 0.0, w: lay.viewport.0, h: lay.viewport.1 };
     let mut guard = 0;
     while !queue.is_empty() && guard < 100_000 {
@@ -106,6 +155,16 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
             Some(o) => (lay.boxes[o].frame.content.x + p.sx, lay.boxes[o].frame.content.y + p.sy),
             None => (p.sx, p.sy),
         };
+        // The static position moves with the relatively positioned boxes between the origin and the box.
+        let (mut sx, mut sy) = (sx, sy);
+        let mut up = parent.get(p.bx).copied().flatten();
+        while let Some(a) = up
+            && Some(a) != p.origin
+        {
+            sx += own[a].0;
+            sy += own[a].1;
+            up = parent[a];
+        }
         let b = p.bx;
         let s = lay.boxes[b].style.clone();
         let (pad, bd) = edges(&s, cb.w);

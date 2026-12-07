@@ -552,3 +552,34 @@ fn canvas_size_and_block_level_static_position() {
     assert_eq!(a.x, 0.0, "{line:?}");
     assert!(a.y >= 100.0 + 10.0, "{a:?}");
 }
+
+#[test]
+fn relative_percentages_and_the_static_position_inside() {
+    // bottom: -50% of a 120px high block moves down 60px; an absolute inside keeps its place in the moved box.
+    let (d, l) = lay(r#"<style>body{margin:0}div{position:relative}#c{height:120px}#d1{height:50px;bottom:-50%}#d2{height:10px;margin-top:5px;position:absolute;width:10px}#e{top:50%}</style><div id="c"><div id="d1"><div id="d2"></div></div></div><div id="e">x</div>"#, 400.0);
+    let y = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content.y;
+    assert_eq!(y("#d1"), 60.0);
+    assert_eq!(y("#d2"), 65.0);
+    // A percentage against a height that depends on the content counts as auto.
+    assert_eq!(y("#e"), 120.0);
+}
+
+#[test]
+fn a_right_to_left_block_sits_at_the_right_edge() {
+    // In a right-to-left containing block the left margin gives way (the box's own direction does not matter).
+    let (d, l) = lay(r#"<style>body{margin:0}</style><div dir=rtl><div id=a style="width:100px;height:5px"></div>
+        <div id=b dir=ltr style="width:100px;height:5px;margin:0 10px"></div></div><div id=c style="width:100px;height:5px"></div>"#, 400.0);
+    let x = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content.x;
+    assert_eq!((x("#a"), x("#b"), x("#c")), (300.0, 290.0, 0.0));
+}
+
+#[test]
+fn min_and_max_height_keep_the_last_margin_inside_only_when_they_change_the_height() {
+    let (d, l) = lay(r#"<style>body{margin:0}.c{height:30px;margin-bottom:50px}.f{height:10px}</style>
+        <div style="min-height:5px"><div class=c></div></div><div id=f1 class=f></div>
+        <div style="min-height:100px"><div class=c></div></div><div id=f2 class=f></div>
+        <div style="max-height:20px"><div class=c></div></div><div id=f3 class=f></div>"#, 400.0);
+    let y = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content.y;
+    // 30 + the margin collapsed through; 100 (the margin dropped); 20 (the margin dropped).
+    assert_eq!((y("#f1"), y("#f2"), y("#f3")), (80.0, 190.0, 220.0));
+}

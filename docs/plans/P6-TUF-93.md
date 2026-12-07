@@ -348,3 +348,21 @@
     cuprinde, atât pe rânduri, cât și la măsurarea lățimilor intrinseci.
 
   WPT +72. Au căzut 2 teste care mergeau înainte din noroc: unul folosește JavaScript, celălalt un font web.
+
+- **7 dec (poziționare relativă și scriere dreapta-stânga):**
+  - Deplasările relative în procente se calculează față de blocul care cuprinde cutia, nu față de fereastră.
+    Un procent pe verticală contează ca `auto` când înălțimea acelui bloc depinde de conținut.
+  - Cutiile absolute cu poziție „statică” se mută odată cu blocurile și cu cutiile inline relative din jurul lor.
+  - Un bloc cu lățime fixă, într-un bloc scris de la dreapta la stânga, stă lipit de marginea din dreapta.
+    Marginea din stânga cedează. Contează direcția blocului care îl cuprinde, nu direcția lui.
+
+  WPT +41, -4 (net +37). Cele 4 teste căzute mergeau înainte din noroc: două folosesc JavaScript, două scrierea
+  verticală, pe care încă nu o avem.
+
+- **7 dec (margini și min-height / max-height):**
+  - Marginea de jos a ultimului copil trece prin marginea de jos a părintelui, chiar dacă părintele are min-height.
+    Asta se întâmplă doar când min-height sau max-height nu schimbă înălțimea.
+  - Când min-height sau max-height schimbă înălțimea, marginea copilului rămâne înăuntru și nu mai împinge nimic.
+  - Un bloc gol cu `height: 0` lasă marginile să treacă prin el, ca un bloc gol cu înălțime automată.
+
+  WPT +15, nicio pierdere.

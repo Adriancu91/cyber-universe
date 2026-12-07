@@ -185,7 +185,7 @@ pub fn is_formatting_root(b: &LBox) -> bool {
 pub fn layout_root(cx: &mut Cx, root: BoxId, vw: f32, vh: f32) {
     resolve_size_keywords(cx);
     let mut flow = Flow::new(None, None);
-    layout_block_child(cx, &mut flow, root, 0.0, vw, Some(vh));
+    layout_block_child(cx, &mut flow, root, 0.0, vw, Some(vh), cx.boxes[root].style.rtl);
     flow.resolve(cx.boxes);
 }
 
@@ -242,7 +242,7 @@ fn fit_width(cx: &mut Cx, b: BoxId, avail: f32, cb_w: f32) -> Option<f32> {
 }
 
 /// Content width for a block-level box in normal flow (CSS 2.1 §10.3.3), with the horizontal margins.
-fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fixed: Option<f32>) -> f32 {
+fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fixed: Option<f32>, cb_rtl: bool) -> f32 {
     let ph = frame.padding.h() + frame.border.h();
     let ml = s.margin[3].map(|m| lp(m, cb_w));
     let mr = s.margin[1].map(|m| lp(m, cb_w));
@@ -260,6 +260,11 @@ fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fi
                 frame.margin.right = r;
             }
             frame.margin.right = r.max(frame.margin.right.min(r));
+            if cb_rtl {
+                // A right-to-left containing block: the left margin gives way instead.
+                frame.margin.right = r;
+                frame.margin.left = avail_w - r - ph - w;
+            }
             w
         }
         Some(w) => {
@@ -279,8 +284,8 @@ fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fi
                     frame.margin.right = free - l;
                 }
                 (Some(l), Some(r)) => {
-                    // Over-constrained: margin-right gives way (left-to-right).
-                    frame.margin.left = l;
+                    // Over-constrained: the margin at the end of the line gives way (CSS 2.1 §10.3.3).
+                    frame.margin.left = if cb_rtl { free - r } else { l };
                     frame.margin.right = r;
                 }
             }
@@ -406,7 +411,7 @@ pub(super) fn settle_table_borders(cx: &mut Cx, b: BoxId) {
 
 /// Lays out one in-flow block-level box of a flow, at the flow's position, in a containing block
 /// [cb_x, cb_x + cb_w) of the flow's coordinates.
-pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>) {
+pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>, cb_rtl: bool) {
     settle_table_borders(cx, b);
     let s = cx.boxes[b].style.clone();
     let root = is_formatting_root(&cx.boxes[b]) || cx.doc_root == Some(b);
@@ -462,7 +467,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             ratio_width(&s, h, ph, pv).map(|v| ratio_width_min(cx, b, v))
         })
     };
-    let mut w = block_width(&s, &mut frame, cb_w, avail, fixed_w);
+    let mut w = block_width(&s, &mut frame, cb_w, avail, fixed_w, cb_rtl);
     // Percentage min / max heights transfer through the ratio too, once the containing block height is known.
     if let Some((r, _)) = s.aspect_ratio
         && s.height.is_none()
@@ -539,7 +544,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
                 let y = flow.y + flow.pending.value();
                 cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
-                layout_block_child(cx, flow, k, x0, w, cb_h_kids);
+                layout_block_child(cx, flow, k, x0, w, cb_h_kids, cx.boxes[b].style.rtl);
             }
         }
     }
@@ -548,9 +553,21 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     // Bottom.
     // A lone marker line is content: the box is not empty and its bottom is closed by that line.
     let lone = lone_marker_line(cx, b);
-    let bottom_open = frame.border.bottom + frame.padding.bottom == 0.0 && spec_h.is_none() && lp(s.min_height, 0.0) == 0.0 && lone.is_none();
     let still_awaiting = flow.awaiting.contains(&b);
-    if bottom_open && !content_top_known {
+    // An empty box collapses through with a zero height too (CSS 2.1 §8.3.1).
+    let open_shape = frame.border.bottom + frame.padding.bottom == 0.0 && (spec_h.is_none() || (still_awaiting && spec_h == Some(0.0))) && lone.is_none();
+    // min-height / max-height keep the last child's bottom margin inside only when they change the height; that
+    // margin is then dropped (an empty box still needs a zero min-height to collapse through).
+    let natural = (flow.y - cx.boxes[b].frame.content.y).max(0.0);
+    let clamped = (open_shape && !still_awaiting).then(|| clamp_h(&s, natural, cb_h, pv)).filter(|h| *h != natural);
+    let bottom_open = open_shape && clamped.is_none() && (!still_awaiting || lp(s.min_height, 0.0) == 0.0);
+    if let Some(h) = clamped {
+        let top = cx.boxes[b].frame.content.y;
+        flow.resolve(cx.boxes);
+        cx.boxes[b].frame.content.h = h;
+        flow.y = top + h;
+        flow.pending.add(frame.margin.bottom);
+    } else if bottom_open && !content_top_known {
         // The last child's bottom margin collapses through this box's bottom.
         let top = if still_awaiting { flow.y + flow.pending.value() } else { cx.boxes[b].frame.content.y };
         let h = if still_awaiting { 0.0 } else { (flow.y - top).max(0.0) };
@@ -601,7 +618,7 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
                 let y = flow.y + flow.pending.value();
                 cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
-                layout_block_child(cx, &mut flow, k, 0.0, w, spec_h);
+                layout_block_child(cx, &mut flow, k, 0.0, w, spec_h, cx.boxes[b].style.rtl);
             }
         }
     }
