@@ -40,6 +40,40 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             (mn, mx)
         }
     };
+    // aspect-ratio with a fixed height gives the width, a fixed min-height a least width (CSS Sizing 4 §5.1); the
+    // content's min-content width still counts while min-width is auto (§5.2). Not for table parts.
+    let s = cx.boxes[b].style.clone();
+    let r = match s.aspect_ratio {
+        Some((ratio, auto)) if kind != Kind::Replaced && ratio > 0.0 && !s.display.is_table_part() => {
+            let (p, bd) = edges(&s, 0.0);
+            let (ph, pv) = (p.h() + bd.h(), p.v() + bd.v());
+            let border_box = s.border_box_sizing && !auto;
+            // The content width for a used height (given as box-sizing says).
+            let width_for = |h: f32| {
+                if border_box {
+                    (h * ratio - ph).max(0.0)
+                } else if s.border_box_sizing {
+                    (h - pv).max(0.0) * ratio
+                } else {
+                    h * ratio
+                }
+            };
+            let px = |v: Lp| if let Lp::Px(x) = v { Some(x) } else { None };
+            let floor = if s.min_width_auto && s.overflow_x == crate::style::Overflow::Visible { r.0 } else { 0.0 };
+            match s.height.and_then(px) {
+                Some(h) if s.width.is_none() => {
+                    let w = width_for(h).max(floor);
+                    (w, w)
+                }
+                None if s.width.is_none() => match px(s.min_height) {
+                    Some(m) if m > 0.0 => (r.0.max(width_for(m)), r.1.max(width_for(m))),
+                    _ => r,
+                },
+                _ => r,
+            }
+        }
+        _ => r,
+    };
     cx.icb_h = saved;
     cx.widths.insert(b, r);
     r

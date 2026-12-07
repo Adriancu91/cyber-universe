@@ -389,7 +389,8 @@ fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut d
                 }
             }
             "img" => {
-                if let Some(s) = attr("src").filter(|s| !s.is_empty()) {
+                // (Inside <picture> the chosen <source>, else srcset or src.)
+                if let Some(s) = cyber_web::html::image_url(&doc, n) {
                     page.images.push(html::resolve(&base, s).unwrap_or_else(|| String::from(s)));
                     page.img_nodes.push(n);
                 }

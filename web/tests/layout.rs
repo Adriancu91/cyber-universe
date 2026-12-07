@@ -733,3 +733,13 @@ fn cjk_punctuation_stays_with_its_ideograph() {
     assert!(a.iter().any(|t| t.0 == 0.0 && t.2.starts_with('\u{FF08}')), "{a:?}");
     assert!(b.iter().any(|t| t.0 == 0.0 && t.2 == "中\u{3002}"), "{b:?}");
 }
+
+#[test]
+fn grid_items_share_their_rows_baseline() {
+    // The small text moves down so that its baseline meets the big text's; the row grows by that shift.
+    let (d, l) = lay(r#"<div style="display:grid; grid-template-columns:100px 100px; align-items:baseline"><div id=a style="font-size:40px; line-height:1">A</div><div id=b style="font-size:10px; line-height:1">b</div></div>"#, 400.0);
+    let (a, b) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"));
+    assert!(b.y > a.y + 1.0, "{a:?} {b:?}");
+    let base = |r: Rect, size: f32| r.y + size * 0.8;
+    assert!((base(a, 40.0) - base(b, 10.0)).abs() < 3.0, "{a:?} {b:?}");
+}

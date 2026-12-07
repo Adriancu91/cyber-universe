@@ -348,7 +348,7 @@ fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
             "iframe" if e.attr("src").is_none_or(|v| v.trim().is_empty() || v.trim() == "about:blank") && e.attr("srcdoc").is_none() => {}
             "video" | "iframe" | "object" | "embed" | "audio" => return Err(format!("element nedesenat inca: {}", e.name)),
             "img" => {
-                let Some(src) = e.attr("src").map(str::trim).filter(|s| !s.is_empty()) else { continue };
+                let Some(src) = cyber_web::html::image_url(doc, n) else { continue };
                 let Some(data) = fetch(root, path, src) else { continue };
                 if let Some(p) = decode(&data) {
                     out.insert(n, p);

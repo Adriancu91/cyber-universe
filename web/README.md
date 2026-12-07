@@ -6,6 +6,7 @@
     - `html::tree`: construcția arborelui — toate modurile de inserare, stiva elementelor deschise, lista elementelor de
       formatare, „foster parenting” în tabele, algoritmul „adoption agency”, `template`, SVG / MathML, cazul fragment
       (`parse_fragment`, ca `innerHTML`), modul quirks din DOCTYPE, `selectedcontent`;
+    - `html::image_url`: adresa pe care o arată un `<img>` (sursa aleasă din `<picture>`, apoi `srcset`, apoi `src`);
     - `dom`: arborele, toate nodurile într-un vector, legate prin indici.
   - **CSS** (`css/`):
     - `tokenizer`, `parser`: sintaxa CSS 3 (jetoane, valori, reguli, declarații, `!important`, blocuri);

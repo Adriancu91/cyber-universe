@@ -128,6 +128,14 @@ pub(crate) fn layout_box_content(cx: &mut Cx, k: BoxId, s: &ComputedStyle, pad: 
                 return h;
             }
             let (iw, ih) = cx.boxes[k].intrinsic.unwrap_or((0.0, 0.0));
+            // aspect-ratio without `auto` (or with no natural ratio) replaces the picture's ratio.
+            if s.height.is_none()
+                && let Some((r, auto)) = s.aspect_ratio
+                && r > 0.0
+                && (!auto || iw <= 0.0 || ih <= 0.0)
+            {
+                return w / r;
+            }
             if s.height.is_none() && iw > 0.0 && ih > 0.0 {
                 return w * ih / iw;
             }

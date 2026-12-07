@@ -39,6 +39,14 @@ pub enum Display {
 }
 
 impl Display {
+    /// The boxes inside a table (rows, groups, columns, cells), to which aspect-ratio does not apply.
+    pub fn is_table_part(self) -> bool {
+        matches!(
+            self,
+            Display::TableRowGroup | Display::TableHeaderGroup | Display::TableFooterGroup | Display::TableRow | Display::TableColumnGroup | Display::TableColumn | Display::TableCell
+        )
+    }
+
     fn from_kw(k: &str) -> Display {
         match k {
             "none" => Display::None,

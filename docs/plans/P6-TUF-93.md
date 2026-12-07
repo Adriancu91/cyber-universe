@@ -472,3 +472,15 @@
     începutul cu semnele de repetare, `ー`, `・`, `：`, `！`, `？`.
   - WPT așezarea de bază **8443** (de la 8276): +171. Pierderi acceptate: 4 teste `text-spacing-trim` și
     `hanging-punctuation` (funcții nefăcute) care treceau din noroc cu pătratele mai înguste. Bara **30,8 %**.
+- **7 dec (aspect-ratio și `<picture>`):**
+  - Lățimea intrinsecă a unei casete cu `aspect-ratio` vine din înălțimea fixă (sau o lățime minimă din `min-height`),
+    fără să coboare sub conținut cât timp `min-width` e `auto`; nu pentru părțile de tabel.
+  - O imagine într-un flex pe coloană ia înălțimea din `aspect-ratio` când acesta înlocuiește raportul pozei.
+  - `<picture>` / `<source srcset>` și `<img srcset>`: se alege prima sursă cu format cunoscut (`1x` sau prima
+    variantă), în navigator și în unealta WPT (`html::image_url`).
+  - WPT: așezarea de bază **8456**, flex / grid **1568** (+14, niciunul pierdut).
+- **7 dec (linia de bază în grid):** `align-self / align-items: baseline` într-un grid: elementele care încep în
+  același rând își aliniază prima linie de bază (Box Alignment 3 §9.3); deplasarea fiecăruia contează și la înălțimea
+  rândului. Elementele cu înălțime în procente rămân la început. Flex / grid **1572**: +11. Pierderi acceptate: 7
+  teste (`grid-lanes` cu linie de bază, încă nefăcută acolo, și un subgrid) care treceau doar pentru că și
+  referința, scrisă cu grid, ignora linia de bază.

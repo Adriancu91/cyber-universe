@@ -1011,19 +1011,42 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         heights.push(h);
     }
 
+    // Baseline alignment in the rows (§10.6, Box Alignment 3 §9.3): the items aligned by their first baseline that
+    // start in the same row share it; each is shifted down by its shim, which also counts in the row's size.
+    let base_of: Vec<Option<f32>> = items
+        .iter()
+        .zip(&heights)
+        .map(|(it, &h)| {
+            let replaced = cx.boxes[it.bx].kind == Kind::Replaced;
+            let al = self_align(it.s.align_self, cs.align_items, replaced || it.s.aspect_ratio.is_some());
+            // (An item whose height is a percentage of its row depends on the row: it aligns at the start.)
+            (al == Align::Baseline && !sub_axes(&it.s)[1] && !it.s.height.is_some_and(|h| h.has_pct()))
+                .then(|| it.m(0) + it.bd.top + it.pad.top + cx.boxes[it.bx].first_baseline.unwrap_or(h + it.pad.bottom + it.bd.bottom))
+        })
+        .collect();
+    let shim: Vec<f32> = items
+        .iter()
+        .zip(&base_of)
+        .map(|(it, b)| {
+            let Some(b) = b else { return 0.0 };
+            let top = items.iter().zip(&base_of).filter(|(o, _)| o.row.0 == it.row.0).filter_map(|(_, ob)| *ob).fold(*b, f32::max);
+            top - b
+        })
+        .collect();
+
     // Rows.
     let row_defs: Vec<CTrack> = (0..p.nrows).map(|i| track_at(&p.rows, &cs.grid_auto_rows, p.row_shift, i)).collect();
     let row_collapsed = collapsed_tracks(&p.rows, p.row_shift, p.nrows, &items, false);
     let contribs: Vec<Contrib> = items
         .iter()
-        .zip(&heights)
-        .flat_map(|(it, h)| {
+        .zip(heights.iter().zip(&shim))
+        .flat_map(|(it, (h, sh))| {
             if sub_axes(&it.s)[1]
                 && let Some(raw) = cx.grid_sub.rows.get(&it.bx)
             {
                 return sub_contribs(raw, it, 1, row_gap);
             }
-            let o = h + it.pad.v() + it.bd.v() + it.m(0) + it.m(2);
+            let o = h + it.pad.v() + it.bd.v() + it.m(0) + it.m(2) + sh;
             vec![Contrib { span: (it.row.0 as usize, it.row.1 as usize), min: o, max: o }]
         })
         .collect();
@@ -1100,7 +1123,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let free_x = aw - cw - ph - it.margin[1].unwrap_or(0.0) - it.margin[3].unwrap_or(0.0);
         let free_y = ah - ch - pv - it.margin[0].unwrap_or(0.0) - it.margin[2].unwrap_or(0.0);
         let dx = fit(&mut it.margin, 3, 1, free_x, js);
-        let dy = fit(&mut it.margin, 0, 2, free_y, al);
+        let dy = if base_of[i].is_some() { fit(&mut it.margin, 0, 2, free_y - shim[i], Align::Start) + shim[i] } else { fit(&mut it.margin, 0, 2, free_y, al) };
         let f = &mut cx.boxes[it.bx].frame;
         f.margin = Edges { top: it.m(0), right: it.m(1), bottom: it.m(2), left: it.m(3) };
         f.padding = it.pad;
