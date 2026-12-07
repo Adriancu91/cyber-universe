@@ -109,3 +109,8 @@
 - **7 dec, cele 10 teste de bază pierdute:** 7 arătau o greșeală veche — poziția statică a unei cutii absolute
   care era „inline” nu ținea seama de `text-align` (și, la `direction: rtl`, de marginea dreaptă); acum ține
   (CSS 2.1 §10.3.7). Celelalte 3 cer JavaScript și treceau doar din întâmplare. Așezarea de bază: **5030**.
+- **7 dec, imaginile în flex / grid și `aspect-ratio`:**
+  - imaginile puse direct într-un container flex / grid nu se desenau (pictarea le aștepta într-un rând): +53 teste;
+  - `aspect-ratio` (CSS Sizing 4 §5) pentru blocuri, float-uri, cutii absolute, elemente flex și imagini, cu
+    regula de creștere după conținut; teste în `web/tests/layout.rs`;
+  - WPT: așezarea de bază **5095**, flex / grid **1173**; bara **26,5 %**.

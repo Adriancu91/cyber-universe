@@ -1,7 +1,7 @@
 //! Positioning (CSS 2.1 §9.3, §10.3.7, §10.6.4): relative offsets after the normal flow, then the absolutely
 //! positioned boxes in their containing blocks (the nearest positioned ancestor's padding box, or the viewport).
 
-use super::block::{AbsPending, Cx, clamp_h, clamp_w, edges, layout_root_content, lp, replaced_size, shrink_to_fit, spec_height};
+use super::block::{AbsPending, Cx, clamp_h, clamp_w, edges, lp, replaced_size, shrink_to_fit, spec_height};
 use super::{BoxId, Fonts, Inline, Kind, Layout, Piece, Rect};
 use crate::style::{Lp, Position};
 use alloc::{collections::BTreeMap, vec, vec::Vec};
@@ -129,6 +129,18 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                 cx.boxes[b].root = true;
             } else {
                 let spec_w = s.width.map(|v| lp(v, cb.w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
+                // aspect-ratio: a definite height (or top + bottom) gives the width when left / right do not.
+                let spec_w = spec_w.or_else(|| {
+                    if l.is_some() && r.is_some() {
+                        return None;
+                    }
+                    let h = spec_height(&s, Some(cb.h), pv).or_else(|| match (t, bt) {
+                        (Some(t), Some(bb)) if s.height.is_none() => Some((cb.h - t - bb - mt - mb - pv).max(0.0)),
+                        _ => None,
+                    })?;
+                    super::block::ratio_width(&s, h, ph, pv)
+                });
+                let spec_w = spec_w.map(|v| if s.width.is_none() { super::block::ratio_width_min(&mut cx, b, v) } else { v });
                 let ww = match (spec_w, l, r) {
                     (Some(v), _, _) => v,
                     (None, Some(l), Some(r)) => (cb.w - l - r - ml - mr - ph).max(0.0),
@@ -138,18 +150,24 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     }
                 };
                 w = clamp_w(&s, ww, cb.w, ph);
-                let spec_h = spec_height(&s, Some(cb.h), pv).or_else(|| match (t, bt) {
-                    (Some(t), Some(bb)) if s.height.is_none() => Some((cb.h - t - bb - mt - mb - pv).max(0.0)),
-                    _ => None,
-                });
+                let spec_h = spec_height(&s, Some(cb.h), pv)
+                    .or_else(|| match (t, bt) {
+                        (Some(t), Some(bb)) if s.height.is_none() && s.aspect_ratio.is_none() => Some((cb.h - t - bb - mt - mb - pv).max(0.0)),
+                        _ => None,
+                    })
+                    .or_else(|| super::block::ratio_height(&s, w, ph, pv).map(|h| clamp_h(&s, h, Some(cb.h), pv)))
+                    .or_else(|| match (t, bt) {
+                        (Some(t), Some(bb)) if s.height.is_none() => Some((cb.h - t - bb - mt - mb - pv).max(0.0)),
+                        _ => None,
+                    });
                 let mut f = super::Frame { padding: pad, border: bd, ..Default::default() };
                 f.content.w = w;
                 cx.boxes[b].frame = f;
                 if kind == Kind::Table {
                     h = super::table::layout_table(&mut cx, b, w, Some(b), Some(cb.h));
                 } else {
-                    let ch = layout_root_content(&mut cx, b, w, spec_h, Some(b));
-                    h = clamp_h(&s, spec_h.unwrap_or(ch), Some(cb.h), pv);
+                    let ch = super::block::layout_root_ratio(&mut cx, b, w, spec_h, Some(b));
+                    h = clamp_h(&s, super::block::ratio_or_content(&s, spec_h, ch), Some(cb.h), pv);
                 }
             }
             new_abs.append(&mut cx.abs);

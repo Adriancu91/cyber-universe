@@ -72,6 +72,21 @@ fn align_of(s: &ComputedStyle, cs: &ComputedStyle) -> Align {
     if matches!(a, Align::Normal | Align::Auto) { Align::Stretch } else { a }
 }
 
+/// A non-replaced item's main size from its aspect-ratio and definite cross size.
+fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>) -> Option<f32> {
+    if cx.boxes[it.bx].kind == Kind::Replaced || it.s.aspect_ratio.is_none() {
+        return None;
+    }
+    let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
+    if row {
+        let h = spec_height(&it.s, cross_def, pv)?;
+        super::block::ratio_width(&it.s, h, ph, pv)
+    } else {
+        it.s.width?;
+        super::block::ratio_height(&it.s, it.cross, ph, pv)
+    }
+}
+
 fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
     v.resolve_opt(base)
 }
@@ -226,7 +241,11 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             Some(v) => adj(v),
             None => match spec_main {
                 Some(v) => v,
-                None => content(cx, it),
+                // aspect-ratio with a definite cross size gives the main size (§9.2 step 3B).
+                None => match ratio_main(cx, it, row, cross_def) {
+                    Some(v) => v,
+                    None => content(cx, it),
+                },
             },
         };
         // max-* and min-* (min-*: auto is the automatic minimum, §4.5).
@@ -342,7 +361,9 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         it.abs_mark = cx.abs.len();
         let pv = it.pad.v() + it.bd.v();
         if row {
-            let spec = spec_height(&it.s, cross_def, pv);
+            let spec = spec_height(&it.s, cross_def, pv).or_else(|| {
+                (cx.boxes[it.bx].kind != Kind::Replaced).then(|| super::block::ratio_height(&it.s, it.target, it.pad.h() + it.bd.h(), pv)).flatten()
+            });
             let h = layout_item(cx, it, it.target, spec, cross_def, positioned);
             it.cross = clamp_h(&it.s, spec.unwrap_or(h), cross_def, pv);
             let fb = cx.boxes[it.bx].first_baseline;

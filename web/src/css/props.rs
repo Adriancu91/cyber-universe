@@ -128,6 +128,7 @@ props! {
     Translate = "translate", false;
     Rotate = "rotate", false;
     Scale = "scale", false;
+    AspectRatio = "aspect-ratio", false;
     // The custom properties (`--name`): every declaration of one carries this property (internal name).
     CustomProps = "-cyber-custom", true;
 }
@@ -188,6 +189,8 @@ pub enum Sv {
     Transform(Vec<TFn>),
     /// transform-origin: x and y.
     Pos(Len, Len),
+    /// aspect-ratio: width / height, and whether `auto` came with it (a replaced element's own ratio wins).
+    Ratio(f32, bool),
     /// A custom property's declared value: its name (case-sensitive) and tokens.
     Custom(Rc<str>, Rc<[Cv]>),
     /// A value with var() inside: the declared property's name (a longhand or a shorthand) and its raw tokens.
@@ -536,6 +539,30 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     }
     match p {
         Transform => return transform_list(v).map(Sv::Transform),
+        AspectRatio => {
+            // auto | <ratio> | auto && <ratio>; <ratio> = <number> [ / <number> ]
+            let auto_at = v.iter().position(|c| kw(c, &["auto"]).is_some());
+            let rest: Vec<&Cv> = v.iter().enumerate().filter(|(i, _)| Some(*i) != auto_at).map(|(_, c)| *c).collect();
+            if rest.is_empty() {
+                return auto_at.map(|_| Sv::Kw("auto"));
+            }
+            if auto_at.is_some_and(|i| i != 0 && i != v.len() - 1) {
+                return None;
+            }
+            let ratio = match rest.as_slice() {
+                [a] => number(a)?,
+                [a, slash, b] if matches!(slash, Cv::Token(Token::Delim('/'))) => {
+                    let (a, b) = (number(a)?, number(b)?);
+                    if b == 0.0 { 0.0 } else { a / b }
+                }
+                _ => return None,
+            };
+            if ratio < 0.0 || !ratio.is_finite() {
+                return None;
+            }
+            // A degenerate ratio (0) behaves as auto.
+            return Some(if ratio == 0.0 { Sv::Kw("auto") } else { Sv::Ratio(ratio, auto_at.is_some()) });
+        }
         TransformOrigin => return origin(v),
         Translate => {
             return match v {

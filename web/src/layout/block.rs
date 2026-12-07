@@ -238,6 +238,65 @@ pub fn clamp_h(s: &ComputedStyle, h: f32, cb_h: Option<f32>, pv: f32) -> f32 {
     h
 }
 
+/// The content height `aspect-ratio` gives a box of content width `w` whose height is auto (CSS Sizing 4 §5.1;
+/// the ratio is of the box-sizing box). Replaced elements keep their own ratio when `auto` comes with it.
+pub fn ratio_height(s: &ComputedStyle, w: f32, ph: f32, pv: f32) -> Option<f32> {
+    let (r, _) = s.aspect_ratio?;
+    if s.height.is_some() {
+        return None;
+    }
+    Some(if s.border_box_sizing { ((w + ph) / r - pv).max(0.0) } else { w / r })
+}
+
+/// The height for a box whose content needs `content`: a ratio-derived height grows to fit its content while
+/// min-height is auto and the content is not clipped (CSS Sizing 4 §5.2, the automatic minimum size).
+pub fn ratio_or_content(s: &ComputedStyle, spec_h: Option<f32>, content: f32) -> f32 {
+    match spec_h {
+        Some(h) if ratio_grows(s) => h.max(content),
+        Some(h) => h,
+        None => content,
+    }
+}
+
+fn ratio_grows(s: &ComputedStyle) -> bool {
+    s.aspect_ratio.is_some() && s.height.is_none() && s.min_height_auto && s.overflow_y == crate::style::Overflow::Visible
+}
+
+/// `layout_root_content` for a box whose height may come from aspect-ratio: the content is measured first, and the
+/// ratio height is used only when the content fits in it.
+pub fn layout_root_ratio(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
+    let s = cx.boxes[b].style.clone();
+    let Some(rh) = spec_h.filter(|_| ratio_grows(&s)) else {
+        return layout_root_content(cx, b, w, spec_h, positioned);
+    };
+    let mark = cx.abs.len();
+    let c = layout_root_content(cx, b, w, None, positioned);
+    if c >= rh {
+        return c;
+    }
+    cx.abs.truncate(mark);
+    layout_root_content(cx, b, w, spec_h, positioned)
+}
+
+/// A width from aspect-ratio is at least the min-content width while min-width is auto (CSS Sizing 4 §5.2).
+pub fn ratio_width_min(cx: &mut Cx, b: BoxId, w: f32) -> f32 {
+    let s = &cx.boxes[b].style;
+    if s.min_width_auto && s.overflow_x == crate::style::Overflow::Visible {
+        w.max(super::intrinsic::content_widths(cx, b).0)
+    } else {
+        w
+    }
+}
+
+/// The content width `aspect-ratio` gives a box of content height `h` whose width is auto.
+pub fn ratio_width(s: &ComputedStyle, h: f32, ph: f32, pv: f32) -> Option<f32> {
+    let (r, _) = s.aspect_ratio?;
+    if s.width.is_some() {
+        return None;
+    }
+    Some(if s.border_box_sizing { ((h + pv) * r - ph).max(0.0) } else { h * r })
+}
+
 /// The specified height, when it resolves (a percentage needs a definite containing block height).
 pub fn spec_height(s: &ComputedStyle, cb_h: Option<f32>, pv: f32) -> Option<f32> {
     let h = s.height?.resolve_opt(cb_h)?;
@@ -293,7 +352,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     cx.boxes[b].frame = frame;
 
     let pv = frame.padding.v() + frame.border.v();
-    let spec_h = spec_height(&s, cb_h, pv);
+    let spec_h = spec_height(&s, cb_h, pv).or_else(|| ratio_height(&s, w, frame.padding.h() + frame.border.h(), pv).map(|h| clamp_h(&s, h, cb_h, pv)));
     let positioned = if s.is_positioned() { Some(b) } else { flow.positioned };
 
     // Top: the margin collapses with what is pending unless border, padding or a new context separates.
@@ -314,9 +373,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         let h = if is_table {
             table::layout_table(cx, b, w, positioned, cb_h)
         } else {
-            layout_root_content(cx, b, w, spec_h, positioned)
+            layout_root_ratio(cx, b, w, spec_h, positioned)
         };
-        let h = clamp_h(&s, spec_h.unwrap_or(h), cb_h, pv);
+        let h = clamp_h(&s, ratio_or_content(&s, spec_h, h), cb_h, pv);
         cx.boxes[b].frame.content.h = h;
         let bottom = cx.boxes[b].frame.content.y + h + frame.padding.bottom + frame.border.bottom;
         flow.y = bottom;
@@ -372,7 +431,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         flow.resolve(cx.boxes);
         let top = cx.boxes[b].frame.content.y;
         let content_h = (flow.y - top).max(0.0);
-        let h = clamp_h(&s, spec_h.unwrap_or(content_h), cb_h, pv);
+        let h = clamp_h(&s, ratio_or_content(&s, spec_h, content_h), cb_h, pv);
         cx.boxes[b].frame.content.h = h;
         flow.y = top + h + frame.padding.bottom + frame.border.bottom;
         flow.pending.add(frame.margin.bottom);
@@ -504,14 +563,15 @@ pub fn layout_float_box(cx: &mut Cx, b: BoxId, cb_w: f32, positioned: Option<Box
         h = table::layout_table(cx, b, w, positioned, None);
     } else {
         let spec = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
+        let spec = spec.or_else(|| spec_height(&s, None, pv).and_then(|h| ratio_width(&s, h, ph, pv)).map(|v| ratio_width_min(cx, b, v)));
         let ww = match spec {
             Some(v) => clamp_w(&s, v, cb_w, ph),
             None => clamp_w(&s, shrink_to_fit(cx, b, (cb_w - frame.margin.h() - ph).max(0.0)), cb_w, ph),
         };
         w = ww;
-        let spec_h = spec_height(&s, None, pv);
-        let ch = layout_root_content(cx, b, w, spec_h, if s.is_positioned() { Some(b) } else { positioned });
-        h = clamp_h(&s, spec_h.unwrap_or(ch), None, pv);
+        let spec_h = spec_height(&s, None, pv).or_else(|| ratio_height(&s, w, ph, pv).map(|h| clamp_h(&s, h, None, pv)));
+        let ch = layout_root_ratio(cx, b, w, spec_h, if s.is_positioned() { Some(b) } else { positioned });
+        h = clamp_h(&s, ratio_or_content(&s, spec_h, ch), None, pv);
     }
     let f = &mut cx.boxes[b].frame;
     f.content.w = w;
@@ -530,21 +590,31 @@ pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
     let w = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
     let h = spec_height(s, cb_h, pv);
     let (iw, ih) = b.intrinsic.unwrap_or((0.0, 0.0));
-    let ratio = if ih > 0.0 { iw / ih } else { 0.0 };
+    let natural = if ih > 0.0 { iw / ih } else { 0.0 };
+    // aspect-ratio: `auto <ratio>` keeps the picture's own ratio when it has one; `<ratio>` alone replaces it.
+    let ratio = match s.aspect_ratio {
+        Some((r, auto)) if !auto || natural == 0.0 => r,
+        _ => natural,
+    };
+    // A ratio from the property applies to the box-sizing box; the picture's own ratio to the content box.
+    let (dw, dh) = if ratio != natural && s.border_box_sizing { (ph, pv) } else { (0.0, 0.0) };
+    let h_of = |w: f32| ((w + dw) / ratio - dh).max(0.0);
+    let w_of = |h: f32| ((h + dh) * ratio - dw).max(0.0);
     let (w, h) = match (w, h) {
         (Some(w), Some(h)) => (w, h),
-        (Some(w), None) => (w, if ratio > 0.0 { w / ratio } else { ih }),
-        (None, Some(h)) => (if ratio > 0.0 { h * ratio } else { iw }, h),
+        (Some(w), None) => (w, if ratio > 0.0 { h_of(w) } else { ih }),
+        (None, Some(h)) => (if ratio > 0.0 { w_of(h) } else { iw }, h),
+        (None, None) if ratio != natural && iw > 0.0 => (iw, h_of(iw)),
         (None, None) => (iw, ih),
     };
     let w2 = clamp_w(s, w, cb_w, ph);
     let h2 = clamp_h(s, h, cb_h, pv);
     // Keep the ratio when only one of them was clamped and the other was automatic.
     if (w2 - w).abs() > 0.01 && s.height.is_none() && ratio > 0.0 {
-        return (w2, clamp_h(s, w2 / ratio, cb_h, pv));
+        return (w2, clamp_h(s, h_of(w2), cb_h, pv));
     }
     if (h2 - h).abs() > 0.01 && s.width.is_none() && ratio > 0.0 {
-        return (clamp_w(s, h2 * ratio, cb_w, ph), h2);
+        return (clamp_w(s, w_of(h2), cb_w, ph), h2);
     }
     (w2, h2)
 }

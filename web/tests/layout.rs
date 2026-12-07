@@ -223,3 +223,40 @@ fn atomic_inlines_wrap() {
     assert_eq!(t.x, 0.0, "the third one goes on the next line");
     assert!(t.y > 0.0);
 }
+
+#[test]
+fn aspect_ratio() {
+    let (d, l) = lay(
+        r#"<style>body{margin:0} div{background:red}</style>
+        <div id=a style="width:200px;aspect-ratio:2/1"></div>
+        <div id=b style="width:100px;aspect-ratio:1;padding:10px;box-sizing:border-box"></div>
+        <div id=c style="float:left;height:50px;aspect-ratio:3"></div>
+        <div style="position:relative;width:400px;height:300px"><div id=e style="position:absolute;top:0;bottom:100px;aspect-ratio:1/2"></div></div>
+        <div style="display:flex"><div id=f style="height:40px;aspect-ratio:2"></div></div>
+        <div style="display:flex;width:300px"><div id=g style="flex:1;aspect-ratio:3/1"></div></div>
+        <div id=h style="width:100px;aspect-ratio:auto"></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a"), r(0.0, 0.0, 200.0, 100.0));
+    assert_eq!(bb(&d, &l, "#b").h, 100.0);
+    assert_eq!(bb(&d, &l, "#c"), r(0.0, 200.0, 150.0, 50.0));
+    assert_eq!(bb(&d, &l, "#e").w, 100.0);
+    assert_eq!(bb(&d, &l, "#e").h, 200.0);
+    assert_eq!(bb(&d, &l, "#f").w, 80.0);
+    assert_eq!(bb(&d, &l, "#g").h, 100.0);
+    assert_eq!(bb(&d, &l, "#h").h, 0.0);
+}
+
+#[test]
+fn aspect_ratio_grows_with_content() {
+    let (d, l) = lay(
+        r#"<style>body{margin:0}</style>
+        <div id=a style="width:100px;aspect-ratio:2"><div style="height:80px"></div></div>
+        <div id=b style="width:100px;aspect-ratio:2;overflow:hidden"><div style="height:80px"></div></div>
+        <div id=c style="width:100px;aspect-ratio:2;display:flex"><div style="height:80px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 80.0);
+    assert_eq!(bb(&d, &l, "#b").h, 50.0);
+    assert_eq!(bb(&d, &l, "#c").h, 80.0);
+}

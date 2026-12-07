@@ -28,6 +28,8 @@
     - `calc`: `calc()`, `min()`, `max()`, `clamp()` pe lungimi și numere (CSS Values 4 §10), cu `+ - * /` și
       paranteze; unitățile se adună într-o combinație liniară, procentul rămâne până la așezare; plus `sin` / `cos`
       proprii (fără bibliotecă), exacte la multiplii de 90°;
+    - `aspect-ratio` (CSS Sizing 4): înălțimea din lățime sau invers, pentru blocuri, float-uri, cutii absolute,
+      elemente flex și imagini (cu `box-sizing`); cutia crește după conținut cât timp `min-height` e `auto`;
     - transformările (`transform`, `transform-origin`, `translate`, `rotate`, `scale`; CSS Transforms 1 și 2, doar
       2D): citite în `props`, calculate în `style` ca matrice;
     - `media`: `@media` (tipuri, `and` / `or` / `not`, `min-` / `max-`, sintaxa cu intervale `600px < width <= 900px`,

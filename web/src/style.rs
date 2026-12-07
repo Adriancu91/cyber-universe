@@ -498,6 +498,8 @@ pub struct ComputedStyle {
     /// An absolutely positioned box that was inline-level before blockification: its static position follows
     /// the line's text-align (CSS 2.1 §10.3.7, the hypothetical inline box).
     pub abs_inline: bool,
+    /// aspect-ratio: (width / height, `auto` given too); None for auto.
+    pub aspect_ratio: Option<(f32, bool)>,
 }
 
 const MEDIUM: f32 = 16.0;
@@ -599,6 +601,7 @@ impl ComputedStyle {
             scale: Rc::from([]),
             transform_origin: (Lp::Pct(50.0), Lp::Pct(50.0)),
             abs_inline: false,
+            aspect_ratio: None,
         }
     }
 
@@ -756,6 +759,7 @@ impl ComputedStyle {
             Rotate => self.rotate = src.rotate.clone(),
             Scale => self.scale = src.scale.clone(),
             TransformOrigin => self.transform_origin = src.transform_origin,
+            AspectRatio => self.aspect_ratio = src.aspect_ratio,
         }
     }
 
@@ -795,6 +799,7 @@ impl ComputedStyle {
                     _ => self.scale = ops,
                 }
             }
+            AspectRatio => self.aspect_ratio = if let Sv::Ratio(r, a) = v { Some((*r, *a)) } else { None },
             TransformOrigin => {
                 if let Sv::Pos(x, y) = v {
                     self.transform_origin = (len_lp(x, cx).unwrap_or(Lp::ZERO), len_lp(y, cx).unwrap_or(Lp::ZERO));
