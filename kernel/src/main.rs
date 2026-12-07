@@ -4026,6 +4026,44 @@ fn test_telecomanda() {
         gfx::console::_print(format_args!("TELECOMANDA: rand nou pe ecran {} ABCDEFGHIJKLMNOPQRSTUVWXYZ\n", i));
     }
     info!("test: telecomanda: am scris 5 randuri pe ecran");
+    // Step 4: the client asks for control, reads the one-time password, types a line and moves the mouse.
+    while !t::controlling() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a luat controlul ({})", t::status());
+        sched::sleep_ms(50);
+    }
+    info!("test: telecomanda: {}", t::status());
+    let mut typed = alloc::string::String::new();
+    loop {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: tastele nu au ajuns (pana acum: {:?})", typed);
+        match drivers::keyboard::read_key() {
+            Some(drivers::keyboard::Key::Enter) => break,
+            Some(drivers::keyboard::Key::Char(c)) => typed.push(c),
+            Some(other) => panic!("test: tasta neasteptata {:?}", other),
+            None => sched::sleep_ms(20),
+        }
+    }
+    assert_eq!(typed, "salut de pe telefon ăîșțâ", "test: textul tastat de la distanta");
+    let m = loop {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: mouse-ul nu a ajuns");
+        match input::read_mouse() {
+            Some(m) => break m,
+            None => sched::sleep_ms(20),
+        }
+    };
+    assert_eq!((m.dx, m.dy, m.buttons), (5, -3, 1), "test: mouse-ul de la distanta");
+    info!("test: telecomanda: tastele si mouse-ul au ajuns: {:?}, mouse {} {} {}", typed, m.dx, m.dy, m.buttons);
+    // A board command starts: control goes away at once, and is refused until it ends.
+    {
+        let _board = t::board_busy();
+        info!("test: telecomanda: placa ocupata (comanda de placa simulata)");
+        while t::controlling() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test: controlul nu s-a oprit cat placa e ocupata");
+            sched::sleep_ms(50);
+        }
+        info!("test: telecomanda: controlul oprit cat placa e ocupata");
+        sched::sleep_ms(4000);
+    }
+    info!("test: telecomanda: placa libera");
     while t::watching() {
         assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a terminat ({})", t::status());
         sched::sleep_ms(100);

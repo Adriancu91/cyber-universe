@@ -268,7 +268,7 @@ nu EFI / recuperare / rezervată / „cerută de platformă”). Raportul are ta
 rândul `pregateste-disc: GATA: … cu cyber.rw`; un refuz se termină cu `REFUZAT: …` și nu scrie nimic. Proba: scenariul QEMU
 `pregateste-disc-semnat` (Kingston SATA + NVMe-ul cu Windows atașate împreună).
 
-## Ecranul la distanță — doar vedere (P6-399 pasul 2, comanda C-189)
+## Ecranul la distanță — vedere și control (P6-399 pașii 2 și 4, comanda C-189)
 
 - În OS: `telecomanda porneste` (portul 2324), `telecomanda stare`, `telecomanda opreste`. Cheia: fișierul `telecomanda.cheie`
   pe stick sau pe disc (cel puțin 16 caractere, **altă cheie decât `remote.cheie`**, niciodată în repo sau în hub). Fără cheie nu pornește.
@@ -276,8 +276,25 @@ rândul `pregateste-disc: GATA: … cu cyber.rw`; un refuz se termină cu `REFUZ
   `python tools/telecomanda-client.py <adresa OS-ului> --cheie telecomanda.cheie --png ecran.png` — rescrie `ecran.png` la fiecare cadru.
 - Ce merge: ecranul tăiat în plăci 64×64, doar plăcile schimbate, fiecare comprimată (serii de aceeași culoare); cel mult 5 cadre pe
   secundă; conexiunea criptată ca la `remote` (X25519 + ChaCha20-Poly1305), cu etichete proprii. Cheie greșită → `GRESIT`; 3 la rând →
-  pauză 60 s; 10 → serviciul se oprește. Fiecare conexiune apare în jurnal. **Nimic din ce trimite clientul nu ajunge la tastatură sau
-  mouse** (asta e pasul 4, cu parolă unică). Ecranul nu se scrie nicăieri (nici pe stick, nici în hub).
+  pauză 60 s; 10 → serviciul se oprește. Fiecare conexiune apare în jurnal. Fără control (mai jos), nimic din ce trimite clientul nu ajunge la
+  tastatură sau mouse. Ecranul nu se scrie nicăieri (nici pe stick, nici în hub).
 - În QEMU (scenariul `telecomanda`): ecranul 1280×800 = 260 de plăci, primul cadru ~250 KiB în loc de 4 MB; după 5 rânduri noi vin doar
   plăcile schimbate; copia clientului are aceeași sumă ca ecranul OS-ului (verificat de două ori).
-- Urmează: fila „Ecran OS” în panoul de pe TUF (pasul 3, cu laboratorul), controlul (pasul 4), apoi proba de ~30 min pe workstation.
+- **Controlul (pasul 4, P6-399):** sesiunea începe doar cu vedere. Clientul trimite `control` → OS-ul arată **pe ecranul lui** o
+  parolă unică de 8 cifre (valabilă 2 minute; nu ajunge în jurnal, în rapoarte sau în hub). `parola <cod>` (merge și `1234 5678`)
+  pornește controlul; 3 parole greșite → controlul e blocat în sesiunea aceea. Apoi, câte un rând:
+  `tasta Enter|Backspace|Tab|Esc|Stanga|Dreapta|Sus|Jos|Home|End|Delete|F1|Spatiu|<o literă>|Ctrl-<literă>`,
+  `text <text>` (cel mult 200 de caractere, cu diacritice), `mouse <dx> <dy> <butoane 0-7>`, `clic <x> <y> [stanga|dreapta]`,
+  `atingere <x> <y>` (clicul și atingerea doar cu desktopul pornit); `vedere` = înapoi la doar vedere. Răspunsurile vin ca `TXT …`.
+- Gardurile controlului: refuzat și oprit pe loc cât placa e ocupată (o comandă de placă rulează, `laborator-ocupat.txt` nu spune
+  LIBER, `auto/teste.txt` pe stick, o versiune în încercare, o lucrare lungă); cât e pornit, shell-ul refuză orice rând care scrie în
+  placa video și sesiunile `live` (ca la `live`); pe calculator `telecomanda vedere` ia înapoi tastatura și mouse-ul, `telecomanda
+  opreste` oprește tot. Ecranul blocat rămâne blocat (parola lui se cere ca de obicei).
+- Limită de acum: parola unică se scrie în consola de text; **cât rulează desktopul, consola nu se vede**, deci controlul se cere
+  înainte de `desktop` (sau parola într-o fereastră a desktopului — pasul următor).
+- În QEMU (scenariul `telecomanda`, partea 2): fără control tastele sunt refuzate; `control` → parola (în versiunea de test și pe
+  portul serial, ca s-o poată citi testul), una greșită refuzată, cea bună acceptată, textul cu diacritice + Enter și mouse-ul ajung în
+  cozile nucleului exact; clicul fără desktop refuzat cu motivul; o comandă de placă oprește controlul pe loc și `control` e refuzat
+  până se termină; a treia verificare a ecranului = aceeași sumă.
+- Urmează: fila „Ecran OS” în panoul de pe TUF (pasul 3, cu laboratorul), parola într-o fereastră a desktopului, apoi proba de ~30 min
+  pe workstation.

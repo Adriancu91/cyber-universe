@@ -143,6 +143,17 @@ pub fn run() {
             }
             crate::info!("live: rand tastat: {}", line.trim());
         }
+        // P6-399 step 4 (C-189): while someone controls the keyboard from afar (`telecomanda`), no line writes to the
+        // video card and no live session starts from a shell; board commands go only through their signed paths.
+        if !line.trim().is_empty() && crate::net::telecomanda::controlling() {
+            if let Err(why) = live::typed_line(&line) {
+                crate::info!("telecomanda: rand REFUZAT cat e control de la distanta: {} ({})", line.trim(), why);
+                out!("REFUZAT: controlul de la distanta e pornit: {}\n", why);
+                continue;
+            }
+        }
+        // A board command keeps the remote control off while it runs.
+        let _board = live::writes_to_board(&line).then(crate::net::telecomanda::board_busy);
         if !dispatch(&line) {
             return;
         }
@@ -480,7 +491,7 @@ fn help() {
     out!("  sanatate         raportul de sanatate: disc, stick, memorie, retea, ceas, caderi, jurnal ([trimite] = la panou)\n");
     out!("  compara <f1> <f2>  randurile care difera intre doua rapoarte sau jurnale\n");
     out!("  remote porneste [port]|opreste|stare  consola text prin retea (cheia din remote.cheie; implicit portul 2323)\n");
-    out!("  telecomanda porneste [port]|opreste|stare  ecranul prin retea, doar vedere (cheia din telecomanda.cheie; portul 2324)\n");
+    out!("  telecomanda porneste [port]|opreste|stare|vedere  ecranul prin retea (cheia telecomanda.cheie; portul 2324; control doar cu parola unica de pe ecran)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
     out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
@@ -577,7 +588,8 @@ fn telecomanda(args: &[&str]) {
         }
         ["opreste"] => out!("{}\n", if t::stop() { "telecomanda: opresc serviciul" } else { "telecomanda: serviciul nu merge" }),
         ["stare"] | [] => out!("{}\n", t::status()),
-        _ => out!("folosire: telecomanda porneste [port] | telecomanda opreste | telecomanda stare\n"),
+        ["vedere"] => out!("{}\n", if t::take_control_back() { "telecomanda: controlul oprit, doar vedere" } else { "telecomanda: nimeni nu controleaza" }),
+        _ => out!("folosire: telecomanda porneste [port] | telecomanda opreste | telecomanda stare | telecomanda vedere\n"),
     }
 }
 

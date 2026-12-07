@@ -94,6 +94,8 @@ def main():
     os.set_blocking(proc.stdout.fileno(), False)
 
     out = b""
+    # P6-399: the serial output also goes, as it comes, to <log>.live (a helper may wait for a line in it).
+    live = open(a.log + ".live", "wb")
     deadline = time.time() + a.timeout
     acked = False
     keys_sent = not (a.keys or a.monitor)
@@ -112,6 +114,8 @@ def main():
             chunk = None
         if chunk:
             out += chunk
+            live.write(chunk)
+            live.flush()
         elif not acked:
             time.sleep(0.05)
         text = out.decode("utf-8", "replace").replace("\r", "")
@@ -181,6 +185,7 @@ def main():
     except (BlockingIOError, TypeError):
         pass
     code = proc.wait()
+    live.close()
     text = out.decode("utf-8", "replace").replace("\r", "")
     with open(a.log, "w") as f:
         f.write(text)
