@@ -136,6 +136,8 @@ pub struct Flow {
     pub pending: Margin,
     /// The pending margin joins a top margin with clearance: it does not collapse through the parent's bottom.
     pub cleared: bool,
+    /// A container with `margin-trim: block-start` has no content yet: the margins adjoining its start are trimmed.
+    pub trim_start: bool,
     /// Boxes whose top is not known yet: their top margins collapsed into `pending`.
     pub awaiting: Vec<BoxId>,
     /// The nearest positioned ancestor (the containing block for absolute boxes).
@@ -146,7 +148,7 @@ pub struct Flow {
 
 impl Flow {
     pub fn new(origin: Option<BoxId>, positioned: Option<BoxId>) -> Flow {
-        Flow { floats: Floats::default(), y: 0.0, pending: Margin::default(), cleared: false, awaiting: Vec::new(), positioned, origin }
+        Flow { floats: Floats::default(), y: 0.0, pending: Margin::default(), cleared: false, trim_start: false, awaiting: Vec::new(), positioned, origin }
     }
 
     /// Places the pending margin: content starts here. Returns the new y.
@@ -158,6 +160,7 @@ impl Flow {
         self.y = y;
         self.pending = Margin::default();
         self.cleared = false;
+        self.trim_start = false;
         y
     }
 }
@@ -429,7 +432,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     let (p, bd) = edges(&s, cb_w);
     frame.padding = p;
     frame.border = bd;
-    frame.margin.top = s.margin[0].map_or(0.0, |m| lp(m, cb_w));
+    frame.margin.top = if flow.trim_start { 0.0 } else { s.margin[0].map_or(0.0, |m| lp(m, cb_w)) };
     frame.margin.bottom = s.margin[2].map_or(0.0, |m| lp(m, cb_w));
 
     // Clearance (CSS 2.1 §9.5.2): the box goes below the floats it clears.
@@ -584,6 +587,10 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         // Anonymous blocks are skipped when percentages look for their containing block (CSS 2.1 §9.2.1.1).
         let cb_h_kids = if cx.boxes[b].kind == Kind::AnonBlock { cb_h } else { spec_h };
         let x0 = cx.boxes[b].frame.content.x;
+        // margin-trim: the margins of the children at this box's start and end edges are trimmed (CSS Box 4 §3.3).
+        let trim = cx.boxes[b].style.margin_trim;
+        let outer_trim = flow.trim_start;
+        flow.trim_start = trim & 1 != 0 || outer_trim;
         for k in kids {
             let ks = cx.boxes[k].style.clone();
             if ks.float != Float::None {
@@ -594,6 +601,13 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             } else {
                 layout_block_child(cx, flow, k, x0, w, cb_h_kids, cx.boxes[b].style.rtl);
             }
+        }
+        if flow.trim_start && trim & 1 != 0 {
+            flow.trim_start = outer_trim;
+        }
+        if trim & 2 != 0 && !flow.awaiting.contains(&b) {
+            // The margins at the end edge: those pending after the last content.
+            flow.pending = Margin::default();
         }
     }
     flow.positioned = saved_positioned;
@@ -624,7 +638,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             // An empty box: its margins collapse through it; it sits where the pending margins end.
             cx.boxes[b].frame.content.y = top;
         }
-        if still_awaiting && cleared_here {
+        if flow.trim_start {
+            // Still at a trimmed start edge: this empty box's margins are trimmed too.
+        } else if still_awaiting && cleared_here {
             // An empty box placed by clearance: its own margins collapse with those that follow, counted from where
             // its top margin would start, but not through the parent's bottom (CSS 2.1 §8.3.1).
             flow.y = top - clear_top;

@@ -113,6 +113,7 @@ props! {
     LineBreak = "line-break", true;
     TextJustify = "text-justify", true;
     TabSize = "tab-size", true;
+    MarginTrim = "margin-trim", false;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
     CounterReset = "counter-reset", false;
@@ -573,6 +574,30 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             if bits & b != 0 {
                 return None;
             }
+            bits |= b;
+        }
+        return if v.is_empty() { None } else { Some(Sv::Int(bits)) };
+    }
+    // margin-trim: none | block || inline | block-start || inline-start || block-end || inline-end, as bits
+    // (1 block-start, 2 block-end, 4 inline-start, 8 inline-end).
+    if p == MarginTrim {
+        let mut bits = 0;
+        let mut sides = false;
+        for c in v {
+            let (b, side) = match kw(c, &["none", "block", "inline", "block-start", "block-end", "inline-start", "inline-end"])? {
+                "none" if v.len() == 1 => return Some(Sv::Int(0)),
+                "block" => (3, false),
+                "inline" => (12, false),
+                "block-start" => (1, true),
+                "block-end" => (2, true),
+                "inline-start" => (4, true),
+                "inline-end" => (8, true),
+                _ => return None,
+            };
+            if bits & b != 0 || (bits != 0 && side != sides) {
+                return None;
+            }
+            sides = side;
             bits |= b;
         }
         return if v.is_empty() { None } else { Some(Sv::Int(bits)) };

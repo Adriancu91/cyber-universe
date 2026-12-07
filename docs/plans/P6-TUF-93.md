@@ -546,3 +546,7 @@
 - **7 dec (run-in):** `clear` de pe un run-in trece pe blocul în care intră; părțile de tabel dintr-un run-in (sau
   dintr-un inline) fac un tabel inline acolo, deci run-in-ul rămâne inline și intră în bloc (CSS 2.1 §9.2.3,
   §17.2.1). Așezare **8689** (+9), nicio pierdere.
+- **7 dec (`margin-trim`):** proprietatea nouă e citită (`block`, `inline`, `block-start`…) și aplicată în
+  containerele bloc: marginile copiilor lipite de începutul containerului (și cele unite cu ele, inclusiv ale
+  cutiilor goale) și cele de la sfârșit se taie (CSS Box 4 §3.3). Direcția inline (pentru flex / grid) nu e încă
+  făcută. Așezare **8718** (+29), nicio pierdere.

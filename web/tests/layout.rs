@@ -937,3 +937,10 @@ fn a_run_in_brings_its_clearance_and_its_table_parts_stay_inline() {
     let u = l.of_node[node(&d, "#u")][0];
     assert!(l.boxes[u].children.is_empty() && !l.boxes[u].inlines.is_empty());
 }
+
+#[test]
+fn margin_trim_drops_the_margins_at_the_edges() {
+    // The first child's top margin and the last one's bottom margin go; the margins between stay.
+    let (d, l) = lay(r#"<div id=a style="margin-trim:block; border:1px solid"><p style="margin:20px 0; height:10px"></p><p style="margin:20px 0; height:10px"></p></div>"#, 400.0);
+    assert_eq!(bb(&d, &l, "#a").h, 2.0 + 10.0 + 20.0 + 10.0);
+}

@@ -549,6 +549,8 @@ pub struct ComputedStyle {
     pub text_justify_none: bool,
     /// tab-size: a number of spaces, or a length in pixels (true).
     pub tab_size: (f32, bool),
+    /// margin-trim bits: 1 block-start, 2 block-end, 4 inline-start, 8 inline-end.
+    pub margin_trim: u8,
     pub text_overflow_ellipsis: bool,
     pub quotes: Option<Rc<[(String, String)]>>,
     /// counter-reset / counter-set / counter-increment (CSS Lists 3 §4): (name, value) pairs.
@@ -705,6 +707,7 @@ impl ComputedStyle {
             line_break_loose: false,
             text_justify_none: false,
             tab_size: (8.0, false),
+            margin_trim: 0,
             text_overflow_ellipsis: false,
             quotes: None,
             counter_reset: None,
@@ -931,6 +934,7 @@ impl ComputedStyle {
             }
             TextJustify => self.text_justify_none = src.text_justify_none,
             TabSize => self.tab_size = src.tab_size,
+            MarginTrim => self.margin_trim = src.margin_trim,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
             CounterReset => self.counter_reset = src.counter_reset.clone(),
@@ -1441,6 +1445,7 @@ impl ComputedStyle {
                 self.line_break_loose = kw(v) == "loose";
             }
             TextJustify => self.text_justify_none = kw(v) == "none",
+            MarginTrim => self.margin_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
             TabSize => {
                 self.tab_size = match v {
                     Sv::Num(n) => (*n, false),

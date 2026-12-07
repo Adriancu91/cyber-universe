@@ -419,3 +419,10 @@ fn monospace_alone_makes_medium_thirteen_pixels() {
     let fs = |q: &str| st.get(find(&d, q)).unwrap().font_size;
     assert_eq!((fs("#a"), fs("#b"), fs("#c"), fs("#e"), fs("#f")), (13.0, 16.0, 16.0, 26.0, 20.0));
 }
+
+#[test]
+fn margin_trim_keywords_make_bits() {
+    let (d, st) = styled(r#"<p id=a style="margin-trim: block">x</p><p id=b style="margin-trim: block-end inline-start">x</p><p id=c style="margin-trim: block block-start">x</p>"#, DESKTOP);
+    let t = |q: &str| st.get(find(&d, q)).unwrap().margin_trim;
+    assert_eq!((t("#a"), t("#b"), t("#c")), (3, 6, 0));
+}
