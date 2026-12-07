@@ -723,3 +723,13 @@ fn trailing_ideographic_spaces_hang() {
     let (a, b) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"));
     assert!(a.w < b.w, "{} {}", a.w, b.w);
 }
+
+#[test]
+fn cjk_punctuation_stays_with_its_ideograph() {
+    // An opening bracket never ends a line and a closing mark never starts one: the bracket moves down with
+    // the ideograph after it.
+    let (d, l) = lay("<div id=a style=\"width:1.5em; font-size:20px\">中中\u{FF08}文</div><div id=b style=\"width:1.5em; font-size:20px\">中中中\u{3002}</div>", 400.0);
+    let (a, b) = (texts(&d, &l, "#a"), texts(&d, &l, "#b"));
+    assert!(a.iter().any(|t| t.0 == 0.0 && t.2.starts_with('\u{FF08}')), "{a:?}");
+    assert!(b.iter().any(|t| t.0 == 0.0 && t.2 == "中\u{3002}"), "{b:?}");
+}

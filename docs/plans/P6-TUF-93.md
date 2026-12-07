@@ -69,7 +69,7 @@
 ## Surse
 - CSS Flexible Box Layout Module Level 1, CSS Grid Layout Module Level 1 și Level 2 (subgrid), CSS Box Alignment 3, CSS Custom Properties 1,
   CSS Values and Units 4, CSS Transforms 1 (W3C).
-- Unicode Standard Annex #9 (Unicode Bidirectional Algorithm), CSS Writing Modes 3 §2 (`unicode-bidi`).
+- Unicode Standard Annex #9 (Unicode Bidirectional Algorithm), #11 (East Asian Width), #14 (Line Breaking), CSS Writing Modes 3 §2 (`unicode-bidi`).
 - Testele publice WPT (BSD-3), doar rulate.
 - Cod propriu; niciun rând luat din alt navigator.
 
@@ -464,3 +464,11 @@
 - **7 dec (spațiile ideografice):** U+3000 și celelalte spații speciale (CSS Text 3 §4.1.3: U+1680, U+2000–U+200A,
   U+202F, U+205F) nu se mai lipesc de cuvinte: sunt păstrate, permit ruperea rândului după ele și „atârnă” la capătul
   rândului (nu contează la lățime și la aliniere, dar se desenează). WPT așezarea de bază **8276** (+22), 0 pierdute.
+- **7 dec (rândurile în chineză / japoneză):**
+  - Un caracter lat (ideogramă, kana, hangul, forme „fullwidth”, UAX #11) pe care fontul nu îl are ocupă 1 em, ca în
+    fontul de rezervă pe care pagina îl așteaptă (înainte lua lățimea pătratului gol, mai îngust).
+  - Ruperea rândului lângă ideograme respectă clasele UAX #14: niciun rând nu începe cu o închidere sau un semn de
+    oprire (CL, CP, EX, IS, NS) și niciunul nu se termină cu o deschidere (OP); `line-break: loose` permite totuși
+    începutul cu semnele de repetare, `ー`, `・`, `：`, `！`, `？`.
+  - WPT așezarea de bază **8443** (de la 8276): +171. Pierderi acceptate: 4 teste `text-spacing-trim` și
+    `hanging-punctuation` (funcții nefăcute) care treceau din noroc cu pătratele mai înguste. Bara **30,8 %**.

@@ -532,6 +532,8 @@ pub struct ComputedStyle {
     pub word_break_word: bool,
     /// `line-break: anywhere`: a break opportunity between any two characters, spaces included.
     pub line_break_anywhere: bool,
+    /// line-break: loose (CSS Text 3 §5.3: lines may start with some CJK marks).
+    pub line_break_loose: bool,
     pub text_overflow_ellipsis: bool,
     pub quotes: Option<Rc<[(String, String)]>>,
     /// counter-reset / counter-set / counter-increment (CSS Lists 3 §4): (name, value) pairs.
@@ -684,6 +686,7 @@ impl ComputedStyle {
             word_break_all: false,
             word_break_word: false,
             line_break_anywhere: false,
+            line_break_loose: false,
             text_overflow_ellipsis: false,
             quotes: None,
             counter_reset: None,
@@ -901,7 +904,10 @@ impl ComputedStyle {
                 self.word_break_all = src.word_break_all;
                 self.word_break_word = src.word_break_word;
             }
-            LineBreak => self.line_break_anywhere = src.line_break_anywhere,
+            LineBreak => {
+                self.line_break_anywhere = src.line_break_anywhere;
+                self.line_break_loose = src.line_break_loose;
+            }
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
             CounterReset => self.counter_reset = src.counter_reset.clone(),
@@ -1407,7 +1413,10 @@ impl ComputedStyle {
                 self.word_break_all = kw(v) == "break-all";
                 self.word_break_word = kw(v) == "break-word";
             }
-            LineBreak => self.line_break_anywhere = kw(v) == "anywhere",
+            LineBreak => {
+                self.line_break_anywhere = kw(v) == "anywhere";
+                self.line_break_loose = kw(v) == "loose";
+            }
             TextOverflow => self.text_overflow_ellipsis = kw(v) == "ellipsis",
             CounterReset | CounterSet | CounterIncrement => {
                 let c = if let Sv::Counters(c) = v { (!c.is_empty()).then(|| Rc::from(c.clone())) } else { None };

@@ -225,7 +225,7 @@ impl FontSet {
                 x += f.kerning(p, g) as f32 * s;
             }
             out.push(Placed { face, glyph: g, x, below });
-            x += f.advance(g) as f32 * s + extra + letter;
+            x += advance_of(f, g, c) as f32 * s + extra + letter;
             if c == ' ' || c == '\u{a0}' {
                 x += word;
             }
@@ -250,7 +250,7 @@ impl FontSet {
             if let Some(p) = prev {
                 units += f.kerning(p, g) as i32;
             }
-            units += f.advance(g) as i32;
+            units += advance_of(f, g, c) as i32;
             prev = Some(g);
             n += 1;
         }
@@ -294,6 +294,17 @@ impl FontSet {
 }
 
 use raster::libm_floor;
+
+/// East Asian wide and fullwidth characters (UAX #11, the main blocks).
+fn wide(c: char) -> bool {
+    matches!(c as u32, 0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1B000..=0x1B2FF | 0x20000..=0x3FFFD)
+}
+
+/// A glyph's advance in font units; a wide character the face lacks takes one em, as it would in the fallback
+/// font a page expects for it (its box is drawn in that space).
+fn advance_of(f: &ttf::Font<'_>, g: u16, c: char) -> u16 {
+    if wide(c) && !f.has_char(c) { f.units_per_em } else { f.advance(g) }
+}
 
 impl Fonts for FontSet {
     fn width(&self, text: &str, style: &ComputedStyle) -> f32 {
