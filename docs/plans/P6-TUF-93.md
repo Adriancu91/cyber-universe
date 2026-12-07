@@ -261,3 +261,6 @@
 - **7 dec, `table-layout: fixed` și coloanele `<col>` / `<colgroup>`:** lățimile coloanelor vin din `<col>`, apoi din
   celulele primului rând, iar restul se împarte egal (CSS 2.1 §17.5.2.1); tabelul crește dacă nu încap. În așezarea
   automată, lățimea unui `<col>` e un minim. WPT: +50, 2 pierdute (`overflow` pe rând, un `calc` în tabel fix).
+- **7 dec, legendele tabelului și părțile rătăcite:** `<caption>` stă în afara chenarului și fundalului tabelului, cât
+  toată lățimea lui (CSS 2.1 §17.4); părțile de tabel ajunse într-o celulă anonimă primesc un tabel anonim al lor
+  (§17.2.1). WPT: +15, 0 pierdute.

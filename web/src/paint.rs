@@ -474,7 +474,16 @@ impl Builder<'_> {
         let canvas = canvas || self.canvas_src == Some(b);
         let bx = &self.lay.boxes[b];
         let s = bx.style.clone();
-        let r = bx.frame.border_box();
+        let mut r = bx.frame.border_box();
+        let mut area = bx.frame.padding_box();
+        // A table's background and borders surround its rows, not its captions.
+        if bx.kind == Kind::Table {
+            let (a, z) = bx.captions_h;
+            for q in [&mut r, &mut area] {
+                q.y += a;
+                q.h = (q.h - a - z).max(0.0);
+            }
+        }
         if let Some(n) = bx.node {
             self.out.regions.push(Region { r, node: n });
         }
@@ -491,7 +500,6 @@ impl Builder<'_> {
         }
         if !canvas {
             // The positioning area is the padding box (CSS Backgrounds 3 §3.7).
-            let area = bx.frame.padding_box();
             for (img, l) in layers(&s) {
                 let radii = radii.unwrap_or([(0.0, 0.0); 4]);
                 self.out.items.push(Item::Layer { r, radii, area, img, size: l.size, pos: l.position, rep: l.repeat, alpha });

@@ -215,13 +215,16 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
     col_x.push(x);
 
     let mut y = 0.0;
-    // Captions on top.
+    // Captions on top. They sit outside the table's border and padding, which are drawn around the rows only
+    // (CSS 2.1 §17.4: the captions are beside the table box, in its wrapper).
+    let (tp, tb) = edges(&cx.boxes[t].style.clone(), w);
     let captions = cx.boxes[t].captions.clone();
     for &c in &captions {
         if !cx.boxes[c].style.caption_bottom {
-            y = caption(cx, c, w, y, positioned);
+            y = caption(cx, c, w, y, positioned, -(tp.left + tb.left), -(tp.top + tb.top), tp.h() + tb.h());
         }
     }
+    let top_h = y;
     y += vs;
     let rows = cx.boxes[t].children.clone();
     // Cells laid out at their widths; heights first.
@@ -321,7 +324,7 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
     // The table's baseline: its first row's (CSS 2.1 §17.5.3; the first cell's baseline when no cell is
     // baseline-aligned), else its bottom.
     let first_row = (0..g.rows).find(|&ri| g.cells.iter().any(|c| c.1 == ri));
-    let tb = first_row.map(|ri| {
+    let tbase = first_row.map(|ri| {
         let b = row_base[ri].or_else(|| g.cells.iter().position(|c| c.1 == ri).map(|k| {
             let cell = g.cells[k].0;
             let f = cx.boxes[cell].frame;
@@ -330,19 +333,25 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
         row_y[ri] + b.unwrap_or(0.0)
     });
     // Captions at the bottom.
+    let grid_end = y;
     for &c in &captions {
         if cx.boxes[c].style.caption_bottom {
-            y = caption(cx, c, w, y, positioned);
+            y = caption(cx, c, w, y, positioned, -(tp.left + tb.left), tp.bottom + tb.bottom, tp.h() + tb.h());
         }
     }
+    cx.boxes[t].captions_h = (top_h, y - grid_end);
     let _ = cb_h;
-    cx.boxes[t].first_baseline = tb;
-    cx.boxes[t].last_baseline = tb;
+    cx.boxes[t].first_baseline = tbase;
+    cx.boxes[t].last_baseline = tbase;
     y
 }
 
-fn caption(cx: &mut Cx, c: BoxId, w: f32, y: f32, positioned: Option<BoxId>) -> f32 {
+/// A caption from `y` down, shifted by (dx, dy) to sit outside the table's border, as wide as its border box
+/// (`w` + `extra_w`); returns where the next one starts.
+#[allow(clippy::too_many_arguments)]
+fn caption(cx: &mut Cx, c: BoxId, w: f32, y: f32, positioned: Option<BoxId>, dx: f32, dy: f32, extra_w: f32) -> f32 {
     let s = cx.boxes[c].style.clone();
+    let w = w + extra_w;
     let (p, b) = edges(&s, w);
     let mut f = Frame { padding: p, border: b, ..Frame::default() };
     f.margin.top = s.margin[0].map_or(0.0, |m| lp(m, w));
@@ -350,11 +359,11 @@ fn caption(cx: &mut Cx, c: BoxId, w: f32, y: f32, positioned: Option<BoxId>) -> 
     // Its own width (narrower than the table: placed at the start) and height, when it has them.
     let own_w = s.width.map(|v| lp(v, w)).map(|v| if s.border_box_sizing { v - p.h() - b.h() } else { v });
     f.content.w = own_w.unwrap_or(w - p.h() - b.h()).max(0.0);
-    f.content.x = b.left + p.left;
-    f.content.y = y + f.margin.top + b.top + p.top;
+    f.content.x = dx + b.left + p.left;
+    f.content.y = y + dy + f.margin.top + b.top + p.top;
     cx.boxes[c].frame = f;
     let own_h = spec_height(&s, None, p.v() + b.v());
     let h = layout_root_content(cx, c, f.content.w, own_h, positioned);
     cx.boxes[c].frame.content.h = own_h.unwrap_or(h);
-    cx.boxes[c].frame.margin_box().bottom()
+    cx.boxes[c].frame.margin_box().bottom() - dy
 }

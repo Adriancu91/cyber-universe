@@ -928,8 +928,28 @@ impl<'a> B<'a> {
     fn cell_content(&mut self, cell: super::BoxId, nodes: &[NodeId]) {
         let mut entries = Vec::new();
         let mut open = Vec::new();
-        for &k in nodes {
-            self.node(k, cell, &mut entries, &mut open);
+        let mut i = 0;
+        while i < nodes.len() {
+            if !self.table_part(nodes[i]) {
+                self.node(nodes[i], cell, &mut entries, &mut open);
+                i += 1;
+                continue;
+            }
+            // Table parts in an anonymous cell: an anonymous table around the consecutive ones (CSS 2.1 §17.2.1).
+            let mut last = i;
+            let mut end = i + 1;
+            while end < nodes.len() {
+                if self.table_part(nodes[end]) {
+                    last = end;
+                } else if !matches!(&self.doc.nodes[nodes[end]].data, NodeData::Text(t) if whitespace_only(t)) {
+                    break;
+                }
+                end += 1;
+            }
+            let cs = self.boxes[cell].style.clone();
+            let tb = self.table_of(None, anon_style(&cs, Display::Table), nodes[i..=last].to_vec());
+            self.block_in_flow(tb, &mut entries, &open);
+            i = last + 1;
         }
         if entries.iter().all(|e| matches!(e, Entry::Inl(_))) {
             self.boxes[cell].inlines = entries.into_iter().map(|e| if let Entry::Inl(i) = e { i } else { unreachable!() }).collect();

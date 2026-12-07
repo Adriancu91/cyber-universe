@@ -154,6 +154,8 @@ pub struct LBox {
     pub captions: Vec<BoxId>,
     /// A table's columns from `<col>` / `<colgroup>`: their widths (None: auto).
     pub cols: Vec<Option<crate::style::Lp>>,
+    /// A table's caption heights above and below: its background and borders are only around the rows.
+    pub captions_h: (f32, f32),
     /// Replaced elements: the intrinsic size, when known.
     pub intrinsic: Option<(f32, f32)>,
     /// An `<svg>` element in the page: the picture it draws.
@@ -186,6 +188,7 @@ impl LBox {
             inlines: Vec::new(),
             captions: Vec::new(),
             cols: Vec::new(),
+            captions_h: (0.0, 0.0),
             intrinsic: None,
             svg: None,
             marker: None,

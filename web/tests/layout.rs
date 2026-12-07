@@ -415,3 +415,14 @@ fn fixed_table_layout_uses_col_and_first_row_widths() {
     assert_eq!(bb(&d, &l, "#b").w, 50.0);
     assert_eq!(bb(&d, &l, "#c").w, 250.0);
 }
+
+#[test]
+fn captions_sit_outside_the_table_border_and_stray_parts_get_a_table() {
+    // A bottom caption starts below the table's 5px border; a row group inside a row goes in an anonymous table.
+    let (d, l) = lay(r#"<table id=t style="border:5px solid; border-spacing:0; caption-side:bottom"><caption id=c>c</caption><tr><td style="padding:0">x</td></tr></table><div style="display:table"><div style="display:table-row"><div id=g style="display:table-row-group; height:30px; border:5px solid"></div></div></div>"#, 300.0);
+    let (t, c) = (bb(&d, &l, "#t"), bb(&d, &l, "#c"));
+    assert_eq!(c.y, t.y + 5.0 + 20.0 + 5.0);
+    assert_eq!(c.x, t.x);
+    // (An empty row group draws nothing: it has no box, not a bordered block.)
+    assert!(l.of_node[node(&d, "#g")].is_empty());
+}
