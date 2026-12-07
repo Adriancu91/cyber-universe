@@ -318,3 +318,7 @@
   - Un cuvânt continuat peste marginea unei cutii inline (de exemplu `dog</u>.`) e măsurat întreg când se verifică dacă încape, inclusiv marginile negative ale cutiei.
 
   WPT: +51 teste câștigate, 6 căzute. Testele căzute mergeau înainte doar din noroc, datorită vechii valori pentru `ch`: 4 sunt cu ellipsis și line-clamp, 2 cu fonturi web, pe care motorul nu le încarcă încă.
+- **7 dec, aliniere verticală ușoară a literelor:** marginile orizontale ale conturului unei litere (vârful,
+  baza, barele) cad acum pe pixeli întregi față de linia de bază. Punctele dintre ele se mută proporțional. Este
+  ideea hinting-ului „slight” din randoarele de pe desktop; codul e scris de la zero. Literele au margini mai
+  clare, iar fontul de test Ahem acoperă exact pătratele pe care le acoperă un browser. WPT +75, 0 pierdute.

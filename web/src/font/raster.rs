@@ -170,7 +170,27 @@ pub fn rasterize(segs: &[Seg], bbox: (f32, f32, f32, f32), p: Place) -> Bitmap {
         let b = [bbox.2 * s + p.skew * bbox.1 * s, bbox.2 * s + p.skew * bbox.3 * s];
         (a[0].min(a[1]) + p.dx, b[0].max(b[1]) + p.dx + e)
     };
-    let (ytop, ybot) = (-(bbox.3 * s), -(bbox.1 * s) + e * 0.0);
+    // Light vertical hinting: the outline's horizontal edges fall on whole pixels (from the baseline), the points
+    // between them move in proportion, as the "slight" hinting of desktop renderers does.
+    let mut edges: Vec<f32> = segs.iter().filter_map(|g| if let Seg::Line(_, ay, _, by) = *g { (ay == by).then_some(ay) } else { None }).collect();
+    edges.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
+    edges.dedup();
+    let snap = |y: f32| -> f32 {
+        let px = |v: f32| -(v * s);
+        let rounded = |v: f32| libm_floor(px(v) + 0.5) as f32;
+        match edges.iter().position(|&ed| ed >= y) {
+            None if edges.is_empty() => px(y),
+            Some(i) if edges[i] == y => rounded(y),
+            Some(0) => px(y) + rounded(edges[0]) - px(edges[0]),
+            None => px(y) + rounded(edges[edges.len() - 1]) - px(edges[edges.len() - 1]),
+            Some(i) => {
+                let (lo, hi) = (edges[i - 1], edges[i]);
+                let t = (y - lo) / (hi - lo);
+                rounded(lo) + (rounded(hi) - rounded(lo)) * t
+            }
+        }
+    };
+    let (ytop, ybot) = (snap(bbox.3).min(-(bbox.3 * s)), snap(bbox.1).max(-(bbox.1 * s)));
     let left = libm_floor(x0);
     let top = libm_floor(ytop);
     let w = (libm_ceil(x1) - left).max(0) as usize + 1;
@@ -180,7 +200,7 @@ pub fn rasterize(segs: &[Seg], bbox: (f32, f32, f32, f32), p: Place) -> Bitmap {
     }
     let mut acc = Acc { w, h, cells: vec![0.0; (w + 2) * h] };
     let (ox, oy) = (p.dx - left as f32, -top as f32);
-    let tx = |x: f32, y: f32| (x * s + p.skew * y * s + ox, oy - y * s);
+    let tx = |x: f32, y: f32| (x * s + p.skew * y * s + ox, oy + snap(y));
     let passes: &[f32] = if e > 0.0 { &[0.0, 0.5, 1.0] } else { &[0.0] };
     for &k in passes {
         let shift = k * e;
