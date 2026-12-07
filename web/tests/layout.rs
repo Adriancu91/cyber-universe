@@ -743,3 +743,51 @@ fn grid_items_share_their_rows_baseline() {
     let base = |r: Rect, size: f32| r.y + size * 0.8;
     assert!((base(a, 40.0) - base(b, 10.0)).abs() < 3.0, "{a:?} {b:?}");
 }
+
+#[test]
+fn lines_avoid_floats_beside_their_whole_height() {
+    // The second line is as tall as its inline block: it must clear the second float too, not only the first.
+    let (d, l) = lay(r#"<div style="width:400px"><div style="float:left; clear:left; width:50px; height:75px"></div><div style="float:left; clear:left; width:100px; height:75px"></div><span id=a style="display:inline-block; vertical-align:top; width:200px; height:50px"></span> <span id=b style="display:inline-block; vertical-align:top; width:200px; height:50px"></span></div>"#, 800.0);
+    let (a, b) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"));
+    assert_eq!((a.x, b.x), (50.0, 100.0), "{a:?} {b:?}");
+}
+
+#[test]
+fn a_float_beside_an_outside_float_moves_down() {
+    // CSS 2.1 §9.5.1 rule 7: a left float with another one to its left may not stick out on the right.
+    let (d, l) = lay(r#"<div style="float:left; width:500px"><div style="float:left; width:50px; height:300px"></div><div style="margin-left:100px"><div id=f style="float:left; width:425px; height:10px"></div></div></div>"#, 800.0);
+    assert_eq!(bb(&d, &l, "#f").y, 300.0);
+}
+
+#[test]
+fn a_table_moves_down_past_floats_it_does_not_fit_beside() {
+    let (d, l) = lay(r#"<div style="width:300px"><div style="float:left; width:100px; height:20px"></div><div style="float:left; width:100px; height:6px"></div><table id=t style="border-spacing:0"><tr><td style="padding:0"><div style="width:150px; height:10px"></div></td></tr></table></div>"#, 800.0);
+    let t = bb(&d, &l, "#t");
+    assert_eq!((t.x, t.y), (100.0, 6.0), "{t:?}");
+}
+
+#[test]
+fn the_first_line_indent_counts_in_the_narrowest_width() {
+    let (d, l) = lay(r#"<div id=a style="float:left; text-indent:30px; font-size:10px"><span style="display:inline-block; width:10px; height:10px"></span></div>"#, 1.0);
+    assert!(bb(&d, &l, "#a").w >= 40.0 - 0.01, "{:?}", bb(&d, &l, "#a"));
+}
+
+#[test]
+fn relatively_positioned_inline_boxes_move_their_text() {
+    // A relative span inside another inline box moves with its text; the space it left stays on the line.
+    let (d, l) = lay(r#"<div>aaa<span>x<span id=r style="position:relative; top:25px; left:5px">bbb</span>y</span>ccc</div><div>aaa<span>x<span id=s>bbb</span>y</span>ccc</div>"#, 400.0);
+    let _ = d;
+    let pieces = |want: &str| -> Vec<(f32, f32)> {
+        l.boxes.iter().flat_map(|b| b.lines.iter()).flat_map(|ln| ln.pieces.iter()).filter_map(|p| if let Piece::Text { x, y, text, .. } = p && text == want { Some((*x, *y)) } else { None }).collect()
+    };
+    let (b, a) = (pieces("bbb"), pieces("aaa"));
+    assert_eq!(b.len(), 2, "{b:?}");
+    assert_eq!(b[0].0, b[1].0 + 5.0, "{b:?}");
+    assert_eq!(b[0].1, a[0].1 + 25.0, "{b:?} {a:?}");
+}
+
+#[test]
+fn an_overflowing_right_to_left_line_overflows_on_the_left() {
+    let (d, l) = lay(r#"<div style="direction:rtl; width:100px"><span id=a style="display:inline-block; width:150px; height:10px"></span></div>"#, 400.0);
+    assert_eq!(bb(&d, &l, "#a").x, -50.0);
+}

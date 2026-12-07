@@ -97,7 +97,12 @@ impl Floats {
         loop {
             let (a, b) = self.band(y, h, x0, x1);
             let fits = b - a >= w - 0.01;
-            let nothing_beside = (a - x0).abs() < 0.01 && (b - x1).abs() < 0.01;
+            // (A float on the same side outside the containing block still counts: rule 7.)
+            let nothing_beside = (a - x0).abs() < 0.01
+                && (b - x1).abs() < 0.01
+                && !self.items.iter().any(|(r, l)| {
+                    *l == left && r.w > 0.0 && r.y < y + h.max(0.01) && r.bottom() > y && if left { r.right() <= x0 + 0.01 } else { r.x >= x1 - 0.01 }
+                });
             if fits || nothing_beside {
                 let x = if left { a } else { b - w };
                 self.items.push((Rect { x, y, w, h }, left));
@@ -463,7 +468,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             .then_some(s.width)
             .flatten()
             .filter(|w| !w.has_pct() && !s.border_box_sizing)
-            .map(|w| lp(w, cb_w) + frame.padding.h() + frame.border.h() + s.margin[if cb_rtl { 1 } else { 3 }].map_or(0.0, |m| lp(m, cb_w)) + s.margin[if cb_rtl { 3 } else { 1 }].map_or(0.0, |m| lp(m, cb_w).min(0.0)));
+            .map(|w| lp(w, cb_w) + frame.padding.h() + frame.border.h() + s.margin[if cb_rtl { 1 } else { 3 }].map_or(0.0, |m| lp(m, cb_w)) + s.margin[if cb_rtl { 3 } else { 1 }].map_or(0.0, |m| lp(m, cb_w).min(0.0)))
+            // A table needs at least its narrowest (min-content) width.
+            .or_else(|| (is_table && !flow.floats.items.is_empty()).then(|| table::table_width(cx, b, 0.0, cb_w)));
         let pv = frame.padding.v() + frame.border.v();
         let hh = spec_height(&s, cb_h, pv).map_or(1.0, |h| h + pv);
         let (mut a, mut z) = flow.floats.band(y, hh, cb_x, cb_x + cb_w);

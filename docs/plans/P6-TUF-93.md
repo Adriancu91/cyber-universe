@@ -484,3 +484,15 @@
   rândului. Elementele cu înălțime în procente rămân la început. Flex / grid **1572**: +11. Pierderi acceptate: 7
   teste (`grid-lanes` cu linie de bază, încă nefăcută acolo, și un subgrid) care treceau doar pentru că și
   referința, scrisă cu grid, ignora linia de bază.
+- **7 dec (float-uri, CSS 2):** un rând mai înalt decât textul (cu inline-block-uri) ocolește float-urile de pe toată
+  înălțimea lui, nu doar de la vârf; un float care are alt float în stânga lui, chiar în afara blocului părinte, coboară
+  când nu încape (regula 7 din CSS 2.1 §9.5.1); un tabel coboară sub float-urile lângă care nu încape nici la lățimea
+  lui minimă; spațiile de la capăt nu mai împing un float pe rândul următor. Ordinea de desenare: elementele poziționate
+  din interiorul unui float (nepoziționat) se desenează cu contextul părintelui, deasupra conținutului (CSS 2.1
+  Anexa E). În fișierele XHTML, `&gt;` din `<style>` se decodează (XML nu are text brut), deci selectorii `a > b` din
+  testele CSS 2 se aplică acum. `text-indent` intră în lățimea minimă a primului rând. Inline-urile cu
+  `position: relative` își mută textul (și cele din alt inline). Un rând prea lung pentru linie iese pe partea de
+  final: în dreapta-la-stânga, spre stânga (CSS Text 3 §6.1). Fundalurile inline-urilor de pe un rând se desenează de la
+  cel exterior spre cel interior. Așezare **8496** (+40). Pierdere acceptată: `position-sticky-hyperlink` (cere JS
+  pentru derulare). Rămas: marginile unui inline tăiat de un bloc din interior (prima parte fără margine dreaptă,
+  ultima fără stânga).

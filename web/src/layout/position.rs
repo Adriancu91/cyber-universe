@@ -126,6 +126,57 @@ pub fn apply_relative(lay: &mut Layout) -> (Vec<Option<BoxId>>, Vec<(f32, f32)>)
             shift_box(lay, k, dx, dy);
         }
     }
+    // Relatively positioned inline boxes move where their lines are drawn: their text, their own parts and the atomic
+    // inlines inside them, with the shifts of all the inline boxes around them.
+    let around = |k: Option<BoxId>| {
+        let (mut c, mut d) = (k, (0.0f32, 0.0f32));
+        while let Some(x) = c
+            && lay.boxes[x].kind == Kind::InlineBox
+        {
+            d = (d.0 + own[x].0, d.1 + own[x].1);
+            c = parent[x];
+        }
+        d
+    };
+    let mut atomics = Vec::new();
+    let mut moves = Vec::new();
+    for p in 0..lay.boxes.len() {
+        for (li, l) in lay.boxes[p].lines.iter().enumerate() {
+            for (pi, pc) in l.pieces.iter().enumerate() {
+                let d = match pc {
+                    Piece::Text { bx, .. } | Piece::Span { bx, .. } => around(Some(*bx)),
+                    Piece::Atomic(a) => {
+                        let d = around(parent[*a]);
+                        if d != (0.0, 0.0) {
+                            atomics.push((*a, d));
+                        }
+                        continue;
+                    }
+                };
+                if d != (0.0, 0.0) {
+                    moves.push((p, li, pi, d));
+                }
+            }
+        }
+    }
+    for (p, li, pi, (dx, dy)) in moves {
+        match &mut lay.boxes[p].lines[li].pieces[pi] {
+            Piece::Text { x, y, .. } => {
+                *x += dx;
+                *y += dy;
+            }
+            Piece::Span { x, top, .. } => {
+                *x += dx;
+                *top += dy;
+            }
+            Piece::Atomic(_) => {}
+        }
+    }
+    for (a, (dx, dy)) in atomics {
+        for k in subtree(lay, a) {
+            shift_box(lay, k, dx, dy);
+        }
+    }
     (parent, own)
 }
 

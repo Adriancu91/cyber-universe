@@ -938,7 +938,8 @@ impl TreeBuilder {
 
     fn raw_text(&mut self, tag: &Tag, state: State) {
         self.insert_html(tag);
-        self.tok.state = state;
+        // XML has no raw text: character references in a style sheet are decoded.
+        self.tok.state = if self.xml && state == State::RawText { State::RcData } else { state };
         self.original = self.mode;
         self.mode = Mode::Text;
     }

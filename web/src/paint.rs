@@ -199,11 +199,13 @@ struct Builder<'a> {
     canvas_src: Option<BoxId>,
     /// How many transformed boxes are around the one being painted: inside one, `fixed` backgrounds scroll.
     transformed: u32,
+    /// Positioned boxes inside floats, painted by the float's parent stacking context instead (CSS 2.1 Appendix E).
+    hoisted: Vec<BoxId>,
 }
 
 /// Builds the display list of a laid-out page.
 pub fn build(lay: &Layout) -> DisplayList {
-    let mut b = Builder { lay, out: DisplayList::default(), canvas_src: None, transformed: 0 };
+    let mut b = Builder { lay, out: DisplayList::default(), canvas_src: None, transformed: 0, hoisted: Vec::new() };
     if let Some(root) = lay.root {
         // The canvas takes the root's background (or body's, when the root has none) over the whole page; its
         // images are still sized and placed against the root element's box (CSS Backgrounds 3 §2.11.2).
@@ -357,6 +359,25 @@ impl Builder<'_> {
         // In-flow blocks: backgrounds and borders, in tree order.
         let mut blocks = Vec::new();
         self.blocks(b, &mut blocks, &mut floats, &mut positioned);
+        positioned.retain(|p| !self.hoisted.contains(p));
+        // A float paints as a unit, but the positioned boxes inside it belong to this stacking context (unless the
+        // float clips or groups them).
+        let mut q: Vec<BoxId> = floats.clone();
+        while let Some(f) = q.pop() {
+            let st = self.style(f);
+            // (Flex and grid items paint the same way but keep theirs, in order-modified document order.)
+            if !self.is_float(f) || self.positioned(f) || self.clip_of(f).is_some() || st.opacity < 1.0 || st.has_transform() {
+                continue;
+            }
+            let (mut bl, mut ff, mut pp) = (Vec::new(), Vec::new(), Vec::new());
+            self.blocks(f, &mut bl, &mut ff, &mut pp);
+            pp.retain(|&p| self.positioned(p));
+            for p in pp {
+                self.hoisted.push(p);
+                positioned.push(p);
+            }
+            q.extend(ff);
+        }
         // Positioned descendants by z-index (stable: tree order among equals); the negative ones go right after this
         // unit's own background, under its in-flow content (CSS 2.1 Appendix E, step 3).
         positioned.sort_by_key(|&p| self.style(p).z_index.unwrap_or(0));
@@ -747,8 +768,10 @@ impl Builder<'_> {
         for li in 0..lines.len() {
             // Inline boxes' backgrounds first, then the text and atomic boxes over them.
             let n = self.lay.boxes[b].lines[li].pieces.len();
-            let spans = (0..n).filter(|&i| matches!(self.lay.boxes[b].lines[li].pieces[i], Piece::Span { .. }));
-            let order: Vec<usize> = spans.chain((0..n).filter(|&i| !matches!(self.lay.boxes[b].lines[li].pieces[i], Piece::Span { .. }))).collect();
+            // (Outer boxes under the ones inside them: the boxes are numbered in tree order.)
+            let mut spans: Vec<usize> = (0..n).filter(|&i| matches!(self.lay.boxes[b].lines[li].pieces[i], Piece::Span { .. })).collect();
+            spans.sort_by_key(|&i| if let Piece::Span { bx, .. } = self.lay.boxes[b].lines[li].pieces[i] { bx } else { 0 });
+            let order: Vec<usize> = spans.into_iter().chain((0..n).filter(|&i| !matches!(self.lay.boxes[b].lines[li].pieces[i], Piece::Span { .. }))).collect();
             for pi in order {
                 let p = self.lay.boxes[b].lines[li].pieces[pi].clone();
                 match p {

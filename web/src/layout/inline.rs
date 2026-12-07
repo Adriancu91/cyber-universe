@@ -441,6 +441,8 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     let indent = lp(cs.text_indent, w);
     let mut deferred_floats: Vec<BoxId> = Vec::new();
     let mut n = atoms.len();
+    // A line taller than the strut (atomic inlines) is laid out again against the floats beside its full height.
+    let mut tall: Option<f32> = None;
     while i < n || !deferred_floats.is_empty() {
         let line_y = flow.y + flow.pending.value();
         for f in deferred_floats.drain(..) {
@@ -453,7 +455,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         while i < n && matches!(atoms[i], A::Space { collapsible: true, .. }) {
             i += 1;
         }
-        let est_h = strut.0 + strut.1;
+        let est_h = tall.take().unwrap_or(strut.0 + strut.1);
         let (mut lx0, mut lx1) = flow.floats.band(line_y, est_h, x0, x0 + w);
         let ind = if first_line { indent } else { 0.0 };
         let mut avail = lx1 - lx0 - ind;
@@ -487,7 +489,9 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                         j = at;
                         break;
                     }
-                    if width + rest + fw <= avail || !has_content {
+                    // (Collapsible spaces before it would end the line, so they take no room.)
+                    let sp: f32 = atoms[i..j].iter().rev().take_while(|a| matches!(a, A::Space { collapsible: true, .. } | A::Float(_))).filter(|a| !matches!(a, A::Float(_))).map(|a| atom_width(cx, a)).sum();
+                    if width - sp + rest + fw <= avail + 0.01 || !has_content {
                         place_float_at(cx, flow, f, x0, w, line_y);
                         let band = flow.floats.band(line_y, est_h, x0, x0 + w);
                         lx0 = band.0;
@@ -657,6 +661,14 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         // (CSS 2.1 §9.5). (Not when the line placed a float itself.)
         // Floats this line placed already stay placed: only a leading run of them (with spaces and
         // empty inline edges) is passed over.
+        let need = atoms[i..j].iter().filter_map(|a| if let A::Atomic(k) = a { Some(cx.boxes[*k].frame.margin_box().h) } else { None }).fold(0.0f32, f32::max);
+        if need > est_h + 0.01
+            && !atoms[i..j].iter().any(|a| matches!(a, A::Float(_)))
+            && flow.floats.band(line_y, need, x0, x0 + w) != (lx0, lx1)
+        {
+            tall = Some(need);
+            continue;
+        }
         let lead = atoms[i..j].iter().take_while(|a| matches!(a, A::Float(_) | A::Space { .. } | A::Start(_, 0.0) | A::End(_, 0.0))).count();
         let restart = i + atoms[i..i + lead].iter().rposition(|a| matches!(a, A::Float(_))).map_or(0, |k| k + 1);
         // (Trailing spaces hang; text that may not wrap stays beside the floats, as browsers do.)
@@ -914,6 +926,11 @@ fn place_line(
         }
         _ => (x_start, 0.0),
     };
+    // Content too long for the line is start-aligned: it overflows the end edge, the left one in right-to-left text
+    // (CSS Text 3 §6.1).
+    if used > avail + 0.01 {
+        x = if rtl { x_start + avail - used } else { x_start };
+    }
     let start_shift = x - x_start;
     let _ = end;
 
@@ -1280,7 +1297,9 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
     let mut min_w = 0.0f32;
     let mut max_w = 0.0f32;
     let mut line = indent;
-    let mut word = 0.0f32;
+    // The first line's indent is part of its first unbreakable piece.
+    let mut lead = indent.max(0.0);
+    let mut word = lead;
     let mut floats_w = 0.0f32;
     // Collapsible spaces at the end of a line are removed (CSS Text 3 §4.1.3): their width since the last content.
     let mut tail = 0.0f32;
@@ -1303,6 +1322,7 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
                 }
                 line += w;
                 tail = 0.0;
+                lead = 0.0;
             }
             A::Space { w, breakable, collapsible, .. } => {
                 tail = if *collapsible || hangs_always(cx, a) { tail + w } else { 0.0 };
@@ -1320,7 +1340,8 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
             }
             A::Atomic(k) => {
                 let (mn, mx) = super::intrinsic::margin_box_widths(cx, *k);
-                min_w = min_w.max(word).max(mn);
+                min_w = min_w.max(word).max(mn + lead);
+                lead = 0.0;
                 word = 0.0;
                 line += mx;
                 tail = 0.0;
@@ -1332,6 +1353,7 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
             }
             A::Break(_) => {
                 min_w = min_w.max(word - tail);
+                lead = 0.0;
                 word = 0.0;
                 max_w = max_w.max(line - tail);
                 line = 0.0;
