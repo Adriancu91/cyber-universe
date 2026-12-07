@@ -67,7 +67,7 @@
 - **Testele WPT cu JavaScript** rămân picate până la N3. Procentul crește doar din testele „reftest”.
 
 ## Surse
-- CSS Flexible Box Layout Module Level 1, CSS Grid Layout Module Level 1, CSS Box Alignment 3, CSS Custom Properties 1,
+- CSS Flexible Box Layout Module Level 1, CSS Grid Layout Module Level 1 și Level 2 (subgrid), CSS Box Alignment 3, CSS Custom Properties 1,
   CSS Values and Units 4, CSS Transforms 1 (W3C).
 - Unicode Standard Annex #9 (Unicode Bidirectional Algorithm), CSS Writing Modes 3 §2 (`unicode-bidi`).
 - Testele publice WPT (BSD-3), doar rulate.
@@ -450,3 +450,14 @@
 - **7 dec (bidi, pasul 2):** un `<br>` sau un rând nou păstrat încheie paragraful bidi; cu `plaintext` fiecare paragraf
   își ia direcția și alinierea de la prima literă cu direcție; `bidi-override` pe un bloc acoperă tot textul lui;
   caracterele de formatare nu mai ocupă loc nici la măsurarea lățimii.
+- **7 dec (subgrid, CSS Grid 2 §9):**
+  - `grid-template-columns / -rows: subgrid` (cu nume de linii, `repeat(n, …)` și `repeat(auto-fill, …)` de nume),
+    și în prescurtările `grid-template` / `grid`.
+  - Un subgrid ia liniile părintelui pe porțiunea pe care o acoperă; marginea, chenarul și umplutura lui micșorează
+    liniile de la capete, iar diferența de spațiu (`gap`) se împarte pe laturile interioare.
+  - Elementele subgridului contribuie la mărimea liniilor părintelui (și când părintele e `grid-lanes`); numele de
+    linii ale părintelui trec în subgrid; fără linii implicite pe axa subgrid.
+  - Tot în grid: `span n nume` caută liniile cu acel nume; minimul automat al unui element e limitat de maximul fix
+    al liniei lui (§6.6).
+  - WPT flex / grid **1567** (de la 1520). Pierderi acceptate: 11 teste `grid-lanes/subgrid` care treceau din noroc
+    (când `subgrid` era ignorat); subgridul de tip `grid-lanes` în alt `grid-lanes` nu e făcut încă.

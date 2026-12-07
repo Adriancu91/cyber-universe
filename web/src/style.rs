@@ -180,6 +180,7 @@ pub enum CItem {
     Names(Vec<String>),
     Size(CTrack),
     Repeat(RepeatCount, Vec<CItem>),
+    Subgrid,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1968,6 +1969,7 @@ fn c_item(i: &TrackItem, cx: &LenCx) -> CItem {
         TrackItem::Names(n) => CItem::Names(n.clone()),
         TrackItem::Size(t) => CItem::Size(c_track(t, cx)),
         TrackItem::Repeat(c, body) => CItem::Repeat(*c, body.iter().map(|i| c_item(i, cx)).collect()),
+        TrackItem::Subgrid => CItem::Subgrid,
     }
 }
 

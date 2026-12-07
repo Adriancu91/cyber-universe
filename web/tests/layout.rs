@@ -700,3 +700,18 @@ fn right_to_left_words_are_reordered() {
         .collect();
     assert!(text.contains("cba"), "{text}");
 }
+
+#[test]
+fn subgrids_share_their_parents_tracks() {
+    // The subgrid spans columns 2-3 of the parent: its items get those tracks (shrunk by its padding at the edges),
+    // and the wide item in the subgrid widens the parent's third column. Line names come from the parent.
+    let (d, l) = lay(
+        r#"<div style="display:grid; grid-template-columns:[a] 50px [b] 50px auto; width:400px"><div id=s style="display:grid; grid-column:2/span 2; grid-template-columns:subgrid; padding-left:10px"><div id=p style="height:10px"></div><div id=q style="width:120px; height:10px"></div></div><div id=n style="display:grid; grid-template-columns:subgrid [x] [y]; grid-column:1/span 2"><div id=y style="grid-column:b/y; height:5px"></div></div></div>"#,
+        400.0,
+    );
+    let (s, p, q) = (bb(&d, &l, "#s"), bb(&d, &l, "#p"), bb(&d, &l, "#q"));
+    assert_eq!((s.x, s.w), (50.0, 350.0));
+    assert_eq!((p.x, p.w), (60.0, 40.0));
+    assert_eq!(q.x, 100.0);
+    assert_eq!(bb(&d, &l, "#y").x, 50.0);
+}

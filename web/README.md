@@ -76,7 +76,8 @@
       negative, apoi așezarea automată pe rânduri sau coloane, `dense`), dimensionarea liniilor (§11: mărimi fixe,
       mărimi din conținut, creșterea până la limite, `fr`, întinderea liniilor `auto`), alinierea liniilor și a
       elementelor în zona lor (inclusiv margini `auto`), înălțimile în procente față de zonă, elementele absolute cu
-      zona lor drept bloc conținător; și **`grid-lanes`** (CSS Grid 3, „masonry”): benzile din lista de linii,
+      zona lor drept bloc conținător, **subgrid** (CSS Grid 2 §9: liniile părintelui pe porțiunea acoperită, cu
+      contribuțiile elementelor la părinte și numele de linii moștenite); și **`grid-lanes`** (CSS Grid 3, „masonry”): benzile din lista de linii,
       fiecare element în banda unde stă cel mai sus (cu `fit-tolerance`), direcțiile `row` / `column`, `fill-reverse`,
       `track-reverse`, direcția `normal` luată din șabloane, repetări automate cu piste intrinseci (`repeat(auto-fill,
       auto)`) și `auto-fit` cu benzile goale strânse; teste în `tests/grid.rs`;

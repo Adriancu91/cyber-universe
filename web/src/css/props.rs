@@ -413,6 +413,8 @@ pub enum TrackItem {
     Names(Vec<String>),
     Size(TrackSize),
     Repeat(RepeatCount, Vec<TrackItem>),
+    /// `subgrid` (CSS Grid 2 §9): the tracks come from the parent grid; only line names follow it.
+    Subgrid,
 }
 
 /// A grid line reference (CSS Grid 1 §8.3): auto, `[span] <integer> [name]`, or a name.
@@ -744,7 +746,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             {
                 return Some(Sv::Tracks(Vec::new()));
             }
-            return track_list(v, true).map(Sv::Tracks);
+            return template_list(v).map(Sv::Tracks);
         }
         GridAutoColumns | GridAutoRows => {
             let mut out = Vec::new();
@@ -1044,6 +1046,48 @@ fn line_names(c: &Cv) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// A template list: `subgrid [names]*` (names repeated with `repeat(n, [a] [b])`) or a track list.
+fn template_list(v: &[&Cv]) -> Option<Vec<TrackItem>> {
+    let Some((first, rest)) = v.split_first() else { return None };
+    if kw(first, &["subgrid"]).is_none() {
+        return track_list(v, true);
+    }
+    let mut out = vec![TrackItem::Subgrid];
+    for c in rest {
+        if let Some(n) = line_names(c) {
+            out.push(TrackItem::Names(n));
+        } else if let Cv::Function(f, inner) = c
+            && f.eq_ignore_ascii_case("repeat")
+        {
+            let comma = inner.iter().position(|c| matches!(c, Cv::Token(Token::Comma)))?;
+            let count: Vec<&Cv> = inner[..comma].iter().filter(|c| !c.is_ws()).collect();
+            let mut body = Vec::new();
+            for c in inner[comma + 1..].iter().filter(|c| !c.is_ws()) {
+                body.push(line_names(c)?);
+            }
+            match count.as_slice() {
+                // auto-fill: as many repetitions as the subgrid's lines leave room for (Grid 2 §9.3).
+                [c] if kw(c, &["auto-fill"]).is_some() && !body.is_empty() => {
+                    if out.iter().any(|i| matches!(i, TrackItem::Repeat(_, _))) {
+                        return None;
+                    }
+                    out.push(TrackItem::Repeat(RepeatCount::AutoFill, body.into_iter().map(TrackItem::Names).collect()));
+                }
+                [c] => {
+                    let n = integer(c).filter(|n| *n >= 1)? as u32;
+                    for _ in 0..n.min(1000) {
+                        out.extend(body.iter().cloned().map(TrackItem::Names));
+                    }
+                }
+                _ => return None,
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 /// A track list (§7.2): sizes, `[names]` and `repeat()`; `top` allows auto-fill / auto-fit repeats (one at most).
 fn track_list(v: &[&Cv], top: bool) -> Option<Vec<TrackItem>> {
     let mut out = Vec::new();
@@ -1221,13 +1265,13 @@ fn grid_template(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
         None => (v, None),
     };
     let cols = match cols {
-        Some(c) => Sv::Tracks(track_list(c, true)?),
+        Some(c) => Sv::Tracks(template_list(c)?),
         None => Sv::Tracks(Vec::new()),
     };
     if !rows.iter().any(|c| matches!(c, Cv::Token(Token::Str(_)))) {
         // The plain form: both lists are required.
         slash?;
-        return Some(vec![(GridTemplateRows, Sv::Tracks(track_list(rows, true)?)), (GridTemplateColumns, cols), (GridTemplateAreas, Sv::Areas(Vec::new()))]);
+        return Some(vec![(GridTemplateRows, Sv::Tracks(template_list(rows)?)), (GridTemplateColumns, cols), (GridTemplateAreas, Sv::Areas(Vec::new()))]);
     }
     // The areas form: every string is a row; its size follows it (auto when missing); names around it.
     let mut strings: Vec<&Cv> = Vec::new();
@@ -1289,7 +1333,7 @@ fn grid_short(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
             let flow = if dense { "row dense" } else { "row" };
             return Some(alloc::vec![
                 (GridTemplateRows, Sv::Tracks(Vec::new())),
-                (GridTemplateColumns, Sv::Tracks(track_list(b, true)?)),
+                (GridTemplateColumns, Sv::Tracks(template_list(b)?)),
                 (GridTemplateAreas, Sv::Areas(Vec::new())),
                 (GridAutoRows, auto_sizes(&a[n..])?),
                 (GridAutoColumns, default_auto()),
@@ -1299,7 +1343,7 @@ fn grid_short(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
         if let Some((dense, n)) = flow_part(b) {
             let flow = if dense { "column dense" } else { "column" };
             return Some(alloc::vec![
-                (GridTemplateRows, Sv::Tracks(track_list(a, true)?)),
+                (GridTemplateRows, Sv::Tracks(template_list(a)?)),
                 (GridTemplateColumns, Sv::Tracks(Vec::new())),
                 (GridTemplateAreas, Sv::Areas(Vec::new())),
                 (GridAutoRows, default_auto()),

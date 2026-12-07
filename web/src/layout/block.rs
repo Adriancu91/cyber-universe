@@ -19,6 +19,8 @@ pub struct Cx<'a> {
     /// While intrinsic widths are measured: the definite content height of the box being measured, against which
     /// its replaced children resolve percentage heights (CSS Sizing 3 §5.2.1).
     pub icb_h: Option<f32>,
+    /// What grids hand to their subgrids (see `grid`).
+    pub grid_sub: super::grid::SubState,
 }
 
 /// An absolutely positioned box waiting for the normal flow to end.
