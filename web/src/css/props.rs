@@ -1406,6 +1406,32 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "padding-block-end" => vec![PaddingBottom],
         "padding-inline-start" => vec![PaddingLeft],
         "padding-inline-end" => vec![PaddingRight],
+        "inset-block" => vec![Top, Bottom],
+        "inset-inline" => vec![Left, Right],
+        "border-block" => vec![BorderTopWidth, BorderTopStyle, BorderTopColor, BorderBottomWidth, BorderBottomStyle, BorderBottomColor],
+        "border-inline" => vec![BorderLeftWidth, BorderLeftStyle, BorderLeftColor, BorderRightWidth, BorderRightStyle, BorderRightColor],
+        "border-block-start" => vec![BorderTopWidth, BorderTopStyle, BorderTopColor],
+        "border-block-end" => vec![BorderBottomWidth, BorderBottomStyle, BorderBottomColor],
+        "border-inline-start" => vec![BorderLeftWidth, BorderLeftStyle, BorderLeftColor],
+        "border-inline-end" => vec![BorderRightWidth, BorderRightStyle, BorderRightColor],
+        "border-block-width" => vec![BorderTopWidth, BorderBottomWidth],
+        "border-block-style" => vec![BorderTopStyle, BorderBottomStyle],
+        "border-block-color" => vec![BorderTopColor, BorderBottomColor],
+        "border-inline-width" => vec![BorderLeftWidth, BorderRightWidth],
+        "border-inline-style" => vec![BorderLeftStyle, BorderRightStyle],
+        "border-inline-color" => vec![BorderLeftColor, BorderRightColor],
+        "border-block-start-width" => vec![BorderTopWidth],
+        "border-block-end-width" => vec![BorderBottomWidth],
+        "border-inline-start-width" => vec![BorderLeftWidth],
+        "border-inline-end-width" => vec![BorderRightWidth],
+        "border-block-start-style" => vec![BorderTopStyle],
+        "border-block-end-style" => vec![BorderBottomStyle],
+        "border-inline-start-style" => vec![BorderLeftStyle],
+        "border-inline-end-style" => vec![BorderRightStyle],
+        "border-block-start-color" => vec![BorderTopColor],
+        "border-block-end-color" => vec![BorderBottomColor],
+        "border-inline-start-color" => vec![BorderLeftColor],
+        "border-inline-end-color" => vec![BorderRightColor],
         "inset-block-start" => vec![Top],
         "inset-block-end" => vec![Bottom],
         "inset-inline-start" => vec![Left],
@@ -1466,8 +1492,24 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
             }
             Some(out)
         }
-        "border-top" | "border-right" | "border-bottom" | "border-left" => {
-            Some(border_side(&v, longhands[0], longhands[1], longhands[2])?.to_vec())
+        "border-top" | "border-right" | "border-bottom" | "border-left" | "border-block-start" | "border-block-end" | "border-inline-start"
+        | "border-inline-end" => Some(border_side(&v, longhands[0], longhands[1], longhands[2])?.to_vec()),
+        "border-block" | "border-inline" => {
+            let a = border_side(&v, longhands[0], longhands[1], longhands[2])?;
+            let mut out = a.to_vec();
+            for (k, (_, val)) in a.into_iter().enumerate() {
+                out.push((longhands[3 + k], val));
+            }
+            Some(out)
+        }
+        "border-block-width" | "border-block-style" | "border-block-color" | "border-inline-width" | "border-inline-style"
+        | "border-inline-color" | "inset-block" | "inset-inline" => {
+            let (a, b) = match v.as_slice() {
+                [a] => (*a, *a),
+                [a, b] => (*a, *b),
+                _ => return None,
+            };
+            Some(vec![(longhands[0], parse_longhand(longhands[0], &[a], &[])?), (longhands[1], parse_longhand(longhands[1], &[b], &[])?)])
         }
         "background" => background(raw),
         "background-position" => {

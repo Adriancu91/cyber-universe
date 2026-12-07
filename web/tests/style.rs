@@ -348,3 +348,15 @@ fn math_functions() {
     assert_eq!(b.margin[3], Some(Lp::Px(36.0)));
     assert_eq!(b.padding[0], Lp::Px(5.0));
 }
+
+#[test]
+fn logical_shorthands() {
+    let html = r#"<style>
+        p { border-block: 3px solid red; border-inline-start: 2px dotted blue; inset-inline: 5px 7px; inset-block: 1px;
+            border-inline-end-width: 4px; border-inline-end-style: solid }
+    </style><p>x</p>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let p = st.get(find(&d, "p")).unwrap().clone();
+    assert_eq!(p.border_width, [3.0, 4.0, 3.0, 2.0]);
+    assert_eq!(p.inset, [Some(Lp::Px(1.0)), Some(Lp::Px(7.0)), Some(Lp::Px(1.0)), Some(Lp::Px(5.0))]);
+}
