@@ -110,7 +110,8 @@
 
   - **Pictarea** (`paint`; ordinea din CSS 2.1 anexa E: `z-index` negativ sub conținutul obișnuit, elementele
     flex / grid în ordinea dată de `order`, `z-index` pe elementele flex / grid): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru
-    `overflow`) în ordinea din CSS 2.1 Anexa E, simplificată: fundalurile blocurilor, float-urile, conținutul inline,
+    `overflow`, care prind și copiii poziționați al căror bloc conținător e în cutie; `overflow` pe `body` ține de
+    fereastră; `overflow-clip-margin`) în ordinea din CSS 2.1 Anexa E, simplificată: fundalurile blocurilor, float-urile, conținutul inline,
     apoi cutiile poziționate după `z-index`; desenarea într-un tablou de pixeli 0x00RRGGBB, derulat și tăiat, cu
     amestec pentru transparență și glifele netezite; `DisplayList::hit` = testul de lovire (ce element e sub un punct).
     Fundalul paginii vine de la `html` sau, dacă lipsește, de la `body` (ca în standard).

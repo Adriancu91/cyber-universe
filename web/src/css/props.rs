@@ -79,6 +79,7 @@ props! {
     ListStylePosition = "list-style-position", true;
     ListStyleImage = "list-style-image", true;
     OverflowX = "overflow-x", false;
+    OverflowClipMargin = "overflow-clip-margin", false;
     OverflowY = "overflow-y", false;
     Visibility = "visibility", true;
     ZIndex = "z-index", false;
@@ -207,6 +208,8 @@ pub enum Sv {
     Pos(Len, Len),
     /// background-size: width and height (None = auto).
     Size(Option<Len>, Option<Len>),
+    /// overflow-clip-margin: the box the clip starts from and how far beyond it.
+    ClipMargin(&'static str, Len),
     /// The background list properties with several layers (comma-separated): one value per layer, the top one first.
     Layers(Vec<Sv>),
     /// background-image: a gradient.
@@ -578,6 +581,27 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     }
     if p == BackgroundSize {
         return bg_size(v);
+    }
+    if p == OverflowClipMargin {
+        // <visual-box> || <length [0,∞]> (CSS Overflow 4 §3.3).
+        let (mut bx, mut len) = (None, None);
+        for c in v {
+            if let Some(k) = kw(c, &["content-box", "padding-box", "border-box"]) {
+                if bx.replace(k).is_some() {
+                    return None;
+                }
+            } else if let Some(l) = length(c, false).filter(|l| l.v >= 0.0) {
+                if len.replace(l).is_some() {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+        if bx.is_none() && len.is_none() {
+            return None;
+        }
+        return Some(Sv::ClipMargin(bx.unwrap_or("padding-box"), len.unwrap_or(Len::px(0.0))));
     }
     if p == BackgroundRepeat {
         // Per axis: 0 repeat, 1 no-repeat, 2 space, 3 round; the value is x * 4 + y.

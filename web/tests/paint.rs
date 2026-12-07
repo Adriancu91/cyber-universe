@@ -282,3 +282,21 @@ fn svg_shapes_take_css_transforms_and_origins() {
     assert_eq!(at(&p, 80, 30), 0x0000FF);
     assert_eq!(at(&p, 80, 10), 0xFFFFFF);
 }
+
+#[test]
+fn overflow_clips_positioned_descendants_it_contains() {
+    // The relative child is cut at the clipping box (its border box, by overflow-clip-margin); the absolute one,
+    // whose containing block is outside it, is not.
+    let p = render(
+        r#"<style>body { margin: 0 } #c { width: 40px; height: 40px; border: 5px solid black; overflow: clip;
+        overflow-clip-margin: border-box } #r { position: relative; left: 30px; width: 40px; height: 20px; background: blue }
+        #a { position: absolute; left: 60px; top: 30px; width: 20px; height: 10px; background: lime }</style>
+        <div id="c"><div id="r"></div><div id="a"></div></div>"#,
+        0.0,
+    );
+    // The border box ends at x = 50: the child covers the border up to there, and nothing beyond.
+    assert_eq!(at(&p, 47, 10), 0x0000FF);
+    assert_eq!(at(&p, 47, 30), 0x000000);
+    assert_eq!(at(&p, 52, 10), 0xFFFFFF);
+    assert_eq!(at(&p, 70, 35), 0x00FF00);
+}

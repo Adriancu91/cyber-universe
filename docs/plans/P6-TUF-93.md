@@ -208,3 +208,8 @@
   GIF-urile din `<img>` cu transparența lor. WPT: **+121**, 1 pierdut (`background-image-no-repeat-does-not-wrap`:
   imaginea `data:` se vede acum, dar o cutie absolută cu `will-change` nu e tăiată de `overflow: hidden` al părintelui
   poziționat — defect de tăiere de reparat). Bara **29,2 %**. QEMU: navigator, n1, n2, stil, web, navigator-public trec.
+- **7 dec, tăierea `overflow` pentru cutiile poziționate:** o cutie cu `overflow` taie acum și descendenții poziționați
+  al căror bloc conținător e ea sau e în ea (CSS 2.1 §11.1.1); cei absoluți cu blocul conținător mai sus scapă.
+  `overflow` pe rădăcină sau pe `body` (propagat) ține de fereastră și nu taie (CSS Overflow 3 §3.3).
+  `overflow-clip-margin` (proprietate nouă: cutia și marginea tăierii pentru `overflow: clip`). WPT: +27, 2 pierdute
+  (amândouă cer JavaScript și treceau din întâmplare). Bara **29,2 %**.

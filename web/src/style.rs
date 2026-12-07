@@ -479,6 +479,8 @@ pub struct ComputedStyle {
     pub list_style_inside: bool,
     pub list_style_image: Option<Rc<str>>,
     pub overflow_x: Overflow,
+    /// overflow-clip-margin: the clip's box (0 padding, 1 content, 2 border) and its outset in pixels.
+    pub clip_margin: (u8, f32),
     pub overflow_y: Overflow,
     pub visible: bool,
     pub z_index: Option<i32>,
@@ -613,6 +615,7 @@ impl ComputedStyle {
             list_style_inside: false,
             list_style_image: None,
             overflow_x: Overflow::Visible,
+            clip_margin: (0, 0.0),
             overflow_y: Overflow::Visible,
             visible: true,
             z_index: None,
@@ -794,6 +797,7 @@ impl ComputedStyle {
             ListStylePosition => self.list_style_inside = src.list_style_inside,
             ListStyleImage => self.list_style_image = src.list_style_image.clone(),
             OverflowX => self.overflow_x = src.overflow_x,
+            OverflowClipMargin => self.clip_margin = src.clip_margin,
             OverflowY => self.overflow_y = src.overflow_y,
             Visibility => self.visible = src.visible,
             ZIndex => self.z_index = src.z_index,
@@ -1233,6 +1237,19 @@ impl ComputedStyle {
                     self.overflow_x = o;
                 } else {
                     self.overflow_y = o;
+                }
+            }
+            OverflowClipMargin => {
+                self.clip_margin = match v {
+                    Sv::ClipMargin(b, l) => (
+                        match *b {
+                            "content-box" => 1,
+                            "border-box" => 2,
+                            _ => 0,
+                        },
+                        len_lp(l, cx).map_or(0.0, |l| l.resolve(0.0)).max(0.0),
+                    ),
+                    _ => (0, 0.0),
                 }
             }
             Visibility => self.visible = kw(v) == "visible",

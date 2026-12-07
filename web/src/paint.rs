@@ -333,7 +333,7 @@ impl Builder<'_> {
         positioned.sort_by_key(|&p| self.style(p).z_index.unwrap_or(0));
         let below = positioned.iter().take_while(|&&p| self.style(p).z_index.is_some_and(|z| z < 0)).count();
         for &p in &positioned[..below] {
-            self.stack(p, alpha, false);
+            self.stack_clipped(p, b, clip, alpha);
         }
         for &k in &blocks {
             self.background(k, alpha, false);
@@ -354,15 +354,58 @@ impl Builder<'_> {
         rest.extend(later);
         rest.sort_by_key(|&p| self.style(p).z_index.unwrap_or(0));
         for p in rest {
-            self.stack(p, alpha, false);
+            self.stack_clipped(p, b, clip, alpha);
+        }
+    }
+
+    /// Paints `p`, a positioned descendant of `b`, inside `b`'s overflow clip when `b` is on its chain of containing
+    /// blocks (CSS 2.1 §11.1.1: overflow clips the descendants whose containing block is the box or inside it).
+    fn stack_clipped(&mut self, p: BoxId, b: BoxId, clip: Option<Rect>, alpha: f32) {
+        let clipped = clip.filter(|_| {
+            let bs = self.style(b);
+            match self.style(p).position {
+                Position::Fixed => bs.has_transform(),
+                Position::Absolute => bs.position != Position::Static || bs.has_transform(),
+                _ => true,
+            }
+        });
+        if let Some(c) = clipped {
+            self.out.items.push(Item::PushClip(c));
+        }
+        self.stack(p, alpha, false);
+        if clipped.is_some() {
+            self.out.items.push(Item::PopClip);
         }
     }
 
     fn clip_of(&self, b: BoxId) -> Option<Rect> {
+        // The root's overflow, or the body's when the root has none, belongs to the viewport (CSS Overflow 3 §3.3):
+        // it scrolls the page and clips nothing here.
+        if let Some(root) = self.lay.root {
+            let visible = |s: &ComputedStyle| s.overflow_x == Overflow::Visible && s.overflow_y == Overflow::Visible;
+            if b == root
+                || (visible(self.style(root))
+                    && self.lay.boxes[root].children.first() == Some(&b)
+                    && self.lay.boxes[b].kind == Kind::Block)
+            {
+                return None;
+            }
+        }
         let s = self.style(b);
         let clips = |o: Overflow| o != Overflow::Visible;
         if clips(s.overflow_x) || clips(s.overflow_y) {
-            let mut r = self.lay.boxes[b].frame.padding_box();
+            let f = &self.lay.boxes[b].frame;
+            let mut r = f.padding_box();
+            // overflow: clip may reach past the padding box (overflow-clip-margin, CSS Overflow 4 §3.3).
+            if s.overflow_x == Overflow::Clip || s.overflow_y == Overflow::Clip {
+                let (bx, m) = s.clip_margin;
+                let base = match bx {
+                    1 => f.content,
+                    2 => f.border_box(),
+                    _ => r,
+                };
+                r = Rect { x: base.x - m, y: base.y - m, w: base.w + 2.0 * m, h: base.h + 2.0 * m };
+            }
             if !clips(s.overflow_x) {
                 r.x -= 1e6;
                 r.w += 2e6;
