@@ -1,0 +1,17 @@
+[package]
+name = "cyber_web"
+version = "0.1.0"
+edition = "2024"
+license-file = "../LICENSE"
+description = "Cyber Universe's own web engine (P6-TUF-92): HTML5 parsing (WHATWG), DOM, CSS, layout. no_std + alloc."
+
+[dependencies]
+
+[dev-dependencies]
+cyber_json = { path = "../json" }
+
+[profile.release]
+opt-level = 2
+
+[profile.test]
+opt-level = 2
