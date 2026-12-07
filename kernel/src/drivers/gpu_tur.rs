@@ -1024,6 +1024,21 @@ pub static TRAIN_513_ATTN_V5_IN_CYCLE: core::sync::atomic::AtomicBool = core::sy
 /// and `gpu atentie-tc16-sim on [v4] ds v6` (test build). Off by default.
 pub static TRAIN_513_ATTN_V6_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-398 (C-173 p.3 step F1, cyber-gpu `cc77361`, note `C-173_F1_attn-fwd-f1.md`): with the step's `attn_fwd_tc`
+/// (`--pas-atentie-fwd-tc`), its slot gets `attn_fwd_tc_f1` (S kept from pass 1, one product fewer per key tile; the
+/// same arguments, block, grid and shared memory, 104 ≤ 120 registers, so today's QMD stays valid) and, with
+/// `--pas-q8-pmax2`, the `_pm` slot gets `attn_fwd_tc_f1_pm`. `--pas-atentie-f1` only (cycle) and
+/// `gpu atentie-tc16-sim … f1` (test build). Off by default.
+pub static TRAIN_513_ATTN_F1_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-398 (C-173 p.3 step D1, cyber-gpu `ff742c6`, note `C-173_D1_attn-ds-f16.md`): with [`TRAIN_513_ATTN_DS_IN_CYCLE`]
+/// and the step's `attn_back_tile_tc16_v4`, BOTH slots at once (else the numbers are wrong): the dS slot
+/// (`Attn0Programs::v4`) gets `attn_back_tile0_tc_h16` (dS written in f16 half-rows; in place of v4 / v5 / v6) and the
+/// `AttnTcFast::V4` slot gets `attn_back_tile_tc16_h16` (`_h16_pm` with `--pas-q8-pmax2`). Only when T is a multiple
+/// of 64 (#513: T = 512). The `atentie-513` probe stays on today's programs. `--pas-atentie-h16` only (cycle) and
+/// `gpu atentie-tc16-sim … h16` (test build). Off by default.
+pub static TRAIN_513_ATTN_H16_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-302 (C-169 S4e, cyber-gpu `2ffe510`, note `C-169_S4e_pas-q8-v10.md`): with [`TRAIN_513_Q8_IN_CYCLE`], the tied head
 /// (`inainte:logit`) on `mm_tc_v10_nt` too: `q8_train::plan_v10_head`, `v10_step::finish` first, then `q8_train::finish`
 /// with `n_in + 1`. `--pas-q8-v10` only (cycle) and `gpu pas-dw-sim nt-plin-q8-v10` (test build). Off by default.

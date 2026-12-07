@@ -761,6 +761,14 @@ impl SimGpu {
             // P6-262 (cyber-gpu note C-168_P4a): the attention forward on the tensor cores (the stand-in is
             // `gpu_compute::attn_fwd_tc::fwd_tile`, a hypothesis until the board runs it).
             cp.register_program_with_needs(nvidia_ga104::attn_fwd_tc::ATTN_FWD_TC, c::attn_fwd_tc_on_cpu, c::ATTN_FWD_TC_NEEDS);
+            // P6-398 (C-173 F1, cyber-gpu `cc77361`): S kept from pass 1 — the same bits as `attn_fwd_tc` / `_pm`, so the
+            // same stand-ins (as cyber-gpu's T437 binds it), `--pas-atentie-f1`.
+            cp.register_program_with_needs(nvidia_ga104::attn_fwd_tc_f1::ATTN_FWD_TC_F1, c::attn_fwd_tc_on_cpu, c::ATTN_FWD_TC_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_fwd_tc_f1::ATTN_FWD_TC_F1_PM, c::attn_fwd_tc_pm_on_cpu, c::ATTN_FWD_TC_PM_NEEDS);
+            // P6-398 (C-173 D1, cyber-gpu `ff742c6`): dS in f16 half-rows and the dQKV pair reading them (`--pas-atentie-h16`).
+            cp.register_program_with_needs(nvidia_ga104::attn_back_h16::ATTN_BACK_TILE0_TC_H16, c::attn_back_tile0_tc_h16_on_cpu, c::ATTN_BACK_TILE0_TC_H16_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_back_h16::ATTN_BACK_TILE_TC16_H16, c::attn_back_tile_tc16_h16_on_cpu, c::ATTN_BACK_TILE_TC16_H16_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_back_h16::ATTN_BACK_TILE_TC16_H16_PM, c::attn_back_tile_tc16_h16_pm_on_cpu, c::ATTN_BACK_TILE_TC16_H16_PM_NEEDS);
             // P6-188 (cyber-gpu note C-157_P2x step 2): the tiled training matmul (`mm_train_tile`, the same cbuf as
             // `mm_train`, 8 KiB shared, one barrier).
             cp.register_program_with_needs(nvidia_ga104::mm_train_tile::MM_TRAIN_TILE, c::mm_train_tile_on_cpu, c::MM_TRAIN_TILE_NEEDS);
