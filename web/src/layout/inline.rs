@@ -562,8 +562,10 @@ fn va_shift(cx: &Cx, s: &ComputedStyle, parent: &ComputedStyle, own_top: f32, ow
 pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     let cs = cx.boxes[b].style.clone();
     let mut shrink = 0.0;
-    // (Balancing is for short texts, as in browsers, and not under line-clamp, which keeps the first lines.)
-    if cs.wrap_balance && cs.white_space.wraps() && !cx.clamping {
+    // (Balancing is for short texts, as in browsers. Under line-clamp, only a clamp of this block's own lines,
+    // by number, is balanced: the lines kept, with the same content in them.)
+    let clamp = cx.clamp_n.filter(|_| cx.clamping);
+    if cs.wrap_balance && cs.white_space.wraps() && (!cx.clamping || clamp.is_some()) {
         // text-wrap: balance (CSS Text 4 §6.1.2): the narrowest lines that keep the same lines count and height, laid
         // out on trial (on a copy of the flow; the absolute boxes they record are dropped). They never get narrower
         // than the longest word, so no word is broken for it.
@@ -576,7 +578,43 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
             (ls.len(), ls.last().map_or(0.0, |l| l.rect.y + l.rect.h))
         };
         let n0 = trial(cx, 0.0);
-        if (2..=6).contains(&n0.0) {
+        let total = cx.boxes[b].lines.len();
+        if let Some(n) = clamp
+            && total > n
+            && n >= 2
+        {
+            // Clamped first: the letters the n lines keep, less the words the ellipsis displaces from the last one.
+            // Then those letters, with the ellipsis after them, balanced over the n lines (CSS Text 4 §6.1.2).
+            let ell = cx.fonts.width("\u{2026}", &cs);
+            let target = {
+                let ls = &cx.boxes[b].lines;
+                let before: usize = ls[..n - 1].iter().map(|l| line_letters(l)).sum();
+                before + fitting_letters(cx, &ls[n - 1], ell)
+            };
+            let fits = |cx: &mut Cx, s: f32| {
+                trial(cx, s);
+                let mut seen = 0;
+                for l in cx.boxes[b].lines.iter().take(n) {
+                    let here = line_letters(l);
+                    if seen + here >= target {
+                        // (The line's box keeps its full width; the shrink narrows where it wraps.)
+                        return end_of_letter(cx, l, target - seen) + ell <= l.rect.x + l.rect.w - s + 0.5;
+                    }
+                    seen += here;
+                }
+                false
+            };
+            let (mut lo, mut hi) = (0.0f32, w);
+            for _ in 0..12 {
+                let mid = (lo + hi) / 2.0;
+                if fits(cx, mid) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            shrink = lo;
+        } else if (2..=6).contains(&n0.0) {
             let words = inline_content_widths(cx, b, w).0;
             let (mut lo, mut hi) = (0.0f32, (w - words).max(0.0));
             for _ in 0..12 {
@@ -592,6 +630,52 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         }
     }
     lines_at(cx, b, x0, w, flow, shrink);
+}
+
+/// The letters (not spaces) of a line's text.
+fn line_letters(l: &Line) -> usize {
+    l.pieces.iter().map(|p| if let Piece::Text { text, .. } = p { text.chars().filter(|c| !c.is_whitespace()).count() } else { 0 }).sum()
+}
+
+/// Where on line `l` its `k`-th letter ends.
+fn end_of_letter(cx: &Cx, l: &Line, mut k: usize) -> f32 {
+    for p in &l.pieces {
+        let Piece::Text { bx, x, text, .. } = p else { continue };
+        let here = text.chars().filter(|c| !c.is_whitespace()).count();
+        if k > here {
+            k -= here;
+            continue;
+        }
+        let mut seen = 0;
+        let end = text.char_indices().find_map(|(i, c)| {
+            seen += usize::from(!c.is_whitespace());
+            (seen == k).then_some(i + c.len_utf8())
+        });
+        return x + cx.fonts.width(&text[..end.unwrap_or(0)], &cx.boxes[*bx].style);
+    }
+    l.rect.x
+}
+
+/// How many letters of line `l`, word by word, end early enough to leave room for an ellipsis `ell` wide.
+fn fitting_letters(cx: &Cx, l: &Line, ell: f32) -> usize {
+    let right = l.rect.x + l.rect.w;
+    let mut n = 0;
+    for p in &l.pieces {
+        let Piece::Text { bx, x, text, .. } = p else { continue };
+        let st = &cx.boxes[*bx].style;
+        let mut start = 0;
+        for word in text.split(' ') {
+            let end = start + word.len();
+            if !word.is_empty() {
+                if x + cx.fonts.width(&text[..end], st) + ell > right + 0.5 {
+                    return n;
+                }
+                n += word.chars().count();
+            }
+            start = end + 1;
+        }
+    }
+    n
 }
 
 /// The lines of a block, each line `shrink` narrower than the room it has (for balancing).

@@ -621,3 +621,7 @@
   `counter-increment: list-item` (implicit 1, sau -1 într-o listă inversă), apoi `value` / `counter-set`; și alte
   elemente din listă care numără în `list-item` contează. O listă `reversed` fără `start` pornește de la prima
   valoare dată plus pașii până la ea, iar fără valori de la suma pașilor plus ultimul pas (CSS Lists 3 §4.4.2).
+- **8 dec (`text-wrap: balance` sub `line-clamp`):** întâi tăierea (rândurile păstrate, fără cuvintele pe care
+  „…” le împinge afară), apoi echilibrarea acelor litere, cu „…” după ele, pe aceleași n rânduri (CSS Text 4
+  §6.1.2); numai pentru tăierea după număr a rândurilor blocului însuși. Un singur cuvânt prea lat pentru „…” pleacă
+  și el, iar „…” rămâne singur pe rând.

@@ -23,6 +23,8 @@ pub struct Cx<'a> {
     pub grid_sub: super::grid::SubState,
     /// Inside a `line-clamp` container: its lines are not balanced (the clamp keeps the first ones as they are).
     pub clamping: bool,
+    /// `line-clamp: <n>` on the block whose own lines are being laid out: balancing then evens out the first n.
+    pub clamp_n: Option<usize>,
     /// The height a box's intrinsic widths see as definite though its own height is auto: an absolutely positioned
     /// box's height between top and bottom.
     pub given_h: Option<(BoxId, f32)>,
@@ -696,7 +698,11 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
     let was_clamping = cx.clamping;
     cx.clamping |= cx.boxes[b].style.used_line_clamp().is_some();
     if !cx.boxes[b].inlines.is_empty() {
+        let s = &cx.boxes[b].style;
+        let was_n = cx.clamp_n;
+        cx.clamp_n = s.used_line_clamp().filter(|&n| n > 0 && !s.line_clamp_auto).map(|n| n as usize);
         super::inline::layout_lines(cx, b, 0.0, w, &mut flow);
+        cx.clamp_n = was_n;
     } else {
         let kids = cx.boxes[b].children.clone();
         for k in kids {
@@ -890,7 +896,11 @@ fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize, limit: Option<f32>) -> Option<f3
                     _ if ln.pieces[..pi].iter().any(|p| matches!(p, Piece::Text { .. })) => {
                         ln.pieces.remove(pi);
                     }
-                    _ => break,
+                    // The line's only word goes too: the ellipsis stands alone.
+                    _ => {
+                        ln.pieces.remove(pi);
+                        break;
+                    }
                 }
                 let _ = x;
             }
@@ -902,10 +912,15 @@ fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize, limit: Option<f32>) -> Option<f3
         // root inline box, not like the inline box it ends (CSS Overflow 4 §4.4).
         let texts = line.pieces.iter().filter_map(|p| if let Piece::Text { x, w, .. } = p { Some((*x, x + w)) } else { None });
         let (left, right) = texts.fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), (a, z)| (l.min(a), r.max(z)));
-        if left.is_finite() {
+        {
             let st = cx.boxes[last].style.clone();
             let w = cx.fonts.width("\u{2026}", &st);
-            let x = if st.rtl { left - w } else { right };
+            let x = match (left.is_finite(), st.rtl) {
+                (true, true) => left - w,
+                (true, false) => right,
+                (false, true) => line.rect.x + line.rect.w - w,
+                (false, false) => line.rect.x,
+            };
             cx.boxes[last].lines.last_mut().unwrap().pieces.push(Piece::Text { bx: last, x, y: line.baseline, w, text: String::from("\u{2026}") });
         }
     }

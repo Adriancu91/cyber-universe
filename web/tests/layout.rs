@@ -1127,3 +1127,20 @@ fn reversed_list_counts_down_to_values_and_custom_steps() {
     assert_eq!((m("#c"), m("#e")), ("4. ".into(), "1. ".into()));
     assert_eq!((m("#f"), m("#g")), ("3. ".into(), "1. ".into()));
 }
+
+#[test]
+fn balance_under_line_clamp_evens_the_kept_lines() {
+    // 2 lines kept in 60px (12 letters a line): clamped, the first line holds four words and the second "ee" (the
+    // long word goes to a third); balanced, those five words and the ellipsis are evened out: three, then two.
+    // A lone word too wide for the ellipsis goes, and the ellipsis stands alone.
+    let (d, l) = lay(
+        r#"<div id=a style="width:60px;line-clamp:2;text-wrap:balance">aa bb cc dd ee ffffffffffffff gg</div>
+        <div id=b style="width:40px;line-clamp:2">abc<br>abcdefgh<br>x</div>"#,
+        300.0,
+    );
+    let t = texts(&d, &l, "#a");
+    assert_eq!((t[0].2.as_str(), t[1].2.as_str()), ("aa bb cc", "dd ee"), "{t:?}");
+    let b = texts(&d, &l, "#b");
+    assert_eq!(b.last().unwrap().2, "\u{2026}");
+    assert_eq!(b.last().unwrap().0, 0.0);
+}
