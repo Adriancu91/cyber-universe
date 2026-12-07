@@ -730,6 +730,7 @@ impl<'a> B<'a> {
         let t = self.new_box(Kind::Table, n, s.clone());
         let (mut head, mut body, mut foot) = (Vec::new(), Vec::new(), Vec::new());
         let mut captions = Vec::new();
+        let mut cols = Vec::new();
         // Children that are not rows, groups, columns or captions: an anonymous row around the consecutive ones.
         let mut run: Vec<NodeId> = Vec::new();
         for k in kids {
@@ -765,17 +766,39 @@ impl<'a> B<'a> {
                     let r = self.row(k, ks);
                     body.push(r);
                 }
-                Display::TableColumn | Display::TableColumnGroup => {}
+                Display::TableColumn | Display::TableColumnGroup => self.table_columns(k, &ks, &mut cols),
                 _ => run.push(k),
             }
         }
         self.flush_row(&s, &mut run, &mut body);
+        self.boxes[t].cols = cols;
         let mut rows = head;
         rows.extend(body);
         rows.extend(foot);
         self.boxes[t].children = rows;
         self.boxes[t].captions = captions;
         t
+    }
+
+    /// The columns of a `<col>` (`span` of them) or a `<colgroup>` (its `<col>`s, else `span` columns of its width).
+    fn table_columns(&mut self, k: NodeId, ks: &ComputedStyle, out: &mut Vec<Option<crate::style::Lp>>) {
+        let span = self.doc.element(k).and_then(|e| e.attr("span")).and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(1).clamp(1, 1000);
+        if ks.display == Display::TableColumnGroup {
+            let before = out.len();
+            for c in self.doc.children(k).to_vec() {
+                if let Some(cs) = self.style(c)
+                    && cs.display == Display::TableColumn
+                {
+                    self.table_columns(c, &cs, out);
+                }
+            }
+            if out.len() > before {
+                return;
+            }
+        }
+        for _ in 0..span {
+            out.push(ks.width);
+        }
     }
 
     fn anon_row(&mut self, table: &ComputedStyle) -> super::BoxId {

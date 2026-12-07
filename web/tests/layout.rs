@@ -405,3 +405,13 @@ fn table_cells_align_on_the_row_baseline_and_inline_tables_on_the_line() {
     assert_eq!(ya, yb);
     assert_eq!(texts(&d, &l, "#p")[0].1, texts(&d, &l, "#c")[0].1);
 }
+
+#[test]
+fn fixed_table_layout_uses_col_and_first_row_widths() {
+    // 400px, no spacing: a 100px <col>, a 50px first-row cell; the third column gets what is left. A later row's
+    // wide content does not change the columns.
+    let (d, l) = lay(r#"<table style="table-layout:fixed; width:400px; border-spacing:0"><col style="width:100px"><tr><td id=a style="padding:0">a</td><td id=b style="padding:0; width:50px">b</td><td id=c style="padding:0">c</td></tr><tr><td style="padding:0">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</td></tr></table>"#, 600.0);
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 50.0);
+    assert_eq!(bb(&d, &l, "#c").w, 250.0);
+}

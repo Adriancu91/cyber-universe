@@ -258,3 +258,6 @@
 - **7 dec, linia de bază în tabele:** celulele cu `vertical-align: baseline` se aliniază pe linia de bază a rândului
   (prima lor linie; celulele goale nu participă), rândul crește cât trebuie, iar un `inline-table` stă în rând pe linia
   de bază a primului său rând (CSS 2.1 §17.5.3). WPT: +33, 0 pierdute.
+- **7 dec, `table-layout: fixed` și coloanele `<col>` / `<colgroup>`:** lățimile coloanelor vin din `<col>`, apoi din
+  celulele primului rând, iar restul se împarte egal (CSS 2.1 §17.5.2.1); tabelul crește dacă nu încap. În așezarea
+  automată, lățimea unui `<col>` e un minim. WPT: +50, 2 pierdute (`overflow` pe rând, un `calc` în tabel fix).

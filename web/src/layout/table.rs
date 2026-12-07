@@ -44,6 +44,7 @@ fn grid(cx: &Cx, t: BoxId) -> Grid {
         }
         cols = cols.max(taken[ri].len());
     }
+    cols = cols.max(cx.boxes[t].cols.len());
     Grid { cells, cols, rows: rows.len() }
 }
 
@@ -53,9 +54,16 @@ fn spacing(cx: &Cx, t: BoxId) -> (f32, f32) {
 }
 
 /// Column (min, max) widths of the cells' border boxes.
-fn columns(cx: &mut Cx, g: &Grid) -> (Vec<f32>, Vec<f32>) {
+fn columns(cx: &mut Cx, t: BoxId, g: &Grid) -> (Vec<f32>, Vec<f32>) {
     let mut mn = vec![0.0f32; g.cols];
     let mut mx = vec![0.0f32; g.cols];
+    // A fixed `<col>` width is a minimum.
+    for (i, c) in cx.boxes[t].cols.iter().enumerate() {
+        if let Some(Lp::Px(v)) = c {
+            mn[i] = mn[i].max(*v);
+            mx[i] = mx[i].max(*v);
+        }
+    }
     let mut multi = Vec::new();
     for &(cell, _, c, cs, _) in &g.cells {
         let (a, z) = super::intrinsic::margin_box_widths(cx, cell);
@@ -90,10 +98,58 @@ fn columns(cx: &mut Cx, g: &Grid) -> (Vec<f32>, Vec<f32>) {
     (mn, mx)
 }
 
+/// The fixed table layout's column widths (CSS 2.1 §17.5.2.1) for a content width `w`: a `<col>` width, else the
+/// first row's cell width (split over its span), else an equal share of what is left; extra width goes to the
+/// automatic columns, else to all in proportion.
+fn fixed_columns(cx: &mut Cx, t: BoxId, g: &Grid, w: f32, hs: f32) -> Vec<f32> {
+    let n = g.cols;
+    let fixed = fixed_specified(cx, t, g, w, hs);
+    let avail = (w - hs * (n as f32 + 1.0)).max(0.0);
+    let used: f32 = fixed.iter().flatten().sum();
+    let autos = fixed.iter().filter(|f| f.is_none()).count();
+    let left = (avail - used).max(0.0);
+    if autos > 0 {
+        return fixed.iter().map(|f| f.unwrap_or(left / autos as f32)).collect();
+    }
+    if used > 0.0 {
+        fixed.iter().map(|f| f.unwrap_or(0.0) * (1.0 + left / used)).collect()
+    } else {
+        vec![avail / n.max(1) as f32; n]
+    }
+}
+
+/// The fixed layout's specified column widths (None: automatic).
+fn fixed_specified(cx: &mut Cx, t: BoxId, g: &Grid, w: f32, hs: f32) -> Vec<Option<f32>> {
+    let n = g.cols;
+    // Percentages of the width the columns share (without the spacing).
+    let base = (w - hs * (n as f32 + 1.0)).max(0.0);
+    let mut fixed: Vec<Option<f32>> = (0..n).map(|i| cx.boxes[t].cols.get(i).copied().flatten().map(|v| lp(v, base).max(0.0))).collect();
+    for &(cell, ri, c, cs, _) in &g.cells {
+        if ri != 0 {
+            continue;
+        }
+        let s = cx.boxes[cell].style.clone();
+        let Some(cw) = s.width else { continue };
+        let (p, b) = edges(&s, w);
+        let bw = lp(cw, base) + if s.border_box_sizing { 0.0 } else { p.h() + b.h() };
+        let part = (bw - hs * (cs as f32 - 1.0)).max(0.0) / cs as f32;
+        for f in fixed.iter_mut().skip(c).take(cs) {
+            if f.is_none() {
+                *f = Some(part);
+            }
+        }
+    }
+    fixed
+}
+
+fn is_fixed(s: &crate::style::ComputedStyle) -> bool {
+    s.table_layout_fixed && s.width.is_some()
+}
+
 /// (min, max) content width of the table box.
 pub fn intrinsic(cx: &mut Cx, t: BoxId) -> (f32, f32) {
     let g = grid(cx, t);
-    let (mn, mx) = columns(cx, &g);
+    let (mn, mx) = columns(cx, t, &g);
     let (hs, _) = spacing(cx, t);
     let sp = if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };
     let mut a = mn.iter().sum::<f32>() + sp;
@@ -113,6 +169,15 @@ pub fn table_width(cx: &mut Cx, t: BoxId, avail: f32, cb_w: f32) -> f32 {
     let ph = p.h() + b.h();
     let (mn, mx) = intrinsic(cx, t);
     match s.width {
+        Some(w) if is_fixed(&s) => {
+            // Fixed layout: the specified width, or the columns' when they need more.
+            let w = lp(w, cb_w);
+            let w = if s.border_box_sizing { w - ph } else { w };
+            let g = grid(cx, t);
+            let (hs, _) = spacing(cx, t);
+            let need: f32 = fixed_specified(cx, t, &g, w, hs).iter().flatten().sum::<f32>() + if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };
+            w.max(need)
+        }
         Some(w) => {
             let w = lp(w, cb_w);
             let w = if s.border_box_sizing { w - ph } else { w };
@@ -126,12 +191,14 @@ pub fn table_width(cx: &mut Cx, t: BoxId, avail: f32, cb_w: f32) -> f32 {
 pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb_h: Option<f32>) -> f32 {
     cx.boxes[t].root = true;
     let g = grid(cx, t);
-    let (mn, mx) = columns(cx, &g);
+    let (mn, mx) = columns(cx, t, &g);
     let (hs, vs) = spacing(cx, t);
     let sp = if g.cols > 0 { hs * (g.cols as f32 + 1.0) } else { 0.0 };
     let avail = (w - sp).max(0.0);
     let (smn, smx): (f32, f32) = (mn.iter().sum(), mx.iter().sum());
-    let widths: Vec<f32> = if smx <= avail {
+    let widths: Vec<f32> = if is_fixed(&cx.boxes[t].style.clone()) {
+        fixed_columns(cx, t, &g, w, hs)
+    } else if smx <= avail {
         if smx > 0.0 { mx.iter().map(|m| m + (avail - smx) * m / smx).collect() } else { vec![avail / g.cols.max(1) as f32; g.cols] }
     } else if smn >= avail {
         mn.clone()
