@@ -443,6 +443,8 @@ fn run_tests() -> ! {
     test_navigator_style(); // P6-TUF-90
     #[cfg(feature = "test-navigator-public")]
     test_navigator_public(); // P6-TUF-90
+    #[cfg(feature = "test-navigator-n1")]
+    test_navigator_n1(); // P6-TUF-92
     #[cfg(feature = "test-dispozitive")]
     test_devices(); // P6-TUF-54
     #[cfg(feature = "test-retea-setari")]
@@ -3951,7 +3953,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -4968,6 +4970,42 @@ fn test_navigator_style() {
     key(Key::Escape, 300);
     assert!(proc::wait(nav) == 0, "test navigator-stil: Esc nu inchide");
     serial_println!("test: navigator-stil OK");
+}
+
+/// P6-TUF-92 (coada #95, N1), scenario `navigator-n1`: the browser on our own engine, page /n1 (a linked stylesheet,
+/// a float, a complex table, lists, font sizes, a picture with its size): the screenshot, then a mouse click on the
+/// link the page puts at a known place (`position: absolute; left: 600px; top: 420px`): the hit test on the laid-out
+/// boxes must find it and open its page; Backspace comes back, Esc closes.
+#[cfg(feature = "test-navigator-n1")]
+fn test_navigator_n1() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    let site = "https://test.cyber.local:18447/n1";
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", site, "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-n1: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(5000); // the page, its stylesheet, then its picture
+    serial_println!("NAVIGATOR-N1: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    // The link: page (600, 420) + its padding; the page starts 70 px below the window's top.
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (sx + 620, sy + 70 + 432);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(3000);
+    push_key(Key::Backspace);
+    sched::sleep_ms(3000);
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    assert!(proc::wait(nav) == 0, "test navigator-n1: Esc nu inchide");
+    serial_println!("test: navigator-n1 OK");
 }
 
 /// P6-TUF-90 (coada #95), scenario `navigator-public` (needs the internet, CYBER_NET=1): three simple public sites

@@ -1,22 +1,96 @@
 # web — motorul web propriu (P6-TUF-92, treapta N1 a navigatorului)
 
-- **Ce face (până acum):** parserul HTML5 exact ca în standardul WHATWG (versiunea din 2026, cu regulile noi pentru `select`):
-  - `html::tokenizer`: toate cele 80 de stări, cele 2231 de entități cu nume, referințele numerice cu tabelul Windows-1252;
-  - `html::tree`: construcția arborelui — toate modurile de inserare, stiva elementelor deschise, lista elementelor de
-    formatare, „foster parenting” în tabele, algoritmul „adoption agency”, `template`, SVG / MathML, cazul fragment
-    (`parse_fragment`, ca `innerHTML`), modul quirks din DOCTYPE, `selectedcontent`;
-  - `dom`: arborele, toate nodurile într-un vector, legate prin indici.
+- **Ce face (până acum):**
+  - **HTML5** exact ca în standardul WHATWG (versiunea din 2026, cu regulile noi pentru `select`):
+    - `html::tokenizer`: toate cele 80 de stări, cele 2231 de entități cu nume, referințele numerice cu tabelul Windows-1252;
+    - `html::tree`: construcția arborelui — toate modurile de inserare, stiva elementelor deschise, lista elementelor de
+      formatare, „foster parenting” în tabele, algoritmul „adoption agency”, `template`, SVG / MathML, cazul fragment
+      (`parse_fragment`, ca `innerHTML`), modul quirks din DOCTYPE, `selectedcontent`;
+    - `dom`: arborele, toate nodurile într-un vector, legate prin indici.
+  - **CSS** (`css/`):
+    - `tokenizer`, `parser`: sintaxa CSS 3 (jetoane, valori, reguli, declarații, `!important`, blocuri);
+    - `selectors`: selectorii de nivel 3 + `:not()` / `:is()` / `:where()` (listă „iertătoare”), `:nth-child(An+B of S)`,
+      `:lang()`, `:checked` / `:disabled` / `:placeholder-shown` ..., pseudo-elementele, specificitatea;
+      un filtru al strămoșilor (tabel Bloom cu numărători) care sare repede peste selectorii care nu se pot potrivi;
+    - `color`: culorile CSS 3 / 4 (hex 3/4/6/8, cele 148 de nume, culorile de sistem, `rgb()` / `hsl()` / `hwb()`,
+      sintaxa veche cu virgule și cea nouă cu `none` și `/ alfa`);
+    - `values`, `props`: unitățile (`px em rem ex ch pt pc in cm mm q vw vh vmin vmax %`), ~75 de proprietăți
+      și prescurtările lor (`margin`, `padding`, `border*`, `background`, `font`, `list-style`, `overflow`,
+      `text-decoration`, `inset`, `border-spacing`, cele logice `margin-block` / `padding-inline` ...);
+      `var()` vine la N2 (declarația e ignorată până atunci);
+    - `media`: `@media` (tipuri, `and` / `or` / `not`, `min-` / `max-`, sintaxa cu intervale `600px < width <= 900px`,
+      orientarea, `prefers-color-scheme` ...);
+    - `sheet`: foaia gata pentru cascadă (`@media` păstrat ca să se reevalueze la redimensionare, `@supports`,
+      `@layer`, lista `@import`);
+    - `ua.css`: foaia implicită a navigatorului, scrisă de noi după secțiunea „Rendering” din standardul HTML.
+  - **Cascada** (`style`): origine + `!important` + specificitate + ordine, atributul `style`, indiciile de prezentare
+    din HTML (`bgcolor`, `width`, `align`, `border`, `cellpadding`, `<font>` ...), moștenirea, `inherit` / `initial` /
+    `unset`, valorile calculate (em, rem, %, cuvintele cheie de mărime și grosime), corecturile din CSS 2.1 §9.7
+    (float / absolut → bloc), propagarea decorațiilor de text, stilurile pentru `::before` / `::after` / `::marker`.
+    Elementele cu aceleași reguli și același părinte împart același stil.
 
-  Urmează: CSS, așezarea (layout), fonturile, pictarea — vezi `docs/plans/P6-TUF-92.md`.
+  - **Așezarea** (`layout/`, CSS 2.1 §8–§10, §17):
+    - `build`: arborele de cutii — blocuri anonime în jurul textului de lângă blocuri, elementele inline rupte în jurul
+      unui bloc, rândurile și celulele lipsă ale tabelelor, marcajele listelor (`ol start`, `li value`, `reversed`,
+      cifre romane, litere), textul din `::before` / `::after` (cu ghilimele „” pentru limba română), imaginile
+      fără mărime arătate prin textul `alt`, controalele formularelor cu mărimea lor;
+    - `block`: lățimile (§10.3.3, marginile `auto`), înălțimile, strângerea marginilor (cu o „margine în așteptare”),
+      `clear`, float-urile (lista lor pe context, banda liberă la fiecare rând), contextele noi (overflow, inline-block,
+      celule) care ocolesc float-urile;
+    - `inline`: spațiile albe (`normal` / `pre` / `nowrap` / `pre-wrap` / `pre-line`), cuvintele și locurile de rupere
+      (spații, CJK, cratimă, `overflow-wrap` / `word-break`), rândurile umplute lacom în jurul float-urilor,
+      `text-align` (și `justify`), `text-indent`, `vertical-align`, înălțimea rândului din „leading”-ul cutiilor;
+    - `table`: grila cu `colspan` / `rowspan`, lățimile automate ale coloanelor (între min-content și max-content),
+      `border-spacing`, înălțimile rândurilor, `vertical-align` în celule, titlurile (`caption`) sus sau jos;
+    - `position`: `relative`, apoi `absolute` / `fixed` în blocul care le conține (lățime „shrink-to-fit”, `left` +
+      `right`, `top` + `bottom`, poziția statică);
+    - `intrinsic`: lățimile min-content / max-content, ținute minte pe durata unei așezări.
+
+    Măsurarea textului trece prin trăsătura `Fonts` (testele de așezare folosesc `MonoFonts`, navigatorul `FontSet`).
+  - **Fonturile** (`font/`):
+    - `ttf`: cititorul TrueType — tabelele `head`, `hhea`, `maxp`, `OS/2`, `cmap` (formatele 4 și 12), `loca`, `glyf`
+      (glife simple și compuse, cu transformări și potrivirea punctelor), `hmtx`, `kern` (formatul 0);
+    - `raster`: rasterizatorul nostru — curbe pătratice împărțite în segmente, aria cu semn adunată pe celule
+      (regula non-zero, margini netezite exact după arie), înclinarea și îngroșarea făcute din contur;
+    - `FontSet`: alege fața după `font-family` (sans / serif / monospace), grosime și stil; ce lipsește se face din
+      fața obișnuită (înclinat, îngroșat); măsoară textul cu kerning; ține glifele randate în cache (pe mărime și
+      sfert de pixel); ș / ț lipsă dintr-un font se compun din s / t + virgula de dedesubt (familia Go le are).
+    - Fonturile: familia **Go** (Bigelow & Holmes, licență BSD-3, `boot/initrd/fonts/LICENSE-Go`).
+
+  - **Pictarea** (`paint`): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru
+    `overflow`) în ordinea din CSS 2.1 Anexa E, simplificată: fundalurile blocurilor, float-urile, conținutul inline,
+    apoi cutiile poziționate după `z-index`; desenarea într-un tablou de pixeli 0x00RRGGBB, derulat și tăiat, cu
+    amestec pentru transparență și glifele netezite; `DisplayList::hit` = testul de lovire (ce element e sub un punct).
+    Fundalul paginii vine de la `html` sau, dacă lipsește, de la `body` (ca în standard).
+  - Folosit de `/bin/navigator` (`user/src/bin/navigator.rs`).
+
+  Urmează: imaginile noi (JPEG progresiv, GIF, WebP) — vezi `docs/plans/P6-TUF-92.md`.
 - **Depinde de:** nimic (`no_std` + `alloc`). În teste: `cyber_json` (citește fișierele de test).
-- **Cum se testează:** `cargo test --release` — suita publică **html5lib-tests** (licență MIT, în `tests/html5lib/`,
-  cu `LICENSE` și `SURSA.txt`):
-  - tokenizatorul trece 7027 din 7027 (5 teste sărite: conțin surogate singure, pe care un text Rust nu le poate ține;
-    testele `xmlViolation` sunt pentru ieșirea compatibilă XML, nu pentru un navigator);
-  - arborele trece 1792 din 1792 de documente și fragmente, fiecare în ambele moduri (cu și fără scripting), adică
-    3549 de rulări.
+- **Cum se testează:** `cargo test --release`:
+  - **html5lib-tests** (licență MIT, în `tests/html5lib/`, cu `LICENSE` și `SURSA.txt`):
+    - tokenizatorul trece 7027 din 7027 (5 teste sărite: conțin surogate singure, pe care un text Rust nu le poate ține;
+      testele `xmlViolation` sunt pentru ieșirea compatibilă XML, nu pentru un navigator);
+    - arborele trece 1792 din 1792 de documente și fragmente, fiecare în ambele moduri (cu și fără scripting), adică
+      3549 de rulări.
+  - **css-parsing-tests** (Simon Sapin, CC0, în `tests/css-parsing-tests/`): sintaxa 149 / 149, An+B 128 / 128,
+    culorile 1822 / 1822 (hex, nume, hsl, hwb). `color()` cu spații de culoare (display-p3 ...) nu e încă făcut.
+  - testele noastre: `tests/selectors.rs` (selectori, specificitate), `tests/style.rs` (cascadă, moștenire, unități,
+    prescurtări, `@media`, `@supports`, indicii HTML, pseudo-elemente, filtrul strămoșilor), `tests/layout.rs`
+    (lățimi, margini care se strâng, rânduri, spații albe, cutii inline, float / clear, shrink-to-fit, tabele,
+    poziționare, marcaje, blocuri anonime, imagini), `tests/font.rs` (tabelele tuturor celor 6 fonturi Go, toate
+    glifele, cmap, metrici, măsurare, rasterizarea lui „O”: gol în mijloc, inel plin, margini netezite, cache,
+    înclinarea); `cargo test --release --test font show -- --ignored --nocapture` desenează câteva glife în text;
+    `tests/paint.rs` (fundaluri, chenare, transparență, text netezit, subliniere, tăieri, derulare, ordinea de desen,
+    testul de lovire).
+  - `cargo run --release --example randeaza -- pagina.html iesire.ppm [lățime] [foaie.css ...]` desenează o pagină
+    întreagă într-o imagine, ca s-o vezi pe host.
   - Viteza: `cargo run --release --example viteza -- pagina.html` (o pagină Wikipedia de 1,8 MB = 27 176 de noduri
-    în ~30 ms pe TUF).
-- **Tabelul entităților:** `src/html/entities.rs`, făcut de `tools/entitati.py` din `namedEntities.test`.
-- **Surse:** standardul HTML (WHATWG), secțiunea „Tokenization”. Cod propriu; niciun rând luat din alt navigator
-  (Servo, WebKit, Blink, Gecko, Ladybird) sau din html5lib.
+    în ~30 ms pe TUF); `cargo run --release --example stil -- pagina.html foaie.css ...` (aceeași pagină cu cele
+    două foi ale ei, 223 KB: CSS ~13 ms, cascada pentru 13 861 de elemente ~30 ms, 3 493 de stiluri distincte = 2,2 MiB;
+    așezarea întregii pagini ~16 ms cu fontul de test, ~22 ms cu fontul Go, 13 522 de cutii); `--example lat` arată cutiile care ies în dreapta paginii.
+- **Tabele generate:** `src/html/entities.rs` (`tools/entitati.py`, din `namedEntities.test`);
+  `src/css/named_colors.rs` (`tools/culori.py`, din `color_keywords_*.json`).
+- **Surse:** standardul HTML (WHATWG): „Tokenization”, „Tree construction”, „Rendering”; CSS Syntax 3, Selectors 3 / 4,
+  CSS Color 4, CSS Values 4, specificația OpenType (Microsoft / ISO 14496-22) pentru fonturi, CSS Cascade 4, Media Queries 4, CSS 2.1 (W3C). Filtrul strămoșilor e tehnica cunoscută
+  a filtrului Bloom, iar rasterizatorul tehnica clasică a ariei acumulate pe celule; ambele scrise de noi. Cod propriu; niciun rând luat din alt navigator (Servo, WebKit, Blink, Gecko,
+  Ladybird), din html5lib, din tinycss2 / rust-cssparser, din FreeType / stb_truetype / font-rs.

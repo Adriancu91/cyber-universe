@@ -1,0 +1,113 @@
+/* The browser's default style sheet, written by us after the "Rendering" section of the HTML standard (WHATWG). */
+
+[hidden], area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp, script, style, template, title,
+dialog:not([open]), input[type=hidden i] { display: none; }
+
+html, body, address, blockquote, center, div, figure, figcaption, footer, form, header, hr, legend, listing, main, p,
+plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, dir, dd, dl, dt, menu, ol, ul,
+fieldset, details, summary, optgroup, option, dialog { display: block; }
+
+li { display: list-item; }
+table { display: table; }
+caption { display: table-caption; }
+colgroup, colgroup[hidden] { display: table-column-group; }
+col, col[hidden] { display: table-column; }
+thead { display: table-header-group; }
+tbody { display: table-row-group; }
+tfoot { display: table-footer-group; }
+tr { display: table-row; }
+td, th { display: table-cell; }
+input, select, button, textarea, img, video, iframe, canvas, embed, object, meter, progress { display: inline-block; }
+ruby { display: ruby; }
+rt { display: ruby-text; }
+
+html { color: CanvasText; font-family: serif; font-size: medium; line-height: normal; }
+body { margin: 8px; }
+
+/* Sections and headings (the font sizes of the standard). */
+h1 { margin-block: 0.67em; font-size: 2.00em; font-weight: bold; }
+h2 { margin-block: 0.83em; font-size: 1.50em; font-weight: bold; }
+h3 { margin-block: 1.00em; font-size: 1.17em; font-weight: bold; }
+h4 { margin-block: 1.33em; font-size: 1.00em; font-weight: bold; }
+h5 { margin-block: 1.67em; font-size: 0.83em; font-weight: bold; }
+h6 { margin-block: 2.33em; font-size: 0.67em; font-weight: bold; }
+:is(article, aside, nav, section) h1 { margin-block: 0.83em; font-size: 1.50em; }
+:is(article, aside, nav, section) :is(article, aside, nav, section) h1 { margin-block: 1.00em; font-size: 1.17em; }
+
+/* Grouping content. */
+p, blockquote, figure, listing, plaintext, pre, xmp, dl, menu, ol, ul { margin-top: 1em; margin-bottom: 1em; }
+blockquote, figure { margin-left: 40px; margin-right: 40px; }
+address { font-style: italic; }
+dd { margin-left: 40px; }
+dir, menu, ol, ul { padding-left: 40px; }
+ol { list-style-type: decimal; }
+dir, menu, ul { list-style-type: disc; }
+:is(dir, menu, ol, ul) :is(dir, menu, ul) { list-style-type: circle; }
+:is(dir, menu, ol, ul) :is(dir, menu, ol, ul) :is(dir, menu, ul) { list-style-type: square; }
+:is(dir, menu, ol, ul) :is(dir, menu, ol, ul) { margin-top: 0; margin-bottom: 0; }
+ol[type="1"], li[type="1"] { list-style-type: decimal; }
+ol[type=a s], li[type=a s] { list-style-type: lower-alpha; }
+ol[type=A s], li[type=A s] { list-style-type: upper-alpha; }
+ol[type=i s], li[type=i s] { list-style-type: lower-roman; }
+ol[type=I s], li[type=I s] { list-style-type: upper-roman; }
+ul[type=none i], li[type=none i] { list-style-type: none; }
+ul[type=disc i], li[type=disc i] { list-style-type: disc; }
+ul[type=circle i], li[type=circle i] { list-style-type: circle; }
+ul[type=square i], li[type=square i] { list-style-type: square; }
+listing, plaintext, pre, xmp { font-family: monospace; white-space: pre; }
+hr { color: gray; border-style: inset; border-width: 1px; margin: 0.5em auto; overflow: hidden; }
+center { text-align: center; }
+details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; }
+details[open] > summary:first-of-type { list-style-type: disclosure-open; }
+
+/* Phrasing content. */
+address, cite, dfn, em, i, var { font-style: italic; }
+b, strong { font-weight: bolder; }
+code, kbd, samp, tt { font-family: monospace; }
+big { font-size: larger; }
+small { font-size: smaller; }
+sub { vertical-align: sub; font-size: smaller; }
+sup { vertical-align: super; font-size: smaller; }
+sub, sup { line-height: normal; }
+u, ins, abbr[title], acronym[title] { text-decoration: underline; }
+s, strike, del { text-decoration: line-through; }
+mark { background: Mark; color: MarkText; }
+q::before { content: open-quote; }
+q::after { content: close-quote; }
+br { display: inline; }
+nobr { white-space: nowrap; }
+wbr { display: inline; }
+:link { color: LinkText; }
+:visited { color: VisitedText; }
+:link, :visited { text-decoration: underline; cursor: pointer; }
+a:link:active, a:visited:active { color: ActiveText; }
+:focus-visible { outline: auto; }
+
+/* Tables. */
+table { box-sizing: border-box; border-spacing: 2px; border-collapse: separate; text-indent: initial; }
+td, th { padding: 1px; vertical-align: inherit; }
+th { font-weight: bold; text-align: center; }
+caption { text-align: center; }
+thead, tbody, tfoot, tr { vertical-align: middle; }
+table, td, th { border-color: gray; }
+thead, tbody, tfoot, tr { border-color: inherit; }
+
+/* Forms. */
+fieldset { margin-left: 2px; margin-right: 2px; border: groove 2px ThreeDFace; padding: 0.35em 0.75em 0.625em; }
+legend { padding-left: 2px; padding-right: 2px; }
+input, select, button, textarea { font: 13.3333px sans-serif; color: FieldText; letter-spacing: normal; text-align: start; }
+input, textarea, select { background-color: Field; border: 2px inset ButtonBorder; padding: 1px 2px; }
+button, input[type=submit i], input[type=reset i], input[type=button i] { background-color: ButtonFace; color: ButtonText;
+  border: 2px outset ButtonBorder; padding: 1px 6px; text-align: center; }
+textarea { white-space: pre-wrap; font-family: monospace; }
+select { border-width: 1px; }
+
+/* Media. */
+iframe { border: 2px inset; }
+video { object-fit: contain; }
+img:is([sizes="auto" i], [sizes^="auto," i]) { contain: size; }
+
+/* Directionality and ruby. */
+[dir=rtl i] { direction: rtl; }
+[dir=ltr i] { direction: ltr; }
+rt { font-size: 50%; }

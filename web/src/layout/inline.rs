@@ -1,0 +1,719 @@
+//! Inline formatting contexts (CSS 2.1 §9.4.2, §10.8; CSS Text 3 §4 white space, §5 line breaking):
+//! white space processing, words and break opportunities, greedy line filling around floats,
+//! text-align / text-indent, vertical-align and the line box height from the inline boxes' leading.
+
+use super::block::{AbsPending, Cx, Flow, edges, layout_float_box, lp, replaced_size};
+use super::{BoxId, Inline, Kind, Line, Piece, Rect};
+use crate::style::{ComputedStyle, Float, Position, TextAlign, TextTransform, VerticalAlign};
+use alloc::{string::String, vec::Vec};
+
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub(crate) enum A {
+    Word { bx: BoxId, text: String, w: f32 },
+    /// A space: `breakable` when a line may end here; `collapsible` ones vanish at line ends.
+    Space { bx: BoxId, w: f32, breakable: bool, collapsible: bool, text: &'static str },
+    Break(BoxId),
+    Start(BoxId, f32),
+    End(BoxId, f32),
+    Atomic(BoxId),
+    Float(BoxId),
+    Abs(BoxId),
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32, 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x20000..=0x2FFFF)
+}
+
+fn transform(t: &str, tt: TextTransform, word_start: bool) -> String {
+    match tt {
+        TextTransform::None => t.into(),
+        TextTransform::Uppercase => t.to_uppercase(),
+        TextTransform::Lowercase => t.to_lowercase(),
+        TextTransform::Capitalize => {
+            let mut out = String::new();
+            let mut first = word_start;
+            for c in t.chars() {
+                if first && c.is_alphanumeric() {
+                    out.extend(c.to_uppercase());
+                    first = false;
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        }
+    }
+}
+
+/// The inline edges (margin + border + padding) of an inline box: (left, right).
+pub(crate) fn inline_edges(s: &ComputedStyle, cb_w: f32) -> (f32, f32) {
+    let (p, b) = edges(s, cb_w);
+    let ml = s.margin[3].map_or(0.0, |m| lp(m, cb_w));
+    let mr = s.margin[1].map_or(0.0, |m| lp(m, cb_w));
+    (ml + b.left + p.left, mr + b.right + p.right)
+}
+
+/// White space processing and word splitting of a container's inline items.
+pub(crate) fn atoms(cx: &Cx, items: &[Inline], cb_w: f32) -> Vec<A> {
+    let mut out = Vec::new();
+    let mut prev_collapsible = true;
+    for it in items {
+        match it {
+            Inline::Start(b) => out.push(A::Start(*b, inline_edges(&cx.boxes[*b].style, cb_w).0)),
+            Inline::End(b) => out.push(A::End(*b, inline_edges(&cx.boxes[*b].style, cb_w).1)),
+            Inline::Atomic(b) => {
+                out.push(A::Atomic(*b));
+                prev_collapsible = false;
+            }
+            Inline::Float(b) => out.push(A::Float(*b)),
+            Inline::Abs(b) => out.push(A::Abs(*b)),
+            Inline::Break(b) => {
+                out.push(A::Break(*b));
+                prev_collapsible = true;
+            }
+            Inline::Text(b, t) => {
+                let s = cx.boxes[*b].style.clone();
+                let ws = s.white_space;
+                let collapse = ws.collapses_spaces();
+                let newlines = ws.keeps_newlines();
+                let wraps = ws.wraps();
+                let space_w = cx.fonts.width(" ", &s) + s.word_spacing + s.letter_spacing;
+                let mut word = String::new();
+                let mut word_start = true;
+                let flush = |word: &mut String, out: &mut Vec<A>, word_start: &mut bool| {
+                    if word.is_empty() {
+                        return;
+                    }
+                    let text = transform(word, s.text_transform, *word_start);
+                    let w = cx.fonts.width(&text, &s) + s.letter_spacing * text.chars().count() as f32;
+                    out.push(A::Word { bx: *b, text, w });
+                    word.clear();
+                    *word_start = false;
+                };
+                for c in t.chars() {
+                    let c = match c {
+                        '\r' | '\x0C' => ' ',
+                        '\t' if collapse => ' ',
+                        '\n' if !newlines => ' ',
+                        c => c,
+                    };
+                    match c {
+                        '\n' => {
+                            flush(&mut word, &mut out, &mut word_start);
+                            out.push(A::Break(*b));
+                            prev_collapsible = true;
+                            word_start = true;
+                        }
+                        ' ' => {
+                            flush(&mut word, &mut out, &mut word_start);
+                            word_start = true;
+                            if collapse {
+                                if prev_collapsible {
+                                    continue;
+                                }
+                                prev_collapsible = true;
+                                out.push(A::Space { bx: *b, w: space_w, breakable: wraps, collapsible: true, text: " " });
+                            } else {
+                                out.push(A::Space { bx: *b, w: space_w, breakable: wraps, collapsible: false, text: " " });
+                            }
+                        }
+                        '\t' => {
+                            flush(&mut word, &mut out, &mut word_start);
+                            out.push(A::Space { bx: *b, w: space_w * 8.0, breakable: wraps, collapsible: false, text: "        " });
+                            prev_collapsible = false;
+                        }
+                        '\u{AD}' => {}
+                        '\u{200B}' => {
+                            flush(&mut word, &mut out, &mut word_start);
+                            out.push(A::Space { bx: *b, w: 0.0, breakable: wraps, collapsible: false, text: "" });
+                        }
+                        c if is_cjk(c) => {
+                            flush(&mut word, &mut out, &mut word_start);
+                            word.push(c);
+                            flush(&mut word, &mut out, &mut word_start);
+                            out.push(A::Space { bx: *b, w: 0.0, breakable: wraps, collapsible: false, text: "" });
+                            prev_collapsible = false;
+                        }
+                        c => {
+                            word.push(c);
+                            prev_collapsible = false;
+                            if c == '-' && word.chars().count() > 2 {
+                                flush(&mut word, &mut out, &mut word_start);
+                                out.push(A::Space { bx: *b, w: 0.0, breakable: wraps, collapsible: false, text: "" });
+                            }
+                        }
+                    }
+                }
+                flush(&mut word, &mut out, &mut word_start);
+            }
+        }
+    }
+    out
+}
+
+fn atom_width(cx: &Cx, a: &A) -> f32 {
+    match a {
+        A::Word { w, .. } | A::Space { w, .. } => *w,
+        A::Start(_, w) | A::End(_, w) => *w,
+        A::Atomic(b) => cx.boxes[*b].frame.margin_box().w,
+        _ => 0.0,
+    }
+}
+
+/// The leading box of an inline box: (ascent + half-leading, descent + half-leading).
+fn leading(cx: &Cx, s: &ComputedStyle) -> (f32, f32) {
+    let (a, d) = cx.fonts.metrics(s);
+    let lh = s.line_height_px();
+    let half = (lh - (a + d)) / 2.0;
+    (a + half, d + half)
+}
+
+/// How far an inline box's baseline sits below its parent's (positive = down).
+fn va_shift(cx: &Cx, s: &ComputedStyle, parent: &ComputedStyle, own_top: f32, own_bottom: f32) -> f32 {
+    let pfs = parent.font_size;
+    let (pa, pd) = cx.fonts.metrics(parent);
+    match s.vertical_align {
+        VerticalAlign::Baseline | VerticalAlign::Top | VerticalAlign::Bottom => 0.0,
+        VerticalAlign::Sub => pfs * 0.2,
+        VerticalAlign::Super => -pfs * 0.35,
+        VerticalAlign::Len(v) => -v.resolve(0.0),
+        VerticalAlign::Middle => -pfs * 0.25 - (own_bottom + own_top) / 2.0,
+        VerticalAlign::TextTop => -pa - own_top,
+        VerticalAlign::TextBottom => pd - own_bottom,
+    }
+}
+
+/// Lays out the lines of block container `b` between x0 and x0 + w of the flow's coordinates.
+pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
+    let items = core::mem::take(&mut cx.boxes[b].inlines);
+    let mut atoms = atoms(cx, &items, w);
+    cx.boxes[b].inlines = items;
+    let cs = cx.boxes[b].style.clone();
+    // Atomic inlines and floats get their sizes first.
+    for a in &atoms {
+        match a {
+            A::Atomic(k) => size_atomic(cx, *k, w, flow.positioned),
+            A::Float(k) => {
+                layout_float_box(cx, *k, w, flow.positioned);
+            }
+            _ => {}
+        }
+    }
+    let strut = leading(cx, &cs);
+    let mut i = 0;
+    let mut first_line = true;
+    let indent = lp(cs.text_indent, w);
+    let mut deferred_floats: Vec<BoxId> = Vec::new();
+    let n = atoms.len();
+    while i < n || !deferred_floats.is_empty() {
+        let line_y = flow.y + flow.pending.value();
+        for f in deferred_floats.drain(..) {
+            place_float_at(cx, flow, f, x0, w, line_y);
+        }
+        if i >= n {
+            break;
+        }
+        // Collapsible spaces at the start of a line go away.
+        while i < n && matches!(atoms[i], A::Space { collapsible: true, .. }) {
+            i += 1;
+        }
+        let est_h = strut.0 + strut.1;
+        let (mut lx0, mut lx1) = flow.floats.band(line_y, est_h, x0, x0 + w);
+        let ind = if first_line { indent } else { 0.0 };
+        let mut avail = lx1 - lx0 - ind;
+        let mut width = 0.0f32;
+        let mut has_content = false;
+        let mut last_break: Option<(usize, f32)> = None;
+        let mut j = i;
+        let mut forced = false;
+        while j < n {
+            match &atoms[j] {
+                A::Float(f) => {
+                    let f = *f;
+                    let fw = cx.boxes[f].frame.margin_box().w;
+                    if width + fw <= avail || !has_content {
+                        place_float_at(cx, flow, f, x0, w, line_y);
+                        let band = flow.floats.band(line_y, est_h, x0, x0 + w);
+                        lx0 = band.0;
+                        lx1 = band.1;
+                        avail = lx1 - lx0 - ind;
+                    } else {
+                        deferred_floats.push(f);
+                    }
+                    j += 1;
+                    continue;
+                }
+                A::Abs(a) => {
+                    let ks = cx.boxes[*a].style.clone();
+                    cx.abs.push(AbsPending {
+                        bx: *a,
+                        origin: flow.origin,
+                        sx: lx0 + ind + width,
+                        sy: line_y,
+                        cb: if ks.position == Position::Fixed { None } else { flow.positioned },
+                    });
+                    j += 1;
+                    continue;
+                }
+                A::Break(_) => {
+                    j += 1;
+                    forced = true;
+                    has_content = true;
+                    break;
+                }
+                _ => {}
+            }
+            let aw = atom_width(cx, &atoms[j]);
+            let is_space = matches!(atoms[j], A::Space { .. });
+            if width + aw > avail + 0.01 && has_content && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
+                if let Some((at, _)) = last_break {
+                    j = at;
+                    break;
+                }
+                // No break opportunity yet: break inside the word when allowed, else overflow.
+                if let A::Word { bx, text, w: ww } = &atoms[j] {
+                    let st = cx.boxes[*bx].style.clone();
+                    if (st.overflow_wrap_anywhere || st.word_break_all) && text.chars().count() > 1 {
+                        let (bx, text, ww) = (*bx, text.clone(), *ww);
+                        let room = avail - width;
+                        if let Some((head, tail)) = split_word(cx, &st, &text, room, width == 0.0) {
+                            let hw = cx.fonts.width(&head, &st);
+                            atoms[j] = A::Word { bx, text: head, w: hw };
+                            atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
+                            j += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            // Atomic inlines are break opportunities on both sides (CSS Text 3 §5.1, like ideographs).
+            if let A::Atomic(_) = atoms[j]
+                && cs.white_space.wraps()
+            {
+                if has_content && width + aw > avail + 0.01 {
+                    if j > i {
+                        break;
+                    }
+                }
+                last_break = Some((j + 1, width + aw));
+            }
+            if is_space {
+                if let A::Space { breakable: true, .. } = atoms[j] {
+                    last_break = Some((j + 1, width));
+                }
+            } else if !matches!(atoms[j], A::Start(_, 0.0) | A::End(_, 0.0)) {
+                has_content = true;
+            }
+            if let A::Space { collapsible: false, .. } = atoms[j] {
+                has_content = true;
+            }
+            width += aw;
+            j += 1;
+            // A long word alone on a line that may break inside.
+            if j == n {
+                break;
+            }
+        }
+        // `n` may have grown when a word was split.
+        let n2 = atoms.len();
+        let _ = n2;
+        let line = &atoms[i..j];
+        i = j;
+        let content = has_content || line.iter().any(|a| matches!(a, A::Start(_, w) | A::End(_, w) if *w > 0.0));
+        if !content {
+            continue;
+        }
+        let y = flow.resolve(cx.boxes);
+        let last_line = i >= atoms.len() || forced;
+        place_line(cx, b, line, lx0 + ind, lx1, y, flow, strut, &cs, last_line, forced, first_line);
+        first_line = false;
+    }
+    // The open-ended pieces count of `n` changes when words split: finish with any trailing floats.
+    let line_y = flow.y + flow.pending.value();
+    for f in deferred_floats.drain(..) {
+        place_float_at(cx, flow, f, x0, w, line_y);
+    }
+}
+
+fn split_word(cx: &Cx, st: &ComputedStyle, text: &str, room: f32, line_empty: bool) -> Option<(String, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut k = 0;
+    let mut acc = String::new();
+    while k < chars.len() {
+        let mut t = acc.clone();
+        t.push(chars[k]);
+        if cx.fonts.width(&t, st) > room {
+            break;
+        }
+        acc = t;
+        k += 1;
+    }
+    if k == 0 {
+        if !line_empty {
+            return None;
+        }
+        k = 1;
+        acc = chars[0].into();
+    }
+    if k >= chars.len() {
+        return None;
+    }
+    Some((acc, chars[k..].iter().collect()))
+}
+
+fn place_float_at(cx: &mut Cx, flow: &mut Flow, f: BoxId, x0: f32, w: f32, y: f32) {
+    let left = cx.boxes[f].style.float == Float::Left;
+    let mb = cx.boxes[f].frame.margin_box();
+    let s = cx.boxes[f].style.clone();
+    let mut y0 = y;
+    if s.clear != crate::style::Clear::None {
+        let (l, r) = match s.clear {
+            crate::style::Clear::Left => (true, false),
+            crate::style::Clear::Right => (false, true),
+            _ => (true, true),
+        };
+        y0 = y0.max(flow.floats.clear(l, r));
+    }
+    let (x, fy) = flow.floats.place(mb.w, mb.h, left, y0, x0, x0 + w);
+    let fr = &mut cx.boxes[f].frame;
+    fr.content.x = x + fr.margin.left + fr.border.left + fr.padding.left;
+    fr.content.y = fy + fr.margin.top + fr.border.top + fr.padding.top;
+}
+
+/// Sizes an atomic inline (its frame size; the position comes with its line).
+fn size_atomic(cx: &mut Cx, k: BoxId, cb_w: f32, positioned: Option<BoxId>) {
+    if cx.boxes[k].kind == Kind::Replaced {
+        let s = cx.boxes[k].style.clone();
+        let (p, b) = edges(&s, cb_w);
+        let (w, h) = replaced_size(&cx.boxes[k], cb_w, None);
+        let f = &mut cx.boxes[k].frame;
+        f.padding = p;
+        f.border = b;
+        f.margin.left = s.margin[3].map_or(0.0, |m| lp(m, cb_w));
+        f.margin.right = s.margin[1].map_or(0.0, |m| lp(m, cb_w));
+        f.margin.top = s.margin[0].map_or(0.0, |m| lp(m, cb_w));
+        f.margin.bottom = s.margin[2].map_or(0.0, |m| lp(m, cb_w));
+        f.content.w = w;
+        f.content.h = h;
+        cx.boxes[k].root = true;
+    } else {
+        layout_float_box(cx, k, cb_w, positioned);
+    }
+}
+
+/// Positions the atoms of one line box at y, between x_start and x_end.
+#[allow(clippy::too_many_arguments)]
+fn place_line(
+    cx: &mut Cx,
+    b: BoxId,
+    line: &[A],
+    x_start: f32,
+    x_end: f32,
+    y: f32,
+    flow: &mut Flow,
+    strut: (f32, f32),
+    cs: &ComputedStyle,
+    last_line: bool,
+    forced: bool,
+    _first: bool,
+) {
+    // Trailing collapsible spaces do not count.
+    let mut end = line.len();
+    while end > 0 {
+        match &line[end - 1] {
+            A::Space { collapsible: true, .. } | A::Float(_) | A::Abs(_) | A::Break(_) => end -= 1,
+            A::End(_, _) => {
+                // Spaces before an inline box's end still trail.
+                let mut k = end - 1;
+                while k > 0 && matches!(line[k - 1], A::End(..)) {
+                    k -= 1;
+                }
+                if k > 0 && matches!(line[k - 1], A::Space { collapsible: true, .. }) {
+                    // Drop that space: rebuild below by skipping it.
+                    break;
+                }
+                break;
+            }
+            _ => break,
+        }
+    }
+    let trailing_space = |idx: usize| -> bool {
+        // A collapsible space followed on this line only by End / Float / Abs / Break atoms.
+        matches!(line[idx], A::Space { collapsible: true, .. }) && line[idx + 1..].iter().all(|a| matches!(a, A::End(..) | A::Float(_) | A::Abs(_) | A::Break(_) | A::Space { collapsible: true, .. }))
+    };
+    let used: f32 = (0..line.len()).filter(|&k| !trailing_space(k)).map(|k| atom_width(cx, &line[k])).sum();
+    let avail = x_end - x_start;
+    let extra = (avail - used).max(0.0);
+    let (mut x, justify_gap) = match cs.text_align {
+        TextAlign::Right | TextAlign::End => (x_start + extra, 0.0),
+        TextAlign::Center => (x_start + extra / 2.0, 0.0),
+        TextAlign::Justify if !last_line && !forced => {
+            let gaps = (0..line.len()).filter(|&k| matches!(line[k], A::Space { breakable: true, .. }) && !trailing_space(k)).count();
+            (x_start, if gaps > 0 { extra / gaps as f32 } else { 0.0 })
+        }
+        _ => (x_start, 0.0),
+    };
+    let _ = end;
+
+    // Vertical metrics: shifts of the inline boxes, then the line's top and bottom around the baseline 0.
+    let mut stack: Vec<(BoxId, f32)> = Vec::new(); // (inline box, baseline shift)
+    // Inline boxes open at the start of this line (from earlier lines) are found by scanning back.
+    let mut top = -strut.0;
+    let mut bottom = strut.1;
+    let mut shifts: Vec<(BoxId, f32)> = Vec::new();
+    let mut atomic_tops: Vec<(BoxId, f32)> = Vec::new();
+    let mut late: Vec<(BoxId, bool)> = Vec::new(); // vertical-align top / bottom atomics
+    let open_before = open_inline_boxes(cx, b, line);
+    for &ib in &open_before {
+        let parent_shift = stack.last().map_or(0.0, |s| s.1);
+        let st = cx.boxes[ib].style.clone();
+        let parent = stack.last().map_or(cs.clone(), |s| (*cx.boxes[s.0].style).clone());
+        let (a, d) = leading(cx, &st);
+        let sh = parent_shift + va_shift(cx, &st, &parent, -a, d);
+        top = top.min(sh - a);
+        bottom = bottom.max(sh + d);
+        stack.push((ib, sh));
+        shifts.push((ib, sh));
+    }
+    for a in line {
+        match a {
+            A::Start(ib, _) => {
+                let parent_shift = stack.last().map_or(0.0, |s| s.1);
+                let st = cx.boxes[*ib].style.clone();
+                let parent = stack.last().map_or(cs.clone(), |s| (*cx.boxes[s.0].style).clone());
+                let (aa, d) = leading(cx, &st);
+                let sh = parent_shift + va_shift(cx, &st, &parent, -aa, d);
+                top = top.min(sh - aa);
+                bottom = bottom.max(sh + d);
+                stack.push((*ib, sh));
+                shifts.push((*ib, sh));
+            }
+            A::End(ib, _) => {
+                if let Some(p) = stack.iter().rposition(|s| s.0 == *ib) {
+                    stack.truncate(p);
+                }
+            }
+            A::Atomic(k) => {
+                let parent_shift = stack.last().map_or(0.0, |s| s.1);
+                let st = cx.boxes[*k].style.clone();
+                let parent = stack.last().map_or(cs.clone(), |s| (*cx.boxes[s.0].style).clone());
+                let f = cx.boxes[*k].frame;
+                let mb = f.margin_box();
+                // The atomic's baseline: its last line's (inline-block, overflow visible), else its bottom margin edge.
+                let base_from_top = match cx.boxes[*k].last_baseline {
+                    Some(lb) if cx.boxes[*k].kind == Kind::InlineBlock && st.overflow_y == crate::style::Overflow::Visible => {
+                        f.margin.top + f.border.top + f.padding.top + lb
+                    }
+                    _ => mb.h,
+                };
+                match st.vertical_align {
+                    VerticalAlign::Top | VerticalAlign::Bottom => late.push((*k, st.vertical_align == VerticalAlign::Top)),
+                    VerticalAlign::Middle => {
+                        let t = parent_shift - parent.font_size * 0.25 - mb.h / 2.0;
+                        top = top.min(t);
+                        bottom = bottom.max(t + mb.h);
+                        atomic_tops.push((*k, t));
+                    }
+                    _ => {
+                        let sh = parent_shift + va_shift(cx, &st, &parent, -base_from_top, mb.h - base_from_top);
+                        let t = sh - base_from_top;
+                        top = top.min(t);
+                        bottom = bottom.max(t + mb.h);
+                        atomic_tops.push((*k, t));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for (k, _) in &late {
+        let h = cx.boxes[*k].frame.margin_box().h;
+        if bottom - top < h {
+            bottom = top + h;
+        }
+    }
+    let baseline = y - top;
+    let line_h = bottom - top;
+    for (k, at_top) in late {
+        let h = cx.boxes[k].frame.margin_box().h;
+        let t = if at_top { top } else { bottom - h };
+        atomic_tops.push((k, t));
+    }
+
+    // Horizontal pass: pieces.
+    let shift_of = |ib: BoxId| shifts.iter().rev().find(|s| s.0 == ib).map_or(0.0, |s| s.1);
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut spans: Vec<(BoxId, f32, bool)> = open_before.iter().map(|&ib| (ib, x, false)).collect();
+    let mut cur_text: Option<(BoxId, f32, f32, String)> = None; // (box, x, width, text)
+    let flush_text = |cur: &mut Option<(BoxId, f32, f32, String)>, pieces: &mut Vec<Piece>, shift: &dyn Fn(BoxId) -> f32, owner_is_container: &dyn Fn(BoxId) -> bool| {
+        if let Some((bx, tx, tw, t)) = cur.take()
+            && !t.is_empty()
+        {
+            let sh = if owner_is_container(bx) { 0.0 } else { shift(bx) };
+            pieces.push(Piece::Text { bx, x: tx, y: baseline + sh, w: tw, text: t });
+        }
+    };
+    let owners: Vec<(BoxId, bool)> = line
+        .iter()
+        .filter_map(|a| match a {
+            A::Word { bx, .. } | A::Space { bx, .. } => Some((*bx, *bx == b || cx.boxes[*bx].kind != Kind::InlineBox)),
+            _ => None,
+        })
+        .collect();
+    let is_container = |bx: BoxId| owners.iter().find(|o| o.0 == bx).is_some_and(|o| o.1);
+    for (k, a) in line.iter().enumerate() {
+        match a {
+            A::Word { bx, text, w } => {
+                match &mut cur_text {
+                    Some((cb, _, cw, ct)) if *cb == *bx => {
+                        ct.push_str(text);
+                        *cw += w;
+                    }
+                    _ => {
+                        flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                        cur_text = Some((*bx, x, *w, text.clone()));
+                    }
+                }
+                x += w;
+            }
+            A::Space { bx, w, breakable, text, .. } => {
+                if trailing_space(k) {
+                    continue;
+                }
+                let gw = if *breakable { justify_gap } else { 0.0 };
+                match &mut cur_text {
+                    Some((cb, _, cw, ct)) if *cb == *bx => {
+                        ct.push_str(text);
+                        *cw += w + gw;
+                    }
+                    _ => {
+                        flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                        cur_text = Some((*bx, x, w + gw, String::from(*text)));
+                    }
+                }
+                x += w + gw;
+            }
+            A::Start(ib, ew) => {
+                flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                let ml = cx.boxes[*ib].style.margin[3].map_or(0.0, |m| lp(m, x_end - x_start));
+                spans.push((*ib, x + ml, true));
+                x += ew;
+            }
+            A::End(ib, ew) => {
+                flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                let mr = cx.boxes[*ib].style.margin[1].map_or(0.0, |m| lp(m, x_end - x_start));
+                x += ew;
+                if let Some(p) = spans.iter().rposition(|s| s.0 == *ib) {
+                    let (sb, sx, first) = spans.remove(p);
+                    pieces.push(span_piece(cx, sb, sx, x - mr - sx, baseline + shift_of(sb), first, true));
+                }
+            }
+            A::Atomic(k2) => {
+                flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+                let t = atomic_tops.iter().find(|t| t.0 == *k2).map_or(0.0, |t| t.1);
+                let f = &mut cx.boxes[*k2].frame;
+                f.content.x = x + f.margin.left + f.border.left + f.padding.left;
+                f.content.y = baseline + t + f.margin.top + f.border.top + f.padding.top;
+                x += f.margin_box().w;
+                pieces.push(Piece::Atomic(*k2));
+            }
+            _ => {}
+        }
+    }
+    flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
+    // Inline boxes still open at the line's end.
+    for (sb, sx, first) in spans.into_iter().rev() {
+        pieces.push(span_piece(cx, sb, sx, x - sx, baseline + shift_of(sb), first, false));
+    }
+    let rect = Rect { x: x_start, y, w: x_end - x_start, h: line_h };
+    cx.boxes[b].lines.push(Line { rect, baseline, pieces });
+    flow.y = y + line_h;
+}
+
+/// The inline boxes already open when a line starts (opened on earlier lines, not closed yet), outermost first.
+fn open_inline_boxes(cx: &Cx, b: BoxId, line: &[A]) -> Vec<BoxId> {
+    // Walk the earlier lines' pieces: a span that is not `last` is still open.
+    let mut open: Vec<BoxId> = Vec::new();
+    if let Some(prev) = cx.boxes[b].lines.last() {
+        for p in &prev.pieces {
+            if let Piece::Span { bx, last: false, .. } = p {
+                open.push(*bx);
+            }
+        }
+        // Spans were pushed innermost first at the line end: outermost first now.
+        open.reverse();
+    }
+    let _ = line;
+    open
+}
+
+fn span_piece(cx: &Cx, ib: BoxId, x: f32, w: f32, base: f32, first: bool, last: bool) -> Piece {
+    let s = &cx.boxes[ib].style;
+    let (a, d) = cx.fonts.metrics(s);
+    let (p, bd) = edges(s, 0.0);
+    let top = base - a - p.top - bd.top;
+    let h = a + d + p.v() + bd.v();
+    Piece::Span { bx: ib, x, w: w.max(0.0), top, h, first, last }
+}
+
+/// Min-content and max-content widths of inline content (for shrink-to-fit and tables).
+pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f32) {
+    let items = core::mem::take(&mut cx.boxes[b].inlines);
+    let atoms = atoms(cx, &items, cb_w);
+    cx.boxes[b].inlines = items;
+    for a in &atoms {
+        if let A::Atomic(k) | A::Float(k) = a {
+            let (mn, _) = super::intrinsic::margin_box_widths(cx, *k);
+            let _ = mn;
+        }
+    }
+    let indent = lp(cx.boxes[b].style.text_indent, 0.0);
+    let mut min_w = 0.0f32;
+    let mut max_w = 0.0f32;
+    let mut line = indent;
+    let mut word = 0.0f32;
+    let mut floats_w = 0.0f32;
+    for a in &atoms {
+        match a {
+            A::Word { w, .. } => {
+                word += w;
+                line += w;
+            }
+            A::Space { w, breakable, .. } => {
+                if *breakable {
+                    min_w = min_w.max(word);
+                    word = 0.0;
+                } else {
+                    word += w;
+                }
+                line += w;
+            }
+            A::Start(_, w) | A::End(_, w) => {
+                word += w;
+                line += w;
+            }
+            A::Atomic(k) => {
+                let (mn, mx) = super::intrinsic::margin_box_widths(cx, *k);
+                min_w = min_w.max(word).max(mn);
+                word = 0.0;
+                line += mx;
+            }
+            A::Float(k) => {
+                let (mn, mx) = super::intrinsic::margin_box_widths(cx, *k);
+                min_w = min_w.max(mn);
+                floats_w += mx;
+            }
+            A::Break(_) => {
+                min_w = min_w.max(word);
+                word = 0.0;
+                max_w = max_w.max(line);
+                line = 0.0;
+            }
+            A::Abs(_) => {}
+        }
+    }
+    min_w = min_w.max(word);
+    max_w = max_w.max(line) + floats_w;
+    (min_w, max_w)
+}

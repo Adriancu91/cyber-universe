@@ -269,3 +269,4 @@ fs-seek 45
 kgb 300
 cpu-rezerva 40
 auto-panica 11
+navigator-n1 60
