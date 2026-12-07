@@ -102,6 +102,11 @@ const SYSTEM: &[(&str, [u8; 3])] = &[
     ("marktext", [0, 0, 0]),
     ("selecteditem", [0, 102, 204]),
     ("selecteditemtext", [255, 255, 255]),
+    ("threeddarkshadow", [118, 118, 118]),
+    ("threedface", [240, 240, 240]),
+    ("threedhighlight", [255, 255, 255]),
+    ("threedlightshadow", [192, 192, 192]),
+    ("threedshadow", [160, 160, 160]),
     ("visitedtext", [85, 26, 139]),
 ];
 

@@ -98,6 +98,81 @@ pub struct Selector {
     pub pseudo_element: Option<PseudoElement>,
     /// Specificity packed as a << 20 | b << 10 | c.
     pub specificity: u32,
+    /// Hashes of the ids, classes and type names some ancestor must have (see `AncestorFilter`).
+    pub ancestor_hashes: Vec<u32>,
+}
+
+// ---------------------------------------------------------------- the ancestor filter
+
+/// FNV-1a over a kind byte and the name.
+pub fn feature_hash(kind: u8, name: &str) -> u32 {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in core::iter::once(kind).chain(name.bytes()) {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
+/// A counting Bloom filter of the ids, classes and tag names of the current element's ancestors:
+/// when a selector needs an ancestor feature the filter has never seen, the selector cannot match.
+pub struct AncestorFilter {
+    counts: Vec<u8>,
+}
+
+const FILTER_BITS: u32 = 12;
+
+impl Default for AncestorFilter {
+    fn default() -> Self {
+        AncestorFilter { counts: alloc::vec![0; 1 << FILTER_BITS] }
+    }
+}
+
+impl AncestorFilter {
+    fn slots(h: u32) -> [usize; 2] {
+        let m = (1 << FILTER_BITS) - 1;
+        [(h & m) as usize, ((h >> FILTER_BITS) & m) as usize]
+    }
+    fn add_hash(&mut self, h: u32, up: bool) {
+        for i in Self::slots(h) {
+            let c = &mut self.counts[i];
+            *c = if up { c.saturating_add(1) } else if *c == 255 { 255 } else { c.saturating_sub(1) };
+        }
+    }
+    pub fn might_have(&self, h: u32) -> bool {
+        Self::slots(h).iter().all(|&i| self.counts[i] > 0)
+    }
+    /// Adds (or with `up` false removes) an element's features.
+    pub fn element(&mut self, doc: &Document, id: NodeId, up: bool) {
+        let Some(e) = doc.element(id) else { return };
+        self.add_hash(feature_hash(b't', &e.name.to_ascii_lowercase()), up);
+        if let Some(i) = e.attr("id") {
+            self.add_hash(feature_hash(b'#', i), up);
+        }
+        if let Some(c) = e.attr("class") {
+            for k in c.split_ascii_whitespace() {
+                self.add_hash(feature_hash(b'.', k), up);
+            }
+        }
+    }
+}
+
+fn ancestor_hashes(compounds: &[Compound], combinators: &[Combinator]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for i in (0..combinators.len()).rev() {
+        if !matches!(combinators[i], Combinator::Child | Combinator::Descendant) {
+            break;
+        }
+        for s in &compounds[i].simple {
+            match s {
+                Simple::Id(x) => out.push(feature_hash(b'#', x)),
+                Simple::Class(x) => out.push(feature_hash(b'.', x)),
+                Simple::Type(x) => out.push(feature_hash(b't', x)),
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 pub type SelectorList = Vec<Selector>;
@@ -242,7 +317,8 @@ fn parse_complex(cvs: &[Cv], inner: bool) -> Option<Selector> {
         }
         combinators.push(comb);
     }
-    let mut sel = Selector { compounds, combinators, pseudo_element, specificity: 0 };
+    let hashes = ancestor_hashes(&compounds, &combinators);
+    let mut sel = Selector { compounds, combinators, pseudo_element, specificity: 0, ancestor_hashes: hashes };
     sel.specificity = specificity(&sel);
     Some(sel)
 }
@@ -533,8 +609,11 @@ fn eq_i(a: &str, b: &str) -> bool {
 
 fn attr_value<'d>(doc: &'d Document, id: NodeId, name: &str) -> Option<&'d str> {
     let e = doc.element(id)?;
-    let html = e.ns == Ns::Html;
-    e.attrs.iter().find(|a| if html { a.prefix.is_none() && eq_i(&a.name, name) } else { a.name == name || eq_i(&a.name, name) }).map(|a| a.value.as_str())
+    // HTML attribute names are lower-cased by the parser, and so is `name`.
+    if e.ns == Ns::Html {
+        return e.attrs.iter().find(|a| a.prefix.is_none() && a.name == name).map(|a| a.value.as_str());
+    }
+    e.attrs.iter().find(|a| a.name == name || eq_i(&a.name, name)).map(|a| a.value.as_str())
 }
 
 fn is_link(doc: &Document, id: NodeId) -> bool {
@@ -612,7 +691,8 @@ fn matches_simple(doc: &Document, id: NodeId, s: &Simple, cx: &Context) -> bool 
     match s {
         Simple::Type(n) => {
             if e.ns == Ns::Html {
-                eq_i(&e.name, n)
+                // The parser lower-cases HTML element names; the selector is lower-cased too.
+                e.name == *n
             } else {
                 e.name == *n || eq_i(&e.name, n)
             }
@@ -765,6 +845,14 @@ fn matches_from(doc: &Document, id: NodeId, sel: &Selector, k: usize, cx: &Conte
 /// True when the element matches the selector (its pseudo-element ignored: the caller handles those).
 pub fn matches(doc: &Document, id: NodeId, sel: &Selector, cx: &Context) -> bool {
     is_elem(doc, id) && matches_from(doc, id, sel, sel.compounds.len() - 1, cx)
+}
+
+/// The same, first asking the ancestor filter (which must hold exactly the element's ancestors).
+pub fn matches_filtered(doc: &Document, id: NodeId, sel: &Selector, cx: &Context, f: &AncestorFilter) -> bool {
+    if sel.ancestor_hashes.iter().any(|&h| !f.might_have(h)) {
+        return false;
+    }
+    matches(doc, id, sel, cx)
 }
 
 pub fn matches_list(doc: &Document, id: NodeId, list: &SelectorList, cx: &Context) -> bool {

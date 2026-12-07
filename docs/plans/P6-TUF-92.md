@@ -92,4 +92,8 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
 - **Nu se copiază cod din Servo, WebKit, Blink, Gecko, Ladybird sau alt navigator.** Totul e scris de noi după standard.
 
 ## Stare
-- **7 dec:** planul (acesta), pe ramura `wip/tuf-navigator-n1` (pornită din `wip/tuf-navigator-v2`). Urmează pasul 1.
+- **7 dec:** planul (acesta), pe ramura `wip/tuf-navigator-n1` (pornită din `wip/tuf-navigator-v2`).
+- **7 dec, pasul 1 gata:** HTML5 + DOM; html5lib-tests: tokenizatorul 7027 / 7027, arborele 1792 / 1792 (ambele moduri).
+- **7 dec, pasul 2 gata:** CSS — sintaxa, selectorii, culorile, valorile, `@media` / `@supports`, cascada și valorile
+  calculate, foaia implicită, indiciile HTML; css-parsing-tests 2099 / 2099 + testele noastre. Pagina Wikipedia cu foile
+  ei: cascada în ~30 ms pe TUF. Urmează pasul 3 (layout).
