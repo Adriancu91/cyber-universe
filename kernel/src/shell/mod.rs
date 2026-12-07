@@ -322,7 +322,35 @@ fn dispatch(line: &str) -> bool {
                     out!("{}\n", l);
                 }
             }
-            _ => out!("folosire: wifi [identifica]   (placa Wi-Fi Intel, doar citire: pasul W0 din C-118)\n"),
+            #[cfg(feature = "qemu-test")]
+            ["scaneaza", "--sim"] => {
+                for l in crate::drivers::wifi::start_simulated(crate::drivers::wifi::imitata::Mode::Good, true) {
+                    out!("{}\n", l);
+                }
+            }
+            #[cfg(feature = "qemu-test")]
+            ["porneste", "--sim", rest @ ..] => {
+                use crate::drivers::wifi::imitata::Mode;
+                let mode = match rest {
+                    [] => Some(Mode::Good),
+                    ["tacuta"] => Some(Mode::Silent),
+                    ["negata"] => Some(Mode::NotReady),
+                    ["stricata"] => Some(Mode::BadCopy),
+                    _ => None,
+                };
+                match mode {
+                    Some(m) => {
+                        for l in crate::drivers::wifi::start_simulated(m, false) {
+                            out!("{}\n", l);
+                        }
+                    }
+                    None => out!("folosire: wifi porneste --sim [tacuta|negata|stricata]\n"),
+                }
+            }
+            // P6-TUF-91 (W1, W2): on the real adapter, only after DA typed at the keyboard.
+            ["porneste"] => wifi_real(false),
+            ["scaneaza"] => wifi_real(true),
+            _ => out!("folosire: wifi [identifica] | wifi porneste | wifi scaneaza   (placa Wi-Fi Intel; porneste / scaneaza cer DA)\n"),
         },
         "cpu" => cpu(args),
         "log" => show_log(args),
@@ -401,6 +429,30 @@ fn dispatch(line: &str) -> bool {
 
 /// P6-118 (C-161 point 1): the answer to a `DA` question. During a live session nobody is at the keyboard and keys sent
 /// through the channel must never answer it: the answer comes at once and is never `DA` (the command stops as without DA).
+/// `wifi porneste` / `wifi scaneaza` (P6-TUF-91): everything checked first (adapter, firmware file, its checksum), then
+/// the DA question; only after DA the driver writes to the adapter. The scan is passive (the radio does not transmit).
+fn wifi_real(scan: bool) {
+    let (lines, ready) = crate::drivers::wifi::prepare_real();
+    for l in &lines {
+        out!("{}\n", l);
+    }
+    let Some(ready) = ready else { return };
+    out!(
+        "Pornesc placa Wi-Fi{}: scriu in registrele ei si ii incarc firmware-ul. Radioul doar asculta.\n",
+        if scan { " si scanez pasiv retelele din jur" } else { "" }
+    );
+    out!("Scrie DA (litere mari) si Enter ca sa continui; orice altceva opreste: ");
+    let Some(answer) = read_da() else { return };
+    if answer.trim() != "DA" {
+        out!("wifi: oprit, nimic scris in placa\n");
+        crate::info!("wifi: oprit la confirmare (nimic scris)");
+        return;
+    }
+    for l in crate::drivers::wifi::run_real(ready, scan) {
+        out!("{}\n", l);
+    }
+}
+
 fn read_da() -> Option<String> {
     if live::in_session() {
         out!("\ncere DA de la tastatura: doar cu Adrian de fata (in modul viu intrebarea primeste raspuns pe loc, fara DA)\n");
