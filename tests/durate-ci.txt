@@ -268,3 +268,4 @@ windows 30
 fs-seek 45
 kgb 300
 cpu-rezerva 40
+navigator-n1 60
