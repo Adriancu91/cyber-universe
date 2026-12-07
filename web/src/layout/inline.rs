@@ -86,7 +86,7 @@ pub(crate) fn atoms(cx: &Cx, items: &[Inline], cb_w: f32) -> Vec<A> {
                         return;
                     }
                     let text = transform(word, s.text_transform, *word_start);
-                    let w = cx.fonts.width(&text, &s) + s.letter_spacing * text.chars().count() as f32;
+                    let w = word_width(cx, &text, &s);
                     out.push(A::Word { bx: *b, text, w });
                     word.clear();
                     *word_start = false;
@@ -162,9 +162,9 @@ fn atom_width(cx: &Cx, a: &A) -> f32 {
 }
 
 /// The bidi embedding levels of a container's atoms (UAX #9 over its whole text, `unicode-bidi` on its inline
-/// boxes as the formatting characters CSS Writing Modes 3 §2.4.2 lists), and the paragraph level; words of mixed
+/// boxes as the formatting characters CSS Writing Modes 3 §2.4.2 lists), and each atom's paragraph level; words of mixed
 /// levels are split. No levels when everything is left to right at level 0.
-fn bidi_levels(cx: &Cx, atoms: &mut Vec<A>, cs: &ComputedStyle) -> (Vec<u8>, u8) {
+fn bidi_levels(cx: &Cx, atoms: &mut Vec<A>, cs: &ComputedStyle) -> (Vec<u8>, Vec<u8>) {
     use crate::bidi::{self, Class};
     let ctrl = |s: &ComputedStyle, open: bool| -> &'static [char] {
         match (s.unicode_bidi, s.rtl, open) {
@@ -185,10 +185,6 @@ fn bidi_levels(cx: &Cx, atoms: &mut Vec<A>, cs: &ComputedStyle) -> (Vec<u8>, u8)
     };
     // The characters, and for each atom the range of them it holds.
     let mut chars: Vec<char> = Vec::new();
-    // (An override on the container itself covers all its text.)
-    if matches!(cs.unicode_bidi, 3 | 4) {
-        chars.push(if cs.rtl { '\u{202E}' } else { '\u{202D}' });
-    }
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(atoms.len());
     for a in atoms.iter() {
         let s = chars.len();
@@ -204,15 +200,43 @@ fn bidi_levels(cx: &Cx, atoms: &mut Vec<A>, cs: &ComputedStyle) -> (Vec<u8>, u8)
         ranges.push((s, chars.len()));
     }
     let cls: Vec<Class> = chars.iter().map(|&c| bidi::class(c)).collect();
-    let base = if cs.unicode_bidi == 5 { u8::from(bidi::first_strong(&chars.iter().collect::<String>()) == Some(true)) } else { u8::from(cs.rtl) };
-    if base == 0 && !cls.iter().any(|c| matches!(c, Class::R | Class::AL | Class::AN | Class::RLE | Class::RLO | Class::RLI | Class::FSI)) {
-        return (Vec::new(), 0);
+    // Forced line breaks end bidi paragraphs; with `plaintext` each one takes the direction of its first strong
+    // letter (CSS Writing Modes 3 §2.4.1).
+    let mut paras: Vec<(usize, usize, u8)> = Vec::new();
+    let mut ps = 0;
+    for (k, a) in atoms.iter().enumerate() {
+        if let A::Break(_) = a {
+            paras.push((ps, ranges[k].1, 0));
+            ps = ranges[k].1;
+        }
     }
-    let lv = bidi::levels(&cls, base);
+    paras.push((ps, chars.len(), 0));
+    for p in &mut paras {
+        p.2 = if cs.unicode_bidi == 5 { u8::from(bidi::first_strong(&chars[p.0..p.1].iter().collect::<String>()) == Some(true)) } else { u8::from(cs.rtl) };
+    }
+    let base = paras[0].2;
+    // (Formatting characters in the text still need taking out.)
+    // (An override on the container itself covers each of its paragraphs.)
+    let over = matches!(cs.unicode_bidi, 3 | 4);
+    if base == 0 && !over && !cls.iter().any(|c| matches!(c, Class::R | Class::AL | Class::AN)) && !chars.iter().any(|c| bidi_control(*c)) {
+        return (Vec::new(), Vec::new());
+    }
+    let mut lv: Vec<u8> = Vec::with_capacity(cls.len());
+    for &(s, e, b) in &paras {
+        if over {
+            let mut c = alloc::vec![if cs.rtl { Class::RLO } else { Class::LRO }];
+            c.extend_from_slice(&cls[s..e]);
+            lv.extend_from_slice(&bidi::levels(&c, b)[1..]);
+        } else {
+            lv.extend(bidi::levels(&cls[s..e], b));
+        }
+    }
+    let base_at = |c: usize| paras.iter().find(|p| c < p.1).map_or(base, |p| p.2);
     // Per atom: words split where the level changes; an atom without characters takes the level next to it (the
     // following one for a box start, the one before otherwise).
     let mut out_atoms: Vec<A> = Vec::with_capacity(atoms.len());
     let mut out: Vec<u8> = Vec::with_capacity(atoms.len());
+    let mut bases: Vec<u8> = Vec::with_capacity(atoms.len());
     let n = atoms.len();
     for (k, a) in core::mem::take(atoms).into_iter().enumerate() {
         let (s, e) = ranges[k];
@@ -240,7 +264,7 @@ fn bidi_levels(cx: &Cx, atoms: &mut Vec<A>, cs: &ComputedStyle) -> (Vec<u8>, u8)
                         q += 1;
                     }
                     let piece: String = ch[p..q].iter().map(|c| c.0).collect();
-                    let pw = cx.fonts.width(&piece, &st);
+                    let pw = word_width(cx, &piece, &st);
                     out_atoms.push(A::Word { bx, text: piece, w: pw });
                     out.push(ch[p].1);
                     p = q;
@@ -261,9 +285,19 @@ fn bidi_levels(cx: &Cx, atoms: &mut Vec<A>, cs: &ComputedStyle) -> (Vec<u8>, u8)
                 out_atoms.push(a);
             }
         }
+        bases.resize(out.len(), base_at(s));
     }
     *atoms = out_atoms;
-    (out, base)
+    (out, bases)
+}
+
+/// A word's width with its letter spacing; the bidi formatting characters in it take no room.
+fn word_width(cx: &Cx, text: &str, s: &ComputedStyle) -> f32 {
+    if text.chars().any(bidi_control) {
+        let t: String = text.chars().filter(|c| !bidi_control(*c)).collect();
+        return word_width(cx, &t, s);
+    }
+    cx.fonts.width(text, s) + s.letter_spacing * text.chars().count() as f32
 }
 
 /// The bidi formatting characters (marks, embeddings, overrides, isolates): they act, they are not drawn.
@@ -302,7 +336,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     let mut atoms = atoms(cx, &items, w);
     cx.boxes[b].inlines = items;
     let cs = cx.boxes[b].style.clone();
-    let (mut lv, base_level) = bidi_levels(cx, &mut atoms, &cs);
+    let (mut lv, mut bases) = bidi_levels(cx, &mut atoms, &cs);
     // The container's height, when definite, for the percentage heights of replaced elements on its lines.
     let cb_h = {
         let f = cx.boxes[b].frame;
@@ -444,6 +478,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                         atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
                         if !lv.is_empty() {
                             lv.insert(j + 1, lv[j]);
+                            bases.insert(j + 1, bases[j]);
                         }
                         j += 1;
                         has_content = true;
@@ -476,6 +511,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                     atoms.insert(j, A::Word { bx, text: tail, w: ww - hw });
                     if !lv.is_empty() {
                         lv.insert(j, lv[j - 1]);
+                        bases.insert(j, bases[j - 1]);
                     }
                     break;
                 }
@@ -495,6 +531,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                             atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
                         if !lv.is_empty() {
                             lv.insert(j + 1, lv[j]);
+                            bases.insert(j + 1, bases[j]);
                         }
                             j += 1;
                             has_content = true;
@@ -570,6 +607,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
             // (text-indent is on the start side: the right one in right-to-left text.)
             let (ls, le) = if cs.rtl { (lx0, lx1 - ind) } else { (lx0 + ind, lx1) };
             let line_lv = if lv.is_empty() { &[][..] } else { &lv[line_start..line_end] };
+            let base_level = bases.get(line_start).copied().unwrap_or(0);
             let s = place_line(cx, b, line, line_lv, base_level, ls, le, y, flow, strut, &cs, last_line, forced, first_line);
             first_line = false;
             let bottom = flow.y + flow.pending.value();
@@ -774,10 +812,12 @@ fn place_line(
     // The last line (and one before a forced break): text-align-last, or by default text-align with justify
     // turned to start.
     let last = last_line || forced;
+    // (With `plaintext` start and end follow the paragraph's own direction.)
+    let rtl = if cs.unicode_bidi == 5 { base % 2 == 1 } else { cs.rtl };
     let align = match (last, cs.text_align_last) {
-        (true, Some(a)) => physical(a, cs.rtl),
-        (true, None) if cs.text_align == TextAlign::Justify => physical(TextAlign::Start, cs.rtl),
-        _ => physical_align(cs),
+        (true, Some(a)) => physical(a, rtl),
+        (true, None) if cs.text_align == TextAlign::Justify => physical(TextAlign::Start, rtl),
+        _ => physical(cs.text_align, rtl),
     };
     let (mut x, justify_gap) = match align {
         TextAlign::Right => (x_start + extra, 0.0),

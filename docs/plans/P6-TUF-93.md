@@ -447,3 +447,6 @@
   - O casetă în linie tăiată de reordonare apare în mai multe bucăți; marginile ei stau după direcția ei.
   - `unicode-bidi`, `<bdo>`, `<bdi>`, `dir=auto`; `text-indent` pe partea dreaptă în dreapta-stânga.
   - Pierderi acceptate: tab-urile în dreapta-stânga (2 teste) și un test „tentative”.
+- **7 dec (bidi, pasul 2):** un `<br>` sau un rând nou păstrat încheie paragraful bidi; cu `plaintext` fiecare paragraf
+  își ia direcția și alinierea de la prima literă cu direcție; `bidi-override` pe un bloc acoperă tot textul lui;
+  caracterele de formatare nu mai ocupă loc nici la măsurarea lățimii.
