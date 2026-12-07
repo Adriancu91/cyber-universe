@@ -208,9 +208,9 @@ impl<'a> B<'a> {
             self.lists.pop();
         }
         let has_blocks = entries.iter().any(|e| matches!(e, Entry::Block(_)));
-        // A flex container's children are flex items: every run of text becomes an anonymous item (CSS Flexbox 1 §4),
-        // and its absolutely positioned children stay its own children.
-        let flex = matches!(s.display, Display::Flex | Display::InlineFlex);
+        // A flex or grid container's children are its items: every run of text becomes an anonymous item (CSS Flexbox 1
+        // §4, CSS Grid 1 §6), and its absolutely positioned children stay its own children.
+        let flex = matches!(s.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid);
         if !has_blocks && !flex {
             self.boxes[bx].inlines = entries.into_iter().map(|e| if let Entry::Inl(i) = e { i } else { unreachable!() }).collect();
             return;

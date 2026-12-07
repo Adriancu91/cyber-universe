@@ -77,3 +77,13 @@
   - QEMU: scenariul `navigator-n2` (pagina `/n2`, clic pe o legătură așezată doar prin flex) trece; `navigator`,
     `navigator-stil`, `navigator-n1` trec în continuare.
   - Urmează pasul 5 (grid).
+- **7 dec, pasul 5 (grid) — prima trecere:**
+  - proprietățile grid și prescurtările lor; elementele grid transformate în blocuri; `web/src/layout/grid.rs`
+    (§7 grila explicită, §8 așezarea, §11 dimensionarea liniilor, alinierea); `web/tests/grid.rs`: 9 teste, trec;
+  - **unealta WPT corectată:** fișierele `.xht` sunt XML; foile lor de stil sunt adesea într-o secțiune
+    `<![CDATA[ ... ]]>`, pe care un cititor XML o desface. Noi le citeam ca HTML, așa că multe pagini de referință
+    ieșeau fără stil (2477 de fișiere). Acum marcajele CDATA se scot înainte. Efect: unele „treceri” vechi erau
+    false (testul și referința la fel de greșite) și au dispărut; multe teste corecte trec acum;
+  - WPT: așezarea de bază **4810 / 14870** (de la 3285); flex / grid **893 / 4025**; bara **25,5 %**;
+  - QEMU: pagina `/n2` are acum și o galerie `auto-fill` și o grilă cu zone; `navigator-n2` trece.
+  - Urmează: alinierea în grid (37 / 456 în WPT), `grid-lanes` (CSS Grid 3, 158 / 1077), apoi restul flexbox.

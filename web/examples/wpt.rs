@@ -175,7 +175,13 @@ fn resolve(root: &Path, base: &Path, href: &str) -> PathBuf {
 /// Draws a page into 800 x 600 pixels, with its <style> elements and the stylesheets it links (and their @import).
 fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("nu pot citi {}: {}", path.display(), e))?;
-    let html = String::from_utf8_lossy(&bytes).into_owned();
+    let mut html = String::from_utf8_lossy(&bytes).into_owned();
+    // XHTML files are XML: a CDATA section is plain text there (style sheets are often wrapped in one). We parse
+    // them as HTML, so the section's markers are taken out first, as an XML parser would.
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if ext == "xht" || ext == "xhtml" {
+        html = html.replace("<![CDATA[", "").replace("]]>", "");
+    }
     let dev = Device { width: W as f32, height: H as f32, print: false };
     let doc = parse(&html, Options::default());
     let pics = pictures(root, path, &doc)?;

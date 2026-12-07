@@ -108,6 +108,18 @@ props! {
     AlignContent = "align-content", false;
     RowGap = "row-gap", false;
     ColumnGap = "column-gap", false;
+    JustifyItems = "justify-items", false;
+    JustifySelf = "justify-self", false;
+    GridTemplateColumns = "grid-template-columns", false;
+    GridTemplateRows = "grid-template-rows", false;
+    GridTemplateAreas = "grid-template-areas", false;
+    GridAutoColumns = "grid-auto-columns", false;
+    GridAutoRows = "grid-auto-rows", false;
+    GridAutoFlow = "grid-auto-flow", false;
+    GridRowStart = "grid-row-start", false;
+    GridRowEnd = "grid-row-end", false;
+    GridColumnStart = "grid-column-start", false;
+    GridColumnEnd = "grid-column-end", false;
 }
 
 impl Prop {
@@ -157,7 +169,54 @@ pub enum Sv {
     Content(Vec<ContentItem>),
     /// `quotes`: open / close pairs.
     Quotes(Vec<(String, String)>),
+    /// grid-template-*: the track list (empty for `none`); grid-auto-*: the sizes.
+    Tracks(Vec<TrackItem>),
+    /// grid-template-areas: the rows of cell names ("." = no area).
+    Areas(Vec<Vec<String>>),
+    Line(GridLine),
     Wide(Wide),
+}
+
+/// A grid track's breadth (CSS Grid 1 §7.2).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Breadth {
+    Len(Len),
+    Fr(f32),
+    Auto,
+    MinContent,
+    MaxContent,
+}
+
+/// One track size: a breadth, `minmax(min, max)` or `fit-content(limit)`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackSize {
+    One(Breadth),
+    MinMax(Breadth, Breadth),
+    FitContent(Len),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepeatCount {
+    Count(u32),
+    AutoFill,
+    AutoFit,
+}
+
+/// One item of a track list: line names, a track, or `repeat()`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackItem {
+    Names(Vec<String>),
+    Size(TrackSize),
+    Repeat(RepeatCount, Vec<TrackItem>),
+}
+
+/// A grid line reference (CSS Grid 1 §8.3): auto, `[span] <integer> [name]`, or a name.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridLine {
+    Auto,
+    Line(i32, Option<String>),
+    Span(u32, Option<String>),
+    Name(String),
 }
 
 /// Text decoration line bits (in `Sv::Int` for text-decoration-line).
@@ -318,8 +377,45 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             _ => None,
         };
     }
-    if matches!(p, JustifyContent | AlignItems | AlignSelf | AlignContent) {
+    if matches!(p, JustifyContent | AlignItems | AlignSelf | AlignContent | JustifyItems | JustifySelf) {
         return align(p, v);
+    }
+    match p {
+        GridTemplateColumns | GridTemplateRows => {
+            if let [c] = v
+                && kw(c, &["none"]).is_some()
+            {
+                return Some(Sv::Tracks(Vec::new()));
+            }
+            return track_list(v, true).map(Sv::Tracks);
+        }
+        GridAutoColumns | GridAutoRows => {
+            let mut out = Vec::new();
+            for c in v {
+                out.push(TrackItem::Size(track_size(c)?));
+            }
+            return if out.is_empty() { None } else { Some(Sv::Tracks(out)) };
+        }
+        GridTemplateAreas => return areas(v),
+        GridAutoFlow => {
+            let (mut dir, mut dense) = (None, false);
+            for c in v {
+                match kw(c, &["row", "column", "dense"])? {
+                    "dense" if !dense => dense = true,
+                    d if dir.is_none() && d != "dense" => dir = Some(d),
+                    _ => return None,
+                }
+            }
+            let d = dir.unwrap_or("row");
+            return Some(Sv::Kw(match (d, dense) {
+                ("row", false) => "row",
+                ("row", true) => "row dense",
+                ("column", false) => "column",
+                _ => "column dense",
+            }));
+        }
+        GridRowStart | GridRowEnd | GridColumnStart | GridColumnEnd => return grid_line(v).map(Sv::Line),
+        _ => {}
     }
     let [c] = v else { return None };
     let c = *c;
@@ -430,6 +526,12 @@ fn align(p: Prop, v: &[&Cv]) -> Option<Sv> {
         _ => v,
     };
     let k = match v {
+        // justify-items: legacy [left | right | center] keeps its value; plain `legacy` acts as normal here.
+        [c] if p == Prop::JustifyItems && kw(c, &["legacy"]).is_some() => "normal",
+        [a, b] if p == Prop::JustifyItems && (kw(a, &["legacy"]).is_some() || kw(b, &["legacy"]).is_some()) => {
+            let other = if kw(a, &["legacy"]).is_some() { b } else { a };
+            kw(other, &["left", "right", "center"])?
+        }
         [c] => kw(c, ALIGN)?,
         [a, b] if kw(b, &["baseline"]).is_some() => match kw(a, &["first", "last"])? {
             "first" => "baseline",
@@ -441,9 +543,339 @@ fn align(p: Prop, v: &[&Cv]) -> Option<Sv> {
         Prop::JustifyContent => !matches!(k, "auto" | "baseline" | "last baseline" | "self-start" | "self-end"),
         Prop::AlignContent => !matches!(k, "auto" | "left" | "right" | "self-start" | "self-end"),
         Prop::AlignItems => !matches!(k, "auto" | "left" | "right" | "space-between" | "space-around" | "space-evenly"),
+        Prop::JustifyItems => !matches!(k, "auto" | "space-between" | "space-around" | "space-evenly"),
+        Prop::JustifySelf => !matches!(k, "space-between" | "space-around" | "space-evenly"),
         _ => !matches!(k, "left" | "right" | "space-between" | "space-around" | "space-evenly"),
     };
     ok.then_some(Sv::Kw(k))
+}
+
+/// A `<track-breadth>`: length-percentage, flex (`fr`), auto, min-content, max-content.
+fn breadth(c: &Cv) -> Option<Breadth> {
+    if let Cv::Token(Token::Dimension(n, u)) = c
+        && u.eq_ignore_ascii_case("fr")
+    {
+        return (n.value >= 0.0).then_some(Breadth::Fr(n.value as f32));
+    }
+    if let Some(k) = kw(c, &["auto", "min-content", "max-content"]) {
+        return Some(match k {
+            "auto" => Breadth::Auto,
+            "min-content" => Breadth::MinContent,
+            _ => Breadth::MaxContent,
+        });
+    }
+    length(c, true).filter(|l| l.v >= 0.0).map(Breadth::Len)
+}
+
+fn args(inner: &[Cv]) -> Vec<Vec<&Cv>> {
+    inner.split(|c| matches!(c, Cv::Token(Token::Comma))).map(|part| part.iter().filter(|c| !c.is_ws()).collect()).collect()
+}
+
+fn track_size(c: &Cv) -> Option<TrackSize> {
+    match c {
+        Cv::Function(f, inner) if f.eq_ignore_ascii_case("minmax") => {
+            let a = args(inner);
+            let [a0, a1] = a.as_slice() else { return None };
+            let ([mn], [mx]) = (a0.as_slice(), a1.as_slice()) else { return None };
+            let mn = breadth(mn)?;
+            // The minimum cannot be flexible (§7.2).
+            if matches!(mn, Breadth::Fr(_)) {
+                return None;
+            }
+            Some(TrackSize::MinMax(mn, breadth(mx)?))
+        }
+        Cv::Function(f, inner) if f.eq_ignore_ascii_case("fit-content") => {
+            let a = args(inner);
+            let [a0] = a.as_slice() else { return None };
+            let [l] = a0.as_slice() else { return None };
+            Some(TrackSize::FitContent(length(l, true)?))
+        }
+        _ => breadth(c).map(TrackSize::One),
+    }
+}
+
+fn line_names(c: &Cv) -> Option<Vec<String>> {
+    let Cv::Block('[', inner) = c else { return None };
+    let mut out = Vec::new();
+    for x in inner.iter().filter(|c| !c.is_ws()) {
+        let n = x.ident()?;
+        if n.eq_ignore_ascii_case("span") || n.eq_ignore_ascii_case("auto") {
+            return None;
+        }
+        out.push(String::from(n));
+    }
+    Some(out)
+}
+
+/// A track list (§7.2): sizes, `[names]` and `repeat()`; `top` allows auto-fill / auto-fit repeats (one at most).
+fn track_list(v: &[&Cv], top: bool) -> Option<Vec<TrackItem>> {
+    let mut out = Vec::new();
+    let mut auto_repeats = 0;
+    let mut sizes = 0;
+    for c in v {
+        if let Some(n) = line_names(c) {
+            out.push(TrackItem::Names(n));
+        } else if let Cv::Function(f, inner) = c
+            && f.eq_ignore_ascii_case("repeat")
+        {
+            let comma = inner.iter().position(|c| matches!(c, Cv::Token(Token::Comma)))?;
+            let count: Vec<&Cv> = inner[..comma].iter().filter(|c| !c.is_ws()).collect();
+            let body: Vec<&Cv> = inner[comma + 1..].iter().filter(|c| !c.is_ws()).collect();
+            let count = match count.as_slice() {
+                [c] if top && kw(c, &["auto-fill"]).is_some() => RepeatCount::AutoFill,
+                [c] if top && kw(c, &["auto-fit"]).is_some() => RepeatCount::AutoFit,
+                [c] => RepeatCount::Count(integer(c).filter(|n| *n >= 1)? as u32),
+                _ => return None,
+            };
+            if !matches!(count, RepeatCount::Count(_)) {
+                auto_repeats += 1;
+            }
+            let body = track_list(&body, false)?;
+            if !body.iter().any(|i| matches!(i, TrackItem::Size(_))) {
+                return None;
+            }
+            out.push(TrackItem::Repeat(count, body));
+            sizes += 1;
+        } else {
+            out.push(TrackItem::Size(track_size(c)?));
+            sizes += 1;
+        }
+    }
+    (sizes > 0 && auto_repeats <= 1).then_some(out)
+}
+
+/// grid-template-areas: strings of cell names, every row the same length, every area a rectangle (§7.3).
+fn areas(v: &[&Cv]) -> Option<Sv> {
+    if let [c] = v
+        && kw(c, &["none"]).is_some()
+    {
+        return Some(Sv::Areas(Vec::new()));
+    }
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for c in v {
+        let Cv::Token(Token::Str(s)) = c else { return None };
+        let row = area_row(s)?;
+        if row.is_empty() || rows.first().is_some_and(|r| r.len() != row.len()) {
+            return None;
+        }
+        rows.push(row);
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    // Every name must cover exactly the rectangle between its first and last cell.
+    let mut seen: Vec<&String> = Vec::new();
+    for r in &rows {
+        for n in r {
+            if n == "." || seen.contains(&n) {
+                continue;
+            }
+            seen.push(n);
+            let cells: Vec<(usize, usize)> = rows.iter().enumerate().flat_map(|(y, r)| r.iter().enumerate().filter(|(_, m)| *m == n).map(move |(x, _)| (y, x))).collect();
+            let (y0, y1) = (cells.iter().map(|c| c.0).min()?, cells.iter().map(|c| c.0).max()?);
+            let (x0, x1) = (cells.iter().map(|c| c.1).min()?, cells.iter().map(|c| c.1).max()?);
+            if cells.len() != (y1 - y0 + 1) * (x1 - x0 + 1) {
+                return None;
+            }
+        }
+    }
+    Some(Sv::Areas(rows))
+}
+
+/// The cells of one areas string: names, and runs of "." as one null cell.
+pub fn area_row(s: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut dots = false;
+    let flush = |cur: &mut String, dots: &mut bool, out: &mut Vec<String>| {
+        if *dots {
+            out.push(String::from("."));
+        } else if !cur.is_empty() {
+            out.push(core::mem::take(cur));
+        }
+        cur.clear();
+        *dots = false;
+    };
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            flush(&mut cur, &mut dots, &mut out);
+        } else if ch == '.' {
+            if !cur.is_empty() {
+                flush(&mut cur, &mut dots, &mut out);
+            }
+            dots = true;
+        } else if ch.is_alphanumeric() || ch == '-' || ch == '_' || !ch.is_ascii() {
+            if dots {
+                flush(&mut cur, &mut dots, &mut out);
+            }
+            cur.push(ch);
+        } else {
+            return None;
+        }
+    }
+    flush(&mut cur, &mut dots, &mut out);
+    Some(out)
+}
+
+/// `<grid-line>` (§8.3): auto | <custom-ident> | [<integer> && <custom-ident>?] | [span && [<integer> || <custom-ident>]].
+fn grid_line(v: &[&Cv]) -> Option<GridLine> {
+    if let [c] = v
+        && kw(c, &["auto"]).is_some()
+    {
+        return Some(GridLine::Auto);
+    }
+    let (mut span, mut n, mut name) = (false, None, None);
+    for c in v {
+        if kw(c, &["span"]).is_some() && !span {
+            span = true;
+        } else if let Some(i) = integer(c).filter(|_| n.is_none()) {
+            n = Some(i);
+        } else if let Some(id) = c.ident().filter(|_| name.is_none()) {
+            if id.eq_ignore_ascii_case("auto") {
+                return None;
+            }
+            name = Some(String::from(id));
+        } else {
+            return None;
+        }
+    }
+    match (span, n, name) {
+        (true, Some(i), nm) if i > 0 => Some(GridLine::Span(i as u32, nm)),
+        (true, None, Some(nm)) => Some(GridLine::Span(1, Some(nm))),
+        (false, Some(i), nm) if i != 0 => Some(GridLine::Line(i, nm)),
+        (false, None, Some(nm)) => Some(GridLine::Name(nm)),
+        _ => None,
+    }
+}
+
+/// grid-row / grid-column / grid-area: up to 2 (4) lines split by "/"; a missing end copies a name, else auto (§8.4).
+fn grid_lines_short(v: &[&Cv], props: &[Prop]) -> Option<Vec<(Prop, Sv)>> {
+    let parts: Vec<&[&Cv]> = v.split(|c| matches!(c, Cv::Token(Token::Delim('/')))).collect();
+    if parts.len() > props.len() {
+        return None;
+    }
+    let mut lines = Vec::new();
+    for part in &parts {
+        lines.push(grid_line(part)?);
+    }
+    // The missing ones: grid-area's column-start copies row-start, row-end copies row-start, column-end copies
+    // column-start (when it is a bare name); else auto.
+    while lines.len() < props.len() {
+        let from = if props.len() == 4 { if lines.len() == 3 { 1 } else { 0 } } else { 0 };
+        let copy = match &lines[from] {
+            GridLine::Name(n) => GridLine::Name(n.clone()),
+            _ => GridLine::Auto,
+        };
+        lines.push(copy);
+    }
+    Some(props.iter().zip(lines).map(|(p, l)| (*p, Sv::Line(l))).collect())
+}
+
+/// grid-template: none | <rows> / <columns> | [ [names]? <string> <track-size>? [names]? ]+ [ / <columns> ]? (§7.4).
+fn grid_template(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
+    if let [c] = v
+        && kw(c, &["none"]).is_some()
+    {
+        return Some(vec![(GridTemplateRows, Sv::Tracks(Vec::new())), (GridTemplateColumns, Sv::Tracks(Vec::new())), (GridTemplateAreas, Sv::Areas(Vec::new()))]);
+    }
+    let slash = v.iter().position(|c| matches!(c, Cv::Token(Token::Delim('/'))));
+    let (rows, cols) = match slash {
+        Some(i) => (&v[..i], Some(&v[i + 1..])),
+        None => (v, None),
+    };
+    let cols = match cols {
+        Some(c) => Sv::Tracks(track_list(c, true)?),
+        None => Sv::Tracks(Vec::new()),
+    };
+    if !rows.iter().any(|c| matches!(c, Cv::Token(Token::Str(_)))) {
+        // The plain form: both lists are required.
+        slash?;
+        return Some(vec![(GridTemplateRows, Sv::Tracks(track_list(rows, true)?)), (GridTemplateColumns, cols), (GridTemplateAreas, Sv::Areas(Vec::new()))]);
+    }
+    // The areas form: every string is a row; its size follows it (auto when missing); names around it.
+    let mut strings: Vec<&Cv> = Vec::new();
+    let mut tracks = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        let c = rows[i];
+        if let Some(n) = line_names(c) {
+            tracks.push(TrackItem::Names(n));
+        } else if matches!(c, Cv::Token(Token::Str(_))) {
+            strings.push(c);
+            let size = rows.get(i + 1).and_then(|c| track_size(c));
+            if size.is_some() {
+                i += 1;
+            }
+            tracks.push(TrackItem::Size(size.unwrap_or(TrackSize::One(Breadth::Auto))));
+        } else {
+            return None;
+        }
+        i += 1;
+    }
+    let areas = areas(&strings)?;
+    if let Sv::Tracks(c) = &cols
+        && c.iter().any(|i| matches!(i, TrackItem::Repeat(_, _)))
+    {
+        return None;
+    }
+    Some(vec![(GridTemplateRows, Sv::Tracks(tracks)), (GridTemplateColumns, cols), (GridTemplateAreas, areas)])
+}
+
+/// grid: <grid-template> | <rows> / auto-flow dense? <auto-columns>? | auto-flow dense? <auto-rows>? / <columns> (§7.8).
+fn grid_short(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
+    let auto_sizes = |part: &[&Cv]| -> Option<Sv> {
+        let mut out = Vec::new();
+        for c in part {
+            out.push(TrackItem::Size(track_size(c)?));
+        }
+        Some(Sv::Tracks(if out.is_empty() { alloc::vec![TrackItem::Size(TrackSize::One(Breadth::Auto))] } else { out }))
+    };
+    let default_auto = || Sv::Tracks(alloc::vec![TrackItem::Size(TrackSize::One(Breadth::Auto))]);
+    let flow_part = |part: &[&Cv]| -> Option<(bool, usize)> {
+        // (dense, how many keywords) when the part starts or ends with auto-flow.
+        let mut dense = false;
+        let mut n = 0;
+        let mut flow = false;
+        for c in part.iter().take(2) {
+            match kw(c, &["auto-flow", "dense"]) {
+                Some("auto-flow") if !flow => flow = true,
+                Some("dense") if !dense => dense = true,
+                _ => break,
+            }
+            n += 1;
+        }
+        flow.then_some((dense, n))
+    };
+    if let Some(i) = v.iter().position(|c| matches!(c, Cv::Token(Token::Delim('/')))) {
+        let (a, b) = (&v[..i], &v[i + 1..]);
+        if let Some((dense, n)) = flow_part(a) {
+            let flow = if dense { "row dense" } else { "row" };
+            return Some(alloc::vec![
+                (GridTemplateRows, Sv::Tracks(Vec::new())),
+                (GridTemplateColumns, Sv::Tracks(track_list(b, true)?)),
+                (GridTemplateAreas, Sv::Areas(Vec::new())),
+                (GridAutoRows, auto_sizes(&a[n..])?),
+                (GridAutoColumns, default_auto()),
+                (GridAutoFlow, Sv::Kw(flow)),
+            ]);
+        }
+        if let Some((dense, n)) = flow_part(b) {
+            let flow = if dense { "column dense" } else { "column" };
+            return Some(alloc::vec![
+                (GridTemplateRows, Sv::Tracks(track_list(a, true)?)),
+                (GridTemplateColumns, Sv::Tracks(Vec::new())),
+                (GridTemplateAreas, Sv::Areas(Vec::new())),
+                (GridAutoRows, default_auto()),
+                (GridAutoColumns, auto_sizes(&b[n..])?),
+                (GridAutoFlow, Sv::Kw(flow)),
+            ]);
+        }
+    }
+    let mut out = grid_template(v)?;
+    out.push((GridAutoRows, default_auto()));
+    out.push((GridAutoColumns, default_auto()));
+    out.push((GridAutoFlow, Sv::Kw("row")));
+    Some(out)
 }
 
 /// `flex`: none | [<grow> <shrink>? || <basis>]. A number without a basis makes the basis 0 (Flexbox §7.1).
@@ -747,8 +1179,13 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "grid-row-gap" => vec![RowGap],
         "grid-column-gap" => vec![ColumnGap],
         "place-content" => vec![AlignContent, JustifyContent],
-        "place-items" => vec![AlignItems],
-        "place-self" => vec![AlignSelf],
+        "place-items" => vec![AlignItems, JustifyItems],
+        "place-self" => vec![AlignSelf, JustifySelf],
+        "grid-row" => vec![GridRowStart, GridRowEnd],
+        "grid-column" => vec![GridColumnStart, GridColumnEnd],
+        "grid-area" => vec![GridRowStart, GridColumnStart, GridRowEnd, GridColumnEnd],
+        "grid-template" => vec![GridTemplateRows, GridTemplateColumns, GridTemplateAreas],
+        "grid" => vec![GridTemplateRows, GridTemplateColumns, GridTemplateAreas, GridAutoRows, GridAutoColumns, GridAutoFlow],
         _ => vec![Prop::from_name(&name).filter(|p| !p.name().starts_with("-cyber"))?],
     };
     // inherit / initial / unset / revert apply to every longhand.
@@ -892,14 +1329,15 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
                 [_, ..] => &v[..1],
                 [] => return None,
             };
-            let p = longhands[0];
+            let (p, q) = (longhands[0], longhands[1]);
             let mut out = vec![(p, parse_longhand(p, first, raw)?)];
-            if name == "place-content" {
-                let rest = if v.len() > first.len() { &v[first.len()..] } else { first };
-                out.push((JustifyContent, parse_longhand(JustifyContent, rest, raw).unwrap_or(Sv::Kw("normal"))));
-            }
+            let rest = if v.len() > first.len() { &v[first.len()..] } else { first };
+            out.push((q, parse_longhand(q, rest, raw).unwrap_or(Sv::Kw("normal"))));
             Some(out)
         }
+        "grid-row" | "grid-column" | "grid-area" => grid_lines_short(&v, &longhands),
+        "grid-template" => grid_template(&v),
+        "grid" => grid_short(&v),
         "border-spacing" => {
             let (a, b) = match v.as_slice() {
                 [a] => (*a, *a),

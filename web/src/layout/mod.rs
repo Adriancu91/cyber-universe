@@ -9,6 +9,7 @@
 pub mod block;
 pub mod build;
 pub mod flex;
+pub mod grid;
 pub mod inline;
 pub mod intrinsic;
 pub mod position;
@@ -22,7 +23,7 @@ pub type BoxId = usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A block container (block, list-item, flow-root, flex container; grid at this step too).
+    /// A block container (block, list-item, flow-root, flex and grid containers).
     Block,
     /// An anonymous block wrapping inline content next to blocks (CSS 2.1 §9.2.1.1).
     AnonBlock,

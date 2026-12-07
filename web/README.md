@@ -19,7 +19,10 @@
       `text-decoration`, `inset`, `border-spacing`, cele logice `margin-block` / `padding-inline` ...);
       de la N2 și cele flex: `flex-direction` / `-wrap` / `-grow` / `-shrink` / `-basis`, `order`, `justify-content`,
       `align-items` / `-self` / `-content`, `row-gap` / `column-gap` și prescurtările `flex`, `flex-flow`, `gap`,
-      `place-*`; `var()` vine tot la N2 (declarația e ignorată până atunci);
+      `place-*`; și cele grid: `grid-template-columns` / `-rows` (cu `repeat()`, `auto-fill` / `auto-fit`, `minmax()`,
+      `fit-content()`, `fr`, nume de linii), `grid-template-areas`, `grid-auto-*`, `grid-row` / `grid-column` /
+      `grid-area`, prescurtările `grid-template` și `grid`, `justify-items` / `-self`; `var()` vine tot la N2
+      (declarația e ignorată până atunci);
     - `media`: `@media` (tipuri, `and` / `or` / `not`, `min-` / `max-`, sintaxa cu intervale `600px < width <= 900px`,
       orientarea, `prefers-color-scheme` ...);
     - `sheet`: foaia gata pentru cascadă (`@media` păstrat ca să se reevalueze la redimensionare, `@supports`,
@@ -50,6 +53,11 @@
       (`flex-wrap`), creșterea / micșorarea cu limitele min / max înghețate în buclă (§9.7), înălțimea rândurilor,
       `align-content`, `stretch`, aliniere după linia de bază, marginile `auto`, `justify-content`, `gap`, direcțiile
       inverse și `wrap-reverse`, `order`; textul liber dintre elemente devine un element anonim; teste în `tests/flex.rs`;
+    - `grid` (N2, CSS Grid 1): grila explicită din listele de linii (`repeat()`, auto-fill / auto-fit cu coloanele goale
+      strânse, nume de linii, zonele din `grid-template-areas`), așezarea elementelor (§8: numere, nume, `span`, linii
+      negative, apoi așezarea automată pe rânduri sau coloane, `dense`), dimensionarea liniilor (§11: mărimi fixe,
+      mărimi din conținut, creșterea până la limite, `fr`, întinderea liniilor `auto`), alinierea liniilor și a
+      elementelor în zona lor (inclusiv margini `auto`); teste în `tests/grid.rs`;
     - `intrinsic`: lățimile min-content / max-content, ținute minte pe durata unei așezări.
 
     Măsurarea textului trece prin trăsătura `Fonts` (testele de așezare folosesc `MonoFonts`, navigatorul `FontSet`).

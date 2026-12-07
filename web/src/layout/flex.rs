@@ -83,22 +83,28 @@ fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
 /// Lays out an item's content at content width `w` (and a definite content height, if any); returns the
 /// content height it needs. `cb_h` is the container's definite content height, for percentages.
 fn layout_item(cx: &mut Cx, it: &Item, w: f32, spec_h: Option<f32>, cb_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
-    let k = it.bx;
+    layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, w, spec_h, cb_h, positioned)
+}
+
+/// Lays out the content of a flex / grid item `k` (padding `pad`, border `bd`) at content width `w`, as a formatting
+/// root; returns the content height it needs (or `spec_h`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn layout_box_content(cx: &mut Cx, k: BoxId, s: &ComputedStyle, pad: Edges, bd: Edges, w: f32, spec_h: Option<f32>, cb_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
     {
         let f = &mut cx.boxes[k].frame;
-        f.padding = it.pad;
-        f.border = it.bd;
+        f.padding = pad;
+        f.border = bd;
         f.content.w = w;
     }
     cx.boxes[k].root = true;
-    let positioned = if it.s.is_positioned() { Some(k) } else { positioned };
+    let positioned = if s.is_positioned() { Some(k) } else { positioned };
     match cx.boxes[k].kind {
         Kind::Replaced => {
             if let Some(h) = spec_h {
                 return h;
             }
             let (iw, ih) = cx.boxes[k].intrinsic.unwrap_or((0.0, 0.0));
-            if it.s.height.is_none() && iw > 0.0 && ih > 0.0 {
+            if s.height.is_none() && iw > 0.0 && ih > 0.0 {
                 return w * ih / iw;
             }
             replaced_size(&cx.boxes[k], w, cb_h).1

@@ -6,7 +6,7 @@
 
 use crate::css::color::{Color, Rgba};
 use crate::css::media::Device;
-use crate::css::props::{self, ContentItem, Prop, Sv, Wide};
+use crate::css::props::{self, Breadth, ContentItem, GridLine, Prop, RepeatCount, Sv, TrackItem, TrackSize, Wide};
 use crate::css::selectors::{self, Context, PseudoElement, Simple};
 use crate::css::sheet::{Origin, PDecl, Sheet, parse_style_attr};
 use crate::css::values::LenCx;
@@ -152,6 +152,31 @@ impl Align {
             _ => Align::Normal,
         }
     }
+}
+
+/// A computed grid track breadth (lengths in pixels, percentages kept for layout).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CBreadth {
+    Lp(Lp),
+    Fr(f32),
+    Auto,
+    MinContent,
+    MaxContent,
+}
+
+/// A computed track size: (min, max) sizing functions, or fit-content(limit).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CTrack {
+    MinMax(CBreadth, CBreadth),
+    FitContent(Lp),
+}
+
+/// A computed track list item.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CItem {
+    Names(Vec<String>),
+    Size(CTrack),
+    Repeat(RepeatCount, Vec<CItem>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,6 +396,20 @@ pub struct ComputedStyle {
     /// None = normal (0 in flex layout).
     pub row_gap: Option<Lp>,
     pub column_gap: Option<Lp>,
+    pub justify_items: Align,
+    pub justify_self: Align,
+    /// grid-template-columns / -rows (empty = none).
+    pub grid_columns: Rc<[CItem]>,
+    pub grid_rows: Rc<[CItem]>,
+    /// grid-template-areas (empty = none).
+    pub grid_areas: Rc<[Vec<String>]>,
+    pub grid_auto_columns: Rc<[CTrack]>,
+    pub grid_auto_rows: Rc<[CTrack]>,
+    pub grid_flow_column: bool,
+    pub grid_flow_dense: bool,
+    /// grid-row-start / -end, grid-column-start / -end.
+    pub grid_row: (GridLine, GridLine),
+    pub grid_column: (GridLine, GridLine),
 }
 
 const MEDIUM: f32 = 16.0;
@@ -449,6 +488,17 @@ impl ComputedStyle {
             align_content: Align::Normal,
             row_gap: None,
             column_gap: None,
+            justify_items: Align::Normal,
+            justify_self: Align::Auto,
+            grid_columns: Rc::from(Vec::new()),
+            grid_rows: Rc::from(Vec::new()),
+            grid_areas: Rc::from(Vec::new()),
+            grid_auto_columns: Rc::from(vec![CTrack::MinMax(CBreadth::Auto, CBreadth::Auto)]),
+            grid_auto_rows: Rc::from(vec![CTrack::MinMax(CBreadth::Auto, CBreadth::Auto)]),
+            grid_flow_column: false,
+            grid_flow_dense: false,
+            grid_row: (GridLine::Auto, GridLine::Auto),
+            grid_column: (GridLine::Auto, GridLine::Auto),
         }
     }
 
@@ -576,6 +626,21 @@ impl ComputedStyle {
             AlignContent => self.align_content = src.align_content,
             RowGap => self.row_gap = src.row_gap,
             ColumnGap => self.column_gap = src.column_gap,
+            JustifyItems => self.justify_items = src.justify_items,
+            JustifySelf => self.justify_self = src.justify_self,
+            GridTemplateColumns => self.grid_columns = src.grid_columns.clone(),
+            GridTemplateRows => self.grid_rows = src.grid_rows.clone(),
+            GridTemplateAreas => self.grid_areas = src.grid_areas.clone(),
+            GridAutoColumns => self.grid_auto_columns = src.grid_auto_columns.clone(),
+            GridAutoRows => self.grid_auto_rows = src.grid_auto_rows.clone(),
+            GridAutoFlow => {
+                self.grid_flow_column = src.grid_flow_column;
+                self.grid_flow_dense = src.grid_flow_dense;
+            }
+            GridRowStart => self.grid_row.0 = src.grid_row.0.clone(),
+            GridRowEnd => self.grid_row.1 = src.grid_row.1.clone(),
+            GridColumnStart => self.grid_column.0 = src.grid_column.0.clone(),
+            GridColumnEnd => self.grid_column.1 = src.grid_column.1.clone(),
         }
     }
 
@@ -847,6 +912,49 @@ impl ComputedStyle {
             AlignContent => self.align_content = Align::from_kw(kw(v)),
             RowGap => self.row_gap = lp(v),
             ColumnGap => self.column_gap = lp(v),
+            JustifyItems => self.justify_items = Align::from_kw(kw(v)),
+            JustifySelf => self.justify_self = Align::from_kw(kw(v)),
+            GridTemplateColumns | GridTemplateRows => {
+                let list: Rc<[CItem]> = if let Sv::Tracks(t) = v { Rc::from(t.iter().map(|i| c_item(i, cx)).collect::<Vec<_>>()) } else { Rc::from(Vec::new()) };
+                if p == GridTemplateColumns {
+                    self.grid_columns = list;
+                } else {
+                    self.grid_rows = list;
+                }
+            }
+            GridTemplateAreas => self.grid_areas = if let Sv::Areas(a) = v { Rc::from(a.clone()) } else { Rc::from(Vec::new()) },
+            GridAutoColumns | GridAutoRows => {
+                let mut list: Vec<CTrack> = Vec::new();
+                if let Sv::Tracks(t) = v {
+                    for i in t {
+                        if let TrackItem::Size(sz) = i {
+                            list.push(c_track(sz, cx));
+                        }
+                    }
+                }
+                if list.is_empty() {
+                    list.push(CTrack::MinMax(CBreadth::Auto, CBreadth::Auto));
+                }
+                if p == GridAutoColumns {
+                    self.grid_auto_columns = Rc::from(list);
+                } else {
+                    self.grid_auto_rows = Rc::from(list);
+                }
+            }
+            GridAutoFlow => {
+                let k = kw(v);
+                self.grid_flow_column = k.starts_with("column");
+                self.grid_flow_dense = k.ends_with("dense");
+            }
+            GridRowStart | GridRowEnd | GridColumnStart | GridColumnEnd => {
+                let l = if let Sv::Line(l) = v { l.clone() } else { GridLine::Auto };
+                match p {
+                    GridRowStart => self.grid_row.0 = l,
+                    GridRowEnd => self.grid_row.1 = l,
+                    GridColumnStart => self.grid_column.0 = l,
+                    _ => self.grid_column.1 = l,
+                }
+            }
         }
     }
 }
@@ -1179,6 +1287,38 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
 }
 
 /// CSS 2.1 §9.7 and the other fix-ups that make computed values consistent.
+fn c_breadth(b: &Breadth, cx: &LenCx) -> CBreadth {
+    match b {
+        Breadth::Len(l) if l.is_pct() => CBreadth::Lp(Lp::Pct(l.v)),
+        Breadth::Len(l) => CBreadth::Lp(Lp::Px(cx.px(*l).unwrap_or(0.0))),
+        Breadth::Fr(f) => CBreadth::Fr(*f),
+        Breadth::Auto => CBreadth::Auto,
+        Breadth::MinContent => CBreadth::MinContent,
+        Breadth::MaxContent => CBreadth::MaxContent,
+    }
+}
+
+fn c_track(t: &TrackSize, cx: &LenCx) -> CTrack {
+    match t {
+        // A lone flexible size is minmax(auto, <flex>) (§7.2).
+        TrackSize::One(Breadth::Fr(f)) => CTrack::MinMax(CBreadth::Auto, CBreadth::Fr(*f)),
+        TrackSize::One(b) => {
+            let b = c_breadth(b, cx);
+            CTrack::MinMax(b, b)
+        }
+        TrackSize::MinMax(a, b) => CTrack::MinMax(c_breadth(a, cx), c_breadth(b, cx)),
+        TrackSize::FitContent(l) => CTrack::FitContent(if l.is_pct() { Lp::Pct(l.v) } else { Lp::Px(cx.px(*l).unwrap_or(0.0)) }),
+    }
+}
+
+fn c_item(i: &TrackItem, cx: &LenCx) -> CItem {
+    match i {
+        TrackItem::Names(n) => CItem::Names(n.clone()),
+        TrackItem::Size(t) => CItem::Size(c_track(t, cx)),
+        TrackItem::Repeat(c, body) => CItem::Repeat(*c, body.iter().map(|i| c_item(i, cx)).collect()),
+    }
+}
+
 fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
     for i in 0..4 {
         if matches!(s.border_style[i], BorderStyle::None | BorderStyle::Hidden) {
@@ -1192,14 +1332,11 @@ fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
         } else if s.float != Float::None || is_root {
             s.display = s.display.blockified();
         }
-        // The children of a flex or grid container are its items: `float` does not apply to them (CSS Flexbox 1 §4,
-        // CSS Grid 1 §6.1). Flex items are blockified; grid items not yet: until the grid layout, a row of inline
-        // items looks closer to the real thing left on one line.
+        // The children of a flex or grid container are its items: blockified, and `float` does not apply to them
+        // (CSS Flexbox 1 §4, CSS Grid 1 §6.1).
         if !is_root && matches!(parent.display, Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid) {
             s.float = Float::None;
-            if matches!(parent.display, Display::Flex | Display::InlineFlex) {
-                s.display = s.display.blockified();
-            }
+            s.display = s.display.blockified();
         }
     }
     // Overflow: visible / clip pair with scroll / auto / hidden becomes auto / hidden (CSS Overflow 3 §3).

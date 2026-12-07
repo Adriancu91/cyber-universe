@@ -14,8 +14,9 @@ the guest reaches them as 10.0.2.2. Pages:
   /n1                 P6-TUF-92 (navigator N1, our own engine): floats, positioning, a complex table, lists, font
                       sizes, a linked stylesheet (/n1.css) and a link at a known place for the click test
   /n1.css             its stylesheet
-  /n2                 P6-TUF-93 (navigator N2): flexbox — a header row, a sidebar beside a growing column, wrapping
-                      cards with gaps, and a link placed only by flex alignment for the click test
+  /n2                 P6-TUF-93 (navigator N2): flexbox and grid — a header row, a sidebar beside a growing column, wrapping
+                      cards with gaps, an auto-fill grid, grid areas, and a link placed only by flex alignment for the
+                      click test
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
@@ -203,7 +204,7 @@ td, th { border: 1px solid #aab; padding: 4px 10px } th { background: #eef }
 #tinta { position: absolute; left: 600px; top: 420px; font-size: 20px; padding: 6px 12px; background: #1a5fb4; color: white;
   text-decoration: none }
 """
-# P6-TUF-93 (navigator N2): flexbox. The link #tinta is placed only by flex alignment: a 720 x 400 container,
+# P6-TUF-93 (navigator N2): flexbox and grid. The link #tinta is placed only by flex alignment: a 720 x 400 container,
 # justify-content: flex-end, align-items: center, the link 100 x 30 => page (620..720, 185..215).
 N2 = """<!DOCTYPE html><html lang="ro"><head><meta charset="utf-8"><title>Pagina N2</title>
 <style>
@@ -224,6 +225,10 @@ header a { color: white }
 .centru { display: flex; justify-content: center; align-items: center; height: 60px; background: #efe }
 .invers { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 6px }
 .invers span { background: #ffd; padding: 2px 8px }
+.grila { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px }
+.grila div { background: #e8f0fe; border: 1px solid #1a5fb4; padding: 4px; text-align: center }
+.schelet { display: grid; grid-template: "sus sus" 30px "stg dr" 40px / 120px 1fr; gap: 4px }
+.schelet > * { background: #f3e8fd; padding: 2px 6px }
 </style></head><body>
 <div id="tinta-bara"><a id="tinta" href="/doc/pagina2.html">TINTA</a></div>
 <header><b>Cyber N2</b><nav><a href="/n1">N1</a><a href="/navigator">Test</a><a href="/stil2">Stil</a></nav></header>
@@ -235,6 +240,9 @@ header a { color: white }
 <div class="card">Card 3</div><div class="card">Card 4</div><div class="card">Card 5</div></div>
 <div class="centru"><span>centrat pe ambele axe</span></div>
 <div class="invers"><span>1</span><span>2</span><span>3</span></div>
+<div class="grila"><div>G1</div><div>G2</div><div>G3</div><div>G4</div><div>G5</div><div>G6</div><div>G7</div></div>
+<div class="schelet"><div style="grid-area: sus">Grid: zona de sus</div><div style="grid-area: stg">stanga</div>
+<div style="grid-area: dr">dreapta, coloana 1fr</div></div>
 </div></div>
 </body></html>
 """

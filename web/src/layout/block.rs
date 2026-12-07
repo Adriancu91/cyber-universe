@@ -391,6 +391,9 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
     if matches!(cx.boxes[b].style.display, Display::Flex | Display::InlineFlex) && cx.boxes[b].kind != Kind::Replaced {
         return super::flex::layout_flex(cx, b, w, spec_h, positioned);
     }
+    if matches!(cx.boxes[b].style.display, Display::Grid | Display::InlineGrid) && cx.boxes[b].kind != Kind::Replaced {
+        return super::grid::layout_grid(cx, b, w, spec_h, positioned);
+    }
     let mut flow = Flow::new(Some(b), positioned);
     if !cx.boxes[b].inlines.is_empty() {
         super::inline::layout_lines(cx, b, 0.0, w, &mut flow);
