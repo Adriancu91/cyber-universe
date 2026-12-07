@@ -7669,8 +7669,47 @@ fn test_keyboard() {
     info!("test: tastatura OK");
 }
 
+/// P6-391: set on the first panic; a panic inside the handler (e.g. the heap is full and the message needs memory) goes
+/// straight to the end.
+static PANICKING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-391 (centre note 7 Dec 06:03): after a panic during the automatic list nobody sees the screen and the safety clock
+/// thread no longer runs, so the workstation stayed in the OS all night. Here the machine restarts by itself after ~15 s
+/// (busy wait on the TSC, interrupts may be off); the next boot from the stick finds `auto/in-lucru.txt` and writes
+/// INTRERUPT in the report. Attended (no list) the screen keeps the message, as before.
+/// P6-391: how long the screen keeps the message before the unattended restart (test builds: 1 s).
+#[cfg(not(feature = "qemu-test"))]
+const PANIC_REBOOT_US: u64 = 15_000_000;
+#[cfg(feature = "qemu-test")]
+const PANIC_REBOOT_US: u64 = 1_000_000;
+
+/// Test builds outside a list: QEMU exits with the failure code (scenario `panic`), as before P6-391.
+fn panic_end() -> ! {
+    if shell::auto::unattended() {
+        let t0 = time::since_boot_us();
+        let mut spins: u64 = 0;
+        loop {
+            core::hint::spin_loop();
+            spins += 1;
+            match (t0, time::since_boot_us()) {
+                (Some(a), Some(b)) if b.saturating_sub(a) >= PANIC_REBOOT_US => break,
+                (None, _) | (_, None) if spins > 300_000_000 => break,
+                _ => {}
+            }
+        }
+        power::reboot(None)
+    }
+    #[cfg(feature = "qemu-test")]
+    qemu::exit(qemu::ExitCode::Failed);
+    #[cfg(not(feature = "qemu-test"))]
+    halt_forever()
+}
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
+    if PANICKING.swap(true, core::sync::atomic::Ordering::SeqCst) {
+        panic_end();
+    }
     // The panicking code may hold an output lock; break it so the message always gets out.
     drivers::serial::force_unlock();
     gfx::console::force_unlock();
@@ -7680,8 +7719,8 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     }
     // P6-98 (C-148 point 1): the gpu journal's held rows go to the stick first (never waits for a lock).
     drivers::gpu_i6::panic_flush();
-    #[cfg(feature = "qemu-test")]
-    qemu::exit(qemu::ExitCode::Failed);
-    #[cfg(not(feature = "qemu-test"))]
-    halt_forever();
+    if shell::auto::unattended() {
+        error!("PANIC in lista automata: repornesc in ~{} s (la urmatoarea pornire de pe stick raportul primeste INTRERUPT)", PANIC_REBOOT_US / 1_000_000);
+    }
+    panic_end()
 }
