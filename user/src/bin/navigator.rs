@@ -61,7 +61,9 @@ use cyber_web::paint::{self, DisplayList, Images, Item};
 use cyber_web::style::{Styles, style_document};
 
 cyber_user::entry!(main);
-cyber_user::heap!(56 * 1024 * 1024);
+// Small blocks in a 48 MiB heap that grows by 16 MiB areas; pages, pictures and window buffers (1 MiB and more) in
+// regions of their own, so several tabs with big pages fit (one thread only, as `heap_mare` needs).
+cyber_user::heap_mare!(48 * 1024 * 1024);
 
 const W: usize = 960;
 const H: usize = 660;
@@ -221,6 +223,11 @@ impl Images for PicSet<'_> {
     fn picture(&self, node: NodeId) -> Option<(&[u32], usize, usize)> {
         self.get(node).map(|p| (&p.px[..], p.w, p.h))
     }
+}
+
+/// Milliseconds since the machine started (for the timing lines).
+fn now_ms() -> u64 {
+    cyber_user::mem_info().map_or(0, |m| m.uptime_ms)
 }
 
 fn device() -> Device {
@@ -729,6 +736,7 @@ impl Browser {
         self.draw(c, win);
         let (mut url, mut method, mut send) = (url, String::from(method), body.to_vec());
         let mut redirects = 0;
+        let t0 = now_ms();
         let resp = loop {
             let accept = "text/html, text/plain;q=0.9, */*;q=0.5";
             let r = match web_get::get(&url, &method, &send, self.address.as_deref(), accept, MAX_DOWNLOAD) {
@@ -786,11 +794,16 @@ impl Browser {
             }
             self.page.relayout(&self.fonts);
         } else {
+            let t_page = now_ms();
             let text = String::from_utf8_lossy(&resp.body[..resp.body.len().min(MAX_PAGE)]).into_owned();
             let error = resp.status != 200;
             let address = self.address.clone();
+            let mut sheets_ms = 0;
             let mut fetch = |u: &str| -> Option<String> {
-                match web_get::get(u, "GET", &[], address.as_deref(), "text/css,*/*;q=0.1", MAX_CSS) {
+                let t = now_ms();
+                let got = web_get::get(u, "GET", &[], address.as_deref(), "text/css,*/*;q=0.1", MAX_CSS);
+                sheets_ms += now_ms() - t;
+                match got {
                     Ok(r) if r.status == 200 => {
                         println!("navigator: foaia de stil {} ({} octeti)", u, r.body.len());
                         Some(String::from_utf8_lossy(&r.body).into_owned())
@@ -806,6 +819,17 @@ impl Browser {
                 }
             };
             self.page = build_page(&url, &text, error, &self.fonts, &mut fetch);
+            // Where the time went (the page's own download, its stylesheets, the engine: parse, styles, layout).
+            println!(
+                "navigator: timpi: pagina {} ms ({} octeti), foile de stil {} ms, motorul {} ms; memorie: {} MiB, libera {} KiB (cel mai mare bloc {} KiB)",
+                t_page - t0,
+                resp.body.len(),
+                sheets_ms,
+                (now_ms() - t_page).saturating_sub(sheets_ms),
+                HEAP.size() >> 20,
+                HEAP.free() / 1024,
+                HEAP.largest() / 1024
+            );
             if error && self.page.blank() {
                 self.page = self.warning(&url, &format!("Serverul a raspuns {}", resp.status), &[]);
             }
