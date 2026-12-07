@@ -626,6 +626,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-pregatire")]
     test_prepare_disk();
 
+    #[cfg(feature = "test-pregatire-sata")]
+    test_prepare_sata();
+
     #[cfg(feature = "test-confidentialitate")]
     test_privacy();
 
@@ -2794,6 +2797,67 @@ fn test_prepare_disk() {
     assert!(shell_refuses("pregateste-disc") && shell_refuses("pregateste-disc 0 3 123456"), "test pregatire: pe lista alba");
     serial_println!("test: pregatire: refuzat in lista automata / hub");
     serial_println!("test: pregatire OK");
+}
+
+/// P6-394 (C-184, 7 Dec 09:18), scenario `pregateste-disc-sata`: Adrian's SATA SSD as Windows left it — a Kingston
+/// SV300S37A240G (468 862 128 sectors) on the AHCI controller, cleaned with diskpart (`clean`, `convert gpt`): a
+/// Microsoft-reserved partition, then ONE basic-data partition to the end of the disk, RAW, with old data of the Acer's
+/// Windows still inside (and an old NTFS boot sector in the reserved partition). The reserved one must be refused, the big
+/// one (~223.5 GiB) accepted and formatted; the table, the reserved partition and the GPT backup must stay the same.
+#[cfg(feature = "test-pregatire-sata")]
+fn test_prepare_sata() {
+    use alloc::string::String;
+    use fs::pregatire;
+    let run = |args: &[&str]| -> String {
+        let rows = pregatire::command(args);
+        for r in &rows {
+            info!("test: pregatire-sata: {}", r);
+        }
+        rows.join("\n")
+    };
+    let (sata, dev) = block::devices().into_iter().find(|(_, n, _)| *n == "sata").map(|(i, _, d)| (i, d)).expect("test: discul SATA");
+    serial_println!("test: pregatire-sata: discul SATA are {} sectoare", dev.sectors());
+    let sum = |start: u64, count: u64| -> u64 {
+        let mut buf = alloc::vec![0u8; 64 * 512];
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut lba = start;
+        while lba < start + count {
+            let n = (start + count - lba).min(64);
+            dev.read(lba, &mut buf[..n as usize * 512]).expect("test: citire");
+            for &b in &buf[..n as usize * 512] {
+                h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+            }
+            lba += n;
+        }
+        h
+    };
+    // The table, the reserved partition (with the old NTFS boot sector at 2048), the GPT backup at the end.
+    let ranges = [(0u64, 34u64), (34, 32768), (dev.sectors() - 33, 33)];
+    let before: alloc::vec::Vec<u64> = ranges.iter().map(|&(s, c)| sum(s, c)).collect();
+    let list = run(&[]);
+    let d = alloc::format!("disc {} (sata)", sata);
+    let has = |t: &str, a: &str, b: &str| t.lines().any(|l| l.contains(a) && l.contains(b));
+    assert!(has(&list, &alloc::format!("{} partitia 1", d), "nu: tipul e rezervata Microsoft"), "test pregatire-sata: MSR");
+    assert!(has(&list, &alloc::format!("{} partitia 2", d), "223.5 GiB"), "test pregatire-sata: marimea");
+    assert!(has(&list, &alloc::format!("{} partitia 2", d), "SE POATE PREGATI"), "test pregatire-sata: partitia mare");
+    let n = alloc::format!("{}", sata);
+    assert!(run(&[&n, "1"]).contains("refuzat"), "test pregatire-sata: MSR fara refuz");
+    let shown = run(&[&n, "2"]);
+    let code = shown.split_whitespace().last().expect("test: codul").parse::<u32>().expect("test: codul e numar");
+    let e2 = fs::part::list(dev.as_ref()).into_iter().find(|e| e.number == 2).expect("test: partitia 2");
+    let (p2, len) = (e2.start, e2.sectors);
+    let done = run(&[&n, "2", &alloc::format!("{}", code)]);
+    assert!(done.contains("GATA") && done.contains("cu cyber.rw"), "test pregatire-sata: formatarea");
+    let after: alloc::vec::Vec<u64> = ranges.iter().map(|&(s, c)| sum(s, c)).collect();
+    assert!(after == before, "test pregatire-sata: s-a schimbat ceva in afara partitiei 2");
+    serial_println!("test: pregatire-sata: tabela, MSR si copia GPT neatinse (sume la fel)");
+    let fat = fs::fat32::Fat32::new(alloc::boxed::Box::new(block::Partition::new(
+        alloc::boxed::Box::new(block::Shared(dev.clone())), p2, len,
+    ))).expect("test: FAT32 nou");
+    assert!(fat.writable(), "test pregatire-sata: fara cyber.rw");
+    serial_println!("test: pregatire-sata: FAT32 de 223 GiB deschis de OS, cu cyber.rw");
+    assert!(has(&run(&[]), &alloc::format!("{} partitia 2", d), "are deja FAT"), "test pregatire-sata: a doua oara");
+    serial_println!("test: pregatire-sata OK");
 }
 
 #[cfg(feature = "test-pregatire")]

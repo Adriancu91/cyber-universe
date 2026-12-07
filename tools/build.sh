@@ -231,6 +231,29 @@ with open(sys.argv[1], "r+b") as f:
     f.seek((start + count - 1) * 512); f.write(boot)
 PY3
 fi
+# P6-394 (C-184, 7 Dec 09:18): Adrian's SATA SSD (Kingston SV300S37A240G, 468 862 128 sectors) as diskpart left it
+# (`clean` zeroes the first and last MiB, `convert gpt`, one partition): a 16 MiB Microsoft-reserved partition, then ONE
+# basic-data partition to the end, RAW. Old data of the Acer's Windows stays where `clean` did not reach: an old NTFS
+# boot sector at sector 2048 (inside the reserved one now) and old file contents inside the new partition (no file
+# system signature at its start: Windows shows it RAW). Sparse; scenario pregateste-disc-sata (attached as the SATA disk).
+if [[ ",$EXTRA_FEATURES," == *",test-pregatire-sata,"* ]]; then
+    KING="$BUILD/disc-sata-kingston.img"
+    rm -f "$KING" && truncate -s $(( 468862128 * 512 )) "$KING"
+    python3 - "$KING" <<'PY4'
+import random, sys
+rng = random.Random(394)
+with open(sys.argv[1], "r+b") as f:
+    old = bytearray(512)
+    old[0:3] = b"\xebR\x90"; old[3:11] = b"NTFS    "; old[510:512] = b"\x55\xaa"
+    f.seek(2048 * 512); f.write(old)
+    junk = bytearray(rng.getrandbits(8) for _ in range(1024 * 1024))
+    junk[0:512] = bytes(512)  # Windows shows the new partition RAW: no boot sector at its start
+    f.seek(34816 * 512); f.write(junk)
+    f.seek(200_000_000 * 512); f.write(junk[512:])
+PY4
+    printf 'label: gpt\nfirst-lba: 34\nstart=34, size=32768, type=E3C9E316-0B5C-4DB8-817D-F92DF00215AE\nstart=34816, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
+        | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$KING"
+fi
 # P6-83 (C-113): a 64 GiB stick like Adrian's Kingston (FAT32 from Windows: 32 KiB clusters, ~2 million of them, FAT
 # of ~16 MB), as a sparse file (a few MB on disk). FSInfo's "next free" hint points at the last cluster, so the first
 # allocations land more than 4 GiB into the disk and then wrap to the start of the FAT (scenario fat-mare).
