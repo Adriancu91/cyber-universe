@@ -58,6 +58,18 @@ pub fn parse_style_attr(s: &str) -> Vec<PDecl> {
 }
 
 impl Sheet {
+    /// Rewrites the sheet's url() values (a style sheet's addresses are relative to the sheet itself, not to the
+    /// page that links it): `f` gives the address to keep for one as written.
+    pub fn resolve_urls(&mut self, f: &dyn Fn(&str) -> String) {
+        for r in &mut self.rules {
+            for d in &mut r.decls {
+                if let Sv::Url(u) = &mut d.value {
+                    *u = f(u);
+                }
+            }
+        }
+    }
+
     pub fn parse(css: &str, origin: Origin) -> Sheet {
         let mut sh = Sheet { origin, rules: Vec::new(), media: Vec::new(), imports: Vec::new() };
         let items = parser::parse_stylesheet(css);

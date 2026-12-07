@@ -129,6 +129,11 @@ props! {
     Rotate = "rotate", false;
     Scale = "scale", false;
     AspectRatio = "aspect-ratio", false;
+    BackgroundSize = "background-size", false;
+    BorderTopLeftRadius = "border-top-left-radius", false;
+    BorderTopRightRadius = "border-top-right-radius", false;
+    BorderBottomRightRadius = "border-bottom-right-radius", false;
+    BorderBottomLeftRadius = "border-bottom-left-radius", false;
     // The custom properties (`--name`): every declaration of one carries this property (internal name).
     CustomProps = "-cyber-custom", true;
 }
@@ -189,6 +194,10 @@ pub enum Sv {
     Transform(Vec<TFn>),
     /// transform-origin: x and y.
     Pos(Len, Len),
+    /// background-size: width and height (None = auto).
+    Size(Option<Len>, Option<Len>),
+    /// background-image: a gradient.
+    Gradient(Rc<super::gradient::Specified>),
     /// aspect-ratio: width / height, and whether `auto` came with it (a replaced element's own ratio wins).
     Ratio(f32, bool),
     /// A custom property's declared value: its name (case-sensitive) and tokens.
@@ -519,18 +528,24 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         // A list of urls with fallbacks, then a keyword: keep the keyword.
         return v.last().and_then(|c| c.ident()).map(|_| Sv::Kw("auto"));
     }
+    if p == BackgroundSize {
+        // The first layer's size (the others are not drawn yet).
+        let first: Vec<&Cv> = v.split(|c| matches!(c, Cv::Token(Token::Comma))).next()?.to_vec();
+        return bg_size(&first);
+    }
     if p == BackgroundRepeat {
+        // Per axis: 0 repeat, 1 no-repeat, 2 space, 3 round; the value is x * 4 + y.
+        let axis = |c: &Cv| kw(c, &["repeat", "no-repeat", "space", "round"]).map(|k| ["repeat", "no-repeat", "space", "round"].iter().position(|x| *x == k).unwrap_or(0) as i32);
         return match v {
-            [c] => kw(c, REPEAT).map(Sv::Kw),
-            [a, b] => {
-                let (a, b) = (kw(a, REPEAT)?, kw(b, REPEAT)?);
-                Some(Sv::Kw(match (a, b) {
-                    ("repeat", "no-repeat") => "repeat-x",
-                    ("no-repeat", "repeat") => "repeat-y",
-                    (x, y) if x == y => x,
-                    _ => "repeat",
-                }))
-            }
+            [c] => match kw(c, REPEAT)? {
+                "repeat-x" => Some(Sv::Int(1)),
+                "repeat-y" => Some(Sv::Int(4)),
+                _ => {
+                    let a = axis(c)?;
+                    Some(Sv::Int(a * 4 + a))
+                }
+            },
+            [a, b] => Some(Sv::Int(axis(a)? * 4 + axis(b)?)),
             _ => None,
         };
     }
@@ -539,6 +554,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     }
     match p {
         Transform => return transform_list(v).map(Sv::Transform),
+        BorderTopLeftRadius | BorderTopRightRadius | BorderBottomRightRadius | BorderBottomLeftRadius => return radius(v),
         AspectRatio => {
             // auto | <ratio> | auto && <ratio>; <ratio> = <number> [ / <number> ]
             let auto_at = v.iter().position(|c| kw(c, &["auto"]).is_some());
@@ -683,7 +699,10 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             if let Some(u) = url(c) {
                 return Some(Sv::Url(u));
             }
-            // Gradients and image-set() are later steps: accepted, drawn as no image.
+            if let Some(g) = super::gradient::parse(c) {
+                return Some(Sv::Gradient(Rc::new(g)));
+            }
+            // Other gradient forms (conic) and image-set() are later steps: accepted, drawn as no image.
             match c {
                 Cv::Function(f, _) if f.to_ascii_lowercase().contains("gradient") || f.eq_ignore_ascii_case("image-set") => Some(Sv::Kw("none")),
                 _ => None,
@@ -1192,6 +1211,38 @@ const BW: [Prop; 4] = [BorderTopWidth, BorderRightWidth, BorderBottomWidth, Bord
 const BS: [Prop; 4] = [BorderTopStyle, BorderRightStyle, BorderBottomStyle, BorderLeftStyle];
 const BC: [Prop; 4] = [BorderTopColor, BorderRightColor, BorderBottomColor, BorderLeftColor];
 const INSET: [Prop; 4] = [Top, Right, Bottom, Left];
+const RADII: [Prop; 4] = [BorderTopLeftRadius, BorderTopRightRadius, BorderBottomRightRadius, BorderBottomLeftRadius];
+
+/// One corner radius: horizontal and vertical (a single value is both); non-negative.
+fn radius(v: &[&Cv]) -> Option<Sv> {
+    let r = |c: &Cv| length(c, true).filter(|l| l.v >= 0.0);
+    match v {
+        [a] => {
+            let a = r(a)?;
+            Some(Sv::Pos(a.clone(), a))
+        }
+        [a, b] => Some(Sv::Pos(r(a)?, r(b)?)),
+        _ => None,
+    }
+}
+
+/// `border-radius`: 1–4 horizontal radii, then optionally `/` and 1–4 vertical ones (CSS Backgrounds 3 §5.3).
+fn radius_short(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
+    let slash = v.iter().position(|c| matches!(c, Cv::Token(Token::Delim('/'))));
+    let (h, vv) = match slash {
+        Some(i) => (&v[..i], &v[i + 1..]),
+        None => (v, v),
+    };
+    let (h, vv) = (four(h)?, four(vv)?);
+    // four() gives top, right, bottom, left order for sides: for corners the same pattern is tl, tr, br, bl.
+    let mut out = Vec::new();
+    for k in 0..4 {
+        let Sv::Pos(x, _) = radius(&[h[k]])? else { return None };
+        let Sv::Pos(y, _) = radius(&[vv[k]])? else { return None };
+        out.push((RADII[k], Sv::Pos(x, y)));
+    }
+    Some(out)
+}
 
 /// `border` / `border-top` ...: width || style || color, the missing ones reset to their initial values.
 fn border_side(v: &[&Cv], w: Prop, s: Prop, c: Prop) -> Option<[(Prop, Sv); 3]> {
@@ -1223,15 +1274,32 @@ fn border_side(v: &[&Cv], w: Prop, s: Prop, c: Prop) -> Option<[(Prop, Sv); 3]> 
     ])
 }
 
+/// One layer's background-size: `cover`, `contain`, or one or two of `auto` / a non-negative length-percentage.
+fn bg_size(v: &[&Cv]) -> Option<Sv> {
+    let one = |c: &Cv| -> Option<Option<Len>> {
+        if kw(c, &["auto"]).is_some() {
+            return Some(None);
+        }
+        Some(Some(length(c, true).filter(|l| l.v >= 0.0)?))
+    };
+    match v {
+        [c] if kw(c, &["cover", "contain"]).is_some() => kw(c, &["cover", "contain"]).map(Sv::Kw),
+        [a] => Some(Sv::Size(one(a)?, None)),
+        [a, b] => Some(Sv::Size(one(a)?, one(b)?)),
+        _ => None,
+    }
+}
+
 fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
     // Several layers: the color comes from the last one, the image from the first (the others are later steps).
     let layers: Vec<&[Cv]> = raw.split(|c| matches!(c, Cv::Token(Token::Comma))).collect();
     let mut out = vec![
         (BackgroundColor, Sv::Color(Color::Rgba(color::Rgba::TRANSPARENT))),
         (BackgroundImage, Sv::Kw("none")),
-        (BackgroundRepeat, Sv::Kw("repeat")),
+        (BackgroundRepeat, Sv::Int(0)),
         (BackgroundPositionX, Sv::Len(Len::pct(0.0))),
         (BackgroundPositionY, Sv::Len(Len::pct(0.0))),
+        (BackgroundSize, Sv::Size(None, None)),
     ];
     for (li, layer) in layers.iter().enumerate() {
         let last = li == layers.len() - 1;
@@ -1242,10 +1310,15 @@ fn background(raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         while i < v.len() {
             let c = v[i];
             if matches!(c, Cv::Token(Token::Delim('/'))) {
-                // background-size follows the position: skipped (a later step).
+                // background-size follows the position.
                 i += 1;
-                while i < v.len() && (length(v[i], true).is_some() || kw(v[i], &["auto", "cover", "contain"]).is_some()) {
+                let start = i;
+                while i < v.len() && i < start + 2 && (length(v[i], true).is_some() || kw(v[i], &["auto", "cover", "contain"]).is_some()) {
                     i += 1;
+                }
+                let size = bg_size(&v[start..i])?;
+                if li == 0 {
+                    out[5].1 = size;
                 }
                 continue;
             }
@@ -1386,7 +1459,7 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "border-right" => vec![BorderRightWidth, BorderRightStyle, BorderRightColor],
         "border-bottom" => vec![BorderBottomWidth, BorderBottomStyle, BorderBottomColor],
         "border-left" => vec![BorderLeftWidth, BorderLeftStyle, BorderLeftColor],
-        "background" => vec![BackgroundColor, BackgroundImage, BackgroundRepeat, BackgroundPositionX, BackgroundPositionY],
+        "background" => vec![BackgroundColor, BackgroundImage, BackgroundRepeat, BackgroundPositionX, BackgroundPositionY, BackgroundSize],
         "background-position" => vec![BackgroundPositionX, BackgroundPositionY],
         "font" => vec![FontStyle, FontVariant, FontWeight, FontSize, LineHeight, FontFamily],
         "list-style" => vec![ListStyleType, ListStylePosition, ListStyleImage],
@@ -1406,6 +1479,7 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "padding-block-end" => vec![PaddingBottom],
         "padding-inline-start" => vec![PaddingLeft],
         "padding-inline-end" => vec![PaddingRight],
+        "border-radius" => RADII.to_vec(),
         "inset-block" => vec![Top, Bottom],
         "inset-inline" => vec![Left, Right],
         "border-block" => vec![BorderTopWidth, BorderTopStyle, BorderTopColor, BorderBottomWidth, BorderBottomStyle, BorderBottomColor],
@@ -1482,6 +1556,7 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "border-style" => sides(BS, &v),
         "border-color" => sides(BC, &v),
         "inset" => sides(INSET, &v),
+        "border-radius" => radius_short(&v),
         "border" => {
             let [w, s, c] = border_side(&v, BorderTopWidth, BorderTopStyle, BorderTopColor)?;
             let mut out = Vec::new();

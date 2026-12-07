@@ -265,12 +265,21 @@ pub enum TextTransform {
     Lowercase,
 }
 
+/// background-size: cover, contain, or a width and height (None = auto).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BgSize {
+    Cover,
+    Contain,
+    Lens(Option<Lp>, Option<Lp>),
+}
+
+/// background-repeat on one axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Repeat {
     Repeat,
-    RepeatX,
-    RepeatY,
     NoRepeat,
+    Space,
+    Round,
 }
 
 /// A computed length-percentage: pixels, or a percentage resolved during layout, or a math expression that
@@ -305,6 +314,9 @@ impl Lp {
         !matches!(self, Lp::Px(_))
     }
 }
+
+/// A computed gradient.
+pub type CGradient = crate::css::gradient::Gradient<Rgba, Lp>;
 
 /// One computed transform step: a translation (percentages refer to the border box) or a matrix
 /// [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f).
@@ -407,8 +419,12 @@ pub struct ComputedStyle {
     pub color: Rgba,
     pub background_color: Rgba,
     pub background_image: Option<Rc<str>>,
-    pub background_repeat: Repeat,
+    /// background-image as a gradient (colors and lengths computed).
+    pub background_gradient: Option<Rc<CGradient>>,
+    /// background-repeat: x, y.
+    pub background_repeat: (Repeat, Repeat),
     pub background_position: (Lp, Lp),
+    pub background_size: BgSize,
     pub font_family: Rc<[String]>,
     pub font_size: f32,
     pub font_weight: u16,
@@ -498,6 +514,8 @@ pub struct ComputedStyle {
     /// An absolutely positioned box that was inline-level before blockification: its static position follows
     /// the line's text-align (CSS 2.1 §10.3.7, the hypothetical inline box).
     pub abs_inline: bool,
+    /// The corner radii (horizontal, vertical): top-left, top-right, bottom-right, bottom-left.
+    pub border_radius: [(Lp, Lp); 4],
     /// aspect-ratio: (width / height, `auto` given too); None for auto.
     pub aspect_ratio: Option<(f32, bool)>,
 }
@@ -527,8 +545,10 @@ impl ComputedStyle {
             color: Rgba::BLACK,
             background_color: Rgba::TRANSPARENT,
             background_image: None,
-            background_repeat: Repeat::Repeat,
+            background_gradient: None,
+            background_repeat: (Repeat::Repeat, Repeat::Repeat),
             background_position: (Lp::Pct(0.0), Lp::Pct(0.0)),
+            background_size: BgSize::Lens(None, None),
             font_family: Rc::from(vec![String::from("serif")]),
             font_size: MEDIUM,
             font_weight: 400,
@@ -602,6 +622,7 @@ impl ComputedStyle {
             transform_origin: (Lp::Pct(50.0), Lp::Pct(50.0)),
             abs_inline: false,
             aspect_ratio: None,
+            border_radius: [(Lp::ZERO, Lp::ZERO); 4],
         }
     }
 
@@ -681,8 +702,12 @@ impl ComputedStyle {
             BoxSizing => self.border_box_sizing = src.border_box_sizing,
             Prop::Color => self.color = src.color,
             BackgroundColor => self.background_color = src.background_color,
-            BackgroundImage => self.background_image = src.background_image.clone(),
+            BackgroundImage => {
+                self.background_image = src.background_image.clone();
+                self.background_gradient = src.background_gradient.clone();
+            }
             BackgroundRepeat => self.background_repeat = src.background_repeat,
+            BackgroundSize => self.background_size = src.background_size,
             BackgroundPositionX => self.background_position.0 = src.background_position.0,
             BackgroundPositionY => self.background_position.1 = src.background_position.1,
             FontFamily => self.font_family = src.font_family.clone(),
@@ -760,6 +785,10 @@ impl ComputedStyle {
             Scale => self.scale = src.scale.clone(),
             TransformOrigin => self.transform_origin = src.transform_origin,
             AspectRatio => self.aspect_ratio = src.aspect_ratio,
+            BorderTopLeftRadius | BorderTopRightRadius | BorderBottomRightRadius | BorderBottomLeftRadius => {
+                let k = side(p, BorderTopLeftRadius);
+                self.border_radius[k] = src.border_radius[k];
+            }
         }
     }
 
@@ -800,6 +829,13 @@ impl ComputedStyle {
                 }
             }
             AspectRatio => self.aspect_ratio = if let Sv::Ratio(r, a) = v { Some((*r, *a)) } else { None },
+            BorderTopLeftRadius | BorderTopRightRadius | BorderBottomRightRadius | BorderBottomLeftRadius => {
+                let k = side(p, BorderTopLeftRadius);
+                self.border_radius[k] = match v {
+                    Sv::Pos(x, y) => (len_lp(x, cx).unwrap_or(Lp::ZERO), len_lp(y, cx).unwrap_or(Lp::ZERO)),
+                    _ => (Lp::ZERO, Lp::ZERO),
+                };
+            }
             TransformOrigin => {
                 if let Sv::Pos(x, y) = v {
                     self.transform_origin = (len_lp(x, cx).unwrap_or(Lp::ZERO), len_lp(y, cx).unwrap_or(Lp::ZERO));
@@ -891,14 +927,42 @@ impl ComputedStyle {
                     self.background_color = self.resolve(*c);
                 }
             }
-            BackgroundImage => self.background_image = if let Sv::Url(u) = v { Some(Rc::from(u.as_str())) } else { None },
-            BackgroundRepeat => {
-                self.background_repeat = match kw(v) {
-                    "repeat-x" => Repeat::RepeatX,
-                    "repeat-y" => Repeat::RepeatY,
-                    "no-repeat" => Repeat::NoRepeat,
-                    _ => Repeat::Repeat,
+            BackgroundImage => {
+                self.background_image = if let Sv::Url(u) = v { Some(Rc::from(u.as_str())) } else { None };
+                let current = self.color;
+                self.background_gradient = match v {
+                    Sv::Gradient(g) => g
+                        .map(
+                            |c| match c {
+                                crate::css::color::Color::Current => current,
+                                crate::css::color::Color::Rgba(c) => *c,
+                            },
+                            |l| len_lp(l, cx),
+                        )
+                        .map(Rc::new),
+                    _ => None,
+                };
+            }
+            BackgroundSize => {
+                self.background_size = match v {
+                    Sv::Kw("cover") => BgSize::Cover,
+                    Sv::Kw("contain") => BgSize::Contain,
+                    Sv::Size(a, b) => {
+                        let f = |l: &Option<crate::css::values::Len>| l.as_ref().and_then(|l| len_lp(l, cx));
+                        BgSize::Lens(f(a), f(b))
+                    }
+                    _ => BgSize::Lens(None, None),
                 }
+            }
+            BackgroundRepeat => {
+                let code = if let Sv::Int(c) = v { *c } else { 0 };
+                let axis = |k: i32| match k {
+                    1 => Repeat::NoRepeat,
+                    2 => Repeat::Space,
+                    3 => Repeat::Round,
+                    _ => Repeat::Repeat,
+                };
+                self.background_repeat = (axis(code / 4), axis(code % 4));
             }
             BackgroundPositionX | BackgroundPositionY => {
                 let val = match kw(v) {

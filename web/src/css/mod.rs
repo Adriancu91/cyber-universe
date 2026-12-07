@@ -2,6 +2,7 @@
 
 pub mod calc;
 pub mod color;
+pub mod gradient;
 mod named_colors;
 pub mod media;
 pub mod parser;

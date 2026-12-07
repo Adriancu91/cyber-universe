@@ -172,3 +172,69 @@ fn images_as_flex_and_grid_items_are_painted() {
         assert_eq!(n, 1, "{d}");
     }
 }
+
+#[test]
+fn rounded_corners() {
+    let p = render(
+        r#"<div style="position:absolute;left:10px;top:10px;width:60px;height:60px;background:blue;border-radius:30px"></div>
+        <div style="position:absolute;left:100px;top:10px;width:40px;height:40px;border:5px solid red;border-radius:10px"></div>"#,
+        0.0,
+    );
+    // A circle: its centre and edge midpoints are filled, its bounding box corners are not.
+    assert_eq!(at(&p, 40, 40), 0x0000FF);
+    assert_eq!(at(&p, 40, 12), 0x0000FF);
+    assert_eq!(at(&p, 12, 40), 0x0000FF);
+    assert_eq!(at(&p, 11, 11), 0xFFFFFF);
+    assert_eq!(at(&p, 68, 68), 0xFFFFFF);
+    // A ring: the border is red, the inside stays white, the outer corner is cut.
+    assert_eq!(at(&p, 125, 12), 0xFF0000);
+    assert_eq!(at(&p, 102, 30), 0xFF0000);
+    assert_eq!(at(&p, 125, 30), 0xFFFFFF);
+    assert_eq!(at(&p, 100, 10), 0xFFFFFF);
+    // The edge pixels are blended (smooth), not all-or-nothing.
+    let mixed = (10..40).any(|x| { let v = at(&p, x, 15); v != 0xFFFFFF && v != 0x0000FF });
+    assert!(mixed);
+}
+
+#[test]
+fn gradients() {
+    let p = render(
+        r#"<div style="position:absolute;left:0;top:0;width:100px;height:20px;background:linear-gradient(to right, black, white)"></div>
+        <div style="position:absolute;left:0;top:30px;width:100px;height:20px;background-image:linear-gradient(90deg, red 50%, blue 50%)"></div>
+        <div style="position:absolute;left:0;top:60px;width:40px;height:40px;background:radial-gradient(circle closest-side, lime 50%, transparent 50%)"></div>
+        <div style="position:absolute;left:120px;top:0;width:40px;height:20px;background:repeating-linear-gradient(to right, red 0 10px, blue 10px 20px)"></div>"#,
+        0.0,
+    );
+    // Black to white, left to right: dark at the left, light at the right, grey in the middle.
+    assert!(at(&p, 1, 10) & 0xFF < 0x10);
+    assert!(at(&p, 98, 10) & 0xFF > 0xF0);
+    let mid = at(&p, 50, 10) & 0xFF;
+    assert!((0x70..0x90).contains(&mid), "{mid:x}");
+    // A hard stop.
+    assert_eq!(at(&p, 25, 40), 0xFF0000);
+    assert_eq!(at(&p, 75, 40), 0x0000FF);
+    // A disc of radius 10 in the 40x40 box.
+    assert_eq!(at(&p, 20, 80), 0x00FF00);
+    assert_eq!(at(&p, 2, 62), 0xFFFFFF);
+    // Repeating stripes of 10 px.
+    assert_eq!(at(&p, 125, 10), 0xFF0000);
+    assert_eq!(at(&p, 135, 10), 0x0000FF);
+    assert_eq!(at(&p, 145, 10), 0xFF0000);
+}
+
+#[test]
+fn gradient_size_position_repeat() {
+    let p = render(
+        r#"<div style="position:absolute;left:0;top:0;width:100px;height:40px;background:linear-gradient(red, red) 10px 5px / 20px 10px no-repeat"></div>
+        <div style="position:absolute;left:0;top:50px;width:100px;height:20px;background:linear-gradient(to right, blue 50%, transparent 50%) 0 0 / 20px 100% repeat-x"></div>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 15, 10), 0xFF0000);
+    assert_eq!(at(&p, 5, 10), 0xFFFFFF);
+    assert_eq!(at(&p, 35, 10), 0xFFFFFF);
+    assert_eq!(at(&p, 15, 20), 0xFFFFFF);
+    // Stripes: blue on the first half of every 20 px.
+    assert_eq!(at(&p, 5, 60), 0x0000FF);
+    assert_eq!(at(&p, 15, 60), 0xFFFFFF);
+    assert_eq!(at(&p, 85, 60), 0x0000FF);
+}

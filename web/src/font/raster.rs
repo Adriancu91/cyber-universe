@@ -124,7 +124,7 @@ impl Acc {
     }
 }
 
-fn libm_sqrt(v: f32) -> f32 {
+pub(crate) fn libm_sqrt(v: f32) -> f32 {
     // `f32::sqrt` is not in core; Newton's method is plenty for a piece count.
     if v <= 0.0 {
         return 0.0;

@@ -6,7 +6,7 @@ use crate::css::color::{Color, Rgba};
 use crate::dom::NodeId;
 use crate::font::FontSet;
 use crate::layout::{BoxId, Inline, Kind, Layout, Piece, Rect};
-use crate::style::{BorderStyle, ComputedStyle, Display, Overflow, Position};
+use crate::style::{BorderStyle, ComputedStyle, Display, Lp, Overflow, Position, Repeat};
 use alloc::{rc::Rc, string::String, vec::Vec};
 
 /// One thing to draw. Coordinates are page coordinates (before scrolling).
@@ -21,6 +21,61 @@ pub enum Item {
     PopClip,
     /// A filled quadrilateral (a rectangle under a rotation or skew), corners in order.
     Quad { p: [(f32, f32); 4], color: Rgba },
+    /// A rectangle with rounded corners (radii: horizontal, vertical; top-left, top-right, bottom-right, bottom-left),
+    /// minus an optional inner rounded rectangle (a border ring).
+    RRect { r: Rect, radii: Radii, hole: Option<(Rect, Radii)>, color: Rgba },
+    /// A background image (a picture by URL or a gradient) over the positioning `area`, sized, placed and
+    /// repeated as the style says, painted inside `r` (rounded by `radii`). The size is found when drawing, once the
+    /// picture's own size is known.
+    Layer { r: Rect, radii: Radii, area: Rect, img: LayerImg, size: crate::style::BgSize, pos: (Lp, Lp), rep: (Repeat, Repeat), alpha: f32 },
+}
+
+/// What a background layer shows.
+#[derive(Clone, Debug)]
+pub enum LayerImg {
+    Url(Rc<str>),
+    Gradient(Rc<crate::style::CGradient>),
+}
+
+/// Corner radii in pixels: (horizontal, vertical) for top-left, top-right, bottom-right, bottom-left.
+pub type Radii = [(f32, f32); 4];
+
+/// The used radii of a box (CSS Backgrounds 3 §5.5): percentages of the border box, scaled down together when
+/// adjacent ones would overlap.
+fn radii_of(s: &ComputedStyle, r: Rect) -> Option<Radii> {
+    let mut out = [(0.0, 0.0); 4];
+    for (k, (x, y)) in s.border_radius.iter().enumerate() {
+        out[k] = (x.resolve(r.w).max(0.0), y.resolve(r.h).max(0.0));
+    }
+    if out.iter().all(|c| c.0 <= 0.0 || c.1 <= 0.0) {
+        return None;
+    }
+    let mut f = 1.0f32;
+    let mut fit = |len: f32, a: f32, b: f32| {
+        if a + b > len && a + b > 0.0 {
+            f = f.min(len / (a + b));
+        }
+    };
+    fit(r.w, out[0].0, out[1].0);
+    fit(r.w, out[3].0, out[2].0);
+    fit(r.h, out[0].1, out[3].1);
+    fit(r.h, out[1].1, out[2].1);
+    for c in &mut out {
+        c.0 *= f;
+        c.1 *= f;
+    }
+    Some(out)
+}
+
+/// The inner radii of a ring: each corner's radii less the adjacent border widths (top, right, bottom, left).
+fn inner_radii(o: Radii, w: [f32; 4]) -> Radii {
+    let sub = |a: f32, b: f32| (a - b).max(0.0);
+    [
+        (sub(o[0].0, w[3]), sub(o[0].1, w[0])),
+        (sub(o[1].0, w[1]), sub(o[1].1, w[0])),
+        (sub(o[2].0, w[1]), sub(o[2].1, w[2])),
+        (sub(o[3].0, w[3]), sub(o[3].1, w[2])),
+    ]
 }
 
 /// A 2D affine matrix [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f.
@@ -178,6 +233,34 @@ impl Builder<'_> {
                     *it = if aligned { Item::Rect { r: bbox(&p), color: *color } } else { Item::Quad { p, color: *color } };
                 }
                 Item::Quad { p, .. } => *p = p.map(|c| apply(m, c)),
+                Item::Layer { r, area, radii, .. } => {
+                    // Moved and scaled with the box (a rotation turns its box only).
+                    let (sx, sy) = if m[1] == 0.0 { (m[0].abs(), m[3].abs()) } else { (m[2].abs(), m[1].abs()) };
+                    *r = bbox(&corners(*r).map(|c| apply(m, c)));
+                    *area = bbox(&corners(*area).map(|c| apply(m, c)));
+                    *radii = radii.map(|(a, b)| (a * sx, b * sy));
+                }
+                Item::RRect { r, radii, hole, color } => {
+                    if aligned {
+                        // Quarter turns swap the radii's axes; scales scale them.
+                        let (sx, sy) = if m[1] == 0.0 { (m[0].abs(), m[3].abs()) } else { (m[2].abs(), m[1].abs()) };
+                        let swap = m[1] != 0.0;
+                        let fix = |rr: &Radii| rr.map(|(a, b)| if swap { (b * sx, a * sy) } else { (a * sx, b * sy) });
+                        *r = bbox(&corners(*r).map(|c| apply(m, c)));
+                        *radii = fix(radii);
+                        if let Some((h, hr)) = hole {
+                            *h = bbox(&corners(*h).map(|c| apply(m, c)));
+                            *hr = fix(hr);
+                        }
+                    } else if hole.is_none() {
+                        *it = Item::Quad { p: corners(*r).map(|c| apply(m, c)), color: *color };
+                    } else {
+                        *r = bbox(&corners(*r).map(|c| apply(m, c)));
+                        if let Some((h, _)) = hole {
+                            *h = bbox(&corners(*h).map(|c| apply(m, c)));
+                        }
+                    }
+                }
                 Item::Image { r, .. } => *r = bbox(&corners(*r).map(|c| apply(m, c))),
                 Item::PushClip(r) => *r = bbox(&corners(*r).map(|c| apply(m, c))),
                 Item::Text { x, y, style, .. } => {
@@ -306,15 +389,56 @@ impl Builder<'_> {
         if !s.visible || bx.kind == Kind::InlineBox {
             return;
         }
+        let radii = radii_of(&s, r);
         if !canvas && s.background_color.a > 0.0 {
-            self.out.items.push(Item::Rect { r, color: with_alpha(s.background_color, alpha) });
+            let color = with_alpha(s.background_color, alpha);
+            self.out.items.push(match radii {
+                Some(radii) => Item::RRect { r, radii, hole: None, color },
+                None => Item::Rect { r, color },
+            });
         }
-        self.borders(r, &s, [true, true, true, true], alpha);
+        let img = match (&s.background_gradient, &s.background_image) {
+            (Some(g), _) => Some(LayerImg::Gradient(g.clone())),
+            (None, Some(u)) => Some(LayerImg::Url(u.clone())),
+            _ => None,
+        };
+        if let Some(img) = img
+            && !canvas
+        {
+            // The positioning area is the padding box (CSS Backgrounds 3 §3.7).
+            let area = bx.frame.padding_box();
+            let (size, pos, rep) = (s.background_size, s.background_position, s.background_repeat);
+            self.out.items.push(Item::Layer { r, radii: radii.unwrap_or([(0.0, 0.0); 4]), area, img, size, pos, rep, alpha });
+        }
+        if let Some(radii) = radii
+            && self.rounded_border(r, &s, radii, alpha)
+        {
+            // Drawn as one ring.
+        } else {
+            self.borders(r, &s, [true, true, true, true], alpha);
+        }
         if bx.kind == Kind::Replaced {
             if let Some(n) = bx.node {
                 self.out.items.push(Item::Image { node: n, r: bx.frame.content });
             }
         }
+    }
+
+    /// A rounded border as one ring, when all its visible sides are solid and of one color; false otherwise.
+    fn rounded_border(&mut self, r: Rect, s: &ComputedStyle, radii: Radii, alpha: f32) -> bool {
+        let w = s.border_width;
+        let shown: Vec<usize> = (0..4).filter(|&k| w[k] > 0.0 && !matches!(s.border_style[k], BorderStyle::None | BorderStyle::Hidden)).collect();
+        if shown.is_empty() {
+            return true;
+        }
+        let c0 = resolve(s.border_color[shown[0]], s);
+        if !shown.iter().all(|&k| s.border_style[k] == BorderStyle::Solid && resolve(s.border_color[k], s) == c0) {
+            return false;
+        }
+        let w = [0, 1, 2, 3].map(|k| if shown.contains(&k) { w[k] } else { 0.0 });
+        let inner = Rect { x: r.x + w[3], y: r.y + w[0], w: (r.w - w[1] - w[3]).max(0.0), h: (r.h - w[0] - w[2]).max(0.0) };
+        self.out.items.push(Item::RRect { r, radii, hole: Some((inner, inner_radii(radii, w))), color: with_alpha(c0, alpha) });
+        true
     }
 
     /// The four borders of the border box `r` (`sides` says which are drawn: an inline box split over lines
@@ -441,6 +565,11 @@ pub struct Target<'a> {
 /// The pictures of a page, for `Item::Image`: 0x00RRGGBB pixels, row by row.
 pub trait Images {
     fn picture(&self, node: NodeId) -> Option<(&[u32], usize, usize)>;
+    /// A background picture by its URL (as written in the style sheet), once loaded.
+    /// In both, a pixel is 0xTTRRGGBB: TT = 255 - alpha (0 = opaque), the color not premultiplied.
+    fn url_picture(&self, _url: &str) -> Option<(&[u32], usize, usize)> {
+        None
+    }
 }
 
 pub struct NoImages;
@@ -526,7 +655,15 @@ pub fn draw(list: &DisplayList, t: &mut Target, fonts: &FontSet, images: &dyn Im
                     let sy = (((y as f32 + 0.5 - oy) / r.h * ph as f32) as usize).min(ph - 1);
                     for x in x0..x1 {
                         let sx = (((x as f32 + 0.5 - ox) / r.w * pw as f32) as usize).min(pw - 1);
-                        t.pixels[y * t.stride + x] = px[sy * pw + sx] & 0x00FF_FFFF;
+                        let v = px[sy * pw + sx];
+                        let tr = v >> 24;
+                        let i = y * t.stride + x;
+                        t.pixels[i] = if tr == 0 {
+                            v & 0x00FF_FFFF
+                        } else {
+                            let c = Rgba { r: (v >> 16 & 0xFF) as f64, g: (v >> 8 & 0xFF) as f64, b: (v & 0xFF) as f64, a: 1.0 };
+                            blend(t.pixels[i], c, 255 - tr)
+                        };
                     }
                 }
             }
@@ -537,6 +674,326 @@ pub fn draw(list: &DisplayList, t: &mut Target, fonts: &FontSet, images: &dyn Im
                 draw_text(t, clip, fonts, *x, *y, text, style, *color);
             }
             Item::Quad { p, color } => fill_quad(t, clip, p, *color),
+            Item::RRect { r, radii, hole, color } => fill_rrect(t, clip, *r, radii, hole.as_ref(), &|_, _| *color),
+            Item::Layer { r, radii, area, img, size, pos, rep, alpha } => {
+                let pic = match img {
+                    LayerImg::Url(u) => match images.url_picture(u) {
+                        Some(p) if p.1 > 0 && p.2 > 0 => Some(p),
+                        _ => continue,
+                    },
+                    LayerImg::Gradient(_) => None,
+                };
+                let natural = pic.map(|p| (p.1 as f32, p.2 as f32));
+                let (tw, th) = tile_size(*size, *area, natural, *rep);
+                if tw <= 0.0 || th <= 0.0 {
+                    continue;
+                }
+                let (ox, oy) = (area.x + pos.0.resolve(area.w - tw), area.y + pos.1.resolve(area.h - th));
+                let (area, rep, a) = (*area, *rep, *alpha);
+                let grad = match img {
+                    LayerImg::Gradient(g) => Some(gradient_fn(g, Rect { x: 0.0, y: 0.0, w: tw, h: th })),
+                    LayerImg::Url(_) => None,
+                };
+                fill_rrect(t, clip, *r, radii, None, &|x, y| {
+                    let (Some(lx), Some(ly)) = (tile_local(x, rep.0, area.x, area.w, ox, tw), tile_local(y, rep.1, area.y, area.h, oy, th)) else {
+                        return Rgba::TRANSPARENT;
+                    };
+                    match (&grad, pic) {
+                        (Some(f), _) => with_alpha(f(lx, ly), a),
+                        (None, Some((px, pw, ph))) => {
+                            let sx = ((lx / tw * pw as f32) as usize).min(pw - 1);
+                            let sy = ((ly / th * ph as f32) as usize).min(ph - 1);
+                            let v = px[sy * pw + sx];
+                            let op = (255 - (v >> 24)) as f64 / 255.0;
+                            Rgba { r: (v >> 16 & 0xFF) as f64, g: (v >> 8 & 0xFF) as f64, b: (v & 0xFF) as f64, a: a as f64 * op }
+                        }
+                        _ => Rgba::TRANSPARENT,
+                    }
+                });
+            }
+        }
+    }
+}
+
+/// The size of one background tile (CSS Backgrounds 3 §3.9, `round` §3.4): `natural` is the picture's own size
+/// (None for a gradient, which takes the positioning area's).
+fn tile_size(size: crate::style::BgSize, area: Rect, natural: Option<(f32, f32)>, rep: (Repeat, Repeat)) -> (f32, f32) {
+    use crate::style::BgSize;
+    let (nw, nh) = natural.unwrap_or((area.w, area.h));
+    let ratio = if nh > 0.0 { nw / nh } else { 1.0 };
+    let (mut w, mut h, auto_w, auto_h) = match size {
+        BgSize::Cover | BgSize::Contain if natural.is_some() && nw > 0.0 && nh > 0.0 => {
+            let k = if matches!(size, BgSize::Cover) { (area.w / nw).max(area.h / nh) } else { (area.w / nw).min(area.h / nh) };
+            (nw * k, nh * k, false, false)
+        }
+        BgSize::Cover | BgSize::Contain => (area.w, area.h, false, false),
+        BgSize::Lens(a, b) => match (a.map(|v| v.resolve(area.w)), b.map(|v| v.resolve(area.h))) {
+            (Some(w), Some(h)) => (w, h, false, false),
+            (Some(w), None) if natural.is_some() => (w, w / ratio, false, true),
+            (None, Some(h)) if natural.is_some() => (h * ratio, h, true, false),
+            (Some(w), None) => (w, area.h, false, true),
+            (None, Some(h)) => (area.w, h, true, false),
+            (None, None) => (nw, nh, true, true),
+        },
+    };
+    // round: as many whole tiles as fit best; an automatic other side keeps the ratio.
+    let round = |len: f32, t: f32| {
+        if t <= 0.0 {
+            return t;
+        }
+        let n = ((len / t) + 0.5) as i32;
+        len / n.max(1) as f32
+    };
+    if rep.0 == Repeat::Round {
+        let nw2 = round(area.w, w);
+        if auto_h && rep.1 != Repeat::Round && w > 0.0 {
+            h *= nw2 / w;
+        }
+        w = nw2;
+    }
+    if rep.1 == Repeat::Round {
+        let nh2 = round(area.h, h);
+        if auto_w && rep.0 != Repeat::Round && h > 0.0 {
+            w *= nh2 / h;
+        }
+        h = nh2;
+    }
+    (w, h)
+}
+
+/// The coordinate inside its tile of page coordinate `v` on one axis (None between or outside the tiles):
+/// the area starts at `a0` with length `alen`, a tile of length `t` sits at `o`.
+fn tile_local(v: f32, mode: Repeat, a0: f32, alen: f32, o: f32, t: f32) -> Option<f32> {
+    let wrap = |d: f32, len: f32| d - crate::font::raster::libm_floor(d / len) as f32 * len;
+    match mode {
+        Repeat::Repeat | Repeat::Round => Some(wrap(v - o, t)),
+        Repeat::NoRepeat => {
+            let d = v - o;
+            (0.0..t).contains(&d).then_some(d)
+        }
+        Repeat::Space => {
+            let n = crate::font::raster::libm_floor(alen / t + 1e-4);
+            if n < 2 {
+                let d = v - o;
+                return (n == 1 && (0.0..t).contains(&d)).then_some(d);
+            }
+            let period = t + (alen - n as f32 * t) / (n - 1) as f32;
+            let d = v - a0;
+            let k = crate::font::raster::libm_floor(d / period);
+            if k < 0 || k >= n {
+                return None;
+            }
+            let w = d - k as f32 * period;
+            (w < t).then_some(w)
+        }
+    }
+}
+
+/// The paint of a gradient over `area`: a function of the page point (CSS Images 3 §3.1–3.4; stops fixed up as in
+/// §3.5.3, colors mixed premultiplied in sRGB).
+fn gradient_fn(g: &crate::style::CGradient, area: Rect) -> impl Fn(f32, f32) -> Rgba + '_ {
+    use crate::css::gradient::{LinDir, RSize, Shape};
+    let sqrt = crate::font::raster::libm_sqrt;
+    let (w, h) = (area.w.max(0.0), area.h.max(0.0));
+    // The geometry: t (in pixels along the gradient line / ray) of a point, and the line's length.
+    enum Geo {
+        Lin { cx: f32, cy: f32, dx: f32, dy: f32, len: f32 },
+        Rad { cx: f32, cy: f32, rx: f32, ry: f32 },
+    }
+    let geo = match &g.shape {
+        Shape::Linear(d) => {
+            let (dx, dy) = match *d {
+                LinDir::Angle(a) => {
+                    let (s, c) = crate::css::calc::sin_cos(a);
+                    (s, -c)
+                }
+                LinDir::Corner(sx, sy) => {
+                    let n = sqrt(w * w + h * h).max(1e-6);
+                    (sx * h / n, sy * w / n)
+                }
+            };
+            let len = (w * dx).abs() + (h * dy).abs();
+            Geo::Lin { cx: area.x + w / 2.0, cy: area.y + h / 2.0, dx, dy, len }
+        }
+        Shape::Radial { circle, size, at } => {
+            let (cx, cy) = (at.0.resolve(w), at.1.resolve(h));
+            let (l, r, t, b) = (cx.abs(), (w - cx).abs(), cy.abs(), (h - cy).abs());
+            let (near_x, far_x, near_y, far_y) = (l.min(r), l.max(r), t.min(b), t.max(b));
+            let (rx, ry) = match (size, *circle) {
+                (RSize::Explicit(a, b), _) => (a.resolve(w), b.resolve(h)),
+                (RSize::ClosestSide, true) => (near_x.min(near_y), near_x.min(near_y)),
+                (RSize::FarthestSide, true) => (far_x.max(far_y), far_x.max(far_y)),
+                (RSize::ClosestCorner, true) => {
+                    let d = sqrt(near_x * near_x + near_y * near_y);
+                    (d, d)
+                }
+                (RSize::FarthestCorner, true) => {
+                    let d = sqrt(far_x * far_x + far_y * far_y);
+                    (d, d)
+                }
+                (RSize::ClosestSide, false) => (near_x, near_y),
+                (RSize::FarthestSide, false) => (far_x, far_y),
+                (RSize::ClosestCorner, false) => (near_x * core::f32::consts::SQRT_2, near_y * core::f32::consts::SQRT_2),
+                (RSize::FarthestCorner, false) => (far_x * core::f32::consts::SQRT_2, far_y * core::f32::consts::SQRT_2),
+            };
+            Geo::Rad { cx: area.x + cx, cy: area.y + cy, rx, ry }
+        }
+    };
+    let line = match geo {
+        Geo::Lin { len, .. } => len,
+        Geo::Rad { rx, .. } => rx,
+    };
+    // Stop positions in pixels, fixed up: first 0, last the line's end, never decreasing, gaps evenly spread.
+    let n = g.stops.len();
+    let mut pos: Vec<Option<f32>> = g.stops.iter().map(|s| s.1.map(|p| p.resolve(line))).collect();
+    if n > 0 {
+        if pos[0].is_none() {
+            pos[0] = Some(0.0);
+        }
+        if pos[n - 1].is_none() {
+            pos[n - 1] = Some(line);
+        }
+    }
+    let mut maxp = f32::NEG_INFINITY;
+    for p in pos.iter_mut().flatten() {
+        maxp = maxp.max(*p);
+        *p = maxp;
+    }
+    let mut i = 0;
+    while i < n {
+        if pos[i].is_none() {
+            let a = i - 1;
+            let mut z = i;
+            while pos[z].is_none() {
+                z += 1;
+            }
+            let (pa, pz) = (pos[a].unwrap_or(0.0), pos[z].unwrap_or(0.0));
+            for (k, p) in pos.iter_mut().enumerate().take(z).skip(i) {
+                *p = Some(pa + (pz - pa) * (k - a) as f32 / (z - a) as f32);
+            }
+            i = z;
+        }
+        i += 1;
+    }
+    let stops: Vec<(f32, Rgba)> = pos.into_iter().zip(g.stops.iter()).map(|(p, s)| (p.unwrap_or(0.0), s.0)).collect();
+    let repeating = g.repeating;
+    move |x: f32, y: f32| -> Rgba {
+        let Some(&(first, c0)) = stops.first() else { return Rgba::TRANSPARENT };
+        let (last, cl) = stops[stops.len() - 1];
+        let mut t = match geo {
+            Geo::Lin { cx, cy, dx, dy, len } => (x - cx) * dx + (y - cy) * dy + len / 2.0,
+            Geo::Rad { cx, cy, rx, ry } => {
+                if rx <= 0.0 || ry <= 0.0 {
+                    return cl;
+                }
+                let (u, v) = ((x - cx) / rx, (y - cy) / ry);
+                sqrt(u * u + v * v) * rx
+            }
+        };
+        if repeating {
+            let period = last - first;
+            if period <= 1e-6 {
+                return cl;
+            }
+            let d = t - first;
+            t = first + d - crate::font::raster::libm_floor(d / period) as f32 * period;
+        }
+        if t <= first {
+            return c0;
+        }
+        if t >= last {
+            return cl;
+        }
+        let k = stops.iter().position(|s| s.0 > t).unwrap_or(stops.len() - 1);
+        let (pa, ca) = stops[k - 1];
+        let (pb, cb) = stops[k];
+        let f = if pb > pa { ((t - pa) / (pb - pa)) as f64 } else { 1.0 };
+        // Premultiplied mixing.
+        let a = ca.a + (cb.a - ca.a) * f;
+        if a <= 0.0 {
+            return Rgba::TRANSPARENT;
+        }
+        let mix = |p: f64, q: f64| (p * ca.a + (q * cb.a - p * ca.a) * f) / a;
+        Rgba { r: mix(ca.r, cb.r), g: mix(ca.g, cb.g), b: mix(ca.b, cb.b), a }
+    }
+}
+
+/// The horizontal span of a rounded rectangle at height `y` (None above or below it).
+fn rrect_span(r: Rect, k: &Radii, y: f32) -> Option<(f32, f32)> {
+    if y < r.y || y >= r.bottom() {
+        return None;
+    }
+    let sqrt = crate::font::raster::libm_sqrt;
+    // How far a corner of radii (rx, ry) pulls the edge in at distance d (0..ry) from the corner's straight part.
+    let pull = |(rx, ry): (f32, f32), d: f32| if rx <= 0.0 || ry <= 0.0 || d <= 0.0 { 0.0 } else { let t = (d / ry).min(1.0); rx * (1.0 - sqrt(1.0 - t * t)) };
+    let top = |c: (f32, f32)| r.y + c.1 - y;
+    let bottom = |c: (f32, f32)| y - (r.bottom() - c.1);
+    let xl = r.x + pull(k[0], top(k[0])).max(pull(k[3], bottom(k[3])));
+    let xr = r.right() - pull(k[1], top(k[1])).max(pull(k[2], bottom(k[2])));
+    (xr > xl).then_some((xl, xr))
+}
+
+/// Fills a rounded rectangle (minus `hole`), with smooth edges: 4 samples down each pixel row, exact coverage across.
+/// `color` gives the paint at a page point.
+fn fill_rrect(t: &mut Target, clip: (i32, i32, i32, i32), r: Rect, radii: &Radii, hole: Option<&(Rect, Radii)>, color: &dyn Fn(f32, f32) -> Rgba) {
+    // Edges snapped to whole pixels, as the plain rectangles are (the corners stay smooth).
+    let snap = |r: Rect| {
+        let (x0, y0) = (floor(r.x - t.scroll_x + 0.5) as f32, floor(r.y - t.scroll_y + 0.5) as f32);
+        let (x1, y1) = (floor(r.right() - t.scroll_x + 0.5) as f32, floor(r.bottom() - t.scroll_y + 0.5) as f32);
+        Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    };
+    let r = snap(r);
+    let hole = hole.map(|(h, k)| (snap(*h), *k));
+    let x0 = floor(r.x).max(clip.0);
+    let x1 = (floor(r.right()) + 1).min(clip.2);
+    let y0 = floor(r.y).max(clip.1);
+    let y1 = (floor(r.bottom()) + 1).min(clip.3);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let mut cov = alloc::vec![0.0f32; (x1 - x0) as usize];
+    let add = |a: f32, b: f32, sign: f32, cov: &mut [f32]| {
+        let (a, b) = (a.max(x0 as f32), b.min(x1 as f32));
+        if b <= a {
+            return;
+        }
+        let (ia, ib) = (floor(a), floor(b));
+        for px in ia..=ib.min(x1 - 1) {
+            let lo = a.max(px as f32);
+            let hi = b.min(px as f32 + 1.0);
+            if hi > lo {
+                cov[(px - x0) as usize] += sign * (hi - lo);
+            }
+        }
+    };
+    for y in y0..y1 {
+        cov.iter_mut().for_each(|c| *c = 0.0);
+        for sub in 0..4 {
+            let sy = y as f32 + (sub as f32 + 0.5) / 4.0;
+            if let Some((a, b)) = rrect_span(r, radii, sy) {
+                add(a, b, 0.25, &mut cov);
+                if let Some((h, k)) = &hole
+                    && let Some((ha, hb)) = rrect_span(*h, k, sy)
+                {
+                    let (ha, hb) = (ha.max(a), hb.min(b));
+                    if hb > ha {
+                        add(ha, hb, -0.25, &mut cov);
+                    }
+                }
+            }
+        }
+        let row = y as usize * t.stride;
+        let py = y as f32 + 0.5 + t.scroll_y;
+        for (i, c) in cov.iter().enumerate() {
+            if *c > 0.001 {
+                let col = color((x0 + i as i32) as f32 + 0.5 + t.scroll_x, py);
+                let k = (c.min(1.0) * col.a as f32 * 255.0 + 0.5) as u32;
+                if k == 0 {
+                    continue;
+                }
+                let p = &mut t.pixels[row + x0 as usize + i];
+                *p = blend(*p, col, k);
+            }
         }
     }
 }

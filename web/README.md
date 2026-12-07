@@ -30,6 +30,10 @@
       proprii (fără bibliotecă), exacte la multiplii de 90°;
     - `aspect-ratio` (CSS Sizing 4): înălțimea din lățime sau invers, pentru blocuri, float-uri, cutii absolute,
       elemente flex și imagini (cu `box-sizing`); cutia crește după conținut cât timp `min-height` e `auto`;
+    - `gradient`: `linear-gradient()`, `radial-gradient()` și formele `repeating-` (CSS Images 3), ca fundal;
+      `background-size` (inclusiv `cover` / `contain`), `background-repeat` pe fiecare axă (`space`, `round`);
+    - colțurile rotunjite (`border-radius` și prescurtarea cu `/`): fundalul și chenarul (un inel, când laturile au
+      aceeași culoare) se desenează cu margini netede;
     - transformările (`transform`, `transform-origin`, `translate`, `rotate`, `scale`; CSS Transforms 1 și 2, doar
       2D): citite în `props`, calculate în `style` ca matrice;
     - `media`: `@media` (tipuri, `and` / `or` / `not`, `min-` / `max-`, sintaxa cu intervale `600px < width <= 900px`,
@@ -89,6 +93,9 @@
     apoi cutiile poziționate după `z-index`; desenarea într-un tablou de pixeli 0x00RRGGBB, derulat și tăiat, cu
     amestec pentru transparență și glifele netezite; `DisplayList::hit` = testul de lovire (ce element e sub un punct).
     Fundalul paginii vine de la `html` sau, dacă lipsește, de la `body` (ca în standard).
+    Fundalurile: culoarea, apoi imaginea (`url()` prin `Images::url_picture`, cu transparență, sau un degrade),
+    așezată în cutia de umplere, mărită, poziționată și repetată ca în CSS Backgrounds 3; marginile se aliniază
+    la pixeli ca dreptunghiurile simple.
     Un element transformat se desenează ca unitate, apoi tot ce a desenat trece prin matricea lui: dreptunghiurile
     rămân dreptunghiuri la mutări, scalări și sferturi de tură, altfel devin patrulatere umplute; textul se mută (și se
     mărește la o scalare uniformă), dar nu se rotește încă; testul de lovire urmează cutia mutată. Încă lipsește:

@@ -193,7 +193,11 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     for (_, href) in links(&html, &["stylesheet"]) {
         let file = resolve(root, path, &href);
         if let Ok(css) = std::fs::read(&file) {
-            let sheet = Sheet::parse(&String::from_utf8_lossy(&css), Origin::Author);
+            let mut sheet = Sheet::parse(&String::from_utf8_lossy(&css), Origin::Author);
+            // Its url() addresses are relative to the sheet's own file.
+            let f2 = file.clone();
+            let root2 = root.to_path_buf();
+            sheet.resolve_urls(&|u| format!("file://{}", resolve(&root2, &f2, u).display()));
             for (imp, _) in &sheet.imports {
                 if let Ok(c) = std::fs::read(resolve(root, &file, imp)) {
                     sheets.push(Sheet::parse(&String::from_utf8_lossy(&c), Origin::Author));
@@ -204,6 +208,23 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     }
     sheets.extend(style_elements(&doc, &dev).iter().map(|s| Sheet::parse(s, Origin::Author)));
     let st = style_document(&doc, &sheets, dev);
+    let mut pics = pics;
+    // Background pictures, by the address the style gives.
+    let mut stack = vec![Document::ROOT];
+    while let Some(n) = stack.pop() {
+        stack.extend(doc.children(n).iter());
+        let Some(u) = st.get(n).and_then(|s| s.background_image.clone()) else { continue };
+        if pics.1.contains_key(&*u) {
+            continue;
+        }
+        let file = match u.strip_prefix("file://") {
+            Some(f) => PathBuf::from(f),
+            None => resolve(root, path, &u),
+        };
+        if let Some(p) = std::fs::read(file).ok().and_then(|d| decode(&d)) {
+            pics.1.insert(String::from(&*u), p);
+        }
+    }
     let fonts = fonts();
     let lay = cyber_web::layout::layout(&doc, &st, fonts, &pics, W as f32, H as f32);
     let list = build(&lay);
@@ -213,7 +234,34 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
 }
 
 /// The decoded `<img>` pictures of a page, by element.
-struct Pics(std::collections::HashMap<NodeId, (Vec<u32>, usize, usize)>);
+struct Pics(std::collections::HashMap<NodeId, (Vec<u32>, usize, usize)>, std::collections::HashMap<String, (Vec<u32>, usize, usize)>);
+
+/// A PNG, JPEG, GIF or WebP picture's pixels.
+fn decode(data: &[u8]) -> Option<(Vec<u32>, usize, usize)> {
+    use imagini_host::{gif, jpeg, png, webp};
+    if data.starts_with(b"\x89PNG") {
+        // Keep the transparency: the top byte is 255 - alpha, the color straight (un-composited from white).
+        let (p, alpha) = png::decode_alpha(data).ok()?;
+        let mut px = p.pixels;
+        if !alpha.is_empty() {
+            for (v, &a) in px.iter_mut().zip(alpha.iter()) {
+                let un = |c: u32| if a == 0 { 0 } else { ((c as i32 - (255 - a as i32)).max(0) * 255 / a as i32).min(255) as u32 };
+                *v = (255 - a as u32) << 24 | un(*v >> 16 & 0xFF) << 16 | un(*v >> 8 & 0xFF) << 8 | un(*v & 0xFF);
+            }
+        }
+        return Some((px, p.width, p.height));
+    }
+    let pic = if data.starts_with(&[0xFF, 0xD8]) {
+        jpeg::decode(data)
+    } else if gif::is_gif(data) {
+        gif::decode(data)
+    } else if webp::is_webp(data) {
+        webp::decode(data)
+    } else {
+        return None;
+    };
+    pic.ok().map(|p| (p.pixels, p.width, p.height))
+}
 
 impl cyber_web::layout::Resources for Pics {
     fn image_size(&self, node: NodeId) -> Option<(f32, f32)> {
@@ -225,11 +273,13 @@ impl Images for Pics {
     fn picture(&self, node: NodeId) -> Option<(&[u32], usize, usize)> {
         self.0.get(&node).map(|p| (&p.0[..], p.1, p.2))
     }
+    fn url_picture(&self, url: &str) -> Option<(&[u32], usize, usize)> {
+        self.1.get(url).map(|p| (&p.0[..], p.1, p.2))
+    }
 }
 
 /// Loads the page's pictures; refuses a page with an element we cannot draw at all.
 fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
-    use imagini_host::{gif, jpeg, png, webp};
     let mut out = std::collections::HashMap::new();
     let mut stack = vec![Document::ROOT];
     while let Some(n) = stack.pop() {
@@ -243,25 +293,14 @@ fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
             "img" => {
                 let Some(src) = e.attr("src").map(str::trim).filter(|s| !s.is_empty()) else { continue };
                 let Ok(data) = std::fs::read(resolve(root, path, src)) else { continue };
-                let pic = if data.starts_with(b"\x89PNG") {
-                    png::decode(&data)
-                } else if data.starts_with(&[0xFF, 0xD8]) {
-                    jpeg::decode(&data)
-                } else if gif::is_gif(&data) {
-                    gif::decode(&data)
-                } else if webp::is_webp(&data) {
-                    webp::decode(&data)
-                } else {
-                    continue;
-                };
-                if let Ok(p) = pic {
-                    out.insert(n, (p.pixels, p.width, p.height));
+                if let Some(p) = decode(&data) {
+                    out.insert(n, p);
                 }
             }
             _ => {}
         }
     }
-    Ok(Pics(out))
+    Ok(Pics(out, std::collections::HashMap::new()))
 }
 
 /// The `fuzzy` allowance of a test: (max difference per channel, number of differing pixels).

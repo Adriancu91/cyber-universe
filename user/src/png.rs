@@ -267,6 +267,16 @@ pub fn is_png(data: &[u8]) -> bool {
 
 /// Decodes a PNG file.
 pub fn decode(data: &[u8]) -> Result<Picture, String> {
+    decode_inner(data, false).map(|p| p.0)
+}
+
+/// Decodes a PNG file and keeps its transparency: the second part is every pixel's alpha (0 = clear), empty when the
+/// picture has none. `pixels` stay composited over white, as `decode` gives them.
+pub fn decode_alpha(data: &[u8]) -> Result<(Picture, Vec<u8>), String> {
+    decode_inner(data, true)
+}
+
+fn decode_inner(data: &[u8], want_alpha: bool) -> Result<(Picture, Vec<u8>), String> {
     if !is_png(data) {
         return Err(String::from("nu e un fisier PNG"));
     }
@@ -338,6 +348,8 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
         return Err(alloc::format!("date PNG incomplete ({} din {} octeti)", raw.len(), total));
     }
     let mut pixels = alloc::vec![0u32; w * h];
+    let has_alpha = want_alpha && (ctype == 4 || ctype == 6 || !alpha.is_empty());
+    let mut alphas: Vec<u8> = if has_alpha { alloc::vec![255u8; w * h] } else { Vec::new() };
     let mut offset = 0;
     for pass in passes {
         let (pw, ph, stride) = dims(pass);
@@ -409,6 +421,9 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
                 };
                 let over = |c: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32)) / 255) & 0xFF;
                 pixels[(y0 + y * dy) * w + x0 + x * dx] = over(r) << 16 | over(g) << 8 | over(b);
+                if has_alpha {
+                    alphas[(y0 + y * dy) * w + x0 + x * dx] = a;
+                }
             }
         }
     }
@@ -420,7 +435,7 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
         _ => "RGBA",
     };
     let inter = if interlace == 1 { ", intretesut" } else { "" };
-    Ok(Picture { width: w, height: h, pixels, kind: alloc::format!("{} {} biti{}", name, depth, inter) })
+    Ok((Picture { width: w, height: h, pixels, kind: alloc::format!("{} {} biti{}", name, depth, inter) }, alphas))
 }
 
 fn paeth(a: u8, b: u8, c: u8) -> u8 {

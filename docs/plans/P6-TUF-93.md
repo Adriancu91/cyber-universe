@@ -114,3 +114,10 @@
   - `aspect-ratio` (CSS Sizing 4 §5) pentru blocuri, float-uri, cutii absolute, elemente flex și imagini, cu
     regula de creștere după conținut; teste în `web/tests/layout.rs`;
   - WPT: așezarea de bază **5095**, flex / grid **1173**; bara **26,5 %**.
+- **7 dec, desenul modern:** colțuri rotunjite (`border-radius`), degradeuri (`linear-` / `radial-gradient`,
+  `repeating-`), imagini de fundal (`url()`, cu `background-size`, poziție, `repeat` / `space` / `round`) și
+  transparența imaginilor PNG (`png::decode_alpha`, fără schimbări la `decode`); prescurtările logice
+  `border-block` / `border-inline` / `inset-block` / `inset-inline`.
+  - WPT: așezarea de bază **5286** (de la 5095); bara **26,6 %**;
+  - încă lipsește: navigatorul din OS nu descarcă încă imaginile de fundal (pasul următor), fundalul `html`
+    / `body` cu imagine pe toată pagina, mai multe straturi de fundal.
