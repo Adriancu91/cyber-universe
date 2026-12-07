@@ -95,7 +95,15 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
     let mut prev_collapsible = true;
     // (The sides where a block cut an inline box have no edges.)
     let cut = |b: BoxId, start: bool| cx.boxes[c].cuts.contains(&(b, start));
+    // Segment breaks kept as forced breaks (white-space-trim: discard-inner removes them, not <br>s).
+    let mut segs: Vec<usize> = Vec::new();
     for it in items {
+        // (Spaces on either side of a white-space-trim box's edges are collapsed after trimming: see below.)
+        if let Inline::Start(b) | Inline::End(b) = it
+            && cx.boxes[*b].style.ws_trim != 0
+        {
+            prev_collapsible = false;
+        }
         match it {
             Inline::Start(b) => out.push(A::Start(*b, if cut(*b, true) { 0.0 } else { inline_edges(&cx.boxes[*b].style, cb_w).0 })),
             Inline::End(b) => out.push(A::End(*b, if cut(*b, false) { 0.0 } else { inline_edges(&cx.boxes[*b].style, cb_w).1 })),
@@ -142,6 +150,7 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                     match c {
                         '\n' => {
                             flush(&mut word, &mut out, &mut word_start);
+                            segs.push(out.len());
                             out.push(A::Break(*b));
                             prev_collapsible = true;
                             word_start = true;
@@ -238,6 +247,95 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                 flush(&mut word, &mut out, &mut word_start);
             }
         }
+    }
+    trim_white_space(cx, c, out, &segs)
+}
+
+/// `white-space-trim` (CSS Text 4 §4.2): the collapsible spaces just before (discard-before) or after (discard-after)
+/// an inline box or inline-block go away, and all white space just inside a box's edges or the block's
+/// (discard-inner, preserved spaces, tabs and segment breaks included). Other boxes' edges do not stop the search.
+fn trim_white_space(cx: &Cx, c: BoxId, atoms: Vec<A>, segs: &[usize]) -> Vec<A> {
+    let bits = |b: BoxId| cx.boxes[b].style.ws_trim;
+    if bits(c) == 0 && !atoms.iter().any(|a| matches!(a, A::Start(b, _) | A::Atomic(b) if bits(*b) != 0)) {
+        return atoms;
+    }
+    let n = atoms.len();
+    let mut kill = alloc::vec![false; n];
+    // From `from` on (or back), across box edges other than `own`'s; `inner` also takes preserved white space.
+    let mut sweep = |from: usize, back: bool, inner: bool, own: Option<BoxId>| {
+        let mut j = from as isize;
+        while j >= 0 && (j as usize) < n {
+            let k = j as usize;
+            match &atoms[k] {
+                A::Space { collapsible: true, .. } => kill[k] = true,
+                // (Only spaces and tabs: U+3000 and the other space separators are not white space here.)
+                A::Space { text, .. } if inner && !text.is_empty() && text.bytes().all(|c| c == b' ') => kill[k] = true,
+                A::Break(_) if inner && segs.contains(&k) => kill[k] = true,
+                A::Start(b, _) | A::End(b, _) if Some(*b) != own => {}
+                _ => break,
+            }
+            j += if back { -1 } else { 1 };
+        }
+    };
+    if bits(c) & 4 != 0 {
+        // At the block's start, a leading run with segment breaks goes up to its last one (the first line keeps
+        // its indentation).
+        let run = atoms.iter().take_while(|a| matches!(a, A::Space { .. } | A::Break(_) | A::Start(..) | A::End(..))).count();
+        match (0..run).rev().find(|k| segs.contains(k)) {
+            Some(last) => sweep(last, true, true, None),
+            None => sweep(0, false, true, None),
+        }
+        sweep(n.wrapping_sub(1), true, true, None);
+    }
+    for (i, a) in atoms.iter().enumerate() {
+        match a {
+            // An inline-block (a block container, not a replaced box or a flex / grid one): before and after it.
+            A::Atomic(b)
+                if cx.boxes[*b].style.display == crate::style::Display::InlineBlock && cx.boxes[*b].kind != super::Kind::Replaced =>
+            {
+                let t = bits(*b);
+                if t & 1 != 0 && i > 0 {
+                    sweep(i - 1, true, false, None);
+                }
+                if t & 2 != 0 {
+                    sweep(i + 1, false, false, None);
+                }
+            }
+            A::Start(b, _) => {
+                let t = bits(*b);
+                if t & 1 != 0 && i > 0 {
+                    sweep(i - 1, true, false, Some(*b));
+                }
+                if t & 4 != 0 {
+                    sweep(i + 1, false, true, Some(*b));
+                }
+            }
+            A::End(b, _) => {
+                let t = bits(*b);
+                if t & 4 != 0 && i > 0 {
+                    sweep(i - 1, true, true, Some(*b));
+                }
+                if t & 2 != 0 {
+                    sweep(i + 1, false, false, Some(*b));
+                }
+            }
+            _ => {}
+        }
+    }
+    // The collapsible spaces left: one in a row (across box edges) stays.
+    let mut out = Vec::with_capacity(n);
+    let mut prev_space = false;
+    for (a, k) in atoms.into_iter().zip(kill) {
+        if k {
+            continue;
+        }
+        match a {
+            A::Space { collapsible: true, .. } if prev_space => continue,
+            A::Space { collapsible: true, .. } => prev_space = true,
+            A::Start(..) | A::End(..) => {}
+            _ => prev_space = false,
+        }
+        out.push(a);
     }
     out
 }

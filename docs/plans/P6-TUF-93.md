@@ -569,3 +569,8 @@
   (`pre-wrap` / `pre` după `white-space`), `cols` × `rows` ca mărime implicită (lățimea rămâne automată într-un
   flex pe coloană, ca să se poată întinde), conținutul tăiat la margine, fără `line-clamp`. Așezare **8811**
   (+20), flex / grid **1576**, nicio pierdere.
+- **7 dec (`white-space-trim`, `white-space-collapse`):** `discard-before` / `discard-after` scot spațiile
+  care se pot strânge de lângă o cutie inline sau inline-block (cele păstrate rămân); `discard-inner` scoate tot
+  spațiul alb de la marginile interioare (spații, tab-uri, rânduri noi păstrate; nu U+3000), iar la începutul unui
+  bloc doar până la ultimul rând nou. Spațiile rămase alăturate se strâng după tăiere. `white-space-collapse` e
+  citit și ținut în `white-space`. Așezare **8827** (+16), nicio pierdere.

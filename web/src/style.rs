@@ -547,6 +547,8 @@ pub struct ComputedStyle {
     pub word_break_phrase: bool,
     /// `text-wrap-style: balance`.
     pub wrap_balance: bool,
+    /// `white-space-trim` bits: 1 discard-before, 2 discard-after, 4 discard-inner.
+    pub ws_trim: u8,
     /// `line-break: anywhere`: a break opportunity between any two characters, spaces included.
     pub line_break_anywhere: bool,
     /// line-break: loose (CSS Text 3 §5.3: lines may start with some CJK marks).
@@ -712,6 +714,7 @@ impl ComputedStyle {
             word_break_keep: false,
             word_break_phrase: false,
             wrap_balance: false,
+            ws_trim: 0,
             line_break_anywhere: false,
             line_break_loose: false,
             text_justify_none: false,
@@ -947,6 +950,8 @@ impl ComputedStyle {
             TabSize => self.tab_size = src.tab_size,
             MarginTrim => self.margin_trim = src.margin_trim,
             TextWrapStyle => self.wrap_balance = src.wrap_balance,
+            WhiteSpaceTrim => self.ws_trim = src.ws_trim,
+            WhiteSpaceCollapse => self.white_space = src.white_space,
             TextWrapMode => self.white_space = src.white_space,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
@@ -1462,6 +1467,22 @@ impl ComputedStyle {
             TextJustify => self.text_justify_none = kw(v) == "none",
             MarginTrim => self.margin_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
             TextWrapStyle => self.wrap_balance = kw(v) == "balance",
+            WhiteSpaceTrim => self.ws_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
+            // white-space-collapse is kept in white-space with the wrapping (discard and preserve-spaces are not
+            // done: they keep the current value).
+            WhiteSpaceCollapse => {
+                use crate::style::WhiteSpace as W;
+                let wraps = self.white_space.wraps();
+                self.white_space = match kw(v) {
+                    "collapse" if wraps => W::Normal,
+                    "collapse" => W::NoWrap,
+                    "preserve" if wraps => W::PreWrap,
+                    "preserve" => W::Pre,
+                    "preserve-breaks" => W::PreLine,
+                    "break-spaces" => W::BreakSpaces,
+                    _ => self.white_space,
+                };
+            }
             // text-wrap-mode is kept in white-space (which is its shorthand, with the collapsing part).
             TextWrapMode => {
                 use crate::style::WhiteSpace as W;

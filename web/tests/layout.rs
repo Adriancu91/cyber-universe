@@ -999,3 +999,22 @@ fn textarea_shows_its_text_in_its_cols_and_rows() {
     let t: String = texts(&d, &l, "#a").into_iter().map(|t| t.2).collect();
     assert!(t.contains("a    b"), "{t:?}");
 }
+
+#[test]
+fn white_space_trim_discards_spaces_at_box_edges() {
+    let line = |html: &str| texts_line(html);
+    // discard-before / -after take the collapsible space outside the box; discard-inner the spaces inside it.
+    assert_eq!(line(r#"<div id=a>a <span style="white-space-trim:discard-before">b</span></div>"#), "ab");
+    assert_eq!(line(r#"<div id=a><span style="white-space-trim:discard-after">a</span> b</div>"#), "ab");
+    assert_eq!(line(r#"<div id=a>a <span style="white-space-trim:discard-before discard-inner"> b </span> c</div>"#), "ab c");
+    // Preserved spaces outside a box stay; inside, discard-inner takes them too.
+    assert_eq!(line(r#"<div id=a style="white-space:pre">a <span style="white-space-trim:discard-before">b</span></div>"#), "a b");
+    assert_eq!(line(r#"<div id=a style="white-space:pre">[<span style="white-space-trim:discard-inner">  b  </span>]</div>"#), "[b]");
+}
+
+/// The text of #a's first line, as one string.
+fn texts_line(html: &str) -> String {
+    let (d, l) = lay(html, 300.0);
+    let b = l.of_node[node(&d, "#a")][0];
+    l.boxes[b].lines[0].pieces.iter().filter_map(|p| if let Piece::Text { text, .. } = p { Some(text.clone()) } else { None }).collect()
+}

@@ -116,6 +116,8 @@ props! {
     MarginTrim = "margin-trim", false;
     TextWrapMode = "text-wrap-mode", true;
     TextWrapStyle = "text-wrap-style", true;
+    WhiteSpaceTrim = "white-space-trim", false;
+    WhiteSpaceCollapse = "white-space-collapse", true;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
     CounterReset = "counter-reset", false;
@@ -604,6 +606,24 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         }
         return if v.is_empty() { None } else { Some(Sv::Int(bits)) };
     }
+    // white-space-trim: none | discard-before || discard-after || discard-inner, as bits (1, 2, 4).
+    if p == WhiteSpaceTrim {
+        let mut bits = 0;
+        for c in v {
+            let b = match kw(c, &["none", "discard-before", "discard-after", "discard-inner"])? {
+                "none" if v.len() == 1 => return Some(Sv::Int(0)),
+                "discard-before" => 1,
+                "discard-after" => 2,
+                "discard-inner" => 4,
+                _ => return None,
+            };
+            if bits & b != 0 {
+                return None;
+            }
+            bits |= b;
+        }
+        return if v.is_empty() { None } else { Some(Sv::Int(bits)) };
+    }
     if matches!(p, CounterReset | CounterSet | CounterIncrement) {
         if let [c] = v
             && kw(c, &["none"]).is_some()
@@ -962,6 +982,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         OverflowWrap => kw(c, &["normal", "break-word", "anywhere"]).map(Sv::Kw),
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word", "auto-phrase"]).map(Sv::Kw),
         TextWrapMode => kw(c, &["wrap", "nowrap"]).map(Sv::Kw),
+        WhiteSpaceCollapse => kw(c, &["collapse", "discard", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"]).map(Sv::Kw),
         TextWrapStyle => kw(c, &["auto", "balance", "stable", "pretty"]).map(Sv::Kw),
         LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
         TextJustify => kw(c, &["auto", "none", "inter-word", "inter-character", "distribute"]).map(Sv::Kw),
