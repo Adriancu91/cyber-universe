@@ -582,3 +582,8 @@
   nu le facem (de ex. `inline list-item`) se aruncă. Așezare **8845** (−1), flex / grid **1591** (+15): 42
   câștigate, 28 pierdute — toate pierderile treceau din întâmplare (ambele părți ieșeau blocuri) și cer acum
   lucruri pe care nu le avem (`flow-start`/`flow-end`, scripturi, subgrid în grid-lanes).
+- **7 dec (`flow-start`/`flow-end`, subgrid în grid-lanes, `contain`):** `flow-start` / `flow-end` se aliniază ca
+  `flex-start` / `flex-end`. Un container grid-lanes cu `grid-template-columns: subgrid` (pe axa lanelor) e acum
+  subgrid: lanele lui sunt pistele date de părinte; `grid-template-areas` numesc liniile lanelor. `contain`
+  (layout / paint / content / strict) și `container-type: size` fac un context de formatare nou și opresc
+  subgrid-ul (dimensiunea „size” nu e încă făcută). Flex / grid **1619** (+28), nicio pierdere.

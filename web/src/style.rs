@@ -549,6 +549,11 @@ pub struct ComputedStyle {
     pub wrap_balance: bool,
     /// `white-space-trim` bits: 1 discard-before, 2 discard-after, 4 discard-inner.
     pub ws_trim: u8,
+    /// `contain` bits (1 layout, 2 paint, 4 size, 8 inline-size, 16 style); only layout / paint containment are
+    /// done (a new formatting context).
+    pub contain: u8,
+    /// `container-type` is not normal (the box is a query container: an independent formatting context).
+    pub container: bool,
     /// `line-break: anywhere`: a break opportunity between any two characters, spaces included.
     pub line_break_anywhere: bool,
     /// line-break: loose (CSS Text 3 §5.3: lines may start with some CJK marks).
@@ -715,6 +720,8 @@ impl ComputedStyle {
             word_break_phrase: false,
             wrap_balance: false,
             ws_trim: 0,
+            contain: 0,
+            container: false,
             line_break_anywhere: false,
             line_break_loose: false,
             text_justify_none: false,
@@ -951,6 +958,8 @@ impl ComputedStyle {
             MarginTrim => self.margin_trim = src.margin_trim,
             TextWrapStyle => self.wrap_balance = src.wrap_balance,
             WhiteSpaceTrim => self.ws_trim = src.ws_trim,
+            Contain => self.contain = src.contain,
+            ContainerType => self.container = src.container,
             WhiteSpaceCollapse => self.white_space = src.white_space,
             TextWrapMode => self.white_space = src.white_space,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
@@ -1468,6 +1477,8 @@ impl ComputedStyle {
             MarginTrim => self.margin_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
             TextWrapStyle => self.wrap_balance = kw(v) == "balance",
             WhiteSpaceTrim => self.ws_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
+            Contain => self.contain = if let Sv::Int(i) = v { *i as u8 } else { 0 },
+            ContainerType => self.container = matches!(kw(v), "size" | "inline-size"),
             // white-space-collapse is kept in white-space with the wrapping (discard and preserve-spaces are not
             // done: they keep the current value).
             WhiteSpaceCollapse => {

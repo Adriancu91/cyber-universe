@@ -195,6 +195,9 @@ pub fn is_formatting_root(b: &LBox) -> bool {
         || s.overflow_x != Overflow::Visible && s.overflow_x != Overflow::Clip
         || matches!(s.display, Display::FlowRoot | Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid)
         || s.used_line_clamp().is_some()
+        // Layout and paint containment, and query containers (CSS Contain 2 §3.2, §3.4; Conditional 5 §6).
+        || s.contain & 3 != 0
+        || s.container
 }
 
 /// Lays out the root element's box in the initial containing block (the viewport).

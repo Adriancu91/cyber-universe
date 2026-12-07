@@ -118,6 +118,8 @@ props! {
     TextWrapStyle = "text-wrap-style", true;
     WhiteSpaceTrim = "white-space-trim", false;
     WhiteSpaceCollapse = "white-space-collapse", true;
+    Contain = "contain", false;
+    ContainerType = "container-type", false;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
     CounterReset = "counter-reset", false;
@@ -606,6 +608,29 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         }
         return if v.is_empty() { None } else { Some(Sv::Int(bits)) };
     }
+    // contain: none | strict | content | [size | inline-size] || layout || style || paint, as bits (1 layout, 2 paint,
+    // 4 size, 8 inline-size, 16 style).
+    if p == Contain {
+        let mut bits = 0;
+        for c in v {
+            let b = match kw(c, &["none", "strict", "content", "size", "inline-size", "layout", "style", "paint"])? {
+                "none" | "strict" | "content" if v.len() > 1 => return None,
+                "none" => 0,
+                "strict" => 1 | 2 | 4 | 16,
+                "content" => 1 | 2 | 16,
+                "layout" => 1,
+                "paint" => 2,
+                "size" => 4,
+                "inline-size" => 8,
+                _ => 16,
+            };
+            if bits & b != 0 || (b & 12 != 0 && bits & 12 != 0) {
+                return None;
+            }
+            bits |= b;
+        }
+        return if v.is_empty() { None } else { Some(Sv::Int(bits)) };
+    }
     // white-space-trim: none | discard-before || discard-after || discard-inner, as bits (1, 2, 4).
     if p == WhiteSpaceTrim {
         let mut bits = 0;
@@ -1016,6 +1041,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         OverflowWrap => kw(c, &["normal", "break-word", "anywhere"]).map(Sv::Kw),
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word", "auto-phrase"]).map(Sv::Kw),
         TextWrapMode => kw(c, &["wrap", "nowrap"]).map(Sv::Kw),
+        ContainerType => kw(c, &["normal", "size", "inline-size", "scroll-state"]).map(Sv::Kw),
         WhiteSpaceCollapse => kw(c, &["collapse", "discard", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"]).map(Sv::Kw),
         TextWrapStyle => kw(c, &["auto", "balance", "stable", "pretty"]).map(Sv::Kw),
         LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
@@ -1057,7 +1083,11 @@ fn align(p: Prop, v: &[&Cv]) -> Option<Sv> {
             ("left", "safe left"),
             ("right", "safe right"),
         ];
-        let k = kw(v.first()?, &SAFE.map(|x| x.0))?;
+        let k = match kw(v.first()?, &["flow-start", "flow-end"]) {
+            Some("flow-start") => "flex-start",
+            Some(_) => "flex-end",
+            None => kw(v.first()?, &SAFE.map(|x| x.0))?,
+        };
         return SAFE.iter().find(|x| x.0 == k).map(|x| Sv::Kw(x.1));
     }
     let k = match v {
@@ -1067,6 +1097,9 @@ fn align(p: Prop, v: &[&Cv]) -> Option<Sv> {
             let other = if kw(a, &["legacy"]).is_some() { b } else { a };
             kw(other, &["left", "right", "center"])?
         }
+        // flow-start / flow-end align like flex-start / flex-end (in flex and grid-lanes containers).
+        [c] if kw(c, &["flow-start"]).is_some() => "flex-start",
+        [c] if kw(c, &["flow-end"]).is_some() => "flex-end",
         [c] => kw(c, ALIGN)?,
         [a, b] if kw(b, &["baseline"]).is_some() => match kw(a, &["first", "last"])? {
             "first" => "baseline",

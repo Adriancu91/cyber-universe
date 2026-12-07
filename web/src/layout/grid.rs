@@ -140,9 +140,12 @@ pub struct SubState {
 }
 
 /// The axes (columns, rows) on which a grid item is a subgrid: a grid container whose track list is `subgrid`.
+/// A grid-lanes container is a subgrid only on its lane axis (CSS Grid 3 §2.6).
 fn sub_axes(s: &ComputedStyle) -> [bool; 2] {
-    let grid = matches!(s.display, Display::Grid | Display::InlineGrid) && !s.grid_lanes;
-    [grid && s.grid_columns.first() == Some(&CItem::Subgrid), grid && s.grid_rows.first() == Some(&CItem::Subgrid)]
+    // (Contained boxes and query containers are independent formatting contexts, never subgrids.)
+    let grid = matches!(s.display, Display::Grid | Display::InlineGrid) && s.contain & 3 == 0 && !s.container;
+    let (c, r) = if s.grid_lanes { (!s.lanes_rows(), s.lanes_rows()) } else { (true, true) };
+    [grid && c && s.grid_columns.first() == Some(&CItem::Subgrid), grid && r && s.grid_rows.first() == Some(&CItem::Subgrid)]
 }
 
 /// The margin, border and padding of an item at the start and end of an axis (0: columns, 1: rows).
@@ -1372,6 +1375,24 @@ fn lanes_setup_list(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>, 
     if axis.tracks.is_empty() {
         axis.tracks.push(CTrack::MinMax(CBreadth::Auto, CBreadth::Auto));
     }
+    // grid-template-areas name the lines of the lane axis (§7.3).
+    let areas = &cs.grid_areas;
+    let mut done: Vec<&String> = Vec::new();
+    for (y, r) in areas.iter().enumerate() {
+        for (x, nm) in r.iter().enumerate() {
+            if nm == "." || done.contains(&nm) {
+                continue;
+            }
+            done.push(nm);
+            let (a, z) = if row {
+                (y, areas.iter().rposition(|rr| &rr[x] == nm).unwrap_or(y) + 1)
+            } else {
+                (x, r.iter().rposition(|m| m == nm).unwrap_or(x) + 1)
+            };
+            axis.names.push((alloc::format!("{}-start", nm), a));
+            axis.names.push((alloc::format!("{}-end", nm), z));
+        }
+    }
     let n = axis.tracks.len() as i32;
     let mut items = Vec::new();
     let mut spans = Vec::new();
@@ -1503,6 +1524,21 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
             l.auto_fit = Some((start, start + count as usize * r.1));
         }
     }
+    // A subgrid on the lane axis: the lanes are the tracks its parent gives (CSS Grid 3 §2.6).
+    let axis_i = usize::from(row);
+    let mut given: Option<Vec<(f32, f32)>> = None;
+    cx.grid_sub.given.retain(|(k, axis, t)| {
+        if *k == b && *axis == axis_i && !t.is_empty() {
+            given = Some(t.clone());
+        }
+        !(*k == b && *axis == axis_i)
+    });
+    if let Some(t) = &given
+        && l.defs.len() != t.len()
+    {
+        let fixed: Vec<CItem> = t.iter().map(|x| CItem::Size(CTrack::MinMax(CBreadth::Lp(Lp::Px(x.1)), CBreadth::Lp(Lp::Px(x.1))))).collect();
+        l = lanes_setup_list(cx, b, Some(w), spec_h, Some(&fixed));
+    }
     let n = l.defs.len();
     let collapsed = lanes_collapsed(&l);
     let open = collapsed.iter().filter(|c| !**c).count();
@@ -1511,13 +1547,20 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         .filter(|c| matches!(c.span, (a, z) if !collapsed[a..z].iter().any(|x| *x)) || l.auto_fit.is_none())
         .collect();
     let stretch = matches!(if row { cs.align_content } else { cs.justify_content }, Align::Normal | Align::Stretch);
-    let sizes = size_tracks(&l.defs, &contribs, avail, l.gap, stretch, &collapsed);
+    let given = given.filter(|t| t.len() == n);
+    let sizes = match &given {
+        Some(t) => t.iter().map(|x| x.1).collect(),
+        None => size_tracks(&l.defs, &contribs, avail, l.gap, stretch, &collapsed),
+    };
     let used: f32 = sizes.iter().sum::<f32>() + l.gap * open.saturating_sub(1) as f32;
     let (off, between) = match avail {
         Some(a) => distribute(if row { cs.align_content } else { cs.justify_content }, a - used, open),
         None => (0.0, 0.0),
     };
-    let mut pos = positions(&sizes, l.gap, off, between, &collapsed);
+    let mut pos = match &given {
+        Some(t) => t.iter().map(|x| x.0).collect(),
+        None => positions(&sizes, l.gap, off, between, &collapsed),
+    };
     let lane_total = avail.unwrap_or(used);
     if cs.lanes_track_reverse {
         // Lane 1 at the end of the grid axis.

@@ -438,3 +438,13 @@ fn multi_keyword_display() {
     assert_eq!(s("#e"), Display::Block);
     assert_eq!(s("#f"), Display::Block);
 }
+
+#[test]
+fn flow_start_and_contain() {
+    let (d, st) = styled(r#"<div id=a style="justify-content: flow-end; contain: content"></div><div id=b style="contain: strict size"></div>"#, DESKTOP);
+    let a = st.get(find(&d, "#a")).unwrap();
+    assert_eq!(a.justify_content, cyber_web::style::Align::FlexEnd);
+    assert_eq!(a.contain, 1 | 2 | 16);
+    // strict with another keyword is invalid.
+    assert_eq!(st.get(find(&d, "#b")).unwrap().contain, 0);
+}
