@@ -147,10 +147,11 @@ pub(crate) fn layout_box_content(cx: &mut Cx, k: BoxId, s: &ComputedStyle, pad: 
 }
 
 /// The content-box width of an item on the cross axis of a column container (before stretching).
-fn column_item_width(cx: &mut Cx, it: &Item, w: f32, stretch: bool) -> f32 {
+/// `room` is the width offered to each line (less than `w` under flex-line-count); percentages use `w`.
+fn column_item_width(cx: &mut Cx, it: &Item, w: f32, room: f32, stretch: bool) -> f32 {
     let s = &it.s;
     let ph = it.pad.h() + it.bd.h();
-    let avail = (w - it.m(1) - it.m(3) - ph).max(0.0);
+    let avail = (room - it.m(1) - it.m(3) - ph).max(0.0);
     let spec = s.width.map(|v| lp(v, w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
     let v = match spec {
         Some(v) => v,
@@ -247,11 +248,14 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     items.sort_by_key(|it| it.s.order);
 
     // Column containers: the items' widths come first (their heights depend on them).
-    let single = cs.flex_wrap == FlexWrap::NoWrap;
+    let single = cs.flex_wrap == FlexWrap::NoWrap || cs.webkit_box;
     if !row {
+        // flex-line-count N shares the width among N lines (Flexbox 2 §6.1).
+        let n = cs.flex_line_count.max(1) as f32;
+        let room = if single { w } else { ((w - gap_cross * (n - 1.0)) / n).max(0.0) };
         for it in items.iter_mut() {
             let stretch = single && align_of(&it.s, &cs) == Align::Stretch;
-            it.cross = column_item_width(cx, it, w, stretch);
+            it.cross = column_item_width(cx, it, w, room, stretch);
         }
     }
 
@@ -316,13 +320,20 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     }
 
     // Lines (§9.3).
-    let mut lines: Vec<(usize, usize)> = Vec::new();
-    {
+    let outers: Vec<f32> = items.iter().map(|it| it.outer_main(ax, it.hypo)).collect();
+    // A balanced column of auto height takes the shortest length that fits its items on flex-line-count lines.
+    let main_avail = match main_avail {
+        None if cs.flex_balance && !cs.webkit_box && !single && cs.flex_line_count > 1 => {
+            Some(balanced_length(&outers, gap_main, cs.flex_line_count as usize))
+        }
+        m => m,
+    };
+    let collect = |limit: Option<f32>| -> Vec<(usize, usize)> {
+        let mut lines = Vec::new();
         let mut start = 0;
         let mut used = 0.0f32;
-        for i in 0..items.len() {
-            let o = items[i].outer_main(ax, items[i].hypo);
-            let breaks = !single && i > start && main_avail.is_some_and(|a| used + gap_main + o > a + 0.01);
+        for (i, &o) in outers.iter().enumerate() {
+            let breaks = !single && i > start && limit.is_some_and(|a| used + gap_main + o > a + 0.01);
             if breaks {
                 lines.push((start, i));
                 start = i;
@@ -331,8 +342,71 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 used += if i > start { gap_main + o } else { o };
             }
         }
-        if !items.is_empty() {
-            lines.push((start, items.len()));
+        if !outers.is_empty() {
+            lines.push((start, outers.len()));
+        }
+        lines
+    };
+    let mut lines = collect(main_avail);
+    // flex-wrap: balance (Flexbox 2 §9.3, §9.7): as many lines as greedy wrapping (at least flex-line-count, at
+    // most one per item), split to minimize the sum of squared gaps between each line and the container, ties
+    // going to the earlier lines holding more items. Sizes are floored at zero; a legacy -webkit-box never balances.
+    if cs.flex_balance
+        && !cs.webkit_box
+        && !single
+        && let Some(avail) = main_avail
+        && outers.len() <= 400
+    {
+        let sizes: Vec<f32> = outers.iter().map(|o| o.max(0.0)).collect();
+        let n = sizes.len();
+        let mut greedy = if n > 0 { 1 } else { 0 };
+        let mut used = 0.0f32;
+        for (i, &o) in sizes.iter().enumerate() {
+            if i > 0 && used + gap_main + o > avail + 0.01 {
+                greedy += 1;
+                used = o;
+            } else {
+                used += if i > 0 { gap_main + o } else { o };
+            }
+        }
+        let k = greedy.max(cs.flex_line_count as usize).min(n);
+        if k > 0 {
+            let mut pre = alloc::vec![0.0f32; n + 1];
+            for i in 0..n {
+                pre[i + 1] = pre[i] + sizes[i];
+            }
+            // The size of the line holding items a..b, or None when it overflows with more than one item.
+            let line = |a: usize, b: usize| {
+                let len = pre[b] - pre[a] + gap_main * (b - a - 1) as f32;
+                (b - a == 1 || len <= avail + 0.01).then(|| (avail - len) * (avail - len))
+            };
+            // best[j][i]: the least error putting items i.. on j lines, with the end of the first line.
+            let mut best = alloc::vec![alloc::vec![(f32::INFINITY, n); n + 1]; k + 1];
+            best[0][n] = (0.0, n);
+            for j in 1..=k {
+                for i in (0..n).rev() {
+                    for e in (i + 1..=n).rev() {
+                        let rest = best[j - 1][e].0;
+                        if !rest.is_finite() {
+                            continue;
+                        }
+                        let Some(c) = line(i, e) else { continue };
+                        if c + rest < best[j][i].0 - 1e-3 {
+                            best[j][i] = (c + rest, e);
+                        }
+                    }
+                }
+            }
+            if best[k][0].0.is_finite() {
+                lines.clear();
+                let (mut i, mut j) = (0, k);
+                while j > 0 {
+                    let e = best[j][i].1;
+                    lines.push((i, e));
+                    i = e;
+                    j -= 1;
+                }
+            }
         }
     }
 
@@ -630,11 +704,13 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     let gap = if row { cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 }) } else { 0.0 };
     let (mut mn, mut mx) = (0.0f32, 0.0f32);
     let mut n = 0;
+    let mut maxes = Vec::new();
     for k in cx.boxes[b].children.clone() {
         if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) {
             continue;
         }
         let (a, z) = intrinsic::margin_box_widths(cx, k);
+        maxes.push(z);
         if row {
             mn = if cs.flex_wrap == FlexWrap::NoWrap { mn + a } else { mn.max(a) };
             mx += z;
@@ -644,6 +720,16 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         }
         n += 1;
     }
+    // A balanced container with flex-line-count N: at most N lines, as narrow as they can be.
+    let lines = cs.flex_line_count as usize;
+    if cs.flex_balance && !cs.webkit_box && cs.flex_wrap != FlexWrap::NoWrap && lines > 1 && n > 0 {
+        if row {
+            return (mn, balanced_length(&maxes, gap, lines).max(mn));
+        }
+        let k = lines.min(n) as f32;
+        let g = cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
+        return (mn, mx * k + g * (k - 1.0));
+    }
     if row && n > 1 {
         let g = gap * (n - 1) as f32;
         mx += g;
@@ -652,4 +738,36 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         }
     }
     (mn, mx.max(mn))
+}
+
+/// The shortest line length at which greedy wrapping puts `sizes` (with `gap` between them) on at most `lines`
+/// lines: never less than the largest item.
+fn balanced_length(sizes: &[f32], gap: f32, lines: usize) -> f32 {
+    // (lines, longest line) of greedy wrapping at `len`.
+    let count = |len: f32| {
+        let (mut k, mut used, mut longest) = (1, 0.0f32, 0.0f32);
+        for (i, &o) in sizes.iter().enumerate() {
+            let o = o.max(0.0);
+            if i > 0 && used + gap + o > len + 1e-4 {
+                k += 1;
+                used = o;
+            } else {
+                used += if i > 0 { gap + o } else { o };
+            }
+            longest = longest.max(used);
+        }
+        (k, longest)
+    };
+    let widest = sizes.iter().fold(0.0f32, |m, &o| m.max(o));
+    let total = sizes.iter().map(|o| o.max(0.0)).sum::<f32>() + gap * sizes.len().saturating_sub(1) as f32;
+    let (mut lo, mut hi) = (widest, total.max(widest));
+    if count(lo).0 <= lines {
+        return lo;
+    }
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if count(mid).0 <= lines { hi = mid } else { lo = mid }
+    }
+    // The longest line found is an exact sum of sizes and gaps, free of the search's rounding.
+    count(hi).1
 }

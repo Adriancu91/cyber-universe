@@ -1064,3 +1064,21 @@ fn grid_lanes_dense_packing_fills_openings() {
     assert!((f("#c").y - 60.0).abs() < 0.5, "{:?}", f("#c"));
     assert!((f("#d").y - 20.0).abs() < 0.5 && f("#d").x < 1.0, "{:?}", f("#d"));
 }
+
+#[test]
+fn flex_wrap_balance_evens_lines() {
+    // Four 25px items in a 100px row with 10px gaps wrap 3 + 1 greedily; balance gives 2 + 2. flex-line-count
+    // asks for more lines, and a balanced column of auto height shrinks to fit them; -webkit-box never wraps.
+    let (d, l) = lay(
+        r#"<div style="display:flex;flex-wrap:balance;width:100px;gap:10px"><i style="width:25px;height:5px"></i><i style="width:25px;height:5px"></i><i id=a style="width:25px;height:5px"></i><i style="width:25px;height:5px"></i></div>
+        <div style="display:flex;flex-flow:row wrap balance;flex-line-count:3;width:100px"><i id=b0 style="width:10px;height:5px"></i><i id=b style="width:10px;height:5px"></i><i id=c style="width:10px;height:5px"></i></div>
+        <div id=col style="display:flex;flex-flow:column balance;flex-line-count:2;gap:20px"><i style="height:40px"></i><i style="height:40px"></i><i style="height:40px"></i></div>
+        <div style="display:-webkit-box;flex-wrap:balance;width:90px"><i id=w0 style="width:50px;height:5px"></i><i id=w style="width:50px;height:5px"></i></div>"#,
+        800.0,
+    );
+    let (a, b, c) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"), bb(&d, &l, "#c"));
+    assert_eq!((a.x, a.y), (0.0, 15.0));
+    assert!(bb(&d, &l, "#b0").y < b.y && b.y < c.y);
+    assert_eq!(bb(&d, &l, "#col").h, 100.0);
+    assert_eq!(bb(&d, &l, "#w").y, bb(&d, &l, "#w0").y);
+}

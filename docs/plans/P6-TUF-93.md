@@ -598,3 +598,9 @@
   element merge în cea mai de sus deschidere în care încape (golurile rămase sub elementele mai scurte), apoi în
   cea mai din stânga, cu toleranța `fit-tolerance`; doar printre locurile cu aceeași lățime, ca așezarea lui să
   rămână valabilă. Flex / grid **1692** (+35), nicio pierdere.
+- **8 dec (`flex-wrap: balance`, `flex-line-count`):** `flex-wrap` primește `balance` (singur sau cu `wrap` /
+  `wrap-reverse`, și în `flex-flow`); un container echilibrat păstrează numărul de linii al împachetării obișnuite
+  (cel puțin `flex-line-count`, cel mult câte un element pe linie) și alege tăieturile cu suma cea mai mică a
+  pătratelor golurilor, la egalitate cu mai multe elemente pe primele linii (Flexbox 2 §9.7). Mărimea intrinsecă
+  și o coloană cu înălțime auto iau lungimea cea mai mică ce încape pe `flex-line-count` linii; într-o coloană,
+  lățimea oferită elementelor se împarte la numărul de linii. `display: -webkit-box` nu se împachetează niciodată.

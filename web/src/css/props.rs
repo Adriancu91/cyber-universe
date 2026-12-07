@@ -120,6 +120,7 @@ props! {
     WhiteSpaceCollapse = "white-space-collapse", true;
     Contain = "contain", false;
     GridLanesPack = "grid-lanes-pack", false;
+    FlexLineCount = "flex-line-count", false;
     ContainerType = "container-type", false;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
@@ -566,6 +567,16 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     {
         let layers = v.split(|c| is_comma(c)).map(|l| parse_longhand(p, l, &[])).collect::<Option<Vec<_>>>()?;
         return Some(Sv::Layers(layers));
+    }
+    // flex-wrap: nowrap | [wrap | wrap-reverse] || balance.
+    if p == FlexWrap && v.len() == 2 {
+        let a = kw(v[0], &["wrap", "wrap-reverse", "balance"])?;
+        let b = kw(v[1], &["wrap", "wrap-reverse", "balance"])?;
+        return match (a, b) {
+            ("wrap", "balance") | ("balance", "wrap") => Some(Sv::Kw("balance")),
+            ("wrap-reverse", "balance") | ("balance", "wrap-reverse") => Some(Sv::Kw("wrap-reverse balance")),
+            _ => None,
+        };
     }
     if p == TextDecorationLine {
         let mut bits = 0;
@@ -1052,7 +1063,11 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         BackgroundAttachment => kw(c, &["scroll", "fixed", "local"]).map(Sv::Kw),
         TextOverflow => kw(c, &["clip", "ellipsis"]).map(Sv::Kw),
         FlexDirection => kw(c, &["row", "row-reverse", "column", "column-reverse"]).map(Sv::Kw),
-        FlexWrap => kw(c, &["nowrap", "wrap", "wrap-reverse"]).map(Sv::Kw),
+        FlexWrap => kw(c, &["nowrap", "wrap", "wrap-reverse", "balance"]).map(Sv::Kw),
+        FlexLineCount => match c {
+            Cv::Token(Token::Number(n)) if n.int && n.value >= 1.0 => Some(Sv::Int(n.value as i32)),
+            _ => kw(c, &["none"]).map(|_| Sv::Int(0)),
+        },
         FlexGrow | FlexShrink => number(c).filter(|n| *n >= 0.0).map(Sv::Num),
         FlexBasis => len_or(c, &["auto", "content", "min-content", "max-content", "fit-content"], true, true),
         Order => integer(c).map(Sv::Int),
@@ -2023,8 +2038,8 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         }
         "flex" => flex(&v),
         "flex-flow" => {
-            let (mut d, mut w) = (None, None);
-            if v.is_empty() || v.len() > 2 {
+            let (mut d, mut w) = (None, Vec::new());
+            if v.is_empty() || v.len() > 3 {
                 return None;
             }
             for c in &v {
@@ -2032,15 +2047,12 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
                     && let Some(x) = parse_longhand(FlexDirection, &[c], &[])
                 {
                     d = Some(x);
-                } else if w.is_none()
-                    && let Some(x) = parse_longhand(FlexWrap, &[c], &[])
-                {
-                    w = Some(x);
                 } else {
-                    return None;
+                    w.push(*c);
                 }
             }
-            Some(vec![(FlexDirection, d.unwrap_or(Sv::Kw("row"))), (FlexWrap, w.unwrap_or(Sv::Kw("nowrap")))])
+            let w = if w.is_empty() { Sv::Kw("nowrap") } else { parse_longhand(FlexWrap, &w, &[])? };
+            Some(vec![(FlexDirection, d.unwrap_or(Sv::Kw("row"))), (FlexWrap, w)])
         }
         // text-wrap: <text-wrap-mode> || <text-wrap-style>.
         "text-wrap" => {

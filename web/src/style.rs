@@ -621,6 +621,10 @@ pub struct ComputedStyle {
     pub lanes_fill_reverse: bool,
     /// `grid-lanes-pack: dense`.
     pub lanes_dense: bool,
+    /// `flex-line-count`: the fewest lines a balanced flex container breaks into (0: none).
+    pub flex_line_count: u32,
+    /// `flex-wrap: … balance`: a multi-line flex container with lines of even lengths (CSS Flexbox 2).
+    pub flex_balance: bool,
     pub lanes_track_reverse: bool,
     /// fit-tolerance: None = normal (1em); Some(Px(inf)) = infinite.
     pub fit_tolerance: Option<Lp>,
@@ -770,6 +774,8 @@ impl ComputedStyle {
             lanes_dir_normal: true,
             lanes_fill_reverse: false,
             lanes_dense: false,
+            flex_line_count: 0,
+            flex_balance: false,
             lanes_track_reverse: false,
             fit_tolerance: None,
             custom: Rc::new(alloc::collections::BTreeMap::new()),
@@ -963,6 +969,7 @@ impl ComputedStyle {
             WhiteSpaceTrim => self.ws_trim = src.ws_trim,
             Contain => self.contain = src.contain,
             GridLanesPack => self.lanes_dense = src.lanes_dense,
+            FlexLineCount => self.flex_line_count = src.flex_line_count,
             ContainerType => self.container = src.container,
             WhiteSpaceCollapse => self.white_space = src.white_space,
             TextWrapMode => self.white_space = src.white_space,
@@ -972,7 +979,10 @@ impl ComputedStyle {
             CounterSet => self.counter_set = src.counter_set.clone(),
             CounterIncrement => self.counter_increment = src.counter_increment.clone(),
             FlexDirection => self.flex_direction = src.flex_direction,
-            FlexWrap => self.flex_wrap = src.flex_wrap,
+            FlexWrap => {
+                self.flex_wrap = src.flex_wrap;
+                self.flex_balance = src.flex_balance;
+            }
             FlexGrow => self.flex_grow = src.flex_grow,
             FlexShrink => self.flex_shrink = src.flex_shrink,
             FlexBasis => self.flex_basis = src.flex_basis,
@@ -1483,6 +1493,7 @@ impl ComputedStyle {
             WhiteSpaceTrim => self.ws_trim = if let Sv::Int(i) = v { *i as u8 } else { 0 },
             Contain => self.contain = if let Sv::Int(i) = v { *i as u8 } else { 0 },
             GridLanesPack => self.lanes_dense = kw(v) == "dense",
+            FlexLineCount => self.flex_line_count = if let Sv::Int(i) = v { (*i).max(0) as u32 } else { 0 },
             ContainerType => self.container = matches!(kw(v), "size" | "inline-size"),
             // white-space-collapse is kept in white-space with the wrapping (discard and preserve-spaces are not
             // done: they keep the current value).
@@ -1541,9 +1552,12 @@ impl ComputedStyle {
                 }
             }
             FlexWrap => {
+                self.flex_balance = kw(v).ends_with("balance");
                 self.flex_wrap = match kw(v) {
                     "wrap" => crate::style::FlexWrap::Wrap,
                     "wrap-reverse" => crate::style::FlexWrap::WrapReverse,
+                    "wrap-reverse balance" => crate::style::FlexWrap::WrapReverse,
+                    "balance" => crate::style::FlexWrap::Wrap,
                     _ => crate::style::FlexWrap::NoWrap,
                 }
             }
