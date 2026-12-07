@@ -255,3 +255,6 @@
   (una cu `overflow: auto` în grid, una subgrid în grid-lanes). Bara 29,6 %.
 - **7 dec, `aspect-ratio` la elementele flex:** un element întins pe un singur rând cu înălțime definită își ia lățimea din
   raport; într-o coloană, lățimea deja rezolvată dă înălțimea de bază (CSS Flexbox §9.2 pasul 3E). WPT: +7, 0 pierdute.
+- **7 dec, linia de bază în tabele:** celulele cu `vertical-align: baseline` se aliniază pe linia de bază a rândului
+  (prima lor linie; celulele goale nu participă), rândul crește cât trebuie, iar un `inline-table` stă în rând pe linia
+  de bază a primului său rând (CSS 2.1 §17.5.3). WPT: +33, 0 pierdute.

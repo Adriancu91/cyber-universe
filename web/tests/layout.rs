@@ -395,3 +395,13 @@ fn aspect_ratio_flex_items_from_stretched_or_fitted_cross_size() {
     assert_eq!(bb(&d, &l, "#r").w, 100.0);
     assert_eq!(bb(&d, &l, "#c").h, 50.0);
 }
+
+#[test]
+fn table_cells_align_on_the_row_baseline_and_inline_tables_on_the_line() {
+    // Two baseline cells: the second has 10px more padding on top, so the first's text moves down to match; an empty
+    // tall cell does not take part. An inline table sits on its first row's baseline.
+    let (d, l) = lay(r#"<table style="border-spacing:0"><tr style="vertical-align:baseline"><td id=a style="padding:0">x</td><td id=b style="padding:10px 0 0">y</td><td style="padding:0; height:80px"></td></tr></table><div id=p>a<span style="display:inline-table"><span id=c style="display:table-cell">b</span></span></div>"#, 300.0);
+    let (ya, yb) = (texts(&d, &l, "#a")[0].1, texts(&d, &l, "#b")[0].1);
+    assert_eq!(ya, yb);
+    assert_eq!(texts(&d, &l, "#p")[0].1, texts(&d, &l, "#c")[0].1);
+}

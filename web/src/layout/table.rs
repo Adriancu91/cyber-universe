@@ -177,9 +177,39 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
             row_h[ri] = h;
         }
     }
+    // Baseline-aligned cells (CSS 2.1 §17.5.3): a cell's baseline is its first line's, else its content box bottom;
+    // the row's baseline is the lowest of them, and the row grows to hold what hangs below it.
+    let is_base = |cx: &Cx, cell: BoxId| !matches!(cx.boxes[cell].style.vertical_align, VerticalAlign::Top | VerticalAlign::Bottom | VerticalAlign::Middle);
+    // (A cell without a line does not take part: CSS Tables 3 §5.2.1.)
+    let cell_base: Vec<Option<f32>> = g
+        .cells
+        .iter()
+        .enumerate()
+        .map(|(k, &(cell, ..))| {
+            let f = cx.boxes[cell].frame;
+            let content_h = cell_h[k] - f.padding.v() - f.border.v();
+            cx.boxes[cell].first_baseline.map(|b| f.border.top + f.padding.top + b.min(content_h))
+        })
+        .collect();
+    let mut row_base = vec![None::<f32>; g.rows];
+    let mut row_below = vec![0.0f32; g.rows];
+    for (k, &(cell, ri, _, _, rs)) in g.cells.iter().enumerate() {
+        if rs == 1
+            && is_base(cx, cell)
+            && let Some(cb) = cell_base[k]
+        {
+            row_base[ri] = Some(row_base[ri].map_or(cb, |b: f32| b.max(cb)));
+            row_below[ri] = row_below[ri].max(cell_h[k] - cb);
+        }
+    }
     for (k, &(_, ri, _, _, rs)) in g.cells.iter().enumerate() {
         if rs == 1 {
             row_h[ri] = row_h[ri].max(cell_h[k]);
+        }
+    }
+    for ri in 0..g.rows {
+        if let Some(b) = row_base[ri] {
+            row_h[ri] = row_h[ri].max(b + row_below[ri]);
         }
     }
     for (k, &(_, ri, _, _, rs)) in g.cells.iter().enumerate() {
@@ -210,10 +240,10 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
             VerticalAlign::Top => 0.0,
             VerticalAlign::Bottom => free,
             VerticalAlign::Middle => free / 2.0,
-            _ => {
-                // Baseline: the first line's baseline aligned with the row's first cell's; at N1 like top.
-                0.0
-            }
+            _ => match row_base[ri] {
+                Some(b) if rs == 1 && cell_base[k].is_some() => (b - cell_base[k].unwrap_or(b)).clamp(0.0, free),
+                _ => 0.0,
+            },
         };
         let fr = &mut cx.boxes[cell].frame;
         fr.padding.top += off;
@@ -221,6 +251,17 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
         fr.content.y = row_y[ri] + fr.border.top + fr.padding.top;
         fr.content.h = content_h;
     }
+    // The table's baseline: its first row's (CSS 2.1 §17.5.3; the first cell's baseline when no cell is
+    // baseline-aligned), else its bottom.
+    let first_row = (0..g.rows).find(|&ri| g.cells.iter().any(|c| c.1 == ri));
+    let tb = first_row.map(|ri| {
+        let b = row_base[ri].or_else(|| g.cells.iter().position(|c| c.1 == ri).map(|k| {
+            let cell = g.cells[k].0;
+            let f = cx.boxes[cell].frame;
+            f.content.y - row_y[ri] + cx.boxes[cell].first_baseline.unwrap_or(f.content.h).min(f.content.h)
+        }));
+        row_y[ri] + b.unwrap_or(0.0)
+    });
     // Captions at the bottom.
     for &c in &captions {
         if cx.boxes[c].style.caption_bottom {
@@ -228,6 +269,8 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
         }
     }
     let _ = cb_h;
+    cx.boxes[t].first_baseline = tb;
+    cx.boxes[t].last_baseline = tb;
     y
 }
 

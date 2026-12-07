@@ -556,6 +556,8 @@ fn place_line(
                     Some(lb) if cx.boxes[*k].kind == Kind::InlineBlock && st.overflow_y == crate::style::Overflow::Visible => {
                         f.margin.top + f.border.top + f.padding.top + lb
                     }
+                    // An inline table: its first row's baseline.
+                    Some(lb) if cx.boxes[*k].kind == Kind::Table => f.margin.top + f.border.top + f.padding.top + lb,
                     _ => mb.h,
                 };
                 match st.vertical_align {
