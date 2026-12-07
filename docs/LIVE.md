@@ -267,3 +267,17 @@ comanda; partiția trece aceleași verificări ca de mână (GPT „date de baz�
 nu EFI / recuperare / rezervată / „cerută de platformă”). Raportul are tabela de partiții ÎNAINTE și DUPĂ (fără serii de disc) și
 rândul `pregateste-disc: GATA: … cu cyber.rw`; un refuz se termină cu `REFUZAT: …` și nu scrie nimic. Proba: scenariul QEMU
 `pregateste-disc-semnat` (Kingston SATA + NVMe-ul cu Windows atașate împreună).
+
+## Ecranul la distanță — doar vedere (P6-399 pasul 2, comanda C-189)
+
+- În OS: `telecomanda porneste` (portul 2324), `telecomanda stare`, `telecomanda opreste`. Cheia: fișierul `telecomanda.cheie`
+  pe stick sau pe disc (cel puțin 16 caractere, **altă cheie decât `remote.cheie`**, niciodată în repo sau în hub). Fără cheie nu pornește.
+- Pe calculatorul care se uită (TUF / Windows, Python simplu, nimic de instalat):
+  `python tools/telecomanda-client.py <adresa OS-ului> --cheie telecomanda.cheie --png ecran.png` — rescrie `ecran.png` la fiecare cadru.
+- Ce merge: ecranul tăiat în plăci 64×64, doar plăcile schimbate, fiecare comprimată (serii de aceeași culoare); cel mult 5 cadre pe
+  secundă; conexiunea criptată ca la `remote` (X25519 + ChaCha20-Poly1305), cu etichete proprii. Cheie greșită → `GRESIT`; 3 la rând →
+  pauză 60 s; 10 → serviciul se oprește. Fiecare conexiune apare în jurnal. **Nimic din ce trimite clientul nu ajunge la tastatură sau
+  mouse** (asta e pasul 4, cu parolă unică). Ecranul nu se scrie nicăieri (nici pe stick, nici în hub).
+- În QEMU (scenariul `telecomanda`): ecranul 1280×800 = 260 de plăci, primul cadru ~250 KiB în loc de 4 MB; după 5 rânduri noi vin doar
+  plăcile schimbate; copia clientului are aceeași sumă ca ecranul OS-ului (verificat de două ori).
+- Urmează: fila „Ecran OS” în panoul de pe TUF (pasul 3, cu laboratorul), controlul (pasul 4), apoi proba de ~30 min pe workstation.

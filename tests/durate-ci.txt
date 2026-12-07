@@ -234,6 +234,7 @@ reboot-8042 9
 reboot-cf9 32
 reboot-triplu 9
 remote 37
+telecomanda 40
 revenire 34
 rodata 29
 shell 58

@@ -91,6 +91,20 @@ fn nonce(seq: u64) -> [u8; 12] {
 /// Derives the record keys. `own` = this side's hello (with its secret), `server`/`client` = the two hello byte
 /// strings as sent. `None` if the peer's public value gives the all-zero shared secret (a low-order point).
 pub fn derive(key: &[u8], own: &Hello, server: &[u8; HELLO_LEN], client: &[u8; HELLO_LEN], is_server: bool) -> Option<Channel> {
+    derive_labeled(b"cyber-remote cheie\0", b"CYBER-REMOTE 2", key, own, server, client, is_server)
+}
+
+/// [`derive`] with other labels (P6-399: the remote screen uses `cyber-ecran cheie\0` and `CYBER-ECRAN 1`, so its
+/// record keys never equal the remote console's, even with the same key file).
+pub fn derive_labeled(
+    salt_label: &[u8],
+    th_label: &[u8],
+    key: &[u8],
+    own: &Hello,
+    server: &[u8; HELLO_LEN],
+    client: &[u8; HELLO_LEN],
+    is_server: bool,
+) -> Option<Channel> {
     let peer = if is_server { client } else { server };
     let mut peer_pub = [0u8; 32];
     peer_pub.copy_from_slice(&peer[..32]);
@@ -99,14 +113,14 @@ pub fn derive(key: &[u8], own: &Hello, server: &[u8; HELLO_LEN], client: &[u8; H
         return None;
     }
     let mut salt_h = Sha256::new();
-    salt_h.update(b"cyber-remote cheie\0");
+    salt_h.update(salt_label);
     salt_h.update(key);
     let salt = salt_h.finish();
     let mut prk = [0u8; 32];
     hkdf::extract::<Sha256>(&salt, &shared, &mut prk);
     shared.fill(0);
     let mut th_h = Sha256::new();
-    th_h.update(b"CYBER-REMOTE 2");
+    th_h.update(th_label);
     th_h.update(server);
     th_h.update(client);
     let th = th_h.finish();

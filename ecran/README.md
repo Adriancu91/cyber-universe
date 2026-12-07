@@ -12,4 +12,6 @@ testeze pe gazdă.
 cu al doilea, iar plăcile neschimbate nu se trimit; mesaje stricate sunt refuzate.
 
 **Sursa ideii:** împărțirea în dreptunghiuri seamănă cu RFB (RFC 6143), dar protocolul și codul sunt ale noastre (clean-room,
-fără cod copiat). Comprimarea plăcilor (PNG) vine la pasul 2, cu codorul propriu din OS.
+fără cod copiat). La pasul 2 s-a adăugat forma comprimată `CEC2` (`Frame::encode_packed`): fiecare placă e trimisă fie
+brută, fie ca serii de aceeași culoare — care e mai mică; `screen_hash` / `Screen::hash` = suma întregului ecran, ca ambele părți să
+verifice că copia e exactă. Serviciul care o folosește: `kernel/src/net/telecomanda.rs`.

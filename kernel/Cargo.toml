@@ -11,6 +11,8 @@ limine = "=0.5.0"
 cyber_crypto = { path = "../crypto" }
 # P6-86 (C-117): our own JSON writer, for the `analiza` inventory (uhl-inventory/0.1).
 cyber_json = { path = "../json" }
+# P6-399 (C-189): the remote screen's tiles (only the changed 64x64 tiles travel).
+cyber_ecran = { path = "../ecran" }
 # P6-01: Realtek RTL8168/8111 driver logic (tested on the host against a model of the chip).
 cyber_rtl8168 = { path = "../rtl8168" }
 # P6-16: Intel e1000/82574/I219 driver logic (tested on the host against a model).
@@ -72,6 +74,9 @@ test-paznic-proba = ["qemu-test"]
 # P6-49 (F2): the remote console against tools/remote-test.py (QEMU hostfwd 127.0.0.1:12323 -> 2323); the key is
 # made by tools/before-remote.sh on the test disk, never in the repository.
 test-remote = ["qemu-test"]
+# P6-399 (C-189) step 2: the remote screen against tools/telecomanda-test.py (QEMU hostfwd 127.0.0.1:12324 -> 2324);
+# the key is made by tools/before-telecomanda.sh on the test disk, never in the repository.
+test-telecomanda = ["qemu-test"]
 # P5-05: /bin/fetch and /bin/udp against tools/before-appnet.sh (web server + UDP echo).
 test-appnet = ["qemu-test"]
 # P5-10: the official vectors of crypto/ (SHA-2, HMAC, HKDF) run in the kernel.

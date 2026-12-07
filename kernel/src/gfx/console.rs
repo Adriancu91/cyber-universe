@@ -274,6 +274,14 @@ pub fn capture_gray(scale: usize) -> Option<(usize, usize, alloc::vec::Vec<u8>)>
     })
 }
 
+/// P6-399 (the remote screen): the whole screen in full color (width, height, pixels row-major). `None` = no screen.
+pub fn capture_rgb() -> Option<(usize, usize, alloc::vec::Vec<u32>)> {
+    with_console(|slot| {
+        let fb = &slot.as_ref()?.fb;
+        Some((fb.width, fb.height, fb.copy_out()))
+    })
+}
+
 /// Whether the console's text is on the screen now (`false` while the window server owns it).
 pub fn text_on_screen() -> bool {
     TEXT_ON_SCREEN.load(Ordering::Acquire)
