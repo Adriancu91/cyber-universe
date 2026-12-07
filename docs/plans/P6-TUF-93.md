@@ -521,3 +521,7 @@
   textul care își ia culoarea de la element (CSS 2.1 §5.12.1); containerele flex / grid nu au prim rând. Fontul
   diferit pe primul rând nu e încă făcut. `counter()` / `counters()` cu argumente în plus fac declarația invalidă.
   Așezare **8616** (+47), nicio pierdere. Sărite: testele `@charset` cu Shift_JIS (cer un tabel de codificare).
+- **7 dec (monospace, tabele absolute):** mărimile de font date prin cuvinte-cheie (`medium`, `small`…, și cele
+  moștenite din ele) urmează familia: `monospace` singur are `medium` = 13px, ca în browsere; o lungime (`2em`,
+  `20px`) rămâne cum e. Un tabel poziționat absolut cu `left` și `right` nu se mai întinde: lățimea lui automată e
+  cea a conținutului (CSS Tables 3 §3.9.1). Așezare **8624** (+8), flex / grid 1573 (+1), nicio pierdere.

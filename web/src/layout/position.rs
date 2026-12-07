@@ -253,7 +253,8 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                 let spec_w = spec_w.map(|v| if s.width.is_none() { super::block::ratio_width_min(&mut cx, b, v) } else { v });
                 let ww = match (spec_w, l, r) {
                     (Some(v), _, _) => v,
-                    (None, Some(l), Some(r)) => (cb.w - l - r - ml - mr - ph).max(0.0),
+                    // A table's auto width is its fit-content width even between two insets (CSS Tables 3 §3.9.1).
+                    (None, Some(l), Some(r)) if kind != Kind::Table => (cb.w - l - r - ml - mr - ph).max(0.0),
                     _ => {
                         let avail = (cb.w - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - ph).max(0.0);
                         shrink_to_fit(&mut cx, b, avail)

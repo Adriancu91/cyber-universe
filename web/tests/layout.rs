@@ -865,3 +865,10 @@ fn first_line_styles_reach_the_first_line_of_the_first_child() {
     assert!(l.boxes[p].first_line.is_some());
     assert!(l.boxes[l.of_node[node(&d, "#a")][0]].first_line.is_none());
 }
+
+#[test]
+fn an_absolute_table_between_insets_keeps_its_width() {
+    // left and right do not stretch a table with an auto width.
+    let (d, l) = lay(r#"<div style="position:relative; width:300px; height:50px"><table id=t style="position:absolute; left:0; right:0; border-spacing:0"><tr><td style="padding:0">XX</td></tr></table></div>"#, 400.0);
+    assert_eq!(bb(&d, &l, "#t").w, 10.0);
+}

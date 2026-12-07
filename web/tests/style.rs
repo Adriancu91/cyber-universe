@@ -411,3 +411,11 @@ fn a_counter_with_too_many_arguments_is_invalid() {
     assert_eq!(st.before(p).unwrap().content.as_ref().map(|c| c.len()), Some(1));
     assert_eq!(st.first_line(p).unwrap().color, rgb(0, 128, 0));
 }
+
+#[test]
+fn monospace_alone_makes_medium_thirteen_pixels() {
+    // Keyword sizes follow the family (13px medium for monospace alone); lengths do not.
+    let (d, st) = styled(r#"<pre id=a>x</pre><pre id=b style="font-family: monospace, monospace">x</pre><div style="font-family: monospace"><p id=c style="font-family: serif">x</p><p id=e style="font-size: 2em">x</p></div><pre id=f style="font-size: 20px">x</pre>"#, DESKTOP);
+    let fs = |q: &str| st.get(find(&d, q)).unwrap().font_size;
+    assert_eq!((fs("#a"), fs("#b"), fs("#c"), fs("#e"), fs("#f")), (13.0, 16.0, 16.0, 26.0, 20.0));
+}

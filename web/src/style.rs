@@ -488,6 +488,9 @@ pub struct ComputedStyle {
     pub background_more: Option<Rc<BgMore>>,
     pub font_family: Rc<[String]>,
     pub font_size: f32,
+    /// For a font size set by keyword (or inherited from one): its ratio to `medium`, whose size depends on the
+    /// family (13px for the generic monospace alone, 16px otherwise, as browsers do); 0 for any other size.
+    pub font_kw: f32,
     pub font_weight: u16,
     pub italic: bool,
     pub small_caps: bool,
@@ -657,6 +660,7 @@ impl ComputedStyle {
             background_more: None,
             font_family: Rc::from(vec![String::from("serif")]),
             font_size: MEDIUM,
+            font_kw: 1.0,
             font_weight: 400,
             italic: false,
             small_caps: false,
@@ -869,7 +873,10 @@ impl ComputedStyle {
                 self.set_more(|m| &mut m.pos_y, src.more().map(|m| m.pos_y.clone()).unwrap_or_default());
             }
             FontFamily => self.font_family = src.font_family.clone(),
-            FontSize => self.font_size = src.font_size,
+            FontSize => {
+                self.font_size = src.font_size;
+                self.font_kw = src.font_kw;
+            }
             FontWeight => self.font_weight = src.font_weight,
             FontStyle => self.italic = src.italic,
             FontVariant => self.small_caps = src.small_caps,
@@ -1554,6 +1561,12 @@ fn align_kw(k: &str, parent: &ComputedStyle) -> Option<TextAlign> {
     })
 }
 
+/// The size of `medium` for a family list: 13px for the generic monospace alone (CSS Fonts 4 §2.5 leaves it to
+/// the browser; they all do this), 16px otherwise.
+fn medium_of(family: &[String]) -> f32 {
+    if family.len() == 1 && family[0].eq_ignore_ascii_case("monospace") { 13.0 } else { MEDIUM }
+}
+
 fn font_size(v: &Sv, parent: f32, cx: &LenCx) -> f32 {
     match v {
         Sv::Kw(k) => match *k {
@@ -1936,6 +1949,11 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
         if p == Prop::Color {
             cx.lh = s.line_height_px();
         }
+        if p == Prop::FontSize && s.font_kw > 0.0 && !matches!(win[p as usize], Some(Sv::Len(_)) | Some(Sv::Kw(_))) {
+            // An inherited keyword size (or initial `medium`) follows this element's family.
+            s.font_size = s.font_kw * medium_of(&s.font_family);
+            cx.font_size = s.font_size;
+        }
         let Some(v) = win[p as usize] else { continue };
         // var(): substitute, then parse with the property's grammar; invalid means unset (the inherited or
         // initial value, which `s` already holds).
@@ -1959,7 +1977,18 @@ fn compute(decls: &[&PDecl], parent: &ComputedStyle, initial: &ComputedStyle, ro
                     s.copy(p, initial);
                 }
             }
-            _ if p == Prop::FontSize => s.font_size = font_size(v, parent.font_size, &cx),
+            _ if p == Prop::FontSize => {
+                s.font_size = font_size(v, parent.font_size, &cx);
+                s.font_kw = match v {
+                    Sv::Kw("larger") => parent.font_kw * 1.2,
+                    Sv::Kw("smaller") => parent.font_kw / 1.2,
+                    Sv::Kw(_) => s.font_size / MEDIUM,
+                    _ => 0.0,
+                };
+                if s.font_kw > 0.0 {
+                    s.font_size = s.font_kw * medium_of(&s.font_family);
+                }
+            }
             _ => s.apply(p, v, parent, &cx),
         }
         if p == Prop::FontSize {
