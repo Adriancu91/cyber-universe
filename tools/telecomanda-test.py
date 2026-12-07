@@ -3,6 +3,7 @@
 (127.0.0.1:12324 -> guest 2324) with tools/telecomanda-client.py and writes what it saw to a log (+ two PNG copies of
 the screen). Started by tools/before-telecomanda.sh; tools/after-telecomanda.sh checks the log.
   telecomanda-test.py <key file> <log file> <png prefix> <serial log>
+Step 4b: while the password is on the OS's screen no frame comes (`TXT ASCUNS`), `verifica` too is refused.
 Step 4 (control): `control`, the one-time password (the test build also writes it on the serial port, which this
 script reads; the real build shows it only on the OS's screen), keys, text and the mouse, then control taken away
 while the board is busy.
@@ -104,12 +105,15 @@ def main():
                     continue
                 if m[:3] == b"CEC":
                     scr.apply(m)
+                    frames_seen[0] += 1
                 elif m.startswith(b"TXT "):
                     t = m[4:].decode("utf-8", "replace")
                     log.write(f"TXT {t}\n")
                     if want in t:
                         return t
             return ""
+
+        frames_seen = [0]
 
         def send(line):
             ch.sendall(line.encode("utf-8") + b"\n")
@@ -120,6 +124,11 @@ def main():
         check(txt("intai `control`") != "", "parola fara `control` refuzata")
         send("control")
         check(txt("parola unica e pe ecranul") != "", "`control` cere parola de pe ecran")
+        # Step 4b: the password is on the OS's screen, so no frame may come now (it would carry the password).
+        check(txt("ASCUNS: ecranul nu se trimite") != "", "ecranul ascuns cat parola e pe ecran")
+        frames_seen[0] = 0
+        send("verifica")
+        check(txt("ASCUNS: verificarea") != "", "`verifica` refuzat cat parola e pe ecran")
         code = ""
         end = time.time() + 20
         while time.time() < end and not code:
@@ -137,6 +146,8 @@ def main():
         check("2 incercari ramase" in txt("parola gresita"), "parola gresita refuzata (2 incercari ramase)")
         send("parola " + code[:4] + " " + code[4:])
         check(txt("CONTROL OK") != "", "parola buna: control pornit")
+        check(frames_seen[0] == 0, f"niciun cadru cat parola era pe ecran ({frames_seen[0]})")
+        check(txt("VAZUT") != "", "dupa parola ecranul se trimite din nou")
         send("tasta Necunoscuta")
         check(txt("tasta necunoscuta") != "", "tasta necunoscuta refuzata")
         send("clic 10 10")
