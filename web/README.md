@@ -97,8 +97,10 @@
     `svg`, `use` / `symbol`, transformările, `preserveAspectRatio`, umplere și contur (grosime, capete, îmbinări
     miter / round / bevel), opacitățile, `fill-rule`. Formele se fac din segmente și se umplu cu rasterizatorul
     fonturilor (`raster::coverage`). Un fundal SVG se desenează la mărimea plăcii lui (cu dimensiunile naturale
-    lipsă completate ca în CSS Images 3 §5.3); un `<img>` SVG la mărimea lui implicită. Încă nu: degradeuri și
-    modele (se folosește prima culoare a degradeului), tăieri, măști, filtre, text, `<svg>` direct în HTML.
+    lipsă completate ca în CSS Images 3 §5.3); un `<img>` SVG la mărimea lui implicită. Un `<svg>` scris direct în
+    pagină e un element înlocuit (mărimea din `width` / `height` / `viewBox`, altfel 300 × 150), desenat la mărimea
+    cutiei lui. Încă nu: degradeuri și modele (se folosește prima culoare a degradeului), tăieri, măști, filtre, text,
+    stilurile paginii aplicate formelor SVG.
 
   - **Pictarea** (`paint`; ordinea din CSS 2.1 anexa E: `z-index` negativ sub conținutul obișnuit, elementele
     flex / grid în ordinea dată de `order`, `z-index` pe elementele flex / grid): lista de desen (dreptunghiuri, chenare cu stilurile lor, text, imagini, tăieri pentru

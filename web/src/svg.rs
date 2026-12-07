@@ -1191,6 +1191,27 @@ impl Svg {
         Some(Svg { root: parse_xml(text)? })
     }
 
+    /// An `<svg>` element of an HTML page (its subtree in the SVG namespace).
+    pub fn from_dom(doc: &crate::dom::Document, n: crate::dom::NodeId) -> Svg {
+        fn el(doc: &crate::dom::Document, n: crate::dom::NodeId, depth: usize) -> Option<El> {
+            let e = doc.element(n)?;
+            if e.ns != crate::dom::Ns::Svg || depth > 64 {
+                return None;
+            }
+            let attrs = e
+                .attrs
+                .iter()
+                .map(|a| match a.prefix {
+                    Some(p) => (alloc::format!("{p}:{}", a.name), a.value.clone()),
+                    None => (a.name.clone(), a.value.clone()),
+                })
+                .collect();
+            let kids = doc.children(n).iter().filter_map(|&k| el(doc, k, depth + 1)).collect();
+            Some(El { name: e.name.clone(), attrs, kids })
+        }
+        Svg { root: el(doc, n, 0).unwrap_or_else(|| El { name: String::from("svg"), ..El::default() }) }
+    }
+
     pub fn from_bytes(data: &[u8]) -> Option<Svg> {
         let text = match core::str::from_utf8(data) {
             Ok(t) => t,

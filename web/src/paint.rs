@@ -15,8 +15,8 @@ pub enum Item {
     Rect { r: Rect, color: Rgba },
     /// A run of text with its left end at `x` on the baseline `y`.
     Text { x: f32, y: f32, text: String, style: Rc<ComputedStyle>, color: Rgba },
-    /// A replaced element's picture, scaled into `r` (the content box).
-    Image { node: NodeId, r: Rect },
+    /// A replaced element's picture: from `Images::picture`, or an inline `<svg>` drawn at the box's size.
+    Image { node: NodeId, r: Rect, svg: Option<Rc<crate::svg::Svg>> },
     PushClip(Rect),
     PopClip,
     /// A filled quadrilateral (a rectangle under a rotation or skew), corners in order.
@@ -390,7 +390,10 @@ impl Builder<'_> {
                 positioned.push(k);
             } else if self.is_float(k) {
                 floats.push(k);
-            } else if !items && matches!(self.lay.boxes[k].kind, Kind::InlineBlock | Kind::Replaced) {
+            } else if !items
+                && (self.lay.boxes[k].kind == Kind::InlineBlock
+                    || (self.lay.boxes[k].kind == Kind::Replaced && self.style(k).display.is_inline_level()))
+            {
                 // Painted with the inline content (flex and grid items are never in a line: they paint here).
             } else if self.style(k).opacity < 1.0 || self.style(k).has_transform() {
                 positioned.push(k);
@@ -450,7 +453,7 @@ impl Builder<'_> {
         }
         if bx.kind == Kind::Replaced {
             if let Some(n) = bx.node {
-                self.out.items.push(Item::Image { node: n, r: bx.frame.content });
+                self.out.items.push(Item::Image { node: n, r: bx.frame.content, svg: bx.svg.clone() });
             }
         }
     }
@@ -683,8 +686,13 @@ pub fn draw(list: &DisplayList, t: &mut Target, fonts: &FontSet, images: &dyn Im
                     }
                 }
             }
-            Item::Image { node, r } => {
-                let Some((px, pw, ph)) = images.picture(*node) else { continue };
+            Item::Image { node, r, svg } => {
+                // An inline <svg> is drawn at its box's size.
+                let drawn = svg.as_ref().map(|s| {
+                    let (w, h) = (((r.w + 0.5) as usize).clamp(1, 4096), ((r.h + 0.5) as usize).clamp(1, 4096));
+                    (s.render(w, h), w, h)
+                });
+                let Some((px, pw, ph)) = drawn.as_ref().map(|d| (d.0.as_slice(), d.1, d.2)).or_else(|| images.picture(*node)) else { continue };
                 let Some((x0, y0, x1, y1)) = pixel_box(*r, t, clip) else { continue };
                 if pw == 0 || ph == 0 || r.w <= 0.0 || r.h <= 0.0 {
                     continue;

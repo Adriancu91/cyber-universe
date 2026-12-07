@@ -306,8 +306,12 @@ fn pictures(root: &Path, path: &Path, doc: &Document) -> Result<Pics, String> {
     while let Some(n) = stack.pop() {
         stack.extend(doc.children(n).iter().rev());
         let Some(e) = doc.element(n) else { continue };
+        if e.ns == Ns::MathMl {
+            return Err(String::from("element nedesenat inca: mathml"));
+        }
         if e.ns != Ns::Html {
-            return Err(String::from("element nedesenat inca: svg / mathml"));
+            // SVG is drawn from the tree (by layout and paint), its own pictures and fonts aside.
+            continue;
         }
         match e.name.as_str() {
             "canvas" | "video" | "iframe" | "object" | "embed" | "audio" => return Err(format!("element nedesenat inca: {}", e.name)),

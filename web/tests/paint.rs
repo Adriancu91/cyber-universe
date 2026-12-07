@@ -252,3 +252,17 @@ fn canvas_background_image_from_body() {
     assert_eq!(at(&p, 10, 25), 0x0000FF);
     assert_eq!(at(&p, 50, 100), 0xFFFF00);
 }
+
+#[test]
+fn inline_svg_is_drawn_at_its_box_size() {
+    // A 40 x 20 <svg> scaled by CSS to 80 x 40: its viewBox keeps the shapes in place.
+    let p = render(
+        r#"<style>body { margin: 0 } svg { display: block; width: 80px; height: 40px }</style>
+        <svg width="40" height="20" viewBox="0 0 40 20"><rect width="20" height="20" fill="lime"/>
+        <circle cx="30" cy="10" r="10" fill="blue"/></svg><p style="margin: 0">x</p>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 20, 20), 0x00FF00);
+    assert_eq!(at(&p, 60, 20), 0x0000FF);
+    assert_eq!(at(&p, 79, 1), 0xFFFFFF);
+}

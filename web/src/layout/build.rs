@@ -198,6 +198,12 @@ impl<'a> B<'a> {
         let attr_n = |a: &str| e.attr(a).and_then(|v| v.trim().parse::<f32>().ok());
         let size = match e.name.as_str() {
             "img" => self.res.image_size(n),
+            "svg" if e.ns == Ns::Svg => {
+                let svg = crate::svg::Svg::from_dom(self.doc, n);
+                let size = svg.default_size();
+                self.boxes[bx].svg = Some(Rc::new(svg));
+                Some(size)
+            }
             "video" | "iframe" | "canvas" | "embed" | "object" | "svg" => Some((300.0, 150.0)),
             "textarea" => Some((attr_n("cols").unwrap_or(20.0) * fs * 0.55, attr_n("rows").unwrap_or(2.0) * s.line_height_px())),
             "select" => {

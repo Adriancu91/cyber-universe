@@ -190,3 +190,8 @@
   `background-size`), 3 pierdute: teste care treceau doar pentru că imaginea SVG nu se încărca (`alignment-baseline`
   nesuportat; `<img>` SVG fără dimensiuni într-un flex pe coloană, care ar trebui să ia lățimea containerului).
   Bara **28,3 %**. QEMU: navigator, navigator-n1, navigator-n2, navigator-public trec.
+- **7 dec, `<svg>` direct în pagină:** elementul `<svg>` din HTML devine un element înlocuit desenat cu modulul SVG la
+  mărimea cutiei lui (mărimea naturală din `width` / `height` / `viewBox`). Unealta WPT nu mai refuză paginile cu SVG
+  (doar MathML). WPT: +135 (100 în `css-transforms`), 0 pierdute. Tot acum: elementele înlocuite cu `display: block`
+  (de ex. `img { display: block }`) nu se desenau deloc — se desenează: +20, 3 pierdute (scriere verticală, nesuportată,
+  care trecea doar pentru că imaginea lipsea din ambele). Bara **28,6 %**.

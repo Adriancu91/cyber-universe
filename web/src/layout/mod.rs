@@ -154,6 +154,8 @@ pub struct LBox {
     pub captions: Vec<BoxId>,
     /// Replaced elements: the intrinsic size, when known.
     pub intrinsic: Option<(f32, f32)>,
+    /// An `<svg>` element in the page: the picture it draws.
+    pub svg: Option<Rc<crate::svg::Svg>>,
     /// An outside list marker: its text and the box whose style draws it.
     pub marker: Option<(String, Rc<ComputedStyle>)>,
     pub colspan: u16,
@@ -182,6 +184,7 @@ impl LBox {
             inlines: Vec::new(),
             captions: Vec::new(),
             intrinsic: None,
+            svg: None,
             marker: None,
             colspan: 1,
             rowspan: 1,
