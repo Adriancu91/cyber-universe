@@ -439,6 +439,10 @@ fn run_tests() -> ! {
     test_documents(); // P6-TUF-53
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
+    #[cfg(feature = "test-navigator-stil")]
+    test_navigator_style(); // P6-TUF-90
+    #[cfg(feature = "test-navigator-public")]
+    test_navigator_public(); // P6-TUF-90
     #[cfg(feature = "test-dispozitive")]
     test_devices(); // P6-TUF-54
     #[cfg(feature = "test-retea-setari")]
@@ -3947,7 +3951,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -4851,7 +4855,7 @@ fn test_documents() {
 
 /// P6-TUF-51 (coada #49), scenario `navigator`: the window browser on the test site (tools/web-test-server.py,
 /// `/navigator`): the page with its heading, links, form and the PNG inside a link (screenshot); Tab + Enter opens the
-/// first link, Backspace comes back; the zip is downloaded to /disk/descarcari (bytes checked, noted as from the
+/// first link, Backspace comes back; the zip is downloaded to /disk/primite (bytes checked, noted as from the
 /// internet, the page stays); the search field filled and sent (GET /cauta?q=...); a bookmark shows on the home page;
 /// a host whose certificate does not match gets the warning page.
 #[cfg(feature = "test-navigator")]
@@ -4895,14 +4899,14 @@ fn test_navigator() {
     // Tab 2 = the zip: downloaded, the page stays.
     tabs(2);
     key(Key::Enter, 3000);
-    let zip = fs::read_all("/disk/descarcari/fisier.zip").expect("test navigator: fisierul descarcat lipseste");
+    let zip = fs::read_all("/disk/primite/fisier.zip").expect("test navigator: fisierul descarcat lipseste");
     assert!(zip.len() == 4 + 1024 && zip.starts_with(b"PK\x03\x04") && zip[4..].iter().enumerate().all(|(i, &b)| b == (i % 256) as u8), "test navigator: fisierul descarcat difera ({} octeti)", zip.len());
-    let note = String::from_utf8(fs::read_all("/disk/descarcari/.de-pe-internet.txt").unwrap_or_default()).unwrap_or_default();
+    let note = String::from_utf8(fs::read_all("/disk/primite/.de-pe-internet.txt").unwrap_or_default()).unwrap_or_default();
     assert!(note.starts_with("fisier.zip\thttps://test.cyber.local:18447/fisier.zip"), "test navigator: nota descarcarii: {:?}", note);
     serial_println!("test: navigator: fisier.zip descarcat ({} octeti), notat ca venit de pe internet", zip.len());
     // The same link again (still chosen): a second copy, never over the first.
     key(Key::Enter, 3000);
-    let again = fs::read_all("/disk/descarcari/fisier-2.zip").expect("test navigator: a doua descarcare lipseste");
+    let again = fs::read_all("/disk/primite/fisier-2.zip").expect("test navigator: a doua descarcare lipseste");
     assert!(again == zip, "test navigator: a doua descarcare difera");
     serial_println!("test: navigator: a doua descarcare -> fisier-2.zip");
     // Tab 4 = the search field (after the picture's link): Enter, write, Enter sends the form.
@@ -4931,6 +4935,71 @@ fn test_navigator() {
     proc::kill(bad);
     proc::wait(bad);
     serial_println!("test: navigator OK");
+}
+
+/// P6-TUF-90 (coada #95), scenario `navigator-stil`: the browser v2 on the test page /stil2 (colours, backgrounds, a
+/// centred block, white text on white, a table in columns, a nested table cell by cell, a picture): the screenshot,
+/// then the tabs: Ctrl+T opens the home page in a second tab, Ctrl+K / Ctrl+J move between them, Ctrl+W closes one
+/// and the first tab comes back with its page (and its picture loaded again).
+#[cfg(feature = "test-navigator-stil")]
+fn test_navigator_style() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let site = "https://test.cyber.local:18447/stil2";
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", site, "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-stil: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(4000); // the page, then its picture
+    serial_println!("NAVIGATOR-STIL: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Ctrl('t'), 1500);
+    key(Key::Ctrl('k'), 2500);
+    key(Key::Ctrl('j'), 1500);
+    key(Key::Ctrl('w'), 2500);
+    key(Key::Ctrl('w'), 800); // the last tab is never closed
+    key(Key::Escape, 300);
+    assert!(proc::wait(nav) == 0, "test navigator-stil: Esc nu inchide");
+    serial_println!("test: navigator-stil OK");
+}
+
+/// P6-TUF-90 (coada #95), scenario `navigator-public` (needs the internet, CYBER_NET=1): three simple public sites
+/// through verified HTTPS, each in its own tab (Ctrl+T, Ctrl+L, the address, Enter); the scenario checks their titles.
+#[cfg(feature = "test-navigator-public")]
+fn test_navigator_public() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", "https://example.com/"]).expect("test: /bin/navigator");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-public: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(8000);
+    for url in ["https://www.debian.org/", "https://www.gnu.org/"] {
+        key(Key::Ctrl('t'), 1500);
+        key(Key::Ctrl('l'), 300);
+        for c in url.chars() {
+            key(Key::Char(c), 40);
+        }
+        key(Key::Enter, 12000);
+    }
+    serial_println!("NAVIGATOR-PUBLIC: captura");
+    sched::sleep_ms(1500);
+    key(Key::Escape, 300);
+    assert!(proc::wait(nav) == 0, "test navigator-public: Esc nu inchide");
+    serial_println!("test: navigator-public OK");
 }
 
 /// P6-TUF-57 (coada #55), scenario `prezentare`: the slideshow over the whole screen (no frame, at 0,0) on the four test
