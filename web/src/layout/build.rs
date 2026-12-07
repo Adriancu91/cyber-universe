@@ -300,9 +300,7 @@ impl<'a> B<'a> {
             let start = e.attr("start").and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(if reversed { count } else { 1 });
             self.lists.push((start, if reversed { -1 } else { 1 }));
         }
-        if s.display == Display::ListItem {
-            self.list_marker(n, bx);
-        }
+        let inside = if s.display == Display::ListItem { self.list_marker(n, bx) } else { None };
         let mut entries = Vec::new();
         let mut open = Vec::new();
         self.children_of(n, bx, &mut entries, &mut open);
@@ -316,6 +314,9 @@ impl<'a> B<'a> {
         if !has_blocks && !flex {
             self.boxes[bx].inlines = entries.into_iter().map(|e| if let Entry::Inl(i) = e { i } else { unreachable!() }).collect();
             self.first_letter_of(n, bx);
+            if let Some(items) = inside {
+                self.boxes[bx].inlines.splice(0..0, items);
+            }
             return;
         }
         // The edges a block inside inline boxes adds: an End followed by a Start of the same box later on.
@@ -372,6 +373,17 @@ impl<'a> B<'a> {
         self.boxes[bx].children = kids;
         if !flex {
             self.first_letter_of(n, bx);
+        }
+        if let Some(items) = inside {
+            // On the first line, or on a line of its own before a first block.
+            match self.boxes[bx].children.first().copied() {
+                Some(c) if self.boxes[c].kind == Kind::AnonBlock => drop(self.boxes[c].inlines.splice(0..0, items)),
+                _ => {
+                    let anon = self.new_box(Kind::AnonBlock, None, anon_style(&s, Display::Block));
+                    self.boxes[anon].inlines = items.to_vec();
+                    self.boxes[bx].children.insert(0, anon);
+                }
+            }
         }
     }
 
@@ -454,7 +466,7 @@ impl<'a> B<'a> {
         Letter::Empty
     }
 
-    fn list_marker(&mut self, n: NodeId, bx: super::BoxId) {
+    fn list_marker(&mut self, n: NodeId, bx: super::BoxId) -> Option<[Inline; 3]> {
         let s = self.boxes[bx].style.clone();
         let value = {
             let e = self.doc.element(n);
@@ -471,9 +483,20 @@ impl<'a> B<'a> {
         let mstyle = self.st.marker(n).cloned().unwrap_or_else(|| s.clone());
         let text = if s.list_style_image.is_some() { "\u{2022} ".into() } else { marker_text(s.list_style_type, value) };
         if text.is_empty() {
-            return;
+            return None;
+        }
+        if s.list_style_inside {
+            // An inside marker is an inline box before the content (CSS Lists 3 §3.1), placed once the content is built.
+            // Without a ::marker style the box only inherits from the item (none of its margins or borders).
+            // It keeps its spaces (the UA ::marker style has white-space: pre).
+            let mut m = self.st.marker(n).map(|m| (**m).clone()).unwrap_or_else(|| (*anon_style(&s, Display::Inline)).clone());
+            m.white_space = crate::style::WhiteSpace::Pre;
+            let mstyle = Rc::new(m);
+            let ib = self.new_box(Kind::InlineBox, None, mstyle);
+            return Some([Inline::Start(ib), Inline::Text(ib, text), Inline::End(ib)]);
         }
         self.boxes[bx].marker = Some((text, mstyle));
+        None
     }
 
     fn generated(&mut self, n: NodeId, which: u8, owner: super::BoxId, out: &mut Vec<Entry>) {
@@ -754,11 +777,14 @@ impl<'a> B<'a> {
                 None => st.push((*v, scope)),
             }
         }
-        for (name, v) in s.counter_increment.iter().flat_map(|l| l.iter()) {
-            let st = self.counters.entry(name.clone()).or_default();
+        // A list item counts itself in `list-item` unless its counter-increment names it (CSS Lists 3 §4.4).
+        let own = (s.display == Display::ListItem && !s.counter_increment.iter().flat_map(|l| l.iter()).any(|(n, _)| n.as_str() == "list-item"))
+            .then(|| (String::from("list-item"), 1));
+        for (name, v) in s.counter_increment.iter().flat_map(|l| l.iter()).map(|(n, v)| (n.clone(), *v)).chain(own) {
+            let st = self.counters.entry(name).or_default();
             match st.last_mut() {
-                Some(t) => t.0 = t.0.wrapping_add(*v),
-                None => st.push((*v, scope)),
+                Some(t) => t.0 = t.0.wrapping_add(v),
+                None => st.push((v, scope)),
             }
         }
     }
@@ -950,6 +976,8 @@ impl<'a> B<'a> {
     /// The columns of a `<col>` (`span` of them) or a `<colgroup>` (its `<col>`s, else `span` columns of its width),
     /// with their styles (column, column group) for borders and backgrounds.
     fn table_columns(&mut self, k: NodeId, ks: &Rc<ComputedStyle>, group: Option<&Rc<ComputedStyle>>, out: &mut Vec<Option<crate::style::Lp>>, styles: &mut Vec<super::ColStyle>) {
+        // Columns make no boxes, but their counter properties still apply (CSS 2.1 §12.4).
+        self.enter_counters(k);
         let width = col_width(ks);
         let span = self.doc.element(k).and_then(|e| e.attr("span")).and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(1).clamp(1, 1000);
         if ks.display == Display::TableColumnGroup {
@@ -1083,11 +1111,21 @@ impl<'a> B<'a> {
     /// A row's cells from nodes: cells as they are, the consecutive other children in an anonymous cell.
     fn row_cells(&mut self, row: super::BoxId, rs: &Rc<ComputedStyle>, kids: &[NodeId]) {
         let mut stray = Vec::new();
-        for &k in kids {
+        // White space goes away only between two table parts (CSS 2.1 §17.2.1, rule 1.1): next to inline content it
+        // stays in the anonymous cell.
+        let is_cell = |me: &Self, k: NodeId| me.style(k).is_some_and(|ks| matches!(ks.display, Display::TableCell | Display::None));
+        for (i, &k) in kids.iter().enumerate() {
             let ks = match &self.doc.nodes[k].data {
                 NodeData::Element(_) => self.style(k),
                 NodeData::Text(t) if !whitespace_only(t) => {
                     stray.push(k);
+                    continue;
+                }
+                NodeData::Text(_) => {
+                    let next_inline = kids[i + 1..].iter().find(|&&n| !matches!(&self.doc.nodes[n].data, NodeData::Text(t) if whitespace_only(t)));
+                    if !stray.is_empty() || next_inline.is_some_and(|&n| matches!(&self.doc.nodes[n].data, NodeData::Element(_)) && !is_cell(self, n)) {
+                        stray.push(k);
+                    }
                     continue;
                 }
                 _ => None,
@@ -1097,19 +1135,19 @@ impl<'a> B<'a> {
                 continue;
             }
             if ks.display == Display::TableCell {
-                if !stray.is_empty() {
+                if stray.iter().any(|&n| !matches!(&self.doc.nodes[n].data, NodeData::Text(t) if whitespace_only(t))) {
                     let c = self.anon_cell(rs);
                     self.cell_content(c, &stray);
                     self.boxes[row].children.push(c);
-                    stray.clear();
                 }
+                stray.clear();
                 let c = self.cell(k, ks);
                 self.boxes[row].children.push(c);
             } else {
                 stray.push(k);
             }
         }
-        if !stray.is_empty() {
+        if stray.iter().any(|&n| !matches!(&self.doc.nodes[n].data, NodeData::Text(t) if whitespace_only(t))) {
             let c = self.anon_cell(rs);
             self.cell_content(c, &stray);
             self.boxes[row].children.push(c);

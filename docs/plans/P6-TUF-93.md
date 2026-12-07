@@ -508,3 +508,10 @@
   poate rupe rândul lasă ruptura pe spațiul cu care s-a unit. `capitalize` nu mai face majusculă la o literă care
   continuă un cuvânt peste marginea unui inline. `text-indent` negativ intră în lățimea minimă, iar lățimea maximă
   nu mai scade sub cea minimă. Așezare **8544** (+26), nicio pierdere.
+- **7 dec (liste, tabele):** marcajul `list-style-position: inside` e acum o cutie inline la începutul primului rând
+  (sau pe un rând al lui, înaintea unui prim bloc), cu spațiile păstrate și fără marginile elementului (CSS Lists 3
+  §3.1). Fiecare element de listă crește singur contorul `list-item`; coloanele de tabel intră în contoare. Spațiile
+  goale dintre celule nu mai fac celule anonime; rândurile fără celule nu mai au fundal, iar chenarul unui rând nu se
+  desenează în modelul separat (CSS 2.1 §17.2.1, §17.5.1). Așezare **8569** (+25). Pierderi acceptate:
+  `li-with-overflow-hidden-change-list-style-position-001` (cere JS, trecea din întâmplare) și
+  `list-marker-symbol-bidi` (marcaj în text cu `bidi-override`).

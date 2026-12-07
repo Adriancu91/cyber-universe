@@ -831,3 +831,28 @@ fn justified_lines_spread_their_words() {
     assert!(a.iter().any(|t| t.2 == "XXX" && t.0 > 41.0), "{a:?}");
     assert_eq!(b[0].2, "XXX XXX XXX", "{b:?}");
 }
+
+#[test]
+fn inside_markers_sit_on_the_first_line() {
+    // An inside marker is the first text of the item's first line, before the content.
+    let (d, l) = lay(r#"<ol><li id=a style="list-style-position:inside">X</li></ol>"#, 400.0);
+    let t = texts(&d, &l, "#a");
+    assert_eq!(t.len(), 2, "{t:?}");
+    assert!(t[0].2.starts_with('1') && t[1].2 == "X" && t[0].0 < t[1].0, "{t:?}");
+}
+
+#[test]
+fn whitespace_between_rows_makes_no_cell() {
+    // Whitespace beside the cells of a row is dropped, not wrapped in an anonymous cell.
+    let (d, l) = lay(r#"<div style="display:table"><div id=r style="display:table-row"> <div style="display:table-cell">A</div> </div></div>"#, 400.0);
+    let row = l.of_node[node(&d, "#r")][0];
+    assert_eq!(l.boxes[row].children.len(), 1);
+}
+
+
+#[test]
+fn inside_markers_do_not_take_the_item_margins() {
+    // The marker inherits from its item but has none of the item's own margins.
+    let (d, l) = lay(r#"<div id=o style="display:inline-block"><div style="display:list-item;list-style-position:inside;margin-left:96px"></div></div>"#, 400.0);
+    assert!(bb(&d, &l, "#o").w < 120.0);
+}

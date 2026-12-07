@@ -537,7 +537,8 @@ impl Builder<'_> {
         if let Some(n) = bx.node {
             self.out.regions.push(Region { r, node: n });
         }
-        if !s.visible || bx.kind == Kind::InlineBox {
+        // A row without cells has nothing to paint its background beneath (CSS 2.1 §17.5.1).
+        if !s.visible || bx.kind == Kind::InlineBox || (bx.kind == Kind::TableRow && bx.children.is_empty()) {
             return;
         }
         let radii = radii_of(&s, r);
@@ -641,6 +642,8 @@ impl Builder<'_> {
             self.collapsed_borders(r, &cb, alpha);
         } else if collapsed_part {
             // A table / row with collapsed borders: its borders are drawn by the cells.
+        } else if bx.kind == Kind::TableRow {
+            // Rows have no borders with separated borders (CSS 2.1 §17.6.1).
         } else if let Some(radii) = radii
             && self.rounded_border(r, &s, radii, alpha)
         {
