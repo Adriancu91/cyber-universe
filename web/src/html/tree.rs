@@ -294,10 +294,16 @@ fn doctype_quirks(d: &Doctype) -> Quirks {
     }
 }
 
+/// The void elements (HTML §13.1.2): never closed by an end tag.
+const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     /// Scripting enabled for the parser (only changes how `noscript` is parsed). The browser has no JavaScript at N1.
     pub scripting: bool,
+    /// An XHTML document read with the HTML parser: `<div/>` is an element closed at once, as in XML (the web-platform
+    /// tests' `.xht` files use it). Not a full XML parser.
+    pub xml: bool,
 }
 
 pub struct TreeBuilder {
@@ -313,6 +319,7 @@ pub struct TreeBuilder {
     frameset_ok: bool,
     foster: bool,
     scripting: bool,
+    xml: bool,
     context: Option<NodeId>,
     table_chars: Vec<Tok>,
     skip_lf: bool,
@@ -420,6 +427,7 @@ impl TreeBuilder {
             frameset_ok: true,
             foster: false,
             scripting: opts.scripting,
+            xml: opts.xml,
             context: None,
             table_chars: Vec::new(),
             skip_lf: false,
@@ -432,6 +440,7 @@ impl TreeBuilder {
         let mut toks = Vec::new();
         while !self.done {
             let t = self.tok.next_token();
+            let mut closed_at_once = false;
             toks.clear();
             match t {
                 Token::Chars(s) => {
@@ -439,7 +448,15 @@ impl TreeBuilder {
                     self.skip_lf = false;
                     split_chars(&s, &mut toks);
                 }
-                Token::StartTag(t) => toks.push(Tok::Start(t)),
+                Token::StartTag(t) => {
+                    let close = self.xml && t.self_closing && !VOID.contains(&t.name.as_str());
+                    let name = t.name.clone();
+                    toks.push(Tok::Start(t));
+                    if close {
+                        toks.push(Tok::End(Tag { name, attrs: Vec::new(), self_closing: false }));
+                        closed_at_once = true;
+                    }
+                }
                 Token::EndTag(t) => toks.push(Tok::End(t)),
                 Token::Comment(c) => toks.push(Tok::Comment(c)),
                 Token::Doctype(d) => toks.push(Tok::Doctype(d)),
@@ -454,6 +471,10 @@ impl TreeBuilder {
                 if eof {
                     self.done = true;
                 }
+            }
+            if closed_at_once {
+                // `<style/>`, `<title/>`: no text follows to end them.
+                self.tok.state = State::Data;
             }
             self.tok.allow_cdata = self.adjusted_current().is_some_and(|n| self.doc.element(n).is_some_and(|e| e.ns != Ns::Html));
         }

@@ -162,3 +162,6 @@
 - **7 dec, marcajul BOM:** un fișier HTML sau CSS care începe cu marcajul de ordine a octeților (U+FEFF) îl arăta ca
   un pătrățel de text și putea trece pagina în modul „quirks”; acum e ignorat, cum cer HTML §13.2.3.1 și CSS Syntax 3.
   - WPT: așezarea de bază **6623** (de la 6549), flex / grid **1269**: +95, niciunul pierdut. Bara **28,0 %**.
+- **7 dec, fișierele XHTML din teste:** parserul HTML are un mod `xml` (`html::Options`) în care `<div/>` se închide
+  pe loc, ca în XML; unealta WPT îl folosește pentru `.xht` / `.xhtml`. Nu e un parser XML complet.
+  WPT: așezarea de bază **6632**, flex / grid **1289** (+29, niciunul pierdut).

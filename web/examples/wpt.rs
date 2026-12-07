@@ -187,7 +187,7 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
         html = html.replace("<![CDATA[", "").replace("]]>", "");
     }
     let dev = Device { width: W as f32, height: H as f32, print: false };
-    let doc = parse(&html, Options::default());
+    let doc = parse(&html, Options { xml: ext == "xht" || ext == "xhtml", ..Options::default() });
     let pics = pictures(root, path, &doc)?;
     let mut sheets = Vec::new();
     for (_, href) in links(&html, &["stylesheet"]) {

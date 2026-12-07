@@ -117,9 +117,9 @@ fn html5lib_tree_construction() {
                         Some(("math", n)) => (Ns::MathMl, n),
                         _ => (Ns::Html, ctx.as_str()),
                     };
-                    parse_fragment(&c.data, ns, name, Options { scripting })
+                    parse_fragment(&c.data, ns, name, Options { scripting, xml: false })
                 }
-                None => parse(&c.data, Options { scripting }),
+                None => parse(&c.data, Options { scripting, xml: false }),
             };
             let mut got = String::new();
             dump(&doc, Document::ROOT, 0, &mut got);
