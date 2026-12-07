@@ -8,3 +8,6 @@ pub mod png;
 #[path = "../../user/src/jpeg.rs"]
 #[allow(dead_code)]
 pub mod jpeg;
+#[path = "../../user/src/gif.rs"]
+#[allow(dead_code)]
+pub mod gif;

@@ -1,7 +1,7 @@
 //! PNG pictures for the browser (P6-61 step 6, F6b): a DEFLATE decoder (RFC 1950 zlib wrapper, RFC 1951 DEFLATE) and
 //! the PNG format (W3C "Portable Network Graphics Specification", second edition): all colour types, bit depths 1–16,
-//! the five row filters, transparency composited over white. Interlaced (Adam7) pictures are refused with a clear
-//! message. Written from the public specifications; no code from zlib, libpng or other decoders.
+//! the five row filters, transparency composited over white; P6-TUF-92: interlaced (Adam7) pictures too.
+//! Written from the public specifications; no code from zlib, libpng or other decoders.
 //! Included with `#[path]` by /bin/web; it only needs `alloc`.
 
 use alloc::string::String;
@@ -304,8 +304,8 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
     if w > 2048 || h > 2048 || w * h > MAX_PIXELS {
         return Err(alloc::format!("imagine prea mare ({}x{}, cel mult 2048x2048)", w, h));
     }
-    if interlace != 0 {
-        return Err(String::from("PNG intretesut (Adam7) - inca nu stiu sa-l arat"));
+    if interlace > 1 {
+        return Err(String::from("PNG cu intretesere necunoscuta"));
     }
     let channels = match (ctype, depth) {
         (0, 1 | 2 | 4 | 8 | 16) => 1,
@@ -319,69 +319,97 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
         return Err(String::from("PNG cu paleta, dar fara PLTE"));
     }
     let bits_px = channels * depth as usize;
-    let stride = (w * bits_px).div_ceil(8);
     let bpp = bits_px.div_ceil(8).max(1);
-    let mut raw = zlib(&idat, h * (stride + 1)).map_err(String::from)?;
-    if raw.len() != h * (stride + 1) {
-        return Err(alloc::format!("date PNG incomplete ({} din {} octeti)", raw.len(), h * (stride + 1)));
-    }
-    // Undo the row filters in place (each row starts with its filter type).
-    for y in 0..h {
-        let (done, rest) = raw.split_at_mut(y * (stride + 1));
-        let prev: &[u8] = if y == 0 { &[] } else { &done[done.len() - stride..] };
-        let filter = rest[0];
-        let row = &mut rest[1..stride + 1];
-        let up = |i: usize| if y == 0 { 0 } else { prev[i] };
-        for i in 0..stride {
-            let a = if i >= bpp { row[i - bpp] } else { 0 };
-            let b = up(i);
-            let c = if i >= bpp && y > 0 { prev[i - bpp] } else { 0 };
-            let add = match filter {
-                0 => 0,
-                1 => a,
-                2 => b,
-                3 => ((a as u16 + b as u16) / 2) as u8,
-                4 => paeth(a, b, c),
-                _ => return Err(alloc::format!("filtru PNG necunoscut {} pe randul {}", filter, y)),
-            };
-            row[i] = row[i].wrapping_add(add);
-        }
+    // The passes: one for a plain picture; seven for Adam7 (P6-TUF-92), each a small picture of every dx-th pixel
+    // of every dy-th row, from (x0, y0).
+    let passes: &[(usize, usize, usize, usize)] = if interlace == 0 {
+        &[(0, 0, 1, 1)]
+    } else {
+        &[(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+    };
+    let dims = |&(x0, y0, dx, dy): &(usize, usize, usize, usize)| {
+        let pw = if w > x0 { (w - x0).div_ceil(dx) } else { 0 };
+        let ph = if h > y0 { (h - y0).div_ceil(dy) } else { 0 };
+        (pw, ph, (pw * bits_px).div_ceil(8))
+    };
+    let total: usize = passes.iter().map(&dims).map(|(pw, ph, st)| if pw == 0 { 0 } else { ph * (st + 1) }).sum();
+    let mut raw = zlib(&idat, total).map_err(String::from)?;
+    if raw.len() != total {
+        return Err(alloc::format!("date PNG incomplete ({} din {} octeti)", raw.len(), total));
     }
     let mut pixels = alloc::vec![0u32; w * h];
-    for y in 0..h {
-        let row = &raw[y * (stride + 1) + 1..(y + 1) * (stride + 1)];
-        // Sample `k` of the row (1–16 bits), scaled to 0–255; `raw_s` = the unscaled value (palette index).
-        let sample = |k: usize| -> (u8, usize) {
-            match depth {
-                16 => (row[k * 2], u16::from_be_bytes([row[k * 2], row[k * 2 + 1]]) as usize),
-                8 => (row[k], row[k] as usize),
-                d => {
-                    let d = d as usize;
-                    let bit = k * d;
-                    let v = (row[bit / 8] >> (8 - d - bit % 8)) & ((1 << d) - 1) as u8;
-                    ((v as usize * 255 / ((1 << d) - 1)) as u8, v as usize)
-                }
+    let mut offset = 0;
+    for pass in passes {
+        let (pw, ph, stride) = dims(pass);
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let (x0, y0, dx, dy) = *pass;
+        let part = &mut raw[offset..offset + ph * (stride + 1)];
+        offset += ph * (stride + 1);
+        // Undo the row filters in place (each row starts with its filter type).
+        for y in 0..ph {
+            let (done, rest) = part.split_at_mut(y * (stride + 1));
+            let prev: &[u8] = if y == 0 { &[] } else { &done[done.len() - stride..] };
+            let filter = rest[0];
+            let row = &mut rest[1..stride + 1];
+            let up = |i: usize| if y == 0 { 0 } else { prev[i] };
+            for i in 0..stride {
+                let a = if i >= bpp { row[i - bpp] } else { 0 };
+                let b = up(i);
+                let c = if i >= bpp && y > 0 { prev[i - bpp] } else { 0 };
+                let add = match filter {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    3 => ((a as u16 + b as u16) / 2) as u8,
+                    4 => paeth(a, b, c),
+                    _ => return Err(alloc::format!("filtru PNG necunoscut {} pe randul {}", filter, y)),
+                };
+                row[i] = row[i].wrapping_add(add);
             }
-        };
-        for x in 0..w {
-            let k = x * channels;
-            let (r, g, b, a) = match ctype {
-                0 => {
-                    let (v, raw_v) = sample(k);
-                    let transparent = alpha.len() >= 2 && raw_v == u16::from_be_bytes([alpha[0], alpha[1]]) as usize;
-                    (v, v, v, if transparent { 0 } else { 255 })
+        }
+        for y in 0..ph {
+            let row = &part[y * (stride + 1) + 1..(y + 1) * (stride + 1)];
+            // Sample `k` of the row (1–16 bits), scaled to 0–255; `raw_s` = the unscaled value (palette index).
+            let sample = |k: usize| -> (u8, usize) {
+                match depth {
+                    16 => (row[k * 2], u16::from_be_bytes([row[k * 2], row[k * 2 + 1]]) as usize),
+                    8 => (row[k], row[k] as usize),
+                    d => {
+                        let d = d as usize;
+                        let bit = k * d;
+                        let v = (row[bit / 8] >> (8 - d - bit % 8)) & ((1 << d) - 1) as u8;
+                        ((v as usize * 255 / ((1 << d) - 1)) as u8, v as usize)
+                    }
                 }
-                2 => (sample(k).0, sample(k + 1).0, sample(k + 2).0, 255),
-                3 => {
-                    let i = sample(k).1;
-                    let [r, g, b] = *palette.get(i).ok_or("PNG: indice in afara paletei")?;
-                    (r, g, b, alpha.get(i).copied().unwrap_or(255))
-                }
-                4 => (sample(k).0, sample(k).0, sample(k).0, sample(k + 1).0),
-                _ => (sample(k).0, sample(k + 1).0, sample(k + 2).0, sample(k + 3).0),
             };
-            let over = |c: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32)) / 255) & 0xFF;
-            pixels[y * w + x] = over(r) << 16 | over(g) << 8 | over(b);
+            for x in 0..pw {
+                let k = x * channels;
+                let (r, g, b, a) = match ctype {
+                    0 => {
+                        let (v, raw_v) = sample(k);
+                        let transparent = alpha.len() >= 2 && raw_v == u16::from_be_bytes([alpha[0], alpha[1]]) as usize;
+                        (v, v, v, if transparent { 0 } else { 255 })
+                    }
+                    2 => {
+                        // tRNS for RGB: one colour (three 16-bit samples) is transparent.
+                        let (r, g, b) = (sample(k), sample(k + 1), sample(k + 2));
+                        let key = |i: usize| u16::from_be_bytes([alpha[i * 2], alpha[i * 2 + 1]]) as usize;
+                        let transparent = alpha.len() >= 6 && r.1 == key(0) && g.1 == key(1) && b.1 == key(2);
+                        (r.0, g.0, b.0, if transparent { 0 } else { 255 })
+                    }
+                    3 => {
+                        let i = sample(k).1;
+                        let [r, g, b] = *palette.get(i).ok_or("PNG: indice in afara paletei")?;
+                        (r, g, b, alpha.get(i).copied().unwrap_or(255))
+                    }
+                    4 => (sample(k).0, sample(k).0, sample(k).0, sample(k + 1).0),
+                    _ => (sample(k).0, sample(k + 1).0, sample(k + 2).0, sample(k + 3).0),
+                };
+                let over = |c: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32)) / 255) & 0xFF;
+                pixels[(y0 + y * dy) * w + x0 + x * dx] = over(r) << 16 | over(g) << 8 | over(b);
+            }
         }
     }
     let name = match ctype {
@@ -391,7 +419,8 @@ pub fn decode(data: &[u8]) -> Result<Picture, String> {
         4 => "gri + alfa",
         _ => "RGBA",
     };
-    Ok(Picture { width: w, height: h, pixels, kind: alloc::format!("{} {} biti", name, depth) })
+    let inter = if interlace == 1 { ", intretesut" } else { "" };
+    Ok(Picture { width: w, height: h, pixels, kind: alloc::format!("{} {} biti{}", name, depth, inter) })
 }
 
 fn paeth(a: u8, b: u8, c: u8) -> u8 {
