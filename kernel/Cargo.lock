@@ -17,6 +17,10 @@ name = "cyber_e1000e"
 version = "0.1.0"
 
 [[package]]
+name = "cyber_ecran"
+version = "0.1.0"
+
+[[package]]
 name = "cyber_json"
 version = "0.1.0"
 
@@ -26,6 +30,7 @@ version = "0.1.0"
 dependencies = [
  "cyber_crypto",
  "cyber_e1000e",
+ "cyber_ecran",
  "cyber_json",
  "cyber_rtl8168",
  "gpu-compute",

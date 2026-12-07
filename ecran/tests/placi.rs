@@ -78,3 +78,46 @@ fn malformed_messages_are_refused() {
     assert_eq!(Frame::decode(&many), Err(Error::Length));
     assert!(Tracker::new(100, 70).frame(&px[..10], 100).is_none());
 }
+
+/// P6-399 step 2: the packed form rebuilds the same screen as the raw one, shrinks flat screens, never grows noise by
+/// more than one byte per tile, and refuses broken runs.
+#[test]
+fn packed_form_rebuilds_and_shrinks() {
+    use cyber_ecran::screen_hash;
+    let mut r = Rng(0x1234_5678_9abc_def1);
+    for case in 0..100 {
+        let (w, h) = (1 + r.below(300) as u32, 1 + r.below(200) as u32);
+        // flat bands with some noise
+        let flat = case % 2 == 0;
+        let px: Vec<u32> = (0..(w * h) as usize)
+            .map(|i| if flat { 0x0020_4060 + (i as u32 / (w * 7).max(1)) } else { r.next() as u32 })
+            .collect();
+        let f = Tracker::new(w, h).frame(&px, w as usize).unwrap();
+        let (raw, packed) = (f.encode(), f.encode_packed());
+        assert_eq!(Frame::decode(&packed).unwrap(), f, "case {case}: packed round trip");
+        assert!(packed.len() <= raw.len() + f.tiles.len(), "case {case}: packed grew");
+        if flat && w * h > 64 {
+            assert!(packed.len() * 4 < raw.len(), "case {case}: flat screen did not shrink ({} vs {})", packed.len(), raw.len());
+        }
+        let mut s = Screen::new(1, 1);
+        s.apply(&Frame::decode(&packed).unwrap());
+        assert_eq!(s.hash(), screen_hash(&px, w as usize, w, h), "case {case}: hash of the copy");
+    }
+    // A run that goes past the tile, a zero-length run, a bad kind byte: refused, no panic.
+    let f = Tracker::new(10, 10).frame(&vec![7u32; 100], 10).unwrap();
+    let good = f.encode_packed();
+    let body = 20 + 16; // header + tile position
+    assert_eq!(good[body], 1);
+    let mut bad = good.clone();
+    bad[body] = 9;
+    assert_eq!(Frame::decode(&bad), Err(Error::Length));
+    let mut bad = good.clone();
+    bad[body + 5..body + 7].copy_from_slice(&101u16.to_le_bytes());
+    assert_eq!(Frame::decode(&bad), Err(Error::Length));
+    let mut bad = good.clone();
+    bad[body + 5..body + 7].copy_from_slice(&0u16.to_le_bytes());
+    assert_eq!(Frame::decode(&bad), Err(Error::Length));
+    for cut in 0..good.len() {
+        assert!(Frame::decode(&good[..cut]).is_err());
+    }
+}

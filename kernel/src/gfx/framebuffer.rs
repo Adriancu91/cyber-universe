@@ -152,6 +152,24 @@ impl Framebuffer {
         Some(unsafe { (self.addr.add(at) as *const u32).read_volatile() })
     }
 
+    /// P6-399: the whole screen as pixels, row-major, `width` per row (from the RAM copy when there is one: reading
+    /// video memory is slow on the real card).
+    pub fn copy_out(&self) -> alloc::vec::Vec<u32> {
+        let mut out = alloc::vec::Vec::with_capacity(self.width * self.height);
+        for y in 0..self.height {
+            let row = y * self.pitch;
+            if let Some(sh) = &self.shadow {
+                out.extend(sh[row..row + self.width * 4].chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])));
+            } else {
+                for x in 0..self.width {
+                    // SAFETY: (x, y) is inside the framebuffer; the offset is 4-byte aligned.
+                    out.push(unsafe { (self.addr.add(row + x * 4) as *const u32).read_volatile() });
+                }
+            }
+        }
+        out
+    }
+
     /// Fills the whole screen.
     pub fn clear(&mut self, color: u32) {
         self.fill_rect(0, 0, self.width, self.height, color);

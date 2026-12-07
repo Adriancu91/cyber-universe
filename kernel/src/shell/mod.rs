@@ -329,6 +329,7 @@ fn dispatch(line: &str) -> bool {
         "copii" => out!("{}", copii::command(args)), // P6-TUF-41: backups
         "sanatate" => out!("{}", sanatate::command(args)), // P6-TUF-47: the health report
         "remote" => remote(args),
+        "telecomanda" => telecomanda(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-disc" => agentplaca::disk_command(args), // C-188 (P6-400): `pregateste-disc` from afar, signed + hub/permite-disc
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
@@ -479,6 +480,7 @@ fn help() {
     out!("  sanatate         raportul de sanatate: disc, stick, memorie, retea, ceas, caderi, jurnal ([trimite] = la panou)\n");
     out!("  compara <f1> <f2>  randurile care difera intre doua rapoarte sau jurnale\n");
     out!("  remote porneste [port]|opreste|stare  consola text prin retea (cheia din remote.cheie; implicit portul 2323)\n");
+    out!("  telecomanda porneste [port]|opreste|stare  ecranul prin retea, doar vedere (cheia din telecomanda.cheie; portul 2324)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
     out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
@@ -553,6 +555,29 @@ fn remote(args: &[&str]) {
         ["opreste"] => out!("{}\n", if remote::stop() { "remote: opresc serviciul" } else { "remote: serviciul nu merge" }),
         ["stare"] | [] => out!("{}\n", remote::status()),
         _ => out!("folosire: remote porneste [port] | remote opreste | remote stare\n"),
+    }
+}
+
+/// P6-399 (C-189): the remote screen, view only.
+fn telecomanda(args: &[&str]) {
+    use crate::net::telecomanda as t;
+    match args {
+        ["porneste"] | ["porneste", _] => {
+            let port = match args.get(1).map(|p| p.parse::<u16>()) {
+                None => t::PORT_DEFAULT,
+                Some(Ok(p)) if p != 0 => p,
+                Some(_) => {
+                    out!("telecomanda: port gresit (1-65535)\n");
+                    return;
+                }
+            };
+            match t::start(port) {
+                Ok(msg) | Err(msg) => out!("{}\n", msg),
+            }
+        }
+        ["opreste"] => out!("{}\n", if t::stop() { "telecomanda: opresc serviciul" } else { "telecomanda: serviciul nu merge" }),
+        ["stare"] | [] => out!("{}\n", t::status()),
+        _ => out!("folosire: telecomanda porneste [port] | telecomanda opreste | telecomanda stare\n"),
     }
 }
 

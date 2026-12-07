@@ -13,8 +13,10 @@ use alloc::vec::Vec;
 
 /// Tile side in pixels.
 pub const TILE: u32 = 64;
-/// First bytes of every frame message.
+/// First bytes of every frame message (raw pixels).
 pub const MAGIC: [u8; 4] = *b"CEC1";
+/// First bytes of a compressed frame message ([`Frame::encode_packed`]): every tile raw or as runs of one color.
+pub const MAGIC_PACKED: [u8; 4] = *b"CEC2";
 /// Largest screen side accepted by [`Frame::decode`] (protects the other side's memory).
 pub const MAX_SIDE: u32 = 8192;
 
@@ -147,12 +149,54 @@ impl Frame {
         out
     }
 
-    /// Reads a message written by [`Frame::encode`]; refuses anything malformed (never panics, never allocates more
+    /// The compressed wire form (P6-399 step 2): `MAGIC_PACKED`, number, width, height, tile count, then per tile x, y, w,
+    /// h, a kind byte and its body. Kind 0 = `w*h` raw pixels; kind 1 = a run count (u32) and that many runs of
+    /// (length u16, 1..=65535, pixel u32) covering exactly `w*h` pixels. Each tile takes the smaller of the two, so a
+    /// screen of flat colors (windows, menus, text on a background) shrinks a lot and noise never grows by more than one
+    /// byte per tile.
+    pub fn encode_packed(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&MAGIC_PACKED);
+        for v in [self.number, self.width, self.height, self.tiles.len() as u32] {
+            put(&mut out, v);
+        }
+        let mut runs: Vec<(u16, u32)> = Vec::new();
+        for t in &self.tiles {
+            for v in [t.x, t.y, t.w, t.h] {
+                put(&mut out, v);
+            }
+            runs.clear();
+            for &p in &t.pixels {
+                match runs.last_mut() {
+                    Some((n, q)) if *q == p && *n < u16::MAX => *n += 1,
+                    _ => runs.push((1, p)),
+                }
+            }
+            if 4 + runs.len() * 6 < t.pixels.len() * 4 {
+                out.push(1);
+                put(&mut out, runs.len() as u32);
+                for &(n, p) in &runs {
+                    out.extend_from_slice(&n.to_le_bytes());
+                    put(&mut out, p);
+                }
+            } else {
+                out.push(0);
+                for p in &t.pixels {
+                    put(&mut out, *p);
+                }
+            }
+        }
+        out
+    }
+
+    /// Reads a message written by [`Frame::encode`] or [`Frame::encode_packed`]; refuses anything malformed (never panics, never allocates more
     /// than the message can hold).
     pub fn decode(b: &[u8]) -> Result<Frame, Error> {
-        if b.get(..4) != Some(&MAGIC[..]) {
-            return Err(Error::Magic);
-        }
+        let packed = match b.get(..4) {
+            Some(m) if m == MAGIC => false,
+            Some(m) if m == MAGIC_PACKED => true,
+            _ => return Err(Error::Magic),
+        };
         let mut at = 4;
         let number = get(b, &mut at)?;
         let width = get(b, &mut at)?;
@@ -171,10 +215,43 @@ impl Frame {
                 return Err(Error::Bounds);
             }
             let count = (w * h) as usize;
-            if count > (b.len() - at) / 4 {
-                return Err(Error::Length);
-            }
-            let pixels = (0..count).map(|_| get(b, &mut at)).collect::<Result<Vec<u32>, Error>>()?;
+            let raw = if packed {
+                let kind = *b.get(at).ok_or(Error::Length)?;
+                at += 1;
+                match kind {
+                    0 => true,
+                    1 => false,
+                    _ => return Err(Error::Length),
+                }
+            } else {
+                true
+            };
+            let pixels = if raw {
+                if count > (b.len() - at) / 4 {
+                    return Err(Error::Length);
+                }
+                (0..count).map(|_| get(b, &mut at)).collect::<Result<Vec<u32>, Error>>()?
+            } else {
+                let nruns = get(b, &mut at)? as usize;
+                if nruns > count || nruns > (b.len() - at) / 6 {
+                    return Err(Error::Length);
+                }
+                let mut px = Vec::with_capacity(count);
+                for _ in 0..nruns {
+                    let s = b.get(at..at + 2).ok_or(Error::Length)?;
+                    let n = u16::from_le_bytes([s[0], s[1]]) as usize;
+                    at += 2;
+                    let p = get(b, &mut at)?;
+                    if n == 0 || n > count - px.len() {
+                        return Err(Error::Length);
+                    }
+                    px.resize(px.len() + n, p);
+                }
+                if px.len() != count {
+                    return Err(Error::Length);
+                }
+                px
+            };
             tiles.push(Tile { x, y, w, h, pixels });
         }
         if at != b.len() {
@@ -192,6 +269,12 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// FNV-1a over every pixel (little-endian), with the size mixed in: the same value as [`screen_hash`] of the
+    /// screen it copies, so both sides can check that the copy is exact.
+    pub fn hash(&self) -> u64 {
+        screen_hash(&self.pixels, self.width as usize, self.width, self.height)
+    }
+
     pub fn new(width: u32, height: u32) -> Screen {
         Screen { width, height, pixels: alloc::vec![0; (width * height) as usize] }
     }
@@ -209,4 +292,9 @@ impl Screen {
             }
         }
     }
+}
+
+/// FNV-1a over a `width`×`height` screen (`stride` pixels per row), with the size mixed in (see [`Screen::hash`]).
+pub fn screen_hash(px: &[u32], stride: usize, width: u32, height: u32) -> u64 {
+    tile_hash(px, stride, 0, 0, width, height)
 }

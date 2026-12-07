@@ -389,6 +389,8 @@ fn run_tests() -> ! {
     test_tcp();
     #[cfg(feature = "test-remote")]
     test_remote();
+    #[cfg(feature = "test-telecomanda")]
+    test_telecomanda();
     #[cfg(feature = "test-appnet")]
     test_appnet();
     #[cfg(feature = "test-crypto")]
@@ -3992,6 +3994,48 @@ fn test_remote() {
         sched::sleep_ms(100);
     }
     info!("test: remote: serviciul oprit din sesiune; {}", remote::status());
+}
+
+/// The remote screen (P6-399, C-189 step 2). The harness's client (tools/telecomanda-test.py, started by
+/// tools/before-telecomanda.sh) connects through QEMU's port forward: three wrong keys, the pause, then the right key:
+/// the whole screen, a check (its copy = the screen here), new text on the screen, only the changed tiles, a second
+/// check, then `gata`. Here: no key -> no start; key on the disk -> start; write text while the client watches.
+#[cfg(feature = "test-telecomanda")]
+fn test_telecomanda() {
+    use net::telecomanda as t;
+    t::self_test();
+    assert!(proc::rights::is_secret("/disk/telecomanda.cheie"), "test: telecomanda.cheie trebuie sa fie fisier secret");
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    fs::rename("/disk/telecomanda.cheie", "/disk/telecomanda.ascuns").expect("test: cheia de test lipseste de pe disc");
+    match t::start(t::PORT_DEFAULT) {
+        Err(msg) if msg.contains("lipseste cheia") => info!("{}", msg),
+        other => panic!("test: telecomanda a pornit fara cheie: {:?}", other),
+    }
+    fs::rename("/disk/telecomanda.ascuns", "/disk/telecomanda.cheie").expect("test: cheia inapoi");
+    info!("test: telecomanda: astept clientul");
+    t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
+    assert!(t::start(t::PORT_DEFAULT).is_err(), "test: al doilea start trebuia refuzat");
+    // While someone watches, write a few lines on the screen (the console), so the client sees tiles change.
+    let deadline = arch::x86_64::apic::ticks() + 90 * arch::x86_64::apic::HZ;
+    while !t::watching() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu s-a uitat ({})", t::status());
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(1500);
+    for i in 0..5 {
+        gfx::console::_print(format_args!("TELECOMANDA: rand nou pe ecran {} ABCDEFGHIJKLMNOPQRSTUVWXYZ\n", i));
+    }
+    info!("test: telecomanda: am scris 5 randuri pe ecran");
+    while t::watching() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a terminat ({})", t::status());
+        sched::sleep_ms(100);
+    }
+    assert!(t::stop(), "test: serviciul trebuia sa mearga");
+    while t::running() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: serviciul nu s-a oprit");
+        sched::sleep_ms(50);
+    }
+    info!("test: telecomanda: gata; {}", t::status());
 }
 
 /// Programs on the network (P5-05): /bin/fetch downloads the test page over TCP, /bin/udp talks to the UDP
