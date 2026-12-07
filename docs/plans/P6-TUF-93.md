@@ -119,5 +119,8 @@
   transparența imaginilor PNG (`png::decode_alpha`, fără schimbări la `decode`); prescurtările logice
   `border-block` / `border-inline` / `inset-block` / `inset-inline`.
   - WPT: așezarea de bază **5286** (de la 5095); bara **26,6 %**;
-  - încă lipsește: navigatorul din OS nu descarcă încă imaginile de fundal (pasul următor), fundalul `html`
-    / `body` cu imagine pe toată pagina, mai multe straturi de fundal.
+  - încă lipsește: fundalul `html` / `body` cu imagine pe toată pagina, mai multe straturi de fundal.
+- **7 dec, navigatorul din OS descarcă imaginile de fundal:** adresele din `url()` se citesc față de foaia de stil
+  care le conține (cele din `<style>` față de pagină), fiecare imagine o singură dată, după imaginile `<img>`; un PNG
+  de fundal își păstrează transparența. QEMU: pagina `/n2` are acum o imagine de fundal, colțuri rotunjite și un
+  degradeu; `navigator-n2` verifică descărcarea imaginii și trece.

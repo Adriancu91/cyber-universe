@@ -17,7 +17,7 @@ the guest reaches them as 10.0.2.2. Pages:
   /n2                 P6-TUF-93 (navigator N2): flexbox and grid, var() / calc() / transform (the link the test clicks
                       is placed by all three) — a header row, a sidebar beside a growing column, wrapping
                       cards with gaps, an auto-fill grid, grid areas, and a link placed only by flex alignment for the
-                      click test
+                      click test; a background picture (url(x.png)), rounded corners and a gradient
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
@@ -220,11 +220,12 @@ header { display: flex; justify-content: space-between; align-items: center; bac
 header nav { display: flex; gap: 16px }
 header a { color: white }
 .pagina { display: flex; gap: 12px; padding: 12px }
-.lateral { flex: 0 0 160px; background: #eef; padding: 8px }
+.lateral { flex: 0 0 160px; background: #eef url(x.png) no-repeat 50% 100%; padding: 8px 8px 80px; border-radius: 8px }
 .continut { flex: 1; display: flex; flex-direction: column; gap: 8px }
 .carduri { display: flex; flex-wrap: wrap; gap: 8px }
 .card { flex: 1 1 140px; background: #fde8ef; border: 1px solid #c06; padding: 8px }
-.centru { display: flex; justify-content: center; align-items: center; height: 60px; background: #efe }
+.centru { display: flex; justify-content: center; align-items: center; height: 60px;
+  background: linear-gradient(to right, #efe, #9cf) }
 .invers { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 6px }
 .invers span { background: #ffd; padding: 2px 8px }
 .grila { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px }
