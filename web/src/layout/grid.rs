@@ -1581,13 +1581,17 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         (lo, (hi - lo).max(0.0))
     };
 
-    // Stacking: each item goes where it sits earliest (ties within the tolerance go to the first lane).
+    // Stacking: each item goes where it sits earliest; among the places tied with it (within the tolerance), the
+    // first at or after the auto-placement cursor (the line after the last auto-placed item), else the first one
+    // (CSS Grid 3 §4.4).
     let mut running = vec![0.0f32; n];
+    let mut cursor = 0usize;
     let mut placed = Vec::new();
     // Dense packing (grid-lanes-pack: dense): what each lane holds, (start, end) on the stacking axis.
     let dense = cs.lanes_dense || cs.grid_flow_dense;
     let mut held: Vec<Vec<(f32, f32)>> = vec![Vec::new(); n];
     for (idx, (it, place)) in l.items.iter_mut().enumerate() {
+        let prev_cursor = cursor;
         let (a, z) = match *place {
             Ok((a, z)) => (a as usize, z as usize),
             Err(span) => {
@@ -1596,7 +1600,9 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
                 // A collapsed lane takes no auto-placed item.
                 let ok = |s: &usize| !collapsed[*s..*s + span].iter().any(|c| *c);
                 let best = (0..=n - span).filter(ok).map(at).fold(f32::MAX, f32::min);
-                let s = (0..=n - span).filter(ok).find(|&s| at(s) <= best + tol + 0.001).unwrap_or(0);
+                let tied = |s: &usize| at(*s) <= best + tol + 0.001;
+                let s = (cursor..=n - span).filter(ok).find(tied).or_else(|| (0..=n - span).filter(ok).find(tied)).unwrap_or(0);
+                cursor = s + span;
                 (s, s + span)
             }
         };
@@ -1694,6 +1700,10 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
                 && let Some(p) = placed.last_mut()
             {
                 let off = p.2 - lane_span(a, z).0;
+                // (Backfilling leaves the cursor where it was.)
+                if place.is_err() {
+                    cursor = prev_cursor;
+                }
                 (a, z, start) = (s, s + span, y);
                 *p = (idx, start, lane_span(a, z).0 + off, a, z, extent);
             }
@@ -1716,6 +1726,8 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
     // On the stacking axis an item's room reaches the next item below it in any of its lanes, or the container's end:
     // an explicit `stretch` (normal acts as start there) fills it, center / end move the item in it.
     let mut placed = placed;
+    // (Below it in its lanes, whatever the order they were placed in: dense packing fills openings above others.)
+    let starts: Vec<(f32, usize, usize)> = placed.iter().map(|q| (q.1, q.3, q.4)).collect();
     for i in 0..placed.len() {
         let (idx, start, _, a, z, extent) = placed[i];
         let it = &l.items[idx].0;
@@ -1723,7 +1735,7 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         let al = if own == Align::Auto { all } else { own };
         let size_set = if row { it.s.width.is_some() } else { it.s.height.is_some() };
         let auto_margin = if row { it.margin[1].is_none() || it.margin[3].is_none() } else { it.margin[0].is_none() || it.margin[2].is_none() };
-        let next = placed[i + 1..].iter().filter(|q| q.3 < z && a < q.4).map(|q| q.1 - l.stack_gap).fold(f32::MAX, f32::min);
+        let next = starts.iter().enumerate().filter(|&(j, q)| j != i && q.1 < z && a < q.2 && (q.0 > start + 0.01 || (q.0 >= start - 0.01 && j > i))).map(|(_, q)| q.0 - l.stack_gap).fold(f32::MAX, f32::min);
         let limit = if next < f32::MAX { next } else { stack_size };
         let grow = limit - start - extent;
         // center / end: the item moves within that room. The room runs in the placement direction: under

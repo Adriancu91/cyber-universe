@@ -1144,3 +1144,16 @@ fn balance_under_line_clamp_evens_the_kept_lines() {
     assert_eq!(b.last().unwrap().2, "\u{2026}");
     assert_eq!(b.last().unwrap().0, 0.0);
 }
+
+#[test]
+fn grid_lanes_ties_go_after_the_last_item() {
+    // Three 20px lanes, tolerance 1em (10px): after items of 30, 10 and 25px the lanes end at 30, 10, 25 (no gap).
+    // The fourth goes to lane 2, the lowest, which then ends at 20; for the fifth all three lanes are within 10px of
+    // it, and the first at or after the cursor (lane 3, after the fourth item) wins, not lane 1.
+    let (d, l) = lay(
+        r#"<div style="display:grid-lanes;grid-template-columns:repeat(3,20px)"><i style="display:block;height:30px"></i><i style="display:block;height:10px"></i><i style="display:block;height:25px"></i><i id=d style="display:block;height:10px"></i><i id=e style="display:block;height:5px"></i></div>"#,
+        300.0,
+    );
+    assert_eq!(bb(&d, &l, "#d").x, 20.0);
+    assert_eq!(bb(&d, &l, "#e").x, 40.0);
+}

@@ -625,3 +625,8 @@
   „…” le împinge afară), apoi echilibrarea acelor litere, cu „…” după ele, pe aceleași n rânduri (CSS Text 4
   §6.1.2); numai pentru tăierea după număr a rândurilor blocului însuși. Un singur cuvânt prea lat pentru „…” pleacă
   și el, iar „…” rămâne singur pe rând.
+- **8 dec (grid-lanes, cursorul de plasare):** dintre lanele la egalitate (în toleranța `fit-tolerance`) cu cea mai
+  de sus, un element plasat automat merge în prima de la cursor încolo (linia de după ultimul element plasat
+  automat), altfel în prima (CSS Grid 3 §4.4); umplerea golurilor (`dense`) nu mută cursorul.
+  Tot aici: spațiul unui element pe axa de stivuire ajunge până la primul element de sub el din lanele lui, în
+  orice ordine au fost plasate (cu `dense`, un element pus într-un gol are elemente mai vechi sub el).
