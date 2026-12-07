@@ -234,7 +234,25 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 A::Float(f) => {
                     let f = *f;
                     let fw = cx.boxes[f].frame.margin_box().w;
-                    if width + fw <= avail || !has_content {
+                    // The float goes on this line only if the content up to the next break opportunity fits too.
+                    let mut rest = 0.0;
+                    for a in &atoms[j + 1..] {
+                        match a {
+                            A::Space { breakable: true, .. } | A::Break(_) | A::Float(_) => break,
+                            A::Atomic(_) if cs.white_space.wraps() => break,
+                            A::Abs(_) => {}
+                            a => rest += atom_width(cx, a),
+                        }
+                    }
+                    // That content does not fit: the line ends at the last break, and the float comes with the next.
+                    if width + rest > avail + 0.01
+                        && has_content
+                        && let Some((at, _)) = last_break
+                    {
+                        j = at;
+                        break;
+                    }
+                    if width + rest + fw <= avail || !has_content {
                         place_float_at(cx, flow, f, x0, w, line_y);
                         let band = flow.floats.band(line_y, est_h, x0, x0 + w);
                         lx0 = band.0;
@@ -277,9 +295,10 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
             // negative ones included), up to the next break opportunity.
             let mut ends = 0.0;
             if let A::Word { .. } = atoms[j] {
+                // Words that follow with no break opportunity between (across inline box edges) go with it.
                 let mut k = j + 1;
-                while let Some(A::End(_, w)) = atoms.get(k) {
-                    ends += *w;
+                while let Some(a @ (A::End(..) | A::Start(..) | A::Word { .. })) = atoms.get(k) {
+                    ends += atom_width(cx, a);
                     k += 1;
                 }
             }

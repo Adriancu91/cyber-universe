@@ -8,6 +8,7 @@ use crate::layout::Fonts;
 use crate::style::ComputedStyle;
 use alloc::{collections::BTreeMap, rc::Rc, vec::Vec};
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicU32, Ordering};
 pub use raster::{Bitmap, Place};
 pub use ttf::{Font, Seg};
 
@@ -18,6 +19,19 @@ pub enum Slot {
     Bold,
     Italic,
     BoldItalic,
+}
+
+/// The `ex` and `ch` sizes (in em) of the regular face of each generic family, as f32 bits (0: no face yet). Kept
+/// here for the style code, which computes lengths without the font set.
+static FONT_RATIOS: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+
+/// (ex, ch) in em for a generic family: from its regular face once one is added, else the usual fallbacks.
+pub fn unit_ratios(g: Generic) -> (f32, f32) {
+    let (ex, ch) = (FONT_RATIOS[g as usize * 2].load(Ordering::Relaxed), FONT_RATIOS[g as usize * 2 + 1].load(Ordering::Relaxed));
+    if ex != 0 && ch != 0 {
+        return (f32::from_bits(ex), f32::from_bits(ch));
+    }
+    if g == Generic::Ahem { (0.8, 1.0) } else { (0.5, 0.5) }
 }
 
 /// The generic families a page can ask for.
@@ -89,6 +103,17 @@ impl FontSet {
     /// Adds a face for some generic families and a style. The bytes live as long as the program.
     pub fn add(&mut self, data: &'static [u8], families: &[Generic], slot: Slot) -> Result<(), ttf::Error> {
         let f = Font::parse(data)?;
+        if slot == Slot::Regular
+            && let Some(x) = f.x_height
+        {
+            let em = f32::from(f.units_per_em.max(1));
+            let ex = f32::from(x) / em;
+            let ch = f32::from(f.advance(f.glyph_index('0'))) / em;
+            for &g in families {
+                FONT_RATIOS[g as usize * 2].store(ex.to_bits(), Ordering::Relaxed);
+                FONT_RATIOS[g as usize * 2 + 1].store(ch.to_bits(), Ordering::Relaxed);
+            }
+        }
         self.faces.push(f);
         let i = self.faces.len() - 1;
         for &g in families {

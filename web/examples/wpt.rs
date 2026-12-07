@@ -41,6 +41,8 @@ fn main() {
     let root = PathBuf::from(&args[0]);
     let failures = Arc::new(Mutex::new(std::fs::File::create(&args[1]).unwrap()));
     std::panic::set_hook(Box::new(|_| {}));
+    // Load the fonts before any style: `ex` and `ch` come from them.
+    fonts();
     for dir in &args[2..] {
         let mut files = Vec::new();
         collect(&root.join(dir), &mut files);

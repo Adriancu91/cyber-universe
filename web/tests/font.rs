@@ -155,3 +155,17 @@ fn show() {
         }
     }
 }
+
+#[test]
+fn ex_and_ch_come_from_the_regular_faces() {
+    let s = set();
+    let m = s.width("0", &{
+        let mut st = cyber_web::style::ComputedStyle::initial();
+        st.font_family = vec![String::from("monospace")].into();
+        st.font_size = 100.0;
+        st
+    });
+    let (ex, ch) = cyber_web::font::unit_ratios(Generic::Mono);
+    assert!((ch * 100.0 - m).abs() < 0.01, "{ch} {m}");
+    assert!(ex > 0.4 && ex < 0.6, "{ex}");
+}

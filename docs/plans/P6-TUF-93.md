@@ -312,3 +312,9 @@
   - Eroare reparată: după ce un cuvânt era rupt de două ori, ultimele bucăți de text dispăreau.
 
   WPT +68. A căzut 1 test care mergea înainte din noroc (`wrap-inside`).
+- **7 dec, unitățile `ch` / `ex` și cuvintele peste marginile cutiilor:**
+  - Unitățile `ch` și `ex` se iau acum din fontul real al familiei: lățimea cifrei „0” și înălțimea literei „x”. Înainte erau fixe, 0,5 em. Rularea WPT încarcă fonturile înaintea stilului; navigatorul le încărca deja la pornire.
+  - Un float întâlnit în mijlocul unui rând încape doar dacă încape și textul de după el, până la următorul loc unde rândul se poate rupe. Dacă textul nu încape, rândul se rupe la locul de rupere de dinainte, iar float-ul trece pe rândul următor.
+  - Un cuvânt continuat peste marginea unei cutii inline (de exemplu `dog</u>.`) e măsurat întreg când se verifică dacă încape, inclusiv marginile negative ale cutiei.
+
+  WPT: +51 teste câștigate, 6 căzute. Testele căzute mergeau înainte doar din noroc, datorită vechii valori pentru `ch`: 4 sunt cu ellipsis și line-clamp, 2 cu fonturi web, pe care motorul nu le încarcă încă.

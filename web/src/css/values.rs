@@ -71,7 +71,7 @@ pub struct LenCx {
 impl LenCx {
     /// (ex, ch) in ems for a font-family list.
     pub fn ratios(family: &[alloc::string::String]) -> (f32, f32) {
-        if crate::font::FontSet::generic(family) == crate::font::Generic::Ahem { (0.8, 1.0) } else { (0.5, 0.5) }
+        crate::font::unit_ratios(crate::font::FontSet::generic(family))
     }
 
     /// Absolute pixels; None for a percentage (it stays relative until layout).
