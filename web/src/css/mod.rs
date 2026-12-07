@@ -1,6 +1,9 @@
 //! CSS: syntax (tokenizer + parser, CSS Syntax 3), then selectors, values and the cascade.
 
+pub mod color;
+mod named_colors;
 pub mod parser;
+pub mod selectors;
 pub mod tokenizer;
 
 pub use parser::{Cv, Declaration, Item};
