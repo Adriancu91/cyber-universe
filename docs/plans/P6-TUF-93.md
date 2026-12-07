@@ -329,3 +329,11 @@
   acum înălțimea unui rând: marcatorul își face un rând al lui, cu spațiul dintre rânduri inclus. Rândul servește
   și ca linie de bază pentru cutia inline-block sau celula care îl cuprinde. Așa fac și browserele. WPT +6,
   0 pierdute.
+- **7 dec, `aspect-ratio` la blocuri:**
+  - Un bloc cu lățime automată, înălțime fixă și `aspect-ratio` își ia lățimea din raport (CSS Sizing 4 §5.1).
+  - Cu `auto <raport>`, raportul se aplică pe caseta de conținut, chiar și cu `box-sizing: border-box`. Asta e
+    valabil și pentru imagini fără raport propriu.
+  - O înălțime minimă sau maximă dată în procente trece și ea prin raport în lățime, când înălțimea blocului
+    părinte e cunoscută.
+
+  WPT +17, 0 pierdute.

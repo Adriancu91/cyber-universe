@@ -529,3 +529,13 @@ fn an_empty_list_item_has_the_line_of_its_marker() {
     assert_eq!(bb(&d, &l, "#li").h, 20.0);
     assert_eq!(bb(&d, &l, "#d").h, 20.0);
 }
+
+#[test]
+fn block_width_from_height_and_aspect_ratio() {
+    // An auto width with a fixed height takes the ratio; `auto <ratio>` is of the content box even in border-box
+    // sizing; a percentage max-height caps the width through the ratio.
+    let (d, l) = lay(r#"<div id=a style="height:100px; aspect-ratio:1/1"></div><div id=b style="height:50px; aspect-ratio:auto 4/1; box-sizing:border-box; padding-top:25px"></div><div style="height:100px"><div id=c style="aspect-ratio:1/1; max-height:100%"></div></div>"#, 400.0);
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+    assert_eq!(bb(&d, &l, "#c").w, 100.0);
+}

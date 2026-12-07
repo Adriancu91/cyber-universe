@@ -330,11 +330,12 @@ pub fn clamp_h(s: &ComputedStyle, h: f32, cb_h: Option<f32>, pv: f32) -> f32 {
 /// The content height `aspect-ratio` gives a box of content width `w` whose height is auto (CSS Sizing 4 §5.1;
 /// the ratio is of the box-sizing box). Replaced elements keep their own ratio when `auto` comes with it.
 pub fn ratio_height(s: &ComputedStyle, w: f32, ph: f32, pv: f32) -> Option<f32> {
-    let (r, _) = s.aspect_ratio?;
+    let (r, auto) = s.aspect_ratio?;
     if s.height.is_some() {
         return None;
     }
-    Some(if s.border_box_sizing { ((w + ph) / r - pv).max(0.0) } else { w / r })
+    // With `auto` the ratio is of the content box, whatever box-sizing says.
+    Some(if s.border_box_sizing && !auto { ((w + ph) / r - pv).max(0.0) } else { w / r })
 }
 
 /// The height for a box whose content needs `content`: a ratio-derived height grows to fit its content while
@@ -379,11 +380,11 @@ pub fn ratio_width_min(cx: &mut Cx, b: BoxId, w: f32) -> f32 {
 
 /// The content width `aspect-ratio` gives a box of content height `h` whose width is auto.
 pub fn ratio_width(s: &ComputedStyle, h: f32, ph: f32, pv: f32) -> Option<f32> {
-    let (r, _) = s.aspect_ratio?;
+    let (r, auto) = s.aspect_ratio?;
     if s.width.is_some() {
         return None;
     }
-    Some(if s.border_box_sizing { ((h + pv) * r - ph).max(0.0) } else { h * r })
+    Some(if s.border_box_sizing && !auto { ((h + pv) * r - ph).max(0.0) } else { h * r })
 }
 
 /// The specified height, when it resolves (a percentage needs a definite containing block height).
@@ -448,9 +449,34 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     let fixed_w = if is_table {
         Some(table::table_width(cx, b, avail - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)), cb_w))
     } else {
-        replaced.map(|r| r.0).or_else(|| fit_width(cx, b, avail, cb_w))
+        replaced.map(|r| r.0).or_else(|| fit_width(cx, b, avail, cb_w)).or_else(|| {
+            // An auto width with a definite height and an aspect-ratio: the ratio gives it (CSS Sizing 4 §5.1).
+            if s.width_kw != 0 {
+                return None;
+            }
+            let (ph, pv) = (frame.padding.h() + frame.border.h(), frame.padding.v() + frame.border.v());
+            let h = spec_height(&s, cb_h, pv)?;
+            ratio_width(&s, h, ph, pv).map(|v| ratio_width_min(cx, b, v))
+        })
     };
-    let w = block_width(&s, &mut frame, cb_w, avail, fixed_w);
+    let mut w = block_width(&s, &mut frame, cb_w, avail, fixed_w);
+    // Percentage min / max heights transfer through the ratio too, once the containing block height is known.
+    if let Some((r, _)) = s.aspect_ratio
+        && s.height.is_none()
+        && s.width.is_none()
+        && s.width_kw == 0
+        && let Some(ch) = cb_h
+    {
+        let ph = frame.padding.h() + frame.border.h();
+        let adj = |v: f32| if s.border_box_sizing { (v - ph).max(0.0) } else { v };
+        let own_min = adj(lp(s.min_width, cb_w));
+        if let Some(Lp::Pct(p)) = s.max_height {
+            w = w.min(adj(ch * p / 100.0 * r).max(own_min));
+        }
+        if let Lp::Pct(p) = s.min_height {
+            w = w.max(adj(ch * p / 100.0 * r));
+        }
+    }
     frame.content.w = w;
     frame.content.x = cb_x + x_off + frame.margin.left + frame.border.left + frame.padding.left;
     cx.boxes[b].frame = frame;
@@ -875,8 +901,9 @@ pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
         Some((r, auto)) if !auto || natural == 0.0 => r,
         _ => natural,
     };
-    // A ratio from the property applies to the box-sizing box; the picture's own ratio to the content box.
-    let (dw, dh) = if ratio != natural && s.border_box_sizing { (ph, pv) } else { (0.0, 0.0) };
+    // A ratio from the property applies to the box-sizing box (the content box with `auto`); the picture's own
+    // ratio to the content box.
+    let (dw, dh) = if ratio != natural && s.border_box_sizing && !s.aspect_ratio.is_some_and(|a| a.1) { (ph, pv) } else { (0.0, 0.0) };
     let h_of = |w: f32| ((w + dw) / ratio - dh).max(0.0);
     let w_of = |h: f32| ((h + dh) * ratio - dw).max(0.0);
     let (w, h) = match (w, h) {
