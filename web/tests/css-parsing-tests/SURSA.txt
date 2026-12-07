@@ -1,0 +1,2 @@
+css-parsing-tests de Simon Sapin (https://github.com/SimonSapin/css-parsing-tests), commit 203ce36bffd617db7f118c551e32794561fb273d.
+Licență CC0 (domeniu public), vezi LICENSE. Folosite doar ca teste.
