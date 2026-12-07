@@ -1044,6 +1044,12 @@ fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
         } else if s.float != Float::None || is_root {
             s.display = s.display.blockified();
         }
+        // The children of a flex or grid container are its items: `float` does not apply to them (CSS Flexbox 1 §4,
+        // CSS Grid 1 §6.1). They are not blockified yet: until the flex / grid layout (N2), a row of inline items (a
+        // menu of links) looks closer to the real thing left on one line.
+        if !is_root && matches!(parent.display, Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid) {
+            s.float = Float::None;
+        }
     }
     // Overflow: visible / clip pair with scroll / auto / hidden becomes auto / hidden (CSS Overflow 3 §3).
     let mixed = |a: Overflow, b: Overflow| matches!(a, Overflow::Visible | Overflow::Clip) && !matches!(b, Overflow::Visible | Overflow::Clip);

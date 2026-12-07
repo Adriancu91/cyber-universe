@@ -17,7 +17,7 @@ the guest reaches them as 10.0.2.2. Pages:
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
-import socket, ssl, sys, threading
+import os, socket, ssl, sys, threading
 
 D = sys.path[0] + "/../tls/tests/data"
 
@@ -188,6 +188,7 @@ N1 = """<!DOCTYPE html><html lang="ro"><head><meta charset="utf-8"><title>Pagina
 <p class="mare">Text mare, 28 px</p><p class="mic">Text mic, 11 px</p>
 <p><img src="/x.png" alt="sigla" width="96" height="64"></p>
 <form action="/cauta"><input name="q" placeholder="cauta..."> <input type="submit" value="Cauta"></form>
+<p><img src="/n1.webp" alt="webp"> <img src="/n1.gif" alt="gif"> <img src="/n1.jpg" alt="jpeg progresiv"></p>
 </body></html>
 """
 N1_CSS = """body { font-family: sans-serif; margin: 16px 24px; color: #203040 }
@@ -200,6 +201,13 @@ td, th { border: 1px solid #aab; padding: 4px 10px } th { background: #eef }
 #tinta { position: absolute; left: 600px; top: 420px; font-size: 20px; padding: 6px 12px; background: #1a5fb4; color: white;
   text-decoration: none }
 """
+# The N1 page's newer picture formats: test files of tools/imagini-host (lossy WebP with alpha, animated GIF,
+# progressive JPEG).
+IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "imagini-host", "date")
+def picture_file(name):
+    with open(os.path.join(IMAGES, name), "rb") as f:
+        return f.read()
+
 ZIP_TEST = b"PK\x03\x04" + bytes(range(256)) * 4
 
 PAGES = {
@@ -210,6 +218,9 @@ PAGES = {
     "/stil2": ("200 OK", "text/html; charset=utf-8", STIL2.encode()),
     "/n1": ("200 OK", "text/html; charset=utf-8", N1.encode()),
     "/n1.css": ("200 OK", "text/css", N1_CSS.encode()),
+    "/n1.webp": ("200 OK", "image/webp", picture_file("vp8-alfa.webp")),
+    "/n1.gif": ("200 OK", "image/gif", picture_file("animat.gif")),
+    "/n1.jpg": ("200 OK", "image/jpeg", picture_file("progresiv.jpg")),
     "/formular": ("200 OK", "text/html", FORMS.encode()),
     "/": ("200 OK", "text/html; charset=utf-8", INDEX.encode()),
     "/doc/pagina2.html": ("200 OK", "text/html", PAGE2.encode()),

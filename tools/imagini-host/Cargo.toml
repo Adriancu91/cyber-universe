@@ -1,0 +1,12 @@
+[package]
+name = "imagini-host"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "P6-TUF-92: the picture decoders of user/src (PNG, JPEG, BMP, GIF, WebP) tested on the host against PIL."
+
+[lib]
+path = "lib.rs"
+
+[profile.test]
+opt-level = 2

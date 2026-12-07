@@ -4989,7 +4989,7 @@ fn test_navigator_n1() {
         assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-n1: navigatorul nu porneste");
         sched::sleep_ms(50);
     }
-    sched::sleep_ms(5000); // the page, its stylesheet, then its picture
+    sched::sleep_ms(8000); // the page, its stylesheet, then its four pictures
     serial_println!("NAVIGATOR-N1: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
     // The link: page (600, 420) + its padding; the page starts 70 px below the window's top.
@@ -5025,13 +5025,16 @@ fn test_navigator_public() {
         sched::sleep_ms(50);
     }
     sched::sleep_ms(8000);
-    for url in ["https://www.debian.org/", "https://www.gnu.org/"] {
+    // P6-TUF-92 step 7, the usual pages: documentation and a blog (each in its own tab). Wikipedia is left out until
+    // its pages load in QEMU (they stay "se incarca" past 60 s; see the plan's Stare).
+    for url in ["https://docs.python.org/3/tutorial/introduction.html", "https://blog.rust-lang.org/"] {
         key(Key::Ctrl('t'), 1500);
         key(Key::Ctrl('l'), 300);
         for c in url.chars() {
             key(Key::Char(c), 40);
         }
-        key(Key::Enter, 12000);
+        // Every stylesheet and picture is its own HTTPS connection: give each page time.
+        key(Key::Enter, 90000);
     }
     serial_println!("NAVIGATOR-PUBLIC: captura");
     sched::sleep_ms(1500);
