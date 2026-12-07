@@ -177,6 +177,42 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
             (None, Some(o)) => lay.boxes[o].frame.content,
             _ => cb,
         };
+        // Both insets set: auto margins take what is left (CSS 2.1 §10.3.7, §10.6.4); two auto margins share it
+        // equally (horizontally not below zero on the start side).
+        let (mut ml, mut mr, mut mt, mut mb) = (ml, mr, mt, mb);
+        if let (Some(l), Some(r)) = (l, r) {
+            let free = cb.w - l - r - w - ph - ml - mr;
+            match (s.margin[3].is_none(), s.margin[1].is_none()) {
+                (true, true) if free < 0.0 => {
+                    if s.rtl {
+                        ml = free;
+                    } else {
+                        mr = free;
+                    }
+                }
+                (true, true) => {
+                    ml = free / 2.0;
+                    mr = free / 2.0;
+                }
+                (true, false) => ml = free,
+                (false, true) => mr = free,
+                _ => {}
+            }
+        }
+        if let (Some(t), Some(bb)) = (t, bt) {
+            let free = cb.h - t - bb - h - pv - mt - mb;
+            match (s.margin[0].is_none(), s.margin[2].is_none()) {
+                // (Not below zero on the start side: CSS Position 3 §4.1.)
+                (true, true) if free < 0.0 => mb = free,
+                (true, true) => {
+                    mt = free / 2.0;
+                    mb = free / 2.0;
+                }
+                (true, false) => mt = free,
+                (false, true) => mb = free,
+                _ => {}
+            }
+        }
         let x = match (l, r) {
             (Some(l), _) => cb.x + l + ml,
             (None, Some(r)) => cb.right() - r - mr - w - ph,
@@ -187,6 +223,8 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     let free = arect.w - w - ph - ml - mr;
                     arect.x + ml + if safe && free < 0.0 { 0.0 } else { fx * free }
                 }
+                // A block-level box in right-to-left text: its static right edge is the content box's right.
+                None if !s.abs_inline && let Some(sw) = p.rtl_w => sx + sw - mr - w - ph,
                 None => sx + ml,
             },
         };

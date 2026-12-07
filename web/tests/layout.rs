@@ -441,3 +441,13 @@ fn line_clamp_ellipsis_fits_and_clamped_descendants_keep_their_bottom_edge() {
     assert_eq!(bb(&d, &l, "#i").h, 80.0);
     assert_eq!(bb(&d, &l, "#o").h, 80.0);
 }
+
+#[test]
+fn absolute_auto_margins_center_and_rtl_static_position() {
+    // top + bottom + height with auto margins: centred; left + right + width likewise. In right-to-left text a
+    // block-level absolute box with auto insets starts at the right edge.
+    let (d, l) = lay(r#"<div style="position:relative; width:200px; height:200px"><div id=c style="position:absolute; top:10px; bottom:10px; height:80px; left:0; right:0; width:100px; margin:auto"></div></div><div style="direction:rtl; position:relative; width:200px; height:50px"><div id=r style="position:absolute; width:30px; height:10px"></div></div>"#, 300.0);
+    let c = bb(&d, &l, "#c");
+    assert_eq!((c.x, c.y), (50.0, 60.0));
+    assert_eq!(bb(&d, &l, "#r").x, 170.0);
+}

@@ -248,11 +248,14 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 }
                 A::Abs(a) => {
                     let ks = cx.boxes[*a].style.clone();
+                    // A block-level box in right-to-left text: the static position is the container's right edge.
+                    let rtl_block = cs.rtl && !ks.abs_inline;
                     cx.abs.push(AbsPending {
                         bx: *a,
                         origin: flow.origin,
-                        sx: lx0 + ind + width,
+                        sx: if rtl_block { x0 } else { lx0 + ind + width },
                         sy: line_y,
+                        rtl_w: rtl_block.then_some(w),
                         cb: if ks.position == Position::Fixed { None } else { flow.positioned },
                         area: None,
                         align: None,

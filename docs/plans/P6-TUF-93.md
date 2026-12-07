@@ -273,3 +273,6 @@
 - **7 dec, prefixele de spațiu de nume în XHTML:** în paginile XML, `<svg:svg xmlns:svg="…/2000/svg">` și copiii
   `svg:rect` etc. devin elemente SVG (prefixul legat de SVG, MathML sau XHTML se scoate înainte de construirea
   arborelui). WPT: +35, 0 pierdute.
+- **7 dec, poziționarea absolută: margini auto și dreapta-la-stânga:** cu ambele inseturi date, marginile `auto` iau
+  spațiul rămas (centrare; CSS 2.1 §10.3.7, §10.6.4; negativ: pe partea de sfârșit); o casetă de bloc cu inseturi
+  `auto` într-un container `rtl` pornește de la marginea dreaptă. WPT: +20, 0 pierdute.

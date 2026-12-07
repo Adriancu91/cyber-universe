@@ -212,7 +212,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 hx.0 = 1.0 - hx.0;
             }
             let align = Some((hx, vy));
-            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned }, area: None, align });
+            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, rtl_w: None, cb: if s.position == Position::Fixed { None } else { positioned }, area: None, align });
             continue;
         }
         let (pad, bd) = edges(&s, w);

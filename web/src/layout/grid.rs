@@ -924,7 +924,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 (share(s.align_self, cs.align_items, false, false), s.self_safe & 1 != 0),
             )
         });
-        cx.abs.push(AbsPending { bx: k, origin: Some(b), sx, sy, cb, area, align });
+        cx.abs.push(AbsPending { bx: k, origin: Some(b), sx, sy, rtl_w: None, cb, area, align });
     }
     let fb = first_baseline.map(|x| x.2);
     cx.boxes[b].first_baseline = fb;
@@ -1322,7 +1322,7 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         let s = cx.boxes[k].style.clone();
         if matches!(s.position, Position::Absolute | Position::Fixed) {
             let cb = if s.position == Position::Fixed { None } else { positioned };
-            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb, area: None, align: None });
+            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, rtl_w: None, cb, area: None, align: None });
         }
     }
     cx.boxes[b].first_baseline = first_baseline;

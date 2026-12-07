@@ -26,6 +26,9 @@ pub struct AbsPending {
     pub origin: Option<BoxId>,
     pub sx: f32,
     pub sy: f32,
+    /// The width of the static position's block when its direction is right to left (the static position is then its
+    /// right edge, `sx` + this; CSS 2.1 §10.3.7).
+    pub rtl_w: Option<f32>,
     /// The containing block: the nearest positioned ancestor's box (None: the viewport).
     pub cb: Option<BoxId>,
     /// A grid container's child whose containing block is that grid: its area's edges (left, top, right, bottom),
@@ -490,7 +493,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
                 place_float(cx, flow, k, x0, w, positioned);
             } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
                 let y = flow.y + flow.pending.value();
-                cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
+                cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
                 layout_block_child(cx, flow, k, x0, w, cb_h_kids);
             }
@@ -547,7 +550,7 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
                 place_float(cx, &mut flow, k, 0.0, w, positioned);
             } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
                 let y = flow.y + flow.pending.value();
-                cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
+                cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
                 layout_block_child(cx, &mut flow, k, 0.0, w, spec_h);
             }
