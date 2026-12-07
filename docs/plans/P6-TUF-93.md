@@ -461,3 +461,6 @@
     al liniei lui (§6.6).
   - WPT flex / grid **1567** (de la 1520). Pierderi acceptate: 11 teste `grid-lanes/subgrid` care treceau din noroc
     (când `subgrid` era ignorat); subgridul de tip `grid-lanes` în alt `grid-lanes` nu e făcut încă.
+- **7 dec (spațiile ideografice):** U+3000 și celelalte spații speciale (CSS Text 3 §4.1.3: U+1680, U+2000–U+200A,
+  U+202F, U+205F) nu se mai lipesc de cuvinte: sunt păstrate, permit ruperea rândului după ele și „atârnă” la capătul
+  rândului (nu contează la lățime și la aliniere, dar se desenează). WPT așezarea de bază **8276** (+22), 0 pierdute.

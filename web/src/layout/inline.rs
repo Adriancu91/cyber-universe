@@ -128,6 +128,16 @@ pub(crate) fn atoms(cx: &Cx, items: &[Inline], cb_w: f32) -> Vec<A> {
                             flush(&mut word, &mut out, &mut word_start);
                             out.push(A::Space { bx: *b, w: 0.0, breakable: wraps, collapsible: false, text: "" });
                         }
+                        c if other_space(c).is_some() => {
+                            flush(&mut word, &mut out, &mut word_start);
+                            let text = other_space(c).unwrap_or(" ");
+                            let w = cx.fonts.width(text, &s) + s.letter_spacing;
+                            // (The figure space and the narrow no-break space allow no break after them.)
+                            let breakable = wraps && !matches!(c, '\u{2007}' | '\u{202F}');
+                            out.push(A::Space { bx: *b, w, breakable, collapsible: false, text });
+                            prev_collapsible = false;
+                            word_start = true;
+                        }
                         c if is_cjk(c) => {
                             flush(&mut word, &mut out, &mut word_start);
                             word.push(c);
@@ -150,6 +160,35 @@ pub(crate) fn atoms(cx: &Cx, items: &[Inline], cb_w: f32) -> Vec<A> {
         }
     }
     out
+}
+
+/// The "other space separators" (CSS Text 3 §4.1.3: Unicode Zs besides U+0020 and U+00A0), as text.
+fn other_space(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{1680}' => "\u{1680}",
+        '\u{2000}' => "\u{2000}",
+        '\u{2001}' => "\u{2001}",
+        '\u{2002}' => "\u{2002}",
+        '\u{2003}' => "\u{2003}",
+        '\u{2004}' => "\u{2004}",
+        '\u{2005}' => "\u{2005}",
+        '\u{2006}' => "\u{2006}",
+        '\u{2007}' => "\u{2007}",
+        '\u{2008}' => "\u{2008}",
+        '\u{2009}' => "\u{2009}",
+        '\u{200A}' => "\u{200A}",
+        '\u{202F}' => "\u{202F}",
+        '\u{205F}' => "\u{205F}",
+        '\u{3000}' => "\u{3000}",
+        _ => return None,
+    })
+}
+
+/// Whether an atom is an other space separator that hangs at the end of a line whatever overflows (white-space
+/// normal, nowrap and pre-line; CSS Text 3 §4.1.3 step 4). Under pre-wrap it hangs like the preserved spaces.
+fn hangs_always(cx: &Cx, a: &A) -> bool {
+    matches!(a, A::Space { bx, text, .. } if text.chars().next().and_then(other_space).is_some()
+        && cx.boxes[*bx].style.white_space.collapses_spaces())
 }
 
 fn atom_width(cx: &Cx, a: &A) -> f32 {
@@ -462,7 +501,8 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 }
             }
             // Spaces never push to the next line: collapsible ones vanish, pre-wrap ones hang.
-            let hangs = matches!(atoms[j], A::Space { bx, collapsible: false, .. } if cx.boxes[bx].style.white_space == WhiteSpace::PreWrap);
+            let hangs = matches!(atoms[j], A::Space { bx, collapsible: false, .. } if cx.boxes[bx].style.white_space == WhiteSpace::PreWrap)
+                || hangs_always(cx, &atoms[j]);
             if width + aw + ends > avail + 0.01 && (has_content || matches!(atoms[j], A::Word { .. })) && !hangs && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
                 // word-break: break-all makes every letter a break opportunity: the word fills the line first.
                 if let A::Word { bx, text, w: ww } = &atoms[j]
@@ -793,11 +833,14 @@ fn place_line(
         .iter()
         .map(|a| matches!(a, A::Space { bx, collapsible: false, .. } if cx.boxes[*bx].style.white_space == WhiteSpace::PreWrap))
         .collect();
+    let always: Vec<bool> = line.iter().map(|a| hangs_always(cx, a)).collect();
+    // (Collapsible spaces between hanging other space separators are not at the end of the line: still painted.)
+    let last_always = always.iter().rposition(|x| *x);
     let end_kind = |k: usize, hang: bool| {
-        matches!(line[k], A::End(..) | A::Float(_) | A::Abs(_) | A::Break(_) | A::Space { collapsible: true, .. }) || (hang && pw[k])
+        matches!(line[k], A::End(..) | A::Float(_) | A::Abs(_) | A::Break(_) | A::Space { collapsible: true, .. }) || (hang && pw[k]) || always[k]
     };
     let trailing_with = |idx: usize, hang: bool| -> bool {
-        (matches!(line[idx], A::Space { collapsible: true, .. }) || (hang && pw[idx])) && (idx + 1..line.len()).all(|k| end_kind(k, hang))
+        (matches!(line[idx], A::Space { collapsible: true, .. }) || (hang && pw[idx]) || always[idx]) && (idx + 1..line.len()).all(|k| end_kind(k, hang))
     };
     let avail = x_end - x_start;
     let hang = {
@@ -1000,7 +1043,7 @@ fn place_line(
     // In a right-to-left paragraph the preserved spaces that hang at the line's end are on its left: they hang out
     // of the line there.
     if reordered && base % 2 == 1 {
-        let hang: f32 = order.iter().take_while(|&&k| matches!(line[k], A::Space { .. }) && trailing_space(k)).filter(|&&k| pw[k]).map(|&k| atom_width(cx, &line[k])).sum();
+        let hang: f32 = order.iter().take_while(|&&k| matches!(line[k], A::Space { .. }) && trailing_space(k)).filter(|&&k| pw[k] || always[k]).map(|&k| atom_width(cx, &line[k])).sum();
         x -= hang;
     }
     let mut edge_x: Vec<(BoxId, bool, f32)> = Vec::new();
@@ -1050,7 +1093,7 @@ fn place_line(
                 x += w;
             }
             A::Space { bx, w, breakable, text, .. } => {
-                if trailing_space(k) && !pw[k] {
+                if trailing_space(k) && !pw[k] && !always[k] && last_always.is_none_or(|h| k > h) {
                     continue;
                 }
                 let gw = if *breakable && !trailing_space(k) { justify_gap } else { 0.0 };
@@ -1219,7 +1262,7 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
                 tail = 0.0;
             }
             A::Space { w, breakable, collapsible, .. } => {
-                tail = if *collapsible { tail + w } else { 0.0 };
+                tail = if *collapsible || hangs_always(cx, a) { tail + w } else { 0.0 };
                 if *breakable {
                     min_w = min_w.max(word);
                     word = 0.0;

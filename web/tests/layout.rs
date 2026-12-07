@@ -715,3 +715,11 @@ fn subgrids_share_their_parents_tracks() {
     assert_eq!(q.x, 100.0);
     assert_eq!(bb(&d, &l, "#y").x, 50.0);
 }
+
+#[test]
+fn trailing_ideographic_spaces_hang() {
+    // U+3000 is kept (not collapsed) but hangs at the end of a line: the max-content width leaves it out.
+    let (d, l) = lay("<div id=a style=\"width:max-content\">xx\u{3000}\u{3000}<br>xx</div><div id=b style=\"width:max-content\">xx\u{3000}x</div>", 400.0);
+    let (a, b) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"));
+    assert!(a.w < b.w, "{} {}", a.w, b.w);
+}
