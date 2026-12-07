@@ -17,7 +17,9 @@
     - `values`, `props`: unitățile (`px em rem ex ch pt pc in cm mm q vw vh vmin vmax %`), ~75 de proprietăți
       și prescurtările lor (`margin`, `padding`, `border*`, `background`, `font`, `list-style`, `overflow`,
       `text-decoration`, `inset`, `border-spacing`, cele logice `margin-block` / `padding-inline` ...);
-      `var()` vine la N2 (declarația e ignorată până atunci);
+      de la N2 și cele flex: `flex-direction` / `-wrap` / `-grow` / `-shrink` / `-basis`, `order`, `justify-content`,
+      `align-items` / `-self` / `-content`, `row-gap` / `column-gap` și prescurtările `flex`, `flex-flow`, `gap`,
+      `place-*`; `var()` vine tot la N2 (declarația e ignorată până atunci);
     - `media`: `@media` (tipuri, `and` / `or` / `not`, `min-` / `max-`, sintaxa cu intervale `600px < width <= 900px`,
       orientarea, `prefers-color-scheme` ...);
     - `sheet`: foaia gata pentru cascadă (`@media` păstrat ca să se reevalueze la redimensionare, `@supports`,
@@ -44,6 +46,10 @@
       `border-spacing`, înălțimile rândurilor, `vertical-align` în celule, titlurile (`caption`) sus sau jos;
     - `position`: `relative`, apoi `absolute` / `fixed` în blocul care le conține (lățime „shrink-to-fit”, `left` +
       `right`, `top` + `bottom`, poziția statică);
+    - `flex` (N2, CSS Flexbox 1 §9): mărimea de bază a elementelor, minimul automat (`min-width: auto`), rândurile
+      (`flex-wrap`), creșterea / micșorarea cu limitele min / max înghețate în buclă (§9.7), înălțimea rândurilor,
+      `align-content`, `stretch`, aliniere după linia de bază, marginile `auto`, `justify-content`, `gap`, direcțiile
+      inverse și `wrap-reverse`, `order`; textul liber dintre elemente devine un element anonim; teste în `tests/flex.rs`;
     - `intrinsic`: lățimile min-content / max-content, ținute minte pe durata unei așezări.
 
     Măsurarea textului trece prin trăsătura `Fonts` (testele de așezare folosesc `MonoFonts`, navigatorul `FontSet`).

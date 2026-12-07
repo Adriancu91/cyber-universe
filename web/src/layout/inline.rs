@@ -186,6 +186,8 @@ fn va_shift(cx: &Cx, s: &ComputedStyle, parent: &ComputedStyle, own_top: f32, ow
 
 /// Lays out the lines of block container `b` between x0 and x0 + w of the flow's coordinates.
 pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
+    // A box may be laid out again (flex items are measured first): start from no lines.
+    cx.boxes[b].lines.clear();
     let items = core::mem::take(&mut cx.boxes[b].inlines);
     let mut atoms = atoms(cx, &items, w);
     cx.boxes[b].inlines = items;

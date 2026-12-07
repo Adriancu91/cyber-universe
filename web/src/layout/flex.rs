@@ -1,0 +1,579 @@
+//! Flex layout (CSS Flexible Box Layout 1 §9): the items of a flex container are sized from their flex base
+//! sizes, collected into lines, flexed (grown or shrunk, with min / max limits frozen in a loop, §9.7), then
+//! aligned on the main axis (auto margins, justify-content) and on the cross axis (align-content between lines,
+//! align-self / auto margins inside a line, stretch, first baselines).
+//!
+//! The work is done in "flow" coordinates (main axis start → end, cross start → end) and mirrored at the end
+//! for the reverse directions and wrap-reverse. Item coordinates are relative to the container's content box,
+//! as for every formatting root.
+
+use super::block::{AbsPending, Cx, clamp_h, clamp_w, edges, layout_root_content, lp, replaced_size, shrink_to_fit, spec_height};
+use super::{BoxId, Edges, Kind, intrinsic, table};
+use crate::style::{Align, ComputedStyle, Display, FlexWrap, Lp, Overflow, Position};
+use alloc::{rc::Rc, vec::Vec};
+
+struct Item {
+    bx: BoxId,
+    s: Rc<ComputedStyle>,
+    pad: Edges,
+    bd: Edges,
+    /// Physical margins (top, right, bottom, left); None = auto until resolved.
+    margin: [Option<f32>; 4],
+    /// Content-box sizes on the main axis.
+    base: f32,
+    hypo: f32,
+    min: f32,
+    max: f32,
+    target: f32,
+    frozen: bool,
+    /// Content-box size on the cross axis.
+    cross: f32,
+    /// The first baseline, from the item's outer (margin box) cross-start edge (row containers only).
+    asc: Option<f32>,
+    /// The position of the outer box in flow coordinates.
+    main_pos: f32,
+    cross_pos: f32,
+    /// Index into `cx.abs` before the item's first layout (to drop duplicates when it is laid out again).
+    abs_mark: usize,
+}
+
+/// Physical side indices: top, right, bottom, left.
+#[derive(Clone, Copy)]
+struct Axes {
+    row: bool,
+    /// Main start / end and cross start / end sides.
+    ms: usize,
+    me: usize,
+    cs: usize,
+    ce: usize,
+}
+
+impl Item {
+    fn m(&self, side: usize) -> f32 {
+        self.margin[side].unwrap_or(0.0)
+    }
+    fn main_pb(&self, ax: Axes) -> f32 {
+        if ax.row { self.pad.h() + self.bd.h() } else { self.pad.v() + self.bd.v() }
+    }
+    fn cross_pb(&self, ax: Axes) -> f32 {
+        if ax.row { self.pad.v() + self.bd.v() } else { self.pad.h() + self.bd.h() }
+    }
+    fn outer_main(&self, ax: Axes, size: f32) -> f32 {
+        size + self.main_pb(ax) + self.m(ax.ms) + self.m(ax.me)
+    }
+    fn outer_cross(&self, ax: Axes) -> f32 {
+        self.cross + self.cross_pb(ax) + self.m(ax.cs) + self.m(ax.ce)
+    }
+}
+
+/// align-self, with `auto` taken from the container's align-items and `normal` as stretch (§8.3).
+fn align_of(s: &ComputedStyle, cs: &ComputedStyle) -> Align {
+    let a = if s.align_self == Align::Auto { cs.align_items } else { s.align_self };
+    if matches!(a, Align::Normal | Align::Auto) { Align::Stretch } else { a }
+}
+
+fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
+    match (v, base) {
+        (Lp::Px(p), _) => Some(p),
+        (Lp::Pct(p), Some(b)) => Some(b * p / 100.0),
+        _ => None,
+    }
+}
+
+/// Lays out an item's content at content width `w` (and a definite content height, if any); returns the
+/// content height it needs. `cb_h` is the container's definite content height, for percentages.
+fn layout_item(cx: &mut Cx, it: &Item, w: f32, spec_h: Option<f32>, cb_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
+    let k = it.bx;
+    {
+        let f = &mut cx.boxes[k].frame;
+        f.padding = it.pad;
+        f.border = it.bd;
+        f.content.w = w;
+    }
+    cx.boxes[k].root = true;
+    let positioned = if it.s.is_positioned() { Some(k) } else { positioned };
+    match cx.boxes[k].kind {
+        Kind::Replaced => {
+            if let Some(h) = spec_h {
+                return h;
+            }
+            let (iw, ih) = cx.boxes[k].intrinsic.unwrap_or((0.0, 0.0));
+            if it.s.height.is_none() && iw > 0.0 && ih > 0.0 {
+                return w * ih / iw;
+            }
+            replaced_size(&cx.boxes[k], w, cb_h).1
+        }
+        Kind::Table => table::layout_table(cx, k, w, positioned, cb_h),
+        _ => layout_root_content(cx, k, w, spec_h, positioned),
+    }
+}
+
+/// The content-box width of an item on the cross axis of a column container (before stretching).
+fn column_item_width(cx: &mut Cx, it: &Item, w: f32, stretch: bool) -> f32 {
+    let s = &it.s;
+    let ph = it.pad.h() + it.bd.h();
+    let avail = (w - it.m(1) - it.m(3) - ph).max(0.0);
+    let spec = s.width.map(|v| lp(v, w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
+    let v = match spec {
+        Some(v) => v,
+        None if stretch && it.margin[1].is_some() && it.margin[3].is_some() => avail,
+        None if cx.boxes[it.bx].kind == Kind::Replaced => replaced_size(&cx.boxes[it.bx], w, None).0,
+        None => shrink_to_fit(cx, it.bx, avail),
+    };
+    clamp_w(s, v, w, ph)
+}
+
+/// Lays out the items of flex container `b` (content width `w`, definite content height `spec_h` if any);
+/// returns the content height.
+pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
+    cx.boxes[b].root = true;
+    let cs = cx.boxes[b].style.clone();
+    let row = cs.flex_direction.is_row();
+    let reverse = cs.flex_direction.is_reverse();
+    let wrap_rev = cs.flex_wrap == FlexWrap::WrapReverse;
+    let (ms, me, mut c_s, mut c_e) = match (row, reverse) {
+        (true, false) => (3, 1, 0, 2),
+        (true, true) => (1, 3, 0, 2),
+        (false, false) => (0, 2, 3, 1),
+        (false, true) => (2, 0, 3, 1),
+    };
+    if wrap_rev {
+        core::mem::swap(&mut c_s, &mut c_e);
+    }
+    let ax = Axes { row, ms, me, cs: c_s, ce: c_e };
+    let main_avail = if row { Some(w) } else { spec_h };
+    let cross_def = if row { spec_h } else { Some(w) };
+    let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, w));
+    let row_gap = cs.row_gap.and_then(|g| resolve_opt(g, spec_h)).unwrap_or(0.0);
+    let (gap_main, gap_cross) = if row { (col_gap, row_gap) } else { (row_gap, col_gap) };
+
+    // The items, in `order` (a stable sort keeps the document order among equals).
+    let mut items: Vec<Item> = Vec::new();
+    for k in cx.boxes[b].children.clone() {
+        let s = cx.boxes[k].style.clone();
+        if matches!(s.position, Position::Absolute | Position::Fixed) {
+            // Its static position: the container's content box start (§4.1).
+            cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: 0.0, cb: if s.position == Position::Fixed { None } else { positioned } });
+            continue;
+        }
+        let (pad, bd) = edges(&s, w);
+        let margin = [0, 1, 2, 3].map(|i| s.margin[i].map(|m| lp(m, w)));
+        items.push(Item {
+            bx: k,
+            s,
+            pad,
+            bd,
+            margin,
+            base: 0.0,
+            hypo: 0.0,
+            min: 0.0,
+            max: f32::INFINITY,
+            target: 0.0,
+            frozen: false,
+            cross: 0.0,
+            asc: None,
+            main_pos: 0.0,
+            cross_pos: 0.0,
+            abs_mark: 0,
+        });
+    }
+    items.sort_by_key(|it| it.s.order);
+
+    // Column containers: the items' widths come first (their heights depend on them).
+    let single = cs.flex_wrap == FlexWrap::NoWrap;
+    if !row {
+        for it in items.iter_mut() {
+            let stretch = single && align_of(&it.s, &cs) == Align::Stretch;
+            it.cross = column_item_width(cx, it, w, stretch);
+        }
+    }
+
+    // Flex base sizes, hypothetical main sizes, min / max (§9.2 step 3, §4.5).
+    for it in items.iter_mut() {
+        let s = it.s.clone();
+        let pb = it.main_pb(ax);
+        let adj = |v: f32| if s.border_box_sizing { (v - pb).max(0.0) } else { v };
+        let size_prop = if row { s.width } else { s.height };
+        let definite = |v: Option<Lp>| v.and_then(|v| resolve_opt(v, main_avail)).map(adj);
+        let spec_main = definite(size_prop);
+        let mut content_main: Option<f32> = None;
+        let mut content = |cx: &mut Cx, it: &Item| -> f32 {
+            if let Some(c) = content_main {
+                return c;
+            }
+            let c = if row {
+                if cx.boxes[it.bx].kind == Kind::Replaced {
+                    replaced_size(&cx.boxes[it.bx], w, cross_def).0
+                } else {
+                    intrinsic::content_widths(cx, it.bx).1
+                }
+            } else {
+                let mark = cx.abs.len();
+                let h = layout_item(cx, it, it.cross, spec_height(&it.s, None, it.pad.v() + it.bd.v()), None, positioned);
+                cx.abs.truncate(mark);
+                h
+            };
+            content_main = Some(c);
+            c
+        };
+        it.base = match s.flex_basis.and_then(|v| resolve_opt(v, main_avail)) {
+            Some(v) => adj(v),
+            None => match spec_main {
+                Some(v) => v,
+                None => content(cx, it),
+            },
+        };
+        // max-* and min-* (min-*: auto is the automatic minimum, §4.5).
+        let (max_p, min_p, min_auto, ov) =
+            if row { (s.max_width, s.min_width, s.min_width_auto, s.overflow_x) } else { (s.max_height, s.min_height, s.min_height_auto, s.overflow_y) };
+        it.max = max_p.and_then(|v| resolve_opt(v, main_avail)).map(adj).unwrap_or(f32::INFINITY);
+        it.min = if min_auto && matches!(ov, Overflow::Visible | Overflow::Clip) {
+            let c = if row {
+                if cx.boxes[it.bx].kind == Kind::Replaced { replaced_size(&cx.boxes[it.bx], w, cross_def).0 } else { intrinsic::content_widths(cx, it.bx).0 }
+            } else {
+                content(cx, it)
+            };
+            let c = match spec_main {
+                Some(v) => c.min(v),
+                None => c,
+            };
+            c.min(it.max)
+        } else {
+            resolve_opt(min_p, main_avail).map(adj).unwrap_or(0.0)
+        };
+        it.hypo = it.base.min(it.max).max(it.min);
+    }
+
+    // Lines (§9.3).
+    let mut lines: Vec<(usize, usize)> = Vec::new();
+    {
+        let mut start = 0;
+        let mut used = 0.0f32;
+        for i in 0..items.len() {
+            let o = items[i].outer_main(ax, items[i].hypo);
+            let breaks = !single && i > start && main_avail.is_some_and(|a| used + gap_main + o > a + 0.01);
+            if breaks {
+                lines.push((start, i));
+                start = i;
+                used = o;
+            } else {
+                used += if i > start { gap_main + o } else { o };
+            }
+        }
+        if !items.is_empty() {
+            lines.push((start, items.len()));
+        }
+    }
+
+    // Flexible lengths (§9.7), line by line.
+    for &(a, z) in &lines {
+        let line = &mut items[a..z];
+        let gaps = gap_main * (line.len().saturating_sub(1)) as f32;
+        let used: f32 = line.iter().map(|it| it.outer_main(ax, it.hypo)).sum::<f32>() + gaps;
+        let Some(avail) = main_avail else {
+            for it in line.iter_mut() {
+                it.target = it.hypo;
+            }
+            continue;
+        };
+        let grow = used < avail;
+        for it in line.iter_mut() {
+            let factor = if grow { it.s.flex_grow } else { it.s.flex_shrink };
+            it.frozen = factor == 0.0 || (grow && it.base > it.hypo) || (!grow && it.base < it.hypo);
+            it.target = if it.frozen { it.hypo } else { it.base };
+        }
+        let free_of = |line: &[Item]| {
+            avail - gaps - line.iter().map(|it| it.outer_main(ax, if it.frozen { it.target } else { it.base })).sum::<f32>()
+        };
+        let initial_free = free_of(line);
+        for _ in 0..=line.len() {
+            if line.iter().all(|it| it.frozen) {
+                break;
+            }
+            let mut free = free_of(line);
+            let factors: f32 = line.iter().filter(|it| !it.frozen).map(|it| if grow { it.s.flex_grow } else { it.s.flex_shrink }).sum();
+            if factors < 1.0 {
+                let x = initial_free * factors;
+                if x.abs() < free.abs() {
+                    free = x;
+                }
+            }
+            if grow {
+                for it in line.iter_mut().filter(|it| !it.frozen) {
+                    it.target = it.base + if factors > 0.0 { free * it.s.flex_grow / factors } else { 0.0 };
+                }
+            } else {
+                let scaled: f32 = line.iter().filter(|it| !it.frozen).map(|it| it.s.flex_shrink * it.base).sum();
+                for it in line.iter_mut().filter(|it| !it.frozen) {
+                    it.target = it.base + if scaled > 0.0 { free * it.s.flex_shrink * it.base / scaled } else { 0.0 };
+                }
+            }
+            // Fix min / max violations; freeze the ones of the total violation's sign.
+            let mut total = 0.0;
+            let mut viol = alloc::vec![0.0f32; line.len()];
+            for (i, it) in line.iter_mut().enumerate() {
+                if it.frozen {
+                    continue;
+                }
+                let c = it.target.min(it.max).max(it.min).max(0.0);
+                viol[i] = c - it.target;
+                total += viol[i];
+                it.target = c;
+            }
+            for (i, it) in line.iter_mut().enumerate() {
+                if it.frozen {
+                    continue;
+                }
+                if total.abs() < 0.001 || (total > 0.0 && viol[i] > 0.0) || (total < 0.0 && viol[i] < 0.0) {
+                    it.frozen = true;
+                }
+            }
+        }
+    }
+
+    // Hypothetical cross sizes (§9.4): lay the items out at their main sizes.
+    for it in items.iter_mut() {
+        it.abs_mark = cx.abs.len();
+        let pv = it.pad.v() + it.bd.v();
+        if row {
+            let spec = spec_height(&it.s, cross_def, pv);
+            let h = layout_item(cx, it, it.target, spec, cross_def, positioned);
+            it.cross = clamp_h(&it.s, spec.unwrap_or(h), cross_def, pv);
+            let fb = cx.boxes[it.bx].first_baseline;
+            let top = it.m(0) + it.bd.top + it.pad.top;
+            it.asc = Some(top + fb.unwrap_or(it.cross + it.pad.bottom + it.bd.bottom));
+        } else {
+            layout_item(cx, it, it.cross, Some(it.target), main_avail, positioned);
+        }
+    }
+
+    // Line cross sizes (§9.4 steps 8–9).
+    let baseline_of = |it: &Item| row && !wrap_rev && matches!(align_of(&it.s, &cs), Align::Baseline | Align::LastBaseline) && it.margin[0].is_some() && it.margin[2].is_some();
+    let mut line_cross: Vec<f32> = Vec::new();
+    let mut line_asc: Vec<f32> = Vec::new();
+    for &(a, z) in &lines {
+        let (mut outer, mut asc, mut desc) = (0.0f32, 0.0f32, 0.0f32);
+        for it in &items[a..z] {
+            if baseline_of(it) {
+                let a = it.asc.unwrap_or(0.0);
+                asc = asc.max(a);
+                desc = desc.max(it.outer_cross(ax) - a);
+            } else {
+                outer = outer.max(it.outer_cross(ax));
+            }
+        }
+        line_asc.push(asc);
+        line_cross.push(outer.max(asc + desc));
+    }
+    if single && let (Some(c), Some(l)) = (cross_def, line_cross.first_mut()) {
+        *l = c;
+    }
+
+    // align-content (§9.4 step 15 and §8.4): the free cross space between / inside the lines.
+    let mut line_pos: Vec<f32> = alloc::vec![0.0; lines.len()];
+    {
+        let n = lines.len();
+        let total: f32 = line_cross.iter().sum::<f32>() + gap_cross * n.saturating_sub(1) as f32;
+        let free = cross_def.map_or(0.0, |c| c - total);
+        let mut ac = cs.align_content;
+        if wrap_rev {
+            ac = match ac {
+                Align::Start => Align::End,
+                Align::End => Align::Start,
+                a => a,
+            };
+        }
+        let (mut off, mut between) = (0.0, 0.0);
+        if !single && n > 0 {
+            match ac {
+                Align::Normal | Align::Stretch if free > 0.0 => {
+                    for l in line_cross.iter_mut() {
+                        *l += free / n as f32;
+                    }
+                }
+                Align::End | Align::FlexEnd => off = free,
+                Align::Center => off = free / 2.0,
+                Align::SpaceBetween if n > 1 && free > 0.0 => between = free / (n - 1) as f32,
+                Align::SpaceAround if free > 0.0 => {
+                    between = free / n as f32;
+                    off = between / 2.0;
+                }
+                Align::SpaceAround => off = free / 2.0,
+                Align::SpaceEvenly if free > 0.0 => {
+                    between = free / (n + 1) as f32;
+                    off = between;
+                }
+                Align::SpaceEvenly => off = free / 2.0,
+                _ => {}
+            }
+        }
+        let mut y = off;
+        for (i, p) in line_pos.iter_mut().enumerate() {
+            *p = y;
+            y += line_cross[i] + gap_cross + between;
+        }
+    }
+    let cross_total = cross_def.unwrap_or_else(|| line_cross.iter().sum::<f32>() + gap_cross * lines.len().saturating_sub(1) as f32);
+
+    // Main size of the container (an indefinite column takes its longest line).
+    let main_size = main_avail.unwrap_or_else(|| {
+        lines.iter().map(|&(a, z)| items[a..z].iter().map(|it| it.outer_main(ax, it.target)).sum::<f32>() + gap_main * (z - a).saturating_sub(1) as f32).fold(0.0, f32::max)
+    });
+
+    for (li, &(a, z)) in lines.iter().enumerate() {
+        // Stretch, then cross alignment inside the line (§9.4 step 11, §8.3).
+        let lc = line_cross[li];
+        for it in &mut items[a..z] {
+            let al = align_of(&it.s, &cs);
+            let cross_auto = if row { it.s.height.is_none() } else { it.s.width.is_none() };
+            if al == Align::Stretch && cross_auto && it.margin[ax.cs].is_some() && it.margin[ax.ce].is_some() {
+                let pb = it.cross_pb(ax);
+                let want = (lc - it.m(ax.cs) - it.m(ax.ce) - pb).max(0.0);
+                let c = if row { clamp_h(&it.s, want, cross_def, pb) } else { clamp_w(&it.s, want, w, pb) };
+                if (c - it.cross).abs() > 0.01 {
+                    it.cross = c;
+                    // Nested flex containers (and column items, whose width changed) are laid out again at the new size.
+                    let nested = matches!(it.s.display, Display::Flex | Display::InlineFlex);
+                    if !row || nested {
+                        cx.abs.truncate(it.abs_mark.min(cx.abs.len()));
+                        if row {
+                            layout_item(cx, it, it.target, Some(c), cross_def, positioned);
+                        } else {
+                            layout_item(cx, it, c, Some(it.target), main_avail, positioned);
+                        }
+                    }
+                }
+            }
+            let free = lc - it.outer_cross(ax);
+            let (auto_s, auto_e) = (it.margin[ax.cs].is_none(), it.margin[ax.ce].is_none());
+            let off = if auto_s || auto_e {
+                let f = free.max(0.0);
+                match (auto_s, auto_e) {
+                    (true, true) => {
+                        it.margin[ax.cs] = Some(f / 2.0);
+                        it.margin[ax.ce] = Some(f / 2.0);
+                    }
+                    (true, false) => it.margin[ax.cs] = Some(f),
+                    _ => it.margin[ax.ce] = Some(f),
+                }
+                0.0
+            } else {
+                // `start` / `end` are the physical sides; the flow's cross start is the bottom / right under wrap-reverse.
+                let al = match (al, wrap_rev) {
+                    (Align::Start | Align::SelfStart, true) => Align::FlexEnd,
+                    (Align::End | Align::SelfEnd, true) => Align::FlexStart,
+                    (a, _) => a,
+                };
+                match al {
+                    Align::End | Align::SelfEnd | Align::FlexEnd => free,
+                    Align::Center => free / 2.0,
+                    Align::Baseline | Align::LastBaseline if baseline_of(it) => line_asc[li] - it.asc.unwrap_or(0.0),
+                    _ => 0.0,
+                }
+            };
+            it.cross_pos = line_pos[li] + off;
+        }
+
+        // Main axis: auto margins, then justify-content (§9.5).
+        let line = &mut items[a..z];
+        let n = line.len();
+        let gaps = gap_main * n.saturating_sub(1) as f32;
+        let free = main_size - gaps - line.iter().map(|it| it.outer_main(ax, it.target)).sum::<f32>();
+        let autos = line.iter().map(|it| it.margin[ax.ms].is_none() as usize + it.margin[ax.me].is_none() as usize).sum::<usize>();
+        let (mut off, mut between) = (0.0, 0.0);
+        if autos > 0 {
+            let share = free.max(0.0) / autos as f32;
+            for it in line.iter_mut() {
+                for side in [ax.ms, ax.me] {
+                    if it.margin[side].is_none() {
+                        it.margin[side] = Some(share);
+                    }
+                }
+            }
+        } else {
+            let jc = match (cs.justify_content, reverse) {
+                (Align::Start, true) => Align::FlexEnd,
+                (Align::End, true) => Align::FlexStart,
+                (j, _) => j,
+            };
+            match jc {
+                Align::End | Align::FlexEnd => off = free,
+                Align::Center => off = free / 2.0,
+                Align::SpaceBetween if n > 1 && free > 0.0 => between = free / (n - 1) as f32,
+                Align::SpaceAround if free > 0.0 => {
+                    between = free / n as f32;
+                    off = between / 2.0;
+                }
+                Align::SpaceAround => off = free / 2.0,
+                Align::SpaceEvenly if free > 0.0 => {
+                    between = free / (n + 1) as f32;
+                    off = between;
+                }
+                Align::SpaceEvenly => off = free / 2.0,
+                _ => {}
+            }
+        }
+        let mut p = off;
+        for it in line.iter_mut() {
+            it.main_pos = p;
+            p += it.outer_main(ax, it.target) + gap_main + between;
+        }
+    }
+
+    // Physical positions (mirrored for the reverse directions), relative to the container's content box.
+    let mut first_baseline = None;
+    for it in &items {
+        let om = it.outer_main(ax, it.target);
+        let oc = it.outer_cross(ax);
+        let pm = if reverse { main_size - it.main_pos - om } else { it.main_pos };
+        let pc = if wrap_rev { cross_total - it.cross_pos - oc } else { it.cross_pos };
+        let (x, y, cw, ch) = if row { (pm, pc, it.target, it.cross) } else { (pc, pm, it.cross, it.target) };
+        let f = &mut cx.boxes[it.bx].frame;
+        f.margin = Edges { top: it.m(0), right: it.m(1), bottom: it.m(2), left: it.m(3) };
+        f.padding = it.pad;
+        f.border = it.bd;
+        f.content.x = x + it.m(3) + it.bd.left + it.pad.left;
+        f.content.y = y + it.m(0) + it.bd.top + it.pad.top;
+        f.content.w = cw;
+        f.content.h = ch;
+        if first_baseline.is_none() {
+            let top = f.content.y;
+            first_baseline = Some(top + cx.boxes[it.bx].first_baseline.unwrap_or(ch + it.pad.bottom + it.bd.bottom));
+        }
+    }
+    cx.boxes[b].first_baseline = first_baseline;
+    cx.boxes[b].last_baseline = first_baseline;
+    if row { cross_total } else { main_size }
+}
+
+/// (min-content, max-content) of a flex container's content box (CSS Flexbox 1 §9.9.1, simplified):
+/// a row adds its items' contributions (a wrapping row's minimum is its largest item); a column takes the largest.
+pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
+    let cs = cx.boxes[b].style.clone();
+    let row = cs.flex_direction.is_row();
+    let gap = if row { cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 }) } else { 0.0 };
+    let (mut mn, mut mx) = (0.0f32, 0.0f32);
+    let mut n = 0;
+    for k in cx.boxes[b].children.clone() {
+        if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) {
+            continue;
+        }
+        let (a, z) = intrinsic::margin_box_widths(cx, k);
+        if row {
+            mn = if cs.flex_wrap == FlexWrap::NoWrap { mn + a } else { mn.max(a) };
+            mx += z;
+        } else {
+            mn = mn.max(a);
+            mx = mx.max(z);
+        }
+        n += 1;
+    }
+    if row && n > 1 {
+        let g = gap * (n - 1) as f32;
+        mx += g;
+        if cs.flex_wrap == FlexWrap::NoWrap {
+            mn += g;
+        }
+    }
+    (mn, mx.max(mn))
+}

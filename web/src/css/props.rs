@@ -1,6 +1,6 @@
 //! The properties the engine knows (CSS 2.1 plus what static pages use today), their value grammars, and
 //! the shorthands expanded into longhands. A value the grammar does not accept drops the declaration,
-//! as CSS Syntax §5 and CSS Cascade §4 say. Custom properties and var() are step N2; a value using var()
+//! as CSS Syntax §5 and CSS Cascade §4 say. Custom properties and var() come later in N2; a value using var()
 //! is dropped for now.
 
 use super::color::{self, Color};
@@ -96,6 +96,18 @@ props! {
     WordBreak = "word-break", true;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
+    FlexDirection = "flex-direction", false;
+    FlexWrap = "flex-wrap", false;
+    FlexGrow = "flex-grow", false;
+    FlexShrink = "flex-shrink", false;
+    FlexBasis = "flex-basis", false;
+    Order = "order", false;
+    JustifyContent = "justify-content", false;
+    AlignItems = "align-items", false;
+    AlignSelf = "align-self", false;
+    AlignContent = "align-content", false;
+    RowGap = "row-gap", false;
+    ColumnGap = "column-gap", false;
 }
 
 impl Prop {
@@ -171,6 +183,11 @@ const LIST_STYLE: &[&str] = &[
     "upper-alpha", "lower-latin", "upper-latin", "lower-greek", "disclosure-open", "disclosure-closed",
 ];
 const REPEAT: &[&str] = &["repeat", "repeat-x", "repeat-y", "no-repeat", "space", "round"];
+/// Box Alignment 3 keywords for the flex properties ("left" / "right" are accepted for justify-content).
+const ALIGN: &[&str] = &[
+    "auto", "normal", "stretch", "start", "end", "center", "flex-start", "flex-end", "self-start", "self-end", "baseline",
+    "space-between", "space-around", "space-evenly", "left", "right",
+];
 const OVERFLOW: &[&str] = &["visible", "hidden", "scroll", "auto", "clip", "overlay"];
 
 fn color_of(c: &Cv) -> Option<Sv> {
@@ -301,6 +318,9 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             _ => None,
         };
     }
+    if matches!(p, JustifyContent | AlignItems | AlignSelf | AlignContent) {
+        return align(p, v);
+    }
     let [c] = v else { return None };
     let c = *c;
     match p {
@@ -392,8 +412,77 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         OverflowWrap => kw(c, &["normal", "break-word", "anywhere"]).map(Sv::Kw),
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word"]).map(Sv::Kw),
         TextOverflow => kw(c, &["clip", "ellipsis"]).map(Sv::Kw),
+        FlexDirection => kw(c, &["row", "row-reverse", "column", "column-reverse"]).map(Sv::Kw),
+        FlexWrap => kw(c, &["nowrap", "wrap", "wrap-reverse"]).map(Sv::Kw),
+        FlexGrow | FlexShrink => number(c).filter(|n| *n >= 0.0).map(Sv::Num),
+        FlexBasis => len_or(c, &["auto", "content", "min-content", "max-content", "fit-content"], true, true),
+        Order => integer(c).map(Sv::Int),
+        RowGap | ColumnGap => len_or(c, &["normal"], true, true),
         _ => None,
     }
+}
+
+/// justify-content / align-*: `[safe | unsafe]? <position>`, `[first | last]? baseline`, or a distribution keyword.
+/// The keyword list is per property (Box Alignment 3 §5–6); overflow safety is not modelled.
+fn align(p: Prop, v: &[&Cv]) -> Option<Sv> {
+    let v = match v {
+        [s, rest @ ..] if kw(s, &["safe", "unsafe"]).is_some() && rest.len() == 1 => rest,
+        _ => v,
+    };
+    let k = match v {
+        [c] => kw(c, ALIGN)?,
+        [a, b] if kw(b, &["baseline"]).is_some() => match kw(a, &["first", "last"])? {
+            "first" => "baseline",
+            _ => "last baseline",
+        },
+        _ => return None,
+    };
+    let ok = match p {
+        Prop::JustifyContent => !matches!(k, "auto" | "baseline" | "last baseline" | "self-start" | "self-end"),
+        Prop::AlignContent => !matches!(k, "auto" | "left" | "right" | "self-start" | "self-end"),
+        Prop::AlignItems => !matches!(k, "auto" | "left" | "right" | "space-between" | "space-around" | "space-evenly"),
+        _ => !matches!(k, "left" | "right" | "space-between" | "space-around" | "space-evenly"),
+    };
+    ok.then_some(Sv::Kw(k))
+}
+
+/// `flex`: none | [<grow> <shrink>? || <basis>]. A number without a basis makes the basis 0 (Flexbox §7.1).
+fn flex(v: &[&Cv]) -> Option<Vec<(Prop, Sv)>> {
+    if let [c] = v
+        && let Some(k) = kw(c, &["none", "auto"])
+    {
+        let n = if k == "auto" { 1.0 } else { 0.0 };
+        return Some(vec![(FlexGrow, Sv::Num(n)), (FlexShrink, Sv::Num(n)), (FlexBasis, Sv::Kw("auto"))]);
+    }
+    let (mut grow, mut shrink, mut basis) = (None, None, None);
+    let mut i = 0;
+    while i < v.len() {
+        let c = v[i];
+        if grow.is_none()
+            && let Some(g) = number(c).filter(|n| *n >= 0.0)
+        {
+            grow = Some(g);
+            if let Some(s) = v.get(i + 1).and_then(|c| number(c)).filter(|n| *n >= 0.0) {
+                shrink = Some(s);
+                i += 1;
+            }
+        } else if basis.is_none()
+            && let Some(b) = parse_longhand(FlexBasis, &[c], &[])
+        {
+            basis = Some(b);
+        } else {
+            return None;
+        }
+        i += 1;
+    }
+    if grow.is_none() && basis.is_none() {
+        return None;
+    }
+    Some(vec![
+        (FlexGrow, Sv::Num(grow.unwrap_or(1.0))),
+        (FlexShrink, Sv::Num(shrink.unwrap_or(1.0))),
+        (FlexBasis, basis.unwrap_or(Sv::Len(Len::pct(0.0)))),
+    ])
 }
 
 fn uses_var(v: &[Cv]) -> bool {
@@ -652,6 +741,14 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "min-block-size" => vec![MinHeight],
         "max-inline-size" => vec![MaxWidth],
         "max-block-size" => vec![MaxHeight],
+        "flex" => vec![FlexGrow, FlexShrink, FlexBasis],
+        "flex-flow" => vec![FlexDirection, FlexWrap],
+        "gap" | "grid-gap" => vec![RowGap, ColumnGap],
+        "grid-row-gap" => vec![RowGap],
+        "grid-column-gap" => vec![ColumnGap],
+        "place-content" => vec![AlignContent, JustifyContent],
+        "place-items" => vec![AlignItems],
+        "place-self" => vec![AlignSelf],
         _ => vec![Prop::from_name(&name).filter(|p| !p.name().starts_with("-cyber"))?],
     };
     // inherit / initial / unset / revert apply to every longhand.
@@ -754,6 +851,54 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
             };
             let (p, q) = (longhands[0], longhands[1]);
             Some(vec![(p, parse_longhand(p, &[a], &[])?), (q, parse_longhand(q, &[b], &[])?)])
+        }
+        "flex" => flex(&v),
+        "flex-flow" => {
+            let (mut d, mut w) = (None, None);
+            if v.is_empty() || v.len() > 2 {
+                return None;
+            }
+            for c in &v {
+                if d.is_none()
+                    && let Some(x) = parse_longhand(FlexDirection, &[c], &[])
+                {
+                    d = Some(x);
+                } else if w.is_none()
+                    && let Some(x) = parse_longhand(FlexWrap, &[c], &[])
+                {
+                    w = Some(x);
+                } else {
+                    return None;
+                }
+            }
+            Some(vec![(FlexDirection, d.unwrap_or(Sv::Kw("row"))), (FlexWrap, w.unwrap_or(Sv::Kw("nowrap")))])
+        }
+        "gap" | "grid-gap" => {
+            let (a, b) = match v.as_slice() {
+                [a] => (*a, *a),
+                [a, b] => (*a, *b),
+                _ => return None,
+            };
+            Some(vec![(RowGap, parse_longhand(RowGap, &[a], &[])?), (ColumnGap, parse_longhand(ColumnGap, &[b], &[])?)])
+        }
+        "grid-row-gap" | "grid-column-gap" => {
+            let p = longhands[0];
+            Some(vec![(p, parse_longhand(p, &v, raw)?)])
+        }
+        "place-content" | "place-items" | "place-self" => {
+            // The first value is the align-* one; the justify-* half only matters for grid (a later step).
+            let first = match v.as_slice() {
+                [a, ..] if kw(a, &["first", "last", "safe", "unsafe"]).is_some() => &v[..2.min(v.len())],
+                [_, ..] => &v[..1],
+                [] => return None,
+            };
+            let p = longhands[0];
+            let mut out = vec![(p, parse_longhand(p, first, raw)?)];
+            if name == "place-content" {
+                let rest = if v.len() > first.len() { &v[first.len()..] } else { first };
+                out.push((JustifyContent, parse_longhand(JustifyContent, rest, raw).unwrap_or(Sv::Kw("normal"))));
+            }
+            Some(out)
         }
         "border-spacing" => {
             let (a, b) = match v.as_slice() {

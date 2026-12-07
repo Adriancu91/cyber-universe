@@ -388,6 +388,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
 /// The content of a formatting root of content width `w`; returns the content height (auto).
 pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
     cx.boxes[b].root = true;
+    if matches!(cx.boxes[b].style.display, Display::Flex | Display::InlineFlex) && cx.boxes[b].kind != Kind::Replaced {
+        return super::flex::layout_flex(cx, b, w, spec_h, positioned);
+    }
     let mut flow = Flow::new(Some(b), positioned);
     if !cx.boxes[b].inlines.is_empty() {
         super::inline::layout_lines(cx, b, 0.0, w, &mut flow);

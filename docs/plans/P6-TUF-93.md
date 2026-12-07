@@ -1,0 +1,79 @@
+# P6-TUF-93 — Navigatorul, treapta N2: CSS modern (flexbox, grid, variabile, transformări simple) — coada #95
+
+> Urmează după N1 (`docs/plans/P6-TUF-92.md`). Cerut de Adrian pe 7 dec („navigator super complet, gen Chrome / Firefox”).
+> Ținta treptei: **site-urile moderne fără JavaScript se așază corect**.
+
+## Scop
+- **Flexbox** (CSS Flexible Box Layout 1):
+  - containerul `display: flex | inline-flex`;
+  - direcția (`flex-direction`), rândurile multiple (`flex-wrap`, `flex-flow`);
+  - mărimile elementelor (`flex-grow`, `flex-shrink`, `flex-basis`, `flex`) și ordinea lor (`order`);
+  - alinierea (`justify-content`, `align-items`, `align-self`, `align-content`) și spațiile (`gap`, `row-gap`, `column-gap`);
+  - marginile `auto`, `min-width: auto` (mărimea minimă automată a elementelor).
+- **Grid** (CSS Grid Layout 1):
+  - liniile (`grid-template-columns` / `-rows`, cu `fr`, `repeat()`, `minmax()`, `auto`);
+  - locul elementelor: linii numerotate, `span`, așezarea automată, `grid-template-areas`, `grid-area`;
+  - `gap` și alinierea.
+- **Variabile CSS** (`--nume` și `var()`, cu valoare de rezervă), **`calc()`** pe lungimi.
+- **Transformări simple** la desen: `translate`, `scale`, `rotate` (unghiuri drepte la început).
+- **Media queries:** cele de bază există de la N1; aici se adaugă ce lipsește (`prefers-reduced-motion` …).
+
+## Pași
+1. Proprietățile flex în stil (`css/props.rs`, `style.rs`), cu valorile lor inițiale și moștenirea.
+2. Construcția arborelui (`layout/build.rs`):
+   - copiii unui container flex devin elemente flex, transformați în blocuri;
+   - textul liber dintre ei devine un element anonim;
+   - `float` nu li se aplică (făcut la N1).
+3. Algoritmul flex (`layout/flex.rs`, CSS Flexbox §9):
+   - mărimea de bază a fiecărui element;
+   - rândurile;
+   - împărțirea spațiului liber: întâi creșterea, apoi micșorarea, cu limitele min / max reluate în buclă;
+   - înălțimea rândurilor și alinierea pe ambele axe;
+   - marginile `auto`;
+   - liniile de bază, pentru `align-items: baseline`.
+4. Teste:
+   - `web/tests/flex.rs`, cu cazurile din standard;
+   - dosarul WPT `css/css-flexbox`, măsurat cu bara #98;
+   - un scenariu QEMU cu o pagină locală flex în navigator (`navigator-n2`).
+5. Grid: proprietățile, apoi algoritmul de dimensionare a liniilor (CSS Grid §11) și așezarea automată (§8.5), apoi
+   testele (`web/tests/grid.rs`, WPT `css/css-grid`).
+6. Variabile și `calc()` (CSS Variables 1, CSS Values 4 §10); transformările la desen.
+7. Proba pe site-uri reale (`navigator-public`): Wikipedia și documentația Python cu coloanele lor, plus bara de progres.
+
+## Fișiere
+- `web/src/css/props.rs`, `web/src/style.rs`
+- `web/src/layout/{build,block,flex,grid,intrinsic}.rs`
+- `web/src/paint.rs`
+- `web/tests/{flex,grid,style}.rs`
+- `tools/web-test-server.py`
+- `kernel/src/main.rs`, `tests/scenarios.txt`
+- `web/README.md`
+
+## Test
+- `cargo test --release` în `web/`: cazuri scrise de noi, după exemplele din standarde.
+- WPT (`tools/navigator-progres.py`): procentul pentru „flex / grid” trebuie să crească față de N1 (731 / 4025).
+- **QEMU:** `navigator-n2` (pagină locală) și `navigator-public` (site-uri reale).
+
+## Riscuri
+- **Algoritmul flex are multe cazuri** (mărimea minimă automată, procente în elemente, liniile de bază). Ordinea e: întâi
+  cazul obișnuit (un rând, fără wrap), apoi wrap, apoi alinierea completă.
+- **Grid e mai mare decât flex.** Dacă nu încape în aceeași trecere, se face după flex, ca pas separat.
+- **Testele WPT cu JavaScript** rămân picate până la N3. Procentul crește doar din testele „reftest”.
+
+## Surse
+- CSS Flexible Box Layout Module Level 1, CSS Grid Layout Module Level 1, CSS Box Alignment 3, CSS Custom Properties 1,
+  CSS Values and Units 4, CSS Transforms 1 (W3C).
+- Testele publice WPT (BSD-3), doar rulate.
+- Cod propriu; niciun rând luat din alt navigator.
+
+## Stare
+- **7 dec:** planul (acesta). Început cu pasul 1.
+- **7 dec, pașii 1–4 (flexbox) încheiați:**
+  - proprietățile flex și prescurtările lor; elementele flex transformate în blocuri; textul liber = element anonim;
+  - `web/src/layout/flex.rs`: algoritmul din §9 (rânduri, creștere / micșorare cu min / max, aliniere pe ambele axe,
+    linia de bază, margini `auto`, direcții inverse, `wrap-reverse`, `gap`, `order`), plus lățimile intrinseci;
+  - `web/tests/flex.rs`: 12 teste, toate trec; toate celelalte teste ale motorului trec;
+  - WPT flex / grid: **977 / 4025** (de la 731); așezarea de bază 3285 (de la 3279); bara: **24,3 %** (de la 23,9 %);
+  - QEMU: scenariul `navigator-n2` (pagina `/n2`, clic pe o legătură așezată doar prin flex) trece; `navigator`,
+    `navigator-stil`, `navigator-n1` trec în continuare.
+  - Urmează pasul 5 (grid).

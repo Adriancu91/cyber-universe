@@ -17,6 +17,7 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             (w, w)
         }
         Kind::Table => super::table::intrinsic(cx, b),
+        _ if matches!(cx.boxes[b].style.display, crate::style::Display::Flex | crate::style::Display::InlineFlex) => super::flex::intrinsic_widths(cx, b),
         _ if !cx.boxes[b].inlines.is_empty() => super::inline::inline_content_widths(cx, b, 0.0),
         _ => {
             let kids = cx.boxes[b].children.clone();

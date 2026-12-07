@@ -88,6 +88,73 @@ impl Display {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlexDirection {
+    Row,
+    RowReverse,
+    Column,
+    ColumnReverse,
+}
+
+impl FlexDirection {
+    pub fn is_row(self) -> bool {
+        matches!(self, FlexDirection::Row | FlexDirection::RowReverse)
+    }
+    pub fn is_reverse(self) -> bool {
+        matches!(self, FlexDirection::RowReverse | FlexDirection::ColumnReverse)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlexWrap {
+    NoWrap,
+    Wrap,
+    WrapReverse,
+}
+
+/// The Box Alignment 3 values the flex properties use (justify-content, align-*).
+/// `Left` / `Right` are folded into Start / End (horizontal writing only).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Auto,
+    Normal,
+    Stretch,
+    Start,
+    End,
+    Center,
+    FlexStart,
+    FlexEnd,
+    SelfStart,
+    SelfEnd,
+    Baseline,
+    LastBaseline,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+impl Align {
+    fn from_kw(k: &str) -> Align {
+        match k {
+            "auto" => Align::Auto,
+            "stretch" => Align::Stretch,
+            "start" | "left" => Align::Start,
+            "end" | "right" => Align::End,
+            "center" => Align::Center,
+            "flex-start" => Align::FlexStart,
+            "flex-end" => Align::FlexEnd,
+            "self-start" => Align::SelfStart,
+            "self-end" => Align::SelfEnd,
+            "baseline" => Align::Baseline,
+            "last baseline" => Align::LastBaseline,
+            "space-between" => Align::SpaceBetween,
+            "space-around" => Align::SpaceAround,
+            "space-evenly" => Align::SpaceEvenly,
+            _ => Align::Normal,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Position {
     Static,
     Relative,
@@ -286,6 +353,24 @@ pub struct ComputedStyle {
     pub word_break_all: bool,
     pub text_overflow_ellipsis: bool,
     pub quotes: Option<Rc<[(String, String)]>>,
+    /// min-width / min-height were `auto` (the automatic minimum of flex items, Flexbox §4.5); `min_width` /
+    /// `min_height` hold 0 then.
+    pub min_width_auto: bool,
+    pub min_height_auto: bool,
+    pub flex_direction: FlexDirection,
+    pub flex_wrap: FlexWrap,
+    pub flex_grow: f32,
+    pub flex_shrink: f32,
+    /// None = auto (also `content` and the intrinsic keywords at this step).
+    pub flex_basis: Option<Lp>,
+    pub order: i32,
+    pub justify_content: Align,
+    pub align_items: Align,
+    pub align_self: Align,
+    pub align_content: Align,
+    /// None = normal (0 in flex layout).
+    pub row_gap: Option<Lp>,
+    pub column_gap: Option<Lp>,
 }
 
 const MEDIUM: f32 = 16.0;
@@ -350,6 +435,20 @@ impl ComputedStyle {
             word_break_all: false,
             text_overflow_ellipsis: false,
             quotes: None,
+            min_width_auto: true,
+            min_height_auto: true,
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::NoWrap,
+            flex_grow: 0.0,
+            flex_shrink: 1.0,
+            flex_basis: None,
+            order: 0,
+            justify_content: Align::Normal,
+            align_items: Align::Normal,
+            align_self: Align::Auto,
+            align_content: Align::Normal,
+            row_gap: None,
+            column_gap: None,
         }
     }
 
@@ -402,8 +501,14 @@ impl ComputedStyle {
             Top | Right | Bottom | Left => self.inset[side(p, Top)] = src.inset[side(p, Top)],
             Width => self.width = src.width,
             Height => self.height = src.height,
-            MinWidth => self.min_width = src.min_width,
-            MinHeight => self.min_height = src.min_height,
+            MinWidth => {
+                self.min_width = src.min_width;
+                self.min_width_auto = src.min_width_auto;
+            }
+            MinHeight => {
+                self.min_height = src.min_height;
+                self.min_height_auto = src.min_height_auto;
+            }
             MaxWidth => self.max_width = src.max_width,
             MaxHeight => self.max_height = src.max_height,
             MarginTop | MarginRight | MarginBottom | MarginLeft => self.margin[side(p, MarginTop)] = src.margin[side(p, MarginTop)],
@@ -459,6 +564,18 @@ impl ComputedStyle {
             WordBreak => self.word_break_all = src.word_break_all,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
+            FlexDirection => self.flex_direction = src.flex_direction,
+            FlexWrap => self.flex_wrap = src.flex_wrap,
+            FlexGrow => self.flex_grow = src.flex_grow,
+            FlexShrink => self.flex_shrink = src.flex_shrink,
+            FlexBasis => self.flex_basis = src.flex_basis,
+            Order => self.order = src.order,
+            JustifyContent => self.justify_content = src.justify_content,
+            AlignItems => self.align_items = src.align_items,
+            AlignSelf => self.align_self = src.align_self,
+            AlignContent => self.align_content = src.align_content,
+            RowGap => self.row_gap = src.row_gap,
+            ColumnGap => self.column_gap = src.column_gap,
         }
     }
 
@@ -502,8 +619,14 @@ impl ComputedStyle {
             Top | Right | Bottom | Left => self.inset[side(p, Top)] = lp(v),
             Width => self.width = lp(v),
             Height => self.height = lp(v),
-            MinWidth => self.min_width = lp(v).unwrap_or(Lp::ZERO),
-            MinHeight => self.min_height = lp(v).unwrap_or(Lp::ZERO),
+            MinWidth => {
+                self.min_width = lp(v).unwrap_or(Lp::ZERO);
+                self.min_width_auto = kw(v) == "auto";
+            }
+            MinHeight => {
+                self.min_height = lp(v).unwrap_or(Lp::ZERO);
+                self.min_height_auto = kw(v) == "auto";
+            }
             MaxWidth => self.max_width = lp(v),
             MaxHeight => self.max_height = lp(v),
             MarginTop | MarginRight | MarginBottom | MarginLeft => self.margin[side(p, MarginTop)] = lp(v),
@@ -699,6 +822,31 @@ impl ComputedStyle {
                     _ => None,
                 }
             }
+            FlexDirection => {
+                self.flex_direction = match kw(v) {
+                    "row-reverse" => crate::style::FlexDirection::RowReverse,
+                    "column" => crate::style::FlexDirection::Column,
+                    "column-reverse" => crate::style::FlexDirection::ColumnReverse,
+                    _ => crate::style::FlexDirection::Row,
+                }
+            }
+            FlexWrap => {
+                self.flex_wrap = match kw(v) {
+                    "wrap" => crate::style::FlexWrap::Wrap,
+                    "wrap-reverse" => crate::style::FlexWrap::WrapReverse,
+                    _ => crate::style::FlexWrap::NoWrap,
+                }
+            }
+            FlexGrow => self.flex_grow = if let Sv::Num(n) = v { *n } else { 0.0 },
+            FlexShrink => self.flex_shrink = if let Sv::Num(n) = v { *n } else { 1.0 },
+            FlexBasis => self.flex_basis = lp(v),
+            Order => self.order = if let Sv::Int(i) = v { *i } else { 0 },
+            JustifyContent => self.justify_content = Align::from_kw(kw(v)),
+            AlignItems => self.align_items = Align::from_kw(kw(v)),
+            AlignSelf => self.align_self = Align::from_kw(kw(v)),
+            AlignContent => self.align_content = Align::from_kw(kw(v)),
+            RowGap => self.row_gap = lp(v),
+            ColumnGap => self.column_gap = lp(v),
         }
     }
 }
@@ -1045,10 +1193,13 @@ fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
             s.display = s.display.blockified();
         }
         // The children of a flex or grid container are its items: `float` does not apply to them (CSS Flexbox 1 §4,
-        // CSS Grid 1 §6.1). They are not blockified yet: until the flex / grid layout (N2), a row of inline items (a
-        // menu of links) looks closer to the real thing left on one line.
+        // CSS Grid 1 §6.1). Flex items are blockified; grid items not yet: until the grid layout, a row of inline
+        // items looks closer to the real thing left on one line.
         if !is_root && matches!(parent.display, Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid) {
             s.float = Float::None;
+            if matches!(parent.display, Display::Flex | Display::InlineFlex) {
+                s.display = s.display.blockified();
+            }
         }
     }
     // Overflow: visible / clip pair with scroll / auto / hidden becomes auto / hidden (CSS Overflow 3 §3).

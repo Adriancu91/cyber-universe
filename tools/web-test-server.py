@@ -14,6 +14,8 @@ the guest reaches them as 10.0.2.2. Pages:
   /n1                 P6-TUF-92 (navigator N1, our own engine): floats, positioning, a complex table, lists, font
                       sizes, a linked stylesheet (/n1.css) and a link at a known place for the click test
   /n1.css             its stylesheet
+  /n2                 P6-TUF-93 (navigator N2): flexbox — a header row, a sidebar beside a growing column, wrapping
+                      cards with gaps, and a link placed only by flex alignment for the click test
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
@@ -201,6 +203,41 @@ td, th { border: 1px solid #aab; padding: 4px 10px } th { background: #eef }
 #tinta { position: absolute; left: 600px; top: 420px; font-size: 20px; padding: 6px 12px; background: #1a5fb4; color: white;
   text-decoration: none }
 """
+# P6-TUF-93 (navigator N2): flexbox. The link #tinta is placed only by flex alignment: a 720 x 400 container,
+# justify-content: flex-end, align-items: center, the link 100 x 30 => page (620..720, 185..215).
+N2 = """<!DOCTYPE html><html lang="ro"><head><meta charset="utf-8"><title>Pagina N2</title>
+<style>
+body { margin: 0; font-family: sans-serif; color: #203040 }
+#tinta-bara { display: flex; justify-content: flex-end; align-items: center; width: 720px; height: 400px;
+  position: absolute; left: 0; top: 0 }
+#tinta { display: block; width: 100px; height: 30px; background: #1a5fb4; color: white; text-decoration: none;
+  text-align: center; line-height: 30px }
+header { display: flex; justify-content: space-between; align-items: center; background: #1a5fb4; color: white;
+  padding: 8px 16px }
+header nav { display: flex; gap: 16px }
+header a { color: white }
+.pagina { display: flex; gap: 12px; padding: 12px }
+.lateral { flex: 0 0 160px; background: #eef; padding: 8px }
+.continut { flex: 1; display: flex; flex-direction: column; gap: 8px }
+.carduri { display: flex; flex-wrap: wrap; gap: 8px }
+.card { flex: 1 1 140px; background: #fde8ef; border: 1px solid #c06; padding: 8px }
+.centru { display: flex; justify-content: center; align-items: center; height: 60px; background: #efe }
+.invers { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 6px }
+.invers span { background: #ffd; padding: 2px 8px }
+</style></head><body>
+<div id="tinta-bara"><a id="tinta" href="/doc/pagina2.html">TINTA</a></div>
+<header><b>Cyber N2</b><nav><a href="/n1">N1</a><a href="/navigator">Test</a><a href="/stil2">Stil</a></nav></header>
+<div class="pagina">
+<div class="lateral">Bara laterala, 160 px, nu se micsoreaza.</div>
+<div class="continut">
+<h1>Flexbox — ă î ș ț â</h1>
+<div class="carduri"><div class="card">Card 1</div><div class="card">Card 2, cu mai mult text care se rupe</div>
+<div class="card">Card 3</div><div class="card">Card 4</div><div class="card">Card 5</div></div>
+<div class="centru"><span>centrat pe ambele axe</span></div>
+<div class="invers"><span>1</span><span>2</span><span>3</span></div>
+</div></div>
+</body></html>
+"""
 # The N1 page's newer picture formats: test files of tools/imagini-host (lossy WebP with alpha, animated GIF,
 # progressive JPEG).
 IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "imagini-host", "date")
@@ -218,6 +255,7 @@ PAGES = {
     "/stil2": ("200 OK", "text/html; charset=utf-8", STIL2.encode()),
     "/n1": ("200 OK", "text/html; charset=utf-8", N1.encode()),
     "/n1.css": ("200 OK", "text/css", N1_CSS.encode()),
+    "/n2": ("200 OK", "text/html; charset=utf-8", N2.encode()),
     "/n1.webp": ("200 OK", "image/webp", picture_file("vp8-alfa.webp")),
     "/n1.gif": ("200 OK", "image/gif", picture_file("animat.gif")),
     "/n1.jpg": ("200 OK", "image/jpeg", picture_file("progresiv.jpg")),
