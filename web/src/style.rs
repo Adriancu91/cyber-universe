@@ -481,6 +481,8 @@ pub struct ComputedStyle {
     pub overflow_x: Overflow,
     /// overflow-clip-margin: the clip's box (0 padding, 1 content, 2 border) and its outset in pixels.
     pub clip_margin: (u8, f32),
+    /// The SVG painting properties set by style sheets (fill, stroke…, in `props::SVG_PROPS` order), as text.
+    pub svg: Option<Rc<[Option<String>; 10]>>,
     pub overflow_y: Overflow,
     pub visible: bool,
     pub z_index: Option<i32>,
@@ -616,6 +618,7 @@ impl ComputedStyle {
             list_style_image: None,
             overflow_x: Overflow::Visible,
             clip_margin: (0, 0.0),
+            svg: None,
             overflow_y: Overflow::Visible,
             visible: true,
             z_index: None,
@@ -798,6 +801,11 @@ impl ComputedStyle {
             ListStyleImage => self.list_style_image = src.list_style_image.clone(),
             OverflowX => self.overflow_x = src.overflow_x,
             OverflowClipMargin => self.clip_margin = src.clip_margin,
+            Fill | Stroke | StrokeWidth | FillOpacity | StrokeOpacity | FillRule | StrokeLinecap | StrokeLinejoin | StrokeMiterlimit | VectorEffect => {
+                let i = props::svg_slot(p).unwrap_or(0);
+                let v = src.svg.as_ref().and_then(|s| s[i].clone());
+                self.set_svg(i, v);
+            }
             OverflowY => self.overflow_y = src.overflow_y,
             Visibility => self.visible = src.visible,
             ZIndex => self.z_index = src.z_index,
@@ -875,6 +883,23 @@ impl ComputedStyle {
     }
 
     /// Sets one property's later background layers (dropping the whole record when no property has any).
+    fn set_svg(&mut self, i: usize, v: Option<String>) {
+        if v.is_none() && self.svg.as_ref().is_none_or(|s| s[i].is_none()) {
+            return;
+        }
+        let m = Rc::make_mut(self.svg.get_or_insert_with(Default::default));
+        m[i] = v;
+        if m.iter().all(Option::is_none) {
+            self.svg = None;
+        }
+    }
+
+    /// An SVG painting property (by its name) when a style sheet set it, as SVG text.
+    pub fn svg_prop(&self, name: &str) -> Option<&str> {
+        let i = props::SVG_PROPS.iter().position(|n| *n == name)?;
+        self.svg.as_ref()?[i].as_deref()
+    }
+
     fn set_more<T>(&mut self, field: impl Fn(&mut BgMore) -> &mut Vec<T>, v: Vec<T>) {
         if v.is_empty() && self.background_more.is_none() {
             return;
@@ -1237,6 +1262,11 @@ impl ComputedStyle {
                     self.overflow_x = o;
                 } else {
                     self.overflow_y = o;
+                }
+            }
+            Fill | Stroke | StrokeWidth | FillOpacity | StrokeOpacity | FillRule | StrokeLinecap | StrokeLinejoin | StrokeMiterlimit | VectorEffect => {
+                if let Sv::Text(t) = v {
+                    self.set_svg(props::svg_slot(p).unwrap_or(0), Some(t.clone()));
                 }
             }
             OverflowClipMargin => {
@@ -1838,6 +1868,16 @@ pub fn presentational_hints(doc: &Document, id: NodeId) -> Vec<PDecl> {
             if let Some(v) = e.attr(n).map(str::trim).filter(|v| !v.is_empty()) {
                 let unitless = v.parse::<f32>().is_ok();
                 hint(&mut out, &alloc::format!("{n}: {v}{}", if unitless { "px" } else { "" }));
+            }
+        }
+    }
+    // The SVG painting attributes are presentation attributes: style sheets override them (SVG 2 §6.6).
+    if e.ns == Ns::Svg {
+        if !matches!(e.name.as_str(), "animate" | "set" | "animateMotion" | "animateTransform") {
+            for n in props::SVG_PROPS {
+                if let Some(v) = e.attr(n).map(str::trim).filter(|v| !v.is_empty()) {
+                    hint(&mut out, &alloc::format!("{n}: {v}"));
+                }
             }
         }
         return out;

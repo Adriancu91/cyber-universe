@@ -80,6 +80,16 @@ props! {
     ListStyleImage = "list-style-image", true;
     OverflowX = "overflow-x", false;
     OverflowClipMargin = "overflow-clip-margin", false;
+    Fill = "fill", true;
+    Stroke = "stroke", true;
+    StrokeWidth = "stroke-width", true;
+    FillOpacity = "fill-opacity", true;
+    StrokeOpacity = "stroke-opacity", true;
+    FillRule = "fill-rule", true;
+    StrokeLinecap = "stroke-linecap", true;
+    StrokeLinejoin = "stroke-linejoin", true;
+    StrokeMiterlimit = "stroke-miterlimit", true;
+    VectorEffect = "vector-effect", false;
     OverflowY = "overflow-y", false;
     Visibility = "visibility", true;
     ZIndex = "z-index", false;
@@ -216,6 +226,8 @@ pub enum Sv {
     Gradient(Rc<super::gradient::Specified>),
     /// aspect-ratio: width / height, and whether `auto` came with it (a replaced element's own ratio wins).
     Ratio(f32, bool),
+    /// The SVG painting properties (fill, stroke and the rest): the value as SVG reads it.
+    Text(String),
     /// A custom property's declared value: its name (case-sensitive) and tokens.
     Custom(Rc<str>, Rc<[Cv]>),
     /// A value with var() inside: the declared property's name (a longhand or a shorthand) and its raw tokens.
@@ -581,6 +593,9 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     }
     if p == BackgroundSize {
         return bg_size(v);
+    }
+    if (Fill as usize..=VectorEffect as usize).contains(&(p as usize)) {
+        return svg_text(p, v).map(Sv::Text);
     }
     if p == OverflowClipMargin {
         // <visual-box> || <length [0,∞]> (CSS Overflow 4 §3.3).
@@ -1799,5 +1814,66 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
             let p = longhands[0];
             Some(vec![(p, parse_longhand(p, &v, raw)?)])
         }
+    }
+}
+
+/// The index of an SVG painting property in `ComputedStyle::svg`.
+pub fn svg_slot(p: Prop) -> Option<usize> {
+    (Prop::Fill as usize..=Prop::VectorEffect as usize).contains(&(p as usize)).then(|| p as usize - Prop::Fill as usize)
+}
+
+/// The names of the SVG painting properties, in slot order.
+pub const SVG_PROPS: [&str; 10] = [
+    "fill",
+    "stroke",
+    "stroke-width",
+    "fill-opacity",
+    "stroke-opacity",
+    "fill-rule",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "vector-effect",
+];
+
+/// An SVG painting property's value written the way the SVG attribute takes it (SVG 2 §13, Fill and stroke).
+fn svg_text(p: Prop, v: &[&Cv]) -> Option<String> {
+    use Prop::*;
+    let col = |c: &Cv| -> Option<String> {
+        match super::color::parse(c)? {
+            super::color::Color::Current => Some(String::from("currentcolor")),
+            super::color::Color::Rgba(r) => Some(alloc::format!("rgba({}, {}, {}, {})", r.r, r.g, r.b, r.a)),
+        }
+    };
+    let num = |c: &Cv| -> Option<String> {
+        match c {
+            Cv::Token(Token::Number(n)) => Some(alloc::format!("{}", n.value)),
+            Cv::Token(Token::Percentage(n)) => Some(alloc::format!("{}%", n.value)),
+            Cv::Token(Token::Dimension(n, u)) => Some(alloc::format!("{}{}", n.value, u.to_ascii_lowercase())),
+            _ => None,
+        }
+    };
+    match p {
+        Fill | Stroke => match v {
+            [c] if kw(c, &["none"]).is_some() => Some(String::from("none")),
+            [c] if super::values::url(c).is_some() => Some(alloc::format!("url({})", super::values::url(c)?)),
+            [c, f] if super::values::url(c).is_some() => {
+                let fb = if kw(f, &["none"]).is_some() { String::from("none") } else { col(f)? };
+                Some(alloc::format!("url({}) {}", super::values::url(c)?, fb))
+            }
+            [c] => col(c),
+            _ => None,
+        },
+        StrokeWidth | FillOpacity | StrokeOpacity | StrokeMiterlimit => match v {
+            [c] => num(c),
+            _ => None,
+        },
+        FillRule => kw(v.first()?, &["nonzero", "evenodd"]).filter(|_| v.len() == 1).map(String::from),
+        StrokeLinecap => kw(v.first()?, &["butt", "round", "square"]).filter(|_| v.len() == 1).map(String::from),
+        StrokeLinejoin => kw(v.first()?, &["miter", "round", "bevel", "miter-clip", "arcs"]).filter(|_| v.len() == 1).map(String::from),
+        VectorEffect => kw(v.first()?, &["none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position"])
+            .filter(|_| v.len() == 1)
+            .map(String::from),
+        _ => None,
     }
 }

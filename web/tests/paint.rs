@@ -284,6 +284,20 @@ fn svg_shapes_take_css_transforms_and_origins() {
 }
 
 #[test]
+fn page_css_paints_svg_shapes() {
+    // A class rule beats the fill attribute; the group's stroke from CSS is inherited; the style attribute beats both.
+    let p = render(
+        r#"<style>body { margin: 0 } svg { display: block } .a { fill: lime } g { fill: blue }</style>
+        <svg width="100" height="20"><rect class="a" width="20" height="20" fill="red"/>
+        <g><rect x="30" width="20" height="20"/><rect x="60" width="20" height="20" style="fill: currentcolor" color="red"/></g></svg>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 10, 10), 0x00FF00);
+    assert_eq!(at(&p, 40, 10), 0x0000FF);
+    assert_eq!(at(&p, 70, 10), 0xFF0000);
+}
+
+#[test]
 fn overflow_clips_positioned_descendants_it_contains() {
     // The relative child is cut at the clipping box (its border box, by overflow-clip-margin); the absolute one,
     // whose containing block is outside it, is not.

@@ -35,6 +35,12 @@ impl El {
 
     /// A presentation property: from the `style` attribute first, then the attribute of the same name.
     fn prop(&self, n: &str) -> Option<String> {
+        // Inside a page the cascade already holds the style attribute, the style sheets and the presentation attributes.
+        if let Some(css) = &self.css
+            && crate::css::props::SVG_PROPS.contains(&n)
+        {
+            return css.svg_prop(n).map(String::from);
+        }
         if let Some(style) = self.attr("style") {
             for decl in style.split(';') {
                 if let Some((k, v)) = decl.split_once(':')
@@ -631,6 +637,8 @@ struct St {
     fill: Option<PaintV>,
     stroke: Option<PaintV>,
     stroke_width: f32,
+    /// vector-effect: non-scaling-stroke (the width is taken in canvas pixels).
+    non_scaling: bool,
     fill_opacity: f32,
     stroke_opacity: f32,
     even_odd: bool,
@@ -650,6 +658,7 @@ impl Default for St {
             fill: Some(PaintV::Color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 })),
             stroke: None,
             stroke_width: 1.0,
+            non_scaling: false,
             fill_opacity: 1.0,
             stroke_opacity: 1.0,
             even_odd: false,
@@ -1040,6 +1049,8 @@ impl Ctx<'_> {
         {
             st.stroke_width = w.max(0.0);
         }
+        // Not inherited (SVG 2 §13.9).
+        st.non_scaling = el.prop("vector-effect").is_some_and(|v| v == "non-scaling-stroke");
         if let Some(v) = el.prop("fill-opacity").and_then(|v| opacity(&v)) {
             st.fill_opacity = v;
         }
@@ -1250,7 +1261,7 @@ impl Ctx<'_> {
             && let Some(c) = self.painter(stroke, st, m, bbox, vp)
         {
             // The width scales with the transform (its mean scale; uneven scales are not followed).
-            let k = sqrt64((m[0] * m[3] - m[1] * m[2]).abs() as f64) as f32;
+            let k = if st.non_scaling { 1.0 } else { sqrt64((m[0] * m[3] - m[1] * m[2]).abs() as f64) as f32 };
             let hw = st.stroke_width * k / 2.0;
             let mut lines = Vec::new();
             for (pts, closed) in &polys {

@@ -213,3 +213,7 @@
   `overflow` pe rădăcină sau pe `body` (propagat) ține de fereastră și nu taie (CSS Overflow 3 §3.3).
   `overflow-clip-margin` (proprietate nouă: cutia și marginea tăierii pentru `overflow: clip`). WPT: +27, 2 pierdute
   (amândouă cer JavaScript și treceau din întâmplare). Bara **29,2 %**.
+- **7 dec, `fill` / `stroke` din foile de stil pentru SVG:** proprietățile de pictare SVG (`fill`, `stroke`,
+  `stroke-width`, opacitățile, `fill-rule`, capetele și îmbinările, `stroke-miterlimit`, `vector-effect`) intră în
+  cascada CSS; atributele cu același nume sunt indicii de prezentare (SVG 2 §6.6), deci regulile paginii le bat.
+  `vector-effect: non-scaling-stroke` ține grosimea liniei în pixeli. WPT: +2 (unul pierdut pe drum și recâștigat).

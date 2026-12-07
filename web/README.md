@@ -104,7 +104,8 @@
     `patternUnits` / `patternContentUnits`, `viewBox`, `patternTransform`), cu culoarea de rezervă din `url(#x) culoare`.
     Transformarea din CSS (foi de stil, `style`) bate atributul `transform`; `transform-origin` (atribut sau CSS,
     implicit 0 0 pentru forme) și `transform-box: fill-box`. `width` / `height` pe `<svg>`-ul din pagină sunt mărimea
-    lui CSS. Încă nu: tăieri, măști, filtre, text, `fill` / `stroke` din foile de stil.
+    lui CSS. `fill`, `stroke` și celelalte proprietăți de pictare vin și din foile de stil ale paginii (atributele sunt
+    indicii de prezentare); `vector-effect: non-scaling-stroke`. Încă nu: tăieri, măști, filtre, text.
   - **`data:`** (`dataurl`, după RFC 2397 și Fetch): adresele care își poartă singure conținutul (base64 sau
     procente), folosite des pentru iconițe; navigatorul și unealta WPT le citesc fără rețea.
 
