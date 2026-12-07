@@ -164,7 +164,7 @@ fn atom_width(cx: &Cx, a: &A) -> f32 {
 /// The leading box of an inline box: (ascent + half-leading, descent + half-leading).
 fn leading(cx: &Cx, s: &ComputedStyle) -> (f32, f32) {
     let (a, d) = cx.fonts.metrics(s);
-    let lh = s.line_height_px();
+    let lh = if s.line_height == crate::style::LineHeight::Normal { cx.fonts.normal_line_height(s) } else { s.line_height_px() };
     let half = (lh - (a + d)) / 2.0;
     (a + half, d + half)
 }

@@ -345,3 +345,17 @@ fn column_backgrounds_and_collapsed_column_borders() {
     let blue = (25..45).any(|x| at(&p, x, 15) & 0xFFFFFF == 0x0000FF);
     assert!(blue);
 }
+
+#[test]
+fn normal_line_height_comes_from_the_font() {
+    // With a real font, line-height: normal is its ascent + descent + line gap, not 1.2 em.
+    let f = fonts();
+    let doc = parse("<!doctype html><div style='font:20px sans-serif'>x</div>", Options::default());
+    let dev = Device { width: W as f32, height: H as f32, print: false };
+    let st = style_document(&doc, &[], dev);
+    let lay = layout(&doc, &st, &f, &NoResources, W as f32, H as f32);
+    let s = cyber_web::style::ComputedStyle { font_size: 20.0, ..cyber_web::style::ComputedStyle::initial() };
+    let want = cyber_web::layout::Fonts::normal_line_height(&f, &s);
+    let h = lay.boxes.iter().find(|b| !b.lines.is_empty()).map(|b| b.lines[0].rect.h).unwrap();
+    assert!((h - want).abs() < 0.01, "{h} {want}");
+}

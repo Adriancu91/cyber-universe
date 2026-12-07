@@ -238,6 +238,10 @@ pub trait Fonts {
     fn width(&self, text: &str, style: &ComputedStyle) -> f32;
     /// (ascent, descent) of the style's font, in pixels, both positive.
     fn metrics(&self, style: &ComputedStyle) -> (f32, f32);
+    /// `line-height: normal` for the style's font: its ascent + descent + line gap (CSS Inline 3 §5.1).
+    fn normal_line_height(&self, style: &ComputedStyle) -> f32 {
+        style.font_size * 1.2
+    }
 }
 
 /// What layout asks about the page's resources.

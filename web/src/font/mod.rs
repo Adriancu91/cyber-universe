@@ -285,4 +285,12 @@ impl Fonts for FontSet {
         let (a, d, _) = self.vmetrics(self.pick(style), style.font_size);
         (a, d)
     }
+
+    fn normal_line_height(&self, style: &ComputedStyle) -> f32 {
+        if self.faces.is_empty() {
+            return style.font_size * 1.2;
+        }
+        let (a, d, g) = self.vmetrics(self.pick(style), style.font_size);
+        a + d + g
+    }
 }

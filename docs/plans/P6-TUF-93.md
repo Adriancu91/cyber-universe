@@ -284,3 +284,6 @@
 - **7 dec, coloanele în chenare unite și fundalul coloanelor:** `<col>` și `<colgroup>` participă la alegerea
   chenarului (după rând și grup de rânduri, înaintea tabelului), iar culoarea lor de fundal se desenează sub rânduri,
   în celulele coloanei (CSS 2.1 §17.5.1). WPT: +50, 6 pierdute (schimbări din JavaScript).
+- **7 dec, `line-height: normal` din metricile fontului:** înălțimea normală a rândului e urcarea + coborârea + spațiul
+  dintre rânduri ale fontului (CSS Inline 3 §5.1), nu 1,2 em. Unitatea `lh` folosește încă 1,2 em la `normal` (stilul
+  nu are acces la fonturi). WPT: +63, 7 pierdute (3 cu `lh` la `normal`).
