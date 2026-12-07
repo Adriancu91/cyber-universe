@@ -320,6 +320,8 @@ pub struct TreeBuilder {
     foster: bool,
     scripting: bool,
     xml: bool,
+    /// XML: the namespace prefixes declared so far (`xmlns:p="uri"`), for prefixed element names.
+    xml_prefixes: Vec<(String, String)>,
     context: Option<NodeId>,
     table_chars: Vec<Tok>,
     skip_lf: bool,
@@ -428,12 +430,25 @@ impl TreeBuilder {
             foster: false,
             scripting: opts.scripting,
             xml: opts.xml,
+            xml_prefixes: Vec::new(),
             context: None,
             table_chars: Vec::new(),
             skip_lf: false,
             done: false,
             errors: 0,
         }
+    }
+
+    /// An XML element name without a prefix bound to the XHTML, SVG or MathML namespace (`svg:rect` → `rect`): the
+    /// tree builder then puts it in that namespace as it would the plain name.
+    fn unprefixed(&self, name: &str) -> String {
+        if let Some((p, local)) = name.split_once(':')
+            && let Some((_, uri)) = self.xml_prefixes.iter().rev().find(|(q, _)| q == p)
+            && matches!(uri.as_str(), "http://www.w3.org/2000/svg" | "http://www.w3.org/1998/Math/MathML" | "http://www.w3.org/1999/xhtml")
+        {
+            return String::from(local);
+        }
+        String::from(name)
     }
 
     pub fn run(&mut self) {
@@ -448,7 +463,15 @@ impl TreeBuilder {
                     self.skip_lf = false;
                     split_chars(&s, &mut toks);
                 }
-                Token::StartTag(t) => {
+                Token::StartTag(mut t) => {
+                    if self.xml {
+                        for a in &t.attrs {
+                            if let Some(p) = a.name.strip_prefix("xmlns:") {
+                                self.xml_prefixes.push((String::from(p), a.value.clone()));
+                            }
+                        }
+                        t.name = self.unprefixed(&t.name);
+                    }
                     let close = self.xml && t.self_closing && !VOID.contains(&t.name.as_str());
                     let name = t.name.clone();
                     toks.push(Tok::Start(t));
@@ -457,7 +480,12 @@ impl TreeBuilder {
                         closed_at_once = true;
                     }
                 }
-                Token::EndTag(t) => toks.push(Tok::End(t)),
+                Token::EndTag(mut t) => {
+                    if self.xml {
+                        t.name = self.unprefixed(&t.name);
+                    }
+                    toks.push(Tok::End(t))
+                }
                 Token::Comment(c) => toks.push(Tok::Comment(c)),
                 Token::Doctype(d) => toks.push(Tok::Doctype(d)),
                 Token::Eof => toks.push(Tok::Eof),

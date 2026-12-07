@@ -270,3 +270,6 @@
   pleacă până la o oportunitate de rupere ca să încapă „…” (CSS Overflow 4 §4.4); blocurile care conțin punctul de tăiere
   se termină cu padding-ul și chenarul lor de jos, care contează și la `line-clamp: auto`; un `min-height` peste
   `max-height` câștigă. WPT: +11, 0 pierdute.
+- **7 dec, prefixele de spațiu de nume în XHTML:** în paginile XML, `<svg:svg xmlns:svg="…/2000/svg">` și copiii
+  `svg:rect` etc. devin elemente SVG (prefixul legat de SVG, MathML sau XHTML se scoate înainte de construirea
+  arborelui). WPT: +35, 0 pierdute.
