@@ -106,6 +106,7 @@ props! {
     Cursor = "cursor", true;
     OverflowWrap = "overflow-wrap", true;
     WordBreak = "word-break", true;
+    LineBreak = "line-break", true;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
     CounterReset = "counter-reset", false;
@@ -882,6 +883,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         Direction => kw(c, &["ltr", "rtl"]).map(Sv::Kw),
         OverflowWrap => kw(c, &["normal", "break-word", "anywhere"]).map(Sv::Kw),
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word"]).map(Sv::Kw),
+        LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
         TextOverflow => kw(c, &["clip", "ellipsis"]).map(Sv::Kw),
         FlexDirection => kw(c, &["row", "row-reverse", "column", "column-reverse"]).map(Sv::Kw),
         FlexWrap => kw(c, &["nowrap", "wrap", "wrap-reverse"]).map(Sv::Kw),

@@ -503,10 +503,15 @@ pub struct ComputedStyle {
     pub letter_spacing: f32,
     pub word_spacing: f32,
     pub rtl: bool,
+    /// `overflow-wrap: anywhere` (break-word too; `overflow_wrap_min` says whether it narrows min-content).
     pub overflow_wrap_anywhere: bool,
+    /// `overflow-wrap: anywhere` alone: its break opportunities count for the min-content width.
+    pub overflow_wrap_min: bool,
     pub word_break_all: bool,
     /// `word-break: break-word`: like `overflow-wrap: anywhere`, a word breaks only when it cannot fit otherwise.
     pub word_break_word: bool,
+    /// `line-break: anywhere`: a break opportunity between any two characters, spaces included.
+    pub line_break_anywhere: bool,
     pub text_overflow_ellipsis: bool,
     pub quotes: Option<Rc<[(String, String)]>>,
     /// counter-reset / counter-set / counter-increment (CSS Lists 3 §4): (name, value) pairs.
@@ -651,8 +656,10 @@ impl ComputedStyle {
             word_spacing: 0.0,
             rtl: false,
             overflow_wrap_anywhere: false,
+            overflow_wrap_min: false,
             word_break_all: false,
             word_break_word: false,
+            line_break_anywhere: false,
             text_overflow_ellipsis: false,
             quotes: None,
             counter_reset: None,
@@ -858,11 +865,15 @@ impl ComputedStyle {
             WordSpacing => self.word_spacing = src.word_spacing,
             Direction => self.rtl = src.rtl,
             Cursor => {}
-            OverflowWrap => self.overflow_wrap_anywhere = src.overflow_wrap_anywhere,
+            OverflowWrap => {
+                self.overflow_wrap_anywhere = src.overflow_wrap_anywhere;
+                self.overflow_wrap_min = src.overflow_wrap_min;
+            }
             WordBreak => {
                 self.word_break_all = src.word_break_all;
                 self.word_break_word = src.word_break_word;
             }
+            LineBreak => self.line_break_anywhere = src.line_break_anywhere,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
             CounterReset => self.counter_reset = src.counter_reset.clone(),
@@ -1353,11 +1364,15 @@ impl ComputedStyle {
             WordSpacing => self.word_spacing = lp(v).map_or(0.0, |l| l.resolve(self.font_size)),
             Direction => self.rtl = kw(v) == "rtl",
             Cursor => {}
-            OverflowWrap => self.overflow_wrap_anywhere = kw(v) != "normal",
+            OverflowWrap => {
+                self.overflow_wrap_anywhere = kw(v) != "normal";
+                self.overflow_wrap_min = kw(v) == "anywhere";
+            }
             WordBreak => {
                 self.word_break_all = kw(v) == "break-all";
                 self.word_break_word = kw(v) == "break-word";
             }
+            LineBreak => self.line_break_anywhere = kw(v) == "anywhere",
             TextOverflow => self.text_overflow_ellipsis = kw(v) == "ellipsis",
             CounterReset | CounterSet | CounterIncrement => {
                 let c = if let Sv::Counters(c) = v { (!c.is_empty()).then(|| Rc::from(c.clone())) } else { None };

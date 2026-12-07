@@ -301,3 +301,14 @@
   cuvântului, apoi rupe. `word-break: break-word` e acum separat: rupe un cuvânt doar când acesta nu încape altfel,
   ca `overflow-wrap: anywhere`. WPT +8. A căzut 1 test care mergea înainte din noroc (`wrap-inside`, proprietate
   pe care motorul nu o are încă).
+- **7 dec, ruperea rândurilor:** câteva lucruri noi:
+  - Proprietatea `line-break: anywhere` e acum citită: textul se poate rupe între oricare două caractere, chiar
+    înaintea unui spațiu păstrat care nu mai încape pe rând.
+  - În `break-spaces`, un spațiu care nu încape după un cuvânt `break-all` mută pe rândul următor ultima literă a
+    cuvântului, împreună cu spațiul.
+  - Un cuvânt lung singur pe rând se rupe acum și el, dacă stilul permite ruperea în cuvânt.
+  - Ruperea nu mai taie un grup de caractere legate (emoji compuse, semne diacritice combinate).
+  - Lățimea minimă a conținutului ține cont de `anywhere` și `break-all`.
+  - Eroare reparată: după ce un cuvânt era rupt de două ori, ultimele bucăți de text dispăreau.
+
+  WPT +68. A căzut 1 test care mergea înainte din noroc (`wrap-inside`).

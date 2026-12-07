@@ -207,7 +207,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     let mut first_line = true;
     let indent = lp(cs.text_indent, w);
     let mut deferred_floats: Vec<BoxId> = Vec::new();
-    let n = atoms.len();
+    let mut n = atoms.len();
     while i < n || !deferred_floats.is_empty() {
         let line_y = flow.y + flow.pending.value();
         for f in deferred_floats.drain(..) {
@@ -285,10 +285,10 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
             }
             // Spaces never push to the next line: collapsible ones vanish, pre-wrap ones hang.
             let hangs = matches!(atoms[j], A::Space { bx, collapsible: false, .. } if cx.boxes[bx].style.white_space == WhiteSpace::PreWrap);
-            if width + aw + ends > avail + 0.01 && has_content && !hangs && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
+            if width + aw + ends > avail + 0.01 && (has_content || matches!(atoms[j], A::Word { .. })) && !hangs && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
                 // word-break: break-all makes every letter a break opportunity: the word fills the line first.
                 if let A::Word { bx, text, w: ww } = &atoms[j]
-                    && cx.boxes[*bx].style.word_break_all
+                    && breaks_anywhere(&cx.boxes[*bx].style)
                     && cx.boxes[*bx].style.white_space.wraps()
                     && text.chars().count() > 1
                 {
@@ -299,8 +299,35 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                         atoms[j] = A::Word { bx, text: head, w: hw };
                         atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
                         j += 1;
+                        has_content = true;
                         break;
                     }
+                }
+                // line-break: anywhere: a preserved space that does not fit starts the next line.
+                if let A::Space { bx, collapsible: false, .. } = atoms[j]
+                    && cx.boxes[bx].style.line_break_anywhere
+                    && cx.boxes[bx].style.white_space.wraps()
+                {
+                    break;
+                }
+                // A preserved space that does not fit (break-spaces) after a break-all word: the latest break is
+                // inside that word, before its last letter.
+                if matches!(atoms[j], A::Space { collapsible: false, .. })
+                    && j > i
+                    && let A::Word { bx, text, w: ww } = &atoms[j - 1]
+                    && breaks_anywhere(&cx.boxes[*bx].style)
+                    && cx.boxes[*bx].style.white_space.wraps()
+                    && text.chars().count() > 1
+                    && last_break.is_none_or(|(at, _)| at < j)
+                {
+                    let (bx, text, ww) = (*bx, text.clone(), *ww);
+                    let st = cx.boxes[bx].style.clone();
+                    let cut = text.char_indices().last().map_or(0, |(k, _)| k);
+                    let (head, tail) = (String::from(&text[..cut]), String::from(&text[cut..]));
+                    let hw = cx.fonts.width(&head, &st);
+                    atoms[j - 1] = A::Word { bx, text: head, w: hw };
+                    atoms.insert(j, A::Word { bx, text: tail, w: ww - hw });
+                    break;
                 }
                 if let Some((at, _)) = last_break {
                     j = at;
@@ -309,7 +336,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 // No break opportunity yet: break inside the word when allowed, else overflow.
                 if let A::Word { bx, text, w: ww } = &atoms[j] {
                     let st = cx.boxes[*bx].style.clone();
-                    if (st.overflow_wrap_anywhere || st.word_break_all || st.word_break_word) && text.chars().count() > 1 {
+                    if (st.overflow_wrap_anywhere || breaks_anywhere(&st) || st.word_break_word) && st.white_space.wraps() && text.chars().count() > 1 {
                         let (bx, text, ww) = (*bx, text.clone(), *ww);
                         let room = avail - width;
                         if let Some((head, tail)) = split_word(cx, &st, &text, room, width == 0.0) {
@@ -317,6 +344,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                             atoms[j] = A::Word { bx, text: head, w: hw };
                             atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
                             j += 1;
+                            has_content = true;
                             break;
                         }
                     }
@@ -350,9 +378,8 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 break;
             }
         }
-        // `n` may have grown when a word was split.
-        let n2 = atoms.len();
-        let _ = n2;
+        // `n` grows when a word was split.
+        n = atoms.len();
         let line = &atoms[i..j];
         i = j;
         let content = has_content || line.iter().any(|a| matches!(a, A::Start(_, w) | A::End(_, w) if *w > 0.0));
@@ -382,6 +409,11 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
     }
 }
 
+/// `word-break: break-all` or `line-break: anywhere`: a break opportunity between any two letters.
+fn breaks_anywhere(st: &ComputedStyle) -> bool {
+    st.word_break_all || st.line_break_anywhere
+}
+
 fn split_word(cx: &Cx, st: &ComputedStyle, text: &str, room: f32, line_empty: bool) -> Option<(String, String)> {
     let chars: Vec<char> = text.chars().collect();
     let mut k = 0;
@@ -400,12 +432,34 @@ fn split_word(cx: &Cx, st: &ComputedStyle, text: &str, room: f32, line_empty: bo
             return None;
         }
         k = 1;
-        acc = chars[0].into();
     }
+    // Never inside a grapheme cluster: back up to its start (or, on an empty line, go on to its end).
+    let joined = |k: usize| k > 0 && k < chars.len() && (extends(chars[k]) || chars[k - 1] == '\u{200D}');
+    let mut b = k;
+    while joined(b) {
+        b -= 1;
+    }
+    if b == 0 {
+        if !line_empty {
+            return None;
+        }
+        b = k;
+        while joined(b) {
+            b += 1;
+        }
+    }
+    let k = b;
     if k >= chars.len() {
         return None;
     }
-    Some((acc, chars[k..].iter().collect()))
+    Some((chars[..k].iter().collect(), chars[k..].iter().collect()))
+}
+
+/// A character that joins the one before it into a grapheme cluster: combining marks, joiners, variation
+/// selectors, emoji modifiers and tags.
+fn extends(c: char) -> bool {
+    matches!(c as u32, 0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200C | 0x200D | 0x20D0..=0x20FF
+        | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F | 0xE0100..=0xE01EF)
 }
 
 fn place_float_at(cx: &mut Cx, flow: &mut Flow, f: BoxId, x0: f32, w: f32, y: f32) {
@@ -752,8 +806,21 @@ pub(crate) fn inline_content_widths(cx: &mut Cx, b: BoxId, cb_w: f32) -> (f32, f
     let mut tail = 0.0f32;
     for a in &atoms {
         match a {
-            A::Word { w, .. } => {
-                word += w;
+            A::Word { bx, text, w } => {
+                let st = cx.boxes[*bx].style.clone();
+                if (breaks_anywhere(&st) || st.overflow_wrap_min || st.word_break_word) && st.white_space.wraps() && text.chars().count() > 1 {
+                    // A break opportunity between any two letters: the widest letter (the first one with what
+                    // comes before it, the last one with what follows).
+                    let mut buf = [0u8; 4];
+                    let cw: Vec<f32> = text.chars().map(|c| cx.fonts.width(c.encode_utf8(&mut buf), &st)).collect();
+                    min_w = min_w.max(word + cw[0]);
+                    for &c in &cw[1..cw.len() - 1] {
+                        min_w = min_w.max(c);
+                    }
+                    word = cw[cw.len() - 1];
+                } else {
+                    word += w;
+                }
                 line += w;
                 tail = 0.0;
             }

@@ -505,3 +505,19 @@ fn pre_wrap_spaces_hang_at_soft_wraps_and_break_all_fills_lines() {
     let b = texts(&d, &l, "#b");
     assert!(b[0].2.starts_with("a b"), "{b:?}");
 }
+
+#[test]
+fn break_spaces_and_line_break_anywhere() {
+    // Ten letters of 5px in 20px boxes. break-spaces + break-all: "X XX X" breaks inside "XX" so that the space
+    // after it stays with the last letter. line-break: anywhere also breaks before a space that does not fit. A word
+    // split twice keeps all of its letters.
+    let lines = |html: &str| {
+        let (d, l) = lay(html, 300.0);
+        let b = l.of_node[node(&d, "#a")][0];
+        l.boxes[b].lines.iter().map(|ln| ln.pieces.iter().filter_map(|p| if let Piece::Text { text, .. } = p { Some(text.clone()) } else { None }).collect::<String>()).collect::<Vec<_>>()
+    };
+    let st = "width:20px; font-size:10px; font-family:monospace";
+    assert_eq!(lines(&format!(r#"<div id=a style="white-space:break-spaces; word-break:break-all; {st}">X XX X</div>"#)), ["X X", "X X"]);
+    assert_eq!(lines(&format!(r#"<div id=a style="white-space:break-spaces; line-break:anywhere; {st}">X XX X</div>"#)), ["X XX", " X"]);
+    assert_eq!(lines(&format!(r#"<div id=a style="word-break:break-all; {st}">XXXXXXXXXX</div>"#)), ["XXXX", "XXXX", "XX"]);
+}
