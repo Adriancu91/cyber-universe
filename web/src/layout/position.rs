@@ -120,7 +120,7 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
         let mut new_abs = Vec::new();
         let (w, h);
         {
-            let mut cx = Cx { fonts, boxes: &mut lay.boxes, viewport: lay.viewport, abs: Vec::new(), widths: BTreeMap::new() };
+            let mut cx = Cx { fonts, boxes: &mut lay.boxes, viewport: lay.viewport, abs: Vec::new(), widths: BTreeMap::new(), doc_root: None };
             let kind = cx.boxes[b].kind;
             if kind == Kind::Replaced {
                 let (rw, rh) = replaced_size(&cx.boxes[b], cb.w, Some(cb.h));

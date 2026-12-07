@@ -138,7 +138,7 @@ fn shorthands() {
     let c = s("#c");
     assert_eq!(c.background_color, rgb(255, 255, 255));
     assert_eq!(c.background_image.as_deref(), Some("x.png"));
-    assert_eq!(c.background_repeat, Repeat::NoRepeat);
+    assert_eq!(c.background_repeat, (Repeat::NoRepeat, Repeat::NoRepeat));
     assert_eq!(c.background_position, (Lp::Pct(100.0), Lp::Pct(0.0)));
     assert_eq!(c.list_style_type, "square");
     assert!(c.list_style_inside);

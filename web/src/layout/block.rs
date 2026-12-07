@@ -13,6 +13,9 @@ pub struct Cx<'a> {
     pub abs: Vec<AbsPending>,
     /// Intrinsic widths already computed (see `intrinsic`).
     pub widths: alloc::collections::BTreeMap<BoxId, (f32, f32)>,
+    /// The root element's box: it starts a block formatting context, so its margins never collapse with its
+    /// children's (CSS 2.1 §8.3.1, §9.4.1).
+    pub doc_root: Option<BoxId>,
 }
 
 /// An absolutely positioned box waiting for the normal flow to end.
@@ -307,7 +310,7 @@ pub fn spec_height(s: &ComputedStyle, cb_h: Option<f32>, pv: f32) -> Option<f32>
 /// [cb_x, cb_x + cb_w) of the flow's coordinates.
 pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>) {
     let s = cx.boxes[b].style.clone();
-    let root = is_formatting_root(&cx.boxes[b]);
+    let root = is_formatting_root(&cx.boxes[b]) || cx.doc_root == Some(b);
     let mut frame = Frame::default();
     let (p, bd) = edges(&s, cb_w);
     frame.padding = p;

@@ -260,3 +260,11 @@ fn aspect_ratio_grows_with_content() {
     assert_eq!(bb(&d, &l, "#b").h, 50.0);
     assert_eq!(bb(&d, &l, "#c").h, 80.0);
 }
+
+#[test]
+fn root_margins_do_not_collapse_with_children() {
+    // The root element starts a block formatting context: the paragraph's margin stays inside it (CSS 2.1 §8.3.1).
+    let (d, l) = lay(r#"<style>html{margin:0} body{margin:8px} p{margin:16px 0}</style><p id=p>x</p>"#, 800.0);
+    assert_eq!(bb(&d, &l, "html").y, 0.0);
+    assert_eq!(bb(&d, &l, "#p").y, 16.0);
+}

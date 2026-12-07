@@ -124,3 +124,8 @@
   care le conține (cele din `<style>` față de pagină), fiecare imagine o singură dată, după imaginile `<img>`; un PNG
   de fundal își păstrează transparența. QEMU: pagina `/n2` are acum o imagine de fundal, colțuri rotunjite și un
   degradeu; `navigator-n2` verifică descărcarea imaginii și trece.
+- **7 dec, fundalul paginii:** fundalul lui `html` (sau al lui `body`, când `html` nu are) acoperă toată pagina,
+  cu imagine cu tot, așezată față de elementul rădăcină (CSS Backgrounds 3 §2.11.2); `body` nu și-l mai pictează a
+  doua oară. Plus o greșeală veche: marginile copiilor treceau prin elementul rădăcină și îl coborau (CSS 2.1 §8.3.1
+  spune că nu trec). Teste noi în `web/tests/paint.rs` și `web/tests/layout.rs`.
+  - WPT: așezarea de bază **5305** (de la 5286), niciun test pierdut; bara **26,7 %**.

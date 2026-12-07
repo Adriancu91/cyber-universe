@@ -238,3 +238,17 @@ fn gradient_size_position_repeat() {
     assert_eq!(at(&p, 15, 60), 0xFFFFFF);
     assert_eq!(at(&p, 85, 60), 0x0000FF);
 }
+
+#[test]
+fn canvas_background_image_from_body() {
+    // The body's background moves to the canvas: it covers the whole page, not only the body's 20 px, and the
+    // image keeps its place against the root element (here from the page's top-left corner).
+    let p = render(
+        r#"<style>html { margin: 0 } body { margin: 0; height: 20px;
+        background: yellow linear-gradient(blue, blue) 0 0 / 30px 30px no-repeat }</style>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 10, 10), 0x0000FF);
+    assert_eq!(at(&p, 10, 25), 0x0000FF);
+    assert_eq!(at(&p, 50, 100), 0xFFFF00);
+}
