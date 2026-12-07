@@ -362,13 +362,21 @@ impl ComputedStyle {
     }
 }
 
+/// The nearest whole number.
+fn libm_round(v: f32) -> f32 {
+    crate::font::raster::libm_floor(v + 0.5) as f32
+}
+
 fn t_op(f: &crate::css::props::TFn, cx: &LenCx) -> Option<TOp> {
     use crate::css::props::TFn;
     Some(match f {
         TFn::Translate(x, y) => TOp::Translate(len_lp(x, cx)?, len_lp(y, cx)?),
         TFn::Scale(x, y) => TOp::Matrix([*x, 0.0, 0.0, *y, 0.0, 0.0]),
         TFn::Rotate(a) => {
+            // Whole quarter turns give exact 0 and ±1 (no rounding noise to make the box non-axis-aligned).
+            let clean = |v: f32| if (v - libm_round(v)).abs() < 1e-6 { libm_round(v) } else { v };
             let (s, c) = crate::css::calc::sin_cos(*a);
+            let (s, c) = (clean(s), clean(c));
             TOp::Matrix([c, s, -s, c, 0.0, 0.0])
         }
         TFn::Skew(ax, ay) => {

@@ -322,3 +322,6 @@
   baza, barele) cad acum pe pixeli întregi față de linia de bază. Punctele dintre ele se mută proporțional. Este
   ideea hinting-ului „slight” din randoarele de pe desktop; codul e scris de la zero. Literele au margini mai
   clare, iar fontul de test Ahem acoperă exact pătratele pe care le acoperă un browser. WPT +75, 0 pierdute.
+- **7 dec, `rec2020` și rotații de tură întreagă:** culorile `color(rec2020 …)` se decodează cu puterea simplă
+  2,4, cum cere acum CSS Color 4 §10.7. O rotație de un sfert de tură întreg (90°, 180°, 360°) dă exact 0 și ±1 în
+  matrice, așa că rotate(360deg) nu mai desenează textul prin calea transformată. WPT +16, 0 pierdute.

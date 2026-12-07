@@ -392,3 +392,13 @@ fn several_background_layers() {
     assert!(c.background_more.as_ref().is_none_or(|m| m.images.is_empty()));
     assert_eq!(s("#d").background_more.as_ref().unwrap().pos_x, [Lp::Pct(100.0)]);
 }
+
+#[test]
+fn rec2020_colors_and_whole_turns() {
+    // rec2020 decodes with the plain 2.4 power: 0.1264752 is sRGB #141414. A whole turn is exactly no rotation.
+    let html = r#"<div id=a style="color: color(rec2020 0.1264752 0.1264752 0.1264752); transform: rotate(360deg)"></div>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = st.get(find(&d, "#a")).unwrap().clone();
+    assert!((s.color.r - 20.0).abs() < 0.01 && (s.color.g - 20.0).abs() < 0.01 && (s.color.b - 20.0).abs() < 0.01, "{:?}", s.color);
+    assert_eq!(&*s.transform, &[TOp::Matrix([1.0, 0.0, -0.0, 1.0, 0.0, 0.0])]);
+}

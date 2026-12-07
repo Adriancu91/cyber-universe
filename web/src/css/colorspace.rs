@@ -166,12 +166,8 @@ pub fn predefined(space: &str, v: [f64; 3]) -> Option<[f64; 3]> {
             let lin = v.map(|c| odd(c, |c| if c <= 16.0 / 512.0 { c / 16.0 } else { pow(c, 1.8) }));
             xyz_to_srgb(mul(&D50_TO_D65, mul(&PROPHOTO_TO_XYZ_D50, lin)))
         }
-        "rec2020" => {
-            const A: f64 = 1.09929682680944;
-            const B: f64 = 0.018053968510807;
-            let lin = v.map(|c| odd(c, |c| if c < B * 4.5 { c / 4.5 } else { pow((c + A - 1.0) / A, 1.0 / 0.45) }));
-            xyz_to_srgb(mul(&REC2020_TO_XYZ, lin))
-        }
+        // CSS Color 4 §10.7: the transfer function is the plain 2.4 power of BT.1886 (no linear part).
+        "rec2020" => xyz_to_srgb(mul(&REC2020_TO_XYZ, v.map(|c| odd(c, |c| pow(c, 2.4))))),
         "xyz" | "xyz-d65" => xyz_to_srgb(v),
         "xyz-d50" => xyz_to_srgb(mul(&D50_TO_D65, v)),
         _ => return None,
