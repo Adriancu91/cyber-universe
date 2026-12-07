@@ -1157,3 +1157,18 @@ fn grid_lanes_ties_go_after_the_last_item() {
     assert_eq!(bb(&d, &l, "#d").x, 20.0);
     assert_eq!(bb(&d, &l, "#e").x, 40.0);
 }
+
+#[test]
+fn size_containment_uses_contain_intrinsic_size() {
+    // contain: size ignores the content: an empty-looking box of contain-intrinsic-size, as a float (shrink-to-fit)
+    // and in the flow; contain: inline-size keeps the content's height.
+    let (d, l) = lay(
+        r#"<div id=a style="float:left;contain:size;contain-intrinsic-size:30px 40px">long long text</div>
+        <div id=b style="contain:size;contain-intrinsic-size:auto 25px">x<br>y<br>z</div>
+        <div id=c style="float:left;contain:inline-size;contain-intrinsic-width:15px">x</div>"#,
+        300.0,
+    );
+    assert_eq!((bb(&d, &l, "#a").w, bb(&d, &l, "#a").h), (30.0, 40.0));
+    assert_eq!(bb(&d, &l, "#b").h, 25.0);
+    assert_eq!((bb(&d, &l, "#c").w, bb(&d, &l, "#c").h), (15.0, 20.0));
+}

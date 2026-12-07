@@ -20,6 +20,11 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             .or(if cx.quirks && s.height.is_none() { saved } else { None });
     }
     let r = match kind {
+        // A size-contained box is as wide as its contain-intrinsic-width, whatever it holds.
+        _ if cx.boxes[b].style.size_contained().0 => {
+            let w = cx.boxes[b].style.contain_w.unwrap_or(0.0);
+            (w, w)
+        }
         Kind::Replaced => {
             let (w, _) = replaced_size(&cx.boxes[b], 0.0, cx.icb_h);
             (w, w)

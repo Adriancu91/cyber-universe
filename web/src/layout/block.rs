@@ -375,6 +375,8 @@ pub fn ratio_height(s: &ComputedStyle, w: f32, ph: f32, pv: f32) -> Option<f32> 
 /// The height for a box whose content needs `content`: a ratio-derived height grows to fit its content while
 /// min-height is auto and the content is not clipped (CSS Sizing 4 §5.2, the automatic minimum size).
 pub fn ratio_or_content(s: &ComputedStyle, spec_h: Option<f32>, content: f32) -> f32 {
+    // A size-contained box's content counts as its contain-intrinsic-height.
+    let content = if s.size_contained().1 { s.contain_h.unwrap_or(0.0) } else { content };
     match spec_h {
         Some(h) if ratio_grows(s) => h.max(content),
         Some(h) => h,
@@ -423,7 +425,10 @@ pub fn ratio_width(s: &ComputedStyle, h: f32, ph: f32, pv: f32) -> Option<f32> {
 
 /// The specified height, when it resolves (a percentage needs a definite containing block height).
 pub fn spec_height(s: &ComputedStyle, cb_h: Option<f32>, pv: f32) -> Option<f32> {
-    let h = s.height?.resolve_opt(cb_h)?;
+    let Some(h) = s.height.and_then(|v| v.resolve_opt(cb_h)) else {
+        // A size-contained box of auto height is as tall as its contain-intrinsic-height (unless a ratio sizes it).
+        return (s.size_contained().1 && s.aspect_ratio.is_none()).then(|| s.contain_h.unwrap_or(0.0));
+    };
     Some(if s.border_box_sizing { (h - pv).max(0.0) } else { h })
 }
 

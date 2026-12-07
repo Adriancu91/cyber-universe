@@ -630,3 +630,8 @@
   automat), altfel în prima (CSS Grid 3 §4.4); umplerea golurilor (`dense`) nu mută cursorul.
   Tot aici: spațiul unui element pe axa de stivuire ajunge până la primul element de sub el din lanele lui, în
   orice ordine au fost plasate (cu `dense`, un element pus într-un gol are elemente mai vechi sub el).
+- **8 dec (`contain: size` și `contain-intrinsic-size`):** proprietățile `contain-intrinsic-width` / `-height` (și
+  scurtăturile `contain-intrinsic-size`, `-inline-size`, `-block-size`; `auto <lungime>` contează ca lungimea) sunt
+  citite. O cutie cu `contain: size` are lățimea intrinsecă și înălțimea auto date de ele (0 la `none`), orice ar
+  conține; `inline-size` doar lățimea. Pierdere acceptată: `css-flexbox/canvas-contain-size` (trecea doar pentru că
+  `contain` era ignorat; proporția din atributele unui canvas nu e încă păstrată sub `contain: size`).

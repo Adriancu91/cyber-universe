@@ -121,6 +121,8 @@ props! {
     Contain = "contain", false;
     GridLanesPack = "grid-lanes-pack", false;
     FlexLineCount = "flex-line-count", false;
+    ContainIntrinsicWidth = "contain-intrinsic-width", false;
+    ContainIntrinsicHeight = "contain-intrinsic-height", false;
     ContainerType = "container-type", false;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
@@ -572,6 +574,14 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
     if p == LineClamp && v.len() == 2 {
         let n = integer(v[0]).filter(|n| *n > 0)?;
         return (kw(v[1], &["auto"])? == "auto").then_some(Sv::Int(-n));
+    }
+    // contain-intrinsic-width / -height: none | <length> | auto <length> (the remembered size is never kept here).
+    if matches!(p, ContainIntrinsicWidth | ContainIntrinsicHeight) {
+        return match v {
+            [a] => len_or(a, &["none"], false, true),
+            [a, b] if kw(a, &["auto"]).is_some() => len_or(b, &[], false, true),
+            _ => None,
+        };
     }
     // flex-wrap: nowrap | [wrap | wrap-reverse] || balance.
     if p == FlexWrap && v.len() == 2 {
@@ -1898,6 +1908,9 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "flex-flow" => vec![FlexDirection, FlexWrap],
         "text-wrap" => vec![TextWrapMode, TextWrapStyle],
         "gap" | "grid-gap" => vec![RowGap, ColumnGap],
+        "contain-intrinsic-size" => vec![ContainIntrinsicWidth, ContainIntrinsicHeight],
+        "contain-intrinsic-inline-size" => vec![ContainIntrinsicWidth],
+        "contain-intrinsic-block-size" => vec![ContainIntrinsicHeight],
         "grid-row-gap" => vec![RowGap],
         "grid-column-gap" => vec![ColumnGap],
         "place-content" => vec![AlignContent, JustifyContent],
@@ -2086,6 +2099,23 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
                 _ => return None,
             };
             Some(vec![(RowGap, parse_longhand(RowGap, &[a], &[])?), (ColumnGap, parse_longhand(ColumnGap, &[b], &[])?)])
+        }
+        // contain-intrinsic-size: one value for both, or width then height (each may be `auto <length>`).
+        "contain-intrinsic-size" => {
+            let parts: Vec<&[&Cv]> = match v.as_slice() {
+                [a] => alloc::vec![core::slice::from_ref(a), core::slice::from_ref(a)],
+                [a, _] if kw(a, &["auto"]).is_some() => alloc::vec![&v[..], &v[..]],
+                [_, _] => alloc::vec![&v[..1], &v[1..]],
+                [a, _, _] if kw(a, &["auto"]).is_some() => alloc::vec![&v[..2], &v[2..]],
+                [_, _, _] => alloc::vec![&v[..1], &v[1..]],
+                [_, _, _, _] => alloc::vec![&v[..2], &v[2..]],
+                _ => return None,
+            };
+            Some(vec![(ContainIntrinsicWidth, parse_longhand(ContainIntrinsicWidth, parts[0], &[])?), (ContainIntrinsicHeight, parse_longhand(ContainIntrinsicHeight, parts[1], &[])?)])
+        }
+        "contain-intrinsic-inline-size" | "contain-intrinsic-block-size" => {
+            let p = longhands[0];
+            Some(vec![(p, parse_longhand(p, &v, raw)?)])
         }
         "grid-row-gap" | "grid-column-gap" => {
             let p = longhands[0];

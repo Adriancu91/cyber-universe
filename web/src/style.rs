@@ -368,6 +368,12 @@ impl ComputedStyle {
         if self.line_clamp_legacy && !(self.webkit_box && self.box_orient_vertical) { None } else { self.line_clamp }
     }
 
+    /// Size containment (CSS Contain 2 §3.1): the box is sized as if empty (then given contain-intrinsic-*), in both
+    /// axes, or with `inline-size` only in the inline one. (width, height)
+    pub fn size_contained(&self) -> (bool, bool) {
+        (self.contain & 12 != 0, self.contain & 4 != 0)
+    }
+
     /// True when the box is transformed (it then paints as its own unit).
     pub fn has_transform(&self) -> bool {
         !(self.transform.is_empty() && self.translate.is_empty() && self.rotate.is_empty() && self.scale.is_empty())
@@ -629,6 +635,9 @@ pub struct ComputedStyle {
     pub flex_line_count: u32,
     /// `flex-wrap: … balance`: a multi-line flex container with lines of even lengths (CSS Flexbox 2).
     pub flex_balance: bool,
+    /// contain-intrinsic-width / -height (CSS Sizing 4 §5.2): the size a size-contained box has inside (None: none).
+    pub contain_w: Option<f32>,
+    pub contain_h: Option<f32>,
     pub lanes_track_reverse: bool,
     /// fit-tolerance: None = normal (1em); Some(Px(inf)) = infinite.
     pub fit_tolerance: Option<Lp>,
@@ -781,6 +790,8 @@ impl ComputedStyle {
             lanes_dense: false,
             flex_line_count: 0,
             flex_balance: false,
+            contain_w: None,
+            contain_h: None,
             lanes_track_reverse: false,
             fit_tolerance: None,
             custom: Rc::new(alloc::collections::BTreeMap::new()),
@@ -975,6 +986,8 @@ impl ComputedStyle {
             Contain => self.contain = src.contain,
             GridLanesPack => self.lanes_dense = src.lanes_dense,
             FlexLineCount => self.flex_line_count = src.flex_line_count,
+            ContainIntrinsicWidth => self.contain_w = src.contain_w,
+            ContainIntrinsicHeight => self.contain_h = src.contain_h,
             ContainerType => self.container = src.container,
             WhiteSpaceCollapse => self.white_space = src.white_space,
             TextWrapMode => self.white_space = src.white_space,
@@ -1591,6 +1604,16 @@ impl ComputedStyle {
                 self.self_safe = (self.self_safe & !1) | kw(v).starts_with("safe ") as u8;
             }
             AlignContent => self.align_content = Align::from_kw(kw(v)),
+            ContainIntrinsicWidth | ContainIntrinsicHeight => {
+                let px = match v {
+                    Sv::Len(_) => match lp(v) {
+                        Some(Lp::Px(x)) => Some(x),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if p == ContainIntrinsicWidth { self.contain_w = px } else { self.contain_h = px }
+            }
             RowGap => self.row_gap = lp(v),
             ColumnGap => self.column_gap = lp(v),
             JustifyItems => self.justify_items = Align::from_kw(kw(v)),
