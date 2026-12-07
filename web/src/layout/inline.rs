@@ -286,6 +286,22 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
             // Spaces never push to the next line: collapsible ones vanish, pre-wrap ones hang.
             let hangs = matches!(atoms[j], A::Space { bx, collapsible: false, .. } if cx.boxes[bx].style.white_space == WhiteSpace::PreWrap);
             if width + aw + ends > avail + 0.01 && has_content && !hangs && !matches!(atoms[j], A::Space { collapsible: true, .. } | A::End(..)) {
+                // word-break: break-all makes every letter a break opportunity: the word fills the line first.
+                if let A::Word { bx, text, w: ww } = &atoms[j]
+                    && cx.boxes[*bx].style.word_break_all
+                    && cx.boxes[*bx].style.white_space.wraps()
+                    && text.chars().count() > 1
+                {
+                    let (bx, text, ww) = (*bx, text.clone(), *ww);
+                    let st = cx.boxes[bx].style.clone();
+                    if let Some((head, tail)) = split_word(cx, &st, &text, avail - width, false) {
+                        let hw = cx.fonts.width(&head, &st);
+                        atoms[j] = A::Word { bx, text: head, w: hw };
+                        atoms.insert(j + 1, A::Word { bx, text: tail, w: ww - hw });
+                        j += 1;
+                        break;
+                    }
+                }
                 if let Some((at, _)) = last_break {
                     j = at;
                     break;
@@ -293,7 +309,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                 // No break opportunity yet: break inside the word when allowed, else overflow.
                 if let A::Word { bx, text, w: ww } = &atoms[j] {
                     let st = cx.boxes[*bx].style.clone();
-                    if (st.overflow_wrap_anywhere || st.word_break_all) && text.chars().count() > 1 {
+                    if (st.overflow_wrap_anywhere || st.word_break_all || st.word_break_word) && text.chars().count() > 1 {
                         let (bx, text, ww) = (*bx, text.clone(), *ww);
                         let room = avail - width;
                         if let Some((head, tail)) = split_word(cx, &st, &text, room, width == 0.0) {
@@ -478,7 +494,8 @@ fn place_line(
         }
     }
     // Spaces at the end of the line: collapsible ones go away; preserved ones under pre-wrap hang (CSS Text 3
-    // §4.1.3) when they would overflow, and then do not count for alignment (they are still painted).
+    // §4.1.3) and then do not count for alignment (they are still painted): always at a soft wrap, only when they
+    // would overflow before a forced break or the end of the block.
     let pw: Vec<bool> = line
         .iter()
         .map(|a| matches!(a, A::Space { bx, collapsible: false, .. } if cx.boxes[*bx].style.white_space == WhiteSpace::PreWrap))
@@ -492,7 +509,7 @@ fn place_line(
     let avail = x_end - x_start;
     let hang = {
         let all: f32 = (0..line.len()).filter(|&k| !trailing_with(k, false)).map(|k| atom_width(cx, &line[k])).sum();
-        all > avail + 0.01
+        (!forced && !last_line) || all > avail + 0.01
     };
     let trailing: Vec<bool> = (0..line.len()).map(|k| trailing_with(k, hang)).collect();
     let trailing_space = |idx: usize| trailing[idx];

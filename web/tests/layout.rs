@@ -492,3 +492,16 @@ fn run_in_joins_the_following_block() {
     assert_eq!(bb(&d, &l, "#h2").w, 400.0);
     assert_eq!(bb(&d, &l, "#h3").w, 400.0);
 }
+
+#[test]
+fn pre_wrap_spaces_hang_at_soft_wraps_and_break_all_fills_lines() {
+    // Right-aligned pre-wrap text: the space where the line wraps hangs, so the word ends at the right edge.
+    let (d, l) = lay(r#"<div id=a style="white-space:pre-wrap; text-align:right; width:60px; font-size:10px">aaaa bbbb</div><div id=b style="word-break:break-all; width:60px; font-size:10px">a bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</div>"#, 300.0);
+    let a = texts(&d, &l, "#a");
+    let first = a.iter().find(|(_, _, s)| s.contains("aaaa")).unwrap();
+    let w = l.boxes[l.of_node[node(&d, "#a")][0]].lines[0].pieces.iter().filter_map(|p| if let Piece::Text { x, w, text, .. } = p { (!text.trim().is_empty()).then_some(x + w) } else { None }).fold(0.0f32, f32::max);
+    assert!((w - 60.0).abs() < 0.5, "{a:?} {first:?} {w}");
+    // break-all: the long word starts on the first line, after "a ".
+    let b = texts(&d, &l, "#b");
+    assert!(b[0].2.starts_with("a b"), "{b:?}");
+}

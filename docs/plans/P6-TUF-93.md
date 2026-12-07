@@ -295,3 +295,9 @@
   inline a acelui bloc. Rămâne bloc dacă are un bloc în el sau dacă urmează altceva. Inspirație: CSS 2.1 §9.2.3 și
   CSS Display 3. WPT +24. Au căzut 9 teste care mergeau înainte doar din noroc: își schimbă pagina din JavaScript,
   pe care rularea WPT nu îl execută.
+- **7 dec, spații `pre-wrap` și `break-all`:** în `pre-wrap`, spațiile de la o rupere de rând ușoară atârnă mereu,
+  deci nu mai mută textul aliniat la dreapta sau la centru. Înainte de un `<br>` sau la sfârșitul blocului atârnă
+  doar când ar depăși rândul (CSS Text 3 §4.1.3). `word-break: break-all` umple întâi rândul cu începutul
+  cuvântului, apoi rupe. `word-break: break-word` e acum separat: rupe un cuvânt doar când acesta nu încape altfel,
+  ca `overflow-wrap: anywhere`. WPT +8. A căzut 1 test care mergea înainte din noroc (`wrap-inside`, proprietate
+  pe care motorul nu o are încă).
