@@ -50,7 +50,8 @@
   - **Așezarea** (`layout/`, CSS 2.1 §8–§10, §17):
     - `build`: arborele de cutii — blocuri anonime în jurul textului de lângă blocuri, elementele inline rupte în jurul
       unui bloc, rândurile și celulele lipsă ale tabelelor, marcajele listelor (`ol start`, `li value`, `reversed`,
-      cifre romane, litere), textul din `::before` / `::after` (cu ghilimele „” pentru limba română), prima literă (`::first-letter`, cu
+      cifre romane, litere), textul din `::before` / `::after` (cu ghilimele „” pentru limba română), `line-clamp` (și forma veche `-webkit-line-clamp` în `display: -webkit-box`):
+      rândurile de după al N-lea nu se arată, al N-lea se termină cu „…”; prima literă (`::first-letter`, cu
       punctuația din jurul ei, după clasele Unicode Ps / Pe / Pi / Pf / Po; ca `float` face o inițială mare), imaginile
       fără mărime arătate prin textul `alt`, controalele formularelor cu mărimea lor;
     - `block`: lățimile (§10.3.3, marginile `auto`), înălțimile, strângerea marginilor (cu o „margine în așteptare”),

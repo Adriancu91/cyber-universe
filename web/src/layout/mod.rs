@@ -165,6 +165,8 @@ pub struct LBox {
     pub marker_at: Option<(f32, f32)>,
     /// True for formatting roots: their children's coordinates are relative to this box's content box.
     pub root: bool,
+    /// Past a `line-clamp`: not shown.
+    pub clamped: bool,
     /// The baseline of the first / last line inside, relative to the content box top (for inline-block and table cells).
     pub first_baseline: Option<f32>,
     pub last_baseline: Option<f32>,
@@ -187,6 +189,7 @@ impl LBox {
             lines: Vec::new(),
             marker_at: None,
             root: false,
+            clamped: false,
             first_baseline: None,
             last_baseline: None,
         }

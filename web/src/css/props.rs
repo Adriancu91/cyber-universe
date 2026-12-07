@@ -103,6 +103,9 @@ props! {
     FlexShrink = "flex-shrink", false;
     FlexBasis = "flex-basis", false;
     Order = "order", false;
+    LineClamp = "line-clamp", false;
+    WebkitLineClamp = "-webkit-line-clamp", false;
+    WebkitBoxOrient = "-webkit-box-orient", false;
     JustifyContent = "justify-content", false;
     AlignItems = "align-items", false;
     AlignSelf = "align-self", false;
@@ -399,6 +402,7 @@ const DISPLAY: &[&str] = &[
     "none", "block", "inline", "inline-block", "list-item", "table", "inline-table", "table-row-group", "table-header-group",
     "table-footer-group", "table-row", "table-column-group", "table-column", "table-cell", "table-caption", "flex",
     "inline-flex", "grid", "inline-grid", "grid-lanes", "inline-grid-lanes", "contents", "flow-root", "run-in", "ruby", "ruby-text",
+    "-webkit-box", "-webkit-inline-box",
 ];
 const BORDER_STYLE: &[&str] = &["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
 const BORDER_WIDTH: &[&str] = &["thin", "medium", "thick"];
@@ -772,6 +776,9 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         FlexGrow | FlexShrink => number(c).filter(|n| *n >= 0.0).map(Sv::Num),
         FlexBasis => len_or(c, &["auto", "content", "min-content", "max-content", "fit-content"], true, true),
         Order => integer(c).map(Sv::Int),
+        // `auto` (clamp at the box's height) is read but not applied yet.
+        LineClamp | WebkitLineClamp => kw(c, &["none", "auto"]).map(Sv::Kw).or_else(|| integer(c).filter(|n| *n > 0).map(Sv::Int)),
+        WebkitBoxOrient => kw(c, &["horizontal", "vertical", "inline-axis", "block-axis"]).map(Sv::Kw),
         RowGap | ColumnGap => len_or(c, &["normal"], true, true),
         _ => None,
     }

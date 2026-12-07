@@ -287,3 +287,21 @@ fn first_letter() {
     // In a block inside: the first letter of the first line, past the white space and into the span.
     assert_eq!(texts(&d, &l, "#c p")[0].2, "X");
 }
+
+#[test]
+fn line_clamp() {
+    // Three lines kept (the box ends after the third), the third ends with "…", the next paragraph is not shown.
+    let (d, l) = lay(
+        r#"<style>body{margin:0;font:16px/20px sans-serif} #a{line-clamp:3} #w{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+        #n{-webkit-line-clamp:1}</style>
+        <div id=a><p style="margin:0">unu<br>doi<br>trei<br>patru</p><p id=hid style="margin:0">cinci</p></div>
+        <div id=w>a<br>b<br>c</div><div id=n>x<br>y</div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 60.0);
+    assert_eq!(texts(&d, &l, "#a p").last().unwrap().2, "\u{2026}");
+    assert!(l.boxes[l.of_node[node(&d, "#hid")][0]].clamped);
+    assert_eq!(bb(&d, &l, "#w").h, 40.0);
+    // -webkit-line-clamp alone (no legacy box) does nothing.
+    assert_eq!(bb(&d, &l, "#n").h, 40.0);
+}

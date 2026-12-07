@@ -229,7 +229,7 @@ impl Builder<'_> {
     /// Paints `b` and everything inside it as one unit (a stacking context, a float, an inline-block).
     fn stack(&mut self, b: BoxId, alpha: f32, root: bool) {
         let alpha = alpha * self.style(b).opacity;
-        if alpha <= 0.0 {
+        if alpha <= 0.0 || self.lay.boxes[b].clamped {
             return;
         }
         if !root && self.style(b).has_transform() {
@@ -372,6 +372,9 @@ impl Builder<'_> {
         // Flex and grid items with a z-index make stacking contexts, like positioned boxes (Flexbox §4.3, Grid §9).
         let items = matches!(bx.style.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid);
         for &k in bx.captions.iter().chain(bx.children.iter()) {
+            if self.lay.boxes[k].clamped {
+                continue;
+            }
             if self.positioned(k) || (items && self.style(k).z_index.is_some()) {
                 positioned.push(k);
             } else if self.is_float(k) {

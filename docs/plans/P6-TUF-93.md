@@ -133,3 +133,8 @@
   stilul ei; cu `float` devine o inițială mare. Tabelul de punctuație e generat din baza de date Unicode
   (`web/src/layout/punct.rs`). Test în `web/tests/layout.rs`.
   - WPT: așezarea de bază **5662** (de la 5305, +358, niciunul pierdut); bara **27,0 %**.
+- **7 dec, `line-clamp`:** textul tăiat după N rânduri, cu „…” la capăt (CSS Overflow 4 §4), plus forma veche
+  `-webkit-line-clamp` din `display: -webkit-box` (folosită de multe site-uri pentru rezumate de articole);
+  `display: -webkit-box` e citit ca flex (orizontal) sau bloc propriu (vertical). Test în `web/tests/layout.rs`.
+  - WPT: așezarea de bază **5745** (de la 5662): +95; 11 teste `line-clamp` pierdute, care treceau doar din
+    întâmplare (cer JavaScript, sau ordinea dintre `line-clamp` și `-webkit-line-clamp` în aceeași regulă). Bara **27,1 %**.

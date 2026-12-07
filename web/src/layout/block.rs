@@ -1,9 +1,9 @@
 //! Block formatting contexts (CSS 2.1 §9.4.1, §9.5, §10.3, §10.6, §8.3.1): widths, auto heights,
 //! margin collapsing (with a "pending margin" that resolves when content is placed), clearance and floats.
 
-use super::{BoxId, Fonts, Frame, Kind, LBox, Rect, intrinsic, table};
+use super::{BoxId, Fonts, Frame, Kind, LBox, Piece, Rect, intrinsic, table};
 use crate::style::{ComputedStyle, Display, Float, Lp, Overflow, Position};
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 pub struct Cx<'a> {
     pub fonts: &'a dyn Fonts,
@@ -161,6 +161,7 @@ pub fn is_formatting_root(b: &LBox) -> bool {
         || s.is_out_of_flow()
         || s.overflow_x != Overflow::Visible && s.overflow_x != Overflow::Clip
         || matches!(s.display, Display::FlowRoot | Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid)
+        || s.used_line_clamp().is_some()
 }
 
 /// Lays out the root element's box in the initial containing block (the viewport).
@@ -470,12 +471,95 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
     }
     let end = flow.y + flow.pending.value();
     flow.resolve(cx.boxes);
-    let h = end.max(flow.floats.bottom());
+    let mut h = end.max(flow.floats.bottom());
+    if let Some(n) = cx.boxes[b].style.used_line_clamp()
+        && let Some(ch) = clamp_lines(cx, b, n as usize)
+    {
+        h = ch;
+    }
     // Baselines for inline-block / cells: the first and last line inside.
     let (fb, lb) = baselines(cx.boxes, b);
     cx.boxes[b].first_baseline = fb;
     cx.boxes[b].last_baseline = lb;
     h
+}
+
+/// The in-flow descendants of formatting root `b` that share its coordinates, in document order (`b` first; a nested
+/// formatting root is listed, not entered).
+fn flow_order(boxes: &[LBox], b: BoxId) -> Vec<BoxId> {
+    let mut stack = alloc::vec![b];
+    let mut order = Vec::new();
+    while let Some(k) = stack.pop() {
+        order.push(k);
+        if k != b && boxes[k].root {
+            continue;
+        }
+        for &c in boxes[k].children.iter().rev() {
+            if !boxes[c].style.is_out_of_flow() {
+                stack.push(c);
+            }
+        }
+    }
+    order
+}
+
+/// `line-clamp: n` on formatting root `b` (CSS Overflow 4 §4.3): the lines after the n-th, and the boxes after it,
+/// are not shown; the n-th line ends with "…" (`block-ellipsis: auto`). Returns the content height up to the end of
+/// the n-th line, or None when there are no more than n lines.
+fn clamp_lines(cx: &mut Cx, b: BoxId, n: usize) -> Option<f32> {
+    let order = flow_order(cx.boxes, b);
+    let mut seen = 0;
+    let mut at = None;
+    for (i, &k) in order.iter().enumerate() {
+        if k != b && cx.boxes[k].root {
+            continue;
+        }
+        let lines = cx.boxes[k].lines.len();
+        if seen + lines > n {
+            at = Some((i, n - seen));
+            break;
+        }
+        seen += lines;
+    }
+    let (i, keep) = at?;
+    // The last line kept: in this box, or the last box before it that has lines.
+    let k = order[i];
+    cx.boxes[k].lines.truncate(keep);
+    // The boxes after this point start below the clamp (none of them holds it: those come before): hidden.
+    for &later in &order[i + 1..] {
+        hide(cx.boxes, later);
+    }
+    let last = order[..=i].iter().rev().copied().find(|&q| !cx.boxes[q].lines.is_empty() && (q == b || !cx.boxes[q].root))?;
+    let line = cx.boxes[last].lines.last()?.clone();
+    // The ellipsis after the line's last text (in that text's style).
+    let text_end = line.pieces.iter().filter_map(|p| if let Piece::Text { bx, x, w, .. } = p { Some((*bx, x + w)) } else { None }).last();
+    if let Some((tb, x_end)) = text_end {
+        let st = cx.boxes[tb].style.clone();
+        let w = cx.fonts.width("\u{2026}", &st);
+        cx.boxes[last].lines.last_mut().unwrap().pieces.push(Piece::Text { bx: tb, x: x_end, y: line.baseline, w, text: String::from("\u{2026}") });
+    }
+    let bottom = line.rect.y + line.rect.h;
+    // The blocks that hold the clamp point end with it.
+    for &q in order.iter().take(i).skip(1) {
+        if contains(cx.boxes, q, last) {
+            let f = &mut cx.boxes[q].frame;
+            f.content.h = (bottom - f.content.y).max(0.0);
+        }
+    }
+    Some(bottom)
+}
+
+fn contains(boxes: &[LBox], a: BoxId, b: BoxId) -> bool {
+    a == b || boxes[a].children.iter().any(|&c| contains(boxes, c, b))
+}
+
+fn hide(boxes: &mut [LBox], b: BoxId) {
+    boxes[b].clamped = true;
+    boxes[b].lines.clear();
+    let kids = boxes[b].children.clone();
+    for k in kids {
+        hide(boxes, k);
+    }
 }
 
 /// First / last line baselines inside a formatting root, relative to its content top.

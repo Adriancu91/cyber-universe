@@ -61,6 +61,9 @@ impl Display {
             "inline-grid" | "inline-grid-lanes" => Display::InlineGrid,
             "contents" => Display::Contents,
             "flow-root" => Display::FlowRoot,
+            // The legacy box: a flex row, or (vertical, settled in `fixup`) a block of its own.
+            "-webkit-box" => Display::Flex,
+            "-webkit-inline-box" => Display::InlineFlex,
             _ => Display::Inline,
         }
     }
@@ -327,6 +330,11 @@ pub enum TOp {
 }
 
 impl ComputedStyle {
+    /// The number of lines kept by `line-clamp` (or its legacy `-webkit-` form, inside a vertical `-webkit-box`).
+    pub fn used_line_clamp(&self) -> Option<u32> {
+        self.line_clamp.or(if self.webkit_box && self.box_orient_vertical { self.webkit_line_clamp } else { None })
+    }
+
     /// True when the box is transformed (it then paints as its own unit).
     pub fn has_transform(&self) -> bool {
         !(self.transform.is_empty() && self.translate.is_empty() && self.rotate.is_empty() && self.scale.is_empty())
@@ -474,6 +482,12 @@ pub struct ComputedStyle {
     /// None = auto (also `content` and the intrinsic keywords at this step).
     pub flex_basis: Option<Lp>,
     pub order: i32,
+    /// `line-clamp` (CSS Overflow 4 §4): the lines kept; the rest of the content is not shown.
+    pub line_clamp: Option<u32>,
+    /// The legacy form: `-webkit-line-clamp`, used only in a `display: -webkit-box` with `-webkit-box-orient: vertical`.
+    pub webkit_line_clamp: Option<u32>,
+    pub webkit_box: bool,
+    pub box_orient_vertical: bool,
     pub justify_content: Align,
     pub align_items: Align,
     pub align_self: Align,
@@ -592,6 +606,10 @@ impl ComputedStyle {
             flex_shrink: 1.0,
             flex_basis: None,
             order: 0,
+            line_clamp: None,
+            webkit_line_clamp: None,
+            webkit_box: false,
+            box_orient_vertical: false,
             justify_content: Align::Normal,
             align_items: Align::Normal,
             align_self: Align::Auto,
@@ -671,6 +689,7 @@ impl ComputedStyle {
             Display => {
                 self.display = src.display;
                 self.grid_lanes = src.grid_lanes;
+                self.webkit_box = src.webkit_box;
             }
             Position => self.position = src.position,
             Float => self.float = src.float,
@@ -751,6 +770,9 @@ impl ComputedStyle {
             FlexShrink => self.flex_shrink = src.flex_shrink,
             FlexBasis => self.flex_basis = src.flex_basis,
             Order => self.order = src.order,
+            LineClamp => self.line_clamp = src.line_clamp,
+            WebkitLineClamp => self.webkit_line_clamp = src.webkit_line_clamp,
+            WebkitBoxOrient => self.box_orient_vertical = src.box_orient_vertical,
             JustifyContent => self.justify_content = src.justify_content,
             AlignItems => self.align_items = src.align_items,
             AlignSelf => self.align_self = src.align_self,
@@ -807,6 +829,7 @@ impl ComputedStyle {
             Display => {
                 self.display = crate::style::Display::from_kw(kw(v));
                 self.grid_lanes = kw(v).ends_with("grid-lanes");
+                self.webkit_box = kw(v).starts_with("-webkit-");
             }
             GridLanesDirection => {
                 let k = kw(v);
@@ -1124,6 +1147,9 @@ impl ComputedStyle {
             FlexShrink => self.flex_shrink = if let Sv::Num(n) = v { *n } else { 1.0 },
             FlexBasis => self.flex_basis = lp(v),
             Order => self.order = if let Sv::Int(i) = v { *i } else { 0 },
+            LineClamp => self.line_clamp = if let Sv::Int(i) = v { Some(*i as u32) } else { None },
+            WebkitLineClamp => self.webkit_line_clamp = if let Sv::Int(i) = v { Some(*i as u32) } else { None },
+            WebkitBoxOrient => self.box_orient_vertical = matches!(kw(v), "vertical" | "block-axis"),
             JustifyContent => self.justify_content = Align::from_kw(kw(v)),
             AlignItems => self.align_items = Align::from_kw(kw(v)),
             AlignSelf => self.align_self = Align::from_kw(kw(v)),
@@ -1571,6 +1597,14 @@ fn fixup(s: &mut ComputedStyle, is_root: bool, parent: &ComputedStyle) {
         if matches!(s.border_style[i], BorderStyle::None | BorderStyle::Hidden) {
             s.border_width[i] = 0.0;
         }
+    }
+    if s.webkit_box && s.box_orient_vertical {
+        // A vertical legacy box lays its children out one under the other, in a context of its own.
+        s.display = match s.display {
+            Display::Flex => Display::FlowRoot,
+            Display::InlineFlex => Display::InlineBlock,
+            d => d,
+        };
     }
     if s.display != Display::None {
         if matches!(s.position, Position::Absolute | Position::Fixed) {
