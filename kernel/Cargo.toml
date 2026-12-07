@@ -181,6 +181,8 @@ test-discuri = ["qemu-test"]
 test-pregatire = ["qemu-test"]
 # P6-394 (C-184, 7 Dec): the same on a SATA SSD like Adrian's Kingston (MSR + one basic-data partition to the end).
 test-pregatire-sata = ["qemu-test"]
+# P6-400 (C-188): `pregateste-disc` confirmed from afar by a signed line (agent channel / list) + `hub/permite-disc`.
+test-pregatire-semnat = ["qemu-test"]
 test-confidentialitate = ["qemu-test"]
 test-putere = ["qemu-test"]
 test-cauta = ["qemu-test"]

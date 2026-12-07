@@ -764,6 +764,12 @@ impl Terminal {
 }
 
 /// Runs one shell line with everything it prints captured (inside the automatic mode's own capture, which is kept).
+/// P6-400: the same, for the QEMU scenario `pregateste-disc-semnat` (outside the shell module).
+#[cfg(feature = "test-pregatire-semnat")]
+pub fn run_captured_pub(line: &str) -> String {
+    run_captured(line)
+}
+
 pub(super) fn run_captured(line: &str) -> String {
     let outer = super::CAPTURE.lock().take();
     let outer_programs = super::PROGRAM_CAPTURE.lock().take();

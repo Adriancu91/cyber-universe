@@ -277,10 +277,17 @@ fn confirm(d: usize, p: usize, code: u32) -> Vec<String> {
         return rows;
     }
     // Checked again right before writing.
-    if let Err(why) = l.verdict {
+    if let Err(why) = &l.verdict {
         rows.push(format!("pregateste-disc: refuzat: {}; nimic scris", why));
         return rows;
     }
+    rows.extend(write(d, p, dev, &l));
+    rows
+}
+
+/// Formats the judged partition `l` (number `p`) of own disk `d`: FAT32 + `cyber.rw`, then opens it to check.
+fn write(d: usize, p: usize, dev: Arc<dyn BlockDevice>, l: &Look) -> Vec<String> {
+    let mut rows = Vec::new();
     let target = Partition::new(alloc::boxed::Box::new(Shared(dev.clone())), l.start, l.sectors);
     let mut serial = [0u8; 4];
     crate::random::fill(&mut serial);
@@ -304,6 +311,99 @@ fn confirm(d: usize, p: usize, code: u32) -> Vec<String> {
         }
     }
     rows
+}
+
+/// P6-400 (C-188): the one own disk named by its size in sectors and its kind. Only `sata`: the NVMe disk (Windows on
+/// the workstation) is never chosen from afar, whatever the line says. `disks` = (number, kind, sectors).
+pub fn pick(disks: &[(usize, &str, u64)], sectors: u64, kind: &str) -> Result<usize, String> {
+    match kind {
+        "sata" => {}
+        "nvme" => return Err(String::from("discul NVMe (cu Windows) nu se pregateste niciodata de la distanta")),
+        other => return Err(format!("tipul discului `{}` nu e acceptat (doar `sata`)", other)),
+    }
+    let found: Vec<usize> = disks.iter().filter(|(_, n, s)| *n == "sata" && *s == sectors).map(|(d, _, _)| *d).collect();
+    match found.as_slice() {
+        [d] => Ok(*d),
+        [] => {
+            let seen: Vec<String> = disks.iter().map(|(d, n, s)| format!("disc {} {} {} sectoare", d, n, s)).collect();
+            Err(format!(
+                "niciun disc SATA cu {} sectoare (discurile proprii: {})",
+                sectors,
+                if seen.is_empty() { String::from("niciunul") } else { seen.join(", ") }
+            ))
+        }
+        many => Err(format!("{} discuri SATA cu {} sectoare: nu aleg singur", many.len(), sectors)),
+    }
+}
+
+/// The partition table of own disk `disk`, one row per partition (sizes and types only, no serials).
+fn table_rows(disk: usize) -> Vec<String> {
+    let mut rows: Vec<String> = look()
+        .into_iter()
+        .filter(|l| l.disk == disk)
+        .map(|l| format!("    partitia {}: {}, {}, de la sectorul {}", l.number, l.kind, size_text(l.sectors), l.start))
+        .collect();
+    if rows.is_empty() {
+        rows.push(String::from("    (nicio partitie)"));
+    }
+    rows
+}
+
+/// P6-400 (C-188): `pregateste-disc-semnat <sectoare> sata <partitie>`, AFTER its gate (signature, number, `permite-disc`)
+/// passed in `shell/agentplaca.rs`. The same checks (a)–(c) as by hand, plus: exactly one SATA disk of that size, never
+/// NVMe. The table before and after in the rows. `Ok` = formatted, `Err` = refused or failed (rows say why).
+pub fn remote(sectors: u64, kind: &str, number: usize) -> Result<Vec<String>, Vec<String>> {
+    let mut rows = Vec::new();
+    let disks: Vec<(usize, &str, u64)> = own_disks().into_iter().map(|(d, n, dev)| (d, n, dev.sectors())).collect();
+    let d = match pick(&disks, sectors, kind) {
+        Ok(d) => d,
+        Err(why) => {
+            rows.push(format!("pregateste-disc-semnat: refuzat: {}; nimic scris", why));
+            return Err(rows);
+        }
+    };
+    let (dev, l) = match find(d, number) {
+        Ok(x) => x,
+        Err(why) => {
+            rows.push(format!("pregateste-disc-semnat: refuzat: {}; nimic scris", why));
+            return Err(rows);
+        }
+    };
+    rows.push(format!("pregateste-disc-semnat: disc {} ({}, {} sectoare), tabela INAINTE:", d, l.disk_name, sectors));
+    rows.extend(table_rows(d));
+    if let Err(why) = &l.verdict {
+        rows.push(format!("pregateste-disc-semnat: refuzat: partitia {}: {}; nimic scris", number, why));
+        return Err(rows);
+    }
+    rows.push(format!(
+        "pregateste-disc-semnat: partitia {}: {}, de la sectorul {} — se formateaza FAT32 + cyber.rw",
+        number, size_text(l.sectors), l.start
+    ));
+    let done = write(d, number, dev, &l);
+    let ok = done.iter().any(|r| r.starts_with("pregateste-disc: GATA"));
+    rows.extend(done);
+    rows.push(format!("pregateste-disc-semnat: tabela DUPA (disc {}):", d));
+    rows.extend(table_rows(d));
+    if ok {
+        Ok(rows)
+    } else {
+        Err(rows)
+    }
+}
+
+#[cfg(feature = "test-pregatire-semnat")]
+pub fn pick_self_test() -> bool {
+    let k = 468_862_128u64;
+    let one = [(0usize, "nvme", 1_000_215_216u64), (1, "sata", k)];
+    let two = [(0usize, "sata", k), (1, "sata", k)];
+    let ok = pick(&one, k, "sata") == Ok(1)
+        && pick(&one, 1_000_215_216, "nvme").is_err_and(|w| w.contains("NVMe"))
+        && pick(&one, 1_000_215_216, "sata").is_err_and(|w| w.contains("niciun disc SATA"))
+        && pick(&one, k + 1, "sata").is_err_and(|w| w.contains("niciun disc SATA"))
+        && pick(&two, k, "sata").is_err_and(|w| w.contains("2 discuri SATA"))
+        && pick(&one, k, "usb").is_err_and(|w| w.contains("nu e acceptat"));
+    crate::serial_println!("test: pregatire-semnat: alegerea discului (unul, NVMe, marime gresita, doua potriviri, alt tip): {}", ok);
+    ok
 }
 
 /// Microsoft FAT specification §3.5: the FAT size in sectors for FAT32.
