@@ -219,6 +219,18 @@ impl<'a> B<'a> {
             Display::Table | Display::InlineTable => self.table(n, s),
             _ => {
                 let kind = if s.display.is_inline_level() && !s.is_out_of_flow() { Kind::InlineBlock } else { Kind::Block };
+                // A run-in's clearance goes with it into the block it runs into.
+                let mut s = s;
+                if let Some((t, r)) = self.run_in
+                    && t == n
+                    && let Some(rs) = self.style(r)
+                    && rs.clear != crate::style::Clear::None
+                    && s.clear == crate::style::Clear::None
+                {
+                    let mut c = (*s).clone();
+                    c.clear = rs.clear;
+                    s = Rc::new(c);
+                }
                 let bx = self.new_box(kind, Some(n), s.clone());
                 self.container(n, bx);
                 bx
@@ -742,9 +754,11 @@ impl<'a> B<'a> {
 
     /// Whether `n` has a block-level child in the flow (looking through inline boxes and `display: contents`).
     fn holds_block(&self, n: NodeId) -> bool {
+        // Table parts in an inline (or a run-in) go into an inline table.
+        let inline = self.style(n).is_some_and(|p| p.display == Display::Inline || p.run_in);
         self.doc.children(n).iter().any(|&k| {
             let Some(ks) = self.style(k) else { return false };
-            if ks.display == Display::None || ks.is_out_of_flow() {
+            if ks.display == Display::None || ks.is_out_of_flow() || (inline && self.table_part(k)) {
                 return false;
             }
             if matches!(ks.display, Display::Inline | Display::Contents) {
@@ -775,7 +789,7 @@ impl<'a> B<'a> {
     #[inline(never)]
     fn anonymous_table(&mut self, n: NodeId, parts: Vec<NodeId>, out: &mut Vec<Entry>, open: &mut Vec<super::BoxId>) {
         let parent = self.style(n).unwrap_or_else(|| Rc::new(ComputedStyle::initial()));
-        let inline = parent.display == Display::Inline;
+        let inline = parent.display == Display::Inline || parent.run_in;
         let t = self.table_of(None, anon_style(&parent, if inline { Display::InlineTable } else { Display::Table }), parts);
         if inline {
             out.push(Entry::Inl(Inline::Atomic(t)));

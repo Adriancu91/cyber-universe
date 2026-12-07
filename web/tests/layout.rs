@@ -928,3 +928,12 @@ fn an_object_that_cannot_be_shown_shows_its_content() {
     let (d, l) = lay(r#"<div><object data="missing.png">Fallback</object></div>"#, 400.0);
     assert_eq!(texts(&d, &l, "object")[0].2, "Fallback");
 }
+
+#[test]
+fn a_run_in_brings_its_clearance_and_its_table_parts_stay_inline() {
+    // The block it runs into clears the float; a cell inside the run-in makes an inline table there.
+    let (d, l) = lay(r#"<div style="float:left; width:10px; height:50px"></div><div style="display:run-in; clear:both">A</div><div id=t>B</div><div style="display:run-in">C<span><span style="display:table-cell">D</span></span></div><div id=u>E</div>"#, 400.0);
+    assert_eq!(bb(&d, &l, "#t").y, 50.0);
+    let u = l.of_node[node(&d, "#u")][0];
+    assert!(l.boxes[u].children.is_empty() && !l.boxes[u].inlines.is_empty());
+}

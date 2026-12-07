@@ -543,3 +543,6 @@
   proporția ei); un `object` a cărui resursă nu se poate arăta își arată conținutul (HTML §4.8.7), în navigator
   la fel (acolo nu se descarcă încă resursa, deci se vede mereu conținutul). Așezare **8680** (+5), flex / grid
   1576 (+1), nicio pierdere.
+- **7 dec (run-in):** `clear` de pe un run-in trece pe blocul în care intră; părțile de tabel dintr-un run-in (sau
+  dintr-un inline) fac un tabel inline acolo, deci run-in-ul rămâne inline și intră în bloc (CSS 2.1 §9.2.3,
+  §17.2.1). Așezare **8689** (+9), nicio pierdere.
