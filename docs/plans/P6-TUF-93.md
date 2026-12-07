@@ -591,3 +591,6 @@
   următorul element de sub el din oricare din lanele lui (sau până la capătul containerului): `stretch` explicit
   îl umple, `center` / `end` mută elementul în el; sub `fill-reverse` start / end fizice se inversează, iar
   `flex-start` / `flex-end` (`flow-*`) urmează plasarea. Flex / grid **1638** (+19), nicio pierdere.
+- **8 dec (grid-lanes pe rânduri, `minmax` la numărare):** în lanele pe rânduri, înălțimea în procente a unui
+  element e din lana lui, după ce lana e calculată; la numărarea repetărilor `auto-fill` / `auto-fit`, o pistă
+  `minmax(min, max)` cu max < min contează cu min (Grid §7.2.3.2). Flex / grid **1657** (+19), nicio pierdere.

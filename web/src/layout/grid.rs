@@ -38,7 +38,11 @@ fn breadth_px(b: CBreadth, base: Option<f32>) -> Option<f32> {
 /// The size a track counts for when the auto-fill / auto-fit repetitions are counted (§7.2.3.2).
 fn fixed_size(t: CTrack, base: Option<f32>) -> f32 {
     match t {
-        CTrack::MinMax(mn, mx) => breadth_px(mx, base).or_else(|| breadth_px(mn, base)).unwrap_or(0.0),
+        // (The max sizing function when definite, floored by a definite min: Grid §7.2.3.2.)
+        CTrack::MinMax(mn, mx) => {
+            let lo = breadth_px(mn, base);
+            breadth_px(mx, base).map(|m| m.max(lo.unwrap_or(0.0))).or(lo).unwrap_or(0.0)
+        }
         CTrack::FitContent(l) => l.resolve(base.unwrap_or(0.0)),
     }
 }
@@ -1610,6 +1614,10 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
                 (lane_size - it.m(0) - it.m(2) - pv).max(0.0)
             } else if al == Align::Stretch && it.s.height.is_none() && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
                 clamp_h(&it.s, (lane_size - it.m(0) - it.m(2) - pv).max(0.0), None, pv)
+            } else if it.s.height.is_some_and(|v| v.has_pct()) {
+                // A percentage height is of the lane, now that it is sized.
+                let sh = spec_height(&it.s, Some(lane_size), pv).unwrap_or(natural);
+                clamp_h(&it.s, sh, Some(lane_size), pv)
             } else {
                 natural
             };

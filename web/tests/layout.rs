@@ -1043,3 +1043,13 @@ fn grid_lanes_align_in_the_stacking_axis() {
     // #c has a height of its own, so it does not stretch.
     assert!((f("#c").h - 10.0).abs() < 0.5, "{:?}", f("#c"));
 }
+
+#[test]
+fn grid_lanes_row_item_percent_height_and_minmax_count() {
+    // Row lanes of 50px (minmax(50px, 25px) counts as 50px: two lanes in 100px); height: 100% is the lane's.
+    let (d, l) = lay(r#"<div style="display:grid-lanes; height:100px; grid-template-rows:repeat(auto-fill, minmax(50px, 25px))">
+        <div id=a style="width:50px; height:100%"></div><div id=b style="width:50px; height:100%"></div></div>"#, 300.0);
+    let f = |s: &str| l.boxes[l.of_node[node(&d, s)][0]].frame.content;
+    assert!((f("#a").h - 50.0).abs() < 0.5, "{:?}", f("#a"));
+    assert!((f("#b").y - f("#a").y - 50.0).abs() < 0.5, "{:?} {:?}", f("#a"), f("#b"));
+}
