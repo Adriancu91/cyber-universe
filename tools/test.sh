@@ -104,6 +104,12 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
             MTOOLS_SKIP_CHECK=1 mcopy -o -s -i "$DISK_IMG@@1M" "$extra"/* ::/
         fi
     fi
+    # sata=NAME (P6-394): the SATA disk is build/NAME itself (made by build.sh for this scenario), not a copy of the
+    # test disk; attached without snapshot so tools/after-<scenario>.sh can look at it.
+    if [[ "$qextra" =~ (^|[[:space:]])sata=([^[:space:]]+) ]]; then
+        DISK_IMG="$BUILD/${BASH_REMATCH[2]}"
+        qextra="${qextra/sata=${BASH_REMATCH[2]}/}"
+    fi
     export DISK_IMG
     # stick=NAME (P6-TUF-81): also a USB stick, a fresh copy of the test disk with cyber.rw (build/NAME), attached
     # without snapshot so tools/after-<scenario>.sh can look at it.

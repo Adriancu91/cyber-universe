@@ -179,6 +179,8 @@ test-video = ["qemu-test"]
 test-discuri = ["qemu-test"]
 # P6-365 (C-184): `pregateste-disc` on an NVMe disk with an "NTFS" partition and an empty 100 GiB one.
 test-pregatire = ["qemu-test"]
+# P6-394 (C-184, 7 Dec): the same on a SATA SSD like Adrian's Kingston (MSR + one basic-data partition to the end).
+test-pregatire-sata = ["qemu-test"]
 test-confidentialitate = ["qemu-test"]
 test-putere = ["qemu-test"]
 test-cauta = ["qemu-test"]
