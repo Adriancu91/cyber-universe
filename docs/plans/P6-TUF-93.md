@@ -561,3 +561,7 @@
   fluxului) și caută cea mai îngustă lățime cu același număr de rânduri și aceeași înălțime, fără să rupă
   cuvinte; nu se aplică sub `line-clamp`. Spațiile Unicode (U+2000–200A, U+205F…) pe care fontul nu le are
   primesc lățimea lor obișnuită și se desenează goale, nu ca pătrățel. Așezare **8761** (+25), nicio pierdere.
+- **7 dec (rularea WPT, mai multe referințe):** `examples/wpt.rs` cerea ca testul să se potrivească cu *toate*
+  referințele `match`; regula WPT („Multiple References”, `docs/writing-tests/reftests.md`) cere *cel puțin una*
+  (și ca toate `mismatch` să difere). Corectat; nu e umflare, ci regula oficială. Așezare **8791** (+30, toate
+  teste cu două referințe alternative).

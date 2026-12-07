@@ -1,7 +1,8 @@
 //! #98: the web-platform-tests (WPT) reftests run with our engine on the host, for the browser's measured progress
 //! bar (`tools/navigator-progres.py`). Every test page and its reference are drawn into 800 x 600 pixels (the WPT
 //! reftest size) and compared: `rel=match` must give the same picture (within the test's `fuzzy` allowance),
-//! `rel=mismatch` a different one. Honest counting, nothing inflated:
+//! `rel=mismatch` a different one; with several `match` links one of them is enough (WPT's "Multiple References"
+//! rule), every `mismatch` must differ. Honest counting, nothing inflated:
 //! - a testharness.js test (it needs JavaScript, which we do not have yet) counts as failed, and so do the `.any.js` /
 //!   `.window.js` / `.worker.js` ones;
 //! - a reftest whose two pictures are both a single flat colour counts as failed (nothing drawn on either side proves
@@ -409,6 +410,10 @@ fn reftest(root: &Path, path: &Path) -> Result<(), String> {
     let test = render(root, path)?;
     let flat = |p: &[u32]| p.iter().all(|&v| v == p[0]);
     let (max_diff, max_count) = fuzzy(&lower);
+    // Several `match` references are alternatives (the test passes when it matches any of them, as WPT's manifest
+    // reads them); every `mismatch` must differ.
+    let mut miss: Option<String> = None;
+    let mut matched = false;
     for (rel, href) in refs {
         let reference = cached(root, &resolve(root, path, &href))?;
         if flat(&test) && flat(&reference) {
@@ -437,12 +442,18 @@ fn reftest(root: &Path, path: &Path) -> Result<(), String> {
         }
         let same = count == 0 || (worst <= max_diff && count <= max_count);
         match (rel.as_str(), same) {
-            ("match", false) => return Err(format!("difera de {} ({} pixeli, pana la {})", href, count, worst)),
+            ("match", false) => {
+                miss.get_or_insert(format!("difera de {} ({} pixeli, pana la {})", href, count, worst));
+            }
+            ("match", true) => matched = true,
             ("mismatch", true) => return Err(format!("la fel ca {} (trebuia sa difere)", href)),
             _ => {}
         }
     }
-    Ok(())
+    match miss {
+        Some(m) if !matched => Err(m),
+        _ => Ok(()),
+    }
 }
 
 /// References are shared by many tests: each thread keeps the pictures it drew.
