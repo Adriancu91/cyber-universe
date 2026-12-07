@@ -173,3 +173,8 @@
   `lch`, `oklab`, `oklch`, `hsl`, `xyz`), cu alfa premultiplicat și metodele de nuanță. Tailwind 4 își scrie așa
   transparența (`bg-black/50` = `color-mix(in oklab, … 50%, transparent)`). Teste în `colorspace.rs`.
   WPT: +2 (testele `color-mix` cer mai ales JavaScript), 1 pierdut (`currentcolor` în amestec, încă nesuportat).
+- **7 dec, căderea pe docs.python.org (stiva):** navigatorul cădea în QEMU (page fault la ~68 KB sub vârful stivei de 64 KB).
+  Cauza: tabelul anonim (pasul „tabele anonime”) construia două stiluri întregi direct în `children_of`, funcția care se
+  apelează o dată pe fiecare nivel al arborelui, deci fiecare nivel ocupa 6,4 KB de stivă. Stilurile cutiilor anonime se
+  fac acum într-o funcție separată (`anon_style`, neinlinată); `children_of` ocupă 128 de octeți. Pagina se desenează
+  nativ cu 8 KB de stivă; 60 de niveluri de `<div>` încap în 64 KB. QEMU: navigator, navigator-n2, navigator-public trec.

@@ -285,9 +285,7 @@ impl<'a> B<'a> {
                 _ => true,
             });
             if meaningful {
-                let mut st = ComputedStyle::inherit_from(&s, &ComputedStyle::initial());
-                st.display = Display::Block;
-                let anon = me.new_box(Kind::AnonBlock, None, Rc::new(st));
+                let anon = me.new_box(Kind::AnonBlock, None, anon_style(&s, Display::Block));
                 me.boxes[anon].inlines = core::mem::take(run);
                 kids.push(anon);
             }
@@ -520,19 +518,24 @@ impl<'a> B<'a> {
                 }
                 end += 1;
             }
-            let parent = self.style(n).unwrap_or_else(|| Rc::new(ComputedStyle::initial()));
-            let mut st = ComputedStyle::inherit_from(&parent, &ComputedStyle::initial());
-            let inline = parent.display == Display::Inline;
-            st.display = if inline { Display::InlineTable } else { Display::Table };
-            let t = self.table_of(None, Rc::new(st), kids[i..=last].to_vec());
-            if inline {
-                out.push(Entry::Inl(Inline::Atomic(t)));
-            } else {
-                self.block_in_flow(t, out, open);
-            }
+            self.anonymous_table(n, kids[i..=last].to_vec(), out, open);
             i = last + 1;
         }
         self.generated(n, 1, owner, out);
+    }
+
+    /// Wraps stray table parts in an anonymous table. Never inlined into `children_of`, which recurses once per level
+    /// of the tree: the fallback style here would put kilobytes on every one of its frames.
+    #[inline(never)]
+    fn anonymous_table(&mut self, n: NodeId, parts: Vec<NodeId>, out: &mut Vec<Entry>, open: &mut Vec<super::BoxId>) {
+        let parent = self.style(n).unwrap_or_else(|| Rc::new(ComputedStyle::initial()));
+        let inline = parent.display == Display::Inline;
+        let t = self.table_of(None, anon_style(&parent, if inline { Display::InlineTable } else { Display::Table }), parts);
+        if inline {
+            out.push(Entry::Inl(Inline::Atomic(t)));
+        } else {
+            self.block_in_flow(t, out, open);
+        }
     }
 
     /// A table part (row group, row, cell, column, caption) that needs a table around it.
@@ -761,15 +764,11 @@ impl<'a> B<'a> {
     }
 
     fn anon_row(&mut self, table: &ComputedStyle) -> super::BoxId {
-        let mut st = ComputedStyle::inherit_from(table, &ComputedStyle::initial());
-        st.display = Display::TableRow;
-        self.new_box(Kind::TableRow, None, Rc::new(st))
+        self.new_box(Kind::TableRow, None, anon_style(table, Display::TableRow))
     }
 
     fn anon_cell(&mut self, parent: &ComputedStyle) -> super::BoxId {
-        let mut st = ComputedStyle::inherit_from(parent, &ComputedStyle::initial());
-        st.display = Display::TableCell;
-        self.new_box(Kind::TableCell, None, Rc::new(st))
+        self.new_box(Kind::TableCell, None, anon_style(parent, Display::TableCell))
     }
 
     /// Table parts are built here, not through `node`: their counters too.
@@ -907,9 +906,7 @@ impl<'a> B<'a> {
                     _ => true,
                 });
                 if meaningful {
-                    let mut a = ComputedStyle::inherit_from(&st, &ComputedStyle::initial());
-                    a.display = Display::Block;
-                    let anon = me.new_box(Kind::AnonBlock, None, Rc::new(a));
+                    let anon = me.new_box(Kind::AnonBlock, None, anon_style(&st, Display::Block));
                     me.boxes[anon].inlines = core::mem::take(run);
                     me.boxes[cell].children.push(anon);
                 }
@@ -927,4 +924,13 @@ impl<'a> B<'a> {
             flush(self, &mut run);
         }
     }
+}
+
+/// The style of an anonymous box: inherited from `parent`, the rest initial. Never inlined: the two whole styles it
+/// builds take kilobytes of stack, which the recursive builders (one frame per level of the tree) must not carry.
+#[inline(never)]
+fn anon_style(parent: &ComputedStyle, display: Display) -> Rc<ComputedStyle> {
+    let mut st = ComputedStyle::inherit_from(parent, &ComputedStyle::initial());
+    st.display = display;
+    Rc::new(st)
 }
