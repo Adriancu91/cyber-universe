@@ -9,6 +9,7 @@
 //! Register offsets and field layouts are facts taken from the public iwlwifi driver (`iwl-csr.h`, GPL-2.0 OR
 //! BSD-3-Clause) read as a specification; the code is ours. The Intel firmware and the Windows driver are never opened.
 
+pub mod fw;
 pub mod ieee80211;
 
 use crate::pci::Device;
@@ -327,4 +328,5 @@ pub fn self_test() {
     assert!(lines_of(0, &off).join("\n").contains("nu s-au citit: Memory Space oprit"), "wifi: refuz");
     crate::info!("test: wifi (W0) decodare OK (AX201, Qu/QuZ, HR, GP_CNTRL)");
     ieee80211::self_test();
+    fw::self_test();
 }

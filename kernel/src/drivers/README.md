@@ -70,6 +70,12 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
   `report_line` = rândul pentru hub: doar numărul de rețele și canalele, niciodată nume sau adrese.
   **Test:** la pornire (build-urile de test), cu cadre construite de test: 9 feluri de securitate, rețele ascunse, probe
   response cu HT Control, 7 cadre stricate refuzate.
+- `wifi/fw.rs` (pasul 2, pentru W1): citirea fișierului de firmware `.ucode` doar ca „cutie”: antetul (`IWL\n`), lista de
+  înregistrări TLV cu lungimile verificate, secțiunile de memorie (primul procesor, al doilea, paginare, după separatori),
+  versiunea, capabilitățile, numărul de canale de scanare. Conținutul firmware-ului nu se citește niciodată. Fișierul e primit doar
+  dacă suma lui SHA-256 e cea scrisă de Adrian în `/usb/firmware/SUME.txt` (formatul `sha256sum`) și dacă e pentru
+  versiunea API 77. Testele folosesc o imagine **inventată** (`build_test_image`, același format, octeți aleși de noi).
+  **Test:** la pornire: imaginea bună, suma bună / lipsă / greșită, altă versiune, 5 fișiere stricate.
 
 ## Plăci video (nivel 0, doar citire)
 

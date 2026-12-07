@@ -105,3 +105,8 @@ Driverul e același cod în ambele cazuri. Așa se probează automatul de stări
 
 ## Stare
 - **7 dec:** planul (acesta). Centrul a mutat #96 după treapta N1 a navigatorului (ordinul lui Adrian, 04:57); urmează apoi pașii 1–2 (fără nicio legătură cu placa), apoi 3–4 cu placa imitată.
+- **7 dec, pașii 1–2 făcuți** (fără placă, testați la pornire în QEMU):
+  - `ieee80211.rs`: cadrele beacon / probe response, 9 feluri de securitate, 7 cadre stricate refuzate;
+  - `fw.rs`: fișierul `.ucode`, suma SHA-256 din `SUME.txt`, versiunea 77, 5 fișiere stricate refuzate.
+  - **Schimbare față de plan:** imaginea de test e făcută în Rust (`fw::build_test_image`), nu de un script Python. Testele
+    din nucleu și placa imitată o construiesc singure, deci nu e nevoie de niciun fișier în initrd.
