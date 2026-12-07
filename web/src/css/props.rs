@@ -97,6 +97,9 @@ props! {
     WordBreak = "word-break", true;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
+    CounterReset = "counter-reset", false;
+    CounterSet = "counter-set", false;
+    CounterIncrement = "counter-increment", false;
     FlexDirection = "flex-direction", false;
     FlexWrap = "flex-wrap", false;
     FlexGrow = "flex-grow", false;
@@ -172,6 +175,8 @@ pub enum ContentItem {
     NoCloseQuote,
     /// counter(name, style)
     Counter(String, String),
+    /// counters(name, separator, style)
+    Counters(String, String, String),
 }
 
 /// A specified value.
@@ -188,6 +193,8 @@ pub enum Sv {
     Content(Vec<ContentItem>),
     /// `quotes`: open / close pairs.
     Quotes(Vec<(String, String)>),
+    /// counter-reset / -set / -increment: (name, value) pairs; empty for `none`.
+    Counters(Vec<(String, i32)>),
     /// grid-template-*: the track list (empty for `none`); grid-auto-*: the sizes.
     Tracks(Vec<TrackItem>),
     /// grid-template-areas: the rows of cell names ("." = no area).
@@ -477,6 +484,13 @@ fn content(v: &[&Cv]) -> Option<Sv> {
                 let style = parts.get(1).and_then(|c| c.ident()).unwrap_or("decimal").to_ascii_lowercase();
                 ContentItem::Counter(name, style)
             }
+            Cv::Function(f, args) if f.eq_ignore_ascii_case("counters") => {
+                let parts: Vec<&Cv> = args.iter().filter(|c| !c.is_ws() && !matches!(c, Cv::Token(Token::Comma))).collect();
+                let name = parts.first()?.ident()?.into();
+                let Cv::Token(Token::Str(sep)) = parts.get(1)? else { return None };
+                let style = parts.get(2).and_then(|c| c.ident()).unwrap_or("decimal").to_ascii_lowercase();
+                ContentItem::Counters(name, sep.clone(), style)
+            }
             _ => match kw(c, &["open-quote", "close-quote", "no-open-quote", "no-close-quote"])? {
                 "open-quote" => ContentItem::OpenQuote,
                 "close-quote" => ContentItem::CloseQuote,
@@ -514,6 +528,27 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             bits |= b;
         }
         return if v.is_empty() { None } else { Some(Sv::Int(bits)) };
+    }
+    if matches!(p, CounterReset | CounterSet | CounterIncrement) {
+        if let [c] = v
+            && kw(c, &["none"]).is_some()
+        {
+            return Some(Sv::Counters(Vec::new()));
+        }
+        let mut out: Vec<(String, i32)> = Vec::new();
+        for c in v {
+            match c {
+                Cv::Token(Token::Number(n)) if n.int && !out.is_empty() => out.last_mut().unwrap().1 = n.value as i32,
+                _ => {
+                    let name = c.ident()?;
+                    if matches!(name.to_ascii_lowercase().as_str(), "none" | "initial" | "inherit" | "unset" | "default") {
+                        return None;
+                    }
+                    out.push((String::from(name), if p == CounterIncrement { 1 } else { 0 }));
+                }
+            }
+        }
+        return if out.is_empty() { None } else { Some(Sv::Counters(out)) };
     }
     if p == Quotes {
         if let [c] = v {

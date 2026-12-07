@@ -305,3 +305,22 @@ fn line_clamp() {
     // -webkit-line-clamp alone (no legacy box) does nothing.
     assert_eq!(bb(&d, &l, "#n").h, 40.0);
 }
+
+#[test]
+fn css_counters() {
+    // Numbered headings and nested sections, the way documentation sites number them.
+    let (d, l) = lay(
+        r#"<style>body{margin:0;font:16px sans-serif;counter-reset:cap} h2{counter-increment:cap;counter-reset:sec}
+        h2::before{content:counter(cap) ". "} h3::before{counter-increment:sec;content:counter(cap) "." counter(sec, lower-roman) " "}
+        ol{counter-reset:item;list-style:none} li::before{counter-increment:item;content:counters(item, ".") " "}</style>
+        <h2 id=a>A</h2><h3 id=b>x</h3><h3 id=c>y</h3><h2 id=e>B</h2><h3 id=f>z</h3>
+        <ol><li id=g>p<ol><li id=h>q</li><li id=i>r</li></ol></li></ol>"#,
+        800.0,
+    );
+    let first = |sel: &str| String::from(texts(&d, &l, sel)[0].2.trim());
+    assert_eq!(first("#a"), "1.");
+    assert_eq!(first("#c"), "1.ii");
+    assert_eq!(first("#e"), "2.");
+    assert_eq!(first("#f"), "2.i");
+    assert_eq!(first("#i"), "1.2");
+}

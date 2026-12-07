@@ -24,6 +24,9 @@ struct B<'a> {
     quote_depth: usize,
     /// Boxes whose first line already has its ::first-letter (an inner one wins over an outer one).
     lettered: alloc::collections::BTreeSet<super::BoxId>,
+    /// CSS counters in scope (CSS 2.1 §12.4.1): per name, the nested instances, innermost last, each with the
+    /// element whose children's end closes its scope.
+    counters: alloc::collections::BTreeMap<String, Vec<(i32, NodeId)>>,
 }
 
 /// What looking for the first letter in a box found.
@@ -66,13 +69,14 @@ fn first_letter_span(t: &str) -> Option<(usize, usize)> {
 }
 
 pub fn build(doc: &Document, st: &Styles, _fonts: &dyn Fonts, res: &dyn Resources, viewport: (f32, f32)) -> Layout {
-    let mut b = B { doc, st, res, boxes: Vec::new(), of_node: vec![Vec::new(); doc.nodes.len()], lists: Vec::new(), quote_depth: 0, lettered: Default::default() };
+    let mut b = B { doc, st, res, boxes: Vec::new(), of_node: vec![Vec::new(); doc.nodes.len()], lists: Vec::new(), quote_depth: 0, lettered: Default::default(), counters: Default::default() };
     let root_el = doc.children(Document::ROOT).iter().copied().find(|&n| doc.element(n).is_some());
     let mut root = None;
     if let Some(r) = root_el
         && let Some(s) = st.get(r)
         && s.display != Display::None
     {
+        b.counter_ops(&s.clone(), Document::ROOT);
         root = Some(b.block_level(r, s.clone()));
     }
     Layout { boxes: b.boxes, root, viewport, height: 0.0, width: 0.0, of_node: b.of_node }
@@ -97,6 +101,16 @@ fn whitespace_only(s: &str) -> bool {
 
 /// A list marker's text for an ordinal and a list-style-type.
 pub fn marker_text(kind: &str, n: i32) -> String {
+    match kind {
+        "none" => String::new(),
+        "disc" | "circle" | "square" | "disclosure-open" | "disclosure-closed" => format!("{} ", counter_text(kind, n)),
+        _ => format!("{}. ", counter_text(kind, n)),
+    }
+}
+
+/// A counter's value written in a counter style (CSS Counter Styles 3: the predefined ones we know; others are
+/// decimal).
+pub fn counter_text(kind: &str, n: i32) -> String {
     let alpha = |n: i32, upper: bool| -> String {
         if n <= 0 {
             return format!("{}", n);
@@ -127,22 +141,23 @@ pub fn marker_text(kind: &str, n: i32) -> String {
     };
     match kind {
         "none" => String::new(),
-        "disc" => "\u{2022} ".into(),
-        "circle" => "\u{25E6} ".into(),
-        "square" => "\u{25AA} ".into(),
-        "disclosure-open" => "\u{25BE} ".into(),
-        "disclosure-closed" => "\u{25B8} ".into(),
-        "decimal-leading-zero" => format!("{:02}. ", n),
-        "lower-roman" => format!("{}. ", roman(n, false)),
-        "upper-roman" => format!("{}. ", roman(n, true)),
-        "lower-alpha" | "lower-latin" => format!("{}. ", alpha(n, false)),
-        "upper-alpha" | "upper-latin" => format!("{}. ", alpha(n, true)),
+        "disc" => "\u{2022}".into(),
+        "circle" => "\u{25E6}".into(),
+        "square" => "\u{25AA}".into(),
+        "disclosure-open" => "\u{25BE}".into(),
+        "disclosure-closed" => "\u{25B8}".into(),
+        "decimal-leading-zero" if (0..10).contains(&n) => format!("0{}", n),
+        "decimal-leading-zero" if (-9..0).contains(&n) => format!("-0{}", -n),
+        "lower-roman" => roman(n, false),
+        "upper-roman" => roman(n, true),
+        "lower-alpha" | "lower-latin" => alpha(n, false),
+        "upper-alpha" | "upper-latin" => alpha(n, true),
         "lower-greek" => {
             let g = "αβγδεζηθικλμνξοπρστυφχψω";
             let c: Vec<char> = g.chars().collect();
-            if n >= 1 && (n as usize) <= c.len() { format!("{}. ", c[n as usize - 1]) } else { format!("{}. ", n) }
+            if n >= 1 && (n as usize) <= c.len() { format!("{}", c[n as usize - 1]) } else { format!("{}", n) }
         }
-        _ => format!("{}. ", n),
+        _ => format!("{}", n),
     }
 }
 
@@ -409,6 +424,7 @@ impl<'a> B<'a> {
             return;
         }
         let Some(items) = s.content.clone() else { return };
+        self.counter_ops(&s, n);
         let mut text = String::new();
         let e = self.doc.element(n);
         let lang_ro = self.lang_of(n).is_some_and(|l| l.starts_with("ro"));
@@ -435,7 +451,15 @@ impl<'a> B<'a> {
                 }
                 ContentItem::NoOpenQuote => self.quote_depth += 1,
                 ContentItem::NoCloseQuote => self.quote_depth = self.quote_depth.saturating_sub(1),
-                ContentItem::Counter(..) => {}
+                ContentItem::Counter(name, style) => {
+                    let v = *self.counter_values(name, n).last().unwrap();
+                    text.push_str(&counter_text(style, v));
+                }
+                ContentItem::Counters(name, sep, style) => {
+                    let all = self.counter_values(name, n);
+                    let parts: Vec<String> = all.iter().map(|&v| counter_text(style, v)).collect();
+                    text.push_str(&parts.join(sep.as_str()));
+                }
             }
         }
         let _ = owner;
@@ -482,7 +506,69 @@ impl<'a> B<'a> {
         self.generated(n, 1, owner, out);
     }
 
+    /// An element's counter-reset, then counter-set, then counter-increment (CSS Lists 3 §4.5); new instances live
+    /// until the end of `scope`'s children.
+    fn counter_ops(&mut self, s: &ComputedStyle, scope: NodeId) {
+        for (name, v) in s.counter_reset.iter().flat_map(|l| l.iter()) {
+            let st = self.counters.entry(name.clone()).or_default();
+            // A sibling's reset replaces the instance a previous sibling made.
+            if st.last().is_some_and(|t| t.1 == scope) {
+                st.pop();
+            }
+            st.push((*v, scope));
+        }
+        for (name, v) in s.counter_set.iter().flat_map(|l| l.iter()) {
+            let st = self.counters.entry(name.clone()).or_default();
+            match st.last_mut() {
+                Some(t) => t.0 = *v,
+                None => st.push((*v, scope)),
+            }
+        }
+        for (name, v) in s.counter_increment.iter().flat_map(|l| l.iter()) {
+            let st = self.counters.entry(name.clone()).or_default();
+            match st.last_mut() {
+                Some(t) => t.0 = t.0.wrapping_add(*v),
+                None => st.push((*v, scope)),
+            }
+        }
+    }
+
+    /// The instances of counter `name` (outermost first); one at 0 is made when there is none (scope `scope`).
+    fn counter_values(&mut self, name: &str, scope: NodeId) -> Vec<i32> {
+        let st = self.counters.entry(String::from(name)).or_default();
+        if st.is_empty() {
+            st.push((0, scope));
+        }
+        st.iter().map(|t| t.0).collect()
+    }
+
+    fn enter_counters(&mut self, k: NodeId) {
+        if let Some(s) = self.style(k)
+            && s.display != Display::None
+            && self.doc.element(k).is_some()
+        {
+            self.counter_ops(&s, self.doc.parent(k).unwrap_or(Document::ROOT));
+        }
+    }
+
+    /// The counters made for this element's children (and its ::before / ::after) end with it.
+    fn leave_counters(&mut self, k: NodeId) {
+        if self.doc.element(k).is_some() {
+            for st in self.counters.values_mut() {
+                while st.last().is_some_and(|t| t.1 == k) {
+                    st.pop();
+                }
+            }
+        }
+    }
+
     fn node(&mut self, k: NodeId, owner: super::BoxId, out: &mut Vec<Entry>, open: &mut Vec<super::BoxId>) {
+        self.enter_counters(k);
+        self.node_inner(k, owner, out, open);
+        self.leave_counters(k);
+    }
+
+    fn node_inner(&mut self, k: NodeId, owner: super::BoxId, out: &mut Vec<Entry>, open: &mut Vec<super::BoxId>) {
         match &self.doc.nodes[k].data {
             NodeData::Text(t) => {
                 let t = t.clone();
@@ -658,7 +744,29 @@ impl<'a> B<'a> {
         self.new_box(Kind::TableCell, None, Rc::new(st))
     }
 
+    /// Table parts are built here, not through `node`: their counters too.
     fn row_group(&mut self, g: NodeId) -> Vec<super::BoxId> {
+        self.enter_counters(g);
+        let r = self.row_group_inner(g);
+        self.leave_counters(g);
+        r
+    }
+
+    fn row(&mut self, r: NodeId, rs: Rc<ComputedStyle>) -> super::BoxId {
+        self.enter_counters(r);
+        let b = self.row_inner(r, rs);
+        self.leave_counters(r);
+        b
+    }
+
+    fn cell(&mut self, k: NodeId, ks: Rc<ComputedStyle>) -> super::BoxId {
+        self.enter_counters(k);
+        let b = self.cell_inner(k, ks);
+        self.leave_counters(k);
+        b
+    }
+
+    fn row_group_inner(&mut self, g: NodeId) -> Vec<super::BoxId> {
         let gs = self.style(g).unwrap();
         let mut rows = Vec::new();
         let kids: Vec<NodeId> = self.doc.children(g).to_vec();
@@ -690,7 +798,7 @@ impl<'a> B<'a> {
         rows
     }
 
-    fn row(&mut self, r: NodeId, rs: Rc<ComputedStyle>) -> super::BoxId {
+    fn row_inner(&mut self, r: NodeId, rs: Rc<ComputedStyle>) -> super::BoxId {
         let row = self.new_box(Kind::TableRow, Some(r), rs.clone());
         let kids: Vec<NodeId> = self.doc.children(r).to_vec();
         let mut stray = Vec::new();
@@ -728,7 +836,7 @@ impl<'a> B<'a> {
         row
     }
 
-    fn cell(&mut self, k: NodeId, ks: Rc<ComputedStyle>) -> super::BoxId {
+    fn cell_inner(&mut self, k: NodeId, ks: Rc<ComputedStyle>) -> super::BoxId {
         let c = self.new_box(Kind::TableCell, Some(k), ks);
         let e = self.doc.element(k).unwrap();
         let span = |a: &str, max: u16| e.attr(a).and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(1).clamp(1, max);

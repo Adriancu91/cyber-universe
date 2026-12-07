@@ -144,3 +144,9 @@
   seama de el (0,8 em / 1 em). Mai departe se vede ce greșește cu adevărat așezarea, nu fontul.
   - WPT: așezarea de bază **6353** (de la 5745), flex / grid **1248** (de la 1177): +694; 15 pierdute, care
     treceau din întâmplare (cer `@font-face`, fonturi descărcate de pagină). Bara **27,7 %**.
+- **7 dec, contoarele CSS:** `counter-reset`, `counter-set`, `counter-increment`, `counter()` și `counters()` în
+  `content` (CSS 2.1 §12.4, CSS Lists 3 §4), cu domeniile lor (un contor nou ține până la sfârșitul părintelui) și
+  stilurile de numerotare cunoscute (zecimal, roman, litere, grecesc, buline). Așa se numerotează titlurile și
+  secțiunile în documentații. Test în `web/tests/layout.rs`.
+  - WPT: așezarea de bază **6488** (de la 6353): +140, 5 pierdute care treceau din întâmplare (`@counter-style`,
+    forma bulinelor). Bara **27,8 %**.

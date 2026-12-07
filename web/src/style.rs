@@ -471,6 +471,10 @@ pub struct ComputedStyle {
     pub word_break_all: bool,
     pub text_overflow_ellipsis: bool,
     pub quotes: Option<Rc<[(String, String)]>>,
+    /// counter-reset / counter-set / counter-increment (CSS Lists 3 §4): (name, value) pairs.
+    pub counter_reset: Option<Rc<[(String, i32)]>>,
+    pub counter_set: Option<Rc<[(String, i32)]>>,
+    pub counter_increment: Option<Rc<[(String, i32)]>>,
     /// min-width / min-height were `auto` (the automatic minimum of flex items, Flexbox §4.5); `min_width` /
     /// `min_height` hold 0 then.
     pub min_width_auto: bool,
@@ -598,6 +602,9 @@ impl ComputedStyle {
             word_break_all: false,
             text_overflow_ellipsis: false,
             quotes: None,
+            counter_reset: None,
+            counter_set: None,
+            counter_increment: None,
             min_width_auto: true,
             min_height_auto: true,
             flex_direction: FlexDirection::Row,
@@ -764,6 +771,9 @@ impl ComputedStyle {
             WordBreak => self.word_break_all = src.word_break_all,
             TextOverflow => self.text_overflow_ellipsis = src.text_overflow_ellipsis,
             Quotes => self.quotes = src.quotes.clone(),
+            CounterReset => self.counter_reset = src.counter_reset.clone(),
+            CounterSet => self.counter_set = src.counter_set.clone(),
+            CounterIncrement => self.counter_increment = src.counter_increment.clone(),
             FlexDirection => self.flex_direction = src.flex_direction,
             FlexWrap => self.flex_wrap = src.flex_wrap,
             FlexGrow => self.flex_grow = src.flex_grow,
@@ -1121,6 +1131,14 @@ impl ComputedStyle {
             OverflowWrap => self.overflow_wrap_anywhere = kw(v) != "normal",
             WordBreak => self.word_break_all = matches!(kw(v), "break-all" | "break-word"),
             TextOverflow => self.text_overflow_ellipsis = kw(v) == "ellipsis",
+            CounterReset | CounterSet | CounterIncrement => {
+                let c = if let Sv::Counters(c) = v { (!c.is_empty()).then(|| Rc::from(c.clone())) } else { None };
+                match p {
+                    CounterReset => self.counter_reset = c,
+                    CounterSet => self.counter_set = c,
+                    _ => self.counter_increment = c,
+                }
+            }
             Quotes => {
                 self.quotes = match v {
                     Sv::Quotes(q) => Some(Rc::from(q.clone())),
