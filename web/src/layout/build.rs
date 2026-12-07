@@ -96,7 +96,7 @@ fn is_replaced(doc: &Document, res: &dyn Resources, n: NodeId) -> bool {
     }
     e.ns == Ns::Html
         && match e.name.as_str() {
-            "img" | "video" | "iframe" | "canvas" | "embed" | "object" | "textarea" | "select" | "meter" | "progress" => true,
+            "img" | "video" | "iframe" | "canvas" | "embed" | "object" | "select" | "meter" | "progress" => true,
             "input" => !e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("hidden")),
             _ => false,
         }
@@ -928,6 +928,38 @@ impl<'a> B<'a> {
                     out.push(Entry::Inl(Inline::Abs(b)));
                     return;
                 }
+                // A textarea is a block of its text (pre-wrap from the UA sheet), `cols` × `rows` in size unless the
+                // page sizes it, its overflow hidden (we draw no scroll bars).
+                let s = if e.ns == Ns::Html && e.name == "textarea" {
+                    let mut t = (*s).clone();
+                    let attr_n = |a: &str| e.attr(a).and_then(|v| v.trim().parse::<f32>().ok()).filter(|&v| v > 0.0);
+                    // (In a column flex container the width is the cross size, left auto so that it may stretch.)
+                    let column = self.doc.parent(k).and_then(|p| self.style(p)).is_some_and(|ps| {
+                        matches!(ps.display, Display::Flex | Display::InlineFlex)
+                            && matches!(ps.flex_direction, crate::style::FlexDirection::Column | crate::style::FlexDirection::ColumnReverse)
+                    });
+                    if t.width.is_none() && !column {
+                        t.width = Some(crate::style::Lp::Px(attr_n("cols").unwrap_or(20.0) * t.font_size * 0.55));
+                    }
+                    if t.height.is_none() {
+                        t.height = Some(crate::style::Lp::Px(attr_n("rows").unwrap_or(2.0) * t.line_height_px()));
+                    }
+                    t.overflow_x = crate::style::Overflow::Hidden;
+                    t.overflow_y = crate::style::Overflow::Hidden;
+                    // Its value keeps every space and newline (only the wrapping follows white-space); it is no
+                    // line-clamp container.
+                    use crate::style::WhiteSpace as W;
+                    t.white_space = match t.white_space {
+                        W::NoWrap | W::Pre => W::Pre,
+                        W::BreakSpaces => W::BreakSpaces,
+                        _ => W::PreWrap,
+                    };
+                    t.line_clamp = None;
+                    t.webkit_line_clamp = None;
+                    Rc::new(t)
+                } else {
+                    s
+                };
                 if is_replaced(self.doc, self.res, k) {
                     let b = self.replaced(k, s.clone());
                     if s.display.is_inline_level() {

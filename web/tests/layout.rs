@@ -988,3 +988,14 @@ fn text_wrap_balance_and_nowrap() {
     let a = lines(r#"<div style="text-wrap:nowrap"><div id=a style="width:20px; font-size:10px; white-space:normal">aaa bbb</div></div>"#);
     assert_eq!(a.len(), 2, "{a:?}");
 }
+
+#[test]
+fn textarea_shows_its_text_in_its_cols_and_rows() {
+    // 20 columns × 2 rows by default; the text keeps its spaces (white-space: normal included).
+    let (d, l) = lay(r#"<textarea id=a style="white-space:normal; font-size:10px; line-height:10px">a    b</textarea>"#, 300.0);
+    let b = l.of_node[node(&d, "#a")][0];
+    let c = l.boxes[b].frame.content;
+    assert!((c.w - 110.0).abs() < 0.5 && (c.h - 20.0).abs() < 0.5, "{c:?}");
+    let t: String = texts(&d, &l, "#a").into_iter().map(|t| t.2).collect();
+    assert!(t.contains("a    b"), "{t:?}");
+}

@@ -565,3 +565,7 @@
   referințele `match`; regula WPT („Multiple References”, `docs/writing-tests/reftests.md`) cere *cel puțin una*
   (și ca toate `mismatch` să difere). Corectat; nu e umflare, ci regula oficială. Așezare **8791** (+30, toate
   teste cu două referințe alternative).
+- **7 dec (`<textarea>`):** nu mai e element înlocuit gol: e un bloc cu textul lui, mereu cu spațiile păstrate
+  (`pre-wrap` / `pre` după `white-space`), `cols` × `rows` ca mărime implicită (lățimea rămâne automată într-un
+  flex pe coloană, ca să se poată întinde), conținutul tăiat la margine, fără `line-clamp`. Așezare **8811**
+  (+20), flex / grid **1576**, nicio pierdere.

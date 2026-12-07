@@ -456,7 +456,7 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
         // text-wrap: balance (CSS Text 4 §6.1.2): the narrowest lines that keep the same lines count and height, laid
         // out on trial (on a copy of the flow; the absolute boxes they record are dropped). They never get narrower
         // than the longest word, so no word is broken for it.
-        let mut trial = |cx: &mut Cx, s: f32| {
+        let trial = |cx: &mut Cx, s: f32| {
             let mut f = flow.clone();
             let na = cx.abs.len();
             lines_at(cx, b, x0, w, &mut f, s);
