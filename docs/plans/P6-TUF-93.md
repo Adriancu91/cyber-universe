@@ -530,3 +530,8 @@
   chenarul nu încap lângă float. O cutie goală cu clearance își păstrează marginile: se unesc cu ale fraților de după,
   socotite de unde ar începe marginea ei de sus, dar nu trec prin marginea de jos a părintelui (CSS 2.1 §8.3.1).
   Așezare **8630** (+6), flex / grid 1574 (+1), nicio pierdere.
+- **7 dec (tab-uri, `tab-size`, `attr()`):** un tab păstrat ajunge la următorul punct de tab (la fiecare `tab-size`
+  de la marginea blocului, măcar o jumătate de `ch` mai departe), nu mai e o lățime fixă de 8 spații, și se desenează
+  ca bucată separată (CSS Text 3 §4.2). `tab-size` (număr de spații sau lungime) e acum citit. În XHTML, `attr()`
+  caută numele atributului cu literele exacte (documentul știe acum dacă e XML). Conținutul generat cu `display:
+  table-column(-group)` nu se arată. Așezare **8667** (+37), nicio pierdere.

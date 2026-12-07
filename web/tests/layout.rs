@@ -887,3 +887,28 @@ fn an_empty_cleared_box_keeps_the_margin_past_its_top() {
     let (d, l) = lay(r#"<div id=p style="border-top:1px solid"><div style="float:left; width:10px; height:100px"></div><div style="clear:left; margin:40px 0 140px"></div></div>"#, 400.0);
     assert_eq!(bb(&d, &l, "#p").h, 201.0);
 }
+
+
+#[test]
+fn preserved_tabs_reach_the_next_tab_stop() {
+    // Tab stops every 8 spaces (40px here): "abc" then a tab puts the next word at 40, four spaces and a tab too.
+    let (d, l) = lay(r#"<div id=a style="white-space:pre">abc	d
+    	e</div>"#, 400.0);
+    let t = texts(&d, &l, "#a");
+    let x_of = |s: &str| t.iter().find(|p| p.2.ends_with(s)).map(|p| p.0);
+    assert_eq!((x_of("d"), x_of("e")), (Some(40.0), Some(40.0)), "{t:?}");
+}
+
+#[test]
+fn tab_size_sets_the_tab_stops() {
+    // tab-size: 2 puts stops every 2 spaces (10px), tab-size: 25px every 25px.
+    let (d, l) = lay(r#"<div id=a style="white-space:pre; tab-size:2">abc	d</div><div id=b style="white-space:pre; tab-size:25px">abc	d</div>"#, 400.0);
+    let x_of = |sel: &str| texts(&d, &l, sel).iter().find(|p| p.2 == "d").map(|p| p.0);
+    assert_eq!((x_of("#a"), x_of("#b")), (Some(20.0), Some(25.0)));
+}
+
+#[test]
+fn generated_content_in_a_column_is_not_shown() {
+    let (d, l) = lay(r#"<style>#a::after { content: "X"; display: table-column }</style><div id=a>t</div>"#, 400.0);
+    assert_eq!(texts(&d, &l, "#a").len(), 1);
+}

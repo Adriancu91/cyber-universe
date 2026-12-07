@@ -168,7 +168,8 @@ pub(crate) fn atoms(cx: &Cx, c: BoxId, items: &[Inline], cb_w: f32) -> Vec<A> {
                         }
                         '\t' => {
                             flush(&mut word, &mut out, &mut word_start);
-                            out.push(A::Space { bx: *b, w: space_w * 8.0, breakable: wraps, collapsible: false, text: "        " });
+                            let tw = if s.tab_size.1 { s.tab_size.0 } else { space_w * s.tab_size.0 };
+                            out.push(A::Space { bx: *b, w: tw, breakable: wraps, collapsible: false, text: "        " });
                             prev_collapsible = false;
                         }
                         // In justified text a no-break space is a word separator too (CSS Text 3 §7.2).
@@ -555,6 +556,23 @@ pub fn layout_lines(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow) {
                     break;
                 }
                 _ => {}
+            }
+            // A preserved tab reaches the next tab stop (every tab-size from the block's start edge), at least half a `ch`
+            // away (CSS Text 3 §4.2).
+            if let A::Space { bx, text: "        ", w: tw, .. } = &mut atoms[j] {
+                let ts = &cx.boxes[*bx].style;
+                let space = cx.fonts.width(" ", ts) + ts.word_spacing + ts.letter_spacing;
+                let stop = if ts.tab_size.1 { ts.tab_size.0 } else { space * ts.tab_size.0 };
+                if stop <= 0.0 {
+                    *tw = 0.0;
+                } else {
+                    let pos = (lx0 - x0) + ind + width;
+                    let mut next = (((pos / stop) as i64) as f32 + 1.0) * stop - pos;
+                    if next < cx.fonts.width("0", ts) / 2.0 - 0.01 {
+                        next += stop;
+                    }
+                    *tw = next;
+                }
             }
             let aw = atom_width(cx, &atoms[j]);
             let is_space = matches!(atoms[j], A::Space { .. });
@@ -1202,8 +1220,9 @@ fn place_line(
                     continue;
                 }
                 let gw = if k >= after_tab && justifies(&line[k]) && !trailing_space(k) { justify_gap } else { 0.0 };
-                // A justified space is a piece of its own, so the words after it are drawn where they are.
-                if gw > 0.0 {
+                // A justified space (or a tab, whose width depends on where it is) is a piece of its own, so the
+                // words after it are drawn where they are.
+                if gw > 0.0 || *text == "        " {
                     flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);
                     cur_text = Some((*bx, x, w + gw, String::from(*text)));
                     flush_text(&mut cur_text, &mut pieces, &shift_of, &is_container);

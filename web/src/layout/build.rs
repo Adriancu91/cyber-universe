@@ -539,6 +539,10 @@ impl<'a> B<'a> {
         }
         let Some(items) = s.content.clone() else { return };
         self.counter_ops(&s, n);
+        // A column holds no content: generated text in one is not shown.
+        if matches!(s.display, Display::TableColumn | Display::TableColumnGroup) {
+            return;
+        }
         let mut text = String::new();
         // Images split the text: (text before, image box) in order.
         let mut images: Vec<(String, super::BoxId)> = Vec::new();
@@ -547,7 +551,11 @@ impl<'a> B<'a> {
         for it in items.iter() {
             match it {
                 ContentItem::Str(t) => text.push_str(t),
-                ContentItem::Attr(a) => text.push_str(e.and_then(|e| e.attr(a)).unwrap_or("")),
+                // HTML attribute names match in any case; XML ones exactly.
+                ContentItem::Attr(a) => {
+                    let name = if self.doc.xml { a.clone() } else { a.to_ascii_lowercase() };
+                    text.push_str(e.and_then(|e| e.attr(&name)).unwrap_or(""))
+                }
                 ContentItem::OpenQuote | ContentItem::CloseQuote => {
                     let open = matches!(it, ContentItem::OpenQuote);
                     if !open {

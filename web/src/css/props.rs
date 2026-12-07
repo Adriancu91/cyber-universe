@@ -112,6 +112,7 @@ props! {
     WordBreak = "word-break", true;
     LineBreak = "line-break", true;
     TextJustify = "text-justify", true;
+    TabSize = "tab-size", true;
     TextOverflow = "text-overflow", false;
     Quotes = "quotes", true;
     CounterReset = "counter-reset", false;
@@ -510,7 +511,7 @@ fn content(v: &[&Cv]) -> Option<Sv> {
             c if url(c).is_some() => ContentItem::Url(url(c)?),
             Cv::Function(f, args) if f.eq_ignore_ascii_case("attr") => {
                 let a = args.iter().find(|c| !c.is_ws())?.ident()?;
-                ContentItem::Attr(a.to_ascii_lowercase())
+                ContentItem::Attr(String::from(a))
             }
             Cv::Function(f, args) if f.eq_ignore_ascii_case("counter") => {
                 let parts: Vec<&Cv> = args.iter().filter(|c| !c.is_ws() && !matches!(c, Cv::Token(Token::Comma))).collect();
@@ -935,6 +936,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         WordBreak => kw(c, &["normal", "break-all", "keep-all", "break-word"]).map(Sv::Kw),
         LineBreak => kw(c, &["auto", "loose", "normal", "strict", "anywhere"]).map(Sv::Kw),
         TextJustify => kw(c, &["auto", "none", "inter-word", "inter-character", "distribute"]).map(Sv::Kw),
+        TabSize => number(c).filter(|n| *n >= 0.0).map(Sv::Num).or_else(|| len_or(c, &[], false, true)),
         BackgroundAttachment => kw(c, &["scroll", "fixed", "local"]).map(Sv::Kw),
         TextOverflow => kw(c, &["clip", "ellipsis"]).map(Sv::Kw),
         FlexDirection => kw(c, &["row", "row-reverse", "column", "column-reverse"]).map(Sv::Kw),
