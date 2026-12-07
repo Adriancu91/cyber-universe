@@ -178,6 +178,23 @@ fn resolve(root: &Path, base: &Path, href: &str) -> PathBuf {
     if let Some(abs) = href.strip_prefix('/') { root.join(abs) } else { base.parent().unwrap_or(base).join(href) }
 }
 
+/// Adds the stylesheet `css` of `file`: first the sheets it @imports (when their media match, four levels deep at
+/// most), then the sheet itself, its url() addresses made relative to its own file.
+fn add_sheet(root: &Path, file: &Path, css: &str, dev: &Device, out: &mut Vec<Sheet>, depth: usize) {
+    let mut sheet = Sheet::parse(css, Origin::Author);
+    sheet.resolve_urls(&|u| if u.contains(':') { String::from(u) } else { format!("file://{}", resolve(root, file, u).display()) });
+    for (imp, media) in &sheet.imports {
+        if depth >= 4 || !cyber_web::css::media::eval(media, dev) {
+            continue;
+        }
+        let f = resolve(root, file, imp);
+        if let Ok(c) = std::fs::read(&f) {
+            add_sheet(root, &f, &String::from_utf8_lossy(&c), dev, out, depth + 1);
+        }
+    }
+    out.push(sheet);
+}
+
 /// Draws a page into 800 x 600 pixels, with its <style> elements and the stylesheets it links (and their @import).
 fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("nu pot citi {}: {}", path.display(), e))?;
@@ -195,20 +212,12 @@ fn render(root: &Path, path: &Path) -> Result<Vec<u32>, String> {
     for (_, href) in links(&html, &["stylesheet"]) {
         let file = resolve(root, path, &href);
         if let Ok(css) = std::fs::read(&file) {
-            let mut sheet = Sheet::parse(&String::from_utf8_lossy(&css), Origin::Author);
-            // Its url() addresses are relative to the sheet's own file.
-            let f2 = file.clone();
-            let root2 = root.to_path_buf();
-            sheet.resolve_urls(&|u| format!("file://{}", resolve(&root2, &f2, u).display()));
-            for (imp, _) in &sheet.imports {
-                if let Ok(c) = std::fs::read(resolve(root, &file, imp)) {
-                    sheets.push(Sheet::parse(&String::from_utf8_lossy(&c), Origin::Author));
-                }
-            }
-            sheets.push(sheet);
+            add_sheet(root, &file, &String::from_utf8_lossy(&css), &dev, &mut sheets, 0);
         }
     }
-    sheets.extend(style_elements(&doc, &dev).iter().map(|s| Sheet::parse(s, Origin::Author)));
+    for css in style_elements(&doc, &dev) {
+        add_sheet(root, path, &css, &dev, &mut sheets, 0);
+    }
     let st = style_document(&doc, &sheets, dev);
     let mut pics = pics;
     // Background pictures, by the address the style gives.

@@ -324,6 +324,25 @@ fn is_text_field(kind: &str) -> bool {
     matches!(kind, "" | "text" | "search" | "email" | "url" | "tel" | "number" | "password")
 }
 
+/// Adds the stylesheet `text` found at `url`: first the sheets it @imports (when their media match, up to
+/// MAX_SHEETS fetches and four levels deep), then the sheet itself, its url() addresses made absolute.
+fn add_sheet(text: &str, url: &str, dev: &Device, fetch: &mut dyn FnMut(&str) -> Option<String>, fetched: &mut usize, out: &mut Vec<Sheet>, depth: usize) {
+    let mut sheet = Sheet::parse(text, Origin::Author);
+    sheet.resolve_urls(&|v| html::resolve(url, v).unwrap_or_else(|| String::from(v)));
+    for (imp, m) in &sheet.imports {
+        if depth >= 4 || *fetched >= MAX_SHEETS || !media::eval(m, dev) {
+            continue;
+        }
+        *fetched += 1;
+        if let Some(iu) = html::resolve(url, imp)
+            && let Some(t) = fetch(&iu)
+        {
+            add_sheet(&t, &iu, dev, fetch, fetched, out, depth + 1);
+        }
+    }
+    out.push(sheet);
+}
+
 /// One stylesheet of the page, in page order.
 enum SheetSrc {
     Inline(String),
@@ -470,34 +489,20 @@ fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut d
             _ => {}
         }
     }
-    // The stylesheets, in page order (a linked one's @import first, one level deep).
+    // The stylesheets, in page order (each one's @import sheets before it).
     let mut sheets = Vec::new();
     let mut fetched = 0;
     for s in sources {
         match s {
-            SheetSrc::Inline(t) => sheets.push(Sheet::parse(&t, Origin::Author)),
+            SheetSrc::Inline(t) => add_sheet(&t, &base, &dev, fetch, &mut fetched, &mut sheets, 0),
             SheetSrc::Link(u) => {
                 if fetched >= MAX_SHEETS {
                     continue;
                 }
                 fetched += 1;
-                let Some(t) = fetch(&u) else { continue };
-                let mut sheet = Sheet::parse(&t, Origin::Author);
-                sheet.resolve_urls(&|v| html::resolve(&u, v).unwrap_or_else(|| String::from(v)));
-                for (imp, m) in &sheet.imports {
-                    if fetched >= MAX_SHEETS || !media::eval(m, &dev) {
-                        continue;
-                    }
-                    fetched += 1;
-                    if let Some(iu) = html::resolve(&u, imp)
-                        && let Some(t) = fetch(&iu)
-                    {
-                        let mut s = Sheet::parse(&t, Origin::Author);
-                        s.resolve_urls(&|v| html::resolve(&iu, v).unwrap_or_else(|| String::from(v)));
-                        sheets.push(s);
-                    }
+                if let Some(t) = fetch(&u) {
+                    add_sheet(&t, &u, &dev, fetch, &mut fetched, &mut sheets, 0);
                 }
-                sheets.push(sheet);
             }
         }
     }

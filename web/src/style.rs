@@ -1602,7 +1602,7 @@ struct Index {
 pub struct Styles {
     /// For every DOM node: its element style (None for non-elements and display: none subtrees still get one).
     pub of: Vec<Option<Rc<ComputedStyle>>>,
-    /// ::before / ::after / ::marker / ::first-letter styles, by (node, which: 0 to 3).
+    /// ::before / ::after / ::marker / ::first-letter / ::first-line styles, by (node, which: 0 to 4).
     pub pseudo: BTreeMap<(NodeId, u8), Rc<ComputedStyle>>,
 }
 
@@ -1621,6 +1621,9 @@ impl Styles {
     }
     pub fn first_letter(&self, id: NodeId) -> Option<&Rc<ComputedStyle>> {
         self.pseudo.get(&(id, 3))
+    }
+    pub fn first_line(&self, id: NodeId) -> Option<&Rc<ComputedStyle>> {
+        self.pseudo.get(&(id, 4))
     }
 }
 
@@ -1789,7 +1792,7 @@ impl<'a> Styler<'a> {
                     }
                     // Pseudo-elements.
                     for (which, pe) in
-                        [(0u8, PseudoElement::Before), (1, PseudoElement::After), (2, PseudoElement::Marker), (3, PseudoElement::FirstLetter)]
+                        [(0u8, PseudoElement::Before), (1, PseudoElement::After), (2, PseudoElement::Marker), (3, PseudoElement::FirstLetter), (4, PseudoElement::FirstLine)]
                     {
                         if !matched.iter().any(|m| m.4 == Some(pe)) {
                             continue;
@@ -1804,6 +1807,11 @@ impl<'a> Styler<'a> {
                             // An inline box, or a float (CSS 2.1 §5.12.2): never positioned.
                             ps.display = if ps.float == crate::style::Float::None { Display::Inline } else { Display::Block };
                             ps.position = Position::Static;
+                        }
+                        if which == 4 {
+                            ps.display = Display::Inline;
+                            ps.position = Position::Static;
+                            ps.float = crate::style::Float::None;
                         }
                         styles.pseudo.insert((k, which), Rc::new(ps));
                     }

@@ -856,3 +856,12 @@ fn inside_markers_do_not_take_the_item_margins() {
     let (d, l) = lay(r#"<div id=o style="display:inline-block"><div style="display:list-item;list-style-position:inside;margin-left:96px"></div></div>"#, 400.0);
     assert!(bb(&d, &l, "#o").w < 120.0);
 }
+
+#[test]
+fn first_line_styles_reach_the_first_line_of_the_first_child() {
+    // div::first-line goes to the first line of its first block child; text keeping its own color is left alone.
+    let (d, l) = lay(r#"<style>#a::first-line { color: green } #a b { color: blue }</style><div id=a><p id=p>X <b>Y</b></p></div>"#, 400.0);
+    let p = l.of_node[node(&d, "#p")][0];
+    assert!(l.boxes[p].first_line.is_some());
+    assert!(l.boxes[l.of_node[node(&d, "#a")][0]].first_line.is_none());
+}

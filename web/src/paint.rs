@@ -767,6 +767,7 @@ impl Builder<'_> {
                 self.out.items.push(item);
             }
         }
+        let first_line = self.lay.boxes[b].first_line.clone();
         let lines = &self.lay.boxes[b].lines;
         for li in 0..lines.len() {
             // Inline boxes' backgrounds first, then the text and atomic boxes over them.
@@ -802,7 +803,12 @@ impl Builder<'_> {
                             self.out.regions.push(Region { r: Rect { x, y: y - asc, w, h: asc + desc }, node: n });
                         }
                         if s.visible && !text.is_empty() {
-                            let color = with_alpha(s.color, alpha);
+                            // On the first line, text that takes its color from the element takes the ::first-line one.
+                            let c = match &first_line {
+                                Some((fl, owner)) if li == 0 && s.color == owner.color => fl.color,
+                                _ => s.color,
+                            };
+                            let color = with_alpha(c, alpha);
                             self.out.items.push(Item::Text { x, y, text, style: s, color });
                         }
                     }

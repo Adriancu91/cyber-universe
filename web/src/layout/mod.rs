@@ -205,6 +205,9 @@ pub struct LBox {
     /// The baseline of the first / last line inside, relative to the content box top (for inline-block and table cells).
     pub first_baseline: Option<f32>,
     pub last_baseline: Option<f32>,
+    /// The ::first-line style that applies to this box's first line, with the style of the element it belongs to
+    /// (text whose color is that element's takes the first line's color).
+    pub first_line: Option<(Rc<ComputedStyle>, Rc<ComputedStyle>)>,
 }
 
 impl LBox {
@@ -233,6 +236,7 @@ impl LBox {
             frame: Frame::default(),
             lines: Vec::new(),
             marker_at: None,
+            first_line: None,
             root: false,
             clamped: false,
             cuts: Vec::new(),

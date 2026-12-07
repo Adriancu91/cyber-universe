@@ -317,6 +317,7 @@ impl<'a> B<'a> {
             if let Some(items) = inside {
                 self.boxes[bx].inlines.splice(0..0, items);
             }
+            self.first_line_of(n, bx);
             return;
         }
         // The edges a block inside inline boxes adds: an End followed by a Start of the same box later on.
@@ -385,6 +386,34 @@ impl<'a> B<'a> {
                 }
             }
         }
+        self.first_line_of(n, bx);
+    }
+
+    /// Gives element `n`'s ::first-line style, if it has one, to the box holding its first line: `bx` itself, or
+    /// its first in-flow block child, down (CSS 2.1 §5.12.1). An inner element's own ::first-line comes first.
+    fn first_line_of(&mut self, n: NodeId, bx: super::BoxId) {
+        let Some(fl) = self.st.first_line(n).cloned() else { return };
+        let owner = self.boxes[bx].style.clone();
+        let mut b = bx;
+        loop {
+            // Only block containers have a first formatted line (not flex or grid containers).
+            let d = self.boxes[b].style.display;
+            if self.boxes[b].first_line.is_some() || matches!(d, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid) {
+                return;
+            }
+            if !self.boxes[b].inlines.is_empty() || self.boxes[b].children.is_empty() {
+                break;
+            }
+            let next = self.boxes[b].children.iter().copied().find(|&c| {
+                let cs = &self.boxes[c].style;
+                !cs.is_out_of_flow() && cs.float == crate::style::Float::None
+            });
+            match next {
+                Some(c) if matches!(self.boxes[c].kind, Kind::Block | Kind::AnonBlock) => b = c,
+                _ => return,
+            }
+        }
+        self.boxes[b].first_line = Some((fl, owner));
     }
 
     /// Applies element `n`'s ::first-letter style, if it has one, to the first letter of its box `bx`.

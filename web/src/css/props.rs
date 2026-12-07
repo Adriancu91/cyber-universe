@@ -514,6 +514,10 @@ fn content(v: &[&Cv]) -> Option<Sv> {
             }
             Cv::Function(f, args) if f.eq_ignore_ascii_case("counter") => {
                 let parts: Vec<&Cv> = args.iter().filter(|c| !c.is_ws() && !matches!(c, Cv::Token(Token::Comma))).collect();
+                // counter(name) or counter(name, style): anything more makes the declaration invalid.
+                if parts.len() > 2 || (parts.len() == 2 && parts[1].ident().is_none()) {
+                    return None;
+                }
                 let name = parts.first()?.ident()?.into();
                 let style = parts.get(1).and_then(|c| c.ident()).unwrap_or("decimal").to_ascii_lowercase();
                 ContentItem::Counter(name, style)
@@ -522,6 +526,9 @@ fn content(v: &[&Cv]) -> Option<Sv> {
                 let parts: Vec<&Cv> = args.iter().filter(|c| !c.is_ws() && !matches!(c, Cv::Token(Token::Comma))).collect();
                 let name = parts.first()?.ident()?.into();
                 let Cv::Token(Token::Str(sep)) = parts.get(1)? else { return None };
+                if parts.len() > 3 || (parts.len() == 3 && parts[2].ident().is_none()) {
+                    return None;
+                }
                 let style = parts.get(2).and_then(|c| c.ident()).unwrap_or("decimal").to_ascii_lowercase();
                 ContentItem::Counters(name, sep.clone(), style)
             }

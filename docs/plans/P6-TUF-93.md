@@ -515,3 +515,9 @@
   desenează în modelul separat (CSS 2.1 §17.2.1, §17.5.1). Așezare **8569** (+25). Pierderi acceptate:
   `li-with-overflow-hidden-change-list-style-position-001` (cere JS, trecea din întâmplare) și
   `list-marker-symbol-bidi` (marcaj în text cu `bidi-override`).
+- **7 dec (`@import`, `::first-line`):** foile din `<style>` își aduc acum și ele foile `@import` (cu media
+  potrivită, până la patru niveluri), în navigator și în bancul WPT; adresele `url()` din `<style>` se rezolvă față
+  de pagină. `::first-line` există: culoarea lui ajunge pe primul rând al blocului (sau al primului copil-bloc), la
+  textul care își ia culoarea de la element (CSS 2.1 §5.12.1); containerele flex / grid nu au prim rând. Fontul
+  diferit pe primul rând nu e încă făcut. `counter()` / `counters()` cu argumente în plus fac declarația invalidă.
+  Așezare **8616** (+47), nicio pierdere. Sărite: testele `@charset` cu Shift_JIS (cer un tabel de codificare).

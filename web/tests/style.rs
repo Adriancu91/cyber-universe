@@ -402,3 +402,12 @@ fn rec2020_colors_and_whole_turns() {
     assert!((s.color.r - 20.0).abs() < 0.01 && (s.color.g - 20.0).abs() < 0.01 && (s.color.b - 20.0).abs() < 0.01, "{:?}", s.color);
     assert_eq!(&*s.transform, &[TOp::Matrix([1.0, 0.0, -0.0, 1.0, 0.0, 0.0])]);
 }
+
+#[test]
+fn a_counter_with_too_many_arguments_is_invalid() {
+    // counter(name, style, more) drops the whole declaration; ::first-line rules make a first-line style.
+    let (d, st) = styled(r#"<style>p::before { content: "ok" } p::before { content: counter(c, square, x) } p::first-line { color: green }</style><p>t</p>"#, DESKTOP);
+    let p = find(&d, "p");
+    assert_eq!(st.before(p).unwrap().content.as_ref().map(|c| c.len()), Some(1));
+    assert_eq!(st.first_line(p).unwrap().color, rgb(0, 128, 0));
+}
