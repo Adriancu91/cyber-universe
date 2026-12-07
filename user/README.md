@@ -288,9 +288,15 @@
 - **HTTPS (`src/https.rs`):** `open(program, gazdă, port, adresă, buffer)` → (`Tcp`, `Tls`) cu certificatul verificat
   față de `/etc/certs` (`EtcCerts`), `now()` (ora pentru certificate).
 - **Heap (`src/heap.rs`, P6-04/P6-05):** `cyber_user::heap!(MĂRIME);` dă programului un alocator peste o zonă statică, ca
-  să poată folosi `alloc` (Vec, String, JSON). Blocuri cu antet de 16 octeți, primul care încape; la eliberare, blocurile
-  libere vecine se unesc, deci merge și pentru aplicații care rulează mult (chatul). Verificat pe gazdă cu 200 000 de
-  alocări/eliberări/realocări la întâmplare (conținutul neatins, totul liber la final).
+  să poată folosi `alloc` (Vec, String, JSON). Blocuri cu antet de 16 octeți. Blocurile mici (până la 1 KiB) eliberate
+  stau în liste pe mărimi și se refolosesc imediat. Celelalte se caută din locul unde s-a oprit căutarea trecută,
+  unind vecinii liberi pe drum. Când zona pare plină, listele se dau înapoi și totul se unește. Merge deci și pentru
+  aplicații care rulează mult (chatul), iar o pagină Wikipedia (sute de mii de blocuri) nu mai durează minute.
+  `heap_mare!` (`Mixed`) dă blocurilor de 1 MiB sau mai mult regiuni proprii (`mem_map`). Când zona lui e plină, cere
+  zone noi de 16 MiB, până la 32 de zone.
+  Verificat pe gazdă: 200 000 de alocări, eliberări și realocări la întâmplare, de 6 ori. Conținutul rămâne neatins
+  și totul e liber la final. 1 milion de blocuri mici durează ~50 ms. `Mixed` pornește de la 1 MiB, crește și
+  trece prin 300 000 de operații.
   De la K6-04 heap-ul are o încuietoare: firele unui program pot aloca în același timp (verificat în `/bin/fire`).
 - **Fire (`cyber_user::thread`, K6-04):** `spawn(f, arg, stivă)` / `spawn_with_stack(f, arg)` (stivă de 256 KiB din `mem_map`)
   pornesc `f(arg)` pe un fir nou al programului (aceeași memorie, pe toate nucleele); `join(id)` dă valoarea întoarsă de `f`;

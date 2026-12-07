@@ -127,3 +127,14 @@ Un motor web al nostru, `web/` (crate-ul `cyber_web`, `no_std` + `alloc`, fără
   - **SVG** (siglele siturilor) vine la N4.
   - **Pus pe pauză pentru #98** (bara de progres măsurată), cerut urgent de Adrian. Unealta: `tools/navigator-progres.py`
     + `web/examples/wpt.rs`. Prima bară: 23,9 %.
+- **7 dec, pasul 7 încheiat:**
+  - **Wikipedia se deschide:** articolul Cluj-Napoca (2,5 MB, 19 746 de cutii, 225 de imagini) se încarcă în a patra filă, în
+    ~5 s descărcarea și ~0,25 s motorul. Scenariul `navigator-public` cere acum toate trei paginile uzuale.
+  - **Cauza nu era rețeaua, ci memoria programelor** (`user/src/heap.rs`):
+    - căutarea unui bloc liber parcurgea tot heap-ul la fiecare alocare. Acum blocurile mici au liste pe mărimi și căutarea
+      continuă de unde a rămas;
+    - heap-ul de 56 MiB al navigatorului se umplea și se fragmenta. Acum navigatorul folosește `heap_mare!`, care
+      crește cu zone de 16 MiB cerute de la nucleu (până la 512 MiB). Cu Wikipedia a ajuns la 80 MiB.
+  - Navigatorul scrie la fiecare pagină timpii (descărcare, foi de stil, motor) și memoria, ca să se vadă unde e problema.
+  - **De notat pentru mai târziu:** fiecare foaie de stil deschide o conexiune TLS nouă (~0,3–0,5 s fiecare).
+
