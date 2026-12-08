@@ -1519,3 +1519,15 @@ fn tables_as_flex_items_size_with_their_captions() {
     assert_eq!(bb(&d, &l, "#a").h, 100.0);
     assert_eq!(bb(&d, &l, "#b").h, 100.0);
 }
+
+#[test]
+fn flex_tables_keep_their_min_content_width() {
+    // A table with 100px-wide content stays 100px wide in a 50px row (min-width: 0) and a 50px column.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:50px"><div id=a style="min-width:0;flex:1 1;display:table"><div style="width:100px;height:10px"></div></div></div>
+        <div style="display:flex;flex-direction:column;width:50px"><div id=b style="display:table"><div style="display:table-cell"><div style="width:100px;height:10px"></div></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+}

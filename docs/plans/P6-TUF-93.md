@@ -757,3 +757,8 @@
 
 - `height` pe un tabel privește doar tabelul, fără legendele (`caption`) de deasupra sau de dedesubt, ca în browsere (CSS 2.1 §17.4).
 - Un tabel întins sau mărit de un container flex primește acea înălțime cu totul, legende incluse; într-o coloană flex, mărimea lui este înălțimea așezată, cu legende (inspirație: testele WPT `table-as-item-stretch-cross-size*`, `table-as-item-min-content-height-2`).
+
+### Lotul 86 — flex: tabelele nu se strâng sub conținutul minim
+
+- Un tabel, element flex, nu devine mai îngust decât lățimea minimă a conținutului lui, nici cu `min-width: 0`, nici într-o coloană mai îngustă (CSS 2.1 §17.5.2; inspirație: testele WPT `table-as-item-wide-content`, `table-as-item-stretch-cross-size-4`).
+- Încercat și lăsat: înălțimea unui tabel cu legendă dat ca `height` într-un rând flex (`table-as-item-inflexible-in-row-2`) — schimbarea strica alte două teste.

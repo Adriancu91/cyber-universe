@@ -118,6 +118,14 @@ fn stretched_replaced_width(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32
     Some(clamp_w(&it.s, h * r, 0.0, ph))
 }
 
+/// A table is never narrower than its min-content width (CSS 2.1 §17.5.2): the floor of its content width.
+fn table_floor(cx: &mut Cx, it: &Item) -> f32 {
+    if !matches!(cx.boxes[it.bx].kind, Kind::Table) {
+        return 0.0;
+    }
+    intrinsic::content_widths(cx, it.bx).0
+}
+
 fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
     v.resolve_opt(base)
 }
@@ -292,7 +300,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let room = if single { w } else { ((w - gap_cross * (n - 1.0)) / n).max(0.0) };
         for it in items.iter_mut() {
             let stretch = single && align_of(&it.s, &cs) == Align::Stretch;
-            it.cross = column_item_width(cx, it, w, room, stretch);
+            it.cross = column_item_width(cx, it, w, room, stretch).max(table_floor(cx, it));
         }
     }
 
@@ -376,6 +384,9 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         // min-height: min-content (and its kin) in a column is the content height, whatever the overflow.
         if !row && s.min_height_kw != 0 {
             it.min = content(cx, it);
+        }
+        if row {
+            it.min = it.min.max(table_floor(cx, it));
         }
         it.hypo = it.base.min(it.max).max(it.min);
     }
@@ -640,7 +651,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             if al == Align::Stretch && cross_auto && it.margin[ax.cs].is_some() && it.margin[ax.ce].is_some() {
                 let pb = it.cross_pb(ax);
                 let want = (lc - it.m(ax.cs) - it.m(ax.ce) - pb).max(0.0);
-                let c = if row { clamp_h(&it.s, want, cross_def, pb) } else { clamp_w(&it.s, want, w, pb) };
+                let c = if row { clamp_h(&it.s, want, cross_def, pb) } else { clamp_w(&it.s, want, w, pb).max(table_floor(cx, it)) };
                 if (c - it.cross).abs() > 0.01 {
                     it.cross = c;
                     // Nested flex containers (and column items, whose width changed) are laid out again at the new size.
