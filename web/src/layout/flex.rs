@@ -716,12 +716,12 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                     between = free / n as f32;
                     off = between / 2.0;
                 }
-                Align::SpaceAround => off = free / 2.0,
                 Align::SpaceEvenly if free > 0.0 => {
                     between = free / (n + 1) as f32;
                     off = between;
                 }
-                Align::SpaceEvenly => off = free / 2.0,
+                // Overflowing lines fall back to safe flex-start / safe center: the cross-start edge.
+                Align::SpaceBetween | Align::SpaceAround | Align::SpaceEvenly => off = if wrap_rev { free } else { 0.0 },
                 _ => {}
             }
         }
@@ -830,12 +830,13 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                     between = free / n as f32;
                     off = between / 2.0;
                 }
-                Align::SpaceAround => off = free / 2.0,
                 Align::SpaceEvenly if free > 0.0 => {
                     between = free / (n + 1) as f32;
                     off = between;
                 }
-                Align::SpaceEvenly => off = free / 2.0,
+                // The distributed values fall back to safe flex-start (space-between) or safe center
+                // (Flexbox §8.2): a single item centres, an overflowing line starts at the main-start edge.
+                Align::SpaceBetween | Align::SpaceAround | Align::SpaceEvenly => off = 0.0,
                 _ => {}
             }
         }

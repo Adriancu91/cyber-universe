@@ -1787,3 +1787,16 @@ fn grid_rows_fill_the_min_height() {
     );
     assert_eq!(bb(&d, &l, "#i").h, 100.0);
 }
+
+#[test]
+fn overflowing_space_around_line_starts_at_main_start() {
+    // A 35px item in a 30px flex line: space-around and space-evenly fall back to safe center, so the
+    // overflowing item starts at the content edge; with room to spare a single item is centred.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><body style="margin:0"><div style="display:flex;width:30px;justify-content:space-around"><div id=a style="flex:0 0 35px;height:5px"></div></div><div style="display:flex;width:30px;justify-content:space-evenly"><div id=b style="flex:0 0 35px;height:5px"></div></div><div style="display:flex;width:30px;justify-content:space-around"><div id=c style="flex:0 0 10px;height:5px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").x, 0.0);
+    assert_eq!(bb(&d, &l, "#b").x, 0.0);
+    assert_eq!(bb(&d, &l, "#c").x, 10.0);
+}

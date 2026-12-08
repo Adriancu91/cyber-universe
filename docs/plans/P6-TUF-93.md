@@ -866,3 +866,7 @@
 ### Lotul 110 — fișierele XHTML ca XML
 
 - Fișierele `.xht` / `.xhtml` se construiesc acum ca arbore XML: elementele stau unde sunt scrise, în spațiul de nume dat de `xmlns`, de prefix sau de părinte, fără reparațiile HTML (fără `tbody` adăugat, fără celule de tabel aruncate, fără închideri implicite). Conținutul din `style` / `script` își decodează referințele de caractere (inspirație: testul WPT `flexbox-table-fixup-001`).
+
+### Lotul 111 — space-around / space-evenly la depășire
+
+- Când un rând flex nu încape (spațiu liber negativ), `justify-content: space-around` și `space-evenly` nu mai centrează: valorile de distribuire cad pe „safe center”, deci rândul care depășește pornește de la marginea de început (Flexbox §8.2, Box Alignment 3). La fel pentru `align-content` când liniile nu încap. (inspirație: testele WPT `flexbox-justify-content-horiz-003`, `-004`).
