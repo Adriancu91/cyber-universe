@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 00:35 – 01:00 RO** — făcută **C191-5 = P6-414** (CI în trepte, SG-2 / SG-3), commit pe `main` fără `[candidat]`
+- **2026-12-09 00:35 – 00:55 RO** — făcută **C191-5 = P6-414** (CI în trepte, SG-2 / SG-3), commit pe `main` fără `[candidat]`
   (nimic nou pentru placă). **De acum un push NU mai face Release:** push / PR = verificarea (toate scenariile fără
   `tests/istoric.txt`); Release-ul `os-NNN` vine din rularea de noapte (02:41 ora României, doar dacă `main` are cod nou față
   de ultimul `os-NNN`) sau la cerere (`workflow_dispatch` pe `main`, release bifat); istoricul (7 scenarii vechi) rulează
