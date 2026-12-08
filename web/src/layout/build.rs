@@ -1092,7 +1092,8 @@ impl<'a> B<'a> {
                     Some(ks) => ks,
                     None => continue,
                 },
-                NodeData::Text(t) if !whitespace_only(t) => {
+                // (white space inside a run of inline content stays: it separates that content, §17.2.1 rule 1.1)
+                NodeData::Text(t) if !whitespace_only(t) || !run.is_empty() => {
                     run.push(k);
                     continue;
                 }
@@ -1214,7 +1215,7 @@ impl<'a> B<'a> {
                         _ => run.push(k),
                     }
                 }
-                NodeData::Text(t) if !whitespace_only(t) => run.push(k),
+                NodeData::Text(t) if !whitespace_only(t) || !run.is_empty() => run.push(k),
                 _ => {}
             }
         }

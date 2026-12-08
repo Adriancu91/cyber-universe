@@ -1972,3 +1972,13 @@ fn max_height_does_not_cut_a_tables_rows() {
     let (d, l) = lay(r#"<!DOCTYPE html><table id=t style="max-height:0;border-spacing:0"><tr><td style="padding:0"><div style="height:30px"></div></td></tr></table>"#, 800.0);
     assert_eq!(bb(&d, &l, "#t").h, 30.0);
 }
+
+#[test]
+fn white_space_between_inline_children_of_a_table_stays() {
+    // The anonymous cell around the two inline blocks keeps the space between them.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:table"><span id=a style="display:inline-block;width:10px;height:5px"></span> <span id=b style="display:inline-block;width:10px;height:5px"></span></div>"#,
+        800.0,
+    );
+    assert!(bb(&d, &l, "#b").x > bb(&d, &l, "#a").x + 10.5);
+}

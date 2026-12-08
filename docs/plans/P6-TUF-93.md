@@ -945,3 +945,7 @@
 
 - Un tabel în flux nu mai e tăiat sub rândurile lui de `max-height` (CSS 2.1 §17.5.3), ca tabelele care plutesc.
 - Celulele de antet (`th`) se centrează doar când nu moștenesc o aliniere: sub un tabel cu `text-align: end` iau `end` (HTML §15.3.8, cuvânt intern `-internal-th-center` în foaia de stil implicită) (inspirație: testele WPT `max-height-table`, `th-text-align`).
+
+### Lotul 130 — spațiul dintre conținutul inline al unui tabel
+
+- Spațiul alb dintre două bucăți de conținut inline puse direct într-un tabel (sau într-un grup de rânduri) rămâne în celula anonimă care le cuprinde; doar spațiul de la început, dintre părți de tabel, dispare (CSS 2.1 §17.2.1) (inspirație: testele WPT `anonymous-table-ws-001`, `whitespace-001`).
