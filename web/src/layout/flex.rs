@@ -68,7 +68,8 @@ impl Item {
 
 /// align-self, with `auto` taken from the container's align-items and `normal` as stretch (§8.3).
 fn align_of(s: &ComputedStyle, cs: &ComputedStyle) -> Align {
-    let a = if s.align_self == Align::Auto { cs.align_items } else { s.align_self };
+    // (-webkit-box has no align-self: -webkit-box-align rules every item)
+    let a = if s.align_self == Align::Auto || cs.webkit_box { cs.align_items } else { s.align_self };
     if matches!(a, Align::Normal | Align::Auto) { Align::Stretch } else { a }
 }
 
@@ -571,7 +572,10 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             };
         }
         let (mut off, mut between) = (0.0, 0.0);
-        if !single && n > 0 {
+        if !single && n > 0 && free < 0.0 && cs.content_safe & 1 != 0 {
+            // safe: overflowing lines start at the container's start edge (Box Alignment 3 §4.4).
+            off = if wrap_rev { free } else { 0.0 };
+        } else if !single && n > 0 {
             match ac {
                 Align::Normal | Align::Stretch if free > 0.0 => {
                     for l in line_cross.iter_mut() {
@@ -651,7 +655,10 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                     (Align::End | Align::SelfEnd, true) => Align::FlexStart,
                     (a, _) => a,
                 };
+                let safe = if it.s.align_self == Align::Auto || cs.webkit_box { cs.content_safe & 4 != 0 } else { it.s.self_safe & 1 != 0 };
                 match al {
+                    // safe: an overflowing item starts at the line's start edge.
+                    _ if safe && free < 0.0 => if wrap_rev { free } else { 0.0 },
                     Align::End | Align::SelfEnd | Align::FlexEnd => free,
                     Align::Center => free / 2.0,
                     Align::Baseline | Align::LastBaseline if baseline_of(it) => line_asc[li] - it.asc.unwrap_or(0.0),
@@ -684,6 +691,8 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 (j, _) => j,
             };
             match jc {
+                // safe: an overflowing line starts at the container's start edge.
+                _ if free < 0.0 && cs.content_safe & 2 != 0 => off = if reverse { free } else { 0.0 },
                 Align::End | Align::FlexEnd => off = free,
                 Align::Center => off = free / 2.0,
                 Align::SpaceBetween if n > 1 && free > 0.0 => between = free / (n - 1) as f32,

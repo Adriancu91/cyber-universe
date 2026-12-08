@@ -1491,3 +1491,18 @@ fn grid_rows_resolve_against_the_height_they_make_up() {
     assert_eq!(bb(&d, &l, "#h").h, 25.0);
     assert_eq!(bb(&d, &l, "#b").h, 15.0);
 }
+
+#[test]
+fn safe_flex_alignment_keeps_overflow_at_the_start() {
+    // A 100px item in a 90px wrap-reverse container with `safe flex-start` lines starts at the top; `safe center`
+    // items overflow at the bottom only; -webkit-box-align: end aligns the legacy box's items to the bottom.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:90px;height:90px;flex-wrap:wrap-reverse;align-content:safe flex-start"><div id=a style="flex:0 0 100px;height:100px"></div></div>
+        <div style="display:flex;height:50px;align-items:safe center"><div id=b style="height:80px;width:10px"></div></div>
+        <div style="display:-webkit-box;-webkit-box-align:end;height:50px"><div id=c style="height:10px;width:10px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").y, 0.0);
+    assert_eq!(bb(&d, &l, "#b").y, 90.0);
+    assert_eq!(bb(&d, &l, "#c").y, 180.0);
+}

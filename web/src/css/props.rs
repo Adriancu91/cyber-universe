@@ -1097,13 +1097,13 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
 /// justify-content / align-*: `[safe | unsafe]? <position>`, `[first | last]? baseline`, or a distribution keyword.
 /// The keyword list is per property (Box Alignment 3 §5–6); overflow safety only for align-self / justify-self.
 fn align(p: Prop, v: &[&Cv]) -> Option<Sv> {
-    // `safe` is kept for the self-alignment properties (the overflowing box then aligns to start).
+    // `safe` is kept for the self- and content-alignment properties (the overflowing box then aligns to start).
     let safe = matches!(v, [s, _] if kw(s, &["safe"]).is_some());
     let v = match v {
         [s, rest @ ..] if kw(s, &["safe", "unsafe"]).is_some() && rest.len() == 1 => rest,
         _ => v,
     };
-    if safe && matches!(p, Prop::AlignSelf | Prop::JustifySelf) {
+    if safe && matches!(p, Prop::AlignSelf | Prop::JustifySelf | Prop::AlignContent | Prop::JustifyContent | Prop::AlignItems) {
         const SAFE: [(&str, &str); 9] = [
             ("center", "safe center"),
             ("start", "safe start"),
@@ -1907,6 +1907,8 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
         "max-block-size" => vec![MaxHeight],
         "flex" => vec![FlexGrow, FlexShrink, FlexBasis],
         "flex-flow" => vec![FlexDirection, FlexWrap],
+        "-webkit-box-align" => vec![AlignItems],
+        "-webkit-box-pack" => vec![JustifyContent],
         "text-wrap" => vec![TextWrapMode, TextWrapStyle],
         "gap" | "grid-gap" => vec![RowGap, ColumnGap],
         "contain-intrinsic-size" => vec![ContainIntrinsicWidth, ContainIntrinsicHeight],
@@ -2055,6 +2057,20 @@ pub fn parse_declaration(name: &str, raw: &[Cv]) -> Option<Vec<(Prop, Sv)>> {
             Some(vec![(p, parse_longhand(p, &[a], &[])?), (q, parse_longhand(q, &[b], &[])?)])
         }
         "flex" => flex(&v),
+        // The legacy box's alignment, as the flex properties (start / end along the box's own axes).
+        "-webkit-box-align" | "-webkit-box-pack" => {
+            let [c] = v.as_slice() else { return None };
+            let align = name == "-webkit-box-align";
+            let k = match kw(c, &["start", "end", "center", "baseline", "stretch", "justify"])? {
+                "start" => "flex-start",
+                "end" => "flex-end",
+                "justify" if !align => "space-between",
+                "baseline" | "stretch" if !align => return None,
+                "justify" => return None,
+                k => k,
+            };
+            Some(vec![(if align { AlignItems } else { JustifyContent }, Sv::Kw(k))])
+        }
         "flex-flow" => {
             let (mut d, mut w) = (None, Vec::new());
             if v.is_empty() || v.len() > 3 {

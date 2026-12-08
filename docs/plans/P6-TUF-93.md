@@ -747,3 +747,8 @@
 ### Lotul 83 — grid: rânduri rezolvate față de înălțimea pe care o formează
 
 - Într-un grid fără înălțime proprie, rândurile procentuale (tratate întâi ca `auto`) și rândurile flexibile cu fracții însumate sub 1 se dimensionează încă o dată în înălțimea găsită (Grid §7.2.1, §12.7.1); la fel pentru lanele din grid-lanes (inspirație: testele WPT `flex-sizing-rows-indefinite-height-*`, `grid-percent-rows-filled-shrinkwrap-001`, `grid-lanes-percentage-rows-indefinite-height-*`).
+
+### Lotul 84 — flex: alinierea `safe`, -webkit-box-align / -pack
+
+- `safe` pe `align-content`, `justify-content` și `align-items` e păstrat: rândurile și elementele care nu încap încep la marginea de start a containerului, nu se revarsă în sus / la stânga (Box Alignment 3 §4.4).
+- `-webkit-box-align` și `-webkit-box-pack` se citesc ca `align-items` / `justify-content` (start / end = capetele axelor cutiei); în `-webkit-box`, `align-self` nu are efect (inspirație: testele WPT `flexbox-safe-overflow-position-*`).

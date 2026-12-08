@@ -633,6 +633,8 @@ pub struct ComputedStyle {
     pub lanes_row: bool,
     /// `safe` on align-self (bit 1) / justify-self (bit 2).
     pub self_safe: u8,
+    /// `safe` on align-content (bit 1) / justify-content (bit 2) / align-items (bit 4).
+    pub content_safe: u8,
     /// grid-lanes-direction without row / column (`normal`): the lane axis comes from the templates.
     pub lanes_dir_normal: bool,
     pub lanes_fill_reverse: bool,
@@ -795,6 +797,7 @@ impl ComputedStyle {
             grid_lanes: false,
             lanes_row: false,
             self_safe: 0,
+            content_safe: 0,
             lanes_dir_normal: true,
             lanes_fill_reverse: false,
             lanes_dense: false,
@@ -1028,13 +1031,22 @@ impl ComputedStyle {
                 self.line_clamp_legacy = src.line_clamp_legacy;
             }
             WebkitBoxOrient => self.box_orient_vertical = src.box_orient_vertical,
-            JustifyContent => self.justify_content = src.justify_content,
-            AlignItems => self.align_items = src.align_items,
+            JustifyContent => {
+                self.justify_content = src.justify_content;
+                self.content_safe = (self.content_safe & !2) | (src.content_safe & 2);
+            }
+            AlignItems => {
+                self.align_items = src.align_items;
+                self.content_safe = (self.content_safe & !4) | (src.content_safe & 4);
+            }
             AlignSelf => {
                 self.align_self = src.align_self;
                 self.self_safe = (self.self_safe & !1) | (src.self_safe & 1);
             }
-            AlignContent => self.align_content = src.align_content,
+            AlignContent => {
+                self.align_content = src.align_content;
+                self.content_safe = (self.content_safe & !1) | (src.content_safe & 1);
+            }
             RowGap => self.row_gap = src.row_gap,
             ColumnGap => self.column_gap = src.column_gap,
             JustifyItems => self.justify_items = src.justify_items,
@@ -1621,13 +1633,22 @@ impl ComputedStyle {
                 self.line_clamp_legacy = p == WebkitLineClamp;
             }
             WebkitBoxOrient => self.box_orient_vertical = matches!(kw(v), "vertical" | "block-axis"),
-            JustifyContent => self.justify_content = Align::from_kw(kw(v)),
-            AlignItems => self.align_items = Align::from_kw(kw(v)),
+            JustifyContent => {
+                self.justify_content = Align::from_kw(kw(v));
+                self.content_safe = (self.content_safe & !2) | ((kw(v).starts_with("safe ") as u8) << 1);
+            }
+            AlignItems => {
+                self.align_items = Align::from_kw(kw(v));
+                self.content_safe = (self.content_safe & !4) | ((kw(v).starts_with("safe ") as u8) << 2);
+            }
             AlignSelf => {
                 self.align_self = Align::from_kw(kw(v));
                 self.self_safe = (self.self_safe & !1) | kw(v).starts_with("safe ") as u8;
             }
-            AlignContent => self.align_content = Align::from_kw(kw(v)),
+            AlignContent => {
+                self.align_content = Align::from_kw(kw(v));
+                self.content_safe = (self.content_safe & !1) | kw(v).starts_with("safe ") as u8;
+            }
             ContainIntrinsicWidth | ContainIntrinsicHeight => {
                 let px = match v {
                     Sv::Len(_) => match lp(v) {
