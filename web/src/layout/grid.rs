@@ -1296,38 +1296,50 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     // Absolutely positioned children: the grid area of their lines is their containing block when the grid is
     // (§9.1), and they start at that area; else they start at the grid's content box start (§9.2).
     let pad = edges(&cs, w).0;
+    // The edges of the grid area an absolutely positioned box's lines give (right to left: from the right edge).
+    let area_of = |s: &ComputedStyle| {
+        let edge = |axis: &Axis, l: &GridLine, start: bool, shift: usize, pos: &[f32], sizes: &[f32], coll: &[bool]| -> Option<f32> {
+            let i = resolve_line(axis, l, start)? + shift as i32;
+            if i < 0 || i as usize > sizes.len() {
+                return None;
+            }
+            let i = i as usize;
+            if (start && i < sizes.len()) || i == 0 {
+                return Some(pos[i]);
+            }
+            // An end edge is the previous open track's end (the gap is outside; collapsed tracks lose theirs).
+            Some(match (0..i).rev().find(|&j| !coll.get(j).copied().unwrap_or(false)) {
+                Some(j) => pos[j] + sizes[j],
+                None => pos[0],
+            })
+        };
+        let (cs0, ce0) = (&s.grid_column.0, &s.grid_column.1);
+        let (rs0, re0) = (&s.grid_row.0, &s.grid_row.1);
+        let [l, t, r, bt] = [
+            edge(&p.cols, cs0, true, p.col_shift, &col_pos, &col_sizes, &col_collapsed),
+            edge(&p.rows, rs0, true, p.row_shift, &row_pos, &row_sizes, &row_collapsed),
+            edge(&p.cols, ce0, false, p.col_shift, &col_pos, &col_sizes, &col_collapsed),
+            edge(&p.rows, re0, false, p.row_shift, &row_pos, &row_sizes, &row_collapsed),
+        ];
+        if cs.rtl { [r.map(|r| w - r), t, l.map(|l| w - l), bt] } else { [l, t, r, bt] }
+    };
+    // Deeper descendants whose containing block is the grid take their area too (§9.1); not yet those in a nested
+    // grid (a subgrid's lines are its own).
+    let deeper = cx.abs.len();
+    for i in abs_mark..deeper {
+        let in_grid = cx.abs[i].origin.is_some_and(|o| matches!(cx.boxes[o].style.display, Display::Grid | Display::InlineGrid));
+        if cx.abs[i].cb == Some(b) && cx.abs[i].area.is_none() && !in_grid {
+            let s = cx.boxes[cx.abs[i].bx].style.clone();
+            cx.abs[i].area = Some(area_of(&s));
+        }
+    }
     for k in cx.boxes[b].children.clone() {
         let s = cx.boxes[k].style.clone();
         if !matches!(s.position, Position::Absolute | Position::Fixed) {
             continue;
         }
         let cb = if s.position == Position::Fixed { None } else { positioned };
-        let area = if cb == Some(b) {
-            let edge = |axis: &Axis, l: &GridLine, start: bool, shift: usize, pos: &[f32], sizes: &[f32]| -> Option<f32> {
-                let i = resolve_line(axis, l, start)? + shift as i32;
-                if i < 0 || i as usize > sizes.len() {
-                    return None;
-                }
-                let i = i as usize;
-                // A start edge is its track's start; an end edge the previous track's end (the gap is outside).
-                Some(if (start && i < sizes.len()) || i == 0 { pos[i] } else { pos[i - 1] + sizes[i - 1] })
-            };
-            let (cs0, ce0) = (&s.grid_column.0, &s.grid_column.1);
-            let (rs0, re0) = (&s.grid_row.0, &s.grid_row.1);
-            Some([
-                edge(&p.cols, cs0, true, p.col_shift, &col_pos, &col_sizes),
-                edge(&p.rows, rs0, true, p.row_shift, &row_pos, &row_sizes),
-                edge(&p.cols, ce0, false, p.col_shift, &col_pos, &col_sizes),
-                edge(&p.rows, re0, false, p.row_shift, &row_pos, &row_sizes),
-            ])
-        } else {
-            None
-        };
-        // Right to left: the columns run from the right edge.
-        let area = match area {
-            Some([l, t, r, bt]) if cs.rtl => Some([r.map(|r| w - r), t, l.map(|l| w - l), bt]),
-            a => a,
-        };
+        let area = (cb == Some(b)).then(|| area_of(&s));
         // With auto insets the box sits at its area's start (the padding box start when the lines are auto).
         let (sx, sy) = match area {
             Some(a) => (a[0].unwrap_or(-pad.left), a[1].unwrap_or(-pad.top)),

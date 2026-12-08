@@ -1630,3 +1630,15 @@ fn ratio_child_with_percentage_height_widens_its_grid_item() {
     );
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
 }
+
+#[test]
+fn nested_abspos_takes_its_grid_area() {
+    // The abspos box's containing block is the positioned grid, two levels up: its grid-column picks the area
+    // between lines 2 and 3 (60px to 110px with a 10px gap).
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:grid;position:relative;width:300px;column-gap:10px;grid-template-columns:repeat(3,50px)"><div style="grid-column:1;height:50px"><div id=x style="position:absolute;inset:0;grid-column:2/3"></div></div></div>"#,
+        800.0,
+    );
+    let x = bb(&d, &l, "#x");
+    assert_eq!((x.x - bb(&d, &l, "div").x, x.w), (60.0, 50.0));
+}

@@ -804,3 +804,8 @@
 ### Lotul 96 — înălțime în procente cu aspect-ratio, măsurată
 
 - La măsurarea lățimii, un copil cu `height: 100%` și `aspect-ratio` își calculează înălțimea din înălțimea părintelui, când aceasta e cunoscută, și din ea lățimea (inspirație: testul WPT `grid-aspect-ratio-041`).
+
+### Lotul 97 — elemente absolute mai adânci în grilă
+
+- Un element `position: absolute` al cărui bloc conținător e grila (grila e poziționată), chiar dacă nu e copil direct al ei, își ia aria din liniile `grid-column` / `grid-row` ale grilei (Grid §9.1). Cele aflate într-o grilă interioară (subgrid) rămân ca înainte.
+- Marginea de final a unei arii care se termină după coloane `auto-fit` strânse este finalul ultimei coloane deschise, fără spațiul dintre coloane (inspirație: testele WPT `grid-auto-fit-collapsed-out-of-flow-001` … `003`).
