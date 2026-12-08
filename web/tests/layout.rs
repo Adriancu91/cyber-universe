@@ -1551,3 +1551,15 @@ fn balanced_flex_columns_measure_against_a_percentage_height() {
     );
     assert_eq!(bb(&d, &l, "#p").w, 80.0);
 }
+
+#[test]
+fn wrapping_flex_columns_break_at_max_height_in_order() {
+    // An indefinite height breaks at max-height; items go in `order`: 90 + 10 fill one 100px line, 100 the next.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=a style="display:flex;flex-flow:column wrap;max-height:100px;width:max-content"><div style="min-height:0;width:50px;flex:0 0 100px"></div><div style="min-height:0;width:50px;flex:0 0 100px"></div></div>
+        <div id=b style="display:flex;flex-flow:column wrap;height:100px;width:max-content"><div style="width:50px;height:90px;flex:none"></div><div style="width:50px;height:100px;flex:none;order:2"></div><div style="width:50px;height:10px;flex:none;order:1"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+}

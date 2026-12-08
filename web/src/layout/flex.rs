@@ -786,7 +786,7 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     let (mut mn, mut mx) = (0.0f32, 0.0f32);
     let mut n = 0;
     let mut maxes = Vec::new();
-    let mut col_items: Vec<(f32, f32, Option<f32>)> = Vec::new();
+    let mut col_items: Vec<(f32, f32, Option<f32>, i32)> = Vec::new();
     for k in cx.boxes[b].children.clone() {
         if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) {
             continue;
@@ -835,7 +835,7 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             }
             _ => None,
         };
-        col_items.push((a, z, main));
+        col_items.push((a, z, main, ks.order));
         if row {
             mn = if cs.flex_wrap == FlexWrap::NoWrap { mn + a } else { mn.max(a) };
             mx += z;
@@ -857,13 +857,19 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     }
     // A wrapping column of definite height: its lines break where the height runs out; they sit side by side.
     if !row && cs.flex_wrap != FlexWrap::NoWrap && !cs.webkit_box && n > 1
-        && let Some(h) = cx.icb_h
+        && let Some(h) = cx.icb_h.or_else(|| {
+            // (an indefinite height breaks at its max-height)
+            let (p, bd) = edges(&cs, 0.0);
+            cs.max_height.and_then(|m| if let Lp::Px(v) = m { Some(if cs.border_box_sizing { (v - p.v() - bd.v()).max(0.0) } else { v }) } else { None })
+        })
         && col_items.iter().all(|c| c.2.is_some())
     {
+        // (in order-modified document order)
+        col_items.sort_by_key(|c| c.3);
         let row_gap = cs.row_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
         let col_gap = cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
         let (mut used, mut line_a, mut line_z, mut tot_a, mut tot_z, mut lines) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0);
-        for (i, &(a, z, m)) in col_items.iter().enumerate() {
+        for (i, &(a, z, m, _)) in col_items.iter().enumerate() {
             let m = m.unwrap_or(0.0);
             if i > 0 && used + row_gap + m > h + 1e-4 {
                 tot_a += line_a;

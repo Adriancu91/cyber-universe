@@ -771,3 +771,7 @@
 ### Lotul 88 — flex: coloane cu înălțime procentuală măsurate
 
 - O coloană flex cu înălțime procentuală își rezolvă procentul față de înălțimea părintelui și când i se măsoară lățimea, iar regula liniilor din lotul 87 se aplică și la `flex-wrap: balance` (recâștigă `balance-002`).
+
+### Lotul 89 — flex: coloane rupte la max-height, în ordinea `order`
+
+- Regula din lotul 87 folosește și `max-height` când înălțimea e nedefinită, și ia elementele în ordinea dată de `order` (inspirație: testele WPT `col-wrap-002`, `-003`, `-006`).
