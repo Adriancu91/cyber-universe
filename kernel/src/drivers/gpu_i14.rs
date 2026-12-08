@@ -18891,15 +18891,15 @@ fn long_513_tail(n: usize) -> usize {
     n - n / 4
 }
 
-/// P6-409: the series of a long run: one row per 50 steps (loss and norm, 4 decimals), then one summary row (the mean
-/// loss on the last quarter and on every window of 50, the median of the norms).
+/// P6-409: the series of a long run: one row per step in the form of Cyber-GPU's note C-192_F7_pachet (`ab1478c`,
+/// read by `f7_long::parse_long_rows` from `pas-lung` on): `pas-lung <k>: pierderea <x> norma <y>` (the norm before the
+/// clipping, `res[0]`), then one summary row (the mean loss on the last quarter and on every window of 50, the median
+/// of the norms).
 fn long_513_lines(p: &str, tag: &str, losses: &[f32], norms: &[f32], steps: usize) -> Vec<String> {
     let mut out = Vec::new();
     let n = losses.len().min(norms.len());
-    let f = |v: &[f32]| v.iter().map(|x| format!("{:.4}", x)).collect::<Vec<String>>().join(" ");
-    for (i, (l, g)) in losses[..n].chunks(LONG_513_ROW).zip(norms[..n].chunks(LONG_513_ROW)).enumerate() {
-        let a = i * LONG_513_ROW + 1;
-        out.push(format!("{}: kronos --gpu: {}: seria (P6-409) pasii {}-{}: pierderea {} | norma {}", p, tag, a, a + l.len() - 1, f(l), f(g)));
+    for (k, (l, g)) in losses[..n].iter().zip(norms[..n].iter()).enumerate() {
+        out.push(format!("{}: kronos --gpu: {}: pas-lung {}: pierderea {:.6} norma {:.6}", p, tag, k + 1, l, g));
     }
     let t = long_513_tail(n);
     let windows = losses[..n].chunks(LONG_513_ROW).map(|w| format!("{:.4}", mean_f32(w))).collect::<Vec<String>>().join(" ");
@@ -18926,16 +18926,19 @@ struct LongRun513 {
 /// P6-409: the last whole witness run (`--pas-atentie-fa` off) of this power-on with `--pasi-513 N`.
 static LONG_513_WITNESS: crate::sched::Mutex<Option<LongRun513>> = crate::sched::Mutex::new(None);
 
-/// P6-409: the LL rule of Cyber-GPU (§29.3 of their plan, written before the board, `95160ff`), as the OS computes it
-/// from the two series: LL-1 the mean loss on the last quarter (751-1 000) within 1 %; LL-2 on every window of 50 the
-/// mean loss of F7 at most 2 % above the witness's; LL-3 the median of the norms within 5 % and at most 20 steps whose
-/// norm is more than 5 % away from the witness's at the same step. Informative: Cyber-GPU writes the verdict.
+/// P6-409: the LL rule of Cyber-GPU (§29.3 of their plan, written before the board; note C-192_F7_pachet, `ab1478c`;
+/// their reader is `f7_long::judge_long`), as the OS computes it from the two series: LL-1 the mean loss on steps
+/// 751-1 000 (a shorter run: its last quarter) within 1 %; LL-2 the 50-step moving average of F7's loss at most 2 % above
+/// the witness's, at every step from 51 on; LL-3 the median of norm_F7 / norm_M within 5 % and at most 20 steps per
+/// 1 000 with |norm_F7 / norm_M - 1| > 5 %, every number finite. Informative: Cyber-GPU writes the verdict.
 struct Ll513 {
+    finite: bool,
     l1: f64,
     l2: f64,
     l2_at: usize,
     l3: f64,
     out5: usize,
+    max_out: usize,
     pass: [bool; 3],
 }
 
@@ -18944,20 +18947,23 @@ fn ll_513(ml: &[f32], mn: &[f32], fl: &[f32], fnorm: &[f32]) -> Option<Ll513> {
     if n == 0 || mn.len() != n || fl.len() != n || fnorm.len() != n {
         return None;
     }
-    let t = long_513_tail(n);
-    let l1 = (mean_f32(&fl[t..]) / mean_f32(&ml[t..]) - 1.0).abs();
+    let finite = [ml, mn, fl, fnorm].iter().all(|v| v.iter().all(|x| x.is_finite())) && ml.iter().chain(mn.iter()).all(|x| *x > 0.0);
+    let (a, b) = if n >= 1000 { (750, 1000) } else { (long_513_tail(n), n) };
+    let l1 = (mean_f32(&fl[a..b]) / mean_f32(&ml[a..b]) - 1.0).abs();
     let (mut l2, mut l2_at) = (f64::NEG_INFINITY, 0usize);
-    for (i, (m, f)) in ml.chunks(LONG_513_ROW).zip(fl.chunks(LONG_513_ROW)).enumerate() {
-        let d = mean_f32(f) / mean_f32(m) - 1.0;
-        if !(d <= l2) {
+    for e in LONG_513_ROW..n {
+        let d = mean_f32(&fl[e + 1 - LONG_513_ROW..=e]) / mean_f32(&ml[e + 1 - LONG_513_ROW..=e]) - 1.0;
+        if d > l2 {
             l2 = d;
-            l2_at = i * LONG_513_ROW + 1;
+            l2_at = e + 1;
         }
     }
-    let l3 = (median_f32(fnorm) / median_f32(mn) - 1.0).abs();
-    let out5 = mn.iter().zip(fnorm.iter()).filter(|(m, f)| !(((**f as f64) / (**m as f64) - 1.0).abs() <= 0.05)).count();
-    let pass = [l1 <= 0.01, l2 <= 0.02, l3 <= 0.05 && out5 <= 20];
-    Some(Ll513 { l1, l2, l2_at, l3, out5, pass })
+    let ratios: Vec<f32> = mn.iter().zip(fnorm.iter()).map(|(m, f)| f / m).collect();
+    let l3 = median_f32(&ratios);
+    let out5 = ratios.iter().filter(|r| !(((**r as f64) - 1.0).abs() <= 0.05)).count();
+    let max_out = 20 * n / 1000;
+    let pass = [finite && l1 <= 0.01, finite && l2 <= 0.02, finite && (l3 - 1.0).abs() <= 0.05 && out5 <= max_out];
+    Some(Ll513 { finite, l1, l2, l2_at, l3, out5, max_out, pass })
 }
 
 /// P6-409: keeps a whole witness run; after a whole F7 run with the same steps, batch, context and data, the LL rows.
@@ -18978,34 +18984,37 @@ fn long_513_pair(p: &str, tag: &str, run: LongRun513) -> Vec<String> {
         return Vec::new();
     };
     let yes = |b: bool| if b { "DA" } else { "NU" };
-    let t = long_513_tail(run.steps);
+    let (a, b) = if run.steps >= 1000 { (751, 1000) } else { (long_513_tail(run.steps) + 1, run.steps) };
     alloc::vec![format!(
-        "{}: kronos --gpu: {}: regula LL (Cyber-GPU §29.3, socotita de OS, informativ; verdictul il scrie Cyber-GPU): F7 fata de martor, {} pasi, lot {}: LL-1 pierderea medie pe pasii {}-{} abaterea {:.2} % (<= 1 %: {}); LL-2 cea mai mare fereastra de {} (de la pasul {}) {:+.2} % (<= +2 %: {}); LL-3 mediana normelor abaterea {:.2} % (<= 5 %: {}), pasi cu norma la peste 5 % de a martorului: {} (<= 20: {}); toate trei: {}",
-        p, tag, run.steps, run.bsz, t + 1, run.steps, 100.0 * ll.l1, yes(ll.pass[0]), LONG_513_ROW, ll.l2_at, 100.0 * ll.l2, yes(ll.pass[1]),
-        100.0 * ll.l3, yes(ll.l3 <= 0.05), ll.out5, yes(ll.out5 <= 20), if ll.pass.iter().all(|x| *x) { "DA" } else { "NU" }
+        "{}: kronos --gpu: {}: regula LL (Cyber-GPU §29.3, socotita de OS, informativ; verdictul il scrie Cyber-GPU cu f7_long){}: F7 fata de martor, {} pasi, lot {}: numere finite: {}; LL-1 pierderea medie pe pasii {}-{} abaterea {:.4} % (<= 1 %: {}); LL-2 cea mai mare medie pe {} pasi F7 / martor - 1 = {:+.4} % la pasul {} (<= +2 %: {}); LL-3 mediana normelor F7 / martor {:.4}, pasi iesiti din +-5 %: {} (cel mult {}): {}; toate trei: {}",
+        p, tag, if run.steps < 1000 { " (sub 1 000 de pasi: regula nu judeca)" } else { "" }, run.steps, run.bsz, yes(ll.finite), a, b, 100.0 * ll.l1, yes(ll.pass[0]), LONG_513_ROW, 100.0 * ll.l2, ll.l2_at, yes(ll.pass[1]),
+        ll.l3, ll.out5, ll.max_out, yes(ll.pass[2]), if ll.pass.iter().all(|x| *x) { "DA" } else { "NU" }
     )]
 }
 
 /// P6-409: the check of the check: a series against itself passes all three; F7 3 % higher on the last quarter fails
-/// LL-1 only; 3 % higher on the first 50 fails LL-2 only; 30 norms 10 % away fail LL-3 only; series of unequal length
-/// give nothing; the shown steps are 1-10, every 100th and the last.
+/// LL-1; 3 % higher on the first 50 fails LL-2 only (worst at step 51); a NaN fails all; 30 norms 10 % away fail LL-3
+/// only; series of unequal length give nothing; the shown steps are 1-10, every 100th and the last.
 fn long_513_self_test() -> bool {
     let n = 1000usize;
     let ml: Vec<f32> = (0..n).map(|k| 2.0 - 0.0008 * k as f32 + 0.05 * ((k * 7 % 13) as f32 / 13.0)).collect();
     let mn: Vec<f32> = (0..n).map(|k| 1.0 + 0.3 * ((k * 11 % 17) as f32 / 17.0)).collect();
-    let same = ll_513(&ml, &mn, &ml, &mn).is_some_and(|l| l.pass == [true, true, true] && l.out5 == 0);
+    let same = ll_513(&ml, &mn, &ml, &mn).is_some_and(|l| l.pass == [true, true, true] && l.out5 == 0 && l.max_out == 20 && l.finite);
     let tail: Vec<f32> = ml.iter().enumerate().map(|(k, x)| if k >= 750 { x * 1.03 } else { *x }).collect();
     let tail_ok = ll_513(&ml, &mn, &tail, &mn).is_some_and(|l| l.pass == [false, false, true] || l.pass == [false, true, true]);
     let tail_l1 = ll_513(&ml, &mn, &tail, &mn).is_some_and(|l| !l.pass[0]);
     let head: Vec<f32> = ml.iter().enumerate().map(|(k, x)| if k < 50 { x * 1.03 } else { *x }).collect();
-    let head_ok = ll_513(&ml, &mn, &head, &mn).is_some_and(|l| l.pass == [true, false, true] && l.l2_at == 1);
+    let head_ok = ll_513(&ml, &mn, &head, &mn).is_some_and(|l| l.pass == [true, false, true] && l.l2_at == 51);
+    let mut nan = ml.clone();
+    nan[500] = f32::NAN;
+    let nan_ok = ll_513(&ml, &mn, &nan, &mn).is_some_and(|l| !l.finite && l.pass == [false, false, false]);
     let nrm: Vec<f32> = mn.iter().enumerate().map(|(k, x)| if k % 33 == 0 && k < 990 { x * 1.1 } else { *x }).collect();
     let nrm_ok = ll_513(&ml, &mn, &ml, &nrm).is_some_and(|l| l.pass == [true, true, false] && l.out5 == 30);
     let len_ok = ll_513(&ml, &mn, &ml[..999], &mn[..999]).is_none();
     let shown = (1..=n).filter(|s| long_513_shown(true, BOARD_SHOWN_513, *s, n)).count() == 10 + 9 + 1
         && long_513_shown(false, BOARD_SHOWN_513, 517, n)
         && (1..=4).filter(|s| long_513_shown(true, SIM_SHOWN_513, *s, 4)).count() == 3;
-    same && tail_ok && tail_l1 && head_ok && nrm_ok && len_ok && shown && long_513_tail(1000) == 750
+    same && tail_ok && tail_l1 && head_ok && nan_ok && nrm_ok && len_ok && shown && long_513_tail(1000) == 750
 }
 
 /// P6-175: what one resident run leaves for the comparison glued / not glued.

@@ -20,7 +20,10 @@ Reguli:
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).
 - [x] **C191-2 = P6-409** `--pasi-513 N` (10–2 000 de pași #513; pașii 1–10 = S141, seria + rezumatul, regula LL socotită
   la rândul F7 după martorul din aceeași pornire) + rândurile probei lungi și lot 12 [SG-1]. Gata 8 dec; proba pe placă =
-  `CERERE DE PROBĂ` în hub. Proba de cauză (SG-1 a, §28.4) așteaptă nota Cyber-GPU → rând nou când vine. Plan: `docs/plans/P6-409.md`.
+  `CERERE DE PROBĂ` în hub. Rândurile `pas-lung <k>: pierderea <x> norma <y>` = formatul notei Cyber-GPU C-192_F7_pachet. Plan: `docs/plans/P6-409.md`.
+- [ ] **C191-2b** Proba de cauză F7 (SG-1 a, nota Cyber-GPU `C-192_F7_pachet.md`, `ab1478c`): la pașii 1–10 ai martorului
+  și ai F7, normele gradientului pe cele 75 de grupuri (`f7_long::grad_groups`, rândul `norme-grupuri pas <k>: …`), pe placă
+  cu `gnorm` sau pe procesor; cere dependența cyber-gpu adusă la `ab1478c`; opțional rândul `subnormale pas 4`. Nimic nou pentru placă.
 - [ ] **C191-3** Banda rapidă [SG-3]: OS-ul primește `cand-NNNx` ca pe un `os-NNN`; `tools/candidat.sh` nu șterge un
   candidat cu probă în așteptare; un rând scurt de probă (un singur cuvânt pentru lanțul de bază, în locul celor ~32 de opțiuni).
 - [ ] **C191-4** Defectul E10 (limitează pachetul la 3 rânduri dintr-o pornire).

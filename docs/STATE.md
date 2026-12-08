@@ -8,7 +8,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 ## Ultima sesiune
 - **2026-12-08 14:35 – ~16:40 RO** — `verificat` la C-191 (centrul, 14:10); făcută **C191-2 = P6-409 `--pasi-513 N`**
   (proba lungă F7, SG-1 b): pasul #513 de N ori (10–2 000); cu `--date-reale` pașii 1–10 = S141, restul cu același
-  generator; rânduri pe pas rărite, seria întreagă + rezumatul după pași, regula LL socotită la rândul F7 după martorul
+  generator; rânduri pe pas rărite, după pași `pas-lung <k>: pierderea <x> norma <y>` pe fiecare pas (formatul notei Cyber-GPU
+  `C-192_F7_pachet`) + rezumatul, regula LL (definițiile `f7_long`) socotită la rândul F7 după martorul
   din aceeași pornire (informativ; verdictul e al Cyber-GPU). Scenariul nou `kronos-gpu-antrenare-513-pasi`. Detalii: `docs/jurnal/2026-12.md`.
   Rândurile pachetului F7 (aceeași pornire, în ordine; martor + 2 variante, E10), pentru candidatul `[candidat]`:
   - martorul, 1 000 de pași: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000`
@@ -35,13 +36,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul). Predicția: martorul
   pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141), ~70 ms pe pas → 1 000 de pași ≈ 70–90 s;
   F7 ~64 ms pe pas; verdictul F7 = regula LL a Cyber-GPU (§29.3) pe cele două serii.
-- Apoi **Coada** din `docs/TASKS.md`: C191-3 banda rapidă (`cand-NNNx` primit ca `os-NNN`, `candidat.sh` nu șterge un
+- **C191-2b** proba de cauză F7 (SG-1 a): normele pe 75 de grupuri la pașii 1–10 (nota `C-192_F7_pachet.md`, `ab1478c`;
+  dependența cyber-gpu de adus de la `a7e9f53` la `ab1478c`) — e următorul rând liber din Coadă.
+- Apoi restul **Cozii** din `docs/TASKS.md`: C191-3 banda rapidă (`cand-NNNx` primit ca `os-NNN`, `candidat.sh` nu șterge un
   candidat cu probă în așteptare, rândul scurt de probă), C191-4 E10, C191-5 CI în trepte (planul întâi).
-- Proba de cauză F7 (SG-1 a, §28.4) intră ca rând nou când vine nota Cyber-GPU.
 
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-409 (doar centrul le pornește).
-- **Cyber-GPU:** cauza abaterii F7 (C-192 nr. 2) → PREDARE dacă schimbă ceva; nota pentru proba de cauză (§28.4); verdictul LL pe seriile P6-409.
+- **Cyber-GPU:** cauza abaterii F7 (C-192 nr. 2) → PREDARE dacă schimbă ceva; verdictul LL pe seriile P6-409 (rândurile `pas-lung`; în raport au în față `…: kronos --gpu: <eticheta>: `).
 - **Laboratorul TUF:** `PREDARE → cyber-universe` pentru N2 (C-193 nr. 2).
 - **Adrian (la vizita de diseară, 8 dec 18–19, SG-9):** formatarea SSD-ului SATA (C-188), proba paznicului (P6-351),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Le pornește centrul, cu el de față.
