@@ -786,6 +786,7 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     let (mut mn, mut mx) = (0.0f32, 0.0f32);
     let mut n = 0;
     let mut maxes = Vec::new();
+    let mut col_items: Vec<(f32, f32, Option<f32>)> = Vec::new();
     for k in cx.boxes[b].children.clone() {
         if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) {
             continue;
@@ -823,6 +824,18 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         }
         cx.given_h = saved;
         maxes.push(z);
+        // (a column item's outer main size, when fixed: its basis or its height)
+        let ks = &cx.boxes[k].style;
+        let (p, bd) = edges(ks, 0.0);
+        let main = match (ks.flex_basis, ks.height) {
+            (Some(Lp::Px(v)), _) | (None, Some(Lp::Px(v))) => {
+                let inner = if ks.border_box_sizing { (v - p.v() - bd.v()).max(0.0) } else { v };
+                let ms = |i: usize| ks.margin[i].map_or(0.0, |m| lp(m, 0.0));
+                Some(inner + p.v() + bd.v() + ms(0) + ms(2))
+            }
+            _ => None,
+        };
+        col_items.push((a, z, main));
         if row {
             mn = if cs.flex_wrap == FlexWrap::NoWrap { mn + a } else { mn.max(a) };
             mx += z;
@@ -841,6 +854,30 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         let k = lines.min(n) as f32;
         let g = cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
         return (mn, mx * k + g * (k - 1.0));
+    }
+    // A wrapping column of definite height: its lines break where the height runs out; they sit side by side.
+    if !row && cs.flex_wrap != FlexWrap::NoWrap && !cs.webkit_box && !cs.flex_balance && n > 1
+        && let Some(h) = cx.icb_h
+        && col_items.iter().all(|c| c.2.is_some())
+    {
+        let row_gap = cs.row_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
+        let col_gap = cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
+        let (mut used, mut line_a, mut line_z, mut tot_a, mut tot_z, mut lines) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0);
+        for (i, &(a, z, m)) in col_items.iter().enumerate() {
+            let m = m.unwrap_or(0.0);
+            if i > 0 && used + row_gap + m > h + 1e-4 {
+                tot_a += line_a;
+                tot_z += line_z;
+                lines += 1;
+                (used, line_a, line_z) = (m, a, z);
+            } else {
+                used += if i > 0 { row_gap + m } else { m };
+                line_a = line_a.max(a);
+                line_z = line_z.max(z);
+            }
+        }
+        let g = col_gap * lines as f32;
+        return (tot_a + line_a + g, tot_z + line_z + g);
     }
     if row && n > 1 {
         let g = gap * (n - 1) as f32;

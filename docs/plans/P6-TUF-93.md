@@ -762,3 +762,8 @@
 
 - Un tabel, element flex, nu devine mai îngust decât lățimea minimă a conținutului lui, nici cu `min-width: 0`, nici într-o coloană mai îngustă (CSS 2.1 §17.5.2; inspirație: testele WPT `table-as-item-wide-content`, `table-as-item-stretch-cross-size-4`).
 - Încercat și lăsat: înălțimea unui tabel cu legendă dat ca `height` într-un rând flex (`table-as-item-inflexible-in-row-2`) — schimbarea strica alte două teste.
+
+### Lotul 87 — flex: lățimea intrinsecă a coloanelor care se rup pe linii
+
+- Un container flex pe coloană, cu `flex-wrap` și înălțime definită, își calculează lățimea intrinsecă din liniile pe care le formează: elementele (cu mărime principală fixă) se împart pe linii unde se termină înălțimea, iar lățimea este suma celor mai late elemente din fiecare linie, plus spațiile dintre linii (Flexbox §9.9.1; inspirație: testele WPT `intrinsic-size/col-wrap-*`).
+- `balance-002` pierdut: trecea din întâmplare (și testul, și referința erau la fel de greșite); acum referința e corectă, iar `flex-wrap: balance` cu înălțime procentuală nu e încă tratat.

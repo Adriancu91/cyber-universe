@@ -1531,3 +1531,13 @@ fn flex_tables_keep_their_min_content_width() {
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
     assert_eq!(bb(&d, &l, "#b").w, 100.0);
 }
+
+#[test]
+fn wrapping_flex_columns_of_fixed_height_are_as_wide_as_their_lines() {
+    // Two 100px items in a 100px-tall wrapping column make two lines of 50px: the max-content width is 100px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=f style="display:flex;flex-flow:column wrap;height:100px;width:max-content"><div style="min-height:0;width:50px;flex:0 0 100px"></div><div style="min-height:0;width:50px;flex:0 0 100px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#f").w, 100.0);
+}
