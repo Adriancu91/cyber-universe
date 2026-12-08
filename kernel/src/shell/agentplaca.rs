@@ -30,11 +30,14 @@ pub const JOURNAL: &str = "agent-placa.txt";
 
 /// The hub folder of the stick (`/etc/hub` in the QEMU tests of the agent and of the live channel).
 fn dir() -> &'static str {
-    #[cfg(feature = "test-agent")]
+    #[cfg(any(feature = "test-agent", feature = "test-pregatire-semnat"))]
     return "/etc/hub";
-    #[cfg(not(feature = "test-agent"))]
+    #[cfg(not(any(feature = "test-agent", feature = "test-pregatire-semnat")))]
     return super::hubcmd::dir();
 }
+
+/// P6-400 (C-188): the stick file that allows `pregateste-disc-semnat` (put by the centre only for that power-on).
+pub const DISK_KEY: &str = "permite-disc";
 
 /// The text that is signed.
 pub fn canonical(nr: u32, command: &str) -> String {
@@ -122,6 +125,110 @@ pub fn command(args: &[&str]) {
     let refused = super::LAST_EXIT.load(Ordering::Relaxed) != 0;
     journal_add(&path, &format!("{} {} {}", nr, if refused { "refuz" } else { "gata" }, auto::now_text()));
     super::emit(&report);
+}
+
+/// P6-400 (C-188): the form of a signed disk line, `pregateste-disc-semnat <sectoare> sata <partitie>`.
+pub fn disk_form(command: &str) -> Result<(u64, String, usize), String> {
+    let w: alloc::vec::Vec<&str> = command.split_whitespace().collect();
+    match w.as_slice() {
+        ["pregateste-disc-semnat", s, k, p] => match (s.parse::<u64>(), p.parse::<usize>()) {
+            (Ok(s), Ok(p)) if s > 0 && p > 0 => Ok((s, String::from(*k), p)),
+            _ => Err(String::from("forma: pregateste-disc-semnat <sectoare> sata <partitie> (numere pozitive)")),
+        },
+        _ => Err(String::from("prin `agent-disc`, semnat, merge doar `pregateste-disc-semnat <sectoare> sata <partitie>`")),
+    }
+}
+
+/// P6-400 (C-188): the gate of a signed disk line (no file touched): the same signature and number rules as the board
+/// lines (one journal of numbers for both), then the form, then the stick file `permite-disc`.
+pub fn check_disk(key: &[u8], disk_key: bool, journal: &str, nr: &str, sig: &str, command: &str) -> Result<(u64, String, usize), String> {
+    if key.len() < 32 {
+        return Err(String::from("cheia live.cheie lipseste sau e prea scurta (cel putin 32 de octeti)"));
+    }
+    let Some(nr) = nr.parse::<u32>().ok().filter(|&n| n > 0) else {
+        return Err(String::from("numarul comenzii trebuie sa fie un intreg pozitiv"));
+    };
+    let command = command.trim();
+    if !same(sign(key, nr, command).as_bytes(), sig.to_ascii_lowercase().as_bytes()) {
+        return Err(String::from("semnatura gresita"));
+    }
+    let last = last_taken(journal);
+    if nr <= last {
+        return Err(format!("comanda repetata sau veche: nr {} (ultimul luat: {}); o comanda semnata ruleaza o singura data", nr, last));
+    }
+    let form = disk_form(command)?;
+    if !disk_key {
+        return Err(String::from("comanda scrie pe disc: fara fisierul hub/permite-disc pe stick nu ruleaza"));
+    }
+    Ok(form)
+}
+
+/// `agent-disc <nr> <semnatura> pregateste-disc-semnat <sectoare> sata <partitie>` (agent channel or `auto/teste.txt`):
+/// prints the table before / after and the result, or `REFUZAT: …` (code 1).
+pub fn disk_command(args: &[&str]) {
+    let (Some(nr), Some(sig)) = (args.first(), args.get(1)) else {
+        super::LAST_EXIT.store(2, Ordering::Relaxed);
+        super::emit("folosire: agent-disc <nr> <semnatura> pregateste-disc-semnat <sectoare> sata <partitie> (linii semnate de centru)\n");
+        return;
+    };
+    let text = args[2..].join(" ");
+    let d = dir();
+    let key = fs::read_all(&format!("{}/live.cheie", d)).unwrap_or_default();
+    let disk_key = fs::kind(&format!("{}/{}", d, DISK_KEY)).is_ok();
+    let path = format!("{}/{}", d, JOURNAL);
+    let journal = String::from_utf8(fs::read_all(&path).unwrap_or_default()).unwrap_or_default();
+    let (sectors, kind, part) = match check_disk(&key, disk_key, &journal, nr, sig, &text) {
+        Ok(f) => f,
+        Err(why) => {
+            crate::info!("agent-disc: nr {} REFUZAT: {} ({})", nr, why, text.trim());
+            super::LAST_EXIT.store(1, Ordering::Relaxed);
+            super::emit(&format!("REFUZAT: {} (nimic nu s-a scris pe disc)\n", why));
+            return;
+        }
+    };
+    // Taken BEFORE it runs: a crash in the middle never repeats it.
+    journal_add(&path, &format!("{} incepe {} {}", nr, auto::now_text(), text.trim()));
+    crate::info!("agent-disc: nr {} incepe: {}", nr, text.trim());
+    let result = crate::fs::pregatire::remote(sectors, &kind, part);
+    let ok = result.is_ok();
+    let rows = match result {
+        Ok(r) | Err(r) => r,
+    };
+    journal_add(&path, &format!("{} {} {}", nr, if ok { "gata" } else { "refuz" }, auto::now_text()));
+    for r in &rows {
+        crate::info!("agent-disc: {}", r);
+    }
+    super::LAST_EXIT.store(if ok { 0 } else { 1 }, Ordering::Relaxed);
+    let mut out = rows.join("\n");
+    out.push('\n');
+    if !ok {
+        out.push_str("REFUZAT: pregateste-disc-semnat nu a formatat nimic (vezi randurile de mai sus)\n");
+    }
+    super::emit(&out);
+}
+
+/// The pure checks of the disk gate (QEMU, `test-pregatire-semnat`).
+#[cfg_attr(not(feature = "test-pregatire-semnat"), allow(dead_code))]
+pub fn disk_self_test() {
+    let key = [9u8; 32];
+    let t = "pregateste-disc-semnat 468862128 sata 2";
+    let good = sign(&key, 40, t);
+    let why = |r: Result<(u64, String, usize), String>| match r {
+        Ok(_) => String::from("TRECE"),
+        Err(w) => w,
+    };
+    assert!(check_disk(&key, true, "", "40", &good, t) == Ok((468_862_128, String::from("sata"), 2)), "agent-disc: semnatura buna");
+    assert!(why(check_disk(&key, true, "", "40", &"0".repeat(64), t)) == "semnatura gresita", "agent-disc: semnatura gresita");
+    assert!(why(check_disk(&key, true, "", "41", &good, t)) == "semnatura gresita", "agent-disc: alt numar");
+    assert!(why(check_disk(&key, true, "", "40", &good, "pregateste-disc-semnat 468862128 sata 1")) == "semnatura gresita", "agent-disc: alta partitie");
+    assert!(why(check_disk(&key, true, "40 incepe x\n", "40", &good, t)).starts_with("comanda repetata"), "agent-disc: repetata");
+    assert!(why(check_disk(&key, false, "", "40", &good, t)).contains("permite-disc"), "agent-disc: fara permite-disc");
+    let b = sign(&key, 40, "test-placa --bariera");
+    assert!(why(check_disk(&key, true, "", "40", &b, "test-placa --bariera")).contains("doar `pregateste-disc-semnat"), "agent-disc: alta comanda");
+    let f = sign(&key, 40, "pregateste-disc-semnat x sata 2");
+    assert!(why(check_disk(&key, true, "", "40", &f, "pregateste-disc-semnat x sata 2")).starts_with("forma"), "agent-disc: forma");
+    assert!(why(check_disk(&key[..8], true, "", "40", &good, t)).starts_with("cheia"), "agent-disc: cheie scurta");
+    crate::info!("test: agent-disc: poarta (semnatura, numarul, forma, permite-disc) OK");
 }
 
 /// The pure checks (QEMU, `test-agent`): the signature as in Python, every refusal, the gate passed.

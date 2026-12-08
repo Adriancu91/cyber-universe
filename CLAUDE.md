@@ -1,56 +1,54 @@
 # Instrucțiuni pentru Claude Code — Cyber Universe OS
 
 Acest fișier se citește la ÎNCEPUTUL fiecărei sesiuni. Proprietarul proiectului (Adrian) nu programează:
-tu scrii, testezi și documentezi tot codul. Lucrezi autonom, în cascadă, chiar dacă Adrian nu e prezent.
+tu scrii, testezi și documentezi tot codul. Lucrezi autonom, chiar dacă Adrian nu e prezent.
+Textul sarcinii programate (în hub: `sedinta/2026-12-08/SARCINI-PROGRAMATE.md`) are întâietate la ordinea pașilor;
+acest fișier spune cum lucrezi în repo. Adus la zi la curățenia C-191 (8 dec 2026); versiunea veche: `docs/arhiva/2026-12-08/`.
 
 ## 1. La pornirea sesiunii (obligatoriu, în ordine)
 
-1. Citește `docs/STATE.md` — unde s-a oprit ultima sesiune.
-2. Citește `docs/BLOCKERS.md` — ce e blocat și nu trebuie reîncercat orbește.
-3. Citește `docs/TASKS.md` și alege **prima sarcină nebifată `[ ]` care nu e marcată `BLOCAT`
-   și ale cărei dependențe sunt bifate `[x]`**.
-4. Citește planul sarcinii: `docs/plans/<ID>.md` (ex. `docs/plans/P0-04.md`).
-5. Dacă sarcina e într-o fază nouă, citește secțiunea fazei din `docs/ROADMAP.md`.
-6. `git pull` înainte de orice modificare.
-7. Dacă uneltele lipsesc (sesiune nouă în cloud), rulează `tools/env-check.sh` sau, înainte să existe, pașii din `docs/plans/P0-01.md`.
+1. Hub-ul întâi (`https://github.com/Adriancu91/Cyber-hub`, cu C mare): `REGULI.md` §4 „Pornirea sesiunii”, semnul
+   `in-lucru/cyber-universe.md`, apoi dacă ai de lucru (ordinea din textul sarcinii programate). Fără lucru → fără commit.
+2. `git pull` în repo înainte de orice modificare. Sesiune cloud nouă: `tools/env-check.sh --install`.
+3. Citește `docs/STATE.md` (≤ 150 de rânduri) — unde s-a oprit ultima sesiune.
+4. Citește `docs/BLOCKERS.md` — ce e blocat și nu trebuie reîncercat orbește.
+5. Citește `docs/TASKS.md` și ia **primul rând liber din „Coada”** (nu `BLOCAT`, nu „așteaptă” pe altcineva).
+6. Citește planul sarcinii: `docs/plans/<ID>.md`. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md` (doar la nevoie).
 
-Referințe de studiu: `docs/research/STUDIU-P0-P1.md` și prototipul verificat din `docs/research/prototip-p0/`.
+Pornirea citește sub 500 de rânduri (C-191). Istoria nu se citește la pornire: `docs/jurnal/`, `docs/arhiva/`.
 
-## 2. Bucla de lucru (cascadă)
+## 2. Bucla de lucru
 
 Pentru fiecare sarcină:
 
-1. Marchează sarcina `[~]` (în lucru) în `docs/TASKS.md`, commit scurt.
-2. Implementează în pași mici.
-3. Construiește: `tools/build.sh` (după ce există, din sarcina P0-04).
-4. Testează: `tools/test.sh` rulează nucleul în QEMU fără ecran (`-display none -serial stdio`),
-   cu limită de timp, și verifică textul de pe portul serial. Un test trece doar dacă ieșirea e cea așteptată.
-5. Dacă trece: bifează `[x]`, notează în STATE.md ce s-a făcut, commit + push.
-6. Treci la următoarea sarcină. Continuă cât timp sesiunea permite.
+1. Rândul din Coadă primește ID nou `P6-NNN` + planul în `docs/plans/P6-NNN.md` (Scop, Pași, Fișiere, Test, Riscuri,
+   Surse — vezi `docs/plans/README.md`); îl marchezi `[~]`.
+2. Implementează în pași mici. Construiește: `tools/build.sh`.
+3. Testează **scenariile sarcinii** cu `tools/test.sh <scenarii>` (QEMU fără ecran, cu limită de timp; un test trece doar
+   dacă ieșirea e cea așteptată). Toată suita o rulează bancul de teste de pe TUF și CI-ul, nu sesiunea.
+4. Dacă trece: `[x]` + o propoziție în TASKS.md, commit + push pe `main`; altfel pe `wip/<ID>`. După push: `gh run list`.
+5. Treci la următorul rând din Coadă, cât timp sesiunea permite (afară de cazul în care comanda spune să te oprești).
 
-Când adaugi o sarcină nouă în coadă, scrii obligatoriu și planul ei în `docs/plans/<ID>.md`
-(format: Scop, Pași, Fișiere, Test, Riscuri, Surse — vezi `docs/plans/README.md`).
-
-Commit-uri: mici, cu mesaj de forma `P1-03: alocator de cadre de memorie`.
-Nu lăsa niciodată `main` într-o stare care nu se construiește. Munca neterminată merge pe ramura `wip/<id-sarcină>`.
+Commit-uri: mici, mesaj de forma `P6-409: …`, autor „Adriancu91 <adriancu91@users.noreply.github.com>”.
+Commit-urile doar de documente: `[skip ci]`. Nu lăsa niciodată `main` într-o stare care nu se construiește.
+Ce trebuie probat pe placă: `CERERE DE PROBĂ` în starea din hub, commit-ul cu `[candidat]` (`REGULI.md` §6 din hub).
 
 ## 3. Când te blochezi
 
-- Maximum **3 încercări diferite** pe aceeași problemă.
-- După 3 eșecuri: scrie în `docs/BLOCKERS.md` (sarcină, ce ai încercat, eroarea exactă, ce ar putea debloca),
+- Maximum **3 încercări diferite** pe aceeași problemă; aceeași sarcină neterminată 3 sesiuni la rând = blocaj.
+- După aceea: scrie în `docs/BLOCKERS.md` (sarcină, ce ai încercat, eroarea exactă, ce ar putea debloca),
   marchează sarcina `BLOCAT` în TASKS.md și treci la **următoarea sarcină independentă**.
 - Dacă nu mai există nicio sarcină independentă: scrie un rezumat clar în STATE.md și oprește sesiunea.
-- Nu șterge, nu rescrie istoria git (`push --force` interzis), nu modifica deciziile din DECISIONS.md
+- Nu șterge, nu rescrie istoria git (`push --force` interzis), nu șterge ramuri, nu modifica deciziile din DECISIONS.md
   fără să adaugi o decizie nouă care o înlocuiește explicit.
+- Un fișier care trece de limita lui se arhivează: întâi copia întreagă în `docs/arhiva/<data>/`, verificată la octet,
+  commit separat; apoi versiunea scurtă, cu primul rând „Istoria până la <data>: <calea>” (`REGULI.md` §9 din hub).
 
 ## 4. La sfârșitul sesiunii (obligatoriu)
 
-Actualizează `docs/STATE.md`:
-- data și ora, ce sarcini s-au terminat;
-- starea build-ului și a testelor;
-- următoarea sarcină exactă;
-- orice avertisment pentru sesiunea următoare.
-Apoi commit + push. Sesiunea următoare pornește DOAR din ce e scris în repo.
+- `docs/STATE.md` **rescris** (cel mult 150 de rânduri): data și ora, ce s-a terminat, build și teste, următoarea sarcină
+  exactă, avertismente. Ce ai făcut în sesiune se **adaugă** în `docs/jurnal/AAAA-LL.md` (cele mai noi sus).
+- Commit + push. Sesiunea următoare pornește DOAR din ce e scris în repo și în hub.
 
 ## 5. Reguli de cod
 
@@ -69,18 +67,21 @@ Apoi commit + push. Sesiunea următoare pornește DOAR din ce e scris în repo.
   dar NU copia cod în proiect. Scrie implementarea ta. Notează sursa de inspirație în README-ul modulului.
 - Codul nostru e **proprietar** de la commit-ul de după `0bf1303` („toate drepturile rezervate”, `LICENSE`, D-015); versiunile până
   la `0bf1303` rămân MIT. Cod GPL copiat ar obliga proiectul la GPL — interzis. Cod MIT străin doar cu notificarea lui păstrată.
+  Bibliotecile din `office/vendor/` sunt permise cu licența notată (SG-12).
 - Firmware-ul NVIDIA nu se pune niciodată în repo sau în arhivele de stick; Adrian îl descarcă singur.
 
 ## 7. Cyber Hub (centrul comun al proiectelor)
 
-Acest proiect e conectat la `Adriancu91/cyber-hub`, alături de Kronos și suita office. ID-ul nostru: `cyber-universe`.
-- **La început** (după pasul 1.6): clonează/actualizează hub-ul, citește `REGULI.md`, `PROIECTE.md`, stările celorlalte
-  proiecte din `stare/` și propunerile din `idei/` care ne privesc. Doar context — nu schimbi planul fără aprobarea lui Adrian.
-- **La sfârșit** (după pasul 4): rescrie `stare/cyber-universe.md`, adaugă 1–3 rânduri în `jurnal/cyber-universe.md`,
-  opțional o propunere în `idei/`; commit + push în hub, cum scrie în `REGULI.md` din hub.
-- Nu scrii niciodată în fișierele altui proiect și nu modifici codul altui proiect.
+Proiectul e conectat la `Adriancu91/Cyber-hub`, alături de Kronos, Cyber-GPU și laboratorul TUF. ID-ul nostru: `cyber-universe`.
+- **La început:** `REGULI.md`, „În vigoare acum” din `DECIZII.md`, `RESURSE.md` (doar resursele trecute la `cyber-universe`),
+  comenzile noastre din `COMENZI.md`, stările celorlalte proiecte. Nimic din arhivă. Nu schimbi planul fără „da”-ul lui Adrian.
+- **O comandă** e „da”-ul lui Adrian pentru exact ce scrie în ea: `stare: preluat (data ora, sesiunea OS)` + ID-ul sarcinii,
+  apoi `gata` + `rezultat:` într-o propoziție, sau `blocat` / `întrebare` cu motivul.
+- **La sfârșit, un singur commit în hub:** `stare/cyber-universe.md` rescris (≤ 40 de rânduri, după `stare/_SABLON.md`),
+  1–3 rânduri în `jurnal/cyber-universe.md`, `stare:` / `rezultat:` la comenzile noastre, `in-lucru/cyber-universe.md` = `liber`.
+- Scrii doar în fișierele trecute pe numele `cyber-universe` în `REGULI.md` §3; nu modifici codul altui proiect.
 
 ## 8. Raport pentru Adrian
 
-La finalul fiecărei sesiuni, ultimul mesaj e un raport scurt, în română, fără termeni tehnici inutili:
-ce s-a făcut, ce merge acum, ce urmează, dacă e nevoie de ceva de la Adrian.
+La finalul fiecărei sesiuni, ultimul mesaj e un raport scurt (3–6 rânduri), în română, fără termeni tehnici inutili:
+ce s-a făcut, ce merge acum, ce urmează. Dacă Adrian are ceva de făcut, mesajul începe cu „AM NEVOIE DE TINE:”.

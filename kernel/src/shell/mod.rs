@@ -143,6 +143,17 @@ pub fn run() {
             }
             crate::info!("live: rand tastat: {}", line.trim());
         }
+        // P6-399 step 4 (C-189): while someone controls the keyboard from afar (`telecomanda`), no line writes to the
+        // video card and no live session starts from a shell; board commands go only through their signed paths.
+        if !line.trim().is_empty() && crate::net::telecomanda::controlling() {
+            if let Err(why) = live::typed_line(&line) {
+                crate::info!("telecomanda: rand REFUZAT cat e control de la distanta: {} ({})", line.trim(), why);
+                out!("REFUZAT: controlul de la distanta e pornit: {}\n", why);
+                continue;
+            }
+        }
+        // A board command keeps the remote control off while it runs.
+        let _board = live::writes_to_board(&line).then(crate::net::telecomanda::board_busy);
         if !dispatch(&line) {
             return;
         }
@@ -311,7 +322,35 @@ fn dispatch(line: &str) -> bool {
                     out!("{}\n", l);
                 }
             }
-            _ => out!("folosire: wifi [identifica]   (placa Wi-Fi Intel, doar citire: pasul W0 din C-118)\n"),
+            #[cfg(feature = "qemu-test")]
+            ["scaneaza", "--sim"] => {
+                for l in crate::drivers::wifi::start_simulated(crate::drivers::wifi::imitata::Mode::Good, true) {
+                    out!("{}\n", l);
+                }
+            }
+            #[cfg(feature = "qemu-test")]
+            ["porneste", "--sim", rest @ ..] => {
+                use crate::drivers::wifi::imitata::Mode;
+                let mode = match rest {
+                    [] => Some(Mode::Good),
+                    ["tacuta"] => Some(Mode::Silent),
+                    ["negata"] => Some(Mode::NotReady),
+                    ["stricata"] => Some(Mode::BadCopy),
+                    _ => None,
+                };
+                match mode {
+                    Some(m) => {
+                        for l in crate::drivers::wifi::start_simulated(m, false) {
+                            out!("{}\n", l);
+                        }
+                    }
+                    None => out!("folosire: wifi porneste --sim [tacuta|negata|stricata]\n"),
+                }
+            }
+            // P6-TUF-91 (W1, W2): on the real adapter, only after DA typed at the keyboard.
+            ["porneste"] => wifi_real(false),
+            ["scaneaza"] => wifi_real(true),
+            _ => out!("folosire: wifi [identifica] | wifi porneste | wifi scaneaza   (placa Wi-Fi Intel; porneste / scaneaza cer DA)\n"),
         },
         "cpu" => cpu(args),
         "log" => show_log(args),
@@ -329,7 +368,9 @@ fn dispatch(line: &str) -> bool {
         "copii" => out!("{}", copii::command(args)), // P6-TUF-41: backups
         "sanatate" => out!("{}", sanatate::command(args)), // P6-TUF-47: the health report
         "remote" => remote(args),
+        "telecomanda" => telecomanda(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
+        "agent-disc" => agentplaca::disk_command(args), // C-188 (P6-400): `pregateste-disc` from afar, signed + hub/permite-disc
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
         "telefon" => out!("{}", live::phone()), // C-158 point 9 (P6-144): the state on the phone
         "sinc" => out!("{}", sinc::command(args)), // P6-TUF-35: the file sync with ~/CyberSync on TUF
@@ -357,6 +398,9 @@ fn dispatch(line: &str) -> bool {
                 core::hint::spin_loop();
             }
         }
+        // Test builds (P6-391): a panic in the middle of the list (scenario `auto-panica`: the machine must restart by itself).
+        #[cfg(feature = "test-auto")]
+        "test-panica" => panic!("test-panica: panica intentionata in lista automata"),
         // Test builds: waits up to <seconds> for a file (scenario `auto-agent`: the background agent's first tour).
         #[cfg(feature = "test-auto")]
         "test-asteapta" => match args {
@@ -385,6 +429,30 @@ fn dispatch(line: &str) -> bool {
 
 /// P6-118 (C-161 point 1): the answer to a `DA` question. During a live session nobody is at the keyboard and keys sent
 /// through the channel must never answer it: the answer comes at once and is never `DA` (the command stops as without DA).
+/// `wifi porneste` / `wifi scaneaza` (P6-TUF-91): everything checked first (adapter, firmware file, its checksum), then
+/// the DA question; only after DA the driver writes to the adapter. The scan is passive (the radio does not transmit).
+fn wifi_real(scan: bool) {
+    let (lines, ready) = crate::drivers::wifi::prepare_real();
+    for l in &lines {
+        out!("{}\n", l);
+    }
+    let Some(ready) = ready else { return };
+    out!(
+        "Pornesc placa Wi-Fi{}: scriu in registrele ei si ii incarc firmware-ul. Radioul doar asculta.\n",
+        if scan { " si scanez pasiv retelele din jur" } else { "" }
+    );
+    out!("Scrie DA (litere mari) si Enter ca sa continui; orice altceva opreste: ");
+    let Some(answer) = read_da() else { return };
+    if answer.trim() != "DA" {
+        out!("wifi: oprit, nimic scris in placa\n");
+        crate::info!("wifi: oprit la confirmare (nimic scris)");
+        return;
+    }
+    for l in crate::drivers::wifi::run_real(ready, scan) {
+        out!("{}\n", l);
+    }
+}
+
 fn read_da() -> Option<String> {
     if live::in_session() {
         out!("\ncere DA de la tastatura: doar cu Adrian de fata (in modul viu intrebarea primeste raspuns pe loc, fara DA)\n");
@@ -460,6 +528,7 @@ fn help() {
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");
     out!("  hub opreste      opreste bucla `hub asculta` pornita la pornire (/usb/hub/asculta)\n");
     out!("  live <minute>    canalul viu (C-159): comenzi semnate din hub, live/<sesiune>/ pe ramura os/live; cere /usb/hub/live.cheie\n");
+    out!("  agent-disc <nr> <semn> pregateste-disc-semnat <sectoare> sata <partitie>  doar semnat de centru + hub/permite-disc (C-188)\n");
     out!("  agent-placa <nr> <semn> test-placa ...  doar agentul de bord: test pe placa semnat de centru (C-166 pasul 6)\n");
     out!("  lucrare <nume>   lucrare lunga din /usb/lucrari/<nume>.txt (ora, rapoarte, oprire, reluare); lucrare stare | opreste <nume>\n");
     out!("  sinc acum        sincronizeaza /usb/sincron cu ~/CyberSync pe TUF (P6-TUF-35; sinc <minute> / opreste / stare)\n");
@@ -474,6 +543,7 @@ fn help() {
     out!("  sanatate         raportul de sanatate: disc, stick, memorie, retea, ceas, caderi, jurnal ([trimite] = la panou)\n");
     out!("  compara <f1> <f2>  randurile care difera intre doua rapoarte sau jurnale\n");
     out!("  remote porneste [port]|opreste|stare  consola text prin retea (cheia din remote.cheie; implicit portul 2323)\n");
+    out!("  telecomanda porneste [port]|opreste|stare|vedere  ecranul prin retea (cheia telecomanda.cheie; portul 2324; control doar cu parola unica de pe ecran)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
     out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
@@ -548,6 +618,30 @@ fn remote(args: &[&str]) {
         ["opreste"] => out!("{}\n", if remote::stop() { "remote: opresc serviciul" } else { "remote: serviciul nu merge" }),
         ["stare"] | [] => out!("{}\n", remote::status()),
         _ => out!("folosire: remote porneste [port] | remote opreste | remote stare\n"),
+    }
+}
+
+/// P6-399 (C-189): the remote screen, view only.
+fn telecomanda(args: &[&str]) {
+    use crate::net::telecomanda as t;
+    match args {
+        ["porneste"] | ["porneste", _] => {
+            let port = match args.get(1).map(|p| p.parse::<u16>()) {
+                None => t::PORT_DEFAULT,
+                Some(Ok(p)) if p != 0 => p,
+                Some(_) => {
+                    out!("telecomanda: port gresit (1-65535)\n");
+                    return;
+                }
+            };
+            match t::start(port) {
+                Ok(msg) | Err(msg) => out!("{}\n", msg),
+            }
+        }
+        ["opreste"] => out!("{}\n", if t::stop() { "telecomanda: opresc serviciul" } else { "telecomanda: serviciul nu merge" }),
+        ["stare"] | [] => out!("{}\n", t::status()),
+        ["vedere"] => out!("{}\n", if t::take_control_back() { "telecomanda: controlul oprit, doar vedere" } else { "telecomanda: nimeni nu controleaza" }),
+        _ => out!("folosire: telecomanda porneste [port] | telecomanda opreste | telecomanda stare | telecomanda vedere\n"),
     }
 }
 
@@ -2021,15 +2115,54 @@ fn gpu(args: &[&str]) {
                         out!("gpu atentie-tc16-sim: dS pe attn_back_tile0_tc_v6 in locul lui v4 (SIMULARE, --pas-atentie-v6)\n");
                     }
                 }
+                // P6-398: `on v4 ds [v5] f1 | h16 | f1 h16` = the D1 pair in both slots (`--pas-atentie-h16`) and / or
+                // `attn_fwd_tc_f1` in `attn_fwd_tc`'s slot (`--pas-atentie-f1`; needs `gpu pas-atentie-fwd-tc-sim on`).
+                Some("on") if matches!(&args[2..], ["v4", "ds", "f1"] | ["v4", "ds", "h16"] | ["v4", "ds", "f1", "h16"] | ["v4", "ds", "v5", "f1"] | ["v4", "ds", "v5", "h16"] | ["v4", "ds", "v5", "f1", "h16"]) => {
+                    let v5 = args.contains(&"v5");
+                    let f1 = args.contains(&"f1");
+                    let h16 = args.contains(&"h16");
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_TC16_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V4_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_DS_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(v5, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.store(f1, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.store(h16, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu atentie-tc16-sim: pornita cu dS (SIMULARE: in pasul mixt rapid #513, dQ / dK / dV pe circuitele f16 si dS pe attn_back_tile0_tc_v4 unde forma e aliniata, altfel attn_back_tile0_tc)\n");
+                    if f1 {
+                        out!("gpu atentie-tc16-sim: atentia inainte pe attn_fwd_tc_f1 in locul lui attn_fwd_tc (SIMULARE, --pas-atentie-f1)\n");
+                    }
+                    if h16 {
+                        out!("gpu atentie-tc16-sim: dS in f16 pe attn_back_tile0_tc_h16 si dQKV pe attn_back_tile_tc16_h16 (SIMULARE, --pas-atentie-h16)\n");
+                    }
+                }
+                // P6-405: `on v4 ds [v5] fa` = the step's attention on FlashAttention F7 (`--pas-atentie-fa`; needs
+                // `gpu pas-atentie-fwd-tc-sim on` and the 8-bit step, as the line; the small model then has T = 64).
+                Some("on") if matches!(&args[2..], ["v4", "ds", "fa"] | ["v4", "ds", "v5", "fa"]) => {
+                    let v5 = args.contains(&"v5");
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_TC16_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V4_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_DS_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(v5, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu atentie-tc16-sim: pornita cu dS (SIMULARE: in pasul mixt rapid #513, dQ / dK / dV pe circuitele f16 si dS pe attn_back_tile0_tc_v4 unde forma e aliniata, altfel attn_back_tile0_tc)\n");
+                    out!("gpu atentie-tc16-sim: atentia pe FlashAttention F7 (attn_fwd_fa, attn_dsum, attn_back_kv_fa, attn_back_tile_tc16_h16_dq; SIMULARE, --pas-atentie-fa, modelul mic cu T = 64)\n");
+                }
                 Some("off") if args.len() == 2 => {
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_V4_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_DS_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     crate::drivers::gpu_tur::TRAIN_513_ATTN_TC16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu atentie-tc16-sim: oprita\n");
                 }
-                _ => out!("folosire: gpu atentie-tc16-sim on [v4] [ds [v5|v6]]|off\n"),
+                _ => out!("folosire: gpu atentie-tc16-sim on [v4] [ds [v5|v6]] | on v4 ds [v5] [f1] [h16] | on v4 ds [v5] fa | off\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu atentie-tc16-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa ... --mixt-513-rapid --atentie-tc16)\n");

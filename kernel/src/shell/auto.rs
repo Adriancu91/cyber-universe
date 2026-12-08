@@ -102,6 +102,18 @@ fn watch_stop(out: &mut Report) {
     out.add(&super::program_capture_end());
 }
 
+/// P6-391: `== heap <when>: <used> / <mapped> KiB (limita <max> MiB) ==` for the report.
+fn heap_line(when: &str) -> String {
+    let (used, mapped) = crate::mem::heap::stats();
+    format!("== heap {}: {} / {} KiB (limita {} MiB) ==\n", when, used / 1024, mapped / 1024, crate::mem::heap::HEAP_MAX / (1024 * 1024))
+}
+
+/// P6-391: true while the list (or a long job taken up at boot) runs unattended with the safety clock armed — the panic
+/// handler then restarts the machine instead of halting forever (nobody is there to see the screen).
+pub fn unattended() -> bool {
+    DEADLINE_MS.load(Ordering::Relaxed) != 0
+}
+
 /// Runs the list if there is one (never returns then: the machine restarts). Without a list: returns at once.
 pub fn run_if_present() {
     let list = format!("{}/teste.txt", DIR);
@@ -133,6 +145,9 @@ pub fn run_if_present() {
     for w in &plan.warnings {
         out.add(&format!("atentie: {}\n", w));
     }
+    if plan.stay_ms > 0 {
+        out.add(&format!("dupa lista: OS-ul ramane pornit {} cu telecomanda (ecranul prin retea), apoi reporneste\n", plan.stay_text));
+    }
 
     let start = crate::time::uptime_ms().unwrap_or(0);
     let (mut ran, mut refused) = (0usize, 0usize);
@@ -140,6 +155,8 @@ pub fn run_if_present() {
     let total = plan.commands.len();
     for (i, cmd) in plan.commands.iter().enumerate() {
         out.add(&format!("\n== [{}/{}] {} ==\n", i + 1, total, cmd));
+        // P6-391 (centre note 7 Dec 06:03): the kernel heap before every command, so a command that keeps memory shows.
+        out.add(&heap_line("inainte"));
         // P6-206 (C-166 step 3): `agent veghe` in the background from the first board test or long job on.
         let first = cmd.split_whitespace().next().unwrap_or("");
         if first.starts_with("test-placa") || first == "lucrare" {
@@ -217,6 +234,7 @@ pub fn run_if_present() {
         out.add(&format!("-- gata in {} ms\n", ms));
         ran += 1;
     }
+    out.add(&heap_line("la sfarsitul listei"));
     watch_stop(&mut out);
     // P6-236: refused board lines written for the hub are sent once more at the end (a board test after them already
     // sent them; the ledger of `gh-trimite` keeps a report from going twice).
@@ -233,8 +251,45 @@ pub fn run_if_present() {
     out.add(&raport::build("bucla automata (dupa lista)"));
     say(&format!("auto: {}; raport: {}\n", summary, report));
     out.add(&format!("\n{}\n", summary));
+    if plan.stay_ms > 0 {
+        stay(&mut out, &list, &marker, &stamp, plan.stay_ms, &plan.stay_text);
+        return;
+    }
     finish(&list, &marker, &stamp);
 }
+
+/// P6-404 (C-189 step 5): the list asked the OS to stay on after it (`telecomanda <minute>`): the remote screen is
+/// started, the list closed, the safety clock armed for that time (then the usual restart), and the boot goes on to the
+/// desktop. Without the service (no key, no screen, the port) the usual restart, with the reason in the report.
+fn stay(out: &mut Report, list: &str, marker: &str, stamp: &str, ms: u64, text: &str) {
+    match crate::net::telecomanda::start(crate::net::telecomanda::PORT_DEFAULT) {
+        Ok(started) => {
+            let line = format!("auto: dupa lista: {}; OS-ul ramane pornit {}, apoi reporneste\n", started, text);
+            say(&line);
+            out.add(&line);
+            close_list(list, marker, stamp);
+            STAY.store(true, Ordering::Relaxed);
+            arm(ms);
+        }
+        Err(why) => {
+            let line = format!("auto: dupa lista: telecomanda NU a pornit ({}); repornesc ca de obicei\n", why);
+            say(&line);
+            out.add(&line);
+            finish(list, marker, stamp);
+        }
+    }
+}
+
+/// P6-404: true while the OS stays on after a list (`telecomanda <minute>`) — the time left (ms) until the restart.
+pub fn stay_left_ms() -> Option<u64> {
+    if !STAY.load(Ordering::Relaxed) {
+        return None;
+    }
+    let d = DEADLINE_MS.load(Ordering::Relaxed);
+    (d != 0).then(|| d.saturating_sub(crate::time::uptime_ms().unwrap_or(0)))
+}
+
+static STAY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// The parsed list: commands, and the safety clock.
 struct Plan {
@@ -243,10 +298,14 @@ struct Plan {
     unit: &'static str,
     limit_ms: u64,
     warnings: Vec<String>,
+    /// P6-404 (C-189 step 5): `telecomanda <minute>` = after the list the OS stays on this long (ms) with the remote
+    /// screen started, then restarts; `stay_text` says it for the report ("30 min").
+    stay_ms: u64,
+    stay_text: String,
 }
 
 fn parse(text: &str) -> Plan {
-    let mut p = Plan { commands: Vec::new(), limit: DEFAULT_MINUTES, unit: "min", limit_ms: DEFAULT_MINUTES * 60_000, warnings: Vec::new() };
+    let mut p = Plan { commands: Vec::new(), limit: DEFAULT_MINUTES, unit: "min", limit_ms: DEFAULT_MINUTES * 60_000, warnings: Vec::new(), stay_ms: 0, stay_text: String::new() };
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -262,6 +321,20 @@ fn parse(text: &str) -> Plan {
                 }
                 _ => p.warnings.push(format!("`{}`: minute intre 1 si {}; raman {} min", line, MAX_MINUTES, p.limit)),
             },
+            // P6-404 (C-189 step 5): a setting of the list, not a command.
+            ["telecomanda", n] if n.parse::<u64>().is_ok() => match n.parse::<u64>() {
+                Ok(m) if (1..=MAX_MINUTES).contains(&m) => {
+                    p.stay_ms = m * 60_000;
+                    p.stay_text = format!("{} min", m);
+                }
+                _ => p.warnings.push(format!("`{}`: minute intre 1 si {}; OS-ul nu ramane pornit dupa lista", line, MAX_MINUTES)),
+            },
+            #[cfg(feature = "test-auto")]
+            ["telecomanda-test-secunde", n] if n.parse::<u64>().is_ok() => {
+                let s = n.parse::<u64>().unwrap_or(5).max(1);
+                p.stay_ms = s * 1000;
+                p.stay_text = format!("{} s", s);
+            }
             // Test builds: seconds, so the scenario with a stuck command ends quickly.
             #[cfg(feature = "test-auto")]
             ["ceas-test-secunde", n] if n.parse::<u64>().is_ok() => {
@@ -330,9 +403,11 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["run", "kronos" | "kronos-calcul", ..] => Ok(()),
         ["run", ..] => Err("programul nu e pe lista alba (doar kronos, kronos-calcul)"),
         ["reboot", ..] => Err("repornirea o face bucla, la final"),
+        // P6-400 (C-188): the signed disk line; its own gate (signature, number, hub/permite-disc) is in agentplaca.rs.
+        ["agent-disc", ..] => Ok(()),
         ["test-placa", ..] => Err("test-placa scrie in placa video: doar cu cheile lui Adrian (verificate cand vine comanda)"),
         #[cfg(feature = "test-auto")]
-        ["test-blocheaza" | "test-jurnal" | "test-asteapta", ..] => Ok(()),
+        ["test-blocheaza" | "test-jurnal" | "test-asteapta" | "test-panica", ..] => Ok(()),
         _ => Err("comanda nu e pe lista alba"),
     }
 }
@@ -499,6 +574,14 @@ fn interrupted(list: &str, marker: &str, report: &str, stamp: &str) -> ! {
 /// List renamed, marker removed, restart.
 fn finish(list: &str, marker: &str, stamp: &str) -> ! {
     DEADLINE_MS.store(0, Ordering::Relaxed);
+    close_list(list, marker, stamp);
+    crate::info!("auto: lista terminata, repornesc");
+    say("auto: repornesc\n");
+    crate::power::reboot(None)
+}
+
+/// List renamed (never runs twice), marker removed, everything on the stick.
+fn close_list(list: &str, marker: &str, stamp: &str) {
     let done = free_name(&format!("{}/teste-facut-{}", DIR, stamp));
     match fs::rename(list, &done) {
         Ok(()) => say(&format!("auto: lista redenumita: {}\n", done)),
@@ -511,9 +594,6 @@ fn finish(list: &str, marker: &str, stamp: &str) -> ! {
     let _ = fs::remove(marker);
     let _ = fs::flush(DIR);
     crate::info!("auto: {}", fs::flush_all());
-    crate::info!("auto: lista terminata, repornesc");
-    say("auto: repornesc\n");
-    crate::power::reboot(None)
 }
 
 /// P6-109 (C-159): a live session in the list pushes the safety clock to at least `ms` from now while it works
@@ -556,6 +636,12 @@ fn watchdog() {
         crate::sched::sleep_ms(250);
         let deadline = DEADLINE_MS.load(Ordering::Relaxed);
         if deadline != 0 && crate::time::uptime_ms().unwrap_or(0) >= deadline {
+            if STAY.load(Ordering::Relaxed) {
+                crate::info!("auto: telecomanda: timpul de dupa lista s-a terminat, repornesc");
+                crate::serial_println!("auto: TIMPUL DE DUPA LISTA S-A TERMINAT: repornesc");
+                let _ = fs::flush_all();
+                crate::power::reboot(None);
+            }
             crate::error!("auto: ceasul de siguranta: lista nu a terminat la timp, repornesc");
             crate::serial_println!("auto: CEASUL DE SIGURANTA: repornesc");
             crate::power::reboot(None);

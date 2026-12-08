@@ -55,15 +55,66 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
 
 ## Wi-Fi (C-118, pasul W0: doar citire)
 
-- `wifi.rs` — comanda `wifi` / `wifi identifica` (P6-88): funcțiile Intel de clasă 02:80 din PCI (AX201 = `8086:43F0`, CNVi la
+- `wifi/mod.rs` — comanda `wifi` / `wifi identifica` (P6-88): funcțiile Intel de clasă 02:80 din PCI (AX201 = `8086:43F0`, CNVi la
   `00:14.3` pe ASUS TUF F15): ID-uri, subsistem, revizie, integrat (magistrala 0 = CNVi) sau pe M.2, Command, starea D, BAR-uri,
   legătura PCIe, lista de capabilități; **doar dacă** firmware-ul a lăsat placa în D0 cu Memory Space pornit, cinci registre CSR
   (`HW_IF_CONFIG`, `RESET`, `GP_CNTRL`, `HW_REV`, `HW_RF_ID`) prin fereastra doar-citire a nivelului 0 GPU. Zero scrieri. Intră și
   în `test tot` (rândul „wifi”) și în `analiza` (componenta `wifi_adapter`). Pașii următori (W1–W4) în `docs/WIFI.md`.
 - **Test:** scenariul `wifi` (fără placă → „nicio placa Wi-Fi Intel”; `wifi identifica --sim` citește dispozitivul QEMU `edu`
   prin fereastră: `HW_IF_CONFIG@000=010000ed`), `analiza-gpu` (componenta în JSON), `testtot`; decodarea testată la pornire.
-- **Surse:** iwlwifi (`iwl-csr.h`, GPL-2.0 OR BSD-3) citit doar ca specificație — offset-uri și câmpuri, codul e scris de noi;
+- **Surse:** iwlwifi (`iwl-csr.h`, `iwl-prph.h`, `iwl-fh.h`, `fw/file.h`, `fw/api/ctxt-info.h`, `fw/api/alive.h`, `fw/api/cmdhdr.h`, `fw/api/rx.h`, `pcie/ctxt-info.c`, `pcie/trans-gen2.c`, `pcie/internal.h`; GPL-2.0 OR BSD-3) citit doar ca specificație — offset-uri și câmpuri, codul e scris de noi;
   PCI Local Bus / PCI Express Base. Firmware-ul Intel și driverul Windows nu se deschid (licența).
+- `wifi/ieee80211.rs` (P6-TUF-91 pasul 1, pentru W2): cititorul cadrelor beacon / probe response (IEEE 802.11-2020 §9.3.3,
+  §9.4.2): BSSID, SSID (sau „ascunsă”), canalul (DS Parameter Set, altfel HT Operation), securitatea din RSN / WPA / bitul
+  Privacy (deschisă, WEP, WPA, WPA2, WPA3, WPA2/WPA3, Enterprise, OWE). Un cadru cu elemente care trec de capăt e refuzat întreg.
+  `report_line` = rândul pentru hub: doar numărul de rețele și canalele, niciodată nume sau adrese.
+  **Test:** la pornire (build-urile de test), cu cadre construite de test: 9 feluri de securitate, rețele ascunse, probe
+  response cu HT Control, 7 cadre stricate refuzate.
+- `wifi/fw.rs` (pasul 2, pentru W1): citirea fișierului de firmware `.ucode` doar ca „cutie”: antetul (`IWL\n`), lista de
+  înregistrări TLV cu lungimile verificate, secțiunile de memorie (primul procesor, al doilea, paginare, după separatori),
+  versiunea, capabilitățile, numărul de canale de scanare. Conținutul firmware-ului nu se citește niciodată. Fișierul e primit doar
+  dacă suma lui SHA-256 e cea scrisă de Adrian în `/usb/firmware/SUME.txt` (formatul `sha256sum`) și dacă e pentru
+  versiunea API 77. Testele folosesc o imagine **inventată** (`build_test_image`, același format, octeți aleși de noi).
+  **Test:** la pornire: imaginea bună, suma bună / lipsă / greșită, altă versiune, 5 fișiere stricate.
+- `wifi/regs.rs`, `dma.rs`, `pornire.rs` (pasul 3, W1): pornirea firmware-ului pe familia 22000 (AX201 = Qu / QuZ).
+  - Pașii: placa gata (`NIC_READY`, altfel `PREPARE` și încă o încercare), ceasul MAC (`INIT_DONE` → `MAC_CLOCK_READY`),
+    inelele RX (64 de descriptori, 56 de buffere de 4 KiB, starea) și inelul de comenzi (32 de TFD-uri lungi), structura
+    „context info” (1792 de octeți) cu secțiunile firmware-ului copiate în memoria DMA (LMAC, UMAC, paginare), adresa ei în
+    `CSR_CTXT_INFO_BA`, `UREG_CPU_INIT_RUN` = 1 prin registrele PRPH, apoi ALIVE pe inelul RX (cel mult 1 s): starea `CAFE`
+    și versiunile LMAC / UMAC.
+  - `stop`: întreruperile mascate, `SW_RESET`, ceasul eliberat.
+  - Memoria DMA e un singur bloc continuu între 16 MiB și 4 GiB, păzit (`frame::pin`, „wifi”) și păstrat pentru pornirile
+    următoare. Paza refuză oricum eliberarea paginilor pe care placa le-ar putea citi.
+  - Radioul nu emite nimic.
+  - **De verificat pe placă** (nu erau în părțile citite din specificație; placa imitată folosește aceleași valori):
+    - biții `NIC_READY` / `PREPARE` / `PREPARE_DONE` și felul în care se așteaptă;
+    - forma registrului `HBUS_TARG_WRPTR` pentru cozile de comenzi;
+    - antetul pachetelor RX (lungimea în biții 0–13, aliniere la 64 de octeți);
+    - bitul `HAP_WAKE` (driverul Linux folosește varianta „L1A”, a cărei valoare nu era în fișierele citite).
+- `wifi/imitata.rs` (doar build-urile de test): placa imitată. Răspunde la registrele pornirii, citește din memoria DMA
+  context info și copiile secțiunilor, le compară cu fișierul de firmware, apoi scrie ALIVE pe inelul RX. Modurile ei:
+  bună, `tacuta` (fără ALIVE), `negata` (fără `NIC_READY`), `stricata` (o copie diferă → ALIVE cu starea `DEAD`).
+  **Test:** scenariul `wifi-pornire` (`wifi porneste --sim [tacuta|negata|stricata]`): pornirea reușită cu versiunile din
+  ALIVE, cele trei refuzuri cu motivul lor, placa oprită la sfârșit în toate cazurile.
+- `wifi/comenzi.rs`, `scanare.rs` (pasul 4, W2): comenzile și scanarea **pasivă**.
+  - **Comenzile:** un buffer cu antetul „lat” (cmd, grup, secvență, lungime, versiune) și datele. Un TFD lung pe coada 0 arată
+    spre el, iar `HBUS_TARG_WRPTR` anunță placa. Comenzile vechi (grupul 0) pleacă în grupul „lung” 1. Răspunsul are aceeași
+    secvență. Pachetele cu bitul 15 al secvenței sunt notificări și se păstrează pentru cine le așteaptă.
+  - **După ALIVE:** `INIT_EXTENDED_CFG` (grupul 2, id 3, `IWL_INIT_NVM`), `NVM_ACCESS_COMPLETE` (grupul 0xC, id 0), apoi
+    notificarea `INIT_COMPLETE`. Urmează `TX_ANT_CONFIGURATION` și `SCAN_CFG` (forma redusă, lanțurile).
+  - **`SCAN_REQ_UMAC`:** forma versiunilor 14–17, 1940 de octeți. Versiunea e citită din tabelul de versiuni al
+    firmware-ului (înregistrarea TLV 48); altfel driverul refuză cu versiunea găsită. Cererea are steagurile
+    `PASS_ALL | NTFY_ITER_COMPLETE | FORCE_PASSIVE`, 110 TU pe canal, 13 canale de 2,4 GHz și 25 de 5 GHz. Nicio cerere
+    probe nu pleacă.
+  - **Cadrele auzite:** vin ca `RX_MPDU` (descriptor de 48 de octeți, apoi cadrul, cu 2 octeți mai târziu dacă e PAD) și
+    trec prin `ieee80211::parse`. Pentru fiecare BSSID se păstrează semnalul cel mai puternic.
+  - **Sfârșitul:** `SCAN_COMPLETE_UMAC` cu starea 1 (terminată). După 10 s fără ea, driverul trimite `SCAN_ABORT_UMAC` și
+    oprește placa.
+  - **De verificat pe placă:** numărul înregistrării TLV a versiunilor (48), banda în steagurile canalului, semnalul din
+    energiile lanțurilor (-energie = dBm) și forma comenzii de antene (o mască de 32 de biți).
+  - **Test:** la pornire (cererea, citirea `RX_MPDU`) și scenariul `wifi-scanare` (`wifi scaneaza --sim`). Placa imitată aude
+    4 rețele inventate (una ascunsă), fiecare de două ori, plus un cadru tăiat. Driverul le arată după semnal, ignoră cadrul
+    stricat și scrie rândul de raport fără nume: „4 retele; canale: 1, 6, 11, 36”.
 
 ## Plăci video (nivel 0, doar citire)
 

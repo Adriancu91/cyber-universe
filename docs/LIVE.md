@@ -247,3 +247,59 @@ Fișierele secrete nu se arată; scrieri pe disc doar pe partiții `cyber.rw`; p
    `os/live`: întâi doar citiri (`hw`, `mem`, `stare`, `gpu stare`), apoi probele de refuz (semnătură greșită, număr greșit,
    comandă repetată, `gpu lant` fără `permite-live-placa`), la sfârșit `gata`.
 3. Compară `ecou` din fiecare `r-NNNN.json` cu ce ai trimis, octet cu octet.
+
+## `pregateste-disc` de la distanță (P6-400, comanda C-188)
+
+Pentru SSD-ul SATA al workstation-ului, fără Adrian la tastatură. Trei porți, toate în nucleu (`kernel/src/shell/agentplaca.rs`):
+
+1. **Semnătura centrului** — aceeași ca la `test-placa` prin canalul agentului (P6-223): HMAC-SHA-256 cu `/usb/hub/live.cheie`
+   peste `cyber-agent-1\n<nr>\n<comanda>` (`tools/agent-semneaza.py` al centrului merge neschimbat).
+2. **Numărul o singură dată** — același jurnal ca la placă (`/usb/hub/agent-placa.txt`): numărul trebuie să fie mai mare decât tot ce s-a luat.
+3. **Fișierul `/usb/hub/permite-disc`** pe stick (pus de centru doar pentru pornirea respectivă).
+
+Comanda semnată: `pregateste-disc-semnat <sectoare> sata <partitie>` (ex. Kingston-ul: `pregateste-disc-semnat 468862128 sata 2`).
+
+- **Pe canalul agentului** (`live/os-agent-comenzi.md`): `- 41 · nou · pregateste-disc-semnat 468862128 sata 2 · semn: <64 hex>`.
+- **În `auto/teste.txt`**: `agent-disc 41 <64 hex> pregateste-disc-semnat 468862128 sata 2`.
+
+Garduri: exact UN disc SATA cu acel număr de sectoare (altfel refuz); **discul NVMe (Windows) e refuzat mereu**, orice ar scrie
+comanda; partiția trece aceleași verificări ca de mână (GPT „date de bază”, fără sistem de fișiere la început / la sfârșit, ≥ 90 GiB,
+nu EFI / recuperare / rezervată / „cerută de platformă”). Raportul are tabela de partiții ÎNAINTE și DUPĂ (fără serii de disc) și
+rândul `pregateste-disc: GATA: … cu cyber.rw`; un refuz se termină cu `REFUZAT: …` și nu scrie nimic. Proba: scenariul QEMU
+`pregateste-disc-semnat` (Kingston SATA + NVMe-ul cu Windows atașate împreună).
+
+## Ecranul la distanță — vedere și control (P6-399 pașii 2 și 4, comanda C-189)
+
+- În OS: `telecomanda porneste` (portul 2324), `telecomanda stare`, `telecomanda opreste`. Cheia: fișierul `telecomanda.cheie`
+  pe stick sau pe disc (cel puțin 16 caractere, **altă cheie decât `remote.cheie`**, niciodată în repo sau în hub). Fără cheie nu pornește.
+- Pe calculatorul care se uită (TUF / Windows, Python simplu, nimic de instalat):
+  `python tools/telecomanda-client.py <adresa OS-ului> --cheie telecomanda.cheie --png ecran.png` — rescrie `ecran.png` la fiecare cadru.
+- Ce merge: ecranul tăiat în plăci 64×64, doar plăcile schimbate, fiecare comprimată (serii de aceeași culoare); cel mult 5 cadre pe
+  secundă; conexiunea criptată ca la `remote` (X25519 + ChaCha20-Poly1305), cu etichete proprii. Cheie greșită → `GRESIT`; 3 la rând →
+  pauză 60 s; 10 → serviciul se oprește. Fiecare conexiune apare în jurnal. Fără control (mai jos), nimic din ce trimite clientul nu ajunge la
+  tastatură sau mouse. Ecranul nu se scrie nicăieri (nici pe stick, nici în hub).
+- În QEMU (scenariul `telecomanda`): ecranul 1280×800 = 260 de plăci, primul cadru ~250 KiB în loc de 4 MB; după 5 rânduri noi vin doar
+  plăcile schimbate; copia clientului are aceeași sumă ca ecranul OS-ului (verificat de două ori).
+- **Controlul (pasul 4, P6-399):** sesiunea începe doar cu vedere. Clientul trimite `control` → OS-ul arată **pe ecranul lui** o
+  parolă unică de 8 cifre (valabilă 2 minute; nu ajunge în jurnal, în rapoarte sau în hub). `parola <cod>` (merge și `1234 5678`)
+  pornește controlul; 3 parole greșite → controlul e blocat în sesiunea aceea. Apoi, câte un rând:
+  `tasta Enter|Backspace|Tab|Esc|Stanga|Dreapta|Sus|Jos|Home|End|Delete|F1|Spatiu|<o literă>|Ctrl-<literă>`,
+  `text <text>` (cel mult 200 de caractere, cu diacritice), `mouse <dx> <dy> <butoane 0-7>`, `clic <x> <y> [stanga|dreapta]`,
+  `atingere <x> <y>` (clicul și atingerea doar cu desktopul pornit); `vedere` = înapoi la doar vedere. Răspunsurile vin ca `TXT …`.
+- Gardurile controlului: refuzat și oprit pe loc cât placa e ocupată (o comandă de placă rulează, `laborator-ocupat.txt` nu spune
+  LIBER, `auto/teste.txt` pe stick, o versiune în încercare, o lucrare lungă); cât e pornit, shell-ul refuză orice rând care scrie în
+  placa video și sesiunile `live` (ca la `live`); pe calculator `telecomanda vedere` ia înapoi tastatura și mouse-ul, `telecomanda
+  opreste` oprește tot. Ecranul blocat rămâne blocat (parola lui se cere ca de obicei).
+- Limită de acum: parola unică se scrie în consola de text; **cât rulează desktopul, consola nu se vede**, deci controlul se cere
+  înainte de `desktop` (sau parola într-o fereastră a desktopului — pasul următor).
+- În QEMU (scenariul `telecomanda`, partea 2): fără control tastele sunt refuzate; `control` → parola (în versiunea de test și pe
+  portul serial, ca s-o poată citi testul), una greșită refuzată, cea bună acceptată, textul cu diacritice + Enter și mouse-ul ajung în
+  cozile nucleului exact; clicul fără desktop refuzat cu motivul; o comandă de placă oprește controlul pe loc și `control` e refuzat
+  până se termină; a treia verificare a ecranului = aceeași sumă.
+- **Pornirea de probă din listă (pasul 5, P6-404):** rândul `telecomanda <minute>` (1–120) în `auto\teste.txt` nu e o comandă, ci o
+  setare a listei: după ultimul rând, OS-ul pornește `telecomanda` (portul 2324, cheia `telecomanda.cheie` de pe stick), închide lista
+  (redenumită, ca de obicei), merge mai departe la desktop și **repornește singur după <minute>** (înapoi în Windows). Raportul listei
+  spune ora și adresa; `telecomanda stare` arată cât a mai rămas. Fără cheie (sau fără rețea / ecran) motivul intră în raport și
+  repornirea vine imediat, ca la orice listă. Nimic pentru placa video. Exemplu pentru proba de ~30 min: o listă cu `uptime` și
+  `telecomanda 30`. Proba: scenariile QEMU `auto-telecomanda` și `auto-telecomanda-fara-cheie`.
+- Urmează: fila „Ecran OS” în panoul de pe TUF (pasul 3, cu laboratorul), apoi proba de ~30 min pe workstation.

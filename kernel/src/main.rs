@@ -389,6 +389,8 @@ fn run_tests() -> ! {
     test_tcp();
     #[cfg(feature = "test-remote")]
     test_remote();
+    #[cfg(feature = "test-telecomanda")]
+    test_telecomanda();
     #[cfg(feature = "test-appnet")]
     test_appnet();
     #[cfg(feature = "test-crypto")]
@@ -627,6 +629,12 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-pregatire")]
     test_prepare_disk();
+
+    #[cfg(feature = "test-pregatire-sata")]
+    test_prepare_sata();
+
+    #[cfg(feature = "test-pregatire-semnat")]
+    test_prepare_signed();
 
     #[cfg(feature = "test-confidentialitate")]
     test_privacy();
@@ -2798,6 +2806,166 @@ fn test_prepare_disk() {
     serial_println!("test: pregatire OK");
 }
 
+/// P6-400 (C-188), scenario `pregateste-disc-semnat`: the Kingston SATA disk of P6-394 plus the NVMe disk of P6-365
+/// (Windows' disk, with its own empty ~93 GiB partition that WOULD pass by hand). `agent-disc` must refuse, with nothing
+/// written: no `permite-disc`, a wrong signature, a wrong size, the NVMe kind, the MSR; then the good line formats
+/// partition 2 of the SATA disk only (table, MSR, GPT backup and the whole NVMe table area unchanged), and the same line
+/// again is refused (number taken). The pure gate and the disk choice (two matches) are checked too.
+#[cfg(feature = "test-pregatire-semnat")]
+fn test_prepare_signed() {
+    use alloc::format;
+    use alloc::string::String;
+    shell::agentplaca::disk_self_test();
+    assert!(fs::pregatire::pick_self_test(), "test pregatire-semnat: alegerea discului");
+    let (_, sata) = block::devices().into_iter().find(|(_, n, _)| *n == "sata").map(|(i, _, d)| (i, d)).expect("test: discul SATA");
+    let (_, nvme) = block::devices().into_iter().find(|(_, n, _)| *n == "nvme").map(|(i, _, d)| (i, d)).expect("test: discul NVMe");
+    let sum = |dev: &alloc::sync::Arc<dyn block::BlockDevice>, start: u64, count: u64| -> u64 {
+        let mut buf = alloc::vec![0u8; 64 * 512];
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut lba = start;
+        while lba < start + count {
+            let n = (start + count - lba).min(64);
+            dev.read(lba, &mut buf[..n as usize * 512]).expect("test: citire");
+            for &b in &buf[..n as usize * 512] {
+                h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+            }
+            lba += n;
+        }
+        h
+    };
+    let e2 = fs::part::list(sata.as_ref()).into_iter().find(|e| e.number == 2).expect("test: partitia 2");
+    let snapshot = || -> alloc::vec::Vec<u64> {
+        let mut v: alloc::vec::Vec<u64> = [(0u64, 34u64), (34, 32768), (sata.sectors() - 33, 33)].iter().map(|&(s, c)| sum(&sata, s, c)).collect();
+        // The NVMe disk: its table and the first sectors of every partition.
+        v.push(sum(&nvme, 0, 34));
+        for e in fs::part::list(nvme.as_ref()) {
+            v.push(sum(&nvme, e.start, 16));
+        }
+        v
+    };
+    let p2_head = || sum(&sata, e2.start, 16);
+    let before = snapshot();
+    let p2_before = p2_head();
+    let _ = fs::create("/etc/hub", fs::Kind::Dir);
+    let put = |p: &str, d: &[u8]| {
+        let _ = fs::create(p, fs::Kind::File);
+        fs::write(p, 0, d).expect("test: scriere");
+    };
+    let key = b"cheie-de-proba-pregateste-disc-semnat-P6-400";
+    put("/etc/hub/live.cheie", key);
+    let _ = fs::remove("/etc/hub/permite-disc");
+    let kingston = format!("{}", sata.sectors());
+    let line = |nr: u32, cmd: &str, sig: Option<&str>| -> String {
+        let s = sig.map(String::from).unwrap_or_else(|| shell::agentplaca::sign(key, nr, cmd));
+        let out = shell::live::run_captured_pub(&format!("agent-disc {} {} {}", nr, s, cmd));
+        for r in out.lines() {
+            info!("test: pregatire-semnat: [{}] {}", nr, r);
+        }
+        out
+    };
+    let good = format!("pregateste-disc-semnat {} sata 2", kingston);
+    // 1. No permite-disc on the stick.
+    assert!(line(1, &good, None).contains("REFUZAT: comanda scrie pe disc: fara fisierul hub/permite-disc"), "test pregatire-semnat: fara permite-disc");
+    put("/etc/hub/permite-disc", b"da\n");
+    // 2. Wrong signature.
+    assert!(line(2, &good, Some(&"ab".repeat(32))).contains("REFUZAT: semnatura gresita"), "test pregatire-semnat: semnatura");
+    // 3. Wrong size (one sector more).
+    let wrong = format!("pregateste-disc-semnat {} sata 2", sata.sectors() + 1);
+    assert!(line(3, &wrong, None).contains("niciun disc SATA cu"), "test pregatire-semnat: marimea");
+    // 4. The NVMe disk, with its right size and its partition that passes by hand: refused anyway.
+    let nv = format!("pregateste-disc-semnat {} nvme 3", nvme.sectors());
+    assert!(line(4, &nv, None).contains("discul NVMe (cu Windows) nu se pregateste niciodata"), "test pregatire-semnat: NVMe");
+    let nv2 = format!("pregateste-disc-semnat {} sata 3", nvme.sectors());
+    assert!(line(5, &nv2, None).contains("niciun disc SATA cu"), "test pregatire-semnat: NVMe numit sata");
+    // 5. The MSR of the SATA disk.
+    let msr = format!("pregateste-disc-semnat {} sata 1", kingston);
+    let r = line(6, &msr, None);
+    assert!(r.contains("tabela INAINTE") && r.contains("rezervata Microsoft") && r.contains("REFUZAT"), "test pregatire-semnat: MSR");
+    assert!(snapshot() == before && p2_head() == p2_before, "test pregatire-semnat: un refuz a scris ceva");
+    serial_println!("test: pregatire-semnat: fara permite-disc / semnatura gresita / marime gresita / NVMe / MSR: refuzat, nimic scris");
+    // 6. The good line.
+    let done = line(7, &good, None);
+    assert!(done.contains("tabela INAINTE") && done.contains("pregateste-disc: GATA: disc") && done.contains("tabela DUPA"), "test pregatire-semnat: formatarea");
+    assert!(!done.contains("REFUZAT"), "test pregatire-semnat: refuz la linia buna");
+    assert!(snapshot() == before, "test pregatire-semnat: s-a schimbat ceva in afara partitiei 2 a discului SATA");
+    serial_println!("test: pregatire-semnat: tabela, MSR, copia GPT si discul NVMe neatinse (sume la fel)");
+    let fat = fs::fat32::Fat32::new(alloc::boxed::Box::new(block::Partition::new(
+        alloc::boxed::Box::new(block::Shared(sata.clone())), e2.start, e2.sectors,
+    ))).expect("test: FAT32 nou");
+    assert!(fat.writable(), "test pregatire-semnat: fara cyber.rw");
+    serial_println!("test: pregatire-semnat: FAT32 deschis de OS, cu cyber.rw");
+    // 7. The same signed line again (number taken), and a fresh number on the now formatted partition.
+    assert!(line(7, &good, None).contains("comanda repetata"), "test pregatire-semnat: repetata");
+    assert!(line(8, &good, None).contains("are deja FAT"), "test pregatire-semnat: a doua oara");
+    let journal = String::from_utf8(fs::read_all("/etc/hub/agent-placa.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(journal.contains("7 incepe") && journal.contains("7 gata"), "test pregatire-semnat: jurnalul numerelor");
+    // 8. The list allows the line (its own gate decides); `pregateste-disc` itself stays off the list.
+    assert!(shell::auto::allowed(&format!("agent-disc 9 {} {}", "0".repeat(64), good)).is_ok(), "test pregatire-semnat: lista");
+    assert!(shell::auto::allowed("pregateste-disc 1 2 123456").is_err(), "test pregatire-semnat: pregateste-disc pe lista");
+    serial_println!("test: pregatire-semnat OK");
+}
+
+/// P6-394 (C-184, 7 Dec 09:18), scenario `pregateste-disc-sata`: Adrian's SATA SSD as Windows left it — a Kingston
+/// SV300S37A240G (468 862 128 sectors) on the AHCI controller, cleaned with diskpart (`clean`, `convert gpt`): a
+/// Microsoft-reserved partition, then ONE basic-data partition to the end of the disk, RAW, with old data of the Acer's
+/// Windows still inside (and an old NTFS boot sector in the reserved partition). The reserved one must be refused, the big
+/// one (~223.5 GiB) accepted and formatted; the table, the reserved partition and the GPT backup must stay the same.
+#[cfg(feature = "test-pregatire-sata")]
+fn test_prepare_sata() {
+    use alloc::string::String;
+    use fs::pregatire;
+    let run = |args: &[&str]| -> String {
+        let rows = pregatire::command(args);
+        for r in &rows {
+            info!("test: pregatire-sata: {}", r);
+        }
+        rows.join("\n")
+    };
+    let (sata, dev) = block::devices().into_iter().find(|(_, n, _)| *n == "sata").map(|(i, _, d)| (i, d)).expect("test: discul SATA");
+    serial_println!("test: pregatire-sata: discul SATA are {} sectoare", dev.sectors());
+    let sum = |start: u64, count: u64| -> u64 {
+        let mut buf = alloc::vec![0u8; 64 * 512];
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut lba = start;
+        while lba < start + count {
+            let n = (start + count - lba).min(64);
+            dev.read(lba, &mut buf[..n as usize * 512]).expect("test: citire");
+            for &b in &buf[..n as usize * 512] {
+                h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+            }
+            lba += n;
+        }
+        h
+    };
+    // The table, the reserved partition (with the old NTFS boot sector at 2048), the GPT backup at the end.
+    let ranges = [(0u64, 34u64), (34, 32768), (dev.sectors() - 33, 33)];
+    let before: alloc::vec::Vec<u64> = ranges.iter().map(|&(s, c)| sum(s, c)).collect();
+    let list = run(&[]);
+    let d = alloc::format!("disc {} (sata)", sata);
+    let has = |t: &str, a: &str, b: &str| t.lines().any(|l| l.contains(a) && l.contains(b));
+    assert!(has(&list, &alloc::format!("{} partitia 1", d), "nu: tipul e rezervata Microsoft"), "test pregatire-sata: MSR");
+    assert!(has(&list, &alloc::format!("{} partitia 2", d), "223.5 GiB"), "test pregatire-sata: marimea");
+    assert!(has(&list, &alloc::format!("{} partitia 2", d), "SE POATE PREGATI"), "test pregatire-sata: partitia mare");
+    let n = alloc::format!("{}", sata);
+    assert!(run(&[&n, "1"]).contains("refuzat"), "test pregatire-sata: MSR fara refuz");
+    let shown = run(&[&n, "2"]);
+    let code = shown.split_whitespace().last().expect("test: codul").parse::<u32>().expect("test: codul e numar");
+    let e2 = fs::part::list(dev.as_ref()).into_iter().find(|e| e.number == 2).expect("test: partitia 2");
+    let (p2, len) = (e2.start, e2.sectors);
+    let done = run(&[&n, "2", &alloc::format!("{}", code)]);
+    assert!(done.contains("GATA") && done.contains("cu cyber.rw"), "test pregatire-sata: formatarea");
+    let after: alloc::vec::Vec<u64> = ranges.iter().map(|&(s, c)| sum(s, c)).collect();
+    assert!(after == before, "test pregatire-sata: s-a schimbat ceva in afara partitiei 2");
+    serial_println!("test: pregatire-sata: tabela, MSR si copia GPT neatinse (sume la fel)");
+    let fat = fs::fat32::Fat32::new(alloc::boxed::Box::new(block::Partition::new(
+        alloc::boxed::Box::new(block::Shared(dev.clone())), p2, len,
+    ))).expect("test: FAT32 nou");
+    assert!(fat.writable(), "test pregatire-sata: fara cyber.rw");
+    serial_println!("test: pregatire-sata: FAT32 de 223 GiB deschis de OS, cu cyber.rw");
+    assert!(has(&run(&[]), &alloc::format!("{} partitia 2", d), "are deja FAT"), "test pregatire-sata: a doua oara");
+    serial_println!("test: pregatire-sata OK");
+}
+
 #[cfg(feature = "test-pregatire")]
 fn shell_refuses(line: &str) -> bool {
     shell::auto::allowed(line).is_err() && shell::hubcmd::allowed(line).is_err()
@@ -3828,6 +3996,86 @@ fn test_remote() {
         sched::sleep_ms(100);
     }
     info!("test: remote: serviciul oprit din sesiune; {}", remote::status());
+}
+
+/// The remote screen (P6-399, C-189 step 2). The harness's client (tools/telecomanda-test.py, started by
+/// tools/before-telecomanda.sh) connects through QEMU's port forward: three wrong keys, the pause, then the right key:
+/// the whole screen, a check (its copy = the screen here), new text on the screen, only the changed tiles, a second
+/// check, then `gata`. Here: no key -> no start; key on the disk -> start; write text while the client watches.
+#[cfg(feature = "test-telecomanda")]
+fn test_telecomanda() {
+    use net::telecomanda as t;
+    t::self_test();
+    assert!(proc::rights::is_secret("/disk/telecomanda.cheie"), "test: telecomanda.cheie trebuie sa fie fisier secret");
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    fs::rename("/disk/telecomanda.cheie", "/disk/telecomanda.ascuns").expect("test: cheia de test lipseste de pe disc");
+    match t::start(t::PORT_DEFAULT) {
+        Err(msg) if msg.contains("lipseste cheia") => info!("{}", msg),
+        other => panic!("test: telecomanda a pornit fara cheie: {:?}", other),
+    }
+    fs::rename("/disk/telecomanda.ascuns", "/disk/telecomanda.cheie").expect("test: cheia inapoi");
+    info!("test: telecomanda: astept clientul");
+    t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
+    assert!(t::start(t::PORT_DEFAULT).is_err(), "test: al doilea start trebuia refuzat");
+    // While someone watches, write a few lines on the screen (the console), so the client sees tiles change.
+    let deadline = arch::x86_64::apic::ticks() + 90 * arch::x86_64::apic::HZ;
+    while !t::watching() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu s-a uitat ({})", t::status());
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(1500);
+    for i in 0..5 {
+        gfx::console::_print(format_args!("TELECOMANDA: rand nou pe ecran {} ABCDEFGHIJKLMNOPQRSTUVWXYZ\n", i));
+    }
+    info!("test: telecomanda: am scris 5 randuri pe ecran");
+    // Step 4: the client asks for control, reads the one-time password, types a line and moves the mouse.
+    while !t::controlling() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a luat controlul ({})", t::status());
+        sched::sleep_ms(50);
+    }
+    info!("test: telecomanda: {}", t::status());
+    let mut typed = alloc::string::String::new();
+    loop {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: tastele nu au ajuns (pana acum: {:?})", typed);
+        match drivers::keyboard::read_key() {
+            Some(drivers::keyboard::Key::Enter) => break,
+            Some(drivers::keyboard::Key::Char(c)) => typed.push(c),
+            Some(other) => panic!("test: tasta neasteptata {:?}", other),
+            None => sched::sleep_ms(20),
+        }
+    }
+    assert_eq!(typed, "salut de pe telefon ăîșțâ", "test: textul tastat de la distanta");
+    let m = loop {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: mouse-ul nu a ajuns");
+        match input::read_mouse() {
+            Some(m) => break m,
+            None => sched::sleep_ms(20),
+        }
+    };
+    assert_eq!((m.dx, m.dy, m.buttons), (5, -3, 1), "test: mouse-ul de la distanta");
+    info!("test: telecomanda: tastele si mouse-ul au ajuns: {:?}, mouse {} {} {}", typed, m.dx, m.dy, m.buttons);
+    // A board command starts: control goes away at once, and is refused until it ends.
+    {
+        let _board = t::board_busy();
+        info!("test: telecomanda: placa ocupata (comanda de placa simulata)");
+        while t::controlling() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test: controlul nu s-a oprit cat placa e ocupata");
+            sched::sleep_ms(50);
+        }
+        info!("test: telecomanda: controlul oprit cat placa e ocupata");
+        sched::sleep_ms(4000);
+    }
+    info!("test: telecomanda: placa libera");
+    while t::watching() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a terminat ({})", t::status());
+        sched::sleep_ms(100);
+    }
+    assert!(t::stop(), "test: serviciul trebuia sa mearga");
+    while t::running() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: serviciul nu s-a oprit");
+        sched::sleep_ms(50);
+    }
+    info!("test: telecomanda: gata; {}", t::status());
 }
 
 /// Programs on the network (P5-05): /bin/fetch downloads the test page over TCP, /bin/udp talks to the UDP
@@ -5068,8 +5316,9 @@ fn test_navigator_public() {
         for c in url.chars() {
             key(Key::Char(c), 40);
         }
-        // Every stylesheet and picture is its own HTTPS connection: give each page time.
-        key(Key::Enter, 60000);
+        // Every stylesheet and picture is its own HTTPS connection: give each page time. P6-395: 90 s was too short
+        // on a slow GitHub machine (CI 621: the blog's title came after the screenshot line), so 150 s.
+        key(Key::Enter, 150000);
     }
     serial_println!("NAVIGATOR-PUBLIC: captura");
     sched::sleep_ms(1500);
@@ -7745,8 +7994,47 @@ fn test_keyboard() {
     info!("test: tastatura OK");
 }
 
+/// P6-391: set on the first panic; a panic inside the handler (e.g. the heap is full and the message needs memory) goes
+/// straight to the end.
+static PANICKING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-391 (centre note 7 Dec 06:03): after a panic during the automatic list nobody sees the screen and the safety clock
+/// thread no longer runs, so the workstation stayed in the OS all night. Here the machine restarts by itself after ~15 s
+/// (busy wait on the TSC, interrupts may be off); the next boot from the stick finds `auto/in-lucru.txt` and writes
+/// INTRERUPT in the report. Attended (no list) the screen keeps the message, as before.
+/// P6-391: how long the screen keeps the message before the unattended restart (test builds: 1 s).
+#[cfg(not(feature = "qemu-test"))]
+const PANIC_REBOOT_US: u64 = 15_000_000;
+#[cfg(feature = "qemu-test")]
+const PANIC_REBOOT_US: u64 = 1_000_000;
+
+/// Test builds outside a list: QEMU exits with the failure code (scenario `panic`), as before P6-391.
+fn panic_end() -> ! {
+    if shell::auto::unattended() {
+        let t0 = time::since_boot_us();
+        let mut spins: u64 = 0;
+        loop {
+            core::hint::spin_loop();
+            spins += 1;
+            match (t0, time::since_boot_us()) {
+                (Some(a), Some(b)) if b.saturating_sub(a) >= PANIC_REBOOT_US => break,
+                (None, _) | (_, None) if spins > 300_000_000 => break,
+                _ => {}
+            }
+        }
+        power::reboot(None)
+    }
+    #[cfg(feature = "qemu-test")]
+    qemu::exit(qemu::ExitCode::Failed);
+    #[cfg(not(feature = "qemu-test"))]
+    halt_forever()
+}
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
+    if PANICKING.swap(true, core::sync::atomic::Ordering::SeqCst) {
+        panic_end();
+    }
     // The panicking code may hold an output lock; break it so the message always gets out.
     drivers::serial::force_unlock();
     gfx::console::force_unlock();
@@ -7756,8 +8044,8 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     }
     // P6-98 (C-148 point 1): the gpu journal's held rows go to the stick first (never waits for a lock).
     drivers::gpu_i6::panic_flush();
-    #[cfg(feature = "qemu-test")]
-    qemu::exit(qemu::ExitCode::Failed);
-    #[cfg(not(feature = "qemu-test"))]
-    halt_forever();
+    if shell::auto::unattended() {
+        error!("PANIC in lista automata: repornesc in ~{} s (la urmatoarea pornire de pe stick raportul primeste INTRERUPT)", PANIC_REBOOT_US / 1_000_000);
+    }
+    panic_end()
 }

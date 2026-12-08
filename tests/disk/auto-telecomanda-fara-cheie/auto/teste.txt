@@ -1,0 +1,3 @@
+# scenariul auto-telecomanda-fara-cheie (P6-404): fara cheie telecomanda nu porneste, repornirea obisnuita
+telecomanda-test-secunde 8
+uptime

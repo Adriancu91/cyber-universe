@@ -1,0 +1,5 @@
+# scenariul auto-telecomanda (P6-404): dupa lista OS-ul ramane pornit cu telecomanda, apoi reporneste singur
+ceas-test-secunde 60
+telecomanda-test-secunde 8
+uptime
+telecomanda 500

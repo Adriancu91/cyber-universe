@@ -195,7 +195,7 @@ pub fn target(command: &str) -> Result<(String, String), &'static str> {
 
 /// Every `test-placa` option in the one order the line must keep (each at most once); the I9 text carries them as
 /// suffixes in this order. P6-236: shared with `board_refusal_hint`.
-const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, GAP_PROBE, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, PROBA_D3H, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, MM_TC_S8, MM_TC_S8V9, MM_TC_F16, MM_TC_F16_DXDW, Q8_S2, Q8_S2_VITEZA, Q8_S2_INVERS, MM_S8_SPLIT, MM_S8_D3, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_TIER_NARROW, TRAIN_513_DW_V9, TRAIN_513_DW_WIDE, TRAIN_513_DW_FILLED, TRAIN_513_NT_FILLED, TRAIN_513_V10, TRAIN_513_V10_NO_CAP, TRAIN_513_V10_CAP, TRAIN_513_V10_CAP_DW, TRAIN_513_V10_CAP_X16, TRAIN_513_V10_CAP_O16, TRAIN_513_V10_CAP_R, TRAIN_513_V10_CAP_R3, TRAIN_513_V10_OPT, TRAIN_513_V10_OPT2, TRAIN_513_V10_NO_OPT2, TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_NO_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_NO_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS, TRAIN_513_Q8_PP, TRAIN_513_Q8_PMAX, TRAIN_513_Q8_PMAX2, TRAIN_513_Q8_NO_PMAX, TRAIN_513_Q8_WSU, TRAIN_513_Q8_WSF, TRAIN_513_Q8_PF, TRAIN_513_Q8_RW, TRAIN_513_ATTN_V5, TRAIN_513_ATTN_V6, TRAIN_513_ATTN_NO_V5, TRAIN_513_Q8_ACCUM2, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE, VITEZA_513];
+const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, GAP_PROBE, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, PROBA_D3H, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, MM_TC_S8, MM_TC_S8V9, MM_TC_F16, MM_TC_F16_DXDW, Q8_S2, Q8_S2_VITEZA, Q8_S2_INVERS, MM_S8_SPLIT, MM_S8_D3, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_TIER_NARROW, TRAIN_513_DW_V9, TRAIN_513_DW_WIDE, TRAIN_513_DW_FILLED, TRAIN_513_NT_FILLED, TRAIN_513_V10, TRAIN_513_V10_NO_CAP, TRAIN_513_V10_CAP, TRAIN_513_V10_CAP_DW, TRAIN_513_V10_CAP_X16, TRAIN_513_V10_CAP_O16, TRAIN_513_V10_CAP_R, TRAIN_513_V10_CAP_R3, TRAIN_513_V10_OPT, TRAIN_513_V10_OPT2, TRAIN_513_V10_NO_OPT2, TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_NO_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_NO_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS, TRAIN_513_Q8_PP, TRAIN_513_Q8_PMAX, TRAIN_513_Q8_PMAX2, TRAIN_513_Q8_NO_PMAX, TRAIN_513_Q8_WSU, TRAIN_513_Q8_WSF, TRAIN_513_Q8_PF, TRAIN_513_Q8_RW, TRAIN_513_ATTN_V5, TRAIN_513_ATTN_V6, TRAIN_513_ATTN_NO_V5, TRAIN_513_ATTN_F1, TRAIN_513_ATTN_H16, TRAIN_513_ATTN_FA, TRAIN_513_Q8_ACCUM2, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE, VITEZA_513];
 
 /// P6-96: `test-placa [--i9 …]` of the automatic list -> the I9.
 pub fn board_command(command: &str) -> Option<Result<String, &'static str>> {
@@ -818,12 +818,36 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         {
             return Some(Err(FORM));
         }
+        // P6-398 (note C-173_F1_attn-fwd-f1): `attn_fwd_tc_f1` takes `attn_fwd_tc`'s slot, so only in a row with
+        // `--pas-atentie-fwd-tc`, after the step group and the dS choice.
+        let named = |x: &str| out.ends_with(x) || out.contains(&format!("{} ", x));
+        if all[at] == TRAIN_513_ATTN_F1 && !named(TRAIN_513_ATTN_FWD_TC) {
+            return Some(Err(FORM));
+        }
+        // P6-398 (note C-173_D1_attn-ds-f16): the D1 pair takes BOTH slots (dS and dQKV), so only with `--atentie-v4` and
+        // `--atentie-ds`; it replaces v5 (the default) in the dS slot, but never mixes with an explicit `-v6` or witness.
+        if all[at] == TRAIN_513_ATTN_H16
+            && (!named(TRAIN_513_ATTN_V4) || !named(TRAIN_513_ATTN_DS) || named(TRAIN_513_ATTN_V6) || named(TRAIN_513_ATTN_NO_V5))
+        {
+            return Some(Err(FORM));
+        }
+        // P6-405 (note C-173_Fe_pas-atentie-fa): F7 rewrites the attention QMDs last (after the 8-bit rewrites), so only
+        // in a `--pas-q8` row with all four attention slots on the f16 circuits; never with the other attention programs
+        // (`-f1`, `-h16`, `-v6`) nor `-pmax2` (the attention's cbuf changed): `finish_flash` would refuse them.
+        if all[at] == TRAIN_513_ATTN_FA
+            && (!out.contains(&format!("{} ", TRAIN_513_Q8))
+                || ![TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_ATTN_FWD_TC].iter().all(|x| named(x))
+                || [TRAIN_513_ATTN_F1, TRAIN_513_ATTN_H16, TRAIN_513_ATTN_V6, TRAIN_513_Q8_PMAX2].iter().any(|x| named(x)))
+        {
+            return Some(Err(FORM));
+        }
         // P6-366 (note C-170_G3_adunarea-cu-capul-v10): the accumulation N = 2 right after the 8-bit group (any of its
         // options) or the attention's dS choice, in a `--pas-q8` row with `--doua-locuri` (as the proof row of the note).
+        // P6-406 (note C-173_Fe point 7, cyber-gpu `89632df`, T453): also right after `--pas-atentie-fa` (F7 + accumulation).
         if all[at] == TRAIN_513_Q8_ACCUM2
             && !(out.contains(&format!("{} ", TRAIN_513_Q8))
                 && out.contains(&format!("{} ", TRAIN_513_SLOTS))
-                && [TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_NO_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_NO_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS, TRAIN_513_Q8_PP, TRAIN_513_Q8_PMAX, TRAIN_513_Q8_PMAX2, TRAIN_513_Q8_NO_PMAX, TRAIN_513_Q8_WSU, TRAIN_513_Q8_WSF, TRAIN_513_Q8_PF, TRAIN_513_Q8_RW, TRAIN_513_ATTN_V5, TRAIN_513_ATTN_V6, TRAIN_513_ATTN_NO_V5]
+                && [TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_NO_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_NO_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS, TRAIN_513_Q8_PP, TRAIN_513_Q8_PMAX, TRAIN_513_Q8_PMAX2, TRAIN_513_Q8_NO_PMAX, TRAIN_513_Q8_WSU, TRAIN_513_Q8_WSF, TRAIN_513_Q8_PF, TRAIN_513_Q8_RW, TRAIN_513_ATTN_V5, TRAIN_513_ATTN_V6, TRAIN_513_ATTN_NO_V5, TRAIN_513_ATTN_F1, TRAIN_513_ATTN_H16, TRAIN_513_ATTN_FA]
                     .iter()
                     .any(|x| out.ends_with(x)))
         {
@@ -2273,6 +2297,26 @@ pub const TRAIN_513_ATTN_V6: &str = " --pas-atentie-v6";
 /// [`TRAIN_513_ATTN_V5`] by default (os-576: −0,31 ms, same numbers); this witness at its place keeps dS on v4.
 pub const TRAIN_513_ATTN_NO_V5: &str = " --pas-atentie-fara-v5";
 
+/// P6-398 (C-173 p.3 step F1, cyber-gpu `cc77361`, note C-173_F1_attn-fwd-f1): the step's forward attention on
+/// `attn_fwd_tc_f1` in `attn_fwd_tc`'s slot (S kept from pass 1, one product fewer per key tile; the same bits in
+/// SIMULARE; `_f1_pm` with `--pas-q8-pmax2`). After the dS choice, in a row with `--pas-atentie-fwd-tc`:
+/// `… --pas-q8 … [--pas-atentie-v5] --pas-atentie-f1 --date-reale --lot-513 6`.
+pub const TRAIN_513_ATTN_F1: &str = " --pas-atentie-f1";
+
+/// P6-398 (C-173 p.3 step D1, cyber-gpu `ff742c6`, note C-173_D1_attn-ds-f16): dS written directly in f16 half-rows
+/// (`attn_back_tile0_tc_h16`, in place of v4 / v5) and dQ / dK / dV reading them (`attn_back_tile_tc16_h16`, in
+/// `tc16_v4`'s slot; `_h16_pm` with `--pas-q8-pmax2`) — both at once, only with `--atentie-v4` and `--atentie-ds` and T a
+/// multiple of 64. Never with `-v6` or the witness: `… --pas-q8 … [--pas-atentie-v5] [--pas-atentie-f1] --pas-atentie-h16 …`.
+pub const TRAIN_513_ATTN_H16: &str = " --pas-atentie-h16";
+
+/// P6-405 (C-173 F step F-e, cyber-gpu `7501050`, note C-173_Fe_pas-atentie-fa): the step's attention on FlashAttention
+/// F7 (`attn_fwd_fa`, `attn_dsum`, `attn_back_kv_fa`, `attn_back_tile_tc16_h16_dq`; P is no longer kept, the row
+/// log-sum-exp in its place, arena lot 6 4 689 -> 3 827 MiB, +12 launches per step). Only in a `--pas-q8` row with the
+/// whole attention on the f16 circuits (`--atentie-tc16 --atentie-v4 --atentie-ds --pas-atentie-fwd-tc`), at the end of
+/// the step group (after the dS choice); never with `-f1`, `-h16`, `-v6`, `--pas-q8-pmax2` or `--pas-q8-adunare-2`:
+/// `… --pas-q8 … [--pas-atentie-v5] --pas-atentie-fa [--date-reale] --lot-513 N`.
+pub const TRAIN_513_ATTN_FA: &str = " --pas-atentie-fa";
+
 /// P6-366 (C-170 G3 b steps 2c + 2d, cyber-gpu `2fbd9e4`, note C-170_G3_adunarea-cu-capul-v10): the batch accumulation N = 2
 /// on the `--pas-q8` step (the head on v10 included): every step is an N = 2 step on the same batch twice (chain A on
 /// `g = acc` up to the optimizer, chain G up to it, `g = acc + g`, the optimizer on S·2); the witness is the same row
@@ -2421,6 +2465,18 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         None => (i9, false),
     };
     let (i9, train_513_q8_accum2) = match i9.strip_suffix(TRAIN_513_Q8_ACCUM2) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, train_513_attn_fa) = match i9.strip_suffix(TRAIN_513_ATTN_FA) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, train_513_attn_h16) = match i9.strip_suffix(TRAIN_513_ATTN_H16) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, train_513_attn_f1) = match i9.strip_suffix(TRAIN_513_ATTN_F1) {
         Some(x) => (x, true),
         None => (i9, false),
     };
@@ -3249,6 +3305,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_attn_ds && train_513_attn_v5, core::sync::atomic::Ordering::SeqCst);
     // P6-333: dS on v6 (`--pas-atentie-v6`) only with dS on the f16 circuits.
     crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_attn_ds && train_513_attn_v6, core::sync::atomic::Ordering::SeqCst);
+    // P6-398: F1 (`attn_fwd_tc`'s slot) and D1 (dS + dQKV slots); the driver checks the slots exist (and refuses D1 without
+    // both or with T not a multiple of 64).
+    crate::drivers::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_mixed_fast && train_513_attn_f1, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_mixed_fast && train_513_attn_tc16 && train_513_attn_ds && train_513_attn_h16, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_mixed_fast && train_513_attn_tc16 && train_513_attn_ds && train_513_attn_fa, core::sync::atomic::Ordering::SeqCst);
     // P6-245: the aligned products on `mm_tc_v5` only when the list asked for it, after `--atentie-tc16` / `-v4` / `-ds`.
     crate::drivers::gpu_tur::TRAIN_513_MM_V5_IN_CYCLE.store(train_mini && train_vram && train_513 && train_513_tiles3 && train_513_mm_tile && train_513_mixed && train_513_mixed_fast && train_513_attn_tc16 && train_513_mm_v5, core::sync::atomic::Ordering::SeqCst);
     // P6-247: `mm_tc_v6` first in the step only after `--pas-v5`.
@@ -3542,6 +3603,15 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         }
         if train_513_q8 && train_513_q8_v3 {
             text.push_str("\n(implicit de la P6-320: --pas-q8 vine cu --pas-q8-v3 daca lista nu cere --pas-q8-v1 sau martorul --pas-q8-v2; os-561: -3,39 ms, aceleasi numere; PREDARE Cyber-GPU c65a349, nota C-157_OS561_q8-v3)");
+        }
+        if train_513_attn_f1 {
+            text.push_str("\n(atentia inainte pe attn_fwd_tc_f1 in locul lui attn_fwd_tc, cerut de lista (--pas-atentie-f1; C-173 p.3 treapta F1, PREDARE Cyber-GPU cc77361, nota C-173_F1_attn-fwd-f1): S pastrat din trecerea 1 in bufferul P, un produs mai putin pe placa de chei; aceleasi argumente / bloc / grila / memorie comuna, 104 <= 120 registre, deci QMD-ul de azi; aceiasi biti in SIMULARE; astept aceleasi 10 pierderi si norme ca martorul, attn_fwd_tc 3,135 -> 2,1-2,8 ms in profil, pasul placii -0,3...-1,0 ms; nou pentru placa: attn_fwd_tc_f1 (17 744 B, SHA-256 7d7122f4...ae557876) si attn_fwd_tc_f1_pm (19 904 B, 64748c2a...d290ffc), nerulate)");
+        }
+        if train_513_attn_h16 {
+            text.push_str("\n(dS al atentiei scris direct in f16 pe attn_back_tile0_tc_h16 si dQ / dK / dV pe attn_back_tile_tc16_h16, cerut de lista (--pas-atentie-h16; C-173 p.3 treapta D1, PREDARE Cyber-GPU ff742c6, nota C-173_D1_attn-ds-f16): amandoua deodata, doar cu T multiplu de 64; aceeasi rotunjire, aceiasi biti in SIMULARE; -21 MB scrisi si -42,5 MB cititi pe strat la lot 6; astept aceleasi 10 pierderi si norme ca martorul, dS + dQKV 11,28 -> 10,2-11,0 ms in profil, pasul placii -0,3...-1,1 ms; nou pentru placa: attn_back_tile0_tc_h16 (67af1636...ad440), attn_back_tile_tc16_h16 (958ed4fe...4438), attn_back_tile_tc16_h16_pm (e316d19a...a912), nerulate)");
+        }
+        if train_513_attn_fa {
+            text.push_str("\n(atentia pasului pe FlashAttention F7, cerut de lista (--pas-atentie-fa; C-173 F treapta F-e, PREDARE Cyber-GPU 7501050, nota C-173_Fe_pas-atentie-fa): P nu mai e pastrat (doar lse, un numar pe rand), refacut la intoarcere; attn_fwd_fa in locul lui attn_fwd_tc, attn_dsum (D = suma dO*O) nou chiar inaintea lui attn_back_kv_fa (in locul lui dS), attn_back_tile_tc16_h16_dq in locul lui dQKV; Plan::with_flash + step_mixed_flash, rescrierea finish_flash ULTIMA (dupa cele pe 8 biti) + splice_dsum; arena lot 6 4 689 -> 3 827 MiB, +12 lansari pe pas; in profil timpul lui attn_dsum e adunat la kv-ul de dupa el, iar numele raman cele vechi (attn_fwd_tc = fa, attn_back_tile0_tc_v4 = dsum + kv, attn_back_tile_tc16_v4 = dQ); astept pierderile in toleranta oracolului fata de martor, atentia 14,42 -> 7,7-12,2 ms, pasul lot 6 63,5-68,0 ms, lot 12 116-125 ms (+12,6...+21,4 % simb/s); nou pentru placa: attn_fwd_fa (14 720 B, 128 registre, 5dffa543...2769616c), attn_dsum (5 776 B, 48, 7ce94da4...126883b5), attn_back_kv_fa (17 856 B, 255, 88de7a4c...5d1ff2cf), attn_back_tile_tc16_h16_dq (17 344 B, 64, 5351d850...0b5ca44c), nerulate; nimic in registre sau firmware)");
         }
         if train_513_attn_v6 {
             text.push_str("\n(dS al atentiei pe attn_back_tile0_tc_v6 in locul lui v4, cerut de lista (--pas-atentie-v6; C-173 (2) treapta A2, PREDARE Cyber-GPU 61ffcc8, nota C-173_A2_attn0-v6): v5 fara dP in memorie (trecerea 2 recalculeaza placa dP cu codul trecerii 1 si scrie dS o data; ~1,02 GB mai putin pe pas la lot 6), aceleasi argumente / bloc / grila / memorie comuna / 56 registre, deci QMD-ul lui v4; proba atentie-513 ramane pe v4; aceleasi numere in SIMULARE (dS = v5 bit cu bit); nou pentru placa: attn_back_tile0_tc_v6 19 904 B (SHA-256 57f30783...44a1a919), 24 citiri / 4 scrieri de 128 de biti; Cyber-GPU (scris inainte): aceleasi 10 pierderi si norme ca martorul, programul dS -0,3...-1,3 ms pe pas fata de v5; regula: >= 0,3 ms implicit, 0,1-0,3 optiune, sub 0,1 renuntat)");
@@ -4009,6 +4079,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_Q8_PMAX2_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::BOARD_SYNTH_BATCHES_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_MM_MODEL_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_FUSED_TILE_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -5109,6 +5182,34 @@ pub fn self_test() {
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-atentie-v5 --pas-q8 --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --pas-atentie-v5").is_some_and(|r| r.is_err()));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-atentie-v5").is_some_and(|r| r.is_ok()));
+    // P6-398: `--pas-atentie-f1` only with `--pas-atentie-fwd-tc`; `--pas-atentie-h16` only with `-v4` + `-ds`, never with
+    // `-v6` or the witness; both may follow the (default) `-v5`, F1 before H16; the accumulation may follow them.
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-f1 --date-reale --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-h16 --date-reale --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-f1 --pas-atentie-h16 --date-reale --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-h16 --pas-atentie-f1 --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-v6 --pas-atentie-h16 --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fara-v5 --pas-atentie-h16 --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-v6 --pas-atentie-f1 --date-reale --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-h16 --pas-q8-adunare-2 --date-reale --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-atentie-f1").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-atentie-f1").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-v4 --atentie-ds --pas-atentie-h16").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --atentie-tc16 --atentie-ds --pas-atentie-h16").is_some_and(|r| r.is_err()));
+    // P6-405: `--pas-atentie-fa` only in a `--pas-q8` row with the whole attention on the f16 circuits, never with `-f1`,
+    // `-h16`, `-v6` or `-pmax2` (P6-406: the accumulation is allowed after it).
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --date-reale --lot-513 6").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --lot-513 12").is_some_and(|r| r.is_ok()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-f1 --pas-atentie-fa --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-h16 --pas-atentie-fa --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    // P6-406 (note C-173_Fe point 7): F7 with the accumulation, `--pas-q8-adunare-2` right after `--pas-atentie-fa` (never before).
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --pas-q8-adunare-2 --date-reale --lot-513 6").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-q8-pmax --pas-atentie-v5 --pas-atentie-fa --pas-q8-adunare-2 --date-reale --lot-513 6"))));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-q8-adunare-2 --pas-atentie-fa --date-reale --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-atentie-fa --lot-513 6").is_some_and(|r| r.is_err()));
+    assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --lot-513 6").is_some_and(|r| r.is_err()));
+    let e = expand_defaults(&["--atentie-ds", "--pas-q8", "--pas-atentie-f1", "--pas-atentie-h16", "--date-reale"]);
+    let at = |o: &str| e.iter().position(|x| *x == o);
+    assert!(at("--pas-atentie-v5").is_some() && at("--pas-atentie-v5") < at("--pas-atentie-f1") && at("--pas-atentie-f1") < at("--pas-atentie-h16") && at("--pas-atentie-h16") < at("--date-reale"));
     // P6-333: `--pas-atentie-v6` at the place of `-v5` (never both), only with `--atentie-ds`.
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-v6 --date-reale --lot-513 6").is_some_and(|r| r.is_ok_and(|t| t.contains(" --pas-atentie-v6"))));
     assert!(board_command("test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-v5 --pas-atentie-v6 --date-reale --lot-513 6").is_some_and(|r| r.is_err()));

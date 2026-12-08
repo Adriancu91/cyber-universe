@@ -13543,6 +13543,12 @@ const KT_513_ATTN_DS: &str = "kt antrenare-513 dS pe f16 (1/0)";
 const KT_513_ATTN_V5: &str = "kt antrenare-513 dS pe v5 (1/0)";
 /// P6-333 (`--pas-atentie-v6`): 1 when the dS slot carried `attn_back_tile0_tc_v6` (no dP in memory) in place of v4.
 const KT_513_ATTN_V6: &str = "kt antrenare-513 dS pe v6 (1/0)";
+/// P6-398 (`--pas-atentie-h16`): 1 when dS (f16 half-rows) and dQKV ran on the D1 pair `attn_back_*_h16`.
+const KT_513_ATTN_H16: &str = "kt antrenare-513 dS f16 pe h16 (1/0)";
+/// P6-398 (`--pas-atentie-f1`): 1 when the forward attention slot carried `attn_fwd_tc_f1` (S kept from pass 1).
+const KT_513_ATTN_F1: &str = "kt antrenare-513 atentia inainte pe f1 (1/0)";
+/// P6-405 (`--pas-atentie-fa`): 1 when the step's attention ran on FlashAttention F7 (`flash_step::finish_flash`).
+const KT_513_ATTN_FA: &str = "kt antrenare-513 atentia pe FlashAttention F7 (1/0)";
 /// P6-245: 1 when #513's fast mixed step ran with `mm_tc_v5` on the aligned products (`--pas-v5`).
 const KT_513_MM_V5: &str = "kt antrenare-513 mm_tc_v5 in pas (1/0)";
 /// P6-247: 1 when #513's fast mixed step ran with `mm_tc_v6` first on the aligned products (`--pas-v6`).
@@ -13921,6 +13927,48 @@ fn race_row(name: &str, f: &RaceForm, ns: Option<u64>, bits: RaceBits) -> String
 /// P6-215: the shared-memory step of every launch in #513's fast mixed step (the note C-157_P2zf: `Some(64 << 10)`).
 const MIXED_FAST_STEP: u32 = 64 << 10;
 
+/// P6-396 (centrul, 7 dec 11:10: `--pas-q8-adunare-2` gave a board step in prediction but ~29 ms per step outside it,
+/// step 1 of 157 s): the processor's side of #513's steps — the heap before and after, every step's pieces and the mean
+/// of the whole steps 2..N next to the median (a step the processor saw late makes the next one look shorter than the
+/// board: the median alone hides that). Text only; nothing is sent to the board.
+fn cpu_side_lines(
+    p: &str,
+    tag: &str,
+    before: ((usize, u64), (usize, usize, usize), (u64, u64)),
+    steps: &[[u64; 9]],
+    host_us: &[u64],
+) -> Vec<String> {
+    let mib = |b: u64| b >> 20;
+    let heap = |(used, mapped): (usize, u64), (n, longest, free): (usize, usize, usize)| {
+        format!(
+            "folosit {} MiB din {} MiB mapati, {} blocuri libere (cea mai lunga {} KiB, libere {} MiB)",
+            mib(used as u64), mib(mapped), n, longest >> 10, mib(free as u64)
+        )
+    };
+    let after = (crate::mem::heap::stats(), crate::mem::heap::free_list(), crate::mem::heap::work());
+    let mut out = alloc::vec![format!(
+        "{}: kronos --gpu: {}: procesorul in pasi (P6-396): heap-ul inainte de pasi: {}; dupa pasi: {}; in pasi alocatorul a parcurs {} noduri ale listei libere, heap-ul a crescut de {} ori",
+        p, tag, heap(before.0, before.1), heap(after.0, after.1), after.2 .0.saturating_sub(before.2 .0), after.2 .1.saturating_sub(before.2 .1)
+    )];
+    for (k, c) in steps.iter().enumerate() {
+        out.push(format!(
+            "{}: kronos --gpu: {}: procesorul in pasul {} (us): pregatit aici {}, partile lui trimise aici {}, pasul urmator pregatit {}, asteptarea partilor {}, partile urmatoare trimise {}, tabloul sub sarcina {}, rezultatele + jurnalul + randul {}, tabloul dupa pas {}; alocatorul a parcurs {} noduri",
+            p, tag, k + 1, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]
+        ));
+    }
+    if host_us.len() >= 2 {
+        let rest = &host_us[1..];
+        let mean = rest.iter().sum::<u64>() / rest.len() as u64;
+        let mut v = rest.to_vec();
+        v.sort_unstable();
+        out.push(format!(
+            "{}: kronos --gpu: {}: pasul intreg pe pasii 2..{}: media {} us, mediana {} us, cel mai scurt {} us, cel mai lung {} us (media = timpul real pe pas)",
+            p, tag, host_us.len(), mean, v[v.len() / 2], v[0], v[v.len() - 1]
+        ));
+    }
+    out
+}
+
 /// P6-366 pasul 3: the VRAM zones one step chain of `--pas-q8` writes (the 8-bit zone, the head's f16 copies and dY
 /// copy, the `-wq` / `-wqa` / `-cst` / `-csw` / `-wsf` / `-pmax` areas). The batch accumulation runs the chain twice in
 /// one step (on `g = acc`, then on `g`), each on its own copy (Cyber-GPU did not verify sharing them between chains).
@@ -14024,6 +14072,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let rec_cap = ((ctx.rec.size / 16) as usize).saturating_sub(1).min(STRIDE as usize - 1);
     let (a, mut bsz, tl, steps, piece, split) = if board {
         (train::M513, 2usize, 512usize, 10usize, 64u64 << 20, rec_cap)
+    } else if super::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+        // P6-405 (`--pas-atentie-fa`): F7 needs T a multiple of 64 and d = 64 (`Plan::with_flash`), so the small SIMULARE
+        // model is Cyber-GPU's T450 mini model in shape (E 128, 2 heads, T = 64); the rest as below.
+        (train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 64) }, 2usize, 64usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
     } else if super::gpu_tur::TRAIN_513_Q8_WQ_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         // P6-329 (`--pas-q8-wq`): `q8_wmax` / `q8_wq` take only n % 64, k % 128 (E 64 has k = 64), so the small SIMULARE
         // model is Cyber-GPU's T368b mini model in width (E 128, 2 heads, head size 64 as #513); the rest as below.
@@ -14231,6 +14283,27 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_on = nt_filled_on && !v10_on && super::gpu_tur::TRAIN_513_Q8_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-366 pasul 3: batch accumulation N = 2 on the 8-bit step (`acc` in the arena + a second copy of the chain's zones).
     let q8_acc2_on = q8_on && super::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-405 (`--pas-atentie-fa`, cyber-gpu `7501050`, note C-173_Fe_pas-atentie-fa): the attention on FlashAttention F7,
+    // only over the 8-bit step and never with the options `finish_flash` refuses (the line refuses them too; here the
+    // row stops by name before anything is mapped or sent).
+    let fa_req = super::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    if fa_req {
+        let ld = |a: &core::sync::atomic::AtomicBool| a.load(core::sync::atomic::Ordering::SeqCst);
+        let why = if !q8_on {
+            Some("cere pasul pe 8 biti (--pas-q8)")
+        } else if ld(&super::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE) || ld(&super::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE) || ld(&super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE) {
+            Some("nu se amesteca cu --pas-atentie-f1 / -h16 / -v6 (F7 ia aceleasi locuri)")
+        } else if ld(&super::gpu_tur::TRAIN_513_Q8_PMAX2_IN_CYCLE) {
+            Some("nu se amesteca cu --pas-q8-pmax2 (cbuf-ul atentiei schimbat)")
+        } else {
+            None
+        };
+        if let Some(w) = why {
+            lines.push(format!("{}: kronos --gpu: {}: --pas-atentie-fa REFUZAT: {}; nimic trimis", p, tag, w));
+            return Err(bad("antrenare-513: pas-flash: optiune refuzata"));
+        }
+    }
+    let fa_on = fa_req;
     // P6-317 (`--pas-q8-v3`, cyber-gpu `cc7cbd5`, note C-169_S2c_q8-cols-t-v3): `q8_cols_t_v3` in place of v2 (v3 wins).
     let q8_v3_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V3_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let q8_v2_on = q8_on && !q8_v3_on && super::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
@@ -14371,7 +14444,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let stage_off = |slot: usize| slot as u64 * stage_cap;
     let resident = |pl: Plan| -> GpuResult<Plan> {
         let r = pl.resident()?;
-        if slots_on { r.with_batch_slots() } else { Ok(r) }
+        let r = if slots_on { r.with_batch_slots()? } else { r };
+        // P6-405 (`--pas-atentie-fa`): F7's arena (lse in place of P, D after dS) over the plan of today, after every
+        // other `with_*` (note C-173_Fe point 2); `with_flash` keeps the resident arena and the two batch slots.
+        if fa_on { r.with_flash() } else { Ok(r) }
     };
     let probe0 = resident(build(nvidia_ga104::mmu::VA_BASE)?)?;
     let mut n_launch = 0usize;
@@ -14405,6 +14481,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // cbuf + QMD (one `SLOT_TC`; the note: + 2 304 B of control zone).
     let cap_most = usize::from(v10_cap_on);
     n_launch += cap_most;
+    // P6-405: F7 adds one `attn_dsum` per layer (#513: 12), appended after a 256-byte alignment, one `SLOT_TC` each
+    // (the note: zone + 27 KiB at #513).
+    let fa_most = if fa_on { a.layers } else { 0 };
+    n_launch += fa_most;
     // P6-366 pasul 3: with the accumulation the arena also holds `acc` (4 x n_params, right after the plan's bytes).
     let arena_bytes = if q8_acc2_on {
         let acc = nvidia_ga104::grad_accum::Accum::new(&probe0, 2)?;
@@ -14413,7 +14493,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         probe0.bytes().next_multiple_of(PAGE)
     };
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
-    let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 } + if v10_opt_on { nvidia_ga104::v10_opt::aux_bytes(v10_most) as u64 } else { 0 }).next_multiple_of(PAGE);
+    let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 } + if fa_on { 256 } else { 0 } + if v10_opt_on { nvidia_ga104::v10_opt::aux_bytes(v10_most) as u64 } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
@@ -14581,14 +14661,42 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.push(Event::Value { what: KT_513_ATTN_TC16, value: u32::from(attn16_map.is_some()) });
     // P6-237 (`--atentie-v4`, note C-157_P2zv, after os-465): the winner of P2zq, `attn_back_tile_tc16_v4`, beside tc16
     // (SHA-256 first, with the tail page); `pack_mixed_fast_attn4` picks it on every aligned launch.
+    // P6-398 (`--pas-atentie-h16`): both slots (dS and dQKV) or neither — only with `--atentie-v4` and `--atentie-ds`, and
+    // only when T is a multiple of 64 (every launch then passes `attn_back_h16::fits_cbuf_ds` / `fits_cbuf_dqkv` exactly
+    // where v4 / tc16_v4 fit); else the row is refused, never mixed.
+    let h16_on = super::gpu_tur::TRAIN_513_ATTN_H16_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    if h16_on {
+        let both = attn16_map.is_some()
+            && super::gpu_tur::TRAIN_513_ATTN_V4_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)
+            && super::gpu_tur::TRAIN_513_ATTN_DS_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+        if !both || !plan0.len.is_multiple_of(64) {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-atentie-h16 REFUZAT: cere --atentie-v4 si --atentie-ds (amandoua programele deodata) si T multiplu de 64 (T = {}); nimic trimis",
+                p, tag, plan0.len
+            ));
+            return Err(bad("pasul mixt rapid: --pas-atentie-h16 fara ambele locuri sau T nemultiplu de 64"));
+        }
+    }
     let attn_v4_map = if attn16_map.is_some() && super::gpu_tur::TRAIN_513_ATTN_V4_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         use nvidia_ga104::attn_back_tile_tc16_v4 as av4;
         if sha256_hex(av4::ATTN_BACK_TILE_TC16_V4) != av4::ATTN_BACK_TILE_TC16_V4_SHA256 {
             lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_back_tile_tc16_v4 nu e cel din nota: nimic trimis", p, tag));
             return Err(bad("pasul mixt rapid: SHA-256 attn_back_tile_tc16_v4 gresit"));
         }
-        let m = map_vram(st, program_map_bytes(av4::ATTN_BACK_TILE_TC16_V4.len() as u64))?;
-        put_bytes(st.mem.writer_mut(), m.pa, av4::ATTN_BACK_TILE_TC16_V4)?;
+        // P6-398 (C-173 D1, cyber-gpu `ff742c6`, note C-173_D1_attn-ds-f16): with `--pas-atentie-h16`, the dQKV reader of
+        // the f16 half-rows in this slot (64 <= 72 registers, the same shared memory: today's QMD stays valid).
+        let code = if h16_on {
+            use nvidia_ga104::attn_back_h16 as h16;
+            if sha256_hex(h16::ATTN_BACK_TILE_TC16_H16) != h16::ATTN_BACK_TILE_TC16_H16_SHA256 {
+                lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_back_tile_tc16_h16 nu e cel din nota: nimic trimis", p, tag));
+                return Err(bad("pasul mixt rapid: SHA-256 attn_back_tile_tc16_h16 gresit"));
+            }
+            h16::ATTN_BACK_TILE_TC16_H16
+        } else {
+            av4::ATTN_BACK_TILE_TC16_V4
+        };
+        let m = map_vram(st, program_map_bytes(code.len() as u64))?;
+        put_bytes(st.mem.writer_mut(), m.pa, code)?;
         lines.push(format!(
             "{}: kronos --gpu: {}: atentia inapoi pe attn_back_tile_tc16_v4 unde forma e aliniata (--atentie-v4, nota Cyber-GPU C-157_P2zv; castigatoarea os-465): {} registre, citiri de 128 de biti, SHA-256 verificat; tc16 pe rest",
             p, tag, av4::REGISTERS
@@ -14620,7 +14728,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-333 (C-173 A2, cyber-gpu `61ffcc8`, note C-173_A2_attn0-v6): with `--pas-atentie-v6`, v6 in the same slot (dP
         // recomputed in pass 2 instead of written and read back; same arguments / block / grid / shared memory / registers).
         let v6 = super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
-        let m4 = if v6 {
+        let m4 = if h16_on {
+            // P6-398 (C-173 D1): dS written in f16 half-rows (56 registers, v4's shared memory), in place of v4 / v5 / v6.
+            use nvidia_ga104::attn_back_h16 as h16;
+            if sha256_hex(h16::ATTN_BACK_TILE0_TC_H16) != h16::ATTN_BACK_TILE0_TC_H16_SHA256 {
+                lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_back_tile0_tc_h16 nu e cel din nota: nimic trimis", p, tag));
+                return Err(bad("pasul mixt rapid: SHA-256 attn_back_tile0_tc_h16 gresit"));
+            }
+            let m = map_vram(st, program_map_bytes(h16::ATTN_BACK_TILE0_TC_H16.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), m.pa, h16::ATTN_BACK_TILE0_TC_H16)?;
+            m
+        } else if v6 {
             use nvidia_ga104::attn_back_tile0_tc_v6 as a6;
             if sha256_hex(a6::ATTN_BACK_TILE0_TC_V6) != a6::ATTN_BACK_TILE0_TC_V6_SHA256 {
                 lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_back_tile0_tc_v6 nu e cel din nota: nimic trimis", p, tag));
@@ -14647,7 +14765,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: dS al atentiei pe circuitele f16 (--atentie-ds, nota Cyber-GPU C-157_P2zu): attn_back_tile0_tc_v4 unde forma e aliniata, attn_back_tile0_tc pe rest ({} registre, {} octeti partajati, SHA-256 verificate) in locul celor 12 lansari attn_back_tile0_3 din pas",
             p, tag, a0::REGISTERS, a0::SHARED.bytes
         ));
-        if v6 {
+        if h16_on {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: dS scris direct in f16 pe attn_back_tile0_tc_h16 si dQ / dK / dV pe attn_back_tile_tc16_h16 (--pas-atentie-h16, C-173 D1, nota Cyber-GPU C-173_D1_attn-ds-f16): {} / {} registre, SHA-256 verificate; amandoua deodata, T = {} multiplu de 64; in profil apar ca attn_back_tile0_tc_v4 / attn_back_tile_tc16_v4",
+                p, tag, nvidia_ga104::attn_back_h16::DS_REGISTERS, nvidia_ga104::attn_back_h16::DQKV_REGISTERS, plan0.len
+            ));
+        } else if v6 {
             lines.push(format!(
                 "{}: kronos --gpu: {}: dS pe attn_back_tile0_tc_v6 in locul lui v4 (--pas-atentie-v6, C-173 A2, nota Cyber-GPU C-173_A2_attn0-v6): {} registre, {} octeti partajati, SHA-256 verificat; fara dP in memorie (trecerea 2 recalculeaza placa dP, dS scris o data; 4 scrieri de 128 de biti); in profil apare tot ca attn_back_tile0_tc_v4",
                 p, tag, nvidia_ga104::attn_back_tile0_tc_v6::REGISTERS, nvidia_ga104::attn_back_tile0_tc_v6::SHARED.bytes
@@ -14663,8 +14786,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     journal.push(Event::Value { what: KT_513_ATTN_DS, value: u32::from(attn0_maps.is_some()) });
-    journal.push(Event::Value { what: KT_513_ATTN_V5, value: u32::from(attn0_maps.is_some() && super::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && !super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
-    journal.push(Event::Value { what: KT_513_ATTN_V6, value: u32::from(attn0_maps.is_some() && super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
+    journal.push(Event::Value { what: KT_513_ATTN_V5, value: u32::from(attn0_maps.is_some() && !h16_on && super::gpu_tur::TRAIN_513_ATTN_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) && !super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
+    journal.push(Event::Value { what: KT_513_ATTN_V6, value: u32::from(attn0_maps.is_some() && !h16_on && super::gpu_tur::TRAIN_513_ATTN_V6_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)) });
+    journal.push(Event::Value { what: KT_513_ATTN_H16, value: u32::from(attn0_maps.is_some() && attn_v4_map.is_some() && h16_on) });
     // P6-245 (`--pas-v5`, cyber-gpu `34961eb`, note C-157_P2zzf, after os-476: same bits, x1,41 over v4 at 64 KiB):
     // `mm_tc_v5` beside v4 (SHA-256 first, with the tail page); `pack_mixed_fast_attn5` picks it on every aligned product.
     let v5_map = if attn16_map.is_some() && super::gpu_tur::TRAIN_513_MM_V5_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
@@ -15451,14 +15575,33 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.push(Event::Value { what: KT_513_MM_V8_LONG_K, value: u32::from(long_k != 0) });
     // P6-265 (`--pas-atentie-fwd-tc`, cyber-gpu `9428d34`, note C-168_P4b): `attn_fwd_tc` (the os-504 binary, SHA-256
     // first) on every aligned `attn_fwd_tile3` launch of the step (`attn_fwd_tc_list` + `pack_mixed_fast_attn9`).
+    let f1_on = super::gpu_tur::TRAIN_513_ATTN_F1_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let fwd_map = if v8_maps.is_some() && super::gpu_tur::TRAIN_513_ATTN_FWD_TC_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         use nvidia_ga104::attn_fwd_tc as af;
         if sha256_hex(af::ATTN_FWD_TC) != af::ATTN_FWD_TC_SHA256 {
             lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_fwd_tc nu e cel din nota: nimic trimis", p, tag));
             return Err(bad("pasul mixt rapid: SHA-256 attn_fwd_tc gresit"));
         }
-        let m = map_vram(st, program_map_bytes(af::ATTN_FWD_TC.len() as u64))?;
-        put_bytes(st.mem.writer_mut(), m.pa, af::ATTN_FWD_TC)?;
+        // P6-398 (C-173 F1, cyber-gpu `cc77361`, note C-173_F1_attn-fwd-f1): with `--pas-atentie-f1`, `attn_fwd_tc_f1` in this
+        // slot (the same arguments, block, grid, shared memory; 104 <= 120 registers, so today's QMD stays valid).
+        let code = if f1_on {
+            use nvidia_ga104::attn_fwd_tc_f1 as f1;
+            if sha256_hex(f1::ATTN_FWD_TC_F1) != f1::ATTN_FWD_TC_F1_SHA256 {
+                lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui attn_fwd_tc_f1 nu e cel din nota: nimic trimis", p, tag));
+                return Err(bad("pasul mixt rapid: SHA-256 attn_fwd_tc_f1 gresit"));
+            }
+            f1::ATTN_FWD_TC_F1
+        } else {
+            af::ATTN_FWD_TC
+        };
+        let m = map_vram(st, program_map_bytes(code.len() as u64))?;
+        put_bytes(st.mem.writer_mut(), m.pa, code)?;
+        if f1_on {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: atentia inainte pe attn_fwd_tc_f1 in locul lui attn_fwd_tc (--pas-atentie-f1, C-173 F1, nota Cyber-GPU C-173_F1_attn-fwd-f1): {} registre, {} octeti partajati, SHA-256 verificat; S pastrat din trecerea 1 in bufferul P (un produs mai putin pe placa de chei, aceiasi biti in SIMULARE); in profil apare ca attn_fwd_tc",
+                p, tag, nvidia_ga104::attn_fwd_tc_f1::REGISTERS, nvidia_ga104::attn_fwd_tc_f1::SHARED.bytes
+            ));
+        }
         lines.push(format!(
             "{}: kronos --gpu: {}: atentia inainte aliniata a pasului pe attn_fwd_tc (--pas-atentie-fwd-tc, nota Cyber-GPU C-168_P4b): {} registre, {} octeti partajati, SHA-256 verificat (acelasi binar ca proba os-504); lansarile nealiniate raman pe attn_fwd_tile3",
             p, tag, af::REGISTERS, af::SHARED.bytes
@@ -15468,6 +15611,47 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     journal.push(Event::Value { what: KT_513_ATTN_FWD_TC, value: u32::from(fwd_map.is_some()) });
+    journal.push(Event::Value { what: KT_513_ATTN_F1, value: u32::from(fwd_map.is_some() && f1_on) });
+    // P6-405 (`--pas-atentie-fa`, C-173 F-e, cyber-gpu `7501050`, note C-173_Fe_pas-atentie-fa): the four F7 programs
+    // (SHA-256 first, each at its own 256-aligned address with the tail page), only when all four attention slots of the
+    // packer are on the f16 circuits (`finish_flash` rewrites exactly those QMDs); else the row stops by name.
+    let flash_progs: Option<(nvidia_ga104::flash_step::FlashPrograms, [Mapping; 4])> = if fa_on {
+        if attn16_map.is_none() || attn_v4_map.is_none() || attn0_maps.is_none() || fwd_map.is_none() {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-atentie-fa REFUZAT: cere toata atentia pe circuitele f16 (--atentie-tc16, --atentie-v4, --atentie-ds, --pas-atentie-fwd-tc); nimic trimis",
+                p, tag
+            ));
+            return Err(bad("antrenare-513: pas-flash: atentia nu e toata pe circuitele f16"));
+        }
+        use nvidia_ga104::{attn_back_h16 as h16, attn_back_kv_fa as kv, attn_dsum as dsm, attn_fwd_fa as fa};
+        let codes: [(&str, &[u8], &str, u32); 4] = [
+            ("attn_fwd_fa", fa::ATTN_FWD_FA, fa::ATTN_FWD_FA_SHA256, fa::REGISTERS),
+            ("attn_dsum", dsm::ATTN_DSUM, dsm::ATTN_DSUM_SHA256, dsm::REGISTERS),
+            ("attn_back_kv_fa", kv::ATTN_BACK_KV_FA, kv::ATTN_BACK_KV_FA_SHA256, kv::REGISTERS),
+            ("attn_back_tile_tc16_h16_dq", h16::ATTN_BACK_TILE_TC16_H16_DQ, h16::ATTN_BACK_TILE_TC16_H16_DQ_SHA256, h16::DQ_REGISTERS),
+        ];
+        for (name, code, sha, _) in codes.iter() {
+            if sha256_hex(code) != *sha {
+                lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, name));
+                return Err(bad("antrenare-513: pas-flash: SHA-256 al unui program F7 gresit"));
+            }
+        }
+        let mut maps: Vec<Mapping> = Vec::with_capacity(4);
+        for (_, code, _, _) in codes.iter() {
+            let m = map_vram(st, program_map_bytes(code.len() as u64))?;
+            put_bytes(st.mem.writer_mut(), m.pa, code)?;
+            maps.push(m);
+        }
+        let maps: [Mapping; 4] = [maps[0], maps[1], maps[2], maps[3]];
+        lines.push(format!(
+            "{}: kronos --gpu: {}: atentia pe FlashAttention F7 (--pas-atentie-fa, C-173 F-e, nota Cyber-GPU C-173_Fe_pas-atentie-fa): {} ({} registre), {} ({}), {} ({}), {} ({}), SHA-256 verificate; Plan::with_flash (lse in locul lui P) + step_mixed_flash; finish_flash ULTIMA rescriere, apoi splice_dsum (un attn_dsum inaintea fiecarui attn_back_kv_fa); noi pe placa, nerulate",
+            p, tag, codes[0].0, codes[0].3, codes[1].0, codes[1].3, codes[2].0, codes[2].3, codes[3].0, codes[3].3
+        ));
+        Some((nvidia_ga104::flash_step::FlashPrograms { fwd: maps[0].va, dsum: maps[1].va, kv: maps[2].va, dq: maps[3].va }, maps))
+    } else {
+        None
+    };
+    journal.push(Event::Value { what: KT_513_ATTN_FA, value: u32::from(flash_progs.is_some()) });
     // P6-346 (`--pas-q8-pmax2`, note C-169_S81_q8-pmax2): `attn_fwd_tc_pm` and `attn_back_tile_tc16_v4_pm` (never ran on a
     // board), SHA-256 first, each at its own 256-aligned address with the tail page; only where the step has today's
     // `attn_fwd_tc` (`--pas-atentie-fwd-tc`) and `attn_back_tile_tc16_v4` (`--atentie-v4`), else the step runs as `-pmax`.
@@ -15480,9 +15664,19 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             None
         } else {
             use nvidia_ga104::{attn_back_tile_tc16_v4 as av4, attn_fwd_tc as af};
+            use nvidia_ga104::{attn_back_h16 as h16, attn_fwd_tc_f1 as f1};
+            // P6-398: `--pas-atentie-f1` / `--pas-atentie-h16` put their `_pm` twins in these two slots.
             let codes: [(&str, &[u8], &str, u32); 2] = [
-                ("attn_fwd_tc_pm", af::ATTN_FWD_TC_PM, af::ATTN_FWD_TC_PM_SHA256, af::REGISTERS),
-                ("attn_back_tile_tc16_v4_pm", av4::ATTN_BACK_TILE_TC16_V4_PM, av4::ATTN_BACK_TILE_TC16_V4_PM_SHA256, av4::REGISTERS),
+                if f1_on {
+                    ("attn_fwd_tc_f1_pm", f1::ATTN_FWD_TC_F1_PM, f1::ATTN_FWD_TC_F1_PM_SHA256, f1::PM_REGISTERS)
+                } else {
+                    ("attn_fwd_tc_pm", af::ATTN_FWD_TC_PM, af::ATTN_FWD_TC_PM_SHA256, af::REGISTERS)
+                },
+                if h16_on {
+                    ("attn_back_tile_tc16_h16_pm", h16::ATTN_BACK_TILE_TC16_H16_PM, h16::ATTN_BACK_TILE_TC16_H16_PM_SHA256, h16::DQKV_PM_REGISTERS)
+                } else {
+                    ("attn_back_tile_tc16_v4_pm", av4::ATTN_BACK_TILE_TC16_V4_PM, av4::ATTN_BACK_TILE_TC16_V4_PM_SHA256, av4::REGISTERS)
+                },
             ];
             if let Some(r) = codes.iter().find(|r| sha256_hex(r.1) != r.2) {
                 lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, r.0));
@@ -15578,10 +15772,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let v10_f16: Option<Mapping> = if v10_on && v10_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
-        let ml = pl.step_mixed(Recipe::AdamW513, &adam1, 1, scale)?;
-        let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
-        let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
-        let ml = if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml };
+        // P6-405: a flash plan has its own list (`step_mixed_flash`: the three attention moves made by it).
+        let ml = if fa_on {
+            pl.step_mixed_flash(Recipe::AdamW513, &adam1, 1, scale)?
+        } else {
+            let ml = pl.step_mixed(Recipe::AdamW513, &adam1, 1, scale)?;
+            let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
+            let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
+            if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml }
+        };
         let probe_base = (varena.va + varena.size).next_multiple_of(1 << 20);
         let v = nvidia_ga104::v10_step::plan(&ml, (pl.w, 4 * pl.n_params as u64), probe_base, nvidia_ga104::v10_step::narrow_os535)?;
         let bytes = v.f16_bytes.max(1).next_multiple_of(PAGE);
@@ -15665,10 +15864,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let (q8_zone, q8_head_f16): (Option<Mapping>, Option<Mapping>) = if q8_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
-        let ml = pl.step_mixed(Recipe::AdamW513, &adam1, 1, scale)?;
-        let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
-        let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
-        let ml = if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml };
+        // P6-405: a flash plan has its own list (`step_mixed_flash`: the three attention moves made by it).
+        let ml = if fa_on {
+            pl.step_mixed_flash(Recipe::AdamW513, &adam1, 1, scale)?
+        } else {
+            let ml = pl.step_mixed(Recipe::AdamW513, &adam1, 1, scale)?;
+            let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
+            let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
+            if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml }
+        };
         let probe_base = (varena.va + varena.size).next_multiple_of(1 << 20);
         let pb = 4 * pl.n_params as u64;
         let q = nvidia_ga104::q8_train::plan(&ml, (pl.w, pb), (pl.g, pb), probe_base)?;
@@ -16115,6 +16319,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     // P6-265: `attn_fwd_tc` too.
     maps.extend(fwd_map);
+    // P6-405: the four F7 programs too.
+    if let Some((_, m)) = flash_progs {
+        maps.extend(m);
+    }
     // P6-269: `mm_tc_v8r` too.
     maps.extend(v8r_map);
     // P6-268: the three GELU' variants too.
@@ -16368,6 +16576,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let opt_startup: core::cell::Cell<Option<(u32, u64)>> = core::cell::Cell::new(None);
     // P6-301: the first step's 8-bit counts (products, weight copies, roundings, ln_fwd_q8, left, QMDs sent).
     let q8_counts: core::cell::Cell<Option<[u32; 6]>> = core::cell::Cell::new(None);
+    // P6-405: step 1's F7 counts (fwd, dsum, kv, dq) and the positions of the `attn_dsum` QMDs in the list sent (their
+    // board time is added to the kv launch right after each, so the profile keeps the names of the list before F7).
+    let fa_counts: core::cell::Cell<Option<[u32; 4]>> = core::cell::Cell::new(None);
+    let fa_fold: core::cell::RefCell<Option<Vec<usize>>> = core::cell::RefCell::new(None);
+    // P6-407 (Cyber-GPU note C-173_Fe, `beeb8d5`): step 1's F7 kind of every QMD sent, and each step's board time per F7
+    // program (fwd, dsum, kv, dq, ns), so the report judges F7 program by program under the new names.
+    let fa_kinds: core::cell::RefCell<Option<Vec<nvidia_ga104::flash_step::FlashKind>>> = core::cell::RefCell::new(None);
+    // P6-408: whether the profile took the F7 names (`StepProfile::with_flash`).
+    let fa_named: core::cell::Cell<bool> = core::cell::Cell::new(false);
+    let mut fa_step_ns: Vec<[u64; 4]> = Vec::new();
     // P6-320: whether the first step's weight copies went on `q8_rows_cm` (the small SIMULARE model does not fit it).
     let q8_rcm_used: core::cell::Cell<Option<bool>> = core::cell::Cell::new(None);
     // P6-326: how many dX / dW pairs of the first step read dY once (`Plan::dy_pairs`; 48 at #513).
@@ -16447,6 +16665,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // witness is the same row without `--pas-q8-adunare-2` (the rows alternate in one start).
                 let accum_now = acc2.is_some();
                 let mixed_list = |p: &Plan| -> GpuResult<Vec<ts::MixedLaunch>> {
+                    // P6-405 (`--pas-atentie-fa`): the flash list; its attention launches still name today's tensor-core
+                    // programs until `finish_flash` rewrites the zone.
+                    // P6-406 (note C-173_Fe point 7, cyber-gpu `89632df`, T453): with the accumulation, both chains (the
+                    // plan and its copy with `g = acc`) take `step_mixed_flash_accum(…, S, 2)` (the optimizer on S·2); each
+                    // chain gets `finish_flash` last + `splice_dsum` below, and the cut is looked up the same way.
+                    if fa_on {
+                        return if accum_now { p.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, scale, 2) } else { p.step_mixed_flash(Recipe::AdamW513, &adam, step, scale) };
+                    }
                     let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, scale, 2)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, scale)? };
                     // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
                     let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
@@ -17011,6 +17237,25 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         // P6-317: with `-v3`, `q8_cols_t_v3`.
                                         q8_kinds = Some(if q8_v3_on { q8_label_v3(kinds) } else if q8_v2_on { q8_label_v2(kinds) } else { kinds });
                                     }
+                                    // P6-405 (`--pas-atentie-fa`, note C-173_Fe point 5): F7 is the LAST rewrite of the zone,
+                                    // after every 8-bit one (it rewrites the attention QMDs whole: v5's dS program included),
+                                    // on the same `qmds` / `n_in`; then `splice_dsum` puts one `attn_dsum` right before every
+                                    // `attn_back_kv_fa` of the 8-bit chain's list. Refused by name with the zone untouched.
+                                    let q2 = match &flash_progs {
+                                        Some((fp, _)) => {
+                                            use nvidia_ga104::flash_step::{finish_flash, splice_dsum, FlashKind};
+                                            let f = finish_flash(&mut zb, ctl.va, &ml, &qmds, n_in, plan, *fp)?;
+                                            let (send, fk) = splice_dsum(&q2, &f)?;
+                                            if k == 0 {
+                                                let n = |x: FlashKind| fk.iter().filter(|y| **y == x).count() as u32;
+                                                fa_counts.set(Some([n(FlashKind::Fwd), n(FlashKind::Dsum), n(FlashKind::Kv), n(FlashKind::Dq)]));
+                                                *fa_fold.borrow_mut() = Some(fk.iter().enumerate().filter(|(_, x)| **x == FlashKind::Dsum).map(|(i, _)| i).collect());
+                                                *fa_kinds.borrow_mut() = Some(fk.clone());
+                                            }
+                                            send
+                                        }
+                                        None => q2,
+                                    };
                                     (zb, q2)
                                 }
                                 _ => (zb, qmds),
@@ -17064,6 +17309,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     _ => return Err(bad("antrenare-513: adunarea: lipseste zona acc, a doua copie a zonelor sau zona de comenzi a lantului A")),
                 };
+                // P6-405: a flash plan whose zone F7 did not rewrite would write P into lse: never sent.
+                if flash_progs.is_some() && fa_counts.get().is_none_or(|c| c[1] == 0) {
+                    return Err(bad("antrenare-513: NU A RULAT: pas-flash: rescrierea F7 nu s-a facut; nimic trimis"));
+                }
                 if k == 0 {
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
@@ -17195,15 +17444,25 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let boost_lent = super::gpu_tur::step_boost_513_lent();
     let boost_after = (data.batches.len() / 2).max(1);
     let mut boost_at: Option<(usize, bool, u64)> = None;
+    // P6-396 (centrul, 7 dec 11:10: adunare-2 ~29 ms per step outside the board, step 1 157 s): the processor's side of
+    // every step, in µs — [this step prepared here, its parts sent here, the next step prepared, waiting for the parts,
+    // the next step's parts sent meanwhile, the dashboard under load, the results + journal + line, the dashboard after,
+    // free-list nodes the allocator walked during the step]; and the heap before / after the steps.
+    let mut cpu_steps: Vec<[u64; 9]> = Vec::new();
+    let heap_before = (crate::mem::heap::stats(), crate::mem::heap::free_list(), crate::mem::heap::work());
     let mut run_steps = || -> GpuResult<()> {
         let mut next_prep: Option<Prep> = None;
         let mut prev_done: Option<u64> = None;
         for (k, (x, y)) in data.batches.iter().enumerate() {
             let step = k as u32 + 1;
+            let c_t0 = crate::time::since_boot_us().unwrap_or(0);
+            let c_w0 = crate::mem::heap::work().0;
+            let mut cs = [0u64; 9];
             let prep = match next_prep.take() {
                 Some(pr) => pr,
                 None => prepare(st, k)?,
             };
+            cs[0] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_t0);
             let Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup } = prep;
             if let Some(t) = tc {
                 tc_per_step = t;
@@ -17223,8 +17482,25 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             // P6-226: the mixed step's profile. A count that differs from the QMDs leaves the run without a profile (the
             // line below says so) instead of stopping a run that is otherwise fine.
-            if let (None, Some(pr)) = (prof.as_ref(), mprof) {
-                if pr.launches() == qmds.len() {
+            // P6-405: with F7 the profile has the names of the list before F7; the `attn_dsum` times are folded into the
+            // kv launch right after each (`fa_fold`), so it counts the QMDs sent minus those.
+            let mut fold: Vec<usize> = fa_fold.borrow().clone().unwrap_or_default();
+            if let (None, Some(mut pr)) = (prof.as_ref(), mprof) {
+                // P6-408 (Cyber-GPU note C-173_Fe step 5, `a7e9f53`): `StepProfile::with_flash` gives every `attn_dsum` a
+                // launch of its own and the 4 F7 programs their new names, so the profile counts every QMD sent and no
+                // time is folded. Refused (by name) -> the profile of P6-405 (old names, `attn_dsum` folded into kv).
+                if !fold.is_empty() {
+                    if let Some(fk) = fa_kinds.borrow().as_ref() {
+                        if let Ok(named) = pr.clone().with_flash(fk) {
+                            pr = named;
+                            // Every later step too: nothing folded (`fold` is read again from `fa_fold` each step).
+                            fold.clear();
+                            *fa_fold.borrow_mut() = None;
+                            fa_named.set(true);
+                        }
+                    }
+                }
+                if pr.launches() + fold.len() == qmds.len() {
                     prof = Some(pr);
                 } else {
                     mixed_prof_skip = Some((pr.launches(), qmds.len()));
@@ -17281,6 +17557,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         return Err(bad("antrenare-513: comenzile unui pas nu incap in zona de comenzi (P6-307)"));
                     }
                 }
+                let c_s0 = crate::time::since_boot_us().unwrap_or(0);
                 while ahead.len() < parts.len() {
                     let j = ahead.len();
                     match send_part(st, vbar, clock, journal, l, doorbell, subs, recs[slot][j], parts[j])? {
@@ -17289,9 +17566,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                 }
                 let mine = core::mem::take(&mut ahead);
+                let c_s1 = crate::time::since_boot_us().unwrap_or(0);
+                cs[1] = c_s1.saturating_sub(c_s0);
                 if k + 1 < data.batches.len() {
                     next_prep = Some(prepare(st, k + 1)?);
                 }
+                cs[2] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_s1);
                 t_wait0 = crate::time::since_boot_us();
                 let n_mine = mine.len();
                 for (j, (sn, first, n)) in mine.into_iter().enumerate() {
@@ -17300,11 +17580,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     // row can be told apart by the core clock under load (the reading after the step sees load 0 %).
                     // Nothing new for the board: the same page read in RAM, another moment.
                     if j == 1.min(n_mine.saturating_sub(1)) {
-                        if let Some(s) = super::gpu_tur::step_dashboard(p, &format!("sub sarcina in pasul #513 {} (inainte de partea {})", step, j + 1), journal, lines) {
+                        let c_d0 = crate::time::since_boot_us().unwrap_or(0);
+                        let dash = super::gpu_tur::step_dashboard(p, &format!("sub sarcina in pasul #513 {} (inainte de partea {})", step, j + 1), journal, lines);
+                        if let Some(s) = dash {
                             load_dash.push(s);
                         }
+                        cs[5] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_d0);
                     }
-                    match wait_records(vbar, clock, journal, st, l, permit, &sn)? {
+                    let c_q0 = crate::time::since_boot_us().unwrap_or(0);
+                    let waited = wait_records(vbar, clock, journal, st, l, permit, &sn)?;
+                    cs[3] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_q0);
+                    match waited {
                         Ok(b) => {
                             let ns = transfer::analyze_sequence(&b, n, first)?;
                             busy += ns.iter().sum::<u64>();
@@ -17319,7 +17605,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     if let Some(np) = next_prep.as_ref() {
                         let np_parts: Vec<&[u64]> = np.qmds.chunks(split).collect();
                         if ahead.len() == j && j < np_parts.len() && j < recs[np.slot].len() {
-                            match send_part(st, vbar, clock, journal, l, doorbell, subs, recs[np.slot][j], np_parts[j])? {
+                            let c_a0 = crate::time::since_boot_us().unwrap_or(0);
+                            let sent = send_part(st, vbar, clock, journal, l, doorbell, subs, recs[np.slot][j], np_parts[j])?;
+                            cs[4] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_a0);
+                            match sent {
                                 Some(sn) => {
                                     ahead.push(sn);
                                     sent_ahead += 1;
@@ -17356,7 +17645,38 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             board_ns.push(busy);
             let t_subs = crate::time::since_boot_us();
+            // P6-407: the F7 programs' times by their new names, before the profile folds `attn_dsum` into kv.
+            if let Some(fk) = fa_kinds.borrow().as_ref() {
+                if fk.len() == step_ns.len() {
+                    use nvidia_ga104::flash_step::FlashKind;
+                    let mut t = [0u64; 4];
+                    for (x, ns) in fk.iter().zip(step_ns.iter()) {
+                        match x {
+                            FlashKind::Fwd => t[0] += *ns,
+                            FlashKind::Dsum => t[1] += *ns,
+                            FlashKind::Kv => t[2] += *ns,
+                            FlashKind::Dq => t[3] += *ns,
+                            FlashKind::Same => {}
+                        }
+                    }
+                    fa_step_ns.push(t);
+                }
+            }
             if let Some(pr) = prof.as_mut() {
+                // P6-405: each `attn_dsum` time added to the next QMD's (its kv), then dropped (back to the profile's count).
+                if !fold.is_empty() && step_ns.len() == qmds.len() {
+                    let mut out = Vec::with_capacity(step_ns.len() - fold.len());
+                    let mut carry = 0u64;
+                    for (i, t) in step_ns.iter().enumerate() {
+                        if fold.contains(&i) {
+                            carry += *t;
+                        } else {
+                            out.push(*t + carry);
+                            carry = 0;
+                        }
+                    }
+                    step_ns = out;
+                }
                 pr.add_step(&step_ns)?;
             }
             let [(lr_va, lr_n), (res_va, res_n)] = plan.step_reads();
@@ -17421,10 +17741,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}; placa {} us ({} trimiteri), pasul intreg {} us",
                 p, tag, step, loss, norm, oracle_part, busy / 1000, n_parts, host_us.last().copied().unwrap_or(0)
             ));
+            if let Some(a3) = t_subs {
+                cs[6] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(a3);
+            }
+            cs[8] = crate::mem::heap::work().0.saturating_sub(c_w0);
+            cpu_steps.push(cs);
+            let c_d1 = crate::time::since_boot_us().unwrap_or(0);
             // P6-192 (A4): the dashboard right after the step (outside its clock). GSP-RM writes the page every 500 ms
             // and the board works ~98 % of the time here, so the values are those of the board at work. The thermal
             // watch's stop ends the steps.
-            if let Some(s) = super::gpu_tur::step_dashboard(p, &format!("in timpul pasilor #513 (dupa pasul {})", step), journal, lines) {
+            let dash = super::gpu_tur::step_dashboard(p, &format!("in timpul pasilor #513 (dupa pasul {})", step), journal, lines);
+            if let Some(c) = cpu_steps.last_mut() {
+                c[7] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_d1);
+                c[8] = crate::mem::heap::work().0.saturating_sub(c_w0);
+            }
+            if let Some(s) = dash {
                 // P6-300: the stop line with the temperature and the power read at the stop.
                 let stop = s.stop.then(|| super::gpu_golden::stop_line(&format!("dupa pasul {}", step), &s));
                 step_dash.push(s);
@@ -17459,6 +17790,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     drop(hold);
     journal.set_hold_values(false);
     journal.set_routine(None);
+    // P6-396: the processor's side of the steps (see `cpu_steps`), written even when the steps stopped early.
+    lines.extend(cpu_side_lines(p, &tag, heap_before, &cpu_steps, &host_us));
     steps_r?;
     lines.push(format!(
         "{}: kronos --gpu: {}: tabloul de dupa fiecare pas tinut in jurnal cu scrierile rutinei (P2zzj, set_hold_values; scris pe stick la golire / la iesirea din rutina)",
@@ -17649,6 +17982,32 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-q8-rw: {} ln_fwd_q8 pe ln_fwd_q8_w, {} q8_rows pe q8_rows_w ({} lansari pe pas cu copiile lotului, aceleasi ca fara -rw; Cyber-GPU, #513: 24 + 24){}",
                 p, tag, ln, rows, all, if ln + rows == 0 { "; NEFOLOSIT, pasul ca fara --pas-q8-rw" } else { "" }
+            ));
+        }
+        // P6-405: F7 in words (step 1's list).
+        if let (Some(_), Some([fw, ds, kv, dq])) = (flash_progs.as_ref(), fa_counts.get()) {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-atentie-fa: {} attn_fwd_fa, {} attn_dsum (noi), {} attn_back_kv_fa, {} attn_back_tile_tc16_h16_dq pe pas; arena {} MiB (Plan::with_flash; Cyber-GPU, #513 lot 6: 12 / 12 / 12 / 12, 3 826,5 MiB); profilul: {}",
+                p, tag, fw, ds, kv, dq, plan0.bytes() >> 20,
+                if fa_named.get() {
+                    "cele 4 programe F7 pe nume, attn_dsum lansare separata (StepProfile::with_flash)"
+                } else {
+                    "timpul lui attn_dsum adunat la kv-ul de dupa el, numele de dinainte de F7"
+                }
+            ));
+        }
+        // P6-407: F7 program by program (median over the steps of each program's total per step, ms), new names.
+        if flash_progs.is_some() && !fa_step_ns.is_empty() {
+            let med = |i: usize| {
+                let mut v: Vec<u64> = fa_step_ns.iter().map(|t| t[i]).collect();
+                v.sort_unstable();
+                v[v.len() / 2]
+            };
+            let ms = |ns: u64| format!("{}.{:03}", ns / 1_000_000, (ns / 1_000) % 1_000);
+            let [fw, ds, kv, dq] = [med(0), med(1), med(2), med(3)];
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-atentie-fa pe program (mediana pe {} pasi, ms pe pas): attn_fwd_fa {}, attn_dsum {}, attn_back_kv_fa {}, attn_back_tile_tc16_h16_dq {}; F7 in total {} (Cyber-GPU F-6': 9,4-13,5 ms la #513 lot 6)",
+                p, tag, fa_step_ns.len(), ms(fw), ms(ds), ms(kv), ms(dq), ms(fw + ds + kv + dq)
             ));
         }
         // P6-366 pasul 4 (c): the accumulation in words (step 1's lists).

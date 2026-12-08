@@ -444,8 +444,12 @@ impl Launcher {
             '\n' => return !self.launch(self.pick),
             // P6-TUF-32: Tab looks for the typed text in the files (names and content) instead of the programs.
             '\t' if !self.query.is_empty() => {
+                // Said before the spawn: `cauta` may print its first lines before this program runs again (CI 624, teste-9).
+                println!("lansator: caut \"{}\" in fisiere", self.query);
                 let r = cyber_user::spawn_with("/bin/cauta", &self.query);
-                println!("lansator: caut \"{}\" in fisiere{}", self.query, if r < 0 { " (nu porneste)" } else { "" });
+                if r < 0 {
+                    println!("lansator: cauta nu porneste");
+                }
                 return r < 0;
             }
             '\u{8}' => {

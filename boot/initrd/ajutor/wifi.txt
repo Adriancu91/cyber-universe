@@ -1,0 +1,13 @@
+# Wi-Fi
+cuvinte: wifi wireless retea fara fir intel ax201 placa firmware scanare retele semnal canal
+program: 
+
+Wi-Fi e inca in lucru: pentru internet merge cablul. Comenzile din terminal:
+- "wifi identifica": gaseste placa Intel si citeste cateva registre. Nu scrie nimic in placa.
+- "wifi porneste": porneste placa cu firmware-ul de pe stick si asteapta raspunsul ei ("ALIVE").
+- "wifi scaneaza": porneste placa si asculta retelele din jur. Arata numele, canalul, semnalul si securitatea.
+  Placa doar asculta, nu trimite nimic.
+Inainte sa scrie ceva in placa, "porneste" si "scaneaza" iti cer sa scrii DA. Orice alt raspuns opreste, fara nicio scriere.
+Firmware-ul il pui tu pe stick, in dosarul firmware, impreuna cu SUME.txt (suma SHA-256 a fisierului).
+Fara suma potrivita, placa nu porneste.
+La sfarsit placa se opreste singura. In rapoarte apar doar numarul retelelor si canalele, niciodata numele lor.

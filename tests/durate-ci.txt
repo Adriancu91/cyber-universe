@@ -26,6 +26,8 @@ appwindow 63
 auto 29
 auto-agent 41
 auto-ceas 11
+auto-telecomanda 20
+auto-telecomanda-fara-cheie 11
 auto-intrerupt 29
 auto-placa 30
 boot 47
@@ -89,6 +91,7 @@ kronos-gpu-antrenare-513-atentie-ds 824
 kronos-gpu-antrenare-513-atentie-v5 824
 kronos-gpu-antrenare-513-atentie-v6 824
 kronos-gpu-antrenare-513-atentie-fwd-tc 670
+kronos-gpu-antrenare-513-atentie-f1-h16 1000
 kronos-gpu-antrenare-513-atentie-tc16 643
 kronos-gpu-antrenare-513-atentie-v4 630
 kronos-gpu-antrenare-513-coada-pf 744
@@ -122,6 +125,8 @@ kronos-gpu-antrenare-513-q8-wsf 1900
 kronos-gpu-antrenare-513-q8-rw 1900
 kronos-gpu-antrenare-513-q8-pmax 1900
 kronos-gpu-antrenare-513-q8-pmax2 1900
+kronos-gpu-antrenare-513-q8-fa 2700
+kronos-gpu-antrenare-513-q8-fa-adunare 3600
 kronos-gpu-antrenare-513-q8-v10 1103
 kronos-gpu-antrenare-513-rezidual-inainte 715
 kronos-gpu-antrenare-513-rezidual-lipit 681
@@ -233,6 +238,7 @@ reboot-8042 9
 reboot-cf9 32
 reboot-triplu 9
 remote 37
+telecomanda 40
 revenire 34
 rodata 29
 shell 58
@@ -268,3 +274,5 @@ windows 30
 fs-seek 45
 kgb 300
 cpu-rezerva 40
+auto-panica 11
+navigator-n1 60

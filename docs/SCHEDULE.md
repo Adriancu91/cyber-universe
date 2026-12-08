@@ -1,39 +1,30 @@
-# Lucru automat (schedule) și reluare după blocaje
+# Lucru automat (sarcina programată) și reluare după blocaje
+
+Adus la zi la curățenia C-191 (8 dec 2026); versiunea veche: `docs/arhiva/2026-12-08/SCHEDULE.md`.
 
 ## Cum curge munca
-Fiecare sesiune Claude Code: citește `STATE.md` → ia prima sarcină liberă din `TASKS.md` → lucrează în
-cascadă → la final actualizează `STATE.md` și face push. Repo-ul e singura „memorie” între sesiuni.
+- **O singură sarcină programată**, în cloud, **la 2 ore, la :35** (ora României), fără Adrian. Textul ei e în hub:
+  `sedinta/2026-12-08/SARCINI-PROGRAMATE.md` §1 (aprobat de Adrian la repornirea din 8 dec, 12:02). Orarul tuturor
+  proiectelor: `RESURSE.md` din hub. Sarcina „a doua pornire pe oră (:10)” rămâne oprită (SG-4).
+- Fiecare sesiune: hub-ul (semnul `in-lucru`, comenzile, predările) → dacă are de lucru → **o sarcină întreagă** din
+  „Coada” din `docs/TASKS.md` → `docs/STATE.md` rescris + jurnalul → un singur commit în hub. Fără lucru: „Nimic nou.”,
+  niciun commit nicăieri.
+- Repo-ul și hub-ul sunt singura „memorie” între sesiuni.
 
-## Cele două moduri de rulare
-
-### A. Sesiuni programate (Adrian nu e prezent)
-O sarcină programată pornește automat o sesiune nouă cu promptul de mai jos.
-- **Ritm recomandat:** de 2 ori pe zi (ex. 09:40 și 21:40), apoi ajustat după cât de repede avansează.
-- **Unde rulează:** în cloud (sesiune Claude cu acces la repo) — verificat că merge, vezi D-008 —
-  sau pe ThinkPad, în WSL2, dacă e pornit. Fiecare sesiune cloud pornește „goală”: instalează întâi uneltele (P0-01 / `tools/env-check.sh`).
-- Rezultatul fiecărei sesiuni: commit-uri pe GitHub + raport în STATE.md.
-
-**Promptul sesiunii programate:**
-```
-Lucrezi la Cyber Universe OS (repo Adriancu91/cyber-universe).
-Citește CLAUDE.md și urmează exact secțiunile 1–4.
-Continuă de la docs/STATE.md, în cascadă, până termini sesiunea.
-La final: actualizează docs/STATE.md, commit + push, și scrie raportul pentru Adrian (secțiunea 7).
-```
-
-### B. Sesiuni cu Adrian prezent
-Adrian deschide Claude Code în folderul proiectului și scrie: „continuă Cyber Universe”.
+## Sesiuni cu Adrian prezent
+Adrian deschide Claude în proiect și scrie ce vrea; regulile din `CLAUDE.md` rămân aceleași.
 
 ## Când sesiunea se oprește la mijloc (eroare, restart, limită de timp)
-- Munca neterminată e pe ramura `wip/<id-sarcină>`, iar sarcina e marcată `[~]`.
+- Munca neterminată e pe ramura `wip/<ID>`, iar sarcina e marcată `[~]`.
 - Sesiunea următoare: dacă găsește o sarcină `[~]`, verifică ramura `wip/` și o continuă, nu o ia de la zero.
-- Dacă `main` nu se construiește (nu ar trebui să se întâmple): prima prioritate e repararea lui.
+- Dacă `main` nu se construiește sau CI-ul e roșu: prima prioritate e repararea lui.
+- Semnul `in-lucru/cyber-universe.md` rămas `ocupat` mai vechi de 3 ore se consideră liber.
 
-## Când e nevoie de restart sau de o acțiune fizică
-Exemple: instalare program în Windows, activare virtualizare în BIOS, test pe stick USB.
-Claude Code NU poate face aceste lucruri singur. Le notează în `BLOCKERS.md` cu „Nevoie de Adrian: da”
-și în raportul final, cu pași simpli, apoi continuă cu alte sarcini independente.
+## Când e nevoie de o acțiune fizică sau de „da”-ul lui Adrian
+Exemple: proba pe workstation, stick-ul, BIOS-ul, formatarea unui disc. Claude nu le poate face singur: le pregătește
+(cod oprit implicit, SIMULARE, QEMU), le notează în starea din hub la „Blocaje / nevoie de Adrian” și trece mai departe.
+Probele pe placă le pornește doar centrul de comandă.
 
 ## Oprire de siguranță
-Dacă 3 sesiuni la rând nu termină nicio sarcină, sesiunea a treia scrie în STATE.md
-„OPRIT: necesită analiza lui Adrian” și nu mai începe sarcini noi până când Adrian răspunde.
+- Aceeași sarcină neterminată trei sesiuni la rând → `BLOCAT` în `docs/TASKS.md` și în `docs/BLOCKERS.md`; se ia următoarea.
+- Dacă nu mai e nicio sarcină independentă: rezumat clar în `docs/STATE.md` și oprire.
