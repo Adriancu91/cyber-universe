@@ -388,7 +388,8 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
         it.base = match s.flex_basis.and_then(|v| resolve_opt(v, main_avail)) {
             Some(v) => adj(v),
             // flex-basis: content is the content size: a ratio through a definite cross size, else the max-content.
-            None if s.flex_basis_content => {
+            // (a percentage of an indefinite main size is content, §7.2.3)
+            None if s.flex_basis_content || s.flex_basis.is_some() => {
                 let pv = it.pad.v() + it.bd.v();
                 let cross = if row { spec_height(&s, cross_def, pv) } else { s.width.map(|v| lp(v, w)).map(|v| if s.border_box_sizing { (v - it.pad.h() - it.bd.h()).max(0.0) } else { v }) };
                 match (s.aspect_ratio, cross) {
@@ -556,7 +557,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
         };
         let grow = used < avail;
         for it in line.iter_mut() {
-            let factor = if grow { it.s.flex_grow } else { it.s.flex_shrink };
+            let factor = (if grow { it.s.flex_grow } else { it.s.flex_shrink }).min(1e30);
             it.frozen = factor == 0.0 || (grow && it.base > it.hypo) || (!grow && it.base < it.hypo);
             it.target = if it.frozen { it.hypo } else { it.base };
         }
@@ -569,7 +570,8 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                 break;
             }
             let mut free = free_of(line);
-            let factors: f32 = line.iter().filter(|it| !it.frozen).map(|it| if grow { it.s.flex_grow } else { it.s.flex_shrink }).sum();
+            // (calc(infinity) factors are capped so that their sums and ratios stay finite)
+            let factors: f32 = line.iter().filter(|it| !it.frozen).map(|it| (if grow { it.s.flex_grow } else { it.s.flex_shrink }).min(1e30)).sum();
             if factors < 1.0 {
                 let x = initial_free * factors;
                 if x.abs() < free.abs() {
@@ -578,12 +580,12 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
             }
             if grow {
                 for it in line.iter_mut().filter(|it| !it.frozen) {
-                    it.target = it.base + if factors > 0.0 { free * it.s.flex_grow / factors } else { 0.0 };
+                    it.target = it.base + if factors > 0.0 { free * it.s.flex_grow.min(1e30) / factors } else { 0.0 };
                 }
             } else {
-                let scaled: f32 = line.iter().filter(|it| !it.frozen).map(|it| it.s.flex_shrink * it.base).sum();
+                let scaled: f32 = line.iter().filter(|it| !it.frozen).map(|it| it.s.flex_shrink.min(1e30) * it.base).sum();
                 for it in line.iter_mut().filter(|it| !it.frozen) {
-                    it.target = it.base + if scaled > 0.0 { free * it.s.flex_shrink * it.base / scaled } else { 0.0 };
+                    it.target = it.base + if scaled > 0.0 { free * it.s.flex_shrink.min(1e30) * it.base / scaled } else { 0.0 };
                 }
             }
             // Fix min / max violations; freeze the ones of the total violation's sign.
@@ -894,12 +896,24 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             Rc::make_mut(&mut cx.boxes[k].style).height = Some(Lp::Px(g + pv));
             cx.widths.remove(&k);
         }
-        let (a, z) = intrinsic::margin_box_widths(cx, k);
+        let (mut a, mut z) = intrinsic::margin_box_widths(cx, k);
         if stretched_img {
             cx.boxes[k].style = own;
             cx.widths.remove(&k);
         }
         cx.given_h = saved;
+        // An inflexible row item with a fixed basis is that wide (at least its automatic minimum), whatever its
+        // content (§9.9.1).
+        let ks = &cx.boxes[k].style;
+        if row && ks.flex_grow == 0.0 && ks.flex_shrink == 0.0 && let Some(Lp::Px(v)) = ks.flex_basis {
+            let (p, bd) = edges(ks, 0.0);
+            let inner = if ks.border_box_sizing { (v - p.h() - bd.h()).max(0.0) } else { v };
+            let ms = |i: usize| ks.margin[i].map_or(0.0, |m| lp(m, 0.0));
+            let fixed = inner + p.h() + bd.h() + ms(1) + ms(3);
+            let auto_min = ks.min_width_auto && matches!(ks.overflow_x, Overflow::Visible | Overflow::Clip);
+            a = if auto_min { fixed.max(a) } else { fixed };
+            z = a;
+        }
         maxes.push(z);
         // (a column item's outer main size, when fixed: its basis or its height)
         let ks = &cx.boxes[k].style;

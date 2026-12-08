@@ -832,3 +832,9 @@
 
 - O coloană flex fără înălțime dată, al cărei conținut trece de `max-height` (sau nu ajunge la `min-height`), își micșorează / mărește elementele în acea înălțime (Flexbox §9.2 pasul 4); pentru procentele copiilor înălțimea rămâne nesigură.
 - Un element micșorat astfel nu le dă copiilor înălțime sigură; unul crescut de propriul `min-height`, da (inspirație: testele WPT `percentage-heights-015`, `-019`).
+
+### Lotul 103 — calc(infinity), baze flex fixe
+
+- În `calc()` se înțeleg constantele `e`, `pi`, `infinity`, `-infinity`, `NaN`; un număr infinit la capăt se taie la cel mai mare număr, NaN devine 0 (CSS Values 4 §10.7.1, §10.9). Un `flex-grow` infinit ia tot spațiul liber.
+- O bază flex în procente, într-o coloană fără înălțime dată, se socotește `content`.
+- La măsurarea unui rând flex, un element care nici nu crește, nici nu se micșorează, cu bază fixă în px, are lățimea bazei (dar cel puțin minimul automat) (inspirație: testele WPT `flex-grow-009`, `flex-basis-010`, `gap-019`).

@@ -1699,3 +1699,24 @@ fn auto_height_column_shrinks_items_to_its_max_height() {
     assert_eq!(bb(&d, &l, "#i").h, 200.0);
     assert_eq!(bb(&d, &l, "#c").h, 250.0);
 }
+
+#[test]
+fn infinite_grow_takes_all_the_free_space() {
+    // calc(infinity) is clamped to the largest number: that item takes the whole 100px, the other none.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:100px;height:10px"><div id=a style="flex:calc(infinity) 0 0px"></div><div id=b style="flex:1 0 0px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert!(bb(&d, &l, "#b").w < 0.01);
+}
+
+#[test]
+fn inflexible_basis_and_gaps_size_a_max_content_row() {
+    // Two inflexible 10px items and an 80px gap make a 100px max-content row.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=f style="display:flex;flex-wrap:wrap;column-gap:80px;width:max-content"><div style="flex:0 0 10px"></div><div style="flex:0 0 10px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#f").w, 100.0);
+}

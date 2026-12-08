@@ -324,7 +324,15 @@ fn value(c: &Cv, pct: bool) -> Option<Node> {
             sum(&items, pct)
         }
         Cv::Function(n, inner) if is_math(n) => function(n, inner, pct),
-        _ => None,
+        // The numeric constants (CSS Values 4 §10.7.1).
+        _ => match c.ident()?.to_ascii_lowercase().as_str() {
+            "e" => Some(Node::Num(core::f32::consts::E)),
+            "pi" => Some(Node::Num(core::f32::consts::PI)),
+            "infinity" => Some(Node::Num(f32::INFINITY)),
+            "-infinity" => Some(Node::Num(f32::NEG_INFINITY)),
+            "nan" => Some(Node::Num(f32::NAN)),
+            _ => None,
+        },
     }
 }
 
@@ -382,8 +390,10 @@ pub fn number(c: &Cv) -> Option<f32> {
     if !is_math(n) {
         return None;
     }
+    // A top-level infinity is clamped to the largest number, NaN censored to zero (CSS Values 4 §10.9).
     match function(n, inner, false)? {
-        Node::Num(v) if v.is_finite() => Some(v),
+        Node::Num(v) if v.is_nan() => Some(0.0),
+        Node::Num(v) => Some(v.clamp(f32::MIN, f32::MAX)),
         _ => None,
     }
 }
