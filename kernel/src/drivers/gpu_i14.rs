@@ -16580,6 +16580,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // board time is added to the kv launch right after each, so the profile keeps the names of the list before F7).
     let fa_counts: core::cell::Cell<Option<[u32; 4]>> = core::cell::Cell::new(None);
     let fa_fold: core::cell::RefCell<Option<Vec<usize>>> = core::cell::RefCell::new(None);
+    // P6-407 (Cyber-GPU note C-173_Fe, `beeb8d5`): step 1's F7 kind of every QMD sent, and each step's board time per F7
+    // program (fwd, dsum, kv, dq, ns), so the report judges F7 program by program under the new names.
+    let fa_kinds: core::cell::RefCell<Option<Vec<nvidia_ga104::flash_step::FlashKind>>> = core::cell::RefCell::new(None);
+    let mut fa_step_ns: Vec<[u64; 4]> = Vec::new();
     // P6-320: whether the first step's weight copies went on `q8_rows_cm` (the small SIMULARE model does not fit it).
     let q8_rcm_used: core::cell::Cell<Option<bool>> = core::cell::Cell::new(None);
     // P6-326: how many dX / dW pairs of the first step read dY once (`Plan::dy_pairs`; 48 at #513).
@@ -17244,6 +17248,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                 let n = |x: FlashKind| fk.iter().filter(|y| **y == x).count() as u32;
                                                 fa_counts.set(Some([n(FlashKind::Fwd), n(FlashKind::Dsum), n(FlashKind::Kv), n(FlashKind::Dq)]));
                                                 *fa_fold.borrow_mut() = Some(fk.iter().enumerate().filter(|(_, x)| **x == FlashKind::Dsum).map(|(i, _)| i).collect());
+                                                *fa_kinds.borrow_mut() = Some(fk.clone());
                                             }
                                             send
                                         }
@@ -17624,6 +17629,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             board_ns.push(busy);
             let t_subs = crate::time::since_boot_us();
+            // P6-407: the F7 programs' times by their new names, before the profile folds `attn_dsum` into kv.
+            if let Some(fk) = fa_kinds.borrow().as_ref() {
+                if fk.len() == step_ns.len() {
+                    use nvidia_ga104::flash_step::FlashKind;
+                    let mut t = [0u64; 4];
+                    for (x, ns) in fk.iter().zip(step_ns.iter()) {
+                        match x {
+                            FlashKind::Fwd => t[0] += *ns,
+                            FlashKind::Dsum => t[1] += *ns,
+                            FlashKind::Kv => t[2] += *ns,
+                            FlashKind::Dq => t[3] += *ns,
+                            FlashKind::Same => {}
+                        }
+                    }
+                    fa_step_ns.push(t);
+                }
+            }
             if let Some(pr) = prof.as_mut() {
                 // P6-405: each `attn_dsum` time added to the next QMD's (its kv), then dropped (back to the profile's count).
                 if !fold.is_empty() && step_ns.len() == qmds.len() {
@@ -17951,6 +17973,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: --pas-atentie-fa: {} attn_fwd_fa, {} attn_dsum (noi), {} attn_back_kv_fa, {} attn_back_tile_tc16_h16_dq pe pas; arena {} MiB (Plan::with_flash; Cyber-GPU, #513 lot 6: 12 / 12 / 12 / 12, 3 826,5 MiB); profilul: timpul lui attn_dsum adunat la kv-ul de dupa el, numele de dinainte de F7",
                 p, tag, fw, ds, kv, dq, plan0.bytes() >> 20
+            ));
+        }
+        // P6-407: F7 program by program (median over the steps of each program's total per step, ms), new names.
+        if flash_progs.is_some() && !fa_step_ns.is_empty() {
+            let med = |i: usize| {
+                let mut v: Vec<u64> = fa_step_ns.iter().map(|t| t[i]).collect();
+                v.sort_unstable();
+                v[v.len() / 2]
+            };
+            let ms = |ns: u64| format!("{}.{:03}", ns / 1_000_000, (ns / 1_000) % 1_000);
+            let [fw, ds, kv, dq] = [med(0), med(1), med(2), med(3)];
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --pas-atentie-fa pe program (mediana pe {} pasi, ms pe pas): attn_fwd_fa {}, attn_dsum {}, attn_back_kv_fa {}, attn_back_tile_tc16_h16_dq {}; F7 in total {} (Cyber-GPU F-6': 9,4-13,5 ms la #513 lot 6)",
+                p, tag, fa_step_ns.len(), ms(fw), ms(ds), ms(kv), ms(dq), ms(fw + ds + kv + dq)
             ));
         }
         // P6-366 pasul 4 (c): the accumulation in words (step 1's lists).
