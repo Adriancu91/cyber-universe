@@ -1292,3 +1292,12 @@ fn an_anonymous_block_lets_the_height_around_it_through() {
     assert_eq!((c.w, c.h), (100.0, 100.0));
     assert_eq!(bb(&d, &l, "#t").w, 100.0);
 }
+
+#[test]
+fn an_empty_last_child_sits_before_its_parents_bottom_margin() {
+    // The empty relative box at the end of the body collapses through, but the body's bottom margin (collapsing
+    // after it) does not move it: its absolute child starts right under the first block.
+    let (d, l) = lay(r#"<body style="margin:8px"><div id=a style="height:96px"></div><div id=b style="position:relative"><div id=c style="position:absolute;top:0;height:10px;width:10px"></div></div></body>"#, 800.0);
+    assert_eq!(bb(&d, &l, "#b").y, 104.0);
+    assert_eq!(bb(&d, &l, "#c").y, 104.0);
+}

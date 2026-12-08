@@ -207,6 +207,17 @@ pub fn is_formatting_root(b: &LBox) -> bool {
         || s.container
 }
 
+/// Empty children at the end of `b` sit after the margins collapsed so far, not after `b`'s own bottom margin.
+fn place_empty_ends(cx: &mut Cx, flow: &mut Flow, b: BoxId) {
+    let at = flow.y + flow.pending.value();
+    let kids = &cx.boxes[b].children;
+    let ends: Vec<BoxId> = flow.awaiting.iter().copied().filter(|x| kids.contains(x)).collect();
+    flow.awaiting.retain(|x| !ends.contains(x));
+    for k in ends {
+        cx.boxes[k].frame.content.y = at;
+    }
+}
+
 /// Lays out the root element's box in the initial containing block (the viewport).
 pub fn layout_root(cx: &mut Cx, root: BoxId, vw: f32, vh: f32) {
     resolve_size_keywords(cx);
@@ -670,6 +681,8 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         if still_awaiting {
             // An empty box: its margins collapse through it; it sits where the pending margins end.
             cx.boxes[b].frame.content.y = top;
+        } else {
+            place_empty_ends(cx, flow, b);
         }
         if flow.trim_start {
             // Still at a trimmed start edge: this empty box's margins are trimmed too.
@@ -687,6 +700,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     } else if bottom_open {
         let top = cx.boxes[b].frame.content.y;
         cx.boxes[b].frame.content.h = (flow.y - top).max(0.0);
+        place_empty_ends(cx, flow, b);
         flow.pending.add(frame.margin.bottom);
     } else {
         flow.resolve(cx.boxes);

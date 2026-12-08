@@ -676,3 +676,7 @@
 
 - Un bloc anonim (care învelește textul și imaginile de lângă un bloc) lasă să treacă înălțimea blocului din jur: o imagine cu `height: 100%` pe liniile lui se raportează la ea, și când se măsoară lățimile, și la așezare (CSS 2.1 §9.2.1.1; inspirație: testul WPT `intrinsic-size-with-anonymous-block`).
 - Numai când blocul din jur își dă singur înălțimea: o înălțime venită din flex rămâne nedefinită pentru ele.
+
+### Lotul 68 — casete goale la capătul blocului
+
+- O casetă goală la sfârșitul unui bloc (marginile ei se strâng prin ea) stă după marginile strânse până acolo, nu și după marginea de jos a blocului părinte, care se strânge după ea (inspirație: testul WPT `normal-flow/width-percentage-002`; comportamentul browserelor, CSS 2.1 §8.3.1).
