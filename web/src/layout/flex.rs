@@ -138,7 +138,7 @@ fn pct_kids(cx: &Cx, b: BoxId) -> bool {
 }
 
 /// The height a column item is laid out with: its flexed main size, unless that is just its content height (no
-/// definite basis, no ratio, unclamped, in a column of indefinite height, §9.8): then its children's percentages
+/// definite basis, no ratio, not grown, in a column of indefinite height, §9.8): then its children's percentages
 /// stay auto.
 fn column_main(it: &Item, main_avail: Option<f32>) -> Option<f32> {
     // (a definite basis: a length, or auto with a definite height; flex-basis: content is the content height)
@@ -146,7 +146,8 @@ fn column_main(it: &Item, main_avail: Option<f32>) -> Option<f32> {
         Some(v) => resolve_opt(v, main_avail).is_some(),
         None => !it.s.flex_basis_content && spec_height(&it.s, None, it.pad.v() + it.bd.v()).is_some(),
     };
-    let auto = main_avail.is_none() && !basis && it.s.aspect_ratio.is_none() && (it.target - it.base).abs() < 0.01;
+    // (shrunk below its content by the container's max-height it stays indefinite; its own min-height makes it definite)
+    let auto = main_avail.is_none() && !basis && it.s.aspect_ratio.is_none() && it.target < it.base + 0.01;
     (!auto).then_some(it.target)
 }
 
@@ -444,9 +445,19 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
     // Lines (§9.3).
     let outers: Vec<f32> = items.iter().map(|it| it.outer_main(ax, it.hypo)).collect();
     // A balanced column of auto height takes the shortest length that fits its items on flex-line-count lines.
+    let def_main = main_avail;
     let main_avail = match main_avail {
         None if cs.flex_balance && !cs.webkit_box && !single && cs.flex_line_count > 1 => {
             Some(balanced_length(&outers, gap_main, cs.flex_line_count as usize))
+        }
+        // A column of auto height past its max-height (or short of its min-height) flexes in that size (§9.2
+        // step 4), which stays indefinite for the items' children.
+        None if !row => {
+            let pv = if cs.border_box_sizing { let (p, bd) = edges(&cs, w); p.v() + bd.v() } else { 0.0 };
+            let px = |v: Option<Lp>| v.and_then(|v| resolve_opt(v, None)).map(|v| (v - pv).max(0.0));
+            let (mn, mx) = (px(Some(cs.min_height)).unwrap_or(0.0), px(cs.max_height).unwrap_or(f32::INFINITY));
+            let sum = outers.iter().sum::<f32>() + gap_main * outers.len().saturating_sub(1) as f32;
+            (sum > mx + 0.01 || sum < mn - 0.01).then(|| sum.min(mx).max(mn))
         }
         m => m,
     };
@@ -612,7 +623,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
             let top = it.m(0) + it.bd.top + it.pad.top;
             it.asc = Some(top + fb.unwrap_or(it.cross + it.pad.bottom + it.bd.bottom));
         } else {
-            layout_item(cx, it, it.cross, column_main(it, main_avail), main_avail, positioned);
+            layout_item(cx, it, it.cross, column_main(it, def_main), main_avail, positioned);
         }
     }
 
@@ -720,7 +731,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                         if row {
                             layout_item(cx, it, it.target, Some(c), cross_def, positioned);
                         } else {
-                            layout_item(cx, it, c, column_main(it, main_avail), main_avail, positioned);
+                            layout_item(cx, it, c, column_main(it, def_main), main_avail, positioned);
                         }
                     }
                 }

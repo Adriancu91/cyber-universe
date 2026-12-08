@@ -1687,3 +1687,15 @@ fn content_basis_column_item_keeps_percentage_kids_auto() {
     );
     assert_eq!(bb(&d, &l, "#p").h, 0.0);
 }
+
+#[test]
+fn auto_height_column_shrinks_items_to_its_max_height() {
+    // 250px of content in a column whose max-height is 200px: the item shrinks to 200px (and clips), while its
+    // child's 50% height stays auto.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;flex-direction:column;max-height:200px"><div id=i style="min-height:0;overflow:hidden"><div id=c style="height:50%"><div style="height:250px"></div></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#i").h, 200.0);
+    assert_eq!(bb(&d, &l, "#c").h, 250.0);
+}

@@ -827,3 +827,8 @@
 ### Lotul 101 — baza flex sigură
 
 - Regula din lotul 100 privește acum baza flex: e sigură doar o lungime sau `auto` cu înălțime dată; `flex-basis: content` (și un procent fără nimic de care să se lege) lasă elementul cu înălțimea conținutului, nesigură pentru procentele copiilor, chiar dacă are `height` (inspirație: testele WPT `percentage-heights-016`, `-017`).
+
+### Lotul 102 — coloana flex cu max-height
+
+- O coloană flex fără înălțime dată, al cărei conținut trece de `max-height` (sau nu ajunge la `min-height`), își micșorează / mărește elementele în acea înălțime (Flexbox §9.2 pasul 4); pentru procentele copiilor înălțimea rămâne nesigură.
+- Un element micșorat astfel nu le dă copiilor înălțime sigură; unul crescut de propriul `min-height`, da (inspirație: testele WPT `percentage-heights-015`, `-019`).
