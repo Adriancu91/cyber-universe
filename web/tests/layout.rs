@@ -1941,3 +1941,14 @@ fn stretch_limits_and_bfc_margins_over_floats() {
     let c = bb(&d, &l, "#c");
     assert_eq!((c.x, c.w), (100.0, 100.0));
 }
+
+#[test]
+fn stretched_replaced_block_fills_the_band_beside_a_float() {
+    // A block canvas with width: stretch beside a 100px float in a 200px block takes the 100px band.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="width:200px"><div style="float:left;width:100px;height:100px"></div><canvas id=c width=1 height=1 style="display:block;width:stretch;height:10px"></canvas></div>"#,
+        800.0,
+    );
+    let c = bb(&d, &l, "#c");
+    assert_eq!((c.x, c.w), (100.0, 100.0));
+}

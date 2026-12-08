@@ -931,3 +931,7 @@
 
 - `min-width: stretch` și `max-width: stretch` (și `-webkit-fill-available`) se citesc acum; la un bloc, limitează lățimea la cea întinsă în spațiul disponibil (lângă float-uri, banda liberă), iar un bloc cu `max-width: stretch` încape în orice bandă (CSS Sizing 4 §6.1).
 - Un context nou de formatare (`display: flow-root`, `overflow`, ...) lângă un float își ține doar cutia de bordură departe de float; marginile lui pot trece peste float (CSS 2.1 §9.5) (inspirație: testele WPT `stretch/bfc-next-to-float-2`, `stretch/min-width-1`).
+
+### Lotul 127 — element înlocuit întins lângă un float
+
+- Un element înlocuit de bloc (canvas, imagine) cu `width: stretch` umple banda liberă de lângă float-uri, nu tot blocul (CSS Sizing 4 §6.1, CSS 2.1 §9.5) (inspirație: testele WPT `stretch/replaced-next-to-float-1`, `-2`).

@@ -617,7 +617,8 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         x_off = a - cb_x - ol;
     }
     // A block-level replaced element keeps its own size (CSS 2.1 §10.3.4, §10.6.2), not the stretched width.
-    let replaced = (cx.boxes[b].kind == Kind::Replaced).then(|| replaced_size(&cx.boxes[b], cb_w, cb_h));
+    // (width: stretch fills the band beside the floats)
+    let replaced = (cx.boxes[b].kind == Kind::Replaced).then(|| replaced_size(&cx.boxes[b], if s.width_kw == 4 { avail } else { cb_w }, cb_h));
     let fixed_w = if is_table {
         Some(table::table_width(cx, b, avail - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)), cb_w))
     } else {
