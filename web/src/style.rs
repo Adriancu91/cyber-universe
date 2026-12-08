@@ -596,6 +596,8 @@ pub struct ComputedStyle {
     pub flex_basis: Option<Lp>,
     /// flex-basis: content (the item's content size, whatever its width / height says).
     pub flex_basis_content: bool,
+    /// flex-basis: fit-content(L) (1) or stretch(L) (2), with L.
+    pub flex_basis_fn: Option<(u8, Lp)>,
     pub order: i32,
     /// `line-clamp` (CSS Overflow 4 §4): the lines kept (0 for `auto`: those that fit the height); the rest of the
     /// content is not shown. `line-clamp` and `-webkit-line-clamp` set it alike, the later one in the cascade winning.
@@ -773,6 +775,7 @@ impl ComputedStyle {
             flex_shrink: 1.0,
             flex_basis: None,
             flex_basis_content: false,
+            flex_basis_fn: None,
             order: 0,
             line_clamp: None,
             line_clamp_auto: false,
@@ -1029,6 +1032,7 @@ impl ComputedStyle {
             FlexBasis => {
                 self.flex_basis = src.flex_basis;
                 self.flex_basis_content = src.flex_basis_content;
+                self.flex_basis_fn = src.flex_basis_fn;
             }
             Order => self.order = src.order,
             LineClamp | WebkitLineClamp => {
@@ -1629,6 +1633,11 @@ impl ComputedStyle {
             FlexBasis => {
                 self.flex_basis = lp(v);
                 self.flex_basis_content = matches!(v, Sv::Kw("content"));
+                self.flex_basis_fn = match v {
+                    Sv::FitLen(l) => len_lp(l, cx).map(|l| (1, l)),
+                    Sv::StretchLen(l) => len_lp(l, cx).map(|l| (2, l)),
+                    _ => None,
+                };
             }
             Order => self.order = if let Sv::Int(i) = v { *i } else { 0 },
             // `auto` is kept as 0: as many lines as the height allows.

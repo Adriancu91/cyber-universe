@@ -1743,3 +1743,15 @@ fn row_replaced_item_min_width_comes_from_its_height() {
     assert_eq!(bb(&d, &l, "#a").w, 30.0);
     assert_eq!(bb(&d, &l, "#b").w, 30.0);
 }
+
+#[test]
+fn flex_basis_fit_content_and_stretch_functions() {
+    // stretch(150px) with a 50px margin leaves 100px; fit-content(110px) with a 10px margin is 100px, between the
+    // content's 60px minimum and 120px maximum.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:300px"><div id=a style="flex:0 0 stretch(150px);margin-right:50px"></div></div><div style="display:flex;width:300px;font-size:0"><div id=b style="flex:0 0 fit-content(110px);margin-right:10px"><div style="display:inline-block;width:60px"></div><div style="display:inline-block;width:60px"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+}

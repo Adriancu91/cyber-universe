@@ -385,7 +385,17 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
             content_main = Some(c);
             c
         };
+        // fit-content(L): L within the content's min and max; stretch(L): the margin box fills L (Sizing 4 §5).
+        // (an auto basis takes width: fit-content(L) the same way)
+        let auto_fit = (row && s.flex_basis.is_none() && !s.flex_basis_content && s.width_kw == 3).then_some(s.fit_limit).flatten();
+        let basis_fn = s.flex_basis_fn.or(auto_fit.map(|l| (1, l))).and_then(|(k, l)| resolve_opt(l, main_avail).map(|v| (k, v)));
+        let out = it.m(ax.ms) + it.m(ax.me) + pb;
         it.base = match s.flex_basis.and_then(|v| resolve_opt(v, main_avail)) {
+            _ if let Some((1, v)) = basis_fn => {
+                let (mn, mx) = if row { intrinsic::content_widths(cx, it.bx) } else { (content(cx, it), content(cx, it)) };
+                (v - out).max(mn).min(mx.max(mn))
+            }
+            _ if let Some((_, v)) = basis_fn => (v - out).max(0.0),
             Some(v) => adj(v),
             // flex-basis: content is the content size: a ratio through a definite cross size, else the max-content.
             // (a percentage of an indefinite main size is content, §7.2.3)

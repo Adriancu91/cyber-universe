@@ -846,3 +846,7 @@
 ### Lotul 105 — minimul automat al unei imagini într-un rând
 
 - Într-un rând flex, minimul automat al lățimii unei imagini vine din înălțimea ei dată prin raport sau, fără ea, din lățimea ei naturală, ținută între `min-height` și `max-height` trecute prin raport (Flexbox §4.5; inspirație: testele WPT `flexbox-min-width-auto-002a` … `c`, `flex-minimum-width-flex-items-012`).
+
+### Lotul 106 — `flex-basis: fit-content(…)` și `stretch(…)`
+
+- `flex-basis` primește `fit-content(L)` (lungimea L fără margini, ținută între lățimea minimă și cea maximă a conținutului) și `stretch(L)` (cutia cu margini cu tot umple L); un element cu `width: fit-content(L)` și bază `auto` se socotește la fel (CSS Sizing 4 §5; inspirație: testele WPT `flex-basis-fit-content-function-001`, `flex-basis-stretch-function-001`).
