@@ -1642,3 +1642,15 @@ fn nested_abspos_takes_its_grid_area() {
     let x = bb(&d, &l, "#x");
     assert_eq!((x.x - bb(&d, &l, "div").x, x.w), (60.0, 50.0));
 }
+
+#[test]
+fn collapsed_flex_item_leaves_a_strut() {
+    // A collapsed item takes no width but keeps its line as tall as it would have made it: the short item
+    // stretches to the collapsed one's 40px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=f style="display:flex;float:left"><div style="width:20px;height:40px;visibility:collapse"></div><div id=a style="width:20px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#f").w, 20.0);
+    assert_eq!(bb(&d, &l, "#a").h, 40.0);
+}

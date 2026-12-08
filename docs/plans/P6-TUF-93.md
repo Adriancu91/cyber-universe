@@ -809,3 +809,7 @@
 
 - Un element `position: absolute` al cărui bloc conținător e grila (grila e poziționată), chiar dacă nu e copil direct al ei, își ia aria din liniile `grid-column` / `grid-row` ale grilei (Grid §9.1). Cele aflate într-o grilă interioară (subgrid) rămân ca înainte.
 - Marginea de final a unei arii care se termină după coloane `auto-fit` strânse este finalul ultimei coloane deschise, fără spațiul dintre coloane (inspirație: testele WPT `grid-auto-fit-collapsed-out-of-flow-001` … `003`).
+
+### Lotul 98 — `visibility: collapse` în flex
+
+- Un element flex cu `visibility: collapse` nu ocupă loc pe axa principală, dar rândul lui își păstrează înălțimea pe care ar fi avut-o cu el (un „strut”, Flexbox §4.4). Așezarea se face de două ori: întâi ca și cum s-ar vedea (pentru înălțimea rândului), apoi cu el strâns la zero. Nici la măsurarea lățimii unui rând flex nu mai contează (inspirație: testele WPT `flexbox-collapsed-item-horiz-001` … `003`, `flexbox_visibility-collapse`).

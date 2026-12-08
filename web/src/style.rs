@@ -533,6 +533,8 @@ pub struct ComputedStyle {
     pub svg: Option<Rc<[Option<String>; 10]>>,
     pub overflow_y: Overflow,
     pub visible: bool,
+    /// visibility: collapse (a flex item then leaves only a strut, Flexbox §4.4).
+    pub collapse: bool,
     pub z_index: Option<i32>,
     pub opacity: f32,
     pub border_collapse: bool,
@@ -731,6 +733,7 @@ impl ComputedStyle {
             svg: None,
             overflow_y: Overflow::Visible,
             visible: true,
+            collapse: false,
             z_index: None,
             opacity: 1.0,
             border_collapse: false,
@@ -968,7 +971,10 @@ impl ComputedStyle {
                 self.set_svg(i, v);
             }
             OverflowY => self.overflow_y = src.overflow_y,
-            Visibility => self.visible = src.visible,
+            Visibility => {
+                self.visible = src.visible;
+                self.collapse = src.collapse;
+            }
             ZIndex => self.z_index = src.z_index,
             Opacity => self.opacity = src.opacity,
             BorderCollapse => self.border_collapse = src.border_collapse,
@@ -1514,7 +1520,10 @@ impl ComputedStyle {
                     _ => (0, 0.0),
                 }
             }
-            Visibility => self.visible = kw(v) == "visible",
+            Visibility => {
+                self.visible = kw(v) == "visible";
+                self.collapse = kw(v) == "collapse";
+            }
             ZIndex => self.z_index = if let Sv::Int(i) = v { Some(*i) } else { None },
             Opacity => self.opacity = if let Sv::Num(n) = v { n.clamp(0.0, 1.0) } else { 1.0 },
             BorderCollapse => self.border_collapse = kw(v) == "collapse",

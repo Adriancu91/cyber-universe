@@ -35,6 +35,8 @@ struct Item {
     cross_pos: f32,
     /// Index into `cx.abs` before the item's first layout (to drop duplicates when it is laid out again).
     abs_mark: usize,
+    /// A collapsed item (visibility: collapse): the cross size of its line, kept as a strut (§4.4).
+    strut: Option<f32>,
 }
 
 /// Physical side indices: top, right, bottom, left.
@@ -210,6 +212,24 @@ fn column_item_width(cx: &mut Cx, it: &Item, w: f32, room: f32, stretch: bool) -
 /// Lays out the items of flex container `b` (content width `w`, definite content height `spec_h` if any);
 /// returns the content height.
 pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
+    // Collapsed items (§4.4): laid out once as if visible, to find their lines' cross sizes; then again as
+    // zero-size struts that keep those cross sizes.
+    let collapsed = cx.boxes[b].children.iter().any(|&k| {
+        let s = &cx.boxes[k].style;
+        s.collapse && !matches!(s.position, Position::Absolute | Position::Fixed)
+    });
+    if !collapsed {
+        return flex_pass(cx, b, w, spec_h, positioned, None).0;
+    }
+    let mark = cx.abs.len();
+    let struts = flex_pass(cx, b, w, spec_h, positioned, None).1;
+    cx.abs.truncate(mark);
+    flex_pass(cx, b, w, spec_h, positioned, Some(&struts)).0
+}
+
+/// One flex layout; `struts`: the collapsed items' strut cross sizes (None: the first pass, which returns them).
+#[inline(never)]
+fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>, struts: Option<&[(BoxId, f32)]>) -> (f32, Vec<(BoxId, f32)>) {
     cx.boxes[b].root = true;
     // Items are painted (and laid out) in order-modified document order (Flexbox §5.4, Grid §9).
     let mut kids = core::mem::take(&mut cx.boxes[b].children);
@@ -271,6 +291,9 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         }
         let (pad, bd) = edges(&s, w);
         let margin = [0, 1, 2, 3].map(|i| s.margin[i].map(|m| lp(m, w)));
+        let strut = struts.and_then(|v| v.iter().find(|x| x.0 == k)).map(|x| x.1);
+        // (a strut has no size of its own)
+        let (pad, bd, margin) = if strut.is_some() { (Edges::default(), Edges::default(), [Some(0.0); 4]) } else { (pad, bd, margin) };
         items.push(Item {
             bx: k,
             s,
@@ -288,6 +311,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             main_pos: 0.0,
             cross_pos: 0.0,
             abs_mark: 0,
+            strut,
         });
     }
     items.sort_by_key(|it| it.s.order);
@@ -306,6 +330,10 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
 
     // Flex base sizes, hypothetical main sizes, min / max (§9.2 step 3, §4.5).
     for it in items.iter_mut() {
+        if it.strut.is_some() {
+            (it.base, it.hypo, it.min, it.max) = (0.0, 0.0, 0.0, 0.0);
+            continue;
+        }
         let s = it.s.clone();
         let pb = it.main_pb(ax);
         let adj = |v: f32| if s.border_box_sizing { (v - pb).max(0.0) } else { v };
@@ -573,7 +601,9 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     for &(a, z) in &lines {
         let (mut outer, mut asc, mut desc) = (0.0f32, 0.0f32, 0.0f32);
         for it in &items[a..z] {
-            if baseline_of(it) {
+            if let Some(c) = it.strut {
+                outer = outer.max(c);
+            } else if baseline_of(it) {
                 let a = it.asc.unwrap_or(0.0);
                 asc = asc.max(a);
                 desc = desc.max(it.outer_cross(ax) - a);
@@ -648,7 +678,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         for it in &mut items[a..z] {
             let al = align_of(&it.s, &cs);
             let cross_auto = if row { it.s.height.is_none() && it.s.height_kw == 0 } else { it.s.width.is_none() && matches!(it.s.width_kw, 0 | 4) };
-            if al == Align::Stretch && cross_auto && it.margin[ax.cs].is_some() && it.margin[ax.ce].is_some() {
+            if al == Align::Stretch && cross_auto && it.strut.is_none() && it.margin[ax.cs].is_some() && it.margin[ax.ce].is_some() {
                 let pb = it.cross_pb(ax);
                 let want = (lc - it.m(ax.cs) - it.m(ax.ce) - pb).max(0.0);
                 let c = if row { clamp_h(&it.s, want, cross_def, pb) } else { clamp_w(&it.s, want, w, pb).max(table_floor(cx, it)) };
@@ -774,7 +804,14 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     }
     cx.boxes[b].first_baseline = first_baseline;
     cx.boxes[b].last_baseline = first_baseline;
-    if row { cross_total } else { main_size }
+    // The first pass gives each collapsed item its line's cross size (after the lines are stretched).
+    let mut found = Vec::new();
+    if struts.is_none() {
+        for (li, &(a, z)) in lines.iter().enumerate() {
+            found.extend(items[a..z].iter().filter(|it| it.s.collapse).map(|it| (it.bx, line_cross[li])));
+        }
+    }
+    (if row { cross_total } else { main_size }, found)
 }
 
 /// (min-content, max-content) of a flex container's content box (CSS Flexbox 1 §9.9.1, simplified):
@@ -788,7 +825,8 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     let mut maxes = Vec::new();
     let mut col_items: Vec<(f32, f32, Option<f32>, i32)> = Vec::new();
     for k in cx.boxes[b].children.clone() {
-        if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) {
+        // (a collapsed item in a row is a strut: no width)
+        if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) || (row && cx.boxes[k].style.collapse) {
             continue;
         }
         // In a single line of definite height, an item stretched to it (or with a percentage height of it) has that
