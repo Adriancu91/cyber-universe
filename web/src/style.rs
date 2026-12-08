@@ -635,7 +635,7 @@ pub struct ComputedStyle {
     pub grid_lanes: bool,
     /// grid-lanes-direction: row (else column), fill-reverse, track-reverse.
     pub lanes_row: bool,
-    /// `safe` on align-self (bit 1) / justify-self (bit 2).
+    /// `safe` on align-self (bit 1) / justify-self (bit 2); justify-self is `left` (bit 4) / `right` (bit 8).
     pub self_safe: u8,
     /// `safe` on align-content (bit 1) / justify-content (bit 2) / align-items (bit 4); justify-content
     /// is `left` / `right` (bit 8).
@@ -1063,7 +1063,7 @@ impl ComputedStyle {
             JustifyItems => self.justify_items = src.justify_items,
             JustifySelf => {
                 self.justify_self = src.justify_self;
-                self.self_safe = (self.self_safe & !2) | (src.self_safe & 2);
+                self.self_safe = (self.self_safe & !14) | (src.self_safe & 14);
             }
             GridTemplateColumns => self.grid_columns = src.grid_columns.clone(),
             GridTemplateRows => self.grid_rows = src.grid_rows.clone(),
@@ -1684,8 +1684,14 @@ impl ComputedStyle {
             ColumnGap => self.column_gap = lp(v),
             JustifyItems => self.justify_items = Align::from_kw(kw(v)),
             JustifySelf => {
-                self.justify_self = Align::from_kw(kw(v));
-                self.self_safe = (self.self_safe & !2) | ((kw(v).starts_with("safe ") as u8) << 1);
+                let k = kw(v);
+                let phys = match k.strip_prefix("safe ").or(k.strip_prefix("unsafe ")).unwrap_or(k) {
+                    "left" => 4,
+                    "right" => 8,
+                    _ => 0,
+                };
+                self.justify_self = Align::from_kw(k);
+                self.self_safe = (self.self_safe & !14) | ((k.starts_with("safe ") as u8) << 1) | phys;
             }
             GridTemplateColumns | GridTemplateRows => {
                 let list: Rc<[CItem]> = if let Sv::Tracks(t) = v { Rc::from(t.iter().map(|i| c_item(i, cx)).collect::<Vec<_>>()) } else { Rc::from(Vec::new()) };

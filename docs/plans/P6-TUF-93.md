@@ -882,3 +882,7 @@
 ### Lotul 114 — float poziționat în ordinea z
 
 - Un float cu `position: relative` (sau alt `position`) dintr-un bloc fără copii în flux stă printre liniile blocului; acum intră și el în ordinea după `z-index`, ca float-urile dintre copiii de bloc (CSS 2.1 Anexa E) (inspirație: testele WPT `flexbox-items-as-stacking-contexts-001`, `flexbox-paint-ordering-002`, a căror referință folosește astfel de float-uri).
+
+### Lotul 115 — `justify-self: left / right` fizic într-o grilă rtl
+
+- Pentru un element absolut dintr-o grilă, `justify-self: left` / `right` înseamnă marginea stângă / dreaptă, oricare ar fi direcția (Box Alignment 3 §6.1); înainte erau tratate ca `start` / `end`, deci inversate în rtl (inspirație: testele WPT `grid-abspos-staticpos-justify-self-rtl-001` … `-004`).

@@ -1366,8 +1366,14 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                     _ => start(rtl_cb),
                 }
             };
+            // left / right are physical: the left (or right) edge whatever the direction (Box Alignment 3 §6.1).
+            let js = match s.self_safe & 12 {
+                4 => 0.0,
+                8 => 1.0,
+                _ => share(s.justify_self, cs.justify_items, cs.rtl, s.rtl),
+            };
             (
-                (share(s.justify_self, cs.justify_items, cs.rtl, s.rtl), s.self_safe & 2 != 0),
+                (js, s.self_safe & 2 != 0),
                 (share(s.align_self, cs.align_items, false, false), s.self_safe & 1 != 0),
             )
         });

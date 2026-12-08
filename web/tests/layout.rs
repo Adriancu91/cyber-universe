@@ -1821,3 +1821,14 @@ fn float_takes_a_percentage_of_a_definite_height() {
     assert_eq!(bb(&d, &l, "#a").h, 60.0);
     assert_eq!(bb(&d, &l, "#b").h, 20.0);
 }
+
+#[test]
+fn justify_self_left_is_physical_in_an_rtl_grid() {
+    // In an rtl grid, justify-self: left puts the abspos item at the left of its area, start at the right.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:grid;direction:rtl;position:relative;width:100px;grid:20px/100px"><div id=a style="position:absolute;width:10px;height:10px;justify-self:left"></div><div id=b style="position:absolute;width:10px;height:10px;justify-self:start"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").x, 0.0);
+    assert_eq!(bb(&d, &l, "#b").x, 90.0);
+}
