@@ -666,3 +666,8 @@
 
 - O casetă absolută cu înălțime proprie și `aspect-ratio` își ia lățimea din raport, chiar dacă are și `left` și `right`.
 - Lățimea „shrink-to-fit” a unei casete absolute cu raport rămâne între min-height / max-height trecute prin raport (inspirație: testele WPT `aspect-ratio/abspos-006/008/009/014`).
+
+### Lotul 66 — width: stretch
+
+- `width: stretch` (și vechiul `-webkit-fill-available`) e recunoscut: un float, un inline-block sau un element înlocuit cu el e cât blocul care îl conține, fără margini, oricâte floaturi ar fi alături (CSS Sizing 4 §6.1; inspirație: testele WPT `css-sizing/stretch/stretch-float*`).
+- Când se măsoară conținutul (lățimi intrinseci), `stretch` contează ca `auto`.

@@ -980,7 +980,8 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
                 _ => None,
             }
         }
-        Width | Height => len_or(c, &["auto", "min-content", "max-content", "fit-content"], true, true),
+        Width => len_or(c, &["auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available"], true, true),
+        Height => len_or(c, &["auto", "min-content", "max-content", "fit-content"], true, true),
         MinWidth | MinHeight => len_or(c, &["auto", "min-content", "max-content", "fit-content"], true, true),
         MaxWidth | MaxHeight => len_or(c, &["none", "min-content", "max-content", "fit-content"], true, true),
         MarginTop | MarginRight | MarginBottom | MarginLeft => len_or(c, &["auto"], true, false),

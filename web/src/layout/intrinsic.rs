@@ -26,7 +26,14 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             (w, w)
         }
         Kind::Replaced => {
-            let (w, _) = replaced_size(&cx.boxes[b], 0.0, cx.icb_h);
+            // (width: stretch has no containing block to fill here: it is measured as auto.)
+            let (w, _) = if cx.boxes[b].style.width_kw == 4 {
+                let mut lb = cx.boxes[b].clone();
+                alloc::rc::Rc::make_mut(&mut lb.style).width_kw = 0;
+                replaced_size(&lb, 0.0, cx.icb_h)
+            } else {
+                replaced_size(&cx.boxes[b], 0.0, cx.icb_h)
+            };
             (w, w)
         }
         Kind::Table => super::table::intrinsic(cx, b),

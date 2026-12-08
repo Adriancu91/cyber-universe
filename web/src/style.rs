@@ -457,7 +457,7 @@ pub struct ComputedStyle {
     pub inset: [Option<Lp>; 4],
     /// None = auto (also for min-content / max-content / fit-content at this step).
     pub width: Option<Lp>,
-    /// width / min-width / max-width keywords (CSS Sizing 3 §3.2): 1 min-content, 2 max-content, 3 fit-content
+    /// width / min-width / max-width keywords (CSS Sizing 3 §3.2): 1 min-content, 2 max-content, 3 fit-content, 4 stretch (width only)
     /// (with `fit_limit` for fit-content(<length>)); turned into lengths, or for a block's fit-content its width,
     /// at layout.
     pub width_kw: u8,
@@ -2020,6 +2020,7 @@ fn size_kw(v: &Sv) -> u8 {
         Sv::Kw("min-content") => 1,
         Sv::Kw("max-content") => 2,
         Sv::Kw("fit-content") | Sv::FitLen(_) => 3,
+        Sv::Kw("stretch" | "-webkit-fill-available") => 4,
         _ => 0,
     }
 }

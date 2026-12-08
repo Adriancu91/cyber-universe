@@ -1265,3 +1265,17 @@ fn absolute_boxes_with_a_ratio() {
     assert_eq!((a.w, a.h), (100.0, 100.0));
     assert_eq!((b.w, b.h), (100.0, 100.0));
 }
+
+#[test]
+fn width_stretch_fills_the_containing_block() {
+    // A float or a replaced float with width: stretch is as wide as its containing block (margins out), whatever
+    // floats are beside it; -webkit-fill-available is the same.
+    let (d, l) = lay(
+        r#"<div style="width:200px"><div id=a style="float:left;width:stretch;height:20px;margin-left:10px"></div><div id=b style="float:left;width:-webkit-fill-available;height:20px"></div>
+        <canvas id=c width=1 height=1 style="float:left;width:stretch;height:20px"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 190.0);
+    assert_eq!(bb(&d, &l, "#b").w, 200.0);
+    assert_eq!(bb(&d, &l, "#c").w, 200.0);
+}

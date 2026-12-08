@@ -1110,6 +1110,8 @@ pub fn layout_atomic_box(cx: &mut Cx, b: BoxId, cb_w: f32, cb_h: Option<f32>, po
         h = clamp_h(&s, spec_height(&s, cb_h, pv).map_or(content, |sh| sh.max(content)), cb_h, pv).max(content);
     } else {
         let spec = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
+        // width: stretch fills the containing block (floats beside do not narrow it: CSS Sizing 4 §6.1).
+        let spec = spec.or_else(|| (s.width_kw == 4).then(|| (cb_w - frame.margin.h() - ph).max(0.0)));
         let spec = spec.or_else(|| spec_height(&s, cb_h, pv).and_then(|h| ratio_width(&s, h, ph, pv)).map(|v| ratio_width_min(cx, b, v)));
         let ww = match spec {
             Some(v) => clamp_w(&s, v, cb_w, ph),
@@ -1135,6 +1137,8 @@ pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
     let ph = p.h() + bd.h();
     let pv = p.v() + bd.v();
     let w = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
+    // width: stretch fills the containing block, margins out.
+    let w = w.or_else(|| (s.width_kw == 4).then(|| (cb_w - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)) - ph).max(0.0)));
     let h = spec_height(s, cb_h, pv);
     let (iw, ih) = b.intrinsic.unwrap_or((0.0, 0.0));
     let natural = if ih > 0.0 && !b.no_ratio { iw / ih } else { 0.0 };
