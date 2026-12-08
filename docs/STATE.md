@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 22:35 – 23:30 RO** — făcută **C191-4 = P6-413** (defectul E10), commit `0be9865` pe `main`, fără `[candidat]`
+- **2026-12-08 22:35 – 23:00 RO** — făcută **C191-4 = P6-413** (defectul E10), commit `0be9865` pe `main`, fără `[candidat]`
   (ca să nu încurce proba F7, `fcd0e80`). **Ce am găsit:** cele 3 eșecuri E10 copiate întreg de la P6-292 (os-553
   `gpu-jurnal-355`, os-595 `-470`, os-596 `-491`) sunt **identice cuvânt cu cuvânt** în afară de ceas: GSP-RM pornește,
   scrie în LOGINIT 0x119 cuvinte (0x6f la o pornire bună) — două blocuri cu o listă de apeluri și un cuvânt `0xffffffffbadfffff`
