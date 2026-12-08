@@ -80,7 +80,7 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             let px = |v: Lp| if let Lp::Px(x) = v { Some(x) } else { None };
             let floor = if s.min_width_auto && s.overflow_x == crate::style::Overflow::Visible { r.0 } else { 0.0 };
             // (A percentage or stretched height resolved while measuring, given as the content height.)
-            let given = (s.height.is_some() || s.height_kw == 0).then(|| cx.given_h.filter(|g| g.0 == b).map(|g| g.1 + if s.border_box_sizing { pv } else { 0.0 })).flatten();
+            let given = (s.height.is_some() || matches!(s.height_kw, 0 | 4)).then(|| cx.given_h.filter(|g| g.0 == b).map(|g| g.1 + if s.border_box_sizing { pv } else { 0.0 })).flatten();
             // (a percentage height resolves against the parent's height, when that is known here)
             match s.height.and_then(px).or(given).or_else(|| s.height.and_then(|h| h.resolve_opt(saved))) {
                 Some(h) if s.width.is_none() => {

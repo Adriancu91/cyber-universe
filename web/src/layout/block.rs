@@ -33,6 +33,9 @@ pub struct Cx<'a> {
     pub grid_rows_hint: Option<(BoxId, alloc::vec::Vec<f32>, f32)>,
     /// The document is in quirks mode: a percentage height sees through auto-height blocks (Quirks §3.5).
     pub quirks: bool,
+    /// Set by a block for the child it lays out next: whether its top / bottom edge has no border or padding (the
+    /// child's margins there count as 0 for `height: stretch`). Read and cleared by that child.
+    pub stretch_open: (bool, bool),
 }
 
 /// An absolutely positioned box waiting for the normal flow to end.
@@ -490,6 +493,19 @@ pub fn spec_height(s: &ComputedStyle, cb_h: Option<f32>, pv: f32) -> Option<f32>
     Some(if s.border_box_sizing { (h - pv).max(0.0) } else { h })
 }
 
+/// `height: stretch` (CSS Sizing 4 §6.1): the containing block's definite height less the box's margins, borders and
+/// padding (content box). A margin on an edge of the parent with no border or padding (`open`) would collapse
+/// through it, so it counts as 0 (csswg-drafts issue 11044).
+#[inline(never)]
+fn stretch_height(s: &ComputedStyle, f: &Frame, cb_h: Option<f32>, open: (bool, bool)) -> Option<f32> {
+    if s.height_kw != 4 || s.height.is_some() {
+        return None;
+    }
+    let mt = if open.0 { 0.0 } else { f.margin.top };
+    let mb = if open.1 { 0.0 } else { f.margin.bottom };
+    Some((cb_h? - mt - mb - f.padding.v() - f.border.v()).max(0.0))
+}
+
 /// A table with collapsed borders takes its border from its cells' (see `table::collapse_borders`): settled before
 /// its frame is read.
 pub(super) fn settle_table_borders(cx: &mut Cx, b: BoxId) {
@@ -502,6 +518,7 @@ pub(super) fn settle_table_borders(cx: &mut Cx, b: BoxId) {
 /// [cb_x, cb_x + cb_w) of the flow's coordinates.
 pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>, cb_rtl: bool) {
     settle_table_borders(cx, b);
+    let open = core::mem::take(&mut cx.stretch_open);
     let s = cx.boxes[b].style.clone();
     let root = is_formatting_root(cx, b) || cx.doc_root == Some(b);
     let mut frame = Frame::default();
@@ -626,7 +643,10 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     cx.boxes[b].frame = frame;
 
     let pv = frame.padding.v() + frame.border.v();
-    let spec_h = spec_height(&s, cb_h, pv).or_else(|| ratio_height(&s, w, frame.padding.h() + frame.border.h(), pv)).map(|h| clamp_h(&s, h, cb_h, pv));
+    let spec_h = spec_height(&s, cb_h, pv)
+        .or_else(|| ratio_height(&s, w, frame.padding.h() + frame.border.h(), pv))
+        .or_else(|| stretch_height(&s, &frame, cb_h, open))
+        .map(|h| clamp_h(&s, h, cb_h, pv));
     let positioned = if s.is_positioned() { Some(b) } else { flow.positioned };
 
     // Top: the margin collapses with what is pending unless border, padding or a new context separates.
@@ -695,6 +715,8 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
                 let y = flow.y + flow.pending.value();
                 cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
+                let f = &cx.boxes[b].frame;
+                cx.stretch_open = (f.border.top + f.padding.top == 0.0, f.border.bottom + f.padding.bottom == 0.0);
                 layout_block_child(cx, flow, k, x0, w, cb_h_kids, cx.boxes[b].style.rtl);
             }
         }

@@ -918,3 +918,7 @@
 ### Lotul 123 — `fit-content(L)` fără margini, borduri și padding
 
 - În `fit-content(L)`, L ține locul spațiului disponibil: marginile, bordurile și padding-ul se scad din L, oricare ar fi `box-sizing`, și la așezare, și la contribuția intrinsecă (CSS Sizing 4 §5.1) (inspirație: testele WPT `fit-content-length-percentage-margins-001`, `-box-sizing-001`, `-contribution-margins-001`).
+
+### Lotul 124 — `height: stretch` pentru blocuri
+
+- `height: stretch` (și `-webkit-fill-available`) se citește acum; un bloc în flux umple înălțimea definită a blocului care îl conține, minus marginile, bordurile și padding-ul lui. O margine de pe o latură a părintelui fără bordură și fără padding (care s-ar strânge prin părinte) contează ca 0 (CSS Sizing 4 §6.1, rezoluția csswg-drafts 11044). Fără înălțime definită, contează ca `auto`; în flex și grid se poartă ca `auto` (poate fi întins) (inspirație: testele WPT `block-height-003`, `-006`, `cache-miss-002`).

@@ -468,7 +468,7 @@ pub struct ComputedStyle {
     pub fit_limit: Option<Lp>,
     pub height: Option<Lp>,
     /// height: min-content / max-content / fit-content (1 / 2 / 3): the content height, but not `auto` (the box is
-    /// not stretched).
+    /// not stretched); 4 stretch: the containing block's definite height, else auto.
     pub height_kw: u8,
     pub min_width: Lp,
     pub min_height: Lp,
@@ -1267,7 +1267,7 @@ impl ComputedStyle {
             }
             Height => {
                 self.height = lp(v);
-                self.height_kw = size_kw(v).min(3);
+                self.height_kw = size_kw(v);
             }
             MinWidth => {
                 self.min_width = lp(v).unwrap_or(Lp::ZERO);

@@ -1904,3 +1904,15 @@ fn fit_content_length_leaves_out_margins_and_padding() {
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
     assert_eq!(bb(&d, &l, "#b").w, 100.0);
 }
+
+#[test]
+fn height_stretch_fills_the_parent_and_drops_collapsing_margins() {
+    // The parent has no border or padding: the child's margins would collapse through it, so they count as 0 and
+    // the child fills all 200px; inside a bordered parent its 10px margins are left out.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="height:200px"><div id=a style="height:stretch;margin:75px 0 25px"></div></div><div style="height:200px;border:2px solid"><div id=b style="height:stretch;margin:10px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 200.0);
+    assert_eq!(bb(&d, &l, "#b").h, 180.0);
+}

@@ -111,7 +111,7 @@ fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: 
 /// stretched height (min / max width applied). A specified width wins unless `own_width` is false.
 fn stretched_replaced_width(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: bool, own_width: bool) -> Option<f32> {
     let auto_margins = it.margin[0].is_none() || it.margin[2].is_none();
-    if !row || !stretched || auto_margins || it.s.height.is_some() || it.s.height_kw != 0 || (own_width && it.s.width.is_some()) {
+    if !row || !stretched || auto_margins || it.s.height.is_some() || !matches!(it.s.height_kw, 0 | 4) || (own_width && it.s.width.is_some()) {
         return None;
     }
     let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
@@ -755,7 +755,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
         let lc = line_cross[li];
         for it in &mut items[a..z] {
             let al = align_of(&it.s, &cs);
-            let cross_auto = if row { it.s.height.is_none() && it.s.height_kw == 0 } else { it.s.width.is_none() && matches!(it.s.width_kw, 0 | 4) };
+            let cross_auto = if row { it.s.height.is_none() && matches!(it.s.height_kw, 0 | 4) } else { it.s.width.is_none() && matches!(it.s.width_kw, 0 | 4) };
             if al == Align::Stretch && cross_auto && it.strut.is_none() && it.margin[ax.cs].is_some() && it.margin[ax.ce].is_some() {
                 let pb = it.cross_pb(ax);
                 let want = (lc - it.m(ax.cs) - it.m(ax.ce) - pb).max(0.0);
@@ -920,7 +920,7 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             let pv = p.v() + bd.v();
             if ks.height.is_some_and(|h| h.has_pct()) {
                 spec_height(ks, Some(cross), pv)
-            } else if ks.height.is_none() && ks.height_kw == 0 && align_of(ks, &cs) == Align::Stretch && ks.margin[0].is_some() && ks.margin[2].is_some() {
+            } else if ks.height.is_none() && matches!(ks.height_kw, 0 | 4) && align_of(ks, &cs) == Align::Stretch && ks.margin[0].is_some() && ks.margin[2].is_some() {
                 Some((cross - lp(ks.margin[0].unwrap_or(Lp::Px(0.0)), 0.0) - lp(ks.margin[2].unwrap_or(Lp::Px(0.0)), 0.0) - pv).max(0.0))
             } else {
                 None

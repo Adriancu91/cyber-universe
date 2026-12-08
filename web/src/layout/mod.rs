@@ -316,7 +316,7 @@ impl Layout {
 pub fn layout(doc: &Document, styles: &Styles, fonts: &dyn Fonts, res: &dyn Resources, width: f32, height: f32) -> Layout {
     let mut lay = build::build(doc, styles, fonts, res, (width, height));
     if let Some(root) = lay.root {
-        let mut cx = block::Cx { fonts, boxes: &mut lay.boxes, viewport: (width, height), abs: Vec::new(), widths: alloc::collections::BTreeMap::new(), doc_root: Some(root), icb_h: None, grid_sub: Default::default(), clamping: false, clamp_n: None, given_h: None, grid_rows_hint: None, quirks: lay.quirks };
+        let mut cx = block::Cx { fonts, boxes: &mut lay.boxes, viewport: (width, height), abs: Vec::new(), widths: alloc::collections::BTreeMap::new(), doc_root: Some(root), icb_h: None, grid_sub: Default::default(), clamping: false, clamp_n: None, given_h: None, grid_rows_hint: None, quirks: lay.quirks, stretch_open: (false, false) };
         block::layout_root(&mut cx, root, width, height);
         let abs = core::mem::take(&mut cx.abs);
         finish(&mut lay, root);
