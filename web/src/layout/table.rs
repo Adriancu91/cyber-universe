@@ -44,7 +44,10 @@ fn grid(cx: &Cx, t: BoxId) -> Grid {
         }
         cols = cols.max(taken[ri].len());
     }
-    cols = cols.max(cx.boxes[t].cols.len());
+    // Columns past the cells exist only up to the last one with a definite, non-zero length width (a percentage or
+    // an auto width has nothing to size it).
+    let extra = cx.boxes[t].cols.iter().rposition(|c| matches!(c, Some(crate::style::Lp::Px(v)) if *v > 0.0)).map_or(0, |i| i + 1);
+    cols = cols.max(extra);
     Grid { cells, cols, rows: rows.len() }
 }
 
@@ -58,7 +61,7 @@ fn columns(cx: &mut Cx, t: BoxId, g: &Grid) -> (Vec<f32>, Vec<f32>) {
     let mut mn = vec![0.0f32; g.cols];
     let mut mx = vec![0.0f32; g.cols];
     // A fixed `<col>` width is a minimum.
-    for (i, c) in cx.boxes[t].cols.iter().enumerate() {
+    for (i, c) in cx.boxes[t].cols.iter().enumerate().take(g.cols) {
         if let Some(Lp::Px(v)) = c {
             mn[i] = mn[i].max(*v);
             mx[i] = mx[i].max(*v);

@@ -1982,3 +1982,15 @@ fn white_space_between_inline_children_of_a_table_stays() {
     );
     assert!(bb(&d, &l, "#b").x > bb(&d, &l, "#a").x + 10.5);
 }
+
+#[test]
+fn columns_past_the_cells_need_a_length_width() {
+    // Two cells, four <col>s: 0 and percentage widths past the cells add no columns (nor their spacing); 100px
+    // ones do.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><table id=a style="border-spacing:10px"><col><col><col style="width:0"><col style="width:50%"><tr><td style="padding:0;width:20px"></td><td style="padding:0;width:20px"></td></tr></table><table id=b style="border-spacing:10px"><col><col><col style="width:100px"><tr><td style="padding:0;width:20px"></td><td style="padding:0;width:20px"></td></tr></table>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 70.0);
+    assert_eq!(bb(&d, &l, "#b").w, 180.0);
+}

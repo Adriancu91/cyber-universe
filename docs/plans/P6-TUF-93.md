@@ -949,3 +949,7 @@
 ### Lotul 130 — spațiul dintre conținutul inline al unui tabel
 
 - Spațiul alb dintre două bucăți de conținut inline puse direct într-un tabel (sau într-un grup de rânduri) rămâne în celula anonimă care le cuprinde; doar spațiul de la început, dintre părți de tabel, dispare (CSS 2.1 §17.2.1) (inspirație: testele WPT `anonymous-table-ws-001`, `whitespace-001`).
+
+### Lotul 131 — coloanele de după celule
+
+- Coloanele `<col>` de după ultima celulă a tabelului contează doar până la ultima cu o lățime-lungime nenulă; cele cu `0`, procent sau `auto` nu mai adaugă coloane (nici spațiere) (inspirație: testele WPT `col-definite-size-001`, `col-definite-min-size-001`, `col-definite-max-size-001`).
