@@ -788,3 +788,7 @@
 ### Lotul 92 — bifele (checkbox / radio) ca în browsere
 
 - Bifele au `box-sizing: border-box`, fără spațiere interioară, chenar de 1 px și marginile obișnuite (3px 3px 3px 4px): 13 × 13 px în total, iar o mărime dată de pagină e mărimea lor exterioară (inspirație: testele WPT `stretch-flex-item-checkbox-input`, `-radio-input`).
+
+### Lotul 93 — grila auto-fit fără lățime încă
+
+- Când lățimea unei grile se calculează din conținut (`width: max-content` / `min-content`), un `max-width` în px dă numărul de repetări `auto-fit` / `auto-fill`; coloanele goale se strâng, așa că grila are doar lățimea coloanelor ocupate (inspirație: testul WPT `grid-auto-fit-intrinsic-collapsed-001`).

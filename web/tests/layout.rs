@@ -1587,3 +1587,14 @@ fn checkboxes_are_13px_border_boxes() {
     assert_eq!(bb(&d, &l, "#a").w, 13.0);
     assert_eq!(bb(&d, &l, "#b").h, 50.0);
 }
+
+#[test]
+fn auto_fit_max_content_grid_drops_collapsed_columns() {
+    // max-width 400px gives six 50px auto-fit columns; only columns 1 and 3 hold items, so the max-content
+    // width is 50 + 10 + 50.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=g style="display:grid;width:max-content;max-width:400px;column-gap:10px;grid-template-columns:repeat(auto-fit,50px);grid-auto-columns:50px"><div style="grid-column:1"></div><div style="grid-column:3"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#g").w, 110.0);
+}

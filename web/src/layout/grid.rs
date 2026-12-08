@@ -339,7 +339,13 @@ fn place(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>, positioned:
     let cs = cx.boxes[b].style.clone();
     let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, w.unwrap_or(0.0)));
     let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or_else(|| lp(g, 0.0)));
-    let mut cols = expand(&cs.grid_columns, w, col_gap);
+    // With no width yet (intrinsic sizing), a definite max-width bounds the auto-repeat count (§7.2.3.2).
+    let rep_w = w.or_else(|| {
+        let m = cs.max_width?.resolve_opt(None)?;
+        let (p, bd) = edges(&cs, 0.0);
+        Some(if cs.border_box_sizing { (m - p.h() - bd.h()).max(0.0) } else { m })
+    });
+    let mut cols = expand(&cs.grid_columns, rep_w, col_gap);
     let mut rows = expand(&cs.grid_rows, spec_h, row_gap);
     // A subgrid's axis has as many tracks as it spans in its parent; its line names are its own (Grid 2 §9.2).
     let own = cx.grid_sub.span.get(&b).copied().unwrap_or([0, 0]);
