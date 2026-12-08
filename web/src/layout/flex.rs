@@ -352,6 +352,10 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         } else {
             resolve_opt(min_p, main_avail).map(adj).unwrap_or(0.0)
         };
+        // min-height: min-content (and its kin) in a column is the content height, whatever the overflow.
+        if !row && s.min_height_kw != 0 {
+            it.min = content(cx, it);
+        }
         it.hypo = it.base.min(it.max).max(it.min);
     }
 

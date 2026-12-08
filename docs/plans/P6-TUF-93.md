@@ -730,3 +730,7 @@
 
 - O imagine fără înălțime proprie, întinsă pe un rând flex de înălțime definită, își ia baza și minimul automat din acea înălțime și proporția ei (Flexbox §9.2 pasul 3B, §4.5; inspirație: testul WPT `flexbox-definite-cross-size-constrained-percentage`).
 - Controalele de formular (input, textarea, select, meter, progress) au mărime naturală dar nicio proporție naturală (CSS Images 3 §4.1).
+
+### Lotul 80 — flex: min-height: min-content
+
+- `min-height` acceptă cuvintele `min-content`, `max-content`, `fit-content`; într-un container flex pe coloană minimul elementului este înălțimea conținutului, oricare ar fi `overflow`, și învinge `max-height` (Sizing 3 §5.2; inspirație: testele WPT `flex-item-min-height-min-content-overflow`, `flex-item-min-block-size-intrinsic-max-block-size`).

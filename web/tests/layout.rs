@@ -1445,3 +1445,15 @@ fn stretched_flex_images_take_their_width_from_the_line() {
     assert_eq!(bb(&d, &l, "#c").w, 25.0);
     assert!(bb(&d, &l, "#r").w < 150.0);
 }
+
+#[test]
+fn flex_column_items_with_min_height_min_content_keep_their_content() {
+    // min-height: min-content keeps an overflowing item at its content height (and beats max-height).
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;flex-direction:column;height:40px"><div id=a style="overflow:auto;min-height:min-content"><div style="height:80px"></div></div></div>
+        <div style="display:flex;flex-direction:column"><div id=b style="max-height:10px;min-height:min-content"><div style="height:20px"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 80.0);
+    assert_eq!(bb(&d, &l, "#b").h, 20.0);
+}

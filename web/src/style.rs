@@ -462,6 +462,8 @@ pub struct ComputedStyle {
     /// at layout.
     pub width_kw: u8,
     pub min_width_kw: u8,
+    /// min-height: 1 min-content, 2 max-content, 3 fit-content (as for width).
+    pub min_height_kw: u8,
     pub max_width_kw: u8,
     pub fit_limit: Option<Lp>,
     pub height: Option<Lp>,
@@ -676,6 +678,7 @@ impl ComputedStyle {
             width: None,
             width_kw: 0,
             min_width_kw: 0,
+            min_height_kw: 0,
             max_width_kw: 0,
             fit_limit: None,
             height: None,
@@ -888,6 +891,7 @@ impl ComputedStyle {
             MinHeight => {
                 self.min_height = src.min_height;
                 self.min_height_auto = src.min_height_auto;
+                self.min_height_kw = src.min_height_kw;
             }
             MaxWidth => {
                 self.max_width = src.max_width;
@@ -1250,6 +1254,7 @@ impl ComputedStyle {
             MinHeight => {
                 self.min_height = lp(v).unwrap_or(Lp::ZERO);
                 self.min_height_auto = kw(v) == "auto";
+                self.min_height_kw = size_kw(v).min(3);
             }
             MaxWidth => {
                 self.max_width = lp(v);
