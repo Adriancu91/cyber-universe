@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 20:35 – 21:30 RO** — făcută **C191-3 = P6-412** (banda rapidă, SG-3), commit pe `main` fără `[candidat]`
+- **2026-12-08 20:35 – 20:50 RO** — făcută **C191-3 = P6-412** (banda rapidă, SG-3), commit pe `main` fără `[candidat]`
   (ca să nu încurce proba F7, `fcd0e80`):
   (1) `cand-NNNx` primit acum și de canalul live (`actualizeaza cand-…`); `ciclu-test`, coada din hub și `/bin/actualizeaza`
   îl primeau din P6-351. (2) `tools/candidat.sh --publica` nu mai șterge un candidat cu probă în așteptare: păstrează
