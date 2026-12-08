@@ -98,9 +98,9 @@ legend { padding-left: 2px; padding-right: 2px; }
 input, select, button, textarea { font: 13.3333px sans-serif; color: FieldText; letter-spacing: normal; text-align: start; }
 input, textarea, select { background-color: Field; border: 2px inset ButtonBorder; padding: 1px 2px; }
 button, input[type=submit i], input[type=reset i], input[type=button i] { background-color: ButtonFace; color: ButtonText;
-  border: 2px outset ButtonBorder; padding: 1px 6px; text-align: center; }
+  border: 2px outset ButtonBorder; padding: 1px 6px; text-align: center; box-sizing: border-box; }
 textarea { white-space: pre-wrap; font-family: monospace; }
-select { border-width: 1px; }
+select { border-width: 1px; box-sizing: border-box; }
 
 /* Media. */
 iframe { border: 2px inset; }

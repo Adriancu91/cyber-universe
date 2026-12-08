@@ -1572,3 +1572,10 @@ fn deep_nesting_builds_on_a_small_stack() {
     let t = std::thread::Builder::new().stack_size(512 << 10).spawn(move || lay(&html, 800.0).1.boxes.len()).unwrap();
     assert!(t.join().unwrap() > 100);
 }
+
+#[test]
+fn buttons_size_their_border_box() {
+    // A button's width is its border box, as in browsers' UA sheets.
+    let (d, l) = lay(r#"<!DOCTYPE html><button id=b style="width:200px;margin:0">x</button>"#, 800.0);
+    assert_eq!(bb(&d, &l, "#b").w, 200.0);
+}

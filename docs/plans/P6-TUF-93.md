@@ -780,3 +780,7 @@
 
 - Bucla CI (#97) a dat roșu pe `navigator-public`: navigatorul cădea pe docs.python.org cu stiva plină. Programele au 64 KiB de stivă, iar construirea arborelui de cutii (recursivă, câte un nivel pe element imbricat) costa ~6–7 KiB pe nivel, din cauza unor bucăți mari puse în aceeași funcție de compilator (copii întregi de stil, încheierea containerului, imaginile, textarea).
 - Acele bucăți sunt acum funcții separate, nelipite de compilator (`#[inline(never)]`): un nivel costă sub 0,5 KiB; pagina se așază și cu 32 KiB pe gazdă, iar `navigator-public` trece în QEMU. Test nou: 100 de niveluri pe un fir cu stivă mică.
+
+### Lotul 91 — butoanele și select-urile își măsoară marginea exterioară
+
+- În foaia de stil implicită, butoanele (`button`, `input` de tip button / submit / reset) și `select` au `box-sizing: border-box`, ca în browsere: `width: 200px` înseamnă 200 px cu tot cu chenar și spațiere (inspirație: testul WPT `grid-items-sizing-alignment-001`).
