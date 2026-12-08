@@ -1188,3 +1188,21 @@ fn grid_replaced_item_stretched_on_one_axis_keeps_its_ratio() {
     assert_eq!((b.w, b.h), (100.0, 200.0));
     assert_eq!((c.w, c.h), (100.0, 100.0));
 }
+
+#[test]
+fn grid_percentage_gaps_margins_and_safe_space_evenly() {
+    // A percentage row gap of an auto height resolves against the height within min-height; the percentage of a
+    // calc() gap counts as 0 for the grid's own width. An item's percentage margin is of its area's width. With no
+    // free space, space-evenly falls back to safe center (the tracks stay at the start).
+    let (d, l) = lay(
+        r#"<div style="display:grid;grid-template:40px 40px/40px;gap:20%;min-height:140px"><i id=r1></i><i id=r2></i></div>
+        <div style="display:inline-grid;grid-template-columns:90px 90px;column-gap:calc(20px + 5%)"><i id=c1></i><i id=c2></i></div>
+        <div style="display:grid;grid-template-columns:200px"><i id=m style="display:block;margin-left:calc(10px + 30%);height:5px"></i></div>
+        <div style="display:grid;width:50px;justify-content:space-evenly"><i id=e style="display:block;width:100px;height:5px"></i></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#r2").y - bb(&d, &l, "#r1").y, 40.0 + 28.0);
+    assert_eq!(bb(&d, &l, "#c2").x - bb(&d, &l, "#c1").x, 90.0 + 30.0);
+    assert_eq!(bb(&d, &l, "#m").x, 70.0);
+    assert_eq!(bb(&d, &l, "#e").x, 0.0);
+}

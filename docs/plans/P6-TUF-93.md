@@ -640,3 +640,9 @@
 
 - Un element înlocuit (imagine, canvas) cu `align-self: stretch` sau `justify-self: stretch` explicit umple rândul sau coloana pe axa aceea, iar cealaltă dimensiune urmează raportul lui; întins pe ambele axe, umple aria (inspirație: discuția csswg 5713 și testele WPT `replaced-alignment-with-aspect-ratio-*`).
 - La fel în grid-lanes, pe axa benzilor.
+
+### Lotul 61 — goluri și margini procentuale în grid
+
+- Un gol procentual pe rânduri, la înălțime automată, se rezolvă după înălțimea găsită, ținând cont de min-height / max-height; la `calc(px + %)` partea în px contează și cât timp se măsoară gridul.
+- Marginile și paddingul procentuale ale unui element din grid sunt din lățimea ariei lui, nu a containerului.
+- `space-around` / `space-evenly` fără spațiu liber cad pe `safe center`: pistele rămân la început (inspirație: testele WPT `grid-gutters-*`, `grid-content-distribution-026/027`, `grid-calc-margins-explicit-row`).

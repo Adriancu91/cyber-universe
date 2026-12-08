@@ -338,7 +338,7 @@ struct Placed {
 fn place(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>, positioned: Option<BoxId>, push_abs: bool) -> Placed {
     let cs = cx.boxes[b].style.clone();
     let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, w.unwrap_or(0.0)));
-    let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or(0.0));
+    let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or_else(|| lp(g, 0.0)));
     let mut cols = expand(&cs.grid_columns, w, col_gap);
     let mut rows = expand(&cs.grid_rows, spec_h, row_gap);
     // A subgrid's axis has as many tracks as it spans in its parent; its line names are its own (Grid 2 §9.2).
@@ -846,7 +846,7 @@ fn distribute(al: Align, free: f32, n: usize) -> (f32, f32) {
         Align::SpaceBetween if n > 1 && free > 0.0 => (0.0, free / (n - 1) as f32),
         Align::SpaceAround if free > 0.0 => (free / n as f32 / 2.0, free / n as f32),
         Align::SpaceEvenly if free > 0.0 => (free / (n + 1) as f32, free / (n + 1) as f32),
-        Align::SpaceAround | Align::SpaceEvenly => (free / 2.0, 0.0),
+        // (their fallback is `safe center`: without free space the tracks stay at the start)
         _ => (0.0, 0.0),
     }
 }
@@ -935,7 +935,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     });
     let given = given.map(|g| g.filter(|t| !t.is_empty()));
     let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, w));
-    let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or(0.0));
+    let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or_else(|| lp(g, 0.0)));
     let mut items = p.items;
     let _ = &items;
     // A percentage row gap in an indefinite height counts as 0 while sizing, then resolves against the height found.
@@ -984,6 +984,12 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         }
         Some(sum)
     };
+    // Percentage margins and paddings of an item are of its grid area's width (§6.1: the area is its containing block).
+    for it in items.iter_mut() {
+        let aw = area_w(it);
+        it.pad = edges(&it.s, aw).0;
+        it.margin = [0, 1, 2, 3].map(|i| it.s.margin[i].map(|m| lp(m, aw)));
+    }
     // Item widths, then their heights at those widths (the row contributions).
     let mut widths = Vec::new();
     let mut heights = Vec::new();
@@ -1093,7 +1099,11 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             let row_sizes = size_tracks(&row_defs, &contribs, spec_h, row_gap, stretch_rows, &row_collapsed);
             let n_rows_open = row_collapsed.iter().filter(|c| !**c).count();
             let used_h: f32 = row_sizes.iter().sum::<f32>() + row_gap * n_rows_open.saturating_sub(1) as f32;
-            let row_gap = row_gap_pct.map_or(row_gap, |g| g.resolve(used_h));
+            // (against the height the grid gets: its content, within its min / max height)
+            let row_gap = row_gap_pct.map_or(row_gap, |g| {
+                let (cp, cbd) = edges(&cs, w);
+                g.resolve(clamp_h(&cs, used_h, None, cp.v() + cbd.v()))
+            });
             let (r_off, r_between) = match spec_h {
                 Some(h) => distribute(cs.align_content, h - used_h, n_rows_open),
                 None => (0.0, 0.0),
@@ -1245,7 +1255,7 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
     }
     let cs = cx.boxes[b].style.clone();
     let p = place(cx, b, None, None, None, false);
-    let col_gap = cs.column_gap.map_or(0.0, |g| if let Lp::Px(v) = g { v } else { 0.0 });
+    let col_gap = cs.column_gap.map_or(0.0, |g| lp(g, 0.0));
     let defs: Vec<CTrack> = (0..p.ncols).map(|i| track_at(&p.cols, &cs.grid_auto_columns, p.col_shift, i)).collect();
     let collapsed = collapsed_tracks(&p.cols, p.col_shift, p.ncols, &p.items, true);
     let mut mins = Vec::new();
