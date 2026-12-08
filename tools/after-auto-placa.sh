@@ -15,6 +15,9 @@ for n in 1 2 3 4; do
 done
 grep -qF -- "-- gpu recupereaza (SIMULARE)" <<<"$all" || { echo "[after-auto-placa] EȘUAT: primul test fără gpu recupereaza"; exit 1; }
 (( $(grep -c "gpu recupereaza SARIT" <<<"$all") == 3 )) || { echo "[after-auto-placa] EȘUAT: testele 2-4 trebuiau cu resetul din interior"; exit 1; }
+# P6-413 (C191-4): test 3 (`--sim-e10`) stops at i7-citit with E10 recognized; the row runs exactly once more and passes.
+(( $(grep -c -- "-- E10 la i7-citit (P6-413): o singura reincercare a randului" <<<"$all") == 1 )) || { echo "[after-auto-placa] EȘUAT: reincercarea E10 trebuia o data"; exit 1; }
+grep -qF -- "REZULTAT TEST PLACA: testul pe placa nr. 3 in aceasta pornire (cu resetul din interior): rezultat lant: toti pasii au trecut (SIMULARE) (E10 la prima incercare, reincercat o data: rezultat lant: oprit la i7-citit (SIMULARE); E10 recunoscut" <<<"$all" || { echo "[after-auto-placa] EȘUAT: rezultatul testului 3 dupa E10"; grep -F "nr. 3" <<<"$all"; exit 1; }
 rep="$(echo "$files" | grep -E '/raport-[0-9]{8}-[0-9]{4}\.txt$' | head -1)"
 text="$(m mtype -i "$IMG@@1M" "::${rep#::}" 2>/dev/null)"
 for want in "== [2/6] test-placa-sim --gresit ==" "REFUZAT: forma corecta" "== [6/6] test-placa-sim ==" "REFUZAT: placa nu a revenit" \
@@ -31,4 +34,4 @@ for want in "randul [2/6]: test-placa-sim --gresit" "de ce: \`--gresit\` nu e o 
     grep -qF -- "$want" <<<"$rtext" || { echo "[after-auto-placa] EȘUAT: rapoartele refuzurilor nu au: $want"; echo "$rtext"; exit 1; }
 done
 grep -qF -- "REFUZAT, de ce: \`--gresit\` nu e o optiune cunoscuta" <<<"$text" || { echo "[after-auto-placa] EȘUAT: raportul listei fără motivul refuzului"; exit 1; }
-echo "[after-auto-placa] ok: 4 teste pe placa intr-o pornire, ${#reps[@]} rapoarte, al cincilea refuzat"
+echo "[after-auto-placa] ok: 4 teste pe placa intr-o pornire, ${#reps[@]} rapoarte, E10 reincercat o data, al cincilea refuzat"

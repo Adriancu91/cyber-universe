@@ -35,7 +35,10 @@ Reguli:
   `RELEASES_PASTRATE.md` + cei cu `CERERE DE PROBĂ` deschisă în hub (`tools/candidati-de-sters.py`, nu șterge nimic dacă
   hub-ul nu se citește); rândul scurt `test-placa --baza …` = cele 31 de opțiuni ale martorului, același text I9.
   Gata 8 dec, QEMU `ghpush` / `boot` / `auto`. Plan: `docs/plans/P6-412.md`.
-- [ ] **C191-4** Defectul E10 (limitează pachetul la 3 rânduri dintr-o pornire).
+- [x] **C191-4 = P6-413** Defectul E10: cele 3 eșecuri copiate întreg (os-553, os-595, os-596) sunt identice cuvânt cu cuvânt
+  (LOGINIT 0x119, un cuvânt 0xbadfffff); `i7-citit` îl recunoaște (`E10 recunoscut`), iar ciclul rulează rândul **o singură dată**
+  din nou (FLR + lanțul, ca rândul următor). Gata 8 dec, QEMU `gpu-tur` / `auto-placa` / `ghpush` / `auto` / `boot`.
+  Pe placă: Release-ul următor; limita SG-2 o ridică centrul după prima reîncercare reușită. Plan: `docs/plans/P6-413.md`.
 - [ ] **C191-5** CI în trepte [SG-2, SG-3]: istoricul în rularea săptămânală; Release oficial la cerere / pe noapte —
   **planul scris întâi**; decizia nouă în `docs/DECISIONS.md` care înlocuiește D-013.
 - [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`) — așteaptă `PREDARE → cyber-universe` a laboratorului (C-193 nr. 2).

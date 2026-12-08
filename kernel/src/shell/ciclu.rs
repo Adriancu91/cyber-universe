@@ -2515,6 +2515,21 @@ pub fn stuck_after(result: &str) -> Option<&'static str> {
     }
 }
 
+/// P6-413 (C191-4): the line in the test's text before the second run of a row stopped by E10.
+pub const E10_RETRY_LINE: &str =
+    "E10 la i7-citit (P6-413): o singura reincercare a randului: resetul din interior (FLR), apoi lantul din nou; fara a treia";
+
+/// P6-413 (C191-4): is this first result an E10 stop (the chain recognized GSP-RM halting by itself at `i7-citit`)?
+/// Only then is the row run once more. A Booter refusal, any other stop, or a second run: no.
+pub fn e10_retry(result: &str) -> bool {
+    result.contains("oprit la i7-citit") && result.contains(crate::drivers::gpu_i7::E10_MARK) && !result.contains("E10 la prima incercare")
+}
+
+/// P6-413: the result of a row run twice because of E10: the second run's result first (what the row measured).
+pub fn e10_retried(first: &str, second: &str) -> String {
+    format!("{} (E10 la prima incercare, reincercat o data: {})", second, first.trim())
+}
+
 /// P6-139: after a board test: remember when the board cannot go on.
 pub fn board_finished(result: &str) {
     if let Some(why) = stuck_after(result) {
@@ -4037,7 +4052,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     };
     // P6-139: the reset from inside, taken by this test's chain (kronos's or the plain one).
     crate::drivers::gpu_tur::FLR_ARMED.store(again, core::sync::atomic::Ordering::SeqCst);
-    let result = if let Some(model) = big.or_else(k513_path) {
+    // P6-413 (C191-4): the row's run (kronos's program or the plain chain), so an E10 stop can run it once more.
+    let run_row = |text: &mut String| -> String {
+    if let Some(model) = big.or_else(k513_path) {
         let args651 = big.map(k651_args);
         let args: &[&str] = match &args651 {
             Some(a) => a,
@@ -4071,7 +4088,20 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
             text.push('\n');
         }
         chain.iter().rev().find(|l| l.contains("rezultat lant:")).cloned().unwrap_or_else(|| String::from("(lantul nu a dat un rezultat)"))
+    }
     };
+    let mut result = run_row(&mut text);
+    // P6-413 (C191-4, E10): GSP-RM started and halted by itself at `i7-citit` (the chain recognized it from its LibOS
+    // log). The row after such a stop always worked (os-524 … os-596): the same reset from inside (FLR) and the same
+    // chain, once more, inside this row. Nothing new for the card: the writes of an ordinary second test.
+    if e10_retry(&result) {
+        crate::warn!("ciclu: E10 la i7-citit; o singura reincercare a randului: resetul din interior, apoi lantul");
+        text.push_str(&format!("\n-- {}\n", E10_RETRY_LINE));
+        crate::drivers::gpu_tur::FLR_ARMED.store(true, core::sync::atomic::Ordering::SeqCst);
+        let second = run_row(&mut text);
+        result = e10_retried(&result, &second);
+    }
+    let result = result;
     // P6-139: never left armed when the program stopped before its chain.
     crate::drivers::gpu_tur::FLR_ARMED.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -4673,6 +4703,14 @@ pub fn self_test() {
     assert!(stuck_after("CICLU OPRIT: trebuie pornire rece (Adrian): gpu recupereaza nu a adus placa").is_some());
     assert!(stuck_after("testul pe placa nr. 2 in aceasta pornire (cu resetul din interior): gpu0: rezultat lant: oprit la resetul din interior (x); fara a doua incercare").is_some());
     assert!(stuck_after("testul pe placa nr. 2 in aceasta pornire (cu resetul din interior): gpu0: rezultat lant: toti pasii au trecut").is_none());
+    // P6-413 (C191-4): only an E10 stop (recognized by the chain) is run once more; never a Booter refusal, never twice.
+    let e10 = "kronos: lant: gpu0: rezultat lant: oprit la i7-citit (1452 scrieri); E10 recunoscut (GSP-RM oprit singur, vezi randul E10 de mai sus); #513 NU a rulat pe placa";
+    assert!(e10_retry(e10) && stuck_after(e10).is_none(), "E10: reincercarea");
+    assert!(!e10_retry("kronos: lant: gpu0: rezultat lant: oprit la i7-citit (1452 scrieri); #513 NU a rulat pe placa"), "E10: fara semnatura");
+    assert!(!e10_retry("gpu0: rezultat lant: oprit la i8-gsp-init (1500 scrieri); E10 recunoscut"), "E10: alt pas");
+    let twice = e10_retried(e10, "kronos: lant: gpu0: rezultat lant: toti pasii au trecut (2562 scrieri)");
+    assert!(twice.starts_with("kronos: lant: gpu0: rezultat lant: toti pasii au trecut") && twice.contains("E10 la prima incercare") && !e10_retry(&twice));
+    assert!(!e10_retry(&e10_retried(e10, e10)), "E10: a treia incercare");
     assert!(stuck_after("CICLU OPRIT: procesorul e prea cald").is_none() && stuck_after("gpu0: rezultat lant: oprit la I9").is_none());
     assert!(board_command("test-placa --i9 c125") == Some(Ok(String::from("c125"))));
     assert!(board_command("test-placa --i9 x").is_some_and(|r| r.is_err()) && board_command("test-placa DA").is_some_and(|r| r.is_err()));

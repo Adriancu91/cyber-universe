@@ -530,7 +530,13 @@ fn board_test_sim(line: &str) -> Option<Result<String, String>> {
         Some(r) => (r, true),
         None => (rest, false),
     };
+    // P6-413 (C191-4): `--sim-e10` = the first run stops at `i7-citit` with E10 recognized; the row is run once more.
+    let (rest, e10) = match rest.trim_end().strip_suffix("--sim-e10") {
+        Some(r) => (r, true),
+        None => (rest, false),
+    };
     SIM_FAIL.store(fail, Ordering::SeqCst);
+    SIM_E10.store(e10, Ordering::SeqCst);
     let parsed = super::ciclu::board_command(&format!("test-placa{}", rest))?;
     Some(parsed.map_err(String::from).and_then(|i9| {
         let start = board_start(&i9)?;
@@ -541,6 +547,8 @@ fn board_test_sim(line: &str) -> Option<Result<String, String>> {
 
 #[cfg(feature = "test-auto")]
 static SIM_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "test-auto")]
+static SIM_E10: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// The pretend test of `test-placa-sim`: says which path the n-th test takes and what the real one would answer.
 #[cfg(feature = "test-auto")]
@@ -557,9 +565,26 @@ fn sim_chain(i9: &str, nth: usize) -> (String, String) {
     } else {
         text.push_str(&format!("-- testul pe placa nr. {} in aceasta pornire: gpu recupereaza SARIT; resetul din interior (SIMULARE)\n", nth));
         let r = if fail { "rezultat lant: oprit la resetul din interior (SIMULARE); fara a doua incercare" } else { "rezultat lant: toti pasii au trecut (SIMULARE)" };
+        let r = if SIM_E10.swap(false, Ordering::SeqCst) { sim_e10_row(&mut text, r) } else { String::from(r) };
         format!("testul pe placa nr. {} in aceasta pornire (cu resetul din interior): {}", nth, r)
     };
     (text, result)
+}
+
+/// P6-413 (SIMULARE): a row whose first run stops with E10 at `i7-citit`; the same decision as on the board
+/// (`ciclu::e10_retry`) runs it once more, and `second` is what that run answers.
+#[cfg(feature = "test-auto")]
+fn sim_e10_row(text: &mut String, second: &str) -> String {
+    let first = format!("rezultat lant: oprit la i7-citit (SIMULARE); {} (GSP-RM oprit singur, SIMULARE)", crate::drivers::gpu_i7::E10_MARK);
+    text.push_str(&format!("{}\n", first));
+    if !super::ciclu::e10_retry(&first) {
+        return first;
+    }
+    text.push_str(&format!("-- {}\n", super::ciclu::E10_RETRY_LINE));
+    let r = super::ciclu::e10_retried(&first, second);
+    // Never a third run: the retried result is not an E10 stop again.
+    assert!(!super::ciclu::e10_retry(&r), "E10: a treia incercare");
+    r
 }
 
 /// The last run was cut off (safety clock or a hang): note it, rename the list, restart. Never runs the list again.
