@@ -256,7 +256,12 @@ fn place_empty_ends(cx: &mut Cx, flow: &mut Flow, b: BoxId) {
 pub fn layout_root(cx: &mut Cx, root: BoxId, vw: f32, vh: f32) {
     resolve_size_keywords(cx);
     let mut flow = Flow::new(None, None);
-    layout_block_child(cx, &mut flow, root, 0.0, vw, Some(vh), cx.boxes[root].style.rtl);
+    if cx.boxes[root].style.float != Float::None {
+        // A floating root shrinks to fit and floats in the initial containing block (CSS 2.1 §9.5).
+        place_float(cx, &mut flow, root, 0.0, vw, Some(vh), None);
+    } else {
+        layout_block_child(cx, &mut flow, root, 0.0, vw, Some(vh), cx.boxes[root].style.rtl);
+    }
     flow.resolve(cx.boxes);
 }
 

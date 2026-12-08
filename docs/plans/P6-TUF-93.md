@@ -906,3 +906,7 @@
 ### Lotul 120 — `min-height` / `max-height` la un element absolut, înaintea copiilor
 
 - Un element absolut își aplică `min-height` / `max-height` înainte să-și așeze copiii, ca procentele lor de înălțime să se raporteze la înălțimea folosită (CSS 2.1 §10.7) (inspirație: testele WPT `absolute-non-replaced-max-001`, `absolute-non-replaced-min-001`).
+
+### Lotul 121 — rădăcina care plutește
+
+- Un element rădăcină (`html`) cu `float` se strânge la lățimea conținutului și plutește în blocul inițial (stânga sau dreapta), ca orice float (CSS 2.1 §9.5) (inspirație: testul WPT `float-root`).

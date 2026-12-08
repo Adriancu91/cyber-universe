@@ -1874,3 +1874,11 @@ fn abspos_max_height_sizes_percentage_children() {
     );
     assert_eq!(bb(&d, &l, "#c").h, 20.0);
 }
+
+#[test]
+fn floating_root_shrinks_to_the_right() {
+    // html { float: right } shrinks to its 100px child and sits at the right of the 800px viewport.
+    let (d, l) = lay(r#"<!DOCTYPE html><style>html { float: right }</style><div id=c style="width:100px;height:10px"></div>"#, 800.0);
+    assert_eq!(bb(&d, &l, "html").x, 700.0);
+    assert_eq!(bb(&d, &l, "#c").x, 700.0);
+}
