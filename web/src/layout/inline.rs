@@ -691,7 +691,7 @@ fn lines_at(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow, shrink: f32
     let cb_h = {
         let f = cx.boxes[b].frame;
         let pv = f.padding.v() + f.border.v();
-        super::block::spec_height(&cs, None, pv).map(|h| super::block::clamp_h(&cs, h, None, pv))
+        super::block::spec_height(&cs, None, pv).map(|h| super::block::clamp_h(&cs, h, None, pv)).or(cx.given_h.filter(|g| g.0 == b).map(|g| g.1))
     };
     // Atomic inlines and floats get their sizes first.
     for a in &atoms {

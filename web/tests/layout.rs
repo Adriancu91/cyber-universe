@@ -1279,3 +1279,16 @@ fn width_stretch_fills_the_containing_block() {
     assert_eq!(bb(&d, &l, "#b").w, 200.0);
     assert_eq!(bb(&d, &l, "#c").w, 200.0);
 }
+
+#[test]
+fn an_anonymous_block_lets_the_height_around_it_through() {
+    // The canvas sits in an anonymous block (a <p> follows it): its 100% height is of the inline-block, so it is
+    // 100px tall and wide (its ratio), and so is the inline-block.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=t style="display:inline-block;height:100px"><canvas id=c width=10 height=10 style="height:100%"></canvas><p></p></div>"#,
+        800.0,
+    );
+    let c = bb(&d, &l, "#c");
+    assert_eq!((c.w, c.h), (100.0, 100.0));
+    assert_eq!(bb(&d, &l, "#t").w, 100.0);
+}

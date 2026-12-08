@@ -16,8 +16,8 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         let s = &cx.boxes[b].style;
         let f = cx.boxes[b].frame;
         cx.icb_h = super::block::spec_height(s, None, f.padding.v() + f.border.v()).or(cx.given_h.filter(|g| g.0 == b).map(|g| g.1))
-            // (In quirks mode, an auto height lets the one around it through.)
-            .or(if cx.quirks && s.height.is_none() { saved } else { None });
+            // (An anonymous block lets the height around it through, as does an auto height in quirks mode.)
+            .or(if (cx.quirks || cx.boxes[b].node.is_none()) && s.height.is_none() { saved } else { None });
     }
     let r = match kind {
         // A size-contained box is as wide as its contain-intrinsic-width, whatever it holds.

@@ -671,3 +671,8 @@
 
 - `width: stretch` (și vechiul `-webkit-fill-available`) e recunoscut: un float, un inline-block sau un element înlocuit cu el e cât blocul care îl conține, fără margini, oricâte floaturi ar fi alături (CSS Sizing 4 §6.1; inspirație: testele WPT `css-sizing/stretch/stretch-float*`).
 - Când se măsoară conținutul (lățimi intrinseci), `stretch` contează ca `auto`.
+
+### Lotul 67 — blocuri anonime și înălțimi procentuale
+
+- Un bloc anonim (care învelește textul și imaginile de lângă un bloc) lasă să treacă înălțimea blocului din jur: o imagine cu `height: 100%` pe liniile lui se raportează la ea, și când se măsoară lățimile, și la așezare (CSS 2.1 §9.2.1.1; inspirație: testul WPT `intrinsic-size-with-anonymous-block`).
+- Numai când blocul din jur își dă singur înălțimea: o înălțime venită din flex rămâne nedefinită pentru ele.

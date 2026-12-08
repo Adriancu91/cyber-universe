@@ -604,7 +604,15 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
     flow.positioned = positioned;
     if !cx.boxes[b].inlines.is_empty() {
         let x0 = cx.boxes[b].frame.content.x;
+        // An anonymous block's lines see the height of the block around it (CSS 2.1 §9.2.1.1).
+        let saved = cx.given_h;
+        if cx.boxes[b].kind == Kind::AnonBlock
+            && let Some(h) = cb_h
+        {
+            cx.given_h = Some((b, h));
+        }
         super::inline::layout_lines(cx, b, x0, w, flow);
+        cx.given_h = saved;
     } else {
         let kids = cx.boxes[b].children.clone();
         // Anonymous blocks are skipped when percentages look for their containing block (CSS 2.1 §9.2.1.1).
@@ -723,7 +731,10 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
                 let y = flow.y + flow.pending.value();
                 cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
             } else {
-                layout_block_child(cx, &mut flow, k, 0.0, w, spec_h, cx.boxes[b].style.rtl);
+                // (An anonymous block's lines take the height only when the box sets one: a flexed or stretched
+                // height stays indefinite for them.)
+                let kh = if cx.boxes[k].kind == Kind::AnonBlock && cx.boxes[b].style.height.is_none() { None } else { spec_h };
+                layout_block_child(cx, &mut flow, k, 0.0, w, kh, cx.boxes[b].style.rtl);
             }
         }
     }
