@@ -813,3 +813,9 @@
 ### Lotul 98 — `visibility: collapse` în flex
 
 - Un element flex cu `visibility: collapse` nu ocupă loc pe axa principală, dar rândul lui își păstrează înălțimea pe care ar fi avut-o cu el (un „strut”, Flexbox §4.4). Așezarea se face de două ori: întâi ca și cum s-ar vedea (pentru înălțimea rândului), apoi cu el strâns la zero. Nici la măsurarea lățimii unui rând flex nu mai contează (inspirație: testele WPT `flexbox-collapsed-item-horiz-001` … `003`, `flexbox_visibility-collapse`).
+
+### Lotul 99 — rândul unic flex și min-height
+
+- Într-un container flex pe un singur rând, fără înălțime dată, rândul are cel puțin `min-height` (și cel mult `max-height`) al containerului, deci elementele întinse iau acea înălțime (Flexbox §9.4 pasul 8).
+- Un element întins al cărui conținut are înălțimi în procente (sau `flex-basis` în procente, într-o coloană) se așază din nou la înălțimea întinsă, chiar dacă aceasta nu s-a schimbat: pentru copii e acum o înălțime sigură (inspirație: testele WPT `flexbox-definite-sizes-001` … `005`, `flex-basis-011`).
+- Pierdut: `align-items-008`, care schimbă stilul din script (nu rulăm scripturile); trecea din întâmplare.

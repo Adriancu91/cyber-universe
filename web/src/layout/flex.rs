@@ -128,6 +128,15 @@ fn table_floor(cx: &mut Cx, it: &Item) -> f32 {
     intrinsic::content_widths(cx, it.bx).0
 }
 
+/// True when a child of `b` has a percentage height, min-height or max-height (or flex-basis, in a column).
+fn pct_kids(cx: &Cx, b: BoxId) -> bool {
+    let col = matches!(cx.boxes[b].style.display, Display::Flex | Display::InlineFlex) && !cx.boxes[b].style.flex_direction.is_row();
+    cx.boxes[b].children.iter().any(|&k| {
+        let s = &cx.boxes[k].style;
+        s.height.is_some_and(|h| h.has_pct()) || s.min_height.has_pct() || s.max_height.is_some_and(|h| h.has_pct()) || (col && s.flex_basis.is_some_and(|v| v.has_pct()))
+    })
+}
+
 fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
     v.resolve_opt(base)
 }
@@ -616,6 +625,11 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
     }
     if single && let (Some(c), Some(l)) = (cross_def, line_cross.first_mut()) {
         *l = c;
+    } else if single && let Some(l) = line_cross.first_mut() {
+        // A single line is clamped by the container's min / max height (§9.4 step 8).
+        let pv = if cs.border_box_sizing { let (p, bd) = edges(&cs, w); p.v() + bd.v() } else { 0.0 };
+        let px = |v: Option<Lp>| v.and_then(|v| resolve_opt(v, None)).map(|v| (v - pv).max(0.0));
+        *l = l.min(px(cs.max_height).unwrap_or(f32::INFINITY)).max(px(Some(cs.min_height)).unwrap_or(0.0));
     }
 
     // align-content (§9.4 step 15 and §8.4): the free cross space between / inside the lines.
@@ -682,7 +696,8 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                 let pb = it.cross_pb(ax);
                 let want = (lc - it.m(ax.cs) - it.m(ax.ce) - pb).max(0.0);
                 let c = if row { clamp_h(&it.s, want, cross_def, pb) } else { clamp_w(&it.s, want, w, pb).max(table_floor(cx, it)) };
-                if (c - it.cross).abs() > 0.01 {
+                // (children with percentage heights see the stretched size as definite even when it is unchanged)
+                if (c - it.cross).abs() > 0.01 || (row && pct_kids(cx, it.bx)) {
                     it.cross = c;
                     // Nested flex containers (and column items, whose width changed) are laid out again at the new size.
                     // (a table or grid too: its rows share the stretched height)

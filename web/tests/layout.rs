@@ -1654,3 +1654,15 @@ fn collapsed_flex_item_leaves_a_strut() {
     assert_eq!(bb(&d, &l, "#f").w, 20.0);
     assert_eq!(bb(&d, &l, "#a").h, 40.0);
 }
+
+#[test]
+fn single_flex_line_takes_the_min_height() {
+    // The row's one line is as tall as the container's min-height, so the stretched item is 100px tall and its
+    // child's min-height: 100% resolves against that.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;min-height:100px"><div id=a style="display:flex;width:100px;align-items:center"><span id=s style="display:block;min-height:100%;width:100%"></span></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 100.0);
+    assert_eq!(bb(&d, &l, "#s").h, 100.0);
+}
