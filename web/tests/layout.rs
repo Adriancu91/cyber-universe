@@ -1755,3 +1755,13 @@ fn flex_basis_fit_content_and_stretch_functions() {
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
     assert_eq!(bb(&d, &l, "#b").w, 100.0);
 }
+
+#[test]
+fn stretched_block_item_gives_percentage_kids_its_height() {
+    // The block item is stretched to the row's 200px min-height line; its child's 100% height is that.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;min-height:200px"><div><div id=n style="display:flex;height:100%"><div style="width:200px"></div></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#n").h, 200.0);
+}

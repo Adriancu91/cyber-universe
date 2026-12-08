@@ -850,3 +850,7 @@
 ### Lotul 106 — `flex-basis: fit-content(…)` și `stretch(…)`
 
 - `flex-basis` primește `fit-content(L)` (lungimea L fără margini, ținută între lățimea minimă și cea maximă a conținutului) și `stretch(L)` (cutia cu margini cu tot umple L); un element cu `width: fit-content(L)` și bază `auto` se socotește la fel (CSS Sizing 4 §5; inspirație: testele WPT `flex-basis-fit-content-function-001`, `flex-basis-stretch-function-001`).
+
+### Lotul 107 — element bloc întins, copii cu procente
+
+- Într-un rând flex, un element bloc (nu doar unul flex / grilă / tabel) întins la înălțimea rândului se așază din nou la acea înălțime când copiii lui au înălțimi în procente, ca procentele să se raporteze la ea (inspirație: testul WPT `stretched-child-in-nested-flexbox-003`).

@@ -751,10 +751,11 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                 // (children with percentage heights see the stretched size as definite even when it is unchanged)
                 if (c - it.cross).abs() > 0.01 || (row && pct_kids(cx, it.bx)) {
                     it.cross = c;
-                    // Nested flex containers (and column items, whose width changed) are laid out again at the new size.
+                    // Nested flex containers (and column items, whose width changed, and boxes whose children have
+                    // percentage heights) are laid out again at the new size.
                     // (a table or grid too: its rows share the stretched height)
                     let nested = matches!(it.s.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid) || matches!(cx.boxes[it.bx].kind, Kind::Table);
-                    if !row || nested {
+                    if !row || nested || pct_kids(cx, it.bx) {
                         cx.abs.truncate(it.abs_mark.min(cx.abs.len()));
                         if row {
                             layout_item(cx, it, it.target, Some(c), cross_def, positioned);
