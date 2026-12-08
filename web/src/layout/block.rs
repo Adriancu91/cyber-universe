@@ -393,7 +393,11 @@ fn ratio_grows(s: &ComputedStyle) -> bool {
 /// ratio height is used only when the content fits in it.
 pub fn layout_root_ratio(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Option<BoxId>) -> f32 {
     let s = cx.boxes[b].style.clone();
-    let Some(rh) = spec_h.filter(|_| ratio_grows(&s)) else {
+    // (A wrapping column flex container takes the ratio's height as its definite main size: its lines wrap in it.)
+    let column_wrap = matches!(s.display, crate::style::Display::Flex | crate::style::Display::InlineFlex)
+        && matches!(s.flex_direction, crate::style::FlexDirection::Column | crate::style::FlexDirection::ColumnReverse)
+        && s.flex_wrap != crate::style::FlexWrap::NoWrap;
+    let Some(rh) = spec_h.filter(|_| ratio_grows(&s) && !column_wrap) else {
         return layout_root_content(cx, b, w, spec_h, positioned);
     };
     let mark = cx.abs.len();

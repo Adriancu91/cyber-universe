@@ -656,3 +656,8 @@
 
 - O înălțime procentuală fără bază definită se poartă ca `auto`, deci `aspect-ratio` dă înălțimea din lățime (în modul standard).
 - Când gridul își măsoară coloanele, înălțimea procentuală a unui element pus în rânduri fixe se rezolvă după ele; un canvas cu `height: 100%` dinăuntru are atunci lățimea dată de raportul lui (inspirație: testele WPT `block-aspect-ratio-030`, `grid-*-width-percent-height-aspect-ratio-001`).
+
+### Lotul 64 — flex-basis: content și coloane flex cu raport
+
+- `flex-basis: content` e recunoscut: baza e mărimea conținutului (prin raport, din înălțimea definită), nu lățimea dată.
+- Un container flex pe coloană cu `flex-wrap`, a cărui înălțime vine din `aspect-ratio`, își rupe liniile în înălțimea aceea (inspirație: testele WPT `flex-aspect-ratio-008/021`).

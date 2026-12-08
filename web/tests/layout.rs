@@ -1237,3 +1237,17 @@ fn percentage_heights_with_ratios_in_standards_mode_and_grid_contributions() {
     assert_eq!((a.w, a.h), (100.0, 100.0));
     assert_eq!(bb(&d, &l, "#g").w, 100.0);
 }
+
+#[test]
+fn flex_basis_content_and_a_wrapping_column_sized_by_its_ratio() {
+    // flex-basis: content ignores the width: the ratio through the height gives the base size. A wrapping column
+    // container whose height comes from its ratio wraps its items in that height.
+    let (d, l) = lay(
+        r#"<div style="display:flex"><div id=a style="flex-basis:content;height:100px;aspect-ratio:1;width:20px;min-width:0"></div></div>
+        <div style="display:flex;flex-direction:column;flex-wrap:wrap;width:100px;aspect-ratio:1"><i id=b style="display:block;width:50px;height:100px"></i><i id=c style="display:block;width:50px;height:100px"></i></div>"#,
+        300.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    let (b, c) = (bb(&d, &l, "#b"), bb(&d, &l, "#c"));
+    assert_eq!((c.x - b.x, c.y - b.y), (50.0, 0.0));
+}

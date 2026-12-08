@@ -587,6 +587,8 @@ pub struct ComputedStyle {
     pub flex_shrink: f32,
     /// None = auto (also `content` and the intrinsic keywords at this step).
     pub flex_basis: Option<Lp>,
+    /// flex-basis: content (the item's content size, whatever its width / height says).
+    pub flex_basis_content: bool,
     pub order: i32,
     /// `line-clamp` (CSS Overflow 4 §4): the lines kept (0 for `auto`: those that fit the height); the rest of the
     /// content is not shown. `line-clamp` and `-webkit-line-clamp` set it alike, the later one in the cascade winning.
@@ -758,6 +760,7 @@ impl ComputedStyle {
             flex_grow: 0.0,
             flex_shrink: 1.0,
             flex_basis: None,
+            flex_basis_content: false,
             order: 0,
             line_clamp: None,
             line_clamp_auto: false,
@@ -1003,7 +1006,10 @@ impl ComputedStyle {
             }
             FlexGrow => self.flex_grow = src.flex_grow,
             FlexShrink => self.flex_shrink = src.flex_shrink,
-            FlexBasis => self.flex_basis = src.flex_basis,
+            FlexBasis => {
+                self.flex_basis = src.flex_basis;
+                self.flex_basis_content = src.flex_basis_content;
+            }
             Order => self.order = src.order,
             LineClamp | WebkitLineClamp => {
                 self.line_clamp = src.line_clamp;
@@ -1584,7 +1590,10 @@ impl ComputedStyle {
             }
             FlexGrow => self.flex_grow = if let Sv::Num(n) = v { *n } else { 0.0 },
             FlexShrink => self.flex_shrink = if let Sv::Num(n) = v { *n } else { 1.0 },
-            FlexBasis => self.flex_basis = lp(v),
+            FlexBasis => {
+                self.flex_basis = lp(v);
+                self.flex_basis_content = matches!(v, Sv::Kw("content"));
+            }
             Order => self.order = if let Sv::Int(i) = v { *i } else { 0 },
             // `auto` is kept as 0: as many lines as the height allows.
             LineClamp | WebkitLineClamp => {

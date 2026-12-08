@@ -289,6 +289,18 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         };
         it.base = match s.flex_basis.and_then(|v| resolve_opt(v, main_avail)) {
             Some(v) => adj(v),
+            // flex-basis: content is the content size: a ratio through a definite cross size, else the max-content.
+            None if s.flex_basis_content => {
+                let pv = it.pad.v() + it.bd.v();
+                let cross = if row { spec_height(&s, cross_def, pv) } else { s.width.map(|v| lp(v, w)).map(|v| if s.border_box_sizing { (v - it.pad.h() - it.bd.h()).max(0.0) } else { v }) };
+                match (s.aspect_ratio, cross) {
+                    (Some((r, _)), Some(c)) if r > 0.0 && cx.boxes[it.bx].kind != Kind::Replaced => if row { c * r } else { c / r },
+                    _ => match ratio_main(cx, it, row, cross_def, single && align_of(&it.s, &cs) == Align::Stretch) {
+                        Some(v) => v,
+                        None => content(cx, it),
+                    },
+                }
+            }
             None => match spec_main {
                 Some(v) => v,
                 // aspect-ratio with a definite cross size gives the main size (§9.2 step 3B).
