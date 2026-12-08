@@ -296,10 +296,11 @@ echo "[build] Gata: build/$ISO_NAME ($(du -h "$BUILD/$ISO_NAME" | cut -f1))"
 # 5. USB stick image (UEFI): GPT with one EFI system partition (FAT32) holding the same files as the ISO.
 if (( USB )) || [[ ",$EXTRA_FEATURES," == *",test-usb,"* ]]; then
     USB_IMG="$BUILD/${ISO_NAME%.iso}-usb.img"
-    rm -f "$USB_IMG" && truncate -s 64M "$USB_IMG"
-    printf 'label: gpt\nstart=2048, size=62M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="CYBER UNIVERSE"\n' \
+    # 128 MiB: the gpu-scrie ISO passed 62 MiB on 8 Dec 2026 and no longer fit the old 64 MiB image ("Disk full").
+    rm -f "$USB_IMG" && truncate -s 128M "$USB_IMG"
+    printf 'label: gpt\nstart=2048, size=126M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="CYBER UNIVERSE"\n' \
         | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$USB_IMG"
-    PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n CYBERUNIV --offset 2048 "$USB_IMG" $((62 * 1024)) >/dev/null 2>&1
+    PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n CYBERUNIV --offset 2048 "$USB_IMG" $((126 * 1024)) >/dev/null 2>&1
     MTOOLS_SKIP_CHECK=1 mcopy -s -i "$USB_IMG@@1M" "$ISO_ROOT/EFI" "$ISO_ROOT/boot" ::/
     # The marker that lets the OS write on its own stick (kernel/src/fs/fat32.rs), needed by /bin/actualizeaza (P6-08).
     printf 'Cyber Universe: sistemul poate scrie pe acest stick (comanda actualizeaza).\n' > "$BUILD/cyber.rw.stick"
