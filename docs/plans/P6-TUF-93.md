@@ -698,3 +698,8 @@
 
 - Pasul 3 din algoritmul gridului (CSS Grid 2 §12.1): când un element are înălțime procentuală fără rânduri fixe, după ce rândurile sunt calculate gridul se așază încă o dată, iar contribuția elementului la coloane se ia cu înălțimea ariei lui (rândurile rămân cum erau). O imagine cu înălțime procentuală își ia atunci lățimea din raport.
 - În grid-lanes pe rânduri, o imagine cu înălțime procentuală își ia lățimea după înălțimea benzii (inspirație: testele WPT `grid-item-inline-contribution-00*`).
+
+### Lotul 73 — elemente de grid întinse, înălțime definită
+
+- Un element din grid întins pe rândul lui are o înălțime definită: conținutul lui se așază din nou în ea, iar copiii cu înălțimi procentuale se raportează la ea (Grid §6.6); la fel în grid-lanes pe coloane.
+- O imagine din grid cu min-height / max-height procentuale se raportează la rândurile ei fixe și când se măsoară coloanele (inspirație: testele WPT `percentage-size-subitems-002`, `grid-img-item-percent-max-height-001`, `column-align-items-005`).

@@ -1352,3 +1352,16 @@ fn grid_columns_are_sized_again_once_the_rows_are_known() {
     let a = bb(&d, &l, "#a");
     assert_eq!((a.w, a.h), (100.0, 100.0));
 }
+
+#[test]
+fn stretched_grid_items_give_their_children_a_definite_height() {
+    // A grid item stretched to its 100px row is definite for its child's 50% height; an image's max-height of 50%
+    // of its 200px row makes it 100px tall and, through its ratio, 100px wide.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:grid;grid-template-columns:100px 100px"><div style="min-height:10px"><div id=c style="height:50%"></div></div><div style="height:100px"></div></div>
+        <div id=g style="display:inline-grid;grid-template-rows:200px"><canvas width=200 height=200 style="max-height:50%"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").h, 50.0);
+    assert_eq!(bb(&d, &l, "#g").w, 100.0);
+}

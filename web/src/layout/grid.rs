@@ -609,8 +609,10 @@ fn fixed_rows_of(rows: &Axis, row_shift: usize, cs: &ComputedStyle, it: &GItem, 
 /// while measuring (so a ratio inside turns it into a width).
 fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>) -> (f32, f32) {
     // (A replaced item gets the area's height itself: it resolves its own percentage.)
-    let given = area_h.filter(|_| it.s.height.is_some_and(|h| h.has_pct())).and_then(|h| {
-        if cx.boxes[it.bx].kind == Kind::Replaced { Some(h) } else { spec_height(&it.s, Some(h), it.pad.v() + it.bd.v()) }
+    let replaced = cx.boxes[it.bx].kind == Kind::Replaced;
+    let pct = it.s.height.is_some_and(|h| h.has_pct()) || (replaced && (it.s.max_height.is_some_and(|h| h.has_pct()) || it.s.min_height.has_pct()));
+    let given = area_h.filter(|_| pct).and_then(|h| {
+        if replaced { Some(h) } else { spec_height(&it.s, Some(h), it.pad.v() + it.bd.v()) }
     });
     let Some(g) = given else { return intrinsic::margin_box_widths(cx, it.bx) };
     let saved = cx.given_h.replace((it.bx, g));
@@ -1060,8 +1062,9 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             {
                 h * r
             }
-            // (In the second pass, a percentage height of a replaced item resolves against its rows of the first.)
-            None if replaced => replaced_size(&cx.boxes[it.bx], aw, hint.as_ref().and_then(|_| area_rows(it))).0,
+            // (A replaced item's percentage sizes resolve against its fixed rows, or in the second pass its rows of
+            // the first.)
+            None if replaced => replaced_size(&cx.boxes[it.bx], aw, area_rows(it)).0,
             None if js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some() => avail,
             None => shrink_to_fit(cx, it.bx, avail),
         };
@@ -1200,10 +1203,10 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             let want = clamp_h(&it.s, (ah - it.m(0) - it.m(2) - pv).max(0.0), spec_h, pv);
             if (want - ch).abs() > 0.01 {
                 ch = want;
-                if matches!(it.s.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid) {
-                    cx.abs.truncate(marks[i].min(cx.abs.len()));
-                    layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, Some(ch), Some(ah), positioned);
-                }
+                // The stretched height is definite (§6.6): the item's content is laid out again in it (a block's
+                // children then resolve their percentage heights against it).
+                cx.abs.truncate(marks[i].min(cx.abs.len()));
+                layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, Some(ch), Some(ah), positioned);
             }
         }
         // Auto margins take the free space; else the self-alignment.
@@ -1853,7 +1856,10 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
                 let pv = it.pad.v() + it.bd.v();
                 let h2 = clamp_h(&it.s, f.content.h + grow, spec_h, pv);
                 placed[i].5 += h2 - f.content.h;
-                f.content.h = h2;
+                let cw = f.content.w;
+                // The stretched height is definite: the content is laid out again in it.
+                layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, Some(h2), Some(h2), positioned);
+                cx.boxes[it.bx].frame.content.h = h2;
             }
         }
     }
