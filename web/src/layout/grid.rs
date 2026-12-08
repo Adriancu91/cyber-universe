@@ -1174,19 +1174,26 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         _ => {
             let mut row_sizes = size_tracks(&row_defs, &contribs, spec_h, row_gap, stretch_rows, &row_collapsed);
             let n_rows_open = row_collapsed.iter().filter(|c| !**c).count();
-            let used_h: f32 = row_sizes.iter().sum::<f32>() + row_gap * n_rows_open.saturating_sub(1) as f32;
+            let mut used_h: f32 = row_sizes.iter().sum::<f32>() + row_gap * n_rows_open.saturating_sub(1) as f32;
             // Rows that depend on the height they make up (percentages, fractions summing below 1) are sized once
-            // more in the height found (§7.2.1, §12.7.1).
-            if spec_h.is_none() && resized_in_found_size(&row_defs) && given[1].is_none() {
-                let h = clamp_h(&cs, used_h, None, { let (cp, cbd) = edges(&cs, w); cp.v() + cbd.v() });
-                row_sizes = size_tracks(&row_defs, &contribs, Some(h), row_gap, stretch_rows, &row_collapsed);
+            // more in the height found (§7.2.1, §12.7.1); a min-height above the content (or a max-height below it)
+            // is filled by the stretched auto and flexible rows (§12.3, §12.7.1).
+            let found = clamp_h(&cs, used_h, None, { let (cp, cbd) = edges(&cs, w); cp.v() + cbd.v() });
+            let refit = (found - used_h).abs() > 0.01;
+            let mut fill_h = None;
+            if spec_h.is_none() && (resized_in_found_size(&row_defs) || refit) && given[1].is_none() {
+                row_sizes = size_tracks(&row_defs, &contribs, Some(found), row_gap, stretch_rows, &row_collapsed);
+                if refit {
+                    used_h = row_sizes.iter().sum::<f32>() + row_gap * n_rows_open.saturating_sub(1) as f32;
+                    fill_h = Some(found);
+                }
             }
             // (against the height the grid gets: its content, within its min / max height)
             let row_gap = row_gap_pct.map_or(row_gap, |g| {
                 let (cp, cbd) = edges(&cs, w);
                 g.resolve(clamp_h(&cs, used_h, None, cp.v() + cbd.v()))
             });
-            let (r_off, r_between) = match spec_h {
+            let (r_off, r_between) = match spec_h.or(fill_h) {
                 Some(h) => distribute(cs.align_content, h - used_h, n_rows_open),
                 None => (0.0, 0.0),
             };
@@ -1716,11 +1723,21 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         Some(t) => t.iter().map(|x| x.1).collect(),
         None => size_tracks(&l.defs, &contribs, avail, l.gap, stretch, &collapsed),
     };
-    let used: f32 = sizes.iter().sum::<f32>() + l.gap * open.saturating_sub(1) as f32;
-    let sizes = if avail.is_none() && given.is_none() && resized_in_found_size(&l.defs) {
-        size_tracks(&l.defs, &contribs, Some(used), l.gap, stretch, &collapsed)
+    let mut used: f32 = sizes.iter().sum::<f32>() + l.gap * open.saturating_sub(1) as f32;
+    // Rows of indefinite height are sized again in the height found: their own, within min / max height (§12.3,
+    // §12.7.1).
+    let found = if row { clamp_h(&cs, used, None, { let (cp, cbd) = edges(&cs, w); cp.v() + cbd.v() }) } else { used };
+    let refit = (found - used).abs() > 0.01;
+    let sizes = if avail.is_none() && given.is_none() && (resized_in_found_size(&l.defs) || refit) {
+        size_tracks(&l.defs, &contribs, Some(found), l.gap, stretch, &collapsed)
     } else {
         sizes
+    };
+    let avail = if avail.is_none() && given.is_none() && refit {
+        used = sizes.iter().sum::<f32>() + l.gap * open.saturating_sub(1) as f32;
+        Some(found)
+    } else {
+        avail
     };
     let (off, between) = match avail {
         Some(a) => distribute(if row { cs.align_content } else { cs.justify_content }, a - used, open),

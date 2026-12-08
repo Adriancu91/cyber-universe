@@ -1777,3 +1777,13 @@ fn svg_with_only_a_viewbox_fills_the_width() {
     assert_eq!(bb(&d, &l, "#s").h, 100.0);
     assert_eq!((bb(&d, &l, "#t").w, bb(&d, &l, "#t").h), (80.0, 40.0));
 }
+
+#[test]
+fn grid_rows_fill_the_min_height() {
+    // The one auto row is stretched to the grid's 100px min-height, and its item with it.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="width:50px;height:50px"><div style="display:grid;min-width:100px;min-height:100px"><div id=i></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#i").h, 100.0);
+}

@@ -858,3 +858,7 @@
 ### Lotul 108 — SVG doar cu viewBox
 
 - Un `<svg>` fără `width` / `height`, doar cu `viewBox`, are raport dar nu are mărime naturală: lățimea lui automată umple blocul conținător și înălțimea vine din raport (CSS 2.1 §10.3.2). La măsurarea conținutului păstrează mărimea implicită, iar minimul automat într-un rând flex nu mai vine din ea (inspirație: testele WPT `svg-root-as-flex-item-002` … `005`).
+
+### Lotul 109 — rândurile grilei și min-height / max-height
+
+- O grilă fără înălțime dată, al cărei conținut e mai scund decât `min-height` (sau mai înalt decât `max-height`), își măsoară rândurile încă o dată în înălțimea găsită: rândurile `auto` întinse și cele `fr` o umplu (Grid §12.3, §12.7.1). La fel grila „lanes” pe rânduri (inspirație: testele WPT `grid-stretch-respects-min-size-001`, `grid-lanes-align-content-refinalize-row-geometry-001`, `-002`).
