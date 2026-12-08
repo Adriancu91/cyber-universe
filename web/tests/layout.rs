@@ -1676,3 +1676,14 @@ fn percentage_height_in_auto_column_item_stays_auto() {
     );
     assert_eq!(bb(&d, &l, "#p").h, 0.0);
 }
+
+#[test]
+fn content_basis_column_item_keeps_percentage_kids_auto() {
+    // flex-basis: content makes the item as tall as its content (200px) in a column of indefinite height, whatever
+    // its height: 100px, so its child's 100% height stays auto.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;flex-direction:column"><div style="flex:1 1 content;height:100px;min-height:0"><div style="height:100px"></div><div id=p style="height:100%"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#p").h, 0.0);
+}

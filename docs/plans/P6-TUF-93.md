@@ -823,3 +823,7 @@
 ### Lotul 100 — coloane flex fără înălțime dată
 
 - Un element dintr-o coloană flex fără înălțime dată, a cărui înălțime e doar cea a conținutului (fără `flex-basis`, `height`, raport sau limită care s-o schimbe), se așază fără înălțime sigură: copiii lui cu înălțimi în procente rămân `auto` (Flexbox §9.8; inspirație: testul WPT `percentage-heights-008`).
+
+### Lotul 101 — baza flex sigură
+
+- Regula din lotul 100 privește acum baza flex: e sigură doar o lungime sau `auto` cu înălțime dată; `flex-basis: content` (și un procent fără nimic de care să se lege) lasă elementul cu înălțimea conținutului, nesigură pentru procentele copiilor, chiar dacă are `height` (inspirație: testele WPT `percentage-heights-016`, `-017`).

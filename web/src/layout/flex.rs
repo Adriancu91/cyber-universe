@@ -137,15 +137,16 @@ fn pct_kids(cx: &Cx, b: BoxId) -> bool {
     })
 }
 
-/// The height a column item is laid out with: its flexed main size, unless that is just its content height (an
-/// auto basis and height, no ratio, unclamped, in a column of indefinite height, §9.8): then its children's percentages stay
-/// auto.
+/// The height a column item is laid out with: its flexed main size, unless that is just its content height (no
+/// definite basis, no ratio, unclamped, in a column of indefinite height, §9.8): then its children's percentages
+/// stay auto.
 fn column_main(it: &Item, main_avail: Option<f32>) -> Option<f32> {
-    let auto = main_avail.is_none()
-        && it.s.flex_basis.is_none()
-        && it.s.aspect_ratio.is_none()
-        && spec_height(&it.s, None, it.pad.v() + it.bd.v()).is_none()
-        && (it.target - it.base).abs() < 0.01;
+    // (a definite basis: a length, or auto with a definite height; flex-basis: content is the content height)
+    let basis = match it.s.flex_basis {
+        Some(v) => resolve_opt(v, main_avail).is_some(),
+        None => !it.s.flex_basis_content && spec_height(&it.s, None, it.pad.v() + it.bd.v()).is_some(),
+    };
+    let auto = main_avail.is_none() && !basis && it.s.aspect_ratio.is_none() && (it.target - it.base).abs() < 0.01;
     (!auto).then_some(it.target)
 }
 
