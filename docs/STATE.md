@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 12:35 – ~13:45 RO** — prima sesiune după repornirea din ședința C-190 (`REPORNIT: cyber-universe` 12:05).
+- **2026-12-08 12:35 – 12:50 RO** — prima sesiune după repornirea din ședința C-190 (`REPORNIT: cyber-universe` 12:05).
   Făcută **doar curățenia C-191** (nimic nu s-a șters, fără cod, fără Release): copiile întregi în `docs/arhiva/2026-12-08/`,
   `STATE.md` scurt, istoria în `docs/jurnal/2026-10|11|12.md`, `TASKS.md` = „Coada” + deschise + tabelul fazelor,
   `BLOCKERS.md` doar cele active, `CLAUDE.md` și `SCHEDULE.md` la zi, `docs/RAMURI.md` (inventarul ramurilor),
