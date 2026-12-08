@@ -6,15 +6,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 20:35 – 20:50 RO** — făcută **C191-3 = P6-412** (banda rapidă, SG-3), commit pe `main` fără `[candidat]`
-  (ca să nu încurce proba F7, `fcd0e80`):
-  (1) `cand-NNNx` primit acum și de canalul live (`actualizeaza cand-…`); `ciclu-test`, coada din hub și `/bin/actualizeaza`
-  îl primeau din P6-351. (2) `tools/candidat.sh --publica` nu mai șterge un candidat cu probă în așteptare: păstrează
-  ultimii 3, pe cei din `docs/RELEASES_PASTRATE.md` și pe cei făcuți din commit-ul unei `CERERE DE PROBĂ` deschise în
-  `stare/cyber-universe.md` din hub (`tools/candidati-de-sters.py`; dacă ceva nu se citește, nu șterge nimic).
-  (3) **Rândul scurt:** `--baza`, primul cuvânt după `test-placa` (sau după `--i9 cNNN`) = cele 31 de opțiuni ale
-  martorului (`--tablou-viteza` … `--pas-q8`); textul I9 e bit cu bit cel al rândului lung. Testat: gazdă (`verifica-rand`,
-  I9 identic la 4 forme, `candidati-de-sters --proba` 7 / 7), QEMU `ghpush` / `boot` / `auto`. Detalii: `docs/jurnal/2026-12.md`.
+- **2026-12-08 22:35 – 23:30 RO** — făcută **C191-4 = P6-413** (defectul E10), commit `0be9865` pe `main`, fără `[candidat]`
+  (ca să nu încurce proba F7, `fcd0e80`). **Ce am găsit:** cele 3 eșecuri E10 copiate întreg de la P6-292 (os-553
+  `gpu-jurnal-355`, os-595 `-470`, os-596 `-491`) sunt **identice cuvânt cu cuvânt** în afară de ceas: GSP-RM pornește,
+  scrie în LOGINIT 0x119 cuvinte (0x6f la o pornire bună) — două blocuri cu o listă de apeluri și un cuvânt `0xffffffffbadfffff`
+  (o citire de registru la care nu răspunde nimeni) — și se oprește. **Ce am făcut:** `i7-citit` recunoaște tiparul
+  (`E10 recunoscut: …`, și în rândul rezultatului), iar ciclul rulează rândul **o singură dată** din nou: FLR + lanțul, adică
+  exact ce face rândul următor din pornire (a mers de fiecare dată după un E10). Nicio scriere nouă în placă; drum nou doar
+  după un E10. Teste QEMU: `gpu-tur`, `auto-placa` (rândul 3 cu `--sim-e10`: o reîncercare, trece), `ghpush`, `auto`, `boot`.
+  Build-ul stick-ului fără avertismente noi. Plan + analiza: `docs/plans/P6-413.md`.
   Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10) —
   forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
@@ -25,7 +25,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     = `test-placa --baza --pas-atentie-fa --lot-513 12`
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; **CI 631 verde** (42 / 42 joburi); ultimul Release **`os-631`** (`91cdc64`).
+- `main` se construiește; ultimul CI verde **631** (42 / 42 joburi), ultimul Release **`os-631`** (`91cdc64`). CI 632–637 anulate
+  de concurență (mașinile GitHub stau ore în coadă); **CI 638** (`0be9865`, P6-413) în coadă.
 - **Pe placă (workstation, RTX 3070 Ti):** antrenarea #513 pe datele reale ale lui Kronos, lot 6:
   - martorul: **70,2 ms pe pas = 43 753 simb/s** (~112 % din Windows), două rulări identice bit cu bit;
   - F7 (FlashAttention, `--pas-atentie-fa`): 63,9 ms pe pas (48 069 simb/s), dar **oprit**: abaterea pierderii
@@ -46,14 +47,18 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   ~70 ms pe pas pe placă → 1 000 de pași ≈ 70–90 s + ~10 × 1–3 s pentru copiile gradientului; F7 ~64 ms pe pas;
   10 rânduri `norme-grupuri` pe fiecare din primele două rânduri, verificarea față de `res[0]` ≤ 1e-4 (MERGE);
   verdictele (LL și cauza) le scrie Cyber-GPU cu `f7_long` (predicțiile lor §30.4: cauza Atenție 60 % / AltGrup 25 % / Nimic 15 %).
-- Apoi restul **Cozii** din `docs/TASKS.md`: **C191-4 defectul E10** (limitează pachetul la 3 rânduri), C191-5 CI în trepte
-  (planul întâi). `--baza` se schimbă odată cu orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
+- **E10 (P6-413):** intră în Release-ul următor. La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
+  `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
+  (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
+- Apoi restul **Cozii** din `docs/TASKS.md`: **C191-5 CI în trepte** (planul scris întâi + decizia nouă care înlocuiește D-013). `--baza` se schimbă odată cu orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
   versiune cu `1bae05d` (Release-ul următor sau un candidat la cerere), din consola text sau din listă: întâi `paznic`
   (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.
 - **Cyber-GPU:** verdictul LL și cauza (C-192 nr. 2) pe rândurile `pas-lung` și `norme-grupuri` (în raport au în față `…: kronos --gpu: <eticheta>: `; cititorul taie de la `pas-lung ` / `norme-grupuri `).
+- **Cyber-GPU (doar dacă vor):** E10 — cuvintele LOGINIT 0x70…0x123 din `gpu-jurnal-355` (aceleași în -470 / -491): ce unitate
+  citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Laboratorul TUF:** `PREDARE → cyber-universe` pentru N2 (C-193 nr. 2).
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
