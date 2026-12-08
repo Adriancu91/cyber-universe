@@ -1579,3 +1579,11 @@ fn buttons_size_their_border_box() {
     let (d, l) = lay(r#"<!DOCTYPE html><button id=b style="width:200px;margin:0">x</button>"#, 800.0);
     assert_eq!(bb(&d, &l, "#b").w, 200.0);
 }
+
+#[test]
+fn checkboxes_are_13px_border_boxes() {
+    // A checkbox is 13 × 13 px; given a size, that is its border box.
+    let (d, l) = lay(r#"<!DOCTYPE html><input id=a type=checkbox><input id=b type=radio style="width:50px;height:50px">"#, 800.0);
+    assert_eq!(bb(&d, &l, "#a").w, 13.0);
+    assert_eq!(bb(&d, &l, "#b").h, 50.0);
+}

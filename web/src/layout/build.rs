@@ -281,7 +281,8 @@ impl<'a> B<'a> {
             "input" => {
                 let t = e.attr("type").unwrap_or("text").to_ascii_lowercase();
                 match t.as_str() {
-                    "checkbox" | "radio" => Some((13.0, 13.0)),
+                    // (13 × 13 with the 1 px border of the UA sheet)
+                    "checkbox" | "radio" => Some((11.0, 11.0)),
                     "submit" | "reset" | "button" => {
                         let label = e.attr("value").map(String::from).unwrap_or_else(|| if t == "reset" { "Reset".into() } else if t == "submit" { "Submit".into() } else { String::new() });
                         Some((label.chars().count() as f32 * fs * 0.55, s.line_height_px()))

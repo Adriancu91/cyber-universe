@@ -101,6 +101,7 @@ button, input[type=submit i], input[type=reset i], input[type=button i] { backgr
   border: 2px outset ButtonBorder; padding: 1px 6px; text-align: center; box-sizing: border-box; }
 textarea { white-space: pre-wrap; font-family: monospace; }
 select { border-width: 1px; box-sizing: border-box; }
+input:is([type=checkbox i], [type=radio i]) { box-sizing: border-box; padding: 0; border-width: 1px; margin: 3px 3px 3px 4px; }
 
 /* Media. */
 iframe { border: 2px inset; }

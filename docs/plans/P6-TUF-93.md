@@ -784,3 +784,7 @@
 ### Lotul 91 — butoanele și select-urile își măsoară marginea exterioară
 
 - În foaia de stil implicită, butoanele (`button`, `input` de tip button / submit / reset) și `select` au `box-sizing: border-box`, ca în browsere: `width: 200px` înseamnă 200 px cu tot cu chenar și spațiere (inspirație: testul WPT `grid-items-sizing-alignment-001`).
+
+### Lotul 92 — bifele (checkbox / radio) ca în browsere
+
+- Bifele au `box-sizing: border-box`, fără spațiere interioară, chenar de 1 px și marginile obișnuite (3px 3px 3px 4px): 13 × 13 px în total, iar o mărime dată de pagină e mărimea lor exterioară (inspirație: testele WPT `stretch-flex-item-checkbox-input`, `-radio-input`).
