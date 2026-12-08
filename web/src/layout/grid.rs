@@ -1014,11 +1014,16 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         // A replaced item stretched explicitly on one axis keeps its ratio on the other (csswg issue 5713); stretched
         // on both, it fills its area.
         let al = self_align(it.s.align_self, cs.align_items, replaced || it.s.aspect_ratio.is_some());
-        let st_h = (replaced && it.s.height.is_none() && al == Align::Stretch && it.margin[0].is_some() && it.margin[2].is_some())
+        let ratio_item = !replaced && it.s.aspect_ratio.is_some();
+        let st_h = ((replaced || ratio_item) && it.s.height.is_none() && al == Align::Stretch && it.margin[0].is_some() && it.margin[2].is_some())
             .then_some(area_h)
             .flatten()
             .map(|a| clamp_h(&it.s, (a - it.m(0) - it.m(2) - pv).max(0.0), area_h, pv));
-        let st_w = replaced && it.s.width.is_none() && js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some();
+        // A non-replaced item with a ratio and neither size fills its column (`normal` stretches it there), unless
+        // its height is stretched: the height then follows the ratio.
+        let raw_js = if it.s.justify_self == Align::Auto { cs.justify_items } else { it.s.justify_self };
+        let js = if ratio_item && st_h.is_none() && it.s.height.is_none() && matches!(raw_js, Align::Normal | Align::Auto) { Align::Stretch } else { js };
+        let st_w = (replaced || (ratio_item && st_h.is_some())) && it.s.width.is_none() && js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some();
         let cw = match spec {
             Some(v) => v,
             None if st_w => avail,
@@ -1691,7 +1696,7 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
             } else {
                 w0
             };
-            let sh = spec_height(&it.s, None, pv);
+            let sh = spec_height(&it.s, None, pv).or_else(|| (!replaced).then(|| super::block::ratio_height(&it.s, w0, ph, pv)).flatten());
             let h = layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, w0, sh, None, positioned);
             let h = clamp_h(&it.s, sh.unwrap_or(h), None, pv);
             let free = lane_size - w0 - ph - it.margin[1].unwrap_or(0.0) - it.margin[3].unwrap_or(0.0);

@@ -646,3 +646,8 @@
 - Un gol procentual pe rânduri, la înălțime automată, se rezolvă după înălțimea găsită, ținând cont de min-height / max-height; la `calc(px + %)` partea în px contează și cât timp se măsoară gridul.
 - Marginile și paddingul procentuale ale unui element din grid sunt din lățimea ariei lui, nu a containerului.
 - `space-around` / `space-evenly` fără spațiu liber cad pe `safe center`: pistele rămân la început (inspirație: testele WPT `grid-gutters-*`, `grid-content-distribution-026/027`, `grid-calc-margins-explicit-row`).
+
+### Lotul 62 — elemente cu aspect-ratio în grid
+
+- Un element din grid cu `aspect-ratio`, fără lățime și înălțime, umple coloana (`normal` îl întinde acolo), iar înălțimea urmează raportul; cu `align-self: stretch` explicit, rândul dă înălțimea și lățimea urmează raportul; întins pe ambele axe, umple aria.
+- În grid-lanes, înălțimea unui element cu raport urmează lățimea lui (inspirație: testele WPT `grid-aspect-ratio-028/029/032/033/038`).

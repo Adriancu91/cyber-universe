@@ -1206,3 +1206,19 @@ fn grid_percentage_gaps_margins_and_safe_space_evenly() {
     assert_eq!(bb(&d, &l, "#m").x, 70.0);
     assert_eq!(bb(&d, &l, "#e").x, 0.0);
 }
+
+#[test]
+fn grid_item_with_a_ratio_fills_its_column_or_follows_a_stretched_row() {
+    // With neither size, an item with aspect-ratio fills its column and its height follows; with align-self:
+    // stretch the row gives the height and the width follows; stretched on both axes it fills the area.
+    let (d, l) = lay(
+        r#"<div style="display:grid;grid-template:50px/100px"><i id=a style="display:block;aspect-ratio:1"></i></div>
+        <div style="display:grid;grid-template:100px/50px"><i id=b style="display:block;aspect-ratio:1;align-self:stretch"></i></div>
+        <div style="display:grid;grid-template:100px/100px"><i id=c style="display:block;aspect-ratio:2;place-self:stretch"></i></div>"#,
+        300.0,
+    );
+    let (a, b, c) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"), bb(&d, &l, "#c"));
+    assert_eq!((a.w, a.h), (100.0, 100.0));
+    assert_eq!((b.w, b.h), (100.0, 100.0));
+    assert_eq!((c.w, c.h), (100.0, 100.0));
+}
