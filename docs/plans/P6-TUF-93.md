@@ -693,3 +693,8 @@
 ### Lotul 71 — coloane de grid măsurate prin raport
 
 - Când gridul își măsoară coloanele, un element cu `aspect-ratio` și înălțime procentuală într-un rând fix își ia lățimea din raport; la fel o imagine / un canvas cu înălțime procentuală care se întinde pe mai multe rânduri fixe (inspirație: testele WPT `grid-items/aspect-ratio-00*`, `replaced-element-011/012`).
+
+### Lotul 72 — coloanele de grid recalculate după rânduri
+
+- Pasul 3 din algoritmul gridului (CSS Grid 2 §12.1): când un element are înălțime procentuală fără rânduri fixe, după ce rândurile sunt calculate gridul se așază încă o dată, iar contribuția elementului la coloane se ia cu înălțimea ariei lui (rândurile rămân cum erau). O imagine cu înălțime procentuală își ia atunci lățimea din raport.
+- În grid-lanes pe rânduri, o imagine cu înălțime procentuală își ia lățimea după înălțimea benzii (inspirație: testele WPT `grid-item-inline-contribution-00*`).

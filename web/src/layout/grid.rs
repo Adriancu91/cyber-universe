@@ -945,6 +945,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         return layout_lanes(cx, b, w, spec_h, positioned);
     }
     cx.boxes[b].root = true;
+    let abs_mark = cx.abs.len();
     // Items are painted (and laid out) in order-modified document order (Flexbox §5.4, Grid §9).
     let mut kids = core::mem::take(&mut cx.boxes[b].children);
     kids.sort_by_key(|&k| cx.boxes[k].style.order);
@@ -964,6 +965,16 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or_else(|| lp(g, 0.0)));
     let mut items = p.items;
     let _ = &items;
+    // The rows of the first pass, when this is the second: an item's area height then counts for its contribution
+    // to the columns (only there: its rows are sized as before).
+    let hint = cx.grid_rows_hint.as_ref().filter(|h| h.0 == b).map(|h| (h.1.clone(), h.2));
+    let area_rows = |it: &GItem| -> Option<f32> {
+        fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h).or_else(|| {
+            let (sizes, gap) = hint.as_ref()?;
+            let (r0, r1) = (it.row.0 as usize, it.row.1 as usize);
+            (r1 <= sizes.len()).then(|| sizes[r0..r1].iter().sum::<f32>() + gap * (r1 - r0).saturating_sub(1) as f32)
+        })
+    };
     // A percentage row gap in an indefinite height counts as 0 while sizing, then resolves against the height found.
     let row_gap_pct = match (cs.row_gap, spec_h) {
         (Some(g), None) if g.has_pct() => Some(g),
@@ -983,7 +994,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                     contribs.extend(sub_contribs(&raw, it, 0, col_gap));
                     continue;
                 }
-                let (mn, mx) = item_widths(cx, it, fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h));
+                let (mn, mx) = item_widths(cx, it, area_rows(it));
                 contribs.push(Contrib { span: (it.col.0 as usize, it.col.1 as usize), min: mn, max: mx });
             }
             let stretch_cols = matches!(cs.justify_content, Align::Normal | Align::Stretch);
@@ -1049,7 +1060,8 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             {
                 h * r
             }
-            None if replaced => replaced_size(&cx.boxes[it.bx], aw, None).0,
+            // (In the second pass, a percentage height of a replaced item resolves against its rows of the first.)
+            None if replaced => replaced_size(&cx.boxes[it.bx], aw, hint.as_ref().and_then(|_| area_rows(it))).0,
             None if js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some() => avail,
             None => shrink_to_fit(cx, it.bx, avail),
         };
@@ -1134,6 +1146,20 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             (row_sizes, row_pos, used_h, row_gap)
         }
     };
+    // §12.1 step 3: an item whose percentage height had no definite rows to resolve against may contribute otherwise
+    // to the columns now that the rows are sized: the grid is laid out once more with them.
+    if hint.is_none()
+        && given[0].is_none()
+        && given[1].is_none()
+        && items.iter().any(|it| it.s.height.is_some_and(|h| h.has_pct()) && !sub_axes(&it.s)[0] && fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h).is_none())
+    {
+        let saved = cx.grid_rows_hint.replace((b, row_sizes.clone(), row_gap));
+        cx.widths.clear();
+        cx.abs.truncate(abs_mark);
+        let h = layout_grid(cx, b, w, spec_h, positioned);
+        cx.grid_rows_hint = saved;
+        return h;
+    }
 
     // The items in their areas.
     let mut first_baseline: Option<(i32, i32, f32)> = None;
@@ -1671,7 +1697,12 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         if row {
             // The lane is the item's height (stretched unless aligned otherwise).
             let al = self_align(it.s.align_self, cs.align_items, replaced);
-            let w0 = widths[idx];
+            // (A replaced item's percentage height is of its lane, now sized: its width follows.)
+            let w0 = if replaced && it.s.width.is_none() && it.s.height.is_some_and(|h| h.has_pct()) {
+                clamp_w(&it.s, replaced_size(&cx.boxes[it.bx], w, Some(lane_size)).0, w, ph)
+            } else {
+                widths[idx]
+            };
             let natural = outer_sizes[idx].0 - pv - it.m(0) - it.m(2);
             let sub = sub_axes(&it.s)[1] && !cs.lanes_track_reverse;
             let h = if sub {

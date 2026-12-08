@@ -28,6 +28,9 @@ pub struct Cx<'a> {
     /// The height a box's intrinsic widths see as definite though its own height is auto: an absolutely positioned
     /// box's height between top and bottom.
     pub given_h: Option<(BoxId, f32)>,
+    /// A grid's row sizes from its first pass, for its items' percentage heights when its columns are sized again
+    /// (CSS Grid 2 §12.1 step 3).
+    pub grid_rows_hint: Option<(BoxId, alloc::vec::Vec<f32>, f32)>,
     /// The document is in quirks mode: a percentage height sees through auto-height blocks (Quirks §3.5).
     pub quirks: bool,
 }

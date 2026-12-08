@@ -1340,3 +1340,15 @@ fn grid_items_with_percentage_heights_size_their_column_through_a_ratio() {
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
     assert_eq!(bb(&d, &l, "#b").w, 100.0);
 }
+
+#[test]
+fn grid_columns_are_sized_again_once_the_rows_are_known() {
+    // The auto row is 100px tall (the second item); the first item's height of 100% then resolves, and its square
+    // canvas makes the first column 100px wide (CSS Grid 2 §12.1 step 3).
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:grid;width:0;grid-template:auto/auto auto"><div id=a style="height:100%"><canvas width=10 height=10 style="height:100%"></canvas></div><div><div style="height:100px"></div></div></div>"#,
+        800.0,
+    );
+    let a = bb(&d, &l, "#a");
+    assert_eq!((a.w, a.h), (100.0, 100.0));
+}
