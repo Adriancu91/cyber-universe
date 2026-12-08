@@ -1916,3 +1916,14 @@ fn height_stretch_fills_the_parent_and_drops_collapsing_margins() {
     assert_eq!(bb(&d, &l, "#a").h, 200.0);
     assert_eq!(bb(&d, &l, "#b").h, 180.0);
 }
+
+#[test]
+fn abspos_stretch_fills_its_containing_block() {
+    // width / height: stretch on an absolute box with auto insets fill the 100x80 containing block, margins out.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="position:relative;width:100px;height:80px"><div id=a style="position:absolute;width:stretch;height:stretch;margin:5px"></div></div>"#,
+        800.0,
+    );
+    let a = bb(&d, &l, "#a");
+    assert_eq!((a.w, a.h), (90.0, 70.0));
+}

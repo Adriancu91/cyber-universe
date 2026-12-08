@@ -922,3 +922,7 @@
 ### Lotul 124 — `height: stretch` pentru blocuri
 
 - `height: stretch` (și `-webkit-fill-available`) se citește acum; un bloc în flux umple înălțimea definită a blocului care îl conține, minus marginile, bordurile și padding-ul lui. O margine de pe o latură a părintelui fără bordură și fără padding (care s-ar strânge prin părinte) contează ca 0 (CSS Sizing 4 §6.1, rezoluția csswg-drafts 11044). Fără înălțime definită, contează ca `auto`; în flex și grid se poartă ca `auto` (poate fi întins) (inspirație: testele WPT `block-height-003`, `-006`, `cache-miss-002`).
+
+### Lotul 125 — `stretch` la elemente absolute
+
+- Un element absolut cu `width: stretch` / `height: stretch` umple blocul care îl conține între inseturi (cele `auto` contează ca 0), minus marginile, bordurile și padding-ul (CSS Sizing 4 §6.1) (inspirație: testele WPT `stretch/abspos-1`, `-2`, `abspos-stretch-replaced-percentage-child`, `intrinsic-height-abspos-stretch-percentage-child`).

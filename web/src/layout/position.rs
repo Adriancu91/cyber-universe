@@ -257,6 +257,8 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     (Some(v), _, _) => v,
                     // A table's auto width is its fit-content width even between two insets (CSS Tables 3 §3.9.1).
                     (None, Some(l), Some(r)) if kind != Kind::Table => (cb.w - l - r - ml - mr - ph).max(0.0),
+                    // width: stretch fills the containing block between the insets (CSS Sizing 4 §6.1).
+                    (None, l, r) if s.width_kw == 4 && kind != Kind::Table => (cb.w - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - ph).max(0.0),
                     _ => {
                         let avail = (cb.w - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - ph).max(0.0);
                         if let (Some(t), Some(bb), None) = (t, bt, s.height) {
@@ -284,6 +286,8 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     .or_else(|| super::block::ratio_height(&s, w, ph, pv).map(|h| clamp_h(&s, h, Some(cb.h), pv)))
                     .or_else(|| match (t, bt) {
                         (Some(t), Some(bb)) if s.height.is_none() => Some((cb.h - t - bb - mt - mb - pv).max(0.0)),
+                        // height: stretch, likewise between the vertical insets
+                        (t, bb) if s.height.is_none() && s.height_kw == 4 => Some((cb.h - t.unwrap_or(0.0) - bb.unwrap_or(0.0) - mt - mb - pv).max(0.0)),
                         _ => None,
                     })
                     // min / max-height first: the children's percentages resolve against the used height (§10.7).
