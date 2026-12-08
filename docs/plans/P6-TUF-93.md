@@ -838,3 +838,7 @@
 - În `calc()` se înțeleg constantele `e`, `pi`, `infinity`, `-infinity`, `NaN`; un număr infinit la capăt se taie la cel mai mare număr, NaN devine 0 (CSS Values 4 §10.7.1, §10.9). Un `flex-grow` infinit ia tot spațiul liber.
 - O bază flex în procente, într-o coloană fără înălțime dată, se socotește `content`.
 - La măsurarea unui rând flex, un element care nici nu crește, nici nu se micșorează, cu bază fixă în px, are lățimea bazei (dar cel puțin minimul automat) (inspirație: testele WPT `flex-grow-009`, `flex-basis-010`, `gap-019`).
+
+### Lotul 104 — minimul automat al unei imagini într-o coloană
+
+- Într-o coloană flex, minimul automat al înălțimii unei imagini (sau alt element înlocuit cu raport) vine din lățimea ei prin raport, nu din înălțimea dată; minimul e cel mai mic dintre ele (Flexbox §4.5; inspirație: testele WPT `flexbox-min-height-auto-002a` … `c`).

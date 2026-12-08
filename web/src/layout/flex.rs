@@ -422,6 +422,11 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                 } else {
                     intrinsic::content_widths(cx, it.bx).0
                 }
+            } else if cx.boxes[it.bx].kind == Kind::Replaced
+                && let Some(r) = super::grid::replaced_ratio(&cx.boxes[it.bx]).filter(|r| *r > 0.0)
+            {
+                // A replaced item's content size: its width through its ratio (§4.5).
+                it.cross / r
             } else {
                 content(cx, it)
             };

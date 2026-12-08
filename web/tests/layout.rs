@@ -1720,3 +1720,14 @@ fn inflexible_basis_and_gaps_size_a_max_content_row() {
     );
     assert_eq!(bb(&d, &l, "#f").w, 100.0);
 }
+
+#[test]
+fn column_replaced_item_min_height_comes_from_its_width() {
+    // A 30px-wide square picture with height: 100px in a 1px column shrinks to its automatic minimum: its width
+    // through its ratio, 30px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;flex-direction:column;height:1px"><canvas id=c width=10 height=10 style="width:30px;height:100px"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").h, 30.0);
+}
