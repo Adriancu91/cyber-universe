@@ -132,4 +132,22 @@ impl FileSystem for RamFs {
         dir.remove(name);
         Ok(())
     }
+
+    /// C-195: a file or directory moves to a new name (`to` must not exist; its directory must).
+    fn rename(&self, from: &[&str], to: &[&str]) -> Result<(), FsError> {
+        let mut root = self.root.lock();
+        {
+            let (dir, name) = parent(&mut root, to)?;
+            if dir.contains_key(name) {
+                return Err(FsError::AlreadyExists);
+            }
+        }
+        let node = {
+            let (dir, name) = parent(&mut root, from)?;
+            dir.remove(name).ok_or(FsError::NotFound)?
+        };
+        let (dir, name) = parent(&mut root, to)?;
+        dir.insert(String::from(name), node);
+        Ok(())
+    }
 }

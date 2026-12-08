@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-411**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-412**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -26,6 +26,10 @@ Reguli:
   (`f7_long::grad_groups`), rândul `norme-grupuri pas <k>: …`, verificat față de `res[0]`; la rândul F7 după martor, citirea
   cauzei (`judge_cause`, informativ). Dependența cyber-gpu adusă la `ab1478c`. Gata 8 dec; proba = `CERERE DE PROBĂ` în hub.
   Partea opțională „subnormale pas 4” nu e făcută. Plan: `docs/plans/P6-410.md`.
+- [x] **C-195 = P6-411** Paznicul după înghețarea din 8 dec: `paznic` arată SMI_EN / GBL_SMI_LOCK / TCO1_CNT; proba
+  (și armarea) opresc TCO_EN cât merge ceasul și refuză dacă e blocat (TCO_LOCK); `paznic proba` în lista automată;
+  `permite-disc` redenumit `permite-disc-folosit-<data>` după GATA; `ceas placa local` (ceasul plăcii pe ora locală).
+  Gata 8 dec, QEMU. Pe placă doar prin probă pornită de centru. Plan: `docs/plans/P6-411.md`.
 - [ ] **C191-3** Banda rapidă [SG-3]: OS-ul primește `cand-NNNx` ca pe un `os-NNN`; `tools/candidat.sh` nu șterge un
   candidat cu probă în așteptare; un rând scurt de probă (un singur cuvânt pentru lanțul de bază, în locul celor ~32 de opțiuni).
 - [ ] **C191-4** Defectul E10 (limitează pachetul la 3 rânduri dintr-o pornire).

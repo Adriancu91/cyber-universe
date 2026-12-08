@@ -427,7 +427,7 @@ fn reminder(buf: &mut [u8]) -> Option<(&str, &str)> {
 /// Hour and minute of the computer's clock moved by the time zone from the settings (`settings` app).
 fn local_time() -> Option<(u8, u8)> {
     let mut buf = [0u8; 512];
-    let zone = cyber_user::settings::time_zone(cyber_user::settings::read(&mut buf));
+    let zone = cyber_user::settings::display_zone(cyber_user::settings::read(&mut buf));
     time().map(|t| ((t.hour as i32 + zone).rem_euclid(24) as u8, t.minute))
 }
 

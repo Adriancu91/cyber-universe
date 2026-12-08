@@ -5,7 +5,8 @@
 //! Window keys: Left / Right = month, t = today, a = new alarm, Up / Down = choose one, space = on / off, Delete = remove,
 //! n = network time, Esc = stop a ringing alarm or close.
 //! From the terminal or the agent: `ceas acum | calendar [AAAA-LL] | paste AAAA | alarme | alarma HH:MM <text> |
-//! sterge N | retea [server [port]]`.
+//! sterge N | retea [server [port]] | placa [local | utc]`. C-195: `ceas placa local` = the computer's clock keeps the
+//! local time (as Windows leaves it), so the time zone is not added to it (`ceas_placa` in the settings).
 //! Inspiration (ideas only): the clock / calendar / alarm apps of phones and desktops; the Easter rule is the classic
 //! Julian computus (as in Meeus) moved to the Gregorian calendar.
 #![no_std]
@@ -121,7 +122,7 @@ fn holidays(y: i64, m: u32) -> Vec<(u32, &'static str)> {
 fn now_local() -> Option<i64> {
     let t = cyber_user::time()?;
     let mut buf = [0u8; 1024];
-    let zone = cyber_user::settings::time_zone(cyber_user::settings::read(&mut buf)) as i64;
+    let zone = cyber_user::settings::display_zone(cyber_user::settings::read(&mut buf)) as i64;
     let days = days_from_civil(t.year as i64, t.month as u32, t.day as u32);
     Some(days * 86_400 + t.hour as i64 * 3600 + t.minute as i64 * 60 + t.second as i64 + zone * 3600)
 }
@@ -289,6 +290,34 @@ fn network_line(server: &str, port: u16) -> Result<String, String> {
         line.push_str(&format!("; ceasul de aici {}{} s{}", if diff >= 0 { "+" } else { "-" }, diff.abs(), if diff.abs() <= 120 { " (bun)" } else { " (diferenta mare: fusul orar din Setari sau bateria ceasului)" }));
     }
     Ok(line)
+}
+
+/// C-195 point 5: `ceas placa` shows whether the computer's clock keeps UTC or the local time; `local` / `utc` saves it
+/// (`ceas_placa`, every other setting kept).
+fn board_clock(choice: Option<&str>) -> Result<String, String> {
+    use cyber_user::settings;
+    let mut old = [0u8; 2048];
+    let text = settings::read(&mut old);
+    let describe = |text: &str| {
+        let z = settings::time_zone(text);
+        if settings::rtc_local(text) {
+            format!("ceasul placii = ora locala (ca in Windows): fusul {}{} nu se mai adauga; UTC = ceasul {}{} h", if z < 0 { "-" } else { "+" }, z.abs(), if z < 0 { "+" } else { "-" }, z.abs())
+        } else {
+            format!("ceasul placii = UTC: ora aratata = ceasul {}{} h (fusul orar)", if z < 0 { "-" } else { "+" }, z.abs())
+        }
+    };
+    match choice {
+        None => Ok(format!("ceas: {}", describe(text))),
+        Some(v @ ("local" | "utc")) => {
+            let base = if text.is_empty() { "# Setarile Cyber Universe\n" } else { text };
+            let mut out = [0u8; 2200];
+            let n = settings::with(base, "ceas_placa", v, &mut out).ok_or_else(|| String::from("setarile sunt prea lungi"))?;
+            let new = core::str::from_utf8(&out[..n]).unwrap_or("");
+            let path = settings::save(&out[..n]).map_err(|e| format!("nu am putut salva setarile ({})", e))?;
+            Ok(format!("ceas: {}; salvat in {}", describe(new), path))
+        }
+        Some(_) => Err(String::from("folosire: ceas placa [local | utc]")),
+    }
 }
 
 // ---- the window ----
@@ -587,7 +616,8 @@ fn cli(args: &[&str]) -> i64 {
             let port = args.get(2).and_then(|p| p.parse::<u16>().ok()).unwrap_or(123);
             network_line(server, port).map(|l| format!("ceas: {}", l))
         }
-        _ => Err(String::from("folosire: ceas [acum | calendar [AAAA-LL] | paste AAAA | alarme | alarma HH:MM <text> | sterge N | retea [server [port]]]")),
+        "placa" => board_clock(args.get(1).copied()),
+        _ => Err(String::from("folosire: ceas [acum | calendar [AAAA-LL] | paste AAAA | alarme | alarma HH:MM <text> | sterge N | retea [server [port]] | placa [local | utc]]")),
     };
     match result {
         Ok(s) => {

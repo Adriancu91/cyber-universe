@@ -2500,6 +2500,19 @@ fn test_clock() {
     assert!(run(&["ceas", "alarme"]) == 0 && run(&["ceas", "sterge", "1"]) == 0, "test ceas: alarme / sterge");
     assert!(run(&["ceas", "retea", "10.0.2.2", "18123"]) == 0, "test ceas: ora din retea");
     assert!(run(&["ceas", "acum"]) == 0, "test ceas: acum");
+    // C-195 point 5: the board's clock on local time (as Windows leaves it): the zone +2 is no longer added.
+    let settings = "/disk/config/settings.toml";
+    let _ = fs::create("/disk/config", fs::Kind::Dir);
+    let _ = fs::remove(settings);
+    fs::create(settings, fs::Kind::File).expect("test: settings.toml");
+    fs::write(settings, 0, b"fus_orar = \"+2\"\naltceva = \"pastrat\"\n").expect("test: settings.toml");
+    assert!(ui::time_zone() == 2, "test ceas: fusul +2 pe ceasul UTC");
+    assert!(run(&["ceas", "placa"]) == 0 && run(&["ceas", "placa", "local"]) == 0, "test ceas: placa local");
+    let t = alloc::string::String::from_utf8(fs::read_all(settings).unwrap_or_default()).unwrap_or_default();
+    assert!(t.contains("ceas_placa = \"local\"") && t.contains("fus_orar = \"+2\"") && t.contains("altceva = \"pastrat\""), "test ceas: setarile {:?}", t);
+    assert!(ui::time_zone() == 0, "test ceas: ceasul local, fusul nu se adauga");
+    assert!(run(&["ceas", "placa", "bla"]) == 1, "test ceas: placa bla");
+    serial_println!("test: ceas: ceasul placii pe ora locala OK");
     serial_println!("test: ceas din terminal OK");
     // An alarm for this very minute (the test disk has no time zone: the local time is the clock's).
     let mut t = drivers::rtc::now().expect("test: ceasul calculatorului");
@@ -2892,13 +2905,26 @@ fn test_prepare_signed() {
     ))).expect("test: FAT32 nou");
     assert!(fat.writable(), "test pregatire-semnat: fara cyber.rw");
     serial_println!("test: pregatire-semnat: FAT32 deschis de OS, cu cyber.rw");
-    // 7. The same signed line again (number taken), and a fresh number on the now formatted partition.
+    // C-195 point 4: the key was used up: `permite-disc` is gone, `permite-disc-folosit-<data>` is there.
+    assert!(done.contains("permite-disc folosit: redenumit /etc/hub/permite-disc-folosit-"), "test pregatire-semnat: cheia folosita");
+    let names: alloc::vec::Vec<String> = fs::list("/etc/hub").unwrap_or_default().into_iter().map(|(n, _)| n).collect();
+    assert!(!names.iter().any(|n| n == "permite-disc"), "test pregatire-semnat: permite-disc a ramas: {:?}", names);
+    assert!(names.iter().filter(|n| n.starts_with("permite-disc-folosit-")).count() == 1, "test pregatire-semnat: {:?}", names);
+    serial_println!("test: pregatire-semnat: permite-disc de unica folosinta (redenumit dupa GATA)");
+    // 7. The same signed line again (number taken); a fresh number without a new key is refused; with a new key the
+    // now formatted partition is refused (it has FAT already) and the key stays (nothing was formatted).
     assert!(line(7, &good, None).contains("comanda repetata"), "test pregatire-semnat: repetata");
-    assert!(line(8, &good, None).contains("are deja FAT"), "test pregatire-semnat: a doua oara");
+    assert!(line(8, &good, None).contains("fara fisierul hub/permite-disc"), "test pregatire-semnat: fara cheie noua");
+    put("/etc/hub/permite-disc", b"da\n");
+    assert!(line(9, &good, None).contains("are deja FAT"), "test pregatire-semnat: a doua oara");
+    assert!(fs::kind("/etc/hub/permite-disc").is_ok(), "test pregatire-semnat: cheia s-a consumat fara formatare");
+    assert!(shell::agentplaca::use_up_disk_key("/etc/hub", "20261208-1800").contains("permite-disc-folosit-20261208-1800"), "test: a doua redenumire");
+    put("/etc/hub/permite-disc", b"da\n");
+    assert!(shell::agentplaca::use_up_disk_key("/etc/hub", "20261208-1800").contains("permite-disc-folosit-20261208-1800-2"), "test: nume ocupat");
     let journal = String::from_utf8(fs::read_all("/etc/hub/agent-placa.txt").unwrap_or_default()).unwrap_or_default();
     assert!(journal.contains("7 incepe") && journal.contains("7 gata"), "test pregatire-semnat: jurnalul numerelor");
     // 8. The list allows the line (its own gate decides); `pregateste-disc` itself stays off the list.
-    assert!(shell::auto::allowed(&format!("agent-disc 9 {} {}", "0".repeat(64), good)).is_ok(), "test pregatire-semnat: lista");
+    assert!(shell::auto::allowed(&format!("agent-disc 10 {} {}", "0".repeat(64), good)).is_ok(), "test pregatire-semnat: lista");
     assert!(shell::auto::allowed("pregateste-disc 1 2 123456").is_err(), "test pregatire-semnat: pregateste-disc pe lista");
     serial_println!("test: pregatire-semnat OK");
 }

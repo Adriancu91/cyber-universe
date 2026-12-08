@@ -113,7 +113,7 @@ fn date_from(days: i64) -> Date {
 fn today() -> Option<Date> {
     let t = cyber_user::time()?;
     let mut buf = [0u8; 512];
-    let zone = cyber_user::settings::time_zone(cyber_user::settings::read(&mut buf)) as i64;
+    let zone = cyber_user::settings::display_zone(cyber_user::settings::read(&mut buf)) as i64;
     let days = days_from((t.year, t.month, t.day));
     Some(date_from(days + (t.hour as i64 + zone).div_euclid(24)))
 }

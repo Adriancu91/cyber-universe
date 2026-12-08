@@ -244,11 +244,16 @@ pub fn lock_screen() -> Result<(), LockError> {
     Ok(())
 }
 
-/// The setting `fus_orar` ("+2", "-1"; 0 when missing), for the lock screen's clock.
+/// The hours added to the computer's clock for the time shown (lock screen, scheduled jobs): the setting `fus_orar`
+/// ("+2", "-1"; 0 when missing), or 0 when `ceas_placa = "local"` (C-195: the clock already keeps the local time).
 pub fn time_zone() -> i32 {
     let text = ["/usb/config/settings.toml", "/disk/config/settings.toml"].into_iter().find_map(|p| crate::fs::read_all(p).ok()).unwrap_or_default();
     let text = alloc::string::String::from_utf8_lossy(&text);
-    let v = text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "fus_orar").map(|(_, v)| v.trim().trim_matches('"')).unwrap_or("0");
+    let get = |key: &str| text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key).map(|(_, v)| v.trim().trim_matches('"'));
+    if get("ceas_placa") == Some("local") {
+        return 0;
+    }
+    let v = get("fus_orar").unwrap_or("0");
     let (sign, digits) = match v.strip_prefix('-') {
         Some(d) => (-1, d),
         None => (1, v.trim_start_matches('+')),

@@ -269,8 +269,9 @@ fn dispatch(line: &str) -> bool {
         // P6-351 step 6: the chipset's watchdog (state; the probe only with Adrian's key, never during a test).
         "paznic" => match args {
             [] => out!(
-                "{}\narmarea: {}\n",
+                "{}\n{}\narmarea: {}\n",
                 crate::hw::tco::line(),
+                crate::hw::tco::smi_line(),
                 if crate::hw::tco::armed_allowed() { "permisa (cheia e pe stick sau build de test)" } else { "doar citire (fara cheia /usb/hub/permite-paznic)" }
             ),
             ["proba"] => match crate::hw::tco::probe() {

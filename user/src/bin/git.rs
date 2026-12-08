@@ -143,11 +143,13 @@ fn default_repo() -> Result<String, String> {
     }
 }
 
-/// Seconds since 1970 (UTC; the computer's clock is UTC) and the time zone from the settings, in minutes.
+/// Seconds since 1970 (UTC: the computer's clock, minus the time zone when it keeps the local time, C-195) and the
+/// time zone from the settings, in minutes.
 fn now(settings: &str) -> Option<(i64, i32)> {
     let t = cyber_user::time()?;
     let days = git::days_from_civil(t.year as i64, t.month as u32, t.day as u32);
     let secs = days * 86400 + t.hour as i64 * 3600 + t.minute as i64 * 60 + t.second as i64;
+    let secs = secs - cyber_user::settings::utc_shift(settings) as i64 * 3600;
     Some((secs, cyber_user::settings::time_zone(settings) * 60))
 }
 
