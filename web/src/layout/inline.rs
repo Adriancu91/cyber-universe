@@ -2,7 +2,7 @@
 //! white space processing, words and break opportunities, greedy line filling around floats,
 //! text-align / text-indent, vertical-align and the line box height from the inline boxes' leading.
 
-use super::block::{AbsPending, Cx, Flow, edges, layout_float_box, lp, replaced_size};
+use super::block::{AbsPending, Cx, Flow, edges, lp, replaced_size};
 use super::{BoxId, Inline, Kind, Line, Piece, Rect};
 use crate::style::{ComputedStyle, Float, Position, TextAlign, TextTransform, VerticalAlign, WhiteSpace};
 use alloc::{string::String, vec::Vec};
@@ -698,7 +698,7 @@ fn lines_at(cx: &mut Cx, b: BoxId, x0: f32, w: f32, flow: &mut Flow, shrink: f32
         match a {
             A::Atomic(k) => size_atomic(cx, *k, w, cb_h, flow.positioned),
             A::Float(k) => {
-                layout_float_box(cx, *k, w, flow.positioned);
+                super::block::layout_atomic_box(cx, *k, w, cb_h, flow.positioned);
             }
             _ => {}
         }

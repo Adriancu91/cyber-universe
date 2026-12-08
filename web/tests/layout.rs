@@ -1810,3 +1810,14 @@ fn right_on_a_column_main_axis_means_start() {
     );
     assert_eq!(bb(&d, &l, "#a").y, 0.0);
 }
+
+#[test]
+fn float_takes_a_percentage_of_a_definite_height() {
+    // A float's percentage height resolves against its containing block's definite height.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="height:60px"><div id=a style="float:left;width:30px;height:100%"></div></div><div style="height:40px"><span><div id=b style="float:left;width:30px;height:50%"></div></span></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 60.0);
+    assert_eq!(bb(&d, &l, "#b").h, 20.0);
+}

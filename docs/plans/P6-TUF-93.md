@@ -874,3 +874,7 @@
 ### Lotul 112 — `left` / `right` pe axa unei coloane flex
 
 - `justify-content: left` și `right` numesc axa orizontală; pe axa principală a unei coloane flex înseamnă `start` (Box Alignment 3 §5.1), deci elementele se strâng sus (inspirație: testele WPT `flexbox-justify-content-vert-001a` … `-006`, `flexbox_justifycontent-right-002`).
+
+### Lotul 113 — înălțimea procentuală a unui float
+
+- Un float cu `height` în procente o rezolvă acum față de înălțimea definită a blocului care îl conține (CSS 2.1 §10.5); înainte primea mereu 0 (inspirație: testul WPT `flex-grow-001`, a cărui referință folosește float-uri cu `height: 100%`).

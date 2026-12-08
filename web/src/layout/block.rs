@@ -687,7 +687,7 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         for k in kids {
             let ks = cx.boxes[k].style.clone();
             if ks.float != Float::None {
-                place_float(cx, flow, k, x0, w, positioned);
+                place_float(cx, flow, k, x0, w, cb_h_kids, positioned);
             } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
                 let y = flow.y + flow.pending.value();
                 cx.abs.push(AbsPending { bx: k, origin: flow.origin, sx: x0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
@@ -792,7 +792,7 @@ pub fn layout_root_content(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, p
         for k in kids {
             let ks = cx.boxes[k].style.clone();
             if ks.float != Float::None {
-                place_float(cx, &mut flow, k, 0.0, w, positioned);
+                place_float(cx, &mut flow, k, 0.0, w, spec_h, positioned);
             } else if matches!(ks.position, Position::Absolute | Position::Fixed) {
                 let y = flow.y + flow.pending.value();
                 cx.abs.push(AbsPending { bx: k, origin: Some(b), sx: 0.0, sy: y, rtl_w: cx.boxes[b].style.rtl.then_some(w), cb: if ks.position == Position::Fixed { None } else { positioned }, area: None, align: None });
@@ -1131,9 +1131,9 @@ pub fn shrink_to_fit(cx: &mut Cx, b: BoxId, avail: f32) -> f32 {
 }
 
 /// Lays out a float and places it in the flow's float list; `cb_x`, `cb_w`: its containing block.
-pub fn place_float(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, positioned: Option<BoxId>) {
+pub fn place_float(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>, positioned: Option<BoxId>) {
     let y = flow.y + flow.pending.value();
-    let (mw, mh) = layout_float_box(cx, b, cb_w, positioned);
+    let (mw, mh) = layout_atomic_box(cx, b, cb_w, cb_h, positioned);
     let left = cx.boxes[b].style.float == Float::Left;
     let s = cx.boxes[b].style.clone();
     let mut y0 = y;
@@ -1151,13 +1151,9 @@ pub fn place_float(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32,
     f.content.y = fy + f.margin.top + f.border.top + f.padding.top;
 }
 
-/// Sizes a float / inline-block / absolutely positioned box's content as a formatting root;
-/// returns its margin box size. The position is set by the caller.
-pub fn layout_float_box(cx: &mut Cx, b: BoxId, cb_w: f32, positioned: Option<BoxId>) -> (f32, f32) {
-    layout_atomic_box(cx, b, cb_w, None, positioned)
-}
-
-/// `layout_float_box` with the containing block's definite height, for percentage heights (inline-blocks).
+/// Sizes a float / inline-block / absolutely positioned box's content as a formatting root, in a containing
+/// block of width `cb_w` and, when definite, height `cb_h` (for percentage heights); returns its margin box
+/// size. The position is set by the caller.
 pub fn layout_atomic_box(cx: &mut Cx, b: BoxId, cb_w: f32, cb_h: Option<f32>, positioned: Option<BoxId>) -> (f32, f32) {
     settle_table_borders(cx, b);
     let s = cx.boxes[b].style.clone();
