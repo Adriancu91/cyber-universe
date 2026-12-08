@@ -16583,6 +16583,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-407 (Cyber-GPU note C-173_Fe, `beeb8d5`): step 1's F7 kind of every QMD sent, and each step's board time per F7
     // program (fwd, dsum, kv, dq, ns), so the report judges F7 program by program under the new names.
     let fa_kinds: core::cell::RefCell<Option<Vec<nvidia_ga104::flash_step::FlashKind>>> = core::cell::RefCell::new(None);
+    // P6-408: whether the profile took the F7 names (`StepProfile::with_flash`).
+    let fa_named: core::cell::Cell<bool> = core::cell::Cell::new(false);
     let mut fa_step_ns: Vec<[u64; 4]> = Vec::new();
     // P6-320: whether the first step's weight copies went on `q8_rows_cm` (the small SIMULARE model does not fit it).
     let q8_rcm_used: core::cell::Cell<Option<bool>> = core::cell::Cell::new(None);
@@ -17482,8 +17484,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // line below says so) instead of stopping a run that is otherwise fine.
             // P6-405: with F7 the profile has the names of the list before F7; the `attn_dsum` times are folded into the
             // kv launch right after each (`fa_fold`), so it counts the QMDs sent minus those.
-            let fold: Vec<usize> = fa_fold.borrow().clone().unwrap_or_default();
-            if let (None, Some(pr)) = (prof.as_ref(), mprof) {
+            let mut fold: Vec<usize> = fa_fold.borrow().clone().unwrap_or_default();
+            if let (None, Some(mut pr)) = (prof.as_ref(), mprof) {
+                // P6-408 (Cyber-GPU note C-173_Fe step 5, `a7e9f53`): `StepProfile::with_flash` gives every `attn_dsum` a
+                // launch of its own and the 4 F7 programs their new names, so the profile counts every QMD sent and no
+                // time is folded. Refused (by name) -> the profile of P6-405 (old names, `attn_dsum` folded into kv).
+                if !fold.is_empty() {
+                    if let Some(fk) = fa_kinds.borrow().as_ref() {
+                        if let Ok(named) = pr.clone().with_flash(fk) {
+                            pr = named;
+                            fold.clear();
+                            fa_named.set(true);
+                        }
+                    }
+                }
                 if pr.launches() + fold.len() == qmds.len() {
                     prof = Some(pr);
                 } else {
@@ -17971,8 +17985,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-405: F7 in words (step 1's list).
         if let (Some(_), Some([fw, ds, kv, dq])) = (flash_progs.as_ref(), fa_counts.get()) {
             lines.push(format!(
-                "{}: kronos --gpu: {}: --pas-atentie-fa: {} attn_fwd_fa, {} attn_dsum (noi), {} attn_back_kv_fa, {} attn_back_tile_tc16_h16_dq pe pas; arena {} MiB (Plan::with_flash; Cyber-GPU, #513 lot 6: 12 / 12 / 12 / 12, 3 826,5 MiB); profilul: timpul lui attn_dsum adunat la kv-ul de dupa el, numele de dinainte de F7",
-                p, tag, fw, ds, kv, dq, plan0.bytes() >> 20
+                "{}: kronos --gpu: {}: --pas-atentie-fa: {} attn_fwd_fa, {} attn_dsum (noi), {} attn_back_kv_fa, {} attn_back_tile_tc16_h16_dq pe pas; arena {} MiB (Plan::with_flash; Cyber-GPU, #513 lot 6: 12 / 12 / 12 / 12, 3 826,5 MiB); profilul: {}",
+                p, tag, fw, ds, kv, dq, plan0.bytes() >> 20,
+                if fa_named.get() {
+                    "cele 4 programe F7 pe nume, attn_dsum lansare separata (StepProfile::with_flash)"
+                } else {
+                    "timpul lui attn_dsum adunat la kv-ul de dupa el, numele de dinainte de F7"
+                }
             ));
         }
         // P6-407: F7 program by program (median over the steps of each program's total per step, ms), new names.

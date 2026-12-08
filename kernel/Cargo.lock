@@ -48,7 +48,7 @@ version = "0.1.0"
 [[package]]
 name = "gpu-command"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
 dependencies = [
  "gpu-core",
 ]
@@ -56,7 +56,7 @@ dependencies = [
 [[package]]
 name = "gpu-compute"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
 dependencies = [
  "gpu-command",
  "gpu-core",
@@ -66,12 +66,12 @@ dependencies = [
 [[package]]
 name = "gpu-core"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
 
 [[package]]
 name = "gpu-memory"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
 dependencies = [
  "gpu-core",
 ]
@@ -79,7 +79,7 @@ dependencies = [
 [[package]]
 name = "gpu-pci"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
 dependencies = [
  "gpu-core",
 ]
@@ -87,7 +87,7 @@ dependencies = [
 [[package]]
 name = "gpu-sim"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
 dependencies = [
  "gpu-compute",
  "gpu-core",
@@ -106,7 +106,7 @@ dependencies = [
 [[package]]
 name = "nvidia-ga104"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
 dependencies = [
  "gpu-command",
  "gpu-compute",
@@ -119,4 +119,4 @@ dependencies = [
 [[package]]
 name = "nvidia-rm570"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=89632df#89632df0fce7e30b54abe1bdb0b2289fc8acf428"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a7e9f53#a7e9f53d468beeec5e21a84311715af1944b681a"
