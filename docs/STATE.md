@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 14:35 – ~16:40 RO** — `verificat` la C-191 (centrul, 14:10); făcută **C191-2 = P6-409 `--pasi-513 N`**
+- **2026-12-08 14:35 – 15:50 RO** — `verificat` la C-191 (centrul, 14:10); făcută **C191-2 = P6-409 `--pasi-513 N`**
   (proba lungă F7, SG-1 b): pasul #513 de N ori (10–2 000); cu `--date-reale` pașii 1–10 = S141, restul cu același
   generator; rânduri pe pas rărite, după pași `pas-lung <k>: pierderea <x> norma <y>` pe fiecare pas (formatul notei Cyber-GPU
   `C-192_F7_pachet`) + rezumatul, regula LL (definițiile `f7_long`) socotită la rândul F7 după martorul
