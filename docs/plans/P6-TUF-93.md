@@ -796,3 +796,7 @@
 ### Lotul 94 — grila întinsă într-un rând flex
 
 - O grilă care e element flex și e întinsă pe înălțimea rândului se așază din nou la înălțimea primită, ca rândurile `fr` să o împartă (inspirație: testul WPT `grid-flex-item-002`).
+
+### Lotul 95 — lățime procentuală cu aspect-ratio, măsurată
+
+- Când o grilă își măsoară coloanele din conținut, un element cu lățime în procente (fără nimic față de care să se calculeze încă) și cu `aspect-ratio` își ia lățimea din înălțime și raport, ca și cum lățimea ar fi `auto` (inspirație: testul WPT `grid-aspect-ratio-025`).

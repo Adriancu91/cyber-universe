@@ -116,11 +116,12 @@ pub fn margin_box_widths(cx: &mut Cx, k: BoxId) -> (f32, f32) {
         return (w + outer, w + outer);
     }
     // aspect-ratio with a fixed height gives the width (CSS Sizing 4 §5.1), at least min-content while min-width is auto.
-    if s.width.is_none()
+    // (a percentage width has nothing to resolve against here: it is auto)
+    if s.width.is_none_or(|w| matches!(w, Lp::Pct(_)))
         && cx.boxes[k].kind != Kind::Replaced
         && !matches!(s.display, crate::style::Display::TableCell | crate::style::Display::TableRow | crate::style::Display::TableColumn)
         && let Some(Lp::Px(h)) = s.height
-        && let Some(w) = super::block::ratio_width(&s, if s.border_box_sizing { (h - p.v() - bd.v()).max(0.0) } else { h }, ph, p.v() + bd.v())
+        && let Some(w) = super::block::ratio_width_of(&s, if s.border_box_sizing { (h - p.v() - bd.v()).max(0.0) } else { h }, ph, p.v() + bd.v())
     {
         let w = super::block::ratio_width_min(cx, k, w);
         let w = clamp_w(&s, w, 0.0, ph);

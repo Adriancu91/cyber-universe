@@ -1608,3 +1608,14 @@ fn stretched_grid_item_sizes_fr_rows_to_the_line() {
     );
     assert_eq!(bb(&d, &l, "#a").h, 100.0);
 }
+
+#[test]
+fn ratio_item_with_percentage_width_sizes_a_min_content_grid() {
+    // A 50% width has nothing to resolve against while the grid is measured: the item counts as auto, so its
+    // 100px height and 1:1 ratio give a 100px column.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=g style="display:grid;width:min-content;height:100px"><div style="height:100px;width:50%;aspect-ratio:1/1"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#g").w, 100.0);
+}

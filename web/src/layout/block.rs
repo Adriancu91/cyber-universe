@@ -466,10 +466,15 @@ pub fn ratio_width_min(cx: &mut Cx, b: BoxId, w: f32) -> f32 {
 
 /// The content width `aspect-ratio` gives a box of content height `h` whose width is auto.
 pub fn ratio_width(s: &ComputedStyle, h: f32, ph: f32, pv: f32) -> Option<f32> {
-    let (r, auto) = s.aspect_ratio?;
     if s.width.is_some() {
         return None;
     }
+    ratio_width_of(s, h, ph, pv)
+}
+
+/// The content width the aspect-ratio gives for content height `h`, whatever the specified width.
+pub fn ratio_width_of(s: &ComputedStyle, h: f32, ph: f32, pv: f32) -> Option<f32> {
+    let (r, auto) = s.aspect_ratio?;
     Some(if s.border_box_sizing && !auto { ((h + pv) * r - ph).max(0.0) } else { h * r })
 }
 
