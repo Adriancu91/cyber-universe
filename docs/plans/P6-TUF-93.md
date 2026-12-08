@@ -862,3 +862,7 @@
 ### Lotul 109 — rândurile grilei și min-height / max-height
 
 - O grilă fără înălțime dată, al cărei conținut e mai scund decât `min-height` (sau mai înalt decât `max-height`), își măsoară rândurile încă o dată în înălțimea găsită: rândurile `auto` întinse și cele `fr` o umplu (Grid §12.3, §12.7.1). La fel grila „lanes” pe rânduri (inspirație: testele WPT `grid-stretch-respects-min-size-001`, `grid-lanes-align-content-refinalize-row-geometry-001`, `-002`).
+
+### Lotul 110 — fișierele XHTML ca XML
+
+- Fișierele `.xht` / `.xhtml` se construiesc acum ca arbore XML: elementele stau unde sunt scrise, în spațiul de nume dat de `xmlns`, de prefix sau de părinte, fără reparațiile HTML (fără `tbody` adăugat, fără celule de tabel aruncate, fără închideri implicite). Conținutul din `style` / `script` își decodează referințele de caractere (inspirație: testul WPT `flexbox-table-fixup-001`).

@@ -457,6 +457,10 @@ impl TreeBuilder {
         let mut toks = Vec::new();
         while !self.done {
             let t = self.tok.next_token();
+            if self.xml {
+                self.xml_token(t);
+                continue;
+            }
             let mut closed_at_once = false;
             toks.clear();
             match t {
@@ -508,6 +512,77 @@ impl TreeBuilder {
             }
             self.tok.allow_cdata = self.adjusted_current().is_some_and(|n| self.doc.element(n).is_some_and(|e| e.ns != Ns::Html));
         }
+    }
+
+    /// XML (an `.xht` file): elements nest as written, in their namespace (`xmlns`, a prefix, or the parent's),
+    /// without HTML's repairs (implied `tbody`, dropped stray table parts, implied ends).
+    fn xml_token(&mut self, t: Token) {
+        let parent = self.current().unwrap_or(Document::ROOT);
+        match t {
+            Token::Chars(s) => {
+                if parent != Document::ROOT {
+                    self.doc.insert_text(parent, &s, None);
+                }
+            }
+            Token::StartTag(mut tag) => {
+                let ns_of = |uri: &str| match uri {
+                    "http://www.w3.org/2000/svg" => Some(Ns::Svg),
+                    "http://www.w3.org/1998/Math/MathML" => Some(Ns::MathMl),
+                    "http://www.w3.org/1999/xhtml" => Some(Ns::Html),
+                    _ => None,
+                };
+                for a in &tag.attrs {
+                    if let Some(p) = a.name.strip_prefix("xmlns:") {
+                        self.xml_prefixes.push((String::from(p), a.value.clone()));
+                    }
+                }
+                let prefixed = tag.name.split_once(':').and_then(|(p, _)| self.xml_prefixes.iter().rev().find(|(q, _)| q == p)).and_then(|(_, u)| ns_of(u));
+                let own = tag.attrs.iter().find(|a| a.name == "xmlns").and_then(|a| ns_of(&a.value));
+                tag.name = self.unprefixed(&tag.name);
+                let inherited = self.doc.element(parent).map_or(Ns::Html, |e| e.ns);
+                // (an `svg` or `math` element without a namespace is still read as one)
+                let named = match tag.name.as_str() {
+                    "svg" => Some(Ns::Svg),
+                    "math" => Some(Ns::MathMl),
+                    _ => None,
+                };
+                let ns = prefixed.or(own).or(named.filter(|_| inherited == Ns::Html)).unwrap_or(inherited);
+                if ns == Ns::Svg
+                    && let Some((_, fixed)) = SVG_TAGS.iter().find(|(l, _)| *l == tag.name)
+                {
+                    tag.name = String::from(*fixed);
+                }
+                let attrs = if ns == Ns::Html {
+                    Self::html_attrs(&tag)
+                } else {
+                    adjust_attrs(&mut tag, ns);
+                    foreign_attrs(&tag)
+                };
+                let el = self.new_element(ns, &tag.name, attrs);
+                self.insert_node_at(el, (parent, None));
+                self.open.push(el);
+                if tag.self_closing || (ns == Ns::Html && VOID.contains(&tag.name.as_str())) {
+                    self.open.pop();
+                } else if ns == Ns::Html && matches!(tag.name.as_str(), "style" | "script" | "title" | "textarea" | "xmp" | "iframe" | "noembed" | "noframes") {
+                    // (character references are decoded: XML has no raw text)
+                    self.tok.state = State::RcData;
+                }
+            }
+            Token::EndTag(tag) => {
+                let name = self.unprefixed(&tag.name);
+                if let Some(i) = self.open.iter().rposition(|&n| self.name_of(n).eq_ignore_ascii_case(&name)) {
+                    self.open.truncate(i);
+                }
+                self.tok.state = State::Data;
+            }
+            Token::Comment(c) => {
+                let c = self.doc.create(NodeData::Comment(c));
+                self.doc.insert(parent, c, None);
+            }
+            Token::Doctype(_) => {}
+            Token::Eof => self.done = true,
+        }
+        self.tok.allow_cdata = true;
     }
 
     fn error(&mut self) {

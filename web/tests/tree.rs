@@ -150,3 +150,13 @@ fn xml_namespace_prefixes_on_svg_elements() {
     assert!(out.contains("<svg rect>"), "{out}");
     assert!(out.contains("<p>"), "{out}");
 }
+
+#[test]
+fn xml_keeps_table_parts_where_written() {
+    // XML has none of HTML's table repairs: a cell outside a table stays in its div, a row gets no tbody.
+    let doc = parse(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><div><td>a</td></div><table><tr><td>b</td></tr></table></body></html>"#, Options { xml: true, ..Options::default() });
+    let mut out = String::new();
+    dump(&doc, Document::ROOT, 0, &mut out);
+    assert!(out.contains("<div>\n|       <td>"), "{out}");
+    assert!(!out.contains("<tbody>"), "{out}");
+}
