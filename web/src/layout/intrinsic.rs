@@ -29,7 +29,10 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             // (width: stretch has no containing block to fill here: it is measured as auto.)
             // (A grid area's height given while measuring is the base of a percentage height.)
             let cb_h = cx.given_h.filter(|g| g.0 == b).map(|g| g.1).or(cx.icb_h);
-            let (w, _) = if cx.boxes[b].style.width_kw == 4 {
+            let (w, _) = if cx.boxes[b].fills && cx.boxes[b].style.width.is_none() && cx.boxes[b].style.height.is_none() {
+                // (no natural width: its default one)
+                cx.boxes[b].intrinsic.unwrap_or((0.0, 0.0))
+            } else if cx.boxes[b].style.width_kw == 4 {
                 let mut lb = cx.boxes[b].clone();
                 alloc::rc::Rc::make_mut(&mut lb.style).width_kw = 0;
                 replaced_size(&lb, 0.0, cb_h)

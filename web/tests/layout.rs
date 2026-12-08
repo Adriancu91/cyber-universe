@@ -1765,3 +1765,15 @@ fn stretched_block_item_gives_percentage_kids_its_height() {
     );
     assert_eq!(bb(&d, &l, "#n").h, 200.0);
 }
+
+#[test]
+fn svg_with_only_a_viewbox_fills_the_width() {
+    // No width or height attributes, only a 1:1 viewBox: the picture fills its 100px row and is square.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:100px"><svg id=s viewBox="0 0 200 200"></svg></div><div style="width:80px"><svg id=t viewBox="0 0 2 1" style="display:block"></svg></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#s").w, 100.0);
+    assert_eq!(bb(&d, &l, "#s").h, 100.0);
+    assert_eq!((bb(&d, &l, "#t").w, bb(&d, &l, "#t").h), (80.0, 40.0));
+}

@@ -257,6 +257,7 @@ impl<'a> B<'a> {
                 let svg = crate::svg::Svg::from_dom(self.doc, n, Some(self.st));
                 let size = svg.default_size();
                 self.boxes[bx].no_ratio = svg.natural().2.is_none();
+                self.boxes[bx].fills = matches!(svg.natural(), (None, None, Some(_)));
                 self.boxes[bx].svg = Some(Rc::new(svg));
                 Some(size)
             }

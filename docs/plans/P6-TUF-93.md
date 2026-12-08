@@ -854,3 +854,7 @@
 ### Lotul 107 — element bloc întins, copii cu procente
 
 - Într-un rând flex, un element bloc (nu doar unul flex / grilă / tabel) întins la înălțimea rândului se așază din nou la acea înălțime când copiii lui au înălțimi în procente, ca procentele să se raporteze la ea (inspirație: testul WPT `stretched-child-in-nested-flexbox-003`).
+
+### Lotul 108 — SVG doar cu viewBox
+
+- Un `<svg>` fără `width` / `height`, doar cu `viewBox`, are raport dar nu are mărime naturală: lățimea lui automată umple blocul conținător și înălțimea vine din raport (CSS 2.1 §10.3.2). La măsurarea conținutului păstrează mărimea implicită, iar minimul automat într-un rând flex nu mai vine din ea (inspirație: testele WPT `svg-root-as-flex-item-002` … `005`).

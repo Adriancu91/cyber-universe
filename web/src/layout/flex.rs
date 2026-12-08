@@ -435,7 +435,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                             let r = super::grid::replaced_ratio(&cx.boxes[it.bx])?;
                             let h = match spec_height(&it.s, cross_def, pv) {
                                 Some(h) => h,
-                                None => cx.boxes[it.bx].intrinsic.map(|n| n.0).filter(|v| *v > 0.0)? / r,
+                                None => cx.boxes[it.bx].intrinsic.filter(|_| !cx.boxes[it.bx].fills).map(|n| n.0).filter(|v| *v > 0.0)? / r,
                             };
                             Some(clamp_h(&it.s, h, cross_def, pv) * r)
                         })

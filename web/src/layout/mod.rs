@@ -182,6 +182,9 @@ pub struct LBox {
     pub intrinsic: Option<(f32, f32)>,
     /// The intrinsic size is a default one without a ratio (an `<iframe>`, an `<svg>` without one).
     pub no_ratio: bool,
+    /// A ratio but no natural width or height (an `<svg>` with only a viewBox): an auto size fills the
+    /// containing block's width (CSS 2.1 §10.3.2); `intrinsic` is then only its default size.
+    pub fills: bool,
     /// An `<svg>` element in the page: the picture it draws.
     pub svg: Option<Rc<crate::svg::Svg>>,
     /// An image from generated content (`content: url(...)`): its address.
@@ -228,6 +231,7 @@ impl LBox {
             collapsed: None,
             intrinsic: None,
             no_ratio: false,
+            fills: false,
             svg: None,
             url: None,
             marker: None,

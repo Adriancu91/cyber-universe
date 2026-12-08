@@ -1234,6 +1234,11 @@ pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
         (Some(w), None) => (w, if ratio > 0.0 { h_of(w) } else { ih }),
         (None, Some(h)) => (if ratio > 0.0 { w_of(h) } else { iw }, h),
         (None, None) if ratio != natural && iw > 0.0 => (iw, h_of(iw)),
+        (None, None) if b.fills && ratio > 0.0 => {
+            let m = |i: usize| s.margin[i].map_or(0.0, |m| lp(m, cb_w));
+            let w = (cb_w - m(1) - m(3) - ph).max(0.0);
+            (w, h_of(w))
+        }
         (None, None) => (iw, ih),
     };
     let w2 = clamp_w(s, w, cb_w, ph);
