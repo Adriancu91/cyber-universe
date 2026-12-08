@@ -3,6 +3,7 @@
 > Claude Code actualizează acest fișier la finalul FIECĂREI sesiuni. Sesiunea următoare pornește de aici.
 
 ## Ultima sesiune
+- 2026-12-08 07:10 – 07:20 RO — trecere scurtă (C-158), fără Adrian. `in-lucru` liber → ocupat 07:12 (hub `7393b9e`). CI 631 (`47986273716`) tot în coada GitHub, niciun roșu → `os-631` la verde (nimic nou pentru placă). Nicio PREDARE nouă (Cyber-GPU 442: nimic de legat), nicio comandă `nou`; os-629 / os-630 încă nerulate pe placă. Pentru sesiunea următoare: aceeași listă ca la sesiunea 04:11.
 - 2026-12-08 06:41 – 06:41 RO — trecere scurtă (C-158), fără Adrian. `in-lucru` liber → ocupat 06:41 (hub `732e2fb`). CI 631 (`47986273716`) încă în coada GitHub, niciun roșu → `os-631` la verde (nimic nou pentru placă; profilul F7 pe nume). Nicio PREDARE nouă (Cyber-GPU 442: nimic de legat), nicio comandă `nou`; os-629 / os-630 încă nerulate pe placă. Pentru sesiunea următoare: aceeași listă ca la sesiunea 04:11.
 - 2026-12-08 04:11 – ~06:35 RO — sesiune programată, fără Adrian (C-158). `in-lucru`: `liber` → `ocupat` 04:11 (hub `a6289d5`). `env-check --install` OK. Nicio comandă `nou`.
   - **CI 630 VERDE** (`47964774852`, 42 / 42, ~2 h 34 min pe mașinile GitHub) → **Release `os-630` publicat** → în hub **GATA DE TEST: os-630** (nimic nou pentru placă; rândul F7 de la os-629 dă acum și timpul pe program).
