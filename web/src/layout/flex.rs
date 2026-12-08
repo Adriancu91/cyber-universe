@@ -474,7 +474,8 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
     let outers: Vec<f32> = items.iter().map(|it| it.outer_main(ax, it.hypo)).collect();
     // A balanced column of auto height takes the shortest length that fits its items on flex-line-count lines.
     let def_main = main_avail;
-    let main_avail = match main_avail {
+    let mut clamped_col = None;
+    let mut main_avail = match main_avail {
         None if cs.flex_balance && !cs.webkit_box && !single && cs.flex_line_count > 1 => {
             Some(balanced_length(&outers, gap_main, cs.flex_line_count as usize))
         }
@@ -485,6 +486,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
             let px = |v: Option<Lp>| v.and_then(|v| resolve_opt(v, None)).map(|v| (v - pv).max(0.0));
             let (mn, mx) = (px(Some(cs.min_height)).unwrap_or(0.0), px(cs.max_height).unwrap_or(f32::INFINITY));
             let sum = outers.iter().sum::<f32>() + gap_main * outers.len().saturating_sub(1) as f32;
+            clamped_col = Some((mn, mx));
             (sum > mx + 0.01 || sum < mn - 0.01).then(|| sum.min(mx).max(mn))
         }
         m => m,
@@ -509,6 +511,15 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
         lines
     };
     let mut lines = collect(main_avail);
+    // Wrapped at its max-height, a multi-line column of auto height is as long as its longest line (within its
+    // min / max height), not the max-height itself.
+    if let (Some((mn, mx)), Some(_), false) = (clamped_col, main_avail, single) {
+        let longest = lines
+            .iter()
+            .map(|&(a, b)| outers[a..b].iter().sum::<f32>() + gap_main * (b - a).saturating_sub(1) as f32)
+            .fold(0.0f32, f32::max);
+        main_avail = Some(longest.min(mx).max(mn));
+    }
     // flex-wrap: balance (Flexbox 2 §9.3, §9.7): as many lines as greedy wrapping (at least flex-line-count, at
     // most one per item), split to minimize the sum of squared gaps between each line and the container, ties
     // going to the earlier lines holding more items. Sizes are floored at zero; a legacy -webkit-box never balances.

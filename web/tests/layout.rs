@@ -1842,3 +1842,13 @@ fn content_basis_replaced_item_ignores_its_width() {
     );
     assert_eq!(bb(&d, &l, "#c").w, 8.0);
 }
+
+#[test]
+fn wrapped_auto_column_is_as_long_as_its_longest_line() {
+    // Four 30px items wrap at the 70px max-height, two per line: the column is 60px tall, not 70px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=f style="display:flex;flex-flow:column wrap;width:20px;max-height:70px"><div style="height:30px"></div><div style="height:30px"></div><div style="height:30px"></div><div style="height:30px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#f").h, 60.0);
+}

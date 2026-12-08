@@ -890,3 +890,7 @@
 ### Lotul 116 — `flex-basis: content` pentru un element înlocuit
 
 - Un element înlocuit (imagine, canvas) cu `flex-basis: content`, întins pe un rând de înălțime definită, își ia baza din înălțimea întinsă prin raportul lui; lățimea dată (`width`) nu mai contează pentru bază (Flexbox §7.2.3) (inspirație: testele WPT `flexbox-flex-basis-content-001a`, `-001b`).
+
+### Lotul 117 — coloană flex cu wrap, de înălțime automată
+
+- O coloană flex cu `flex-wrap` și înălțime automată se rupe în linii la `max-height`, dar înălțimea ei e cea a celei mai lungi linii (între `min-height` și `max-height`), nu chiar `max-height` (Flexbox §9.2 pasul 4, §9.3) (inspirație: testele WPT `flexbox-flex-wrap-vert-002`, `flex-column-reverse-multiline-item-position`).
