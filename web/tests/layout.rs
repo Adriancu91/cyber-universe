@@ -1251,3 +1251,17 @@ fn flex_basis_content_and_a_wrapping_column_sized_by_its_ratio() {
     let (b, c) = (bb(&d, &l, "#b"), bb(&d, &l, "#c"));
     assert_eq!((c.x - b.x, c.y - b.y), (50.0, 0.0));
 }
+
+#[test]
+fn absolute_boxes_with_a_ratio() {
+    // A height of its own wins over left + right: the width follows the ratio. A shrink-to-fit width keeps within
+    // the max-height carried over by the ratio.
+    let (d, l) = lay(
+        r#"<div style="position:relative;width:500px;height:100px"><div id=a style="position:absolute;left:0;right:0;top:0;height:100px;aspect-ratio:1"></div></div>
+        <div style="position:relative;height:100px"><div id=b style="position:absolute;aspect-ratio:1;max-height:100%"><i style="display:inline-block;width:200px;height:10px"></i></div></div>"#,
+        800.0,
+    );
+    let (a, b) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"));
+    assert_eq!((a.w, a.h), (100.0, 100.0));
+    assert_eq!((b.w, b.h), (100.0, 100.0));
+}

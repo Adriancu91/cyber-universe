@@ -661,3 +661,8 @@
 
 - `flex-basis: content` e recunoscut: baza e mărimea conținutului (prin raport, din înălțimea definită), nu lățimea dată.
 - Un container flex pe coloană cu `flex-wrap`, a cărui înălțime vine din `aspect-ratio`, își rupe liniile în înălțimea aceea (inspirație: testele WPT `flex-aspect-ratio-008/021`).
+
+### Lotul 65 — casete absolute cu raport
+
+- O casetă absolută cu înălțime proprie și `aspect-ratio` își ia lățimea din raport, chiar dacă are și `left` și `right`.
+- Lățimea „shrink-to-fit” a unei casete absolute cu raport rămâne între min-height / max-height trecute prin raport (inspirație: testele WPT `aspect-ratio/abspos-006/008/009/014`).

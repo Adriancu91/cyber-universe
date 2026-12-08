@@ -240,8 +240,9 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
             } else {
                 let spec_w = s.width.map(|v| lp(v, cb.w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
                 // aspect-ratio: a definite height (or top + bottom) gives the width when left / right do not.
+                // (A height of its own wins over left + right: the width follows the ratio.)
                 let spec_w = spec_w.or_else(|| {
-                    if l.is_some() && r.is_some() {
+                    if l.is_some() && r.is_some() && spec_height(&s, Some(cb.h), pv).is_none() {
                         return None;
                     }
                     let h = spec_height(&s, Some(cb.h), pv).or_else(|| match (t, bt) {
@@ -251,6 +252,7 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     super::block::ratio_width(&s, h, ph, pv)
                 });
                 let spec_w = spec_w.map(|v| if s.width.is_none() { super::block::ratio_width_min(&mut cx, b, v) } else { v });
+                let r_set = r.is_some();
                 let ww = match (spec_w, l, r) {
                     (Some(v), _, _) => v,
                     // A table's auto width is its fit-content width even between two insets (CSS Tables 3 §3.9.1).
@@ -262,6 +264,16 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                         }
                         shrink_to_fit(&mut cx, b, avail)
                     }
+                };
+                // An auto width through a ratio keeps within the min / max heights carried over by it (CSS Sizing 4
+                // §5.1), when the height is auto too.
+                let ww = match s.aspect_ratio {
+                    Some((r, _)) if r > 0.0 && s.width.is_none() && s.height.is_none() && !(l.is_some() && r_set) => {
+                        let mx = s.max_height.and_then(|v| v.resolve_opt(Some(cb.h))).map_or(f32::INFINITY, |v| v * r);
+                        let mn = if s.min_height_auto { 0.0 } else { s.min_height.resolve_opt(Some(cb.h)).map_or(0.0, |v| v * r) };
+                        ww.min(mx).max(mn)
+                    }
+                    _ => ww,
                 };
                 w = clamp_w(&s, ww, cb.w, ph);
                 let spec_h = spec_height(&s, Some(cb.h), pv)
