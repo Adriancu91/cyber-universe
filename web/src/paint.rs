@@ -514,6 +514,8 @@ impl Builder<'_> {
         }
         for i in &bx.inlines {
             match i {
+                // A positioned float stacks by its z-index, like the floats among the block children.
+                Inline::Float(f) if self.positioned(*f) => positioned.push(*f),
                 Inline::Float(f) => floats.push(*f),
                 Inline::Abs(a) => positioned.push(*a),
                 _ => {}

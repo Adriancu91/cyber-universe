@@ -413,3 +413,15 @@ fn the_root_border_shows_when_its_background_goes_to_the_canvas() {
     assert_eq!(at(&p, 1, 8) & 0xFFFFFF, 0x0000FF);
     assert_eq!(at(&p, 10, 140) & 0xFFFFFF, 0x00FF00);
 }
+
+#[test]
+fn positioned_float_stacks_by_z_index() {
+    // Two floats in a block with no in-flow children overlap; the first is positioned with z-index 1, so it
+    // paints over the later, unpositioned one.
+    let p = render(
+        r#"<div><div style="float:left;position:relative;z-index:1;width:30px;height:30px;background:#0f0"></div><div style="float:left;margin-left:-20px;width:30px;height:30px;background:#f00"></div></div>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 15, 15), 0x00FF00);
+    assert_eq!(at(&p, 35, 15), 0xFF0000);
+}

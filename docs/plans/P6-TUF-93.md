@@ -878,3 +878,7 @@
 ### Lotul 113 — înălțimea procentuală a unui float
 
 - Un float cu `height` în procente o rezolvă acum față de înălțimea definită a blocului care îl conține (CSS 2.1 §10.5); înainte primea mereu 0 (inspirație: testul WPT `flex-grow-001`, a cărui referință folosește float-uri cu `height: 100%`).
+
+### Lotul 114 — float poziționat în ordinea z
+
+- Un float cu `position: relative` (sau alt `position`) dintr-un bloc fără copii în flux stă printre liniile blocului; acum intră și el în ordinea după `z-index`, ca float-urile dintre copiii de bloc (CSS 2.1 Anexa E) (inspirație: testele WPT `flexbox-items-as-stacking-contexts-001`, `flexbox-paint-ordering-002`, a căror referință folosește astfel de float-uri).
