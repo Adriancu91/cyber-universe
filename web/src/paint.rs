@@ -351,6 +351,12 @@ impl Builder<'_> {
         // The root paints its borders even when its background went to the canvas (`background` skips that part).
         self.background(b, alpha, root);
         let clip = self.clip_of(b);
+        if clip.is_some() {
+            // The captions of a clipping table paint outside its clip (`blocks` leaves them out).
+            for c in self.lay.boxes[b].captions.clone() {
+                self.stack(c, alpha, false);
+            }
+        }
         if let Some(c) = clip {
             self.out.items.push(Item::PushClip(c));
         }
@@ -446,6 +452,12 @@ impl Builder<'_> {
         if clips(s.overflow_x) || clips(s.overflow_y) {
             let f = &self.lay.boxes[b].frame;
             let mut r = f.padding_box();
+            // A table's overflow clips its rows, not its captions, which sit beside it in the wrapper (CSS 2.1 §17.4).
+            if self.lay.boxes[b].kind == Kind::Table {
+                let (a, z) = self.lay.boxes[b].captions_h;
+                r.y += a;
+                r.h = (r.h - a - z).max(0.0);
+            }
             // overflow: clip may reach past the padding box (overflow-clip-margin, CSS Overflow 4 §3.3).
             if s.overflow_x == Overflow::Clip || s.overflow_y == Overflow::Clip {
                 let (bx, m) = s.clip_margin;
@@ -475,7 +487,8 @@ impl Builder<'_> {
         let bx = &self.lay.boxes[b];
         // Flex and grid items with a z-index make stacking contexts, like positioned boxes (Flexbox §4.3, Grid §9).
         let items = matches!(bx.style.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid);
-        let mut kids: Vec<BoxId> = bx.captions.iter().chain(bx.children.iter()).copied().collect();
+        let caps: &[BoxId] = if self.clip_of(b).is_some() { &[] } else { &bx.captions };
+        let mut kids: Vec<BoxId> = caps.iter().chain(bx.children.iter()).copied().collect();
         if items {
             // Order-modified document order (stable: tree order among equals).
             kids.sort_by_key(|&k| self.style(k).order);

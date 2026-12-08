@@ -898,3 +898,7 @@
 ### Lotul 118 — blocul gol într-un părinte gol
 
 - Un bloc gol (marginile trec prin el) dintr-un părinte la fel de gol rămâne unde se termină marginile de deasupra; marginea de jos a părintelui, care se strânge după el, nu-l mai împinge în jos (CSS 2.1 §8.3.1). Contează pentru copiii absoluți ai unui astfel de bloc (inspirație: testul WPT `flex-item-z-ordering-001`, a cărui referință pune elemente absolute într-un bloc gol cu `position: relative`).
+
+### Lotul 119 — `overflow` pe un tabel nu taie titlul
+
+- `overflow: hidden` pe un tabel taie doar rândurile (cutia tabelului); titlul (`caption`) stă alături, în învelișul tabelului, și se desenează în afara tăieturii (CSS 2.1 §17.4, §11.1.1) (inspirație: testele WPT `s-11-1-1b-001`, `-008`, `-009`).

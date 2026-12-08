@@ -425,3 +425,15 @@ fn positioned_float_stacks_by_z_index() {
     assert_eq!(at(&p, 15, 15), 0x00FF00);
     assert_eq!(at(&p, 35, 15), 0xFF0000);
 }
+
+#[test]
+fn table_overflow_clips_its_rows_not_its_caption() {
+    // The cell's box is pulled up over the caption, but the table's overflow clips it at the rows; the caption
+    // itself stays painted.
+    let p = render(
+        r#"<table style="overflow:hidden;border-spacing:0"><caption style="height:20px;background:#0f0"></caption><tr><td style="padding:0"><div style="width:40px;height:30px;margin-top:-10px;background:#f00"></div></td></tr></table>"#,
+        0.0,
+    );
+    assert_eq!(at(&p, 10, 15), 0x00FF00);
+    assert_eq!(at(&p, 10, 30), 0xFF0000);
+}
