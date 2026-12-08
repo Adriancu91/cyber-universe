@@ -703,3 +703,7 @@
 
 - Un element din grid întins pe rândul lui are o înălțime definită: conținutul lui se așază din nou în ea, iar copiii cu înălțimi procentuale se raportează la ea (Grid §6.6); la fel în grid-lanes pe coloane.
 - O imagine din grid cu min-height / max-height procentuale se raportează la rândurile ei fixe și când se măsoară coloanele (inspirație: testele WPT `percentage-size-subitems-002`, `grid-img-item-percent-max-height-001`, `column-align-items-005`).
+
+### Lotul 74 — flex: lățimea măsurată cu înălțimea dată
+
+- Când un container flex pe un rând are înălțime definită, fiecare element își măsoară lățimea cu înălțimea pe care o va primi (procentuală sau întinsă), ca o imagine cu `height:100%` să-și ia lățimea din proporții (Flexbox §9.8; inspirație: testul WPT `aspect-ratio-intrinsic-size-001`).

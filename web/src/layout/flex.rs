@@ -721,7 +721,26 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         if matches!(cx.boxes[k].style.position, Position::Absolute | Position::Fixed) {
             continue;
         }
+        // In a single line of definite height, an item stretched to it (or with a percentage height of it) has that
+        // height while measured: content sized through a ratio sees it.
+        let given = cx.icb_h.filter(|_| row && cs.flex_wrap == FlexWrap::NoWrap).and_then(|cross| {
+            let ks = &cx.boxes[k].style;
+            let (p, bd) = edges(ks, 0.0);
+            let pv = p.v() + bd.v();
+            if ks.height.is_some_and(|h| h.has_pct()) {
+                spec_height(ks, Some(cross), pv)
+            } else if ks.height.is_none() && ks.height_kw == 0 && align_of(ks, &cs) == Align::Stretch && ks.margin[0].is_some() && ks.margin[2].is_some() {
+                Some((cross - lp(ks.margin[0].unwrap_or(Lp::Px(0.0)), 0.0) - lp(ks.margin[2].unwrap_or(Lp::Px(0.0)), 0.0) - pv).max(0.0))
+            } else {
+                None
+            }
+        });
+        let saved = cx.given_h;
+        if let Some(g) = given {
+            cx.given_h = Some((k, g));
+        }
         let (a, z) = intrinsic::margin_box_widths(cx, k);
+        cx.given_h = saved;
         maxes.push(z);
         if row {
             mn = if cs.flex_wrap == FlexWrap::NoWrap { mn + a } else { mn.max(a) };

@@ -1365,3 +1365,13 @@ fn stretched_grid_items_give_their_children_a_definite_height() {
     assert_eq!(bb(&d, &l, "#c").h, 50.0);
     assert_eq!(bb(&d, &l, "#g").w, 100.0);
 }
+
+#[test]
+fn flex_items_measure_with_their_stretched_cross_size() {
+    // In a 100px-tall inline-flex row, a 100%-tall square image takes 100px of width.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=f style="display:inline-flex;height:100px"><canvas width=200 height=200 style="height:100%"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#f").w, 100.0);
+}
