@@ -800,3 +800,7 @@
 ### Lotul 95 — lățime procentuală cu aspect-ratio, măsurată
 
 - Când o grilă își măsoară coloanele din conținut, un element cu lățime în procente (fără nimic față de care să se calculeze încă) și cu `aspect-ratio` își ia lățimea din înălțime și raport, ca și cum lățimea ar fi `auto` (inspirație: testul WPT `grid-aspect-ratio-025`).
+
+### Lotul 96 — înălțime în procente cu aspect-ratio, măsurată
+
+- La măsurarea lățimii, un copil cu `height: 100%` și `aspect-ratio` își calculează înălțimea din înălțimea părintelui, când aceasta e cunoscută, și din ea lățimea (inspirație: testul WPT `grid-aspect-ratio-041`).

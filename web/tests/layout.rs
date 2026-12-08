@@ -1619,3 +1619,14 @@ fn ratio_item_with_percentage_width_sizes_a_min_content_grid() {
     );
     assert_eq!(bb(&d, &l, "#g").w, 100.0);
 }
+
+#[test]
+fn ratio_child_with_percentage_height_widens_its_grid_item() {
+    // The item's 100% height is the grid's 100px; its child's 100% height is that too, so its 1:1 ratio makes the
+    // centred item 100px wide.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="width:0;height:100px;display:grid;justify-items:center"><div id=a style="height:100%"><div style="height:100%;aspect-ratio:1"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+}
