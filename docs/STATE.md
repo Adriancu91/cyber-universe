@@ -6,15 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 22:35 – 23:00 RO** — făcută **C191-4 = P6-413** (defectul E10), commit `0be9865` pe `main`, fără `[candidat]`
-  (ca să nu încurce proba F7, `fcd0e80`). **Ce am găsit:** cele 3 eșecuri E10 copiate întreg de la P6-292 (os-553
-  `gpu-jurnal-355`, os-595 `-470`, os-596 `-491`) sunt **identice cuvânt cu cuvânt** în afară de ceas: GSP-RM pornește,
-  scrie în LOGINIT 0x119 cuvinte (0x6f la o pornire bună) — două blocuri cu o listă de apeluri și un cuvânt `0xffffffffbadfffff`
-  (o citire de registru la care nu răspunde nimeni) — și se oprește. **Ce am făcut:** `i7-citit` recunoaște tiparul
-  (`E10 recunoscut: …`, și în rândul rezultatului), iar ciclul rulează rândul **o singură dată** din nou: FLR + lanțul, adică
-  exact ce face rândul următor din pornire (a mers de fiecare dată după un E10). Nicio scriere nouă în placă; drum nou doar
-  după un E10. Teste QEMU: `gpu-tur`, `auto-placa` (rândul 3 cu `--sim-e10`: o reîncercare, trece), `ghpush`, `auto`, `boot`.
-  Build-ul stick-ului fără avertismente noi. Plan + analiza: `docs/plans/P6-413.md`.
+- **2026-12-09 00:35 – 01:00 RO** — făcută **C191-5 = P6-414** (CI în trepte, SG-2 / SG-3), commit pe `main` fără `[candidat]`
+  (nimic nou pentru placă). **De acum un push NU mai face Release:** push / PR = verificarea (toate scenariile fără
+  `tests/istoric.txt`); Release-ul `os-NNN` vine din rularea de noapte (02:41 ora României, doar dacă `main` are cod nou față
+  de ultimul `os-NNN`) sau la cerere (`workflow_dispatch` pe `main`, release bifat); istoricul (7 scenarii vechi) rulează
+  duminică la 00:23. Jobul `hotarare` din `ci.yml` alege treapta; `tools/shard.py --treapta / --matrice / --verifica`,
+  `tools/test.sh --treapta`. D-017 înlocuiește D-013. Teste: `shard.py --proba` / `--verifica`, `hotarare` simulat pe 8 cazuri,
+  QEMU `boot` în treapta oficială. Plan: `docs/plans/P6-414.md`; detalii: `docs/jurnal/2026-12.md`.
   Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10) —
   forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
@@ -26,7 +24,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; ultimul CI verde **631** (42 / 42 joburi), ultimul Release **`os-631`** (`91cdc64`). CI 632–637 anulate
-  de concurență (mașinile GitHub stau ore în coadă); **CI 638** (`0be9865`, P6-413) în coadă.
+  de concurență; **CI 638** (`0be9865`, P6-413) în lucru cu `ci.yml` vechi (la verde face încă Release-ul `os-638`, cu E10).
+  Rularea P6-414 e prima cu treptele (verificare, fără Release); prima rulare de noapte: 10 dec 02:41.
 - **Pe placă (workstation, RTX 3070 Ti):** antrenarea #513 pe datele reale ale lui Kronos, lot 6:
   - martorul: **70,2 ms pe pas = 43 753 simb/s** (~112 % din Windows), două rulări identice bit cu bit;
   - F7 (FlashAttention, `--pas-atentie-fa`): 63,9 ms pe pas (48 069 simb/s), dar **oprit**: abaterea pierderii
@@ -50,8 +49,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **E10 (P6-413):** intră în Release-ul următor. La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
-- Apoi restul **Cozii** din `docs/TASKS.md`: **C191-5 CI în trepte** (planul scris întâi + decizia nouă care înlocuiește D-013). `--baza` se schimbă odată cu orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
-
+- **P6-414 de urmărit:** prima rulare de noapte (10 dec, 00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
+  părți + `stick` și Release-ul `os-NNN`; săptămânal (13 dec, 22:23 UTC) părțile `istoric-1..6`. Dacă una pică din cauza
+  fișierului `ci.yml`: CI roșu = prioritatea (a). Mutări noi în `tests/istoric.txt` doar cu cele 4 condiții și motivul pe rând.
+- Apoi restul **Cozii** din `docs/TASKS.md`: C191-6 (unirea N2) așteaptă PREDAREA laboratorului; C191-7 așteaptă „da” / SG-7;
+  următoarea liberă = **C191-8** (verdictul pe propunerea „`std` pentru OS”, `idei/` din hub). `--baza` se schimbă odată cu
+  orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
   versiune cu `1bae05d` (Release-ul următor sau un candidat la cerere), din consola text sau din listă: întâi `paznic`
@@ -65,8 +68,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Reguli de lucru care contează la fiecare sesiune
 - Release-ul se numește după numărul rulării CI (`os-631` = rularea 631), nu după numărul sesiunii.
-- Un push nou în `main` anulează CI-ul în lucru (concurență) — nu împinge pe `main` cât aștepți un Release, decât dacă vrei
-  Release-ul nou în locul lui. Commit-urile doar de documente: `[skip ci]`; o unire de ramură: ultimul commit fără `[skip ci]`.
+- **D-017 / P6-414:** un push NU face Release. Release `os-NNN` = rularea de noapte (dacă e cod nou) sau la cerere:
+  `gh api -X POST repos/Adriancu91/cyber-universe/actions/workflows/ci.yml/dispatches -f ref=main -F 'inputs[release]=true'`.
+  Un push nou anulează doar rularea de push în lucru. Commit-urile doar de documente: `[skip ci]`; o unire de ramură: ultimul
+  commit fără `[skip ci]`. Detalii: `docs/NOTITE-TESTE.md` → „CI în trepte”.
 - Un rând nou pentru placă se verifică întâi cu `tools/verifica-rand.py`; **un singur lucru nou pe Release și pe probă**
   (`REGULI.md` §6 din hub; pachetele de măsurători au regulile lor).
 - `test-placa` are zeci de opțiuni în ordine fixă (`--baza` = lanțul martorului într-un cuvânt, P6-412); rândurile întregi de probă sunt în `docs/jurnal/2026-12.md`

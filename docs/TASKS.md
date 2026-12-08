@@ -39,8 +39,10 @@ Reguli:
   (LOGINIT 0x119, un cuvânt 0xbadfffff); `i7-citit` îl recunoaște (`E10 recunoscut`), iar ciclul rulează rândul **o singură dată**
   din nou (FLR + lanțul, ca rândul următor). Gata 8 dec, QEMU `gpu-tur` / `auto-placa` / `ghpush` / `auto` / `boot`.
   Pe placă: Release-ul următor; limita SG-2 o ridică centrul după prima reîncercare reușită. Plan: `docs/plans/P6-413.md`.
-- [ ] **C191-5** CI în trepte [SG-2, SG-3]: istoricul în rularea săptămânală; Release oficial la cerere / pe noapte —
-  **planul scris întâi**; decizia nouă în `docs/DECISIONS.md` care înlocuiește D-013.
+- [x] **C191-5 = P6-414** CI în trepte [SG-2, SG-3]: push = verificare fără `tests/istoric.txt` și fără Release; Release
+  `os-NNN` doar pe noapte (02:41, dacă e cod nou) sau la cerere; istoricul (7 scenarii vechi, ~183 min) săptămânal; jobul
+  `hotarare` + `tools/shard.py --treapta / --matrice / --verifica`, `tools/test.sh --treapta`; D-017 înlocuiește D-013.
+  Gata 9 dec (gazdă + QEMU `boot`); prima rulare de noapte o arată pe GitHub. Plan: `docs/plans/P6-414.md`.
 - [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`) — așteaptă `PREDARE → cyber-universe` a laboratorului (C-193 nr. 2).
 - [ ] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă; ferestre 128 / 256 / 512 dacă
   L3 intră în rețetă — așteaptă SSD-ul formatat (C-188, SG-9), „da” la pornire și SG-7.

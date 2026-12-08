@@ -76,3 +76,14 @@ Mutate neschimbate din `docs/STATE.md` la curățenia C-191 (8 dec 2026). Se cit
   cuvânt (după `--i9 cNNN` dacă există). Auto-testul din `ciclu::self_test` (scenariul `ghpush`) cere ca rândul scurt să dea
   același text I9 ca rândul lung; dacă se schimbă lanțul implicit, se schimbă `BASE_CHAIN` și constanta `LONG` din test.
 - `tools/candidati-de-sters.py --proba`: alegerea candidaților pe care `candidat.sh --publica` îi poate șterge (rulat și în CI).
+
+## CI în trepte (P6-414, C191-5, D-017)
+- **Push / pull request** = verificarea: toate scenariile fără `tests/istoric.txt` (`tools/test.sh --treapta oficiala`), 40 de
+  părți + `stick`, **fără Release**. Un push nou anulează doar rularea de push în lucru, nu și pe cea de noapte.
+- **Release `os-NNN`**: rularea de noapte (00:41 UTC = 02:41 ora României; sare dacă în `main` nu e cod nou față de ultimul
+  `os-NNN`) sau la cerere: Actions → CI → „Run workflow” pe `main` (release bifat), ori
+  `gh api -X POST repos/Adriancu91/cyber-universe/actions/workflows/ci.yml/dispatches -f ref=main -F 'inputs[release]=true'`.
+- **Istoric** (`tests/istoric.txt`): sâmbătă 22:23 UTC (duminică 00:23 la noi) sau la cerere (`-f 'inputs[treapta]=istoric'`),
+  părțile `istoric-K` (câte ies din `tools/shard.py --matrice --treapta istoric`). Un scenariu nou în istoric: cele 4 condiții
+  din capul fișierului + motivul pe rând; `tools/shard.py --verifica` refuză nume necunoscute sau din `tests/set-placa.txt`.
+- Local: `tools/test.sh` fără `--treapta` = tot, ca înainte; `tools/shard.py --table 40 --treapta oficiala` = planul părților.
