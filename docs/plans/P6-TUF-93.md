@@ -743,3 +743,7 @@
 ### Lotul 82 — grid: pistele restrânse nu-și păstrează spațiul dintre ele
 
 - La întinderea pistelor `auto`, spațiul liber se calculează scăzând doar spațiile dintre pistele rămase; cele goale din `auto-fit` sunt restrânse cu tot cu spațiul lor (Grid §7.2.3.2, §11.8; inspirație: testele WPT `grid-content-distribution-with-collapsed-tracks-*`).
+
+### Lotul 83 — grid: rânduri rezolvate față de înălțimea pe care o formează
+
+- Într-un grid fără înălțime proprie, rândurile procentuale (tratate întâi ca `auto`) și rândurile flexibile cu fracții însumate sub 1 se dimensionează încă o dată în înălțimea găsită (Grid §7.2.1, §12.7.1); la fel pentru lanele din grid-lanes (inspirație: testele WPT `flex-sizing-rows-indefinite-height-*`, `grid-percent-rows-filled-shrinkwrap-001`, `grid-lanes-percentage-rows-indefinite-height-*`).

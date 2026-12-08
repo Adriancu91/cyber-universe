@@ -639,6 +639,14 @@ fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>, cs: &ComputedStyle)
     r
 }
 
+/// True when tracks are sized once more in the size they make up: percentages (auto at first, §7.2.1) or flexible
+/// tracks whose fractions sum below 1 (they then leave part of it free, §12.7.1).
+fn resized_in_found_size(defs: &[CTrack]) -> bool {
+    let fr: f32 = defs.iter().filter_map(|t| if let CTrack::MinMax(_, CBreadth::Fr(f)) = t { Some(*f) } else { None }).sum();
+    let pct = defs.iter().any(|t| matches!(t, CTrack::MinMax(a, b) if [a, b].iter().any(|x| matches!(x, CBreadth::Lp(v) if v.has_pct()))));
+    (fr > 0.0 && fr < 1.0) || pct
+}
+
 /// True when a child of `b` (a block or an atomic inline) has a percentage height.
 fn has_pct_kid(cx: &Cx, b: BoxId) -> bool {
     let pct = |k: BoxId| cx.boxes[k].style.height.is_some_and(|h| h.has_pct());
@@ -1158,9 +1166,15 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             (t.iter().map(|x| x.1).collect(), t.iter().map(|x| x.0).collect(), spec_h.unwrap_or(end), row_gap)
         }
         _ => {
-            let row_sizes = size_tracks(&row_defs, &contribs, spec_h, row_gap, stretch_rows, &row_collapsed);
+            let mut row_sizes = size_tracks(&row_defs, &contribs, spec_h, row_gap, stretch_rows, &row_collapsed);
             let n_rows_open = row_collapsed.iter().filter(|c| !**c).count();
             let used_h: f32 = row_sizes.iter().sum::<f32>() + row_gap * n_rows_open.saturating_sub(1) as f32;
+            // Rows that depend on the height they make up (percentages, fractions summing below 1) are sized once
+            // more in the height found (§7.2.1, §12.7.1).
+            if spec_h.is_none() && resized_in_found_size(&row_defs) && given[1].is_none() {
+                let h = clamp_h(&cs, used_h, None, { let (cp, cbd) = edges(&cs, w); cp.v() + cbd.v() });
+                row_sizes = size_tracks(&row_defs, &contribs, Some(h), row_gap, stretch_rows, &row_collapsed);
+            }
             // (against the height the grid gets: its content, within its min / max height)
             let row_gap = row_gap_pct.map_or(row_gap, |g| {
                 let (cp, cbd) = edges(&cs, w);
@@ -1685,6 +1699,11 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
         None => size_tracks(&l.defs, &contribs, avail, l.gap, stretch, &collapsed),
     };
     let used: f32 = sizes.iter().sum::<f32>() + l.gap * open.saturating_sub(1) as f32;
+    let sizes = if avail.is_none() && given.is_none() && resized_in_found_size(&l.defs) {
+        size_tracks(&l.defs, &contribs, Some(used), l.gap, stretch, &collapsed)
+    } else {
+        sizes
+    };
     let (off, between) = match avail {
         Some(a) => distribute(if row { cs.align_content } else { cs.justify_content }, a - used, open),
         None => (0.0, 0.0),

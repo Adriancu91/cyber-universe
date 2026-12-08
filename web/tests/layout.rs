@@ -1476,3 +1476,18 @@ fn collapsed_auto_fit_tracks_take_no_gap_from_stretching() {
     assert_eq!(bb(&d, &l, "#a").w, 60.0);
     assert_eq!(bb(&d, &l, "#a").x, 70.0);
 }
+
+#[test]
+fn grid_rows_resolve_against_the_height_they_make_up() {
+    // Two 0.4fr rows around a 100px item make an 80px grid, then take 32px each; a 60% row of a 25px-tall item makes
+    // a 25px grid and is then 15px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=g style="display:grid;width:100px;grid-template-rows:repeat(2,minmax(0,0.4fr))"><span id=a style="grid-row:2;height:100px;display:block"></span></div>
+        <div id=h style="display:grid;width:50px;grid-template-rows:60%"><div id=b><div style="height:25px"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#g").h, 80.0);
+    assert_eq!(bb(&d, &l, "#a").y, 32.0);
+    assert_eq!(bb(&d, &l, "#h").h, 25.0);
+    assert_eq!(bb(&d, &l, "#b").h, 15.0);
+}
