@@ -651,3 +651,8 @@
 
 - Un element din grid cu `aspect-ratio`, fără lățime și înălțime, umple coloana (`normal` îl întinde acolo), iar înălțimea urmează raportul; cu `align-self: stretch` explicit, rândul dă înălțimea și lățimea urmează raportul; întins pe ambele axe, umple aria.
 - În grid-lanes, înălțimea unui element cu raport urmează lățimea lui (inspirație: testele WPT `grid-aspect-ratio-028/029/032/033/038`).
+
+### Lotul 63 — înălțimi procentuale și raport
+
+- O înălțime procentuală fără bază definită se poartă ca `auto`, deci `aspect-ratio` dă înălțimea din lățime (în modul standard).
+- Când gridul își măsoară coloanele, înălțimea procentuală a unui element pus în rânduri fixe se rezolvă după ele; un canvas cu `height: 100%` dinăuntru are atunci lățimea dată de raportul lui (inspirație: testele WPT `block-aspect-ratio-030`, `grid-*-width-percent-height-aspect-ratio-001`).

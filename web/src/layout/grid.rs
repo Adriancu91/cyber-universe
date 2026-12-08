@@ -593,6 +593,29 @@ fn place(cx: &mut Cx, b: BoxId, w: Option<f32>, spec_h: Option<f32>, positioned:
 }
 
 /// The sizing functions of track `i` of an axis in the final grid (implicit tracks from grid-auto-*).
+/// The definite height of an item's rows, when they all have fixed sizes.
+fn fixed_rows_of(rows: &Axis, row_shift: usize, cs: &ComputedStyle, it: &GItem, row_gap: f32, spec_h: Option<f32>) -> Option<f32> {
+    let mut sum = row_gap * (it.row.1 - it.row.0 - 1).max(0) as f32;
+    for i in it.row.0..it.row.1 {
+        match track_at(rows, &cs.grid_auto_rows, row_shift, i as usize) {
+            CTrack::MinMax(a, b) if a == b => sum += breadth_px(a, spec_h)?,
+            _ => return None,
+        }
+    }
+    Some(sum)
+}
+
+/// An item's (min-content, max-content) margin-box widths; a percentage height in fixed rows resolves against them
+/// while measuring (so a ratio inside turns it into a width).
+fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>) -> (f32, f32) {
+    let given = area_h.filter(|_| it.s.height.is_some_and(|h| h.has_pct())).and_then(|h| spec_height(&it.s, Some(h), it.pad.v() + it.bd.v()));
+    let Some(g) = given else { return intrinsic::margin_box_widths(cx, it.bx) };
+    let saved = cx.given_h.replace((it.bx, g));
+    let r = intrinsic::margin_box_widths(cx, it.bx);
+    cx.given_h = saved;
+    r
+}
+
 fn track_at(axis: &Axis, auto: &[CTrack], shift: usize, i: usize) -> CTrack {
     if i >= shift && i - shift < axis.tracks.len() {
         return axis.tracks[i - shift];
@@ -957,7 +980,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                     contribs.extend(sub_contribs(&raw, it, 0, col_gap));
                     continue;
                 }
-                let (mn, mx) = intrinsic::margin_box_widths(cx, it.bx);
+                let (mn, mx) = item_widths(cx, it, fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h));
                 contribs.push(Contrib { span: (it.col.0 as usize, it.col.1 as usize), min: mn, max: mx });
             }
             let stretch_cols = matches!(cs.justify_content, Align::Normal | Align::Stretch);
@@ -974,16 +997,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     };
 
     // The definite height of an item's rows, when they all have fixed sizes (for percentage heights while measuring).
-    let fixed_rows = |it: &GItem| -> Option<f32> {
-        let mut sum = row_gap * (it.row.1 - it.row.0 - 1).max(0) as f32;
-        for i in it.row.0..it.row.1 {
-            match track_at(&p.rows, &cs.grid_auto_rows, p.row_shift, i as usize) {
-                CTrack::MinMax(a, b) if a == b => sum += breadth_px(a, spec_h)?,
-                _ => return None,
-            }
-        }
-        Some(sum)
-    };
+    let fixed_rows = |it: &GItem| fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h);
     // Percentage margins and paddings of an item are of its grid area's width (§6.1: the area is its containing block).
     for it in items.iter_mut() {
         let aw = area_w(it);
@@ -1274,7 +1288,9 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             }
             continue;
         }
-        let (mn, mx) = intrinsic::margin_box_widths(cx, it.bx);
+        let spec_h = cs.height.and_then(|h| h.resolve_opt(None)).map(|h| if cs.border_box_sizing { (h - edges(&cs, 0.0).0.v() - edges(&cs, 0.0).1.v()).max(0.0) } else { h });
+        let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or_else(|| lp(g, 0.0)));
+        let (mn, mx) = item_widths(cx, it, fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h));
         let span = (it.col.0 as usize, it.col.1 as usize);
         mins.push(Contrib { span, min: mn, max: mn });
         maxs.push(Contrib { span, min: mn, max: mx });

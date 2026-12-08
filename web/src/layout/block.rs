@@ -365,7 +365,8 @@ pub fn clamp_h(s: &ComputedStyle, h: f32, cb_h: Option<f32>, pv: f32) -> f32 {
 /// the ratio is of the box-sizing box). Replaced elements keep their own ratio when `auto` comes with it.
 pub fn ratio_height(s: &ComputedStyle, w: f32, ph: f32, pv: f32) -> Option<f32> {
     let (r, auto) = s.aspect_ratio?;
-    if s.height.is_some() {
+    // (A percentage height reaching here had no definite base: it behaves as auto.)
+    if s.height.is_some_and(|h| !h.has_pct()) {
         return None;
     }
     // With `auto` the ratio is of the content box, whatever box-sizing says.

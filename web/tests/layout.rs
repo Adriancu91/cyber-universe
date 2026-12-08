@@ -1222,3 +1222,18 @@ fn grid_item_with_a_ratio_fills_its_column_or_follows_a_stretched_row() {
     assert_eq!((b.w, b.h), (100.0, 100.0));
     assert_eq!((c.w, c.h), (100.0, 100.0));
 }
+
+#[test]
+fn percentage_heights_with_ratios_in_standards_mode_and_grid_contributions() {
+    // With a doctype, height:100% in an auto-height block behaves as auto, so the ratio gives the height. A grid
+    // item's percentage height in a fixed row resolves while the grid measures its column: a canvas of height 100%
+    // inside is then as wide as its ratio says.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="width:100px"><div id=a style="height:100%;aspect-ratio:1"></div></div>
+        <div style="display:grid;width:min-content;grid-template-rows:50px"><div id=g style="height:100%"><canvas width=20 height=10 style="height:100%"></canvas></div></div>"#,
+        300.0,
+    );
+    let a = bb(&d, &l, "#a");
+    assert_eq!((a.w, a.h), (100.0, 100.0));
+    assert_eq!(bb(&d, &l, "#g").w, 100.0);
+}
