@@ -1598,3 +1598,13 @@ fn auto_fit_max_content_grid_drops_collapsed_columns() {
     );
     assert_eq!(bb(&d, &l, "#g").w, 110.0);
 }
+
+#[test]
+fn stretched_grid_item_sizes_fr_rows_to_the_line() {
+    // A grid flex item stretched to a 200px row splits it between its two 1fr rows.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:100px;height:200px"><div style="display:grid;grid:1fr 1fr / auto;flex:1"><div id=a></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 100.0);
+}

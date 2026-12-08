@@ -655,8 +655,8 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 if (c - it.cross).abs() > 0.01 {
                     it.cross = c;
                     // Nested flex containers (and column items, whose width changed) are laid out again at the new size.
-                    // (a table too: its rows share the stretched height)
-                    let nested = matches!(it.s.display, Display::Flex | Display::InlineFlex) || matches!(cx.boxes[it.bx].kind, Kind::Table);
+                    // (a table or grid too: its rows share the stretched height)
+                    let nested = matches!(it.s.display, Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid) || matches!(cx.boxes[it.bx].kind, Kind::Table);
                     if !row || nested {
                         cx.abs.truncate(it.abs_mark.min(cx.abs.len()));
                         if row {

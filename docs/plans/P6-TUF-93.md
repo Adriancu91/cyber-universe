@@ -792,3 +792,7 @@
 ### Lotul 93 — grila auto-fit fără lățime încă
 
 - Când lățimea unei grile se calculează din conținut (`width: max-content` / `min-content`), un `max-width` în px dă numărul de repetări `auto-fit` / `auto-fill`; coloanele goale se strâng, așa că grila are doar lățimea coloanelor ocupate (inspirație: testul WPT `grid-auto-fit-intrinsic-collapsed-001`).
+
+### Lotul 94 — grila întinsă într-un rând flex
+
+- O grilă care e element flex și e întinsă pe înălțimea rândului se așază din nou la înălțimea primită, ca rândurile `fr` să o împartă (inspirație: testul WPT `grid-flex-item-002`).
