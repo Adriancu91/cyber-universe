@@ -819,3 +819,7 @@
 - Într-un container flex pe un singur rând, fără înălțime dată, rândul are cel puțin `min-height` (și cel mult `max-height`) al containerului, deci elementele întinse iau acea înălțime (Flexbox §9.4 pasul 8).
 - Un element întins al cărui conținut are înălțimi în procente (sau `flex-basis` în procente, într-o coloană) se așază din nou la înălțimea întinsă, chiar dacă aceasta nu s-a schimbat: pentru copii e acum o înălțime sigură (inspirație: testele WPT `flexbox-definite-sizes-001` … `005`, `flex-basis-011`).
 - Pierdut: `align-items-008`, care schimbă stilul din script (nu rulăm scripturile); trecea din întâmplare.
+
+### Lotul 100 — coloane flex fără înălțime dată
+
+- Un element dintr-o coloană flex fără înălțime dată, a cărui înălțime e doar cea a conținutului (fără `flex-basis`, `height`, raport sau limită care s-o schimbe), se așază fără înălțime sigură: copiii lui cu înălțimi în procente rămân `auto` (Flexbox §9.8; inspirație: testul WPT `percentage-heights-008`).

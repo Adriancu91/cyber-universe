@@ -1666,3 +1666,13 @@ fn single_flex_line_takes_the_min_height() {
     assert_eq!(bb(&d, &l, "#a").h, 100.0);
     assert_eq!(bb(&d, &l, "#s").h, 100.0);
 }
+
+#[test]
+fn percentage_height_in_auto_column_item_stays_auto() {
+    // The inner column's height is just its content's: its 50% item has nothing definite to resolve against.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;flex-direction:column"><div style="display:flex;flex-direction:column"><div style="height:100px"></div><div id=p style="height:50%"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#p").h, 0.0);
+}

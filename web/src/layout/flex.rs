@@ -137,6 +137,18 @@ fn pct_kids(cx: &Cx, b: BoxId) -> bool {
     })
 }
 
+/// The height a column item is laid out with: its flexed main size, unless that is just its content height (an
+/// auto basis and height, no ratio, unclamped, in a column of indefinite height, §9.8): then its children's percentages stay
+/// auto.
+fn column_main(it: &Item, main_avail: Option<f32>) -> Option<f32> {
+    let auto = main_avail.is_none()
+        && it.s.flex_basis.is_none()
+        && it.s.aspect_ratio.is_none()
+        && spec_height(&it.s, None, it.pad.v() + it.bd.v()).is_none()
+        && (it.target - it.base).abs() < 0.01;
+    (!auto).then_some(it.target)
+}
+
 fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
     v.resolve_opt(base)
 }
@@ -599,7 +611,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
             let top = it.m(0) + it.bd.top + it.pad.top;
             it.asc = Some(top + fb.unwrap_or(it.cross + it.pad.bottom + it.bd.bottom));
         } else {
-            layout_item(cx, it, it.cross, Some(it.target), main_avail, positioned);
+            layout_item(cx, it, it.cross, column_main(it, main_avail), main_avail, positioned);
         }
     }
 
@@ -707,7 +719,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                         if row {
                             layout_item(cx, it, it.target, Some(c), cross_def, positioned);
                         } else {
-                            layout_item(cx, it, c, Some(it.target), main_avail, positioned);
+                            layout_item(cx, it, c, column_main(it, main_avail), main_avail, positioned);
                         }
                     }
                 }
