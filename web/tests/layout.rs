@@ -1852,3 +1852,15 @@ fn wrapped_auto_column_is_as_long_as_its_longest_line() {
     );
     assert_eq!(bb(&d, &l, "#f").h, 60.0);
 }
+
+#[test]
+fn empty_block_keeps_its_place_before_its_parents_bottom_margin() {
+    // An empty block in an empty parent sits right after the text, not past the parent's bottom margin that
+    // collapses through it (CSS 2.1 §8.3.1).
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div>Text</div><div id=p style="margin-bottom:8px"><div id=c><div style="position:absolute"></div></div></div>x"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#p").y, 20.0);
+    assert_eq!(bb(&d, &l, "#c").y, 20.0);
+}

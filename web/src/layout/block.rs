@@ -733,6 +733,15 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         if still_awaiting {
             // An empty box: its margins collapse through it; it sits where the pending margins end.
             cx.boxes[b].frame.content.y = top;
+            // Unless its top margin collapses with its parent's (the parent still awaits its content), that is its
+            // final place, and its own empty descendants': the margins that follow do not move it (CSS 2.1 §8.3.1).
+            if !flow.awaiting.iter().any(|&a| cx.boxes[a].children.contains(&b))
+                && let Some(i) = flow.awaiting.iter().position(|&a| a == b)
+            {
+                for k in flow.awaiting.split_off(i) {
+                    cx.boxes[k].frame.content.y = top;
+                }
+            }
         } else {
             place_empty_ends(cx, flow, b);
         }

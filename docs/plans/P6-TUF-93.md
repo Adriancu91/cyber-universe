@@ -894,3 +894,7 @@
 ### Lotul 117 — coloană flex cu wrap, de înălțime automată
 
 - O coloană flex cu `flex-wrap` și înălțime automată se rupe în linii la `max-height`, dar înălțimea ei e cea a celei mai lungi linii (între `min-height` și `max-height`), nu chiar `max-height` (Flexbox §9.2 pasul 4, §9.3) (inspirație: testele WPT `flexbox-flex-wrap-vert-002`, `flex-column-reverse-multiline-item-position`).
+
+### Lotul 118 — blocul gol într-un părinte gol
+
+- Un bloc gol (marginile trec prin el) dintr-un părinte la fel de gol rămâne unde se termină marginile de deasupra; marginea de jos a părintelui, care se strânge după el, nu-l mai împinge în jos (CSS 2.1 §8.3.1). Contează pentru copiii absoluți ai unui astfel de bloc (inspirație: testul WPT `flex-item-z-ordering-001`, a cărui referință pune elemente absolute într-un bloc gol cu `position: relative`).
