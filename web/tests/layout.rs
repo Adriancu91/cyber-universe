@@ -1832,3 +1832,13 @@ fn justify_self_left_is_physical_in_an_rtl_grid() {
     assert_eq!(bb(&d, &l, "#a").x, 0.0);
     assert_eq!(bb(&d, &l, "#b").x, 90.0);
 }
+
+#[test]
+fn content_basis_replaced_item_ignores_its_width() {
+    // flex-basis: content sizes a 20x150 canvas stretched to a 60px row through its ratio (8px), not its 30px width.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:200px;height:60px"><canvas id=c width=20 height=150 style="flex:0 0 content;min-width:0;width:30px"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").w, 8.0);
+}

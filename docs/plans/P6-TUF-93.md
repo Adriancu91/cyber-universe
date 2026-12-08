@@ -886,3 +886,7 @@
 ### Lotul 115 — `justify-self: left / right` fizic într-o grilă rtl
 
 - Pentru un element absolut dintr-o grilă, `justify-self: left` / `right` înseamnă marginea stângă / dreaptă, oricare ar fi direcția (Box Alignment 3 §6.1); înainte erau tratate ca `start` / `end`, deci inversate în rtl (inspirație: testele WPT `grid-abspos-staticpos-justify-self-rtl-001` … `-004`).
+
+### Lotul 116 — `flex-basis: content` pentru un element înlocuit
+
+- Un element înlocuit (imagine, canvas) cu `flex-basis: content`, întins pe un rând de înălțime definită, își ia baza din înălțimea întinsă prin raportul lui; lățimea dată (`width`) nu mai contează pentru bază (Flexbox §7.2.3) (inspirație: testele WPT `flexbox-flex-basis-content-001a`, `-001b`).

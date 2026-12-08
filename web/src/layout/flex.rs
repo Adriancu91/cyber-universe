@@ -80,7 +80,8 @@ fn align_of(s: &ComputedStyle, cs: &ComputedStyle) -> Align {
 /// (§9.8 item 1).
 fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: bool) -> Option<f32> {
     if cx.boxes[it.bx].kind == Kind::Replaced {
-        return stretched_replaced_width(cx, it, row, cross_def, stretched);
+        // (flex-basis: content ignores the width, §7.2.3)
+        return stretched_replaced_width(cx, it, row, cross_def, stretched, !it.s.flex_basis_content);
     }
     if it.s.aspect_ratio.is_none() {
         return None;
@@ -107,10 +108,10 @@ fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: 
 }
 
 /// The width of a replaced item without its own height stretched to a definite row: its ratio applied to the
-/// stretched height (min / max width applied).
-fn stretched_replaced_width(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: bool) -> Option<f32> {
+/// stretched height (min / max width applied). A specified width wins unless `own_width` is false.
+fn stretched_replaced_width(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: bool, own_width: bool) -> Option<f32> {
     let auto_margins = it.margin[0].is_none() || it.margin[2].is_none();
-    if !row || !stretched || auto_margins || it.s.height.is_some() || it.s.height_kw != 0 || it.s.width.is_some() {
+    if !row || !stretched || auto_margins || it.s.height.is_some() || it.s.height_kw != 0 || (own_width && it.s.width.is_some()) {
         return None;
     }
     let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
@@ -428,7 +429,7 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
             let c = if row {
                 if cx.boxes[it.bx].kind == Kind::Replaced {
                     let pv = it.pad.v() + it.bd.v();
-                    stretched_replaced_width(cx, it, row, cross_def, single && align_of(&it.s, &cs) == Align::Stretch)
+                    stretched_replaced_width(cx, it, row, cross_def, single && align_of(&it.s, &cs) == Align::Stretch, true)
                         // (the content size, §4.5: a definite height through the ratio, else the natural width,
                         // either within the min / max height through the ratio)
                         .or_else(|| {
