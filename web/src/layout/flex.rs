@@ -417,7 +417,18 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
         it.min = if min_auto && matches!(ov, Overflow::Visible | Overflow::Clip) {
             let c = if row {
                 if cx.boxes[it.bx].kind == Kind::Replaced {
+                    let pv = it.pad.v() + it.bd.v();
                     stretched_replaced_width(cx, it, row, cross_def, single && align_of(&it.s, &cs) == Align::Stretch)
+                        // (the content size, §4.5: a definite height through the ratio, else the natural width,
+                        // either within the min / max height through the ratio)
+                        .or_else(|| {
+                            let r = super::grid::replaced_ratio(&cx.boxes[it.bx])?;
+                            let h = match spec_height(&it.s, cross_def, pv) {
+                                Some(h) => h,
+                                None => cx.boxes[it.bx].intrinsic.map(|n| n.0).filter(|v| *v > 0.0)? / r,
+                            };
+                            Some(clamp_h(&it.s, h, cross_def, pv) * r)
+                        })
                         .unwrap_or_else(|| replaced_size(&cx.boxes[it.bx], w, cross_def).0)
                 } else {
                     intrinsic::content_widths(cx, it.bx).0

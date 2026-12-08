@@ -1731,3 +1731,15 @@ fn column_replaced_item_min_height_comes_from_its_width() {
     );
     assert_eq!(bb(&d, &l, "#c").h, 30.0);
 }
+
+#[test]
+fn row_replaced_item_min_width_comes_from_its_height() {
+    // A square picture 30px tall with width: 100px in a 0px row shrinks to its automatic minimum: its height
+    // through its ratio; with only min-height: 30px, its 10px natural width raised to that.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:0"><canvas id=a width=10 height=10 style="width:100px;height:30px"></canvas></div><div style="display:flex;width:0"><canvas id=b width=10 height=10 style="width:100px;min-height:30px"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 30.0);
+    assert_eq!(bb(&d, &l, "#b").w, 30.0);
+}

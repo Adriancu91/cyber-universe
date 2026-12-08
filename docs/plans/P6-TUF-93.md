@@ -842,3 +842,7 @@
 ### Lotul 104 — minimul automat al unei imagini într-o coloană
 
 - Într-o coloană flex, minimul automat al înălțimii unei imagini (sau alt element înlocuit cu raport) vine din lățimea ei prin raport, nu din înălțimea dată; minimul e cel mai mic dintre ele (Flexbox §4.5; inspirație: testele WPT `flexbox-min-height-auto-002a` … `c`).
+
+### Lotul 105 — minimul automat al unei imagini într-un rând
+
+- Într-un rând flex, minimul automat al lățimii unei imagini vine din înălțimea ei dată prin raport sau, fără ea, din lățimea ei naturală, ținută între `min-height` și `max-height` trecute prin raport (Flexbox §4.5; inspirație: testele WPT `flexbox-min-width-auto-002a` … `c`, `flex-minimum-width-flex-items-012`).
