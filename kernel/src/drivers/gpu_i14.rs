@@ -14083,6 +14083,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         (am::arch(am::VOCAB, 32), 2usize, 32usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
     };
+    // P6-409 (C-191 nr. 2, SG-1 b: `--pasi-513 N`): N steps instead of 10 (SIMULARE: at most `SIM_STEPS_513_MAX`, the
+    // processor's oracle runs every step); `long` = asked, so the per-step lines thin out and the series come after.
+    let steps_ask = super::gpu_tur::TRAIN_513_STEPS.load(core::sync::atomic::Ordering::SeqCst);
+    let long = steps_ask != 0;
+    let steps = if !long { steps } else if board { steps_ask } else { steps_ask.min(SIM_STEPS_513_MAX) };
     let label = if board { "placa" } else { "SIMULARE" };
     let tag = if board { "antrenare #513 pe placa (arena in VRAM)" } else { "antrenare #513 pe placa (arena in VRAM; SIMULARE pe modelul mic)" };
     journal.push(Event::Value { what: KT_513_PASS, value: 0 });
@@ -17737,10 +17742,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 }
                 None => String::new(),
             };
-            lines.push(format!(
-                "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}; placa {} us ({} trimiteri), pasul intreg {} us",
-                p, tag, step, loss, norm, oracle_part, busy / 1000, n_parts, host_us.last().copied().unwrap_or(0)
-            ));
+            // P6-409: with `--pasi-513 N` a line only on steps 1-10, every 100th and the last (the series come after).
+            let show = long_513_shown(long, if board { BOARD_SHOWN_513 } else { SIM_SHOWN_513 }, step as usize, data.batches.len());
+            if show {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}; placa {} us ({} trimiteri), pasul intreg {} us",
+                    p, tag, step, loss, norm, oracle_part, busy / 1000, n_parts, host_us.last().copied().unwrap_or(0)
+                ));
+            }
             if let Some(a3) = t_subs {
                 cs[6] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(a3);
             }
@@ -17750,7 +17759,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-192 (A4): the dashboard right after the step (outside its clock). GSP-RM writes the page every 500 ms
             // and the board works ~98 % of the time here, so the values are those of the board at work. The thermal
             // watch's stop ends the steps.
-            let dash = super::gpu_tur::step_dashboard(p, &format!("in timpul pasilor #513 (dupa pasul {})", step), journal, lines);
+            // P6-409: the thermal watch reads after every step; its lines are kept only on the steps shown.
+            let mut quiet: Vec<String> = Vec::new();
+            let dash = super::gpu_tur::step_dashboard(p, &format!("in timpul pasilor #513 (dupa pasul {})", step), journal, if show { &mut *lines } else { &mut quiet });
             if let Some(c) = cpu_steps.last_mut() {
                 c[7] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_d1);
                 c[8] = crate::mem::heap::work().0.saturating_sub(c_w0);
@@ -17792,6 +17803,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.set_routine(None);
     // P6-396: the processor's side of the steps (see `cpu_steps`), written even when the steps stopped early.
     lines.extend(cpu_side_lines(p, &tag, heap_before, &cpu_steps, &host_us));
+    // P6-409: the whole series of a long run (also when it stopped early), then the LL rule against the witness.
+    if long {
+        lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
+        let run = LongRun513 { fa: fa_on, bsz, tl, steps, real, losses: losses.clone(), norms: norms.clone() };
+        lines.extend(long_513_pair(p, tag, run));
+    }
     steps_r?;
     lines.push(format!(
         "{}: kronos --gpu: {}: tabloul de dupa fiecare pas tinut in jurnal cu scrierile rutinei (P2zzj, set_hold_values; scris pe stick la golire / la iesirea din rutina)",
@@ -18581,7 +18598,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // Q3, Q2 steps 2-10 within 2e-3, Q3 step 1 at least 10x closer to Q3 than to S141 (it really runs on 8 bits), Q4 step
     // 1's gradient norm within 1 %. Not bit for bit: the int8 rounding of the gradient carries ~1-2 % of noise. At lot 6
     // there is no Q3: S141 only shown, the verdict = all numbers finite, 10 steps.
+    // P6-409: with `--pasi-513 N` the oracles judge steps 1-10 (the later steps have none); the run must still be whole.
+    let k10 = if long && losses.len() == steps && norms.len() == steps { 10.min(steps) } else { losses.len() };
+    let (losses10, norms10) = (&losses[..k10.min(losses.len())], &norms[..k10.min(norms.len())]);
     let q8_check = if q8_maps.is_some() && real && board {
+        let (losses, norms) = (losses10, norms10);
         let rel = |x: f32, o: f32| if x.is_finite() { ((x as f64 - o as f64) / o as f64).abs() } else { f64::INFINITY };
         let complete = losses.len() == 10 && norms.len() == 10;
         if bsz == 2 && complete {
@@ -18617,8 +18638,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     let real_check = if real && board {
         am::s141_tables(bsz).map(|(f32_t, bf16_t)| {
-            let o = oracle_513_check(&losses, &norms, f32_t, f32_t.len(), if mixed { TOL_MIXED } else { (TOL, TOL) });
-            let b = oracle_513_check(&losses, &norms, bf16_t, bf16_t.len(), (f64::INFINITY, f64::INFINITY));
+            let o = oracle_513_check(losses10, norms10, f32_t, f32_t.len(), if mixed { TOL_MIXED } else { (TOL, TOL) });
+            let b = oracle_513_check(losses10, norms10, bf16_t, bf16_t.len(), (f64::INFINITY, f64::INFINITY));
             let (bl, bn): (Vec<f32>, Vec<f32>) = bf16_t.iter().copied().unzip();
             let tb = oracle_513_check(&bl, &bn, f32_t, f32_t.len(), (f64::INFINITY, f64::INFINITY));
             lines.push(format!(
@@ -18671,7 +18692,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, if self_ok { "MERGE (oracolul si os-395 trec, o abatere de 2e-3 si 9 pasi nu; mixt: os-445 trece pe pasii 1-6, nu si fata de F32)" } else { "GRESIT" }
         ));
         // P6-192: the dashboard's summary, checked on its own numbers.
-        let dash_ok = super::gpu_golden::dash_summary_self_test();
+        // P6-409: the LL rule and the long draw, checked on their own numbers.
+        let ll_ok = long_513_self_test() && crate::shell::antrenare_mini::real_positions_long_self_test();
+        lines.push(format!(
+            "{}: kronos --gpu: {}: regula LL a probei lungi si tragerea lunga (P6-409), verificate pe numerele lor: {}",
+            p, tag, if ll_ok { "MERGE" } else { "GRESIT" }
+        ));
+        let dash_ok = ll_ok && super::gpu_golden::dash_summary_self_test();
         lines.push(format!(
             "{}: kronos --gpu: {}: rezumatul tabloului (P6-192), verificat pe numerele lui: {}",
             p, tag, if dash_ok { "MERGE" } else { "GRESIT" }
@@ -18730,7 +18757,11 @@ impl Bench<'_> {
         let tokens = (self.batch * self.context) as u64;
         let tok_s = if self.step_us > 0 { tokens * 1_000_000 / self.step_us } else { 0 };
         let ms = |us: u64| format!("{}.{:03}", us / 1000, us % 1000);
-        let list = |v: &[f32]| v.iter().map(|x| format!("{:.4}", x)).collect::<Vec<String>>().join(" ");
+        // P6-409: a long run lists its first 10 here; the whole series is in its `seria` lines.
+        let list = |v: &[f32]| {
+            let head = v.iter().take(10).map(|x| format!("{:.4}", x)).collect::<Vec<String>>().join(" ");
+            if v.len() > 10 { format!("{} ... (+{} pasi in randurile `seria`)", head, v.len() - 10) } else { head }
+        };
         let first = self.losses.first().map_or(String::from("-"), |x| format!("{:.4}", x));
         let last = self.losses.last().map_or(String::from("-"), |x| format!("{:.4}", x));
         [
@@ -18823,6 +18854,167 @@ fn oracle_513_self_test() -> bool {
         && !oracle_513_check(&l445, &n445, &O, F32_JUDGED, TM).pass
         && !oracle_513_check(&lmw, &nm, &M, MIXED_JUDGED, TM).pass;
     f32_ok && mixed_ok
+}
+
+/// P6-409: the most steps SIMULARE runs for `--pasi-513 N` (a simulated step takes minutes of QEMU); with the first
+/// `SIM_SHOWN_513` steps shown, step 3 is thinned and step 4 (the last) shown, so every path is exercised.
+const SIM_STEPS_513_MAX: usize = 4;
+/// P6-409: the steps with a line of their own at the start of a long run: 10 on the board (S141's), 2 in SIMULARE.
+const BOARD_SHOWN_513: usize = 10;
+const SIM_SHOWN_513: usize = 2;
+
+/// P6-409: the rows of the series of a long run (`--pasi-513 N`), 50 steps per row.
+const LONG_513_ROW: usize = 50;
+
+/// P6-409: whether step `step` (1-based) of `n` gets its own line: every step of a normal run; with `--pasi-513 N`,
+/// the first `first` (10 on the board), every 100th and the last.
+fn long_513_shown(long: bool, first: usize, step: usize, n: usize) -> bool {
+    !long || step <= first || step % 100 == 0 || step == n
+}
+
+fn mean_f32(v: &[f32]) -> f64 {
+    if v.is_empty() { f64::NAN } else { v.iter().map(|x| *x as f64).sum::<f64>() / v.len() as f64 }
+}
+
+fn median_f32(v: &[f32]) -> f64 {
+    let mut w: Vec<f64> = v.iter().map(|x| *x as f64).collect();
+    if w.is_empty() {
+        return f64::NAN;
+    }
+    w.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
+    let m = w.len() / 2;
+    if w.len() % 2 == 1 { w[m] } else { (w[m - 1] + w[m]) / 2.0 }
+}
+
+/// P6-409: the first step (0-based) of the last quarter of `n` steps (1 000 -> 750, i.e. steps 751-1 000).
+fn long_513_tail(n: usize) -> usize {
+    n - n / 4
+}
+
+/// P6-409: the series of a long run: one row per step in the form of Cyber-GPU's note C-192_F7_pachet (`ab1478c`,
+/// read by `f7_long::parse_long_rows` from `pas-lung` on): `pas-lung <k>: pierderea <x> norma <y>` (the norm before the
+/// clipping, `res[0]`), then one summary row (the mean loss on the last quarter and on every window of 50, the median
+/// of the norms).
+fn long_513_lines(p: &str, tag: &str, losses: &[f32], norms: &[f32], steps: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let n = losses.len().min(norms.len());
+    for (k, (l, g)) in losses[..n].iter().zip(norms[..n].iter()).enumerate() {
+        out.push(format!("{}: kronos --gpu: {}: pas-lung {}: pierderea {:.6} norma {:.6}", p, tag, k + 1, l, g));
+    }
+    let t = long_513_tail(n);
+    let windows = losses[..n].chunks(LONG_513_ROW).map(|w| format!("{:.4}", mean_f32(w))).collect::<Vec<String>>().join(" ");
+    out.push(format!(
+        "{}: kronos --gpu: {}: pasii lungi (--pasi-513 {}, P6-409): {} pasi rulati din {}; pierderea medie pe ultimul sfert (pasii {}-{}) {:.5}; pe ferestre de {}: {}; mediana normelor {:.5}; pierderea pasul 1 {:.4}, ultimul {:.4}",
+        p, tag, steps, n, steps, t + 1, n, mean_f32(&losses[t..n]), LONG_513_ROW, windows, median_f32(&norms[..n]),
+        losses.first().copied().unwrap_or(f32::NAN), losses[..n].last().copied().unwrap_or(f32::NAN)
+    ));
+    out
+}
+
+/// P6-409: what a long run leaves for the LL rule (the witness, then F7 with the same steps, batch and data).
+#[derive(Clone)]
+struct LongRun513 {
+    fa: bool,
+    bsz: usize,
+    tl: usize,
+    steps: usize,
+    real: bool,
+    losses: Vec<f32>,
+    norms: Vec<f32>,
+}
+
+/// P6-409: the last whole witness run (`--pas-atentie-fa` off) of this power-on with `--pasi-513 N`.
+static LONG_513_WITNESS: crate::sched::Mutex<Option<LongRun513>> = crate::sched::Mutex::new(None);
+
+/// P6-409: the LL rule of Cyber-GPU (§29.3 of their plan, written before the board; note C-192_F7_pachet, `ab1478c`;
+/// their reader is `f7_long::judge_long`), as the OS computes it from the two series: LL-1 the mean loss on steps
+/// 751-1 000 (a shorter run: its last quarter) within 1 %; LL-2 the 50-step moving average of F7's loss at most 2 % above
+/// the witness's, at every step from 51 on; LL-3 the median of norm_F7 / norm_M within 5 % and at most 20 steps per
+/// 1 000 with |norm_F7 / norm_M - 1| > 5 %, every number finite. Informative: Cyber-GPU writes the verdict.
+struct Ll513 {
+    finite: bool,
+    l1: f64,
+    l2: f64,
+    l2_at: usize,
+    l3: f64,
+    out5: usize,
+    max_out: usize,
+    pass: [bool; 3],
+}
+
+fn ll_513(ml: &[f32], mn: &[f32], fl: &[f32], fnorm: &[f32]) -> Option<Ll513> {
+    let n = ml.len();
+    if n == 0 || mn.len() != n || fl.len() != n || fnorm.len() != n {
+        return None;
+    }
+    let finite = [ml, mn, fl, fnorm].iter().all(|v| v.iter().all(|x| x.is_finite())) && ml.iter().chain(mn.iter()).all(|x| *x > 0.0);
+    let (a, b) = if n >= 1000 { (750, 1000) } else { (long_513_tail(n), n) };
+    let l1 = (mean_f32(&fl[a..b]) / mean_f32(&ml[a..b]) - 1.0).abs();
+    let (mut l2, mut l2_at) = (f64::NEG_INFINITY, 0usize);
+    for e in LONG_513_ROW..n {
+        let d = mean_f32(&fl[e + 1 - LONG_513_ROW..=e]) / mean_f32(&ml[e + 1 - LONG_513_ROW..=e]) - 1.0;
+        if d > l2 {
+            l2 = d;
+            l2_at = e + 1;
+        }
+    }
+    let ratios: Vec<f32> = mn.iter().zip(fnorm.iter()).map(|(m, f)| f / m).collect();
+    let l3 = median_f32(&ratios);
+    let out5 = ratios.iter().filter(|r| !(((**r as f64) - 1.0).abs() <= 0.05)).count();
+    let max_out = 20 * n / 1000;
+    let pass = [finite && l1 <= 0.01, finite && l2 <= 0.02, finite && (l3 - 1.0).abs() <= 0.05 && out5 <= max_out];
+    Some(Ll513 { finite, l1, l2, l2_at, l3, out5, max_out, pass })
+}
+
+/// P6-409: keeps a whole witness run; after a whole F7 run with the same steps, batch, context and data, the LL rows.
+fn long_513_pair(p: &str, tag: &str, run: LongRun513) -> Vec<String> {
+    let whole = run.losses.len() == run.steps && run.norms.len() == run.steps;
+    if !whole {
+        return Vec::new();
+    }
+    let mut w = LONG_513_WITNESS.lock();
+    if !run.fa {
+        *w = Some(run);
+        return alloc::vec![format!("{}: kronos --gpu: {}: regula LL (P6-409): martorul tinut minte pentru randul F7 din aceeasi pornire", p, tag)];
+    }
+    let Some(m) = w.as_ref().filter(|m| (m.bsz, m.tl, m.steps, m.real) == (run.bsz, run.tl, run.steps, run.real)) else {
+        return alloc::vec![format!("{}: kronos --gpu: {}: regula LL (P6-409): niciun martor cu aceiasi pasi, lot si date inainte in aceasta pornire — doar seria F7", p, tag)];
+    };
+    let Some(ll) = ll_513(&m.losses, &m.norms, &run.losses, &run.norms) else {
+        return Vec::new();
+    };
+    let yes = |b: bool| if b { "DA" } else { "NU" };
+    let (a, b) = if run.steps >= 1000 { (751, 1000) } else { (long_513_tail(run.steps) + 1, run.steps) };
+    alloc::vec![format!(
+        "{}: kronos --gpu: {}: regula LL (Cyber-GPU §29.3, socotita de OS, informativ; verdictul il scrie Cyber-GPU cu f7_long){}: F7 fata de martor, {} pasi, lot {}: numere finite: {}; LL-1 pierderea medie pe pasii {}-{} abaterea {:.4} % (<= 1 %: {}); LL-2 cea mai mare medie pe {} pasi F7 / martor - 1 = {:+.4} % la pasul {} (<= +2 %: {}); LL-3 mediana normelor F7 / martor {:.4}, pasi iesiti din +-5 %: {} (cel mult {}): {}; toate trei: {}",
+        p, tag, if run.steps < 1000 { " (sub 1 000 de pasi: regula nu judeca)" } else { "" }, run.steps, run.bsz, yes(ll.finite), a, b, 100.0 * ll.l1, yes(ll.pass[0]), LONG_513_ROW, 100.0 * ll.l2, ll.l2_at, yes(ll.pass[1]),
+        ll.l3, ll.out5, ll.max_out, yes(ll.pass[2]), if ll.pass.iter().all(|x| *x) { "DA" } else { "NU" }
+    )]
+}
+
+/// P6-409: the check of the check: a series against itself passes all three; F7 3 % higher on the last quarter fails
+/// LL-1; 3 % higher on the first 50 fails LL-2 only (worst at step 51); a NaN fails all; 30 norms 10 % away fail LL-3
+/// only; series of unequal length give nothing; the shown steps are 1-10, every 100th and the last.
+fn long_513_self_test() -> bool {
+    let n = 1000usize;
+    let ml: Vec<f32> = (0..n).map(|k| 2.0 - 0.0008 * k as f32 + 0.05 * ((k * 7 % 13) as f32 / 13.0)).collect();
+    let mn: Vec<f32> = (0..n).map(|k| 1.0 + 0.3 * ((k * 11 % 17) as f32 / 17.0)).collect();
+    let same = ll_513(&ml, &mn, &ml, &mn).is_some_and(|l| l.pass == [true, true, true] && l.out5 == 0 && l.max_out == 20 && l.finite);
+    let tail: Vec<f32> = ml.iter().enumerate().map(|(k, x)| if k >= 750 { x * 1.03 } else { *x }).collect();
+    let tail_ok = ll_513(&ml, &mn, &tail, &mn).is_some_and(|l| l.pass == [false, false, true] || l.pass == [false, true, true]);
+    let tail_l1 = ll_513(&ml, &mn, &tail, &mn).is_some_and(|l| !l.pass[0]);
+    let head: Vec<f32> = ml.iter().enumerate().map(|(k, x)| if k < 50 { x * 1.03 } else { *x }).collect();
+    let head_ok = ll_513(&ml, &mn, &head, &mn).is_some_and(|l| l.pass == [true, false, true] && l.l2_at == 51);
+    let mut nan = ml.clone();
+    nan[500] = f32::NAN;
+    let nan_ok = ll_513(&ml, &mn, &nan, &mn).is_some_and(|l| !l.finite && l.pass == [false, false, false]);
+    let nrm: Vec<f32> = mn.iter().enumerate().map(|(k, x)| if k % 33 == 0 && k < 990 { x * 1.1 } else { *x }).collect();
+    let nrm_ok = ll_513(&ml, &mn, &ml, &nrm).is_some_and(|l| l.pass == [true, true, false] && l.out5 == 30);
+    let len_ok = ll_513(&ml, &mn, &ml[..999], &mn[..999]).is_none();
+    let shown = (1..=n).filter(|s| long_513_shown(true, BOARD_SHOWN_513, *s, n)).count() == 10 + 9 + 1
+        && long_513_shown(false, BOARD_SHOWN_513, 517, n)
+        && (1..=4).filter(|s| long_513_shown(true, SIM_SHOWN_513, *s, 4)).count() == 3;
+    same && tail_ok && tail_l1 && head_ok && nan_ok && nrm_ok && len_ok && shown && long_513_tail(1000) == 750
 }
 
 /// P6-175: what one resident run leaves for the comparison glued / not glued.

@@ -104,6 +104,7 @@ kronos-gpu-antrenare-513-gelu-inainte 713
 kronos-gpu-antrenare-513-gelu-lipit 844
 kronos-gpu-antrenare-513-lipit-placi 526
 kronos-gpu-antrenare-513-lot 747
+kronos-gpu-antrenare-513-pasi 1100
 kronos-gpu-antrenare-513-lot-prin-ram 638
 kronos-gpu-antrenare-513-mixt 691
 kronos-gpu-antrenare-513-mixt-rapid 646

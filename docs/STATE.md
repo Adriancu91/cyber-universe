@@ -6,13 +6,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 12:35 – 12:50 RO** — prima sesiune după repornirea din ședința C-190 (`REPORNIT: cyber-universe` 12:05).
-  Făcută **doar curățenia C-191** (nimic nu s-a șters, fără cod, fără Release): copiile întregi în `docs/arhiva/2026-12-08/`,
-  `STATE.md` scurt, istoria în `docs/jurnal/2026-10|11|12.md`, `TASKS.md` = „Coada” + deschise + tabelul fazelor,
-  `BLOCKERS.md` doar cele active, `CLAUDE.md` și `SCHEDULE.md` la zi, `docs/RAMURI.md` (inventarul ramurilor),
-  `docs/NOTITE-TESTE.md`. În hub: `stare/cyber-universe.md` scurt, F2 / F4 și jurnalul din oct–nov în arhivă.
-- **Oprire după curățenie (C-191):** sesiunile următoare **nu iau coada** până nu scrie centrul `verificat` la C-191 în
-  `COMENZI.md` din hub. Până atunci: doar CI roșu pe `main` (dacă apare) sau o comandă nouă pentru `cyber-universe`.
+- **2026-12-08 14:35 – 15:50 RO** — `verificat` la C-191 (centrul, 14:10); făcută **C191-2 = P6-409 `--pasi-513 N`**
+  (proba lungă F7, SG-1 b): pasul #513 de N ori (10–2 000); cu `--date-reale` pașii 1–10 = S141, restul cu același
+  generator; rânduri pe pas rărite, după pași `pas-lung <k>: pierderea <x> norma <y>` pe fiecare pas (formatul notei Cyber-GPU
+  `C-192_F7_pachet`) + rezumatul, regula LL (definițiile `f7_long`) socotită la rândul F7 după martorul
+  din aceeași pornire (informativ; verdictul e al Cyber-GPU). Scenariul nou `kronos-gpu-antrenare-513-pasi`. Detalii: `docs/jurnal/2026-12.md`.
+  Rândurile pachetului F7 (aceeași pornire, în ordine; martor + 2 variante, E10), pentru candidatul `[candidat]`:
+  - martorul, 1 000 de pași: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000`
+  - F7, 1 000 de pași: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000`
+  - F7 lot 12 (rândul vechi, 10 pași): `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --lot-513 12`
 
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 631 verde** (42 / 42 joburi); ultimul Release **`os-631`** (`91cdc64`).
@@ -31,15 +33,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a laboratorului TUF (o unim după `PREDARE → cyber-universe`). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum: nimic** — aștept `verificat` de la centru la C-191.
-- După `verificat`: **Coada** din `docs/TASKS.md`, de sus în jos. Prima e **Q-2 `--pasi-513 N`**: rândul `--date-reale`
-  are azi fix 10 pași (oracolul S141; `real_batches_513` refuză altceva); cu `--pasi-513 N` (martor față de F7 în același
-  rând, aceleași poziții pentru pașii 1–10) se pot 500–2 000 de pași pe variantă (~70 ms pe pas, în fereastra de 600 s,
-  1 800 s cu `--viteza-1800`). Apoi rândurile pachetului F7 (proba de cauză, proba lungă, lot 12). ~1 sesiune + 1 CI.
+- Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul). Predicția: martorul
+  pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141), ~70 ms pe pas → 1 000 de pași ≈ 70–90 s;
+  F7 ~64 ms pe pas; verdictul F7 = regula LL a Cyber-GPU (§29.3) pe cele două serii.
+- **C191-2b** proba de cauză F7 (SG-1 a): normele pe 75 de grupuri la pașii 1–10 (nota `C-192_F7_pachet.md`, `ab1478c`;
+  dependența cyber-gpu de adus de la `a7e9f53` la `ab1478c`) — e următorul rând liber din Coadă.
+- Apoi restul **Cozii** din `docs/TASKS.md`: C191-3 banda rapidă (`cand-NNNx` primit ca `os-NNN`, `candidat.sh` nu șterge un
+  candidat cu probă în așteptare, rândul scurt de probă), C191-4 E10, C191-5 CI în trepte (planul întâi).
 
 ## Ce aștept de la alții
-- **Centrul:** `verificat` la C-191; proba pe placă a rândurilor (doar centrul le pornește).
-- **Cyber-GPU:** cauza abaterii F7 (C-192 nr. 2) → PREDARE dacă schimbă ceva.
+- **Centrul:** proba pe placă a rândurilor P6-409 (doar centrul le pornește).
+- **Cyber-GPU:** cauza abaterii F7 (C-192 nr. 2) → PREDARE dacă schimbă ceva; verdictul LL pe seriile P6-409 (rândurile `pas-lung`; în raport au în față `…: kronos --gpu: <eticheta>: `).
 - **Laboratorul TUF:** `PREDARE → cyber-universe` pentru N2 (C-193 nr. 2).
 - **Adrian (la vizita de diseară, 8 dec 18–19, SG-9):** formatarea SSD-ului SATA (C-188), proba paznicului (P6-351),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Le pornește centrul, cu el de față.

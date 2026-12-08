@@ -776,6 +776,19 @@ pub fn s141_tables(numar: usize) -> Option<(&'static [(f32, f32); 10], &'static 
     }
 }
 
+/// P6-409: the most steps `--date-reale` draws (`--pasi-513 N`, as `ciclu::TRAIN_513_STEPS_MAX`).
+pub const REAL_STEPS_MAX: usize = 2000;
+
+/// P6-409: steps 1-10 of a longer draw are S141's own (one generator, drawn in order), checked without data.
+pub fn real_positions_long_self_test() -> bool {
+    let short = real_positions(REAL_TOTAL, 6, 512, 10);
+    let long = real_positions(REAL_TOTAL, 6, 512, 40);
+    match (short, long) {
+        (Ok(s), Ok(l)) => l.len() == 40 && l[..10] == s[..] && real_positions_match(6, &l[..10]) && l[10] != l[9],
+        _ => false,
+    }
+}
+
 /// P6-261: the window positions of `steps` steps of `numar` drawn as S141 drew them (one generator seeded 1134,
 /// `torch.randint(total - context - 1, (numar,))` per step).
 pub fn real_positions(total: u64, numar: usize, context: u64, steps: usize) -> Result<Vec<Vec<u64>>, String> {
@@ -809,8 +822,9 @@ pub fn real_positions_self_test() -> bool {
 /// P6-261: the batches of `--date-reale`: Kronos's data (checked as Kronos checks it), S141's positions (steps 1 and 10
 /// checked against `loturi.i64` before anything is used), the windows read across chunks. Only batch 2 or 6 × 512.
 pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<BoardBatches, String> {
-    if s141_tables(numar).is_none() || context != 512 || steps != 10 {
-        return Err(format!("--date-reale: oracolul S141 are doar lot 2 sau 6 x 512, 10 pasi (cerut {} x {}, {} pasi)", numar, context, steps));
+    // P6-409 (`--pasi-513 N`): more than 10 steps go on with the same generator after S141's 10 (steps 1-10 unchanged).
+    if s141_tables(numar).is_none() || context != 512 || !(10..=REAL_STEPS_MAX).contains(&steps) {
+        return Err(format!("--date-reale: oracolul S141 are doar lot 2 sau 6 x 512, 10-{} pasi (cerut {} x {}, {} pasi)", REAL_STEPS_MAX, numar, context, steps));
     }
     let dir = date_bucati::DIRS
         .iter()
@@ -828,7 +842,7 @@ pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<Bo
         return Err(String::from("--date-reale: generatorul nu da valorile PyTorch de referinta"));
     }
     let pos = real_positions(ix.total, numar, context as u64, steps)?;
-    if !real_positions_match(numar, &pos) {
+    if !real_positions_match(numar, &pos[..10]) {
         return Err(format!("--date-reale: pozitiile trase (pasul 1 {:?}) nu sunt cele din loturi.i64 al lui S141", pos[0]));
     }
     let mut batches = Vec::with_capacity(steps);
