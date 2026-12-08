@@ -1258,7 +1258,13 @@ pub fn replaced_size(b: &LBox, cb_w: f32, cb_h: Option<f32>) -> (f32, f32) {
     let w = s.width.map(|v| lp(v, cb_w)).map(|v| if s.border_box_sizing { (v - ph).max(0.0) } else { v });
     // width: stretch fills the containing block, margins out.
     let w = w.or_else(|| (s.width_kw == 4).then(|| (cb_w - s.margin[1].map_or(0.0, |m| lp(m, cb_w)) - s.margin[3].map_or(0.0, |m| lp(m, cb_w)) - ph).max(0.0)));
-    let h = spec_height(s, cb_h, pv);
+    // height: stretch fills a definite containing block height, margins out.
+    let h = spec_height(s, cb_h, pv).or_else(|| {
+        (s.height_kw == 4 && s.height.is_none()).then_some(cb_h).flatten().map(|c| {
+            let m = |i: usize| s.margin[i].map_or(0.0, |m| lp(m, cb_w));
+            (c - m(0) - m(2) - pv).max(0.0)
+        })
+    });
     let (iw, ih) = b.intrinsic.unwrap_or((0.0, 0.0));
     let natural = if ih > 0.0 && !b.no_ratio { iw / ih } else { 0.0 };
     // aspect-ratio: `auto <ratio>` keeps the picture's own ratio when it has one; `<ratio>` alone replaces it.

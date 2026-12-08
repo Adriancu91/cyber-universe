@@ -1952,3 +1952,17 @@ fn stretched_replaced_block_fills_the_band_beside_a_float() {
     let c = bb(&d, &l, "#c");
     assert_eq!((c.x, c.w), (100.0, 100.0));
 }
+
+#[test]
+fn abspos_stretch_starts_at_the_static_position() {
+    // Both insets auto: the stretched box runs from its static position (50, 50) to the 150px containing block's
+    // far edges; a replaced box (canvas) too, whatever its ratio.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flow-root;position:relative;width:150px;height:150px"><div style="margin:50px 0 0 50px"><div id=a style="position:absolute;width:stretch;height:stretch"></div><canvas id=c width=50 height=25 style="position:absolute;width:stretch;height:stretch"></canvas></div></div>"#,
+        800.0,
+    );
+    let a = bb(&d, &l, "#a");
+    assert_eq!((a.x, a.y, a.w, a.h), (50.0, 50.0, 100.0, 100.0));
+    let c = bb(&d, &l, "#c");
+    assert_eq!((c.w, c.h), (100.0, 100.0));
+}

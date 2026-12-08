@@ -227,13 +227,25 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
         let mr = s.margin[1].map_or(0.0, |m| lp(m, cb.w));
         let mt = s.margin[0].map_or(0.0, |m| lp(m, cb.w));
         let mb = s.margin[2].map_or(0.0, |m| lp(m, cb.w));
+        // The insets that bound a stretched size: with both auto, the static position stands for the start one
+        // (CSS Position 3 §4.1).
+        let (sl, sr) = match (l, r) {
+            (None, None) => ((sx - cb.x).max(0.0), 0.0),
+            _ => (l.unwrap_or(0.0), r.unwrap_or(0.0)),
+        };
+        let (st, sb) = match (t, bt) {
+            (None, None) => ((sy - cb.y).max(0.0), 0.0),
+            _ => (t.unwrap_or(0.0), bt.unwrap_or(0.0)),
+        };
         let mut new_abs = Vec::new();
         let (w, h);
         {
             let mut cx = Cx { fonts, boxes: &mut lay.boxes, viewport: lay.viewport, abs: Vec::new(), widths: BTreeMap::new(), doc_root: None, icb_h: None, grid_sub: Default::default(), clamping: false, clamp_n: None, given_h: None, grid_rows_hint: None, quirks: lay.quirks, stretch_open: (false, false) };
             let kind = cx.boxes[b].kind;
             if kind == Kind::Replaced {
-                let (rw, rh) = replaced_size(&cx.boxes[b], cb.w, Some(cb.h));
+                let sw = if s.width_kw == 4 { cb.w - sl - sr } else { cb.w };
+                let sh = if s.height_kw == 4 { cb.h - st - sb } else { cb.h };
+                let (rw, rh) = replaced_size(&cx.boxes[b], sw, Some(sh));
                 w = rw;
                 h = rh;
                 cx.boxes[b].root = true;
@@ -258,7 +270,7 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     // A table's auto width is its fit-content width even between two insets (CSS Tables 3 §3.9.1).
                     (None, Some(l), Some(r)) if kind != Kind::Table => (cb.w - l - r - ml - mr - ph).max(0.0),
                     // width: stretch fills the containing block between the insets (CSS Sizing 4 §6.1).
-                    (None, l, r) if s.width_kw == 4 && kind != Kind::Table => (cb.w - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - ph).max(0.0),
+                    (None, _, _) if s.width_kw == 4 && kind != Kind::Table => (cb.w - sl - sr - ml - mr - ph).max(0.0),
                     _ => {
                         let avail = (cb.w - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - ph).max(0.0);
                         if let (Some(t), Some(bb), None) = (t, bt, s.height) {
@@ -287,7 +299,7 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     .or_else(|| match (t, bt) {
                         (Some(t), Some(bb)) if s.height.is_none() => Some((cb.h - t - bb - mt - mb - pv).max(0.0)),
                         // height: stretch, likewise between the vertical insets
-                        (t, bb) if s.height.is_none() && s.height_kw == 4 => Some((cb.h - t.unwrap_or(0.0) - bb.unwrap_or(0.0) - mt - mb - pv).max(0.0)),
+                        _ if s.height.is_none() && s.height_kw == 4 => Some((cb.h - st - sb - mt - mb - pv).max(0.0)),
                         _ => None,
                     })
                     // min / max-height first: the children's percentages resolve against the used height (§10.7).

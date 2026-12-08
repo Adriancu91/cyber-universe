@@ -935,3 +935,8 @@
 ### Lotul 127 — element înlocuit întins lângă un float
 
 - Un element înlocuit de bloc (canvas, imagine) cu `width: stretch` umple banda liberă de lângă float-uri, nu tot blocul (CSS Sizing 4 §6.1, CSS 2.1 §9.5) (inspirație: testele WPT `stretch/replaced-next-to-float-1`, `-2`).
+
+### Lotul 128 — `stretch` absolut de la poziția statică; înălțimea întinsă a elementelor înlocuite
+
+- Un element absolut cu ambele inseturi `auto` pe o axă se întinde de la poziția lui statică până la marginea blocului care îl conține (CSS Position 3 §4.1); cu un singur inset `auto`, acela contează ca 0.
+- `height: stretch` la un element înlocuit (canvas, imagine) umple înălțimea definită a blocului care îl conține, minus margini, borduri și padding (inspirație: testele WPT `stretch/positioned-replaced-1` … `-3`, `positioned-non-replaced-1`, `flexbox-flex-base-size-002`, `stretch-anonymous-block-001`).
