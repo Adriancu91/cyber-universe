@@ -1375,3 +1375,15 @@ fn flex_items_measure_with_their_stretched_cross_size() {
     );
     assert_eq!(bb(&d, &l, "#f").w, 100.0);
 }
+
+#[test]
+fn stretched_flex_items_measure_through_their_ratio() {
+    // A stretched aspect-ratio box and a stretched square image each take 100px of width in a 100px-tall row.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=a style="display:inline-flex;height:100px"><div style="aspect-ratio:1/1"></div></div>
+        <div id=b style="display:inline-flex;height:100px"><canvas width=20 height=20></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+}

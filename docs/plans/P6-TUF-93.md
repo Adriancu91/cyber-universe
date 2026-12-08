@@ -707,3 +707,7 @@
 ### Lotul 74 — flex: lățimea măsurată cu înălțimea dată
 
 - Când un container flex pe un rând are înălțime definită, fiecare element își măsoară lățimea cu înălțimea pe care o va primi (procentuală sau întinsă), ca o imagine cu `height:100%` să-și ia lățimea din proporții (Flexbox §9.8; inspirație: testul WPT `aspect-ratio-intrinsic-size-001`).
+
+### Lotul 75 — flex: elemente întinse măsurate prin proporții
+
+- Un element întins pe înălțimea unui rând flex definit (o cutie cu `aspect-ratio` sau o imagine) își măsoară lățimea din acea înălțime și proporția lui (Flexbox §9.8, §9.9; inspirație: testele WPT `aspect-ratio-intrinsic-size-003`, `-006`).

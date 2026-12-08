@@ -739,7 +739,19 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         if let Some(g) = given {
             cx.given_h = Some((k, g));
         }
+        // A stretched replaced item is measured as if that height were its own.
+        let stretched_img = given.is_some() && matches!(cx.boxes[k].kind, Kind::Replaced) && cx.boxes[k].style.height.is_none();
+        let own = cx.boxes[k].style.clone();
+        if let (true, Some(g)) = (stretched_img, given) {
+            let pv = if own.border_box_sizing { let (p, bd) = edges(&own, 0.0); p.v() + bd.v() } else { 0.0 };
+            Rc::make_mut(&mut cx.boxes[k].style).height = Some(Lp::Px(g + pv));
+            cx.widths.remove(&k);
+        }
         let (a, z) = intrinsic::margin_box_widths(cx, k);
+        if stretched_img {
+            cx.boxes[k].style = own;
+            cx.widths.remove(&k);
+        }
         cx.given_h = saved;
         maxes.push(z);
         if row {
