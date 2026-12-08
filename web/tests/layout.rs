@@ -1387,3 +1387,21 @@ fn stretched_flex_items_measure_through_their_ratio() {
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
     assert_eq!(bb(&d, &l, "#b").w, 100.0);
 }
+
+#[test]
+fn body_overflow_goes_to_the_viewport() {
+    // With the root's overflow visible, the body's `overflow: hidden` belongs to the viewport: the body is no new
+    // formatting context and its child's top margin still collapses through it.
+    let (d, l) = lay(r#"<!DOCTYPE html><body style="overflow:hidden;margin:0"><p style="margin:20px 0">x</p>"#, 800.0);
+    assert_eq!(bb(&d, &l, "body").y, 20.0);
+}
+
+#[test]
+fn stretched_grid_images_measure_through_their_ratio() {
+    // A square image stretched to a 100px row gives its column 100px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=g style="display:inline-grid;grid-template-rows:100px"><canvas width=20 height=20 style="align-self:stretch"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#g").w, 100.0);
+}

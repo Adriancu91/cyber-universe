@@ -711,3 +711,8 @@
 ### Lotul 75 — flex: elemente întinse măsurate prin proporții
 
 - Un element întins pe înălțimea unui rând flex definit (o cutie cu `aspect-ratio` sau o imagine) își măsoară lățimea din acea înălțime și proporția lui (Flexbox §9.8, §9.9; inspirație: testele WPT `aspect-ratio-intrinsic-size-003`, `-006`).
+
+### Lotul 76 — overflow pe body, imagini întinse în grid
+
+- `overflow` pus pe body, când rădăcina îl are `visible`, aparține ferestrei (CSS Overflow §3.3): body nu mai pornește un context de bloc nou, iar marginile copiilor trec prin el ca de obicei.
+- O imagine (sau o cutie cu proporție) întinsă pe un rând fix din grid își dă coloanei lățimea din acea înălțime (inspirație: testele WPT `grid-items/aspect-ratio-004`, `-005`).

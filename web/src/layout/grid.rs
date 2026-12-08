@@ -607,13 +607,31 @@ fn fixed_rows_of(rows: &Axis, row_shift: usize, cs: &ComputedStyle, it: &GItem, 
 
 /// An item's (min-content, max-content) margin-box widths; a percentage height in fixed rows resolves against them
 /// while measuring (so a ratio inside turns it into a width).
-fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>) -> (f32, f32) {
+fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>, cs: &ComputedStyle) -> (f32, f32) {
     // (A replaced item gets the area's height itself: it resolves its own percentage.)
     let replaced = cx.boxes[it.bx].kind == Kind::Replaced;
     let pct = it.s.height.is_some_and(|h| h.has_pct()) || (replaced && (it.s.max_height.is_some_and(|h| h.has_pct()) || it.s.min_height.has_pct()));
-    let given = area_h.filter(|_| pct).and_then(|h| {
-        if replaced { Some(h) } else { spec_height(&it.s, Some(h), it.pad.v() + it.bd.v()) }
-    });
+    // An item with a ratio stretched to a fixed area height takes its width from that height.
+    let pv = it.pad.v() + it.bd.v();
+    let stretched = (replaced || it.s.aspect_ratio.is_some())
+        && it.s.height.is_none()
+        && it.s.height_kw == 0
+        && self_align(it.s.align_self, cs.align_items, true) == Align::Stretch
+        && it.margin[0].is_some()
+        && it.margin[2].is_some();
+    let st = area_h.filter(|_| stretched).map(|a| clamp_h(&it.s, (a - it.m(0) - it.m(2) - pv).max(0.0), Some(a), pv));
+    if let (true, Some(h)) = (replaced, st) {
+        let own = cx.boxes[it.bx].style.clone();
+        Rc::make_mut(&mut cx.boxes[it.bx].style).height = Some(Lp::Px(h + if own.border_box_sizing { pv } else { 0.0 }));
+        cx.widths.remove(&it.bx);
+        let r = intrinsic::margin_box_widths(cx, it.bx);
+        cx.boxes[it.bx].style = own;
+        cx.widths.remove(&it.bx);
+        return r;
+    }
+    let given = st.or(area_h.filter(|_| pct).and_then(|h| {
+        if replaced { Some(h) } else { spec_height(&it.s, Some(h), pv) }
+    }));
     let Some(g) = given else { return intrinsic::margin_box_widths(cx, it.bx) };
     let saved = cx.given_h.replace((it.bx, g));
     let r = intrinsic::margin_box_widths(cx, it.bx);
@@ -996,7 +1014,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                     contribs.extend(sub_contribs(&raw, it, 0, col_gap));
                     continue;
                 }
-                let (mn, mx) = item_widths(cx, it, area_rows(it));
+                let (mn, mx) = item_widths(cx, it, area_rows(it), &cs);
                 contribs.push(Contrib { span: (it.col.0 as usize, it.col.1 as usize), min: mn, max: mx });
             }
             let stretch_cols = matches!(cs.justify_content, Align::Normal | Align::Stretch);
@@ -1322,7 +1340,7 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         }
         let spec_h = cs.height.and_then(|h| h.resolve_opt(None)).map(|h| if cs.border_box_sizing { (h - edges(&cs, 0.0).0.v() - edges(&cs, 0.0).1.v()).max(0.0) } else { h });
         let row_gap = cs.row_gap.map_or(0.0, |g| g.resolve_opt(spec_h).unwrap_or_else(|| lp(g, 0.0)));
-        let (mn, mx) = item_widths(cx, it, fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h));
+        let (mn, mx) = item_widths(cx, it, fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h), &cs);
         let span = (it.col.0 as usize, it.col.1 as usize);
         mins.push(Contrib { span, min: mn, max: mn });
         maxs.push(Contrib { span, min: mn, max: mx });

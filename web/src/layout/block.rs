@@ -198,11 +198,19 @@ pub fn edges(s: &ComputedStyle, cb_w: f32) -> (super::Edges, super::Edges) {
 }
 
 /// True when the box starts a new block formatting context (CSS 2.1 §9.4.1).
-pub fn is_formatting_root(b: &LBox) -> bool {
+pub fn is_formatting_root(cx: &Cx, id: BoxId) -> bool {
+    let b = &cx.boxes[id];
     let s = &b.style;
+    // The body's overflow belongs to the viewport when the root has none (CSS Overflow 3 §3.3).
+    let to_viewport = || {
+        cx.doc_root.is_some_and(|r| {
+            let rs = &cx.boxes[r].style;
+            rs.overflow_x == Overflow::Visible && rs.overflow_y == Overflow::Visible && cx.boxes[r].children.first() == Some(&id) && b.kind == Kind::Block
+        })
+    };
     matches!(b.kind, Kind::InlineBlock | Kind::Replaced | Kind::Table | Kind::TableCell | Kind::TableCaption)
         || s.is_out_of_flow()
-        || s.overflow_x != Overflow::Visible && s.overflow_x != Overflow::Clip
+        || s.overflow_x != Overflow::Visible && s.overflow_x != Overflow::Clip && !to_viewport()
         || matches!(s.display, Display::FlowRoot | Display::Flex | Display::Grid | Display::InlineFlex | Display::InlineGrid)
         || s.used_line_clamp().is_some()
         // Layout and paint containment, and query containers (CSS Contain 2 §3.2, §3.4; Conditional 5 §6).
@@ -228,7 +236,7 @@ fn leading_margins(cx: &Cx, b: BoxId, cb_w: f32, m: &mut Margin) {
     }
     m.add(ks.margin[0].map_or(0.0, |v| lp(v, cb_w)));
     let (p, bd) = edges(ks, cb_w);
-    if !is_formatting_root(&cx.boxes[k]) && p.top + bd.top == 0.0 {
+    if !is_formatting_root(cx, k) && p.top + bd.top == 0.0 {
         leading_margins(cx, k, cb_w, m);
     }
 }
@@ -487,7 +495,7 @@ pub(super) fn settle_table_borders(cx: &mut Cx, b: BoxId) {
 pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_w: f32, cb_h: Option<f32>, cb_rtl: bool) {
     settle_table_borders(cx, b);
     let s = cx.boxes[b].style.clone();
-    let root = is_formatting_root(&cx.boxes[b]) || cx.doc_root == Some(b);
+    let root = is_formatting_root(cx, b) || cx.doc_root == Some(b);
     let mut frame = Frame::default();
     let (p, bd) = edges(&s, cb_w);
     frame.padding = p;
