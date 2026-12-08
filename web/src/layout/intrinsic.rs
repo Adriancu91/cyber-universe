@@ -132,6 +132,15 @@ pub fn margin_box_widths(cx: &mut Cx, k: BoxId) -> (f32, f32) {
         return (w + outer, w + outer);
     }
     let (mut mn, mut mx) = content_widths(cx, k);
+    // width: fit-content(<length>) contributes min(max-content, max(min-content, length)) to both sizes (CSS Sizing 4
+    // §6.2); a percentage there is cyclic, so it acts as auto.
+    if s.width_kw == 3
+        && let Some(Lp::Px(l)) = s.fit_limit
+    {
+        let l = if s.border_box_sizing { l - ph } else { l };
+        mn = mn.max(l).min(mx);
+        mx = mn;
+    }
     if let Some(Lp::Px(w)) = s.width {
         // A table's width is a minimum.
         mn = mn.max(w - ph);

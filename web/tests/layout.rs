@@ -1882,3 +1882,14 @@ fn floating_root_shrinks_to_the_right() {
     assert_eq!(bb(&d, &l, "html").x, 700.0);
     assert_eq!(bb(&d, &l, "#c").x, 700.0);
 }
+
+#[test]
+fn fit_content_length_contributes_to_a_min_content_parent() {
+    // Two 60px inline blocks under width: fit-content(100px): min-content 60, max-content 120, so the item
+    // contributes 100px to the min-content parent.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=o style="width:min-content"><div style="width:fit-content(100px)"><div style="display:inline-block;width:60px"></div> <div style="display:inline-block;width:60px"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#o").w, 100.0);
+}

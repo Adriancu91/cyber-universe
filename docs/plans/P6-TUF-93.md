@@ -910,3 +910,7 @@
 ### Lotul 121 — rădăcina care plutește
 
 - Un element rădăcină (`html`) cu `float` se strânge la lățimea conținutului și plutește în blocul inițial (stânga sau dreapta), ca orice float (CSS 2.1 §9.5) (inspirație: testul WPT `float-root`).
+
+### Lotul 122 — `fit-content(<lungime>)` în lățimile intrinseci
+
+- Un bloc cu `width: fit-content(L)` contribuie la lățimea min-content / max-content a părintelui cu min(max-content, max(min-content, L)); cu un procent în loc de L (ciclic) contează ca `auto` (CSS Sizing 4 §6.2) (inspirație: testele WPT `fit-content-length-percentage-011`, `-014`).
