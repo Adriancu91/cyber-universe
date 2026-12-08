@@ -1152,7 +1152,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let sub = sub_axes(&it.s);
         if sub[0] || sub[1] {
             // A subgrid is laid out again in its area with the parent's tracks (Grid 2 §9.4).
-            let stretch = al == Align::Stretch && it.s.height.is_none() && it.margin[0].is_some() && it.margin[2].is_some();
+            let stretch = al == Align::Stretch && it.s.height.is_none() && it.s.height_kw == 0 && it.margin[0].is_some() && it.margin[2].is_some();
             if sub[1] || stretch {
                 ch = clamp_h(&it.s, (ah - it.m(0) - it.m(2) - pv).max(0.0), spec_h, pv);
             }
@@ -1167,7 +1167,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             if !sub[1] && !stretch {
                 ch = clamp_h(&it.s, h, Some(ah), pv);
             }
-        } else if al == Align::Stretch && it.s.height.is_none() && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
+        } else if al == Align::Stretch && it.s.height.is_none() && it.s.height_kw == 0 && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
             let want = clamp_h(&it.s, (ah - it.m(0) - it.m(2) - pv).max(0.0), spec_h, pv);
             if (want - ch).abs() > 0.01 {
                 ch = want;
@@ -1675,7 +1675,7 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
                 it.row = (a as i32, z as i32);
                 cx.grid_sub.given.push((it.bx, 1, sub_tracks(it, 1, &pos, &sizes, l.gap)));
                 (lane_size - it.m(0) - it.m(2) - pv).max(0.0)
-            } else if al == Align::Stretch && it.s.height.is_none() && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
+            } else if al == Align::Stretch && it.s.height.is_none() && it.s.height_kw == 0 && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
                 clamp_h(&it.s, (lane_size - it.m(0) - it.m(2) - pv).max(0.0), None, pv)
             } else if it.s.height.is_some_and(|v| v.has_pct()) {
                 // A percentage height is of the lane, now that it is sized.

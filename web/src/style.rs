@@ -465,6 +465,9 @@ pub struct ComputedStyle {
     pub max_width_kw: u8,
     pub fit_limit: Option<Lp>,
     pub height: Option<Lp>,
+    /// height: min-content / max-content / fit-content (1 / 2 / 3): the content height, but not `auto` (the box is
+    /// not stretched).
+    pub height_kw: u8,
     pub min_width: Lp,
     pub min_height: Lp,
     /// None = none.
@@ -676,6 +679,7 @@ impl ComputedStyle {
             max_width_kw: 0,
             fit_limit: None,
             height: None,
+            height_kw: 0,
             min_width: Lp::ZERO,
             min_height: Lp::ZERO,
             max_width: None,
@@ -872,7 +876,10 @@ impl ComputedStyle {
                 self.width_kw = src.width_kw;
                 self.fit_limit = src.fit_limit;
             }
-            Height => self.height = src.height,
+            Height => {
+                self.height = src.height;
+                self.height_kw = src.height_kw;
+            }
             MinWidth => {
                 self.min_width = src.min_width;
                 self.min_width_auto = src.min_width_auto;
@@ -1231,7 +1238,10 @@ impl ComputedStyle {
                 self.width_kw = size_kw(v);
                 self.fit_limit = if let Sv::FitLen(l) = v { len_lp(l, cx) } else { None };
             }
-            Height => self.height = lp(v),
+            Height => {
+                self.height = lp(v);
+                self.height_kw = size_kw(v).min(3);
+            }
             MinWidth => {
                 self.min_width = lp(v).unwrap_or(Lp::ZERO);
                 self.min_width_auto = kw(v) == "auto";

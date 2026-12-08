@@ -584,7 +584,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let lc = line_cross[li];
         for it in &mut items[a..z] {
             let al = align_of(&it.s, &cs);
-            let cross_auto = if row { it.s.height.is_none() } else { it.s.width.is_none() };
+            let cross_auto = if row { it.s.height.is_none() && it.s.height_kw == 0 } else { it.s.width.is_none() && matches!(it.s.width_kw, 0 | 4) };
             if al == Align::Stretch && cross_auto && it.margin[ax.cs].is_some() && it.margin[ax.ce].is_some() {
                 let pb = it.cross_pb(ax);
                 let want = (lc - it.m(ax.cs) - it.m(ax.ce) - pb).max(0.0);

@@ -685,3 +685,7 @@
 
 - Când se decide dacă o casetă cu `clear` are nevoie de spațiu de trecere (clearance), poziția ipotetică ține cont și de marginile de sus ale primilor copii, care se strâng cu a ei.
 - Dacă trecerea e necesară, marginile acelea sunt înghițite de ea: copilul începe chiar sub float (CSS 2.1 §9.5.2; inspirație: testele WPT `margin-collapse-039/040/041`).
+
+### Lotul 70 — înălțimi min-content / max-content / fit-content
+
+- `height: min-content` (și max-content, fit-content) dă înălțimea conținutului, dar nu e `auto`: un element din grid sau flex cu ea nu mai e întins pe rând / linie (CSS Sizing 3; inspirație: referințele din `grid-lanes/subgrid/.../gap/*`).

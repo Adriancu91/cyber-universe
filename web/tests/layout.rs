@@ -1315,3 +1315,15 @@ fn clearance_counts_and_absorbs_the_first_childs_top_margin() {
     // No clearance: 80px of margin already passes the float (it ends at 60 + 50 = 110 < 140).
     assert_eq!(bb(&d, &l, "#e").y, 60.0 + 80.0);
 }
+
+#[test]
+fn a_min_content_height_is_not_stretched() {
+    // height: min-content is the content height, but not auto: a grid or flex item with it is not stretched.
+    let (d, l) = lay(
+        r#"<div style="display:grid;grid-template-rows:100px"><div id=g style="height:min-content"><i style="display:block;height:20px"></i></div></div>
+        <div style="display:flex;height:100px"><div id=f style="height:max-content"><i style="display:block;height:30px"></i></div></div>"#,
+        300.0,
+    );
+    assert_eq!(bb(&d, &l, "#g").h, 20.0);
+    assert_eq!(bb(&d, &l, "#f").h, 30.0);
+}
