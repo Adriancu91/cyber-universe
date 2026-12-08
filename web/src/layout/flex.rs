@@ -856,7 +856,7 @@ pub fn intrinsic_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         return (mn, mx * k + g * (k - 1.0));
     }
     // A wrapping column of definite height: its lines break where the height runs out; they sit side by side.
-    if !row && cs.flex_wrap != FlexWrap::NoWrap && !cs.webkit_box && !cs.flex_balance && n > 1
+    if !row && cs.flex_wrap != FlexWrap::NoWrap && !cs.webkit_box && n > 1
         && let Some(h) = cx.icb_h
         && col_items.iter().all(|c| c.2.is_some())
     {

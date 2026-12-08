@@ -1541,3 +1541,13 @@ fn wrapping_flex_columns_of_fixed_height_are_as_wide_as_their_lines() {
     );
     assert_eq!(bb(&d, &l, "#f").w, 100.0);
 }
+
+#[test]
+fn balanced_flex_columns_measure_against_a_percentage_height() {
+    // A balanced column 100% of a 120px parent (100px inside its padding) puts four 25px items on two lines.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div id=p style="height:120px;width:max-content"><div style="display:flex;flex-wrap:balance;flex-direction:column;padding:10px;gap:10px;height:100%;box-sizing:border-box"><div style="width:25px;height:25px"></div><div style="width:25px;height:25px"></div><div style="width:25px;height:25px"></div><div style="width:25px;height:25px"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#p").w, 80.0);
+}

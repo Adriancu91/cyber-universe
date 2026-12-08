@@ -766,4 +766,8 @@
 ### Lotul 87 — flex: lățimea intrinsecă a coloanelor care se rup pe linii
 
 - Un container flex pe coloană, cu `flex-wrap` și înălțime definită, își calculează lățimea intrinsecă din liniile pe care le formează: elementele (cu mărime principală fixă) se împart pe linii unde se termină înălțimea, iar lățimea este suma celor mai late elemente din fiecare linie, plus spațiile dintre linii (Flexbox §9.9.1; inspirație: testele WPT `intrinsic-size/col-wrap-*`).
-- `balance-002` pierdut: trecea din întâmplare (și testul, și referința erau la fel de greșite); acum referința e corectă, iar `flex-wrap: balance` cu înălțime procentuală nu e încă tratat.
+- `balance-002` pierdut în lotul 87 (trecea din întâmplare: testul și referința erau la fel de greșite).
+
+### Lotul 88 — flex: coloane cu înălțime procentuală măsurate
+
+- O coloană flex cu înălțime procentuală își rezolvă procentul față de înălțimea părintelui și când i se măsoară lățimea, iar regula liniilor din lotul 87 se aplică și la `flex-wrap: balance` (recâștigă `balance-002`).
