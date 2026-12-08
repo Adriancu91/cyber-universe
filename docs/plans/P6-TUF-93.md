@@ -739,3 +739,7 @@
 
 - Un element înlocuit fără proporție naturală (de ex. un `svg` fără `viewBox`) cu `align-self: stretch` se întinde pe înălțimea rândului și când rândul își află mărimea abia la final (Grid §6.6; inspirație: testul WPT `grid-item-no-aspect-ratio-stretch-1`).
 - Încercat și lăsat: `flexbox_fbfc2` (ordinea de pictare între un container flex și un float pe care îl acoperă) — referința cere ca float-ul să fie acoperit, regulă pe care n-am găsit-o în CSS 2 Anexa E.
+
+### Lotul 82 — grid: pistele restrânse nu-și păstrează spațiul dintre ele
+
+- La întinderea pistelor `auto`, spațiul liber se calculează scăzând doar spațiile dintre pistele rămase; cele goale din `auto-fit` sunt restrânse cu tot cu spațiul lor (Grid §7.2.3.2, §11.8; inspirație: testele WPT `grid-content-distribution-with-collapsed-tracks-*`).

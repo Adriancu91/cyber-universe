@@ -794,7 +794,8 @@ fn size_tracks(defs: &[CTrack], contribs: &[Contrib], avail: Option<f32>, gap: f
     }
 
     let n = tracks.len();
-    let all_gaps = gap * n.saturating_sub(1) as f32;
+    // (collapsed tracks have their gaps collapsed too, §7.2.3.2)
+    let all_gaps = gap * (n - collapsed.iter().take(n).filter(|c| **c).count()).saturating_sub(1) as f32;
     // §11.6: grow the bases to their limits with the free space.
     if let Some(a) = avail {
         for _ in 0..n.max(1) {

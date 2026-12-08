@@ -1464,3 +1464,15 @@ fn grid_replaced_items_without_a_ratio_stretch() {
     let (d, l) = lay(r#"<!DOCTYPE html><div style="display:inline-grid;height:250px;width:350px"><svg id=a style="align-self:stretch;justify-self:stretch"></svg></div>"#, 800.0);
     assert_eq!(bb(&d, &l, "#a").h, 250.0);
 }
+
+#[test]
+fn collapsed_auto_fit_tracks_take_no_gap_from_stretching() {
+    // Six 25px auto-fit columns fit in 200px with 10px gaps; three stay (columns 1, 3, 4) and share 200px less two
+    // gaps: 60px each.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:grid;width:200px;grid-template-columns:repeat(auto-fit,minmax(25px,auto));column-gap:10px"><div id=a style="grid-column:3"></div><div style="grid-column:4"></div><div style="grid-column:1"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 60.0);
+    assert_eq!(bb(&d, &l, "#a").x, 70.0);
+}
