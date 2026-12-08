@@ -902,3 +902,7 @@
 ### Lotul 119 — `overflow` pe un tabel nu taie titlul
 
 - `overflow: hidden` pe un tabel taie doar rândurile (cutia tabelului); titlul (`caption`) stă alături, în învelișul tabelului, și se desenează în afara tăieturii (CSS 2.1 §17.4, §11.1.1) (inspirație: testele WPT `s-11-1-1b-001`, `-008`, `-009`).
+
+### Lotul 120 — `min-height` / `max-height` la un element absolut, înaintea copiilor
+
+- Un element absolut își aplică `min-height` / `max-height` înainte să-și așeze copiii, ca procentele lor de înălțime să se raporteze la înălțimea folosită (CSS 2.1 §10.7) (inspirație: testele WPT `absolute-non-replaced-max-001`, `absolute-non-replaced-min-001`).

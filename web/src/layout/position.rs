@@ -285,7 +285,9 @@ pub fn layout_absolutes(lay: &mut Layout, fonts: &dyn Fonts, mut queue: Vec<AbsP
                     .or_else(|| match (t, bt) {
                         (Some(t), Some(bb)) if s.height.is_none() => Some((cb.h - t - bb - mt - mb - pv).max(0.0)),
                         _ => None,
-                    });
+                    })
+                    // min / max-height first: the children's percentages resolve against the used height (§10.7).
+                    .map(|h| clamp_h(&s, h, Some(cb.h), pv));
                 let mut f = super::Frame { padding: pad, border: bd, ..Default::default() };
                 f.content.w = w;
                 cx.boxes[b].frame = f;

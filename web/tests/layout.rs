@@ -1864,3 +1864,13 @@ fn empty_block_keeps_its_place_before_its_parents_bottom_margin() {
     assert_eq!(bb(&d, &l, "#p").y, 20.0);
     assert_eq!(bb(&d, &l, "#c").y, 20.0);
 }
+
+#[test]
+fn abspos_max_height_sizes_percentage_children() {
+    // height: 80px clamped to max-height: 40px; the child's 50% is of the used 40px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="position:absolute;width:40px;height:80px;max-height:40px"><div id=c style="height:50%"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").h, 20.0);
+}
