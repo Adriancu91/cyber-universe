@@ -680,3 +680,8 @@
 ### Lotul 68 — casete goale la capătul blocului
 
 - O casetă goală la sfârșitul unui bloc (marginile ei se strâng prin ea) stă după marginile strânse până acolo, nu și după marginea de jos a blocului părinte, care se strânge după ea (inspirație: testul WPT `normal-flow/width-percentage-002`; comportamentul browserelor, CSS 2.1 §8.3.1).
+
+### Lotul 69 — clear și marginile primului copil
+
+- Când se decide dacă o casetă cu `clear` are nevoie de spațiu de trecere (clearance), poziția ipotetică ține cont și de marginile de sus ale primilor copii, care se strâng cu a ei.
+- Dacă trecerea e necesară, marginile acelea sunt înghițite de ea: copilul începe chiar sub float (CSS 2.1 §9.5.2; inspirație: testele WPT `margin-collapse-039/040/041`).

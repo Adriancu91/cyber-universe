@@ -207,6 +207,29 @@ pub fn is_formatting_root(b: &LBox) -> bool {
         || s.container
 }
 
+/// Adds the top margins of `b`'s first in-flow block children that collapse with `b`'s own (each one's first child
+/// too, while the top stays open).
+fn leading_margins(cx: &Cx, b: BoxId, cb_w: f32, m: &mut Margin) {
+    if !cx.boxes[b].inlines.is_empty() {
+        return;
+    }
+    let Some(&k) = cx.boxes[b].children.iter().find(|&&k| {
+        let ks = &cx.boxes[k].style;
+        ks.float == Float::None && !matches!(ks.position, Position::Absolute | Position::Fixed)
+    }) else {
+        return;
+    };
+    let ks = &cx.boxes[k].style;
+    if ks.clear != crate::style::Clear::None {
+        return;
+    }
+    m.add(ks.margin[0].map_or(0.0, |v| lp(v, cb_w)));
+    let (p, bd) = edges(ks, cb_w);
+    if !is_formatting_root(&cx.boxes[k]) && p.top + bd.top == 0.0 {
+        leading_margins(cx, k, cb_w, m);
+    }
+}
+
 /// Empty children at the end of `b` sit after the margins collapsed so far, not after `b`'s own bottom margin.
 fn place_empty_ends(cx: &mut Cx, flow: &mut Flow, b: BoxId) {
     let at = flow.y + flow.pending.value();
@@ -483,6 +506,10 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         let fy = flow.floats.clear(l, r);
         let mut m = flow.pending;
         m.add(frame.margin.top);
+        // The hypothetical position counts the first children's top margins that collapse with this box's.
+        if !root && frame.padding.top + frame.border.top == 0.0 {
+            leading_margins(cx, b, cb_w, &mut m);
+        }
         if flow.y + m.value() < fy {
             flow.resolve(cx.boxes);
             flow.y = fy;
@@ -491,6 +518,12 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
             flow.cleared = true;
             cleared_here = true;
         }
+    }
+    // With clearance, the top margins of the first children that collapse with this box's are inside the clearance:
+    // they are trimmed (the box's border edge, and theirs, sit just past the floats).
+    let absorb = cleared_here && !root && frame.padding.top + frame.border.top == 0.0 && !flow.trim_start;
+    if absorb {
+        flow.trim_start = true;
     }
 
     let is_table = cx.boxes[b].kind == Kind::Table;
@@ -655,6 +688,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         }
     }
     flow.positioned = saved_positioned;
+    if absorb {
+        flow.trim_start = false;
+    }
 
     // Bottom.
     // A lone marker line is content: the box is not empty and its bottom is closed by that line.

@@ -1301,3 +1301,17 @@ fn an_empty_last_child_sits_before_its_parents_bottom_margin() {
     assert_eq!(bb(&d, &l, "#b").y, 104.0);
     assert_eq!(bb(&d, &l, "#c").y, 104.0);
 }
+
+#[test]
+fn clearance_counts_and_absorbs_the_first_childs_top_margin() {
+    // The cleared box's top margin collapses with its child's 50px: the hypothetical position counts it. Clearance
+    // is still needed here, and the child's margin is then inside it: the child starts right at the float's bottom.
+    let (d, l) = lay(
+        r#"<div style="float:left;width:70px;height:50px"></div><div style="clear:left"><div id=c style="margin-top:30px;height:10px"></div></div>
+        <div style="float:left;width:70px;height:50px"></div><div style="clear:left"><div id=e style="margin-top:80px;height:10px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").y, 50.0);
+    // No clearance: 80px of margin already passes the float (it ends at 60 + 50 = 110 < 140).
+    assert_eq!(bb(&d, &l, "#e").y, 60.0 + 80.0);
+}
