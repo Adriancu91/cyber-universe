@@ -76,7 +76,10 @@ fn align_of(s: &ComputedStyle, cs: &ComputedStyle) -> Align {
 /// `stretched`: the item is stretched in a single-line container, so a definite container cross size is its own
 /// (§9.8 item 1).
 fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: bool) -> Option<f32> {
-    if cx.boxes[it.bx].kind == Kind::Replaced || it.s.aspect_ratio.is_none() {
+    if cx.boxes[it.bx].kind == Kind::Replaced {
+        return stretched_replaced_width(cx, it, row, cross_def, stretched);
+    }
+    if it.s.aspect_ratio.is_none() {
         return None;
     }
     let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
@@ -98,6 +101,20 @@ fn ratio_main(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: 
         }
         super::block::ratio_height(&it.s, it.cross, ph, pv)
     }
+}
+
+/// The width of a replaced item without its own height stretched to a definite row: its ratio applied to the
+/// stretched height (min / max width applied).
+fn stretched_replaced_width(cx: &Cx, it: &Item, row: bool, cross_def: Option<f32>, stretched: bool) -> Option<f32> {
+    let auto_margins = it.margin[0].is_none() || it.margin[2].is_none();
+    if !row || !stretched || auto_margins || it.s.height.is_some() || it.s.height_kw != 0 || it.s.width.is_some() {
+        return None;
+    }
+    let (ph, pv) = (it.pad.h() + it.bd.h(), it.pad.v() + it.bd.v());
+    let c = cross_def?;
+    let h = clamp_h(&it.s, (c - it.margin[0].unwrap_or(0.0) - it.margin[2].unwrap_or(0.0) - pv).max(0.0), cross_def, pv);
+    let r = super::grid::replaced_ratio(&cx.boxes[it.bx])?;
+    Some(clamp_w(&it.s, h * r, 0.0, ph))
 }
 
 fn resolve_opt(v: Lp, base: Option<f32>) -> Option<f32> {
@@ -318,7 +335,12 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         it.max = max_p.and_then(|v| resolve_opt(v, main_avail)).map(adj).unwrap_or(f32::INFINITY);
         it.min = if min_auto && matches!(ov, Overflow::Visible | Overflow::Clip) {
             let c = if row {
-                if cx.boxes[it.bx].kind == Kind::Replaced { replaced_size(&cx.boxes[it.bx], w, cross_def).0 } else { intrinsic::content_widths(cx, it.bx).0 }
+                if cx.boxes[it.bx].kind == Kind::Replaced {
+                    stretched_replaced_width(cx, it, row, cross_def, single && align_of(&it.s, &cs) == Align::Stretch)
+                        .unwrap_or_else(|| replaced_size(&cx.boxes[it.bx], w, cross_def).0)
+                } else {
+                    intrinsic::content_widths(cx, it.bx).0
+                }
             } else {
                 content(cx, it)
             };

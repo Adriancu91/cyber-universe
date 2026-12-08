@@ -1433,3 +1433,15 @@ fn stretched_grid_items_relayout_their_percentage_children() {
     );
     assert_eq!(bb(&d, &l, "#c").h, 100.0);
 }
+
+#[test]
+fn stretched_flex_images_take_their_width_from_the_line() {
+    // A 60px square image stretched to a 25px-tall row is 25px wide; a stretched range input keeps its width.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;height:25px"><canvas id=c width=60 height=60></canvas></div>
+        <div style="display:flex;height:200px"><input id=r type=range style="margin:0"></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").w, 25.0);
+    assert!(bb(&d, &l, "#r").w < 150.0);
+}

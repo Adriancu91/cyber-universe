@@ -287,6 +287,11 @@ impl<'a> B<'a> {
             }
             _ => None,
         };
+        // Form controls have a natural size but no natural ratio (CSS Images 3 §4.1).
+        let image_input = e.name == "input" && e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("image"));
+        if matches!(e.name.as_str(), "input" | "textarea" | "select" | "meter" | "progress") && !image_input {
+            self.boxes[bx].no_ratio = true;
+        }
         self.boxes[bx].intrinsic = size;
         bx
     }

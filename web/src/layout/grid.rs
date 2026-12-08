@@ -917,7 +917,7 @@ fn positions(sizes: &[f32], gap: f32, off: f32, between: f32, collapsed: &[bool]
 }
 
 /// The width-to-height ratio of a replaced box: its aspect-ratio property, else its picture's own.
-fn replaced_ratio(b: &LBox) -> Option<f32> {
+pub(crate) fn replaced_ratio(b: &LBox) -> Option<f32> {
     let (iw, ih) = b.intrinsic.unwrap_or((0.0, 0.0));
     match b.style.aspect_ratio {
         Some((r, auto)) if r > 0.0 && (!auto || iw <= 0.0 || ih <= 0.0) => Some(r),

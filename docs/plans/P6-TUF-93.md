@@ -725,3 +725,8 @@
 
 - O imagine din grid sau flex cu înălțime procentuală care nu se poate rezolva (rând automat) o tratează ca `auto`: înălțimea vine din lățime și proporție (CSS 2 §10.5).
 - Un element de grid întins care are copii cu înălțime procentuală se așază din nou în înălțimea rândului chiar dacă propria înălțime nu s-a schimbat (inspirație: testele WPT `percentage-size-indefinite-replaced`, `percentage-size-subitems-002`).
+
+### Lotul 79 — flex: imagini întinse pe rând, controale fără proporție
+
+- O imagine fără înălțime proprie, întinsă pe un rând flex de înălțime definită, își ia baza și minimul automat din acea înălțime și proporția ei (Flexbox §9.2 pasul 3B, §4.5; inspirație: testul WPT `flexbox-definite-cross-size-constrained-percentage`).
+- Controalele de formular (input, textarea, select, meter, progress) au mărime naturală dar nicio proporție naturală (CSS Images 3 §4.1).
