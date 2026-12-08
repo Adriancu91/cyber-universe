@@ -689,3 +689,7 @@
 ### Lotul 70 — înălțimi min-content / max-content / fit-content
 
 - `height: min-content` (și max-content, fit-content) dă înălțimea conținutului, dar nu e `auto`: un element din grid sau flex cu ea nu mai e întins pe rând / linie (CSS Sizing 3; inspirație: referințele din `grid-lanes/subgrid/.../gap/*`).
+
+### Lotul 71 — coloane de grid măsurate prin raport
+
+- Când gridul își măsoară coloanele, un element cu `aspect-ratio` și înălțime procentuală într-un rând fix își ia lățimea din raport; la fel o imagine / un canvas cu înălțime procentuală care se întinde pe mai multe rânduri fixe (inspirație: testele WPT `grid-items/aspect-ratio-00*`, `replaced-element-011/012`).

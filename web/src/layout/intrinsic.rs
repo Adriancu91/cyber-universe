@@ -27,12 +27,14 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
         }
         Kind::Replaced => {
             // (width: stretch has no containing block to fill here: it is measured as auto.)
+            // (A grid area's height given while measuring is the base of a percentage height.)
+            let cb_h = cx.given_h.filter(|g| g.0 == b).map(|g| g.1).or(cx.icb_h);
             let (w, _) = if cx.boxes[b].style.width_kw == 4 {
                 let mut lb = cx.boxes[b].clone();
                 alloc::rc::Rc::make_mut(&mut lb.style).width_kw = 0;
-                replaced_size(&lb, 0.0, cx.icb_h)
+                replaced_size(&lb, 0.0, cb_h)
             } else {
-                replaced_size(&cx.boxes[b], 0.0, cx.icb_h)
+                replaced_size(&cx.boxes[b], 0.0, cb_h)
             };
             (w, w)
         }
@@ -74,7 +76,9 @@ pub fn content_widths(cx: &mut Cx, b: BoxId) -> (f32, f32) {
             };
             let px = |v: Lp| if let Lp::Px(x) = v { Some(x) } else { None };
             let floor = if s.min_width_auto && s.overflow_x == crate::style::Overflow::Visible { r.0 } else { 0.0 };
-            match s.height.and_then(px) {
+            // (A percentage height resolved while measuring, given as the content height.)
+            let given = s.height.is_some().then(|| cx.given_h.filter(|g| g.0 == b).map(|g| g.1 + if s.border_box_sizing { pv } else { 0.0 })).flatten();
+            match s.height.and_then(px).or(given) {
                 Some(h) if s.width.is_none() => {
                     let w = width_for(h).max(floor);
                     (w, w)

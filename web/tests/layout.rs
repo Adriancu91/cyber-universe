@@ -1327,3 +1327,16 @@ fn a_min_content_height_is_not_stretched() {
     assert_eq!(bb(&d, &l, "#g").h, 20.0);
     assert_eq!(bb(&d, &l, "#f").h, 30.0);
 }
+
+#[test]
+fn grid_items_with_percentage_heights_size_their_column_through_a_ratio() {
+    // In a fixed 100px row, an item of height 100% with aspect-ratio 1, or a square canvas of height 100%, makes
+    // the inline grid's column 100px wide.
+    let (d, l) = lay(
+        r#"<div id=a style="display:inline-grid;grid-template-rows:100px"><div style="aspect-ratio:1;height:100%"></div></div>
+        <div id=b style="display:inline-grid;grid-template-rows:50px 50px"><canvas width=10 height=10 style="height:100%;grid-row:1/3"></canvas></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+}

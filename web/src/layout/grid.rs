@@ -608,7 +608,10 @@ fn fixed_rows_of(rows: &Axis, row_shift: usize, cs: &ComputedStyle, it: &GItem, 
 /// An item's (min-content, max-content) margin-box widths; a percentage height in fixed rows resolves against them
 /// while measuring (so a ratio inside turns it into a width).
 fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>) -> (f32, f32) {
-    let given = area_h.filter(|_| it.s.height.is_some_and(|h| h.has_pct())).and_then(|h| spec_height(&it.s, Some(h), it.pad.v() + it.bd.v()));
+    // (A replaced item gets the area's height itself: it resolves its own percentage.)
+    let given = area_h.filter(|_| it.s.height.is_some_and(|h| h.has_pct())).and_then(|h| {
+        if cx.boxes[it.bx].kind == Kind::Replaced { Some(h) } else { spec_height(&it.s, Some(h), it.pad.v() + it.bd.v()) }
+    });
     let Some(g) = given else { return intrinsic::margin_box_widths(cx, it.bx) };
     let saved = cx.given_h.replace((it.bx, g));
     let r = intrinsic::margin_box_widths(cx, it.bx);
