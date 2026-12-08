@@ -775,3 +775,8 @@
 ### Lotul 89 — flex: coloane rupte la max-height, în ordinea `order`
 
 - Regula din lotul 87 folosește și `max-height` când înălțimea e nedefinită, și ia elementele în ordinea dată de `order` (inspirație: testele WPT `col-wrap-002`, `-003`, `-006`).
+
+### Lotul 90 — stiva navigatorului: cadre mici la construirea cutiilor
+
+- Bucla CI (#97) a dat roșu pe `navigator-public`: navigatorul cădea pe docs.python.org cu stiva plină. Programele au 64 KiB de stivă, iar construirea arborelui de cutii (recursivă, câte un nivel pe element imbricat) costa ~6–7 KiB pe nivel, din cauza unor bucăți mari puse în aceeași funcție de compilator (copii întregi de stil, încheierea containerului, imaginile, textarea).
+- Acele bucăți sunt acum funcții separate, nelipite de compilator (`#[inline(never)]`): un nivel costă sub 0,5 KiB; pagina se așază și cu 32 KiB pe gazdă, iar `navigator-public` trece în QEMU. Test nou: 100 de niveluri pe un fir cu stivă mică.

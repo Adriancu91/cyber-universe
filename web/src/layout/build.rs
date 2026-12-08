@@ -220,17 +220,7 @@ impl<'a> B<'a> {
             _ => {
                 let kind = if s.display.is_inline_level() && !s.is_out_of_flow() { Kind::InlineBlock } else { Kind::Block };
                 // A run-in's clearance goes with it into the block it runs into.
-                let mut s = s;
-                if let Some((t, r)) = self.run_in
-                    && t == n
-                    && let Some(rs) = self.style(r)
-                    && rs.clear != crate::style::Clear::None
-                    && s.clear == crate::style::Clear::None
-                {
-                    let mut c = (*s).clone();
-                    c.clear = rs.clear;
-                    s = Rc::new(c);
-                }
+                let s = self.run_in_clear(n, s);
                 let bx = self.new_box(kind, Some(n), s.clone());
                 self.container(n, bx);
                 bx
@@ -238,6 +228,24 @@ impl<'a> B<'a> {
         }
     }
 
+    /// `s` with the clearance of a run-in that runs into `n`.
+    // (Kept out of the recursive tree walk: a whole style on its frame would cost every level of nesting.)
+    #[inline(never)]
+    fn run_in_clear(&self, n: NodeId, s: Rc<ComputedStyle>) -> Rc<ComputedStyle> {
+        if let Some((t, r)) = self.run_in
+            && t == n
+            && let Some(rs) = self.style(r)
+            && rs.clear != crate::style::Clear::None
+            && s.clear == crate::style::Clear::None
+        {
+            let mut c = (*s).clone();
+            c.clear = rs.clear;
+            return Rc::new(c);
+        }
+        s
+    }
+
+    #[inline(never)]
     fn replaced(&mut self, n: NodeId, s: Rc<ComputedStyle>) -> super::BoxId {
         let bx = self.new_box(Kind::Replaced, Some(n), s.clone());
         let e = self.doc.element(n).unwrap();
@@ -336,6 +344,14 @@ impl<'a> B<'a> {
         if list {
             self.lists.pop();
         }
+        self.container_finish(n, bx, s, entries, inside);
+    }
+
+    /// The rest of `container`, once the children are built: inline items, or blocks with anonymous blocks around
+    /// the runs of inline items.
+    // (Out of the recursive tree walk, which then keeps small frames: programs have a 64 KiB stack.)
+    #[inline(never)]
+    fn container_finish(&mut self, n: NodeId, bx: super::BoxId, s: Rc<ComputedStyle>, entries: Vec<Entry>, inside: Option<[Inline; 3]>) {
         let has_blocks = entries.iter().any(|e| matches!(e, Entry::Block(_)));
         // A flex or grid container's children are its items: every run of text becomes an anonymous item (CSS Flexbox 1
         // §4, CSS Grid 1 §6), and its absolutely positioned children stay its own children.
@@ -574,6 +590,7 @@ impl<'a> B<'a> {
         sum.wrapping_sub(last)
     }
 
+    #[inline(never)]
     fn list_marker(&mut self, n: NodeId, bx: super::BoxId) -> Option<[Inline; 3]> {
         let s = self.boxes[bx].style.clone();
         let value = self.list_value(Some(n), &s);
@@ -974,37 +991,7 @@ impl<'a> B<'a> {
                     out.push(Entry::Inl(Inline::Abs(b)));
                     return;
                 }
-                // A textarea is a block of its text (pre-wrap from the UA sheet), `cols` × `rows` in size unless the
-                // page sizes it, its overflow hidden (we draw no scroll bars).
-                let s = if e.ns == Ns::Html && e.name == "textarea" {
-                    let mut t = (*s).clone();
-                    let attr_n = |a: &str| e.attr(a).and_then(|v| v.trim().parse::<f32>().ok()).filter(|&v| v > 0.0);
-                    // (In a column flex container the width is the cross size, left auto so that it may stretch.)
-                    let column = self.doc.parent(k).and_then(|p| self.style(p)).is_some_and(|ps| {
-                        matches!(ps.display, Display::Flex | Display::InlineFlex)
-                            && matches!(ps.flex_direction, crate::style::FlexDirection::Column | crate::style::FlexDirection::ColumnReverse)
-                    });
-                    if t.width.is_none() && !column {
-                        t.width = Some(crate::style::Lp::Px(attr_n("cols").unwrap_or(20.0) * t.font_size * 0.55));
-                    }
-                    if t.height.is_none() {
-                        t.height = Some(crate::style::Lp::Px(attr_n("rows").unwrap_or(2.0) * t.line_height_px()));
-                    }
-                    t.overflow_x = crate::style::Overflow::Hidden;
-                    t.overflow_y = crate::style::Overflow::Hidden;
-                    // Its value keeps every space and newline (only the wrapping follows white-space); it is no
-                    // line-clamp container.
-                    use crate::style::WhiteSpace as W;
-                    t.white_space = match t.white_space {
-                        W::NoWrap | W::Pre => W::Pre,
-                        W::BreakSpaces => W::BreakSpaces,
-                        _ => W::PreWrap,
-                    };
-                    t.line_clamp = None;
-                    Rc::new(t)
-                } else {
-                    s
-                };
+                let s = if e.ns == Ns::Html && e.name == "textarea" { self.textarea_style(k, s) } else { s };
                 if is_replaced(self.doc, self.res, k) {
                     let b = self.replaced(k, s.clone());
                     if s.display.is_inline_level() {
@@ -1035,6 +1022,39 @@ impl<'a> B<'a> {
             }
             _ => {}
         }
+    }
+
+    /// A textarea's style: a block of its text (pre-wrap from the UA sheet), `cols` × `rows` in size unless the page
+    /// sizes it, its overflow hidden (we draw no scroll bars).
+    // (Out of the recursive tree walk: a whole style on its frame would cost every level of nesting.)
+    #[inline(never)]
+    fn textarea_style(&self, k: NodeId, s: Rc<ComputedStyle>) -> Rc<ComputedStyle> {
+        let e = self.doc.element(k).unwrap();
+        let mut t = (*s).clone();
+        let attr_n = |a: &str| e.attr(a).and_then(|v| v.trim().parse::<f32>().ok()).filter(|&v| v > 0.0);
+        // (In a column flex container the width is the cross size, left auto so that it may stretch.)
+        let column = self.doc.parent(k).and_then(|p| self.style(p)).is_some_and(|ps| {
+            matches!(ps.display, Display::Flex | Display::InlineFlex)
+                && matches!(ps.flex_direction, crate::style::FlexDirection::Column | crate::style::FlexDirection::ColumnReverse)
+        });
+        if t.width.is_none() && !column {
+            t.width = Some(crate::style::Lp::Px(attr_n("cols").unwrap_or(20.0) * t.font_size * 0.55));
+        }
+        if t.height.is_none() {
+            t.height = Some(crate::style::Lp::Px(attr_n("rows").unwrap_or(2.0) * t.line_height_px()));
+        }
+        t.overflow_x = crate::style::Overflow::Hidden;
+        t.overflow_y = crate::style::Overflow::Hidden;
+        // Its value keeps every space and newline (only the wrapping follows white-space); it is no
+        // line-clamp container.
+        use crate::style::WhiteSpace as W;
+        t.white_space = match t.white_space {
+            W::NoWrap | W::Pre => W::Pre,
+            W::BreakSpaces => W::BreakSpaces,
+            _ => W::PreWrap,
+        };
+        t.line_clamp = None;
+        Rc::new(t)
     }
 
     /// A block inside (possibly) open inline boxes: they are closed before it and reopened after (CSS 2.1 §9.2.1.1).

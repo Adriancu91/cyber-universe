@@ -1563,3 +1563,12 @@ fn wrapping_flex_columns_break_at_max_height_in_order() {
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
     assert_eq!(bb(&d, &l, "#b").w, 100.0);
 }
+
+#[test]
+fn deep_nesting_builds_on_a_small_stack() {
+    // Programs on the OS have a 64 KiB stack: building the boxes of 100 nested blocks must stay well within it
+    // (each level once cost about 6 KiB there). A 512 KiB thread leaves room for unoptimized builds.
+    let html = "<div>".repeat(100) + "x" + &"</div>".repeat(100);
+    let t = std::thread::Builder::new().stack_size(512 << 10).spawn(move || lay(&html, 800.0).1.boxes.len()).unwrap();
+    assert!(t.join().unwrap() > 100);
+}
