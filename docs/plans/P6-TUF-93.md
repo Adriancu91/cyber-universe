@@ -635,3 +635,8 @@
   citite. O cutie cu `contain: size` are lățimea intrinsecă și înălțimea auto date de ele (0 la `none`), orice ar
   conține; `inline-size` doar lățimea. Pierdere acceptată: `css-flexbox/canvas-contain-size` (trecea doar pentru că
   `contain` era ignorat; proporția din atributele unui canvas nu e încă păstrată sub `contain: size`).
+
+### Lotul 60 — elemente înlocuite întinse în grid
+
+- Un element înlocuit (imagine, canvas) cu `align-self: stretch` sau `justify-self: stretch` explicit umple rândul sau coloana pe axa aceea, iar cealaltă dimensiune urmează raportul lui; întins pe ambele axe, umple aria (inspirație: discuția csswg 5713 și testele WPT `replaced-alignment-with-aspect-ratio-*`).
+- La fel în grid-lanes, pe axa benzilor.

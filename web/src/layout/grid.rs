@@ -9,7 +9,7 @@
 
 use super::block::{AbsPending, Cx, clamp_h, clamp_w, edges, lp, replaced_size, shrink_to_fit, spec_height};
 use super::flex::layout_box_content;
-use super::{BoxId, Edges, Kind, intrinsic};
+use super::{BoxId, Edges, Kind, LBox, intrinsic};
 use crate::css::props::{GridLine, RepeatCount};
 use crate::style::{Align, CBreadth, CItem, CTrack, ComputedStyle, Display, Lp, Position};
 use alloc::{rc::Rc, string::String, vec, vec::Vec};
@@ -864,6 +864,15 @@ fn positions(sizes: &[f32], gap: f32, off: f32, between: f32, collapsed: &[bool]
     out
 }
 
+/// The width-to-height ratio of a replaced box: its aspect-ratio property, else its picture's own.
+fn replaced_ratio(b: &LBox) -> Option<f32> {
+    let (iw, ih) = b.intrinsic.unwrap_or((0.0, 0.0));
+    match b.style.aspect_ratio {
+        Some((r, auto)) if r > 0.0 && (!auto || iw <= 0.0 || ih <= 0.0) => Some(r),
+        _ => (iw > 0.0 && ih > 0.0 && !b.no_ratio).then(|| iw / ih),
+    }
+}
+
 /// The self-alignment of an item on one axis: `auto` from the container, `normal` as stretch (start for replaced).
 fn self_align(own: Align, container: Align, replaced: bool) -> Align {
     let a = if own == Align::Auto { container } else { own };
@@ -996,8 +1005,22 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             Some(v) if it.s.width.is_none() => Some(super::block::ratio_width_min(cx, it.bx, v)),
             v => v,
         };
+        // A replaced item stretched explicitly on one axis keeps its ratio on the other (csswg issue 5713); stretched
+        // on both, it fills its area.
+        let al = self_align(it.s.align_self, cs.align_items, replaced || it.s.aspect_ratio.is_some());
+        let st_h = (replaced && it.s.height.is_none() && al == Align::Stretch && it.margin[0].is_some() && it.margin[2].is_some())
+            .then_some(area_h)
+            .flatten()
+            .map(|a| clamp_h(&it.s, (a - it.m(0) - it.m(2) - pv).max(0.0), area_h, pv));
+        let st_w = replaced && it.s.width.is_none() && js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some();
         let cw = match spec {
             Some(v) => v,
+            None if st_w => avail,
+            None if let Some(h) = st_h
+                && let Some(r) = replaced_ratio(&cx.boxes[it.bx]) =>
+            {
+                h * r
+            }
             None if replaced => replaced_size(&cx.boxes[it.bx], aw, None).0,
             None if js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some() => avail,
             None => shrink_to_fit(cx, it.bx, avail),
@@ -1010,7 +1033,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             clamp_w(&it.s, cw, aw, ph)
         };
         marks.push(cx.abs.len());
-        let sh = spec_height(&it.s, area_h, pv);
+        let sh = spec_height(&it.s, area_h, pv).or(st_h);
         let sh = sh.or_else(|| (!replaced).then(|| super::block::ratio_height(&it.s, cw, ph, pv)).flatten().map(|h| clamp_h(&it.s, h, area_h, pv)));
         let h = layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, sh, area_h, positioned);
         let h = clamp_h(&it.s, super::block::ratio_or_content(&it.s, sh, h), area_h, pv);
@@ -1646,8 +1669,8 @@ fn layout_lanes(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: 
             let spec = it.s.width.map(|v| lp(v, lane_size)).map(|v| if it.s.border_box_sizing { (v - ph).max(0.0) } else { v });
             let w0 = match spec {
                 Some(v) => v,
-                None if replaced => replaced_size(&cx.boxes[it.bx], lane_size, None).0,
                 None if js == Align::Stretch && it.margin[1].is_some() && it.margin[3].is_some() => avail_w,
+                None if replaced => replaced_size(&cx.boxes[it.bx], lane_size, None).0,
                 None => shrink_to_fit(cx, it.bx, avail_w),
             };
             let w0 = clamp_w(&it.s, w0, lane_size, ph);

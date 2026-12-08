@@ -1172,3 +1172,19 @@ fn size_containment_uses_contain_intrinsic_size() {
     assert_eq!(bb(&d, &l, "#b").h, 25.0);
     assert_eq!((bb(&d, &l, "#c").w, bb(&d, &l, "#c").h), (15.0, 20.0));
 }
+
+#[test]
+fn grid_replaced_item_stretched_on_one_axis_keeps_its_ratio() {
+    // align-self: stretch fills the row and the width follows the ratio; justify-self: stretch fills the column and
+    // the height follows; with both, the area is filled.
+    let (d, l) = lay(
+        r#"<div style="display:grid;grid-template:100px/200px"><canvas id=a width=10 height=20 style="align-self:stretch"></canvas></div>
+        <div style="display:grid;grid-template:200px/100px"><canvas id=b width=10 height=20 style="justify-self:stretch"></canvas></div>
+        <div style="display:grid;grid-template:100px/100px"><canvas id=c width=10 height=20 style="place-self:stretch"></canvas></div>"#,
+        300.0,
+    );
+    let (a, b, c) = (bb(&d, &l, "#a"), bb(&d, &l, "#b"), bb(&d, &l, "#c"));
+    assert_eq!((a.w, a.h), (50.0, 100.0));
+    assert_eq!((b.w, b.h), (100.0, 200.0));
+    assert_eq!((c.w, c.h), (100.0, 100.0));
+}
