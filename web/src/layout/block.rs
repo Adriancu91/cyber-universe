@@ -309,10 +309,8 @@ fn fit_width(cx: &mut Cx, b: BoxId, avail: f32, cb_w: f32) -> Option<f32> {
     let ph = p.h() + bd.h();
     let ml = s.margin[3].map_or(0.0, |m| lp(m, cb_w));
     let mr = s.margin[1].map_or(0.0, |m| lp(m, cb_w));
-    let room = match s.fit_limit {
-        Some(l) => lp(l, cb_w) - if s.border_box_sizing { ph } else { 0.0 },
-        None => avail - ml - mr - ph,
-    };
+    // fit-content(L): L stands for the available width, margins, borders and padding out of it (CSS Sizing 4 §5.1).
+    let room = s.fit_limit.map_or(avail, |l| lp(l, cb_w)) - ml - mr - ph;
     let (mn, mx) = intrinsic::content_widths(cx, b);
     Some(mn.max(room).min(mx).max(0.0))
 }

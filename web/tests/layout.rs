@@ -1893,3 +1893,14 @@ fn fit_content_length_contributes_to_a_min_content_parent() {
     );
     assert_eq!(bb(&d, &l, "#o").w, 100.0);
 }
+
+#[test]
+fn fit_content_length_leaves_out_margins_and_padding() {
+    // fit-content(150px) with a 50px right margin: 100px of room for two 60px inline blocks (min-content 60).
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="width:400px"><div id=a style="width:fit-content(150px);margin-right:50px;font-size:0"><div style="display:inline-block;width:60px"></div><div style="display:inline-block;width:60px"></div></div><div id=b style="width:fit-content(100px);padding-right:20px;box-sizing:border-box;font-size:0"><div style="display:inline-block;width:60px"></div><div style="display:inline-block;width:60px"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+}

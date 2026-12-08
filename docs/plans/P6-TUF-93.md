@@ -914,3 +914,7 @@
 ### Lotul 122 — `fit-content(<lungime>)` în lățimile intrinseci
 
 - Un bloc cu `width: fit-content(L)` contribuie la lățimea min-content / max-content a părintelui cu min(max-content, max(min-content, L)); cu un procent în loc de L (ciclic) contează ca `auto` (CSS Sizing 4 §6.2) (inspirație: testele WPT `fit-content-length-percentage-011`, `-014`).
+
+### Lotul 123 — `fit-content(L)` fără margini, borduri și padding
+
+- În `fit-content(L)`, L ține locul spațiului disponibil: marginile, bordurile și padding-ul se scad din L, oricare ar fi `box-sizing`, și la așezare, și la contribuția intrinsecă (CSS Sizing 4 §5.1) (inspirație: testele WPT `fit-content-length-percentage-margins-001`, `-box-sizing-001`, `-contribution-margins-001`).
