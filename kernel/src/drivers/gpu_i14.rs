@@ -16517,6 +16517,27 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     drop(params0);
     let (mut worst_loss, mut worst_norm) = (0.0f64, 0.0f64);
     let (mut board_ns, mut host_us, mut losses, mut norms): (Vec<u64>, Vec<u64>, Vec<f32>, Vec<f32>) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // P6-410 (C191-2b, SG-1 a, note Cyber-GPU C-192_F7_pachet): with `--pasi-513 N --norme-grupuri`, after each of steps
+    // 1-10 the gradient buffer (before clipping; `opt_step` does not write it) is copied back to RAM in pieces, as the
+    // weights at the end, and its norm on each of #513's groups (`f7_long::grad_groups`) is written as one row. At those
+    // steps the next step is not sent ahead (it would write the gradient while it is read).
+    let group_ask = long && super::gpu_tur::TRAIN_513_GROUP_NORMS.load(core::sync::atomic::Ordering::SeqCst);
+    let probe_groups: Option<Vec<nvidia_ga104::f7_long::GradGroup>> =
+        if group_ask && acc2.is_none() { nvidia_ga104::f7_long::grad_groups(&a, &plan0.off) } else { None };
+    if group_ask {
+        lines.push(match probe_groups.as_ref() {
+            Some(gs) => format!(
+                "{}: kronos --gpu: {}: normele pe grupuri (--norme-grupuri, P6-410, proba de cauza F7): {} grupuri (f7_long::grad_groups, {} greutati), la pasii 1-{}; la acesti pasi pasul urmator nu se trimite inainte",
+                p, tag, gs.len(), gs.iter().map(|g| g.count()).sum::<usize>(), GROUP_NORM_STEPS_513.min(steps)
+            ),
+            None => format!(
+                "{}: kronos --gpu: {}: normele pe grupuri (--norme-grupuri, P6-410) NU se fac: {}",
+                p, tag, if acc2.is_some() { "nu cu adunarea gradientilor (--pas-q8-acc2)" } else { "grupurile nu se potrivesc cu planul" }
+            ),
+        });
+    }
+    let mut group_rows: Vec<Vec<f64>> = Vec::new();
+    let mut group_worst = 0.0f64;
     let mut stopped: Option<String> = None;
     // P6-321: the step after which the thermal watch stopped the steps (`None` = it did not).
     let mut thermal_after: Option<usize> = None;
@@ -17573,7 +17594,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let mine = core::mem::take(&mut ahead);
                 let c_s1 = crate::time::since_boot_us().unwrap_or(0);
                 cs[1] = c_s1.saturating_sub(c_s0);
-                if k + 1 < data.batches.len() {
+                // P6-410: not at the steps whose gradient is read after them (`--norme-grupuri`).
+                if k + 1 < data.batches.len() && !(probe_groups.is_some() && k < GROUP_NORM_STEPS_513) {
                     next_prep = Some(prepare(st, k + 1)?);
                 }
                 cs[2] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_s1);
@@ -17728,6 +17750,29 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             losses.push(loss);
             norms.push(norm);
+            // P6-410: the group norms of this step (steps 1-10, nothing in flight: the next step was not sent ahead).
+            if let (Some(groups), true) = (probe_groups.as_ref(), k < GROUP_NORM_STEPS_513) {
+                let div = if mixed { scale as f64 } else { 1.0 };
+                let g_len = 4 * plan.n_params as u64;
+                let mut sums = alloc::vec![0.0f64; groups.len()];
+                let mut off = 0u64;
+                while off < g_len {
+                    let len = piece.min(g_len - off);
+                    if copy(st, vbar, clock, journal, l, doorbell, subs, plan.g + off, stage.va, len)?.is_none() {
+                        stopped = Some(format!("copia gradientului VRAM -> RAM dupa pasul {} (--norme-grupuri) nu s-a terminat", step));
+                        return Ok(());
+                    }
+                    group_sumsq_add(&mut sums, groups, (off / 4) as usize, ram_vram_bytes(host, len));
+                    off += len;
+                }
+                let ns: Vec<f64> = sums.iter().map(|x| nvidia_ga104::f7_long::sqrt64(*x) / div).collect();
+                let total = nvidia_ga104::f7_long::sqrt64(sums.iter().sum::<f64>()) / div;
+                group_worst = group_worst.max(((total - norm as f64) / (norm as f64).abs().max(1e-30)).abs());
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, group_norms_row(step as usize, groups, &ns)));
+                group_rows.push(ns);
+                // The copies are not part of the next step's time.
+                prev_done = crate::time::since_boot_us();
+            }
             let oracle_part = match oracle.as_mut() {
                 Some((op, oa)) => {
                     let batch = Batch { inputs: x, targets: y, batch: bsz, len: tl };
@@ -17806,8 +17851,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-409: the whole series of a long run (also when it stopped early), then the LL rule against the witness.
     if long {
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
-        let run = LongRun513 { fa: fa_on, bsz, tl, steps, real, losses: losses.clone(), norms: norms.clone() };
-        lines.extend(long_513_pair(p, tag, run));
+        // P6-410: the group rows checked against the step's own norm (`res[0]`): sqrt(sum of the groups) = the norm.
+        if let Some(gs) = probe_groups.as_ref() {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: normele pe grupuri (P6-410): {} randuri `norme-grupuri` ({} grupuri); radacina sumei patratelor grupurilor fata de norma pasului (res[0]): cea mai mare abatere {:.1e} (<= {:.0e}: {})",
+                p, tag, group_rows.len(), gs.len(), group_worst, GROUP_NORM_TOL_513, if group_rows.is_empty() { "nimic de verificat" } else if group_worst <= GROUP_NORM_TOL_513 { "MERGE" } else { "GRESIT" }
+            ));
+        }
+        let run = LongRun513 { fa: fa_on, bsz, tl, steps, real, losses: losses.clone(), norms: norms.clone(), groups: core::mem::take(&mut group_rows) };
+        lines.extend(long_513_pair(p, tag, run, probe_groups.as_deref()));
     }
     steps_r?;
     lines.push(format!(
@@ -18694,6 +18746,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-192: the dashboard's summary, checked on its own numbers.
         // P6-409: the LL rule and the long draw, checked on their own numbers.
         let ll_ok = long_513_self_test() && crate::shell::antrenare_mini::real_positions_long_self_test();
+        // P6-410: the group norms and the cause line, checked on their own numbers.
+        let gn_ok = group_norms_self_test();
+        lines.push(format!(
+            "{}: kronos --gpu: {}: normele pe grupuri si citirea cauzei (P6-410), verificate pe numerele lor: {}",
+            p, tag, if gn_ok { "MERGE" } else { "GRESIT" }
+        ));
+        let ll_ok = ll_ok && gn_ok;
         lines.push(format!(
             "{}: kronos --gpu: {}: regula LL a probei lungi si tragerea lunga (P6-409), verificate pe numerele lor: {}",
             p, tag, if ll_ok { "MERGE" } else { "GRESIT" }
@@ -18921,6 +18980,8 @@ struct LongRun513 {
     real: bool,
     losses: Vec<f32>,
     norms: Vec<f32>,
+    /// P6-410: the group norms of steps 1-10 (`--norme-grupuri`; empty without it).
+    groups: Vec<Vec<f64>>,
 }
 
 /// P6-409: the last whole witness run (`--pas-atentie-fa` off) of this power-on with `--pasi-513 N`.
@@ -18967,7 +19028,7 @@ fn ll_513(ml: &[f32], mn: &[f32], fl: &[f32], fnorm: &[f32]) -> Option<Ll513> {
 }
 
 /// P6-409: keeps a whole witness run; after a whole F7 run with the same steps, batch, context and data, the LL rows.
-fn long_513_pair(p: &str, tag: &str, run: LongRun513) -> Vec<String> {
+fn long_513_pair(p: &str, tag: &str, run: LongRun513, groups: Option<&[nvidia_ga104::f7_long::GradGroup]>) -> Vec<String> {
     let whole = run.losses.len() == run.steps && run.norms.len() == run.steps;
     if !whole {
         return Vec::new();
@@ -18985,11 +19046,126 @@ fn long_513_pair(p: &str, tag: &str, run: LongRun513) -> Vec<String> {
     };
     let yes = |b: bool| if b { "DA" } else { "NU" };
     let (a, b) = if run.steps >= 1000 { (751, 1000) } else { (long_513_tail(run.steps) + 1, run.steps) };
-    alloc::vec![format!(
+    // P6-410: the cause probe on the group rows of both runs, step by step (informative; Cyber-GPU writes the verdict).
+    let mut cause: Vec<String> = Vec::new();
+    if let Some(gs) = groups {
+        if !m.groups.is_empty() && m.groups.len() == run.groups.len() {
+            for (k, (mg, fg)) in m.groups.iter().zip(run.groups.iter()).enumerate() {
+                cause.push(format!("{}: kronos --gpu: {}: {}", p, tag, cause_line(k + 1, gs, mg, fg)));
+            }
+        } else if !run.groups.is_empty() {
+            cause.push(format!("{}: kronos --gpu: {}: cauza (P6-410): martorul din aceasta pornire nu are normele pe grupuri la aceiasi pasi — doar randurile F7", p, tag));
+        }
+    }
+    let mut out = alloc::vec![format!(
         "{}: kronos --gpu: {}: regula LL (Cyber-GPU §29.3, socotita de OS, informativ; verdictul il scrie Cyber-GPU cu f7_long){}: F7 fata de martor, {} pasi, lot {}: numere finite: {}; LL-1 pierderea medie pe pasii {}-{} abaterea {:.4} % (<= 1 %: {}); LL-2 cea mai mare medie pe {} pasi F7 / martor - 1 = {:+.4} % la pasul {} (<= +2 %: {}); LL-3 mediana normelor F7 / martor {:.4}, pasi iesiti din +-5 %: {} (cel mult {}): {}; toate trei: {}",
         p, tag, if run.steps < 1000 { " (sub 1 000 de pasi: regula nu judeca)" } else { "" }, run.steps, run.bsz, yes(ll.finite), a, b, 100.0 * ll.l1, yes(ll.pass[0]), LONG_513_ROW, 100.0 * ll.l2, ll.l2_at, yes(ll.pass[1]),
         ll.l3, ll.out5, ll.max_out, yes(ll.pass[2]), if ll.pass.iter().all(|x| *x) { "DA" } else { "NU" }
-    )]
+    )];
+    out.extend(cause);
+    out
+}
+
+/// P6-410: the steps whose gradient norms per group are read with `--norme-grupuri` (1-10, as the note C-192_F7_pachet:
+/// they hold step 4 of os-630, where F7's norm jumped +9,86 %).
+const GROUP_NORM_STEPS_513: usize = 10;
+/// P6-410: sqrt(sum of the groups' squares) against the step's own norm (`res[0]`, f32 partial sums on the board).
+const GROUP_NORM_TOL_513: f64 = 1e-4;
+
+/// P6-410: adds to `sums` the squares of a piece of the gradient buffer (little-endian f32 bytes) that starts at
+/// element `first`, group by group (each group's ranges cut to the piece), in f64 as `f7_long::group_sumsq`.
+fn group_sumsq_add(sums: &mut [f64], groups: &[nvidia_ga104::f7_long::GradGroup], first: usize, bytes: &[u8]) {
+    let n = bytes.len() / 4;
+    for (s, g) in sums.iter_mut().zip(groups.iter()) {
+        for &(at, count) in &g.ranges {
+            let (lo, hi) = (at.max(first), (at + count).min(first + n));
+            if lo >= hi {
+                continue;
+            }
+            for c in bytes[4 * (lo - first)..4 * (hi - first)].chunks_exact(4) {
+                let x = f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64;
+                *s += x * x;
+            }
+        }
+    }
+}
+
+/// P6-410: the row of note C-192_F7_pachet (read by `f7_long::parse_group_norms` from `norme-grupuri` on):
+/// `norme-grupuri pas <k>: <grup> <norma> …`, the groups in their order, each norm with 7 significant digits.
+fn group_norms_row(step: usize, groups: &[nvidia_ga104::f7_long::GradGroup], norms: &[f64]) -> String {
+    let mut out = format!("norme-grupuri pas {}:", step);
+    for (g, n) in groups.iter().zip(norms.iter()) {
+        out.push_str(&format!(" {} {:.6e}", g.name(), n));
+    }
+    out
+}
+
+/// P6-410: Cyber-GPU's reading of the cause (§30.2, `f7_long::judge_cause`) at one step, in one ASCII row.
+fn cause_line(step: usize, groups: &[nvidia_ga104::f7_long::GradGroup], m: &[f64], f: &[f64]) -> String {
+    use nvidia_ga104::f7_long::{judge_cause, Cause, CAUSE_DEV};
+    let Some(v) = judge_cause(groups, m, f) else {
+        return format!("cauza la pasul {} (P6-410): nu se poate citi (lungimi diferite sau o norma care nu e numar)", step);
+    };
+    let what = match v.cause {
+        Cause::Attention { layer } => format!("Atentie(s{}): abaterea porneste din atentia inapoi a stratului {}", layer, layer),
+        Cause::Other { layer, kind } => {
+            let name = groups.iter().find(|g| g.kind == kind && g.layer == layer).map(|g| g.name()).unwrap_or_default();
+            format!("AltGrup({}): abaterea porneste din alt grup decat atentia inapoi", name)
+        }
+        Cause::Nothing => String::from("Nimic: niciun grup nu se abate peste 1 %"),
+    };
+    let dev: Vec<String> = groups
+        .iter()
+        .zip(v.ratios.iter())
+        .filter(|(_, r)| r.is_nan() || (**r - 1.0).abs() > CAUSE_DEV)
+        .map(|(g, r)| format!("{} {:+.2} %", g.name(), (r - 1.0) * 100.0))
+        .collect();
+    format!(
+        "cauza la pasul {} (f7_long::judge_cause, socotita de OS, informativ; verdictul il scrie Cyber-GPU): {}; partea abaterii in sursa si dedesubt {:.1} %; grupuri abatute (> 1 %): {}",
+        step, what, 100.0 * v.share_at_or_below, if dev.is_empty() { String::from("niciunul") } else { dev.join(", ") }
+    )
+}
+
+/// P6-410: the check of the check, on numbers written here: the pieces' sums = `f7_long::group_sumsq` on the whole buffer
+/// for any cut (even across a group), the row is read back by `f7_long::parse_group_norms`, and the cause line names
+/// the qkv of the layer whose qkv alone was moved (Attention), another group when that one moved, and nothing at all.
+fn group_norms_self_test() -> bool {
+    use nvidia_ga104::f7_long as fl;
+    let arch = gpu_compute::train::Arch { vocab: 50, ctx: 16, n_emb: 16, heads: 2, layers: 3 };
+    let off = fl::packed_offsets(&arch);
+    let Some(groups) = fl::grad_groups(&arch, &off) else { return false };
+    let n: usize = groups.iter().map(|g| g.count()).sum();
+    let grads: Vec<f32> = (0..n).map(|i| ((i * 37 % 101) as f32 - 50.0) * 1e-3).collect();
+    let bytes: Vec<u8> = grads.iter().flat_map(|x| x.to_le_bytes()).collect();
+    let Some(whole) = fl::group_sumsq(&grads, &groups) else { return false };
+    let mut pieces_ok = true;
+    for cut in [1usize, 7, 333, n] {
+        let mut sums = alloc::vec![0.0f64; groups.len()];
+        let mut at = 0usize;
+        while at < n {
+            let e = (at + cut).min(n);
+            group_sumsq_add(&mut sums, &groups, at, &bytes[4 * at..4 * e]);
+            at = e;
+        }
+        pieces_ok &= sums.iter().zip(whole.iter()).all(|(a, b)| (a - b).abs() <= 1e-12 * b.abs().max(1e-30));
+    }
+    let m: Vec<f64> = whole.iter().map(|x| fl::sqrt64(*x)).collect();
+    let row = group_norms_row(4, &groups, &m);
+    let parsed = fl::parse_group_norms(&format!("x: kronos --gpu: t: {}", row), 4, &groups)
+        .is_none()
+        && fl::parse_group_norms(&row, 4, &groups).is_some_and(|r| r.iter().zip(m.iter()).all(|(a, b)| (a - b).abs() <= 1e-6 * b.abs()));
+    let at = |name: &str| groups.iter().position(|g| g.name() == name);
+    let moved = |name: &str| -> Vec<f64> {
+        let mut f = m.clone();
+        if let Some(i) = at(name) {
+            f[i] *= 1.05;
+        }
+        f
+    };
+    let attn = cause_line(4, &groups, &m, &moved("s1.qkv")).contains("Atentie(s1)");
+    let other = cause_line(4, &groups, &m, &moved("s2.fc")).contains("AltGrup(s2.fc)");
+    let none = cause_line(4, &groups, &m, &m).contains("Nimic");
+    groups.len() == 2 + 6 * 3 + 1 && pieces_ok && parsed && attn && other && none
 }
 
 /// P6-409: the check of the check: a series against itself passes all three; F7 3 % higher on the last quarter fails

@@ -1630,6 +1630,20 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pasi513-sim: exista doar in build-ul de test (pe stick: test-placa ... --antrenare-513 ... --pasi-513 N)\n");
         }
+        Some("norme513-sim") => {
+            // P6-410: test build only: the group norms of #513's steps 1-10 for the next `antrenare-mini-sim vram-513…`
+            // run (1 = on, 0 = off); on the stick it is `test-placa … --pasi-513 N --norme-grupuri`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_GROUP_NORMS.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu norme513-sim: normele pe grupuri la pasii 1-10 = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu norme513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu norme513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --norme-grupuri)\n");
+        }
         Some("antrenare-mini-sim") => {
             // P6-164 (C-161): test build only: after the next `kronos --gpu-sim`'s texts (and every other probe that is
             // on), the whole training step of `antrenare mini` done by the board's list on the simulated board, beside the

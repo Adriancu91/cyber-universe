@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-410**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-411**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -21,9 +21,11 @@ Reguli:
 - [x] **C191-2 = P6-409** `--pasi-513 N` (10–2 000 de pași #513; pașii 1–10 = S141, seria + rezumatul, regula LL socotită
   la rândul F7 după martorul din aceeași pornire) + rândurile probei lungi și lot 12 [SG-1]. Gata 8 dec; proba pe placă =
   `CERERE DE PROBĂ` în hub. Rândurile `pas-lung <k>: pierderea <x> norma <y>` = formatul notei Cyber-GPU C-192_F7_pachet. Plan: `docs/plans/P6-409.md`.
-- [ ] **C191-2b** Proba de cauză F7 (SG-1 a, nota Cyber-GPU `C-192_F7_pachet.md`, `ab1478c`): la pașii 1–10 ai martorului
-  și ai F7, normele gradientului pe cele 75 de grupuri (`f7_long::grad_groups`, rândul `norme-grupuri pas <k>: …`), pe placă
-  cu `gnorm` sau pe procesor; cere dependența cyber-gpu adusă la `ab1478c`; opțional rândul `subnormale pas 4`. Nimic nou pentru placă.
+- [x] **C191-2b = P6-410** Proba de cauză F7 (SG-1 a, nota Cyber-GPU `C-192_F7_pachet.md`, `ab1478c`): `--norme-grupuri`
+  (ultimul cuvânt, după `--pasi-513 N`) — la pașii 1–10 gradientul adus în RAM și normele pe cele 75 de grupuri
+  (`f7_long::grad_groups`), rândul `norme-grupuri pas <k>: …`, verificat față de `res[0]`; la rândul F7 după martor, citirea
+  cauzei (`judge_cause`, informativ). Dependența cyber-gpu adusă la `ab1478c`. Gata 8 dec; proba = `CERERE DE PROBĂ` în hub.
+  Partea opțională „subnormale pas 4” nu e făcută. Plan: `docs/plans/P6-410.md`.
 - [ ] **C191-3** Banda rapidă [SG-3]: OS-ul primește `cand-NNNx` ca pe un `os-NNN`; `tools/candidat.sh` nu șterge un
   candidat cu probă în așteptare; un rând scurt de probă (un singur cuvânt pentru lanțul de bază, în locul celor ~32 de opțiuni).
 - [ ] **C191-4** Defectul E10 (limitează pachetul la 3 rânduri dintr-o pornire).

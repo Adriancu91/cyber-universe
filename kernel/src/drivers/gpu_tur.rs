@@ -704,6 +704,12 @@ pub static TRAIN_513_BATCH: core::sync::atomic::AtomicUsize = core::sync::atomic
 /// the cycle and, in the test build, by `gpu pasi513-sim <N>` (SIMULARE runs at most `SIM_STEPS_513_MAX` of them).
 pub static TRAIN_513_STEPS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// P6-410 (C191-2b, SG-1 a: the F7 cause probe, note Cyber-GPU C-192_F7_pachet): after each of #513's steps 1-10, the
+/// gradient buffer (before clipping) copied back to RAM and its norm on each of the 75 groups (`f7_long::grad_groups`)
+/// written as `norme-grupuri pas <k>: …`. Set only by the cycle (`test-placa … --pasi-513 N --norme-grupuri`) and, in the
+/// test build, by `gpu norme513-sim <0|1>`.
+pub static TRAIN_513_GROUP_NORMS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set
