@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-412**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-413**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -30,8 +30,11 @@ Reguli:
   (și armarea) opresc TCO_EN cât merge ceasul și refuză dacă e blocat (TCO_LOCK); `paznic proba` în lista automată;
   `permite-disc` redenumit `permite-disc-folosit-<data>` după GATA; `ceas placa local` (ceasul plăcii pe ora locală).
   Gata 8 dec, QEMU. Pe placă doar prin probă pornită de centru. Plan: `docs/plans/P6-411.md`.
-- [ ] **C191-3** Banda rapidă [SG-3]: OS-ul primește `cand-NNNx` ca pe un `os-NNN`; `tools/candidat.sh` nu șterge un
-  candidat cu probă în așteptare; un rând scurt de probă (un singur cuvânt pentru lanțul de bază, în locul celor ~32 de opțiuni).
+- [x] **C191-3 = P6-412** Banda rapidă [SG-3]: `cand-NNNx` primit și de canalul live (`actualizeaza cand-…`; `ciclu-test`,
+  coada și `/bin/actualizeaza` îl primeau din P6-351); `candidat.sh --publica` păstrează ultimii 3 + cei din
+  `RELEASES_PASTRATE.md` + cei cu `CERERE DE PROBĂ` deschisă în hub (`tools/candidati-de-sters.py`, nu șterge nimic dacă
+  hub-ul nu se citește); rândul scurt `test-placa --baza …` = cele 31 de opțiuni ale martorului, același text I9.
+  Gata 8 dec, QEMU `ghpush` / `boot` / `auto`. Plan: `docs/plans/P6-412.md`.
 - [ ] **C191-4** Defectul E10 (limitează pachetul la 3 rânduri dintr-o pornire).
 - [ ] **C191-5** CI în trepte [SG-2, SG-3]: istoricul în rularea săptămânală; Release oficial la cerere / pe noapte —
   **planul scris întâi**; decizia nouă în `docs/DECISIONS.md` care înlocuiește D-013.

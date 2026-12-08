@@ -6,19 +6,23 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 18:35 – 20:00 RO** — făcută **C-195 = P6-411** (paznicul a înghețat workstation-ul la proba din 8 dec):
-  `paznic` arată acum rândul `SMI (paznic): PMBASE … SMI_EN … TCO_EN … GBL_SMI_LOCK … TCO1_CNT … TCO_LOCK …` (PMBASE din
-  FADT, verificat cu temporizatorul PM la +8); `paznic proba` și armarea din ciclu opresc TCO_EN cât merge ceasul (și îl pun
-  la loc), iar dacă e blocat (TCO_LOCK) sau scrierea nu ține, refuză și spun de ce; `paznic` / `paznic proba` pe lista
-  automată (poarta rămâne cheia `hub/permite-paznic`; raportul spune când repornirea a venit de la paznic);
-  `permite-disc` → `permite-disc-folosit-<data>` după `GATA`; `ceas placa local` / `ceas_placa = "local"` (ceasul plăcii pe
-  ora locală, ca în Windows: fusul +2 nu se mai adaugă). Testat în QEMU: `paznic-proba` (9 verificări, inclusiv TCO_EN pus
-  și TCO_LOCK), `tco`, `tco-viu`, `auto`, `auto-intrerupt`, `pregateste-disc-semnat`, `ceas`, `boot` — toate trec.
-  Commit `1bae05d` pe `main` (fără `[candidat]`, ca să nu încurce proba F7). Detalii: `docs/jurnal/2026-12.md`.
-  Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10):
+- **2026-12-08 20:35 – 21:30 RO** — făcută **C191-3 = P6-412** (banda rapidă, SG-3), commit pe `main` fără `[candidat]`
+  (ca să nu încurce proba F7, `fcd0e80`):
+  (1) `cand-NNNx` primit acum și de canalul live (`actualizeaza cand-…`); `ciclu-test`, coada din hub și `/bin/actualizeaza`
+  îl primeau din P6-351. (2) `tools/candidat.sh --publica` nu mai șterge un candidat cu probă în așteptare: păstrează
+  ultimii 3, pe cei din `docs/RELEASES_PASTRATE.md` și pe cei făcuți din commit-ul unei `CERERE DE PROBĂ` deschise în
+  `stare/cyber-universe.md` din hub (`tools/candidati-de-sters.py`; dacă ceva nu se citește, nu șterge nimic).
+  (3) **Rândul scurt:** `--baza`, primul cuvânt după `test-placa` (sau după `--i9 cNNN`) = cele 31 de opțiuni ale
+  martorului (`--tablou-viteza` … `--pas-q8`); textul I9 e bit cu bit cel al rândului lung. Testat: gazdă (`verifica-rand`,
+  I9 identic la 4 forme, `candidati-de-sters --proba` 7 / 7), QEMU `ghpush` / `boot` / `auto`. Detalii: `docs/jurnal/2026-12.md`.
+  Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10) —
+  forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
+    = `test-placa --baza --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
   - F7, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
+    = `test-placa --baza --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
   - F7 lot 12 (rândul vechi, 10 pași): `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --lot-513 12`
+    = `test-placa --baza --pas-atentie-fa --lot-513 12`
 
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 631 verde** (42 / 42 joburi); ultimul Release **`os-631`** (`91cdc64`).
@@ -42,8 +46,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   ~70 ms pe pas pe placă → 1 000 de pași ≈ 70–90 s + ~10 × 1–3 s pentru copiile gradientului; F7 ~64 ms pe pas;
   10 rânduri `norme-grupuri` pe fiecare din primele două rânduri, verificarea față de `res[0]` ≤ 1e-4 (MERGE);
   verdictele (LL și cauza) le scrie Cyber-GPU cu `f7_long` (predicțiile lor §30.4: cauza Atenție 60 % / AltGrup 25 % / Nimic 15 %).
-- Apoi restul **Cozii** din `docs/TASKS.md`: C191-3 banda rapidă (`cand-NNNx` primit ca `os-NNN`, `candidat.sh` nu șterge un
-  candidat cu probă în așteptare, rândul scurt de probă), C191-4 E10, C191-5 CI în trepte (planul întâi).
+- Apoi restul **Cozii** din `docs/TASKS.md`: **C191-4 defectul E10** (limitează pachetul la 3 rânduri), C191-5 CI în trepte
+  (planul întâi). `--baza` se schimbă odată cu orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
@@ -60,7 +64,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Release-ul nou în locul lui. Commit-urile doar de documente: `[skip ci]`; o unire de ramură: ultimul commit fără `[skip ci]`.
 - Un rând nou pentru placă se verifică întâi cu `tools/verifica-rand.py`; **un singur lucru nou pe Release și pe probă**
   (`REGULI.md` §6 din hub; pachetele de măsurători au regulile lor).
-- `test-placa` are zeci de opțiuni în ordine fixă; rândurile întregi de probă sunt în `docs/jurnal/2026-12.md`
+- `test-placa` are zeci de opțiuni în ordine fixă (`--baza` = lanțul martorului într-un cuvânt, P6-412); rândurile întregi de probă sunt în `docs/jurnal/2026-12.md`
   (sesiunile 8 dec 01:35 și 03:50) și în nota GATA DE TEST os-629 din hub.
 - Mașinile GitHub sunt lente: CI întreg ~1–2,5 h. Nu rula toată suita local; doar scenariile sarcinii (bancul TUF și CI fac restul).
 - Candidatul de probă (`cand-NNNx`) îl face bancul de pe TUF din commit-ul cu `[candidat]` în mesaj.

@@ -70,3 +70,9 @@ Mutate neschimbate din `docs/STATE.md` la curățenia C-191 (8 dec 2026). Se cit
 - Firele de sistem (`sched::spawn_system`, ex. citirea tastaturilor USB) nu sunt numărate de `sched::alive()`.
 - Stiva de pornire e proprie (128 KiB); tabelele Limine nu se mai folosesc după `mem::init`.
 - Testul complet durează ~8 minute în cloud; testul de stres e doar la cerere și zilnic în CI (`stress.yml`).
+
+## Banda rapidă (P6-412, C191-3)
+- `test-placa --baza …`: `--baza` = cele 31 de opțiuni ale martorului (`BASE_CHAIN` în `kernel/src/shell/ciclu.rs`), doar primul
+  cuvânt (după `--i9 cNNN` dacă există). Auto-testul din `ciclu::self_test` (scenariul `ghpush`) cere ca rândul scurt să dea
+  același text I9 ca rândul lung; dacă se schimbă lanțul implicit, se schimbă `BASE_CHAIN` și constanta `LONG` din test.
+- `tools/candidati-de-sters.py --proba`: alegerea candidaților pe care `candidat.sh --publica` îi poate șterge (rulat și în CI).
