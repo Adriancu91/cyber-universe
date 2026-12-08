@@ -639,6 +639,12 @@ fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>, cs: &ComputedStyle)
     r
 }
 
+/// True when a child of `b` (a block or an atomic inline) has a percentage height.
+fn has_pct_kid(cx: &Cx, b: BoxId) -> bool {
+    let pct = |k: BoxId| cx.boxes[k].style.height.is_some_and(|h| h.has_pct());
+    cx.boxes[b].children.iter().any(|&k| pct(k)) || cx.boxes[b].inlines.iter().any(|i| matches!(i, super::Inline::Atomic(k) if pct(*k)))
+}
+
 fn track_at(axis: &Axis, auto: &[CTrack], shift: usize, i: usize) -> CTrack {
     if i >= shift && i - shift < axis.tracks.len() {
         return axis.tracks[i - shift];
@@ -1176,8 +1182,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             let pct_kid = || {
                 it.s.height.is_none()
                     && self_align(it.s.align_self, cs.align_items, it.s.aspect_ratio.is_some()) == Align::Stretch
-                    && (cx.boxes[it.bx].children.iter().any(|&k| cx.boxes[k].style.height.is_some_and(|h| h.has_pct()))
-                        || cx.boxes[it.bx].inlines.iter().any(|i| matches!(i, super::Inline::Atomic(k) if cx.boxes[*k].style.height.is_some_and(|h| h.has_pct()))))
+                    && has_pct_kid(cx, it.bx)
             };
             (it.s.height.is_some_and(|h| h.has_pct()) || pct_kid()) && !sub_axes(&it.s)[0] && fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h).is_none()
         })
@@ -1227,7 +1232,7 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             }
         } else if al == Align::Stretch && it.s.height.is_none() && it.s.height_kw == 0 && it.margin[0].is_some() && it.margin[2].is_some() && !replaced {
             let want = clamp_h(&it.s, (ah - it.m(0) - it.m(2) - pv).max(0.0), spec_h, pv);
-            if (want - ch).abs() > 0.01 {
+            if (want - ch).abs() > 0.01 || has_pct_kid(cx, it.bx) {
                 ch = want;
                 // The stretched height is definite (§6.6): the item's content is laid out again in it (a block's
                 // children then resolve their percentage heights against it).

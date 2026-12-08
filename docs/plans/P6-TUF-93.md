@@ -720,3 +720,8 @@
 ### Lotul 77 — grid: coloane refăcute pentru copiii elementelor întinse
 
 - Un element din grid întins pe rândul lui dă înălțime definită și copiilor când se măsoară coloanele; dacă un copil are înălțime procentuală și rândul se află abia după măsurare, grila se așază încă o dată (Grid §12.1 pasul 3; inspirație: testele WPT `grid-item-inline-contribution-003`, `-005`).
+
+### Lotul 78 — procente nerezolvabile la imagini, copii procentuali în grid
+
+- O imagine din grid sau flex cu înălțime procentuală care nu se poate rezolva (rând automat) o tratează ca `auto`: înălțimea vine din lățime și proporție (CSS 2 §10.5).
+- Un element de grid întins care are copii cu înălțime procentuală se așază din nou în înălțimea rândului chiar dacă propria înălțime nu s-a schimbat (inspirație: testele WPT `percentage-size-indefinite-replaced`, `percentage-size-subitems-002`).

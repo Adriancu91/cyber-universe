@@ -1416,3 +1416,20 @@ fn grid_columns_resize_for_children_of_stretched_items() {
     );
     assert_eq!(bb(&d, &l, "#a").w, 100.0);
 }
+
+#[test]
+fn grid_images_with_unresolvable_percentage_heights_follow_their_ratio() {
+    // height: 100% of an auto row is auto: the 100px-wide square image is 100px tall, and so is its row.
+    let (d, l) = lay(r#"<!DOCTYPE html><div id=g style="display:grid;width:50px"><canvas width=200 height=200 style="height:100%;width:200%"></canvas></div>"#, 800.0);
+    assert_eq!(bb(&d, &l, "#g").h, 100.0);
+}
+
+#[test]
+fn stretched_grid_items_relayout_their_percentage_children() {
+    // The first item reaches its 100px row by stretching (its own height stays 100px): its child's 100% is 100px.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:grid;grid-template-columns:100px 100px"><div style="min-height:100px"><div id=c style="height:100%"></div></div><div style="height:100px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#c").h, 100.0);
+}
