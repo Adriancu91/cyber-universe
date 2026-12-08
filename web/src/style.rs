@@ -637,7 +637,8 @@ pub struct ComputedStyle {
     pub lanes_row: bool,
     /// `safe` on align-self (bit 1) / justify-self (bit 2).
     pub self_safe: u8,
-    /// `safe` on align-content (bit 1) / justify-content (bit 2) / align-items (bit 4).
+    /// `safe` on align-content (bit 1) / justify-content (bit 2) / align-items (bit 4); justify-content
+    /// is `left` / `right` (bit 8).
     pub content_safe: u8,
     /// grid-lanes-direction without row / column (`normal`): the lane axis comes from the templates.
     pub lanes_dir_normal: bool,
@@ -1043,7 +1044,7 @@ impl ComputedStyle {
             WebkitBoxOrient => self.box_orient_vertical = src.box_orient_vertical,
             JustifyContent => {
                 self.justify_content = src.justify_content;
-                self.content_safe = (self.content_safe & !2) | (src.content_safe & 2);
+                self.content_safe = (self.content_safe & !10) | (src.content_safe & 10);
             }
             AlignItems => {
                 self.align_items = src.align_items;
@@ -1653,7 +1654,9 @@ impl ComputedStyle {
             WebkitBoxOrient => self.box_orient_vertical = matches!(kw(v), "vertical" | "block-axis"),
             JustifyContent => {
                 self.justify_content = Align::from_kw(kw(v));
-                self.content_safe = (self.content_safe & !2) | ((kw(v).starts_with("safe ") as u8) << 1);
+                let k = kw(v);
+                let lr = matches!(k.strip_prefix("safe ").or(k.strip_prefix("unsafe ")).unwrap_or(k), "left" | "right");
+                self.content_safe = (self.content_safe & !10) | ((k.starts_with("safe ") as u8) << 1) | ((lr as u8) << 3);
             }
             AlignItems => {
                 self.align_items = Align::from_kw(kw(v));

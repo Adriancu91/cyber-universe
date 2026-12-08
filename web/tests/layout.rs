@@ -1800,3 +1800,13 @@ fn overflowing_space_around_line_starts_at_main_start() {
     assert_eq!(bb(&d, &l, "#b").x, 0.0);
     assert_eq!(bb(&d, &l, "#c").x, 10.0);
 }
+
+#[test]
+fn right_on_a_column_main_axis_means_start() {
+    // justify-content: right names the horizontal axis, so a column flex container packs from the top.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><body style="margin:0"><div style="display:flex;flex-direction:column;height:50px;justify-content:right"><div id=a style="height:10px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").y, 0.0);
+}

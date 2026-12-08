@@ -815,7 +815,9 @@ fn flex_pass(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positioned: Opt
                 }
             }
         } else {
-            let jc = match (cs.justify_content, reverse) {
+            // left / right name the horizontal axis: on a column's main axis they mean start (Box Alignment 3 §5.1).
+            let jv = if !row && cs.content_safe & 8 != 0 { Align::Start } else { cs.justify_content };
+            let jc = match (jv, reverse) {
                 (Align::Start, true) => Align::FlexEnd,
                 (Align::End, true) => Align::FlexStart,
                 (j, _) => j,

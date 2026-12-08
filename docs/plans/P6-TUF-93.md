@@ -870,3 +870,7 @@
 ### Lotul 111 — space-around / space-evenly la depășire
 
 - Când un rând flex nu încape (spațiu liber negativ), `justify-content: space-around` și `space-evenly` nu mai centrează: valorile de distribuire cad pe „safe center”, deci rândul care depășește pornește de la marginea de început (Flexbox §8.2, Box Alignment 3). La fel pentru `align-content` când liniile nu încap. (inspirație: testele WPT `flexbox-justify-content-horiz-003`, `-004`).
+
+### Lotul 112 — `left` / `right` pe axa unei coloane flex
+
+- `justify-content: left` și `right` numesc axa orizontală; pe axa principală a unei coloane flex înseamnă `start` (Box Alignment 3 §5.1), deci elementele se strâng sus (inspirație: testele WPT `flexbox-justify-content-vert-001a` … `-006`, `flexbox_justifycontent-right-002`).
