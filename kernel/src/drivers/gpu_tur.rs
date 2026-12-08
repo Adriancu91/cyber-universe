@@ -698,6 +698,12 @@ pub static TRAIN_513_SM_STEP_IN_CYCLE: core::sync::atomic::AtomicBool = core::sy
 /// by `gpu antrenare-mini-sim lot513 <N>`. If the arena of N does not fit, the step falls back to 2 and says why.
 pub static TRAIN_513_BATCH: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// P6-409 (C-191 nr. 2, SG-1 b: the long F7 trial): #513's number of steps asked by the cycle's `--pasi-513 N`
+/// (10..=2000); 0 = the default (10 on the board, 2 in SIMULARE). With `--date-reale`, steps 1-10 keep S141's positions
+/// (checked against `loturi.i64`) and the oracle; the later steps go on with the same generator (seed 1134). Set only by
+/// the cycle and, in the test build, by `gpu pasi513-sim <N>` (SIMULARE runs at most `SIM_STEPS_513_MAX` of them).
+pub static TRAIN_513_STEPS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

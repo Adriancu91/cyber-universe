@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-409**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-410**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,12 +14,13 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
-> **Oprită până scrie centrul `verificat` la C-191** (prima sesiune de după repornire face doar curățenia).
+> `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).
-- [ ] **C191-2** `--pasi-513 N` + rândurile pachetului F7: proba de cauză, proba lungă (regula LL), lot 12 [SG-1].
-  Pornire: răspunsul la C-173 din `docs/jurnal/2026-12.md` (8 dec 09:40). Dep: `verificat`.
+- [x] **C191-2 = P6-409** `--pasi-513 N` (10–2 000 de pași #513; pașii 1–10 = S141, seria + rezumatul, regula LL socotită
+  la rândul F7 după martorul din aceeași pornire) + rândurile probei lungi și lot 12 [SG-1]. Gata 8 dec; proba pe placă =
+  `CERERE DE PROBĂ` în hub. Proba de cauză (SG-1 a, §28.4) așteaptă nota Cyber-GPU → rând nou când vine. Plan: `docs/plans/P6-409.md`.
 - [ ] **C191-3** Banda rapidă [SG-3]: OS-ul primește `cand-NNNx` ca pe un `os-NNN`; `tools/candidat.sh` nu șterge un
   candidat cu probă în așteptare; un rând scurt de probă (un singur cuvânt pentru lanțul de bază, în locul celor ~32 de opțiuni).
 - [ ] **C191-4** Defectul E10 (limitează pachetul la 3 rânduri dintr-o pornire).

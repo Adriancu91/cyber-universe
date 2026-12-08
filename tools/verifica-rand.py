@@ -64,7 +64,7 @@ def build_source():
         die("lista APPS nu se gaseste in arata.rs")
     arata = "mod arata {\n%s\n}" % a.group(0)
     consts = [l for l in lines if re.match(r'^pub const [A-Z0-9_]+: &str = ".*";$', l)]
-    consts += [l for l in lines if re.match(r"^pub const TRAIN_513_BATCH_MAX: usize = \d+;$", l)]
+    consts += [l for l in lines if re.match(r"^pub const TRAIN_513_(BATCH_MAX|STEPS_MIN|STEPS_MAX): usize = \d+;$", l)]
     options = [l for l in lines if l.startswith("const BOARD_OPTIONS: &[&str] = &[")]
     if len(options) != 1 or not consts:
         die("lista optiunilor (BOARD_OPTIONS) sau constantele nu se gasesc in ciclu.rs")
