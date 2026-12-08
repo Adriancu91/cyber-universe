@@ -1506,3 +1506,16 @@ fn safe_flex_alignment_keeps_overflow_at_the_start() {
     assert_eq!(bb(&d, &l, "#b").y, 90.0);
     assert_eq!(bb(&d, &l, "#c").y, 180.0);
 }
+
+#[test]
+fn tables_as_flex_items_size_with_their_captions() {
+    // A table stretched in a 100px row fits its captions and rows in 100px; a 90px-tall table with a 10px caption
+    // makes a 100px column (the height leaves the captions out).
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:flex;width:100px;height:100px"><table id=a style="border-spacing:0;flex-grow:1"><caption style="height:10px"></caption><caption style="height:20px;caption-side:bottom"></caption><td></td></table></div>
+        <div id=b style="display:flex;flex-direction:column;width:100px"><table style="border-spacing:0;height:90px"><caption style="height:10px"></caption><td></td></table></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").h, 100.0);
+    assert_eq!(bb(&d, &l, "#b").h, 100.0);
+}

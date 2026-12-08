@@ -537,7 +537,8 @@ pub fn layout_table(cx: &mut Cx, t: BoxId, w: f32, positioned: Option<BoxId>, cb
     let h = if own_min || given.is_some() { clamp_h(&ts, given.unwrap_or(0.0), cb_h, 0.0) } else { 0.0 };
     if g.rows > 0 && h > 0.0 {
         let (tp, tb) = edges(&ts, w);
-        let want = h - tp.v() - tb.v() - y - vs;
+        // (the captions are outside that height)
+        let want = h - tp.v() - tb.v() - (y - top_h) - vs;
         let have: f32 = row_h.iter().sum::<f32>() + vs * (g.rows as f32 - 1.0) + vs;
         let extra = want - have + vs;
         if extra > 0.0 {

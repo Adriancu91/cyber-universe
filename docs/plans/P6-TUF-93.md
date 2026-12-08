@@ -752,3 +752,8 @@
 
 - `safe` pe `align-content`, `justify-content` și `align-items` e păstrat: rândurile și elementele care nu încap încep la marginea de start a containerului, nu se revarsă în sus / la stânga (Box Alignment 3 §4.4).
 - `-webkit-box-align` și `-webkit-box-pack` se citesc ca `align-items` / `justify-content` (start / end = capetele axelor cutiei); în `-webkit-box`, `align-self` nu are efect (inspirație: testele WPT `flexbox-safe-overflow-position-*`).
+
+### Lotul 85 — tabele ca elemente flex, înălțimea fără legende
+
+- `height` pe un tabel privește doar tabelul, fără legendele (`caption`) de deasupra sau de dedesubt, ca în browsere (CSS 2.1 §17.4).
+- Un tabel întins sau mărit de un container flex primește acea înălțime cu totul, legende incluse; într-o coloană flex, mărimea lui este înălțimea așezată, cu legende (inspirație: testele WPT `table-as-item-stretch-cross-size*`, `table-as-item-min-content-height-2`).

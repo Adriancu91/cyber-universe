@@ -161,7 +161,24 @@ pub(crate) fn layout_box_content(cx: &mut Cx, k: BoxId, s: &ComputedStyle, pad: 
             }
             replaced_size(&cx.boxes[k], w, cb_h).1
         }
-        Kind::Table => table::layout_table(cx, k, w, positioned, cb_h, false),
+        Kind::Table => match spec_h {
+            // A definite height from the container (a stretched or flexed item) is the table's own while laid out.
+            Some(h) if s.height.is_none_or(|v| v.resolve_opt(cb_h).is_none_or(|g| (g - h).abs() > 0.01)) => {
+                let own = cx.boxes[k].style.clone();
+                Rc::make_mut(&mut cx.boxes[k].style).height = Some(Lp::Px(h + pad.v() + bd.v()));
+                let mark = cx.abs.len();
+                let mut r = table::layout_table(cx, k, w, positioned, cb_h, false);
+                // (captions are outside the table's height: the second time, they come out of it)
+                if r > h + 0.01 {
+                    cx.abs.truncate(mark);
+                    Rc::make_mut(&mut cx.boxes[k].style).height = Some(Lp::Px((2.0 * h - r + pad.v() + bd.v()).max(0.0)));
+                    r = table::layout_table(cx, k, w, positioned, cb_h, false);
+                }
+                cx.boxes[k].style = own;
+                r
+            }
+            _ => table::layout_table(cx, k, w, positioned, cb_h, false),
+        },
         _ => layout_root_content(cx, k, w, spec_h, positioned),
     }
 }
@@ -288,6 +305,8 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
         let definite = |v: Option<Lp>| v.and_then(|v| resolve_opt(v, main_avail)).map(adj);
         let spec_main = definite(size_prop);
         let mut content_main: Option<f32> = None;
+        // (A table's height leaves out its captions: in a column, its laid-out height, captions in, is its size.)
+        let table_col = !row && matches!(cx.boxes[it.bx].kind, Kind::Table);
         let mut content = |cx: &mut Cx, it: &Item| -> f32 {
             if let Some(c) = content_main {
                 return c;
@@ -322,6 +341,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 }
             }
             None => match spec_main {
+                Some(_) if table_col => content(cx, it),
                 Some(v) => v,
                 // aspect-ratio with a definite cross size gives the main size (§9.2 step 3B).
                 None => match ratio_main(cx, it, row, cross_def, single && align_of(&it.s, &cs) == Align::Stretch) {
@@ -345,7 +365,7 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
             } else {
                 content(cx, it)
             };
-            let c = match spec_main {
+            let c = match spec_main.filter(|_| !table_col) {
                 Some(v) => c.min(v),
                 None => c,
             };
@@ -624,7 +644,8 @@ pub fn layout_flex(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 if (c - it.cross).abs() > 0.01 {
                     it.cross = c;
                     // Nested flex containers (and column items, whose width changed) are laid out again at the new size.
-                    let nested = matches!(it.s.display, Display::Flex | Display::InlineFlex);
+                    // (a table too: its rows share the stretched height)
+                    let nested = matches!(it.s.display, Display::Flex | Display::InlineFlex) || matches!(cx.boxes[it.bx].kind, Kind::Table);
                     if !row || nested {
                         cx.abs.truncate(it.abs_mark.min(cx.abs.len()));
                         if row {
