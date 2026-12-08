@@ -716,3 +716,7 @@
 
 - `overflow` pus pe body, când rădăcina îl are `visible`, aparține ferestrei (CSS Overflow §3.3): body nu mai pornește un context de bloc nou, iar marginile copiilor trec prin el ca de obicei.
 - O imagine (sau o cutie cu proporție) întinsă pe un rând fix din grid își dă coloanei lățimea din acea înălțime (inspirație: testele WPT `grid-items/aspect-ratio-004`, `-005`).
+
+### Lotul 77 — grid: coloane refăcute pentru copiii elementelor întinse
+
+- Un element din grid întins pe rândul lui dă înălțime definită și copiilor când se măsoară coloanele; dacă un copil are înălțime procentuală și rândul se află abia după măsurare, grila se așază încă o dată (Grid §12.1 pasul 3; inspirație: testele WPT `grid-item-inline-contribution-003`, `-005`).

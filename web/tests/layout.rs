@@ -1405,3 +1405,14 @@ fn stretched_grid_images_measure_through_their_ratio() {
     );
     assert_eq!(bb(&d, &l, "#g").w, 100.0);
 }
+
+#[test]
+fn grid_columns_resize_for_children_of_stretched_items() {
+    // The row is 100px only once sized; the stretched first item's 100%-tall square image then makes its column
+    // 100px (Grid §12.1 step 3).
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="display:grid;width:0;grid-template:auto / auto auto"><div id=a><canvas width=10 height=10 style="height:100%;display:block"></canvas></div><div><div style="height:100px"></div></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+}

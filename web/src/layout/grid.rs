@@ -611,12 +611,12 @@ fn item_widths(cx: &mut Cx, it: &GItem, area_h: Option<f32>, cs: &ComputedStyle)
     // (A replaced item gets the area's height itself: it resolves its own percentage.)
     let replaced = cx.boxes[it.bx].kind == Kind::Replaced;
     let pct = it.s.height.is_some_and(|h| h.has_pct()) || (replaced && (it.s.max_height.is_some_and(|h| h.has_pct()) || it.s.min_height.has_pct()));
-    // An item with a ratio stretched to a fixed area height takes its width from that height.
+    // An item stretched to a fixed area height has that height while measured: a ratio, its own or its children's
+    // percentage heights see it.
     let pv = it.pad.v() + it.bd.v();
-    let stretched = (replaced || it.s.aspect_ratio.is_some())
-        && it.s.height.is_none()
+    let stretched = it.s.height.is_none()
         && it.s.height_kw == 0
-        && self_align(it.s.align_self, cs.align_items, true) == Align::Stretch
+        && self_align(it.s.align_self, cs.align_items, replaced || it.s.aspect_ratio.is_some()) == Align::Stretch
         && it.margin[0].is_some()
         && it.margin[2].is_some();
     let st = area_h.filter(|_| stretched).map(|a| clamp_h(&it.s, (a - it.m(0) - it.m(2) - pv).max(0.0), Some(a), pv));
@@ -1172,7 +1172,15 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
     if hint.is_none()
         && given[0].is_none()
         && given[1].is_none()
-        && items.iter().any(|it| it.s.height.is_some_and(|h| h.has_pct()) && !sub_axes(&it.s)[0] && fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h).is_none())
+        && items.iter().any(|it| {
+            let pct_kid = || {
+                it.s.height.is_none()
+                    && self_align(it.s.align_self, cs.align_items, it.s.aspect_ratio.is_some()) == Align::Stretch
+                    && (cx.boxes[it.bx].children.iter().any(|&k| cx.boxes[k].style.height.is_some_and(|h| h.has_pct()))
+                        || cx.boxes[it.bx].inlines.iter().any(|i| matches!(i, super::Inline::Atomic(k) if cx.boxes[*k].style.height.is_some_and(|h| h.has_pct()))))
+            };
+            (it.s.height.is_some_and(|h| h.has_pct()) || pct_kid()) && !sub_axes(&it.s)[0] && fixed_rows_of(&p.rows, p.row_shift, &cs, it, row_gap, spec_h).is_none()
+        })
     {
         let saved = cx.grid_rows_hint.replace((b, row_sizes.clone(), row_gap));
         cx.widths.clear();
