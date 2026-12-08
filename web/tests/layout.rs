@@ -1457,3 +1457,10 @@ fn flex_column_items_with_min_height_min_content_keep_their_content() {
     assert_eq!(bb(&d, &l, "#a").h, 80.0);
     assert_eq!(bb(&d, &l, "#b").h, 20.0);
 }
+
+#[test]
+fn grid_replaced_items_without_a_ratio_stretch() {
+    // An svg with no ratio stretched in a 350×250 grid fills it once the auto row is sized.
+    let (d, l) = lay(r#"<!DOCTYPE html><div style="display:inline-grid;height:250px;width:350px"><svg id=a style="align-self:stretch;justify-self:stretch"></svg></div>"#, 800.0);
+    assert_eq!(bb(&d, &l, "#a").h, 250.0);
+}

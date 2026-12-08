@@ -734,3 +734,8 @@
 ### Lotul 80 — flex: min-height: min-content
 
 - `min-height` acceptă cuvintele `min-content`, `max-content`, `fit-content`; într-un container flex pe coloană minimul elementului este înălțimea conținutului, oricare ar fi `overflow`, și învinge `max-height` (Sizing 3 §5.2; inspirație: testele WPT `flex-item-min-height-min-content-overflow`, `flex-item-min-block-size-intrinsic-max-block-size`).
+
+### Lotul 81 — grid: elemente înlocuite fără proporție se întind
+
+- Un element înlocuit fără proporție naturală (de ex. un `svg` fără `viewBox`) cu `align-self: stretch` se întinde pe înălțimea rândului și când rândul își află mărimea abia la final (Grid §6.6; inspirație: testul WPT `grid-item-no-aspect-ratio-stretch-1`).
+- Încercat și lăsat: `flexbox_fbfc2` (ordinea de pictare între un container flex și un float pe care îl acoperă) — referința cere ca float-ul să fie acoperit, regulă pe care n-am găsit-o în CSS 2 Anexa E.

@@ -1239,6 +1239,16 @@ pub fn layout_grid(cx: &mut Cx, b: BoxId, w: f32, spec_h: Option<f32>, positione
                 cx.abs.truncate(marks[i].min(cx.abs.len()));
                 layout_box_content(cx, it.bx, &it.s, it.pad, it.bd, cw, Some(ch), Some(ah), positioned);
             }
+        } else if replaced
+            && replaced_ratio(&cx.boxes[it.bx]).is_none()
+            && al == Align::Stretch
+            && it.s.height.is_none()
+            && it.s.height_kw == 0
+            && it.margin[0].is_some()
+            && it.margin[2].is_some()
+        {
+            // A replaced item without a ratio stretches like any box once its row is sized.
+            ch = clamp_h(&it.s, (ah - it.m(0) - it.m(2) - pv).max(0.0), spec_h, pv);
         }
         // Auto margins take the free space; else the self-alignment.
         let js = self_align(it.s.justify_self, cs.justify_items, replaced || it.s.aspect_ratio.is_some());
