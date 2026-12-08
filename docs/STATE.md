@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 16:35 – 18:05 RO** — făcută **C191-2b = P6-410 `--norme-grupuri`** (proba de cauză F7, SG-1 a; nota Cyber-GPU
+- **2026-12-08 16:35 – 17:50 RO** — făcută **C191-2b = P6-410 `--norme-grupuri`** (proba de cauză F7, SG-1 a; nota Cyber-GPU
   `C-192_F7_pachet`): ultimul cuvânt al rândului, după `--pasi-513 N`. După fiecare din pașii 1–10, gradientul (înainte de
   tăiere) adus în RAM cu motorul de copiere și normele pe cele 75 de grupuri (`f7_long::grad_groups`), un rând pe pas
   `norme-grupuri pas <k>: emb_token <n> … ln <n>`; verificat față de norma pasului (SIMULARE: abaterea 9,1e-8); la rândul F7
