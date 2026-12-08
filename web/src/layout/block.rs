@@ -677,7 +677,9 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         // A new formatting context: laid out in its own coordinates, then it takes its height in this flow.
         cx.boxes[b].root = true;
         let h = if is_table {
-            clamp_h(&s, ratio_or_content(&s, spec_h, table::layout_table(cx, b, w, positioned, cb_h, true)), cb_h, pv)
+            // A table never gets shorter than its rows: max-height cannot cut them (CSS 2.1 §17.5.3).
+            let rows = table::layout_table(cx, b, w, positioned, cb_h, true);
+            clamp_h(&s, ratio_or_content(&s, spec_h, rows), cb_h, pv).max(rows)
         } else if let Some((_, rh)) = replaced {
             rh
         } else {

@@ -940,3 +940,8 @@
 
 - Un element absolut cu ambele inseturi `auto` pe o axă se întinde de la poziția lui statică până la marginea blocului care îl conține (CSS Position 3 §4.1); cu un singur inset `auto`, acela contează ca 0.
 - `height: stretch` la un element înlocuit (canvas, imagine) umple înălțimea definită a blocului care îl conține, minus margini, borduri și padding (inspirație: testele WPT `stretch/positioned-replaced-1` … `-3`, `positioned-non-replaced-1`, `flexbox-flex-base-size-002`, `stretch-anonymous-block-001`).
+
+### Lotul 129 — tabelul cu `max-height`; alinierea celulelor `th`
+
+- Un tabel în flux nu mai e tăiat sub rândurile lui de `max-height` (CSS 2.1 §17.5.3), ca tabelele care plutesc.
+- Celulele de antet (`th`) se centrează doar când nu moștenesc o aliniere: sub un tabel cu `text-align: end` iau `end` (HTML §15.3.8, cuvânt intern `-internal-th-center` în foaia de stil implicită) (inspirație: testele WPT `max-height-table`, `th-text-align`).

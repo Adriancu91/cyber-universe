@@ -1749,6 +1749,8 @@ fn align_kw(k: &str, parent: &ComputedStyle) -> Option<TextAlign> {
         "justify" => TextAlign::Justify,
         "end" => TextAlign::End,
         "start" => TextAlign::Start,
+        // The header cells' default: centred unless an ancestor set an alignment (HTML §15.3.8).
+        "-internal-th-center" => if parent.text_align == TextAlign::Start { TextAlign::Center } else { parent.text_align },
         "match-parent" => match (parent.text_align, parent.rtl) {
             (TextAlign::Start, false) | (TextAlign::End, true) => TextAlign::Left,
             (TextAlign::Start, true) | (TextAlign::End, false) => TextAlign::Right,

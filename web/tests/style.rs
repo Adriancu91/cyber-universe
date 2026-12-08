@@ -462,3 +462,12 @@ fn line_clamp_and_webkit_form_share_the_value() {
     assert_eq!(s("#b").used_line_clamp(), None);
     assert_eq!((s("#c").used_line_clamp(), s("#c").line_clamp_auto), (Some(3), true));
 }
+
+#[test]
+fn header_cells_centre_unless_an_alignment_is_inherited() {
+    let html = r#"<table><tr><th id=a>a</th></tr></table><table style="text-align:end"><tr><th id=b>b</th></tr></table>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("#a").text_align, TextAlign::Center);
+    assert_eq!(s("#b").text_align, TextAlign::End);
+}

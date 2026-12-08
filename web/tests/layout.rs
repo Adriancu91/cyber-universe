@@ -1966,3 +1966,9 @@ fn abspos_stretch_starts_at_the_static_position() {
     let c = bb(&d, &l, "#c");
     assert_eq!((c.w, c.h), (100.0, 100.0));
 }
+
+#[test]
+fn max_height_does_not_cut_a_tables_rows() {
+    let (d, l) = lay(r#"<!DOCTYPE html><table id=t style="max-height:0;border-spacing:0"><tr><td style="padding:0"><div style="height:30px"></div></td></tr></table>"#, 800.0);
+    assert_eq!(bb(&d, &l, "#t").h, 30.0);
+}

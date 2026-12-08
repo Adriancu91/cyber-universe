@@ -1043,7 +1043,7 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
             }
             len_or(c, &[], true, true)
         }
-        TextAlign => kw(c, &["left", "right", "center", "justify", "start", "end", "match-parent", "-webkit-center", "-moz-center", "-webkit-left", "-webkit-right"]).map(|k| {
+        TextAlign => kw(c, &["left", "right", "center", "justify", "start", "end", "match-parent", "-webkit-center", "-moz-center", "-webkit-left", "-webkit-right", "-internal-th-center"]).map(|k| {
             Sv::Kw(match k {
                 "-webkit-center" | "-moz-center" => "center",
                 "-webkit-left" => "left",

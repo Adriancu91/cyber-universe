@@ -86,7 +86,7 @@ a:link:active, a:visited:active { color: ActiveText; }
 /* Tables. */
 table { box-sizing: border-box; border-spacing: 2px; border-collapse: separate; text-indent: initial; }
 td, th { padding: 1px; vertical-align: inherit; }
-th { font-weight: bold; text-align: center; }
+th { font-weight: bold; text-align: -internal-th-center; }
 caption { text-align: center; }
 thead, tbody, tfoot, tr { vertical-align: middle; }
 table, td, th { border-color: gray; }
