@@ -17493,7 +17493,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     if let Some(fk) = fa_kinds.borrow().as_ref() {
                         if let Ok(named) = pr.clone().with_flash(fk) {
                             pr = named;
+                            // Every later step too: nothing folded (`fold` is read again from `fa_fold` each step).
                             fold.clear();
+                            *fa_fold.borrow_mut() = None;
                             fa_named.set(true);
                         }
                     }
