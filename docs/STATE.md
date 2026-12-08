@@ -6,15 +6,16 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-08 16:35 – 17:50 RO** — făcută **C191-2b = P6-410 `--norme-grupuri`** (proba de cauză F7, SG-1 a; nota Cyber-GPU
-  `C-192_F7_pachet`): ultimul cuvânt al rândului, după `--pasi-513 N`. După fiecare din pașii 1–10, gradientul (înainte de
-  tăiere) adus în RAM cu motorul de copiere și normele pe cele 75 de grupuri (`f7_long::grad_groups`), un rând pe pas
-  `norme-grupuri pas <k>: emb_token <n> … ln <n>`; verificat față de norma pasului (SIMULARE: abaterea 9,1e-8); la rândul F7
-  după martorul din aceeași pornire, citirea cauzei pe fiecare pas (`f7_long::judge_cause`, informativ). La pașii 1–10 pasul
-  următor nu se mai trimite înainte. Dependența cyber-gpu adusă la `ab1478c`. Tot acum: reparația laboratorului pentru
-  stick (imaginea USB 128 MiB, `064e7e26` → `e08e873`), fără de care candidatul nu se putea construi. Detalii: `docs/jurnal/2026-12.md`.
-  Rândurile pachetului F7 (aceeași pornire, în ordine; martor + 2 variante, E10) — **înlocuiesc** rândurile P6-409 (candidatul
-  lor nu s-a putut construi pe TUF):
+- **2026-12-08 18:35 – 20:00 RO** — făcută **C-195 = P6-411** (paznicul a înghețat workstation-ul la proba din 8 dec):
+  `paznic` arată acum rândul `SMI (paznic): PMBASE … SMI_EN … TCO_EN … GBL_SMI_LOCK … TCO1_CNT … TCO_LOCK …` (PMBASE din
+  FADT, verificat cu temporizatorul PM la +8); `paznic proba` și armarea din ciclu opresc TCO_EN cât merge ceasul (și îl pun
+  la loc), iar dacă e blocat (TCO_LOCK) sau scrierea nu ține, refuză și spun de ce; `paznic` / `paznic proba` pe lista
+  automată (poarta rămâne cheia `hub/permite-paznic`; raportul spune când repornirea a venit de la paznic);
+  `permite-disc` → `permite-disc-folosit-<data>` după `GATA`; `ceas placa local` / `ceas_placa = "local"` (ceasul plăcii pe
+  ora locală, ca în Windows: fusul +2 nu se mai adaugă). Testat în QEMU: `paznic-proba` (9 verificări, inclusiv TCO_EN pus
+  și TCO_LOCK), `tco`, `tco-viu`, `auto`, `auto-intrerupt`, `pregateste-disc-semnat`, `ceas`, `boot` — toate trec.
+  Commit `1bae05d` pe `main` (fără `[candidat]`, ca să nu încurce proba F7). Detalii: `docs/jurnal/2026-12.md`.
+- Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10):
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
   - F7, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
   - F7 lot 12 (rândul vechi, 10 pași): `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --lot-513 12`
@@ -45,11 +46,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   candidat cu probă în așteptare, rândul scurt de probă), C191-4 E10, C191-5 CI în trepte (planul întâi).
 
 ## Ce aștept de la alții
-- **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește).
+- **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
+  versiune cu `1bae05d` (Release-ul următor sau un candidat la cerere), din consola text sau din listă: întâi `paznic`
+  (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.
 - **Cyber-GPU:** verdictul LL și cauza (C-192 nr. 2) pe rândurile `pas-lung` și `norme-grupuri` (în raport au în față `…: kronos --gpu: <eticheta>: `; cititorul taie de la `pas-lung ` / `norme-grupuri `).
 - **Laboratorul TUF:** `PREDARE → cyber-universe` pentru N2 (C-193 nr. 2).
-- **Adrian (la vizita de diseară, 8 dec 18–19, SG-9):** formatarea SSD-ului SATA (C-188), proba paznicului (P6-351),
-  ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Le pornește centrul, cu el de față.
+- **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
+  ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
 ## Reguli de lucru care contează la fiecare sesiune
 - Release-ul se numește după numărul rulării CI (`os-631` = rularea 631), nu după numărul sesiunii.
