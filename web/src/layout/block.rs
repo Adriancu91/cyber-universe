@@ -325,7 +325,7 @@ fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fi
     let mr = s.margin[1].map(|m| lp(m, cb_w));
     let mut w = fixed.or_else(|| s.width.map(|v| lp(v, cb_w))).map(|w| if s.border_box_sizing && fixed.is_none() { (w - ph).max(0.0) } else { w });
     if let Some(ww) = w {
-        w = Some(clamp_w(s, ww, cb_w, ph));
+        w = Some(stretch_limits(s, clamp_w(s, ww, cb_w, ph), avail_w - ml.unwrap_or(0.0) - mr.unwrap_or(0.0) - ph));
     }
     match w {
         None => {
@@ -369,6 +369,13 @@ fn block_width(s: &ComputedStyle, frame: &mut Frame, cb_w: f32, avail_w: f32, fi
             w
         }
     }
+}
+
+/// min-width / max-width: stretch on a content width: `fill` is the stretched content width (CSS Sizing 4 §6.1).
+fn stretch_limits(s: &ComputedStyle, w: f32, fill: f32) -> f32 {
+    let fill = fill.max(0.0);
+    let w = if s.max_width_kw == 4 { w.min(fill) } else { w };
+    if s.min_width_kw == 4 { w.max(fill) } else { w }
 }
 
 /// min-width / max-width on a content width.
@@ -573,7 +580,8 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
         let mut y = flow.y + m.value();
         // A box of fixed width moves down past the floats until it fits beside them, over its whole height when that
         // is known. A positive margin at the end of the line does not count: it gives way, as when over-constrained.
-        let need = (!is_table && cx.boxes[b].kind != Kind::Replaced)
+        // (max-width: stretch makes any band wide enough)
+        let need = (!is_table && cx.boxes[b].kind != Kind::Replaced && s.max_width_kw != 4)
             .then_some(s.width)
             .flatten()
             .map(|w| lp(w, cb_w) + if s.border_box_sizing { 0.0 } else { frame.padding.h() + frame.border.h() } + s.margin[if cb_rtl { 1 } else { 3 }].map_or(0.0, |m| lp(m, cb_w)) + s.margin[if cb_rtl { 3 } else { 1 }].map_or(0.0, |m| lp(m, cb_w).min(0.0)))
@@ -602,8 +610,11 @@ pub fn layout_block_child(cx: &mut Cx, flow: &mut Flow, b: BoxId, cb_x: f32, cb_
                 flow.y = y - frame.margin.top;
             }
         }
-        avail = z - a;
-        x_off = a - cb_x;
+        // Only the border box keeps clear of the floats: the margins may reach over them.
+        let ol = s.margin[3].map_or(0.0, |m| lp(m, cb_w)).clamp(0.0, (a - cb_x).max(0.0));
+        let or = s.margin[1].map_or(0.0, |m| lp(m, cb_w)).clamp(0.0, (cb_x + cb_w - z).max(0.0));
+        avail = z - a + ol + or;
+        x_off = a - cb_x - ol;
     }
     // A block-level replaced element keeps its own size (CSS 2.1 §10.3.4, §10.6.2), not the stretched width.
     let replaced = (cx.boxes[b].kind == Kind::Replaced).then(|| replaced_size(&cx.boxes[b], cb_w, cb_h));

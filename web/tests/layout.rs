@@ -1927,3 +1927,17 @@ fn abspos_stretch_fills_its_containing_block() {
     let a = bb(&d, &l, "#a");
     assert_eq!((a.w, a.h), (90.0, 70.0));
 }
+
+#[test]
+fn stretch_limits_and_bfc_margins_over_floats() {
+    // Beside a 100px float in a 200px block: min-width: stretch widens a 0px root to the 100px band, max-width:
+    // stretch narrows a 1000px one to it; a root's 10px left margin reaches over the float, its border box does not.
+    let (d, l) = lay(
+        r#"<!DOCTYPE html><div style="width:200px"><div style="float:left;width:100px;height:100px"></div><div id=a style="display:flow-root;height:10px;width:0;min-width:stretch"></div><div id=b style="display:flow-root;height:10px;width:1000px;max-width:stretch"></div><div id=c style="display:flow-root;height:10px;margin-left:10px"></div></div>"#,
+        800.0,
+    );
+    assert_eq!(bb(&d, &l, "#a").w, 100.0);
+    assert_eq!(bb(&d, &l, "#b").w, 100.0);
+    let c = bb(&d, &l, "#c");
+    assert_eq!((c.x, c.w), (100.0, 100.0));
+}

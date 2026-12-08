@@ -992,8 +992,10 @@ pub fn parse_longhand(p: Prop, v: &[&Cv], raw: &[Cv]) -> Option<Sv> {
         }
         Width => len_or(c, &["auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available"], true, true),
         Height => len_or(c, &["auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available"], true, true),
-        MinWidth | MinHeight => len_or(c, &["auto", "min-content", "max-content", "fit-content"], true, true),
-        MaxWidth | MaxHeight => len_or(c, &["none", "min-content", "max-content", "fit-content"], true, true),
+        MinWidth => len_or(c, &["auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available"], true, true),
+        MinHeight => len_or(c, &["auto", "min-content", "max-content", "fit-content"], true, true),
+        MaxWidth => len_or(c, &["none", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available"], true, true),
+        MaxHeight => len_or(c, &["none", "min-content", "max-content", "fit-content"], true, true),
         MarginTop | MarginRight | MarginBottom | MarginLeft => len_or(c, &["auto"], true, false),
         PaddingTop | PaddingRight | PaddingBottom | PaddingLeft => len_or(c, &[], true, true),
         BorderTopWidth | BorderRightWidth | BorderBottomWidth | BorderLeftWidth => len_or(c, BORDER_WIDTH, false, true),

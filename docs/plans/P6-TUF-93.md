@@ -926,3 +926,8 @@
 ### Lotul 125 — `stretch` la elemente absolute
 
 - Un element absolut cu `width: stretch` / `height: stretch` umple blocul care îl conține între inseturi (cele `auto` contează ca 0), minus marginile, bordurile și padding-ul (CSS Sizing 4 §6.1) (inspirație: testele WPT `stretch/abspos-1`, `-2`, `abspos-stretch-replaced-percentage-child`, `intrinsic-height-abspos-stretch-percentage-child`).
+
+### Lotul 126 — `min-width` / `max-width: stretch` și marginile unui context nou lângă float-uri
+
+- `min-width: stretch` și `max-width: stretch` (și `-webkit-fill-available`) se citesc acum; la un bloc, limitează lățimea la cea întinsă în spațiul disponibil (lângă float-uri, banda liberă), iar un bloc cu `max-width: stretch` încape în orice bandă (CSS Sizing 4 §6.1).
+- Un context nou de formatare (`display: flow-root`, `overflow`, ...) lângă un float își ține doar cutia de bordură departe de float; marginile lui pot trece peste float (CSS 2.1 §9.5) (inspirație: testele WPT `stretch/bfc-next-to-float-2`, `stretch/min-width-1`).
