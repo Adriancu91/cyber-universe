@@ -9,11 +9,19 @@ use alloc::{boxed::Box, vec::Vec};
 use crate::arch::x86_64::apic;
 use crate::mem::{self, paging};
 
-/// Test duration in seconds: 5 minutes, or 15 seconds for the quick variant run on every push.
-#[cfg(not(feature = "test-stress-quick"))]
+/// Test duration in seconds: 5 minutes, 15 seconds for the quick variant run on every push, 2 minutes for the
+/// dense-process variant (P6-422).
+#[cfg(not(any(feature = "test-stress-quick", feature = "test-stress-procese")))]
 const DURATION_S: u64 = 300;
 #[cfg(feature = "test-stress-quick")]
 const DURATION_S: u64 = 15;
+#[cfg(all(feature = "test-stress-procese", not(feature = "test-stress-quick")))]
+const DURATION_S: u64 = 120;
+
+/// P6-422 (B-007, a rare user #PF at a new program's first instruction): instead of one process per second, start
+/// one after every 0..=47 rounds (chosen by the same deterministic generator), so each start lands at a different
+/// point relative to the timer interrupt and ~50-100 times more processes run than in the plain test.
+const DENSE: bool = cfg!(feature = "test-stress-procese");
 
 const REPORT_EVERY_S: u64 = 10;
 /// Unused kernel address range for the mapping part (separate from the heap and the paging test).
@@ -95,13 +103,25 @@ pub fn run() {
     let mut rounds: u64 = 0;
     let mut processes: u64 = 0;
     let mut next_process = t0 + apic::HZ;
+    let mut rounds_to_process = if DENSE { rng.next() % 48 } else { 0 };
     let mut last_ticks = t0;
     crate::info!("stres: pornit pentru {} s; cadre libere {}, heap folosit {} B", DURATION_S, frames_start, heap_start);
+    if DENSE {
+        crate::info!("stres: procese dese (P6-422, B-007): un proces dupa fiecare 0-47 runde");
+    }
 
     loop {
         round(&mut rng);
         rounds += 1;
-        if apic::ticks() >= next_process {
+        if DENSE {
+            if rounds_to_process == 0 {
+                run_process();
+                processes += 1;
+                rounds_to_process = rng.next() % 48;
+            } else {
+                rounds_to_process -= 1;
+            }
+        } else if apic::ticks() >= next_process {
             run_process();
             processes += 1;
             next_process += apic::HZ;

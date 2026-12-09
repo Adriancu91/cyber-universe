@@ -45,6 +45,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/BLOCKERS.md` (copia între
   radacina firului=… (aceeasi/DIFERITA), adresa in tabelele active -> …, in tabelele firului -> …`. La următoarea apariție:
   „DIFERITA” = CR3 greșit la comutare; „aceeasi” + `None` = pagina lipsește chiar din tabelele procesului (cadru refolosit
   sau tabelă eliberată prea devreme).
+- **2026-12-09 (P6-422):** testul țintit `stress-procese` (un proces după fiecare 0–47 runde, 120 s; în `tests/stress.txt`,
+  rulat și de CI-ul săptămânal): local, în QEMU, **12 877 de procese fără nicio cădere** (1 nucleu: 5 294 și 5 612; 4 nuclee:
+  1 971) — de ~14 ori mai multe decât toate rulările săptămânale de după 16 nov la un loc. Eroarea rămâne nereprodusă; acum
+  fiecare rulare de luni are ~25 de șanse în loc de una. Dacă apare: rândul `diagnostic #PF (B-007)` din ieșire decide (vezi mai sus).
 - **Nevoie de Adrian:** nu.
 
 <!-- Șablon:

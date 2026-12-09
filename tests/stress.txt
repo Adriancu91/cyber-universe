@@ -1,2 +1,5 @@
 # Long scenarios run only by `tools/test.sh --stress` (and .github/workflows/stress.yml). Same format as scenarios.txt.
 stress    | test-stress      | success | test: temporizator OK;;stres: pornit pentru 300 s;;stres: 150 s;;stres: 300 s, ;;procese in 300 s, cadre si heap identice la final;;STRESS OK;;TEST READY |
+# P6-422 (B-007): a process after every 0-47 rounds instead of one per second, on 1 and on 4 processors.
+stress-procese     | test-stress-procese | success | stres: pornit pentru 120 s;;stres: procese dese (P6-422, B-007);;stres: 60 s;;stres: 120 s, ;;procese in 120 s, cadre si heap identice la final;;STRESS OK;;TEST READY |
+stress-procese-smp | test-stress-procese,test-smp-all | success | smp: 4 nuclee pornite din 4;;stres: pornit pentru 120 s;;stres: procese dese (P6-422, B-007);;stres: 60 s;;stres: 120 s, ;;procese in 120 s, cadre si heap identice la final;;STRESS OK;;TEST READY || -smp 4

@@ -241,6 +241,7 @@ test-mem = ["qemu-test"]
 test-threads = ["qemu-test"]
 test-stress = ["qemu-test"]
 test-stress-quick = ["test-stress"]
+test-stress-procese = ["test-stress"]
 
 [profile.dev]
 panic = "abort"

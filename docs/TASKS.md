@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-413**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-423**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -74,7 +74,11 @@ Reguli:
   din antet (`punct_control::head`, câțiva KiB și la modelul mare); comanda `antrenare punct <cale>`; în lista albă a
   agentului: `lucrare stare <nume>`, `antrenare punct <cale>` (doar `/disk`, `/usb`, `/tmp`, fără `..`). Gata 9 dec, QEMU
   `lucrare-antrenare` (24), `agent` (63), `ghpush` (125). Plan: `docs/plans/P6-421.md`.
-- [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
+- [x] **P6-422** C191-10, B-007 — testul de stres cu procese dese: `test-stress-procese` pornește `/bin/cat` după fiecare
+  0–47 runde (generator determinist, deci în alt loc față de ceas), 120 s; scenariile `stress-procese` și `-smp` (4 nuclee) în
+  `tests/stress.txt` (CI-ul de luni). Local: 12 877 de procese fără cădere (B-007 tot nereprodus). Gata 9 dec. Plan: `docs/plans/P6-422.md`.
+- [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, managerul de lucrări, discul propriu (P6-417 … P6-421) și B-007
+  (P6-422, testul țintit) gata; rămâne oprirea la `i7-citit` = E10 — reîncercarea P6-413 așteaptă proba pe placă (Release-ul următor).
 
 ## Deschise dinainte (păstrate din coada veche)
 - [~] **P6-388** P6-386 pasul 4: testul de pe placă pe nucleul rezervat (`sched::on_reserved`). Cod gata pe `wip/P6-386-p4`;
