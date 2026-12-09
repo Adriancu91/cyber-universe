@@ -644,6 +644,16 @@ pub(super) fn keep_alive(ms: u64) {
     }
 }
 
+/// P6-425 (C191-7 step 2: a #513 run of ~30 min, longer than [`BOARD_TEST_MS`]): a long job that is still making progress
+/// (a step done, a stretch of batches read) pushes the list's safety clock to at least `ms` from now; a job that hangs
+/// stops pushing, so the machine still restarts `ms` after the last progress. Nothing when the clock is not armed.
+/// Returns true when the clock was armed (so the caller can count the pushes).
+pub fn push_safety_clock(ms: u64) -> bool {
+    let armed = DEADLINE_MS.load(Ordering::Relaxed) != 0;
+    keep_alive(ms);
+    armed
+}
+
 /// Starts the safety clock thread (once; later calls only set the deadline).
 fn arm(ms: u64) {
     let now = crate::time::uptime_ms().unwrap_or(0);

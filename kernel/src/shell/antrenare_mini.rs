@@ -776,6 +776,11 @@ pub fn s141_tables(numar: usize) -> Option<(&'static [(f32, f32); 10], &'static 
     }
 }
 
+/// P6-425: while the batches of a long run are read, the list's safety clock is pushed every this many batches ...
+const READ_PUSH_EVERY: usize = 500;
+/// ... to at least this far ahead (5 min: 500 batches take seconds, so only a hung read lets the clock run out).
+const READ_PUSH_MS: u64 = 5 * 60_000;
+
 /// P6-409: the most steps `--date-reale` draws (`--pasi-513 N`, as `ciclu::TRAIN_513_STEPS_MAX`; P6-423: 4 000).
 pub const REAL_STEPS_MAX: usize = super::ciclu::TRAIN_513_STEPS_MAX;
 
@@ -846,18 +851,25 @@ pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<Bo
         return Err(format!("--date-reale: pozitiile trase (pasul 1 {:?}) nu sunt cele din loturi.i64 al lui S141", pos[0]));
     }
     let mut batches = Vec::with_capacity(steps);
+    // P6-425 (C191-7 step 2): up to 26 000 batches are read here before the steps; every `READ_PUSH_EVERY` the list's
+    // safety clock is pushed (reading is progress), and the time it took goes into the line.
+    let t0 = crate::time::uptime_ms().unwrap_or(0);
     for (k, p) in pos.iter().enumerate() {
         let (x, y) = date_bucati::batch(&ix, p, context as u64)?;
         if let Some(bad) = x.iter().chain(y.iter()).find(|&&s| s as usize >= VOCAB) {
             return Err(format!("--date-reale: lotul pasului {}: simbolul {} e in afara vocabularului ({})", k + 1, bad, VOCAB));
         }
         batches.push((x, y));
+        if (k + 1) % READ_PUSH_EVERY == 0 {
+            super::auto::push_safety_clock(READ_PUSH_MS);
+        }
     }
+    let read_ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
     Ok(BoardBatches {
         synthetic: false,
         source: format!(
-            "datele reale ale lui Kronos din {} ({} simboluri, verificate ca la Kronos, amprenta {}; samanta 1134 ca S141, pozitiile pasilor 1 si 10 = loturi.i64)",
-            dir, ix.total, date_bucati::fingerprint(&ix)
+            "datele reale ale lui Kronos din {} ({} simboluri, verificate ca la Kronos, amprenta {}; samanta 1134 ca S141, pozitiile pasilor 1 si 10 = loturi.i64; {} loturi citite in {} ms)",
+            dir, ix.total, date_bucati::fingerprint(&ix), steps, read_ms
         ),
         batches,
     })

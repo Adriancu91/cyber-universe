@@ -17470,6 +17470,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let boost_lent = super::gpu_tur::step_boost_513_lent();
     let boost_after = (data.batches.len() / 2).max(1);
     let mut boost_at: Option<(usize, bool, u64)> = None;
+    // P6-425 (C191-7 step 2, Adrian 9 Dec 19:04; DECIZII.md point 14 / 30 Nov 14:39 "viteza maxima continua aprobata":
+    // the request may be renewed for as long as a training chain lasts, with the thermal watch on): with `--pasi-513 N`
+    // the request is not sent once at the half but held — after step 1, then every `HELD_BOOST_EVERY_US` — so a run of
+    // 30 min stays inside the 600 s window; (after which step, accepted?, sent at (µs), the RM call in µs) for every request.
+    let held_boost = boost_lent && long;
+    let mut held_sent: Vec<(usize, bool, u64, u64)> = Vec::new();
+    // P6-425: how many times the steps pushed the list's safety clock (only while a list armed it).
+    let mut safety_pushes = 0usize;
     // P6-396 (centrul, 7 dec 11:10: adunare-2 ~29 ms per step outside the board, step 1 157 s): the processor's side of
     // every step, in µs — [this step prepared here, its parts sent here, the next step prepared, waiting for the parts,
     // the next step's parts sent meanwhile, the dashboard under load, the results + journal + line, the dashboard after,
@@ -17823,11 +17831,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             // P6-291: after half the steps (the next step's parts may already run: GSP-RM answers next to the work, as
             // for NVIDIA's driver; no VRAM window is opened unless RM words are pending, none are here).
-            if boost_lent && boost_at.is_none() && step as usize == boost_after && (step as usize) < data.batches.len() {
+            if !held_boost && boost_lent && boost_at.is_none() && step as usize == boost_after && (step as usize) < data.batches.len() {
                 let t = clock.now_us();
                 if let Some(acc) = super::gpu_tur::step_boost(p, vbar, clock, journal, st, lines) {
                     boost_at = Some((step as usize, acc, clock.now_us().saturating_sub(t)));
                 }
+            }
+            // P6-425: the held request (see `held_boost`), never after the last step.
+            let now = clock.now_us();
+            if held_boost && (step as usize) < data.batches.len() && held_boost_due(step as usize, now, held_sent.last().map(|h| h.2)) {
+                if let Some(acc) = super::gpu_tur::step_boost(p, vbar, clock, journal, st, lines) {
+                    held_sent.push((step as usize, acc, now, clock.now_us().saturating_sub(now)));
+                }
+            }
+            // P6-425: a long run is progress at every step: the list's safety clock (20 min per board test) is pushed
+            // to `STEP_SAFETY_MS` from now, so 30 min of steps are not cut while a hung step still restarts the machine.
+            if long && crate::shell::auto::push_safety_clock(STEP_SAFETY_MS) {
+                safety_pushes += 1;
             }
         }
         Ok(())
@@ -17943,8 +17963,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-291 (C-170 U1 a): the same steps before the renewed request and after it, side by side.
     if let Some((k, acc, rm_us)) = boost_at {
         lines.push(steps_around_boost_line(p, &tag, &board_ns, k, acc, rm_us, journal));
-    } else if boost_lent {
+    } else if boost_lent && !held_boost {
         lines.push(format!("{}: kronos --gpu: {}: cererea de viteza din nou (--viteza-513) NU s-a trimis (prea putini pasi sau proba oprita inainte de pasul {})", p, tag, boost_after));
+    }
+    // P6-425: the held request of a long run, then the list's safety clock.
+    if held_boost {
+        lines.push(held_boost_line(p, &tag, &held_sent));
+        lines.push(format!(
+            "{}: kronos --gpu: {}: cererea de viteza tinuta (P6-425), verificata pe numere scrise: {}",
+            p, tag, if held_boost_self_test() { "MERGE (dupa pasul 1, apoi la fiecare 480 s; 1 800 s de pasi de 70 ms = 4 cereri, niciuna dupa ultimul pas)" } else { "GRESIT" }
+        ));
+    }
+    if long {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: ceasul de siguranta al listei (P6-425): {}",
+            p, tag,
+            if safety_pushes > 0 { format!("impins de {} ori (dupa fiecare pas, la {} min de acum)", safety_pushes, STEP_SAFETY_MS / 60_000) } else { String::from("neinarmat (nu e o lista automata), nimic impins") }
+        ));
     }
     super::gpu_tur::step_boost_after();
     lines.push(format!(
@@ -18922,6 +18957,57 @@ const SIM_STEPS_513_MAX: usize = 4;
 const BOARD_SHOWN_513: usize = 10;
 const SIM_SHOWN_513: usize = 2;
 
+/// P6-425 (C191-7 step 2): the held max-speed request of a long run is sent again this often (the window is 600 s;
+/// 480 s leaves two minutes for a slow step and the RM call).
+pub const HELD_BOOST_EVERY_US: u64 = 480_000_000;
+
+/// P6-425: a long run pushes the list's safety clock to this far ahead after every step (a step takes ~70 ms; a
+/// hung one lets the clock run out 5 min later and the machine restarts, as for any other test).
+const STEP_SAFETY_MS: u64 = 5 * 60_000;
+
+/// P6-425: whether the held request is due after step `step` (1-based) at `now` (µs): after step 1 when none was sent
+/// yet, then once `HELD_BOOST_EVERY_US` passed since the last one sent (accepted or not).
+fn held_boost_due(step: usize, now: u64, last_sent: Option<u64>) -> bool {
+    match last_sent {
+        None => step >= 1,
+        Some(t) => now.saturating_sub(t) >= HELD_BOOST_EVERY_US,
+    }
+}
+
+/// P6-425: the line of the held request: how many were sent, after which steps, how many accepted, the longest call.
+fn held_boost_line(p: &str, tag: &str, sent: &[(usize, bool, u64, u64)]) -> String {
+    if sent.is_empty() {
+        return format!("{}: kronos --gpu: {}: viteza tinuta (--viteza-513 cu --pasi-513, P6-425): NICIO cerere trimisa (proba oprita dupa pasul 1 sau cozile neimprumutate)", p, tag);
+    }
+    let acc = sent.iter().filter(|h| h.1).count();
+    let after = sent.iter().take(40).map(|h| format!("{}{}", h.0, if h.1 { "" } else { " (NEACCEPTATA)" })).collect::<Vec<String>>().join(", ");
+    format!(
+        "{}: kronos --gpu: {}: viteza tinuta (--viteza-513 cu --pasi-513, P6-425): {} cereri, {} acceptate, dupa pasii {}{}; apelul cel mai lung {} us",
+        p, tag, sent.len(), acc, after, if sent.len() > 40 { ", ..." } else { "" }, sent.iter().map(|h| h.3).max().unwrap_or(0)
+    )
+}
+
+/// P6-425: the schedule of the held request on written numbers: steps of 70 ms for 1 800 s (25 714 steps) send after
+/// step 1 and then at 480, 960 and 1 440 s (4 requests); never two in a row, the first only after step 1.
+fn held_boost_self_test() -> bool {
+    let step_us = 70_000u64;
+    let n = (1_800_000_000 / step_us) as usize;
+    let mut sent: Vec<(usize, u64)> = Vec::new();
+    for step in 1..n {
+        let now = step as u64 * step_us;
+        if held_boost_due(step, now, sent.last().map(|h| h.1)) {
+            sent.push((step, now));
+        }
+    }
+    let gaps_ok = sent.windows(2).all(|w| w[1].1 - w[0].1 >= HELD_BOOST_EVERY_US && w[1].1 - w[0].1 < HELD_BOOST_EVERY_US + step_us);
+    sent.len() == 4
+        && sent[0].0 == 1
+        && gaps_ok
+        && HELD_BOOST_EVERY_US + step_us < 600_000_000
+        && !held_boost_due(2, 2 * step_us, Some(step_us))
+        && held_boost_due(1, step_us, None)
+}
+
 /// P6-409: the rows of the series of a long run (`--pasi-513 N`), 50 steps per row.
 const LONG_513_ROW: usize = 50;
 
@@ -18957,8 +19043,13 @@ fn long_513_tail(n: usize) -> usize {
 fn long_513_lines(p: &str, tag: &str, losses: &[f32], norms: &[f32], steps: usize) -> Vec<String> {
     let mut out = Vec::new();
     let n = losses.len().min(norms.len());
+    // P6-425: above `TRAIN_513_STEPS_SHORT` steps (a held run of 30 min = 26 000 steps) a row every 10th step only (and
+    // steps 1-10 and the last); the window means below still cover every step.
+    let every = if steps > crate::shell::ciclu::TRAIN_513_STEPS_SHORT { 10 } else { 1 };
     for (k, (l, g)) in losses[..n].iter().zip(norms[..n].iter()).enumerate() {
-        out.push(format!("{}: kronos --gpu: {}: pas-lung {}: pierderea {:.6} norma {:.6}", p, tag, k + 1, l, g));
+        if every == 1 || k < 10 || (k + 1) % every == 0 || k + 1 == n {
+            out.push(format!("{}: kronos --gpu: {}: pas-lung {}: pierderea {:.6} norma {:.6}", p, tag, k + 1, l, g));
+        }
     }
     let t = long_513_tail(n);
     let windows = losses[..n].chunks(LONG_513_ROW).map(|w| format!("{:.4}", mean_f32(w))).collect::<Vec<String>>().join(" ");

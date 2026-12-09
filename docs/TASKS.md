@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-424**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-426**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -52,8 +52,12 @@ Reguli:
   (prima prioritate): trepte 5 min → 30 min → 2 h → o noapte, fiecare cu `CERERE DE PROBĂ`; următoarea doar după una curată.
   - [x] **P6-423** treapta 1 (~5 min): `antrenare copiaza-date` (datele lui Kronos de pe stick pe `CYBERDATE`, verificate
     ca la Kronos, sigur la orice tăietură; în lista automată) + `--pasi-513` până la 4 000. Gata 9 dec, QEMU; proba = `CERERE DE PROBĂ`. Plan: `docs/plans/P6-423.md`.
-  - [ ] treapta 2 (30 min): loturile trase pe rând (nu toate în RAM), punctele de control pe placă (`--punct-la` / `--reia`),
-    cererea de viteză reînnoită; după proba curată a treptei 1.
+  - [x] **P6-425** treapta 2 (~30 min) în cod: `--pasi-513` până la 26 000; ceasul de siguranță al listei (20 min pe test)
+    împins după fiecare pas și la citirea loturilor; viteza ținută (`--viteza-513` cu `--pasi-513`: cererea după pasul 1, apoi
+    la 480 s); cheia „viteză maximă continuă” găsită și în forma din „În vigoare acum” (era pierdută la curățenia din 8 dec);
+    `pas-lung` din 10 în 10 peste 4 000. Gata 10 dec, QEMU; proba doar după o treaptă 1 curată. Plan: `docs/plans/P6-425.md`.
+  - [ ] treapta 3 (2 h) / 4 (o noapte): punctele de control pe placă (`--punct-la` / `--reia` pentru greutăți + Adam din VRAM),
+    loturile trase pe rând (nu toate în RAM; și numărarea lansărilor pe pas); după proba curată a treptei 2.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
