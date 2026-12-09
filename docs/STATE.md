@@ -6,32 +6,31 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 22:35 – 23:30 RO** — **P6-424 = C191-6, unirea N2** (`017ea4c`, CI 650 pornit): `wip/tuf-navigator-n2` (`03bf0b4c`,
-  PREDAREA laboratorului 9 dec 19:40) unită în `main` după CI 649 verde (P6-423), fără conflicte. Aduce navigatorul N2 (CSS,
-  așezare, tabele, flex / grid) + scenariul `navigator-n2`; nimic nou pentru placă. QEMU local 9 / 9: `web`, `navigator`,
-  `navigator-stil`, `navigator-n1`, `navigator-n2`, `net`, `layout-boot-usb`, `boot`, `antrenare-copiaza-date`
-  (`navigator-public` cere internetul). Rândurile probei treptei 1 (P6-423), neschimbate, încă în așteptare:
-  - `antrenare copiaza-date`
-  - `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`
-- **2026-12-09 20:38 – 21:40 RO** — **P6-423 = C191-7 treapta 1** (`7e61517` [candidat], CI 649 VERDE) (decizia lui Adrian 9 dec 19:04: antrenări tot mai lungi în OS,
-  pe discul `CYBERDATE`; prima prioritate, înaintea unirii N2). Nou: `antrenare copiaza-date` (datele lui Kronos de pe stick pe
-  `/disk/antrenare/date`, verificate ca la Kronos, sigur la orice tăietură, în lista automată) + `--pasi-513` până la 4 000
-  (~5 min de placă). `--date-reale` citea deja întâi `/disk/antrenare/date`. QEMU: `antrenare-copiaza-date` TRECE (+ cele de
-  mai jos). Commit `[candidat]` → bancul TUF face `cand-`; `CERERE DE PROBĂ` în hub. Rândurile probei (în ordine, o pornire):
-  - `antrenare copiaza-date`
-  - `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`
-  Așteptat: copia ~2,68 GB (27 de bucăți) `GATA: /disk/antrenare/date trece verificarea lui Kronos`, aceeași amprentă ca pe
-  stick; la #513 `datele reale ale lui Kronos din /disk/antrenare/date`, pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1
-  1,010662), ~70 ms pe pas, 4 000 de rânduri `pas-lung`, fără NaN, fără oprirea termică. Treapta trece doar curată.
-  Rândurile pachetului F7 (P6-410, neschimbate, încă în așteptare; pe `os-647` sau candidatul lui `fcd0e80`):
+- **2026-12-10 00:35 – 01:40 RO** — **P6-425 = C191-7 treapta 2 în cod** (`6e8325a` [candidat], CI 651 pornit). O rulare de
+  ~30 min (26 000 de pași #513, lot 6, datele de pe `CYBERDATE`) era oprită de patru lucruri, toate reparate: limita de
+  4 000 de pași (acum 26 000); **ceasul de siguranță al listei** (20 min pe test → acum împins la 5 min după fiecare pas și
+  la fiecare 500 de loturi citite); fereastra de viteză de 600 s (`--viteza-513` cu `--pasi-513` = **viteza ținută**:
+  cererea după pasul 1, apoi la 480 s); **cheia din `DECIZII.md`**: după curățenia din 8 dec, „viteza maxima continua
+  aprobata” e punctul 14 din „În vigoare acum”, cu diacritice → `--viteza-513` / `--q8-s2-viteza` erau oprite în tăcere;
+  acum e găsită și forma de azi. Peste 4 000 de pași `pas-lung` doar din 10 în 10. QEMU: `kronos-gpu-antrenare-513-pasi`
+  (23 verificări, o cerere ținută acceptată), `ghpush` (125, `self_test` ciclu). Rândul treptei 2 (proba **doar după o
+  treaptă 1 curată**; datele deja pe disc din treapta 1):
+  - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`
+  Așteptat: citirea loturilor câteva minute (rândul arată ms), pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,010662),
+  ~70 ms pe pas → ~30 min, `viteza tinuta: 4 cereri, 4 acceptate`, fără NaN, fără oprirea termică.
+  Rândurile treptei 1 (P6-423), neschimbate, încă în așteptare: `antrenare copiaza-date`, apoi
+  `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`.
+- **2026-12-09 22:35 – 23:30 RO** — **P6-424 = C191-6, unirea N2** (`017ea4c`, CI 650 VERDE): `wip/tuf-navigator-n2` (`03bf0b4c`)
+  unită în `main`, fără conflicte; QEMU local 9 / 9. Rândurile pachetului F7 (P6-410, neschimbate, încă în așteptare; pe
+  `os-647` sau candidatul lui `fcd0e80`):
   - martorul: `test-placa --baza --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
   - F7: `test-placa --baza --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
   - F7 lot 12: `test-placa --baza --pas-atentie-fa --lot-513 12`
-  Formele lungi (cele 31 de opțiuni scrise întreg): `docs/jurnal/2026-12.md`, sesiunea 9 dec 20:38. Atenție: clona era iar pe un
-  HEAD detașat; `git checkout main && git pull` înainte de orice.
+  Formele lungi: `docs/jurnal/2026-12.md`, sesiunea 9 dec 20:38. Atenție: clona era iar pe un HEAD detașat;
+  `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **649** (`7e61517`, P6-423), CI 650 (`017ea4c`, P6-424 unirea N2) în lucru; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; ultimul CI verde **650** (`017ea4c`, P6-424 unirea N2), CI 651 (`6e8325a`, P6-425 treapta 2) în lucru; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
@@ -50,11 +49,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba (CERERE în hub). Unirea N2
-  e făcută (P6-424). **Următoarea: treapta 2** (30 min) — în cod, pe `wip/` sau `main` dacă trece: loturile trase pe rând (azi
-  toate în RAM, ~25 KB pe pas la lot 6), punctele de control pe placă (`--punct-la` / `--reia`, ca în P6-417…P6-420), cererea de
-  viteză reînnoită (fereastra e de 600 s). Se probează doar după o treaptă 1 curată. Întâi: CI 650 (`017ea4c`) verde? Dacă
-  pică pe `navigator*` / `web`: nota la laborator (repară pe ramura lui); pe `net` / `layout-boot-usb` cu „temporizator”: o reluare.
+- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba; treapta 2 (P6-425) e
+  gata în cod — CERERE DE PROBĂ în hub, de pornit doar după o treaptă 1 curată. **Următoarea: treapta 3 (2 h)** în cod:
+  punctele de control pe placă (greutățile + starea Adam din VRAM pe `/disk`, `--punct-la` / `--reia`, ca P6-417…P6-420
+  pentru CPU), apoi loturile trase pe rând (nu toate în RAM; numărarea lansărilor pe pas se face azi pe toate loturile
+  dinainte — de schimbat cu grijă). Întâi: CI 651 (`6e8325a`) verde? Release-ul de noapte (02:41) îl include.
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
   commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141);
@@ -77,6 +76,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
 - **Centrul:** proba treptei 1 (C191-7, P6-423): întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000 de pași (sus).
+- **Centrul:** după o treaptă 1 curată, proba treptei 2 (P6-425, ~35 min cu citirea loturilor): rândul de sus, pe candidatul lui `6e8325a`.
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
   versiune cu `1bae05d` (`os-647` o are), din consola text sau din listă: întâi `paznic`
   (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.
