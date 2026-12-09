@@ -6,14 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 12:35 – 13:20 RO** — **P6-421 = C191-10, a cincea bucată (agentul de bord vede antrenarea)**.
-  CI 645 (`9a0c0a5`, P6-420) VERDE; push-ul `23a3e48` a pornit CI 646.
-  Nou: `lucrare stare [nume]` arată, la fiecare pas de antrenare cu puncte de control, unde a ajuns punctul (pasul, faza,
-  ultima pierdere, mărimea; `niciunul inca`), citit doar din antet (`punct_control::head`, câțiva KiB și la modelul mare, fără
-  SHA-256); comanda `antrenare punct <cale>`; agentul le poate rula (lista albă: `lucrare stare <nume>`, `antrenare punct
-  <cale>` sub `/disk`, `/usb`, `/tmp`). Teste: `lucrare-antrenare` (24), `agent` (63), `ghpush` (125) TREC. Doar citire,
-  nimic pentru placă. Anterior: P6-420 … P6-417. Detalii: `docs/jurnal/2026-12.md`.
-  Atenție: clona era pe un HEAD detașat; verifică `git status` („On branch main”) înainte de commit.
+- **2026-12-09 14:35 – 15:05 RO** — **P6-422 = C191-10, B-007 (testul de stres cu procese dese)**.
+  Nou: opțiunea `test-stress-procese` — testul de stres pornește `/bin/cat` după fiecare 0–47 runde (în loc de unul pe
+  secundă), 120 s; scenariile `stress-procese` (1 nucleu) și `stress-procese-smp` (4 nuclee) în `tests/stress.txt`, rulate
+  de `tools/test.sh --stress` și de CI-ul de luni (`stress.yml`, 03:17 UTC). Local: **12 877 de procese fără nicio cădere**
+  (5 294 + 5 612 pe 1 nucleu, 1 971 pe 4). B-007 rămâne nereprodus; diagnosticul P6-154 decide la prima apariție.
+  Commit `08ef1e4`, CI 648 pornit (CI 646 / 647 erau încă în lucru / la coadă). Nimic pentru placă.
+  Anterior: P6-421 … P6-417 (C191-10). Detalii: `docs/jurnal/2026-12.md`.
+  Atenție: clona era din nou pe un HEAD detașat; `git checkout main && git pull` înainte de orice.
   Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10) —
   forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
@@ -51,7 +51,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **E10 (P6-413):** intră în Release-ul următor. La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
-- **De urmărit (a):** CI 646 (P6-421, `23a3e48`); CI 645 (P6-420) VERDE. Rularea de noapte (`schedule`) din 10 dec a pornit și a făcut Release-ul? (cea din
+- **De urmărit (a):** CI 648 (P6-422, `08ef1e4`); CI 646 (P6-421) poate apărea anulat de push-ul nou; CI 645 (P6-420) VERDE.
+  Luni 14 dec (03:17 UTC) prima rulare `stress.yml` cu `stress-procese` / `-smp` (+~5 min; limita jobului 25 min). Rularea de noapte (`schedule`) din 10 dec a pornit și a făcut Release-ul? (cea din
   9 dec nu a pornit deloc: în lista rulărilor `event=schedule` ultima e din 7 dec, cea săptămânală veche). Dacă și ea primește `403` la
   `gh release create`: la Blocaje, „aștept: setarea repo-ului Workflow permissions = Read and write” (doar Adrian).
 - **P6-414 de urmărit:** prima rulare de noapte (00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
@@ -59,7 +60,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   fișierului `ci.yml`: CI roșu = prioritatea (a). Mutări noi în `tests/istoric.txt` doar cu cele 4 condiții și motivul pe rând.
 - Apoi restul **Cozii** din `docs/TASKS.md`: C191-6 (unirea N2) așteaptă PREDAREA laboratorului; C191-7 așteaptă „da” / SG-7;
   C191-8 gata (D-018); **C191-10** continuă: punctele `kronos-sim` / `kronos-date` gata (P6-417, P6-418), în bucăți (P6-419), în lucrare (P6-420), văzute de agent (P6-421);
-  urmează B-007 (testul de stres; diagnosticul P6-154 așteaptă o nouă apariție) și `i7-citit` (E10, reîncercarea P6-413 pe placă) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
+  B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
