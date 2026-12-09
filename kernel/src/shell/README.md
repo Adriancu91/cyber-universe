@@ -70,6 +70,8 @@
   modului automat); starea `<nume>.stare` scrisă după fiecare pas, reluată la pornire de la pasul următor (un pas tăiat de 2 ori
   la rând oprește lucrarea). `lucrare stare [nume]`, `lucrare opreste <nume>`; rând în `auto/teste.txt`. Detalii: `docs/LUCRARI.md`.
   Test: `lucrare` (lista automată), `lucrare-reluare` (după o pană de curent prefăcută), `lucrare::self_test`.
+  P6-420: un pas `antrenare kronos-sim|kronos-date --dosar … --punct-la N` (doar build-ul de simulare) se reia după o pană de la
+  ultimul punct de control (`--reia` pus de lucrare; amprenta punctului în `.stare`, `punct=`). Test: `lucrare-antrenare`.
 - **`test tot` (P6-61, F9):** `testtot.rs` — autotestul pe calculatorul real (procesor, ceas, temporizator, stick, rețea, placa
   video doar prin ID-urile PCI); `PASS`/`FAIL`/`LIPSA`, raport `raport/test-tot-*.txt`, apoi `trimite`. Test: scenariul `testtot`.
 - **`test-unelte` (P6-TUF-69, coada #68 TUF):** `unelte_hw.rs` — pornește 37 de unelte (cele care cer un fișier primesc o mostră

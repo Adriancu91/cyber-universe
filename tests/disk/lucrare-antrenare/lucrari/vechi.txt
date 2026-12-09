@@ -1,0 +1,2 @@
+# P6-420: acelasi dosar, taiata la pasul 3 (inainte de primul punct): punctul ramas e al rularii de dinainte, nu se ia
+pas antrenare kronos-sim --dosar /disk/la --punct-la 5 --taie-la 3

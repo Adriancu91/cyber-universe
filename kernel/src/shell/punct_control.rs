@@ -25,7 +25,7 @@ pub struct Checkpoint {
     pub tensors: Vec<(String, Vec<f32>)>,
 }
 
-fn sha256(b: &[u8]) -> [u8; 32] {
+pub(super) fn sha256(b: &[u8]) -> [u8; 32] {
     use cyber_crypto::{sha2::Sha256, Digest};
     let mut h = Sha256::new();
     h.update(b);

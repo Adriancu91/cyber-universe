@@ -210,6 +210,8 @@ test-terminal = ["qemu-test"]
 test-gpu-write = ["qemu-test"]
 # P6-19: `gpu identifica --sim` on the gpu-sim model of the workstation board (output marked SIMULARE).
 test-gpu-sim = ["test-shell", "dep:gpu-sim"]
+# P6-420 (C191-10): the long-job manager with a training step (checkpoints, simulated cut) on the test disk.
+test-lucrare-antrenare = ["test-gpu-sim"]
 # P6-22: `raport` may also write on the test disk (/disk), since QEMU has no writable stick in the scenario.
 test-raport = ["test-shell"]
 # P6-41: the automatic test loop on the test disk (`/disk/auto`), `test-blocheaza`, the safety clock in seconds.

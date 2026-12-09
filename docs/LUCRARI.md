@@ -74,3 +74,23 @@ tastatură, un rând în `auto\teste.txt` sau de către agentul de bord, ca repa
 din listă) sau la pornire. O nouă întrerupere a aceluiași pas o oprește iar. Se poate cere de cel mult **2 ori** pe lucrare
 (`cerute=` în `.stare`); după aceea OS-ul refuză: e de văzut de Adrian. Orice altă lucrare (terminată, oprită la comandă sau
 la oră, în lucru) e refuzată.
+
+## Antrenarea într-o lucrare (P6-420, C191-10) — doar SIMULARE deocamdată
+
+Un pas poate fi o antrenare Kronos în mic cu puncte de control pe discul propriu:
+`pas antrenare kronos-sim --dosar /disk/la --punct-la 5` (sau `antrenare kronos-date <pachet> <radacina> --dosar … --punct-la N`).
+Dacă se ia curentul în mijlocul pasului, la reluare lucrarea **nu o ia de la pasul 1 al antrenării**: pune singură `--reia`,
+iar antrenarea continuă de la ultimul punct de control (același model, bit cu bit, ca fără pană).
+
+Cum știe că punctul de control e al acestui pas și nu unul rămas de la o rulare mai veche în același dosar: înainte să
+pornească pasul, scrie în `.stare` amprenta fișierului `punct.ck` (`punct=` = primii 8 octeți din SHA-256; `nimic` dacă nu
+există). La reluare: amprentă **schimbată** = punct scris de acest pas → `--reia`; **aceeași** (sau niciun punct) → pasul
+o ia de la început. Un `--taie-la K` din fișă (pana simulată din build-ul de test) nu se repetă la reluare.
+
+Granițe: antrenarea într-o lucrare există **doar în build-ul de simulare** (QEMU). În build-ul normal fișa e refuzată
+întreagă („pe placă abia cu da-ul lui Adrian”, C191-7). `--reia` și `--proba…` nu se scriu în fișă. Regula „același pas
+întrerupt de 2 ori la rând → lucrarea se oprește” rămâne și pentru antrenare.
+
+Test: scenariul `lucrare-antrenare` (build `test-gpu-sim,test-lucrare-antrenare`): `antr` tăiată la pasul 13 → reluată de
+la punctul 10 → modelul `03fdea09…` (același ca rularea fără pană); `vechi` în același dosar, tăiată la pasul 3 (înainte de
+primul ei punct) → punctul rămas de la `antr` nu e luat → pasul de la început → același model.

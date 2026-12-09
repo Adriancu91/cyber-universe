@@ -10,24 +10,28 @@
 //! job the OS stopped because that step was cut off twice in a row — at most `MAX_ASKED` times per job, so a step that
 //! keeps bringing the machine down cannot be retried forever. It only marks the job; the job goes on at the next run
 //! (`lucrare <name>`, its line in the automatic list, or the boot). The on-board agent may ask for it (`repara`).
+//! P6-420 (C191-10, the long-job manager + the own disk's checkpoints): a training step (`antrenare kronos-sim|kronos-date
+//! --dosar <d> --punct-la N`, only in the simulation build) cut off by a power cut goes on, at the resumption, from its
+//! last checkpoint (`--reia` added by the job) instead of from step 1; a checkpoint left from before the step (another
+//! run) is not taken: the state keeps the checkpoint's fingerprint as it was when the step started.
 //! Idea: job schedulers with checkpoints (cron, systemd timers, batch queues); our own code.
 
 use super::auto::{Report, date_stamp, free_name, now_text, say};
 use crate::fs::{self, FsError, Kind};
 use alloc::{format, string::String, vec::Vec};
 
-/// Where the job cards and their states live: the stick; in the `auto` test builds the test disk.
-#[cfg(not(feature = "test-auto"))]
+/// Where the job cards and their states live: the stick; in the `auto` test builds (and P6-420's) the test disk.
+#[cfg(not(any(feature = "test-auto", feature = "test-lucrare-antrenare")))]
 const DIR: &str = "/usb/lucrari";
-#[cfg(feature = "test-auto")]
+#[cfg(any(feature = "test-auto", feature = "test-lucrare-antrenare"))]
 const DIR: &str = "/disk/lucrari";
 
 /// Where the reports go (sent to the hub by `trimite`); in the test builds next to the jobs, never sent.
-#[cfg(not(feature = "test-auto"))]
+#[cfg(not(any(feature = "test-auto", feature = "test-lucrare-antrenare")))]
 fn reports_dir() -> &'static str {
     super::raport::hub_paths().0
 }
-#[cfg(feature = "test-auto")]
+#[cfg(any(feature = "test-auto", feature = "test-lucrare-antrenare"))]
 fn reports_dir() -> &'static str {
     "/disk/raport"
 }
@@ -151,9 +155,77 @@ fn step_allowed(cmd: &str) -> Result<(), &'static str> {
     if let Some(n) = cmd.strip_prefix("test-asteapta ") {
         return number(n, 0, 600).map(|_| ()).ok_or("test-asteapta N (secunde)");
     }
-    match cmd.split_whitespace().next() {
-        Some("lucrare" | "live" | "test-placa") => Err("o lucrare nu porneste alta lucrare, canalul viu sau teste pe placa"),
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    match words.as_slice() {
+        ["lucrare" | "live" | "test-placa", ..] => Err("o lucrare nu porneste alta lucrare, canalul viu sau teste pe placa"),
+        ["antrenare", "kronos-sim" | "kronos-date", ..] => training_allowed(&words),
         _ => super::auto::allowed(cmd),
+    }
+}
+
+/// P6-420: a training step runs on the processor, in SIMULARE, and writes only under its own `--dosar`; it exists only in
+/// the simulation build. On the real board a long training in the OS waits for Adrian's "da" (C191-7).
+#[cfg(feature = "test-gpu-sim")]
+fn training_allowed(words: &[&str]) -> Result<(), &'static str> {
+    if words.contains(&"--reia") {
+        return Err("--reia il pune lucrarea singura, la reluarea dupa o intrerupere");
+    }
+    if words.iter().any(|w| w.starts_with("--proba")) {
+        return Err("probele antrenarii nu sunt pasi de lucrare");
+    }
+    if words.contains(&"--punct-la") && !words.contains(&"--dosar") {
+        return Err("--punct-la cere --dosar");
+    }
+    Ok(())
+}
+#[cfg(not(feature = "test-gpu-sim"))]
+fn training_allowed(_words: &[&str]) -> Result<(), &'static str> {
+    Err("antrenarea intr-o lucrare exista doar in build-ul de simulare (QEMU); pe placa abia cu da-ul lui Adrian (C191-7)")
+}
+
+/// P6-420: the checkpoint of a training step with checkpoints (`--dosar <d>` and `--punct-la N`): `<d>/punct.ck`.
+fn training_point(cmd: &str) -> Option<String> {
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    if !matches!(words.as_slice(), ["antrenare", "kronos-sim" | "kronos-date", ..]) || !words.contains(&"--punct-la") {
+        return None;
+    }
+    let i = words.iter().position(|w| *w == "--dosar")?;
+    words.get(i + 1).map(|d| format!("{}/punct.ck", d.trim_end_matches('/')))
+}
+
+/// P6-420: what the checkpoint file is now: the first 8 bytes of its SHA-256, in hex; `nimic` when there is none. For a
+/// checkpoint in chunks (P6-419) the file is the index, which carries the generation and the stream's SHA-256.
+fn point_print(path: &str) -> String {
+    match fs::read_all(path) {
+        Ok(b) => super::punct_control::sha256(&b)[..8].iter().map(|x| format!("{:02x}", x)).collect(),
+        Err(_) => String::from(NO_POINT),
+    }
+}
+const NO_POINT: &str = "nimic";
+
+/// P6-420: the command of a training step taken up after a cut. `before` = the checkpoint's print when the step started,
+/// `now` = its print now. A different one was written by this very step: `--reia` from it. The same one (or none) is from
+/// before the step (another run): the step starts again from step 1. `--taie-la K` (the simulated cut of the test builds)
+/// is not repeated. Returns the command and a line for the journal.
+fn resume_command(cmd: &str, point: &str, before: &str, now: &str) -> (String, String) {
+    let mut words: Vec<&str> = Vec::new();
+    let mut it = cmd.split_whitespace();
+    while let Some(w) = it.next() {
+        if w == "--taie-la" {
+            it.next();
+            continue;
+        }
+        words.push(w);
+    }
+    let mut out = words.join(" ");
+    if now != NO_POINT && now != before {
+        out.push_str(" --reia");
+        let why = format!("pasul se reia de la punctul de control {} (scris de acest pas: {} -> {})", point, before, now);
+        (out, why)
+    } else if now == NO_POINT {
+        (out, format!("pasul nu are inca punct de control ({}): o ia de la inceput", point))
+    } else {
+        (out, format!("punctul de control {} e de dinaintea pasului ({}): nu-l iau, pasul o ia de la inceput", point, now))
     }
 }
 
@@ -197,13 +269,15 @@ struct State {
     motiv: String,
     /// P6-225: how many times `lucrare reia` took it up.
     cerute: u64,
+    /// P6-420: the print of the step's checkpoint when the training step in lucru started (`point_print`); empty = none.
+    punct: String,
 }
 
 impl State {
     fn text(&self) -> String {
         format!(
-            "stare={}\ntur={}\npas={}\nfacuti={}\nlucrat_s={}\npornit={}\nreluari={}\ntaiat_la={}\ntaieri={}\nmotiv={}\ncerute={}\n",
-            self.stare, self.tur, self.pas, self.facuti, self.lucrat_s, self.pornit, self.reluari, self.taiat_la, self.taieri, self.motiv, self.cerute
+            "stare={}\ntur={}\npas={}\nfacuti={}\nlucrat_s={}\npornit={}\nreluari={}\ntaiat_la={}\ntaieri={}\nmotiv={}\ncerute={}\npunct={}\n",
+            self.stare, self.tur, self.pas, self.facuti, self.lucrat_s, self.pornit, self.reluari, self.taiat_la, self.taieri, self.motiv, self.cerute, self.punct
         )
     }
 
@@ -224,6 +298,7 @@ impl State {
                 "taieri" => s.taieri = v.parse().unwrap_or(0),
                 "motiv" => s.motiv = String::from(v),
                 "cerute" => s.cerute = v.parse().unwrap_or(0),
+                "punct" => s.punct = String::from(v),
                 _ => {}
             }
         }
@@ -575,6 +650,8 @@ impl<'a> Job<'a> {
         let worked0 = st.lucrat_s;
         let stop_hour_ms = card.stop_at.and_then(|t| rtc_hms().map(|n| t0 + secs_until(n, t) * 1000));
         let stop_dur_ms = card.duration_s.map(|d| t0 + d.saturating_sub(worked0) * 1000);
+        // P6-420: the step the job was cut on (only the first step of a resumed run).
+        let mut cut_at = if resumed { Some(format!("{}.{}", st.tur, st.pas)) } else { None };
         loop {
             if card.rounds != 0 && st.tur >= card.rounds {
                 return self.end(&card, &mut st, "terminata", "toate tururile");
@@ -590,13 +667,51 @@ impl<'a> Job<'a> {
                 if stop_dur_ms.is_some_and(|d| now_ms() >= d) {
                     return self.end(&card, &mut st, "oprita", "durata s-a implinit");
                 }
-                let cmd = card.steps[st.pas].clone();
+                let here = format!("{}.{}", st.tur, st.pas);
+                let cut_here = cut_at.take().is_some_and(|a| a == here);
+                let mut cmd = card.steps[st.pas].clone();
+                if let Some(point) = training_point(&cmd) {
+                    let now = point_print(&point);
+                    if cut_here && !st.punct.is_empty() {
+                        let (c, why) = resume_command(&cmd, &point, &st.punct, &now);
+                        let line = format!("lucrare {}: {}\n", name, why);
+                        say(&line);
+                        self.note(&line);
+                        cmd = c;
+                    } else {
+                        // The checkpoint as it is before the step: one equal to it after a cut is not this step's.
+                        st.punct = now;
+                        if let Err(e) = save_state(name, &st) {
+                            say(&format!("lucrare {}: starea nu s-a scris ({}); o reluare ar lua pasul de la inceput\n", name, e));
+                        }
+                    }
+                }
                 clock_push(self.mode, card.step_s * 1000);
                 let (text, ms) = self.step(&cmd);
+                // P6-420: a training step's lines (the checkpoints, the model's SHA-256) on the screen too, not only in the journal.
+                if cmd.starts_with("antrenare ") {
+                    say(&text);
+                }
+                // P6-420: the simulated power cut of the test builds (`--taie-la`): the job stops as after a real cut,
+                // the state left as it was before the step ("in lucru", this step), to be taken up by the next run.
+                #[cfg(feature = "test-gpu-sim")]
+                if text.contains("(pana de curent simulata)") {
+                    self.note(&format!("== turul {}, pasul {}/{}: {} ({}) ==\n{}-- taiat dupa {} ms\n", st.tur + 1, st.pas + 1, card.steps.len(), cmd, now_text(), text, ms));
+                    let out = format!(
+                        "lucrare {}: INTRERUPTA (pana de curent simulata) in turul {}, pasul {}: starea ramane `in lucru`; se reia la pornire sau cu `lucrare {}`\n",
+                        name,
+                        st.tur + 1,
+                        st.pas + 1,
+                        name
+                    );
+                    self.note(&out);
+                    return out;
+                }
                 self.note(&format!("== turul {}, pasul {}/{}: {} ({}) ==\n{}-- gata in {} ms\n", st.tur + 1, st.pas + 1, card.steps.len(), cmd, now_text(), text, ms));
                 self.last = format!("ultimul pas: {} (turul {}, pasul {}, gata in {} ms)\n{}", cmd, st.tur + 1, st.pas + 1, ms, tail(&text, 30));
                 st.pas += 1;
                 st.facuti += 1;
+                st.punct = String::new();
                 st.lucrat_s = worked0 + (now_ms() - t0) / 1000;
                 if let Err(e) = save_state(name, &st) {
                     say(&format!("lucrare {}: starea nu s-a scris ({}); o reluare ar reface pasi\n", name, e));
@@ -694,7 +809,7 @@ impl<'a> Job<'a> {
             if self.last.is_empty() { "(niciun pas facut in aceasta rulare)" } else { self.last.as_str() }
         ));
         say(&format!("lucrare {}: raport ({}): {}\n", self.name, moment, file));
-        #[cfg(not(feature = "test-auto"))]
+        #[cfg(not(any(feature = "test-auto", feature = "test-lucrare-antrenare")))]
         {
             super::emit_capture_begin();
             super::raport::send_to_hub();
@@ -752,7 +867,7 @@ pub fn self_test() {
     ] {
         assert!(parse_card(bad).is_err(), "fisa trebuia refuzata: {:?}", bad);
     }
-    let s = State { stare: String::from("in lucru"), tur: 2, pas: 1, facuti: 7, lucrat_s: 90, pornit: String::from("2026-11-22 22:00:00"), reluari: 1, taiat_la: String::from("2.1"), taieri: 1, motiv: String::new(), cerute: 1 };
+    let s = State { stare: String::from("in lucru"), tur: 2, pas: 1, facuti: 7, lucrat_s: 90, pornit: String::from("2026-11-22 22:00:00"), reluari: 1, taiat_la: String::from("2.1"), taieri: 1, motiv: String::new(), cerute: 1, punct: String::from("0011aabbccddeeff") };
     assert_eq!(State::parse(&s.text()), s);
     assert!(s.running());
     // P6-225: `lucrare reia` only for a job the OS gave up on, at most MAX_ASKED times.
@@ -777,5 +892,19 @@ pub fn self_test() {
     for (n, ok) in [("proba", true), ("noapte-1", true), ("a_b", true), ("Mare", false), ("../x", false), ("", false), ("a b", false)] {
         assert_eq!(valid_name(n), ok, "{}", n);
     }
+    // P6-420: a training step only in the simulation build; its checkpoint; the command after a cut.
+    assert!(parse_card("pas antrenare kronos-sim --dosar /disk/a --punct-la 5\n").unwrap_err().contains("build-ul de simulare"));
+    assert_eq!(training_point("antrenare kronos-sim --dosar /disk/a/ --punct-la 5").as_deref(), Some("/disk/a/punct.ck"));
+    assert_eq!(training_point("antrenare kronos-sim --dosar /disk/a"), None, "fara puncte");
+    assert_eq!(training_point("run kronos --dosar /disk/a --punct-la 5"), None);
+    let c = "antrenare kronos-sim --dosar /disk/a --punct-la 5 --taie-la 13";
+    let (r, why) = resume_command(c, "/disk/a/punct.ck", NO_POINT, "00112233aabbccdd");
+    assert_eq!(r, "antrenare kronos-sim --dosar /disk/a --punct-la 5 --reia");
+    assert!(why.contains("se reia de la punctul"));
+    let (r, why) = resume_command(c, "/disk/a/punct.ck", "00112233aabbccdd", "00112233aabbccdd");
+    assert_eq!(r, "antrenare kronos-sim --dosar /disk/a --punct-la 5");
+    assert!(why.contains("de dinaintea pasului"));
+    let (r, _) = resume_command(c, "/disk/a/punct.ck", NO_POINT, NO_POINT);
+    assert_eq!(r, "antrenare kronos-sim --dosar /disk/a --punct-la 5");
     crate::info!("test: lucrarile lungi: fisa, starea si ora OK");
 }

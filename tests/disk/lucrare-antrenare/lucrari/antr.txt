@@ -1,0 +1,3 @@
+# P6-420: o antrenare in mic cu puncte de control, taiata la pasul 13 (pana simulata), reluata de lucrare de la punctul 10
+pas antrenare kronos-sim --dosar /disk/la --punct-la 5 --taie-la 13
+pas uptime

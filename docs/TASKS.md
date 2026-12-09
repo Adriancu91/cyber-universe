@@ -65,6 +65,10 @@ Reguli:
   pana în orice loc lasă punctul vechi sau pe cel nou, întreg; `load` recunoaște singur forma; codarea pe flux (fără a doua
   copie în RAM). `--punct-bucati <KiB>` la `kronos-sim` / `kronos-date`. Gata 9 dec, QEMU `antrenare-punct-bucati`,
   `antrenare-kronos-reluare-bucati` (același model `03fdea09…`). Plan: `docs/plans/P6-419.md`.
+- [x] **P6-420** C191-10, a patra bucată — managerul de lucrări + punctele de control: un pas `antrenare kronos-sim|kronos-date
+  --dosar <d> --punct-la N` (doar build-ul de simulare) tăiat de o pană se reia de la ultimul punct (`--reia` pus de lucrare);
+  amprenta `punct.ck` dinaintea pasului în `.stare` (`punct=`), deci un punct rămas de la altă rulare nu e luat. Gata 9 dec,
+  QEMU `lucrare-antrenare` (același model `03fdea09…`), `lucrare`, `lucrare-reluare`. Plan: `docs/plans/P6-420.md`.
 - [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
 
 ## Deschise dinainte (păstrate din coada veche)
