@@ -1,0 +1,13 @@
+# P6-414 (C191-5, SG-3): the "history" tier — scenarios of older generations, run by CI only weekly (Sunday) or on demand,
+# not on every push nor in the nightly official run. `tools/test.sh` without `--treapta` still runs them (TUF bench, sessions).
+# A scenario may move here only if ALL four hold (docs/plans/P6-414.md): (1) its option is not in BASE_CHAIN
+# (kernel/src/shell/ciclu.rs) and not a default under an option of the chain (expand_defaults); (2) it is not in
+# tests/set-placa.txt (checked: tools/shard.py --verifica); (3) it is not an open board probe; (4) it was replaced by an option
+# of the chain or parked by a decision. Write the reason on the line, after `#`. Nothing is deleted from tests/scenarios.txt.
+kronos-gpu-antrenare-513-q8-pp      # --pas-q8-pp: 8-bit variant not adopted (not a default under --pas-q8)
+kronos-gpu-antrenare-513-q8-rw      # --pas-q8-rw: 8-bit variant not adopted (not a default under --pas-q8)
+kronos-gpu-antrenare-513-q8-pmax2   # --pas-q8-pmax2: variant not adopted; --pas-q8-pmax stays the default under --pas-q8
+kronos-gpu-antrenare-513-q8-wsf     # --pas-q8-wsf: parked (C-192, SG-8 / SG-12: "-wsf / -wsu")
+kronos-gpu-antrenare-513-q8-wsu     # --pas-q8-wsu: parked (C-192, SG-8 / SG-12: "-wsf / -wsu")
+kronos-gpu-antrenare-513-dw-lat     # --pas-dw-lat: replaced by --pas-v9-plin (P6-282), then by --pas-v9-nt-plin (in BASE_CHAIN, same place)
+kronos-gpu-antrenare-513-v9-plin    # --pas-v9-plin: replaced by --pas-v9-nt-plin (in BASE_CHAIN, same place after --pas-treapta)

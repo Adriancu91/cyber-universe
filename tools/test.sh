@@ -7,6 +7,8 @@
 #   tools/test.sh --stress        5-minute stability test (tests/stress.txt), not run on every push
 #   tools/test.sh --shard K/N     only part K of N (CI runs the parts in parallel, P6-67); P6-156: parts of about the same
 #                                 duration (tools/shard.py + tests/durate-ci.txt), else every N-th scenario
+#   tools/test.sh --treapta T     P6-414: only the scenarios of a CI tier: oficiala = all but tests/istoric.txt, istoric = only
+#                                 those; toate (default) = every scenario, as before. Combines with --shard (CI).
 # Exit code: 0 = all passed, 1 = at least one failed.
 set -uo pipefail
 # P6-348 (C-181, TUF report): the same sort order and messages as on GitHub, whatever the system language.
@@ -18,11 +20,13 @@ SCENARIOS="$ROOT/tests/scenarios.txt"
 TIMEOUT=60
 ONLY=()
 SHARD_K=1; SHARD_N=1
+TIER=toate
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
     arg="${args[i]}"
     case "$arg" in
         --shard) i=$((i+1)); arg="--shard=${args[i]:-}" ;;
+        --treapta) i=$((i+1)); arg="--treapta=${args[i]:-}" ;;
     esac
     case "$arg" in
         --shard=*)
@@ -31,6 +35,9 @@ for ((i = 0; i < ${#args[@]}; i++)); do
                 echo "--shard cere K/N cu 1 <= K <= N (primit: '$v')" >&2; exit 2
             fi
             SHARD_K="${BASH_REMATCH[1]}"; SHARD_N="${BASH_REMATCH[2]}" ;;
+        --treapta=*)
+            TIER="${arg#--treapta=}"
+            [[ "$TIER" =~ ^(oficiala|istoric|toate)$ ]] || { echo "--treapta cere oficiala, istoric sau toate (primit: '$TIER')" >&2; exit 2; } ;;
         --no-build) BUILD_FIRST=0 ;;
         --stress) SCENARIOS="$ROOT/tests/stress.txt"; TIMEOUT=420 ;;
         -*) echo "Opțiune necunoscută: $arg" >&2; exit 2 ;;
@@ -46,12 +53,23 @@ passed=0; failed=0; skipped=0; failed_names=()
 # P6-156: the names of this part, balanced by the measured CI durations; empty = fall back to every N-th scenario.
 SHARD_NAMES=""
 if (( SHARD_N > 1 )) && [[ "$SCENARIOS" == "$ROOT/tests/scenarios.txt" ]]; then
-    SHARD_NAMES="$(python3 "$ROOT/tools/shard.py" "$SHARD_K/$SHARD_N" "$SCENARIOS" "$ROOT/tests/durate-ci.txt" 2>/dev/null | tr '\n' ' ')"
+    SHARD_NAMES="$(python3 "$ROOT/tools/shard.py" "$SHARD_K/$SHARD_N" --treapta "$TIER" "$SCENARIOS" "$ROOT/tests/durate-ci.txt" 2>/dev/null | tr '\n' ' ')"
+fi
+# P6-414: the names of the tier (empty TIER_NAMES with a tier other than `toate` = stop: never run the wrong set silently).
+TIER_NAMES=""
+if [[ "$TIER" != toate ]]; then
+    [[ "$SCENARIOS" == "$ROOT/tests/scenarios.txt" ]] || { echo "--treapta merge doar cu tests/scenarios.txt" >&2; exit 2; }
+    TIER_NAMES="$(python3 "$ROOT/tools/shard.py" --nume --treapta "$TIER" "$SCENARIOS" 2>/dev/null | tr '\n' ' ')"
+    [[ -n "$TIER_NAMES" ]] || { echo "treapta '$TIER': nicio lista de scenarii (tools/shard.py --nume)" >&2; exit 2; }
+    if (( SHARD_N > 1 )) && [[ -z "$SHARD_NAMES" ]]; then
+        echo "treapta '$TIER': impartirea pe parti a esuat (tools/shard.py)" >&2; exit 2
+    fi
 fi
 index=0
 while IFS='|' read -r name features ending expects screenshot qextra; do
     name="$(trim "$name")"
     [[ -z "$name" || "$name" == \#* ]] && continue
+    if [[ -n "$TIER_NAMES" ]] && [[ " $TIER_NAMES" != *" $name "* ]]; then continue; fi
     index=$((index+1))
     if [[ -n "$SHARD_NAMES" ]]; then
         [[ " $SHARD_NAMES" == *" $name "* ]] || continue
@@ -173,5 +191,6 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
 done < "$SCENARIOS"
 
 (( SHARD_N > 1 )) && echo "== partea $SHARD_K/$SHARD_N din scenarii$([[ -n "$SHARD_NAMES" ]] && echo " (impartite dupa durata, tools/shard.py)")"
+[[ "$TIER" != toate ]] && echo "== treapta CI: $TIER (tests/istoric.txt, P6-414)"
 echo "== rezultat: $passed trecute, $failed eșuate${failed_names:+ (${failed_names[*]})}$( (( skipped )) && echo ", $skipped sarite (fara internet)")"
 (( failed == 0 && passed > 0 ))

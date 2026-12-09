@@ -444,7 +444,7 @@ fn clock_now() -> Option<(u64, u64)> {
     let t = cyber_user::time()?;
     let up = cyber_user::mem_info()?.uptime_ms;
     let mut buf = [0u8; 512];
-    let zone = cyber_user::settings::time_zone(cyber_user::settings::read(&mut buf)) as i64;
+    let zone = cyber_user::settings::display_zone(cyber_user::settings::read(&mut buf)) as i64;
     let s = (t.hour as i64 + zone) * 3600 + t.minute as i64 * 60 + t.second as i64;
     Some((s.rem_euclid(86_400) as u64, up))
 }

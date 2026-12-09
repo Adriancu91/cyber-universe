@@ -18,9 +18,19 @@
 //! later it lives in a private sideband register that this code does NOT write (the public volume 1 datasheets only say
 //! "option to prevent reset the second timeout via HW strap"). Instead `probe` finds out from the outside: armed and not
 //! fed, the second timeout either restarts the machine or only sets SECOND_TO_STS (= NO_REBOOT is on, no restart).
+//!
+//! C-195 (8 Dec 2026: `paznic proba` froze the whole workstation, no restart): at the FIRST timeout the chipset raises
+//! an SMI when SMI_EN.TCO_EN is set (ICH9 datasheet §13.8.3 "SMI_EN — PMBASE + 30h", bit 13 TCO_EN, bit 0 GBL_SMI_EN;
+//! PCH 100-series vol. 2, the same register at ABASE + 30h), and the firmware's SMI handler may never give the processor
+//! back. So: `smi_line` READS SMI_EN, GBL_SMI_LOCK (GEN_PMCON bit 4 SMI_LOCK, config 0xA0 of the LPC bridge on ICH
+//! chipsets or of the PMC 00:1f.2 on PCH 100+) and TCO1_CNT (bit 12 TCO_LOCK: TCO_EN can no longer change; bit 9
+//! NMI2SMI_EN); before arming, `smi_guard` turns TCO_EN off for as long as the timer runs (and puts it back after),
+//! and refuses when it cannot (TCO_LOCK set, or the write does not hold). PMBASE comes from the FADT's PM1a event block
+//! (ACPI 6.5 table 5.9), which on Intel chipsets is PMBASE + 0 (the PM timer at + 8 is the cross-check). The idea of
+//! clearing TCO_EN before using the watchdog is also what open-source watchdog drivers do (ideas only, no code).
 
 use alloc::{format, string::String};
-use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 const RLD: u16 = 0x00;
 const TCO1_STS: u16 = 0x04;
@@ -29,6 +39,13 @@ const TCO1_CNT: u16 = 0x08;
 const TMR: u16 = 0x12;
 const TMR_HLT: u16 = 1 << 11;
 const TICK_MS: u64 = 600;
+/// C-195: SMI_EN is at PMBASE + 0x30 (32 bit).
+const SMI_EN_OFF: u16 = 0x30;
+const GBL_SMI_EN: u32 = 1;
+const TCO_EN: u32 = 1 << 13;
+/// TCO1_CNT bit 12: TCO_EN is locked until the next reset; bit 9: NMIs become SMIs.
+const TCO_LOCK: u16 = 1 << 12;
+const NMI2SMI_EN: u16 = 1 << 9;
 /// Adrian's third key (P6-351 step 6): with it on the stick the watchdog is armed on a real computer too.
 pub const KEY: &str = "/usb/hub/permite-paznic";
 /// A cycle whose test wrote no line (serial / journal) for this long is no longer fed: the chipset restarts it.
@@ -39,6 +56,11 @@ static FEEDING: AtomicBool = AtomicBool::new(false);
 static SILENT_LIMIT: AtomicU64 = AtomicU64::new(CYCLE_SILENT_MS);
 /// The watchdog's verdict on the last reset, read once before anything clears it: 0 unknown, 1 no, 2 yes.
 static BOOT_BY_WATCHDOG: AtomicU8 = AtomicU8::new(0);
+/// C-195: the TCO block was found in the LPC bridge (ICH style): PMBASE = TCO base - 0x60 there.
+static VIA_LPC: AtomicBool = AtomicBool::new(false);
+/// C-195: `smi_guard` turned TCO_EN off; `smi_restore` puts it back (once).
+static TCO_EN_CLEARED: AtomicBool = AtomicBool::new(false);
+static SMI_PORT: AtomicU32 = AtomicU32::new(0);
 
 fn inw(port: u16) -> u16 {
     let v: u16;
@@ -46,6 +68,20 @@ fn inw(port: u16) -> u16 {
     // these registers has no side effect.
     unsafe { core::arch::asm!("in ax, dx", out("ax") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
     v
+}
+
+fn inl(port: u16) -> u32 {
+    let v: u32;
+    // SAFETY: only called on SMI_EN (PMBASE + 0x30, PMBASE from the firmware's FADT or the chipset); reading it has no
+    // side effect.
+    unsafe { core::arch::asm!("in eax, dx", out("eax") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    v
+}
+
+fn outl(port: u16, v: u32) {
+    // SAFETY: only `smi_guard` / `smi_restore` write SMI_EN, only bit 13 (TCO_EN) changes, the rest is written back as
+    // read; only where `armed_allowed` says (test builds, or Adrian's key on the stick).
+    unsafe { core::arch::asm!("out dx, eax", in("dx") port, in("eax") v, options(nomem, nostack, preserves_flags)) }
 }
 
 fn outw(port: u16, v: u16) {
@@ -77,6 +113,7 @@ pub fn locate() -> Result<(u16, &'static str), &'static str> {
         (acpi != 0).then_some((acpi + 0x60, "LPC 00:1f.0 ACPI base + 0x60"))
     });
     let (base, how) = found.ok_or("nu gasesc cipul Intel al placii de baza cu TCO (SMBus 00:1f.4 sau LPC 00:1f.0)")?;
+    VIA_LPC.store(how.starts_with("LPC"), Ordering::Relaxed);
     BASE.store(base, Ordering::Relaxed);
     Ok((base, how))
 }
@@ -99,6 +136,136 @@ pub fn line() -> String {
                 if second { "; ultima repornire a venit de la ceasul de paza" } else { "" }
             )
         }
+    }
+}
+
+/// C-195: what the chipset does with the watchdog's first timeout, read from SMI_EN, GBL_SMI_LOCK and TCO1_CNT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Smi {
+    pub port: u16,
+    pub en: u32,
+    /// GEN_PMCON SMI_LOCK; `None` when the register's device is not on PCI (hidden PMC).
+    pub lock: Option<bool>,
+    pub cnt: u16,
+}
+
+/// C-195: PMBASE (the ACPI I/O base) and where it came from: the FADT's PM1a event block; on ICH-style chipsets the
+/// TCO base - 0x60 when the FADT has none.
+fn pmbase() -> Result<(u16, &'static str), String> {
+    if let Some(p) = crate::acpi::fadt::pm1a_port() {
+        return Ok((p, "FADT PM1a_EVT_BLK"));
+    }
+    let (b, _) = locate().map_err(String::from)?;
+    if VIA_LPC.load(Ordering::Relaxed) {
+        return Ok((b - 0x60, "TCO - 0x60"));
+    }
+    Err(String::from("FADT fara PM1a_EVT_BLK: nu stiu unde e SMI_EN"))
+}
+
+/// C-195: GBL_SMI_LOCK (bit 4 of GEN_PMCON at config 0xA0): of the LPC bridge on ICH chipsets, of the PMC 00:1f.2 on
+/// PCH 100+; `None` when that device is not visible.
+fn smi_lock() -> Option<bool> {
+    let dev = if VIA_LPC.load(Ordering::Relaxed) { (0x1f, 0) } else { (0x1f, 2) };
+    crate::pci::devices().iter().find(|d| d.bus == 0 && d.dev == dev.0 && d.func == dev.1 && d.vendor == 0x8086).map(|d| d.read32(0xA0) & (1 << 4) != 0)
+}
+
+/// C-195: reads SMI_EN, GBL_SMI_LOCK and TCO1_CNT (no write).
+pub fn smi() -> Result<Smi, String> {
+    let (b, _) = locate().map_err(String::from)?;
+    let (pm, _) = pmbase()?;
+    let port = pm + SMI_EN_OFF;
+    SMI_PORT.store(u32::from(port), Ordering::Relaxed);
+    Ok(Smi { port, en: inl(port), lock: smi_lock(), cnt: inw(b + TCO1_CNT) })
+}
+
+/// C-195: what the guard does with these values (pure, auto-test): `Ok(false)` = TCO_EN off, nothing to do;
+/// `Ok(true)` = TCO_EN on, to be turned off for the probe; `Err` = on and locked: no probe, no arming.
+pub fn smi_verdict(en: u32, cnt: u16) -> Result<bool, &'static str> {
+    if en & TCO_EN == 0 {
+        Ok(false)
+    } else if cnt & TCO_LOCK != 0 {
+        Err("TCO_EN e pus si blocat de TCO_LOCK (TCO1_CNT bit 12): la primul termen procesorul ar intra in SMI, la firmware, ca la proba din 8 dec; nu armez")
+    } else {
+        Ok(true)
+    }
+}
+
+fn yes(b: bool) -> &'static str {
+    if b { "da" } else { "nu" }
+}
+
+/// C-195: one line for `paznic`: SMI_EN (GBL_SMI_EN, TCO_EN), GBL_SMI_LOCK and TCO1_CNT (TCO_LOCK, NMI2SMI_EN).
+pub fn smi_line() -> String {
+    let (pm, from) = match pmbase() {
+        Ok(p) => p,
+        Err(why) => return format!("SMI (paznic): necitit ({})", why),
+    };
+    match smi() {
+        Err(why) => format!("SMI (paznic): necitit ({})", why),
+        Ok(s) => {
+            let timer = crate::acpi::fadt::pm_timer().map(|(t, _)| t);
+            format!(
+                "SMI (paznic): PMBASE {:#x} ({}{}); SMI_EN {:#010x}: GBL_SMI_EN {}, TCO_EN {}; GBL_SMI_LOCK {}; TCO1_CNT {:#06x}: TCO_LOCK {}, NMI2SMI_EN {}; {}",
+                pm,
+                from,
+                match timer {
+                    Some(t) if t == pm + 8 => ", temporizatorul PM la +8: se potriveste",
+                    Some(_) => ", temporizatorul PM NU e la +8",
+                    None => "",
+                },
+                s.en,
+                yes(s.en & GBL_SMI_EN != 0),
+                yes(s.en & TCO_EN != 0),
+                s.lock.map_or("necitit (PMC ascuns)", yes),
+                s.cnt,
+                yes(s.cnt & TCO_LOCK != 0),
+                yes(s.cnt & NMI2SMI_EN != 0),
+                match smi_verdict(s.en, s.cnt) {
+                    Ok(false) => "primul termen nu cere SMI",
+                    Ok(true) => "TCO_EN pus: inainte de armare il opresc (si il pun la loc dupa)",
+                    Err(_) => "TCO_EN pus si BLOCAT: proba si armarea refuzate",
+                }
+            )
+        }
+    }
+}
+
+/// C-195: before the timer runs: TCO_EN off (remembered for `smi_restore`), or `Err` when it is on and cannot be turned
+/// off (TCO_LOCK, or the write does not hold) or SMI_EN cannot be read at all.
+fn smi_guard() -> Result<&'static str, String> {
+    let s = smi().map_err(|e| format!("nu pot citi SMI_EN ({}); fara el nu armez", e))?;
+    match smi_verdict(s.en, s.cnt) {
+        Ok(false) => Ok(""),
+        Err(why) => Err(String::from(why)),
+        Ok(true) => {
+            outl(s.port, s.en & !TCO_EN);
+            if inl(s.port) & TCO_EN != 0 {
+                return Err(String::from("TCO_EN e pus si nu se poate opri (scrierea in SMI_EN nu tine): la primul termen procesorul ar intra in SMI, la firmware; nu armez"));
+            }
+            TCO_EN_CLEARED.store(true, Ordering::Release);
+            Ok("; TCO_EN era pus: oprit cat merge ceasul (pus la loc dupa)")
+        }
+    }
+}
+
+/// C-195: puts TCO_EN back if `smi_guard` turned it off.
+fn smi_restore() {
+    if TCO_EN_CLEARED.swap(false, Ordering::AcqRel) {
+        let port = SMI_PORT.load(Ordering::Relaxed) as u16;
+        if port != 0 {
+            outl(port, inl(port) | TCO_EN);
+        }
+    }
+}
+
+/// C-195 (QEMU tests only): sets TCO_EN, and TCO_LOCK when `lock` (irreversible until reset), as a firmware might.
+#[cfg(feature = "test-paznic-proba")]
+fn test_set_firmware_bits(lock: bool) {
+    let s = smi().expect("test: SMI_EN");
+    outl(s.port, s.en | TCO_EN);
+    if lock {
+        let (b, _) = locate().expect("test: TCO");
+        outw(b + TCO1_CNT, inw(b + TCO1_CNT) | TCO_LOCK);
     }
 }
 
@@ -133,14 +300,23 @@ pub fn arm(secs: u64) -> Result<String, String> {
         return Err(format!("pe calculatorul real doar citit; armarea cere cheia lui Adrian {}", KEY));
     }
     let (b, _) = locate().map_err(String::from)?;
-    let note = match no_reboot_ich()? {
-        NoReboot::WasSet => "; NO_REBOOT era pus, l-am scos",
-        NoReboot::Clear => "",
-        NoReboot::Elsewhere => "; NO_REBOOT pe cip seria 100+: necitit, neatins (`paznic proba` spune daca reporneste)",
+    // C-195: first the SMI guard (it refuses without writing anything when TCO_EN is locked).
+    let smi_note = smi_guard()?;
+    let note = match no_reboot_ich() {
+        Ok(NoReboot::WasSet) => "; NO_REBOOT era pus, l-am scos",
+        Ok(NoReboot::Clear) => "",
+        Ok(NoReboot::Elsewhere) => "; NO_REBOOT pe cip seria 100+: necitit, neatins (`paznic proba` spune daca reporneste)",
+        Err(e) => {
+            smi_restore();
+            return Err(e);
+        }
     };
-    start_timer(b, secs)?;
+    if let Err(e) = start_timer(b, secs) {
+        smi_restore();
+        return Err(e);
+    }
     let ticks = inw(b + TMR) & 0x3FF;
-    Ok(format!("ceasul de paza: armat, {} x 0,6 s (~{} s fara hranire pana la repornire){}", ticks, 2 * u64::from(ticks) * TICK_MS / 1000, note))
+    Ok(format!("ceasul de paza: armat, {} x 0,6 s (~{} s fara hranire pana la repornire){}{}", ticks, 2 * u64::from(ticks) * TICK_MS / 1000, note, smi_note))
 }
 
 /// Loads the term, clears the two status bits, starts the timer and checks it really runs (firmware may lock it).
@@ -222,15 +398,21 @@ pub fn probe() -> Result<Probe, String> {
         return Err(String::from("ciclul tine ceasul acum; proba doar fara ciclu"));
     }
     let (b, _) = locate().map_err(String::from)?;
-    start_timer(b, 5)?;
+    crate::info!("paznic proba: {}", smi_line());
+    let smi_note = smi_guard()?;
+    if let Err(e) = start_timer(b, 5) {
+        smi_restore();
+        return Err(e);
+    }
     let ticks = u64::from(inw(b + TMR) & 0x3FF);
     let wait = 2 * ticks * TICK_MS + 4_000;
-    crate::info!("paznic proba: armat {} x 0,6 s, nehranit; astept {} s (repornirea = paznicul merge)", ticks, wait / 1000);
+    crate::info!("paznic proba: armat {} x 0,6 s, nehranit; astept {} s (repornirea = paznicul merge){}", ticks, wait / 1000, smi_note);
     crate::sched::sleep_ms(wait);
     let second = inw(b + TCO2_STS) & 0b10 != 0;
     outw(b + TCO1_CNT, inw(b + TCO1_CNT) | TMR_HLT);
     outw(b + TCO1_STS, 1 << 3);
     outw(b + TCO2_STS, 0b10);
+    smi_restore();
     Ok(if second { Probe::NoReboot } else { Probe::NotCounting })
 }
 
@@ -248,6 +430,7 @@ pub fn disarm() {
     if let Ok((b, _)) = locate() {
         if armed_allowed() {
             outw(b + TCO1_CNT, inw(b + TCO1_CNT) | TMR_HLT);
+            smi_restore();
         }
     }
 }
@@ -302,7 +485,7 @@ pub fn end_cycle() {
 
 /// The cycle mode (`ciclu`): the row for its report; arms and feeds only where arming is allowed.
 pub fn for_cycle() -> String {
-    let status = line();
+    let status = format!("{}\n{}", line(), smi_line());
     match arm(5 * 60) {
         Ok(msg) => {
             start_feeding(10_000);
@@ -342,6 +525,10 @@ pub fn pure_test() {
     assert!(alive(5, 10, 0), "tco: o linie scrisa dupa citirea ceasului = viu");
     assert!(CYCLE_SILENT_MS == 30 * 60_000 && KEY == "/usb/hub/permite-paznic");
     assert!(probe_line(&Probe::NoReboot).contains("NU a repornit") && probe_line(&Probe::NotCounting).contains("nu numara"));
+    // C-195: TCO_EN off = nothing; on = turned off for the probe; on + TCO_LOCK = refused.
+    assert!(smi_verdict(0x1, 0) == Ok(false) && smi_verdict(0x1, TCO_LOCK) == Ok(false), "tco: SMI fara TCO_EN");
+    assert!(smi_verdict(TCO_EN | GBL_SMI_EN, TMR_HLT) == Ok(true), "tco: TCO_EN de oprit");
+    assert!(smi_verdict(TCO_EN, TCO_LOCK | TMR_HLT).is_err_and(|w| w.contains("TCO_LOCK")), "tco: TCO_EN blocat");
 }
 
 /// Scenario `paznic-proba` (QEMU q35 with the default `noreboot=true`, the case of a firmware that set NO_REBOOT):
@@ -349,9 +536,25 @@ pub fn pure_test() {
 /// and the timer is halted again.
 #[cfg(feature = "test-paznic-proba")]
 pub fn probe_test() {
+    crate::info!("{}", smi_line());
     let p = probe().expect("test: paznic proba");
     crate::info!("{}", probe_line(&p));
     assert!(p == Probe::NoReboot, "test: paznic proba: {:?}", p);
     assert!(line().contains("oprit"), "test: paznic proba: ceasul trebuia oprit dupa proba: {}", line());
     crate::info!("test: paznic proba: NO_REBOOT gasit fara repornire, ceasul oprit");
+    // C-195: a firmware that left TCO_EN on: the probe turns it off while the timer runs, then puts it back.
+    test_set_firmware_bits(false);
+    assert!(smi().expect("test: SMI").en & TCO_EN != 0, "test: paznic proba: TCO_EN nu s-a pus");
+    let p = probe().expect("test: paznic proba cu TCO_EN");
+    assert!(p == Probe::NoReboot, "test: paznic proba cu TCO_EN: {:?}", p);
+    assert!(smi().expect("test: SMI").en & TCO_EN != 0, "test: paznic proba: TCO_EN nu a fost pus la loc");
+    crate::info!("test: paznic proba: TCO_EN oprit pe durata probei si pus la loc");
+    // ... and with TCO_LOCK as well: refused, nothing armed.
+    test_set_firmware_bits(true);
+    crate::info!("{}", smi_line());
+    let why = probe().expect_err("test: paznic proba trebuia refuzata cu TCO_LOCK");
+    crate::info!("paznic proba: nu pornesc ({})", why);
+    assert!(why.contains("TCO_LOCK") && line().contains("oprit"), "test: paznic proba cu TCO_LOCK: {} / {}", why, line());
+    assert!(arm(60).is_err_and(|w| w.contains("TCO_LOCK")) && line().contains("oprit"), "test: armarea cu TCO_LOCK");
+    crate::info!("test: paznic proba: TCO_EN blocat = proba si armarea refuzate, ceasul oprit");
 }

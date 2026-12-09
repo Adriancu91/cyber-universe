@@ -63,7 +63,7 @@ confirmare pentru scriere/rulare), auto-actualizare din GitHub Releases, trimite
 Faza 5 se închide fără P5-07/P5-08 (mutate după suită). Cheile (API Claude, token GitHub) stau doar pe stick, niciodată în repo.
 Înlocuiește descrierea veche a Fazei 6 din ROADMAP (auto-găzduire).
 
-### D-013 — Drivere testate pe hardware: o singură schimbare pe Release (2026-10-22)
+### D-013 — Drivere testate pe hardware: o singură schimbare pe Release (2026-10-22) — **înlocuită de D-017**
 Regula lui Adrian (Cyber Hub, `DECIZII.md`, 2026-10-22 16:55, comanda C-8 punctul 7), după regresia de la testul 5:
 la un driver testat pe hardware real se face **o singură schimbare de comportament pe Release**, verificată pe laptop înainte
 de următoarea; orice registru de configurare (PCI, ale plăcii) se scrie doar citire → un singur bit → scriere, cu valoarea
@@ -98,3 +98,41 @@ server TLS complet ar cere certificate pe stick și mult cod nou; piesele folosi
 (P5-10 … P5-12). Cheia comună ține locul certificatului: cine are fișierul `remote.cheie` poate intra, cine nu, nu poate nici citi.
 Protocolul vechi necriptat (`CYBER-REMOTE 1`) dispare. Dacă mai târziu se cere TLS adevărat (de ex. pentru un client străin),
 se adaugă ca decizie nouă.
+
+### D-017 — Probele pe placă în pachet, candidatul de pe TUF și CI-ul în trepte; înlocuiește D-013 (2026-12-09)
+Deciziile lui Adrian SG-2 și SG-3 (hub, `DECIZII.md`, 8 dec 2026 11:44, după ședința C-190), comanda C-191 nr. 5, P6-414.
+Regula întreagă stă în hub (`REGULI.md` §6 și „În vigoare acum” din `DECIZII.md`); aici e urma ei în repo.
+1. **Rămâne din D-013:** tot ce schimbă drumul implicit al unui driver testat pe hardware real = **un singur lucru nou pe
+   Release și pe probă**, verificat pe placă înainte de următorul; un registru de configurare (PCI, al plăcii) se scrie doar
+   citire → un singur bit → scriere, cu valoarea dinainte și de după în jurnal; la fiecare versiune, poza registrelor cheie
+   (`log rtl` și echivalentele); o ipoteză e „confirmată” doar după proba pe hardware, nu după cod sau QEMU. Schimbările noi
+   intră ca variante alese explicit (opțiuni oprite implicit); abia una confirmată devine implicită în Release-ul următor.
+2. **Nou (SG-2), pachetul de probă pentru măsurători:** într-o pornire, martorul + cel mult 2 variante cât defectul E10 nu e
+   reparat, apoi martorul + cel mult 4 (limita o ridică centrul după prima reîncercare E10 reușită pe placă, P6-413). Doar
+   opțiuni oprite implicit, fiecare cu predicția scrisă înainte, cu condițiile H3: aceiași biți în SIMULARE, SHA-256
+   verificat, niciun registru și nicio comandă nouă.
+3. **Nou (SG-3), versiunea pentru probă:** probele pe placă folosesc candidatul rapid de pe TUF (`cand-NNNx`, din commit-ul
+   cu `[candidat]`, `tools/candidat.sh`). Release-ul oficial `os-NNN` îl face CI-ul pe GitHub **pe noapte** (doar dacă în
+   `main` e cod nou față de ultimul `os-NNN`) **sau la cerere**, nu după fiecare push. Un record sau un implicit nou se
+   declară doar pe un Release oficial.
+4. **CI în trepte (P6-414, `.github/workflows/ci.yml`):** *verificare* la fiecare push și pull request (toate scenariile, fără
+   `tests/istoric.txt`, fără Release); *oficială* pe noapte / la cerere (aceleași scenarii + Release); *istoric* săptămânal
+   (doar `tests/istoric.txt`). Un scenariu intră în istoric doar cu cele 4 condiții scrise în capul fișierului (nu e în lanțul
+   martor și nu e implicit sub el; nu e în `tests/set-placa.txt`; nu e o probă deschisă; e înlocuit sau parcat), cu motivul pe
+   rând. `tools/test.sh` fără `--treapta` rulează în continuare totul (bancul TUF, sesiunile).
+
+### D-018 — Verdictul sesiunii OS pe „`std` pentru OS” (P6-TUF-89, C191-8) (2026-12-09)
+Propunerea din hub: `idei/2026-12-06-laborator-tuf-std-pentru-os.md` (planul laboratorului: `docs/plans/P6-TUF-89.md` pe
+`wip/tuf-kgb`, `8baf7a0`). Verdictul e doar cel tehnic, al nucleului; **lucrul începe doar cu „da”-ul lui Adrian** (e muncă
+nouă de 1–2 săptămâni a laboratorului).
+1. **Direcția: DA.** O copie fixă a lui `std` (MIT / Apache-2.0, cu notificările păstrate, ca în `office/vendor/`) pe un
+   nightly fixat la o dată, plus stratul nostru `sys/cyber` și ținta `x86_64-cyber`. Condiții: totul pe `wip/tuf-*`; în
+   `main` intră pas cu pas, doar cu scenariul QEMU al pasului verde (hello → fișiere → fire → `kgb-proba`), unit de sesiunea
+   OS; programele `no_std` de azi rămân neschimbate; niciun cod GPL; `std` nu intră în nucleu și nu atinge placa.
+2. **`SYS_FUTEX`: DA, dar al doilea.** Întâi blocările pe „cedează rândul” (`SYS_YIELD`), care merg azi. Apelul nou
+   (numărul 57: `futex(adresa, op, valoare, ms)`; op 0 = așteaptă cât timp `*adresa == valoare`, cel mult `ms`; op 1 =
+   trezește cel mult `valoare` fire) îl scrie **sesiunea OS** (nucleul e al ei), ca sarcină separată, cu scenariul lui QEMU,
+   când laboratorul ajunge la pasul „fire”. Clasa de permisiuni: `P_STDIO`.
+3. **Stiva firului principal: ca preferința centrului.** Nucleul rămâne la 64 KiB; `sys/cyber` își face singur la pornire o
+   stivă mai mare cu `SYS_MEM_MAP` (implicit 2 MiB + o pagină de pază nemapată) și trece pe ea înainte de `main`. Firele noi
+   își iau stiva tot așa (`SYS_THREAD_SPAWN` primește deja vârful stivei de la program). Fără schimbare globală în nucleu.

@@ -704,6 +704,12 @@ pub static TRAIN_513_BATCH: core::sync::atomic::AtomicUsize = core::sync::atomic
 /// the cycle and, in the test build, by `gpu pasi513-sim <N>` (SIMULARE runs at most `SIM_STEPS_513_MAX` of them).
 pub static TRAIN_513_STEPS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// P6-410 (C191-2b, SG-1 a: the F7 cause probe, note Cyber-GPU C-192_F7_pachet): after each of #513's steps 1-10, the
+/// gradient buffer (before clipping) copied back to RAM and its norm on each of the 75 groups (`f7_long::grad_groups`)
+/// written as `norme-grupuri pas <k>: …`. Set only by the cycle (`test-placa … --pasi-513 N --norme-grupuri`) and, in the
+/// test build, by `gpu norme513-sim <0|1>`.
+pub static TRAIN_513_GROUP_NORMS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set
@@ -1959,14 +1965,20 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
         ));
     }
     gpu_i6::close_and_check(p, false, &mut lines);
+    // P6-413 (C191-4): an E10 stop says so in the result line (the cycle retries the row once on it).
+    #[cfg(feature = "gpu-scrie")]
+    let e10_note = e10_suffix(e10_snap.as_ref());
+    #[cfg(not(feature = "gpu-scrie"))]
+    let e10_note = String::new();
     lines.push(format!(
-        "{}: rezultat lant: {} ({} scrieri)",
+        "{}: rezultat lant: {} ({} scrieri){}",
         p,
         match &report.stopped_at {
             None => String::from("toti pasii au trecut"),
             Some((id, _)) => format!("oprit la {}", id),
         },
-        report.writes
+        report.writes,
+        e10_note
     ));
     finish(lines)
 }
@@ -2806,15 +2818,25 @@ pub fn chain_sim(fault: bool, writes_allowed: bool, variant: Option<u8>, i9: sup
     ));
     gpu_i6::close_and_check(p, false, &mut lines);
     lines.push(format!(
-        "{}: rezultat lant: {} ({} scrieri)",
+        "{}: rezultat lant: {} ({} scrieri){}",
         p,
         match &report.stopped_at {
             None => String::from("toti pasii au trecut"),
             Some((id, _)) => format!("oprit la {}", id),
         },
-        report.writes
+        report.writes,
+        e10_suffix(e10_snap.as_ref())
     ));
     gpu_i6::sim_lines(lines, "gpu lant")
+}
+
+/// P6-413 (C191-4): the end of the chain's result line when `i7-citit` recognized E10 (else empty).
+#[cfg(any(feature = "gpu-scrie", feature = "test-gpu-sim"))]
+fn e10_suffix(snap: Option<&gpu_i7::LogSnapshot>) -> String {
+    match snap.and_then(|s| s.e10.as_ref()) {
+        Some(_) => format!("; {} (GSP-RM oprit singur, vezi randul E10 de mai sus)", gpu_i7::E10_MARK),
+        None => String::new(),
+    }
 }
 
 /// P6-292 (SIMULARE): the model writes nothing into the LibOS logs, so the copy is checked on three words of the
@@ -2836,6 +2858,14 @@ fn sim_e10_dump_check(p: &str, j: &mut Journal, lines: &mut Vec<String>) {
     ];
     assert!(got == want, "E10: copierea cuvintelor LibOS: {:?}", got);
     assert!(out.len() == 1 && out[0].contains("4 cuvinte") && out[0].contains("LOGINIT 3, LOGINTR 0, LOGRM 1"), "E10: {:?}", out);
+    // P6-413 (C191-4): the E10 pattern on words of the os-553 failure (`gpu-jurnal-355`): LOGINIT 0x119 non-zero words,
+    // one 0xbadf... read; a start that worked (0x6f) or a Booter refusal (nothing written) is not E10.
+    let fail = [(0, 0x123u64), (0x070, 3), (0x071, 0x132_f5a6), (0x0ff, 0xffff_ffff_badf_ffff)];
+    let sig = gpu_i7::e10_signature(0x119, &fail).unwrap_or_default();
+    assert!(sig.contains("LOGINIT 0x119") && sig.contains("cuvantul 0ff = 0xffffffffbadfffff"), "E10: semnatura: {}", sig);
+    assert!(gpu_i7::e10_signature(0x6f, &fail[..2]).is_none() && gpu_i7::e10_signature(0, &[]).is_none(), "E10: semnatura falsa");
+    assert!(e10_suffix(Some(&gpu_i7::LogSnapshot { e10: Some(sig), ..Default::default() })).contains(gpu_i7::E10_MARK));
+    assert!(e10_suffix(None).is_empty() && e10_suffix(Some(&gpu_i7::LogSnapshot::default())).is_empty());
     j.push(gpu_core::diag::Event::Note("SIMULARE: E10: copierea cuvintelor LibOS verificata (4 cuvinte)"));
     lines.push(format!("{}: SIMULARE: E10: copierea cuvintelor LibOS verificata (4 cuvinte, o linie de jurnal fiecare)", p));
 }

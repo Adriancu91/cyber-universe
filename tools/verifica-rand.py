@@ -11,6 +11,7 @@ shape so that the copy fails, the tool stops with an error (CI shows it) instead
 
 Use:
   tools/verifica-rand.py "test-placa --tablou-viteza --mm-tc ..."   one or more rows
+  tools/verifica-rand.py "test-placa --baza --date-reale --lot-513 6"   P6-412: `--baza` = the base chain (31 options)
   tools/verifica-rand.py "test-unelte"                              P6-TUF-69: also checked (the automatic list's allow-list)
   tools/verifica-rand.py "test-pc"                                  P6-TUF-80: the check-up of the computer (read only)
   tools/verifica-rand.py --din docs/STATE.md                        every `test-placa ...` row between backticks
@@ -66,8 +67,10 @@ def build_source():
     consts = [l for l in lines if re.match(r'^pub const [A-Z0-9_]+: &str = ".*";$', l)]
     consts += [l for l in lines if re.match(r"^pub const TRAIN_513_(BATCH_MAX|STEPS_MIN|STEPS_MAX): usize = \d+;$", l)]
     options = [l for l in lines if l.startswith("const BOARD_OPTIONS: &[&str] = &[")]
-    if len(options) != 1 or not consts:
-        die("lista optiunilor (BOARD_OPTIONS) sau constantele nu se gasesc in ciclu.rs")
+    # P6-412 (C191-3): `--baza` = the base chain (`BASE_CHAIN`), spelled out by `expand_base`.
+    base = [l for l in lines if l.startswith("const BASE_CHAIN: &[&str] = &[")]
+    if len(options) != 1 or len(base) != 1 or not consts:
+        die("lista optiunilor (BOARD_OPTIONS / BASE_CHAIN) sau constantele nu se gasesc in ciclu.rs")
     m = re.search(r"pub fn i9_option\(v: &str\)[^{]*\{(.*?)\n\}", golden, re.S)
     names = re.findall(r'"([a-z0-9]+)" => Some', m.group(1)) if m else []
     if not names:
@@ -78,9 +81,11 @@ def build_source():
         "use alloc::{format, string::String, vec::Vec};",
         "\n".join(consts),
         options[0],
+        base[0],
         "fn i9_ok(x: &str) -> bool { [%s].contains(&x) }" % ", ".join('"%s"' % n for n in names),
         top_fn(lines, "board_command"),
         top_fn(lines, "board_command_form"),
+        top_fn(lines, "expand_base"),
         top_fn(lines, "expand_defaults"),
         top_fn(lines, "board_refusal_hint"),
         arata,

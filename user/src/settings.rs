@@ -1,6 +1,7 @@
 //! System settings, kept in `PATHS` (stick first) as `key = "value"` lines (the same small TOML subset as module.toml).
 //! Keys: `fus_orar` (hours added to the computer's clock, e.g. "+3"), `tastatura` ("us" or "ro") and `putere` (the power
-//! profile, P6-TUF-31: "economic", "echilibrat", "performanta").
+//! profile, P6-TUF-31: "economic", "echilibrat", "performanta"). C-195: `ceas_placa` = "local" when the computer's clock
+//! (RTC) keeps the local time, as Windows leaves it; otherwise (missing or "utc") the clock is UTC.
 
 /// P6-61 (C-84 item 7): the settings live on the stick when it is mounted with writing (they travel with it);
 /// the test disk / older place `/disk/config/` is the fallback (read when the stick has none, written when the
@@ -132,6 +133,22 @@ pub fn time_zone(text: &str) -> i32 {
         None => (1, v.trim_start_matches('+')),
     };
     digits.parse::<i32>().map(|h| (sign * h).clamp(-12, 14)).unwrap_or(0)
+}
+
+/// C-195 point 5: the computer's clock (RTC) keeps the local time (`ceas_placa = "local"`, as Windows leaves it).
+pub fn rtc_local(text: &str) -> bool {
+    value(text, "ceas_placa") == Some("local")
+}
+
+/// C-195: hours to ADD to the computer's clock for the local time shown: the time zone, or 0 when the clock is already
+/// local.
+pub fn display_zone(text: &str) -> i32 {
+    if rtc_local(text) { 0 } else { time_zone(text) }
+}
+
+/// C-195: hours to SUBTRACT from the computer's clock for UTC: 0, or the time zone when the clock keeps the local time.
+pub fn utc_shift(text: &str) -> i32 {
+    if rtc_local(text) { time_zone(text) } else { 0 }
 }
 
 /// P6-TUF-31: the power profiles (setting value, name shown, what it is meant to do). Only the choice and its display

@@ -114,7 +114,7 @@ fn dir() -> &'static str {
 fn local_now() -> u64 {
     let Some(t) = cyber_user::time() else { return 0 };
     let mut buf = [0u8; 512];
-    let zone = cyber_user::settings::time_zone(cyber_user::settings::read(&mut buf)) as i64;
+    let zone = cyber_user::settings::display_zone(cyber_user::settings::read(&mut buf)) as i64;
     let (y, m, d) = (t.year as i64, t.month as i64, t.day as i64);
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;

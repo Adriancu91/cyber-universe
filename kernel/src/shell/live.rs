@@ -403,16 +403,18 @@ pub struct Outcome {
 }
 
 /// P6-130 (C-159 step 3): the release a live `actualizeaza` asks for — `os-<N>` (or `--versiune os-<N>`), that exact
-/// GitHub Release (every file checked against SHA256SUMS by `/bin/actualizeaza`).
+/// GitHub Release (every file checked against SHA256SUMS by `/bin/actualizeaza`). P6-412 (C191-3, SG-3): or a TUF
+/// candidate prerelease `cand-<N><letter>`, by the same rule as `ciclu-test` and the hub queue (`coada::release_ok`).
 pub fn update_tag(text: &str) -> Result<String, String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let tag = match words.as_slice() {
         [t] | ["--versiune", t] => *t,
         _ => "",
     };
-    match tag.strip_prefix("os-") {
-        Some(n) if !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit()) => Ok(String::from(tag)),
-        _ => Err(String::from("actualizeaza: forma e `os-<numar>` (Release-ul exact de pe GitHub)")),
+    if super::coada::release_ok(tag) {
+        Ok(String::from(tag))
+    } else {
+        Err(String::from("actualizeaza: forma e `os-<numar>` (Release-ul exact de pe GitHub) sau `cand-<numar><litera>` (candidatul de placa de pe TUF)"))
     }
 }
 
@@ -1709,6 +1711,13 @@ pub fn self_test() {
         o
     };
     let good = |nr: u32, kind: &str, text: &str| file(i64::from(nr), kind, text, &sign(&key, s, nr, kind, text));
+    // P6-412 (C191-3): the live update takes a TUF candidate like a Release; anything else is refused.
+    for ok in ["os-631", "--versiune os-631", "cand-631a", "--versiune cand-631z"] {
+        assert!(update_tag(ok).is_ok_and(|t| ok.ends_with(t.as_str())), "test: live: actualizeaza {} refuzat", ok);
+    }
+    for bad in ["", "631", "os-", "cand-631", "cand-631ab", "cand-631A", "cand-a", "os-631 cand-631a", "--versiune"] {
+        assert!(update_tag(bad).is_err(), "test: live: actualizeaza {:?} primit", bad);
+    }
     // HMAC-SHA-256 against RFC 4231 test case 2 (key "Jefe").
     let mut t = [0u8; 32];
     cyber_crypto::hmac::hmac::<Sha256>(b"Jefe", b"what do ya want for nothing?", &mut t);

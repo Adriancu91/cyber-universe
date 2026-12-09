@@ -29,6 +29,9 @@ const RESET_REG: usize = 116;
 const RESET_VALUE: usize = 128;
 const RESET_REG_SUP: u32 = 1 << 10;
 const PM_TMR_BLK: usize = 76;
+/// C-195: the PM1a event block (on Intel chipsets its port is the ACPI I/O base, PMBASE / ABASE).
+const PM1A_EVT_BLK: usize = 56;
+const X_PM1A_EVT_BLK: usize = 148;
 const X_PM_TMR_BLK: usize = 208;
 /// FADT Flags bit 8: the PM timer counter is 32 bits wide (else 24).
 const TMR_VAL_EXT: u32 = 1 << 8;
@@ -36,6 +39,27 @@ const TMR_VAL_EXT: u32 = 1 << 8;
 static mut RESET: Option<ResetReg> = None;
 /// P6-79: the PM timer's I/O port and whether it is 32 bits wide (0 = none).
 static PM_PORT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// C-195: the PM1a event block's I/O port (0 = none).
+static PM1A_PORT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// C-195: the PM1a event block's I/O port from the raw FADT: `X_PM1a_EVT_BLK` first (ACPI 2+, only in I/O space),
+/// else `PM1a_EVT_BLK`.
+pub fn decode_pm1a(fadt: &[u8]) -> Option<u16> {
+    if fadt.len() >= X_PM1A_EVT_BLK + 12 && fadt[X_PM1A_EVT_BLK] == 1 {
+        let a = u64::from_le_bytes(fadt[X_PM1A_EVT_BLK + 4..X_PM1A_EVT_BLK + 12].try_into().ok()?);
+        if a != 0 && a <= 0xFFFF {
+            return Some(a as u16);
+        }
+    }
+    let a = u32::from_le_bytes(fadt.get(PM1A_EVT_BLK..PM1A_EVT_BLK + 4)?.try_into().ok()?);
+    (a != 0 && a <= 0xFFFF).then_some(a as u16)
+}
+
+/// C-195: the PM1a event block's I/O port read at boot (on Intel chipsets = PMBASE), if the FADT has one.
+pub fn pm1a_port() -> Option<u16> {
+    let v = PM1A_PORT.load(core::sync::atomic::Ordering::Relaxed);
+    (v != 0).then_some(v as u16)
+}
 
 /// P6-79: the ACPI PM timer from the raw FADT: (I/O port, 32-bit counter). `X_PM_TMR_BLK` first (ACPI 2+, only
 /// when it is in I/O space), else `PM_TMR_BLK`.
@@ -92,6 +116,9 @@ pub fn init() {
     if let Some((port, wide)) = decode_pm_timer(bytes) {
         PM_PORT.store(u32::from(port) | (u32::from(wide) << 16), core::sync::atomic::Ordering::Relaxed);
         crate::info!("acpi: temporizator PM la portul {:#x} ({} biti)", port, if wide { 32 } else { 24 });
+    }
+    if let Some(p) = decode_pm1a(bytes) {
+        PM1A_PORT.store(u32::from(p), core::sync::atomic::Ordering::Relaxed);
     }
     let r = decode(bytes);
     match r {
@@ -156,5 +183,12 @@ pub fn self_test() -> bool {
     f[X_PM_TMR_BLK + 4] = 0x08;
     f[X_PM_TMR_BLK + 5] = 0xB0;
     let ok5 = decode_pm_timer(&f) == Some((0xB008, true));
-    ok1 && ok2 && ok3 && ok4 && ok5
+    // C-195: PM1a_EVT_BLK 0x1800; then X_PM1a_EVT_BLK (I/O) 0x600 wins; missing -> None.
+    let ok6 = decode_pm1a(&[0u8; 60]).is_none();
+    f[PM1A_EVT_BLK + 1] = 0x18;
+    let ok7 = decode_pm1a(&f) == Some(0x1800);
+    f[X_PM1A_EVT_BLK] = 1;
+    f[X_PM1A_EVT_BLK + 5] = 0x06;
+    let ok8 = decode_pm1a(&f) == Some(0x600);
+    ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8
 }

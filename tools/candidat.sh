@@ -156,7 +156,8 @@ REL="$WORK/s1/build/release"
 echo "$SHA" > "$WORK/ultimul-bun"
 say "CANDIDAT BUN: ${SHA:0:7}, ${#PASSED[@]} scenarii in $((DUR / 60)) min $((DUR % 60)) s; fisierele in $REL"
 
-# 7. Publishing (only when asked): cand-<last os number><letter>, a prerelease; only the newest 3 candidates kept.
+# 7. Publishing (only when asked): cand-<last os number><letter>, a prerelease; the newest 3 candidates kept, plus those
+# with a probe still waiting (P6-412).
 if (( PUBLISH )); then
     repo="$(echo "$URL" | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
     last=$(gh api "repos/$repo/releases?per_page=50" --jq '[.[].tag_name | select(startswith("os-")) | ltrimstr("os-") | tonumber] | max')
@@ -168,7 +169,20 @@ if (( PUBLISH )); then
         --notes "Candidat de placa, NU Release: setul de siguranta al placii a trecut pe TUF (${#PASSED[@]} scenarii, ${DUR} s). CI-ul complet urmeaza; os-NNN il inlocuieste." \
         "$REL"/* >> "$LOG" 2>&1 || { say "publicarea $tag a picat"; exit 1; }
     say "publicat $tag"
-    gh api "repos/$repo/releases?per_page=50" --jq '.[] | select(.tag_name | startswith("cand-")) | .tag_name' | tail -n +4 |
-        while read -r old; do gh release delete "$old" --repo "$repo" --yes --cleanup-tag >> "$LOG" 2>&1 && say "sters $old (doar ultimii 3 candidati raman)"; done
+    # P6-412 (C191-3, SG-3): a candidate whose probe still waits is never deleted. Kept: the newest 3, every `cand-` in
+    # docs/RELEASES_PASTRATE.md, every candidate of an open `CERERE DE PROBĂ` in the hub state. The choice is made by
+    # tools/candidati-de-sters.py; if the hub state or the list cannot be read, nothing is deleted.
+    hub="${CYBER_HUB_REPO:-Adriancu91/Cyber-hub}"
+    keep_dir="$(mktemp -d)"
+    if gh api "repos/$hub/contents/stare/cyber-universe.md" -H "Accept: application/vnd.github.raw" > "$keep_dir/stare.md" 2>> "$LOG" \
+        && git -C "$WORK/repo" show "origin/main:docs/RELEASES_PASTRATE.md" > "$keep_dir/pastrate.md" 2>> "$LOG" \
+        && gh api "repos/$repo/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("cand-")) | "\(.tag_name) \(.target_commitish)"' > "$keep_dir/cand.txt" 2>> "$LOG"; then
+        "$WORK/s1/tools/candidati-de-sters.py" --stare "$keep_dir/stare.md" --pastrate "$keep_dir/pastrate.md" < "$keep_dir/cand.txt" |
+            while read -r old; do gh release delete "$old" --repo "$repo" --yes --cleanup-tag >> "$LOG" 2>&1 && say "sters $old (nu e printre ultimii 3, nici pastrat, nici cu proba in asteptare)"; done
+    else
+        say "starea din hub / lista pastrata / lista candidatilor nu s-a putut citi: nu sterg niciun candidat"
+    fi
+    rm -rf "$keep_dir"
 fi
 exit 0

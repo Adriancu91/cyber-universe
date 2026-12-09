@@ -411,9 +411,12 @@ pub(super) fn summarize(words: &[u64], keep: usize) -> LogSummary {
 
 /// P6-292 (C-170 U2): the non-zero words of the three LibOS log buffers as they were at `i7-citit` (index, word),
 /// at most [`E10_DUMP_MAX`] per buffer — a copy in our RAM, so it can be written to the journal later.
+/// P6-413 (C191-4): `e10` = what [`e10_signature`] recognized at a failed `i7-citit` (the chain adds [`E10_MARK`] to its
+/// result line, so the cycle can retry the row once).
 #[derive(Default)]
 pub(super) struct LogSnapshot {
     pub words: [Vec<(u32, u64)>; 3],
+    pub e10: Option<String>,
 }
 
 impl LogSnapshot {
@@ -421,6 +424,29 @@ impl LogSnapshot {
     pub fn len(&self) -> usize {
         self.words.iter().map(Vec::len).sum()
     }
+}
+
+/// P6-413 (C191-4): LOGINIT non-zero words at `i7-citit` in every GSP-RM start that worked (os-527 … os-553: 0x6f).
+pub(crate) const E10_LOGINIT_OK: usize = 0x6f;
+/// P6-413: the words the chain adds to its result line when [`e10_signature`] recognized E10 (read by `ciclu`).
+pub const E10_MARK: &str = "E10 recunoscut";
+
+/// P6-413 (C191-4): is this `i7-citit` failure E10? The 3 failures copied whole since P6-292 (os-553 `gpu-jurnal-355`,
+/// os-595 `-470`, os-596 `-491`) are the same word for word except the time stamps: LOGINIT 0x119 non-zero words
+/// (0x6f when the start works), i.e. GSP-RM started, wrote its stop into the log and halted. `loginit_nonzero` = the
+/// count of LOGINIT, `loginit` = its copied words. `None` = not this pattern (e.g. Booter refused: GSP-RM never wrote).
+pub(super) fn e10_signature(loginit_nonzero: usize, loginit: &[(u32, u64)]) -> Option<String> {
+    if loginit_nonzero <= E10_LOGINIT_OK {
+        return None;
+    }
+    // 0xbadf.... in the low 32 bits: the card's answer to a register read nobody served (one word in all 3 failures).
+    let bad = loginit.iter().find(|&&(_, w)| (w as u32) >> 16 == 0xbadf);
+    Some(format!(
+        "GSP-RM a pornit si s-a oprit singur (LOGINIT {:#x} cuvinte nenule; la o pornire buna {:#x}){}",
+        loginit_nonzero,
+        E10_LOGINIT_OK,
+        bad.map_or(String::new(), |&(i, w)| format!("; cuvantul {:03x} = {:#018x} (o citire de registru fara raspuns)", i, w))
+    ))
 }
 
 /// P6-292: one copied word as journal text: index (3 hex digits) and the 64-bit word (16 hex digits) — 20 characters,
@@ -459,6 +485,7 @@ pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Jou
     use gpu_core::diag::Event;
     let mut parts = Vec::new();
     let mut snap = LogSnapshot::default();
+    let mut loginit_nonzero = 0;
     for (k, &phys) in prep.logs.iter().enumerate() {
         let va = crate::mem::map::phys_to_virt(phys) as *const u64;
         let words: Vec<u64> = (0..LOG_WORDS)
@@ -467,6 +494,9 @@ pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Jou
             .map(|i| unsafe { va.add(i).read_volatile() })
             .collect();
         let s = summarize(&words, E10_DUMP_MAX);
+        if k == 0 {
+            loginit_nonzero = s.nonzero;
+        }
         let n = &E10_NAMES[k];
         journal.push(Event::Value { what: n[0], value: s.word0 as u32 });
         journal.push(Event::Value { what: n[1], value: s.nonzero as u32 });
@@ -490,7 +520,12 @@ pub(super) fn libos_logs(p: &str, prep: &I7Prep, failed: bool, journal: &mut Jou
     ));
     if failed {
         libos_dump(p, &snap, "la i7-citit, la esec", journal, lines);
-        return LogSnapshot::default();
+        let e10 = e10_signature(loginit_nonzero, &snap.words[0]);
+        if let Some(why) = &e10 {
+            journal.push(Event::Value { what: "e10 recunoscut (GSP-RM oprit singur)", value: 1 });
+            lines.push(format!("{}: {}: {}", p, E10_MARK, why));
+        }
+        return LogSnapshot { e10, ..LogSnapshot::default() };
     }
     snap
 }

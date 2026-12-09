@@ -3,6 +3,6 @@ ceas 5
 test-placa-sim
 test-placa-sim --gresit
 test-placa-sim --colsum
-test-placa-sim --dieta2 --p8
+test-placa-sim --dieta2 --p8 --sim-e10
 test-placa-sim --sim-esuat
 test-placa-sim

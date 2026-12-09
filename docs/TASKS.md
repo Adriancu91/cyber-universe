@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-410**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-413**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -21,21 +21,43 @@ Reguli:
 - [x] **C191-2 = P6-409** `--pasi-513 N` (10–2 000 de pași #513; pașii 1–10 = S141, seria + rezumatul, regula LL socotită
   la rândul F7 după martorul din aceeași pornire) + rândurile probei lungi și lot 12 [SG-1]. Gata 8 dec; proba pe placă =
   `CERERE DE PROBĂ` în hub. Rândurile `pas-lung <k>: pierderea <x> norma <y>` = formatul notei Cyber-GPU C-192_F7_pachet. Plan: `docs/plans/P6-409.md`.
-- [ ] **C191-2b** Proba de cauză F7 (SG-1 a, nota Cyber-GPU `C-192_F7_pachet.md`, `ab1478c`): la pașii 1–10 ai martorului
-  și ai F7, normele gradientului pe cele 75 de grupuri (`f7_long::grad_groups`, rândul `norme-grupuri pas <k>: …`), pe placă
-  cu `gnorm` sau pe procesor; cere dependența cyber-gpu adusă la `ab1478c`; opțional rândul `subnormale pas 4`. Nimic nou pentru placă.
-- [ ] **C191-3** Banda rapidă [SG-3]: OS-ul primește `cand-NNNx` ca pe un `os-NNN`; `tools/candidat.sh` nu șterge un
-  candidat cu probă în așteptare; un rând scurt de probă (un singur cuvânt pentru lanțul de bază, în locul celor ~32 de opțiuni).
-- [ ] **C191-4** Defectul E10 (limitează pachetul la 3 rânduri dintr-o pornire).
-- [ ] **C191-5** CI în trepte [SG-2, SG-3]: istoricul în rularea săptămânală; Release oficial la cerere / pe noapte —
-  **planul scris întâi**; decizia nouă în `docs/DECISIONS.md` care înlocuiește D-013.
+- [x] **C191-2b = P6-410** Proba de cauză F7 (SG-1 a, nota Cyber-GPU `C-192_F7_pachet.md`, `ab1478c`): `--norme-grupuri`
+  (ultimul cuvânt, după `--pasi-513 N`) — la pașii 1–10 gradientul adus în RAM și normele pe cele 75 de grupuri
+  (`f7_long::grad_groups`), rândul `norme-grupuri pas <k>: …`, verificat față de `res[0]`; la rândul F7 după martor, citirea
+  cauzei (`judge_cause`, informativ). Dependența cyber-gpu adusă la `ab1478c`. Gata 8 dec; proba = `CERERE DE PROBĂ` în hub.
+  Partea opțională „subnormale pas 4” nu e făcută. Plan: `docs/plans/P6-410.md`.
+- [x] **C-195 = P6-411** Paznicul după înghețarea din 8 dec: `paznic` arată SMI_EN / GBL_SMI_LOCK / TCO1_CNT; proba
+  (și armarea) opresc TCO_EN cât merge ceasul și refuză dacă e blocat (TCO_LOCK); `paznic proba` în lista automată;
+  `permite-disc` redenumit `permite-disc-folosit-<data>` după GATA; `ceas placa local` (ceasul plăcii pe ora locală).
+  Gata 8 dec, QEMU. Pe placă doar prin probă pornită de centru. Plan: `docs/plans/P6-411.md`.
+- [x] **C191-3 = P6-412** Banda rapidă [SG-3]: `cand-NNNx` primit și de canalul live (`actualizeaza cand-…`; `ciclu-test`,
+  coada și `/bin/actualizeaza` îl primeau din P6-351); `candidat.sh --publica` păstrează ultimii 3 + cei din
+  `RELEASES_PASTRATE.md` + cei cu `CERERE DE PROBĂ` deschisă în hub (`tools/candidati-de-sters.py`, nu șterge nimic dacă
+  hub-ul nu se citește); rândul scurt `test-placa --baza …` = cele 31 de opțiuni ale martorului, același text I9.
+  Gata 8 dec, QEMU `ghpush` / `boot` / `auto`. Plan: `docs/plans/P6-412.md`.
+- [x] **C191-4 = P6-413** Defectul E10: cele 3 eșecuri copiate întreg (os-553, os-595, os-596) sunt identice cuvânt cu cuvânt
+  (LOGINIT 0x119, un cuvânt 0xbadfffff); `i7-citit` îl recunoaște (`E10 recunoscut`), iar ciclul rulează rândul **o singură dată**
+  din nou (FLR + lanțul, ca rândul următor). Gata 8 dec, QEMU `gpu-tur` / `auto-placa` / `ghpush` / `auto` / `boot`.
+  Pe placă: Release-ul următor; limita SG-2 o ridică centrul după prima reîncercare reușită. Plan: `docs/plans/P6-413.md`.
+- [x] **C191-5 = P6-414** CI în trepte [SG-2, SG-3]: push = verificare fără `tests/istoric.txt` și fără Release; Release
+  `os-NNN` doar pe noapte (02:41, dacă e cod nou) sau la cerere; istoricul (7 scenarii vechi, ~183 min) săptămânal; jobul
+  `hotarare` + `tools/shard.py --treapta / --matrice / --verifica`, `tools/test.sh --treapta`; D-017 înlocuiește D-013.
+  Gata 9 dec (gazdă + QEMU `boot`); prima rulare de noapte o arată pe GitHub. Plan: `docs/plans/P6-414.md`.
+- [x] **P6-415** CI roșu (a): CI 639 `prima-pornire` pica la cursa dintre desktop și fereastra lui (desktop-ul își scrie
+  acum rândul înainte s-o pornească); CI 638 Release refuzat 403 (tokenul rulării de push; push-ul nu mai face Release,
+  D-017). Gata 9 dec (scenariul de 3 ori + `desktop`). Plan: `docs/plans/P6-415.md`.
 - [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`) — așteaptă `PREDARE → cyber-universe` a laboratorului (C-193 nr. 2).
 - [ ] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă; ferestre 128 / 256 / 512 dacă
   L3 intră în rețetă — așteaptă SSD-ul formatat (C-188, SG-9), „da” la pornire și SG-7.
-- [ ] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`).
+- [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
+  (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
 - [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`) și P6-399 pasul 5 (proba ~30 min).
-- [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, discul propriu (checkpoint-urile), managerul de lucrări;
-  B-007 (testul de stres); oprirea la `i7-citit`.
+- [x] **P6-417** C191-10, prima bucată — discul propriu (punctele de control): `antrenare kronos-sim --dosar <cale>
+  --punct-la N` scrie `punct.ck` (CYBKCK01, golirea sigură) la fiecare N pași; `--taie-la K` = pana simulată; `--reia`
+  continuă de la ultimul punct (bucla `LongRun` refăcută din istoricul pierderilor) → același model bit cu bit ca rularea
+  fără pană (SHA `03fdea09…`, `progres.csv` identic). Gata 9 dec, QEMU `antrenare-kronos-reluare`. Plan: `docs/plans/P6-417.md`.
+- [ ] **C191-10** Etapa 3, uneltele rămase: punctele de control și la `kronos-date` (aceleași opțiuni) și în bucăți pentru
+  modelul mare; agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
 
 ## Deschise dinainte (păstrate din coada veche)
 - [~] **P6-388** P6-386 pasul 4: testul de pe placă pe nucleul rezervat (`sched::on_reserved`). Cod gata pe `wip/P6-386-p4`;

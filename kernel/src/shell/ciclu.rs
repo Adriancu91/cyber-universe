@@ -197,6 +197,13 @@ pub fn target(command: &str) -> Result<(String, String), &'static str> {
 /// suffixes in this order. P6-236: shared with `board_refusal_hint`.
 const BOARD_OPTIONS: &[&str] = &[FLR_PROBA, TABLOU, TABLOU_VITEZA, VITEZA_1800, GAP_PROBE, LIPIT, SIMPLU, LN_NOU, LN_VECHI, LIPITA_LN, SFERTURI, LN_32, K651_OPT, ARGMAX_PLACA, ARGMAX_TOP, DIETA2, LOT, TOKEN32, TOKEN32_V2, TOKEN32_V2C, TOKEN32_V3, P8, P8_S8, BARIERA, BARIERA_LARGA, COLSUM, PAS_AUR, MM_TC, MM_TC128, MM_TC_PF, MM_TC_V4, MM_TC_V5, MM_TC_V6, MM_TC_V7, MM_TC_V8, MM_TC_V8R, MM_TC_V9, MM_TC128_V4, MM_TC_DIAG, MM_TC_64K, MM_TC_100K, PROBA_D3H, MM_TC_DXDW, MM_TC_ONLY_64K, MM_TC_ONLY_DW, MM_TC_S8, MM_TC_S8V9, MM_TC_F16, MM_TC_F16_DXDW, Q8_S2, Q8_S2_VITEZA, Q8_S2_INVERS, MM_S8_SPLIT, MM_S8_D3, ATTN_TILE, ATTN_TILE2, ATTN_TILE3, ATTN_TILE4, ATTN_TC, ATTN_TC_V4, ATTN_TC0, ATTN_TC0_V4, ATTN_TC_64K, ATTN_FWD_TC, RAM_VRAM, ADAM_RAM, TRAIN_MINI, TRAIN_MIXED, TRAIN_MIXED_FAST, TRAIN_VRAM, TRAIN_FUSED, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_FUSED_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_TIER_NARROW, TRAIN_513_DW_V9, TRAIN_513_DW_WIDE, TRAIN_513_DW_FILLED, TRAIN_513_NT_FILLED, TRAIN_513_V10, TRAIN_513_V10_NO_CAP, TRAIN_513_V10_CAP, TRAIN_513_V10_CAP_DW, TRAIN_513_V10_CAP_X16, TRAIN_513_V10_CAP_O16, TRAIN_513_V10_CAP_R, TRAIN_513_V10_CAP_R3, TRAIN_513_V10_OPT, TRAIN_513_V10_OPT2, TRAIN_513_V10_NO_OPT2, TRAIN_513_Q8, TRAIN_513_Q8_V1, TRAIN_513_Q8_V2, TRAIN_513_Q8_V3, TRAIN_513_Q8_V10, TRAIN_513_Q8_NO_V10, TRAIN_513_Q8_CAP, TRAIN_513_Q8_NO_CAP, TRAIN_513_Q8_RCM, TRAIN_513_Q8_DY, TRAIN_513_Q8_WQ, TRAIN_513_Q8_NO_WQ, TRAIN_513_Q8_WQA, TRAIN_513_Q8_NO_WQA, TRAIN_513_Q8_CST, TRAIN_513_Q8_NO_CST, TRAIN_513_Q8_CSW, TRAIN_513_Q8_LNS, TRAIN_513_Q8_PP, TRAIN_513_Q8_PMAX, TRAIN_513_Q8_PMAX2, TRAIN_513_Q8_NO_PMAX, TRAIN_513_Q8_WSU, TRAIN_513_Q8_WSF, TRAIN_513_Q8_PF, TRAIN_513_Q8_RW, TRAIN_513_ATTN_V5, TRAIN_513_ATTN_V6, TRAIN_513_ATTN_NO_V5, TRAIN_513_ATTN_F1, TRAIN_513_ATTN_H16, TRAIN_513_ATTN_FA, TRAIN_513_Q8_ACCUM2, TRAIN_513_MM_CHOICE, TRAIN_513_SM_STEP, TRAIN_513_MM_MODEL, TRAIN_513_RACE, TRAIN_513_PROBE_64K8, TRAIN_513_OCCUPANCY, TRAIN_RAM, DATE_REALE, VITEZA_513];
 
+/// P6-412 (C191-3, SG-3): `--baza` = one word for the base chain of today's witness row (os-630 / os-631, 31 options,
+/// `--tablou-viteza` … `--pas-q8`). Only as the first option (after `--i9 cNNN` when there is one); the rest of the row
+/// follows it in the usual order. When a new default enters the chain, it changes here, in the same commit.
+pub const BASE_WORD: &str = "--baza";
+/// P6-412: what [`BASE_WORD`] stands for, in the one order of [`BOARD_OPTIONS`].
+const BASE_CHAIN: &[&str] = &[TABLOU_VITEZA, TRAIN_MINI, TRAIN_VRAM, TRAIN_513, TRAIN_513_TILES3, TRAIN_513_MM_TILE, TRAIN_513_COLSUM, TRAIN_513_MIXED, TRAIN_513_MIXED_FAST, TRAIN_513_VIA_RAM, TRAIN_513_SLOTS, TRAIN_513_ATTN_TC16, TRAIN_513_ATTN_V4, TRAIN_513_ATTN_DS, TRAIN_513_MM_V5, TRAIN_513_MM_V6, TRAIN_513_MM_V7, TRAIN_513_MM_V8, TRAIN_513_MM_V8_LONG_K, TRAIN_513_ATTN_FWD_TC, TRAIN_513_FUSED_BACK, TRAIN_513_FUSED_GELU_FAST, TRAIN_513_MM_V8R, TRAIN_513_FUSED_GELU_FWD, TRAIN_513_FUSED_RES_FWD, TRAIN_513_TAIL_PF, TRAIN_513_MM_V9, TRAIN_513_STEP_100K, TRAIN_513_TIER, TRAIN_513_NT_FILLED, TRAIN_513_Q8];
+
 /// P6-96: `test-placa [--i9 …]` of the automatic list -> the I9.
 pub fn board_command(command: &str) -> Option<Result<String, &'static str>> {
     let parsed = board_command_form(command)?;
@@ -215,7 +222,7 @@ pub const VITEZA_1800_SCOPE: &str = "`--viteza-1800` doar intr-un rand cu `--mm-
 
 /// The one order of the options (every rule except the scope of `--viteza-1800`, see [`board_command`]).
 fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
-    const FORM: &str = "forma corecta: `test-placa` sau `test-placa --i9 c135` (c125, c133, c135, os302), plus optional `--flr-proba`, `--tablou` sau `--tablou-viteza`, `--viteza-1800`, `--proba-gol-lansari`, `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi` sau `--ln-32`, apoi `--k651`, apoi `--argmax-placa` sau `--argmax-fara-copie`, apoi `--dieta2`, apoi `--lot`, apoi `--token32` (urmat optional de `--token32-v2`, iar dupa el optional `--token32-v2c` sau `--token32-v3`), apoi `--p8` (urmat optional de `--p8-s8`), apoi `--bariera`, apoi `--bariera-larga`, apoi `--colsum`, apoi `--pas-aur`, apoi `--mm-tc` (urmat optional de `--mm-tc128`), apoi `--atentie-placi`, apoi `--atentie2`, apoi `--atentie3`, apoi `--atentie4`, apoi `--atentie-tc`, apoi `--atentie-tc16-v4`, apoi `--atentie-tc0`, apoi `--atentie-tc0-v4`, apoi `--atentie-tc-64k`, apoi `--atentie-fwd-tc`, apoi `--ram-vram`, apoi `--adam-ram`, apoi `--antrenare-mini` la sfarsit, optional urmat de `--mixt` sau `--vram` (iar dupa `--vram` optional `--pas-lipit`, `--antrenare-513` sau `--lot-ram`; dupa `--antrenare-513` optional `--placi3`, dupa el optional `--mm-placi`, dupa el optional `--lipit-placi` (ultimul) sau `--colsum-impartit`, la sfarsit optional `--mixt-513` (ultimul), `--mm-alegere` (ultimul, urmat optional de `--treapta-pas`) sau `--cursa-mm` dupa `--mm-placi` sau `--colsum-impartit`, `--cursa-mm` urmat optional de `--proba-64k8` sau `--ocupare`) (in aceasta ordine; `--mixt` sau `--vram` doar imediat dupa `--antrenare-mini`, nu amandoua; `--pas-lipit`, `--antrenare-513` sau `--lot-ram` doar imediat dupa `--vram`; `--adam-ram` doar imediat dupa `--ram-vram`; `--atentie2` doar dupa `--atentie-placi`, `--atentie3` doar dupa `--atentie2`, `--atentie4` doar dupa `--atentie3`, `--atentie-tc` doar dupa `--atentie3` sau `--atentie4`, `--atentie-tc16-v4` doar imediat dupa `--atentie-tc`, `--atentie-tc0` doar imediat dupa `--atentie-tc` sau `--atentie-tc16-v4`, `--atentie-tc0-v4` doar imediat dupa `--atentie-tc0`, `--atentie-tc-64k` doar imediat dupa `--atentie-tc`, `--atentie-tc16-v4`, `--atentie-tc0` sau `--atentie-tc0-v4`, `--atentie-fwd-tc` doar intr-un rand cu `--atentie3`; `--atentie-v4` doar imediat dupa `--atentie-tc16`, ultimul; `--atentie-ds` doar imediat dupa `--atentie-tc16` sau `--atentie-v4`, ultimul; `--pas-v5` doar imediat dupa `--atentie-tc16`, `--atentie-v4` sau `--atentie-ds`, ultimul; `--pas-v6` doar imediat dupa `--pas-v5`, ultimul; `--pas-v7` doar imediat dupa `--pas-v6`, ultimul; `--pas-v8` doar imediat dupa `--pas-v7`, ultimul; `--pas-v8-garda` doar imediat dupa `--pas-v8`, ultimul; `--pas-atentie-fwd-tc` doar imediat dupa `--pas-v8` sau `--pas-v8-garda`, ultimul; `--pas-rezidual-lipit` doar imediat dupa `--pas-v8`, `--pas-v8-garda` sau `--pas-atentie-fwd-tc`, ultimul; `--pas-gelu-lipit` doar imediat dupa `--pas-rezidual-lipit`, ultimul; `--pas-v8r` doar imediat dupa `--pas-v8`, `--pas-v8-garda`, `--pas-atentie-fwd-tc`, `--pas-rezidual-lipit` sau `--pas-gelu-lipit`, ultimul; `--pas-gelu-inainte-lipit` doar imediat dupa `--pas-gelu-lipit` sau dupa `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-rezidual-inainte-lipit` doar imediat dupa `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-coada-pf` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-v9` doar imediat dupa `--pas-rezidual-inainte-lipit` sau dupa `--pas-rezidual-inainte-lipit --pas-coada-pf`, ultimul; `--pas-100k` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-coada-pf` sau `--pas-v9` (peste `--pas-rezidual-inainte-lipit`), ultimul; `--pas-treapta` sau `--pas-treapta-ingust` (unul singur) doar imediat dupa `--pas-v9 --pas-100k`, ultimul; `--mm-tc-diag` doar intr-un rand cu `--mm-tc` si cu `--mm-tc-64k` imediat dupa el; `--mm-tc-100k` doar imediat dupa `--mm-tc-64k` si doar cu `--mm-tc-v9` sau `--mm-tc-diag`; `--proba-d3h` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`, intr-un rand cu `--mm-tc-diag`; `--mm-tc-dxdw` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`; `--mm-tc-doar-64k` doar imediat dupa `--mm-tc-64k`, `--mm-tc-100k` sau `--mm-tc-dxdw`; `--mm-tc-doar-dw` doar imediat dupa `--mm-tc-dxdw` sau `--mm-tc-doar-64k`, intr-un rand cu `--mm-tc-dxdw` si `--mm-tc-v8r`; `--mm-tc-s8` doar intr-un rand cu `--mm-tc`, ultimul din proba mm_tc; `--mm-tc-s8-v9` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8`; `--mm-tc-f16` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8-v9`; `--mm-tc-f16-dxdw` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16`; `--q8-s2` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16-dxdw`; `--q8-s2-viteza` doar imediat dupa `--q8-s2`, intr-un rand cu `--tablou-viteza`; `--q8-s2-invers` doar imediat dupa `--q8-s2` sau `--q8-s2-viteza`; `--mm-s8-desparte` doar intr-un rand cu `--mm-tc`, dupa `--q8-s2*`; `--mm-tc-v6` doar imediat dupa `--mm-tc` sau `--mm-tc-v5`; doar una din `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi`, `--ln-32`; `--k651` nu merge cu `--lipit` sau `--simplu`; `--argmax-fara-copie` nu merge cu `--lipit`, `--ln-nou`, `--sferturi` sau `--ln-32`; `--lot` doar cu `--argmax-fara-copie` si lista implicita lipita-ln-32, fara alta alegere de lista; `--viteza-513` ultimul, dupa `--date-reale`, doar cu `--tablou-viteza` si `--antrenare-513`; la sfarsit optional `--lot-513 N` (1-16), apoi optional `--pasi-513 N` (10-2000), amandoua doar cu `--antrenare-513`)";
+    const FORM: &str = "forma corecta: `test-placa` sau `test-placa --i9 c135` (c125, c133, c135, os302), optional `--baza` primul (= lantul de baza al martorului, `--tablou-viteza` ... `--pas-q8`, apoi restul randului in aceeasi ordine), plus optional `--flr-proba`, `--tablou` sau `--tablou-viteza`, `--viteza-1800`, `--proba-gol-lansari`, `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi` sau `--ln-32`, apoi `--k651`, apoi `--argmax-placa` sau `--argmax-fara-copie`, apoi `--dieta2`, apoi `--lot`, apoi `--token32` (urmat optional de `--token32-v2`, iar dupa el optional `--token32-v2c` sau `--token32-v3`), apoi `--p8` (urmat optional de `--p8-s8`), apoi `--bariera`, apoi `--bariera-larga`, apoi `--colsum`, apoi `--pas-aur`, apoi `--mm-tc` (urmat optional de `--mm-tc128`), apoi `--atentie-placi`, apoi `--atentie2`, apoi `--atentie3`, apoi `--atentie4`, apoi `--atentie-tc`, apoi `--atentie-tc16-v4`, apoi `--atentie-tc0`, apoi `--atentie-tc0-v4`, apoi `--atentie-tc-64k`, apoi `--atentie-fwd-tc`, apoi `--ram-vram`, apoi `--adam-ram`, apoi `--antrenare-mini` la sfarsit, optional urmat de `--mixt` sau `--vram` (iar dupa `--vram` optional `--pas-lipit`, `--antrenare-513` sau `--lot-ram`; dupa `--antrenare-513` optional `--placi3`, dupa el optional `--mm-placi`, dupa el optional `--lipit-placi` (ultimul) sau `--colsum-impartit`, la sfarsit optional `--mixt-513` (ultimul), `--mm-alegere` (ultimul, urmat optional de `--treapta-pas`) sau `--cursa-mm` dupa `--mm-placi` sau `--colsum-impartit`, `--cursa-mm` urmat optional de `--proba-64k8` sau `--ocupare`) (in aceasta ordine; `--mixt` sau `--vram` doar imediat dupa `--antrenare-mini`, nu amandoua; `--pas-lipit`, `--antrenare-513` sau `--lot-ram` doar imediat dupa `--vram`; `--adam-ram` doar imediat dupa `--ram-vram`; `--atentie2` doar dupa `--atentie-placi`, `--atentie3` doar dupa `--atentie2`, `--atentie4` doar dupa `--atentie3`, `--atentie-tc` doar dupa `--atentie3` sau `--atentie4`, `--atentie-tc16-v4` doar imediat dupa `--atentie-tc`, `--atentie-tc0` doar imediat dupa `--atentie-tc` sau `--atentie-tc16-v4`, `--atentie-tc0-v4` doar imediat dupa `--atentie-tc0`, `--atentie-tc-64k` doar imediat dupa `--atentie-tc`, `--atentie-tc16-v4`, `--atentie-tc0` sau `--atentie-tc0-v4`, `--atentie-fwd-tc` doar intr-un rand cu `--atentie3`; `--atentie-v4` doar imediat dupa `--atentie-tc16`, ultimul; `--atentie-ds` doar imediat dupa `--atentie-tc16` sau `--atentie-v4`, ultimul; `--pas-v5` doar imediat dupa `--atentie-tc16`, `--atentie-v4` sau `--atentie-ds`, ultimul; `--pas-v6` doar imediat dupa `--pas-v5`, ultimul; `--pas-v7` doar imediat dupa `--pas-v6`, ultimul; `--pas-v8` doar imediat dupa `--pas-v7`, ultimul; `--pas-v8-garda` doar imediat dupa `--pas-v8`, ultimul; `--pas-atentie-fwd-tc` doar imediat dupa `--pas-v8` sau `--pas-v8-garda`, ultimul; `--pas-rezidual-lipit` doar imediat dupa `--pas-v8`, `--pas-v8-garda` sau `--pas-atentie-fwd-tc`, ultimul; `--pas-gelu-lipit` doar imediat dupa `--pas-rezidual-lipit`, ultimul; `--pas-v8r` doar imediat dupa `--pas-v8`, `--pas-v8-garda`, `--pas-atentie-fwd-tc`, `--pas-rezidual-lipit` sau `--pas-gelu-lipit`, ultimul; `--pas-gelu-inainte-lipit` doar imediat dupa `--pas-gelu-lipit` sau dupa `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-rezidual-inainte-lipit` doar imediat dupa `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-coada-pf` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-v9` doar imediat dupa `--pas-rezidual-inainte-lipit` sau dupa `--pas-rezidual-inainte-lipit --pas-coada-pf`, ultimul; `--pas-100k` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-coada-pf` sau `--pas-v9` (peste `--pas-rezidual-inainte-lipit`), ultimul; `--pas-treapta` sau `--pas-treapta-ingust` (unul singur) doar imediat dupa `--pas-v9 --pas-100k`, ultimul; `--mm-tc-diag` doar intr-un rand cu `--mm-tc` si cu `--mm-tc-64k` imediat dupa el; `--mm-tc-100k` doar imediat dupa `--mm-tc-64k` si doar cu `--mm-tc-v9` sau `--mm-tc-diag`; `--proba-d3h` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`, intr-un rand cu `--mm-tc-diag`; `--mm-tc-dxdw` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`; `--mm-tc-doar-64k` doar imediat dupa `--mm-tc-64k`, `--mm-tc-100k` sau `--mm-tc-dxdw`; `--mm-tc-doar-dw` doar imediat dupa `--mm-tc-dxdw` sau `--mm-tc-doar-64k`, intr-un rand cu `--mm-tc-dxdw` si `--mm-tc-v8r`; `--mm-tc-s8` doar intr-un rand cu `--mm-tc`, ultimul din proba mm_tc; `--mm-tc-s8-v9` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8`; `--mm-tc-f16` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8-v9`; `--mm-tc-f16-dxdw` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16`; `--q8-s2` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16-dxdw`; `--q8-s2-viteza` doar imediat dupa `--q8-s2`, intr-un rand cu `--tablou-viteza`; `--q8-s2-invers` doar imediat dupa `--q8-s2` sau `--q8-s2-viteza`; `--mm-s8-desparte` doar intr-un rand cu `--mm-tc`, dupa `--q8-s2*`; `--mm-tc-v6` doar imediat dupa `--mm-tc` sau `--mm-tc-v5`; doar una din `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi`, `--ln-32`; `--k651` nu merge cu `--lipit` sau `--simplu`; `--argmax-fara-copie` nu merge cu `--lipit`, `--ln-nou`, `--sferturi` sau `--ln-32`; `--lot` doar cu `--argmax-fara-copie` si lista implicita lipita-ln-32, fara alta alegere de lista; `--viteza-513` ultimul, dupa `--date-reale`, doar cu `--tablou-viteza` si `--antrenare-513`; la sfarsit optional `--lot-513 N` (1-16), apoi optional `--pasi-513 N` (10-2000), amandoua doar cu `--antrenare-513`; dupa `--pasi-513 N` optional `--norme-grupuri`, ultimul cuvant)";
     let words: Vec<&str> = command.split_whitespace().collect();
     let Some(("test-placa", rest)) = words.split_first().map(|(a, b)| (*a, b)) else { return None };
     let (i9, flags) = match rest {
@@ -260,6 +267,16 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // sequences of 512 per step (default 2); only with `--antrenare-513` in the list. Carried as a suffix with its number.
     // P6-409 (C-191 nr. 2, SG-1 b): `--pasi-513 N` (10..=2000) = the very last two words (after `--lot-513 N`), #513's
     // number of steps (default 10); only with `--antrenare-513` in the list. Carried as a suffix with its number.
+    // P6-410 (C191-2b, SG-1 a, note Cyber-GPU C-192_F7_pachet): `--norme-grupuri` = the very last word (after
+    // `--pasi-513 N`): the gradient's norm on each of #513's 75 groups at steps 1-10, read by the processor.
+    // P6-412 (C191-3): `--baza` first = the base chain, spelled out before any other rule (the I9 text, and so the
+    // chain, the report, everything after, is byte for byte that of the long row).
+    let expanded = expand_base(flags);
+    let flags: &[&str] = &expanded;
+    let (flags, group_norms) = match flags {
+        [rest @ .., "--norme-grupuri"] => (rest, true),
+        f => (f, false),
+    };
     let (flags, steps_513) = match flags {
         [rest @ .., "--pasi-513", n] => match n.parse::<usize>() {
             Ok(n) if (TRAIN_513_STEPS_MIN..=TRAIN_513_STEPS_MAX).contains(&n) => (rest, Some(n)),
@@ -948,6 +965,13 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         out.push_str(&format!("{} {}", TRAIN_513_STEPS, n));
     }
+    // P6-410: `--norme-grupuri` only after `--pasi-513 N` (so only with `--antrenare-513`).
+    if group_norms {
+        if steps_513.is_none() {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_GROUP_NORMS);
+    }
     Some(Ok(out))
 }
 
@@ -955,7 +979,16 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
 /// sentence for the report: the first word the line cannot take where it stands (the line up to it is refused while
 /// the line before it is not), or the `--lot-513 N` ending. `None` when the line is not `test-placa` or is accepted.
 pub fn board_refusal_hint(command: &str) -> Option<String> {
-    let words: Vec<&str> = command.split_whitespace().collect();
+    let raw: Vec<&str> = command.split_whitespace().collect();
+    // P6-412: the hint reads the row with `--baza` spelled out (the word numbers then count the long row).
+    let at = if raw.get(1) == Some(&"--i9") { 3 } else { 1 };
+    let words: Vec<&str> = if raw.len() > at {
+        let mut w = raw[..at].to_vec();
+        w.extend(expand_base(&raw[at..]));
+        w
+    } else {
+        raw
+    };
     if words.first() != Some(&"test-placa") || !matches!(board_command(command), Some(Err(_))) {
         return None;
     }
@@ -970,9 +1003,12 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
         }
         start = 3;
     }
+    // P6-410: `--norme-grupuri` = the very last word, `--pasi-513 N` right before it.
+    let norme = words.len() > start && words[words.len() - 1] == "--norme-grupuri";
+    let end = if norme { words.len() - 1 } else { words.len() };
     // P6-409: `--pasi-513 N` = the very last two words, `--lot-513 N` right before them.
-    let pasi = words.len() >= start + 2 && words[words.len() - 2] == "--pasi-513";
-    let end = if pasi { words.len() - 2 } else { words.len() };
+    let pasi = end >= start + 2 && words[end - 2] == "--pasi-513";
+    let end = if pasi { end - 2 } else { end };
     let lot = end >= start + 2 && words[end - 2] == "--lot-513";
     let end = if lot { end - 2 } else { end };
     let rank = |w: &str| BOARD_OPTIONS.iter().position(|x| x.trim() == w);
@@ -983,6 +1019,9 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
         let w = words[k];
         if w == "--lot-513" {
             return Some(String::from("`--lot-513 N` sta doar la sfarsitul randului (ultimele doua cuvinte, inaintea lui `--pasi-513 N`), cu N intre 1 si 16"));
+        }
+        if w == "--norme-grupuri" {
+            return Some(String::from("`--norme-grupuri` sta doar la sfarsitul randului (ultimul cuvant, imediat dupa `--pasi-513 N`)"));
         }
         if w == "--pasi-513" {
             return Some(String::from("`--pasi-513 N` sta doar la sfarsitul randului (ultimele doua cuvinte, dupa `--lot-513 N`), cu N intre 10 si 2000"));
@@ -1021,6 +1060,9 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     }
     if lot && refused(end + 2) {
         return Some(String::from("`--lot-513 N` cere `--antrenare-513` in rand si N intre 1 si 16"));
+    }
+    if norme && !pasi {
+        return Some(String::from("`--norme-grupuri` cere `--pasi-513 N` imediat inainte (si `--antrenare-513` in rand)"));
     }
     if pasi {
         return Some(String::from("`--pasi-513 N` cere `--antrenare-513` in rand si N intre 10 si 2000"));
@@ -1845,6 +1887,11 @@ pub const TRAIN_513_STEPS: &str = " --pasi-513";
 pub const TRAIN_513_STEPS_MIN: usize = 10;
 pub const TRAIN_513_STEPS_MAX: usize = 2000;
 
+/// P6-410 (C191-2b, SG-1 a: the F7 cause probe, note Cyber-GPU C-192_F7_pachet): suffix of the I9 text, after
+/// ` --pasi-513 N`, when #513's gradient norm on each of its 75 groups is read at steps 1-10 (the processor reads the
+/// gradient buffer back with the copy engine between steps; nothing new for the board).
+pub const TRAIN_513_GROUP_NORMS: &str = " --norme-grupuri";
+
 /// P6-409: splits ` --pasi-513 N` off the end of an I9 text -> (the rest, N).
 pub fn split_steps_513(i9: &str) -> (&str, Option<usize>) {
     match i9.rsplit_once(TRAIN_513_STEPS) {
@@ -2056,6 +2103,20 @@ pub const TRAIN_513_V10_NO_CAP: &str = " --pas-v10-fara-cap";
 /// P6-313 (note C-157_OS553_q8-v2-f3d): right after [`TRAIN_513_Q8`], the old witness with `q8_cols_t` v1. Without it
 /// (and without [`TRAIN_513_Q8_V2`]) the row gets `--pas-q8-v2` by default.
 pub const TRAIN_513_Q8_V1: &str = " --pas-q8-v1";
+
+/// P6-412 (C191-3): `--baza` as the first option -> [`BASE_CHAIN`], then the rest of the row; any other row unchanged
+/// (a `--baza` anywhere else is not an option, so the order check refuses it).
+fn expand_base<'a>(flags: &[&'a str]) -> Vec<&'a str> {
+    let mut v = Vec::with_capacity(flags.len() + BASE_CHAIN.len());
+    match flags.split_first() {
+        Some((first, rest)) if *first == BASE_WORD => {
+            v.extend(BASE_CHAIN.iter().map(|x| x.trim()));
+            v.extend_from_slice(rest);
+        }
+        _ => v.extend_from_slice(flags),
+    }
+    v
+}
 
 /// P6-313: the row's options with the defaults written in: after a bare `--pas-v10` (no head choice next) the whole f16
 /// head (F4c + F4d + F4e; os-553: same numbers, −2,82 ms per step), after a bare `--pas-q8` (no `-v1` / `-v2` next)
@@ -2454,6 +2515,21 @@ pub fn stuck_after(result: &str) -> Option<&'static str> {
     }
 }
 
+/// P6-413 (C191-4): the line in the test's text before the second run of a row stopped by E10.
+pub const E10_RETRY_LINE: &str =
+    "E10 la i7-citit (P6-413): o singura reincercare a randului: resetul din interior (FLR), apoi lantul din nou; fara a treia";
+
+/// P6-413 (C191-4): is this first result an E10 stop (the chain recognized GSP-RM halting by itself at `i7-citit`)?
+/// Only then is the row run once more. A Booter refusal, any other stop, or a second run: no.
+pub fn e10_retry(result: &str) -> bool {
+    result.contains("oprit la i7-citit") && result.contains(crate::drivers::gpu_i7::E10_MARK) && !result.contains("E10 la prima incercare")
+}
+
+/// P6-413: the result of a row run twice because of E10: the second run's result first (what the row measured).
+pub fn e10_retried(first: &str, second: &str) -> String {
+    format!("{} (E10 la prima incercare, reincercat o data: {})", second, first.trim())
+}
+
 /// P6-139: after a board test: remember when the board cannot go on.
 pub fn board_finished(result: &str) {
     if let Some(why) = stuck_after(result) {
@@ -2470,6 +2546,11 @@ pub fn board_runs() -> usize {
 /// `nth` (P6-139) = which board test of this power-on this is (1 = the first: `gpu recupereaza`; 2.. = the reset from
 /// inside at the start of the chain instead).
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
+    // P6-410: `--norme-grupuri` is the very last (after `--pasi-513 N`), so it is stripped first.
+    let (i9, group_norms) = match i9.strip_suffix(TRAIN_513_GROUP_NORMS) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
     // P6-409: `--pasi-513 N` is the very last (after `--lot-513 N`), so it is split first.
     let (i9, steps_513) = split_steps_513(i9);
     let (i9, batch_513) = split_batch_513(i9);
@@ -3298,6 +3379,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_BATCH.store(if train_mini && train_vram && train_513 { batch_513.unwrap_or(0) } else { 0 }, core::sync::atomic::Ordering::SeqCst);
     // P6-409: #513's number of steps only when the list asked for it (0 = the default 10).
     crate::drivers::gpu_tur::TRAIN_513_STEPS.store(if train_mini && train_vram && train_513 { steps_513.unwrap_or(0) } else { 0 }, core::sync::atomic::Ordering::SeqCst);
+    // P6-410: the group norms at steps 1-10 only when the list asked for them (after `--pasi-513 N`).
+    crate::drivers::gpu_tur::TRAIN_513_GROUP_NORMS.store(train_mini && train_vram && train_513 && steps_513.is_some() && group_norms, core::sync::atomic::Ordering::SeqCst);
     // P6-261: #513's step on the real data (weights + S141's batches + lr 5e-5), only when the list asked for it.
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(train_mini && train_vram && train_513 && date_reale, core::sync::atomic::Ordering::SeqCst);
     // P6-291 (C-170 U1 a): the request sent again in #513's steps, only when the list asked for it AND Adrian's decision
@@ -3860,6 +3943,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     if let (true, Some(n)) = (train_mini && train_vram && train_513, steps_513) {
         text.push_str(&format!("\n(pasul #513 de {} de ori in loc de 10, cerut de lista (--pasi-513 {}; C-191 nr. 2, SG-1 b, proba lunga F7 cu regula LL a Cyber-GPU, P6-409): cu --date-reale pasii 1-10 au pozitiile S141 (verificate fata de loturi.i64) si verdictul S141 ca pana acum, pasii 11-{} continua cu acelasi generator (samanta 1134); un rand pe pas doar la pasii 1-10, la fiecare al 100-lea si la ultimul; dupa pasi seria intreaga a pierderii si a normei in randuri de cate 50, media pierderii pe ultimul sfert si pe ferestre de 50, mediana normelor; daca in aceeasi pornire a rulat inainte martorul cu aceleasi pasi, lot si date, randul F7 (--pas-atentie-fa) arata si socoteala regulii LL (informativ; verdictul il scrie Cyber-GPU); nimic nou pentru placa: aceleasi programe, mai multi pasi)\n", n, n, n));
     }
+    if train_mini && train_vram && train_513 && steps_513.is_some() && group_norms {
+        text.push_str("\n(normele gradientului pe cele 75 de grupuri ale lui #513 la pasii 1-10, cerute de lista (--norme-grupuri; C-191 nr. 2b, SG-1 a, proba de cauza F7, nota Cyber-GPU C-192_F7_pachet, P6-410): dupa fiecare din pasii 1-10, inainte de pasul urmator, bufferul gradientului (inainte de taiere) adus in RAM cu motorul de copiere, pe bucati, ca greutatile de la sfarsit, si norma fiecarui grup socotita pe procesor (f7_long::grad_groups); un rand `norme-grupuri pas <k>: <grup> <norma> ...` pe pas; la acesti 10 pasi pasul urmator nu se mai trimite inainte (doua locuri oprite doar aici); daca in aceeasi pornire a rulat inainte martorul cu aceleasi pasi, lot si date, randul F7 arata si citirea cauzei (f7_long::judge_cause, informativ; verdictul il scrie Cyber-GPU); nimic nou pentru placa: aceleasi programe, copii VRAM -> RAM ca la sfarsit)\n");
+    }
     if let (true, Some(n)) = (train_mini && train_vram && train_513, batch_513) {
         text.push_str(&format!("\n(lotul pasului #513 = {} secvente de 512 in loc de 2, cerut de lista (--lot-513 {}; C-158, nota centrului 25 nov 14:40 punctul 2, lotul mare; arena fara plafon fix, DECIZII 25 nov 11:52/11:55): inainte de orice trimitere, arena lotului {} (aceleasi optiuni ale planului) e verificata fata de cea mai lunga bucata libera de VRAM, cu rezerva de 256 MiB; daca nu incape, pasul ruleaza cu lotul vechi 2 si raportul spune de ce; acelasi drum, aceleasi programe, nimic nou pentru placa in afara de marimea arenei si a grilelor; fara oracol pe placa la alt lot decat 2 (verdictul: pierderea la pasul 1 ~ ln 16384, toate finite, ultima sub prima); asteptat: simb/s mai mare decat la lotul 2 (aceeasi lucrare fixa a pasului impartita pe mai multe simboluri))\n", n, n, n));
     }
@@ -3966,7 +4052,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     };
     // P6-139: the reset from inside, taken by this test's chain (kronos's or the plain one).
     crate::drivers::gpu_tur::FLR_ARMED.store(again, core::sync::atomic::Ordering::SeqCst);
-    let result = if let Some(model) = big.or_else(k513_path) {
+    // P6-413 (C191-4): the row's run (kronos's program or the plain chain), so an E10 stop can run it once more.
+    let run_row = |text: &mut String| -> String {
+    if let Some(model) = big.or_else(k513_path) {
         let args651 = big.map(k651_args);
         let args: &[&str] = match &args651 {
             Some(a) => a,
@@ -4000,7 +4088,20 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
             text.push('\n');
         }
         chain.iter().rev().find(|l| l.contains("rezultat lant:")).cloned().unwrap_or_else(|| String::from("(lantul nu a dat un rezultat)"))
+    }
     };
+    let mut result = run_row(&mut text);
+    // P6-413 (C191-4, E10): GSP-RM started and halted by itself at `i7-citit` (the chain recognized it from its LibOS
+    // log). The row after such a stop always worked (os-524 … os-596): the same reset from inside (FLR) and the same
+    // chain, once more, inside this row. Nothing new for the card: the writes of an ordinary second test.
+    if e10_retry(&result) {
+        crate::warn!("ciclu: E10 la i7-citit; o singura reincercare a randului: resetul din interior, apoi lantul");
+        text.push_str(&format!("\n-- {}\n", E10_RETRY_LINE));
+        crate::drivers::gpu_tur::FLR_ARMED.store(true, core::sync::atomic::Ordering::SeqCst);
+        let second = run_row(&mut text);
+        result = e10_retried(&result, &second);
+    }
+    let result = result;
     // P6-139: never left armed when the program stopped before its chain.
     crate::drivers::gpu_tur::FLR_ARMED.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -4065,6 +4166,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_BATCH.store(0, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_STEPS.store(0, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_GROUP_NORMS.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::STEP_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::Q8_S2_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -4576,6 +4678,22 @@ pub fn self_test() {
         assert!(target(bad).is_err(), "ciclu: `{}` trebuia refuzat", bad);
     }
     assert!(board_command("test-placa") == Some(Ok(String::from("c135"))));
+    // P6-412 (C191-3): `--baza` = the 31 options of the witness's base chain; the short row gives the long row's I9 text.
+    {
+        const LONG: &str = "--tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8";
+        assert!(BASE_CHAIN.len() == 31 && LONG.split(' ').eq(BASE_CHAIN.iter().map(|x| x.trim())), "ciclu: --baza nu e lantul martorului");
+        for tail in ["", " --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri", " --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri", " --pas-atentie-fa --lot-513 12", " --date-reale --viteza-513"] {
+            let long = board_command(&format!("test-placa {}{}", LONG, tail));
+            assert!(long.as_ref().is_some_and(|r| r.is_ok()), "ciclu: randul lung{} refuzat", tail);
+            assert!(board_command(&format!("test-placa --baza{}", tail)) == long, "ciclu: --baza{} != randul lung", tail);
+            let long9 = board_command(&format!("test-placa --i9 c133 {}{}", LONG, tail));
+            assert!(board_command(&format!("test-placa --i9 c133 --baza{}", tail)) == long9 && long9.is_some_and(|r| r.is_ok()), "ciclu: --i9 c133 --baza{}", tail);
+        }
+        for bad in ["test-placa --tablou-viteza --baza", "test-placa --baza --baza", "test-placa --baza --tablou-viteza", "test-placa --baza --i9 c133", "test-placa --flr-proba --baza", "test-placa --baza --mm-tc"] {
+            assert!(board_command(bad).is_some_and(|r| r.is_err()), "ciclu: {} primit", bad);
+        }
+        assert!(board_refusal_hint("test-placa --baza --mm-tc").is_some_and(|h| h.contains("--mm-tc")), "ciclu: indiciul pentru --baza --mm-tc");
+    }
     // P6-139 (C-158 point 5): the n-th board test of a power-on; refused past the limit or after a board that did not
     // come back; which results block the rest.
     assert!(slot_decision(0, None) == Ok(1) && slot_decision(1, None) == Ok(2) && slot_decision(3, None) == Ok(4));
@@ -4585,6 +4703,14 @@ pub fn self_test() {
     assert!(stuck_after("CICLU OPRIT: trebuie pornire rece (Adrian): gpu recupereaza nu a adus placa").is_some());
     assert!(stuck_after("testul pe placa nr. 2 in aceasta pornire (cu resetul din interior): gpu0: rezultat lant: oprit la resetul din interior (x); fara a doua incercare").is_some());
     assert!(stuck_after("testul pe placa nr. 2 in aceasta pornire (cu resetul din interior): gpu0: rezultat lant: toti pasii au trecut").is_none());
+    // P6-413 (C191-4): only an E10 stop (recognized by the chain) is run once more; never a Booter refusal, never twice.
+    let e10 = "kronos: lant: gpu0: rezultat lant: oprit la i7-citit (1452 scrieri); E10 recunoscut (GSP-RM oprit singur, vezi randul E10 de mai sus); #513 NU a rulat pe placa";
+    assert!(e10_retry(e10) && stuck_after(e10).is_none(), "E10: reincercarea");
+    assert!(!e10_retry("kronos: lant: gpu0: rezultat lant: oprit la i7-citit (1452 scrieri); #513 NU a rulat pe placa"), "E10: fara semnatura");
+    assert!(!e10_retry("gpu0: rezultat lant: oprit la i8-gsp-init (1500 scrieri); E10 recunoscut"), "E10: alt pas");
+    let twice = e10_retried(e10, "kronos: lant: gpu0: rezultat lant: toti pasii au trecut (2562 scrieri)");
+    assert!(twice.starts_with("kronos: lant: gpu0: rezultat lant: toti pasii au trecut") && twice.contains("E10 la prima incercare") && !e10_retry(&twice));
+    assert!(!e10_retry(&e10_retried(e10, e10)), "E10: a treia incercare");
     assert!(stuck_after("CICLU OPRIT: procesorul e prea cald").is_none() && stuck_after("gpu0: rezultat lant: oprit la I9").is_none());
     assert!(board_command("test-placa --i9 c125") == Some(Ok(String::from("c125"))));
     assert!(board_command("test-placa --i9 x").is_some_and(|r| r.is_err()) && board_command("test-placa DA").is_some_and(|r| r.is_err()));
@@ -5591,6 +5717,14 @@ pub fn self_test() {
     assert!(board_refusal_hint("test-placa --antrenare-mini --vram --antrenare-513 --pasi-513 5").is_some_and(|h| h.contains("intre 10 si 2000")));
     assert!(board_refusal_hint("test-placa --antrenare-mini --vram --antrenare-513 --pasi-513 100 --lot-513 6").is_some_and(|h| h.contains("--pasi-513")));
     assert!(split_steps_513("c135 --antrenare-513 --lot-513 6 --pasi-513 1000") == ("c135 --antrenare-513 --lot-513 6", Some(1000)));
+    // P6-410: `--norme-grupuri` = the very last word, only right after `--pasi-513 N`.
+    assert!(board_command("test-placa --antrenare-mini --vram --antrenare-513 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri") == Some(Ok(String::from("c135 --antrenare-mini --vram --antrenare-513 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri"))));
+    for bad in ["--norme-grupuri", "--lot-513 6 --norme-grupuri", "--norme-grupuri --pasi-513 1000", "--pasi-513 1000 --norme-grupuri --norme-grupuri"] {
+        assert!(board_command(&format!("test-placa --antrenare-mini --vram --antrenare-513 {}", bad)).is_some_and(|r| r.is_err()));
+    }
+    assert!(board_command("test-placa --antrenare-mini --vram --pasi-513 100 --norme-grupuri").is_some_and(|r| r.is_err()));
+    assert!(board_refusal_hint("test-placa --antrenare-mini --vram --antrenare-513 --lot-513 6 --norme-grupuri").is_some_and(|h| h.contains("--norme-grupuri")));
+    assert!(board_refusal_hint("test-placa --antrenare-mini --vram --antrenare-513 --norme-grupuri --pasi-513 100").is_some_and(|h| h.contains("--norme-grupuri")));
     assert!(split_batch_513(split_steps_513("c135 --antrenare-513 --lot-513 6 --pasi-513 1000").0) == ("c135 --antrenare-513", Some(6)));
     assert!(split_steps_513("c135 --antrenare-513 --lot-513 6") == ("c135 --antrenare-513 --lot-513 6", None));
     // P6-195: `--proba-64k8` only right after `--cursa-mm`.

@@ -203,8 +203,26 @@ pub fn disk_command(args: &[&str]) {
     out.push('\n');
     if !ok {
         out.push_str("REFUZAT: pregateste-disc-semnat nu a formatat nimic (vezi randurile de mai sus)\n");
+    } else {
+        // C-195 point 4: the key is good for one formatting only.
+        let used = use_up_disk_key(d, &auto::date_stamp());
+        crate::info!("agent-disc: {}", used.trim_end());
+        out.push_str(&used);
     }
     super::emit(&out);
+}
+
+/// C-195 point 4: after `pregateste-disc: GATA` the stick file `permite-disc` becomes `permite-disc-folosit-<data>`
+/// (`-2`, `-3` … if that name is taken), so the next formatting needs a new key from the centre. One line for the report.
+pub fn use_up_disk_key(dir: &str, stamp: &str) -> String {
+    let from = format!("{}/{}", dir, DISK_KEY);
+    let base = format!("{}/{}-folosit-{}", dir, DISK_KEY, stamp);
+    let to = (1..100).map(|i| if i == 1 { base.clone() } else { format!("{}-{}", base, i) }).find(|p| fs::kind(p).is_err()).unwrap_or(base);
+    let r = fs::rename(&from, &to).and_then(|_| fs::flush(&to));
+    match r {
+        Ok(()) => format!("permite-disc folosit: redenumit {} (pentru alta formatare trebuie o cheie noua)\n", to),
+        Err(e) => format!("ATENTIE: permite-disc NU s-a putut redenumi ({}): scoateti-l de pe stick de mana\n", e.message()),
+    }
 }
 
 /// The pure checks of the disk gate (QEMU, `test-pregatire-semnat`).
