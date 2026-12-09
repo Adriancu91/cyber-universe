@@ -6,7 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 20:38 – 21:40 RO** — **P6-423 = C191-7 treapta 1** (`7e61517` [candidat], CI 649 pornit) (decizia lui Adrian 9 dec 19:04: antrenări tot mai lungi în OS,
+- **2026-12-09 22:35 – 23:30 RO** — **P6-424 = C191-6, unirea N2** (`017ea4c`, CI 650 pornit): `wip/tuf-navigator-n2` (`03bf0b4c`,
+  PREDAREA laboratorului 9 dec 19:40) unită în `main` după CI 649 verde (P6-423), fără conflicte. Aduce navigatorul N2 (CSS,
+  așezare, tabele, flex / grid) + scenariul `navigator-n2`; nimic nou pentru placă. QEMU local 9 / 9: `web`, `navigator`,
+  `navigator-stil`, `navigator-n1`, `navigator-n2`, `net`, `layout-boot-usb`, `boot`, `antrenare-copiaza-date`
+  (`navigator-public` cere internetul). Rândurile probei treptei 1 (P6-423), neschimbate, încă în așteptare:
+  - `antrenare copiaza-date`
+  - `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`
+- **2026-12-09 20:38 – 21:40 RO** — **P6-423 = C191-7 treapta 1** (`7e61517` [candidat], CI 649 VERDE) (decizia lui Adrian 9 dec 19:04: antrenări tot mai lungi în OS,
   pe discul `CYBERDATE`; prima prioritate, înaintea unirii N2). Nou: `antrenare copiaza-date` (datele lui Kronos de pe stick pe
   `/disk/antrenare/date`, verificate ca la Kronos, sigur la orice tăietură, în lista automată) + `--pasi-513` până la 4 000
   (~5 min de placă). `--date-reale` citea deja întâi `/disk/antrenare/date`. QEMU: `antrenare-copiaza-date` TRECE (+ cele de
@@ -24,7 +31,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   HEAD detașat; `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **648** (`08ef1e4`), CI 649 (`7e61517`, P6-423) în lucru; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; ultimul CI verde **649** (`7e61517`, P6-423), CI 650 (`017ea4c`, P6-424 unirea N2) în lucru; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
@@ -40,14 +47,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `kronos-date`, `pachet`, `date-w2`, `reteta`) — doar SIMULARE pe placă.
 - **Pe ramuri (neunite):** `wip/P6-386-p4` (testul de pe placă pe nucleul rezervat; intră în `main` doar după cifra
   `cpu proba-rezervare 500` ≤ 1 % de pe workstation); `wip/P6-399` (rest de la ecranul la distanță);
-  `wip/tuf-navigator-n2` a laboratorului TUF (o unim după `PREDARE → cyber-universe`). Inventarul tuturor: `docs/RAMURI.md`.
+  `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba (CERERE în hub). Cât așteaptă:
-  **C191-6 = unirea N2** — doar DUPĂ ce CI-ul lui `7e61517` s-a terminat (un push nou îl anulează) — (`wip/tuf-navigator-n2` `03bf0b4c`, `git merge-tree` curat cu `main` de dinainte; PREDAREA laboratorului 9 dec 19:40, rularea TUF verde 361 de
-  scenarii; `git merge`, ultimul commit fără `[skip ci]`) — apoi **treapta 2** (30 min): loturile trase pe rând (azi toate în
-  RAM, ~25 KB pe pas la lot 6), punctele de control pe placă (`--punct-la` / `--reia`, ca în P6-417…P6-420), cererea de viteză
-  reînnoită (fereastra e de 600 s). Treapta 2 se probează doar după o treaptă 1 curată.
+- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba (CERERE în hub). Unirea N2
+  e făcută (P6-424). **Următoarea: treapta 2** (30 min) — în cod, pe `wip/` sau `main` dacă trece: loturile trase pe rând (azi
+  toate în RAM, ~25 KB pe pas la lot 6), punctele de control pe placă (`--punct-la` / `--reia`, ca în P6-417…P6-420), cererea de
+  viteză reînnoită (fereastra e de 600 s). Se probează doar după o treaptă 1 curată. Întâi: CI 650 (`017ea4c`) verde? Dacă
+  pică pe `navigator*` / `web`: nota la laborator (repară pe ramura lui); pe `net` / `layout-boot-usb` cu „temporizator”: o reluare.
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
   commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141);
@@ -64,7 +71,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **P6-414 de urmărit:** prima rulare de noapte (00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
   părți + `stick` și Release-ul `os-NNN`; săptămânal (13 dec, 22:23 UTC) părțile `istoric-1..6`. Dacă una pică din cauza
   fișierului `ci.yml`: CI roșu = prioritatea (a). Mutări noi în `tests/istoric.txt` doar cu cele 4 condiții și motivul pe rând.
-- Apoi restul **Cozii** din `docs/TASKS.md`: C191-6 (unirea N2) așteaptă PREDAREA laboratorului; C191-7 așteaptă „da” / SG-7;
+- Apoi restul **Cozii** din `docs/TASKS.md`: C191-6 gata (P6-424); C191-7 în lucru (treapta 1 așteaptă proba);
   C191-8 gata (D-018); **C191-10** continuă: punctele `kronos-sim` / `kronos-date` gata (P6-417, P6-418), în bucăți (P6-419), în lucrare (P6-420), văzute de agent (P6-421);
   B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
@@ -76,7 +83,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Cyber-GPU:** verdictul LL și cauza (C-192 nr. 2) pe rândurile `pas-lung` și `norme-grupuri` (în raport au în față `…: kronos --gpu: <eticheta>: `; cititorul taie de la `pas-lung ` / `norme-grupuri `).
 - **Cyber-GPU (doar dacă vor):** E10 — cuvintele LOGINIT 0x70…0x123 din `gpu-jurnal-355` (aceleași în -470 / -491): ce unitate
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
-- **Laboratorul TUF:** nimic (PREDAREA N2 a venit 9 dec 19:40; o unim după treapta 1 a C191-7).
+- **Laboratorul TUF:** nimic (N2 unit în `main`, P6-424; CI 650 = verificarea).
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
