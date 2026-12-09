@@ -6,13 +6,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 04:35 – 05:25 RO** — **P6-417 = C191-10, prima bucată (discul propriu: punctele de control)**. CI 640
-  (`df21c04`, fixul P6-415) **VERDE**; rularea de noapte (`schedule`, 00:41 UTC) **nu a pornit deloc** pe GitHub, deci încă
-  niciun Release nou (ultimul `os-631`). Nou: `antrenare kronos-sim --dosar <cale> --punct-la N [--taie-la K] [--reia]` —
-  punctul `punct.ck` (CYBKCK01, golirea sigură) la fiecare N pași; reluarea după pana simulată la pasul 13 (punct la 10) dă
-  același model bit cu bit (SHA `03fdea09…`) și același `progres.csv` ca rularea fără pană. Doar SIMULARE, nimic pentru placă.
-  Anterior (02:35 – 03:15): P6-415 (CI roșu `prima-pornire`) + P6-416 (C191-8, D-018). Detalii: `docs/jurnal/2026-12.md`.
-  Istoric: 00:35 – 00:55 RO P6-414 (CI în trepte; push = verificare, Release pe noapte 00:41 UTC sau la cerere; D-017).
+- **2026-12-09 06:36 – 07:25 RO** — **P6-418 = C191-10, a doua bucată (punctele de control la `kronos-date`)**. CI 641
+  (`84a857e`, P6-417) **VERDE**; rularea de noapte din 9 dec nu a pornit pe GitHub (încă niciun Release nou, ultimul `os-631`).
+  Nou: `antrenare kronos-date <pachet> <radacina> --dosar <cale> --punct-la N [--taie-la K] [--reia]` (ca la `kronos-sim`),
+  cu amprenta datelor în punct (`reteta.json` + `ferestre.bin`): reluarea pe date schimbate e REFUZATĂ. `--proba-reluare
+  <dosar>`: tăiat la 13, reluat de la 10 → același model bit cu bit (SHA `b044f7fe…`). Doar SIMULARE, nimic pentru placă.
+  Commit `7fd39a0`, CI 642 pornit. Anterior (04:35 – 05:25): P6-417 (punctele la `kronos-sim`). Detalii: `docs/jurnal/2026-12.md`.
   Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10) —
   forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
@@ -50,15 +49,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **E10 (P6-413):** intră în Release-ul următor. La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
-- **De urmărit (a):** CI-ul lui P6-417. Rularea de noapte (`schedule`) din 10 dec a pornit și a făcut Release-ul? (cea din
+- **De urmărit (a):** CI 642 (P6-418, `7fd39a0`). Rularea de noapte (`schedule`) din 10 dec a pornit și a făcut Release-ul? (cea din
   9 dec nu a pornit deloc: în lista rulărilor `event=schedule` ultima e din 7 dec, cea săptămânală veche). Dacă și ea primește `403` la
   `gh release create`: la Blocaje, „aștept: setarea repo-ului Workflow permissions = Read and write” (doar Adrian).
 - **P6-414 de urmărit:** prima rulare de noapte (00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
   părți + `stick` și Release-ul `os-NNN`; săptămânal (13 dec, 22:23 UTC) părțile `istoric-1..6`. Dacă una pică din cauza
   fișierului `ci.yml`: CI roșu = prioritatea (a). Mutări noi în `tests/istoric.txt` doar cu cele 4 condiții și motivul pe rând.
 - Apoi restul **Cozii** din `docs/TASKS.md`: C191-6 (unirea N2) așteaptă PREDAREA laboratorului; C191-7 așteaptă „da” / SG-7;
-  C191-8 gata (D-018); **C191-10** continuă: punctele de control și la `kronos-date` (aceleași opțiuni, `Points` deja
-  în `run_with`), apoi agentul de bord / managerul de lucrări / B-007 / `i7-citit` — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
+  C191-8 gata (D-018); **C191-10** continuă: punctele `kronos-sim` / `kronos-date` gata (P6-417, P6-418); urmează punctele
+  în bucăți pentru modelul mare (`fs::bucati`), agentul de bord / managerul de lucrări / B-007 / `i7-citit` — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
