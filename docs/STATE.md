@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 10:35 – 11:55 RO** — **P6-420 = C191-10, a patra bucată (managerul de lucrări + punctele de control)**.
+- **2026-12-09 10:35 – 11:20 RO** — **P6-420 = C191-10, a patra bucată (managerul de lucrări + punctele de control)**.
   CI 644 (`7a8c0b9`, P6-419) era încă în lucru la început; push-ul `9a0c0a5` a pornit CI 645.
   Nou: o lucrare lungă (P6-140) poate avea ca pas `antrenare kronos-sim|kronos-date --dosar <d> --punct-la N` (doar build-ul
   de simulare; în build-ul normal fișa e refuzată, C191-7). Tăiată de o pană, la reluare lucrarea pune singură `--reia` și
