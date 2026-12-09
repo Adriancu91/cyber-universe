@@ -25,7 +25,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-const USAGE: &str = "folosire: antrenare kronos-date <pachet> <radacina> [--paznic-la <pas>] [--dosar <cale> [--punct-la N] [--taie-la K] [--reia]] | antrenare kronos-date --proba <dosar> | antrenare kronos-date --proba-reluare <dosar>   (pachetul + datele W2 + rularea Kronos in mic pe ferestrele reale; doar SIMULARE)";
+const USAGE: &str = "folosire: antrenare kronos-date <pachet> <radacina> [--paznic-la <pas>] [--dosar <cale> [--punct-la N] [--taie-la K] [--reia] [--punct-bucati <KiB>]] | antrenare kronos-date --proba <dosar> | antrenare kronos-date --proba-reluare <dosar>   (pachetul + datele W2 + rularea Kronos in mic pe ferestrele reale; doar SIMULARE)";
 
 #[cfg(not(feature = "test-gpu-sim"))]
 pub fn command(_args: &[&str]) -> Vec<String> {
@@ -75,12 +75,16 @@ pub fn command(args: &[&str]) -> Vec<String> {
                 Ok(x) if x >= 1 => pts.cut_at = x,
                 _ => return alloc::vec![String::from(USAGE)],
             },
+            ("--punct-bucati", Some(v)) => match super::antrenare_kronos::parse_chunk_kib(v) {
+                Some(x) => pts.chunk = x,
+                None => return alloc::vec![String::from(USAGE)],
+            },
             _ => return alloc::vec![String::from(USAGE)],
         }
         i += 2;
     }
     // P6-418: the checkpoint lives in the run's folder, so every checkpoint option needs `--dosar`.
-    if dir.is_none() && (pts.every != 0 || pts.cut_at != 0 || pts.resume) {
+    if dir.is_none() && (pts.every != 0 || pts.cut_at != 0 || pts.resume || pts.chunk != 0) {
         return alloc::vec![String::from(USAGE)];
     }
     let mut rows = Vec::new();

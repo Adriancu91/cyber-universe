@@ -60,7 +60,12 @@ Reguli:
   (cer `--dosar`); punctul ține amprenta datelor (SHA-256 peste `reteta.json` + `ferestre.bin`), iar `--reia` pe date
   schimbate e REFUZAT. `--proba-reluare <dosar>`: tăiat la 13, reluat de la 10 → `model.kgr` identic cu rularea întreagă
   (SHA `b044f7fe…`). Gata 9 dec, QEMU `antrenare-kronos-date-reluare`. Plan: `docs/plans/P6-418.md`.
-- [ ] **C191-10** Etapa 3, uneltele rămase: punctele de control în bucăți pentru modelul mare; agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
+- [x] **P6-419** C191-10, a treia bucată — punctele de control în bucăți (modelul mare, peste 4 GiB): un punct mai mare
+  decât o bucată se scrie în `<cale>.g<N>.000…` + un index mic `CYBKIX01` la `<cale>` (golirea sigură = „commit”-ul);
+  pana în orice loc lasă punctul vechi sau pe cel nou, întreg; `load` recunoaște singur forma; codarea pe flux (fără a doua
+  copie în RAM). `--punct-bucati <KiB>` la `kronos-sim` / `kronos-date`. Gata 9 dec, QEMU `antrenare-punct-bucati`,
+  `antrenare-kronos-reluare-bucati` (același model `03fdea09…`). Plan: `docs/plans/P6-419.md`.
+- [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
 
 ## Deschise dinainte (păstrate din coada veche)
 - [~] **P6-388** P6-386 pasul 4: testul de pe placă pe nucleul rezervat (`sched::on_reserved`). Cod gata pe `wip/P6-386-p4`;

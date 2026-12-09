@@ -199,6 +199,9 @@ fn dispatch(line: &str) -> bool {
             // P6-151 (C-161 point 5): the sgd weights after 10 steps saved as a checkpoint (safe rewrite), read back.
             ["proba", "--salveaza", path] => antrenare::proba(None, Some(path)).iter().for_each(|r| out!("{}\n", r)),
             ["proba", dir, "--salveaza", path] => antrenare::proba(Some(dir), Some(path)).iter().for_each(|r| out!("{}\n", r)),
+            // P6-419 (C191-10): checkpoints in chunks for the big model; power cuts at 4 places (simulation build only).
+            #[cfg(feature = "test-gpu-sim")]
+            ["control", "proba-bucati", dir] => punct_control::proba_bucati(dir).0.iter().for_each(|r| out!("{}\n", r)),
             ["control", path] => match punct_control::load(path) {
                 Ok(c) => {
                     let elems: usize = c.tensors.iter().map(|(_, t)| t.len()).sum();

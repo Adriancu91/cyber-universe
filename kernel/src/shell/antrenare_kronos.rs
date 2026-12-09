@@ -20,7 +20,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-const USAGE: &str = "folosire: antrenare kronos-sim [--paznic-la <pas 1..24>] [--dosar <cale> [--punct-la N] [--taie-la K] [--reia]] (o rulare Kronos intreaga in mic: reteta pachetului, bucla lunga, faza pe bucati apoi simboluri, modelul KGR1; doar SIMULARE)";
+const USAGE: &str = "folosire: antrenare kronos-sim [--paznic-la <pas 1..24>] [--dosar <cale> [--punct-la N] [--taie-la K] [--reia] [--punct-bucati <KiB>]] (o rulare Kronos intreaga in mic: reteta pachetului, bucla lunga, faza pe bucati apoi simboluri, modelul KGR1; doar SIMULARE)";
 
 #[cfg(not(feature = "test-gpu-sim"))]
 pub fn command(_args: &[&str]) -> Vec<String> {
@@ -54,12 +54,16 @@ pub fn command(args: &[&str]) -> Vec<String> {
                 Ok(x) if (1..=24).contains(&x) => pts.cut_at = x,
                 _ => return alloc::vec![String::from(USAGE)],
             },
+            ("--punct-bucati", Some(v)) => match parse_chunk_kib(v) {
+                Some(x) => pts.chunk = x,
+                None => return alloc::vec![String::from(USAGE)],
+            },
             _ => return alloc::vec![String::from(USAGE)],
         }
         i += 2;
     }
     // P6-417: the checkpoint lives in the run's folder, so every checkpoint option needs `--dosar`.
-    if dir.is_none() && (pts.every != 0 || pts.cut_at != 0 || pts.resume) {
+    if dir.is_none() && (pts.every != 0 || pts.cut_at != 0 || pts.resume || pts.chunk != 0) {
         return alloc::vec![String::from(USAGE)];
     }
     let mut rows = Vec::new();
@@ -94,6 +98,17 @@ pub(super) struct Points {
     /// P6-418: the data's fingerprint (`kronos-date`: SHA-256 of `reteta.json` + `ferestre.bin`, first 8 bytes; 0 =
     /// none). Kept in the checkpoint; `--reia` refuses a checkpoint made on other data.
     pub data: u64,
+    /// P6-419: the chunk size of the checkpoint in bytes (`--punct-bucati <KiB>`; 0 = `fs::bucati::CHUNK_MAX`, i.e.
+    /// one file up to 4 GiB, chunks beyond). Small values show in QEMU what the big model does on the board.
+    pub chunk: u64,
+}
+
+/// P6-419: `--punct-bucati <KiB>`: 64 KiB … 4 GiB − 64 KiB, in bytes.
+#[cfg(feature = "test-gpu-sim")]
+pub(super) fn parse_chunk_kib(v: &str) -> Option<u64> {
+    let k = v.parse::<u64>().ok()?;
+    let b = k.checked_mul(1024)?;
+    (64 * 1024..=crate::fs::bucati::CHUNK_MAX).contains(&b).then_some(b)
 }
 
 /// The six tensor groups of a checkpoint, in their order: board weights and AdamW, then the oracle's.
@@ -417,14 +432,29 @@ pub(super) fn run_with(
                     Err(e) => return Err(format!("{}: {}", d, e.message())),
                 }
             }
-            let (bytes, sha) = super::punct_control::save(path, &super::punct_control::Checkpoint { meta, tensors })?;
-            rows.push(format!(
-                "antrenare kronos-sim: O1-6 punct de control la pasul {}: {} ({} octeti, SHA-256 {}), scris cu golirea sigura si recitit ACEIASI BITI",
-                step,
-                path,
-                bytes,
-                &sha[..16]
-            ));
+            let chunk = if pts.chunk == 0 { crate::fs::bucati::CHUNK_MAX } else { pts.chunk };
+            let saved = super::punct_control::save_with(path, &super::punct_control::Checkpoint { meta, tensors }, chunk)?;
+            if saved.chunks == 0 {
+                rows.push(format!(
+                    "antrenare kronos-sim: O1-6 punct de control la pasul {}: {} ({} octeti, SHA-256 {}), scris cu golirea sigura si recitit ACEIASI BITI",
+                    step,
+                    path,
+                    saved.bytes,
+                    &saved.sha[..16]
+                ));
+            } else {
+                // P6-419: the big model's form; the same stream (same SHA-256) as in one file.
+                rows.push(format!(
+                    "antrenare kronos-sim: O1-6 punct de control la pasul {}: {} ({} octeti in {} bucati de {} KiB, generatia {}, SHA-256 {}), bucatile recitite, apoi indexul scris cu golirea sigura",
+                    step,
+                    path,
+                    saved.bytes,
+                    saved.chunks,
+                    chunk / 1024,
+                    saved.generation,
+                    &saved.sha[..16]
+                ));
+            }
         }
         if pts.cut_at != 0 && step == pts.cut_at {
             let last = if pts.every != 0 { step - step % pts.every } else { 0 };
