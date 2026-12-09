@@ -6,15 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 14:35 – 15:05 RO** — **P6-422 = C191-10, B-007 (testul de stres cu procese dese)**.
-  Nou: opțiunea `test-stress-procese` — testul de stres pornește `/bin/cat` după fiecare 0–47 runde (în loc de unul pe
-  secundă), 120 s; scenariile `stress-procese` (1 nucleu) și `stress-procese-smp` (4 nuclee) în `tests/stress.txt`, rulate
-  de `tools/test.sh --stress` și de CI-ul de luni (`stress.yml`, 03:17 UTC). Local: **12 877 de procese fără nicio cădere**
-  (5 294 + 5 612 pe 1 nucleu, 1 971 pe 4). B-007 rămâne nereprodus; diagnosticul P6-154 decide la prima apariție.
-  Commit `08ef1e4`, CI 648 pornit (CI 646 / 647 erau încă în lucru / la coadă). Nimic pentru placă.
-  Anterior: P6-421 … P6-417 (C191-10). Detalii: `docs/jurnal/2026-12.md`.
+- **2026-12-09 18:36 – 19:00 RO** — **anunțul Release-ului `os-647`** (pasul (d) al sarcinii programate; fără cod nou).
+  Release `os-647` = rularea CI 647 (`48296725599`, `schedule`, `ae4b728`, P6-409 … P6-421) VERDE, 43 / 43 joburi, publicat
+  9 dec 17:18 RO. `GATA DE TEST: os-647` în hub, rând nou în `docs/RELEASES_PASTRATE.md`. CI 648 (P6-422) VERDE.
+  Nou pe drumul implicit al plăcii: **doar reîncercarea E10** (P6-413). Paznicul (P6-411) scrie în registre doar cu cheia
+  `hub/permite-paznic` pe stick; `--pasi-513 N` / `--norme-grupuri` sunt opțiuni oprite implicit (pachetul F7).
+  Anterior: P6-422 … P6-417 (C191-10). Detalii: `docs/jurnal/2026-12.md`.
   Atenție: clona era din nou pe un HEAD detașat; `git checkout main && git pull` înainte de orice.
-  Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10) —
+  Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; merg pe candidatul lui `fcd0e80` sau pe `os-647`; aceeași pornire, în ordine; martor + 2 variante, E10) —
   forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
     = `test-placa --baza --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
@@ -24,7 +23,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     = `test-placa --baza --pas-atentie-fa --lot-513 12`
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **631** (42 / 42 joburi), ultimul Release **`os-631`** (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; ultimul CI verde **648** (`08ef1e4`); ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
@@ -48,10 +47,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   ~70 ms pe pas pe placă → 1 000 de pași ≈ 70–90 s + ~10 × 1–3 s pentru copiile gradientului; F7 ~64 ms pe pas;
   10 rânduri `norme-grupuri` pe fiecare din primele două rânduri, verificarea față de `res[0]` ≤ 1e-4 (MERGE);
   verdictele (LL și cauza) le scrie Cyber-GPU cu `f7_long` (predicțiile lor §30.4: cauza Atenție 60 % / AltGrup 25 % / Nimic 15 %).
-- **E10 (P6-413):** intră în Release-ul următor. La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
+- **E10 (P6-413):** e în `os-647` (GATA DE TEST în hub). La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
-- **De urmărit (a):** CI 648 (P6-422, `08ef1e4`); CI 646 (P6-421) poate apărea anulat de push-ul nou; CI 645 (P6-420) VERDE.
+- **De urmărit (a):** CI 648 (P6-422) VERDE; Release `os-647` anunțat. Rularea de noapte din 10 dec face Release doar dacă e cod nou după `ae4b728` (da: P6-422, doar testul de stres).
   Luni 14 dec (03:17 UTC) prima rulare `stress.yml` cu `stress-procese` / `-smp` (+~5 min; limita jobului 25 min). Rularea de noapte (`schedule`) din 10 dec a pornit și a făcut Release-ul? (cea din
   9 dec nu a pornit deloc: în lista rulărilor `event=schedule` ultima e din 7 dec, cea săptămânală veche). Dacă și ea primește `403` la
   `gh release create`: la Blocaje, „aștept: setarea repo-ului Workflow permissions = Read and write” (doar Adrian).
@@ -64,7 +63,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
-  versiune cu `1bae05d` (Release-ul următor sau un candidat la cerere), din consola text sau din listă: întâi `paznic`
+  versiune cu `1bae05d` (`os-647` o are), din consola text sau din listă: întâi `paznic`
   (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.
 - **Cyber-GPU:** verdictul LL și cauza (C-192 nr. 2) pe rândurile `pas-lung` și `norme-grupuri` (în raport au în față `…: kronos --gpu: <eticheta>: `; cititorul taie de la `pas-lung ` / `norme-grupuri `).
 - **Cyber-GPU (doar dacă vor):** E10 — cuvintele LOGINIT 0x70…0x123 din `gpu-jurnal-355` (aceleași în -470 / -491): ce unitate
