@@ -49,7 +49,8 @@ Reguli:
 - [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`) — așteaptă `PREDARE → cyber-universe` a laboratorului (C-193 nr. 2).
 - [ ] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă; ferestre 128 / 256 / 512 dacă
   L3 intră în rețetă — așteaptă SSD-ul formatat (C-188, SG-9), „da” la pornire și SG-7.
-- [ ] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`).
+- [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
+  (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
 - [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`) și P6-399 pasul 5 (proba ~30 min).
 - [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, discul propriu (checkpoint-urile), managerul de lucrări;
   B-007 (testul de stres); oprirea la `i7-citit`.

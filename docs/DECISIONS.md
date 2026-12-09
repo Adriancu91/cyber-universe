@@ -120,3 +120,19 @@ Regula întreagă stă în hub (`REGULI.md` §6 și „În vigoare acum” din `
    (doar `tests/istoric.txt`). Un scenariu intră în istoric doar cu cele 4 condiții scrise în capul fișierului (nu e în lanțul
    martor și nu e implicit sub el; nu e în `tests/set-placa.txt`; nu e o probă deschisă; e înlocuit sau parcat), cu motivul pe
    rând. `tools/test.sh` fără `--treapta` rulează în continuare totul (bancul TUF, sesiunile).
+
+### D-018 — Verdictul sesiunii OS pe „`std` pentru OS” (P6-TUF-89, C191-8) (2026-12-09)
+Propunerea din hub: `idei/2026-12-06-laborator-tuf-std-pentru-os.md` (planul laboratorului: `docs/plans/P6-TUF-89.md` pe
+`wip/tuf-kgb`, `8baf7a0`). Verdictul e doar cel tehnic, al nucleului; **lucrul începe doar cu „da”-ul lui Adrian** (e muncă
+nouă de 1–2 săptămâni a laboratorului).
+1. **Direcția: DA.** O copie fixă a lui `std` (MIT / Apache-2.0, cu notificările păstrate, ca în `office/vendor/`) pe un
+   nightly fixat la o dată, plus stratul nostru `sys/cyber` și ținta `x86_64-cyber`. Condiții: totul pe `wip/tuf-*`; în
+   `main` intră pas cu pas, doar cu scenariul QEMU al pasului verde (hello → fișiere → fire → `kgb-proba`), unit de sesiunea
+   OS; programele `no_std` de azi rămân neschimbate; niciun cod GPL; `std` nu intră în nucleu și nu atinge placa.
+2. **`SYS_FUTEX`: DA, dar al doilea.** Întâi blocările pe „cedează rândul” (`SYS_YIELD`), care merg azi. Apelul nou
+   (numărul 57: `futex(adresa, op, valoare, ms)`; op 0 = așteaptă cât timp `*adresa == valoare`, cel mult `ms`; op 1 =
+   trezește cel mult `valoare` fire) îl scrie **sesiunea OS** (nucleul e al ei), ca sarcină separată, cu scenariul lui QEMU,
+   când laboratorul ajunge la pasul „fire”. Clasa de permisiuni: `P_STDIO`.
+3. **Stiva firului principal: ca preferința centrului.** Nucleul rămâne la 64 KiB; `sys/cyber` își face singur la pornire o
+   stivă mai mare cu `SYS_MEM_MAP` (implicit 2 MiB + o pagină de pază nemapată) și trece pe ea înainte de `main`. Firele noi
+   își iau stiva tot așa (`SYS_THREAD_SPAWN` primește deja vârful stivei de la program). Fără schimbare globală în nucleu.
