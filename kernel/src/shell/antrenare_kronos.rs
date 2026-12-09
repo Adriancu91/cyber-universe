@@ -20,7 +20,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-const USAGE: &str = "folosire: antrenare kronos-sim [--paznic-la <pas 1..24>] [--dosar <cale>] (o rulare Kronos intreaga in mic: reteta pachetului, bucla lunga, faza pe bucati apoi simboluri, modelul KGR1; doar SIMULARE)";
+const USAGE: &str = "folosire: antrenare kronos-sim [--paznic-la <pas 1..24>] [--dosar <cale> [--punct-la N] [--taie-la K] [--reia]] (o rulare Kronos intreaga in mic: reteta pachetului, bucla lunga, faza pe bucati apoi simboluri, modelul KGR1; doar SIMULARE)";
 
 #[cfg(not(feature = "test-gpu-sim"))]
 pub fn command(_args: &[&str]) -> Vec<String> {
@@ -32,17 +32,35 @@ pub fn command(_args: &[&str]) -> Vec<String> {
 #[cfg(feature = "test-gpu-sim")]
 pub fn command(args: &[&str]) -> Vec<String> {
     let (mut guard_at, mut dir) = (0u64, None::<String>);
+    let mut pts = Points::default();
     let mut i = 0;
     while i < args.len() {
+        if args[i] == "--reia" {
+            pts.resume = true;
+            i += 1;
+            continue;
+        }
         match (args[i], args.get(i + 1)) {
             ("--paznic-la", Some(v)) => match v.parse::<u64>() {
                 Ok(x) if (1..=24).contains(&x) => guard_at = x,
                 _ => return alloc::vec![String::from(USAGE)],
             },
             ("--dosar", Some(v)) if v.starts_with('/') => dir = Some(String::from(*v)),
+            ("--punct-la", Some(v)) => match v.parse::<u64>() {
+                Ok(x) if (1..=24).contains(&x) => pts.every = x,
+                _ => return alloc::vec![String::from(USAGE)],
+            },
+            ("--taie-la", Some(v)) => match v.parse::<u64>() {
+                Ok(x) if (1..=24).contains(&x) => pts.cut_at = x,
+                _ => return alloc::vec![String::from(USAGE)],
+            },
             _ => return alloc::vec![String::from(USAGE)],
         }
         i += 2;
+    }
+    // P6-417: the checkpoint lives in the run's folder, so every checkpoint option needs `--dosar`.
+    if dir.is_none() && (pts.every != 0 || pts.cut_at != 0 || pts.resume) {
+        return alloc::vec![String::from(USAGE)];
     }
     let mut rows = Vec::new();
     // The small model's random windows (MT19937, seed 0x379), drawn in the same order as before P6-384.
@@ -51,7 +69,7 @@ pub fn command(args: &[&str]) -> Vec<String> {
         Ok((0..rows_n * row_len).map(|_| g.next_u32() % VOCAB as u32).collect())
     };
     let recipe = super::antrenare_reteta::FIXTURE;
-    match run_with("kronos-sim", recipe, "fixtura S160_A_t38", VOCAB, &mut random, guard_at, dir.as_deref(), &mut rows) {
+    match run_with("kronos-sim", recipe, "fixtura S160_A_t38", VOCAB, &mut random, guard_at, dir.as_deref(), pts, &mut rows) {
         Ok(true) => rows.push(String::from("antrenare kronos-sim: TRECE")),
         Ok(false) => rows.push(String::from("antrenare kronos-sim: ESUAT")),
         Err(e) => rows.push(format!("antrenare kronos-sim: ESUAT: {}", e)),
@@ -62,6 +80,26 @@ pub fn command(args: &[&str]) -> Vec<String> {
 /// The small model's vocabulary in `kronos-sim` (random windows).
 #[cfg(feature = "test-gpu-sim")]
 const VOCAB: usize = 256;
+
+/// P6-417 (C191-10, the own disk's checkpoints): what the run does with `<dosar>/punct.ck`.
+#[cfg(feature = "test-gpu-sim")]
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Points {
+    /// A checkpoint after every `every` steps (0 = none).
+    pub every: u64,
+    /// A simulated power cut right after this step (0 = none): no model, no result, only the checkpoints so far.
+    pub cut_at: u64,
+    /// Go on from the folder's checkpoint instead of starting fresh.
+    pub resume: bool,
+}
+
+/// The six tensor groups of a checkpoint, in their order: board weights and AdamW, then the oracle's.
+#[cfg(feature = "test-gpu-sim")]
+const POINT_GROUPS: [&str; 6] = ["p", "m", "v", "op", "om", "ov"];
+
+/// The checkpoint's kind (meta `fel`), so `--reia` refuses any other `CYBKCK01` file.
+#[cfg(feature = "test-gpu-sim")]
+const POINT_KIND: &str = "kronos-sim-punct";
 
 /// Where the windows of a step come from: `(step index from 0, phase, tokens per row, rows)` → the rows, one after the
 /// other. `kronos-sim` draws them at random; `kronos-date` (P6-384) reads the package's `ferestre.bin` from the W2 data.
@@ -108,6 +146,7 @@ pub(super) fn run_with(
     source: &mut Source,
     guard_at: u64,
     dir: Option<&str>,
+    pts: Points,
     rows: &mut Vec<String>,
 ) -> Result<bool, String> {
     use super::antrenare_mini as mini;
@@ -139,6 +178,9 @@ pub(super) fn run_with(
     let (want_all, want_patches) = sim_steps(cfg.budget_s, cfg.patch_s);
     if guard_at > want_all {
         return Err(format!("--paznic-la {} e dupa ultimul pas ({})", guard_at, want_all));
+    }
+    if pts.cut_at > want_all {
+        return Err(format!("--taie-la {} e dupa ultimul pas ({})", pts.cut_at, want_all));
     }
 
     // 2. The start file, as the package's `start_f32.kgr`: Kronos's keys + the `kronos.*` keys of the way back.
@@ -194,6 +236,97 @@ pub(super) fn run_with(
             s.symbols_seen
         ));
     };
+    // P6-417: (loss, norm) of every step, kept in the checkpoint: `LongRun` (Cyber-GPU, private fields) is rebuilt
+    // from them on `--reia` without computing anything again.
+    let mut history: Vec<f32> = Vec::new();
+    let point_path = dir.map(|d| format!("{}/punct.ck", d));
+    let mut resumed_from = 0u64;
+    if pts.resume {
+        let path = point_path.as_deref().ok_or_else(|| String::from("--reia cere --dosar"))?;
+        let ck = super::punct_control::load(path)?;
+        let meta = |key: &str| -> Result<String, String> {
+            ck.meta
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .ok_or_else(|| format!("{}: lipseste cheia {}", path, key))
+        };
+        let num = |key: &str| -> Result<u64, String> {
+            meta(key)?.parse::<u64>().map_err(|_| format!("{}: cheia {} nu e un numar", path, key))
+        };
+        if meta("fel")? != POINT_KIND {
+            return Err(format!("{}: nu e un punct de control kronos-sim (fel {})", path, meta("fel")?));
+        }
+        if meta("rulare")? != name || meta("reteta")? != recipe_label || num("vocabular")? != vocab as u64 {
+            return Err(format!(
+                "{}: e al altei rulari ({}, {}, vocabular {})",
+                path,
+                meta("rulare")?,
+                meta("reteta")?,
+                meta("vocabular")?
+            ));
+        }
+        let done = num("pas")?;
+        let n_t = params.len();
+        if done == 0 || done > want_all || ck.tensors.len() != 1 + 6 * n_t {
+            return Err(format!("{}: pasul {} sau {} tensori nu se potrivesc", path, done, ck.tensors.len()));
+        }
+        let (hn, hist) = &ck.tensors[0];
+        if hn != "istoric" || hist.len() as u64 != 2 * done {
+            return Err(format!("{}: istoricul pasilor nu se potriveste", path));
+        }
+        // The six groups, in the order they were written: board weights, m, v; oracle weights, m, v.
+        {
+            let mut groups: [&mut Vec<Vec<f32>>; 6] =
+                [&mut params, &mut adam.m, &mut adam.v, &mut o_params, &mut o_adam.m, &mut o_adam.v];
+            for (g, dst) in groups.iter_mut().enumerate() {
+                for (j, t) in dst.iter_mut().enumerate() {
+                    let (tn, src) = &ck.tensors[1 + g * n_t + j];
+                    if *tn != format!("{}.{}", POINT_GROUPS[g], j) || src.len() != t.len() {
+                        return Err(format!("{}: tensorul {} nu se potriveste", path, tn));
+                    }
+                    t.copy_from_slice(src);
+                }
+            }
+        }
+        adam.t = num("adam_t")? as u32;
+        o_adam.t = num("oracol_adam_t")? as u32;
+        worst_loss = f64::from_bits(u64::from_str_radix(&meta("abatere_pierderi")?, 16).map_err(|_| format!("{}: abaterea", path))?);
+        // The loop, the windows and the progress rows again, without the steps' arithmetic.
+        for (s, pair) in hist.chunks_exact(2).enumerate() {
+            let (step, phase) = match run.next(now) {
+                Next::Step { step, phase, .. } => (step, phase),
+                Next::Stop(r) => return Err(format!("reluarea: bucla s-a oprit la pasul {} ({:?})", s + 1, r)),
+            };
+            match phase {
+                Phase::Patches => {
+                    phases.0 += 1;
+                    source(step - 1, phase, (n + 1) * k, B)?;
+                }
+                Phase::Tokens => {
+                    phases.1 += 1;
+                    source(step - 1, phase, T + 1, B)?;
+                }
+            }
+            now += STEP_S;
+            match run.after_step(pair[0], pair[1], now)? {
+                After::Continue => {}
+                After::Signal(sn) | After::Stop(_, sn) => {
+                    snapshots += 1;
+                    snap_row(&sn, rows, &mut csv);
+                }
+            }
+            if guard_at != 0 && step == guard_at {
+                run.stop_guard(&format!("paznicul de proba la pasul {}", step));
+            }
+        }
+        history.extend_from_slice(hist);
+        resumed_from = done;
+        rows.push(format!(
+            "antrenare kronos-sim: O1-6 reluare: punctul de control {} citit (pasul {}, AdamW t = {}); bucla, ferestrele si progresul refacute fara calcul pana la pasul {}",
+            path, done, adam.t, done
+        ));
+    }
     loop {
         let (step, lr, phase) = match run.next(now) {
             Next::Step { step, lr, phase } => (step, lr, phase),
@@ -245,6 +378,50 @@ pub(super) fn run_with(
         }
         if guard_at != 0 && step == guard_at {
             run.stop_guard(&format!("paznicul de proba la pasul {}", step));
+        }
+        history.push(out.loss);
+        history.push(out.norm);
+        if let (Some(path), true) = (point_path.as_deref(), pts.every != 0 && step % pts.every == 0) {
+            let mut meta = alloc::vec![
+                (String::from("fel"), String::from(POINT_KIND)),
+                (String::from("rulare"), String::from(name)),
+                (String::from("reteta"), String::from(recipe_label)),
+                (String::from("vocabular"), format!("{}", vocab)),
+                (String::from("pas"), format!("{}", step)),
+                (String::from("adam_t"), format!("{}", adam.t)),
+                (String::from("oracol_adam_t"), format!("{}", o_adam.t)),
+                (String::from("abatere_pierderi"), format!("{:016x}", worst_loss.to_bits())),
+            ];
+            meta.push((String::from("faza"), String::from(phase_word(phase))));
+            let mut tensors = alloc::vec![(String::from("istoric"), history.clone())];
+            for (g, group) in [&params, &adam.m, &adam.v, &o_params, &o_adam.m, &o_adam.v].iter().enumerate() {
+                for (j, t) in group.iter().enumerate() {
+                    tensors.push((format!("{}.{}", POINT_GROUPS[g], j), t.clone()));
+                }
+            }
+            if let Some(d) = dir {
+                match crate::fs::create(d, crate::fs::Kind::Dir) {
+                    Ok(()) | Err(crate::fs::FsError::AlreadyExists) => {}
+                    Err(e) => return Err(format!("{}: {}", d, e.message())),
+                }
+            }
+            let (bytes, sha) = super::punct_control::save(path, &super::punct_control::Checkpoint { meta, tensors })?;
+            rows.push(format!(
+                "antrenare kronos-sim: O1-6 punct de control la pasul {}: {} ({} octeti, SHA-256 {}), scris cu golirea sigura si recitit ACEIASI BITI",
+                step,
+                path,
+                bytes,
+                &sha[..16]
+            ));
+        }
+        if pts.cut_at != 0 && step == pts.cut_at {
+            let last = if pts.every != 0 { step - step % pts.every } else { 0 };
+            rows.push(format!(
+                "antrenare kronos-sim: O1-6 TAIAT dupa pasul {} (pana de curent simulata): fara model si fara rezultat; ultimul punct de control: {}",
+                step,
+                if last == 0 { String::from("niciunul") } else { format!("pasul {}", last) }
+            ));
+            return Ok(same_start && worst_loss <= TOL_LOSS && last != 0);
         }
     }
     let sum = run.finish(now);
@@ -303,6 +480,14 @@ pub(super) fn run_with(
         Ok((diff, keys_ok, back.len() == params.len()))
     };
     let (diff, keys_ok, count_ok) = check_model(&model)?;
+    if resumed_from != 0 {
+        rows.push(format!(
+            "antrenare kronos-sim: O1-6 rularea reluata de la pasul {} a ajuns la pasul {}: modelul SHA-256 {}",
+            resumed_from,
+            sum.steps,
+            &super::antrenare::sha256_hex(&model)[..16]
+        ));
+    }
     let model_ok = diff == 0 && keys_ok && count_ok;
     rows.push(format!(
         "antrenare kronos-sim: O1-4 modelul KGR1 F32 ({} octeti, SHA-256 {}): recitit {} (greutati diferite {}), cheile startului {} (doar sursa noua)",

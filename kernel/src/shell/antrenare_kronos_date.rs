@@ -178,7 +178,7 @@ fn run(pack: &str, root: &str, guard_at: u64, dir: Option<&str>, rows: &mut Vec<
     };
     let label = format!("{}/reteta.json", pack);
     let at = rows.len();
-    let res = super::antrenare_kronos::run_with("kronos-date", json, &label, vocab, &mut real, guard_at, dir, rows);
+    let res = super::antrenare_kronos::run_with("kronos-date", json, &label, vocab, &mut real, guard_at, dir, super::antrenare_kronos::Points::default(), rows);
     for r in rows[at..].iter_mut() {
         if let Some(rest) = r.strip_prefix("antrenare kronos-sim:") {
             *r = format!("antrenare kronos-date:{}", rest);

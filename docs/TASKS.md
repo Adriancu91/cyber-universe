@@ -52,8 +52,12 @@ Reguli:
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
 - [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`) și P6-399 pasul 5 (proba ~30 min).
-- [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, discul propriu (checkpoint-urile), managerul de lucrări;
-  B-007 (testul de stres); oprirea la `i7-citit`.
+- [x] **P6-417** C191-10, prima bucată — discul propriu (punctele de control): `antrenare kronos-sim --dosar <cale>
+  --punct-la N` scrie `punct.ck` (CYBKCK01, golirea sigură) la fiecare N pași; `--taie-la K` = pana simulată; `--reia`
+  continuă de la ultimul punct (bucla `LongRun` refăcută din istoricul pierderilor) → același model bit cu bit ca rularea
+  fără pană (SHA `03fdea09…`, `progres.csv` identic). Gata 9 dec, QEMU `antrenare-kronos-reluare`. Plan: `docs/plans/P6-417.md`.
+- [ ] **C191-10** Etapa 3, uneltele rămase: punctele de control și la `kronos-date` (aceleași opțiuni) și în bucăți pentru
+  modelul mare; agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
 
 ## Deschise dinainte (păstrate din coada veche)
 - [~] **P6-388** P6-386 pasul 4: testul de pe placă pe nucleul rezervat (`sched::on_reserved`). Cod gata pe `wip/P6-386-p4`;
