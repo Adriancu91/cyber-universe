@@ -6,13 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 00:35 – 00:55 RO** — făcută **C191-5 = P6-414** (CI în trepte, SG-2 / SG-3), commit pe `main` fără `[candidat]`
-  (nimic nou pentru placă). **De acum un push NU mai face Release:** push / PR = verificarea (toate scenariile fără
-  `tests/istoric.txt`); Release-ul `os-NNN` vine din rularea de noapte (02:41 ora României, doar dacă `main` are cod nou față
-  de ultimul `os-NNN`) sau la cerere (`workflow_dispatch` pe `main`, release bifat); istoricul (7 scenarii vechi) rulează
-  duminică la 00:23. Jobul `hotarare` din `ci.yml` alege treapta; `tools/shard.py --treapta / --matrice / --verifica`,
-  `tools/test.sh --treapta`. D-017 înlocuiește D-013. Teste: `shard.py --proba` / `--verifica`, `hotarare` simulat pe 8 cazuri,
-  QEMU `boot` în treapta oficială. Plan: `docs/plans/P6-414.md`; detalii: `docs/jurnal/2026-12.md`.
+- **2026-12-09 02:35 – 03:15 RO** — **P6-415 = CI roșu (a)** și **P6-416 = C191-8**. CI 639 (`ee34ede`) pica la `prima-pornire`
+  (cursă: desktop-ul își scria rândul DUPĂ ce pornea fereastra; acum îl scrie înainte, `user/src/bin/desktop.rs`); CI 638
+  (`0be9865`) avea testele verzi, dar Release-ul `os-638` a fost refuzat (`HTTP 403` la `gh release create`, ca la os-549;
+  `ci.yml` neschimbat la permisiuni; din P6-414 push-ul nu mai face Release). Fixul: `df21c04` → **CI 640**. C191-8:
+  verdictul pe „`std` pentru OS” = D-018 (direcția DA, `SYS_FUTEX` DA ca al doilea pas al sesiunii OS, stiva din `sys/cyber`;
+  lucrul doar cu „da”-ul lui Adrian). Nimic nou pentru placă. Detalii: `docs/jurnal/2026-12.md`.
+  Istoric: 00:35 – 00:55 RO P6-414 (CI în trepte; push = verificare, Release pe noapte 00:41 UTC sau la cerere; D-017).
   Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; aceeași pornire, în ordine; martor + 2 variante, E10) —
   forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
   - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
@@ -24,8 +24,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; ultimul CI verde **631** (42 / 42 joburi), ultimul Release **`os-631`** (`91cdc64`). CI 632–637 anulate
-  de concurență; **CI 638** (`0be9865`, P6-413) în lucru cu `ci.yml` vechi (la verde face încă Release-ul `os-638`, cu E10).
-  Rularea P6-414 e prima cu treptele (verificare, fără Release); prima rulare de noapte: 10 dec 02:41.
+  de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
+  P6-415); **CI 640** (`df21c04`) = verificarea fixului. Release-ul următor (cu E10): rularea de noapte (00:41 UTC).
 - **Pe placă (workstation, RTX 3070 Ti):** antrenarea #513 pe datele reale ale lui Kronos, lot 6:
   - martorul: **70,2 ms pe pas = 43 753 simb/s** (~112 % din Windows), două rulări identice bit cu bit;
   - F7 (FlashAttention, `--pas-atentie-fa`): 63,9 ms pe pas (48 069 simb/s), dar **oprit**: abaterea pierderii
@@ -49,11 +49,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **E10 (P6-413):** intră în Release-ul următor. La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
-- **P6-414 de urmărit:** prima rulare de noapte (10 dec, 00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
+- **De urmărit (a):** CI 640 verde? Rularea de noapte (`schedule`) a făcut Release-ul? Dacă și ea primește `403` la
+  `gh release create`: la Blocaje, „aștept: setarea repo-ului Workflow permissions = Read and write” (doar Adrian).
+- **P6-414 de urmărit:** prima rulare de noapte (00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
   părți + `stick` și Release-ul `os-NNN`; săptămânal (13 dec, 22:23 UTC) părțile `istoric-1..6`. Dacă una pică din cauza
   fișierului `ci.yml`: CI roșu = prioritatea (a). Mutări noi în `tests/istoric.txt` doar cu cele 4 condiții și motivul pe rând.
 - Apoi restul **Cozii** din `docs/TASKS.md`: C191-6 (unirea N2) așteaptă PREDAREA laboratorului; C191-7 așteaptă „da” / SG-7;
-  următoarea liberă = **C191-8** (verdictul pe propunerea „`std` pentru OS”, `idei/` din hub). `--baza` se schimbă odată cu
+  C191-8 gata (D-018); următoarea liberă = **C191-10** (uneltele etapei 3) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
