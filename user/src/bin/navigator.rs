@@ -118,6 +118,8 @@ struct Pic {
     w: usize,
     h: usize,
     px: Vec<u32>,
+    /// A background that is an SVG document: drawn by paint at its tile's size (`px` is then empty).
+    svg: Option<cyber_web::svg::Svg>,
 }
 
 /// The page as the engine sees it: the DOM, its styles, the laid-out boxes and what to draw.
@@ -139,6 +141,9 @@ struct Page {
     /// The pictures (`img src`), resolved, with their elements; not tried yet (None), failed (Some(None)), decoded.
     images: Vec<String>,
     img_nodes: Vec<NodeId>,
+    /// The background pictures (`background-image: url()`), after the `img` ones in `images` / `pics`: each
+    /// address as the styles hold it (the key paint asks for).
+    bg_keys: Vec<String>,
     pics: Vec<Option<Option<Pic>>>,
     forms: Vec<html::Form>,
     /// Links, fields and buttons in page order, with their elements: what Tab goes through and clicks find.
@@ -165,6 +170,7 @@ fn empty_page() -> Page {
         links: Vec::new(),
         images: Vec::new(),
         img_nodes: Vec::new(),
+        bg_keys: Vec::new(),
         pics: Vec::new(),
         forms: Vec::new(),
         targets: Vec::new(),
@@ -200,28 +206,50 @@ struct Browser {
 /// The pictures of a page, for layout (their sizes) and painting (their pixels).
 struct PicSet<'a> {
     nodes: &'a [NodeId],
+    bg_keys: &'a [String],
     pics: &'a [Option<Option<Pic>>],
 }
 
-impl PicSet<'_> {
-    fn get(&self, node: NodeId) -> Option<&Pic> {
-        let i = self.nodes.iter().position(|&n| n == node)?;
+impl<'a> PicSet<'a> {
+    fn of(page: &'a Page) -> PicSet<'a> {
+        PicSet { nodes: &page.img_nodes, bg_keys: &page.bg_keys, pics: &page.pics }
+    }
+
+    fn at(&self, i: usize) -> Option<&Pic> {
         match self.pics.get(i) {
             Some(Some(Some(p))) => Some(p),
             _ => None,
         }
     }
+
+    fn get(&self, node: NodeId) -> Option<&Pic> {
+        self.at(self.nodes.iter().position(|&n| n == node)?)
+    }
 }
 
 impl Resources for PicSet<'_> {
     fn image_size(&self, node: NodeId) -> Option<(f32, f32)> {
-        self.get(node).map(|p| (p.w as f32, p.h as f32))
+        self.get(node).filter(|p| p.w > 0).map(|p| (p.w as f32, p.h as f32))
+    }
+
+    fn url_size(&self, url: &str) -> Option<(f32, f32)> {
+        self.url_picture(url).map(|p| (p.1 as f32, p.2 as f32))
     }
 }
 
 impl Images for PicSet<'_> {
     fn picture(&self, node: NodeId) -> Option<(&[u32], usize, usize)> {
-        self.get(node).map(|p| (&p.px[..], p.w, p.h))
+        self.get(node).filter(|p| p.w > 0).map(|p| (&p.px[..], p.w, p.h))
+    }
+
+    fn url_picture(&self, url: &str) -> Option<(&[u32], usize, usize)> {
+        let i = self.bg_keys.iter().position(|k| k == url)?;
+        self.at(self.nodes.len() + i).filter(|p| p.w > 0).map(|p| (&p.px[..], p.w, p.h))
+    }
+
+    fn url_vector(&self, url: &str) -> Option<&cyber_web::svg::Svg> {
+        let i = self.bg_keys.iter().position(|k| k == url)?;
+        self.at(self.nodes.len() + i).and_then(|p| p.svg.as_ref())
     }
 }
 
@@ -263,7 +291,7 @@ fn load_fonts() -> FontSet {
 fn shrink(p: png::Picture) -> Pic {
     let step = p.width.div_ceil(PIC_MAX_W).max(p.height.div_ceil(PIC_MAX_H)).max(1);
     if step == 1 {
-        return Pic { w: p.width, h: p.height, px: p.pixels };
+        return Pic { w: p.width, h: p.height, px: p.pixels, svg: None };
     }
     let (w, h) = (p.width.div_ceil(step), p.height.div_ceil(step));
     let mut px = alloc::vec![0u32; w * h];
@@ -272,7 +300,19 @@ fn shrink(p: png::Picture) -> Pic {
             px[y * w + x] = p.pixels[(y * step).min(p.height - 1) * p.width + (x * step).min(p.width - 1)];
         }
     }
-    Pic { w, h, px }
+    Pic { w, h, px, svg: None }
+}
+
+/// An SVG picture: a background keeps the document (paint draws it at the size it gets), an `<img>` is drawn
+/// once at its default size.
+fn svg_picture(data: &[u8], bg: bool) -> Result<Pic, String> {
+    let svg = cyber_web::svg::Svg::from_bytes(data).ok_or_else(|| String::from("SVG necitit"))?;
+    if bg {
+        return Ok(Pic { w: 0, h: 0, px: Vec::new(), svg: Some(svg) });
+    }
+    let (w, h) = svg.default_size();
+    let (w, h) = (((w + 0.5) as usize).clamp(1, PIC_MAX_W), ((h + 0.5) as usize).clamp(1, PIC_MAX_H));
+    Ok(Pic { w, h, px: svg.render(w, h), svg: None })
 }
 
 /// White space collapsed (for titles).
@@ -282,6 +322,25 @@ fn collapse(s: &str) -> String {
 
 fn is_text_field(kind: &str) -> bool {
     matches!(kind, "" | "text" | "search" | "email" | "url" | "tel" | "number" | "password")
+}
+
+/// Adds the stylesheet `text` found at `url`: first the sheets it @imports (when their media match, up to
+/// MAX_SHEETS fetches and four levels deep), then the sheet itself, its url() addresses made absolute.
+fn add_sheet(text: &str, url: &str, dev: &Device, fetch: &mut dyn FnMut(&str) -> Option<String>, fetched: &mut usize, out: &mut Vec<Sheet>, depth: usize) {
+    let mut sheet = Sheet::parse(text, Origin::Author);
+    sheet.resolve_urls(&|v| html::resolve(url, v).unwrap_or_else(|| String::from(v)));
+    for (imp, m) in &sheet.imports {
+        if depth >= 4 || *fetched >= MAX_SHEETS || !media::eval(m, dev) {
+            continue;
+        }
+        *fetched += 1;
+        if let Some(iu) = html::resolve(url, imp)
+            && let Some(t) = fetch(&iu)
+        {
+            add_sheet(&t, &iu, dev, fetch, fetched, out, depth + 1);
+        }
+    }
+    out.push(sheet);
 }
 
 /// One stylesheet of the page, in page order.
@@ -349,7 +408,8 @@ fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut d
                 }
             }
             "img" => {
-                if let Some(s) = attr("src").filter(|s| !s.is_empty()) {
+                // (Inside <picture> the chosen <source>, else srcset or src.)
+                if let Some(s) = cyber_web::html::image_url(&doc, n) {
                     page.images.push(html::resolve(&base, s).unwrap_or_else(|| String::from(s)));
                     page.img_nodes.push(n);
                 }
@@ -429,36 +489,41 @@ fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut d
             _ => {}
         }
     }
-    // The stylesheets, in page order (a linked one's @import first, one level deep).
+    // The stylesheets, in page order (each one's @import sheets before it).
     let mut sheets = Vec::new();
     let mut fetched = 0;
     for s in sources {
         match s {
-            SheetSrc::Inline(t) => sheets.push(Sheet::parse(&t, Origin::Author)),
+            SheetSrc::Inline(t) => add_sheet(&t, &base, &dev, fetch, &mut fetched, &mut sheets, 0),
             SheetSrc::Link(u) => {
                 if fetched >= MAX_SHEETS {
                     continue;
                 }
                 fetched += 1;
-                let Some(t) = fetch(&u) else { continue };
-                let sheet = Sheet::parse(&t, Origin::Author);
-                for (imp, m) in &sheet.imports {
-                    if fetched >= MAX_SHEETS || !media::eval(m, &dev) {
-                        continue;
-                    }
-                    fetched += 1;
-                    if let Some(t) = html::resolve(&u, imp).and_then(|iu| fetch(&iu)) {
-                        sheets.push(Sheet::parse(&t, Origin::Author));
-                    }
+                if let Some(t) = fetch(&u) {
+                    add_sheet(&t, &u, &dev, fetch, &mut fetched, &mut sheets, 0);
                 }
-                sheets.push(sheet);
             }
         }
     }
     page.sheets = sheets.len();
     let styles = style_document(&doc, &sheets, dev);
+    // The background pictures the styles ask for (each address once; inline ones are relative to the page).
+    for &n in &order {
+        let Some(s) = styles.get(n) else { continue };
+        // The images of ::before / ::after content too.
+        let generated = [styles.before(n), styles.after(n)].into_iter().flatten().flat_map(|g| g.content.iter().flat_map(|c| c.iter()));
+        let generated: Vec<alloc::rc::Rc<str>> = generated.filter_map(|it| if let cyber_web::css::props::ContentItem::Url(u) = it { Some(alloc::rc::Rc::from(u.as_str())) } else { None }).collect();
+        for u in s.background_layers().into_iter().filter_map(|l| l.url).chain(generated) {
+            if u.is_empty() || page.bg_keys.iter().any(|k| **k == *u) {
+                continue;
+            }
+            page.images.push(html::resolve(&base, &u).unwrap_or_else(|| String::from(&*u)));
+            page.bg_keys.push(String::from(&*u));
+        }
+    }
     page.pics = page.images.iter().map(|_| None).collect();
-    let pics = PicSet { nodes: &page.img_nodes, pics: &page.pics };
+    let pics = PicSet::of(&page);
     let lay = cyber_web::layout::layout(&doc, &styles, fonts, &pics, PAGE_W as f32, PAGE_H as f32);
     let list = paint::build(&lay);
     page.engine = Some(Engine { doc, styles, lay, list });
@@ -469,7 +534,7 @@ impl Page {
     /// Lays the page out again (a picture arrived and has its size now).
     fn relayout(&mut self, fonts: &FontSet) {
         let Some(e) = self.engine.as_mut() else { return };
-        let pics = PicSet { nodes: &self.img_nodes, pics: &self.pics };
+        let pics = PicSet { nodes: &self.img_nodes, bg_keys: &self.bg_keys, pics: &self.pics };
         e.lay = cyber_web::layout::layout(&e.doc, &e.styles, fonts, &pics, PAGE_W as f32, PAGE_H as f32);
         e.list = paint::build(&e.lay);
     }
@@ -608,15 +673,35 @@ fn normalise(typed: &str) -> String {
     s
 }
 
+/// A PNG with its transparency kept, in the form paint takes: 0xTTRRGGBB, TT = 255 - alpha, the color not
+/// premultiplied (`png::decode_alpha` gives it composited over white).
+fn decode_with_alpha(data: &[u8]) -> Result<png::Picture, String> {
+    let (mut p, alpha) = png::decode_alpha(data)?;
+    if !alpha.is_empty() {
+        for (v, &a) in p.pixels.iter_mut().zip(alpha.iter()) {
+            let a = a as u32;
+            // Over white: shown = c * a / 255 + (255 - a), so c = (shown - (255 - a)) * 255 / a.
+            let back = |c: u32| if a == 0 { 0 } else { ((c + a).saturating_sub(255) * 255 / a).min(255) };
+            *v = (255 - a) << 24 | back(*v >> 16 & 0xFF) << 16 | back(*v >> 8 & 0xFF) << 8 | back(*v & 0xFF);
+        }
+    }
+    Ok(p)
+}
+
+/// A picture in the form paint takes; PNG and GIF keep their transparency (what is under them shows through).
 fn decode_picture(data: &[u8]) -> Result<png::Picture, String> {
     if png::is_png(data) {
-        png::decode(data)
+        decode_with_alpha(data)
     } else if jpeg::is_jpeg(data) {
         jpeg::decode(data)
     } else if bmp::is_bmp(data) {
         bmp::decode(data)
     } else if gif::is_gif(data) {
-        gif::decode(data)
+        let (mut p, alpha) = gif::decode_alpha(data)?;
+        for (v, &a) in p.pixels.iter_mut().zip(alpha.iter()) {
+            *v |= (255 - a as u32) << 24;
+        }
+        Ok(p)
     } else if webp::is_webp(data) {
         webp::decode(data)
     } else {
@@ -790,7 +875,11 @@ impl Browser {
             let h = format!("<html><head><title>{}</title></head><body style=\"margin:8px\"><img src=\"{}\" alt=\"{}\"></body></html>", escape(&name), escape(&url), escape(&name));
             self.page = self.local_page(&url, &h, false);
             if let Some(p) = self.page.pics.first_mut() {
-                *p = Some(decode_picture(&resp.body).ok().map(shrink));
+                *p = Some(if cyber_web::svg::is_svg(&resp.body) {
+                    svg_picture(&resp.body, false).ok()
+                } else {
+                    decode_picture(&resp.body).ok().map(shrink)
+                });
             }
             self.page.relayout(&self.fonts);
         } else {
@@ -861,14 +950,30 @@ impl Browser {
             return false;
         }
         let url = self.page.images[i].clone();
-        let result = web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/webp, image/bmp", MAX_PICTURE)
-            .map_err(|e| e.to_string())
-            .and_then(|r| if r.status == 200 { decode_picture(&r.body) } else { Err(format!("serverul a raspuns {}", r.status)) });
+        let bg = i >= self.page.img_nodes.len();
+        // A data: URL carries the picture itself; anything else is fetched.
+        let body = match cyber_web::dataurl::parse(&url) {
+            Some((_, bytes)) => Ok(bytes),
+            None => web_get::get(&url, "GET", &[], self.address.as_deref(), "image/png, image/jpeg, image/gif, image/webp, image/bmp, image/svg+xml", MAX_PICTURE)
+                .map_err(|e| e.to_string())
+                .and_then(|r| if r.status != 200 { Err(format!("serverul a raspuns {}", r.status)) } else { Ok(r.body) }),
+        };
+        let result = body.and_then(|body| if cyber_web::svg::is_svg(&body) { svg_picture(&body, bg) } else { decode_picture(&body).map(shrink) });
+        // A data: URL is shown by its start only.
+        let url = if url.len() > 40 && url.starts_with("data:") { format!("{}…", url.chars().take(30).collect::<String>()) } else { url };
         match result {
             Ok(p) => {
-                println!("navigator: imaginea {} ({}x{}) din {}", i + 1, p.width, p.height, url);
-                self.page.pics[i] = Some(Some(shrink(p)));
-                self.page.relayout(&self.fonts);
+                let kind = if bg { "imaginea de fundal" } else { "imaginea" };
+                if p.svg.is_some() {
+                    println!("navigator: {} {} (SVG) din {}", kind, i + 1, url);
+                } else {
+                    println!("navigator: {} {} ({}x{}) din {}", kind, i + 1, p.w, p.h, url);
+                }
+                self.page.pics[i] = Some(Some(p));
+                // A background does not change the layout: drawing again is enough.
+                if !bg {
+                    self.page.relayout(&self.fonts);
+                }
             }
             Err(e) => {
                 println!("navigator: imaginea {}: {}", i + 1, e);
@@ -1298,7 +1403,7 @@ impl Browser {
         self.scroll = self.scroll.min(self.max_scroll());
         if let Some(e) = self.page.engine.as_ref() {
             let extra = self.overlay();
-            let pics = PicSet { nodes: &self.page.img_nodes, pics: &self.page.pics };
+            let pics = PicSet::of(&self.page);
             let mut t = paint::Target { pixels: &mut c.pixels[PAGE_Y * W..(PAGE_Y + PAGE_H) * W], width: PAGE_W, height: PAGE_H, stride: W, scroll_x: 0.0, scroll_y: self.scroll as f32 };
             paint::draw(&e.list, &mut t, &self.fonts, &pics);
             paint::draw(&extra, &mut t, &self.fonts, &pics);

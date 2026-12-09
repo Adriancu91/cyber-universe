@@ -117,9 +117,9 @@ fn html5lib_tree_construction() {
                         Some(("math", n)) => (Ns::MathMl, n),
                         _ => (Ns::Html, ctx.as_str()),
                     };
-                    parse_fragment(&c.data, ns, name, Options { scripting })
+                    parse_fragment(&c.data, ns, name, Options { scripting, xml: false })
                 }
-                None => parse(&c.data, Options { scripting }),
+                None => parse(&c.data, Options { scripting, xml: false }),
             };
             let mut got = String::new();
             dump(&doc, Document::ROOT, 0, &mut got);
@@ -139,4 +139,24 @@ fn html5lib_tree_construction() {
     eprintln!("{}", per_file.join("\n"));
     eprintln!("arbore html5lib: {} trec, {} pica ({:.1} %)", pass, fail, 100.0 * pass as f64 / (pass + fail) as f64);
     assert!(fail == 0, "{} teste ale arborelui pica", fail);
+}
+
+#[test]
+fn xml_namespace_prefixes_on_svg_elements() {
+    let doc = parse(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><svg:svg xmlns:svg="http://www.w3.org/2000/svg" height="5"><svg:rect width="1" height="1"/></svg:svg><p>x</p></body></html>"#, Options { xml: true, ..Options::default() });
+    let mut out = String::new();
+    dump(&doc, Document::ROOT, 0, &mut out);
+    assert!(out.contains("<svg svg>"), "{out}");
+    assert!(out.contains("<svg rect>"), "{out}");
+    assert!(out.contains("<p>"), "{out}");
+}
+
+#[test]
+fn xml_keeps_table_parts_where_written() {
+    // XML has none of HTML's table repairs: a cell outside a table stays in its div, a row gets no tbody.
+    let doc = parse(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><div><td>a</td></div><table><tr><td>b</td></tr></table></body></html>"#, Options { xml: true, ..Options::default() });
+    let mut out = String::new();
+    dump(&doc, Document::ROOT, 0, &mut out);
+    assert!(out.contains("<div>\n|       <td>"), "{out}");
+    assert!(!out.contains("<tbody>"), "{out}");
 }

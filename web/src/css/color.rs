@@ -1,11 +1,13 @@
 //! `<color>` values, written from CSS Color Level 4 §4–§8: hex, named colors, `transparent`, `currentcolor`,
-//! the system colors we need, and the functions rgb() / rgba() / hsl() / hsla() / hwb()
-//! (both the legacy comma syntax and the modern space syntax with `none` and `/ alpha`).
+//! the system colors (and the deprecated ones, as §6.3 maps them), and the functions rgb() / rgba() / hsl() / hsla() /
+//! hwb() (both the legacy comma syntax and the modern space syntax with `none` and `/ alpha`), lab() / lch() /
+//! oklab() / oklch() and color() (converted to sRGB in `colorspace`).
 
+use super::colorspace;
 use super::named_colors::NAMED;
 use super::parser::{self, Cv};
 use super::tokenizer::Token;
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 /// sRGB with channels in 0..=255 (not rounded) and alpha in 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +67,7 @@ pub fn parse(cv: &Cv) -> Option<Color> {
     match cv {
         Cv::Token(Token::Hash(h, _)) => hex(h).map(Color::Rgba),
         Cv::Token(Token::Ident(name)) => keyword(name),
+        Cv::Function(name, args) if name.eq_ignore_ascii_case("color-mix") => color_mix(args).map(Color::Rgba),
         Cv::Function(name, args) => function(name, args).map(Color::Rgba),
         _ => None,
     }
@@ -83,32 +86,56 @@ fn hex(h: &str) -> Option<Rgba> {
 }
 
 /// The system colors (CSS Color 4 §6.2) with the values of a light theme.
+/// The deprecated ones (§6.3) have the value of the color they map to. Sorted, for the binary search.
 const SYSTEM: &[(&str, [u8; 3])] = &[
     ("accentcolor", [0, 102, 204]),
     ("accentcolortext", [255, 255, 255]),
+    ("activeborder", BUTTON_BORDER),
+    ("activecaption", CANVAS),
     ("activetext", [255, 0, 0]),
-    ("buttonborder", [118, 118, 118]),
-    ("buttonface", [239, 239, 239]),
-    ("buttontext", [0, 0, 0]),
-    ("canvas", [255, 255, 255]),
-    ("canvastext", [0, 0, 0]),
+    ("appworkspace", CANVAS),
+    ("background", CANVAS),
+    ("buttonborder", BUTTON_BORDER),
+    ("buttonface", BUTTON_FACE),
+    ("buttonhighlight", BUTTON_FACE),
+    ("buttonshadow", BUTTON_FACE),
+    ("buttontext", CANVAS_TEXT),
+    ("canvas", CANVAS),
+    ("canvastext", CANVAS_TEXT),
+    ("captiontext", CANVAS_TEXT),
     ("field", [255, 255, 255]),
     ("fieldtext", [0, 0, 0]),
-    ("graytext", [109, 109, 109]),
+    ("graytext", GRAY_TEXT),
     ("highlight", [181, 213, 255]),
     ("highlighttext", [0, 0, 0]),
+    ("inactiveborder", BUTTON_BORDER),
+    ("inactivecaption", CANVAS),
+    ("inactivecaptiontext", GRAY_TEXT),
+    ("infobackground", CANVAS),
+    ("infotext", CANVAS_TEXT),
     ("linktext", [0, 0, 238]),
     ("mark", [255, 255, 0]),
     ("marktext", [0, 0, 0]),
+    ("menu", CANVAS),
+    ("menutext", CANVAS_TEXT),
+    ("scrollbar", CANVAS),
     ("selecteditem", [0, 102, 204]),
     ("selecteditemtext", [255, 255, 255]),
-    ("threeddarkshadow", [118, 118, 118]),
-    ("threedface", [240, 240, 240]),
-    ("threedhighlight", [255, 255, 255]),
-    ("threedlightshadow", [192, 192, 192]),
-    ("threedshadow", [160, 160, 160]),
+    ("threeddarkshadow", BUTTON_BORDER),
+    ("threedface", BUTTON_FACE),
+    ("threedhighlight", BUTTON_BORDER),
+    ("threedlightshadow", BUTTON_BORDER),
+    ("threedshadow", BUTTON_BORDER),
     ("visitedtext", [85, 26, 139]),
+    ("window", CANVAS),
+    ("windowframe", BUTTON_BORDER),
+    ("windowtext", CANVAS_TEXT),
 ];
+const CANVAS: [u8; 3] = [255, 255, 255];
+const CANVAS_TEXT: [u8; 3] = [0, 0, 0];
+const BUTTON_BORDER: [u8; 3] = [118, 118, 118];
+const BUTTON_FACE: [u8; 3] = [239, 239, 239];
+const GRAY_TEXT: [u8; 3] = [109, 109, 109];
 
 fn keyword(name: &str) -> Option<Color> {
     let mut buf = [0u8; 24];
@@ -253,6 +280,13 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> [f64; 3] {
 
 fn function(name: &str, list: &[Cv]) -> Option<Rgba> {
     let name = name.to_ascii_lowercase();
+    // color(<space> c1 c2 c3 [/ alpha]): the space first.
+    let (space, list) = if name == "color" {
+        let i = list.iter().position(|c| !c.is_ws())?;
+        (Some(list[i].ident()?.to_ascii_lowercase()), &list[i + 1..])
+    } else {
+        (None, list)
+    };
     let (v, alpha, legacy) = args(list)?;
     let a = alpha_of(alpha)?;
     match name.as_str() {
@@ -309,6 +343,129 @@ fn function(name: &str, list: &[Cv]) -> Option<Rgba> {
             };
             Some(Rgba { r: ch[0] * 255.0, g: ch[1] * 255.0, b: ch[2] * 255.0, a })
         }
+        "lab" | "lch" | "oklab" | "oklch" if !legacy => {
+            // A percentage's reference (§8, §9): L, then a / b or chroma.
+            let ok = name.starts_with("ok");
+            let (l_ref, ab_ref, c_ref) = if ok { (1.0, 0.4, 0.4) } else { (100.0, 125.0, 150.0) };
+            let num = |x: Arg, r: f64| -> Option<f64> {
+                match x {
+                    Arg::Num(n) => Some(n),
+                    Arg::Pct(p) => Some(p / 100.0 * r),
+                    Arg::None => Some(0.0),
+                    Arg::Deg(_) => None,
+                }
+            };
+            let l = clamp(num(v[0], l_ref)?, 0.0, l_ref);
+            let (a2, b2) = if name.ends_with("lch") {
+                let c = num(v[1], c_ref)?.max(0.0);
+                colorspace::polar(c, hue_of(v[2])?)
+            } else {
+                (num(v[1], ab_ref)?, num(v[2], ab_ref)?)
+            };
+            let ch = if ok { colorspace::oklab(l, a2, b2) } else { colorspace::lab(l, a2, b2) };
+            Some(Rgba { r: ch[0] * 255.0, g: ch[1] * 255.0, b: ch[2] * 255.0, a })
+        }
+        "color" if !legacy => {
+            let mut c = [0.0; 3];
+            for (o, x) in c.iter_mut().zip(&v) {
+                *o = match x {
+                    Arg::Num(n) => *n,
+                    Arg::Pct(p) => p / 100.0,
+                    Arg::None => 0.0,
+                    Arg::Deg(_) => return None,
+                };
+            }
+            let ch = colorspace::predefined(space.as_deref()?, c)?;
+            Some(Rgba { r: ch[0] * 255.0, g: ch[1] * 255.0, b: ch[2] * 255.0, a })
+        }
         _ => None,
     }
+}
+
+/// `color-mix(in <space> [<hue> hue]?, <color> <percentage>?, <color> <percentage>?)` (CSS Color 5 §2): mixed with
+/// premultiplied alpha in that space. `currentcolor` inside is not supported (the mix is dropped).
+fn color_mix(list: &[Cv]) -> Option<Rgba> {
+    let parts: Vec<Vec<&Cv>> = list.split(|c| matches!(c, Cv::Token(Token::Comma))).map(|p| p.iter().filter(|c| !c.is_ws()).collect()).collect();
+    let [head, one, two] = parts.as_slice() else { return None };
+    let id = |c: &&Cv| c.ident().map(|s| s.to_ascii_lowercase());
+    if head.first().and_then(id).as_deref() != Some("in") {
+        return None;
+    }
+    let space = head.get(1).and_then(id)?;
+    let polar = matches!(space.as_str(), "lch" | "oklch" | "hsl");
+    let method = match head.len() {
+        2 => String::from("shorter"),
+        4 if polar && head.get(3).and_then(id).as_deref() == Some("hue") => head.get(2).and_then(id)?,
+        _ => return None,
+    };
+    if !matches!(method.as_str(), "shorter" | "longer" | "increasing" | "decreasing") {
+        return None;
+    }
+    let side = |p: &[&Cv]| -> Option<(Rgba, Option<f64>)> {
+        let mut color = None;
+        let mut pct = None;
+        for c in p {
+            match c {
+                Cv::Token(Token::Percentage(n)) if pct.is_none() && (0.0..=100.0).contains(&n.value) => pct = Some(n.value),
+                _ if color.is_none() => match parse(c)? {
+                    Color::Rgba(r) => color = Some(r),
+                    Color::Current => return None,
+                },
+                _ => return None,
+            }
+        }
+        Some((color?, pct))
+    };
+    let (c1, p1) = side(one)?;
+    let (c2, p2) = side(two)?;
+    let (p1, p2) = match (p1, p2) {
+        (None, None) => (50.0, 50.0),
+        (Some(a), None) => (a, 100.0 - a),
+        (None, Some(b)) => (100.0 - b, b),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let sum = p1 + p2;
+    if sum <= 0.0 {
+        return None;
+    }
+    let mult = if sum < 100.0 { sum / 100.0 } else { 1.0 };
+    let (w1, w2) = (p1 / sum, p2 / sum);
+    let to = |c: Rgba| colorspace::from_srgb(&space, [c.r / 255.0, c.g / 255.0, c.b / 255.0]);
+    let (mut v1, mut v2) = (to(c1)?, to(c2)?);
+    // The hue's index (polar spaces), and a missing hue taking the other one's.
+    let hi = if space == "hsl" { 0 } else { 2 };
+    if polar {
+        if v1[hi].is_nan() {
+            v1[hi] = if v2[hi].is_nan() { 0.0 } else { v2[hi] };
+        }
+        if v2[hi].is_nan() {
+            v2[hi] = v1[hi];
+        }
+        let d = v2[hi] - v1[hi];
+        match method.as_str() {
+            "shorter" if d > 180.0 => v1[hi] += 360.0,
+            "shorter" if d < -180.0 => v2[hi] += 360.0,
+            "longer" if (0.0..180.0).contains(&d) && d != 0.0 => v1[hi] += 360.0,
+            "longer" if (-180.0..0.0).contains(&d) => v2[hi] += 360.0,
+            "increasing" if d < 0.0 => v2[hi] += 360.0,
+            "decreasing" if d > 0.0 => v1[hi] += 360.0,
+            _ => {}
+        }
+    }
+    let a = c1.a * w1 + c2.a * w2;
+    let mut v = [0.0; 3];
+    for i in 0..3 {
+        v[i] = if polar && i == hi {
+            v1[i] * w1 + v2[i] * w2
+        } else if a > 0.0 {
+            (v1[i] * c1.a * w1 + v2[i] * c2.a * w2) / a
+        } else {
+            0.0
+        };
+    }
+    if polar {
+        v[hi] -= floor(v[hi] / 360.0) * 360.0;
+    }
+    let ch = colorspace::to_srgb(&space, v)?;
+    Some(Rgba { r: ch[0] * 255.0, g: ch[1] * 255.0, b: ch[2] * 255.0, a: a * mult })
 }

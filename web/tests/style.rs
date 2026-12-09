@@ -138,7 +138,7 @@ fn shorthands() {
     let c = s("#c");
     assert_eq!(c.background_color, rgb(255, 255, 255));
     assert_eq!(c.background_image.as_deref(), Some("x.png"));
-    assert_eq!(c.background_repeat, Repeat::NoRepeat);
+    assert_eq!(c.background_repeat, (Repeat::NoRepeat, Repeat::NoRepeat));
     assert_eq!(c.background_position, (Lp::Pct(100.0), Lp::Pct(0.0)));
     assert_eq!(c.list_style_type, "square");
     assert!(c.list_style_inside);
@@ -176,7 +176,8 @@ fn invalid_values_are_dropped() {
     assert_eq!(p.width, None);
     assert_eq!(p.display, Display::InlineBlock);
     assert_eq!(p.padding[0], Lp::ZERO);
-    assert_eq!(p.font_size, 20.0);
+    // var(--x) with no --x: invalid at computed-value time, so font-size is unset (inherited), not the earlier 20px.
+    assert_eq!(p.font_size, 16.0);
     assert_eq!(p.text_align, TextAlign::Center);
     assert!(!p.visible);
 }
@@ -288,4 +289,185 @@ fn ancestor_filter_changes_nothing() {
             }
         }
     }
+}
+
+#[test]
+fn custom_properties_and_var() {
+    let html = r#"<style>
+        :root { --main: rgb(0, 128, 0); --gap: 7px; --pad: var(--gap); }
+        p { color: var(--main); margin: var(--gap) 0 var(--missing, 3px); padding-left: var(--pad) }
+        .over { --main: blue }
+        .cycle { --a: var(--b); --b: var(--a); color: var(--a, red) }
+        .bad { color: var(--nothing) }
+        .init { --main: initial; color: var(--main, rgb(1, 2, 3)) }
+        .shortfb { margin: var(--none, 1px 2px) }
+    </style><div class=over><p id=a>x</p></div><p id=b>y</p>
+    <div style="color: rgb(9,9,9)"><p class=cycle id=c>z</p><p class=bad id=d>w</p></div><p class=init id=e>v</p>
+    <p class=shortfb id=f>s</p>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("#b").color, rgb(0, 128, 0));
+    assert_eq!(s("#a").color, rgb(0, 0, 255));
+    assert_eq!(s("#b").margin[0], Some(Lp::Px(7.0)));
+    assert_eq!(s("#b").margin[2], Some(Lp::Px(3.0)));
+    assert_eq!(s("#b").padding[3], Lp::Px(7.0));
+    // A cycle makes both invalid: the fallback is used.
+    assert_eq!(s("#c").color, rgb(255, 0, 0));
+    // Invalid at computed-value time: color is inherited (unset).
+    assert_eq!(s("#d").color, rgb(9, 9, 9));
+    assert_eq!(s("#e").color, rgb(1, 2, 3));
+    assert_eq!(s("#f").margin[1], Some(Lp::Px(2.0)));
+    assert_eq!(s("#f").margin[0], Some(Lp::Px(1.0)));
+}
+
+#[test]
+fn math_functions() {
+    let html = r#"<style>
+        html { font-size: 10px }
+        p { font-size: calc(1rem + 4px); margin-top: calc(2em - 4px); margin-left: calc((10px + 2px) * 3);
+            padding-top: min(5px, 2em); padding-left: clamp(1px, 50vw, 100px); z-index: calc(3 / 2);
+            line-height: calc(1em * 2); width: calc(100% - 20px); max-width: min(100%, 600px) }
+        .bad { margin-top: calc(10px + 5); margin-left: calc(10px -5px); padding-top: calc(10px * 2px) }
+    </style><p id=a>x</p><p id=b class=bad>y</p>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    let a = s("#a");
+    assert_eq!(a.font_size, 14.0);
+    assert_eq!(a.margin[0], Some(Lp::Px(24.0)));
+    assert_eq!(a.margin[3], Some(Lp::Px(36.0)));
+    assert_eq!(a.padding[0], Lp::Px(5.0));
+    assert_eq!(a.padding[3], Lp::Px(100.0));
+    assert_eq!(a.z_index, Some(2));
+    assert_eq!(a.line_height, LineHeight::Px(28.0));
+    assert_eq!(a.width.unwrap().resolve(500.0), 480.0);
+    assert_eq!(a.max_width.unwrap().resolve(500.0), 500.0);
+    assert_eq!(a.max_width.unwrap().resolve(1000.0), 600.0);
+    // Invalid expressions are dropped at parse time: the earlier declarations stay.
+    let b = s("#b");
+    assert_eq!(b.margin[0], Some(Lp::Px(24.0)));
+    assert_eq!(b.margin[3], Some(Lp::Px(36.0)));
+    assert_eq!(b.padding[0], Lp::Px(5.0));
+}
+
+#[test]
+fn logical_shorthands() {
+    let html = r#"<style>
+        p { border-block: 3px solid red; border-inline-start: 2px dotted blue; inset-inline: 5px 7px; inset-block: 1px;
+            border-inline-end-width: 4px; border-inline-end-style: solid }
+    </style><p>x</p>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let p = st.get(find(&d, "p")).unwrap().clone();
+    assert_eq!(p.border_width, [3.0, 4.0, 3.0, 2.0]);
+    assert_eq!(p.inset, [Some(Lp::Px(1.0)), Some(Lp::Px(7.0)), Some(Lp::Px(1.0)), Some(Lp::Px(5.0))]);
+}
+
+#[test]
+fn several_background_layers() {
+    let html = r#"<style>
+        #a { background: url(top.png) no-repeat right 10px / 20px auto, linear-gradient(red, blue), url(under.png) #0f0 }
+        #b { background-image: url(1.png), url(2.png), url(3.png); background-repeat: repeat-x, no-repeat }
+        #c { background: url(x.png), url(y.png); background-image: none }
+        #d { background-position: left, right bottom }
+    </style><div id=a></div><div id=b></div><div id=c></div><div id=d></div>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    let a = s("#a").background_layers();
+    assert_eq!(a.len(), 3);
+    assert_eq!(a[0].url.as_deref(), Some("top.png"));
+    assert_eq!(a[0].repeat, (Repeat::NoRepeat, Repeat::NoRepeat));
+    assert_eq!(a[0].position, (Lp::Pct(100.0), Lp::Px(10.0)));
+    assert_eq!(a[0].size, BgSize::Lens(Some(Lp::Px(20.0)), None));
+    assert!(a[1].gradient.is_some() && a[1].url.is_none());
+    assert_eq!(a[1].repeat, (Repeat::Repeat, Repeat::Repeat));
+    assert_eq!(a[2].url.as_deref(), Some("under.png"));
+    assert_eq!(s("#a").background_color, rgb(0, 255, 0));
+    // Shorter lists repeat over the images.
+    let b = s("#b").background_layers();
+    assert_eq!(b.iter().map(|l| l.repeat.0).collect::<Vec<_>>(), [Repeat::Repeat, Repeat::NoRepeat, Repeat::Repeat]);
+    assert_eq!(b[2].url.as_deref(), Some("3.png"));
+    // A single later value drops the earlier layers.
+    let c = s("#c");
+    assert_eq!(c.background_layers().len(), 1);
+    assert!(!c.has_background_image());
+    assert!(c.background_more.as_ref().is_none_or(|m| m.images.is_empty()));
+    assert_eq!(s("#d").background_more.as_ref().unwrap().pos_x, [Lp::Pct(100.0)]);
+}
+
+#[test]
+fn rec2020_colors_and_whole_turns() {
+    // rec2020 decodes with the plain 2.4 power: 0.1264752 is sRGB #141414. A whole turn is exactly no rotation.
+    let html = r#"<div id=a style="color: color(rec2020 0.1264752 0.1264752 0.1264752); transform: rotate(360deg)"></div>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = st.get(find(&d, "#a")).unwrap().clone();
+    assert!((s.color.r - 20.0).abs() < 0.01 && (s.color.g - 20.0).abs() < 0.01 && (s.color.b - 20.0).abs() < 0.01, "{:?}", s.color);
+    assert_eq!(&*s.transform, &[TOp::Matrix([1.0, 0.0, -0.0, 1.0, 0.0, 0.0])]);
+}
+
+#[test]
+fn a_counter_with_too_many_arguments_is_invalid() {
+    // counter(name, style, more) drops the whole declaration; ::first-line rules make a first-line style.
+    let (d, st) = styled(r#"<style>p::before { content: "ok" } p::before { content: counter(c, square, x) } p::first-line { color: green }</style><p>t</p>"#, DESKTOP);
+    let p = find(&d, "p");
+    assert_eq!(st.before(p).unwrap().content.as_ref().map(|c| c.len()), Some(1));
+    assert_eq!(st.first_line(p).unwrap().color, rgb(0, 128, 0));
+}
+
+#[test]
+fn monospace_alone_makes_medium_thirteen_pixels() {
+    // Keyword sizes follow the family (13px medium for monospace alone); lengths do not.
+    let (d, st) = styled(r#"<pre id=a>x</pre><pre id=b style="font-family: monospace, monospace">x</pre><div style="font-family: monospace"><p id=c style="font-family: serif">x</p><p id=e style="font-size: 2em">x</p></div><pre id=f style="font-size: 20px">x</pre>"#, DESKTOP);
+    let fs = |q: &str| st.get(find(&d, q)).unwrap().font_size;
+    assert_eq!((fs("#a"), fs("#b"), fs("#c"), fs("#e"), fs("#f")), (13.0, 16.0, 16.0, 26.0, 20.0));
+}
+
+#[test]
+fn margin_trim_keywords_make_bits() {
+    let (d, st) = styled(r#"<p id=a style="margin-trim: block">x</p><p id=b style="margin-trim: block-end inline-start">x</p><p id=c style="margin-trim: block block-start">x</p>"#, DESKTOP);
+    let t = |q: &str| st.get(find(&d, q)).unwrap().margin_trim;
+    assert_eq!((t("#a"), t("#b"), t("#c")), (3, 6, 0));
+}
+
+#[test]
+fn multi_keyword_display() {
+    let (d, st) = styled(r#"<div id=a style="display: inline flex"></div><div id=b style="display: flow-root inline"></div><div id=c style="display: list-item block"></div><div id=e style="display: inline list-item"></div><div id=f style="display: block block"></div>"#, DESKTOP);
+    let s = |sel: &str| st.get(find(&d, sel)).unwrap().display;
+    assert_eq!(s("#a"), Display::InlineFlex);
+    assert_eq!(s("#b"), Display::InlineBlock);
+    assert_eq!(s("#c"), Display::ListItem);
+    // Not supported (an inline list item) or invalid: the declaration is dropped.
+    assert_eq!(s("#e"), Display::Block);
+    assert_eq!(s("#f"), Display::Block);
+}
+
+#[test]
+fn flow_start_and_contain() {
+    let (d, st) = styled(r#"<div id=a style="justify-content: flow-end; contain: content"></div><div id=b style="contain: strict size"></div>"#, DESKTOP);
+    let a = st.get(find(&d, "#a")).unwrap();
+    assert_eq!(a.justify_content, cyber_web::style::Align::FlexEnd);
+    assert_eq!(a.contain, 1 | 2 | 16);
+    // strict with another keyword is invalid.
+    assert_eq!(st.get(find(&d, "#b")).unwrap().contain, 0);
+}
+
+#[test]
+fn line_clamp_and_webkit_form_share_the_value() {
+    // The later of the two wins; the -webkit- one works only in a vertical -webkit-box. `<integer> auto` is read.
+    let (d, st) = styled(
+        r#"<div id=a style="line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4"></div>
+        <div id=b style="line-clamp:4;-webkit-line-clamp:3"></div><div id=c style="line-clamp:3 auto"></div>"#,
+        DESKTOP,
+    );
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("#a").used_line_clamp(), Some(4));
+    assert_eq!(s("#b").used_line_clamp(), None);
+    assert_eq!((s("#c").used_line_clamp(), s("#c").line_clamp_auto), (Some(3), true));
+}
+
+#[test]
+fn header_cells_centre_unless_an_alignment_is_inherited() {
+    let html = r#"<table><tr><th id=a>a</th></tr></table><table style="text-align:end"><tr><th id=b>b</th></tr></table>"#;
+    let (d, st) = styled(html, DESKTOP);
+    let s = |q: &str| st.get(find(&d, q)).unwrap().clone();
+    assert_eq!(s("#a").text_align, TextAlign::Center);
+    assert_eq!(s("#b").text_align, TextAlign::End);
 }

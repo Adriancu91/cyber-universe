@@ -63,6 +63,8 @@ pub struct Node {
 pub struct Document {
     pub nodes: Vec<Node>,
     pub quirks: Quirks,
+    /// Parsed as XML (XHTML): attribute names keep their case.
+    pub xml: bool,
 }
 
 impl Default for Document {
@@ -75,7 +77,7 @@ impl Document {
     pub const ROOT: NodeId = 0;
 
     pub fn new() -> Document {
-        Document { nodes: alloc::vec![Node { parent: None, children: Vec::new(), data: NodeData::Document }], quirks: Quirks::No }
+        Document { nodes: alloc::vec![Node { parent: None, children: Vec::new(), data: NodeData::Document }], quirks: Quirks::No, xml: false }
     }
 
     pub fn create(&mut self, data: NodeData) -> NodeId {

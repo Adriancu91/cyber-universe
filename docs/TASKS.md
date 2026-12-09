@@ -46,8 +46,8 @@ Reguli:
 - [x] **P6-415** CI roșu (a): CI 639 `prima-pornire` pica la cursa dintre desktop și fereastra lui (desktop-ul își scrie
   acum rândul înainte s-o pornească); CI 638 Release refuzat 403 (tokenul rulării de push; push-ul nu mai face Release,
   D-017). Gata 9 dec (scenariul de 3 ori + `desktop`). Plan: `docs/plans/P6-415.md`.
-- [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`, vârful `03bf0b4c`) — PREDAREA laboratorului a venit (9 dec 19:40); după
-  decizia lui Adrian din 9 dec 19:04 vine **după** treptele C191-7 (o luăm când treapta în lucru așteaptă proba).
+- [x] **C191-6 = P6-424** Unirea N2 (`wip/tuf-navigator-n2`, vârful `03bf0b4c`, PREDAREA laboratorului 9 dec 19:40) în `main`,
+  fără conflicte, după CI 649; QEMU local 9 / 9 (`web`, `navigator*`, `net`, `layout-boot-usb`, `boot`, `antrenare-copiaza-date`). Plan: `docs/plans/P6-424.md`.
 - [~] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă — „da” al lui Adrian 9 dec 19:04
   (prima prioritate): trepte 5 min → 30 min → 2 h → o noapte, fiecare cu `CERERE DE PROBĂ`; următoarea doar după una curată.
   - [x] **P6-423** treapta 1 (~5 min): `antrenare copiaza-date` (datele lui Kronos de pe stick pe `CYBERDATE`, verificate

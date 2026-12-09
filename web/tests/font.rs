@@ -155,3 +155,35 @@ fn show() {
         }
     }
 }
+
+#[test]
+fn ex_and_ch_come_from_the_regular_faces() {
+    let s = set();
+    let m = s.width("0", &{
+        let mut st = cyber_web::style::ComputedStyle::initial();
+        st.font_family = vec![String::from("monospace")].into();
+        st.font_size = 100.0;
+        st
+    });
+    let (ex, ch) = cyber_web::font::unit_ratios(Generic::Mono);
+    assert!((ch * 100.0 - m).abs() < 0.01, "{ch} {m}");
+    assert!(ex > 0.4 && ex < 0.6, "{ex}");
+}
+
+#[test]
+fn horizontal_edges_fall_on_whole_pixels() {
+    // The hyphen is a bar: at sizes where its edges would land between pixels, its rows are still all or nothing.
+    let s = set();
+    let mut st = cyber_web::style::ComputedStyle::initial();
+    st.font_family = vec![String::from("sans-serif")].into();
+    let face = s.pick(&st);
+    let g = s.face(face.index).glyph_index('-');
+    for size in [13.0, 17.0, 23.3] {
+        let bm = s.render(face, g, size, 0.0);
+        let mid = bm.w / 2;
+        for y in 0..bm.h {
+            let v = bm.at(mid, y);
+            assert!(v < 5 || v > 250, "size {size}, row {y}: {v}");
+        }
+    }
+}

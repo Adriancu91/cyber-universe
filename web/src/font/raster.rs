@@ -111,12 +111,23 @@ impl Acc {
     }
 
     fn finish(self) -> Vec<u8> {
+        self.finish_rule(false)
+    }
+
+    /// The coverage of each pixel: the winding number clamped to 1 (non-zero), or folded so that odd windings are
+    /// inside and even ones outside (even-odd).
+    fn finish_rule(self, even_odd: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.w * self.h);
         for row in 0..self.h {
             let mut sum = 0.0f32;
             for c in 0..self.w {
                 sum += self.cells[row * (self.w + 2) + c];
-                let v = sum.abs().min(1.0);
+                let v = if even_odd {
+                    let f = sum.abs() % 2.0;
+                    if f <= 1.0 { f } else { 2.0 - f }
+                } else {
+                    sum.abs().min(1.0)
+                };
                 out.push((v * 255.0 + 0.5) as u8);
             }
         }
@@ -124,7 +135,7 @@ impl Acc {
     }
 }
 
-fn libm_sqrt(v: f32) -> f32 {
+pub(crate) fn libm_sqrt(v: f32) -> f32 {
     // `f32::sqrt` is not in core; Newton's method is plenty for a piece count.
     if v <= 0.0 {
         return 0.0;
@@ -134,6 +145,16 @@ fn libm_sqrt(v: f32) -> f32 {
         x = 0.5 * (x + v / x);
     }
     x
+}
+
+/// The coverage of closed outlines given as straight edges (x0, y0, x1, y1) in pixels (y down) over a `w` × `h`
+/// bitmap; edges may lie partly outside it.
+pub fn coverage(lines: &[(f32, f32, f32, f32)], w: usize, h: usize, even_odd: bool) -> Vec<u8> {
+    let mut acc = Acc { w, h, cells: vec![0.0; (w + 2) * h] };
+    for &(x0, y0, x1, y1) in lines {
+        acc.line(x0, y0, x1, y1);
+    }
+    acc.finish_rule(even_odd)
 }
 
 /// Rasterizes `segs` (font units, y up) with `bbox` = (xmin, ymin, xmax, ymax) in font units.
@@ -149,7 +170,27 @@ pub fn rasterize(segs: &[Seg], bbox: (f32, f32, f32, f32), p: Place) -> Bitmap {
         let b = [bbox.2 * s + p.skew * bbox.1 * s, bbox.2 * s + p.skew * bbox.3 * s];
         (a[0].min(a[1]) + p.dx, b[0].max(b[1]) + p.dx + e)
     };
-    let (ytop, ybot) = (-(bbox.3 * s), -(bbox.1 * s) + e * 0.0);
+    // Light vertical hinting: the outline's horizontal edges fall on whole pixels (from the baseline), the points
+    // between them move in proportion, as the "slight" hinting of desktop renderers does.
+    let mut edges: Vec<f32> = segs.iter().filter_map(|g| if let Seg::Line(_, ay, _, by) = *g { (ay == by).then_some(ay) } else { None }).collect();
+    edges.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
+    edges.dedup();
+    let snap = |y: f32| -> f32 {
+        let px = |v: f32| -(v * s);
+        let rounded = |v: f32| libm_floor(px(v) + 0.5) as f32;
+        match edges.iter().position(|&ed| ed >= y) {
+            None if edges.is_empty() => px(y),
+            Some(i) if edges[i] == y => rounded(y),
+            Some(0) => px(y) + rounded(edges[0]) - px(edges[0]),
+            None => px(y) + rounded(edges[edges.len() - 1]) - px(edges[edges.len() - 1]),
+            Some(i) => {
+                let (lo, hi) = (edges[i - 1], edges[i]);
+                let t = (y - lo) / (hi - lo);
+                rounded(lo) + (rounded(hi) - rounded(lo)) * t
+            }
+        }
+    };
+    let (ytop, ybot) = (snap(bbox.3).min(-(bbox.3 * s)), snap(bbox.1).max(-(bbox.1 * s)));
     let left = libm_floor(x0);
     let top = libm_floor(ytop);
     let w = (libm_ceil(x1) - left).max(0) as usize + 1;
@@ -159,7 +200,7 @@ pub fn rasterize(segs: &[Seg], bbox: (f32, f32, f32, f32), p: Place) -> Bitmap {
     }
     let mut acc = Acc { w, h, cells: vec![0.0; (w + 2) * h] };
     let (ox, oy) = (p.dx - left as f32, -top as f32);
-    let tx = |x: f32, y: f32| (x * s + p.skew * y * s + ox, oy - y * s);
+    let tx = |x: f32, y: f32| (x * s + p.skew * y * s + ox, oy + snap(y));
     let passes: &[f32] = if e > 0.0 { &[0.0, 0.5, 1.0] } else { &[0.0] };
     for &k in passes {
         let shift = k * e;

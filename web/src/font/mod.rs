@@ -8,6 +8,7 @@ use crate::layout::Fonts;
 use crate::style::ComputedStyle;
 use alloc::{collections::BTreeMap, rc::Rc, vec::Vec};
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicU32, Ordering};
 pub use raster::{Bitmap, Place};
 pub use ttf::{Font, Seg};
 
@@ -20,12 +21,28 @@ pub enum Slot {
     BoldItalic,
 }
 
+/// The `ex` and `ch` sizes (in em) of the regular face of each generic family, as f32 bits (0: no face yet). Kept
+/// here for the style code, which computes lengths without the font set.
+static FONT_RATIOS: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+
+/// (ex, ch) in em for a generic family: from its regular face once one is added, else the usual fallbacks.
+pub fn unit_ratios(g: Generic) -> (f32, f32) {
+    let (ex, ch) = (FONT_RATIOS[g as usize * 2].load(Ordering::Relaxed), FONT_RATIOS[g as usize * 2 + 1].load(Ordering::Relaxed));
+    if ex != 0 && ch != 0 {
+        return (f32::from_bits(ex), f32::from_bits(ch));
+    }
+    if g == Generic::Ahem { (0.8, 1.0) } else { (0.5, 0.5) }
+}
+
 /// The generic families a page can ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Generic {
     Sans,
     Serif,
     Mono,
+    /// The `Ahem` test font of the web-platform tests (each glyph an em square): only when one is added, as the
+    /// WPT runner does from the test checkout; elsewhere a page asking for it gets the sans-serif faces.
+    Ahem,
 }
 
 /// A face chosen for a style, plus what has to be made up.
@@ -86,6 +103,17 @@ impl FontSet {
     /// Adds a face for some generic families and a style. The bytes live as long as the program.
     pub fn add(&mut self, data: &'static [u8], families: &[Generic], slot: Slot) -> Result<(), ttf::Error> {
         let f = Font::parse(data)?;
+        if slot == Slot::Regular
+            && let Some(x) = f.x_height
+        {
+            let em = f32::from(f.units_per_em.max(1));
+            let ex = f32::from(x) / em;
+            let ch = f32::from(f.advance(f.glyph_index('0'))) / em;
+            for &g in families {
+                FONT_RATIOS[g as usize * 2].store(ex.to_bits(), Ordering::Relaxed);
+                FONT_RATIOS[g as usize * 2 + 1].store(ch.to_bits(), Ordering::Relaxed);
+            }
+        }
         self.faces.push(f);
         let i = self.faces.len() - 1;
         for &g in families {
@@ -107,6 +135,7 @@ impl FontSet {
         for f in families {
             let f = f.to_ascii_lowercase();
             match f.as_str() {
+                "ahem" => return Generic::Ahem,
                 "monospace" | "ui-monospace" => return Generic::Mono,
                 "serif" | "ui-serif" => return Generic::Serif,
                 "sans-serif" | "system-ui" | "ui-sans-serif" | "-apple-system" | "blinkmacsystemfont" => return Generic::Sans,
@@ -195,8 +224,10 @@ impl FontSet {
             if let Some(p) = prev {
                 x += f.kerning(p, g) as f32 * s;
             }
-            out.push(Placed { face, glyph: g, x, below });
-            x += f.advance(g) as f32 * s + extra + letter;
+            // A space the face lacks is drawn blank (as a plain space), not as the missing-glyph box.
+            let drawn = if matches!(c, '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}') && !f.has_char(c) { f.glyph_index(' ') } else { g };
+            out.push(Placed { face, glyph: drawn, x, below });
+            x += advance_of(f, g, c) as f32 * s + extra + letter;
             if c == ' ' || c == '\u{a0}' {
                 x += word;
             }
@@ -221,7 +252,7 @@ impl FontSet {
             if let Some(p) = prev {
                 units += f.kerning(p, g) as i32;
             }
-            units += f.advance(g) as i32;
+            units += advance_of(f, g, c) as i32;
             prev = Some(g);
             n += 1;
         }
@@ -266,6 +297,36 @@ impl FontSet {
 
 use raster::libm_floor;
 
+/// East Asian wide and fullwidth characters (UAX #11, the main blocks).
+fn wide(c: char) -> bool {
+    matches!(c as u32, 0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1B000..=0x1B2FF | 0x20000..=0x3FFFD)
+}
+
+/// A glyph's advance in font units; a wide character the face lacks takes one em, as it would in the fallback
+/// font a page expects for it (its box is drawn in that space).
+fn advance_of(f: &ttf::Font<'_>, g: u16, c: char) -> u16 {
+    if f.has_char(c) {
+        return f.advance(g);
+    }
+    // Space separators the face lacks: their usual widths, in fractions of the em.
+    let em = f32::from(f.units_per_em);
+    let frac = match c {
+        '\u{2000}' | '\u{2002}' => 0.5,
+        '\u{2001}' | '\u{2003}' => 1.0,
+        '\u{2004}' => 1.0 / 3.0,
+        '\u{2005}' => 0.25,
+        '\u{2006}' => 1.0 / 6.0,
+        '\u{2007}' => return f.advance(f.glyph_index('0')),
+        '\u{2008}' => return f.advance(f.glyph_index('.')),
+        '\u{2009}' => 0.2,
+        '\u{200A}' => 0.1,
+        '\u{205F}' => 4.0 / 18.0,
+        _ if wide(c) => 1.0,
+        _ => return f.advance(g),
+    };
+    (em * frac) as u16
+}
+
 impl Fonts for FontSet {
     fn width(&self, text: &str, style: &ComputedStyle) -> f32 {
         if self.faces.is_empty() {
@@ -280,5 +341,13 @@ impl Fonts for FontSet {
         }
         let (a, d, _) = self.vmetrics(self.pick(style), style.font_size);
         (a, d)
+    }
+
+    fn normal_line_height(&self, style: &ComputedStyle) -> f32 {
+        if self.faces.is_empty() {
+            return style.font_size * 1.2;
+        }
+        let (a, d, g) = self.vmetrics(self.pick(style), style.font_size);
+        a + d + g
     }
 }

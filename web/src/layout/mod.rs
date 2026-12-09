@@ -8,9 +8,12 @@
 
 pub mod block;
 pub mod build;
+pub mod flex;
+pub mod grid;
 pub mod inline;
 pub mod intrinsic;
 pub mod position;
+pub mod punct;
 pub mod table;
 
 use crate::dom::{Document, NodeId};
@@ -21,7 +24,7 @@ pub type BoxId = usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A block container (block, list-item, flow-root, and at N1 also flex / grid).
+    /// A block container (block, list-item, flow-root, flex and grid containers).
     Block,
     /// An anonymous block wrapping inline content next to blocks (CSS 2.1 §9.2.1.1).
     AnonBlock,
@@ -138,6 +141,18 @@ pub struct Line {
     pub pieces: Vec<Piece>,
 }
 
+/// A table column's style and its column group's.
+pub type ColStyle = (Option<Rc<ComputedStyle>>, Option<Rc<ComputedStyle>>);
+
+/// One side of a cell's collapsed border (CSS 2.1 §17.6.2): its width, style and color (of style `src`).
+#[derive(Clone, Debug)]
+pub struct CBorder {
+    pub width: f32,
+    pub style: crate::style::BorderStyle,
+    pub color: crate::css::color::Color,
+    pub src: Rc<ComputedStyle>,
+}
+
 #[derive(Clone, Debug)]
 pub struct LBox {
     pub kind: Kind,
@@ -149,8 +164,31 @@ pub struct LBox {
     pub inlines: Vec<Inline>,
     /// Table captions.
     pub captions: Vec<BoxId>,
+    /// A table's columns from `<col>` / `<colgroup>`: their widths (None: auto).
+    pub cols: Vec<Option<crate::style::Lp>>,
+    /// The styles of those columns: (the `<col>`, its `<colgroup>`).
+    pub col_styles: Vec<ColStyle>,
+    /// A cell's first column.
+    pub col: u32,
+    /// A table's caption heights above and below: its background and borders are only around the rows.
+    pub captions_h: (f32, f32),
+    /// A table row's row group: its background is drawn under the row (CSS 2.1 §17.5.1, layer 3).
+    pub group: Option<Rc<ComputedStyle>>,
+    /// A cell of a table with collapsed borders: its original style (the borders are resolved from it) and the
+    /// resolved borders of its four sides (top, right, bottom, left), drawn centred on the grid lines.
+    pub border_src: Option<Rc<ComputedStyle>>,
+    pub collapsed: Option<Rc<[CBorder; 4]>>,
     /// Replaced elements: the intrinsic size, when known.
     pub intrinsic: Option<(f32, f32)>,
+    /// The intrinsic size is a default one without a ratio (an `<iframe>`, an `<svg>` without one).
+    pub no_ratio: bool,
+    /// A ratio but no natural width or height (an `<svg>` with only a viewBox): an auto size fills the
+    /// containing block's width (CSS 2.1 §10.3.2); `intrinsic` is then only its default size.
+    pub fills: bool,
+    /// An `<svg>` element in the page: the picture it draws.
+    pub svg: Option<Rc<crate::svg::Svg>>,
+    /// An image from generated content (`content: url(...)`): its address.
+    pub url: Option<Rc<str>>,
     /// An outside list marker: its text and the box whose style draws it.
     pub marker: Option<(String, Rc<ComputedStyle>)>,
     pub colspan: u16,
@@ -162,9 +200,17 @@ pub struct LBox {
     pub marker_at: Option<(f32, f32)>,
     /// True for formatting roots: their children's coordinates are relative to this box's content box.
     pub root: bool,
+    /// Past a `line-clamp`: not shown.
+    pub clamped: bool,
+    /// The inline boxes cut by a block inside them whose parts here start after it (true) or end before it (false):
+    /// those parts have no edges on that side (CSS 2.1 §9.2.1.1).
+    pub cuts: Vec<(BoxId, bool)>,
     /// The baseline of the first / last line inside, relative to the content box top (for inline-block and table cells).
     pub first_baseline: Option<f32>,
     pub last_baseline: Option<f32>,
+    /// The ::first-line style that applies to this box's first line, with the style of the element it belongs to
+    /// (text whose color is that element's takes the first line's color).
+    pub first_line: Option<(Rc<ComputedStyle>, Rc<ComputedStyle>)>,
 }
 
 impl LBox {
@@ -176,14 +222,28 @@ impl LBox {
             children: Vec::new(),
             inlines: Vec::new(),
             captions: Vec::new(),
+            cols: Vec::new(),
+            col_styles: Vec::new(),
+            col: 0,
+            captions_h: (0.0, 0.0),
+            group: None,
+            border_src: None,
+            collapsed: None,
             intrinsic: None,
+            no_ratio: false,
+            fills: false,
+            svg: None,
+            url: None,
             marker: None,
             colspan: 1,
             rowspan: 1,
             frame: Frame::default(),
             lines: Vec::new(),
             marker_at: None,
+            first_line: None,
             root: false,
+            clamped: false,
+            cuts: Vec::new(),
             first_baseline: None,
             last_baseline: None,
         }
@@ -196,12 +256,20 @@ pub trait Fonts {
     fn width(&self, text: &str, style: &ComputedStyle) -> f32;
     /// (ascent, descent) of the style's font, in pixels, both positive.
     fn metrics(&self, style: &ComputedStyle) -> (f32, f32);
+    /// `line-height: normal` for the style's font: its ascent + descent + line gap (CSS Inline 3 §5.1).
+    fn normal_line_height(&self, style: &ComputedStyle) -> f32 {
+        style.font_size * 1.2
+    }
 }
 
 /// What layout asks about the page's resources.
 pub trait Resources {
     /// The natural size of an image element, when it is loaded.
     fn image_size(&self, node: NodeId) -> Option<(f32, f32)>;
+    /// The natural size of an image by its address (generated content), when it is loaded.
+    fn url_size(&self, _url: &str) -> Option<(f32, f32)> {
+        None
+    }
 }
 
 pub struct NoResources;
@@ -234,6 +302,8 @@ pub struct Layout {
     pub width: f32,
     /// For every DOM node, the boxes it produced (an inline element split around blocks has several).
     pub of_node: Vec<Vec<BoxId>>,
+    /// The document is in quirks mode.
+    pub quirks: bool,
 }
 
 impl Layout {
@@ -246,7 +316,7 @@ impl Layout {
 pub fn layout(doc: &Document, styles: &Styles, fonts: &dyn Fonts, res: &dyn Resources, width: f32, height: f32) -> Layout {
     let mut lay = build::build(doc, styles, fonts, res, (width, height));
     if let Some(root) = lay.root {
-        let mut cx = block::Cx { fonts, boxes: &mut lay.boxes, viewport: (width, height), abs: Vec::new(), widths: alloc::collections::BTreeMap::new() };
+        let mut cx = block::Cx { fonts, boxes: &mut lay.boxes, viewport: (width, height), abs: Vec::new(), widths: alloc::collections::BTreeMap::new(), doc_root: Some(root), icb_h: None, grid_sub: Default::default(), clamping: false, clamp_n: None, given_h: None, grid_rows_hint: None, quirks: lay.quirks, stretch_open: (false, false) };
         block::layout_root(&mut cx, root, width, height);
         let abs = core::mem::take(&mut cx.abs);
         finish(&mut lay, root);

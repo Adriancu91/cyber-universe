@@ -20,6 +20,9 @@ pub struct PDecl {
     pub prop: Prop,
     pub value: Sv,
     pub important: bool,
+    /// From a flow-relative inline property (margin-inline-start, inset-inline…): left and right trade places in
+    /// a right-to-left element (CSS Logical Properties 1 §4).
+    pub flip: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -44,7 +47,9 @@ pub fn decls_from(list: &[parser::Declaration]) -> Vec<PDecl> {
     let mut out = Vec::new();
     for d in list {
         if let Some(lh) = props::parse_declaration(&d.name, &d.value) {
-            out.extend(lh.into_iter().map(|(prop, value)| PDecl { prop, value, important: d.important }));
+            let n = d.name.to_ascii_lowercase();
+            let flip = n.contains("-inline") && !n.ends_with("inline-size");
+            out.extend(lh.into_iter().map(|(prop, value)| PDecl { prop, value, important: d.important, flip }));
         }
     }
     out
@@ -58,7 +63,30 @@ pub fn parse_style_attr(s: &str) -> Vec<PDecl> {
 }
 
 impl Sheet {
+    /// Rewrites the sheet's url() values (a style sheet's addresses are relative to the sheet itself, not to the
+    /// page that links it): `f` gives the address to keep for one as written.
+    pub fn resolve_urls(&mut self, f: &dyn Fn(&str) -> String) {
+        for r in &mut self.rules {
+            for d in &mut r.decls {
+                match &mut d.value {
+                    Sv::Url(u) => *u = f(u),
+                    // The images of generated content.
+                    Sv::Content(items) => {
+                        for it in items.iter_mut() {
+                            if let super::props::ContentItem::Url(u) = it {
+                                *u = f(u);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
     pub fn parse(css: &str, origin: Origin) -> Sheet {
+        // A byte order mark is not part of the sheet (CSS Syntax 3 §3.2).
+        let css = css.strip_prefix('\u{FEFF}').unwrap_or(css);
         let mut sh = Sheet { origin, rules: Vec::new(), media: Vec::new(), imports: Vec::new() };
         let items = parser::parse_stylesheet(css);
         sh.add(&items, &Vec::new(), true);

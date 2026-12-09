@@ -294,10 +294,16 @@ fn doctype_quirks(d: &Doctype) -> Quirks {
     }
 }
 
+/// The void elements (HTML §13.1.2): never closed by an end tag.
+const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     /// Scripting enabled for the parser (only changes how `noscript` is parsed). The browser has no JavaScript at N1.
     pub scripting: bool,
+    /// An XHTML document read with the HTML parser: `<div/>` is an element closed at once, as in XML (the web-platform
+    /// tests' `.xht` files use it). Not a full XML parser.
+    pub xml: bool,
 }
 
 pub struct TreeBuilder {
@@ -313,6 +319,9 @@ pub struct TreeBuilder {
     frameset_ok: bool,
     foster: bool,
     scripting: bool,
+    xml: bool,
+    /// XML: the namespace prefixes declared so far (`xmlns:p="uri"`), for prefixed element names.
+    xml_prefixes: Vec<(String, String)>,
     context: Option<NodeId>,
     table_chars: Vec<Tok>,
     skip_lf: bool,
@@ -322,9 +331,13 @@ pub struct TreeBuilder {
 
 /// Parses a whole document.
 pub fn parse(html: &str, opts: Options) -> Document {
+    // A byte order mark is not content (HTML §13.2.3.1: the decoder drops it).
+    let html = html.strip_prefix('\u{FEFF}').unwrap_or(html);
+    let xml = opts.xml;
     let mut b = TreeBuilder::new(html, opts);
     b.run();
     let mut doc = b.doc;
+    doc.xml = xml;
     fill_selected_content(&mut doc);
     doc
 }
@@ -418,6 +431,8 @@ impl TreeBuilder {
             frameset_ok: true,
             foster: false,
             scripting: opts.scripting,
+            xml: opts.xml,
+            xml_prefixes: Vec::new(),
             context: None,
             table_chars: Vec::new(),
             skip_lf: false,
@@ -426,10 +441,27 @@ impl TreeBuilder {
         }
     }
 
+    /// An XML element name without a prefix bound to the XHTML, SVG or MathML namespace (`svg:rect` → `rect`): the
+    /// tree builder then puts it in that namespace as it would the plain name.
+    fn unprefixed(&self, name: &str) -> String {
+        if let Some((p, local)) = name.split_once(':')
+            && let Some((_, uri)) = self.xml_prefixes.iter().rev().find(|(q, _)| q == p)
+            && matches!(uri.as_str(), "http://www.w3.org/2000/svg" | "http://www.w3.org/1998/Math/MathML" | "http://www.w3.org/1999/xhtml")
+        {
+            return String::from(local);
+        }
+        String::from(name)
+    }
+
     pub fn run(&mut self) {
         let mut toks = Vec::new();
         while !self.done {
             let t = self.tok.next_token();
+            if self.xml {
+                self.xml_token(t);
+                continue;
+            }
+            let mut closed_at_once = false;
             toks.clear();
             match t {
                 Token::Chars(s) => {
@@ -437,8 +469,29 @@ impl TreeBuilder {
                     self.skip_lf = false;
                     split_chars(&s, &mut toks);
                 }
-                Token::StartTag(t) => toks.push(Tok::Start(t)),
-                Token::EndTag(t) => toks.push(Tok::End(t)),
+                Token::StartTag(mut t) => {
+                    if self.xml {
+                        for a in &t.attrs {
+                            if let Some(p) = a.name.strip_prefix("xmlns:") {
+                                self.xml_prefixes.push((String::from(p), a.value.clone()));
+                            }
+                        }
+                        t.name = self.unprefixed(&t.name);
+                    }
+                    let close = self.xml && t.self_closing && !VOID.contains(&t.name.as_str());
+                    let name = t.name.clone();
+                    toks.push(Tok::Start(t));
+                    if close {
+                        toks.push(Tok::End(Tag { name, attrs: Vec::new(), self_closing: false }));
+                        closed_at_once = true;
+                    }
+                }
+                Token::EndTag(mut t) => {
+                    if self.xml {
+                        t.name = self.unprefixed(&t.name);
+                    }
+                    toks.push(Tok::End(t))
+                }
                 Token::Comment(c) => toks.push(Tok::Comment(c)),
                 Token::Doctype(d) => toks.push(Tok::Doctype(d)),
                 Token::Eof => toks.push(Tok::Eof),
@@ -453,8 +506,83 @@ impl TreeBuilder {
                     self.done = true;
                 }
             }
+            if closed_at_once {
+                // `<style/>`, `<title/>`: no text follows to end them.
+                self.tok.state = State::Data;
+            }
             self.tok.allow_cdata = self.adjusted_current().is_some_and(|n| self.doc.element(n).is_some_and(|e| e.ns != Ns::Html));
         }
+    }
+
+    /// XML (an `.xht` file): elements nest as written, in their namespace (`xmlns`, a prefix, or the parent's),
+    /// without HTML's repairs (implied `tbody`, dropped stray table parts, implied ends).
+    fn xml_token(&mut self, t: Token) {
+        let parent = self.current().unwrap_or(Document::ROOT);
+        match t {
+            Token::Chars(s) => {
+                if parent != Document::ROOT {
+                    self.doc.insert_text(parent, &s, None);
+                }
+            }
+            Token::StartTag(mut tag) => {
+                let ns_of = |uri: &str| match uri {
+                    "http://www.w3.org/2000/svg" => Some(Ns::Svg),
+                    "http://www.w3.org/1998/Math/MathML" => Some(Ns::MathMl),
+                    "http://www.w3.org/1999/xhtml" => Some(Ns::Html),
+                    _ => None,
+                };
+                for a in &tag.attrs {
+                    if let Some(p) = a.name.strip_prefix("xmlns:") {
+                        self.xml_prefixes.push((String::from(p), a.value.clone()));
+                    }
+                }
+                let prefixed = tag.name.split_once(':').and_then(|(p, _)| self.xml_prefixes.iter().rev().find(|(q, _)| q == p)).and_then(|(_, u)| ns_of(u));
+                let own = tag.attrs.iter().find(|a| a.name == "xmlns").and_then(|a| ns_of(&a.value));
+                tag.name = self.unprefixed(&tag.name);
+                let inherited = self.doc.element(parent).map_or(Ns::Html, |e| e.ns);
+                // (an `svg` or `math` element without a namespace is still read as one)
+                let named = match tag.name.as_str() {
+                    "svg" => Some(Ns::Svg),
+                    "math" => Some(Ns::MathMl),
+                    _ => None,
+                };
+                let ns = prefixed.or(own).or(named.filter(|_| inherited == Ns::Html)).unwrap_or(inherited);
+                if ns == Ns::Svg
+                    && let Some((_, fixed)) = SVG_TAGS.iter().find(|(l, _)| *l == tag.name)
+                {
+                    tag.name = String::from(*fixed);
+                }
+                let attrs = if ns == Ns::Html {
+                    Self::html_attrs(&tag)
+                } else {
+                    adjust_attrs(&mut tag, ns);
+                    foreign_attrs(&tag)
+                };
+                let el = self.new_element(ns, &tag.name, attrs);
+                self.insert_node_at(el, (parent, None));
+                self.open.push(el);
+                if tag.self_closing || (ns == Ns::Html && VOID.contains(&tag.name.as_str())) {
+                    self.open.pop();
+                } else if ns == Ns::Html && matches!(tag.name.as_str(), "style" | "script" | "title" | "textarea" | "xmp" | "iframe" | "noembed" | "noframes") {
+                    // (character references are decoded: XML has no raw text)
+                    self.tok.state = State::RcData;
+                }
+            }
+            Token::EndTag(tag) => {
+                let name = self.unprefixed(&tag.name);
+                if let Some(i) = self.open.iter().rposition(|&n| self.name_of(n).eq_ignore_ascii_case(&name)) {
+                    self.open.truncate(i);
+                }
+                self.tok.state = State::Data;
+            }
+            Token::Comment(c) => {
+                let c = self.doc.create(NodeData::Comment(c));
+                self.doc.insert(parent, c, None);
+            }
+            Token::Doctype(_) => {}
+            Token::Eof => self.done = true,
+        }
+        self.tok.allow_cdata = true;
     }
 
     fn error(&mut self) {
@@ -887,7 +1015,8 @@ impl TreeBuilder {
 
     fn raw_text(&mut self, tag: &Tag, state: State) {
         self.insert_html(tag);
-        self.tok.state = state;
+        // XML has no raw text: character references in a style sheet are decoded.
+        self.tok.state = if self.xml && state == State::RawText { State::RcData } else { state };
         self.original = self.mode;
         self.mode = Mode::Text;
     }

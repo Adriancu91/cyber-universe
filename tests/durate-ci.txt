@@ -279,3 +279,4 @@ kgb 300
 cpu-rezerva 40
 auto-panica 11
 navigator-n1 60
+navigator-n2 60
