@@ -16,12 +16,16 @@
 //! `--proba <dosar>` writes a small package + W2 data of the real form there (24 steps of windows, three int16 chunks
 //! with a window across a chunk border, `index.json`, the map, the tokenizer) and checks that it runs and that a window
 //! outside the token string and a symbol outside the vocabulary are refused. The good set stays on disk.
+//! P6-418 (C191-10): `--punct-la N`, `--taie-la K`, `--reia` as at `kronos-sim` (P6-417), with the data's fingerprint
+//! (SHA-256 of `reteta.json` + `ferestre.bin`) in the checkpoint, so a resume on changed data is refused.
+//! `--proba-reluare <dosar>`: the whole run, the run cut at 13 with checkpoints every 5, its resume → the same
+//! `model.kgr` bit for bit; then one window changed (a valid package) → the resume is refused.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-const USAGE: &str = "folosire: antrenare kronos-date <pachet> <radacina> [--paznic-la <pas>] [--dosar <cale>] | antrenare kronos-date --proba <dosar>   (pachetul + datele W2 + rularea Kronos in mic pe ferestrele reale; doar SIMULARE)";
+const USAGE: &str = "folosire: antrenare kronos-date <pachet> <radacina> [--paznic-la <pas>] [--dosar <cale> [--punct-la N] [--taie-la K] [--reia]] | antrenare kronos-date --proba <dosar> | antrenare kronos-date --proba-reluare <dosar>   (pachetul + datele W2 + rularea Kronos in mic pe ferestrele reale; doar SIMULARE)";
 
 #[cfg(not(feature = "test-gpu-sim"))]
 pub fn command(_args: &[&str]) -> Vec<String> {
@@ -38,30 +42,63 @@ pub fn command(args: &[&str]) -> Vec<String> {
         }
         return alloc::vec![String::from(USAGE)];
     }
+    if let ["--proba-reluare", d] = args {
+        if d.starts_with('/') {
+            return proba_reluare(d);
+        }
+        return alloc::vec![String::from(USAGE)];
+    }
     let (pack, root) = match args {
         [p, r, ..] if p.starts_with('/') && r.starts_with('/') => (*p, *r),
         _ => return alloc::vec![String::from(USAGE)],
     };
     let (mut guard_at, mut dir) = (0u64, None::<String>);
+    let mut pts = super::antrenare_kronos::Points::default();
     let mut i = 2;
     while i < args.len() {
+        if args[i] == "--reia" {
+            pts.resume = true;
+            i += 1;
+            continue;
+        }
         match (args[i], args.get(i + 1)) {
             ("--paznic-la", Some(v)) => match v.parse::<u64>() {
                 Ok(x) if x >= 1 => guard_at = x,
                 _ => return alloc::vec![String::from(USAGE)],
             },
             ("--dosar", Some(v)) if v.starts_with('/') => dir = Some(String::from(*v)),
+            ("--punct-la", Some(v)) => match v.parse::<u64>() {
+                Ok(x) if x >= 1 => pts.every = x,
+                _ => return alloc::vec![String::from(USAGE)],
+            },
+            ("--taie-la", Some(v)) => match v.parse::<u64>() {
+                Ok(x) if x >= 1 => pts.cut_at = x,
+                _ => return alloc::vec![String::from(USAGE)],
+            },
             _ => return alloc::vec![String::from(USAGE)],
         }
         i += 2;
     }
+    // P6-418: the checkpoint lives in the run's folder, so every checkpoint option needs `--dosar`.
+    if dir.is_none() && (pts.every != 0 || pts.cut_at != 0 || pts.resume) {
+        return alloc::vec![String::from(USAGE)];
+    }
     let mut rows = Vec::new();
-    match run(pack, root, guard_at, dir.as_deref(), &mut rows) {
+    match run(pack, root, guard_at, dir.as_deref(), pts, &mut rows) {
         Ok(true) => rows.push(String::from("antrenare kronos-date: TRECE")),
         Ok(false) => rows.push(String::from("antrenare kronos-date: ESUAT")),
         Err(e) => rows.push(format!("antrenare kronos-date: REFUZAT: {}", e)),
     }
     rows
+}
+
+/// P6-418: the first 8 bytes of SHA-256(SHA-256(reteta.json) ‖ SHA-256(ferestre.bin)), never 0.
+#[cfg(feature = "test-gpu-sim")]
+fn fingerprint(recipe: &[u8], windows: &[u8]) -> u64 {
+    use super::antrenare::sha256_hex as h;
+    let both = format!("{}{}", h(recipe), h(windows));
+    let x = u64::from_str_radix(&h(both.as_bytes())[..16], 16).unwrap_or(1);
+    x.max(1)
 }
 
 /// The start file's vocabulary (only the key area is read).
@@ -82,7 +119,14 @@ fn vocabulary(pack: &str) -> Result<usize, String> {
 }
 
 #[cfg(feature = "test-gpu-sim")]
-fn run(pack: &str, root: &str, guard_at: u64, dir: Option<&str>, rows: &mut Vec<String>) -> Result<bool, String> {
+fn run(
+    pack: &str,
+    root: &str,
+    guard_at: u64,
+    dir: Option<&str>,
+    mut pts: super::antrenare_kronos::Points,
+    rows: &mut Vec<String>,
+) -> Result<bool, String> {
     use super::date_bucati;
     use gpu_compute::kfe1::Windows;
     use gpu_compute::run_loop::{KronosArgs, Phase, RunConfig};
@@ -107,8 +151,10 @@ fn run(pack: &str, root: &str, guard_at: u64, dir: Option<&str>, rows: &mut Vec<
     }
     let args = KronosArgs::from_command(super::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("reteta: {}", e))?;
     let cfg = RunConfig::from_kronos(&args);
-    let w = Windows::parse(&crate::fs::read_all(&format!("{}/ferestre.bin", pack)).map_err(|e| format!("ferestre.bin: {}", e.message()))?)
-        .map_err(|e| format!("ferestre.bin: {}", e))?;
+    let fb = crate::fs::read_all(&format!("{}/ferestre.bin", pack)).map_err(|e| format!("ferestre.bin: {}", e.message()))?;
+    let w = Windows::parse(&fb).map_err(|e| format!("ferestre.bin: {}", e))?;
+    // P6-418: the data's fingerprint — the recipe holds the sums of every W2 chunk, the map and the tokenizer.
+    pts.data = fingerprint(&r, &fb);
     let longest = w.window_len(Phase::Patches).max(w.window_len(Phase::Tokens));
     for i in 0..w.len() {
         let s = w.start(i).unwrap_or(-1);
@@ -178,7 +224,7 @@ fn run(pack: &str, root: &str, guard_at: u64, dir: Option<&str>, rows: &mut Vec<
     };
     let label = format!("{}/reteta.json", pack);
     let at = rows.len();
-    let res = super::antrenare_kronos::run_with("kronos-date", json, &label, vocab, &mut real, guard_at, dir, super::antrenare_kronos::Points::default(), rows);
+    let res = super::antrenare_kronos::run_with("kronos-date", json, &label, vocab, &mut real, guard_at, dir, pts, rows);
     for r in rows[at..].iter_mut() {
         if let Some(rest) = r.strip_prefix("antrenare kronos-sim:") {
             *r = format!("antrenare kronos-date:{}", rest);
@@ -210,7 +256,7 @@ const CHUNKS: [u64; 3] = [4000, 3000, 2500];
 /// Writes the probe's package (`<d>/pachet`) and W2 data (under `<d>`): `bad_window` puts one start past the end,
 /// `bad_symbol` puts a symbol ≥ 256 in the first window.
 #[cfg(feature = "test-gpu-sim")]
-fn write_probe(d: &str, bad_window: bool, bad_symbol: bool) -> Result<String, String> {
+fn write_probe(d: &str, bad_window: bool, bad_symbol: bool, other_windows: bool) -> Result<String, String> {
     use super::antrenare::sha256_hex as h;
     use super::date_bucati::Mt19937;
     use gpu_compute::run_loop::KronosArgs;
@@ -289,6 +335,11 @@ fn write_probe(d: &str, bad_window: bool, bad_symbol: bool) -> Result<String, St
     if bad_window {
         starts[n / 2] = (total - 10) as i64;
     }
+    // P6-418: still a valid package, but other data than the checkpoint's (one late window moved by one symbol).
+    if other_windows {
+        let j = n - 1;
+        starts[j] = if starts[j] > 0 { starts[j] - 1 } else { 1 };
+    }
     let groups: Vec<u8> = (0..n).map(|i| (i % 7) as u8).collect();
     let names = ["en", "wiki", "web", "carti", "ro_alt", "cod", "numere"];
     let kfe = gpu_compute::kfe1::write(steps, a.adunare as u32, a.lot as u32, a.context as u32, a.k_bucata() as u32, &names, &starts, &groups)
@@ -314,10 +365,10 @@ fn proba(d: &str) -> Vec<String> {
     }
     let mut bad = 0usize;
     // The good set, the whole run.
-    match write_probe(d, false, false) {
+    match write_probe(d, false, false, false) {
         Ok(pack) => {
             let mut rows = Vec::new();
-            match run(&pack, d, 0, None, &mut rows) {
+            match run(&pack, d, 0, None, super::antrenare_kronos::Points::default(), &mut rows) {
                 Ok(true) => {
                     out.extend(rows);
                     out.push(String::from("antrenare kronos-date: proba: pachetul si datele bune: rularea TRECE"));
@@ -344,9 +395,9 @@ fn proba(d: &str) -> Vec<String> {
         [("o fereastra dupa capatul sirului", "iese din sirul W2", true, false), ("un simbol in afara vocabularului", "in afara vocabularului", false, true)];
     let mut refused = 0usize;
     for (what, why, bw, bs) in cases {
-        let res = write_probe(d, bw, bs).map(|pack| {
+        let res = write_probe(d, bw, bs, false).map(|pack| {
             let mut rows = Vec::new();
-            run(&pack, d, 0, None, &mut rows)
+            run(&pack, d, 0, None, super::antrenare_kronos::Points::default(), &mut rows)
         });
         match res {
             Ok(Err(e)) if e.contains(why) => {
@@ -362,11 +413,92 @@ fn proba(d: &str) -> Vec<String> {
         bad += 1;
     }
     // Leave the good set on disk for the command by hand.
-    if let Err(e) = write_probe(d, false, false) {
+    if let Err(e) = write_probe(d, false, false, false) {
         bad += 1;
         out.push(format!("antrenare kronos-date: proba: nu s-a refacut: {}", e));
     }
     out.push(format!("antrenare kronos-date: proba: seturi stricate refuzate {} din {}", refused, cases.len()));
     out.push(String::from(if bad == 0 { "antrenare kronos-date: proba: TRECE" } else { "antrenare kronos-date: proba: PICA" }));
+    out
+}
+
+/// P6-418: a run cut by a simulated power cut and resumed from its checkpoint ends with the same model as the whole run;
+/// a resume on changed windows is refused.
+#[cfg(feature = "test-gpu-sim")]
+fn proba_reluare(d: &str) -> Vec<String> {
+    use super::antrenare_kronos::Points;
+    let p = |x: &str| format!("antrenare kronos-date: proba-reluare: {}", x);
+    let mut out = Vec::new();
+    match crate::fs::create(d, crate::fs::Kind::Dir) {
+        Ok(()) | Err(crate::fs::FsError::AlreadyExists) => {}
+        Err(e) => return alloc::vec![p(&format!("PICA: {}: {}", d, e.message()))],
+    }
+    let mut bad = 0usize;
+    let model_sha = |dir: &str| -> Result<String, String> {
+        let f = format!("{}/model.kgr", dir);
+        crate::fs::read_all(&f).map(|b| super::antrenare::sha256_hex(&b)).map_err(|e| format!("{}: {}", f, e.message()))
+    };
+    // Steps: (what, folder, points, must be Ok(true)).
+    let (whole, cut) = (format!("{}/r-intreg", d), format!("{}/r-taiat", d));
+    let pack = match write_probe(d, false, false, false) {
+        Ok(x) => x,
+        Err(e) => return alloc::vec![p(&format!("nu s-a scris: {}", e)), p("PICA")],
+    };
+    let steps: [(&str, &str, Points); 3] = [
+        ("rularea intreaga", &whole, Points::default()),
+        ("rularea taiata la 13 (puncte la 5)", &cut, Points { every: 5, cut_at: 13, ..Points::default() }),
+        ("reluarea de la ultimul punct", &cut, Points { every: 5, resume: true, ..Points::default() }),
+    ];
+    for (what, dir, pts) in steps {
+        let mut rows = Vec::new();
+        let res = run(&pack, d, 0, Some(dir), pts, &mut rows);
+        out.extend(rows.into_iter().filter(|r| r.contains("O1-6") || r.contains("O1-4") || r.contains("O1-2")));
+        match res {
+            Ok(true) => out.push(p(&format!("{}: TRECE", what))),
+            Ok(false) => {
+                bad += 1;
+                out.push(p(&format!("{}: ESUATA", what)));
+            }
+            Err(e) => {
+                bad += 1;
+                out.push(p(&format!("{}: REFUZATA: {}", what, e)));
+            }
+        }
+    }
+    match (model_sha(&whole), model_sha(&cut)) {
+        (Ok(a), Ok(b)) if a == b => out.push(p(&format!("modelul reluat = modelul intreg, bit cu bit (SHA-256 {})", &a[..16]))),
+        (Ok(a), Ok(b)) => {
+            bad += 1;
+            out.push(p(&format!("modelul reluat DIFERIT: {} fata de {}", &b[..16], &a[..16])));
+        }
+        (a, b) => {
+            bad += 1;
+            out.push(p(&format!("modelele nu se citesc: {:?} / {:?}", a.err(), b.err())));
+        }
+    }
+    // Changed windows after the cut: the resume must refuse. The cut run is made again, so its checkpoint is at 10.
+    let refused = write_probe(d, false, false, false).and_then(|pack| {
+        let mut rows = Vec::new();
+        run(&pack, d, 0, Some(&cut), Points { every: 5, cut_at: 13, ..Points::default() }, &mut rows)?;
+        let other = write_probe(d, false, false, true)?;
+        let mut rows = Vec::new();
+        match run(&other, d, 0, Some(&cut), Points { every: 5, resume: true, ..Points::default() }, &mut rows) {
+            Err(e) if e.contains("datele s-au schimbat") => Ok(e),
+            Err(e) => Err(format!("refuzat din alt motiv: {}", e)),
+            Ok(_) => Err(String::from("PRIMITA (gresit)")),
+        }
+    });
+    match refused {
+        Ok(e) => out.push(p(&format!("ferestre schimbate dupa pana -> reluarea REFUZATA ({})", e))),
+        Err(e) => {
+            bad += 1;
+            out.push(p(&format!("ferestre schimbate dupa pana: {}", e)));
+        }
+    }
+    if let Err(e) = write_probe(d, false, false, false) {
+        bad += 1;
+        out.push(p(&format!("setul bun nu s-a refacut: {}", e)));
+    }
+    out.push(p(if bad == 0 { "TRECE" } else { "PICA" }));
     out
 }

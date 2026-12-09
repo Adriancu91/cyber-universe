@@ -56,8 +56,11 @@ Reguli:
   --punct-la N` scrie `punct.ck` (CYBKCK01, golirea sigură) la fiecare N pași; `--taie-la K` = pana simulată; `--reia`
   continuă de la ultimul punct (bucla `LongRun` refăcută din istoricul pierderilor) → același model bit cu bit ca rularea
   fără pană (SHA `03fdea09…`, `progres.csv` identic). Gata 9 dec, QEMU `antrenare-kronos-reluare`. Plan: `docs/plans/P6-417.md`.
-- [ ] **C191-10** Etapa 3, uneltele rămase: punctele de control și la `kronos-date` (aceleași opțiuni) și în bucăți pentru
-  modelul mare; agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
+- [x] **P6-418** C191-10, a doua bucată — punctele de control și la `kronos-date`: `--punct-la N`, `--taie-la K`, `--reia`
+  (cer `--dosar`); punctul ține amprenta datelor (SHA-256 peste `reteta.json` + `ferestre.bin`), iar `--reia` pe date
+  schimbate e REFUZAT. `--proba-reluare <dosar>`: tăiat la 13, reluat de la 10 → `model.kgr` identic cu rularea întreagă
+  (SHA `b044f7fe…`). Gata 9 dec, QEMU `antrenare-kronos-date-reluare`. Plan: `docs/plans/P6-418.md`.
+- [ ] **C191-10** Etapa 3, uneltele rămase: punctele de control în bucăți pentru modelul mare; agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
 
 ## Deschise dinainte (păstrate din coada veche)
 - [~] **P6-388** P6-386 pasul 4: testul de pe placă pe nucleul rezervat (`sched::on_reserved`). Cod gata pe `wip/P6-386-p4`;

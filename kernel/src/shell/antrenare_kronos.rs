@@ -91,6 +91,9 @@ pub(super) struct Points {
     pub cut_at: u64,
     /// Go on from the folder's checkpoint instead of starting fresh.
     pub resume: bool,
+    /// P6-418: the data's fingerprint (`kronos-date`: SHA-256 of `reteta.json` + `ferestre.bin`, first 8 bytes; 0 =
+    /// none). Kept in the checkpoint; `--reia` refuses a checkpoint made on other data.
+    pub data: u64,
 }
 
 /// The six tensor groups of a checkpoint, in their order: board weights and AdamW, then the oracle's.
@@ -266,6 +269,14 @@ pub(super) fn run_with(
                 meta("vocabular")?
             ));
         }
+        // P6-418: a checkpoint without the key (P6-417) was made without a fingerprint.
+        let had = ck.meta.iter().find(|(k, _)| k == "date").map(|(_, v)| v.clone()).unwrap_or_else(|| format!("{:016x}", 0));
+        if had != format!("{:016x}", pts.data) {
+            return Err(format!(
+                "{}: datele s-au schimbat de la punctul de control (amprenta {}, acum {:016x}): nu reiau pe alte date",
+                path, had, pts.data
+            ));
+        }
         let done = num("pas")?;
         let n_t = params.len();
         if done == 0 || done > want_all || ck.tensors.len() != 1 + 6 * n_t {
@@ -393,6 +404,7 @@ pub(super) fn run_with(
                 (String::from("abatere_pierderi"), format!("{:016x}", worst_loss.to_bits())),
             ];
             meta.push((String::from("faza"), String::from(phase_word(phase))));
+            meta.push((String::from("date"), format!("{:016x}", pts.data)));
             let mut tensors = alloc::vec![(String::from("istoric"), history.clone())];
             for (g, group) in [&params, &adam.m, &adam.v, &o_params, &o_adam.m, &o_adam.v].iter().enumerate() {
                 for (j, t) in group.iter().enumerate() {
