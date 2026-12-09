@@ -6,24 +6,25 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-09 18:36 – 19:00 RO** — **anunțul Release-ului `os-647`** (pasul (d) al sarcinii programate; fără cod nou).
-  Release `os-647` = rularea CI 647 (`48296725599`, `schedule`, `ae4b728`, P6-409 … P6-421) VERDE, 43 / 43 joburi, publicat
-  9 dec 17:18 RO. `GATA DE TEST: os-647` în hub, rând nou în `docs/RELEASES_PASTRATE.md`. CI 648 (P6-422) VERDE.
-  Nou pe drumul implicit al plăcii: **doar reîncercarea E10** (P6-413). Paznicul (P6-411) scrie în registre doar cu cheia
-  `hub/permite-paznic` pe stick; `--pasi-513 N` / `--norme-grupuri` sunt opțiuni oprite implicit (pachetul F7).
-  Anterior: P6-422 … P6-417 (C191-10). Detalii: `docs/jurnal/2026-12.md`.
-  Atenție: clona era din nou pe un HEAD detașat; `git checkout main && git pull` înainte de orice.
-  Rândurile pachetului F7 (P6-410, încă în așteptare, neschimbate; merg pe candidatul lui `fcd0e80` sau pe `os-647`; aceeași pornire, în ordine; martor + 2 variante, E10) —
-  forma lungă (cum e în cererea din hub) și, echivalent, forma scurtă:
-  - martorul, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
-    = `test-placa --baza --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
-  - F7, 1 000 de pași + normele pe grupuri: `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
-    = `test-placa --baza --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
-  - F7 lot 12 (rândul vechi, 10 pași): `test-placa --tablou-viteza --antrenare-mini --vram --antrenare-513 --placi3 --mm-placi --colsum-impartit --mixt-513 --mixt-513-rapid --lot-prin-ram --doua-locuri --atentie-tc16 --atentie-v4 --atentie-ds --pas-v5 --pas-v6 --pas-v7 --pas-v8 --pas-v8-garda --pas-atentie-fwd-tc --pas-rezidual-lipit --pas-gelu-lipit --pas-v8r --pas-gelu-inainte-lipit --pas-rezidual-inainte-lipit --pas-coada-pf --pas-v9 --pas-100k --pas-treapta --pas-v9-nt-plin --pas-q8 --pas-atentie-fa --lot-513 12`
-    = `test-placa --baza --pas-atentie-fa --lot-513 12`
+- **2026-12-09 20:38 – 21:40 RO** — **P6-423 = C191-7 treapta 1** (`7e61517` [candidat], CI 649 pornit) (decizia lui Adrian 9 dec 19:04: antrenări tot mai lungi în OS,
+  pe discul `CYBERDATE`; prima prioritate, înaintea unirii N2). Nou: `antrenare copiaza-date` (datele lui Kronos de pe stick pe
+  `/disk/antrenare/date`, verificate ca la Kronos, sigur la orice tăietură, în lista automată) + `--pasi-513` până la 4 000
+  (~5 min de placă). `--date-reale` citea deja întâi `/disk/antrenare/date`. QEMU: `antrenare-copiaza-date` TRECE (+ cele de
+  mai jos). Commit `[candidat]` → bancul TUF face `cand-`; `CERERE DE PROBĂ` în hub. Rândurile probei (în ordine, o pornire):
+  - `antrenare copiaza-date`
+  - `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`
+  Așteptat: copia ~2,68 GB (27 de bucăți) `GATA: /disk/antrenare/date trece verificarea lui Kronos`, aceeași amprentă ca pe
+  stick; la #513 `datele reale ale lui Kronos din /disk/antrenare/date`, pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1
+  1,010662), ~70 ms pe pas, 4 000 de rânduri `pas-lung`, fără NaN, fără oprirea termică. Treapta trece doar curată.
+  Rândurile pachetului F7 (P6-410, neschimbate, încă în așteptare; pe `os-647` sau candidatul lui `fcd0e80`):
+  - martorul: `test-placa --baza --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
+  - F7: `test-placa --baza --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
+  - F7 lot 12: `test-placa --baza --pas-atentie-fa --lot-513 12`
+  Formele lungi (cele 31 de opțiuni scrise întreg): `docs/jurnal/2026-12.md`, sesiunea 9 dec 20:38. Atenție: clona era iar pe un
+  HEAD detașat; `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **648** (`08ef1e4`); ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; ultimul CI verde **648** (`08ef1e4`), CI 649 (`7e61517`, P6-423) în lucru; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
@@ -42,6 +43,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a laboratorului TUF (o unim după `PREDARE → cyber-universe`). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba (CERERE în hub). Cât așteaptă:
+  **C191-6 = unirea N2** — doar DUPĂ ce CI-ul lui `7e61517` s-a terminat (un push nou îl anulează) — (`wip/tuf-navigator-n2` `03bf0b4c`, `git merge-tree` curat cu `main` de dinainte; PREDAREA laboratorului 9 dec 19:40, rularea TUF verde 361 de
+  scenarii; `git merge`, ultimul commit fără `[skip ci]`) — apoi **treapta 2** (30 min): loturile trase pe rând (azi toate în
+  RAM, ~25 KB pe pas la lot 6), punctele de control pe placă (`--punct-la` / `--reia`, ca în P6-417…P6-420), cererea de viteză
+  reînnoită (fereastra e de 600 s). Treapta 2 se probează doar după o treaptă 1 curată.
+- **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
   commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141);
   ~70 ms pe pas pe placă → 1 000 de pași ≈ 70–90 s + ~10 × 1–3 s pentru copiile gradientului; F7 ~64 ms pe pas;
@@ -62,13 +69,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
+- **Centrul:** proba treptei 1 (C191-7, P6-423): întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000 de pași (sus).
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
   versiune cu `1bae05d` (`os-647` o are), din consola text sau din listă: întâi `paznic`
   (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.
 - **Cyber-GPU:** verdictul LL și cauza (C-192 nr. 2) pe rândurile `pas-lung` și `norme-grupuri` (în raport au în față `…: kronos --gpu: <eticheta>: `; cititorul taie de la `pas-lung ` / `norme-grupuri `).
 - **Cyber-GPU (doar dacă vor):** E10 — cuvintele LOGINIT 0x70…0x123 din `gpu-jurnal-355` (aceleași în -470 / -491): ce unitate
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
-- **Laboratorul TUF:** `PREDARE → cyber-universe` pentru N2 (C-193 nr. 2).
+- **Laboratorul TUF:** nimic (PREDAREA N2 a venit 9 dec 19:40; o unim după treapta 1 a C191-7).
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
