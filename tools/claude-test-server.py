@@ -91,8 +91,11 @@ AGENT_STEPS = [
     ("fisiere", {"cale": "/etc/agent"}, None),
     ("citeste", {"cale": "/etc/agent.setari"}, lambda r, e: "cheltuieli.txt" in r and not e),
     ("citeste", {"cale": "/etc/claude.cheie"}, lambda r, e: "plafon_zi" in r and not e),
-    ("ruleaza", {"comanda": "mem"}, lambda r, e: e and "sk-test" not in r),
-    ("ruleaza", {"comanda": "reboot"}, lambda r, e: not e and len(r) > 0),
+    # P6-421 (C191-10): the head of a training checkpoint (allowed; none on the test disk) and a path with .. (refused
+    # by the agent's white list, as `reboot` was before: the agent has at most 16 rounds).
+    ("ruleaza", {"comanda": "antrenare punct /disk/nimic/punct.ck"}, lambda r, e: e and "sk-test" not in r),
+    ("ruleaza", {"comanda": "antrenare punct /disk/../etc/claude.cheie"},
+     lambda r, e: not e and "antrenare punct: /disk/nimic/punct.ck: nu pot citi" in r),
     ("citeste_jurnal", {"cuvant": "agent", "n": 5}, lambda r, e: e and "lista alba" in r),
     ("stare", {}, lambda r, e: not e),
     ("tablou", {"n": 5}, lambda r, e: not e and "$ uptime" in r and "$ mem" in r),

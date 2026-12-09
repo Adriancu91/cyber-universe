@@ -72,6 +72,9 @@
   Test: `lucrare` (lista automată), `lucrare-reluare` (după o pană de curent prefăcută), `lucrare::self_test`.
   P6-420: un pas `antrenare kronos-sim|kronos-date --dosar … --punct-la N` (doar build-ul de simulare) se reia după o pană de la
   ultimul punct de control (`--reia` pus de lucrare; amprenta punctului în `.stare`, `punct=`). Test: `lucrare-antrenare`.
+  P6-421: `lucrare stare` arată, pentru fiecare pas de antrenare cu puncte, unde a ajuns punctul de control (pasul, faza,
+  ultima pierdere, mărimea) citind doar antetul (`punct_control::head`); la fel `antrenare punct <cale>`. Agentul de bord
+  le vede prin `stare` / `ruleaza`. Test: `lucrare-antrenare`, `agent`, `punct_control::self_test` (în `ghpush`).
 - **`test tot` (P6-61, F9):** `testtot.rs` — autotestul pe calculatorul real (procesor, ceas, temporizator, stick, rețea, placa
   video doar prin ID-urile PCI); `PASS`/`FAIL`/`LIPSA`, raport `raport/test-tot-*.txt`, apoi `trimite`. Test: scenariul `testtot`.
 - **`test-unelte` (P6-TUF-69, coada #68 TUF):** `unelte_hw.rs` — pornește 37 de unelte (cele care cer un fișier primesc o mostră

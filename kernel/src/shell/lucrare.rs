@@ -452,7 +452,7 @@ fn summary(name: &str) -> String {
         None if fs::kind(&path(name, ".txt")).is_ok() => format!("{}: nepornita inca", name),
         None => format!("{}: nu exista ({} lipseste)", name, path(name, ".txt")),
         Some(s) => format!(
-            "{}: {}{} · tururi terminate {}, pasul urmator {}, pasi facuti {}, lucrat {} s, reluari {}",
+            "{}: {}{} · tururi terminate {}, pasul urmator {}, pasi facuti {}, lucrat {} s, reluari {}{}",
             name,
             s.stare,
             if s.motiv.is_empty() { String::new() } else { format!(" ({})", s.motiv) },
@@ -460,9 +460,33 @@ fn summary(name: &str) -> String {
             s.pas + 1,
             s.facuti,
             s.lucrat_s,
-            s.reluari
+            s.reluari,
+            training_points(name)
         ),
     }
+}
+
+/// P6-421 (C191-10, the board agent): for every training step of the card with checkpoints, where its checkpoint is
+/// now — ` · punct de control <d>/punct.ck: pasul 10 (faza …), pierderea …; … KiB intr-un fisier` — read from the head
+/// only (a few KiB, even for a big model). `lucrare stare` and the agent's `stare` show how far a long training got.
+fn training_points(name: &str) -> String {
+    let Ok(text) = fs::read_all(&path(name, ".txt")) else { return String::new() };
+    let Ok(card) = parse_card(&String::from_utf8_lossy(&text)) else { return String::new() };
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = String::new();
+    for p in card.steps.iter().filter_map(|c| training_point(c)) {
+        if seen.contains(&p) {
+            continue;
+        }
+        let now = match super::punct_control::head(&p) {
+            Ok(h) => h.line(),
+            Err(_) if fs::kind(&p).is_err() => String::from("niciunul inca"),
+            Err(e) => format!("NECITIT ({})", e),
+        };
+        out.push_str(&format!(" · punct de control {}: {}", p, now));
+        seen.push(p);
+    }
+    out
 }
 
 fn stop_request(name: &str) -> String {

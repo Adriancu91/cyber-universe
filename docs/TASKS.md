@@ -69,6 +69,11 @@ Reguli:
   --dosar <d> --punct-la N` (doar build-ul de simulare) tăiat de o pană se reia de la ultimul punct (`--reia` pus de lucrare);
   amprenta `punct.ck` dinaintea pasului în `.stare` (`punct=`), deci un punct rămas de la altă rulare nu e luat. Gata 9 dec,
   QEMU `lucrare-antrenare` (același model `03fdea09…`), `lucrare`, `lucrare-reluare`. Plan: `docs/plans/P6-420.md`.
+- [x] **P6-421** C191-10, a cincea bucată — agentul de bord vede antrenarea: `lucrare stare [nume]` arată, la fiecare pas
+  de antrenare cu puncte, unde a ajuns punctul de control (pasul, faza, ultima pierdere, mărimea; „niciunul inca”), citit doar
+  din antet (`punct_control::head`, câțiva KiB și la modelul mare); comanda `antrenare punct <cale>`; în lista albă a
+  agentului: `lucrare stare <nume>`, `antrenare punct <cale>` (doar `/disk`, `/usb`, `/tmp`, fără `..`). Gata 9 dec, QEMU
+  `lucrare-antrenare` (24), `agent` (63), `ghpush` (125). Plan: `docs/plans/P6-421.md`.
 - [ ] **C191-10** Etapa 3, uneltele rămase: agentul de bord, managerul de lucrări; B-007 (testul de stres); oprirea la `i7-citit`.
 
 ## Deschise dinainte (păstrate din coada veche)

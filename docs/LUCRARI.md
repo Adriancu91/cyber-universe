@@ -44,6 +44,10 @@ O fișă cu un pas nepermis (de exemplu `gpu lant`, `test-placa`, altă `lucrare
 - de la tastatură: `lucrare noapte`;
 - `lucrare stare` (toate) sau `lucrare stare noapte`; `lucrare opreste noapte` (sau un fișier `lucrari\noapte.opreste`):
   se oprește după pasul în lucru, iar fișierul se șterge.
+- P6-421: la o lucrare cu un pas `antrenare … --dosar <d> --punct-la N`, `lucrare stare` adaugă pe rând
+  ` · punct de control <d>/punct.ck: pasul 10 (faza …), pierderea …; … KiB intr-un fisier` (sau `niciunul inca`), citit
+  doar din antetul punctului (câțiva KiB, și la un model de mulți GiB; fără verificarea SHA-256 — aceea e `antrenare control`).
+  Direct: `antrenare punct <d>/punct.ck`.
 
 ## Ce rămâne pe stick
 

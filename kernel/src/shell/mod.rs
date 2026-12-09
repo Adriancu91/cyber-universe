@@ -202,6 +202,12 @@ fn dispatch(line: &str) -> bool {
             // P6-419 (C191-10): checkpoints in chunks for the big model; power cuts at 4 places (simulation build only).
             #[cfg(feature = "test-gpu-sim")]
             ["control", "proba-bucati", dir] => punct_control::proba_bucati(dir).0.iter().for_each(|r| out!("{}\n", r)),
+            // P6-421 (C191-10): the head of a checkpoint (step, phase, last loss, size) without reading its tensors;
+            // a look for `lucrare stare` and the board agent. The whole check (SHA-256) stays `antrenare control`.
+            ["punct", path] => match punct_control::head(path) {
+                Ok(h) => out!("antrenare punct: {}: {} (doar antetul; verificarea intreaga: antrenare control {})\n", path, h.line(), path),
+                Err(e) => out!("antrenare punct: {}: {}\n", path, e),
+            },
             ["control", path] => match punct_control::load(path) {
                 Ok(c) => {
                     let elems: usize = c.tensors.iter().map(|(_, t)| t.len()).sum();

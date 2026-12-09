@@ -431,6 +431,136 @@ pub fn load(path: &str) -> Result<Checkpoint, String> {
     decode(&data).map_err(|e| format!("{}: {}", base, e))
 }
 
+/// P6-421 (C191-10, the board agent): what a checkpoint says about itself, read WITHOUT its tensors — the meta notes and
+/// the last loss of the training's history (`istoric` = loss, norm per step). A few KiB are read, even for a model of
+/// many GiB, so `lucrare stare` and the agent can show it at every look. The SHA-256 is NOT checked here (that needs
+/// every byte): `antrenare control <cale>` does the whole check.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Head {
+    pub meta: Vec<(String, String)>,
+    /// Bytes of the `CYBKCK01` stream.
+    pub bytes: u64,
+    /// Chunks of the stream; 0 = one file.
+    pub chunks: u32,
+    /// The last loss in `istoric` (its next-to-last value), when the first tensor is `istoric`.
+    pub last_loss: Option<f32>,
+}
+
+impl Head {
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.meta.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+
+    /// One line: `pasul 10 (faza simboluri), pierderea 9.123456; 476 KiB intr-un fisier`.
+    pub fn line(&self) -> String {
+        let step = self.get("pas").map_or(String::from("pasul ?"), |p| format!("pasul {}", p));
+        let phase = self.get("faza").map_or(String::new(), |f| format!(" (faza {})", f));
+        let loss = self.last_loss.map_or(String::new(), |l| format!(", pierderea {:.6}", l));
+        let size = if self.bytes >= 10 << 20 { format!("{} MiB", self.bytes >> 20) } else { format!("{} KiB", self.bytes.div_ceil(1024)) };
+        let form = if self.chunks == 0 { String::from("intr-un fisier") } else { format!("in {} bucati", self.chunks) };
+        format!("{}{}{}; {} {}", step, phase, loss, size, form)
+    }
+}
+
+/// Most meta notes a head may have, and the longest key or value (a damaged length must not make us read GiB).
+const HEAD_MAX_META: u32 = 256;
+const HEAD_MAX_STR: u32 = 4096;
+
+/// The head of a stream of `total` bytes read through `read_at(offset, buf)` (fills `buf` whole or fails).
+fn parse_head(total: u64, read_at: &mut dyn FnMut(u64, &mut [u8]) -> Result<(), String>) -> Result<Head, String> {
+    struct Cursor<'a> {
+        at: u64,
+        end: u64,
+        read_at: &'a mut dyn FnMut(u64, &mut [u8]) -> Result<(), String>,
+    }
+    impl Cursor<'_> {
+        fn take(&mut self, n: u64) -> Result<Vec<u8>, String> {
+            if self.at.checked_add(n).is_none_or(|e| e > self.end) {
+                return Err(String::from("antetul trece de capatul fisierului (stricat sau taiat)"));
+            }
+            let mut b = alloc::vec![0u8; n as usize];
+            (self.read_at)(self.at, &mut b)?;
+            self.at += n;
+            Ok(b)
+        }
+        fn u32(&mut self) -> Result<u32, String> {
+            let b = self.take(4)?;
+            Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        }
+        fn string(&mut self) -> Result<String, String> {
+            let n = self.u32()?;
+            if n > HEAD_MAX_STR {
+                return Err(format!("un text de {} octeti in antet: stricat", n));
+            }
+            String::from_utf8(self.take(n as u64)?).map_err(|_| String::from("text care nu e UTF-8 in antet"))
+        }
+    }
+    if total < 8 + 8 + 32 {
+        return Err(String::from("prea mic pentru un punct de control"));
+    }
+    let mut c = Cursor { at: 0, end: total - 32, read_at };
+    if c.take(8)? != MAGIC {
+        return Err(String::from("nu e un punct de control CYBKCK01"));
+    }
+    let count = c.u32()?;
+    if count > HEAD_MAX_META {
+        return Err(format!("{} note in antet (cel mult {}): stricat", count, HEAD_MAX_META));
+    }
+    let mut meta = Vec::new();
+    for _ in 0..count {
+        let k = c.string()?;
+        let v = c.string()?;
+        meta.push((k, v));
+    }
+    let mut last_loss = None;
+    if c.u32()? > 0 && c.string()? == "istoric" {
+        let b = c.take(8)?;
+        let n = u64::from_le_bytes(b[..8].try_into().unwrap_or([0; 8]));
+        if n >= 2 && n.checked_mul(4).is_some_and(|len| c.at + len <= c.end) {
+            c.at += (n - 2) * 4;
+            let w = c.take(4)?;
+            last_loss = Some(f32::from_le_bytes([w[0], w[1], w[2], w[3]]));
+        }
+    }
+    Ok(Head { meta, bytes: total, chunks: 0, last_loss })
+}
+
+/// P6-421: the head of the checkpoint at `path` (one file, or an index and its chunks). Reads only; it does not put a
+/// cut rewrite back in order (`load` does), so a look never writes on the disk.
+pub fn head(path: &str) -> Result<Head, String> {
+    let fe = |e: crate::fs::FsError| format!("nu pot citi {}: {}", path, e.message());
+    let size = crate::fs::size(path).map_err(fe)?;
+    let idx = if size == INDEX_LEN as u64 {
+        let b = crate::fs::read_all(path).map_err(fe)?;
+        parse_index(&b).transpose().map_err(|e| format!("{}: {}", path, e))?
+    } else {
+        None
+    };
+    match idx {
+        None => {
+            let mut h = parse_head(size, &mut |off, buf| match crate::fs::read(path, off, buf) {
+                Ok(n) if n == buf.len() => Ok(()),
+                Ok(_) => Err(format!("{}: citire scurta", path)),
+                Err(e) => Err(fe(e)),
+            })
+            .map_err(|e| format!("{}: {}", path, e))?;
+            h.chunks = 0;
+            Ok(h)
+        }
+        Some(i) => {
+            let base = chunk_base(path, i.generation);
+            let mut h = parse_head(i.total, &mut |off, buf| match crate::fs::bucati::read_chunked(&base, off, buf) {
+                Ok(n) if n == buf.len() => Ok(()),
+                Ok(_) => Err(format!("{}: bucatile se termina prea devreme", base)),
+                Err(e) => Err(format!("nu pot citi {}: {}", base, e.message())),
+            })
+            .map_err(|e| format!("{}: {}", base, e))?;
+            h.chunks = i.count;
+            Ok(h)
+        }
+    }
+}
+
 /// Checks without a disk: a round trip, a flipped bit, a cut file, a NaN kept bit for bit.
 pub fn self_test() {
     let c = Checkpoint {
@@ -462,7 +592,32 @@ pub fn self_test() {
     ib[13] ^= 1;
     assert!(matches!(parse_index(&ib), Some(Err(_))), "test: punct de control: indexul stricat");
     assert!(parse_index(&whole).is_none(), "test: punct de control: CYBKCK01 nu e index");
-    crate::info!("test: punct de control: formatul CYBKCK01 OK (si fluxul, indexul CYBKIX01)");
+    // P6-421: the head without the tensors: the notes and the last loss of `istoric`; a cut or damaged stream refused.
+    let hc = Checkpoint {
+        meta: alloc::vec![(String::from("pas"), String::from("10")), (String::from("faza"), String::from("simboluri"))],
+        tensors: alloc::vec![(String::from("istoric"), alloc::vec![9.5, 1.0, 9.25, 0.5]), (String::from("w"), alloc::vec![0.0; 300])],
+    };
+    let hb = encode(&hc);
+    let mem = |b: &[u8], off: u64, buf: &mut [u8]| -> Result<(), String> {
+        let s = b.get(off as usize..off as usize + buf.len()).ok_or("dincolo de capat")?;
+        buf.copy_from_slice(s);
+        Ok(())
+    };
+    let h = parse_head(hb.len() as u64, &mut |o, buf| mem(&hb, o, buf));
+    assert!(
+        h.as_ref().is_ok_and(|h| h.get("pas") == Some("10") && h.last_loss == Some(9.25) && h.bytes == hb.len() as u64),
+        "test: punct de control: antetul {:?}",
+        h
+    );
+    assert!(h.is_ok_and(|h| h.line().starts_with("pasul 10 (faza simboluri), pierderea 9.250000; ")), "test: punct de control: randul antetului");
+    let cut = &hb[..60];
+    assert!(parse_head(hb.len() as u64, &mut |o, buf| mem(cut, o, buf)).is_err(), "test: punct de control: antetul taiat");
+    let mut bad = hb.clone();
+    bad[8] = 0xff;
+    bad[9] = 0xff;
+    assert!(parse_head(bad.len() as u64, &mut |o, buf| mem(&bad, o, buf)).is_err(), "test: punct de control: antetul stricat");
+    assert!(parse_head(whole.len() as u64, &mut |o, buf| mem(&whole, o, buf)).is_ok_and(|h| h.last_loss.is_none()), "test: punct de control: fara istoric");
+    crate::info!("test: punct de control: formatul CYBKCK01 OK (si fluxul, indexul CYBKIX01, antetul)");
 }
 
 /// P6-419: `antrenare control proba-bucati <dosar>` (simulation build only; it writes on the disk): a ~2 MiB checkpoint
