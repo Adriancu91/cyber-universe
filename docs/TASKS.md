@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-423**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-424**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -46,12 +46,20 @@ Reguli:
 - [x] **P6-415** CI roșu (a): CI 639 `prima-pornire` pica la cursa dintre desktop și fereastra lui (desktop-ul își scrie
   acum rândul înainte s-o pornească); CI 638 Release refuzat 403 (tokenul rulării de push; push-ul nu mai face Release,
   D-017). Gata 9 dec (scenariul de 3 ori + `desktop`). Plan: `docs/plans/P6-415.md`.
-- [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`) — așteaptă `PREDARE → cyber-universe` a laboratorului (C-193 nr. 2).
-- [ ] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă; ferestre 128 / 256 / 512 dacă
-  L3 intră în rețetă — așteaptă SSD-ul formatat (C-188, SG-9), „da” la pornire și SG-7.
+- [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`, vârful `03bf0b4c`) — PREDAREA laboratorului a venit (9 dec 19:40); după
+  decizia lui Adrian din 9 dec 19:04 vine **după** treptele C191-7 (o luăm când treapta în lucru așteaptă proba).
+- [~] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă — „da” al lui Adrian 9 dec 19:04
+  (prima prioritate): trepte 5 min → 30 min → 2 h → o noapte, fiecare cu `CERERE DE PROBĂ`; următoarea doar după una curată.
+  - [x] **P6-423** treapta 1 (~5 min): `antrenare copiaza-date` (datele lui Kronos de pe stick pe `CYBERDATE`, verificate
+    ca la Kronos, sigur la orice tăietură; în lista automată) + `--pasi-513` până la 4 000. Gata 9 dec, QEMU; proba = `CERERE DE PROBĂ`. Plan: `docs/plans/P6-423.md`.
+  - [ ] treapta 2 (30 min): loturile trase pe rând (nu toate în RAM), punctele de control pe placă (`--punct-la` / `--reia`),
+    cererea de viteză reînnoită; după proba curată a treptei 1.
+  - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
-- [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`) și P6-399 pasul 5 (proba ~30 min).
+- [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`). P6-399 pasul 5 (ecranul la distanță,
+  ~30 min) nu mai așteaptă vizita (decizia 9 dec 19:04, prioritatea a doua): cheia e pe stick (C-189, nota 19:10), proba
+  `telecomanda 30` o pornește centrul — așteaptă proba, nu cod.
 - [x] **P6-417** C191-10, prima bucată — discul propriu (punctele de control): `antrenare kronos-sim --dosar <cale>
   --punct-la N` scrie `punct.ck` (CYBKCK01, golirea sigură) la fiecare N pași; `--taie-la K` = pana simulată; `--reia`
   continuă de la ultimul punct (bucla `LongRun` refăcută din istoricul pierderilor) → același model bit cu bit ca rularea

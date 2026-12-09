@@ -6,6 +6,7 @@ analiza-gpu 63
 antrenare 220
 antrenare-control 231
 antrenare-date 55
+antrenare-copiaza-date 60
 antrenare-lot 48
 antrenare-mini 320
 antrenare-mini-placa 295

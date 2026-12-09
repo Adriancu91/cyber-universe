@@ -776,8 +776,8 @@ pub fn s141_tables(numar: usize) -> Option<(&'static [(f32, f32); 10], &'static 
     }
 }
 
-/// P6-409: the most steps `--date-reale` draws (`--pasi-513 N`, as `ciclu::TRAIN_513_STEPS_MAX`).
-pub const REAL_STEPS_MAX: usize = 2000;
+/// P6-409: the most steps `--date-reale` draws (`--pasi-513 N`, as `ciclu::TRAIN_513_STEPS_MAX`; P6-423: 4 000).
+pub const REAL_STEPS_MAX: usize = super::ciclu::TRAIN_513_STEPS_MAX;
 
 /// P6-409: steps 1-10 of a longer draw are S141's own (one generator, drawn in order), checked without data.
 pub fn real_positions_long_self_test() -> bool {

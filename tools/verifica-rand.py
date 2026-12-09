@@ -31,7 +31,8 @@ AUTO = os.path.join(ROOT, "kernel/src/shell/auto.rs")
 ARATA = os.path.join(ROOT, "kernel/src/shell/arata.rs")
 # P6-TUF-69 (centre, 5 Dec 19:52): rows other than `test-placa` that the tool checks too, with the allow-list of the
 # automatic mode (`auto.rs::allowed`, copied the same way).
-OTHER_ROWS = ("test-unelte", "test-pc")
+# P6-423: and the copy of Kronos's data to the own disk (`antrenare copiaza-date`, C191-7).
+OTHER_ROWS = ("test-unelte", "test-pc", "antrenare copiaza-date")
 
 
 def die(msg):

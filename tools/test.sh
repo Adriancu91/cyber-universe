@@ -138,7 +138,13 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
         cp "$BUILD/disk.img" "$STICK_IMG"
         echo "scriere permisa" > "$BUILD/cyber.rw"
         MTOOLS_SKIP_CHECK=1 mcopy -o -i "$STICK_IMG@@1M" "$BUILD/cyber.rw" ::/cyber.rw
-        qextra+=" -device qemu-xhci -drive if=none,id=stk,format=raw,snapshot=off,file=$STICK_IMG -device usb-storage,drive=stk"
+        # P6-423: tests/disk/<name>/ (if it exists) holds extra files for the stick too, as for disk=.
+        extra="$ROOT/tests/disk/${BASH_REMATCH[2]%.img}"
+        if [[ -d "$extra" ]]; then
+            MTOOLS_SKIP_CHECK=1 mcopy -o -s -i "$STICK_IMG@@1M" "$extra"/* ::/
+        fi
+        # P6-423: put in front, so a `keys=` at the end (cut off below with everything after it) does not take it away.
+        qextra=" -device qemu-xhci -drive if=none,id=stk,format=raw,snapshot=off,file=$STICK_IMG -device usb-storage,drive=stk $qextra"
     fi
     export STICK_IMG
     # timeout=N: this scenario needs longer than the default (e.g. the whole simulated GPU chain, P6-56).
