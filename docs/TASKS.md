@@ -43,6 +43,9 @@ Reguli:
   `os-NNN` doar pe noapte (02:41, dacă e cod nou) sau la cerere; istoricul (7 scenarii vechi, ~183 min) săptămânal; jobul
   `hotarare` + `tools/shard.py --treapta / --matrice / --verifica`, `tools/test.sh --treapta`; D-017 înlocuiește D-013.
   Gata 9 dec (gazdă + QEMU `boot`); prima rulare de noapte o arată pe GitHub. Plan: `docs/plans/P6-414.md`.
+- [x] **P6-415** CI roșu (a): CI 639 `prima-pornire` pica la cursa dintre desktop și fereastra lui (desktop-ul își scrie
+  acum rândul înainte s-o pornească); CI 638 Release refuzat 403 (tokenul rulării de push; push-ul nu mai face Release,
+  D-017). Gata 9 dec (scenariul de 3 ori + `desktop`). Plan: `docs/plans/P6-415.md`.
 - [ ] **C191-6** Unirea N2 (`wip/tuf-navigator-n2`) — așteaptă `PREDARE → cyber-universe` a laboratorului (C-193 nr. 2).
 - [ ] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă; ferestre 128 / 256 / 512 dacă
   L3 intră în rețetă — așteaptă SSD-ul formatat (C-188, SG-9), „da” la pornire și SG-7.

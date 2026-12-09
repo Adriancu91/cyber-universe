@@ -458,8 +458,13 @@ fn main() -> i64 {
     // P6-TUF-34: at a real start (`desktop pornire`, from the kernel) with no settings yet: the first-start steps.
     let mut set_buf = [0u8; 2048];
     if cyber_user::args().nth(1) == Some("pornire") && cyber_user::settings::read(&mut set_buf).is_empty() {
+        // P6-415: print before the spawn, so this line always comes before the child's first line on the serial
+        // (printed after the spawn, the child could win the race and the ordered check of the test failed, CI 639).
+        println!("desktop: fara setari: prima pornire");
         let r = spawn("/bin/prima-pornire");
-        println!("desktop: fara setari: prima pornire{}", if r < 0 { " (nu porneste)" } else { "" });
+        if r < 0 {
+            println!("desktop: prima-pornire nu porneste ({})", cyber_user::error_text(r));
+        }
     }
     // P6-TUF-28 step 3: a closed vault asks for its password once, at the start of the desktop.
     // P6-TUF-40: unless turned off in Setari > Pornire.
