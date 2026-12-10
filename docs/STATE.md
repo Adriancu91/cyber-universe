@@ -6,6 +6,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-10 18:35 – 19:35 RO** — **P6-430 = CI roșu (a)** (`9fe7f77`): **CI 656** (rularea programată, `d13ee1f` = codul
+  `b1cc36b`) a picat doar la `calculator` din `teste-20`: toate textele pe serial, dar captura „ecran uniform”. Local
+  `calculator` TRECE 3 / 3. Cauza: `tools/qemutest.py` citea captura QEMU cât încă se scria (aștepta doar „mărime > 0” +
+  0,2 s). Acum așteaptă fișierul întreg (≤ 10 s) și, dacă e tăiat, spune „captura nu s-a putut citi intreaga”. QEMU 5 / 5
+  cu captură (`calculator`, `captura`, `despre`, `sah`, `boot`). Partea picată din 656 reluată → toate testele 656 VERZI; jobul `release` al lui 656 și CI 657 așteptau o mașină GitHub la 19:35 — sesiunea următoare: dacă apare Release-ul `os-656`, îl anunță (d) (P6-429 e în el); dacă 657 pică, (a).
+  Nimic nou pentru placă.
 - **2026-12-10 12:35 – 13:15 RO** — **P6-429 = paznicul pe nucleu propriu** (`b1cc36b` [candidat]; nota centrului la C-195,
   10 dec 08:55: „ceasul TCO nu se poate folosi pe acest Dell — propune altă repornire la blocaj pentru nopțile în OS”).
   Un nucleu (ultimul din MADT) pornit doar pentru pază: în afara planificatorului, fără lacăte, cu întreruperile oprite;
@@ -50,13 +56,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 100000 --punct-513 10000`
   Așteptat: citirea loturilor ~10–15 min, pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,010662), ~70 ms pe pas → ~2 h,
   10 rânduri `punct de control dupa pasul …` (copia ~1 s, scrierea ~10–20 s), fără NaN, fără oprirea termică.
-- **2026-12-10 00:35 – 01:40 RO** — **P6-425 = C191-7 treapta 2 în cod** (`6e8325a` [candidat]): până la 26 000 de pași,
-  ceasul listei împins după fiecare pas, viteza ținută, cheia din `DECIZII.md` găsită din nou. Rândurile treptelor 1 și 2
-  (neschimbate, încă în așteptare): `antrenare copiaza-date`, `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`,
-  apoi `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
