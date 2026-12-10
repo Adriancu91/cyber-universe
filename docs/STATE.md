@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-11 00:35 – 02:30 RO** — **P6-432 a** (`0837a8f`; C-197, notele centrului 10 dec 19:40 b + 22:10: validarea pe procesor,
+- **2026-12-11 00:35 – 02:00 RO** — **P6-432 a** (`0837a8f`; C-197, notele centrului 10 dec 19:40 b + 22:10: validarea pe procesor,
   setul (2) = româna lui Kronos). Aflat: **nucleul e compilat fără registre vectoriale** (soft-float) → #513 pe un lot în
   nucleu = ore; dar programul `kronos` are deja **examenul lui Kronos pe procesor** (`--examen`, P6-148: AVX2 + FMA, toate
   nucleele) cu **tokenizerul #513** din `kronos_513_q8_0.kgr`. Lipsea puntea → comanda nouă **`antrenare model-513
@@ -15,8 +15,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   al Cyber-GPU pentru `run kronos --verifica`. QEMU `antrenare-model-513`: export ACEIASI OCTETI / ACELEASI BITI, motorul
   programului = oracolul (0 din 278 528 logit-uri în afara toleranței, abaterea max 2e-7), `--examen` merge; plus `auto`,
   `boot`. În lista automată: `antrenare model-513`. Nimic nou pentru placă (doar procesor + disc, după un rând cu
-  `--punct-513`). P6-432 b: cele trei texte de validare ale lui Kronos pe stick (întrebare în hub). CI 658 / 660 la
-  coadă pe GitHub (00:36).
+  `--punct-513`). P6-432 b: cele trei texte de validare ale lui Kronos pe stick (întrebare în hub). CI 658 verde →
+  **`os-658` = GATA DE TEST** (treapta 2) în hub și în `RELEASES_PASTRATE.md`; CI 661 (`0837a8f`) = verificarea.
 - **2026-12-10 22:35 – 23:00 RO** — **P6-433 = nota centrului la C-197 (10 dec 22:15; „da”-ul lui Adrian 22:08)**
   (`739ba45` [candidat]): **proba de zi a paznicului pe nucleu** = comanda nouă `paznic proba-nucleu` (doar cu cheia
   `/usb/hub/permite-paznic-nucleu`; și în lista automată): pasul 1 armat (~10 s) + hrănit 25 s = nicio repornire; pasul 2
@@ -80,9 +80,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 658 (`b91c514`, la cerere; la 00:36 doar jobul `release` mai aștepta o mașină GitHub) —
-  verde → `GATA DE TEST: os-658` (treapta 2) în hub și în `RELEASES_PASTRATE.md`; roșu → (a). CI 660 (`739ba45`, P6-433)
-  și CI-ul push-ului P6-432 a = verificările. **P6-432 b** după răspunsul centrului (textele de validare pe stick).
+  **Sesiunea următoare:** CI 661 (`0837a8f`, P6-432 a) — roșu → (a). Treapta 2 pe `os-658` o pornește centrul.
+  **P6-432 b** după răspunsul centrului / Kronos (textele de validare pe stick, cheile `kronos.*`).
   Proba `paznic proba-nucleu` o pornește centrul pe candidatul `cand-…` al lui `739ba45` (sau pe Release-ul următor).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
