@@ -1,0 +1,25 @@
+# std-cyber — biblioteca standard Rust (`std`) pentru Cyber Universe OS (P6-TUF-89, D-018)
+
+**Ce face:** programele scrise cu `std` (Rust obișnuit: `println!`, `Vec`, `HashMap`, `std::env::args`, ...) se
+construiesc pentru OS. Programele `no_std` de azi (`user/`) rămân neschimbate.
+
+**Cum e făcut:**
+- `NIGHTLY` — nightly-ul fixat la o dată; sursa lui `std` vine din componenta `rust-src` a acestui nightly.
+- `std.patch` — diferențele noastre față de acea sursă: stratul `sys/*/cyber` (al nostru) și rândurile în care `std`
+  își alege sistemul. `tools/std-cyber.sh` îl aplică într-o copie din `build/std-cyber/` și construiește cu `-Zbuild-std`.
+- `x86_64-cyber.json` — ținta (`os = "cyber"`; aceleași setări ca `user/x86_64-cyber-user.json`).
+- `hello-std/` — primul program (scenariul `std-hello`).
+
+**De ce depinde:** `rustup` (instalează singur nightly-ul fixat + `rust-src`), `patch`, `user/user.ld`.
+
+**Cum se testează:** `tools/build.sh` (îl cheamă pe `tools/std-cyber.sh`), apoi `tools/test.sh std-hello`.
+
+**Un nightly nou:** se schimbă `NIGHTLY`, se reaplică `std.patch` pe sursa nouă, se rezolvă ce nu se mai potrivește,
+se refac patch-ul și testele.
+
+**Licențe:** sursa lui `std` e a proiectului Rust (MIT / Apache-2.0); patch-ul păstrează notificările lor neatinse.
+Fișierele noi din `sys/*/cyber` sunt scrise de noi (proprietare, ca restul OS-ului). Alocatorul e `dlmalloc`
+(MIT / Apache-2.0), deja dependență a lui `std`.
+
+**Surse de inspirație:** structura `library/std/src/sys/` din `rust-src` (citită). Porturile altor sisteme
+(Motor OS, Xous, zkVM) au fost citite doar ca model al locurilor de legătură. Nimic nu e copiat.

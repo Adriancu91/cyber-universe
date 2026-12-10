@@ -1,0 +1,13 @@
+[package]
+name = "hello-std"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "P6-TUF-89 step 1: the first program of Cyber Universe OS built with Rust's real std; scenario `std-hello`"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"

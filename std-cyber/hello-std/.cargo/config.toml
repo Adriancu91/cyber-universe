@@ -1,0 +1,12 @@
+# P6-TUF-89: Rust's std for Cyber Universe OS. tools/std-cyber.sh points cargo at the patched copy of `library/`
+# (build/std-cyber/library) and builds with the pinned nightly of std-cyber/NIGHTLY.
+[build]
+target = "../x86_64-cyber.json"
+
+[unstable]
+build-std = ["std", "panic_abort"]
+build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
+
+[target.x86_64-cyber]
+rustflags = ["-C", "relocation-model=static"]
