@@ -7,7 +7,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Ultima sesiune
 - **2026-12-10 20:35 – 22:15 RO** — **P6-431 = nota centrului la C-197 (10 dec 19:40), după treapta 1 pe `os-654`**
-  (`1614161`): treapta 1 a rulat curat pe placă (4000 / 4000 de pași, ~70,7 ms pe pas, fără NaN), dar raportul a scris
+  (`f43825c`): treapta 1 a rulat curat pe placă (4000 / 4000 de pași, ~70,7 ms pe pas, fără NaN), dar raportul a scris
   „lantul nu a dat un rezultat”. Cauza: două plafoane de 1 MiB tăiau **sfârșitul** ieșirii (răspunsul nucleului către
   `kronos`, P6-311, și copia raportului), iar cele 4000 de rânduri `procesorul in pasul N` le umpleau. Acum: (a) ambele
   păstrează începutul + sfârșitul (cu un rând care spune ce lipsește din mijloc), iar verdictul `TRECE (…)` are coada
@@ -17,7 +17,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   in pasul N` doar la pașii 1–10, din 100 în 100 și ultimul. **Pasul 1 = 1,0191 e corect**: `--baza` are `--pas-q8` (8
   biți), ca martorul `os-630` (1,019073, 8 dec); 1,010662 = S141 F32, scris greșit în anunțul nostru os-654. Evaluarea pe
   setul de validare: **P6-432**, doar plan (întrebarea în hub: ce validare, pe placă sau pe procesor). Nimic nou pentru
-  placă. QEMU: `kronos-gpu-antrenare-513-pasi` (25 de verificări, cu verificările noi), `-norme`, `boot`. Release la cerere
+  placă. QEMU: `kronos-gpu-antrenare-513-pasi` (25 de verificări, cu verificările noi), `-norme`, `boot`. Release la cerere (CI 658, `b91c514`)
   pornit (vezi hub); `os-656` (P6-429, din rularea programată 656) există, neanunțat separat.
   Rândul treptei 2 (neschimbat, pe Release-ul nou):
   - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`
