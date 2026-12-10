@@ -38,7 +38,22 @@ def read_ppm(path):
     if parts[0] != b"P6":
         raise ValueError("unexpected screenshot format")
     w, h = int(parts[1]), int(parts[2])
+    if len(data) - pos < w * h * 3:
+        raise ValueError(f"incomplete screenshot ({len(data) - pos} of {w * h * 3} pixel bytes)")
     return w, h, data[pos:pos + w * h * 3]
+
+
+def ppm_complete(path):
+    """True once QEMU has written the whole screendump (header + every pixel).
+
+    QEMU writes the file while the monitor answers; on a loaded CI machine the first non-empty
+    size can be only the header and the top rows (CI 656 `calculator`: a uniform screen).
+    """
+    try:
+        read_ppm(path)
+        return True
+    except (OSError, ValueError, IndexError):
+        return False
 
 
 def write_png(path, w, h, rgb):
@@ -54,7 +69,10 @@ def write_png(path, w, h, rgb):
 
 
 def check_screen(ppm, png_out):
-    w, h, rgb = read_ppm(ppm)
+    try:
+        w, h, rgb = read_ppm(ppm)
+    except (OSError, ValueError, IndexError) as e:
+        return False, f"captura nu s-a putut citi intreaga: {e}"
     colors = {rgb[i:i + 3] for i in range(0, len(rgb), 3 * 97)}  # sample
     if png_out:
         os.makedirs(os.path.dirname(png_out) or ".", exist_ok=True)
@@ -161,9 +179,8 @@ def main():
                 s = socket.socket(socket.AF_UNIX)
                 s.connect(mon_path)
             s.sendall(f"screendump {ppm}\n".encode())
-            for _ in range(100):
-                if os.path.exists(ppm) and os.path.getsize(ppm) > 0:
-                    time.sleep(0.2)
+            for _ in range(200):  # up to 10 s for the whole file, not just its first bytes
+                if os.path.exists(ppm) and ppm_complete(ppm):
                     break
                 time.sleep(0.05)
             if s is not mon_sock:

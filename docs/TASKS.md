@@ -46,6 +46,9 @@ Reguli:
 - [x] **P6-415** CI roșu (a): CI 639 `prima-pornire` pica la cursa dintre desktop și fereastra lui (desktop-ul își scrie
   acum rândul înainte s-o pornească); CI 638 Release refuzat 403 (tokenul rulării de push; push-ul nu mai face Release,
   D-017). Gata 9 dec (scenariul de 3 ori + `desktop`). Plan: `docs/plans/P6-415.md`.
+- [x] **P6-430** CI roșu (a): CI 656 (programată, `d13ee1f`) — `calculator` „ecran uniform” doar pe GitHub (local 3 / 3):
+  testul citea captura QEMU înainte să fie scrisă întreagă; acum o așteaptă întreagă (≤ 10 s) și spune clar dacă e tăiată.
+  Gata 10 dec, QEMU 5 / 5 cu captură. Plan: `docs/plans/P6-430.md`.
 - [x] **C191-6 = P6-424** Unirea N2 (`wip/tuf-navigator-n2`, vârful `03bf0b4c`, PREDAREA laboratorului 9 dec 19:40) în `main`,
   fără conflicte, după CI 649; QEMU local 9 / 9 (`web`, `navigator*`, `net`, `layout-boot-usb`, `boot`, `antrenare-copiaza-date`). Plan: `docs/plans/P6-424.md`.
 - [~] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă — „da” al lui Adrian 9 dec 19:04
