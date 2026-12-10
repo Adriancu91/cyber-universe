@@ -14178,7 +14178,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     } else {
-        match am::board_batches(bsz, tl, steps) {
+        // P6-427: Kronos's data (when on the disk) drawn one batch per step, as `--date-reale`.
+        match am::board_batches_513(bsz, tl, steps) {
             Ok(d) => d,
             Err(e) => {
                 lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
@@ -14190,7 +14191,28 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!("{}: kronos --gpu: {}: SHA-256 al unui program nu e cel din nota: nimic trimis", p, tag));
         return Err(bad("antrenare-513: SHA-256 gresit"));
     }
-    let (x0, y0) = data.batches.first().ok_or(bad("antrenare-513: niciun pas"))?;
+    // P6-427 (SIMULARE): the batches drawn one at a time against the same batches read all at once (in and out of order,
+    // past the recent ones kept) — the same bits — before the steps use them.
+    if !board && !real {
+        let r = am::batches_513_stream_self_test(bsz, tl, steps);
+        lines.push(format!(
+            "{}: kronos --gpu: {}: loturile trase pe rand (P6-427): {}",
+            p,
+            tag,
+            match &r {
+                Ok((same, disk)) => format!("{} = loturile citite toate odata, bit cu bit (inainte, inapoi, sarite): {}", if *disk { "de pe disc, cate unul pe pas" } else { "sintetice, din RAM" }, if *same { "DA" } else { "NU" }),
+                Err(e) => format!("nu s-au putut compara: {}", e),
+            }
+        ));
+        if !r.is_ok_and(|(same, _)| same) {
+            return Err(bad("antrenare-513: loturile trase pe rand nu sunt cele citite toate odata"));
+        }
+    }
+    // P6-427: the batches come one at a time (`Loturi513::get`); the first one is the plan's and the arena's.
+    let (x0, y0) = &data.get(0).map_err(|e| {
+        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
+        bad("antrenare-513: niciun pas")
+    })?;
     // P6-185 (cyber-gpu note C-157_P2v): with `--placi3`, the attention on the third-generation tiles (`attn_fwd_tile3`,
     // `attn_back_tile0_3`, `attn_back_tile_3`; on the board since os-375); the same arena, the same number of launches.
     let tiles3 = super::gpu_tur::TRAIN_513_TILES3_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
@@ -14455,11 +14477,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if fa_on { r.with_flash() } else { Ok(r) }
     };
     let probe0 = resident(build(nvidia_ga104::mmu::VA_BASE)?)?;
-    let mut n_launch = 0usize;
-    for (x, _) in &data.batches {
-        let pr = probe0.rebatch(x)?;
-        n_launch = n_launch.max(if mixed { pr.launches_per_step_mixed(Recipe::AdamW513) } else { pr.launches_per_step(Recipe::AdamW513) });
-    }
+    // P6-427 (C191-7 step 4): the launches of a step do not depend on its tokens (`Plan::launches_per_step[_mixed]` count
+    // the plan's options and layers; `rebatch` changes only the token segment lists), so the first batch gives the
+    // count every step has — no more pass over all the batches (a night's would be read twice). `prepare` checks every
+    // step's own count against it (`n_launch_step`) before anything of that step is sent.
+    let launches_of = |pr: &Plan| if mixed { pr.launches_per_step_mixed(Recipe::AdamW513) } else { pr.launches_per_step(Recipe::AdamW513) };
+    let n_launch_step = launches_of(&probe0.rebatch(x0)?);
+    let mut n_launch = n_launch_step;
     // P6-216: the 7 copies take a slot each in the zone and a record each.
     let mut stage_need = 0u64;
     if via_ram_on {
@@ -16726,13 +16750,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-346: the attention launches moved to their `_pm` twins (step 1; None = the step as `-pmax`).
     let q8_pmax2_attn: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
-        let (x, y) = data.batches.get(k).ok_or(bad("antrenare-513: pasul nu exista"))?;
+        // P6-427: the batch read now (from the disk, while the board still works the step before).
+        let (x, y) = &data.get(k).map_err(|_| bad("antrenare-513: lotul pasului nu s-a putut citi"))?;
         let step = k as u32 + 1;
         let slot = if slots_on { k % 2 } else { 0 };
         let ctl = &ctls[slot];
         let t0 = crate::time::since_boot_us();
         let base = if slots_on { plan0.slot(slot)? } else { plan0.clone() };
         let plan = base.rebatch(x)?;
+        if launches_of(&plan) != n_launch_step {
+            return Err(bad("antrenare-513: un lot a dat alt numar de lansari pe pas (P6-427)"));
+        }
         if plan.w != base.w || plan.m != base.m || plan.v != base.v || plan.loss_rows != base.loss_rows || plan.res != base.res {
             return Err(bad("antrenare-513: adresele planului rezident s-au mutat"));
         }
@@ -17554,7 +17582,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-291 (C-170 U1 a, `--viteza-513`): the max-speed request sent again after half the steps, so the same steps run
     // outside the window (before) and inside it (after); (after which step, accepted?, how long the RM call took in µs).
     let boost_lent = super::gpu_tur::step_boost_513_lent();
-    let boost_after = (data.batches.len() / 2).max(1);
+    let boost_after = (data.len() / 2).max(1);
     let mut boost_at: Option<(usize, bool, u64)> = None;
     // P6-425 (C191-7 step 2, Adrian 9 Dec 19:04; DECIZII.md point 14 / 30 Nov 14:39 "viteza maxima continua aprobata":
     // the request may be renewed for as long as a training chain lasts, with the thermal watch on): with `--pasi-513 N`
@@ -17574,7 +17602,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let mut next_prep: Option<Prep> = None;
         let mut prev_done: Option<u64> = None;
         // P6-426: a resumed run starts at the step after its checkpoint (global step numbers, the same batches).
-        for (k, (x, y)) in data.batches.iter().enumerate().skip(start) {
+        for k in start..data.len() {
+            // P6-427: the same batch `prepare` read for this step (kept among the last few), for the oracle.
+            let xy = data.get(k).map_err(|_| bad("antrenare-513: lotul pasului nu s-a putut citi"))?;
+            let (x, y) = (&xy.0, &xy.1);
             let step = k as u32 + 1;
             let c_t0 = crate::time::since_boot_us().unwrap_or(0);
             let c_w0 = crate::mem::heap::work().0;
@@ -17691,7 +17722,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 cs[1] = c_s1.saturating_sub(c_s0);
                 // P6-410: not at the steps whose gradient is read after them (`--norme-grupuri`).
                 // P6-426: nor at a checkpoint step, nor at the simulated cut (nothing may run while w, m, v are read).
-                if k + 1 < data.batches.len() && !(probe_groups.is_some() && k < GROUP_NORM_STEPS_513) && !ckpt_at(k + 1, data.batches.len()) && !(ckpt_on && ckpt_cut == k + 1) {
+                if k + 1 < data.len() && !(probe_groups.is_some() && k < GROUP_NORM_STEPS_513) && !ckpt_at(k + 1, data.len()) && !(ckpt_on && ckpt_cut == k + 1) {
                     next_prep = Some(prepare(st, k + 1)?);
                 }
                 cs[2] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_s1);
@@ -17704,7 +17735,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     // Nothing new for the board: the same page read in RAM, another moment.
                     if j == 1.min(n_mine.saturating_sub(1)) {
                         let c_d0 = crate::time::since_boot_us().unwrap_or(0);
-                        let dash = super::gpu_tur::step_dashboard(p, &format!("sub sarcina in pasul #513 {} (inainte de partea {})", step, j + 1), journal, lines);
+                        // P6-427: as the reading after the step (P6-409), its line only on the steps shown (a night
+                        // would write one line per step: ~500 000); the reading itself stays on every step.
+                        let mut quiet_load: Vec<String> = Vec::new();
+                        let shown_now = long_513_shown(long, if board { BOARD_SHOWN_513 } else { SIM_SHOWN_513 }, step as usize, data.len());
+                        let dash = super::gpu_tur::step_dashboard(p, &format!("sub sarcina in pasul #513 {} (inainte de partea {})", step, j + 1), journal, if shown_now { &mut *lines } else { &mut quiet_load });
                         if let Some(s) = dash {
                             load_dash.push(s);
                         }
@@ -17871,12 +17906,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             // P6-426: the simulated power cut (SIMULARE, `gpu punct513-sim M K`): the steps stop right after step K, before
             // its checkpoint; on the disk stays the one of the last multiple of M.
-            if ckpt_on && ckpt_cut == step as usize && (step as usize) < data.batches.len() {
+            if ckpt_on && ckpt_cut == step as usize && (step as usize) < data.len() {
                 cut_after = Some(step as usize);
                 return Ok(());
             }
             // P6-426: the checkpoint after this step (nothing in flight: the next step was not sent ahead).
-            if ckpt_at(step as usize, data.batches.len()) {
+            if ckpt_at(step as usize, data.len()) {
                 let c_k0 = crate::time::since_boot_us().unwrap_or(0);
                 let n_bytes = 4 * plan0.n_params as u64;
                 let mut regions: [Vec<f32>; 3] = Default::default();
@@ -17903,7 +17938,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let c_k2 = crate::time::since_boot_us().unwrap_or(0);
                 ckpt_rows.push(match saved {
                     Ok(sv) => {
-                        if step as usize == data.batches.len() {
+                        if step as usize == data.len() {
                             ckpt_final = Some(sv.sha.clone());
                         }
                         format!(
@@ -17934,7 +17969,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 None => String::new(),
             };
             // P6-409: with `--pasi-513 N` a line only on steps 1-10, every 100th and the last (the series come after).
-            let show = long_513_shown(long, if board { BOARD_SHOWN_513 } else { SIM_SHOWN_513 }, step as usize, data.batches.len());
+            let show = long_513_shown(long, if board { BOARD_SHOWN_513 } else { SIM_SHOWN_513 }, step as usize, data.len());
             if show {
                 lines.push(format!(
                     "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}; placa {} us ({} trimiteri), pasul intreg {} us",
@@ -17969,7 +18004,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             // P6-291: after half the steps (the next step's parts may already run: GSP-RM answers next to the work, as
             // for NVIDIA's driver; no VRAM window is opened unless RM words are pending, none are here).
-            if !held_boost && boost_lent && boost_at.is_none() && step as usize == boost_after && (step as usize) < data.batches.len() {
+            if !held_boost && boost_lent && boost_at.is_none() && step as usize == boost_after && (step as usize) < data.len() {
                 let t = clock.now_us();
                 if let Some(acc) = super::gpu_tur::step_boost(p, vbar, clock, journal, st, lines) {
                     boost_at = Some((step as usize, acc, clock.now_us().saturating_sub(t)));
@@ -17977,7 +18012,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             // P6-425: the held request (see `held_boost`), never after the last step.
             let now = clock.now_us();
-            if held_boost && (step as usize) < data.batches.len() && held_boost_due(step as usize, now, held_sent.last().map(|h| h.2)) {
+            if held_boost && (step as usize) < data.len() && held_boost_due(step as usize, now, held_sent.last().map(|h| h.2)) {
                 if let Some(acc) = super::gpu_tur::step_boost(p, vbar, clock, journal, st, lines) {
                     held_sent.push((step as usize, acc, now, clock.now_us().saturating_sub(now)));
                 }
@@ -18006,6 +18041,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.set_routine(None);
     // P6-396: the processor's side of the steps (see `cpu_steps`), written even when the steps stopped early.
     lines.extend(cpu_side_lines(p, &tag, heap_before, &cpu_steps, &host_us));
+    // P6-427: the batches read from the disk one at a time (how many, how long), and the first read that failed.
+    if data.pe_disc_rand() {
+        let (n, all_us, most_us) = data.citiri();
+        lines.push(format!(
+            "{}: kronos --gpu: {}: loturile trase pe rand de pe disc (P6-427): {} citite, in total {} ms, media {} us pe lot, cel mai lung {} us (citirea se face cat placa lucreaza pasul dinainte)",
+            p, tag, n, all_us / 1000, all_us / (n.max(1) as u64), most_us
+        ));
+        if let Some((k, why)) = data.esec() {
+            lines.push(format!("{}: kronos --gpu: {}: lotul pasului {} NU s-a putut citi (P6-427): {}; pasii s-au oprit inaintea lui", p, tag, k, why));
+        }
+    }
     // P6-426: the checkpoints, the simulated cut, and (a resumed run) the final checkpoint against an uncut run's.
     if ckpt_on {
         lines.append(&mut ckpt_rows);
@@ -18049,7 +18095,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_AHEAD, value: sent_ahead as u32 });
         lines.push(format!(
             "{}: kronos --gpu: {}: doua locuri: {} parti ale pasilor 2..{} trimise cat placa lucra pasul dinainte ({} parti pe pas), {} amanate (fara loc in bufferul de comenzi; trimise dupa pasul dinainte)",
-            p, tag, sent_ahead, data.batches.len(), n_parts, held_back
+            p, tag, sent_ahead, data.len(), n_parts, held_back
         ));
     }
     // 2. At the end: the weights region back VRAM → RAM in pieces — every weight finite; in SIMULARE against the oracle.
@@ -18093,7 +18139,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!("{}: kronos --gpu: {}: {}; proba oprita, fara reincercare", p, tag, why));
         // P6-321 (Cyber-GPU, C-157_OS561): the steps measured before a thermal stop, in numbers (information only).
         if let (Some(after), Some(f), Some(z)) = (thermal_after, losses.first(), losses.last()) {
-            lines.push(super::gpu_golden::stopped_steps_line(p, &tag, after, data.batches.len(), losses.len(), us, tok_s, host_med, full_tok_s, *f, *z));
+            lines.push(super::gpu_golden::stopped_steps_line(p, &tag, after, data.len(), losses.len(), us, tok_s, host_med, full_tok_s, *f, *z));
         }
         lines.push(format!("{}: kronos --gpu: {}: NU A TERMINAT (vezi randul de mai sus)", p, tag));
         return Err(GpuError::Timeout { waited_us: WAIT_US });
@@ -19169,11 +19215,15 @@ fn held_boost_self_test() -> bool {
 
 /// P6-409: the rows of the series of a long run (`--pasi-513 N`), 50 steps per row.
 const LONG_513_ROW: usize = 50;
+/// P6-427: above `TRAIN_513_STEPS_2H` steps (a night), 1 000 steps per window of the summary.
+const LONG_513_ROW_NIGHT: usize = 1000;
 
 /// P6-409: whether step `step` (1-based) of `n` gets its own line: every step of a normal run; with `--pasi-513 N`,
-/// the first `first` (10 on the board), every 100th and the last.
+/// the first `first` (10 on the board), every 100th and the last. P6-427: above `TRAIN_513_STEPS_2H` steps (a night)
+/// every 1 000th (500 000 steps -> 500 lines, not 5 000).
 fn long_513_shown(long: bool, first: usize, step: usize, n: usize) -> bool {
-    !long || step <= first || step % 100 == 0 || step == n
+    let every = if n > crate::shell::ciclu::TRAIN_513_STEPS_2H { 1000 } else { 100 };
+    !long || step <= first || step % every == 0 || step == n
 }
 
 fn mean_f32(v: &[f32]) -> f64 {
@@ -19204,17 +19254,21 @@ fn long_513_lines(p: &str, tag: &str, losses: &[f32], norms: &[f32], steps: usiz
     let n = losses.len().min(norms.len());
     // P6-425: above `TRAIN_513_STEPS_SHORT` steps (a held run of 30 min = 26 000 steps) a row every 10th step only (and
     // steps 1-10 and the last); the window means below still cover every step.
-    let every = if steps > crate::shell::ciclu::TRAIN_513_STEPS_SHORT { 10 } else { 1 };
+    // P6-427: above `TRAIN_513_STEPS_2H` (a night) a row every 100th step and windows of 1 000 (500 000 steps -> 5 000
+    // rows and 500 windows, not 50 000 and 10 000).
+    let night = steps > crate::shell::ciclu::TRAIN_513_STEPS_2H;
+    let every = if night { 100 } else if steps > crate::shell::ciclu::TRAIN_513_STEPS_SHORT { 10 } else { 1 };
+    let row = if night { LONG_513_ROW_NIGHT } else { LONG_513_ROW };
     for (k, (l, g)) in losses[..n].iter().zip(norms[..n].iter()).enumerate() {
         if every == 1 || k < 10 || (k + 1) % every == 0 || k + 1 == n {
             out.push(format!("{}: kronos --gpu: {}: pas-lung {}: pierderea {:.6} norma {:.6}", p, tag, k + 1, l, g));
         }
     }
     let t = long_513_tail(n);
-    let windows = losses[..n].chunks(LONG_513_ROW).map(|w| format!("{:.4}", mean_f32(w))).collect::<Vec<String>>().join(" ");
+    let windows = losses[..n].chunks(row).map(|w| format!("{:.4}", mean_f32(w))).collect::<Vec<String>>().join(" ");
     out.push(format!(
         "{}: kronos --gpu: {}: pasii lungi (--pasi-513 {}, P6-409): {} pasi rulati din {}; pierderea medie pe ultimul sfert (pasii {}-{}) {:.5}; pe ferestre de {}: {}; mediana normelor {:.5}; pierderea pasul 1 {:.4}, ultimul {:.4}",
-        p, tag, steps, n, steps, t + 1, n, mean_f32(&losses[t..n]), LONG_513_ROW, windows, median_f32(&norms[..n]),
+        p, tag, steps, n, steps, t + 1, n, mean_f32(&losses[t..n]), row, windows, median_f32(&norms[..n]),
         losses.first().copied().unwrap_or(f32::NAN), losses[..n].last().copied().unwrap_or(f32::NAN)
     ));
     out
@@ -19532,7 +19586,18 @@ fn long_513_self_test() -> bool {
     let shown = (1..=n).filter(|s| long_513_shown(true, BOARD_SHOWN_513, *s, n)).count() == 10 + 9 + 1
         && long_513_shown(false, BOARD_SHOWN_513, 517, n)
         && (1..=4).filter(|s| long_513_shown(true, SIM_SHOWN_513, *s, 4)).count() == 3;
-    same && tail_ok && tail_l1 && head_ok && nan_ok && nrm_ok && len_ok && shown && long_513_tail(1000) == 750
+    // P6-427: a night (500 000 steps) shows steps 1-10, every 1 000th and the last (510 lines), its series a row every
+    // 100th step (+ steps 1-10) and windows of 1 000; 2 h (100 000) keeps every 100th and every 10th row.
+    let night = 500_000usize;
+    let night_shown = (1..=night).filter(|s| long_513_shown(true, BOARD_SHOWN_513, *s, night)).count() == 10 + 499 + 1
+        && (1..=100_000).filter(|s| long_513_shown(true, BOARD_SHOWN_513, *s, 100_000)).count() == 10 + 999 + 1;
+    let zl = alloc::vec![1.0f32; night];
+    let rows = long_513_lines("t", "t", &zl, &zl, night);
+    let night_rows = rows.len() == 10 + 5000 + 1
+        && rows.last().and_then(|r| r.split_once("pe ferestre de 1000: ")).and_then(|(_, t)| t.split_once("; mediana")).is_some_and(|(w, _)| w.split(' ').count() == 500);
+    let rows2h = long_513_lines("t", "t", &zl[..100_000], &zl[..100_000], 100_000);
+    let rows_2h = rows2h.len() == 9 + 10_000 + 1 && rows2h.last().is_some_and(|r| r.contains("pe ferestre de 50:"));
+    same && tail_ok && tail_l1 && head_ok && nan_ok && nrm_ok && len_ok && shown && long_513_tail(1000) == 750 && night_shown && night_rows && rows_2h
 }
 
 /// P6-175: what one resident run leaves for the comparison glued / not glued.

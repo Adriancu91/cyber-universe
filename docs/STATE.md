@@ -6,6 +6,19 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-10 04:35 – 06:30 RO** — **P6-427 = C191-7 treapta 4 (o noapte) în cod** ([candidat]): loturile antrenării #513
+  **trase pe rând** de pe disc, câte unul înaintea fiecărui pas (cât placa lucrează pasul dinainte); în RAM stau doar
+  pozițiile (~29 MB la 600 000 de pași, nu ~15 GB de loturi), iar o reluare citește doar de la pasul ei (nu iar toate).
+  Lansările pe pas: numărate din primul lot (nu depind de simboluri) și verificate la fiecare pas. `--pasi-513` până la
+  **600 000** (peste 26 000 tot doar cu `--punct-513`). Raportul unei nopți (peste 100 000 de pași): un rând de pas la
+  fiecare al 1 000-lea, `pas-lung` la fiecare al 100-lea, ferestre de 1 000; tabloul „sub sarcină” își scrie rândul doar
+  la pașii arătați (până acum unul la FIECARE pas). QEMU `kronos-gpu-antrenare-513-punct`: loturile de pe disc trase pe
+  rând = cele citite toate odată, bit cu bit; reluarea = rularea fără pană, bit cu bit (`d08bb221…`, ca în P6-426).
+  Rândul treptei 4 (proba **doar după o treaptă 3 curată**; când, hotărăște centrul — noaptea placa e a lui Kronos):
+  - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 500000 --punct-513 10000`
+  Așteptat: fără cele 10–15 min de citire la început; pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,010662); ~70 ms pe
+  pas → ~9,7 h + 50 de puncte (~10–20 s fiecare); rândul `loturile trase pe rand de pe disc (P6-427): 500000 citite, …`
+  cu media sub ~10 ms; fără NaN, fără oprirea termică.
 - **2026-12-10 02:35 – 04:05 RO** — **P6-426 = C191-7 treapta 3 (~2 h) în cod** (`d9c263e` [candidat]): punctele de
   control ale antrenării #513 pe placă. Cu `--pasi-513 N --punct-513 M`, la fiecare M pași (și după ultimul) greutățile și
   starea AdamW (m, v) din VRAM sunt aduse în RAM și scrise pe `/disk/antrenare/punct-513/punct.ck` (golirea sigură, recitit;
@@ -31,7 +44,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **651** (`6e8325a`, P6-425 treapta 2); **CI 652** (pornit la cerere, fără Release, pe `6100307` = P6-426) în lucru — push-ul lui `d9c263e` a fost sărit fiindcă ultimul commit din push avea `[skip ci]`; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; ultimul CI verde **651** (`6e8325a`, P6-425 treapta 2); **CI 652** (la cerere, pe `6100307` = P6-426) era încă în lucru la 06:00 (pornit 03:55, pe coadă ~1 h la GitHub); P6-427 a fost împins singur (commit de cod ultimul), deci își pornește singur CI-ul; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
@@ -52,9 +65,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 ## Următoarea sarcină
 - **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba; treptele 2 (P6-425) și
   3 (P6-426, punctele de control) sunt gata în cod — CERERI DE PROBĂ în hub, fiecare doar după cea dinainte curată.
-  **Următoarea: treapta 4 (o noapte)** în cod: loturile trase pe rând (nu toate în RAM — la 600 000 de pași ~15 GB; și
-  la o reluare se citesc azi toate de la pasul 1), iar numărarea lansărilor pe pas se face azi pe toate loturile dinainte
-  (`for (x, _) in &data.batches` → de schimbat cu grijă). Întâi: CI-ul lui P6-426 și CI 651 (`6e8325a`) verzi?
+  Treapta 4 (P6-427, o noapte) e și ea gata în cod. **În „Coada” C-191 nu mai e niciun rând liber de cod**: C191-7 are
+  toate treptele scrise și așteaptă probele (în ordine), C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
+  Sesiunea următoare: CI-ul lui P6-427 și CI 652 verzi? (roșu = prioritatea a); apoi doar dacă vine o comandă, o predare
+  sau un Release verde nou; altfel „Nimic nou.” (punctele vii din afara cozii, P6-351 / P6-12 / P5-07 / P5-08, cer întâi
+  un rând în coadă de la centru).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
   commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141);
@@ -79,6 +94,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Centrul:** proba treptei 1 (C191-7, P6-423): întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000 de pași (sus).
 - **Centrul:** după o treaptă 1 curată, proba treptei 2 (P6-425, ~35 min cu citirea loturilor), pe candidatul lui `6e8325a`.
 - **Centrul:** după o treaptă 2 curată, proba treptei 3 (P6-426, ~2 h 15 min): rândul din „Ultima sesiune”, pe candidatul lui P6-426.
+- **Centrul (+ Adrian):** după o treaptă 3 curată, proba treptei 4 (P6-427, ~10 h, o noapte): rândul din „Ultima sesiune”,
+  pe candidatul lui P6-427; fereastra o hotărăște centrul (noaptea placa e a lui Kronos, DECIZII nr. 9).
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
   versiune cu `1bae05d` (`os-647` o are), din consola text sau din listă: întâi `paznic`
   (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.

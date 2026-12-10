@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-426**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-428**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -60,8 +60,11 @@ Reguli:
     greutățile + m + v din VRAM scrise pe `/disk/antrenare/punct-513/punct.ck` (golirea sigură, recitit); o rulare a
     aceluiași rând care găsește un punct neterminat îl reia (aceleași numere ca fără pană); `--pasi-513` până la 100 000,
     peste 26 000 doar cu `--punct-513`. Gata 10 dec, QEMU; proba doar după o treaptă 2 curată. Plan: `docs/plans/P6-426.md`.
-  - [ ] treapta 4 (o noapte): loturile trase pe rând (nu toate în RAM; și numărarea lansărilor pe pas, azi pe toate
-    loturile dinainte); după proba curată a treptei 3.
+  - [x] **P6-427** treapta 4 (o noapte) în cod: loturile trase pe rând de pe disc, câte unul înaintea fiecărui pas (în RAM
+    doar pozițiile, ~29 MB la 600 000 de pași; o reluare citește doar de la pasul ei); lansările pe pas numărate din primul
+    lot și verificate la fiecare pas; `--pasi-513` până la 600 000 (tot cu `--punct-513`); raportul unei nopți subțiat
+    (și tabloul „sub sarcină” scrie rândul doar la pașii arătați). Gata 10 dec, QEMU; proba doar după o treaptă 3 curată.
+    Plan: `docs/plans/P6-427.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.

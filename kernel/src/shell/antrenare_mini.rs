@@ -145,6 +145,167 @@ pub fn board_batches(numar: usize, context: usize, steps: usize) -> Result<Board
     })
 }
 
+/// P6-427 (C191-7 step 4, a night): the batches of a #513 run, handed out one step at a time. From the disk only the
+/// positions are kept (8 bytes per window: ~29 MB for 600 000 steps of lot 6, against ~15 GB for the batches
+/// themselves); each batch is read when its step is prepared (`get`), while the board still works the step before, so
+/// the read hides behind the board. A resumed run draws the same positions and reads only from its own step on.
+/// Synthetic batches (no data on the disk, or the board cycle's) stay in RAM as before.
+pub struct Loturi513 {
+    pub source: String,
+    /// P6-184: true when the batches are the synthetic MT19937 ones (seed 0x164).
+    pub synthetic: bool,
+    len: usize,
+    from: Sursa513,
+    /// The last batches handed out (step, batch): the step loop asks again for the batch `prepare` just read.
+    recent: core::cell::RefCell<Vec<(usize, (Vec<u32>, Vec<u32>))>>,
+    /// Batches read from the disk, the µs all the reads took, the longest read (µs).
+    reads: core::cell::Cell<(usize, u64, u64)>,
+    /// The first read that failed (step, why): the step loop's error carries no text, the report does.
+    failed: core::cell::RefCell<Option<(usize, String)>>,
+}
+
+enum Sursa513 {
+    Ram(Vec<(Vec<u32>, Vec<u32>)>),
+    Disc { ix: date_bucati::Index, pos: Vec<u64>, numar: usize, context: u64 },
+}
+
+/// P6-427: how many recent batches `Loturi513` keeps (the step being prepared and the step running, with margin).
+const RECENT_513: usize = 4;
+
+impl Loturi513 {
+    /// The batches already in RAM (the synthetic ones; the tests).
+    pub fn din_ram(b: BoardBatches) -> Self {
+        Loturi513 {
+            len: b.batches.len(),
+            source: b.source,
+            synthetic: b.synthetic,
+            from: Sursa513::Ram(b.batches),
+            recent: core::cell::RefCell::new(Vec::new()),
+            reads: core::cell::Cell::new((0, 0, 0)),
+            failed: core::cell::RefCell::new(None),
+        }
+    }
+
+    /// Batches read from `ix` at `pos` (`numar` windows per step, step after step), one step at a time.
+    fn pe_disc(source: String, ix: date_bucati::Index, pos: Vec<u64>, numar: usize, context: u64) -> Result<Self, String> {
+        if numar == 0 || pos.is_empty() || pos.len() % numar != 0 {
+            return Err(format!("loturile pe disc: {} pozitii nu fac pasi intregi de {}", pos.len(), numar));
+        }
+        Ok(Loturi513 {
+            len: pos.len() / numar,
+            source,
+            synthetic: false,
+            from: Sursa513::Disc { ix, pos, numar, context },
+            recent: core::cell::RefCell::new(Vec::new()),
+            reads: core::cell::Cell::new((0, 0, 0)),
+            failed: core::cell::RefCell::new(None),
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// True when the batches come from the disk one at a time.
+    pub fn pe_disc_rand(&self) -> bool {
+        matches!(self.from, Sursa513::Disc { .. })
+    }
+
+    /// (batches read from the disk, µs in all, the longest read in µs).
+    pub fn citiri(&self) -> (usize, u64, u64) {
+        self.reads.get()
+    }
+
+    /// The first failed read: (step, 1-based; why).
+    pub fn esec(&self) -> Option<(usize, String)> {
+        self.failed.borrow().clone()
+    }
+
+    /// The batch of step `k` (0-based): (inputs, targets). From the disk it is read now (or taken from the last few).
+    pub fn get(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
+        if k >= self.len {
+            return Err(format!("lotul pasului {} nu exista ({} pasi)", k + 1, self.len));
+        }
+        match &self.from {
+            Sursa513::Ram(b) => Ok(b[k].clone()),
+            Sursa513::Disc { ix, pos, numar, context } => {
+                if let Some((_, b)) = self.recent.borrow().iter().find(|(s, _)| *s == k) {
+                    return Ok(b.clone());
+                }
+                let t0 = crate::time::since_boot_us().unwrap_or(0);
+                let fail = |why: String| -> String {
+                    let mut f = self.failed.borrow_mut();
+                    if f.is_none() {
+                        *f = Some((k + 1, why.clone()));
+                    }
+                    why
+                };
+                let (x, y) = date_bucati::batch(ix, &pos[k * numar..(k + 1) * numar], *context).map_err(fail)?;
+                if let Some(bad) = x.iter().chain(y.iter()).find(|&&s| s as usize >= VOCAB) {
+                    return Err(fail(format!("lotul pasului {}: simbolul {} e in afara vocabularului ({})", k + 1, bad, VOCAB)));
+                }
+                let us = crate::time::since_boot_us().unwrap_or(0).saturating_sub(t0);
+                let (n, all, most) = self.reads.get();
+                self.reads.set((n + 1, all + us, most.max(us)));
+                let mut r = self.recent.borrow_mut();
+                if r.len() >= RECENT_513 {
+                    r.remove(0);
+                }
+                r.push((k, (x.clone(), y.clone())));
+                Ok((x, y))
+            }
+        }
+    }
+}
+
+/// P6-427: the batches of a #513 run in SIMULARE / without `--date-reale`: the same batches as [`board_batches`]
+/// (Kronos's data with seed 0 when the disk has them, else the synthetic ones), but the data ones drawn one at a time.
+pub fn board_batches_513(numar: usize, context: usize, steps: usize) -> Result<Loturi513, String> {
+    let cycle_synth = crate::drivers::gpu_tur::BOARD_SYNTH_BATCHES_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    let found = if cycle_synth { None } else { date_bucati::DIRS.iter().find(|d| crate::fs::size(&format!("{}/index.json", d)).is_ok()) };
+    let Some(dir) = found else {
+        return board_batches(numar, context, steps).map(Loturi513::din_ram);
+    };
+    let ix = date_bucati::read_index(dir)?;
+    let c = date_bucati::check(&ix, None);
+    if !c.ok() {
+        return Err(format!("datele din {} nu trec verificarea lui Kronos ({} probleme)", dir, c.wrong.len()));
+    }
+    if !date_bucati::generator_matches_torch() {
+        return Err(String::from("generatorul nu da valorile PyTorch de referinta"));
+    }
+    // The same generator, drawn in the same order as `board_batches` (positions only; the windows are read per step).
+    let mut g = Mt19937::new(date_bucati::batch_seed(0, 0));
+    let mut pos = Vec::with_capacity(steps * numar);
+    for _ in 0..steps {
+        pos.extend(date_bucati::positions(&mut g, ix.total, numar, context as u64)?);
+    }
+    let source = format!(
+        "datele lui Kronos din {} ({} simboluri, verificate ca la Kronos, amprenta {}; loturile ca Kronos, samanta 0; trase pe rand, cate unul inaintea fiecarui pas, P6-427)",
+        dir, ix.total, date_bucati::fingerprint(&ix)
+    );
+    Loturi513::pe_disc(source, ix, pos, numar, context as u64)
+}
+
+/// P6-427: the batches of the same `steps` read both ways — all at once ([`board_batches`]) and one at a time
+/// ([`board_batches_513`], asked out of order, twice, past the recent ones) — are the same bits. Needs the data on the
+/// disk (the SIMULARE test disk has them); without data both are the synthetic ones, also compared.
+pub fn batches_513_stream_self_test(numar: usize, context: usize, steps: usize) -> Result<(bool, bool), String> {
+    let all = board_batches(numar, context, steps)?;
+    let one = board_batches_513(numar, context, steps)?;
+    let order: Vec<usize> = (0..steps).chain((0..steps).rev()).chain([0, steps - 1, steps / 2]).collect();
+    let mut same = one.len() == all.batches.len() && one.synthetic == all.synthetic;
+    for k in order {
+        same &= one.get(k)? == all.batches[k];
+    }
+    same &= one.get(steps).is_err();
+    Ok((same, one.pe_disc_rand()))
+}
+
 fn mean(v: &[f32]) -> f64 {
     if v.is_empty() {
         return 0.0;
@@ -776,10 +937,8 @@ pub fn s141_tables(numar: usize) -> Option<(&'static [(f32, f32); 10], &'static 
     }
 }
 
-/// P6-425: while the batches of a long run are read, the list's safety clock is pushed every this many batches ...
-const READ_PUSH_EVERY: usize = 500;
-/// ... to at least this far ahead (5 min: 500 batches take seconds, so only a hung read lets the clock run out).
-const READ_PUSH_MS: u64 = 5 * 60_000;
+// P6-427: the safety-clock pushes while all batches were read first (P6-425) are gone with that read: the positions
+// are drawn in about a second, and every step (which now reads its own batch) pushes the clock.
 
 /// P6-409: the most steps `--date-reale` draws (`--pasi-513 N`, as `ciclu::TRAIN_513_STEPS_MAX`; P6-423: 4 000).
 pub const REAL_STEPS_MAX: usize = super::ciclu::TRAIN_513_STEPS_MAX;
@@ -826,7 +985,7 @@ pub fn real_positions_self_test() -> bool {
 
 /// P6-261: the batches of `--date-reale`: Kronos's data (checked as Kronos checks it), S141's positions (steps 1 and 10
 /// checked against `loturi.i64` before anything is used), the windows read across chunks. Only batch 2 or 6 × 512.
-pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<BoardBatches, String> {
+pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<Loturi513, String> {
     // P6-409 (`--pasi-513 N`): more than 10 steps go on with the same generator after S141's 10 (steps 1-10 unchanged).
     if s141_tables(numar).is_none() || context != 512 || !(10..=REAL_STEPS_MAX).contains(&steps) {
         return Err(format!("--date-reale: oracolul S141 are doar lot 2 sau 6 x 512, 10-{} pasi (cerut {} x {}, {} pasi)", REAL_STEPS_MAX, numar, context, steps));
@@ -846,33 +1005,24 @@ pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<Bo
     if !date_bucati::generator_matches_torch() {
         return Err(String::from("--date-reale: generatorul nu da valorile PyTorch de referinta"));
     }
+    // P6-427 (C191-7 step 4, a night): only the positions are drawn here (~29 MB at 600 000 steps of lot 6); every batch
+    // is read from the disk when its step is prepared, while the board works the step before (P6-425 read them all
+    // here first: ~2.5 GB in RAM at 100 000 steps, ~15 GB for a night, and all of them again on a resume).
+    let t0 = crate::time::uptime_ms().unwrap_or(0);
     let pos = real_positions(ix.total, numar, context as u64, steps)?;
     if !real_positions_match(numar, &pos[..10]) {
         return Err(format!("--date-reale: pozitiile trase (pasul 1 {:?}) nu sunt cele din loturi.i64 al lui S141", pos[0]));
     }
-    let mut batches = Vec::with_capacity(steps);
-    // P6-425 (C191-7 step 2): up to 26 000 batches are read here before the steps; every `READ_PUSH_EVERY` the list's
-    // safety clock is pushed (reading is progress), and the time it took goes into the line.
-    let t0 = crate::time::uptime_ms().unwrap_or(0);
-    for (k, p) in pos.iter().enumerate() {
-        let (x, y) = date_bucati::batch(&ix, p, context as u64)?;
-        if let Some(bad) = x.iter().chain(y.iter()).find(|&&s| s as usize >= VOCAB) {
-            return Err(format!("--date-reale: lotul pasului {}: simbolul {} e in afara vocabularului ({})", k + 1, bad, VOCAB));
-        }
-        batches.push((x, y));
-        if (k + 1) % READ_PUSH_EVERY == 0 {
-            super::auto::push_safety_clock(READ_PUSH_MS);
-        }
-    }
-    let read_ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
-    Ok(BoardBatches {
-        synthetic: false,
-        source: format!(
-            "datele reale ale lui Kronos din {} ({} simboluri, verificate ca la Kronos, amprenta {}; samanta 1134 ca S141, pozitiile pasilor 1 si 10 = loturi.i64; {} loturi citite in {} ms)",
-            dir, ix.total, date_bucati::fingerprint(&ix), steps, read_ms
-        ),
-        batches,
-    })
+    let draw_ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
+    let source = format!(
+        "datele reale ale lui Kronos din {} ({} simboluri, verificate ca la Kronos, amprenta {}; samanta 1134 ca S141, pozitiile pasilor 1 si 10 = loturi.i64; pozitiile celor {} pasi trase in {} ms, loturile citite pe rand, cate unul inaintea fiecarui pas, P6-427)",
+        dir, ix.total, date_bucati::fingerprint(&ix), steps, draw_ms
+    );
+    let flat: Vec<u64> = pos.into_iter().flatten().collect();
+    let l = Loturi513::pe_disc(source, ix, flat, numar, context as u64)?;
+    // The first batch read now: a disk that cannot give it stops the row before anything is sent.
+    l.get(0).map_err(|e| format!("--date-reale: lotul pasului 1: {}", e))?;
+    Ok(l)
 }
 
 /// P6-261: the SHA-256 of `initiale/<name>.f32` written in `reteta.json` → `fisiere` (the first `"sha256"` after the
