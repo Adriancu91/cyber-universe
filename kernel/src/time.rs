@@ -18,6 +18,11 @@ pub fn set_tsc_per_ms(rate: u64) {
     TSC_PER_MS.store(rate, Ordering::Relaxed);
 }
 
+/// P6-429: TSC ticks per millisecond (0 = not measured yet).
+pub fn tsc_per_ms() -> u64 {
+    TSC_PER_MS.load(Ordering::Relaxed)
+}
+
 /// Microseconds since `mark_boot`, if the TSC rate is known.
 pub fn since_boot_us() -> Option<u64> {
     let rate = TSC_PER_MS.load(Ordering::Relaxed);

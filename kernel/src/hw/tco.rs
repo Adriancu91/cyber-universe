@@ -418,6 +418,7 @@ pub fn probe() -> Result<Probe, String> {
 
 /// Reloads the timer (the system is alive).
 pub fn feed() {
+    super::paznic_nucleu::pet(); // P6-429: the same feeding, for the watchdog on its own core
     if let Ok((b, _)) = locate() {
         if armed_allowed() {
             outw(b + RLD, 1);
@@ -427,6 +428,7 @@ pub fn feed() {
 
 /// Stops the timer.
 pub fn disarm() {
+    super::paznic_nucleu::disarm(); // P6-429
     if let Ok((b, _)) = locate() {
         if armed_allowed() {
             outw(b + TCO1_CNT, inw(b + TCO1_CNT) | TMR_HLT);
@@ -491,7 +493,16 @@ pub fn for_cycle() -> String {
             start_feeding(10_000);
             format!("{}\n{}", status, msg)
         }
-        Err(why) => format!("{}\nceasul de paza: neactivat ({})", status, why),
+        // P6-429: the TCO cannot be used (on the workstation: TCO_EN locked) -> the watchdog on its own core, where
+        // allowed (QEMU, or Adrian's key `permite-paznic-nucleu` on the stick).
+        Err(why) if super::paznic_nucleu::armed_allowed() => match super::paznic_nucleu::arm(5 * 60) {
+            Ok(msg) => {
+                start_feeding(10_000);
+                format!("{}\nceasul de paza: neactivat ({})\n{}", status, why, msg)
+            }
+            Err(e) => format!("{}\nceasul de paza: neactivat ({})\npaznicul pe nucleu: neactivat ({})", status, why, e),
+        },
+        Err(why) => format!("{}\nceasul de paza: neactivat ({})\n{}", status, why, super::paznic_nucleu::line()),
     }
 }
 

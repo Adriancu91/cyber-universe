@@ -69,6 +69,11 @@ Reguli:
     43 / 43 → **`os-654`** cu treptele 1–4 + N2; anunțat `GATA DE TEST` în hub cu rândurile treptei 1; trecut în
     `RELEASES_PASTRATE.md`. Plan: `docs/plans/P6-428.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
+- [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
+  **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile
+  oprite) urmărește hrănirea ciclului (`tco::feed`) și repornește prin `0xCF9` (nu prin `0xB2` = SMI); armat de ciclu când
+  TCO-ul e refuzat. Oprit implicit pe placă: doar cu cheia nouă `/usb/hub/permite-paznic-nucleu` („da” al lui Adrian).
+  Propunerile pentru înghețarea întregii mașini (priză comandată / AMT, `WDDT`) în plan. Gata 10 dec, QEMU 10 / 10. Plan: `docs/plans/P6-429.md`.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
 - [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`). P6-399 pasul 5 (ecranul la distanță,

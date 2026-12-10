@@ -364,6 +364,7 @@ fn run_tests() -> ! {
     hw::smbios::self_test();
     hw::temp::self_test();
     hw::tco::pure_test(); // P6-351 step 6
+    hw::paznic_nucleu::pure_test(); // P6-429
     hw::uhl::self_test();
     drivers::wifi::self_test();
     assert!(hw::names::self_test(), "hw: tabelul de nume hardware gresit");
@@ -493,6 +494,8 @@ fn run_tests() -> ! {
     shell::live::guard_test(); // P6-133
     #[cfg(feature = "test-paznic-proba")]
     hw::tco::probe_test(); // P6-351 step 6
+    #[cfg(feature = "test-paznic-nucleu")]
+    hw::paznic_nucleu::self_test(); // P6-429
     #[cfg(feature = "test-ghpush")]
     test_ghpush();
     #[cfg(feature = "test-sinc")]

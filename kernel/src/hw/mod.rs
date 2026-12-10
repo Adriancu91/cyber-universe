@@ -11,6 +11,7 @@ pub mod despre;
 pub mod dispozitive;
 pub mod istoric;
 pub mod names;
+pub mod paznic_nucleu;
 pub mod smbios;
 pub mod tco;
 pub mod temp;

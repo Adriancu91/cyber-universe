@@ -7,7 +7,6 @@
 //! and long mode) and §10.6 (ICR), and the ACPI MADT.
 
 use crate::mem::{frame, map::{PAGE_SIZE, phys_to_virt}, paging};
-use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 core::arch::global_asm!(
@@ -182,21 +181,27 @@ extern "C" fn ap_entry(index: u64) -> ! {
     super::percpu::init(index as usize, tss, super::apic::lapic_id());
     ONLINE.fetch_add(1, Ordering::AcqRel);
     ARRIVED.store(index, Ordering::Release);
+    if index as usize == WATCH_INDEX {
+        crate::hw::paznic_nucleu::watch() // P6-429: never joins the scheduler
+    }
     crate::sched::ap_join(index as usize)
 }
 
-/// Starts every processor of the MADT that is not running yet. Returns how many processors run afterwards.
-pub fn start_all() -> u32 {
-    if STARTED.swap(true, Ordering::AcqRel) {
-        return online();
-    }
+/// P6-429: percpu index of the watchdog processor (`hw::paznic_nucleu`): the last slot, never given to a thread
+/// processor, so the scheduler's indices stay 0..n without a gap.
+pub const WATCH_INDEX: usize = super::percpu::MAX_CPUS - 1;
+/// APIC id of the processor kept for the watchdog (u64::MAX = none): `start_all` leaves it alone.
+static WATCH_APIC: AtomicU64 = AtomicU64::new(u64::MAX);
+/// Physical page of the temporary tables (below 4 GiB), allocated once.
+static TEMP_TABLES: AtomicU64 = AtomicU64::new(0);
+
+/// Copies the trampoline into its page and fills in everything but the stack and the argument. Returns the
+/// trampoline's virtual address, or why the other processors cannot start.
+fn prepare() -> Result<*mut u8, &'static str> {
     let tramp = TRAMPOLINE.load(Ordering::Relaxed);
     if tramp == 0 {
-        crate::warn!("smp: fara pagina de trambulina, raman pe un nucleu");
-        return online();
+        return Err("fara pagina de trambulina");
     }
-    let madt = crate::acpi::madt::get();
-    let me = super::apic::lapic_id();
     BSP_CR0.store(read_cr(0), Ordering::Relaxed);
     BSP_CR4.store(read_cr(4), Ordering::Relaxed);
 
@@ -212,10 +217,6 @@ pub fn start_all() -> u32 {
         // SAFETY: inside the copied trampoline (offsets of its own labels).
         unsafe { (page.add(offset(sym) + extra) as *mut u32).write_unaligned(v) }
     };
-    let put64 = |sym: *const u8, v: u64| {
-        // SAFETY: as above.
-        unsafe { (page.add(offset(sym)) as *mut u64).write_unaligned(v) }
-    };
     // SAFETY (all addr_of! below): addresses of trampoline labels, not dereferenced.
     unsafe {
         put32(core::ptr::addr_of!(cu_t_gdtr), 2, (tramp as usize + offset(core::ptr::addr_of!(cu_t_gdt))) as u32);
@@ -224,22 +225,28 @@ pub fn start_all() -> u32 {
     }
 
     // Temporary tables: the kernel's upper half + the trampoline page mapped at its own address. The PML4 must be
-    // below 4 GiB (loaded while still in 32-bit mode).
-    let Some(temp) = frame::alloc_contiguous_between(1, 0x1000, 1 << 32) else {
-        crate::warn!("smp: nicio pagina sub 4 GB pentru tabelele temporare");
-        return online();
-    };
-    // SAFETY: fresh page; the kernel PML4 is reachable through the HHDM; only the upper half is copied.
+    // below 4 GiB (loaded while still in 32-bit mode). Allocated once; the upper half is copied again every time.
+    let mut temp = TEMP_TABLES.load(Ordering::Relaxed);
+    let fresh = temp == 0;
+    if fresh {
+        temp = frame::alloc_contiguous_between(1, 0x1000, 1 << 32).ok_or("nicio pagina sub 4 GB pentru tabelele temporare")?;
+    }
+    // SAFETY: our page; the kernel PML4 is reachable through the HHDM; only the upper half is copied (the lower half
+    // holds only the trampoline mapping, kept from the first time).
     unsafe {
         let dst = phys_to_virt(temp) as *mut u64;
         let src = phys_to_virt(paging::kernel_root()) as *const u64;
         for i in 0..512 {
-            dst.add(i).write(if i >= 256 { src.add(i).read() } else { 0 });
+            if fresh || i >= 256 {
+                dst.add(i).write(if i >= 256 { src.add(i).read() } else { 0 });
+            }
         }
     }
-    if paging::map_in(temp, tramp, tramp, paging::WRITABLE).is_err() {
-        crate::warn!("smp: nu pot mapa trambulina");
-        return online();
+    if fresh {
+        if paging::map_in(temp, tramp, tramp, paging::WRITABLE).is_err() {
+            return Err("nu pot mapa trambulina");
+        }
+        TEMP_TABLES.store(temp, Ordering::Relaxed);
     }
     let efer = {
         let (lo, hi): (u32, u32);
@@ -247,57 +254,113 @@ pub fn start_all() -> u32 {
         unsafe { core::arch::asm!("rdmsr", in("ecx") 0xC000_0080u32, out("eax") lo, out("edx") hi, options(nomem, nostack)) };
         (hi as u64) << 32 | lo as u64
     };
+    let put64 = |sym: *const u8, v: u64| {
+        // SAFETY: inside the copied trampoline.
+        unsafe { (page.add(offset(sym)) as *mut u64).write_unaligned(v) }
+    };
     // SAFETY: label addresses only.
     unsafe {
         put64(core::ptr::addr_of!(cu_t_cr3), temp);
         put64(core::ptr::addr_of!(cu_t_efer), efer & !(1 << 10)); // LMA is set by the CPU, not written
         put64(core::ptr::addr_of!(cu_t_entry), ap_entry as *const () as u64);
     }
+    Ok(page)
+}
 
-    let mut stacks: Vec<alloc::boxed::Box<[u8]>> = Vec::new();
+/// Sends INIT-SIPI-SIPI to processor `id`, which arrives in `ap_entry(index)` on a fresh stack (kept for ever).
+/// Returns whether it arrived, and in how many ms.
+fn start_one(page: *mut u8, id: u8, index: usize) -> (bool, u64) {
+    let tramp = TRAMPOLINE.load(Ordering::Relaxed);
+    let stack = alloc::boxed::Box::leak(alloc::vec![0u8; AP_STACK].into_boxed_slice());
+    let top = (stack.as_ptr() as u64 + AP_STACK as u64) & !15;
+    let put64 = |sym: *const u8, v: u64| {
+        // SAFETY: inside the copied trampoline (offsets of its own labels).
+        unsafe { (page.add(offset(sym)) as *mut u64).write_unaligned(v) }
+    };
+    // SAFETY: label addresses only.
+    unsafe {
+        put64(core::ptr::addr_of!(cu_t_stack), top);
+        put64(core::ptr::addr_of!(cu_t_arg), index as u64);
+    }
+    ARRIVED.store(u64::MAX, Ordering::Release);
+    let t0 = crate::time::since_boot_us().unwrap_or(0);
+    super::apic::send_ipi(id, 0x0000_4500); // INIT, level assert
+    delay_us(10_000);
+    let sipi = 0x0000_4600 | (tramp >> 12) as u32; // start-up IPI: begin at tramp (real mode, CS = tramp >> 4)
+    super::apic::send_ipi(id, sipi);
+    delay_us(200);
+    let arrived = |limit_us: u64| {
+        let t = crate::time::since_boot_us().unwrap_or(0);
+        loop {
+            if ARRIVED.load(Ordering::Acquire) == index as u64 {
+                return true;
+            }
+            if crate::time::since_boot_us().is_none_or(|n| n > t + limit_us) {
+                return false;
+            }
+            core::hint::spin_loop();
+        }
+    };
+    let ok = arrived(1000) || {
+        super::apic::send_ipi(id, sipi); // the second SIPI, as the SDM sequence says
+        arrived(200_000)
+    };
+    (ok, crate::time::since_boot_us().unwrap_or(0).saturating_sub(t0) / 1000)
+}
+
+/// P6-429: starts ONE processor (the last one of the MADT) for the watchdog only: it never joins the scheduler and
+/// runs `hw::paznic_nucleu::watch` with its interrupts off. Must come before `start_all` (which would take it).
+/// Returns the processor's APIC id.
+pub fn start_watch() -> Result<u8, &'static str> {
+    if let Ok(id) = u8::try_from(WATCH_APIC.load(Ordering::Acquire)) {
+        return Ok(id);
+    }
+    if STARTED.load(Ordering::Acquire) {
+        return Err("toate nucleele ruleaza deja fire (cpu porneste); paznicul pe nucleu porneste doar inaintea lor");
+    }
+    let madt = crate::acpi::madt::get();
+    let me = super::apic::lapic_id();
+    let id = *madt.cpu_apic_ids[..madt.cpu_count].iter().rev().find(|&&id| id != me).ok_or("un singur nucleu in MADT")?;
+    let page = prepare()?;
+    WATCH_APIC.store(u64::from(id), Ordering::Release);
+    let (ok, ms) = start_one(page, id, WATCH_INDEX);
+    if !ok {
+        WATCH_APIC.store(u64::MAX, Ordering::Release);
+        crate::warn!("smp: nucleul de paza (APIC {}) NU a raspuns in {} ms", id, ms);
+        return Err("nucleul de paza nu a raspuns");
+    }
+    crate::info!("smp: nucleul de paza (APIC {}) pornit in {} ms; nu ruleaza fire", id, ms);
+    Ok(id)
+}
+
+/// Starts every processor of the MADT that is not running yet (but not the watchdog's). Returns how many processors
+/// run afterwards.
+pub fn start_all() -> u32 {
+    if STARTED.swap(true, Ordering::AcqRel) {
+        return online();
+    }
+    let page = match prepare() {
+        Ok(p) => p,
+        Err(why) => {
+            crate::warn!("smp: {}, raman pe un nucleu", why);
+            return online();
+        }
+    };
+    let madt = crate::acpi::madt::get();
+    let me = super::apic::lapic_id();
+    let watch = WATCH_APIC.load(Ordering::Acquire);
     let begin = crate::time::since_boot_us().unwrap_or(0);
     let mut next_index = 1usize;
     for (k, &id) in madt.cpu_apic_ids[..madt.cpu_count].iter().enumerate() {
-        if id == me {
+        if id == me || u64::from(id) == watch {
             continue;
         }
-        if next_index >= super::percpu::MAX_CPUS {
-            crate::warn!("smp: nucleul {} (APIC {}) sarit: cel mult {} nuclee", k, id, super::percpu::MAX_CPUS);
+        if next_index >= WATCH_INDEX {
+            crate::warn!("smp: nucleul {} (APIC {}) sarit: cel mult {} nuclee", k, id, WATCH_INDEX);
             continue;
         }
         let index = next_index;
-        let stack = alloc::vec![0u8; AP_STACK].into_boxed_slice();
-        let top = (stack.as_ptr() as u64 + AP_STACK as u64) & !15;
-        stacks.push(stack);
-        // SAFETY: label addresses only.
-        unsafe {
-            put64(core::ptr::addr_of!(cu_t_stack), top);
-            put64(core::ptr::addr_of!(cu_t_arg), index as u64);
-        }
-        ARRIVED.store(u64::MAX, Ordering::Release);
-        let t0 = crate::time::since_boot_us().unwrap_or(0);
-        super::apic::send_ipi(id, 0x0000_4500); // INIT, level assert
-        delay_us(10_000);
-        let sipi = 0x0000_4600 | (tramp >> 12) as u32; // start-up IPI: begin at tramp (real mode, CS = tramp >> 4)
-        super::apic::send_ipi(id, sipi);
-        delay_us(200);
-        let arrived = |limit_us: u64| {
-            let t = crate::time::since_boot_us().unwrap_or(0);
-            loop {
-                if ARRIVED.load(Ordering::Acquire) == index as u64 {
-                    return true;
-                }
-                if crate::time::since_boot_us().is_none_or(|n| n > t + limit_us) {
-                    return false;
-                }
-                core::hint::spin_loop();
-            }
-        };
-        let ok = arrived(1000) || {
-            super::apic::send_ipi(id, sipi); // the second SIPI, as the SDM sequence says
-            arrived(200_000)
-        };
-        let ms = crate::time::since_boot_us().unwrap_or(0).saturating_sub(t0) / 1000;
+        let (ok, ms) = start_one(page, id, index);
         if ok {
             next_index += 1;
             crate::info!("smp: nucleul {} (APIC {}) pornit in {} ms", k, id, ms);
@@ -305,7 +368,6 @@ pub fn start_all() -> u32 {
             crate::warn!("smp: nucleul {} (APIC {}) NU a raspuns in {} ms", k, id, ms);
         }
     }
-    core::mem::forget(stacks); // the started processors keep running on them (their idle threads)
     let n = online();
     crate::info!(
         "smp: {} nuclee pornite din {} (in {} ms); planificatorul ruleaza fire pe {} nuclee",

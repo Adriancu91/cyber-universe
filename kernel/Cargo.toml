@@ -71,6 +71,8 @@ test-revenire = ["qemu-test"]
 test-tco = ["qemu-test"]
 test-tco-viu = ["qemu-test"]
 test-paznic-proba = ["qemu-test"]
+# P6-429: the watchdog on its own core: armed and fed = no restart; boot processor frozen = restart through 0xCF9.
+test-paznic-nucleu = ["qemu-test"]
 # P6-49 (F2): the remote console against tools/remote-test.py (QEMU hostfwd 127.0.0.1:12323 -> 2323); the key is
 # made by tools/before-remote.sh on the test disk, never in the repository.
 test-remote = ["qemu-test"]
