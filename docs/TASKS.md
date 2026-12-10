@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-428**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-429**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -65,6 +65,9 @@ Reguli:
     lot și verificate la fiecare pas; `--pasi-513` până la 600 000 (tot cu `--punct-513`); raportul unei nopți subțiat
     (și tabloul „sub sarcină” scrie rândul doar la pașii arătați). Gata 10 dec, QEMU; proba doar după o treaptă 3 curată.
     Plan: `docs/plans/P6-427.md`.
+  - [x] **P6-428** Release la cerere (nota centrului 10 dec 07:15): CI 654 din `main` (`03c5c41` = codul `5202c53`) VERDE
+    43 / 43 → **`os-654`** cu treptele 1–4 + N2; anunțat `GATA DE TEST` în hub cu rândurile treptei 1; trecut în
+    `RELEASES_PASTRATE.md`. Plan: `docs/plans/P6-428.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.

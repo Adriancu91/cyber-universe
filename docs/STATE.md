@@ -6,6 +6,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-10 08:35 – 11:05 RO** — **P6-428 = Release la cerere `os-654`** (nota centrului C-191, 10 dec 07:15): CI 654
+  pornit la cerere din `main` (`03c5c41` = codul `5202c53`, P6-427) → **VERDE 43 / 43, Release `os-654`** (13 fișiere), cu
+  treptele C191-7 1–4 (P6-423, P6-425, P6-426, P6-427) și navigatorul N2 (P6-424). Anunțat `GATA DE TEST` în hub; proba
+  e una singură: **treapta 1**. Trecut în `docs/RELEASES_PASTRATE.md`. Rândurile treptei 1 (o pornire, pe `os-654`):
+  - `antrenare copiaza-date`
+  - `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`
+  Așteptat: copia ~2,68 GB → `GATA: /disk/antrenare/date trece verificarea lui Kronos`; pașii 1–10 = os-630/631 bit cu
+  bit (pasul 1 1,010662); ~70 ms pe pas (~5 min); fără NaN. Tot în sesiune: **CI 653** (`5202c53`, push) ROȘU doar la
+  `gpu-rec` din `teste-40` — două taste pierdute pe mașina GitHub (`gpu recupereaza --x` a ajuns `gpu recuperea-x`); local
+  `gpu-rec` TRECE (30 de verificări), reluată doar partea picată → **CI 653 VERDE**. Codul nu are legătură (P6-427 nu
+  atinge `gpu recupereaza`). Clona era iar pe un HEAD detașat (`git checkout main`).
 - **2026-12-10 04:35 – 06:55 RO** — **P6-427 = C191-7 treapta 4 (o noapte) în cod** (`5202c53` [candidat]): loturile antrenării #513
   **trase pe rând** de pe disc, câte unul înaintea fiecărui pas (cât placa lucrează pasul dinainte); în RAM stau doar
   pozițiile (~29 MB la 600 000 de pași, nu ~15 GB de loturi), iar o reluare citește doar de la pasul ei (nu iar toate).
@@ -44,7 +55,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **651** (`6e8325a`, P6-425 treapta 2); **CI 652** (la cerere, `6100307` = P6-426) VERDE; bucla TUF pe `368c9e2` verde (367); **CI 653** (`5202c53` = P6-427, push) pornit la 06:49; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
@@ -63,13 +74,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba; treptele 2 (P6-425) și
-  3 (P6-426, punctele de control) sunt gata în cod — CERERI DE PROBĂ în hub, fiecare doar după cea dinainte curată.
-  Treapta 4 (P6-427, o noapte) e și ea gata în cod. **În „Coada” C-191 nu mai e niciun rând liber de cod**: C191-7 are
-  toate treptele scrise și așteaptă probele (în ordine), C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  Sesiunea următoare: CI-ul lui P6-427 și CI 652 verzi? (roșu = prioritatea a); apoi doar dacă vine o comandă, o predare
-  sau un Release verde nou; altfel „Nimic nou.” (punctele vii din afara cozii, P6-351 / P6-12 / P5-07 / P5-08, cer întâi
-  un rând în coadă de la centru).
+- **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
+  **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
+  C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
+  Sesiunea următoare: CI roșu? (a); apoi doar o comandă nouă (C-197 pașii 2–3 au nevoie de rânduri în coadă de la centru),
+  o predare sau rezultatul probei treptei 1; altfel „Nimic nou.” (punctele vii din afara cozii, P6-351 / P6-12 / P5-07 /
+  P5-08, cer întâi un rând în coadă de la centru).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
   commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141);
@@ -80,7 +90,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
 - **De urmărit (a):** CI 648 (P6-422) VERDE; Release `os-647` anunțat. Rularea de noapte din 10 dec face Release doar dacă e cod nou după `ae4b728` (da: P6-422, doar testul de stres).
-  Luni 14 dec (03:17 UTC) prima rulare `stress.yml` cu `stress-procese` / `-smp` (+~5 min; limita jobului 25 min). Rularea de noapte (`schedule`) din 10 dec a pornit și a făcut Release-ul? (cea din
+  Luni 14 dec (03:17 UTC) prima rulare `stress.yml` cu `stress-procese` / `-smp` (+~5 min; limita jobului 25 min). Rularea de noapte (`schedule`) din 10 dec **nu a pornit nici ea** (lista rulărilor, 10 dec 08:40: nicio rulare `schedule` după CI 647); Release-ul vine deocamdată la cerere (cea din
   9 dec nu a pornit deloc: în lista rulărilor `event=schedule` ultima e din 7 dec, cea săptămânală veche). Dacă și ea primește `403` la
   `gh release create`: la Blocaje, „aștept: setarea repo-ului Workflow permissions = Read and write” (doar Adrian).
 - **P6-414 de urmărit:** prima rulare de noapte (00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
@@ -91,11 +101,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
-- **Centrul:** proba treptei 1 (C191-7, P6-423): întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000 de pași (sus).
-- **Centrul:** după o treaptă 1 curată, proba treptei 2 (P6-425, ~35 min cu citirea loturilor), pe candidatul lui `6e8325a`.
-- **Centrul:** după o treaptă 2 curată, proba treptei 3 (P6-426, ~2 h 15 min): rândul din „Ultima sesiune”, pe candidatul lui P6-426.
-- **Centrul (+ Adrian):** după o treaptă 3 curată, proba treptei 4 (P6-427, ~10 h, o noapte): rândul din „Ultima sesiune”,
-  pe candidatul lui P6-427; fereastra o hotărăște centrul (noaptea placa e a lui Kronos, DECIZII nr. 9).
+- **Centrul:** proba treptei 1 (C191-7, P6-423) pe **`os-654`**: întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000
+  de pași (sus). Apoi, fiecare doar după cea dinainte curată, tot pe `os-654`: treapta 2 (P6-425, ~35 min), treapta 3
+  (P6-426, ~2 h 15 min), treapta 4 (P6-427, o noapte; fereastra o hotărăște centrul — noaptea placa e a lui Kronos).
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
   versiune cu `1bae05d` (`os-647` o are), din consola text sau din listă: întâi `paznic`
   (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.

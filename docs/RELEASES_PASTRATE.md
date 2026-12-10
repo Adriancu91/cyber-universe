@@ -19,3 +19,4 @@ Actions → „Republica un Release păstrat” → tag + id-ul rulării (`.gith
 | os-187 | 972fa21 | — | Punct de revenire `stabil-2026-10-23` (C-16): 9f67d7b + o reparație doar în test | da |
 | os-295 | 76866fb | 43202037669 | Testul cu variante pe workstation (C-108/C-111) și ASUS TUF pornit până la desktop (C-109), 2026-11-12 | da |
 | os-647 | ae4b728 | 48296725599 | GATA DE TEST 9 dec 2026: primul Release cu reîncercarea E10 (P6-413), rândul SMI al paznicului (P6-411) și pachetul F7 (`--pasi-513 N`, `--norme-grupuri`, P6-409 / P6-410) | da |
+| os-654 | 03c5c41 | 48488757282 | GATA DE TEST 10 dec 2026 (Release la cerere, nota centrului C-191 07:15, P6-428): treptele C191-7 1–4 (P6-423, P6-425, P6-426, P6-427) + navigatorul N2 (P6-424); proba: treapta 1 | da |
