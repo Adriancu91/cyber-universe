@@ -56,8 +56,12 @@ Reguli:
     împins după fiecare pas și la citirea loturilor; viteza ținută (`--viteza-513` cu `--pasi-513`: cererea după pasul 1, apoi
     la 480 s); cheia „viteză maximă continuă” găsită și în forma din „În vigoare acum” (era pierdută la curățenia din 8 dec);
     `pas-lung` din 10 în 10 peste 4 000. Gata 10 dec, QEMU; proba doar după o treaptă 1 curată. Plan: `docs/plans/P6-425.md`.
-  - [ ] treapta 3 (2 h) / 4 (o noapte): punctele de control pe placă (`--punct-la` / `--reia` pentru greutăți + Adam din VRAM),
-    loturile trase pe rând (nu toate în RAM; și numărarea lansărilor pe pas); după proba curată a treptei 2.
+  - [x] **P6-426** treapta 3 (~2 h) în cod: `--punct-513 M` după `--pasi-513 N` = la fiecare M pași (și după ultimul)
+    greutățile + m + v din VRAM scrise pe `/disk/antrenare/punct-513/punct.ck` (golirea sigură, recitit); o rulare a
+    aceluiași rând care găsește un punct neterminat îl reia (aceleași numere ca fără pană); `--pasi-513` până la 100 000,
+    peste 26 000 doar cu `--punct-513`. Gata 10 dec, QEMU; proba doar după o treaptă 2 curată. Plan: `docs/plans/P6-426.md`.
+  - [ ] treapta 4 (o noapte): loturile trase pe rând (nu toate în RAM; și numărarea lansărilor pe pas, azi pe toate
+    loturile dinainte); după proba curată a treptei 3.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.

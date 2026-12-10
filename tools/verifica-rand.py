@@ -66,7 +66,8 @@ def build_source():
         die("lista APPS nu se gaseste in arata.rs")
     arata = "mod arata {\n%s\n}" % a.group(0)
     consts = [l for l in lines if re.match(r'^pub const [A-Z0-9_]+: &str = ".*";$', l)]
-    consts += [l for l in lines if re.match(r"^pub const TRAIN_513_(BATCH_MAX|STEPS_MIN|STEPS_MAX): usize = \d+;$", l)]
+    # P6-426: and the checkpoint's limits (`--punct-513 M`); digits may be grouped with `_`.
+    consts += [l for l in lines if re.match(r"^pub const TRAIN_513_(BATCH_MAX|STEPS_MIN|STEPS_MAX|STEPS_NO_CKPT_MAX|CKPT_MIN): usize = [\d_]+;$", l)]
     options = [l for l in lines if l.startswith("const BOARD_OPTIONS: &[&str] = &[")]
     # P6-412 (C191-3): `--baza` = the base chain (`BASE_CHAIN`), spelled out by `expand_base`.
     base = [l for l in lines if l.startswith("const BASE_CHAIN: &[&str] = &[")]

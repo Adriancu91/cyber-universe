@@ -6,20 +6,21 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-10 00:35 – 01:40 RO** — **P6-425 = C191-7 treapta 2 în cod** (`6e8325a` [candidat], CI 651 pornit). O rulare de
-  ~30 min (26 000 de pași #513, lot 6, datele de pe `CYBERDATE`) era oprită de patru lucruri, toate reparate: limita de
-  4 000 de pași (acum 26 000); **ceasul de siguranță al listei** (20 min pe test → acum împins la 5 min după fiecare pas și
-  la fiecare 500 de loturi citite); fereastra de viteză de 600 s (`--viteza-513` cu `--pasi-513` = **viteza ținută**:
-  cererea după pasul 1, apoi la 480 s); **cheia din `DECIZII.md`**: după curățenia din 8 dec, „viteza maxima continua
-  aprobata” e punctul 14 din „În vigoare acum”, cu diacritice → `--viteza-513` / `--q8-s2-viteza` erau oprite în tăcere;
-  acum e găsită și forma de azi. Peste 4 000 de pași `pas-lung` doar din 10 în 10. QEMU: `kronos-gpu-antrenare-513-pasi`
-  (23 verificări, o cerere ținută acceptată), `ghpush` (125, `self_test` ciclu). Rândul treptei 2 (proba **doar după o
-  treaptă 1 curată**; datele deja pe disc din treapta 1):
-  - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`
-  Așteptat: citirea loturilor câteva minute (rândul arată ms), pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,010662),
-  ~70 ms pe pas → ~30 min, `viteza tinuta: 4 cereri, 4 acceptate`, fără NaN, fără oprirea termică.
-  Rândurile treptei 1 (P6-423), neschimbate, încă în așteptare: `antrenare copiaza-date`, apoi
-  `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`.
+- **2026-12-10 02:35 – 04:30 RO** — **P6-426 = C191-7 treapta 3 (~2 h) în cod** (`COMMIT_P6426` [candidat]): punctele de
+  control ale antrenării #513 pe placă. Cu `--pasi-513 N --punct-513 M`, la fiecare M pași (și după ultimul) greutățile și
+  starea AdamW (m, v) din VRAM sunt aduse în RAM și scrise pe `/disk/antrenare/punct-513/punct.ck` (golirea sigură, recitit;
+  ~1,1 GB la #513). O rulare a **aceluiași rând** care găsește un punct neterminat îl **reia** (greutățile, m, v urcate
+  înapoi, pașii de la K+1 cu aceleași loturi). `--pasi-513` până la 100 000; peste 26 000 doar cu `--punct-513`.
+  QEMU `kronos-gpu-antrenare-513-punct` (pasul mixt, lotul prin RAM, două locuri): rularea întreagă, rularea tăiată după
+  pasul 3, rularea reluată de la pasul 2 → punctul final **identic bit cu bit** cu al rulării fără pană. Rândul treptei 3
+  (proba **doar după o treaptă 2 curată**):
+  - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 100000 --punct-513 10000`
+  Așteptat: citirea loturilor ~10–15 min, pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,010662), ~70 ms pe pas → ~2 h,
+  10 rânduri `punct de control dupa pasul …` (copia ~1 s, scrierea ~10–20 s), fără NaN, fără oprirea termică.
+- **2026-12-10 00:35 – 01:40 RO** — **P6-425 = C191-7 treapta 2 în cod** (`6e8325a` [candidat]): până la 26 000 de pași,
+  ceasul listei împins după fiecare pas, viteza ținută, cheia din `DECIZII.md` găsită din nou. Rândurile treptelor 1 și 2
+  (neschimbate, încă în așteptare): `antrenare copiaza-date`, `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`,
+  apoi `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`.
 - **2026-12-09 22:35 – 23:30 RO** — **P6-424 = C191-6, unirea N2** (`017ea4c`, CI 650 VERDE): `wip/tuf-navigator-n2` (`03bf0b4c`)
   unită în `main`, fără conflicte; QEMU local 9 / 9. Rândurile pachetului F7 (P6-410, neschimbate, încă în așteptare; pe
   `os-647` sau candidatul lui `fcd0e80`):
@@ -49,11 +50,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba; treapta 2 (P6-425) e
-  gata în cod — CERERE DE PROBĂ în hub, de pornit doar după o treaptă 1 curată. **Următoarea: treapta 3 (2 h)** în cod:
-  punctele de control pe placă (greutățile + starea Adam din VRAM pe `/disk`, `--punct-la` / `--reia`, ca P6-417…P6-420
-  pentru CPU), apoi loturile trase pe rând (nu toate în RAM; numărarea lansărilor pe pas se face azi pe toate loturile
-  dinainte — de schimbat cu grijă). Întâi: CI 651 (`6e8325a`) verde? Release-ul de noapte (02:41) îl include.
+- **Prima prioritate (Adrian 9 dec 19:04): C191-7 în trepte.** Treapta 1 (P6-423) așteaptă proba; treptele 2 (P6-425) și
+  3 (P6-426, punctele de control) sunt gata în cod — CERERI DE PROBĂ în hub, fiecare doar după cea dinainte curată.
+  **Următoarea: treapta 4 (o noapte)** în cod: loturile trase pe rând (nu toate în RAM — la 600 000 de pași ~15 GB; și
+  la o reluare se citesc azi toate de la pasul 1), iar numărarea lansărilor pe pas se face azi pe toate loturile dinainte
+  (`for (x, _) in &data.batches` → de schimbat cu grijă). Întâi: CI-ul lui P6-426 și CI 651 (`6e8325a`) verzi?
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
   commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141);
@@ -76,7 +77,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
 - **Centrul:** proba treptei 1 (C191-7, P6-423): întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000 de pași (sus).
-- **Centrul:** după o treaptă 1 curată, proba treptei 2 (P6-425, ~35 min cu citirea loturilor): rândul de sus, pe candidatul lui `6e8325a`.
+- **Centrul:** după o treaptă 1 curată, proba treptei 2 (P6-425, ~35 min cu citirea loturilor), pe candidatul lui `6e8325a`.
+- **Centrul:** după o treaptă 2 curată, proba treptei 3 (P6-426, ~2 h 15 min): rândul din „Ultima sesiune”, pe candidatul lui P6-426.
 - **Centrul:** proba pe placă a rândurilor P6-410 (doar centrul le pornește). Proba paznicului reluată (C-195) pe o
   versiune cu `1bae05d` (`os-647` o are), din consola text sau din listă: întâi `paznic`
   (rândul SMI), apoi `paznic proba` — cu „da”-ul lui Adrian.

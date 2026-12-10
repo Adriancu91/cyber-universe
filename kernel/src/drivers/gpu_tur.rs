@@ -710,6 +710,17 @@ pub static TRAIN_513_STEPS: core::sync::atomic::AtomicUsize = core::sync::atomic
 /// test build, by `gpu norme513-sim <0|1>`.
 pub static TRAIN_513_GROUP_NORMS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-426 (C191-7 step 3, ~2 h; Adrian 9 Dec 19:04 "antrenari din ce in ce mai lungi", `--punct-la` / `--reia` named in the
+/// centre's note at C-191): every this many of #513's steps (and after the last), the weights and AdamW's m and v copied
+/// VRAM -> RAM and written as a checkpoint (`punct_control`, safe rewrite, in pieces) at `gpu_i14::CKPT_513_PATH`; a run
+/// of the same row that finds an unfinished checkpoint of its own continues from it (bit for bit the same steps). 0 = off.
+/// Set only by the cycle (`test-placa … --pasi-513 N --punct-513 M`) and, in the test build, by `gpu punct513-sim`.
+pub static TRAIN_513_CKPT_EVERY: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// P6-426: test build only (`gpu punct513-sim <M> <K>`): the simulated power cut — the steps stop after step K (the
+/// checkpoint of the last multiple of M before it stays on the disk). 0 = no cut. Never set by the cycle.
+pub static TRAIN_513_CKPT_CUT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

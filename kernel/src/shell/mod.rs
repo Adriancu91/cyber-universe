@@ -1643,6 +1643,22 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pasi513-sim: exista doar in build-ul de test (pe stick: test-placa ... --antrenare-513 ... --pasi-513 N)\n");
         }
+        Some("punct513-sim") => {
+            // P6-426: test build only: #513's checkpoints every M steps for the next `antrenare-mini-sim vram-513…` run, and
+            // the simulated power cut after step K (0 = none); `gpu punct513-sim 0 0` = off. On the stick it is
+            // `test-placa … --pasi-513 N --punct-513 M` (never a cut).
+            #[cfg(feature = "test-gpu-sim")]
+            match (args.get(1).and_then(|n| n.parse::<usize>().ok()), args.get(2).and_then(|n| n.parse::<usize>().ok())) {
+                (Some(m), Some(k)) if args.len() == 3 => {
+                    crate::drivers::gpu_tur::TRAIN_513_CKPT_EVERY.store(m, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_CKPT_CUT.store(k, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu punct513-sim: punct de control la fiecare {} pasi, pana dupa pasul {} (0 = oprit / fara pana)\n", m, k);
+                }
+                _ => out!("folosire: gpu punct513-sim <M> <K>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu punct513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --punct-513 M)\n");
+        }
         Some("norme513-sim") => {
             // P6-410: test build only: the group norms of #513's steps 1-10 for the next `antrenare-mini-sim vram-513…`
             // run (1 = on, 0 = off); on the stick it is `test-placa … --pasi-513 N --norme-grupuri`.
