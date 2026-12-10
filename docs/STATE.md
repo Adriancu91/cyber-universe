@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-10 02:35 – 04:30 RO** — **P6-426 = C191-7 treapta 3 (~2 h) în cod** (`d9c263e` [candidat]): punctele de
+- **2026-12-10 02:35 – 04:05 RO** — **P6-426 = C191-7 treapta 3 (~2 h) în cod** (`d9c263e` [candidat]): punctele de
   control ale antrenării #513 pe placă. Cu `--pasi-513 N --punct-513 M`, la fiecare M pași (și după ultimul) greutățile și
   starea AdamW (m, v) din VRAM sunt aduse în RAM și scrise pe `/disk/antrenare/punct-513/punct.ck` (golirea sigură, recitit;
   ~1,1 GB la #513). O rulare a **aceluiași rând** care găsește un punct neterminat îl **reia** (greutățile, m, v urcate
@@ -31,7 +31,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **650** (`017ea4c`, P6-424 unirea N2), CI 651 (`6e8325a`, P6-425 treapta 2) în lucru; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; ultimul CI verde **651** (`6e8325a`, P6-425 treapta 2); **CI 652** (pornit la cerere, fără Release, pe `6100307` = P6-426) în lucru — push-ul lui `d9c263e` a fost sărit fiindcă ultimul commit din push avea `[skip ci]`; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
@@ -106,6 +106,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Avertismente pentru sesiunea următoare
 - Fiecare sesiune cloud nouă: `tools/env-check.sh --install` întâi.
+- **Un push al cărui ULTIM commit are `[skip ci]` nu pornește CI-ul deloc** (nici pentru commit-urile de cod din el): împinge
+  codul separat sau pornește CI-ul la cerere (`.../dispatches -f ref=main -f 'inputs[treapta]=oficiala' -F 'inputs[release]=false'`).
 - Un rând nou `test-placa …` pentru placă se scrie **întreg, între backticks, în prima intrare din „Ultima sesiune”**:
   CI-ul și `tools/candidat.sh` îl verifică de acolo (`tools/verifica-rand.py --din docs/STATE.md --ultima-sesiune`, P6-256).
 - Detaliile tehnice despre scenarii, servere de test, porturi, discul de test: `docs/NOTITE-TESTE.md`.
