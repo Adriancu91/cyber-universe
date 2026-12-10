@@ -1,0 +1,406 @@
+//! P6-432 a (C-197, the centre's notes of 10 Dec 19:40 point b and 22:10): the model of a long #513 run as a KGR1 F32
+//! file, so that the OS's own processor engine (`run kronos --model <file> --examen <text>`, P6-148: Kronos's bpb exam,
+//! AVX2 + FMA on every processor) grades it on a text the run never saw — the centre's choice (B) "on the processor,
+//! nothing new on the board" with set (2) "Kronos's Romanian validation text, tokenized in the OS". The tokenizer is
+//! the #513 one already in the OS (`tokenizer.bpe` inside `kronos_513_q8_0.kgr`, `user/src/bpe.rs`, P6-27b).
+//!
+//!   antrenare model-513                  the last #513 checkpoint (`/disk/antrenare/punct-513/punct.ck`, else the
+//!                                        SIMULARE one in /tmp) -> `model_513_pas_<N>.kgr` next to it
+//!   antrenare model-513 <punct.ck>       the same from that checkpoint
+//!   ... --referinta                      also `model_513_pas_<N>.ref` (KREF v1, as `tools/kgr-mini.py`): logits and a
+//!                                        greedy continuation of two fixed sequences from Cyber-GPU's F32 oracle
+//!                                        (`train::logits`), for `run kronos --verifica <model> <ref>`. Only for small
+//!                                        models: the kernel is soft-float, #513 itself would take hours.
+//!
+//! Why not the loss on the processor inside the kernel (the first plan of P6-432): the kernel is built soft-float
+//! (`x86_64-unknown-none`), so #513's forward pass (~0.6 TFLOP per batch of 6 x 512) would take hours per batch; the
+//! user programs have the vector registers and the threads. The same file is also what Kronos's way back needs
+//! (`integrare/kronos/PACHET_OS.md`: "KGR1 F32 ... the model from the OS graded in Windows"), except the three
+//! `kronos.*` keys a golden-step start does not have (written down in the plan).
+//!
+//! Reads only the checkpoint and the start of one `.kgr` (its keys). Writes only `<dir>/model_513_pas_<N>.kgr` (and
+//! `.ref`) next to the checkpoint, through `<name>.part` renamed at the end (a cut leaves no half model under the real
+//! name); an older file of the same name — this command's own output for the same step — is replaced. Nothing else
+//! is deleted or changed. Nothing is sent to the board.
+
+use super::punct_control as pc;
+use crate::drivers::gpu_i14::{CKPT_513_KIND, CKPT_513_PATH, CKPT_513_PATH_SIM};
+use crate::fs::{self, Kind};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use cyber_crypto::{sha2::Sha256, Digest};
+use gpu_compute::kgr1::{self, OwnedValue};
+use gpu_compute::train::{self, Arch, Batch};
+
+const P: &str = "antrenare model-513";
+const USAGE: &str = "folosire: antrenare model-513 [<punct.ck>] [--referinta] (modelul ultimului punct de control #513 ca KGR1 F32, langa punct; examenul: run kronos --model <fisier> --examen <text>)";
+
+/// Where the tokenizer is looked for: a `.kgr` with the same vocabulary and a `tokenizer.bpe` key (the #513 one first).
+const TOKENIZER_DIRS: [&str; 2] = ["/usb/kronos", "/disk/kronos"];
+const TOKENIZER_FIRST: &str = "kronos_513_q8_0.kgr";
+/// The most bytes read from the start of a `.kgr` to find its keys (the w2 tokenizer is ~215 KB).
+const KEYS_MAX: usize = 16 << 20;
+/// `--referinta` only below this many weights (the soft-float kernel: the small SIMULARE model has ~1.1 M).
+const REF_MAX_PARAMS: usize = 4 << 20;
+/// Bytes written at a time.
+const BLOCK: usize = 4 << 20;
+
+fn hex(d: &[u8]) -> String {
+    d.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn now_ms() -> u64 {
+    crate::time::since_boot_us().unwrap_or(0) / 1000
+}
+
+/// `antrenare model-513 [<punct.ck>] [--referinta]`.
+pub fn command(args: &[&str]) -> Vec<String> {
+    let reference = args.contains(&"--referinta");
+    let rest: Vec<&str> = args.iter().copied().filter(|a| *a != "--referinta").collect();
+    let path = match rest.as_slice() {
+        [] => {
+            if pc::head(CKPT_513_PATH).is_ok() {
+                String::from(CKPT_513_PATH)
+            } else {
+                String::from(CKPT_513_PATH_SIM)
+            }
+        }
+        [p] if !p.starts_with("--") => String::from(*p),
+        _ => return vec![String::from(USAGE)],
+    };
+    let mut rows = Vec::new();
+    if reference {
+        rows.push(format!("{}: semnatura punctului si scriitorul KREF, verificate fara punct: {}", P, if self_test() { "MERGE" } else { "GRESIT" }));
+    }
+    if let Err(e) = run(&path, reference, &mut rows) {
+        rows.push(format!("{}: REFUZAT: {}", P, e));
+    }
+    rows
+}
+
+/// The arch of a #513 checkpoint's signature (`vocabular V E e capete h straturi l context c; ...`, P6-426).
+pub fn arch_of_signature(sig: &str) -> Option<Arch> {
+    let head = sig.split(';').next()?;
+    let w: Vec<&str> = head.split_whitespace().collect();
+    let num = |key: &str| -> Option<usize> {
+        let i = w.iter().position(|x| *x == key)?;
+        w.get(i + 1)?.parse().ok()
+    };
+    let a = Arch { vocab: num("vocabular")?, n_emb: num("E")?, heads: num("capete")?, layers: num("straturi")?, ctx: num("context")? };
+    (a.vocab > 0 && a.ctx > 0 && a.layers > 0 && a.heads > 0 && a.n_emb.is_multiple_of(a.heads)).then_some(a)
+}
+
+/// The keys of the first `.kgr` (in `dirs`, the #513 file first) whose `vocabular` is `vocab` and which has a
+/// `tokenizer.bpe`: (the file, the tokenizer text). Only the start of every file is read.
+fn find_tokenizer(dirs: &[&str], vocab: usize) -> Result<(String, String), String> {
+    let mut tried = Vec::new();
+    for d in dirs {
+        let Ok(list) = fs::list(d) else { continue };
+        let mut names: Vec<String> = list.into_iter().filter(|(n, k)| *k == Kind::File && n.ends_with(".kgr")).map(|(n, _)| n).collect();
+        names.sort_by_key(|n| (n != TOKENIZER_FIRST, n.clone()));
+        for n in names {
+            let p = format!("{}/{}", d, n);
+            match tokenizer_of(&p, vocab) {
+                Ok(t) => return Ok((p, t)),
+                Err(e) => tried.push(format!("{} ({})", p, e)),
+            }
+        }
+    }
+    Err(if tried.is_empty() {
+        format!("niciun fisier .kgr in {} (tokenizerul #513 sta in kronos_513_q8_0.kgr)", dirs.join(", "))
+    } else {
+        format!("niciun .kgr cu vocabularul {} si tokenizer: {}", vocab, tried.join("; "))
+    })
+}
+
+/// The tokenizer text of one `.kgr` when its vocabulary is `vocab` (its start read in growing pieces).
+fn tokenizer_of(path: &str, vocab: usize) -> Result<String, String> {
+    let size = fs::size(path).map_err(|e| e.message())? as usize;
+    let mut want = (1usize << 20).min(size);
+    loop {
+        let mut buf = vec![0u8; want];
+        let got = fs::read(path, 0, &mut buf).map_err(|e| e.message())?;
+        buf.truncate(got);
+        match kgr1::read_keys(&buf) {
+            Ok(keys) => {
+                let v = keys.iter().find(|(k, _)| k == "vocabular").map(|(_, v)| v.clone());
+                if v != Some(OwnedValue::Int(vocab as i64)) {
+                    return Err(format!("vocabularul {:?}", v));
+                }
+                return match keys.into_iter().find(|(k, _)| k == "tokenizer.bpe") {
+                    Some((_, OwnedValue::Text(t))) => Ok(t),
+                    _ => Err(String::from("fara tokenizer.bpe")),
+                };
+            }
+            Err(_) if want < size.min(KEYS_MAX) => want = (want * 4).min(size).min(KEYS_MAX),
+            Err(e) => return Err(format!("cheile nu se pot citi: {:?}", e)),
+        }
+    }
+}
+
+/// Writes `parts` (produced one at a time) to `<path>.part`, renames it to `path`; returns (bytes, SHA-256).
+fn write_atomic(path: &str, parts: &mut dyn FnMut(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>) -> Result<(u64, String), String> {
+    let tmp = format!("{}.part", path);
+    if fs::size(&tmp).is_ok() {
+        fs::remove(&tmp).map_err(|e| format!("{}: {}", tmp, e.message()))?;
+    }
+    fs::create(&tmp, Kind::File).map_err(|e| format!("{}: {}", tmp, e.message()))?;
+    let mut h = Sha256::new();
+    let mut at = 0u64;
+    let mut put = |b: &[u8]| -> Result<(), String> {
+        for piece in b.chunks(BLOCK) {
+            let n = fs::write(&tmp, at, piece).map_err(|e| format!("scrierea in {}: {}", tmp, e.message()))?;
+            if n != piece.len() {
+                return Err(format!("scrierea in {}: {} octeti din {} (disc plin?)", tmp, n, piece.len()));
+            }
+            h.update(piece);
+            at += n as u64;
+            let _ = crate::shell::auto::push_safety_clock(120_000);
+        }
+        Ok(())
+    };
+    if let Err(e) = parts(&mut put) {
+        let _ = fs::remove(&tmp);
+        return Err(e);
+    }
+    let _ = fs::flush(&tmp);
+    if fs::size(path).is_ok() {
+        fs::remove(path).map_err(|e| format!("{}: {}", path, e.message()))?;
+    }
+    fs::rename(&tmp, path).map_err(|e| format!("{} -> {}: {}", tmp, path, e.message()))?;
+    let _ = fs::flush(path);
+    let mut d = [0u8; 32];
+    h.finish_into(&mut d);
+    Ok((at, hex(&d)))
+}
+
+/// The SHA-256 of a file read back from the disk.
+fn sha_of_file(path: &str) -> Result<(u64, String), String> {
+    let size = fs::size(path).map_err(|e| format!("{}: {}", path, e.message()))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; BLOCK];
+    let mut at = 0u64;
+    while at < size {
+        let n = fs::read(path, at, &mut buf).map_err(|e| format!("{}: {}", path, e.message()))?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        at += n as u64;
+    }
+    let mut d = [0u8; 32];
+    h.finish_into(&mut d);
+    Ok((at, hex(&d)))
+}
+
+/// The two fixed sequences of `--referinta` (deterministic, every id in the vocabulary, inside the context).
+fn ref_sequences(a: &Arch) -> Vec<Vec<u32>> {
+    let v = a.vocab as u64;
+    let len1 = a.ctx.min(12);
+    let len2 = a.ctx.min(5);
+    vec![
+        (0..len1 as u64).map(|i| ((i * 7919 + 13) % v) as u32).collect(),
+        (0..len2 as u64).map(|i| ((i * 104_729 + 1_000) % v) as u32).collect(),
+    ]
+}
+
+/// The logits of `ids` (one sequence) from Cyber-GPU's F32 oracle.
+fn oracle_logits(a: &Arch, params: &[Vec<f32>], ids: &[u32]) -> Result<Vec<f32>, String> {
+    let targets = vec![0u32; ids.len()];
+    let b = Batch { inputs: ids, targets: &targets, batch: 1, len: ids.len() };
+    train::logits(a, params, &b).map_err(|e| format!("oracolul: {:?}", e))
+}
+
+fn argmax(row: &[f32]) -> u32 {
+    let mut best = 0usize;
+    for (i, &x) in row.iter().enumerate() {
+        if x > row[best] {
+            best = i;
+        }
+    }
+    best as u32
+}
+
+/// KREF v1 (`tools/kgr-mini.py`, read by `kronos --verifica`): "KREF", 1, vocab, n; per sequence: len, ngen, ids,
+/// len x vocab logits, ngen greedy ids (recomputed from the whole prefix every time).
+pub fn kref(a: &Arch, params: &[Vec<f32>], seqs: &[Vec<u32>], ngen: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let u = |o: &mut Vec<u8>, x: u32| o.extend_from_slice(&x.to_le_bytes());
+    out.extend_from_slice(b"KREF");
+    u(&mut out, 1);
+    u(&mut out, a.vocab as u32);
+    u(&mut out, seqs.len() as u32);
+    for ids in seqs {
+        let ngen = ngen.min(a.ctx + 1 - ids.len());
+        let l = oracle_logits(a, params, ids)?;
+        u(&mut out, ids.len() as u32);
+        u(&mut out, ngen as u32);
+        ids.iter().for_each(|&x| u(&mut out, x));
+        l.iter().for_each(|&x| u(&mut out, x.to_bits()));
+        let mut seq = ids.clone();
+        let mut next = argmax(&l[(ids.len() - 1) * a.vocab..]);
+        for k in 0..ngen {
+            u(&mut out, next);
+            if k + 1 == ngen {
+                break;
+            }
+            seq.push(next);
+            let l = oracle_logits(a, params, &seq)?;
+            next = argmax(&l[(seq.len() - 1) * a.vocab..]);
+        }
+    }
+    Ok(out)
+}
+
+fn run(path: &str, reference: bool, rows: &mut Vec<String>) -> Result<(), String> {
+    let t0 = now_ms();
+    let h = pc::head(path).map_err(|e| format!("punctul de control {}: {}", path, e))?;
+    if h.get("fel") != Some(CKPT_513_KIND) {
+        return Err(format!("{} nu e un punct de control #513 (fel {:?}, astept {})", path, h.get("fel"), CKPT_513_KIND));
+    }
+    let sig = String::from(h.get("semnatura").unwrap_or(""));
+    let a = arch_of_signature(&sig).ok_or_else(|| format!("semnatura punctului nu spune modelul: {:?}", sig))?;
+    let done: usize = h.get("pas").and_then(|x| x.parse().ok()).filter(|&d| d > 0).ok_or("punctul nu spune pasul")?;
+    let specs = a.tensors();
+    let n_params: usize = specs.iter().map(|s| s.elements()).sum();
+    if reference && n_params > REF_MAX_PARAMS {
+        return Err(format!(
+            "--referinta doar pentru modele mici (cel mult {} greutati; acesta are {}): nucleul calculeaza fara registre vectoriale, #513 ar dura ore",
+            REF_MAX_PARAMS, n_params
+        ));
+    }
+    // The tokenizer before the GiB of the checkpoint: a missing one stops early.
+    let (tok_file, tok) = find_tokenizer(&TOKENIZER_DIRS, a.vocab)?;
+    let mut c = pc::load(path)?;
+    let i = c.tensors.iter().position(|(k, _)| k == "greutati").ok_or("punctul nu are greutati")?;
+    let w = core::mem::take(&mut c.tensors[i].1);
+    let losses = c.tensors.iter().find(|(k, _)| k == "pierderi").map(|(_, v)| v.clone()).unwrap_or_default();
+    drop(c);
+    if w.len() != n_params {
+        return Err(format!("punctul are {} greutati, modelul din semnatura {}", w.len(), n_params));
+    }
+    let bad = w.iter().filter(|x| !x.is_finite()).count();
+    if bad != 0 {
+        return Err(format!("{} greutati nu sunt numere: modelul nu se scrie", bad));
+    }
+    rows.push(format!(
+        "{}: punctul {} (dupa pasul {}; pierderea ultimului pas {}): {} greutati in {} tensori; modelul: vocabular {}, E {}, {} capete, {} straturi, context {}; tokenizerul din {} ({} octeti)",
+        P,
+        path,
+        done,
+        losses.last().map_or(String::from("-"), |l| format!("{:.4}", l)),
+        n_params,
+        specs.len(),
+        a.vocab,
+        a.n_emb,
+        a.heads,
+        a.layers,
+        a.ctx,
+        tok_file,
+        tok.len()
+    ));
+    let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+    let out = format!("{}/model_513_pas_{}.kgr", dir, done);
+    let sursa = format!("antrenat in OS: #513 pe placa, {} pasi ({}); P6-432", done, sig);
+    let keys = kgr1::kronos_f32_keys(&a, &sursa, Some(&tok));
+    let header = kgr1::header_f32(&keys, &specs);
+    let want_bytes = header.len() as u64 + kgr1::data_bytes(&specs);
+    let (bytes, sha) = write_atomic(&out, &mut |put| {
+        put(&header)?;
+        let mut o = 0usize;
+        for s in &specs {
+            let n = s.elements();
+            put(&kgr1::tensor_bytes(&w[o..o + n]))?;
+            o += n;
+        }
+        Ok(())
+    })?;
+    let (back_bytes, back_sha) = sha_of_file(&out)?;
+    let same = back_bytes == bytes && back_sha == sha && bytes == want_bytes;
+    rows.push(format!(
+        "{}: modelul KGR1 F32 scris: {} ({} octeti, {} MiB; SHA-256 {}), recitit de pe disc: {}",
+        P,
+        out,
+        bytes,
+        bytes >> 20,
+        sha,
+        if same { "ACEIASI OCTETI" } else { "DIFERIT" }
+    ));
+    if !same {
+        return Err(format!("fisierul recitit are {} octeti / SHA-256 {} (astept {} / {})", back_bytes, &back_sha[..16], want_bytes, &sha[..16]));
+    }
+    // The file read back as the engines read it: every tensor bit for bit, the keys as written.
+    if n_params <= REF_MAX_PARAMS {
+        let file = fs::read_all(&out).map_err(|e| format!("{}: {}", out, e.message()))?;
+        let back = kgr1::params_for(&a, kgr1::read_f32(&file).map_err(|e| format!("recitirea: {:?}", e))?).map_err(|e| format!("recitirea: {:?}", e))?;
+        let flat_same = back.iter().flatten().zip(w.iter()).all(|(x, y)| x.to_bits() == y.to_bits()) && back.iter().map(|t| t.len()).sum::<usize>() == n_params;
+        rows.push(format!("{}: recitit cu cititorul KGR1 al Cyber-GPU: greutatile {}", P, if flat_same { "ACELEASI BITI" } else { "DIFERITE" }));
+        if !flat_same {
+            return Err(String::from("greutatile recitite difera"));
+        }
+    }
+    if reference {
+        let mut params = Vec::with_capacity(specs.len());
+        let mut o = 0usize;
+        for s in &specs {
+            params.push(w[o..o + s.elements()].to_vec());
+            o += s.elements();
+        }
+        let r0 = now_ms();
+        let seqs = ref_sequences(&a);
+        let kr = kref(&a, &params, &seqs, 3)?;
+        let ref_path = format!("{}/model_513_pas_{}.ref", dir, done);
+        let (rb, rsha) = write_atomic(&ref_path, &mut |put| put(&kr))?;
+        rows.push(format!(
+            "{}: referinta KREF (oracolul F32 al Cyber-GPU, {} secvente de {} simboluri, 3 simboluri greedy): {} ({} octeti, SHA-256 {}..., {} ms); verificarea: run kronos --verifica {} {}",
+            P,
+            seqs.len(),
+            seqs.iter().map(|s| format!("{}", s.len())).collect::<Vec<_>>().join(" si "),
+            ref_path,
+            rb,
+            &rsha[..16],
+            now_ms().saturating_sub(r0),
+            out,
+            ref_path
+        ));
+    }
+    rows.push(format!(
+        "{}: GATA in {} ms. Examenul pe procesor (biti pe octet, ca Kronos): run kronos --model {} --examen <text>",
+        P,
+        now_ms().saturating_sub(t0),
+        out
+    ));
+    Ok(())
+}
+
+/// P6-432: the signature parser and the KREF writer checked without a checkpoint (runs in the self-tests).
+pub fn self_test() -> bool {
+    let a = Arch { vocab: 50, ctx: 16, n_emb: 16, heads: 2, layers: 1 };
+    let sig = "vocabular 50 E 16 capete 2 straturi 1 context 16; pasi 4; lot 2 x 16; date sintetice; mixt 0; F7 0";
+    let parsed = arch_of_signature(sig) == Some(a)
+        && arch_of_signature("vocabular 16384 E 768 capete 12 straturi 12 context 512; pasi 4000") == Some(train::M513)
+        && arch_of_signature("vocabular 50 E 15 capete 2 straturi 1 context 16").is_none()
+        && arch_of_signature("pasi 4").is_none();
+    let mut g = 1u64;
+    let params: Vec<Vec<f32>> = a
+        .tensors()
+        .iter()
+        .map(|s| {
+            (0..s.elements())
+                .map(|_| {
+                    g = g.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    ((g >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.2
+                })
+                .collect()
+        })
+        .collect();
+    let seqs = ref_sequences(&a);
+    let kr = match kref(&a, &params, &seqs, 3) {
+        Ok(k) => k,
+        Err(_) => return false,
+    };
+    let want = 16 + seqs.iter().map(|s| 8 + 4 * s.len() + 4 * s.len() * a.vocab + 4 * 3).sum::<usize>();
+    parsed && kr.len() == want && &kr[..4] == b"KREF" && seqs[0].len() == 12 && seqs[1].len() == 5 && seqs.iter().flatten().all(|&x| (x as usize) < a.vocab)
+}

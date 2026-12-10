@@ -18,6 +18,7 @@ pub mod antrenare_kronos_date;
 pub mod antrenare_pachet;
 pub mod antrenare_date_w2;
 pub mod antrenare_copiaza_date;
+pub mod antrenare_model513;
 pub mod agentplaca;
 pub mod auto;
 pub mod copii; // P6-TUF-41: backups on the stick
@@ -309,6 +310,8 @@ fn dispatch(line: &str) -> bool {
             ["date", rest @ ..] => date_bucati::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-423 (C191-7): Kronos's data copied from the stick to the own disk (CYBERDATE), checked after.
             ["copiaza-date", rest @ ..] => antrenare_copiaza_date::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // P6-432 a (C-197): the model of the last #513 checkpoint as KGR1 F32, for `run kronos --model … --examen …`.
+            ["model-513", rest @ ..] => antrenare_model513::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-157 (C-161 points 3 + 5): a whole small training run on Kronos's data, on the processor, with checkpoint.
             ["mini", rest @ ..] => antrenare_mini::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-363 (C-170 U3 b): gradient accumulation in the board's list, SIMULARE only.
@@ -324,7 +327,7 @@ fn dispatch(line: &str) -> bool {
             ["date-w2", rest @ ..] => antrenare_date_w2::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-384 (C-183 O1 pasul 3): package + W2 data + the small Kronos run on the real windows, SIMULARE only.
             ["kronos-date", rest @ ..] => antrenare_kronos_date::command(rest).iter().for_each(|r| out!("{}\n", r)),
-            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
+            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare model-513 [<punct.ck>] [--referinta] (modelul ultimului punct #513 ca KGR1 F32, pentru run kronos --examen) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
         },
         "discuri" => {
             // P6-100 (C-148 point 5): the computer's own disks as seen at start-up (reads only).

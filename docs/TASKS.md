@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-433**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-434**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -76,9 +76,12 @@ Reguli:
     tăiau la 1 MiB); verdictul are coada `rularea lunga: N / N pasi, toate … numere: DA`; (b) rândul `pierderea medie pe
     ferestre de 100 / 500 pasi`; (c) `procesorul in pasul N` doar la pașii 1–10, din 100 în 100 și ultimul. Pasul 1 =
     1,0191 e corect (drumul pe 8 biți, ca `os-630`); 1,010662 = S141 F32, greșit în anunțul nostru. Gata 10 dec, QEMU. Plan: `docs/plans/P6-431.md`.
-  - [ ] **P6-432** (C-197 b, partea a doua) evaluarea pe setul de validare la sfârșitul rulării lungi — alegerea centrului
-    (10 dec 22:10): pe procesor (B); setul = româna lui Kronos (2), întâi (1) ca rând informativ dacă (2) cere mai mult.
-    Ordinea: **P6-432 a** = (1) 20 de loturi, sămânța 1135, oracolul F32 pe procesor; **P6-432 b** = (2). Plan: `docs/plans/P6-432.md`.
+  - [~] **P6-432** (C-197 b, partea a doua) evaluarea pe setul de validare la sfârșitul rulării lungi — alegerea centrului
+    (10 dec 22:10): pe procesor (B); setul = româna lui Kronos (2). **P6-432 a gata (11 dec):** nucleul e fără registre
+    vectoriale (ore pe lot), dar programul `kronos` are deja examenul pe procesor cu tokenizerul #513 → comanda nouă
+    `antrenare model-513` scrie modelul ultimului punct de control ca KGR1 F32 (`run kronos --model … --examen …`;
+    `--referinta` + `kronos --verifica` dovedesc exportul), QEMU `antrenare-model-513`. **P6-432 b:** cele trei texte de
+    validare ale lui Kronos pe stick (de la centru / Kronos) + `--examen` pe mai multe fișiere. Plan: `docs/plans/P6-432.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
   **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile

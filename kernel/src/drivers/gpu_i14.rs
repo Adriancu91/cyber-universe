@@ -19377,11 +19377,11 @@ static LONG_513_WITNESS: crate::sched::Mutex<Option<LongRun513>> = crate::sched:
 /// data of step 1), and what it is called inside (`fel`).
 pub const CKPT_513_DIR: &str = "/disk/antrenare/punct-513";
 pub const CKPT_513_PATH: &str = "/disk/antrenare/punct-513/punct.ck";
-const CKPT_513_KIND: &str = "antrenare-513-placa";
+pub const CKPT_513_KIND: &str = "antrenare-513-placa";
 /// P6-426: in SIMULARE the checkpoint goes to the RAM file system (the test disk has 40 MB; the small model's checkpoint
 /// is ~26 MB and the safe rewrite keeps two); the writing on the own disk itself is the one of P6-417 … P6-419.
 const CKPT_513_DIR_SIM: &str = "/tmp/punct-513";
-const CKPT_513_PATH_SIM: &str = "/tmp/punct-513/punct.ck";
+pub const CKPT_513_PATH_SIM: &str = "/tmp/punct-513/punct.ck";
 
 fn ckpt_513_place(board: bool) -> (&'static str, &'static str) {
     if board { (CKPT_513_DIR, CKPT_513_PATH) } else { (CKPT_513_DIR_SIM, CKPT_513_PATH_SIM) }

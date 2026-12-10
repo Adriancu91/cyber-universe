@@ -127,3 +127,11 @@
 - **`servicii` — ce pornește cu OS-ul (P6-TUF-40):** `kernel/src/servicii.rs` — lista (desktop, actualizari, consola, hub, seif; testele automate și revenirea doar arătate), `servicii opreste|porneste <nume>` scrie `pornire_<nume>` în setări; aceeași listă în Setări > Pornire (🟡: a doua apăsare salvează). Test: scenariul `servicii`.
 
 - **`copii`** — copiile de rezervă (P6-TUF-41), vezi `copii.rs`.
+
+- **`antrenare model-513 [<punct.ck>] [--referinta]` (P6-432 a, C-197, `antrenare_model513.rs`):** modelul ultimului punct
+  de control #513 (`/disk/antrenare/punct-513/punct.ck`, altfel cel din SIMULARE) scris lângă el ca KGR1 F32
+  (`model_513_pas_<N>.kgr`, prin `.part` + redenumire, recitit), cu tokenizerul #513 luat din `kronos_513_q8_0.kgr`
+  (`/usb/kronos`, apoi `/disk/kronos`). Examenul pe procesor: `run kronos --model <fișier> --examen <text>` (nucleul e
+  fără registre vectoriale, deci calculul stă în program). `--referinta` (doar modele mici): KREF din oracolul F32 al
+  Cyber-GPU, pentru `run kronos --verifica`. Depinde de `gpu-compute` (`kgr1`, `train`) și `punct_control`. Testat în
+  scenariul `antrenare-model-513`.
