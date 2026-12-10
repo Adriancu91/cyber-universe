@@ -6,6 +6,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-10 12:35 – 13:50 RO** — **P6-429 = paznicul pe nucleu propriu** (`b1cc36b` [candidat]; nota centrului la C-195,
+  10 dec 08:55: „ceasul TCO nu se poate folosi pe acest Dell — propune altă repornire la blocaj pentru nopțile în OS”).
+  Un nucleu (ultimul din MADT) pornit doar pentru pază: în afara planificatorului, fără lacăte, cu întreruperile oprite;
+  cât e armat urmărește hrănirea ciclului (`tco::feed`, aceeași regulă de 30 min) și, la tăcere cât termenul, scrie un rând
+  pe serial și repornește prin `0xCF9` (NU prin `RESET_REG` = portul `0xB2` = SMI pe workstation). `tco::for_cycle` îl
+  armează (5 min) când TCO-ul e refuzat. **Oprit implicit pe placă:** doar cu cheia nouă `/usb/hub/permite-paznic-nucleu`
+  („da” al lui Adrian). Nu vede o înghețare a întregii mașini (SMI pe toate nucleele): pentru aceea, propunerile din
+  `docs/plans/P6-429.md` (priză comandată din rețea / AMT; citirea tabelei `WDDT`). QEMU 10 / 10: `paznic-nucleu` (nou),
+  `tco`, `tco-viu`, `paznic-proba`, `smp-start`, `smp-2`, `cpu`, `cpu-rezerva`, `fire`, `boot`. Nicio CERERE DE PROBĂ încă.
 - **2026-12-10 08:35 – 11:05 RO** — **P6-428 = Release la cerere `os-654`** (nota centrului C-191, 10 dec 07:15): CI 654
   pornit la cerere din `main` (`03c5c41` = codul `5202c53`, P6-427) → **VERDE 43 / 43, Release `os-654`** (13 fișiere), cu
   treptele C191-7 1–4 (P6-423, P6-425, P6-426, P6-427) și navigatorul N2 (P6-424). Anunțat `GATA DE TEST` în hub; proba
@@ -45,14 +54,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   ceasul listei împins după fiecare pas, viteza ținută, cheia din `DECIZII.md` găsită din nou. Rândurile treptelor 1 și 2
   (neschimbate, încă în așteptare): `antrenare copiaza-date`, `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`,
   apoi `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`.
-- **2026-12-09 22:35 – 23:30 RO** — **P6-424 = C191-6, unirea N2** (`017ea4c`, CI 650 VERDE): `wip/tuf-navigator-n2` (`03bf0b4c`)
-  unită în `main`, fără conflicte; QEMU local 9 / 9. Rândurile pachetului F7 (P6-410, neschimbate, încă în așteptare; pe
-  `os-647` sau candidatul lui `fcd0e80`):
-  - martorul: `test-placa --baza --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
-  - F7: `test-placa --baza --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri`
-  - F7 lot 12: `test-placa --baza --pas-atentie-fa --lot-513 12`
-  Formele lungi: `docs/jurnal/2026-12.md`, sesiunea 9 dec 20:38. Atenție: clona era iar pe un HEAD detașat;
-  `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
@@ -110,6 +111,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Cyber-GPU:** verdictul LL și cauza (C-192 nr. 2) pe rândurile `pas-lung` și `norme-grupuri` (în raport au în față `…: kronos --gpu: <eticheta>: `; cititorul taie de la `pas-lung ` / `norme-grupuri `).
 - **Cyber-GPU (doar dacă vor):** E10 — cuvintele LOGINIT 0x70…0x123 din `gpu-jurnal-355` (aceleași în -470 / -491): ce unitate
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
+- **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
+  de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
 - **Laboratorul TUF:** nimic (N2 unit în `main`, P6-424; CI 650 = verificarea).
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
