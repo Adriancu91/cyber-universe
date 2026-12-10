@@ -76,8 +76,9 @@ Reguli:
     tăiau la 1 MiB); verdictul are coada `rularea lunga: N / N pasi, toate … numere: DA`; (b) rândul `pierderea medie pe
     ferestre de 100 / 500 pasi`; (c) `procesorul in pasul N` doar la pașii 1–10, din 100 în 100 și ultimul. Pasul 1 =
     1,0191 e corect (drumul pe 8 biți, ca `os-630`); 1,010662 = S141 F32, greșit în anunțul nostru. Gata 10 dec, QEMU. Plan: `docs/plans/P6-431.md`.
-  - [ ] **P6-432** (C-197 b, partea a doua) evaluarea pe setul de validare la sfârșitul rulării lungi — întâi alegerea
-    (ce validare, pe placă sau pe procesor) întrebată în hub. Plan: `docs/plans/P6-432.md`.
+  - [ ] **P6-432** (C-197 b, partea a doua) evaluarea pe setul de validare la sfârșitul rulării lungi — alegerea centrului
+    (10 dec 22:10): pe procesor (B); setul = româna lui Kronos (2), întâi (1) ca rând informativ dacă (2) cere mai mult.
+    Ordinea: **P6-432 a** = (1) 20 de loturi, sămânța 1135, oracolul F32 pe procesor; **P6-432 b** = (2). Plan: `docs/plans/P6-432.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
   **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile
