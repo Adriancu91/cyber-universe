@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-10 04:35 – 06:30 RO** — **P6-427 = C191-7 treapta 4 (o noapte) în cod** ([candidat]): loturile antrenării #513
+- **2026-12-10 04:35 – 07:25 RO** — **P6-427 = C191-7 treapta 4 (o noapte) în cod** (`5202c53` [candidat]): loturile antrenării #513
   **trase pe rând** de pe disc, câte unul înaintea fiecărui pas (cât placa lucrează pasul dinainte); în RAM stau doar
   pozițiile (~29 MB la 600 000 de pași, nu ~15 GB de loturi), iar o reluare citește doar de la pasul ei (nu iar toate).
   Lansările pe pas: numărate din primul lot (nu depind de simboluri) și verificate la fiecare pas. `--pasi-513` până la
@@ -44,7 +44,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `git checkout main && git pull` înainte de orice.
 
 ## Unde suntem (8 dec 2026)
-- `main` se construiește; ultimul CI verde **651** (`6e8325a`, P6-425 treapta 2); **CI 652** (la cerere, pe `6100307` = P6-426) era încă în lucru la 06:00 (pornit 03:55, pe coadă ~1 h la GitHub); P6-427 a fost împins singur (commit de cod ultimul), deci își pornește singur CI-ul; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
+- `main` se construiește; ultimul CI verde **651** (`6e8325a`, P6-425 treapta 2); **CI 652** (la cerere, `6100307` = P6-426) VERDE; bucla TUF pe `368c9e2` verde (367); **CI 653** (`5202c53` = P6-427, push) pornit la 07:20; ultimul Release **`os-647`** (`ae4b728`, 43 / 43, 9 dec 17:18 RO; are E10 + paznicul + F7). Înainte: `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
   P6-415); **CI 640** (`df21c04`) VERDE. Rularea de noapte din 9 dec nu a pornit (GitHub); Release-ul următor (cu E10): noaptea
   următoare (00:41 UTC) sau la cerere.
