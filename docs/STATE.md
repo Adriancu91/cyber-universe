@@ -6,6 +6,21 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-10 20:35 – 22:15 RO** — **P6-431 = nota centrului la C-197 (10 dec 19:40), după treapta 1 pe `os-654`**
+  (`1614161`): treapta 1 a rulat curat pe placă (4000 / 4000 de pași, ~70,7 ms pe pas, fără NaN), dar raportul a scris
+  „lantul nu a dat un rezultat”. Cauza: două plafoane de 1 MiB tăiau **sfârșitul** ieșirii (răspunsul nucleului către
+  `kronos`, P6-311, și copia raportului), iar cele 4000 de rânduri `procesorul in pasul N` le umpleau. Acum: (a) ambele
+  păstrează începutul + sfârșitul (cu un rând care spune ce lipsește din mijloc), iar verdictul `TRECE (…)` are coada
+  `; rularea lunga (--pasi-513 N, P6-431): N / N pasi, toate pierderile si normele numere: DA; pierderea medie pe ferestre
+  de W: prima …, ultima …` (o rulare lungă trece doar cu toți pașii și toate numerele); (b) rândul nou `pierderea medie pe
+  ferestre de 100 / 500 pasi (P6-431, C-197 b)` (100 până la 2000 de pași, 500 peste; 4000 → 8 ferestre); (c) `procesorul
+  in pasul N` doar la pașii 1–10, din 100 în 100 și ultimul. **Pasul 1 = 1,0191 e corect**: `--baza` are `--pas-q8` (8
+  biți), ca martorul `os-630` (1,019073, 8 dec); 1,010662 = S141 F32, scris greșit în anunțul nostru os-654. Evaluarea pe
+  setul de validare: **P6-432**, doar plan (întrebarea în hub: ce validare, pe placă sau pe procesor). Nimic nou pentru
+  placă. QEMU: `kronos-gpu-antrenare-513-pasi` (25 de verificări, cu verificările noi), `-norme`, `boot`. Release la cerere
+  pornit (vezi hub); `os-656` (P6-429, din rularea programată 656) există, neanunțat separat.
+  Rândul treptei 2 (neschimbat, pe Release-ul nou):
+  - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`
 - **2026-12-10 18:35 – 19:35 RO** — **P6-430 = CI roșu (a)** (`9fe7f77`): **CI 656** (rularea programată, `d13ee1f` = codul
   `b1cc36b`) a picat doar la `calculator` din `teste-20`: toate textele pe serial, dar captura „ecran uniform”. Local
   `calculator` TRECE 3 / 3. Cauza: `tools/qemutest.py` citea captura QEMU cât încă se scria (aștepta doar „mărime > 0” +
@@ -28,7 +43,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - `antrenare copiaza-date`
   - `test-placa --baza --date-reale --lot-513 6 --pasi-513 4000`
   Așteptat: copia ~2,68 GB → `GATA: /disk/antrenare/date trece verificarea lui Kronos`; pașii 1–10 = os-630/631 bit cu
-  bit (pasul 1 1,010662); ~70 ms pe pas (~5 min); fără NaN. Tot în sesiune: **CI 653** (`5202c53`, push) ROȘU doar la
+  bit (pasul 1 1,019073 pe 8 biți — corectat în P6-431); ~70 ms pe pas (~5 min); fără NaN. Tot în sesiune: **CI 653** (`5202c53`, push) ROȘU doar la
   `gpu-rec` din `teste-40` — două taste pierdute pe mașina GitHub (`gpu recupereaza --x` a ajuns `gpu recuperea-x`); local
   `gpu-rec` TRECE (30 de verificări), reluată doar partea picată → **CI 653 VERDE**. Codul nu are legătură (P6-427 nu
   atinge `gpu recupereaza`). Clona era iar pe un HEAD detașat (`git checkout main`).
@@ -42,21 +57,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   rând = cele citite toate odată, bit cu bit; reluarea = rularea fără pană, bit cu bit (`d08bb221…`, ca în P6-426).
   Rândul treptei 4 (proba **doar după o treaptă 3 curată**; când, hotărăște centrul — noaptea placa e a lui Kronos):
   - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 500000 --punct-513 10000`
-  Așteptat: fără cele 10–15 min de citire la început; pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,010662); ~70 ms pe
+  Așteptat: fără cele 10–15 min de citire la început; pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,019073 pe 8 biți; P6-431); ~70 ms pe
   pas → ~9,7 h + 50 de puncte (~10–20 s fiecare); rândul `loturile trase pe rand de pe disc (P6-427): 500000 citite, …`
   cu media sub ~10 ms; fără NaN, fără oprirea termică.
-- **2026-12-10 02:35 – 04:05 RO** — **P6-426 = C191-7 treapta 3 (~2 h) în cod** (`d9c263e` [candidat]): punctele de
-  control ale antrenării #513 pe placă. Cu `--pasi-513 N --punct-513 M`, la fiecare M pași (și după ultimul) greutățile și
-  starea AdamW (m, v) din VRAM sunt aduse în RAM și scrise pe `/disk/antrenare/punct-513/punct.ck` (golirea sigură, recitit;
-  ~1,1 GB la #513). O rulare a **aceluiași rând** care găsește un punct neterminat îl **reia** (greutățile, m, v urcate
-  înapoi, pașii de la K+1 cu aceleași loturi). `--pasi-513` până la 100 000; peste 26 000 doar cu `--punct-513`.
-  QEMU `kronos-gpu-antrenare-513-punct` (pasul mixt, lotul prin RAM, două locuri): rularea întreagă, rularea tăiată după
-  pasul 3, rularea reluată de la pasul 2 → punctul final **identic bit cu bit** cu al rulării fără pană. Rândul treptei 3
-  (proba **doar după o treaptă 2 curată**):
-  - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 100000 --punct-513 10000`
-  Așteptat: citirea loturilor ~10–15 min, pașii 1–10 = os-630/631 bit cu bit (pasul 1 1,010662), ~70 ms pe pas → ~2 h,
-  10 rânduri `punct de control dupa pasul …` (copia ~1 s, scrierea ~10–20 s), fără NaN, fără oprirea termică.
-
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -80,12 +83,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  Sesiunea următoare: CI roșu? (a); apoi doar o comandă nouă (C-197 pașii 2–3 au nevoie de rânduri în coadă de la centru),
+  **Sesiunea următoare:** CI-ul / Release-ul pornit la cerere de P6-431 — verde → `GATA DE TEST: os-NNN` (treapta 2) în hub
+  și în `RELEASES_PASTRATE.md`; roșu → (a). P6-432 (validarea) doar după răspunsul centrului. Apoi: CI roșu? (a); apoi doar o comandă nouă (C-197 pașii 2–3 au nevoie de rânduri în coadă de la centru),
   o predare sau rezultatul probei treptei 1; altfel „Nimic nou.” (punctele vii din afara cozii, P6-351 / P6-12 / P5-07 /
   P5-08, cer întâi un rând în coadă de la centru).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
-  commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,010662 ± toleranța S141);
+  commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,019073 pe 8 biți, P6-431);
   ~70 ms pe pas pe placă → 1 000 de pași ≈ 70–90 s + ~10 × 1–3 s pentru copiile gradientului; F7 ~64 ms pe pas;
   10 rânduri `norme-grupuri` pe fiecare din primele două rânduri, verificarea față de `res[0]` ≤ 1e-4 (MERGE);
   verdictele (LL și cauza) le scrie Cyber-GPU cu `f7_long` (predicțiile lor §30.4: cauza Atenție 60 % / AltGrup 25 % / Nimic 15 %).
