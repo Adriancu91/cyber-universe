@@ -1,0 +1,3 @@
+paznic proba-nucleu: pas 1: armat si hranit 25 s, nicio repornire (2026-12-11 18:40:27)
+paznic proba-nucleu: pas 2: oprit, 15 s fara hranire si fara repornire (2026-12-11 18:40:42)
+paznic proba-nucleu: pas 3: armat din nou (~10 s); nucleul 0 ingheata cu intreruperile oprite; astept repornirea prin 0xCF9 (cel mult 60 s) (2026-12-11 18:40:42)

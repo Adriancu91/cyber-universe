@@ -84,6 +84,10 @@ Reguli:
   oprite) urmărește hrănirea ciclului (`tco::feed`) și repornește prin `0xCF9` (nu prin `0xB2` = SMI); armat de ciclu când
   TCO-ul e refuzat. Oprit implicit pe placă: doar cu cheia nouă `/usb/hub/permite-paznic-nucleu` („da” al lui Adrian).
   Propunerile pentru înghețarea întregii mașini (priză comandată / AMT, `WDDT`) în plan. Gata 10 dec, QEMU 10 / 10. Plan: `docs/plans/P6-429.md`.
+- [x] **C-197 nota 10 dec 22:15 = P6-433** Proba de zi a paznicului pe nucleu („da” al lui Adrian 22:08): `paznic proba-nucleu`
+  (doar cu cheia `permite-paznic-nucleu`; în lista automată): armat + hrănit 25 s, oprit 15 s, apoi nucleul 0 înghețat →
+  repornirea prin `0xCF9` în ~10 s (înghețarea are capăt: 60 s); pașii pe stick, iar raportul de după repornire scrie
+  `PAZNICUL PE NUCLEU MERGE pe aceasta placa`. Lista probei + lista `paznic proba` (C-195) în hub. Gata 10 dec, QEMU. Plan: `docs/plans/P6-433.md`.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
 - [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`). P6-399 pasul 5 (ecranul la distanță,

@@ -407,12 +407,13 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["agent-disc", ..] => Ok(()),
         // C-195 point 3: the watchdog's state (reads only) and its probe; the probe's own gate is Adrian's key
         // `hub/permite-paznic` on the stick (tco::probe), the list is put there by the centre only with his "da".
-        ["paznic"] | ["paznic", "proba"] => Ok(()),
+        // P6-433: the day probe of the watchdog on its own core; its gate is Adrian's key `hub/permite-paznic-nucleu`.
+        ["paznic"] | ["paznic", "proba"] | ["paznic", "proba-nucleu"] => Ok(()),
         // P6-423 (C191-7, Adrian 9 Dec 19:04: the longer runs read Kronos's data from the own disk CYBERDATE): copies
         // the data from the stick; writes only under /disk/antrenare/date, only with /disk marked cyber.rw.
         ["antrenare", "copiaza-date"] => Ok(()),
         ["antrenare", "copiaza-date", ..] => Err("in lista doar `antrenare copiaza-date` (de pe stick, /usb/antrenare/date)"),
-        ["paznic", ..] => Err("paznic in lista doar `paznic` sau `paznic proba`"),
+        ["paznic", ..] => Err("paznic in lista doar `paznic`, `paznic proba` sau `paznic proba-nucleu`"),
         ["test-placa", ..] => Err("test-placa scrie in placa video: doar cu cheile lui Adrian (verificate cand vine comanda)"),
         #[cfg(feature = "test-auto")]
         ["test-blocheaza" | "test-jurnal" | "test-asteapta" | "test-panica", ..] => Ok(()),
@@ -606,6 +607,20 @@ fn interrupted(list: &str, marker: &str, report: &str, stamp: &str) -> ! {
         say("auto: ultima repornire a venit de la ceasul de paza (TCO)\n");
         out.add("ultima repornire a venit de la ceasul de paza (TCO2_STS SECOND_TO_STS): daca comanda `in lucru` era `paznic proba`, PAZNICUL MERGE pe aceasta placa.\n");
     }
+    // P6-433: `paznic proba-nucleu` wrote its steps to the stick before freezing the boot processor.
+    let probe = format!("{}/paznic-nucleu-proba.txt", DIR);
+    if let Ok(bytes) = fs::read_all(&probe) {
+        let notes = String::from_utf8_lossy(&bytes).into_owned();
+        out.add(&format!("pasii probei `paznic proba-nucleu` (scrisi inainte de ingheatare):\n{}", notes));
+        if crate::hw::paznic_nucleu::probe_restarted(&notes) {
+            say("auto: paznic proba-nucleu: calculatorul a repornit singur dupa ingheatarea nucleului 0\n");
+            out.add(&format!(
+                "PAZNICUL PE NUCLEU MERGE pe aceasta placa: nucleul 0 a fost inghetat si calculatorul a repornit singur (prin 0xCF9); pornirea de acum: {}\n",
+                now_text()
+            ));
+        }
+        let _ = fs::rename(&probe, &free_name(&format!("{}/paznic-nucleu-proba-citit-{}", DIR, stamp)));
+    }
     finish(list, marker, stamp)
 }
 
@@ -773,10 +788,10 @@ pub(super) fn say(text: &str) {
 /// Boot-time self test of the allow-list (every `auto` test build).
 #[cfg(feature = "test-auto")]
 pub fn self_test() {
-    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "antrenare copiaza-date"] {
+    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date"] {
         assert!(allowed(ok).is_ok(), "auto: `{}` trebuia permis", ok);
     }
-    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum"] {
+    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
     crate::info!("test: lista alba a modului automat OK");

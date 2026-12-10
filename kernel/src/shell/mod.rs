@@ -377,7 +377,32 @@ fn dispatch(line: &str) -> bool {
                 Ok(p) => out!("{}\n", crate::hw::tco::probe_line(&p)),
                 Err(e) => out!("paznic proba: nu pornesc ({})\n", e),
             },
-            _ => out!("folosire: paznic | paznic proba   (proba reporneste calculatorul daca paznicul merge)\n"),
+            // P6-433 (C-197 note 10 Dec 22:15): the day probe of the watchdog on its own core. In the list every step
+            // also goes to the stick before the next one (the last step ends in a restart, the report finds them).
+            ["proba-nucleu"] => {
+                let file = format!("{}/paznic-nucleu-proba.txt", auto::DIR);
+                let mut at = 0u64;
+                if auto::unattended() && crate::fs::kind(&file).is_ok() {
+                    // An old one (never read) is kept under another name, never deleted.
+                    let _ = crate::fs::rename(&file, &auto::free_name(&format!("{}/paznic-nucleu-proba-vechi", auto::DIR)));
+                }
+                let unattended = auto::unattended() && crate::fs::create(&file, crate::fs::Kind::File).is_ok();
+                let mut note = |t: &str| {
+                    let row = format!("{} ({})\n", t, auto::now_text());
+                    crate::info!("{}", t);
+                    emit(&row);
+                    if unattended {
+                        if let Ok(n) = crate::fs::write(&file, at, row.as_bytes()) {
+                            at += n as u64;
+                        }
+                    }
+                };
+                match crate::hw::paznic_nucleu::probe(&mut note) {
+                    Ok(verdict) => note(&verdict),
+                    Err(e) => out!("paznic proba-nucleu: nu pornesc ({})\n", e),
+                }
+            }
+            _ => out!("folosire: paznic | paznic proba | paznic proba-nucleu   (probele repornesc calculatorul daca paznicul merge)\n"),
         },
         "raport" => raport::manual(),
         "test-unelte" => unelte_hw::command(args, &mut |t| emit(t)),
