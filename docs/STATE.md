@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-10 02:35 – 04:30 RO** — **P6-426 = C191-7 treapta 3 (~2 h) în cod** (`COMMIT_P6426` [candidat]): punctele de
+- **2026-12-10 02:35 – 04:30 RO** — **P6-426 = C191-7 treapta 3 (~2 h) în cod** (`d9c263e` [candidat]): punctele de
   control ale antrenării #513 pe placă. Cu `--pasi-513 N --punct-513 M`, la fiecare M pași (și după ultimul) greutățile și
   starea AdamW (m, v) din VRAM sunt aduse în RAM și scrise pe `/disk/antrenare/punct-513/punct.ck` (golirea sigură, recitit;
   ~1,1 GB la #513). O rulare a **aceluiași rând** care găsește un punct neterminat îl **reia** (greutățile, m, v urcate
