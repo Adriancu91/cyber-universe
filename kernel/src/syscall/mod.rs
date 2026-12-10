@@ -361,6 +361,70 @@ fn gpu_kronos_logits(pos: u64, ptr: u64, count: u64, buf: u64, buf_len: u64) -> 
     }
 }
 
+/// P6-431 (C-197 note of 10 Dec 19:40, point a): the chain's lines in at most `room` bytes. All of them when they fit;
+/// otherwise the first lines up to three quarters of the room, then one line saying how many were left out, then the
+/// LAST lines that fit (until P6-431 the end was cut: os-654's 4 000 steps lost the `rezultat lant:` line, so the
+/// report said "lantul nu a dat un rezultat").
+pub(crate) fn kronos_fit_lines(lines: &[alloc::string::String], room: usize) -> alloc::string::String {
+    use alloc::string::String;
+    let total: usize = lines.iter().map(|l| l.len() + 1).sum();
+    let mut out = String::new();
+    if total <= room {
+        for l in lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        return out;
+    }
+    // Room for the count line itself (~140 bytes), so the last line is never cut by the copy into `buf`.
+    let room = room.saturating_sub(192);
+    let head_room = room / 4 * 3;
+    let mut head = 0usize;
+    for l in lines {
+        if out.len() + l.len() + 1 > head_room {
+            break;
+        }
+        out.push_str(l);
+        out.push('\n');
+        head += 1;
+    }
+    // The tail, from the end backwards, in what is left (the count line is outside `room`: 96 bytes kept by the caller).
+    let mut left = room.saturating_sub(out.len());
+    let mut first_tail = lines.len();
+    while first_tail > head && lines[first_tail - 1].len() + 1 <= left {
+        left -= lines[first_tail - 1].len() + 1;
+        first_tail -= 1;
+    }
+    out.push_str(&alloc::format!(
+        "kronos --gpu: raspunsul lantului taiat: {} randuri nu au incaput (din mijloc; P6-431: inceputul si sfarsitul, cu verdictul, raman)\n",
+        first_tail - head
+    ));
+    for l in &lines[first_tail..] {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+/// P6-431: [`kronos_fit_lines`] checked on written lines: short = whole; long = starts with the first line, ends with
+/// the last (the verdict), says how many it left out, and stays within the room (+ the count line).
+pub(crate) fn kronos_fit_self_test() -> bool {
+    use alloc::{string::String, vec::Vec};
+    let few: Vec<String> = (0..3).map(|k| alloc::format!("rand {}", k)).collect();
+    let short = kronos_fit_lines(&few, 1000) == "rand 0\nrand 1\nrand 2\n";
+    let mut many: Vec<String> = (0..10_000).map(|k| alloc::format!("kronos --gpu: procesorul in pasul {}: 0123456789", k)).collect();
+    many.push(String::from("gpu0: rezultat lant: toti pasii au trecut (1 scrieri)"));
+    let room = 64 * 1024;
+    let out = kronos_fit_lines(&many, room);
+    let kept: usize = out.lines().filter(|l| l.contains("procesorul in pasul") || l.contains("rezultat lant")).count();
+    let said = out.lines().any(|l| l.contains(&alloc::format!("{} randuri nu au incaput", many.len() - kept)));
+    short
+        && out.starts_with("kronos --gpu: procesorul in pasul 0:")
+        && out.ends_with("rezultat lant: toti pasii au trecut (1 scrieri)\n")
+        && said
+        && out.len() <= room
+}
+
 /// Writes a `kronos --gpu` step into the program's `buf` (already checked writable); returns the bytes written.
 fn kronos_out(step: crate::drivers::gpu_tur::KronosStep, buf: u64, buf_len: u64) -> i64 {
     use crate::drivers::gpu_tur::KronosStep;
@@ -376,21 +440,10 @@ fn kronos_out(step: crate::drivers::gpu_tur::KronosStep, buf: u64, buf_len: u64)
                 Err(why) => alloc::format!("eroare {}\n", why.replace('\n', " ")),
             };
             // The chain already wrote its lines to the log (`gpu_i6::finish`).
-            // P6-311 (os-551): a line that does not fit is counted and the count said on the last line (room kept
-            // for it), so a cut report says so instead of silently losing its verdicts.
-            let room = (buf_len as usize).saturating_sub(96);
-            let mut dropped = 0usize;
-            for l in &lines {
-                if out.len() + l.len() + 1 <= room {
-                    out.push_str(l);
-                    out.push('\n');
-                } else {
-                    dropped += 1;
-                }
-            }
-            if dropped > 0 {
-                out.push_str(&alloc::format!("kronos --gpu: raspunsul lantului taiat: {} randuri nu au incaput\n", dropped));
-            }
+            // P6-311 (os-551): a line that does not fit is counted and the count said (room kept for it), so a cut
+            // report says so instead of silently losing its verdicts.
+            let room = (buf_len as usize).saturating_sub(96).saturating_sub(out.len());
+            out.push_str(&kronos_fit_lines(&lines, room));
             out
         }
     };

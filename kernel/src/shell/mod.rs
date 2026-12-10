@@ -63,14 +63,102 @@ fn emit_capture_end() -> String {
 }
 
 /// While the automatic mode runs a command, what programs started by it print is also kept here (P6-41).
-static PROGRAM_CAPTURE: crate::sched::Mutex<Option<String>> = crate::sched::Mutex::new(None);
+static PROGRAM_CAPTURE: crate::sched::Mutex<Option<ProgramCapture>> = crate::sched::Mutex::new(None);
+
+/// P6-431 (C-197 note of 10 Dec 19:40, point a): the copy of a program's output for the report. Until P6-431 the copy
+/// simply stopped at 1 MiB, so a long run (4 000 steps, os-654) lost its end — the `rezultat lant:` line the report's
+/// verdict is read from ("lantul nu a dat un rezultat"). Now the first `CAPTURE_HEAD` bytes are kept, then always the
+/// last `CAPTURE_TAIL` bytes (whole lines), with one line saying how much was left out between them.
+pub(crate) struct ProgramCapture {
+    head: String,
+    tail: String,
+    /// Bytes printed after the head that are no longer in the tail.
+    dropped: usize,
+}
+
+/// P6-431: the start of a program's output kept whole in the report.
+pub(crate) const CAPTURE_HEAD: usize = 768 * 1024;
+/// P6-431: the end of a program's output always kept (the verdict, the summaries of a long run).
+pub(crate) const CAPTURE_TAIL: usize = 256 * 1024;
+
+impl ProgramCapture {
+    pub(crate) const fn new() -> Self {
+        Self { head: String::new(), tail: String::new(), dropped: 0 }
+    }
+
+    pub(crate) fn push(&mut self, text: &str) {
+        if self.tail.is_empty() && self.dropped == 0 && self.head.len() + text.len() <= CAPTURE_HEAD {
+            self.head.push_str(text);
+            return;
+        }
+        self.tail.push_str(text);
+        if self.tail.len() > 2 * CAPTURE_TAIL {
+            // Keep the last CAPTURE_TAIL bytes, starting on a whole line (and a char boundary).
+            let mut cut = self.tail.len() - CAPTURE_TAIL;
+            while !self.tail.is_char_boundary(cut) {
+                cut += 1;
+            }
+            let cut = self.tail[cut..].find('\n').map_or(cut, |i| cut + i + 1);
+            self.dropped += cut;
+            self.tail.drain(..cut);
+        }
+    }
+
+    pub(crate) fn finish(mut self) -> String {
+        if self.tail.len() > CAPTURE_TAIL {
+            let mut cut = self.tail.len() - CAPTURE_TAIL;
+            while !self.tail.is_char_boundary(cut) {
+                cut += 1;
+            }
+            let cut = self.tail[cut..].find('\n').map_or(cut, |i| cut + i + 1);
+            self.dropped += cut;
+            self.tail.drain(..cut);
+        }
+        if self.dropped > 0 {
+            if !self.head.ends_with('\n') {
+                self.head.push('\n');
+            }
+            self.head.push_str(&format!(
+                "[... {} octeti din mijlocul iesirii lasati afara din raport (P6-431: raportul pastreaza primii {} KiB si ultimii {} KiB, deci verdictul de la sfarsit ramane) ...]\n",
+                self.dropped, CAPTURE_HEAD >> 10, CAPTURE_TAIL >> 10
+            ));
+        }
+        self.head.push_str(&self.tail);
+        self.head
+    }
+}
+
+/// P6-431: the capture checked on written text: a short output whole; a long one keeps its start, its last line (the
+/// verdict) and says how much it left out; the whole report stays under head + tail + one line.
+pub fn capture_self_test() -> bool {
+    let mut c = ProgramCapture::new();
+    c.push("a\n");
+    c.push("b\n");
+    let short = c.finish() == "a\nb\n";
+    let mut c = ProgramCapture::new();
+    let row = "kronos --gpu: procesorul in pasul N: 0123456789 0123456789 0123456789 0123456789 0123456789\n";
+    let mut total = 0usize;
+    for k in 0..40_000 {
+        let line = format!("{} {}", k, row);
+        total += line.len();
+        c.push(&line);
+    }
+    c.push("kronos: lant: gpu0: rezultat lant: toti pasii au trecut (1 scrieri)\n");
+    let out = c.finish();
+    let kept_start = out.starts_with("0 kronos --gpu");
+    let kept_end = out.ends_with("rezultat lant: toti pasii au trecut (1 scrieri)\n");
+    let said = out.lines().filter(|l| l.contains("lasati afara din raport (P6-431")).count() == 1;
+    let bounded = out.len() <= CAPTURE_HEAD + CAPTURE_TAIL + 512 && out.len() < total;
+    let whole_lines = out.lines().all(|l| l.ends_with("0123456789") || l.contains("rezultat lant") || l.contains("P6-431"));
+    short && kept_start && kept_end && said && bounded && whole_lines
+}
 
 fn program_capture_begin() {
-    *PROGRAM_CAPTURE.lock() = Some(String::new());
+    *PROGRAM_CAPTURE.lock() = Some(ProgramCapture::new());
 }
 
 fn program_capture_end() -> String {
-    PROGRAM_CAPTURE.lock().take().unwrap_or_default()
+    PROGRAM_CAPTURE.lock().take().map(ProgramCapture::finish).unwrap_or_default()
 }
 
 /// P6-109: the exit code of the last program `run` started (0 before every live command; 127 = unknown command).
@@ -78,10 +166,8 @@ pub(crate) static LAST_EXIT: core::sync::atomic::AtomicI64 = core::sync::atomic:
 
 /// Called by the `write` system call for console output: keeps a copy for the automatic mode's report.
 pub fn program_output(text: &str) {
-    if let Some(buf) = PROGRAM_CAPTURE.lock().as_mut()
-        && buf.len() < 1024 * 1024
-    {
-        buf.push_str(text);
+    if let Some(buf) = PROGRAM_CAPTURE.lock().as_mut() {
+        buf.push(text);
     }
 }
 

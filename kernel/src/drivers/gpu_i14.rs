@@ -13950,7 +13950,22 @@ fn cpu_side_lines(
         "{}: kronos --gpu: {}: procesorul in pasi (P6-396): heap-ul inainte de pasi: {}; dupa pasi: {}; in pasi alocatorul a parcurs {} noduri ale listei libere, heap-ul a crescut de {} ori",
         p, tag, heap(before.0, before.1), heap(after.0, after.1), after.2 .0.saturating_sub(before.2 .0), after.2 .1.saturating_sub(before.2 .1)
     )];
+    // P6-431 (C-197 note of 10 Dec 19:40, point c): a long run (`--pasi-513 N`) prints the processor's line only at
+    // steps 1-10, every 100th (every 1 000th in a night) and the last, as the step lines (os-654: 4 000 lines of ~330
+    // bytes = most of the 1 MiB report). The heap line above and the mean below still cover every step.
+    let n = steps.len();
+    let thin = n > BOARD_SHOWN_513;
+    if thin {
+        out.push(format!(
+            "{}: kronos --gpu: {}: randurile `procesorul in pasul` (P6-431, C-197 c): doar pasii 1-{}, fiecare al {}-lea si ultimul ({} din {})",
+            p, tag, BOARD_SHOWN_513, if n > crate::shell::ciclu::TRAIN_513_STEPS_2H { 1000 } else { 100 },
+            (1..=n).filter(|s| long_513_shown(true, BOARD_SHOWN_513, *s, n)).count(), n
+        ));
+    }
     for (k, c) in steps.iter().enumerate() {
+        if !long_513_shown(thin, BOARD_SHOWN_513, k + 1, n) {
+            continue;
+        }
         out.push(format!(
             "{}: kronos --gpu: {}: procesorul in pasul {} (us): pregatit aici {}, partile lui trimise aici {}, pasul urmator pregatit {}, asteptarea partilor {}, partile urmatoare trimise {}, tabloul sub sarcina {}, rezultatele + jurnalul + randul {}, tabloul dupa pas {}; alocatorul a parcurs {} noduri",
             p, tag, k + 1, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]
@@ -18076,6 +18091,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-409: the whole series of a long run (also when it stopped early), then the LL rule against the witness.
     if long {
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
+        lines.push(long_513_windows_line(p, tag, &losses));
         // P6-410: the group rows checked against the step's own norm (`res[0]`): sqrt(sum of the groups) = the norm.
         if let Some(gs) = probe_groups.as_ref() {
             lines.push(format!(
@@ -18954,8 +18970,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if let Some(o) = &oracle {
         journal.push(Event::Value { what: KT_513_ORACLE, value: u32::from(o.pass) });
     }
+    // P6-431 (C-197 a): a long run passes only when all its steps ran with numbers (steps 1-10 are judged above).
+    let long_whole = !long || long_513_whole(&losses, &norms, steps);
     let pass = if real && board {
-        oracle.as_ref().is_some_and(|o| o.pass) && bad_w == 0 && losses.len() == steps
+        oracle.as_ref().is_some_and(|o| o.pass) && bad_w == 0 && losses.len() == steps && long_whole
     } else if let Some(o) = &oracle {
         start_ok && o.pass && bad_w == 0 && losses.len() == steps
     } else if board {
@@ -18985,7 +19003,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         ));
         // P6-192: the dashboard's summary, checked on its own numbers.
         // P6-409: the LL rule and the long draw, checked on their own numbers.
-        let ll_ok = long_513_self_test() && crate::shell::antrenare_mini::real_positions_long_self_test();
+        // P6-431: the windows of 100 / 500, the long verdict and the report's capture (start + end kept), on their numbers.
+        let ll_ok = long_513_self_test()
+            && crate::shell::antrenare_mini::real_positions_long_self_test()
+            && long_513_windows_self_test()
+            && crate::shell::capture_self_test()
+            && crate::syscall::kronos_fit_self_test();
         // P6-410: the group norms and the cause line, checked on their own numbers.
         let gn_ok = group_norms_self_test();
         lines.push(format!(
@@ -19017,8 +19040,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         self_ok && dash_ok && look_ok && pieces_ok && same && bad_w == 0 && losses.len() == steps
     };
     journal.push(Event::Value { what: KT_513_PASS, value: u32::from(pass) });
+    // P6-431 (C-197 a): a long run says in the verdict itself how many steps ran, whether all were numbers and the
+    // first / last window of the mean loss, so the report's result line is a whole verdict.
+    let long_note = if long {
+        let w = long_513_window(losses.len());
+        let tail = losses.len().saturating_sub(1) / w.max(1) * w;
+        format!(
+            "; rularea lunga (--pasi-513 {}, P6-431): {} / {} pasi, toate pierderile si normele numere: {}; pierderea medie pe ferestre de {}: prima {:.4}, ultima {:.4}",
+            steps, losses.len(), steps, if long_513_whole(&losses, &norms, steps) { "DA" } else { "NU" }, w,
+            mean_f32(&losses[..w.min(losses.len())]), mean_f32(&losses[tail.min(losses.len())..])
+        )
+    } else {
+        String::new()
+    };
     lines.push(format!(
-        "{}: kronos --gpu: {}: {}",
+        "{}: kronos --gpu: {}: {}{}",
         p, tag,
         match (pass, board) {
             (true, true) if real && q8_check.is_some_and(|(_, j)| j) => "TRECE (pasul #513 pe 8 biti pe datele reale, din greutatile #513 = oracolul Q3 al lui Kronos in pasii 1-10, Q1-Q4, toate numerele finite)",
@@ -19028,7 +19064,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             (true, true) => "TRECE (pasul #513 cu arena in VRAM: pierderea porneste de la ln V si scade, toate numerele finite)",
             (true, false) => "TRECE (pasul #513 pe bucati si parti = oracolul, bucatile = urcarile planului)",
             _ => "NU TRECE (vezi randurile de mai sus)",
-        }
+        },
+        long_note
     ));
     Ok(pass)
 }
@@ -19272,6 +19309,51 @@ fn long_513_lines(p: &str, tag: &str, losses: &[f32], norms: &[f32], steps: usiz
         losses.first().copied().unwrap_or(f32::NAN), losses[..n].last().copied().unwrap_or(f32::NAN)
     ));
     out
+}
+
+/// P6-431 (C-197 note of 10 Dec 19:40, point b): the window of the mean loss the centre compares with Kronos from
+/// Windows: 100 steps up to 2 000 steps, 500 above (4 000 steps -> 8 windows, a night of 500 000 -> 1 000).
+fn long_513_window(n: usize) -> usize {
+    if n <= 2000 { 100 } else { 500 }
+}
+
+/// P6-431 (C-197 b): the single losses of a long run are noisy (os-654: step 4 000 alone 2,39), so one line with the
+/// mean loss on windows of 100 / 500 steps: the first, the last, the change, then all of them (`pasii a-b media`).
+fn long_513_windows_line(p: &str, tag: &str, losses: &[f32]) -> String {
+    let n = losses.len();
+    let w = long_513_window(n);
+    if n == 0 {
+        return format!("{}: kronos --gpu: {}: pierderea medie pe ferestre (P6-431, C-197 b): niciun pas", p, tag);
+    }
+    let means: Vec<(usize, usize, f64)> = losses.chunks(w).enumerate().map(|(k, c)| (k * w + 1, k * w + c.len(), mean_f32(c))).collect();
+    let (first, last) = (means[0], means[means.len() - 1]);
+    let all = means.iter().map(|(a, b, m)| format!("{}-{} {:.4}", a, b, m)).collect::<Vec<String>>().join(", ");
+    format!(
+        "{}: kronos --gpu: {}: pierderea medie pe ferestre de {} pasi (P6-431, C-197 b): prima (pasii {}-{}) {:.4}, ultima (pasii {}-{}) {:.4}, schimbarea {:+.4}; toate: {}",
+        p, tag, w, first.0, first.1, first.2, last.0, last.1, last.2, last.2 - first.2, all
+    )
+}
+
+/// P6-431 (C-197 a): the long run's part of the verdict: every step ran, every loss and norm is a number.
+fn long_513_whole(losses: &[f32], norms: &[f32], steps: usize) -> bool {
+    losses.len() == steps && norms.len() == steps && losses.iter().chain(norms.iter()).all(|x| x.is_finite())
+}
+
+/// P6-431: the windows and the long verdict checked on written numbers.
+fn long_513_windows_self_test() -> bool {
+    let l4000: Vec<f32> = (0..4000).map(|k| if k < 500 { 2.0 } else if k >= 3500 { 1.0 } else { 1.5 }).collect();
+    let line = long_513_windows_line("t", "t", &l4000);
+    let l1000: Vec<f32> = alloc::vec![1.0; 1000];
+    let line1000 = long_513_windows_line("t", "t", &l1000);
+    let mut nan = l4000.clone();
+    nan[3999] = f32::NAN;
+    line.contains("ferestre de 500 pasi")
+        && line.contains("prima (pasii 1-500) 2.0000, ultima (pasii 3501-4000) 1.0000, schimbarea -1.0000")
+        && line.split("toate: ").nth(1).is_some_and(|t| t.split(", ").count() == 8)
+        && line1000.contains("ferestre de 100 pasi") && line1000.split("toate: ").nth(1).is_some_and(|t| t.split(", ").count() == 10)
+        && long_513_whole(&l4000, &l4000, 4000)
+        && !long_513_whole(&nan, &l4000, 4000)
+        && !long_513_whole(&l4000[..3999], &l4000[..3999], 4000)
 }
 
 /// P6-409: what a long run leaves for the LL rule (the witness, then F7 with the same steps, batch and data).

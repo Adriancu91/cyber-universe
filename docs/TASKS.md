@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-429**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-433**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -71,6 +71,13 @@ Reguli:
   - [x] **P6-428** Release la cerere (nota centrului 10 dec 07:15): CI 654 din `main` (`03c5c41` = codul `5202c53`) VERDE
     43 / 43 → **`os-654`** cu treptele 1–4 + N2; anunțat `GATA DE TEST` în hub cu rândurile treptei 1; trecut în
     `RELEASES_PASTRATE.md`. Plan: `docs/plans/P6-428.md`.
+  - [x] **P6-431** (C-197, nota centrului 10 dec 19:40, după treapta 1 pe `os-654`): (a) verdictul rulării lungi ajunge
+    întreg în raport — răspunsul nucleului către `kronos` și copia raportului păstrează acum și sfârșitul (până acum îl
+    tăiau la 1 MiB); verdictul are coada `rularea lunga: N / N pasi, toate … numere: DA`; (b) rândul `pierderea medie pe
+    ferestre de 100 / 500 pasi`; (c) `procesorul in pasul N` doar la pașii 1–10, din 100 în 100 și ultimul. Pasul 1 =
+    1,0191 e corect (drumul pe 8 biți, ca `os-630`); 1,010662 = S141 F32, greșit în anunțul nostru. Gata 10 dec, QEMU. Plan: `docs/plans/P6-431.md`.
+  - [ ] **P6-432** (C-197 b, partea a doua) evaluarea pe setul de validare la sfârșitul rulării lungi — întâi alegerea
+    (ce validare, pe placă sau pe procesor) întrebată în hub. Plan: `docs/plans/P6-432.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
   **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile
