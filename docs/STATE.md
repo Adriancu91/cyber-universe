@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-10 22:35 – 23:30 RO** — **P6-433 = nota centrului la C-197 (10 dec 22:15; „da”-ul lui Adrian 22:08)**
+- **2026-12-10 22:35 – 23:00 RO** — **P6-433 = nota centrului la C-197 (10 dec 22:15; „da”-ul lui Adrian 22:08)**
   (`739ba45` [candidat]): **proba de zi a paznicului pe nucleu** = comanda nouă `paznic proba-nucleu` (doar cu cheia
   `/usb/hub/permite-paznic-nucleu`; și în lista automată): pasul 1 armat (~10 s) + hrănit 25 s = nicio repornire; pasul 2
   oprit 15 s = nicio repornire; pasul 3 armat din nou, apoi nucleul 0 înghețat cu întreruperile oprite → nucleul de pază
@@ -15,7 +15,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   pașii și `PAZNICUL PE NUCLEU MERGE pe aceasta placa …`. Listele probei (și a reluării `paznic proba`, C-195) sunt în hub.
   QEMU: `auto-paznic-nucleu`, `auto-paznic-nucleu-citit` (noi), `paznic-nucleu`, `paznic-proba`, `auto`, `auto-ceas`,
   `auto-intrerupt`, `boot`. P6-432: alegerea centrului (22:10) trecută în plan; ordinea (1) apoi (2); întrebare în hub
-  (textul de validare tokenizat de Kronos în Windows?). CI 658 (os-658) rula la 23:25.
+  (textul de validare tokenizat de Kronos în Windows?). CI 658 (os-658) rula la 22:50.
 - **2026-12-10 20:35 – 22:15 RO** — **P6-431 = nota centrului la C-197 (10 dec 19:40), după treapta 1 pe `os-654`**
   (`f43825c`): treapta 1 a rulat curat pe placă (4000 / 4000 de pași, ~70,7 ms pe pas, fără NaN), dar raportul a scris
   „lantul nu a dat un rezultat”. Cauza: două plafoane de 1 MiB tăiau **sfârșitul** ieșirii (răspunsul nucleului către
