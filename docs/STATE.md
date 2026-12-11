@@ -6,6 +6,16 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-11 02:35 – 03:45 RO** — **P6-432 b, partea OS** (`23b2014`; C-197, nota 22:10: setul (2) = româna lui Kronos).
+  `run kronos --examen` se poate da **de mai multe ori**: un rând pe text (cu `fisierul: N octeti, SHA-256 …` = fișierul
+  întreg) și rândul de grup **`kronos: EXAMEN: bpb X pe grupul de N texte (suma bitilor B / suma octetilor O, ca
+  bpb_romana_curat la Kronos)`** = media pe octeți a lui Kronos (`unelte/examen_validari_ws.py`). Un text lipsă refuză
+  grupul (fără notă pe mai puține texte). Validările Kronos au zeci de MB: citite în bucăți, în memorie doar începutul.
+  Tăierea = `inceput_de_text` al lui Kronos (comparat în Python). QEMU `kronos-kgr`, `kronos-kgr-1` TREC (grupul 4,8828 =
+  suma ÷ suma, același text de 2 ori = nota lui, „\r\n”, textul lipsă refuzat); `antrenare-model-513` TRECE (16 verificări, ~16 min).
+  Nimic nou pentru placă. Rămân: cele trei `validare_curata.txt` pe stick (Kronos, după „da”-ul centrului), apoi proba:
+  `antrenare model-513`, apoi `run kronos --model /disk/antrenare/punct-513/model_513_pas_<N>.kgr --examen <wikipedia>
+  --examen <web> --examen <carti>`. CI 661 (`0837a8f`) a stat „queued” pe GitHub ~2 h; CI-ul commit-ului nou o înlocuiește.
 - **2026-12-11 00:35 – 02:00 RO** — **P6-432 a** (`0837a8f`; C-197, notele centrului 10 dec 19:40 b + 22:10: validarea pe procesor,
   setul (2) = româna lui Kronos). Aflat: **nucleul e compilat fără registre vectoriale** (soft-float) → #513 pe un lot în
   nucleu = ore; dar programul `kronos` are deja **examenul lui Kronos pe procesor** (`--examen`, P6-148: AVX2 + FMA, toate
@@ -48,15 +58,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   0,2 s). Acum așteaptă fișierul întreg (≤ 10 s) și, dacă e tăiat, spune „captura nu s-a putut citi intreaga”. QEMU 5 / 5
   cu captură (`calculator`, `captura`, `despre`, `sah`, `boot`). Partea picată din 656 reluată → toate testele 656 VERZI; jobul `release` al lui 656 și CI 657 așteptau o mașină GitHub la 19:35 — sesiunea următoare: dacă apare Release-ul `os-656`, îl anunță (d) (P6-429 e în el); dacă 657 pică, (a).
   Nimic nou pentru placă.
-- **2026-12-10 12:35 – 13:15 RO** — **P6-429 = paznicul pe nucleu propriu** (`b1cc36b` [candidat]; nota centrului la C-195,
-  10 dec 08:55: „ceasul TCO nu se poate folosi pe acest Dell — propune altă repornire la blocaj pentru nopțile în OS”).
-  Un nucleu (ultimul din MADT) pornit doar pentru pază: în afara planificatorului, fără lacăte, cu întreruperile oprite;
-  cât e armat urmărește hrănirea ciclului (`tco::feed`, aceeași regulă de 30 min) și, la tăcere cât termenul, scrie un rând
-  pe serial și repornește prin `0xCF9` (NU prin `RESET_REG` = portul `0xB2` = SMI pe workstation). `tco::for_cycle` îl
-  armează (5 min) când TCO-ul e refuzat. **Oprit implicit pe placă:** doar cu cheia nouă `/usb/hub/permite-paznic-nucleu`
-  („da” al lui Adrian). Nu vede o înghețare a întregii mașini (SMI pe toate nucleele): pentru aceea, propunerile din
-  `docs/plans/P6-429.md` (priză comandată din rețea / AMT; citirea tabelei `WDDT`). QEMU 10 / 10: `paznic-nucleu` (nou),
-  `tco`, `tco-viu`, `paznic-proba`, `smp-start`, `smp-2`, `cpu`, `cpu-rezerva`, `fire`, `boot`. Nicio CERERE DE PROBĂ încă.
+- **2026-12-10 12:35 – 13:15 RO** — **P6-429** paznicul pe nucleu propriu (`b1cc36b`): repornire prin `0xCF9` la tăcerea
+  ciclului; oprit implicit, doar cu cheia `/usb/hub/permite-paznic-nucleu`. Detalii: `docs/jurnal/2026-12.md`, `docs/plans/P6-429.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -80,8 +83,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 661 (`0837a8f`, P6-432 a) — roșu → (a). Treapta 2 pe `os-658` o pornește centrul.
-  **P6-432 b** după răspunsul centrului / Kronos (textele de validare pe stick, cheile `kronos.*`).
+  **Sesiunea următoare:** CI-ul commit-ului P6-432 b (înlocuiește 661) — roșu → (a). Treapta 2 pe `os-658` o pornește centrul.
+  **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
   Proba `paznic proba-nucleu` o pornește centrul pe candidatul `cand-…` al lui `739ba45` (sau pe Release-ul următor).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
