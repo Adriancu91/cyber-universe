@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-11 08:35 – 10:30 RO** — **P6-435 a = nota centrului la C-197 (11 dec 08:20: treapta 3 cu rețeta reală a
+- **2026-12-11 08:35 – 09:25 RO** — **P6-435 a (`45a1992`) = nota centrului la C-197 (11 dec 08:20: treapta 3 cu rețeta reală a
   lui Kronos).** Aflat (hub `integrare/kronos/PACHET_OS.md`): rularea de pe placă diferă de `S171_A_t152` (perechea K1 la
   2 h) în **cinci** lucruri — rata (5e-5 constantă / după ceas), **startul (#513 deja antrenat / greutăți noi
   `start_f32.kgr`)**, ferestrele (S141 / `ferestre.bin`), lotul (6 / 12 × adunare 2), faza pe bucăți (lipsă / K = 4 în
@@ -16,7 +16,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `/disk/antrenare/pachet/reteta.json` (`RunConfig::from_kronos`, aceiași biți ca Kronos; în SIMULARE fixtura T433);
   secundele în punctul de control (`secunde`), semnătura punctului cu rata; S141 judecă doar pasul 1; rândul pasului arată
   `rata`, rândul `rata dupa ceas` la sfârșit; `gpu rata513-sim`. QEMU `kronos-gpu-antrenare-513-rata` + `auto`
-  (rândurile primite / refuzate), `tools/verifica-rand.py`. Planul b–e: `docs/plans/P6-435.md`. Nimic nou pentru placă azi.
+  (`ghpush` rulează `ciclu::self_test`: rândurile primite / refuzate), `tools/verifica-rand.py`. Textele așteptate ale
+  scenariului nou verificate pe serialul rulării (în ordine, ca `qemutest.py`). CI 664 = verificarea. Planul b–e: `docs/plans/P6-435.md`. Nimic nou pentru placă azi.
 - **2026-12-11 04:35 – 05:45 RO** — **P6-434 = CI roșu (a)** (`fee6581`): **CI 662** (`23b2014`, P6-432 b) a picat la
   `kronos-kgr` (`teste-26`) și `kronos-kgr-1` (`teste-20`): „lipsește `biti 2185.359; bpb 4.6997`” și „`/ suma octetilor
   899 …`”. Textele **erau** pe serial (artefactul jobului); `tools/qemutest.py` le caută **în ordine**, iar P6-432 b le
