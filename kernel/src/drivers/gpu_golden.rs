@@ -695,15 +695,39 @@ pub static C197_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicB
 /// P6-438: the report's line about the rule in force.
 pub fn c197_line(on: bool) -> String {
     if on {
-        format!(
-            "ceasul termic: regula C-197 PORNITA (cheia {}): 0x20 doar notat; oprire la 0x20 tinut {} s la rand, la ceasul nucleului sub {} la mie din maximul fara 0x20 sau fara temperatura; 0x08 / 0x40 / 0x80 si 85 grade C opresc imediat",
-            C197_KEY,
-            nvidia_ga104::gsp::rusd_watch::Watch::C197_MAX_0X20_MS / 1000,
-            nvidia_ga104::gsp::rusd_watch::Watch::C197_CLOCK_FLOOR_PERMILLE
-        )
+        c197_rule_text(&format!("cheia {}", C197_KEY))
     } else {
-        format!("ceasul termic: regula de azi (C-174: 0x20 la 60 grade C sau peste opreste imediat); regula C-197 doar cu cheia lui Adrian {}", C197_KEY)
+        format!("ceasul termic: regula de azi (C-174: 0x20 la 60 grade C sau peste opreste imediat); regula C-197 doar cu cheia lui Adrian {} sau pe o rulare lunga (peste {} pasi)", C197_KEY, C197_LONG_RUN_STEPS)
     }
+}
+
+/// P6-441 (C-197, centre's note 11 Dec 21:30; Adrian's "da" of 11 Dec 21:25 in the hub's `DECIZII.md`): on a long run
+/// (`--pasi-513 N` with N above this, the "held" runs of C191-7 steps 2-4) the C-197 rule is on by default, key or not.
+/// Same number as `shell::ciclu::TRAIN_513_STEPS_SHORT` (checked by the cycle's self-test).
+pub const C197_LONG_RUN_STEPS: usize = 4000;
+
+/// P6-441: the C-197 rule for this board test: Adrian's key (every test) or a long run of more than
+/// [`C197_LONG_RUN_STEPS`] steps (`steps` = `--pasi-513 N`).
+pub fn c197_on(key: bool, steps: Option<usize>) -> bool {
+    key || steps.is_some_and(|n| n > C197_LONG_RUN_STEPS)
+}
+
+/// P6-441: the report's line for the rule in force: which of the two turned it on.
+pub fn c197_line_for(key: bool, steps: Option<usize>) -> String {
+    match (key, steps.filter(|&n| n > C197_LONG_RUN_STEPS)) {
+        (true, _) => c197_line(true),
+        (false, Some(n)) => c197_rule_text(&format!("implicit pe rularea lunga de {} pasi, da-ul lui Adrian din 11 dec 21:25", n)),
+        (false, None) => c197_line(false),
+    }
+}
+
+fn c197_rule_text(why: &str) -> String {
+    format!(
+        "ceasul termic: regula C-197 PORNITA ({}): 0x20 doar notat; oprire la 0x20 tinut {} s la rand, la ceasul nucleului sub {} la mie din maximul fara 0x20 sau fara temperatura; 0x08 / 0x40 / 0x80 si 85 grade C opresc imediat",
+        why,
+        nvidia_ga104::gsp::rusd_watch::Watch::C197_MAX_0X20_MS / 1000,
+        nvidia_ga104::gsp::rusd_watch::Watch::C197_CLOCK_FLOOR_PERMILLE
+    )
 }
 
 /// The note written right before the early dashboard's first command.

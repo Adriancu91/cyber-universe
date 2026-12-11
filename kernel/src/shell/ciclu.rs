@@ -3421,10 +3421,12 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     text.push_str(&format!("{}\n", crate::hw::temp::line()));
     // P6-103 (C-152 point 3) / P6-351 step 6: the chipset's watchdog; armed on a real computer only with Adrian's key.
     text.push_str(&format!("{}\n", crate::hw::tco::for_cycle()));
-    // P6-438 (C-197, note 11 Dec 15:30): the thermal watch's 0x20 rule; the C-197 one only with Adrian's key.
-    let c197 = crate::fs::kind(crate::drivers::gpu_golden::C197_KEY).is_ok();
+    // P6-438 (C-197, note 11 Dec 15:30): the thermal watch's 0x20 rule; the C-197 one with Adrian's key, and (P6-441,
+    // note 11 Dec 21:30 after his "da" at 21:25) by default on a long run (`--pasi-513 N` above 4 000 steps).
+    let c197_key = crate::fs::kind(crate::drivers::gpu_golden::C197_KEY).is_ok();
+    let c197 = crate::drivers::gpu_golden::c197_on(c197_key, steps_513);
     crate::drivers::gpu_golden::C197_ON.store(c197, core::sync::atomic::Ordering::Release);
-    text.push_str(&format!("{}\n", crate::drivers::gpu_golden::c197_line(c197)));
+    text.push_str(&format!("{}\n", crate::drivers::gpu_golden::c197_line_for(c197_key, steps_513)));
     if let Some(why) = crate::hw::temp::too_hot() {
         let why = format!("CICLU OPRIT: {}; testul pe placa nu porneste", why);
         crate::warn!("ciclu: {}", why);
@@ -5972,6 +5974,18 @@ pub fn self_test() {
     assert!(board_refusal_hint("test-placa --antrenare-mini --vram --antrenare-513 --pasi-513 30000").is_some_and(|h| h.contains("--punct-513")));
     assert!(board_refusal_hint("test-placa --antrenare-mini --vram --antrenare-513 --pasi-513 100 --punct-513 200").is_some_and(|h| h.contains("intre 10 si N")));
     assert!(board_refusal_hint("test-placa --antrenare-mini --vram --antrenare-513 --punct-513 20").is_some_and(|h| h.contains("--punct-513")));
+    // P6-441 (C-197, note 11 Dec 21:30): the C-197 thermal rule is on by default above 4 000 steps (the held long runs),
+    // with Adrian's key on every test; the short rows (os-668's memory probe, 200 steps) keep today's rule.
+    {
+        use crate::drivers::gpu_golden::{c197_line_for, c197_on, C197_LONG_RUN_STEPS};
+        assert!(C197_LONG_RUN_STEPS == TRAIN_513_STEPS_SHORT, "ciclu: pragul C-197 = pragul rularii lungi (P6-441)");
+        let (_, steps_3a) = split_steps_513(split_ckpt_513("c135 --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 100000 --punct-513 10000").0);
+        assert!(c197_on(false, steps_3a) && c197_line_for(false, steps_3a).contains("PORNITA (implicit pe rularea lunga de 100000 pasi"), "ciclu: 3A bis = regula C-197 implicit (P6-441)");
+        assert!(!c197_on(false, Some(200)) && !c197_on(false, Some(4000)) && !c197_on(false, None) && c197_on(false, Some(4001)));
+        assert!(c197_on(true, None) && c197_on(true, Some(200)) && c197_line_for(true, Some(200)).contains("PORNITA (cheia"));
+        assert!(c197_line_for(false, Some(200)).contains("regula de azi") && c197_line_for(false, None).contains("peste 4000 pasi"));
+        crate::info!("test: ciclu: regula C-197 implicit pe rularile lungi (peste 4000 pasi), cu cheia pe toate, randurile scurte ca azi OK");
+    }
     assert!(split_steps_513(split_ckpt_513("c135 --antrenare-513 --lot-513 6 --pasi-513 1000 --punct-513 100").0) == ("c135 --antrenare-513 --lot-513 6", Some(1000)));
     assert!(split_ckpt_513("c135 --antrenare-513 --pasi-513 1000") == ("c135 --antrenare-513 --pasi-513 1000", None));
     // P6-435: `--rata-kronos` = the very last word, after `--pasi-513 N` or `--punct-513 M`.
