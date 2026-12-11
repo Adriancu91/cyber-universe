@@ -6,6 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-11 10:35 – 11:00 RO** — **P6-436 = nota centrului la C-197 (11 dec 09:25): proba paznicului pe nucleu a fost
+  refuzată pe `os-658`** (`739ba45` nu e în el). Verificat: `739ba45` e în `main`, iar lista automată primește `paznic
+  proba-nucleu` (`auto.rs`), deci **nu trebuia cod nou, doar un Release**. Pornit **CI 665 la cerere** din `main`
+  (`a729d7f` = codul `45a1992`, cu `--rata-kronos` din P6-435 a, oprit implicit) → **`os-665`** când e verde; CI 664 (push)
+  nu e oprit (alt grup de concurență). În hub: `os-665` în lucru + lista probei neschimbată. **Sesiunea următoare:** dacă
+  CI 665 e verde → `GATA DE TEST: os-665` în hub + rândul în `RELEASES_PASTRATE.md` (pasul (d)); roșu → (a).
+  P6-435 b nu e început: depinde de alegerea A / B / C a centrului (la A nu trebuie). Nimic nou pentru placă. Plan: `docs/plans/P6-436.md`.
 - **2026-12-11 08:35 – 09:25 RO** — **P6-435 a (`45a1992`) = nota centrului la C-197 (11 dec 08:20: treapta 3 cu rețeta reală a
   lui Kronos).** Aflat (hub `integrare/kronos/PACHET_OS.md`): rularea de pe placă diferă de `S171_A_t152` (perechea K1 la
   2 h) în **cinci** lucruri — rata (5e-5 constantă / după ceas), **startul (#513 deja antrenat / greutăți noi
@@ -34,32 +41,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Nimic nou pentru placă. Rămân: cele trei `validare_curata.txt` pe stick (Kronos, după „da”-ul centrului), apoi proba:
   `antrenare model-513`, apoi `run kronos --model /disk/antrenare/punct-513/model_513_pas_<N>.kgr --examen <wikipedia>
   --examen <web> --examen <carti>`. CI 661 (`0837a8f`) a stat „queued” pe GitHub ~2 h; CI-ul commit-ului nou o înlocuiește.
-- **2026-12-11 00:35 – 02:00 RO** — **P6-432 a** (`0837a8f`; C-197, notele centrului 10 dec 19:40 b + 22:10: validarea pe procesor,
-  setul (2) = româna lui Kronos). Aflat: **nucleul e compilat fără registre vectoriale** (soft-float) → #513 pe un lot în
-  nucleu = ore; dar programul `kronos` are deja **examenul lui Kronos pe procesor** (`--examen`, P6-148: AVX2 + FMA, toate
-  nucleele) cu **tokenizerul #513** din `kronos_513_q8_0.kgr`. Lipsea puntea → comanda nouă **`antrenare model-513
-  [<punct.ck>] [--referinta]`**: greutățile ultimului punct de control #513 → `model_513_pas_<N>.kgr` (KGR1 F32, cu
-  tokenizerul) lângă punct, prin `.part` + redenumire, recitit; `--referinta` (doar modele mici) = KREF din oracolul F32
-  al Cyber-GPU pentru `run kronos --verifica`. QEMU `antrenare-model-513`: export ACEIASI OCTETI / ACELEASI BITI, motorul
-  programului = oracolul (0 din 278 528 logit-uri în afara toleranței, abaterea max 2e-7), `--examen` merge; plus `auto`,
-  `boot`. În lista automată: `antrenare model-513`. Nimic nou pentru placă (doar procesor + disc, după un rând cu
-  `--punct-513`). P6-432 b: cele trei texte de validare ale lui Kronos pe stick (întrebare în hub). CI 658 verde →
-  **`os-658` = GATA DE TEST** (treapta 2) în hub și în `RELEASES_PASTRATE.md`; CI 661 (`0837a8f`) = verificarea.
-- **2026-12-10 20:35 – 22:15 RO** — **P6-431 = nota centrului la C-197 (10 dec 19:40), după treapta 1 pe `os-654`**
-  (`f43825c`): treapta 1 a rulat curat pe placă (4000 / 4000 de pași, ~70,7 ms pe pas, fără NaN), dar raportul a scris
-  „lantul nu a dat un rezultat”. Cauza: două plafoane de 1 MiB tăiau **sfârșitul** ieșirii (răspunsul nucleului către
-  `kronos`, P6-311, și copia raportului), iar cele 4000 de rânduri `procesorul in pasul N` le umpleau. Acum: (a) ambele
-  păstrează începutul + sfârșitul (cu un rând care spune ce lipsește din mijloc), iar verdictul `TRECE (…)` are coada
-  `; rularea lunga (--pasi-513 N, P6-431): N / N pasi, toate pierderile si normele numere: DA; pierderea medie pe ferestre
-  de W: prima …, ultima …` (o rulare lungă trece doar cu toți pașii și toate numerele); (b) rândul nou `pierderea medie pe
-  ferestre de 100 / 500 pasi (P6-431, C-197 b)` (100 până la 2000 de pași, 500 peste; 4000 → 8 ferestre); (c) `procesorul
-  in pasul N` doar la pașii 1–10, din 100 în 100 și ultimul. **Pasul 1 = 1,0191 e corect**: `--baza` are `--pas-q8` (8
-  biți), ca martorul `os-630` (1,019073, 8 dec); 1,010662 = S141 F32, scris greșit în anunțul nostru os-654. Evaluarea pe
-  setul de validare: **P6-432**, doar plan (întrebarea în hub: ce validare, pe placă sau pe procesor). Nimic nou pentru
-  placă. QEMU: `kronos-gpu-antrenare-513-pasi` (25 de verificări, cu verificările noi), `-norme`, `boot`. Release la cerere (CI 658, `b91c514`)
-  pornit (vezi hub); `os-656` (P6-429, din rularea programată 656) există, neanunțat separat.
-  Rândul treptei 2 (neschimbat, pe Release-ul nou):
-  - `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 26000`
+- Sesiunile mai vechi (11 dec 00:35, 10 dec 20:35 și înainte): `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -83,11 +65,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI-ul lui P6-435 — roșu → (a); altfel **P6-435 b** (startul din `start_f32.kgr` al pachetului,
+  **Sesiunea următoare:** CI 664 / 665 — roșu → (a); 665 verde → GATA DE TEST os-665 (d); altfel **P6-435 b** (startul din `start_f32.kgr` al pachetului,
   `docs/plans/P6-435.md`), apoi c (`ferestre.bin`), d (lot 12 × 2), e (faza pe bucăți, cu Cyber-GPU). Treapta 2 a TRECUT
   pe `os-658` (11 dec 07:04); treapta 3 „ca până acum” e doar probă de stabilitate, nu K1.
   **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
-  Proba `paznic proba-nucleu` o pornește centrul pe candidatul `cand-…` al lui `739ba45` (sau pe Release-ul următor).
+  Proba `paznic proba-nucleu` o pornește centrul pe **`os-665`** (CI 665 la cerere, P6-436); anunțul GATA DE TEST când e verde.
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
 - Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
   commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,019073 pe 8 biți, P6-431);
