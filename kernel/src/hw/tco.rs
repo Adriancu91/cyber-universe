@@ -534,6 +534,10 @@ pub fn pure_test() {
     assert!(allowed(true, false) && allowed(false, true) && allowed(true, true) && !allowed(false, false), "tco: regula cheii");
     assert!(alive(10_000, 10_000, 0) && alive(70_000, 10_000, 60_000) && !alive(70_001, 10_000, 60_000), "tco: limita de tacere");
     assert!(alive(5, 10, 0), "tco: o linie scrisa dupa citirea ceasului = viu");
+    // P6-439: a long job's step (`auto::push_safety_clock`) is a sign of life, as a written line.
+    crate::log::mark_alive();
+    let now = crate::time::uptime_ms().unwrap_or(0);
+    assert!(crate::log::last_line_ms() <= now && alive(now, crate::log::last_line_ms(), 1), "tco: pasul unei lucrari lungi = viu");
     assert!(CYCLE_SILENT_MS == 30 * 60_000 && KEY == "/usb/hub/permite-paznic");
     assert!(probe_line(&Probe::NoReboot).contains("NU a repornit") && probe_line(&Probe::NotCounting).contains("nu numara"));
     // C-195: TCO_EN off = nothing; on = turned off for the probe; on + TCO_LOCK = refused.

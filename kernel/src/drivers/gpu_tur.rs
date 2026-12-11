@@ -1339,6 +1339,84 @@ pub(super) fn second_look_self_test() -> bool {
         && ok(run((0x20, 54), (0, 90)), true, 500, "0x20 a disparut", &[(TEMP, 54), (SEC, 0), (STOP, 0)])
 }
 
+/// P6-438 (C-197, SIMULARE): with Adrian's key the watch takes Cyber-GPU's C-197 rule (`observe_c197`) instead of the
+/// C-174 second reading. On pages rendered by the RM model: the treapta 3A page (0x24 at 60 °C) goes on without a wait
+/// and gets the "0x20 notat" line; 0x20 at 65 °C goes on; 0x20 with 0x40 stops at once; 0x20 held 5 min stops (guard 1);
+/// the clock under half of the reference during 0x20 stops (guard 2); without the key, 0x24 at 60 °C still stops at
+/// once, as today. The summary line carries the stretches.
+#[cfg(feature = "test-gpu-sim")]
+pub(super) fn c197_self_test() -> bool {
+    use nvidia_ga104::gsp::rusd_watch::rows;
+    let mk = |reasons: u32, temp_c: i32, clk: u32| {
+        let mut m = gpu_sim::fake_rm::SimRusd::new(gpu_sim::fake_rm::RusdRule::Accept);
+        m.phys = Some(SIM_RUSD_PHYS);
+        m.mask = nvidia_ga104::gsp::rusd::poll::DASHBOARD;
+        m.poll_ms = nvidia_ga104::gsp::rusd::POLL_MS_DEFAULT;
+        m.reasons = reasons;
+        m.temp_x256 = temp_c * 256;
+        m.clk_graphics_mhz = clk;
+        m
+    };
+    // Readings every 5 s (each a new page); returns (stopped at the last reading, ms waited, lines, journal rows C-197).
+    let run = |c197: bool, pages: &[(u32, i32, u32)]| -> Option<(bool, u64, Vec<String>, Vec<(&'static str, u32)>)> {
+        let start = nvidia_ga104::gsp::rusd::RusdStart { init: Some(0), interval: Some(0), mask: Some(0) };
+        let plan = nvidia_ga104::gsp::rusd::RusdPlan { enabled: true, ..Default::default() };
+        let mut e = gpu_golden::EarlyDashboard::new(start, plan, SimRusdPage(vec![0u8; 4096]), SIM_RUSD_PHYS, 0)?;
+        e.c197 = c197;
+        let mut j = Journal::new(1 << 16);
+        let mut lines = Vec::new();
+        let mut waited = 0u64;
+        let mut stop = false;
+        for (k, &(r, t, c)) in pages.iter().enumerate() {
+            let now_ns = 1_000_000_000 + k as u64 * 5_000_000_000;
+            let b = mk(r, t, c).render(now_ns);
+            e.page.0[..b.len()].copy_from_slice(&b);
+            let s = e.read_at("t", "x", now_ns / 1000, &mut j, &mut lines, &mut |_, ms| {
+                waited += ms;
+                now_ns / 1000 + ms * 1000
+            })?;
+            stop = s.stop;
+        }
+        lines.push(gpu_golden::watch_summary_line("t", &e.watch, &mut j));
+        let rows = j
+            .events()
+            .filter_map(|ev| match ev {
+                gpu_core::diag::Event::Value { what, value } if what.contains("C-197") => Some((*what, *value)),
+                _ => None,
+            })
+            .collect();
+        Some((stop, waited, lines, rows))
+    };
+    let has = |l: &[String], x: &str| l.iter().any(|y| y.contains(x));
+    let calm = (0x4u32, 58i32, 1950u32);
+    let p3a = (0x24u32, 60i32, 1905u32);
+    // 1. treapta 3A: 10 calm pages, 24 pages of 0x24 at 60 °C (2 min), one calm page: never a stop, no wait.
+    let mut pages = alloc::vec![calm; 10];
+    pages.extend(core::iter::repeat_n(p3a, 24));
+    pages.push(calm);
+    let a = run(true, &pages).is_some_and(|(s, w, l, j)| {
+        !s && w == 0
+            && has(&l, "kw 0x20 notat (C-197) la 51000 ms (60 grade C, ceasul nucleului 1905 MHz")
+            && has(&l, "lucrul continua")
+            && has(&l, "0x20 notat (C-197): 1 intinderi, 115000 ms in total, cea mai lunga 115000 ms, ceasul minim 976 la mie")
+            && j.iter().any(|x| x.0 == rows::C197_SEEN_TEMP && x.1 == 60)
+            && !j.iter().any(|x| x.0 == rows::C197_GUARD)
+    });
+    // 2. the same first 0x24 page without the key: stops at once (C-174, 60 °C or above), as today.
+    let b = run(false, &[calm, p3a]).is_some_and(|(s, w, l, _)| s && w == 0 && has(&l, "oprire imediata, fara a doua citire (60 grade C sau peste"));
+    // 3. 0x20 at 65 °C goes on with the key; 0x20 with 0x40 stops at once.
+    let c = run(true, &[calm, (0x20, 65, 1900)]).is_some_and(|(s, w, _, _)| !s && w == 0);
+    let d = run(true, &[calm, (0x60, 54, 1900)]).is_some_and(|(s, _, _, j)| s && !j.iter().any(|x| x.0 == rows::C197_GUARD));
+    // 4. 0x20 held 5 min (61 pages after the first = 300 s) stops with guard 1; the clock at 974 of 1950 with guard 2.
+    let mut long = alloc::vec![calm];
+    long.extend(core::iter::repeat_n((0x20u32, 62i32, 1900u32), 61));
+    let e = run(true, &long).is_some_and(|(s, _, _, j)| s && j.iter().any(|x| x.0 == rows::C197_GUARD && x.1 == 1));
+    let f = run(true, &[calm, (0x20, 60, 975)]).is_some_and(|(s, _, _, _)| !s)
+        && run(true, &[calm, (0x20, 60, 974)]).is_some_and(|(s, _, _, j)| s && j.iter().any(|x| x.0 == rows::C197_GUARD && x.1 == 2));
+    let lines_ok = gpu_golden::c197_line(true).contains("PORNITA") && gpu_golden::c197_line(false).contains("regula de azi");
+    a && b && c && d && e && f && lines_ok
+}
+
 /// P6-192 (SIMULARE): `on` = a polling dashboard model (P0, 1 770 MHz, load 97 %, 231 W of 290, 63 °C); `off` = none.
 #[cfg(feature = "test-gpu-sim")]
 pub fn sim_step_dashboard(on: bool) {

@@ -666,6 +666,8 @@ pub(super) fn keep_alive(ms: u64) {
 /// stops pushing, so the machine still restarts `ms` after the last progress. Nothing when the clock is not armed.
 /// Returns true when the clock was armed (so the caller can count the pushes).
 pub fn push_safety_clock(ms: u64) -> bool {
+    // P6-439: the same progress feeds the watchdog (TCO or the one on its own core) through its "alive" rule.
+    crate::log::mark_alive();
     let armed = DEADLINE_MS.load(Ordering::Relaxed) != 0;
     keep_alive(ms);
     armed

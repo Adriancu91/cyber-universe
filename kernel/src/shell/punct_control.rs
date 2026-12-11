@@ -346,7 +346,8 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
         let _ = bucati::remove_chunked(&chunk_base(path, old - 1));
     }
     let mut at = 0u64;
-    let piece = core::cmp::min(chunk, 1 << 20) as usize;
+    // P6-438: 16 MiB per write (was 1 MiB): each write walks the file's cluster chain once, so 16 times fewer walks.
+    let piece = core::cmp::min(chunk, 16 << 20) as usize;
     let sha = encode_stream(c, piece, &mut |b: &[u8]| {
         if let Some(Cut::Chunks(k)) = cut {
             if at / chunk >= k as u64 {

@@ -21,6 +21,8 @@ const ATTR_LONG_NAME: u8 = 0x0F;
 const ATTR_ARCHIVE: u8 = 0x20;
 const END_OF_CHAIN: u32 = 0x0FFF_FFF8;
 const EOC_MARK: u32 = 0x0FFF_FFFF;
+/// P6-438: the most bytes of a file's data sent to the disk in one write (sectors that follow each other on the disk).
+const RUN_MAX: usize = 4 << 20;
 const FSINFO_UNKNOWN: u32 = 0xFFFF_FFFF;
 
 pub struct Fat32 {
@@ -493,6 +495,70 @@ impl Fat32 {
         Err(FsError::NoSpace)
     }
 
+    /// P6-438 (C-197: the 1.1 GB checkpoint written at ~11 MB/s): takes `n` free clusters for a file's data in one go and
+    /// links them into one chain (the last one marked as its end), NOT linked to any file yet and NOT zeroed — `write`
+    /// writes every byte of them that the file can read (the rest, after the end of the file, is cleared by the next
+    /// write that grows the file, as for old clusters). The FAT is changed one sector at a time (every copy) and FSInfo
+    /// once, in place of ~10 one-sector commands and a cluster of zeros per cluster. Nothing is written when there are
+    /// not `n` free clusters. A stop in between leaves only lost clusters (fsck takes them back), as `alloc` did.
+    fn alloc_run(&self, n: usize) -> Result<Vec<u32>, FsError> {
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let per_sector = (SECTOR / 4) as u32;
+        let start = self.next_free.load(Ordering::Relaxed).clamp(2, self.clusters + 1);
+        let mut sector = [0u8; SECTOR];
+        let mut loaded = u64::MAX;
+        let mut got: Vec<u32> = Vec::with_capacity(n);
+        for i in 0..self.clusters {
+            let c = 2 + (start - 2 + i) % self.clusters;
+            let lba = self.fat_start + (c / per_sector) as u64;
+            if lba != loaded {
+                self.dev.read(lba, &mut sector).map_err(io)?;
+                loaded = lba;
+            }
+            if u32_at(&sector, (c % per_sector) as usize * 4) & 0x0FFF_FFFF == 0 {
+                got.push(c);
+                if got.len() == n {
+                    break;
+                }
+            }
+        }
+        if got.len() < n {
+            return Err(FsError::NoSpace);
+        }
+        *self.read_at.lock() = (0, 0, 0); // chains change: the saved read position may be wrong now
+        // The links, grouped by FAT sector (the clusters were found in FAT order, wrapping at most once).
+        let mut links: Vec<(u32, u32)> = got.windows(2).map(|w| (w[0], w[1])).collect();
+        links.push((got[n - 1], EOC_MARK));
+        links.sort_unstable_by_key(|&(c, _)| c);
+        let mut k = 0;
+        while k < links.len() {
+            let sec = links[k].0 / per_sector;
+            let end = links[k..].iter().position(|&(c, _)| c / per_sector != sec).map_or(links.len(), |e| k + e);
+            for copy in 0..self.fats {
+                let lba = self.fat_start + copy * self.fat_size + sec as u64;
+                self.dev.read(lba, &mut sector).map_err(io)?;
+                for &(c, v) in &links[k..end] {
+                    let at = (c % per_sector) as usize * 4;
+                    let old = u32_at(&sector, at);
+                    sector[at..at + 4].copy_from_slice(&((old & 0xF000_0000) | (v & 0x0FFF_FFFF)).to_le_bytes());
+                }
+                let mut cache = self.fat_cache.lock();
+                if cache.0 == lba {
+                    cache.0 = u64::MAX; // written below; read again next time
+                }
+                drop(cache);
+                self.dev.write(lba, &sector).map_err(io)?;
+            }
+            k = end;
+        }
+        let last = got[n - 1];
+        self.next_free.store(if last + 1 < self.clusters + 2 { last + 1 } else { 2 }, Ordering::Relaxed);
+        self.update_fsinfo(-(n as i64))?;
+        Ok(got)
+    }
+
     /// Marks every cluster of the chain starting at `first` as free.
     fn free_chain(&self, first: u32) -> Result<(), FsError> {
         let mut chain = Vec::new();
@@ -707,17 +773,11 @@ impl FileSystem for Fat32 {
         let cb = self.cluster_bytes() as u64;
         let mut chain = self.chain(e.cluster)?;
         let old_len = chain.len();
-        // 1. New clusters (taken, zeroed, each marked as a chain end; not linked yet).
-        while (chain.len() as u64) * cb < new_size {
-            match self.alloc() {
-                Ok(c) => chain.push(c),
-                Err(err) => {
-                    for &c in &chain[old_len..] {
-                        let _ = self.set_fat(c, 0);
-                    }
-                    return Err(err);
-                }
-            }
+        // 1. New clusters: one chain of their own, not linked to the file yet (P6-438: taken in one go, see `alloc_run`).
+        let want = new_size.div_ceil(cb) as usize;
+        if want > chain.len() {
+            let fresh = self.alloc_run(want - chain.len())?;
+            chain.extend_from_slice(&fresh);
         }
         // 2. Data: every cluster touched by the write, or by the gap between the old end and `offset`
         //    (old bytes after the old end are cleared, so the gap reads as zeros). Only the sectors in that range are
@@ -725,6 +785,9 @@ impl FileSystem for Fat32 {
         let from = offset.min(old_size);
         let upto = end.max(from);
         let mut buf = vec![0u8; cb as usize];
+        // P6-438: sectors that follow each other on the disk go out in one write (up to RUN_MAX bytes).
+        let mut run: Vec<u8> = Vec::new();
+        let mut run_lba = 0u64;
         for (i, &c) in chain.iter().enumerate() {
             let pos = i as u64 * cb;
             if pos + cb <= from || pos >= upto {
@@ -740,13 +803,25 @@ impl FileSystem for Fat32 {
                     part[(old_size.saturating_sub(pos) as usize).saturating_sub(lo)..].fill(0);
                 }
             } else {
-                part.fill(0); // a new cluster: `alloc` already wrote zeros over all of it
+                part.fill(0); // a new cluster: the gap and the part not covered by `data` read as zeros
             }
             let (s, t) = (offset.max(pos), end.min(pos + cb));
             if s < t {
                 part[(s - pos) as usize - lo..(t - pos) as usize - lo].copy_from_slice(&data[(s - offset) as usize..(t - offset) as usize]);
             }
-            self.dev.write(lba, part).map_err(io)?;
+            if !run.is_empty() && run_lba + (run.len() / SECTOR) as u64 == lba && run.len() + part.len() <= RUN_MAX {
+                run.extend_from_slice(part);
+            } else {
+                if !run.is_empty() {
+                    self.dev.write(run_lba, &run).map_err(io)?;
+                }
+                run.clear();
+                run.extend_from_slice(part);
+                run_lba = lba;
+            }
+        }
+        if !run.is_empty() {
+            self.dev.write(run_lba, &run).map_err(io)?;
         }
         // 3. FAT: link the new clusters after the old ones.
         for i in old_len.max(1)..chain.len() {

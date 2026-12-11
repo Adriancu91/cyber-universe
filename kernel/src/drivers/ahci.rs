@@ -42,8 +42,12 @@ const SMART_READ_THRESHOLDS: u8 = 0xD1;
 const SMART_RETURN_STATUS: u8 = 0xDA;
 /// P6-100: FLUSH CACHE EXT commands that succeeded since start-up (the scenarios check that one was sent).
 pub static FLUSHES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-/// Sectors per command: one 4 KiB DMA buffer.
-const MAX_SECTORS: u64 = PAGE_SIZE / SECTOR as u64;
+/// P6-438 (C-197, the checkpoint written at ~11 MB/s on the workstation's SATA disk): up to this many 4 KiB DMA frames
+/// per command, one PRDT entry each (the frames need not be contiguous; AHCI 1.3.1 §4.2.3). 32 frames = 128 KiB = 256
+/// sectors per command, in place of one 4 KiB frame (8 sectors) before: ~16 times fewer commands for a large write.
+const DMA_FRAMES: usize = 32;
+/// Sectors one 4 KiB frame holds.
+const SECTORS_PER_FRAME: u64 = PAGE_SIZE / SECTOR as u64;
 const SPIN_LIMIT: u32 = 10_000_000;
 
 struct Port {
@@ -52,8 +56,10 @@ struct Port {
     lists: u64,
     /// Command table (header + one PRDT entry).
     table: u64,
-    /// DMA buffer for one command.
+    /// DMA buffer for one command: the first frame (IDENTIFY and SMART answer in it).
     buffer: u64,
+    /// P6-438: every DMA frame of the buffer, `buffer` first (1 ..= `DMA_FRAMES`); one PRDT entry per frame used.
+    frames: alloc::vec::Vec<u64>,
 }
 
 /// One SATA disk on an AHCI controller.
@@ -101,7 +107,28 @@ fn dma_frame(s64a: bool) -> Option<u64> {
 }
 
 impl Port {
-    /// Runs one ATA command that moves `count` sectors (<= MAX_SECTORS) between the disk and the DMA
+    /// P6-438: the most sectors one command moves (all the DMA frames).
+    fn max_sectors(&self) -> u64 {
+        self.frames.len() as u64 * SECTORS_PER_FRAME
+    }
+
+    /// P6-438: copies `src` (at most `max_sectors` sectors) into the DMA frames, in order.
+    fn fill(&mut self, src: &[u8]) {
+        for (k, part) in src.chunks(PAGE_SIZE as usize).enumerate() {
+            // SAFETY: frame `k` of this port's DMA buffer; no command runs, so the controller does not read it now.
+            unsafe { core::ptr::copy_nonoverlapping(part.as_ptr(), phys_to_virt(self.frames[k]), part.len()) };
+        }
+    }
+
+    /// P6-438: copies the DMA frames, in order, into `dst` (at most `max_sectors` sectors).
+    fn drain(&self, dst: &mut [u8]) {
+        for (k, part) in dst.chunks_mut(PAGE_SIZE as usize).enumerate() {
+            // SAFETY: frame `k` of this port's DMA buffer; the command finished, so the controller does not write it.
+            unsafe { core::ptr::copy_nonoverlapping(phys_to_virt(self.frames[k]) as *const u8, part.as_mut_ptr(), part.len()) };
+        }
+    }
+
+    /// Runs one ATA command that moves `count` sectors (<= `max_sectors`) between the disk and the DMA
     /// buffer (to the disk if `write`). `count` = 0: a command without data (no PRDT entry).
     fn command(&mut self, ata: u8, lba: u64, count: u64, write: bool) -> Result<(), BlockError> {
         if !wait(|| rd(self.regs + P_TFD) & 0x88 == 0) {
@@ -151,27 +178,34 @@ impl Port {
         }
     }
 
-    /// Sends the command FIS `fis` with a data transfer of `bytes` (<= one DMA buffer; 0 = no data) and waits for it.
+    /// Sends the command FIS `fis` with a data transfer of `bytes` (<= the DMA frames; 0 = no data) and waits for it.
     fn exec(&mut self, fis: &[u8; 20], bytes: u64, write: bool) -> Result<(), BlockError> {
         let p = self.regs;
         let (ata, lba) = (fis[2], fis[4] as u64 | (fis[5] as u64) << 8 | (fis[6] as u64) << 16);
-        // Command header 0: FIS of 5 dwords, W (bit 6) = direction, one PRDT entry.
+        // Command header 0: FIS of 5 dwords, W (bit 6) = direction, PRDTL = one PRDT entry per 4 KiB frame used.
+        let entries = bytes.div_ceil(PAGE_SIZE).min(self.frames.len() as u64);
         let header = phys_to_virt(self.lists) as *mut u32;
         // Command table: command FIS at 0, PRDT at 0x80.
         let table = phys_to_virt(self.table);
         // SAFETY: the command list and table frames belong to this port and are not in use by the
         // controller (CI is clear); offsets are inside the frames.
         unsafe {
-            header.write_volatile(5 | (write as u32) << 6 | ((bytes > 0) as u32) << 16);
+            header.write_volatile(5 | (write as u32) << 6 | (entries as u32) << 16);
             header.add(1).write_volatile(0); // bytes transferred
             header.add(2).write_volatile(self.table as u32);
             header.add(3).write_volatile((self.table >> 32) as u32);
             core::ptr::copy_nonoverlapping(fis.as_ptr(), table, fis.len());
+            // P6-438: entry k = frame k, 4 KiB each, the last one what is left (DBC = bytes - 1). 0x80 + 32 x 16 bytes
+            // stays inside the table's frame.
             let prdt = table.add(0x80) as *mut u32;
-            prdt.write_volatile(self.buffer as u32);
-            prdt.add(1).write_volatile((self.buffer >> 32) as u32);
-            prdt.add(2).write_volatile(0);
-            prdt.add(3).write_volatile(bytes.saturating_sub(1) as u32);
+            for k in 0..entries as usize {
+                let e = prdt.add(4 * k);
+                let len = (bytes - k as u64 * PAGE_SIZE).min(PAGE_SIZE);
+                e.write_volatile(self.frames[k] as u32);
+                e.add(1).write_volatile((self.frames[k] >> 32) as u32);
+                e.add(2).write_volatile(0);
+                e.add(3).write_volatile(len.saturating_sub(1) as u32);
+            }
         }
         wr(p + P_IS, u32::MAX);
         wr(p + P_CI, 1);
@@ -186,11 +220,6 @@ impl Port {
     fn buffer(&self) -> &[u8] {
         // SAFETY: the DMA buffer frame belongs to this port; the controller finished writing it.
         unsafe { core::slice::from_raw_parts(phys_to_virt(self.buffer), PAGE_SIZE as usize) }
-    }
-
-    fn buffer_mut(&mut self) -> &mut [u8] {
-        // SAFETY: as above; no command is running, so the controller does not read it now.
-        unsafe { core::slice::from_raw_parts_mut(phys_to_virt(self.buffer), PAGE_SIZE as usize) }
     }
 }
 
@@ -209,11 +238,12 @@ impl BlockDevice for AhciDisk {
         }
         let mut port = self.port.lock();
         let mut done = 0;
+        let max = port.max_sectors();
         while done < total {
-            let n = (total - done).min(MAX_SECTORS);
+            let n = (total - done).min(max);
             port.command(ATA_READ_DMA_EXT, lba + done, n, false)?;
             let bytes = (n as usize) * SECTOR;
-            buf[done as usize * SECTOR..done as usize * SECTOR + bytes].copy_from_slice(&port.buffer()[..bytes]);
+            port.drain(&mut buf[done as usize * SECTOR..done as usize * SECTOR + bytes]);
             done += n;
         }
         Ok(())
@@ -232,10 +262,11 @@ impl BlockDevice for AhciDisk {
         }
         let mut port = self.port.lock();
         let mut done = 0;
+        let max = port.max_sectors();
         while done < total {
-            let n = (total - done).min(MAX_SECTORS);
+            let n = (total - done).min(max);
             let bytes = (n as usize) * SECTOR;
-            port.buffer_mut()[..bytes].copy_from_slice(&buf[done as usize * SECTOR..done as usize * SECTOR + bytes]);
+            port.fill(&buf[done as usize * SECTOR..done as usize * SECTOR + bytes]);
             port.command(ATA_WRITE_DMA_EXT, lba + done, n, true)?;
             done += n;
         }
@@ -441,7 +472,15 @@ fn start_port(p: u64, s64a: bool) -> Option<AhciDisk> {
     wr(p + P_CMD, rd(p + P_CMD) | CMD_FRE);
     wr(p + P_CMD, rd(p + P_CMD) | CMD_ST);
 
-    let mut port = Port { regs: p, lists, table, buffer };
+    // P6-438: more DMA frames for long transfers, as many as the memory gives (at least the first one).
+    let mut frames = alloc::vec![buffer];
+    while frames.len() < DMA_FRAMES {
+        match dma_frame(s64a) {
+            Some(f) => frames.push(f),
+            None => break,
+        }
+    }
+    let mut port = Port { regs: p, lists, table, buffer, frames };
     port.command(ATA_IDENTIFY, 0, 1, false).ok()?;
     let id = port.buffer();
     let word = |i: usize| u16::from_le_bytes([id[i * 2], id[i * 2 + 1]]);

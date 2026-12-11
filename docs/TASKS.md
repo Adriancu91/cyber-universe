@@ -107,14 +107,16 @@ Reguli:
     Urmează c (`ferestre.bin`, după răspunsul Kronos la S181 pasul 0), e (faza pe bucăți — nu mai e nevoie cu referința C)
     și oprirea la buget. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
-- [ ] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic după 53 289
-  de pași: motivul 0x20 („încetinire termică software”) la 60 °C, probabil fals (plafonul de putere / ceasurile) → de
-  verificat ce înseamnă 0x20 la temperatura asta (+ Cyber-GPU); dacă nu e căldură: oprire doar pe temperatură (80 / 85 °C)
-  și pe 0x08 / 0x40, iar 0x20 doar notat. Plus scrierea punctului de control ~98 s / 1,1 GB (~11 MB/s): mai rar sau mai
-  repede. Apoi Release pentru treapta 3A bis.
-- [ ] **C-197 nota 11 dec 16:30 = P6-439** (preluat 11 dec 17:35) Paznicul pe nucleu MERGE pe placă (os-665): pornit
-  implicit în rulările lungi (treptele 3–4, nopțile) când cheia `permite-paznic-nucleu` există; după repornirea lui, partea
-  INTRERUPT în raportul pornirii următoare (merge deja). Același Release cu P6-438.
+- [x] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic (0x24 la
+  60 °C) + punctul de control ~98 s / 1,1 GB. (1) 0x20: Cyber-GPU (`e967e32`): NU e dovedit fals (0x20 ține și memoria
+  GDDR6X sub maxim, nevăzută în tablou) → regula lor `observe_c197` legată, **oprită implicit**: doar cu cheia nouă a lui
+  Adrian `/usb/hub/permite-0x20-notat` (aștept „da”); fără cheie nimic schimbat. (2) punctul de control: AHCI 128 KiB pe
+  comandă (32 de cadre DMA), FAT32 clusterele luate dintr-odată, fără zerourile scrise înainte, sectoarele vecine într-o
+  scriere, bucăți de 16 MiB. Gata 11 dec, QEMU (fsck.fat curat). Plan: `docs/plans/P6-438.md`.
+- [x] **C-197 nota 11 dec 16:30 = P6-439** (preluat 11 dec 17:35) Paznicul pe nucleu în rulările lungi: era deja armat de
+  fiecare test din listă când cheia există (P6-429; raportul 18:03); golul reparat: pașii unei rulări lungi țin firul de
+  hrănire „viu” (altfel 30 min fără rânduri = repornire în plină antrenare). INTRERUPT merge deja. Gata 11 dec, QEMU.
+  Plan: `docs/plans/P6-439.md`.
 - [~] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
   automată) + `--rata-kronos` (P6-435 a): codul era deja în `main`, deci doar CI 665 la cerere → `os-665`; `GATA DE TEST`
   în hub când e verde, apoi `RELEASES_PASTRATE.md`. Plan: `docs/plans/P6-436.md`.

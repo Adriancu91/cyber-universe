@@ -3421,6 +3421,10 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     text.push_str(&format!("{}\n", crate::hw::temp::line()));
     // P6-103 (C-152 point 3) / P6-351 step 6: the chipset's watchdog; armed on a real computer only with Adrian's key.
     text.push_str(&format!("{}\n", crate::hw::tco::for_cycle()));
+    // P6-438 (C-197, note 11 Dec 15:30): the thermal watch's 0x20 rule; the C-197 one only with Adrian's key.
+    let c197 = crate::fs::kind(crate::drivers::gpu_golden::C197_KEY).is_ok();
+    crate::drivers::gpu_golden::C197_ON.store(c197, core::sync::atomic::Ordering::Release);
+    text.push_str(&format!("{}\n", crate::drivers::gpu_golden::c197_line(c197)));
     if let Some(why) = crate::hw::temp::too_hot() {
         let why = format!("CICLU OPRIT: {}; testul pe placa nu porneste", why);
         crate::warn!("ciclu: {}", why);

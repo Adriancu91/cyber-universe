@@ -19313,6 +19313,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         };
         #[cfg(not(feature = "test-gpu-sim"))]
         let look_ok = true;
+        // P6-438 (C-197, SIMULARE): the C-197 rule (0x20 noted, Adrian's key), checked on the RM model's pages.
+        #[cfg(feature = "test-gpu-sim")]
+        let look_ok = look_ok && {
+            let ok = super::gpu_tur::c197_self_test();
+            lines.push(format!(
+                "{}: kronos --gpu: {}: ceasul termic, regula C-197 (0x20 notat, cu cheia; P6-438), verificata pe pagini scrise: {}",
+                p, tag, if ok { "MERGE" } else { "GRESIT" }
+            ));
+            ok
+        };
         self_ok && dash_ok && look_ok && pieces_ok && same && bad_w == 0 && losses.len() == steps
     };
     journal.push(Event::Value { what: KT_513_PASS, value: u32::from(pass) });

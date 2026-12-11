@@ -73,6 +73,15 @@ pub fn error_count() -> usize {
 /// test still writes lines (`hw::tco`).
 static LAST_LINE_MS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
+/// P6-439 (C-197, note 11 Dec 16:30): a long job's step counts as a sign of life for the watchdog's feeding thread
+/// (`hw::tco`), as a written line does: a 2-hour or night run that writes no line for 30 min (only its report rows)
+/// is still alive while its steps go on, so the watchdog on its own core does not restart it.
+pub fn mark_alive() {
+    if let Some(ms) = crate::time::uptime_ms() {
+        LAST_LINE_MS.store(ms, core::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 pub fn last_line_ms() -> u64 {
     LAST_LINE_MS.load(core::sync::atomic::Ordering::Relaxed)
 }
