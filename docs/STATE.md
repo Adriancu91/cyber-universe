@@ -6,6 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-12 00:35 – 01:20 RO** — **P6-441** (C-197, nota centrului 11 dec 21:30, după „da”-ul lui Adrian din 21:25):
+  regula C-197 de căldură (0x20 doar notat; oprire la 0x20 ținut 5 min, ceas < 50 %, fără temperatură; 85 °C și
+  0x08 / 0x40 / 0x80 imediat) **pornită implicit pe rulările lungi** (`--pasi-513` peste 4 000); cu cheia
+  `permite-0x20-notat` pe orice test; rândurile scurte (proba de memorie `os-668`, 200 de pași) ca azi. Raportul spune de
+  ce e pornită. `13d5de2` `[candidat]`. **CI 670** roșu (`https-real` = internetul CI, `kronos-kgr-1` = limita 60 s;
+  TUF verde pe același cod) → `kronos-kgr-1` cu 120 s; os-670 NU există. QEMU `ghpush`, `kronos-gpu-antrenare-513-tablou`,
+  `kronos-kgr-1`, `boot` 4 / 4. **CI 673** (la cerere, `13d5de2`) = viitorul Release pentru treapta 3A bis; CI 672 (push).
 - **2026-12-11 22:35 – 23:10 RO** — **P6-440**: predarea laboratorului P6-TUF-89 pasul 1 (`std`-ul Rust adevărat, D-018)
   unită în `main` (`ac502a7`; `std-cyber/`, `tools/std-cyber.sh`, `/bin/hello-std`, scenariul `std-hello`). Construirea
   instalează singură `nightly-2026-12-04` + `rust-src`. QEMU `std-hello`, `boot`, `kgb`, `fire` TREC. Nimic nou pe placă.
@@ -69,9 +76,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 671 (`ac502a7`, P6-438 / P6-439 + `std`) și CI 670 la cerere (`cb145cf`, treapta 3A bis)
-  — roșu → (a) (un roșu pe `std-hello` / la construirea std = al laboratorului, după regula lor); verde 670 → `GATA DE TEST:
-  os-670` în hub + `RELEASES_PASTRATE.md`. Apoi **P6-435 c** (ferestrele din
+  **Sesiunea următoare:** CI 673 (la cerere, `13d5de2`, P6-441 + P6-438 / P6-439 + `std`) și CI 672 (push)
+  — roșu → (a) (un roșu pe `std-hello` / la construirea std = al laboratorului; `https-real` = internetul CI, se reia
+  partea); verde 673 → `GATA DE TEST: os-673` în hub + `RELEASES_PASTRATE.md` (treapta 3A bis). Apoi **P6-435 c** (ferestrele din
   `ferestre.bin`: pozițiile din șirul W2) DOAR după răspunsul Kronos (S181 pasul 0: datele W2 = cele de pe `CYBERDATE`?);
   fără răspuns, c așteaptă pe altcineva. d e gata (`--adunare-loturi`); e nu mai trebuie cu referința C (S181).
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
