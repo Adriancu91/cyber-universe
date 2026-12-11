@@ -81,7 +81,11 @@ Reguli:
     vectoriale (ore pe lot), dar programul `kronos` are deja examenul pe procesor cu tokenizerul #513 → comanda nouă
     `antrenare model-513` scrie modelul ultimului punct de control ca KGR1 F32 (`run kronos --model … --examen …`;
     `--referinta` + `kronos --verifica` dovedesc exportul), QEMU `antrenare-model-513`. **P6-432 b:** cele trei texte de
-    validare ale lui Kronos pe stick (de la centru / Kronos) + `--examen` pe mai multe fișiere. Plan: `docs/plans/P6-432.md`.
+    validare ale lui Kronos pe stick (de la centru / Kronos) + `--examen` pe mai multe fișiere. **P6-432 b, partea OS, gata
+    (11 dec):** `--examen` repetat = un rând pe text (cu mărimea și SHA-256 al fișierului) + `EXAMEN: bpb X pe grupul de N
+    texte` = suma biților ÷ suma octeților, ca `bpb_romana_curat` la Kronos; un text lipsă refuză grupul; fișierele mari
+    citite în bucăți (doar începutul în memorie); tăierea = `inceput_de_text` al lui Kronos (verificat în Python), QEMU
+    `kronos-kgr`, `kronos-kgr-1`. Rămân doar textele pe stick (Kronos) și proba. Plan: `docs/plans/P6-432.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
   **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile

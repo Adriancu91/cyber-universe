@@ -8,6 +8,8 @@
 //!                                          `fel` = f32 or q8_0; the model file is next to the JSON
 //!   kronos --control                       P6-38 (C-46): the 3 control texts of the model (recognised by its SHA-256)
 //!                                          against the tokens Kronos published for it (hub `integrare/kronos/MODEL.md`)
+//!   kronos [optiuni] --examen <a> [--examen <b> …] [--caractere N]   Kronos's bpb exam on the CPU (P6-148); with several
+//!                                          files also the group's bpb = sum of bits / sum of bytes (P6-432 b)
 //! Options: `--model <cale>` (default, P6-60: kronos_513_q8_0.kgr in /usb/kronos, else kronos_477_q8_0.kgr, else
 //! kronos_459_q8_0.kgr (the fallbacks), else the first *.kgr there), `--dosar <cale>` (look there instead of /usb/kronos), `--n <simboluri>` (default 32), `--fire <n>`
 //! (default: every processor), `--fara-vector` (scalar arithmetic even when AVX2 + FMA exist), `--suma <hex>` (the
@@ -59,6 +61,7 @@
 extern crate alloc;
 
 use alloc::{string::String, vec::Vec};
+use cyber_crypto::Digest;
 use cyber_crypto::sha2::Sha256;
 #[path = "../unicode.rs"]
 mod unicode;
@@ -140,6 +143,42 @@ fn read_all(path: &str) -> Result<&'static [u8], String> {
         return Err(alloc::format!("{}: am citit {} octeti din {}", path, at, size));
     }
     Ok(buf)
+}
+
+/// P6-432 b: the first `keep` bytes of a file and the SHA-256 of the WHOLE file, read in pieces of 1 MiB (Kronos's
+/// validations are tens of MB; the exam needs at most 4 bytes per character). Returns (prefix, sha256, file size).
+fn read_prefix_sha(path: &str, keep: usize) -> Result<(Vec<u8>, [u8; 32], usize), String> {
+    let fd = cyber_user::open(path);
+    if fd < 0 {
+        return Err(alloc::format!("{}: {}", path, cyber_user::error_text(fd)));
+    }
+    let mut chunk = alloc::vec![0u8; 1 << 20];
+    let mut head: Vec<u8> = Vec::new();
+    let mut sha = Sha256::new();
+    let mut total = 0usize;
+    loop {
+        let n = cyber_user::read(fd, &mut chunk);
+        if n < 0 {
+            cyber_user::close(fd);
+            return Err(alloc::format!("{}: {}", path, cyber_user::error_text(n)));
+        }
+        if n == 0 {
+            break;
+        }
+        let part = &chunk[..n as usize];
+        sha.update(part);
+        if head.len() < keep {
+            let take = core::cmp::min(keep - head.len(), part.len());
+            head.extend_from_slice(&part[..take]);
+        }
+        total += part.len();
+    }
+    cyber_user::close(fd);
+    let size = cyber_user::stat(path);
+    if size >= 0 && size as usize != total {
+        return Err(alloc::format!("{}: am citit {} octeti din {}", path, total, size));
+    }
+    Ok((head, sha.finish(), total))
 }
 
 fn hex(d: &[u8; 32]) -> String {
@@ -357,7 +396,9 @@ struct Opts {
     /// purpose (+1 on the largest one), so the check after the board must refuse it (the test of the refusal).
     spoil: Option<usize>,
     /// `--examen <fisier>` (P6-148, C-158 p.10 / C-161 p.5): Kronos's bpb exam on this text file, on the CPU.
-    exam: Option<String>,
+    /// P6-432 b: repeated, one file each time; with several files also the group's bpb = the sum of the bits / the sum of
+    /// the bytes (Kronos's `bpb_romana_curat` over its three clean validations, `unelte/examen_validari_ws.py`).
+    exam: Vec<String>,
     /// `--caractere <n>`: how many characters of the exam text (Kronos's default: 100 000).
     exam_chars: usize,
     /// `--examen-verifica`: the first window also with the cache, one position at a time (the same bits expected).
@@ -398,7 +439,7 @@ fn parse_args() -> Result<Opts, String> {
         gpu: None,
         kernel_check: false,
         spoil: None,
-        exam: None,
+        exam: Vec::new(),
         exam_chars: 100_000,
         exam_check: false,
         summarize: None,
@@ -441,7 +482,7 @@ fn parse_args() -> Result<Opts, String> {
             "--verificare-nucleu" => o.kernel_check = true,
             "--strica-verificarea" => o.spoil = Some(val()?.parse().map_err(|_| String::from("--strica-verificarea cere o pozitie"))?),
             "--istoric" => o.history = Some(val()?.into()),
-            "--examen" => o.exam = Some(val()?.into()),
+            "--examen" => o.exam.push(val()?.into()),
             "--caractere" => {
                 o.exam_chars = val()?.parse().map_err(|_| String::from("--caractere cere un numar"))?;
                 if o.exam_chars < 100 {
@@ -474,7 +515,7 @@ fn parse_args() -> Result<Opts, String> {
     if o.spoil.is_some() && (o.gpu != Some(true) || o.kernel_check) {
         return Err("--strica-verificarea merge doar cu --gpu-sim (verificarea dupa placa, fara --verificare-nucleu)".into());
     }
-    if o.summarize.is_some() && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty() || o.exam.is_some()) {
+    if o.summarize.is_some() && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty() || !o.exam.is_empty()) {
         return Err("--rezuma merge singura: fara --conversatie, --gpu, --intreaba, --examen sau text".into());
     }
     if o.window && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty()) {
@@ -1571,17 +1612,69 @@ fn exam_positions(l: &[f32], vocab: usize, targets: &[u32], tok: &Tokenizer, c: 
     }
 }
 
-fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: bool) -> i64 {
-    let raw = match read_all(path) {
-        Ok(b) => b,
+/// P6-432 b: the exam on every file of `paths`, in order; with more than one file, the group's bpb = the sum of the bits
+/// over the sum of the bytes (= Kronos's byte-weighted mean, `numere()` in `unelte/examen_validari_ws.py`). A file that
+/// cannot be read or is empty stops the group without a group number (a mean over fewer texts is not comparable, K1).
+fn run_exams(m: &mut Model, tok: &Tokenizer, paths: &[String], chars: usize, check: bool) -> i64 {
+    let (mut bits, mut bytes) = (0.0f64, 0usize);
+    for (i, path) in paths.iter().enumerate() {
+        match run_exam(m, tok, path, chars, check) {
+            Ok((b, n)) => {
+                bits += b;
+                bytes += n;
+            }
+            Err(code) => {
+                if paths.len() > 1 {
+                    println!(
+                        "kronos: EXAMEN: grupul de {} texte REFUZAT la textul {} ({}): fara nota de grup (media pe mai putine texte nu se compara cu Kronos)",
+                        paths.len(),
+                        i + 1,
+                        path
+                    );
+                }
+                return code;
+            }
+        }
+    }
+    let bpb = bits / bytes as f64;
+    if paths.len() == 1 {
+        println!("kronos: EXAMEN: bpb {:.4} (mai mic = mai bine)", bpb);
+    } else {
+        println!(
+            "kronos: EXAMEN: bpb {:.4} pe grupul de {} texte (suma bitilor {:.3} / suma octetilor {}, ca bpb_romana_curat la Kronos; mai mic = mai bine)",
+            bpb,
+            paths.len(),
+            bits,
+            bytes
+        );
+    }
+    0
+}
+
+/// The exam on one file: its line, and (bits, bytes) of its piece of text; Err = the exit code.
+fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: bool) -> Result<(f64, usize), i64> {
+    // A character is at most 4 bytes in UTF-8 (and "\r\n" = 2 bytes for one character), so 4 × (chars + 1) bytes always
+    // hold the chars + 1 characters Kronos's `inceput_de_text` reads.
+    let keep = chars.saturating_add(1).saturating_mul(4);
+    let (raw, sum, size) = match read_prefix_sha(path, keep) {
+        Ok(r) => r,
         Err(e) => {
             println!("kronos: examen: {}", e);
-            return 4;
+            return Err(4);
         }
     };
-    let Ok(raw) = core::str::from_utf8(raw) else {
-        println!("kronos: examen: {} nu e text UTF-8", path);
-        return 4;
+    let sum = hex(&sum);
+    // The prefix may end inside a character: only that last, cut character is dropped; anything else is an error.
+    let raw = match core::str::from_utf8(&raw) {
+        Ok(t) => t,
+        Err(e) if size > raw.len() && e.error_len().is_none() => {
+            // `valid_up_to` is always a character boundary.
+            core::str::from_utf8(&raw[..e.valid_up_to()]).unwrap_or("")
+        }
+        Err(_) => {
+            println!("kronos: examen: {} nu e text UTF-8", path);
+            return Err(4);
+        }
     };
     let t0 = now_ms();
     let text = exam_text(raw, chars);
@@ -1590,7 +1683,7 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
     let bytes = text.len();
     if bytes == 0 || ids.is_empty() {
         println!("kronos: examen: textul din {} e gol", path);
-        return 4;
+        return Err(4);
     }
     let mut c = ExamCount { nats: 0.0, correct: 0, counted: 0, bytes_hit: 0, bytes_counted: 0 };
     let mut windows = 0usize;
@@ -1603,7 +1696,7 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
             Ok(l) => l,
             Err(e) => {
                 println!("kronos: examen: fereastra {}: {}", windows, e);
-                return 1;
+                return Err(1);
             }
         };
         exam_positions(&l, vocab, &ids[s + 1..s + n + 1], tok, &mut c, (windows == 0).then_some(&mut first));
@@ -1614,7 +1707,7 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
     let bpb = bits / bytes as f64;
     let pct = |a: usize, b: usize| if b == 0 { 0.0 } else { 100.0 * a as f64 / b as f64 };
     println!(
-        "kronos: examen {}: {} caractere ({} cerute), {} octeti, {} simboluri, {} ferestre de cel mult {}; biti {:.3}; bpb {:.4}; bucati corecte {:.2}% ({} din {}); octeti ghiciti {:.2}%; {} ms",
+        "kronos: examen {}: {} caractere ({} cerute), {} octeti, {} simboluri, {} ferestre de cel mult {}; biti {:.3}; bpb {:.4}; bucati corecte {:.2}% ({} din {}); octeti ghiciti {:.2}%; {} ms; fisierul: {} octeti, SHA-256 {}",
         path,
         text.chars().count(),
         chars,
@@ -1628,7 +1721,9 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
         c.correct,
         c.counted,
         pct(c.bytes_hit, c.bytes_counted),
-        now_ms() - t0
+        now_ms() - t0,
+        size,
+        sum
     );
     if check && !first.is_empty() {
         // The first window again, one position at a time with the cache (as generation does).
@@ -1641,7 +1736,7 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
                 Ok(l) => l,
                 Err(e) => {
                     println!("kronos: examen: verificarea cu cache: {}", e);
-                    return 1;
+                    return Err(1);
                 }
             };
             exam_positions(&l, vocab, &ids[i + 1..i + 2], tok, &mut again, Some(&mut per));
@@ -1655,11 +1750,10 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
             if ok { "ACELEASI" } else { "DIFERITE" }
         );
         if !ok {
-            return 1;
+            return Err(1);
         }
     }
-    println!("kronos: EXAMEN: bpb {:.4} (mai mic = mai bine)", bpb);
-    0
+    Ok((bits, bytes))
 }
 
 // ---- P6-TUF-65 (coada #63): "rezuma documentul" ----
@@ -2162,7 +2256,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
         },
         if m.tune.proj_threads > 0 { "din reglaj sau --fire-proiectie" } else { "cate capete are modelul" }
     );
-    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || o.exam.is_some() || o.summarize.is_some() {
+    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || !o.exam.is_empty() || o.summarize.is_some() {
         match Tokenizer::from_json(m.tokenizer, c.vocab) {
             Ok(t) => {
                 println!(
@@ -2219,8 +2313,8 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
             }
         };
     }
-    if let (Some(path), Some(tok)) = (&o.exam, &tok) {
-        let code = run_exam(&mut m, tok, path, o.exam_chars, o.exam_check);
+    if let (false, Some(tok)) = (o.exam.is_empty(), &tok) {
+        let code = run_exams(&mut m, tok, &o.exam, o.exam_chars, o.exam_check);
         kgr::stop_pool();
         return code;
     }
