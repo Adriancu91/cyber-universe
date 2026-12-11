@@ -74,6 +74,9 @@ echo "[build] Construiesc programele office (K.G.B.)..."
 ( cd "$ROOT/office/kgb-proba" && cargo build --release --target-dir "$BUILD/target-office" )
 OFFICE_BIN="$BUILD/target-office/x86_64-cyber-user/release"
 OFFICE_PROGRAMS=(kgb-proba)
+# P6-TUF-89 (D-018): the programs built with Rust's real std (std-cyber/, tools/std-cyber.sh).
+"$ROOT/tools/std-cyber.sh"
+STD_PROGRAMS=(hello-std)
 PROGRAMS=()
 # Programs named mod_* belong to modules (modules/*/module.toml), not to /bin.
 for src in "$ROOT"/user/src/bin/*.rs; do
@@ -93,6 +96,7 @@ rm -rf "$INITRD_ROOT" && mkdir -p "$INITRD_ROOT/bin"
 cp -r "$ROOT/boot/initrd/." "$INITRD_ROOT/"
 for p in "${PROGRAMS[@]}"; do cp "$USER_BIN/$p" "$INITRD_ROOT/bin/$p"; done
 for p in "${OFFICE_PROGRAMS[@]}"; do cp "$OFFICE_BIN/$p" "$INITRD_ROOT/bin/$p"; done
+for p in "${STD_PROGRAMS[@]}"; do cp "$BUILD/std-cyber/bin/$p" "$INITRD_ROOT/bin/$p"; done
 # Trusted web roots (tools/roots.py, Mozilla list) -> /etc/certs, looked up by name by /bin/fetch.
 mkdir -p "$INITRD_ROOT/etc/certs"
 # P6-TUF-25: the `update` (and P6-TUF-26 `magazin`) scenario's OS trusts the TEST signing key of tools/update-test-server.py (never a real build).

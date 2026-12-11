@@ -200,6 +200,8 @@ test-musafir = ["qemu-test"]
 test-descarca = ["qemu-test"]
 test-fs-seek = ["qemu-test"]
 test-kgb = ["qemu-test"]
+# P6-TUF-89 step 1: /bin/hello-std, built with Rust's real std (std-cyber/), runs and ends with 0.
+test-std = ["qemu-test"]
 test-joc-2048 = ["qemu-test"]
 test-mine = ["qemu-test"]
 test-sah = ["qemu-test"]

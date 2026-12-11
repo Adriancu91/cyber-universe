@@ -71,3 +71,26 @@ Fiecare nightly nou adaugă ~o oră de refăcut copia.
 1. Se aprobă direcția (copie fixă a lui `std` cu stratul nostru), înainte de orice cod?
 2. **`SYS_FUTEX`** în nucleu: da / nu? Fără el, blocările merg cu „cedează rândul”, mai încet.
 3. **Stiva firului principal:** se mărește în nucleu pentru programele `std`, sau o rezolvă stratul `sys/cyber`?
+
+## Hotărârea și lucrul (D-018; „da”-ul lui Adrian 10 dec 2026 22:08, nota centrului 22:15)
+Direcția: DA. `SYS_FUTEX` îl scrie sesiunea OS, la pasul „fire”. Stiva firului principal o face stratul nostru (2 MiB din
+`SYS_MEM_MAP`), nucleul rămâne la 64 KiB. Lucrul pe `wip/tuf-std`; în `main` intră pas cu pas, unit de sesiunea OS.
+
+**O schimbare față de plan, pasul 5:** în repo nu stă o copie întreagă a lui `library/` (84 MB), ci doar
+`std-cyber/std.patch` (diferențele noastre, ~500 de rânduri). `tools/std-cyber.sh` ia `library/` din `rust-src`-ul
+nightly-ului fixat (`std-cyber/NIGHTLY` = `nightly-2026-12-04`), aplică patch-ul în `build/std-cyber/library-<cheie>/` și
+construiește cu `-Zbuild-std` din acea copie (`__CARGO_TESTS_ONLY_SRC_ROOT`). Efectul e același cu o copie fixă: aceeași
+sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
+
+### Pasul 1 — gata (10 dec 2026, laboratorul TUF)
+- Ținta `std-cyber/x86_64-cyber.json` (`os = "cyber"`, `singlethread` până la pasul „fire”).
+- Stratul nostru în `std` (`std.patch`): `sys/pal/cyber` (apelurile de sistem, `_start`, stiva de 2 MiB pentru `main`),
+  `sys/alloc/cyber.rs` (dlmalloc, deja în `std`, peste `SYS_MEM_MAP`), `sys/stdio/cyber.rs` (consola),
+  `sys/args/cyber.rs`, `sys/random/cyber.rs` (`SYS_RANDOM`), ieșirea (`SYS_EXIT`); restul răspunde „nu se poate”.
+- `std-cyber/hello-std`: `println!`, argumentele, `Vec`, `HashMap`, 8 MiB odată, `std::process::exit`.
+- Scenariul `std-hello` (QEMU): trece. `boot`, `fire`, `kgb` trec neschimbate.
+
+### Ce urmează
+- Pasul 2: `time` (ceasul), `stdin`, pagina de pază sub stiva lui `main`.
+- Pasul 3: `fs` + `path` (din `office/cyber_std`), scenariul `fs-seek` cu `std::fs`.
+- Pasul 4: fire + `sync` (întâi cu „cedează rândul”, apoi cu `SYS_FUTEX` de la sesiunea OS).

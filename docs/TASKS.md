@@ -117,6 +117,10 @@ Reguli:
   fiecare test din listă când cheia există (P6-429; raportul 18:03); golul reparat: pașii unei rulări lungi țin firul de
   hrănire „viu” (altfel 30 min fără rânduri = repornire în plină antrenare). INTRERUPT merge deja. Gata 11 dec, QEMU.
   Plan: `docs/plans/P6-439.md`.
+- [x] **PREDARE laborator-tuf 11 dec 21:40 = P6-440** Unirea P6-TUF-89 pasul 1 (`std`-ul Rust adevărat, D-018):
+  `wip/tuf-std` `8d376c1` în `main` fără conflicte (`std-cyber/`, `tools/std-cyber.sh`, `/bin/hello-std`, scenariul
+  `std-hello`); nimic nou pentru placă. Gata 11 dec, construirea întreagă + QEMU `std-hello`, `boot`, `kgb`, `fire` 4 / 4.
+  Plan: `docs/plans/P6-440.md`.
 - [~] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
   automată) + `--rata-kronos` (P6-435 a): codul era deja în `main`, deci doar CI 665 la cerere → `os-665`; `GATA DE TEST`
   în hub când e verde, apoi `RELEASES_PASTRATE.md`. Plan: `docs/plans/P6-436.md`.

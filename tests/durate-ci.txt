@@ -280,6 +280,7 @@ wifi 43
 windows 30
 fs-seek 45
 kgb 300
+std-hello 40
 cpu-rezerva 40
 auto-panica 11
 navigator-n1 60

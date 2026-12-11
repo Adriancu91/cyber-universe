@@ -1,0 +1,518 @@
+diff --git a/std/Cargo.toml b/std/Cargo.toml
+index 6248f3c..4262225 100644
+--- a/std/Cargo.toml
++++ b/std/Cargo.toml
+@@ -62,7 +62,7 @@ path = "../windows_link"
+ rand = { version = "0.9.0", default-features = false, features = ["alloc"] }
+ rand_xorshift = "0.4.0"
+ 
+-[target.'cfg(any(all(target_family = "wasm", not(any(unix, target_os = "wasi"))), target_os = "xous", target_os = "vexos", all(target_vendor = "fortanix", target_env = "sgx")))'.dependencies]
++[target.'cfg(any(all(target_family = "wasm", not(any(unix, target_os = "wasi"))), target_os = "xous", target_os = "cyber", target_os = "vexos", all(target_vendor = "fortanix", target_env = "sgx")))'.dependencies]
+ dlmalloc = { version = "0.2.10", features = ['rustc-dep-of-std'] }
+ 
+ [target.x86_64-fortanix-unknown-sgx.dependencies]
+diff --git a/std/build.rs b/std/build.rs
+index 98856b5..e867dec 100644
+--- a/std/build.rs
++++ b/std/build.rs
+@@ -34,6 +34,7 @@ fn main() {
+         || target_os == "fuchsia"
+         || (target_vendor == "fortanix" && target_env == "sgx")
+         || target_os == "motor"
++        || target_os == "cyber"
+         || target_os == "hermit"
+         || target_os == "trusty"
+         || target_os == "l4re"
+diff --git a/std/src/sys/alloc/cyber.rs b/std/src/sys/alloc/cyber.rs
+new file mode 100644
+index 0000000..9042075
+--- /dev/null
++++ b/std/src/sys/alloc/cyber.rs
+@@ -0,0 +1,90 @@
++//! The heap of a `std` program on Cyber Universe OS: dlmalloc (MIT / Apache-2.0, already a dependency of `std`)
++//! over regions from SYS_MEM_MAP. One lock (spinning with SYS_YIELD) for the threads of the program.
++#![allow(static_mut_refs)]
++
++use crate::alloc::Layout;
++use crate::sys::pal::abi;
++
++struct Regions;
++
++/// Regions are asked in steps of 2 MiB (the kernel aligns them to 2 MiB anyway).
++const STEP: usize = 2 * 1024 * 1024;
++
++// SAFETY: the methods only make system calls; dlmalloc keeps the bookkeeping.
++unsafe impl dlmalloc::Allocator for Regions {
++    fn alloc(&self, size: usize) -> (*mut u8, usize, u32) {
++        let len = size.div_ceil(STEP) * STEP;
++        let p = abi::mem_map(len);
++        if p.is_null() { (p, 0, 0) } else { (p, len, 0) }
++    }
++    fn remap(&self, _ptr: *mut u8, _old: usize, _new: usize, _can_move: bool) -> *mut u8 {
++        core::ptr::null_mut()
++    }
++    fn free_part(&self, _ptr: *mut u8, _old: usize, _new: usize) -> bool {
++        false
++    }
++    fn free(&self, ptr: *mut u8, size: usize) -> bool {
++        abi::mem_unmap(ptr, size)
++    }
++    fn can_release_part(&self, _flags: u32) -> bool {
++        false
++    }
++    fn allocates_zeros(&self) -> bool {
++        true
++    }
++    fn page_size(&self) -> usize {
++        4096
++    }
++}
++
++static mut DLMALLOC: dlmalloc::Dlmalloc<Regions> = dlmalloc::Dlmalloc::new_with_allocator(Regions);
++
++#[inline]
++pub unsafe fn alloc(layout: Layout) -> *mut u8 {
++    let _lock = lock::lock();
++    // SAFETY: the lock gives unique access; the preconditions are those of GlobalAlloc::alloc.
++    unsafe { DLMALLOC.malloc(layout.size(), layout.align()) }
++}
++
++#[inline]
++pub unsafe fn alloc_zeroed(layout: Layout) -> *mut u8 {
++    let _lock = lock::lock();
++    // SAFETY: as in `alloc`.
++    unsafe { DLMALLOC.calloc(layout.size(), layout.align()) }
++}
++
++#[inline]
++pub unsafe fn dealloc(ptr: *mut u8, layout: Layout) {
++    let _lock = lock::lock();
++    // SAFETY: as in `alloc`; `ptr` came from this allocator.
++    unsafe { DLMALLOC.free(ptr, layout.size(), layout.align()) }
++}
++
++#[inline]
++pub unsafe fn realloc(ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
++    let _lock = lock::lock();
++    // SAFETY: as in `dealloc`.
++    unsafe { DLMALLOC.realloc(ptr, layout.size(), layout.align(), new_size) }
++}
++
++mod lock {
++    use crate::sync::atomic::Ordering::{Acquire, Release};
++    use crate::sync::atomic::{Atomic, AtomicBool};
++
++    static LOCKED: Atomic<bool> = AtomicBool::new(false);
++
++    pub struct DropLock;
++
++    pub fn lock() -> DropLock {
++        while LOCKED.swap(true, Acquire) {
++            crate::sys::pal::abi::syscall3(2, 0, 0, 0); // SYS_YIELD
++        }
++        DropLock
++    }
++
++    impl Drop for DropLock {
++        fn drop(&mut self) {
++            LOCKED.store(false, Release);
++        }
++    }
++}
+diff --git a/std/src/sys/alloc/mod.rs b/std/src/sys/alloc/mod.rs
+index 66a2c3b..e488e2a 100644
+--- a/std/src/sys/alloc/mod.rs
++++ b/std/src/sys/alloc/mod.rs
+@@ -76,6 +76,10 @@ cfg_select! {
+         mod hermit;
+         use hermit as imp;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        use cyber as imp;
++    }
+     target_os = "motor" => {
+         mod motor;
+         use motor as imp;
+diff --git a/std/src/sys/args/cyber.rs b/std/src/sys/args/cyber.rs
+new file mode 100644
+index 0000000..5067de8
+--- /dev/null
++++ b/std/src/sys/args/cyber.rs
+@@ -0,0 +1,20 @@
++//! The arguments of a program on Cyber Universe OS: the kernel puts `argc` (address, length) pairs of UTF-8 text on
++//! the first stack, which stays in place for the program's whole life (`_start` keeps where they are).
++pub use super::common::Args;
++use crate::ffi::OsString;
++use crate::sys::pal::abi;
++
++pub fn args() -> Args {
++    // SAFETY: written once by `_start` before `main`, never again.
++    let (argc, argv) = unsafe { (abi::ARGC, abi::ARGV) };
++    let mut all = Vec::with_capacity(argc);
++    for i in 0..argc {
++        // SAFETY: i < argc; the kernel copied valid UTF-8 of that length, kept for the whole program.
++        let text = unsafe {
++            let (ptr, len) = *argv.add(i);
++            crate::str::from_utf8_unchecked(crate::slice::from_raw_parts(ptr as *const u8, len as usize))
++        };
++        all.push(OsString::from(text));
++    }
++    Args::new(all)
++}
+diff --git a/std/src/sys/args/mod.rs b/std/src/sys/args/mod.rs
+index c8011a6..c822436 100644
+--- a/std/src/sys/args/mod.rs
++++ b/std/src/sys/args/mod.rs
+@@ -10,6 +10,7 @@
+     target_os = "uefi",
+     target_os = "wasi",
+     target_os = "xous",
++    target_os = "cyber",
+ ))]
+ mod common;
+ 
+@@ -56,6 +57,10 @@ cfg_select! {
+         mod wali;
+         pub use wali::*;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        pub use cyber::*;
++    }
+     target_os = "xous" => {
+         mod xous;
+         pub use xous::*;
+diff --git a/std/src/sys/exit.rs b/std/src/sys/exit.rs
+index 51f8f22..5383aaa 100644
+--- a/std/src/sys/exit.rs
++++ b/std/src/sys/exit.rs
+@@ -99,6 +99,7 @@ pub fn exit(code: i32) -> ! {
+             libc::exit(code)
+         },
+         target_os = "motor" => moto_rt::process::exit(code),
++        target_os = "cyber" => crate::sys::pal::abi::exit(code),
+         all(target_vendor = "fortanix", target_env = "sgx") => {
+             crate::sys::pal::abi::exit_with_code(code as _)
+         }
+diff --git a/std/src/sys/io/error/mod.rs b/std/src/sys/io/error/mod.rs
+index a56030f..2d8084f 100644
+--- a/std/src/sys/io/error/mod.rs
++++ b/std/src/sys/io/error/mod.rs
+@@ -31,7 +31,7 @@ cfg_select! {
+         mod xous;
+         pub use xous::*;
+     }
+-    any(target_os = "vexos", target_family = "wasm", target_os = "zkvm", target_os = "trusty") => {
++    any(target_os = "vexos", target_family = "wasm", target_os = "zkvm", target_os = "trusty", target_os = "cyber") => {
+         mod generic;
+         pub use generic::*;
+     }
+diff --git a/std/src/sys/pal/cyber/abi.rs b/std/src/sys/pal/cyber/abi.rs
+new file mode 100644
+index 0000000..9f8eace
+--- /dev/null
++++ b/std/src/sys/pal/cyber/abi.rs
+@@ -0,0 +1,114 @@
++//! The system calls `std` uses and the program's first code (`_start`).
++//! Numbers and meanings: kernel/src/syscall/README.md (cyber-universe repo); the same as the `cyber_user` library.
++
++use core::arch::{asm, global_asm};
++
++pub const SYS_EXIT: u64 = 0;
++pub const SYS_WRITE: u64 = 1;
++pub const SYS_RANDOM: u64 = 32;
++pub const SYS_MEM_MAP: u64 = 35;
++pub const SYS_MEM_UNMAP: u64 = 36;
++
++/// The most bytes one `write` takes (the kernel refuses more).
++pub const WRITE_MAX: usize = 64 * 1024;
++
++/// The stack `main` runs on (D-018 point 3): the kernel gives 64 KiB, `std` programs expect more.
++pub const MAIN_STACK: usize = 2 * 1024 * 1024;
++
++#[inline(always)]
++pub fn syscall3(nr: u64, a1: u64, a2: u64, a3: u64) -> i64 {
++    let ret: i64;
++    // SAFETY: `syscall` enters the kernel, which checks every argument; only rax, rcx and r11 change.
++    unsafe {
++        asm!("syscall", inlateout("rax") nr as i64 => ret, in("rdi") a1, in("rsi") a2, in("rdx") a3,
++             lateout("rcx") _, lateout("r11") _, options(nostack))
++    }
++    ret
++}
++
++pub fn exit(code: i32) -> ! {
++    syscall3(SYS_EXIT, code as i64 as u64, 0, 0);
++    // SAFETY: SYS_EXIT does not return.
++    unsafe { core::hint::unreachable_unchecked() }
++}
++
++/// Writes to descriptor `fd` (1 = console), in pieces of `WRITE_MAX`. Bytes written or a negative error.
++pub fn write(fd: u64, bytes: &[u8]) -> i64 {
++    let mut done = 0usize;
++    while done < bytes.len() {
++        let part = &bytes[done..(done + WRITE_MAX).min(bytes.len())];
++        let n = syscall3(SYS_WRITE, fd, part.as_ptr() as u64, part.len() as u64);
++        if n < 0 {
++            return if done == 0 { n } else { done as i64 };
++        }
++        done += n as usize;
++        if (n as usize) < part.len() {
++            break;
++        }
++    }
++    done as i64
++}
++
++/// A new zero-filled region of `len` bytes (aligned to 2 MiB), or null.
++pub fn mem_map(len: usize) -> *mut u8 {
++    let r = syscall3(SYS_MEM_MAP, len as u64, 0, 0);
++    if r < 0 { core::ptr::null_mut() } else { r as *mut u8 }
++}
++
++pub fn mem_unmap(addr: *mut u8, len: usize) -> bool {
++    syscall3(SYS_MEM_UNMAP, addr as u64, len as u64, 0) == 0
++}
++
++/// The arguments the kernel gave: `argc` (address, length) pairs of UTF-8 text on the first stack.
++pub static mut ARGC: usize = 0;
++pub static mut ARGV: *const (u64, u64) = core::ptr::null();
++
++// The kernel enters with rdi = argc, rsi = argv and a 16-byte aligned stack. `_start` aligns it and calls
++// `__cyber_std_start`, which moves to a bigger stack and calls the C `main` that rustc makes for a `std` program.
++global_asm!(
++    ".globl _start",
++    "_start:",
++    "and rsp, -16",
++    "call {entry}",
++    "ud2",
++    entry = sym __cyber_std_start,
++);
++
++unsafe extern "C" {
++    fn main(argc: isize, argv: *const *const u8) -> i32;
++}
++
++extern "C" fn __cyber_std_start(argc: usize, argv: *const (u64, u64)) -> ! {
++    // SAFETY: written once, before any other code of the program runs.
++    unsafe {
++        ARGC = argc;
++        ARGV = argv;
++    }
++    let stack = mem_map(MAIN_STACK);
++    let code = if stack.is_null() {
++        // SAFETY: `main` is the entry rustc generates; the arguments are read through ARGC / ARGV instead.
++        unsafe { main(0, core::ptr::null()) }
++    } else {
++        let top = stack as usize + MAIN_STACK;
++        let code: i64;
++        // SAFETY: switches rsp to the top of the new region (16-byte aligned, so `call` leaves it as a function
++        // expects), calls `main(0, null)` there and comes back to the old stack, kept in a callee-saved register.
++        unsafe {
++            asm!(
++                "mov r12, rsp",
++                "mov rsp, {top}",
++                "xor edi, edi",
++                "xor esi, esi",
++                "call {main}",
++                "mov rsp, r12",
++                top = in(reg) top,
++                main = sym main,
++                out("r12") _,
++                lateout("rax") code,
++                clobber_abi("C"),
++            );
++        }
++        code as i32
++    };
++    exit(code)
++}
+diff --git a/std/src/sys/pal/cyber/mod.rs b/std/src/sys/pal/cyber/mod.rs
+new file mode 100644
+index 0000000..aab43e2
+--- /dev/null
++++ b/std/src/sys/pal/cyber/mod.rs
+@@ -0,0 +1,25 @@
++//! Cyber Universe OS (P6-TUF-89, D-018): the platform layer of `std` over the OS system calls
++//! (kernel/src/syscall/README.md in the cyber-universe repo). Written for the OS; not taken from another port.
++#![forbid(unsafe_op_in_unsafe_fn)]
++
++pub mod abi;
++
++use crate::io as std_io;
++
++// SAFETY: called once, by `lang_start`, before `main`.
++pub unsafe fn init(_argc: isize, _argv: *const *const u8, _sigpipe: u8) {}
++
++// SAFETY: called once, after `main`.
++pub unsafe fn cleanup() {}
++
++pub fn unsupported<T>() -> std_io::Result<T> {
++    Err(unsupported_err())
++}
++
++pub fn unsupported_err() -> std_io::Error {
++    std_io::Error::UNSUPPORTED_PLATFORM
++}
++
++pub fn abort_internal() -> ! {
++    abi::exit(134)
++}
+diff --git a/std/src/sys/pal/mod.rs b/std/src/sys/pal/mod.rs
+index 88d9d42..8140964 100644
+--- a/std/src/sys/pal/mod.rs
++++ b/std/src/sys/pal/mod.rs
+@@ -20,6 +20,10 @@ cfg_select! {
+         mod hermit;
+         pub use self::hermit::*;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        pub use self::cyber::*;
++    }
+     target_os = "motor" => {
+         mod motor;
+         pub use self::motor::*;
+diff --git a/std/src/sys/random/cyber.rs b/std/src/sys/random/cyber.rs
+new file mode 100644
+index 0000000..e917d97
+--- /dev/null
++++ b/std/src/sys/random/cyber.rs
+@@ -0,0 +1,11 @@
++//! Random bytes on Cyber Universe OS: SYS_RANDOM (the kernel's generator), at most 4096 bytes per call.
++use crate::sys::pal::abi;
++
++pub fn fill_bytes(bytes: &mut [u8]) {
++    for part in bytes.chunks_mut(4096) {
++        let n = abi::syscall3(abi::SYS_RANDOM, part.as_mut_ptr() as u64, part.len() as u64, 0);
++        if n != part.len() as i64 {
++            rtabort!("SYS_RANDOM a refuzat ({n})");
++        }
++    }
++}
+diff --git a/std/src/sys/random/mod.rs b/std/src/sys/random/mod.rs
+index 23f6ce8..6d1fb96 100644
+--- a/std/src/sys/random/mod.rs
++++ b/std/src/sys/random/mod.rs
+@@ -93,6 +93,10 @@ cfg_select! {
+         mod zkvm;
+         pub use zkvm::fill_bytes;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        pub use cyber::fill_bytes;
++    }
+     any(
+         all(target_family = "wasm", target_os = "unknown"),
+         target_os = "xous",
+diff --git a/std/src/sys/stdio/cyber.rs b/std/src/sys/stdio/cyber.rs
+new file mode 100644
+index 0000000..033c31e
+--- /dev/null
++++ b/std/src/sys/stdio/cyber.rs
+@@ -0,0 +1,69 @@
++//! Standard input / output of a `std` program on Cyber Universe OS: the console (descriptor 1) for stdout and
++//! stderr; stdin is not there yet (P6-TUF-89 step 2).
++use crate::io;
++use crate::sys::pal::abi;
++
++pub struct Stdin;
++
++impl Stdin {
++    pub const fn new() -> Stdin {
++        Stdin
++    }
++}
++
++impl io::Read for Stdin {
++    fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
++        Ok(0)
++    }
++}
++
++pub struct Stdout;
++pub struct Stderr;
++
++fn console(buf: &[u8]) -> io::Result<usize> {
++    if buf.is_empty() {
++        return Ok(0);
++    }
++    let n = abi::write(1, buf);
++    if n < 0 { Err(io::const_error!(io::ErrorKind::Other, "consola a refuzat scrierea")) } else { Ok(n as usize) }
++}
++
++impl Stdout {
++    pub const fn new() -> Stdout {
++        Stdout
++    }
++}
++
++impl io::Write for Stdout {
++    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
++        console(buf)
++    }
++    fn flush(&mut self) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++impl Stderr {
++    pub const fn new() -> Stderr {
++        Stderr
++    }
++}
++
++impl io::Write for Stderr {
++    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
++        console(buf)
++    }
++    fn flush(&mut self) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++pub const STDIN_BUF_SIZE: usize = 0;
++
++pub fn is_ebadf(_err: &io::Error) -> bool {
++    true
++}
++
++pub fn panic_output() -> Option<impl io::Write> {
++    Some(Stderr::new())
++}
+diff --git a/std/src/sys/stdio/mod.rs b/std/src/sys/stdio/mod.rs
+index 86d0f3f..0444515 100644
+--- a/std/src/sys/stdio/mod.rs
++++ b/std/src/sys/stdio/mod.rs
+@@ -13,6 +13,10 @@ cfg_select! {
+         mod sgx;
+         pub use sgx::*;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        pub use cyber::*;
++    }
+     target_os = "motor" => {
+         mod motor;
+         pub use motor::*;
+diff --git a/std/src/sys/thread_local/mod.rs b/std/src/sys/thread_local/mod.rs
+index 1c137e5..411440a 100644
+--- a/std/src/sys/thread_local/mod.rs
++++ b/std/src/sys/thread_local/mod.rs
+@@ -37,6 +37,7 @@ cfg_select! {
+     any(
+         all(target_family = "wasm", not(target_feature = "atomics"), not(target_os = "wasi")),
+         target_os = "uefi",
++        target_os = "cyber",
+         target_os = "zkvm",
+         target_os = "trusty",
+         target_os = "vexos",
+@@ -116,6 +117,7 @@ pub(crate) mod guard {
+         any(
+             all(target_family = "wasm", not(target_os = "wasi")),
+             target_os = "uefi",
++            target_os = "cyber",
+             target_os = "zkvm",
+             target_os = "trusty",
+             target_os = "vexos",

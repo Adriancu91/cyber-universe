@@ -663,6 +663,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-kgb")]
     test_kgb();
 
+    #[cfg(feature = "test-std")]
+    test_std();
+
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
 
@@ -3355,6 +3358,18 @@ fn test_fs_seek() {
     serial_println!("test: fs-seek: si in memorie");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: fs-seek OK");
+}
+
+/// P6-TUF-89 step 1 (D-018): a program built with Rust's real `std` (std-cyber/hello-std): `println!`, the arguments,
+/// `Vec` / `HashMap` (the heap is dlmalloc over SYS_MEM_MAP, the map's keys from SYS_RANDOM), 8 MiB at once, and the
+/// exit code through `std::process::exit` (0 only with exactly two arguments after its name).
+#[cfg(feature = "test-std")]
+fn test_std() {
+    let id = proc::spawn_path("/bin/hello-std", &["hello-std", "unu", "doi"]).expect("test: /bin/hello-std");
+    let code = proc::wait(id);
+    assert!(code == 0, "test std: hello-std a iesit cu {}", code);
+    serial_println!("test: std: hello-std a mers si a iesit cu 0");
+    serial_println!("test: std OK");
 }
 
 /// P6-TUF-86: K.G.B.'s store and core (office/kgb/kgb-store, kgb-core) in the OS: their own test files run by /bin/kgb-proba on the FAT32
