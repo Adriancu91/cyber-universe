@@ -121,9 +121,9 @@ Reguli:
   `wip/tuf-std` `8d376c1` în `main` fără conflicte (`std-cyber/`, `tools/std-cyber.sh`, `/bin/hello-std`, scenariul
   `std-hello`); nimic nou pentru placă. Gata 11 dec, construirea întreagă + QEMU `std-hello`, `boot`, `kgb`, `fire` 4 / 4.
   Plan: `docs/plans/P6-440.md`.
-- [~] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
+- [x] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
   automată) + `--rata-kronos` (P6-435 a): codul era deja în `main`, deci doar CI 665 la cerere → `os-665`; `GATA DE TEST`
-  în hub când e verde, apoi `RELEASES_PASTRATE.md`. Plan: `docs/plans/P6-436.md`.
+  în hub când e verde, apoi `RELEASES_PASTRATE.md`. Gata 11 dec (`os-665` anunțat). Plan: `docs/plans/P6-436.md`.
 - [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
   **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile
   oprite) urmărește hrănirea ciclului (`tco::feed`) și repornește prin `0xCF9` (nu prin `0xB2` = SMI); armat de ciclu când

@@ -6,6 +6,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-11 22:35 – 23:10 RO** — **P6-440**: predarea laboratorului P6-TUF-89 pasul 1 (`std`-ul Rust adevărat, D-018)
+  unită în `main` (`ac502a7`; `std-cyber/`, `tools/std-cyber.sh`, `/bin/hello-std`, scenariul `std-hello`). Construirea
+  instalează singură `nightly-2026-12-04` + `rust-src`. QEMU `std-hello`, `boot`, `kgb`, `fire` TREC. Nimic nou pe placă.
+  `os-668` (noaptea, codul `d731519`) anunțat GATA DE TEST. CI 669 anulat de push; **CI 671** (`ac502a7`) = verificarea
+  lui `cb145cf` + `std`; **CI 670** (la cerere, `cb145cf`) = viitorul `os-670` pentru treapta 3A bis.
 - **2026-12-11 18:35 – 21:30 RO** — **P6-438** (nota centrului 15:30: treapta 3A oprită de ceasul termic la 0x24 / 60 °C;
   punctul de control ~98 s / 1,1 GB) + **P6-439** (nota 16:30: paznicul pe nucleu în rulările lungi).
   - **0x20:** Cyber-GPU (`e967e32`, sesiunea 449): 0x20 NU e dovedit fals (ține și memoria GDDR6X sub maxim, nevăzută în
@@ -64,8 +69,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI-ul commit-ului P6-438 / P6-439 și Release-ul la cerere (treapta 3A bis) — roșu → (a);
-  verde → `GATA DE TEST` în hub + `RELEASES_PASTRATE.md`. Apoi **P6-435 c** (ferestrele din
+  **Sesiunea următoare:** CI 671 (`ac502a7`, P6-438 / P6-439 + `std`) și CI 670 la cerere (`cb145cf`, treapta 3A bis)
+  — roșu → (a) (un roșu pe `std-hello` / la construirea std = al laboratorului, după regula lor); verde 670 → `GATA DE TEST:
+  os-670` în hub + `RELEASES_PASTRATE.md`. Apoi **P6-435 c** (ferestrele din
   `ferestre.bin`: pozițiile din șirul W2) DOAR după răspunsul Kronos (S181 pasul 0: datele W2 = cele de pe `CYBERDATE`?);
   fără răspuns, c așteaptă pe altcineva. d e gata (`--adunare-loturi`); e nu mai trebuie cu referința C (S181).
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
@@ -101,7 +107,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
   de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
-- **Laboratorul TUF:** nimic (N2 unit în `main`, P6-424; CI 650 = verificarea).
+- **Laboratorul TUF:** nimic (N2 unit, P6-424; `std` pasul 1 unit, P6-440). Pasul 2 (`time`, `stdin`, garda stivei) = predarea următoare.
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
