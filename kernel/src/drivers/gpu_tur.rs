@@ -738,6 +738,15 @@ pub static TRAIN_513_LR_KRONOS: core::sync::atomic::AtomicBool = core::sync::ato
 /// --start-pachet`) and, in the test build, by `gpu start513-sim <0|1>`.
 pub static TRAIN_513_START_PACKAGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-435 d (C-197, centre note 11 Dec 10:55 (B)): with the batch accumulation N = 2 ([`TRAIN_513_Q8_ACCUM2_IN_CYCLE`]) on
+/// a long run, the two micro-batches of a step are two **different** batches drawn one after the other (Kronos's
+/// `--lot 12 --adunare 2`: 2 x N windows per optimizer step), not the same batch twice. Micro-batch 0 (the chain on
+/// `g = acc`) gets a batch area of its own per batch slot, after `acc` in the arena; micro-batch 1 keeps the plan's.
+/// Oracle S141 / Q3 do not judge such steps (their batches are one lot); in SIMULARE the processor's oracle takes both
+/// batches as one batch of 2 x N. Set only by the cycle (`test-placa … --pas-q8-adunare-2 … --pasi-513 N … --adunare-loturi`)
+/// and, in the test build, by `gpu loturi2-sim <0|1>`.
+pub static TRAIN_513_MICRO_DISTINCT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

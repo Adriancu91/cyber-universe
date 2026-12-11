@@ -155,6 +155,8 @@ pub struct Loturi513 {
     /// P6-184: true when the batches are the synthetic MT19937 ones (seed 0x164).
     pub synthetic: bool,
     len: usize,
+    /// P6-435 d: batches per step (1; 2 with `--adunare-loturi`: micro-batch 0, then 1, drawn one after the other).
+    per_step: usize,
     from: Sursa513,
     /// The last batches handed out (step, batch): the step loop asks again for the batch `prepare` just read.
     recent: core::cell::RefCell<Vec<(usize, (Vec<u32>, Vec<u32>))>>,
@@ -170,13 +172,14 @@ enum Sursa513 {
 }
 
 /// P6-427: how many recent batches `Loturi513` keeps (the step being prepared and the step running, with margin).
-const RECENT_513: usize = 4;
+const RECENT_513: usize = 6;
 
 impl Loturi513 {
     /// The batches already in RAM (the synthetic ones; the tests).
     pub fn din_ram(b: BoardBatches) -> Self {
         Loturi513 {
             len: b.batches.len(),
+            per_step: 1,
             source: b.source,
             synthetic: b.synthetic,
             from: Sursa513::Ram(b.batches),
@@ -193,6 +196,7 @@ impl Loturi513 {
         }
         Ok(Loturi513 {
             len: pos.len() / numar,
+            per_step: 1,
             source,
             synthetic: false,
             from: Sursa513::Disc { ix, pos, numar, context },
@@ -204,6 +208,25 @@ impl Loturi513 {
 
     pub fn len(&self) -> usize {
         self.len
+    }
+
+    /// P6-435 d: the same batches handed out `per` to a step (micro-batch i of step k = batch k·per + i, in the order
+    /// they were drawn). Refuses a count of batches that does not make whole steps.
+    pub fn with_micro(mut self, per: usize) -> Result<Self, String> {
+        if per == 0 || self.len % per != 0 || self.per_step != 1 {
+            return Err(format!("loturile: {} loturi nu fac pasi intregi de cate {}", self.len, per));
+        }
+        self.len /= per;
+        self.per_step = per;
+        Ok(self)
+    }
+
+    /// P6-435 d: micro-batch `i` of step `k` (0-based). With one batch per step, `micro(k, 0)` = [`Loturi513::get`].
+    pub fn micro(&self, k: usize, i: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
+        if k >= self.len || i >= self.per_step {
+            return Err(format!("lotul {} al pasului {} nu exista ({} pasi, {} loturi pe pas)", i + 1, k + 1, self.len, self.per_step));
+        }
+        self.batch(k * self.per_step + i)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -226,10 +249,16 @@ impl Loturi513 {
     }
 
     /// The batch of step `k` (0-based): (inputs, targets). From the disk it is read now (or taken from the last few).
+    /// P6-435 d: with two batches per step, the step's last micro-batch (the one on the plan's own batch area).
     pub fn get(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
         if k >= self.len {
             return Err(format!("lotul pasului {} nu exista ({} pasi)", k + 1, self.len));
         }
+        self.batch(k * self.per_step + self.per_step - 1)
+    }
+
+    /// The `k`-th batch drawn (0-based), whatever the step.
+    fn batch(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
         match &self.from {
             Sursa513::Ram(b) => Ok(b[k].clone()),
             Sursa513::Disc { ix, pos, numar, context } => {
@@ -240,13 +269,13 @@ impl Loturi513 {
                 let fail = |why: String| -> String {
                     let mut f = self.failed.borrow_mut();
                     if f.is_none() {
-                        *f = Some((k + 1, why.clone()));
+                        *f = Some((k / self.per_step + 1, why.clone()));
                     }
                     why
                 };
                 let (x, y) = date_bucati::batch(ix, &pos[k * numar..(k + 1) * numar], *context).map_err(fail)?;
                 if let Some(bad) = x.iter().chain(y.iter()).find(|&&s| s as usize >= VOCAB) {
-                    return Err(fail(format!("lotul pasului {}: simbolul {} e in afara vocabularului ({})", k + 1, bad, VOCAB)));
+                    return Err(fail(format!("lotul pasului {}: simbolul {} e in afara vocabularului ({})", k / self.per_step + 1, bad, VOCAB)));
                 }
                 let us = crate::time::since_boot_us().unwrap_or(0).saturating_sub(t0);
                 let (n, all, most) = self.reads.get();

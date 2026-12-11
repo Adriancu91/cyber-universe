@@ -1802,6 +1802,21 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu start513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --start-pachet)\n");
         }
+        Some("loturi2-sim") => {
+            // P6-435 d: test build only: with the accumulation (`gpu pas-adunare-sim on`) on a long run, the two
+            // micro-batches of a step are two different batches (1 = on, 0 = off); on the stick it is
+            // `test-placa … --pas-q8-adunare-2 … --pasi-513 N … --adunare-loturi`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_MICRO_DISTINCT.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu loturi2-sim: loturi diferite in adunare = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu loturi2-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu loturi2-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --pasi-513 N --adunare-loturi)\n");
+        }
         Some("norme513-sim") => {
             // P6-410: test build only: the group norms of #513's steps 1-10 for the next `antrenare-mini-sim vram-513…`
             // run (1 = on, 0 = off); on the stick it is `test-placa … --pasi-513 N --norme-grupuri`.

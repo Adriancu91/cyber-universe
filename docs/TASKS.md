@@ -49,6 +49,9 @@ Reguli:
 - [x] **P6-430** CI roșu (a): CI 656 (programată, `d13ee1f`) — `calculator` „ecran uniform” doar pe GitHub (local 3 / 3):
   testul citea captura QEMU înainte să fie scrisă întreagă; acum o așteaptă întreagă (≤ 10 s) și spune clar dacă e tăiată.
   Gata 10 dec, QEMU 5 / 5 cu captură. Plan: `docs/plans/P6-430.md`.
+- [x] **P6-437** CI roșu (a): CI 666 (`7b5fb2f`, P6-435 b) — `ghpush`: motivul refuzului pentru `--start-pachet` așezat
+  înaintea lui `--rata-kronos` numea `--pasi-513`; acum un cuvânt de sfârșit găsit mai devreme e numit primul. Gata 11 dec,
+  QEMU `ghpush` + `auto`. Plan: `docs/plans/P6-437.md`.
 - [x] **P6-434** CI roșu (a): CI 662 (`23b2014`, P6-432 b) — `kronos-kgr` și `kronos-kgr-1` picau pentru că textele
   așteptate ale examenului pe grup erau în altă ordine decât pe serial (testul le caută în ordine); ordinea corectată, codul
   neschimbat. Gata 11 dec, QEMU 2 / 2. Plan: `docs/plans/P6-434.md`.
@@ -96,8 +99,13 @@ Reguli:
     QEMU `kronos-gpu-antrenare-513-rata`. **b gata (11 dec, C-197 nota 10:55 (B)):** `--start-pachet` = rularea lungă
     pornește din `start_f32.kgr` al pachetului de pe `CYBERDATE` (SHA-256 = `SHA256SUMS`, forma = #513 și a rețetei;
     S141 / Q3 nu se aplică, pasul 1 judecat prin pierderea la pornire față de ln V), QEMU `kronos-gpu-antrenare-513-start`.
-    Urmează c (`ferestre.bin`), d (lot 12 × 2), e (faza pe bucăți — nu mai e nevoie dacă Kronos face referința C fără
-    bucăți) și oprirea la buget. Plan: `docs/plans/P6-435.md`.
+    **d gata (11 dec):** `--adunare-loturi` (ultimul cuvânt, doar cu `--pas-q8-adunare-2`, pe o rulare lungă) = cele două
+    micro-loturi ale adunării sunt **loturi diferite**, trase unul după altul (lot 12 → 24 de ferestre pe pasul
+    optimizatorului, ca Kronos `--lot 12 --adunare 2`); micro-lotul 0 pe zona lui de lot (după `acc`, una pe loc), pierderile
+    lui aduse înapoi printr-o copie proprie; S141 / Q3 nu judecă; oracolul procesorului pe lotul dublu, QEMU
+    `kronos-gpu-antrenare-513-q8-adunare-loturi`. Reparat tot acum: paginile de înregistrări ale adunării cu două locuri.
+    Urmează c (`ferestre.bin`, după răspunsul Kronos la S181 pasul 0), e (faza pe bucăți — nu mai e nevoie cu referința C)
+    și oprirea la buget. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [~] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
   automată) + `--rata-kronos` (P6-435 a): codul era deja în `main`, deci doar CI 665 la cerere → `os-665`; `GATA DE TEST`

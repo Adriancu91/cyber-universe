@@ -6,6 +6,22 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-11 14:35 – 17:45 RO** — **P6-435 d** (C-197, nota 10:55 (B)) + **P6-437** (CI 666 roșu).
+  - **P6-437 (a):** CI 666 (`7b5fb2f`) roșu doar la `ghpush`: assertul P6-435 b „motivul refuzului numește
+    `--start-pachet`” pica (motivul numea `--pasi-513`). `board_refusal_hint` numește acum întâi un cuvânt de sfârșit
+    (`--start-pachet`, `--adunare-loturi`) găsit mai devreme. QEMU `ghpush` + `auto` TREC. Plan: `docs/plans/P6-437.md`.
+  - **P6-435 d:** `--adunare-loturi` (ultimul cuvânt; doar cu `--pas-q8-adunare-2`, pe o rulare lungă) = cele două
+    micro-loturi ale adunării sunt **loturi diferite**, trase unul după altul (lot 12 → 24 de ferestre pe pasul
+    optimizatorului, ca Kronos `--lot 12 --adunare 2`). Micro-lotul 0 (lanțul A, `g = acc`) are zona lui de lot (una pe loc,
+    în arenă după `acc`), lotul urcat la fel (prin RAM: tranzitul lui după al lotului G) și o copie proprie a pierderilor
+    înapoi în RAM; pierderea pasului = media pe ambele loturi; S141 / Q3 nu judecă; semnătura punctului „loturi diferite
+    în adunare 2”; simbolurile pe secundă × 2. Reparat tot acum: paginile de înregistrări ale adunării cu două locuri
+    (pasul are ~2 × lansări: 8 părți față de 6 pagini; pe placă ar fi oprit rândul cu „mai multe parti decat zone”).
+  - QEMU `kronos-gpu-antrenare-513-q8-adunare-loturi` (configurația plăcii: lot prin RAM + două locuri, 2 pași lungi):
+    TRECE, 111 verificări — pasul 1 pierderea 9,7308 = oracolul pe lotul dublu (abaterea 2,4e-6), pasul 2 4,2e-5;
+    236 de lansări în 8 părți. `ghpush`, `auto` TREC. Plan: `docs/plans/P6-435.md` („Pași (d)”).
+  - Proba de memorie la lot 12 (CERERE DE PROBĂ în hub, commit-ul cu `[candidat]`; fără pachet, fără `--date-reale`):
+    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 12 --pasi-513 200 --adunare-loturi`
 - **2026-12-11 12:35 – 13:15 RO** — **P6-435 b = nota centrului la C-197 (11 dec 10:55, varianta B: OS face b, c, d).**
   `--start-pachet` (ultimul cuvânt al rândului, după `--pasi-513 N`, `--punct-513 M` sau `--rata-kronos`; nu cu
   `--norme-grupuri`) = rularea lungă #513 pornește din **`start_f32.kgr` al pachetului** (`/disk/antrenare/pachet/`,
@@ -18,19 +34,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   fără cheile drumului înapoi; 4 pași cu rata după ceas, placa = oracolul) + `auto` (`ciclu::self_test`) TREC (`7b5fb2f`;
   CI 666 = verificarea). **CI 665 VERDE → `os-665`** = GATA DE TEST în hub (proba paznicului pe nucleu) + rândul în
   `RELEASES_PASTRATE.md`. Nimic nou pentru placă din P6-435 b (rândul de probă doar după c–d). Plan: `docs/plans/P6-435.md`.
-- **2026-12-11 08:35 – 09:25 RO** — **P6-435 a (`45a1992`) = nota centrului la C-197 (11 dec 08:20: treapta 3 cu rețeta reală a
-  lui Kronos).** Aflat (hub `integrare/kronos/PACHET_OS.md`): rularea de pe placă diferă de `S171_A_t152` (perechea K1 la
-  2 h) în **cinci** lucruri — rata (5e-5 constantă / după ceas), **startul (#513 deja antrenat / greutăți noi
-  `start_f32.kgr`)**, ferestrele (S141 / `ferestre.bin`), lotul (6 / 12 × adunare 2), faza pe bucăți (lipsă / K = 4 în
-  primele 40 %). De aceea pierderea treptei 2 stă la ~1,64 (#513 e deja învățat) și **doar rata nu face rularea
-  comparabilă** cu K1 (benzile P1 la 2 h sunt de la zero: 5,417 / 4,582 / 2,016 la min 5 / 30 / 120). Făcut (a):
-  **`--rata-kronos`** (ultimul cuvânt, după `--pasi-513 N` sau `--punct-513 M`) = rata fiecărui pas după ceasul rețetei
-  `/disk/antrenare/pachet/reteta.json` (`RunConfig::from_kronos`, aceiași biți ca Kronos; în SIMULARE fixtura T433);
-  secundele în punctul de control (`secunde`), semnătura punctului cu rata; S141 judecă doar pasul 1; rândul pasului arată
-  `rata`, rândul `rata dupa ceas` la sfârșit; `gpu rata513-sim`. QEMU `kronos-gpu-antrenare-513-rata` + `auto`
-  (`ghpush` rulează `ciclu::self_test`: rândurile primite / refuzate), `tools/verifica-rand.py`. Textele așteptate ale
-  scenariului nou verificate pe serialul rulării (în ordine, ca `qemutest.py`). CI 664 = verificarea. Planul b–e: `docs/plans/P6-435.md`. Nimic nou pentru placă azi.
-- Sesiunile mai vechi (11 dec 10:35, 04:35, 02:35, 00:35 și înainte): `docs/jurnal/2026-12.md`.
+- Sesiunea 11 dec 08:35 (P6-435 a, `--rata-kronos`) și cele mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -54,10 +58,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 666 (`7b5fb2f`) — roșu → (a); altfel **P6-435 c** (ferestrele din `ferestre.bin`: pozițiile
-  din șirul W2; întâi răspunsul Kronos că datele de pe `CYBERDATE` sunt cele din `reteta.json` → `date`), apoi d (lot 12 × 2).
-  e (faza pe bucăți) nu mai e nevoie dacă Kronos face referința C fără bucăți (nota 10:55). Treapta 3A (stabilitate pe
-  `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
+  **Sesiunea următoare:** CI-ul commit-ului P6-435 d / P6-437 — roșu → (a); altfel **P6-435 c** (ferestrele din
+  `ferestre.bin`: pozițiile din șirul W2) DOAR după răspunsul Kronos (S181 pasul 0: datele W2 = cele de pe `CYBERDATE`?);
+  fără răspuns, c așteaptă pe altcineva. d e gata (`--adunare-loturi`); e nu mai trebuie cu referința C (S181).
+  Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
   **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
   Proba `paznic proba-nucleu` o pornește centrul pe **`os-665`** (GATA DE TEST din 11 dec 13:10).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
