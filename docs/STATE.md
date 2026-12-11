@@ -6,6 +6,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-11 04:35 – 05:45 RO** — **P6-434 = CI roșu (a)** (`fee6581`): **CI 662** (`23b2014`, P6-432 b) a picat la
+  `kronos-kgr` (`teste-26`) și `kronos-kgr-1` (`teste-20`): „lipsește `biti 2185.359; bpb 4.6997`” și „`/ suma octetilor
+  899 …`”. Textele **erau** pe serial (artefactul jobului); `tools/qemutest.py` le caută **în ordine**, iar P6-432 b le
+  scrisese în `tests/scenarios.txt` după nota grupului 4.6997, deși pe serial vin înainte. Ordinea corectată (nicio
+  verificare scoasă, codul OS neschimbat); verificat pe serialul din CI (79 / 79), apoi QEMU `kronos-kgr-1` (79) și
+  `kronos-kgr` (100) TREC. CI 663 (`fee6581`): `teste-20` și `teste-26` VERZI (05:40), restul încă rula, fără roșu. Nimic nou pentru placă.
 - **2026-12-11 02:35 – 03:45 RO** — **P6-432 b, partea OS** (`23b2014`; C-197, nota 22:10: setul (2) = româna lui Kronos).
   `run kronos --examen` se poate da **de mai multe ori**: un rând pe text (cu `fisierul: N octeti, SHA-256 …` = fișierul
   întreg) și rândul de grup **`kronos: EXAMEN: bpb X pe grupul de N texte (suma bitilor B / suma octetilor O, ca
@@ -58,8 +64,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   0,2 s). Acum așteaptă fișierul întreg (≤ 10 s) și, dacă e tăiat, spune „captura nu s-a putut citi intreaga”. QEMU 5 / 5
   cu captură (`calculator`, `captura`, `despre`, `sah`, `boot`). Partea picată din 656 reluată → toate testele 656 VERZI; jobul `release` al lui 656 și CI 657 așteptau o mașină GitHub la 19:35 — sesiunea următoare: dacă apare Release-ul `os-656`, îl anunță (d) (P6-429 e în el); dacă 657 pică, (a).
   Nimic nou pentru placă.
-- **2026-12-10 12:35 – 13:15 RO** — **P6-429** paznicul pe nucleu propriu (`b1cc36b`): repornire prin `0xCF9` la tăcerea
-  ciclului; oprit implicit, doar cu cheia `/usb/hub/permite-paznic-nucleu`. Detalii: `docs/jurnal/2026-12.md`, `docs/plans/P6-429.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -83,7 +87,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI-ul commit-ului P6-432 b (înlocuiește 661) — roșu → (a). Treapta 2 pe `os-658` o pornește centrul.
+  **Sesiunea următoare:** CI 663 (`fee6581`, P6-434) — roșu → (a). Treapta 2 pe `os-658` o pornește centrul.
   **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
   Proba `paznic proba-nucleu` o pornește centrul pe candidatul `cand-…` al lui `739ba45` (sau pe Release-ul următor).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
@@ -95,10 +99,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **E10 (P6-413):** e în `os-647` (GATA DE TEST în hub). La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
-- **De urmărit (a):** CI 648 (P6-422) VERDE; Release `os-647` anunțat. Rularea de noapte din 10 dec face Release doar dacă e cod nou după `ae4b728` (da: P6-422, doar testul de stres).
-  Luni 14 dec (03:17 UTC) prima rulare `stress.yml` cu `stress-procese` / `-smp` (+~5 min; limita jobului 25 min). Rularea de noapte (`schedule`) din 10 dec **nu a pornit nici ea** (lista rulărilor, 10 dec 08:40: nicio rulare `schedule` după CI 647); Release-ul vine deocamdată la cerere (cea din
-  9 dec nu a pornit deloc: în lista rulărilor `event=schedule` ultima e din 7 dec, cea săptămânală veche). Dacă și ea primește `403` la
-  `gh release create`: la Blocaje, „aștept: setarea repo-ului Workflow permissions = Read and write” (doar Adrian).
+- **De urmărit:** luni 14 dec (03:17 UTC) prima rulare `stress.yml` (`stress-procese` / `-smp`). Dacă `gh release create` primește `403`:
+  la Blocaje, „aștept: setarea repo-ului Workflow permissions = Read and write” (doar Adrian).
 - **P6-414 de urmărit:** prima rulare de noapte (00:41 UTC) trebuie să arate jobul `hotarare` cu `release=true`, 40 de
   părți + `stick` și Release-ul `os-NNN`; săptămânal (13 dec, 22:23 UTC) părțile `istoric-1..6`. Dacă una pică din cauza
   fișierului `ci.yml`: CI roșu = prioritatea (a). Mutări noi în `tests/istoric.txt` doar cu cele 4 condiții și motivul pe rând.
