@@ -93,8 +93,11 @@ Reguli:
     placă diferă de `S171_A_t152` în cinci lucruri (rata, startul = #513 deja antrenat, ferestrele, lotul 12 × 2, faza pe
     bucăți), deci doar rata NU o face comparabilă cu K1. **a gata (11 dec):** `--rata-kronos` = rata după ceasul
     `reteta.json` de pe `CYBERDATE` (încălzire, vârf, răcire; secundele în punctul de control; S141 judecă doar pasul 1),
-    QEMU `kronos-gpu-antrenare-513-rata`. Urmează b (startul `start_f32.kgr`), c (`ferestre.bin`), d (lot 12 × 2),
-    e (faza pe bucăți: Cyber-GPU) și oprirea la buget. Plan: `docs/plans/P6-435.md`.
+    QEMU `kronos-gpu-antrenare-513-rata`. **b gata (11 dec, C-197 nota 10:55 (B)):** `--start-pachet` = rularea lungă
+    pornește din `start_f32.kgr` al pachetului de pe `CYBERDATE` (SHA-256 = `SHA256SUMS`, forma = #513 și a rețetei;
+    S141 / Q3 nu se aplică, pasul 1 judecat prin pierderea la pornire față de ln V), QEMU `kronos-gpu-antrenare-513-start`.
+    Urmează c (`ferestre.bin`), d (lot 12 × 2), e (faza pe bucăți — nu mai e nevoie dacă Kronos face referința C fără
+    bucăți) și oprirea la buget. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [~] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
   automată) + `--rata-kronos` (P6-435 a): codul era deja în `main`, deci doar CI 665 la cerere → `os-665`; `GATA DE TEST`

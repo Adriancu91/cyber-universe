@@ -729,6 +729,15 @@ pub static TRAIN_513_CKPT_CUT: core::sync::atomic::AtomicUsize = core::sync::ato
 /// (`test-placa … --pasi-513 N [--punct-513 M] --rata-kronos`) and, in the test build, by `gpu rata513-sim <0|1>`.
 pub static TRAIN_513_LR_KRONOS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-435 b (C-197, centre note 11 Dec 10:55 (B)): #513's long run starts from the start weights of the Kronos package
+/// (`start_f32.kgr`, KGR1 F32, the same 98 032 128 parameters as #513, initialised on the board by Kronos) instead of
+/// #513's own golden-step weights from the stick; the file's SHA-256 = its `SHA256SUMS` line, the keys and the shape =
+/// #513 and the recipe's. S141 / Q3 do not judge such a start (they start from #513's weights): step 1 is judged by the
+/// loss at the start against ln V. On the board the package is `antrenare_mini::PACHET_513_DIR`; in SIMULARE a start
+/// file made in memory. Set only by the cycle (`test-placa … --pasi-513 N [--punct-513 M] [--rata-kronos]
+/// --start-pachet`) and, in the test build, by `gpu start513-sim <0|1>`.
+pub static TRAIN_513_START_PACKAGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

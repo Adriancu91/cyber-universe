@@ -1025,6 +1025,129 @@ pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<Lo
     Ok(l)
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// P6-435 b (C-197, centre note 11 Dec 10:55 (B)): #513's long run started from the Kronos package's `start_f32.kgr`
+// (the weights before Kronos's first step, initialised on the board by Kronos: `S171_A_t152_s1163_start`, hub
+// `integrare/kronos/PACHET_OS.md`) instead of #513's golden-step weights — the start K1 compares with (`S171_A_t152`).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// P6-435 b: the Kronos start package on the OS's own disk (`CYBERDATE`), the same folder `--rata-kronos` reads.
+pub const PACHET_513_DIR: &str = "/disk/antrenare/pachet";
+
+/// P6-435 b: the start weights of a KGR1 F32 start file for `a`: the file's SHA-256 = `want_sha` (its `SHA256SUMS`
+/// line), `arhitectura` `kronos_gpt`, `fel` `f32`, the keys of Kronos's way back, the shape keys = `a`, then every tensor
+/// by name and shape in `a`'s order (`kgr1::params_for`), all numbers finite. Returns the weights and the file's `sursa`.
+pub fn start_params_513(a: &Arch, file: &[u8], want_sha: &str) -> Result<(Vec<Vec<f32>>, String), String> {
+    use gpu_compute::kgr1::{self, OwnedValue};
+    let sha = super::antrenare::sha256_hex(file);
+    if !sha.eq_ignore_ascii_case(want_sha) {
+        return Err(format!("start_f32.kgr: SHA-256 {}... nu e cel din SHA256SUMS ({}...)", &sha[..16], want_sha.get(..16).unwrap_or(want_sha)));
+    }
+    let keys = kgr1::read_keys(file).map_err(|e| format!("start_f32.kgr: {}", e))?;
+    let get = |k: &str| keys.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let text_is = |k: &str, want: &str| matches!(get(k), Some(OwnedValue::Text(t)) if t == want);
+    if !text_is("arhitectura", "kronos_gpt") || !text_is("fel", "f32") {
+        return Err(String::from("start_f32.kgr: nu e un model kronos_gpt F32"));
+    }
+    for k in kgr1::KRONOS_BACK_KEYS {
+        if !matches!(get(k), Some(OwnedValue::Text(_))) {
+            return Err(format!("start_f32.kgr: lipseste cheia {}", k));
+        }
+    }
+    for (k, want) in [("n_straturi", a.layers), ("n_capete", a.heads), ("n_emb", a.n_emb), ("context", a.ctx), ("vocabular", a.vocab)] {
+        if get(k) != Some(&OwnedValue::Int(want as i64)) {
+            return Err(format!("start_f32.kgr: {} nu e al modelului ({})", k, want));
+        }
+    }
+    let params = kgr1::params_for(a, kgr1::read_f32(file).map_err(|e| format!("start_f32.kgr: {}", e))?).map_err(|e| format!("start_f32.kgr: {}", e))?;
+    if params.iter().flatten().any(|x| !x.is_finite()) {
+        return Err(String::from("start_f32.kgr: are valori care nu sunt numere"));
+    }
+    let sursa = match get("sursa") {
+        Some(OwnedValue::Text(t)) => t.chars().take(80).collect(),
+        _ => String::from("?"),
+    };
+    Ok((params, sursa))
+}
+
+/// P6-435 b: the start of the package in [`PACHET_513_DIR`] for `a` (on the board: #513): `SHA256SUMS` lists
+/// `reteta.json` and `start_f32.kgr`, both match it, the recipe's model = `a`, then [`start_params_513`]. The window list
+/// is not read here (P6-435 c). Returns the weights and a line saying what was read.
+pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String> {
+    use super::antrenare_pachet as pk;
+    let d = PACHET_513_DIR;
+    let read = |n: &str| -> Result<Vec<u8>, String> {
+        let p = format!("{}/{}", d, n);
+        crate::fs::read_all(&p).map_err(|e| format!("--start-pachet: LIPSESTE PACHETUL: nu pot citi {} ({}; pachetul Kronos `S171_A_t152_s1163_start` copiat in {})", p, e.message(), d))
+    };
+    let sums_b = read("SHA256SUMS")?;
+    let list = pk::sums(core::str::from_utf8(&sums_b).map_err(|_| String::from("--start-pachet: SHA256SUMS nu e text"))?).map_err(|e| format!("--start-pachet: {}", e))?;
+    let want = |n: &str| list.iter().find(|(_, x)| x == n).map(|(h, _)| h.clone()).ok_or_else(|| format!("--start-pachet: {} lipseste din SHA256SUMS", n));
+    let (want_r, want_s) = (want("reteta.json")?, want("start_f32.kgr")?);
+    let r = read("reteta.json")?;
+    if super::antrenare::sha256_hex(&r) != want_r {
+        return Err(String::from("--start-pachet: reteta.json: SHA-256 nu e cel din SHA256SUMS"));
+    }
+    let json = core::str::from_utf8(&r).map_err(|_| String::from("--start-pachet: reteta.json nu e text UTF-8"))?;
+    let k = gpu_compute::run_loop::KronosArgs::from_command(super::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("--start-pachet: reteta.json: {}", e))?;
+    if (k.straturi, k.capete, k.n_emb, k.context) != (a.layers as u64, a.heads as u64, a.n_emb as u64, a.ctx as u64) {
+        return Err(format!(
+            "--start-pachet: modelul retetei ({} straturi, {} capete, E {}, context {}) nu e cel de pe placa ({} straturi, {} capete, E {}, context {})",
+            k.straturi, k.capete, k.n_emb, k.context, a.layers, a.heads, a.n_emb, a.ctx
+        ));
+    }
+    let file = read("start_f32.kgr")?;
+    let bytes = file.len();
+    let (params, sursa) = start_params_513(a, &file, &want_s).map_err(|e| format!("--start-pachet: {}", e))?;
+    drop(file);
+    let line = format!(
+        "startul din pachetul Kronos {} (--start-pachet, P6-435 b): reteta {} (SHA-256 = SHA256SUMS), start_f32.kgr {} octeti, SHA-256 {}... = SHA256SUMS, kronos_gpt F32, {} tensori = forma #513 si a retetei, sursa „{}”; in locul greutatilor #513 de pe stick",
+        d, k.reteta, bytes, &want_s[..16], params.len(), sursa
+    );
+    Ok((params, line))
+}
+
+/// P6-435 b (SIMULARE): the start file of the small model made in memory as Kronos's (`start_f32.kgr`: the weights of
+/// seed 1163, the keys of the way back), read through [`start_params_513`] with its own SHA-256; checked first that a
+/// wrong sum, another shape and a missing key are refused, and that the weights read are the file's, bit for bit.
+pub fn sim_package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String> {
+    use gpu_compute::card::KeyValue;
+    use gpu_compute::kgr1;
+    let make = |arch: &Arch, back: bool| -> Result<Vec<u8>, String> {
+        let mut keys = kgr1::kronos_f32_keys(arch, "start (proba start513-sim)", None);
+        if back {
+            keys.push(("kronos.setari", KeyValue::Text("{\"proba\": \"start513-sim\"}")));
+            keys.push(("kronos.vocabular", KeyValue::Text("{}")));
+            keys.push(("kronos.ordine", KeyValue::Text("[]")));
+        }
+        kgr1::write_f32(arch, &keys, &initial(arch, 1163)).map_err(|e| format!("startul KGR1: {:?}", e))
+    };
+    let file = make(a, true)?;
+    let sha = super::antrenare::sha256_hex(&file);
+    let other = Arch { layers: a.layers + 1, ..*a };
+    let other_file = make(&other, true)?;
+    let refused = [
+        start_params_513(a, &file, &"0".repeat(64)).is_err(),
+        start_params_513(a, &other_file, &super::antrenare::sha256_hex(&other_file)).is_err(),
+        { let f = make(a, false)?; start_params_513(a, &f, &super::antrenare::sha256_hex(&f)).is_err() },
+    ];
+    if !refused.iter().all(|x| *x) {
+        return Err(format!("--start-pachet (SIMULARE): un start gresit a fost primit (suma gresita / alta forma / fara cheile drumului inapoi refuzate: {:?})", refused));
+    }
+    let (params, sursa) = start_params_513(a, &file, &sha)?;
+    let want = initial(a, 1163);
+    let same = params.iter().flatten().zip(want.iter().flatten()).all(|(x, y)| x.to_bits() == y.to_bits());
+    let other_start = params.iter().flatten().zip(initial(a, 0).iter().flatten()).any(|(x, y)| x.to_bits() != y.to_bits());
+    if !same || !other_start {
+        return Err(String::from("--start-pachet (SIMULARE): greutatile citite nu sunt cele din fisier"));
+    }
+    let line = format!(
+        "startul din pachetul Kronos (--start-pachet, P6-435 b; SIMULARE: start_f32.kgr facut in memorie, samanta 1163): {} octeti, SHA-256 {}..., {} tensori kronos_gpt F32, sursa „{}”, citit: ACEIASI BITI (altul decat startul obisnuit); refuzate: suma gresita, alta forma, fara cheile drumului inapoi",
+        file.len(), &sha[..16], params.len(), sursa
+    );
+    Ok((params, line))
+}
+
 /// P6-261: the SHA-256 of `initiale/<name>.f32` written in `reteta.json` → `fisiere` (the first `"sha256"` after the
 /// file's key; the file's own SHA-256 is checked first, so its shape is known).
 fn reteta_file_sha<'a>(reteta: &'a str, file: &str) -> Option<&'a str> {

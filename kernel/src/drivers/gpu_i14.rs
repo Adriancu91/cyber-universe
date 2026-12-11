@@ -14192,6 +14192,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-435 b (C-197, centre note 11 Dec 10:55 (B)): `--start-pachet` = the long run starts from the Kronos package's
+    // `start_f32.kgr` (the start K1 compares with) instead of #513's golden-step weights from the stick.
+    let pkg_start = super::gpu_tur::TRAIN_513_START_PACKAGE.load(core::sync::atomic::Ordering::SeqCst);
+    if pkg_start && !long {
+        lines.push(format!("{}: kronos --gpu: {}: --start-pachet (P6-435 b) cere o rulare lunga (--pasi-513 N); NU A RULAT, nimic trimis", p, tag));
+        return Ok(false);
+    }
+    let load_start = |a: &train::Arch| if board { am::package_start_513(a) } else { am::sim_package_start_513(a) };
     let mut real_w: Option<Vec<Vec<f32>>> = None;
     let data = if real {
         let self_ok = am::real_positions_self_test();
@@ -14200,13 +14208,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, if self_ok { "MERGE" } else { "GRESIT" }
         ));
         let got = if self_ok {
-            am::real_weights_513(&a).and_then(|(w, line)| am::real_batches_513(bsz, tl, steps).map(|d| (w, line, d)))
+            let w = if pkg_start { load_start(&a) } else { am::real_weights_513(&a) };
+            w.and_then(|(w, line)| am::real_batches_513(bsz, tl, steps).map(|d| (w, line, d)))
         } else {
             Err(String::from("--date-reale: generatorul nu trage pozitiile S141"))
         };
         match got {
             Ok((w, line, d)) => {
-                lines.push(format!("{}: kronos --gpu: {}: {}; AdamW lr 5e-5 (reteta S141)", p, tag, line));
+                lines.push(format!("{}: kronos --gpu: {}: {}; AdamW {} (reteta S141){}", p, tag, line, if lr_clock.is_some() { "cu rata dupa ceas" } else { "lr 5e-5" }, if pkg_start { "; loturile S141 (ferestrele pachetului: P6-435 c)" } else { "" }));
                 real_w = Some(w);
                 d
             }
@@ -14225,6 +14234,24 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     };
+    // P6-435 b: without `--date-reale` (SIMULARE, or the board on the synthetic / disk batches) the package's start
+    // replaces the generator's start weights.
+    if pkg_start && !real {
+        match load_start(&a) {
+            Ok((w, line)) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
+                real_w = Some(w);
+            }
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
+    }
+    if pkg_start {
+        // The start file is ~392 MB read and hashed; the list's safety clock sees progress before the plan.
+        let _ = crate::shell::auto::push_safety_clock(STEP_SAFETY_MS);
+    }
     if ts::check_programs().is_err() {
         lines.push(format!("{}: kronos --gpu: {}: SHA-256 al unui program nu e cel din nota: nimic trimis", p, tag));
         return Err(bad("antrenare-513: SHA-256 gresit"));
@@ -16466,7 +16493,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     let ckpt_on = ckpt_off_why.is_none();
     let (ckpt_dir, ckpt_path) = ckpt_513_place(board);
-    let ckpt_sig = ckpt_513_signature(&a, steps, bsz, tl, real, mixed, fa_on, lr_clock.as_ref());
+    let ckpt_sig = ckpt_513_signature(&a, steps, bsz, tl, real, mixed, fa_on, lr_clock.as_ref(), pkg_start);
     let mut resume: Option<Resume513> = None;
     if let Some(why) = ckpt_off_why.filter(|w| !w.is_empty()) {
         lines.push(format!("{}: kronos --gpu: {}: punctele de control (--punct-513, P6-426) NU se fac: {}", p, tag, why));
@@ -18982,7 +19009,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let rel = |x: f32, o: f32| if x.is_finite() { ((x as f64 - o as f64) / o as f64).abs() } else { f64::INFINITY };
         let complete = losses.len() == 10 && norms.len() == 10;
         // P6-435: with `--rata-kronos` steps 2-10 run at another rate than Q3 / S141 (lr 5e-5): only the finite verdict.
-        if bsz == 2 && complete && lr_clock.is_none() {
+        if bsz == 2 && complete && lr_clock.is_none() && !pkg_start {
             let q3 = &am::Q3_L2_F32;
             let s141 = &am::S141_L2_F32;
             let q1 = rel(losses[0], q3[0].0);
@@ -19013,7 +19040,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             journal.push(Event::Value { what: KT_513_Q8_ORACLE, value: u32::from(ok) });
         }
     }
-    let real_check = if real && board {
+    // P6-435 b: S141 (and Q3) start from #513's golden-step weights; a run from the package's start is judged by its
+    // loss at the start (ln V, as every fresh start) and by whole, finite steps.
+    if pkg_start && real && board {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --start-pachet (P6-435 b): oracolul S141 nu se aplica (porneste din greutatile #513); pasul 1 judecat prin pierderea la pornire fata de ln {} = {:.4} (cel mult 2 %): {:.4}, {}",
+            p, tag, a.vocab, ln_v, first, if start_ok { "DA" } else { "NU" }
+        ));
+    }
+    let real_check = if real && board && !pkg_start {
         am::s141_tables(bsz).map(|(f32_t, bf16_t)| {
             // P6-435: with `--rata-kronos` only step 1 is S141's (its loss and norm come before the first update; from
             // step 2 on the rate is the recipe's, not 5e-5): S141 judges step 1 alone.
@@ -19042,6 +19077,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     // P6-301: with `--pas-q8` on the real data the 8-bit verdict replaces S141's.
+    let pkg_ok = start_ok && q8_check.map_or(true, |(ok, _)| ok);
     let real_check = match (q8_check, real_check) {
         (Some((ok, _)), Some(o)) => Some(Oracle513 { pass: ok, ..o }),
         (_, r) => r,
@@ -19053,7 +19089,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-431 (C-197 a): a long run passes only when all its steps ran with numbers (steps 1-10 are judged above).
     let long_whole = !long || long_513_whole(&losses, &norms, steps);
     let pass = if real && board {
-        oracle.as_ref().is_some_and(|o| o.pass) && bad_w == 0 && losses.len() == steps && long_whole
+        (if pkg_start { pkg_ok } else { oracle.as_ref().is_some_and(|o| o.pass) }) && bad_w == 0 && losses.len() == steps && long_whole
     } else if let Some(o) = &oracle {
         start_ok && o.pass && bad_w == 0 && losses.len() == steps
     } else if board {
@@ -19524,9 +19560,14 @@ struct Resume513 {
 
 /// P6-426: the row a checkpoint belongs to — a checkpoint is taken only by a run of the same model, steps, batch, data
 /// and step kind (the batches of step K+1 are then those of the cut run).
-fn ckpt_513_signature(a: &gpu_compute::train::Arch, steps: usize, bsz: usize, tl: usize, real: bool, mixed: bool, fa: bool, lr: Option<&LrClock513>) -> String {
+#[allow(clippy::too_many_arguments)]
+fn ckpt_513_signature(a: &gpu_compute::train::Arch, steps: usize, bsz: usize, tl: usize, real: bool, mixed: bool, fa: bool, lr: Option<&LrClock513>, pkg_start: bool) -> String {
     // P6-435: a run with the recipe's clock takes only a checkpoint of the same clock (and the old rows keep their text).
-    let rate = lr.map_or(String::new(), |c| format!("; rata kronos {:e} {} {} {}", c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s));
+    let mut rate = lr.map_or(String::new(), |c| format!("; rata kronos {:e} {} {} {}", c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s));
+    // P6-435 b: a run from the package's start takes only a checkpoint of a run from the same kind of start.
+    if pkg_start {
+        rate.push_str("; start pachet");
+    }
     format!(
         "vocabular {} E {} capete {} straturi {} context {}; pasi {}; lot {} x {}; date {}; mixt {}; F7 {}{}",
         a.vocab, a.n_emb, a.heads, a.layers, a.ctx, steps, bsz, tl, if real { "reale S141" } else { "sintetice" }, mixed as u8, fa as u8, rate

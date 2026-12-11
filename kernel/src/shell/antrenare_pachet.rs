@@ -44,7 +44,7 @@ pub fn command(args: &[&str]) -> Vec<String> {
 }
 
 /// `SHA256SUMS` lines: `<64 hex>  <name>` (two spaces, or space + `*` for binary mode, as `sha256sum` writes).
-fn sums(text: &str) -> Result<Vec<(String, String)>, String> {
+pub(super) fn sums(text: &str) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for l in text.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.trim().is_empty()) {
         let (h, rest) = l.split_at(l.find(' ').ok_or_else(|| format!("SHA256SUMS: rand fara nume: {}", l))?);
