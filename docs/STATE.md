@@ -58,7 +58,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI-ul commit-ului P6-435 d / P6-437 — roșu → (a); altfel **P6-435 c** (ferestrele din
+  **Sesiunea următoare:** CI 667 (`d731519`, P6-435 d / P6-437) — roșu → (a); altfel **P6-438** (nota 15:30: ceasul
+  termic oprește la 0x20 / 60 °C, probabil fals; punctul de control ~98 s) și **P6-439** (nota 16:30: paznicul pe nucleu
+  implicit în rulările lungi), un Release pentru treapta 3A bis; apoi **P6-435 c** (ferestrele din
   `ferestre.bin`: pozițiile din șirul W2) DOAR după răspunsul Kronos (S181 pasul 0: datele W2 = cele de pe `CYBERDATE`?);
   fără răspuns, c așteaptă pe altcineva. d e gata (`--adunare-loturi`); e nu mai trebuie cu referința C (S181).
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.

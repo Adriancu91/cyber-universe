@@ -107,6 +107,14 @@ Reguli:
     Urmează c (`ferestre.bin`, după răspunsul Kronos la S181 pasul 0), e (faza pe bucăți — nu mai e nevoie cu referința C)
     și oprirea la buget. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
+- [ ] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic după 53 289
+  de pași: motivul 0x20 („încetinire termică software”) la 60 °C, probabil fals (plafonul de putere / ceasurile) → de
+  verificat ce înseamnă 0x20 la temperatura asta (+ Cyber-GPU); dacă nu e căldură: oprire doar pe temperatură (80 / 85 °C)
+  și pe 0x08 / 0x40, iar 0x20 doar notat. Plus scrierea punctului de control ~98 s / 1,1 GB (~11 MB/s): mai rar sau mai
+  repede. Apoi Release pentru treapta 3A bis.
+- [ ] **C-197 nota 11 dec 16:30 = P6-439** (preluat 11 dec 17:35) Paznicul pe nucleu MERGE pe placă (os-665): pornit
+  implicit în rulările lungi (treptele 3–4, nopțile) când cheia `permite-paznic-nucleu` există; după repornirea lui, partea
+  INTRERUPT în raportul pornirii următoare (merge deja). Același Release cu P6-438.
 - [~] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
   automată) + `--rata-kronos` (P6-435 a): codul era deja în `main`, deci doar CI 665 la cerere → `os-665`; `GATA DE TEST`
   în hub când e verde, apoi `RELEASES_PASTRATE.md`. Plan: `docs/plans/P6-436.md`.
