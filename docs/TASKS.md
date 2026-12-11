@@ -89,6 +89,12 @@ Reguli:
     texte` = suma biților ÷ suma octeților, ca `bpb_romana_curat` la Kronos; un text lipsă refuză grupul; fișierele mari
     citite în bucăți (doar începutul în memorie); tăierea = `inceput_de_text` al lui Kronos (verificat în Python), QEMU
     `kronos-kgr`, `kronos-kgr-1`. Rămân doar textele pe stick (Kronos) și proba. Plan: `docs/plans/P6-432.md`.
+  - [~] **P6-435** (C-197, nota centrului 11 dec 08:20: treapta 3 cu rețeta reală a lui Kronos). Aflat: rularea de pe
+    placă diferă de `S171_A_t152` în cinci lucruri (rata, startul = #513 deja antrenat, ferestrele, lotul 12 × 2, faza pe
+    bucăți), deci doar rata NU o face comparabilă cu K1. **a gata (11 dec):** `--rata-kronos` = rata după ceasul
+    `reteta.json` de pe `CYBERDATE` (încălzire, vârf, răcire; secundele în punctul de control; S141 judecă doar pasul 1),
+    QEMU `kronos-gpu-antrenare-513-rata`. Urmează b (startul `start_f32.kgr`), c (`ferestre.bin`), d (lot 12 × 2),
+    e (faza pe bucăți: Cyber-GPU) și oprirea la buget. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
   **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile

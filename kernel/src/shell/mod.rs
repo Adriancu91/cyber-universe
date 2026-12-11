@@ -1774,6 +1774,20 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu punct513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --punct-513 M)\n");
         }
+        Some("rata513-sim") => {
+            // P6-435: test build only: #513's long run takes its rate after the clock of the T433 recipe fixture (1 = on,
+            // 0 = off); on the stick it is `test-placa … --pasi-513 N [--punct-513 M] --rata-kronos`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_LR_KRONOS.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu rata513-sim: rata dupa ceasul retetei Kronos = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu rata513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu rata513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --rata-kronos)\n");
+        }
         Some("norme513-sim") => {
             // P6-410: test build only: the group norms of #513's steps 1-10 for the next `antrenare-mini-sim vram-513…`
             // run (1 = on, 0 = off); on the stick it is `test-placa … --pasi-513 N --norme-grupuri`.

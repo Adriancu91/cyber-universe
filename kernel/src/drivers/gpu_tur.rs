@@ -721,6 +721,14 @@ pub static TRAIN_513_CKPT_EVERY: core::sync::atomic::AtomicUsize = core::sync::a
 /// checkpoint of the last multiple of M before it stays on the disk). 0 = no cut. Never set by the cycle.
 pub static TRAIN_513_CKPT_CUT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// P6-435 (C-197, centre note 11 Dec 08:20: step 3 with Kronos's real recipe): #513's long run takes its learning rate
+/// after the clock of a Kronos recipe (`reteta.json` of a start package → `KronosArgs` → `RunConfig::from_kronos` →
+/// `ClockLr::at(seconds since step 1, budget)`: warm-up, peak, cool-down to 0, Kronos's own f64 arithmetic) instead of
+/// the constant lr. On the board the recipe is `gpu_i14::PACHET_513_RETETA`; in SIMULARE the T433 fixture (S160_A_t38).
+/// The seconds go into the checkpoint, so a resumed run continues on the same clock. Set only by the cycle
+/// (`test-placa … --pasi-513 N [--punct-513 M] --rata-kronos`) and, in the test build, by `gpu rata513-sim <0|1>`.
+pub static TRAIN_513_LR_KRONOS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set
