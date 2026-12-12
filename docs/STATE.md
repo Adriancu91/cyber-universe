@@ -6,6 +6,22 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-12 08:35 – 13:40 RO** — **P6-435 g** (`6828bca`): **punctele de control și cu adunarea** (`--pas-q8-adunare-2`,
+  `--adunare-loturi`). Până acum erau oprite („nu cu adunarea gradientilor”), deși `--punct-513 M` era primit în rând.
+  - Aflat (cyber-gpu `grad_accum.rs`, `e967e32`): micro-lotul 0 **scrie** gradientul direct în `acc`, nu adună peste el;
+    deci `acc` nu duce nimic de la un pas la altul, iar starea rămâne w, m, v (+ numărul pasului). Semnătura punctului
+    primește `; adunare 2` (o rulare cu adunarea ia doar un punct al unei rulări cu adunarea).
+  - QEMU `kronos-gpu-antrenare-513-q8-adunare-punct` (nou, 26 de verificări, lot 2, 3 pași, puncte la fiecare pas):
+    rularea întreagă → aceeași tăiată după pasul 2 (pe disc rămâne punctul 1) → reluată de la 1 = punctul final al
+    rulării fără pană, **bit cu bit: DA** (sha256 `d1dc85352bef96be`). Durează **~2 h 30 min local** (prima încercare cu
+    lot 4 depășea 3 h; `durate-ci.txt` 9000, timeout 21600). Nimic nou pe placă; fără `[candidat]`.
+  - Rândul K1 de mai târziu poate purta acum și reluarea după o pană:
+    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 12 --pasi-513 26000 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi --ferestre-pachet`
+    (de verificat la proba de memorie că punctul de control încape lângă `acc` la lot 12).
+  - **ATENȚIE — două sesiuni OS în paralel:** semnul meu (08:38) a fost luat drept vechi (peste 3 h, testul QEMU a durat
+    ~4 h cu prima încercare); o altă sesiune OS a pornit la 12:36 cu sarcina „GATA DE TEST os-673, apoi P6-435 g” și a
+    anunțat os-673 (`8b8e3f8`). P6-435 g e gata de la mine (`6828bca`): sesiunea aceea NU trebuie să-l refacă.
+  - CI: **676** (`0717e4f`) VERDE; **673** VERDE (după reluare) → `os-673` GATA DE TEST (anunțat de sesiunea paralelă).
 - **2026-12-12 06:35 – 08:05 RO** — **P6-435 f** (`0717e4f`): **oprirea la buget**, ca Kronos (`gpu-compute::run_loop`:
   înaintea unui pas, oprire când ceasul ≥ bugetul rețetei). Cu `--rata-kronos` e implicită: `N` din `--pasi-513 N` = cel mult.
   - Decizia pentru pasul următor se ia unde s-ar pregăti (același moment cu rata lui; cu două locuri în timpul pasului
@@ -20,21 +36,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 12 --pasi-513 26000 --rata-kronos --start-pachet --adunare-loturi --ferestre-pachet`
   - CI: **676** (`0717e4f`) = verificarea lui P6-442 + P6-435 c + f (675 anulat de push sau terminat); **673** (Release la
     cerere, `13d5de2`): părțile reluate încă rulau la 07:54 (restul verzi).
-- **2026-12-12 04:35 – 05:52 RO** — **P6-435 c** (`0731e52`): răspunsul Kronos la întrebarea W2 era deja în hub (jurnalul
-  Kronos 11 dec 17:15, `stare/kronos.md`): datele în care arată `ferestre.bin` = cele de pe `CYBERDATE` dacă `index.json`
-  are SHA-256 `792e69dd…be29`. Sesiunea trecută îl crezuse lipsă.
-  - `--ferestre-pachet` (ultimul cuvânt; pe o rulare lungă; nu cu `--date-reale` / `--norme-grupuri`) = loturile din
-    `ferestre.bin` al pachetului de pe `CYBERDATE`, în ordinea buclei din Windows. Pe placă: `SHA256SUMS`, rețeta fără
-    faza pe bucăți (K = 1), antetul = rețeta și rularea (lot, adunare, context), datele = W2, fiecare fereastră în șir.
-  - QEMU `kronos-gpu-antrenare-513-ferestre` (nou, 116 verificări: lista refuzată la altă formă / K 4 / prea puțini pași /
-    fereastră după capăt; loturile = ferestrele listei bit cu bit; pașii 1–2 = oracolul, 3,2e-5 / 1,7e-5), `ghpush`,
-    `auto` TREC. Nimic nou pe placă acum (pachetul S181 nu e pe disc); fără `[candidat]`.
-  - Rândul de mai târziu (pachetul `S181_R0_t152_s1163_start` pe `CYBERDATE` = „da”-ul lui Adrian; după proba de memorie
-    la lot 12): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 12 --pasi-513 26000 --rata-kronos --start-pachet --adunare-loturi --ferestre-pachet`
-  - CI 674 (P6-442) anulat de push-ul meu; **CI 675** (`0731e52`) = verificarea lui P6-442 + P6-435 c. **CI 673** (Release
-    la cerere, `13d5de2`) ROȘU din mediu: 3 scenarii SIMULARE lungi (`-q8-wq`, `-q8-wqa`, `-punct`) tăiate de limita de timp
-    (serialul la ~855 s după 3 600 s: mașina GitHub foarte lentă); același cod verde întreg pe TUF (`49b512c`, 375 de
-    scenarii) → părțile picate reluate la 05:47 (`rerun-failed-jobs`). Verde → `GATA DE TEST: os-673`.
 - **2026-12-12 02:35 – 03:50 RO** — **P6-442** (C-197, nota centrului 12 dec 01:25: treapta 3A bis TRECE, 100 000 / 100 000;
   punctul de control ~65 s, peste pragul de 60 s → „caută restul”; scrie cererea treptei 4).
   - **Restul găsit** (placa: 1,1 GB < `CHUNK_MAX` → un fișier, `write_safe`): `Fat32::write` lega din nou fiecare cluster
@@ -50,14 +51,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 400000 --punct-513 20000` (~8 h 15 min).
   - Proba P6-442 (ziua, pe candidatul commit-ului P6-442, ~25 min, 4 puncte, de la al doilea cu ștergerea vechiului):
     `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 20000 --punct-513 5000`
-- **2026-12-12 00:35 – 01:20 RO** — **P6-441** (C-197, nota centrului 11 dec 21:30, după „da”-ul lui Adrian din 21:25):
-  regula C-197 de căldură (0x20 doar notat; oprire la 0x20 ținut 5 min, ceas < 50 %, fără temperatură; 85 °C și
-  0x08 / 0x40 / 0x80 imediat) **pornită implicit pe rulările lungi** (`--pasi-513` peste 4 000); cu cheia
-  `permite-0x20-notat` pe orice test; rândurile scurte (proba de memorie `os-668`, 200 de pași) ca azi. Raportul spune de
-  ce e pornită. `13d5de2` `[candidat]`. **CI 670** roșu (`https-real` = internetul CI, `kronos-kgr-1` = limita 60 s;
-  TUF verde pe același cod) → `kronos-kgr-1` cu 120 s; os-670 NU există. QEMU `ghpush`, `kronos-gpu-antrenare-513-tablou`,
-  `kronos-kgr-1`, `boot` 4 / 4. **CI 673** (la cerere, `13d5de2`) = viitorul Release pentru treapta 3A bis; CI 672 (push).
-- Sesiunile 11 dec 22:35 (P6-440), 18:35 (P6-438 + P6-439), 14:35 (P6-435 d + P6-437), 08:35 (P6-435 a), 12:35 (P6-435 b) și cele mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 12 dec 04:35 (P6-435 c), 00:35 (P6-441), 11 dec 22:35 (P6-440), 18:35 (P6-438 + P6-439), 14:35 (P6-435 d + P6-437), 08:35 (P6-435 a), 12:35 (P6-435 b) și cele mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -81,12 +75,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 673 (la cerere, `13d5de2`, părțile reluate) și CI 676 (`0717e4f`) — roșu → (a) (un roșu pe
-  `std-hello` / la construirea std = al laboratorului; `https-real` = internetul CI, se reia partea); verde 673 →
-  `GATA DE TEST: os-673` în hub + `RELEASES_PASTRATE.md` (treapta 4 pe el, P6-442 NU e în el). Apoi **P6-435 g**: punctele
-  de control cu adunarea (`--pas-q8-adunare-2`: acum `--punct-513` e primit, dar nu scrie nimic → o rulare de 2 h la lot
-  12 × 2 nu se poate relua după o pană; de salvat și `acc`? nu: `acc` se golește la fiecare pas — de verificat; m, v, w ca
-  azi). **P6-435 c și f gata (12 dec)**; e nu mai trebuie (referința C = S181, fără bucăți).
+  **Sesiunea următoare:** CI-ul push-ului P6-435 g (`6828bca`) — roșu → (a). **P6-435 gata în cod (a–g; e nu mai
+  trebuie)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
+  Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
   **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
   Proba `paznic proba-nucleu` o pornește centrul pe **`os-665`** (GATA DE TEST din 11 dec 13:10).
