@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-12 04:35 – 05:55 RO** — **P6-435 c** (`0731e52`): răspunsul Kronos la întrebarea W2 era deja în hub (jurnalul
+- **2026-12-12 04:35 – 05:52 RO** — **P6-435 c** (`0731e52`): răspunsul Kronos la întrebarea W2 era deja în hub (jurnalul
   Kronos 11 dec 17:15, `stare/kronos.md`): datele în care arată `ferestre.bin` = cele de pe `CYBERDATE` dacă `index.json`
   are SHA-256 `792e69dd…be29`. Sesiunea trecută îl crezuse lipsă.
   - `--ferestre-pachet` (ultimul cuvânt; pe o rulare lungă; nu cu `--date-reale` / `--norme-grupuri`) = loturile din
@@ -20,7 +20,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - CI 674 (P6-442) anulat de push-ul meu; **CI 675** (`0731e52`) = verificarea lui P6-442 + P6-435 c. **CI 673** (Release
     la cerere, `13d5de2`) ROȘU din mediu: 3 scenarii SIMULARE lungi (`-q8-wq`, `-q8-wqa`, `-punct`) tăiate de limita de timp
     (serialul la ~855 s după 3 600 s: mașina GitHub foarte lentă); același cod verde întreg pe TUF (`49b512c`, 375 de
-    scenarii) → părțile picate reluate la 05:58 (`rerun-failed-jobs`). Verde → `GATA DE TEST: os-673`.
+    scenarii) → părțile picate reluate la 05:47 (`rerun-failed-jobs`). Verde → `GATA DE TEST: os-673`.
 - **2026-12-12 02:35 – 03:50 RO** — **P6-442** (C-197, nota centrului 12 dec 01:25: treapta 3A bis TRECE, 100 000 / 100 000;
   punctul de control ~65 s, peste pragul de 60 s → „caută restul”; scrie cererea treptei 4).
   - **Restul găsit** (placa: 1,1 GB < `CHUNK_MAX` → un fișier, `write_safe`): `Fat32::write` lega din nou fiecare cluster
