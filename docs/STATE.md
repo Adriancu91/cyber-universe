@@ -17,8 +17,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     `auto` TREC. Nimic nou pe placă acum (pachetul S181 nu e pe disc); fără `[candidat]`.
   - Rândul de mai târziu (pachetul `S181_R0_t152_s1163_start` pe `CYBERDATE` = „da”-ul lui Adrian; după proba de memorie
     la lot 12): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 12 --pasi-513 26000 --rata-kronos --start-pachet --adunare-loturi --ferestre-pachet`
-  - CI 674 (P6-442) anulat de push-ul meu; **CI 675** (`0731e52`) = verificarea lui P6-442 + P6-435 c; **CI 673** (Release
-    la cerere, `13d5de2`) rulează.
+  - CI 674 (P6-442) anulat de push-ul meu; **CI 675** (`0731e52`) = verificarea lui P6-442 + P6-435 c. **CI 673** (Release
+    la cerere, `13d5de2`) ROȘU din mediu: 3 scenarii SIMULARE lungi (`-q8-wq`, `-q8-wqa`, `-punct`) tăiate de limita de timp
+    (serialul la ~855 s după 3 600 s: mașina GitHub foarte lentă); același cod verde întreg pe TUF (`49b512c`, 375 de
+    scenarii) → părțile picate reluate la 05:58 (`rerun-failed-jobs`). Verde → `GATA DE TEST: os-673`.
 - **2026-12-12 02:35 – 03:50 RO** — **P6-442** (C-197, nota centrului 12 dec 01:25: treapta 3A bis TRECE, 100 000 / 100 000;
   punctul de control ~65 s, peste pragul de 60 s → „caută restul”; scrie cererea treptei 4).
   - **Restul găsit** (placa: 1,1 GB < `CHUNK_MAX` → un fișier, `write_safe`): `Fat32::write` lega din nou fiecare cluster
