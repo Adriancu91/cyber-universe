@@ -128,6 +128,8 @@ Reguli:
   fiecare test din listă când cheia există (P6-429; raportul 18:03); golul reparat: pașii unei rulări lungi țin firul de
   hrănire „viu” (altfel 30 min fără rânduri = repornire în plină antrenare). INTRERUPT merge deja. Gata 11 dec, QEMU.
   Plan: `docs/plans/P6-439.md`.
+- [x] **CI 678 roșu = P6-443** (12 dec 18:45) `copii`: cea mai veche copie dintr-o secundă era sortată greșit (`-2` < `.`),
+  acum după ștampilă + număr; `video`: QEMU pierde sub încărcare exact un buffer de 8 KiB, acceptat și notat. Plan: `docs/plans/P6-443.md`.
 - [x] **C-197 nota 12 dec 01:25 = P6-442** (preluat 12 dec 02:38) Treapta 3A bis TRECE, dar punctul de control ~65 s:
   restul găsit — FAT-ul legat a doua oară cluster cu cluster și vechiul fișier eliberat cluster cu cluster (~290 000 de
   comenzi de un sector pe punct) + o trecere SHA în plus; acum pe sector; rândul spune unde se duce timpul. QEMU

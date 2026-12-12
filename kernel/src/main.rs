@@ -6418,6 +6418,11 @@ fn test_copies() {
     let gone = copii::to_drop(&names, 7, 4, today);
     assert!(gone == [n("copie-20261020-100000.cc"), n("copie-20261105-100000.cc"), n("copie-20261130-090000.cc"), n("copie-20261130-100000.cc")],
         "test copii: rotatia: {:?}", gone);
+    // Copies made in the same second: the plain one is the oldest, then -2, -3, ..., -10 (not the name order).
+    let mut same = [n("copie-20261205-100001.cc"), n("copie-20261205-100000-10.cc"), n("copie-20261205-100000-2.cc"), n("copie-20261205-100000.cc")];
+    same.sort_by(|a, b| copii::age_key(a).cmp(&copii::age_key(b)));
+    assert!(same == [n("copie-20261205-100000.cc"), n("copie-20261205-100000-2.cc"), n("copie-20261205-100000-10.cc"), n("copie-20261205-100001.cc")],
+        "test copii: ordinea in aceeasi secunda: {:?}", same);
     assert!(copii::fits(1, copii::RESERVE + 1) && !copii::fits(2, copii::RESERVE + 1));
     // Step 2, the schedule: none yet = due; the newest one counts; a missed one is due at once.
     let t = copii::time_of("copie-20261205-100000.cc").expect("test copii: ora din nume");
