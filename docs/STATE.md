@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-12 02:35 – 04:30 RO** — **P6-442** (C-197, nota centrului 12 dec 01:25: treapta 3A bis TRECE, 100 000 / 100 000;
+- **2026-12-12 02:35 – 03:50 RO** — **P6-442** (C-197, nota centrului 12 dec 01:25: treapta 3A bis TRECE, 100 000 / 100 000;
   punctul de control ~65 s, peste pragul de 60 s → „caută restul”; scrie cererea treptei 4).
   - **Restul găsit** (placa: 1,1 GB < `CHUNK_MAX` → un fișier, `write_safe`): `Fat32::write` lega din nou fiecare cluster
     nou cu `set_fat` (deși `alloc_run` îl legase) și `free_chain` elibera vechiul fișier cluster cu cluster: ~4 + 4 comenzi
@@ -75,7 +75,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 673 (la cerere, `13d5de2`; la 04:30 încă în coadă după CI 672 = push) și CI-ul push-ului
+  **Sesiunea următoare:** CI 673 (la cerere, `13d5de2`; la 03:50 încă în coadă după CI 672 = push) și CI-ul push-ului
   P6-442 — roșu → (a) (un roșu pe `std-hello` / la construirea std = al laboratorului; `https-real` = internetul CI, se reia
   partea); verde 673 → `GATA DE TEST: os-673` în hub + `RELEASES_PASTRATE.md` (treapta 4 pe el, P6-442 NU e în el). Apoi **P6-435 c** (ferestrele din
   `ferestre.bin`: pozițiile din șirul W2) DOAR după răspunsul Kronos (S181 pasul 0: datele W2 = cele de pe `CYBERDATE`?);
