@@ -6,6 +6,19 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-12 04:35 – 05:55 RO** — **P6-435 c** (`0731e52`): răspunsul Kronos la întrebarea W2 era deja în hub (jurnalul
+  Kronos 11 dec 17:15, `stare/kronos.md`): datele în care arată `ferestre.bin` = cele de pe `CYBERDATE` dacă `index.json`
+  are SHA-256 `792e69dd…be29`. Sesiunea trecută îl crezuse lipsă.
+  - `--ferestre-pachet` (ultimul cuvânt; pe o rulare lungă; nu cu `--date-reale` / `--norme-grupuri`) = loturile din
+    `ferestre.bin` al pachetului de pe `CYBERDATE`, în ordinea buclei din Windows. Pe placă: `SHA256SUMS`, rețeta fără
+    faza pe bucăți (K = 1), antetul = rețeta și rularea (lot, adunare, context), datele = W2, fiecare fereastră în șir.
+  - QEMU `kronos-gpu-antrenare-513-ferestre` (nou, 116 verificări: lista refuzată la altă formă / K 4 / prea puțini pași /
+    fereastră după capăt; loturile = ferestrele listei bit cu bit; pașii 1–2 = oracolul, 3,2e-5 / 1,7e-5), `ghpush`,
+    `auto` TREC. Nimic nou pe placă acum (pachetul S181 nu e pe disc); fără `[candidat]`.
+  - Rândul de mai târziu (pachetul `S181_R0_t152_s1163_start` pe `CYBERDATE` = „da”-ul lui Adrian; după proba de memorie
+    la lot 12): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 12 --pasi-513 26000 --rata-kronos --start-pachet --adunare-loturi --ferestre-pachet`
+  - CI 674 (P6-442) anulat de push-ul meu; **CI 675** (`0731e52`) = verificarea lui P6-442 + P6-435 c; **CI 673** (Release
+    la cerere, `13d5de2`) rulează.
 - **2026-12-12 02:35 – 03:50 RO** — **P6-442** (C-197, nota centrului 12 dec 01:25: treapta 3A bis TRECE, 100 000 / 100 000;
   punctul de control ~65 s, peste pragul de 60 s → „caută restul”; scrie cererea treptei 4).
   - **Restul găsit** (placa: 1,1 GB < `CHUNK_MAX` → un fișier, `write_safe`): `Fat32::write` lega din nou fiecare cluster
@@ -33,25 +46,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   instalează singură `nightly-2026-12-04` + `rust-src`. QEMU `std-hello`, `boot`, `kgb`, `fire` TREC. Nimic nou pe placă.
   `os-668` (noaptea, codul `d731519`) anunțat GATA DE TEST. CI 669 anulat de push; **CI 671** (`ac502a7`) = verificarea
   lui `cb145cf` + `std`; **CI 670** (la cerere, `cb145cf`) = viitorul `os-670` pentru treapta 3A bis.
-- **2026-12-11 18:35 – 21:30 RO** — **P6-438** (nota centrului 15:30: treapta 3A oprită de ceasul termic la 0x24 / 60 °C;
-  punctul de control ~98 s / 1,1 GB) + **P6-439** (nota 16:30: paznicul pe nucleu în rulările lungi).
-  - **0x20:** Cyber-GPU (`e967e32`, sesiunea 449): 0x20 NU e dovedit fals (ține și memoria GDDR6X sub maxim, nevăzută în
-    tablou). Dependența cyber-gpu `ab1478c` → `e967e32` (doar adăugiri). Regula lor `Watch::observe_c197` legată în
-    `gpu_golden.rs`, **oprită implicit**: doar cu cheia nouă a lui Adrian `/usb/hub/permite-0x20-notat` (schimbarea
-    regulii de oprire = „da”-ul lui; aștept). Raportul fiecărui test spune regula în vigoare (`ceasul termic: regula …`).
-    QEMU `kronos-gpu-antrenare-513-tablou`: `c197_self_test` MERGE (pagina 3A cu cheia continuă, fără cheie oprește ca azi).
-  - **Punctul de control:** AHCI 32 de cadre DMA = 128 KiB pe comandă (înainte 4 KiB); FAT32 `alloc_run` (clusterele noi
-    dintr-odată, FAT pe sector, fără clusterul de zerouri), sectoarele vecine într-o scriere (≤ 4 MiB); `punct_control`
-    bucăți de 16 MiB. Predicția pe placă: „scrierea” ~98 s → 10–30 s (sub 40 s = reparat). QEMU `ahci`, `fatwrite` și
-    `fat-mare` (fsck.fat curat), `discuri`, `disc-propriu`, `pregateste-disc-sata`, `kronos-gpu-antrenare-513-punct`,
-    `antrenare-punct-bucati`, `boot` TREC.
-  - **P6-439:** paznicul pe nucleu era deja armat de fiecare test din listă când cheia există (P6-429; raportul 18:03 de
-    pe `os-665`). Golul: firul de hrănire cere un rând de jurnal în ultimele 30 min; o rulare lungă tăcută ar fi fost
-    repornită. Acum pașii (`auto::push_safety_clock`) sunt semn de viață (`log::mark_alive`). QEMU `boot`, `auto`,
-    `auto-paznic-nucleu`, `auto-paznic-nucleu-citit`.
-  - Rândul treptei 3A bis (neschimbat față de 3A; pe Release-ul nou, cerut la cerere):
-    `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 100000 --punct-513 10000`
-- Sesiunile 11 dec 14:35 (P6-435 d + P6-437), 08:35 (P6-435 a), 12:35 (P6-435 b) și cele mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 11 dec 18:35 (P6-438 + P6-439), 14:35 (P6-435 d + P6-437), 08:35 (P6-435 a), 12:35 (P6-435 b) și cele mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -77,9 +72,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
   **Sesiunea următoare:** CI 673 (la cerere, `13d5de2`; la 03:50 încă în coadă după CI 672 = push) și CI-ul push-ului
   P6-442 — roșu → (a) (un roșu pe `std-hello` / la construirea std = al laboratorului; `https-real` = internetul CI, se reia
-  partea); verde 673 → `GATA DE TEST: os-673` în hub + `RELEASES_PASTRATE.md` (treapta 4 pe el, P6-442 NU e în el). Apoi **P6-435 c** (ferestrele din
-  `ferestre.bin`: pozițiile din șirul W2) DOAR după răspunsul Kronos (S181 pasul 0: datele W2 = cele de pe `CYBERDATE`?);
-  fără răspuns, c așteaptă pe altcineva. d e gata (`--adunare-loturi`); e nu mai trebuie cu referința C (S181).
+  partea); verde 673 → `GATA DE TEST: os-673` în hub + `RELEASES_PASTRATE.md` (treapta 4 pe el, P6-442 NU e în el).
+  CI 675 (`0731e52`) roșu → (a). **P6-435 c gata (12 dec)**; ce mai lipsește pentru K1 la 2 h în OS: **oprirea la buget**
+  (Kronos se oprește după 152 min, OS-ul după N pași) și **punctele de control cu adunarea** (acum nu se fac) — de pus în
+  Coadă ca P6-435 f / g; e nu mai trebuie (referința C = S181, fără bucăți).
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
   **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
   Proba `paznic proba-nucleu` o pornește centrul pe **`os-665`** (GATA DE TEST din 11 dec 13:10).
