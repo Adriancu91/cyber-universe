@@ -110,6 +110,7 @@ kronos-gpu-antrenare-513-rata 1100
 kronos-gpu-antrenare-513-start 1100
 kronos-gpu-antrenare-513-norme 1100
 kronos-gpu-antrenare-513-punct 3300
+kronos-gpu-antrenare-513-buget 3000
 kronos-gpu-antrenare-513-lot-prin-ram 638
 kronos-gpu-antrenare-513-mixt 691
 kronos-gpu-antrenare-513-mixt-rapid 646

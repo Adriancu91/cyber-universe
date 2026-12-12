@@ -107,7 +107,10 @@ Reguli:
     **c gata (12 dec):** `--ferestre-pachet` (ultimul cuvânt, pe o rulare lungă, fără `--date-reale`) = loturile din
     `ferestre.bin` al pachetului, în ordinea buclei din Windows (sumă = `SHA256SUMS`, antetul = rețeta și rularea, K = 1,
     datele = W2 după `index.json` `792e69dd…be29`, răspunsul Kronos 11 dec 17:15), QEMU `kronos-gpu-antrenare-513-ferestre`.
-    Urmează: oprirea la buget (Kronos se oprește după ceas) și punctele de control cu adunarea (acum nu se fac); e nu mai
+    **f gata (12 dec):** oprirea la buget = cu `--rata-kronos`, rularea se oprește ca Kronos (înaintea unui pas, când
+    ceasul ≥ bugetul rețetei; `N` din `--pasi-513 N` = cel mult); punctul final după pasul la care s-a oprit, notat
+    `oprit = buget` (același rând pornit din nou o ia de la pasul 1); verdictul `B / B pasi (oprita la buget …)`, QEMU
+    `kronos-gpu-antrenare-513-buget`. Urmează **g**: punctele de control cu adunarea (acum nu se fac); e nu mai
     trebuie (referința C = S181, fără bucăți). Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic (0x24 la

@@ -1788,6 +1788,20 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu rata513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --rata-kronos)\n");
         }
+        Some("buget513-sim") => {
+            // P6-435 f: test build only: with `gpu rata513-sim 1`, the recipe's clock counts as at its budget after step K
+            // (0 = the real clock); on the stick the stop comes from the clock itself (`--rata-kronos`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|n| n.parse::<usize>().ok()) {
+                Some(k) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_BUDGET_SIM_STEP.store(k, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu buget513-sim: ceasul retetei ajunge la buget dupa pasul {} (0 = ceasul adevarat)\n", k);
+                }
+                _ => out!("folosire: gpu buget513-sim <K>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu buget513-sim: exista doar in build-ul de test (pe stick: oprirea la buget vine din ceas, cu --rata-kronos)\n");
+        }
         Some("start513-sim") => {
             // P6-435 b: test build only: #513's long run starts from a Kronos-like `start_f32.kgr` made in memory (1 = on,
             // 0 = off); on the stick it is `test-placa … --pasi-513 N [--punct-513 M] [--rata-kronos] --start-pachet`.

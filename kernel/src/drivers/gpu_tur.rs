@@ -729,6 +729,11 @@ pub static TRAIN_513_CKPT_CUT: core::sync::atomic::AtomicUsize = core::sync::ato
 /// (`test-placa … --pasi-513 N [--punct-513 M] --rata-kronos`) and, in the test build, by `gpu rata513-sim <0|1>`.
 pub static TRAIN_513_LR_KRONOS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-435 f: test build only (`gpu buget513-sim <K>`): with `--rata-kronos`, the recipe's clock counts as having reached
+/// its budget once step K is done (0 = the real clock), so the stop at the budget is the same on every SIMULARE run.
+/// Never set by the cycle: on the board the stop comes from the clock itself (`now >= budget` before a step, as Kronos).
+pub static TRAIN_513_BUDGET_SIM_STEP: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// P6-435 b (C-197, centre note 11 Dec 10:55 (B)): #513's long run starts from the start weights of the Kronos package
 /// (`start_f32.kgr`, KGR1 F32, the same 98 032 128 parameters as #513, initialised on the board by Kronos) instead of
 /// #513's own golden-step weights from the stick; the file's SHA-256 = its `SHA256SUMS` line, the keys and the shape =
