@@ -104,8 +104,11 @@ Reguli:
     optimizatorului, ca Kronos `--lot 12 --adunare 2`); micro-lotul 0 pe zona lui de lot (după `acc`, una pe loc), pierderile
     lui aduse înapoi printr-o copie proprie; S141 / Q3 nu judecă; oracolul procesorului pe lotul dublu, QEMU
     `kronos-gpu-antrenare-513-q8-adunare-loturi`. Reparat tot acum: paginile de înregistrări ale adunării cu două locuri.
-    Urmează c (`ferestre.bin`, după răspunsul Kronos la S181 pasul 0), e (faza pe bucăți — nu mai e nevoie cu referința C)
-    și oprirea la buget. Plan: `docs/plans/P6-435.md`.
+    **c gata (12 dec):** `--ferestre-pachet` (ultimul cuvânt, pe o rulare lungă, fără `--date-reale`) = loturile din
+    `ferestre.bin` al pachetului, în ordinea buclei din Windows (sumă = `SHA256SUMS`, antetul = rețeta și rularea, K = 1,
+    datele = W2 după `index.json` `792e69dd…be29`, răspunsul Kronos 11 dec 17:15), QEMU `kronos-gpu-antrenare-513-ferestre`.
+    Urmează: oprirea la buget (Kronos se oprește după ceas) și punctele de control cu adunarea (acum nu se fac); e nu mai
+    trebuie (referința C = S181, fără bucăți). Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic (0x24 la
   60 °C) + punctul de control ~98 s / 1,1 GB. (1) 0x20: Cyber-GPU (`e967e32`): NU e dovedit fals (0x20 ține și memoria

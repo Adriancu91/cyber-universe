@@ -747,6 +747,16 @@ pub static TRAIN_513_START_PACKAGE: core::sync::atomic::AtomicBool = core::sync:
 /// and, in the test build, by `gpu loturi2-sim <0|1>`.
 pub static TRAIN_513_MICRO_DISTINCT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-435 c (C-197, centre note 11 Dec 10:55 (B); Kronos's answer 11 Dec 17:15: the W2 data = the `CYBERDATE` data,
+/// `index.json` SHA-256 `792e69dd…be29`): #513's long run takes its windows from the Kronos package's `ferestre.bin`
+/// (KFE1: the start of every window in the order the Windows loop draws them) instead of the generator's draw, so the
+/// OS run sees exactly Kronos's windows. The file's SHA-256 = its `SHA256SUMS` line, its header = the recipe's and the
+/// run's (lot, adunare, context; K = 1: the patch phase is not on the board), the data's `index.json` = W2's. Not with
+/// `--date-reale` (S141's draw). On the board the package is `antrenare_mini::PACHET_513_DIR`; in SIMULARE a window list
+/// made in memory over the test disk's data. Set only by the cycle (`test-placa … --pasi-513 N … --ferestre-pachet`)
+/// and, in the test build, by `gpu ferestre513-sim <0|1>`.
+pub static TRAIN_513_WINDOWS_PACKAGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

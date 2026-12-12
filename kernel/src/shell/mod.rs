@@ -1817,6 +1817,20 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu loturi2-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --pasi-513 N --adunare-loturi)\n");
         }
+        Some("ferestre513-sim") => {
+            // P6-435 c: test build only: a long run on the package's window list (1 = on, 0 = off; in SIMULARE a list
+            // made in memory over the test disk's data); on the stick it is `test-placa … --pasi-513 N … --ferestre-pachet`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu ferestre513-sim: ferestrele din pachetul Kronos = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu ferestre513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu ferestre513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --ferestre-pachet)\n");
+        }
         Some("norme513-sim") => {
             // P6-410: test build only: the group norms of #513's steps 1-10 for the next `antrenare-mini-sim vram-513…`
             // run (1 = on, 0 = off); on the stick it is `test-placa … --pasi-513 N --norme-grupuri`.

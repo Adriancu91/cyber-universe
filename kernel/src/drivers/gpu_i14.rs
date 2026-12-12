@@ -14206,8 +14206,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!("{}: kronos --gpu: {}: --adunare-loturi (P6-435 d) cere o rulare lunga (--pasi-513 N); NU A RULAT, nimic trimis", p, tag));
         return Ok(false);
     }
+    // P6-435 c (C-197, centre note 11 Dec 10:55 (B); Kronos 11 Dec 17:15: W2 = the `CYBERDATE` data): `--ferestre-pachet`
+    // = the windows of the package's `ferestre.bin`, in the Windows loop's order, instead of a generator's draw.
+    let pkg_windows = super::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.load(core::sync::atomic::Ordering::SeqCst);
+    if pkg_windows && (!long || real) {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --ferestre-pachet (P6-435 c) cere o rulare lunga (--pasi-513 N) fara --date-reale (ferestrele pachetului iau locul tragerii S141); NU A RULAT, nimic trimis",
+            p, tag
+        ));
+        return Ok(false);
+    }
     let per_step = if micro2 { 2 } else { 1 };
-    let micro_of = |d: Result<am::Loturi513, String>| d.and_then(|d| if micro2 { d.with_micro(2) } else { Ok(d) });
+    let micro_of =|d: Result<am::Loturi513, String>| d.and_then(|d| if micro2 { d.with_micro(2) } else { Ok(d) });
     let load_start = |a: &train::Arch| if board { am::package_start_513(a) } else { am::sim_package_start_513(a) };
     let mut real_w: Option<Vec<Vec<f32>>> = None;
     let data = if real {
@@ -14230,6 +14240,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             Err(e) => {
                 lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
+    } else if pkg_windows {
+        // P6-435 c: the package's windows (on the board the file in `PACHET_513_DIR`, the data = W2; in SIMULARE a list
+        // made in memory over the test disk's data, with its refusals checked first).
+        let got = if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
+        match got.and_then(|(d, line)| micro_of(Ok(d)).map(|d| (d, line))) {
+            Ok((d, line)) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
+                d
+            }
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: --ferestre-pachet (P6-435 c): NU A RULAT: {}; nimic trimis", p, tag, e));
                 return Ok(false);
             }
         }
@@ -16531,6 +16555,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-435 d: a run with two batches per step takes only a checkpoint of the same kind.
     if micro2 {
         ckpt_sig.push_str("; loturi diferite in adunare 2");
+    }
+    // P6-435 c: a run on the package's windows takes only a checkpoint of a run on the same kind of windows.
+    if pkg_windows {
+        ckpt_sig.push_str("; ferestre pachet");
     }
     let mut resume: Option<Resume513> = None;
     if let Some(why) = ckpt_off_why.filter(|w| !w.is_empty()) {
