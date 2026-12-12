@@ -125,6 +125,7 @@ kronos-gpu-antrenare-513-q8-wq 1900
 kronos-gpu-antrenare-513-q8-wqa 1900
 kronos-gpu-antrenare-513-q8-adunare 2700
 kronos-gpu-antrenare-513-q8-adunare-loturi 3600
+kronos-gpu-antrenare-513-q8-adunare-punct 9000
 kronos-gpu-antrenare-513-ferestre 3600
 kronos-gpu-antrenare-513-q8-cst 1900
 kronos-gpu-antrenare-513-q8-csw-lns 1900

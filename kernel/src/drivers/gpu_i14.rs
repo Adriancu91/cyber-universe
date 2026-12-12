@@ -16535,15 +16535,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // of its own continues from it: its weights go up with the arena, m and v right after, the oracle (SIMULARE) takes the
     // same state, and the steps go on from step K+1 with the same batches (the same S141 generator) — the same numbers as
     // a run that was never cut. Only the state the steps carry from one to the next lives in w, m, v (the f16 / 8-bit
-    // weight copies are made again by every step); the start-up copies of `--pas-v10-opt` and the accumulation are not.
+    // weight copies are made again by every step); the start-up copies of `--pas-v10-opt` are not (P6-435 g: the accumulation's `acc` is rewritten by every step).
     let ckpt_every = super::gpu_tur::TRAIN_513_CKPT_EVERY.load(core::sync::atomic::Ordering::SeqCst);
     let ckpt_cut = if board { 0 } else { super::gpu_tur::TRAIN_513_CKPT_CUT.load(core::sync::atomic::Ordering::SeqCst) };
     let ckpt_off_why = if !long || ckpt_every == 0 {
         Some("")
     } else if opt_map.is_some() {
         Some("nu cu --pas-v10-opt (copiile f16 de pornire nu sunt in w, m, v)")
-    } else if acc2.is_some() {
-        Some("nu cu adunarea gradientilor (--pas-q8-adunare-2)")
     } else if plan0.m == 0 || plan0.v == 0 {
         Some("m si v nu stau in arena")
     } else {
@@ -16552,6 +16550,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let ckpt_on = ckpt_off_why.is_none();
     let (ckpt_dir, ckpt_path) = ckpt_513_place(board);
     let mut ckpt_sig = ckpt_513_signature(&a, steps, bsz, tl, real, mixed, fa_on, lr_clock.as_ref(), pkg_start);
+    // P6-435 g (C-197, centre note 11 Dec 10:55 (B); the K1 row at lot 12 x 2): the accumulation carries nothing from one
+    // step to the next outside w, m, v (`acc` is written whole by micro-batch 0 of every step, `Accum`: "micro-batch 0
+    // writes its gradients straight into `acc`"; its unwritten rows stay the zeros of the start), so its checkpoints are
+    // the same three regions; a run with the accumulation takes only a checkpoint of a run with it (the loss is the mean
+    // of the micro-batches, the optimizer runs on S·2).
+    if acc2.is_some() {
+        ckpt_sig.push_str("; adunare 2");
+    }
     // P6-435 d: a run with two batches per step takes only a checkpoint of the same kind.
     if micro2 {
         ckpt_sig.push_str("; loturi diferite in adunare 2");

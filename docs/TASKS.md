@@ -110,8 +110,11 @@ Reguli:
     **f gata (12 dec):** oprirea la buget = cu `--rata-kronos`, rularea se oprește ca Kronos (înaintea unui pas, când
     ceasul ≥ bugetul rețetei; `N` din `--pasi-513 N` = cel mult); punctul final după pasul la care s-a oprit, notat
     `oprit = buget` (același rând pornit din nou o ia de la pasul 1); verdictul `B / B pasi (oprita la buget …)`, QEMU
-    `kronos-gpu-antrenare-513-buget`. Urmează **g**: punctele de control cu adunarea (acum nu se fac); e nu mai
-    trebuie (referința C = S181, fără bucăți). Plan: `docs/plans/P6-435.md`.
+    `kronos-gpu-antrenare-513-buget`. **g gata (12 dec):** punctele de control și cu adunarea (`--pas-q8-adunare-2`,
+    `--adunare-loturi`): `acc` e rescris întreg de fiecare pas, deci starea rămâne w, m, v; semnătura punctului `; adunare 2`;
+    QEMU `kronos-gpu-antrenare-513-q8-adunare-punct` (tăiată după pasul 2, reluată de la 1 = rularea fără pană, bit cu bit).
+    e nu mai trebuie (referința C = S181, fără bucăți). Din P6-435 nu mai rămâne cod: rândul K1 așteaptă pachetul S181 pe
+    `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
 - [x] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic (0x24 la
   60 °C) + punctul de control ~98 s / 1,1 GB. (1) 0x20: Cyber-GPU (`e967e32`): NU e dovedit fals (0x20 ține și memoria
