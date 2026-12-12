@@ -16917,9 +16917,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // the report.
     let clock_base_s = resume.as_ref().map_or(0.0, |r| r.secs);
     let clock_t0: core::cell::Cell<Option<u64>> = core::cell::Cell::new(None);
+    // P6-435 h: the µs the checkpoints took (copy + write) are left out of the recipe's clock: a run with checkpoints gets
+    // the same rates and the same budget of training time as one without (they are only for a power cut; Kronos's loop,
+    // `cyberspace` `module/model_trepte.py`, saves nothing inside its budget).
+    let clock_paused_us: core::cell::Cell<u64> = core::cell::Cell::new(0);
     let run_secs = || -> f64 {
         match clock_t0.get() {
-            Some(t) => clock_base_s + crate::time::since_boot_us().unwrap_or(t).saturating_sub(t) as f64 / 1e6,
+            Some(t) => clock_base_s + crate::time::since_boot_us().unwrap_or(t).saturating_sub(t).saturating_sub(clock_paused_us.get()) as f64 / 1e6,
             None => clock_base_s,
         }
     };
@@ -18247,6 +18251,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 });
                 // The checkpoint is not part of the next step's time; the list's clock sees progress.
                 prev_done = crate::time::since_boot_us();
+                // P6-435 h: nor of the recipe's clock (only once the clock runs).
+                if clock_t0.get().is_some() {
+                    clock_paused_us.set(clock_paused_us.get() + prev_done.unwrap_or(c_k2).saturating_sub(c_k0));
+                }
                 let _ = crate::shell::auto::push_safety_clock(STEP_SAFETY_MS);
             }
             let oracle_part = match oracle.as_mut() {
@@ -18366,6 +18374,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     // P6-426: the checkpoints, the simulated cut, and (a resumed run) the final checkpoint against an uncut run's.
+    let ckpt_count = ckpt_rows.len();
     if ckpt_on {
         lines.append(&mut ckpt_rows);
         if let Some(k) = cut_after {
@@ -18405,6 +18414,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     p, tag, from + 1, rates[from], top, top_k + 1, to, rates[to - 1], run_secs(), c.budget_s,
                     if clock_base_s > 0.0 { format!(" (reluat la {:.1} s)", clock_base_s) } else { String::new() }
                 ));
+                // P6-435 h: the time the checkpoints took, left out of the clock.
+                if ckpt_on {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: ceasul retetei fara punctele de control (P6-435 h): punctele acestei porniri {}, {} ms scosi din ceas (rata si bugetul = ale rularii fara puncte)",
+                        p, tag, ckpt_count, clock_paused_us.get() / 1000
+                    ));
+                }
             }
         }
         // P6-410: the group rows checked against the step's own norm (`res[0]`): sqrt(sum of the groups) = the norm.
