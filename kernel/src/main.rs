@@ -1366,6 +1366,42 @@ fn test_fat_write() {
     fs::rename("/disk/scris/gol2", "/disk/scris/multe/gol2").expect("test: mutare director gol");
     assert!(fs::read_all("/disk/salut.txt").unwrap() == b"salut de pe disc\n", "fisierele vechi s-au stricat");
     info!("test: scriere FAT32 OK (nume scurte si lungi, 10000 octeti peste clustere, gol, stergere, director marit, director redenumit si mutat)");
+    // P6-442 (C-197: the board's 1.1 GB checkpoint still ~65 s): the SATA commands of a big write (1 MiB in 64 KiB pieces
+    // = 2048 clusters of 512 bytes) and of its removal. Before: every new cluster linked again one by one (~4 one-sector
+    // commands per cluster) and freed one by one (~4 more); now one read + write per FAT sector (128 clusters) and copy.
+    {
+        use core::sync::atomic::Ordering::Relaxed;
+        let big: alloc::vec::Vec<u8> = (0..1usize << 20).map(|i| ((i * 31) ^ (i >> 9)) as u8).collect();
+        let clusters = big.len() / 512;
+        for (path, keep) in [("/disk/scris/mare.bin", true), ("/disk/scris/mare-sters.bin", false)] {
+            fs::create(path, Kind::File).unwrap();
+            let c0 = drivers::ahci::COMMANDS.load(Relaxed);
+            for (k, piece) in big.chunks(64 * 1024).enumerate() {
+                assert!(fs::write(path, (k * 64 * 1024) as u64, piece) == Ok(piece.len()), "scrierea mare");
+            }
+            let c1 = drivers::ahci::COMMANDS.load(Relaxed);
+            assert!(fs::read_all(path).unwrap() == big, "citirea mare dupa scriere");
+            let w = c1 - c0;
+            assert!(w * 2 <= clusters as u64, "test: fat mare P6-442: {} comenzi SATA pentru {} clustere scrise (astept cel mult {})", w, clusters, clusters / 2);
+            if keep {
+                info!("test: fat P6-442: scrierea a 1 MiB ({} clustere, bucati de 64 KiB): {} comenzi SATA", clusters, w);
+                continue;
+            }
+            let c2 = drivers::ahci::COMMANDS.load(Relaxed);
+            fs::remove(path).expect("test: stergerea fisierului mare");
+            let r = drivers::ahci::COMMANDS.load(Relaxed) - c2;
+            assert!(r * 16 <= clusters as u64, "test: fat P6-442: {} comenzi SATA pentru {} clustere sterse (astept cel mult {})", r, clusters, clusters / 16);
+            assert!(fs::read_all(path) == Err(FsError::NotFound), "fisierul mare sters inca exista");
+            info!("test: fat P6-442: stergerea a {} clustere: {} comenzi SATA", clusters, r);
+        }
+        // A shorter truncate frees the rest one FAT sector at a time too (the file keeps its first 100 000 bytes).
+        let c3 = drivers::ahci::COMMANDS.load(Relaxed);
+        fs::truncate("/disk/scris/mare.bin", 100_000).expect("test: scurtarea fisierului mare");
+        let t = drivers::ahci::COMMANDS.load(Relaxed) - c3;
+        assert!(t * 16 <= clusters as u64, "test: fat P6-442: {} comenzi SATA la scurtare", t);
+        assert!(fs::read_all("/disk/scris/mare.bin").unwrap() == big[..100_000], "fisierul scurtat");
+        info!("test: fat P6-442: scurtarea la 100000 de octeti: {} comenzi SATA; fat mare P6-442 OK", t);
+    }
     // P6-100: fs::flush reaches the SATA disk as FLUSH CACHE EXT (QEMU's disk accepts it).
     let before = drivers::ahci::FLUSHES.load(core::sync::atomic::Ordering::Relaxed);
     fs::flush("/disk/scris").expect("test: golirea discului SATA");

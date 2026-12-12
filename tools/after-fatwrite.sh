@@ -29,4 +29,14 @@ n="$(mdir -b -i "$IMG@@1M" ::/scris/multe | wc -l)"
 # P6-61: the folder renamed and moved by the kernel (fsck.fat above checked its "..").
 [[ "$(mtype -i "$IMG@@1M" ::/mutat/b.txt)" == "b" ]] || fail "mutat/b.txt lipsește sau are alt conținut"
 mdir -b -i "$IMG@@1M" ::/scris | grep -qi "dosar" && fail "numele vechi al dosarului a rămas"
+# P6-442: the big file written in 64 KiB pieces, then cut to 100 000 bytes; its twin removed (fsck.fat above checked
+# that the freed clusters and the FSInfo count agree).
+mcopy -i "$IMG@@1M" "::/scris/mare.bin" "$TMP/mare.bin" || fail "scris/mare.bin lipsește"
+python3 - "$TMP/mare.bin" <<'PY' || fail "conținutul lui scris/mare.bin"
+import sys
+data = open(sys.argv[1], "rb").read()
+want = bytes((((i * 31) ^ (i >> 9)) & 0xFF) for i in range(100000))
+sys.exit(0 if data == want else 1)
+PY
+mdir -b -i "$IMG@@1M" ::/scris | grep -qi "mare-sters" && fail "mare-sters.bin nu a fost șters"
 echo "[after-fatwrite] fsck.fat curat, fișierele scrise de nucleu se citesc corect în Linux"

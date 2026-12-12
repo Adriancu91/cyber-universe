@@ -18168,9 +18168,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             ckpt_final = Some(sv.sha.clone());
                         }
                         format!(
-                            "{}: kronos --gpu: {}: punct de control dupa pasul {}: {} MiB {}, sha256 {}, recitit; copia VRAM -> RAM {} ms, scrierea {} ms{}",
+                            "{}: kronos --gpu: {}: punct de control dupa pasul {}: {} MiB {}, sha256 {}, recitit; copia VRAM -> RAM {} ms, scrierea {} ms {}{}",
                             p, tag, step, sv.bytes >> 20, if sv.chunks == 0 { String::from("intr-un fisier") } else { format!("in {} bucati", sv.chunks) }, &sv.sha[..16],
-                            c_k1.saturating_sub(c_k0) / 1000, c_k2.saturating_sub(c_k1) / 1000,
+                            c_k1.saturating_sub(c_k0) / 1000, c_k2.saturating_sub(c_k1) / 1000, sv.parts(),
                             if bad_n == 0 { String::new() } else { format!("; ATENTIE: {} valori care nu sunt numere", bad_n) }
                         )
                     }

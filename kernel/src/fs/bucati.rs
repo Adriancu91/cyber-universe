@@ -125,6 +125,19 @@ fn old_name(path: &str) -> String {
 /// content goes to `path.nou` and is flushed; the old file becomes `path.vechi`; `path.nou` becomes `path`; a flush;
 /// `path.vechi` is removed; a last flush. `recover` finishes or undoes a rewrite cut in the middle.
 pub fn write_safe(path: &str, data: &[u8]) -> Result<(), FsError> {
+    write_safe_parts(path, data).map(|_| ())
+}
+
+/// P6-442: `write_safe`, saying where the time went (ms): [0] the new content written, [1] its flush + the renames +
+/// their flush, [2] the old version removed + the last flush (0 when the clock gives nothing).
+pub fn write_safe_parts(path: &str, data: &[u8]) -> Result<[u64; 3], FsError> {
+    let mut ms = [0u64; 3];
+    let mut mark = crate::time::since_boot_us();
+    let mut lap = |i: usize, ms: &mut [u64; 3]| {
+        let now = crate::time::since_boot_us();
+        ms[i] = mark.zip(now).map_or(0, |(a, b)| b.saturating_sub(a) / 1000);
+        mark = now;
+    };
     recover(path)?;
     let (new, old) = (new_name(path), old_name(path));
     if super::kind(&new).is_ok() {
@@ -134,6 +147,7 @@ pub fn write_safe(path: &str, data: &[u8]) -> Result<(), FsError> {
     if super::write(&new, 0, data)? != data.len() {
         return Err(FsError::NoSpace);
     }
+    lap(0, &mut ms);
     super::flush(&new)?;
     let had_old = super::kind(path).is_ok();
     if had_old {
@@ -141,11 +155,13 @@ pub fn write_safe(path: &str, data: &[u8]) -> Result<(), FsError> {
     }
     super::rename(&new, path)?;
     super::flush(path)?;
+    lap(1, &mut ms);
     if had_old {
         super::remove(&old)?;
         super::flush(path)?;
     }
-    Ok(())
+    lap(2, &mut ms);
+    Ok(ms)
 }
 
 /// What `recover` did.

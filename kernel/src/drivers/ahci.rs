@@ -42,6 +42,9 @@ const SMART_READ_THRESHOLDS: u8 = 0xD1;
 const SMART_RETURN_STATUS: u8 = 0xDA;
 /// P6-100: FLUSH CACHE EXT commands that succeeded since start-up (the scenarios check that one was sent).
 pub static FLUSHES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// P6-442 (C-197: the checkpoint still ~65 s): ATA commands sent since start-up (the `fatwrite` scenario counts the
+/// commands of a big write and of its removal).
+pub static COMMANDS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 /// P6-438 (C-197, the checkpoint written at ~11 MB/s on the workstation's SATA disk): up to this many 4 KiB DMA frames
 /// per command, one PRDT entry each (the frames need not be contiguous; AHCI 1.3.1 §4.2.3). 32 frames = 128 KiB = 256
 /// sectors per command, in place of one 4 KiB frame (8 sectors) before: ~16 times fewer commands for a large write.
@@ -134,6 +137,7 @@ impl Port {
         if !wait(|| rd(self.regs + P_TFD) & 0x88 == 0) {
             return Err(BlockError::OutOfRange); // still busy from before
         }
+        COMMANDS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let mut fis = [0u8; 20];
         fis[0] = 0x27; // register FIS, host to device
         fis[1] = 0x80; // this is a command

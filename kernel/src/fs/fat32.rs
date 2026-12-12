@@ -559,15 +559,44 @@ impl Fat32 {
         Ok(got)
     }
 
-    /// Marks every cluster of the chain starting at `first` as free.
+    /// Marks every cluster of the chain starting at `first` as free. P6-442 (C-197: removing the old 1.1 GB checkpoint
+    /// generation): one read + one write per FAT sector and copy (128 clusters per sector), as `alloc_run`, in place of a
+    /// read + write per cluster and copy. The callers removed the directory entry (or cut the chain) first, so a stop in
+    /// between leaves only lost clusters (fsck takes them back), as before.
     fn free_chain(&self, first: u32) -> Result<(), FsError> {
         let mut chain = Vec::new();
         self.walk(first, |c| {
             chain.push(c);
             Ok(true)
         })?;
-        for &c in &chain {
-            self.set_fat(c, 0)?;
+        if chain.is_empty() {
+            return Ok(());
+        }
+        *self.read_at.lock() = (0, 0, 0); // a chain changed: the saved read position may be wrong now
+        let per_sector = (SECTOR / 4) as u32;
+        chain.sort_unstable();
+        chain.dedup();
+        let mut sector = [0u8; SECTOR];
+        let mut k = 0;
+        while k < chain.len() {
+            let sec = chain[k] / per_sector;
+            let end = chain[k..].iter().position(|&c| c / per_sector != sec).map_or(chain.len(), |e| k + e);
+            for copy in 0..self.fats {
+                let lba = self.fat_start + copy * self.fat_size + sec as u64;
+                self.dev.read(lba, &mut sector).map_err(io)?;
+                for &c in &chain[k..end] {
+                    let at = (c % per_sector) as usize * 4;
+                    let old = u32_at(&sector, at);
+                    sector[at..at + 4].copy_from_slice(&(old & 0xF000_0000).to_le_bytes());
+                }
+                let mut cache = self.fat_cache.lock();
+                if cache.0 == lba {
+                    cache.0 = u64::MAX; // written below; read again next time
+                }
+                drop(cache);
+                self.dev.write(lba, &sector).map_err(io)?;
+            }
+            k = end;
         }
         self.update_fsinfo(chain.len() as i64)
     }
@@ -823,9 +852,11 @@ impl FileSystem for Fat32 {
         if !run.is_empty() {
             self.dev.write(run_lba, &run).map_err(io)?;
         }
-        // 3. FAT: link the new clusters after the old ones.
-        for i in old_len.max(1)..chain.len() {
-            self.set_fat(chain[i - 1], chain[i])?;
+        // 3. FAT: link the new clusters after the old ones. P6-442: `alloc_run` already linked the new clusters among
+        //    themselves (and marked the last one as the end), so only the old last cluster -> the first new one is left
+        //    (before: every new cluster again, one sector read + write per FAT copy each — ~4 commands per cluster).
+        if old_len >= 1 && chain.len() > old_len {
+            self.set_fat(chain[old_len - 1], chain[old_len])?;
         }
         // 4. Directory entry: first cluster and size.
         self.update_entry(&e, chain.first().copied().unwrap_or(0), new_size as u32)?;
@@ -863,10 +894,8 @@ impl FileSystem for Fat32 {
             }
         } else if keep < chain.len() {
             self.set_fat(chain[keep - 1], EOC_MARK)?;
-            for &c in &chain[keep..] {
-                self.set_fat(c, 0)?;
-            }
-            self.update_fsinfo((chain.len() - keep) as i64)?;
+            // P6-442: the cut-off rest is still a chain of its own: freed one FAT sector at a time.
+            self.free_chain(chain[keep])?;
         }
         Ok(())
     }
