@@ -6,6 +6,20 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-12 06:35 – 08:05 RO** — **P6-435 f** (`0717e4f`): **oprirea la buget**, ca Kronos (`gpu-compute::run_loop`:
+  înaintea unui pas, oprire când ceasul ≥ bugetul rețetei). Cu `--rata-kronos` e implicită: `N` din `--pasi-513 N` = cel mult.
+  - Decizia pentru pasul următor se ia unde s-ar pregăti (același moment cu rata lui; cu două locuri în timpul pasului
+    dinainte); un pas pregătit rulează mereu. Punctul final = după pasul la care s-a oprit, cu cheia `oprit = buget`
+    (același rând pornit din nou îl ia drept rulare terminată → de la pasul 1). Verdictul: `B / B pasi (oprita la bugetul
+    retetei dupa pasul B din N)`; rândul `oprirea la buget …` (sau „bugetul NU a fost atins”, dacă rândul cere prea puțini pași).
+  - QEMU `kronos-gpu-antrenare-513-buget` (nou; `gpu buget513-sim 3` pe 4 pași, două locuri, puncte la 4: pașii 1–3, punctul
+    final după 3, a doua rulare a aceluiași rând pornește de la 1) și `kronos-gpu-antrenare-513-rata` TREC. Nimic nou pe
+    placă până la rândul K1 (fără `--rata-kronos` nu se schimbă nimic); fără `[candidat]`.
+  - Rândul K1 de mai târziu (pachetul `S181_R0_t152_s1163_start` pe `CYBERDATE` = „da”-ul lui Adrian; după proba de memorie
+    la lot 12; acum se oprește singur la 152 min):
+    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 12 --pasi-513 26000 --rata-kronos --start-pachet --adunare-loturi --ferestre-pachet`
+  - CI: **676** (`0717e4f`) = verificarea lui P6-442 + P6-435 c + f (675 anulat de push sau terminat); **673** (Release la
+    cerere, `13d5de2`): părțile reluate încă rulau la 07:54 (restul verzi).
 - **2026-12-12 04:35 – 05:52 RO** — **P6-435 c** (`0731e52`): răspunsul Kronos la întrebarea W2 era deja în hub (jurnalul
   Kronos 11 dec 17:15, `stare/kronos.md`): datele în care arată `ferestre.bin` = cele de pe `CYBERDATE` dacă `index.json`
   are SHA-256 `792e69dd…be29`. Sesiunea trecută îl crezuse lipsă.
@@ -43,12 +57,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   ce e pornită. `13d5de2` `[candidat]`. **CI 670** roșu (`https-real` = internetul CI, `kronos-kgr-1` = limita 60 s;
   TUF verde pe același cod) → `kronos-kgr-1` cu 120 s; os-670 NU există. QEMU `ghpush`, `kronos-gpu-antrenare-513-tablou`,
   `kronos-kgr-1`, `boot` 4 / 4. **CI 673** (la cerere, `13d5de2`) = viitorul Release pentru treapta 3A bis; CI 672 (push).
-- **2026-12-11 22:35 – 23:10 RO** — **P6-440**: predarea laboratorului P6-TUF-89 pasul 1 (`std`-ul Rust adevărat, D-018)
-  unită în `main` (`ac502a7`; `std-cyber/`, `tools/std-cyber.sh`, `/bin/hello-std`, scenariul `std-hello`). Construirea
-  instalează singură `nightly-2026-12-04` + `rust-src`. QEMU `std-hello`, `boot`, `kgb`, `fire` TREC. Nimic nou pe placă.
-  `os-668` (noaptea, codul `d731519`) anunțat GATA DE TEST. CI 669 anulat de push; **CI 671** (`ac502a7`) = verificarea
-  lui `cb145cf` + `std`; **CI 670** (la cerere, `cb145cf`) = viitorul `os-670` pentru treapta 3A bis.
-- Sesiunile 11 dec 18:35 (P6-438 + P6-439), 14:35 (P6-435 d + P6-437), 08:35 (P6-435 a), 12:35 (P6-435 b) și cele mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 11 dec 22:35 (P6-440), 18:35 (P6-438 + P6-439), 14:35 (P6-435 d + P6-437), 08:35 (P6-435 a), 12:35 (P6-435 b) și cele mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -72,12 +81,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 673 (la cerere, `13d5de2`; la 03:50 încă în coadă după CI 672 = push) și CI-ul push-ului
-  P6-442 — roșu → (a) (un roșu pe `std-hello` / la construirea std = al laboratorului; `https-real` = internetul CI, se reia
-  partea); verde 673 → `GATA DE TEST: os-673` în hub + `RELEASES_PASTRATE.md` (treapta 4 pe el, P6-442 NU e în el).
-  CI 675 (`0731e52`) roșu → (a). **P6-435 c gata (12 dec)**; ce mai lipsește pentru K1 la 2 h în OS: **oprirea la buget**
-  (Kronos se oprește după 152 min, OS-ul după N pași) și **punctele de control cu adunarea** (acum nu se fac) — de pus în
-  Coadă ca P6-435 f / g; e nu mai trebuie (referința C = S181, fără bucăți).
+  **Sesiunea următoare:** CI 673 (la cerere, `13d5de2`, părțile reluate) și CI 676 (`0717e4f`) — roșu → (a) (un roșu pe
+  `std-hello` / la construirea std = al laboratorului; `https-real` = internetul CI, se reia partea); verde 673 →
+  `GATA DE TEST: os-673` în hub + `RELEASES_PASTRATE.md` (treapta 4 pe el, P6-442 NU e în el). Apoi **P6-435 g**: punctele
+  de control cu adunarea (`--pas-q8-adunare-2`: acum `--punct-513` e primit, dar nu scrie nimic → o rulare de 2 h la lot
+  12 × 2 nu se poate relua după o pană; de salvat și `acc`? nu: `acc` se golește la fiecare pas — de verificat; m, v, w ca
+  azi). **P6-435 c și f gata (12 dec)**; e nu mai trebuie (referința C = S181, fără bucăți).
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
   **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
   Proba `paznic proba-nucleu` o pornește centrul pe **`os-665`** (GATA DE TEST din 11 dec 13:10).
