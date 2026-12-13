@@ -35,7 +35,9 @@ Reguli:
   - [x] **2.3 a = P6-456** TLS 1.3 în nucleu: `net/tls_link.rs` (`with_tls`: DNS → TCP → clientul nostru `tls/`, rădăcinile
     din `/etc/certs`, ora UTC și cu ceasul plăcii pe ora locală). QEMU `https-nucleu` (pagina întreagă, nume greșit refuzat),
     `https`, `ceas`, `blocare`, `boot`, `telecomanda`. Nimic nou pentru placă. Plan: `docs/plans/P6-456.md`.
-  - [ ] **2.3 b** sesiunea telecomenzii peste orice transport (`Link`: TCP direct sau TLS), neschimbată octet cu octet. P6-455 §5.
+  - [x] **2.3 b = P6-457** sesiunea telecomenzii peste orice „țeavă” (`telecomanda::Pipe`; azi `TcpPipe`, la 2.3 c legătura
+    TLS spre releu): pauza după chei greșite, strângerea de mână și sesiunea sunt aceleași, octet cu octet. QEMU `telecomanda`,
+    `telecomanda-fereastra`. Nimic nou pentru placă. Plan: `docs/plans/P6-457.md`.
   - [ ] **2.3 c** clientul releului (`telecomanda releu porneste`, refacerea, jurnalul) + releul de probă pe gazdă — după ce
     laboratorul confirmă forma releului (P6-455 §6).
   - [ ] **2.3 d** pornirea singură cu `telecomanda.releu` pe stick; apoi proba reală (după releul laboratorului și Funnel).

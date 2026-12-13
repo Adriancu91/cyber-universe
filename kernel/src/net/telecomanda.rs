@@ -225,32 +225,58 @@ fn service() {
     crate::info!("telecomanda: oprit");
 }
 
-fn read_exact(id: u32, got: &mut Vec<u8>, n: usize, deadline: u64) -> bool {
+/// The pipe a session runs over (P6-457, PLAN-OS 2.3 b): today the TCP connection the service accepted; the TLS link
+/// the OS opens to the relay on the lab laptop (2.3 c) is the second one. The session itself is the same on both.
+pub trait Pipe {
+    /// Sends all of `data` within `timeout_ms`; false = the pipe is broken.
+    fn send(&mut self, data: &[u8], timeout_ms: u64) -> bool;
+    /// What arrived, waiting up to `wait_ms`: `Ok(empty)` = the other side closed, `Err(true)` = nothing yet,
+    /// `Err(false)` = the pipe is broken.
+    fn recv(&mut self, wait_ms: u64) -> Result<Vec<u8>, bool>;
+}
+
+/// A connection accepted on the listening port.
+struct TcpPipe(u32);
+
+impl Pipe for TcpPipe {
+    fn send(&mut self, data: &[u8], timeout_ms: u64) -> bool {
+        tcp::send(self.0, data, timeout_ms).is_ok()
+    }
+    fn recv(&mut self, wait_ms: u64) -> Result<Vec<u8>, bool> {
+        match tcp::recv(self.0, 2048, wait_ms) {
+            Ok(d) => Ok(d),
+            Err(tcp::Error::Timeout) => Err(true),
+            Err(_) => Err(false),
+        }
+    }
+}
+
+fn read_exact(pipe: &mut dyn Pipe, got: &mut Vec<u8>, n: usize, deadline: u64) -> bool {
     while got.len() < n {
         if now_ms() >= deadline || STOP.load(Ordering::Acquire) {
             return false;
         }
-        match tcp::recv(id, 2048, 100) {
+        match pipe.recv(100) {
             Ok(d) if d.is_empty() => return false,
             Ok(d) => got.extend_from_slice(&d),
-            Err(tcp::Error::Timeout) => {}
-            Err(_) => return false,
+            Err(true) => {}
+            Err(false) => return false,
         }
     }
     true
 }
 
 /// Same as the remote console's: `Ok(bytes after AUTH)`, `Err(true)` = wrong key, `Err(false)` = nothing in time.
-fn handshake(id: u32, ch_out: &mut Option<Channel>) -> Result<Vec<u8>, bool> {
+fn handshake(pipe: &mut dyn Pipe, ch_out: &mut Option<Channel>) -> Result<Vec<u8>, bool> {
     let deadline = now_ms() + HANDSHAKE_MS;
     let ours = Hello::new();
     let mut hello = Vec::from(GREETING.as_bytes());
     hello.extend_from_slice(&ours.bytes);
-    if tcp::send(id, &hello, 5000).is_err() {
+    if !pipe.send(&hello, 5000) {
         return Err(false);
     }
     let mut got = Vec::new();
-    if !read_exact(id, &mut got, HELLO_LEN, deadline) {
+    if !read_exact(pipe, &mut got, HELLO_LEN, deadline) {
         return Err(false);
     }
     let mut client = [0u8; HELLO_LEN];
@@ -265,7 +291,7 @@ fn handshake(id: u32, ch_out: &mut Option<Channel>) -> Result<Vec<u8>, bool> {
             Ok(Some(_)) | Err(_) => return Err(true),
             Ok(None) => {
                 let have = inbox.len();
-                if have > INBOX_MAX || !read_exact(id, &mut inbox, have + 1, deadline) {
+                if have > INBOX_MAX || !read_exact(pipe, &mut inbox, have + 1, deadline) {
                     return Err(have > 0);
                 }
             }
@@ -279,26 +305,30 @@ fn connection(id: u32, in_row: &mut u32, paused_until: &mut u64) {
     let (addr, port) = tcp::peer(id).unwrap_or(([0; 4], 0));
     let who = format!("{}:{}", ip(addr), port);
     crate::info!("telecomanda: conexiune de la {}", who);
+    let close_ms = serve(&mut TcpPipe(id), &who, Some((addr, port)), in_row, paused_until);
+    tcp::close(id, close_ms);
+}
+
+/// One connection, whatever its pipe: the pause after wrong keys, the handshake, the session. `client` is the address
+/// shown by `telecomanda stare` (None through the relay). Returns how long the caller should wait for the close (ms).
+fn serve(pipe: &mut dyn Pipe, who: &str, client: Option<(super::Ipv4, u16)>, in_row: &mut u32, paused_until: &mut u64) -> u64 {
     if now_ms() < *paused_until {
         let secs = (*paused_until - now_ms()).div_ceil(1000);
-        let _ = tcp::send(id, format!("{}REFUZAT: prea multe chei gresite; mai incearca peste {} s\n", GREETING, secs).as_bytes(), 5000);
-        tcp::close(id, 1000);
+        let _ = pipe.send(format!("{}REFUZAT: prea multe chei gresite; mai incearca peste {} s\n", GREETING, secs).as_bytes(), 5000);
         crate::warn!("telecomanda: {} refuzat: pauza dupa {} chei gresite ({} s ramase)", who, FAILS_IN_ROW, secs);
-        return;
+        return 1000;
     }
     let mut channel = None;
-    let early = match handshake(id, &mut channel) {
+    let early = match handshake(pipe, &mut channel) {
         Ok(early) => early,
         Err(false) => {
             crate::warn!("telecomanda: {} nu a trimis cheia la timp", who);
-            tcp::close(id, 500);
-            return;
+            return 500;
         }
         Err(true) => {
             *in_row += 1;
             let total = FAILS.fetch_add(1, Ordering::Relaxed) + 1;
-            let _ = tcp::send(id, b"GRESIT\n", 5000);
-            tcp::close(id, 1000);
+            let _ = pipe.send(b"GRESIT\n", 5000);
             crate::warn!("telecomanda: cheie gresita de la {} ({} la rand, {} in total)", who, in_row, total);
             if *in_row >= FAILS_IN_ROW {
                 *in_row = 0;
@@ -309,34 +339,34 @@ fn connection(id: u32, in_row: &mut u32, paused_until: &mut u64) {
                 crate::warn!("telecomanda: {} chei gresite: opresc serviciul (`telecomanda porneste` il reporneste)", total);
                 STOP.store(true, Ordering::Release);
             }
-            return;
+            return 1000;
         }
     };
-    let Some(mut ch) = channel else { return };
+    let Some(mut ch) = channel else { return 500 };
     *in_row = 0;
     SESSIONS.fetch_add(1, Ordering::Relaxed);
-    *CLIENT.lock() = Some((addr, port));
+    *CLIENT.lock() = client;
     crate::info!("telecomanda: sesiune deschisa pentru {} (criptata, doar vedere)", who);
-    let (frames, bytes, why) = session(id, &mut ch, early);
+    let (frames, bytes, why) = session(pipe, &mut ch, early);
     if CONTROL.swap(false, Ordering::AcqRel) {
         crate::info!("telecomanda: control oprit (sesiunea s-a inchis)");
     }
     *CLIENT.lock() = None;
-    tcp::close(id, 2000);
     crate::info!("telecomanda: sesiune inchisa ({}): {} cadre, {} KiB trimisi; {}", who, frames, bytes / 1024, why);
+    2000
 }
 
 /// One message (4 bytes of length + body), sealed into records and sent.
-fn send_msg(id: u32, ch: &mut Channel, body: &[u8]) -> Option<usize> {
+fn send_msg(pipe: &mut dyn Pipe, ch: &mut Channel, body: &[u8]) -> Option<usize> {
     let mut plain = Vec::with_capacity(4 + body.len());
     plain.extend_from_slice(&(body.len() as u32).to_le_bytes());
     plain.extend_from_slice(body);
     let wire = ch.seal_all(&plain);
-    tcp::send(id, &wire, SEND_MS).ok().map(|_| wire.len())
+    pipe.send(&wire, SEND_MS).then_some(wire.len())
 }
 
 /// The viewer's session: frames out, `verifica` / `gata` in. Returns (frames sent, bytes sent, why it ended).
-fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'static str) {
+fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'static str) {
     let mut sent = 0usize;
     let mut frames = 0u32;
     let mut tracker: Option<Tracker> = None;
@@ -348,17 +378,17 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
     let mut hidden = false;
     let mut next_busy = 0u64;
     let hello = b"TXT OK: Cyber Universe OS, ecranul (criptat, doar vedere; `control` cere parola unica pentru tastatura si mouse)";
-    match send_msg(id, ch, hello) {
+    match send_msg(pipe, ch, hello) {
         Some(n) => sent += n,
         None => return (0, 0, "clientul nu a primit salutul"),
     }
     loop {
         if STOP.load(Ordering::Acquire) {
-            let _ = send_msg(id, ch, b"TXT telecomanda: serviciul a fost oprit");
+            let _ = send_msg(pipe, ch, b"TXT telecomanda: serviciul a fost oprit");
             return (frames, sent, "serviciul a fost oprit");
         }
         if now_ms() - started > SESSION_MS {
-            let _ = send_msg(id, ch, b"TXT telecomanda: 4 ore: inchid sesiunea (conecteaza-te din nou)");
+            let _ = send_msg(pipe, ch, b"TXT telecomanda: 4 ore: inchid sesiunea (conecteaza-te din nou)");
             return (frames, sent, "4 ore");
         }
         // The board got busy while someone controls: back to view only, at once.
@@ -367,7 +397,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
             if let Some(why) = busy() {
                 CONTROL.store(false, Ordering::Release);
                 crate::info!("telecomanda: control oprit: {} (raman doar vedere)", why);
-                let _ = send_msg(id, ch, format!("TXT CONTROL OPRIT: {} (raman doar vedere)", why).as_bytes());
+                let _ = send_msg(pipe, ch, format!("TXT CONTROL OPRIT: {} (raman doar vedere)", why).as_bytes());
             }
         }
         // What the client asked for.
@@ -402,7 +432,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
             }
         }
         for a in answers {
-            match send_msg(id, ch, a.as_bytes()) {
+            match send_msg(pipe, ch, a.as_bytes()) {
                 Some(n) => sent += n,
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
@@ -422,14 +452,14 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
                 crate::info!("telecomanda: ecranul se vede din nou");
                 b"TXT VAZUT: ecranul se trimite din nou"
             };
-            match send_msg(id, ch, note) {
+            match send_msg(pipe, ch, note) {
                 Some(n) => sent += n,
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
         }
         if hidden && check {
             check = false;
-            match send_msg(id, ch, b"TXT ASCUNS: verificarea dupa ce parola nu mai e pe ecran") {
+            match send_msg(pipe, ch, b"TXT ASCUNS: verificarea dupa ce parola nu mai e pe ecran") {
                 Some(n) => sent += n,
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
@@ -447,7 +477,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
                 return (frames, sent, "ecran prea mic");
             };
             if !frame.tiles.is_empty() || check {
-                match send_msg(id, ch, &frame.encode_packed()) {
+                match send_msg(pipe, ch, &frame.encode_packed()) {
                     Some(n) => sent += n,
                     None => return (frames, sent, "clientul nu mai primeste"),
                 }
@@ -460,7 +490,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
                 let mut body = Vec::from(&b"HSH "[..]);
                 body.extend_from_slice(&frame.number.to_le_bytes());
                 body.extend_from_slice(&screen_hash(&px, w, w as u32, h as u32).to_le_bytes());
-                match send_msg(id, ch, &body) {
+                match send_msg(pipe, ch, &body) {
                     Some(n) => sent += n,
                     None => return (frames, sent, "clientul nu mai primeste"),
                 }
@@ -468,11 +498,11 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
             }
             drop(px);
         }
-        match tcp::recv(id, 2048, 50) {
+        match pipe.recv(50) {
             Ok(d) if d.is_empty() => return (frames, sent, "clientul a inchis"),
             Ok(d) => inbox.extend_from_slice(&d),
-            Err(tcp::Error::Timeout) => {}
-            Err(_) => return (frames, sent, "conexiunea s-a rupt"),
+            Err(true) => {}
+            Err(false) => return (frames, sent, "conexiunea s-a rupt"),
         }
     }
 }
