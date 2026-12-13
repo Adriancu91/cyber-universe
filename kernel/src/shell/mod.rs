@@ -1827,11 +1827,17 @@ fn gpu(args: &[&str]) {
             // `test-placa … --pas-q8-adunare-2 … --pasi-513 N … --adunare-loturi`.
             #[cfg(feature = "test-gpu-sim")]
             match args.get(1).copied() {
-                Some(v @ ("0" | "1")) if args.len() == 2 => {
-                    crate::drivers::gpu_tur::TRAIN_513_MICRO_DISTINCT.store(v == "1", core::sync::atomic::Ordering::SeqCst);
-                    out!("gpu loturi2-sim: loturi diferite in adunare = {}\n", if v == "1" { "DA" } else { "NU" });
+                // P6-447: 4 = four different batches per step (`--adunare-loturi-4`).
+                Some(v @ ("0" | "1" | "4")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_MICRO_DISTINCT.store(v != "0", core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_MICRO_N.store(if v == "4" { 4 } else { 2 }, core::sync::atomic::Ordering::SeqCst);
+                    match v {
+                        "4" => out!("gpu loturi2-sim: loturi diferite in adunare = DA, 4 pe pas\n"),
+                        "1" => out!("gpu loturi2-sim: loturi diferite in adunare = DA\n"),
+                        _ => out!("gpu loturi2-sim: loturi diferite in adunare = NU\n"),
+                    }
                 }
-                _ => out!("folosire: gpu loturi2-sim <0|1>\n"),
+                _ => out!("folosire: gpu loturi2-sim <0|1|4>\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu loturi2-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --pasi-513 N --adunare-loturi)\n");

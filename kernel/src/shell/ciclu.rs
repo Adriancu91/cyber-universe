@@ -288,9 +288,11 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         [rest @ .., "--ferestre-pachet"] => (rest, true),
         f => (f, false),
     };
-    let (flags, micro_distinct) = match flags {
-        [rest @ .., "--adunare-loturi"] => (rest, true),
-        f => (f, false),
+    // P6-447 (PLAN-OS 1.4): `--adunare-loturi-4` in the same place = four different batches per step (lot 6 x 4).
+    let (flags, micro_distinct, micro4) = match flags {
+        [rest @ .., "--adunare-loturi"] => (rest, true, false),
+        [rest @ .., "--adunare-loturi-4"] => (rest, true, true),
+        f => (f, false, false),
     };
     let (flags, start_pkg) = match flags {
         [rest @ .., "--start-pachet"] => (rest, true),
@@ -1032,7 +1034,7 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         if steps_513.is_none() || group_norms || !out.contains(&format!("{} ", TRAIN_513_Q8_ACCUM2)) {
             return Some(Err(FORM));
         }
-        out.push_str(TRAIN_513_MICRO_DISTINCT);
+        out.push_str(if micro4 { TRAIN_513_MICRO_DISTINCT4 } else { TRAIN_513_MICRO_DISTINCT });
     }
     // P6-435 c: `--ferestre-pachet` only on a long run, never with `--norme-grupuri` or `--date-reale` (S141's draw).
     if pkg_windows {
@@ -1079,7 +1081,7 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     // P6-435 c: `--ferestre-pachet` = the very last word (after `--adunare-loturi`, `--start-pachet`, ... or `--pasi-513 N`).
     let fpk = words.len() > start && words[words.len() - 1] == "--ferestre-pachet";
     let wfin = if fpk { words.len() - 1 } else { words.len() };
-    let alot = wfin > start && words[wfin - 1] == "--adunare-loturi";
+    let alot = wfin > start && (words[wfin - 1] == "--adunare-loturi" || words[wfin - 1] == "--adunare-loturi-4");
     let wall = if alot { wfin - 1 } else { wfin };
     let spk = wall > start && words[wall - 1] == "--start-pachet";
     let wend0 = if spk { wall - 1 } else { wall };
@@ -1103,7 +1105,7 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
         if *w == "--start-pachet" {
             return Some(String::from("`--start-pachet` sta doar la sfarsitul randului (dupa `--pasi-513 N`, `--punct-513 M` sau `--rata-kronos`; doar `--adunare-loturi` dupa el)"));
         }
-        if *w == "--adunare-loturi" {
+        if *w == "--adunare-loturi" || *w == "--adunare-loturi-4" {
             return Some(String::from("`--adunare-loturi` sta doar la sfarsitul randului (dupa `--pasi-513 N`, `--punct-513 M`, `--rata-kronos` sau `--start-pachet`; doar `--ferestre-pachet` dupa el)"));
         }
         if *w == "--ferestre-pachet" {
@@ -1127,7 +1129,7 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
         if w == "--start-pachet" {
             return Some(String::from("`--start-pachet` sta doar la sfarsitul randului (dupa `--pasi-513 N`, `--punct-513 M` sau `--rata-kronos`; doar `--adunare-loturi` dupa el)"));
         }
-        if w == "--adunare-loturi" {
+        if w == "--adunare-loturi" || w == "--adunare-loturi-4" {
             return Some(String::from("`--adunare-loturi` sta doar la sfarsitul randului (dupa `--pasi-513 N`, `--punct-513 M`, `--rata-kronos` sau `--start-pachet`; doar `--ferestre-pachet` dupa el)"));
         }
         if w == "--ferestre-pachet" {
@@ -2071,6 +2073,9 @@ pub const TRAIN_513_START_PACKAGE: &str = " --start-pachet";
 /// ` --punct-513 M`, ` --rata-kronos` or ` --start-pachet`), only with ` --pas-q8-adunare-2`: the accumulation's two
 /// micro-batches are two different batches drawn one after the other (Kronos's lot × adunare 2).
 pub const TRAIN_513_MICRO_DISTINCT: &str = " --adunare-loturi";
+/// P6-447 (PLAN-OS 1.4, C-198): in the same place as ` --adunare-loturi`: four different micro-batches per optimizer step
+/// (lot 6 x 4 = Kronos's 24 windows per step at the memory of lot 6; lot 12 does not fit the board, ~665 MiB short).
+pub const TRAIN_513_MICRO_DISTINCT4: &str = " --adunare-loturi-4";
 /// P6-435 c (C-197; Kronos 11 Dec 17:15: W2 = the `CYBERDATE` data): suffix of the I9 text, the very last (after
 /// ` --pasi-513 N`, ` --punct-513 M`, ` --rata-kronos`, ` --start-pachet` or ` --adunare-loturi`), not with
 /// ` --date-reale`: #513's long run takes its windows from the Kronos package's `ferestre.bin`.
@@ -2784,9 +2789,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         None => (i9, false),
     };
     // P6-435 d: `--adunare-loturi` is the last word before it.
-    let (i9, micro_distinct) = match i9.strip_suffix(TRAIN_513_MICRO_DISTINCT) {
-        Some(x) => (x, true),
-        None => (i9, false),
+    // P6-447: or `--adunare-loturi-4` (four batches per step).
+    let (i9, micro_distinct, micro_n) = match (i9.strip_suffix(TRAIN_513_MICRO_DISTINCT), i9.strip_suffix(TRAIN_513_MICRO_DISTINCT4)) {
+        (Some(x), _) => (x, true, 2),
+        (None, Some(x)) => (x, true, 4),
+        (None, None) => (i9, false, 2),
     };
     // P6-435 b: `--start-pachet` is the last word before it.
     let (i9, start_pkg) = match i9.strip_suffix(TRAIN_513_START_PACKAGE) {
@@ -3650,6 +3657,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_START_PACKAGE.store(train_mini && train_vram && train_513 && steps_513.is_some() && start_pkg, core::sync::atomic::Ordering::SeqCst);
     // P6-435 d: two different batches per step only when the list asked for it (with the accumulation, after `--pasi-513 N`).
     crate::drivers::gpu_tur::TRAIN_513_MICRO_DISTINCT.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && micro_distinct, core::sync::atomic::Ordering::SeqCst);
+    // P6-447: how many batches per step (2, or 4 with `--adunare-loturi-4`).
+    crate::drivers::gpu_tur::TRAIN_513_MICRO_N.store(micro_n, core::sync::atomic::Ordering::SeqCst);
     // P6-435 c: the package's windows only when the list asked for it (after `--pasi-513 N`, without `--date-reale`).
     crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows, core::sync::atomic::Ordering::SeqCst);
     // P6-261: #513's step on the real data (weights + S141's batches + lr 5e-5), only when the list asked for it.
@@ -4446,6 +4455,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_LR_KRONOS.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_START_PACKAGE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_MICRO_DISTINCT.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_MICRO_N.store(2, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::STEP_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -6054,6 +6064,19 @@ pub fn self_test() {
         assert!(board_command(&format!("test-placa {}", bad)).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-435 d)", bad);
     }
     assert!(board_refusal_hint("test-placa --baza --lot-513 6 --pasi-513 100 --adunare-loturi").is_some_and(|h| h.contains("--pas-q8-adunare-2")));
+    // P6-447 (PLAN-OS 1.4): `--adunare-loturi-4` in the same place (lot 6 x 4 = 24 windows per step).
+    assert!(board_command("test-placa --baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 200 --adunare-loturi-4").is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --pas-q8-adunare-2 --lot-513 6 --pasi-513 200 --adunare-loturi-4"))), "ciclu: randul cu 4 loturi in adunare trebuia primit (P6-447)");
+    assert!(board_command("test-placa --baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 2000 --punct-513 1000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet").is_some_and(|r| r.is_ok()));
+    for bad in ["--baza --lot-513 6 --pasi-513 100 --adunare-loturi-4", "--baza --pas-q8-adunare-2 --lot-513 6 --adunare-loturi-4", "--baza --pas-q8-adunare-2 --pasi-513 100 --norme-grupuri --adunare-loturi-4", "--baza --pas-q8-adunare-2 --pasi-513 100 --adunare-loturi-4 --start-pachet", "--baza --pas-q8-adunare-2 --pasi-513 100 --adunare-loturi --adunare-loturi-4"] {
+        assert!(board_command(&format!("test-placa {}", bad)).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-447)", bad);
+    }
+    assert!(board_refusal_hint("test-placa --baza --lot-513 6 --pasi-513 100 --adunare-loturi-4").is_some_and(|h| h.contains("--pas-q8-adunare-2")));
+    {
+        let i9 = "c135 --pas-q8-adunare-2 --lot-513 6 --pasi-513 200 --adunare-loturi-4";
+        assert!(i9.strip_suffix(TRAIN_513_MICRO_DISTINCT).is_none());
+        let rest = i9.strip_suffix(TRAIN_513_MICRO_DISTINCT4).unwrap_or("");
+        assert!(split_steps_513(split_ckpt_513(rest).0).1 == Some(200));
+    }
     assert!(board_refusal_hint("test-placa --baza --pas-q8-adunare-2 --lot-513 6 --adunare-loturi").is_some_and(|h| h.contains("--adunare-loturi")));
     {
         let i9 = "c135 --pas-q8-adunare-2 --pasi-513 1000 --punct-513 100 --rata-kronos --start-pachet --adunare-loturi";

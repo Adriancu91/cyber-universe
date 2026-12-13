@@ -752,6 +752,15 @@ pub static TRAIN_513_START_PACKAGE: core::sync::atomic::AtomicBool = core::sync:
 /// and, in the test build, by `gpu loturi2-sim <0|1>`.
 pub static TRAIN_513_MICRO_DISTINCT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-447 (PLAN-OS 1.4, C-198; centre note 11 Dec 18:20: lot 12 does not fit, ~665 MiB short): with
+/// [`TRAIN_513_MICRO_DISTINCT`], how many different micro-batches one optimizer step takes: 2 (`--adunare-loturi`, Kronos's
+/// `--lot 12 --adunare 2` at lot 12) or 4 (`--adunare-loturi-4`: lot 6 x 4 = the same 24 windows per step, the memory of
+/// lot 6). Micro-batch 0 = the chain on `g = acc`; micro-batches 1 … n-2 = the chain on `g`, then `acc = acc + g`
+/// (Cyber-GPU `Accum::micro_mixed`); micro-batch n-1 = the plan's chain, `g = acc + g` and the optimizer on S·n. Every
+/// micro-batch but the last has its own batch area, zones, tables and launch zone. Set only by the cycle and, in the
+/// test build, by `gpu loturi2-sim <0|1|4>`.
+pub static TRAIN_513_MICRO_N: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(2);
+
 /// P6-435 c (C-197, centre note 11 Dec 10:55 (B); Kronos's answer 11 Dec 17:15: the W2 data = the `CYBERDATE` data,
 /// `index.json` SHA-256 `792e69dd…be29`): #513's long run takes its windows from the Kronos package's `ferestre.bin`
 /// (KFE1: the start of every window in the order the Windows loop draws them) instead of the generator's draw, so the
