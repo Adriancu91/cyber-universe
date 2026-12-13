@@ -6,6 +6,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-13 18:35 – ~19:15 RO** — (e) C-198 **pasul 2.5** = **P6-451** (`9d47aea`; nimic nou pentru placă).
+  - Fereastra parolei unice de control (P6-399 4b) era o fereastră obișnuită: un clic pe altă fereastră o acoperea, lua
+    tastatura (tastele omului de la workstation se pierdeau la nucleu), avea X (închisă, parola rămânea vie dar nevăzută),
+    intra în capturi. Acum e o fereastră **„deasupra”** a serverului de ferestre (`overlay`): mereu peste celelalte, fără
+    focus (tastele / clicurile merg la aplicația din față), fără X, bara galbenă, lăsată afară din capturi; cu secundele
+    rămase (redesenate din `tidy`); se închide când parola nu mai e vie. Ferestrele noi / ridicate intră sub ea.
+  - QEMU: scenariul nou `telecomanda-fereastra` (fără rețea) + `telecomanda`, `appwindow`, `captura`, `blocare` 5 / 5;
+    captura `tests/screens/telecomanda-fereastra.png`.
+  - CI 690 (Release la cerere pe `a8eaa1b`): 41 de joburi verzi, doar `release` în coadă la 18:55 → `GATA DE TEST: os-690`
+    când apare Release-ul. CI 693 = push-ul P6-451. Predarea Cyber-GPU 2.4: tot nelegată (fără acces la `cyber-gpu`;
+    copia din hub `integrare/cyber-gpu/snapshot/` e din 21 nov, stricată).
 - **2026-12-13 16:35 – ~17:10 RO** — (e) C-198 **pasul 1.5** (partea OS) = **P6-450** (`56684d8` [candidat]).
   - CI 690 (Release la cerere pe `a8eaa1b`) încă rulează pe GitHub, fără roșu (13 verzi, 18 în lucru, 11 în coadă la 16:40)
     → `GATA DE TEST: os-690` la sesiunea următoare dacă iese verde. Rularea de push a lui P6-450 anulată (să nu-i ia mașinile).
@@ -29,20 +40,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - **PREDARE nouă Cyber-GPU → OS: C-198 2.4** (`5f467b9`, ecranul viu cât antrenează: proba A/B 8 × 50 de pași, lot 6,
     sarcina = tot ecranul 10 cadre/s prin codorul telecomenzii). **Nelegată:** nota stă în repo-ul `cyber-gpu`, pe care
     această rulare programată nu-l poate citi (acces neacordat). De luat când sesiunea are acces la `Adriancu91/cyber-gpu`.
-- **2026-12-13 12:35 – ~13:20 RO** — (a) **CI 683 roșu** (Release la cerere pe `3b9b701`, `os-683` NU există) = **P6-448** (`a717f79`).
-  - `wifi-pornire`: PANIC în autotestul de pornire `tco::pure_test` (P6-439) = cursă în test: ora ultimului rând citită
-    după ceas, iar alt fir scria între ele (+ limita de 1 ms). Reparat: rândul citit înaintea ceasului, tăcerea ≤ 1 s;
-    ora ultimului rând în jurnal cu `fetch_max` (nu mai dă înapoi când scriu două nuclee deodată).
-  - `-513-q8-fa-adunare` oprit la 5400 s: mașina GitHub ~1,5× mai lentă (verde în 48–75 min în CI 676–680). Limita 7200 s
-    și pentru `-q8-fa`, `-q8-adunare` (ca frații `-q8-adunare-4`, `-ferestre`). QEMU: `wifi-pornire`, `tco`, `cpu`,
-    `tco-viu`, `paznic-nucleu` 5 / 5.
-  - **Release la cerere CI 688** pe `a717f79` (rularea de push 687 anulată, ca să nu dubleze cele 40 de părți) →
-    `os-688` = `0253da9` + `420ad82` + reparațiile; `GATA DE TEST` când e verde.
-  - **PREDAREA Cyber-GPU C-198 1.4** (`d6902b1`) legată în hub: o copie a zonelor lanțului are 372,5 MiB la lot 6 (nu
-    260) → 3 copii, ~6,4 GiB, încape; pasul prezis 271 ms; regula R1–R3 a lor. Rândul probei neschimbat (codul aloca
-    după mărimile reale, doar predicția mea era greșită):
-    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --adunare-loturi-4`
-- Sesiunile 13 dec 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 13 dec 12:35 (P6-448), 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -70,7 +68,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   și la 7200 s, încetinirea e în cod: planul P6-449, Riscuri); verde → `GATA DE TEST: os-690` + `docs/RELEASES_PASTRATE.md`
   (are `antrenare copiaza-pachet` și `--adunare-loturi-4`; NU are P6-450). Apoi PREDAREA Cyber-GPU 2.4 (`5f467b9`, cere
   acces la repo-ul `cyber-gpu`), apoi C-198: 1.5 făcut în cod (P6-450, proba la centru); 1.9 așteaptă 1.6, 2.2 așteaptă
-  D1 → **3.1 = P6-351** (coada din hub; planul vechi `docs/plans/P6-351.md`).
+  D1, 2.5 gata (P6-451); 2.3 / 2.7 așteaptă 2.2 → **3.1 = P6-351** (coada din hub; planul vechi `docs/plans/P6-351.md`,
+  ramurile `wip/P6-351`, `wip/P6-351-p6`; cititorul `kernel/src/shell/coada.rs` e în `main`: întâi de văzut ce pași lipsesc).
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
