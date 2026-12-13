@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-449**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-450**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -143,6 +143,8 @@ Reguli:
   Kronos de pe stick (`/usb/antrenare/pachet`) pe `/disk/antrenare/pachet`, prin `SHA256SUMS` (fiecare fișier prin `.tmp`
   cu SHA-256 verificat, `SHA256SUMS` scris ultimul, apoi verificarea întreagă a lui `antrenare pachet`); în lista
   automată. QEMU `antrenare-copiaza-pachet`, `antrenare-pachet`, `auto`. Plan: `docs/plans/P6-445.md`.
+- [x] **CI 688 roșu = P6-449** (13 dec 14:35, gata 15:55) `-513-q8-wqa` oprit la 3600 s pe o mașină GitHub lentă (calculul se
+  terminase) → limita 7200 s la cele 10 scenarii `-513-q8-*` rămase la 3600 s; Release la cerere nou. Plan: `docs/plans/P6-449.md`.
 - [x] **CI 683 roșu = P6-448** (13 dec 12:50) `wifi-pornire` = cursă în autotestul paznicului (ora rândului citită după
   ceas; reparat + `fetch_max` în jurnal), `-513-q8-fa-adunare` oprit la 5400 s pe mașinile lente (limita 7200 s, ca frații).
   Release la cerere nou în locul lui CI 683. Plan: `docs/plans/P6-448.md`.
