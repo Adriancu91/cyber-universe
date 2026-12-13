@@ -90,7 +90,26 @@ sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
 - `std-cyber/hello-std`: `println!`, argumentele, `Vec`, `HashMap`, 8 MiB odată, `std::process::exit`.
 - Scenariul `std-hello` (QEMU): trece. `boot`, `fire`, `kgb` trec neschimbate.
 
+### Pasul 2 — gata (13 dec 2026, laboratorul TUF)
+- `sys/time/cyber.rs`:
+  - `Instant` = timpul de la pornire al nucleului (`SYS_SYSINFO` 0), cu pasul de un tic (10 ms);
+  - `SystemTime` = ceasul plăcii (`SYS_TIME`), citit ca UTC, cu pasul de o secundă. Fără ceas → `UNIX_EPOCH`.
+- `sys/thread/cyber.rs`:
+  - `thread::sleep` folosește `SYS_SLEEP_MS`, rotunjit în sus, deci nu trezește niciodată mai devreme;
+  - `yield_now` folosește `SYS_YIELD`.
+- `sys/stdio/cyber.rs`:
+  - `stdin` citește câte o linie de la tastatură (`SYS_READ_LINE`, cu ecou și Backspace în nucleu) și pune `\n` la capăt;
+  - când nucleul refuză (nu mai există terminal), `stdin` e la sfârșit și dă 0.
+- **Pagina de pază:** nu trebuie cod nou.
+  - Nucleul lasă 2 MiB nemapați după fiecare regiune, iar ținta are sondele de stivă `inline`.
+  - Proba: `hello-std stiva` coboară recursiv, iar căderea apare imediat sub stivă
+    (`page fault la 0xffffffffde8`, chiar sub `REGIONS_START`).
+  - Programul e oprit cu −1, raportul de cădere se scrie, iar nucleul merge mai departe.
+- Scenariul `std-hello` are acum trei rulări (`unu doi`, `ceas` cu „salut std” pus în coada tastaturii, `stiva`)
+  și trece în QEMU.
+- **Atenție la placă:** dacă Windows-ul workstation-ului ține ceasul plăcii pe ora locală, `SystemTime` e decalat
+  cu fusul orar. Se rezolvă când OS-ul își ia ora din rețea (SNTP).
+
 ### Ce urmează
-- Pasul 2: `time` (ceasul), `stdin`, pagina de pază sub stiva lui `main`.
 - Pasul 3: `fs` + `path` (din `office/cyber_std`), scenariul `fs-seek` cu `std::fs`.
 - Pasul 4: fire + `sync` (întâi cu „cedează rândul”, apoi cu `SYS_FUTEX` de la sesiunea OS).
