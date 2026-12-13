@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-13 10:35 – ~13:00 RO** — C-198 (`PLAN-OS.md`) preluat; pasul OS 1.4 = **P6-447** (`0253da9` [candidat]).
+- **2026-12-13 10:35 – 11:50 RO** — C-198 (`PLAN-OS.md`) preluat; pasul OS 1.4 = **P6-447** (`0253da9` [candidat]).
   - Lot 12 nu încape pe placă (nota centrului 11 dec 18:20: lipsesc ~665 MiB) → **lot 6 × adunare 4** = aceleași 24 de
     ferestre pe pasul optimizatorului ca Kronos (lot 12 × 2). Cuvântul nou `--adunare-loturi-4` (în locul lui
     `--adunare-loturi`): 4 loturi diferite pe pas, lanțurile A0 (g = acc), A1, A2 (g, apoi `acc = acc + g`) și G
