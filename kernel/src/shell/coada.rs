@@ -64,6 +64,38 @@ pub fn release_ok(tag: &str) -> bool {
     })
 }
 
+/// P6-453 (PLAN-OS 3.1): what a queue row runs.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum RowKind {
+    /// A `test-placa …` row (Adrian's keys, the board's cycle); the chain's I9 option.
+    Board(String),
+    /// One line of the automatic list (`auto/teste.txt`), by the same allow-list (`auto::allowed`): `antrenare
+    /// copiaza-pachet`, `antrenare model-513`, `run kronos --model … --note-kronos …`, `cpu …`, `hw`, …
+    List,
+}
+
+/// P6-453: a queue row's command: a `test-placa …` row (same rules as the list) or one allowed line of the automatic
+/// list. Refused: the list's own words (`ceas`, `live`, `lucrare`, `telecomanda` only mean something inside a list) and
+/// the watchdog probes, which restart the machine on purpose (the cycle would read that as a fall and go back to the old
+/// version). `Err` = why, on one line.
+pub fn row_kind(test: &str) -> Result<RowKind, String> {
+    if let Some(board) = ciclu::board_command(test) {
+        return board.map(RowKind::Board).map_err(|why| format!("randul de test refuzat: {}", why));
+    }
+    let words: Vec<&str> = test.split_whitespace().collect();
+    match words.as_slice() {
+        ["paznic", "proba" | "proba-nucleu", ..] => {
+            Err(String::from("`paznic proba` reporneste calculatorul intentionat: doar in lista automata, nu in coada"))
+        }
+        ["ceas" | "live" | "lucrare" | "telecomanda", ..] => {
+            Err(format!("`{}` are sens doar intr-o lista automata (teste.txt), nu intr-un rand al cozii", words[0]))
+        }
+        _ => auto::allowed(test)
+            .map(|_| RowKind::List)
+            .map_err(|why| format!("nici rand `test-placa ...`, nici rand al listei automate: {}", why)),
+    }
+}
+
 /// `Q-<nr>` -> nr.
 fn row_id(word: &str) -> Option<u32> {
     let n = word.strip_prefix("Q-")?;
@@ -98,14 +130,10 @@ pub fn queue(text: &str) -> Vec<Result<Row, (u32, String)>> {
                 if !release_ok(release) {
                     Err(format!("versiunea `{}` nu e os-<numar> sau cand-<numar><litera>", release))
                 } else {
-                    match ciclu::board_command(test) {
-                        Some(Ok(_)) => Ok(Row { id, release: String::from(*release), test: String::from(*test) }),
-                        Some(Err(why)) => Err(format!("randul de test refuzat: {}", why)),
-                        None => Err(String::from("testul trebuie sa fie un rand `test-placa ...`")),
-                    }
+                    row_kind(test).map(|_| Row { id, release: String::from(*release), test: String::from(*test) })
                 }
             }
-            _ => Err(String::from("forma corecta: `- Q-<nr> · os-<N> · test-placa <optiuni>`")),
+            _ => Err(String::from("forma corecta: `- Q-<nr> · os-<N> · test-placa <optiuni>` (sau un rand al listei automate)")),
         };
         out.push(row.map_err(|why| (id, why)));
     }
@@ -382,5 +410,33 @@ pub fn self_test() {
     assert!(long.chars().count() == 160 && !long.contains('\n'));
     let line = state_line(9, end_of("CICLU GATA (os-9): TRECE").0, "14:00", &end_of("CICLU GATA (os-9): TRECE").1);
     assert!(matches!(next(&format!("- Q-9 \u{b7} os-9 \u{b7} {t}\n"), &line), Next::Empty), "coada: GATA scris de end_of inchide randul");
+    // 11. (P6-453, PLAN-OS 3.1) Lines of the automatic list are rows too; the list's own words and the watchdog probes are not.
+    for (line, want) in [
+        ("antrenare copiaza-pachet", Ok(RowKind::List)),
+        ("antrenare model-513", Ok(RowKind::List)),
+        ("run kronos --model /disk/antrenare/punct-513/model_513_pas_400000.kgr --note-kronos /usb/antrenare", Ok(RowKind::List)),
+        ("cpu proba-rezervare 500", Ok(RowKind::List)),
+    ] {
+        assert_eq!(row_kind(line), want, "coada: `{}`", line);
+    }
+    assert!(matches!(row_kind("test-placa --tablou-viteza"), Ok(RowKind::Board(_))));
+    for (line, why) in [
+        ("paznic proba", "reporneste"),
+        ("paznic proba-nucleu", "reporneste"),
+        ("ceas 120", "lista automata"),
+        ("lucrare noapte", "lista automata"),
+        ("live 30", "lista automata"),
+        ("run kronos --gpu", "Adrian de fata"),
+        ("gpu lant", "Adrian de fata"),
+        ("antrenare model-513 --scrie", "Adrian de fata"),
+        ("test-placa --nimic", "refuzat"),
+        ("rm -r /", "test-placa"),
+    ] {
+        assert!(matches!(row_kind(line), Err(ref w) if w.contains(why)), "coada: `{}` -> {:?}", line, row_kind(line));
+    }
+    let lq = format!("- Q-11 \u{b7} os-690 \u{b7} antrenare copiaza-pachet\n- Q-12 \u{b7} os-690 \u{b7} paznic proba\n");
+    assert!(matches!(next(&lq, ""), Next::Start(ref r) if r.id == 11 && r.test == "antrenare copiaza-pachet"));
+    assert!(matches!(next(&lq, &state_line(11, "GATA", "14:00", "-")), Next::Wrong(12, _)));
     crate::info!("test: coada OS (P6-351): citire, reluare, randuri gresite, oprire dupa {} esecuri, capatul ciclului OK", STOP_AFTER);
+    crate::info!("test: coada OS (P6-453): randurile listei automate primite, paznicul si cuvintele listei refuzate OK");
 }

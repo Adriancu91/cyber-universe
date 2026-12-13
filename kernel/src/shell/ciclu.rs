@@ -1274,7 +1274,8 @@ pub fn parse_state(text: &str) -> Option<State> {
             "comanda" => id = Some(String::from(v)),
             "versiune" => tag = Some(String::from(v)),
             "i9" if i9_ok(v) => i9 = String::from(v),
-            "rand" if v.starts_with("test-placa ") => row = Some(String::from(v)),
+            // P6-453: a queue row may also be a line of the automatic list (`coada::row_kind`, checked again here).
+            "rand" if super::coada::row_kind(v).is_ok() => row = Some(String::from(v)),
             "inceput" => started = v.parse::<u64>().ok(),
             _ => {}
         }
@@ -1437,6 +1438,15 @@ fn test(s: &mut State) -> String {
         clear_state();
         return format!("CICLU OPRIT: starea nu se poate scrie ({}); nimic scris in placa\n", e);
     }
+    // P6-453 (PLAN-OS 3.1): a queue row that is a line of the automatic list runs as the list runs it (no board slot).
+    if let Some(r) = s.row.clone() {
+        if super::coada::row_kind(&r) == Ok(super::coada::RowKind::List) {
+            crate::info!("ciclu-test {}: randul listei pe {}: {}", s.id, s.tag, r);
+            let (text, ms) = list_row(&r);
+            clear_state();
+            return format!("{}\nCICLU GATA ({}): randul listei `{}` rulat pana la capat in {} ms (ce a spus e mai sus)\n", text, s.tag, r, ms);
+        }
+    }
     crate::info!("ciclu-test {}: testul pe placa ({}, I9 {}): gpu recupereaza, apoi lantul (fara DA: cheile ciclului sunt puse)", s.id, s.tag, s.i9);
     let nth = match board_slot() {
         Ok(n) => n,
@@ -1464,6 +1474,20 @@ fn test(s: &mut State) -> String {
     board_finished(&result);
     clear_state();
     format!("{}\nCICLU GATA ({}): {}\n", text, s.tag, result)
+}
+
+/// P6-453: one allowed line of the automatic list, run and captured as `auto::run_if_present` runs it. (text, ms)
+fn list_row(cmd: &str) -> (String, u64) {
+    let t0 = crate::time::uptime_ms().unwrap_or(0);
+    super::emit_capture_begin();
+    super::program_capture_begin();
+    super::dispatch(cmd);
+    let mut text = super::emit_capture_end();
+    text.push_str(&super::program_capture_end());
+    let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
+    crate::print!("{}", text);
+    crate::serial_print!("{}", text);
+    (format!("-- {}\n{}", cmd, text), ms)
 }
 
 /// P6-96: the board test of a cycle (from the hub or from the automatic list; both keys already checked): `gpu recupereaza`;
@@ -6275,6 +6299,9 @@ pub fn self_test() {
     assert_eq!(too_long(Some(t0), None, 90), None);
     assert!(command_of(&q) == "coada Q-4: test-placa --tablou-viteza (cand-597a)");
     assert!(parse_state("faza=test\ncomanda=Q-4\nversiune=os-1\nrand=rm -r /\n").is_some_and(|x| x.row.is_none()));
+    // P6-453: a line of the automatic list is kept as the row; a watchdog probe is not.
+    assert!(parse_state("faza=test\ncomanda=Q-5\nversiune=os-1\nrand=antrenare model-513\n").is_some_and(|x| x.row.as_deref() == Some("antrenare model-513")));
+    assert!(parse_state("faza=test\ncomanda=Q-5\nversiune=os-1\nrand=paznic proba\n").is_some_and(|x| x.row.is_none()));
     assert!(command_of(&s) == "ciclu-test os-300 --i9 c133");
     // A state written by os-306 (no i9 line) reads back with the default.
     let old = parse_state("faza=test\ncomanda=K-3\nversiune=os-306\n");

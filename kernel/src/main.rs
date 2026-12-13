@@ -7392,6 +7392,17 @@ fn test_ghpush() {
     assert!(st.contains("Q-9 \u{b7} ESUAT") && st.contains("timp depasit (180 min de la inceput, maxim 60 min)"), "test: coada: timp depasit: {}", st);
     let _ = fs::remove("/etc/hub/coada.conf");
     info!("test: coada OS (P6-351 pasul 4): ciclul gasit la pornire dupa 3 h (maxim 60 min) = ESUAT timp depasit, fara test OK");
+    // P6-453 (PLAN-OS 3.1): a queue row that is a line of the automatic list (`uptime`, reads only), found at boot after
+    // its version was put in place: run as the list runs it, no board test, GATA with its output in the hub's state.
+    put("/etc/hub/ciclu.txt", alloc::format!("faza=test\ncomanda=Q-10\nversiune=os-42\ni9=c135\nrand=uptime\ninceput={}\n", now).as_bytes());
+    let runs = shell::ciclu::board_runs();
+    shell::ciclu::resume();
+    assert!(!shell::ciclu::in_progress(), "test: coada: ciclu.txt a ramas dupa randul listei");
+    assert!(shell::ciclu::board_runs() == runs, "test: coada: randul listei a pornit un test pe placa");
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii (randul listei)") == 0);
+    let st = alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(st.contains("Q-10 \u{b7} GATA") && st.contains("randul listei `uptime` rulat pana la capat"), "test: coada: randul listei: {}", st);
+    info!("test: coada OS (P6-453): randul listei automate (uptime) rulat fara placa, GATA in starea cozii OK");
     let _ = fs::remove("/etc/update.conf");
     let _ = fs::remove("/etc/hub/permite-test-placa");
     info!("test: ciclu-test: refuzat fara cheile lui Adrian, oprit curat la actualizare OK");

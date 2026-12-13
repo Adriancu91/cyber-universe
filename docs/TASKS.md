@@ -32,7 +32,10 @@ Reguli:
     „deasupra” (mereu peste celelalte, nu ia tastele și clicurile aplicației din față, fără buton de închidere, nu intră în
     capturi), cu secundele rămase; se închide când parola nu mai e vie. QEMU `telecomanda-fereastra` (fără rețea),
     `telecomanda`, `appwindow`, `captura`, `blocare`. Plan: `docs/plans/P6-451.md`.
-  - [ ] **3.1** coada din hub (P6-351), deblocată de proba paznicului pe nucleu din 11 dec — sarcină independentă, de luat când 1.x așteaptă.
+  - [~] **3.1** coada din hub (P6-351): pașii 1–6 erau în `main`. **P6-453** (13 dec): un rând al cozii poate fi și un rând
+    al listei automate (aceeași listă albă; fără `paznic proba*` și cuvintele listei), rulat ca în listă, `GATA` în starea
+    cozii. QEMU `boot`, `ghpush`, `auto`. Rămâne „o zi pe workstation” (centrul: `placa/coada-os.md` + comutatorul
+    `/usb/hub/coada-pornita`, Adrian). Plan: `docs/plans/P6-453.md`.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).
