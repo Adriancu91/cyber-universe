@@ -6,6 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-13 22:35 – ~23:15 RO** — (b) **PREDAREA laboratorului TUF**: P6-TUF-89 pasul 2 = **P6-454** (`085975f`).
+  - `wip/tuf-std` (`0d82b8f`) unită fără conflicte: `std` pe OS are acum `Instant` (timpul de la pornire, pasul 10 ms),
+    `SystemTime` (ceasul plăcii, ca UTC), `thread::sleep`, `stdin` (o linie de la tastatură); stiva depășită = page
+    fault curat, nucleul merge mai departe. Tipul `SystemTime` e luat din `std` (MIT / Apache, notat în README).
+  - Construirea întreagă + QEMU `std-hello`, `boot`, `kgb`, `fire` 4 / 4. Nimic nou pentru placă.
+  - CI 694 (P6-453) anulată de push (concurență); singurul ei roșu, `teste-35`, = disc stricat pe mașina GitHub
+    (`dpkg … Input/output error` la `apt-get`), nu codul. CI 695 (`085975f`) la coadă = verificarea.
+  - N2 din starea laboratorului e deja unit (P6-424, 9 dec). Predarea Cyber-GPU 2.4: tot nelegată (fără acces).
 - **2026-12-13 20:35 – ~21:00 RO** — (d) **`GATA DE TEST: os-690`** (P6-452) + (e) C-198 **pasul 3.1** = **P6-453** (`6babfe0`).
   - CI 690 verde, Release `os-690` publicat 19:30 RO (13 fișiere) = codul `cand-673b` (`0253da9`) + `fetch_max` (P6-448)
     + limite de CI; trecut în `docs/RELEASES_PASTRATE.md`. NU are P6-450 / P6-451 / P6-453.
@@ -25,18 +33,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - CI 690 (Release la cerere pe `a8eaa1b`): 41 de joburi verzi, doar `release` în coadă la 18:55 → `GATA DE TEST: os-690`
     când apare Release-ul. CI 693 = push-ul P6-451. Predarea Cyber-GPU 2.4: tot nelegată (fără acces la `cyber-gpu`;
     copia din hub `integrare/cyber-gpu/snapshot/` e din 21 nov, stricată).
-- **2026-12-13 16:35 – ~17:10 RO** — (e) C-198 **pasul 1.5** (partea OS) = **P6-450** (`56684d8` [candidat]).
-  - CI 690 (Release la cerere pe `a8eaa1b`) încă rulează pe GitHub, fără roșu (13 verzi, 18 în lucru, 11 în coadă la 16:40)
-    → `GATA DE TEST: os-690` la sesiunea următoare dacă iese verde. Rularea de push a lui P6-450 anulată (să nu-i ia mașinile).
-  - `run kronos --model <m.kgr> --note-kronos /usb/antrenare` = toate notele lui Kronos: româna (cele 3 texte puse de
-    centru), `examen_bpb` (primele 100 000 de caractere, **netăiate**, ca `module/examen_bpb.py`), martorii `cod` /
-    `numere` / `fabule` (tăiați ca româna, ca `martori_date.py`), rândul `NOTE KRONOS: …` (6 zecimale) și `bucata SHA-256`
-    pe fiecare text. Opțiuni separate: `--examen-bpb <f>`, `--martor <nume>=<f>`. Fișierele căutate înainte de primul examen.
-  - Textul `numere` generat cu codul Kronos (`text_numere(300 000, samanta=1)`, tăiat): suma `b9c6fb6d…` = cea scrisă de
-    Kronos la S155 → hub `integrare/cyber-universe/C-198_1.5_numere_s1.txt`; lista pentru stick + rândul: hub
-    `integrare/cyber-universe/C-198_1.5_note_kronos.md`.
-  - QEMU `kronos-kgr`, `kronos-kgr-1` 2 / 2 (limita lor 120 → 240 s). Predarea Cyber-GPU 2.4: tot nelegată (fără acces).
-- Sesiunile 13 dec 14:35 (P6-449), 12:35 (P6-448), 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 13 dec 16:35 (P6-450), 14:35 (P6-449), 12:35 (P6-448), 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -60,7 +57,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 694 (P6-453): un roșu = întâi aici. `os-690` anunțat (GATA DE TEST). PREDAREA Cyber-GPU 2.4
+  **Sesiunea următoare:** CI 695 (P6-454, `085975f`): un roșu = întâi aici (CI 694 anulată; roșul ei = disc GitHub). `os-690` anunțat (GATA DE TEST). PREDAREA Cyber-GPU 2.4
   (`5f467b9`) cere acces la repo-ul `cyber-gpu`. C-198: 1.5 în cod (P6-450, proba la centru); 1.9 așteaptă 1.6, 2.2
   așteaptă D1, 2.5 gata (P6-451); 3.1 în cod (P6-453, ziua pe workstation = centrul) → **3.2** (rămâne pornit după listă;
   după pană reia antrenarea de la ultimul punct; rotește punctele / modelele pe disc; depinde de 3.1).
@@ -99,7 +96,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
   de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
-- **Laboratorul TUF:** nimic (N2 unit, P6-424; `std` pasul 1 unit, P6-440). Pasul 2 (`time`, `stdin`, garda stivei) = predarea următoare.
+- **Laboratorul TUF:** nimic (N2 unit, P6-424; `std` pașii 1–2 uniți, P6-440 / P6-454). Pașii 3 (`fs` + `path`) și 4 (fire, `SYS_FUTEX` = noi) = următoarele.
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
