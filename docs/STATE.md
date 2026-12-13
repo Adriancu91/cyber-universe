@@ -6,6 +6,18 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-13 14:35 – ~15:30 RO** — (a) **CI 688 roșu** (Release la cerere pe `a717f79`, `os-688` NU există) = **P6-449** (`a8eaa1b`).
+  - `teste-10` / `kronos-gpu-antrenare-513-q8-wqa` oprit la limita 3600 s; calculul se terminase (pe serial erau deja
+    comenzile `gpu pas-… off` de la capăt). Frații din aceeași rulare: `-q8-wq` 2467 s, `-q8-cst` 2410 s, `-q8-csw-lns`
+    3037 s (în `durate-ci.txt`: 1900 s) = aceeași încetinire a mașinilor GitHub ca la P6-446 / P6-448, nu cod.
+  - Limita 7200 s la cele 10 scenarii `-513-q8-*` rămase la 3600 s (`-wq`, `-wqa`, `-cst`, `-csw-lns`, `-pp`, `-wsu`,
+    `-rw`, `-pmax`, `-pmax2`, `-wsf`); duratele măsurate în `tests/durate-ci.txt`. Local `-q8-wqa` TRECE (105 verificări,
+    ~38 min); `tools/shard.py --verifica` OK.
+  - **Release la cerere CI 690** pe `a8eaa1b` (rularea de push 689 anulată, CI 688 anulat de concurență) → `os-690` =
+    `0253da9` + `420ad82` + P6-448 + P6-449; `GATA DE TEST` la sesiunea următoare dacă e verde.
+  - **PREDARE nouă Cyber-GPU → OS: C-198 2.4** (`5f467b9`, ecranul viu cât antrenează: proba A/B 8 × 50 de pași, lot 6,
+    sarcina = tot ecranul 10 cadre/s prin codorul telecomenzii). **Nelegată:** nota stă în repo-ul `cyber-gpu`, pe care
+    această rulare programată nu-l poate citi (acces neacordat). De luat când sesiunea are acces la `Adriancu91/cyber-gpu`.
 - **2026-12-13 12:35 – ~13:20 RO** — (a) **CI 683 roșu** (Release la cerere pe `3b9b701`, `os-683` NU există) = **P6-448** (`a717f79`).
   - `wifi-pornire`: PANIC în autotestul de pornire `tco::pure_test` (P6-439) = cursă în test: ora ultimului rând citită
     după ceas, iar alt fir scria între ele (+ limita de 1 ms). Reparat: rândul citit înaintea ceasului, tăcerea ≤ 1 s;
@@ -31,26 +43,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     Predicția: arena ~5,0 GiB + zonele lanțurilor ~1,0 GiB ≈ 6,1 GiB < 7474 MiB → încape; ~270–300 ms pe pas; 200 / 200,
     numere finite. Rândul K1 de mai târziu (după 1.3): același, cu `--pasi-513 N --punct-513 M --rata-kronos --start-pachet
     --adunare-loturi-4 --ferestre-pachet`.
-- **2026-12-13 08:35 – ~09:45 RO** — (a) CI 681 roșu pe `61c14bd` + nota centrului 13 dec 08:25.
-  - **P6-446 (`3b9b701`):** CI 681 = limite de timp, nu cod: `-513-punct` oprit la 4200 s în a treia rulare (primele
-    două corecte), `teste-2` tăiată la 100 min după ce `-513-ferestre` trecuse în 96 min. Față de CI 679, scenariile #513
-    au mers de 1,3–2,3 ori mai încet, și cele neatinse de P6-444 (`mm-tc-v8r`, `-v9` ~1,8×). Limitele: `-513-punct`
-    6600 s, partea CI 150 min (ca P6-382). Indiciul din heap nu schimbă lista liberă (doar căutarea la eliberare).
-  - **Release la cerere CI 683** pe `3b9b701` (= `61c14bd` + limitele) → `os-683` pentru noaptea repetată 13→14
-    (termen 17:00); `GATA DE TEST` în hub când e verde.
-  - **P6-445 (`420ad82`, nu e în `os-683`):** `antrenare copiaza-pachet` (și în lista automată) = pachetul Kronos de pe
-    stick `/usb/antrenare/pachet` (cele 5 fișiere direct acolo) pe `/disk/antrenare/pachet`: fiecare fișier din
-    `SHA256SUMS` prin `.tmp` cu SHA-256 verificat, `SHA256SUMS` scris ultimul, apoi verificarea întreagă
-    `antrenare pachet` (recitit de pe disc); o copie tăiată = fără `SHA256SUMS` = `--start-pachet` refuză.
-    `antrenare pachet --proba` lasă acum pachetul bun în dosar. QEMU `antrenare-copiaza-pachet`, `antrenare-pachet`,
-    `auto`, `antrenare-copiaza-date`. CI 684 pe `420ad82`.
-  - Textele de validare: fără cod nou; pe stick în `/usb/antrenare/validare/1..3/validare_curata.txt`, citite cu
-    `run kronos --model <m.kgr> --examen … --examen … --examen …` (P6-432 b; rândul scrie SHA-256 al fiecăruia).
-- **2026-12-13 04:35 – ~06:30 RO** — **P6-444** (`61c14bd`): treapta 4 tăcută la capăt = eliberarea a 800 000 de blocuri
-  mici dintr-o listă parcursă de la cap (~8·10¹⁰ noduri, întreruperile oprite); reparat (indiciul în heap, verdictul
-  `Cow`); `antrenare punct-513`; rânduri `pe parcurs`. Rândul nopții (neschimbat):
-  `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 400000 --punct-513 20000`
-- Sesiunile 12 dec 18:35 (P6-443) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 13 dec 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -74,10 +67,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 688 (Release la cerere `os-688`, P6-448): un roșu = întâi aici (dacă `-q8-fa-adunare` pică
-  și la 7200 s, încetinirea e în cod: planul P6-448, Riscuri); verde → `GATA DE TEST: os-688` + `docs/RELEASES_PASTRATE.md`
-  (el are și `antrenare copiaza-pachet` și `--adunare-loturi-4`). Apoi C-198 în ordinea din `TASKS.md`: 1.5 după 1.3
-  (pachetul + textele pe disc, centrul); **3.1 = P6-351** (coada din hub) = sarcina independentă de luat acum.
+  **Sesiunea următoare:** CI 690 (Release la cerere `os-690`, P6-449): un roșu = întâi aici (dacă un `-513-q8-*` pică
+  și la 7200 s, încetinirea e în cod: planul P6-449, Riscuri); verde → `GATA DE TEST: os-690` + `docs/RELEASES_PASTRATE.md`
+  (are `antrenare copiaza-pachet` și `--adunare-loturi-4`). Apoi PREDAREA Cyber-GPU 2.4 (`5f467b9`, cere acces la repo-ul
+  `cyber-gpu`), apoi C-198 în ordinea din `TASKS.md`: 1.5 după 1.3; **3.1 = P6-351** (coada din hub).
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.

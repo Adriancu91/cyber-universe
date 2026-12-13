@@ -143,7 +143,7 @@ Reguli:
   Kronos de pe stick (`/usb/antrenare/pachet`) pe `/disk/antrenare/pachet`, prin `SHA256SUMS` (fiecare fișier prin `.tmp`
   cu SHA-256 verificat, `SHA256SUMS` scris ultimul, apoi verificarea întreagă a lui `antrenare pachet`); în lista
   automată. QEMU `antrenare-copiaza-pachet`, `antrenare-pachet`, `auto`. Plan: `docs/plans/P6-445.md`.
-- [x] **CI 688 roșu = P6-449** (13 dec 14:35, gata 15:55) `-513-q8-wqa` oprit la 3600 s pe o mașină GitHub lentă (calculul se
+- [x] **CI 688 roșu = P6-449** (13 dec 14:35, gata 15:20) `-513-q8-wqa` oprit la 3600 s pe o mașină GitHub lentă (calculul se
   terminase) → limita 7200 s la cele 10 scenarii `-513-q8-*` rămase la 3600 s; Release la cerere nou. Plan: `docs/plans/P6-449.md`.
 - [x] **CI 683 roșu = P6-448** (13 dec 12:50) `wifi-pornire` = cursă în autotestul paznicului (ora rândului citită după
   ceas; reparat + `fetch_max` în jurnal), `-513-q8-fa-adunare` oprit la 5400 s pe mașinile lente (limita 7200 s, ca frații).
