@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-433**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-434**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -49,6 +49,12 @@ Reguli:
 - [x] **P6-430** CI roșu (a): CI 656 (programată, `d13ee1f`) — `calculator` „ecran uniform” doar pe GitHub (local 3 / 3):
   testul citea captura QEMU înainte să fie scrisă întreagă; acum o așteaptă întreagă (≤ 10 s) și spune clar dacă e tăiată.
   Gata 10 dec, QEMU 5 / 5 cu captură. Plan: `docs/plans/P6-430.md`.
+- [x] **P6-437** CI roșu (a): CI 666 (`7b5fb2f`, P6-435 b) — `ghpush`: motivul refuzului pentru `--start-pachet` așezat
+  înaintea lui `--rata-kronos` numea `--pasi-513`; acum un cuvânt de sfârșit găsit mai devreme e numit primul. Gata 11 dec,
+  QEMU `ghpush` + `auto`. Plan: `docs/plans/P6-437.md`.
+- [x] **P6-434** CI roșu (a): CI 662 (`23b2014`, P6-432 b) — `kronos-kgr` și `kronos-kgr-1` picau pentru că textele
+  așteptate ale examenului pe grup erau în altă ordine decât pe serial (testul le caută în ordine); ordinea corectată, codul
+  neschimbat. Gata 11 dec, QEMU 2 / 2. Plan: `docs/plans/P6-434.md`.
 - [x] **C191-6 = P6-424** Unirea N2 (`wip/tuf-navigator-n2`, vârful `03bf0b4c`, PREDAREA laboratorului 9 dec 19:40) în `main`,
   fără conflicte, după CI 649; QEMU local 9 / 9 (`web`, `navigator*`, `net`, `layout-boot-usb`, `boot`, `antrenare-copiaza-date`). Plan: `docs/plans/P6-424.md`.
 - [~] **C191-7** Antrenarea lungă pe date reale de pe disc (O1 pasul 2), apoi P1 pe placă — „da” al lui Adrian 9 dec 19:04
@@ -76,14 +82,83 @@ Reguli:
     tăiau la 1 MiB); verdictul are coada `rularea lunga: N / N pasi, toate … numere: DA`; (b) rândul `pierderea medie pe
     ferestre de 100 / 500 pasi`; (c) `procesorul in pasul N` doar la pașii 1–10, din 100 în 100 și ultimul. Pasul 1 =
     1,0191 e corect (drumul pe 8 biți, ca `os-630`); 1,010662 = S141 F32, greșit în anunțul nostru. Gata 10 dec, QEMU. Plan: `docs/plans/P6-431.md`.
-  - [ ] **P6-432** (C-197 b, partea a doua) evaluarea pe setul de validare la sfârșitul rulării lungi — întâi alegerea
-    (ce validare, pe placă sau pe procesor) întrebată în hub. Plan: `docs/plans/P6-432.md`.
+  - [~] **P6-432** (C-197 b, partea a doua) evaluarea pe setul de validare la sfârșitul rulării lungi — alegerea centrului
+    (10 dec 22:10): pe procesor (B); setul = româna lui Kronos (2). **P6-432 a gata (11 dec):** nucleul e fără registre
+    vectoriale (ore pe lot), dar programul `kronos` are deja examenul pe procesor cu tokenizerul #513 → comanda nouă
+    `antrenare model-513` scrie modelul ultimului punct de control ca KGR1 F32 (`run kronos --model … --examen …`;
+    `--referinta` + `kronos --verifica` dovedesc exportul), QEMU `antrenare-model-513`. **P6-432 b:** cele trei texte de
+    validare ale lui Kronos pe stick (de la centru / Kronos) + `--examen` pe mai multe fișiere. **P6-432 b, partea OS, gata
+    (11 dec):** `--examen` repetat = un rând pe text (cu mărimea și SHA-256 al fișierului) + `EXAMEN: bpb X pe grupul de N
+    texte` = suma biților ÷ suma octeților, ca `bpb_romana_curat` la Kronos; un text lipsă refuză grupul; fișierele mari
+    citite în bucăți (doar începutul în memorie); tăierea = `inceput_de_text` al lui Kronos (verificat în Python), QEMU
+    `kronos-kgr`, `kronos-kgr-1`. Rămân doar textele pe stick (Kronos) și proba. Plan: `docs/plans/P6-432.md`.
+  - [~] **P6-435** (C-197, nota centrului 11 dec 08:20: treapta 3 cu rețeta reală a lui Kronos). Aflat: rularea de pe
+    placă diferă de `S171_A_t152` în cinci lucruri (rata, startul = #513 deja antrenat, ferestrele, lotul 12 × 2, faza pe
+    bucăți), deci doar rata NU o face comparabilă cu K1. **a gata (11 dec):** `--rata-kronos` = rata după ceasul
+    `reteta.json` de pe `CYBERDATE` (încălzire, vârf, răcire; secundele în punctul de control; S141 judecă doar pasul 1),
+    QEMU `kronos-gpu-antrenare-513-rata`. **b gata (11 dec, C-197 nota 10:55 (B)):** `--start-pachet` = rularea lungă
+    pornește din `start_f32.kgr` al pachetului de pe `CYBERDATE` (SHA-256 = `SHA256SUMS`, forma = #513 și a rețetei;
+    S141 / Q3 nu se aplică, pasul 1 judecat prin pierderea la pornire față de ln V), QEMU `kronos-gpu-antrenare-513-start`.
+    **d gata (11 dec):** `--adunare-loturi` (ultimul cuvânt, doar cu `--pas-q8-adunare-2`, pe o rulare lungă) = cele două
+    micro-loturi ale adunării sunt **loturi diferite**, trase unul după altul (lot 12 → 24 de ferestre pe pasul
+    optimizatorului, ca Kronos `--lot 12 --adunare 2`); micro-lotul 0 pe zona lui de lot (după `acc`, una pe loc), pierderile
+    lui aduse înapoi printr-o copie proprie; S141 / Q3 nu judecă; oracolul procesorului pe lotul dublu, QEMU
+    `kronos-gpu-antrenare-513-q8-adunare-loturi`. Reparat tot acum: paginile de înregistrări ale adunării cu două locuri.
+    **c gata (12 dec):** `--ferestre-pachet` (ultimul cuvânt, pe o rulare lungă, fără `--date-reale`) = loturile din
+    `ferestre.bin` al pachetului, în ordinea buclei din Windows (sumă = `SHA256SUMS`, antetul = rețeta și rularea, K = 1,
+    datele = W2 după `index.json` `792e69dd…be29`, răspunsul Kronos 11 dec 17:15), QEMU `kronos-gpu-antrenare-513-ferestre`.
+    **f gata (12 dec):** oprirea la buget = cu `--rata-kronos`, rularea se oprește ca Kronos (înaintea unui pas, când
+    ceasul ≥ bugetul rețetei; `N` din `--pasi-513 N` = cel mult); punctul final după pasul la care s-a oprit, notat
+    `oprit = buget` (același rând pornit din nou o ia de la pasul 1); verdictul `B / B pasi (oprita la buget …)`, QEMU
+    `kronos-gpu-antrenare-513-buget`. **g gata (12 dec):** punctele de control și cu adunarea (`--pas-q8-adunare-2`,
+    `--adunare-loturi`): `acc` e rescris întreg de fiecare pas, deci starea rămâne w, m, v; semnătura punctului `; adunare 2`;
+    QEMU `kronos-gpu-antrenare-513-q8-adunare-punct` (tăiată după pasul 2, reluată de la 1 = rularea fără pană, bit cu bit).
+    **h gata (12 dec):** timpul punctelor scos din ceasul lui `--rata-kronos` (bucla Kronos nu salvează în buget);
+    testul lung al lui g mutat în `tests/lungi.txt` (`tools/test.sh --lungi`; ~5 h pe GitHub > 100 min pe parte), iar în
+    CI `-q8-adunare-loturi` scrie punctul după pasul 2; QEMU `-buget` (rândul ceasului). e nu mai trebuie (referința C = S181, fără bucăți). Din P6-435 nu mai rămâne cod: rândul K1 așteaptă pachetul S181 pe
+    `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
+- [x] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic (0x24 la
+  60 °C) + punctul de control ~98 s / 1,1 GB. (1) 0x20: Cyber-GPU (`e967e32`): NU e dovedit fals (0x20 ține și memoria
+  GDDR6X sub maxim, nevăzută în tablou) → regula lor `observe_c197` legată, **oprită implicit**: doar cu cheia nouă a lui
+  Adrian `/usb/hub/permite-0x20-notat` (aștept „da”); fără cheie nimic schimbat. (2) punctul de control: AHCI 128 KiB pe
+  comandă (32 de cadre DMA), FAT32 clusterele luate dintr-odată, fără zerourile scrise înainte, sectoarele vecine într-o
+  scriere, bucăți de 16 MiB. Gata 11 dec, QEMU (fsck.fat curat). Plan: `docs/plans/P6-438.md`.
+- [x] **C-197 nota 11 dec 16:30 = P6-439** (preluat 11 dec 17:35) Paznicul pe nucleu în rulările lungi: era deja armat de
+  fiecare test din listă când cheia există (P6-429; raportul 18:03); golul reparat: pașii unei rulări lungi țin firul de
+  hrănire „viu” (altfel 30 min fără rânduri = repornire în plină antrenare). INTRERUPT merge deja. Gata 11 dec, QEMU.
+  Plan: `docs/plans/P6-439.md`.
+- [x] **C-197 nota 13 dec 04:15 = P6-444** (preluat 13 dec 04:37, gata 06:00) Treapta 4 (prima noapte, `os-673`) s-a oprit fără raport
+  la capătul celor 400 000 de pași. Cauza: 2 texte mici în heap pe pas (verdictul tabloului), eliberate la sfârșit într-o
+  listă liberă parcursă de la început (~8·10¹⁰ noduri cu întreruperile oprite) → tăcere, repornire. Reparat: indiciul în
+  heap + verdictul fără heap; `antrenare punct-513` (pasul, SHA, în listă); rânduri `pe parcurs` în raport. Plan: `docs/plans/P6-444.md`.
+- [x] **CI 678 roșu = P6-443** (12 dec 18:45) `copii`: cea mai veche copie dintr-o secundă era sortată greșit (`-2` < `.`),
+  acum după ștampilă + număr; `video`: QEMU pierde sub încărcare exact un buffer de 8 KiB, acceptat și notat. Plan: `docs/plans/P6-443.md`.
+- [x] **C-197 nota 12 dec 01:25 = P6-442** (preluat 12 dec 02:38) Treapta 3A bis TRECE, dar punctul de control ~65 s:
+  restul găsit — FAT-ul legat a doua oară cluster cu cluster și vechiul fișier eliberat cluster cu cluster (~290 000 de
+  comenzi de un sector pe punct) + o trecere SHA în plus; acum pe sector; rândul spune unde se duce timpul. QEMU
+  `fatwrite` (2 048 de clustere: 467 de comenzi la scriere, 95 la ștergere). Cererea de probă a treptei 4 (pe `13d5de2`).
+  Plan: `docs/plans/P6-442.md`.
+- [x] **C-197 nota 11 dec 21:30 = P6-441** (preluat 12 dec 00:40) „Da”-ul lui Adrian (21:25) la regula C-197 de căldură:
+  pornită implicit pe rulările lungi (`--pasi-513` peste 4 000), cu cheia `permite-0x20-notat` pe orice test; rândurile
+  scurte ca azi; raportul spune de ce e pornită. + `kronos-kgr-1` cu limita de 120 s (CI 670). Release la cerere pentru
+  treapta 3A bis. Plan: `docs/plans/P6-441.md`.
+- [x] **PREDARE laborator-tuf 11 dec 21:40 = P6-440** Unirea P6-TUF-89 pasul 1 (`std`-ul Rust adevărat, D-018):
+  `wip/tuf-std` `8d376c1` în `main` fără conflicte (`std-cyber/`, `tools/std-cyber.sh`, `/bin/hello-std`, scenariul
+  `std-hello`); nimic nou pentru placă. Gata 11 dec, construirea întreagă + QEMU `std-hello`, `boot`, `kgb`, `fire` 4 / 4.
+  Plan: `docs/plans/P6-440.md`.
+- [x] **C-197 nota 11 dec 09:25 = P6-436** Release la cerere cu `739ba45` (proba paznicului pe nucleu, permisă în lista
+  automată) + `--rata-kronos` (P6-435 a): codul era deja în `main`, deci doar CI 665 la cerere → `os-665`; `GATA DE TEST`
+  în hub când e verde, apoi `RELEASES_PASTRATE.md`. Gata 11 dec (`os-665` anunțat). Plan: `docs/plans/P6-436.md`.
 - [x] **C-195 nota 10 dec 08:55 = P6-429** Repornirea la blocaj fără TCO (pe workstation `TCO_EN` blocat de firmware):
   **paznicul pe nucleu propriu** — un nucleu pornit doar pentru pază (în afara planificatorului, fără lacăte, întreruperile
   oprite) urmărește hrănirea ciclului (`tco::feed`) și repornește prin `0xCF9` (nu prin `0xB2` = SMI); armat de ciclu când
   TCO-ul e refuzat. Oprit implicit pe placă: doar cu cheia nouă `/usb/hub/permite-paznic-nucleu` („da” al lui Adrian).
   Propunerile pentru înghețarea întregii mașini (priză comandată / AMT, `WDDT`) în plan. Gata 10 dec, QEMU 10 / 10. Plan: `docs/plans/P6-429.md`.
+- [x] **C-197 nota 10 dec 22:15 = P6-433** Proba de zi a paznicului pe nucleu („da” al lui Adrian 22:08): `paznic proba-nucleu`
+  (doar cu cheia `permite-paznic-nucleu`; în lista automată): armat + hrănit 25 s, oprit 15 s, apoi nucleul 0 înghețat →
+  repornirea prin `0xCF9` în ~10 s (înghețarea are capăt: 60 s); pașii pe stick, iar raportul de după repornire scrie
+  `PAZNICUL PE NUCLEU MERGE pe aceasta placa`. Lista probei + lista `paznic proba` (C-195) în hub. Gata 10 dec, QEMU. Plan: `docs/plans/P6-433.md`.
 - [x] **C191-8** Verdictul pe cele 3 puncte ale propunerii „`std` pentru OS” (în hub, `idei/`): direcția DA, `SYS_FUTEX` DA
   (al doilea, îl scrie sesiunea OS), stiva din `sys/cyber` (nucleul neschimbat); lucrul începe doar cu „da”-ul lui Adrian. D-018, P6-416.
 - [ ] **C191-9** După vizita lui Adrian (SG-9): P6-388 (cifra `cpu proba-rezervare 500`). P6-399 pasul 5 (ecranul la distanță,

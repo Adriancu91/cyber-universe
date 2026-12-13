@@ -24,7 +24,7 @@
 
 #![cfg_attr(not(any(feature = "gpu-scrie", feature = "test-gpu-sim")), allow(dead_code))]
 
-use alloc::{format, rc::Rc, string::String, vec::Vec};
+use alloc::{borrow::Cow, format, rc::Rc, string::String, vec::Vec};
 use core::cell::RefCell;
 use gpu_core::diag::{Event, Journal};
 use gpu_core::error::{GpuError, GpuResult};
@@ -681,6 +681,53 @@ pub(super) struct EarlyDashboard<M> {
     /// `t0_us`) it changed — the page is refreshed every ~0.5 s, so a reading after a ~108 ms step may be older.
     pub mark: Option<u64>,
     pub mark_since_ms: u64,
+    /// P6-438 (C-197, centre's note 11 Dec 15:30): the watch uses Cyber-GPU's C-197 rule (`Watch::observe_c197`, 0x20
+    /// noted instead of an immediate stop) in place of the C-174 second reading. Taken from [`C197_ON`] at `new`.
+    pub c197: bool,
+}
+
+/// P6-438: Adrian's key for the C-197 rule of the thermal watch (changing a stop rule = his separate "da",
+/// `REGULI.md` §7 of the hub). Without it nothing changes: 0x20 at 60 °C or above stops at once, as today.
+pub const C197_KEY: &str = "/usb/hub/permite-0x20-notat";
+/// P6-438: set by the cycle when [`C197_KEY`] is on the stick (or by a SIMULARE test); read by `EarlyDashboard::new`.
+pub static C197_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-438: the report's line about the rule in force.
+pub fn c197_line(on: bool) -> String {
+    if on {
+        c197_rule_text(&format!("cheia {}", C197_KEY))
+    } else {
+        format!("ceasul termic: regula de azi (C-174: 0x20 la 60 grade C sau peste opreste imediat); regula C-197 doar cu cheia lui Adrian {} sau pe o rulare lunga (peste {} pasi)", C197_KEY, C197_LONG_RUN_STEPS)
+    }
+}
+
+/// P6-441 (C-197, centre's note 11 Dec 21:30; Adrian's "da" of 11 Dec 21:25 in the hub's `DECIZII.md`): on a long run
+/// (`--pasi-513 N` with N above this, the "held" runs of C191-7 steps 2-4) the C-197 rule is on by default, key or not.
+/// Same number as `shell::ciclu::TRAIN_513_STEPS_SHORT` (checked by the cycle's self-test).
+pub const C197_LONG_RUN_STEPS: usize = 4000;
+
+/// P6-441: the C-197 rule for this board test: Adrian's key (every test) or a long run of more than
+/// [`C197_LONG_RUN_STEPS`] steps (`steps` = `--pasi-513 N`).
+pub fn c197_on(key: bool, steps: Option<usize>) -> bool {
+    key || steps.is_some_and(|n| n > C197_LONG_RUN_STEPS)
+}
+
+/// P6-441: the report's line for the rule in force: which of the two turned it on.
+pub fn c197_line_for(key: bool, steps: Option<usize>) -> String {
+    match (key, steps.filter(|&n| n > C197_LONG_RUN_STEPS)) {
+        (true, _) => c197_line(true),
+        (false, Some(n)) => c197_rule_text(&format!("implicit pe rularea lunga de {} pasi, da-ul lui Adrian din 11 dec 21:25", n)),
+        (false, None) => c197_line(false),
+    }
+}
+
+fn c197_rule_text(why: &str) -> String {
+    format!(
+        "ceasul termic: regula C-197 PORNITA ({}): 0x20 doar notat; oprire la 0x20 tinut {} s la rand, la ceasul nucleului sub {} la mie din maximul fara 0x20 sau fara temperatura; 0x08 / 0x40 / 0x80 si 85 grade C opresc imediat",
+        why,
+        nvidia_ga104::gsp::rusd_watch::Watch::C197_MAX_0X20_MS / 1000,
+        nvidia_ga104::gsp::rusd_watch::Watch::C197_CLOCK_FLOOR_PERMILLE
+    )
 }
 
 /// The note written right before the early dashboard's first command.
@@ -704,17 +751,21 @@ pub(super) fn second_look_wanted(d: &nvidia_ga104::gsp::rusd::Dashboard) -> bool
         && d.temp_c().is_some_and(|t| t < SECOND_LOOK_BELOW_C)
 }
 
-fn verdict_text(v: nvidia_ga104::gsp::rusd_watch::Verdict) -> String {
+/// P6-444 (C-197 note of 13 Dec 04:15): a `Cow`, so the common verdicts ("continua", the warning) cost no heap block.
+/// A long #513 run keeps one sample per step in `step_dash` and one in `load_dash` (800 000 for a night of 400 000
+/// steps); with a `String` each held a 16-byte block between the step's other allocations, and releasing them all at
+/// the end walked the kernel's free list ~N^2 / 2 times with the interrupts off (the night stopped without a report).
+fn verdict_text(v: nvidia_ga104::gsp::rusd_watch::Verdict) -> Cow<'static, str> {
     use nvidia_ga104::gsp::rusd_watch::{StopReason, Verdict};
     match v {
-        Verdict::Continue => String::from("continua"),
-        Verdict::Warn => String::from("AVERTIZARE (80 grade C sau peste)"),
-        Verdict::Stop(StopReason::Hot(t)) => format!("OPRIRE: {} grade C (pragul 85)", t),
+        Verdict::Continue => Cow::Borrowed("continua"),
+        Verdict::Warn => Cow::Borrowed("AVERTIZARE (80 grade C sau peste)"),
+        Verdict::Stop(StopReason::Hot(t)) => Cow::Owned(format!("OPRIRE: {} grade C (pragul 85)", t)),
         // P6-245 (Cyber-GPU P2zzf, ciclul 01:44): the reasons by name (0x20 = thermal slow-down from software, not the
         // hardware emergency 0x40 nor the power brake 0x80).
-        Verdict::Stop(StopReason::Slowdown(b)) => format!("OPRIRE: incetinire termica / de urgenta (motive {})", reasons_text(b)),
-        Verdict::Stop(StopReason::Silent(ms)) => format!("OPRIRE: tabloul neschimbat de {} ms", ms),
-        Verdict::Stop(StopReason::NoTemperature) => String::from("OPRIRE: temperatura necitita"),
+        Verdict::Stop(StopReason::Slowdown(b)) => Cow::Owned(format!("OPRIRE: incetinire termica / de urgenta (motive {})", reasons_text(b))),
+        Verdict::Stop(StopReason::Silent(ms)) => Cow::Owned(format!("OPRIRE: tabloul neschimbat de {} ms", ms)),
+        Verdict::Stop(StopReason::NoTemperature) => Cow::Borrowed("OPRIRE: temperatura necitita"),
     }
 }
 
@@ -723,7 +774,8 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
     pub fn new(start: nvidia_ga104::gsp::rusd::RusdStart, plan: nvidia_ga104::gsp::rusd::RusdPlan, page: M, phys: u64, t0_us: u64) -> Option<Self> {
         use nvidia_ga104::gsp::rusd_watch::{ThermalLimits, Watch};
         let watch = Watch::new(ThermalLimits::PROPOSED, Watch::EVERY_MS_DEFAULT).ok()?;
-        Some(EarlyDashboard { start, plan, page, phys, watch, t0_us, before: None, last: None, mark: None, mark_since_ms: 0 })
+        let c197 = C197_ON.load(core::sync::atomic::Ordering::Acquire);
+        Some(EarlyDashboard { start, plan, page, phys, watch, t0_us, before: None, last: None, mark: None, mark_since_ms: 0, c197 })
     }
 
     /// One reading (only when GSP-RM accepted the three commands): the dashboard, its temperature mark and the
@@ -744,11 +796,15 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         let stamp = kw::temp_stamp(&mut self.page);
         let t_ms = clock.now_us().saturating_sub(self.t0_us) / 1000;
         // C-174: 0x20 alone below 60 °C gets a second reading after 0.5 s (the clock waits; the page is ours, in RAM).
-        let (d, stamp, t_ms) = self.confirm_0x20(p, d, stamp, t_ms, &mut |_, ms| {
-            clock.delay_us((ms * 1000) as u32);
-            clock.now_us()
-        }, journal, lines);
-        let v = self.watch.observe(t_ms, &d, stamp, journal);
+        let (d, stamp, t_ms) = if self.c197 {
+            (d, stamp, t_ms)
+        } else {
+            self.confirm_0x20(p, d, stamp, t_ms, &mut |_, ms| {
+                clock.delay_us((ms * 1000) as u32);
+                clock.now_us()
+            }, journal, lines)
+        };
+        let v = self.observe(p, t_ms, &d, stamp, journal, lines);
         self.last = Some(v);
         lines.push(format!(
             "{}: kw tabloul {} (la {} ms): temperatura {}, ceasul nucleului {}, stare {}; ceasul termic: {}; puterea {} din limita {}, motivele incetinirii {}",
@@ -790,12 +846,42 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         let d = kd::read_dashboard(&mut self.page, journal);
         let stamp = kw::temp_stamp(&mut self.page);
         let t_ms = now_us.saturating_sub(self.t0_us) / 1000;
-        let (d, stamp, t_ms) = self.confirm_0x20(p, d, stamp, t_ms, wait, journal, lines);
-        let v = self.watch.observe(t_ms, &d, stamp, journal);
+        let (d, stamp, t_ms) = if self.c197 { (d, stamp, t_ms) } else { self.confirm_0x20(p, d, stamp, t_ms, wait, journal, lines) };
+        let v = self.observe(p, t_ms, &d, stamp, journal, lines);
         self.last = Some(v);
         let age_ms = self.age_of(stamp, t_ms);
         lines.push(format!("{}: kw tabloul {} (la {} ms): {}; ceasul termic: {}; {}", p, what, t_ms, dash_text(&d), verdict_text(v), age_text(age_ms)));
         Some(StepSample { dash: d, stop: matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)), verdict: verdict_text(v), age_ms })
+    }
+
+    /// The thermal watch on one reading: C-174 (`observe`, after `confirm_0x20`) or, with Adrian's key, P6-438 / C-197
+    /// (`observe_c197`, Cyber-GPU `e967e32`). With C-197 the first reading of each stretch of 0x20 gets one screen line.
+    fn observe(
+        &mut self,
+        p: &str,
+        t_ms: u64,
+        d: &nvidia_ga104::gsp::rusd::Dashboard,
+        stamp: Option<u64>,
+        journal: &mut Journal,
+        lines: &mut Vec<String>,
+    ) -> nvidia_ga104::gsp::rusd_watch::Verdict {
+        if !self.c197 {
+            return self.watch.observe(t_ms, d, stamp, journal);
+        }
+        let before = self.watch.c197_stretches;
+        let v = self.watch.observe_c197(t_ms, d, stamp, journal);
+        if self.watch.c197_stretches != before {
+            lines.push(format!(
+                "{}: kw 0x20 notat (C-197) la {} ms ({}, ceasul nucleului {}, motivele {}): {}",
+                p,
+                t_ms,
+                d.temp_c().map_or_else(|| String::from("temperatura necitita"), |t| format!("{} grade C", t)),
+                d.clk_graphics_mhz.map_or_else(|| String::from("necitit"), |x| format!("{} MHz", x)),
+                d.reasons.map_or_else(|| String::from("necitite"), reasons_text),
+                if matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)) { "OPRIRE (garda C-197 sau alt motiv)" } else { "lucrul continua" }
+            ));
+        }
+        v
     }
 
     /// C-174 (Adrian, 3 dec 19:05; `cyber-gpu/docs/C-157_OS545.md` §2): the reading handed to the thermal watch. When
@@ -889,8 +975,8 @@ pub(super) struct StepSample {
     pub dash: nvidia_ga104::gsp::rusd::Dashboard,
     /// The thermal watch said "stop" (the job stops there).
     pub stop: bool,
-    /// The watch's verdict, in words.
-    pub verdict: String,
+    /// The watch's verdict, in words (P6-444: borrowed for the common verdicts, no heap block per step).
+    pub verdict: Cow<'static, str>,
     /// P6-303: the age of the value (ms since the temperature mark changed; 0 = a new page), `None` = mark not read.
     pub age_ms: Option<u64>,
 }
@@ -1099,7 +1185,7 @@ pub(super) fn dash_summary_self_test() -> bool {
             busy: 0,
         },
         stop: false,
-        verdict: String::from("continua"),
+        verdict: Cow::Borrowed("continua"),
         age_ms: Some(0),
     };
     let s = [d(1500, 200_000, 0x4), StepSample { age_ms: Some(108), ..d(1770, 250_000, 0) }, StepSample { age_ms: Some(216), ..d(1600, 220_000, 0) }];
@@ -1124,7 +1210,7 @@ pub(super) fn dash_summary_self_test() -> bool {
             == "t: kronos --gpu: k: cifrele pasilor masurati inainte de oprire (6 din 6 pasi; ceasul termic a oprit dupa ultimul pas): timpul pe pas (median) placa 77900 us = 40000 simboluri/s, pasul intreg 80100 us = 38900 simboluri/s; pierderea la pornire 10.1070, la ultimul pas masurat 1.9418 (doar informativ, proba ramane NU A TERMINAT)"
         && stopped_steps_line("t", "k", 3, 6, 3, 1, 2, 3, 4, 0.0, 0.0).contains("(3 din 6 pasi; ceasul termic a oprit dupa pasul 3)")
         // P6-300: the stop line carries the temperature and the power read at the stop.
-        && stop_line("dupa pasul 9", &StepSample { verdict: String::from("OPRIRE: x"), stop: true, ..d(1935, 153_000, 0x24) })
+        && stop_line("dupa pasul 9", &StepSample { verdict: Cow::Borrowed("OPRIRE: x"), stop: true, ..d(1935, 153_000, 0x24) })
             == "ceasul termic dupa pasul 9: OPRIRE: x; tabloul la oprire: temperatura 60 grade C, puterea 153.0 W din limita 290 W, ceasul nucleului 1935 MHz, memoria 9501 MHz, motivele incetinirii 0x24 = plafonul de putere, incetinire termica (software), varsta valorii 0 ms (marca noua)"
 }
 
@@ -1336,13 +1422,25 @@ pub(super) fn boost_seen_line(
 pub(super) fn watch_summary_line(p: &str, w: &nvidia_ga104::gsp::rusd_watch::Watch, journal: &mut Journal) -> String {
     w.summary(journal);
     format!(
-        "{}: kw ceas termic rezumat: {} citiri, temperatura {}..{} grade C, puterea maxima {}, citiri cu tabloul neschimbat {}{}",
+        "{}: kw ceas termic rezumat: {} citiri, temperatura {}..{} grade C, puterea maxima {}, citiri cu tabloul neschimbat {}{}{}",
         p,
         w.reads,
         w.temp_min.map_or_else(|| String::from("-"), |t| format!("{}", t)),
         w.temp_max.map_or_else(|| String::from("-"), |t| format!("{}", t)),
         w.power_max_mw.map_or_else(|| String::from("-"), |x| format!("{} mW", x)),
         w.silent_reads,
+        // P6-438: the C-197 stretches (only when the rule noted some 0x20).
+        if w.c197_stretches == 0 {
+            String::new()
+        } else {
+            format!(
+                "; 0x20 notat (C-197): {} intinderi, {} ms in total, cea mai lunga {} ms, ceasul minim {}",
+                w.c197_stretches,
+                w.c197_ms_total,
+                w.c197_ms_longest,
+                w.c197_clock_min_permille.map_or_else(|| String::from("necitit"), |x| format!("{} la mie din maximul fara 0x20", x))
+            )
+        },
         // P6-245 (Cyber-GPU P2zzf): the stop with the highest temperature read.
         w.stopped().map_or_else(String::new, |r| format!(
             "; oprirea ceasului: {}, temperatura cea mai mare citita {}",

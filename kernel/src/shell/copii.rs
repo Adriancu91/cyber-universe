@@ -443,8 +443,23 @@ pub fn names() -> Vec<String> {
         .filter(|(n, k)| *k == fs::Kind::File && n.starts_with("copie-") && n.ends_with(EXT))
         .map(|(n, _)| n)
         .collect();
-    v.sort();
+    v.sort_by(|a, b| age_key(a).cmp(&age_key(b)));
     v
+}
+
+/// Sort key for a copy name: its stamp, then its number in that second (no suffix = 1, `-2` = 2, ...). A plain name
+/// sort puts `copie-X-2.cc` before `copie-X.cc` (`-` < `.`), so the oldest copy of a second would not be first.
+pub fn age_key(name: &str) -> (&str, u32) {
+    let body = name.strip_prefix("copie-").unwrap_or(name);
+    let body = body.strip_suffix(EXT).unwrap_or(body);
+    match body.get(..15) {
+        Some(st) => match body[15..].strip_prefix('-').map(|k| k.parse::<u32>()) {
+            Some(Ok(k)) => (st, k),
+            _ if body.len() == 15 => (st, 1),
+            _ => (body, 0),
+        },
+        None => (body, 0),
+    }
 }
 
 /// Moves `path` (inside the stick) to the trash `/usb/.cos/copii/<stamp>/<rel>`.

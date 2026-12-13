@@ -155,6 +155,8 @@ pub struct Loturi513 {
     /// P6-184: true when the batches are the synthetic MT19937 ones (seed 0x164).
     pub synthetic: bool,
     len: usize,
+    /// P6-435 d: batches per step (1; 2 with `--adunare-loturi`: micro-batch 0, then 1, drawn one after the other).
+    per_step: usize,
     from: Sursa513,
     /// The last batches handed out (step, batch): the step loop asks again for the batch `prepare` just read.
     recent: core::cell::RefCell<Vec<(usize, (Vec<u32>, Vec<u32>))>>,
@@ -170,13 +172,14 @@ enum Sursa513 {
 }
 
 /// P6-427: how many recent batches `Loturi513` keeps (the step being prepared and the step running, with margin).
-const RECENT_513: usize = 4;
+const RECENT_513: usize = 6;
 
 impl Loturi513 {
     /// The batches already in RAM (the synthetic ones; the tests).
     pub fn din_ram(b: BoardBatches) -> Self {
         Loturi513 {
             len: b.batches.len(),
+            per_step: 1,
             source: b.source,
             synthetic: b.synthetic,
             from: Sursa513::Ram(b.batches),
@@ -193,6 +196,7 @@ impl Loturi513 {
         }
         Ok(Loturi513 {
             len: pos.len() / numar,
+            per_step: 1,
             source,
             synthetic: false,
             from: Sursa513::Disc { ix, pos, numar, context },
@@ -204,6 +208,25 @@ impl Loturi513 {
 
     pub fn len(&self) -> usize {
         self.len
+    }
+
+    /// P6-435 d: the same batches handed out `per` to a step (micro-batch i of step k = batch k·per + i, in the order
+    /// they were drawn). Refuses a count of batches that does not make whole steps.
+    pub fn with_micro(mut self, per: usize) -> Result<Self, String> {
+        if per == 0 || self.len % per != 0 || self.per_step != 1 {
+            return Err(format!("loturile: {} loturi nu fac pasi intregi de cate {}", self.len, per));
+        }
+        self.len /= per;
+        self.per_step = per;
+        Ok(self)
+    }
+
+    /// P6-435 d: micro-batch `i` of step `k` (0-based). With one batch per step, `micro(k, 0)` = [`Loturi513::get`].
+    pub fn micro(&self, k: usize, i: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
+        if k >= self.len || i >= self.per_step {
+            return Err(format!("lotul {} al pasului {} nu exista ({} pasi, {} loturi pe pas)", i + 1, k + 1, self.len, self.per_step));
+        }
+        self.batch(k * self.per_step + i)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -226,10 +249,16 @@ impl Loturi513 {
     }
 
     /// The batch of step `k` (0-based): (inputs, targets). From the disk it is read now (or taken from the last few).
+    /// P6-435 d: with two batches per step, the step's last micro-batch (the one on the plan's own batch area).
     pub fn get(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
         if k >= self.len {
             return Err(format!("lotul pasului {} nu exista ({} pasi)", k + 1, self.len));
         }
+        self.batch(k * self.per_step + self.per_step - 1)
+    }
+
+    /// The `k`-th batch drawn (0-based), whatever the step.
+    fn batch(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
         match &self.from {
             Sursa513::Ram(b) => Ok(b[k].clone()),
             Sursa513::Disc { ix, pos, numar, context } => {
@@ -240,13 +269,13 @@ impl Loturi513 {
                 let fail = |why: String| -> String {
                     let mut f = self.failed.borrow_mut();
                     if f.is_none() {
-                        *f = Some((k + 1, why.clone()));
+                        *f = Some((k / self.per_step + 1, why.clone()));
                     }
                     why
                 };
                 let (x, y) = date_bucati::batch(ix, &pos[k * numar..(k + 1) * numar], *context).map_err(fail)?;
                 if let Some(bad) = x.iter().chain(y.iter()).find(|&&s| s as usize >= VOCAB) {
-                    return Err(fail(format!("lotul pasului {}: simbolul {} e in afara vocabularului ({})", k + 1, bad, VOCAB)));
+                    return Err(fail(format!("lotul pasului {}: simbolul {} e in afara vocabularului ({})", k / self.per_step + 1, bad, VOCAB)));
                 }
                 let us = crate::time::since_boot_us().unwrap_or(0).saturating_sub(t0);
                 let (n, all, most) = self.reads.get();
@@ -1023,6 +1052,291 @@ pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<Lo
     // The first batch read now: a disk that cannot give it stops the row before anything is sent.
     l.get(0).map_err(|e| format!("--date-reale: lotul pasului 1: {}", e))?;
     Ok(l)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P6-435 b (C-197, centre note 11 Dec 10:55 (B)): #513's long run started from the Kronos package's `start_f32.kgr`
+// (the weights before Kronos's first step, initialised on the board by Kronos: `S171_A_t152_s1163_start`, hub
+// `integrare/kronos/PACHET_OS.md`) instead of #513's golden-step weights — the start K1 compares with (`S171_A_t152`).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// P6-435 b: the Kronos start package on the OS's own disk (`CYBERDATE`), the same folder `--rata-kronos` reads.
+pub const PACHET_513_DIR: &str = "/disk/antrenare/pachet";
+
+/// P6-435 b: the start weights of a KGR1 F32 start file for `a`: the file's SHA-256 = `want_sha` (its `SHA256SUMS`
+/// line), `arhitectura` `kronos_gpt`, `fel` `f32`, the keys of Kronos's way back, the shape keys = `a`, then every tensor
+/// by name and shape in `a`'s order (`kgr1::params_for`), all numbers finite. Returns the weights and the file's `sursa`.
+pub fn start_params_513(a: &Arch, file: &[u8], want_sha: &str) -> Result<(Vec<Vec<f32>>, String), String> {
+    use gpu_compute::kgr1::{self, OwnedValue};
+    let sha = super::antrenare::sha256_hex(file);
+    if !sha.eq_ignore_ascii_case(want_sha) {
+        return Err(format!("start_f32.kgr: SHA-256 {}... nu e cel din SHA256SUMS ({}...)", &sha[..16], want_sha.get(..16).unwrap_or(want_sha)));
+    }
+    let keys = kgr1::read_keys(file).map_err(|e| format!("start_f32.kgr: {}", e))?;
+    let get = |k: &str| keys.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let text_is = |k: &str, want: &str| matches!(get(k), Some(OwnedValue::Text(t)) if t == want);
+    if !text_is("arhitectura", "kronos_gpt") || !text_is("fel", "f32") {
+        return Err(String::from("start_f32.kgr: nu e un model kronos_gpt F32"));
+    }
+    for k in kgr1::KRONOS_BACK_KEYS {
+        if !matches!(get(k), Some(OwnedValue::Text(_))) {
+            return Err(format!("start_f32.kgr: lipseste cheia {}", k));
+        }
+    }
+    for (k, want) in [("n_straturi", a.layers), ("n_capete", a.heads), ("n_emb", a.n_emb), ("context", a.ctx), ("vocabular", a.vocab)] {
+        if get(k) != Some(&OwnedValue::Int(want as i64)) {
+            return Err(format!("start_f32.kgr: {} nu e al modelului ({})", k, want));
+        }
+    }
+    let params = kgr1::params_for(a, kgr1::read_f32(file).map_err(|e| format!("start_f32.kgr: {}", e))?).map_err(|e| format!("start_f32.kgr: {}", e))?;
+    if params.iter().flatten().any(|x| !x.is_finite()) {
+        return Err(String::from("start_f32.kgr: are valori care nu sunt numere"));
+    }
+    let sursa = match get("sursa") {
+        Some(OwnedValue::Text(t)) => t.chars().take(80).collect(),
+        _ => String::from("?"),
+    };
+    Ok((params, sursa))
+}
+
+/// P6-435 b: the start of the package in [`PACHET_513_DIR`] for `a` (on the board: #513): `SHA256SUMS` lists
+/// `reteta.json` and `start_f32.kgr`, both match it, the recipe's model = `a`, then [`start_params_513`]. The window list
+/// is not read here (P6-435 c). Returns the weights and a line saying what was read.
+pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String> {
+    use super::antrenare_pachet as pk;
+    let d = PACHET_513_DIR;
+    let read = |n: &str| -> Result<Vec<u8>, String> {
+        let p = format!("{}/{}", d, n);
+        crate::fs::read_all(&p).map_err(|e| format!("--start-pachet: LIPSESTE PACHETUL: nu pot citi {} ({}; pachetul Kronos `S171_A_t152_s1163_start` copiat in {})", p, e.message(), d))
+    };
+    let sums_b = read("SHA256SUMS")?;
+    let list = pk::sums(core::str::from_utf8(&sums_b).map_err(|_| String::from("--start-pachet: SHA256SUMS nu e text"))?).map_err(|e| format!("--start-pachet: {}", e))?;
+    let want = |n: &str| list.iter().find(|(_, x)| x == n).map(|(h, _)| h.clone()).ok_or_else(|| format!("--start-pachet: {} lipseste din SHA256SUMS", n));
+    let (want_r, want_s) = (want("reteta.json")?, want("start_f32.kgr")?);
+    let r = read("reteta.json")?;
+    if super::antrenare::sha256_hex(&r) != want_r {
+        return Err(String::from("--start-pachet: reteta.json: SHA-256 nu e cel din SHA256SUMS"));
+    }
+    let json = core::str::from_utf8(&r).map_err(|_| String::from("--start-pachet: reteta.json nu e text UTF-8"))?;
+    let k = gpu_compute::run_loop::KronosArgs::from_command(super::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("--start-pachet: reteta.json: {}", e))?;
+    if (k.straturi, k.capete, k.n_emb, k.context) != (a.layers as u64, a.heads as u64, a.n_emb as u64, a.ctx as u64) {
+        return Err(format!(
+            "--start-pachet: modelul retetei ({} straturi, {} capete, E {}, context {}) nu e cel de pe placa ({} straturi, {} capete, E {}, context {})",
+            k.straturi, k.capete, k.n_emb, k.context, a.layers, a.heads, a.n_emb, a.ctx
+        ));
+    }
+    let file = read("start_f32.kgr")?;
+    let bytes = file.len();
+    let (params, sursa) = start_params_513(a, &file, &want_s).map_err(|e| format!("--start-pachet: {}", e))?;
+    drop(file);
+    let line = format!(
+        "startul din pachetul Kronos {} (--start-pachet, P6-435 b): reteta {} (SHA-256 = SHA256SUMS), start_f32.kgr {} octeti, SHA-256 {}... = SHA256SUMS, kronos_gpt F32, {} tensori = forma #513 si a retetei, sursa „{}”; in locul greutatilor #513 de pe stick",
+        d, k.reteta, bytes, &want_s[..16], params.len(), sursa
+    );
+    Ok((params, line))
+}
+
+/// P6-435 b (SIMULARE): the start file of the small model made in memory as Kronos's (`start_f32.kgr`: the weights of
+/// seed 1163, the keys of the way back), read through [`start_params_513`] with its own SHA-256; checked first that a
+/// wrong sum, another shape and a missing key are refused, and that the weights read are the file's, bit for bit.
+pub fn sim_package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String> {
+    use gpu_compute::card::KeyValue;
+    use gpu_compute::kgr1;
+    let make = |arch: &Arch, back: bool| -> Result<Vec<u8>, String> {
+        let mut keys = kgr1::kronos_f32_keys(arch, "start (proba start513-sim)", None);
+        if back {
+            keys.push(("kronos.setari", KeyValue::Text("{\"proba\": \"start513-sim\"}")));
+            keys.push(("kronos.vocabular", KeyValue::Text("{}")));
+            keys.push(("kronos.ordine", KeyValue::Text("[]")));
+        }
+        kgr1::write_f32(arch, &keys, &initial(arch, 1163)).map_err(|e| format!("startul KGR1: {:?}", e))
+    };
+    let file = make(a, true)?;
+    let sha = super::antrenare::sha256_hex(&file);
+    let other = Arch { layers: a.layers + 1, ..*a };
+    let other_file = make(&other, true)?;
+    let refused = [
+        start_params_513(a, &file, &"0".repeat(64)).is_err(),
+        start_params_513(a, &other_file, &super::antrenare::sha256_hex(&other_file)).is_err(),
+        { let f = make(a, false)?; start_params_513(a, &f, &super::antrenare::sha256_hex(&f)).is_err() },
+    ];
+    if !refused.iter().all(|x| *x) {
+        return Err(format!("--start-pachet (SIMULARE): un start gresit a fost primit (suma gresita / alta forma / fara cheile drumului inapoi refuzate: {:?})", refused));
+    }
+    let (params, sursa) = start_params_513(a, &file, &sha)?;
+    let want = initial(a, 1163);
+    let same = params.iter().flatten().zip(want.iter().flatten()).all(|(x, y)| x.to_bits() == y.to_bits());
+    let other_start = params.iter().flatten().zip(initial(a, 0).iter().flatten()).any(|(x, y)| x.to_bits() != y.to_bits());
+    if !same || !other_start {
+        return Err(String::from("--start-pachet (SIMULARE): greutatile citite nu sunt cele din fisier"));
+    }
+    let line = format!(
+        "startul din pachetul Kronos (--start-pachet, P6-435 b; SIMULARE: start_f32.kgr facut in memorie, samanta 1163): {} octeti, SHA-256 {}..., {} tensori kronos_gpt F32, sursa „{}”, citit: ACEIASI BITI (altul decat startul obisnuit); refuzate: suma gresita, alta forma, fara cheile drumului inapoi",
+        file.len(), &sha[..16], params.len(), sursa
+    );
+    Ok((params, line))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P6-435 c (C-197, centre note 11 Dec 10:55 (B)): #513's long run on the windows of the Kronos package's `ferestre.bin`
+// (KFE1, hub `integrare/kronos/PACHET_OS.md`; parsed by Cyber-GPU's `gpu_compute::kfe1`) instead of a generator's draw.
+// Kronos's answer (hub `jurnal/kronos.md`, 11 Dec 17:15; `stare/kronos.md`): the W2 data the windows point into = the
+// data on `CYBERDATE` when its `index.json` has the SHA-256 below.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// P6-435 c: the SHA-256 of W2's `index.json` (Kronos, 11 Dec 17:15; hub `integrare/kronos/FISA_ANTRENARE.md`).
+pub const W2_INDEX_SHA256: &str = "792e69dde8408f79d10e4b10b9bfb9ec932953b72e25112fada780b71362be29";
+
+/// P6-435 c: the batches of `steps` steps (`per_step` micro-batches of `numar` windows each) from a window list over the
+/// data `ix`, in the list's order (window i = (step × adunare + micro) × lot + j = the i-th window `Loturi513` hands out).
+/// Refused: a list of another shape than the run's, K ≠ 1 (the patch phase is not on the board), fewer steps than asked,
+/// a window that does not fit in the data. Returns batches drawn one step at a time from the disk.
+pub fn windows_batches_513(w: &gpu_compute::kfe1::Windows, ix: date_bucati::Index, numar: usize, context: usize, per_step: usize, steps: usize, what: &str) -> Result<Loturi513, String> {
+    if (w.batch as usize, w.accumulation as usize, w.context as usize) != (numar, per_step, context) {
+        return Err(format!(
+            "ferestre.bin are lot {} x adunare {} x context {}, rularea are lot {} x {} lot(uri) pe pas x context {} (cere `--lot-513 {}`{})",
+            w.batch, w.accumulation, w.context, numar, per_step, context, w.batch, if w.accumulation == 2 { ", `--pas-q8-adunare-2` si `--adunare-loturi`" } else { "" }
+        ));
+    }
+    if w.k != 1 {
+        return Err(format!("ferestre.bin are K = {} (faza pe bucati, ferestre de {}); pe placa faza pe bucati nu exista: doar pachetele fara bucati (S181)", w.k, context as u32 + w.k));
+    }
+    if steps as u64 > w.steps {
+        return Err(format!("ferestre.bin are {} pasi, rularea cere {}", w.steps, steps));
+    }
+    let n = steps * per_step * numar;
+    let mut pos = Vec::with_capacity(n);
+    for i in 0..n {
+        let s = w.start(i).ok_or_else(|| format!("ferestre.bin: fereastra {} lipseste", i))? as u64;
+        if s + context as u64 + 1 > ix.total {
+            return Err(format!("ferestre.bin: fereastra {} (pasul {}) incepe la {} si iese din sirul de {} simboluri", i, i / (per_step * numar) + 1, s, ix.total));
+        }
+        pos.push(s);
+    }
+    let counts = w.group_counts(steps as u64);
+    let mut groups = String::new();
+    for (k, c) in counts.iter().enumerate().filter(|(_, c)| **c > 0) {
+        if !groups.is_empty() {
+            groups.push_str(", ");
+        }
+        groups.push_str(&format!("{} {}", w.groups.get(k).map(String::as_str).unwrap_or("fara grupa"), c));
+    }
+    let source = format!(
+        "{} ({} simboluri, amprenta {}); ferestrele din ferestre.bin (P6-435 c): {} ferestre pentru {} pasi x {} x {}, in ordinea buclei din Windows (grupele: {}); loturile citite pe rand, cate unul inaintea fiecarui pas",
+        what, ix.total, date_bucati::fingerprint(&ix), n, steps, per_step, numar, groups
+    );
+    let l = Loturi513::pe_disc(source, ix, pos, numar, context as u64)?;
+    // The first batch read now: a disk that cannot give it stops the row before anything is sent.
+    l.batch(0).map_err(|e| format!("lotul pasului 1: {}", e))?;
+    Ok(l)
+}
+
+/// P6-435 c: the data the windows point into: the first data folder, its `index.json` = W2's ([`W2_INDEX_SHA256`]) when
+/// `w2` (the board), then checked as Kronos checks it (every chunk's SHA-256).
+fn windows_data_513(w2: bool) -> Result<(date_bucati::Index, String), String> {
+    let dir = date_bucati::DIRS
+        .iter()
+        .find(|d| crate::fs::size(&format!("{}/index.json", d)).is_ok())
+        .ok_or_else(|| format!("LIPSESC DATELE: nu exista {}/index.json sau {}/index.json", date_bucati::DIRS[0], date_bucati::DIRS[1]))?;
+    let ib = crate::fs::read_all(&format!("{}/index.json", dir)).map_err(|e| format!("nu pot citi {}/index.json: {}", dir, e.message()))?;
+    let isha = super::antrenare::sha256_hex(&ib);
+    if w2 && isha != W2_INDEX_SHA256 {
+        return Err(format!("datele din {} nu sunt W2 ale lui Kronos: index.json SHA-256 {}..., astept {}... (raspunsul Kronos 11 dec 17:15)", dir, &isha[..16], &W2_INDEX_SHA256[..16]));
+    }
+    let ix = date_bucati::read_index(dir)?;
+    let c = date_bucati::check(&ix, None);
+    if !c.ok() {
+        return Err(format!("datele din {} nu trec verificarea lui Kronos ({} probleme)", dir, c.wrong.len()));
+    }
+    Ok((ix, format!("datele din {} (index.json SHA-256 {}...{}, verificate ca la Kronos)", dir, &isha[..16], if w2 { " = W2" } else { "" })))
+}
+
+/// P6-435 c (the board): the windows of the package in [`PACHET_513_DIR`]: `SHA256SUMS` lists `reteta.json` and
+/// `ferestre.bin`, both match it, the recipe has no patch phase, the list's header = the recipe's
+/// (`KronosArgs::check_windows`), the data = W2; then [`windows_batches_513`].
+pub fn package_windows_513(numar: usize, context: usize, per_step: usize, steps: usize) -> Result<(Loturi513, String), String> {
+    use super::antrenare_pachet as pk;
+    let d = PACHET_513_DIR;
+    let read = |n: &str| -> Result<Vec<u8>, String> {
+        let p = format!("{}/{}", d, n);
+        crate::fs::read_all(&p).map_err(|e| format!("LIPSESTE PACHETUL: nu pot citi {} ({}; pachetul Kronos fara bucati `S181_R0_t152_s1163_start` copiat in {})", p, e.message(), d))
+    };
+    let sums_b = read("SHA256SUMS")?;
+    let list = pk::sums(core::str::from_utf8(&sums_b).map_err(|_| String::from("SHA256SUMS nu e text"))?)?;
+    let want = |n: &str| list.iter().find(|(_, x)| x == n).map(|(h, _)| h.clone()).ok_or_else(|| format!("{} lipseste din SHA256SUMS", n));
+    let (want_r, want_f) = (want("reteta.json")?, want("ferestre.bin")?);
+    let r = read("reteta.json")?;
+    if super::antrenare::sha256_hex(&r) != want_r {
+        return Err(String::from("reteta.json: SHA-256 nu e cel din SHA256SUMS"));
+    }
+    let json = core::str::from_utf8(&r).map_err(|_| String::from("reteta.json nu e text UTF-8"))?;
+    let k = gpu_compute::run_loop::KronosArgs::from_command(super::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("reteta.json: {}", e))?;
+    if k.k_bucata() != 1 {
+        return Err(format!("reteta {} are faza pe bucati (K = {}); pe placa nu exista: doar pachetele fara bucati (S181_R0_t152_s1163_start)", k.reteta, k.k_bucata()));
+    }
+    let f = read("ferestre.bin")?;
+    let fsha = super::antrenare::sha256_hex(&f);
+    if fsha != want_f {
+        return Err(format!("ferestre.bin: SHA-256 {}... nu e cel din SHA256SUMS ({}...)", &fsha[..16], want_f.get(..16).unwrap_or(&want_f)));
+    }
+    let w = gpu_compute::kfe1::Windows::parse(&f).map_err(|e| format!("ferestre.bin: {:?}", e))?;
+    drop(f);
+    k.check_windows(&w).map_err(|e| format!("ferestre.bin nu e al retetei: {:?}", e))?;
+    let (ix, what) = windows_data_513(true)?;
+    let l = windows_batches_513(&w, ix, numar, context, per_step, steps, &what)?;
+    let line = format!(
+        "ferestrele din pachetul Kronos {} (--ferestre-pachet, P6-435 c): ferestre.bin SHA-256 {}... = SHA256SUMS, {} pasi x adunare {} x lot {} x context {}, K 1 = ale retetei {} (fara faza pe bucati); in locul tragerii generatorului",
+        d, &fsha[..16], w.steps, w.accumulation, w.batch, w.context, k.reteta
+    );
+    Ok((l, line))
+}
+
+/// P6-435 c (SIMULARE): a window list made in memory as Kronos's (`kfe1::write`, starts drawn with seed 1163 over the
+/// test disk's data, two groups), read through [`windows_batches_513`]: checked first that another shape, K = 4, too
+/// few steps and a window past the end are refused, then that the batches handed out are the list's windows, bit for
+/// bit, and not the generator's (seed 0).
+pub fn sim_package_windows_513(numar: usize, context: usize, per_step: usize, steps: usize) -> Result<(Loturi513, String), String> {
+    use gpu_compute::kfe1;
+    let (ix, what) = windows_data_513(false)?;
+    if ix.total <= context as u64 + 1 {
+        return Err(format!("datele discului de test ({} simboluri) sunt mai scurte decat o fereastra", ix.total));
+    }
+    let n = steps * per_step * numar;
+    let mut g = Mt19937::new(1163);
+    let starts: Vec<i64> = (0..n).map(|_| g.randint(ix.total - context as u64 - 1) as i64).collect();
+    let groups: Vec<u8> = (0..n).map(|i| (i % 2) as u8).collect();
+    let names = ["en", "ro"];
+    let make = |k: u32, st: &[i64]| -> Result<kfe1::Windows, String> {
+        let f = kfe1::write(steps as u64, per_step as u32, numar as u32, context as u32, k, &names, st, &groups).map_err(|e| format!("{:?}", e))?;
+        kfe1::Windows::parse(&f).map_err(|e| format!("{:?}", e))
+    };
+    let w = make(1, &starts)?;
+    let mut past = starts.clone();
+    past[n - 1] = (ix.total - context as u64) as i64;
+    let refused = [
+        windows_batches_513(&w, ix.clone(), numar + 1, context, per_step, steps, &what).is_err(),
+        windows_batches_513(&make(4, &starts)?, ix.clone(), numar, context, per_step, steps, &what).is_err(),
+        windows_batches_513(&w, ix.clone(), numar, context, per_step, steps + 1, &what).is_err(),
+        windows_batches_513(&make(1, &past)?, ix.clone(), numar, context, per_step, steps, &what).is_err(),
+    ];
+    if !refused.iter().all(|x| *x) {
+        return Err(format!("--ferestre-pachet (SIMULARE): o lista gresita a fost primita (alta forma / K 4 / prea putini pasi / fereastra dupa capat refuzate: {:?})", refused));
+    }
+    let l = windows_batches_513(&w, ix.clone(), numar, context, per_step, steps, &what)?;
+    let pos: Vec<u64> = starts.iter().map(|s| *s as u64).collect();
+    let mut same = true;
+    for k in [0, steps * per_step - 1, (steps * per_step) / 2, 0] {
+        same &= l.batch(k)? == date_bucati::batch(&ix, &pos[k * numar..(k + 1) * numar], context as u64)?;
+    }
+    let other = board_batches_513(numar, context, 1)?.get(0)? != l.batch(0)?;
+    if !same || !other {
+        return Err(format!("--ferestre-pachet (SIMULARE): loturile nu sunt ferestrele listei (aceleasi: {}, altele decat ale semintei 0: {})", same, other));
+    }
+    let line = format!(
+        "ferestrele din pachetul Kronos (--ferestre-pachet, P6-435 c; SIMULARE: ferestre.bin facut in memorie, samanta 1163, peste datele discului de test): {} pasi x adunare {} x lot {} x context {}, K 1; loturile = ferestrele listei, ACEIASI BITI (altele decat ale semintei 0); refuzate: alta forma, K 4, prea putini pasi, fereastra dupa capat",
+        steps, per_step, numar, context
+    );
+    Ok((l, line))
 }
 
 /// P6-261: the SHA-256 of `initiale/<name>.f32` written in `reteta.json` → `fisiere` (the first `"sha256"` after the

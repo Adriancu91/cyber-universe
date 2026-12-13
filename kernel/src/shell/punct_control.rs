@@ -207,6 +207,26 @@ pub struct Saved {
     pub chunks: usize,
     /// The chunk generation (0 = one file).
     pub generation: u32,
+    /// P6-442 (C-197: the board's checkpoint still ~65 s after P6-438): where the time went, in ms — [0] the start
+    /// (leftovers of a cut write and the generation before the old one removed), [1] the data (encoding + SHA-256 + the
+    /// writes), [2] the flush, [3] the read-back with SHA-256, [4] the index + the old generation removed + its flush.
+    /// One file (the board's 1.1 GB: under `CHUNK_MAX`): [1] = encoding + SHA-256 + the write of `.nou`, [2] = its flush +
+    /// the renames, [3] = the read-back + SHA-256 + the bit-for-bit compare, [4] = the old version removed + its flush.
+    pub ms: [u64; 5],
+}
+
+impl Saved {
+    /// P6-442: the row part `(inceputul A, datele B, golirea C, recitirea D, indexul si stergerea E ms)`.
+    pub fn parts(&self) -> String {
+        let m = &self.ms;
+        format!("(inceputul {}, datele {}, golirea {}, recitirea {}, indexul si stergerea vechiului {} ms)", m[0], m[1], m[2], m[3], m[4])
+    }
+}
+
+/// P6-442: milliseconds since `from` (µs since boot); 0 when the clock gives nothing.
+fn ms_since(from: Option<u64>) -> (u64, Option<u64>) {
+    let now = crate::time::since_boot_us();
+    (from.zip(now).map_or(0, |(a, b)| b.saturating_sub(a) / 1000), now)
 }
 
 /// P6-419: the index that stands at `path` when the checkpoint lives in chunks (little-endian):
@@ -311,6 +331,8 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
         return Err(format!("bucata de {} octeti: in afara limitelor (1 … {})", chunk, bucati::CHUNK_MAX));
     }
     let fe = |what: &str, e: crate::fs::FsError| format!("{} {}: {}", what, path, e.message());
+    let mut ms = [0u64; 5];
+    let t = crate::time::since_boot_us();
     let _ = bucati::recover(path);
     // The generation in place now (0 = none / one file).
     let old = match crate::fs::read_all(path) {
@@ -323,20 +345,37 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
     let total = encoded_len(c);
     let hex = |h: &[u8; 32]| -> String { h.iter().map(|b| format!("{:02x}", b)).collect() };
     if total < chunk {
-        // One file, as before P6-419.
-        let bytes = encode(c);
-        bucati::write_safe(path, &bytes).map_err(|e| fe("scrierea", e))?;
+        // One file, as before P6-419. P6-442: the SHA-256 of the whole file comes from the encoder's pass (it hashed every
+        // byte it handed out), not from a second pass over 1.1 GB after the write.
+        let (m0, t) = ms_since(t);
+        ms[0] = m0;
+        let mut bytes = Vec::with_capacity(total as usize);
+        let whole = encode_stream(c, 1 << 20, &mut |b| {
+            bytes.extend_from_slice(b);
+            Ok(())
+        })?;
+        let w = bucati::write_safe_parts(path, &bytes).map_err(|e| fe("scrierea", e))?;
+        drop(bytes);
+        let (m1, t) = ms_since(t);
+        // The data = encoding + SHA-256 + the write; the flush (+ renames); the old version removed counts with the end.
+        ms[1] = m1.saturating_sub(w[1] + w[2]);
+        ms[2] = w[1];
+        ms[4] = w[2];
         let back = load(path)?;
         if !same_bits(c, &back) {
             return Err(format!("{}: recitit, dar diferit de ce s-a scris", path));
         }
+        drop(back);
+        let (m3, t) = ms_since(t);
+        ms[3] = m3;
         // Leftovers of the chunked form (the old generation, and a cut write of the next one).
         if old != 0 {
             let _ = bucati::remove_chunked(&chunk_base(path, old));
             let _ = bucati::remove_chunked(&chunk_base(path, old + 1));
             let _ = crate::fs::flush(path);
         }
-        return Ok(Saved { bytes: total, sha: hex(&sha256(&bytes)), chunks: 0, generation: 0 });
+        ms[4] += ms_since(t).0;
+        return Ok(Saved { bytes: total, sha: hex(&whole), chunks: 0, generation: 0, ms });
     }
     let new_gen = old.wrapping_add(1).max(1);
     let base = chunk_base(path, new_gen);
@@ -345,8 +384,11 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
     if old > 1 {
         let _ = bucati::remove_chunked(&chunk_base(path, old - 1));
     }
+    let (m0, t) = ms_since(t);
+    ms[0] = m0;
     let mut at = 0u64;
-    let piece = core::cmp::min(chunk, 1 << 20) as usize;
+    // P6-438: 16 MiB per write (was 1 MiB): each write walks the file's cluster chain once, so 16 times fewer walks.
+    let piece = core::cmp::min(chunk, 16 << 20) as usize;
     let sha = encode_stream(c, piece, &mut |b: &[u8]| {
         if let Some(Cut::Chunks(k)) = cut {
             if at / chunk >= k as u64 {
@@ -364,7 +406,11 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
     if let Some(Cut::Chunks(_)) = cut {
         return Err(format!("{} dupa toate cele {} bucati, inainte de golire", CUT_TEXT, count));
     }
+    let (m1, t) = ms_since(t);
+    ms[1] = m1;
     crate::fs::flush(path).map_err(|e| fe("golirea", e))?;
+    let (m2, t) = ms_since(t);
+    ms[2] = m2;
     // Read back before the commit: the chunks give the same SHA-256, piece by piece (no second copy in RAM).
     let on_disk = bucati::chunks(&base);
     if on_disk.len() != count as usize {
@@ -389,6 +435,8 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
             return Err(format!("{}: bucatile recitite difera de ce s-a scris", base));
         }
     }
+    let (m3, t) = ms_since(t);
+    ms[3] = m3;
     if cut == Some(Cut::BeforeIndex) {
         return Err(format!("{} inainte de index", CUT_TEXT));
     }
@@ -401,7 +449,8 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
         bucati::remove_chunked(&chunk_base(path, old)).map_err(|e| fe("stergerea generatiei vechi", e))?;
         crate::fs::flush(path).map_err(|e| fe("golirea", e))?;
     }
-    Ok(Saved { bytes: total, sha: hex(&sha), chunks: count as usize, generation: new_gen })
+    ms[4] = ms_since(t).0;
+    Ok(Saved { bytes: total, sha: hex(&sha), chunks: count as usize, generation: new_gen, ms })
 }
 
 /// Reads a checkpoint (after putting a cut rewrite back in order): one `CYBKCK01` file, or (P6-419) a `CYBKIX01`
@@ -444,6 +493,9 @@ pub struct Head {
     pub chunks: u32,
     /// The last loss in `istoric` (its next-to-last value), when the first tensor is `istoric`.
     pub last_loss: Option<f32>,
+    /// P6-444: the SHA-256 of the whole stream, hex (= `sha256` in the report's checkpoint rows) when the head knows it
+    /// without reading the stream: the index's copy for the chunked form; empty for one file (see [`file_sha`]).
+    pub sha: String,
 }
 
 impl Head {
@@ -522,7 +574,7 @@ fn parse_head(total: u64, read_at: &mut dyn FnMut(u64, &mut [u8]) -> Result<(), 
             last_loss = Some(f32::from_le_bytes([w[0], w[1], w[2], w[3]]));
         }
     }
-    Ok(Head { meta, bytes: total, chunks: 0, last_loss })
+    Ok(Head { meta, bytes: total, chunks: 0, last_loss, sha: String::new() })
 }
 
 /// P6-421: the head of the checkpoint at `path` (one file, or an index and its chunks). Reads only; it does not put a
@@ -556,9 +608,31 @@ pub fn head(path: &str) -> Result<Head, String> {
             })
             .map_err(|e| format!("{}: {}", base, e))?;
             h.chunks = i.count;
+            h.sha = i.sha.iter().map(|b| format!("{:02x}", b)).collect();
             Ok(h)
         }
     }
+}
+
+/// P6-444: the SHA-256 of a one-file checkpoint, read in 4 MiB pieces (~15 s for #513's 1.1 GB on the workstation's
+/// SATA disk) = the `sha256` of its report row. Reads only.
+pub fn file_sha(path: &str) -> Result<String, String> {
+    use cyber_crypto::{sha2::Sha256, Digest};
+    let total = crate::fs::size(path).map_err(|e| format!("nu pot citi {}: {}", path, e.message()))?;
+    let mut h = Sha256::new();
+    let mut buf = alloc::vec![0u8; 4 << 20];
+    let mut off = 0u64;
+    while off < total {
+        let n = crate::fs::read(path, off, &mut buf).map_err(|e| format!("nu pot citi {}: {}", path, e.message()))?;
+        if n == 0 {
+            return Err(format!("{}: se termina la {} din {} octeti", path, off, total));
+        }
+        h.update(&buf[..n]);
+        off += n as u64;
+    }
+    let mut sum = [0u8; 32];
+    h.finish_into(&mut sum);
+    Ok(sum.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
 /// Checks without a disk: a round trip, a flipped bit, a cut file, a NaN kept bit for bit.

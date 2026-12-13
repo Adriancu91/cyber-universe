@@ -43,6 +43,18 @@ pub fn run() {
     assert!(run_one(&exam) == 0, "kronos: examenul bpb a esuat");
     let exam2 = ["kronos", "--model", "/disk/kronos/mic_f32.kgr", "--examen", "/disk/kronos/validare.txt", "--caractere", "200"];
     assert!(run_one(&exam2) == 0, "kronos: examenul bpb (f32, 200 caractere) a esuat");
+    // P6-432 b (C-197): the group of texts (Kronos's `bpb_romana_curat` = the sum of the bits / the sum of the bytes over
+    // its three clean validations); the second text has "\r\n" lines (Kronos reads text with Python's newlines). The
+    // same text twice must give exactly the bpb of one; a missing text refuses the group (no number over fewer texts).
+    let group = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--examen", "/disk/kronos/validare.txt", "--examen", "/disk/kronos/validare_web.txt", "--caractere", "500"];
+    assert!(run_one(&group) == 0, "kronos: examenul pe grupul de 2 texte a esuat");
+    let twice = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--examen", "/disk/kronos/validare_web.txt", "--examen", "/disk/kronos/validare_web.txt", "--caractere", "500"];
+    assert!(run_one(&twice) == 0, "kronos: examenul pe acelasi text de 2 ori a esuat");
+    let crlf = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--examen", "/disk/kronos/validare_web.txt", "--caractere", "300"];
+    assert!(run_one(&crlf) == 0, "kronos: examenul pe textul cu \\r\\n (300 caractere) a esuat");
+    let missing = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--examen", "/disk/kronos/validare.txt", "--examen", "/disk/kronos/lipsa.txt", "--caractere", "500"];
+    let code = run_one(&missing);
+    assert!(code == 4, "kronos: grupul cu un text lipsa nu a fost refuzat (cod {})", code);
     for text in [&["<|endoftext|>Ana"][..], &["991", "07"], &["x", "=", "1234;"]] {
         let mut a = alloc::vec!["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--codeaza"];
         a.extend_from_slice(text);

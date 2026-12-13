@@ -98,6 +98,68 @@ pub fn line() -> String {
     )
 }
 
+/// P6-433: the line written (to the stick) just before the boot processor freezes; after the restart the list's
+/// report finds it and says the watchdog works.
+pub const PROBE_FREEZE: &str = "paznic proba-nucleu: pas 3: armat din nou (~10 s); nucleul 0 ingheata cu intreruperile oprite";
+/// P6-433: the verdict when the machine came back without a restart (written only if the freeze ended by itself).
+pub const PROBE_NO_RESTART: &str = "paznic proba-nucleu: NU a repornit";
+
+/// The verdict read at the next boot from the probe's notes (pure, auto-test): the freeze was reached and the
+/// probe never came back to write that it did not restart.
+pub fn probe_restarted(notes: &str) -> bool {
+    notes.contains(PROBE_FREEZE) && !notes.contains(PROBE_NO_RESTART)
+}
+
+/// `paznic proba-nucleu` (P6-433; C-197 note 10 Dec 22:15, Adrian's "da" 22:08): the day probe on the real board,
+/// only with Adrian's key. Step 1: armed (~10 s) and fed 25 s = no restart. Step 2: disarmed, 15 s without feeding
+/// = no restart. Step 3: armed again, then the boot processor freezes with its interrupts off; the watching
+/// processor must restart the machine through 0xCF9 within ~10 s. The freeze is bounded (60 s): if nothing
+/// restarted, the processor thaws and the verdict says so. `note` gets every step before the next one starts.
+pub fn probe(note: &mut dyn FnMut(&str)) -> Result<String, String> {
+    if !armed_allowed() {
+        return Err(format!("proba cere cheia lui Adrian {}", KEY));
+    }
+    if super::tco::feeding() {
+        return Err(String::from("ciclul tine paznicul acum; proba doar fara ciclu"));
+    }
+    let rate = crate::time::tsc_per_ms();
+    note(&format!("paznic proba-nucleu: pornesc; {}", line()));
+    let msg = arm(10)?;
+    note(&msg);
+    let start = crate::time::uptime_ms().unwrap_or(0);
+    while crate::time::uptime_ms().unwrap_or(0) < start + 25_000 {
+        pet();
+        crate::sched::sleep_ms(500);
+    }
+    if !armed() {
+        return Err(format!("dupa pasul 1 paznicul nu mai e armat: {}", line()));
+    }
+    note(&format!("paznic proba-nucleu: pas 1: armat si hranit 25 s, nicio repornire; {}", line()));
+    disarm();
+    let start = crate::time::uptime_ms().unwrap_or(0);
+    while crate::time::uptime_ms().unwrap_or(0) < start + 15_000 {
+        crate::sched::sleep_ms(500);
+    }
+    note("paznic proba-nucleu: pas 2: oprit, 15 s fara hranire si fara repornire");
+    arm(10)?;
+    note(&format!("{}; astept repornirea prin 0xCF9 (cel mult 60 s)", PROBE_FREEZE));
+    let end = crate::arch::x86_64::rdtsc().saturating_add(60_000 * rate);
+    // SAFETY: deliberately freezes this (the boot) processor with its interrupts off — the probe's whole point; the
+    // loop is bounded by the TSC (60 s), then interrupts are enabled again exactly as before the probe.
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)) }
+    while crate::arch::x86_64::rdtsc() < end {
+        core::hint::spin_loop();
+    }
+    // SAFETY: the shell runs with interrupts enabled; this restores that state.
+    unsafe { core::arch::asm!("sti", options(nomem, nostack)) }
+    disarm();
+    Ok(format!(
+        "{} in 60 s de nucleu 0 inghetat: nucleul de paza nu a reusit (0xCF9 nu reporneste aceasta placa sau nucleul nu merge); {}",
+        PROBE_NO_RESTART,
+        line()
+    ))
+}
+
 /// Writes straight to COM1 (no lock: the processor holding the serial lock may be the one that hung).
 fn raw_serial(s: &str) {
     for b in s.bytes() {
@@ -161,6 +223,10 @@ pub fn pure_test() {
     assert!(!overdue(100, 0, 0), "paznic nucleu: termen 0 = neinarmat");
     assert!(!overdue(1999, 1000, 1000) && overdue(2000, 1000, 1000) && !overdue(5, 10, 1), "paznic nucleu: termenul");
     assert!(KEY == "/usb/hub/permite-paznic-nucleu" && KEY != super::tco::KEY);
+    // P6-433: the verdict read after the restart.
+    assert!(probe_restarted(&format!("a\n{}; astept\n", PROBE_FREEZE)), "paznic nucleu: proba reusita");
+    assert!(!probe_restarted("paznic proba-nucleu: pas 2: oprit"), "paznic nucleu: proba neajunsa la ingheatare");
+    assert!(!probe_restarted(&format!("{}\n{} in 60 s\n", PROBE_FREEZE, PROBE_NO_RESTART)), "paznic nucleu: proba fara repornire");
 }
 
 /// Scenario `paznic-nucleu` (QEMU, 2 processors): armed and fed = no restart for longer than the term; then the boot

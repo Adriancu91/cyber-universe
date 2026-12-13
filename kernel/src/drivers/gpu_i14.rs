@@ -14169,6 +14169,56 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // (seed 1134, positions checked against `loturi.i64`), AdamW lr 5e-5; without them the step does not run.
     let real = super::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let lr = if real { am::REAL_LR } else { 1e-3 };
+    // P6-435 (C-197, centre note 11 Dec 08:20): `--rata-kronos` = the learning rate after a Kronos recipe's clock on a
+    // long run (warm-up, peak, cool-down to 0); `lr` above stays the start value only for the rows that print it.
+    let lr_clock: Option<LrClock513> = if super::gpu_tur::TRAIN_513_LR_KRONOS.load(core::sync::atomic::Ordering::SeqCst) {
+        if !long {
+            lines.push(format!("{}: kronos --gpu: {}: --rata-kronos (P6-435) cere o rulare lunga (--pasi-513 N); NU A RULAT, nimic trimis", p, tag));
+            return Ok(false);
+        }
+        match lr_clock_513(board) {
+            Ok(c) => {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: rata dupa ceasul retetei Kronos (--rata-kronos, P6-435, C-197 nota 08:20): {} ({}): varf {:e}, incalzire {} s, racire {} s, buget {} s; rata fiecarui pas = ClockLr::at(secundele de la pasul 1, bugetul), aritmetica lui Kronos (rata_dupa_ceas); in locul ratei constante {:e}; restul retetei (startul, ferestrele, lotul, faza pe bucati) NU e inca al lui Kronos (P6-435 b-e)",
+                    p, tag, c.name, c.source, c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s, lr
+                ));
+                Some(c)
+            }
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: --rata-kronos (P6-435): NU A RULAT: {}; nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
+    } else {
+        None
+    };
+    // P6-435 b (C-197, centre note 11 Dec 10:55 (B)): `--start-pachet` = the long run starts from the Kronos package's
+    // `start_f32.kgr` (the start K1 compares with) instead of #513's golden-step weights from the stick.
+    let pkg_start = super::gpu_tur::TRAIN_513_START_PACKAGE.load(core::sync::atomic::Ordering::SeqCst);
+    if pkg_start && !long {
+        lines.push(format!("{}: kronos --gpu: {}: --start-pachet (P6-435 b) cere o rulare lunga (--pasi-513 N); NU A RULAT, nimic trimis", p, tag));
+        return Ok(false);
+    }
+    // P6-435 d (C-197, centre note 11 Dec 10:55 (B)): `--adunare-loturi` = the two micro-batches of the accumulation are two
+    // different batches drawn one after the other (2 x N windows per optimizer step, as Kronos's lot 12 x adunare 2).
+    let micro2 = super::gpu_tur::TRAIN_513_MICRO_DISTINCT.load(core::sync::atomic::Ordering::SeqCst);
+    if micro2 && !long {
+        lines.push(format!("{}: kronos --gpu: {}: --adunare-loturi (P6-435 d) cere o rulare lunga (--pasi-513 N); NU A RULAT, nimic trimis", p, tag));
+        return Ok(false);
+    }
+    // P6-435 c (C-197, centre note 11 Dec 10:55 (B); Kronos 11 Dec 17:15: W2 = the `CYBERDATE` data): `--ferestre-pachet`
+    // = the windows of the package's `ferestre.bin`, in the Windows loop's order, instead of a generator's draw.
+    let pkg_windows = super::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.load(core::sync::atomic::Ordering::SeqCst);
+    if pkg_windows && (!long || real) {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --ferestre-pachet (P6-435 c) cere o rulare lunga (--pasi-513 N) fara --date-reale (ferestrele pachetului iau locul tragerii S141); NU A RULAT, nimic trimis",
+            p, tag
+        ));
+        return Ok(false);
+    }
+    let per_step = if micro2 { 2 } else { 1 };
+    let micro_of =|d: Result<am::Loturi513, String>| d.and_then(|d| if micro2 { d.with_micro(2) } else { Ok(d) });
+    let load_start = |a: &train::Arch| if board { am::package_start_513(a) } else { am::sim_package_start_513(a) };
     let mut real_w: Option<Vec<Vec<f32>>> = None;
     let data = if real {
         let self_ok = am::real_positions_self_test();
@@ -14177,13 +14227,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, if self_ok { "MERGE" } else { "GRESIT" }
         ));
         let got = if self_ok {
-            am::real_weights_513(&a).and_then(|(w, line)| am::real_batches_513(bsz, tl, steps).map(|d| (w, line, d)))
+            let w = if pkg_start { load_start(&a) } else { am::real_weights_513(&a) };
+            w.and_then(|(w, line)| micro_of(am::real_batches_513(bsz, tl, steps * per_step)).map(|d| (w, line, d)))
         } else {
             Err(String::from("--date-reale: generatorul nu trage pozitiile S141"))
         };
         match got {
             Ok((w, line, d)) => {
-                lines.push(format!("{}: kronos --gpu: {}: {}; AdamW lr 5e-5 (reteta S141)", p, tag, line));
+                lines.push(format!("{}: kronos --gpu: {}: {}; AdamW {} (reteta S141){}", p, tag, line, if lr_clock.is_some() { "cu rata dupa ceas" } else { "lr 5e-5" }, if pkg_start { "; loturile S141 (ferestrele pachetului: P6-435 c)" } else { "" }));
                 real_w = Some(w);
                 d
             }
@@ -14192,9 +14243,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 return Ok(false);
             }
         }
+    } else if pkg_windows {
+        // P6-435 c: the package's windows (on the board the file in `PACHET_513_DIR`, the data = W2; in SIMULARE a list
+        // made in memory over the test disk's data, with its refusals checked first).
+        let got = if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
+        match got.and_then(|(d, line)| micro_of(Ok(d)).map(|d| (d, line))) {
+            Ok((d, line)) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
+                d
+            }
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: --ferestre-pachet (P6-435 c): NU A RULAT: {}; nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
     } else {
         // P6-427: Kronos's data (when on the disk) drawn one batch per step, as `--date-reale`.
-        match am::board_batches_513(bsz, tl, steps) {
+        match micro_of(am::board_batches_513(bsz, tl, steps * per_step)) {
             Ok(d) => d,
             Err(e) => {
                 lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
@@ -14202,6 +14267,24 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     };
+    // P6-435 b: without `--date-reale` (SIMULARE, or the board on the synthetic / disk batches) the package's start
+    // replaces the generator's start weights.
+    if pkg_start && !real {
+        match load_start(&a) {
+            Ok((w, line)) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
+                real_w = Some(w);
+            }
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
+    }
+    if pkg_start {
+        // The start file is ~392 MB read and hashed; the list's safety clock sees progress before the plan.
+        let _ = crate::shell::auto::push_safety_clock(STEP_SAFETY_MS);
+    }
     if ts::check_programs().is_err() {
         lines.push(format!("{}: kronos --gpu: {}: SHA-256 al unui program nu e cel din nota: nimic trimis", p, tag));
         return Err(bad("antrenare-513: SHA-256 gresit"));
@@ -14325,6 +14408,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_on = nt_filled_on && !v10_on && super::gpu_tur::TRAIN_513_Q8_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-366 pasul 3: batch accumulation N = 2 on the 8-bit step (`acc` in the arena + a second copy of the chain's zones).
     let q8_acc2_on = q8_on && super::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-435 d: two different batches per step only on the accumulation (micro-batch 0 = the chain on `g = acc`).
+    if micro2 && !q8_acc2_on {
+        lines.push(format!("{}: kronos --gpu: {}: --adunare-loturi (P6-435 d) cere adunarea N = 2 pe pasul pe 8 biti (--pas-q8 ... --pas-q8-adunare-2); NU A RULAT, nimic trimis", p, tag));
+        return Ok(false);
+    }
     // P6-405 (`--pas-atentie-fa`, cyber-gpu `7501050`, note C-173_Fe_pas-atentie-fa): the attention on FlashAttention F7,
     // only over the 8-bit step and never with the options `finish_flash` refuses (the line refuses them too; here the
     // row stops by name before anything is mapped or sent).
@@ -14532,12 +14620,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-366 pasul 3: with the accumulation the arena also holds `acc` (4 x n_params, right after the plan's bytes).
     let arena_bytes = if q8_acc2_on {
         let acc = nvidia_ga104::grad_accum::Accum::new(&probe0, 2)?;
-        (acc.end - probe0.base).next_multiple_of(PAGE)
+        // P6-435 d: with `--adunare-loturi`, micro-batch 0's batch area (one per batch slot) right after `acc`.
+        let end = if micro2 { acc.end.next_multiple_of(256) + n_slots * micro_area_513(&probe0)?.2 } else { acc.end };
+        (end - probe0.base).next_multiple_of(PAGE)
     } else {
         probe0.bytes().next_multiple_of(PAGE)
     };
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
-    let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 } + if fa_on { 256 } else { 0 } + if v10_opt_on { nvidia_ga104::v10_opt::aux_bytes(v10_most) as u64 } else { 0 }).next_multiple_of(PAGE);
+    let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 } + if fa_on { 256 } else { 0 } + if v10_opt_on { nvidia_ga104::v10_opt::aux_bytes(v10_most) as u64 } else { 0 }
+        // P6-435 d: chain A's zone also holds the copy of micro-batch 0's losses (after the vadd).
+        + if micro2 { 2 * ts::SLOT_TC.max(ts::SLOT) } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
@@ -14566,6 +14658,19 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         Some(acc)
     } else {
         None
+    };
+    // P6-435 d: micro-batch 0's batch areas (one per slot; the same layout as a batch slot), inside the arena, after `acc`.
+    let areas_a: Option<Vec<ts::BatchVas>> = match (&acc2, micro2) {
+        (Some(acc), true) => {
+            let (tmpl, lo, bytes) = micro_area_513(&plan0)?;
+            let first = acc.end.next_multiple_of(256);
+            let v: Vec<ts::BatchVas> = (0..n_slots).map(|s| micro_area_at_513(&tmpl, lo, first + s * bytes)).collect();
+            if first + n_slots * bytes > varena.va + varena.size {
+                return Err(bad("antrenare-513: zona loturilor A (--adunare-loturi) iese din arena"));
+            }
+            Some(v)
+        }
+        _ => None,
     };
     if slots_on && plan0.batch_slots() != 2 {
         return Err(bad("antrenare-513: planul nu are doua locuri de lot"));
@@ -15766,10 +15871,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         ctls_a.push(c);
     }
+    // P6-435 d: with the accumulation a step sends both chains (A up to the cut, the vadd, the copy of A's losses, then G),
+    // about twice the launches: as many record pages per slot as its parts (else "mai multe parti decat zone").
+    let n_parts_rec = if acc2.is_some() { (2 * n_launch + 2).div_ceil(split) } else { n_parts };
     if slots_on {
         ctls.push(st.mem.alloc_sys_mapped(&pages((piece + zone_bytes) / PAGE, zone_bytes / PAGE))?);
         for r in recs.iter_mut() {
-            for _ in 0..n_parts {
+            for _ in 0..n_parts_rec {
                 r.push(map_vram(st, (16 * (split as u64 + 1)).next_multiple_of(PAGE))?);
             }
         }
@@ -16427,15 +16535,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // of its own continues from it: its weights go up with the arena, m and v right after, the oracle (SIMULARE) takes the
     // same state, and the steps go on from step K+1 with the same batches (the same S141 generator) — the same numbers as
     // a run that was never cut. Only the state the steps carry from one to the next lives in w, m, v (the f16 / 8-bit
-    // weight copies are made again by every step); the start-up copies of `--pas-v10-opt` and the accumulation are not.
+    // weight copies are made again by every step); the start-up copies of `--pas-v10-opt` are not (P6-435 g: the accumulation's `acc` is rewritten by every step).
     let ckpt_every = super::gpu_tur::TRAIN_513_CKPT_EVERY.load(core::sync::atomic::Ordering::SeqCst);
     let ckpt_cut = if board { 0 } else { super::gpu_tur::TRAIN_513_CKPT_CUT.load(core::sync::atomic::Ordering::SeqCst) };
     let ckpt_off_why = if !long || ckpt_every == 0 {
         Some("")
     } else if opt_map.is_some() {
         Some("nu cu --pas-v10-opt (copiile f16 de pornire nu sunt in w, m, v)")
-    } else if acc2.is_some() {
-        Some("nu cu adunarea gradientilor (--pas-q8-adunare-2)")
     } else if plan0.m == 0 || plan0.v == 0 {
         Some("m si v nu stau in arena")
     } else {
@@ -16443,7 +16549,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     let ckpt_on = ckpt_off_why.is_none();
     let (ckpt_dir, ckpt_path) = ckpt_513_place(board);
-    let ckpt_sig = ckpt_513_signature(&a, steps, bsz, tl, real, mixed, fa_on);
+    let mut ckpt_sig = ckpt_513_signature(&a, steps, bsz, tl, real, mixed, fa_on, lr_clock.as_ref(), pkg_start);
+    // P6-435 g (C-197, centre note 11 Dec 10:55 (B); the K1 row at lot 12 x 2): the accumulation carries nothing from one
+    // step to the next outside w, m, v (`acc` is written whole by micro-batch 0 of every step, `Accum`: "micro-batch 0
+    // writes its gradients straight into `acc`"; its unwritten rows stay the zeros of the start), so its checkpoints are
+    // the same three regions; a run with the accumulation takes only a checkpoint of a run with it (the loss is the mean
+    // of the micro-batches, the optimizer runs on S·2).
+    if acc2.is_some() {
+        ckpt_sig.push_str("; adunare 2");
+    }
+    // P6-435 d: a run with two batches per step takes only a checkpoint of the same kind.
+    if micro2 {
+        ckpt_sig.push_str("; loturi diferite in adunare 2");
+    }
+    // P6-435 c: a run on the package's windows takes only a checkpoint of a run on the same kind of windows.
+    if pkg_windows {
+        ckpt_sig.push_str("; ferestre pachet");
+    }
     let mut resume: Option<Resume513> = None;
     if let Some(why) = ckpt_off_why.filter(|w| !w.is_empty()) {
         lines.push(format!("{}: kronos --gpu: {}: punctele de control (--punct-513, P6-426) NU se fac: {}", p, tag, why));
@@ -16581,6 +16703,30 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, stage_cap >> 10, zone_bytes >> 10, n_parts
         ));
     }
+    // P6-435 d: each micro-batch-0 area gets `res = [0, 1]` and the scale once, as a batch slot (the chain before the cut
+    // never reads past them; the optimizer runs on the plan's own area).
+    if let (Some(areas), Some(acc)) = (&areas_a, &acc2) {
+        let w = st.mem.writer_mut();
+        for (i, area) in areas.iter().enumerate() {
+            let pa = micro_plan_513(&plan0, area);
+            let sc = if mixed { acc.mixed_uploads(&pa, scale)? } else { Vec::new() };
+            for (va, bytes) in pa.slot_uploads().into_iter().chain(sc) {
+                put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
+            }
+            if i == 0 {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: loturi diferite in adunare (--adunare-loturi, P6-435 d, C-197 nota 10:55 (B); ca Kronos --lot {} --adunare 2): fiecare pas = 2 loturi de {} x {} trase unul dupa altul ({} ferestre pe pasul optimizatorului); micro-lotul 0 (lantul A, g = acc) pe zona lui de lot ({} pe loc de lot, {} KiB fiecare, dupa acc), micro-lotul 1 (lantul G) pe zona planului; pierderea pasului = media celor {} randuri; oracolul S141 / Q3 nu judeca (loturile lor sunt un singur lot)",
+                    p, tag, bsz, bsz, tl, 2 * bsz, areas.len(), (area.res + 64 - area.tok) >> 10, 2 * bsz * tl
+                ));
+            }
+        }
+    }
+    // P6-435 d: micro-batch 0's staging, right after micro-batch 1's in the slot's half of the RAM piece.
+    let a_stage = stage_need.next_multiple_of(4096);
+    if areas_a.is_some() && via_ram_on && a_stage + stage_need > stage_cap {
+        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: zona de tranzit a celor doua loturi ({} B) nu incape in bucata RAM a locului ({} KiB); nimic trimis", p, tag, a_stage + stage_need, stage_cap >> 10));
+        return Err(bad("antrenare-513: zona de tranzit prea mare"));
+    }
     if via_ram_on {
         lines.push(format!(
             "{}: kronos --gpu: {}: lotul si rezultatele prin RAM fixata (--lot-prin-ram, nota Cyber-GPU C-157_P2zg pasul 1): zona de tranzit {} B la inceputul bucatii RAM, la fiecare pas (si la pasul 1) lotul scris acolo si adus in arena de 5 copieri, pierderile + norma duse inapoi de 2 copieri, toate in aceeasi trimitere cu pasul, la treapta {} KiB (pack_mixed_fast_via_ram; programul de copiere din os-397); fereastra VRAM neatinsa in timpul pasilor",
@@ -16702,6 +16848,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-309 (`--pas-v10-opt`): the 13 weight `f16_copy` QMDs `v10_opt::finish` moved out of the step (sent once,
         // before step 1, only from step 1's zone).
         startup: Vec<u64>,
+        // P6-435 d: micro-batch 0's per-row losses (VA, bytes), read after the step.
+        loss_a: Option<(u64, u64, bool)>,
     }
     // P6-280: the first step's counts of the step per launch (set in `prepare`, written after the steps).
     let tier_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
@@ -16764,10 +16912,61 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_pmax_moved: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
     // P6-346: the attention launches moved to their `_pm` twins (step 1; None = the step as `-pmax`).
     let q8_pmax2_attn: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
+    // P6-435 (`--rata-kronos`): the run's clock = seconds since the first step of this start began, plus the seconds of
+    // the checkpoint it resumed from; the rate of each step is taken when its list is made and kept for the oracle and
+    // the report.
+    let clock_base_s = resume.as_ref().map_or(0.0, |r| r.secs);
+    let clock_t0: core::cell::Cell<Option<u64>> = core::cell::Cell::new(None);
+    // P6-435 h: the µs the checkpoints took (copy + write) are left out of the recipe's clock: a run with checkpoints gets
+    // the same rates and the same budget of training time as one without (they are only for a power cut; Kronos's loop,
+    // `cyberspace` `module/model_trepte.py`, saves nothing inside its budget).
+    let clock_paused_us: core::cell::Cell<u64> = core::cell::Cell::new(0);
+    let run_secs = || -> f64 {
+        match clock_t0.get() {
+            Some(t) => clock_base_s + crate::time::since_boot_us().unwrap_or(t).saturating_sub(t).saturating_sub(clock_paused_us.get()) as f64 / 1e6,
+            None => clock_base_s,
+        }
+    };
+    let step_lr: core::cell::RefCell<Vec<f64>> = core::cell::RefCell::new(alloc::vec![lr; data.len()]);
+    // P6-435 f: the stop at the recipe's budget (Kronos's loop, `gpu-compute::run_loop`: before a step, stop when
+    // `now >= budget` or `now` is not a number — the same moment the step's rate is taken). With `--rata-kronos` the
+    // N of `--pasi-513 N` becomes the most steps; `budget_last` = the step after which the clock said stop. In SIMULARE
+    // `gpu buget513-sim K` makes the clock count as at the budget once step K is done.
+    let budget_sim = if board { 0 } else { super::gpu_tur::TRAIN_513_BUDGET_SIM_STEP.load(core::sync::atomic::Ordering::SeqCst) };
+    let budget_last: core::cell::Cell<Option<usize>> = core::cell::Cell::new(None);
+    let over_budget = |done: usize| -> bool {
+        match lr_clock.as_ref() {
+            Some(_) if budget_sim > 0 => done >= budget_sim,
+            Some(c) => {
+                let now = run_secs();
+                now >= c.budget_s || now.is_nan()
+            }
+            None => false,
+        }
+    };
+    // A resumed run whose clock is already at the budget runs no step (a safety: such a checkpoint is a finished run).
+    if resume.is_some() && over_budget(start) {
+        budget_last.set(Some(start));
+    }
+    let last_step = || budget_last.get().unwrap_or(data.len());
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
         // P6-427: the batch read now (from the disk, while the board still works the step before).
         let (x, y) = &data.get(k).map_err(|_| bad("antrenare-513: lotul pasului nu s-a putut citi"))?;
         let step = k as u32 + 1;
+        // P6-435: this step's AdamW numbers with the rate of the recipe's clock (only lr changes; m, v live in the arena).
+        let adam = match lr_clock.as_ref() {
+            Some(c) => {
+                if clock_t0.get().is_none() {
+                    clock_t0.set(crate::time::since_boot_us());
+                }
+                let x = c.at(run_secs());
+                if let Some(v) = step_lr.borrow_mut().get_mut(k) {
+                    *v = x;
+                }
+                AdamW { lr: x, ..adam.clone() }
+            }
+            None => adam.clone(),
+        };
         let slot = if slots_on { k % 2 } else { 0 };
         let ctl = &ctls[slot];
         let t0 = crate::time::since_boot_us();
@@ -16793,6 +16992,39 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
             }
         }
+        // P6-435 d: micro-batch 0's own batch (drawn right before this step's), on its area, the same way as the plan's.
+        let micro_a: Option<(Plan, Option<nvidia_ga104::batch_ram::ViaRam>)> = match areas_a.as_ref() {
+            Some(areas) => {
+                let (xa, ya) = data.micro(k, 0).map_err(|_| bad("antrenare-513: lotul A al pasului nu s-a putut citi"))?;
+                let area = areas.get(slot).ok_or(bad("antrenare-513: lipseste zona lotului A a locului"))?;
+                let pa = micro_plan_513(&base, area).rebatch(&xa)?;
+                if launches_of(&pa) != n_launch_step {
+                    return Err(bad("antrenare-513: lotul A a dat alt numar de lansari pe pas (P6-435 d)"));
+                }
+                let via_a = if via_ram_on { Some(nvidia_ga104::batch_ram::via_ram(&pa, &xa, &ya, stage.va + stage_off(slot) + a_stage)?) } else { None };
+                match &via_a {
+                    Some(v) => {
+                        if a_stage + v.staging.len() as u64 > stage_cap {
+                            return Err(bad("antrenare-513: zona de tranzit a lotului A prea mare"));
+                        }
+                        ram_vram_bytes(host + stage_off(slot) + a_stage, v.staging.len() as u64).copy_from_slice(&v.staging);
+                    }
+                    None => {
+                        let w = st.mem.writer_mut();
+                        for (va, bytes) in pa.batch_uploads(&xa, &ya)? {
+                            put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
+                        }
+                    }
+                }
+                Some((pa, via_a))
+            }
+            None => None,
+        };
+        // (where, bytes, through RAM): through RAM the host offset of its staging's loss area, else its VRAM address.
+        let loss_a: Option<(u64, u64, bool)> = micro_a.as_ref().map(|(pa, va)| match va {
+            Some(v) => (stage_off(slot) + a_stage + v.loss_at.0 as u64, v.loss_at.1 as u64, true),
+            None => (pa.step_reads()[0].0, pa.step_reads()[0].1, false),
+        });
         let t_batch = crate::time::since_boot_us();
         let (mut tc, mut picks, mut mprof) = (None, None, None);
         // P6-295 (PREDARE Cyber-GPU fb0432b, note C-157_OS538_profil-v10): step 1's v10 kinds, for the profile names.
@@ -16842,7 +17074,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // (plan, list, control zone), called once here with no change; the batch accumulation calls it a second time
                 // on a copy of the plan (g = acc) with its own zones.
                 // P6-366 pasul 3: the zones are an argument too (`z1` today; the accumulation's first chain gets `z2`).
-                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping, z: &ChainZones, tb: &ChainTables| -> GpuResult<_> {
+                // P6-435 d: the batch's copies through RAM are an argument too (micro-batch 0 has its own with `--adunare-loturi`).
+                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping, z: &ChainZones, tb: &ChainTables, via: &Option<nvidia_ga104::batch_ram::ViaRam>| -> GpuResult<_> {
                     let ChainZones { q8: q8_zone, v10_f16, cap_f16, wq: wq_zone, dyx: dyx_zone, cst: cst_zone, csw: csw_zone, wsf: wsf_zone, pmax: pmax_zone } = *z;
                     // P6-366 pasul 4: the written-once tables of this chain.
                     let ChainTables { wq: wq_table, dyx: dyx_table, cst: cst_table, cst_prof, csw: csw_table, csw_prof, lns_prof, pmax: pmax_table } = tb;
@@ -17426,7 +17659,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 };
                 let (zb, qmds, pk) = match (accum_now, acc2.as_ref(), z2.as_ref(), ctls_a.get(slot)) {
                     (false, ..) => {
-                        let (zb, qmds, pk, _) = chain(&plan, &ml, ctl, &z1, &tabs1)?;
+                        let (zb, qmds, pk, _) = chain(&plan, &ml, ctl, &z1, &tabs1, &via)?;
                         (zb, qmds, pk)
                     }
                     // P6-366 pasul 4 (c) (Cyber-GPU `Accum::micro_mixed`, T416 / T419): micro-batch 0 = the chain on a copy of
@@ -17435,11 +17668,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     // chain's zone), then the second chain's optimizer. One submission: `A[..tA] + G[..tG] + vadd + G[tG..]`.
                     // Chain A runs first so that every step-1 count / name above is chain G's (and k = 0 is never here).
                     (true, Some(acc), Some(z2r), Some(ctl_a)) => {
-                        let mut pa = plan.clone();
+                        // P6-435 d: with `--adunare-loturi` chain A runs on micro-batch 0's own batch (area, copies).
+                        let (mut pa, via_a) = match &micro_a {
+                            Some((pa, va)) => (pa.clone(), va),
+                            None => (plan.clone(), &via),
+                        };
                         pa.g = acc.acc;
                         let ml_a = mixed_list(&pa)?;
-                        let (zb_a, q_a, _, cut_a) = chain(&pa, &ml_a, ctl_a, z2r, &tabs2)?;
-                        let (zb, q_g, pk, cut_g) = chain(&plan, &ml, ctl, &z1, &tabs1)?;
+                        let (zb_a, q_a, _, cut_a) = chain(&pa, &ml_a, ctl_a, z2r, &tabs2, via_a)?;
+                        let (zb, q_g, pk, cut_g) = chain(&plan, &ml, ctl, &z1, &tabs1, &via)?;
                         let ta = cut_a.and_then(|c| q_a.iter().position(|&q| q == c)).ok_or(bad("antrenare-513: NU A RULAT: adunarea: QMD-ul primei lansari opt: lipseste din lantul A; nimic trimis"))?;
                         let tg = cut_g.and_then(|c| q_g.iter().position(|&q| q == c)).ok_or(bad("antrenare-513: NU A RULAT: adunarea: QMD-ul primei lansari opt: lipseste din lantul G; nimic trimis"))?;
                         let off = (zb_a.len() as u64).div_ceil(256) * 256;
@@ -17451,9 +17688,28 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         let mut za = zb_a;
                         za.resize(off as usize, 0);
                         za.extend_from_slice(&zv);
+                        // P6-435 d: through RAM, micro-batch 0's per-row losses go back by one copy of its own (its copies
+                        // out were after the cut), right after its part, with the same copy program as every batch copy.
+                        let mut q_loss_a: Option<u64> = None;
+                        if let (Some(_), Some(v)) = (&micro_a, via_a.as_ref()) {
+                            let c = *v.copies_out.first().ok_or(bad("antrenare-513: lotul A fara copia pierderilor"))?;
+                            let off2 = (za.len() as u64).div_ceil(256) * 256;
+                            if off2 + ts::SLOT > zone_bytes {
+                                return Err(bad("antrenare-513: zona de control a lantului A prea mare (copia pierderilor lotului A)"));
+                            }
+                            let cb_va = ctl_a.va + off2;
+                            let cb = transfer::copy_cbuf(c.src, c.dst, c.bytes)?;
+                            let qd = transfer::copy_qmd(ctx.copy_va, cb_va, c.bytes)?.to_bytes()?;
+                            za.resize((off2 + ts::SLOT) as usize, 0);
+                            let at = off2 as usize;
+                            za[at..at + cb.len()].copy_from_slice(&cb);
+                            za[at + 0x100..at + 0x100 + qd.len()].copy_from_slice(&qd);
+                            q_loss_a = Some(cb_va + 0x100);
+                        }
                         ram_write(ctl_a, &za);
-                        let mut q = Vec::with_capacity(ta + q_g.len() + qv.len());
+                        let mut q = Vec::with_capacity(ta + 1 + q_g.len() + qv.len());
                         q.extend_from_slice(&q_a[..ta]);
+                        q.extend(q_loss_a);
                         q.extend_from_slice(&q_g[..tg]);
                         q.extend_from_slice(&qv);
                         q.extend_from_slice(&q_g[tg..]);
@@ -17565,7 +17821,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         ram_write(ctl, &zb);
         let t_list = crate::time::since_boot_us();
-        Ok(Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup })
+        Ok(Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup, loss_a })
     };
     // P6-217: one part of a step submitted and rung, not waited for: (what to wait for, first payload, launches).
     // `None` = the pushbuffer has no room for it until an earlier part is retired (nothing was submitted).
@@ -17618,6 +17874,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let mut prev_done: Option<u64> = None;
         // P6-426: a resumed run starts at the step after its checkpoint (global step numbers, the same batches).
         for k in start..data.len() {
+            // P6-435 f: the clock said stop before this step.
+            if budget_last.get().is_some_and(|b| k >= b) {
+                break;
+            }
             // P6-427: the same batch `prepare` read for this step (kept among the last few), for the oracle.
             let xy = data.get(k).map_err(|_| bad("antrenare-513: lotul pasului nu s-a putut citi"))?;
             let (x, y) = (&xy.0, &xy.1);
@@ -17630,7 +17890,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 None => prepare(st, k)?,
             };
             cs[0] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_t0);
-            let Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup } = prep;
+            let Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup, loss_a } = prep;
             if let Some(t) = tc {
                 tc_per_step = t;
             }
@@ -17737,7 +17997,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 cs[1] = c_s1.saturating_sub(c_s0);
                 // P6-410: not at the steps whose gradient is read after them (`--norme-grupuri`).
                 // P6-426: nor at a checkpoint step, nor at the simulated cut (nothing may run while w, m, v are read).
-                if k + 1 < data.len() && !(probe_groups.is_some() && k < GROUP_NORM_STEPS_513) && !ckpt_at(k + 1, data.len()) && !(ckpt_on && ckpt_cut == k + 1) {
+                // P6-435 f: the next step is decided where it would be prepared (its rate is taken there too).
+                if k + 1 < data.len() && budget_last.get().is_none() && over_budget(k + 1) {
+                    budget_last.set(Some(k + 1));
+                }
+                if k + 1 < last_step() && !(probe_groups.is_some() && k < GROUP_NORM_STEPS_513) && !ckpt_at(k + 1, last_step()) && !(ckpt_on && ckpt_cut == k + 1) {
                     next_prep = Some(prepare(st, k + 1)?);
                 }
                 cs[2] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_s1);
@@ -17864,6 +18128,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     (rows, norm)
                 }
             };
+            // P6-435 d: micro-batch 0's rows first (its copies back were after the cut, so read here), then micro-batch 1's.
+            let rows = match loss_a {
+                Some((at, n, true)) => {
+                    let mut r: Vec<f32> = ram_vram_bytes(host + at, n).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                    r.extend_from_slice(&rows);
+                    r
+                }
+                Some((va, n, false)) => {
+                    let mut r = read_vram_f32s(st, vbar, journal, va, (n / 4) as usize)?;
+                    r.extend_from_slice(&rows);
+                    r
+                }
+                None => rows,
+            };
             let t_res = crate::time::since_boot_us();
             // P6-216 (note C-157_P2zg: "outside the board" split): batch, list + packing, submissions minus the board,
             // results (µs; a mark the clock did not give leaves the step out). P6-217: with two slots the batch and the
@@ -17921,12 +18199,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             // P6-426: the simulated power cut (SIMULARE, `gpu punct513-sim M K`): the steps stop right after step K, before
             // its checkpoint; on the disk stays the one of the last multiple of M.
-            if ckpt_on && ckpt_cut == step as usize && (step as usize) < data.len() {
+            // P6-435 f: a next step not prepared yet is decided now (before this step's checkpoint, so the last one is
+            // written after the step the clock stopped at).
+            if next_prep.is_none() && budget_last.get().is_none() && (step as usize) < data.len() && over_budget(step as usize) {
+                budget_last.set(Some(step as usize));
+            }
+            if ckpt_on && ckpt_cut == step as usize && (step as usize) < last_step() {
                 cut_after = Some(step as usize);
                 return Ok(());
             }
             // P6-426: the checkpoint after this step (nothing in flight: the next step was not sent ahead).
-            if ckpt_at(step as usize, data.len()) {
+            if ckpt_at(step as usize, last_step()) {
                 let c_k0 = crate::time::since_boot_us().unwrap_or(0);
                 let n_bytes = 4 * plan0.n_params as u64;
                 let mut regions: [Vec<f32>; 3] = Default::default();
@@ -17947,33 +18230,66 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let [w, m, v] = regions;
                 let bad_n = w.iter().chain(m.iter()).chain(v.iter()).filter(|x| !x.is_finite()).count();
                 let c_k1 = crate::time::since_boot_us().unwrap_or(0);
-                let ck = ckpt_513_checkpoint(&ckpt_sig, step as usize, bsz, tl, w, m, v, &losses, &norms);
+                let at_budget = budget_last.get() == Some(step as usize);
+                let ck = ckpt_513_checkpoint(&ckpt_sig, step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget);
                 let saved = crate::shell::punct_control::save_with(ckpt_path, &ck, crate::fs::bucati::CHUNK_MAX);
                 drop(ck);
                 let c_k2 = crate::time::since_boot_us().unwrap_or(0);
                 ckpt_rows.push(match saved {
                     Ok(sv) => {
-                        if step as usize == data.len() {
+                        if step as usize == last_step() {
                             ckpt_final = Some(sv.sha.clone());
                         }
                         format!(
-                            "{}: kronos --gpu: {}: punct de control dupa pasul {}: {} MiB {}, sha256 {}, recitit; copia VRAM -> RAM {} ms, scrierea {} ms{}",
+                            "{}: kronos --gpu: {}: punct de control dupa pasul {}: {} MiB {}, sha256 {}, recitit; copia VRAM -> RAM {} ms, scrierea {} ms {}{}",
                             p, tag, step, sv.bytes >> 20, if sv.chunks == 0 { String::from("intr-un fisier") } else { format!("in {} bucati", sv.chunks) }, &sv.sha[..16],
-                            c_k1.saturating_sub(c_k0) / 1000, c_k2.saturating_sub(c_k1) / 1000,
+                            c_k1.saturating_sub(c_k0) / 1000, c_k2.saturating_sub(c_k1) / 1000, sv.parts(),
                             if bad_n == 0 { String::new() } else { format!("; ATENTIE: {} valori care nu sunt numere", bad_n) }
                         )
                     }
                     Err(e) => format!("{}: kronos --gpu: {}: punct de control dupa pasul {}: EROARE la scriere: {} (pasii continua; punctul vechi ramane)", p, tag, step, e),
                 });
+                // P6-444 (C-197 note of 13 Dec 04:15, point 3): a summary in the list's report at every checkpoint, while
+                // the run works (the first night left no row of its 8 hours: the report was written only at the end).
+                if long {
+                    let w = ckpt_every.max(1);
+                    let lw = &losses[losses.len().saturating_sub(w)..];
+                    let hw = &host_us[host_us.len().saturating_sub(w)..];
+                    let (used, mapped) = crate::mem::heap::stats();
+                    let row = ckpt_rows.last().map_or("", |r| r.split(": punct de control ").nth(1).unwrap_or(r.as_str()));
+                    crate::shell::auto::progress(&format!(
+                        "#513 pasul {} din {}: pierderea medie pe ultimii {} pasi {:.4}, pasul intreg mediu {} us; heap {} / {} MiB; punct de control {}",
+                        step, last_step(), lw.len(), mean_f32(lw), if hw.is_empty() { 0 } else { hw.iter().sum::<u64>() / hw.len() as u64 },
+                        used >> 20, mapped >> 20, row
+                    ));
+                }
                 // The checkpoint is not part of the next step's time; the list's clock sees progress.
                 prev_done = crate::time::since_boot_us();
+                // P6-435 h: nor of the recipe's clock (only once the clock runs).
+                if clock_t0.get().is_some() {
+                    clock_paused_us.set(clock_paused_us.get() + prev_done.unwrap_or(c_k2).saturating_sub(c_k0));
+                }
                 let _ = crate::shell::auto::push_safety_clock(STEP_SAFETY_MS);
             }
             let oracle_part = match oracle.as_mut() {
                 Some((op, oa)) => {
-                    let batch = Batch { inputs: x, targets: y, batch: bsz, len: tl };
+                    // P6-435 d: both micro-batches as one batch of 2 x N (the mean over all rows = the accumulated step).
+                    let cat = if micro2 {
+                        let (xa, ya) = data.micro(k, 0).map_err(|_| bad("antrenare-513: lotul A al pasului nu s-a putut citi"))?;
+                        Some(([xa.as_slice(), x.as_slice()].concat(), [ya.as_slice(), y.as_slice()].concat()))
+                    } else {
+                        None
+                    };
+                    let batch = match &cat {
+                        Some((cx, cy)) => Batch { inputs: cx, targets: cy, batch: 2 * bsz, len: tl },
+                        None => Batch { inputs: x, targets: y, batch: bsz, len: tl },
+                    };
                     let (ol, mut og) = train::loss_and_grad(&a, op, &batch)?;
                     let onorm = train::clip_grad_norm(&mut og, 1.0);
+                    // P6-435: the oracle takes the same rate as the board's step (`--rata-kronos`).
+                    if lr_clock.is_some() {
+                        oa.lr = step_lr.borrow().get(step as usize - 1).copied().unwrap_or(oa.lr);
+                    }
                     oa.step(op, &og)?;
                     let dn = ((norm as f64 - onorm as f64) / (onorm as f64).abs().max(1e-12)).abs();
                     let dl = ((loss as f64 - ol as f64) / (ol as f64).abs().max(1e-12)).abs();
@@ -17986,9 +18302,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-409: with `--pasi-513 N` a line only on steps 1-10, every 100th and the last (the series come after).
             let show = long_513_shown(long, if board { BOARD_SHOWN_513 } else { SIM_SHOWN_513 }, step as usize, data.len());
             if show {
+                // P6-435: with `--rata-kronos` the step's rate is in its row.
+                let rate = if lr_clock.is_some() { format!(", rata {:.6e}", step_lr.borrow().get(step as usize - 1).copied().unwrap_or(lr)) } else { String::new() };
                 lines.push(format!(
-                    "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}; placa {} us ({} trimiteri), pasul intreg {} us",
-                    p, tag, step, loss, norm, oracle_part, busy / 1000, n_parts, host_us.last().copied().unwrap_or(0)
+                    "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}{}; placa {} us ({} trimiteri), pasul intreg {} us",
+                    p, tag, step, loss, norm, rate, oracle_part, busy / 1000, n_parts, host_us.last().copied().unwrap_or(0)
                 ));
             }
             if let Some(a3) = t_subs {
@@ -18041,6 +18359,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         Ok(())
     };
     let steps_r = run_steps();
+    // P6-435 f: the steps this run had to do: N, or the step after which the recipe's clock reached its budget.
+    let steps_run = budget_last.get().unwrap_or(steps);
+    // P6-444 (C-197 note of 13 Dec 04:15, point 2): where a long run is once the steps are over, so a silence after
+    // this row is placed (the summary, the weights read back, the release of the per-step memory, then the report).
+    if long {
+        let (used, mapped) = crate::mem::heap::stats();
+        crate::shell::auto::progress(&format!(
+            "#513: pasii s-au oprit dupa {} din {} ({}); urmeaza rezumatul, greutatile citite inapoi si raportul; heap {} / {} MiB",
+            losses.len(), steps_run, if steps_r.is_ok() { "fara eroare" } else { "cu eroare" }, used >> 20, mapped >> 20
+        ));
+    }
     // P6-217: a step stopped early (a number that is not one, the thermal watch) may leave the next step's parts in
     // flight: they are waited for (and retired) before anything else goes on the channel; after a part that did not
     // finish, the rest will not either, so they are left as today.
@@ -18068,6 +18397,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     // P6-426: the checkpoints, the simulated cut, and (a resumed run) the final checkpoint against an uncut run's.
+    let ckpt_count = ckpt_rows.len();
     if ckpt_on {
         lines.append(&mut ckpt_rows);
         if let Some(k) = cut_after {
@@ -18092,6 +18422,30 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if long {
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
         lines.push(long_513_windows_line(p, tag, &losses));
+        // P6-435 f: the stop at the recipe's budget (or why the clock did not reach it).
+        if let Some(c) = lr_clock.as_ref() {
+            lines.push(budget_513_line(p, tag, budget_last.get(), steps, c.budget_s, run_secs(), budget_sim));
+        }
+        // P6-435: the rates the recipe's clock gave (first, highest, last step of this start) and the clock at the end.
+        if let Some(c) = lr_clock.as_ref() {
+            let rates = step_lr.borrow();
+            let (from, to) = (start.min(losses.len()), losses.len().min(rates.len()));
+            if from < to {
+                let (top_k, top) = rates[from..to].iter().enumerate().fold((from, f64::MIN), |b, (i, r)| if *r > b.1 { (from + i, *r) } else { b });
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: rata dupa ceas (--rata-kronos, P6-435): pasul {} {:.6e}, cea mai mare {:.6e} (pasul {}), pasul {} {:.6e}; ceasul la sfarsit {:.1} s din bugetul {} s{}",
+                    p, tag, from + 1, rates[from], top, top_k + 1, to, rates[to - 1], run_secs(), c.budget_s,
+                    if clock_base_s > 0.0 { format!(" (reluat la {:.1} s)", clock_base_s) } else { String::new() }
+                ));
+                // P6-435 h: the time the checkpoints took, left out of the clock.
+                if ckpt_on {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: ceasul retetei fara punctele de control (P6-435 h): punctele acestei porniri {}, {} ms scosi din ceas (rata si bugetul = ale rularii fara puncte)",
+                        p, tag, ckpt_count, clock_paused_us.get() / 1000
+                    ));
+                }
+            }
+        }
         // P6-410: the group rows checked against the step's own norm (`res[0]`): sqrt(sum of the groups) = the norm.
         if let Some(gs) = probe_groups.as_ref() {
             lines.push(format!(
@@ -18099,7 +18453,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 p, tag, group_rows.len(), gs.len(), group_worst, GROUP_NORM_TOL_513, if group_rows.is_empty() { "nimic de verificat" } else if group_worst <= GROUP_NORM_TOL_513 { "MERGE" } else { "GRESIT" }
             ));
         }
-        let run = LongRun513 { fa: fa_on, bsz, tl, steps, real, losses: losses.clone(), norms: norms.clone(), groups: core::mem::take(&mut group_rows) };
+        let run = LongRun513 { fa: fa_on, bsz, tl, steps: steps_run, real, losses: losses.clone(), norms: norms.clone(), groups: core::mem::take(&mut group_rows) };
         lines.extend(long_513_pair(p, tag, run, probe_groups.as_deref()));
     }
     steps_r?;
@@ -18141,8 +18495,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     let us = median_us(&board_ns);
     let host_med = median_us(&host_us.iter().map(|u| u * 1000).collect::<Vec<u64>>());
-    let tok_s = if us > 0 { (bsz * tl) as u64 * 1_000_000 / us } else { 0 };
-    let full_tok_s = if host_med > 0 { (bsz * tl) as u64 * 1_000_000 / host_med } else { 0 };
+    // P6-435 d: with `--adunare-loturi` a step trains on two batches.
+    let tok_s = if us > 0 { (per_step * bsz * tl) as u64 * 1_000_000 / us } else { 0 };
+    let full_tok_s = if host_med > 0 { (per_step * bsz * tl) as u64 * 1_000_000 / host_med } else { 0 };
     journal.push(Event::Value { what: KT_513_STEPS, value: losses.len() as u32 });
     journal.push(Event::Value { what: KT_513_US, value: us.min(u32::MAX as u64) as u32 });
     journal.push(Event::Value { what: KT_513_HOST_US, value: host_med.min(u32::MAX as u64) as u32 });
@@ -18341,6 +18696,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 "{}: kronos --gpu: {}: --pas-q8-adunare-2: fiecare pas = 2 micro-loturi pe acelasi lot intr-o singura trimitere: lantul A (g = acc) {} lansari pana la optimizator + lantul G {} + vadd (adunare:final) + optimizatorul {} = {} lansari pe pas (cu copiile lotului); norma afisata = res[0] / (S x 2), bruta exact 2 x martorul (Cyber-GPU T419, SIMULARE: aceleasi pierderi ca martorul)",
                 p, tag, ta, tg, after, all
             ));
+            // P6-435 d: with `--adunare-loturi` the line above is the layout only (the batches differ).
+            if micro2 {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: --adunare-loturi (P6-435 d): micro-lotul 0 pe lotul lui (nu pe acelasi lot; norma nu mai e 2 x un martor), urcat inaintea lantului A si cu o copie a pierderilor lui inapoi in RAM dupa el (in lista de mai sus, cand lotul trece prin RAM)",
+                    p, tag
+                ));
+            }
         }
         // P6-342 (`--pas-q8-wsf` / `--pas-q8-wsu`): in the journal and in words.
         if (q8_wsf_on || q8_wsu_on) && ws_map.is_some() {
@@ -18847,7 +19209,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     // P6-187 (command centre note 24 Nov 14:20, point 1): the fair Windows <-> OS bench — the same figures as PyTorch, one row.
-    if losses.len() == steps {
+    if losses.len() == steps_run {
         let version = crate::fs::read_all("/usb/VERSIUNE")
             .ok()
             .and_then(|v| String::from_utf8_lossy(&v).lines().next().map(|l| String::from(l.trim())))
@@ -18907,13 +19269,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // 1's gradient norm within 1 %. Not bit for bit: the int8 rounding of the gradient carries ~1-2 % of noise. At lot 6
     // there is no Q3: S141 only shown, the verdict = all numbers finite, 10 steps.
     // P6-409: with `--pasi-513 N` the oracles judge steps 1-10 (the later steps have none); the run must still be whole.
-    let k10 = if long && losses.len() == steps && norms.len() == steps { 10.min(steps) } else { losses.len() };
+    let k10 = if long && losses.len() == steps_run && norms.len() == steps_run { 10.min(steps_run) } else { losses.len() };
     let (losses10, norms10) = (&losses[..k10.min(losses.len())], &norms[..k10.min(norms.len())]);
     let q8_check = if q8_maps.is_some() && real && board {
         let (losses, norms) = (losses10, norms10);
         let rel = |x: f32, o: f32| if x.is_finite() { ((x as f64 - o as f64) / o as f64).abs() } else { f64::INFINITY };
         let complete = losses.len() == 10 && norms.len() == 10;
-        if bsz == 2 && complete {
+        // P6-435: with `--rata-kronos` steps 2-10 run at another rate than Q3 / S141 (lr 5e-5): only the finite verdict.
+        if bsz == 2 && complete && lr_clock.is_none() && !pkg_start && !micro2 {
             let q3 = &am::Q3_L2_F32;
             let s141 = &am::S141_L2_F32;
             let q1 = rel(losses[0], q3[0].0);
@@ -18944,8 +19307,34 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             journal.push(Event::Value { what: KT_513_Q8_ORACLE, value: u32::from(ok) });
         }
     }
-    let real_check = if real && board {
+    // P6-435 b: S141 (and Q3) start from #513's golden-step weights; a run from the package's start is judged by its
+    // loss at the start (ln V, as every fresh start) and by whole, finite steps.
+    if pkg_start && real && board {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --start-pachet (P6-435 b): oracolul S141 nu se aplica (porneste din greutatile #513); pasul 1 judecat prin pierderea la pornire fata de ln {} = {:.4} (cel mult 2 %): {:.4}, {}",
+            p, tag, a.vocab, ln_v, first, if start_ok { "DA" } else { "NU" }
+        ));
+    }
+    // P6-435 d: S141's batches are one lot per step; with `--adunare-loturi` it does not judge (whole, finite steps do).
+    if micro2 && real && board && !pkg_start {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --adunare-loturi (P6-435 d): oracolul S141 nu se aplica (doua loturi pe pas); verdictul = pasii intregi, toate numerele finite",
+            p, tag
+        ));
+    }
+    let real_check = if real && board && !pkg_start && !micro2 {
         am::s141_tables(bsz).map(|(f32_t, bf16_t)| {
+            // P6-435: with `--rata-kronos` only step 1 is S141's (its loss and norm come before the first update; from
+            // step 2 on the rate is the recipe's, not 5e-5): S141 judges step 1 alone.
+            let (losses10, norms10, f32_t, bf16_t) = if lr_clock.is_some() {
+                let k = 1.min(losses10.len()).min(norms10.len());
+                (&losses10[..k], &norms10[..k], &f32_t[..1.min(f32_t.len())], &bf16_t[..1.min(bf16_t.len())])
+            } else {
+                (losses10, norms10, &f32_t[..], &bf16_t[..])
+            };
+            if lr_clock.is_some() {
+                lines.push(format!("{}: kronos --gpu: {}: --rata-kronos (P6-435): oracolul S141 (lr 5e-5) judeca doar pasul 1 (inaintea primei actualizari); in randul urmator „pasii 1-10” = pasul 1", p, tag));
+            }
             let o = oracle_513_check(losses10, norms10, f32_t, f32_t.len(), if mixed { TOL_MIXED } else { (TOL, TOL) });
             let b = oracle_513_check(losses10, norms10, bf16_t, bf16_t.len(), (f64::INFINITY, f64::INFINITY));
             let (bl, bn): (Vec<f32>, Vec<f32>) = bf16_t.iter().copied().unzip();
@@ -18962,6 +19351,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     // P6-301: with `--pas-q8` on the real data the 8-bit verdict replaces S141's.
+    let pkg_ok = start_ok && q8_check.map_or(true, |(ok, _)| ok);
     let real_check = match (q8_check, real_check) {
         (Some((ok, _)), Some(o)) => Some(Oracle513 { pass: ok, ..o }),
         (_, r) => r,
@@ -18971,13 +19361,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_ORACLE, value: u32::from(o.pass) });
     }
     // P6-431 (C-197 a): a long run passes only when all its steps ran with numbers (steps 1-10 are judged above).
-    let long_whole = !long || long_513_whole(&losses, &norms, steps);
+    let long_whole = !long || long_513_whole(&losses, &norms, steps_run);
     let pass = if real && board {
-        oracle.as_ref().is_some_and(|o| o.pass) && bad_w == 0 && losses.len() == steps && long_whole
+        (if pkg_start { pkg_ok } else if micro2 { q8_check.map_or(true, |(ok, _)| ok) } else { oracle.as_ref().is_some_and(|o| o.pass) }) && bad_w == 0 && losses.len() == steps_run && long_whole
     } else if let Some(o) = &oracle {
-        start_ok && o.pass && bad_w == 0 && losses.len() == steps
+        start_ok && o.pass && bad_w == 0 && losses.len() == steps_run
     } else if board {
-        start_ok && falls && bad_w == 0 && losses.len() == steps
+        start_ok && falls && bad_w == 0 && losses.len() == steps_run
     } else {
         // P6-198: the mixed step against the F32 oracle with the mixed step's tolerances (as `--antrenare-mini --mixt`):
         // the loss 1e-3, the norm 2e-3; the weights only shown.
@@ -19037,7 +19427,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         };
         #[cfg(not(feature = "test-gpu-sim"))]
         let look_ok = true;
-        self_ok && dash_ok && look_ok && pieces_ok && same && bad_w == 0 && losses.len() == steps
+        // P6-438 (C-197, SIMULARE): the C-197 rule (0x20 noted, Adrian's key), checked on the RM model's pages.
+        #[cfg(feature = "test-gpu-sim")]
+        let look_ok = look_ok && {
+            let ok = super::gpu_tur::c197_self_test();
+            lines.push(format!(
+                "{}: kronos --gpu: {}: ceasul termic, regula C-197 (0x20 notat, cu cheia; P6-438), verificata pe pagini scrise: {}",
+                p, tag, if ok { "MERGE" } else { "GRESIT" }
+            ));
+            ok
+        };
+        self_ok && dash_ok && look_ok && pieces_ok && same && bad_w == 0 && losses.len() == steps_run
     };
     journal.push(Event::Value { what: KT_513_PASS, value: u32::from(pass) });
     // P6-431 (C-197 a): a long run says in the verdict itself how many steps ran, whether all were numbers and the
@@ -19046,8 +19446,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let w = long_513_window(losses.len());
         let tail = losses.len().saturating_sub(1) / w.max(1) * w;
         format!(
-            "; rularea lunga (--pasi-513 {}, P6-431): {} / {} pasi, toate pierderile si normele numere: {}; pierderea medie pe ferestre de {}: prima {:.4}, ultima {:.4}",
-            steps, losses.len(), steps, if long_513_whole(&losses, &norms, steps) { "DA" } else { "NU" }, w,
+            "; rularea lunga (--pasi-513 {}, P6-431): {} / {} pasi{}, toate pierderile si normele numere: {}; pierderea medie pe ferestre de {}: prima {:.4}, ultima {:.4}",
+            steps, losses.len(), steps_run,
+            if budget_last.get().is_some() { format!(" (oprita la bugetul retetei dupa pasul {} din {}, P6-435 f)", steps_run, steps) } else { String::new() },
+            if long_513_whole(&losses, &norms, steps_run) { "DA" } else { "NU" }, w,
             mean_f32(&losses[..w.min(losses.len())]), mean_f32(&losses[tail.min(losses.len())..])
         )
     } else {
@@ -19067,6 +19469,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         },
         long_note
     ));
+    // P6-444: the last mark before this function lets go of the per-step memory (2 tablou samples per step, the times).
+    if long {
+        crate::shell::auto::progress(&format!("#513: rezumatul gata ({} randuri); eliberez memoria pasilor", lines.len()));
+    }
     Ok(pass)
 }
 
@@ -19377,11 +19783,66 @@ static LONG_513_WITNESS: crate::sched::Mutex<Option<LongRun513>> = crate::sched:
 /// data of step 1), and what it is called inside (`fel`).
 pub const CKPT_513_DIR: &str = "/disk/antrenare/punct-513";
 pub const CKPT_513_PATH: &str = "/disk/antrenare/punct-513/punct.ck";
-const CKPT_513_KIND: &str = "antrenare-513-placa";
+pub const CKPT_513_KIND: &str = "antrenare-513-placa";
 /// P6-426: in SIMULARE the checkpoint goes to the RAM file system (the test disk has 40 MB; the small model's checkpoint
 /// is ~26 MB and the safe rewrite keeps two); the writing on the own disk itself is the one of P6-417 … P6-419.
 const CKPT_513_DIR_SIM: &str = "/tmp/punct-513";
-const CKPT_513_PATH_SIM: &str = "/tmp/punct-513/punct.ck";
+pub const CKPT_513_PATH_SIM: &str = "/tmp/punct-513/punct.ck";
+
+/// P6-435 (C-197, centre note 11 Dec 08:20): the Kronos recipe whose clock gives #513's learning rate with
+/// `--rata-kronos` on the board: `reteta.json` of the start package Adrian / the centre copies onto `CYBERDATE` (for step
+/// 3, `S171_A_t152_s1163_start`, hub `integrare/kronos/PACHET_OS.md`).
+pub const PACHET_513_RETETA: &str = "/disk/antrenare/pachet/reteta.json";
+
+/// P6-435 f: the line of the stop at the recipe's budget: after which step (of the N asked), the clock against the
+/// budget; or that the clock did not reach it (the row asked fewer steps than the budget holds).
+fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, budget_s: f64, now_s: f64, sim_step: usize) -> String {
+    let clock = if sim_step > 0 { format!("SIMULARE: ceasul socotit la buget dupa pasul {}", sim_step) } else { format!("ceasul {:.1} s din bugetul {} s", now_s, budget_s) };
+    match last {
+        Some(b) => format!(
+            "{}: kronos --gpu: {}: oprirea la buget (P6-435 f, ca Kronos: inaintea unui pas, oprire cand ceasul >= bugetul): oprita dupa pasul {} din cei {} ceruti ({}); ultimul punct de control = dupa pasul {}, notat terminat",
+            p, tag, b, steps, clock, b
+        ),
+        None => format!(
+            "{}: kronos --gpu: {}: oprirea la buget (P6-435 f): bugetul NU a fost atins, toti cei {} pasi ceruti au rulat ({}); pentru o rulare cat bugetul, randul cere mai multi pasi",
+            p, tag, steps, clock
+        ),
+    }
+}
+
+/// P6-435: the learning rate after a Kronos recipe's clock (`ClockLr`, the recipe's budget) and where it came from.
+struct LrClock513 {
+    lr: gpu_compute::run_loop::ClockLr,
+    budget_s: f64,
+    name: String,
+    source: &'static str,
+}
+
+impl LrClock513 {
+    /// The rate of a step that starts `secs` seconds after step 1 started (Kronos's `rata_dupa_ceas`, same bits).
+    fn at(&self, secs: f64) -> f64 {
+        self.lr.at(secs, self.budget_s)
+    }
+}
+
+/// P6-435: the clock of the recipe on the board (`PACHET_513_RETETA`) or, in SIMULARE, of the T433 fixture (the
+/// S160_A_t38 command, as `antrenare kronos-sim`); a missing or unreadable recipe = why.
+fn lr_clock_513(board: bool) -> Result<LrClock513, String> {
+    use gpu_compute::run_loop::{KronosArgs, RunConfig};
+    let (bytes, source) = if board {
+        let b = crate::fs::read_all(PACHET_513_RETETA).map_err(|e| format!("reteta Kronos lipseste: {} ({})", PACHET_513_RETETA, e.message()))?;
+        (b, PACHET_513_RETETA)
+    } else {
+        (Vec::from(crate::shell::antrenare_reteta::FIXTURE.as_bytes()), "SIMULARE: fixtura T433, S160_A_t38")
+    };
+    let json = core::str::from_utf8(&bytes).map_err(|_| String::from("reteta.json nu e text UTF-8"))?;
+    let a = KronosArgs::from_command(crate::shell::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("reteta.json: {}", e))?;
+    let c = RunConfig::from_kronos(&a);
+    if !(c.lr.peak > 0.0 && c.lr.peak.is_finite() && c.budget_s > 0.0) {
+        return Err(format!("reteta.json: rata {} / bugetul {} s nu sunt bune", c.lr.peak, c.budget_s));
+    }
+    Ok(LrClock513 { lr: c.lr, budget_s: c.budget_s, name: format!("reteta {}", a.reteta), source })
+}
 
 fn ckpt_513_place(board: bool) -> (&'static str, &'static str) {
     if board { (CKPT_513_DIR, CKPT_513_PATH) } else { (CKPT_513_DIR_SIM, CKPT_513_PATH_SIM) }
@@ -19399,31 +19860,87 @@ struct Resume513 {
     v: Vec<f32>,
     losses: Vec<f32>,
     norms: Vec<f32>,
+    /// P6-435: the run's clock at the checkpoint (0 for a checkpoint without it).
+    secs: f64,
 }
 
 /// P6-426: the row a checkpoint belongs to — a checkpoint is taken only by a run of the same model, steps, batch, data
 /// and step kind (the batches of step K+1 are then those of the cut run).
-fn ckpt_513_signature(a: &gpu_compute::train::Arch, steps: usize, bsz: usize, tl: usize, real: bool, mixed: bool, fa: bool) -> String {
+#[allow(clippy::too_many_arguments)]
+/// P6-435 d: a batch area with the layout of `plan`'s second batch slot (the plan's own when it has two; else the one
+/// `Plan::with_batch_slots` would add): (the area, its lowest address, its bytes rounded to 256).
+fn micro_area_513(plan: &nvidia_ga104::train_step::Plan) -> GpuResult<(nvidia_ga104::train_step::BatchVas, u64, u64)> {
+    let two = if plan.batch_slots() == 2 { plan.slot(1)? } else { plan.clone().with_batch_slots()?.slot(1)? };
+    let b = two.batch_area();
+    let lo = [b.tok, b.tgt, b.seg_tok.off, b.seg_tok.dst, b.seg_tok.rows, b.loss_rows, b.res].into_iter().min().unwrap_or(b.tok);
+    let hi = b.res + 64;
+    if hi <= lo || [b.tgt, b.seg_tok.off, b.seg_tok.dst, b.seg_tok.rows, b.loss_rows].iter().any(|&x| x >= hi) {
+        return Err(bad("antrenare-513: zona lotului A: asezarea locului 2 nu e cea asteptata"));
+    }
+    Ok((b, lo, (hi - lo).next_multiple_of(256)))
+}
+
+/// P6-435 d: the area `b` (lowest address `lo`) moved to start at `at`.
+fn micro_area_at_513(b: &nvidia_ga104::train_step::BatchVas, lo: u64, at: u64) -> nvidia_ga104::train_step::BatchVas {
+    let m = |x: u64| x - lo + at;
+    nvidia_ga104::train_step::BatchVas {
+        tok: m(b.tok),
+        tgt: m(b.tgt),
+        seg_tok: nvidia_ga104::train_step::SegVas { off: m(b.seg_tok.off), dst: m(b.seg_tok.dst), rows: m(b.seg_tok.rows), count: b.seg_tok.count },
+        loss_rows: m(b.loss_rows),
+        res: m(b.res),
+    }
+}
+
+/// P6-435 d: `plan` on the batch area `b` (the same five fields `Plan::slot` changes; everything else shared).
+fn micro_plan_513(plan: &nvidia_ga104::train_step::Plan, b: &nvidia_ga104::train_step::BatchVas) -> nvidia_ga104::train_step::Plan {
+    let mut p = plan.clone();
+    p.tok = b.tok;
+    p.tgt = b.tgt;
+    p.seg_tok = nvidia_ga104::train_step::SegVas { count: p.seg_tok.count, ..b.seg_tok };
+    p.loss_rows = b.loss_rows;
+    p.res = b.res;
+    p
+}
+
+fn ckpt_513_signature(a: &gpu_compute::train::Arch, steps: usize, bsz: usize, tl: usize, real: bool, mixed: bool, fa: bool, lr: Option<&LrClock513>, pkg_start: bool) -> String {
+    // P6-435: a run with the recipe's clock takes only a checkpoint of the same clock (and the old rows keep their text).
+    let mut rate = lr.map_or(String::new(), |c| format!("; rata kronos {:e} {} {} {}", c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s));
+    // P6-435 b: a run from the package's start takes only a checkpoint of a run from the same kind of start.
+    if pkg_start {
+        rate.push_str("; start pachet");
+    }
     format!(
-        "vocabular {} E {} capete {} straturi {} context {}; pasi {}; lot {} x {}; date {}; mixt {}; F7 {}",
-        a.vocab, a.n_emb, a.heads, a.layers, a.ctx, steps, bsz, tl, if real { "reale S141" } else { "sintetice" }, mixed as u8, fa as u8
+        "vocabular {} E {} capete {} straturi {} context {}; pasi {}; lot {} x {}; date {}; mixt {}; F7 {}{}",
+        a.vocab, a.n_emb, a.heads, a.layers, a.ctx, steps, bsz, tl, if real { "reale S141" } else { "sintetice" }, mixed as u8, fa as u8, rate
     )
 }
 
+/// P6-435 f: the `oprit` value of the last checkpoint of a run stopped at the recipe's budget.
+const CKPT_513_AT_BUDGET: &str = "buget";
+
 /// P6-426: the checkpoint after `done` steps (meta first, so `punct_control::head` reads it without the GiB behind).
 #[allow(clippy::too_many_arguments)]
-fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32>, m: Vec<f32>, v: Vec<f32>, losses: &[f32], norms: &[f32]) -> crate::shell::punct_control::Checkpoint {
+fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32>, m: Vec<f32>, v: Vec<f32>, losses: &[f32], norms: &[f32], secs: f64, at_budget: bool) -> crate::shell::punct_control::Checkpoint {
     let kv = |k: &str, v: String| (String::from(k), v);
+    let mut meta = alloc::vec![
+        // P6-435: the run's clock at the checkpoint (seconds since step 1; f64 bits, so a resumed run continues on
+        // exactly the same clock as `--rata-kronos` needs).
+        kv("secunde", format!("{:016x}", secs.to_bits())),
+        kv("fel", String::from(CKPT_513_KIND)),
+        kv("semnatura", String::from(sig)),
+        kv("pas", format!("{}", done)),
+        kv("adam_t", format!("{}", done)),
+        kv("lot", format!("{}", bsz)),
+        kv("context", format!("{}", tl)),
+        kv("pierdere_ultima", losses.last().map_or(String::from("-"), |l| format!("{:.6}", l))),
+    ];
+    // P6-435 f: the last checkpoint of a run the recipe's clock stopped: a finished run, not one to continue.
+    if at_budget {
+        meta.push(kv("oprit", String::from(CKPT_513_AT_BUDGET)));
+    }
     crate::shell::punct_control::Checkpoint {
-        meta: alloc::vec![
-            kv("fel", String::from(CKPT_513_KIND)),
-            kv("semnatura", String::from(sig)),
-            kv("pas", format!("{}", done)),
-            kv("adam_t", format!("{}", done)),
-            kv("lot", format!("{}", bsz)),
-            kv("context", format!("{}", tl)),
-            kv("pierdere_ultima", losses.last().map_or(String::from("-"), |l| format!("{:.6}", l))),
-        ],
+        meta,
         tensors: alloc::vec![
             (String::from("greutati"), w),
             (String::from("adam.m"), m),
@@ -19449,6 +19966,10 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
     if done == 0 || done >= steps {
         return Err(format!("punctul de pe disc e al unei rulari terminate (pasul {} din {}); il rescriu", done, steps));
     }
+    // P6-435 f: a run stopped at the recipe's budget is finished too.
+    if h.get("oprit") == Some(CKPT_513_AT_BUDGET) {
+        return Err(format!("punctul de pe disc e al unei rulari terminate: oprita la buget dupa pasul {} (P6-435 f); il rescriu", done));
+    }
     let mut c = pc::load(path).map_err(|e| format!("punctul de pe disc nu se poate citi: {}", e))?;
     let mut take = |name: &str, n: usize| -> Result<Vec<f32>, String> {
         match c.tensors.iter().position(|(k, _)| k == name) {
@@ -19462,7 +19983,8 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
     if losses.iter().chain(norms.iter()).chain(w.iter()).any(|x| !x.is_finite()) {
         return Err(String::from("punctul de pe disc are valori care nu sunt numere"));
     }
-    Ok(Resume513 { done, w, m, v, losses, norms })
+    let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0);
+    Ok(Resume513 { done, w, m, v, losses, norms, secs })
 }
 
 /// P6-409: the LL rule of Cyber-GPU (§29.3 of their plan, written before the board; note C-192_F7_pachet, `ab1478c`;

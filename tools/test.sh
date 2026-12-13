@@ -5,6 +5,7 @@
 #   tools/test.sh --no-build ...  reuse existing ISOs
 #   CYBER_NET=1 tools/test.sh    also the scenarios marked `internet` (real web sites)
 #   tools/test.sh --stress        5-minute stability test (tests/stress.txt), not run on every push
+#   tools/test.sh --lungi [name]  scenarios too long for a CI part (tests/lungi.txt; P6-435 h), by hand or on TUF on request
 #   tools/test.sh --shard K/N     only part K of N (CI runs the parts in parallel, P6-67); P6-156: parts of about the same
 #                                 duration (tools/shard.py + tests/durate-ci.txt), else every N-th scenario
 #   tools/test.sh --treapta T     P6-414: only the scenarios of a CI tier: oficiala = all but tests/istoric.txt, istoric = only
@@ -40,6 +41,8 @@ for ((i = 0; i < ${#args[@]}; i++)); do
             [[ "$TIER" =~ ^(oficiala|istoric|toate)$ ]] || { echo "--treapta cere oficiala, istoric sau toate (primit: '$TIER')" >&2; exit 2; } ;;
         --no-build) BUILD_FIRST=0 ;;
         --stress) SCENARIOS="$ROOT/tests/stress.txt"; TIMEOUT=420 ;;
+        # P6-435 h: scenarios too long for a CI part (100 min), run by hand or on TUF on request.
+        --lungi) SCENARIOS="$ROOT/tests/lungi.txt" ;;
         -*) echo "Opțiune necunoscută: $arg" >&2; exit 2 ;;
         *) ONLY+=("$arg") ;;
     esac

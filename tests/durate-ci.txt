@@ -106,8 +106,11 @@ kronos-gpu-antrenare-513-gelu-lipit 844
 kronos-gpu-antrenare-513-lipit-placi 526
 kronos-gpu-antrenare-513-lot 747
 kronos-gpu-antrenare-513-pasi 1100
+kronos-gpu-antrenare-513-rata 1100
+kronos-gpu-antrenare-513-start 1100
 kronos-gpu-antrenare-513-norme 1100
 kronos-gpu-antrenare-513-punct 3300
+kronos-gpu-antrenare-513-buget 3000
 kronos-gpu-antrenare-513-lot-prin-ram 638
 kronos-gpu-antrenare-513-mixt 691
 kronos-gpu-antrenare-513-mixt-rapid 646
@@ -121,6 +124,8 @@ kronos-gpu-antrenare-513-q8 1059
 kronos-gpu-antrenare-513-q8-wq 1900
 kronos-gpu-antrenare-513-q8-wqa 1900
 kronos-gpu-antrenare-513-q8-adunare 2700
+kronos-gpu-antrenare-513-q8-adunare-loturi 3900
+kronos-gpu-antrenare-513-ferestre 3600
 kronos-gpu-antrenare-513-q8-cst 1900
 kronos-gpu-antrenare-513-q8-csw-lns 1900
 kronos-gpu-antrenare-513-q8-pp 1900

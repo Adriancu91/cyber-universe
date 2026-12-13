@@ -1,0 +1,4 @@
+# scenariul auto-paznic-nucleu (P6-433): proba de zi a paznicului pe nucleu
+paznic
+paznic proba-nucleu
+uptime

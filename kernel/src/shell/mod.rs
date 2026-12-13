@@ -18,6 +18,7 @@ pub mod antrenare_kronos_date;
 pub mod antrenare_pachet;
 pub mod antrenare_date_w2;
 pub mod antrenare_copiaza_date;
+pub mod antrenare_model513;
 pub mod agentplaca;
 pub mod auto;
 pub mod copii; // P6-TUF-41: backups on the stick
@@ -309,6 +310,10 @@ fn dispatch(line: &str) -> bool {
             ["date", rest @ ..] => date_bucati::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-423 (C191-7): Kronos's data copied from the stick to the own disk (CYBERDATE), checked after.
             ["copiaza-date", rest @ ..] => antrenare_copiaza_date::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // P6-432 a (C-197): the model of the last #513 checkpoint as KGR1 F32, for `run kronos --model … --examen …`.
+            ["model-513", rest @ ..] => antrenare_model513::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // P6-444 (C-197 note 13 Dec 04:15): the last #513 checkpoint at a glance (step, SHA-256), also in the list.
+            ["punct-513"] => antrenare_model513::punct_513().iter().for_each(|r| out!("{}\n", r)),
             // P6-157 (C-161 points 3 + 5): a whole small training run on Kronos's data, on the processor, with checkpoint.
             ["mini", rest @ ..] => antrenare_mini::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-363 (C-170 U3 b): gradient accumulation in the board's list, SIMULARE only.
@@ -324,7 +329,7 @@ fn dispatch(line: &str) -> bool {
             ["date-w2", rest @ ..] => antrenare_date_w2::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-384 (C-183 O1 pasul 3): package + W2 data + the small Kronos run on the real windows, SIMULARE only.
             ["kronos-date", rest @ ..] => antrenare_kronos_date::command(rest).iter().for_each(|r| out!("{}\n", r)),
-            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
+            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare model-513 [<punct.ck>] [--referinta] (modelul ultimului punct #513 ca KGR1 F32, pentru run kronos --examen) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
         },
         "discuri" => {
             // P6-100 (C-148 point 5): the computer's own disks as seen at start-up (reads only).
@@ -377,7 +382,32 @@ fn dispatch(line: &str) -> bool {
                 Ok(p) => out!("{}\n", crate::hw::tco::probe_line(&p)),
                 Err(e) => out!("paznic proba: nu pornesc ({})\n", e),
             },
-            _ => out!("folosire: paznic | paznic proba   (proba reporneste calculatorul daca paznicul merge)\n"),
+            // P6-433 (C-197 note 10 Dec 22:15): the day probe of the watchdog on its own core. In the list every step
+            // also goes to the stick before the next one (the last step ends in a restart, the report finds them).
+            ["proba-nucleu"] => {
+                let file = format!("{}/paznic-nucleu-proba.txt", auto::DIR);
+                let mut at = 0u64;
+                if auto::unattended() && crate::fs::kind(&file).is_ok() {
+                    // An old one (never read) is kept under another name, never deleted.
+                    let _ = crate::fs::rename(&file, &auto::free_name(&format!("{}/paznic-nucleu-proba-vechi", auto::DIR)));
+                }
+                let unattended = auto::unattended() && crate::fs::create(&file, crate::fs::Kind::File).is_ok();
+                let mut note = |t: &str| {
+                    let row = format!("{} ({})\n", t, auto::now_text());
+                    crate::info!("{}", t);
+                    emit(&row);
+                    if unattended {
+                        if let Ok(n) = crate::fs::write(&file, at, row.as_bytes()) {
+                            at += n as u64;
+                        }
+                    }
+                };
+                match crate::hw::paznic_nucleu::probe(&mut note) {
+                    Ok(verdict) => note(&verdict),
+                    Err(e) => out!("paznic proba-nucleu: nu pornesc ({})\n", e),
+                }
+            }
+            _ => out!("folosire: paznic | paznic proba | paznic proba-nucleu   (probele repornesc calculatorul daca paznicul merge)\n"),
         },
         "raport" => raport::manual(),
         "test-unelte" => unelte_hw::command(args, &mut |t| emit(t)),
@@ -1745,6 +1775,77 @@ fn gpu(args: &[&str]) {
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu punct513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --punct-513 M)\n");
+        }
+        Some("rata513-sim") => {
+            // P6-435: test build only: #513's long run takes its rate after the clock of the T433 recipe fixture (1 = on,
+            // 0 = off); on the stick it is `test-placa … --pasi-513 N [--punct-513 M] --rata-kronos`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_LR_KRONOS.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu rata513-sim: rata dupa ceasul retetei Kronos = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu rata513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu rata513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --rata-kronos)\n");
+        }
+        Some("buget513-sim") => {
+            // P6-435 f: test build only: with `gpu rata513-sim 1`, the recipe's clock counts as at its budget after step K
+            // (0 = the real clock); on the stick the stop comes from the clock itself (`--rata-kronos`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|n| n.parse::<usize>().ok()) {
+                Some(k) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_BUDGET_SIM_STEP.store(k, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu buget513-sim: ceasul retetei ajunge la buget dupa pasul {} (0 = ceasul adevarat)\n", k);
+                }
+                _ => out!("folosire: gpu buget513-sim <K>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu buget513-sim: exista doar in build-ul de test (pe stick: oprirea la buget vine din ceas, cu --rata-kronos)\n");
+        }
+        Some("start513-sim") => {
+            // P6-435 b: test build only: #513's long run starts from a Kronos-like `start_f32.kgr` made in memory (1 = on,
+            // 0 = off); on the stick it is `test-placa … --pasi-513 N [--punct-513 M] [--rata-kronos] --start-pachet`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_START_PACKAGE.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu start513-sim: startul din pachetul Kronos = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu start513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu start513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --start-pachet)\n");
+        }
+        Some("loturi2-sim") => {
+            // P6-435 d: test build only: with the accumulation (`gpu pas-adunare-sim on`) on a long run, the two
+            // micro-batches of a step are two different batches (1 = on, 0 = off); on the stick it is
+            // `test-placa … --pas-q8-adunare-2 … --pasi-513 N … --adunare-loturi`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_MICRO_DISTINCT.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu loturi2-sim: loturi diferite in adunare = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu loturi2-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu loturi2-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --pasi-513 N --adunare-loturi)\n");
+        }
+        Some("ferestre513-sim") => {
+            // P6-435 c: test build only: a long run on the package's window list (1 = on, 0 = off; in SIMULARE a list
+            // made in memory over the test disk's data); on the stick it is `test-placa … --pasi-513 N … --ferestre-pachet`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu ferestre513-sim: ferestrele din pachetul Kronos = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu ferestre513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu ferestre513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --ferestre-pachet)\n");
         }
         Some("norme513-sim") => {
             // P6-410: test build only: the group norms of #513's steps 1-10 for the next `antrenare-mini-sim vram-513…`

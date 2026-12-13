@@ -32,9 +32,15 @@ struct Heap {
     head: *mut FreeBlock,
     mapped: u64,
     used: usize,
+    /// P6-444 (C-197, the first night in the OS stopped silent at the end of 400 000 steps): the free block that the
+    /// last release went into (always a node of the list, or null). A release above it starts its walk there instead
+    /// of at the head, so freeing many blocks in address order (dropping a `Vec` of small boxes, the usual order) is
+    /// linear instead of ~N^2 / 2 nodes with the interrupts off. `alloc` clears it whenever it takes a node off the
+    /// list; every `insert` points it at the block the released range ended up in.
+    hint: *mut FreeBlock,
 }
 
-static mut HEAP: Heap = Heap { head: null_mut(), mapped: 0, used: 0 };
+static mut HEAP: Heap = Heap { head: null_mut(), mapped: 0, used: 0, hint: null_mut() };
 static LOCK: AtomicBool = AtomicBool::new(false);
 /// P6-396 (centrul, 7 dec 11:10: ~29 ms per step outside the board at `--pas-q8-adunare-2`): free-list nodes walked by
 /// `alloc` / `insert` since boot (the allocator is first-fit on one address-ordered list: its cost grows with the number
@@ -59,8 +65,14 @@ impl Heap {
         let mut prev: *mut FreeBlock = null_mut();
         let mut cur = self.head;
         let mut walked = 0u64;
-        // SAFETY (whole block): every node in the list is a valid FreeBlock inside mapped heap memory.
+        // SAFETY (whole block): every node in the list is a valid FreeBlock inside mapped heap memory; `hint`, when not
+        // null, is one of them (see the field).
         unsafe {
+            // P6-444: the list is sorted by address, so every node before `hint` is below `addr` too.
+            if !self.hint.is_null() && (self.hint as usize) < addr {
+                prev = self.hint;
+                cur = (*prev).next;
+            }
             while !cur.is_null() && (cur as usize) < addr {
                 prev = cur;
                 cur = (*cur).next;
@@ -75,11 +87,14 @@ impl Heap {
             }
             if prev.is_null() {
                 self.head = node;
+                self.hint = node;
             } else if prev as usize + (*prev).size == addr {
                 (*prev).size += (*node).size;
                 (*prev).next = (*node).next;
+                self.hint = prev;
             } else {
                 (*prev).next = node;
+                self.hint = node;
             }
         }
     }
@@ -127,6 +142,8 @@ impl Heap {
                     if alloc_end <= end {
                         let next = (*cur).next;
                         if prev.is_null() { self.head = next } else { (*prev).next = next }
+                        // P6-444: `cur` leaves the list; the hint may have been it.
+                        self.hint = null_mut();
                         if alloc_start > start {
                             self.insert(start, alloc_start - start);
                         }
