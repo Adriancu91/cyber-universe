@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-13 18:35 – ~19:15 RO** — (e) C-198 **pasul 2.5** = **P6-451** (`9d47aea`; nimic nou pentru placă).
+- **2026-12-13 18:35 – ~19:00 RO** — (e) C-198 **pasul 2.5** = **P6-451** (`9d47aea`; nimic nou pentru placă).
   - Fereastra parolei unice de control (P6-399 4b) era o fereastră obișnuită: un clic pe altă fereastră o acoperea, lua
     tastatura (tastele omului de la workstation se pierdeau la nucleu), avea X (închisă, parola rămânea vie dar nevăzută),
     intra în capturi. Acum e o fereastră **„deasupra”** a serverului de ferestre (`overlay`): mereu peste celelalte, fără
