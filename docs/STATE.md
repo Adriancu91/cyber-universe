@@ -6,6 +6,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-14 00:35 – ~01:05 RO** — (e) C-198 **pasul 2.2** (partea OS) = **P6-455** + **2.3 a** = **P6-456** + **2.3 b** = **P6-457**.
+  - D1 = A1 (Adrian, 13 dec 21:31) deblocase 2.2. Planul OS (`docs/plans/P6-455.md`, copia în hub
+    `integrare/cyber-universe/C-198_2.2_telecomanda_os.md`): OS-ul sună el spre releul TUF (DNS → TCP 443 → TLS 1.3 cu
+    clientul nostru → `GET /os` + `Upgrade: cyber-releu/1` → `ASTEPT` / `ping` / `PERECHE` → sesiunea CYBER-ECRAN de azi);
+    o singură cheie de la un capăt la altul (`telecomanda.cheie`, releul nu o are); `telecomanda.releu` pe stick (adresa nu
+    intră în repo / hub / jurnal); rândurile de jurnal; ce cerem laboratorului (§6). Pagina telefonului are nevoie de un
+    ChaCha20-Poly1305 în JavaScript (WebCrypto nu îl are).
+  - P6-456 (`e0483fe`): TLS 1.3 în nucleu, `net/tls_link.rs` (`with_tls`, rădăcinile din `/etc/certs`, ora UTC și cu
+    `ceas_placa = "local"`). QEMU nou `https-nucleu` + `https`, `ceas`, `blocare`, `boot`, `telecomanda` 6 / 6.
+  - P6-457 (`f9c7e94`): sesiunea telecomenzii peste `telecomanda::Pipe` (azi `TcpPipe`); QEMU `telecomanda`,
+    `telecomanda-fereastra` 2 / 2. Nimic nou pentru placă. CI 695 anulată de push (concurență); CI 696 / 697 = verificarea.
 - **2026-12-13 22:35 – ~23:15 RO** — (b) **PREDAREA laboratorului TUF**: P6-TUF-89 pasul 2 = **P6-454** (`085975f`).
   - `wip/tuf-std` (`0d82b8f`) unită fără conflicte: `std` pe OS are acum `Instant` (timpul de la pornire, pasul 10 ms),
     `SystemTime` (ceasul plăcii, ca UTC), `thread::sleep`, `stdin` (o linie de la tastatură); stiva depășită = page
@@ -22,18 +33,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     `lucrare` / `telecomanda`), rulat ca în listă, fără test pe placă, `GATA` în `placa/coada-os-stare.md`.
     QEMU `boot`, `ghpush`, `auto` 3 / 3. Rămâne „o zi pe workstation” = centrul (coada + comutatorul lui Adrian).
   - GitHub: CI 691 (programată) „în lucru” din 15:52, CI 694 (push P6-453) la coadă — mașinile GitHub nu se eliberează.
-- **2026-12-13 18:35 – ~19:00 RO** — (e) C-198 **pasul 2.5** = **P6-451** (`9d47aea`; nimic nou pentru placă).
-  - Fereastra parolei unice de control (P6-399 4b) era o fereastră obișnuită: un clic pe altă fereastră o acoperea, lua
-    tastatura (tastele omului de la workstation se pierdeau la nucleu), avea X (închisă, parola rămânea vie dar nevăzută),
-    intra în capturi. Acum e o fereastră **„deasupra”** a serverului de ferestre (`overlay`): mereu peste celelalte, fără
-    focus (tastele / clicurile merg la aplicația din față), fără X, bara galbenă, lăsată afară din capturi; cu secundele
-    rămase (redesenate din `tidy`); se închide când parola nu mai e vie. Ferestrele noi / ridicate intră sub ea.
-  - QEMU: scenariul nou `telecomanda-fereastra` (fără rețea) + `telecomanda`, `appwindow`, `captura`, `blocare` 5 / 5;
-    captura `tests/screens/telecomanda-fereastra.png`.
-  - CI 690 (Release la cerere pe `a8eaa1b`): 41 de joburi verzi, doar `release` în coadă la 18:55 → `GATA DE TEST: os-690`
-    când apare Release-ul. CI 693 = push-ul P6-451. Predarea Cyber-GPU 2.4: tot nelegată (fără acces la `cyber-gpu`;
-    copia din hub `integrare/cyber-gpu/snapshot/` e din 21 nov, stricată).
-- Sesiunile 13 dec 16:35 (P6-450), 14:35 (P6-449), 12:35 (P6-448), 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 13 dec 18:35 (P6-451), 16:35 (P6-450), 14:35 (P6-449), 12:35 (P6-448), 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -57,10 +57,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 695 (P6-454, `085975f`): un roșu = întâi aici (CI 694 anulată; roșul ei = disc GitHub). `os-690` anunțat (GATA DE TEST). PREDAREA Cyber-GPU 2.4
-  (`5f467b9`) cere acces la repo-ul `cyber-gpu`. C-198: 1.5 în cod (P6-450, proba la centru); 1.9 așteaptă 1.6, 2.2
-  așteaptă D1, 2.5 gata (P6-451); 3.1 în cod (P6-453, ziua pe workstation = centrul) → **3.2** (rămâne pornit după listă;
-  după pană reia antrenarea de la ultimul punct; rotește punctele / modelele pe disc; depinde de 3.1).
+  **Sesiunea următoare:** CI 697 (P6-457, `f9c7e94`; CI 696 = P6-456): un roșu = întâi aici. PREDAREA Cyber-GPU 2.4
+  (`5f467b9`) cere acces la repo-ul `cyber-gpu`. C-198: 2.2 gata (P6-455), 2.3 a–b gata; **2.3 c** (clientul releului +
+  releul de probă pe gazdă) doar după ce laboratorul confirmă forma releului (P6-455 §6, în `stare/laborator-tuf.md`);
+  până atunci **3.2** (rămâne pornit după listă; după pană reia antrenarea de la ultimul punct; rotește punctele /
+  modelele pe disc). 1.9 așteaptă 1.6; 2.4 = predarea Cyber-GPU (fără acces).
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
@@ -96,7 +97,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
   de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
-- **Laboratorul TUF:** nimic (N2 unit, P6-424; `std` pașii 1–2 uniți, P6-440 / P6-454). Pașii 3 (`fs` + `path`) și 4 (fire, `SYS_FUTEX` = noi) = următoarele.
+- **Laboratorul TUF:** confirmarea formei releului (P6-455 §6: `GET /os`, `ASTEPT` / `ping` / `PERECHE`), apoi releul și modul lui de probă local; `std`: nimic (N2 unit, P6-424; `std` pașii 1–2 uniți, P6-440 / P6-454). Pașii 3 (`fs` + `path`) și 4 (fire, `SYS_FUTEX` = noi) = următoarele.
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
