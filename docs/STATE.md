@@ -6,6 +6,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-13 16:35 – ~17:10 RO** — (e) C-198 **pasul 1.5** (partea OS) = **P6-450** (`56684d8` [candidat]).
+  - CI 690 (Release la cerere pe `a8eaa1b`) încă rulează pe GitHub, fără roșu (13 verzi, 18 în lucru, 11 în coadă la 16:40)
+    → `GATA DE TEST: os-690` la sesiunea următoare dacă iese verde. Rularea de push a lui P6-450 anulată (să nu-i ia mașinile).
+  - `run kronos --model <m.kgr> --note-kronos /usb/antrenare` = toate notele lui Kronos: româna (cele 3 texte puse de
+    centru), `examen_bpb` (primele 100 000 de caractere, **netăiate**, ca `module/examen_bpb.py`), martorii `cod` /
+    `numere` / `fabule` (tăiați ca româna, ca `martori_date.py`), rândul `NOTE KRONOS: …` (6 zecimale) și `bucata SHA-256`
+    pe fiecare text. Opțiuni separate: `--examen-bpb <f>`, `--martor <nume>=<f>`. Fișierele căutate înainte de primul examen.
+  - Textul `numere` generat cu codul Kronos (`text_numere(300 000, samanta=1)`, tăiat): suma `b9c6fb6d…` = cea scrisă de
+    Kronos la S155 → hub `integrare/cyber-universe/C-198_1.5_numere_s1.txt`; lista pentru stick + rândul: hub
+    `integrare/cyber-universe/C-198_1.5_note_kronos.md`.
+  - QEMU `kronos-kgr`, `kronos-kgr-1` 2 / 2 (limita lor 120 → 240 s). Predarea Cyber-GPU 2.4: tot nelegată (fără acces).
 - **2026-12-13 14:35 – ~15:30 RO** — (a) **CI 688 roșu** (Release la cerere pe `a717f79`, `os-688` NU există) = **P6-449** (`a8eaa1b`).
   - `teste-10` / `kronos-gpu-antrenare-513-q8-wqa` oprit la limita 3600 s; calculul se terminase (pe serial erau deja
     comenzile `gpu pas-… off` de la capăt). Frații din aceeași rulare: `-q8-wq` 2467 s, `-q8-cst` 2410 s, `-q8-csw-lns`
@@ -31,19 +42,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     260) → 3 copii, ~6,4 GiB, încape; pasul prezis 271 ms; regula R1–R3 a lor. Rândul probei neschimbat (codul aloca
     după mărimile reale, doar predicția mea era greșită):
     `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --adunare-loturi-4`
-- **2026-12-13 10:35 – 11:50 RO** — C-198 (`PLAN-OS.md`) preluat; pasul OS 1.4 = **P6-447** (`0253da9` [candidat]).
-  - Lot 12 nu încape pe placă (nota centrului 11 dec 18:20: lipsesc ~665 MiB) → **lot 6 × adunare 4** = aceleași 24 de
-    ferestre pe pasul optimizatorului ca Kronos (lot 12 × 2). Cuvântul nou `--adunare-loturi-4` (în locul lui
-    `--adunare-loturi`): 4 loturi diferite pe pas, lanțurile A0 (g = acc), A1, A2 (g, apoi `acc = acc + g`) și G
-    (`g = acc + g` + optimizatorul pe S · 4) într-o singură trimitere (Cyber-GPU `Accum::micro_mixed`). `ferestre.bin` al
-    pachetului S181 (lot 12 × 2) se citește și ca 4 × 6, în aceeași ordine. QEMU `kronos-gpu-antrenare-513-q8-adunare-4`
-    (placa = oracolul pe lotul de 8), `ghpush`.
-  - Proba pe placă (PLAN-OS 1.4, 200 de pași, un singur lucru nou):
-    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --adunare-loturi-4`
-    Predicția: arena ~5,0 GiB + zonele lanțurilor ~1,0 GiB ≈ 6,1 GiB < 7474 MiB → încape; ~270–300 ms pe pas; 200 / 200,
-    numere finite. Rândul K1 de mai târziu (după 1.3): același, cu `--pasi-513 N --punct-513 M --rata-kronos --start-pachet
-    --adunare-loturi-4 --ferestre-pachet`.
-- Sesiunile 13 dec 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 13 dec 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -69,8 +68,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
   **Sesiunea următoare:** CI 690 (Release la cerere `os-690`, P6-449): un roșu = întâi aici (dacă un `-513-q8-*` pică
   și la 7200 s, încetinirea e în cod: planul P6-449, Riscuri); verde → `GATA DE TEST: os-690` + `docs/RELEASES_PASTRATE.md`
-  (are `antrenare copiaza-pachet` și `--adunare-loturi-4`). Apoi PREDAREA Cyber-GPU 2.4 (`5f467b9`, cere acces la repo-ul
-  `cyber-gpu`), apoi C-198 în ordinea din `TASKS.md`: 1.5 după 1.3; **3.1 = P6-351** (coada din hub).
+  (are `antrenare copiaza-pachet` și `--adunare-loturi-4`; NU are P6-450). Apoi PREDAREA Cyber-GPU 2.4 (`5f467b9`, cere
+  acces la repo-ul `cyber-gpu`), apoi C-198: 1.5 făcut în cod (P6-450, proba la centru); 1.9 așteaptă 1.6, 2.2 așteaptă
+  D1 → **3.1 = P6-351** (coada din hub; planul vechi `docs/plans/P6-351.md`).
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
