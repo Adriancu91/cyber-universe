@@ -27,7 +27,16 @@ Reguli:
     româna), rândul `NOTE KRONOS: …` + suma fiecărei bucăți; textul `numere` generat cu codul Kronos (= suma S155).
     QEMU `kronos-kgr`, `kronos-kgr-1`. Rămâne: textele pe stick (centrul) și proba (`CERERE DE PROBĂ`). Plan: `docs/plans/P6-450.md`.
   - [ ] **1.9** partea „pe bucăți” în OS — după 1.6 (K1 la 2 h) și descrierea Kronos (S187).
-  - [ ] **2.2** planul drumului telecomenzii, cu laboratorul — după D1 (Adrian); ciorna laboratorului: hub `laborator-tuf/plan-2.2-telecomanda.md`.
+  - [x] **2.2 = P6-455** partea OS a planului telecomenzii, D1 = A1 (Adrian, 13 dec): OS-ul sună el spre releul TUF
+    (DNS → TCP 443 → TLS 1.3 cu clientul nostru `tls/`, adus în nucleu → `GET /os` + `Upgrade` → `ASTEPT` / `ping` / `PERECHE`
+    → sesiunea CYBER-ECRAN de azi), o singură cheie de la un capăt la altul (`telecomanda.cheie`; releul nu o are),
+    `telecomanda.releu` pe stick (adresa nu intră în repo / hub / jurnal), rândurile de jurnal. Copia: hub
+    `integrare/cyber-universe/C-198_2.2_telecomanda_os.md`. Plan: `docs/plans/P6-455.md`.
+  - [ ] **2.3 a** TLS în nucleu (`cyber_tls` + `net/tls_link.rs`, rădăcinile din `/etc/certs`, ora UTC); QEMU `https-nucleu`. P6-455 §5.
+  - [ ] **2.3 b** sesiunea telecomenzii peste orice transport (`Link`: TCP direct sau TLS), neschimbată octet cu octet. P6-455 §5.
+  - [ ] **2.3 c** clientul releului (`telecomanda releu porneste`, refacerea, jurnalul) + releul de probă pe gazdă — după ce
+    laboratorul confirmă forma releului (P6-455 §6).
+  - [ ] **2.3 d** pornirea singură cu `telecomanda.releu` pe stick; apoi proba reală (după releul laboratorului și Funnel).
   - [x] **2.5 = P6-451** parola unică de control într-o fereastră a desktopului care nu se ascunde: fereastra parolei e
     „deasupra” (mereu peste celelalte, nu ia tastele și clicurile aplicației din față, fără buton de închidere, nu intră în
     capturi), cu secundele rămase; se închide când parola nu mai e vie. QEMU `telecomanda-fereastra` (fără rețea),
