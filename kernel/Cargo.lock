@@ -33,6 +33,7 @@ dependencies = [
  "cyber_ecran",
  "cyber_json",
  "cyber_rtl8168",
+ "cyber_tls",
  "gpu-compute",
  "gpu-core",
  "gpu-pci",
@@ -44,6 +45,13 @@ dependencies = [
 [[package]]
 name = "cyber_rtl8168"
 version = "0.1.0"
+
+[[package]]
+name = "cyber_tls"
+version = "0.1.0"
+dependencies = [
+ "cyber_crypto",
+]
 
 [[package]]
 name = "gpu-command"

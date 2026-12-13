@@ -32,7 +32,9 @@ Reguli:
     → sesiunea CYBER-ECRAN de azi), o singură cheie de la un capăt la altul (`telecomanda.cheie`; releul nu o are),
     `telecomanda.releu` pe stick (adresa nu intră în repo / hub / jurnal), rândurile de jurnal. Copia: hub
     `integrare/cyber-universe/C-198_2.2_telecomanda_os.md`. Plan: `docs/plans/P6-455.md`.
-  - [ ] **2.3 a** TLS în nucleu (`cyber_tls` + `net/tls_link.rs`, rădăcinile din `/etc/certs`, ora UTC); QEMU `https-nucleu`. P6-455 §5.
+  - [x] **2.3 a = P6-456** TLS 1.3 în nucleu: `net/tls_link.rs` (`with_tls`: DNS → TCP → clientul nostru `tls/`, rădăcinile
+    din `/etc/certs`, ora UTC și cu ceasul plăcii pe ora locală). QEMU `https-nucleu` (pagina întreagă, nume greșit refuzat),
+    `https`, `ceas`, `blocare`, `boot`, `telecomanda`. Nimic nou pentru placă. Plan: `docs/plans/P6-456.md`.
   - [ ] **2.3 b** sesiunea telecomenzii peste orice transport (`Link`: TCP direct sau TLS), neschimbată octet cu octet. P6-455 §5.
   - [ ] **2.3 c** clientul releului (`telecomanda releu porneste`, refacerea, jurnalul) + releul de probă pe gazdă — după ce
     laboratorul confirmă forma releului (P6-455 §6).

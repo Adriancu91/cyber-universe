@@ -13,6 +13,8 @@ cyber_crypto = { path = "../crypto" }
 cyber_json = { path = "../json" }
 # P6-399 (C-189): the remote screen's tiles (only the changed 64x64 tiles travel).
 cyber_ecran = { path = "../ecran" }
+# P6-455 (PLAN-OS 2.3 a): our own TLS 1.3 client in the kernel, the pipe of the remote screen's link to the relay.
+cyber_tls = { path = "../tls" }
 # P6-01: Realtek RTL8168/8111 driver logic (tested on the host against a model of the chip).
 cyber_rtl8168 = { path = "../rtl8168" }
 # P6-16: Intel e1000/82574/I219 driver logic (tested on the host against a model).
@@ -86,6 +88,8 @@ test-appnet = ["qemu-test"]
 test-crypto = ["qemu-test"]
 # P5-16: /bin/fetch over HTTPS (TLS 1.3) against tools/before-https.sh.
 test-https = ["qemu-test"]
+# P6-455: the kernel's own TLS 1.3 (net/tls_link.rs) against the scenario's OpenSSL server.
+test-https-nucleu = ["qemu-test"]
 # P6-02: fetch https:// from real web sites (needs internet: the scenario runs only with CYBER_NET=1, e.g. in CI).
 test-https-real = ["qemu-test"]
 # P6-04: /bin/claude against an imitation of the Claude API on the host.

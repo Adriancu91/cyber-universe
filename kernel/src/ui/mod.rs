@@ -271,18 +271,29 @@ pub fn lock_screen() -> Result<(), LockError> {
 /// The hours added to the computer's clock for the time shown (lock screen, scheduled jobs): the setting `fus_orar`
 /// ("+2", "-1"; 0 when missing), or 0 when `ceas_placa = "local"` (C-195: the clock already keeps the local time).
 pub fn time_zone() -> i32 {
+    let (board_local, zone) = clock_settings();
+    if board_local { 0 } else { zone }
+}
+
+/// P6-455 (2.3 a): the hours the computer's clock is AHEAD of UTC — the `fus_orar` setting when `ceas_placa = "local"`
+/// (the clock keeps the local time), else 0 (the clock keeps UTC). Certificates are judged on UTC.
+pub fn board_clock_ahead_of_utc() -> i32 {
+    let (board_local, zone) = clock_settings();
+    if board_local { zone } else { 0 }
+}
+
+/// (`ceas_placa = "local"`, the `fus_orar` hours) from the settings file on the stick or the disk.
+fn clock_settings() -> (bool, i32) {
     let text = ["/usb/config/settings.toml", "/disk/config/settings.toml"].into_iter().find_map(|p| crate::fs::read_all(p).ok()).unwrap_or_default();
     let text = alloc::string::String::from_utf8_lossy(&text);
     let get = |key: &str| text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key).map(|(_, v)| v.trim().trim_matches('"'));
-    if get("ceas_placa") == Some("local") {
-        return 0;
-    }
+    let board_local = get("ceas_placa") == Some("local");
     let v = get("fus_orar").unwrap_or("0");
     let (sign, digits) = match v.strip_prefix('-') {
         Some(d) => (-1, d),
         None => (1, v.trim_start_matches('+')),
     };
-    digits.parse::<i32>().map(|h| (sign * h).clamp(-12, 14)).unwrap_or(0)
+    (board_local, digits.parse::<i32>().map(|h| (sign * h).clamp(-12, 14)).unwrap_or(0))
 }
 
 pub fn locked() -> bool {

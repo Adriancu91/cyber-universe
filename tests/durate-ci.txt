@@ -76,6 +76,7 @@ gpu-viteza 217
 gpu-viteza-1800 201
 https 44
 https-real 32
+https-nucleu 40
 hw-lista 37
 jurnal-panica 53
 keyboard 30
