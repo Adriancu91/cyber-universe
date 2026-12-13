@@ -22,7 +22,10 @@ Reguli:
     (24 de ferestre, ca Kronos lot 12 × 2), lanțurile A0 … A2 + G într-o trimitere (Cyber-GPU `Accum::micro_mixed`);
     `ferestre.bin` lot 12 × 2 primit și ca 4 × 6. QEMU `kronos-gpu-antrenare-513-q8-adunare-4`, `ghpush`. Proba (200 de pași)
     = `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-447.md`.
-  - [ ] **1.5** examenul în OS (notele română / cod / numere / fabule pe modelul antrenat, în raport) — după 1.3 (pachetul și textele pe disc).
+  - [x] **1.5 = P6-450** (partea OS) toate notele lui Kronos în OS: `run kronos --model <m.kgr> --note-kronos /usb/antrenare`
+    = româna (3 texte), `examen_bpb` (primele 100 000 de caractere, netăiate), martorii cod / numere / fabule (tăiați ca
+    româna), rândul `NOTE KRONOS: …` + suma fiecărei bucăți; textul `numere` generat cu codul Kronos (= suma S155).
+    QEMU `kronos-kgr`, `kronos-kgr-1`. Rămâne: textele pe stick (centrul) și proba (`CERERE DE PROBĂ`). Plan: `docs/plans/P6-450.md`.
   - [ ] **1.9** partea „pe bucăți” în OS — după 1.6 (K1 la 2 h) și descrierea Kronos (S187).
   - [ ] **2.2** planul drumului telecomenzii, cu laboratorul — după D1 (Adrian); ciorna laboratorului: hub `laborator-tuf/plan-2.2-telecomanda.md`.
   - [ ] **3.1** coada din hub (P6-351), deblocată de proba paznicului pe nucleu din 11 dec — sarcină independentă, de luat când 1.x așteaptă.

@@ -10,6 +10,10 @@
 //!                                          against the tokens Kronos published for it (hub `integrare/kronos/MODEL.md`)
 //!   kronos [optiuni] --examen <a> [--examen <b> …] [--caractere N]   Kronos's bpb exam on the CPU (P6-148); with several
 //!                                          files also the group's bpb = sum of bits / sum of bytes (P6-432 b)
+//!   kronos [optiuni] --examen-bpb <f> | --martor <nume>=<f>   P6-450 (C-198 step 1.5): Kronos's `examen_bpb` (the first
+//!                                          characters, uncut) and its witnesses (cod, numere, fabule: cut as the group),
+//!                                          each its own note; with the group too, one line `NOTE KRONOS: …` with all
+//!   kronos [optiuni] --note-kronos <dosar>  all five notes from the fixed places under <dosar> (`NOTE_FILES`)
 //! Options: `--model <cale>` (default, P6-60: kronos_513_q8_0.kgr in /usb/kronos, else kronos_477_q8_0.kgr, else
 //! kronos_459_q8_0.kgr (the fallbacks), else the first *.kgr there), `--dosar <cale>` (look there instead of /usb/kronos), `--n <simboluri>` (default 32), `--fire <n>`
 //! (default: every processor), `--fara-vector` (scalar arithmetic even when AVX2 + FMA exist), `--suma <hex>` (the
@@ -403,10 +407,41 @@ struct Opts {
     exam_chars: usize,
     /// `--examen-verifica`: the first window also with the cache, one position at a time (the same bits expected).
     exam_check: bool,
+    /// P6-450 (C-198 step 1.5): `--examen-bpb <fisier>` = Kronos's `examen_bpb` (`module/examen_bpb.py`): the first
+    /// `--caractere` characters of the text as they are (no cut at a whole text), its own note.
+    exam_bpb: Option<String>,
+    /// P6-450: `--martor <nume>=<fisier>` = one of Kronos's witnesses (`unelte/martori_date.py`: cod, numere, fabule,
+    /// europarl): the piece cut as `inceput_de_text`, its own note (bits / bytes of the piece).
+    witness: Vec<(String, String)>,
+    /// P6-450: `--note-kronos <dosar>` = all of Kronos's notes at once, from the fixed places under `<dosar>`
+    /// (`NOTE_FILES`): the Romanian group, `examen_bpb`, cod, numere, fabule.
+    notes_dir: Option<String>,
     /// P6-TUF-65: `--rezuma <cale>` (in the terminal) or `--rezuma=<cale>` (one argument: the window, as the editor and
     /// the PDF reader start it): the summary of a document.
     summarize: Option<String>,
 }
+
+impl Opts {
+    /// Any of the exams (the Romanian group, `examen_bpb`, a witness).
+    fn has_exam(&self) -> bool {
+        !self.exam.is_empty() || self.exam_bpb.is_some() || !self.witness.is_empty()
+    }
+}
+
+/// P6-450 (C-198 step 1.5): where `--note-kronos <dosar>` looks for every text of Kronos's notes, relative to `<dosar>`
+/// (on the stick: `E:\antrenare\...`, i.e. `/usb/antrenare/...`). The three Romanian texts are where the centre put
+/// them on 13 Dec (`validare/1..3/validare_curata.txt` = wikipedia_ro, fineweb2_ro, wikisource_ro: the order of Kronos's
+/// group `romana_curat`); the others are the files of `module/examen_bpb.py` (date/tinystories_r2/validare.txt) and
+/// `unelte/martori_date.py` (cod_stack and fabule_ro validations, the numbers text of seed 1 already cut).
+const NOTE_FILES: &[(&str, &str)] = &[
+    ("romana", "validare/1/validare_curata.txt"),
+    ("romana", "validare/2/validare_curata.txt"),
+    ("romana", "validare/3/validare_curata.txt"),
+    ("examen_bpb", "examen_bpb/validare.txt"),
+    ("cod", "martori/cod/validare.txt"),
+    ("numere", "martori/numere/validare.txt"),
+    ("fabule", "martori/fabule/validare.txt"),
+];
 
 fn parse_args() -> Result<Opts, String> {
     let mut o = Opts {
@@ -442,6 +477,9 @@ fn parse_args() -> Result<Opts, String> {
         exam: Vec::new(),
         exam_chars: 100_000,
         exam_check: false,
+        exam_bpb: None,
+        witness: Vec::new(),
+        notes_dir: None,
         summarize: None,
     };
     let mut args = cyber_user::args().skip(1);
@@ -490,6 +528,15 @@ fn parse_args() -> Result<Opts, String> {
                 }
             }
             "--examen-verifica" => o.exam_check = true,
+            "--examen-bpb" => o.exam_bpb = Some(val()?.into()),
+            "--martor" => {
+                let v = val()?;
+                match v.split_once('=') {
+                    Some((n, f)) if !n.is_empty() && !f.is_empty() => o.witness.push((n.into(), f.into())),
+                    _ => return Err(alloc::format!("--martor cere <nume>=<fisier> (de ex. cod=/usb/antrenare/martori/cod/validare.txt), nu `{}`", v)),
+                }
+            }
+            "--note-kronos" => o.notes_dir = Some(val()?.into()),
             "--rezuma" => o.summarize = Some(val()?.into()),
             _ if a.starts_with("--rezuma=") => {
                 o.summarize = Some(a["--rezuma=".len()..].into());
@@ -512,10 +559,24 @@ fn parse_args() -> Result<Opts, String> {
             _ => o.words.push(a.into()),
         }
     }
+    if let Some(d) = o.notes_dir.clone() {
+        if !o.exam.is_empty() || o.exam_bpb.is_some() || !o.witness.is_empty() {
+            return Err("--note-kronos ia toate textele din dosar: fara --examen, --examen-bpb sau --martor".into());
+        }
+        let d = d.trim_end_matches('/');
+        for (kind, rel) in NOTE_FILES {
+            let path = alloc::format!("{}/{}", d, rel);
+            match *kind {
+                "romana" => o.exam.push(path),
+                "examen_bpb" => o.exam_bpb = Some(path),
+                name => o.witness.push((name.into(), path)),
+            }
+        }
+    }
     if o.spoil.is_some() && (o.gpu != Some(true) || o.kernel_check) {
         return Err("--strica-verificarea merge doar cu --gpu-sim (verificarea dupa placa, fara --verificare-nucleu)".into());
     }
-    if o.summarize.is_some() && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty() || !o.exam.is_empty()) {
+    if o.summarize.is_some() && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty() || o.has_exam()) {
         return Err("--rezuma merge singura: fara --conversatie, --gpu, --intreaba, --examen sau text".into());
     }
     if o.window && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty()) {
@@ -1582,6 +1643,25 @@ fn exam_text(raw: &str, chars: usize) -> String {
     }
 }
 
+/// P6-450: Kronos's `examen_bpb` piece (`date.text_validare()[: max_caractere]`, the text read by Python with its
+/// newlines): newlines as "\n", the first `chars` characters as they are, no cut at a whole text or a line.
+fn exam_prefix(raw: &str, chars: usize) -> String {
+    let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
+    match norm.char_indices().nth(chars) {
+        Some((i, _)) => String::from(&norm[..i]),
+        None => norm,
+    }
+}
+
+/// How an exam takes its piece of the text.
+#[derive(Clone, Copy, PartialEq)]
+enum Cut {
+    /// Kronos's `inceput_de_text` (the Romanian group and the witnesses).
+    Whole,
+    /// Kronos's `examen_bpb`: the first characters as they are.
+    Prefix,
+}
+
 /// The nats of every next token in `row`-major logits (`n` positions), the guesses, and the bytes of the guessed ones.
 struct ExamCount {
     nats: f64,
@@ -1615,10 +1695,10 @@ fn exam_positions(l: &[f32], vocab: usize, targets: &[u32], tok: &Tokenizer, c: 
 /// P6-432 b: the exam on every file of `paths`, in order; with more than one file, the group's bpb = the sum of the bits
 /// over the sum of the bytes (= Kronos's byte-weighted mean, `numere()` in `unelte/examen_validari_ws.py`). A file that
 /// cannot be read or is empty stops the group without a group number (a mean over fewer texts is not comparable, K1).
-fn run_exams(m: &mut Model, tok: &Tokenizer, paths: &[String], chars: usize, check: bool) -> i64 {
+fn run_exams(m: &mut Model, tok: &Tokenizer, paths: &[String], chars: usize, check: bool) -> Result<f64, i64> {
     let (mut bits, mut bytes) = (0.0f64, 0usize);
     for (i, path) in paths.iter().enumerate() {
-        match run_exam(m, tok, path, chars, check) {
+        match run_exam(m, tok, path, chars, check, Cut::Whole) {
             Ok((b, n)) => {
                 bits += b;
                 bytes += n;
@@ -1632,7 +1712,7 @@ fn run_exams(m: &mut Model, tok: &Tokenizer, paths: &[String], chars: usize, che
                         path
                     );
                 }
-                return code;
+                return Err(code);
             }
         }
     }
@@ -1648,11 +1728,81 @@ fn run_exams(m: &mut Model, tok: &Tokenizer, paths: &[String], chars: usize, che
             bytes
         );
     }
+    Ok(bpb)
+}
+
+/// P6-450 (C-198 step 1.5): every note asked for, in Kronos's order — the Romanian group (`romana_bpb`), `examen_bpb`,
+/// then the witnesses — each with its own line; with more than one note, one line with all of them (6 decimals, to be
+/// compared with the same model noted in Windows: `laborator_trepte.examene` + `martori_date.py`). The first text that
+/// is missing refuses before any exam runs; one that cannot be read stops everything, without the line of notes (notes
+/// over fewer texts are not Kronos's notes).
+fn run_notes(m: &mut Model, tok: &Tokenizer, o: &Opts) -> i64 {
+    let mut notes: Vec<(String, f64)> = Vec::new();
+    let refuse = |name: &str, path: &str, code: i64| {
+        println!("kronos: NOTE KRONOS: REFUZAT la {} ({}): fara randul de note", name, path);
+        code
+    };
+    // Every text is looked for before the first exam (the real ones take minutes each on the processor): a missing
+    // one refuses at once, naming it.
+    let wanted = o.exam.iter().map(|p| ("romana", p.as_str()))
+        .chain(o.exam_bpb.iter().map(|p| ("examen_bpb", p.as_str())))
+        .chain(o.witness.iter().map(|(n, p)| (n.as_str(), p.as_str())));
+    for (i, (name, path)) in wanted.enumerate() {
+        let size = cyber_user::stat(path);
+        if size < 0 {
+            println!("kronos: examen: {}: {}", path, cyber_user::error_text(size));
+            if i < o.exam.len() && o.exam.len() > 1 {
+                println!(
+                    "kronos: EXAMEN: grupul de {} texte REFUZAT la textul {} ({}): fara nota de grup (media pe mai putine texte nu se compara cu Kronos)",
+                    o.exam.len(),
+                    i + 1,
+                    path
+                );
+            }
+            return refuse(name, path, 4);
+        }
+    }
+    if !o.exam.is_empty() {
+        match run_exams(m, tok, &o.exam, o.exam_chars, o.exam_check) {
+            Ok(b) => notes.push(("romana".into(), b)),
+            Err(code) => return refuse("romana", &o.exam[0], code),
+        }
+    }
+    if let Some(path) = &o.exam_bpb {
+        match run_exam(m, tok, path, o.exam_chars, o.exam_check, Cut::Prefix) {
+            Ok((bits, bytes)) => {
+                let b = bits / bytes as f64;
+                println!(
+                    "kronos: EXAMEN examen_bpb: bpb {:.4} (primele {} caractere, netaiate, ca module/examen_bpb.py; mai mic = mai bine)",
+                    b, o.exam_chars
+                );
+                notes.push(("examen_bpb".into(), b));
+            }
+            Err(code) => return refuse("examen_bpb", path, code),
+        }
+    }
+    for (name, path) in &o.witness {
+        match run_exam(m, tok, path, o.exam_chars, o.exam_check, Cut::Whole) {
+            Ok((bits, bytes)) => {
+                let b = bits / bytes as f64;
+                println!(
+                    "kronos: EXAMEN martor {}: bpb {:.4} (bucata taiata ca inceput_de_text, ca unelte/martori_date.py; mai mic = mai bine)",
+                    name, b
+                );
+                notes.push((name.clone(), b));
+            }
+            Err(code) => return refuse(name, path, code),
+        }
+    }
+    if notes.len() > 1 {
+        let all: Vec<String> = notes.iter().map(|(n, b)| alloc::format!("{} {:.6}", n, b)).collect();
+        println!("kronos: NOTE KRONOS: {} (biti pe octet, mai mic = mai bine)", all.join("; "));
+    }
     0
 }
 
 /// The exam on one file: its line, and (bits, bytes) of its piece of text; Err = the exit code.
-fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: bool) -> Result<(f64, usize), i64> {
+fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: bool, cut: Cut) -> Result<(f64, usize), i64> {
     // A character is at most 4 bytes in UTF-8 (and "\r\n" = 2 bytes for one character), so 4 × (chars + 1) bytes always
     // hold the chars + 1 characters Kronos's `inceput_de_text` reads.
     let keep = chars.saturating_add(1).saturating_mul(4);
@@ -1677,7 +1827,12 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
         }
     };
     let t0 = now_ms();
-    let text = exam_text(raw, chars);
+    let text = match cut {
+        Cut::Whole => exam_text(raw, chars),
+        Cut::Prefix => exam_prefix(raw, chars),
+    };
+    let piece: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+    let piece = hex(&piece);
     let ids = tok.encode(&text);
     let (vocab, ctx) = (m.cfg.vocab, m.cfg.context);
     let bytes = text.len();
@@ -1707,7 +1862,7 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
     let bpb = bits / bytes as f64;
     let pct = |a: usize, b: usize| if b == 0 { 0.0 } else { 100.0 * a as f64 / b as f64 };
     println!(
-        "kronos: examen {}: {} caractere ({} cerute), {} octeti, {} simboluri, {} ferestre de cel mult {}; biti {:.3}; bpb {:.4}; bucati corecte {:.2}% ({} din {}); octeti ghiciti {:.2}%; {} ms; fisierul: {} octeti, SHA-256 {}",
+        "kronos: examen {}: {} caractere ({} cerute), {} octeti, {} simboluri, {} ferestre de cel mult {}; biti {:.3}; bpb {:.4}; bucati corecte {:.2}% ({} din {}); octeti ghiciti {:.2}%; {} ms; fisierul: {} octeti, SHA-256 {}; bucata SHA-256 {}",
         path,
         text.chars().count(),
         chars,
@@ -1723,7 +1878,8 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
         pct(c.bytes_hit, c.bytes_counted),
         now_ms() - t0,
         size,
-        sum
+        sum,
+        piece
     );
     if check && !first.is_empty() {
         // The first window again, one position at a time with the cache (as generation does).
@@ -2256,7 +2412,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
         },
         if m.tune.proj_threads > 0 { "din reglaj sau --fire-proiectie" } else { "cate capete are modelul" }
     );
-    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || !o.exam.is_empty() || o.summarize.is_some() {
+    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || o.has_exam() || o.summarize.is_some() {
         match Tokenizer::from_json(m.tokenizer, c.vocab) {
             Ok(t) => {
                 println!(
@@ -2313,8 +2469,8 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
             }
         };
     }
-    if let (false, Some(tok)) = (o.exam.is_empty(), &tok) {
-        let code = run_exams(&mut m, tok, &o.exam, o.exam_chars, o.exam_check);
+    if let (true, Some(tok)) = (o.has_exam(), &tok) {
+        let code = run_notes(&mut m, tok, &o);
         kgr::stop_pool();
         return code;
     }

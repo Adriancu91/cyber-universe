@@ -218,8 +218,8 @@ kronos-gpu-token32 126
 kronos-gpu-token32-v2 135
 kronos-gpu-token32-v2c 118
 kronos-gpu-token32-v3 160
-kronos-kgr 69
-kronos-kgr-1 51
+kronos-kgr 110
+kronos-kgr-1 85
 kronos-reglaj 39
 layout-boot 30
 layout-boot-usb 30
