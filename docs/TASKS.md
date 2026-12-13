@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-450**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-452**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -28,6 +28,10 @@ Reguli:
     QEMU `kronos-kgr`, `kronos-kgr-1`. Rămâne: textele pe stick (centrul) și proba (`CERERE DE PROBĂ`). Plan: `docs/plans/P6-450.md`.
   - [ ] **1.9** partea „pe bucăți” în OS — după 1.6 (K1 la 2 h) și descrierea Kronos (S187).
   - [ ] **2.2** planul drumului telecomenzii, cu laboratorul — după D1 (Adrian); ciorna laboratorului: hub `laborator-tuf/plan-2.2-telecomanda.md`.
+  - [x] **2.5 = P6-451** parola unică de control într-o fereastră a desktopului care nu se ascunde: fereastra parolei e
+    „deasupra” (mereu peste celelalte, nu ia tastele și clicurile aplicației din față, fără buton de închidere, nu intră în
+    capturi), cu secundele rămase; se închide când parola nu mai e vie. QEMU `telecomanda-fereastra` (fără rețea),
+    `telecomanda`, `appwindow`, `captura`, `blocare`. Plan: `docs/plans/P6-451.md`.
   - [ ] **3.1** coada din hub (P6-351), deblocată de proba paznicului pe nucleu din 11 dec — sarcină independentă, de luat când 1.x așteaptă.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,

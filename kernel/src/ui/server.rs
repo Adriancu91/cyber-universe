@@ -19,6 +19,9 @@ pub const TITLE_FOCUSED: u32 = 0x0020_70C0;
 pub const TITLE_IDLE: u32 = 0x0048_5868;
 const TITLE_TEXT: u32 = 0x00FF_FFFF;
 const CLOSE_BG: u32 = 0x00C0_3838;
+/// P6-451: the title bar of an overlay (a notice of the kernel), whatever the theme.
+const TITLE_OVERLAY: u32 = 0x00E0_A020;
+const TITLE_OVERLAY_TEXT: u32 = 0x0010_1010;
 pub const CLIENT_BG: u32 = 0x00F0_F0F0;
 
 /// P6-TUF-48 (coada #46): the light theme's frame (the dark one = the constants above, the default).
@@ -80,6 +83,9 @@ pub struct Window {
     pub background: bool,
     /// P6-TUF-57: covers the whole screen without frame or title bar, stacked like any window (a slideshow).
     pub full: bool,
+    /// P6-451: always above the other windows, never focused (no keys, no clicks), no close button (the kernel's notices:
+    /// the remote control's one-time password). Left out of screenshots.
+    pub overlay: bool,
 }
 
 impl Window {
@@ -100,7 +106,7 @@ impl Window {
     }
 
     fn close_button(&self) -> Rect {
-        if self.background || self.full {
+        if self.background || self.full || self.overlay {
             return Rect::new(0, 0, 0, 0);
         }
         let o = self.outer();
@@ -207,13 +213,57 @@ impl Server {
     pub fn create_for(&mut self, owner: u64, title: &str, x: usize, y: usize, w: usize, h: usize) -> WindowId {
         let id = self.next_id;
         self.next_id += 1;
-        if let Some(top) = self.windows.last() {
+        if let Some(top) = self.focus_index().map(|i| &self.windows[i]) {
             self.add_damage(top.title_bar()); // loses the focus color
         }
-        let win = Window { id, x, y, title: String::from(title), client: Canvas::new(w, h, CLIENT_BG), events: VecDeque::new(), owner, background: false, full: false };
+        let win = Window {
+            id,
+            x,
+            y,
+            title: String::from(title),
+            client: Canvas::new(w, h, CLIENT_BG),
+            events: VecDeque::new(),
+            owner,
+            background: false,
+            full: false,
+            overlay: false,
+        };
+        self.add_damage(win.outer());
+        // P6-451: a new window goes on top of the ordinary ones, still below the overlays.
+        let at = self.overlay_start();
+        self.windows.insert(at, win);
+        id
+    }
+
+    /// P6-451: a window above all the others that never takes the focus (see `Window::overlay`).
+    pub fn create_overlay(&mut self, owner: u64, title: &str, x: usize, y: usize, w: usize, h: usize) -> WindowId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let win = Window {
+            id,
+            x,
+            y,
+            title: String::from(title),
+            client: Canvas::new(w, h, CLIENT_BG),
+            events: VecDeque::new(),
+            owner,
+            background: false,
+            full: false,
+            overlay: true,
+        };
         self.add_damage(win.outer());
         self.windows.push(win);
         id
+    }
+
+    /// Index of the first overlay (= where the ordinary windows end).
+    fn overlay_start(&self) -> usize {
+        self.windows.iter().position(|w| w.overlay).unwrap_or(self.windows.len())
+    }
+
+    /// Index of the window with the focus: the topmost one that is not an overlay.
+    fn focus_index(&self) -> Option<usize> {
+        self.windows.iter().rposition(|w| !w.overlay)
     }
 
     /// P6-TUF-57: a window over the whole screen, without frame, on top of the others (it gets the focus).
@@ -237,7 +287,18 @@ impl Server {
         let id = self.next_id;
         self.next_id += 1;
         let (w, h) = (self.screen.width, self.screen.height);
-        let win = Window { id, x: 0, y: 0, title: String::new(), client: Canvas::new(w, h, DESKTOP), events: VecDeque::new(), owner, background: true, full: false };
+        let win = Window {
+            id,
+            x: 0,
+            y: 0,
+            title: String::new(),
+            client: Canvas::new(w, h, DESKTOP),
+            events: VecDeque::new(),
+            owner,
+            background: true,
+            full: false,
+            overlay: false,
+        };
         self.add_damage(win.outer());
         self.windows.insert(0, win);
         Some(id)
@@ -247,7 +308,7 @@ impl Server {
         if let Some(i) = self.index(id) {
             let win = self.windows.remove(i);
             self.add_damage(win.outer());
-            if let Some(top) = self.windows.last() {
+            if let Some(top) = self.focus_index().map(|i| &self.windows[i]) {
                 self.add_damage(top.title_bar()); // gains the focus color
             }
             if self.drag.is_some_and(|(d, _, _)| d == id) {
@@ -270,7 +331,7 @@ impl Server {
 
     #[allow(dead_code)] // used by the self-tests now, by the desktop (P4-06)
     pub fn focused(&self) -> Option<WindowId> {
-        self.windows.last().map(|w| w.id)
+        self.focus_index().map(|i| self.windows[i].id)
     }
 
     /// Next event for this window (key press or click).
@@ -397,31 +458,50 @@ impl Server {
         let (cx, cy) = self.cursor;
         if pressed {
             if let Some(mut i) = self.windows.iter().rposition(|w| w.outer().contains(cx, cy)) {
-                if i + 1 != self.windows.len() && !self.windows[i].background {
-                    let previous = self.windows.last().map(|w| w.title_bar());
-                    let win = self.windows.remove(i);
-                    self.add_damage(win.outer());
-                    self.windows.push(win);
-                    if let Some(r) = previous {
-                        self.add_damage(r);
+                if self.windows[i].overlay {
+                    // P6-451: an overlay is never raised or focused and gets no clicks; it can only be moved.
+                    let w = &self.windows[i];
+                    if w.title_bar().contains(cx, cy) {
+                        self.drag = Some((w.id, cx - w.x, cy - w.y));
                     }
-                    i = self.windows.len() - 1;
-                }
-                let top = &mut self.windows[i];
-                let id = top.id;
-                let (ox, oy) = top.client_origin();
-                if top.close_button().contains(cx, cy) {
-                    self.close(id);
-                } else if top.title_bar().contains(cx, cy) {
-                    self.drag = Some((id, cx - top.x, cy - top.y));
-                } else if Rect::new(ox, oy, top.client.width, top.client.height).contains(cx, cy) {
-                    top.events.push_back(Event::Click { x: cx - ox, y: cy - oy, buttons: e.buttons });
+                } else {
+                    if Some(i) != self.focus_index() && !self.windows[i].background {
+                        let previous = self.focus_index().map(|f| self.windows[f].title_bar());
+                        let win = self.windows.remove(i);
+                        self.add_damage(win.outer());
+                        let at = self.overlay_start();
+                        self.windows.insert(at, win);
+                        if let Some(r) = previous {
+                            self.add_damage(r);
+                        }
+                        i = at;
+                    }
+                    self.press_in(i, cx, cy, e.buttons);
                 }
             }
         }
         if released {
             self.drag = None;
         }
+        self.drag_to(cx, cy, moved);
+    }
+
+    /// The left button went down over window `i` (raised already): close, start a drag, or a click for its program.
+    fn press_in(&mut self, i: usize, cx: usize, cy: usize, buttons: u8) {
+        let top = &mut self.windows[i];
+        let id = top.id;
+        let (ox, oy) = top.client_origin();
+        if top.close_button().contains(cx, cy) {
+            self.close(id);
+        } else if top.title_bar().contains(cx, cy) {
+            self.drag = Some((id, cx - top.x, cy - top.y));
+        } else if Rect::new(ox, oy, top.client.width, top.client.height).contains(cx, cy) {
+            top.events.push_back(Event::Click { x: cx - ox, y: cy - oy, buttons });
+        }
+    }
+
+    /// Moves the window being dragged with the cursor.
+    fn drag_to(&mut self, cx: usize, cy: usize, moved: bool) {
         if let (Some((id, ox, oy)), true) = (self.drag, moved) {
             let (max_x, max_y) = (self.screen.width.saturating_sub(40), self.screen.height.saturating_sub(TITLE_H));
             let (nx, ny) = (cx.saturating_sub(ox).min(max_x), cy.saturating_sub(oy).min(max_y));
@@ -445,11 +525,11 @@ impl Server {
             return;
         }
         if k == Key::F1 {
-            self.help_for = self.windows.last().map(|w| w.owner);
+            self.help_for = self.focus_index().map(|i| self.windows[i].owner);
             return;
         }
-        if let Some(top) = self.windows.last_mut() {
-            top.events.push_back(Event::Key(k));
+        if let Some(i) = self.focus_index() {
+            self.windows[i].events.push_back(Event::Key(k));
         }
     }
 
@@ -505,7 +585,7 @@ impl Server {
         }
         let s = &mut self.screen;
         s.set_clip(Some(area));
-        draw_windows(s, self.windows.iter(), area);
+        draw_windows(s, &self.windows, area);
         for (row, line) in CURSOR.iter().enumerate() {
             for (col, b) in line.bytes().enumerate() {
                 match b {
@@ -519,12 +599,13 @@ impl Server {
     }
 }
 
-/// Draws the desktop and `windows` (bottom to top; the last one has the focus color) into `area` of `s`.
-fn draw_windows<'a>(s: &mut Canvas, windows: impl ExactSizeIterator<Item = &'a Window>, area: Rect) {
+/// Draws the desktop and `windows` (bottom to top; the topmost one that is not an overlay has the focus color) into `area`
+/// of `s`. P6-451: overlays have a yellow title bar.
+fn draw_windows<W: core::borrow::Borrow<Window>>(s: &mut Canvas, windows: &[W], area: Rect) {
     let (desktop, frame, idle, idle_text) = look();
     s.fill(area, desktop);
-    let top = windows.len().saturating_sub(1);
-    for (i, w) in windows.enumerate() {
+    let top = windows.iter().rposition(|w| !w.borrow().overlay).unwrap_or(usize::MAX);
+    for (i, w) in windows.iter().map(|w| w.borrow()).enumerate() {
         let o = w.outer();
         if o.intersect(area).is_none() {
             continue;
@@ -535,8 +616,15 @@ fn draw_windows<'a>(s: &mut Canvas, windows: impl ExactSizeIterator<Item = &'a W
         }
         s.outline(o, BORDER, frame);
         let bar = w.title_bar();
-        s.fill(Rect::new(bar.x + BORDER, bar.y + BORDER, bar.w - 2 * BORDER, bar.h - BORDER), if i == top { TITLE_FOCUSED } else { idle });
-        s.text(bar.x + 8, bar.y + (TITLE_H - 10) / 2 + 1, &w.title, if i == top { TITLE_TEXT } else { idle_text }, 1);
+        let (bar_bg, bar_text) = if w.overlay {
+            (TITLE_OVERLAY, TITLE_OVERLAY_TEXT)
+        } else if i == top {
+            (TITLE_FOCUSED, TITLE_TEXT)
+        } else {
+            (idle, idle_text)
+        };
+        s.fill(Rect::new(bar.x + BORDER, bar.y + BORDER, bar.w - 2 * BORDER, bar.h - BORDER), bar_bg);
+        s.text(bar.x + 8, bar.y + (TITLE_H - 10) / 2 + 1, &w.title, bar_text, 1);
         let c = w.close_button();
         s.fill(c, CLOSE_BG);
         for d in 4..CLOSE - 4 {
@@ -564,8 +652,9 @@ impl Server {
             return Some((w, h, s.pixels().to_vec()));
         }
         let mut s = Canvas::new(w, h, look().0);
-        let kept: Vec<&Window> = self.windows.iter().filter(|x| !skip(x)).collect();
-        draw_windows(&mut s, kept.iter().copied(), Rect::new(0, 0, w, h));
+        // P6-451: overlays (the one-time password) never go into a picture.
+        let kept: Vec<&Window> = self.windows.iter().filter(|x| !x.overlay && !skip(x)).collect();
+        draw_windows(&mut s, &kept, Rect::new(0, 0, w, h));
         let all = s.pixels();
         if !window {
             return Some((w, h, all.to_vec()));

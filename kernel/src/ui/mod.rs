@@ -46,6 +46,23 @@ pub fn create_window(owner: u64, title: &str, w: usize, h: usize) -> Result<Wind
     Ok(id)
 }
 
+/// P6-451: opens a window above every other one that never takes the focus (keys and clicks keep going to the window in
+/// front), without a close button, in the upper part of the screen, centred: the kernel's notices (the remote control's
+/// one-time password). Left out of screenshots.
+pub fn create_overlay(owner: u64, title: &str, w: usize, h: usize) -> Result<WindowId, UiError> {
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+        return Err(UiError::BadSize);
+    }
+    let mut guard = SERVER.lock();
+    let s = started(&mut guard)?;
+    let (sw, sh) = s.size();
+    let x = sw.saturating_sub(w + 2 * server::BORDER) / 2;
+    let y = (sh / 6).min(sh.saturating_sub(h + server::TITLE_H + server::BORDER));
+    let id = s.create_overlay(owner, title, x, y, w, h);
+    s.present();
+    Ok(id)
+}
+
 /// Starts the server if it is not running yet.
 fn started(guard: &mut Option<Server>) -> Result<&mut Server, UiError> {
     if guard.is_none() {
@@ -172,10 +189,17 @@ pub fn window_of(owner: u64) -> Option<(usize, usize)> {
     SERVER.lock().as_ref().and_then(|s| s.windows().find(|w| w.owner == owner).map(|w| w.client_origin()))
 }
 
-/// Owner and content origin of the topmost window (for the self-tests).
+/// Owner and content origin of the window in front, the one with the focus (for the self-tests). P6-451: an overlay
+/// above it does not count.
 #[cfg(feature = "qemu-test")]
 pub fn top_window() -> Option<(u64, (usize, usize))> {
-    SERVER.lock().as_ref().and_then(|s| s.windows().last().map(|w| (w.owner, w.client_origin())))
+    SERVER.lock().as_ref().and_then(|s| s.windows().filter(|w| !w.overlay).last().map(|w| (w.owner, w.client_origin())))
+}
+
+/// P6-451: the windows from bottom to top as (owner, overlay) (for the self-tests).
+#[cfg(feature = "qemu-test")]
+pub fn stack() -> alloc::vec::Vec<(u64, bool)> {
+    SERVER.lock().as_ref().map(|s| s.windows().map(|w| (w.owner, w.overlay)).collect()).unwrap_or_default()
 }
 
 /// Whether the program on thread `owner` has a window on the screen (P6-TUF-43: `arata` waits for it).
@@ -188,7 +212,7 @@ pub fn top_owner() -> Option<u64> {
     if !RUNNING.load(Ordering::Acquire) {
         return None;
     }
-    SERVER.lock().as_ref().and_then(|s| s.windows().filter(|w| !w.background).last().map(|w| w.owner))
+    SERVER.lock().as_ref().and_then(|s| s.windows().filter(|w| !w.background && !w.overlay).last().map(|w| w.owner))
 }
 
 /// Where the mouse cursor is (the self-tests, and `muta` / `clic` of the live channel, P6-127).

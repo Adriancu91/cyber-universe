@@ -250,6 +250,7 @@ reboot-cf9 32
 reboot-triplu 9
 remote 37
 telecomanda 40
+telecomanda-fereastra 30
 revenire 34
 rodata 29
 shell 58

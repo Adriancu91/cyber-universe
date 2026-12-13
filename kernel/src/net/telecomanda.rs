@@ -484,6 +484,8 @@ struct Control {
     wrong: u32,
     /// Step 4b: the kernel's window showing the password while the desktop covers the console.
     window: Option<crate::ui::server::WindowId>,
+    /// P6-451: the seconds left that the window shows now (redrawn when they change).
+    shown_s: u64,
 }
 
 impl Drop for Control {
@@ -505,6 +507,17 @@ impl Control {
         }
         if self.code.is_none() {
             self.close_window();
+        }
+        self.countdown();
+    }
+
+    /// P6-451: the window shows how many seconds the password is still good for (redrawn once a second).
+    fn countdown(&mut self) {
+        let (Some(id), Some((code, until))) = (self.window, self.code) else { return };
+        let left = until.saturating_sub(now_ms()).div_ceil(1000);
+        if left != self.shown_s {
+            self.shown_s = left;
+            draw_code(id, &code, left);
         }
     }
 
@@ -578,6 +591,7 @@ impl Control {
         self.close_window();
         if crate::ui::running() {
             self.window = code_window(&code);
+            self.shown_s = CODE_MS / 1000;
         }
         #[cfg(feature = "test-telecomanda")]
         crate::info!("test: telecomanda: parola de test {}", text);
@@ -618,20 +632,30 @@ impl Control {
     }
 }
 
+/// Size of the password's window (contents).
+const CODE_WIN: (usize, usize) = (420, 120);
+
 /// Step 4b: a small window of the kernel (owner 0) with the one-time password, for when the desktop covers the console.
+/// P6-451: an overlay of the window server: always on top, never takes the keys or the clicks of the program in front,
+/// no close button, not in screenshots; it closes when the password is no longer alive.
 fn code_window(code: &[u8; 8]) -> Option<crate::ui::server::WindowId> {
+    let id = crate::ui::create_overlay(0, "Telecomanda: parola unica", CODE_WIN.0, CODE_WIN.1).ok()?;
+    draw_code(id, code, CODE_MS / 1000);
+    Some(id)
+}
+
+/// Draws the password and the seconds it is still good for into its window.
+fn draw_code(id: crate::ui::server::WindowId, code: &[u8; 8], left_s: u64) {
     use crate::gfx::canvas::{Canvas, Rect};
-    let (w, h) = (420usize, 120usize);
-    let id = crate::ui::create_window(0, "Telecomanda: parola unica", w, h).ok()?;
+    let (w, h) = CODE_WIN;
     let mut c = Canvas::new(w, h, 0x0020_2830);
     let text = core::str::from_utf8(code).unwrap_or("");
     let shown = format!("{} {}", &text[..4], &text[4..]);
     c.text(16, 12, "Cineva cere tastatura si mouse-ul de la distanta.", 0x00FF_D060, 1);
     c.text((w - shown.len() * 18) / 2, 40, &shown, 0x00FF_FFFF, 3);
-    let note = format!("valabila {} s; daca nu esti tu: `telecomanda opreste`", CODE_MS / 1000);
+    let note = format!("mai e valabila {} s; daca nu esti tu: `telecomanda opreste`", left_s);
     c.text(16, 92, &note, 0x00C0_CCD8, 1);
     let _ = crate::ui::present(0, id, c.pixels(), w, Rect::new(0, 0, w, h));
-    Some(id)
 }
 
 /// The key named in a `tasta` message.
@@ -797,4 +821,85 @@ pub fn self_test() {
     }
     crate::info!("test: telecomanda: parola ascunde ecranul, fereastra parolei OK");
     crate::info!("test: telecomanda: placile si cheile separate OK");
+}
+
+/// P6-451 (C-198 2.5): the one-time password's window with the desktop running, without the network (the network path
+/// is the `telecomanda` scenario). Two "programs" (fake owners) have windows; `control` puts the password above them, the
+/// focus stays below (a key and a click reach the programs), a window opened or raised later stays under the password,
+/// a screenshot leaves it out, the seconds left go down, and the right password closes it.
+#[cfg(feature = "test-telecomanda-fereastra")]
+pub fn window_self_test() {
+    use crate::drivers::keyboard::{Key, push_key};
+    use crate::input::{MouseEvent, push_mouse};
+    use crate::ui;
+    use crate::ui::server::Event;
+    const A: u64 = 77;
+    const B: u64 = 78;
+    let wa = ui::create_window(A, "Aplicatia A", 600, 400).expect("test: fereastra A");
+    let wb = ui::create_window(B, "Aplicatia B", 200, 150).expect("test: fereastra B");
+    assert!(ui::running(), "test: serverul de ferestre trebuia sa porneasca");
+    let mut c = Control::default();
+    let answer = c.line("control").unwrap();
+    assert!(answer.contains("parola unica e pe ecranul"), "test: `control`: {}", answer);
+    assert!(c.window.is_some(), "test: fereastra parolei nu s-a deschis");
+    assert_eq!(ui::stack().last(), Some(&(0, true)), "test: parola trebuie sa fie deasupra: {:?}", ui::stack());
+    assert_eq!(ui::top_window().map(|t| t.0), Some(B), "test: focusul trebuia sa ramana la B");
+    crate::info!("test: telecomanda-fereastra: parola deasupra, focusul ramas la aplicatie");
+    // A key typed at the workstation goes to the program in front, not to the password's window.
+    push_key(Key::Char('x'));
+    match ui::wait_event(B, wb, 3000) {
+        Ok(Some(Event::Key(Key::Char('x')))) => {}
+        other => panic!("test: tasta trebuia sa ajunga la B: {:?}", other),
+    }
+    crate::info!("test: telecomanda-fereastra: tasta a ajuns la aplicatie");
+    // A click on A raises A, still under the password; A gets the click.
+    let (ox, oy) = ui::window_of(A).expect("test: unde e A");
+    let (tx, ty) = (ox + 590, oy + 390);
+    let (cx, cy) = ui::cursor().expect("test: cursorul");
+    let (mut dx, mut dy) = (tx as i64 - cx as i64, ty as i64 - cy as i64);
+    while dx != 0 || dy != 0 {
+        let (sx, sy) = (dx.clamp(-100, 100), dy.clamp(-100, 100));
+        push_mouse(MouseEvent { dx: sx as i16, dy: sy as i16, buttons: 0 });
+        dx -= sx;
+        dy -= sy;
+    }
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    match ui::wait_event(A, wa, 3000) {
+        Ok(Some(Event::Click { x: 590, y: 390, .. })) => {}
+        other => panic!("test: clicul trebuia sa ajunga la A: {:?}", other),
+    }
+    assert_eq!(ui::top_window().map(|t| t.0), Some(A), "test: A trebuia ridicata");
+    assert_eq!(ui::stack().last(), Some(&(0, true)), "test: parola trebuie sa ramana deasupra: {:?}", ui::stack());
+    // A window opened now also goes under the password.
+    let wc = ui::create_window(B, "Aplicatia B, a doua", 160, 100).expect("test: fereastra C");
+    assert_eq!(ui::stack().last(), Some(&(0, true)), "test: o fereastra noua trebuie sa intre sub parola: {:?}", ui::stack());
+    assert_eq!(ui::top_window().map(|t| t.0), Some(B), "test: fereastra noua ia focusul");
+    crate::info!("test: telecomanda-fereastra: clicul si fereastra noua raman sub parola");
+    // A screenshot never has the password: the topmost window it finds is the program's (160 x 100 + frame).
+    let (w, h, _) = ui::capture(u64::MAX, true).expect("test: captura");
+    assert!(w < CODE_WIN.0 && h < CODE_WIN.1 + crate::ui::server::TITLE_H, "test: captura a luat fereastra parolei ({}x{})", w, h);
+    crate::info!("test: telecomanda-fereastra: captura nu are parola ({}x{})", w, h);
+    // The seconds left go down.
+    let first = c.shown_s;
+    crate::sched::sleep_ms(2100);
+    c.tidy();
+    assert!(c.shown_s < first && c.shown_s + 30 > first, "test: numaratoarea: {} apoi {}", first, c.shown_s);
+    crate::info!("test: telecomanda-fereastra: numaratoarea {} s -> {} s", first, c.shown_s);
+    crate::info!("TELECOMANDA FEREASTRA: captura");
+    crate::sched::sleep_ms(1500);
+    // The right password: control on, the window closes, the program in front keeps the focus.
+    let code = c.code.expect("test: parola vie").0;
+    let typed = format!("parola {}", core::str::from_utf8(&code).unwrap());
+    assert!(c.line(&typed).unwrap().contains("CONTROL OK"), "test: parola buna refuzata");
+    c.tidy();
+    assert!(c.window.is_none() && !ui::has_window(0), "test: fereastra parolei trebuia inchisa");
+    assert_eq!(ui::top_window().map(|t| t.0), Some(B), "test: focusul dupa parola");
+    assert!(c.line("vedere").unwrap().contains("VEDERE"));
+    assert!(!controlling());
+    crate::info!("test: telecomanda-fereastra: parola buna inchide fereastra");
+    for (o, id) in [(B, wc), (B, wb), (A, wa)] {
+        ui::close_window(o, id).expect("test: inchid fereastra");
+    }
+    crate::info!("test: telecomanda-fereastra OK");
 }

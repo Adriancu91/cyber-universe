@@ -79,6 +79,7 @@ test-remote = ["qemu-test"]
 # P6-399 (C-189) step 2: the remote screen against tools/telecomanda-test.py (QEMU hostfwd 127.0.0.1:12324 -> 2324);
 # the key is made by tools/before-telecomanda.sh on the test disk, never in the repository.
 test-telecomanda = ["qemu-test"]
+test-telecomanda-fereastra = ["qemu-test"]
 # P5-05: /bin/fetch and /bin/udp against tools/before-appnet.sh (web server + UDP echo).
 test-appnet = ["qemu-test"]
 # P5-10: the official vectors of crypto/ (SHA-2, HMAC, HKDF) run in the kernel.
