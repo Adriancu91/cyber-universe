@@ -128,6 +128,13 @@ Reguli:
   fiecare test din listă când cheia există (P6-429; raportul 18:03); golul reparat: pașii unei rulări lungi țin firul de
   hrănire „viu” (altfel 30 min fără rânduri = repornire în plină antrenare). INTRERUPT merge deja. Gata 11 dec, QEMU.
   Plan: `docs/plans/P6-439.md`.
+- [x] **C-197 nota 13 dec 08:25 (b) = P6-445** (preluat 13 dec 08:38, gata 10:00) `antrenare copiaza-pachet`: pachetul
+  Kronos de pe stick (`/usb/antrenare/pachet`) pe `/disk/antrenare/pachet`, prin `SHA256SUMS` (fiecare fișier prin `.tmp`
+  cu SHA-256 verificat, `SHA256SUMS` scris ultimul, apoi verificarea întreagă a lui `antrenare pachet`); în lista
+  automată. QEMU `antrenare-copiaza-pachet`, `antrenare-pachet`, `auto`. Plan: `docs/plans/P6-445.md`.
+- [x] **CI 681 roșu = P6-446** (13 dec 09:40) `-513-punct` oprit la 4200 s, partea 2 tăiată la 100 min: mașinile GitHub
+  de 1,3–2,3 ori mai lente pe scenariile #513 (și pe cele neatinse de P6-444) → limitele 6600 s și 150 min / parte;
+  Release la cerere CI 683 pentru noaptea repetată. Plan: `docs/plans/P6-446.md`.
 - [x] **C-197 nota 13 dec 04:15 = P6-444** (preluat 13 dec 04:37, gata 06:00) Treapta 4 (prima noapte, `os-673`) s-a oprit fără raport
   la capătul celor 400 000 de pași. Cauza: 2 texte mici în heap pe pas (verdictul tabloului), eliberate la sfârșit într-o
   listă liberă parcursă de la început (~8·10¹⁰ noduri cu întreruperile oprite) → tăcere, repornire. Reparat: indiciul în

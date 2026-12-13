@@ -9,7 +9,8 @@
 //!    examination tool needs, `sursa`, and the shape keys (`n_straturi`, `n_capete`, `n_emb`, `context`) = the recipe's.
 //! The verdict is `PACHET BUN` or `REFUZAT: <why>`. `antrenare pachet --proba <dosar>` writes a small package of the same
 //! form there (the T433 recipe fixture, a one-step window list, a start file with keys only) and checks that it is
-//! accepted and that a changed byte, a missing sum, another recipe's window list and a start of another shape are refused.
+//! accepted and that a changed byte, a missing sum, another recipe's window list and a start of another shape are refused;
+//! at the end the good package is written back (P6-445: the folder is left holding a package that passes).
 
 use alloc::format;
 use alloc::string::String;
@@ -247,6 +248,14 @@ fn proba(d: &str) -> Vec<String> {
         bad += 1;
     }
     out.push(format!("antrenare pachet: proba: pachete stricate refuzate {} din {}", refused, cases.len()));
+    // P6-445: the folder is left holding the good package again (the source of the `copiaza-pachet` test).
+    match write_package(d, &good(), &FILES) {
+        Ok(()) => out.push(String::from("antrenare pachet: proba: pachetul bun scris la loc")),
+        Err(e) => {
+            bad += 1;
+            out.push(format!("antrenare pachet: proba: pachetul bun nu s-a scris la loc: {}", e));
+        }
+    }
     out.push(String::from(if bad == 0 { "antrenare pachet: proba: TRECE" } else { "antrenare pachet: proba: PICA" }));
     out
 }
