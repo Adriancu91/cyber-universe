@@ -25,7 +25,7 @@ index 98856b5..e867dec 100644
          || target_os == "l4re"
 diff --git a/std/src/sys/alloc/cyber.rs b/std/src/sys/alloc/cyber.rs
 new file mode 100644
-index 0000000..9042075
+index 0000000..c89e54d
 --- /dev/null
 +++ b/std/src/sys/alloc/cyber.rs
 @@ -0,0 +1,90 @@
@@ -108,7 +108,7 @@ index 0000000..9042075
 +
 +    pub fn lock() -> DropLock {
 +        while LOCKED.swap(true, Acquire) {
-+            crate::sys::pal::abi::syscall3(2, 0, 0, 0); // SYS_YIELD
++            crate::sys::pal::abi::syscall3(crate::sys::pal::abi::SYS_YIELD, 0, 0, 0);
 +        }
 +        DropLock
 +    }
@@ -210,10 +210,10 @@ index a56030f..2d8084f 100644
      }
 diff --git a/std/src/sys/pal/cyber/abi.rs b/std/src/sys/pal/cyber/abi.rs
 new file mode 100644
-index 0000000..9f8eace
+index 0000000..f3db591
 --- /dev/null
 +++ b/std/src/sys/pal/cyber/abi.rs
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,119 @@
 +//! The system calls `std` uses and the program's first code (`_start`).
 +//! Numbers and meanings: kernel/src/syscall/README.md (cyber-universe repo); the same as the `cyber_user` library.
 +
@@ -221,6 +221,11 @@ index 0000000..9f8eace
 +
 +pub const SYS_EXIT: u64 = 0;
 +pub const SYS_WRITE: u64 = 1;
++pub const SYS_YIELD: u64 = 2;
++pub const SYS_SLEEP_MS: u64 = 3;
++pub const SYS_TIME: u64 = 15;
++pub const SYS_SYSINFO: u64 = 17;
++pub const SYS_READ_LINE: u64 = 44;
 +pub const SYS_RANDOM: u64 = 32;
 +pub const SYS_MEM_MAP: u64 = 35;
 +pub const SYS_MEM_UNMAP: u64 = 36;
@@ -408,12 +413,14 @@ index 23f6ce8..6d1fb96 100644
          target_os = "xous",
 diff --git a/std/src/sys/stdio/cyber.rs b/std/src/sys/stdio/cyber.rs
 new file mode 100644
-index 0000000..033c31e
+index 0000000..1c66c7f
 --- /dev/null
 +++ b/std/src/sys/stdio/cyber.rs
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,102 @@
 +//! Standard input / output of a `std` program on Cyber Universe OS: the console (descriptor 1) for stdout and
-+//! stderr; stdin is not there yet (P6-TUF-89 step 2).
++//! stderr. Stdin (P6-TUF-89 step 2) is the program's keyboard, a line at a time: SYS_READ_LINE waits for Enter (the
++//! kernel echoes the keys and handles Backspace), the line is handed out with a `\n` at its end. When the kernel
++//! refuses (no terminal any more) stdin is at its end: `read` gives 0.
 +use crate::io;
 +use crate::sys::pal::abi;
 +
@@ -425,9 +432,40 @@ index 0000000..033c31e
 +    }
 +}
 +
++/// The longest line the kernel gives (SYS_READ_LINE refuses more than 4096 bytes).
++const LINE_MAX: usize = 4096;
++
++/// The line read last and how much of it was handed out. The target is single-threaded (`"singlethread": true`);
++/// step 4 (threads) puts this behind a lock.
++struct Pending {
++    line: [u8; LINE_MAX + 1],
++    len: usize,
++    pos: usize,
++}
++
++static mut PENDING: Pending = Pending { line: [0; LINE_MAX + 1], len: 0, pos: 0 };
++
 +impl io::Read for Stdin {
-+    fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
-+        Ok(0)
++    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
++        if buf.is_empty() {
++            return Ok(0);
++        }
++        // SAFETY: one thread only (see `Pending`), and no reference to PENDING outlives this call.
++        let p = unsafe { &mut *(&raw mut PENDING) };
++        if p.pos == p.len {
++            let n = abi::syscall3(abi::SYS_READ_LINE, p.line.as_mut_ptr() as u64, LINE_MAX as u64, 0);
++            if n < 0 {
++                return Ok(0);
++            }
++            p.len = n as usize;
++            p.line[p.len] = b'\n';
++            p.len += 1;
++            p.pos = 0;
++        }
++        let k = buf.len().min(p.len - p.pos);
++        buf[..k].copy_from_slice(&p.line[p.pos..p.pos + k]);
++        p.pos += k;
++        Ok(k)
 +    }
 +}
 +
@@ -472,7 +510,7 @@ index 0000000..033c31e
 +    }
 +}
 +
-+pub const STDIN_BUF_SIZE: usize = 0;
++pub const STDIN_BUF_SIZE: usize = 8 * 1024;
 +
 +pub fn is_ebadf(_err: &io::Error) -> bool {
 +    true
@@ -496,6 +534,52 @@ index 86d0f3f..0444515 100644
      target_os = "motor" => {
          mod motor;
          pub use motor::*;
+diff --git a/std/src/sys/thread/cyber.rs b/std/src/sys/thread/cyber.rs
+new file mode 100644
+index 0000000..810a50f
+--- /dev/null
++++ b/std/src/sys/thread/cyber.rs
+@@ -0,0 +1,22 @@
++//! Sleeping and yielding for a `std` program on Cyber Universe OS (P6-TUF-89 step 2); threads come in step 4.
++use crate::sys::pal::abi;
++use crate::time::Duration;
++
++pub fn yield_now() {
++    abi::syscall3(abi::SYS_YIELD, 0, 0, 0);
++}
++
++/// SYS_SLEEP_MS counts whole milliseconds: the time is rounded up, so the program never wakes early
++/// (the kernel's tick makes it up to one tick late). Zero only yields.
++pub fn sleep(dur: Duration) {
++    let mut ms = dur.as_nanos().div_ceil(1_000_000);
++    if ms == 0 {
++        yield_now();
++        return;
++    }
++    while ms > 0 {
++        let part = ms.min(u32::MAX as u128) as u64;
++        abi::syscall3(abi::SYS_SLEEP_MS, part, 0, 0);
++        ms -= part as u128;
++    }
++}
+diff --git a/std/src/sys/thread/mod.rs b/std/src/sys/thread/mod.rs
+index dfbfc2b..42706a6 100644
+--- a/std/src/sys/thread/mod.rs
++++ b/std/src/sys/thread/mod.rs
+@@ -10,6 +10,13 @@ cfg_select! {
+         mod motor;
+         pub use motor::*;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        pub use cyber::{sleep, yield_now};
++        #[allow(dead_code)]
++        mod unsupported;
++        pub use unsupported::{DEFAULT_MIN_STACK_SIZE, Thread, available_parallelism, current_os_id, set_name};
++    }
+     all(target_vendor = "fortanix", target_env = "sgx") => {
+         mod sgx;
+         pub use sgx::{DEFAULT_MIN_STACK_SIZE, Thread, current_os_id, sleep, yield_now};
 diff --git a/std/src/sys/thread_local/mod.rs b/std/src/sys/thread_local/mod.rs
 index 1c137e5..411440a 100644
 --- a/std/src/sys/thread_local/mod.rs
@@ -516,3 +600,106 @@ index 1c137e5..411440a 100644
              target_os = "zkvm",
              target_os = "trusty",
              target_os = "vexos",
+diff --git a/std/src/sys/time/cyber.rs b/std/src/sys/time/cyber.rs
+new file mode 100644
+index 0000000..ad69ea2
+--- /dev/null
++++ b/std/src/sys/time/cyber.rs
+@@ -0,0 +1,82 @@
++//! Time for a `std` program on Cyber Universe OS (P6-TUF-89 step 2).
++//! - `Instant`: the kernel's uptime in milliseconds (SYS_SYSINFO kind 0, the fifth value), so its step is the
++//!   timer's tick (10 ms at 100 Hz). Monotonic: the tick counter only grows.
++//! - `SystemTime`: the board's real-time clock (SYS_TIME, packed year/month/day/hour/minute/second), read as UTC and
++//!   counted from 1970-01-01. One-second step. With no clock the kernel answers an error and `now()` gives
++//!   `UNIX_EPOCH` (a `std` program cannot be told "no clock" through `SystemTime::now`).
++use core::num::niche_types::Nanoseconds;
++
++use crate::sys::pal::abi;
++use crate::time::{Duration, Instant};
++
++pub fn now() -> Instant {
++    let mut values = [0u64; 7];
++    let r = abi::syscall3(abi::SYS_SYSINFO, 0, values.as_mut_ptr() as u64, size_of_val(&values) as u64);
++    let ms = if r < 0 { 0 } else { values[4] };
++    let secs = (ms / 1000) as i64;
++    let nanos = Nanoseconds::new((ms % 1000) as u32 * 1_000_000).unwrap();
++    Instant { secs, nanos }
++}
++
++#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
++pub struct SystemTime(Duration);
++
++pub const UNIX_EPOCH: SystemTime = SystemTime(Duration::from_secs(0));
++
++impl SystemTime {
++    pub const MAX: SystemTime = SystemTime(Duration::MAX);
++
++    pub const MIN: SystemTime = SystemTime(Duration::ZERO);
++
++    pub fn now() -> SystemTime {
++        let packed = abi::syscall3(abi::SYS_TIME, 0, 0, 0);
++        if packed < 0 {
++            return UNIX_EPOCH;
++        }
++        let p = packed as u64;
++        let field = |shift: u32, mask: u64| (p >> shift) & mask;
++        let secs = unix_seconds(
++            field(40, 0xffff),
++            field(32, 0xff),
++            field(24, 0xff),
++            field(16, 0xff),
++            field(8, 0xff),
++            field(0, 0xff),
++        );
++        SystemTime(Duration::from_secs(secs))
++    }
++
++    pub fn sub_time(&self, other: &SystemTime) -> Result<Duration, Duration> {
++        self.0.checked_sub(other.0).ok_or_else(|| other.0 - self.0)
++    }
++
++    pub fn checked_add_duration(&self, other: &Duration) -> Option<SystemTime> {
++        Some(SystemTime(self.0.checked_add(*other)?))
++    }
++
++    pub fn checked_sub_duration(&self, other: &Duration) -> Option<SystemTime> {
++        Some(SystemTime(self.0.checked_sub(*other)?))
++    }
++}
++
++fn leap(year: u64) -> bool {
++    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
++}
++
++/// Seconds from 1970-01-01 00:00:00 to the given date and time (Gregorian calendar; years before 1970 give 0).
++fn unix_seconds(year: u64, month: u64, day: u64, hour: u64, minute: u64, second: u64) -> u64 {
++    const BEFORE_MONTH: [u64; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
++    if year < 1970 || !(1..=12).contains(&month) || day == 0 {
++        return 0;
++    }
++    let mut days = 0;
++    for y in 1970..year {
++        days += if leap(y) { 366 } else { 365 };
++    }
++    days += BEFORE_MONTH[(month - 1) as usize];
++    if month > 2 && leap(year) {
++        days += 1;
++    }
++    days += day - 1;
++    ((days * 24 + hour) * 60 + minute) * 60 + second
++}
+diff --git a/std/src/sys/time/mod.rs b/std/src/sys/time/mod.rs
+index 6ac5807..89319c2 100644
+--- a/std/src/sys/time/mod.rs
++++ b/std/src/sys/time/mod.rs
+@@ -14,6 +14,10 @@ cfg_select! {
+         mod uefi;
+         use uefi as imp;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        use cyber as imp;
++    }
+     any(target_os = "hermit", target_os = "teeos", target_family = "unix", target_os = "wasi") => {
+         mod unix;
+         use unix as imp;

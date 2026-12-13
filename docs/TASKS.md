@@ -172,6 +172,9 @@ Reguli:
   comenzi de un sector pe punct) + o trecere SHA în plus; acum pe sector; rândul spune unde se duce timpul. QEMU
   `fatwrite` (2 048 de clustere: 467 de comenzi la scriere, 95 la ștergere). Cererea de probă a treptei 4 (pe `13d5de2`).
   Plan: `docs/plans/P6-442.md`.
+- [x] **PREDARE laborator-tuf 13 dec 21:05 = P6-454** Unirea P6-TUF-89 pasul 2 (`std`: `Instant`, `SystemTime`,
+  `thread::sleep`, `stdin`, stiva depășită = page fault curat): `wip/tuf-std` `0d82b8f` în `main` fără conflicte; nimic
+  nou pentru placă. Gata 13 dec, construirea întreagă + QEMU `std-hello`, `boot`, `kgb`, `fire` 4 / 4. Plan: `docs/plans/P6-454.md`.
 - [x] **C-197 nota 11 dec 21:30 = P6-441** (preluat 12 dec 00:40) „Da”-ul lui Adrian (21:25) la regula C-197 de căldură:
   pornită implicit pe rulările lungi (`--pasi-513` peste 4 000), cu cheia `permite-0x20-notat` pe orice test; rândurile
   scurte ca azi; raportul spune de ce e pornită. + `kronos-kgr-1` cu limita de 120 s (CI 670). Release la cerere pentru

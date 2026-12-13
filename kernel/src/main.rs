@@ -3407,6 +3407,21 @@ fn test_std() {
     let code = proc::wait(id);
     assert!(code == 0, "test std: hello-std a iesit cu {}", code);
     serial_println!("test: std: hello-std a mers si a iesit cu 0");
+    // Step 2: the clocks, sleep and a line typed on the keyboard (queued before the program starts reading).
+    use crate::drivers::keyboard::{Key, push_key};
+    for c in "salut std".chars() {
+        push_key(Key::Char(c));
+    }
+    push_key(Key::Enter);
+    let id = proc::spawn_path("/bin/hello-std", &["hello-std", "ceas"]).expect("test: /bin/hello-std ceas");
+    let code = proc::wait(id);
+    assert!(code == 0, "test std: hello-std ceas a iesit cu {}", code);
+    serial_println!("test: std: ceasul, somnul si tastatura merg");
+    // A stack overflow lands in the unmapped gap under the 2 MiB stack: a page fault ends the program (-1).
+    let id = proc::spawn_path("/bin/hello-std", &["hello-std", "stiva"]).expect("test: /bin/hello-std stiva");
+    let code = proc::wait(id);
+    assert!(code == -1, "test std: hello-std stiva a iesit cu {}", code);
+    serial_println!("test: std: stiva depasita = page fault, programul oprit, nucleul merge");
     serial_println!("test: std OK");
 }
 
