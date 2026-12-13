@@ -535,9 +535,13 @@ pub fn pure_test() {
     assert!(alive(10_000, 10_000, 0) && alive(70_000, 10_000, 60_000) && !alive(70_001, 10_000, 60_000), "tco: limita de tacere");
     assert!(alive(5, 10, 0), "tco: o linie scrisa dupa citirea ceasului = viu");
     // P6-439: a long job's step (`auto::push_safety_clock`) is a sign of life, as a written line.
+    // P6-448 (CI 683): the line time is read ONCE and BEFORE the clock: a line written by another core between the two
+    // reads (the boot's other threads log at the same time) made `last <= now` false, a test race, not a defect.
+    let before = crate::time::uptime_ms().unwrap_or(0);
     crate::log::mark_alive();
+    let last = crate::log::last_line_ms();
     let now = crate::time::uptime_ms().unwrap_or(0);
-    assert!(crate::log::last_line_ms() <= now && alive(now, crate::log::last_line_ms(), 1), "tco: pasul unei lucrari lungi = viu");
+    assert!(before <= last && last <= now && alive(now, last, 1_000), "tco: pasul unei lucrari lungi = viu ({} {} {})", before, last, now);
     assert!(CYCLE_SILENT_MS == 30 * 60_000 && KEY == "/usb/hub/permite-paznic");
     assert!(probe_line(&Probe::NoReboot).contains("NU a repornit") && probe_line(&Probe::NotCounting).contains("nu numara"));
     // C-195: TCO_EN off = nothing; on = turned off for the probe; on + TCO_LOCK = refused.

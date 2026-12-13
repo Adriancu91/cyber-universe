@@ -78,8 +78,14 @@ static LAST_LINE_MS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU
 /// is still alive while its steps go on, so the watchdog on its own core does not restart it.
 pub fn mark_alive() {
     if let Some(ms) = crate::time::uptime_ms() {
-        LAST_LINE_MS.store(ms, core::sync::atomic::Ordering::Relaxed);
+        note_line_ms(ms);
     }
+}
+
+/// P6-448 (CI 683): the time of the last line never goes back. Two cores writing at once could store an older time
+/// after a newer one (each reads the clock, then stores); `fetch_max` keeps the newest.
+fn note_line_ms(ms: u64) {
+    LAST_LINE_MS.fetch_max(ms, core::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn last_line_ms() -> u64 {
@@ -94,7 +100,7 @@ pub fn _log(level: Level, args: fmt::Arguments) {
     let mut line = LineBuf { buf: [0; 256], len: 0 };
     match crate::time::uptime_ms() {
         Some(ms) => {
-            LAST_LINE_MS.store(ms, core::sync::atomic::Ordering::Relaxed);
+            note_line_ms(ms);
             let _ = write!(line, "[{:>4}.{:03}] ", ms / 1000, ms % 1000);
         }
         None => {
@@ -125,7 +131,7 @@ pub fn ring_only(args: fmt::Arguments) {
     let mut line = LineBuf { buf: [0; 256], len: 0 };
     match crate::time::uptime_ms() {
         Some(ms) => {
-            LAST_LINE_MS.store(ms, core::sync::atomic::Ordering::Relaxed);
+            note_line_ms(ms);
             let _ = write!(line, "[{:>4}.{:03}] ", ms / 1000, ms % 1000);
         }
         None => {
