@@ -6,24 +6,25 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-13 04:35 – ~06:30 RO** — **P6-444** (C-197, nota centrului 13 dec 04:15): treapta 4 (prima noapte în OS,
-  `os-673`, 400 000 de pași) a tăcut la 02:41, exact la capătul calculat, fără raport final.
-  - **Cauza:** fiecare pas ținea 2 texte mici în heap (verdictul ceasului termic din `step_dash` / `load_dash`,
-    `String` „continua” = bloc de 16 B, intercalat). La ieșirea din `train_513_resident` se eliberau toate, iar lista
-    liberă a heap-ului (sortată, parcursă de la început la fiecare eliberare) cerea ~N²/2 ≈ 8·10¹⁰ noduri cu
-    întreruperile oprite → tăcere totală, apoi repornire (ceasul de siguranță / paznicul pe nucleu, nu TCO).
-    Dovada QEMU (`memorie`, N = 20 000): **199 990 541 de noduri / 1,1 s** înainte, **541 de noduri** după.
-  - **Reparat:** (1) `mem/heap.rs` — indiciul eliberării (`hint`): eliberările în ordinea adreselor sunt liniare;
-    (2) `gpu_golden.rs` — verdictul `Cow<'static, str>`, fără bloc pe pas.
-  - **Nou în listă:** `antrenare punct-513` = ultimul punct #513 de pe `CYBERDATE`: pasul din câți, capătul rulării,
-    pierderea, SHA-256 (= `sha256` din rândul punctului; citește fișierul o dată, ~15 s), mărimea, ceasul. Nu scrie nimic.
-  - **Raportul pe parcurs:** `in lucru (inceput): test-placa …` înainte de testul pe placă; rânduri `pe parcurs <ora>: …`
-    în raportul listei (pe stick imediat) și în jurnal (agentul de veghe le vede): la fiecare punct de control (pasul,
-    pierderea medie pe ultimii M pași, pasul mediu, heap-ul, rândul punctului), la sfârșitul pașilor, la rezumat, la
-    întoarcerea testului, înainte de trimiterea în hub. `Report::add` scrie mereu la capătul fișierului.
-  - QEMU: `memorie`, `auto-placa`, `auto-intrerupt`, `auto`, `antrenare-model-513` (pe parcurs + `antrenare punct-513`).
-  - Rândul nopții (neschimbat), pentru candidatul acestui commit:
-    `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 400000 --punct-513 20000`
+- **2026-12-13 08:35 – ~09:45 RO** — (a) CI 681 roșu pe `61c14bd` + nota centrului 13 dec 08:25.
+  - **P6-446 (`3b9b701`):** CI 681 = limite de timp, nu cod: `-513-punct` oprit la 4200 s în a treia rulare (primele
+    două corecte), `teste-2` tăiată la 100 min după ce `-513-ferestre` trecuse în 96 min. Față de CI 679, scenariile #513
+    au mers de 1,3–2,3 ori mai încet, și cele neatinse de P6-444 (`mm-tc-v8r`, `-v9` ~1,8×). Limitele: `-513-punct`
+    6600 s, partea CI 150 min (ca P6-382). Indiciul din heap nu schimbă lista liberă (doar căutarea la eliberare).
+  - **Release la cerere CI 683** pe `3b9b701` (= `61c14bd` + limitele) → `os-683` pentru noaptea repetată 13→14
+    (termen 17:00); `GATA DE TEST` în hub când e verde.
+  - **P6-445 (`420ad82`, nu e în `os-683`):** `antrenare copiaza-pachet` (și în lista automată) = pachetul Kronos de pe
+    stick `/usb/antrenare/pachet` (cele 5 fișiere direct acolo) pe `/disk/antrenare/pachet`: fiecare fișier din
+    `SHA256SUMS` prin `.tmp` cu SHA-256 verificat, `SHA256SUMS` scris ultimul, apoi verificarea întreagă
+    `antrenare pachet` (recitit de pe disc); o copie tăiată = fără `SHA256SUMS` = `--start-pachet` refuză.
+    `antrenare pachet --proba` lasă acum pachetul bun în dosar. QEMU `antrenare-copiaza-pachet`, `antrenare-pachet`,
+    `auto`, `antrenare-copiaza-date`. CI 684 pe `420ad82`.
+  - Textele de validare: fără cod nou; pe stick în `/usb/antrenare/validare/1..3/validare_curata.txt`, citite cu
+    `run kronos --model <m.kgr> --examen … --examen … --examen …` (P6-432 b; rândul scrie SHA-256 al fiecăruia).
+- **2026-12-13 04:35 – ~06:30 RO** — **P6-444** (`61c14bd`): treapta 4 tăcută la capăt = eliberarea a 800 000 de blocuri
+  mici dintr-o listă parcursă de la cap (~8·10¹⁰ noduri, întreruperile oprite); reparat (indiciul în heap, verdictul
+  `Cow`); `antrenare punct-513`; rânduri `pe parcurs`. Rândul nopții (neschimbat):
+  `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 400000 --punct-513 20000`
 - **2026-12-12 18:35 – 19:15 RO** — **P6-443** (`4d601df`): CI 678 / 679 roșii (`copii` = defect adevărat al sortării
   copiilor dintr-o secundă; `video` = un buffer QEMU de 8 KiB pierdut sub încărcare, acceptat și notat). CI 680 VERDE.
 - Sesiunile 12 dec 12:36 (P6-435 h), 08:35 (P6-435 g), 06:35 (P6-435 f), 02:35 (P6-442), 04:35 (P6-435 c) și cele mai
@@ -51,8 +52,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI-ul commit-ului P6-444 (heap-ul e folosit de tot nucleul: un roșu nou = întâi aici);
-  apoi CERERE DE PROBĂ P6-444 (în hub) — o noapte nouă doar pe un build cu P6-444 (candidatul sau Release-ul următor).
+  **Sesiunea următoare:** CI 683 (Release la cerere `os-683`, noaptea repetată) și CI 684 (`420ad82`, P6-445): un roșu
+  = întâi aici; dacă `-513-punct` pică și la 6600 s, încetinirea e în cod (planul P6-446, Riscuri). `os-683` verde →
+  `GATA DE TEST` + `docs/RELEASES_PASTRATE.md`. `antrenare copiaza-pachet` intră pe placă cu Release-ul următor.
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
