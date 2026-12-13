@@ -6,6 +6,18 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-13 10:35 – ~13:00 RO** — C-198 (`PLAN-OS.md`) preluat; pasul OS 1.4 = **P6-447** (`0253da9` [candidat]).
+  - Lot 12 nu încape pe placă (nota centrului 11 dec 18:20: lipsesc ~665 MiB) → **lot 6 × adunare 4** = aceleași 24 de
+    ferestre pe pasul optimizatorului ca Kronos (lot 12 × 2). Cuvântul nou `--adunare-loturi-4` (în locul lui
+    `--adunare-loturi`): 4 loturi diferite pe pas, lanțurile A0 (g = acc), A1, A2 (g, apoi `acc = acc + g`) și G
+    (`g = acc + g` + optimizatorul pe S · 4) într-o singură trimitere (Cyber-GPU `Accum::micro_mixed`). `ferestre.bin` al
+    pachetului S181 (lot 12 × 2) se citește și ca 4 × 6, în aceeași ordine. QEMU `kronos-gpu-antrenare-513-q8-adunare-4`
+    (placa = oracolul pe lotul de 8), `ghpush`.
+  - Proba pe placă (PLAN-OS 1.4, 200 de pași, un singur lucru nou):
+    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --adunare-loturi-4`
+    Predicția: arena ~5,0 GiB + zonele lanțurilor ~1,0 GiB ≈ 6,1 GiB < 7474 MiB → încape; ~270–300 ms pe pas; 200 / 200,
+    numere finite. Rândul K1 de mai târziu (după 1.3): același, cu `--pasi-513 N --punct-513 M --rata-kronos --start-pachet
+    --adunare-loturi-4 --ferestre-pachet`.
 - **2026-12-13 08:35 – ~09:45 RO** — (a) CI 681 roșu pe `61c14bd` + nota centrului 13 dec 08:25.
   - **P6-446 (`3b9b701`):** CI 681 = limite de timp, nu cod: `-513-punct` oprit la 4200 s în a treia rulare (primele
     două corecte), `teste-2` tăiată la 100 min după ce `-513-ferestre` trecuse în 96 min. Față de CI 679, scenariile #513
@@ -52,8 +64,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 683 (Release la cerere `os-683`, noaptea repetată) și CI 684 (`420ad82`, P6-445): un roșu
-  = întâi aici; dacă `-513-punct` pică și la 6600 s, încetinirea e în cod (planul P6-446, Riscuri). `os-683` verde →
+  **Sesiunea următoare:** CI 683 (Release la cerere `os-683`, noaptea repetată), CI 684 (`420ad82`, P6-445) și CI-ul
+  lui P6-447: un roșu = întâi aici; apoi C-198 în ordinea din `TASKS.md` (1.5 după 1.3; 3.1 = sarcina independentă); dacă `-513-punct` pică și la 6600 s, încetinirea e în cod (planul P6-446, Riscuri). `os-683` verde →
   `GATA DE TEST` + `docs/RELEASES_PASTRATE.md`. `antrenare copiaza-pachet` intră pe placă cu Release-ul următor.
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.

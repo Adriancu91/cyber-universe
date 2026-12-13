@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-434**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-448**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -15,6 +15,17 @@ Reguli:
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
+
+- [~] **C-198 = drumul din `PLAN-OS.md`** (preluat 13 dec 10:36, sesiunea OS), pașii OS în ordinea „Pe sesiuni”:
+  1.4 → 1.5 → 1.9 → 2.2 → 2.3 → 2.4 → 2.5 → 2.7 → 3.1 → 3.2 → 3.3 → 3.5 → 3.6 → 3.7 → 4.1 → 4.4 → 4.5 → 4.6 → 5.4 (sistem) → 5.7.
+  - [x] **1.4 = P6-447** (`0253da9`) lot 6 × adunare 4 (lot 12 nu încape, lipsesc ~665 MiB): `--adunare-loturi-4` = 4 loturi diferite pe pas
+    (24 de ferestre, ca Kronos lot 12 × 2), lanțurile A0 … A2 + G într-o trimitere (Cyber-GPU `Accum::micro_mixed`);
+    `ferestre.bin` lot 12 × 2 primit și ca 4 × 6. QEMU `kronos-gpu-antrenare-513-q8-adunare-4`, `ghpush`. Proba (200 de pași)
+    = `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-447.md`.
+  - [ ] **1.5** examenul în OS (notele română / cod / numere / fabule pe modelul antrenat, în raport) — după 1.3 (pachetul și textele pe disc).
+  - [ ] **1.9** partea „pe bucăți” în OS — după 1.6 (K1 la 2 h) și descrierea Kronos (S187).
+  - [ ] **2.2** planul drumului telecomenzii, cu laboratorul — după D1 (Adrian); ciorna laboratorului: hub `laborator-tuf/plan-2.2-telecomanda.md`.
+  - [ ] **3.1** coada din hub (P6-351), deblocată de proba paznicului pe nucleu din 11 dec — sarcină independentă, de luat când 1.x așteaptă.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).
