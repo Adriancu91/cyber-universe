@@ -128,6 +128,10 @@ Reguli:
   fiecare test din listă când cheia există (P6-429; raportul 18:03); golul reparat: pașii unei rulări lungi țin firul de
   hrănire „viu” (altfel 30 min fără rânduri = repornire în plină antrenare). INTRERUPT merge deja. Gata 11 dec, QEMU.
   Plan: `docs/plans/P6-439.md`.
+- [x] **C-197 nota 13 dec 04:15 = P6-444** (preluat 13 dec 04:37, gata 06:00) Treapta 4 (prima noapte, `os-673`) s-a oprit fără raport
+  la capătul celor 400 000 de pași. Cauza: 2 texte mici în heap pe pas (verdictul tabloului), eliberate la sfârșit într-o
+  listă liberă parcursă de la început (~8·10¹⁰ noduri cu întreruperile oprite) → tăcere, repornire. Reparat: indiciul în
+  heap + verdictul fără heap; `antrenare punct-513` (pasul, SHA, în listă); rânduri `pe parcurs` în raport. Plan: `docs/plans/P6-444.md`.
 - [x] **CI 678 roșu = P6-443** (12 dec 18:45) `copii`: cea mai veche copie dintr-o secundă era sortată greșit (`-2` < `.`),
   acum după ștampilă + număr; `video`: QEMU pierde sub încărcare exact un buffer de 8 KiB, acceptat și notat. Plan: `docs/plans/P6-443.md`.
 - [x] **C-197 nota 12 dec 01:25 = P6-442** (preluat 12 dec 02:38) Treapta 3A bis TRECE, dar punctul de control ~65 s:

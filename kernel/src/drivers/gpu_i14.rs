@@ -18249,6 +18249,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     Err(e) => format!("{}: kronos --gpu: {}: punct de control dupa pasul {}: EROARE la scriere: {} (pasii continua; punctul vechi ramane)", p, tag, step, e),
                 });
+                // P6-444 (C-197 note of 13 Dec 04:15, point 3): a summary in the list's report at every checkpoint, while
+                // the run works (the first night left no row of its 8 hours: the report was written only at the end).
+                if long {
+                    let w = ckpt_every.max(1);
+                    let lw = &losses[losses.len().saturating_sub(w)..];
+                    let hw = &host_us[host_us.len().saturating_sub(w)..];
+                    let (used, mapped) = crate::mem::heap::stats();
+                    let row = ckpt_rows.last().map_or("", |r| r.split(": punct de control ").nth(1).unwrap_or(r.as_str()));
+                    crate::shell::auto::progress(&format!(
+                        "#513 pasul {} din {}: pierderea medie pe ultimii {} pasi {:.4}, pasul intreg mediu {} us; heap {} / {} MiB; punct de control {}",
+                        step, last_step(), lw.len(), mean_f32(lw), if hw.is_empty() { 0 } else { hw.iter().sum::<u64>() / hw.len() as u64 },
+                        used >> 20, mapped >> 20, row
+                    ));
+                }
                 // The checkpoint is not part of the next step's time; the list's clock sees progress.
                 prev_done = crate::time::since_boot_us();
                 // P6-435 h: nor of the recipe's clock (only once the clock runs).
@@ -18347,6 +18361,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let steps_r = run_steps();
     // P6-435 f: the steps this run had to do: N, or the step after which the recipe's clock reached its budget.
     let steps_run = budget_last.get().unwrap_or(steps);
+    // P6-444 (C-197 note of 13 Dec 04:15, point 2): where a long run is once the steps are over, so a silence after
+    // this row is placed (the summary, the weights read back, the release of the per-step memory, then the report).
+    if long {
+        let (used, mapped) = crate::mem::heap::stats();
+        crate::shell::auto::progress(&format!(
+            "#513: pasii s-au oprit dupa {} din {} ({}); urmeaza rezumatul, greutatile citite inapoi si raportul; heap {} / {} MiB",
+            losses.len(), steps_run, if steps_r.is_ok() { "fara eroare" } else { "cu eroare" }, used >> 20, mapped >> 20
+        ));
+    }
     // P6-217: a step stopped early (a number that is not one, the thermal watch) may leave the next step's parts in
     // flight: they are waited for (and retired) before anything else goes on the channel; after a part that did not
     // finish, the rest will not either, so they are left as today.
@@ -19446,6 +19469,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         },
         long_note
     ));
+    // P6-444: the last mark before this function lets go of the per-step memory (2 tablou samples per step, the times).
+    if long {
+        crate::shell::auto::progress(&format!("#513: rezumatul gata ({} randuri); eliberez memoria pasilor", lines.len()));
+    }
     Ok(pass)
 }
 

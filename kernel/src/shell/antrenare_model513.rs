@@ -404,3 +404,49 @@ pub fn self_test() -> bool {
     let want = 16 + seqs.iter().map(|s| 8 + 4 * s.len() + 4 * s.len() * a.vocab + 4 * 3).sum::<usize>();
     parsed && kr.len() == want && &kr[..4] == b"KREF" && seqs[0].len() == 12 && seqs[1].len() == 5 && seqs.iter().flatten().all(|&x| (x as usize) < a.vocab)
 }
+
+/// P6-444 (C-197, the centre's note of 13 Dec 04:15, point 1): `antrenare punct-513` — what the last #513 checkpoint
+/// on the own disk says, for the automatic list (reads its head, then the file once for the SHA-256, ~15 s for 1.1 GB;
+/// nothing is written): the step, the run's steps (from the signature), whether it is the run's end, the last loss, the
+/// SHA-256 (= `sha256` in the report's checkpoint rows), the size and the run's clock.
+pub fn punct_513() -> Vec<String> {
+    const Q: &str = "antrenare punct-513";
+    let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
+    let h = match pc::head(path) {
+        Ok(h) => h,
+        Err(e) => return vec![format!("{}: {}: niciun punct de citit ({})", Q, path, e)],
+    };
+    let mut rows = Vec::new();
+    if h.get("fel") != Some(CKPT_513_KIND) {
+        rows.push(format!("{}: ATENTIE: {} nu e un punct #513 (fel {})", Q, path, h.get("fel").unwrap_or("-")));
+    }
+    let sig = h.get("semnatura").unwrap_or("-");
+    let done: Option<usize> = h.get("pas").and_then(|v| v.parse().ok());
+    let total: Option<usize> = sig.split(';').find_map(|part| part.trim().strip_prefix("pasi ")).and_then(|v| v.trim().parse().ok());
+    let end = match (done, total, h.get("oprit")) {
+        (_, _, Some(o)) => format!("DA (oprita: {})", o),
+        (Some(d), Some(t), None) if d >= t => String::from("DA (ultimul pas al rularii)"),
+        (Some(_), Some(_), None) => String::from("NU (o rulare a aceluiasi rand o reia de aici)"),
+        _ => String::from("necunoscut"),
+    };
+    let t0 = now_ms();
+    let sha = if !h.sha.is_empty() { Ok(h.sha.clone()) } else { pc::file_sha(path) };
+    let sha_ms = now_ms().saturating_sub(t0);
+    let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits);
+    rows.push(format!(
+        "{}: {}: pasul {} din {}; capatul rularii: {}; pierderea la pas {}; sha256 {} (citit in {} ms); {} MiB {}; ceasul rularii {}",
+        Q,
+        path,
+        done.map_or(String::from("?"), |d| format!("{}", d)),
+        total.map_or(String::from("?"), |t| format!("{}", t)),
+        end,
+        h.get("pierdere_ultima").unwrap_or("-"),
+        sha.unwrap_or_else(|e| format!("NECITIT ({})", e)),
+        sha_ms,
+        h.bytes >> 20,
+        if h.chunks == 0 { String::from("intr-un fisier") } else { format!("in {} bucati", h.chunks) },
+        secs.map_or(String::from("-"), |s| format!("{:.0} s", s))
+    ));
+    rows.push(format!("{}: semnatura: {}", Q, sig));
+    rows
+}

@@ -312,6 +312,8 @@ fn dispatch(line: &str) -> bool {
             ["copiaza-date", rest @ ..] => antrenare_copiaza_date::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-432 a (C-197): the model of the last #513 checkpoint as KGR1 F32, for `run kronos --model … --examen …`.
             ["model-513", rest @ ..] => antrenare_model513::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // P6-444 (C-197 note 13 Dec 04:15): the last #513 checkpoint at a glance (step, SHA-256), also in the list.
+            ["punct-513"] => antrenare_model513::punct_513().iter().for_each(|r| out!("{}\n", r)),
             // P6-157 (C-161 points 3 + 5): a whole small training run on Kronos's data, on the processor, with checkpoint.
             ["mini", rest @ ..] => antrenare_mini::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-363 (C-170 U3 b): gradient accumulation in the board's list, SIMULARE only.

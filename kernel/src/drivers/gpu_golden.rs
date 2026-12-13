@@ -24,7 +24,7 @@
 
 #![cfg_attr(not(any(feature = "gpu-scrie", feature = "test-gpu-sim")), allow(dead_code))]
 
-use alloc::{format, rc::Rc, string::String, vec::Vec};
+use alloc::{borrow::Cow, format, rc::Rc, string::String, vec::Vec};
 use core::cell::RefCell;
 use gpu_core::diag::{Event, Journal};
 use gpu_core::error::{GpuError, GpuResult};
@@ -751,17 +751,21 @@ pub(super) fn second_look_wanted(d: &nvidia_ga104::gsp::rusd::Dashboard) -> bool
         && d.temp_c().is_some_and(|t| t < SECOND_LOOK_BELOW_C)
 }
 
-fn verdict_text(v: nvidia_ga104::gsp::rusd_watch::Verdict) -> String {
+/// P6-444 (C-197 note of 13 Dec 04:15): a `Cow`, so the common verdicts ("continua", the warning) cost no heap block.
+/// A long #513 run keeps one sample per step in `step_dash` and one in `load_dash` (800 000 for a night of 400 000
+/// steps); with a `String` each held a 16-byte block between the step's other allocations, and releasing them all at
+/// the end walked the kernel's free list ~N^2 / 2 times with the interrupts off (the night stopped without a report).
+fn verdict_text(v: nvidia_ga104::gsp::rusd_watch::Verdict) -> Cow<'static, str> {
     use nvidia_ga104::gsp::rusd_watch::{StopReason, Verdict};
     match v {
-        Verdict::Continue => String::from("continua"),
-        Verdict::Warn => String::from("AVERTIZARE (80 grade C sau peste)"),
-        Verdict::Stop(StopReason::Hot(t)) => format!("OPRIRE: {} grade C (pragul 85)", t),
+        Verdict::Continue => Cow::Borrowed("continua"),
+        Verdict::Warn => Cow::Borrowed("AVERTIZARE (80 grade C sau peste)"),
+        Verdict::Stop(StopReason::Hot(t)) => Cow::Owned(format!("OPRIRE: {} grade C (pragul 85)", t)),
         // P6-245 (Cyber-GPU P2zzf, ciclul 01:44): the reasons by name (0x20 = thermal slow-down from software, not the
         // hardware emergency 0x40 nor the power brake 0x80).
-        Verdict::Stop(StopReason::Slowdown(b)) => format!("OPRIRE: incetinire termica / de urgenta (motive {})", reasons_text(b)),
-        Verdict::Stop(StopReason::Silent(ms)) => format!("OPRIRE: tabloul neschimbat de {} ms", ms),
-        Verdict::Stop(StopReason::NoTemperature) => String::from("OPRIRE: temperatura necitita"),
+        Verdict::Stop(StopReason::Slowdown(b)) => Cow::Owned(format!("OPRIRE: incetinire termica / de urgenta (motive {})", reasons_text(b))),
+        Verdict::Stop(StopReason::Silent(ms)) => Cow::Owned(format!("OPRIRE: tabloul neschimbat de {} ms", ms)),
+        Verdict::Stop(StopReason::NoTemperature) => Cow::Borrowed("OPRIRE: temperatura necitita"),
     }
 }
 
@@ -971,8 +975,8 @@ pub(super) struct StepSample {
     pub dash: nvidia_ga104::gsp::rusd::Dashboard,
     /// The thermal watch said "stop" (the job stops there).
     pub stop: bool,
-    /// The watch's verdict, in words.
-    pub verdict: String,
+    /// The watch's verdict, in words (P6-444: borrowed for the common verdicts, no heap block per step).
+    pub verdict: Cow<'static, str>,
     /// P6-303: the age of the value (ms since the temperature mark changed; 0 = a new page), `None` = mark not read.
     pub age_ms: Option<u64>,
 }
@@ -1181,7 +1185,7 @@ pub(super) fn dash_summary_self_test() -> bool {
             busy: 0,
         },
         stop: false,
-        verdict: String::from("continua"),
+        verdict: Cow::Borrowed("continua"),
         age_ms: Some(0),
     };
     let s = [d(1500, 200_000, 0x4), StepSample { age_ms: Some(108), ..d(1770, 250_000, 0) }, StepSample { age_ms: Some(216), ..d(1600, 220_000, 0) }];
@@ -1206,7 +1210,7 @@ pub(super) fn dash_summary_self_test() -> bool {
             == "t: kronos --gpu: k: cifrele pasilor masurati inainte de oprire (6 din 6 pasi; ceasul termic a oprit dupa ultimul pas): timpul pe pas (median) placa 77900 us = 40000 simboluri/s, pasul intreg 80100 us = 38900 simboluri/s; pierderea la pornire 10.1070, la ultimul pas masurat 1.9418 (doar informativ, proba ramane NU A TERMINAT)"
         && stopped_steps_line("t", "k", 3, 6, 3, 1, 2, 3, 4, 0.0, 0.0).contains("(3 din 6 pasi; ceasul termic a oprit dupa pasul 3)")
         // P6-300: the stop line carries the temperature and the power read at the stop.
-        && stop_line("dupa pasul 9", &StepSample { verdict: String::from("OPRIRE: x"), stop: true, ..d(1935, 153_000, 0x24) })
+        && stop_line("dupa pasul 9", &StepSample { verdict: Cow::Borrowed("OPRIRE: x"), stop: true, ..d(1935, 153_000, 0x24) })
             == "ceasul termic dupa pasul 9: OPRIRE: x; tabloul la oprire: temperatura 60 grade C, puterea 153.0 W din limita 290 W, ceasul nucleului 1935 MHz, memoria 9501 MHz, motivele incetinirii 0x24 = plafonul de putere, incetinire termica (software), varsta valorii 0 ms (marca noua)"
 }
 

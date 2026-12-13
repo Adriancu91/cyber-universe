@@ -38,6 +38,23 @@ const MAX_COMMANDS: usize = 100;
 /// Uptime (ms) after which the safety clock restarts the machine; 0 = not armed.
 static DEADLINE_MS: AtomicU64 = AtomicU64::new(0);
 
+/// P6-444 (C-197, the centre's note of 13 Dec 04:15, point 3): the report of the list running now, so a long job can
+/// write `pe parcurs` rows into it while it works (the first night in the OS left only the 1 122-byte head: a board
+/// test's rows reached the report only at its end).
+static LIST_REPORT: crate::sched::Mutex<Option<String>> = crate::sched::Mutex::new(None);
+
+/// P6-444: one `pe parcurs <time>: <text>` row in the list's report now (on the stick at once), and the same text in
+/// the log (what `agent veghe` reads). Outside a list only the log line.
+pub fn progress(text: &str) {
+    // The log line stays under the log's 256 bytes (a longer one loses its end of line); the report gets it whole.
+    let short: String = text.chars().take(190).collect();
+    crate::info!("pe parcurs: {}{}", short, if short.len() < text.len() { " [...]" } else { "" });
+    let path = LIST_REPORT.lock().clone();
+    if let Some(path) = path {
+        Report::open(&path).add(&format!("pe parcurs {}: {}\n", now_text(), text));
+    }
+}
+
 /// P6-206 (C-166 step 3): the thread of `agent veghe` the list started in the background (0 = none). Its console text
 /// goes only to the serial port (`syscall::console_out`), never into the report of the command running beside it.
 static WATCH: AtomicU64 = AtomicU64::new(0);
@@ -128,6 +145,7 @@ pub fn run_if_present() {
 
     let report = free_name(&format!("{}/raport-{}", DIR, stamp));
     let mut out = Report::create(&report);
+    *LIST_REPORT.lock() = Some(report.clone());
     say(&format!("auto: lista {}: {} comenzi, ceasul de siguranta {} {}\n", list, plan.commands.len(), plan.limit, plan.unit));
     arm(plan.limit_ms);
     let _ = fs::create(&marker, Kind::File).and_then(|_| fs::write(&marker, 0, report.as_bytes()).map(|_| ())).and_then(|_| fs::flush(&marker));
@@ -164,6 +182,11 @@ pub fn run_if_present() {
         }
         // P6-96 (C-143): the board test, with Adrian's keys instead of the allow-list. P6-139 (C-158 point 5): up to
         // `MAX_BOARD_TESTS` of them in one power-on, each with its own report.
+        // P6-444 (C-197 note 13 Dec 04:15): a board test's own rows reach the report only at its end; this row says it
+        // started (the `pe parcurs` rows of a long run follow it), so an INTRERUPT knows which command it was.
+        if first == "test-placa-sim" || super::ciclu::board_command(cmd).is_some_and(|r| r.is_ok()) {
+            out.add(&format!("in lucru (inceput): {} (de la {}; randurile `pe parcurs` de mai jos vin cat ruleaza, restul la sfarsit)\n", cmd, now_text()));
+        }
         #[cfg(feature = "test-auto")]
         let sim = board_test_sim(cmd);
         #[cfg(not(feature = "test-auto"))]
@@ -413,6 +436,7 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         // the data from the stick; writes only under /disk/antrenare/date, only with /disk marked cyber.rw.
         ["antrenare", "copiaza-date"] => Ok(()),
         ["antrenare", "model-513"] => Ok(()),
+        ["antrenare", "punct-513"] => Ok(()),
         ["antrenare", "model-513", ..] => Err("in lista doar `antrenare model-513` (ultimul punct de control #513)"),
         ["antrenare", "copiaza-date", ..] => Err("in lista doar `antrenare copiaza-date` (de pe stick, /usb/antrenare/date)"),
         ["paznic", ..] => Err("paznic in lista doar `paznic`, `paznic proba` sau `paznic proba-nucleu`"),
@@ -486,6 +510,7 @@ fn board_start(i9: &str) -> Result<BoardStart, String> {
 /// (and, with `send`, the hub).
 fn board_end(i9: &str, start: &BoardStart, keys: &str, body: String, result: String, reports: &str, send: bool) -> Result<String, String> {
     let (nth, how, t0) = (start.nth, start.how, start.t0);
+    progress(&format!("test-placa nr. {}: testul s-a intors ({}); scriu copia raportului (P6-444)", nth, result));
     super::ciclu::board_finished(&result);
     let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
     let text = format!(
@@ -516,6 +541,7 @@ fn board_end(i9: &str, start: &BoardStart, keys: &str, body: String, result: Str
     if !send {
         return Ok(format!("{}(raportul acestui test: {})\n", text, path));
     }
+    progress(&format!("test-placa nr. {}: copia raportului scrisa ({}); trimit rapoartele in hub (P6-444)", nth, path));
     super::emit_capture_begin();
     raport::send_to_hub();
     let sent = super::emit_capture_end();
@@ -744,6 +770,8 @@ impl Report {
             return;
         }
         let clean = raport::hide_secrets(text, &raport::secrets());
+        // P6-444: always at the end of the file — `progress` may have added `pe parcurs` rows since the last `add`.
+        self.offset = fs::size(&self.path).unwrap_or(self.offset).max(self.offset);
         match fs::write(&self.path, self.offset, clean.as_bytes()) {
             Ok(n) => self.offset += n as u64,
             Err(e) => {
@@ -792,10 +820,10 @@ pub(super) fn say(text: &str) {
 /// Boot-time self test of the allow-list (every `auto` test build).
 #[cfg(feature = "test-auto")]
 pub fn self_test() {
-    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare model-513"] {
+    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare model-513", "antrenare punct-513"] {
         assert!(allowed(ok).is_ok(), "auto: `{}` trebuia permis", ok);
     }
-    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
+    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare punct-513 /disk/x.ck", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
     crate::info!("test: lista alba a modului automat OK");

@@ -493,6 +493,9 @@ pub struct Head {
     pub chunks: u32,
     /// The last loss in `istoric` (its next-to-last value), when the first tensor is `istoric`.
     pub last_loss: Option<f32>,
+    /// P6-444: the SHA-256 of the whole stream, hex (= `sha256` in the report's checkpoint rows) when the head knows it
+    /// without reading the stream: the index's copy for the chunked form; empty for one file (see [`file_sha`]).
+    pub sha: String,
 }
 
 impl Head {
@@ -571,7 +574,7 @@ fn parse_head(total: u64, read_at: &mut dyn FnMut(u64, &mut [u8]) -> Result<(), 
             last_loss = Some(f32::from_le_bytes([w[0], w[1], w[2], w[3]]));
         }
     }
-    Ok(Head { meta, bytes: total, chunks: 0, last_loss })
+    Ok(Head { meta, bytes: total, chunks: 0, last_loss, sha: String::new() })
 }
 
 /// P6-421: the head of the checkpoint at `path` (one file, or an index and its chunks). Reads only; it does not put a
@@ -605,9 +608,31 @@ pub fn head(path: &str) -> Result<Head, String> {
             })
             .map_err(|e| format!("{}: {}", base, e))?;
             h.chunks = i.count;
+            h.sha = i.sha.iter().map(|b| format!("{:02x}", b)).collect();
             Ok(h)
         }
     }
+}
+
+/// P6-444: the SHA-256 of a one-file checkpoint, read in 4 MiB pieces (~15 s for #513's 1.1 GB on the workstation's
+/// SATA disk) = the `sha256` of its report row. Reads only.
+pub fn file_sha(path: &str) -> Result<String, String> {
+    use cyber_crypto::{sha2::Sha256, Digest};
+    let total = crate::fs::size(path).map_err(|e| format!("nu pot citi {}: {}", path, e.message()))?;
+    let mut h = Sha256::new();
+    let mut buf = alloc::vec![0u8; 4 << 20];
+    let mut off = 0u64;
+    while off < total {
+        let n = crate::fs::read(path, off, &mut buf).map_err(|e| format!("nu pot citi {}: {}", path, e.message()))?;
+        if n == 0 {
+            return Err(format!("{}: se termina la {} din {} octeti", path, off, total));
+        }
+        h.update(&buf[..n]);
+        off += n as u64;
+    }
+    let mut sum = [0u8; 32];
+    h.finish_into(&mut sum);
+    Ok(sum.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
 /// Checks without a disk: a round trip, a flipped bit, a cut file, a NaN kept bit for bit.
