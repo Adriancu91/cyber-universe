@@ -128,6 +128,7 @@ kronos-gpu-antrenare-513-q8-wqa 3600
 kronos-gpu-antrenare-513-q8-adunare 2700
 kronos-gpu-antrenare-513-q8-adunare-loturi 3900
 kronos-gpu-antrenare-513-q8-adunare-4 3900
+kronos-gpu-antrenare-513-ecran-ab 1300
 kronos-gpu-antrenare-513-ferestre 3600
 kronos-gpu-antrenare-513-q8-cst 2400
 kronos-gpu-antrenare-513-q8-csw-lns 3000
@@ -252,6 +253,7 @@ reboot-triplu 9
 remote 37
 telecomanda 40
 telecomanda-fereastra 30
+ecran-antrenare 30
 revenire 34
 rodata 29
 shell 58

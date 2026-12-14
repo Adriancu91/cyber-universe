@@ -241,8 +241,7 @@ pub fn run() {
                 continue;
             }
         }
-        // A board command keeps the remote control off while it runs.
-        let _board = live::writes_to_board(&line).then(crate::net::telecomanda::board_busy);
+        // A board command keeps the remote control off while it runs (P6-458: the guard is taken in `dispatch`).
         if !dispatch(&line) {
             return;
         }
@@ -264,6 +263,10 @@ pub fn remote_allowed(line: &str) -> Result<(), &'static str> {
 
 /// Runs one command line. `false` = this shell must end (`exit` in a terminal window, `test-gata`).
 fn dispatch(line: &str) -> bool {
+    // P6-458 (PLAN-OS 2.4, Cyber-GPU's point 4: "control with today's fences"): a board command keeps the remote control
+    // off while it runs, whoever sends the line — typed, the automatic list, the hub's queue, a live session (before,
+    // only typed lines took the guard). Nested commands just count once more.
+    let _board = live::writes_to_board(line).then(crate::net::telecomanda::board_busy);
     let words: Vec<&str> = line.split_whitespace().collect();
     let Some((&cmd, args)) = words.split_first() else { return true };
     match cmd {
@@ -1841,6 +1844,20 @@ fn gpu(args: &[&str]) {
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu loturi2-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --pasi-513 N --adunare-loturi)\n");
+        }
+        Some("ecran-ab-sim") => {
+            // P6-458 (PLAN-OS 2.4): test build only: a long run in A / B blocks of the screen's load (1 = on, 0 = off);
+            // on the stick it is `test-placa … --pasi-513 N … --ecran-ab`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_SCREEN_AB.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu ecran-ab-sim: blocurile A / B ale ecranului = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu ecran-ab-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu ecran-ab-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --ecran-ab)\n");
         }
         Some("ferestre513-sim") => {
             // P6-435 c: test build only: a long run on the package's window list (1 = on, 0 = off; in SIMULARE a list

@@ -394,6 +394,8 @@ fn run_tests() -> ! {
     test_telecomanda();
     #[cfg(feature = "test-telecomanda-fereastra")]
     net::telecomanda::window_self_test();
+    #[cfg(feature = "test-ecran-antrenare")]
+    gfx::ecran_sarcina::self_test();
     #[cfg(feature = "test-appnet")]
     test_appnet();
     #[cfg(feature = "test-crypto")]

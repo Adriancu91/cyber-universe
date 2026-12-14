@@ -17943,6 +17943,43 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // free-list nodes the allocator walked during the step]; and the heap before / after the steps.
     let mut cpu_steps: Vec<[u64; 9]> = Vec::new();
     let heap_before = (crate::mem::heap::stats(), crate::mem::heap::free_list(), crate::mem::heap::work());
+    // P6-458 (PLAN-OS 2.4, C-198; PREDARE Cyber-GPU `5f467b9`, note C-198_2.4 §4-§5): with `--ecran-ab` the steps of this
+    // run go in `SCREEN_AB_BLOCKS` blocks, A (no load) / B (`gfx::ecran_sarcina`: the whole screen 10 times a second,
+    // through the remote screen's encoder, nothing sent), alternated; the steps' thread pinned to a reserved processor
+    // (point 3), the screen's writes paced in bursts of at most 64 KiB (point 2), for A and B alike; one row per block.
+    use crate::gfx::ecran_sarcina as screen_load;
+    let screen_ab = long && super::gpu_tur::TRAIN_513_SCREEN_AB.load(core::sync::atomic::Ordering::SeqCst);
+    let ab_blocks = SCREEN_AB_BLOCKS.min(data.len().saturating_sub(start)).max(1);
+    let ab_per = (data.len().saturating_sub(start) / ab_blocks).max(1);
+    let mut ab_rows: Vec<(bool, usize, u64, u64, screen_load::BlockStats)> = Vec::new();
+    let mut ab_mark = (0usize, 0usize);
+    let mut ab_steps = 0usize;
+    let mut ab_note: Vec<String> = Vec::new();
+    let mut ab_pinned = String::new();
+    if screen_ab {
+        use crate::sched;
+        if sched::running_cpus() < 2 {
+            crate::arch::x86_64::smp::start_all();
+        }
+        let cpus = sched::running_cpus();
+        ab_pinned = if cpus < 2 {
+            String::from("un singur nucleu ruleaza fire: firul pasilor nelegat")
+        } else {
+            let r = cpus as usize - 1;
+            match sched::reserve(Some(r)).and_then(|_| sched::pin_current(Some(r))) {
+                Ok(()) => format!("firul pasilor legat de nucleul {} (rezervat; {} nuclee ruleaza fire)", r, cpus),
+                Err(e) => {
+                    let _ = sched::reserve(None);
+                    format!("firul pasilor nelegat ({})", e)
+                }
+            }
+        };
+        crate::gfx::framebuffer::set_paced(true);
+        lines.push(format!(
+            "{}: kronos --gpu: {}: ecran in antrenare (C-198 2.4, --ecran-ab, P6-458): {} blocuri de {} pasi, A (fara sarcina) / B (sarcina ecranului 10 cadre/s, tot ecranul, prin codorul telecomenzii, fara retea) alternat, incepand cu A; {}; scrierile ecranului in memoria video in rafale de cel mult {} KiB, cu {} us intre ele; desktopul cel mult 10 cadre/s",
+            p, tag, ab_blocks, ab_per, ab_pinned, crate::gfx::framebuffer::BURST_MAX >> 10, crate::gfx::framebuffer::BURST_PAUSE_US
+        ));
+    }
     let mut run_steps = || -> GpuResult<()> {
         let mut next_prep: Option<Prep> = None;
         let mut prev_done: Option<u64> = None;
@@ -18245,6 +18282,24 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             prev_done = now;
             step_ends.push(clock.now_us());
+            // P6-458: the block ends after its steps; the next one starts at once (B = the load on).
+            if screen_ab && ab_rows.len() < ab_blocks {
+                ab_steps += 1;
+                if ab_steps == ab_per {
+                    let load = ab_rows.len() % 2 == 1;
+                    let st = if load { screen_load::stop() } else { screen_load::BlockStats::default() };
+                    let whole = screen_load::median(&host_us[ab_mark.1.min(host_us.len())..]);
+                    let board_us = screen_load::median(&board_ns[ab_mark.0.min(board_ns.len())..]) / 1000;
+                    ab_rows.push((load, ab_steps, whole, board_us, st));
+                    ab_mark = (board_ns.len(), host_us.len());
+                    ab_steps = 0;
+                    if ab_rows.len() < ab_blocks && ab_rows.len() % 2 == 1 {
+                        if let Err(e) = screen_load::start() {
+                            ab_note.push(format!("blocul {} B: sarcina nu a pornit: {}", ab_rows.len() + 1, e));
+                        }
+                    }
+                }
+            }
             if !norm.is_finite() || !loss.is_finite() {
                 stopped = Some(format!("pasul {}: pierderea {:?} / norma gradientului {:?} nu e un numar{}", step, loss, norm, if mixed { " (scara S prea mare?)" } else { "" }));
                 return Ok(());
@@ -18444,6 +18499,33 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         Ok(())
     };
     let steps_r = run_steps();
+    // P6-458: a block cut short by a stop is written with the steps it had; the load ends, the screen goes back, nothing
+    // stays pinned, reserved or paced.
+    if screen_ab {
+        if ab_rows.len() < ab_blocks {
+            let load = ab_rows.len() % 2 == 1;
+            let st = if load { screen_load::stop() } else { screen_load::BlockStats::default() };
+            if ab_steps > 0 {
+                let whole = screen_load::median(&host_us[ab_mark.1.min(host_us.len())..]);
+                let board_us = screen_load::median(&board_ns[ab_mark.0.min(board_ns.len())..]) / 1000;
+                ab_rows.push((load, ab_steps, whole, board_us, st));
+                ab_note.push(format!("blocul {} s-a oprit dupa {} pasi din {}", ab_rows.len(), ab_steps, ab_per));
+            }
+        }
+        screen_load::finish();
+        let burst = crate::gfx::framebuffer::burst_stats();
+        crate::gfx::framebuffer::set_paced(false);
+        let _ = crate::sched::pin_current(None);
+        let _ = crate::sched::reserve(None);
+        for (i, (load, n, whole, board_us, st)) in ab_rows.iter().enumerate() {
+            lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, screen_load::block_row(i + 1, *load, *n, *whole, *board_us, st)));
+        }
+        let rows: Vec<(bool, u64, u64, screen_load::BlockStats)> = ab_rows.iter().map(|r| (r.0, r.2, r.3, r.4)).collect();
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, screen_load::summary_row(&rows, burst, &ab_pinned)));
+        for n in &ab_note {
+            lines.push(format!("{}: kronos --gpu: {}: ecran in antrenare (C-198 2.4): {}", p, tag, n));
+        }
+    }
     // P6-435 f: the steps this run had to do: N, or the step after which the recipe's clock reached its budget.
     let steps_run = budget_last.get().unwrap_or(steps);
     // P6-444 (C-197 note of 13 Dec 04:15, point 2): where a long run is once the steps are over, so a silence after
@@ -19693,6 +19775,8 @@ fn oracle_513_self_test() -> bool {
 /// P6-409: the most steps SIMULARE runs for `--pasi-513 N` (a simulated step takes minutes of QEMU); with the first
 /// `SIM_SHOWN_513` steps shown, step 3 is thinned and step 4 (the last) shown, so every path is exercised.
 const SIM_STEPS_513_MAX: usize = 4;
+/// P6-458 (PLAN-OS 2.4; Cyber-GPU note C-198_2.4 §5): the blocks of `--ecran-ab` (A, B, A, B …).
+const SCREEN_AB_BLOCKS: usize = 8;
 /// P6-409: the steps with a line of their own at the start of a long run: 10 on the board (S141's), 2 in SIMULARE.
 const BOARD_SHOWN_513: usize = 10;
 const SIM_SHOWN_513: usize = 2;

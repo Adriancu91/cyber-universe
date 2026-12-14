@@ -564,6 +564,15 @@ impl Server {
         if let Some(d) = self.damage.take() {
             self.compose(d);
         }
+        // P6-458 (PLAN-OS 2.4, Cyber-GPU's point 2): while the screen's writes are paced (a training run asked for it),
+        // at most one copy to the screen every `PACED_FRAME_US` (~10 frames a second); the changes wait in the back buffer.
+        if crate::gfx::framebuffer::paced() {
+            let now = crate::time::since_boot_us().unwrap_or(0);
+            if now.saturating_sub(LAST_OUT_US.load(core::sync::atomic::Ordering::Relaxed)) < PACED_FRAME_US {
+                return;
+            }
+            LAST_OUT_US.store(now, core::sync::atomic::Ordering::Relaxed);
+        }
         let screen = &mut self.screen;
         crate::gfx::console::with_console(|slot| {
             if let Some(c) = slot {
@@ -598,6 +607,10 @@ impl Server {
         s.set_clip(None);
     }
 }
+
+/// P6-458: when the window server last copied to the screen while paced, and the shortest time between two copies then.
+static LAST_OUT_US: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+const PACED_FRAME_US: u64 = 100_000;
 
 /// Draws the desktop and `windows` (bottom to top; the topmost one that is not an overlay has the focus color) into `area`
 /// of `s`. P6-451: overlays have a yellow title bar.

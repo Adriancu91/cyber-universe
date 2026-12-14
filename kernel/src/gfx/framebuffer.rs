@@ -1,6 +1,67 @@
 //! Linear framebuffer provided by Limine (32 bits per pixel, 0x00RRGGBB).
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// P6-458 (PLAN-OS 2.4, C-198; Cyber-GPU note C-198_2.4, point 2): on the workstation the screen is in the RTX's BAR1, and
+/// by the PCIe ordering rules a read of the board (the training step's end record, every ~100 µs) cannot pass the screen
+/// writes posted before it. While pacing is on, the writes to video memory go in bursts of at most `BURST_MAX` bytes,
+/// each followed by `BURST_PAUSE_US` without screen writes (64 KiB at ~2 000 MB/s), so a read waits behind at most one
+/// burst. Turned on by the training run that asks for it (`--ecran-ab`); off = the writes as before.
+static PACED: AtomicBool = AtomicBool::new(false);
+/// Bytes written to video memory since the last pause (only counted while paced).
+static BURST: AtomicU64 = AtomicU64::new(0);
+/// The largest burst seen since `set_paced(true)`, and how many pauses were made.
+static BURST_PEAK: AtomicU64 = AtomicU64::new(0);
+static PAUSES: AtomicU64 = AtomicU64::new(0);
+/// P6-458: the most bytes written to video memory in one go while paced (4 tiles of 64 x 64 x 4 bytes).
+pub const BURST_MAX: u64 = 64 << 10;
+/// P6-458: the pause after a burst, in µs (64 KiB at 2 000 MB/s, the slow end Cyber-GPU assumed for the link).
+pub const BURST_PAUSE_US: u64 = 32;
+
+/// P6-458: turns the bursts' pacing on or off (and, when turning it on, clears its counters).
+pub fn set_paced(on: bool) {
+    if on {
+        BURST.store(0, Ordering::Relaxed);
+        BURST_PEAK.store(0, Ordering::Relaxed);
+        PAUSES.store(0, Ordering::Relaxed);
+    }
+    PACED.store(on, Ordering::Release);
+}
+
+/// P6-458: whether the bursts are paced now.
+pub fn paced() -> bool {
+    PACED.load(Ordering::Acquire)
+}
+
+/// P6-458: (largest burst in bytes, pauses) since pacing was turned on.
+pub fn burst_stats() -> (u64, u64) {
+    (BURST_PEAK.load(Ordering::Relaxed), PAUSES.load(Ordering::Relaxed))
+}
+
+/// P6-458: called before `n` bytes (at most `BURST_MAX`) are written to video memory. While paced, a burst that would
+/// pass `BURST_MAX` first ends the one before: the posted writes are pushed out (`sfence`) and the screen waits
+/// `BURST_PAUSE_US`, so the board's reads get through.
+#[inline]
+fn before_vram_write(n: u64) {
+    if !PACED.load(Ordering::Relaxed) {
+        return;
+    }
+    let b = BURST.load(Ordering::Relaxed);
+    if b + n > BURST_MAX && b > 0 {
+        // SAFETY: `sfence` only orders this processor's stores; it has no other effect.
+        unsafe { core::arch::asm!("sfence", options(nostack, preserves_flags)) };
+        let end = crate::time::since_boot_us().unwrap_or(0) + BURST_PAUSE_US;
+        while crate::time::since_boot_us().unwrap_or(u64::MAX) < end {
+            core::hint::spin_loop();
+        }
+        PAUSES.fetch_add(1, Ordering::Relaxed);
+        BURST.store(n, Ordering::Relaxed);
+        BURST_PEAK.fetch_max(n, Ordering::Relaxed);
+    } else {
+        BURST.store(b + n, Ordering::Relaxed);
+        BURST_PEAK.fetch_max(b + n, Ordering::Relaxed);
+    }
+}
 
 /// A drawable view of the boot framebuffer.
 pub struct Framebuffer {
@@ -107,6 +168,7 @@ impl Framebuffer {
         if let Some(sh) = &mut self.shadow {
             sh[offset..offset + 4].copy_from_slice(&color.to_le_bytes());
         }
+        before_vram_write(4);
         // SAFETY: (x, y) is inside the framebuffer, which Limine maps for the kernel; offset is 4-byte aligned.
         unsafe { (self.addr.add(offset) as *mut u32).write_volatile(color) }
     }
@@ -134,6 +196,7 @@ impl Framebuffer {
             // SAFETY: [at, at + 4n) is inside the copy (same layout as the framebuffer); pixels are 4 bytes.
             unsafe { core::ptr::copy_nonoverlapping(pixels.as_ptr() as *const u8, sh.as_mut_ptr().add(at), n * 4) }
         }
+        before_vram_write((n * 4) as u64);
         // SAFETY: the row segment [x, x + n) of line y is inside the framebuffer; pixels are 4 bytes.
         unsafe { core::ptr::copy_nonoverlapping(pixels.as_ptr(), self.addr.add(at) as *mut u32, n) }
     }
@@ -191,6 +254,7 @@ impl Framebuffer {
                 let Some(first) = (0..self.width).find(|&i| differs(i)) else { continue };
                 let last = (first..self.width).rev().find(|&i| differs(i)).unwrap_or(first);
                 let (a, b) = (first * 4, (last + 1) * 4);
+                before_vram_write((b - a) as u64);
                 // SAFETY: [a, b) of line y + rows is inside the copy, [a, b) of line y inside the framebuffer.
                 unsafe { core::ptr::copy_nonoverlapping(sh.as_ptr().add(new + a), self.addr.add(old + a), b - a) }
             }

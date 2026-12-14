@@ -761,6 +761,12 @@ pub static TRAIN_513_MICRO_DISTINCT: core::sync::atomic::AtomicBool = core::sync
 /// test build, by `gpu loturi2-sim <0|1|4>`.
 pub static TRAIN_513_MICRO_N: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(2);
 
+/// P6-458 (PLAN-OS 2.4, C-198; PREDARE Cyber-GPU `5f467b9`): #513's long run in 8 blocks of steps, A (no load) and B (the
+/// screen's load of `gfx::ecran_sarcina`: the whole screen 10 times a second through the remote screen's encoder, nothing
+/// sent), alternated, with the steps' thread pinned to a reserved processor; one row per block. Set by the cycle's
+/// `--ecran-ab` and, in the test build, by `gpu ecran-ab-sim <0|1>`.
+pub static TRAIN_513_SCREEN_AB: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-435 c (C-197, centre note 11 Dec 10:55 (B); Kronos's answer 11 Dec 17:15: the W2 data = the `CYBERDATE` data,
 /// `index.json` SHA-256 `792e69dd…be29`): #513's long run takes its windows from the Kronos package's `ferestre.bin`
 /// (KFE1: the start of every window in the order the Windows loop draws them) instead of the generator's draw, so the

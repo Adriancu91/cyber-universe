@@ -161,7 +161,10 @@ pub fn take_control_back() -> bool {
 
 /// Marks a board command as running (control refused) until the returned guard is dropped.
 pub fn board_busy() -> BoardGuard {
-    BOARD.fetch_add(1, Ordering::AcqRel);
+    if BOARD.fetch_add(1, Ordering::AcqRel) == 0 {
+        // P6-458: a stop asked for an earlier command does not reach this one.
+        TRAIN_STOP.store(false, Ordering::Release);
+    }
     BoardGuard(())
 }
 
@@ -169,7 +172,72 @@ pub struct BoardGuard(());
 
 impl Drop for BoardGuard {
     fn drop(&mut self) {
-        BOARD.fetch_sub(1, Ordering::AcqRel);
+        if BOARD.fetch_sub(1, Ordering::AcqRel) == 1 {
+            TRAIN_STOP.store(false, Ordering::Release);
+        }
+    }
+}
+
+/// P6-458: whether a board command runs now.
+pub fn board_running() -> bool {
+    BOARD.load(Ordering::Acquire) > 0
+}
+
+/// P6-458 (PLAN-OS 2.4, C-198; Cyber-GPU note C-198_2.4, point 4): "stop the training" from afar, asked by the viewer's
+/// session (`opreste-antrenarea`) while a board command runs. It takes the same path as Esc: the GPU driver's clock asks
+/// at every turn of a wait (`take_training_stop`) and the step ends cleanly with `GpuError::Aborted`. Nothing else of the
+/// control reaches the machine while the board works.
+static TRAIN_STOP: AtomicBool = AtomicBool::new(false);
+
+/// P6-458: asks the running board command to stop (as Esc). `Err` with the reason when no board command runs.
+pub fn request_training_stop() -> Result<(), &'static str> {
+    if !board_running() {
+        return Err("nu ruleaza nicio comanda pe placa");
+    }
+    TRAIN_STOP.store(true, Ordering::Release);
+    crate::warn!("telecomanda: oprirea antrenarii ceruta de la distanta (aceeasi cale ca Esc)");
+    Ok(())
+}
+
+/// P6-458: a stop asked from afar, once (the GPU driver's clock takes it, as it takes Esc).
+pub fn take_training_stop() -> bool {
+    TRAIN_STOP.swap(false, Ordering::AcqRel)
+}
+
+/// P6-458 (PLAN-OS 2.4): the remote screen's encoder without a client — the same work as a session's frame (the changed
+/// tiles, `CEC2`, the length, the sealed records under a fresh key nobody else has), and nothing sent. Used by the
+/// screen's load (`gfx::ecran_sarcina`) of the probe `--ecran-ab`, so the probe does not depend on the network.
+pub struct NullCoder {
+    tracker: Option<Tracker>,
+    size: (usize, usize),
+    ch: Channel,
+}
+
+impl NullCoder {
+    pub fn new() -> Option<NullCoder> {
+        let (ours, theirs) = (Hello::new(), Hello::new());
+        let mut key = [0u8; 32];
+        crate::random::fill(&mut key);
+        let ch = remote_crypto::derive_labeled(SALT_LABEL, TH_LABEL, &key, &ours, &ours.bytes, &theirs.bytes, true);
+        key.fill(0);
+        Some(NullCoder { tracker: None, size: (0, 0), ch: ch? })
+    }
+
+    /// One frame of `px` (`w` x `h`, row-major): (tiles changed, bytes that would have gone out).
+    pub fn frame(&mut self, px: &[u32], w: usize, h: usize) -> (usize, usize) {
+        if (w, h) != self.size || self.tracker.is_none() {
+            self.size = (w, h);
+            self.tracker = Some(Tracker::new(w as u32, h as u32));
+        }
+        let Some(f) = self.tracker.as_mut().and_then(|t| t.frame(px, w)) else { return (0, 0) };
+        if f.tiles.is_empty() {
+            return (0, 0);
+        }
+        let body = f.encode_packed();
+        let mut plain = Vec::with_capacity(4 + body.len());
+        plain.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        plain.extend_from_slice(&body);
+        (f.tiles.len(), self.ch.seal_all(&plain).len())
     }
 }
 
@@ -572,6 +640,11 @@ impl Control {
                 }
                 Some(String::from("TXT VEDERE: doar vedere"))
             }
+            // P6-458 (PLAN-OS 2.4): the one thing that reaches a board command from afar: stop it, as Esc.
+            "opreste-antrenarea" => Some(match request_training_stop() {
+                Ok(()) => String::from("TXT OPRESC: antrenarea se opreste la urmatoarea asteptare a placii (ca Esc)"),
+                Err(why) => format!("TXT REFUZAT: {}", why),
+            }),
             "tasta" | "text" | "mouse" | "clic" | "atingere" => {
                 if !CONTROL.load(Ordering::Acquire) {
                     return Some(String::from("TXT CONTROL REFUZAT: intai `control` si `parola <cod>` (acum doar vedere)"));
@@ -830,6 +903,22 @@ pub fn self_test() {
     assert_eq!(key_named("Altceva"), None);
     let mut c = Control::default();
     assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: fara control nu ajung tastele");
+    // P6-458: `opreste-antrenarea` only while a board command runs; taken once, cleared when the command ends.
+    assert!(c.line("opreste-antrenarea").unwrap().starts_with("TXT REFUZAT: nu ruleaza"), "telecomanda: oprire fara comanda pe placa");
+    assert!(!take_training_stop());
+    {
+        let _b = board_busy();
+        assert!(c.line("opreste-antrenarea").unwrap().starts_with("TXT OPRESC"), "telecomanda: oprirea antrenarii refuzata");
+        assert!(take_training_stop() && !take_training_stop(), "telecomanda: oprirea se ia o singura data");
+        assert!(c.line("opreste-antrenarea").unwrap().starts_with("TXT OPRESC"));
+        assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: oprirea nu da controlul");
+    }
+    assert!(!take_training_stop(), "telecomanda: oprirea ramasa dupa comanda");
+    let mut nc = NullCoder::new().expect("telecomanda: codorul fara client");
+    let (t1, b1) = nc.frame(&px, w as usize, h as usize);
+    let (t2, _) = nc.frame(&px, w as usize, h as usize);
+    assert!(t1 > 0 && b1 > 0 && t2 == 0, "telecomanda: codorul fara client ({} placi, {} octeti, apoi {})", t1, b1, t2);
+    crate::info!("test: telecomanda: oprirea antrenarii de la distanta si codorul fara client OK");
     assert!(c.line("parola 12345678").unwrap().contains("intai `control`"));
     assert!(!controlling());
     // Step 4b: a live password hides the screen; a dead one does not.
