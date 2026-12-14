@@ -97,6 +97,12 @@ Reguli:
     doar în RAM; apelul `SYS_CLIP`), editorul Ctrl+C (rândul) / Ctrl+V, telecomanda doar cu control: `copiaza` → `CLP `
     + textul, `lipeste <base64>` → în memorie. QEMU `boot`, `telecomanda-fereastra`, `telecomanda`, `editor2`. Nimic nou
     pentru placă. Plan: `docs/plans/P6-462.md`.
+  - [x] **4.1 = P6-468** Git cu rețea în OS (pașii 4–5 din P6-TUF-62): `git clone <https://…> [dosar]`, `fetch`, `pull`
+    (doar fast-forward; refuz la ramuri despărțite sau schimbări nesalvate), `push [ramura] --da` (doar `os/*` din
+    `/usb/config/git.conf`, doar depozitele lui Adrian, niciodată `main`, fără force; jurnalul `.git/push-jurnal.txt`),
+    `ramura-noua`; protocolul smart HTTP v0 peste HTTPS-ul nostru, pachetul primit verificat + `.idx` v2 scris; tokenul
+    fin `/usb/git.token` din seif. QEMU `git-retea` (față de `git http-backend`, verificat apoi cu `git fsck`), `git`,
+    `boot`; nativ `tools/git-retea-nativ.sh`. Nimic nou pentru placă. Plan: `docs/plans/P6-468.md`.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).

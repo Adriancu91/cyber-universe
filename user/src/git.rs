@@ -27,6 +27,8 @@ pub trait Fs {
     fn list(&self, dir: &str) -> Option<Vec<(String, bool)>>;
     /// Creates the folder; fine if it is already there.
     fn mkdir(&mut self, path: &str) -> Result<(), String>;
+    /// Removes a file (checkout / pull, when a commit no longer has it).
+    fn remove(&mut self, path: &str) -> Result<(), String>;
 }
 
 // ---------------------------------------------------------------- ids and objects
@@ -1419,7 +1421,12 @@ pub const USAGE: &str = "folosire: git [-C <dosar>] <comanda>\n\
   log [-n N] [--scurt]      istoria (cele mai noi sus)\n\
   show <commit>             un commit si fisierele schimbate\n\
   ramuri                    ramurile (si: branch)\n\
-Fara retea inca (clone / pull / push vin dupa). Fara unire, rebase, stash.\n";
+  ramura-noua <nume>        o ramura noua la commit-ul curent; treci pe ea\n\
+  clone <https://…> <dosar> copia unui depozit de pe server (ramura lui implicita scoasa)\n\
+  fetch                     ramurile de pe origin in origin/<ramura>\n\
+  pull                      fetch + ramura curenta dusa inainte (doar fast-forward)\n\
+  push [ramura] [--da]      trimite o ramura permisa (os/*; niciodata main, niciodata force)\n\
+Fara unire, rebase, stash. Push: tokenul din seif (/usb/git.token), lista din /usb/config/git.conf.\n";
 
 /// Runs one command on the repository at `dir`; (exit code, text to print). 0 = done, 1 = nothing to do / refused,
 /// 2 = an error.
@@ -1451,6 +1458,7 @@ pub fn command<F: Fs>(fs: F, dir: &str, args: &[&str], cx: &Context) -> (i32, St
         "log" => cmd_log(&repo, rest),
         "show" => cmd_show(&repo, rest),
         "ramuri" | "branch" => cmd_branches(&repo),
+        "ramura-noua" => cmd_new_branch(&mut repo, rest),
         _ => Ok((2, format!("git: comanda „{}” nu exista\n{}", cmd, USAGE))),
     };
     r.unwrap_or_else(|e| (2, format!("git: {}\n", e)))
@@ -1605,6 +1613,22 @@ fn cmd_show<F: Fs>(repo: &Repo<F>, rest: &[&str]) -> Result<(i32, String), Strin
     Ok((0, out))
 }
 
+/// `git ramura-noua <nume>`: a branch at the current commit, and HEAD moved to it (the files do not change).
+fn cmd_new_branch<F: Fs>(repo: &mut Repo<F>, rest: &[&str]) -> Result<(i32, String), String> {
+    let Some(name) = rest.first() else { return Ok((2, "git ramura-noua <nume>\n".into())) };
+    if !valid_branch(name) {
+        return Ok((2, format!("git: nume de ramura nepermis: {}\n", name)));
+    }
+    let r = format!("refs/heads/{}", name);
+    if repo.resolve(&r).is_some() {
+        return Ok((1, format!("git: ramura {} exista deja\n", name)));
+    }
+    let id = repo.head_commit()?.ok_or("inca niciun commit: fa primul commit intai")?;
+    repo.write_ref(&r, &id)?;
+    repo.fs.write(&join(&repo.git, "HEAD"), format!("ref: {}\n", r).as_bytes())?;
+    Ok((0, format!("ramura noua {} la {} (acum esti pe ea)\n", name, id.short())))
+}
+
 fn cmd_branches<F: Fs>(repo: &Repo<F>) -> Result<(i32, String), String> {
     let current = match repo.head()? {
         Head::Branch(r, _) => Some(r.trim_start_matches("refs/heads/").to_string()),
@@ -1624,4 +1648,813 @@ fn cmd_branches<F: Fs>(repo: &Repo<F>) -> Result<(i32, String), String> {
         }
     }
     Ok((0, out))
+}
+
+// ================================================================ network (PLAN-OS 4.1, P6-TUF-62 steps 4–5)
+//
+// The "smart HTTP" protocol, version 0 (gitprotocol-http, gitprotocol-pack, gitformat-pack): `info/refs` lists the
+// remote branches, `git-upload-pack` sends a pack with what we lack, `git-receive-pack` takes our pack and moves one
+// branch. The HTTPS itself (TLS checked, the token) is outside, behind `Transport`; here only the bytes Git exchanges.
+// Limits (with intent): pull = fast-forward only, push = one branch, never `main` / `master`, never force, only the
+// branches and repositories of the push policy (the centre's answers 1–2 of the P6-TUF-62 plan).
+
+/// The HTTP side: the bin gives HTTPS (with the token), the native test gives `git http-backend`.
+pub trait Transport {
+    /// GET `<url>/info/refs?service=<service>`: the body of a 200 answer.
+    fn info_refs(&mut self, service: &str) -> Result<Vec<u8>, String>;
+    /// POST `<url>/<service>` with `body`: the body of a 200 answer.
+    fn rpc(&mut self, service: &str, body: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+/// Who may receive a push: branch patterns (`os/*`, `wip/*`) and repository address prefixes.
+pub struct PushPolicy {
+    pub branches: Vec<String>,
+    pub repos: Vec<String>,
+}
+
+const AGENT: &str = "agent=cyber-universe-git/1";
+const ZERO: Id = Id([0; 20]);
+
+/// One pkt-line: four hex digits of the length (themselves included), then the data.
+pub fn pkt(data: &[u8]) -> Vec<u8> {
+    let mut v = format!("{:04x}", data.len() + 4).into_bytes();
+    v.extend_from_slice(data);
+    v
+}
+
+/// The pkt-lines of `d`: `None` for the special ones (flush 0000, delim 0001, end 0002).
+pub fn pkts(d: &[u8]) -> Result<Vec<Option<&[u8]>>, String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < d.len() {
+        let h = d.get(i..i + 4).ok_or("pkt-line taiat")?;
+        let n = usize::from_str_radix(core::str::from_utf8(h).map_err(|_| "pkt-line stricat")?, 16).map_err(|_| "pkt-line stricat")?;
+        if n < 4 {
+            out.push(None);
+            i += 4;
+            continue;
+        }
+        let p = d.get(i + 4..i + n).ok_or("pkt-line taiat")?;
+        out.push(Some(p));
+        i += n;
+    }
+    Ok(out)
+}
+
+/// The refs and capabilities of an `info/refs` answer (or of the start of a v0 answer).
+pub fn parse_advert(d: &[u8], service: &str) -> Result<(Vec<(String, Id)>, String), String> {
+    let lines = pkts(d)?;
+    let mut refs = Vec::new();
+    let mut caps = String::new();
+    let mut first = true;
+    for l in lines.into_iter().flatten() {
+        let t = l.strip_suffix(b"\n").unwrap_or(l);
+        if t.starts_with(b"# service=") {
+            if t != format!("# service={}", service).as_bytes() {
+                return Err("serverul a raspuns pentru alt serviciu".into());
+            }
+            continue;
+        }
+        if t.starts_with(b"ERR ") {
+            return Err(format!("serverul spune: {}", String::from_utf8_lossy(&t[4..])));
+        }
+        if t.starts_with(b"version 2") {
+            return Err("serverul vorbeste doar protocolul v2".into());
+        }
+        let (main, c) = match t.iter().position(|&b| b == 0) {
+            Some(z) => (&t[..z], Some(&t[z + 1..])),
+            None => (t, None),
+        };
+        if first {
+            if let Some(c) = c {
+                caps = String::from_utf8_lossy(c).into_owned();
+            }
+            first = false;
+        }
+        let s = String::from_utf8_lossy(main);
+        let (id, name) = s.split_once(' ').ok_or("rand de ref stricat")?;
+        let id = Id::parse(id).ok_or("id de ref stricat")?;
+        if name == "capabilities^{}" || name.ends_with("^{}") {
+            continue;
+        }
+        refs.push((name.to_string(), id));
+    }
+    Ok((refs, caps))
+}
+
+fn has_cap(caps: &str, c: &str) -> bool {
+    caps.split(' ').any(|x| x == c)
+}
+
+/// The band-1 bytes of a side-band answer (band 2 = progress, dropped; band 3 = an error). Lines before the bands
+/// (`NAK`, `ACK …`) are skipped.
+pub fn demux(d: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    for l in pkts(d)?.into_iter().flatten() {
+        if l.starts_with(b"NAK") || l.starts_with(b"ACK ") || l.starts_with(b"shallow ") {
+            continue;
+        }
+        if l.starts_with(b"ERR ") {
+            return Err(format!("serverul spune: {}", String::from_utf8_lossy(&l[4..]).trim_end()));
+        }
+        match l.first() {
+            Some(1) => out.extend_from_slice(&l[1..]),
+            Some(2) => {}
+            Some(3) => return Err(format!("serverul spune: {}", String::from_utf8_lossy(&l[1..]).trim_end())),
+            _ => return Err("raspuns side-band de neinteles".into()),
+        }
+    }
+    Ok(out)
+}
+
+/// The id written in a pack's header byte for each kind.
+fn pack_type(k: Kind) -> u8 {
+    match k {
+        Kind::Commit => 1,
+        Kind::Tree => 2,
+        Kind::Blob => 3,
+        Kind::Tag => 4,
+    }
+}
+
+/// A pack without deltas holding `objects` (gitformat-pack, version 2).
+pub fn pack_bytes(objects: &[(Kind, Vec<u8>)]) -> Vec<u8> {
+    let mut v = Vec::new();
+    v.extend_from_slice(b"PACK");
+    v.extend_from_slice(&2u32.to_be_bytes());
+    v.extend_from_slice(&(objects.len() as u32).to_be_bytes());
+    for (k, data) in objects {
+        let mut size = data.len();
+        let mut c = (pack_type(*k) << 4) | (size & 15) as u8;
+        size >>= 4;
+        while size > 0 {
+            v.push(c | 0x80);
+            c = (size & 0x7f) as u8;
+            size >>= 7;
+        }
+        v.push(c);
+        v.extend_from_slice(&zlib_pack(data));
+    }
+    let sum = sha1(&v);
+    v.extend_from_slice(&sum);
+    v
+}
+
+/// An .idx version 2 for `entries` (id, offset, CRC-32 of the packed bytes) of the pack whose checksum is `pack_sum`.
+fn idx_bytes(entries: &mut [(Id, usize, u32)], pack_sum: &[u8]) -> Vec<u8> {
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut v = alloc::vec![0xff, b't', b'O', b'c'];
+    v.extend_from_slice(&2u32.to_be_bytes());
+    let mut fan = [0u32; 256];
+    for (id, _, _) in entries.iter() {
+        fan[id.0[0] as usize] += 1;
+    }
+    let mut total = 0;
+    for f in fan.iter_mut() {
+        total += *f;
+        *f = total;
+    }
+    for f in fan {
+        v.extend_from_slice(&f.to_be_bytes());
+    }
+    for (id, _, _) in entries.iter() {
+        v.extend_from_slice(&id.0);
+    }
+    for (_, _, crc) in entries.iter() {
+        v.extend_from_slice(&crc.to_be_bytes());
+    }
+    for (_, off, _) in entries.iter() {
+        v.extend_from_slice(&(*off as u32).to_be_bytes());
+    }
+    v.extend_from_slice(pack_sum);
+    let s = sha1(&v);
+    v.extend_from_slice(&s);
+    v
+}
+
+/// The remote's address from `.git/config` (`[remote "origin"] url = …`).
+fn config_url(cfg: &str) -> Option<String> {
+    let mut in_origin = false;
+    for l in cfg.lines() {
+        let l = l.trim();
+        if l.starts_with('[') {
+            in_origin = l.replace(' ', "") == "[remote\"origin\"]";
+            continue;
+        }
+        if in_origin {
+            if let Some((k, v)) = l.split_once('=') {
+                if k.trim() == "url" {
+                    return Some(v.trim().to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// A branch name Git accepts and we can store on FAT: parts of letters, digits, '-', '_', '.', separated by '/'.
+pub fn valid_branch(b: &str) -> bool {
+    !b.is_empty()
+        && b.len() <= 200
+        && b.split('/').all(|p| {
+            !p.is_empty() && !p.starts_with('.') && !p.ends_with(".lock") && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.')
+        })
+        && !b.contains("..")
+}
+
+/// `os/*` matches `os/x` and `os/a/b`; a pattern without '*' must be equal.
+fn branch_allowed(patterns: &[String], b: &str) -> bool {
+    patterns.iter().any(|p| match p.strip_suffix('*') {
+        Some(pre) => b.starts_with(pre) && b.len() > pre.len(),
+        None => p == b,
+    })
+}
+
+impl<F: Fs> Repo<F> {
+    /// Writes a ref ("refs/remotes/origin/os/x"), making the folders of its name.
+    pub fn write_ref(&mut self, name: &str, id: &Id) -> Result<(), String> {
+        let mut at = self.git.clone();
+        let parts: Vec<&str> = name.split('/').collect();
+        for part in &parts[..parts.len() - 1] {
+            at = join(&at, part);
+            self.fs.mkdir(&at)?;
+        }
+        self.fs.write(&join(&self.git, name), format!("{}\n", id.hex()).as_bytes())
+    }
+
+    pub fn remote_url(&self) -> Option<String> {
+        self.fs.read(&join(&self.git, "config")).and_then(|c| config_url(&String::from_utf8_lossy(&c)))
+    }
+
+    /// Keeps a pack from a server: every object checked (the pack's SHA-1, each object's id worked out), then the
+    /// `.pack` and its `.idx` written in `objects/pack/`. Returns the number of objects.
+    pub fn store_pack(&mut self, data: Vec<u8>) -> Result<usize, String> {
+        if data.len() < 32 || &data[..4] != b"PACK" {
+            return Err("raspunsul nu e un pachet Git".into());
+        }
+        if data.len() > MAX_OBJECT {
+            return Err("pachet prea mare (peste 64 MiB)".into());
+        }
+        let ver = be32(&data, 4)?;
+        if ver != 2 && ver != 3 {
+            return Err(format!("pachet versiunea {} necunoscuta", ver));
+        }
+        let count = be32(&data, 8)? as usize;
+        let end = data.len() - 20;
+        if sha1(&data[..end]) != data[end..] {
+            return Err("suma SHA-1 a pachetului e gresita (date stricate pe drum)".into());
+        }
+        // The entries' places: walk the headers, inflate each to learn where the next starts.
+        let mut offs: Vec<(usize, usize)> = Vec::with_capacity(count);
+        let mut i = 12;
+        for _ in 0..count {
+            let start = i;
+            let mut c = *data.get(i).ok_or("pachet taiat")?;
+            i += 1;
+            let t = (c >> 4) & 7;
+            let (mut size, mut shift) = ((c & 15) as usize, 4);
+            while c & 0x80 != 0 {
+                c = *data.get(i).ok_or("pachet taiat")?;
+                i += 1;
+                if shift > 56 {
+                    return Err("marime stricata in pachet".into());
+                }
+                size |= ((c & 0x7f) as usize) << shift;
+                shift += 7;
+            }
+            match t {
+                6 => {
+                    while *data.get(i).ok_or("pachet taiat")? & 0x80 != 0 {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                7 => i += 20,
+                1..=4 => {}
+                _ => return Err(format!("tip {} necunoscut in pachet", t)),
+            }
+            if i >= end {
+                return Err("pachet taiat".into());
+            }
+            let (_, used) = png::zlib_counted(&data[i..end], size.max(1)).map_err(|e| format!("pachet: {}", e))?;
+            i += used;
+            offs.push((start, i));
+        }
+        if i != end {
+            return Err("pachetul are octeti in plus dupa obiecte".into());
+        }
+        // The ids: read each entry as the repository would (deltas included), with this pack in the list.
+        let sum: Vec<u8> = data[end..].to_vec();
+        let p = self.packs.len();
+        self.packs.push(Pack { data, index: Vec::new() });
+        let mut entries: Vec<(Id, usize, u32)> = Vec::with_capacity(count);
+        let mut todo: Vec<(usize, usize)> = offs;
+        let mut fail = String::new();
+        while !todo.is_empty() {
+            let mut later = Vec::new();
+            for (start, stop) in todo.iter().copied() {
+                match self.pack_entry(p, start, 0) {
+                    Ok((kind, obj)) => {
+                        let id = object_id(kind, &obj);
+                        let crc = crate::arhiva::crc32(&self.packs[p].data[start..stop]);
+                        let ix = &mut self.packs[p].index;
+                        if let Err(k) = ix.binary_search_by(|(x, _)| x.cmp(&id)) {
+                            ix.insert(k, (id, start));
+                        }
+                        entries.push((id, start, crc));
+                    }
+                    Err(e) => {
+                        fail = e;
+                        later.push((start, stop));
+                    }
+                }
+            }
+            if later.len() == todo.len() {
+                self.packs.pop();
+                return Err(format!("pachet: {} (baza unei delte lipseste)", fail));
+            }
+            todo = later;
+        }
+        let name = Id::from_slice(&sum).ok_or("pachet taiat")?.hex();
+        let dir = join(&self.git, "objects/pack");
+        self.fs.mkdir(&join(&self.git, "objects"))?;
+        self.fs.mkdir(&dir)?;
+        let idx = idx_bytes(&mut entries, &sum);
+        let r = self
+            .fs
+            .write(&join(&dir, &format!("pack-{}.pack", name)), &self.packs[p].data)
+            .and_then(|_| self.fs.write(&join(&dir, &format!("pack-{}.idx", name)), &idx));
+        if let Err(e) = r {
+            self.packs.pop();
+            return Err(e);
+        }
+        Ok(count)
+    }
+
+    /// Whether `a` is `b` or one of its ancestors.
+    pub fn is_ancestor(&self, a: &Id, b: &Id) -> Result<bool, String> {
+        let mut seen = BTreeSet::new();
+        let mut stack = alloc::vec![*b];
+        while let Some(c) = stack.pop() {
+            if c == *a {
+                return Ok(true);
+            }
+            if !seen.insert(c) {
+                continue;
+            }
+            if seen.len() > 1_000_000 {
+                return Err("istorie prea lunga".into());
+            }
+            stack.extend(self.commit(&c)?.parents);
+        }
+        Ok(false)
+    }
+
+    /// Up to `n` commits, newest tips first (for the `have` lines).
+    fn recent_commits(&self, tips: &[Id], n: usize) -> Vec<Id> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut queue: alloc::collections::VecDeque<Id> = tips.iter().copied().collect();
+        while let Some(c) = queue.pop_front() {
+            if out.len() >= n {
+                break;
+            }
+            if !seen.insert(c) || !self.has(&c) {
+                continue;
+            }
+            out.push(c);
+            if let Ok(cm) = self.commit(&c) {
+                queue.extend(cm.parents);
+            }
+        }
+        out
+    }
+
+    /// Every tree and blob under the tree `id` into `out`.
+    fn tree_objects(&self, id: &Id, out: &mut BTreeSet<Id>, depth: u32) -> Result<(), String> {
+        if depth > 64 || !out.insert(*id) {
+            return Ok(());
+        }
+        for e in self.tree(id)? {
+            match e.mode {
+                MODE_DIR => self.tree_objects(&e.id, out, depth + 1)?,
+                MODE_GITLINK => {}
+                _ => {
+                    out.insert(e.id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The objects a server that has the commits `known` (and their history) lacks to get `new`: (kind, data) of each,
+    /// and the number of commits among them.
+    pub fn objects_for(&self, new: &Id, known: &[Id]) -> Result<(Vec<(Kind, Vec<u8>)>, usize), String> {
+        let mut old = BTreeSet::new();
+        let mut stack: Vec<Id> = known.iter().copied().filter(|k| self.has(k)).collect();
+        while let Some(c) = stack.pop() {
+            if old.insert(c) {
+                stack.extend(self.commit(&c)?.parents);
+            }
+        }
+        let mut commits = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut excluded = BTreeSet::new();
+        let mut stack = alloc::vec![*new];
+        while let Some(c) = stack.pop() {
+            if old.contains(&c) {
+                let t = self.commit(&c)?.tree;
+                self.tree_objects(&t, &mut excluded, 0)?;
+                continue;
+            }
+            if !seen.insert(c) {
+                continue;
+            }
+            let cm = self.commit(&c)?;
+            stack.extend(cm.parents.iter().copied());
+            commits.push((c, cm.tree));
+        }
+        let mut out = Vec::new();
+        let mut sent = excluded;
+        for (c, tree) in &commits {
+            out.push((Kind::Commit, self.read(c)?.1));
+            let mut stack = alloc::vec![*tree];
+            while let Some(t) = stack.pop() {
+                if !sent.insert(t) {
+                    continue;
+                }
+                let (k, d) = self.read(&t)?;
+                if k != Kind::Tree {
+                    return Err(format!("{} nu e un arbore", t.short()));
+                }
+                for e in parse_tree(&d)? {
+                    match e.mode {
+                        MODE_DIR => stack.push(e.id),
+                        MODE_GITLINK => {}
+                        _ => {
+                            if sent.insert(e.id) {
+                                out.push((Kind::Blob, self.read(&e.id)?.1));
+                            }
+                        }
+                    }
+                }
+                out.push((Kind::Tree, d));
+            }
+        }
+        Ok((out, commits.len()))
+    }
+
+    /// Makes the work tree and the index those of commit `to`, coming from `from` (None: an empty work tree, after
+    /// clone). Files of `from` missing from `to` are removed. Returns how many files were written.
+    pub fn checkout(&mut self, from: Option<&Id>, to: &Id) -> Result<usize, String> {
+        let old = match from {
+            Some(f) => {
+                let t = self.commit(f)?.tree;
+                self.flatten(&t)?
+            }
+            None => BTreeMap::new(),
+        };
+        let t = self.commit(to)?.tree;
+        let new = self.flatten(&t)?;
+        // Nothing untracked may be lost: a file that would be written over must already hold the same bytes.
+        for (p, (mode, id)) in &new {
+            if old.contains_key(p) || *mode == MODE_GITLINK {
+                continue;
+            }
+            if let Some(d) = self.read_work(p) {
+                if object_id(Kind::Blob, &d) != *id {
+                    return Err(format!("{} exista deja (nesalvat in Git) si ar fi scris peste el", p));
+                }
+            }
+        }
+        for p in old.keys() {
+            if !new.contains_key(p) {
+                let w = self.work_path(p);
+                let _ = self.fs.remove(&w);
+            }
+        }
+        let mut written = 0;
+        let mut index = Vec::new();
+        for (p, (mode, id)) in &new {
+            if *mode == MODE_GITLINK {
+                index.push(Entry::new(p, *mode, 0, *id));
+                continue;
+            }
+            let (_, data) = self.read(id)?;
+            let same = old.get(p) == Some(&(*mode, *id)) && self.read_work(p).is_some_and(|d| object_id(Kind::Blob, &d) == *id);
+            if !same {
+                let mut at = self.work.clone();
+                let parts: Vec<&str> = p.split('/').collect();
+                for part in &parts[..parts.len() - 1] {
+                    at = join(&at, part);
+                    self.fs.mkdir(&at)?;
+                }
+                let w = self.work_path(p);
+                self.fs.write(&w, &data)?;
+                written += 1;
+            }
+            index.push(Entry::new(p, *mode, data.len(), *id));
+        }
+        self.write_index(&index)?;
+        Ok(written)
+    }
+}
+
+/// Asks the server for `wants` (we have `haves`) and keeps the pack. Returns the number of objects received.
+fn fetch_pack<F: Fs, T: Transport>(repo: &mut Repo<F>, t: &mut T, caps: &str, wants: &[Id], haves: &[Id]) -> Result<usize, String> {
+    if wants.is_empty() {
+        return Ok(0);
+    }
+    let band = has_cap(caps, "side-band-64k");
+    let mut want_caps = String::new();
+    for c in ["side-band-64k", "ofs-delta", "no-progress"] {
+        if has_cap(caps, c) {
+            want_caps.push(' ');
+            want_caps.push_str(c);
+        }
+    }
+    want_caps.push(' ');
+    want_caps.push_str(AGENT);
+    let mut body = Vec::new();
+    for (k, w) in wants.iter().enumerate() {
+        let line = if k == 0 { format!("want {}{}\n", w.hex(), want_caps) } else { format!("want {}\n", w.hex()) };
+        body.extend_from_slice(&pkt(line.as_bytes()));
+    }
+    body.extend_from_slice(b"0000");
+    for h in haves {
+        body.extend_from_slice(&pkt(format!("have {}\n", h.hex()).as_bytes()));
+    }
+    body.extend_from_slice(&pkt(b"done\n"));
+    let answer = t.rpc("git-upload-pack", &body)?;
+    let pack = if band {
+        demux(&answer)?
+    } else {
+        // Without side-band: the ACK / NAK lines, then the raw pack.
+        let at = answer.windows(4).position(|w| w == b"PACK").ok_or("raspunsul nu are pachet")?;
+        answer[at..].to_vec()
+    };
+    repo.store_pack(pack)
+}
+
+/// `git clone <url> <folder>`: a new repository with the remote's branches, its default branch checked out.
+pub fn clone<F: Fs, T: Transport>(fs: F, t: &mut T, url: &str, dir: &str) -> Result<String, String> {
+    if fs.list(dir).is_some_and(|l| !l.is_empty()) {
+        return Err(format!("{} exista si nu e gol", dir));
+    }
+    let advert = t.info_refs("git-upload-pack")?;
+    let (refs, caps) = parse_advert(&advert, "git-upload-pack")?;
+    let mut repo = Repo::init(fs, dir)?;
+    let cfg = format!(
+        "[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n[remote \"origin\"]\n\turl = {}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+        url
+    );
+    repo.fs.write(&join(&repo.git, "config"), cfg.as_bytes())?;
+    let heads: Vec<(String, Id)> = refs.iter().filter(|(n, _)| n.starts_with("refs/heads/") && valid_branch(&n[11..])).cloned().collect();
+    if heads.is_empty() {
+        return Ok(format!("clonat {} in {}: depozitul e gol (ramura main, fara commit)\n", url, dir));
+    }
+    let mut wants: Vec<Id> = heads.iter().map(|(_, id)| *id).collect();
+    wants.sort();
+    wants.dedup();
+    let n = fetch_pack(&mut repo, t, &caps, &wants, &[])?;
+    for (name, id) in &heads {
+        repo.write_ref(&format!("refs/remotes/origin/{}", &name[11..]), id)?;
+    }
+    // The default branch: the server's HEAD (symref=HEAD:refs/heads/x), else main, else the first one.
+    let def = caps
+        .split(' ')
+        .find_map(|c| c.strip_prefix("symref=HEAD:refs/heads/"))
+        .map(|s| s.to_string())
+        .filter(|b| heads.iter().any(|(n, _)| n[11..] == **b))
+        .or_else(|| heads.iter().find(|(n, _)| n == "refs/heads/main").map(|_| "main".to_string()))
+        .unwrap_or_else(|| heads[0].0[11..].to_string());
+    let id = heads.iter().find(|(n, _)| n[11..] == *def).map(|(_, id)| *id).ok_or("ramura implicita lipseste")?;
+    repo.fs.write(&join(&repo.git, "refs/remotes/origin/HEAD"), format!("ref: refs/remotes/origin/{}\n", def).as_bytes())?;
+    repo.write_ref(&format!("refs/heads/{}", def), &id)?;
+    repo.fs.write(&join(&repo.git, "HEAD"), format!("ref: refs/heads/{}\n", def).as_bytes())?;
+    let mut cfg = cfg;
+    cfg.push_str(&format!("[branch \"{}\"]\n\tremote = origin\n\tmerge = refs/heads/{}\n", def, def));
+    repo.fs.write(&join(&repo.git, "config"), cfg.as_bytes())?;
+    let files = repo.checkout(None, &id)?;
+    Ok(format!("clonat {} in {}: {} obiecte, {} ramuri, ramura {} la {}, {} fisiere\n", url, dir, n, heads.len(), def, id.short(), files))
+}
+
+/// `git fetch`: the remote branches into `refs/remotes/origin/`. Returns the text and the remote's branches.
+pub fn fetch<F: Fs, T: Transport>(repo: &mut Repo<F>, t: &mut T) -> Result<(String, Vec<(String, Id)>), String> {
+    let advert = t.info_refs("git-upload-pack")?;
+    let (refs, caps) = parse_advert(&advert, "git-upload-pack")?;
+    let heads: Vec<(String, Id)> =
+        refs.into_iter().filter(|(n, _)| n.starts_with("refs/heads/") && valid_branch(&n[11..])).map(|(n, id)| (n[11..].to_string(), id)).collect();
+    let mut wants: Vec<Id> = heads.iter().map(|(_, id)| *id).filter(|id| !repo.has(id)).collect();
+    wants.sort();
+    wants.dedup();
+    let mut tips: Vec<Id> = repo.branches().into_iter().map(|(_, id)| id).collect();
+    for (b, _) in &heads {
+        if let Some(id) = repo.resolve(&format!("refs/remotes/origin/{}", b)) {
+            tips.push(id);
+        }
+    }
+    let haves = repo.recent_commits(&tips, 256);
+    let n = fetch_pack(repo, t, &caps, &wants, &haves)?;
+    let mut out = String::new();
+    for (b, id) in &heads {
+        let name = format!("refs/remotes/origin/{}", b);
+        let old = repo.resolve(&name);
+        if old != Some(*id) {
+            repo.write_ref(&name, id)?;
+            match old {
+                Some(o) => out.push_str(&format!("  {}..{}  origin/{}\n", o.short(), id.short(), b)),
+                None => out.push_str(&format!("  [nou]  origin/{} la {}\n", b, id.short())),
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push_str("nimic nou pe origin\n");
+    } else {
+        out = format!("luat de pe origin: {} obiecte\n{}", n, out);
+    }
+    Ok((out, heads))
+}
+
+/// `git pull`: fetch, then the current branch moved forward to its remote branch (fast-forward only).
+pub fn pull<F: Fs, T: Transport>(repo: &mut Repo<F>, t: &mut T) -> Result<(i32, String), String> {
+    let (branch, local) = match repo.head()? {
+        Head::Branch(r, id) => (r.trim_start_matches("refs/heads/").to_string(), id),
+        Head::Detached(_) => return Ok((1, "git pull: HEAD detasat; treci pe o ramura intai\n".into())),
+    };
+    let (mut out, heads) = fetch(repo, t)?;
+    let Some(remote) = heads.iter().find(|(b, _)| *b == branch).map(|(_, id)| *id) else {
+        out.push_str(&format!("ramura {} nu exista pe origin (nimic de luat)\n", branch));
+        return Ok((0, out));
+    };
+    let Some(local) = local else {
+        repo.write_ref(&format!("refs/heads/{}", branch), &remote)?;
+        let n = repo.checkout(None, &remote)?;
+        out.push_str(&format!("{}: luat de pe origin la {} ({} fisiere)\n", branch, remote.short(), n));
+        return Ok((0, out));
+    };
+    if local == remote {
+        out.push_str(&format!("{}: deja la zi ({})\n", branch, local.short()));
+        return Ok((0, out));
+    }
+    if !repo.is_ancestor(&local, &remote)? {
+        if repo.is_ancestor(&remote, &local)? {
+            out.push_str(&format!("{}: esti inaintea originii ({} fata de {}); nimic de luat\n", branch, local.short(), remote.short()));
+            return Ok((0, out));
+        }
+        out.push_str(&format!(
+            "git pull: REFUZAT: ramura {} s-a despartit de origin/{} ({} si {}); uneste-le pe TUF / Windows\n",
+            branch,
+            branch,
+            local.short(),
+            remote.short()
+        ));
+        return Ok((1, out));
+    }
+    let (changed, _) = repo.status()?;
+    if !changed.is_empty() {
+        out.push_str(&format!(
+            "git pull: REFUZAT: {} fisiere schimbate si nesalvate (fa commit intai): {}\n",
+            changed.len(),
+            changed.iter().take(5).map(|(_, _, p)| p.as_str()).collect::<Vec<_>>().join(", ")
+        ));
+        return Ok((1, out));
+    }
+    let n = repo.checkout(Some(&local), &remote)?;
+    repo.write_ref(&format!("refs/heads/{}", branch), &remote)?;
+    out.push_str(&format!("{}: {}..{} inainte (fast-forward), {} fisiere scrise\n", branch, local.short(), remote.short(), n));
+    Ok((0, out))
+}
+
+/// `git push [branch] [--da]`: one allowed branch, never force. Without `--da` only says what it would send.
+pub fn push<F: Fs, T: Transport>(repo: &mut Repo<F>, t: &mut T, rest: &[&str], policy: &PushPolicy, url: &str) -> Result<(i32, String), String> {
+    let confirmed = rest.contains(&"--da");
+    if rest.iter().any(|a| a.starts_with("-") && *a != "--da") {
+        return Ok((2, "git push: doar `git push [ramura] [--da]` (fara force, fara alte optiuni)\n".into()));
+    }
+    let branch = match rest.iter().find(|a| !a.starts_with('-')) {
+        Some(b) => b.trim_start_matches("refs/heads/").to_string(),
+        None => match repo.head()? {
+            Head::Branch(r, _) => r.trim_start_matches("refs/heads/").to_string(),
+            Head::Detached(_) => return Ok((1, "git push: HEAD detasat; spune ramura\n".into())),
+        },
+    };
+    if branch == "main" || branch == "master" || !valid_branch(&branch) {
+        return Ok((1, format!("git push: REFUZAT: ramura {} nu se trimite din OS (niciodata main / master)\n", branch)));
+    }
+    if !branch_allowed(&policy.branches, &branch) {
+        return Ok((1, format!("git push: REFUZAT: ramura {} nu e in lista permisa ({})\n", branch, policy.branches.join(" "))));
+    }
+    if !policy.repos.iter().any(|p| !p.is_empty() && url.starts_with(p.as_str())) {
+        return Ok((1, format!("git push: REFUZAT: depozitul {} nu e in lista permisa\n", url)));
+    }
+    let new = repo.resolve(&format!("refs/heads/{}", branch)).ok_or_else(|| format!("ramura {} nu exista aici", branch))?;
+    let advert = t.info_refs("git-receive-pack")?;
+    let (refs, caps) = parse_advert(&advert, "git-receive-pack")?;
+    let target = format!("refs/heads/{}", branch);
+    let old = refs.iter().find(|(n, _)| *n == target).map(|(_, id)| *id).unwrap_or(ZERO);
+    if old == new {
+        return Ok((0, format!("{}: nimic de trimis (origin are deja {})\n", branch, new.short())));
+    }
+    if old != ZERO {
+        if !repo.has(&old) {
+            return Ok((1, format!("git push: REFUZAT: origin/{} are commit-uri pe care nu le ai ({}); fa intai git pull\n", branch, old.short())));
+        }
+        if !repo.is_ancestor(&old, &new)? {
+            return Ok((1, format!("git push: REFUZAT: {} nu porneste din origin/{} ({}); fara force: ia intai (git pull)\n", branch, branch, old.short())));
+        }
+    }
+    let known: Vec<Id> = refs.iter().map(|(_, id)| *id).collect();
+    let (objects, commits) = repo.objects_for(&new, &known)?;
+    let what = format!(
+        "{} -> origin {}: {} commit-uri, {} obiecte ({} -> {})",
+        branch,
+        if old == ZERO { "(ramura noua)" } else { "" },
+        commits,
+        objects.len(),
+        if old == ZERO { "nimic".to_string() } else { old.short() },
+        new.short()
+    );
+    if !confirmed {
+        return Ok((1, format!("git push: as trimite {}\nRepeta cu --da ca sa trimit.\n", what)));
+    }
+    let band = has_cap(&caps, "side-band-64k");
+    let mut c = String::from("report-status");
+    if band {
+        c.push_str(" side-band-64k");
+    }
+    c.push(' ');
+    c.push_str(AGENT);
+    let mut body = pkt(format!("{} {} {}\0{}\n", old.hex(), new.hex(), target, c).as_bytes());
+    body.extend_from_slice(b"0000");
+    body.extend_from_slice(&pack_bytes(&objects));
+    let answer = t.rpc("git-receive-pack", &body)?;
+    let report = if band { demux(&answer)? } else { answer };
+    let mut unpack_ok = false;
+    let mut result = None;
+    for l in pkts(&report)?.into_iter().flatten() {
+        let s = String::from_utf8_lossy(l).trim_end().to_string();
+        if s == "unpack ok" {
+            unpack_ok = true;
+        } else if let Some(r) = s.strip_prefix("ok ") {
+            if r == target {
+                result = Some(Ok(()));
+            }
+        } else if let Some(r) = s.strip_prefix("ng ") {
+            let (name, why) = r.split_once(' ').unwrap_or((r, ""));
+            if name == target {
+                result = Some(Err(why.to_string()));
+            }
+        } else if let Some(r) = s.strip_prefix("unpack ") {
+            return Ok((2, format!("git push: serverul nu a primit pachetul: {}\n", r)));
+        }
+    }
+    match (unpack_ok, result) {
+        (true, Some(Ok(()))) => {
+            repo.write_ref(&format!("refs/remotes/origin/{}", branch), &new)?;
+            Ok((0, format!("trimis {}\n", what)))
+        }
+        (_, Some(Err(why))) => Ok((1, format!("git push: REFUZAT de server: {}\n", why))),
+        _ => Ok((2, "git push: raspunsul serverului nu confirma ramura\n".into())),
+    }
+}
+
+/// The network commands: `clone <url> <folder>`, `fetch`, `pull`, `push [ramura] [--da]`. `connect` opens the
+/// transport for an address. `dir` = the repository (or, for clone, ignored: the folder is the second argument).
+pub fn net_command<F: Fs, T: Transport>(
+    fs: F,
+    dir: &str,
+    args: &[&str],
+    connect: &mut dyn FnMut(&str) -> Result<T, String>,
+    policy: &PushPolicy,
+) -> (i32, String) {
+    let r = (|| -> Result<(i32, String), String> {
+        match args.first().copied() {
+            Some("clone") => {
+                let (Some(url), Some(target)) = (args.get(1), args.get(2)) else {
+                    return Ok((2, "git clone <adresa https> <dosar>\n".into()));
+                };
+                if !url.starts_with("https://") {
+                    return Ok((2, "git clone: doar adrese https://\n".into()));
+                }
+                let mut t = connect(url)?;
+                clone(fs, &mut t, url, target).map(|s| (0, s))
+            }
+            Some(cmd @ ("fetch" | "pull" | "push")) => {
+                let mut repo = Repo::open(fs, dir)?;
+                let url = repo.remote_url().ok_or("depozitul nu are origin (remote \"origin\" in .git/config)")?;
+                if !url.starts_with("https://") {
+                    return Ok((2, format!("git {}: doar adrese https:// (origin = {})\n", cmd, url)));
+                }
+                let mut t = connect(&url)?;
+                match cmd {
+                    "fetch" => fetch(&mut repo, &mut t).map(|(s, _)| (0, s)),
+                    "pull" => pull(&mut repo, &mut t),
+                    _ => push(&mut repo, &mut t, &args[1..], policy, &url),
+                }
+            }
+            _ => Ok((2, USAGE.to_string())),
+        }
+    })();
+    r.unwrap_or_else(|e| (2, format!("git: {}\n", e)))
 }

@@ -484,6 +484,8 @@ fn run_tests() -> ! {
     test_scheduled(); // P6-TUF-64
     #[cfg(feature = "test-git")]
     test_git(); // P6-TUF-62
+    #[cfg(feature = "test-git-retea")]
+    test_git_network(); // PLAN-OS 4.1, P6-468
     #[cfg(feature = "test-kronos-rezumat")]
     test_summary(); // P6-TUF-65
     #[cfg(feature = "test-stres")]
@@ -4320,7 +4322,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -5712,6 +5714,52 @@ fn test_git() {
     assert!(run(&["git", "-C", "/disk/git/nou", "commit", "-m", "Primul din OS"]) == 0, "test git: primul commit");
     assert!(run(&["git", "-C", "/disk/git/nou", "status", "--scurt"]) == 0, "test git: status depozit nou");
     serial_println!("test: git OK");
+}
+
+/// PLAN-OS 4.1 (P6-468), scenario `git-retea`: Git over our HTTPS against the real `git http-backend` behind the test
+/// server (tools/git-test-server.py, 10.0.2.2:18452, the test root): without a token the clone is refused; with it the
+/// repository comes whole (deltas included); the server then gets two commits from "another computer" and `pull` takes
+/// them (fast-forward); a branch `os/din-os` made, committed and pushed only with `--da`; `main` and other prefixes
+/// refused. `tools/after-git-retea.sh` checks both sides with the real git (fsck, clean status, the same commits).
+#[cfg(feature = "test-git-retea")]
+fn test_git_network() {
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test: fisier");
+        fs::write(path, 0, data).expect("test: fisier");
+    };
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/git", args).expect("test: /bin/git");
+        proc::wait(pid)
+    };
+    const URL: &str = "https://test.cyber.local:18452/Adriancu91/proba.git";
+    const D: &str = "/disk/proiecte/proba";
+    put("/etc/git.conf", b"ramuri = os/*\ndepozite = https://test.cyber.local:18452/Adriancu91/\ntoken = /etc/git.token\nadresa = 10.0.2.2\n");
+    let _ = fs::create("/disk/proiecte", fs::Kind::Dir);
+    assert!(run(&["git", "clone", URL, D]) == 2, "test git-retea: clone fara token");
+    put("/etc/git.token", b"tok-git\n");
+    assert!(run(&["git", "clone", URL, D]) == 0, "test git-retea: clone");
+    assert!(run(&["git", "-C", D, "status", "--scurt"]) == 0, "test git-retea: status dupa clone");
+    assert!(run(&["git", "-C", D, "log", "--scurt", "-n", "2"]) == 0, "test git-retea: log");
+    serial_println!("test: git-retea: clone OK");
+    assert!(run(&["git", "-C", D, "pull"]) == 0, "test git-retea: pull");
+    assert!(run(&["git", "-C", D, "pull"]) == 0, "test git-retea: pull a doua oara");
+    assert!(fs::kind("/disk/proiecte/proba/docs/adanc/a.txt").is_err(), "test git-retea: fisierul sters a ramas");
+    assert!(fs::read_all("/disk/proiecte/proba/nou/n.txt").is_ok_and(|d| d.ends_with(b"a doua\n")), "test git-retea: nou/n.txt");
+    serial_println!("test: git-retea: pull OK");
+    assert!(run(&["git", "-C", D, "ramura-noua", "os/din-os"]) == 0, "test git-retea: ramura-noua");
+    put("/disk/proiecte/proba/din-os.txt", "scris in Cyber Universe OS: ăîșț\n".as_bytes());
+    assert!(run(&["git", "-C", D, "adauga", "."]) == 0, "test git-retea: adauga");
+    assert!(run(&["git", "-C", D, "commit", "-m", "Din OS prin retea"]) == 0, "test git-retea: commit");
+    assert!(run(&["git", "-C", D, "push"]) == 1, "test git-retea: push fara --da");
+    assert!(run(&["git", "-C", D, "push", "--da"]) == 0, "test git-retea: push");
+    assert!(run(&["git", "-C", D, "push", "--da"]) == 0, "test git-retea: push a doua oara");
+    assert!(run(&["git", "-C", D, "push", "main", "--da"]) == 1, "test git-retea: push main");
+    assert!(run(&["git", "-C", D, "push", "os/din-os", "--force"]) == 2, "test git-retea: push --force");
+    assert!(fs::read_all("/disk/proiecte/proba/.git/push-jurnal.txt").is_ok_and(|d| d.windows(9).any(|w| w == b"os/din-os")), "test git-retea: jurnalul push");
+    serial_println!("test: git-retea OK");
 }
 
 /// P6-TUF-61 (coada #59), scenario `inregistrare` (QEMU `hda-micro` with the `none` audio backend: the microphone gives
