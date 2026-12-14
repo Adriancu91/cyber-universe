@@ -17949,6 +17949,40 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // the next step's parts sent meanwhile, the dashboard under load, the results + journal + line, the dashboard after,
     // free-list nodes the allocator walked during the step]; and the heap before / after the steps.
     let mut cpu_steps: Vec<[u64; 9]> = Vec::new();
+    // P6-465 (C-197, the centre's note of 14 Dec 07:40; PREDARE Cyber-GPU `31c1349` point 2): the per-step series get
+    // their room for every step of this run now, before the steps (and before the heap reading below), so a long run
+    // no longer grows the heap while it works (~0,45 KiB per step, by doubling); the profile's own block is Cyber-GPU's
+    // fix (one block at the first step). A refusal leaves the series growing as before, with a row saying so.
+    {
+        let todo = data.len().saturating_sub(start);
+        let got = super::pasi513_serii::reserve(
+            super::pasi513_serii::Series {
+                board_ns: &mut board_ns,
+                host_us: &mut host_us,
+                step_ends: &mut step_ends,
+                losses: &mut losses,
+                norms: &mut norms,
+                step_dash: &mut step_dash,
+                load_dash: &mut load_dash,
+                outside: &mut outside,
+                cpu_steps: &mut cpu_steps,
+                fa_step_ns: if fa_on { Some(&mut fa_step_ns) } else { None },
+            },
+            todo,
+        );
+        if long {
+            lines.push(match got {
+                Ok(b) => format!(
+                    "{}: kronos --gpu: {}: seriile pe pas rezervate inaintea pasilor (P6-465, C-197): {} pasi, {} KiB (~{} o pe pas); profilul pasului pastreaza cel mult {} pasi intr-un bloc",
+                    p, tag, todo, b >> 10, super::pasi513_serii::bytes_per_step(fa_on), nvidia_ga104::train_profile::PROFILE_KEEP_STEPS
+                ),
+                Err(b) => format!(
+                    "{}: kronos --gpu: {}: seriile pe pas NU s-au putut rezerva toate (P6-465): {} KiB luati din ~{} KiB; seriile cresc in pasi, ca inainte",
+                    p, tag, b >> 10, (todo * super::pasi513_serii::bytes_per_step(fa_on)) >> 10
+                ),
+            });
+        }
+    }
     let heap_before = (crate::mem::heap::stats(), crate::mem::heap::free_list(), crate::mem::heap::work());
     // P6-458 (PLAN-OS 2.4, C-198; PREDARE Cyber-GPU `5f467b9`, note C-198_2.4 §4-§5): with `--ecran-ab` the steps of this
     // run go in `SCREEN_AB_BLOCKS` blocks, A (no load) / B (`gfx::ecran_sarcina`: the whole screen 10 times a second,
@@ -18398,10 +18432,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     let hw = &host_us[host_us.len().saturating_sub(w)..];
                     let (used, mapped) = crate::mem::heap::stats();
                     let row = ckpt_rows.last().map_or("", |r| r.split(": punct de control ").nth(1).unwrap_or(r.as_str()));
+                    // P6-465 (PREDARE Cyber-GPU `31c1349` point 4): the free-list nodes the allocator walked per step over
+                    // the same window, so a growing walk shows in the first hour (the night 13→14: 71 -> 379 ms per step).
+                    let cw = &cpu_steps[cpu_steps.len().saturating_sub(w)..];
+                    let walk = if cw.is_empty() { 0 } else { cw.iter().map(|c| c[8]).sum::<u64>() / cw.len() as u64 };
                     crate::shell::auto::progress(&format!(
-                        "#513 pasul {} din {}: pierderea medie pe ultimii {} pasi {:.4}, pasul intreg mediu {} us; heap {} / {} MiB; punct de control {}",
+                        "#513 pasul {} din {}: pierderea medie pe ultimii {} pasi {:.4}, pasul intreg mediu {} us; heap {} / {} MiB, lista libera {} noduri pe pas (media ferestrei); punct de control {}",
                         step, last_step(), lw.len(), mean_f32(lw), if hw.is_empty() { 0 } else { hw.iter().sum::<u64>() / hw.len() as u64 },
-                        used >> 20, mapped >> 20, row
+                        used >> 20, mapped >> 20, walk, row
                     ));
                 }
                 // The checkpoint is not part of the next step's time; the list's clock sees progress.

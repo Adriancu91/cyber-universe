@@ -807,3 +807,8 @@ partiție Linux → `/disk` = partiția 2, inventarul, `Flush` acceptat, jurnalu
   - `ahci.rs`: SMART RETURN STATUS, READ DATA, READ THRESHOLDS (ATA8-ACS §7.52), numai dacă discul are SMART pornit;
     OS-ul nu îl pornește niciodată singur.
   - Se citesc doar la cerere (`SYS_DISKS` op 1, programul `discuri`). Test: scenariul `discuri`.
+- `pasi513_serii.rs` (P6-465, C-197, PREDARE Cyber-GPU `31c1349`): seriile pe pas ale rulării #513 (`train_513_resident`)
+  primesc loc pentru toți pașii înaintea pașilor, ca heap-ul să rămână plat într-o rulare lungă (noaptea 13→14: +75 MiB la
+  20 000 de pași, pasul 71 → 379 ms; partea mare era profilul `nvidia-ga104`, reparat de Cyber-GPU). Depinde de
+  `gpu_golden::StepSample` și `nvidia_ga104::train_profile`. Test: scenariul `memorie` (`probe`: martorul fără limită
+  crește, 50 000 de pași cu heap-ul +0 KiB și lista liberă la fel de scurtă).

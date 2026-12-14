@@ -12,6 +12,7 @@ pub mod gpu_golden;
 pub mod gpu_i10;
 pub mod gpu_i11;
 pub mod gpu_i14;
+pub mod pasi513_serii;
 pub mod gpu_tur;
 pub mod hda; // P6-TUF-24: sound (Intel HD Audio)
 pub mod keyboard;

@@ -192,6 +192,10 @@ Reguli:
     CI `-q8-adunare-loturi` scrie punctul după pasul 2; QEMU `-buget` (rândul ceasului). e nu mai trebuie (referința C = S181, fără bucăți). Din P6-435 nu mai rămâne cod: rândul K1 așteaptă pachetul S181 pe
     `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
+- [x] **C-197 nota 14 dec 07:40 + PREDARE Cyber-GPU `31c1349` = P6-465** (14 dec 10:40) Scurgerea din bucla #513: rev-ul
+  `cyber-gpu` `e967e32` → `31c1349` (profilul pasului fără bloc pe pas) + seriile noastre pe pas rezervate înaintea pașilor
+  + rândul `pe parcurs` cu nodurile listei libere pe pas; QEMU `memorie`: 50 000 de pași cu heap-ul +0 KiB (martorul fără
+  limită +31 MiB). Plan: `docs/plans/P6-465.md`.
 - [x] **C-197 nota 11 dec 15:30 = P6-438** (preluat 11 dec 17:35) Treapta 3A pe `os-658` oprită de ceasul termic (0x24 la
   60 °C) + punctul de control ~98 s / 1,1 GB. (1) 0x20: Cyber-GPU (`e967e32`): NU e dovedit fals (0x20 ține și memoria
   GDDR6X sub maxim, nevăzută în tablou) → regula lor `observe_c197` legată, **oprită implicit**: doar cu cheia nouă a lui
