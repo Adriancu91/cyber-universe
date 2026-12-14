@@ -61,6 +61,12 @@ Reguli:
     lângă punct, șterse doar cu cheia lui Adrian `hub/permite-rotire` (aștept „da”). QEMU `auto-reluare` (pana simulată),
     `auto-ramai`, `auto`, `auto-intrerupt`, `auto-telecomanda`, `boot`. Proba pe placă (o oprire în mijlocul rândului) =
     `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-459.md`.
+  - [x] **2.7 a = P6-460** fișiere prin telecomandă în ambele sensuri (`primeste` / `bucata` → `primite/` pe stick, SHA-256
+    verificat; `trimite` doar din `primite/`, `auto/`, `raport/`, niciodată o cheie; cel mult 32 MiB) + ~14 cadre pe
+    secundă (10 în antrenare, regula 2.4). QEMU `telecomanda`, `telecomanda-fereastra`, `ecran-antrenare`. Nimic nou pentru
+    placă. Plan: `docs/plans/P6-460.md`.
+  - [ ] **2.7 b** textul copiat din OS spre telefon: o memorie de copiere a sistemului (Ctrl+C / Ctrl+V în aplicații) +
+    `copiaza` / `lipeste` în telecomandă.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).

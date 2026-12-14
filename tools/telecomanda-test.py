@@ -148,6 +148,49 @@ def main():
         check(txt("CONTROL OK") != "", "parola buna: control pornit")
         check(frames_seen[0] == 0, f"niciun cadru cat parola era pe ecran ({frames_seen[0]})")
         check(txt("VAZUT") != "", "dupa parola ecranul se trimite din nou")
+        # P6-460 (PLAN-OS 2.7): a file to the OS and back, checked byte for byte; keys and other folders refused.
+        import base64, hashlib
+        root = "/disk"
+        blob = os.urandom(30000) + "text românesc ăîșțâ\n".encode("utf-8")
+        sha = hashlib.sha256(blob).hexdigest()
+        send(f"primeste proba-telefon.bin {len(blob)} {sha}")
+        check(txt("ASTEPT") != "", "`primeste` asteapta bucatile")
+        for i in range(0, len(blob), 9000):
+            send("bucata " + base64.b64encode(blob[i:i + 9000]).decode())
+        got = txt("PRIMIT", 60)
+        check("SHA-256 verificat" in got, f"fisierul a ajuns pe OS, SHA-256 verificat ({got!r})")
+        send(f"primeste stricat.bin 4 {'0' * 64}")
+        txt("ASTEPT")
+        send("bucata " + base64.b64encode(b"abcd").decode())
+        check(txt("SHA-256 diferit") != "", "un fisier stricat pe drum nu se scrie")
+        send(f"primeste telecomanda.cheie 4 {'0' * 64}")
+        check(txt("arata a cheie") != "", "o cheie nu se primeste")
+        send(f"trimite {root}/telecomanda.cheie")
+        check(txt("se trimit doar fisiere din") != "", "cheia de pe disc nu pleaca")
+        send(f"trimite {root}/primite/proba-telefon.bin")
+        head, parts, done = None, {}, ""
+        end = time.time() + 60
+        while time.time() < end and not done:
+            try:
+                m = tc.read_msg(ch, 2)
+            except tc.socket.timeout:
+                continue
+            if m[:3] == b"CEC":
+                scr.apply(m)
+            elif m.startswith(b"FIS "):
+                size, = tc.struct.unpack("<Q", m[4:12])
+                head = (size, m[12:44], m[44:].decode())
+            elif m.startswith(b"FIB "):
+                off, = tc.struct.unpack("<Q", m[4:12])
+                parts[off] = m[12:]
+            elif m.startswith(b"TXT "):
+                t = m[4:].decode("utf-8", "replace")
+                log.write(f"TXT {t}\n")
+                if "TRIMIS" in t or "REFUZAT" in t:
+                    done = t
+        back = b"".join(parts[k] for k in sorted(parts))
+        check(head is not None and head[0] == len(blob) and head[1] == hashlib.sha256(blob).digest() and back == blob,
+              f"fisierul s-a intors identic ({len(back)} octeti, {done!r})")
         send("tasta Necunoscuta")
         check(txt("tasta necunoscuta") != "", "tasta necunoscuta refuzata")
         send("clic 10 10")

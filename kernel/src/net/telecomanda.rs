@@ -28,6 +28,13 @@
 //! keyboard and mouse; `vedere` goes back to view only. Control is refused, and taken away at once, while the board is
 //! busy (a board command running, the lab's lock, the automatic list, a version on trial, a long job); while control is
 //! on, the console shell refuses every line that writes to the video card (`shell::run`). Every answer is a `TXT `.
+//!
+//! P6-460 (PLAN-OS 2.7): ~14 frames a second (10 while the board trains with the screen paced), and files both ways,
+//! only with control on and the board free: `primeste <nume> <octeti> <sha256>` then `bucata <base64>` lines (at most
+//! 16 KiB a line) → SHA-256 checked, written to `primite/` on the stick (`.part`, renamed) → `TXT PRIMIT`;
+//! `trimite <cale>` (only from `primite/`, `auto/`, `raport/` on the stick; never a name with cheie / token / permite /
+//! parola) → `FIS ` + u64 size + SHA-256 + the path, then `FIB ` + u64 offset + bytes (48 KiB each), then `TXT TRIMIS`.
+//! At most 32 MiB either way. Text from the client goes in with `text` (200 characters a message), as before.
 
 use super::remote_crypto::{self, Channel, HELLO_LEN, Hello};
 use super::tcp;
@@ -52,8 +59,28 @@ const PAUSE_MS: u64 = 60_000;
 #[cfg(feature = "qemu-test")]
 const PAUSE_MS: u64 = 3_000;
 const HANDSHAKE_MS: u64 = 15_000;
-/// Time between two looks at the screen (at most 5 frames a second).
-const FRAME_MS: u64 = 200;
+/// Time between two looks at the screen. P6-460 (PLAN-OS 2.7): ~14 frames a second (was 5); while the board trains
+/// with the screen paced (P6-458, 2.4: the desktop at most 10 a second) at most 10 a second.
+const FRAME_MS: u64 = 70;
+const FRAME_MS_PACED: u64 = 100;
+
+/// P6-460 (PLAN-OS 2.7): files through the remote screen, both ways, only while control is on.
+/// Where files from the client land (the stick; never the workstation's own disks: those need Adrian's "da").
+#[cfg(not(feature = "qemu-test"))]
+const FILES_IN: &str = "/usb/primite";
+#[cfg(feature = "qemu-test")]
+const FILES_IN: &str = "/disk/primite";
+/// The only folders a file may be sent FROM (what came in, the automatic list's reports, the gpu journals).
+#[cfg(not(feature = "qemu-test"))]
+const FILES_OUT: &[&str] = &["/usb/primite/", "/usb/auto/", "/usb/raport/"];
+#[cfg(feature = "qemu-test")]
+const FILES_OUT: &[&str] = &["/disk/primite/", "/disk/auto/", "/disk/raport/"];
+/// The largest file either way (it is held whole in RAM).
+const FILE_MAX: u64 = 32 << 20;
+/// The bytes of one `FIB ` message going out.
+const FILE_PIECE: usize = 48 << 10;
+/// Words that mark a secret: a file whose name has one is never sent, wherever it is.
+const SECRET_WORDS: &[&str] = &["cheie", "token", "permite", "parola", "secret", ".key"];
 /// How long one frame may take to leave (a whole 2560×1440 screen of noise is ~15 MB).
 const SEND_MS: u64 = 60_000;
 /// A session ends after this long (the client reconnects if it wants more).
@@ -76,7 +103,8 @@ const CODE_MS: u64 = 120_000;
 const CODE_TRIES: u32 = 3;
 /// The longest `text` in one message (the key queue holds 64).
 const TEXT_MAX: usize = 200;
-const LINE_MAX: usize = 256;
+/// P6-460: long enough for one `bucata <base64>` line (12 KiB of base64 = 9 KiB of file).
+const LINE_MAX: usize = 16 << 10;
 
 fn ip(a: super::Ipv4) -> String {
     format!("{}.{}.{}.{}", a[0], a[1], a[2], a[3])
@@ -505,6 +533,17 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
         }
+        // P6-460: the files asked with `trimite`, already checked by `Control::line`.
+        for path in core::mem::take(&mut control.outgoing) {
+            match send_file(pipe, ch, &path) {
+                Ok(n) => sent += n,
+                Err(None) => return (frames, sent, "clientul nu mai primeste"),
+                Err(Some(why)) => match send_msg(pipe, ch, format!("TXT REFUZAT: {}", why).as_bytes()) {
+                    Some(n) => sent += n,
+                    None => return (frames, sent, "clientul nu mai primeste"),
+                },
+            }
+        }
         if inbox.len() > INBOX_MAX {
             return (frames, sent, "prea multe date de la client");
         }
@@ -533,7 +572,7 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
             }
         }
         if !hidden && (check || now_ms() >= next) {
-            next = now_ms() + FRAME_MS;
+            next = now_ms() + if crate::gfx::framebuffer::paced() { FRAME_MS_PACED } else { FRAME_MS };
             let Some((w, h, px)) = crate::gfx::console::capture_rgb() else {
                 return (frames, sent, "ecranul a disparut");
             };
@@ -584,6 +623,17 @@ struct Control {
     window: Option<crate::ui::server::WindowId>,
     /// P6-451: the seconds left that the window shows now (redrawn when they change).
     shown_s: u64,
+    /// P6-460: the file coming in (`primeste`), and the files to send out (`trimite`, checked).
+    upload: Option<Upload>,
+    outgoing: Vec<String>,
+}
+
+/// P6-460: a file the client sends: its name, size and SHA-256, and what arrived so far.
+struct Upload {
+    name: String,
+    size: usize,
+    sha: [u8; 32],
+    data: Vec<u8>,
 }
 
 impl Drop for Control {
@@ -645,6 +695,21 @@ impl Control {
                 Ok(()) => String::from("TXT OPRESC: antrenarea se opreste la urmatoarea asteptare a placii (ca Esc)"),
                 Err(why) => format!("TXT REFUZAT: {}", why),
             }),
+            "primeste" | "bucata" | "trimite" => {
+                if !CONTROL.load(Ordering::Acquire) {
+                    self.upload = None;
+                    return Some(String::from("TXT CONTROL REFUZAT: fisierele merg doar cu control (`control` si `parola <cod>`)"));
+                }
+                if let Some(why) = busy() {
+                    self.upload = None;
+                    return Some(format!("TXT REFUZAT: {} (fisierele asteapta placa libera)", why));
+                }
+                Some(match self.file_line(cmd, args) {
+                    Ok(Some(a)) => a,
+                    Ok(None) => return None,
+                    Err(e) => format!("TXT REFUZAT: {}", e),
+                })
+            }
             "tasta" | "text" | "mouse" | "clic" | "atingere" => {
                 if !CONTROL.load(Ordering::Acquire) {
                     return Some(String::from("TXT CONTROL REFUZAT: intai `control` si `parola <cod>` (acum doar vedere)"));
@@ -664,6 +729,82 @@ impl Control {
                 Some(String::from("TXT REFUZAT: cerere necunoscuta"))
             }
         }
+    }
+
+    /// P6-460: `primeste <nume> <octeti> <sha256>`, `bucata <base64>`, `trimite <cale>` (control already checked).
+    /// `Ok(None)` = nothing to answer yet (a piece of a file in the middle).
+    fn file_line(&mut self, cmd: &str, args: &[&str]) -> Result<Option<String>, String> {
+        match (cmd, args) {
+            ("primeste", [name, size, sha]) => {
+                self.upload = None;
+                let name = safe_name(name)?;
+                let size = size.parse::<u64>().ok().filter(|n| *n <= FILE_MAX).ok_or_else(|| format!("marimea: un numar de octeti, cel mult {} MiB", FILE_MAX >> 20))?;
+                let sha = unhex32(sha).ok_or("sha256: 64 de cifre hexazecimale")?;
+                crate::info!("telecomanda: primesc fisierul {} ({} octeti)", name, size);
+                self.upload = Some(Upload { name, size: size as usize, sha, data: Vec::with_capacity(size as usize) });
+                if size == 0 {
+                    return self.finish_upload().map(Some);
+                }
+                Ok(Some(format!("TXT ASTEPT: {} octeti (`bucata <base64>`)", size)))
+            }
+            ("bucata", [b64]) => {
+                let Some(up) = self.upload.as_mut() else { return Err(String::from("`bucata` fara `primeste` inainte")) };
+                let bytes = base64_decode(b64).ok_or_else(|| {
+                    String::from("bucata nu e base64")
+                });
+                let bytes = match bytes {
+                    Ok(b) => b,
+                    Err(e) => {
+                        self.upload = None;
+                        return Err(e);
+                    }
+                };
+                if up.data.len() + bytes.len() > up.size {
+                    self.upload = None;
+                    return Err(String::from("au venit mai multi octeti decat s-a spus; fisierul a fost lasat"));
+                }
+                up.data.extend_from_slice(&bytes);
+                if up.data.len() == up.size { self.finish_upload().map(Some) } else { Ok(None) }
+            }
+            ("trimite", [path]) => {
+                let size = check_out(path)?;
+                crate::info!("telecomanda: trimit fisierul {} ({} octeti)", path, size);
+                self.outgoing.push(String::from(*path));
+                Ok(None)
+            }
+            _ => Err(String::from("folosire: primeste <nume> <octeti> <sha256> / bucata <base64> / trimite <cale>")),
+        }
+    }
+
+    /// P6-460: the whole file arrived: SHA-256 checked, written through `<nume>.part` renamed at the end.
+    fn finish_upload(&mut self) -> Result<String, String> {
+        use cyber_crypto::{Digest, sha2::Sha256};
+        let up = self.upload.take().ok_or("niciun fisier in lucru")?;
+        let mut sum = [0u8; 32];
+        let mut h = Sha256::new();
+        h.update(&up.data);
+        h.finish_into(&mut sum);
+        if sum != up.sha {
+            crate::warn!("telecomanda: fisierul {}: SHA-256 diferit, lasat", up.name);
+            return Err(format!("{}: SHA-256 diferit (fisierul s-a stricat pe drum); nu s-a scris nimic", up.name));
+        }
+        let fe = |e: crate::fs::FsError| format!("{}: {}", FILES_IN, e.message());
+        crate::fs::create_dirs(FILES_IN).map_err(fe)?;
+        let path = format!("{}/{}", FILES_IN, up.name);
+        let part = format!("{}.part", path);
+        let _ = crate::fs::remove(&part);
+        crate::fs::create(&part, crate::fs::Kind::File).map_err(fe)?;
+        let mut at = 0usize;
+        while at < up.data.len() {
+            let end = (at + (1 << 20)).min(up.data.len());
+            crate::fs::write(&part, at as u64, &up.data[at..end]).map_err(fe)?;
+            at = end;
+        }
+        let _ = crate::fs::remove(&path);
+        crate::fs::rename(&part, &path).map_err(fe)?;
+        let _ = crate::fs::flush(FILES_IN);
+        crate::info!("telecomanda: fisier primit: {} ({} octeti, SHA-256 verificat)", path, up.size);
+        Ok(format!("TXT PRIMIT: {} ({} octeti, SHA-256 verificat)", path, up.size))
     }
 
     fn ask(&mut self) -> String {
@@ -803,6 +944,126 @@ fn room_for_keys(n: usize) -> bool {
     true
 }
 
+/// P6-460: a received file's name: letters, digits, `.`, `_`, `-`, at most 64, not starting with a dot, no secret word.
+fn safe_name(name: &str) -> Result<String, String> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('.')
+        && !name.ends_with(".part")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if !ok {
+        return Err(String::from("numele: litere, cifre, `.`, `_`, `-`, cel mult 64, fara `/` si fara punct la inceput"));
+    }
+    if is_secret(name) {
+        return Err(String::from("numele arata a cheie (cheie, token, permite, parola): nu se primeste prin telecomanda"));
+    }
+    Ok(String::from(name))
+}
+
+fn is_secret(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|w| low.contains(w))
+}
+
+/// P6-460: a file that may go out: under one of [`FILES_OUT`], no `..`, no secret word in it, a file, at most
+/// [`FILE_MAX`]. `Ok(size)`.
+fn check_out(path: &str) -> Result<u64, String> {
+    if !FILES_OUT.iter().any(|r| path.starts_with(r)) || path.split('/').any(|p| p == ".." || p == ".") {
+        return Err(format!("se trimit doar fisiere din {}", FILES_OUT.join(", ")));
+    }
+    if is_secret(path) {
+        return Err(String::from("fisierul arata a cheie (cheie, token, permite, parola): nu pleaca prin telecomanda"));
+    }
+    match crate::fs::kind(path) {
+        Ok(crate::fs::Kind::File) => {}
+        Ok(_) => return Err(format!("{}: nu e un fisier", path)),
+        Err(e) => return Err(format!("{}: {}", path, e.message())),
+    }
+    let size = crate::fs::size(path).map_err(|e| format!("{}: {}", path, e.message()))?;
+    if size > FILE_MAX {
+        return Err(format!("{}: {} MiB, peste {} MiB", path, size >> 20, FILE_MAX >> 20));
+    }
+    Ok(size)
+}
+
+/// P6-460: a file to the client: `FIS ` + u64 size + SHA-256 (32) + the path, then `FIB ` + u64 offset + bytes, then
+/// `TXT TRIMIS`. `Err(None)` = the client is gone; `Err(Some(why))` = refused (nothing sent).
+fn send_file(pipe: &mut dyn Pipe, ch: &mut Channel, path: &str) -> Result<usize, Option<String>> {
+    use cyber_crypto::{Digest, sha2::Sha256};
+    let size = check_out(path).map_err(Some)?;
+    let data = crate::fs::read_all(path).map_err(|e| Some(format!("{}: {}", path, e.message())))?;
+    if data.len() as u64 != size {
+        return Err(Some(format!("{}: s-a schimbat cat il citeam", path)));
+    }
+    let mut sum = [0u8; 32];
+    let mut h = Sha256::new();
+    h.update(&data);
+    h.finish_into(&mut sum);
+    let mut head = Vec::from(&b"FIS "[..]);
+    head.extend_from_slice(&size.to_le_bytes());
+    head.extend_from_slice(&sum);
+    head.extend_from_slice(path.as_bytes());
+    let mut sent = send_msg(pipe, ch, &head).ok_or(None)?;
+    for (i, piece) in data.chunks(FILE_PIECE).enumerate() {
+        let mut body = Vec::with_capacity(12 + piece.len());
+        body.extend_from_slice(b"FIB ");
+        body.extend_from_slice(&((i * FILE_PIECE) as u64).to_le_bytes());
+        body.extend_from_slice(piece);
+        sent += send_msg(pipe, ch, &body).ok_or(None)?;
+    }
+    sent += send_msg(pipe, ch, format!("TXT TRIMIS: {} ({} octeti)", path, size).as_bytes()).ok_or(None)?;
+    crate::info!("telecomanda: fisier trimis: {} ({} octeti)", path, size);
+    Ok(sent)
+}
+
+fn unhex32(s: &str) -> Option<[u8; 32]> {
+    let b = s.as_bytes();
+    if b.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        let hi = (b[2 * i] as char).to_digit(16)?;
+        let lo = (b[2 * i + 1] as char).to_digit(16)?;
+        out[i] = (hi * 16 + lo) as u8;
+    }
+    Some(out)
+}
+
+/// Standard base64 (RFC 4648, `+/`, `=` padding) to bytes; None for anything else. Our own small decoder.
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if b.len() % 4 != 0 {
+        return None;
+    }
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let mut out = Vec::with_capacity(b.len() / 4 * 3);
+    for (q, quad) in b.chunks(4).enumerate() {
+        let last = q + 1 == b.len() / 4;
+        let pad = quad.iter().rev().take_while(|c| **c == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut n = 0u32;
+        for (i, c) in quad.iter().enumerate() {
+            let v = if i >= 4 - pad { 0 } else { val(*c)? };
+            n = (n << 6) | v;
+        }
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&bytes[..3 - pad]);
+    }
+    Some(out)
+}
+
 /// A control message into the kernel's queues (only while control is on).
 fn input(cmd: &str, args: &[&str], rest: &str) -> Result<(), String> {
     use crate::drivers::keyboard::{Key, push_key};
@@ -901,6 +1162,16 @@ pub fn self_test() {
     assert_eq!(key_named("Ctrl-c"), Some(Key::Ctrl('c')));
     assert_eq!(key_named("Ctrl-cc"), None);
     assert_eq!(key_named("Altceva"), None);
+    // P6-460 (PLAN-OS 2.7): the files' helpers.
+    assert_eq!(base64_decode("TWFu").as_deref(), Some(&b"Man"[..]));
+    assert_eq!(base64_decode("TWE=").as_deref(), Some(&b"Ma"[..]));
+    assert_eq!(base64_decode("TQ==").as_deref(), Some(&b"M"[..]));
+    assert_eq!(base64_decode("").as_deref(), Some(&b""[..]));
+    assert!(base64_decode("TQ=").is_none() && base64_decode("T===").is_none() && base64_decode("TQ==TWFu").is_none() && base64_decode("TW!u").is_none(), "telecomanda: base64 stricat");
+    assert!(safe_name("raport-1.txt").is_ok() && safe_name("../x").is_err() && safe_name(".ascuns").is_err() && safe_name("a/b").is_err(), "telecomanda: numele");
+    assert!(safe_name("telecomanda.cheie").is_err() && safe_name("github.token").is_err() && safe_name("x.part").is_err(), "telecomanda: cheile nu se primesc");
+    assert!(check_out("/etc/parola").is_err() && check_out(&format!("{}../telecomanda.cheie", FILES_OUT[0])).is_err() && check_out(&format!("{}permite-test-placa", FILES_OUT[0])).is_err(), "telecomanda: ce nu pleaca");
+    assert!(FRAME_MS <= 100 && FRAME_MS >= 66 && FRAME_MS_PACED == 100, "telecomanda: 10-15 cadre pe secunda");
     let mut c = Control::default();
     assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: fara control nu ajung tastele");
     // P6-458: `opreste-antrenarea` only while a board command runs; taken once, cleared when the command ends.
