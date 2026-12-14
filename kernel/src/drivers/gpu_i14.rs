@@ -18479,6 +18479,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         step, last_step(), lw.len(), mean_f32(lw), if hw.is_empty() { 0 } else { hw.iter().sum::<u64>() / hw.len() as u64 },
                         used >> 20, mapped >> 20, walk, row
                     ));
+                    // P6-473 (C-201 p.2 b): the watchdog on its own core, armed or not and fed since the last row.
+                    crate::shell::auto::progress(&format!("#513 pasul {}: {}", step, crate::hw::paznic_nucleu::checkpoint_line()));
                 }
                 // The checkpoint is not part of the next step's time; the list's clock sees progress.
                 prev_done = crate::time::since_boot_us();

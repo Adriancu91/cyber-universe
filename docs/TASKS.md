@@ -18,7 +18,7 @@ Reguli:
 
 - [x] **P6-474 CI roșu pe `main` (`a2cb3b9`)**: `kronos-gpu-antrenare-513-buget` număra și rândul modelului de la capăt
   (P6-471) printre punctele de control („punctele acestei porniri 2” în loc de 1); acum numără doar punctele, QEMU trecut. Plan: `docs/plans/P6-474.md`.
-- [~] **C-201 = revizia de seară** (preluat 14 dec 20:40, sesiunea OS; punctele 1 și 2 sunt ale OS-ului).
+- [x] **C-201 = revizia de seară** (punctele OS gata; preluat 14 dec 20:40, sesiunea OS; punctele 1 și 2 sunt ale OS-ului).
   - [x] **P6-471** p.1 punctul de control nu mai e un singur loc: (a) o rulare nu scrie peste punctul altei rulări decât
     cu modelul lui scos (`model_513_pas_<pas>*.kgr` cu `sursa` lui) sau cu acordul listei `antrenare punct-nou` (o dată,
     pentru exact acel punct), altfel REFUZAT înainte de primul pas; (b) probele (≤ 26 000 de pași) scriu în
@@ -28,8 +28,9 @@ Reguli:
   - [x] **P6-472** p.2 răspuns punct cu punct: (a) excepțiile procesorului în listă repornesc (nu mai „SISTEM OPRIT”),
     QEMU `auto-exceptie`; (c) fereastra limitelor luată la pornire; (d) runde de hub ratate la rând = rând `pe parcurs`;
     (b) paznicul pe nucleu cere cheia lui Adrian. Plan: `docs/plans/P6-472.md`.
-  - [ ] **P6-473** p.2 b, restul: rândul paznicului pe nucleu `pe parcurs` (armat / hrănit) la fiecare punct de control al
-    unei rulări lungi. Armarea fără cheia lui Adrian = prag de siguranță = aștept „da”.
+  - [x] **P6-473** p.2 b, restul: rândul paznicului pe nucleu `pe parcurs` (ARMAT + hrănit de K ori / NEHRANIT / NEARMAT)
+    la fiecare punct de control al unei rulări lungi; QEMU `paznic-nucleu`, `antrenare-model-513`. Armarea fără cheia lui
+    Adrian = prag de siguranță = aștept „da”. Plan: `docs/plans/P6-473.md`.
 - [x] **C-200 = oprirea de urgență prin hub** (preluat 14 dec 08:37, sesiunea OS; prioritate: înaintea oricărei alte nopți în OS).
   - [x] **P6-463** nivelurile 1–3: firul nucleului citește `live/urgenta.md` din hub la ~2 min de la fiecare pornire, înaintea
     listei; `opreste` = antrenarea #513 se oprește la locul bugetului (pasul în lucru, punctul de control, reluabilă), lista
