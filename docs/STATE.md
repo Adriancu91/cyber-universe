@@ -6,26 +6,22 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-14 08:37 – ~09:20 RO** — (c) comanda **C-200** (oprirea de urgență prin hub, prioritate înaintea oricărei
-  nopți în OS): **P6-463** (`b1a724e` [candidat]) și **P6-464** (`8a2f44f` [candidat]). Planuri: `docs/plans/P6-463.md`,
-  `docs/plans/P6-464.md`.
-  - P6-463: firul nucleului (`kernel/src/shell/urgenta.rs`) pornit la fiecare pornire, înaintea listei, citește
-    `live/urgenta.md` din hub la ~2 min și răspunde pe același rând (`preluat` / `gata` / `refuzat`, `gh-trimite --urgenta`).
-    `opreste` = #513 se oprește la locul bugetului (pasul în lucru + punctul de control, reluabil), lista se închide;
-    `opreste-acum` = fără punct nou (Esc ≤ 20 s, discurile golite); `reporneste` = 0xCF9 întâi. Toate = repornire, niciodată
-    stingere. Număr o singură dată (jurnalul `hub/urgenta.txt`), text străin `refuzat`, fără token / rețea = mesaj la
-    pornire, în mașini virtuale doar cu `hub/urgenta-si-in-vm`. `urgenta stare` în terminal.
-  - P6-464: `ore-max N` (1–168 h) în `auto/teste.txt`, obligatoriu lângă un rând #513 de peste 4 000 de pași (altfel
-    refuzat); depășit → nivelul 1 singur; pașii pe oră sub jumătate din prima oră 60 min → nivelul 1 + motivul; rândul
-    `oprire de urgenta: … · ore-max: N` pe ecran și în raport.
-  - QEMU: `urgenta`, `auto-urgenta` (noi), `boot`, `auto`, `auto-reluare`, `auto-ramai`, `auto-placa`, `auto-intrerupt`,
-    `auto-telecomanda`, `ghpush` — toate trecute; `tools/build.sh` verde. CI 703 (`b1a724e`) / 704 (`8a2f44f`) porniți.
-  - Proba scurtă pe placă (C-200, aprobată de decizia 11 dec 08:29 ca test OS) = CERERE DE PROBĂ în hub pe `8a2f44f`:
-    lista `ore-max 1` + rândul `test-placa --baza --lot-513 6 --pasi-513 8000 --punct-513 500` (~10 min), oprit de centru cu
-    `- <nr> · nou · opreste · proba C-200` în `live/urgenta.md`. Așteptat: `preluat` → `OPRITA DE URGENTA … punctul de
-    control scris` → `gata` → placa în Windows.
-- **2026-12-14 06:35 – ~07:15 RO** — 3.3 = P6-461 (`920e19f` [candidat]) și 2.7 b = P6-462 (`0c041a5`).
-- Sesiunile 14 dec 04:35 (P6-459 / P6-460) și mai vechi: `docs/jurnal/2026-12.md`.
+- **2026-12-14 10:40 – ~12:35 RO** — (b) PREDAREA Cyber-GPU **scurgerea #513** (`31c1349`, nota centrului C-197 14 dec
+  07:40: „prioritate înaintea oricărei alte nopți”): **P6-465** (`8cd624c` [candidat]). Plan: `docs/plans/P6-465.md`.
+  - `kernel/Cargo.toml`: cele 5 crate-uri `cyber-gpu` `e967e32` → `31c1349` (profilul pasului ține cel mult 2 048 de
+    pași într-un singur bloc, în loc de un bloc de 3 952 o pe pas = cei ~75 MiB la 20 000 de pași din noaptea 13→14).
+  - `drivers/pasi513_serii.rs` (nou): seriile noastre pe pas (~392 o pe pas) primesc loc pentru toți pașii **înaintea
+    pașilor** (rândul nou `seriile pe pas rezervate inaintea pasilor (P6-465, C-197): N pasi, K KiB`); un refuz = rând,
+    seriile cresc ca înainte. Rândul `pe parcurs`: în plus `lista libera N noduri pe pas (media ferestrei)`.
+  - QEMU `memorie` (testul cerut de centru): martorul fără limită +31 612 KiB pe 5 000 de pași (proba vede scurgerea);
+    50 000 de pași × 494 de lansări: heap 46 898 → 46 898 KiB (**+0 KiB**), lista liberă 38 → 38 noduri pe pas.
+    Plus `kronos-gpu-antrenare-513-pasi` și `-punct` (bucla reală, SIMULARE); `tools/build.sh` verde.
+  - CERERE DE PROBĂ în hub pe `8cd624c` (scurtă, ziua; noaptea cu reparația o hotărăște centrul): lista `ceas 60`,
+    `ore-max 1`, rândul `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000` (~25 min). Așteptat: heap-ul
+    din rândurile `pe parcurs` crește ≤ 2 MiB între primul și ultimul (R-S1 ≤ 0,5 KiB × pași ≈ 9,8 MiB), pasul mediu în
+    ultima fereastră ≤ 110 % din prima, nodurile pe pas la fel ca la primul rând, 20 000 / 20 000, `TRECE`.
+- **2026-12-14 08:37 – ~09:20 RO** — C-200: P6-463 (`b1a724e`) și P6-464 (`8a2f44f`), oprirea de urgență prin hub + `ore-max`.
+- Sesiunile 14 dec 06:35 (P6-461 / P6-462) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -49,7 +45,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `8a2f44f` (P6-458 … P6-464; un roșu = întâi aici). **C-200 gata în cod** (P6-463 / P6-464;
+  **Sesiunea următoare:** CI pe `8cd624c` (P6-458 … P6-465; un roșu = întâi aici). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
   proba pe placă o pornește centrul). C-199: PREDAREA Navigator (`cyber_js`, J3) e în hub — după C-198 (C-199 o pune după).
   C-198: 2.4, 3.2, 3.3 gata în cod,
   2.7 a + b gata. **2.3 c** doar după ce laboratorul confirmă forma releului (P6-455 §6). Următorul din „Pe sesiuni”:
