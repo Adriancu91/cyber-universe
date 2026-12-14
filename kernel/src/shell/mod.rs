@@ -20,6 +20,7 @@ pub mod antrenare_date_w2;
 pub mod antrenare_copiaza_date;
 pub mod antrenare_copiaza_pachet;
 pub mod antrenare_model513;
+pub mod reluare; // P6-459 (C-198 3.2): resume after a cut, stay on, rotation of the models
 pub mod agentplaca;
 pub mod auto;
 pub mod copii; // P6-TUF-41: backups on the stick
@@ -320,6 +321,8 @@ fn dispatch(line: &str) -> bool {
             ["model-513", rest @ ..] => antrenare_model513::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-444 (C-197 note 13 Dec 04:15): the last #513 checkpoint at a glance (step, SHA-256), also in the list.
             ["punct-513"] => antrenare_model513::punct_513().iter().for_each(|r| out!("{}\n", r)),
+            // P6-459 (C-198 3.2): the old #513 models next to the checkpoint; deletes only with Adrian's key.
+            ["roteste", rest @ ..] => reluare::roteste(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-157 (C-161 points 3 + 5): a whole small training run on Kronos's data, on the processor, with checkpoint.
             ["mini", rest @ ..] => antrenare_mini::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-363 (C-170 U3 b): gradient accumulation in the board's list, SIMULARE only.

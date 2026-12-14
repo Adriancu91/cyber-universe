@@ -85,6 +85,14 @@
   Test: scenariul `raport` (build `test-raport`: în QEMU raportul merge pe `/disk`): raportul automat (eroarea de test de la pornire)
   și cel manual, `tools/after-raport.sh` le citește cu `mtools` (fsck curat, secțiunile, niciun token); filtrul are și un test la pornire.
 - **`cat` și fișierele secrete (P6-23):** `cat /usb/claude.key` (sau `github.token`) nu afișează nimic: „fisier secret”.
+- **Reluarea după pană și rotirea (P6-459, C-198 pasul 3.2):** `reluare.rs`. În lista automată: `reia N` (1–5) = la o
+  pornire care găsește lista tăiată, dacă rândul tăiat e o antrenare #513 cu puncte (`--pasi-513 N … --punct-513 M`) și
+  punctul de pe discul propriu e neterminat, lista continuă de la acel rând, în același raport (`== RELUARE k din N`);
+  altfel INTRERUPT, ca înainte. `ramai` = după listă OS-ul rămâne pornit, fără repornire. `antrenare roteste
+  [--pastreaza K]` = modelele vechi `model_513_pas_<N>.kgr` de lângă punct (rămân cele mai noi K); șterge doar cu cheia
+  lui Adrian `hub/permite-rotire`, altfel doar arată. Depinde de `auto.rs`, `punct_control.rs` (antetul punctului).
+  Test: `auto` (verificările fără disc), `auto-reluare` (pana simulată), `auto-ramai` (rămâne pornit + rotirea cu cheia).
+  Idee: reluarea joburilor din cozile de calcul de la ultimul punct; codul nostru.
 - **Modul automat (P6-41, comanda C-53):** `auto.rs`. La pornire, înainte de desktop, dacă există `/usb/auto/teste.txt`, rulează
   comenzile din lista albă (doar citire, inclusiv `gpu tur` din P6-42; tot ce conține `--scrie`, `gpu i6`, `gpu lant`, `reboot` = refuzat), scrie `auto/raport-<AAAALLZZ-HHMM>.txt`
   pe loc (inclusiv ce scriu programele pornite cu `run`, prin `program_output` din apelul de sistem `write`), redenumește lista în

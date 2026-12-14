@@ -137,41 +137,81 @@ pub fn run_if_present() {
     let Ok(bytes) = fs::read_all(&list) else { return };
     let marker = format!("{}/in-lucru.txt", DIR);
     let stamp = date_stamp();
-    if let Ok(prev) = fs::read_all(&marker) {
-        interrupted(&list, &marker, String::from_utf8_lossy(&prev).trim(), &stamp);
-    }
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let plan = parse(&text);
+    // P6-459 (C-198 3.2): a cut-off list goes on from its #513 training row when the list asks (`reia N`) and the
+    // checkpoint on the own disk is unfinished; otherwise the old INTRERUPT.
+    let mut resumed: Option<(usize, String, String)> = None;
+    if let Ok(prev) = fs::read_all(&marker) {
+        let prev = String::from(String::from_utf8_lossy(&prev).trim());
+        let old = if prev.starts_with(DIR) { fs::read_all(&prev).map(|b| String::from_utf8_lossy(&b).into_owned()).ok() } else { None };
+        let why = match old {
+            Some(old) => match super::reluare::decide(&old, &plan.commands, plan.resumes, super::reluare::point_on_disk()) {
+                Ok((idx, line)) => {
+                    resumed = Some((idx, line, prev.clone()));
+                    None
+                }
+                Err(why) => Some(why),
+            },
+            None => Some(String::from("raportul rularii taiate nu se citeste")),
+        };
+        if let Some(why) = why {
+            if plan.resumes > 0 {
+                say(&format!("auto: lista cere reluarea (reia {}), dar NU se reia: {}\n", plan.resumes, why));
+            }
+            interrupted_why(&list, &marker, &prev, &stamp, (plan.resumes > 0).then_some(why.as_str()), plan.stay_on);
+            return;
+        }
+    }
 
-    let report = free_name(&format!("{}/raport-{}", DIR, stamp));
-    let mut out = Report::create(&report);
+    let report = match &resumed {
+        Some((_, _, old)) => old.clone(),
+        None => free_name(&format!("{}/raport-{}", DIR, stamp)),
+    };
+    let mut out = if resumed.is_some() { Report::open(&report) } else { Report::create(&report) };
     *LIST_REPORT.lock() = Some(report.clone());
     say(&format!("auto: lista {}: {} comenzi, ceasul de siguranta {} {}\n", list, plan.commands.len(), plan.limit, plan.unit));
     arm(plan.limit_ms);
     let _ = fs::create(&marker, Kind::File).and_then(|_| fs::write(&marker, 0, report.as_bytes()).map(|_| ())).and_then(|_| fs::flush(&marker));
 
-    out.add(&format!(
-        "== bucla automata: raport Cyber Universe OS ==\nlista: {}\nnucleu: cyber-universe {} (cyber-gpu {})\n",
-        list,
-        env!("CARGO_PKG_VERSION"),
-        crate::drivers::gpu::CYBER_GPU_REV
-    ));
-    if let Ok(v) = fs::read_all("/usb/VERSIUNE") {
-        out.add(&format!("/usb/VERSIUNE: {}\n", String::from_utf8_lossy(&v).lines().next().unwrap_or("").trim()));
-    }
-    out.add(&format!("pornit: {} · ceasul de siguranta: {} {}\n", now_text(), plan.limit, plan.unit));
-    for w in &plan.warnings {
-        out.add(&format!("atentie: {}\n", w));
-    }
-    if plan.stay_ms > 0 {
-        out.add(&format!("dupa lista: OS-ul ramane pornit {} cu telecomanda (ecranul prin retea), apoi reporneste\n", plan.stay_text));
+    let first_row = match &resumed {
+        Some((idx, line, _)) => {
+            say(&format!("auto: {}\n", line));
+            out.add(&format!("\n{}\n(pornirea din {}: calculatorul s-a oprit in timpul acestui rand; randurile de dinainte nu se mai ruleaza)\n", line, now_text()));
+            *idx
+        }
+        None => 0,
+    };
+    if resumed.is_none() {
+        out.add(&format!(
+            "== bucla automata: raport Cyber Universe OS ==\nlista: {}\nnucleu: cyber-universe {} (cyber-gpu {})\n",
+            list,
+            env!("CARGO_PKG_VERSION"),
+            crate::drivers::gpu::CYBER_GPU_REV
+        ));
+        if let Ok(v) = fs::read_all("/usb/VERSIUNE") {
+            out.add(&format!("/usb/VERSIUNE: {}\n", String::from_utf8_lossy(&v).lines().next().unwrap_or("").trim()));
+        }
+        out.add(&format!("pornit: {} · ceasul de siguranta: {} {}\n", now_text(), plan.limit, plan.unit));
+        for w in &plan.warnings {
+            out.add(&format!("atentie: {}\n", w));
+        }
+        if plan.stay_ms > 0 {
+            out.add(&format!("dupa lista: OS-ul ramane pornit {} cu telecomanda (ecranul prin retea), apoi reporneste\n", plan.stay_text));
+        }
+        if plan.stay_on {
+            out.add("dupa lista: OS-ul ramane pornit, fara repornire (`ramai`, C-198 3.2)\n");
+        }
+        if plan.resumes > 0 {
+            out.add(&format!("dupa o pana: antrenarea #513 cu puncte se reia de la ultimul punct, de cel mult {} ori (`reia`, C-198 3.2)\n", plan.resumes));
+        }
     }
 
     let start = crate::time::uptime_ms().unwrap_or(0);
     let (mut ran, mut refused) = (0usize, 0usize);
     let mut refused_notes = 0usize;
     let total = plan.commands.len();
-    for (i, cmd) in plan.commands.iter().enumerate() {
+    for (i, cmd) in plan.commands.iter().enumerate().skip(first_row) {
         out.add(&format!("\n== [{}/{}] {} ==\n", i + 1, total, cmd));
         // P6-391 (centre note 7 Dec 06:03): the kernel heap before every command, so a command that keeps memory shows.
         out.add(&heap_line("inainte"));
@@ -274,11 +314,35 @@ pub fn run_if_present() {
     out.add(&raport::build("bucla automata (dupa lista)"));
     say(&format!("auto: {}; raport: {}\n", summary, report));
     out.add(&format!("\n{}\n", summary));
+    if plan.stay_on {
+        stay_on(&mut out, &list, &marker, &stamp, plan.stay_ms > 0);
+        return;
+    }
     if plan.stay_ms > 0 {
         stay(&mut out, &list, &marker, &stamp, plan.stay_ms, &plan.stay_text);
         return;
     }
     finish(&list, &marker, &stamp);
+}
+
+/// P6-459 (C-198 3.2): `ramai` = after the list the OS stays on without the restart: the list closed, the safety clock
+/// off, the boot goes on to the desktop (and the hub's queue, when its switch is on). With `telecomanda <minute>` too,
+/// the remote screen is started and stays (no time limit).
+fn stay_on(out: &mut Report, list: &str, marker: &str, stamp: &str, remote: bool) {
+    if remote {
+        let line = match crate::net::telecomanda::start(crate::net::telecomanda::PORT_DEFAULT) {
+            Ok(started) => format!("auto: dupa lista: {}\n", started),
+            Err(why) => format!("auto: dupa lista: telecomanda NU a pornit ({})\n", why),
+        };
+        say(&line);
+        out.add(&line);
+    }
+    DEADLINE_MS.store(0, Ordering::Relaxed);
+    close_list(list, marker, stamp);
+    let line = "auto: dupa lista: OS-ul ramane pornit (ramai), fara repornire\n";
+    say(line);
+    out.add(line);
+    crate::info!("auto: lista terminata, OS-ul ramane pornit (ramai)");
 }
 
 /// P6-404 (C-189 step 5): the list asked the OS to stay on after it (`telecomanda <minute>`): the remote screen is
@@ -325,10 +389,14 @@ struct Plan {
     /// screen started, then restarts; `stay_text` says it for the report ("30 min").
     stay_ms: u64,
     stay_text: String,
+    /// P6-459 (C-198 3.2): `ramai` = after the list the OS stays on, no restart.
+    stay_on: bool,
+    /// P6-459: `reia N` = after a cut, the #513 training row goes on from its checkpoint, at most N times.
+    resumes: usize,
 }
 
 fn parse(text: &str) -> Plan {
-    let mut p = Plan { commands: Vec::new(), limit: DEFAULT_MINUTES, unit: "min", limit_ms: DEFAULT_MINUTES * 60_000, warnings: Vec::new(), stay_ms: 0, stay_text: String::new() };
+    let mut p = Plan { commands: Vec::new(), limit: DEFAULT_MINUTES, unit: "min", limit_ms: DEFAULT_MINUTES * 60_000, warnings: Vec::new(), stay_ms: 0, stay_text: String::new(), stay_on: false, resumes: 0 };
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -351,6 +419,12 @@ fn parse(text: &str) -> Plan {
                     p.stay_text = format!("{} min", m);
                 }
                 _ => p.warnings.push(format!("`{}`: minute intre 1 si {}; OS-ul nu ramane pornit dupa lista", line, MAX_MINUTES)),
+            },
+            // P6-459 (C-198 3.2): settings of the list, not commands.
+            ["ramai"] => p.stay_on = true,
+            ["reia", n] if n.parse::<usize>().is_ok() => match n.parse::<usize>() {
+                Ok(k) if (1..=super::reluare::MAX_RESUMES).contains(&k) => p.resumes = k,
+                _ => p.warnings.push(format!("`{}`: intre 1 si {} reluari; fara reluare", line, super::reluare::MAX_RESUMES)),
             },
             #[cfg(feature = "test-auto")]
             ["telecomanda-test-secunde", n] if n.parse::<u64>().is_ok() => {
@@ -439,6 +513,10 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["antrenare", "copiaza-pachet"] => Ok(()),
         ["antrenare", "model-513"] => Ok(()),
         ["antrenare", "punct-513"] => Ok(()),
+        // P6-459 (C-198 3.2): deletes only with Adrian's key `hub/permite-rotire`, else it only shows.
+        ["antrenare", "roteste"] => Ok(()),
+        ["antrenare", "roteste", "--pastreaza", k] if k.parse::<usize>().is_ok() => Ok(()),
+        ["antrenare", "roteste", ..] => Err("in lista doar `antrenare roteste` sau `antrenare roteste --pastreaza K`"),
         ["antrenare", "model-513", ..] => Err("in lista doar `antrenare model-513` (ultimul punct de control #513)"),
         ["antrenare", "copiaza-date", ..] => Err("in lista doar `antrenare copiaza-date` (de pe stick, /usb/antrenare/date)"),
         ["antrenare", "copiaza-pachet", ..] => Err("in lista doar `antrenare copiaza-pachet` (de pe stick, /usb/antrenare/pachet)"),
@@ -624,7 +702,8 @@ fn sim_e10_row(text: &mut String, second: &str) -> String {
 }
 
 /// The last run was cut off (safety clock or a hang): note it, rename the list, restart. Never runs the list again.
-fn interrupted(list: &str, marker: &str, report: &str, stamp: &str) -> ! {
+/// P6-459: `not_resumed` = why a list that asked `reia` was not resumed; `stay_on` (`ramai`) = no restart after (returns).
+fn interrupted_why(list: &str, marker: &str, report: &str, stamp: &str, not_resumed: Option<&str>, stay_on: bool) {
     say(&format!("auto: rularea trecuta a fost INTRERUPTA (raport {}); lista nu se mai ruleaza\n", report));
     let path = if report.starts_with(DIR) && fs::kind(report).is_ok() { String::from(report) } else { free_name(&format!("{}/raport-{}", DIR, stamp)) };
     let mut out = Report::open(&path);
@@ -633,6 +712,9 @@ fn interrupted(list: &str, marker: &str, report: &str, stamp: &str) -> ! {
          gasit la pornirea din {}; lista redenumita, nu se reia.\n",
         now_text()
     ));
+    if let Some(why) = not_resumed {
+        out.add(&format!("lista cerea reluarea (`reia`), dar nu s-a reluat: {}\n", why));
+    }
     // C-195 point 3: a working `paznic proba` ends exactly like this (the chipset restarts the machine).
     if crate::hw::tco::last_reset_by_watchdog() {
         say("auto: ultima repornire a venit de la ceasul de paza (TCO)\n");
@@ -651,6 +733,13 @@ fn interrupted(list: &str, marker: &str, report: &str, stamp: &str) -> ! {
             ));
         }
         let _ = fs::rename(&probe, &free_name(&format!("{}/paznic-nucleu-proba-citit-{}", DIR, stamp)));
+    }
+    if stay_on {
+        DEADLINE_MS.store(0, Ordering::Relaxed);
+        close_list(list, marker, stamp);
+        say("auto: dupa intrerupere: OS-ul ramane pornit (ramai), fara repornire\n");
+        out.add("dupa intrerupere: OS-ul ramane pornit (`ramai`), fara repornire\n");
+        return;
     }
     finish(list, marker, stamp)
 }
@@ -823,11 +912,14 @@ pub(super) fn say(text: &str) {
 /// Boot-time self test of the allow-list (every `auto` test build).
 #[cfg(feature = "test-auto")]
 pub fn self_test() {
-    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare copiaza-pachet", "antrenare model-513", "antrenare punct-513"] {
+    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare copiaza-pachet", "antrenare model-513", "antrenare punct-513", "antrenare roteste", "antrenare roteste --pastreaza 2"] {
         assert!(allowed(ok).is_ok(), "auto: `{}` trebuia permis", ok);
     }
-    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare punct-513 /disk/x.ck", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
+    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare punct-513 /disk/x.ck", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
     crate::info!("test: lista alba a modului automat OK");
+    super::reluare::self_test();
+    let p = parse("reia 2\nramai\nuptime\nreia 9\n");
+    assert!(p.resumes == 2 && p.stay_on && p.commands.len() == 1 && p.warnings.len() == 1, "auto: reia / ramai");
 }

@@ -1,0 +1,213 @@
+//! P6-459 (C-198 step 3.2): the OS keeps a long training going on its own.
+//!
+//! - **Resume after a cut** (`reia N` in the automatic list): a boot that finds the list cut off (the marker
+//!   `auto/in-lucru.txt`) looks at the command the report says was running (`in lucru (inceput): …`). When it is a #513
+//!   training row with checkpoints (`--pasi-513 N … --punct-513 M`) and the checkpoint on the own disk is unfinished
+//!   (same kind, step 1 … N-1, not stopped at the recipe's budget), the list goes on from that row — the row itself
+//!   continues from the checkpoint (P6-426: same weights, m, v, the same batches) — at most N times per list (counted
+//!   in the report, `== RELUARE k din N`). Anything else = the old way: INTRERUPT, list renamed, restart.
+//!   Without `reia` in the list nothing changes (the centre decides per list).
+//! - **Stay on** (`ramai` in the list, `auto.rs`): after the list the OS stays on, without the restart.
+//! - **Rotation** (`antrenare roteste [--pastreaza K]`): the models `model_513_pas_<N>.kgr` (+ `.ref`) next to the
+//!   checkpoint; the newest K stay (default 3). It only SHOWS what would go, unless Adrian's key
+//!   `hub/permite-rotire` is on the stick (deleting needs his separate "da", `REGULI.md` §7). The checkpoint itself is
+//!   never touched (its safe rewrite already keeps only the last whole version).
+//!
+//! Idea: checkpoint/restart of batch jobs (job schedulers requeue a job that dies, it restarts from its checkpoint);
+//! our own code and format.
+
+use crate::fs;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// The most resumes a list may ask for.
+pub const MAX_RESUMES: usize = 5;
+/// The report's line before every resumed part (counted to know how many there were).
+pub const MARK: &str = "== RELUARE ";
+/// The report's line a board test writes when it starts (auto.rs).
+const STARTED: &str = "in lucru (inceput): ";
+
+/// What the checkpoint on the disk says (only its head).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Point {
+    pub kind_ok: bool,
+    pub step: usize,
+    pub at_budget: bool,
+}
+
+/// The command a cut-off report was running: the last `in lucru (inceput): <cmd> (de la …` line.
+pub fn cut_command(report: &str) -> Option<String> {
+    let line = report.lines().rev().find(|l| l.starts_with(STARTED))?;
+    let rest = &line[STARTED.len()..];
+    let cmd = rest.split(" (de la ").next().unwrap_or(rest).trim();
+    (!cmd.is_empty()).then(|| String::from(cmd))
+}
+
+/// `(steps, every)` of a #513 training row that keeps checkpoints (`--pasi-513 N` … `--punct-513 M`); the test builds'
+/// `test-placa-sim` reads like `test-placa`.
+pub fn training_row(cmd: &str) -> Option<(usize, usize)> {
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    if !matches!(words.first(), Some(&"test-placa") | Some(&"test-placa-sim")) {
+        return None;
+    }
+    let after = |flag: &str| words.iter().position(|w| *w == flag).and_then(|i| words.get(i + 1)).and_then(|n| n.parse::<usize>().ok());
+    let steps = after("--pasi-513")?;
+    let every = after("--punct-513")?;
+    (steps > 0 && every > 0).then_some((steps, every))
+}
+
+/// How many times this report was already resumed.
+pub fn resumes_done(report: &str) -> usize {
+    report.lines().filter(|l| l.starts_with(MARK)).count()
+}
+
+/// The decision at boot: `Ok((index of the row in the list, the report's line))` = resume from that row;
+/// `Err(why)` = not resumed (the old INTRERUPT).
+pub fn decide(report: &str, commands: &[String], max: usize, point: Option<Point>) -> Result<(usize, String), String> {
+    if max == 0 {
+        return Err(String::from("lista nu cere reluarea (`reia N`)"));
+    }
+    let cmd = cut_command(report).ok_or_else(|| String::from("raportul nu arata un test pe placa pornit (doar antrenarile #513 cu puncte se reiau)"))?;
+    let (steps, _) = training_row(&cmd).ok_or_else(|| format!("`{}` nu e o antrenare #513 cu puncte de control (`--pasi-513 N … --punct-513 M`)", cmd))?;
+    let idx = commands.iter().position(|c| *c == cmd).ok_or_else(|| format!("`{}` nu mai e in lista", cmd))?;
+    let done = resumes_done(report);
+    if done >= max {
+        return Err(format!("reluarile s-au terminat ({} din {})", done, max));
+    }
+    let p = point.ok_or_else(|| String::from("niciun punct de control pe discul propriu"))?;
+    if !p.kind_ok {
+        return Err(String::from("punctul de pe disc nu e al unei antrenari #513 pe placa"));
+    }
+    if p.at_budget {
+        return Err(format!("punctul de pe disc e al unei rulari terminate (oprita la buget dupa pasul {})", p.step));
+    }
+    if p.step == 0 || p.step >= steps {
+        return Err(format!("punctul de pe disc e la pasul {} din {}: nimic de reluat", p.step, steps));
+    }
+    Ok((idx, format!("{}{} din {}: `{}` continua de la punctul de control, pasul {} din {} ==", MARK, done + 1, max, cmd, p.step, steps)))
+}
+
+/// The head of #513's checkpoint on the own disk (None = none, or unreadable).
+pub fn point_on_disk() -> Option<Point> {
+    let h = super::punct_control::head(crate::drivers::gpu_i14::CKPT_513_PATH).ok()?;
+    Some(Point {
+        kind_ok: h.get("fel") == Some(crate::drivers::gpu_i14::CKPT_513_KIND),
+        step: h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0),
+        at_budget: h.get("oprit") == Some("buget"),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Rotation of the models next to the checkpoint.
+
+/// Adrian's key for deleting old models (on the stick; the test builds: the test disk).
+#[cfg(not(feature = "test-auto"))]
+const KEY: &str = "/usb/hub/permite-rotire";
+#[cfg(feature = "test-auto")]
+const KEY: &str = "/disk/hub/permite-rotire";
+const DEFAULT_KEEP: usize = 3;
+const MAX_KEEP: usize = 100;
+const P: &str = "antrenare roteste";
+const USAGE: &str = "folosire: antrenare roteste [--pastreaza K] (modelele model_513_pas_<N>.kgr de langa punctul #513: raman cele mai noi K, implicit 3; sterge doar cu cheia hub/permite-rotire a lui Adrian, altfel doar arata)";
+
+/// The step of a model file `model_513_pas_<N>.kgr` / `.ref` (None for any other name).
+pub fn model_step(name: &str) -> Option<usize> {
+    let rest = name.strip_prefix("model_513_pas_")?;
+    let n = rest.strip_suffix(".kgr").or_else(|| rest.strip_suffix(".ref"))?;
+    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then(|| n.parse().ok()).flatten()
+}
+
+/// Which files go: the files of the steps older than the newest `keep` steps (a step's `.kgr` and `.ref` together).
+/// Other names are never touched. Returned sorted by step.
+pub fn to_delete(names: &[String], keep: usize) -> Vec<String> {
+    let mut steps: Vec<usize> = names.iter().filter_map(|n| model_step(n)).collect();
+    steps.sort_unstable();
+    steps.dedup();
+    let cut = steps.len().saturating_sub(keep);
+    let old = &steps[..cut];
+    let mut out: Vec<(usize, String)> = names.iter().filter_map(|n| model_step(n).filter(|s| old.contains(s)).map(|s| (s, n.clone()))).collect();
+    out.sort();
+    out.into_iter().map(|(_, n)| n).collect()
+}
+
+/// `antrenare roteste [--pastreaza K]`.
+pub fn roteste(args: &[&str]) -> Vec<String> {
+    let keep = match args {
+        [] => DEFAULT_KEEP,
+        ["--pastreaza", k] => match k.parse::<usize>() {
+            Ok(k) if (1..=MAX_KEEP).contains(&k) => k,
+            _ => return alloc::vec![format!("{}: --pastreaza intre 1 si {}", P, MAX_KEEP)],
+        },
+        _ => return alloc::vec![String::from(USAGE)],
+    };
+    let dir = crate::drivers::gpu_i14::CKPT_513_DIR;
+    let names: Vec<String> = match fs::list(dir) {
+        Ok(l) => l.into_iter().filter(|(_, k)| *k == fs::Kind::File).map(|(n, _)| n).collect(),
+        Err(e) => return alloc::vec![format!("{}: {}: {} (nimic de rotit)", P, dir, e.message())],
+    };
+    let models = names.iter().filter(|n| model_step(n).is_some()).count();
+    let gone = to_delete(&names, keep);
+    let bytes: u64 = gone.iter().map(|n| fs::size(&format!("{}/{}", dir, n)).unwrap_or(0)).sum();
+    let mut rows = alloc::vec![format!(
+        "{}: {}: {} fisiere de model, raman cele mai noi {} pasi; de sters: {} ({} MiB)",
+        P,
+        dir,
+        models,
+        keep,
+        gone.len(),
+        bytes >> 20
+    )];
+    if gone.is_empty() {
+        return rows;
+    }
+    let key = fs::kind(KEY).is_ok();
+    for n in &gone {
+        let path = format!("{}/{}", dir, n);
+        if !key {
+            rows.push(format!("{}: ar sterge {}", P, path));
+            continue;
+        }
+        match fs::remove(&path) {
+            Ok(()) => rows.push(format!("{}: sters {}", P, path)),
+            Err(e) => rows.push(format!("{}: NU s-a sters {}: {}", P, path, e.message())),
+        }
+    }
+    if key {
+        let _ = fs::flush(dir);
+        rows.push(format!("{}: gata (cheia {} e pusa)", P, KEY));
+    } else {
+        rows.push(format!("{}: NIMIC STERS: stergerea cere cheia lui Adrian {} (\"da\" separat, REGULI.md §7)", P, KEY));
+    }
+    rows
+}
+
+/// Checks without a disk (every `auto` test build): the cut row, the decision, the rotation's choice.
+pub fn self_test() {
+    let row = "test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100";
+    let report = format!("== [1/2] uptime ==\nin lucru: uptime (de la x)\n== [2/2] {} ==\n{}{} (de la 2026-12-14 05:00:00; randurile ...)\npe parcurs: pas 150\n", row, STARTED, row);
+    assert_eq!(cut_command(&report).as_deref(), Some(row), "reluare: randul taiat");
+    assert_eq!(training_row(row), Some((400, 100)), "reluare: randul de antrenare");
+    assert_eq!(training_row("test-placa --baza --lot-513 6 --pasi-513 400"), None, "reluare: fara puncte nu se reia");
+    let list = alloc::vec![String::from("uptime"), String::from(row)];
+    let good = Some(Point { kind_ok: true, step: 200, at_budget: false });
+    let d = decide(&report, &list, 2, good.clone());
+    assert!(matches!(&d, Ok((1, l)) if l.starts_with("== RELUARE 1 din 2") && l.contains("pasul 200 din 400")), "reluare: {:?}", d);
+    assert!(decide(&report, &list, 0, good.clone()).is_err(), "reluare: fara `reia`");
+    let twice = format!("{}{}\n{}\n", report, d.as_ref().map(|x| x.1.clone()).unwrap_or_default(), "== RELUARE 2 din 2: x ==");
+    assert!(decide(&twice, &list, 2, good.clone()).is_err_and(|e| e.contains("s-au terminat")), "reluare: limita");
+    assert!(decide(&report, &list, 2, None).is_err(), "reluare: fara punct");
+    assert!(decide(&report, &list, 2, Some(Point { kind_ok: true, step: 400, at_budget: false })).is_err(), "reluare: punct terminat");
+    assert!(decide(&report, &list, 2, Some(Point { kind_ok: true, step: 200, at_budget: true })).is_err(), "reluare: oprit la buget");
+    assert!(decide(&report, &list, 2, Some(Point { kind_ok: false, step: 200, at_budget: false })).is_err(), "reluare: alt fel");
+    assert!(decide(&report, &[String::from("uptime")], 2, good).is_err(), "reluare: randul nu mai e in lista");
+    let names: Vec<String> = ["model_513_pas_100.kgr", "model_513_pas_300.kgr", "model_513_pas_300.ref", "model_513_pas_200.kgr", "model_513_pas_400.kgr", "punct.ck", "model_513_pas_x.kgr", "alt.kgr"]
+        .iter()
+        .map(|s| String::from(*s))
+        .collect();
+    assert_eq!(to_delete(&names, 2), alloc::vec![String::from("model_513_pas_100.kgr"), String::from("model_513_pas_200.kgr")], "rotire: 2 raman");
+    assert_eq!(to_delete(&names, 3), alloc::vec![String::from("model_513_pas_100.kgr")], "rotire: 3 raman");
+    assert!(to_delete(&names, 10).is_empty(), "rotire: nimic de sters");
+    assert_eq!(to_delete(&names, 1).len(), 4, "rotire: .ref merge cu pasul lui");
+    crate::info!("test: reluarea dupa pana (P6-459): randul taiat, decizia, limita, rotirea modelelor OK");
+}
