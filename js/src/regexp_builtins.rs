@@ -22,6 +22,8 @@ pub struct ReData {
     pub flags: JsStr,
     pub prog: Rc<Prog>,
     pub names: Vec<Option<String>>,
+    /// [[LegacyFeaturesEnabled]]: made by %RegExp% itself (not a subclass); its matches update RegExp.$1 & co.
+    pub legacy: bool,
 }
 
 fn data(vm: &Vm, o: ObjId) -> Option<&ReData> {
@@ -77,7 +79,7 @@ fn build(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
         Ok(x) => x,
         Err(regex_exec::CompileError::Unsupported(m)) => return vm.fatal(crate::JsError::Unsupported(m)),
     };
-    Ok(ReData { source: p.clone(), flags: f.clone(), prog: Rc::new(prog), names: pat.group_names.clone() })
+    Ok(ReData { source: p.clone(), flags: f.clone(), prog: Rc::new(prog), names: pat.group_names.clone(), legacy: true })
 }
 
 /// RegExpAlloc: the object with its `lastIndex` property.
@@ -149,7 +151,12 @@ pub fn regexp_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId
         _ => (pattern.clone(), flags.clone()),
     };
     let o = alloc_re(vm, Some(new_target))?;
-    initialize(vm, o, &p, &f)
+    let r = initialize(vm, o, &p, &f)?;
+    let legacy = Some(new_target) == vm.intr.regexp_ctor;
+    if let Some(Object { kind: Kind::RegExp(d), .. }) = vm.obj_mut(o) {
+        d.legacy = legacy;
+    }
+    Ok(r)
 }
 
 fn this_re(vm: &mut Vm, t: &Value, name: &str) -> Res<ObjId> {
@@ -266,6 +273,28 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
             }
             None => group_names.push(None),
         }
+    }
+    // Legacy static properties (RegExp.$1 & co., legacy RegExp features proposal).
+    let legacy = data(vm, r).is_some_and(|d| d.legacy);
+    if legacy {
+        let mut st: Vec<Value> = Vec::with_capacity(14);
+        st.push(Value::Str(s.clone()));
+        st.push(substr(s, caps[0], end));
+        st.push(match indices.last() {
+            Some(Some((a, b))) if indices.len() > 1 => substr(s, *a, *b),
+            _ => Value::str(""),
+        });
+        st.push(substr(s, 0, caps[0]));
+        st.push(substr(s, end, s.len()));
+        for i in 1..=9 {
+            st.push(match indices.get(i) {
+                Some(Some((a, b))) => substr(s, *a, *b),
+                _ => Value::str(""),
+            });
+        }
+        vm.regexp_statics = st;
+    } else {
+        vm.regexp_statics = alloc::vec![Value::Empty; 14];
     }
     if has_indices {
         let ia = vm.new_array(Vec::new());
@@ -412,6 +441,9 @@ pub fn proto_source(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> R
 /// B.2.4.1 RegExp.prototype.compile.
 pub fn proto_compile(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let o = this_re(vm, &t, "compile")?;
+    if !data(vm, o).is_some_and(|d| d.legacy) {
+        return vm.type_error("RegExp.prototype.compile called on a RegExp subclass instance");
+    }
     let pattern = arg(args, 0);
     let flags = arg(args, 1);
     let (p, f) = match &pattern {
@@ -740,6 +772,63 @@ pub fn regexp_escape(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
     Ok(Value::Str(JsStr::from_units(out)))
 }
 
+/// GetLegacyRegExpStaticProperty: slot from the getter's data; only %RegExp% itself as receiver.
+fn legacy_get(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let slot = match vm.current_native.map(|f| &vm.obj(f).kind) {
+        Some(Kind::Native { data: Value::Num(n), .. }) => *n as usize,
+        _ => 0,
+    };
+    if !matches!(t, Value::Obj(o) if Some(o) == vm.intr.regexp_ctor) {
+        return vm.type_error("RegExp legacy static property read on another receiver");
+    }
+    match vm.regexp_statics.get(slot) {
+        Some(Value::Empty) | None => vm.type_error("RegExp legacy static property is not available"),
+        Some(v) => Ok(v.clone()),
+    }
+}
+
+/// SetLegacyRegExpStaticProperty for `RegExp.input` / `RegExp.$_`.
+fn legacy_set_input(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if !matches!(t, Value::Obj(o) if Some(o) == vm.intr.regexp_ctor) {
+        return vm.type_error("RegExp legacy static property written on another receiver");
+    }
+    let s = vm.to_string(&arg(args, 0))?;
+    if vm.regexp_statics.is_empty() {
+        vm.regexp_statics = alloc::vec![Value::str(""); 14];
+    }
+    vm.regexp_statics[0] = Value::Str(s);
+    Ok(Value::Undefined)
+}
+
+fn setup_legacy(vm: &mut Vm, rc: ObjId) {
+    vm.regexp_statics = alloc::vec![Value::str(""); 14];
+    let mut list: Vec<(String, usize, bool)> = alloc::vec![
+        ("input".into(), 0, true),
+        ("$_".into(), 0, true),
+        ("lastMatch".into(), 1, false),
+        ("$&".into(), 1, false),
+        ("lastParen".into(), 2, false),
+        ("$+".into(), 2, false),
+        ("leftContext".into(), 3, false),
+        ("$`".into(), 3, false),
+        ("rightContext".into(), 4, false),
+        ("$'".into(), 4, false),
+    ];
+    for i in 1..=9 {
+        list.push((alloc::format!("${i}"), 4 + i, false));
+    }
+    for (name, slot, settable) in list {
+        let g = vm.make_native(&alloc::format!("get {name}"), 0, legacy_get, false);
+        if let Some(Object { kind: Kind::Native { data, .. }, .. }) = vm.obj_mut(g) {
+            *data = Value::Num(slot as f64);
+        }
+        let s = if settable { Some(vm.make_native(&alloc::format!("set {name}"), 1, legacy_set_input, false)) } else { None };
+        if let Some(o) = vm.obj_mut(rc) {
+            o.props.insert(PropKey::from_str(&name), Prop { slot: Slot::Accessor { get: Some(g), set: s }, writable: false, enumerable: false, configurable: true });
+        }
+    }
+}
+
 pub fn setup(vm: &mut Vm) {
     use crate::builtins::method;
     let object_proto = vm.intr.object_proto;
@@ -747,6 +836,7 @@ pub fn setup(vm: &mut Vm) {
     vm.intr.regexp_proto = Some(rp);
     let rc = vm.make_native("RegExp", 2, regexp_construct, true);
     vm.intr.regexp_ctor = Some(rc);
+    setup_legacy(vm, rc);
     if let Some(o) = vm.obj_mut(rc) {
         o.props.insert(PropKey::from_str("prototype"), Prop::data(Value::Obj(rp), false, false, false));
     }

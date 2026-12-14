@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-463**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-468**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -29,6 +29,9 @@ Reguli:
     60 min → nivelul 1 + motivul; rândul „oprire de urgenta: … · ore-max: N” pe ecran și în raport. Merge și fără hub.
     QEMU `auto-urgenta`, `auto`, `auto-reluare`, `auto-ramai`, `auto-placa`, `auto-intrerupt`, `auto-telecomanda`,
     `urgenta`, `boot`. Plan: `docs/plans/P6-464.md`.
+- [x] **C-199 = P6-467** a treia PREDARE Navigator (preluat 14 dec 14:40, sesiunea OS; hub `08268f4e`, J5, test262
+  90,1 %): `js/` înlocuit la octet cu noua copie (`README.md` păstrat), aceleași comenzi de CI, aceeași bară. Nimic nou
+  pentru placă; test262 pe copie 44 137 / 48 974 = 90,1 %, ca în predare. Plan: `docs/plans/P6-467.md`.
 - [x] **C-199 = P6-466** PREDAREA Navigator (preluat 14 dec 12:40, sesiunea OS; a doua predare, hub `b1fbd7ee`, J4,
   test262 84,4 %): motorul JavaScript `cyber_js` copiat la octet în `js/` (crate separat lângă `web/`, + `README.md`),
   pasul de CI (testele proprii + construirea pentru `x86_64-unknown-none`), cifra test262 legată în

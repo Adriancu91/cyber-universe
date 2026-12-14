@@ -254,7 +254,7 @@ fn internalize(vm: &mut Vm, holder: ObjId, name: JsStr, reviver: &Value, depth: 
     vm.charge()?;
     let val = vm.get(holder, &PropKey::Str(name.clone()))?;
     if let Value::Obj(o) = val {
-        let keys: Vec<JsStr> = if vm.is_array(&val) {
+        let keys: Vec<JsStr> = if vm.is_array(&val)? {
             let l = vm.get(o, &PropKey::from_str("length"))?;
             let len = vm.to_length(&l)?;
             let mut v = Vec::new();
@@ -285,7 +285,7 @@ fn enumerable_own_keys(vm: &mut Vm, o: ObjId) -> Res<Vec<JsStr>> {
     let mut out = Vec::new();
     for k in keys {
         if let PropKey::Str(s) = &k {
-            if let Some(d) = vm.get_own_property(o, &k) {
+            if let Some(d) = vm.get_own_prop(o, &k)? {
                 if d.enumerable == Some(true) {
                     out.push(s.clone());
                 }
@@ -358,7 +358,7 @@ pub fn json_stringify(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>)
     if let Value::Obj(r) = replacer {
         if vm.is_callable(&replacer) {
             st.replacer = Some(replacer.clone());
-        } else if vm.is_array(&replacer) {
+        } else if vm.is_array(&replacer)? {
             let l = vm.get(r, &PropKey::from_str("length"))?;
             let len = vm.to_length(&l)?;
             let mut list: Vec<JsStr> = Vec::new();
@@ -463,6 +463,13 @@ fn serialize(vm: &mut Vm, st: &mut S, key: JsStr, holder: ObjId, out: &mut Vec<u
             }
         }
         Value::BigInt(_) => return vm.type_error("Do not know how to serialize a BigInt"),
+        // JSON.rawJSON objects are written as their text (SerializeJSONProperty, raw JSON step).
+        Value::Obj(o) if matches!(vm.obj(*o).kind, Kind::RawJson) => {
+            let o = *o;
+            let t = vm.get(o, &PropKey::from_str("rawJSON"))?;
+            let t = vm.to_string(&t)?;
+            out.extend_from_slice(t.units());
+        }
         Value::Obj(o) if !vm.is_callable(&value) => {
             let o = *o;
             if vm.htmldda == Some(o) {
@@ -475,7 +482,7 @@ fn serialize(vm: &mut Vm, st: &mut S, key: JsStr, holder: ObjId, out: &mut Vec<u
                 return vm.throw("RangeError", "JSON nesting too deep");
             }
             st.stack.push(o);
-            let r = if vm.is_array(&value) { serialize_array(vm, st, o, out) } else { serialize_object(vm, st, o, out) };
+            let r = if vm.is_array(&value)? { serialize_array(vm, st, o, out) } else { serialize_object(vm, st, o, out) };
             st.stack.pop();
             r?;
         }

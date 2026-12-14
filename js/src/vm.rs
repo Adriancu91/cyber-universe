@@ -143,6 +143,8 @@ pub struct Frame {
     pub fn_env: EnvId,
     /// The generator object whose body this frame runs.
     pub generator: Option<ObjId>,
+    /// The realm of the running function (the VM switches to it while this frame runs).
+    pub realm: u32,
 }
 
 impl Frame {
@@ -219,10 +221,24 @@ pub struct Intrinsics {
     pub iter_helper_proto: Option<ObjId>,
     pub wrap_valid_proto: Option<ObjId>,
     pub disposable_stack_proto: Option<ObjId>,
+    pub async_disposable_stack_proto: Option<ObjId>,
     pub errors: Vec<(String, ObjId, ObjId)>,
     pub array_values: Option<ObjId>,
+    pub array_ctor: Option<ObjId>,
+    pub shadow_realm_proto: Option<ObjId>,
     pub throw_type_error: Option<ObjId>,
     pub eval: Option<ObjId>,
+}
+
+/// The per-realm part of the VM (9.3 Realms) for realms not running now; the running realm's state lives in
+/// the `Vm` fields themselves (`intr`, `global`, …) and is swapped in and out by `switch_realm`.
+pub struct RealmState {
+    pub intr: Intrinsics,
+    pub global: ObjId,
+    pub global_env: EnvId,
+    pub global_lex: BTreeMap<JsStr, (Value, bool)>,
+    pub template_cache: Vec<(usize, ObjId)>,
+    pub regexp_statics: Vec<Value>,
 }
 
 pub struct WellKnown {
@@ -278,6 +294,19 @@ pub struct Vm {
     pub host_objects: BTreeMap<(u64, bool), ObjId>,
     /// The job queue (promise reactions, thenable resolution), run by the host with `Engine::run_jobs`.
     pub jobs: alloc::collections::VecDeque<crate::promise::Job>,
+    /// The module map: every module loaded so far (16.2.1.7 HostLoadImportedModule keeps them once per name).
+    pub modules: Vec<crate::module::ModInst>,
+    /// Name of the script being run (the referrer of `import()` in scripts).
+    pub script_name: alloc::string::String,
+    /// The legacy RegExp static values (input, lastMatch, lastParen, leftContext, rightContext, $1-$9);
+    /// `Empty` = invalidated by a match of a subclass instance.
+    pub regexp_statics: Vec<Value>,
+    /// The running realm (0 = the first one).
+    pub cur_realm: u32,
+    /// Every realm's state when more than one exists (the running one's entry is a placeholder).
+    pub realms: Vec<RealmState>,
+    /// The [[Realm]] of functions made in realms other than 0.
+    pub fn_realms: BTreeMap<u32, u32>,
 }
 
 pub type Res<T> = Result<T, Value>;
@@ -348,6 +377,12 @@ impl Vm {
             htmldda: None,
             host_objects: BTreeMap::new(),
             jobs: alloc::collections::VecDeque::new(),
+            modules: Vec::new(),
+            script_name: alloc::string::String::new(),
+            regexp_statics: Vec::new(),
+            cur_realm: 0,
+            realms: Vec::new(),
+            fn_realms: BTreeMap::new(),
         };
         vm.global_env = vm.alloc_env(None, 0, NO_SCOPE);
         crate::builtins::setup(&mut vm);
@@ -373,12 +408,127 @@ impl Vm {
         if self.free_objects.is_empty() && self.objects.len() % 4096 == 0 {
             self.over_memory();
         }
-        if let Some(i) = self.free_objects.pop() {
+        let callable = self.cur_realm != 0 && o.is_callable();
+        let id = if let Some(i) = self.free_objects.pop() {
             self.objects[i as usize] = Some(o);
-            return ObjId(i);
+            ObjId(i)
+        } else {
+            self.objects.push(Some(o));
+            ObjId((self.objects.len() - 1) as u32)
+        };
+        if callable {
+            self.fn_realms.insert(id.0, self.cur_realm);
         }
-        self.objects.push(Some(o));
-        ObjId((self.objects.len() - 1) as u32)
+        id
+    }
+
+    // ------------------------------------------------------------------ realms (9.3)
+
+    /// Makes realm `r` the running one (swaps the realm-specific fields).
+    pub fn switch_realm(&mut self, r: u32) {
+        if r == self.cur_realm || (r as usize) >= self.realms.len() {
+            return;
+        }
+        let cur = self.cur_realm as usize;
+        for idx in [cur, r as usize] {
+            let st = &mut self.realms[idx];
+            core::mem::swap(&mut self.intr, &mut st.intr);
+            core::mem::swap(&mut self.global, &mut st.global);
+            core::mem::swap(&mut self.global_env, &mut st.global_env);
+            core::mem::swap(&mut self.global_lex, &mut st.global_lex);
+            core::mem::swap(&mut self.template_cache, &mut st.template_cache);
+            core::mem::swap(&mut self.regexp_statics, &mut st.regexp_statics);
+        }
+        self.cur_realm = r;
+    }
+
+    /// The realm of function `o` (bound functions and proxies: their target's); revoked proxies give the
+    /// running realm.
+    pub fn fn_realm(&self, o: ObjId) -> u32 {
+        if self.realms.is_empty() {
+            return 0;
+        }
+        let mut cur = o;
+        for _ in 0..10_000 {
+            match &self.obj(cur).kind {
+                Kind::Bound { target, .. } => cur = *target,
+                Kind::Proxy { target: Some(t), .. } => cur = *t,
+                Kind::Proxy { .. } => return self.cur_realm,
+                _ => return self.fn_realms.get(&cur.0).copied().unwrap_or(0),
+            }
+        }
+        self.cur_realm
+    }
+
+    /// GetFunctionRealm (7.3.24): TypeError for a revoked proxy.
+    pub fn get_function_realm(&mut self, o: ObjId) -> Res<u32> {
+        let mut cur = o;
+        for _ in 0..10_000 {
+            match &self.obj(cur).kind {
+                Kind::Bound { target, .. } => cur = *target,
+                Kind::Proxy { target: Some(t), .. } => cur = *t,
+                Kind::Proxy { .. } => return self.type_error("Cannot get the realm of a revoked proxy"),
+                _ => return Ok(if self.realms.is_empty() { 0 } else { self.fn_realms.get(&cur.0).copied().unwrap_or(0) }),
+            }
+        }
+        Ok(self.cur_realm)
+    }
+
+    /// The intrinsic objects of a realm as a flat list (the same order for every realm).
+    fn intrinsic_list(i: &Intrinsics) -> Vec<Option<ObjId>> {
+        let mut v = alloc::vec![
+            i.object_proto, i.function_proto, i.array_proto, i.string_proto, i.number_proto, i.boolean_proto, i.symbol_proto,
+            i.bigint_proto, i.error_proto, i.iterator_proto, i.array_iter_proto, i.generator_proto, i.generator_function_proto,
+            i.promise_proto, i.promise_ctor, i.async_function_proto, i.async_generator_proto, i.async_generator_function_proto,
+            i.async_from_sync_proto, i.async_iterator_proto, i.map_proto, i.set_proto, i.weakmap_proto, i.weakset_proto,
+            i.map_iter_proto, i.set_iter_proto, i.weakref_proto, i.finreg_proto, i.arraybuffer_proto, i.arraybuffer_ctor,
+            i.sab_proto, i.sab_ctor, i.typed_array_proto, i.dataview_proto, i.date_proto, i.string_iter_proto, i.regexp_proto,
+            i.regexp_ctor, i.regexp_string_iter_proto, i.iterator_ctor, i.iter_helper_proto, i.wrap_valid_proto,
+            i.disposable_stack_proto, i.async_disposable_stack_proto, i.array_values, i.throw_type_error, i.eval, i.array_ctor,
+            i.shadow_realm_proto,
+        ];
+        v.extend(i.ta_ctors.iter().copied());
+        v.extend(i.ta_protos.iter().copied());
+        for (_, a, b) in &i.errors {
+            v.push(Some(*a));
+            v.push(Some(*b));
+        }
+        v
+    }
+
+    /// The same intrinsic as `o` (of the running realm) in realm `r`.
+    fn intrinsic_in_realm(&self, o: Option<ObjId>, r: u32) -> Option<ObjId> {
+        let o = o?;
+        let st = self.realms.get(r as usize)?;
+        let mine = Self::intrinsic_list(&self.intr);
+        let k = mine.iter().position(|x| *x == Some(o))?;
+        Self::intrinsic_list(&st.intr).get(k).copied().flatten().or(Some(o))
+    }
+
+    /// $262.createRealm: a new realm with its own intrinsics and global object; returns its global.
+    pub fn create_realm(&mut self) -> ObjId {
+        self.create_realm_inner(true)
+    }
+
+    /// A new realm (the last of `realms`); `test262` adds the `$262` object to its global.
+    pub fn create_realm_inner(&mut self, test262: bool) -> ObjId {
+        if self.realms.is_empty() {
+            self.realms.push(RealmState { intr: Intrinsics::default(), global: self.global, global_env: self.global_env, global_lex: BTreeMap::new(), template_cache: Vec::new(), regexp_statics: Vec::new() });
+        }
+        let genv = self.alloc_env(None, 0, NO_SCOPE);
+        self.realms.push(RealmState { intr: Intrinsics::default(), global: self.global, global_env: genv, global_lex: BTreeMap::new(), template_cache: Vec::new(), regexp_statics: Vec::new() });
+        let id = (self.realms.len() - 1) as u32;
+        let saved = self.cur_realm;
+        let dda = self.htmldda;
+        self.switch_realm(id);
+        crate::builtins::setup(self);
+        if test262 {
+            crate::builtins::setup_test262(self);
+        }
+        let g = self.global;
+        self.htmldda = dda;
+        self.switch_realm(saved);
+        g
     }
 
     pub fn alloc_env(&mut self, parent: Option<EnvId>, n: u32, scope: Option<Rc<ScopeInfo>>) -> EnvId {
@@ -450,6 +600,19 @@ impl Vm {
         Ok(())
     }
 
+    /// A SuppressedError { error, suppressed } (DisposeResources step 3.e.iii).
+    pub fn suppressed_error(&mut self, e: Value, old: Value) -> Value {
+        let err = self.make_error("SuppressedError", "");
+        if let Value::Obj(eo) = err {
+            if let Some(obj) = self.obj_mut(eo) {
+                obj.props.remove(&PropKey::from_str("message"));
+                obj.props.insert(PropKey::from_str("error"), Prop::data(e, true, false, true));
+                obj.props.insert(PropKey::from_str("suppressed"), Prop::data(old, true, false, true));
+            }
+        }
+        err
+    }
+
     /// DisposeResources: calls the dispose methods in reverse order; errors are chained with
     /// SuppressedError. `completion` = Some(exception) when the scope is left by a throw.
     pub fn dispose_resources(&mut self, st: &Value, mut completion: Option<Value>) -> Res<()> {
@@ -460,23 +623,13 @@ impl Vm {
             },
             _ => Vec::new(),
         };
-        for (value, method) in list.into_iter().rev() {
+        for (value, method, _) in list.into_iter().rev() {
             if let Err(e) = self.call(&method, value, &[]) {
                 if self.fatal.is_some() {
                     return Err(Value::Empty);
                 }
                 completion = Some(match completion {
-                    Some(old) => {
-                        let err = self.make_error("SuppressedError", "");
-                        if let Value::Obj(eo) = err {
-                            if let Some(obj) = self.obj_mut(eo) {
-                                obj.props.remove(&PropKey::from_str("message"));
-                                obj.props.insert(PropKey::from_str("error"), Prop::data(e, true, false, true));
-                                obj.props.insert(PropKey::from_str("suppressed"), Prop::data(old, true, false, true));
-                            }
-                        }
-                        err
-                    }
+                    Some(old) => self.suppressed_error(e, old),
                     None => e,
                 });
             }
@@ -653,14 +806,16 @@ impl Vm {
                 Kind::Function(c) => c.ctor != CtorKind::None,
                 Kind::Native { ctor, .. } => *ctor,
                 Kind::Bound { target, .. } => self.is_constructor(&Value::Obj(*target)),
+                Kind::Proxy { ctor, .. } => *ctor,
                 _ => false,
             },
             _ => false,
         }
     }
 
-    pub fn is_array(&self, v: &Value) -> bool {
-        matches!(v, Value::Obj(o) if matches!(self.obj(*o).kind, Kind::Array(_)))
+    /// IsArray (7.2.2): sees through proxies; TypeError on a revoked one.
+    pub fn is_array(&mut self, v: &Value) -> Res<bool> {
+        crate::proxy::is_array(self, v)
     }
 
     /// ToBoolean, with the [[IsHTMLDDA]] object being falsy (B.3.6.1).
@@ -697,6 +852,56 @@ impl Vm {
         self.obj(o).proto
     }
 
+    /// [[GetPrototypeOf]], with proxies.
+    pub fn get_proto(&mut self, o: ObjId) -> Res<Option<ObjId>> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::get_prototype_of(self, o);
+        }
+        Ok(self.obj(o).proto)
+    }
+
+    /// [[SetPrototypeOf]], with proxies.
+    pub fn set_proto(&mut self, o: ObjId, p: Option<ObjId>) -> Res<bool> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::set_prototype_of(self, o, p);
+        }
+        if crate::module::is_namespace(self, o) {
+            return Ok(p.is_none()); // SetImmutablePrototype
+        }
+        if Some(o) == self.intr.object_proto {
+            return Ok(self.obj(o).proto == p); // %Object.prototype% is an immutable prototype exotic object
+        }
+        Ok(self.set_prototype_of(o, p))
+    }
+
+    /// [[IsExtensible]], with proxies.
+    pub fn is_extensible(&mut self, o: ObjId) -> Res<bool> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::is_extensible(self, o);
+        }
+        Ok(self.obj(o).extensible)
+    }
+
+    /// [[PreventExtensions]], with proxies.
+    pub fn prevent_ext(&mut self, o: ObjId) -> Res<bool> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::prevent_extensions(self, o);
+        }
+        Ok(self.prevent_extensions(o))
+    }
+
+    /// [[GetOwnProperty]], with proxies.
+    pub fn get_own_prop(&mut self, o: ObjId, k: &PropKey) -> Res<Option<Desc>> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::get_own_property(self, o, k);
+        }
+        if crate::module::is_namespace(self, o) {
+            return crate::module::ns_get_own(self, o, k);
+        }
+        Ok(self.get_own_property(o, k))
+    }
+
+    /// OrdinarySetPrototypeOf (10.1.2.1); a proxy in the new chain ends the cycle check.
     pub fn set_prototype_of(&mut self, o: ObjId, p: Option<ObjId>) -> bool {
         if self.obj(o).proto == p {
             return true;
@@ -708,6 +913,9 @@ impl Vm {
         while let Some(c) = cur {
             if c == o {
                 return false;
+            }
+            if crate::proxy::is_proxy(self, c) {
+                break;
             }
             cur = self.obj(c).proto;
         }
@@ -772,6 +980,12 @@ impl Vm {
 
     /// ValidateAndApplyPropertyDescriptor via OrdinaryDefineOwnProperty, with the Array exotic rules.
     pub fn define_own_property(&mut self, o: ObjId, k: PropKey, d: Desc) -> Res<bool> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::define_own_property(self, o, k, d);
+        }
+        if crate::module::is_namespace(self, o) {
+            return crate::module::ns_define(self, o, k, d);
+        }
         if let Some(v) = crate::typed::view_of(self, o) {
             if let Some(i) = crate::typed::canonical_numeric(&k) {
                 return crate::typed::ta_define(self, &v, i, &d);
@@ -906,6 +1120,9 @@ impl Vm {
     fn fast_set_elem(&mut self, o: ObjId, n: f64, v: &Value) -> Res<bool> {
         if let Kind::TypedArray(tv) = &self.obj(o).kind {
             let tv = *tv;
+            if crate::typed::is_immutable(self, tv.buf) {
+                return Ok(false);
+            }
             crate::typed::ta_set(self, &tv, if n == 0.0 { 0.0 } else { n }, v)?;
             return Ok(true);
         }
@@ -1125,6 +1342,12 @@ impl Vm {
     pub fn has_property(&mut self, o: ObjId, k: &PropKey) -> Res<bool> {
         let mut cur = Some(o);
         while let Some(c) = cur {
+            if crate::proxy::is_proxy(self, c) {
+                return crate::proxy::has(self, c, k);
+            }
+            if crate::module::is_namespace(self, c) {
+                return crate::module::ns_has(self, c, k);
+            }
             if let Kind::Host(id) = self.obj(c).kind {
                 if self.host_get(id, k).is_some() {
                     return Ok(true);
@@ -1154,6 +1377,12 @@ impl Vm {
             n += 1;
             if n > 100_000 {
                 return self.throw("RangeError", "prototype chain too long");
+            }
+            if crate::proxy::is_proxy(self, c) {
+                return crate::proxy::get(self, c, k, receiver);
+            }
+            if crate::module::is_namespace(self, c) {
+                return crate::module::ns_get(self, c, k);
             }
             if let Kind::Host(id) = self.obj(c).kind {
                 if let Some(v) = self.host_get(id, k) {
@@ -1237,9 +1466,18 @@ impl Vm {
         let mut cur = Some(o);
         let mut own_desc = None;
         while let Some(c) = cur {
+            if crate::proxy::is_proxy(self, c) {
+                return crate::proxy::set(self, c, k, v, receiver);
+            }
+            if crate::module::is_namespace(self, c) {
+                return Ok(false);
+            }
             if let Some(tv) = crate::typed::view_of(self, c) {
                 if let Some(i) = crate::typed::canonical_numeric(&k) {
                     // TypedArray [[Set]] (10.4.5.6).
+                    if crate::typed::is_immutable(self, tv.buf) {
+                        return Ok(false);
+                    }
                     if matches!(&receiver, Value::Obj(r) if *r == c) {
                         crate::typed::ta_set(self, &tv, i, &v)?;
                         return Ok(true);
@@ -1261,7 +1499,7 @@ impl Vm {
                 return Ok(false);
             }
             let Value::Obj(r) = receiver else { return Ok(false) };
-            if let Some(ed) = self.get_own_property(r, &k) {
+            if let Some(ed) = self.get_own_prop(r, &k)? {
                 if ed.is_accessor() || ed.writable == Some(false) {
                     return Ok(false);
                 }
@@ -1301,6 +1539,12 @@ impl Vm {
     }
 
     pub fn delete(&mut self, o: ObjId, k: &PropKey) -> Res<bool> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::delete(self, o, k);
+        }
+        if crate::module::is_namespace(self, o) {
+            return crate::module::ns_delete(self, o, k);
+        }
         if let Some(i) = k.array_index() {
             if let Some(Object { kind: Kind::Array(e), .. }) = self.obj_mut(o) {
                 if let Some(v) = e.get_mut(i as usize) {
@@ -1336,6 +1580,12 @@ impl Vm {
     }
 
     pub fn own_keys(&mut self, o: ObjId) -> Res<Vec<PropKey>> {
+        if crate::proxy::is_proxy(self, o) {
+            return crate::proxy::own_keys(self, o);
+        }
+        if crate::module::is_namespace(self, o) {
+            return crate::module::ns_own_keys(self, o);
+        }
         let obj = self.obj(o);
         let mut keys = obj.props.keys();
         if let Kind::TypedArray(v) = &obj.kind {
@@ -1472,6 +1722,12 @@ impl Vm {
         if let Some(obj) = self.obj_mut(o) {
             obj.props.insert(PropKey::from_str("length"), Prop::data(Value::Num(t.length as f64), false, false, true));
             obj.props.insert(PropKey::from_str("name"), Prop::data(Value::Str(t.name.clone()), false, false, true));
+            // Sloppy plain functions: own `arguments` / `caller` set to null (an extension 17.1 allows), so
+            // reading them never reaches the throwing accessors of %Function.prototype%.
+            if !t.strict && t.kind == crate::ast::FnKind::Normal && !t.is_generator && !t.is_async && !t.is_arrow {
+                obj.props.insert(PropKey::from_str("arguments"), Prop::data(Value::Null, false, false, false));
+                obj.props.insert(PropKey::from_str("caller"), Prop::data(Value::Undefined, false, false, false));
+            }
         }
         if t.is_generator {
             let gp = if t.is_async { self.intr.async_generator_proto } else { self.intr.generator_proto };
@@ -1492,6 +1748,16 @@ impl Vm {
         o
     }
 
+    /// The TypeError of calling a class constructor, made in the constructor's realm (10.2.1 step 2).
+    fn class_call_error(&mut self, f: ObjId) -> Value {
+        let saved = self.cur_realm;
+        let r = self.fn_realm(f);
+        self.switch_realm(r);
+        let e = self.make_error("TypeError", "Class constructor cannot be invoked without 'new'");
+        self.switch_realm(saved);
+        e
+    }
+
     /// Call(F, thisValue, args).
     pub fn call(&mut self, f: &Value, this: Value, args: &[Value]) -> Res<Value> {
         let Value::Obj(fo) = f else { return self.type_error("not a function") };
@@ -1500,12 +1766,16 @@ impl Vm {
             Closure,
             Native(NativeFn),
             Bound(ObjId, Value, Vec<Value>),
+            Proxy,
+            Wrapped,
             No,
         }
         let k = match &self.obj(fo).kind {
             Kind::Function(_) => K::Closure,
             Kind::Native { f, .. } => K::Native(*f),
             Kind::Bound { target, this, args } => K::Bound(*target, this.clone(), args.clone()),
+            Kind::Proxy { call: true, .. } => K::Proxy,
+            Kind::Wrapped { .. } => K::Wrapped,
             _ => K::No,
         };
         match k {
@@ -1515,7 +1785,11 @@ impl Vm {
                 }
                 self.native_depth += 1;
                 let saved = self.current_native.replace(fo);
+                let realm = self.cur_realm;
+                let fr = self.fn_realm(fo);
+                self.switch_realm(fr);
                 let r = nf(self, this, args, None);
+                self.switch_realm(realm);
                 self.current_native = saved;
                 self.native_depth -= 1;
                 r
@@ -1527,19 +1801,26 @@ impl Vm {
             K::Closure => {
                 if let Kind::Function(c) = &self.obj(fo).kind {
                     if c.is_class_ctor {
-                        return self.type_error("Class constructor cannot be invoked without 'new'");
+                        return Err(self.class_call_error(fo));
                     }
                 }
                 if self.native_depth > 400 {
                     return self.throw("RangeError", "Maximum call stack size exceeded");
                 }
+                let realm = self.cur_realm;
                 let depth = self.frames.len();
-                self.push_call_frame(fo, this, args.to_vec(), None)?;
+                if let Err(e) = self.push_call_frame(fo, this, args.to_vec(), None) {
+                    self.switch_realm(realm);
+                    return Err(e);
+                }
                 self.native_depth += 1;
                 let r = self.run(depth);
                 self.native_depth -= 1;
+                self.switch_realm(realm);
                 r
             }
+            K::Proxy => crate::proxy::call(self, fo, this, args),
+            K::Wrapped => crate::shadow::call_wrapped(self, fo, this, args),
             K::No => self.type_error("not a function"),
         }
     }
@@ -1556,11 +1837,13 @@ impl Vm {
             Closure,
             Native(NativeFn),
             Bound(ObjId, Vec<Value>),
+            Proxy,
         }
         let k = match &self.obj(fo).kind {
             Kind::Function(_) => K::Closure,
             Kind::Native { f, .. } => K::Native(*f),
             Kind::Bound { target, args, .. } => K::Bound(*target, args.clone()),
+            Kind::Proxy { .. } => K::Proxy,
             _ => return self.type_error("not a constructor"),
         };
         match k {
@@ -1570,7 +1853,11 @@ impl Vm {
                 }
                 self.native_depth += 1;
                 let saved = self.current_native.replace(fo);
+                let realm = self.cur_realm;
+                let fr = self.fn_realm(fo);
+                self.switch_realm(fr);
                 let r = nf(self, Value::Undefined, args, Some(nt));
+                self.switch_realm(realm);
                 self.current_native = saved;
                 self.native_depth -= 1;
                 r
@@ -1580,12 +1867,18 @@ impl Vm {
                 let nt2 = if nt == fo { t } else { nt };
                 self.construct(&Value::Obj(t), &bargs, Some(nt2))
             }
+            K::Proxy => crate::proxy::construct(self, fo, args, nt),
             K::Closure => {
+                let realm = self.cur_realm;
                 let depth = self.frames.len();
-                self.push_call_frame(fo, Value::Undefined, args.to_vec(), Some(nt))?;
+                if let Err(e) = self.push_call_frame(fo, Value::Undefined, args.to_vec(), Some(nt)) {
+                    self.switch_realm(realm);
+                    return Err(e);
+                }
                 self.native_depth += 1;
                 let r = self.run(depth);
                 self.native_depth -= 1;
+                self.switch_realm(realm);
                 r
             }
         }
@@ -1596,7 +1889,11 @@ impl Vm {
         let p = self.get(nt, &PropKey::from_str("prototype"))?;
         Ok(match p {
             Value::Obj(o) => Some(o),
-            _ => default,
+            _ => {
+                // The intrinsic default of the constructor's realm (GetFunctionRealm).
+                let r = self.get_function_realm(nt)?;
+                if r != self.cur_realm { self.intrinsic_in_realm(default, r) } else { default }
+            }
         })
     }
 
@@ -1609,6 +1906,8 @@ impl Vm {
             Kind::Function(c) => (c.template.clone(), c.env, c.ctor),
             _ => return self.type_error("not a function"),
         };
+        let realm = self.fn_realm(fo);
+        self.switch_realm(realm);
 
         let Some(code) = t.code.borrow().clone() else { return self.type_error("function has no code") };
         let info = code.scopes.first().cloned();
@@ -1672,6 +1971,7 @@ impl Vm {
             is_construct: new_target.is_some(),
             fn_env: env,
             generator: None,
+            realm,
         });
         Ok(())
     }
@@ -1683,7 +1983,7 @@ impl Vm {
         let genv = self.global_env;
         let env = self.alloc_env(Some(genv), n, info);
         let depth = self.frames.len();
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         let r = self.run(depth);
         self.frames.truncate(depth);
         match r {
@@ -1970,7 +2270,8 @@ impl Vm {
         let p = self.get(*co, &PropKey::from_str("prototype"))?;
         let Value::Obj(p) = p else { return self.type_error("Function has non-object prototype in instanceof check") };
         loop {
-            match self.obj(o).proto {
+            self.charge()?;
+            match self.get_proto(o)? {
                 None => return Ok(false),
                 Some(q) => {
                     if q == p {
@@ -2305,6 +2606,12 @@ impl Vm {
                 self.gc();
             }
             let fi = self.frames.len().wrapping_sub(1);
+            if let Some(f) = self.frames.get(fi) {
+                if f.realm != self.cur_realm {
+                    let r = f.realm;
+                    self.switch_realm(r);
+                }
+            }
             let Some(frame) = self.frames.get_mut(fi) else { return Ok(Some(Value::Undefined)) };
             let Some(op) = frame.code.ops.get(frame.pc).cloned() else {
                 return self.do_return(Value::Undefined, depth);
@@ -2781,6 +3088,11 @@ impl Vm {
         self.frames.last_mut().and_then(|f| f.stack.pop()).unwrap_or(Value::Undefined)
     }
 
+    /// Pushes onto the running frame's operand stack (for native helpers of instructions).
+    pub fn push_value(&mut self, v: Value) {
+        self.push(v);
+    }
+
     fn push(&mut self, v: Value) {
         if let Some(f) = self.frames.last_mut() {
             f.stack.push(v);
@@ -2957,6 +3269,30 @@ impl Vm {
                     return self.throw("ReferenceError", &alloc::format!("Cannot access '{n}' before initialization"));
                 }
                 self.push(v);
+            }
+            Op::GetImport { hops, slot, name } => {
+                let v = self.get_slot(hops, slot);
+                let n = self.kname(name).to_rust();
+                let v = crate::module::deref(self, v, &n)?;
+                self.push(v);
+            }
+            Op::ImportMeta(m) => {
+                let v = crate::module::import_meta(self, m);
+                self.push(v);
+            }
+            Op::DynImport { referrer, has_opts, phase } => {
+                let opts = if has_opts { Some(self.pop()) } else { None };
+                let spec = self.pop();
+                let r = if referrer == u32::MAX {
+                    self.script_name.clone()
+                } else {
+                    match self.konst(referrer) {
+                        Value::Str(s) => s.to_rust(),
+                        _ => self.script_name.clone(),
+                    }
+                };
+                let p = crate::module::dynamic_import(self, r, spec, opts, phase)?;
+                self.push(p);
             }
             Op::GetLocalRaw { hops, slot } => {
                 let v = self.get_slot(hops, slot);
@@ -3604,7 +3940,39 @@ impl Vm {
                 let o = self.alloc(Object::new(None, Kind::DisposeStack(Vec::new())));
                 self.set_hidden(slot, Value::Obj(o));
             }
-            Op::DisposeAdd { slot } => {
+            Op::DisposeAdd { slot, is_async: true } => {
+                let v = self.frames.last().and_then(|f| f.stack.last().cloned()).unwrap_or(Value::Undefined);
+                let m = if v.is_nullish() {
+                    Value::Undefined
+                } else {
+                    let Value::Obj(o) = v else { return self.type_error("await using declarations need an object with a [Symbol.asyncDispose] or [Symbol.dispose] method") };
+                    let m = crate::disposable::async_dispose_method(self, o)?;
+                    if m.is_undefined() {
+                        return self.type_error("await using declarations need an object with a [Symbol.asyncDispose] or [Symbol.dispose] method");
+                    }
+                    m
+                };
+                if let Value::Obj(st) = self.hidden(slot) {
+                    if let Some(Object { kind: Kind::DisposeStack(list), .. }) = self.obj_mut(st) {
+                        list.push((v, m, true));
+                    }
+                }
+            }
+            Op::DisposeAsyncStep { slot, end } => {
+                if crate::disposable::async_step(self, slot_obj(&self.hidden(slot)))? {
+                    self.jump(end);
+                }
+            }
+            Op::DisposeAsyncError { slot } => {
+                let e = self.pop();
+                crate::disposable::async_error(self, slot_obj(&self.hidden(slot)), e);
+            }
+            Op::DisposeAsyncEnd { slot } => {
+                if let Some(e) = crate::disposable::async_end(self, slot_obj(&self.hidden(slot))) {
+                    return Err(e);
+                }
+            }
+            Op::DisposeAdd { slot, is_async: false } => {
                 let v = self.frames.last().and_then(|f| f.stack.last().cloned()).unwrap_or(Value::Undefined);
                 if !v.is_nullish() {
                     let Value::Obj(o) = v else { return self.type_error("using declarations need an object with a [Symbol.dispose] method") };
@@ -3617,7 +3985,7 @@ impl Vm {
                     }
                     if let Value::Obj(st) = self.hidden(slot) {
                         if let Some(Object { kind: Kind::DisposeStack(list), .. }) = self.obj_mut(st) {
-                            list.push((v, m));
+                            list.push((v, m, false));
                         }
                     }
                 }
@@ -4293,7 +4661,7 @@ impl Vm {
         if self.frames.len() as u32 >= self.limits.max_call_depth {
             return self.throw("RangeError", "Maximum call stack size exceeded");
         }
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         Ok(())
     }
 
@@ -4315,7 +4683,7 @@ impl Vm {
         let genv = self.global_env;
         let env = self.alloc_env(Some(genv), n, info);
         let depth = self.frames.len();
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         self.native_depth += 1;
         let r = self.run(depth);
         self.native_depth -= 1;
@@ -4338,7 +4706,7 @@ impl Vm {
         let genv = self.global_env;
         let env = self.alloc_env(Some(genv), n, info);
         let depth = self.frames.len();
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         self.native_depth += 1;
         let r = self.run(depth);
         self.native_depth -= 1;
@@ -4947,7 +5315,7 @@ impl Vm {
             if excluded.contains(&k) {
                 continue;
             }
-            if let Some(d) = self.get_own_property(from, &k) {
+            if let Some(d) = self.get_own_prop(from, &k)? {
                 if d.enumerable == Some(true) {
                     let v = self.get(from, &k)?;
                     self.create_data(target, k, v)?;
@@ -4971,13 +5339,13 @@ impl Vm {
                     continue;
                 }
                 seen.push(k.clone());
-                if let Some(d) = self.get_own_property(c, &k) {
+                if let Some(d) = self.get_own_prop(c, &k)? {
                     if d.enumerable == Some(true) {
                         out.push(k);
                     }
                 }
             }
-            cur = self.obj(c).proto;
+            cur = self.get_proto(c)?;
         }
         Ok(out)
     }
@@ -5060,7 +5428,7 @@ impl Vm {
         if let Value::Obj(fo) = &callee {
             if let Kind::Function(c) = &self.obj(*fo).kind {
                 if c.is_class_ctor {
-                    return self.type_error("Class constructor cannot be invoked without 'new'");
+                    return Err(self.class_call_error(*fo));
                 }
                 return self.push_call_frame(*fo, this, args, None);
             }
@@ -5107,6 +5475,9 @@ impl Vm {
             f.trace(&mut vals, &mut envs);
         }
         vals.extend(self.roots.iter().cloned());
+        for m in &self.modules {
+            m.trace(&mut vals, &mut envs);
+        }
         for (_, o) in &self.template_cache {
             vals.push(Value::Obj(*o));
         }
@@ -5123,6 +5494,20 @@ impl Vm {
         for (_, a, b) in &i.errors {
             vals.push(Value::Obj(*a));
             vals.push(Value::Obj(*b));
+        }
+        for (k, st) in self.realms.iter().enumerate() {
+            if k as u32 == self.cur_realm {
+                continue;
+            }
+            vals.push(Value::Obj(st.global));
+            envs.push(st.global_env);
+            vals.extend(Self::intrinsic_list(&st.intr).into_iter().flatten().map(Value::Obj));
+            for (v, _) in st.global_lex.values() {
+                vals.push(v.clone());
+            }
+            for (_, o) in &st.template_cache {
+                vals.push(Value::Obj(*o));
+            }
         }
         loop {
             if let Some(v) = vals.pop() {
@@ -5163,6 +5548,9 @@ impl Vm {
                 Some(_) => {
                     *slot = None;
                     self.free_objects.push(i as u32);
+                    if !self.fn_realms.is_empty() {
+                        self.fn_realms.remove(&(i as u32));
+                    }
                 }
                 None => {}
             }
@@ -5220,6 +5608,13 @@ fn compatible_desc(cur: &Desc, d: &Desc) -> bool {
         }
     }
     true
+}
+
+fn slot_obj(v: &Value) -> Option<ObjId> {
+    match v {
+        Value::Obj(o) => Some(*o),
+        _ => None,
+    }
 }
 
 fn same_value_static(a: &Value, b: &Value) -> bool {

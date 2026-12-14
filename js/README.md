@@ -2,12 +2,13 @@
 
 - **De unde vine:** îl scrie agentul **Navigator** în hub (`Adriancu91/Cyber-hub`, dosarul `navigator/js/`), de la zero,
   după standardul ECMA-262. Sesiunea OS îl copiază aici la fiecare PREDARE, **neschimbat** (afară de acest README).
-  Copia de acum: hub `b1fbd7ee` (a doua predare, pragul J4), unită în P6-466 (14 dec 2026).
+  Copia de acum: hub `08268f4e` (a treia predare, pragul J5, test262 90,1 %), unită în P6-467 (14 dec 2026);
+  înainte: `b1fbd7ee` (a doua, J4), P6-466.
   Nu se modifică aici: o reparație se cere agentului Navigator (în hub, la C-199), ca predarea următoare să o aducă.
 - **Ce face:** parserul (scripturi și module), compilatorul la cod intermediar și mașina cu cadre explicite (buget de
   pași, limită de adâncime, limită de memorie: un script stricat nu poate opri gazda), obiectele de bază ale limbajului
   (clase, generatoare, `async`, `Promise`, `Map` / `Set`, `JSON`, `RegExp` cu tabele Unicode 17, `Date`, `Math`,
-  tablourile tipate, `BigInt` …). Detaliile: `docs/ARHITECTURA.md`; progresul pe test262: `PROGRES.md`.
+  tablourile tipate, `BigInt`, `Proxy`, modulele cu `import()` / `import defer`, `ShadowRealm` …). Detaliile: `docs/ARHITECTURA.md`; progresul pe test262: `PROGRES.md`.
 - **De ce depinde:** de nimic (`[dependencies]` gol); `no_std` + `alloc`, Rust nightly, ținta `x86_64-unknown-none`.
   Gazda (ceasul, numerele la întâmplare, modulele, `print`, obiectele DOM la N3b) se leagă prin trăsătura `Host`.
 - **Încă nelegat** de navigatorul din OS (`web/`) și de nucleu: legarea de pagină e N3b, la nota centrului.

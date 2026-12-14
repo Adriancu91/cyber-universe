@@ -4,10 +4,10 @@ Măsura: `navigator/CLAUDE.md` §5 — test262 `e4a5a93b`, `test/language` + `te
 Comanda: `cargo run --release --example test262 -- <copia test262>` (din `navigator/js/`).
 
 ## Ultima măsurătoare
-2026-12-14 · **41 344 / 48 974 = 84,4 %** · language 22 653 / 23 979 (94,5 %) · built-ins 17 668 / 23 909 (73,9 %) · annexB 1 023 / 1 086 (94,2 %)
-(0 căderi, 0 bugete depășite; măsurătoarea întreagă durează acum ~11 min, din cauza celor 442 de teste `property-escapes`, care construiesc șiruri cu toate caracterele Unicode)
-(ce lipsește, după numărul de teste: `Temporal` ~4 600, modulele ~1 160, `Proxy` ~520 (+ ce depinde de el), `$262` realms / agenți ~300, `AsyncDisposableStack` + `await using` ~200, `ShadowRealm` ~60, `ArrayBuffer` imuabil (propunere) ~60)
-Testul de viteză (`cargo run --release --example viteza`, fixat la J4): **≈ 5 800 ms** (cea mai bună din 3 rulări pe program; mașina din cloud variază ±30 %).
+2026-12-14 · **44 137 / 48 974 = 90,1 %** · language 23 933 / 23 979 (99,8 %) · built-ins 19 121 / 23 909 (80,0 %) · annexB 1 083 / 1 086 (99,7 %) — **pragul J5 (total ≥ 90 %) atins**
+(0 căderi; 2 teste depășesc bugetul de pași (`decodeURI` cu 1 milion de pași de buclă); măsurătoarea întreagă ~10 min pe 2 nuclee)
+(ce lipsește, după numărul de teste: `Temporal` ~4 600 (aproape tot ce a rămas), agenții `$262.agent` (`Atomics.wait` / `notify` cu mai multe fire) ~110, decoratorii (propunere) ~20, ordinea `await` între module ~6, șirurile cu surogate singure în textul sursă ~6)
+Testul de viteză (`cargo run --release --example viteza`, fixat la J4): **≈ 4 900 ms** (mașina din cloud variază ±30 %).
 
 ## Loturile
 | Data | Treaptă | Lot | Stare |
@@ -38,6 +38,18 @@ Testul de viteză (`cargo run --release --example viteza`, fixat la J4): **≈ 5
 | 2026-12-14 | J5-3 | ajutoarele `Iterator`: constructorul abstract, `Iterator.from` / `concat` / `zip` / `zipKeyed`, `map` / `filter` / `take` / `drop` / `flatMap` / `chunks` / `windows` (leneșe, mașini de stare), `reduce` / `toArray` / `forEach` / `some` / `every` / `find` / `includes` / `join`, `%IteratorHelperPrototype%`, `%WrapForValidIteratorPrototype%` | gata: `built-ins/Iterator` 674 / 685 (restul cer `Proxy`)
 | 2026-12-14 | J5-4 | `Atomics` pentru un singur agent (`add` … `xor`, `compareExchange`, `load` / `store`, `wait` / `waitAsync` / `notify` fără alți agenți, `pause`, `isLockFree`) | gata: `built-ins/Atomics` 262 / 389 (restul cer agenți `$262.agent`)
 | 2026-12-14 | J5-5 | `DisposableStack` (`adopt`, `defer`, `use`, `move`, `dispose`, `disposed`) | gata: 87 / 93 (restul cer `AsyncDisposableStack`)
+| 2026-12-14 | J5-6 | `Proxy` (10.5, 28.2): obiectele exotice cu toate cele 13 capcane și verificările lor (invarianții), `Proxy.revocable`; metodele interne ale motorului (`[[GetPrototypeOf]]`, `[[GetOwnProperty]]`, `[[IsExtensible]]` …) trec prin proxy peste tot unde le cere standardul (`Object.*`, `Reflect.*`, `for-in`, `JSON`, `instanceof`, `IsArray`) | gata: `built-ins/Proxy` 273 / 311 (restul cer `$262.createRealm`), total 84,4 → 85,3 %
+| 2026-12-14 | J5-7 | funcțiile URI (`encodeURI`, `encodeURIComponent`, `decodeURI`, `decodeURIComponent`) și anexa B `escape` / `unescape` | gata: 206 / 208 (2 teste depășesc bugetul de pași)
+| 2026-12-14 | J5-8 | execuția modulelor: harta modulelor, legarea (importurile ca legături vii spre mediul modulului care exportă), corpul modulului ca generator oprit după InitializeEnvironment, `export default`, obiectele namespace (10.4.6), `await` la nivelul de sus, `import()` dinamic cu atribute, `import.meta` | gata: `language` 94,5 → 98,4 %, total 85,3 → 87,6 % (rămân: propunerile `import defer` / `import source` / text / bytes și 6 teste de ordine la `await` între module)
+| 2026-12-14 | J5-9 | `AsyncDisposableStack` (cu eliberarea asincronă ca mașină de stare pe promisiuni) și declarațiile `await using` (bucla de eliberare compilată cu `await` la fiecare resursă) | gata: `AsyncDisposableStack` 102 / 103, `await-using` toate
+| 2026-12-14 | J5-10 | `Array.fromAsync` (scris în JavaScript-ul nostru, rulat ca funcție `async` ascunsă, cu intrinsecii prinse la pornire); proprietățile proprii `caller` / `arguments` = null pe funcțiile nestricte (extensie permisă de 17.1) | gata: `Array/fromAsync` 95 / 95
+| 2026-12-14 | J5-11 | obiecte de bază mai mici: `Number.prototype.toExponential` / `toPrecision` / `toLocaleString` și `toFixed` cu cifre exacte (rotunjire „spre n mai mare”), anexa B `__defineGetter__` / `__defineSetter__` / `__lookupGetter__` / `__lookupSetter__`, `Object.prototype` cu prototip imuabil, `Error.isError`, accesorul `Error.prototype.stack`, `Object.groupBy`, `Array.prototype.toLocaleString`, `JSON.rawJSON` / `JSON.isRawJSON`, `%AsyncIteratorPrototype%[@@asyncDispose]`, `Promise.allKeyed` / `allSettledKeyed`, `Promise.try` fără împachetare, `Object.fromEntries` cu închiderea iteratorului, `Number.parseFloat` / `parseInt` = funcțiile globale | gata
+| 2026-12-14 | J5-12 | `Uint8Array` ↔ base64 / hex (`fromBase64`, `fromHex`, `toBase64`, `toHex`, `setFromBase64`, `setFromHex`) | gata: 68 / 70 (2 cer `ArrayBuffer` imuabil)
+| 2026-12-14 | J5-13 | `import defer` (spațiul de nume amânat, evaluat la prima folosire, cu dependențele asincrone evaluate devreme), `import.defer()` / `import.source()` dinamice, modulele text (`with { type: "text" }`) | gata: `language/import` + `dynamic-import` + `module-code` 1 721 / 1 736
+| 2026-12-14 | J5-14 | `ArrayBuffer` imuabil (propunere): `transferToImmutable`, `sliceToImmutable`, `immutable`; scrierile prin tablouri tipate, `DataView`, `Atomics`, `setFromBase64` / `setFromHex` refuzate, elementele văzute ca nescriibile | gata
+| 2026-12-14 | J5-15 | anexa „legacy RegExp”: `RegExp.$1` … `$9`, `input` / `$_`, `lastMatch`, `lastParen`, `leftContext`, `rightContext`, `compile` refuzat pe subclase; închiderea iteratorului la destructurare când un generator e închis la un `yield` din valoarea implicită; `for (await using …)` la nivelul de sus al unui modul | gata
+| 2026-12-14 | J5-16 | tărâmurile (realms, 9.3): `$262.createRealm`, fiecare funcție își ține tărâmul, mașina trece în tărâmul funcției la apel (și înapoi), GetFunctionRealm pentru prototipul implicit al constructorilor, `%Array%` din alt tărâm la ArraySpeciesCreate, erorile claselor din tărâmul lor | gata: 186 / 193 teste cu `createRealm`
+| 2026-12-14 | J5-17 | `ShadowRealm` (`evaluate`, `importValue`, funcțiile împachetate între tărâmuri); `Function.prototype.toString` cu nume doar când sunt IdentifierName | gata: `ShadowRealm` 63 / 64
 
 ## Un rând pe sesiune
 | Data | Lot | Trecute / total | Procent |
@@ -54,3 +66,4 @@ Testul de viteză (`cargo run --release --example viteza`, fixat la J4): **≈ 5
 | 2026-12-14 | J2-8 (BigInt în operatori, `using`, `SuppressedError`) — sesiunea 3 | 19 675 / 48 974 | 40,2 % |
 | 2026-12-14 | J3-1 … J3-6, J4-1, J4-2 (clase, generatoare, `Promise` + `async`, generatoare `async` + `for await`, colecțiile, restul lui `Array`, `JSON`, `BigInt`) — sesiunea 4 | 33 488 / 48 974 | 68,4 % |
 | 2026-12-14 | J4-3, J3-7 (pragul J4 atins), J5-1 … J5-5 (RegExp + `\p{…}`, tablouri dense, Iterator, Atomics, DisposableStack) — sesiunea 5 | 41 344 / 48 974 | 84,4 % |
+| 2026-12-14 | J5-6 … J5-17 (Proxy, URI, modulele, `await using` + AsyncDisposableStack, Array.fromAsync, obiecte mici, base64, import defer, ArrayBuffer imuabil, legacy RegExp, tărâmuri, ShadowRealm) — sesiunea 6, **pragul J5 atins** | 44 137 / 48 974 | 90,1 % |

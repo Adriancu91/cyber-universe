@@ -498,14 +498,17 @@ pub fn promise_try(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
     if !matches!(t, Value::Obj(_)) {
         return vm.type_error("Promise.try called on non-object");
     }
-    let cap = new_capability(vm, &t)?;
+    // A returned promise of the same constructor is not wrapped (PromiseResolve).
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
     match vm.call(&arg(args, 0), Value::Undefined, rest) {
-        Ok(v) => vm.call(&cap.resolve, Value::Undefined, &[v])?,
-        Err(e) if catchable(vm) => vm.call(&cap.reject, Value::Undefined, &[e])?,
-        Err(e) => return Err(e),
-    };
-    Ok(cap.promise)
+        Ok(v) => promise_resolve(vm, &t, v),
+        Err(e) if catchable(vm) => {
+            let cap = new_capability(vm, &t)?;
+            vm.call(&cap.reject, Value::Undefined, &[e])?;
+            Ok(cap.promise)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 // ---------------------------------------------------------------------- combinators (27.2.4.1-5)
@@ -524,6 +527,83 @@ pub fn promise_all(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
 
 pub fn promise_all_settled(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     combinator(vm, t, arg(args, 0), Comb::AllSettled)
+}
+
+pub fn promise_all_keyed(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    keyed(vm, t, arg(args, 0), Comb::All)
+}
+
+pub fn promise_all_settled_keyed(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    keyed(vm, t, arg(args, 0), Comb::AllSettled)
+}
+
+/// Promise.allKeyed / Promise.allSettledKeyed (await-dictionary proposal): PerformPromiseAllKeyed.
+fn keyed(vm: &mut Vm, c: Value, promises: Value, which: Comb) -> Res<Value> {
+    let cap = new_capability(vm, &c)?;
+    let base = vm.roots.len();
+    cap.trace(&mut vm.roots);
+    let r = (|| -> Res<Value> {
+        let resolve_fn = vm.get_v(&c, &PropKey::from_str("resolve"))?;
+        if !vm.is_callable(&resolve_fn) {
+            return vm.type_error("Promise resolve is not a function");
+        }
+        let Value::Obj(po) = promises else { return vm.type_error("Promise.allKeyed requires an object") };
+        let keys = vm.own_keys(po)?;
+        let values = Value::Obj(vm.new_array(Vec::new()));
+        let key_list = vm.new_array(Vec::new());
+        let shared = record(vm);
+        rec_set(vm, shared, "n", Value::Num(1.0));
+        rec_set(vm, shared, "values", values.clone());
+        rec_set(vm, shared, "keys", Value::Obj(key_list));
+        rec_set(vm, shared, "resolve", cap.resolve.clone());
+        vm.roots.push(Value::Obj(shared));
+        let mut index = 0u32;
+        for key in keys {
+            vm.charge()?;
+            let Some(d) = vm.get_own_prop(po, &key)? else { continue };
+            if d.enumerable != Some(true) {
+                continue;
+            }
+            let v = vm.get(po, &key)?;
+            if let Value::Obj(a) = values {
+                vm.create_data(a, PropKey::from_str(&alloc::format!("{index}")), Value::Undefined)?;
+            }
+            vm.create_data(key_list, PropKey::from_str(&alloc::format!("{index}")), key.to_value())?;
+            let np = vm.call(&resolve_fn, c.clone(), &[v])?;
+            let called = record(vm);
+            rec_set(vm, called, "called", Value::Bool(false));
+            let mk = |vm: &mut Vm, status: u8| {
+                let e = record(vm);
+                rec_set(vm, e, "shared", Value::Obj(shared));
+                rec_set(vm, e, "called", Value::Obj(called));
+                rec_set(vm, e, "index", Value::Num(index as f64));
+                rec_set(vm, e, "status", Value::Num(status as f64));
+                native_with(vm, 1, element_fn, Value::Obj(e))
+            };
+            let (on_f, on_r) = match which {
+                Comb::AllSettled => (mk(vm, 1), mk(vm, 2)),
+                _ => (mk(vm, 0), cap.reject.clone()),
+            };
+            let n = match rec_get(vm, shared, "n") {
+                Value::Num(n) => n,
+                _ => 0.0,
+            };
+            rec_set(vm, shared, "n", Value::Num(n + 1.0));
+            invoke(vm, &np, "then", &[on_f, on_r])?;
+            index += 1;
+        }
+        finish_one(vm, shared, which)?;
+        Ok(cap.promise.clone())
+    })();
+    vm.roots.truncate(base);
+    match r {
+        Ok(v) => Ok(v),
+        Err(e) if catchable(vm) => {
+            vm.call(&cap.reject, Value::Undefined, &[e])?;
+            Ok(cap.promise)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 pub fn promise_any(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -661,6 +741,23 @@ fn finish_one(vm: &mut Vm, shared: ObjId, which: Comb) -> Res<()> {
     }
     let values = rec_get(vm, shared, "values");
     let f = rec_get(vm, shared, "resolve");
+    // Promise.allKeyed / allSettledKeyed: CreateKeyedPromiseCombinatorResultObject.
+    if let (Value::Obj(keys), Value::Obj(vals)) = (rec_get(vm, shared, "keys"), &values) {
+        let vals = *vals;
+        let o = vm.new_object(None);
+        let n = vm.array_len(keys);
+        let mut i = 0.0;
+        while i < n {
+            let ik = PropKey::from_str(&crate::value::number_to_string(i));
+            let k = vm.get(keys, &ik)?;
+            let v = vm.get(vals, &ik)?;
+            let k = vm.to_property_key(&k)?;
+            vm.create_data(o, k, v)?;
+            i += 1.0;
+        }
+        vm.call(&f, Value::Undefined, &[Value::Obj(o)])?;
+        return Ok(());
+    }
     let v = if which == Comb::Any {
         let e = vm.make_error("AggregateError", "All promises were rejected");
         if let (Value::Obj(eo), Value::Obj(_)) = (&e, &values) {

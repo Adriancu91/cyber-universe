@@ -569,7 +569,10 @@ fn zip_impl(vm: &mut Vm, args: &[Value], keyed: bool) -> Res<Value> {
     if keyed {
         let all = vm.own_keys(io)?;
         for k in all {
-            let d = vm.get_own_property(io, &k);
+            let d = match vm.get_own_prop(io, &k) {
+                Ok(d) => d,
+                Err(e) => return Err(closing(vm, &iters, e)),
+            };
             if d.is_some_and(|d| d.enumerable == Some(true)) {
                 let v = match vm.get(io, &k) {
                     Ok(v) => v,
@@ -871,7 +874,7 @@ fn ignoring_setter(vm: &mut Vm, t: Value, args: &[Value], key: PropKey) -> Res<V
         return vm.type_error("Cannot assign to read only property of Iterator.prototype");
     }
     let v = arg(args, 0);
-    if vm.get_own_property(o, &key).is_none() {
+    if vm.get_own_prop(o, &key)?.is_none() {
         if !vm.create_data(o, key, v)? {
             return vm.type_error("Cannot define property");
         }

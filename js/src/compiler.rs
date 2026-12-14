@@ -43,6 +43,12 @@ pub enum Op {
     /// this key base value -> value
     SuperSetBase { strict: bool },
     GetLocal { hops: u32, slot: u32, name: u32 },
+    /// Reads an import binding (through its `ImportRef`, with the TDZ check of the exporting module).
+    GetImport { hops: u32, slot: u32, name: u32 },
+    /// `import.meta` of module `n`.
+    ImportMeta(u32),
+    /// `import(specifier[, options])`: referrer name constant (u32::MAX = the running script).
+    DynImport { referrer: u32, has_opts: bool, phase: u8 },
     /// Like GetLocal but without the TDZ check (for `typeof` of hidden slots and internal use).
     GetLocalRaw { hops: u32, slot: u32 },
     /// Assigns the top of the stack (kept); `kind` 0 = mutable, 1 = const (throws TypeError), 2 = silent const.
@@ -170,8 +176,16 @@ pub enum Op {
     IterCloseThrow { it: u32 },
     /// `using`: a new, empty DisposableResource stack in hidden slot `slot`.
     DisposeNew { slot: u32 },
-    /// `using x = v`: AddDisposableResource(stack, v) for the value on top of the stack (kept).
-    DisposeAdd { slot: u32 },
+    /// `using x = v`: AddDisposableResource(stack, v) for the value on top of the stack (kept); `is_async` for
+    /// `await using`.
+    DisposeAdd { slot: u32, is_async: bool },
+    /// Async DisposeResources, one step: calls the next resource's method and leaves its result to await, or
+    /// jumps to `end` when none is left.
+    DisposeAsyncStep { slot: u32, end: u32 },
+    /// Async DisposeResources: the exception on the stack joins the scope's completion (SuppressedError).
+    DisposeAsyncError { slot: u32 },
+    /// Async DisposeResources, end: throws the completion if it is an error.
+    DisposeAsyncEnd { slot: u32 },
     /// Leaving a `using` scope normally (or by break / continue / return): DisposeResources.
     Dispose { slot: u32 },
     /// Leaving a `using` scope by an exception (on the stack): DisposeResources, then rethrow.
@@ -305,6 +319,8 @@ pub enum BKind {
     Private,
     /// A simple `catch (e)` parameter (Annex B.3.4: `var e` in eval may redeclare it).
     CatchParam,
+    /// A module import binding: the slot holds an `ImportRef` to the exporting module's binding (or a namespace).
+    Import,
 }
 
 #[derive(Clone, Debug)]
@@ -374,9 +390,12 @@ enum Ctrl {
     Switch { labels: Vec<String>, breaks: Vec<usize> },
     Finally { body: Rc<Vec<Stmt>>, depth: usize },
     /// A scope with `using` declarations: its DisposableResource stack is in hidden slot `slot`.
-    Dispose { slot: u32, depth: usize },
+    Dispose { slot: u32, depth: usize, is_async: bool },
     Handler,
     Env,
+    /// An array destructuring in progress: a `return` out of it (a generator closed at a `yield` inside a
+    /// default value) closes its iterator.
+    IterClose { it: u32, depth: usize },
 }
 
 struct FnState {
@@ -388,7 +407,7 @@ struct FnState {
     templates: Vec<Rc<TemplateLit>>,
     ctrl: Vec<Ctrl>,
     /// The `using` scope just opened by a for-of head (taken by `for_of`).
-    for_dispose: Option<(u32, usize)>,
+    for_dispose: Option<(u32, usize, bool)>,
     strict: bool,
     is_arrow: bool,
     /// Script top level: var / function / let at the top are globals.
@@ -411,6 +430,8 @@ struct FnState {
     /// Script / sloppy eval code: Annex B.3.3 block functions and the hidden slot holding whether their
     /// var binding was created (decided at run time).
     annexb_slots: Vec<(String, u32)>,
+    /// Module code: index of the module (`import.meta`); no `arguments` object.
+    module: Option<u32>,
     /// A derived class constructor (`super()` allowed in direct eval).
     is_derived_ctor: bool,
     /// A class field initializer or static block (`arguments` is an early error in direct eval).
@@ -432,6 +453,10 @@ pub struct Compiler {
     /// Set just before compiling a field initializer: the name for an anonymous function value
     /// (Some(name), or None for a computed key read at run time).
     next_field_name: Option<Option<String>>,
+    /// Module compilation: the import bindings of the module (local name, namespace?) and its index.
+    next_module: Option<(Vec<(String, bool)>, u32)>,
+    /// Name of the script or module being compiled (the referrer of `import()`).
+    pub referrer: Option<String>,
 }
 
 type CR<T> = Result<T, CompileError>;
@@ -468,6 +493,7 @@ impl FnState {
             async_iters: Vec::new(),
             has_eval: false,
             in_params: false,
+            module: None,
         }
     }
 }
@@ -694,6 +720,39 @@ fn contains_direct_eval(f: &Function) -> bool {
     }
     for s in &f.body {
         walk_stmt(s, &mut check);
+    }
+    found
+}
+
+/// Module code with `await` outside functions (async arrows count too: a conservative answer only changes the
+/// order of evaluation, not its result).
+fn has_top_level_await(body: &[Stmt]) -> bool {
+    fn stmt_await(s: &Stmt) -> bool {
+        match s {
+            Stmt::ForOf { is_await: true, .. } => true,
+            Stmt::ForOf { head: ForHead::Var(VarKind::AwaitUsing, _), .. } => true,
+            Stmt::Var(VarKind::AwaitUsing, _) => true,
+            Stmt::Block(b) => b.iter().any(stmt_await),
+            Stmt::If(_, a, b) => stmt_await(a) || b.as_deref().is_some_and(stmt_await),
+            Stmt::For { init, body, .. } => matches!(init, Some(ForInit::Var(VarKind::AwaitUsing, _))) || stmt_await(body),
+            Stmt::ForIn { body, .. } | Stmt::ForOf { body, .. } | Stmt::While(_, body) | Stmt::DoWhile(body, _) | Stmt::Labeled(_, body) => stmt_await(body),
+            Stmt::Switch(_, cases) => cases.iter().any(|c| c.body.iter().any(stmt_await)),
+            Stmt::Try { block, handler, finalizer, .. } => {
+                block.iter().any(stmt_await) || handler.as_ref().is_some_and(|h| h.iter().any(stmt_await)) || finalizer.as_ref().is_some_and(|h| h.iter().any(stmt_await))
+            }
+            _ => false,
+        }
+    }
+    let mut found = false;
+    for s in body {
+        if stmt_await(s) {
+            return true;
+        }
+        walk_stmt(s, &mut |x| {
+            if matches!(x, Expr::Await(_)) {
+                found = true;
+            }
+        });
     }
     found
 }
@@ -963,7 +1022,7 @@ pub fn simple_params(f: &Function) -> bool {
 
 impl Compiler {
     pub fn new() -> Self {
-        Compiler { fns: Vec::new(), chain: Vec::new(), next_is_fn_expr: false, next_default_ctor: false, next_field_name: None }
+        Compiler { fns: Vec::new(), chain: Vec::new(), next_is_fn_expr: false, next_default_ctor: false, next_field_name: None, next_module: None, referrer: None }
     }
 
     fn f(&mut self) -> &mut FnState {
@@ -997,6 +1056,7 @@ impl Compiler {
                 Op::GenResume { ret } => *ret = target,
                 Op::AgAwaitIfReturn { skip } | Op::AsyncIterReturn { skip, .. } | Op::AsyncIterReturnThrow { skip, .. } => *skip = target,
                 Op::AsyncIterResult { exit, .. } => *exit = target,
+                Op::DisposeAsyncStep { end, .. } => *end = target,
                 _ => {}
             }
         }
@@ -1121,6 +1181,10 @@ impl Compiler {
             self.note_arguments();
         }
         match self.resolve(name) {
+            Some((hops, slot, BKind::Import)) => {
+                let n = self.name(name);
+                self.emit(Op::GetImport { hops, slot, name: n });
+            }
             Some((hops, slot, _)) => {
                 let n = self.name(name);
                 self.emit(Op::GetLocal { hops, slot, name: n });
@@ -1143,7 +1207,7 @@ impl Compiler {
             Some((hops, slot, kind)) => {
                 let n = self.name(name);
                 let k = match kind {
-                    BKind::Const => 1,
+                    BKind::Const | BKind::Import => 1,
                     BKind::SelfName => {
                         if strict { 1 } else { 2 }
                     }
@@ -1184,6 +1248,56 @@ impl Compiler {
     }
 
     // ------------------------------------------------------------------ entry points
+
+    /// Compiles a Module body as a generator function (async when it has top-level `await`): calling it runs
+    /// InitializeEnvironment (hoisted functions, TDZ bindings) and stops at the start, so the linker can fill the
+    /// import slots; resuming it evaluates the module. `imports` = (local name, namespace import?).
+    pub fn compile_module(&mut self, prog: &Program, imports: Vec<(String, bool)>, index: u32) -> CR<(Rc<FuncTemplate>, bool)> {
+        let mut body = Vec::new();
+        for s in &prog.body {
+            match s {
+                Stmt::Import(d) => {
+                    if d.phase == 2 {
+                        return unsupported("import source (proposal)");
+                    }
+                }
+                Stmt::Export(e) => match &**e {
+                    ExportDecl::Named { .. } | ExportDecl::All { .. } => {}
+                    ExportDecl::Decl(d) => body.push(d.clone()),
+                    ExportDecl::DefaultDecl(Stmt::Function(f)) if f.name.is_none() => {
+                        let mut g = (**f).clone();
+                        g.name = Some("*default*".into());
+                        body.push(Stmt::Function(Rc::new(g)));
+                    }
+                    ExportDecl::DefaultDecl(Stmt::Class(c)) if c.name.is_none() => {
+                        body.push(Stmt::Var(VarKind::Let, alloc::vec![VarDecl { target: Pattern::Ident("*default*".into()), init: Some(Expr::Class(c.clone())) }]));
+                    }
+                    ExportDecl::DefaultDecl(d) => body.push(d.clone()),
+                    ExportDecl::Default(e) => {
+                        body.push(Stmt::Var(VarKind::Let, alloc::vec![VarDecl { target: Pattern::Ident("*default*".into()), init: Some(e.clone()) }]));
+                    }
+                },
+                other => body.push(other.clone()),
+            }
+        }
+        let tla = has_top_level_await(&body);
+        let func = Rc::new(Function {
+            name: None,
+            kind: FnKind::Normal,
+            is_async: tla,
+            is_generator: true,
+            params: Vec::new(),
+            rest: None,
+            body,
+            expression_body: false,
+            strict: true,
+            start: 0,
+            end: 0,
+        });
+        self.next_module = Some((imports, index));
+        let t = self.compile_function(&func, Some(""))?;
+        Ok((t, tla))
+    }
 
     /// Compiles a Script. Top-level declarations become globals.
     pub fn compile_script(&mut self, prog: &Program) -> CR<Rc<Code>> {
@@ -1379,7 +1493,10 @@ impl Compiler {
                 return Err(e);
             }
         };
-        let name = name_override.map(|s| s.to_string()).or_else(|| func.name.clone()).unwrap_or_default();
+        let mut name = name_override.map(|s| s.to_string()).or_else(|| func.name.clone()).unwrap_or_default();
+        if name == "*default*" {
+            name = "default".into();
+        }
         Ok(Rc::new(FuncTemplate {
             code: RefCell::new(Some(code)),
             name: str16(&name),
@@ -1410,6 +1527,13 @@ impl Compiler {
             self.bind("%this", BKind::Hidden);
             self.bind("%newtarget", BKind::Hidden);
             self.bind("%fn", BKind::Hidden);
+        }
+        // Module code: the import bindings come first (filled in by the linker before the body runs).
+        if let Some((imports, idx)) = self.next_module.take() {
+            self.f().module = Some(idx);
+            for (n, ns) in imports {
+                self.bind(&n, if ns { BKind::Const } else { BKind::Import });
+            }
         }
         // Async functions: the promise exists before the parameters are evaluated (their errors reject it).
         if func.is_async && !func.is_generator {
@@ -1480,7 +1604,7 @@ impl Compiler {
         }
         // `arguments`
         let has_eval = self.f().has_eval;
-        let needs_args = !is_arrow && (contains_arguments_fn(func) || has_eval) && !pnames.iter().any(|n| n == "arguments");
+        let needs_args = !is_arrow && self.f().module.is_none() && (contains_arguments_fn(func) || has_eval) && !pnames.iter().any(|n| n == "arguments");
         if needs_args {
             let slot = self.bind("arguments", BKind::Var);
             self.f().arguments_slot = Some(slot);
@@ -1595,7 +1719,7 @@ impl Compiler {
         let saved = func.body.len();
         let _ = saved;
         if has_using(&func.body) {
-            let d = self.begin_dispose_scope();
+            let d = self.begin_dispose_scope(has_await_using(&func.body));
             for s in &func.body {
                 self.stmt(s, None)?;
             }
@@ -1651,9 +1775,9 @@ impl Compiler {
                             }
                             _ => {
                                 self.expr_named(init, pattern_name(&d.target))?;
-                                if *kind == VarKind::Using {
+                                if matches!(*kind, VarKind::Using | VarKind::AwaitUsing) {
                                     if let Some(code) = self.dispose_code() {
-                                        self.emit(Op::DisposeAdd { slot: code });
+                                        self.emit(Op::DisposeAdd { slot: code, is_async: *kind == VarKind::AwaitUsing });
                                     }
                                 }
                                 self.bind_pattern(&d.target, *kind != VarKind::Var)?;
@@ -1811,7 +1935,9 @@ impl Compiler {
                 self.emit(Op::Throw);
             }
             Stmt::Try { block, param, handler, finalizer } => self.try_stmt(block, param, handler, finalizer, result)?,
-            Stmt::Import(_) | Stmt::Export(_) => return unsupported("modules"),
+            // Module code: imports are bound before the body; exports were unwrapped by `compile_module`.
+            Stmt::Import(_) => {}
+            Stmt::Export(_) => return unsupported("export outside module top level"),
         }
         Ok(())
     }
@@ -1843,7 +1969,7 @@ impl Compiler {
                 }
             }
         }
-        let using = if has_using(body) { Some(self.begin_dispose_scope()) } else { None };
+        let using = if has_using(body) { Some(self.begin_dispose_scope(has_await_using(body))) } else { None };
         let r: CR<()> = (|| {
             for s in body {
                 self.stmt(s, result)?;
@@ -1953,22 +2079,33 @@ impl Compiler {
         slot | (self.hops_to_fn_scope() << 24)
     }
 
-    /// Opens a `using` scope (DisposeNew + handler); returns (slot, handler op) for `end_dispose_scope`.
-    fn begin_dispose_scope(&mut self) -> (u32, usize) {
+    /// Opens a `using` scope (DisposeNew + handler); returns (slot, handler op, async?) for `end_dispose_scope`.
+    /// An async scope (it has `await using`) disposes its resources with awaits (DisposeResources, async hint).
+    fn begin_dispose_scope(&mut self, is_async: bool) -> (u32, usize, bool) {
         let ds = self.hidden();
         let code = self.hid_code(ds);
         self.emit(Op::DisposeNew { slot: code });
         let h = self.emit(Op::PushHandler(0));
         let depth = self.f().scopes.len();
-        self.f().ctrl.push(Ctrl::Dispose { slot: ds, depth });
-        (ds, h)
+        self.f().ctrl.push(Ctrl::Dispose { slot: ds, depth, is_async });
+        (ds, h, is_async)
     }
 
     /// Closes a `using` scope: DisposeResources on the normal path and on the exception path.
-    fn end_dispose_scope(&mut self, (ds, h): (u32, usize)) {
+    fn end_dispose_scope(&mut self, (ds, h, is_async): (u32, usize, bool)) {
         self.f().ctrl.pop();
         self.emit(Op::PopHandler);
         let code = self.hid_code(ds);
+        if is_async {
+            let j = self.emit(Op::Jump(0));
+            let c = self.here();
+            self.patch(h, c);
+            self.emit(Op::DisposeAsyncError { slot: code });
+            let l = self.here();
+            self.patch(j, l);
+            self.async_dispose_loop(code);
+            return;
+        }
         self.emit(Op::Dispose { slot: code });
         let j = self.emit(Op::Jump(0));
         let c = self.here();
@@ -1976,6 +2113,26 @@ impl Compiler {
         self.emit(Op::DisposeThrow { slot: code });
         let e = self.here();
         self.patch(j, e);
+    }
+
+    /// The asynchronous DisposeResources loop: one resource per turn, its result awaited; rejections are
+    /// collected into the scope's completion, thrown at the end.
+    fn async_dispose_loop(&mut self, code: u32) {
+        let top = self.here();
+        let step = self.emit(Op::DisposeAsyncStep { slot: code, end: 0 });
+        let h = self.emit(Op::PushHandler(0));
+        self.emit(Op::Await);
+        self.emit(Op::GenResume { ret: 0 });
+        self.emit(Op::PopHandler);
+        self.emit(Op::Pop);
+        self.emit(Op::Jump(top));
+        let c = self.here();
+        self.patch(h, c);
+        self.emit(Op::DisposeAsyncError { slot: code });
+        self.emit(Op::Jump(top));
+        let end = self.here();
+        self.patch(step, end);
+        self.emit(Op::DisposeAsyncEnd { slot: code });
     }
 
     /// The hidden slot of the innermost `using` scope, encoded for the current scope.
@@ -2049,7 +2206,7 @@ impl Compiler {
     }
 
     fn has_cleanup(&mut self) -> bool {
-        self.f().ctrl.iter().any(|c| matches!(c, Ctrl::Finally { .. } | Ctrl::Dispose { .. } | Ctrl::Handler | Ctrl::Loop { iter: Some(_), .. }))
+        self.f().ctrl.iter().any(|c| matches!(c, Ctrl::Finally { .. } | Ctrl::Dispose { .. } | Ctrl::Handler | Ctrl::Loop { iter: Some(_), .. } | Ctrl::IterClose { .. }))
     }
 
     /// Before `return`: runs finally blocks and closes iterators of every enclosing statement.
@@ -2096,12 +2253,16 @@ impl Compiler {
             Ctrl::Handler => {
                 self.emit(Op::PopHandler);
             }
-            Ctrl::Dispose { slot, depth } => {
+            Ctrl::Dispose { slot, depth, is_async } => {
                 let hops = self.hops_at(*depth);
                 self.emit(Op::PopHandler);
-                self.emit(Op::Dispose { slot: *slot | (hops << 24) });
+                if *is_async {
+                    self.async_dispose_loop(*slot | (hops << 24));
+                } else {
+                    self.emit(Op::Dispose { slot: *slot | (hops << 24) });
+                }
             }
-            Ctrl::Loop { iter: Some(it), depth, .. } => {
+            Ctrl::Loop { iter: Some(it), depth, .. } | Ctrl::IterClose { it, depth } => {
                 let hops = self.hops_at(*depth);
                 self.emit(Op::PopHandler);
                 self.iter_close(*it, hops);
@@ -2195,8 +2356,8 @@ impl Compiler {
                     self.emit(Op::InitLocal { hops: 0, slot });
                 }
             }
-            if *k == VarKind::Using {
-                using = Some(self.begin_dispose_scope());
+            if matches!(*k, VarKind::Using | VarKind::AwaitUsing) {
+                using = Some(self.begin_dispose_scope(*k == VarKind::AwaitUsing));
             }
             self.stmt(&Stmt::Var(*k, decls.clone()), None)?;
         } else if let Some(ForInit::Expr(e)) = init {
@@ -2266,10 +2427,10 @@ impl Compiler {
                     self.emit(Op::Empty);
                     self.emit(Op::InitLocal { hops: 0, slot });
                 }
-                if *k == VarKind::Using {
-                    let d = self.begin_dispose_scope();
+                if matches!(*k, VarKind::Using | VarKind::AwaitUsing) {
+                    let d = self.begin_dispose_scope(*k == VarKind::AwaitUsing);
                     let code = self.hid_code(d.0);
-                    self.emit(Op::DisposeAdd { slot: code });
+                    self.emit(Op::DisposeAdd { slot: code, is_async: *k == VarKind::AwaitUsing });
                     self.f().for_dispose = Some(d);
                 }
                 self.bind_pattern(p, true)?;
@@ -2817,6 +2978,9 @@ impl Compiler {
                 self.emit(Op::InitLocal { hops, slot: it + 2 });
                 let code = self.hid_code(it);
                 let h = self.emit(Op::PushHandler(0));
+                let depth = self.f().scopes.len();
+                self.f().ctrl.push(Ctrl::IterClose { it, depth });
+                let r = (|| -> CR<()> {
                 for el in elems {
                     match el {
                         None => {
@@ -2838,6 +3002,10 @@ impl Compiler {
                     self.emit(Op::IterRest { it: code });
                     self.finish_target(r, kind, init, binding)?;
                 }
+                Ok(())
+                })();
+                self.f().ctrl.pop();
+                r?;
                 self.emit(Op::PopHandler);
                 self.emit(Op::IterClose { it: code });
                 let skip = self.emit(Op::Jump(0));
@@ -2869,6 +3037,7 @@ impl Compiler {
 
     /// Compiles an expression; anonymous functions / classes get `name` (NamedEvaluation).
     fn expr_named(&mut self, e: &Expr, name: Option<&str>) -> CR<()> {
+        let name = if name == Some("*default*") { Some("default") } else { name };
         match (e, name) {
             (Expr::Function(f), Some(n)) if f.name.is_none() => {
                 let t = self.compile_function(f, Some(n))?;
@@ -2988,7 +3157,31 @@ impl Compiler {
                     self.emit(Op::NewTargetDynamic);
                 }
             },
-            Expr::ImportMeta | Expr::ImportCall(..) | Expr::ImportPhaseCall(..) => return unsupported("modules"),
+            Expr::ImportMeta => match self.fns.iter().rev().find_map(|f| f.module) {
+                Some(m) => {
+                    self.emit(Op::ImportMeta(m));
+                }
+                None => return unsupported("import.meta outside a module"),
+            },
+            Expr::ImportCall(spec, opts) => {
+                self.expr(spec)?;
+                if let Some(o) = opts {
+                    self.expr(o)?;
+                }
+                let referrer = match self.referrer.clone() {
+                    Some(r) => self.konst(Value::Str(str16(&r))),
+                    None => u32::MAX,
+                };
+                self.emit(Op::DynImport { referrer, has_opts: opts.is_some(), phase: 0 });
+            }
+            Expr::ImportPhaseCall(phase, spec) => {
+                self.expr(spec)?;
+                let referrer = match self.referrer.clone() {
+                    Some(r) => self.konst(Value::Str(str16(&r))),
+                    None => u32::MAX,
+                };
+                self.emit(Op::DynImport { referrer, has_opts: false, phase: *phase });
+            }
             Expr::Array(items) => {
                 self.emit(Op::NewArray);
                 for it in items {
@@ -4306,5 +4499,9 @@ fn _unused(_: Box<u8>, _: vec::Vec<u8>) {}
 
 /// Whether a statement list declares `using` bindings directly (a scope with a DisposableResource stack).
 fn has_using(body: &[Stmt]) -> bool {
-    body.iter().any(|s| matches!(s, Stmt::Var(VarKind::Using, _)))
+    body.iter().any(|s| matches!(s, Stmt::Var(VarKind::Using | VarKind::AwaitUsing, _)))
+}
+
+fn has_await_using(body: &[Stmt]) -> bool {
+    body.iter().any(|s| matches!(s, Stmt::Var(VarKind::AwaitUsing, _)))
 }

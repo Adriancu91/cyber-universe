@@ -79,6 +79,8 @@ pub struct Buf {
     /// [[ArrayBufferMaxByteLength]]: present for resizable / growable buffers.
     pub max: Option<usize>,
     pub shared: bool,
+    /// An immutable ArrayBuffer (proposal): never written, resized or detached.
+    pub immutable: bool,
 }
 
 /// A TypedArray or DataView: the viewed buffer, byte offset and length (elements for a TypedArray, bytes for a
@@ -238,7 +240,7 @@ pub fn buf_ref(vm: &Vm, b: ObjId) -> Option<&Buf> {
     }
 }
 
-fn buf_mut(vm: &mut Vm, b: ObjId) -> Option<&mut Buf> {
+pub(crate) fn buf_mut(vm: &mut Vm, b: ObjId) -> Option<&mut Buf> {
     match &mut vm.obj_mut(b)?.kind {
         Kind::ArrayBuffer(x) => Some(x),
         _ => None,
@@ -257,6 +259,10 @@ fn is_detached(vm: &Vm, b: ObjId) -> bool {
 
 fn is_fixed(vm: &Vm, b: ObjId) -> bool {
     buf_ref(vm, b).is_none_or(|x| x.max.is_none())
+}
+
+pub fn is_immutable(vm: &Vm, b: ObjId) -> bool {
+    buf_ref(vm, b).is_some_and(|x| x.immutable)
 }
 
 fn is_shared(vm: &Vm, b: ObjId) -> bool {
@@ -320,7 +326,7 @@ fn allocate_buffer(vm: &mut Vm, nt: Option<ObjId>, len: f64, max: Option<f64>, s
             return vm.throw("RangeError", "Invalid maxByteLength");
         }
     }
-    let b = Buf { data, detached: false, max: max.map(|m| m as usize), shared };
+    let b = Buf { data, detached: false, max: max.map(|m| m as usize), shared, immutable: false };
     Ok(vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(b)))))
 }
 
@@ -344,6 +350,7 @@ fn clone_buffer(vm: &mut Vm, src: ObjId, offset: usize, len: usize) -> Res<ObjId
 pub fn detach(vm: &mut Vm, b: &Value) -> Res<()> {
     let Value::Obj(o) = b else { return vm.type_error("not an ArrayBuffer") };
     match buf_mut(vm, *o) {
+        Some(x) if x.immutable => vm.type_error("Cannot detach an immutable ArrayBuffer"),
         Some(x) if !x.shared => {
             x.data = Vec::new();
             x.detached = true;
@@ -432,6 +439,38 @@ pub fn ab_max_byte_length(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>
         Some(x) => x.max.unwrap_or(x.data.len()) as f64,
         None => 0.0,
     }))
+}
+
+pub fn ab_immutable(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let b = this_buf(vm, &t, false, "ArrayBuffer.prototype.immutable")?;
+    Ok(Value::Bool(is_immutable(vm, b)))
+}
+
+/// ArrayBuffer.prototype.sliceToImmutable(start, end).
+pub fn ab_slice_immutable(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let b = this_buf(vm, &t, false, "ArrayBuffer.prototype.sliceToImmutable")?;
+    if is_detached(vm, b) {
+        return vm.type_error("ArrayBuffer is detached");
+    }
+    let len = buf_len(vm, b).unwrap_or(0) as f64;
+    let rs = vm.to_integer_or_infinity(&arg(args, 0))?;
+    let from = if rs < 0.0 { (len + rs).max(0.0) } else { rs.min(len) };
+    let e = arg(args, 1);
+    let re = if e.is_undefined() { len } else { vm.to_integer_or_infinity(&e)? };
+    let to = if re < 0.0 { (len + re).max(0.0) } else { re.min(len) };
+    let new_len = (to - from).max(0.0);
+    if is_detached(vm, b) {
+        return vm.type_error("ArrayBuffer is detached");
+    }
+    let cur = buf_len(vm, b).unwrap_or(0) as f64;
+    if cur < to {
+        return vm.throw("RangeError", "ArrayBuffer is too small for the requested slice");
+    }
+    let nb = clone_buffer(vm, b, from as usize, new_len as usize)?;
+    if let Some(x) = buf_mut(vm, nb) {
+        x.immutable = true;
+    }
+    Ok(Value::Obj(nb))
 }
 
 pub fn ab_resizable(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -526,6 +565,9 @@ fn buffer_slice(vm: &mut Vm, t: Value, args: &[Value], shared: bool) -> Res<Valu
     if !shared && is_detached(vm, no) {
         return vm.type_error("new ArrayBuffer is detached");
     }
+    if is_immutable(vm, no) {
+        return vm.type_error("species constructor returned an immutable ArrayBuffer");
+    }
     if no == b {
         return vm.type_error("species constructor returned the same buffer");
     }
@@ -547,23 +589,35 @@ fn buffer_slice(vm: &mut Vm, t: Value, args: &[Value], shared: bool) -> Res<Valu
 }
 
 pub fn ab_transfer(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    copy_and_detach(vm, t, args, true)
+    copy_and_detach(vm, t, args, 1)
 }
 
 pub fn ab_transfer_fixed(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    copy_and_detach(vm, t, args, false)
+    copy_and_detach(vm, t, args, 0)
 }
 
-/// ArrayBufferCopyAndDetach.
-fn copy_and_detach(vm: &mut Vm, t: Value, args: &[Value], preserve: bool) -> Res<Value> {
+pub fn ab_transfer_immutable(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    copy_and_detach(vm, t, args, 2)
+}
+
+/// ArrayBufferCopyAndDetach; `mode` 0 fixed-length, 1 preserve-resizability, 2 immutable.
+fn copy_and_detach(vm: &mut Vm, t: Value, args: &[Value], mode: u8) -> Res<Value> {
     let b = this_buf(vm, &t, false, "ArrayBuffer.prototype.transfer")?;
     let nl = arg(args, 0);
     let new_len = if nl.is_undefined() { buf_len(vm, b).unwrap_or(0) as f64 } else { to_index(vm, &nl)? };
     if is_detached(vm, b) {
         return vm.type_error("ArrayBuffer is detached");
     }
-    let max = if preserve { buf_ref(vm, b).and_then(|x| x.max).map(|m| m as f64) } else { None };
+    if is_immutable(vm, b) {
+        return vm.type_error("Cannot transfer an immutable ArrayBuffer");
+    }
+    let max = if mode == 1 { buf_ref(vm, b).and_then(|x| x.max).map(|m| m as f64) } else { None };
     let nb = allocate_buffer(vm, None, new_len, max, false)?;
+    if mode == 2 {
+        if let Some(x) = buf_mut(vm, nb) {
+            x.immutable = true;
+        }
+    }
     let old = buf_mut(vm, b).map(|x| core::mem::take(&mut x.data)).unwrap_or_default();
     if let Some(x) = buf_mut(vm, nb) {
         let c = old.len().min(x.data.len());
@@ -667,9 +721,10 @@ fn ta_store(vm: &mut Vm, v: &View, idx: f64, num: &Value) {
 
 /// [[GetOwnProperty]] for a numeric key.
 pub fn ta_own_desc(vm: &Vm, v: &View, idx: f64) -> Option<Desc> {
+    let mutable = !is_immutable(vm, v.buf);
     match ta_get(vm, v, idx) {
         Value::Undefined => None,
-        x => Some(Desc::data(x, true, true, true)),
+        x => Some(Desc::data(x, mutable, true, mutable)),
     }
 }
 
@@ -677,6 +732,17 @@ pub fn ta_own_desc(vm: &Vm, v: &View, idx: f64) -> Option<Desc> {
 pub fn ta_define(vm: &mut Vm, v: &View, idx: f64, d: &Desc) -> Res<bool> {
     if !valid_index(vm, v, idx) {
         return Ok(false);
+    }
+    if is_immutable(vm, v.buf) {
+        // ValidateAndApplyPropertyDescriptor against the frozen element: only a no-change definition works.
+        let Some(cur) = ta_own_desc(vm, v, idx) else { return Ok(false) };
+        if d.configurable == Some(true) || d.writable == Some(true) || d.is_accessor() || d.enumerable == Some(false) {
+            return Ok(false);
+        }
+        if let (Some(a), Some(b)) = (&d.value, &cur.value) {
+            return Ok(vm.same_value(a, b));
+        }
+        return Ok(true);
     }
     if d.configurable == Some(false) || d.enumerable == Some(false) || d.is_accessor() || d.writable == Some(false) {
         return Ok(false);
@@ -705,6 +771,15 @@ fn validate(vm: &mut Vm, t: &Value) -> Res<(ObjId, View, usize)> {
     }
 }
 
+/// ValidateTypedArray(O, order, ~write~): an immutable buffer is a TypeError.
+fn validate_write(vm: &mut Vm, t: &Value) -> Res<(ObjId, View, usize)> {
+    let r = validate(vm, t)?;
+    if is_immutable(vm, r.1.buf) {
+        return vm.type_error("Cannot write to a typed array backed by an immutable ArrayBuffer");
+    }
+    Ok(r)
+}
+
 /// Current length after side effects (ValidateTypedArrayBounds), as a fresh record.
 fn revalidate(vm: &mut Vm, v: &View) -> Res<usize> {
     match ta_length(vm, v) {
@@ -716,7 +791,7 @@ fn revalidate(vm: &mut Vm, v: &View) -> Res<usize> {
 /// TypedArrayCreateFromConstructor.
 fn create_from_ctor(vm: &mut Vm, c: &Value, args: &[Value]) -> Res<(ObjId, View)> {
     let r = vm.construct(c, args, None)?;
-    let (o, v, len) = validate(vm, &r)?;
+    let (o, v, len) = validate_write(vm, &r)?;
     if let [Value::Num(n)] = args {
         if (len as f64) < *n {
             return vm.type_error("derived typed array is too short");
@@ -727,6 +802,18 @@ fn create_from_ctor(vm: &mut Vm, c: &Value, args: &[Value]) -> Res<(ObjId, View)
 
 fn intrinsic_ctor(vm: &Vm, ty: Ty) -> Value {
     vm.intr.ta_ctors.get(ty.idx()).copied().flatten().map(Value::Obj).unwrap_or(Value::Undefined)
+}
+
+/// TypedArraySpeciesCreate with ~read~ access (subarray: a view of the same, maybe immutable, buffer).
+fn species_create_read(vm: &mut Vm, ex: ObjId, ty: Ty, args: &[Value]) -> Res<(ObjId, View)> {
+    let d = intrinsic_ctor(vm, ty);
+    let c = crate::promise::species_constructor(vm, ex, d)?;
+    let r = vm.construct(&c, args, None)?;
+    let (o, v, _) = validate(vm, &r)?;
+    if v.ty.is_big() != ty.is_big() {
+        return vm.type_error("species constructor returned a typed array of another content type");
+    }
+    Ok((o, v))
 }
 
 /// TypedArraySpeciesCreate.
@@ -741,7 +828,7 @@ fn species_create(vm: &mut Vm, ex: ObjId, ty: Ty, args: &[Value]) -> Res<(ObjId,
 }
 
 /// TypedArrayCreateSameType.
-fn create_same_type(vm: &mut Vm, ty: Ty, len: usize) -> Res<(ObjId, View)> {
+pub(crate) fn create_same_type(vm: &mut Vm, ty: Ty, len: usize) -> Res<(ObjId, View)> {
     let c = intrinsic_ctor(vm, ty);
     create_from_ctor(vm, &c, &[Value::Num(len as f64)])
 }
@@ -997,7 +1084,7 @@ pub fn ta_at(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
 }
 
 pub fn ta_copy_within(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let (o, v, len) = validate(vm, &t)?;
+    let (o, v, len) = validate_write(vm, &t)?;
     let target = clamped_index(vm, &arg(args, 0), len)?;
     let start = clamped_index(vm, &arg(args, 1), len)?;
     let e = arg(args, 2);
@@ -1077,7 +1164,7 @@ pub fn ta_for_each(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
 }
 
 pub fn ta_fill(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let (o, v, len) = validate(vm, &t)?;
+    let (o, v, len) = validate_write(vm, &t)?;
     let value = to_element(vm, v.ty, &arg(args, 0))?;
     let start = clamped_index(vm, &arg(args, 1), len)?;
     let e = arg(args, 2);
@@ -1300,7 +1387,7 @@ pub fn ta_reduce_right(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>)
 }
 
 pub fn ta_reverse(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let (o, v, len) = validate(vm, &t)?;
+    let (o, v, len) = validate_write(vm, &t)?;
     let mut lo = 0;
     while lo < len / 2 {
         let hi = len - lo - 1;
@@ -1315,6 +1402,9 @@ pub fn ta_reverse(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res
 
 pub fn ta_set_method(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let (_, target) = this_ta(vm, &t, "TypedArray.prototype.set")?;
+    if is_immutable(vm, target.buf) {
+        return vm.type_error("Cannot write to a typed array backed by an immutable ArrayBuffer");
+    }
     let off = vm.to_integer_or_infinity(&arg(args, 1))?;
     if off < 0.0 {
         return vm.throw("RangeError", "offset is out of bounds");
@@ -1483,7 +1573,7 @@ pub fn ta_sort(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<
     if !f.is_undefined() && !vm.is_callable(&f) {
         return vm.type_error("The comparison function must be either a function or undefined");
     }
-    let (o, v, len) = validate(vm, &t)?;
+    let (o, v, len) = validate_write(vm, &t)?;
     let items: Vec<Value> = (0..len).map(|k| ta_get(vm, &v, k as f64)).collect();
     let sorted = merge_sort(vm, items, &f)?;
     for (j, x) in sorted.iter().enumerate() {
@@ -1542,12 +1632,12 @@ pub fn ta_subarray(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
     let begin = v.offset + start * v.ty.size();
     let e = arg(args, 1);
     if v.len.is_none() && e.is_undefined() {
-        let (ro, _) = species_create(vm, o, v.ty, &[Value::Obj(v.buf), Value::Num(begin as f64)])?;
+        let (ro, _) = species_create_read(vm, o, v.ty, &[Value::Obj(v.buf), Value::Num(begin as f64)])?;
         return Ok(Value::Obj(ro));
     }
     let end = if e.is_undefined() { src_len } else { clamped_index(vm, &e, src_len)? };
     let n = end.saturating_sub(start);
-    let (ro, _) = species_create(vm, o, v.ty, &[Value::Obj(v.buf), Value::Num(begin as f64), Value::Num(n as f64)])?;
+    let (ro, _) = species_create_read(vm, o, v.ty, &[Value::Obj(v.buf), Value::Num(begin as f64), Value::Num(n as f64)])?;
     Ok(Value::Obj(ro))
 }
 
@@ -1655,6 +1745,9 @@ pub fn dv_get(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
 pub fn dv_set(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let ty = dv_ty(vm);
     let v = this_dv(vm, &t, "DataView.prototype.set")?;
+    if is_immutable(vm, v.buf) {
+        return vm.type_error("Cannot write to a DataView of an immutable ArrayBuffer");
+    }
     let idx = to_index(vm, &arg(args, 0))?;
     let num = to_element(vm, ty, &arg(args, 1))?;
     let little = vm.to_boolean(&arg(args, 2));
@@ -1697,6 +1790,15 @@ fn atomic_view(vm: &mut Vm, t: &Value, waitable: bool) -> Res<View> {
     let ok = if waitable { matches!(v.ty, Ty::I32 | Ty::BI64) } else { !matches!(v.ty, Ty::U8C | Ty::F16 | Ty::F32 | Ty::F64) };
     if !ok {
         return vm.type_error("Atomics: invalid typed array type");
+    }
+    Ok(v)
+}
+
+/// ValidateIntegerTypedArray with ~write~ access: an immutable buffer is a TypeError.
+fn atomic_view_write(vm: &mut Vm, t: &Value) -> Res<View> {
+    let v = atomic_view(vm, t, false)?;
+    if is_immutable(vm, v.buf) {
+        return vm.type_error("Atomics: the typed array is backed by an immutable ArrayBuffer");
     }
     Ok(v)
 }
@@ -1749,7 +1851,7 @@ fn write_u64(vm: &mut Vm, b: ObjId, byte: usize, n: usize, val: u64) {
 
 /// AtomicReadModifyWrite: 0 add, 1 and, 2 exchange, 3 or, 4 sub, 5 xor.
 fn atomic_rmw(vm: &mut Vm, args: &[Value], op: u8) -> Res<Value> {
-    let v = atomic_view(vm, &arg(args, 0), false)?;
+    let v = atomic_view_write(vm, &arg(args, 0))?;
     let byte = atomic_index(vm, &v, &arg(args, 1))?;
     let val = atomic_value(vm, v.ty, &arg(args, 2))?;
     atomic_revalidate(vm, &v, byte)?;
@@ -1792,7 +1894,7 @@ pub fn atomics_load(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
 }
 
 pub fn atomics_store(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let v = atomic_view(vm, &arg(args, 0), false)?;
+    let v = atomic_view_write(vm, &arg(args, 0))?;
     let byte = atomic_index(vm, &v, &arg(args, 1))?;
     let val = atomic_value(vm, v.ty, &arg(args, 2))?;
     atomic_revalidate(vm, &v, byte)?;
@@ -1801,7 +1903,7 @@ pub fn atomics_store(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
 }
 
 pub fn atomics_compare_exchange(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let v = atomic_view(vm, &arg(args, 0), false)?;
+    let v = atomic_view_write(vm, &arg(args, 0))?;
     let byte = atomic_index(vm, &v, &arg(args, 1))?;
     let expected = atomic_value(vm, v.ty, &arg(args, 2))?;
     let replacement = atomic_value(vm, v.ty, &arg(args, 3))?;

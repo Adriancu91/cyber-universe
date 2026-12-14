@@ -27,7 +27,12 @@ use std::time::Duration;
 
 const DIRS: [&str; 3] = ["language", "built-ins", "annexB"];
 const TIMEOUT: Duration = Duration::from_secs(20);
-const OUT_DIR: &str = "/tmp/test262-rezultate";
+const OUT_DIR_DEFAULT: &str = "/tmp/test262-rezultate";
+
+/// Where the lists go: `T262_OUT` if set, else /tmp/test262-rezultate.
+fn out_dir() -> String {
+    std::env::var("T262_OUT").unwrap_or_else(|_| OUT_DIR_DEFAULT.to_string())
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -150,7 +155,8 @@ fn supervise(exe: &Path, root: &Path, tests: &[String], results: &Mutex<Vec<Opti
 }
 
 fn report(tests: &[String], results: &[Option<(String, String)>], took: Duration) {
-    let _ = std::fs::create_dir_all(OUT_DIR);
+    let out = out_dir();
+    let _ = std::fs::create_dir_all(&out);
     let mut total = (0usize, 0usize);
     let mut reasons: HashMap<String, usize> = HashMap::new();
     let mut status_count: HashMap<String, usize> = HashMap::new();
@@ -177,7 +183,7 @@ fn report(tests: &[String], results: &[Option<(String, String)>], took: Duration
         if count == 0 {
             continue;
         }
-        let _ = std::fs::write(format!("{OUT_DIR}/picate-{d}.txt"), failed);
+        let _ = std::fs::write(format!("{out}/picate-{d}.txt"), failed);
         println!("TEST262 {d:<10} {passed:>6} / {count:<6} {:>5.1} %", pct(passed, count));
         total.0 += passed;
         total.1 += count;
@@ -190,7 +196,7 @@ fn report(tests: &[String], results: &[Option<(String, String)>], took: Duration
     let mut rs: Vec<_> = reasons.into_iter().collect();
     rs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let text: String = rs.iter().take(300).map(|(k, v)| format!("{v:>6}  {k}\n")).collect();
-    let _ = std::fs::write(format!("{OUT_DIR}/motive.txt"), text);
+    let _ = std::fs::write(format!("{out}/motive.txt"), text);
 }
 
 fn pct(a: usize, b: usize) -> f64 {
@@ -281,13 +287,17 @@ struct TestHost {
 }
 
 impl Host for TestHost {
+    fn now_ms(&mut self) -> f64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0).floor()
+    }
     fn print(&mut self, text: &str) {
         self.printed.push_str(text);
         self.printed.push('\n');
     }
     fn load_module(&mut self, specifier: &str, referrer: &str) -> Option<(String, String)> {
         let base = Path::new(referrer).parent().map(|p| p.to_path_buf()).unwrap_or_else(|| self.dir.clone());
-        let path = base.join(specifier);
+        // One name per file: `./x.js` from two places is the same module.
+        let path = std::fs::canonicalize(base.join(specifier)).ok()?;
         let src = std::fs::read_to_string(&path).ok()?;
         Some((path.to_string_lossy().into_owned(), src))
     }
@@ -357,7 +367,7 @@ fn run_mode(
     let mut engine = Engine::new(host, limits);
     engine.enable_test262_host();
     let source = if strict { format!("\"use strict\";\n{src}") } else { src.to_string() };
-    let name = path.to_string_lossy().into_owned();
+    let name = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().into_owned();
 
     // Parse-time negative tests: the source must be rejected before anything runs.
     if meta.negative_phase.as_deref() == Some("parse") {

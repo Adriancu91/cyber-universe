@@ -23,6 +23,12 @@ mod math;
 mod mathfn;
 mod object;
 mod promise;
+mod proxy;
+mod uri;
+mod selfhost;
+mod extras;
+mod base64;
+mod shadow;
 mod strings;
 mod typed;
 mod value;
@@ -206,15 +212,21 @@ impl<H: Host> Engine<H> {
     /// Runs `source` as a Script in the global scope.
     pub fn eval_script(&mut self, source: &str, _name: &str) -> Result<(), JsError> {
         let prog = self.parse(source, false)?;
-        let code = compiler::Compiler::new().compile_script(&prog).map_err(|e| JsError::Unsupported(e.0))?;
+        let mut c = compiler::Compiler::new();
+        c.referrer = Some(_name.into());
+        let code = c.compile_script(&prog).map_err(|e| JsError::Unsupported(e.0))?;
+        self.vm.script_name = _name.into();
         self.vm.run_script(code).map(|_| ())
     }
 
     /// Loads, links and evaluates `source` as a Module named `name`.
     pub fn eval_module(&mut self, source: &str, name: &str) -> Result<(), JsError> {
         let prog = self.parse(source, true)?;
-        module::load_and_link(&mut *self.vm.host, name, &prog, self.limits.max_nesting)?;
-        Err(JsError::Unsupported("modules not written yet".into()))
+        self.vm.script_name = name.into();
+        match module::run_root(&mut self.vm, name, prog) {
+            Ok(()) => Ok(()),
+            Err(e) => Err(self.vm.to_js_error(e)),
+        }
     }
 
     /// Runs queued jobs (promise reactions) until the queue is empty.

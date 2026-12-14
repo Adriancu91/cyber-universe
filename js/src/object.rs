@@ -197,6 +197,11 @@ pub enum Kind {
     RegExp(Box<crate::regexp_builtins::ReData>),
     /// A DisposableStack: disposed or pending, and its internal resource stack (a `DisposeStack` object).
     DisposableStack { disposed: bool, stack: ObjId },
+    /// An AsyncDisposableStack; its resources are (value, method) with method undefined for `use(null)`.
+    AsyncDisposableStack { disposed: bool, stack: ObjId },
+    /// Internal: a running asynchronous DisposeResources (the resources left, the completion so far, whether
+    /// an await is needed / was done, and the promise to settle).
+    AsyncDispose { stack: ObjId, completion: Option<Value>, needs_await: bool, has_awaited: bool, promise: ObjId },
     /// Iterator helpers (27.1.2.1) and Iterator.from's wrappers (27.1.3.2.1.1).
     IterHelper(Box<crate::iterhelpers::Helper>),
     IterWrap { it: Value, next: Value },
@@ -219,7 +224,20 @@ pub enum Kind {
     TypedArray(crate::typed::View),
     DataView(crate::typed::View),
     /// Internal: a DisposableResource stack of a `using` scope, as (value, dispose method) pairs.
-    DisposeStack(Vec<(Value, Value)>),
+    /// (value, method, async hint); method undefined = `await using` of null / undefined.
+    DisposeStack(Vec<(Value, Value, bool)>),
+    /// A Proxy exotic object (10.5); target / handler are None once revoked; call / ctor fixed at creation.
+    Proxy { target: Option<ObjId>, handler: Option<ObjId>, call: bool, ctor: bool },
+    /// Internal: a module binding seen through an import (environment, slot); never given to scripts.
+    ImportRef { env: crate::vm::EnvId, slot: u32 },
+    /// An object made by JSON.rawJSON ([[IsRawJSON]]).
+    RawJson,
+    /// A ShadowRealm object: the index of its realm.
+    ShadowRealm(u32),
+    /// A wrapped function exotic object (ShadowRealm): calls cross realms with wrapped values.
+    Wrapped { target: ObjId },
+    /// A module namespace exotic object (10.4.6).
+    Namespace(Box<crate::module::Namespace>),
 }
 
 pub struct Object {
@@ -237,7 +255,7 @@ impl Object {
         Object { proto, extensible: true, props: PropMap::default(), kind, private: Vec::new(), mark: false }
     }
     pub fn is_callable(&self) -> bool {
-        matches!(self.kind, Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. })
+        matches!(self.kind, Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. } | Kind::Proxy { call: true, .. } | Kind::Wrapped { .. })
     }
 }
 
@@ -270,6 +288,13 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
             out.extend(args.iter().cloned());
         }
         Kind::BigInt(v) => out.push(v.clone()),
+        Kind::ImportRef { env, .. } => envs.push(*env),
+        Kind::Wrapped { target } => out.push(Value::Obj(*target)),
+        Kind::Namespace(ns) => out.extend(ns.refs.iter().cloned()),
+        Kind::Proxy { target, handler, .. } => {
+            out.extend(target.map(Value::Obj));
+            out.extend(handler.map(Value::Obj));
+        }
         Kind::MappedArguments { env, .. } => envs.push(*env),
         Kind::ArrayIter { obj, .. } => out.push(obj.clone()),
         Kind::ForIn { obj, .. } => out.push(Value::Obj(*obj)),
@@ -302,13 +327,18 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
         Kind::Array(e) => out.extend(e.iter().filter(|v| !matches!(v, Value::Empty)).cloned()),
         Kind::RegExpStringIter { r, .. } => out.push(Value::Obj(*r)),
         Kind::IterHelper(h) => h.trace(out),
-        Kind::DisposableStack { stack, .. } => out.push(Value::Obj(*stack)),
+        Kind::DisposableStack { stack, .. } | Kind::AsyncDisposableStack { stack, .. } => out.push(Value::Obj(*stack)),
+        Kind::AsyncDispose { stack, completion, promise, .. } => {
+            out.push(Value::Obj(*stack));
+            out.extend(completion.iter().cloned());
+            out.push(Value::Obj(*promise));
+        }
         Kind::IterWrap { it, next } => {
             out.push(it.clone());
             out.push(next.clone());
         }
         Kind::DisposeStack(v) => {
-            for (a, b) in v {
+            for (a, b, _) in v {
                 out.push(a.clone());
                 out.push(b.clone());
             }
