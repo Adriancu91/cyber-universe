@@ -134,6 +134,7 @@ test-diferente = ["qemu-test"] # P6-TUF-63: file and folder comparison (`diferen
 test-planificate = ["qemu-test"] # P6-TUF-64: the scheduled tasks (`planificate`)
 test-git = ["qemu-test"] # P6-TUF-62 steps 1-3: the local Git client (`git`)
 test-git-retea = ["qemu-test"] # PLAN-OS 4.1 (P6-468): git clone / pull / push over HTTPS
+test-claude-git = ["qemu-test"] # PLAN-OS 4.4 (P6-469): Claude's git tool in the chat window, with "Da" and the cost
 test-kronos-rezumat = ["qemu-test"] # P6-TUF-65: Kronos summarises a document (`kronos --rezuma`)
 test-blocare = ["qemu-test"] # P6-TUF-56: the lock screen
 test-retea-setari = ["qemu-test"] # P6-TUF-55: network settings (DHCP / fixed address / DNS) and the connection test

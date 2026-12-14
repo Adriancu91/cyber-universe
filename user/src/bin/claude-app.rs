@@ -67,6 +67,9 @@ struct Chat {
     /// How many screen lines up from the bottom the view is scrolled.
     scroll: usize,
     status: &'static str,
+    /// P6-469: what this conversation cost so far (micro-dollars) and its tokens (in, out), shown at the bottom.
+    cost: u64,
+    tokens: (u64, u64),
 }
 
 /// Splits `text` into screen lines of at most `cols` characters, at spaces when possible.
@@ -145,6 +148,8 @@ impl Chat {
         c.fill(8 + last * CHAR_W, y0 + 4 + (shown.len().max(1) - 1) * LINE_H, 2, LINE_H - 2, YOU);
         c.fill(0, H - 16, W, 16, BAR);
         c.text(6, H - 13, self.status, DIM, 1);
+        let spent = alloc::format!("cost: {} ({} / {} simboluri)", claude_api::dollars(self.cost), self.tokens.0, self.tokens.1);
+        c.text(W - 8 - spent.chars().count() * 6, H - 13, &spent, DIM, 1);
         win.present_all(c);
     }
 }
@@ -188,6 +193,11 @@ fn turn(chat: &mut Chat, c: &mut Canvas, win: &Window, conf: &claude_api::Config
     for _ in 0..MAX_ROUNDS {
         println!("claude-app: trimit conversatia ({} mesaje)", chat.api.len());
         let answer = claude_api::send(conf, key, &chat.api, Some(tools))?;
+        let (micro, tin, tout) = claude_api::cost(conf, &answer);
+        chat.cost += micro;
+        chat.tokens.0 += tin;
+        chat.tokens.1 += tout;
+        println!("claude-app: cost raspuns {}, conversatia {}", claude_api::dollars(micro), claude_api::dollars(chat.cost));
         let content = answer.get("content").cloned().unwrap_or(Value::Array(Vec::new()));
         let text = claude_api::text_of(&answer);
         if !text.is_empty() {
@@ -210,17 +220,29 @@ fn turn(chat: &mut Chat, c: &mut Canvas, win: &Window, conf: &claude_api::Config
                 Ok(req) => {
                     let what = req.describe();
                     chat.messages.push((Who::Tool, what.clone()));
-                    let ok = if req.needs_confirmation() && claude_tools::allowed_request(&req) {
-                        chat.status = "Claude cere voie: D = da, N = nu";
-                        chat.draw(c, win);
-                        let yes = confirm(c, win, &req.details());
-                        println!("claude-app: {} -> {}", what, if yes { "da" } else { "nu" });
-                        yes
-                    } else {
-                        println!("claude-app: {}", what);
-                        true
-                    };
-                    if ok { req.run(&mut chat.term) } else { Err("Adrian a refuzat (a apasat Nu)".into()) }
+                    // P6-469: a git push first asks git what it would send (shown in the box); a refusal there goes back.
+                    match if req.needs_confirmation() && claude_tools::allowed_request(&req) { req.details_live(&mut chat.term).map(Some) } else { Ok(None) } {
+                        Err(e) => {
+                            println!("claude-app: {} -> refuzat inainte de intrebare", what);
+                            Err(e)
+                        }
+                        Ok(lines) => {
+                            let ok = match lines {
+                                Some(lines) => {
+                                    chat.status = "Claude cere voie: D = da, N = nu";
+                                    chat.draw(c, win);
+                                    let yes = confirm(c, win, &lines);
+                                    println!("claude-app: {} -> {}", what, if yes { "da" } else { "nu" });
+                                    yes
+                                }
+                                None => {
+                                    println!("claude-app: {}", what);
+                                    true
+                                }
+                            };
+                            if ok { req.run(&mut chat.term) } else { Err("Adrian a refuzat (a apasat Nu)".into()) }
+                        }
+                    }
                 }
             };
             let (text, error) = match result {
@@ -257,7 +279,7 @@ fn main() -> i64 {
     let mut c = Canvas::new(W, H, pixels);
     let conf = claude_api::config();
     let mut chat =
-        Chat { messages: Vec::new(), api: Vec::new(), term: None, input: String::new(), scroll: 0, status: "scrie un mesaj si apasa Enter" };
+        Chat { messages: Vec::new(), api: Vec::new(), term: None, input: String::new(), scroll: 0, status: "scrie un mesaj si apasa Enter", cost: 0, tokens: (0, 0) };
     let tools = cyber_json::parse(claude_tools::DEFINITIONS).expect("tool definitions");
     let key = claude_api::key(&conf);
     if let Err(e) = &key {

@@ -103,6 +103,11 @@ Reguli:
     `ramura-noua`; protocolul smart HTTP v0 peste HTTPS-ul nostru, pachetul primit verificat + `.idx` v2 scris; tokenul
     fin `/usb/git.token` din seif. QEMU `git-retea` (față de `git http-backend`, verificat apoi cu `git fsck`), `git`,
     `boot`; nativ `tools/git-retea-nativ.sh`. Nimic nou pentru placă. Plan: `docs/plans/P6-468.md`.
+  - [x] **4.4 = P6-469** Claude în OS ca agent de lucru: unealta `git` în fereastra Claude (status / diff / log / show /
+    ramuri pe loc; adauga, commit, ramura-noua, fetch, pull, clone, push doar după „Da”; la push fereastra arată ce ar
+    trimite git; `--da` / `--force` / `push main` refuzate fără întrebare) + costul conversației în bara de jos și pe
+    serial (`pret_intrare` / `pret_iesire` în `/etc/claude.conf`). QEMU `claude-git` (sarcina mică cap-coadă față de
+    serverul Git de test, verificată cu git), `claude-tools`, `claude-app`, `agent`, `git-retea`. Plan: `docs/plans/P6-469.md`.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).

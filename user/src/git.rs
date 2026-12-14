@@ -1417,7 +1417,7 @@ pub const USAGE: &str = "folosire: git [-C <dosar>] <comanda>\n\
   status [--scurt]          ce s-a schimbat (fata de index si de ultimul commit)\n\
   diff [fisiere]            diferentele fata de index\n\
   adauga <fisiere|dosar|.>  pune schimbarile in index (si: add)\n\
-  commit -m \"mesaj\"         salveaza indexul ca un commit (autorul: git_autor din setari)\n\
+  commit -m \"mesaj\"         salveaza indexul ca un commit (autorul: git_autor din setari; -F <fisier>)\n\
   log [-n N] [--scurt]      istoria (cele mai noi sus)\n\
   show <commit>             un commit si fisierele schimbate\n\
   ramuri                    ramurile (si: branch)\n\
@@ -1521,9 +1521,15 @@ fn cmd_status<F: Fs>(repo: &Repo<F>, short: bool) -> Result<(i32, String), Strin
 }
 
 fn cmd_commit<F: Fs>(repo: &mut Repo<F>, rest: &[&str], cx: &Context) -> Result<(i32, String), String> {
+    // `-F <file>`: the message from a file (P6-469: Claude's app, whose shell line cannot hold spaces in one word).
+    let from_file;
     let msg = match rest {
         ["-m", m, ..] => *m,
-        _ => return Ok((2, "git commit: folosire: git commit -m \"mesaj\"\n".to_string())),
+        ["-F", f, ..] => {
+            from_file = repo.fs.read(f).map(|d| String::from_utf8_lossy(&d).into_owned()).ok_or_else(|| format!("nu pot citi {}", f))?;
+            from_file.as_str()
+        }
+        _ => return Ok((2, "git commit: folosire: git commit -m \"mesaj\" (sau -F <fisier>)\n".to_string())),
     };
     let Some(who) = cx.author else {
         return Ok((1, "git commit: lipseste autorul: pune in setari git_autor = \"Nume <email>\"\n".to_string()));

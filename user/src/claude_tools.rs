@@ -2,6 +2,9 @@
 //! and send a file to GitHub (P6-09, through /bin/gh-trimite).
 //! Reading and listing happen at once; writing and running need Adrian's "Da" on screen (the app asks through
 //! `confirm`). Paths are limited to /disk, /usb and /tmp (never /bin or /etc), without "..".
+//! PLAN-OS 4.4 (P6-469): `git` — Claude works in a repository: status / diff / log / show / ramuri at once; adauga,
+//! commit, ramura-noua, fetch, pull, clone and push each only after Adrian's "Da" (push: the box shows what `git push`
+//! would send, and only then `--da` is added — Claude can never write `--da` or `--force` itself).
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -18,6 +21,7 @@ pub const DEFINITIONS: &str = r#"[
  {"name":"list_dir","description":"Listeaza un dosar (doar sub /disk, /usb sau /tmp). Dosarele se termina cu /.","input_schema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
  {"name":"write_file","description":"Scrie (sau inlocuieste) un fisier text sub /disk, /usb sau /tmp. Adrian trebuie sa confirme pe ecran.","input_schema":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}},
  {"name":"run_command","description":"Ruleaza o comanda in shell-ul Cyber Universe (de ex. ls /disk, hw, net). Adrian trebuie sa confirme pe ecran. Iesirea e taiata la 8 KiB.","input_schema":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}},
+ {"name":"git","description":"Lucreaza intr-un depozit Git din Cyber Universe (programul git al OS-ului). comanda = cuvintele de dupa git, fara ghilimele: status --scurt, diff [fisier], log --scurt -n 5, show <commit>, ramuri (pe loc); adauga <fisiere|.>, commit (mesajul in campul mesaj), ramura-noua os/<nume>, fetch, pull, push [os/<ramura>], clone <https://...> (dosar = unde) — acestea doar dupa Da-ul lui Adrian. Push doar pe ramuri os/*, niciodata main, fara force; nu scrie --da (il pune aplicatia dupa Da).","input_schema":{"type":"object","properties":{"dosar":{"type":"string","description":"depozitul, de ex. /usb/proiecte/note (sub /disk, /usb sau /tmp, fara spatii)"},"comanda":{"type":"string","description":"de ex. status --scurt"},"mesaj":{"type":"string","description":"doar pentru commit: mesajul commit-ului"}},"required":["dosar","comanda"]}},
  {"name":"github_push","description":"Trimite un fisier (de sub /disk, /usb sau /tmp, cel mult 1 MiB) intr-un depozit GitHub, ca un commit al proprietarului tokenului din /usb/github.token. Adrian trebuie sa confirme pe ecran. Caile fara spatii.","input_schema":{"type":"object","properties":{"file":{"type":"string","description":"fisierul din Cyber Universe"},"repo":{"type":"string","description":"proprietar/depozit"},"path":{"type":"string","description":"calea in depozit, de ex. note/azi.txt"}},"required":["file","repo","path"]}}
 ]"#;
 
@@ -35,6 +39,75 @@ pub enum Request {
     Run(String),
     /// File, repository, path in the repository.
     Push(String, String, String),
+    /// P6-469: a repository, the words after `git`, the commit message (commit only).
+    Git(String, Vec<String>, Option<String>),
+}
+
+/// The git commands Claude may run at once (they only read) and those that need the "Da".
+const GIT_READ: [&str; 5] = ["status", "diff", "log", "show", "ramuri"];
+const GIT_WRITE: [&str; 7] = ["adauga", "commit", "ramura-noua", "fetch", "pull", "push", "clone"];
+/// Where Claude's commit message is put for `git commit -F`, inside the repository's `.git` (the shell splits words,
+/// so the message cannot go on the line; /tmp may not exist).
+fn git_message(dir: &str) -> String {
+    alloc::format!("{}/.git/mesaj-claude.txt", dir.trim_end_matches('/'))
+}
+/// The network commands may take longer than the shell's usual wait.
+const GIT_NET_MS: u64 = 180_000;
+
+impl Request {
+    /// The `git` request checked: allowed folder, known command, no `--da` / `--force`, only plain words.
+    fn git_check(&self) -> Result<(), String> {
+        let Request::Git(dir, words, msg) = self else { return Ok(()) };
+        if !allowed(dir) || dir.contains(char::is_whitespace) {
+            return Err(alloc::format!("dosarul {} nu e permis (doar /disk, /usb, /tmp, fara .. si fara spatii)", dir));
+        }
+        let Some(cmd) = words.first() else { return Err("comanda git e goala".to_string()) };
+        if !GIT_READ.contains(&cmd.as_str()) && !GIT_WRITE.contains(&cmd.as_str()) {
+            return Err(alloc::format!("git {} nu e permis aici (doar {} si {})", cmd, GIT_READ.join(", "), GIT_WRITE.join(", ")));
+        }
+        if let Some(w) = words.iter().find(|w| *w == "--da" || *w == "--force" || *w == "-f" || w.starts_with("--force") || *w == "-C") {
+            return Err(alloc::format!("{} nu e permis: Adrian confirma pe ecran, fara force, dosarul vine din campul dosar", w))
+        }
+        if words.iter().any(|w| !w.chars().all(|c| c.is_ascii_graphic() || (!c.is_ascii() && !c.is_whitespace())) || w.contains(['"', '\'', ';', '|', '&'])) {
+            return Err("comanda git: doar cuvinte simple (fara ghilimele, ; | &)".to_string());
+        }
+        if cmd == "commit" && msg.as_deref().is_none_or(|m| m.trim().is_empty()) {
+            return Err("git commit: scrie mesajul in campul mesaj".to_string());
+        }
+        if cmd == "clone" && words.len() != 2 {
+            return Err("git clone: comanda = clone <https://...>, iar dosarul = unde".to_string());
+        }
+        Ok(())
+    }
+
+    /// The shell line for a `git` request (`confirmed`: push gets `--da`).
+    fn git_line(&self, confirmed: bool) -> String {
+        let Request::Git(dir, words, _) = self else { return String::new() };
+        match words[0].as_str() {
+            "clone" => alloc::format!("run git clone {} {}", words[1], dir),
+            "commit" => alloc::format!("run git -C {} commit -F {}", dir, git_message(dir)),
+            "push" if confirmed => alloc::format!("run git -C {} {} --da", dir, words.join(" ")),
+            _ => alloc::format!("run git -C {} {}", dir, words.join(" ")),
+        }
+    }
+
+    /// The lines of the confirmation box, worked out when they need the computer: for push, what `git push` (without
+    /// `--da`) says it would send; a refusal there goes straight back to Claude (Err), without asking Adrian.
+    pub fn details_live(&self, term: &mut Option<i64>) -> Result<Vec<String>, String> {
+        if let Request::Git(dir, words, _) = self {
+            self.git_check()?;
+            if words[0] == "push" {
+                let out = run_command_for(&self.git_line(false), term, GIT_NET_MS)?;
+                if !out.contains("Repeta cu --da") {
+                    return Err(out);
+                }
+                let mut v = alloc::vec![alloc::format!("Claude vrea sa trimita pe GitHub, din {}:", dir)];
+                v.extend(out.lines().filter(|l| !l.starts_with("Repeta")).map(|l| alloc::format!("  {}", l.trim_start_matches("git push: as trimite "))));
+                return Ok(v);
+            }
+        }
+        Ok(self.details())
+    }
 }
 
 impl Request {
@@ -47,13 +120,21 @@ impl Request {
             "write_file" => Request::Write(field("path")?, field("content")?),
             "run_command" => Request::Run(field("command")?),
             "github_push" => Request::Push(field("file")?, field("repo")?, field("path")?),
+            "git" => Request::Git(
+                field("dosar")?,
+                field("comanda")?.split_whitespace().map(String::from).collect(),
+                input.get("mesaj").and_then(Value::as_str).map(String::from),
+            ),
             other => return Err(alloc::format!("unealta necunoscuta: {}", other)),
         })
     }
 
     /// Writing and running need Adrian's "Da".
     pub fn needs_confirmation(&self) -> bool {
-        matches!(self, Request::Write(..) | Request::Run(_) | Request::Push(..))
+        match self {
+            Request::Git(_, words, _) => !words.first().is_some_and(|c| GIT_READ.contains(&c.as_str())),
+            _ => matches!(self, Request::Write(..) | Request::Run(_) | Request::Push(..)),
+        }
     }
 
     /// One line for the conversation and the serial log.
@@ -64,6 +145,7 @@ impl Request {
             Request::Write(p, c) => alloc::format!("scriu {} ({} octeti)", p, c.len()),
             Request::Run(c) => alloc::format!("rulez: {}", c),
             Request::Push(f, r, p) => alloc::format!("trimit pe GitHub {} -> {}:{}", f, r, p),
+            Request::Git(d, w, _) => alloc::format!("git {} (in {})", w.join(" "), d),
         }
     }
 
@@ -81,6 +163,14 @@ impl Request {
                 alloc::format!("  {}", f),
                 alloc::format!("in depozitul {}, la {}", r, p),
             ],
+            Request::Git(d, w, m) => {
+                let mut v = alloc::vec![alloc::format!("Claude vrea sa ruleze in {}:", d), alloc::format!("  git {}", w.join(" "))];
+                if let Some(m) = m.as_ref().filter(|_| w[0] == "commit") {
+                    v.push("cu mesajul:".to_string());
+                    v.extend(m.lines().take(3).map(|l| alloc::format!("  {}", l.chars().take(40).collect::<String>())));
+                }
+                v
+            }
             _ => Vec::new(),
         }
     }
@@ -143,6 +233,24 @@ impl Request {
                     return Err("fisierul, depozitul si calea trebuie sa fie fara spatii".to_string());
                 }
                 run_command(&alloc::format!("run gh-trimite {} {} {}", f, r, p), term)
+            }
+            Request::Git(dir, words, msg) => {
+                self.git_check()?;
+                if words[0] == "commit" {
+                    let m = msg.as_deref().unwrap_or("");
+                    let path = git_message(dir);
+                    let _ = cyber_user::remove(&path);
+                    let fd = if cyber_user::create(&path, false) < 0 { -1 } else { cyber_user::open(&path) };
+                    if fd < 0 || cyber_user::write(fd as u64, m.as_bytes()) != m.len() as i64 {
+                        if fd >= 0 {
+                            cyber_user::close(fd);
+                        }
+                        return Err(alloc::format!("nu pot scrie mesajul commit-ului in {}", path));
+                    }
+                    cyber_user::close(fd);
+                }
+                let net = ["clone", "fetch", "pull", "push"].contains(&words[0].as_str());
+                run_command_for(&self.git_line(true), term, if net { GIT_NET_MS } else { COMMAND_MS })
             }
         }
     }
@@ -230,6 +338,7 @@ pub fn run_command_for(command: &str, term: &mut Option<i64>, wait_ms: u64) -> R
 pub fn allowed_request(r: &Request) -> bool {
     match r {
         Request::Write(p, _) => allowed(p),
+        Request::Git(..) => r.git_check().is_ok(),
         _ => true,
     }
 }

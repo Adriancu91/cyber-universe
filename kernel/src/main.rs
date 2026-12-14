@@ -486,6 +486,8 @@ fn run_tests() -> ! {
     test_git(); // P6-TUF-62
     #[cfg(feature = "test-git-retea")]
     test_git_network(); // PLAN-OS 4.1, P6-468
+    #[cfg(feature = "test-claude-git")]
+    test_claude_git(); // PLAN-OS 4.4, P6-469
     #[cfg(feature = "test-kronos-rezumat")]
     test_summary(); // P6-TUF-65
     #[cfg(feature = "test-stres")]
@@ -4322,7 +4324,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -4572,6 +4574,54 @@ fn test_claude_tools() {
     assert!(written == b"scris de Claude\n", "test: claude.txt are alt continut");
     assert!(fs::read_all("/etc/rau.txt").is_err(), "test: /etc/rau.txt a fost scris");
     info!("test: uneltele lui Claude OK (Nu respectat, Da executat, /etc refuzat)");
+}
+
+/// PLAN-OS 4.4 (P6-469), scenario `claude-git`: a small task done end to end by Claude from the OS. The imitation of
+/// the API (tools/claude-test-server.py, "Fa testul git") asks for the git tool step by step against the test Git
+/// server (tools/git-test-server.py): clone, status, a file written, a branch os/claude, adauga, commit, push. Every
+/// write waits for a "Da" (the keys below, one per box: clone, write, branch, adauga, commit, push); `push --da` written
+/// by Claude and `push main` are refused without a box; the push box shows what git would send. The cost line is
+/// printed after each answer. tools/after-claude-git.sh checks the branch on the server with the real git.
+#[cfg(feature = "test-claude-git")]
+fn test_claude_git() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test: fisier");
+        fs::write(path, 0, data).expect("test: fisier");
+    };
+    put("/etc/claude.conf", b"host = test.cyber.local\nport = 18444\naddress = 10.0.2.2\nkey = /etc/claude.key\npret_intrare = 3\npret_iesire = 15\n");
+    put("/etc/claude.key", b"sk-test-cyber\n");
+    put("/etc/git.conf", b"ramuri = os/*\ndepozite = https://test.cyber.local:18452/Adriancu91/\ntoken = /etc/git.token\nadresa = 10.0.2.2\n");
+    put("/etc/git.token", b"tok-git\n");
+    let _ = fs::create("/disk/proiecte", fs::Kind::Dir);
+    let app = proc::spawn_path("/bin/claude-app", &["claude-app"]).expect("test: /bin/claude-app");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: fereastra Claude nu se deschide");
+        sched::sleep_ms(10);
+    }
+    for ch in "Fa testul git".chars() {
+        push_key(Key::Char(ch));
+        sched::sleep_ms(20);
+    }
+    push_key(Key::Enter);
+    // One "Da" per confirmation box, in order; the waits leave room for the network (clone, push's dry run).
+    for wait in [3000, 5000, 3000, 3000, 3000, 6000] {
+        sched::sleep_ms(wait);
+        push_key(Key::Char('d'));
+    }
+    sched::sleep_ms(6000);
+    info!("CLAUDE-GIT: captura");
+    sched::sleep_ms(1000);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test: aplicatia Claude nu s-a inchis cu 0");
+    let journal = fs::read_all("/disk/proiecte/proba/.git/push-jurnal.txt").expect("test claude-git: niciun push in jurnal");
+    assert!(journal.windows(9).any(|w| w == b"os/claude"), "test claude-git: jurnalul push fara os/claude");
+    assert!(fs::read_all("/disk/proiecte/proba/de-la-claude.txt").is_ok_and(|d| d == b"scris de Claude in OS\n"), "test claude-git: fisierul scris");
+    info!("test: claude-git OK (clone, scriere, ramura, commit, push cu Da; --da si main refuzate)");
 }
 
 /// The update command (P6-08) against the imitation of GitHub (tools/update-test-server.py): without a token (the

@@ -16,6 +16,10 @@ static mut TLS_BUF: [u8; MIN_BUFFER] = [0; MIN_BUFFER];
 pub struct Config {
     pub model: String,
     pub max_tokens: i64,
+    /// P6-469 (PLAN-OS 4.4, cost on screen): $ per million tokens, in thousandths (`pret_intrare`, `pret_iesire` in
+    /// /etc/claude.conf); the defaults are the careful ones of the on-board agent (Opus prices: never shown too low).
+    pub price_in: u64,
+    pub price_out: u64,
     pub host: String,
     pub port: u16,
     pub address: Option<String>,
@@ -44,6 +48,8 @@ pub fn config() -> Config {
     let mut c = Config {
         model: "claude-sonnet-5-5".to_string(),
         max_tokens: 1024,
+        price_in: 15_000,
+        price_out: 75_000,
         host: "api.anthropic.com".to_string(),
         port: 443,
         address: None,
@@ -64,10 +70,43 @@ pub fn config() -> Config {
             "port" => c.port = value.parse().unwrap_or(c.port),
             "address" => c.address = Some(value),
             "key" => c.key = value,
+            "pret_intrare" => c.price_in = thousandths(&value).unwrap_or(c.price_in),
+            "pret_iesire" => c.price_out = thousandths(&value).unwrap_or(c.price_out),
             _ => println!("claude: /etc/claude.conf: nume necunoscut: {}", name),
         }
     }
     c
+}
+
+/// "3" or "0.8" or "3.75" -> thousandths (3000, 800, 3750).
+fn thousandths(v: &str) -> Option<u64> {
+    let (int, frac) = v.split_once('.').unwrap_or((v, ""));
+    if frac.len() > 3 || int.is_empty() && frac.is_empty() || !int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut f: u64 = if frac.is_empty() { 0 } else { frac.parse().ok()? };
+    for _ in frac.len()..3 {
+        f *= 10;
+    }
+    Some(int.parse::<u64>().unwrap_or(0) * 1000 + f)
+}
+
+#[allow(dead_code)] // used by /bin/claude-app
+/// What one answer cost: (micro-dollars, input tokens with the cache ones, output tokens), from its `usage` — a cache
+/// write at 1.25 x the input price, a cache read at 0.1 x (Anthropic's rule, as the on-board agent counts it).
+pub fn cost(c: &Config, answer: &Value) -> (u64, u64, u64) {
+    let u = answer.get("usage");
+    let n = |k: &str| u.and_then(|u| u.get(k)).and_then(Value::as_i64).unwrap_or(0).max(0) as u64;
+    let (input, output) = (n("input_tokens"), n("output_tokens"));
+    let (written, read) = (n("cache_creation_input_tokens"), n("cache_read_input_tokens"));
+    let milli = input * c.price_in + (written * c.price_in * 5).div_ceil(4) + (read * c.price_in).div_ceil(10) + output * c.price_out;
+    (milli.div_ceil(1000), input + written + read, output)
+}
+
+#[allow(dead_code)] // used by /bin/claude-app
+/// Micro-dollars as "0.0123 $".
+pub fn dollars(micro: u64) -> String {
+    alloc::format!("{}.{:04} $", micro / 1_000_000, (micro % 1_000_000).div_ceil(100).min(9999))
 }
 
 /// Removes HTTP/1.1 chunked framing (RFC 9112 §7.1): size in hex, CRLF, data, CRLF … until a size of 0.

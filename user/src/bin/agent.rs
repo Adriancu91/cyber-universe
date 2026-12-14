@@ -112,6 +112,9 @@ fn settings() -> Settings {
             port: 443,
             address: None,
             key: format!("{}/claude.cheie", root),
+            // The agent prices with its own settings (Settings::price_in / price_out, below).
+            price_in: 15_000,
+            price_out: 75_000,
         },
         price_in: decimal(PRICE_IN, 3).unwrap(),
         price_out: decimal(PRICE_OUT, 3).unwrap(),
