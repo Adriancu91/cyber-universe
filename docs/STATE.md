@@ -6,6 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-15 00:35 – ~02:30 RO** — sesiune programată, fără Adrian. (a) **CI roșu pe `main`** (`a2cb3b9`, partea 8/40):
+  `kronos-gpu-antrenare-513-buget` aștepta „punctele acestei porniri 1” și primea 2 — P6-471 punea rândul modelului de la
+  capăt în aceeași listă cu punctele. **P6-474** (`7bc82db`): numărul ia doar rândurile `punct de control dupa pasul`;
+  QEMU trecut. Apoi **P6-473** (`44caa02`, C-201 p.2 b): la fiecare punct de control al unei rulări lungi, rândul
+  `pe parcurs: #513 pasul N: paznicul pe nucleu: ARMAT, termen ~300 s; hranit de K ori …` (sau `NEHRANIT` / `NEARMAT`);
+  QEMU `paznic-nucleu`, `antrenare-model-513`. Nimic nou pentru placă, niciun `[candidat]`; proba punctului păzit rămâne pe
+  `a2cb3b9` (bug-ul P6-474 schimbă doar un număr din raport). Predarea Cyber-GPU C-201 p.3 (`7b56d7e`) legată: e pentru
+  listele centrului; OS-ul refuză deja înaintea pasului 1 un `--pasi-513` peste ferestrele pachetului.
 - **2026-12-14 20:40 – ~23:10 RO** — (c) comanda **C-201** (revizia de seară), punctele 1 și 2 = **P6-471 + P6-472**
   (`a2cb3b9` [candidat]):
   - P6-471 (p.1) punctul de control nu mai e un singur loc: o rulare nu scrie peste punctul ALTEI rulări decât cu modelul
@@ -23,22 +31,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   (2) prima pornire fără raport = marcajul `in-lucru.txt` rămas după resetul de mână, aplicat listei noi → marcajul
   poartă sha-ul listei (QEMU `auto-lista-noua`, `auto-intrerupt-sha`). CERERE DE PROBĂ în hub; CI pe `c7b20f3` în coadă
   (acoperă și P6-458 … P6-469: `be7c9ad` anulat de concurență).
-- **2026-12-14 16:35 – ~17:50 RO** — (e) primul rând liber din „Coada”, C-198 în ordinea „Pe sesiuni” (3.5 așteaptă 3.1
-  la centru): **4.1 = P6-468** (`54d5449`) și **4.4 = P6-469** (`be7c9ad`). Nimic nou pentru placă (doar `/bin/git` și
-  `/bin/claude-app`); nicio CERERE DE PROBĂ.
-  - P6-468: Git cu rețea în OS — `git clone <https://…> [dosar]`, `fetch`, `pull` (doar fast-forward), `push [ramura]
-    --da` (doar `os/*` din `/usb/config/git.conf`, doar depozitele lui Adrian, niciodată `main`, fără force, jurnal
-    `.git/push-jurnal.txt`), `ramura-noua`. Tokenul fin `/usb/git.token` din seif. QEMU `git-retea` (nou) + `git`, `boot`;
-    nativ `tools/git-retea-nativ.sh` (față de `git http-backend`).
-  - P6-469: unealta `git` în fereastra Claude (citiri pe loc, orice scriere după „Da”; la push fereastra arată ce ar
-    trimite git; `--da` / `--force` / `push main` refuzate fără întrebare) + costul conversației în bara de jos
-    (`pret_intrare` / `pret_iesire` în `/etc/claude.conf`). QEMU `claude-git` (nou) + `claude-tools`, `claude-app`,
-    `agent`, `git-retea`.
-- **2026-12-14 14:40 – ~15:00 RO** — P6-467 (`a621137`), a treia predare Navigator (`08268f4e`, 90,1 %) în `js/`.
-- **2026-12-14 10:40 – ~12:35 RO** — P6-465 (`8cd624c` [candidat]), scurgerea #513: rev-ul `cyber-gpu` → `31c1349` + seriile
-  pe pas rezervate; QEMU `memorie` 50 000 de pași, heap +0 KiB. CERERE DE PROBĂ în hub:
-  `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000` cu `ceas 60` și `ore-max 1`.
-- Sesiunile 14 dec 12:36 (P6-466) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 14 dec 17:50 (P6-468 / P6-469) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -62,8 +55,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `a2cb3b9` (acoperă P6-458 … P6-472; un roșu = întâi aici); apoi P6-473 (C-201 p.2 b,
-  rândul paznicului pe nucleu `pe parcurs`) sau C-198 4.6. Noaptea lungă în OS:
+  **Sesiunea următoare:** CI pe `44caa02` (acoperă P6-458 … P6-474; un roșu = întâi aici); apoi C-198 **4.6** (hub-ul
+  din OS). C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
   proba pe placă o pornește centrul). **C-199 unită** (P6-466, `js/` = hub `b1fbd7ee`); o predare nouă a Navigatorului
