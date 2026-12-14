@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-15 00:35 – ~02:30 RO** — sesiune programată, fără Adrian. (a) **CI roșu pe `main`** (`a2cb3b9`, partea 8/40):
+- **2026-12-15 00:35 – ~01:55 RO** — sesiune programată, fără Adrian. (a) **CI roșu pe `main`** (`a2cb3b9`, partea 8/40):
   `kronos-gpu-antrenare-513-buget` aștepta „punctele acestei porniri 1” și primea 2 — P6-471 punea rândul modelului de la
   capăt în aceeași listă cu punctele. **P6-474** (`7bc82db`): numărul ia doar rândurile `punct de control dupa pasul`;
   QEMU trecut. Apoi **P6-473** (`44caa02`, C-201 p.2 b): la fiecare punct de control al unei rulări lungi, rândul
@@ -14,6 +14,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   QEMU `paznic-nucleu`, `antrenare-model-513`. Nimic nou pentru placă, niciun `[candidat]`; proba punctului păzit rămâne pe
   `a2cb3b9` (bug-ul P6-474 schimbă doar un număr din raport). Predarea Cyber-GPU C-201 p.3 (`7b56d7e`) legată: e pentru
   listele centrului; OS-ul refuză deja înaintea pasului 1 un `--pasi-513` peste ferestrele pachetului.
+  C-201 p.3, partea OS: lista 1.6 (K1 la 2 ore) = CERERE DE PROBĂ în hub pe `cand-708a`: `ceas 60`, `ore-max 4`,
+  `antrenare punct-nou`, `antrenare punct-513`, `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`, `antrenare punct-513`.
 - **2026-12-14 20:40 – ~23:10 RO** — (c) comanda **C-201** (revizia de seară), punctele 1 și 2 = **P6-471 + P6-472**
   (`a2cb3b9` [candidat]):
   - P6-471 (p.1) punctul de control nu mai e un singur loc: o rulare nu scrie peste punctul ALTEI rulări decât cu modelul
