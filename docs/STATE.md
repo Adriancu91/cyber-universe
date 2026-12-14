@@ -6,30 +6,28 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-14 04:35 – ~05:15 RO** — (e) C-198 **pasul 3.2** = **P6-459** (`72f3a56` [candidat]) și **2.7 a** = **P6-460**
-  (`9c619df`). Planuri: `docs/plans/P6-459.md`, `docs/plans/P6-460.md`.
-  - Lista automată: `ramai` = după listă OS-ul rămâne pornit, fără repornire (și după un INTRERUPT); cu `telecomanda N`
-    în aceeași listă, ecranul la distanță pornește și rămâne.
-  - `reia N` (1–5): o pornire care găsește lista tăiată în rândul #513 cu puncte (`--pasi-513 N … --punct-513 M`), cu
-    punctul de pe discul propriu neterminat (fel #513, pasul 1 … N-1, neoprit la buget), continuă de la acel rând, în
-    același raport (`== RELUARE k din N … pasul P din N ==`); rândurile de dinainte nu se mai rulează. Altfel INTRERUPT
-    ca înainte, plus motivul. Fără `reia` nu se schimbă nimic.
-  - `antrenare roteste [--pastreaza K]` (și în listă): modelele `model_513_pas_<N>.kgr` (+ `.ref`) de lângă punct, rămân
-    cei mai noi K; șterge doar cu cheia lui Adrian `hub/permite-rotire` (ștergerile = „da” separat), altfel doar arată.
-  - Rândul probei pe placă (o oprire în mijloc, cu Adrian): `test-placa --baza --lot-513 6 --pasi-513 400 --punct-513 50`
-    (verificat cu `tools/verifica-rand.py`); lista: `ceas 30`, `reia 1`, `ramai`, rândul.
-  - QEMU: `auto-reluare` (nou, pana simulată), `auto-ramai` (nou), `auto`, `auto-intrerupt`, `auto-telecomanda`, `boot` 6 / 6.
-  - **2.7 a (P6-460):** fișiere prin telecomandă în ambele sensuri, doar cu control pornit și placa liberă:
-    `primeste <nume> <octeti> <sha256>` + `bucata <base64>` → SHA-256 verificat → `primite/` pe stick; `trimite <cale>`
-    doar din `primite/`, `auto/`, `raport/`, niciodată un nume de cheie; cel mult 32 MiB (formatul: capul lui
-    `net/telecomanda.rs`). Cadrele: ~14 pe secundă (10 cât antrenează placa cu ecranul viu, regula 2.4). QEMU
-    `telecomanda`, `telecomanda-fereastra`, `ecran-antrenare`. Nimic nou pentru placă. **2.7 b** (textul copiat din OS
-    spre telefon = o memorie de copiere a sistemului) rămâne în Coadă.
-  - CI 698 (`870c317`) și CI 699 (`72f3a56`) anulate de push-urile noi (concurență); CI 700 (`9c619df`) le verifică pe toate.
-- **2026-12-14 02:35 – ~03:55 RO** — (b) PREDAREA Cyber-GPU 2.4 = **P6-458** (`870c317` [candidat]): ecranul viu cât
-  antrenează placa (rafale ≤ 64 KiB, desktop ≤ 10 cadre/s, firul pașilor pe nucleul rezervat, `opreste-antrenarea` = Esc);
-  proba `test-placa --baza --lot-513 6 --pasi-513 400 --ecran-ab` = CERERE DE PROBĂ în hub.
-- Sesiunile 14 dec 00:35 (P6-455 … P6-457), 13 dec 22:35 (P6-454) și mai vechi: `docs/jurnal/2026-12.md`.
+- **2026-12-14 06:35 – ~07:15 RO** — (e) C-198 **pasul 3.3** = **P6-461** (`920e19f` [candidat]) și **2.7 b** = **P6-462**
+  (`0c041a5`). Planuri: `docs/plans/P6-461.md`, `docs/plans/P6-462.md`.
+  - 3.3 „pleacă în Windows o dată și întoarce-te”: rândul de coadă `- Q-<nr> · windows · <minute>` (10–960; în
+    `placa/coada-os.md`, scris de centru). OS-ul, doar cu cheia nouă `/usb/hub/permite-windows-o-data` și placa liberă:
+    `Q-<nr> · PORNIT · PLEC IN WINDOWS pentru N min (pana la ~HH:MM)` în hub, `boot/windows-o-data.txt` pe stick, garda
+    de pornire oprită, „Windows” implicit în `limine.conf` (Limine `efi_boot_entry` = `BootNext`, o dată), repornire.
+  - Întoarcerea = `tools/windows/bucla-automata.ps1 inapoi` (sarcina programată la 10 min, ca SYSTEM; comanda în
+    `docs/BUCLA_AUTOMATA.md`): la capătul ferestrei, **doar dacă Kronos nu rulează**, scrie `boot\windows-intors.txt`,
+    scoate `default_entry:` (Cyber Universe implicit), mută cererea deoparte, `bcdedit … bootsequence` spre stick, repornește.
+    Înapoi în OS: `GATA · intors din Windows: …`. Fără script (cererea încă pe stick la pornire): OS-ul pune singur Cyber
+    Universe implicit, rândul `ESUAT`. QEMU `revenire` (plecare, întoarcere prin script, fără script, stick vechi), `boot`,
+    `ghpush`. Scriptul PowerShell **nu s-a putut rula aici** (fără PowerShell în cloud): se probează întâi cu
+    `inapoi -Acum -FaraRepornire` pe workstation.
+  - 2.7 b: memoria de copiere a sistemului (`kernel/src/ui/clip.rs`: un text UTF-8 ≤ 64 KiB, doar în RAM; `SYS_CLIP` = 57,
+    grupul `ui`; `cyber_user::clip_set` / `clip_get`); editorul: Ctrl+C = rândul curent, Ctrl+V la cursor; telecomanda,
+    doar cu control: `copiaza` → `CLP ` + textul, `lipeste <base64>` → `TXT LIPIT`. QEMU `boot`, `telecomanda`,
+    `telecomanda-fereastra`, `editor2`. Nimic nou pentru placă.
+  - `os-691` (Release de noapte, CI 691, `9898509`) = codul lui `os-690` + doar documente: nu cere probă nouă.
+  - CI 700 (`9c619df`) anulat de push-ul P6-461; CI pe `0c041a5` (P6-462) le verifică pe toate (P6-458 … P6-462).
+- **2026-12-14 04:35 – ~05:15 RO** — **3.2** = **P6-459** (`72f3a56` [candidat]: `ramai`, `reia N`, `antrenare roteste`;
+  proba cu o oprire = CERERE DE PROBĂ în hub) și **2.7 a** = **P6-460** (`9c619df`: fișiere prin telecomandă, ~14 cadre/s).
+- Sesiunile 14 dec 02:35 (P6-458) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -53,11 +51,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 700 (`9c619df`, P6-458 … P6-460; un roșu = întâi aici). C-198: 2.4 și 3.2 gata în cod
-  (CERERI DE PROBĂ în hub), 2.7 a gata (P6-460). **2.3 c** (clientul releului + releul de probă pe gazdă) doar după ce
-  laboratorul confirmă forma releului (P6-455 §6); până atunci **3.3** („pleacă în Windows o dată și întoarce-te” =
-  P6-349 pasul 7: `placa/ferestre-windows.md`, `porneste windows` o dată, întoarcerea din `bucla-automata.ps1`), apoi
-  2.7 b. 1.9 așteaptă 1.6.
+  **Sesiunea următoare:** CI pe `0c041a5` (P6-458 … P6-462; un roșu = întâi aici). C-198: 2.4, 3.2, 3.3 gata în cod,
+  2.7 a + b gata. **2.3 c** doar după ce laboratorul confirmă forma releului (P6-455 §6). Următorul din „Pe sesiuni”:
+  **3.5** (actualizarea din OS semnată: partea OS, cheia reală e a lui Adrian) sau **4.1** (Git cu rețea: clone / pull /
+  push pe ramuri; `user/src/git.rs` are partea locală, P6-TUF-62 pașii 1–3) — 3.6 cere „da”, 3.7 așteaptă 1.7.
+  1.9 așteaptă 1.6.
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
@@ -82,6 +80,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
+- **Adrian (3.3, P6-461) — aștept „da”:** cheia `/usb/hub/permite-windows-o-data` pe stick + sarcina programată
+  `CyberInapoi` în Windows (comanda în `docs/BUCLA_AUTOMATA.md`); apoi centrul pune un rând `windows · <minute>` în coadă
+  și urmărește o plecare și o întoarcere. Fără cheie nu se schimbă nimic.
 - **Centrul + Adrian (3.2, P6-459):** proba pe placă a reluării (lista din „Ultima sesiune”, o oprire în mijlocul rândului,
   apoi pornirea din nou în OS). **Adrian:** „da” pentru ștergerea modelelor vechi = cheia `/usb/hub/permite-rotire`
   (fără ea `antrenare roteste` doar arată). Reluarea după o pană reală cere ca mașina să pornească iar în OS (BIOS, 3.4).
