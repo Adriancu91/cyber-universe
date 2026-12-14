@@ -16,7 +16,7 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
-- [~] **C-200 = oprirea de urgență prin hub** (preluat 14 dec 08:37, sesiunea OS; prioritate: înaintea oricărei alte nopți în OS).
+- [x] **C-200 = oprirea de urgență prin hub** (preluat 14 dec 08:37, sesiunea OS; prioritate: înaintea oricărei alte nopți în OS).
   - [x] **P6-463** nivelurile 1–3: firul nucleului citește `live/urgenta.md` din hub la ~2 min de la fiecare pornire, înaintea
     listei; `opreste` = antrenarea #513 se oprește la locul bugetului (pasul în lucru, punctul de control, reluabilă), lista
     se închide, `gata`, repornire; `opreste-acum` = fără punct nou, calea Esc ≤ 20 s, discurile golite, repornire;
@@ -24,9 +24,11 @@ Reguli:
     `hub/urgenta.txt`), text străin `refuzat`, fără token / rețea = mesaj la pornire; în mașini virtuale doar cu
     `hub/urgenta-si-in-vm`. QEMU `urgenta`, `boot`, `auto`, `auto-reluare`, `auto-ramai`, `ghpush`. Proba scurtă pe placă
     (10 min, nivelul 1) = `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-463.md`.
-  - [ ] **P6-464** limitele automate: `ore-max N` în `auto/teste.txt` (obligatoriu pe rulările lungi; la depășire nivelul 1),
-    pașii/oră sub jumătate din prima oră timp de 60 min → nivelul 1 + motivul, ecranul de pornire „oprire de urgenta: activa
-    (hub) · ore-max: N”.
+  - [x] **P6-464** limitele automate: `ore-max N` (1–168 h) în `auto/teste.txt`, obligatoriu lângă un rând #513 de peste
+    4 000 de pași (altfel rândul e refuzat); la depășire nivelul 1 singur; pașii pe oră sub jumătate din prima oră timp de
+    60 min → nivelul 1 + motivul; rândul „oprire de urgenta: … · ore-max: N” pe ecran și în raport. Merge și fără hub.
+    QEMU `auto-urgenta`, `auto`, `auto-reluare`, `auto-ramai`, `auto-placa`, `auto-intrerupt`, `auto-telecomanda`,
+    `urgenta`, `boot`. Plan: `docs/plans/P6-464.md`.
 - [~] **C-198 = drumul din `PLAN-OS.md`** (preluat 13 dec 10:36, sesiunea OS), pașii OS în ordinea „Pe sesiuni”:
   1.4 → 1.5 → 1.9 → 2.2 → 2.3 → 2.4 → 2.5 → 2.7 → 3.1 → 3.2 → 3.3 → 3.5 → 3.6 → 3.7 → 4.1 → 4.4 → 4.5 → 4.6 → 5.4 (sistem) → 5.7.
   - [x] **1.4 = P6-447** (`0253da9`) lot 6 × adunare 4 (lot 12 nu încape, lipsesc ~665 MiB): `--adunare-loturi-4` = 4 loturi diferite pe pas

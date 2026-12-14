@@ -18343,6 +18343,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             if next_prep.is_none() && budget_last.get().is_none() && (step as usize) < data.len() && over_budget(step as usize) {
                 budget_last.set(Some(step as usize));
             }
+            // P6-464 (C-200 b): the steps per hour, watched by the list's limits.
+            crate::shell::urgenta::note_step(step as u64);
             if ckpt_on && ckpt_cut == step as usize && (step as usize) < last_step() {
                 cut_after = Some(step as usize);
                 return Ok(());

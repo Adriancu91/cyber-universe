@@ -296,7 +296,7 @@ fn set_status(text: &str) {
 
 /// The boot line (`urgenta stare` shows it again).
 pub fn status() -> String {
-    STATUS.lock().clone().unwrap_or_else(|| String::from("oprire de urgenta: inca nepornita (asteapta pornirea)"))
+    STATUS.lock().clone().unwrap_or_else(|| String::from("oprire de urgenta: se porneste (astept reteaua si hub-ul)"))
 }
 
 /// Screen, serial, log, and the running list's report.
@@ -350,7 +350,7 @@ fn listen() {
                 Ok(()) => {
                     if !said_active {
                         said_active = true;
-                        let t = format!("oprire de urgenta: activa (hub {}, la ~{} min)", HUB_FILE, ROUND_MS / 60_000);
+                        let t = format!("oprire de urgenta: activa (hub {}, la ~{} min) \u{b7} ore-max: {}", HUB_FILE, ROUND_MS / 60_000, ore_max_text());
                         set_status(&t);
                         tell(&t);
                     }
@@ -396,10 +396,10 @@ fn tick() {
     }
     if elapsed >= STOP_ESC_MS && !ESC_ASKED.swap(true, Ordering::AcqRel) {
         let r = crate::net::telecomanda::request_training_stop();
-        tell(&format!("oprire de urgenta {}: dupa {} min lucrul nu s-a incheiat: calea Esc ({})", nr, STOP_ESC_MS / 60_000, if r.is_ok() { "ceruta" } else { "nu ruleaza nimic pe placa" }));
+        tell(&format!("oprire de urgenta ({}): dupa {} min lucrul nu s-a incheiat: calea Esc ({})", who(nr), STOP_ESC_MS / 60_000, if r.is_ok() { "ceruta" } else { "nu ruleaza nimic pe placa" }));
     }
     if elapsed >= STOP_FORCE_MS {
-        tell(&format!("oprire de urgenta {}: dupa {} min lucrul tot nu s-a incheiat: inchei ca la nivelul 2 (fara punct nou)", nr, STOP_FORCE_MS / 60_000));
+        tell(&format!("oprire de urgenta ({}): dupa {} min lucrul tot nu s-a incheiat: inchei ca la nivelul 2 (fara punct nou)", who(nr), STOP_FORCE_MS / 60_000));
         stop_now_end(nr, "nivelul 1 nu s-a incheiat in 9 min: incheiat ca nivelul 2");
     }
 }
@@ -511,7 +511,7 @@ fn stop_now_end(nr: u32, what: &str) {
             crate::sched::sleep_ms(200);
         }
     }
-    let line = format!("oprit de urgenta (C-200, cererea {}): {}", nr, what);
+    let line = format!("oprit de urgenta (C-200, {}): {}", who(nr), what);
     auto::progress(&line);
     auto::close_for_emergency(&line);
     finish(nr, Level::StopNow, &line);
@@ -522,40 +522,52 @@ fn finish(nr: u32, level: Level, text: &str) {
     if FINISHING.swap(true, Ordering::AcqRel) {
         park();
     }
-    journal_add(&format!("{} gata {} {}", nr, stamp(), short(text)));
-    if level == Level::Stop {
-        auto::close_for_emergency(&format!("oprire de urgenta (C-200, cererea {}): {}", nr, text));
+    // nr 0 = an automatic limit of the list (P6-464): no request number, nothing in the journal or the hub file.
+    if nr > 0 {
+        journal_add(&format!("{} gata {} {}", nr, stamp(), short(text)));
     }
-    if cfg!(not(feature = "test-urgenta")) {
+    if level == Level::Stop {
+        auto::close_for_emergency(&format!("oprire de urgenta (C-200, {}): {}", who(nr), text));
+    }
+    if cfg!(not(any(feature = "test-urgenta", feature = "test-auto"))) {
         super::emit_capture_begin();
         raport::send_to_hub();
         let _ = super::emit_capture_end();
     }
-    let sent = write_state(nr, "preluat", "gata", Some(&format!("{}; repornesc (Windows revine)", text)));
-    tell(&format!("oprire de urgenta {}: gata ({}); `gata` in hub: {}", nr, text, match &sent { Ok(()) => String::from("da"), Err(e) => format!("NU ({}; se scrie la urmatoarea pornire in OS)", e) }));
+    if nr > 0 {
+        let sent = write_state(nr, "preluat", "gata", Some(&format!("{}; repornesc (Windows revine)", text)));
+        tell(&format!("oprire de urgenta {}: gata ({}); `gata` in hub: {}", nr, text, match &sent { Ok(()) => String::from("da"), Err(e) => format!("NU ({}; se scrie la urmatoarea pornire in OS)", e) }));
+    } else {
+        tell(&format!("oprire de urgenta (limita automata): gata ({}); repornesc (Windows revine)", text));
+    }
     restart(nr, level);
 }
 
 /// Restart, never a power-off: every disk flushed (not for level 3), then the reset paths, 0xCF9 first for level 3.
 fn restart(nr: u32, level: Level) {
     if level != Level::Restart {
-        crate::info!("oprire de urgenta {}: {}", nr, fs::flush_all());
+        crate::info!("oprire de urgenta ({}): {}", who(nr), fs::flush_all());
     }
     #[cfg(feature = "test-urgenta")]
     {
-        crate::info!("test: urgenta: AS REPORNI acum (cererea {}, nivelul {}, {})", nr, level.word(), if level == Level::Restart { "0xCF9 intai" } else { "repornire normala" });
+        crate::info!("test: urgenta: AS REPORNI acum ({}, nivelul {}, {})", who(nr), level.word(), if level == Level::Restart { "0xCF9 intai" } else { "repornire normala" });
         test_reset_after_restart();
         return;
     }
     #[cfg(not(feature = "test-urgenta"))]
     {
-        crate::info!("oprire de urgenta {}: repornesc ({})", nr, level.word());
+        crate::info!("oprire de urgenta ({}): repornesc ({})", who(nr), level.word());
         if level == Level::Restart {
             crate::power::reboot_cf9_first()
         } else {
             crate::power::reboot(None)
         }
     }
+}
+
+/// The words for who asked: a hub request or the list's automatic limit.
+fn who(nr: u32) -> String {
+    if nr > 0 { format!("cererea {}", nr) } else { String::from("limita automata a listei") }
 }
 
 /// A second caller of `finish` waits for the restart the first one does.
@@ -590,6 +602,137 @@ pub fn command(args: &[&str]) {
             ));
         }
         _ => super::emit("folosire: urgenta [stare]   (oprirea de urgenta prin hub, C-200: cererile le scrie doar centrul)\n"),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P6-464 (C-200, "limite automate"): the list's own level-1 stop, even with no network / hub.
+//  (a) `ore-max N` in `auto/teste.txt` (1-168 hours), REQUIRED on a list with a long run (#513 above
+//      `ciclu::TRAIN_513_STEPS_SHORT` steps): past N hours from the list's start, level 1 by itself;
+//  (b) the #513 steps per hour below half of the first hour's for 60 minutes in a row: level 1 by itself + why;
+//  (c) the boot line says `oprire de urgenta: … · ore-max: N`.
+
+/// The most hours `ore-max` accepts (a week).
+pub const ORE_MAX_MAX: u64 = 168;
+const HOUR_MS: u64 = 3_600_000;
+/// The list's `ore-max`, in ms (0 = none), and its deadline (uptime ms; 0 = none).
+static ORE_MAX_MS: AtomicU64 = AtomicU64::new(0);
+static DEADLINE_MS: AtomicU64 = AtomicU64::new(0);
+static LIMITS_STARTED: AtomicBool = AtomicBool::new(false);
+/// The last #513 step done and when (uptime ms), written by the training loop (`note_step`).
+static LAST_STEP: AtomicU64 = AtomicU64::new(0);
+static LAST_STEP_MS: AtomicU64 = AtomicU64::new(0);
+
+fn ore_max_text() -> String {
+    match ORE_MAX_MS.load(Ordering::Acquire) {
+        0 => String::from("-"),
+        ms if ms % HOUR_MS == 0 => format!("{} h", ms / HOUR_MS),
+        ms => format!("{} s", ms / 1000),
+    }
+}
+
+/// The boot line with the list's limit (the list's report and screen, P6-464 c).
+pub fn status_with_limit() -> String {
+    let st = status();
+    if st.contains("ore-max:") { st } else { format!("{} \u{b7} ore-max: {}", st, ore_max_text()) }
+}
+
+/// A list row that is a long run (#513 with more than `TRAIN_513_STEPS_SHORT` steps): it needs `ore-max` in the list.
+pub fn long_row(cmd: &str) -> bool {
+    let w: Vec<&str> = cmd.split_whitespace().collect();
+    if !w.first().is_some_and(|f| f.starts_with("test-placa")) {
+        return false;
+    }
+    w.windows(2).any(|p| p[0] == "--pasi-513" && p[1].parse::<usize>().is_ok_and(|n| n > super::ciclu::TRAIN_513_STEPS_SHORT))
+}
+
+/// Called by the #513 training loop after every step (one atomic store each).
+pub fn note_step(step: u64) {
+    LAST_STEP.store(step, Ordering::Release);
+    LAST_STEP_MS.store(now_ms(), Ordering::Release);
+}
+
+/// (b) on samples (uptime ms, steps done) of ONE run, oldest first, about one a minute: after 2 h, the steps of the last
+/// 60 min below half of the first hour's. `Some(why)` = stop.
+pub fn slow(samples: &[(u64, u64)]) -> Option<String> {
+    let &(t0, s0) = samples.first()?;
+    let &(tn, sn) = samples.last()?;
+    if tn < t0 + 2 * HOUR_MS {
+        return None;
+    }
+    let first = samples.iter().find(|(t, _)| *t >= t0 + HOUR_MS)?;
+    let back = samples.iter().rev().find(|(t, _)| *t <= tn - HOUR_MS)?;
+    let per_h = |steps: u64, ms: u64| if ms == 0 { 0 } else { steps.saturating_mul(HOUR_MS) / ms };
+    let base = per_h(first.1.saturating_sub(s0), first.0 - t0);
+    let now = per_h(sn.saturating_sub(back.1), tn - back.0);
+    if base > 0 && now.saturating_mul(2) < base {
+        Some(format!("pasii pe ora au scazut sub jumatate din prima ora timp de 60 min: {} pe ora acum, {} pe ora in prima ora", now, base))
+    } else {
+        None
+    }
+}
+
+/// The list's limits (`auto.rs`, at the list's start): `ore_max_ms` = 0 for none. Starts the watching thread once.
+pub fn start_limits(ore_max_ms: u64) {
+    ORE_MAX_MS.store(ore_max_ms, Ordering::Release);
+    DEADLINE_MS.store(if ore_max_ms > 0 { now_ms() + ore_max_ms } else { 0 }, Ordering::Release);
+    if !LIMITS_STARTED.swap(true, Ordering::AcqRel) {
+        crate::sched::spawn_system(watch_limits);
+    }
+}
+
+/// The list ended normally: the limits no longer apply.
+pub fn stop_limits() {
+    DEADLINE_MS.store(0, Ordering::Release);
+}
+
+/// A level-1 stop asked by the list's own limit (no request number): the same path as `opreste` from the hub.
+pub fn stop_by_limit(why: &str) {
+    if stop_asked() || FINISHING.load(Ordering::Acquire) {
+        return;
+    }
+    ACTIVE.store(0, Ordering::Release);
+    SINCE_MS.store(now_ms(), Ordering::Release);
+    ESC_ASKED.store(false, Ordering::Release);
+    STOP.store(true, Ordering::Release);
+    tell(&format!("OPRIRE DE URGENTA (C-200, limita automata a listei): {}; nivelul 1 (pasul in lucru, punctul de control, raportul, repornire)", why));
+}
+
+#[cfg(any(feature = "test-auto", feature = "test-urgenta"))]
+const LIMIT_TICK_MS: u64 = 200;
+#[cfg(not(any(feature = "test-auto", feature = "test-urgenta")))]
+const LIMIT_TICK_MS: u64 = 60_000;
+
+fn watch_limits() {
+    let mut samples: Vec<(u64, u64)> = Vec::new();
+    loop {
+        crate::sched::sleep_ms(LIMIT_TICK_MS);
+        if stop_asked() {
+            // Also without the hub's thread (no token / network): the escalation of level 1.
+            tick();
+            continue;
+        }
+        let deadline = DEADLINE_MS.load(Ordering::Acquire);
+        if deadline > 0 && now_ms() >= deadline {
+            stop_by_limit(&format!("ore-max {} depasit (de la inceputul listei)", ore_max_text()));
+            continue;
+        }
+        // (b) only while a board command runs and its steps move (a run ended / another row: the series starts again).
+        let step = LAST_STEP.load(Ordering::Acquire);
+        let fresh = now_ms().saturating_sub(LAST_STEP_MS.load(Ordering::Acquire)) < 2 * HOUR_MS;
+        if !crate::net::telecomanda::board_running() || !fresh || samples.last().is_some_and(|&(_, s)| step < s) {
+            samples.clear();
+            if !crate::net::telecomanda::board_running() {
+                continue;
+            }
+        }
+        if samples.len() >= 20_000 {
+            samples.remove(0);
+        }
+        samples.push((now_ms(), step));
+        if let Some(why) = slow(&samples) {
+            stop_by_limit(&why);
+        }
     }
 }
 
@@ -674,5 +817,18 @@ pub fn self_test() {
     let back = parse(&done);
     assert!(back.iter().find(|q| q.nr == 3).is_some_and(|q| q.state == "gata" && q.level == "opreste"), "urgenta: recitire");
     assert!(Level::from_word("opreste-acum") == Some(Level::StopNow) && Level::from_word("halt").is_none());
+    // P6-464: the long row, the slowdown rule.
+    assert!(long_row("test-placa --baza --lot-513 6 --pasi-513 400000 --punct-513 4000") && !long_row("test-placa --baza --lot-513 6 --pasi-513 4000"));
+    assert!(!long_row("uptime --pasi-513 9000") && long_row("test-placa-sim --antrenare-513 --pasi-513 4001"));
+    const M: u64 = 60_000;
+    let steady: Vec<(u64, u64)> = (0..=180).map(|m| (m * M, m * 145)).collect();
+    assert!(slow(&steady).is_none() && slow(&steady[..100]).is_none(), "urgenta: ritm constant");
+    // 8 700 steps an hour, then a third of it from minute 100: by minute 180 the last hour is below half.
+    let drop: Vec<(u64, u64)> = (0..=180).map(|m| (m * M, if m <= 100 { m * 145 } else { 100 * 145 + (m - 100) * 48 })).collect();
+    assert!(slow(&drop[..=130]).is_none(), "urgenta: scaderea abia incepuse");
+    assert!(slow(&drop).is_some_and(|w| w.contains("sub jumatate")), "urgenta: scaderea sub jumatate 60 min");
+    let stuck: Vec<(u64, u64)> = (0..=125).map(|m| (m * M, (m.min(60)) * 145)).collect();
+    assert!(slow(&stuck).is_some(), "urgenta: pasii opriti de tot");
     crate::info!("test: oprirea de urgenta (C-200): citirea, deciziile, numarul o singura data, randul rescris OK");
+    crate::info!("test: limitele automate (C-200): randul lung, scaderea pasilor pe ora OK");
 }

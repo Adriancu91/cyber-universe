@@ -35,6 +35,7 @@ auto-ramai 35
 auto-reluare 30
 auto-telecomanda 20
 auto-telecomanda-fara-cheie 11
+auto-urgenta 40
 boot 47
 claude-app 37
 claude-cli 41

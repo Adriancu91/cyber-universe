@@ -206,6 +206,11 @@ pub fn run_if_present() {
             out.add(&format!("dupa o pana: antrenarea #513 cu puncte se reia de la ultimul punct, de cel mult {} ori (`reia`, C-198 3.2)\n", plan.resumes));
         }
     }
+    // P6-464 (C-200 c): the emergency stop and the list's limit, on the screen and in the report.
+    super::urgenta::start_limits(plan.ore_max_ms);
+    let limit_line = super::urgenta::status_with_limit();
+    say(&format!("auto: {}\n", limit_line));
+    out.add(&format!("{}\n", limit_line));
 
     let start = crate::time::uptime_ms().unwrap_or(0);
     let (mut ran, mut refused) = (0usize, 0usize);
@@ -216,7 +221,7 @@ pub fn run_if_present() {
         // P6-463 (C-200): a level-1 emergency stop from the hub: no further row; the list ends here.
         if super::urgenta::stop_asked() {
             let line = format!(
-                "\n== OPRIRE DE URGENTA (C-200, din hub): randurile {}..{} nu se mai ruleaza; lista se inchide, apoi repornire (Windows) ==\n",
+                "\n== OPRIRE DE URGENTA (C-200): randurile {}..{} nu se mai ruleaza; lista se inchide, apoi repornire (Windows) ==\n",
                 i + 1,
                 total
             );
@@ -245,6 +250,23 @@ pub fn run_if_present() {
         // started (the `pe parcurs` rows of a long run follow it), so an INTRERUPT knows which command it was.
         if first == "test-placa-sim" || super::ciclu::board_command(cmd).is_some_and(|r| r.is_ok()) {
             out.add(&format!("in lucru (inceput): {} (de la {}; randurile `pe parcurs` de mai jos vin cat ruleaza, restul la sfarsit)\n", cmd, now_text()));
+        }
+        // P6-464 (C-200 a): a long run only in a list with `ore-max N`.
+        if plan.ore_max_ms == 0 && super::urgenta::long_row(cmd) {
+            refused += 1;
+            let why = "o rulare lunga cere `ore-max N` in lista (C-200: la depasire oprirea de urgenta nivelul 1, singura)";
+            say(&format!("auto: [{}/{}] REFUZAT: {} ({})\n", i + 1, total, cmd, why));
+            out.add(&format!("REFUZAT: {} (nimic nu s-a scris in placa)\n", why));
+            board_refused_note(i + 1, total, cmd, None, why, &mut refused_notes);
+            continue;
+        }
+        // P6-464, test builds only: `asteapta-test N` = a row that takes N seconds (the list's limit is crossed in it).
+        #[cfg(feature = "test-auto")]
+        if let ["asteapta-test", n] = cmd.split_whitespace().collect::<Vec<_>>().as_slice() {
+            say(&format!("auto: [{}/{}] {}\n", i + 1, total, cmd));
+            crate::sched::sleep_ms(n.parse::<u64>().unwrap_or(1) * 1000);
+            ran += 1;
+            continue;
         }
         #[cfg(feature = "test-auto")]
         let sim = board_test_sim(cmd);
@@ -317,6 +339,7 @@ pub fn run_if_present() {
         ran += 1;
     }
     LIST_LOOP.store(false, Ordering::Release);
+    super::urgenta::stop_limits();
     out.add(&heap_line("la sfarsitul listei"));
     watch_stop(&mut out);
     // P6-236: refused board lines written for the hub are sent once more at the end (a board test after them already
@@ -413,10 +436,12 @@ struct Plan {
     stay_on: bool,
     /// P6-459: `reia N` = after a cut, the #513 training row goes on from its checkpoint, at most N times.
     resumes: usize,
+    /// P6-464 (C-200): `ore-max N` = the list's limit in hours (ms here; 0 = none), required with a long run.
+    ore_max_ms: u64,
 }
 
 fn parse(text: &str) -> Plan {
-    let mut p = Plan { commands: Vec::new(), limit: DEFAULT_MINUTES, unit: "min", limit_ms: DEFAULT_MINUTES * 60_000, warnings: Vec::new(), stay_ms: 0, stay_text: String::new(), stay_on: false, resumes: 0 };
+    let mut p = Plan { commands: Vec::new(), limit: DEFAULT_MINUTES, unit: "min", limit_ms: DEFAULT_MINUTES * 60_000, warnings: Vec::new(), stay_ms: 0, stay_text: String::new(), stay_on: false, resumes: 0, ore_max_ms: 0 };
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -446,6 +471,13 @@ fn parse(text: &str) -> Plan {
                 Ok(k) if (1..=super::reluare::MAX_RESUMES).contains(&k) => p.resumes = k,
                 _ => p.warnings.push(format!("`{}`: intre 1 si {} reluari; fara reluare", line, super::reluare::MAX_RESUMES)),
             },
+            // P6-464 (C-200): the list's limit, in hours (1-168).
+            ["ore-max", n] => match n.parse::<u64>() {
+                Ok(h) if (1..=super::urgenta::ORE_MAX_MAX).contains(&h) => p.ore_max_ms = h * 3_600_000,
+                _ => p.warnings.push(format!("`{}`: ore intre 1 si {}; fara ore-max (o rulare lunga va fi refuzata)", line, super::urgenta::ORE_MAX_MAX)),
+            },
+            #[cfg(feature = "test-auto")]
+            ["ore-max-test-secunde", n] if n.parse::<u64>().is_ok() => p.ore_max_ms = n.parse::<u64>().unwrap_or(1).max(1) * 1000,
             #[cfg(feature = "test-auto")]
             ["telecomanda-test-secunde", n] if n.parse::<u64>().is_ok() => {
                 let s = n.parse::<u64>().unwrap_or(5).max(1);
