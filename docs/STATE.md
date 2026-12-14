@@ -6,22 +6,20 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-14 10:40 – ~12:35 RO** — (b) PREDAREA Cyber-GPU **scurgerea #513** (`31c1349`, nota centrului C-197 14 dec
-  07:40: „prioritate înaintea oricărei alte nopți”): **P6-465** (`8cd624c` [candidat]). Plan: `docs/plans/P6-465.md`.
-  - `kernel/Cargo.toml`: cele 5 crate-uri `cyber-gpu` `e967e32` → `31c1349` (profilul pasului ține cel mult 2 048 de
-    pași într-un singur bloc, în loc de un bloc de 3 952 o pe pas = cei ~75 MiB la 20 000 de pași din noaptea 13→14).
-  - `drivers/pasi513_serii.rs` (nou): seriile noastre pe pas (~392 o pe pas) primesc loc pentru toți pașii **înaintea
-    pașilor** (rândul nou `seriile pe pas rezervate inaintea pasilor (P6-465, C-197): N pasi, K KiB`); un refuz = rând,
-    seriile cresc ca înainte. Rândul `pe parcurs`: în plus `lista libera N noduri pe pas (media ferestrei)`.
-  - QEMU `memorie` (testul cerut de centru): martorul fără limită +31 612 KiB pe 5 000 de pași (proba vede scurgerea);
-    50 000 de pași × 494 de lansări: heap 46 898 → 46 898 KiB (**+0 KiB**), lista liberă 38 → 38 noduri pe pas.
-    Plus `kronos-gpu-antrenare-513-pasi` și `-punct` (bucla reală, SIMULARE); `tools/build.sh` verde.
-  - CERERE DE PROBĂ în hub pe `8cd624c` (scurtă, ziua; noaptea cu reparația o hotărăște centrul): lista `ceas 60`,
-    `ore-max 1`, rândul `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000` (~25 min). Așteptat: heap-ul
-    din rândurile `pe parcurs` crește ≤ 2 MiB între primul și ultimul (R-S1 ≤ 0,5 KiB × pași ≈ 9,8 MiB), pasul mediu în
-    ultima fereastră ≤ 110 % din prima, nodurile pe pas la fel ca la primul rând, 20 000 / 20 000, `TRECE`.
-- **2026-12-14 08:37 – ~09:20 RO** — C-200: P6-463 (`b1a724e`) și P6-464 (`8a2f44f`), oprirea de urgență prin hub + `ore-max`.
-- Sesiunile 14 dec 06:35 (P6-461 / P6-462) și mai vechi: `docs/jurnal/2026-12.md`.
+- **2026-12-14 12:36 – ~13:35 RO** — (c) comanda **C-199**, PREDAREA Navigator (a doua, `stare/navigator.md` 10:57): **P6-466**
+  (`1aae27f`). Plan: `docs/plans/P6-466.md`. Nimic nou pentru placă (nucleul neatins).
+  - `js/` = motorul JavaScript `cyber_js` din hub (`navigator/js/` la `b1fbd7ee`, J4), copiat la octet (`diff -r` gol)
+    + `js/README.md`. Nu se modifică aici: predările următoare înlocuiesc tot dosarul (reparațiile se cer Navigatorului).
+  - CI (partea `stick`): `cd js && cargo test --release && cargo build --release --lib --target x86_64-unknown-none`.
+  - `tools/navigator-progres.py <copia WPT> [<copia test262 e4a5a93b>]`: grupa JavaScript (22 de puncte) = test262;
+    fără al doilea argument rămâne 0 % („nerulat”). Cu cifra de azi bara ar urca cu ~18,6 puncte (32 % → ~51 %).
+  - Verificat: testele proprii 20 + 1 trec; construirea pentru nucleu verde; test262 pe copia din repo **41 344 / 48 974
+    = 84,4 %** (language 94,5 %, built-ins 73,9 %, annexB 94,2 %), 0 căderi, 497 s — exact cifra predării.
+  - CI pe `1aae27f` pornit (în coadă); rularea de pe `8cd624c` s-a anulat la push (concurența), `1aae27f` le acoperă pe toate.
+- **2026-12-14 10:40 – ~12:35 RO** — P6-465 (`8cd624c` [candidat]), scurgerea #513: rev-ul `cyber-gpu` → `31c1349` + seriile
+  pe pas rezervate; QEMU `memorie` 50 000 de pași, heap +0 KiB. CERERE DE PROBĂ în hub:
+  `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000` cu `ceas 60` și `ore-max 1`.
+- Sesiunile 14 dec 08:37 (C-200) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -45,8 +43,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `8cd624c` (P6-458 … P6-465; un roșu = întâi aici). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
-  proba pe placă o pornește centrul). C-199: PREDAREA Navigator (`cyber_js`, J3) e în hub — după C-198 (C-199 o pune după).
+  **Sesiunea următoare:** CI pe `1aae27f` (P6-458 … P6-466; un roșu = întâi aici). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
+  proba pe placă o pornește centrul). **C-199 unită** (P6-466, `js/` = hub `b1fbd7ee`); o predare nouă a Navigatorului
+  (90 %) = aceeași copiere (`git archive <commit> navigator/js`, păstrezi `js/README.md`) + test262 o dată.
   C-198: 2.4, 3.2, 3.3 gata în cod,
   2.7 a + b gata. **2.3 c** doar după ce laboratorul confirmă forma releului (P6-455 §6). Următorul din „Pe sesiuni”:
   **3.5** (actualizarea din OS semnată: partea OS, cheia reală e a lui Adrian) sau **4.1** (Git cu rețea: clone / pull /
