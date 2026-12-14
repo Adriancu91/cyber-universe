@@ -6,7 +6,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-14 04:35 – ~05:20 RO** — (e) C-198 **pasul 3.2** = **P6-459** (`72f3a56` [candidat]). Plan: `docs/plans/P6-459.md`.
+- **2026-12-14 04:35 – ~05:15 RO** — (e) C-198 **pasul 3.2** = **P6-459** (`72f3a56` [candidat]) și **2.7 a** = **P6-460**
+  (`9c619df`). Planuri: `docs/plans/P6-459.md`, `docs/plans/P6-460.md`.
   - Lista automată: `ramai` = după listă OS-ul rămâne pornit, fără repornire (și după un INTRERUPT); cu `telecomanda N`
     în aceeași listă, ecranul la distanță pornește și rămâne.
   - `reia N` (1–5): o pornire care găsește lista tăiată în rândul #513 cu puncte (`--pasi-513 N … --punct-513 M`), cu
@@ -18,7 +19,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - Rândul probei pe placă (o oprire în mijloc, cu Adrian): `test-placa --baza --lot-513 6 --pasi-513 400 --punct-513 50`
     (verificat cu `tools/verifica-rand.py`); lista: `ceas 30`, `reia 1`, `ramai`, rândul.
   - QEMU: `auto-reluare` (nou, pana simulată), `auto-ramai` (nou), `auto`, `auto-intrerupt`, `auto-telecomanda`, `boot` 6 / 6.
-  - CI 698 (`870c317`, P6-458) anulată de push (concurență); CI 699 (`72f3a56`) le verifică pe amândouă.
+  - **2.7 a (P6-460):** fișiere prin telecomandă în ambele sensuri, doar cu control pornit și placa liberă:
+    `primeste <nume> <octeti> <sha256>` + `bucata <base64>` → SHA-256 verificat → `primite/` pe stick; `trimite <cale>`
+    doar din `primite/`, `auto/`, `raport/`, niciodată un nume de cheie; cel mult 32 MiB (formatul: capul lui
+    `net/telecomanda.rs`). Cadrele: ~14 pe secundă (10 cât antrenează placa cu ecranul viu, regula 2.4). QEMU
+    `telecomanda`, `telecomanda-fereastra`, `ecran-antrenare`. Nimic nou pentru placă. **2.7 b** (textul copiat din OS
+    spre telefon = o memorie de copiere a sistemului) rămâne în Coadă.
+  - CI 698 (`870c317`) și CI 699 (`72f3a56`) anulate de push-urile noi (concurență); CI 700 (`9c619df`) le verifică pe toate.
 - **2026-12-14 02:35 – ~03:55 RO** — (b) PREDAREA Cyber-GPU 2.4 = **P6-458** (`870c317` [candidat]): ecranul viu cât
   antrenează placa (rafale ≤ 64 KiB, desktop ≤ 10 cadre/s, firul pașilor pe nucleul rezervat, `opreste-antrenarea` = Esc);
   proba `test-placa --baza --lot-513 6 --pasi-513 400 --ecran-ab` = CERERE DE PROBĂ în hub.
@@ -46,10 +53,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI 699 (`72f3a56`, P6-458 + P6-459; un roșu = întâi aici). C-198: 2.4 și 3.2 gata în cod
-  (CERERI DE PROBĂ în hub). **2.3 c** (clientul releului + releul de probă pe gazdă) doar după ce laboratorul confirmă
-  forma releului (P6-455 §6); până atunci **2.7** (fișiere și text copiat prin telecomandă; 10–15 cadre/s), apoi
-  **3.3** („pleacă în Windows o dată și întoarce-te”). 1.9 așteaptă 1.6.
+  **Sesiunea următoare:** CI 700 (`9c619df`, P6-458 … P6-460; un roșu = întâi aici). C-198: 2.4 și 3.2 gata în cod
+  (CERERI DE PROBĂ în hub), 2.7 a gata (P6-460). **2.3 c** (clientul releului + releul de probă pe gazdă) doar după ce
+  laboratorul confirmă forma releului (P6-455 §6); până atunci **3.3** („pleacă în Windows o dată și întoarce-te” =
+  P6-349 pasul 7: `placa/ferestre-windows.md`, `porneste windows` o dată, întoarcerea din `bucla-automata.ps1`), apoi
+  2.7 b. 1.9 așteaptă 1.6.
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
