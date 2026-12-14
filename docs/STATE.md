@@ -6,6 +6,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-14 20:40 – ~23:10 RO** — (c) comanda **C-201** (revizia de seară), punctele 1 și 2 = **P6-471 + P6-472**
+  (`a2cb3b9` [candidat]):
+  - P6-471 (p.1) punctul de control nu mai e un singur loc: o rulare nu scrie peste punctul ALTEI rulări decât cu modelul
+    lui scos (`model_513_pas_<pas>*.kgr` cu `sursa` lui) sau cu acordul `antrenare punct-nou` (o dată, exact acel punct);
+    altfel `REFUZAT inainte de primul pas`. Probele (≤ 26 000 de pași) scriu în `punct-proba.ck`. Capătul oricărei rulări
+    care contează (terminată / buget / urgență / `ore-max`) scrie singur `model_513_pas_<N>.kgr` (fără să scrie peste
+    modelul altei rulări: `-2`, `-3` …). QEMU `antrenare-513-punct-pazit` (nou, 26 verificări), `kronos-gpu-antrenare-513-punct`.
+  - P6-472 (p.2): excepțiile procesorului în nucleu, într-o listă, repornesc (înainte „SISTEM OPRIT” pe loc; QEMU
+    `auto-exceptie` nou, `auto-panica`); fereastra limitelor luată la pornire; 3 runde de hub ratate la rând = rând
+    `pe parcurs` (`urgenta`, `boot`). p.2 b (paznicul pe nucleu `pe parcurs`) = P6-473 în Coadă; armarea cere cheia lui Adrian.
+  - CERERE DE PROBĂ în hub, după proba P6-470: `antrenare punct-513`, apoi `test-placa --baza --lot-513 6 --pasi-513 2000 --punct-513 1000`, apoi `antrenare punct-513` (același sha256 = `punct.ck` neatins).
 - **2026-12-14 18:35 – ~19:10 RO** — (c) C-197 nota centrului 18:25 (proba `cand-691c`) = **P6-470** (`c7b20f3` [candidat]):
   (1) `lista libera` crește pe #513 = găurile tăiate de rândurile care rămân în lista unică a alocatorului → liste pe
   mărimi pentru blocurile ≤ 4 KiB (QEMU `memorie`: martor 1 542 → 5 207 noduri pe pas, reparat 19 → 19);
@@ -51,7 +62,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `c7b20f3` (acoperă P6-458 … P6-470; un roșu = întâi aici). Noaptea lungă în OS:
+  **Sesiunea următoare:** CI pe `a2cb3b9` (acoperă P6-458 … P6-472; un roșu = întâi aici); apoi P6-473 (C-201 p.2 b,
+  rândul paznicului pe nucleu `pe parcurs`) sau C-198 4.6. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
   proba pe placă o pornește centrul). **C-199 unită** (P6-466, `js/` = hub `b1fbd7ee`); o predare nouă a Navigatorului
