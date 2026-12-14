@@ -47,6 +47,7 @@ pub const KERNEL_ONLY_NAMES: &[&str] = &[
     "live.cheie",
     "permite-live-placa",
     "agent-placa.txt",
+    "urgenta.txt", // P6-463 (C-200): the emergency stop's journal of numbers taken
     "panou.cheie",
     "panou-comenzi.cheie",
     "panou-jurnal.txt",

@@ -185,6 +185,8 @@ extern "C" fn kernel_main() -> ! {
         let guest = acasa::guest();
         // P6-102: the boot switch first (`o-data` / `garda` put Windows as the next boot before anything can hang).
         if !guest {
+            // P6-463 (C-200): the emergency stop through the hub listens from every boot in the OS, before the list.
+            shell::urgenta::start_at_boot();
             pornire::at_boot("/usb");
             // P6-50: a new version on trial is confirmed later; one that never confirmed is replaced by the old one.
             if revenire::at_boot("/usb") == revenire::Outcome::Returned {
@@ -358,6 +360,7 @@ fn run_tests() -> ! {
     shell::raport_self_test();
     shell::compara::self_test();
     shell::coada::self_test();
+    shell::urgenta::self_test(); // P6-463 (C-200)
     ui::clip::self_test(); // P6-462
     proc::rights::self_test();
     assert!(acpi::fadt::self_test(), "acpi: FADT RESET_REG decodat gresit");
@@ -509,6 +512,8 @@ fn run_tests() -> ! {
     hw::paznic_nucleu::self_test(); // P6-429
     #[cfg(feature = "test-ghpush")]
     test_ghpush();
+    #[cfg(feature = "test-urgenta")]
+    test_urgenta(); // P6-463 (C-200)
     #[cfg(feature = "test-sinc")]
     shell::sinc::self_test(); // P6-TUF-35
     #[cfg(feature = "test-panou")]
@@ -4315,7 +4320,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -7192,6 +7197,96 @@ fn test_update() {
 /// Sending files to GitHub (P6-09): /bin/gh-trimite against the imitation of the contents API
 /// (tools/ghpush-test-server.py): no token, a wrong token, a new file (diacritics), the same again (nothing sent),
 /// an existing file (its sha must be sent), a name with a space, a 300 KB file, a path with "..".
+/// P6-463 (C-200): the emergency stop through the hub, against the GitHub imitation (tools/ghpush-test-server.py, which
+/// holds `live/urgenta.md` with an old `gata` line, a wrong level and a level-1 request). The three levels, a copied
+/// number, a foreign level, no token, the hub not reachable; "the restart" is a log line in this build.
+#[cfg(feature = "test-urgenta")]
+fn test_urgenta() {
+    use shell::urgenta;
+    use core::sync::atomic::Ordering;
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test: fisier");
+        fs::write(path, 0, data).expect("test: fisier");
+    };
+    let _ = fs::create("/etc/hub", fs::Kind::Dir);
+    let conf = b"host = test.cyber.local\nport = 18447\naddress = 10.0.2.2\ntoken = /etc/github.token\nhub = Adriancu91/note-test\n";
+    put("/etc/github.conf", conf);
+    let _ = fs::remove("/etc/github.token");
+    // No token: the boot line says the board is NOT covered.
+    let st = urgenta::test_boot_check();
+    assert!(st.contains("NU e activa") && st.contains("github.token"), "test: urgenta: fara token: {}", st);
+    put("/etc/github.token", b"tok-gh\n");
+    // The hub not reachable (a closed port): the round says so, nothing taken.
+    put("/etc/github.conf", b"host = test.cyber.local\nport = 18999\naddress = 10.0.2.2\ntoken = /etc/github.token\nhub = Adriancu91/note-test\n");
+    assert!(urgenta::test_round().is_err() && !urgenta::stop_asked(), "test: urgenta: hub-ul de negasit");
+    info!("test: urgenta: fara token si fara hub: mesajul de la pornire, nimic luat OK");
+    put("/etc/github.conf", conf);
+    let hub = |what: &str| -> alloc::string::String {
+        let _ = fs::remove("/etc/u.md");
+        let id = proc::spawn_path("/bin/gh-ia", &["gh-ia", "--hub-ia", "live/urgenta.md", "/etc/u.md"]).expect("test: /bin/gh-ia");
+        assert!(proc::wait_child(id) == 0, "test: urgenta: gh-ia ({})", what);
+        alloc::string::String::from_utf8_lossy(&fs::read_all("/etc/u.md").unwrap()).into_owned()
+    };
+    let line = |md: &str, nr: u32| -> alloc::string::String {
+        alloc::string::String::from(md.lines().find(|l| l.starts_with(&alloc::format!("- {} \u{b7} ", nr))).unwrap_or(""))
+    };
+    // Level 1 while a board command runs: taken, the stop asked, nothing ends until the board is free.
+    let board = net::telecomanda::board_busy();
+    urgenta::test_round().expect("test: urgenta: runda 1");
+    assert!(urgenta::stop_asked(), "test: urgenta: nivelul 1 nu a cerut oprirea");
+    let md = hub("runda 1");
+    assert!(line(&md, 1).contains("gata") && line(&md, 1).contains("rezultat: ok"), "test: urgenta: randul vechi atins: {}", line(&md, 1));
+    assert!(line(&md, 2).starts_with("- 2 \u{b7} refuzat \u{b7} opreste-tot") && line(&md, 2).contains("nivel necunoscut"), "test: urgenta: nivel gresit: {}", line(&md, 2));
+    assert!(line(&md, 3).starts_with("- 3 \u{b7} preluat \u{b7} opreste \u{b7} proba nivel 1 \u{b7} "), "test: urgenta: preluat: {}", line(&md, 3));
+    urgenta::test_tick();
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 0 && urgenta::stop_asked(), "test: urgenta: oprit cu placa ocupata");
+    drop(board);
+    urgenta::test_tick();
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 1 && !urgenta::stop_asked(), "test: urgenta: nivelul 1 nu s-a incheiat");
+    let md = hub("nivelul 1 gata");
+    assert!(line(&md, 3).starts_with("- 3 \u{b7} gata \u{b7} opreste") && line(&md, 3).contains("rezultat: oprire sigura"), "test: urgenta: gata 3: {}", line(&md, 3));
+    info!("test: urgenta: nivelul 1 (opreste): preluat, asteapta placa, gata, repornire OK");
+    // The centre's next requests: a copied number (3 again), an old number (1), level 2, level 3, foreign text.
+    let mut next = md.clone();
+    next.push_str("- 1 \u{b7} nou \u{b7} opreste \u{b7} numar vechi\n- 3 \u{b7} nou \u{b7} opreste \u{b7} rand copiat\n");
+    next.push_str("- 4 \u{b7} nou \u{b7} opreste-acum \u{b7} proba nivel 2\n- 5 \u{b7} nou \u{b7} reporneste \u{b7} proba nivel 3\n");
+    next.push_str("- 6 \u{b7} nou \u{b7} shutdown \u{b7} text strain\n");
+    put("/etc/u-nou.md", next.as_bytes());
+    let id = proc::spawn_path("/bin/gh-trimite", &["gh-trimite", "/etc/u-nou.md", "Adriancu91/note-test", "live/urgenta.md", "centrul"]).expect("test: gh-trimite");
+    assert!(proc::wait_child(id) == 0, "test: urgenta: centrul nu a scris cererile");
+    urgenta::test_round().expect("test: urgenta: runda 2");
+    // In this build "the restart" returns, so one round met levels 2 and 3 (on the board the first one restarts).
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 3, "test: urgenta: nivelurile 2 si 3: {} reporniri", urgenta::RESTARTS.load(Ordering::Acquire));
+    let md = hub("runda 2");
+    // The first line of a number counts: the old `- 1 · gata` and `- 3 · gata` stay, the copies below them are ignored.
+    assert!(line(&md, 1).contains("rezultat: ok") && line(&md, 3).contains("rezultat: oprire sigura"), "test: urgenta: copiile au atins randurile");
+    assert!(md.contains("- 1 \u{b7} nou \u{b7} opreste \u{b7} numar vechi\n") && md.contains("- 3 \u{b7} nou \u{b7} opreste \u{b7} rand copiat\n"), "test: urgenta: a doua linie a unui numar");
+    assert!(line(&md, 4).starts_with("- 4 \u{b7} gata \u{b7} opreste-acum") && line(&md, 4).contains("fara punct de control nou"), "test: urgenta: nivelul 2: {}", line(&md, 4));
+    assert!(line(&md, 5).starts_with("- 5 \u{b7} nou \u{b7} reporneste"), "test: urgenta: nivelul 3 nu asteapta hub-ul: {}", line(&md, 5));
+    assert!(line(&md, 6).starts_with("- 6 \u{b7} refuzat \u{b7} shutdown"), "test: urgenta: text strain: {}", line(&md, 6));
+    // The next boot in the OS: level 3 marked `gata` from the journal; nothing runs again.
+    urgenta::test_round().expect("test: urgenta: runda 3");
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 3, "test: urgenta: o cerere a rulat de doua ori");
+    let md = hub("runda 3");
+    assert!(line(&md, 5).starts_with("- 5 \u{b7} gata \u{b7} reporneste") && line(&md, 5).contains("dupa repornire"), "test: urgenta: nivelul 3 dupa repornire: {}", line(&md, 5));
+    // A number put back to `nou` after it ran (a copy) is refused, never run again.
+    let again = md.replace(&line(&md, 4), "- 4 \u{b7} nou \u{b7} opreste-acum \u{b7} copiat din nou");
+    put("/etc/u-nou.md", again.as_bytes());
+    let id = proc::spawn_path("/bin/gh-trimite", &["gh-trimite", "/etc/u-nou.md", "Adriancu91/note-test", "live/urgenta.md", "centrul"]).expect("test: gh-trimite");
+    assert!(proc::wait_child(id) == 0);
+    urgenta::test_round().expect("test: urgenta: runda 4");
+    let md = hub("runda 4");
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 3 && line(&md, 4).starts_with("- 4 \u{b7} refuzat") && line(&md, 4).contains("deja folosit"), "test: urgenta: copie dupa gata: {}", line(&md, 4));
+    let journal = alloc::string::String::from_utf8_lossy(&fs::read_all("/etc/hub/urgenta.txt").unwrap()).into_owned();
+    info!("test: urgenta: jurnalul de pe stick:\n{}", journal);
+    assert!(journal.lines().count() == 5, "test: urgenta: jurnalul are {} randuri", journal.lines().count());
+    info!("test: urgenta: nivelul 2 (opreste-acum), nivelul 3 (reporneste, gata dupa repornire), numar vechi, rand copiat, text strain OK");
+    info!("test: oprirea de urgenta prin hub (C-200) OK");
+}
+
 #[cfg(feature = "test-ghpush")]
 fn test_ghpush() {
     assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");

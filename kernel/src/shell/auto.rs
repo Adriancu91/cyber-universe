@@ -211,7 +211,26 @@ pub fn run_if_present() {
     let (mut ran, mut refused) = (0usize, 0usize);
     let mut refused_notes = 0usize;
     let total = plan.commands.len();
+    LIST_LOOP.store(true, Ordering::Release);
     for (i, cmd) in plan.commands.iter().enumerate().skip(first_row) {
+        // P6-463 (C-200): a level-1 emergency stop from the hub: no further row; the list ends here.
+        if super::urgenta::stop_asked() {
+            let line = format!(
+                "\n== OPRIRE DE URGENTA (C-200, din hub): randurile {}..{} nu se mai ruleaza; lista se inchide, apoi repornire (Windows) ==\n",
+                i + 1,
+                total
+            );
+            say(&line);
+            out.add(&line);
+            let secs = crate::time::uptime_ms().unwrap_or(0).saturating_sub(start) / 1000;
+            out.add(&format!("\nREZULTAT: {} rulate, {} refuzate, {} s; oprita de urgenta\n", ran, refused, secs));
+            watch_stop(&mut out);
+            DEADLINE_MS.store(0, Ordering::Relaxed);
+            close_list(&list, &marker, &stamp);
+            LIST_LOOP.store(false, Ordering::Release);
+            super::urgenta::finish_from_list();
+            return;
+        }
         out.add(&format!("\n== [{}/{}] {} ==\n", i + 1, total, cmd));
         // P6-391 (centre note 7 Dec 06:03): the kernel heap before every command, so a command that keeps memory shows.
         out.add(&heap_line("inainte"));
@@ -297,6 +316,7 @@ pub fn run_if_present() {
         out.add(&format!("-- gata in {} ms\n", ms));
         ran += 1;
     }
+    LIST_LOOP.store(false, Ordering::Release);
     out.add(&heap_line("la sfarsitul listei"));
     watch_stop(&mut out);
     // P6-236: refused board lines written for the hub are sent once more at the end (a board test after them already
@@ -751,6 +771,31 @@ fn finish(list: &str, marker: &str, stamp: &str) -> ! {
     crate::info!("auto: lista terminata, repornesc");
     say("auto: repornesc\n");
     crate::power::reboot(None)
+}
+
+/// P6-463 (C-200): the list's rows are running now (between the first and the last row; not the `telecomanda` /
+/// `ramai` time after it).
+static LIST_LOOP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-463: whether the automatic list is running its rows now.
+pub fn list_in_loop() -> bool {
+    LIST_LOOP.load(Ordering::Acquire)
+}
+
+/// P6-463 (C-200): the emergency stop closes a list that is still on the stick (a cut list must not run or resume by
+/// itself at the next boot in the OS): the line in its report, the list renamed, the marker removed. Nothing when no
+/// list is there.
+pub fn close_for_emergency(line: &str) {
+    let list = format!("{}/teste.txt", DIR);
+    if fs::kind(&list).is_err() {
+        return;
+    }
+    let marker = format!("{}/in-lucru.txt", DIR);
+    if let Some(path) = LIST_REPORT.lock().clone() {
+        Report::open(&path).add(&format!("\n== {} ({}) ==\n", line, now_text()));
+    }
+    DEADLINE_MS.store(0, Ordering::Relaxed);
+    close_list(&list, &marker, &date_stamp());
 }
 
 /// List renamed (never runs twice), marker removed, everything on the stick.

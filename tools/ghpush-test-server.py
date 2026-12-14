@@ -35,6 +35,11 @@ FILES = {"note/vechi.txt": b"versiunea veche\n",
                                       "- 7 · nou · test-placa --bariera · semn: "
                                       + hmac.new(b"cheie-de-proba-a-canalului-viu-P6-109-qemu", b"cyber-agent-1\n7\ntest-placa --bariera", "sha256").hexdigest()
                                       + "\n").encode(),
+         # P6-463 (C-200): the emergency stop (scenario `urgenta`): an old done line, a wrong level, a level-1 request.
+         "live/urgenta.md": ("# Oprire de urgenta (C-200)\n\nScrie aici DOAR centrul.\n"
+                             "Format: `- <nr> · nou · opreste|opreste-acum|reporneste · <motiv scurt>`\n\n"
+                             "- 1 · gata · opreste · veche · 2026-12-14 08:00 · rezultat: ok\n"
+                             "- 2 · nou · opreste-tot · nivel gresit\n- 3 · nou · opreste · proba nivel 1\n").encode(),
          "integrare/cyber-universe/os-comenzi.md": "# Comenzi pentru OS\n\n- [ ] K-1: uptime\n- [ ] K-2: `gpu lant`\n"
                                                    "- [x] K-3: hw\n- [ ] K-4: mem\n".encode()}
 # The same bytes as /etc/hub/live.cheie in the guest (kernel/src/main.rs, test_ghpush).

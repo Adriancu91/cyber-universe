@@ -27,6 +27,7 @@ pub mod copii; // P6-TUF-41: backups on the stick
 pub mod sanatate; // P6-TUF-47: the health report at boot, for the panel
 pub mod ciclu;
 pub mod coada;
+pub mod urgenta; // P6-463 (C-200): the emergency stop through the hub
 pub mod compara;
 pub mod date_bucati;
 pub mod punct_control;
@@ -510,6 +511,7 @@ fn dispatch(line: &str) -> bool {
         "telecomanda" => telecomanda(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-disc" => agentplaca::disk_command(args), // C-188 (P6-400): `pregateste-disc` from afar, signed + hub/permite-disc
+        "urgenta" => urgenta::command(args), // P6-463 (C-200): the emergency stop through the hub
         "agent-placa" => agentplaca::command(args), // C-166 step 6, part 2 (P6-223): signed board commands of the agent's channel
         "telefon" => out!("{}", live::phone()), // C-158 point 9 (P6-144): the state on the phone
         "sinc" => out!("{}", sinc::command(args)), // P6-TUF-35: the file sync with ~/CyberSync on TUF

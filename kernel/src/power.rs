@@ -133,6 +133,17 @@ fn try_triple() -> ! {
     unsafe { core::arch::asm!("lidt [{}]", "int3", in(reg) &empty, options(noreturn)) }
 }
 
+/// P6-463 (C-200 level 3, `reporneste`): the immediate restart, 0xCF9 first, then the other paths. Never a power-off.
+#[cfg_attr(feature = "qemu-test", allow(dead_code))]
+pub fn reboot_cf9_first() -> ! {
+    // SAFETY: `cli` only masks interrupts on this CPU; we never return.
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)) };
+    try_cf9();
+    try_acpi();
+    try_8042();
+    try_triple()
+}
+
 /// Restarts the machine with one method, or with all of them in order (`None`).
 pub fn reboot(only: Option<Method>) -> ! {
     // SAFETY: `cli` only masks interrupts on this CPU; we never return.

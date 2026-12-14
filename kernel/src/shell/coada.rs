@@ -277,7 +277,7 @@ fn hhmm() -> String {
 }
 
 /// One hub file through `/bin/gh-ia --hub-ia`: `Ok(None)` = not in the hub (exit code 4), `Err` = could not ask.
-fn fetch(hub_path: &str, local: &str) -> Result<Option<String>, String> {
+pub(super) fn fetch(hub_path: &str, local: &str) -> Result<Option<String>, String> {
     let code = match crate::proc::spawn_path("/bin/gh-ia", &["gh-ia", "--hub-ia", hub_path, local]) {
         Ok(id) => crate::proc::wait(id),
         Err(e) => return Err(format!("/bin/gh-ia nu porneste: {}", e.message())),

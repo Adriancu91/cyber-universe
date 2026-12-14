@@ -16967,7 +16967,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // `gpu buget513-sim K` makes the clock count as at the budget once step K is done.
     let budget_sim = if board { 0 } else { super::gpu_tur::TRAIN_513_BUDGET_SIM_STEP.load(core::sync::atomic::Ordering::SeqCst) };
     let budget_last: core::cell::Cell<Option<usize>> = core::cell::Cell::new(None);
+    // P6-463 (C-200 level 1, `opreste` from the hub): the same place as the budget — the step in progress ends, its
+    // checkpoint (with `--punct-513`) is written, the run ends there; NOT marked as a budget stop, so it can resume.
+    let urgent_stop: core::cell::Cell<bool> = core::cell::Cell::new(false);
     let over_budget = |done: usize| -> bool {
+        if crate::shell::urgenta::stop_asked() {
+            urgent_stop.set(true);
+            return true;
+        }
         match lr_clock.as_ref() {
             Some(_) if budget_sim > 0 => done >= budget_sim,
             Some(c) => {
@@ -18362,7 +18369,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let [w, m, v] = regions;
                 let bad_n = w.iter().chain(m.iter()).chain(v.iter()).filter(|x| !x.is_finite()).count();
                 let c_k1 = crate::time::since_boot_us().unwrap_or(0);
-                let at_budget = budget_last.get() == Some(step as usize);
+                let at_budget = budget_last.get() == Some(step as usize) && !urgent_stop.get();
                 let ck = ckpt_513_checkpoint(&ckpt_sig, step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget);
                 let saved = crate::shell::punct_control::save_with(ckpt_path, &ck, crate::fs::bucati::CHUNK_MAX);
                 drop(ck);
@@ -18589,8 +18596,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if long {
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
         lines.push(long_513_windows_line(p, tag, &losses));
+        // P6-463 (C-200): the run ended by the emergency stop from the hub (level 1), not by the budget.
+        if urgent_stop.get() {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: OPRITA DE URGENTA (C-200, nivelul 1 din hub) dupa pasul {} din {}: pasul in lucru terminat{}; se poate relua de la punct",
+                p, tag, steps_run, steps, if ckpt_on { ", punctul de control scris dupa el" } else { " (fara --punct-513: niciun punct de control)" }
+            ));
+        }
         // P6-435 f: the stop at the recipe's budget (or why the clock did not reach it).
-        if let Some(c) = lr_clock.as_ref() {
+        if let Some(c) = lr_clock.as_ref().filter(|_| !urgent_stop.get()) {
             lines.push(budget_513_line(p, tag, budget_last.get(), steps, c.budget_s, run_secs(), budget_sim));
         }
         // P6-435: the rates the recipe's clock gave (first, highest, last step of this start) and the clock at the end.
@@ -19622,7 +19636,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         format!(
             "; rularea lunga (--pasi-513 {}, P6-431): {} / {} pasi{}, toate pierderile si normele numere: {}; pierderea medie pe ferestre de {}: prima {:.4}, ultima {:.4}",
             steps, losses.len(), steps_run,
-            if budget_last.get().is_some() { format!(" (oprita la bugetul retetei dupa pasul {} din {}, P6-435 f)", steps_run, steps) } else { String::new() },
+            if urgent_stop.get() { format!(" (oprita de urgenta din hub dupa pasul {} din {}, C-200)", steps_run, steps) } else if budget_last.get().is_some() { format!(" (oprita la bugetul retetei dupa pasul {} din {}, P6-435 f)", steps_run, steps) } else { String::new() },
             if long_513_whole(&losses, &norms, steps_run) { "DA" } else { "NU" }, w,
             mean_f32(&losses[..w.min(losses.len())]), mean_f32(&losses[tail.min(losses.len())..])
         )

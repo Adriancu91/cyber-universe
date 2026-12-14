@@ -280,6 +280,7 @@ terminal 36
 testtot 61
 unmapped 44
 update 40
+urgenta 60
 usb 29
 usb-2xhci 63
 usb-disk 40

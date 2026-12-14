@@ -145,6 +145,7 @@ test-prima-pornire = ["qemu-test"]
 test-profil = ["qemu-test"]
 # P6-09: /bin/gh-trimite against an imitation of the GitHub contents API on the host.
 test-ghpush = ["qemu-test"]
+test-urgenta = ["qemu-test"] # P6-463 (C-200): the emergency stop through the hub
 # P6-TUF-01 step 3: `panou` (the state sent to the live panel) against tools/panou/panou.py in its test mode.
 test-panou = ["qemu-test"]
 test-aplicatii = ["qemu-test"] # P6-TUF-43: `arata` + the picture sent to the panel
