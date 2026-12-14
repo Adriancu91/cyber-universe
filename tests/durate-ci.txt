@@ -29,6 +29,8 @@ auto 29
 auto-agent 41
 auto-ceas 11
 auto-intrerupt 29
+auto-intrerupt-sha 29
+auto-lista-noua 30
 auto-panica 11
 auto-placa 30
 auto-ramai 35

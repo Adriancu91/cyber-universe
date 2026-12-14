@@ -13950,6 +13950,12 @@ fn cpu_side_lines(
         "{}: kronos --gpu: {}: procesorul in pasi (P6-396): heap-ul inainte de pasi: {}; dupa pasi: {}; in pasi alocatorul a parcurs {} noduri ale listei libere, heap-ul a crescut de {} ori",
         p, tag, heap(before.0, before.1), heap(after.0, after.1), after.2 .0.saturating_sub(before.2 .0), after.2 .1.saturating_sub(before.2 .1)
     )];
+    // P6-470 (C-197, centre note 14 Dec 18:25): the small blocks kept per size for reuse (outside the list above).
+    let (kept, kept_bytes, drains) = crate::mem::heap::cache();
+    out[0].push_str(&format!(
+        "; blocuri mici pastrate pentru refolosire (P6-470): {} ({} KiB), date inapoi listei de {} ori de la pornire",
+        kept, kept_bytes >> 10, drains
+    ));
     // P6-431 (C-197 note of 10 Dec 19:40, point c): a long run (`--pasi-513 N`) prints the processor's line only at
     // steps 1-10, every 100th (every 1 000th in a night) and the last, as the step lines (os-654: 4 000 lines of ~330
     // bytes = most of the 1 MiB report). The heap line above and the mean below still cover every step.

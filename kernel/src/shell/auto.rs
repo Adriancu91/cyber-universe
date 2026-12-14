@@ -142,8 +142,22 @@ pub fn run_if_present() {
     // P6-459 (C-198 3.2): a cut-off list goes on from its #513 training row when the list asks (`reia N`) and the
     // checkpoint on the own disk is unfinished; otherwise the old INTRERUPT.
     let mut resumed: Option<(usize, String, String)> = None;
-    if let Ok(prev) = fs::read_all(&marker) {
-        let prev = String::from(String::from_utf8_lossy(&prev).trim());
+    // P6-470 (C-197, centre note 14 Dec 18:25): the marker names the list it belongs to (its SHA-256). A marker left by a
+    // run that was cut off (a reset by hand) next to a list put on the stick after it is not this list's: the old run is
+    // noted INTRERUPT in its report and the new list runs. A marker of the same list (or one without the line, written
+    // before P6-470) keeps the old rule: the list is not run again.
+    let list_sha = super::antrenare::sha256_hex(&bytes);
+    let mut other_list = None;
+    if let Ok(raw) = fs::read_all(&marker) {
+        let raw = String::from_utf8_lossy(&raw).into_owned();
+        if let Some(sha) = marker_list_sha(&raw).filter(|sha| *sha != list_sha) {
+            let prev = String::from(raw.lines().next().unwrap_or("").trim());
+            other_marker(&prev, sha, &list_sha, &marker);
+            other_list = Some(prev);
+        }
+    }
+    if let (true, Ok(prev)) = (other_list.is_none(), fs::read_all(&marker)) {
+        let prev = String::from(String::from_utf8_lossy(&prev).lines().next().unwrap_or("").trim());
         let old = if prev.starts_with(DIR) { fs::read_all(&prev).map(|b| String::from_utf8_lossy(&b).into_owned()).ok() } else { None };
         let why = match old {
             Some(old) => match super::reluare::decide(&old, &plan.commands, plan.resumes, super::reluare::point_on_disk()) {
@@ -172,7 +186,14 @@ pub fn run_if_present() {
     *LIST_REPORT.lock() = Some(report.clone());
     say(&format!("auto: lista {}: {} comenzi, ceasul de siguranta {} {}\n", list, plan.commands.len(), plan.limit, plan.unit));
     arm(plan.limit_ms);
-    let _ = fs::create(&marker, Kind::File).and_then(|_| fs::write(&marker, 0, report.as_bytes()).map(|_| ())).and_then(|_| fs::flush(&marker));
+    let marker_text = format!("{}\n{}{}\n", report, MARKER_SHA, list_sha);
+    let _ = fs::create(&marker, Kind::File).and_then(|_| fs::write(&marker, 0, marker_text.as_bytes()).map(|_| ())).and_then(|_| fs::flush(&marker));
+    if let Some(prev) = &other_list {
+        out.add(&format!(
+            "inainte de lista: marcajul ramas de la o rulare taiata (raport {}) era al altei liste; rularea veche notata INTRERUPT, lista de acum ruleaza (P6-470)\n",
+            prev
+        ));
+    }
 
     let first_row = match &resumed {
         Some((idx, line, _)) => {
@@ -751,6 +772,34 @@ fn sim_e10_row(text: &mut String, second: &str) -> String {
     // Never a third run: the retried result is not an E10 stop again.
     assert!(!super::ciclu::e10_retry(&r), "E10: a treia incercare");
     r
+}
+
+/// P6-470: the marker's second line: `lista sha256 <hex>` of the list the run belongs to.
+const MARKER_SHA: &str = "lista sha256 ";
+
+/// P6-470: the list's SHA-256 written in a marker; None for a marker written before P6-470 (only the report's path).
+fn marker_list_sha(marker: &str) -> Option<&str> {
+    marker.lines().find_map(|l| l.trim().strip_prefix(MARKER_SHA)).map(str::trim).filter(|h| h.len() == 64)
+}
+
+/// P6-470: a marker left by a cut-off run of another list: its report gets INTRERUPT (with why the list of now still
+/// runs), the marker goes; the caller then runs the list on the stick as usual.
+fn other_marker(prev: &str, old_sha: &str, new_sha: &str, marker: &str) {
+    say(&format!(
+        "auto: marcajul ramas (raport {}) e al altei liste: rularea veche notata INTRERUPTA, lista de acum ruleaza\n",
+        prev
+    ));
+    if prev.starts_with(DIR) && fs::kind(prev).is_ok() {
+        Report::open(prev).add(&format!(
+            "\n== INTRERUPT ==\nrularea nu a terminat (ceasul de siguranta, o blocare sau o repornire de mana); comanda de mai sus marcata `in lucru` nu s-a incheiat.\n\
+             gasit la pornirea din {}: pe stick era deja alta lista (sha256 {} fata de {} a acestei rulari), pusa dupa ea; lista noua ruleaza (P6-470).\n",
+            now_text(),
+            &new_sha[..16],
+            &old_sha[..16]
+        ));
+    }
+    let _ = fs::remove(marker);
+    let _ = fs::flush(DIR);
 }
 
 /// The last run was cut off (safety clock or a hang): note it, rename the list, restart. Never runs the list again.

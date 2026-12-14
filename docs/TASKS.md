@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-468**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-471**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -211,6 +211,11 @@ Reguli:
     CI `-q8-adunare-loturi` scrie punctul după pasul 2; QEMU `-buget` (rândul ceasului). e nu mai trebuie (referința C = S181, fără bucăți). Din P6-435 nu mai rămâne cod: rândul K1 așteaptă pachetul S181 pe
     `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12. Plan: `docs/plans/P6-435.md`.
   - (vechi) ferestre 128 / 256 / 512 dacă L3 intră în rețetă.
+- [x] **C-197 nota 14 dec 18:25 = P6-470** (14 dec 18:40) (1) `lista libera` +74 % pe 20 000 de pași = rândurile care
+  rămân tăiau găuri în lista unică a alocatorului → liste pe mărimi pentru blocurile mici (QEMU `memorie`: martorul
+  1 542 → 5 207 noduri pe pas, cu reparația 19 → 19); (2) prima pornire fără raport = marcajul `in-lucru.txt` rămas după
+  resetul de mână al nopții, aplicat listei noi → marcajul poartă sha-ul listei (QEMU `auto-lista-noua`,
+  `auto-intrerupt-sha`). Plan: `docs/plans/P6-470.md`.
 - [x] **C-197 nota 14 dec 07:40 + PREDARE Cyber-GPU `31c1349` = P6-465** (14 dec 10:40) Scurgerea din bucla #513: rev-ul
   `cyber-gpu` `e967e32` → `31c1349` (profilul pasului fără bloc pe pas) + seriile noastre pe pas rezervate înaintea pașilor
   + rândul `pe parcurs` cu nodurile listei libere pe pas; QEMU `memorie`: 50 000 de pași cu heap-ul +0 KiB (martorul fără

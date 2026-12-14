@@ -6,7 +6,11 @@ use crate::mem::frame;
 use crate::sched;
 
 pub fn run() {
+    // P6-470: the P6-444 check measures the ordered list itself, so the per-size lists are off for it.
+    let was = crate::mem::heap::set_cache(false);
     free_order();
+    crate::mem::heap::set_cache(was);
+    holes_513();
     steps_513();
     // Warm-up run: lets kernel tables reach their working size, so the comparison below sees only the program.
     let small = crate::proc::spawn_path("/bin/memorie", &["memorie", "4"]).expect("memorie nu porneste");
@@ -64,6 +68,65 @@ fn free_order() {
     assert!(blocks_holes >= blocks_before + N / 2, "memorie: gaurile nu s-au format ({} blocuri)", blocks_holes);
     assert!(w2 - w0 <= 20 * (2 * N) as u64, "memorie: eliberarea in ordine a parcurs {} noduri (patratic)", w2 - w0);
     crate::info!("test: memorie: eliberarea in ordine e liniara (P6-444)");
+}
+
+/// P6-470 (C-197, the centre's note of 14 Dec 18:25: on the board `lista libera` grew from 742 317 to 1 291 968 nodes
+/// per #513 step in 20 000 steps, with the heap constant). The shape of a #513 step on the processor: thousands of small
+/// blocks taken and given back every step (the launches' texts and buffers), a few larger buffers, and every 100th step a
+/// row that stays (the `procesorul in pasul` rows, the board's samples). With one first-fit list, each kept row lands in a
+/// hole at the low end and cuts it in two, so the list gets longer and every later small request walks past more holes.
+/// Witness (per-size lists off): the walk per step at the end must be clearly above the one at the start. Then the same
+/// with the per-size lists on: the walk per step must stay small and flat.
+fn holes_513() {
+    let was = crate::mem::heap::set_cache(false);
+    let old = holes_probe(10_000);
+    crate::mem::heap::set_cache(true);
+    let new = holes_probe(10_000);
+    crate::mem::heap::set_cache(was);
+    crate::info!(
+        "test: memorie: gaurile #513 (P6-470): martor fara liste pe marimi: {} -> {} noduri pe pas, {} -> {} blocuri libere; cu listele pe marimi: {} -> {} noduri pe pas, {} -> {} blocuri libere",
+        old.0, old.1, old.2, old.3, new.0, new.1, new.2, new.3
+    );
+    assert!(old.1 >= old.0 + old.0 / 4 && old.3 > old.2 + 20, "memorie: martorul nu creste: proba n-ar vedea gaurile");
+    assert!(new.1 <= 100 && new.1 <= new.0 + 20, "memorie: cu listele pe marimi lista libera tot creste: {} -> {}", new.0, new.1);
+    crate::info!("test: memorie: lista libera constanta pe pasii #513 (P6-470)");
+}
+
+/// P6-470: `steps` steps of the shape above; (walk per step at steps 901-1000, walk per step over the last 100 steps,
+/// free blocks after step 1000, free blocks at the end). The kept rows are dropped at the end.
+fn holes_probe(steps: usize) -> (u64, u64, usize, usize) {
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    let mut kept: Vec<String> = Vec::with_capacity(steps / 100 + 1);
+    let mut held: Vec<Vec<u8>> = Vec::with_capacity(64);
+    let (mut w900, mut walk_start, mut w_end, mut blocks_start) = (0u64, 0u64, 0u64, 0usize);
+    for k in 1..=steps {
+        if k == 901 {
+            w900 = crate::mem::heap::work().0;
+        }
+        if k + 100 == steps + 1 {
+            w_end = crate::mem::heap::work().0;
+        }
+        // Small blocks of a step: taken in a batch, given back at the end of the step.
+        for i in 0..64usize {
+            held.push(alloc::vec![k as u8; 24 + ((i * 37 + k) % 23) * 16]);
+            // The row that stays is written in the middle of the step, while the step's blocks are still taken.
+            if i == 10 && k % 100 == 0 {
+                kept.push(alloc::format!("procesorul in pasul {}: pregatit aici 7200, asteptarea partilor 57000", k));
+            }
+        }
+        let big: Vec<u8> = alloc::vec![0u8; 12 * 1024 + (k % 3) * 4096];
+        held.clear();
+        drop(big);
+        if k == 1000 {
+            walk_start = (crate::mem::heap::work().0 - w900) / 100;
+            blocks_start = crate::mem::heap::free_list().0;
+        }
+    }
+    let walk_end = (crate::mem::heap::work().0 - w_end) / 100;
+    let blocks_end = crate::mem::heap::free_list().0;
+    drop(kept);
+    (walk_start, walk_end, blocks_start, blocks_end)
 }
 
 /// P6-465 (C-197, the centre's note of 14 Dec 07:40: "a QEMU test that shows the heap constant over 50 000 steps"; note

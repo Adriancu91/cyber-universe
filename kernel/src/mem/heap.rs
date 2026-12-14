@@ -3,6 +3,13 @@
 //! A first-fit free list kept sorted by address, with neighbouring free blocks merged on release.
 //! The heap lives in its own virtual area and grows on demand by mapping new frames.
 //! Design notes: OSDev Wiki "Memory Allocation" (description only); written for this project.
+//!
+//! P6-470 (C-197, centre note 14 Dec 18:25: on the board the walk grew from 742 317 to 1 291 968 free-list nodes per
+//! #513 step in 20 000 steps): small blocks (at most [`CACHE_MAX_SIZE`] bytes, alignment at most [`UNIT`]) are kept on
+//! their own list per size when released and handed out again from there, in constant time and without touching the
+//! address-ordered list. The repeated small blocks of every step stop walking past the holes, and they stop cutting new
+//! holes in the ordered list. When the ordered list has no room, the kept blocks go back into it (merged) before the heap
+//! grows. The idea is the size-class "quick lists" of classic allocators (e.g. Doug Lea's malloc paper; description only).
 
 use super::map::PAGE_SIZE;
 use super::{frame, paging};
@@ -21,6 +28,13 @@ pub const HEAP_MAX: u64 = 8 * 1024 * 1024 * 1024;
 const INITIAL_SIZE: u64 = 1024 * 1024;
 /// Every block is a multiple of this, which is also the minimum alignment and the size of a free-list node.
 const UNIT: usize = 16;
+/// P6-470: the largest block kept on a per-size list when released.
+pub const CACHE_MAX_SIZE: usize = 4096;
+const CLASSES: usize = CACHE_MAX_SIZE / UNIT;
+/// P6-470: at most this many blocks and bytes kept on the per-size lists; beyond that a release goes to the ordered list as
+/// before. Bounds both the memory held back and the time of one [`Heap::drain`] (every kept block inserted once).
+const CACHE_MAX_BLOCKS: usize = 32 * 1024;
+const CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 #[repr(C)]
 struct FreeBlock {
@@ -38,15 +52,32 @@ struct Heap {
     /// linear instead of ~N^2 / 2 nodes with the interrupts off. `alloc` clears it whenever it takes a node off the
     /// list; every `insert` points it at the block the released range ended up in.
     hint: *mut FreeBlock,
+    /// P6-470: per-size lists of released small blocks (class k holds blocks of exactly (k + 1) x UNIT bytes; LIFO).
+    bins: [*mut FreeBlock; CLASSES],
+    cached_blocks: usize,
+    cached_bytes: usize,
+    /// P6-470: off only for the tests that measure the ordered list itself (P6-444).
+    cache_on: bool,
 }
 
-static mut HEAP: Heap = Heap { head: null_mut(), mapped: 0, used: 0, hint: null_mut() };
+static mut HEAP: Heap = Heap {
+    head: null_mut(),
+    mapped: 0,
+    used: 0,
+    hint: null_mut(),
+    bins: [null_mut(); CLASSES],
+    cached_blocks: 0,
+    cached_bytes: 0,
+    cache_on: true,
+};
 static LOCK: AtomicBool = AtomicBool::new(false);
 /// P6-396 (centrul, 7 dec 11:10: ~29 ms per step outside the board at `--pas-q8-adunare-2`): free-list nodes walked by
 /// `alloc` / `insert` since boot (the allocator is first-fit on one address-ordered list: its cost grows with the number
 /// of free blocks), and how many times the heap grew. Diagnostics only; incremented under `LOCK`.
 static WALKED: AtomicU64 = AtomicU64::new(0);
 static GROWS: AtomicU64 = AtomicU64::new(0);
+/// P6-470: how many times the per-size lists were emptied back into the ordered list (before a growth).
+static DRAINS: AtomicU64 = AtomicU64::new(0);
 
 fn with_heap<R>(f: impl FnOnce(&mut Heap) -> R) -> R {
     let irq = crate::sched::spin::lock(&LOCK);
@@ -120,9 +151,46 @@ impl Heap {
         true
     }
 
+    /// P6-470: the per-size list of a block, when it may use one.
+    fn class(size: usize, align: usize) -> Option<usize> {
+        (size <= CACHE_MAX_SIZE && align <= UNIT).then(|| size / UNIT - 1)
+    }
+
+    /// P6-470: every kept block back into the ordered list (merged with its neighbours). Runs only when the ordered list
+    /// has no room for a request, before the heap would grow.
+    fn drain(&mut self) {
+        for k in 0..CLASSES {
+            let mut cur = self.bins[k];
+            self.bins[k] = null_mut();
+            while !cur.is_null() {
+                // SAFETY: every node on a per-size list is a released block of (k + 1) x UNIT bytes inside the mapped
+                // heap, written by `dealloc` and only changed under `LOCK`.
+                unsafe {
+                    let next = (*cur).next;
+                    self.insert(cur as usize, (k + 1) * UNIT);
+                    cur = next;
+                }
+            }
+        }
+        self.cached_blocks = 0;
+        self.cached_bytes = 0;
+        DRAINS.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn alloc(&mut self, layout: Layout) -> *mut u8 {
         let size = layout.size().max(UNIT).next_multiple_of(UNIT);
         let align = layout.align().max(UNIT);
+        if let Some(k) = Self::class(size, layout.align()) {
+            let node = self.bins[k];
+            if !node.is_null() {
+                // SAFETY: see `drain`: a kept block of exactly `size` bytes, UNIT-aligned like every heap block.
+                self.bins[k] = unsafe { (*node).next };
+                self.cached_blocks -= 1;
+                self.cached_bytes -= size;
+                self.used += size;
+                return node as *mut u8;
+            }
+        }
         loop {
             let mut prev: *mut FreeBlock = null_mut();
             let mut cur = self.head;
@@ -159,6 +227,11 @@ impl Heap {
                 }
             }
             WALKED.fetch_add(walked, Ordering::Relaxed);
+            // P6-470: the kept small blocks may merge into room for this request: give them back before growing.
+            if self.cached_blocks > 0 {
+                self.drain();
+                continue;
+            }
             let want = (size + align) as u64;
             if !self.grow(want.max(INITIAL_SIZE)) {
                 return null_mut();
@@ -169,6 +242,17 @@ impl Heap {
     fn dealloc(&mut self, ptr: *mut u8, layout: Layout) {
         let size = layout.size().max(UNIT).next_multiple_of(UNIT);
         self.used -= size;
+        if let Some(k) = Self::class(size, layout.align()) {
+            if self.cache_on && self.cached_blocks < CACHE_MAX_BLOCKS && self.cached_bytes + size <= CACHE_MAX_BYTES {
+                let node = ptr as *mut FreeBlock;
+                // SAFETY: `ptr` came from `alloc` with the same layout: `size` >= UNIT bytes of heap memory, now unused.
+                unsafe { node.write(FreeBlock { size, next: self.bins[k] }) };
+                self.bins[k] = node;
+                self.cached_blocks += 1;
+                self.cached_bytes += size;
+                return;
+            }
+        }
         // SAFETY: `ptr` came from `alloc` with the same layout, so the block is ours to return.
         unsafe { self.insert(ptr as usize, size) };
     }
@@ -222,6 +306,24 @@ pub fn free_list() -> (usize, usize, usize) {
             cur = next;
         }
         (n, longest, total)
+    })
+}
+
+/// P6-470: the per-size lists now: (blocks kept, bytes kept, times they were emptied into the ordered list since boot).
+pub fn cache() -> (usize, usize, u64) {
+    with_heap(|h| (h.cached_blocks, h.cached_bytes, DRAINS.load(Ordering::Relaxed)))
+}
+
+/// P6-470: turns the per-size lists on or off (off empties them first); returns the old setting. For the tests that
+/// measure the ordered list itself.
+pub fn set_cache(on: bool) -> bool {
+    with_heap(|h| {
+        let old = h.cache_on;
+        if !on && h.cached_blocks > 0 {
+            h.drain();
+        }
+        h.cache_on = on;
+        old
     })
 }
 

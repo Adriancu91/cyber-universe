@@ -1,0 +1,2 @@
+/disk/auto/raport-vechi.txt
+lista sha256 7d88e721e241c7694a68f07596182386eb3a31bda4f8fdfba489b57a58657f80
