@@ -41,6 +41,12 @@ Reguli:
   - [ ] **2.3 c** clientul releului (`telecomanda releu porneste`, refacerea, jurnalul) + releul de probă pe gazdă — după ce
     laboratorul confirmă forma releului (P6-455 §6).
   - [ ] **2.3 d** pornirea singură cu `telecomanda.releu` pe stick; apoi proba reală (după releul laboratorului și Funnel).
+  - [x] **2.4 = P6-458** (PREDARE Cyber-GPU `5f467b9`, copia în hub `integrare/cyber-gpu/C-198/`) ecranul viu cât antrenează
+    placa: scrierile ecranului în rafale ≤ 64 KiB cu pauză și desktopul ≤ 10 cadre/s cât e pornit ritmul; `opreste-antrenarea`
+    din telecomandă = calea Esc (doar cât rulează placa); garda „placa ocupată” pentru orice rând (și lista automată);
+    sarcina ecranului `gfx::ecran_sarcina` (tot ecranul 10/s prin codorul telecomenzii, fără rețea); `--ecran-ab` = 8 blocuri
+    A / B cu firul pașilor legat de un nucleu rezervat, un rând pe bloc. QEMU `ecran-antrenare`, `kronos-gpu-antrenare-513-ecran-ab`,
+    `telecomanda`, `gpu`, `ghpush`, `boot`. Proba = `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-458.md`.
   - [x] **2.5 = P6-451** parola unică de control într-o fereastră a desktopului care nu se ascunde: fereastra parolei e
     „deasupra” (mereu peste celelalte, nu ia tastele și clicurile aplicației din față, fără buton de închidere, nu intră în
     capturi), cu secundele rămase; se închide când parola nu mai e vie. QEMU `telecomanda-fereastra` (fără rețea),
