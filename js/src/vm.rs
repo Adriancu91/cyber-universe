@@ -1,0 +1,5267 @@
+//! The virtual machine: explicit frames on the engine's own stack, the heap of objects and environments,
+//! the abstract operations of the language (ECMA-262 clause 7) and the garbage collector.
+
+use crate::compiler::{Code, FuncTemplate, Op, ScopeInfo};
+use crate::object::*;
+use crate::value::*;
+use crate::{Host, JsError, Limits};
+use crate::math::FloatExt;
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EnvId(pub u32);
+
+pub type PrivateName = SymId;
+
+/// `CallEval` flag: the call is in tail position.
+pub const TAIL_EVAL: u32 = 1 << 30;
+
+/// Where an identifier resolved (the base of a Reference Record).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Binding {
+    Unresolvable,
+    /// An object environment record: a `with` object or the global object.
+    Obj(ObjId),
+    /// A declarative environment (a scope slot or a binding added by sloppy eval).
+    Decl(EnvId),
+    /// A global `let` / `const` / `class`.
+    GlobalLex,
+}
+
+impl Binding {
+    /// Encodes the binding as an internal stack value (never visible to programs).
+    pub fn to_value(self) -> Value {
+        match self {
+            Binding::Unresolvable => Value::Undefined,
+            Binding::Obj(o) => Value::Obj(o),
+            Binding::Decl(e) => Value::Num(e.0 as f64),
+            Binding::GlobalLex => Value::Bool(true),
+        }
+    }
+    pub fn from_value(v: &Value) -> Binding {
+        match v {
+            Value::Obj(o) => Binding::Obj(*o),
+            Value::Num(n) => Binding::Decl(EnvId(*n as u32)),
+            Value::Bool(true) => Binding::GlobalLex,
+            _ => Binding::Unresolvable,
+        }
+    }
+}
+
+pub struct Env {
+    pub parent: Option<EnvId>,
+    pub slots: Vec<Value>,
+    pub scope: Option<Rc<ScopeInfo>>,
+    pub with_obj: Option<ObjId>,
+    /// Bindings added at run time by sloppy direct eval (`var` / function declarations).
+    pub extra: Vec<(JsStr, Value)>,
+    pub mark: bool,
+}
+
+/// A class element kept on the class constructor ([[Fields]], [[PrivateMethods]], static elements).
+#[derive(Clone)]
+pub struct FieldDef {
+    /// Property key, or the private name (`Value::Sym`) for private elements.
+    pub key: Value,
+    /// Initializer / method / getter / static block body.
+    pub init: Option<ObjId>,
+    /// Private accessors: the setter.
+    pub setter: Option<ObjId>,
+    /// 0 public field, 1 private field, 2 private method, 3 private accessor, 5 static block.
+    pub kind: u8,
+    pub is_static: bool,
+}
+
+impl FieldDef {
+    pub fn trace(&self, out: &mut Vec<Value>) {
+        out.push(self.key.clone());
+        if let Some(i) = self.init {
+            out.push(Value::Obj(i));
+        }
+        if let Some(i) = self.setter {
+            out.push(Value::Obj(i));
+        }
+    }
+}
+
+pub struct GenState {
+    pub frame: Option<Frame>,
+    /// 0 suspended at the start, 1 suspended at a yield, 2 executing, 3 completed.
+    pub state: u8,
+    /// 0 generator, 1 async function (an internal object: never given to scripts), 2 async generator
+    /// (state 4 = draining-queue).
+    pub kind: u8,
+    /// Async functions: the promise returned to the caller.
+    pub promise: Option<ObjId>,
+    /// Async generators: the AsyncGeneratorQueue (mode 0 next, 1 throw, 2 return; value; capability).
+    pub queue: Vec<(u8, Value, crate::promise::Capability)>,
+}
+
+impl GenState {
+    pub fn trace(&self, out: &mut Vec<Value>, envs: &mut Vec<EnvId>) {
+        if let Some(f) = &self.frame {
+            f.trace(out, envs);
+        }
+        if let Some(p) = self.promise {
+            out.push(Value::Obj(p));
+        }
+        for (_, v, c) in &self.queue {
+            out.push(v.clone());
+            out.push(c.promise.clone());
+            out.push(c.resolve.clone());
+            out.push(c.reject.clone());
+        }
+    }
+}
+
+pub use crate::promise::PromiseState;
+
+#[derive(Clone)]
+pub struct Handler {
+    pub pc: u32,
+    pub stack: usize,
+    pub env: EnvId,
+}
+
+pub struct Frame {
+    pub code: Rc<Code>,
+    pub pc: usize,
+    pub stack: Vec<Value>,
+    pub env: EnvId,
+    pub func: Option<ObjId>,
+    pub args: Vec<Value>,
+    pub handlers: Vec<Handler>,
+    /// For [[Construct]] of a base constructor: the object created for `this`.
+    pub construct_this: Option<Value>,
+    pub is_construct: bool,
+    /// The function environment (slot 0 = this).
+    pub fn_env: EnvId,
+    /// The generator object whose body this frame runs.
+    pub generator: Option<ObjId>,
+}
+
+impl Frame {
+    fn trace(&self, out: &mut Vec<Value>, envs: &mut Vec<EnvId>) {
+        out.extend(self.stack.iter().cloned());
+        out.extend(self.args.iter().cloned());
+        envs.push(self.env);
+        for h in &self.handlers {
+            envs.push(h.env);
+        }
+        if let Some(f) = self.func {
+            out.push(Value::Obj(f));
+        }
+        if let Some(t) = &self.construct_this {
+            out.push(t.clone());
+        }
+        if let Some(g) = self.generator {
+            out.push(Value::Obj(g));
+        }
+    }
+}
+
+pub struct SymbolInfo {
+    pub description: Option<JsStr>,
+    /// Private names: 1 field, 2 method, 3 accessor (0 = an ordinary symbol).
+    pub private: u8,
+}
+
+/// The well-known intrinsic objects of the realm.
+#[derive(Default, Clone)]
+pub struct Intrinsics {
+    pub object_proto: Option<ObjId>,
+    pub function_proto: Option<ObjId>,
+    pub array_proto: Option<ObjId>,
+    pub string_proto: Option<ObjId>,
+    pub number_proto: Option<ObjId>,
+    pub boolean_proto: Option<ObjId>,
+    pub symbol_proto: Option<ObjId>,
+    pub bigint_proto: Option<ObjId>,
+    pub error_proto: Option<ObjId>,
+    pub iterator_proto: Option<ObjId>,
+    pub array_iter_proto: Option<ObjId>,
+    pub generator_proto: Option<ObjId>,
+    pub generator_function_proto: Option<ObjId>,
+    pub promise_proto: Option<ObjId>,
+    pub promise_ctor: Option<ObjId>,
+    pub async_function_proto: Option<ObjId>,
+    pub async_generator_proto: Option<ObjId>,
+    pub async_generator_function_proto: Option<ObjId>,
+    pub async_from_sync_proto: Option<ObjId>,
+    pub async_iterator_proto: Option<ObjId>,
+    pub map_proto: Option<ObjId>,
+    pub set_proto: Option<ObjId>,
+    pub weakmap_proto: Option<ObjId>,
+    pub weakset_proto: Option<ObjId>,
+    pub map_iter_proto: Option<ObjId>,
+    pub set_iter_proto: Option<ObjId>,
+    pub weakref_proto: Option<ObjId>,
+    pub finreg_proto: Option<ObjId>,
+    pub arraybuffer_proto: Option<ObjId>,
+    pub arraybuffer_ctor: Option<ObjId>,
+    pub sab_proto: Option<ObjId>,
+    pub sab_ctor: Option<ObjId>,
+    pub typed_array_proto: Option<ObjId>,
+    pub ta_ctors: Vec<Option<ObjId>>,
+    pub ta_protos: Vec<Option<ObjId>>,
+    pub dataview_proto: Option<ObjId>,
+    pub date_proto: Option<ObjId>,
+    pub string_iter_proto: Option<ObjId>,
+    pub regexp_proto: Option<ObjId>,
+    pub regexp_ctor: Option<ObjId>,
+    pub regexp_string_iter_proto: Option<ObjId>,
+    pub iterator_ctor: Option<ObjId>,
+    pub iter_helper_proto: Option<ObjId>,
+    pub wrap_valid_proto: Option<ObjId>,
+    pub disposable_stack_proto: Option<ObjId>,
+    pub errors: Vec<(String, ObjId, ObjId)>,
+    pub array_values: Option<ObjId>,
+    pub throw_type_error: Option<ObjId>,
+    pub eval: Option<ObjId>,
+}
+
+pub struct WellKnown {
+    pub iterator: SymId,
+    pub async_iterator: SymId,
+    pub has_instance: SymId,
+    pub to_primitive: SymId,
+    pub to_string_tag: SymId,
+    pub unscopables: SymId,
+    pub species: SymId,
+    pub is_concat_spreadable: SymId,
+    pub match_: SymId,
+    pub match_all: SymId,
+    pub replace: SymId,
+    pub search: SymId,
+    pub split: SymId,
+    pub dispose: SymId,
+    pub async_dispose: SymId,
+}
+
+pub struct Vm {
+    pub objects: Vec<Option<Object>>,
+    free_objects: Vec<u32>,
+    pub envs: Vec<Option<Env>>,
+    free_envs: Vec<u32>,
+    pub symbols: Vec<SymbolInfo>,
+    pub symbol_registry: Vec<(JsStr, SymId)>,
+    pub global: ObjId,
+    pub global_env: EnvId,
+    pub global_lex: BTreeMap<JsStr, (Value, bool)>,
+    pub intr: Intrinsics,
+    pub wk: WellKnown,
+    pub frames: Vec<Frame>,
+    pub host: Box<dyn Host>,
+    pub limits: Limits,
+    pub steps: u64,
+    pub fatal: Option<JsError>,
+    pub native_depth: u32,
+    allocs_since_gc: usize,
+    pub template_cache: Vec<(usize, ObjId)>,
+    /// Extra GC roots held by native code.
+    pub roots: Vec<Value>,
+    /// Stands in for a missing object (never reached by valid ids).
+    dead: Object,
+    /// The native function being run (so it can read its own data).
+    pub current_native: Option<ObjId>,
+    /// The key "length", made once.
+    pub k_length: PropKey,
+    /// Annex B.3.6: the test262 host's object with an [[IsHTMLDDA]] slot (falsy, typeof "undefined",
+    /// loosely equal to null / undefined).
+    pub htmldda: Option<ObjId>,
+    /// Host objects and host functions already given to JavaScript: (host id, is function) -> object.
+    pub host_objects: BTreeMap<(u64, bool), ObjId>,
+    /// The job queue (promise reactions, thenable resolution), run by the host with `Engine::run_jobs`.
+    pub jobs: alloc::collections::VecDeque<crate::promise::Job>,
+}
+
+pub type Res<T> = Result<T, Value>;
+
+const NO_SCOPE: Option<Rc<ScopeInfo>> = None;
+
+impl Vm {
+    pub fn new(host: Box<dyn Host>, limits: Limits) -> Vm {
+        let wk = WellKnown {
+            iterator: SymId(0),
+            async_iterator: SymId(1),
+            has_instance: SymId(2),
+            to_primitive: SymId(3),
+            to_string_tag: SymId(4),
+            unscopables: SymId(5),
+            species: SymId(6),
+            is_concat_spreadable: SymId(7),
+            match_: SymId(8),
+            match_all: SymId(9),
+            replace: SymId(10),
+            search: SymId(11),
+            split: SymId(12),
+            dispose: SymId(13),
+            async_dispose: SymId(14),
+        };
+        let names = [
+            "Symbol.iterator",
+            "Symbol.asyncIterator",
+            "Symbol.hasInstance",
+            "Symbol.toPrimitive",
+            "Symbol.toStringTag",
+            "Symbol.unscopables",
+            "Symbol.species",
+            "Symbol.isConcatSpreadable",
+            "Symbol.match",
+            "Symbol.matchAll",
+            "Symbol.replace",
+            "Symbol.search",
+            "Symbol.split",
+            "Symbol.dispose",
+            "Symbol.asyncDispose",
+        ];
+        let symbols = names.iter().map(|n| SymbolInfo { description: Some(JsStr::from_str(n)), private: 0 }).collect();
+        let mut vm = Vm {
+            objects: Vec::new(),
+            free_objects: Vec::new(),
+            envs: Vec::new(),
+            free_envs: Vec::new(),
+            symbols,
+            symbol_registry: Vec::new(),
+            global: ObjId(0),
+            global_env: EnvId(0),
+            global_lex: BTreeMap::new(),
+            intr: Intrinsics::default(),
+            wk,
+            frames: Vec::new(),
+            host,
+            limits,
+            steps: 0,
+            fatal: None,
+            native_depth: 0,
+            allocs_since_gc: 0,
+            template_cache: Vec::new(),
+            roots: Vec::new(),
+            dead: Object::new(None, Kind::Ordinary),
+            current_native: None,
+            k_length: PropKey::from_str("length"),
+            htmldda: None,
+            host_objects: BTreeMap::new(),
+            jobs: alloc::collections::VecDeque::new(),
+        };
+        vm.global_env = vm.alloc_env(None, 0, NO_SCOPE);
+        crate::builtins::setup(&mut vm);
+        vm
+    }
+
+    // ------------------------------------------------------------------ heap
+
+    /// Approximate memory in use (objects + environments), checked against `Limits::max_memory_bytes`.
+    fn over_memory(&mut self) -> bool {
+        let live = (self.objects.len() - self.free_objects.len()) * 160 + (self.envs.len() - self.free_envs.len()) * 96;
+        if live > self.limits.max_memory_bytes {
+            if self.fatal.is_none() {
+                self.fatal = Some(JsError::OutOfMemory);
+            }
+            return true;
+        }
+        false
+    }
+
+    pub fn alloc(&mut self, o: Object) -> ObjId {
+        self.allocs_since_gc += 1;
+        if self.free_objects.is_empty() && self.objects.len() % 4096 == 0 {
+            self.over_memory();
+        }
+        if let Some(i) = self.free_objects.pop() {
+            self.objects[i as usize] = Some(o);
+            return ObjId(i);
+        }
+        self.objects.push(Some(o));
+        ObjId((self.objects.len() - 1) as u32)
+    }
+
+    pub fn alloc_env(&mut self, parent: Option<EnvId>, n: u32, scope: Option<Rc<ScopeInfo>>) -> EnvId {
+        self.allocs_since_gc += 1;
+        if self.free_envs.is_empty() && self.envs.len() % 4096 == 0 {
+            self.over_memory();
+        }
+        let e = Env { parent, slots: vec![Value::Undefined; n as usize], scope, with_obj: None, extra: Vec::new(), mark: false };
+        if let Some(i) = self.free_envs.pop() {
+            self.envs[i as usize] = Some(e);
+            return EnvId(i);
+        }
+        self.envs.push(Some(e));
+        EnvId((self.envs.len() - 1) as u32)
+    }
+
+    pub fn obj(&self, id: ObjId) -> &Object {
+        match self.objects.get(id.0 as usize) {
+            Some(Some(o)) => o,
+            _ => &self.dead,
+        }
+    }
+
+    pub fn obj_mut(&mut self, id: ObjId) -> Option<&mut Object> {
+        self.objects.get_mut(id.0 as usize).and_then(|o| o.as_mut())
+    }
+
+    pub fn env(&self, id: EnvId) -> Option<&Env> {
+        self.envs.get(id.0 as usize).and_then(|e| e.as_ref())
+    }
+
+    pub fn env_mut(&mut self, id: EnvId) -> Option<&mut Env> {
+        self.envs.get_mut(id.0 as usize).and_then(|e| e.as_mut())
+    }
+
+    pub fn new_object(&mut self, proto: Option<ObjId>) -> ObjId {
+        self.alloc(Object::new(proto, Kind::Ordinary))
+    }
+
+    pub fn plain_object(&mut self) -> ObjId {
+        let p = self.intr.object_proto;
+        self.new_object(p)
+    }
+
+    pub fn new_array(&mut self, items: Vec<Value>) -> ObjId {
+        let p = self.intr.array_proto;
+        let n = items.len();
+        let a = self.alloc(Object::new(p, Kind::Array(items)));
+        if let Some(o) = self.obj_mut(a) {
+            o.props.insert(PropKey::from_str("length"), Prop::data(Value::Num(n as f64), true, false, false));
+        }
+        a
+    }
+
+    pub fn new_symbol(&mut self, description: Option<JsStr>) -> SymId {
+        self.symbols.push(SymbolInfo { description, private: 0 });
+        SymId((self.symbols.len() - 1) as u32)
+    }
+
+    /// One step of work done by native code (loops over array lengths count against the step budget).
+    pub fn charge(&mut self) -> Res<()> {
+        self.steps += 1;
+        if self.steps > self.limits.max_steps {
+            return self.fatal(JsError::StepBudget);
+        }
+        if self.fatal.is_some() {
+            return Err(Value::Empty);
+        }
+        Ok(())
+    }
+
+    /// DisposeResources: calls the dispose methods in reverse order; errors are chained with
+    /// SuppressedError. `completion` = Some(exception) when the scope is left by a throw.
+    pub fn dispose_resources(&mut self, st: &Value, mut completion: Option<Value>) -> Res<()> {
+        let list = match st {
+            Value::Obj(o) => match self.obj_mut(*o) {
+                Some(Object { kind: Kind::DisposeStack(list), .. }) => core::mem::take(list),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        for (value, method) in list.into_iter().rev() {
+            if let Err(e) = self.call(&method, value, &[]) {
+                if self.fatal.is_some() {
+                    return Err(Value::Empty);
+                }
+                completion = Some(match completion {
+                    Some(old) => {
+                        let err = self.make_error("SuppressedError", "");
+                        if let Value::Obj(eo) = err {
+                            if let Some(obj) = self.obj_mut(eo) {
+                                obj.props.remove(&PropKey::from_str("message"));
+                                obj.props.insert(PropKey::from_str("error"), Prop::data(e, true, false, true));
+                                obj.props.insert(PropKey::from_str("suppressed"), Prop::data(old, true, false, true));
+                            }
+                        }
+                        err
+                    }
+                    None => e,
+                });
+            }
+        }
+        match completion {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// `n` steps of native work at once (big-number arithmetic).
+    pub fn charge_n(&mut self, n: u64) -> Res<()> {
+        self.steps = self.steps.saturating_add(n);
+        self.charge()
+    }
+
+    // ------------------------------------------------------------------ errors
+
+    pub fn make_error(&mut self, kind: &str, msg: &str) -> Value {
+        let proto = self.intr.errors.iter().find(|(n, _, _)| n == kind).map(|(_, _, p)| *p).or(self.intr.error_proto);
+        let o = self.alloc(Object::new(proto, Kind::Error));
+        if let Some(obj) = self.obj_mut(o) {
+            obj.props.insert(PropKey::from_str("message"), Prop::data(Value::str(msg), true, false, true));
+        }
+        Value::Obj(o)
+    }
+
+    pub fn throw<T>(&mut self, kind: &str, msg: &str) -> Res<T> {
+        Err(self.make_error(kind, msg))
+    }
+
+    pub fn type_error<T>(&mut self, msg: &str) -> Res<T> {
+        self.throw("TypeError", msg)
+    }
+
+    /// A fatal stop (budget, depth, memory): unwinds everything without running handlers.
+    pub fn fatal<T>(&mut self, e: JsError) -> Res<T> {
+        if self.fatal.is_none() {
+            self.fatal = Some(e);
+        }
+        Err(Value::Empty)
+    }
+
+    // ------------------------------------------------------------------ type conversion (7.1)
+
+    pub fn to_primitive(&mut self, v: &Value, hint: &str) -> Res<Value> {
+        let Value::Obj(o) = v else { return Ok(v.clone()) };
+        let ex = self.get(*o, &PropKey::Sym(self.wk.to_primitive))?;
+        if !ex.is_nullish() {
+            if !self.is_callable(&ex) {
+                return self.type_error("Symbol.toPrimitive is not a function");
+            }
+            let r = self.call(&ex, v.clone(), &[Value::str(hint)])?;
+            if matches!(r, Value::Obj(_)) {
+                return self.type_error("Cannot convert object to primitive value");
+            }
+            return Ok(r);
+        }
+        let order = if hint == "string" { ["toString", "valueOf"] } else { ["valueOf", "toString"] };
+        for m in order {
+            let f = self.get(*o, &PropKey::from_str(m))?;
+            if self.is_callable(&f) {
+                let r = self.call(&f, v.clone(), &[])?;
+                if !matches!(r, Value::Obj(_)) {
+                    return Ok(r);
+                }
+            }
+        }
+        self.type_error("Cannot convert object to primitive value")
+    }
+
+    pub fn to_number(&mut self, v: &Value) -> Res<f64> {
+        Ok(match v {
+            Value::Undefined | Value::Empty => f64::NAN,
+            Value::Null => 0.0,
+            Value::Bool(b) => *b as u8 as f64,
+            Value::Num(n) => *n,
+            Value::Str(s) => string_to_number(s.units()),
+            Value::Sym(_) => return self.type_error("Cannot convert a Symbol value to a number"),
+            Value::BigInt(_) => return self.type_error("Cannot convert a BigInt value to a number"),
+            Value::Obj(_) => {
+                let p = self.to_primitive(v, "number")?;
+                return self.to_number(&p);
+            }
+        })
+    }
+
+    /// ToNumeric: a Number or a BigInt.
+    pub fn to_numeric(&mut self, v: &Value) -> Res<Value> {
+        let p = self.to_primitive(v, "number")?;
+        if let Value::BigInt(_) = p {
+            return Ok(p);
+        }
+        Ok(Value::Num(self.to_number(&p)?))
+    }
+
+    pub fn to_string(&mut self, v: &Value) -> Res<JsStr> {
+        Ok(match v {
+            Value::Undefined | Value::Empty => JsStr::from_str("undefined"),
+            Value::Null => JsStr::from_str("null"),
+            Value::Bool(b) => JsStr::from_str(if *b { "true" } else { "false" }),
+            Value::Num(n) => JsStr::from_str(&number_to_string(*n)),
+            Value::Str(s) => s.clone(),
+            Value::Sym(_) => return self.type_error("Cannot convert a Symbol value to a string"),
+            Value::BigInt(b) => JsStr::from_str(&b.to_string_radix(10)),
+            Value::Obj(_) => {
+                let p = self.to_primitive(v, "string")?;
+                return self.to_string(&p);
+            }
+        })
+    }
+
+    pub fn to_object(&mut self, v: &Value) -> Res<ObjId> {
+        let (proto, kind) = match v {
+            Value::Obj(o) => return Ok(*o),
+            Value::Undefined | Value::Null | Value::Empty => return self.type_error("Cannot convert undefined or null to object"),
+            Value::Bool(b) => (self.intr.boolean_proto, Kind::Boolean(*b)),
+            Value::Num(n) => (self.intr.number_proto, Kind::Number(*n)),
+            Value::Str(s) => (self.intr.string_proto, Kind::String(s.clone())),
+            Value::Sym(s) => (self.intr.symbol_proto, Kind::Symbol(*s)),
+            Value::BigInt(_) => (self.intr.bigint_proto, Kind::BigInt(v.clone())),
+        };
+        let o = self.alloc(Object::new(proto, kind));
+        if let Value::Str(s) = v {
+            let len = s.len();
+            if let Some(obj) = self.obj_mut(o) {
+                obj.props.insert(PropKey::from_str("length"), Prop::data(Value::Num(len as f64), false, false, false));
+            }
+        }
+        Ok(o)
+    }
+
+    pub fn to_property_key(&mut self, v: &Value) -> Res<PropKey> {
+        match v {
+            Value::Str(s) => Ok(PropKey::Str(s.clone())),
+            Value::Sym(s) => Ok(PropKey::Sym(*s)),
+            Value::Num(n) if *n >= 0.0 && *n < 4294967295.0 && n.fract() == 0.0 => Ok(PropKey::index(*n as u32)),
+            _ => {
+                let p = self.to_primitive(v, "string")?;
+                if let Value::Sym(s) = p {
+                    return Ok(PropKey::Sym(s));
+                }
+                Ok(PropKey::Str(self.to_string(&p)?))
+            }
+        }
+    }
+
+    pub fn to_length(&mut self, v: &Value) -> Res<f64> {
+        let n = self.to_number(v)?;
+        if n.is_nan() || n <= 0.0 {
+            return Ok(0.0);
+        }
+        Ok(n.trunc().min(9007199254740991.0))
+    }
+
+    pub fn to_integer_or_infinity(&mut self, v: &Value) -> Res<f64> {
+        let n = self.to_number(v)?;
+        if n.is_nan() {
+            return Ok(0.0);
+        }
+        Ok(n.trunc() + 0.0)
+    }
+
+    pub fn is_callable(&self, v: &Value) -> bool {
+        match v {
+            Value::Obj(o) => self.obj(*o).is_callable(),
+            _ => false,
+        }
+    }
+
+    pub fn is_constructor(&self, v: &Value) -> bool {
+        match v {
+            Value::Obj(o) => match &self.obj(*o).kind {
+                Kind::Function(c) => c.ctor != CtorKind::None,
+                Kind::Native { ctor, .. } => *ctor,
+                Kind::Bound { target, .. } => self.is_constructor(&Value::Obj(*target)),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    pub fn is_array(&self, v: &Value) -> bool {
+        matches!(v, Value::Obj(o) if matches!(self.obj(*o).kind, Kind::Array(_)))
+    }
+
+    /// ToBoolean, with the [[IsHTMLDDA]] object being falsy (B.3.6.1).
+    pub fn to_boolean(&self, v: &Value) -> bool {
+        match v {
+            Value::Obj(o) if Some(*o) == self.htmldda => false,
+            _ => v.truthy(),
+        }
+    }
+
+    pub fn type_of(&self, v: &Value) -> &'static str {
+        match v {
+            Value::Obj(o) if Some(*o) == self.htmldda => "undefined",
+            Value::Undefined | Value::Empty => "undefined",
+            Value::Null => "object",
+            Value::Bool(_) => "boolean",
+            Value::Num(_) => "number",
+            Value::Str(_) => "string",
+            Value::Sym(_) => "symbol",
+            Value::BigInt(_) => "bigint",
+            Value::Obj(o) => {
+                if self.obj(*o).is_callable() {
+                    "function"
+                } else {
+                    "object"
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ object internal methods (10.1)
+
+    pub fn get_prototype_of(&self, o: ObjId) -> Option<ObjId> {
+        self.obj(o).proto
+    }
+
+    pub fn set_prototype_of(&mut self, o: ObjId, p: Option<ObjId>) -> bool {
+        if self.obj(o).proto == p {
+            return true;
+        }
+        if !self.obj(o).extensible {
+            return false;
+        }
+        let mut cur = p;
+        while let Some(c) = cur {
+            if c == o {
+                return false;
+            }
+            cur = self.obj(c).proto;
+        }
+        if let Some(obj) = self.obj_mut(o) {
+            obj.proto = p;
+        }
+        true
+    }
+
+    /// The environment slot a mapped arguments object aliases for key `k`.
+    fn arg_mapping(&self, o: ObjId, k: &PropKey) -> Option<(EnvId, u32)> {
+        if let Kind::MappedArguments { env, map } = &self.obj(o).kind {
+            let i = k.array_index()? as usize;
+            return map.get(i).copied().flatten().map(|s| (*env, s));
+        }
+        None
+    }
+
+    fn unmap_arg(&mut self, o: ObjId, k: &PropKey) {
+        let Some(i) = k.array_index() else { return };
+        if let Some(obj) = self.obj_mut(o) {
+            if let Kind::MappedArguments { map, .. } = &mut obj.kind {
+                if let Some(m) = map.get_mut(i as usize) {
+                    *m = None;
+                }
+            }
+        }
+    }
+
+    pub fn get_own_property(&self, o: ObjId, k: &PropKey) -> Option<Desc> {
+        let obj = self.obj(o);
+        if let Kind::Array(e) = &obj.kind {
+            if let Some(i) = k.array_index() {
+                if let Some(v) = e.get(i as usize) {
+                    if !matches!(v, Value::Empty) {
+                        return Some(Desc::data(v.clone(), true, true, true));
+                    }
+                }
+            }
+        }
+        if let Kind::TypedArray(v) = &obj.kind {
+            if let Some(i) = crate::typed::canonical_numeric(k) {
+                return crate::typed::ta_own_desc(self, v, i);
+            }
+        }
+        if let Some(p) = obj.props.get(k) {
+            let mut d = Desc::from_prop(p);
+            if let Some((env, slot)) = self.arg_mapping(o, k) {
+                d.value = Some(self.env(env).and_then(|e| e.slots.get(slot as usize).cloned()).unwrap_or(Value::Undefined));
+            }
+            return Some(d);
+        }
+        if let Kind::String(s) = &obj.kind {
+            if let Some(i) = k.array_index() {
+                if let Some(&u) = s.units().get(i as usize) {
+                    return Some(Desc::data(Value::Str(JsStr::from_units(vec![u])), false, true, false));
+                }
+            }
+        }
+        None
+    }
+
+    /// ValidateAndApplyPropertyDescriptor via OrdinaryDefineOwnProperty, with the Array exotic rules.
+    pub fn define_own_property(&mut self, o: ObjId, k: PropKey, d: Desc) -> Res<bool> {
+        if let Some(v) = crate::typed::view_of(self, o) {
+            if let Some(i) = crate::typed::canonical_numeric(&k) {
+                return crate::typed::ta_define(self, &v, i, &d);
+            }
+        }
+        if let Some((env, slot)) = self.arg_mapping(o, &k) {
+            // Arguments exotic [[DefineOwnProperty]] (10.4.4.2).
+            let mut nd = d.clone();
+            if d.is_data() && d.value.is_none() && d.writable == Some(false) {
+                nd.value = Some(self.env(env).and_then(|e| e.slots.get(slot as usize).cloned()).unwrap_or(Value::Undefined));
+            }
+            if !self.ordinary_define(o, k.clone(), nd) {
+                return Ok(false);
+            }
+            if d.is_accessor() {
+                self.unmap_arg(o, &k);
+            } else {
+                if let Some(v) = d.value.clone() {
+                    if let Some(e) = self.env_mut(env) {
+                        if let Some(s) = e.slots.get_mut(slot as usize) {
+                            *s = v;
+                        }
+                    }
+                }
+                if d.writable == Some(false) {
+                    self.unmap_arg(o, &k);
+                }
+            }
+            return Ok(true);
+        }
+        if matches!(self.obj(o).kind, Kind::Array(_)) {
+            if let PropKey::Str(s) = &k {
+                if s.eq_str("length") {
+                    return self.array_set_length(o, d);
+                }
+                if let Some(idx) = s.array_index() {
+                    let len = self.array_len(o);
+                    let len_writable = self.obj(o).props.get(&self.k_length.clone()).map(|p| p.writable).unwrap_or(true);
+                    if idx as f64 >= len && !len_writable {
+                        return Ok(false);
+                    }
+                    if !self.array_define_index(o, idx, k, d) {
+                        return Ok(false);
+                    }
+                    if idx as f64 >= len {
+                        if let Some(obj) = self.obj_mut(o) {
+                            if let Some(p) = obj.props.get_mut(&PropKey::from_str("length")) {
+                                p.slot = Slot::Data(Value::Num(idx as f64 + 1.0));
+                            }
+                        }
+                    }
+                    return Ok(true);
+                }
+            }
+        }
+        if let Kind::String(s) = &self.obj(o).kind {
+            if let Some(i) = k.array_index() {
+                if (i as usize) < s.len() {
+                    let cur = self.get_own_property(o, &k);
+                    return Ok(cur.is_some_and(|c| compatible_desc(&c, &d)));
+                }
+            }
+        }
+        Ok(self.ordinary_define(o, k, d))
+    }
+
+    /// [[DefineOwnProperty]] of an array element, keeping plain elements in the dense part.
+    fn array_define_index(&mut self, o: ObjId, idx: u32, k: PropKey, d: Desc) -> bool {
+        let i = idx as usize;
+        let plain = !d.is_accessor() && d.writable != Some(false) && d.enumerable != Some(false) && d.configurable != Some(false);
+        let extensible = self.obj(o).extensible;
+        let in_dense = matches!(&self.obj(o).kind, Kind::Array(e) if e.get(i).is_some_and(|v| !matches!(v, Value::Empty)));
+        if in_dense {
+            if plain {
+                if let Some(v) = d.value {
+                    if let Some(Object { kind: Kind::Array(e), .. }) = self.obj_mut(o) {
+                        e[i] = v;
+                    }
+                }
+                return true;
+            }
+            // Leaves the dense part: becomes an ordinary property with the new attributes.
+            let old = match self.obj_mut(o) {
+                Some(Object { kind: Kind::Array(e), .. }) => core::mem::replace(&mut e[i], Value::Empty),
+                _ => Value::Undefined,
+            };
+            if let Some(obj) = self.obj_mut(o) {
+                obj.props.insert(k.clone(), Prop::data(old, true, true, true));
+            }
+            return self.ordinary_define(o, k, d);
+        }
+        let in_props = self.obj(o).props.get(&k).is_some();
+        let new_plain = plain && d.writable == Some(true) && d.enumerable == Some(true) && d.configurable == Some(true);
+        let dense_len = match &self.obj(o).kind {
+            Kind::Array(e) => e.len(),
+            _ => 0,
+        };
+        if !in_props && extensible && new_plain && i <= dense_len + 64 && i < (1 << 26) {
+            let v = d.value.unwrap_or(Value::Undefined);
+            if let Some(Object { kind: Kind::Array(e), .. }) = self.obj_mut(o) {
+                if i >= e.len() {
+                    e.resize(i + 1, Value::Empty);
+                }
+                e[i] = v;
+            }
+            return true;
+        }
+        self.ordinary_define(o, k, d)
+    }
+
+    /// `o[n]` without making the key string, when the answer is plain: a dense array element or a typed array
+    /// element.
+    fn fast_get_elem(&self, o: ObjId, n: f64) -> Option<Value> {
+        match &self.obj(o).kind {
+            Kind::Array(e) => {
+                if n >= 0.0 && n < e.len() as f64 && n.fract() == 0.0 {
+                    match &e[n as usize] {
+                        Value::Empty => None,
+                        v => Some(v.clone()),
+                    }
+                } else {
+                    None
+                }
+            }
+            Kind::TypedArray(v) => Some(crate::typed::ta_get(self, v, if n == 0.0 { 0.0 } else { n })),
+            _ => None,
+        }
+    }
+
+    /// `o[n] = v` without the key string: an existing dense element, an append to a plain array whose
+    /// prototypes have no index properties, or a typed array element. False = take the general path.
+    fn fast_set_elem(&mut self, o: ObjId, n: f64, v: &Value) -> Res<bool> {
+        if let Kind::TypedArray(tv) = &self.obj(o).kind {
+            let tv = *tv;
+            crate::typed::ta_set(self, &tv, if n == 0.0 { 0.0 } else { n }, v)?;
+            return Ok(true);
+        }
+        if !(n >= 0.0 && n < 4294967295.0 && n.fract() == 0.0) {
+            return Ok(false);
+        }
+        let i = n as usize;
+        let (dense_len, has) = match &self.obj(o).kind {
+            Kind::Array(e) => (e.len(), e.get(i).is_some_and(|x| !matches!(x, Value::Empty))),
+            _ => return Ok(false),
+        };
+        if has {
+            if let Some(Object { kind: Kind::Array(e), .. }) = self.obj_mut(o) {
+                e[i] = v.clone();
+            }
+            return Ok(true);
+        }
+        if i != dense_len || !self.obj(o).extensible || i >= (1 << 26) {
+            return Ok(false);
+        }
+        let len = self.array_len(o);
+        let lw = self.obj(o).props.get(&self.k_length).is_some_and(|p| p.writable);
+        if !lw || (i as f64) < len && self.obj(o).props.index_count() > 0 {
+            return Ok(false);
+        }
+        // No prototype may have an index property (it could be a setter or read-only).
+        let mut cur = self.obj(o).proto;
+        while let Some(c) = cur {
+            let co = self.obj(c);
+            let plain = match &co.kind {
+                Kind::Ordinary | Kind::Function(_) | Kind::Native { .. } => true,
+                Kind::Array(e) => e.is_empty(),
+                _ => false,
+            };
+            if !plain || co.props.index_count() > 0 {
+                return Ok(false);
+            }
+            cur = co.proto;
+        }
+        if self.obj(o).props.index_count() > 0 && self.obj(o).props.get(&PropKey::index(i as u32)).is_some() {
+            return Ok(false);
+        }
+        let kl = self.k_length.clone();
+        if let Some(obj) = self.obj_mut(o) {
+            if let Kind::Array(e) = &mut obj.kind {
+                e.push(v.clone());
+            }
+            if (i as f64) >= len {
+                if let Some(p) = obj.props.get_mut(&kl) {
+                    p.slot = Slot::Data(Value::Num(i as f64 + 1.0));
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Moves every dense element of an array into its ordinary properties (before code that walks `props`).
+    pub fn array_spill(&mut self, o: ObjId) {
+        let elems = match self.obj_mut(o) {
+            Some(Object { kind: Kind::Array(e), .. }) => core::mem::take(e),
+            _ => return,
+        };
+        if let Some(obj) = self.obj_mut(o) {
+            for (i, v) in elems.into_iter().enumerate() {
+                if !matches!(v, Value::Empty) {
+                    obj.props.insert(PropKey::index(i as u32), Prop::data(v, true, true, true));
+                }
+            }
+        }
+    }
+
+    pub fn array_len(&self, o: ObjId) -> f64 {
+        match self.obj(o).props.get(&self.k_length.clone()) {
+            Some(Prop { slot: Slot::Data(Value::Num(n)), .. }) => *n,
+            _ => 0.0,
+        }
+    }
+
+    fn array_set_length(&mut self, o: ObjId, d: Desc) -> Res<bool> {
+        let Some(v) = d.value.clone() else {
+            return Ok(self.ordinary_define(o, self.k_length.clone(), d));
+        };
+        let n = self.to_number(&v)?;
+        let len32 = to_uint32(n);
+        if len32 as f64 != n {
+            return self.throw("RangeError", "Invalid array length");
+        }
+        let old = self.array_len(o);
+        let mut nd = d.clone();
+        nd.value = Some(Value::Num(len32 as f64));
+        if (len32 as f64) >= old {
+            return Ok(self.ordinary_define(o, self.k_length.clone(), nd));
+        }
+        let writable = self.obj(o).props.get(&self.k_length.clone()).map(|p| p.writable).unwrap_or(true);
+        if !writable {
+            return Ok(false);
+        }
+        let new_writable = nd.writable != Some(false);
+        nd.writable = Some(true);
+        if !self.ordinary_define(o, self.k_length.clone(), nd) {
+            return Ok(false);
+        }
+        // Delete indices >= new length, from the end (the dense ones are all configurable).
+        if let Some(Object { kind: Kind::Array(e), .. }) = self.obj_mut(o) {
+            if e.len() > len32 as usize {
+                e.truncate(len32 as usize);
+            }
+        }
+        let mut idx: Vec<u32> = self.obj(o).props.keys().iter().filter_map(|k| k.array_index()).filter(|i| *i >= len32).collect();
+        idx.sort_unstable();
+        while let Some(i) = idx.pop() {
+            let key = PropKey::index(i);
+            let configurable = self.obj(o).props.get(&key).map(|p| p.configurable).unwrap_or(true);
+            if !configurable {
+                if let Some(obj) = self.obj_mut(o) {
+                    if let Some(p) = obj.props.get_mut(&PropKey::from_str("length")) {
+                        p.slot = Slot::Data(Value::Num(i as f64 + 1.0));
+                        if !new_writable {
+                            p.writable = false;
+                        }
+                    }
+                }
+                return Ok(false);
+            }
+            if let Some(obj) = self.obj_mut(o) {
+                obj.props.remove(&key);
+            }
+        }
+        if !new_writable {
+            if let Some(obj) = self.obj_mut(o) {
+                if let Some(p) = obj.props.get_mut(&PropKey::from_str("length")) {
+                    p.writable = false;
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// OrdinaryDefineOwnProperty (10.1.6.1 / 10.1.6.3).
+    pub fn ordinary_define(&mut self, o: ObjId, k: PropKey, d: Desc) -> bool {
+        let extensible = self.obj(o).extensible;
+        let current = self.obj(o).props.get(&k).cloned();
+        let Some(cur) = current else {
+            if !extensible {
+                return false;
+            }
+            let p = if d.is_accessor() {
+                Prop {
+                    slot: Slot::Accessor { get: d.get.flatten(), set: d.set.flatten() },
+                    writable: false,
+                    enumerable: d.enumerable.unwrap_or(false),
+                    configurable: d.configurable.unwrap_or(false),
+                }
+            } else {
+                Prop {
+                    slot: Slot::Data(d.value.clone().unwrap_or(Value::Undefined)),
+                    writable: d.writable.unwrap_or(false),
+                    enumerable: d.enumerable.unwrap_or(false),
+                    configurable: d.configurable.unwrap_or(false),
+                }
+            };
+            if let Some(obj) = self.obj_mut(o) {
+                obj.props.insert(k, p);
+            }
+            return true;
+        };
+        let cd = Desc::from_prop(&cur);
+        if !compatible_desc(&cd, &d) {
+            return false;
+        }
+        let mut p = cur;
+        if d.is_accessor() && matches!(p.slot, Slot::Data(_)) {
+            p.slot = Slot::Accessor { get: None, set: None };
+            p.writable = false;
+        } else if d.is_data() && matches!(p.slot, Slot::Accessor { .. }) {
+            p.slot = Slot::Data(Value::Undefined);
+            p.writable = false;
+        }
+        if let Some(v) = d.value {
+            p.slot = Slot::Data(v);
+        }
+        if let Some(w) = d.writable {
+            p.writable = w;
+        }
+        if let Slot::Accessor { get, set } = &mut p.slot {
+            if let Some(g) = d.get {
+                *get = g;
+            }
+            if let Some(s) = d.set {
+                *set = s;
+            }
+        }
+        if let Some(e) = d.enumerable {
+            p.enumerable = e;
+        }
+        if let Some(c) = d.configurable {
+            p.configurable = c;
+        }
+        if let Some(obj) = self.obj_mut(o) {
+            obj.props.insert(k, p);
+        }
+        true
+    }
+
+    pub fn define_or_throw(&mut self, o: ObjId, k: PropKey, d: Desc) -> Res<()> {
+        if !self.define_own_property(o, k, d)? {
+            return self.type_error("Cannot define property");
+        }
+        Ok(())
+    }
+
+    /// CreateDataProperty.
+    pub fn create_data(&mut self, o: ObjId, k: PropKey, v: Value) -> Res<bool> {
+        self.define_own_property(o, k, Desc::data(v, true, true, true))
+    }
+
+    pub fn has_property(&mut self, o: ObjId, k: &PropKey) -> Res<bool> {
+        let mut cur = Some(o);
+        while let Some(c) = cur {
+            if let Kind::Host(id) = self.obj(c).kind {
+                if self.host_get(id, k).is_some() {
+                    return Ok(true);
+                }
+            }
+            if let Some(v) = crate::typed::view_of(self, c) {
+                if let Some(i) = crate::typed::canonical_numeric(k) {
+                    return Ok(crate::typed::valid_index(self, &v, i));
+                }
+            }
+            if self.get_own_property(c, k).is_some() {
+                return Ok(true);
+            }
+            cur = self.obj(c).proto;
+        }
+        Ok(false)
+    }
+
+    pub fn get(&mut self, o: ObjId, k: &PropKey) -> Res<Value> {
+        self.get_with_receiver(o, k, Value::Obj(o))
+    }
+
+    pub fn get_with_receiver(&mut self, o: ObjId, k: &PropKey, receiver: Value) -> Res<Value> {
+        let mut cur = Some(o);
+        let mut n = 0;
+        while let Some(c) = cur {
+            n += 1;
+            if n > 100_000 {
+                return self.throw("RangeError", "prototype chain too long");
+            }
+            if let Kind::Host(id) = self.obj(c).kind {
+                if let Some(v) = self.host_get(id, k) {
+                    return Ok(v);
+                }
+            }
+            if let Some(v) = crate::typed::view_of(self, c) {
+                if let Some(i) = crate::typed::canonical_numeric(k) {
+                    return Ok(crate::typed::ta_get(self, &v, i));
+                }
+            }
+            if let Some(d) = self.get_own_property(c, k) {
+                if let Some(v) = d.value {
+                    return Ok(v);
+                }
+                return match d.get.flatten() {
+                    Some(g) => self.call(&Value::Obj(g), receiver, &[]),
+                    None => Ok(Value::Undefined),
+                };
+            }
+            cur = self.obj(c).proto;
+        }
+        Ok(Value::Undefined)
+    }
+
+    /// GetV: property of any value (primitives use their prototype).
+    pub fn get_v(&mut self, v: &Value, k: &PropKey) -> Res<Value> {
+        match v {
+            Value::Obj(o) => self.get(*o, k),
+            Value::Str(s) => {
+                if let PropKey::Str(ks) = k {
+                    if ks.eq_str("length") {
+                        return Ok(Value::Num(s.len() as f64));
+                    }
+                    if let Some(i) = ks.array_index() {
+                        if let Some(&u) = s.units().get(i as usize) {
+                            return Ok(Value::Str(JsStr::from_units(vec![u])));
+                        }
+                    }
+                }
+                let p = self.intr.string_proto;
+                match p {
+                    Some(p) => self.get_with_receiver(p, k, v.clone()),
+                    None => Ok(Value::Undefined),
+                }
+            }
+            Value::Undefined | Value::Null | Value::Empty => {
+                let key = match k {
+                    PropKey::Str(s) => s.to_rust(),
+                    PropKey::Sym(_) => "symbol".into(),
+                };
+                let what = if matches!(v, Value::Null) { "null" } else { "undefined" };
+                self.type_error(&alloc::format!("Cannot read properties of {what} (reading '{key}')"))
+            }
+            _ => {
+                let proto = match v {
+                    Value::Num(_) => self.intr.number_proto,
+                    Value::Bool(_) => self.intr.boolean_proto,
+                    Value::Sym(_) => self.intr.symbol_proto,
+                    Value::BigInt(_) => self.intr.bigint_proto,
+                    _ => None,
+                };
+                match proto {
+                    Some(p) => self.get_with_receiver(p, k, v.clone()),
+                    None => Ok(Value::Undefined),
+                }
+            }
+        }
+    }
+
+    /// OrdinarySet (10.1.9.2); host objects may take the write first.
+    pub fn set(&mut self, o: ObjId, k: PropKey, v: Value, receiver: Value) -> Res<bool> {
+        if let Kind::Host(id) = self.obj(o).kind {
+            if let PropKey::Str(name) = &k {
+                let hv = self.to_host_value(&v);
+                if self.host.host_set(id, &name.to_rust(), hv) {
+                    return Ok(true);
+                }
+            }
+        }
+        let mut cur = Some(o);
+        let mut own_desc = None;
+        while let Some(c) = cur {
+            if let Some(tv) = crate::typed::view_of(self, c) {
+                if let Some(i) = crate::typed::canonical_numeric(&k) {
+                    // TypedArray [[Set]] (10.4.5.6).
+                    if matches!(&receiver, Value::Obj(r) if *r == c) {
+                        crate::typed::ta_set(self, &tv, i, &v)?;
+                        return Ok(true);
+                    }
+                    if !crate::typed::valid_index(self, &tv, i) {
+                        return Ok(true);
+                    }
+                }
+            }
+            if let Some(d) = self.get_own_property(c, &k) {
+                own_desc = Some(d);
+                break;
+            }
+            cur = self.obj(c).proto;
+        }
+        let d = own_desc.unwrap_or_else(|| Desc::data(Value::Undefined, true, true, true));
+        if d.is_data() || !d.is_accessor() {
+            if d.writable == Some(false) {
+                return Ok(false);
+            }
+            let Value::Obj(r) = receiver else { return Ok(false) };
+            if let Some(ed) = self.get_own_property(r, &k) {
+                if ed.is_accessor() || ed.writable == Some(false) {
+                    return Ok(false);
+                }
+                return self.define_own_property(r, k, Desc { value: Some(v), ..Desc::default() });
+            }
+            return self.create_data(r, k, v);
+        }
+        match d.set.flatten() {
+            Some(s) => {
+                self.call(&Value::Obj(s), receiver, &[v])?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// PutValue for property references: `base[k] = v`.
+    pub fn put(&mut self, base: &Value, k: PropKey, v: Value, strict: bool) -> Res<()> {
+        let ok = match base {
+            Value::Obj(o) => self.set(*o, k.clone(), v, base.clone())?,
+            Value::Undefined | Value::Null | Value::Empty => {
+                return self.type_error("Cannot set properties of undefined or null");
+            }
+            _ => {
+                let proto = self.to_object(base)?;
+                self.set(proto, k.clone(), v, base.clone())?
+            }
+        };
+        if !ok && strict {
+            let name = match &k {
+                PropKey::Str(s) => s.to_rust(),
+                PropKey::Sym(_) => "symbol".into(),
+            };
+            return self.type_error(&alloc::format!("Cannot assign to read only property '{name}'"));
+        }
+        Ok(())
+    }
+
+    pub fn delete(&mut self, o: ObjId, k: &PropKey) -> Res<bool> {
+        if let Some(i) = k.array_index() {
+            if let Some(Object { kind: Kind::Array(e), .. }) = self.obj_mut(o) {
+                if let Some(v) = e.get_mut(i as usize) {
+                    if !matches!(v, Value::Empty) {
+                        *v = Value::Empty;
+                        while matches!(e.last(), Some(Value::Empty)) {
+                            e.pop();
+                        }
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        if let Some(v) = crate::typed::view_of(self, o) {
+            if let Some(i) = crate::typed::canonical_numeric(k) {
+                return Ok(!crate::typed::valid_index(self, &v, i));
+            }
+        }
+        match self.get_own_property(o, k) {
+            None => Ok(true),
+            Some(d) => {
+                if d.configurable == Some(true) {
+                    if let Some(obj) = self.obj_mut(o) {
+                        obj.props.remove(k);
+                    }
+                    self.unmap_arg(o, k);
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+        }
+    }
+
+    pub fn own_keys(&mut self, o: ObjId) -> Res<Vec<PropKey>> {
+        let obj = self.obj(o);
+        let mut keys = obj.props.keys();
+        if let Kind::TypedArray(v) = &obj.kind {
+            let mut idx = crate::typed::ta_index_keys(self, v);
+            idx.extend(keys);
+            return Ok(idx);
+        }
+        if let Kind::Array(e) = &obj.kind {
+            if e.iter().any(|v| !matches!(v, Value::Empty)) {
+                let mut idx: Vec<(u32, PropKey)> = e.iter().enumerate().filter(|(_, v)| !matches!(v, Value::Empty)).map(|(i, _)| (i as u32, PropKey::index(i as u32))).collect();
+                let mut rest = Vec::new();
+                for k in keys {
+                    match k.array_index() {
+                        Some(i) => idx.push((i, k)),
+                        None => rest.push(k),
+                    }
+                }
+                idx.sort_by_key(|(i, _)| *i);
+                let mut out: Vec<PropKey> = idx.into_iter().map(|(_, k)| k).collect();
+                out.extend(rest);
+                return Ok(out);
+            }
+        }
+        if let Kind::String(s) = &obj.kind {
+            let mut idx: Vec<PropKey> = (0..s.len() as u32).map(PropKey::index).collect();
+            keys.retain(|k| k.array_index().is_none_or(|i| i as usize >= s.len()));
+            idx.extend(keys);
+            keys = idx;
+        }
+        Ok(keys)
+    }
+
+    pub fn prevent_extensions(&mut self, o: ObjId) -> bool {
+        if let Some(v) = crate::typed::view_of(self, o) {
+            if !crate::typed::ta_fixed_length(self, &v) {
+                return false;
+            }
+        }
+        if let Some(obj) = self.obj_mut(o) {
+            obj.extensible = false;
+        }
+        true
+    }
+
+    // ------------------------------------------------------------------ host objects (N3b: the DOM)
+
+    fn host_get(&mut self, id: u64, k: &PropKey) -> Option<Value> {
+        let PropKey::Str(name) = k else { return None };
+        let hv = self.host.host_get(id, &name.to_rust())?;
+        Some(self.from_host_value(hv))
+    }
+
+    /// The JavaScript object standing for host object `id` (the same object every time).
+    pub fn host_object(&mut self, id: u64, function: bool) -> ObjId {
+        if let Some(o) = self.host_objects.get(&(id, function)) {
+            return *o;
+        }
+        let o = if function {
+            let f = self.make_native("", 0, host_function_call, false);
+            if let Some(obj) = self.obj_mut(f) {
+                if let Kind::Native { data, .. } = &mut obj.kind {
+                    *data = Value::Num(id as f64);
+                }
+            }
+            f
+        } else {
+            let p = self.intr.object_proto;
+            self.alloc(Object::new(p, Kind::Host(id)))
+        };
+        self.host_objects.insert((id, function), o);
+        o
+    }
+
+    pub fn from_host_value(&mut self, v: crate::HostValue) -> Value {
+        use crate::HostValue as H;
+        match v {
+            H::Undefined => Value::Undefined,
+            H::Null => Value::Null,
+            H::Bool(b) => Value::Bool(b),
+            H::Number(n) => Value::Num(n),
+            H::String(s) => Value::str(&s),
+            H::Object(id) => Value::Obj(self.host_object(id, false)),
+            H::Function(id) => Value::Obj(self.host_object(id, true)),
+            H::JsObject(o) => {
+                if self.objects.get(o as usize).is_some_and(|x| x.is_some()) { Value::Obj(ObjId(o)) } else { Value::Undefined }
+            }
+        }
+    }
+
+    pub fn to_host_value(&mut self, v: &Value) -> crate::HostValue {
+        use crate::HostValue as H;
+        match v {
+            Value::Undefined | Value::Empty | Value::Sym(_) => H::Undefined,
+            Value::Null => H::Null,
+            Value::Bool(b) => H::Bool(*b),
+            Value::Num(n) => H::Number(*n),
+            Value::Str(s) => H::String(s.to_rust()),
+            Value::BigInt(b) => H::Number(b.to_f64()),
+            Value::Obj(o) => match self.obj(*o).kind {
+                Kind::Host(id) => H::Object(id),
+                _ => H::JsObject(o.0),
+            },
+        }
+    }
+
+    // ------------------------------------------------------------------ functions
+
+    pub fn make_native(&mut self, name: &str, length: u32, f: NativeFn, ctor: bool) -> ObjId {
+        let p = self.intr.function_proto;
+        let o = self.alloc(Object::new(p, Kind::Native { f, ctor, data: Value::Undefined }));
+        if let Some(obj) = self.obj_mut(o) {
+            obj.props.insert(PropKey::from_str("length"), Prop::data(Value::Num(length as f64), false, false, true));
+            obj.props.insert(PropKey::from_str("name"), Prop::data(Value::str(name), false, false, true));
+        }
+        o
+    }
+
+    pub fn make_closure(&mut self, t: &Rc<FuncTemplate>, env: EnvId) -> ObjId {
+        let p = if t.is_generator && t.is_async {
+            self.intr.async_generator_function_proto
+        } else if t.is_generator {
+            self.intr.generator_function_proto
+        } else if t.is_async {
+            self.intr.async_function_proto
+        } else {
+            self.intr.function_proto
+        };
+        let ctor = if t.is_arrow || t.is_generator || t.is_async || matches!(t.kind, crate::ast::FnKind::Method | crate::ast::FnKind::Getter | crate::ast::FnKind::Setter | crate::ast::FnKind::ClassField) {
+            CtorKind::None
+        } else {
+            CtorKind::Base
+        };
+        let o = self.alloc(Object::new(p, Kind::Function(Box::new(Closure { template: t.clone(), env, home: None, ctor, fields: Vec::new(), is_class_ctor: false, field_key: Value::Undefined }))));
+        if let Some(obj) = self.obj_mut(o) {
+            obj.props.insert(PropKey::from_str("length"), Prop::data(Value::Num(t.length as f64), false, false, true));
+            obj.props.insert(PropKey::from_str("name"), Prop::data(Value::Str(t.name.clone()), false, false, true));
+        }
+        if t.is_generator {
+            let gp = if t.is_async { self.intr.async_generator_proto } else { self.intr.generator_proto };
+            let proto = self.new_object(gp);
+            if let Some(obj) = self.obj_mut(o) {
+                obj.props.insert(PropKey::from_str("prototype"), Prop::data(Value::Obj(proto), true, false, false));
+            }
+        }
+        if ctor == CtorKind::Base {
+            let proto = self.plain_object();
+            if let Some(po) = self.obj_mut(proto) {
+                po.props.insert(PropKey::from_str("constructor"), Prop::data(Value::Obj(o), true, false, true));
+            }
+            if let Some(obj) = self.obj_mut(o) {
+                obj.props.insert(PropKey::from_str("prototype"), Prop::data(Value::Obj(proto), true, false, false));
+            }
+        }
+        o
+    }
+
+    /// Call(F, thisValue, args).
+    pub fn call(&mut self, f: &Value, this: Value, args: &[Value]) -> Res<Value> {
+        let Value::Obj(fo) = f else { return self.type_error("not a function") };
+        let fo = *fo;
+        enum K {
+            Closure,
+            Native(NativeFn),
+            Bound(ObjId, Value, Vec<Value>),
+            No,
+        }
+        let k = match &self.obj(fo).kind {
+            Kind::Function(_) => K::Closure,
+            Kind::Native { f, .. } => K::Native(*f),
+            Kind::Bound { target, this, args } => K::Bound(*target, this.clone(), args.clone()),
+            _ => K::No,
+        };
+        match k {
+            K::Native(nf) => {
+                if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth {
+                    return self.throw("RangeError", "Maximum call stack size exceeded");
+                }
+                self.native_depth += 1;
+                let saved = self.current_native.replace(fo);
+                let r = nf(self, this, args, None);
+                self.current_native = saved;
+                self.native_depth -= 1;
+                r
+            }
+            K::Bound(t, bthis, mut bargs) => {
+                bargs.extend_from_slice(args);
+                self.call(&Value::Obj(t), bthis, &bargs)
+            }
+            K::Closure => {
+                if let Kind::Function(c) = &self.obj(fo).kind {
+                    if c.is_class_ctor {
+                        return self.type_error("Class constructor cannot be invoked without 'new'");
+                    }
+                }
+                if self.native_depth > 400 {
+                    return self.throw("RangeError", "Maximum call stack size exceeded");
+                }
+                let depth = self.frames.len();
+                self.push_call_frame(fo, this, args.to_vec(), None)?;
+                self.native_depth += 1;
+                let r = self.run(depth);
+                self.native_depth -= 1;
+                r
+            }
+            K::No => self.type_error("not a function"),
+        }
+    }
+
+    /// Construct(F, args, newTarget).
+    pub fn construct(&mut self, f: &Value, args: &[Value], new_target: Option<ObjId>) -> Res<Value> {
+        let Value::Obj(fo) = f else { return self.type_error("not a constructor") };
+        let fo = *fo;
+        if !self.is_constructor(f) {
+            return self.type_error("not a constructor");
+        }
+        let nt = new_target.unwrap_or(fo);
+        enum K {
+            Closure,
+            Native(NativeFn),
+            Bound(ObjId, Vec<Value>),
+        }
+        let k = match &self.obj(fo).kind {
+            Kind::Function(_) => K::Closure,
+            Kind::Native { f, .. } => K::Native(*f),
+            Kind::Bound { target, args, .. } => K::Bound(*target, args.clone()),
+            _ => return self.type_error("not a constructor"),
+        };
+        match k {
+            K::Native(nf) => {
+                if self.native_depth > 400 {
+                    return self.throw("RangeError", "Maximum call stack size exceeded");
+                }
+                self.native_depth += 1;
+                let saved = self.current_native.replace(fo);
+                let r = nf(self, Value::Undefined, args, Some(nt));
+                self.current_native = saved;
+                self.native_depth -= 1;
+                r
+            }
+            K::Bound(t, mut bargs) => {
+                bargs.extend_from_slice(args);
+                let nt2 = if nt == fo { t } else { nt };
+                self.construct(&Value::Obj(t), &bargs, Some(nt2))
+            }
+            K::Closure => {
+                let depth = self.frames.len();
+                self.push_call_frame(fo, Value::Undefined, args.to_vec(), Some(nt))?;
+                self.native_depth += 1;
+                let r = self.run(depth);
+                self.native_depth -= 1;
+                r
+            }
+        }
+    }
+
+    /// GetPrototypeFromConstructor.
+    pub fn proto_from_ctor(&mut self, nt: ObjId, default: Option<ObjId>) -> Res<Option<ObjId>> {
+        let p = self.get(nt, &PropKey::from_str("prototype"))?;
+        Ok(match p {
+            Value::Obj(o) => Some(o),
+            _ => default,
+        })
+    }
+
+    /// Pushes the frame of a closure call (no host recursion: the caller runs or continues the loop).
+    fn push_call_frame(&mut self, fo: ObjId, this: Value, args: Vec<Value>, new_target: Option<ObjId>) -> Res<()> {
+        if self.frames.len() as u32 >= self.limits.max_call_depth {
+            return self.throw("RangeError", "Maximum call stack size exceeded");
+        }
+        let (t, env_parent, ctor) = match &self.obj(fo).kind {
+            Kind::Function(c) => (c.template.clone(), c.env, c.ctor),
+            _ => return self.type_error("not a function"),
+        };
+
+        let Some(code) = t.code.borrow().clone() else { return self.type_error("function has no code") };
+        let info = code.scopes.first().cloned();
+        let nslots = info.as_ref().map(|i| i.nslots).unwrap_or(0);
+        let env = self.alloc_env(Some(env_parent), nslots, info);
+        let mut construct_this = None;
+        if !t.is_arrow {
+            let this_v = if let Some(nt) = new_target {
+                if ctor == CtorKind::Derived {
+                    Value::Empty
+                } else {
+                    let dp = self.intr.object_proto;
+                    let proto = self.proto_from_ctor(nt, dp)?;
+                    let o = self.new_object(proto);
+                    construct_this = Some(Value::Obj(o));
+                    Value::Obj(o)
+                }
+            } else if t.strict {
+                this
+            } else {
+                match this {
+                    Value::Undefined | Value::Null => Value::Obj(self.global),
+                    Value::Obj(_) => this,
+                    other => Value::Obj(self.to_object(&other)?),
+                }
+            };
+            if let Some(e) = self.env_mut(env) {
+                if e.slots.len() >= 3 {
+                    e.slots[0] = this_v;
+                    e.slots[1] = new_target.map(Value::Obj).unwrap_or(Value::Undefined);
+                    e.slots[2] = Value::Obj(fo);
+                }
+            }
+            if t.simple_params {
+                if let Some(e) = self.env_mut(env) {
+                    for i in 0..t.nparams as usize {
+                        if let Some(s) = e.slots.get_mut(3 + i) {
+                            *s = args.get(i).cloned().unwrap_or(Value::Undefined);
+                        }
+                    }
+                }
+            }
+        } else if t.simple_params {
+            if let Some(e) = self.env_mut(env) {
+                for i in 0..t.nparams as usize {
+                    if let Some(s) = e.slots.get_mut(i) {
+                        *s = args.get(i).cloned().unwrap_or(Value::Undefined);
+                    }
+                }
+            }
+        }
+        self.frames.push(Frame {
+            code,
+            pc: 0,
+            stack: Vec::new(),
+            env,
+            func: Some(fo),
+            args,
+            handlers: Vec::new(),
+            construct_this,
+            is_construct: new_target.is_some(),
+            fn_env: env,
+            generator: None,
+        });
+        Ok(())
+    }
+
+    /// Runs script code compiled by the compiler.
+    pub fn run_script(&mut self, code: Rc<Code>) -> Result<Value, JsError> {
+        let info = code.scopes.first().cloned();
+        let n = info.as_ref().map(|i| i.nslots).unwrap_or(0);
+        let genv = self.global_env;
+        let env = self.alloc_env(Some(genv), n, info);
+        let depth = self.frames.len();
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        let r = self.run(depth);
+        self.frames.truncate(depth);
+        match r {
+            Ok(v) => Ok(v),
+            Err(e) => Err(self.to_js_error(e)),
+        }
+    }
+
+    pub fn to_js_error(&mut self, e: Value) -> JsError {
+        if let Some(f) = self.fatal.take() {
+            return f;
+        }
+        let (name, message) = match &e {
+            Value::Obj(o) => {
+                let o = *o;
+                let ctor = self.get(o, &PropKey::from_str("constructor")).ok();
+                let name = match ctor {
+                    Some(Value::Obj(c)) => match self.get(c, &PropKey::from_str("name")) {
+                        Ok(Value::Str(s)) => s.to_rust(),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
+                let msg = match self.get(o, &PropKey::from_str("message")) {
+                    Ok(Value::Str(s)) => s.to_rust(),
+                    _ => String::new(),
+                };
+                (name, msg)
+            }
+            other => (String::new(), self.to_string(other).map(|s| s.to_rust()).unwrap_or_default()),
+        };
+        self.fatal = None;
+        JsError::Thrown { name, message }
+    }
+
+    // ------------------------------------------------------------------ operators
+
+    pub fn strict_equals(&self, a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) => true,
+            (Value::Num(x), Value::Num(y)) => x == y,
+            (Value::Str(x), Value::Str(y)) => x == y,
+            (Value::Bool(x), Value::Bool(y)) => x == y,
+            (Value::Sym(x), Value::Sym(y)) => x == y,
+            (Value::Obj(x), Value::Obj(y)) => x == y,
+            (Value::BigInt(x), Value::BigInt(y)) => x == y,
+            _ => false,
+        }
+    }
+
+    pub fn same_value(&self, a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Num(x), Value::Num(y)) => {
+                if x.is_nan() && y.is_nan() {
+                    return true;
+                }
+                x == y && x.is_sign_negative() == y.is_sign_negative()
+            }
+            _ => self.strict_equals(a, b),
+        }
+    }
+
+    pub fn loose_equals(&mut self, a: &Value, b: &Value) -> Res<bool> {
+        Ok(match (a, b) {
+            (Value::Undefined | Value::Null, Value::Undefined | Value::Null) => true,
+            (Value::Undefined | Value::Null, Value::Obj(o)) | (Value::Obj(o), Value::Undefined | Value::Null) if Some(*o) == self.htmldda => true,
+            (Value::Num(_), Value::Str(s)) => self.strict_equals(a, &Value::Num(string_to_number(s.units()))),
+            (Value::Str(s), Value::Num(_)) => self.strict_equals(&Value::Num(string_to_number(s.units())), b),
+            (Value::BigInt(x), Value::Str(s)) | (Value::Str(s), Value::BigInt(x)) => {
+                match string_to_bigint(s) {
+                    Some(y) => **x == y,
+                    None => false,
+                }
+            }
+            (Value::Bool(x), _) => return self.loose_equals(&Value::Num(*x as u8 as f64), b),
+            (_, Value::Bool(y)) => return self.loose_equals(a, &Value::Num(*y as u8 as f64)),
+            (Value::Num(_) | Value::Str(_) | Value::BigInt(_) | Value::Sym(_), Value::Obj(_)) => {
+                let p = self.to_primitive(b, "default")?;
+                return self.loose_equals(a, &p);
+            }
+            (Value::Obj(_), Value::Num(_) | Value::Str(_) | Value::BigInt(_) | Value::Sym(_)) => {
+                let p = self.to_primitive(a, "default")?;
+                return self.loose_equals(&p, b);
+            }
+            (Value::BigInt(x), Value::Num(n)) | (Value::Num(n), Value::BigInt(x)) => !n.is_nan() && x.cmp_f64(*n) == core::cmp::Ordering::Equal,
+            _ => self.strict_equals(a, b),
+        })
+    }
+
+    pub fn binary(&mut self, op: crate::ast::BinOp, a: Value, b: Value) -> Res<Value> {
+        use crate::ast::BinOp::*;
+        Ok(match op {
+            Add => {
+                let pa = self.to_primitive(&a, "default")?;
+                let pb = self.to_primitive(&b, "default")?;
+                if matches!(pa, Value::Str(_)) || matches!(pb, Value::Str(_)) {
+                    let sa = self.to_string(&pa)?;
+                    let sb = self.to_string(&pb)?;
+                    if sa.len() + sb.len() > (1 << 28) {
+                        return self.throw("RangeError", "Invalid string length");
+                    }
+                    Value::Str(sa.concat(&sb))
+                } else {
+                    return self.arith(Add, pa, pb);
+                }
+            }
+            Sub | Mul | Div | Mod | Exp | Shl | Shr | UShr | BitAnd | BitOr | BitXor => {
+                let na = self.to_numeric(&a)?;
+                let nb = self.to_numeric(&b)?;
+                return self.arith(op, na, nb);
+            }
+            Eq => Value::Bool(self.loose_equals(&a, &b)?),
+            Ne => Value::Bool(!self.loose_equals(&a, &b)?),
+            StrictEq => Value::Bool(self.strict_equals(&a, &b)),
+            StrictNe => Value::Bool(!self.strict_equals(&a, &b)),
+            Lt => Value::Bool(self.less_than(&a, &b, true)? == Some(true)),
+            Gt => Value::Bool(self.less_than(&b, &a, false)? == Some(true)),
+            Le => Value::Bool(self.less_than(&b, &a, false)? == Some(false)),
+            Ge => Value::Bool(self.less_than(&a, &b, true)? == Some(false)),
+            InstanceOf => Value::Bool(self.instance_of(&a, &b)?),
+            In => {
+                let Value::Obj(o) = b else { return self.type_error("Cannot use 'in' operator to search for a key in a non-object") };
+                let k = self.to_property_key(&a)?;
+                Value::Bool(self.has_property(o, &k)?)
+            }
+            And | Or | Nullish => Value::Undefined,
+        })
+    }
+
+    fn arith(&mut self, op: crate::ast::BinOp, a: Value, b: Value) -> Res<Value> {
+        use crate::ast::BinOp::*;
+        match (&a, &b) {
+            (Value::BigInt(x), Value::BigInt(y)) => {
+                const MAX_BITS: u64 = 1 << 22;
+                let r = match op {
+                    Add => x.add(y),
+                    Sub => x.sub(y),
+                    Mul => {
+                        if x.bit_len() + y.bit_len() > MAX_BITS {
+                            return self.throw("RangeError", "Maximum BigInt size exceeded");
+                        }
+                        self.charge_n((x.mag.len() * y.mag.len() / 64) as u64)?;
+                        x.mul(y)
+                    }
+                    Div | Mod => {
+                        self.charge_n((x.mag.len() * y.mag.len().max(1) / 2) as u64)?;
+                        let Some((q, r)) = x.div_rem(y) else { return self.throw("RangeError", "Division by zero") };
+                        if op == Div { q } else { r }
+                    }
+                    Exp => {
+                        if y.neg {
+                            return self.throw("RangeError", "Exponent must be non-negative");
+                        }
+                        let limbs = (x.bit_len().saturating_sub(1)).saturating_mul(y.to_u64_sat()).min(MAX_BITS) / 32 + 1;
+                        self.charge_n(limbs.saturating_mul(limbs) / 64)?;
+                        match x.pow(y, MAX_BITS) {
+                            Some(r) => r,
+                            None => return self.throw("RangeError", "Maximum BigInt size exceeded"),
+                        }
+                    }
+                    Shl | Shr => {
+                        let amount = if op == Shl { (**y).clone() } else { y.negate() };
+                        match x.shift_left(&amount, MAX_BITS) {
+                            Some(r) => r,
+                            None => return self.throw("RangeError", "Maximum BigInt size exceeded"),
+                        }
+                    }
+                    UShr => return self.type_error("BigInts have no unsigned right shift, use >> instead"),
+                    BitAnd => x.bitop(y, 0),
+                    BitOr => x.bitop(y, 1),
+                    BitXor => x.bitop(y, 2),
+                    _ => return self.fatal(JsError::Unsupported("BigInt operator".into())),
+                };
+                return Ok(Value::BigInt(Rc::new(r)));
+            }
+            (Value::BigInt(_), _) | (_, Value::BigInt(_)) => {
+                if let (Value::BigInt(_), Value::Num(_)) | (Value::Num(_), Value::BigInt(_)) = (&a, &b) {
+                    return self.type_error("Cannot mix BigInt and other types, use explicit conversions");
+                }
+            }
+            _ => {}
+        }
+        let x = self.to_number(&a)?;
+        let y = self.to_number(&b)?;
+        Ok(Value::Num(match op {
+            Add => x + y,
+            Sub => x - y,
+            Mul => x * y,
+            Div => x / y,
+            Mod => {
+                if y.is_infinite() && x.is_finite() {
+                    x
+                } else {
+                    let r = x % y;
+                    if r == 0.0 { if x.is_sign_negative() { -0.0 } else { 0.0 } } else { r }
+                }
+            }
+            Exp => {
+                if y.is_nan() || (x.abs() == 1.0 && y.is_infinite()) {
+                    f64::NAN
+                } else {
+                    crate::math::js_pow(x, y)
+                }
+            }
+            Shl => (to_int32(x).wrapping_shl(to_uint32(y) & 31)) as f64,
+            Shr => (to_int32(x) >> (to_uint32(y) & 31)) as f64,
+            UShr => (to_uint32(x) >> (to_uint32(y) & 31)) as f64,
+            BitAnd => (to_int32(x) & to_int32(y)) as f64,
+            BitOr => (to_int32(x) | to_int32(y)) as f64,
+            BitXor => (to_int32(x) ^ to_int32(y)) as f64,
+            _ => f64::NAN,
+        }))
+    }
+
+    /// IsLessThan: Some(true / false) or None (undefined, for NaN).
+    fn less_than(&mut self, a: &Value, b: &Value, left_first: bool) -> Res<Option<bool>> {
+        let (pa, pb) = if left_first {
+            let pa = self.to_primitive(a, "number")?;
+            let pb = self.to_primitive(b, "number")?;
+            (pa, pb)
+        } else {
+            let pb = self.to_primitive(b, "number")?;
+            let pa = self.to_primitive(a, "number")?;
+            (pa, pb)
+        };
+        if let (Value::Str(x), Value::Str(y)) = (&pa, &pb) {
+            return Ok(Some(x.units() < y.units()));
+        }
+        match (&pa, &pb) {
+            (Value::BigInt(x), Value::BigInt(y)) => return Ok(Some(x.cmp(y) == core::cmp::Ordering::Less)),
+            (Value::BigInt(x), Value::Str(t)) => {
+                return Ok(string_to_bigint(t).map(|y| x.cmp(&y) == core::cmp::Ordering::Less));
+            }
+            (Value::Str(t), Value::BigInt(y)) => {
+                return Ok(string_to_bigint(t).map(|x| x.cmp(y) == core::cmp::Ordering::Less));
+            }
+            (Value::BigInt(x), _) => {
+                let n = self.to_number(&pb)?;
+                if n.is_nan() {
+                    return Ok(None);
+                }
+                return Ok(Some(x.cmp_f64(n) == core::cmp::Ordering::Less));
+            }
+            (_, Value::BigInt(y)) => {
+                let n = self.to_number(&pa)?;
+                if n.is_nan() {
+                    return Ok(None);
+                }
+                return Ok(Some(y.cmp_f64(n) == core::cmp::Ordering::Greater));
+            }
+            _ => {}
+        }
+        let x = self.to_number(&pa)?;
+        let y = self.to_number(&pb)?;
+        if x.is_nan() || y.is_nan() {
+            return Ok(None);
+        }
+        Ok(Some(x < y))
+    }
+
+    pub fn instance_of(&mut self, v: &Value, target: &Value) -> Res<bool> {
+        let Value::Obj(t) = target else { return self.type_error("Right-hand side of 'instanceof' is not an object") };
+        let h = self.get(*t, &PropKey::Sym(self.wk.has_instance))?;
+        if !h.is_nullish() {
+            let r = self.call(&h, target.clone(), &[v.clone()])?;
+            return Ok(self.to_boolean(&r));
+        }
+        if !self.is_callable(target) {
+            return self.type_error("Right-hand side of 'instanceof' is not callable");
+        }
+        self.ordinary_has_instance(target, v)
+    }
+
+    pub fn ordinary_has_instance(&mut self, c: &Value, v: &Value) -> Res<bool> {
+        let Value::Obj(co) = c else { return Ok(false) };
+        if !self.obj(*co).is_callable() {
+            return Ok(false);
+        }
+        if let Kind::Bound { target, .. } = &self.obj(*co).kind {
+            let t = Value::Obj(*target);
+            return self.instance_of(v, &t);
+        }
+        let Value::Obj(mut o) = v.clone() else { return Ok(false) };
+        let p = self.get(*co, &PropKey::from_str("prototype"))?;
+        let Value::Obj(p) = p else { return self.type_error("Function has non-object prototype in instanceof check") };
+        loop {
+            match self.obj(o).proto {
+                None => return Ok(false),
+                Some(q) => {
+                    if q == p {
+                        return Ok(true);
+                    }
+                    o = q;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ iterators
+
+    pub fn get_iterator(&mut self, v: &Value) -> Res<(Value, Value)> {
+        let m = self.get_v(v, &PropKey::Sym(self.wk.iterator))?;
+        if !self.is_callable(&m) {
+            return self.type_error("object is not iterable");
+        }
+        let it = self.call(&m, v.clone(), &[])?;
+        if !matches!(it, Value::Obj(_)) {
+            return self.type_error("Result of the Symbol.iterator method is not an object");
+        }
+        let next = self.get_v(&it, &PropKey::from_str("next"))?;
+        Ok((it, next))
+    }
+
+    /// IteratorStep: Some(value) or None when done.
+    pub fn iter_step(&mut self, it: &Value, next: &Value) -> Res<Option<Value>> {
+        let r = self.call(next, it.clone(), &[])?;
+        let Value::Obj(ro) = r else { return self.type_error("Iterator result is not an object") };
+        let done = self.get(ro, &PropKey::from_str("done"))?;
+        if self.to_boolean(&done) {
+            return Ok(None);
+        }
+        Ok(Some(self.get(ro, &PropKey::from_str("value"))?))
+    }
+
+    pub fn iter_close(&mut self, it: &Value) -> Res<()> {
+        let ret = self.get_v(it, &PropKey::from_str("return"))?;
+        if ret.is_nullish() {
+            return Ok(());
+        }
+        let r = self.call(&ret, it.clone(), &[])?;
+        if !matches!(r, Value::Obj(_)) {
+            return self.type_error("iterator result is not an object");
+        }
+        Ok(())
+    }
+
+    pub fn iterate_to_vec(&mut self, v: &Value) -> Res<Vec<Value>> {
+        let (it, next) = self.get_iterator(v)?;
+        let mut out = Vec::new();
+        while let Some(x) = self.iter_step(&it, &next)? {
+            self.charge()?;
+            out.push(x);
+            if out.len() > 50_000_000 {
+                return self.fatal(JsError::OutOfMemory);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn create_iter_result(&mut self, v: Value, done: bool) -> Value {
+        let o = self.plain_object();
+        if let Some(obj) = self.obj_mut(o) {
+            obj.props.insert(PropKey::from_str("value"), Prop::data(v, true, true, true));
+            obj.props.insert(PropKey::from_str("done"), Prop::data(Value::Bool(done), true, true, true));
+        }
+        Value::Obj(o)
+    }
+
+    // ------------------------------------------------------------------ environments
+
+    fn env_at(&self, mut e: EnvId, hops: u32) -> EnvId {
+        for _ in 0..hops {
+            match self.env(e).and_then(|x| x.parent) {
+                Some(p) => e = p,
+                None => break,
+            }
+        }
+        e
+    }
+
+    /// ResolveBinding: walks the environment chain for `name`.
+    pub(crate) fn resolve_binding(&mut self, env: EnvId, name: &JsStr) -> Res<Binding> {
+        let mut cur = Some(env);
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            let parent = en.parent;
+            if let Some(w) = en.with_obj {
+                let k = PropKey::Str(name.clone());
+                if self.has_property(w, &k)? && !self.unscopable(w, &k)? {
+                    return Ok(Binding::Obj(w));
+                }
+            } else {
+                if en.scope.as_ref().is_some_and(|sc| sc.names.iter().any(|(n, k, _)| n == name && *k != crate::compiler::BKind::Hidden)) {
+                    return Ok(Binding::Decl(e));
+                }
+                if en.extra.iter().any(|(n, _)| n == name) {
+                    return Ok(Binding::Decl(e));
+                }
+            }
+            cur = parent;
+        }
+        if self.global_lex.contains_key(name) {
+            return Ok(Binding::GlobalLex);
+        }
+        let k = PropKey::Str(name.clone());
+        let g = self.global;
+        if self.has_property(g, &k)? {
+            return Ok(Binding::Obj(g));
+        }
+        Ok(Binding::Unresolvable)
+    }
+
+    /// GetBindingValue; None for an unresolvable reference.
+    pub(crate) fn get_binding(&mut self, b: Binding, name: &JsStr, strict: bool) -> Res<Option<Value>> {
+        match b {
+            Binding::Unresolvable => Ok(None),
+            Binding::Obj(o) => {
+                let k = PropKey::Str(name.clone());
+                if strict && !self.has_property(o, &k)? {
+                    return self.throw("ReferenceError", &alloc::format!("{} is not defined", name.to_rust()));
+                }
+                Ok(Some(self.get(o, &k)?))
+            }
+            Binding::GlobalLex => {
+                let v = self.global_lex.get(name).map(|x| x.0.clone()).unwrap_or(Value::Undefined);
+                if matches!(v, Value::Empty) {
+                    return self.throw("ReferenceError", &alloc::format!("Cannot access '{}' before initialization", name.to_rust()));
+                }
+                Ok(Some(v))
+            }
+            Binding::Decl(e) => {
+                let Some(en) = self.env(e) else { return Ok(Some(Value::Undefined)) };
+                if let Some(sc) = &en.scope {
+                    if let Some((_, _, slot)) = sc.names.iter().find(|(n, k, _)| n == name && *k != crate::compiler::BKind::Hidden) {
+                        let v = en.slots.get(*slot as usize).cloned().unwrap_or(Value::Undefined);
+                        if matches!(v, Value::Empty) {
+                            return self.throw("ReferenceError", &alloc::format!("Cannot access '{}' before initialization", name.to_rust()));
+                        }
+                        return Ok(Some(v));
+                    }
+                }
+                Ok(Some(en.extra.iter().find(|(n, _)| n == name).map(|x| x.1.clone()).unwrap_or(Value::Undefined)))
+            }
+        }
+    }
+
+    /// SetMutableBinding / PutValue on a resolved binding.
+    pub(crate) fn put_binding(&mut self, b: Binding, name: &JsStr, v: Value, strict: bool) -> Res<()> {
+        match b {
+            Binding::Unresolvable => {
+                if strict {
+                    return self.throw("ReferenceError", &alloc::format!("{} is not defined", name.to_rust()));
+                }
+                let g = self.global;
+                self.put(&Value::Obj(g), PropKey::Str(name.clone()), v, false)
+            }
+            Binding::Obj(o) => {
+                let k = PropKey::Str(name.clone());
+                if strict && !self.has_property(o, &k)? {
+                    return self.throw("ReferenceError", &alloc::format!("{} is not defined", name.to_rust()));
+                }
+                self.put(&Value::Obj(o), k, v, strict)
+            }
+            Binding::GlobalLex => {
+                let Some((cur, is_const)) = self.global_lex.get(name).cloned() else { return Ok(()) };
+                if matches!(cur, Value::Empty) {
+                    return self.throw("ReferenceError", &alloc::format!("Cannot access '{}' before initialization", name.to_rust()));
+                }
+                if is_const {
+                    return self.type_error("Assignment to constant variable.");
+                }
+                self.global_lex.insert(name.clone(), (v, false));
+                Ok(())
+            }
+            Binding::Decl(e) => {
+                let found = self.env(e).and_then(|en| en.scope.as_ref()).and_then(|sc| {
+                    sc.names.iter().find(|(n, k, _)| n == name && *k != crate::compiler::BKind::Hidden).map(|(_, k, s)| (*k, *s as usize))
+                });
+                if let Some((kind, slot)) = found {
+                    let cur_v = self.env(e).and_then(|x| x.slots.get(slot).cloned()).unwrap_or(Value::Undefined);
+                    if matches!(cur_v, Value::Empty) {
+                        return self.throw("ReferenceError", &alloc::format!("Cannot access '{}' before initialization", name.to_rust()));
+                    }
+                    match kind {
+                        crate::compiler::BKind::Const => return self.type_error("Assignment to constant variable."),
+                        crate::compiler::BKind::SelfName => {
+                            if strict {
+                                return self.type_error("Assignment to constant variable.");
+                            }
+                            return Ok(());
+                        }
+                        _ => {}
+                    }
+                    if let Some(en) = self.env_mut(e) {
+                        if let Some(s) = en.slots.get_mut(slot) {
+                            *s = v;
+                        }
+                    }
+                    return Ok(());
+                }
+                if let Some(en) = self.env_mut(e) {
+                    if let Some(x) = en.extra.iter_mut().find(|(n, _)| n == name) {
+                        x.1 = v;
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The `delete name` operator (sloppy code only).
+    pub(crate) fn delete_binding(&mut self, b: Binding, name: &JsStr) -> Res<bool> {
+        match b {
+            Binding::Unresolvable => Ok(true),
+            Binding::Obj(o) => self.delete(o, &PropKey::Str(name.clone())),
+            Binding::GlobalLex => Ok(false),
+            Binding::Decl(e) => {
+                let in_scope = self.env(e).and_then(|en| en.scope.as_ref()).is_some_and(|sc| sc.names.iter().any(|(n, k, _)| n == name && *k != crate::compiler::BKind::Hidden));
+                if in_scope {
+                    return Ok(false);
+                }
+                // Bindings created by sloppy direct eval are deletable.
+                if let Some(en) = self.env_mut(e) {
+                    en.extra.retain(|(n, _)| n != name);
+                }
+                Ok(true)
+            }
+        }
+    }
+
+    fn lookup_name(&mut self, env: EnvId, name: &JsStr) -> Res<Option<Value>> {
+        let b = self.resolve_binding(env, name)?;
+        self.get_binding(b, name, false)
+    }
+
+    fn unscopable(&mut self, w: ObjId, k: &PropKey) -> Res<bool> {
+        let u = self.get(w, &PropKey::Sym(self.wk.unscopables))?;
+        if let Value::Obj(uo) = u {
+            let x = self.get(uo, k)?;
+            return Ok(self.to_boolean(&x));
+        }
+        Ok(false)
+    }
+
+    fn assign_name(&mut self, env: EnvId, name: &JsStr, v: Value, strict: bool) -> Res<()> {
+        let b = self.resolve_binding(env, name)?;
+        self.put_binding(b, name, v, strict)
+    }
+
+    // ------------------------------------------------------------------ the interpreter loop
+
+    /// Runs frames until the frame stack is back to `depth`; returns the value of the frame at `depth`.
+    pub fn run(&mut self, depth: usize) -> Res<Value> {
+        loop {
+            match self.step_frame(depth) {
+                Ok(Some(v)) => return Ok(v),
+                Ok(None) => {}
+                Err(exc) => {
+                    if self.fatal.is_some() {
+                        self.frames.truncate(depth);
+                        return Err(exc);
+                    }
+                    // Unwind to the nearest handler at or above `depth`.
+                    let mut handled = false;
+                    while self.frames.len() > depth {
+                        let Some(f) = self.frames.last_mut() else { break };
+                        if let Some(h) = f.handlers.pop() {
+                            f.stack.truncate(h.stack);
+                            f.stack.push(exc.clone());
+                            f.env = h.env;
+                            f.pc = h.pc as usize;
+                            handled = true;
+                            break;
+                        }
+                        let popped = self.frames.pop();
+                        // An exception leaving an async function rejects its promise instead.
+                        if let Some(a) = popped.and_then(|f| f.generator) {
+                            if matches!(&self.obj(a).kind, Kind::Generator(gs) if gs.kind == 2) {
+                                let base = self.roots.len();
+                                self.roots.push(Value::Obj(a));
+                                self.roots.push(exc.clone());
+                                let r = self.ag_finish(a, 1, exc.clone());
+                                self.roots.truncate(base);
+                                if let Err(e) = r {
+                                    if self.fatal.is_some() {
+                                        self.frames.truncate(depth);
+                                        return Err(e);
+                                    }
+                                }
+                                if let Some(v) = self.deliver(Value::Undefined, depth) {
+                                    return Ok(v);
+                                }
+                                handled = true;
+                                break;
+                            }
+                            if let Some(p) = self.async_promise(a) {
+                                if let Some(Object { kind: Kind::Generator(gs), .. }) = self.objects.get_mut(a.0 as usize).and_then(|x| x.as_mut()) {
+                                    gs.state = 3;
+                                    gs.frame = None;
+                                }
+                                crate::promise::reject_promise(self, p, exc.clone());
+                                if let Some(v) = self.deliver(Value::Obj(p), depth) {
+                                    return Ok(v);
+                                }
+                                handled = true;
+                                break;
+                            }
+                        }
+                    }
+                    if !handled {
+                        return Err(exc);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Executes instructions of the top frame until it returns (Some) or an exception (Err).
+    fn step_frame(&mut self, depth: usize) -> Res<Option<Value>> {
+        loop {
+            self.steps += 1;
+            if self.steps > self.limits.max_steps {
+                return self.fatal(JsError::StepBudget);
+            }
+            if self.fatal.is_some() {
+                return Err(Value::Empty);
+            }
+            if self.allocs_since_gc > 200_000 && self.native_depth <= 1 {
+                self.gc();
+            }
+            let fi = self.frames.len().wrapping_sub(1);
+            let Some(frame) = self.frames.get_mut(fi) else { return Ok(Some(Value::Undefined)) };
+            let Some(op) = frame.code.ops.get(frame.pc).cloned() else {
+                return self.do_return(Value::Undefined, depth);
+            };
+            frame.pc += 1;
+            match op {
+                Op::Return => {
+                    let v = self.pop();
+                    if let Some(r) = self.do_return(v, depth)? {
+                        return Ok(Some(r));
+                    }
+                }
+                Op::InitialYield => {
+                    if let Some(r) = self.initial_yield(depth)? {
+                        return Ok(Some(r));
+                    }
+                }
+                Op::Await => {
+                    let v = self.pop();
+                    let pc = self.intr.promise_ctor.map(Value::Obj).unwrap_or(Value::Undefined);
+                    let p = crate::promise::promise_resolve(self, &pc, v)?;
+                    let a = self.frames.last().and_then(|f| f.generator);
+                    let (Some(a), Value::Obj(po)) = (a, p) else { return self.type_error("await outside an async function") };
+                    let kind = match &self.obj(a).kind {
+                        Kind::Generator(gs) => gs.kind,
+                        _ => 0,
+                    };
+                    if kind == 0 {
+                        return self.type_error("await outside an async function");
+                    }
+                    // The caller of an async function gets its promise; an async generator's resumer gets nothing.
+                    let out = match self.async_promise(a) {
+                        Some(ap) => Value::Obj(ap),
+                        None => Value::Undefined,
+                    };
+                    crate::promise::perform_then(self, po, crate::promise::Handler::Await(a), crate::promise::Handler::Await(a), None);
+                    let Some(frame) = self.frames.pop() else { return Ok(Some(Value::Undefined)) };
+                    if let Some(Object { kind: Kind::Generator(gs), .. }) = self.objects.get_mut(a.0 as usize).and_then(|x| x.as_mut()) {
+                        gs.frame = Some(frame);
+                        if kind == 1 {
+                            gs.state = 1;
+                        }
+                    }
+                    if let Some(r) = self.deliver(out, depth) {
+                        return Ok(Some(r));
+                    }
+                }
+                Op::AsyncGenYield => {
+                    let v = self.pop();
+                    let Some(g) = self.frames.last().and_then(|f| f.generator) else { return self.type_error("yield outside a generator") };
+                    self.ag_complete_step(g, 0, v, false)?;
+                    let head = match &self.obj(g).kind {
+                        Kind::Generator(gs) => gs.queue.first().map(|(m, v, _)| (*m, v.clone())),
+                        _ => None,
+                    };
+                    match head {
+                        Some((m, v)) => {
+                            // Execution continues without suspending the generator.
+                            self.push(v);
+                            self.push(Value::Num(m as f64));
+                        }
+                        None => {
+                            let Some(frame) = self.frames.pop() else { return Ok(Some(Value::Undefined)) };
+                            if let Some(Object { kind: Kind::Generator(gs), .. }) = self.objects.get_mut(g.0 as usize).and_then(|x| x.as_mut()) {
+                                gs.frame = Some(frame);
+                                gs.state = 1;
+                            }
+                            if let Some(r) = self.deliver(Value::Undefined, depth) {
+                                return Ok(Some(r));
+                            }
+                        }
+                    }
+                }
+                Op::Yield | Op::YieldDelegate => {
+                    let v = self.pop();
+                    let v = if matches!(op, Op::Yield) { self.create_iter_result(v, false) } else { v };
+                    if let Some(r) = self.suspend_generator(v, depth) {
+                        return Ok(Some(r));
+                    }
+                }
+                other => self.exec(other)?,
+            }
+        }
+    }
+
+    /// Delivers the result of a frame that just left the stack to its caller.
+    fn deliver(&mut self, v: Value, depth: usize) -> Option<Value> {
+        if self.frames.len() <= depth {
+            return Some(v);
+        }
+        if let Some(f) = self.frames.last_mut() {
+            f.stack.push(v);
+        }
+        None
+    }
+
+    /// The start of a generator body (after FunctionDeclarationInstantiation): the generator object is
+    /// created, the frame is kept in it and the object is returned to the caller.
+    fn initial_yield(&mut self, depth: usize) -> Res<Option<Value>> {
+        let fo = self.frames.last().and_then(|f| f.func);
+        let is_async = fo.is_some_and(|f| matches!(&self.obj(f).kind, Kind::Function(c) if c.template.is_async && !c.template.is_generator));
+        if is_async {
+            // AsyncFunctionStart: the body goes on now; the caller gets the promise at the first await.
+            let pp = self.intr.promise_proto;
+            let p = crate::promise::new_promise(self, pp);
+            let a = self.alloc(Object::new(None, Kind::Generator(Box::new(GenState { frame: None, state: 2, kind: 1, promise: Some(p), queue: Vec::new() }))));
+            if let Some(f) = self.frames.last_mut() {
+                f.generator = Some(a);
+            }
+            return Ok(None);
+        }
+        let is_async_gen = fo.is_some_and(|f| matches!(&self.obj(f).kind, Kind::Function(c) if c.template.is_async));
+        let default = if is_async_gen { self.intr.async_generator_proto } else { self.intr.generator_proto };
+        let proto = match fo {
+            Some(f) => match self.get(f, &PropKey::from_str("prototype"))? {
+                Value::Obj(p) => Some(p),
+                _ => default,
+            },
+            None => default,
+        };
+        let Some(mut frame) = self.frames.pop() else { return Ok(Some(Value::Undefined)) };
+        let g = self.alloc(Object::new(proto, Kind::Generator(Box::new(GenState { frame: None, state: 0, kind: if is_async_gen { 2 } else { 0 }, promise: None, queue: Vec::new() }))));
+        frame.generator = Some(g);
+        if let Some(Object { kind: Kind::Generator(gs), .. }) = self.objects.get_mut(g.0 as usize).and_then(|x| x.as_mut()) {
+            gs.frame = Some(frame);
+        }
+        Ok(self.deliver(Value::Obj(g), depth))
+    }
+
+    /// A yield: the frame goes back into its generator object; `v` is the result of the resumption.
+    fn suspend_generator(&mut self, v: Value, depth: usize) -> Option<Value> {
+        let frame = self.frames.pop()?;
+        if let Some(g) = frame.generator {
+            if let Some(Object { kind: Kind::Generator(gs), .. }) = self.objects.get_mut(g.0 as usize).and_then(|x| x.as_mut()) {
+                gs.frame = Some(frame);
+                gs.state = 1;
+            }
+        }
+        self.deliver(v, depth)
+    }
+
+    /// GeneratorResume / GeneratorResumeAbrupt: `mode` 0 next, 1 throw, 2 return.
+    pub fn generator_resume(&mut self, this: &Value, v: Value, mode: u8) -> Res<Value> {
+        let g = match this {
+            Value::Obj(o) if matches!(&self.obj(*o).kind, Kind::Generator(gs) if gs.kind == 0) => *o,
+            _ => return self.type_error("next method called on incompatible receiver"),
+        };
+        let state = match &self.obj(g).kind {
+            Kind::Generator(gs) => gs.state,
+            _ => 3,
+        };
+        let set_state = |vm: &mut Vm, st: u8| {
+            if let Some(Object { kind: Kind::Generator(gs), .. }) = vm.objects.get_mut(g.0 as usize).and_then(|x| x.as_mut()) {
+                gs.state = st;
+                if st == 3 {
+                    gs.frame = None;
+                }
+            }
+        };
+        match (state, mode) {
+            (2, _) => return self.type_error("Generator is already running"),
+            (3, 0) => return Ok(self.create_iter_result(Value::Undefined, true)),
+            (3, 1) => return Err(v),
+            (3, _) => return Ok(self.create_iter_result(v, true)),
+            (0, 1) => {
+                set_state(self, 3);
+                return Err(v);
+            }
+            (0, 2) => {
+                set_state(self, 3);
+                return Ok(self.create_iter_result(v, true));
+            }
+            _ => {}
+        }
+        if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth {
+            return self.throw("RangeError", "Maximum call stack size exceeded");
+        }
+        let frame = match self.objects.get_mut(g.0 as usize).and_then(|x| x.as_mut()) {
+            Some(Object { kind: Kind::Generator(gs), .. }) => {
+                gs.state = 2;
+                gs.frame.take()
+            }
+            _ => None,
+        };
+        let Some(mut frame) = frame else { return self.type_error("Generator is already running") };
+        if state == 1 {
+            frame.stack.push(v);
+            frame.stack.push(Value::Num(mode as f64));
+        }
+        let depth = self.frames.len();
+        self.frames.push(frame);
+        self.native_depth += 1;
+        let r = self.run(depth);
+        self.native_depth -= 1;
+        if r.is_err() {
+            let st = match &self.obj(g).kind {
+                Kind::Generator(gs) => gs.state,
+                _ => 3,
+            };
+            if st == 2 {
+                set_state(self, 3);
+            }
+        }
+        r
+    }
+
+    /// The promise of an async function state object (None for generators).
+    fn async_promise(&self, a: ObjId) -> Option<ObjId> {
+        match &self.obj(a).kind {
+            Kind::Generator(gs) if gs.kind == 1 => gs.promise,
+            _ => None,
+        }
+    }
+
+    /// Resumes a suspended async function after an await (a job): `mode` 0 fulfilled, 1 rejected.
+    pub fn async_resume(&mut self, a: ObjId, v: Value, mode: u8) -> Res<()> {
+        let frame = match self.objects.get_mut(a.0 as usize).and_then(|x| x.as_mut()) {
+            Some(Object { kind: Kind::Generator(gs), .. }) if gs.kind != 0 => {
+                gs.state = 2;
+                gs.frame.take()
+            }
+            _ => None,
+        };
+        let Some(mut frame) = frame else { return Ok(()) };
+        frame.stack.push(v);
+        frame.stack.push(Value::Num(mode as f64));
+        let depth = self.frames.len();
+        self.frames.push(frame);
+        self.native_depth += 1;
+        let r = self.run(depth);
+        self.native_depth -= 1;
+        r.map(|_| ())
+    }
+
+    // ------------------------------------------------------------------ async generators (27.6.3)
+
+    /// AsyncGeneratorCompleteStep: settles the first request (`mode` 0 normal, 1 throw).
+    pub fn ag_complete_step(&mut self, g: ObjId, mode: u8, v: Value, done: bool) -> Res<()> {
+        let req = match self.obj_mut(g) {
+            Some(Object { kind: Kind::Generator(gs), .. }) if !gs.queue.is_empty() => Some(gs.queue.remove(0)),
+            _ => None,
+        };
+        let Some((_, _, cap)) = req else { return Ok(()) };
+        if mode == 1 {
+            self.call(&cap.reject, Value::Undefined, &[v])?;
+        } else {
+            let r = self.create_iter_result(v, done);
+            self.call(&cap.resolve, Value::Undefined, &[r])?;
+        }
+        Ok(())
+    }
+
+    /// The end of an async generator body (AsyncGeneratorStart closure): complete, then drain the queue.
+    fn ag_finish(&mut self, g: ObjId, mode: u8, v: Value) -> Res<()> {
+        if let Some(Object { kind: Kind::Generator(gs), .. }) = self.obj_mut(g) {
+            gs.state = 4;
+            gs.frame = None;
+        }
+        self.ag_complete_step(g, mode, v, true)?;
+        self.ag_drain_queue(g)
+    }
+
+    /// AsyncGeneratorDrainQueue.
+    pub fn ag_drain_queue(&mut self, g: ObjId) -> Res<()> {
+        loop {
+            let head = match &self.obj(g).kind {
+                Kind::Generator(gs) => gs.queue.first().map(|(m, v, _)| (*m, v.clone())),
+                _ => None,
+            };
+            let Some((m, v)) = head else { break };
+            if m == 2 {
+                return self.ag_await_return(g);
+            }
+            if m == 1 {
+                self.ag_complete_step(g, 1, v, true)?;
+            } else {
+                self.ag_complete_step(g, 0, Value::Undefined, true)?;
+            }
+        }
+        if let Some(Object { kind: Kind::Generator(gs), .. }) = self.obj_mut(g) {
+            gs.state = 3;
+        }
+        Ok(())
+    }
+
+    /// AsyncGeneratorAwaitReturn.
+    pub fn ag_await_return(&mut self, g: ObjId) -> Res<()> {
+        let v = match &self.obj(g).kind {
+            Kind::Generator(gs) => gs.queue.first().map(|(_, v, _)| v.clone()).unwrap_or(Value::Undefined),
+            _ => Value::Undefined,
+        };
+        let pc = self.intr.promise_ctor.map(Value::Obj).unwrap_or(Value::Undefined);
+        match crate::promise::promise_resolve(self, &pc, v) {
+            Ok(Value::Obj(p)) => {
+                crate::promise::perform_then(self, p, crate::promise::Handler::AgReturn(g), crate::promise::Handler::AgReturn(g), None);
+                Ok(())
+            }
+            Ok(_) => Ok(()),
+            Err(e) => {
+                if self.fatal.is_some() {
+                    return Err(e);
+                }
+                self.ag_complete_step(g, 1, e, true)?;
+                self.ag_drain_queue(g)
+            }
+        }
+    }
+
+    /// %AsyncGeneratorPrototype%.next / throw / return (`mode` 0 / 1 / 2).
+    pub fn ag_enqueue(&mut self, this: &Value, v: Value, mode: u8) -> Res<Value> {
+        let pc = self.intr.promise_ctor.map(Value::Obj).unwrap_or(Value::Undefined);
+        let cap = crate::promise::new_capability(self, &pc)?;
+        let g = match this {
+            Value::Obj(o) if matches!(&self.obj(*o).kind, Kind::Generator(gs) if gs.kind == 2) => *o,
+            _ => {
+                let e = self.make_error("TypeError", "not an async generator");
+                self.call(&cap.reject, Value::Undefined, &[e])?;
+                return Ok(cap.promise);
+            }
+        };
+        let mut state = match &self.obj(g).kind {
+            Kind::Generator(gs) => gs.state,
+            _ => 3,
+        };
+        if mode == 1 && state == 0 {
+            if let Some(Object { kind: Kind::Generator(gs), .. }) = self.obj_mut(g) {
+                gs.state = 3;
+                gs.frame = None;
+            }
+            state = 3;
+        }
+        if state == 3 && mode != 2 {
+            if mode == 1 {
+                self.call(&cap.reject, Value::Undefined, &[v])?;
+            } else {
+                let r = self.create_iter_result(Value::Undefined, true);
+                self.call(&cap.resolve, Value::Undefined, &[r])?;
+            }
+            return Ok(cap.promise);
+        }
+        let promise = cap.promise.clone();
+        if let Some(Object { kind: Kind::Generator(gs), .. }) = self.obj_mut(g) {
+            gs.queue.push((mode, v.clone(), cap));
+        }
+        let base = self.roots.len();
+        self.roots.push(promise.clone());
+        let r = match (state, mode) {
+            (0 | 3, 2) => {
+                if let Some(Object { kind: Kind::Generator(gs), .. }) = self.obj_mut(g) {
+                    gs.state = 4;
+                    gs.frame = None;
+                }
+                self.ag_await_return(g)
+            }
+            (0, _) | (1, _) => self.ag_resume(g, v, mode, state),
+            _ => Ok(()),
+        };
+        self.roots.truncate(base);
+        r?;
+        Ok(promise)
+    }
+
+    /// AsyncGeneratorResume.
+    fn ag_resume(&mut self, g: ObjId, v: Value, mode: u8, state: u8) -> Res<()> {
+        if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth {
+            return self.throw("RangeError", "Maximum call stack size exceeded");
+        }
+        let frame = match self.obj_mut(g) {
+            Some(Object { kind: Kind::Generator(gs), .. }) => {
+                gs.state = 2;
+                gs.frame.take()
+            }
+            _ => None,
+        };
+        let Some(mut frame) = frame else { return Ok(()) };
+        if state == 1 {
+            frame.stack.push(v);
+            frame.stack.push(Value::Num(mode as f64));
+        }
+        let depth = self.frames.len();
+        self.frames.push(frame);
+        self.native_depth += 1;
+        let r = self.run(depth);
+        self.native_depth -= 1;
+        r.map(|_| ())
+    }
+
+    /// GetIterator(obj, async): the async iterator and its `next` (CreateAsyncFromSyncIterator if needed).
+    pub fn get_async_iterator(&mut self, v: &Value) -> Res<(Value, Value)> {
+        let m = self.get_v(v, &PropKey::Sym(self.wk.async_iterator))?;
+        if m.is_nullish() {
+            let (si, sn) = self.get_iterator(v)?;
+            let p = self.intr.async_from_sync_proto;
+            let o = self.new_object(p);
+            if let Some(obj) = self.obj_mut(o) {
+                obj.props.insert(PropKey::from_str("%iter"), Prop::data(si, false, false, false));
+                obj.props.insert(PropKey::from_str("%next"), Prop::data(sn, false, false, false));
+            }
+            let next = self.get(o, &PropKey::from_str("next"))?;
+            return Ok((Value::Obj(o), next));
+        }
+        if !self.is_callable(&m) {
+            return self.type_error("object is not async iterable");
+        }
+        let it = self.call(&m, v.clone(), &[])?;
+        if !matches!(it, Value::Obj(_)) {
+            return self.type_error("Result of the Symbol.asyncIterator method is not an object");
+        }
+        let next = self.get_v(&it, &PropKey::from_str("next"))?;
+        Ok((it, next))
+    }
+
+    fn do_return(&mut self, v: Value, depth: usize) -> Res<Option<Value>> {
+        let Some(frame) = self.frames.pop() else { return Ok(Some(v)) };
+        let mut result = v;
+        if let Some(g) = frame.generator {
+            if matches!(&self.obj(g).kind, Kind::Generator(gs) if gs.kind == 2) {
+                let base = self.roots.len();
+                self.roots.push(Value::Obj(g));
+                self.roots.push(result.clone());
+                let r = self.ag_finish(g, 0, result);
+                self.roots.truncate(base);
+                r?;
+                return Ok(self.deliver(Value::Undefined, depth));
+            }
+            let promise = self.async_promise(g);
+            if let Some(Object { kind: Kind::Generator(gs), .. }) = self.objects.get_mut(g.0 as usize).and_then(|x| x.as_mut()) {
+                gs.state = 3;
+                gs.frame = None;
+            }
+            match promise {
+                Some(p) => {
+                    // The frame is gone: keep the value alive while resolving (it may run getters).
+                    let base = self.roots.len();
+                    self.roots.push(result.clone());
+                    self.roots.push(Value::Obj(p));
+                    let r = crate::promise::resolve_promise(self, p, result);
+                    self.roots.truncate(base);
+                    r?;
+                    result = Value::Obj(p);
+                }
+                None => result = self.create_iter_result(result, true),
+            }
+        }
+        if frame.is_construct {
+            if !matches!(result, Value::Obj(_)) {
+                // Base: the created object. Derived: `this` from the environment (after super()).
+                let this = match frame.construct_this {
+                    Some(t) => t,
+                    None => {
+                        if !result.is_undefined() {
+                            return self.type_error("Derived constructors may only return object or undefined");
+                        }
+                        let t2 = self.env(frame.fn_env).and_then(|e| e.slots.first().cloned()).unwrap_or(Value::Undefined);
+                        if matches!(t2, Value::Empty) {
+                            return self.throw("ReferenceError", "Must call super constructor in derived class before accessing 'this' or returning from derived constructor");
+                        }
+                        t2
+                    }
+                };
+                result = this;
+            }
+        }
+        if self.frames.len() <= depth {
+            return Ok(Some(result));
+        }
+        if let Some(f) = self.frames.last_mut() {
+            f.stack.push(result);
+        }
+        Ok(None)
+    }
+
+    fn pop(&mut self) -> Value {
+        self.frames.last_mut().and_then(|f| f.stack.pop()).unwrap_or(Value::Undefined)
+    }
+
+    fn push(&mut self, v: Value) {
+        if let Some(f) = self.frames.last_mut() {
+            f.stack.push(v);
+        }
+    }
+
+    fn peek(&self, n: usize) -> Value {
+        self.frames.last().and_then(|f| f.stack.len().checked_sub(n + 1).and_then(|i| f.stack.get(i).cloned())).unwrap_or(Value::Undefined)
+    }
+
+    fn cur_env(&self) -> EnvId {
+        self.frames.last().map(|f| f.env).unwrap_or(self.global_env)
+    }
+
+    fn code(&self) -> Rc<Code> {
+        match self.frames.last() {
+            Some(f) => f.code.clone(),
+            None => Rc::new(Code { ops: Vec::new(), consts: Vec::new(), funcs: Vec::new(), scopes: Vec::new(), templates: Vec::new(), fn_scope: 0 }),
+        }
+    }
+
+    fn konst(&self, i: u32) -> Value {
+        self.frames.last().and_then(|f| f.code.consts.get(i as usize).cloned()).unwrap_or(Value::Undefined)
+    }
+
+    fn kname(&self, i: u32) -> JsStr {
+        match self.konst(i) {
+            Value::Str(s) => s,
+            _ => JsStr::from_str(""),
+        }
+    }
+
+    fn jump(&mut self, t: u32) {
+        if let Some(f) = self.frames.last_mut() {
+            f.pc = t as usize;
+        }
+    }
+
+    fn get_slot(&self, hops: u32, slot: u32) -> Value {
+        let e = self.env_at(self.cur_env(), hops);
+        self.env(e).and_then(|x| x.slots.get(slot as usize).cloned()).unwrap_or(Value::Undefined)
+    }
+
+    fn set_slot(&mut self, hops: u32, slot: u32, v: Value) {
+        let e = self.env_at(self.cur_env(), hops);
+        if let Some(en) = self.env_mut(e) {
+            let s = slot as usize;
+            if s >= en.slots.len() {
+                en.slots.resize(s + 1, Value::Undefined);
+            }
+            en.slots[s] = v;
+        }
+    }
+
+    fn hidden(&self, code: u32) -> Value {
+        self.get_slot(code >> 24, code & 0xFF_FFFF)
+    }
+
+    fn set_hidden(&mut self, code: u32, v: Value) {
+        self.set_slot(code >> 24, code & 0xFF_FFFF, v)
+    }
+
+    fn exec(&mut self, op: Op) -> Res<()> {
+        match op {
+            Op::Undef => self.push(Value::Undefined),
+            Op::Null => self.push(Value::Null),
+            Op::True => self.push(Value::Bool(true)),
+            Op::False => self.push(Value::Bool(false)),
+            Op::Empty => self.push(Value::Empty),
+            Op::Num(n) => self.push(Value::Num(n)),
+            Op::Const(i) => {
+                let v = self.konst(i);
+                self.push(v);
+            }
+            Op::Pop => {
+                self.pop();
+            }
+            Op::Dup => {
+                let v = self.peek(0);
+                self.push(v);
+            }
+            Op::Dup2 => {
+                let a = self.peek(1);
+                let b = self.peek(0);
+                self.push(a);
+                self.push(b);
+            }
+            Op::Swap => {
+                let b = self.pop();
+                let a = self.pop();
+                self.push(b);
+                self.push(a);
+            }
+            Op::Rot3 => {
+                let c = self.pop();
+                let b = self.pop();
+                let a = self.pop();
+                self.push(c);
+                self.push(a);
+                self.push(b);
+            }
+            Op::Rot5 => {
+                let e = self.pop();
+                let d = self.pop();
+                let c = self.pop();
+                let b = self.pop();
+                let a = self.pop();
+                self.push(e);
+                self.push(a);
+                self.push(b);
+                self.push(c);
+                self.push(d);
+            }
+            Op::Dup3 => {
+                let c = self.peek(0);
+                let b = self.peek(1);
+                let a = self.peek(2);
+                self.push(a);
+                self.push(b);
+                self.push(c);
+            }
+            Op::SuperBase => {
+                let f = self.pop();
+                let home = match f {
+                    Value::Obj(fo) => match &self.obj(fo).kind {
+                        Kind::Function(c) => c.home,
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let Some(h) = home else { return self.type_error("'super' keyword unexpected here") };
+                let base = match self.obj(h).proto {
+                    Some(p) => Value::Obj(p),
+                    None => Value::Null,
+                };
+                self.push(base);
+            }
+            Op::SuperGetBase => {
+                let base = self.pop();
+                let k = self.pop();
+                let this = self.pop();
+                let key = self.to_property_key(&k)?;
+                let Value::Obj(p) = base else { return self.type_error("Cannot read properties of null (super)") };
+                let v = self.get_with_receiver(p, &key, this)?;
+                self.push(v);
+            }
+            Op::SuperSetBase { strict } => {
+                let v = self.pop();
+                let base = self.pop();
+                let k = self.pop();
+                let this = self.pop();
+                let key = self.to_property_key(&k)?;
+                let Value::Obj(p) = base else { return self.type_error("Cannot set properties of null (super)") };
+                let ok = self.set(p, key, v.clone(), this)?;
+                if !ok && strict {
+                    return self.type_error("Cannot assign to read only property");
+                }
+                self.push(v);
+            }
+            Op::Rot4 => {
+                let d = self.pop();
+                let c = self.pop();
+                let b = self.pop();
+                let a = self.pop();
+                self.push(d);
+                self.push(a);
+                self.push(b);
+                self.push(c);
+            }
+            Op::GetLocal { hops, slot, name } => {
+                let v = self.get_slot(hops, slot);
+                if matches!(v, Value::Empty) {
+                    let n = self.kname(name).to_rust();
+                    return self.throw("ReferenceError", &alloc::format!("Cannot access '{n}' before initialization"));
+                }
+                self.push(v);
+            }
+            Op::GetLocalRaw { hops, slot } => {
+                let v = self.get_slot(hops, slot);
+                self.push(v);
+            }
+            Op::SetLocal { hops, slot, name, kind } => {
+                let cur = self.get_slot(hops, slot);
+                if matches!(cur, Value::Empty) {
+                    let n = self.kname(name).to_rust();
+                    return self.throw("ReferenceError", &alloc::format!("Cannot access '{n}' before initialization"));
+                }
+                match kind {
+                    1 => return self.type_error("Assignment to constant variable."),
+                    2 => {}
+                    _ => {
+                        let v = self.peek(0);
+                        self.set_slot(hops, slot, v);
+                    }
+                }
+            }
+            Op::InitLocal { hops, slot } => {
+                let v = self.pop();
+                self.set_slot(hops, slot, v);
+            }
+            Op::GetName(n) => {
+                let name = self.kname(n);
+                let env = self.cur_env();
+                match self.lookup_name(env, &name)? {
+                    Some(v) => self.push(v),
+                    None => return self.throw("ReferenceError", &alloc::format!("{} is not defined", name.to_rust())),
+                }
+            }
+            Op::GetNameStrict(n) => {
+                let name = self.kname(n);
+                let env = self.cur_env();
+                let b = self.resolve_binding(env, &name)?;
+                match self.get_binding(b, &name, true)? {
+                    Some(v) => self.push(v),
+                    None => return self.throw("ReferenceError", &alloc::format!("{} is not defined", name.to_rust())),
+                }
+            }
+            Op::SetName { name, strict } => {
+                let name = self.kname(name);
+                let v = self.peek(0);
+                let env = self.cur_env();
+                self.assign_name(env, &name, v, strict)?;
+            }
+            Op::TypeofName(n) => {
+                let name = self.kname(n);
+                let env = self.cur_env();
+                let t = match self.lookup_name(env, &name)? {
+                    Some(v) => self.type_of(&v),
+                    None => "undefined",
+                };
+                self.push(Value::str(t));
+            }
+            Op::DeleteName(n) => {
+                let name = self.kname(n);
+                let env = self.cur_env();
+                let b = self.resolve_binding(env, &name)?;
+                let r = self.delete_binding(b, &name)?;
+                self.push(Value::Bool(r));
+            }
+            Op::CheckGlobalLex(n) => {
+                let name = self.kname(n);
+                if self.global_lex.contains_key(&name) {
+                    return self.throw("SyntaxError", &alloc::format!("Identifier '{}' has already been declared", name.to_rust()));
+                }
+                let g = self.global;
+                if self.get_own_property(g, &PropKey::Str(name.clone())).is_some_and(|d| d.configurable == Some(false)) {
+                    return self.throw("SyntaxError", &alloc::format!("Cannot redeclare restricted global property '{}'", name.to_rust()));
+                }
+            }
+            Op::CheckGlobalVarName(n) => {
+                let name = self.kname(n);
+                if self.global_lex.contains_key(&name) {
+                    return self.throw("SyntaxError", &alloc::format!("Identifier '{}' has already been declared", name.to_rust()));
+                }
+            }
+            Op::CheckGlobalFn(n) => {
+                let name = self.kname(n);
+                if !self.can_declare_global_fn(&name) {
+                    return self.type_error(&alloc::format!("Cannot declare global function '{}'", name.to_rust()));
+                }
+            }
+            Op::CheckGlobalVar(n) => {
+                let name = self.kname(n);
+                if !self.can_declare_global_var(&name) {
+                    return self.type_error(&alloc::format!("Cannot declare global variable '{}'", name.to_rust()));
+                }
+            }
+            Op::AnnexBDeclare { name, declared, eval } => {
+                let name = self.kname(name);
+                let ok = self.annex_b_declare(&name, declared, eval)?;
+                self.push(Value::Bool(ok));
+            }
+            Op::AnnexBSetVar(n) => {
+                let v = self.pop();
+                let name = self.kname(n);
+                self.annex_b_set_var(&name, v)?;
+            }
+            Op::EvalCheckVar { name, in_params } => {
+                let name = self.kname(name);
+                self.eval_check_var(&name, in_params)?;
+            }
+            Op::EvalCheckGlobalFn(n) | Op::EvalCheckGlobalVar(n) => {
+                let name = self.kname(n);
+                if self.eval_var_env_is_global() {
+                    let ok = if matches!(op, Op::EvalCheckGlobalFn(_)) { self.can_declare_global_fn(&name) } else { self.can_declare_global_var(&name) };
+                    if !ok {
+                        return self.type_error(&alloc::format!("Cannot declare global binding '{}'", name.to_rust()));
+                    }
+                }
+            }
+            Op::DeclareGlobalVar(n) => {
+                let name = self.kname(n);
+                let k = PropKey::Str(name);
+                let g = self.global;
+                if self.get_own_property(g, &k).is_none() {
+                    self.define_own_property(g, k, Desc::data(Value::Undefined, true, true, false))?;
+                }
+            }
+            Op::DeclareGlobalFn(n) => {
+                let f = self.pop();
+                let name = self.kname(n);
+                let k = PropKey::Str(name);
+                let g = self.global;
+                let existing = self.get_own_property(g, &k);
+                let d = match existing {
+                    Some(e) if e.configurable == Some(false) => Desc { value: Some(f), ..Desc::default() },
+                    _ => Desc::data(f, true, true, false),
+                };
+                if !self.define_own_property(g, k, d)? {
+                    return self.type_error("Cannot redefine global function");
+                }
+            }
+            Op::DeclareGlobalLex { name, is_const } => {
+                let name = self.kname(name);
+                if self.global_lex.contains_key(&name) {
+                    return self.throw("SyntaxError", &alloc::format!("Identifier '{}' has already been declared", name.to_rust()));
+                }
+                let g = self.global;
+                if let Some(d) = self.get_own_property(g, &PropKey::Str(name.clone())) {
+                    if d.configurable == Some(false) {
+                        return self.throw("SyntaxError", &alloc::format!("Identifier '{}' has already been declared", name.to_rust()));
+                    }
+                }
+                self.global_lex.insert(name, (Value::Empty, is_const));
+            }
+            Op::InitGlobalLex(n) => {
+                let v = self.pop();
+                let name = self.kname(n);
+                match self.global_lex.get(&name).cloned() {
+                    Some((_, c)) => {
+                        self.global_lex.insert(name, (v, c));
+                    }
+                    None => {
+                        let env = self.cur_env();
+                        self.assign_name(env, &name, v, false)?;
+                    }
+                }
+            }
+            Op::GetProp(n) => {
+                let o = self.pop();
+                let k = PropKey::Str(self.kname(n));
+                let v = self.get_v(&o, &k)?;
+                self.push(v);
+            }
+            Op::GetPropKeep(n) => {
+                let o = self.peek(0);
+                let k = PropKey::Str(self.kname(n));
+                let v = self.get_v(&o, &k)?;
+                self.push(v);
+            }
+            Op::SetProp { name, strict } => {
+                let v = self.pop();
+                let o = self.pop();
+                let k = PropKey::Str(self.kname(name));
+                self.put(&o, k, v.clone(), strict)?;
+                self.push(v);
+            }
+            Op::GetElem => {
+                let kv = self.pop();
+                let o = self.pop();
+                if let (Value::Obj(oo), Value::Num(n)) = (&o, &kv) {
+                    if let Some(v) = self.fast_get_elem(*oo, *n) {
+                        self.push(v);
+                        return Ok(());
+                    }
+                }
+                if o.is_nullish() {
+                    return self.type_error("Cannot read properties of undefined or null");
+                }
+                let k = self.to_property_key(&kv)?;
+                let v = self.get_v(&o, &k)?;
+                self.push(v);
+            }
+            Op::GetElemKeep => {
+                let kv = self.pop();
+                let o = self.peek(0);
+                if o.is_nullish() {
+                    return self.type_error("Cannot read properties of undefined or null");
+                }
+                let k = self.to_property_key(&kv)?;
+                self.push(k.to_value());
+                let v = self.get_v(&o, &k)?;
+                self.push(v);
+            }
+            Op::SetElem { strict } => {
+                let v = self.pop();
+                let kv = self.pop();
+                let o = self.pop();
+                if let (Value::Obj(oo), Value::Num(n)) = (&o, &kv) {
+                    if self.fast_set_elem(*oo, *n, &v)? {
+                        self.push(v);
+                        return Ok(());
+                    }
+                }
+                if o.is_nullish() {
+                    return self.type_error("Cannot set properties of undefined or null");
+                }
+                let k = self.to_property_key(&kv)?;
+                self.put(&o, k, v.clone(), strict)?;
+                self.push(v);
+            }
+            Op::DeleteProp { name, strict } => {
+                let o = self.pop();
+                let oo = self.to_object(&o)?;
+                let k = PropKey::Str(self.kname(name));
+                let r = self.delete(oo, &k)?;
+                if !r && strict {
+                    return self.type_error("Cannot delete property");
+                }
+                self.push(Value::Bool(r));
+            }
+            Op::DeleteElem { strict } => {
+                let kv = self.pop();
+                let o = self.pop();
+                let oo = self.to_object(&o)?;
+                let k = self.to_property_key(&kv)?;
+                let r = self.delete(oo, &k)?;
+                if !r && strict {
+                    return self.type_error("Cannot delete property");
+                }
+                self.push(Value::Bool(r));
+            }
+            Op::Call(argc) => {
+                let n = argc as usize;
+                let args: Vec<Value> = {
+                    let Some(f) = self.frames.last_mut() else { return Ok(()) };
+                    let at = f.stack.len().saturating_sub(n);
+                    f.stack.split_off(at)
+                };
+                let this = self.pop();
+                let callee = self.pop();
+                self.call_value(callee, this, args)?;
+            }
+            Op::TailCall(argc) => {
+                let n = argc as usize;
+                let args: Vec<Value> = {
+                    let Some(f) = self.frames.last_mut() else { return Ok(()) };
+                    let at = f.stack.len().saturating_sub(n);
+                    f.stack.split_off(at)
+                };
+                let this = self.pop();
+                let callee = self.pop();
+                self.tail_call_value(callee, this, args)?;
+            }
+            Op::CallSpread => {
+                let arr = self.pop();
+                let this = self.pop();
+                let callee = self.pop();
+                let args = self.array_to_vec(&arr)?;
+                self.call_value(callee, this, args)?;
+            }
+            Op::New(argc) => {
+                let n = argc as usize;
+                let args: Vec<Value> = {
+                    let Some(f) = self.frames.last_mut() else { return Ok(()) };
+                    let at = f.stack.len().saturating_sub(n);
+                    f.stack.split_off(at)
+                };
+                let callee = self.pop();
+                self.new_value(callee, args)?;
+            }
+            Op::NewSpread => {
+                let arr = self.pop();
+                let callee = self.pop();
+                let args = self.array_to_vec(&arr)?;
+                self.new_value(callee, args)?;
+            }
+            Op::Throw => {
+                let v = self.pop();
+                return Err(v);
+            }
+            Op::Jump(t) => self.jump(t),
+            Op::JumpIfFalse(t) => {
+                let v = self.pop();
+                if !self.to_boolean(&v) {
+                    self.jump(t);
+                }
+            }
+            Op::JumpIfTrue(t) => {
+                let v = self.pop();
+                if self.to_boolean(&v) {
+                    self.jump(t);
+                }
+            }
+            Op::JumpIfFalseKeep(t) => {
+                if !self.to_boolean(&self.peek(0)) {
+                    self.jump(t);
+                } else {
+                    self.pop();
+                }
+            }
+            Op::JumpIfTrueKeep(t) => {
+                if self.to_boolean(&self.peek(0)) {
+                    self.jump(t);
+                } else {
+                    self.pop();
+                }
+            }
+            Op::JumpIfNotNullishKeep(t) => {
+                if !self.peek(0).is_nullish() {
+                    self.jump(t);
+                } else {
+                    self.pop();
+                }
+            }
+            Op::JumpIfNullishUndef(t) => {
+                if self.peek(0).is_nullish() {
+                    self.pop();
+                    self.push(Value::Undefined);
+                    self.jump(t);
+                }
+            }
+            Op::Bin(op) => {
+                let b = self.pop();
+                let a = self.pop();
+                let r = self.binary(op, a, b)?;
+                self.push(r);
+            }
+            Op::Unary(op) => {
+                let v = self.pop();
+                let r = self.unary(op, v)?;
+                self.push(r);
+            }
+            Op::Inc | Op::Dec => {
+                let v = self.pop();
+                let inc = matches!(op, Op::Inc);
+                let r = match v {
+                    Value::BigInt(b) => {
+                        let one = crate::bigint::BigInt::from_i64(1);
+                        Value::BigInt(Rc::new(if inc { b.add(&one) } else { b.sub(&one) }))
+                    }
+                    other => {
+                        let n = self.to_number(&other)?;
+                        Value::Num(if inc { n + 1.0 } else { n - 1.0 })
+                    }
+                };
+                self.push(r);
+            }
+            Op::ToNumeric => {
+                let v = self.pop();
+                let r = self.to_numeric(&v)?;
+                self.push(r);
+            }
+            Op::ToPropertyKey => {
+                let v = self.pop();
+                let k = self.to_property_key(&v)?;
+                self.push(k.to_value());
+            }
+            Op::ToStr => {
+                let v = self.pop();
+                let s = self.to_string(&v)?;
+                self.push(Value::Str(s));
+            }
+            Op::TypeOf => {
+                let v = self.pop();
+                let t = self.type_of(&v);
+                self.push(Value::str(t));
+            }
+            Op::NewObject => {
+                let o = self.plain_object();
+                self.push(Value::Obj(o));
+            }
+            Op::NewArray => {
+                let a = self.new_array(Vec::new());
+                self.push(Value::Obj(a));
+            }
+            Op::ArrayPush => {
+                let v = self.pop();
+                let a = self.peek(0);
+                if let Value::Obj(ao) = a {
+                    let len = self.array_len(ao) as u32;
+                    self.create_data(ao, PropKey::index(len), v)?;
+                }
+            }
+            Op::ArrayHole => {
+                let a = self.peek(0);
+                if let Value::Obj(ao) = a {
+                    let len = self.array_len(ao);
+                    if let Some(o) = self.obj_mut(ao) {
+                        if let Some(p) = o.props.get_mut(&PropKey::from_str("length")) {
+                            p.slot = Slot::Data(Value::Num(len + 1.0));
+                        }
+                    }
+                }
+            }
+            Op::ArraySpread => {
+                let src = self.pop();
+                let a = self.peek(0);
+                let items = self.iterate_to_vec(&src)?;
+                if let Value::Obj(ao) = a {
+                    for v in items {
+                        let len = self.array_len(ao) as u32;
+                        self.create_data(ao, PropKey::index(len), v)?;
+                    }
+                }
+            }
+            Op::DefineField(n) => {
+                let v = self.pop();
+                let o = self.peek(0);
+                if let Value::Obj(oo) = o {
+                    let k = PropKey::Str(self.kname(n));
+                    self.create_data(oo, k, v)?;
+                }
+            }
+            Op::DefineFieldElem => {
+                let v = self.pop();
+                let kv = self.pop();
+                let o = self.peek(0);
+                if let Value::Obj(oo) = o {
+                    let k = self.to_property_key(&kv)?;
+                    self.create_data(oo, k, v)?;
+                }
+            }
+            Op::DefineGetter(n) | Op::DefineSetter(n) => {
+                let f = self.pop();
+                let o = self.peek(0);
+                let k = PropKey::Str(self.kname(n));
+                self.define_accessor(&o, k, f, matches!(op, Op::DefineGetter(_)))?;
+            }
+            Op::DefineGetterElem | Op::DefineSetterElem => {
+                let f = self.pop();
+                let kv = self.pop();
+                let o = self.peek(0);
+                let k = self.to_property_key(&kv)?;
+                self.define_accessor(&o, k, f, matches!(op, Op::DefineGetterElem))?;
+            }
+            Op::CopyDataProps => {
+                let src = self.pop();
+                let t = self.peek(0);
+                if let Value::Obj(to) = t {
+                    self.copy_data_properties(to, &src, &[])?;
+                }
+            }
+            Op::CopyDataPropsExcept => {
+                let ex = self.pop();
+                let src = self.pop();
+                let t = self.peek(0);
+                let excluded = self.array_to_vec(&ex)?;
+                let mut keys = Vec::new();
+                for e in excluded {
+                    keys.push(self.to_property_key(&e)?);
+                }
+                if let Value::Obj(to) = t {
+                    self.copy_data_properties(to, &src, &keys)?;
+                }
+            }
+            Op::SetProtoLit => {
+                let p = self.pop();
+                let o = self.peek(0);
+                if let Value::Obj(oo) = o {
+                    match p {
+                        Value::Obj(po) => {
+                            self.set_prototype_of(oo, Some(po));
+                        }
+                        Value::Null => {
+                            self.set_prototype_of(oo, None);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Op::Closure(i) => {
+                let code = self.code();
+                let Some(t) = code.funcs.get(i as usize).cloned() else { return self.type_error("bad function") };
+                let env = self.cur_env();
+                let f = self.make_closure(&t, env);
+                self.push(Value::Obj(f));
+            }
+            Op::SetHome => {
+                let f = self.peek(0);
+                let o = self.peek(1);
+                self.set_home(&f, &o);
+            }
+            Op::SetHome2 => {
+                let f = self.peek(0);
+                let o = self.peek(2);
+                self.set_home(&f, &o);
+            }
+            Op::SetFnName(prefix) => {
+                let f = self.peek(0);
+                let k = self.peek(1);
+                if let Value::Obj(fo) = f {
+                    let mut name = match &k {
+                        Value::Sym(s) => match self.symbols.get(s.0 as usize).and_then(|i| i.description.clone()) {
+                            Some(d) => JsStr::from_str("[").concat(&d).concat(&JsStr::from_str("]")),
+                            None => JsStr::from_str(""),
+                        },
+                        other => self.to_string(other)?,
+                    };
+                    if prefix == 1 {
+                        name = JsStr::from_str("get ").concat(&name);
+                    } else if prefix == 2 {
+                        name = JsStr::from_str("set ").concat(&name);
+                    }
+                    if let Some(o) = self.obj_mut(fo) {
+                        o.props.insert(PropKey::from_str("name"), Prop::data(Value::Str(name), false, false, true));
+                    }
+                }
+            }
+            Op::PushEnv(i) => {
+                let code = self.code();
+                let info = code.scopes.get(i as usize).cloned();
+                let n = info.as_ref().map(|s| s.nslots).unwrap_or(0);
+                let cur = self.cur_env();
+                let e = self.alloc_env(Some(cur), n, info);
+                if let Some(f) = self.frames.last_mut() {
+                    f.env = e;
+                }
+            }
+            Op::PopEnv => {
+                let cur = self.cur_env();
+                let p = self.env(cur).and_then(|e| e.parent).unwrap_or(cur);
+                if let Some(f) = self.frames.last_mut() {
+                    f.env = p;
+                }
+            }
+            Op::CopyEnv => {
+                let cur = self.cur_env();
+                let (parent, slots, scope) = match self.env(cur) {
+                    Some(e) => (e.parent, e.slots.clone(), e.scope.clone()),
+                    None => return Ok(()),
+                };
+                let e = self.alloc_env(parent, 0, scope);
+                if let Some(en) = self.env_mut(e) {
+                    en.slots = slots;
+                }
+                if let Some(f) = self.frames.last_mut() {
+                    f.env = e;
+                }
+            }
+            Op::PushWith => {
+                let v = self.pop();
+                let o = self.to_object(&v)?;
+                let cur = self.cur_env();
+                let e = self.alloc_env(Some(cur), 0, None);
+                if let Some(en) = self.env_mut(e) {
+                    en.with_obj = Some(o);
+                }
+                if let Some(f) = self.frames.last_mut() {
+                    f.env = e;
+                }
+            }
+            Op::PushHandler(pc) => {
+                if let Some(f) = self.frames.last_mut() {
+                    let h = Handler { pc, stack: f.stack.len(), env: f.env };
+                    f.handlers.push(h);
+                }
+            }
+            Op::PopHandler => {
+                if let Some(f) = self.frames.last_mut() {
+                    f.handlers.pop();
+                }
+            }
+            Op::This { hops } => {
+                let v = self.get_slot(hops, 0);
+                if matches!(v, Value::Empty) {
+                    return self.throw("ReferenceError", "Must call super constructor in derived class before accessing 'this'");
+                }
+                self.push(v);
+            }
+            Op::GlobalThis => {
+                let g = self.global;
+                self.push(Value::Obj(g));
+            }
+            Op::NewTarget { hops } => {
+                let v = self.get_slot(hops, 1);
+                self.push(v);
+            }
+            Op::GetIterator => {
+                let v = self.pop();
+                let (it, next) = self.get_iterator(&v)?;
+                self.push(it);
+                self.push(next);
+            }
+            Op::IterStep { it, exit } => {
+                let iter = self.hidden(it);
+                let next = self.hidden(it + 1);
+                match self.iter_step(&iter, &next)? {
+                    Some(v) => self.push(v),
+                    None => self.jump(exit),
+                }
+            }
+            Op::IterNextOrUndef { it } => {
+                let done = self.hidden(it + 2).truthy();
+                if done {
+                    self.push(Value::Undefined);
+                } else {
+                    let iter = self.hidden(it);
+                    let next = self.hidden(it + 1);
+                    self.set_hidden(it + 2, Value::Bool(true));
+                    match self.iter_step(&iter, &next)? {
+                        Some(v) => {
+                            self.set_hidden(it + 2, Value::Bool(false));
+                            self.push(v)
+                        }
+                        None => self.push(Value::Undefined),
+                    }
+                }
+            }
+            Op::IterRest { it } => {
+                let mut items = Vec::new();
+                if !self.hidden(it + 2).truthy() {
+                    let iter = self.hidden(it);
+                    let next = self.hidden(it + 1);
+                    self.set_hidden(it + 2, Value::Bool(true));
+                    while let Some(v) = self.iter_step(&iter, &next)? {
+                        items.push(v);
+                    }
+                }
+                let a = self.new_array(items);
+                self.push(Value::Obj(a));
+            }
+            Op::IterClose { it } => {
+                if !self.hidden(it + 2).truthy() {
+                    let iter = self.hidden(it);
+                    self.set_hidden(it + 2, Value::Bool(true));
+                    self.iter_close(&iter)?;
+                }
+            }
+            Op::DisposeNew { slot } => {
+                let o = self.alloc(Object::new(None, Kind::DisposeStack(Vec::new())));
+                self.set_hidden(slot, Value::Obj(o));
+            }
+            Op::DisposeAdd { slot } => {
+                let v = self.frames.last().and_then(|f| f.stack.last().cloned()).unwrap_or(Value::Undefined);
+                if !v.is_nullish() {
+                    let Value::Obj(o) = v else { return self.type_error("using declarations need an object with a [Symbol.dispose] method") };
+                    let m = self.get(o, &PropKey::Sym(self.wk.dispose))?;
+                    if m.is_nullish() {
+                        return self.type_error("using declarations need an object with a [Symbol.dispose] method");
+                    }
+                    if !self.is_callable(&m) {
+                        return self.type_error("[Symbol.dispose] is not a function");
+                    }
+                    if let Value::Obj(st) = self.hidden(slot) {
+                        if let Some(Object { kind: Kind::DisposeStack(list), .. }) = self.obj_mut(st) {
+                            list.push((v, m));
+                        }
+                    }
+                }
+            }
+            Op::Dispose { slot } => {
+                let st = self.hidden(slot);
+                self.dispose_resources(&st, None)?;
+            }
+            Op::DisposeThrow { slot } => {
+                let exc = self.pop();
+                let st = self.hidden(slot);
+                self.dispose_resources(&st, Some(exc))?;
+            }
+            Op::IterCloseThrow { it } => {
+                let exc = self.pop();
+                if !self.hidden(it + 2).truthy() {
+                    let iter = self.hidden(it);
+                    self.set_hidden(it + 2, Value::Bool(true));
+                    let _ = self.iter_close(&iter);
+                    if self.fatal.is_some() {
+                        return Err(Value::Empty);
+                    }
+                }
+                return Err(exc);
+            }
+            Op::ForInStart => {
+                let v = self.pop();
+                let en = if v.is_nullish() {
+                    let p = self.intr.object_proto;
+                    let dummy = self.new_object(p);
+                    self.alloc(Object::new(None, Kind::ForIn { keys: Vec::new(), obj: dummy, next: 0 }))
+                } else {
+                    let o = self.to_object(&v)?;
+                    let keys = self.for_in_keys(o)?;
+                    self.alloc(Object::new(None, Kind::ForIn { keys, obj: o, next: 0 }))
+                };
+                self.push(Value::Obj(en));
+            }
+            Op::ForInNext { slot, exit } => {
+                let en = self.hidden(slot);
+                let Value::Obj(eo) = en else {
+                    self.jump(exit);
+                    return Ok(());
+                };
+                loop {
+                    let (k, obj) = match &mut self.obj_mut(eo).map(|o| &mut o.kind) {
+                        Some(Kind::ForIn { keys, obj, next }) => {
+                            if *next >= keys.len() {
+                                (None, *obj)
+                            } else {
+                                *next += 1;
+                                (Some(keys[*next - 1].clone()), *obj)
+                            }
+                        }
+                        _ => (None, ObjId(0)),
+                    };
+                    match k {
+                        None => {
+                            self.jump(exit);
+                            break;
+                        }
+                        Some(k) => {
+                            // Skip keys deleted during the enumeration.
+                            if self.has_property(obj, &k)? {
+                                self.push(k.to_value());
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Op::RequireObjectCoercible => {
+                if self.peek(0).is_nullish() {
+                    return self.type_error("Cannot destructure undefined or null");
+                }
+            }
+            Op::RegExpLit(b, f) => {
+                let (Value::Str(body), Value::Str(flags)) = (self.konst(b), self.konst(f)) else { return self.type_error("bad regular expression literal") };
+                let r = crate::regexp_builtins::literal(self, &body, &flags)?;
+                self.push(r);
+            }
+            Op::TemplateObject(i) => {
+                let code = self.code();
+                let key = Rc::as_ptr(&code) as usize ^ ((i as usize) << 48);
+                if let Some((_, o)) = self.template_cache.iter().find(|(k, _)| *k == key) {
+                    let o = *o;
+                    self.push(Value::Obj(o));
+                } else {
+                    let Some(t) = code.templates.get(i as usize).cloned() else { return self.type_error("bad template") };
+                    let cooked: Vec<Value> = t.cooked.iter().map(|c| match c {
+                        Some(s) => Value::Str(JsStr::from_units(s.clone())),
+                        None => Value::Undefined,
+                    }).collect();
+                    let raw: Vec<Value> = t.raw.iter().map(|s| Value::Str(JsStr::from_units(s.clone()))).collect();
+                    let ro = self.new_array(raw);
+                    self.freeze(ro);
+                    let co = self.new_array(cooked);
+                    if let Some(o) = self.obj_mut(co) {
+                        o.props.insert(PropKey::from_str("raw"), Prop::data(Value::Obj(ro), false, false, false));
+                    }
+                    self.freeze(co);
+                    self.template_cache.push((key, co));
+                    self.push(Value::Obj(co));
+                }
+            }
+            Op::Arguments => {
+                let args = self.frames.last().map(|f| f.args.clone()).unwrap_or_default();
+                let func = self.frames.last().and_then(|f| f.func);
+                let strict = match func.map(|f| &self.obj(f).kind) {
+                    Some(Kind::Function(c)) => c.template.strict || !c.template.simple_params,
+                    _ => true,
+                };
+                let a = self.make_arguments(args.clone(), func, strict);
+                if !strict {
+                    // Map each index to its parameter's slot (the last parameter of a name wins).
+                    let names: Vec<String> = match func.map(|f| &self.obj(f).kind) {
+                        Some(Kind::Function(c)) => c.template.ast.params.iter().map(|p| match &p.pattern {
+                            crate::ast::Pattern::Ident(n) => n.clone(),
+                            _ => String::new(),
+                        }).collect(),
+                        _ => Vec::new(),
+                    };
+                    let n = names.len().min(args.len());
+                    let mut map = vec![None; n];
+                    let mut seen: Vec<&String> = Vec::new();
+                    for i in (0..n).rev() {
+                        if !seen.contains(&&names[i]) {
+                            seen.push(&names[i]);
+                            map[i] = Some(3 + i as u32);
+                        }
+                    }
+                    let env = self.frames.last().map(|f| f.fn_env).unwrap_or(self.global_env);
+                    if let Some(o) = self.obj_mut(a) {
+                        o.kind = Kind::MappedArguments { env, map };
+                    }
+                }
+                self.push(Value::Obj(a));
+            }
+            Op::GetArg(i) => {
+                let v = self.frames.last().and_then(|f| f.args.get(i as usize).cloned()).unwrap_or(Value::Undefined);
+                self.push(v);
+            }
+            Op::RestArgs(i) => {
+                let v: Vec<Value> = self.frames.last().map(|f| f.args.iter().skip(i as usize).cloned().collect()).unwrap_or_default();
+                let a = self.new_array(v);
+                self.push(Value::Obj(a));
+            }
+            Op::ThrowRef(k) => {
+                let m = self.kname(k).to_rust();
+                return self.throw("ReferenceError", &m);
+            }
+            Op::SuperGet => {
+                let f = self.pop();
+                let k = self.pop();
+                let this = self.pop();
+                let home = match f {
+                    Value::Obj(fo) => match &self.obj(fo).kind {
+                        Kind::Function(c) => c.home,
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let Some(h) = home else { return self.type_error("'super' keyword unexpected here") };
+                let key = self.to_property_key(&k)?;
+                let v = match self.obj(h).proto {
+                    Some(p) => self.get_with_receiver(p, &key, this)?,
+                    None => return self.type_error("super: no prototype"),
+                };
+                self.push(v);
+            }
+            Op::SuperSet { strict } => {
+                let f = self.pop();
+                let v = self.pop();
+                let k = self.pop();
+                let this = self.pop();
+                let home = match f {
+                    Value::Obj(fo) => match &self.obj(fo).kind {
+                        Kind::Function(c) => c.home,
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let Some(h) = home else { return self.type_error("'super' keyword unexpected here") };
+                let key = self.to_property_key(&k)?;
+                let ok = match self.obj(h).proto {
+                    Some(p) => self.set(p, key, v.clone(), this)?,
+                    None => return self.type_error("super: no prototype"),
+                };
+                if !ok && strict {
+                    return self.type_error("Cannot assign to read only property");
+                }
+                self.push(v);
+            }
+            Op::CallEval { argc, flags } => {
+                let n = argc as usize;
+                let args: Vec<Value> = {
+                    let Some(f) = self.frames.last_mut() else { return Ok(()) };
+                    let at = f.stack.len().saturating_sub(n);
+                    f.stack.split_off(at)
+                };
+                let this = self.pop();
+                let callee = self.pop();
+                if callee.as_obj().is_some() && callee.as_obj() == self.intr.eval {
+                    self.direct_eval(args, flags & !TAIL_EVAL)?;
+                } else if flags & TAIL_EVAL != 0 {
+                    self.tail_call_value(callee, this, args)?;
+                } else {
+                    self.call_value(callee, this, args)?;
+                }
+            }
+            Op::CallEvalSpread { flags } => {
+                let arr = self.pop();
+                let this = self.pop();
+                let callee = self.pop();
+                let args = self.array_to_vec(&arr)?;
+                if callee.as_obj().is_some() && callee.as_obj() == self.intr.eval {
+                    self.direct_eval(args, flags)?;
+                } else {
+                    self.call_value(callee, this, args)?;
+                }
+            }
+            Op::DeclareEvalVar(n) | Op::DeclareEvalFn(n) => {
+                let name = self.kname(n);
+                let is_fn = matches!(op, Op::DeclareEvalFn(_));
+                let value = if is_fn { Some(self.pop()) } else { None };
+                self.declare_eval_binding(name, value)?;
+            }
+            Op::ThisDynamic | Op::NewTargetDynamic | Op::FnDynamic => {
+                let slot = match op {
+                    Op::ThisDynamic => 0,
+                    Op::NewTargetDynamic => 1,
+                    _ => 2,
+                };
+                let mut cur = Some(self.cur_env());
+                let mut found = None;
+                while let Some(e) = cur {
+                    let Some(en) = self.env(e) else { break };
+                    if en.scope.as_ref().is_some_and(|s| s.has_this) {
+                        found = Some(en.slots.get(slot).cloned().unwrap_or(Value::Undefined));
+                        break;
+                    }
+                    cur = en.parent;
+                }
+                let v = match (found, slot) {
+                    (Some(v), _) => v,
+                    (None, 0) => Value::Obj(self.global),
+                    (None, _) => Value::Undefined,
+                };
+                if slot == 0 && matches!(v, Value::Empty) {
+                    return self.throw("ReferenceError", "Must call super constructor in derived class before accessing 'this'");
+                }
+                self.push(v);
+            }
+            Op::ResolveRef(n) => {
+                let name = self.kname(n);
+                let env = self.cur_env();
+                let b = self.resolve_binding(env, &name)?;
+                self.push(b.to_value());
+            }
+            Op::RefThis => {
+                let r = self.pop();
+                let t = match Binding::from_value(&r) {
+                    Binding::Obj(o) if o != self.global => Value::Obj(o),
+                    _ => Value::Undefined,
+                };
+                self.push(t);
+            }
+            Op::GetNameRef { name: n, strict } => {
+                let b = Binding::from_value(&self.peek(0));
+                let name = self.kname(n);
+                let v = match self.get_binding(b, &name, strict)? {
+                    Some(v) => v,
+                    None => return self.throw("ReferenceError", &alloc::format!("{} is not defined", name.to_rust())),
+                };
+                self.push(v);
+            }
+            Op::SetNameRef { name, strict } => {
+                let v = self.pop();
+                let r = self.pop();
+                let name = self.kname(name);
+                self.put_binding(Binding::from_value(&r), &name, v.clone(), strict)?;
+                self.push(v);
+            }
+            Op::Debugger | Op::Nop => {}
+            Op::GetAsyncIterator => {
+                let v = self.pop();
+                let (it, next) = self.get_async_iterator(&v)?;
+                self.push(it);
+                self.push(next);
+            }
+            Op::AgAwaitIfReturn { skip } => {
+                let mode = self.peek(0);
+                if matches!(mode, Value::Num(m) if m == 2.0) {
+                    self.pop();
+                } else {
+                    self.jump(skip);
+                }
+            }
+            Op::AsyncYieldStarCall { it, ret_await, close_await } => {
+                let iter = self.hidden(it);
+                let next = self.hidden(it + 1);
+                let received = self.hidden(it + 2);
+                let mode = match self.hidden(it + 3) {
+                    Value::Num(m) => m as u8,
+                    _ => 0,
+                };
+                match mode {
+                    0 => {
+                        let r = self.call(&next, iter, &[received])?;
+                        self.push(r);
+                    }
+                    1 => {
+                        let m = self.get_method(&iter, "throw")?;
+                        if m.is_undefined() {
+                            let rm = self.get_method(&iter, "return")?;
+                            if rm.is_undefined() {
+                                return self.type_error("The iterator does not provide a 'throw' method");
+                            }
+                            let r = self.call(&rm, iter, &[])?;
+                            self.push(r);
+                            self.jump(close_await);
+                        } else {
+                            let r = self.call(&m, iter, &[received])?;
+                            self.push(r);
+                        }
+                    }
+                    _ => {
+                        let m = self.get_method(&iter, "return")?;
+                        if m.is_undefined() {
+                            self.push(received);
+                            self.jump(ret_await);
+                        } else {
+                            let r = self.call(&m, iter, &[received])?;
+                            self.push(r);
+                        }
+                    }
+                }
+            }
+            Op::AsyncYieldStarResult { it, exit, ret } => {
+                let inner = self.pop();
+                let mode = match self.hidden(it + 3) {
+                    Value::Num(m) => m as u8,
+                    _ => 0,
+                };
+                let Value::Obj(io) = inner else { return self.type_error("Iterator result is not an object") };
+                let done = self.get(io, &PropKey::from_str("done"))?;
+                let v = self.get(io, &PropKey::from_str("value"))?;
+                self.push(v);
+                if self.to_boolean(&done) {
+                    self.jump(if mode == 2 { ret } else { exit });
+                }
+            }
+            Op::AsyncYieldStarCloseCheck => {
+                let r = self.pop();
+                if !matches!(r, Value::Obj(_)) {
+                    return self.type_error("Iterator result is not an object");
+                }
+                return self.type_error("The iterator does not provide a 'throw' method");
+            }
+            Op::AsyncIterNext { it } => {
+                let iter = self.hidden(it);
+                let next = self.hidden(it + 1);
+                let r = self.call(&next, iter, &[])?;
+                self.push(r);
+            }
+            Op::AsyncIterResult { it, exit } => {
+                let r = self.pop();
+                let Value::Obj(ro) = r else { return self.type_error("Iterator result is not an object") };
+                let done = self.get(ro, &PropKey::from_str("done"))?;
+                if self.to_boolean(&done) {
+                    self.set_hidden(it + 2, Value::Bool(true));
+                    self.jump(exit);
+                } else {
+                    let v = self.get(ro, &PropKey::from_str("value"))?;
+                    self.push(v);
+                }
+            }
+            Op::AsyncIterReturn { it, skip } => {
+                if self.hidden(it + 2).truthy() {
+                    self.jump(skip);
+                    return Ok(());
+                }
+                self.set_hidden(it + 2, Value::Bool(true));
+                let iter = self.hidden(it);
+                let m = self.get_method(&iter, "return")?;
+                if m.is_undefined() {
+                    self.jump(skip);
+                } else {
+                    let r = self.call(&m, iter, &[])?;
+                    self.push(r);
+                }
+            }
+            Op::AsyncIterCheckObj => {
+                let r = self.pop();
+                if !matches!(r, Value::Obj(_)) {
+                    return self.type_error("Iterator result is not an object");
+                }
+            }
+            Op::AsyncIterReturnThrow { it, skip } => {
+                if self.hidden(it + 2).truthy() {
+                    self.jump(skip);
+                    return Ok(());
+                }
+                self.set_hidden(it + 2, Value::Bool(true));
+                let iter = self.hidden(it);
+                let r = match self.get_method(&iter, "return") {
+                    Ok(m) if !m.is_undefined() => self.call(&m, iter, &[]),
+                    Ok(_) => {
+                        self.jump(skip);
+                        return Ok(());
+                    }
+                    Err(e) => Err(e),
+                };
+                match r {
+                    Ok(v) => self.push(v),
+                    Err(e) => {
+                        if self.fatal.is_some() {
+                            return Err(e);
+                        }
+                        self.jump(skip);
+                    }
+                }
+            }
+            Op::GenResume { ret } => {
+                let mode = self.pop();
+                let v = self.pop();
+                match mode {
+                    Value::Num(m) if m == 1.0 => return Err(v),
+                    Value::Num(m) if m == 2.0 => {
+                        self.push(v);
+                        self.jump(ret);
+                    }
+                    _ => self.push(v),
+                }
+            }
+            Op::YieldStarStep { it, exit, ret } => {
+                let iter = self.hidden(it);
+                let next = self.hidden(it + 1);
+                let received = self.hidden(it + 2);
+                let mode = match self.hidden(it + 3) {
+                    Value::Num(m) => m as u8,
+                    _ => 0,
+                };
+                let inner = match mode {
+                    0 => self.call(&next, iter.clone(), &[received])?,
+                    1 => {
+                        let m = self.get_method(&iter, "throw")?;
+                        if m.is_undefined() {
+                            self.iter_close(&iter)?;
+                            return self.type_error("The iterator does not provide a 'throw' method");
+                        }
+                        self.call(&m, iter.clone(), &[received])?
+                    }
+                    _ => {
+                        let m = self.get_method(&iter, "return")?;
+                        if m.is_undefined() {
+                            self.push(received);
+                            self.jump(ret);
+                            return Ok(());
+                        }
+                        self.call(&m, iter.clone(), &[received])?
+                    }
+                };
+                let Value::Obj(io) = inner else { return self.type_error("Iterator result is not an object") };
+                let done = self.get(io, &PropKey::from_str("done"))?;
+                if self.to_boolean(&done) {
+                    let v = self.get(io, &PropKey::from_str("value"))?;
+                    self.push(v);
+                    self.jump(if mode == 2 { ret } else { exit });
+                } else {
+                    self.push(inner);
+                }
+            }
+            Op::MakeClass { has_heritage, name, name_from_stack } => {
+                let ctor = self.pop();
+                let heritage = if has_heritage { Some(self.pop()) } else { None };
+                let name_v = if name_from_stack { self.peek(0) } else { self.konst(name) };
+                self.make_class(ctor, heritage, name_v)?;
+            }
+            Op::DefineMethod { name, kind } => {
+                let f = self.pop();
+                let o = self.peek(0);
+                let k = PropKey::Str(self.kname(name));
+                self.define_method(&o, k, f, kind)?;
+            }
+            Op::DefineMethodElem { kind } => {
+                let f = self.pop();
+                let k = self.pop();
+                let o = self.peek(0);
+                let k = self.to_property_key(&k)?;
+                self.define_method(&o, k, f, kind)?;
+            }
+            Op::AddField { kind, is_static } => {
+                let init = self.pop();
+                let key = self.pop();
+                let proto = self.peek(0);
+                let fc = self.peek(1);
+                let home = if is_static { fc.clone() } else { proto };
+                if let Value::Obj(io) = init {
+                    self.set_home(&init, &home);
+                    if let Some(Object { kind: Kind::Function(c), .. }) = self.objects.get_mut(io.0 as usize).and_then(|x| x.as_mut()) {
+                        c.field_key = key.clone();
+                    }
+                }
+                let def = FieldDef { key, init: init.as_obj(), setter: None, kind, is_static };
+                self.push_field_def(&fc, def);
+            }
+            Op::AddPrivateMethod { hops, slot, kind, is_static } => {
+                let f = self.pop();
+                let proto = self.peek(0);
+                let fc = self.peek(1);
+                let home = if is_static { fc.clone() } else { proto };
+                self.set_home(&f, &home);
+                let pn = self.get_slot(hops, slot);
+                let Value::Obj(fco) = fc else { return Ok(()) };
+                if let Some(Object { kind: Kind::Function(c), .. }) = self.objects.get_mut(fco.0 as usize).and_then(|x| x.as_mut()) {
+                    let fo = f.as_obj();
+                    if kind == 0 {
+                        c.fields.push(FieldDef { key: pn, init: fo, setter: None, kind: 2, is_static });
+                    } else {
+                        let existing = c.fields.iter_mut().find(|d| d.kind == 3 && d.is_static == is_static && matches!((&d.key, &pn), (Value::Sym(a), Value::Sym(b)) if a == b));
+                        let d = match existing {
+                            Some(d) => d,
+                            None => {
+                                c.fields.push(FieldDef { key: pn, init: None, setter: None, kind: 3, is_static });
+                                match c.fields.last_mut() {
+                                    Some(d) => d,
+                                    None => return Ok(()),
+                                }
+                            }
+                        };
+                        if kind == 1 {
+                            d.init = fo;
+                        } else {
+                            d.setter = fo;
+                        }
+                    }
+                }
+            }
+            Op::FinishClass => {
+                let f = self.peek(0);
+                self.finish_class(&f)?;
+            }
+            Op::InitFields => {
+                let this = self.get_slot(0, 0);
+                let f = self.get_slot(0, 2);
+                self.initialize_instance_elements(&this, &f)?;
+            }
+            Op::FieldKey => {
+                let fo = self.frames.last().and_then(|f| f.func);
+                let k = match fo.map(|o| &self.obj(o).kind) {
+                    Some(Kind::Function(c)) => c.field_key.clone(),
+                    _ => Value::Undefined,
+                };
+                self.push(k);
+            }
+            Op::GetSuperCtor => {
+                let f = self.pop();
+                let p = match f {
+                    Value::Obj(o) => match self.obj(o).proto {
+                        Some(p) => Value::Obj(p),
+                        None => Value::Null,
+                    },
+                    _ => Value::Null,
+                };
+                self.push(p);
+            }
+            Op::SuperCall { argc, hops } => {
+                let n = argc as usize;
+                let mut args = Vec::with_capacity(n);
+                for _ in 0..n {
+                    args.push(self.pop());
+                }
+                args.reverse();
+                let func = self.pop();
+                let r = self.super_call(func, args, hops)?;
+                self.push(r);
+            }
+            Op::SuperCallSpread { hops } => {
+                let arr = self.pop();
+                let func = self.pop();
+                let args = self.array_to_vec(&arr)?;
+                let r = self.super_call(func, args, hops)?;
+                self.push(r);
+            }
+            Op::SuperCallDefault => {
+                let f = self.get_slot(0, 2);
+                let func = match f {
+                    Value::Obj(o) => match self.obj(o).proto {
+                        Some(p) => Value::Obj(p),
+                        None => Value::Null,
+                    },
+                    _ => Value::Null,
+                };
+                let args = self.frames.last().map(|f| f.args.clone()).unwrap_or_default();
+                let r = self.super_call(func, args, 0)?;
+                self.push(r);
+            }
+            Op::NewPrivateName { hops, slot, name, kind } => {
+                let d = self.kname(name);
+                let id = self.new_symbol(Some(d));
+                if let Some(si) = self.symbols.get_mut(id.0 as usize) {
+                    si.private = kind;
+                }
+                self.set_slot(hops, slot, Value::Sym(id));
+            }
+            Op::GetPrivate { hops, slot, keep } => {
+                let o = self.pop();
+                let pn = self.private_name(hops, slot);
+                let v = self.private_get(&o, &pn)?;
+                if keep {
+                    self.push(o);
+                }
+                self.push(v);
+            }
+            Op::SetPrivate { hops, slot } => {
+                let v = self.pop();
+                let o = self.pop();
+                let pn = self.private_name(hops, slot);
+                self.private_set(&o, &pn, v.clone())?;
+                self.push(v);
+            }
+            Op::HasPrivate { hops, slot } => {
+                let o = self.pop();
+                let pn = self.private_name(hops, slot);
+                let Value::Obj(oo) = o else { return self.type_error("Cannot use 'in' operator to search for a private field in a non-object") };
+                let Value::Sym(p) = pn else { return self.type_error("bad private name") };
+                let found = self.obj(oo).private.iter().any(|(n, _)| *n == p);
+                self.push(Value::Bool(found));
+            }
+            other => {
+                let what = match other {
+                    Op::Yield | Op::YieldDelegate | Op::Await | Op::InitialYield => "generators / async",
+                    _ => "operation",
+                };
+                return self.fatal(JsError::Unsupported(what.into()));
+            }
+        }
+        Ok(())
+    }
+
+    /// PerformEval for a direct call: compiles the code in the caller's context and pushes its frame.
+    fn direct_eval(&mut self, args: Vec<Value>, flags: u32) -> Res<()> {
+        let x = args.into_iter().next().unwrap_or(Value::Undefined);
+        let Value::Str(src) = x else {
+            self.push(x);
+            return Ok(());
+        };
+        let ctx = crate::parser::EvalCtx {
+            strict: flags & 1 != 0,
+            new_target: flags & 4 != 0,
+            super_prop: flags & 8 != 0,
+            super_call: flags & 16 != 0,
+            no_arguments: flags & 32 != 0,
+        };
+        let text = src.to_rust();
+        let privates = self.visible_private_names();
+        let prog = match crate::parser::parse_eval_privates(&text, ctx, self.limits.max_nesting, privates) {
+            Ok(p) => p,
+            Err(e) if e.unsupported => return self.fatal(JsError::Unsupported(e.msg)),
+            Err(e) => return self.throw("SyntaxError", &e.msg),
+        };
+        let global = flags & 2 != 0 && !prog.strict;
+        let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, flags & 64 != 0) {
+            Ok(c) => c,
+            Err(e) if e.0.starts_with('!') => return self.throw("SyntaxError", &e.0[1..]),
+            Err(e) => return self.fatal(JsError::Unsupported(e.0)),
+        };
+        let info = code.scopes.first().cloned();
+        let n = info.as_ref().map(|i| i.nslots).unwrap_or(0);
+        let cur = self.cur_env();
+        let env = self.alloc_env(Some(cur), n, info);
+        if self.frames.len() as u32 >= self.limits.max_call_depth {
+            return self.throw("RangeError", "Maximum call stack size exceeded");
+        }
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        Ok(())
+    }
+
+    /// Indirect eval and other global code from a string (the Function constructor): runs to completion.
+    pub fn eval_global(&mut self, text: &str, strict: bool) -> Res<Value> {
+        let ctx = crate::parser::EvalCtx { strict, ..Default::default() };
+        let prog = match crate::parser::parse_eval(text, ctx, self.limits.max_nesting) {
+            Ok(p) => p,
+            Err(e) if e.unsupported => return self.fatal(JsError::Unsupported(e.msg)),
+            Err(e) => return self.throw("SyntaxError", &e.msg),
+        };
+        let global = !prog.strict;
+        let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, false) {
+            Ok(c) => c,
+            Err(e) => return self.fatal(JsError::Unsupported(e.0)),
+        };
+        let info = code.scopes.first().cloned();
+        let n = info.as_ref().map(|i| i.nslots).unwrap_or(0);
+        let genv = self.global_env;
+        let env = self.alloc_env(Some(genv), n, info);
+        let depth = self.frames.len();
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        self.native_depth += 1;
+        let r = self.run(depth);
+        self.native_depth -= 1;
+        r
+    }
+
+    /// Runs `text` as a new Script (global declarations), from native code; returns its completion value.
+    pub fn eval_script_text(&mut self, text: &str) -> Res<Value> {
+        let prog = match crate::parser::parse_program(text, false, self.limits.max_nesting) {
+            Ok(p) => p,
+            Err(e) if e.unsupported => return self.fatal(JsError::Unsupported(e.msg)),
+            Err(e) => return self.throw("SyntaxError", &e.msg),
+        };
+        let code = match crate::compiler::Compiler::new().compile_script(&prog) {
+            Ok(c) => c,
+            Err(e) => return self.fatal(JsError::Unsupported(e.0)),
+        };
+        let info = code.scopes.first().cloned();
+        let n = info.as_ref().map(|i| i.nslots).unwrap_or(0);
+        let genv = self.global_env;
+        let env = self.alloc_env(Some(genv), n, info);
+        let depth = self.frames.len();
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None });
+        self.native_depth += 1;
+        let r = self.run(depth);
+        self.native_depth -= 1;
+        r
+    }
+
+    /// A `var` or function declared by sloppy direct eval code, in the nearest var scope.
+    fn can_declare_global_fn(&self, name: &JsStr) -> bool {
+        let g = self.global;
+        match self.get_own_property(g, &PropKey::Str(name.clone())) {
+            None => self.obj(g).extensible,
+            Some(d) if d.configurable == Some(true) => true,
+            Some(d) => !d.is_accessor() && d.writable == Some(true) && d.enumerable == Some(true),
+        }
+    }
+
+    fn can_declare_global_var(&self, name: &JsStr) -> bool {
+        let g = self.global;
+        self.get_own_property(g, &PropKey::Str(name.clone())).is_some() || self.obj(g).extensible
+    }
+
+    /// Whether the running eval code's variable environment is the global one (no function scope around it).
+    fn eval_var_env_is_global(&self) -> bool {
+        let mut cur = self.env(self.cur_env()).and_then(|e| e.parent);
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            if en.scope.as_ref().is_some_and(|s| s.var_scope) {
+                return false;
+            }
+            cur = en.parent;
+        }
+        true
+    }
+
+    /// EvalDeclarationInstantiation step 3: a `var` in sloppy eval may not hoist over a lexical binding between
+    /// the eval and its variable environment (Annex B.3.4: simple catch parameters excepted).
+    fn eval_check_var(&mut self, name: &JsStr, in_params: bool) -> Res<()> {
+        use crate::compiler::BKind;
+        let mut cur = self.env(self.cur_env()).and_then(|e| e.parent);
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            let parent = en.parent;
+            if en.with_obj.is_none() {
+                if let Some(sc) = &en.scope {
+                    let found = sc.names.iter().find(|(n, k, _)| n == name && *k != BKind::Hidden).map(|x| x.1);
+                    if sc.var_scope {
+                        let clash = match found {
+                            Some(BKind::Let | BKind::Const) => true,
+                            Some(_) => in_params && ((sc.has_this && name.to_rust() == "arguments") || matches!(found, Some(BKind::Param))),
+                            None => false,
+                        };
+                        if clash {
+                            return self.throw("SyntaxError", &alloc::format!("Identifier '{}' has already been declared", name.to_rust()));
+                        }
+                        return Ok(());
+                    }
+                    if matches!(found, Some(k) if k != BKind::CatchParam && k != BKind::SelfName) {
+                        return self.throw("SyntaxError", &alloc::format!("Identifier '{}' has already been declared", name.to_rust()));
+                    }
+                }
+            }
+            cur = parent;
+        }
+        if self.global_lex.contains_key(name) {
+            return self.throw("SyntaxError", &alloc::format!("Identifier '{}' has already been declared", name.to_rust()));
+        }
+        Ok(())
+    }
+
+    /// Annex B.3.3.2 (script) / B.3.3.3 (sloppy eval): whether a block function `name` gets a var binding in
+    /// the variable environment; creates it when needed (`declared` = already declared by a var / function).
+    fn annex_b_declare(&mut self, name: &JsStr, declared: bool, eval: bool) -> Res<bool> {
+        use crate::compiler::BKind;
+        let mut cur = self.env(self.cur_env()).and_then(|e| e.parent);
+        let mut var_env = None;
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            let parent = en.parent;
+            if en.with_obj.is_none() {
+                if let Some(sc) = &en.scope {
+                    if sc.var_scope {
+                        var_env = Some(e);
+                        break;
+                    }
+                    if sc.names.iter().any(|(n, k, _)| n == name && *k != BKind::Hidden && *k != BKind::CatchParam) {
+                        return Ok(false);
+                    }
+                }
+            }
+            cur = parent;
+        }
+        match var_env {
+            Some(e) => {
+                if !declared {
+                    let has = self.env(e).is_some_and(|en| {
+                        en.scope.as_ref().is_some_and(|sc| sc.names.iter().any(|(n, k, _)| n == name && *k != BKind::Hidden))
+                            || en.extra.iter().any(|(n, _)| n == name)
+                    });
+                    if !has {
+                        if let Some(en) = self.env_mut(e) {
+                            en.extra.push((name.clone(), Value::Undefined));
+                        }
+                    }
+                }
+                Ok(true)
+            }
+            None => {
+                if self.global_lex.contains_key(name) || !self.can_declare_global_var(name) {
+                    return Ok(false);
+                }
+                if !declared {
+                    let g = self.global;
+                    let k = PropKey::Str(name.clone());
+                    if self.get_own_property(g, &k).is_none() {
+                        self.define_own_property(g, k, Desc::data(Value::Undefined, true, true, eval))?;
+                    }
+                }
+                Ok(true)
+            }
+        }
+    }
+
+    /// Stores a block function's value in the variable environment's binding (Annex B.3.3).
+    fn annex_b_set_var(&mut self, name: &JsStr, v: Value) -> Res<()> {
+        let mut cur = Some(self.cur_env());
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            let parent = en.parent;
+            if en.with_obj.is_none() && en.scope.as_ref().is_some_and(|s| s.var_scope) {
+                let slot = en.scope.as_ref().and_then(|sc| sc.names.iter().find(|(n, k, _)| n == name && *k != crate::compiler::BKind::Hidden).map(|x| x.2 as usize));
+                if let Some(en) = self.env_mut(e) {
+                    match slot {
+                        Some(s) => {
+                            if let Some(x) = en.slots.get_mut(s) {
+                                *x = v;
+                            }
+                        }
+                        None => match en.extra.iter_mut().find(|(n, _)| n == name) {
+                            Some(x) => x.1 = v,
+                            None => en.extra.push((name.clone(), v)),
+                        },
+                    }
+                }
+                return Ok(());
+            }
+            cur = parent;
+        }
+        let g = self.global;
+        self.put(&Value::Obj(g), PropKey::Str(name.clone()), v, false)
+    }
+
+    fn declare_eval_binding(&mut self, name: JsStr, value: Option<Value>) -> Res<()> {
+        let mut cur = Some(self.cur_env());
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            let parent = en.parent;
+            if en.scope.as_ref().is_some_and(|s| s.var_scope) {
+                let sc = en.scope.clone();
+                if let Some(sc) = sc {
+                    if let Some((_, _, slot)) = sc.names.iter().find(|(n, k, _)| *n == name && *k != crate::compiler::BKind::Hidden) {
+                        if let Some(v) = value {
+                            if let Some(en) = self.env_mut(e) {
+                                if let Some(s) = en.slots.get_mut(*slot as usize) {
+                                    *s = v;
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
+                }
+                if let Some(en) = self.env_mut(e) {
+                    match en.extra.iter_mut().find(|(n, _)| *n == name) {
+                        Some(x) => {
+                            if let Some(v) = value {
+                                x.1 = v;
+                            }
+                        }
+                        None => en.extra.push((name, value.unwrap_or(Value::Undefined))),
+                    }
+                }
+                return Ok(());
+            }
+            cur = parent;
+        }
+        // No function scope: the global object.
+        let g = self.global;
+        let k = PropKey::Str(name);
+        match value {
+            Some(v) => {
+                let existing = self.get_own_property(g, &k);
+                let d = match existing {
+                    Some(e) if e.configurable == Some(false) => Desc { value: Some(v), ..Desc::default() },
+                    _ => Desc::data(v, true, true, true),
+                };
+                self.define_or_throw(g, k, d)?;
+            }
+            None => {
+                if self.get_own_property(g, &k).is_none() {
+                    self.define_own_property(g, k, Desc::data(Value::Undefined, true, true, true))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ classes (15.7)
+
+    /// ClassDefinitionEvaluation steps for the constructor: [[Prototype]]s, `prototype`, `constructor`, name.
+    /// Pushes F and the prototype object.
+    fn make_class(&mut self, ctor: Value, heritage: Option<Value>, name: Value) -> Res<()> {
+        let Value::Obj(f) = ctor else { return self.type_error("bad class constructor") };
+        let (proto_parent, ctor_parent) = match heritage.clone() {
+            None => (self.intr.object_proto, self.intr.function_proto),
+            Some(Value::Null) => (None, self.intr.function_proto),
+            Some(h) => {
+                if !self.is_constructor(&h) {
+                    return self.type_error("Class extends value is not a constructor or null");
+                }
+                let Value::Obj(ho) = h else { return self.type_error("Class extends value is not a constructor or null") };
+                let pp = self.get(ho, &PropKey::from_str("prototype"))?;
+                match pp {
+                    Value::Obj(p) => (Some(p), Some(ho)),
+                    Value::Null => (None, Some(ho)),
+                    _ => return self.type_error("Class extends value does not have valid prototype property"),
+                }
+            }
+        };
+        let derived = heritage.is_some();
+        let proto = self.new_object(proto_parent);
+        let name = match &name {
+            Value::Sym(s) => match self.symbols.get(s.0 as usize).and_then(|i| i.description.clone()) {
+                Some(d) if self.symbols.get(s.0 as usize).is_some_and(|i| i.private != 0) => d,
+                Some(d) => JsStr::from_str("[").concat(&d).concat(&JsStr::from_str("]")),
+                None => JsStr::from_str(""),
+            },
+            Value::Str(s) => s.clone(),
+            other => self.to_string(other)?,
+        };
+        if let Some(o) = self.obj_mut(f) {
+            o.proto = ctor_parent;
+            if let Kind::Function(c) = &mut o.kind {
+                c.is_class_ctor = true;
+                c.home = Some(proto);
+                c.ctor = if derived { CtorKind::Derived } else { CtorKind::Base };
+            }
+            o.props.insert(PropKey::from_str("name"), Prop::data(Value::Str(name), false, false, true));
+            o.props.insert(PropKey::from_str("prototype"), Prop::data(Value::Obj(proto), false, false, false));
+        }
+        if let Some(po) = self.obj_mut(proto) {
+            po.props.insert(PropKey::from_str("constructor"), Prop::data(Value::Obj(f), true, false, true));
+        }
+        self.push(Value::Obj(f));
+        self.push(Value::Obj(proto));
+        Ok(())
+    }
+
+    fn define_method(&mut self, o: &Value, k: PropKey, f: Value, kind: u8) -> Res<()> {
+        let Value::Obj(oo) = o else { return Ok(()) };
+        let d = match kind {
+            1 => Desc { get: Some(f.as_obj()), enumerable: Some(false), configurable: Some(true), ..Desc::default() },
+            2 => Desc { set: Some(f.as_obj()), enumerable: Some(false), configurable: Some(true), ..Desc::default() },
+            _ => Desc::data(f, true, false, true),
+        };
+        self.define_or_throw(*oo, k, d)
+    }
+
+    fn push_field_def(&mut self, f: &Value, def: FieldDef) {
+        let Value::Obj(fo) = f else { return };
+        if let Some(o) = self.obj_mut(*fo) {
+            if let Kind::Function(c) = &mut o.kind {
+                c.fields.push(def);
+            }
+        }
+    }
+
+    fn class_fields(&self, f: &Value) -> Vec<FieldDef> {
+        match f {
+            Value::Obj(fo) => match &self.obj(*fo).kind {
+                Kind::Function(c) => c.fields.clone(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    /// The end of ClassDefinitionEvaluation: static private methods, then static fields and blocks.
+    fn finish_class(&mut self, f: &Value) -> Res<()> {
+        let Value::Obj(fo) = f else { return Ok(()) };
+        let mut statics = Vec::new();
+        if let Some(o) = self.obj_mut(*fo) {
+            if let Kind::Function(c) = &mut o.kind {
+                let all = core::mem::take(&mut c.fields);
+                for d in all {
+                    if d.is_static {
+                        statics.push(d);
+                    } else {
+                        c.fields.push(d);
+                    }
+                }
+            }
+        }
+        let base = self.roots.len();
+        for d in &statics {
+            d.trace(&mut self.roots);
+        }
+        let r = self.finish_class_inner(f, &statics);
+        self.roots.truncate(base);
+        r
+    }
+
+    fn finish_class_inner(&mut self, f: &Value, statics: &[FieldDef]) -> Res<()> {
+        for d in statics.iter().filter(|d| d.kind == 2 || d.kind == 3) {
+            self.private_method_add(f, d)?;
+        }
+        for d in statics.iter().filter(|d| d.kind != 2 && d.kind != 3) {
+            if d.kind == 5 {
+                if let Some(b) = d.init {
+                    self.call(&Value::Obj(b), f.clone(), &[])?;
+                }
+            } else {
+                self.define_field(f, d)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// InitializeInstanceElements(O, constructor).
+    pub fn initialize_instance_elements(&mut self, o: &Value, ctor: &Value) -> Res<()> {
+        let defs = self.class_fields(ctor);
+        if defs.is_empty() {
+            return Ok(());
+        }
+        for d in defs.iter().filter(|d| d.kind == 2 || d.kind == 3) {
+            self.private_method_add(o, d)?;
+        }
+        for d in defs.iter().filter(|d| d.kind == 0 || d.kind == 1) {
+            self.define_field(o, d)?;
+        }
+        Ok(())
+    }
+
+    fn private_method_add(&mut self, o: &Value, d: &FieldDef) -> Res<()> {
+        let (Value::Obj(oo), Value::Sym(pn)) = (o, &d.key) else { return Ok(()) };
+        if self.obj(*oo).private.iter().any(|(n, _)| n == pn) {
+            return self.type_error("Cannot initialize private methods of class twice on the same object");
+        }
+        if !self.obj(*oo).extensible {
+            return self.type_error("Cannot add private methods to a non-extensible object");
+        }
+        let slot = if d.kind == 2 {
+            Slot::Data(d.init.map(Value::Obj).unwrap_or(Value::Undefined))
+        } else {
+            Slot::Accessor { get: d.init, set: d.setter }
+        };
+        let pn = *pn;
+        if let Some(obj) = self.obj_mut(*oo) {
+            obj.private.push((pn, slot));
+        }
+        Ok(())
+    }
+
+    /// DefineField(receiver, fieldRecord).
+    fn define_field(&mut self, o: &Value, d: &FieldDef) -> Res<()> {
+        let v = match d.init {
+            Some(i) => self.call(&Value::Obj(i), o.clone(), &[])?,
+            None => Value::Undefined,
+        };
+        let Value::Obj(oo) = o else { return Ok(()) };
+        if d.kind == 1 {
+            let Value::Sym(pn) = d.key else { return Ok(()) };
+            if self.obj(*oo).private.iter().any(|(n, _)| *n == pn) {
+                return self.type_error("Cannot initialize a private field twice on the same object");
+            }
+            if !self.obj(*oo).extensible {
+                return self.type_error("Cannot add private fields to a non-extensible object");
+            }
+            if let Some(obj) = self.obj_mut(*oo) {
+                obj.private.push((pn, Slot::Data(v)));
+            }
+            return Ok(());
+        }
+        let k = self.to_property_key(&d.key)?;
+        if !self.create_data(*oo, k, v)? {
+            return self.type_error("Cannot define class field");
+        }
+        Ok(())
+    }
+
+    fn private_desc(&self, pn: &Value) -> String {
+        match pn {
+            Value::Sym(s) => self.symbols.get(s.0 as usize).and_then(|i| i.description.clone()).map(|d| d.to_rust()).unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    /// PrivateGet(O, P).
+    fn private_get(&mut self, o: &Value, pn: &Value) -> Res<Value> {
+        let (Value::Obj(oo), Value::Sym(p)) = (o, pn) else {
+            let m = alloc::format!("Cannot read private member {} from a non-object", self.private_desc(pn));
+            return self.type_error(&m);
+        };
+        let slot = self.obj(*oo).private.iter().find(|(n, _)| n == p).map(|(_, s)| s.clone());
+        match slot {
+            None => {
+                let m = alloc::format!("Cannot read private member {} from an object whose class did not declare it", self.private_desc(pn));
+                self.type_error(&m)
+            }
+            Some(Slot::Data(v)) => Ok(v),
+            Some(Slot::Accessor { get: Some(g), .. }) => self.call(&Value::Obj(g), o.clone(), &[]),
+            Some(Slot::Accessor { get: None, .. }) => {
+                let m = alloc::format!("'{}' was defined without a getter", self.private_desc(pn));
+                self.type_error(&m)
+            }
+        }
+    }
+
+    /// PrivateSet(O, P, value).
+    fn private_set(&mut self, o: &Value, pn: &Value, v: Value) -> Res<()> {
+        let (Value::Obj(oo), Value::Sym(p)) = (o, pn) else {
+            let m = alloc::format!("Cannot write private member {} to a non-object", self.private_desc(pn));
+            return self.type_error(&m);
+        };
+        let p = *p;
+        let kind = self.symbols.get(p.0 as usize).map(|i| i.private).unwrap_or(0);
+        let oo = *oo;
+        let Some(i) = self.obj(oo).private.iter().position(|(n, _)| *n == p) else {
+            let m = alloc::format!("Cannot write private member {} to an object whose class did not declare it", self.private_desc(pn));
+            return self.type_error(&m);
+        };
+        match self.obj(oo).private.get(i).map(|(_, s)| s.clone()) {
+            Some(Slot::Data(_)) if kind == 2 => {
+                let m = alloc::format!("Private method {} is not writable", self.private_desc(pn));
+                self.type_error(&m)
+            }
+            Some(Slot::Data(_)) => {
+                if let Some(obj) = self.obj_mut(oo) {
+                    if let Some(e) = obj.private.get_mut(i) {
+                        e.1 = Slot::Data(v);
+                    }
+                }
+                Ok(())
+            }
+            Some(Slot::Accessor { set: Some(s), .. }) => {
+                self.call(&Value::Obj(s), o.clone(), &[v])?;
+                Ok(())
+            }
+            _ => {
+                let m = alloc::format!("'{}' was defined without a setter", self.private_desc(pn));
+                self.type_error(&m)
+            }
+        }
+    }
+
+    /// GetMethod(V, @@sym).
+    pub fn get_method_sym(&mut self, v: &Value, sym: SymId) -> Res<Value> {
+        let m = self.get_v(v, &PropKey::Sym(sym))?;
+        if m.is_nullish() {
+            return Ok(Value::Undefined);
+        }
+        if !self.is_callable(&m) {
+            return self.type_error("method is not a function");
+        }
+        Ok(m)
+    }
+
+    /// GetMethod(V, P): undefined when absent, TypeError when not callable.
+    pub fn get_method(&mut self, v: &Value, name: &str) -> Res<Value> {
+        let m = self.get_v(v, &PropKey::from_str(name))?;
+        if m.is_nullish() {
+            return Ok(Value::Undefined);
+        }
+        if !self.is_callable(&m) {
+            let msg = alloc::format!("{name} is not a function");
+            return self.type_error(&msg);
+        }
+        Ok(m)
+    }
+
+    /// Private names of the classes around the running code (for direct eval), without `#`.
+    fn visible_private_names(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur = Some(self.cur_env());
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            if let Some(sc) = &en.scope {
+                for (n, k, _) in &sc.names {
+                    if *k == crate::compiler::BKind::Private {
+                        let r = n.to_rust();
+                        let r = r.strip_prefix('#').unwrap_or(&r).into();
+                        if !out.contains(&r) {
+                            out.push(r);
+                        }
+                    }
+                }
+            }
+            cur = en.parent;
+        }
+        out
+    }
+
+    /// The private name bound at (hops, slot); hops = u32::MAX: looked up by the name constant `slot`.
+    fn private_name(&self, hops: u32, slot: u32) -> Value {
+        if hops != u32::MAX {
+            return self.get_slot(hops, slot);
+        }
+        let name = self.kname(slot);
+        let mut cur = Some(self.cur_env());
+        while let Some(e) = cur {
+            let Some(en) = self.env(e) else { break };
+            if let Some(sc) = &en.scope {
+                if let Some((_, _, s)) = sc.names.iter().find(|(n, k, _)| *k == crate::compiler::BKind::Private && *n == name) {
+                    return en.slots.get(*s as usize).cloned().unwrap_or(Value::Undefined);
+                }
+            }
+            cur = en.parent;
+        }
+        Value::Undefined
+    }
+
+    /// The function environment `hops` up (u32::MAX: the nearest one, found at run time).
+    fn fn_env_at(&self, hops: u32) -> Option<EnvId> {
+        if hops != u32::MAX {
+            return Some(self.env_at(self.cur_env(), hops));
+        }
+        let mut cur = Some(self.cur_env());
+        while let Some(e) = cur {
+            let en = self.env(e)?;
+            if en.scope.as_ref().is_some_and(|s| s.has_this) {
+                return Some(e);
+            }
+            cur = en.parent;
+        }
+        None
+    }
+
+    /// SuperCall evaluation (13.3.7.1) after the arguments: Construct, BindThisValue, InitializeInstanceElements.
+    fn super_call(&mut self, func: Value, args: Vec<Value>, hops: u32) -> Res<Value> {
+        let Some(fe) = self.fn_env_at(hops) else { return self.throw("SyntaxError", "'super' keyword unexpected here") };
+        let (nt, active) = match self.env(fe) {
+            Some(e) => (e.slots.get(1).cloned().unwrap_or(Value::Undefined), e.slots.get(2).cloned().unwrap_or(Value::Undefined)),
+            None => (Value::Undefined, Value::Undefined),
+        };
+        if !self.is_constructor(&func) {
+            return self.type_error("Super constructor is not a constructor");
+        }
+        let Value::Obj(nto) = nt else { return self.throw("SyntaxError", "'super' keyword unexpected here") };
+        let result = self.construct(&func, &args, Some(nto))?;
+        let bound = self.env(fe).and_then(|e| e.slots.first().cloned()).unwrap_or(Value::Undefined);
+        if !matches!(bound, Value::Empty) {
+            return self.throw("ReferenceError", "Super constructor may only be called once");
+        }
+        if let Some(e) = self.env_mut(fe) {
+            if let Some(s) = e.slots.first_mut() {
+                *s = result.clone();
+            }
+        }
+        self.initialize_instance_elements(&result, &active)?;
+        Ok(result)
+    }
+
+    fn set_home(&mut self, f: &Value, o: &Value) {
+        if let (Value::Obj(fo), Value::Obj(oo)) = (f, o) {
+            let oo = *oo;
+            if let Some(obj) = self.obj_mut(*fo) {
+                if let Kind::Function(c) = &mut obj.kind {
+                    c.home = Some(oo);
+                }
+            }
+        }
+    }
+
+    fn define_accessor(&mut self, o: &Value, k: PropKey, f: Value, getter: bool) -> Res<()> {
+        let Value::Obj(oo) = o else { return Ok(()) };
+        let fo = f.as_obj();
+        let d = if getter {
+            Desc { get: Some(fo), enumerable: Some(true), configurable: Some(true), ..Desc::default() }
+        } else {
+            Desc { set: Some(fo), enumerable: Some(true), configurable: Some(true), ..Desc::default() }
+        };
+        self.define_or_throw(*oo, k, d)
+    }
+
+    pub fn freeze(&mut self, o: ObjId) {
+        self.array_spill(o);
+        if let Some(obj) = self.obj_mut(o) {
+            obj.extensible = false;
+            let keys = obj.props.keys();
+            for k in keys {
+                if let Some(p) = obj.props.get_mut(&k) {
+                    p.configurable = false;
+                    if matches!(p.slot, Slot::Data(_)) {
+                        p.writable = false;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn copy_data_properties(&mut self, target: ObjId, src: &Value, excluded: &[PropKey]) -> Res<()> {
+        if src.is_nullish() {
+            return Ok(());
+        }
+        let from = self.to_object(src)?;
+        let keys = self.own_keys(from)?;
+        for k in keys {
+            if excluded.contains(&k) {
+                continue;
+            }
+            if let Some(d) = self.get_own_property(from, &k) {
+                if d.enumerable == Some(true) {
+                    let v = self.get(from, &k)?;
+                    self.create_data(target, k, v)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn for_in_keys(&mut self, o: ObjId) -> Res<Vec<PropKey>> {
+        let mut out: Vec<PropKey> = Vec::new();
+        let mut seen: Vec<PropKey> = Vec::new();
+        let mut cur = Some(o);
+        while let Some(c) = cur {
+            let keys = self.own_keys(c)?;
+            for k in keys {
+                if let PropKey::Sym(_) = k {
+                    continue;
+                }
+                if seen.contains(&k) {
+                    continue;
+                }
+                seen.push(k.clone());
+                if let Some(d) = self.get_own_property(c, &k) {
+                    if d.enumerable == Some(true) {
+                        out.push(k);
+                    }
+                }
+            }
+            cur = self.obj(c).proto;
+        }
+        Ok(out)
+    }
+
+    pub fn make_arguments(&mut self, args: Vec<Value>, func: Option<ObjId>, strict: bool) -> ObjId {
+        let p = self.intr.object_proto;
+        let a = self.alloc(Object::new(p, Kind::Arguments));
+        let n = args.len();
+        let values = self.intr.array_values;
+        let tte = self.intr.throw_type_error;
+        let iter = self.wk.iterator;
+        if let Some(o) = self.obj_mut(a) {
+            for (i, v) in args.into_iter().enumerate() {
+                o.props.insert(PropKey::index(i as u32), Prop::data(v, true, true, true));
+            }
+            o.props.insert(PropKey::from_str("length"), Prop::data(Value::Num(n as f64), true, false, true));
+            if let Some(v) = values {
+                o.props.insert(PropKey::Sym(iter), Prop::data(Value::Obj(v), true, false, true));
+            }
+            if strict {
+                o.props.insert(PropKey::from_str("callee"), Prop { slot: Slot::Accessor { get: tte, set: tte }, writable: false, enumerable: false, configurable: false });
+            } else if let Some(f) = func {
+                o.props.insert(PropKey::from_str("callee"), Prop::data(Value::Obj(f), true, false, true));
+            }
+        }
+        a
+    }
+
+    pub fn array_to_vec(&mut self, a: &Value) -> Res<Vec<Value>> {
+        let Value::Obj(o) = a else { return Ok(Vec::new()) };
+        let len = self.array_len(*o) as u32;
+        let mut out = Vec::with_capacity(len as usize);
+        for i in 0..len {
+            out.push(self.get(*o, &PropKey::index(i))?);
+        }
+        Ok(out)
+    }
+
+    fn unary(&mut self, op: crate::ast::UnaryOp, v: Value) -> Res<Value> {
+        use crate::ast::UnaryOp::*;
+        Ok(match op {
+            Not => Value::Bool(!self.to_boolean(&v)),
+            Void => Value::Undefined,
+            Plus => Value::Num(self.to_number(&v)?),
+            Neg => match self.to_numeric(&v)? {
+                Value::BigInt(b) => Value::BigInt(Rc::new(b.negate())),
+                Value::Num(n) => Value::Num(-n),
+                _ => Value::Num(f64::NAN),
+            },
+            BitNot => match self.to_numeric(&v)? {
+                Value::BigInt(b) => Value::BigInt(Rc::new(b.negate().sub(&crate::bigint::BigInt::from_i64(1)))),
+                Value::Num(n) => Value::Num(!to_int32(n) as f64),
+                _ => Value::Num(f64::NAN),
+            },
+            TypeOf => Value::str(self.type_of(&v)),
+            Delete => Value::Bool(true),
+        })
+    }
+
+    /// A call from the interpreter: closures get a new frame (no host recursion).
+    /// A call in tail position: when the callee is a plain function, its frame replaces the current one.
+    fn tail_call_value(&mut self, callee: Value, this: Value, args: Vec<Value>) -> Res<()> {
+        let plain = match &callee {
+            Value::Obj(fo) => matches!(&self.obj(*fo).kind, Kind::Function(c) if !c.is_class_ctor && !c.template.is_generator && !c.template.is_async),
+            _ => false,
+        };
+        let replace = plain && self.frames.last().is_some_and(|f| !f.is_construct && f.handlers.is_empty());
+        let before = self.frames.len();
+        self.call_value(callee, this, args)?;
+        if replace && self.frames.len() == before + 1 && before >= 1 {
+            if let Some(new) = self.frames.pop() {
+                self.frames.pop();
+                self.frames.push(new);
+            }
+        }
+        Ok(())
+    }
+
+    fn call_value(&mut self, callee: Value, this: Value, args: Vec<Value>) -> Res<()> {
+        if let Value::Obj(fo) = &callee {
+            if let Kind::Function(c) = &self.obj(*fo).kind {
+                if c.is_class_ctor {
+                    return self.type_error("Class constructor cannot be invoked without 'new'");
+                }
+                return self.push_call_frame(*fo, this, args, None);
+            }
+        }
+        if !self.is_callable(&callee) {
+            return self.type_error(&alloc::format!("{} is not a function", self.type_of(&callee)));
+        }
+        let r = self.call(&callee, this, &args)?;
+        self.push(r);
+        Ok(())
+    }
+
+    fn new_value(&mut self, callee: Value, args: Vec<Value>) -> Res<()> {
+        if !self.is_constructor(&callee) {
+            return self.type_error("not a constructor");
+        }
+        if let Value::Obj(fo) = &callee {
+            if let Kind::Function(_) = &self.obj(*fo).kind {
+                let fo = *fo;
+                return self.push_call_frame(fo, Value::Undefined, args, Some(fo));
+            }
+        }
+        let r = self.construct(&callee, &args, None)?;
+        self.push(r);
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ garbage collector
+
+    /// Mark and sweep over objects and environments. Roots: global, intrinsics, frames, global lexicals.
+    pub fn gc(&mut self) {
+        self.allocs_since_gc = 0;
+        let mut vals: Vec<Value> = Vec::new();
+        let mut envs: Vec<EnvId> = Vec::new();
+        vals.push(Value::Obj(self.global));
+        if let Some(d) = self.htmldda {
+            vals.push(Value::Obj(d));
+        }
+        envs.push(self.global_env);
+        for (v, _) in self.global_lex.values() {
+            vals.push(v.clone());
+        }
+        for f in &self.frames {
+            f.trace(&mut vals, &mut envs);
+        }
+        vals.extend(self.roots.iter().cloned());
+        for (_, o) in &self.template_cache {
+            vals.push(Value::Obj(*o));
+        }
+        for o in self.host_objects.values() {
+            vals.push(Value::Obj(*o));
+        }
+        let i = &self.intr;
+        for o in [i.object_proto, i.function_proto, i.array_proto, i.string_proto, i.number_proto, i.boolean_proto, i.symbol_proto, i.bigint_proto, i.error_proto, i.iterator_proto, i.array_iter_proto, i.array_values, i.throw_type_error, i.eval, i.generator_proto, i.generator_function_proto, i.promise_proto, i.promise_ctor, i.async_function_proto, i.async_generator_proto, i.async_generator_function_proto, i.async_from_sync_proto, i.async_iterator_proto, i.map_proto, i.set_proto, i.weakmap_proto, i.weakset_proto, i.map_iter_proto, i.set_iter_proto, i.weakref_proto, i.finreg_proto].into_iter().flatten() {
+            vals.push(Value::Obj(o));
+        }
+        for j in &self.jobs {
+            j.trace(&mut vals);
+        }
+        for (_, a, b) in &i.errors {
+            vals.push(Value::Obj(*a));
+            vals.push(Value::Obj(*b));
+        }
+        loop {
+            if let Some(v) = vals.pop() {
+                if let Value::Obj(o) = v {
+                    let Some(Some(obj)) = self.objects.get_mut(o.0 as usize) else { continue };
+                    if obj.mark {
+                        continue;
+                    }
+                    obj.mark = true;
+                    let obj = &self.objects[o.0 as usize];
+                    if let Some(obj) = obj {
+                        trace_object(obj, &mut vals, &mut envs);
+                    }
+                }
+                continue;
+            }
+            if let Some(e) = envs.pop() {
+                let Some(Some(env)) = self.envs.get_mut(e.0 as usize) else { continue };
+                if env.mark {
+                    continue;
+                }
+                env.mark = true;
+                if let Some(p) = env.parent {
+                    envs.push(p);
+                }
+                if let Some(w) = env.with_obj {
+                    vals.push(Value::Obj(w));
+                }
+                vals.extend(env.slots.iter().cloned());
+                vals.extend(env.extra.iter().map(|(_, v)| v.clone()));
+                continue;
+            }
+            break;
+        }
+        for (i, slot) in self.objects.iter_mut().enumerate() {
+            match slot {
+                Some(o) if o.mark => o.mark = false,
+                Some(_) => {
+                    *slot = None;
+                    self.free_objects.push(i as u32);
+                }
+                None => {}
+            }
+        }
+        for (i, slot) in self.envs.iter_mut().enumerate() {
+            match slot {
+                Some(e) if e.mark => e.mark = false,
+                Some(_) => {
+                    *slot = None;
+                    self.free_envs.push(i as u32);
+                }
+                None => {}
+            }
+        }
+    }
+}
+
+fn compatible_desc(cur: &Desc, d: &Desc) -> bool {
+    if cur.configurable == Some(false) {
+        if d.configurable == Some(true) {
+            return false;
+        }
+        if let Some(e) = d.enumerable {
+            if Some(e) != cur.enumerable {
+                return false;
+            }
+        }
+        let cur_acc = cur.is_accessor();
+        if !d.is_accessor() && !d.is_data() {
+            return true;
+        }
+        if cur_acc != d.is_accessor() {
+            return false;
+        }
+        if cur_acc {
+            if let Some(g) = d.get {
+                if Some(g) != cur.get {
+                    return false;
+                }
+            }
+            if let Some(s) = d.set {
+                if Some(s) != cur.set {
+                    return false;
+                }
+            }
+        } else if cur.writable == Some(false) {
+            if d.writable == Some(true) {
+                return false;
+            }
+            if let (Some(v), Some(cv)) = (&d.value, &cur.value) {
+                if !same_value_static(v, cv) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+fn same_value_static(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Num(x), Value::Num(y)) => (x.is_nan() && y.is_nan()) || (x == y && x.is_sign_negative() == y.is_sign_negative()),
+        (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) => true,
+        (Value::Str(x), Value::Str(y)) => x == y,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Sym(x), Value::Sym(y)) => x == y,
+        (Value::Obj(x), Value::Obj(y)) => x == y,
+        (Value::BigInt(x), Value::BigInt(y)) => x == y,
+        _ => false,
+    }
+}
+
+
+/// Calls a host function: its id is the data of the native function object.
+fn host_function_call(vm: &mut Vm, this: Value, args: &[Value], _nt: Option<ObjId>) -> Res<Value> {
+    let id = match vm.current_native.map(|f| &vm.obj(f).kind) {
+        Some(Kind::Native { data: Value::Num(n), .. }) => *n as u64,
+        _ => return vm.type_error("not a host function"),
+    };
+    let this_id = match &this {
+        Value::Obj(o) => match vm.obj(*o).kind {
+            Kind::Host(h) => Some(h),
+            _ => None,
+        },
+        _ => None,
+    };
+    let hargs: Vec<crate::HostValue> = args.iter().map(|a| vm.to_host_value(a)).collect();
+    match vm.host.host_call(id, this_id, &hargs) {
+        Ok(v) => Ok(vm.from_host_value(v)),
+        Err(msg) => vm.type_error(&msg),
+    }
+}
+
+/// StringToBigInt (7.1.14) on a JavaScript string.
+pub fn string_to_bigint(s: &JsStr) -> Option<crate::bigint::BigInt> {
+    let units = s.units();
+    if units.iter().any(|&u| u > 0x7f && !matches!(u, 0xa0 | 0xfeff | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)) {
+        return None;
+    }
+    let text: String = units.iter().map(|&u| char::from_u32(u as u32).unwrap_or('\u{0}')).collect();
+    crate::bigint::BigInt::from_js_string(&text)
+}

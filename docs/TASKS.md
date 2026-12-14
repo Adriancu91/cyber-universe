@@ -29,6 +29,11 @@ Reguli:
     60 min → nivelul 1 + motivul; rândul „oprire de urgenta: … · ore-max: N” pe ecran și în raport. Merge și fără hub.
     QEMU `auto-urgenta`, `auto`, `auto-reluare`, `auto-ramai`, `auto-placa`, `auto-intrerupt`, `auto-telecomanda`,
     `urgenta`, `boot`. Plan: `docs/plans/P6-464.md`.
+- [x] **C-199 = P6-466** PREDAREA Navigator (preluat 14 dec 12:40, sesiunea OS; a doua predare, hub `b1fbd7ee`, J4,
+  test262 84,4 %): motorul JavaScript `cyber_js` copiat la octet în `js/` (crate separat lângă `web/`, + `README.md`),
+  pasul de CI (testele proprii + construirea pentru `x86_64-unknown-none`), cifra test262 legată în
+  `tools/navigator-progres.py` (al doilea argument = copia test262 `e4a5a93b`). Încă nelegat de `web/` (N3b = nota
+  centrului). Nimic nou pentru placă. Plan: `docs/plans/P6-466.md`.
 - [~] **C-198 = drumul din `PLAN-OS.md`** (preluat 13 dec 10:36, sesiunea OS), pașii OS în ordinea „Pe sesiuni”:
   1.4 → 1.5 → 1.9 → 2.2 → 2.3 → 2.4 → 2.5 → 2.7 → 3.1 → 3.2 → 3.3 → 3.5 → 3.6 → 3.7 → 4.1 → 4.4 → 4.5 → 4.6 → 5.4 (sistem) → 5.7.
   - [x] **1.4 = P6-447** (`0253da9`) lot 6 × adunare 4 (lot 12 nu încape, lipsesc ~665 MiB): `--adunare-loturi-4` = 4 loturi diferite pe pas

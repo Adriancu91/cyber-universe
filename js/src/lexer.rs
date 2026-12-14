@@ -1,0 +1,740 @@
+//! The lexer (ECMA-262 clause 12, "ECMAScript Language: Lexical Grammar").
+//!
+//! The parser drives it: `/` always comes out as a punctuator, and the parser asks for a rescan as a regular
+//! expression literal (`rescan_regex`) where the grammar allows one; after `}` closing a template substitution
+//! the parser asks for `rescan_template`.
+
+use crate::unicode_tables::{ID_CONTINUE, ID_START, SPACE_SEPARATOR};
+use alloc::string::String;
+use alloc::vec::Vec;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tok {
+    Eof,
+    /// IdentifierName (keywords included); `escaped` = written with `\u` escapes.
+    Ident { name: String, escaped: bool },
+    /// `#name`
+    Private(String),
+    /// Punctuator.
+    P(&'static str),
+    /// NumericLiteral; `legacy` = legacy octal (`010`) or non-octal decimal (`08`) literal, forbidden in strict code.
+    Num { value: f64, legacy: bool },
+    /// BigInt literal, as its decimal digits.
+    BigInt(String),
+    /// StringLiteral; `legacy_escape` = contains `\0`-`\7` octal or `\8` / `\9`, forbidden in strict code.
+    Str { value: Vec<u16>, legacy_escape: bool },
+    /// Template piece: `cooked` is `None` when it has an invalid escape (allowed only in tagged templates).
+    Template { cooked: Option<Vec<u16>>, raw: Vec<u16>, tail: bool },
+    Regex { body: String, flags: String },
+}
+
+#[derive(Clone, Debug)]
+pub struct Token {
+    pub tok: Tok,
+    pub start: usize,
+    pub end: usize,
+    /// A line terminator came between the previous token and this one.
+    pub nl_before: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct LexError {
+    pub msg: &'static str,
+    pub pos: usize,
+}
+
+pub struct Lexer {
+    pub src: Vec<char>,
+    pub pos: usize,
+    pub module: bool,
+}
+
+pub fn is_line_terminator(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+pub fn is_whitespace(c: char) -> bool {
+    matches!(c, '\t' | '\u{000B}' | '\u{000C}' | '\u{FEFF}') || in_table(SPACE_SEPARATOR, c)
+}
+
+fn in_table(t: &[(u32, u32)], c: char) -> bool {
+    let c = c as u32;
+    t.binary_search_by(|&(a, b)| {
+        if b < c {
+            core::cmp::Ordering::Less
+        } else if a > c {
+            core::cmp::Ordering::Greater
+        } else {
+            core::cmp::Ordering::Equal
+        }
+    })
+    .is_ok()
+}
+
+pub fn is_id_start(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphabetic() || c == '$' || c == '_';
+    }
+    in_table(ID_START, c)
+}
+
+pub fn is_id_part(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric() || c == '$' || c == '_';
+    }
+    c == '\u{200C}' || c == '\u{200D}' || in_table(ID_CONTINUE, c)
+}
+
+/// Appends a code point as UTF-16.
+pub fn push_utf16(out: &mut Vec<u16>, cp: u32) {
+    if cp >= 0x10000 {
+        let v = cp - 0x10000;
+        out.push(0xD800 | (v >> 10) as u16);
+        out.push(0xDC00 | (v & 0x3FF) as u16);
+    } else {
+        out.push(cp as u16);
+    }
+}
+
+const PUNCTS: [&str; 54] = [
+    ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&",
+    "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**", "{", "}", "(", ")",
+    "[", "]", ";", ",", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "?",
+];
+const PUNCTS_TAIL: [&str; 3] = [":", "=", "."];
+
+impl Lexer {
+    pub fn new(source: &str, module: bool) -> Self {
+        Lexer { src: source.chars().collect(), pos: 0, module }
+    }
+
+    fn peek(&self, off: usize) -> Option<char> {
+        self.src.get(self.pos + off).copied()
+    }
+
+    fn err<T>(&self, msg: &'static str) -> Result<T, LexError> {
+        Err(LexError { msg, pos: self.pos })
+    }
+
+    /// Skips whitespace and comments; returns whether a line terminator was crossed.
+    fn skip_trivia(&mut self) -> Result<bool, LexError> {
+        let mut nl = false;
+        // Hashbang comment, only at the very start of the source.
+        if self.pos == 0 && self.peek(0) == Some('#') && self.peek(1) == Some('!') {
+            self.skip_line();
+        }
+        let mut line_start = self.pos == 0;
+        loop {
+            let Some(c) = self.peek(0) else { break };
+            if is_line_terminator(c) {
+                nl = true;
+                line_start = true;
+                self.pos += 1;
+            } else if is_whitespace(c) {
+                self.pos += 1;
+            } else if c == '/' && self.peek(1) == Some('/') {
+                self.skip_line();
+            } else if c == '/' && self.peek(1) == Some('*') {
+                self.pos += 2;
+                loop {
+                    match self.peek(0) {
+                        None => return self.err("unterminated comment"),
+                        Some('*') if self.peek(1) == Some('/') => {
+                            self.pos += 2;
+                            break;
+                        }
+                        Some(c) => {
+                            if is_line_terminator(c) {
+                                nl = true;
+                                line_start = true;
+                            }
+                            self.pos += 1;
+                        }
+                    }
+                }
+            } else if !self.module && c == '<' && self.peek(1) == Some('!') && self.peek(2) == Some('-') && self.peek(3) == Some('-') {
+                // Annex B: HTML-like opening comment.
+                self.skip_line();
+            } else if !self.module && (line_start || nl) && c == '-' && self.peek(1) == Some('-') && self.peek(2) == Some('>') {
+                // Annex B: HTML-like closing comment at the start of a line.
+                self.skip_line();
+            } else {
+                break;
+            }
+        }
+        Ok(nl)
+    }
+
+    fn skip_line(&mut self) {
+        while let Some(c) = self.peek(0) {
+            if is_line_terminator(c) {
+                break;
+            }
+            self.pos += 1;
+        }
+    }
+
+    pub fn next(&mut self) -> Result<Token, LexError> {
+        let nl = self.skip_trivia()?;
+        let start = self.pos;
+        let tok = self.scan()?;
+        Ok(Token { tok, start, end: self.pos, nl_before: nl })
+    }
+
+    fn scan(&mut self) -> Result<Tok, LexError> {
+        let Some(c) = self.peek(0) else { return Ok(Tok::Eof) };
+        if c.is_ascii_digit() || (c == '.' && self.peek(1).is_some_and(|d| d.is_ascii_digit())) {
+            return self.number();
+        }
+        if c == '"' || c == '\'' {
+            return self.string(c);
+        }
+        if c == '`' {
+            self.pos += 1;
+            return self.template();
+        }
+        if c == '#' {
+            self.pos += 1;
+            let first = self.peek(0);
+            if first.is_some_and(|c| is_id_start(c) || c == '\\') {
+                let (name, _) = self.ident_name()?;
+                return Ok(Tok::Private(name));
+            }
+            return self.err("invalid character '#'");
+        }
+        if is_id_start(c) || c == '\\' {
+            let (name, escaped) = self.ident_name()?;
+            return Ok(Tok::Ident { name, escaped });
+        }
+        if c == '?' && self.peek(1) == Some('.') && !self.peek(2).is_some_and(|d| d.is_ascii_digit()) {
+            self.pos += 2;
+            return Ok(Tok::P("?."));
+        }
+        for p in PUNCTS.iter().chain(PUNCTS_TAIL.iter()) {
+            if *p == "?." {
+                continue;
+            }
+            if p.chars().enumerate().all(|(i, pc)| self.peek(i) == Some(pc)) {
+                self.pos += p.chars().count();
+                return Ok(Tok::P(p));
+            }
+        }
+        if c == '@' {
+            return self.err("decorators (proposal, not in ECMA-262)");
+        }
+        self.err("invalid character")
+    }
+
+    /// Reads `\uXXXX` or `\u{X...}` (the backslash already at `pos`); returns the code point.
+    fn unicode_escape(&mut self) -> Result<u32, LexError> {
+        if self.peek(0) != Some('\\') || self.peek(1) != Some('u') {
+            return self.err("invalid escape in identifier");
+        }
+        self.pos += 2;
+        self.unicode_escape_body().ok_or(LexError { msg: "invalid Unicode escape", pos: self.pos })
+    }
+
+    /// After `\u`: `XXXX` or `{X...}`.
+    fn unicode_escape_body(&mut self) -> Option<u32> {
+        if self.peek(0) == Some('{') {
+            self.pos += 1;
+            let mut v: u32 = 0;
+            let mut n = 0;
+            while let Some(d) = self.peek(0).and_then(|c| c.to_digit(16)) {
+                v = v.checked_mul(16)?.checked_add(d)?;
+                if v > 0x10FFFF {
+                    return None;
+                }
+                n += 1;
+                self.pos += 1;
+            }
+            if n == 0 || self.peek(0) != Some('}') {
+                return None;
+            }
+            self.pos += 1;
+            Some(v)
+        } else {
+            let mut v = 0;
+            for _ in 0..4 {
+                let d = self.peek(0)?.to_digit(16)?;
+                v = v * 16 + d;
+                self.pos += 1;
+            }
+            Some(v)
+        }
+    }
+
+    fn ident_name(&mut self) -> Result<(String, bool), LexError> {
+        let mut name = String::new();
+        let mut escaped = false;
+        let mut first = true;
+        loop {
+            let Some(c) = self.peek(0) else { break };
+            let ch = if c == '\\' {
+                escaped = true;
+                let cp = self.unicode_escape()?;
+                let Some(ch) = char::from_u32(cp) else { return self.err("invalid identifier escape") };
+                let ok = if first { is_id_start(ch) } else { is_id_part(ch) };
+                if !ok {
+                    return self.err("invalid identifier escape");
+                }
+                ch
+            } else {
+                let ok = if first { is_id_start(c) } else { is_id_part(c) };
+                if !ok {
+                    break;
+                }
+                self.pos += 1;
+                c
+            };
+            name.push(ch);
+            first = false;
+        }
+        Ok((name, escaped))
+    }
+
+    fn number(&mut self) -> Result<Tok, LexError> {
+        let c0 = self.peek(0).unwrap_or('0');
+        let c1 = self.peek(1).map(|c| c.to_ascii_lowercase());
+        let mut legacy = false;
+        let tok = if c0 == '0' && matches!(c1, Some('x') | Some('o') | Some('b')) {
+            let radix = match c1 {
+                Some('x') => 16,
+                Some('o') => 8,
+                _ => 2,
+            };
+            self.pos += 2;
+            let digits = self.digits(radix, true)?;
+            if digits.is_empty() {
+                return self.err("missing digits after radix prefix");
+            }
+            if self.peek(0) == Some('n') {
+                self.pos += 1;
+                Tok::BigInt(radix_to_decimal(&digits, radix))
+            } else {
+                Tok::Num { value: radix_to_f64(&digits, radix), legacy: false }
+            }
+        } else if c0 == '0' && self.peek(1).is_some_and(|c| c.is_ascii_digit()) {
+            // Legacy octal (0777) or non-octal decimal (089) literal.
+            legacy = true;
+            self.pos += 1;
+            let mut ds = String::new();
+            while let Some(c) = self.peek(0).filter(|c| c.is_ascii_digit()) {
+                ds.push(c);
+                self.pos += 1;
+            }
+            if self.peek(0) == Some('_') {
+                return self.err("numeric separator not allowed here");
+            }
+            if ds.chars().all(|c| c < '8') {
+                Tok::Num { value: radix_to_f64(&ds, 8), legacy }
+            } else {
+                // NonOctalDecimalIntegerLiteral: may continue as a decimal with fraction / exponent.
+                let mut text = String::from("0");
+                text.push_str(&ds);
+                if self.peek(0) == Some('.') {
+                    self.pos += 1;
+                    text.push('.');
+                    text.push_str(&self.digits(10, true)?);
+                }
+                self.exponent(&mut text)?;
+                Tok::Num { value: text.parse::<f64>().unwrap_or(f64::NAN), legacy }
+            }
+        } else {
+            if c0 == '0' && self.peek(1) == Some('_') {
+                return self.err("numeric separator not allowed after leading 0");
+            }
+            let mut text = String::new();
+            let mut int_part = true;
+            if c0 != '.' {
+                text.push_str(&self.digits(10, true)?);
+            }
+            let mut is_int = true;
+            if self.peek(0) == Some('.') {
+                is_int = false;
+                int_part = false;
+                self.pos += 1;
+                text.push('.');
+                if self.peek(0) == Some('_') {
+                    return self.err("numeric separator not allowed here");
+                }
+                text.push_str(&self.digits(10, true)?);
+            }
+            if self.exponent(&mut text)? {
+                is_int = false;
+            }
+            let _ = int_part;
+            if is_int && self.peek(0) == Some('n') {
+                self.pos += 1;
+                let t = text.trim_start_matches('0');
+                Tok::BigInt(if t.is_empty() { "0".into() } else { t.into() })
+            } else {
+                if text.starts_with('.') {
+                    text.insert(0, '0');
+                }
+                if text.ends_with('.') {
+                    text.push('0');
+                }
+                Tok::Num { value: text.parse::<f64>().unwrap_or(f64::NAN), legacy: false }
+            }
+        };
+        let _ = legacy;
+        // The source character right after a numeric literal must not be an IdentifierStart or a digit.
+        if let Some(c) = self.peek(0) {
+            if is_id_start(c) || c.is_ascii_digit() || c == '\\' {
+                return self.err("identifier starts immediately after numeric literal");
+            }
+        }
+        Ok(tok)
+    }
+
+    /// Reads an exponent part if present; returns whether there was one.
+    fn exponent(&mut self, text: &mut String) -> Result<bool, LexError> {
+        if !matches!(self.peek(0), Some('e') | Some('E')) {
+            return Ok(false);
+        }
+        self.pos += 1;
+        text.push('e');
+        if let Some(s @ ('+' | '-')) = self.peek(0) {
+            text.push(s);
+            self.pos += 1;
+        }
+        let d = self.digits(10, true)?;
+        if d.is_empty() {
+            return self.err("missing exponent");
+        }
+        text.push_str(&d);
+        Ok(true)
+    }
+
+    /// Digits in `radix`, with numeric separators (`1_000`) checked; returns them without separators.
+    fn digits(&mut self, radix: u32, separators: bool) -> Result<String, LexError> {
+        let mut s = String::new();
+        let mut last_sep = false;
+        loop {
+            match self.peek(0) {
+                Some('_') if separators => {
+                    if s.is_empty() || last_sep {
+                        return self.err("numeric separator not allowed here");
+                    }
+                    last_sep = true;
+                    self.pos += 1;
+                }
+                Some(c) if c.is_digit(radix) => {
+                    s.push(c);
+                    last_sep = false;
+                    self.pos += 1;
+                }
+                _ => break,
+            }
+        }
+        if last_sep {
+            return self.err("numeric separator not allowed here");
+        }
+        Ok(s)
+    }
+
+    fn string(&mut self, quote: char) -> Result<Tok, LexError> {
+        self.pos += 1;
+        let mut out = Vec::new();
+        let mut legacy = false;
+        loop {
+            let Some(c) = self.peek(0) else { return self.err("unterminated string") };
+            if c == quote {
+                self.pos += 1;
+                break;
+            }
+            if c == '\n' || c == '\r' {
+                return self.err("unterminated string");
+            }
+            if c == '\\' {
+                self.pos += 1;
+                match self.escape(false)? {
+                    Esc::Value(cp) => push_utf16(&mut out, cp),
+                    Esc::Legacy(cp) => {
+                        legacy = true;
+                        push_utf16(&mut out, cp)
+                    }
+                    Esc::LineContinuation => {}
+                    Esc::Invalid(msg) => return self.err(msg),
+                }
+                continue;
+            }
+            push_utf16(&mut out, c as u32);
+            self.pos += 1;
+        }
+        Ok(Tok::Str { value: out, legacy_escape: legacy })
+    }
+
+    /// Reads an escape sequence after the backslash. In templates, legacy octal escapes are invalid.
+    fn escape(&mut self, template: bool) -> Result<Esc, LexError> {
+        let Some(c) = self.peek(0) else { return self.err("unterminated string") };
+        self.pos += 1;
+        Ok(match c {
+            'b' => Esc::Value(8),
+            't' => Esc::Value(9),
+            'n' => Esc::Value(10),
+            'v' => Esc::Value(11),
+            'f' => Esc::Value(12),
+            'r' => Esc::Value(13),
+            '\r' => {
+                if self.peek(0) == Some('\n') {
+                    self.pos += 1;
+                }
+                Esc::LineContinuation
+            }
+            '\n' | '\u{2028}' | '\u{2029}' => Esc::LineContinuation,
+            'x' => {
+                let h = self.peek(0).and_then(|c| c.to_digit(16));
+                let l = self.peek(1).and_then(|c| c.to_digit(16));
+                match (h, l) {
+                    (Some(h), Some(l)) => {
+                        self.pos += 2;
+                        Esc::Value(h * 16 + l)
+                    }
+                    _ => Esc::Invalid("invalid hexadecimal escape"),
+                }
+            }
+            'u' => match self.unicode_escape_body() {
+                Some(v) => Esc::Value(v),
+                None => Esc::Invalid("invalid Unicode escape"),
+            },
+            '0' if !self.peek(0).is_some_and(|d| d.is_ascii_digit()) => Esc::Value(0),
+            '0'..='7' => {
+                if template {
+                    return Ok(Esc::Invalid("octal escape in template"));
+                }
+                // LegacyOctalEscapeSequence: up to three octal digits, value <= 0o377.
+                let mut v = c.to_digit(8).unwrap_or(0);
+                let max_digits = if c <= '3' { 2 } else { 1 };
+                for _ in 0..max_digits {
+                    match self.peek(0).and_then(|d| d.to_digit(8)) {
+                        Some(d) => {
+                            v = v * 8 + d;
+                            self.pos += 1;
+                        }
+                        None => break,
+                    }
+                }
+                Esc::Legacy(v)
+            }
+            '8' | '9' => {
+                if template {
+                    return Ok(Esc::Invalid("\\8 or \\9 in template"));
+                }
+                Esc::Legacy(c as u32)
+            }
+            other => Esc::Value(other as u32),
+        })
+    }
+
+    /// Reads a template piece after `` ` `` or after the `}` ending a substitution.
+    fn template(&mut self) -> Result<Tok, LexError> {
+        let mut cooked: Option<Vec<u16>> = Some(Vec::new());
+        let mut raw = Vec::new();
+        loop {
+            let Some(c) = self.peek(0) else { return self.err("unterminated template") };
+            if c == '`' {
+                self.pos += 1;
+                return Ok(Tok::Template { cooked, raw, tail: true });
+            }
+            if c == '$' && self.peek(1) == Some('{') {
+                self.pos += 2;
+                return Ok(Tok::Template { cooked, raw, tail: false });
+            }
+            if c == '\\' {
+                let start = self.pos;
+                self.pos += 1;
+                let e = self.escape(true)?;
+                if let Esc::Invalid(_) = e {
+                    cooked = None;
+                    // Skip like the TemplateCharacter / NotEscapeSequence grammar does: the raw text keeps it.
+                }
+                // Raw: the source text of the escape, with CR / CRLF normalized to LF.
+                let mut i = start;
+                while i < self.pos {
+                    let ch = self.src[i];
+                    if ch == '\r' {
+                        raw.push(b'\n' as u16);
+                        if self.src.get(i + 1) == Some(&'\n') && i + 1 < self.pos {
+                            i += 1;
+                        }
+                    } else {
+                        push_utf16(&mut raw, ch as u32);
+                    }
+                    i += 1;
+                }
+                if let Some(ck) = cooked.as_mut() {
+                    match e {
+                        Esc::Value(cp) | Esc::Legacy(cp) => push_utf16(ck, cp),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            self.pos += 1;
+            let ch = if c == '\r' {
+                if self.peek(0) == Some('\n') {
+                    self.pos += 1;
+                }
+                '\n'
+            } else {
+                c
+            };
+            push_utf16(&mut raw, ch as u32);
+            if let Some(ck) = cooked.as_mut() {
+                push_utf16(ck, ch as u32);
+            }
+        }
+    }
+
+    /// Rescans from `start` (which holds `}`) as a TemplateMiddle / TemplateTail.
+    pub fn rescan_template(&mut self, start: usize) -> Result<Token, LexError> {
+        self.pos = start + 1;
+        let tok = self.template()?;
+        Ok(Token { tok, start, end: self.pos, nl_before: false })
+    }
+
+    /// Rescans from `start` (which holds `/` or `/=`) as a RegularExpressionLiteral.
+    pub fn rescan_regex(&mut self, start: usize, nl_before: bool) -> Result<Token, LexError> {
+        self.pos = start + 1;
+        let mut body = String::new();
+        let mut in_class = false;
+        loop {
+            let Some(c) = self.peek(0) else { return self.err("unterminated regular expression") };
+            if is_line_terminator(c) {
+                return self.err("unterminated regular expression");
+            }
+            self.pos += 1;
+            if c == '\\' {
+                let Some(n) = self.peek(0) else { return self.err("unterminated regular expression") };
+                if is_line_terminator(n) {
+                    return self.err("unterminated regular expression");
+                }
+                body.push(c);
+                body.push(n);
+                self.pos += 1;
+                continue;
+            }
+            if c == '[' {
+                in_class = true;
+            } else if c == ']' {
+                in_class = false;
+            } else if c == '/' && !in_class {
+                break;
+            }
+            body.push(c);
+        }
+        let mut flags = String::new();
+        while let Some(c) = self.peek(0) {
+            if c == '\\' {
+                return self.err("escape in regular expression flags");
+            }
+            if !is_id_part(c) {
+                break;
+            }
+            flags.push(c);
+            self.pos += 1;
+        }
+        Ok(Token { tok: Tok::Regex { body, flags }, start, end: self.pos, nl_before })
+    }
+}
+
+enum Esc {
+    Value(u32),
+    Legacy(u32),
+    LineContinuation,
+    Invalid(&'static str),
+}
+
+/// Exact value of an integer written in a power-of-two (or octal) radix, rounded to nearest-even like the
+/// standard's MV rounding; for radix 10 strings use `str::parse`.
+fn radix_to_f64(digits: &str, radix: u32) -> f64 {
+    let bits_per = match radix {
+        2 => 1,
+        8 => 3,
+        16 => 4,
+        _ => 0,
+    };
+    if bits_per == 0 {
+        return digits.parse::<f64>().unwrap_or(f64::NAN);
+    }
+    // Collect the binary digits, most significant first, without leading zeros.
+    let mut bits: Vec<u8> = Vec::new();
+    for c in digits.chars() {
+        let d = c.to_digit(radix).unwrap_or(0);
+        for i in (0..bits_per).rev() {
+            let b = ((d >> i) & 1) as u8;
+            if bits.is_empty() && b == 0 {
+                continue;
+            }
+            bits.push(b);
+        }
+    }
+    if bits.is_empty() {
+        return 0.0;
+    }
+    if bits.len() > 1100 {
+        return f64::INFINITY;
+    }
+    if bits.len() <= 53 {
+        let mut v: u64 = 0;
+        for b in &bits {
+            v = (v << 1) | (*b as u64);
+        }
+        return v as f64;
+    }
+    let mut mant: u64 = 0;
+    for b in &bits[..53] {
+        mant = (mant << 1) | (*b as u64);
+    }
+    let rest = &bits[53..];
+    let half = rest[0] == 1;
+    let sticky = rest[1..].iter().any(|b| *b == 1);
+    if half && (sticky || mant & 1 == 1) {
+        mant += 1;
+    }
+    let shift = rest.len() as i32;
+    // mant < 2^54 here, so `mant as f64` is exact; multiply by 2^shift exactly.
+    let mut v = mant as f64;
+    let mut s = shift;
+    while s > 0 {
+        let step = s.min(60);
+        v *= (1u64 << step) as f64;
+        s -= step;
+    }
+    v
+}
+
+/// Converts digits in a radix to a decimal digit string (for BigInt literals).
+fn radix_to_decimal(digits: &str, radix: u32) -> String {
+    // Little-endian base 10^9 limbs.
+    let mut limbs: Vec<u32> = Vec::new();
+    for c in digits.chars() {
+        let d = c.to_digit(radix).unwrap_or(0) as u64;
+        let mut carry = d;
+        for l in limbs.iter_mut() {
+            let v = (*l as u64) * (radix as u64) + carry;
+            *l = (v % 1_000_000_000) as u32;
+            carry = v / 1_000_000_000;
+        }
+        while carry > 0 {
+            limbs.push((carry % 1_000_000_000) as u32);
+            carry /= 1_000_000_000;
+        }
+    }
+    if limbs.is_empty() {
+        return "0".into();
+    }
+    let mut s = String::new();
+    for (i, l) in limbs.iter().rev().enumerate() {
+        let part = alloc::format!("{l}");
+        if i > 0 {
+            for _ in part.len()..9 {
+                s.push('0');
+            }
+        }
+        s.push_str(&part);
+    }
+    s
+}
