@@ -52,6 +52,32 @@ pub enum Next {
     Wrong(u32, String),
 }
 
+/// P6-461 (PLAN-OS 3.3): the release word of a queue row that is a Windows window, not a test.
+pub const WINDOWS_ROW: &str = "windows";
+/// The window's length, in minutes (the night 19:00-07:00 fits; longer is a decision for Adrian, not a row).
+pub const WINDOWS_MIN: u32 = 10;
+pub const WINDOWS_MAX: u32 = 960;
+/// Adrian's key for leaving to Windows by itself (on the stick, next to the queue's switch).
+pub const WINDOWS_KEY: &str = "permite-windows-o-data";
+
+/// The minutes of a `windows` row.
+pub fn windows_minutes(word: &str) -> Result<u32, String> {
+    match word.parse::<u32>() {
+        Ok(m) if (WINDOWS_MIN..=WINDOWS_MAX).contains(&m) && word.bytes().all(|b| b.is_ascii_digit()) => Ok(m),
+        _ => Err(format!(
+            "fereastra Windows: forma corecta `- Q-<nr> \u{b7} windows \u{b7} <minute>`, intre {} si {} de minute (nu `{}`)",
+            WINDOWS_MIN, WINDOWS_MAX, word
+        )),
+    }
+}
+
+impl Row {
+    /// P6-461: a Windows window (not a test).
+    pub fn is_windows(&self) -> bool {
+        self.release == WINDOWS_ROW
+    }
+}
+
 /// `os-<N>` or `cand-<N><one letter a-z>`, N of 1 to 6 digits.
 pub fn release_ok(tag: &str) -> bool {
     let digits = |n: &str| !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit());
@@ -126,6 +152,9 @@ pub fn queue(text: &str) -> Vec<Result<Row, (u32, String)>> {
             continue;
         }
         let row = match p.as_slice() {
+            // P6-461 (PLAN-OS 3.3): a Windows window for Kronos, `- Q-<nr> · windows · <minutes>`.
+            [_, WINDOWS_ROW, minutes] => windows_minutes(minutes)
+                .map(|_| Row { id, release: String::from(WINDOWS_ROW), test: String::from(*minutes) }),
             [_, release, test] => {
                 if !release_ok(release) {
                     Err(format!("versiunea `{}` nu e os-<numar> sau cand-<numar><litera>", release))
@@ -296,6 +325,47 @@ pub fn note_end(id: &str, body: &str) -> String {
     }
 }
 
+/// P6-461: whether the OS may leave for Windows now: Adrian's key on the stick and the board free.
+fn windows_ready() -> Result<(), String> {
+    let key = format!("{}/{}", hubcmd::dir(), WINDOWS_KEY);
+    if fs::kind(&key).is_err() {
+        return Err(format!("lipseste {} (cheia lui Adrian: fara ea OS-ul nu pleaca singur in Windows)", key));
+    }
+    if crate::net::telecomanda::board_running() {
+        return Err(String::from("ruleaza o comanda pe placa video; plec dupa ea"));
+    }
+    Ok(())
+}
+
+/// `HH:MM` of the board's clock plus `minutes`.
+fn hhmm_plus(minutes: u32) -> String {
+    match crate::drivers::rtc::now() {
+        Some(t) => {
+            let m = (t.hour as u32 * 60 + t.minute as u32 + minutes) % (24 * 60);
+            format!("{:02}:{:02}", m / 60, m % 60)
+        }
+        None => String::from("--:--"),
+    }
+}
+
+/// P6-461: PORNIT is in the hub; the request goes on the stick and the machine restarts into Windows (Limine's
+/// `efi_boot_entry`, once). When that fails, ESUAT with why, and the OS stays.
+fn leave(r: &Row) {
+    let m = windows_minutes(&r.test).unwrap_or(WINDOWS_MIN);
+    match crate::pornire::leave_for_windows("/usb", r.id, m) {
+        Ok(()) => {
+            auto::say(&format!("coada: Q-{}: PLEC IN WINDOWS pentru {} min; intoarcerea: bucla-automata.ps1 inapoi\n", r.id, m));
+            crate::sched::sleep_ms(2000);
+            crate::power::reboot(None);
+        }
+        Err(e) => {
+            let note = format!("nu pot pleca in Windows: {}", e.replace('\u{b7}', "-"));
+            let r2 = append_state(&state_line(r.id, "ESUAT", &hhmm(), &note));
+            auto::say(&format!("coada: Q-{}: {} (scris in hub: {})\n", r.id, note, if r2.is_ok() { "da" } else { "NU" }));
+        }
+    }
+}
+
 /// One look at the queue (the `hub asculta` loop, after the hub commands). Does nothing without the switch on the stick
 /// or while a cycle is in progress. A started row restarts the machine when its version is not the one on the stick.
 pub fn round() {
@@ -331,8 +401,23 @@ pub fn round() {
                 return;
             }
             Next::Wrong(id, why) => (state_line(id, "ESUAT", &hhmm(), &format!("rand gresit: {}", why.replace('\u{b7}', "-"))), None),
+            // P6-461: a Windows window that started: back through the Windows script = GATA, else ESUAT with why.
+            Next::Resume(r) if r.is_windows() => match crate::pornire::back_from_windows("/usb", r.id) {
+                crate::pornire::Trip::Back(l) => (state_line(r.id, "GATA", &hhmm(), &format!("intors din Windows: {}", l)), None),
+                crate::pornire::Trip::NotBack(why) => (state_line(r.id, "ESUAT", &hhmm(), &why), None),
+                crate::pornire::Trip::None => (state_line(r.id, "ESUAT", &hhmm(), "fara capat: nicio plecare in Windows pe stick"), None),
+            },
             // PORNIT without an end and no cycle on the stick: the cycle ended but its line never reached the hub.
             Next::Resume(r) => (state_line(r.id, "ESUAT", &hhmm(), "fara capat in hub (raportul ciclului e in rezultate/os-automat)"), None),
+            Next::Start(r) if r.is_windows() => {
+                if let Err(e) = windows_ready() {
+                    auto::say(&format!("coada: Q-{} (fereastra Windows) asteapta: {}\n", r.id, e));
+                    return;
+                }
+                let m = windows_minutes(&r.test).unwrap_or(WINDOWS_MIN);
+                let note = format!("PLEC IN WINDOWS pentru {} min (pana la ~{} ora placii)", m, hhmm_plus(m));
+                (state_line(r.id, "PORNIT", &hhmm(), &note), Some(r))
+            }
             Next::Start(r) => {
                 if let Err(e) = ciclu::keys() {
                     auto::say(&format!("coada: Q-{} asteapta: {}\n", r.id, e));
@@ -346,6 +431,10 @@ pub fn round() {
             return;
         }
         let Some(r) = start else { continue };
+        if r.is_windows() {
+            leave(&r);
+            return;
+        }
         let id = format!("Q-{}", r.id);
         auto::say(&format!("coada: {} pornit: {} pe {}\n", id, r.test, r.release));
         let text = ciclu::start_row(&id, &r.release, &r.test); // restarts the machine when a new version was put in place
@@ -437,6 +526,19 @@ pub fn self_test() {
     let lq = format!("- Q-11 \u{b7} os-690 \u{b7} antrenare copiaza-pachet\n- Q-12 \u{b7} os-690 \u{b7} paznic proba\n");
     assert!(matches!(next(&lq, ""), Next::Start(ref r) if r.id == 11 && r.test == "antrenare copiaza-pachet"));
     assert!(matches!(next(&lq, &state_line(11, "GATA", "14:00", "-")), Next::Wrong(12, _)));
+    // 12. (P6-461, PLAN-OS 3.3) A Windows window is a row too: `windows · <minutes>`, 10..960; anything else is wrong.
+    let wq = format!("- Q-20 \u{b7} windows \u{b7} 150\n- Q-21 \u{b7} windows \u{b7} 5\n- Q-22 \u{b7} windows \u{b7} doua-ore\n- Q-23 \u{b7} windows \u{b7} 961\n- Q-24 \u{b7} windows \u{b7} 960\n");
+    assert!(matches!(next(&wq, ""), Next::Start(ref r) if r.id == 20 && r.is_windows() && r.test == "150"), "coada: windows {:?}", next(&wq, ""));
+    let s = state_line(20, "PORNIT", "18:58", "PLEC IN WINDOWS pentru 150 min");
+    assert!(matches!(next(&wq, &s), Next::Resume(ref r) if r.id == 20 && r.is_windows()), "coada: windows reluare");
+    let s = format!("{}{}", s, state_line(20, "GATA", "21:32", "intors din Windows"));
+    for id in [21, 22, 23] {
+        assert!(matches!(queue(&wq)[id as usize - 20], Err((i, ref w)) if i == id && w.contains("windows")), "coada: Q-{} trebuia refuzat", id);
+    }
+    assert!(matches!(next(&wq, &s), Next::Wrong(21, _)));
+    assert!(matches!(queue(&wq)[4], Ok(ref r) if r.is_windows() && windows_minutes(&r.test) == Ok(960)));
+    assert!(windows_minutes("+30").is_err() && windows_minutes("10").is_ok());
+    crate::info!("test: coada OS (P6-461): fereastra Windows `windows \u{b7} <minute>` primita, formele gresite refuzate OK");
     crate::info!("test: coada OS (P6-351): citire, reluare, randuri gresite, oprire dupa {} esecuri, capatul ciclului OK", STOP_AFTER);
     crate::info!("test: coada OS (P6-453): randurile listei automate primite, paznicul si cuvintele listei refuzate OK");
 }

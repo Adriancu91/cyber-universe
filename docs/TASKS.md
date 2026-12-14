@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-452**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-462**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -65,6 +65,13 @@ Reguli:
     verificat; `trimite` doar din `primite/`, `auto/`, `raport/`, niciodată o cheie; cel mult 32 MiB) + ~14 cadre pe
     secundă (10 în antrenare, regula 2.4). QEMU `telecomanda`, `telecomanda-fereastra`, `ecran-antrenare`. Nimic nou pentru
     placă. Plan: `docs/plans/P6-460.md`.
+  - [x] **3.3 = P6-461** „pleacă în Windows o dată și întoarce-te” (P6-349 pasul 7): rândul de coadă
+    `- Q-<nr> · windows · <minute>` (10–960) → OS-ul (doar cu cheia `hub/permite-windows-o-data` și placa liberă) scrie
+    `PORNIT · PLEC IN WINDOWS …` în hub, pune `boot/windows-o-data.txt`, face „Windows” implicit în `limine.conf`
+    (`efi_boot_entry` = `BootNext`, o dată) și repornește; întoarcerea = `bucla-automata.ps1 inapoi` (sarcina programată la
+    10 min, nu repornește cât rulează Kronos) → `GATA · intors din Windows`; fără script, OS-ul pune singur Cyber Universe
+    implicit (`ESUAT`). QEMU `revenire`, `boot`, `ghpush`. Proba pe workstation = „da” al lui Adrian (cheia + sarcina
+    programată). Plan: `docs/plans/P6-461.md`.
   - [ ] **2.7 b** textul copiat din OS spre telefon: o memorie de copiere a sistemului (Ctrl+C / Ctrl+V în aplicații) +
     `copiaza` / `lipeste` în telecomandă.
 
