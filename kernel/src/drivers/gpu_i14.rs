@@ -18649,7 +18649,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     // P6-426: the checkpoints, the simulated cut, and (a resumed run) the final checkpoint against an uncut run's.
-    let ckpt_count = ckpt_rows.len();
+    // P6-473: only the checkpoint rows count (P6-471 put the end-of-run model row in the same list).
+    let ckpt_count = ckpt_rows.iter().filter(|r| r.contains(": punct de control dupa pasul ")).count();
     if ckpt_on {
         lines.append(&mut ckpt_rows);
         if let Some(k) = cut_after {

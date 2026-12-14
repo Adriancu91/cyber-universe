@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-471**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-475**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -16,6 +16,8 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+- [x] **P6-474 CI roșu pe `main` (`a2cb3b9`)**: `kronos-gpu-antrenare-513-buget` număra și rândul modelului de la capăt
+  (P6-471) printre punctele de control („punctele acestei porniri 2” în loc de 1); acum numără doar punctele, QEMU trecut. Plan: `docs/plans/P6-474.md`.
 - [~] **C-201 = revizia de seară** (preluat 14 dec 20:40, sesiunea OS; punctele 1 și 2 sunt ale OS-ului).
   - [x] **P6-471** p.1 punctul de control nu mai e un singur loc: (a) o rulare nu scrie peste punctul altei rulări decât
     cu modelul lui scos (`model_513_pas_<pas>*.kgr` cu `sursa` lui) sau cu acordul listei `antrenare punct-nou` (o dată,
