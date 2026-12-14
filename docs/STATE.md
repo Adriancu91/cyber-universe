@@ -6,16 +6,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-14 12:36 – ~13:35 RO** — (c) comanda **C-199**, PREDAREA Navigator (a doua, `stare/navigator.md` 10:57): **P6-466**
-  (`1aae27f`). Plan: `docs/plans/P6-466.md`. Nimic nou pentru placă (nucleul neatins).
-  - `js/` = motorul JavaScript `cyber_js` din hub (`navigator/js/` la `b1fbd7ee`, J4), copiat la octet (`diff -r` gol)
-    + `js/README.md`. Nu se modifică aici: predările următoare înlocuiesc tot dosarul (reparațiile se cer Navigatorului).
-  - CI (partea `stick`): `cd js && cargo test --release && cargo build --release --lib --target x86_64-unknown-none`.
-  - `tools/navigator-progres.py <copia WPT> [<copia test262 e4a5a93b>]`: grupa JavaScript (22 de puncte) = test262;
-    fără al doilea argument rămâne 0 % („nerulat”). Cu cifra de azi bara ar urca cu ~18,6 puncte (32 % → ~51 %).
-  - Verificat: testele proprii 20 + 1 trec; construirea pentru nucleu verde; test262 pe copia din repo **41 344 / 48 974
-    = 84,4 %** (language 94,5 %, built-ins 73,9 %, annexB 94,2 %), 0 căderi, 497 s — exact cifra predării.
-  - CI pe `1aae27f` pornit (în coadă); rularea de pe `8cd624c` s-a anulat la push (concurența), `1aae27f` le acoperă pe toate.
+- **2026-12-14 14:40 – ~15:00 RO** — (c) comanda **C-199**, a treia PREDARE Navigator (`stare/navigator.md` 14:15): **P6-467**
+  (`a621137`). Plan: `docs/plans/P6-467.md`. Nimic nou pentru placă (nucleul neatins).
+  - `js/` = motorul `cyber_js` din hub la `08268f4e` (J5: Proxy, module, `import()`, `ShadowRealm`, base64 / hex …), copiat
+    la octet (`diff -r`: doar `README.md` în plus). CI și `tools/navigator-progres.py` neschimbate (aceleași comenzi).
+  - Verificat: testele proprii 20 + 1 trec; construirea pentru nucleu verde; test262 pe copia din repo **44 137 / 48 974
+    = 90,1 %** (language 99,8 %, built-ins 80,0 %, annexB 99,7 %), 498 s — exact cifra predării.
+  - CI pe `a621137` pornit; CI pe `1aae27f` (P6-466) încă rula la push (concurența îl poate anula; `a621137` le acoperă).
+- **2026-12-14 12:36 – ~13:35 RO** — P6-466 (`1aae27f`), a doua predare Navigator (`b1fbd7ee`, 84,4 %): `js/` + pasul de CI
+  + cifra test262 în bara navigatorului.
 - **2026-12-14 10:40 – ~12:35 RO** — P6-465 (`8cd624c` [candidat]), scurgerea #513: rev-ul `cyber-gpu` → `31c1349` + seriile
   pe pas rezervate; QEMU `memorie` 50 000 de pași, heap +0 KiB. CERERE DE PROBĂ în hub:
   `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000` cu `ceas 60` și `ore-max 1`.
