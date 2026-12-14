@@ -6,6 +6,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-14 18:35 – ~19:10 RO** — (c) C-197 nota centrului 18:25 (proba `cand-691c`) = **P6-470** (`c7b20f3` [candidat]):
+  (1) `lista libera` crește pe #513 = găurile tăiate de rândurile care rămân în lista unică a alocatorului → liste pe
+  mărimi pentru blocurile ≤ 4 KiB (QEMU `memorie`: martor 1 542 → 5 207 noduri pe pas, reparat 19 → 19);
+  (2) prima pornire fără raport = marcajul `in-lucru.txt` rămas după resetul de mână, aplicat listei noi → marcajul
+  poartă sha-ul listei (QEMU `auto-lista-noua`, `auto-intrerupt-sha`). CERERE DE PROBĂ în hub; CI pe `c7b20f3` în coadă
+  (acoperă și P6-458 … P6-469: `be7c9ad` anulat de concurență).
 - **2026-12-14 16:35 – ~17:50 RO** — (e) primul rând liber din „Coada”, C-198 în ordinea „Pe sesiuni” (3.5 așteaptă 3.1
   la centru): **4.1 = P6-468** (`54d5449`) și **4.4 = P6-469** (`be7c9ad`). Nimic nou pentru placă (doar `/bin/git` și
   `/bin/claude-app`); nicio CERERE DE PROBĂ.
@@ -45,8 +51,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `be7c9ad` (acoperă P6-458 … P6-469; rulările de push de azi au fost anulate de
-  concurență; un roșu = întâi aici). C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
+  **Sesiunea următoare:** CI pe `c7b20f3` (acoperă P6-458 … P6-470; un roșu = întâi aici). Noaptea lungă în OS:
+  după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
   proba pe placă o pornește centrul). **C-199 unită** (P6-466, `js/` = hub `b1fbd7ee`); o predare nouă a Navigatorului
   (90 %) = aceeași copiere (`git archive <commit> navigator/js`, păstrezi `js/README.md`) + test262 o dată.
