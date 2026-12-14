@@ -6,36 +6,23 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-14 02:35 – ~03:55 RO** — (b) **PREDAREA Cyber-GPU 2.4** (copia din hub `integrare/cyber-gpu/C-198/`) = C-198
-  **pasul 2.4** = **P6-458** (`870c317` [candidat]): ecranul viu cât antrenează placa. Plan: `docs/plans/P6-458.md`.
-  - Cererile Cyber-GPU: (1) ecranul nu citește memoria video (așa era); (2) cât e pornit „ritmul”, scrierile ecranului în
-    memoria video în rafale ≤ 64 KiB cu 32 µs între ele, desktopul ≤ 10 cadre/s; (3) cu `--ecran-ab` firul pașilor legat de
-    ultimul nucleu, rezervat; (4) `opreste-antrenarea` din telecomandă = calea Esc (doar cât rulează placa).
-  - Garda „placa ocupată” se ia acum pentru orice rând (și lista automată, coada din hub), nu doar la tastat.
-  - Sarcina ecranului (`gfx::ecran_sarcina`): tot ecranul 10/s prin codorul telecomenzii, fără rețea; ecranul pus la loc.
-  - Rândul probei (nota Cyber-GPU §5): `test-placa --baza --lot-513 6 --pasi-513 400 --ecran-ab`
-    (8 blocuri × 50 de pași, A / B; un rând pe bloc + rezumat). Reguli E1–E4 ale Cyber-GPU, scrise înainte.
-  - QEMU: `ecran-antrenare` (nou), `kronos-gpu-antrenare-513-ecran-ab` (nou, SIMULARE), `telecomanda`, `gpu`, `ghpush`, `boot`.
-- **2026-12-14 00:35 – ~01:05 RO** — (e) C-198 **pasul 2.2** (partea OS) = **P6-455** + **2.3 a** = **P6-456** + **2.3 b** = **P6-457**.
-  - D1 = A1 (Adrian, 13 dec 21:31) deblocase 2.2. Planul OS (`docs/plans/P6-455.md`, copia în hub
-    `integrare/cyber-universe/C-198_2.2_telecomanda_os.md`): OS-ul sună el spre releul TUF (DNS → TCP 443 → TLS 1.3 cu
-    clientul nostru → `GET /os` + `Upgrade: cyber-releu/1` → `ASTEPT` / `ping` / `PERECHE` → sesiunea CYBER-ECRAN de azi);
-    o singură cheie de la un capăt la altul (`telecomanda.cheie`, releul nu o are); `telecomanda.releu` pe stick (adresa nu
-    intră în repo / hub / jurnal); rândurile de jurnal; ce cerem laboratorului (§6). Pagina telefonului are nevoie de un
-    ChaCha20-Poly1305 în JavaScript (WebCrypto nu îl are).
-  - P6-456 (`e0483fe`): TLS 1.3 în nucleu, `net/tls_link.rs` (`with_tls`, rădăcinile din `/etc/certs`, ora UTC și cu
-    `ceas_placa = "local"`). QEMU nou `https-nucleu` + `https`, `ceas`, `blocare`, `boot`, `telecomanda` 6 / 6.
-  - P6-457 (`f9c7e94`): sesiunea telecomenzii peste `telecomanda::Pipe` (azi `TcpPipe`); QEMU `telecomanda`,
-    `telecomanda-fereastra` 2 / 2. Nimic nou pentru placă. CI 695 anulată de push (concurență); CI 696 / 697 = verificarea.
-- **2026-12-13 22:35 – ~23:15 RO** — (b) **PREDAREA laboratorului TUF**: P6-TUF-89 pasul 2 = **P6-454** (`085975f`).
-  - `wip/tuf-std` (`0d82b8f`) unită fără conflicte: `std` pe OS are acum `Instant` (timpul de la pornire, pasul 10 ms),
-    `SystemTime` (ceasul plăcii, ca UTC), `thread::sleep`, `stdin` (o linie de la tastatură); stiva depășită = page
-    fault curat, nucleul merge mai departe. Tipul `SystemTime` e luat din `std` (MIT / Apache, notat în README).
-  - Construirea întreagă + QEMU `std-hello`, `boot`, `kgb`, `fire` 4 / 4. Nimic nou pentru placă.
-  - CI 694 (P6-453) anulată de push (concurență); singurul ei roșu, `teste-35`, = disc stricat pe mașina GitHub
-    (`dpkg … Input/output error` la `apt-get`), nu codul. CI 695 (`085975f`) la coadă = verificarea.
-  - N2 din starea laboratorului e deja unit (P6-424, 9 dec). Predarea Cyber-GPU 2.4: tot nelegată (fără acces).
-- Sesiunile 13 dec 20:35 (P6-452, P6-453), 18:35 (P6-451), 16:35 (P6-450), 14:35 (P6-449), 12:35 (P6-448), 10:35 (P6-447), 08:35 (P6-445, P6-446), 04:35 (P6-444) și mai vechi: `docs/jurnal/2026-12.md`.
+- **2026-12-14 04:35 – ~05:20 RO** — (e) C-198 **pasul 3.2** = **P6-459** (`72f3a56` [candidat]). Plan: `docs/plans/P6-459.md`.
+  - Lista automată: `ramai` = după listă OS-ul rămâne pornit, fără repornire (și după un INTRERUPT); cu `telecomanda N`
+    în aceeași listă, ecranul la distanță pornește și rămâne.
+  - `reia N` (1–5): o pornire care găsește lista tăiată în rândul #513 cu puncte (`--pasi-513 N … --punct-513 M`), cu
+    punctul de pe discul propriu neterminat (fel #513, pasul 1 … N-1, neoprit la buget), continuă de la acel rând, în
+    același raport (`== RELUARE k din N … pasul P din N ==`); rândurile de dinainte nu se mai rulează. Altfel INTRERUPT
+    ca înainte, plus motivul. Fără `reia` nu se schimbă nimic.
+  - `antrenare roteste [--pastreaza K]` (și în listă): modelele `model_513_pas_<N>.kgr` (+ `.ref`) de lângă punct, rămân
+    cei mai noi K; șterge doar cu cheia lui Adrian `hub/permite-rotire` (ștergerile = „da” separat), altfel doar arată.
+  - Rândul probei pe placă (o oprire în mijloc, cu Adrian): `test-placa --baza --lot-513 6 --pasi-513 400 --punct-513 50`
+    (verificat cu `tools/verifica-rand.py`); lista: `ceas 30`, `reia 1`, `ramai`, rândul.
+  - QEMU: `auto-reluare` (nou, pana simulată), `auto-ramai` (nou), `auto`, `auto-intrerupt`, `auto-telecomanda`, `boot` 6 / 6.
+  - CI 698 (`870c317`, P6-458) anulată de push (concurență); CI 699 (`72f3a56`) le verifică pe amândouă.
+- **2026-12-14 02:35 – ~03:55 RO** — (b) PREDAREA Cyber-GPU 2.4 = **P6-458** (`870c317` [candidat]): ecranul viu cât
+  antrenează placa (rafale ≤ 64 KiB, desktop ≤ 10 cadre/s, firul pașilor pe nucleul rezervat, `opreste-antrenarea` = Esc);
+  proba `test-placa --baza --lot-513 6 --pasi-513 400 --ecran-ab` = CERERE DE PROBĂ în hub.
+- Sesiunile 14 dec 00:35 (P6-455 … P6-457), 13 dec 22:35 (P6-454) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -59,11 +46,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI-ul pe P6-458 (un roșu = întâi aici; CI 697 pe P6-457 avea 41 / 42 verzi). 2.4 gata în cod
-  (P6-458, CERERE DE PROBĂ în hub). C-198: 2.2 gata (P6-455), 2.3 a–b gata; **2.3 c** (clientul releului +
-  releul de probă pe gazdă) doar după ce laboratorul confirmă forma releului (P6-455 §6, în `stare/laborator-tuf.md`);
-  până atunci **3.2** (rămâne pornit după listă; după pană reia antrenarea de la ultimul punct; rotește punctele /
-  modelele pe disc). 1.9 așteaptă 1.6. După 3.2: 2.7, apoi 3.3.
+  **Sesiunea următoare:** CI 699 (`72f3a56`, P6-458 + P6-459; un roșu = întâi aici). C-198: 2.4 și 3.2 gata în cod
+  (CERERI DE PROBĂ în hub). **2.3 c** (clientul releului + releul de probă pe gazdă) doar după ce laboratorul confirmă
+  forma releului (P6-455 §6); până atunci **2.7** (fișiere și text copiat prin telecomandă; 10–15 cadre/s), apoi
+  **3.3** („pleacă în Windows o dată și întoarce-te”). 1.9 așteaptă 1.6.
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
@@ -88,6 +74,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
+- **Centrul + Adrian (3.2, P6-459):** proba pe placă a reluării (lista din „Ultima sesiune”, o oprire în mijlocul rândului,
+  apoi pornirea din nou în OS). **Adrian:** „da” pentru ștergerea modelelor vechi = cheia `/usb/hub/permite-rotire`
+  (fără ea `antrenare roteste` doar arată). Reluarea după o pană reală cere ca mașina să pornească iar în OS (BIOS, 3.4).
 - **Centrul → Cyber-GPU (2.4, P6-458):** proba `--ecran-ab` (~1 min de pași + pornirea) pe candidatul P6-458; rândurile `ecran in antrenare` copiate neschimbate, verdictul E1–E3 = Cyber-GPU (`c198_ecran::judge`).
 - **Centrul:** proba treptei 1 (C191-7, P6-423) pe **`os-654`**: întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000
   de pași (sus). Apoi, fiecare doar după cea dinainte curată, tot pe `os-654`: treapta 2 (P6-425, ~35 min), treapta 3

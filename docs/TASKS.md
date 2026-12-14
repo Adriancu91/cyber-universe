@@ -55,6 +55,12 @@ Reguli:
     al listei automate (aceeași listă albă; fără `paznic proba*` și cuvintele listei), rulat ca în listă, `GATA` în starea
     cozii. QEMU `boot`, `ghpush`, `auto`. Rămâne „o zi pe workstation” (centrul: `placa/coada-os.md` + comutatorul
     `/usb/hub/coada-pornita`, Adrian). Plan: `docs/plans/P6-453.md`.
+  - [x] **3.2 = P6-459** (`72f3a56` [candidat]) lista automată: `ramai` = după listă OS-ul rămâne pornit (fără
+    repornire); `reia N` = o listă tăiată (pană, repornire) în rândul #513 cu puncte continuă de la acel rând, dacă
+    punctul de pe disc e neterminat (altfel INTRERUPT, ca înainte); `antrenare roteste [--pastreaza K]` = modelele vechi de
+    lângă punct, șterse doar cu cheia lui Adrian `hub/permite-rotire` (aștept „da”). QEMU `auto-reluare` (pana simulată),
+    `auto-ramai`, `auto`, `auto-intrerupt`, `auto-telecomanda`, `boot`. Proba pe placă (o oprire în mijlocul rândului) =
+    `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-459.md`.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).
