@@ -3,6 +3,7 @@
 //! The server starts with the first program window and gives the screen back to the text console when
 //! the last one closes.
 
+pub mod clip;
 pub mod server;
 
 use crate::gfx::canvas::Rect;

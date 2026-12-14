@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-462**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-463**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -72,8 +72,10 @@ Reguli:
     10 min, nu repornește cât rulează Kronos) → `GATA · intors din Windows`; fără script, OS-ul pune singur Cyber Universe
     implicit (`ESUAT`). QEMU `revenire`, `boot`, `ghpush`. Proba pe workstation = „da” al lui Adrian (cheia + sarcina
     programată). Plan: `docs/plans/P6-461.md`.
-  - [ ] **2.7 b** textul copiat din OS spre telefon: o memorie de copiere a sistemului (Ctrl+C / Ctrl+V în aplicații) +
-    `copiaza` / `lipeste` în telecomandă.
+  - [x] **2.7 b = P6-462** textul copiat din OS spre telefon: memoria de copiere a sistemului (`ui/clip.rs`, UTF-8, ≤ 64 KiB,
+    doar în RAM; apelul `SYS_CLIP`), editorul Ctrl+C (rândul) / Ctrl+V, telecomanda doar cu control: `copiaza` → `CLP `
+    + textul, `lipeste <base64>` → în memorie. QEMU `boot`, `telecomanda-fereastra`, `telecomanda`, `editor2`. Nimic nou
+    pentru placă. Plan: `docs/plans/P6-462.md`.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).

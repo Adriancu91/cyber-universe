@@ -358,6 +358,7 @@ fn run_tests() -> ! {
     shell::raport_self_test();
     shell::compara::self_test();
     shell::coada::self_test();
+    ui::clip::self_test(); // P6-462
     proc::rights::self_test();
     assert!(acpi::fadt::self_test(), "acpi: FADT RESET_REG decodat gresit");
     info!("test: FADT RESET_REG decodare OK");
@@ -2464,13 +2465,19 @@ fn test_editor_tabs() {
     keys("c.txt\nalt fisier");
     ctrl('s');
     assert!(text("/disk/cod/c.txt") == "alt fisier", "test editor2: c.txt");
+    // P6-462 (PLAN-OS 2.7 b): Ctrl+C puts the current line in the system's copy memory; Ctrl+V pastes what is there
+    // (here what the remote control's `lipeste` would put).
+    ctrl('c');
+    assert!(ui::clip::get() == b"alt fisier\n", "test editor2: Ctrl+C: {:?}", ui::clip::get());
     ctrl('w');
     ctrl('n');
     keys("x");
+    ui::clip::set("de pe telefon".as_bytes()).expect("test editor2: memoria de copiere");
+    ctrl('v');
     ctrl('s');
     keys("/disk/cod/d.txt\n");
     sched::sleep_ms(300);
-    assert!(text("/disk/cod/d.txt") == "x", "test editor2: d.txt");
+    assert!(text("/disk/cod/d.txt") == "xde pe telefon", "test editor2: d.txt = {:?}", text("/disk/cod/d.txt"));
     ctrl('q');
     assert!(proc::wait(ed) == 0, "test editor2: editorul nu iese cu 0");
     fs::flush("/disk").expect("test: golirea discului");

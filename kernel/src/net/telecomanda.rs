@@ -35,6 +35,8 @@
 //! `trimite <cale>` (only from `primite/`, `auto/`, `raport/` on the stick; never a name with cheie / token / permite /
 //! parola) → `FIS ` + u64 size + SHA-256 + the path, then `FIB ` + u64 offset + bytes (48 KiB each), then `TXT TRIMIS`.
 //! At most 32 MiB either way. Text from the client goes in with `text` (200 characters a message), as before.
+//! P6-462 (PLAN-OS 2.7 b): the system's copy memory, only with control: `copiaza` -> `CLP ` + its UTF-8 text;
+//! `lipeste <base64>` -> `TXT LIPIT` (then Ctrl+V in an app).
 
 use super::remote_crypto::{self, Channel, HELLO_LEN, Hello};
 use super::tcp;
@@ -710,6 +712,13 @@ impl Control {
                     Err(e) => format!("TXT REFUZAT: {}", e),
                 })
             }
+            // P6-462 (PLAN-OS 2.7 b): the system's copy memory, only with control (it may hold anything the user copied).
+            "copiaza" | "lipeste" => {
+                if !CONTROL.load(Ordering::Acquire) {
+                    return Some(String::from("TXT CONTROL REFUZAT: memoria de copiere merge doar cu control (`control` si `parola <cod>`)"));
+                }
+                Some(clip_line(cmd, args))
+            }
             "tasta" | "text" | "mouse" | "clic" | "atingere" => {
                 if !CONTROL.load(Ordering::Acquire) {
                     return Some(String::from("TXT CONTROL REFUZAT: intai `control` si `parola <cod>` (acum doar vedere)"));
@@ -1030,6 +1039,32 @@ fn unhex32(s: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
+/// P6-462: `copiaza` -> `CLP ` + the copy memory's text (UTF-8, as it is); `lipeste <base64>` -> the text into it
+/// (at most what fits in one line: ~12 KiB). Control is already checked.
+fn clip_line(cmd: &str, args: &[&str]) -> String {
+    match (cmd, args) {
+        ("copiaza", []) => {
+            let text = crate::ui::clip::get();
+            if text.is_empty() {
+                return String::from("TXT COPIAT: memoria de copiere e goala (Ctrl+C intr-o aplicatie o umple)");
+            }
+            crate::info!("telecomanda: memoria de copiere trimisa clientului ({} octeti)", text.len());
+            format!("CLP {}", String::from_utf8_lossy(&text))
+        }
+        ("lipeste", [b64]) => match base64_decode(b64) {
+            Some(bytes) => match crate::ui::clip::set(&bytes) {
+                Ok(()) => {
+                    crate::info!("telecomanda: memoria de copiere umpluta de client ({} octeti)", bytes.len());
+                    format!("TXT LIPIT: {} octeti in memoria de copiere (Ctrl+V in aplicatii)", bytes.len())
+                }
+                Err(why) => format!("TXT REFUZAT: {}", why),
+            },
+            None => String::from("TXT REFUZAT: `lipeste` vrea textul in base64 (RFC 4648)"),
+        },
+        _ => String::from("TXT REFUZAT: forma: `copiaza` sau `lipeste <base64>`"),
+    }
+}
+
 /// Standard base64 (RFC 4648, `+/`, `=` padding) to bytes; None for anything else. Our own small decoder.
 fn base64_decode(s: &str) -> Option<Vec<u8>> {
     let b = s.as_bytes();
@@ -1285,8 +1320,20 @@ pub fn window_self_test() {
     c.tidy();
     assert!(c.window.is_none() && !ui::has_window(0), "test: fereastra parolei trebuia inchisa");
     assert_eq!(ui::top_window().map(|t| t.0), Some(B), "test: focusul dupa parola");
+    // P6-462 (PLAN-OS 2.7 b): the copy memory both ways, only with control.
+    let before = crate::ui::clip::get();
+    let a = c.line("lipeste QnVuYSB6aXVhLCDEg8OuyJnImw==").unwrap();
+    assert!(a.starts_with("TXT LIPIT: 19 octeti"), "test: lipeste: {}", a);
+    assert_eq!(crate::ui::clip::get(), "Buna ziua, ăîșț".as_bytes(), "test: lipeste: memoria de copiere");
+    assert_eq!(c.line("copiaza").unwrap(), "CLP Buna ziua, ăîșț", "test: copiaza");
+    assert!(c.line("lipeste nu-e-base64!").unwrap().starts_with("TXT REFUZAT"), "test: lipeste fara base64");
+    assert!(c.line("lipeste //79").unwrap().contains("UTF-8"), "test: lipeste non-UTF-8");
     assert!(c.line("vedere").unwrap().contains("VEDERE"));
     assert!(!controlling());
+    assert!(c.line("copiaza").unwrap().starts_with("TXT CONTROL REFUZAT") && c.line("lipeste YQ==").unwrap().starts_with("TXT CONTROL REFUZAT"), "test: memoria de copiere fara control");
+    assert_eq!(crate::ui::clip::get(), "Buna ziua, ăîșț".as_bytes(), "test: lipeste fara control a schimbat memoria");
+    crate::ui::clip::set(&before).expect("test: memoria de copiere la loc");
+    crate::info!("test: telecomanda-fereastra: memoria de copiere (copiaza / lipeste) doar cu control OK");
     crate::info!("test: telecomanda-fereastra: parola buna inchide fereastra");
     for (o, id) in [(B, wc), (B, wb), (A, wa)] {
         ui::close_window(o, id).expect("test: inchid fereastra");
