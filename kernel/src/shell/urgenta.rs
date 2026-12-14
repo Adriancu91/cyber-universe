@@ -344,9 +344,26 @@ fn listen() {
     let mut said_active = false;
     let mut last_err = String::new();
     let mut next_round = 0u64;
+    let mut missed = 0u32;
     loop {
         if now_ms() >= next_round {
-            match round() {
+            let got = round();
+            // P6-472 (C-201 p.2 d): the rounds missed in a row show in the report (`pe parcurs`): at the 3rd, then every
+            // 10th, and once more when the hub is read again.
+            match &got {
+                Ok(()) if missed >= MISSED_ROUNDS_SAY => {
+                    tell(&format!("oprire de urgenta: hub-ul citit din nou dupa {} runde ratate la rand (~{} min neacoperiti)", missed, missed as u64 * ROUND_MS / 60_000));
+                    missed = 0;
+                }
+                Ok(()) => missed = 0,
+                Err(e) => {
+                    missed += 1;
+                    if missed_say(missed) {
+                        tell(&format!("oprire de urgenta: NEACOPERIT: hub-ul necitit {} runde la rand (~{} min; ultima: {}); ore-max si limitele listei merg si fara hub", missed, missed as u64 * ROUND_MS / 60_000, e));
+                    }
+                }
+            }
+            match got {
                 Ok(()) => {
                     if !said_active {
                         said_active = true;
@@ -698,13 +715,25 @@ pub fn stop_by_limit(why: &str) {
     tell(&format!("OPRIRE DE URGENTA (C-200, limita automata a listei): {}; nivelul 1 (pasul in lucru, punctul de control, raportul, repornire)", why));
 }
 
+/// P6-472 (C-201 p.2 d): whether `missed` rounds in a row get a row: the 3rd, then every 10th after it.
+fn missed_say(missed: u32) -> bool {
+    missed == MISSED_ROUNDS_SAY || (missed > MISSED_ROUNDS_SAY && (missed - MISSED_ROUNDS_SAY).is_multiple_of(10))
+}
+
+/// P6-472: the most step samples the limits thread keeps (taken whole at its start).
+const SAMPLES_MAX: usize = 20_000;
+/// P6-472 (C-201 p.2 d): this many rounds in a row without reading the hub = a `pe parcurs` row (we are not covered).
+const MISSED_ROUNDS_SAY: u32 = 3;
+
 #[cfg(any(feature = "test-auto", feature = "test-urgenta"))]
 const LIMIT_TICK_MS: u64 = 200;
 #[cfg(not(any(feature = "test-auto", feature = "test-urgenta")))]
 const LIMIT_TICK_MS: u64 = 60_000;
 
 fn watch_limits() {
-    let mut samples: Vec<(u64, u64)> = Vec::new();
+    // P6-472 (C-201 p.2 c): the whole window taken at the thread's start, so the watching asks no new memory later
+    // (the `ore-max` path reads only atomics; the 9-minute forcing in `tick` neither).
+    let mut samples: Vec<(u64, u64)> = Vec::with_capacity(SAMPLES_MAX);
     loop {
         crate::sched::sleep_ms(LIMIT_TICK_MS);
         if stop_asked() {
@@ -726,7 +755,7 @@ fn watch_limits() {
                 continue;
             }
         }
-        if samples.len() >= 20_000 {
+        if samples.len() >= SAMPLES_MAX {
             samples.remove(0);
         }
         samples.push((now_ms(), step));
@@ -817,6 +846,9 @@ pub fn self_test() {
     let back = parse(&done);
     assert!(back.iter().find(|q| q.nr == 3).is_some_and(|q| q.state == "gata" && q.level == "opreste"), "urgenta: recitire");
     assert!(Level::from_word("opreste-acum") == Some(Level::StopNow) && Level::from_word("halt").is_none());
+    // P6-472 (C-201 p.2 d): the rounds missed in a row are said at the 3rd, the 13th, the 23rd, ...
+    let said: Vec<u32> = (1..=30).filter(|&m| missed_say(m)).collect();
+    assert!(said == [3, 13, 23], "urgenta: runde ratate: {:?}", said);
     // P6-464: the long row, the slowdown rule.
     assert!(long_row("test-placa --baza --lot-513 6 --pasi-513 400000 --punct-513 4000") && !long_row("test-placa --baza --lot-513 6 --pasi-513 4000"));
     assert!(!long_row("uptime --pasi-513 9000") && long_row("test-placa-sim --antrenare-513 --pasi-513 4001"));

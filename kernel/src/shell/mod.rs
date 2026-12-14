@@ -322,6 +322,8 @@ fn dispatch(line: &str) -> bool {
             ["model-513", rest @ ..] => antrenare_model513::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-444 (C-197 note 13 Dec 04:15): the last #513 checkpoint at a glance (step, SHA-256), also in the list.
             ["punct-513"] => antrenare_model513::punct_513().iter().for_each(|r| out!("{}\n", r)),
+            // P6-471 (C-201 p.1 a): the list's agreement that the next run of another row may write over the checkpoint.
+            ["punct-nou"] => antrenare_model513::punct_nou().iter().for_each(|r| out!("{}\n", r)),
             // P6-459 (C-198 3.2): the old #513 models next to the checkpoint; deletes only with Adrian's key.
             ["roteste", rest @ ..] => reluare::roteste(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-157 (C-161 points 3 + 5): a whole small training run on Kronos's data, on the processor, with checkpoint.
@@ -542,6 +544,15 @@ fn dispatch(line: &str) -> bool {
         // Test builds (P6-391): a panic in the middle of the list (scenario `auto-panica`: the machine must restart by itself).
         #[cfg(feature = "test-auto")]
         "test-panica" => panic!("test-panica: panica intentionata in lista automata"),
+        // Test builds (P6-472, C-201 p.2 a): a kernel page fault in the middle of the list (scenario `auto-exceptie`).
+        #[cfg(feature = "test-auto")]
+        "test-exceptie" => {
+            crate::info!("test-exceptie: citesc o adresa nemapata a nucleului");
+            // SAFETY: deliberately not sound — a read of an address no page table maps, so the processor raises #PF in
+            // kernel mode; this exists only in the test build, to prove the fatal-exception path restarts the machine.
+            let v = unsafe { core::ptr::read_volatile(0xffff_c000_0000_0000u64 as *const u64) };
+            crate::info!("test-exceptie: citit {:#x} (nu trebuia)", v);
+        }
         // Test builds: waits up to <seconds> for a file (scenario `auto-agent`: the background agent's first tour).
         #[cfg(feature = "test-auto")]
         "test-asteapta" => match args {
@@ -1786,6 +1797,20 @@ fn gpu(args: &[&str]) {
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu punct513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --punct-513 M)\n");
+        }
+        Some("proba513-sim") => {
+            // P6-471 (C-201 p.1 b): test build only: a long #513 run of at most N steps is a probe (`punct-proba.ck`, no
+            // model at its end); 0 = none (the test build's default). On the board: N <= 26000 steps.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|n| n.parse::<usize>().ok()) {
+                Some(n) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_PROBE_MAX.store(n, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu proba513-sim: rularile #513 de cel mult {} pasi sunt probe (punct-proba.ck; 0 = niciuna)\n", n);
+                }
+                _ => out!("folosire: gpu proba513-sim <N>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu proba513-sim: exista doar in build-ul de test (pe placa: probele = randurile de cel mult 26000 de pasi)\n");
         }
         Some("rata513-sim") => {
             // P6-435: test build only: #513's long run takes its rate after the clock of the T433 recipe fixture (1 = on,

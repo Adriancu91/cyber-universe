@@ -4,6 +4,7 @@ ahci 48
 analiza 45
 analiza-gpu 63
 antrenare 220
+antrenare-513-punct-pazit 4400
 antrenare-bucati-sim 60
 antrenare-control 231
 antrenare-copiaza-date 60
@@ -28,6 +29,7 @@ appwindow 63
 auto 29
 auto-agent 41
 auto-ceas 11
+auto-exceptie 11
 auto-intrerupt 29
 auto-intrerupt-sha 29
 auto-lista-noua 30

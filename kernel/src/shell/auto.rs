@@ -586,6 +586,9 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["antrenare", "copiaza-pachet"] => Ok(()),
         ["antrenare", "model-513"] => Ok(()),
         ["antrenare", "punct-513"] => Ok(()),
+        // P6-471 (C-201 p.1 a): writes only `acord-punct-nou.txt` next to the #513 checkpoint (the next run of another row
+        // may then write over it); nothing is deleted.
+        ["antrenare", "punct-nou"] => Ok(()),
         // P6-459 (C-198 3.2): deletes only with Adrian's key `hub/permite-rotire`, else it only shows.
         ["antrenare", "roteste"] => Ok(()),
         ["antrenare", "roteste", "--pastreaza", k] if k.parse::<usize>().is_ok() => Ok(()),
@@ -596,7 +599,7 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["paznic", ..] => Err("paznic in lista doar `paznic`, `paznic proba` sau `paznic proba-nucleu`"),
         ["test-placa", ..] => Err("test-placa scrie in placa video: doar cu cheile lui Adrian (verificate cand vine comanda)"),
         #[cfg(feature = "test-auto")]
-        ["test-blocheaza" | "test-jurnal" | "test-asteapta" | "test-panica", ..] => Ok(()),
+        ["test-blocheaza" | "test-jurnal" | "test-asteapta" | "test-panica" | "test-exceptie", ..] => Ok(()),
         _ => Err("comanda nu e pe lista alba"),
     }
 }
@@ -1038,10 +1041,10 @@ pub(super) fn say(text: &str) {
 /// Boot-time self test of the allow-list (every `auto` test build).
 #[cfg(feature = "test-auto")]
 pub fn self_test() {
-    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare copiaza-pachet", "antrenare model-513", "antrenare punct-513", "antrenare roteste", "antrenare roteste --pastreaza 2"] {
+    for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare copiaza-pachet", "antrenare model-513", "antrenare punct-513", "antrenare punct-nou", "antrenare roteste", "antrenare roteste --pastreaza 2"] {
         assert!(allowed(ok).is_ok(), "auto: `{}` trebuia permis", ok);
     }
-    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare punct-513 /disk/x.ck", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
+    for bad in ["antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare punct-513 /disk/x.ck", "antrenare punct-nou /disk/x.ck", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
     crate::info!("test: lista alba a modului automat OK");

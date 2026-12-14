@@ -721,6 +721,15 @@ pub static TRAIN_513_CKPT_EVERY: core::sync::atomic::AtomicUsize = core::sync::a
 /// checkpoint of the last multiple of M before it stays on the disk). 0 = no cut. Never set by the cycle.
 pub static TRAIN_513_CKPT_CUT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// P6-471 (C-201 p.1 b): a long #513 run of at most this many steps is a probe: its checkpoints go to
+/// `gpu_i14::CKPT_513_PROBE_PATH` (`punct-proba.ck`), never to `punct.ck`, and it writes no model at its end. On the
+/// board the most steps a row may ask without `--punct-513 M` (`ciclu::TRAIN_513_STEPS_NO_CKPT_MAX`, 30 min); in the
+/// test build 0 (the small SIMULARE runs keep `punct.ck`) unless `gpu proba513-sim <N>` sets it.
+#[cfg(not(feature = "test-gpu-sim"))]
+pub static TRAIN_513_PROBE_MAX: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(crate::shell::ciclu::TRAIN_513_STEPS_NO_CKPT_MAX);
+#[cfg(feature = "test-gpu-sim")]
+pub static TRAIN_513_PROBE_MAX: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// P6-435 (C-197, centre note 11 Dec 08:20: step 3 with Kronos's real recipe): #513's long run takes its learning rate
 /// after the clock of a Kronos recipe (`reteta.json` of a start package → `KronosArgs` → `RunConfig::from_kronos` →
 /// `ClockLr::at(seconds since step 1, budget)`: warm-up, peak, cool-down to 0, Kronos's own f64 arithmetic) instead of

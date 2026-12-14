@@ -16578,7 +16578,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     };
     let ckpt_on = ckpt_off_why.is_none();
-    let (ckpt_dir, ckpt_path) = ckpt_513_place(board);
+    // P6-471 (C-201 p.1 b): a probe (a long run of at most `TRAIN_513_PROBE_MAX` steps) keeps its checkpoints apart.
+    let probe = long && steps_ask <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(core::sync::atomic::Ordering::SeqCst);
+    let (ckpt_dir, ckpt_path) = ckpt_513_place(board, probe);
     let mut ckpt_sig = ckpt_513_signature(&a, steps, bsz, tl, real, mixed, fa_on, lr_clock.as_ref(), pkg_start);
     // P6-435 g (C-197, centre note 11 Dec 10:55 (B); the K1 row at lot 12 x 2): the accumulation carries nothing from one
     // step to the next outside w, m, v (`acc` is written whole by micro-batch 0 of every step, `Accum`: "micro-batch 0
@@ -16612,10 +16614,24 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 ));
                 resume = Some(r);
             }
-            Err(why) => lines.push(format!(
-                "{}: kronos --gpu: {}: punctele de control (--punct-513 {}, P6-426): la fiecare {} pasi si dupa ultimul in {} ({} MiB fiecare: greutati + m + v); pornesc de la pasul 1 ({})",
-                p, tag, ckpt_every, ckpt_every, ckpt_path, (12 * plan0.n_params as u64) >> 20, why
-            )),
+            Err(why) => {
+                // P6-471 (C-201 p.1 a): a run that counts never writes over another run's checkpoint whose model is not out.
+                let note = if probe {
+                    Ok(String::from("; proba: punctele ei stau separat, punct.ck neatins (C-201 p.1 b)"))
+                } else {
+                    ckpt_513_guard(ckpt_dir, ckpt_path)
+                };
+                match note {
+                    Ok(note) => lines.push(format!(
+                        "{}: kronos --gpu: {}: punctele de control (--punct-513 {}, P6-426): la fiecare {} pasi si dupa ultimul in {} ({} MiB fiecare: greutati + m + v); pornesc de la pasul 1 ({}){}",
+                        p, tag, ckpt_every, ckpt_every, ckpt_path, (12 * plan0.n_params as u64) >> 20, why, note
+                    )),
+                    Err(refused) => {
+                        lines.push(format!("{}: kronos --gpu: {}: punctele de control (C-201 p.1): REFUZAT inainte de primul pas: {}; nimic trimis la placa", p, tag, refused));
+                        return Ok(false);
+                    }
+                }
+            }
         }
     }
     let start = resume.as_ref().map_or(0, |r| r.done);
@@ -18412,6 +18428,22 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let bad_n = w.iter().chain(m.iter()).chain(v.iter()).filter(|x| !x.is_finite()).count();
                 let c_k1 = crate::time::since_boot_us().unwrap_or(0);
                 let at_budget = budget_last.get() == Some(step as usize) && !urgent_stop.get();
+                // P6-471 (C-201 p.1 c): the end of a run that counts (finished, stopped at the budget, or stopped safely
+                // from the hub / by `ore-max`) also writes its model, next to the checkpoint, before the checkpoint.
+                if !probe && step as usize == last_step() && bad_n == 0 {
+                    let mut mrows = Vec::new();
+                    let m0 = crate::time::since_boot_us().unwrap_or(0);
+                    let got = crate::shell::antrenare_model513::write_model("model", ckpt_dir, step as usize, &ckpt_sig, &w, &mut mrows);
+                    let ms = crate::time::since_boot_us().unwrap_or(0).saturating_sub(m0) / 1000;
+                    let row = match got {
+                        Ok(path) => format!("{}: kronos --gpu: {}: modelul de la capatul rularii (C-201 p.1 c), dupa pasul {}: {} scris in {} ms ({})", p, tag, step, path, ms, mrows.join("; ")),
+                        Err(e) => format!("{}: kronos --gpu: {}: modelul de la capatul rularii (C-201 p.1 c), dupa pasul {}: NESCRIS: {} (punctul se scrie oricum; `antrenare model-513` il scoate dupa)", p, tag, step, e),
+                    };
+                    if long {
+                        crate::shell::auto::progress(&format!("#513: {}", row.split(": kronos --gpu: ").nth(1).unwrap_or(&row)));
+                    }
+                    ckpt_rows.push(row);
+                }
                 let ck = ckpt_513_checkpoint(&ckpt_sig, step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget);
                 let saved = crate::shell::punct_control::save_with(ckpt_path, &ck, crate::fs::bucati::CHUNK_MAX);
                 drop(ck);
@@ -20024,6 +20056,10 @@ pub const CKPT_513_KIND: &str = "antrenare-513-placa";
 /// is ~26 MB and the safe rewrite keeps two); the writing on the own disk itself is the one of P6-417 … P6-419.
 const CKPT_513_DIR_SIM: &str = "/tmp/punct-513";
 pub const CKPT_513_PATH_SIM: &str = "/tmp/punct-513/punct.ck";
+/// P6-471 (C-201 p.1 b): the probes' checkpoint (a long run of at most `gpu_tur::TRAIN_513_PROBE_MAX` steps), next to
+/// `punct.ck` but never it: a probe never writes over the checkpoint of a run that counts.
+pub const CKPT_513_PROBE_PATH: &str = "/disk/antrenare/punct-513/punct-proba.ck";
+const CKPT_513_PROBE_PATH_SIM: &str = "/tmp/punct-513/punct-proba.ck";
 
 /// P6-435 (C-197, centre note 11 Dec 08:20): the Kronos recipe whose clock gives #513's learning rate with
 /// `--rata-kronos` on the board: `reteta.json` of the start package Adrian / the centre copies onto `CYBERDATE` (for step
@@ -20080,8 +20116,46 @@ fn lr_clock_513(board: bool) -> Result<LrClock513, String> {
     Ok(LrClock513 { lr: c.lr, budget_s: c.budget_s, name: format!("reteta {}", a.reteta), source })
 }
 
-fn ckpt_513_place(board: bool) -> (&'static str, &'static str) {
-    if board { (CKPT_513_DIR, CKPT_513_PATH) } else { (CKPT_513_DIR_SIM, CKPT_513_PATH_SIM) }
+fn ckpt_513_place(board: bool, probe: bool) -> (&'static str, &'static str) {
+    match (board, probe) {
+        (true, false) => (CKPT_513_DIR, CKPT_513_PATH),
+        (true, true) => (CKPT_513_DIR, CKPT_513_PROBE_PATH),
+        (false, false) => (CKPT_513_DIR_SIM, CKPT_513_PATH_SIM),
+        (false, true) => (CKPT_513_DIR_SIM, CKPT_513_PROBE_PATH_SIM),
+    }
+}
+
+/// P6-471 (C-201 p.1 a): whether a run (not a probe) that does not continue the checkpoint at `path` may write over it:
+/// `Ok(note)` when there is none, when its model is already out (`antrenare model-513` or the model a long run writes at
+/// its end), or when the list's agreement (`antrenare punct-nou`) names exactly it (the agreement is then used up);
+/// `Err(why)` otherwise — the run is refused before its first step.
+fn ckpt_513_guard(dir: &str, path: &str) -> Result<String, String> {
+    use crate::shell::antrenare_model513 as m513;
+    use crate::shell::punct_control as pc;
+    let Ok(h) = pc::head(path) else { return Ok(String::new()) };
+    let done: usize = h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0);
+    let sig = String::from(h.get("semnatura").unwrap_or("-"));
+    if done == 0 {
+        return Ok(String::new());
+    }
+    if let Some(model) = m513::exported_model(dir, done, &sig) {
+        return Ok(format!("; punctul vechi (pasul {}) e scos ca model: {} (C-201 p.1)", done, model));
+    }
+    let agree = format!("{}/{}", dir, m513::AGREE_FILE);
+    if let Ok(text) = crate::fs::read_all(&agree) {
+        if text == m513::agree_text(done, &sig).as_bytes() {
+            let used = format!("{}/{}", dir, m513::AGREE_USED);
+            if crate::fs::size(&used).is_ok() {
+                let _ = crate::fs::remove(&used);
+            }
+            let _ = crate::fs::rename(&agree, &used);
+            return Ok(format!("; acordul listei (antrenare punct-nou) pentru punctul vechi (pasul {}) folosit, mutat in {} (C-201 p.1)", done, used));
+        }
+    }
+    Err(format!(
+        "pe disc, in {}, e punctul altei rulari (pasul {}; {}) si modelul lui NU e scos: intai `antrenare model-513` (in lista, inaintea acestui rand) sau, ca acord ca punctul sa se piarda, `antrenare punct-nou`",
+        path, done, sig
+    ))
 }
 
 /// P6-426: the final checkpoint's SHA-256 of the last run of this power-on that was not resumed (its signature, SHA):

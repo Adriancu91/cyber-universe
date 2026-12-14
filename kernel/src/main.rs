@@ -8330,7 +8330,8 @@ const PANIC_REBOOT_US: u64 = 15_000_000;
 const PANIC_REBOOT_US: u64 = 1_000_000;
 
 /// Test builds outside a list: QEMU exits with the failure code (scenario `panic`), as before P6-391.
-fn panic_end() -> ! {
+/// P6-472 (C-201 p.2 a): also the end of a fatal processor exception in the kernel (`idt::fatal`).
+pub fn panic_end() -> ! {
     if shell::auto::unattended() {
         let t0 = time::since_boot_us();
         let mut spins: u64 = 0;
