@@ -6,11 +6,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-15 18:35 – ~21:05 RO** — sesiune programată, fără Adrian. Două predări luate:
+- **2026-12-15 18:35 – ~21:02 RO** — sesiune programată, fără Adrian. Două predări și un defect:
   - **P6-482** (`2f74203` [candidat]): rev-ul Cyber-GPU `5cfb7fa` (C-197, G1 = NU pe `cand-708c`). Pregătirea pasului #513 nu mai crește
     cu numărul pasului; aceleași numere la bit, verificat și de noi pe 1 000 000 de pași. QEMU 5 / 5. Pe placă NETESTAT. Candidatul lui
     nu apăruse la sfârșitul sesiunii. Pe el rulează 1.6 (nota centrului 15 dec 18:55):
     `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`.
+  - **P6-484** (`31cf17b` [candidat]): `reia N` (3.2) citea `punct.ck` și pentru probe, care scriu în `punct-proba.ck` (P6-471): proba
+    3.2 ar fi căzut pe workstation. Reparat; `auto-reluare` pe un disc ca pe workstation pica pe codul vechi. Oprirea de la distanță
+    = C-200 `reporneste` (nu închide lista). Rândul probei 3.2: `test-placa --baza --lot-513 6 --pasi-513 8000 --punct-513 500`.
+    Listele întregi A–D pentru 16 dec (nota centrului 20:55) sunt în starea din hub.
   - **P6-483** (`5b09d57`): C-199, a cincea predare Navigator (`6d532877`) în `js/`; test262 48 954 / 48 974, ca în predare.
 - Sesiunea 15 dec 16:35 (P6-481, notele lui Kronos din memorie, `9f9280c` = `cand-708d`, candidat bun): `docs/jurnal/2026-12.md`.
 - Sesiunea 15 dec 14:35 (P6-480, ceasul nucleului calibrat greșit, `1df365b`): `docs/jurnal/2026-12.md`. De la el `ceas`, `ore-max` și
@@ -41,10 +45,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) candidatul `2f74203` în `teste-os.md` din hub: verde → numele lui în CERERE DE PROBĂ 1.6 din stare;
-  picat → întâi el (centrul îl vrea pe 16 dec dimineața). (2) CI pe `5b09d57` (acoperă P6-480 … P6-483: rulările pe `1df365b`,
-  `9f9280c`, `2f74203` au fost anulate de push-urile de după; **lasă-l pe acesta să termine înainte de un push nou de cod**).
-  Bancul TUF e verde pe `a6f0af4` (394 de scenarii). (3) predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui
+  **Sesiunea următoare:** (1) candidatul lui `31cf17b` (conține și P6-482; bancul îl ia doar pe cel mai nou) în
+  `teste-os.md` din hub: verde → numele lui la cererile C (1.6) și D (3.2) din stare; picat → întâi el. (2) CI pe `31cf17b`:
+  acoperă P6-480 … P6-484, rulările dinainte au fost anulate de push-uri; ultimul CI verde = `c9ccd3a`. **Lasă-l să termine
+  înainte de un push nou de cod.** Bancul TUF e verde pe `a6f0af4` (394 de scenarii). (3) predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui
   (CI-ul ramurii, `c5161e2`, e verde). C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
