@@ -7495,6 +7495,28 @@ fn test_ghpush() {
     assert!(hub(&["decizii"], "decizii") == 0);
     assert!(hub(&["stare", "../x"], "proiect cu ..") == 1);
     info!("test: hub citit din OS OK");
+    // P6-475 (C-198 4.6): the hub from the OS — every project's state, ACUM.md, "În vigoare acum", a note written from the OS.
+    assert!(hub(&["stari"], "stari") == 0);
+    assert!(hub(&["acum"], "acum") == 0);
+    let old_decisions: alloc::string::String = (1..=50).map(|i| alloc::format!("- decizia {}\n", i)).collect();
+    let mut decisions = alloc::string::String::from("# Decizii\n\n## \u{ce}n vigoare acum\n- regula 1 in vigoare\n- regula 2 in vigoare\n\n## Decizii noi\n");
+    for i in 1..=20 {
+        decisions += &alloc::format!("- noua {}\n", i);
+    }
+    put("/etc/decizii-noi.md", decisions.as_bytes());
+    assert!(run(good, &["/etc/decizii-noi.md", R, "DECIZII.md"], "decizii cu in vigoare") == 0);
+    assert!(hub(&["decizii"], "decizii in vigoare") == 0);
+    put("/etc/decizii-noi.md", old_decisions.as_bytes());
+    assert!(run(good, &["/etc/decizii-noi.md", R, "DECIZII.md"], "decizii inapoi") == 0);
+    assert!(hub(&["note"], "note fara note") == 0);
+    assert!(run(good, &["--nota"], "nota fara text") == 1);
+    assert!(run(good, &["--nota", "proba 4.6:", "nota", "din", "OS"], "nota") == 0);
+    assert!(run(None, &["--nota", "alta"], "nota fara token") == 1);
+    let _ = fs::remove("/etc/github.token");
+    put("/etc/github.token", b"tok-gh\n");
+    assert!(hub(&["note"], "note") == 0);
+    assert!(hub(&["nota", "x"], "nota prin gh-ia") == 1);
+    info!("test: hub din OS (4.6): stari, acum, in vigoare acum, nota scrisa din OS OK");
     // P6-64 (C-87 item 2): Adrian's commands from the hub file `integrare/cyber-universe/os-comenzi.md`, only the
     // allow-listed ones, each once; the report goes to the hub.
     shell::hubcmd::self_test();

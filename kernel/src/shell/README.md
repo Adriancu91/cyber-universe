@@ -32,6 +32,10 @@
   `/bin/gh-trimite --rapoarte`; se face singur și după `raport` și după `gpu lant`. Doar dacă există `/usb/github.token` și rețea;
   altfel mesaj clar și rapoartele rămân pe stick. Lista celor trimise: `/usb/raport/trimise.txt`. Test: `ghpush`.
 - **`hub [comenzi|stare|decizii] [proiect]` (P6-61):** pornește `/bin/gh-ia --hub` — citește Cyber Hub, nu scrie nimic.
+- **`hub stari | acum | note`, `hub nota <text>` (P6-475, C-198 4.6):** `stari` = starea fiecărui proiect pe un ecran
+  (rândul „Actualizat” + primele rânduri din „Acum”), `acum` = `ACUM.md`, `decizii` arată acum „În vigoare acum” +
+  deciziile noi, `note` = ultimele note scrise din OS; `nota` pornește `/bin/gh-trimite --nota` = un fișier nou în hub,
+  `integrare/cyber-universe/note-os/AAAA-LL-ZZ_HHMMSS.md` (ceasul plăcii, UTC), niciodată peste altă notă.
 - **`hub ruleaza [--arata]` (P6-64, comanda C-87):** `hubcmd.rs` — ia din hub `integrare/cyber-universe/os-comenzi.md`
   (`/bin/gh-ia --hub-ia`), alege rândurile `- [ ] K-<nr>: <comandă>` încă nerulate (`/usb/hub/facute.txt`, notat înainte de
   rulare), cel mult 20, rulează doar lista albă (a modului automat + `test tot` + `trimite`; `DA`, `hub`, `gpu lant`, `--gpu`,

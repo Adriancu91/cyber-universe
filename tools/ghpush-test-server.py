@@ -21,6 +21,12 @@ FILES = {"note/vechi.txt": b"versiunea veche\n",
                        "### C-3 · cyber-gpu + cyber-universe · Pasi dupa I10\n- stare: nou\n- stare (cyber-universe): preluat\n\n"
                        "## Arhiva\n- stare: nu se arata\n".encode(),
          "stare/cyber-universe.md": "# Stare: Cyber Universe OS\nTotul merge in QEMU (proba).\n".encode(),
+         # P6-475 (C-198 4.6): `hub stari` (the template is skipped) and `hub acum`.
+         "stare/_SABLON.md": "# Sablon\n**Actualizat:** niciodata\n".encode(),
+         "stare/kronos.md": ("# Stare: Kronos\n\n**Actualizat:** 2026-12-15 02:17 · **de:** supraveghetor\n\n## Acum\n"
+                             "- S191 gata (proba stari)\n  - un rand de sub, nu se arata\n- al doilea rand\n- al treilea rand\n"
+                             "- al patrulea, nu se arata\n\n## Urmeaza\n- nici asta\n").encode(),
+         "ACUM.md": "# Acum\n\n- kronos: nimic de la Adrian (proba ACUM)\n".encode(),
          "DECIZII.md": "".join(f"- decizia {i}\n" for i in range(1, 51)).encode(),
          # P6-64 (C-87 item 2): Adrian's commands for the OS: one to run, one refused (writes to the card), one done by hand.
          # P6-222 (C-166 step 6): the agent's command channel: one done before, two to run, two refused by the OS.

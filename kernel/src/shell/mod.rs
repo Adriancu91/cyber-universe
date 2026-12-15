@@ -440,8 +440,15 @@ fn dispatch(line: &str) -> bool {
         "hub" if args.first() == Some(&"ruleaza") => hubcmd::command(&args[1..]), // C-87 item 2 (P6-64)
         "hub" if args.first() == Some(&"asculta") => hubcmd::listen_command(&args[1..]), // C-104 (P6-73)
         "hub" if args.first() == Some(&"opreste") && args.len() == 1 => hubcmd::stop_command(),
+        "hub" if args.first() == Some(&"nota") => {
+            // P6-475 (C-198 4.6): a note written from the OS, a new file in the hub (`integrare/cyber-universe/note-os/`).
+            let mut all = alloc::vec!["gh-trimite", "--nota"];
+            all.extend_from_slice(&args[1..]);
+            run_program(&all)
+        }
         "hub" => {
             // C-84 item 2 (P6-61): Adrian's commands, a project's state, the decisions — read from the Cyber Hub.
+            // P6-475 (C-198 4.6): also `stari`, `acum`, `note`; `decizii` = "În vigoare acum".
             let mut all = alloc::vec!["gh-ia", "--hub"];
             all.extend_from_slice(args);
             run_program(&all)
@@ -676,6 +683,8 @@ fn help() {
     out!("  servicii         ce porneste cu OS-ul; servicii opreste|porneste <nume> (P6-TUF-40)\n");
     out!("  planificate      ce ruleaza la ora fixa; adauga|sterge|opreste|porneste|ruleaza, cu Sigur? (P6-TUF-64)\n");
     out!("  hub [comenzi|stare|decizii] [proiect]  citeste din Cyber Hub comenzile lui Adrian, starea, deciziile\n");
+    out!("  hub stari | acum | note           starile tuturor proiectelor, ce asteapta de la Adrian, notele trimise din OS\n");
+    out!("  hub nota <text>                   o nota noua in hub (integrare/cyber-universe/note-os/), scrisa din OS\n");
     out!("  hub ruleaza [--arata]  ruleaza comenzile lui Adrian din hub (os-comenzi.md), doar din lista alba; raport -> hub\n");
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");
     out!("  hub opreste      opreste bucla `hub asculta` pornita la pornire (/usb/hub/asculta)\n");

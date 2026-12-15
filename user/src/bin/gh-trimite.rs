@@ -15,6 +15,9 @@
 //! `gh-trimite --live <fisier> <live/...>` (P6-109, C-159 the live channel): always the hub, always the branch `os/live`
 //! (made from main when missing), only under `live/`, and never over a different existing file (the same content again =
 //! nothing to do, so a retry after a cut connection is safe).
+//!
+//! `gh-trimite --nota <text...>` (P6-475, C-198 4.6): a note written from the OS, a new file in the hub under
+//! `integrare/cyber-universe/note-os/` (never written over another note).
 #![no_std]
 #![no_main]
 
@@ -145,6 +148,19 @@ fn main() -> i64 {
             }
         };
     }
+    // P6-475 (C-198 4.6): `--nota <text...>` = a note written from the OS, always the hub (`hub =` from /etc/github.conf),
+    // always a new file `integrare/cyber-universe/note-os/AAAA-LL-ZZ_HHMMSS.md` (the board's clock, UTC); a name already
+    // taken by another note gets `-2` … `-9`, never written over. The same note sent again = nothing new.
+    if args.first() == Some(&"--nota") {
+        let text = args[1..].join(" ");
+        return match note(&config(), text.trim()) {
+            Ok(()) => 0,
+            Err(e) => {
+                println!("gh-trimite: nota: {}", e);
+                1
+            }
+        };
+    }
     if args.len() < 3 {
         println!("folosire: gh-trimite <fisier> <proprietar/depozit> <cale in depozit> [mesaj]");
         println!("          gh-trimite --ramura os/<nume> <fisier> <proprietar/depozit> <cale>   (commit pe ramura os/..., nu pe main)");
@@ -152,6 +168,7 @@ fn main() -> i64 {
         println!("          gh-trimite --raspuns <fisier> K-<nr>   (raspunsul la o comanda din hub -> {}K-<nr>.txt)", ANSWERS_DIR);
         println!("          gh-trimite --coada-stare <fisier>   (starea cozii de teste OS -> {})", QUEUE_STATE);
         println!("          gh-trimite --urgenta <fisier>   (raspunsul OS la oprirea de urgenta -> {})", EMERGENCY);
+        println!("          gh-trimite --nota <text>   (o nota scrisa din OS -> {}/<data>.md)", NOTES_DIR);
         println!("  exemplu: gh-trimite /disk/note.txt Adriancu91/cyber-universe note/azi.txt   (token in /usb/github.token)");
         return 1;
     }
@@ -169,6 +186,49 @@ fn main() -> i64 {
 const QUEUE_STATE: &str = "placa/coada-os-stare.md";
 /// P6-463 (C-200): the emergency-stop file (the centre writes the requests, the OS only the state of its lines).
 const EMERGENCY: &str = "live/urgenta.md";
+
+/// P6-475: the hub folder of the notes written from the OS (the same as `gh-ia --hub note` reads).
+const NOTES_DIR: &str = "integrare/cyber-universe/note-os";
+/// P6-475: the longest note text, in bytes (a note, not a file: files go with the plain form).
+const MAX_NOTE: usize = 2000;
+
+/// P6-475: the note as it is written in the hub.
+fn note_body(text: &str, when: &str) -> String {
+    format!("# Nota scrisa din Cyber Universe OS\n\n- cand: {} (ceasul placii, UTC)\n- de unde: `hub nota`, de la tastatura OS-ului\n\n{}\n", when, text)
+}
+
+/// P6-475: sends one note to the hub as a new file; prints where it went.
+fn note(c: &Config, text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        return Err(String::from("fara text (folosire: hub nota <textul notei>)"));
+    }
+    if text.len() > MAX_NOTE {
+        return Err(format!("are {} octeti; o nota are cel mult {}", text.len(), MAX_NOTE));
+    }
+    if text.bytes().any(|b| b < 0x20 && b != b'\t') {
+        return Err(String::from("caractere de control in text"));
+    }
+    let Some(t) = cyber_user::time() else {
+        return Err(String::from("ceasul placii nu se poate citi (nota are nevoie de data)"));
+    };
+    let stamp = format!("{:04}-{:02}-{:02}_{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    let when = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    let token = read_token(c).ok_or_else(|| format!("lipseste tokenul GitHub (un rand in {}); nota nu a plecat", c.token))?;
+    let body = note_body(text, &when);
+    let message = format!("cyber-universe: nota scrisa din OS ({})", when);
+    for n in 1..=9 {
+        let dest = if n == 1 { format!("{}/{}.md", NOTES_DIR, stamp) } else { format!("{}/{}-{}.md", NOTES_DIR, stamp, n) };
+        match put_on(c, &token, &c.hub, &dest, body.as_bytes(), &message, None, true) {
+            Ok(()) => {
+                println!("gh-trimite: nota e in hub: {} ({} octeti de text)", dest, text.len());
+                return Ok(());
+            }
+            Err(e) if e.contains(" exista deja in ") => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(format!("9 note in aceeasi secunda ({}); mai incearca o data", stamp))
+}
 
 /// C-104: where the answers to the hub commands go (our folder of the hub).
 const ANSWERS_DIR: &str = "integrare/cyber-universe/raspunsuri/";

@@ -123,6 +123,11 @@ Reguli:
     trimite git; `--da` / `--force` / `push main` refuzate fără întrebare) + costul conversației în bara de jos și pe
     serial (`pret_intrare` / `pret_iesire` în `/etc/claude.conf`). QEMU `claude-git` (sarcina mică cap-coadă față de
     serverul Git de test, verificată cu git), `claude-tools`, `claude-app`, `agent`, `git-retea`. Plan: `docs/plans/P6-469.md`.
+  - [x] **4.6 = P6-475** hub-ul din OS: `hub stari` (starea fiecărui proiect pe un ecran: „Actualizat” + primele rânduri
+    din „Acum”), `hub acum` (`ACUM.md`), `hub decizii` = „În vigoare acum” + ultimele decizii noi, `hub nota <text>` = un
+    fișier nou în hub `integrare/cyber-universe/note-os/AAAA-LL-ZZ_HHMMSS.md` (niciodată peste altă notă; refuzat fără
+    text / token / în modul musafir), `hub note` = ultimele note. QEMU `ghpush` (+ `agent`, `urgenta` pe același server
+    de test). Nimic nou pentru placă. „Gata când” = folosit de Adrian. Plan: `docs/plans/P6-475.md`.
 
 - [x] **C191-1** Curățenia de după ședință (PLAN §6): arhiva întreagă, `STATE.md` ≤ 150, `docs/jurnal/`, `TASKS.md` nou,
   `CLAUDE.md` / `SCHEDULE.md` la zi, `docs/RAMURI.md`, starea din hub ≤ 40. Gata 8 dec (aștept `verificat`).
