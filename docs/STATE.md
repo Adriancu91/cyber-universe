@@ -6,6 +6,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-15 12:35 – ~14:25 RO** — sesiune programată, fără Adrian. Fără comandă nouă; singurul lucru liber = a patra
+  PREDARE a Navigatorului (C-199) = **P6-479**: `js/` = hub `271017eb`, la octet (+ `js/README.md`). Testele proprii trec,
+  construirea pentru nucleu merge, test262 pe copie 48 941 / 48 974 = 99,9 % (ca în predare), viteza 4 151 → 1 091 ms față
+  de copia veche. Nelegat de `web/` (N3b = nota centrului). Nimic nou pentru placă, niciun scenariu QEMU (nucleul neschimbat).
+  Push-ul a așteptat CI-ul pe `c9ccd3a` (un push l-ar fi anulat): VERDE la 14:17, toate părțile.
 - **2026-12-15 08:35 – ~11:40 RO** — sesiune programată, fără Adrian. CI pe `e7542c1` VERDE. Nota centrului C-197 (15 dec
   07:05: proba `cand-708a`, lista liberă P1 NU) = **P6-477** `[candidat]`: alocatorul nucleului are liste pe mărimi până la
   4 MiB (înainte 4 KiB) și nu le mai golește la fiecare creștere a heap-ului. Pe codul real al pasului, în SIMULARE:
@@ -16,15 +21,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `kronos-gpu-antrenare-513-q8-pmax`. Proba se face pe commit-ul P6-478 (are și P6-477); `cbdeee5` = `cand-708b` are doar P6-477.
   Cunoscut: un bloc peste 4 MiB merge tot prin lista ordonată (~1 400 de noduri la 700 de găuri); dacă P1 iese NU pe placă,
   rândul pe mărimi spune câte sunt, iar pasul următor e o structură care nu parcurge (arbore).
-- **2026-12-15 04:35 – ~05:25 RO** — sesiune programată, fără Adrian. Fără comandă nouă. (d) **`os-708`** (Release
-  programat, verde 43 / 43, `8877d43` = codul `a621137`) nu era anunțat: GATA DE TEST în hub + `RELEASES_PASTRATE.md`. (b) nota Cyber-GPU
-  `C-197_cand691c_verdict.md` punctul 3 = **P6-476**: rapoartele scriau `cyber-gpu 408c69c` (constantă veche din 23 nov),
-  rula `31c1349`; acum `kernel/build.rs` ia rev-ul din `kernel/Cargo.toml`, iar `tests/scenarios.txt` are `{CYBER_GPU_REV}`
-  (la un rev nou nu se mai schimbă nimic de mână în afară de `Cargo.toml` + `Cargo.lock`). QEMU `boot`, `gpu`, `gpu-sim`,
-  `gpu-i6`, `gpu-rec`, `gpu-tur`, `gpu-var`, `gpu-ga106` 8 / 8. Întrebarea Kronos (1.5, „\r\n” la `examen_bpb`): codul face
-  deja la fel (`exam_prefix`, din `56684d8`); verificat pe gazdă față de Python, 100 000 de caractere, aceiași octeți.
-  Nimic nou pentru placă, niciun `[candidat]`.
-- Sesiunile 15 dec 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 15 dec 04:35 (P6-476, os-708), 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -48,14 +45,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe commit-ul P6-478 (un roșu = întâi aici), apoi rezultatul probei P6-477 / P6-478; `e7542c1` (P6-476) VERDE; `05b40a3` (P6-458 … P6-475) VERDE. C-198 **4.6 gata** (P6-475;
+  **Sesiunea următoare:** CI pe commit-ul P6-479 (un roșu = întâi aici), apoi rezultatul probei P6-477 / P6-478 (`cand-708c`); `e7542c1` (P6-476) VERDE; `05b40a3` (P6-458 … P6-475) VERDE. C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
-  proba pe placă o pornește centrul). **C-199 unită** (P6-466, `js/` = hub `b1fbd7ee`); o predare nouă a Navigatorului
-  (90 %) = aceeași copiere (`git archive <commit> navigator/js`, păstrezi `js/README.md`) + test262 o dată.
+  proba pe placă o pornește centrul). **C-199 unită** (P6-479, `js/` = hub `271017eb`); o predare nouă a Navigatorului
+  = aceeași copiere (`git archive <commit> navigator/js`, păstrezi `js/README.md`) + test262 o dată.
   C-198: 2.4, 3.2, 3.3 gata în cod,
   2.7 a + b gata. **2.3 c** doar după ce laboratorul confirmă forma releului (P6-455 §6). Următorul din „Pe sesiuni”:
   **3.5** (actualizarea din OS semnată: partea OS, cheia reală e a lui Adrian) sau **4.1** (Git cu rețea: clone / pull /
