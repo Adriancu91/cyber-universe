@@ -6,6 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-15 08:35 – ~10:35 RO** — sesiune programată, fără Adrian. CI pe `e7542c1` VERDE. Nota centrului C-197 (15 dec
+  07:05: proba `cand-708a`, lista liberă P1 NU) = **P6-477** `[candidat]`: alocatorul nucleului are liste pe mărimi până la
+  4 MiB (înainte 4 KiB) și nu le mai golește la fiecare creștere a heap-ului. Pe codul real al pasului, în SIMULARE:
+  1,96–3,23 milioane → ~2 000 de noduri pe pas (pragul 10 000, neschimbat). Rând nou în raport: `alocatorul pe pas (P6-477): …
+  MERGE / NU MERGE`, plus cererile din lista ordonată pe mărimi. QEMU `memorie`, `kronos-gpu-antrenare-513-pasi` și 9 regresii.
+  Proba: `ceas 60`, `ore-max 1`, `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000`. Predicția: planul P6-477.
+  Cunoscut: un bloc peste 4 MiB merge tot prin lista ordonată (~1 400 de noduri la 700 de găuri); dacă P1 iese NU pe placă,
+  rândul pe mărimi spune câte sunt, iar pasul următor e o structură care nu parcurge (arbore).
 - **2026-12-15 04:35 – ~05:25 RO** — sesiune programată, fără Adrian. Fără comandă nouă. (d) **`os-708`** (Release
   programat, verde 43 / 43, `8877d43` = codul `a621137`) nu era anunțat: GATA DE TEST în hub + `RELEASES_PASTRATE.md`. (b) nota Cyber-GPU
   `C-197_cand691c_verdict.md` punctul 3 = **P6-476**: rapoartele scriau `cyber-gpu 408c69c` (constantă veche din 23 nov),
@@ -14,25 +22,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `gpu-i6`, `gpu-rec`, `gpu-tur`, `gpu-var`, `gpu-ga106` 8 / 8. Întrebarea Kronos (1.5, „\r\n” la `examen_bpb`): codul face
   deja la fel (`exam_prefix`, din `56684d8`); verificat pe gazdă față de Python, 100 000 de caractere, aceiași octeți.
   Nimic nou pentru placă, niciun `[candidat]`.
-- **2026-12-15 02:35 – ~03:15 RO** — sesiune programată, fără Adrian. CI pe `44caa02` în lucru (nu roșu); predările legate;
-  nicio comandă nouă. **C-198 4.6 = P6-475** (`05b40a3`): hub-ul din OS — `hub stari` (starea fiecărui proiect pe un
-  ecran: „Actualizat” + primele 3 rânduri din „Acum”), `hub acum` (`ACUM.md`), `hub decizii` = „În vigoare acum” întreg +
-  ultimele 15 decizii noi (fișierele vechi fără secțiune: ultimele 40 de rânduri, ca înainte), `hub nota <text>` = un fișier
-  nou în hub `integrare/cyber-universe/note-os/AAAA-LL-ZZ_HHMMSS.md` (ceasul plăcii, UTC; niciodată peste altă notă;
-  refuzat fără text, fără token, în modul musafir; cel mult 2 000 de octeți), `hub note` = ultimele 3 note. `gh-ia` citește
-  tokenul o singură dată pe program (a doua cerere a seifului e refuzată: `hub stari` face mai multe cereri). QEMU `ghpush`
-  (160 de verificări), `agent`, `urgenta` trecute. Nimic nou pentru placă, niciun `[candidat]`.
-- **2026-12-15 00:35 – ~01:55 RO** — sesiune programată, fără Adrian. (a) **CI roșu pe `main`** (`a2cb3b9`, partea 8/40):
-  `kronos-gpu-antrenare-513-buget` aștepta „punctele acestei porniri 1” și primea 2 — P6-471 punea rândul modelului de la
-  capăt în aceeași listă cu punctele. **P6-474** (`7bc82db`): numărul ia doar rândurile `punct de control dupa pasul`;
-  QEMU trecut. Apoi **P6-473** (`44caa02`, C-201 p.2 b): la fiecare punct de control al unei rulări lungi, rândul
-  `pe parcurs: #513 pasul N: paznicul pe nucleu: ARMAT, termen ~300 s; hranit de K ori …` (sau `NEHRANIT` / `NEARMAT`);
-  QEMU `paznic-nucleu`, `antrenare-model-513`. Nimic nou pentru placă, niciun `[candidat]`; proba punctului păzit rămâne pe
-  `a2cb3b9` (bug-ul P6-474 schimbă doar un număr din raport). Predarea Cyber-GPU C-201 p.3 (`7b56d7e`) legată: e pentru
-  listele centrului; OS-ul refuză deja înaintea pasului 1 un `--pasi-513` peste ferestrele pachetului.
-  C-201 p.3, partea OS: lista 1.6 (K1 la 2 ore) = CERERE DE PROBĂ în hub pe `cand-708a`: `ceas 60`, `ore-max 4`,
-  `antrenare punct-nou`, `antrenare punct-513`, `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`, `antrenare punct-513`.
-- Sesiunile 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 15 dec 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -56,7 +46,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `e7542c1` (P6-476; un roșu = întâi aici); `05b40a3` (P6-458 … P6-475) VERDE. C-198 **4.6 gata** (P6-475;
+  **Sesiunea următoare:** CI pe commit-ul P6-477 (un roșu = întâi aici), apoi rezultatul probei P6-477; `e7542c1` (P6-476) VERDE; `05b40a3` (P6-458 … P6-475) VERDE. C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:

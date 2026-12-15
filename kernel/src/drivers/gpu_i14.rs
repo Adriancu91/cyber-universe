@@ -13934,7 +13934,7 @@ const MIXED_FAST_STEP: u32 = 64 << 10;
 fn cpu_side_lines(
     p: &str,
     tag: &str,
-    before: ((usize, u64), (usize, usize, usize), (u64, u64)),
+    before: ((usize, u64), (usize, usize, usize), (u64, u64, u64)),
     steps: &[[u64; 9]],
     host_us: &[u64],
 ) -> Vec<String> {
@@ -13956,6 +13956,19 @@ fn cpu_side_lines(
         "; blocuri mici pastrate pentru refolosire (P6-470): {} ({} KiB), date inapoi listei de {} ori de la pornire",
         kept, kept_bytes >> 10, drains
     ));
+    // P6-477 (C-197, centre note 15 Dec 07:05): the sizes of the requests the per-size lists did not serve.
+    out[0].push_str(&format!("; cereri in lista ordonata de la pornire, pe marimi (<=4K, <=8K, ..., peste 4M): {:?}", crate::mem::heap::ordered_requests()));
+    // P6-477: the rule of P6-470 (P1: at most 10 000 nodes per step) on the median of the steps after the first; the QEMU
+    // scenario reads this row too.
+    if steps.len() > 1 {
+        let mut walked: Vec<u64> = steps[1..].iter().map(|c| c[8]).collect();
+        walked.sort_unstable();
+        let median = walked[walked.len() / 2];
+        out.push(format!(
+            "{}: kronos --gpu: {}: alocatorul pe pas (P6-477): pasii 2..{}: mediana {} noduri, cel mai mult {}; listele pe marimi golite de {} ori in pasi; pragul {} pe mediana: {}",
+            p, tag, steps.len(), median, walked[walked.len() - 1], after.2 .2.saturating_sub(before.2 .2), WALK_PER_STEP_MAX, if median <= WALK_PER_STEP_MAX { "MERGE" } else { "NU MERGE" }
+        ));
+    }
     // P6-431 (C-197 note of 10 Dec 19:40, point c): a long run (`--pasi-513 N`) prints the processor's line only at
     // steps 1-10, every 100th (every 1 000th in a night) and the last, as the step lines (os-654: 4 000 lines of ~330
     // bytes = most of the 1 MiB report). The heap line above and the mean below still cover every step.
@@ -19874,6 +19887,8 @@ const SIM_STEPS_513_MAX: usize = 4;
 const SCREEN_AB_BLOCKS: usize = 8;
 /// P6-409: the steps with a line of their own at the start of a long run: 10 on the board (S141's), 2 in SIMULARE.
 const BOARD_SHOWN_513: usize = 10;
+/// P6-470 / P6-477: free-list nodes the allocator may walk per #513 step (the rule P1, written before the board run).
+const WALK_PER_STEP_MAX: u64 = 10_000;
 const SIM_SHOWN_513: usize = 2;
 
 /// P6-425 (C191-7 step 2): the held max-speed request of a long run is sent again this often (the window is 600 s;

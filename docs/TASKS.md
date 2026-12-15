@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-477**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-478**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -16,6 +16,10 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+- [x] **P6-477** (C-197, nota centrului 15 dec 07:05) alocatorul parcurgea încă 0,5–2 mil. de noduri pe pasul #513: cererile peste
+  4 KiB mergeau prin lista ordonată, iar listele pe mărimi se goleau la fiecare creștere a heap-ului. Liste pe mărimi până la
+  4 MiB, golite doar când contează. Pe codul real (SIMULARE) 1,96–3,23 mil. → ~2 000 pe pas; QEMU `memorie` și
+  `kronos-gpu-antrenare-513-pasi` numără nodurile (pragul 10 000). Proba pe placă = `CERERE DE PROBĂ`. Plan: `docs/plans/P6-477.md`.
 - [x] **P6-476** (nota Cyber-GPU `C-197_cand691c_verdict.md`, punctul 3) raportul spune ce driver Cyber-GPU a rulat:
   `CYBER_GPU_REV` scos la construire din `kernel/Cargo.toml` (`kernel/build.rs`; rămăsese la `408c69c`, rula `31c1349`);
   testele iau același rev (`{CYBER_GPU_REV}`). QEMU `boot` + 7 scenarii `gpu*`. Nimic nou pentru placă. Plan: `docs/plans/P6-476.md`.

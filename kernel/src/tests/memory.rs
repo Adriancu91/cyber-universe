@@ -7,10 +7,12 @@ use crate::sched;
 
 pub fn run() {
     // P6-470: the P6-444 check measures the ordered list itself, so the per-size lists are off for it.
-    let was = crate::mem::heap::set_cache(false);
+    let was = crate::mem::heap::set_cache_limit(0);
     free_order();
-    crate::mem::heap::set_cache(was);
+    crate::mem::heap::set_cache_limit(was);
     holes_513();
+    large_513();
+    sizes_intact();
     steps_513();
     // Warm-up run: lets kernel tables reach their working size, so the comparison below sees only the program.
     let small = crate::proc::spawn_path("/bin/memorie", &["memorie", "4"]).expect("memorie nu porneste");
@@ -78,11 +80,11 @@ fn free_order() {
 /// Witness (per-size lists off): the walk per step at the end must be clearly above the one at the start. Then the same
 /// with the per-size lists on: the walk per step must stay small and flat.
 fn holes_513() {
-    let was = crate::mem::heap::set_cache(false);
+    let was = crate::mem::heap::set_cache_limit(0);
     let old = holes_probe(10_000);
-    crate::mem::heap::set_cache(true);
+    crate::mem::heap::set_cache_limit(crate::mem::heap::CACHE_MAX_SIZE);
     let new = holes_probe(10_000);
-    crate::mem::heap::set_cache(was);
+    crate::mem::heap::set_cache_limit(was);
     crate::info!(
         "test: memorie: gaurile #513 (P6-470): martor fara liste pe marimi: {} -> {} noduri pe pas, {} -> {} blocuri libere; cu listele pe marimi: {} -> {} noduri pe pas, {} -> {} blocuri libere",
         old.0, old.1, old.2, old.3, new.0, new.1, new.2, new.3
@@ -90,6 +92,102 @@ fn holes_513() {
     assert!(old.1 >= old.0 + old.0 / 4 && old.3 > old.2 + 20, "memorie: martorul nu creste: proba n-ar vedea gaurile");
     assert!(new.1 <= 100 && new.1 <= new.0 + 20, "memorie: cu listele pe marimi lista libera tot creste: {} -> {}", new.0, new.1);
     crate::info!("test: memorie: lista libera constanta pe pasii #513 (P6-470)");
+}
+
+/// P6-477 (C-197, the centre's note of 15 Dec 07:05: with the per-size lists up to 4 KiB the board still walked 0.5-2
+/// million nodes per #513 step). A step also takes hundreds of blocks above 4 KiB (the requests counted on the real step in
+/// SIMULARE: 4 KiB - 4 MiB, most of them up to 128 KiB), on a list with ~700 holes as on the board. Witness (the lists up
+/// to 4 KiB, as in P6-470): above the 10 000 nodes per step of rule P1; with the lists up to 4 MiB: below it.
+fn large_513() {
+    const MAX: u64 = 10_000;
+    let was = crate::mem::heap::set_cache_limit(crate::mem::heap::CACHE_SMALL);
+    let old = large_probe(200);
+    crate::mem::heap::set_cache_limit(crate::mem::heap::CACHE_MAX_SIZE);
+    let new = large_probe(1_000);
+    crate::mem::heap::set_cache_limit(was);
+    crate::info!(
+        "test: memorie: blocurile mari #513 (P6-477): {} gauri; martor (liste pana la 4 KiB): {} noduri pe pas; cu liste pana la 4 MiB: {} noduri pe pas (pragul {}), heap-ul crescut de {} ori dupa pasul 1",
+        new.0, old.1, new.1, MAX, new.2
+    );
+    assert!(old.1 > MAX, "memorie: martorul parcurge doar {} noduri pe pas: proba n-ar vedea cererile mari", old.1);
+    assert!(new.1 <= MAX, "memorie: cererile mari parcurg tot {} noduri pe pas", new.1);
+    assert!(new.2 <= 1, "memorie: heap-ul creste in pasi ({} ori)", new.2);
+    crate::info!("test: memorie: blocurile mari nu mai parcurg lista libera (P6-477)");
+}
+
+/// P6-477: `steps` steps as above; (free blocks before the steps, nodes walked per step over the last 100 steps, times the
+/// heap grew after step 1).
+fn large_probe(steps: usize) -> (usize, u64, u64) {
+    use alloc::vec::Vec;
+    // ~700 holes in the ordered list: every second block of a row given back while the per-size lists are off.
+    let limit = crate::mem::heap::set_cache_limit(0);
+    let mut row: Vec<Option<Vec<u8>>> = (0..1_400usize).map(|i| Some(alloc::vec![0u8; 512 + (i * 7 % 29) * 128])).collect();
+    for b in row.iter_mut().step_by(2) {
+        *b = None;
+    }
+    crate::mem::heap::set_cache_limit(limit);
+    let holes = crate::mem::heap::free_list().0;
+    let mut held: Vec<Vec<u8>> = Vec::with_capacity(256);
+    let mut kept: Vec<Vec<u8>> = Vec::with_capacity(steps / 100 + 1);
+    let (mut w_end, mut grows) = (0u64, 0u64);
+    for k in 1..=steps {
+        if k + 100 == steps + 1 {
+            w_end = crate::mem::heap::work().0;
+        }
+        for i in 0..240usize {
+            // 4 KiB ... 128 KiB, the same sizes every step, in another order.
+            held.push(Vec::with_capacity(4_097 + ((i * 37 + k) % 240) * 520));
+        }
+        held.push(Vec::with_capacity(3 * 1024 * 1024 + 5));
+        // Above the per-size lists: stays with the ordered list.
+        held.push(Vec::with_capacity(5 * 1024 * 1024));
+        // A vector that grows while it is filled (a command buffer).
+        let mut grown: Vec<u32> = Vec::new();
+        for v in 0..40_000u32 {
+            grown.push(v);
+        }
+        if k % 100 == 0 {
+            kept.push(alloc::vec![1u8; 6_000]);
+        }
+        held.clear();
+        drop(grown);
+        if k == 1 {
+            grows = crate::mem::heap::work().1;
+        }
+    }
+    let (w, g, _) = crate::mem::heap::work();
+    (holes, (w - w_end) / 100, g - grows)
+}
+
+/// P6-477: blocks of sizes around every list's size, all held at once, each filled with its own byte: no block may
+/// change another, also when they are given back and taken again in another order; the bytes in use return to the start.
+fn sizes_intact() {
+    use alloc::vec::Vec;
+    let mut sizes: Vec<usize> = Vec::new();
+    let mut low = 2_048usize;
+    while low <= 1024 * 1024 {
+        for part in 8..16 {
+            let s = low / 8 * part;
+            sizes.extend([s - 1, s, s + 1]);
+        }
+        low *= 2;
+    }
+    let before = crate::mem::heap::stats().0;
+    for round in 0..3usize {
+        let n = sizes.len();
+        let mut held: Vec<(u8, Vec<u8>)> = Vec::with_capacity(n);
+        for i in 0..n {
+            let mark = (i * 31 + round) as u8;
+            held.push((mark, alloc::vec![mark; sizes[(i * 7 + round) % n]]));
+        }
+        for (i, (mark, b)) in held.iter().enumerate() {
+            assert!(b.iter().all(|x| x == mark), "memorie: blocul {} ({} octeti) a fost scris de altul", i, b.len());
+        }
+    }
+    drop(sizes);
+    let after = crate::mem::heap::stats().0;
+    assert!(after <= before, "memorie: {} octeti folositi inainte, {} dupa", before, after);
+    crate::info!("test: memorie: blocurile de toate marimile raman intregi (P6-477)");
 }
 
 /// P6-470: `steps` steps of the shape above; (walk per step at steps 901-1000, walk per step over the last 100 steps,
