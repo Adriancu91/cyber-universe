@@ -6,6 +6,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-15 22:35 RO** — sesiune scurtă, fără cod: candidatul lui `31cf17b` a ieșit verde pe TUF (pornit 21:02, publicat 21:18; 11 / 11) și se numește
+  **`cand-708a`** (nume refolosit; verificat: tag-ul, `VERSIUNE` și `CANDIDAT` spun toate `31cf17b`). Numele e pus la cererile C (1.6) și
+  D (3.2) din hub. CI 725 (al lui) lucra încă la 22:37: 25 din 42 de joburi
+  verzi, niciunul picat. CI 726 (rularea oficială de noapte, același cod) a pornit: verde → Release `os-726`, de anunțat `GATA DE TEST`.
 - **2026-12-15 18:35 – ~21:02 RO** — sesiune programată, fără Adrian. Două predări și un defect:
   - **P6-482** (`2f74203` [candidat]): rev-ul Cyber-GPU `5cfb7fa` (C-197, G1 = NU pe `cand-708c`). Pregătirea pasului #513 nu mai crește
     cu numărul pasului; aceleași numere la bit, verificat și de noi pe 1 000 000 de pași. QEMU 5 / 5. Pe placă NETESTAT. Candidatul lui
@@ -47,8 +51,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) candidatul lui `31cf17b` (conține și P6-482; bancul îl ia doar pe cel mai nou) în
-  `teste-os.md` din hub: verde → numele lui la cererile C (1.6) și D (3.2) din stare; picat → întâi el. (2) CI pe `31cf17b`:
+  **Sesiunea următoare:** (1) gata: candidatul lui `31cf17b` = `cand-708a`, pus la cererile C și D. (2) CI 725 pe `31cf17b` și 726 (→ `os-726`):
   acoperă P6-480 … P6-484, rulările dinainte au fost anulate de push-uri; ultimul CI verde = `c9ccd3a`. **Lasă-l să termine
   înainte de un push nou de cod.** Bancul TUF e verde pe `a6f0af4` (394 de scenarii). (3) predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui
   (CI-ul ramurii, `c5161e2`, e verde). C-198 **4.6 gata** (P6-475;
