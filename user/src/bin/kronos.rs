@@ -271,6 +271,9 @@ const KNOWN: [Known; 5] = [
     },
 ];
 
+/// How the `sursa` of a model trained by the OS starts (kernel/src/shell/antrenare_model513.rs and antrenare_kronos.rs).
+const OS_TRAINED: &str = "antrenat in OS";
+
 fn known_by_file(path: &str) -> Option<&'static Known> {
     let base = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
     KNOWN.iter().find(|k| k.file == base)
@@ -1847,14 +1850,16 @@ fn run_exam(m: &mut Model, tok: &Tokenizer, path: &str, chars: usize, check: boo
     while s + 1 < ids.len() {
         let n = core::cmp::min(ctx, ids.len() - 1 - s);
         m.reset();
-        let l = match m.forward(&ids[s..s + n], true) {
-            Ok(l) => l,
-            Err(e) => {
-                println!("kronos: examen: fereastra {}: {}", windows, e);
-                return Err(1);
-            }
-        };
-        exam_positions(&l, vocab, &ids[s + 1..s + n + 1], tok, &mut c, (windows == 0).then_some(&mut first));
+        // P6-481: the logits come a few positions at a time (a whole window of #513 = 32 MiB, as much as the heap).
+        let next = &ids[s + 1..s + n + 1];
+        let done = m.forward_rows(&ids[s..s + n], &mut |at, l| {
+            let targets = &next[at..at + l.len() / vocab];
+            exam_positions(l, vocab, targets, tok, &mut c, (windows == 0).then_some(&mut first));
+        });
+        if let Err(e) = done {
+            println!("kronos: examen: fereastra {}: {}", windows, e);
+            return Err(1);
+        }
         windows += 1;
         s += ctx;
     }
@@ -2366,9 +2371,8 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
         None => println!("kronos: SHA-256 {} (nicio suma asteptata: --suma sau {}.sha256)", sum, path),
     }
     let known = known_by_sum(&sum);
-    match known {
-        Some(k) => println!("kronos: modelul cunoscut {} ({})", k.name, k.file),
-        None => println!("kronos: model necunoscut OS-ului (nu e #513, #477 sau #459)"),
+    if let Some(k) = known {
+        println!("kronos: modelul cunoscut {} ({})", k.name, k.file);
     }
     if o.control && known.is_none() {
         println!("kronos: --control: nu am textele de control pentru acest model (SHA-256 {}); CONTROL: NU TRECE", sum);
@@ -2381,6 +2385,13 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
             return 4;
         }
     };
+    if known.is_none() {
+        // P6-481: a model trained by the OS cannot be in the list of published sums; its `sursa` says what it is.
+        match file.text("sursa") {
+            Some(s) if s.starts_with(OS_TRAINED) => println!("kronos: model {} (suma lui nu e o suma publicata de Kronos)", s),
+            _ => println!("kronos: model necunoscut OS-ului (nu e #513, #477, #459 sau #651, nici antrenat in OS)"),
+        }
+    }
     let mut m = match Model::new(&file) {
         Ok(m) => m,
         Err(e) => {

@@ -735,6 +735,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-kronos-kgr")]
     tests::kgr::run();
 
+    #[cfg(feature = "test-kronos-note-mare")]
+    tests::note_mare::run();
+
     #[cfg(feature = "test-kronos-reglaj")]
     tests::reglaj::run();
 

@@ -14,6 +14,8 @@ pub mod threads;
 pub mod kronos;
 #[cfg(feature = "test-kronos-kgr")]
 pub mod kgr;
+#[cfg(feature = "test-kronos-note-mare")]
+pub mod note_mare;
 #[cfg(feature = "test-kronos-reglaj")]
 pub mod reglaj;
 #[cfg(feature = "test-rights")]

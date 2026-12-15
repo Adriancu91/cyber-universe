@@ -1386,6 +1386,8 @@ pub struct Model<'a> {
     /// heap (P6-27b: model #459 needs 2 x 12 x 512 x 768 floats = 36 MiB, more than the heap); returned at exit.
     kcache: Vec<&'static mut [f32]>,
     vcache: Vec<&'static mut [f32]>,
+    /// P6-481: the working buffers of `forward` for a whole window (`work_floats`), in the same region outside the heap.
+    work: &'static mut [f32],
     pub len: usize,
     /// Threads, vectors and loop order of the products (P6-28: from the tuning file when there is one).
     pub tune: Tuning,
@@ -1401,6 +1403,16 @@ fn vector<'a>(f: &File<'a>, name: &str, n: usize) -> Result<&'a [f32], String> {
 
 fn matrix<'a>(f: &File<'a>, name: &str, rows: usize, cols: usize) -> Result<Mat<'a>, String> {
     Mat::new(f.tensor(name).ok_or_else(|| alloc::format!("lipseste tensorul `{}`", name))?, rows, cols)
+}
+
+/// P6-481: rows of logits computed at a time. All the rows of a window at once took context x vocabulary floats (32 MiB
+/// for #513 = the program's whole heap: the exam stopped there on the workstation, 15 December).
+const HEAD_ROWS: usize = 16;
+
+/// Floats `forward` works in for up to a whole window: x, hbuf, att, tmp (1 x E per position each), qkv (3 x E), big
+/// (4 x E), one embedding row, a row of scores per thread and `HEAD_ROWS` rows of logits.
+const fn work_floats(context: usize, emb: usize, vocab: usize) -> usize {
+    11 * context * emb + emb + MAX_THREADS * context + HEAD_ROWS * vocab
 }
 
 impl<'a> Model<'a> {
@@ -1446,15 +1458,18 @@ impl<'a> Model<'a> {
             });
         }
         let per = cfg.context * e;
-        let floats_total = 2 * cfg.layers * per;
+        let cache_floats = 2 * cfg.layers * per;
+        let floats_total = cache_floats + work_floats(cfg.context, e, cfg.vocab);
         let region = cyber_user::mem_map((floats_total * 4).max(4096))
-            .map_err(|err| alloc::format!("memoria cheilor/valorilor ({} MiB): {}", floats_total * 4 >> 20, cyber_user::error_text(err)))?;
+            .map_err(|err| alloc::format!("memoria cheilor/valorilor si a ferestrei de lucru ({} MiB): {}", floats_total * 4 >> 20, cyber_user::error_text(err)))?;
         // SAFETY: a fresh region of `floats_total * 4` bytes, page aligned (so aligned for f32), owned by this program
-        // and never unmapped while it runs; it is split below into disjoint slices, each used by one layer only.
+        // and never unmapped while it runs; it is split below into disjoint slices: one per layer for the keys and one for
+        // the values, then the working buffers.
         let all: &'static mut [f32] = unsafe { core::slice::from_raw_parts_mut(region as *mut f32, floats_total) };
+        let (cache, work) = all.split_at_mut(cache_floats);
         let mut kcache = Vec::with_capacity(cfg.layers);
         let mut vcache = Vec::with_capacity(cfg.layers);
-        for (n, part) in all.chunks_exact_mut(per).enumerate() {
+        for (n, part) in cache.chunks_exact_mut(per).enumerate() {
             if n % 2 == 0 { kcache.push(part) } else { vcache.push(part) }
         }
         Ok(Model {
@@ -1468,6 +1483,7 @@ impl<'a> Model<'a> {
             lnf: (vector(f, "ln.weight", e)?, vector(f, "ln.bias", e)?),
             kcache,
             vcache,
+            work,
             len: 0,
             tune: Tuning { threads: 1, simd: false, order: Order::TJ, proj_threads: 0, pieces: 0, block: false, team: 0 },
         })
@@ -1497,8 +1513,21 @@ impl<'a> Model<'a> {
     }
 
     /// Runs `ids` from position `len` on; returns the logits of every new position ([ids.len(), vocab]) when `all`,
-    /// otherwise those of the last one only ([vocab]).
+    /// otherwise those of the last one only ([vocab]). With `all`, only for short texts: a whole window of a real model
+    /// is tens of MiB (use `forward_rows`).
     pub fn forward(&mut self, ids: &[u32], all: bool) -> Result<Vec<f32>, String> {
+        let mut out = Vec::with_capacity(if all { ids.len() } else { 1 } * self.cfg.vocab);
+        self.run(ids, all, &mut |_, l| out.extend_from_slice(l))?;
+        Ok(out)
+    }
+
+    /// P6-481: as `forward` with `all`, but the logits are handed to `each` a few rows at a time, in order: (the first
+    /// position in `ids`, [rows, vocab]). The same values, without a window's worth of logits in memory.
+    pub fn forward_rows(&mut self, ids: &[u32], each: &mut dyn FnMut(usize, &[f32])) -> Result<(), String> {
+        self.run(ids, true, each)
+    }
+
+    fn run(&mut self, ids: &[u32], all: bool, each: &mut dyn FnMut(usize, &[f32])) -> Result<(), String> {
         let (e, h) = (self.cfg.emb, self.cfg.heads);
         let d = e / h;
         let t = ids.len();
@@ -1513,32 +1542,36 @@ impl<'a> Model<'a> {
             return Err(alloc::format!("simbolul {} e in afara vocabularului ({})", bad, self.cfg.vocab));
         }
         if t == 1 && self.tune.block && self.tune.threads > 1 {
-            return Ok(self.forward_block(ids[0], p0));
+            each(0, &self.forward_block(ids[0], p0));
+            return Ok(());
         }
-        let mut x = vec![0.0f32; t * e];
-        let mut row = vec![0.0f32; e];
+        // The working buffers (taken out of the model while `self` is used below; put back at the end, and nothing in
+        // between returns early). What a previous call left in them is never read: every element is written first.
+        let work = core::mem::take(&mut self.work);
+        let (x, rest_of) = work.split_at_mut(t * e);
+        let (row, rest_of) = rest_of.split_at_mut(e);
+        let (hbuf, rest_of) = rest_of.split_at_mut(t * e);
+        let (qkv, rest_of) = rest_of.split_at_mut(t * 3 * e);
+        let (att, rest_of) = rest_of.split_at_mut(t * e);
+        let (tmp, rest_of) = rest_of.split_at_mut(t * e);
+        let (big, rest_of) = rest_of.split_at_mut(t * 4 * e);
         for (i, &id) in ids.iter().enumerate() {
             let xr = &mut x[i * e..(i + 1) * e];
             self.tok.row(id as usize, xr);
-            self.pos.row(p0 + i, &mut row);
-            for (a, b) in xr.iter_mut().zip(&row) {
+            self.pos.row(p0 + i, row);
+            for (a, b) in xr.iter_mut().zip(row.iter()) {
                 *a += b;
             }
         }
-        let mut hbuf = vec![0.0f32; t * e];
-        let mut qkv = vec![0.0f32; t * 3 * e];
-        let mut att = vec![0.0f32; t * e];
-        let mut tmp = vec![0.0f32; t * e];
-        let mut big = vec![0.0f32; t * 4 * e];
         let scale = 1.0 / math::sqrt(d as f32);
         // Attention is split over (position, head) pairs on the thread pool (P6-29); each part has its own scores row.
         let parts = self.tune.threads.clamp(1, MAX_THREADS).min(t * h);
-        let mut scores = vec![0.0f32; parts * (p0 + t)];
+        let (scores, rest_of) = rest_of.split_at_mut(parts * (p0 + t));
         let mut rest = 0u64;
         for li in 0..self.layers.len() {
             let l = &self.layers[li];
             let c0 = prof::now();
-            layernorm(&x, l.ln1, &mut hbuf, t, e, self.cfg.eps);
+            layernorm(x, l.ln1, hbuf, t, e, self.cfg.eps);
             rest += prof::now() - c0;
             if t == 1 {
                 // P6-36 (C-40): generating one token, the qkv product and the attention run in ONE split over the heads:
@@ -1589,7 +1622,7 @@ impl<'a> Model<'a> {
                 prof::add(prof::QKV, all.saturating_sub(att), l.qkv.bytes() as u64);
                 prof::add(prof::ATTN, att.min(all), 0);
             } else {
-            self.linear(prof::QKV, &l.qkv, Some(l.qkv_b), &hbuf, t, &mut qkv);
+            self.linear(prof::QKV, &l.qkv, Some(l.qkv_b), hbuf, t, qkv);
             let c0 = prof::now();
             let (kc, vc) = (&mut self.kcache[li], &mut self.vcache[li]);
             for i in 0..t {
@@ -1599,7 +1632,7 @@ impl<'a> Model<'a> {
             }
             let (kc, vc) = (&*kc, &*vc);
             let (ao, so) = (Out(att.as_mut_ptr()), Out(scores.as_mut_ptr()));
-            let qkv = &qkv;
+            let qkv = &*qkv;
             par_parts(t * h, parts, &|part, a, b| {
                 let (ao, so) = (ao, so);
                 // SAFETY: part `part` alone uses scores row `part` (parts rows of p0 + t floats were allocated).
@@ -1621,21 +1654,21 @@ impl<'a> Model<'a> {
                 // P6-39 (C-48): the projection on the threads of the heads split just before (see `proj_threads`).
                 let tune = Tuning { threads: self.tune.proj_for(h), ..self.tune };
                 let c0 = prof::now();
-                linear_act(&l.proj, Some(l.proj_b), &att, t, &mut tmp, tune, false);
+                linear_act(&l.proj, Some(l.proj_b), att, t, tmp, tune, false);
                 prof::add(prof::PROJ, prof::now() - c0, l.proj.bytes() as u64);
             } else {
-                self.linear(prof::PROJ, &l.proj, Some(l.proj_b), &att, t, &mut tmp);
+                self.linear(prof::PROJ, &l.proj, Some(l.proj_b), att, t, tmp);
             }
             let c0 = prof::now();
-            for (a, b) in x.iter_mut().zip(&tmp) {
+            for (a, b) in x.iter_mut().zip(tmp.iter()) {
                 *a += b;
             }
-            layernorm(&x, l.ln2, &mut hbuf, t, e, self.cfg.eps);
+            layernorm(x, l.ln2, hbuf, t, e, self.cfg.eps);
             rest += prof::now() - c0;
-            self.linear_act(prof::FC, &l.fc, Some(l.fc_b), &hbuf, t, &mut big, true);
-            self.linear(prof::OUT, &l.out, Some(l.out_b), &big, t, &mut tmp);
+            self.linear_act(prof::FC, &l.fc, Some(l.fc_b), hbuf, t, big, true);
+            self.linear(prof::OUT, &l.out, Some(l.out_b), big, t, tmp);
             let c0 = prof::now();
-            for (a, b) in x.iter_mut().zip(&tmp) {
+            for (a, b) in x.iter_mut().zip(tmp.iter()) {
                 *a += b;
             }
             rest += prof::now() - c0;
@@ -1643,11 +1676,17 @@ impl<'a> Model<'a> {
         self.len = p0 + t;
         let (first, rows) = if all { (0, t) } else { (t - 1, 1) };
         let c0 = prof::now();
-        layernorm(&x[first * e..], self.lnf, &mut hbuf, rows, e, self.cfg.eps);
+        layernorm(&x[first * e..], self.lnf, hbuf, rows, e, self.cfg.eps);
         prof::add(prof::REST, rest + prof::now() - c0, 0);
-        let mut logits = vec![0.0f32; rows * self.cfg.vocab];
-        self.linear(prof::HEAD, &self.tok, None, &hbuf, rows, &mut logits);
-        Ok(logits)
+        let vocab = self.cfg.vocab;
+        let logits = &mut rest_of[..HEAD_ROWS * vocab];
+        for at in (0..rows).step_by(HEAD_ROWS) {
+            let n = HEAD_ROWS.min(rows - at);
+            self.linear(prof::HEAD, &self.tok, None, &hbuf[at * e..(at + n) * e], n, &mut logits[..n * vocab]);
+            each(at, &logits[..n * vocab]);
+        }
+        self.work = work;
+        Ok(())
     }
 
     /// P6-45 step 4 (C-59): one generated token as ONE block (see `run_block`): per layer the stages qkv (columns) ->

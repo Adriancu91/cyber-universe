@@ -167,6 +167,24 @@ if [[ ",$EXTRA_FEATURES," == *",test-kronos-"* ]]; then
         find "$DISK_ROOT/kronos" -maxdepth 1 -iname '*.kgr' ! -name 'mic_q8_0.kgr' -delete
     fi
 fi
+# P6-481 (C-198 step 1.5): a disk as the workstation's for `run kronos ... --note-kronos` (scenario kronos-note-mare,
+# `sata=note-mare.img`): a model with #513's real sizes and file size (374 MiB, tools/kgr-mare.py) and the seven texts in
+# their fixed places; `examen_bpb` is longer than two whole windows of 512 tokens, the others are short.
+if [[ ",$EXTRA_FEATURES," == *",test-kronos-note-mare,"* ]]; then
+    BIG="$BUILD/note-mare.img"; BIGDIR="$BUILD/note-mare"
+    rm -rf "$BIG" "$BIGDIR" && mkdir -p "$BIGDIR/antrenare/punct-513"
+    python3 "$ROOT/tools/kgr-mare.py" "$ROOT/tests/kronos/mic_f32.kgr" "$BIGDIR/antrenare/punct-513/model_513_pas_481.kgr" "${CYBER_NOTE_MARE_STRATURI:-1}"
+    for d in validare/1 validare/2 validare/3 examen_bpb martori/cod martori/numere martori/fabule; do mkdir -p "$BIGDIR/antrenare/$d"; done
+    for i in 1 2 3; do cp "$ROOT/tests/kronos/validare_web.txt" "$BIGDIR/antrenare/validare/$i/validare_curata.txt"; done
+    for d in cod numere fabule; do cp "$ROOT/tests/kronos/validare_web.txt" "$BIGDIR/antrenare/martori/$d/validare.txt"; done
+    for i in 1 2 3 4; do cat "$ROOT/tests/kronos/validare.txt"; done > "$BIGDIR/antrenare/examen_bpb/validare.txt"
+    echo "scriere permisa" > "$BIGDIR/cyber.rw"
+    truncate -s 420M "$BIG"
+    printf 'label: gpt\nstart=2048, size=418M, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$BIG"
+    PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 8 -n CYBERDATE --offset 2048 "$BIG" $((418 * 1024)) >/dev/null 2>&1
+    MTOOLS_SKIP_CHECK=1 mcopy -s -i "$BIG@@1M" "$BIGDIR"/* ::/
+    rm -rf "$BIGDIR"
+fi
 # P6-62 (C-83): I14 in `gpu lant --sim` reads Kronos's tiny control model (random weights, hub vectori/) from the disk.
 if [[ ",$EXTRA_FEATURES," == *",test-gpu-sim,"* ]]; then
     mkdir -p "$DISK_ROOT/kronos" && cp "$ROOT/tests/kronos/mic_q8_0.kgr" "$DISK_ROOT/kronos/"
