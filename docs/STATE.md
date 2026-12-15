@@ -6,14 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-15 16:35 – ~18:20 RO** — sesiune programată, fără Adrian. Nota centrului 16:00 (C-198): proba 1.5 a căzut pe placă
-  = **P6-481** (`9f9280c` [candidat]). Examenul cerea logit-urile unei ferestre întregi dintr-o bucată (512 × 16 384 × 4 octeți =
-  32 MiB = tot heap-ul programului `kronos`). Acum câte 16 poziții, iar zonele de lucru sunt în afara heap-ului. Un model antrenat
-  în OS e numit „model antrenat in OS: …”. Scenariu nou `kronos-note-mare` (model cu mărimile lui #513, 374 MiB, cele 7
-  texte): pe codul vechi pică la fel ca pe workstation; pe cel nou notele = referința din Python la 6 zecimale. QEMU 8 / 8.
-  O singură dată, în sesiune: toate 12 straturile și un text de 100 000 de caractere, tot egale cu referința.
-  **NEMĂSURAT:** durata celor 7 texte pe procesorul workstation-ului (`ceas 120`); calea AVX2 pe un model mare cu codul nou.
-  Rândul probei: `run kronos --model /disk/antrenare/punct-513/model_513_pas_400000.kgr --note-kronos /usb/antrenare`.
+- **2026-12-15 18:35 – ~21:05 RO** — sesiune programată, fără Adrian. Două predări luate:
+  - **P6-482** (`2f74203` [candidat]): rev-ul Cyber-GPU `5cfb7fa` (C-197, G1 = NU pe `cand-708c`). Pregătirea pasului #513 nu mai crește
+    cu numărul pasului; aceleași numere la bit, verificat și de noi pe 1 000 000 de pași. QEMU 5 / 5. Pe placă NETESTAT. Candidatul lui
+    nu apăruse la sfârșitul sesiunii. Pe el rulează 1.6 (nota centrului 15 dec 18:55):
+    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`.
+  - **P6-483** (`5b09d57`): C-199, a cincea predare Navigator (`6d532877`) în `js/`; test262 48 954 / 48 974, ca în predare.
+- Sesiunea 15 dec 16:35 (P6-481, notele lui Kronos din memorie, `9f9280c` = `cand-708d`, candidat bun): `docs/jurnal/2026-12.md`.
 - Sesiunea 15 dec 14:35 (P6-480, ceasul nucleului calibrat greșit, `1df365b`): `docs/jurnal/2026-12.md`. De la el `ceas`, `ore-max` și
   limitele în secunde țin cât scrie pe workstation (înainte cu ~3,5 % mai mult, DEDUS); `cand-708c` NU are schimbarea.
 - **Pe placă, 15 dec 15:14:** `cand-708c` (P6-477 + P6-478) **TRECE**: mediana 0 noduri pe pas; 20 000 / 20 000.
@@ -42,8 +41,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `9f9280c` (acoperă și `1df365b`; un roșu = întâi aici) și prima rulare TUF pe el (dacă e roșie,
-  rândul `MOTIV:` din `rosu-main.md` spune de ce); candidatul lui; planul centrului: hub `PLAN-15DEC.md` (A1 = P6-481); apoi predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui. C-198 **4.6 gata** (P6-475;
+  **Sesiunea următoare:** (1) candidatul `2f74203` în `teste-os.md` din hub: verde → numele lui în CERERE DE PROBĂ 1.6 din stare;
+  picat → întâi el (centrul îl vrea pe 16 dec dimineața). (2) CI pe `5b09d57` (acoperă P6-480 … P6-483: rulările pe `1df365b`,
+  `9f9280c`, `2f74203` au fost anulate de push-urile de după; **lasă-l pe acesta să termine înainte de un push nou de cod**).
+  Bancul TUF e verde pe `a6f0af4` (394 de scenarii). (3) predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui
+  (CI-ul ramurii, `c5161e2`, e verde). C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
