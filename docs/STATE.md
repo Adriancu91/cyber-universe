@@ -6,6 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-15 02:35 – ~03:15 RO** — sesiune programată, fără Adrian. CI pe `44caa02` în lucru (nu roșu); predările legate;
+  nicio comandă nouă. **C-198 4.6 = P6-475** (`05b40a3`): hub-ul din OS — `hub stari` (starea fiecărui proiect pe un
+  ecran: „Actualizat” + primele 3 rânduri din „Acum”), `hub acum` (`ACUM.md`), `hub decizii` = „În vigoare acum” întreg +
+  ultimele 15 decizii noi (fișierele vechi fără secțiune: ultimele 40 de rânduri, ca înainte), `hub nota <text>` = un fișier
+  nou în hub `integrare/cyber-universe/note-os/AAAA-LL-ZZ_HHMMSS.md` (ceasul plăcii, UTC; niciodată peste altă notă;
+  refuzat fără text, fără token, în modul musafir; cel mult 2 000 de octeți), `hub note` = ultimele 3 note. `gh-ia` citește
+  tokenul o singură dată pe program (a doua cerere a seifului e refuzată: `hub stari` face mai multe cereri). QEMU `ghpush`
+  (160 de verificări), `agent`, `urgenta` trecute. Nimic nou pentru placă, niciun `[candidat]`.
 - **2026-12-15 00:35 – ~01:55 RO** — sesiune programată, fără Adrian. (a) **CI roșu pe `main`** (`a2cb3b9`, partea 8/40):
   `kronos-gpu-antrenare-513-buget` aștepta „punctele acestei porniri 1” și primea 2 — P6-471 punea rândul modelului de la
   capăt în aceeași listă cu punctele. **P6-474** (`7bc82db`): numărul ia doar rândurile `punct de control dupa pasul`;
@@ -27,13 +35,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     `auto-exceptie` nou, `auto-panica`); fereastra limitelor luată la pornire; 3 runde de hub ratate la rând = rând
     `pe parcurs` (`urgenta`, `boot`). p.2 b (paznicul pe nucleu `pe parcurs`) = P6-473 în Coadă; armarea cere cheia lui Adrian.
   - CERERE DE PROBĂ în hub, după proba P6-470: `antrenare punct-513`, apoi `test-placa --baza --lot-513 6 --pasi-513 2000 --punct-513 1000`, apoi `antrenare punct-513` (același sha256 = `punct.ck` neatins).
-- **2026-12-14 18:35 – ~19:10 RO** — (c) C-197 nota centrului 18:25 (proba `cand-691c`) = **P6-470** (`c7b20f3` [candidat]):
-  (1) `lista libera` crește pe #513 = găurile tăiate de rândurile care rămân în lista unică a alocatorului → liste pe
-  mărimi pentru blocurile ≤ 4 KiB (QEMU `memorie`: martor 1 542 → 5 207 noduri pe pas, reparat 19 → 19);
-  (2) prima pornire fără raport = marcajul `in-lucru.txt` rămas după resetul de mână, aplicat listei noi → marcajul
-  poartă sha-ul listei (QEMU `auto-lista-noua`, `auto-intrerupt-sha`). CERERE DE PROBĂ în hub; CI pe `c7b20f3` în coadă
-  (acoperă și P6-458 … P6-469: `be7c9ad` anulat de concurență).
-- Sesiunile 14 dec 17:50 (P6-468 / P6-469) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 14 dec 18:35 (P6-470) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -57,8 +59,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `44caa02` (acoperă P6-458 … P6-474; un roșu = întâi aici); apoi C-198 **4.6** (hub-ul
-  din OS). C-201 (punctele OS) gata. Noaptea lungă în OS:
+  **Sesiunea următoare:** CI pe `05b40a3` (acoperă P6-458 … P6-475; un roșu = întâi aici). C-198 **4.6 gata** (P6-475;
+  „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
+  închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
+  C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
   proba pe placă o pornește centrul). **C-199 unită** (P6-466, `js/` = hub `b1fbd7ee`); o predare nouă a Navigatorului
