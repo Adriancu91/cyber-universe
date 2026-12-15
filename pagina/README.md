@@ -1,0 +1,35 @@
+# `cyber_pagina` — pagina văzută din JavaScript
+
+Pentru cine leagă crate-ul de `web/` (laboratorul, sesiunea OS). `no_std` + `alloc`, fără dependențe externe; folosește `cyber_js` din `../js`.
+
+## Ce ai de făcut
+1. Pui în practică trăsătura `Pagina` (`src/tree.rs`) peste arborele tău. Ce are un corp implicit poate aștepta.
+2. Faci pagina: `Page::with_prelude(pagina, limite, &mut memorie)` — aceeași `memorie` (`Option<Prelude>`) pentru toate paginile, ca următoarele să pornească repede. Apoi `page.load()`.
+3. În bucla ta: `next_timer()` spune peste câte milisecunde e de lucru, `run_timer()` face o sarcină.
+4. Dai mai departe ce se întâmplă:
+
+| Ce | Funcția din `Page` |
+|---|---|
+| mouse, degete, rotiță, taste | `mouse`, `touch`, `wheel`, `key` |
+| omul a derulat pagina sau o casetă | `scrolled` |
+| fereastra are altă mărime | `resized` |
+| a venit răspunsul unei cereri | `response` |
+| a venit o imagine sau o foaie de stil | `resource_loaded` |
+| ceva pe un WebSocket | `socket` |
+| Înapoi / Înainte | `go` (`false` = încarcă tu pagina) |
+| omul pleacă din pagină | `may_leave`, apoi `leave` |
+
+Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
+
+## De știut
+- **`parser_inserted`** trebuie să dea toate nodurile puse de analizor de la ultima întrebare. Fără ele, cadrele, elementele proprii și `MutationObserver` nu merg.
+- **`parser_resume`** se oprește la fiecare `</script>`; legătura rulează scriptul și cheamă din nou.
+- **`request`** trimite exact ce primește, fără să urmeze redirecționările: regulile (același site, CORS, redirecționări) sunt ale legăturii. La `load` (scripturi, cadre) le urmezi tu.
+- **`cookies`** din `Request` spune dacă cererea trimite și păstrează cookie-uri; borcanul gata scris e `cookies::Jar`.
+- **`random_u64`** trebuie să vină dintr-o sursă bună pentru secrete. Valoarea implicită e fixă, doar pentru probe.
+- **`hit_test`** hotărăște ce element primește clicul; arborele de probă dă un răspuns simplificat, deci nu îl copia.
+- **Adresele `blob:` și `data:`** din imagini, stiluri și descărcări: `page.local(url)` dă conținutul.
+- Limitele (pași pe sarcină, memorie) sunt cele din `cyber_js::Limits`; o pagină care le depășește primește o eroare, nu oprește motorul.
+
+## Construire și teste
+`cargo test` · `cargo build --release --lib --target x86_64-unknown-none` · `cargo run --release --example pagina -- pagina.html` · măsurătoarea WPT: `PROGRES.md`.

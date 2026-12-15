@@ -16,6 +16,8 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+- [x] **P6-487** (C-199, a șasea PREDARE Navigator, hub `f213ab94`) `js/` la zi + crate-ul nou `pagina/` (`cyber_pagina`: pagina din
+  JavaScript), cu pas de CI; test262 pe copie 48 954 / 48 974, teste proprii 38 + 18. Nelegate de `web/`. Plan: `docs/plans/P6-487.md`.
 - [x] **P6-486** (PREDARE laborator-tuf 15 dec 23:58) unirea P6-TUF-89 pasul 3 (`std::fs` + `std::path`; PLAN-OS 4.3): `wip/tuf-std`
   `de41c2b` în `main` fără conflicte; QEMU `std-hello`, `fs-seek`, `boot`, `kgb`, `fire` 5 / 5. Nimic nou pentru placă. Plan: `docs/plans/P6-486.md`.
 - [x] **P6-485** (bancul TUF) candidatul `2f74203` a dispărut de la Releases la câteva minute după publicare, cu un nume refolosit

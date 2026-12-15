@@ -1,0 +1,27 @@
+# De unde vine ce e în `cyber_pagina`
+
+Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde; alte navigatoare și biblioteci nu au fost citite, niciun rând copiat sau tradus.
+**De știut:** textele standardelor WHATWG / W3C de mai jos nu au fost deschise în sesiunea din 15 dec 2026 (site-urile lor nu se pot accesa din cloud). Codul e scris din cunoașterea algoritmilor lor publici și verificat cu testele WPT.
+
+| Data | Ce | Sursa | Licență | Ce am luat |
+|---|---|---|---|---|
+| 2026-12-15 | nodurile, evenimentele, `AbortController`, intervalele, `MutationObserver` (`src/js/10`, `20`, `30`, `40`, `50`) | WHATWG DOM | CC BY 4.0 | algoritmii, scriși în forma noastră |
+| 2026-12-15 | elementele HTML, scripturile, cadrele, timerele, stocarea, elementele proprii (`src/js/30`, `40`, `60`, `90`) | WHATWG HTML; Web IDL pentru forma obiectelor | CC BY 4.0 | algoritmii |
+| 2026-12-15 | mouse, degete, tastatură (`src/js/95`) | W3C UI Events, Pointer Events, Touch Events | W3C | ordinea evenimentelor |
+| 2026-12-15 | `src/url.rs` | WHATWG URL; RFC 3492 (Punycode), UTS #46 simplificat (NFKC + litere mici în locul tabelului lui) | CC BY 4.0; RFC | algoritmii |
+| 2026-12-15 | `fetch`, `XMLHttpRequest`, `Blob`, `FormData`, fluxurile (`src/js/70`) | WHATWG Fetch, XHR, Streams (o parte mică), W3C File API, Subresource Integrity | CC BY 4.0; W3C | algoritmii |
+| 2026-12-15 | `src/selectors.rs` | W3C Selectors 4, CSS Syntax 3 | W3C | gramatica și potrivirea |
+| 2026-12-15 | `src/html.rs`, `src/xml.rs`, `src/serialize.rs` (doar pentru arborele de probă și `innerHTML` citit) | WHATWG HTML (analiza simplificată), W3C XML 1.0, Namespaces, DOM Parsing | CC BY 4.0; W3C | algoritmii, simplificați |
+| 2026-12-15 | `src/encoding_tables.rs`, generat de `tools/gen_encodings.py` | tabelele Unicode Consortium, prin codificările din Python | Unicode License; PSF | date generate |
+| 2026-12-15 | `src/encoding.rs` (numele codificărilor) | WHATWG Encoding | CC BY 4.0 | lista de nume |
+| 2026-12-15 | `src/sha2.rs` | FIPS 180-4 | domeniu public | algoritmul; constantele se calculează din numere prime |
+| 2026-12-15 | testele | web-platform-tests, commit `77889c94` | BSD 3-clause | doar rulate, nu copiate în hub |
+| 2026-12-15 | `src/js/45-xpath.js` | W3C XPath 1.0; partea `document.evaluate` din WHATWG DOM | W3C; CC BY 4.0 | gramatica și funcțiile |
+| 2026-12-15 | `src/js/71-fluxuri.js`, fluxurile din `70` | WHATWG Streams; fluxurile de text din WHATWG Encoding | CC BY 4.0 | stările și ordinea pașilor |
+| 2026-12-15 | `src/js/72-socket.js` | WHATWG WebSockets | CC BY 4.0 | purtarea obiectului; protocolul e al paginii |
+| 2026-12-15 | `src/js/75-stiluri.js` | W3C CSSOM | W3C | obiectele foilor de stil |
+| 2026-12-15 | `src/js/80-diverse.js` | W3C Intersection Observer, Resize Observer, Web Cryptography (doar `digest` și numere la întâmplare); WHATWG HTML (canale de mesaje, `DataTransfer`) | W3C; CC BY 4.0 | algoritmii |
+| 2026-12-15 | `src/js/85-intl.js` | ECMA-402 pentru forma obiectelor; formele de scriere în română și engleză, din cunoaștere generală (inclusiv a formelor din CLDR; fișierele lui nu au fost deschise) | Ecma | forma; numele de zile și luni scrise de noi |
+| 2026-12-15 | `src/js/88-ecran.js` | W3C Media Queries 4, CSSOM View, User Timing, Performance Timeline, WAI-ARIA (numele proprietăților) | W3C | algoritmii |
+| 2026-12-15 | `src/cookies.rs` | IETF RFC 6265bis; lista de sufixe publice e una scurtă, scrisă de noi (nu Public Suffix List) | IETF | algoritmii |
+| 2026-12-15 | `src/local.rs` | WHATWG Fetch (`data:`), Infra (base64), W3C File API (`blob:`) | CC BY 4.0; W3C | algoritmii |

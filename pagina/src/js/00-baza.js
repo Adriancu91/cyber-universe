@@ -1,0 +1,212 @@
+// The base of the prelude: the page's functions, platform objects (Web IDL), DOMException.
+//
+// The prelude runs once in every realm (the page and each of its frames). `X` is what all of them share: the node
+// wrappers, the private brand, the queues. `frame` says which frame this realm is for (null = the page itself).
+
+const win = globalThis;
+// The page may change its globals later; the prelude keeps the original ones.
+const {
+  Object, Array, Map, Set, Math, JSON, Promise, Reflect, Proxy, Symbol, String, Number, Date, WeakRef, TypeError, SyntaxError, RangeError, Error, Function, Uint8Array, RegExp,
+  ArrayBuffer, BigInt, parseInt, parseFloat,
+} = win;
+const runText = win.eval;
+const { checkpoint } = newRealm;
+X ??= {
+  wrappers: [], version: 0, liveRanges: [], liveIterators: [], rangePurge: 64, observing: 0, notifyQueued: false, pending: new Set(), signalSlots: [], serial: 0, shadowsUsed: false,
+  customElementsUsed: false, timers: new Map(), scrolling: new Map(), plan: [], timerId: 0, nesting: 0, reporting: false, scripts: [], byUser: false, storage: new Map(), windows: [], channels: [], sockets: new Map(), construction: [],
+  makers: new Map(), mainMaker: null, framed: false, frames: [], running: win, depth: 0, focused: null, blobs: new Map(), requests: new Map(), requestId: 0, loading: null, Brand: null,
+};
+
+const {
+  kind: hKind, parent: hParent, first: hFirst, last: hLast, next: hNext, prev: hPrev, owner: hOwner, name: hName, data: hData, setData: hSetData,
+  ids: hIds, create: hCreate, newDoc: hNewDoc, insert: hInsert, remove: hRemove, adopt: hAdopt, attr: hAttr, attrNs: hAttrNs, attrs: hAttrs,
+  setAttr: hSetAttr, removeAttr: hRemoveAttr, query: hQuery, matches: hMatches, byTag: hByTag, byClass: hByClass, byAttr: hByAttr,
+  contains: hContains, order: hOrder, text: hText, content: hContent, shadow: hShadow, parseFragment: hParseFragment, parseDoc: hParseDoc,
+  children: hChildren, childCount: hChildCount, log: hLog, now: hNow, url: hUrl, resolve: hResolve, index: hIndex, on: hOn, isHtml: hIsHtml,
+  quirks: hQuirks, html: hHtml, xml: hXml, validName: hValidName, rects: hRects, style: hStyle, viewport: hViewport, scroll: hScroll,
+  setScroll: hSetScroll, rootOf: hRootOf, elements: hElements, loadText: hLoadText, hit: hHit, byTags: hByTags, watch: hWatch, target: hTarget, urlParse: hUrlParse, urlSet: hUrlSet, utf8: hUtf8, decode: hDecode,
+  encoding: hEncoding, percentDecode: hPercentDecode, percentBytes: hPercentBytes, blobKeep: hBlobKeep, blobDrop: hBlobDrop, hash: hHash, request: hRequest, cancel: hCancel, requestNow: hRequestNow, stored: hStored, store: hStore, cookies: hCookies, setCookie: hSetCookie, navigate: hNavigate,
+  historyChanged: hHistoryChanged, historyGo: hHistoryGo, historyOthers: hHistoryOthers, random: hRandom, sheet: hSheet, sheetText: hSheetText, image: hImage, getAttr: hGetAttr, inHtml: hInHtml, leaf: hLeaf,
+  socketOpen: hSocketOpen, socketSend: hSocketSend, socketClose: hSocketClose,
+} = gazda;
+
+const HTML = 'http://www.w3.org/1999/xhtml', SVG = 'http://www.w3.org/2000/svg', MATHML = 'http://www.w3.org/1998/Math/MathML';
+const XML = 'http://www.w3.org/XML/1998/namespace', XMLNS = 'http://www.w3.org/2000/xmlns/';
+const ELEMENT = 1, ATTRIBUTE = 2, TEXT = 3, CDATA = 4, PI = 7, COMMENT = 8, DOCUMENT = 9, DOCTYPE = 10, FRAGMENT = 11;
+
+const { create: oCreate, defineProperty: oDefine, getOwnPropertyDescriptor: oGetDesc, getOwnPropertyNames: oNames, setPrototypeOf: oSetProto } = Object;
+const { apply: rApply, ownKeys: rOwnKeys, get: rGet, set: rSet, has: rHas, construct: rConstruct } = Reflect;
+
+// ---- platform objects: the state lives in a private field, so scripts cannot see or fake it
+
+class Returned { constructor(o) { return o; } }
+const Brand = (X.Brand ??= class Brand extends Returned {
+  #state;
+  constructor(o, state) { super(o); this.#state = state; }
+  static get(o) { return o.#state; }
+  static has(o) { return typeof o === 'object' && o !== null && #state in o; }
+});
+const S = Brand.get, branded = Brand.has;
+const brand = (o, state) => { new Brand(o, state); return o; };
+const illegal = () => { throw new TypeError('Illegal constructor'); };
+
+// ---- Web IDL conversions
+
+const str = (v) => `${v}`;
+const strOrNull = (v) => (v === null || v === undefined ? null : `${v}`);
+const nsArg = (v) => { const s = strOrNull(v); return s === '' ? null : s; };
+/** [LegacyNullToEmptyString] */
+const strNullEmpty = (v) => (v === null ? '' : `${v}`);
+const few = (n, got) => { throw new TypeError(`${n} argument${n > 1 ? 's' : ''} required, but only ${got} present`); };
+const dict = (v) => {
+  if (v === undefined || v === null) return {};
+  if (typeof v !== 'object' && typeof v !== 'function') throw new TypeError('The options are not an object');
+  return v;
+};
+const callbackOrNull = (v) => (typeof v === 'function' || (typeof v === 'object' && v !== null) ? v : null);
+
+/** Makes a class look like a Web IDL interface and puts it on the global object. */
+function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
+  for (const target of [C.prototype, C]) {
+    for (const key of oNames(target)) {
+      if (key === 'constructor' || key === 'prototype' || key === 'length' || key === 'name') continue;
+      const d = oGetDesc(target, key);
+      if (!d.configurable) continue;
+      d.enumerable = true;
+      oDefine(target, key, d);
+    }
+  }
+  oDefine(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+  if (constants) {
+    for (const key in constants) {
+      const d = { value: constants[key], enumerable: true };
+      oDefine(C, key, d);
+      oDefine(C.prototype, key, d);
+    }
+  }
+  if (unscopables) {
+    const u = oCreate(null);
+    for (const k of unscopables) u[k] = true;
+    oDefine(C.prototype, Symbol.unscopables, { value: u, configurable: true });
+  }
+  if (expose) oDefine(win, name, { value: C, writable: true, configurable: true });
+  return C;
+}
+
+// ---- DOMException
+
+const EXCEPTION_CODES = {
+  IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5, NoModificationAllowedError: 7, NotFoundError: 8,
+  NotSupportedError: 9, InUseAttributeError: 10, InvalidStateError: 11, SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14,
+  InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18, NetworkError: 19, AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22,
+  TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25,
+};
+class DOMException {
+  constructor(message = '', name = 'Error') {
+    const m = str(message), n = str(name);
+    const e = rConstruct(Error, [], new.target);
+    return brand(e, { exception: true, message: m, name: n });
+  }
+  get name() { return S(this).name; }
+  get message() { return S(this).message; }
+  get code() { return EXCEPTION_CODES[S(this).name] ?? 0; }
+}
+oSetProto(DOMException.prototype, Error.prototype);
+idl(DOMException, {
+  constants: {
+    INDEX_SIZE_ERR: 1, DOMSTRING_SIZE_ERR: 2, HIERARCHY_REQUEST_ERR: 3, WRONG_DOCUMENT_ERR: 4, INVALID_CHARACTER_ERR: 5, NO_DATA_ALLOWED_ERR: 6,
+    NO_MODIFICATION_ALLOWED_ERR: 7, NOT_FOUND_ERR: 8, NOT_SUPPORTED_ERR: 9, INUSE_ATTRIBUTE_ERR: 10, INVALID_STATE_ERR: 11, SYNTAX_ERR: 12,
+    INVALID_MODIFICATION_ERR: 13, NAMESPACE_ERR: 14, INVALID_ACCESS_ERR: 15, VALIDATION_ERR: 16, TYPE_MISMATCH_ERR: 17, SECURITY_ERR: 18,
+    NETWORK_ERR: 19, ABORT_ERR: 20, URL_MISMATCH_ERR: 21, QUOTA_EXCEEDED_ERR: 22, TIMEOUT_ERR: 23, INVALID_NODE_TYPE_ERR: 24, DATA_CLONE_ERR: 25,
+  },
+});
+const fail = (name, message) => { throw new DOMException(message ?? name, name); };
+
+// ---- lists that scripts read with list[i]: one proxy handler for all of them
+
+/** `items(state)` = array of values; `named(state, name)` = value or undefined; `names(state)` = supported names. */
+function listHandler({ items, named, names, setNamed, deleteNamed }) {
+  const indexOf = (k) => {
+    if (typeof k !== 'string') return -1;
+    const c = k.charCodeAt(0);
+    if (!(c >= 48 && c <= 57)) return -1;
+    const n = k >>> 0;
+    return n !== 4294967295 && `${n}` === k ? n : -1;
+  };
+  const lookup = (t, k) => (named && typeof k === 'string' ? named(S(t), k) : undefined);
+  return {
+    get(t, k, r) {
+      const i = indexOf(k);
+      if (i >= 0) { const v = items(S(t))[i]; return v === undefined ? rGet(oCreate(t.constructor?.prototype ?? null), k, r) : v; }
+      if (k in t) return rGet(t, k, r);
+      return lookup(t, k);
+    },
+    has(t, k) {
+      const i = indexOf(k);
+      if (i >= 0) return i < items(S(t)).length;
+      return k in t || lookup(t, k) !== undefined;
+    },
+    getOwnPropertyDescriptor(t, k) {
+      const i = indexOf(k);
+      if (i >= 0) {
+        const v = items(S(t))[i];
+        return v === undefined ? undefined : { value: v, writable: false, enumerable: true, configurable: true };
+      }
+      const own = oGetDesc(t, k);
+      if (own || k in t) return own;
+      const v = lookup(t, k);
+      return v === undefined ? undefined : { value: v, writable: !!setNamed, enumerable: !!setNamed, configurable: true };
+    },
+    ownKeys(t) {
+      const keys = [];
+      const n = items(S(t)).length;
+      for (let i = 0; i < n; i++) keys.push(`${i}`);
+      if (names) for (const k of names(S(t))) if (!keys.includes(k) && !(k in t)) keys.push(k);
+      for (const k of rOwnKeys(t)) if (!keys.includes(k)) keys.push(k);
+      return keys;
+    },
+    set(t, k, v, r) {
+      if (indexOf(k) >= 0) return false;
+      if (setNamed && typeof k === 'string' && !(k in t)) { setNamed(S(t), k, v); return true; }
+      if (!setNamed && !(k in t) && lookup(t, k) !== undefined) return false;
+      const d = oGetDesc(t, k);
+      if (d || !(k in t)) return rSet(t, k, v);
+      return rSet(t, k, v, r);
+    },
+    defineProperty(t, k, d) {
+      if (indexOf(k) >= 0) return false;
+      if (setNamed && typeof k === 'string' && !(k in t)) { setNamed(S(t), k, d.value); return true; }
+      if (named && lookup(t, k) !== undefined && !(k in t)) return false;
+      return Reflect.defineProperty(t, k, d);
+    },
+    deleteProperty(t, k) {
+      const i = indexOf(k);
+      if (i >= 0) return !(i < items(S(t)).length);
+      if (!(k in t) && lookup(t, k) !== undefined) { if (!deleteNamed) return false; deleteNamed(S(t), k); return true; }
+      return Reflect.deleteProperty(t, k);
+    },
+    preventExtensions() { return false; },
+  };
+}
+function makeList(proto, handler, state) {
+  const t = brand(oCreate(proto), state);
+  return brand(new Proxy(t, handler), state);
+}
+
+// ---- errors that nobody caught
+
+/** `w` = the window whose script failed. */
+function reportException(e, w = win) {
+  if (w !== win) { S(w).api.report(e); return; }
+  let message = 'Uncaught exception';
+  try { message = e instanceof Error || branded(e) ? `Uncaught ${e.name}: ${e.message}` : `Uncaught ${str(e)}`; } catch { /* keep */ }
+  let handled = false;
+  if (!X.reporting) {
+    X.reporting = true;
+    try {
+      const ev = makeEvent(ErrorEvent, 'error', { cancelable: true, message, filename: S(document).url, lineno: 1, colno: 1, error: e });
+      handled = !dispatch(S(w), w, ev);
+    } finally { X.reporting = false; }
+  }
+  if (!handled) hLog(message);
+}

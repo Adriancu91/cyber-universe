@@ -1,0 +1,496 @@
+// Documents (DOM 4.5), DOMImplementation, DOMParser, XMLSerializer, NodeIterator, TreeWalker.
+
+function initDocument(s, id) {
+  const html = hIsHtml(id);
+  s.contentType = html ? 'text/html' : 'application/xml';
+  s.url = 'about:blank';
+  s.charset = 'UTF-8';
+  s.readyState = 'complete';
+  s.view = null;
+}
+/** A document as plain parts: its state always has `id`. */
+function D(o) { const s = S(o); if (s.k !== DOCUMENT) throw new TypeError('Illegal invocation'); return s; }
+function baseUrl(doc) {
+  const own = doc.fallbackBase ?? doc.url;
+  for (const id of hByTag(doc.id, 'base', HTML, true)) { const h = hAttr(id, 'href'); if (h !== null) return hResolve(h, own) ?? own; }
+  return own;
+}
+const firstOf = (id, name) => { for (const c of elementChildren(id)) { const n = hName(c); if (n[0] === HTML && n[2] === name) return c; } return null; };
+const rootElement = (s) => elementChildren(s.id)[0] ?? null;
+const htmlElement = (s) => { const r = rootElement(s); if (r === null) return null; const n = hName(r); return n[0] === HTML && n[2] === 'html' ? r : null; };
+/** The namespace `createElement` uses. */
+const defaultNs = (s) => (hIsHtml(s.id) || s.contentType === 'application/xhtml+xml' ? HTML : null);
+
+/** Names already checked by createElement, with their lower case. */
+const tagNames = new Map();
+class Document extends Node {
+  constructor() {
+    const id = newDoc(false), s = { k: DOCUMENT };
+    initDocument(s, id);
+    s.originOf = S(document);
+    return adoptWrapper(id, oCreate(new.target.prototype), s);
+  }
+  get implementation() { const s = D(this); return (s.impl ??= brand(oCreate(DOMImplementation.prototype), { doc: s })); }
+  get URL() { return D(this).url; }
+  get documentURI() { return D(this).url; }
+  get compatMode() { return hQuirks(D(this).id) ? 'BackCompat' : 'CSS1Compat'; }
+  get characterSet() { return D(this).charset; }
+  get charset() { return D(this).charset; }
+  get inputEncoding() { return D(this).charset; }
+  get contentType() { return D(this).contentType; }
+  get doctype() { for (const c of hChildren(D(this).id)) if (hKind(c) === DOCTYPE) return wrap(c); return null; }
+  get documentElement() { return wrap(rootElement(D(this))); }
+  getElementsByTagName(name) { if (arguments.length < 1) few(1, arguments.length); return byTagName(D(this), str(name)); }
+  getElementsByTagNameNS(ns, local) { if (arguments.length < 2) few(2, arguments.length); return byTagNameNS(D(this), nsArg(ns), str(local)); }
+  getElementsByClassName(names) { if (arguments.length < 1) few(1, arguments.length); return byClassName(D(this), str(names)); }
+  getElementById(id) { if (arguments.length < 1) few(1, arguments.length); const i = str(id); return i === '' ? null : firstById(D(this), i); }
+  createElement(name, options) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = D(this);
+    let n = str(name);
+    const html = (s.html ??= hIsHtml(s.id)), known = html ? tagNames.get(n) : undefined;
+    if (known !== undefined) n = known; else {
+      if (!validElementName(n)) fail('InvalidCharacterError', `'${n}' is not a valid element name`);
+      if (html) { const l = lower(n); if (tagNames.size < 1000) tagNames.set(n, l); n = l; }
+    }
+    const is = typeof options === 'object' && options !== null && options.is !== undefined ? str(options.is) : null;
+    return createElementIn(s.id, html ? HTML : defaultNs(s), null, n, is, true).self;
+  }
+  createElementNS(ns, name, options) {
+    if (arguments.length < 2) few(2, arguments.length);
+    const s = D(this), [n, prefix, local] = extract(nsArg(ns), str(name), true);
+    const is = typeof options === 'object' && options !== null && options.is !== undefined ? str(options.is) : null;
+    return createElementIn(s.id, n, prefix, local, is, true).self;
+  }
+  createDocumentFragment() { return wrap(hCreate(D(this).id, FRAGMENT)); }
+  createTextNode(data) { if (arguments.length < 1) few(1, arguments.length); return wrap(hCreate(D(this).id, TEXT, str(data))); }
+  createCDATASection(data) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = D(this), d = str(data);
+    if (hIsHtml(s.id)) fail('NotSupportedError', 'Only XML documents have CDATA sections');
+    if (d.includes(']]>')) fail('InvalidCharacterError', "The text contains ']]>'");
+    return wrap(hCreate(s.id, CDATA, d));
+  }
+  createComment(data) { if (arguments.length < 1) few(1, arguments.length); return wrap(hCreate(D(this).id, COMMENT, str(data))); }
+  createProcessingInstruction(target, data) {
+    if (arguments.length < 2) few(2, arguments.length);
+    const s = D(this), t = str(target), d = str(data);
+    if (!hValidName(t)) fail('InvalidCharacterError', `'${t}' is not a valid name`);
+    if (d.includes('?>')) fail('InvalidCharacterError', "The text contains '?>'");
+    return wrap(hCreate(s.id, PI, t, d));
+  }
+  importNode(node, options = false) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = D(this), n = nodeArg(node);
+    const deep = typeof options === 'object' && options !== null ? !options.selfOnly : !!options;
+    if (n.k === DOCUMENT || n.host) fail('NotSupportedError', 'This node cannot be imported');
+    return cloneNode(n, s.id, deep).self;
+  }
+  adoptNode(node) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = D(this), n = nodeArg(node);
+    if (n.k === DOCUMENT) fail('NotSupportedError', 'A document cannot be adopted');
+    if (n.host) fail('HierarchyRequestError', 'A shadow root cannot be adopted');
+    if (n.k === ATTRIBUTE) { if (n.el) dropAttr(n.el, n.ns, n.local); n.doc = this; return node; }
+    if (n.k === FRAGMENT && n.templateHost) return node;
+    adoptInto(n, s.id);
+    return node;
+  }
+  createAttribute(name) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = D(this), n = str(name);
+    if (!validAttrName(n)) fail('InvalidCharacterError', `'${n}' is not a valid attribute name`);
+    return newAttr(this, null, null, hIsHtml(s.id) ? lower(n) : n, '');
+  }
+  createAttributeNS(ns, name) { if (arguments.length < 2) few(2, arguments.length); D(this); const [n, prefix, local] = extract(nsArg(ns), str(name), false); return newAttr(this, n, prefix, local, ''); }
+  createEvent(name) {
+    if (arguments.length < 1) few(1, arguments.length);
+    D(this);
+    const X = EVENT_INTERFACES[lower(str(name))];
+    if (!X) fail('NotSupportedError', `'${str(name)}' is not a known event interface`);
+    const e = new X('');
+    S(e).initialized = false;
+    return e;
+  }
+  createRange() { const s = D(this); return newRange(s.id, 0, s.id, 0); }
+  createNodeIterator(root, whatToShow = 0xffffffff, filter = null) {
+    if (arguments.length < 1) few(1, arguments.length);
+    D(this);
+    const r = nodeArg(root), s = { root: r.self, show: whatToShow >>> 0, filter: filterArg(filter), reference: r.id, before: true, active: false, iterates: true };
+    if (r.k !== ATTRIBUTE) trackLive(liveIterators, s);
+    return brand(oCreate(NodeIterator.prototype), s);
+  }
+  createTreeWalker(root, whatToShow = 0xffffffff, filter = null) {
+    if (arguments.length < 1) few(1, arguments.length);
+    D(this);
+    const r = nodeArg(root);
+    return brand(oCreate(TreeWalker.prototype), { root: r.self, show: whatToShow >>> 0, filter: filterArg(filter), current: r.self, active: false });
+  }
+  // HTML's part
+  get location() { const s = D(this); return s.view ? location : null; }
+  set location(v) { const s = D(this); if (s.view) location.href = v; }
+  get domain() { const m = /^[a-z]+:\/\/([^/:?#]*)/i.exec(D(this).url); return m ? m[1] : ''; }
+  set domain(v) { D(this); str(v); fail('SecurityError', 'document.domain cannot be changed'); }
+  get referrer() { D(this); return ''; }
+  get cookie() { const s = cookieDocument(this); return s.view ? cookieText() : ''; }
+  set cookie(v) { const s = cookieDocument(this); if (s.view) setCookie(str(v)); }
+  get lastModified() { D(this); const d = new Date(), p = (n) => `${n}`.padStart(2, '0'); return `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+  get readyState() { return D(this).readyState; }
+  get title() {
+    const s = D(this), r = rootElement(s);
+    let t = null;
+    if (r !== null && hName(r)[0] === SVG && hName(r)[2] === 'svg') t = elementChildren(r).find((c) => hName(c)[0] === SVG && hName(c)[2] === 'title') ?? null;
+    else t = hByTag(s.id, 'title', HTML, true)[0] ?? null;
+    return t === null ? '' : childText({ id: t }).replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, '');
+  }
+  set title(v) {
+    const s = D(this), r = rootElement(s), text = str(v);
+    if (r === null) return;
+    const [ns, , local] = hName(r);
+    let t;
+    if (ns === SVG && local === 'svg') {
+      t = elementChildren(r).find((c) => hName(c)[0] === SVG && hName(c)[2] === 'title');
+      if (t === undefined) { const n = S(wrap(hCreate(s.id, ELEMENT, SVG, '', 'title'))); insertNode(n, S(wrap(r)), hFirst(r)); t = n.id; }
+    } else if (ns === HTML) {
+      t = hByTag(s.id, 'title', HTML, true)[0];
+      if (t === undefined) { const h = firstOf(r, 'head'); if (h === null) return; const n = S(wrap(hCreate(s.id, ELEMENT, HTML, '', 'title'))); insertNode(n, S(wrap(h)), null); t = n.id; }
+    } else return;
+    setTextContent(S(wrap(t)), text);
+  }
+  get dir() { const r = htmlElement(D(this)); return r === null ? '' : wrap(r).dir; }
+  set dir(v) { const r = htmlElement(D(this)); if (r !== null) wrap(r).dir = v; }
+  get body() { const r = htmlElement(D(this)); if (r === null) return null; return wrap(elementChildren(r).find((c) => { const n = hName(c); return n[0] === HTML && (n[2] === 'body' || n[2] === 'frameset'); }) ?? null); }
+  set body(v) {
+    const s = D(this);
+    if (v !== null && !(branded(v) && S(v).k === ELEMENT)) throw new TypeError('not an HTMLElement');
+    if (v === null || S(v).ns !== HTML || (S(v).local !== 'body' && S(v).local !== 'frameset')) fail('HierarchyRequestError', 'Not a body');
+    const old = this.body;
+    if (old === v) return;
+    if (old) { replaceChild(S(old.parentNode), S(v), S(old)); return; }
+    const r = rootElement(s);
+    if (r === null) fail('HierarchyRequestError', 'The document has no root element');
+    preInsert(S(v), S(wrap(r)), null);
+  }
+  get head() { const r = htmlElement(D(this)); return r === null ? null : wrap(firstOf(r, 'head')); }
+  get images() { const s = D(this); return cached(s, 'images', () => collection(() => hByTag(s.id, 'img', HTML, true))); }
+  get embeds() { const s = D(this); return cached(s, 'embeds', () => collection(() => hByTag(s.id, 'embed', HTML, true))); }
+  get plugins() { return this.embeds; }
+  get links() { const s = D(this); return cached(s, 'links', () => collection(() => hQuery(s.id, 'a[href], area[href]', false).filter((id) => hName(id)[0] === HTML))); }
+  get forms() { const s = D(this); return cached(s, 'forms', () => collection(() => hByTag(s.id, 'form', HTML, true))); }
+  get scripts() { const s = D(this); return cached(s, 'scripts', () => collection(() => hByTag(s.id, 'script', HTML, true))); }
+  get anchors() { const s = D(this); return cached(s, 'anchors', () => collection(() => hByTag(s.id, 'a', HTML, true).filter((id) => hAttr(id, 'name') !== null))); }
+  get applets() { const s = D(this); return cached(s, 'applets', () => collection(() => [])); }
+  get all() { const s = D(this); return cached(s, 'all', () => collection(() => hElements(s.id))); }
+  getElementsByName(name) { if (arguments.length < 1) few(1, arguments.length); const s = D(this), n = str(name); return cached(s, `name${n}`, () => liveList(() => hByAttr(s.id, 'name', n, true))); }
+  get currentScript() { return D(this).currentScript ?? null; }
+  get defaultView() { return D(this).view; }
+  hasFocus() { return !!D(this).view; }
+  get designMode() { return D(this).design ?? 'off'; }
+  set designMode(v) { const t = lower(str(v)); if (t === 'on' || t === 'off') D(this).design = t; }
+  execCommand() { D(this); return false; } queryCommandEnabled() { return false; } queryCommandState() { return false; } queryCommandSupported() { return false; } queryCommandValue() { return ''; }
+  get hidden() { return !D(this).view; }
+  get visibilityState() { return D(this).view ? 'visible' : 'hidden'; }
+  get activeElement() { const s = D(this), a = s.active; return a && connected(a) ? a.self : this.body ?? this.documentElement; }
+  get scrollingElement() { return this.documentElement; }
+  get fullscreenEnabled() { D(this); return false; }
+  get fullscreenElement() { D(this); return null; }
+  elementFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); D(this); return wrap(hHit(+x, +y)[0] ?? null); }
+  elementsFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); D(this); return wrapAll(hHit(+x, +y)); }
+  getSelection() { return D(this).view ? selection : null; }
+  open() { const s = D(this); if (!hIsHtml(s.id)) fail('InvalidStateError'); replaceAll(null, s); s.written = ''; return this; }
+  close() { D(this); }
+  write(...text) { writeDocument(D(this), text.map(str).join('')); }
+  writeln(...text) { writeDocument(D(this), `${text.map(str).join('')}\n`); }
+  static parseHTMLUnsafe(html) { if (arguments.length < 1) few(1, arguments.length); return parseHtmlDocument(str(html)); }
+}
+mixin([Document], parentMixin);
+idl(Document, { unscopables: PARENT_NODE });
+handlerAccessors(Document.prototype, [...GLOBAL_HANDLERS, 'readystatechange', 'visibilitychange', 'fullscreenchange', 'fullscreenerror']);
+class XMLDocument extends Document { constructor() { illegal(); } }
+idl(XMLDocument);
+oDefine(win, 'HTMLDocument', { value: Document, writable: true, configurable: true });
+
+/** document.write: the text goes after the script that is running (or into an opened document). */
+function writeDocument(s, text) {
+  if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be written');
+  if (s.written !== undefined || !s.view || s.readyState !== 'loading') {
+    s.written = (s.written ?? '') + text;
+    replaceAll(null, s);
+    hParseDoc(s.id, s.written);
+    X.version++;
+    return;
+  }
+  const at = s.currentScript ? S(s.currentScript) : null;
+  if (!at || hParent(at.id) === null) return;
+  const parent = S(wrap(hParent(at.id)));
+  const f = S(wrap(hParseFragment(parent.k === ELEMENT ? parent.id : S(s.self.body ?? s.self.documentElement).id, text)));
+  let next = s.writePoint && hParent(s.writePoint) === parent.id ? hNext(s.writePoint) : hNext(at.id);
+  const last = hLast(f.id);
+  insertNode(f, parent, next);
+  s.writePoint = last;
+}
+
+class DOMImplementation {
+  constructor() { illegal(); }
+  createDocumentType(name, publicId, systemId) {
+    if (arguments.length < 3) few(3, arguments.length);
+    const n = str(name), p = str(publicId), y = str(systemId);
+    if (!validDoctypeName(n)) fail('InvalidCharacterError', `'${n}' is not a valid name`);
+    return wrap(hCreate(S(this).doc.id, DOCTYPE, n, p, y));
+  }
+  createDocument(ns, name, doctype = null) {
+    if (arguments.length < 2) few(2, arguments.length);
+    const n = nsArg(ns), q = strNullEmpty(name), dt = nodeOrNull(doctype);
+    if (dt && dt.k !== DOCTYPE) throw new TypeError('not a DocumentType');
+    const s = S(wrap(newDoc(false)));
+    s.originOf = S(this).doc;
+    let el = null;
+    if (q !== '') { const [a, b, c] = extract(n, q, true); el = createElementIn(s.id, a, b, c, null, true); }
+    if (dt) preInsert(dt, s, null);
+    if (el) preInsert(el, s, null);
+    s.contentType = n === HTML ? 'application/xhtml+xml' : n === SVG ? 'image/svg+xml' : 'application/xml';
+    return s.self;
+  }
+  createHTMLDocument(title = undefined) {
+    const s = S(wrap(newDoc(true))), make = (n) => hCreate(s.id, ELEMENT, HTML, '', n);
+    s.originOf = S(this).doc;
+    hInsert(s.id, hCreate(s.id, DOCTYPE, 'html', '', ''), null);
+    const html = make('html'), head = make('head');
+    hInsert(s.id, html, null);
+    hInsert(html, head, null);
+    if (title !== undefined) { const t = make('title'); hInsert(head, t, null); hInsert(t, hCreate(s.id, TEXT, str(title)), null); }
+    hInsert(html, make('body'), null);
+    X.version++;
+    return s.self;
+  }
+  hasFeature() { S(this); return true; }
+}
+idl(DOMImplementation);
+
+function parseHtmlDocument(text) {
+  const s = S(wrap(newDoc(true)));
+  hParseDoc(s.id, text);
+  s.url = S(document).url;
+  X.version++;
+  markParsed(s.id, true);
+  return s.self;
+}
+class DOMParser {
+  constructor() { brand(this, {}); }
+  parseFromString(text, type) {
+    if (arguments.length < 2) few(2, arguments.length);
+    S(this);
+    const x = str(text), t = str(type);
+    if (t === 'text/html') return parseHtmlDocument(x);
+    if (!['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'].includes(t)) throw new TypeError(`'${t}' is not a supported type`);
+    let s = S(wrap(newDoc(false)));
+    const error = hParseDoc(s.id, x);
+    if (error !== null) {
+      s = S(wrap(newDoc(false)));
+      const ns = 'http://www.mozilla.org/newlayout/xml/parsererror.xml';
+      const el = hCreate(s.id, ELEMENT, ns, '', 'parsererror');
+      hInsert(el, hCreate(s.id, TEXT, error), null);
+      hInsert(s.id, el, null);
+    }
+    s.contentType = t;
+    s.url = S(document).url;
+    X.version++;
+    markParsed(s.id, true);
+    return s.self;
+  }
+}
+idl(DOMParser);
+class XMLSerializer {
+  constructor() { brand(this, {}); }
+  serializeToString(root) { if (arguments.length < 1) few(1, arguments.length); S(this); const s = nodeArg(root); return s.k === ATTRIBUTE ? attrValue(s) : xmlText(s.id, true); }
+}
+idl(XMLSerializer);
+
+// ---- walking
+
+const NodeFilter = { NodeFilter() { illegal(); } }.NodeFilter;
+for (const [k, v] of Object.entries({
+  FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16,
+  SHOW_ENTITY: 32, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048,
+})) oDefine(NodeFilter, k, { value: v, enumerable: true });
+oDefine(win, 'NodeFilter', { value: NodeFilter, writable: true, configurable: true });
+
+function filterArg(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'function' && typeof v !== 'object') throw new TypeError('The filter is not an object');
+  return v;
+}
+/** The filter's answer for a node number: 1 accept, 2 reject, 3 skip. */
+function runFilter(s, id) {
+  if (s.active) fail('InvalidStateError', 'The filter is already running');
+  if (!((1 << (hKind(id) - 1)) & s.show)) return 3;
+  if (s.filter === null) return 1;
+  s.active = true;
+  try {
+    const f = s.filter, node = wrap(id);
+    if (typeof f === 'function') return rApply(f, undefined, [node]) & 0xffff;
+    const g = f.acceptNode;
+    if (typeof g !== 'function') throw new TypeError('acceptNode is not a function');
+    return rApply(g, f, [node]) & 0xffff;
+  } finally { s.active = false; }
+}
+const following = (id, root) => { for (let n = id; n !== null && n !== root; n = hParent(n)) { const x = hNext(n); if (x !== null) return x; } return null; };
+const nextNode = (id, root) => hFirst(id) ?? following(id, root);
+const deepest = (id) => { for (let x = hLast(id); x !== null; x = hLast(id)) id = x; return id; };
+const previousNode = (id, root) => { if (id === root) return null; const p = hPrev(id); return p === null ? hParent(id) : deepest(p); };
+
+class NodeIterator {
+  constructor() { illegal(); }
+  get root() { return I(this).root; }
+  get referenceNode() { const s = I(this); return s.reference === undefined ? s.root : wrap(s.reference); }
+  get pointerBeforeReferenceNode() { return I(this).before; }
+  get whatToShow() { return I(this).show; }
+  get filter() { return I(this).filter; }
+  nextNode() { return iterate(I(this), true); }
+  previousNode() { return iterate(I(this), false); }
+  detach() { I(this); }
+}
+idl(NodeIterator);
+function I(o) { const s = S(o); if (!s.iterates) throw new TypeError('Illegal invocation'); return s; }
+function iterate(s, forward) {
+  const root = S(s.root).id;
+  let node = s.reference, before = s.before;
+  for (;;) {
+    if (forward) { if (before) before = false; else { node = nextNode(node, root); if (node === null) return null; } } else if (!before) before = true;
+    else { node = previousNode(node, root); if (node === null) return null; }
+    if (runFilter(s, node) === 1) break;
+  }
+  s.reference = node;
+  s.before = before;
+  return wrap(node);
+}
+/** NodeIterator "pre-removing steps". */
+function iteratorRemoving(s, id) {
+  const root = S(s.root).id;
+  if (!hContains(id, s.reference) || hContains(id, root)) return;
+  if (s.before) {
+    const n = following(id, root);
+    if (n !== null) { s.reference = n; return; }
+    s.before = false;
+  }
+  const p = hPrev(id);
+  s.reference = p === null ? hParent(id) : deepest(p);
+}
+
+class TreeWalker {
+  constructor() { illegal(); }
+  get root() { return W(this).root; }
+  get whatToShow() { return W(this).show; }
+  get filter() { return W(this).filter; }
+  get currentNode() { return W(this).current; }
+  set currentNode(v) { W(this).current = nodeArg(v).self; }
+  parentNode() {
+    const s = W(this), root = S(s.root).id;
+    let n = S(s.current).id;
+    while (n !== null && n !== undefined && n !== root) { n = hParent(n); if (n !== null && runFilter(s, n) === 1) return (s.current = wrap(n)); }
+    return null;
+  }
+  firstChild() { return walkChildren(W(this), hFirst, hNext); }
+  lastChild() { return walkChildren(W(this), hLast, hPrev); }
+  nextSibling() { return walkSiblings(W(this), hFirst, hNext); }
+  previousSibling() { return walkSiblings(W(this), hLast, hPrev); }
+  previousNode() {
+    const s = W(this), root = S(s.root).id;
+    let n = S(s.current).id;
+    while (n !== undefined && n !== root) {
+      let p = hPrev(n);
+      while (p !== null) {
+        n = p;
+        let r = runFilter(s, n);
+        while (r !== 2 && hLast(n) !== null) { n = hLast(n); r = runFilter(s, n); }
+        if (r === 1) return (s.current = wrap(n));
+        p = hPrev(n);
+      }
+      if (n === root || hParent(n) === null) return null;
+      n = hParent(n);
+      if (runFilter(s, n) === 1) return (s.current = wrap(n));
+    }
+    return null;
+  }
+  nextNode() {
+    const s = W(this), root = S(s.root).id;
+    let n = S(s.current).id, r = 1;
+    if (n === undefined) return null;
+    for (;;) {
+      while (r !== 2 && hFirst(n) !== null) { n = hFirst(n); r = runFilter(s, n); if (r === 1) return (s.current = wrap(n)); }
+      n = following(n, root);
+      if (n === null) return null;
+      r = runFilter(s, n);
+      if (r === 1) return (s.current = wrap(n));
+    }
+  }
+}
+idl(TreeWalker);
+function W(o) { const s = S(o); if (s.current === undefined || s.show === undefined) throw new TypeError('Illegal invocation'); return s; }
+function walkChildren(s, child, sibling) {
+  const cur = S(s.current).id, root = S(s.root).id;
+  if (cur === undefined) return null;
+  let n = child(cur);
+  while (n !== null) {
+    const r = runFilter(s, n);
+    if (r === 1) return (s.current = wrap(n));
+    if (r === 3) { const c = child(n); if (c !== null) { n = c; continue; } }
+    for (;;) {
+      const x = sibling(n);
+      if (x !== null) { n = x; break; }
+      const p = hParent(n);
+      if (p === null || p === root || p === cur) return null;
+      n = p;
+    }
+  }
+  return null;
+}
+function walkSiblings(s, child, sibling) {
+  const root = S(s.root).id;
+  let n = S(s.current).id;
+  if (n === undefined || n === root) return null;
+  for (;;) {
+    let x = sibling(n);
+    while (x !== null) {
+      n = x;
+      const r = runFilter(s, n);
+      if (r === 1) return (s.current = wrap(n));
+      x = child(n);
+      if (r === 2 || x === null) x = sibling(n);
+    }
+    n = hParent(n);
+    if (n === null || n === root) return null;
+    if (runFilter(s, n) === 1) return null;
+  }
+}
+
+// ---- scripts put into the page by other scripts
+
+const waitingScripts = X.scripts;
+const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'application/ecmascript', 'application/x-ecmascript', 'application/x-javascript', 'text/ecmascript', 'text/javascript1.0',
+  'text/javascript1.1', 'text/javascript1.2', 'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5', 'text/jscript', 'text/livescript', 'text/x-ecmascript', 'text/x-javascript']);
+/** A document of no site (a sandboxed frame) has no cookies to read. */
+function cookieDocument(x) { const d = D(x); if (d.view && d.sandbox && !d.sandbox.has('allow-same-origin')) fail('SecurityError', 'This document has no cookies'); return d; }
+/** HTML "prepare the script element": may it run? */
+function prepareScript(s) {
+  if (s.started || (s.ns !== HTML && s.ns !== SVG)) return false;
+  const src = hAttr(s.id, 'src'), text = childText(s);
+  if (src === null && text === '') return false;
+  if (!connected(s)) return false;
+  const type = hAttr(s.id, 'type'), language = hAttr(s.id, 'language');
+  const t = type !== null ? lower(type.trim()) : language ? `text/${lower(language)}` : '';
+  if (t !== 'module' && !JS_TYPES.has(t)) return false;
+  const doc = docState(s);
+  if (!doc.view || !allows(doc, 'allow-scripts')) return false;
+  s.started = true;
+  if (t !== 'module' && hAttr(s.id, 'nomodule') !== null) return false;
+  return true;
+}
+function runInsertedScript(s) {
+  if (!prepareScript(s)) return;
+  const module = lower((hAttr(s.id, 'type') ?? '').trim()) === 'module';
+  if (module || hAttr(s.id, 'src') !== null) { waitingScripts.push(s.id); return; }
+  const doc = docState(s), before = doc.currentScript;
+  doc.currentScript = rootState(s).host ? null : s.self;
+  try { S(doc.view).api.run(childText(s)); } finally { doc.currentScript = before; }
+}

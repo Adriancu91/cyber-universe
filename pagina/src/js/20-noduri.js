@@ -1,0 +1,963 @@
+// Nodes (DOM Standard, section 4): wrappers, changing the tree, MutationObserver, live lists.
+
+// ---- wrappers: one JavaScript object per node
+
+const wrappers = X.wrappers;
+// X.version = number of changes made to any tree; live lists are computed again when it moves.
+
+function adoptWrapper(id, o, state) {
+  while (wrappers.length <= id) wrappers.push(undefined);
+  wrappers[id] = o;
+  state.id = id;
+  state.self = o;
+  state.listeners = null;
+  return brand(o, state);
+}
+function wrap(id) {
+  if (id === null) return null;
+  const w = wrappers[id];
+  if (w !== undefined) return w;
+  // With frames, a node is made in the realm of its document.
+  return X.framed ? (X.makers.get(hOwner(id)) ?? X.mainMaker)(id) : makeWrapper(id);
+}
+function makeWrapper(id) {
+  const k = hKind(id);
+  const s = { k };
+  let proto;
+  switch (k) {
+    case ELEMENT: { [s.ns, s.prefix, s.local] = hName(id); proto = elementClass(s.ns, s.local).prototype; break; }
+    case TEXT: proto = Text.prototype; break;
+    case CDATA: proto = CDATASection.prototype; break;
+    case PI: proto = ProcessingInstruction.prototype; break;
+    case COMMENT: proto = Comment.prototype; break;
+    case DOCUMENT: proto = hIsHtml(id) ? Document.prototype : XMLDocument.prototype; initDocument(s, id); break;
+    case DOCTYPE: proto = DocumentType.prototype; break;
+    case FRAGMENT: proto = DocumentFragment.prototype; break;
+    default: return null;
+  }
+  return adoptWrapper(id, oCreate(proto), s);
+}
+X.mainMaker ??= makeWrapper;
+/** A new document that belongs to this realm. */
+function newDoc(html) {
+  const id = hNewDoc(html);
+  if (X.framed) X.makers.set(id, makeWrapper);
+  return id;
+}
+const wrapAll = (ids) => { for (let i = 0; i < ids.length; i++) ids[i] = wrap(ids[i]); return ids; };
+
+/** State of an argument that must be a Node. */
+function nodeArg(v) {
+  if (branded(v)) { const s = S(v); if (s.k !== undefined) return s; }
+  throw new TypeError('The argument is not a Node');
+}
+const nodeOrNull = (v) => (v === null || v === undefined ? null : nodeArg(v));
+/** State of `this` in a Node method. */
+function N(o) {
+  const s = S(o);
+  if (s.k === undefined) throw new TypeError('Illegal invocation');
+  return s;
+}
+const docId = (s) => hOwner(s.id);
+const docState = (s) => (s.k === ATTRIBUTE ? S(attrDoc(s)) : S(wrap(hOwner(s.id))));
+const isHtmlDoc = (s) => hInHtml(s.id);
+
+/** The root, without going through shadow roots. */
+function rootState(s) {
+  if (s.id === undefined) return s;
+  return S(wrap(hRootOf(s.id)));
+}
+function shadowRootState(s) {
+  let r = rootState(s);
+  while (r.host) r = rootState(S(r.host));
+  return r;
+}
+/** Is `root` a shadow-including inclusive ancestor of `s`? */
+function includesShadow(root, s) {
+  for (;;) {
+    if (hContains(root.id, s.id)) return true;
+    const r = rootState(s);
+    if (!r.host) return false;
+    s = S(r.host);
+  }
+}
+const connected = (s) => s.k !== ATTRIBUTE && shadowRootState(s).k === DOCUMENT;
+
+// ---- names (DOM 1.4)
+
+function validElementName(n) {
+  if (n.length === 0) return false;
+  if (/^[a-zA-Z]/.test(n)) return !/[\t\n\f\r \0/>]/.test(n);
+  return /^[:_\u0080-￿][-.:_a-zA-Z0-9\u0080-￿]*$/.test(n);
+}
+const validAttrName = (n) => n.length > 0 && !/[\t\n\f\r \0/=>]/.test(n);
+const validPrefix = (n) => n.length > 0 && !/[\t\n\f\r \0/>]/.test(n);
+const validDoctypeName = (n) => !/[\t\n\f\r \0>]/.test(n);
+const lower = (n) => (n !== n.toLowerCase() ? n.replace(/[A-Z]+/g, (c) => c.toLowerCase()) : n);
+const upper = (n) => (n !== n.toUpperCase() ? n.replace(/[a-z]+/g, (c) => c.toUpperCase()) : n);
+
+/** "Validate and extract": [namespace, prefix, local name]. */
+function extract(ns, q, isElement) {
+  let prefix = null, local = q;
+  const i = q.indexOf(':');
+  if (i >= 0) {
+    prefix = q.slice(0, i);
+    local = q.slice(i + 1);
+    if (!validPrefix(prefix)) fail('InvalidCharacterError', 'Bad prefix');
+  }
+  if (!(isElement ? validElementName(local) : validAttrName(local))) fail('InvalidCharacterError', 'Bad name');
+  if (prefix !== null && ns === null) fail('NamespaceError', 'A prefix needs a namespace');
+  if (prefix === 'xml' && ns !== XML) fail('NamespaceError', 'The prefix xml has its own namespace');
+  if ((q === 'xmlns' || prefix === 'xmlns') !== (ns === XMLNS)) fail('NamespaceError', 'xmlns has its own namespace');
+  return [ns, prefix, local];
+}
+
+// ---- live ranges and node iterators that follow changes
+
+const { liveRanges, liveIterators } = X;
+function eachLive(list, f) {
+  for (let i = 0; i < list.length; i++) { const r = list[i].deref(); if (r) f(r); }
+}
+function trackLive(list, s) {
+  if (list.length > X.rangePurge) {
+    let j = 0;
+    for (const r of list) if (r.deref()) list[j++] = r;
+    list.length = j;
+    X.rangePurge = Math.max(64, j * 2);
+  }
+  list.push(new WeakRef(s));
+}
+
+// ---- changing the tree
+
+/** "Ensure pre-insert validity" and the same checks of "replace". */
+/** `all` = the new node takes the place of every child (replaceChildren). */
+function checkInsert(parent, node, child, replacing, all) {
+  if (parent.k !== DOCUMENT && parent.k !== FRAGMENT && parent.k !== ELEMENT) fail('HierarchyRequestError', 'This node cannot have children');
+  // Host-including inclusive ancestor: a node without children can only be the parent itself.
+  if (node.k === ATTRIBUTE || node === parent || hFirst(node.id) !== null || node.host || node.templateHost) for (let p = parent; ;) {
+    if (hContains(node.id, p.id)) fail('HierarchyRequestError', 'The new child contains the parent');
+    const r = rootState(p), host = r.host ?? r.templateHost;
+    if (!host) break;
+    p = S(host);
+  }
+  if (child && hParent(child.id) !== parent.id) fail('NotFoundError', 'The reference node is not a child of this node');
+  const k = node.k;
+  if (k === DOCUMENT || k === ATTRIBUTE) fail('HierarchyRequestError', 'This node cannot be a child');
+  if ((k === TEXT || k === CDATA) && parent.k === DOCUMENT) fail('HierarchyRequestError', 'A document cannot contain text');
+  if (k === DOCTYPE && parent.k !== DOCUMENT) fail('HierarchyRequestError', 'A doctype belongs to a document');
+  if (parent.k !== DOCUMENT) return;
+  const kids = all ? [] : hChildren(parent.id), kinds = kids.map(hKind);
+  const at = child ? kids.indexOf(child.id) : kids.length;
+  const otherElement = kids.some((c, i) => kinds[i] === ELEMENT && !(replacing && c === child.id));
+  const doctypeAfter = kinds.some((x, i) => x === DOCTYPE && i > at);
+  let elements = 0;
+  if (k === FRAGMENT) {
+    for (const c of hChildren(node.id)) {
+      const x = hKind(c);
+      if (x === ELEMENT) elements++;
+      if (x === TEXT || x === CDATA) fail('HierarchyRequestError', 'A document cannot contain text');
+    }
+    if (elements > 1) fail('HierarchyRequestError', 'A document has only one element');
+  } else if (k === ELEMENT) elements = 1;
+  if (elements === 1 && (otherElement || doctypeAfter || (!replacing && child && child.k === DOCTYPE))) fail('HierarchyRequestError', 'A document has only one element, after the doctype');
+  if (k === DOCTYPE) {
+    const otherDoctype = kids.some((c, i) => kinds[i] === DOCTYPE && !(replacing && c === child.id));
+    const elementBefore = kinds.some((x, i) => x === ELEMENT && i < at);
+    if (otherDoctype || elementBefore || (!child && otherElement)) fail('HierarchyRequestError', 'A document has only one doctype, before the element');
+  }
+}
+
+/** Adopts a node (state) into the document `doc` (node number). */
+function adoptInto(node, doc) {
+  if (hParent(node.id) !== null) removeNode(node);
+  if (node.templateHost && node.keepHost) return;
+  if (hOwner(node.id) !== doc) {
+    const list = X.customElementsUsed ? inclusiveDescendants(node.id) : null;
+    const old = hOwner(node.id);
+    hAdopt(node.id, doc);
+    adoptShadows(node.id, doc);
+    if (list) for (const id of list) reactAdopted(id, old, doc);
+  }
+}
+function adoptShadows(id, doc) {
+  if (!X.shadowsUsed) return;
+  for (const x of inclusiveDescendants(id)) {
+    const w = wrappers[x];
+    const root = w && S(w).shadow;
+    if (root) { hAdopt(S(root).id, doc); adoptShadows(S(root).id, doc); }
+  }
+}
+const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) === ELEMENT) l.unshift(id); return l; };
+
+/** "Insert" `node` (state) into `parent` before `before` (node number or null). */
+function insertNode(node, parent, before, quiet) {
+  const isFragment = node.k === FRAGMENT;
+  const ids = isFragment ? hChildren(node.id) : [node.id];
+  if (ids.length === 0) return;
+  if (isFragment) {
+    for (const id of ids) removeNode(S(wrap(id)), true);
+    if (X.observing) queueTree(node, [], wrapAll(ids.slice()), null, null);
+  }
+  if (before !== null && liveRanges.length) {
+    const i = hIndex(before), n = ids.length;
+    eachLive(liveRanges, (r) => {
+      if (r.sc === parent.id && r.so > i) r.so += n;
+      if (r.ec === parent.id && r.eo > i) r.eo += n;
+    });
+  }
+  const previous = before !== null ? hPrev(before) : hLast(parent.id);
+  const doc = hOwner(parent.id);
+  for (const id of ids) {
+    if (hOwner(id) !== doc || (!isFragment && hParent(id) !== null)) adoptInto(S(wrap(id)), doc);
+    hInsert(parent.id, id, before);
+  }
+  X.version++;
+  if (!quiet && X.observing) queueTree(parent, wrapAll(ids.slice()), [], wrap(previous), wrap(before));
+  inserted(ids, parent);
+}
+
+/** What happens after nodes got a new parent: custom elements, scripts. */
+function inserted(ids, parent) {
+  childrenChanged(parent);
+  if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
+    // One node alone, the usual case: only a script or a frame has something to do.
+    const w = wrappers[ids[0]], l = w ? S(w).local : undefined;
+    if (l !== 'script' && l !== 'iframe' && l !== 'frame') return;
+  }
+  if (!X.customElementsUsed && !ids.some((id) => hKind(id) === ELEMENT)) return;
+  if (!connected(parent)) return;
+  // Scripts and frames start in tree order, when every node is already in its place ("post-connection steps").
+  const todo = [];
+  const look = (id) => {
+    const name = hName(id)[2];
+    if (name === 'script' || name === 'iframe' || name === 'frame') todo.push(id);
+  };
+  for (const id of ids) {
+    if (hKind(id) !== ELEMENT) continue;
+    if (X.shadowsUsed) shadowInclusive(id).forEach(look);
+    else if (hFirst(id) === null) look(id);
+    else { look(id); hByTags(id, 'script iframe frame').forEach((x) => todo.push(x)); }
+  }
+  for (const id of todo) {
+    const s = S(wrap(id));
+    if (s.local === 'script') runInsertedScript(s);
+    else if (connected(s)) createFrame(s);
+  }
+  if (X.customElementsUsed) for (const id of ids) if (hKind(id) === ELEMENT) reactConnected(id);
+}
+
+/** "Remove" a node (state) from its parent. */
+function removeNode(node, quiet) {
+  const id = node.id, parent = hParent(id);
+  if (parent === null) return;
+  if (liveRanges.length) {
+    const i = hIndex(id);
+    eachLive(liveRanges, (r) => {
+      if (hContains(id, r.sc)) { r.sc = parent; r.so = i; } else if (r.sc === parent && r.so > i) r.so--;
+      if (hContains(id, r.ec)) { r.ec = parent; r.eo = i; } else if (r.ec === parent && r.eo > i) r.eo--;
+    });
+  }
+  if (liveIterators.length) eachLive(liveIterators, (it) => iteratorRemoving(it, id));
+  const previous = hPrev(id), next = hNext(id);
+  const wasConnected = X.customElementsUsed && connected(node);
+  hRemove(id);
+  X.version++;
+  if (X.observing) {
+    // Transient observers: what is removed is still watched until the next delivery.
+    for (let p = S(wrap(parent)); p; p = hParent(p.id) === null ? null : S(wrap(hParent(p.id)))) {
+      if (p.observers) for (const r of p.observers) if (r.options.subtree) { addRegistered(node, { observer: r.observer, options: r.options, source: r }); pending.add(r.observer); queueNotify(); }
+    }
+    if (!quiet) queueTree(S(wrap(parent)), [], [node.self], wrap(previous), wrap(next));
+  }
+  if (X.framed) framesRemoved(id);
+  if (wasConnected) reactDisconnected(id);
+  childrenChanged(S(wrap(parent)), true);
+}
+
+function preInsert(node, parent, child) {
+  checkInsert(parent, node, child, false);
+  let before = child ? child.id : null;
+  if (before === node.id) before = hNext(node.id);
+  // The old parent first, so that its record comes before the new one's.
+  if (node.k !== FRAGMENT) adoptInto(node, hOwner(parent.id));
+  insertNode(node, parent, before);
+  return node.self;
+}
+
+function replaceChild(parent, node, child) {
+  checkInsert(parent, node, child, true);
+  let next = hNext(child.id);
+  if (next === node.id) next = hNext(node.id);
+  const previous = hPrev(child.id);
+  if (node.k !== FRAGMENT) adoptInto(node, hOwner(parent.id));
+  const removed = hParent(child.id) !== null ? [child.self] : [];
+  if (removed.length) removeNode(child, true);
+  const added = node.k === FRAGMENT ? wrapAll(hChildren(node.id)) : [node.self];
+  insertNode(node, parent, next, true);
+  if (X.observing) queueTree(parent, added, removed, wrap(previous === node.id ? hPrev(node.id) : previous), wrap(next));
+  return child.self;
+}
+
+function replaceAll(node, parent) {
+  const removed = hChildren(parent.id);
+  const added = node === null ? [] : node.k === FRAGMENT ? wrapAll(hChildren(node.id)) : [node.self];
+  for (const id of removed) removeNode(S(wrap(id)), true);
+  if (node) insertNode(node, parent, null, true);
+  if (X.observing && (added.length || removed.length)) queueTree(parent, added, wrapAll(removed), null, null);
+}
+const newText = (doc, data) => S(wrap(hCreate(doc, TEXT, data)));
+function setTextContent(s, v) {
+  replaceAll(v === '' ? null : newText(hOwner(s.id), v), s);
+}
+
+/** "Convert nodes into a node": strings become text; several nodes become a fragment. */
+function nodesArg(args, doc) {
+  const list = [];
+  for (let i = 0; i < args.length; i++) list.push(branded(args[i]) && S(args[i]).k !== undefined ? S(args[i]) : str(args[i]));
+  for (let i = 0; i < list.length; i++) if (typeof list[i] === 'string') list[i] = newText(doc, list[i]);
+  if (list.length === 1) return list[0];
+  const f = S(wrap(hCreate(doc, FRAGMENT)));
+  for (const n of list) preInsert(n, f, null);
+  return f;
+}
+
+// ---- MutationObserver
+
+const { pending } = X;
+
+class MutationRecord {
+  constructor() { illegal(); }
+  get type() { return S(this).type; }
+  get target() { return S(this).target; }
+  get addedNodes() { return S(this).added; }
+  get removedNodes() { return S(this).removed; }
+  get previousSibling() { return S(this).previous; }
+  get nextSibling() { return S(this).next; }
+  get attributeName() { return S(this).attribute; }
+  get attributeNamespace() { return S(this).attributeNs; }
+  get oldValue() { return S(this).old; }
+}
+idl(MutationRecord);
+
+class MutationObserver {
+  constructor(callback) {
+    if (arguments.length < 1) few(1, arguments.length);
+    if (typeof callback !== 'function') throw new TypeError('The callback is not a function');
+    brand(this, { callback, nodes: [], records: [], self: this, order: X.serial++ });
+  }
+  observe(target, options) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const m = S(this), t = nodeArg(target), d = dict(options);
+    const o = {
+      childList: !!d.childList, subtree: !!d.subtree, attributes: d.attributes === undefined ? undefined : !!d.attributes,
+      characterData: d.characterData === undefined ? undefined : !!d.characterData, attributeOldValue: d.attributeOldValue === undefined ? undefined : !!d.attributeOldValue,
+      characterDataOldValue: d.characterDataOldValue === undefined ? undefined : !!d.characterDataOldValue,
+      attributeFilter: d.attributeFilter === undefined ? undefined : Array.from(d.attributeFilter, str),
+    };
+    if ((o.attributeOldValue !== undefined || o.attributeFilter) && o.attributes === undefined) o.attributes = true;
+    if (o.characterDataOldValue !== undefined && o.characterData === undefined) o.characterData = true;
+    if (!o.childList && !o.attributes && !o.characterData) throw new TypeError('Nothing to observe');
+    if (o.attributeOldValue && !o.attributes || o.attributeFilter && !o.attributes || o.characterDataOldValue && !o.characterData) throw new TypeError('The options do not agree');
+    const old = t.observers?.find((r) => r.observer === m && !r.source);
+    if (old) {
+      for (const n of m.nodes) n.observers = n.observers.filter((r) => r.source !== old);
+      old.options = o;
+      return;
+    }
+    addRegistered(t, { observer: m, options: o, source: null });
+    if (X.observing++ === 0) hWatch(2);
+  }
+  disconnect() {
+    const m = S(this);
+    for (const n of m.nodes) {
+      n.observers = n.observers.filter((r) => { if (r.observer === m && !r.source) X.observing--; return r.observer !== m; });
+    }
+    m.nodes = [];
+    m.records = [];
+  }
+  takeRecords() { const m = S(this), r = m.records; m.records = []; return r; }
+}
+idl(MutationObserver);
+oDefine(win, 'WebKitMutationObserver', { value: MutationObserver, writable: true, configurable: true });
+
+function addRegistered(node, r) {
+  (node.observers ??= []).push(r);
+  if (!r.observer.nodes.includes(node)) r.observer.nodes.push(node);
+}
+function queueTree(target, added, removed, previous, next) {
+  if (added.length === 0 && removed.length === 0) return;
+  queueRecord('childList', target, { added, removed, previous, next });
+}
+function queueRecord(type, target, info) {
+  const interested = new Map();
+  for (let id = target.id; id !== null; id = hParent(id)) {
+    const w = wrappers[id];
+    const list = w && S(w).observers;
+    if (!list) continue;
+    for (const { observer, options: o } of list) {
+      if (id !== target.id && !o.subtree) continue;
+      if (type === 'attributes' && (!o.attributes || (o.attributeFilter && (info.attributeNs !== null || !o.attributeFilter.includes(info.attribute))))) continue;
+      if (type === 'characterData' && !o.characterData) continue;
+      if (type === 'childList' && !o.childList) continue;
+      const wantsOld = (type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue);
+      if (!interested.has(observer)) interested.set(observer, null);
+      if (wantsOld) interested.set(observer, info.old);
+    }
+  }
+  if (interested.size === 0) return;
+  const added = staticList(info.added ?? []), removed = staticList(info.removed ?? []);
+  for (const [observer, old] of interested) {
+    observer.records.push(brand(oCreate(MutationRecord.prototype), {
+      type, target: target.self, added, removed, previous: info.previous ?? null, next: info.next ?? null, attribute: info.attribute ?? null,
+      attributeNs: info.attributeNs ?? null, old,
+    }));
+    pending.add(observer);
+  }
+  queueNotify();
+}
+const queueNotify = () => { if (!X.notifyQueued) { X.notifyQueued = true; microtask(notifyObservers); } };
+function notifyObservers() {
+  X.notifyQueued = false;
+  const list = [...pending];
+  pending.clear();
+  const slots = X.signalSlots;
+  X.signalSlots = [];
+  for (const m of list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
+    const records = m.records;
+    m.records = [];
+    for (const n of m.nodes) if (n.observers.some((r) => r.source && r.observer === m)) n.observers = n.observers.filter((r) => !(r.source && r.observer === m));
+    m.nodes = m.nodes.filter((n) => n.observers.some((r) => r.observer === m));
+    if (records.length) try { rApply(m.callback, m.self, [records, m.self]); } catch (x) { reportException(x); }
+  }
+  for (const s of slots) dispatch(s, s.self, makeEvent(Event, 'slotchange', { bubbles: true }));
+}
+const resolved = Promise.resolve(), then = Promise.prototype.then;
+const microtask = (f) => { rApply(then, resolved, [f]); };
+
+// ---- NodeList, HTMLCollection
+
+class NodeList {
+  constructor() { illegal(); }
+  get length() { return listItems(S(this)).length; }
+  item(i) { if (arguments.length < 1) few(1, arguments.length); return listItems(S(this))[i >>> 0] ?? null; }
+}
+for (const key of ['entries', 'forEach', 'keys', 'values']) oDefine(NodeList.prototype, key, { value: Array.prototype[key], writable: true, enumerable: true, configurable: true });
+idl(NodeList);
+oDefine(NodeList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+class RadioNodeList extends NodeList {
+  get value() { for (const x of listItems(S(this))) if (S(x).local === 'input' && x.type === 'radio' && x.checked) return x.getAttribute('value') ?? 'on'; return ''; }
+  set value(v) { for (const x of listItems(S(this))) if (S(x).local === 'input' && x.type === 'radio' && x.value === str(v)) { x.checked = true; return; } }
+}
+idl(RadioNodeList);
+
+/** The nodes of a list; a live one keeps them until the tree changes. */
+function listItems(s) {
+  if (s.compute && s.version !== X.version) { s.version = X.version; s.items = wrapAll(s.compute()); }
+  return s.items;
+}
+const nodeListHandler = listHandler({ items: listItems });
+const staticList = (items) => makeList(NodeList.prototype, nodeListHandler, { items });
+const liveList = (compute) => makeList(NodeList.prototype, nodeListHandler, { items: [], compute, version: -1 });
+
+class HTMLCollection {
+  constructor() { illegal(); }
+  get length() { return listItems(S(this)).length; }
+  item(i) { if (arguments.length < 1) few(1, arguments.length); return listItems(S(this))[i >>> 0] ?? null; }
+  namedItem(name) { if (arguments.length < 1) few(1, arguments.length); return namedInCollection(S(this), str(name)) ?? null; }
+}
+idl(HTMLCollection);
+oDefine(HTMLCollection.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+function namedInCollection(s, name) {
+  if (name === '') return undefined;
+  for (const x of listItems(s)) {
+    const e = S(x);
+    if (hAttr(e.id, 'id') === name || (e.ns === HTML && hAttr(e.id, 'name') === name)) return x;
+  }
+  return undefined;
+}
+const collectionHandler = listHandler({
+  items: listItems, named: namedInCollection,
+  names(s) {
+    const out = [];
+    for (const x of listItems(s)) {
+      const e = S(x), id = hAttr(e.id, 'id'), name = e.ns === HTML ? hAttr(e.id, 'name') : null;
+      if (id && !out.includes(id)) out.push(id);
+      if (name && !out.includes(name)) out.push(name);
+    }
+    return out;
+  },
+});
+const collection = (compute, proto = HTMLCollection.prototype) => makeList(proto, collectionHandler, { items: [], compute, version: -1 });
+const elementChildren = (id) => hChildren(id).filter((c) => hKind(c) === ELEMENT);
+
+// ---- Node
+
+class Node extends EventTarget {
+  constructor() { illegal(); }
+  get nodeType() { return N(this).k; }
+  get nodeName() {
+    const s = N(this);
+    switch (s.k) {
+      case ELEMENT: return tagName(s);
+      case ATTRIBUTE: return qualified(s);
+      case TEXT: return '#text';
+      case CDATA: return '#cdata-section';
+      case PI: case DOCTYPE: return hName(s.id)[2];
+      case COMMENT: return '#comment';
+      case DOCUMENT: return '#document';
+      default: return '#document-fragment';
+    }
+  }
+  get baseURI() { return baseUrl(docState(N(this))); }
+  get isConnected() { return connected(N(this)); }
+  get ownerDocument() { const s = N(this); return s.k === DOCUMENT ? null : s.k === ATTRIBUTE ? attrDoc(s) : wrap(hOwner(s.id)); }
+  getRootNode(options) {
+    const s = N(this), d = dict(options);
+    if (s.k === ATTRIBUTE) return this;
+    return (d.composed ? shadowRootState(s) : rootState(s)).self;
+  }
+  get parentNode() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hParent(s.id)); }
+  get parentElement() {
+    const s = N(this), p = s.k === ATTRIBUTE ? null : hParent(s.id);
+    return p !== null && hKind(p) === ELEMENT ? wrap(p) : null;
+  }
+  hasChildNodes() { const s = N(this); return s.k !== ATTRIBUTE && hFirst(s.id) !== null; }
+  get childNodes() { const s = N(this); return (s.childList ??= liveList(() => (s.k === ATTRIBUTE ? [] : hChildren(s.id)))); }
+  get firstChild() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hFirst(s.id)); }
+  get lastChild() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hLast(s.id)); }
+  get previousSibling() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hPrev(s.id)); }
+  get nextSibling() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hNext(s.id)); }
+  get nodeValue() {
+    const s = N(this);
+    if (s.k === ATTRIBUTE) return attrValue(s);
+    return s.k === TEXT || s.k === CDATA || s.k === COMMENT || s.k === PI ? hData(s.id) : null;
+  }
+  set nodeValue(v) {
+    const s = N(this), t = v === null ? '' : str(v);
+    if (s.k === ATTRIBUTE) setAttrValue(s, t);
+    else if (s.k === TEXT || s.k === CDATA || s.k === COMMENT || s.k === PI) setCharData(s, t);
+  }
+  get textContent() {
+    const s = N(this);
+    if (s.k === FRAGMENT || s.k === ELEMENT) return hText(s.id);
+    return this.nodeValue;
+  }
+  set textContent(v) {
+    const s = N(this), t = v === null || v === undefined ? '' : str(v);
+    if (s.k === FRAGMENT || s.k === ELEMENT) setTextContent(s, t);
+    else if (s.k !== DOCUMENT && s.k !== DOCTYPE) this.nodeValue = t;
+  }
+  normalize() {
+    const s = N(this);
+    if (s.k === ATTRIBUTE) return;
+    const texts = [];
+    const walk = (id) => { for (const c of hChildren(id)) { const k = hKind(c); if (k === TEXT) texts.push(c); else if (k === ELEMENT) walk(c); } };
+    walk(s.id);
+    for (const id of texts) {
+      if (hParent(id) === null) continue;
+      const t = S(wrap(id));
+      let data = hData(id);
+      if (data === '') { removeNode(t); continue; }
+      const run = [];
+      for (let n = hNext(id); n !== null && hKind(n) === TEXT; n = hNext(n)) run.push(n);
+      if (run.length === 0) continue;
+      let length = data.length;
+      replaceData(t, length, 0, run.map(hData).join(''));
+      for (const n of run) {
+        const parent = hParent(n), i = hIndex(n), from = length;
+        eachLive(liveRanges, (r) => {
+          if (r.sc === n) { r.sc = id; r.so += from; } else if (r.sc === parent && r.so === i) { r.sc = id; r.so = from; }
+          if (r.ec === n) { r.ec = id; r.eo += from; } else if (r.ec === parent && r.eo === i) { r.ec = id; r.eo = from; }
+        });
+        length += hData(n).length;
+      }
+      for (const n of run) removeNode(S(wrap(n)));
+    }
+  }
+  cloneNode(deep = false) {
+    const s = N(this);
+    if (s.host) fail('NotSupportedError', 'A shadow root cannot be cloned');
+    return cloneNode(s, null, !!deep).self;
+  }
+  isEqualNode(other) { if (arguments.length < 1) few(1, arguments.length); const s = N(this), o = nodeOrNull(other); return o !== null && equalNodes(s, o); }
+  isSameNode(other) { if (arguments.length < 1) few(1, arguments.length); const s = N(this), o = nodeOrNull(other); return s === o; }
+  compareDocumentPosition(other) {
+    if (arguments.length < 1) few(1, arguments.length);
+    let a = nodeArg(other), b = N(this);
+    if (a === b) return 0;
+    let attr1 = null, attr2 = null;
+    if (a.k === ATTRIBUTE) { attr1 = a; a = a.el; }
+    if (b.k === ATTRIBUTE) {
+      attr2 = b; b = b.el;
+      if (attr1 && a && a === b) {
+        for (const x of elementAttrs(b)) {
+          if (sameAttr(x, attr1)) return 32 + 2;
+          if (sameAttr(x, attr2)) return 32 + 4;
+        }
+      }
+    }
+    const order = a && b ? (a === b ? 0 : hOrder(a.id, b.id)) : null;
+    if (order === null) return 1 + 32 + (nodeSerial(attr1 ?? a) < nodeSerial(attr2 ?? b) ? 2 : 4);
+    if ((a !== b && hContains(a.id, b.id) && !attr1) || (a === b && attr2)) return 8 + 2;
+    if ((a !== b && hContains(b.id, a.id) && !attr2) || (a === b && attr1)) return 16 + 4;
+    return order < 0 ? 2 : 4;
+  }
+  contains(other) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = N(this), o = nodeOrNull(other);
+    if (o === null) return false;
+    if (s.k === ATTRIBUTE || o.k === ATTRIBUTE) return s === o;
+    return hContains(s.id, o.id);
+  }
+  lookupPrefix(ns) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const n = nsArg(ns), e = namespaceElement(N(this));
+    if (n === null || e === null) return null;
+    for (let id = e.id; id !== null && hKind(id) === ELEMENT; id = hParent(id)) {
+      const [ens, prefix] = hName(id);
+      if (ens === n && prefix !== null) return prefix;
+      const a = hAttrs(id);
+      for (let i = 0; i < a.length; i += 4) if (a[i + 1] === 'xmlns' && a[i + 3] === n) return a[i + 2];
+    }
+    return null;
+  }
+  lookupNamespaceURI(prefix) { if (arguments.length < 1) few(1, arguments.length); return locateNamespace(N(this), nsArg(prefix)); }
+  isDefaultNamespace(ns) { if (arguments.length < 1) few(1, arguments.length); return locateNamespace(N(this), null) === nsArg(ns); }
+  insertBefore(node, child) {
+    if (arguments.length < 2) few(2, arguments.length);
+    const s = N(this), n = nodeArg(node), c = nodeOrNull(child);
+    return preInsert(n, s, c);
+  }
+  appendChild(node) { if (arguments.length < 1) few(1, arguments.length); const s = N(this); return preInsert(nodeArg(node), s, null); }
+  replaceChild(node, child) { if (arguments.length < 2) few(2, arguments.length); const s = N(this), n = nodeArg(node), c = nodeArg(child); return replaceChild(s, n, c); }
+  removeChild(child) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = N(this), c = nodeArg(child);
+    if (c.k === ATTRIBUTE || s.k === ATTRIBUTE || hParent(c.id) !== s.id) fail('NotFoundError', 'Not a child of this node');
+    removeNode(c);
+    return child;
+  }
+}
+idl(Node, {
+  constants: {
+    ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7,
+    COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1,
+    DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16,
+    DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32,
+  },
+});
+
+/** Any consistent order between unrelated trees. */
+const nodeSerial = (s) => (s === null ? -1 : s.id !== undefined ? hRootOf(s.id) : (s.serial ??= 1e9 + X.serial++));
+
+function namespaceElement(s) {
+  switch (s.k) {
+    case ELEMENT: return s;
+    case DOCUMENT: { const e = elementChildren(s.id)[0]; return e === undefined ? null : S(wrap(e)); }
+    case DOCTYPE: case FRAGMENT: return null;
+    case ATTRIBUTE: return s.el;
+    default: { const p = hParent(s.id); return p !== null && hKind(p) === ELEMENT ? S(wrap(p)) : null; }
+  }
+}
+function locateNamespace(s, prefix) {
+  const e = namespaceElement(s);
+  if (e === null) return null;
+  if (prefix === 'xml') return XML;
+  if (prefix === 'xmlns') return XMLNS;
+  for (let id = e.id; id !== null && hKind(id) === ELEMENT; id = hParent(id)) {
+    const [ns, p] = hName(id);
+    if (ns !== null && p === prefix) return ns;
+    const a = hAttrs(id);
+    for (let i = 0; i < a.length; i += 4) {
+      if (a[i] !== XMLNS) continue;
+      if ((a[i + 1] === 'xmlns' && a[i + 2] === prefix) || (a[i + 1] === null && a[i + 2] === 'xmlns' && prefix === null)) return a[i + 3] === '' ? null : a[i + 3];
+    }
+  }
+  return null;
+}
+
+/** "Clone a node" into the document `doc` (node number or null for its own). */
+function cloneNode(s, doc, deep) {
+  const d = doc ?? (s.k === ATTRIBUTE ? null : hOwner(s.id));
+  if (s.k === ATTRIBUTE) return S(newAttr(doc === null ? attrDoc(s) : wrap(doc), s.ns, s.prefix, s.local, attrValue(s)));
+  let copy;
+  if (s.k === DOCUMENT) {
+    const html = hIsHtml(s.id), id = newDoc(html);
+    copy = { k: DOCUMENT };
+    initDocument(copy, id);
+    Object.assign(copy, { contentType: s.contentType, url: s.url, fallbackBase: baseUrl(s), charset: s.charset, mode: s.mode, originOf: s.originOf ?? s });
+    adoptWrapper(id, oCreate(html ? Document.prototype : XMLDocument.prototype), copy);
+    if (Object.getPrototypeOf(s.self) === Document.prototype) oSetProto(copy.self, Document.prototype);
+  } else copy = cloneSingle(s, d);
+  if (deep) {
+    const into = s.k === DOCUMENT ? copy.id : d;
+    for (const c of hChildren(s.id)) {
+      const x = cloneNode(S(wrap(c)), into, true);
+      hInsert(copy.id, x.id, null);
+    }
+    if (s.k === ELEMENT && s.local === 'template' && s.ns === HTML) {
+      const from = hContent(s.id), to = hContent(copy.id);
+      if (from !== null && to !== null) for (const c of hChildren(from)) hInsert(to, cloneNode(S(wrap(c)), hOwner(to), true).id, null);
+    }
+    X.version++;
+  }
+  if (s.shadow && S(s.shadow).clonable) {
+    const r = S(s.shadow);
+    const nr = attachShadow(copy, { mode: r.mode, clonable: true, serializable: r.serializable, delegatesFocus: r.delegatesFocus, slotAssignment: r.slotAssignment });
+    for (const c of hChildren(r.id)) hInsert(S(nr).id, cloneNode(S(wrap(c)), d, true).id, null);
+  }
+  return copy;
+}
+function cloneSingle(s, d) {
+  switch (s.k) {
+    case ELEMENT: {
+      const e = createElementIn(d, s.ns, s.prefix, s.local, hAttr(s.id, 'is') ?? s.is ?? null, false);
+      const a = hAttrs(s.id);
+      for (let i = 0; i < a.length; i += 4) hSetAttr(e.id, a[i] ?? '', a[i + 1] ?? '', a[i + 2], a[i + 3]);
+      if (a.length) parsedAttributes(e);
+      cloneFormState(s, e);
+      return e;
+    }
+    case DOCTYPE: { const [p, y] = hIds(s.id); return S(wrap(hCreate(d, DOCTYPE, hName(s.id)[2], p, y))); }
+    case PI: return S(wrap(hCreate(d, PI, hName(s.id)[2], hData(s.id))));
+    case FRAGMENT: return S(wrap(hCreate(d, FRAGMENT)));
+    default: return S(wrap(hCreate(d, s.k, hData(s.id))));
+  }
+}
+
+function equalNodes(a, b) {
+  if (a === b) return true;
+  if (a.k !== b.k) return false;
+  if (a.k === ATTRIBUTE) return a.ns === b.ns && a.local === b.local && attrValue(a) === attrValue(b);
+  return equalIds(a.id, b.id);
+}
+function equalIds(a, b) {
+  const k = hKind(a);
+  if (k !== hKind(b)) return false;
+  if (k === ELEMENT) {
+    const x = hName(a), y = hName(b);
+    if (x[0] !== y[0] || x[1] !== y[1] || x[2] !== y[2]) return false;
+    const p = hAttrs(a), q = hAttrs(b);
+    if (p.length !== q.length) return false;
+    for (let i = 0; i < p.length; i += 4) if (hAttrNs(b, p[i] ?? '', p[i + 2]) !== p[i + 3]) return false;
+  } else if (k === DOCTYPE) {
+    const x = hIds(a), y = hIds(b);
+    return hName(a)[2] === hName(b)[2] && x[0] === y[0] && x[1] === y[1];
+  } else if (k !== DOCUMENT && k !== FRAGMENT) {
+    return hData(a) === hData(b) && (k !== PI || hName(a)[2] === hName(b)[2]);
+  }
+  const x = hChildren(a), y = hChildren(b);
+  if (x.length !== y.length) return false;
+  for (let i = 0; i < x.length; i++) if (!equalIds(x[i], y[i])) return false;
+  return true;
+}
+
+// ---- CharacterData, Text, CDATASection, Comment, ProcessingInstruction
+
+/** "Replace data"; offsets count UTF-16 units. */
+function replaceData(s, offset, count, data) {
+  const old = hData(s.id), length = old.length;
+  if (offset > length) fail('IndexSizeError', 'The offset is past the end');
+  if (offset + count > length) count = length - offset;
+  if (X.observing) queueRecord('characterData', s, { old });
+  hSetData(s.id, old.slice(0, offset) + data + old.slice(offset + count));
+  if (liveRanges.length) {
+    const id = s.id, n = data.length;
+    eachLive(liveRanges, (r) => {
+      if (r.sc === id && r.so > offset) r.so = r.so <= offset + count ? offset : r.so + n - count;
+      if (r.ec === id && r.eo > offset) r.eo = r.eo <= offset + count ? offset : r.eo + n - count;
+    });
+  }
+  const p = hParent(s.id);
+  if (p !== null && (s.k === TEXT || s.k === CDATA)) childrenChanged(S(wrap(p)));
+}
+const setCharData = (s, v) => replaceData(s, 0, hData(s.id).length, v);
+function C(o) {
+  const s = N(o);
+  if (s.k !== TEXT && s.k !== CDATA && s.k !== COMMENT && s.k !== PI) throw new TypeError('Illegal invocation');
+  return s;
+}
+
+class CharacterData extends Node {
+  get data() { return hData(C(this).id); }
+  set data(v) { setCharData(C(this), strNullEmpty(v)); }
+  get length() { return hData(C(this).id).length; }
+  substringData(offset, count) {
+    if (arguments.length < 2) few(2, arguments.length);
+    const d = hData(C(this).id), o = offset >>> 0, n = count >>> 0;
+    if (o > d.length) fail('IndexSizeError', 'The offset is past the end');
+    return d.slice(o, o + n);
+  }
+  appendData(data) { if (arguments.length < 1) few(1, arguments.length); const s = C(this); replaceData(s, hData(s.id).length, 0, str(data)); }
+  insertData(offset, data) { if (arguments.length < 2) few(2, arguments.length); replaceData(C(this), offset >>> 0, 0, str(data)); }
+  deleteData(offset, count) { if (arguments.length < 2) few(2, arguments.length); replaceData(C(this), offset >>> 0, count >>> 0, ''); }
+  replaceData(offset, count, data) { if (arguments.length < 3) few(3, arguments.length); replaceData(C(this), offset >>> 0, count >>> 0, str(data)); }
+}
+class Text extends CharacterData {
+  constructor(data = '') { return newCharacter(new.target, TEXT, str(data)); }
+  splitText(offset) { if (arguments.length < 1) few(1, arguments.length); return splitText(C(this), offset >>> 0).self; }
+  get wholeText() {
+    const s = C(this), isText = (id) => id !== null && (hKind(id) === TEXT || hKind(id) === CDATA);
+    let first = s.id, out = '';
+    while (isText(hPrev(first))) first = hPrev(first);
+    for (let id = first; isText(id); id = hNext(id)) out += hData(id);
+    return out;
+  }
+  get assignedSlot() { const slot = assignedSlot(N(this)); return slot && S(rootState(S(slot)).self).mode === 'open' ? slot : null; }
+}
+class Comment extends CharacterData {
+  constructor(data = '') { return newCharacter(new.target, COMMENT, str(data)); }
+}
+function newCharacter(target, k, data) {
+  const id = hCreate(S(document).id, k, data);
+  return adoptWrapper(id, oCreate(target.prototype), { k });
+}
+function splitText(s, offset) {
+  const d = hData(s.id);
+  if (offset > d.length) fail('IndexSizeError', 'The offset is past the end');
+  const count = d.length - offset;
+  const added = S(wrap(hCreate(hOwner(s.id), s.k, d.slice(offset))));
+  const parent = hParent(s.id);
+  if (parent !== null) {
+    insertNode(added, S(wrap(parent)), hNext(s.id));
+    const i = hIndex(s.id) + 1;
+    eachLive(liveRanges, (r) => {
+      if (r.sc === s.id && r.so > offset) { r.sc = added.id; r.so -= offset; } else if (r.sc === parent && r.so === i) r.so++;
+      if (r.ec === s.id && r.eo > offset) { r.ec = added.id; r.eo -= offset; } else if (r.ec === parent && r.eo === i) r.eo++;
+    });
+  }
+  replaceData(s, offset, count, '');
+  return added;
+}
+class CDATASection extends Text { constructor() { illegal(); } }
+class ProcessingInstruction extends CharacterData {
+  get target() { return hName(N(this).id)[2]; }
+  get sheet() { N(this); return null; }
+}
+
+class DocumentType extends Node {
+  get name() { return hName(N(this).id)[2]; }
+  get publicId() { return hIds(N(this).id)[0]; }
+  get systemId() { return hIds(N(this).id)[1]; }
+}
+
+// ---- mixins
+
+function mixin(classes, source) {
+  for (const X of classes) {
+    for (const key of rOwnKeys(source)) oDefine(X.prototype, key, oGetDesc(source, key));
+  }
+}
+const CHILD_NODE = ['before', 'after', 'replaceWith', 'remove'];
+mixin([CharacterData, DocumentType], {
+  before(...nodes) { childBefore(N(this), nodes); },
+  after(...nodes) { childAfter(N(this), nodes); },
+  replaceWith(...nodes) { childReplace(N(this), nodes); },
+  remove() { removeNode(N(this)); },
+});
+function childBefore(s, nodes) {
+  const parent = hParent(s.id);
+  if (parent === null) return;
+  const inArgs = new Set(nodes.filter((n) => branded(n)).map((n) => S(n).id));
+  let prev = hPrev(s.id);
+  while (prev !== null && inArgs.has(prev)) prev = hPrev(prev);
+  const p = S(wrap(parent)), node = nodesArg(nodes, hOwner(s.id));
+  const before = prev === null ? hFirst(parent) : hNext(prev);
+  preInsert(node, p, before === null ? null : S(wrap(before)));
+}
+function childAfter(s, nodes) {
+  const parent = hParent(s.id);
+  if (parent === null) return;
+  const inArgs = new Set(nodes.filter((n) => branded(n)).map((n) => S(n).id));
+  let next = hNext(s.id);
+  while (next !== null && inArgs.has(next)) next = hNext(next);
+  const node = nodesArg(nodes, hOwner(s.id));
+  preInsert(node, S(wrap(parent)), next === null ? null : S(wrap(next)));
+}
+function childReplace(s, nodes) {
+  const parent = hParent(s.id);
+  if (parent === null) return;
+  const inArgs = new Set(nodes.filter((n) => branded(n)).map((n) => S(n).id));
+  let next = hNext(s.id);
+  while (next !== null && inArgs.has(next)) next = hNext(next);
+  const p = S(wrap(parent)), node = nodesArg(nodes, hOwner(s.id));
+  if (hParent(s.id) === parent) replaceChild(p, node, s);
+  else preInsert(node, p, next === null ? null : S(wrap(next)));
+}
+idl(CharacterData, { unscopables: CHILD_NODE });
+idl(Text); idl(Comment); idl(CDATASection); idl(ProcessingInstruction);
+idl(DocumentType, { unscopables: CHILD_NODE });
+
+/** ParentNode: documents, fragments, elements. */
+const PARENT_NODE = ['prepend', 'append', 'replaceChildren'];
+const parentMixin = {
+  get children() { const s = N(this); return (s.kids ??= collection(() => elementChildren(s.id))); },
+  get firstElementChild() { let c = hFirst(N(this).id); while (c !== null && hKind(c) !== ELEMENT) c = hNext(c); return wrap(c); },
+  get lastElementChild() { let c = hLast(N(this).id); while (c !== null && hKind(c) !== ELEMENT) c = hPrev(c); return wrap(c); },
+  get childElementCount() { return elementChildren(N(this).id).length; },
+  prepend(...nodes) { const s = N(this), n = nodesArg(nodes, hOwner(s.id)), f = hFirst(s.id); preInsert(n, s, f === null ? null : S(wrap(f))); },
+  append(...nodes) { const s = N(this); preInsert(nodesArg(nodes, hOwner(s.id)), s, null); },
+  replaceChildren(...nodes) { const s = N(this), n = nodesArg(nodes, hOwner(s.id)); checkInsert(s, n, null, false, true); replaceAll(n, s); },
+  moveBefore(node, child) { if (arguments.length < 2) few(2, arguments.length); moveBefore(N(this), nodeArg(node), nodeOrNull(child)); },
+  querySelector(selectors) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = N(this), r = hQuery(s.id, str(selectors), true);
+    if (r === null) badSelector(selectors);
+    return r.length ? wrap(r[0]) : null;
+  },
+  querySelectorAll(selectors) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = N(this), r = hQuery(s.id, str(selectors), false);
+    if (r === null) badSelector(selectors);
+    return staticList(wrapAll(r));
+  },
+};
+const badSelector = (t) => fail('SyntaxError', `'${str(t)}' is not a valid selector`);
+
+/** "Move": changes the place of a node without removing it (state is kept). */
+function moveBefore(parent, node, child) {
+  if (parent.k !== DOCUMENT && parent.k !== FRAGMENT && parent.k !== ELEMENT) fail('HierarchyRequestError');
+  if (shadowRootState(parent) !== shadowRootState(node)) fail('HierarchyRequestError', 'The node can only move inside its own tree');
+  for (let p = parent; ;) {
+    if (hContains(node.id, p.id)) fail('HierarchyRequestError', 'The node contains the parent');
+    const r = rootState(p);
+    if (!r.host) break;
+    p = S(r.host);
+  }
+  if (child && hParent(child.id) !== parent.id) fail('NotFoundError', 'The reference node is not a child of this node');
+  if (node.k !== ELEMENT && node.k !== TEXT && node.k !== CDATA && node.k !== COMMENT && node.k !== PI) fail('HierarchyRequestError');
+  if ((node.k === TEXT || node.k === CDATA) && parent.k === DOCUMENT) fail('HierarchyRequestError');
+  if (parent.k === DOCUMENT && node.k === ELEMENT) checkInsert(parent, node, child, false);
+  let before = child ? child.id : null;
+  if (before === node.id) before = hNext(node.id);
+  const oldParent = hParent(node.id);
+  if (oldParent === null) fail('HierarchyRequestError');
+  const previous = hPrev(node.id), next = hNext(node.id), i = hIndex(node.id);
+  eachLive(liveRanges, (r) => {
+    if (hContains(node.id, r.sc)) { r.sc = oldParent; r.so = i; } else if (r.sc === oldParent && r.so > i) r.so--;
+    if (hContains(node.id, r.ec)) { r.ec = oldParent; r.eo = i; } else if (r.ec === oldParent && r.eo > i) r.eo--;
+  });
+  eachLive(liveIterators, (it) => iteratorRemoving(it, node.id));
+  hRemove(node.id);
+  if (before !== null) {
+    const j = hIndex(before);
+    eachLive(liveRanges, (r) => { if (r.sc === parent.id && r.so > j) r.so++; if (r.ec === parent.id && r.eo > j) r.eo++; });
+  }
+  const newPrevious = before !== null ? hPrev(before) : hLast(parent.id);
+  hInsert(parent.id, node.id, before);
+  X.version++;
+  if (X.customElementsUsed) reactMoved(node.id);
+  if (X.observing) {
+    queueTree(S(wrap(oldParent)), [], [node.self], wrap(previous), wrap(next));
+    queueTree(parent, [node.self], [], wrap(newPrevious), wrap(before));
+  }
+}
+
+class DocumentFragment extends Node {
+  constructor() { return adoptWrapper(hCreate(S(document).id, FRAGMENT), oCreate(new.target.prototype), { k: FRAGMENT }); }
+  getElementById(id) { if (arguments.length < 1) few(1, arguments.length); const i = str(id); return i === '' ? null : firstById(N(this), i); }
+}
+const firstById = (s, id) => { const l = hByAttr(s.id, 'id', id, false); return l.length ? wrap(l[0]) : null; };
+mixin([DocumentFragment], parentMixin);
+idl(DocumentFragment, { unscopables: PARENT_NODE });

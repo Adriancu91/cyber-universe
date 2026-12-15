@@ -1,0 +1,29 @@
+//! cyber_pagina — the page seen from JavaScript: the DOM, events and the other objects a web page's scripts use,
+//! on top of our own engine (`cyber_js`). `no_std` + `alloc`; no external dependencies. All rights reserved.
+//!
+//! ```text
+//! scripts of the page → cyber_js → prelude (src/js/*.js: the rules of the standards) → bridge.rs → trait Pagina → the page
+//! ```
+
+#![no_std]
+
+extern crate alloc;
+
+pub mod arbore;
+mod bridge;
+pub mod cookies;
+mod encoding;
+mod encoding_tables;
+pub mod html;
+mod local;
+pub mod selectors;
+mod serialize;
+mod sha2;
+pub mod tree;
+pub mod url;
+pub mod xml;
+
+pub use bridge::{Bridge, Page};
+pub use cyber_js::{HostValue, JsError, Limits, Prelude};
+pub use local::LocalData;
+pub use tree::{AttrRef, HistoryChange, Navigation, NewNode, Node, NodeKind, Pagina, ParserStop, Rect, Request, Resource, Response, SocketEvent};

@@ -70,6 +70,16 @@ pub enum HostValue {
     Shared(SharedBlock),
     /// A JavaScript object, by its engine id (keep it alive with `Engine::keep_alive`).
     JsObject(u32),
+    /// The bytes of an ArrayBuffer, copied (an ArrayBuffer given to the host arrives like this too).
+    Bytes(alloc::vec::Vec<u8>),
+    /// A list: the engine makes a new JavaScript array of it (host to engine only).
+    List(alloc::vec::Vec<HostValue>),
+}
+
+/// Unicode normalization form NFKC of a text (used by the host for domain names).
+pub fn nfkc(text: &str) -> String {
+    let units: alloc::vec::Vec<u16> = text.encode_utf16().collect();
+    String::from_utf16_lossy(&normalize::normalize(&units, true, true))
 }
 
 /// Everything the engine needs from the outside world goes through this trait.
@@ -167,6 +177,10 @@ pub enum JsError {
     OutOfMemory,
 }
 
+/// A prelude read and compiled once, for many engines of the same thread (`Engine::compile_prelude`).
+#[derive(Clone)]
+pub struct Prelude(alloc::rc::Rc<compiler::Code>);
+
 /// One engine instance = one realm with its own global object.
 pub struct Engine<H: Host> {
     vm: vm::Vm,
@@ -251,6 +265,59 @@ impl<H: Host> Engine<H> {
         Ok(out)
     }
 
+    /// Keeps a prelude (a script whose value is a function) to run at the start of realms: now in the first one, by
+    /// `run_prelude`, and in every realm made later by the function given to it as its first argument.
+    pub fn set_prelude(&mut self, p: &Prelude) {
+        self.vm.prelude = Some(p.0.clone());
+    }
+
+    /// Reads and compiles a prelude.
+    pub fn compile_prelude(&mut self, source: &str) -> Result<Prelude, JsError> {
+        let prog = self.parse(source, false)?;
+        compiler::Compiler::new().compile_script(&prog, true).map(Prelude).map_err(|e| JsError::Unsupported(e.0))
+    }
+
+    /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
+    /// the job queue at once. `make_realm(...more)` makes a new
+    /// realm, runs the prelude there as `f(make_realm, ...more)` and returns what that returns.
+    pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
+        let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
+        let check = self.vm.make_native("checkpoint", 0, vm::checkpoint, false);
+        if let value::Value::Obj(m) = &maker {
+            let _ = self.vm.define_own_property(*m, value::PropKey::from_str("checkpoint"), object::Desc::data(value::Value::Obj(check), false, false, false));
+        }
+        let mut a = alloc::vec![maker];
+        for v in args {
+            a.push(self.vm.from_host_value(v.clone()));
+        }
+        match self.vm.call_prelude(&a) {
+            Ok(v) => Ok(self.vm.to_host_value(&v)),
+            Err(e) => Err(self.vm.to_js_error(e)),
+        }
+    }
+
+    /// Like `eval_script`, in the realm whose global object is `global` (an engine id).
+    pub fn eval_script_in(&mut self, global: u32, source: &str, name: &str) -> Result<(), JsError> {
+        let saved = self.vm.cur_realm;
+        if let Some(r) = self.vm.realm_of_global(value::ObjId(global)) {
+            self.vm.switch_realm(r);
+        }
+        let r = self.eval_script(source, name);
+        self.vm.switch_realm(saved);
+        r
+    }
+
+    /// Like `eval_module`, in the realm whose global object is `global`.
+    pub fn eval_module_in(&mut self, global: u32, source: &str, name: &str) -> Result<(), JsError> {
+        let saved = self.vm.cur_realm;
+        if let Some(r) = self.vm.realm_of_global(value::ObjId(global)) {
+            self.vm.switch_realm(r);
+        }
+        let r = self.eval_module(source, name);
+        self.vm.switch_realm(saved);
+        r
+    }
+
     /// Runs `source` as a Script in the global scope.
     pub fn eval_script(&mut self, source: &str, _name: &str) -> Result<(), JsError> {
         let prog = self.parse(source, false)?;
@@ -271,6 +338,17 @@ impl<H: Host> Engine<H> {
         }
     }
 
+    /// A new task begins (a timer, an event, a script of the page): the step budget starts again.
+    pub fn new_task(&mut self) {
+        self.vm.steps = 0;
+    }
+
+    /// The value of the last uncaught exception (for `window.onerror`), once.
+    pub fn take_thrown(&mut self) -> Option<HostValue> {
+        let v = self.vm.last_thrown.take()?;
+        Some(self.vm.to_host_value(&v))
+    }
+
     /// The host's time zone is another one now: `Host::time_zone` will be asked again.
     pub fn time_zone_changed(&mut self) {
         self.vm.local_zone = None;
@@ -283,6 +361,13 @@ impl<H: Host> Engine<H> {
 
     /// Runs queued jobs (promise reactions) until the queue is empty.
     pub fn run_jobs(&mut self) -> Result<(), JsError> {
+        self.vm.in_jobs = true;
+        let r = self.run_all_jobs();
+        self.vm.in_jobs = false;
+        r
+    }
+
+    fn run_all_jobs(&mut self) -> Result<(), JsError> {
         while let Some(job) = self.vm.next_job() {
             if let Err(e) = self.vm.charge() {
                 self.vm.jobs.clear();

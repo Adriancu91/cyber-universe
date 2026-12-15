@@ -387,6 +387,12 @@ pub fn shared_object(vm: &mut Vm, mem: SharedBlock) -> ObjId {
     vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(Buf { data: Vec::new(), mem: Some(mem), detached: false, max, immutable: false }))))
 }
 
+/// An ArrayBuffer with these bytes (from the host).
+pub fn bytes_object(vm: &mut Vm, data: Vec<u8>) -> ObjId {
+    let proto = vm.intr.arraybuffer_proto;
+    vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(Buf { data, mem: None, detached: false, max: None, immutable: false }))))
+}
+
 /// A new %ArrayBuffer% of `len` bytes.
 pub fn new_buffer(vm: &mut Vm, len: f64) -> Res<ObjId> {
     allocate_buffer(vm, None, len, None, false)

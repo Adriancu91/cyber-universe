@@ -1,0 +1,338 @@
+//! `Pagina`: the one meeting point between JavaScript and the browser's page.
+//!
+//! The bridge (`bridge.rs`) uses it, the page engine (`web/` in the OS repository) implements it; `arbore.rs` is
+//! the small implementation used by our own tests. Nodes are plain numbers given by the implementation. The
+//! bridge keeps all rules of the DOM Standard (validity checks, events, live collections): an implementation only
+//! stores the tree, so every method here is a small, total operation. A node number that does not exist is
+//! answered with `None` / an empty value, never with a panic.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// A node of the page, by the page engine's own number.
+pub type Node = u32;
+
+pub const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
+pub const SVG_NS: &str = "http://www.w3.org/2000/svg";
+pub const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
+pub const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+pub const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
+pub const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+
+/// The numbers are the DOM Standard's `nodeType` values.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum NodeKind {
+    Element = 1,
+    Text = 3,
+    CData = 4,
+    Pi = 7,
+    Comment = 8,
+    Document = 9,
+    Doctype = 10,
+    /// A DocumentFragment, a template's content or a shadow root.
+    Fragment = 11,
+}
+
+/// One attribute, borrowed from the page. An empty `ns` / `prefix` means "null".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AttrRef<'a> {
+    pub ns: &'a str,
+    pub prefix: &'a str,
+    pub local: &'a str,
+    pub value: &'a str,
+}
+
+/// What a new node is made of.
+#[derive(Clone, Copy, Debug)]
+pub enum NewNode<'a> {
+    Element { ns: &'a str, prefix: &'a str, local: &'a str },
+    Text(&'a str),
+    CData(&'a str),
+    Comment(&'a str),
+    Pi { target: &'a str, data: &'a str },
+    Doctype { name: &'a str, public_id: &'a str, system_id: &'a str },
+    Fragment,
+}
+
+/// Where the page's parser stopped.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParserStop {
+    /// `</script>` of this element was read: the bridge runs it, then resumes the parser.
+    Script(Node),
+    End,
+}
+
+/// A rectangle in CSS pixels, relative to the viewport.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Something loaded from an address.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Resource {
+    /// The final address, after redirects ("" = the one asked for).
+    pub url: String,
+    /// Media type without parameters, in lower case.
+    pub content_type: String,
+    pub body: String,
+}
+
+/// The page wants to go somewhere: a link, a form, `location`, `window.open`.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Navigation {
+    pub url: String,
+    /// "GET" or "POST".
+    pub method: String,
+    pub body: Option<Vec<u8>>,
+    pub content_type: String,
+    /// Takes the place of the current history entry.
+    pub replace: bool,
+    /// In a new tab.
+    pub new_window: bool,
+    /// Started by the user (a click, a key); a new tab without it is a popup.
+    pub by_user: bool,
+    /// `<a download>`: the suggested file name (maybe empty).
+    pub download: Option<String>,
+}
+
+/// What the page engine tells about a `WebSocket` (`Page::socket`).
+#[derive(Clone, PartialEq, Debug)]
+pub enum SocketEvent {
+    /// Connected; the protocol chosen by the server ("" = none).
+    Open(String),
+    Text(String),
+    Bytes(Vec<u8>),
+    /// `clean` = after a closing handshake. 1006 = the connection broke or was never made.
+    Close { code: u16, reason: String, clean: bool },
+}
+
+/// History entries made inside the document (`pushState`, `#fragment`).
+#[derive(Clone, PartialEq, Debug)]
+pub enum HistoryChange {
+    Push(String),
+    Replace(String),
+    /// Moved by this many entries, now at this address.
+    Go(i32, String),
+}
+
+/// One HTTP exchange asked for by a script. The bridge applies the rules (same-origin, CORS, redirects): the page
+/// engine sends exactly this and answers with whatever comes back, redirects included.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Request {
+    /// Given back with the answer (`Page::response`).
+    pub id: u32,
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Vec<u8>>,
+    /// Send the site's cookies, and keep the ones that come back.
+    pub cookies: bool,
+}
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Response {
+    pub status: u16,
+    pub status_text: String,
+    /// After decompression; one entry per header line.
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+pub trait Pagina {
+    // ---- reading the tree
+    /// The document shown in this page.
+    fn document(&self) -> Node;
+    fn kind(&self, n: Node) -> Option<NodeKind>;
+    fn parent(&self, n: Node) -> Option<Node>;
+    fn first_child(&self, n: Node) -> Option<Node>;
+    fn last_child(&self, n: Node) -> Option<Node>;
+    fn next_sibling(&self, n: Node) -> Option<Node>;
+    fn prev_sibling(&self, n: Node) -> Option<Node>;
+    /// The node document (a document answers itself).
+    fn owner_document(&self, n: Node) -> Node;
+    /// An "HTML document", as opposed to an XML one.
+    fn is_html_document(&self, doc: Node) -> bool;
+    /// The document's "quirks mode".
+    fn is_quirks(&self, _doc: Node) -> bool {
+        false
+    }
+    /// Set by the parser for pages without a proper doctype.
+    fn set_quirks(&mut self, _doc: Node, _quirks: bool) {}
+    /// Elements only; "" = no namespace.
+    fn namespace(&self, n: Node) -> &str;
+    /// Elements only; "" = no prefix.
+    fn prefix(&self, n: Node) -> &str;
+    /// Local name of an element, target of a processing instruction, name of a doctype.
+    fn local_name(&self, n: Node) -> &str;
+    /// Text of a Text, CDATA, Comment or processing instruction node.
+    fn data(&self, n: Node) -> &str;
+    /// (public id, system id) of a doctype.
+    fn doctype_ids(&self, n: Node) -> (&str, &str);
+    fn attr_count(&self, el: Node) -> usize;
+    /// Attributes in document order.
+    fn attr_at(&self, el: Node, i: usize) -> Option<AttrRef<'_>>;
+
+    // ---- changing the tree (the bridge has already checked that the change is allowed)
+    fn new_document(&mut self, html: bool) -> Node;
+    fn new_node(&mut self, doc: Node, what: NewNode<'_>) -> Node;
+    /// `child` has no parent; `before` is a child of `parent` or `None` (= at the end).
+    fn insert(&mut self, parent: Node, child: Node, before: Option<Node>);
+    fn remove(&mut self, child: Node);
+    /// Changes the node document of `n` alone (the bridge walks the subtree).
+    fn set_owner_document(&mut self, n: Node, doc: Node);
+    fn set_data(&mut self, n: Node, data: &str);
+    /// Changes the value of the attribute (`ns`, `local`), or adds it at the end.
+    fn set_attr(&mut self, el: Node, ns: &str, prefix: &str, local: &str, value: &str);
+    fn remove_attr(&mut self, el: Node, ns: &str, local: &str);
+    /// The content fragment of an HTML `template` element.
+    fn template_content(&mut self, _el: Node) -> Option<Node> {
+        None
+    }
+    /// Makes a shadow root for `el` (a Fragment that layout shows in place of the element's children).
+    fn attach_shadow(&mut self, _el: Node) -> Option<Node> {
+        None
+    }
+    /// The bridge will never use this detached subtree again: its memory may be taken back.
+    fn forget(&mut self, _n: Node) {}
+
+    // ---- parsing
+    /// The HTML fragment parsing algorithm: `context` is the element the text is meant for; the result is a new
+    /// Fragment owned by `context`'s document.
+    fn parse_fragment(&mut self, context: Node, html: &str) -> Node;
+    /// Parses a whole text into the empty document `doc`; scripts are not run. An error = not well-formed XML.
+    fn parse_document(&mut self, doc: Node, text: &str) -> Result<(), String>;
+    /// Starts reading `text` into the empty document `doc` of a frame; `parser_resume` does the work.
+    fn open_document(&mut self, _doc: Node, _text: &str) {}
+    /// Goes on reading document `doc` (the page or a frame) until a script has to run.
+    fn parser_resume(&mut self, _doc: Node) -> ParserStop {
+        ParserStop::End
+    }
+
+    /// Nodes the parser has put into documents since the last call, in order. Without them, scripts do not see the
+    /// parser's changes (MutationObserver), frames and custom elements.
+    fn parser_inserted(&mut self) -> Vec<Node>;
+
+    // ---- layout (0 / None without layout)
+    /// Width and height of the viewport, in CSS pixels.
+    fn viewport(&self) -> (f64, f64) {
+        (800.0, 600.0)
+    }
+    /// The boxes of an element, after a layout if one is needed.
+    fn rects(&mut self, _el: Node) -> Vec<Rect> {
+        Vec::new()
+    }
+    /// A script changed the sheet of a `<style>` / `<link>`, or the sheets adopted by a document or a shadow root
+    /// (`owner`): this is its whole text now.
+    fn set_style_sheet(&mut self, _owner: Node, _css: &str) {}
+    /// Text of the sheet loaded for a `<link rel=stylesheet>`.
+    fn style_sheet(&mut self, _link: Node) -> Option<String> {
+        None
+    }
+    /// An `<img>` (maybe not in the page) got the address `url` ("" = only `srcset`). The answer comes through
+    /// `Page::resource_loaded`, like for the images and sheets found by the parser.
+    fn load_image(&mut self, _el: Node, _url: &str) {}
+    /// Elements at a point of the viewport, the topmost first.
+    fn hit_test(&mut self, _x: f64, _y: f64) -> Vec<Node> {
+        Vec::new()
+    }
+    /// Computed value of a CSS property, as text.
+    fn computed_style(&mut self, _el: Node, _property: &str) -> Option<String> {
+        None
+    }
+    /// Scroll position of an element (`None` = the page).
+    fn scroll(&self, _el: Option<Node>) -> (f64, f64) {
+        (0.0, 0.0)
+    }
+    fn set_scroll(&mut self, _el: Option<Node>, _x: f64, _y: f64) {}
+    /// Something a script changed has to be drawn.
+    fn redraw(&mut self) {}
+
+    // ---- the world outside
+    /// Address of the page.
+    fn url(&self) -> String {
+        "about:blank".into()
+    }
+    /// Milliseconds since the Unix epoch.
+    fn now_ms(&mut self) -> f64 {
+        0.0
+    }
+    /// Used for `crypto.getRandomValues` too: it has to come from a source fit for secrets.
+    fn random_u64(&mut self) -> u64 {
+        0x9E37_79B9_7F4A_7C15
+    }
+    fn time_zone(&mut self) -> Option<String> {
+        None
+    }
+    /// One line of `console.log` and of uncaught errors.
+    fn log(&mut self, _text: &str) {}
+    /// Starts an exchange; its answer comes later, through `Page::response`.
+    fn request(&mut self, _r: Request) {}
+    /// The script does not want the answer any more.
+    fn cancel_request(&mut self, _id: u32) {}
+    /// The same for a synchronous `XMLHttpRequest`: waits for the answer. `None` = it failed.
+    fn request_now(&mut self, _r: Request) -> Option<Response> {
+        None
+    }
+    /// `document.cookie` of a document at `url` (without the HttpOnly ones).
+    fn cookies(&mut self, _url: &str) -> String {
+        String::new()
+    }
+    fn set_cookie(&mut self, _url: &str, _text: &str) {}
+    /// Leaves the page (or opens a tab). The page goes on until its place is taken.
+    fn navigate(&mut self, _n: Navigation) {}
+    /// The address bar and the list of visited places have to follow.
+    fn history_changed(&mut self, _c: HistoryChange) {}
+    /// `history.go()` past the entries of this document.
+    fn history_go(&mut self, _delta: i32) {}
+    /// Entries of other documents in this tab's history.
+    fn history_others(&self) -> u32 {
+        0
+    }
+    /// What a site (`origin`) has kept: `localStorage` (`local`) or this tab's `sessionStorage`.
+    fn storage(&mut self, _local: bool, _origin: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// One change: `value` `None` = the key is removed, `key` `None` = everything is.
+    fn set_storage(&mut self, _local: bool, _origin: &str, _key: Option<&str>, _value: Option<&str>) {}
+    /// Opens a WebSocket connection (`protocols`: "a, b" or ""); what happens comes back through `Page::socket`.
+    fn socket_open(&mut self, _id: u32, _url: &str, _protocols: &str, _origin: &str) {}
+    fn socket_send(&mut self, _id: u32, _data: &[u8], _binary: bool) {}
+    /// 1005 = without a code.
+    fn socket_close(&mut self, _id: u32, _code: u16, _reason: &str) {}
+    /// An external script or the page of a frame, by absolute address, redirects followed.
+    fn load(&mut self, _url: &str) -> Option<Resource> {
+        None
+    }
+}
+
+/// Next node after `n` in tree order, without leaving the subtree of `root`.
+pub fn next_in_tree<P: Pagina + ?Sized>(p: &P, n: Node, root: Node) -> Option<Node> {
+    p.first_child(n).or_else(|| next_skipping(p, n, root))
+}
+
+/// Next node in tree order after the whole subtree of `n`.
+pub fn next_skipping<P: Pagina + ?Sized>(p: &P, mut n: Node, root: Node) -> Option<Node> {
+    loop {
+        if n == root {
+            return None;
+        }
+        if let Some(s) = p.next_sibling(n) {
+            return Some(s);
+        }
+        n = p.parent(n)?;
+    }
+}
+
+/// Value of the attribute without namespace named `local`.
+pub fn attr<'a, P: Pagina + ?Sized>(p: &'a P, el: Node, local: &str) -> Option<&'a str> {
+    (0..p.attr_count(el)).filter_map(|i| p.attr_at(el, i)).find(|a| a.ns.is_empty() && a.local == local).map(|a| a.value)
+}
+
+pub fn is_ascii_ws(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')
+}

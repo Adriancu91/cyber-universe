@@ -269,6 +269,10 @@ jobs:
         if: matrix.parte == 'stick'
         run: cd js && cargo test --release && cargo build --release --lib --target x86_64-unknown-none
 
+      - name: Pagina văzută din JavaScript cyber_pagina — testele proprii + construirea pentru ținta nucleului (pagina/, C-199, agentul Navigator)
+        if: matrix.parte == 'stick'
+        run: cd pagina && cargo test --release && cargo build --release --lib --target x86_64-unknown-none
+
       - name: Decodoarele de imagini (PNG, JPEG progresiv, GIF, WebP) față de PIL, pe gazdă (tools/imagini-host, P6-TUF-92)
         if: matrix.parte == 'stick'
         run: cd tools/imagini-host && cargo test --release

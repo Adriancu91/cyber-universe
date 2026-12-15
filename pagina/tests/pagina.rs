@@ -1,0 +1,372 @@
+//! Our own tests of the bridge: small pages, what they log, and that nothing a page does can bring the engine down.
+
+use cyber_pagina::arbore::Arbore;
+use cyber_pagina::{Limits, Node, Page, Pagina, Request, Resource, Response, SocketEvent};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static CLOCK: AtomicU64 = AtomicU64::new(1_000_000);
+
+fn now() -> f64 {
+    CLOCK.load(Ordering::Relaxed) as f64
+}
+
+fn load(url: &str) -> Option<Resource> {
+    let body = match url {
+        "https://exemplu.ro/a.js" => "console.log('a.js', document.currentScript.src)",
+        "https://exemplu.ro/cadru.html" => "<p id=p>cadru<script>parent.postMessage([1, {x: 2}], '*')</script>",
+        "https://alt.ro/cadru.html" => "<script>try { parent.document } catch (e) { parent.postMessage(e.name, '*') }</script>",
+        _ => return None,
+    };
+    Some(Resource { url: String::new(), content_type: if url.ends_with(".js") { "text/javascript" } else { "text/html" }.into(), body: body.into() })
+}
+
+fn open(html: &str) -> Page<Arbore> {
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.now_ms = Some(now);
+    tree.world.load = Some(load);
+    tree.open(html);
+    let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    p
+}
+
+/// What the frames of a sandbox may and may not do, and the pages made from `blob:` addresses.
+#[test]
+fn sandboxed_frames_and_blob_addresses() {
+    let mut p = open("<script>onmessage = e => console.log(e.data)</script>\
+        <iframe sandbox srcdoc=\"<script>parent.postMessage('a1', '*')</script>\"></iframe>\
+        <iframe sandbox='allow-scripts' srcdoc=\"<script>let r = []; for (const f of [() => parent.document, () => localStorage, () => document.cookie]) try { f(); r.push('?') } catch (e) { r.push(e.name) } parent.postMessage(r.join(), '*')</script>\"></iframe>\
+        <iframe sandbox='allow-scripts allow-same-origin' srcdoc=\"<script>parent.postMessage(typeof parent.document, '*')</script>\"></iframe>\
+        <script>const u = t => URL.createObjectURL(new Blob([t], {type: 'text/html'}));\
+        const s = document.createElement('script'); s.src = u('console.log(\"blob script\")'); document.head.append(s);\
+        const f = document.createElement('iframe'); f.src = u('<p id=x>cadru'); f.onload = () => console.log(f.contentDocument.getElementById('x').textContent); document.body.append(f);\
+        URL.revokeObjectURL(s.src);\
+        const d = document.createElement('script'); d.src = 'data:text/javascript;base64,' + btoa('console.log(\"data script\")'); document.head.append(d);</script>");
+    let mut l = lines(&mut p);
+    l.sort();
+    assert_eq!(l, ["SecurityError,SecurityError,SecurityError", "blob script", "cadru", "data script", "object"]);
+}
+
+/// Runs the timers (the clock jumps) and gives back what was logged.
+fn lines(p: &mut Page<Arbore>) -> Vec<String> {
+    for _ in 0..1000 {
+        match p.next_timer() {
+            Some(ms) => {
+                CLOCK.fetch_add(ms.ceil() as u64, Ordering::Relaxed);
+                p.run_timer();
+            }
+            None => break,
+        }
+    }
+    p.page_mut().world.lines.drain(..).collect()
+}
+
+/// Tests share the stack needs of the parser (deep recursion is limited, but not small).
+fn run(f: fn()) {
+    std::thread::Builder::new().stack_size(256 << 20).spawn(f).unwrap().join().unwrap();
+}
+
+fn by_id(p: &Page<Arbore>, id: &str) -> Node {
+    let t = p.page();
+    let mut n = Some(t.document());
+    while let Some(x) = n {
+        if cyber_pagina::tree::attr(t, x, "id") == Some(id) {
+            return x;
+        }
+        n = cyber_pagina::tree::next_in_tree(t, x, t.document());
+    }
+    panic!("no element {id}")
+}
+
+#[test]
+fn nodes_and_selectors() {
+    run(|| {
+        let mut p = open(
+            "<!doctype html><title> Un  titlu </title><ul id=l><li class='a b'>unu<li>doi</ul><script>
+            const l = document.getElementById('l'), n = document.createElement('LI');
+            n.textContent = '<3'; l.append(n, 'text'); l.firstElementChild.classList.toggle('b');
+            console.log(document.title, l.children.length, l.innerHTML);
+            console.log(document.querySelector('ul > li:nth-child(2)').textContent, document.querySelectorAll('li:not(.a)').length);
+            try { document.querySelector('li[') } catch (e) { console.log(e.name) }
+            try { l.appendChild(document.body) } catch (e) { console.log(e.name, e instanceof DOMException, e instanceof Error) }</script>",
+        );
+        let out = lines(&mut p);
+        assert_eq!(out[0], "Un titlu 3 <li class=\"a\">unu</li><li>doi</li><li>&lt;3</li>text");
+        assert_eq!(out[1..], ["doi 2", "SyntaxError", "HierarchyRequestError true true"]);
+    });
+}
+
+#[test]
+fn scripts_run_in_order() {
+    run(|| {
+        let mut p = open(
+            "<script>console.log(1, document.readyState); document.addEventListener('DOMContentLoaded', () => console.log('dcl'));
+            onload = () => console.log('load', document.readyState); Promise.resolve().then(() => console.log('job'))</script>
+            <script src=a.js></script><script defer src=a.js></script><script>console.log(2); setTimeout(() => console.log('timer'))</script>
+            <script>throw new TypeError('rau')</script><script>onerror = (m) => { console.log('prins', m); return true }; nu_exista()</script>",
+        );
+        let a = "a.js https://exemplu.ro/a.js";
+        assert_eq!(
+            lines(&mut p),
+            ["1 loading", "job", a, "2", "Uncaught TypeError: rau", "prins Uncaught ReferenceError: nu_exista is not defined", a, "dcl", "load complete", "timer"]
+        );
+    });
+}
+
+#[test]
+fn user_input() {
+    run(|| {
+        let mut p = open(
+            "<form id=f><label id=e for=c>bifa</label><input type=checkbox id=c><input id=t name=t><button id=b>ok</button></form><script>
+            c.onchange = () => console.log('change', c.checked); f.onsubmit = (e) => { e.preventDefault(); console.log('submit', new FormData(f).get('t')) };
+            t.addEventListener('input', (e) => console.log(e.inputType, t.value)); t.addEventListener('change', () => console.log('schimbat'));</script>",
+        );
+        for id in ["e", "t"] {
+            let n = Some(by_id(&p, id));
+            for k in ["move", "down", "up"] {
+                p.mouse(k, n, 1.0, 1.0, 0);
+            }
+        }
+        for k in ["a", "b", "Backspace", "Enter"] {
+            p.key(true, k, "");
+            p.key(false, k, "");
+        }
+        assert_eq!(lines(&mut p), ["change true", "insertText a", "insertText ab", "deleteContentBackward a", "schimbat", "submit a"]);
+    });
+}
+
+#[test]
+fn frames_are_separate() {
+    run(|| {
+        let mut p = open(
+            "<script>onmessage = (e) => console.log(JSON.stringify(e.data), e.origin)</script><iframe id=a src=cadru.html></iframe><iframe id=b src=https://alt.ro/cadru.html></iframe>
+            <script>onload = () => { console.log(a.contentDocument.getElementById('p').firstChild.data, a.contentWindow.Array === Array, b.contentDocument);
+            try { b.contentWindow.document } catch (e) { console.log(e.name) } }</script>",
+        );
+        assert_eq!(
+            lines(&mut p),
+            ["cadru false null", "SecurityError", "[1,{\"x\":2}] https://exemplu.ro", "\"SecurityError\" https://alt.ro"]
+        );
+    });
+}
+
+#[test]
+fn fetch_and_cors() {
+    run(|| {
+        let mut p = open(
+            "<script>const t = (u, o) => fetch(u, o).then((r) => r.text()).then((x) => console.log(u, x), (e) => console.log(u, e.name));
+            t('/a'); t('https://alt.ro/nu'); t('https://alt.ro/da'); t('/muta', { method: 'POST', body: 'x' })</script>",
+        );
+        let reply = |status, h: &[(&str, &str)], body: &str| Response {
+            status,
+            status_text: String::new(),
+            headers: h.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            body: body.into(),
+        };
+        loop {
+            let asked: Vec<Request> = p.page_mut().world.requests.drain(..).collect();
+            if asked.is_empty() {
+                break;
+            }
+            for r in asked {
+                let a = match r.url.as_str() {
+                    "https://alt.ro/da" => reply(200, &[("Access-Control-Allow-Origin", "*")], "voie"),
+                    "https://exemplu.ro/muta" => reply(302, &[("Location", "/b")], ""),
+                    u => reply(200, &[], &format!("{} {u}", r.method)),
+                };
+                p.response(r.id, Ok(a));
+            }
+        }
+        let mut out = lines(&mut p);
+        out.sort();
+        assert_eq!(out, ["/a GET https://exemplu.ro/a", "/muta GET https://exemplu.ro/b", "https://alt.ro/da voie", "https://alt.ro/nu TypeError"]);
+    });
+}
+
+#[test]
+fn addresses() {
+    for (r, b, want) in [
+        ("../x?q#h", "http://A.ro:80/p/q/r", Some("http://a.ro/p/x?q#h")),
+        ("//b.ro", "https://a.ro/", Some("https://b.ro/")),
+        ("http://0x7f.1/", "about:blank", Some("http://127.0.0.1/")),
+        ("http://[1:0:0:2::3]/", "about:blank", Some("http://[1:0:0:2::3]/")),
+        ("http://ț.ro", "about:blank", Some("http://xn--0la.ro/")),
+        ("http://a b/", "about:blank", None),
+        ("x", "mailto:a@b", None),
+    ] {
+        assert_eq!(cyber_pagina::url::resolve(r, b).as_deref(), want, "{r} against {b}");
+    }
+}
+
+/// Broken markup, deep trees, endless scripts and recursion: an error in the log, never a panic.
+#[test]
+fn nothing_brings_it_down() {
+    run(|| {
+        let deep = "<div>".repeat(20_000);
+        for html in [
+            "<script>while (true);</script><script>console.log('viu')</script>",
+            "<script>function f() { f() } f()</script><script>console.log('viu')</script>",
+            "<script>let d = document.body ?? document.documentElement; for (let i = 0; i < 5000; i++) d = d.appendChild(document.createElement('p')); d = document.cloneNode(true).textContent</script><script>console.log('viu')</script>",
+            "<script>addEventListener('x', () => dispatchEvent(new Event('x'))); dispatchEvent(new Event('x'))</script><script>console.log('viu')</script>",
+            "<script>const o = new MutationObserver(() => {}); o.observe(document, { subtree: true, childList: true }); document.documentElement.innerHTML = '<table><td><svg><p></table>&#x110000;&#0;'; console.log('viu')</script>",
+            "<script>try { new DOMParser().parseFromString('<a><b></a>', 'text/xml').querySelector(':is(,x,[)') } catch {} console.log('viu')</script>",
+            "<!doctype <html><script><!--\n</scr</script><table><tr><select><option></table></b></i><!-- <script>console.log('nu')</script>",
+            deep.as_str(),
+        ] {
+            let mut p = open(html);
+            let out = lines(&mut p);
+            assert!(!html.contains("viu") || out.iter().any(|l| l == "viu"), "{html:.80}: {out:?}");
+        }
+    });
+}
+
+#[test]
+fn leaving_and_history() {
+    run(|| {
+        let mut p = open(
+            "<a id=a href='#sus'>x</a><a id=b href='/alt?x=1' target=_blank>y</a><form id=f method=post action=/trimite><input name=n value='a b'><input id=r name=r required><button id=g>ok</button></form><script>
+            onpopstate = (e) => console.log('pop', JSON.stringify(e.state), location.pathname); onhashchange = (e) => console.log(location.hash, document.querySelector(':target'));
+            r.oninvalid = () => console.log(r.validity.valueMissing, r.validationMessage);
+            history.pushState({ k: 1 }, '', '/unu'); history.pushState(null, '', 'doi'); console.log(history.length, location.href);
+            try { history.pushState(null, '', 'https://alt.ro/') } catch (e) { console.log(e.name) }
+            document.cookie = 'c=1; path=/'; document.cookie = 'd=2; domain=alt.ro'; console.log(document.cookie)</script>",
+        );
+        let click = |p: &mut Page<Arbore>, id: &str| {
+            let n = Some(by_id(p, id));
+            for k in ["move", "down", "up"] {
+                p.mouse(k, n, 1.0, 1.0, 0);
+            }
+        };
+        assert_eq!(lines(&mut p), ["3 https://exemplu.ro/doi", "SecurityError", "c=1"]);
+        assert!(p.go(-1));
+        assert!(!p.go(-5));
+        click(&mut p, "a");
+        click(&mut p, "g");
+        assert_eq!(lines(&mut p), ["pop {\"k\":1} /unu", "true Completează acest câmp.", "#sus null"]);
+        p.key(true, "z", "KeyZ");
+        click(&mut p, "b");
+        click(&mut p, "g");
+        let n = &p.page().world.navigations;
+        assert_eq!((n.len(), n[0].url.as_str(), n[0].new_window, n[0].by_user), (2, "https://exemplu.ro/alt?x=1", true, true));
+        assert_eq!((n[1].method.as_str(), n[1].url.as_str(), n[1].body.as_deref()), ("POST", "https://exemplu.ro/trimite", Some(&b"n=a+b&r=z"[..])));
+        assert!(p.may_leave());
+    });
+}
+
+#[test]
+fn romanian_numbers_and_dates() {
+    run(|| {
+        let mut p = open(
+            "<script>const d = new Date(Date.UTC(2026, 11, 5, 19, 7, 9)), z = { timeZone: 'Europe/Bucharest' };
+            console.log((1234567.891).toLocaleString('ro-RO'), (0.1256).toLocaleString('ro-RO', { style: 'percent', maximumFractionDigits: 1 }), (1.005).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+            console.log(new Intl.NumberFormat('ro-RO', { style: 'currency', currency: 'RON' }).format(1999.5), new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(-1999.5));
+            console.log(new Intl.NumberFormat('en', { notation: 'compact' }).format(1234567), Intl.NumberFormat('ro', { minimumFractionDigits: 2 }).format(7));
+            console.log(d.toLocaleString('ro-RO', z)); console.log(d.toLocaleDateString('ro-RO', { ...z, dateStyle: 'full' }));
+            console.log(new Intl.DateTimeFormat('en-US', { ...z, dateStyle: 'medium', timeStyle: 'short' }).format(d));
+            console.log(new Intl.DateTimeFormat('ro', { ...z, month: 'long', day: 'numeric' }).format(d), new Intl.DateTimeFormat('ro', z).formatToParts(d).length);
+            console.log(new Intl.RelativeTimeFormat('ro', { numeric: 'auto' }).format(-1, 'day'), new Intl.RelativeTimeFormat('ro').format(25, 'days'), new Intl.PluralRules('ro').select(20));
+            console.log(['țap', 'zid', 'tare', 'șase', 'sare', 'ăla', 'azi', 'Ana'].sort(new Intl.Collator('ro').compare).join(), 'a10'.localeCompare('a9', 'ro', { numeric: true }));
+            console.log(new Intl.ListFormat('ro').format(['unu', 'doi', 'trei']), [...new Intl.Segmenter().segment('e\\u0301👨‍👩‍👧a')].length);
+            try { new Intl.NumberFormat('ro', { style: 'currency' }) } catch (e) { console.log(e.name) } try { Intl.getCanonicalLocales('x_y') } catch (e) { console.log(e.name) }</script>",
+        );
+        assert_eq!(
+            lines(&mut p),
+            [
+                "1.234.567,891 12,6\u{a0}% 1.01", "1.999,50\u{a0}RON -$1,999.50", "1.2M 7,00", "05.12.2026, 21:07:09", "sâmbătă, 5 decembrie 2026", "Dec 5, 2026, 9:07\u{202f}PM", "5 decembrie 5",
+                "ieri peste 25 de zile other", "Ana,azi,ăla,sare,șase,tare,țap,zid 1", "unu, doi și trei 3", "TypeError", "RangeError"
+            ]
+        );
+    });
+}
+
+#[test]
+fn style_sheets_and_images() {
+    run(|| {
+        let mut p = open(
+            "<style id=s>a { color: red; margin: 0 } @media print { b { color: blue } }</style><img id=i src=/x.png><script>
+            const t = s.sheet; console.log(t.cssRules.length, t.cssRules[0].cssText, t.cssRules[1].cssRules[0].selectorText, document.styleSheets[0] === t);
+            t.insertRule('p > q { top: 1px }', 1); t.cssRules[0].style.color = 'green'; t.deleteRule(2); console.log([...t.cssRules].map((r) => r.cssText).join(' '));
+            for (const r of ['x {', '[ { }', '']) try { t.insertRule(r); console.log('mers', r) } catch (e) { console.log(e.name) }
+            const c = new CSSStyleSheet(); c.replaceSync('i { left: 2px }'); document.adoptedStyleSheets = [c]; console.log(document.adoptedStyleSheets.length);
+            i.onload = () => console.log('load', i.naturalWidth, i.complete); console.log(i.complete); i.decode().then(() => console.log('decode'))</script>",
+        );
+        let n = by_id(&p, "i");
+        p.resource_loaded(n, true, 10.0, 20.0);
+        assert_eq!(
+            lines(&mut p),
+            ["2 a { color: red; margin: 0; } b true", "a { color: green; margin: 0; } p > q { top: 1px; }", "mers x {", "SyntaxError", "SyntaxError", "1", "false", "load 10 true", "decode"]
+        );
+    });
+}
+
+#[test]
+fn xpath() {
+    run(|| {
+        let mut p = open(
+            "<ul id=u><li class=a>1<li>2<li class=a>3</ul><p>x <b>y</b></p><script>
+            const s = (e) => document.evaluate(e, document, null, 2).stringValue, n = (e) => document.evaluate(e, document, null, 1).numberValue;
+            console.log(n('count(//li)'), n('sum(//li[@class=\"a\"])'), n('2 * 3 - 8 div 2 mod 3'), s('//li[last()]'), s('//li[2]/following-sibling::*'), s('normalize-space(//p)'));
+            console.log(s('substring(\"12345\", 2, 3)'), s('translate(\"bar\",\"abc\",\"AB\")'), s('string(//LI[position()=1]/@class)'), document.evaluate('//li | //b', document, null, 7).snapshotLength);
+            console.log(document.evaluate('boolean(//i) or not(//q)', document, null, 0).booleanValue, document.evaluate('ancestor::*[@id]', document.querySelector('li'), null, 9).singleNodeValue.id);
+            for (const e of ['//li[', 'x:y', 'foo()']) try { document.evaluate(e, document) } catch (x) { console.log(x.name) }</script>",
+        );
+        assert_eq!(lines(&mut p), ["3 4 5 3 3 x y", "234 BAr a 4", "true u", "SyntaxError", "NamespaceError", "SyntaxError"]);
+    });
+}
+
+#[test]
+fn web_socket() {
+    run(|| {
+        let mut p = open(
+            "<script>const w = new WebSocket('/viu', ['a']); w.binaryType = 'arraybuffer'; try { w.send('x') } catch (e) { console.log(e.name) }
+            w.onopen = () => { console.log('open', w.protocol, w.url); w.send('salut'); w.send(new Uint8Array([65])) };
+            w.onmessage = (e) => { console.log(typeof e.data === 'string' ? e.data : new Uint8Array(e.data)[0], e.origin); if (e.data === 'gata') w.close(1000, 'pa') };
+            w.onclose = (e) => console.log('close', e.code, e.wasClean, w.readyState)</script>",
+        );
+        let id = p.page().world.sockets[0].0;
+        p.socket(id, SocketEvent::Open("a".into()));
+        p.socket(id, SocketEvent::Bytes(vec![7]));
+        p.socket(id, SocketEvent::Text("gata".into()));
+        p.socket(id, SocketEvent::Text("prea tarziu".into()));
+        p.socket(id, SocketEvent::Close { code: 1000, reason: "pa".into(), clean: true });
+        assert_eq!(lines(&mut p), ["InvalidStateError", "open a wss://exemplu.ro/viu", "7 wss://exemplu.ro", "gata wss://exemplu.ro", "close 1000 true 3"]);
+        let asked: Vec<&str> = p.page().world.sockets.iter().map(|x| x.1.as_str()).collect();
+        assert_eq!(asked, ["open wss://exemplu.ro/viu a", "text salut", "bytes A", "close 1000 pa"]);
+    });
+}
+
+#[test]
+fn streams_and_transferred_buffers() {
+    let mut p = open("<script>(async () => {\
+        const up = new TransformStream({ transform(c, k) { k.enqueue(c.toUpperCase()) } });\
+        const src = new ReadableStream({ start(c) { for (const t of ['un', ' doi', ' ț']) c.enqueue(t); c.close() } });\
+        let out = ''; for await (const t of src.pipeThrough(up).pipeThrough(new TextEncoderStream()).pipeThrough(new TextDecoderStream())) out += t; console.log(out);\
+        const seen = []; await new Response('abcdef').body.pipeTo(new WritableStream({ write(c) { seen.push(c.length) }, close() { seen.push('gata') } })); console.log(seen.join());\
+        const r = new Blob(['abcdef']).stream().getReader({ mode: 'byob' }); const a = await r.read(new Uint8Array(4)), b = await r.read(new Uint8Array(4)), c = await r.read(new Uint8Array(4)); console.log(a.value.length, b.value.length, c.done);\
+        const [x, y] = new Response('tee').body.tee(); console.log(await new Response(x).text(), await new Response(y).text());\
+        const buf = new ArrayBuffer(8), copy = structuredClone({ v: new Uint8Array(buf) }, { transfer: [buf] }); console.log(buf.byteLength, copy.v.length);\
+        await new ReadableStream({ pull(c) { c.enqueue(1) } }).pipeTo(new WritableStream({ write() { throw new RangeError('plin') } })).catch(e => console.log(e.message));\
+        })()</script>");
+    assert_eq!(lines(&mut p), ["UN DOI Ț", "6,gata", "4 2 true", "tee tee", "0 8", "plin"]);
+}
+
+#[test]
+fn scrolling_resizing_and_media_queries() {
+    let mut p = open("<div id=d></div><script>\
+        const m = matchMedia('(max-width: 600px)'); m.addEventListener('change', e => console.log('media', e.matches, m.matches));\
+        onresize = () => console.log('resize', innerWidth); addEventListener('scroll', () => console.log('scroll', scrollY)); document.addEventListener('scrollend', () => console.log('end'));\
+        d.addEventListener('scroll', () => console.log('box', d.scrollTop));\
+        const q = t => matchMedia(t).matches;\
+        console.log(q('screen and (min-width: 1000px)'), q('print'), q('not print'), q('(400px <= width <= 2000px)'), q('(width < 10em)'), q('(min-width: 5px) and (orientation: portrait)'), q('(min-width: 9999px), (hover)'), q('not (hover)'), q('(nimic)'), q('((min-width: 1px) or (grid)) and (color)'));\
+        performance.mark('a'); performance.measure('b', 'a'); console.log(performance.getEntriesByType('measure')[0].name, performance.getEntries().length);\
+        d.ariaLabel = 'x'; d.role = null; console.log(d.outerHTML)</script>");
+    assert_eq!(lines(&mut p), ["true false true true false false true false false true", "b 2", "<div id=\"d\" aria-label=\"x\"></div>"]);
+    p.page_mut().world.window = Some((500.0, 400.0));
+    p.resized();
+    p.page_mut().set_scroll(None, 0.0, 50.0);
+    p.scrolled(None);
+    assert_eq!(lines(&mut p), ["resize 500", "media true true", "scroll 50", "end"]);
+    p.run_script("d.scrollTo({ top: 30 }); scrollBy(0, 10); scrollTo(0, 60)", "t").unwrap();
+    assert_eq!(lines(&mut p), ["box 30", "scroll 60", "end"]);
+}

@@ -1,0 +1,19 @@
+[package]
+name = "cyber_pagina"
+version = "0.1.0"
+edition = "2024"
+description = "The page seen from JavaScript (DOM, events) for Cyber Universe's own browser, no_std + alloc. All rights reserved."
+publish = false
+
+[dependencies]
+cyber_js = { path = "../js" }
+
+[profile.release]
+opt-level = 2
+debug = false
+
+[profile.test]
+opt-level = 1
+
+[profile.test.package.cyber_js]
+opt-level = 2

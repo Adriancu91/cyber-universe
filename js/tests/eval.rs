@@ -322,3 +322,16 @@ fn collections_made_shorter_while_walked() {
     assert_eq!(run("var s = new Set(); for (var i = 0; i < 200; i++) s.add(i); var it = s.values(); for (var i = 0; i < 100; i++) it.next(); for (var i = 0; i < 150; i++) s.delete(i); s.add('new'); print(it.next().value, [...it].length, [...it].length); s.clear(); s.add(1); print([...s].join(), s.size)"), "150 50 0\n1 1");
     assert_eq!(run("var s = new Set([1, 2, 3]), it = s.values(), out = [it.next().value]; s.clear(); s.add(1); s.add(5); for (const v of it) out.push(v); print(out.join())"), "1,1,5");
 }
+
+#[test]
+fn the_number_of_arguments_alone() {
+    let s = "'use strict';";
+    assert_eq!(run(&format!("{s} function f(a){{ return arguments.length < 2 ? -arguments.length - 1 : a }} print(f(), f(7), f(7, 8), f.apply(null, [1, 2, 3]), Reflect.apply(f, 0, []))")), "-1 -2 7 1 -1");
+    assert_eq!(run(&format!("{s} class A {{ constructor(){{ this.n = arguments.length + 0 }} m(x = 1){{ return Number(arguments.length) }} }} print(new A(1, 2).n, new A().m(1, 2, 3), new (class extends A {{}})(1).n)")), "2 3 1");
+    // Anything else keeps the object: writes, arrows, eval, sloppy code.
+    assert_eq!(run(&format!("{s} function f(){{ arguments.length = 9; return arguments.length + 0 }} print(f(1))")), "9");
+    assert_eq!(run(&format!("{s} function f(){{ return (() => arguments.length + 0)(1, 2) }} print(f(1))")), "1");
+    assert_eq!(run(&format!("{s} function f(){{ eval('arguments.length = 4'); return arguments.length + 0 }} print(f(1))")), "4");
+    assert_eq!(run("function f(){ arguments.length = 5; return arguments.length + 0 } print(f(1))"), "5");
+    assert_eq!(run(&format!("{s} function* g(){{ yield arguments.length + 0 }} print(g(1, 2).next().value)")), "2");
+}

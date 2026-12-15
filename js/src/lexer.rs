@@ -154,12 +154,36 @@ pub fn push_utf16(out: &mut Vec<u16>, cp: u32) {
     }
 }
 
-const PUNCTS: [&str; 54] = [
-    ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&",
-    "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**", "{", "}", "(", ")",
-    "[", "]", ";", ",", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "?",
-];
-const PUNCTS_TAIL: [&str; 3] = [":", "=", "."];
+/// The punctuators that begin with `c`, the longest first (all of them are ASCII).
+fn puncts(c: char) -> &'static [&'static str] {
+    match c {
+        '{' => &["{"],
+        '}' => &["}"],
+        '(' => &["("],
+        ')' => &[")"],
+        '[' => &["["],
+        ']' => &["]"],
+        ';' => &[";"],
+        ',' => &[","],
+        ':' => &[":"],
+        '~' => &["~"],
+        '.' => &["...", "."],
+        '=' => &["===", "=>", "==", "="],
+        '!' => &["!==", "!=", "!"],
+        '+' => &["++", "+=", "+"],
+        '-' => &["--", "-=", "-"],
+        '*' => &["**=", "*=", "**", "*"],
+        '/' => &["/=", "/"],
+        '%' => &["%=", "%"],
+        '&' => &["&&=", "&&", "&=", "&"],
+        '|' => &["||=", "||", "|=", "|"],
+        '^' => &["^=", "^"],
+        '<' => &["<<=", "<=", "<<", "<"],
+        '>' => &[">>>=", ">>=", ">>>", ">=", ">>", ">"],
+        '?' => &["??=", "??", "?.", "?"],
+        _ => &[],
+    }
+}
 
 impl Lexer {
     pub fn new(source: impl Into<Source>, module: bool) -> Self {
@@ -264,23 +288,21 @@ impl Lexer {
             let (name, escaped) = self.ident_name()?;
             return Ok(Tok::Ident { name, escaped });
         }
-        if c == '?' && self.peek(1) == Some('.') && !self.peek(2).is_some_and(|d| d.is_ascii_digit()) {
-            self.pos += 2;
-            return Ok(Tok::P("?."));
-        }
-        for p in PUNCTS.iter().chain(PUNCTS_TAIL.iter()) {
-            if *p == "?." {
-                continue;
-            }
-            if p.chars().enumerate().all(|(i, pc)| self.peek(i) == Some(pc)) {
-                self.pos += p.chars().count();
-                return Ok(Tok::P(p));
-            }
+        if let Some(p) = self.punctuator(c) {
+            self.pos += p.len();
+            return Ok(Tok::P(p));
         }
         if c == '@' {
             return self.err("decorators (proposal, not in ECMA-262)");
         }
         self.err("invalid character")
+    }
+
+    fn punctuator(&self, c: char) -> Option<&'static str> {
+        puncts(c).iter().copied().find(|p| {
+            // `a?.5:b` is a conditional.
+            p.bytes().enumerate().skip(1).all(|(i, b)| self.peek(i) == Some(b as char)) && !(*p == "?." && self.peek(2).is_some_and(|d| d.is_ascii_digit()))
+        })
     }
 
     /// Reads `\uXXXX` or `\u{X...}` (the backslash already at `pos`); returns the code point.
@@ -323,9 +345,15 @@ impl Lexer {
     }
 
     fn ident_name(&mut self) -> Result<(String, bool), LexError> {
-        let mut name = String::new();
         let mut escaped = false;
-        let mut first = true;
+        // Nearly every name is plain ASCII: its characters are taken at once.
+        let rest = self.src.get(self.pos..).unwrap_or(&[]);
+        let n = rest.iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$')).count();
+        let n = if rest.first().is_some_and(|c| c.is_ascii_digit()) { 0 } else { n };
+        let mut name = String::with_capacity(n);
+        name.extend(&rest[..n]);
+        self.pos += n;
+        let mut first = n == 0;
         loop {
             let Some(c) = self.peek(0) else { break };
             let ch = if c == '\\' {

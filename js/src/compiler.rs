@@ -304,6 +304,8 @@ pub enum Op {
     GetArg(u32),
     /// Pushes an array of the arguments from index i.
     RestArgs(u32),
+    /// `arguments.length` where nothing else is asked of `arguments`.
+    ArgCount,
     /// ToString (template literals).
     ToStr,
     /// Throws a ReferenceError with the message constant.
@@ -488,6 +490,8 @@ struct FnState {
     /// Script top level: var / function / let at the top are globals.
     global: bool,
     uses_arguments: bool,
+    /// (see `only_arguments_length`)
+    argc_only: bool,
     arguments_slot: Option<u32>,
     is_generator: bool,
     is_async: bool,
@@ -558,6 +562,7 @@ impl FnState {
             is_arrow,
             global,
             uses_arguments: false,
+            argc_only: false,
             arguments_slot: None,
             is_generator: false,
             is_async: false,
@@ -871,6 +876,34 @@ fn contains_arguments_fn(f: &Function) -> bool {
         });
     }
     found
+}
+
+/// Is `arguments` used here only to read `arguments.length` as an operand or an argument (and never from an arrow
+/// function)? Then the number of arguments is enough, and the object is not made. (For strict functions, where
+/// nothing can be named `arguments`.)
+fn only_arguments_length(f: &Function) -> bool {
+    let is_length = |x: &Expr| matches!(x, Expr::Member { obj, prop: MemberProp::Name(n), optional: false } if n == "length" && matches!(&**obj, Expr::Ident(a) if a == "arguments"));
+    let (mut all, mut lengths, mut in_arrow) = (0usize, 0usize, false);
+    let mut look = |x: &Expr| match x {
+        Expr::Ident(n) if n == "arguments" => all += 1,
+        Expr::Binary(_, a, b) => lengths += is_length(a) as usize + is_length(b) as usize,
+        Expr::Call { args, .. } => lengths += args.iter().filter(|a| matches!(a, Arg::Expr(x) if is_length(x))).count(),
+        Expr::Function(g) if g.kind == FnKind::Arrow => in_arrow |= contains_arguments_fn(g),
+        _ => {}
+    };
+    for p in &f.params {
+        if let Some(e) = &p.init {
+            walk_expr(e, &mut look);
+        }
+        walk_pattern(&p.pattern, &mut look);
+    }
+    if let Some(r) = &f.rest {
+        walk_pattern(r, &mut look);
+    }
+    for s in &f.body {
+        walk_stmt(s, &mut look);
+    }
+    all == lengths && !in_arrow
 }
 
 /// Visits expressions (not entering non-arrow functions; arrows are entered since they share `arguments`).
@@ -1796,6 +1829,9 @@ impl Compiler {
         // `arguments`
         let has_eval = self.f().has_eval;
         let needs_args = !is_arrow && self.f().module.is_none() && (contains_arguments_fn(func) || has_eval) && !pnames.iter().any(|n| n == "arguments");
+        let argc_only = needs_args && func.strict && !has_eval && !func.is_generator && !func.is_async && only_arguments_length(func);
+        self.f().argc_only = argc_only;
+        let needs_args = needs_args && !argc_only;
         if needs_args {
             let slot = self.bind("arguments", BKind::Var);
             self.f().arguments_slot = Some(slot);
@@ -3518,6 +3554,9 @@ impl Compiler {
                     }
                     self.emit(Op::New(args.len() as u32));
                 }
+            }
+            Expr::Member { obj, .. } if self.f().argc_only && matches!(&**obj, Expr::Ident(a) if a == "arguments") => {
+                self.emit(Op::ArgCount);
             }
             Expr::Member { obj, prop, optional } => {
                 self.expr(obj)?;

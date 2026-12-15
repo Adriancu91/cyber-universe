@@ -1,0 +1,530 @@
+// The window: timers, location, navigator, console, the hooks called by bridge.rs.
+
+function performanceNow() { return hNow() - startTime; }
+
+class DOMRectReadOnly {
+  constructor(x = 0, y = 0, width = 0, height = 0) { brand(this, { x: +x, y: +y, w: +width, h: +height }); }
+  static fromRect(r) { const d = dict(r); return new this(d.x, d.y, d.width, d.height); }
+  get x() { return S(this).x; } get y() { return S(this).y; } get width() { return S(this).w; } get height() { return S(this).h; }
+  get top() { const s = S(this); return Math.min(s.y, s.y + s.h); } get bottom() { const s = S(this); return Math.max(s.y, s.y + s.h); }
+  get left() { const s = S(this); return Math.min(s.x, s.x + s.w); } get right() { const s = S(this); return Math.max(s.x, s.x + s.w); }
+  toJSON() { const { x, y, width, height, top, right, bottom, left } = this; return { x, y, width, height, top, right, bottom, left }; }
+}
+idl(DOMRectReadOnly);
+class DOMRect extends DOMRectReadOnly {
+  get x() { return S(this).x; } set x(v) { S(this).x = +v; } get y() { return S(this).y; } set y(v) { S(this).y = +v; }
+  get width() { return S(this).w; } set width(v) { S(this).w = +v; } get height() { return S(this).h; } set height(v) { S(this).h = +v; }
+}
+idl(DOMRect);
+
+// ---- timers
+
+const { timers } = X;
+function addTimer(f, delay, repeat, args, nested = 0) {
+  const id = ++X.timerId;
+  let ms = +delay;
+  if (!(ms > 0)) ms = 0;
+  if (nested > 5 && ms < 4) ms = 4;
+  const t = { id, win, f, ms, repeat, args, at: hNow() + ms, nested };
+  timers.set(id, t);
+  planTimer(t.at, t);
+  return id;
+}
+// X.plan: a binary heap with the moments of the timers; those of deleted timers are dropped when they reach the top.
+const sooner = (a, b) => a.at < b.at || (a.at === b.at && a.t.id < b.t.id);
+function planTimer(at, t) {
+  const h = X.plan, x = { at, t };
+  let i = h.length;
+  h.push(x);
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (!sooner(x, h[up])) break;
+    h[i] = h[up]; i = up;
+  }
+  h[i] = x;
+}
+function unplanTimer() {
+  const h = X.plan, x = h.pop(), n = h.length;
+  if (n === 0) return;
+  for (let i = 0; ;) {
+    let k = 2 * i + 1;
+    if (k + 1 < n && sooner(h[k + 1], h[k])) k++;
+    if (k >= n || !sooner(h[k], x)) { h[i] = x; return; }
+    h[i] = h[k]; i = k;
+  }
+}
+/** A timer asked for by the page itself. */
+const pageTimer = (id) => { timers.get(id).page = true; return id; };
+const handlerArg = (f) => (typeof f === 'function' ? f : str(f));
+function nextTimer() {
+  const h = X.plan;
+  while (h.length > 0) {
+    const { at, t } = h[0];
+    if (timers.get(t.id) === t && t.at === at) return t;
+    unplanTimer();
+  }
+  return null;
+}
+function runTimer() {
+  const t = nextTimer(), now = hNow();
+  if (t === null || t.at > now) return false;
+  if (t.repeat) { t.nested++; t.at = now + Math.max(t.ms, t.nested > 5 ? 4 : 0); planTimer(t.at, t); } else timers.delete(t.id);
+  X.nesting = t.nested + 1;
+  const w = S(t.win), running = X.running;
+  X.running = t.win;
+  // The browser's own tasks (`page` not set) let the promise jobs run between the listeners they call.
+  if (t.page) X.depth++;
+  try {
+    if (typeof t.f === 'function') rApply(t.f, t.win, t.frame ? [w.api.now()] : t.args);
+    else w.api.run(t.f);
+  } catch (x) { reportException(x, t.win); } finally { if (t.page) X.depth--; X.nesting = 0; X.running = running; }
+  return true;
+}
+
+// ---- localStorage and sessionStorage (HTML 12.2): one map per site, shared by its frames; the page engine keeps them
+
+const QUOTA = 5 * 1024 * 1024;
+/** The map of this document's site: { map, size }. */
+function area(kind) {
+  const d = S(document), o = originOf(d);
+  if (o.startsWith('null:')) fail('SecurityError', 'This document has no storage');
+  const key = `${kind} ${o}`;
+  let a = X.storage.get(key);
+  if (!a) {
+    const map = new Map(), old = hStored(kind === 'local', o);
+    let size = 0;
+    for (let i = 0; i + 1 < old.length; i += 2) { map.set(old[i], old[i + 1]); size += old[i].length + old[i + 1].length; }
+    X.storage.set(key, (a = { map, size, kind, origin: o }));
+  }
+  return a;
+}
+/** Changes one entry (value null = removes it) and tells the other windows of the site. */
+function store(s, k, v) {
+  const { a } = s, old = a.map.get(k) ?? null;
+  if (old === v) return;
+  if (v !== null) {
+    const size = a.size + v.length + (old === null ? k.length : -old.length);
+    if (size > QUOTA) throw new QuotaExceededError('The storage is full');
+    a.size = size; a.map.set(k, v);
+  } else { a.size -= k.length + old.length; a.map.delete(k); }
+  hStore(a.kind === 'local', a.origin, k, v);
+  storageEvent(s, k, old, v);
+}
+function storageEvent(s, key, oldValue, newValue) {
+  const url = S(document).url;
+  X.windows = X.windows.filter((w) => !S(w).dead);
+  for (const w of X.windows) {
+    if (w === win || originOf(S(S(w).api.document)) !== s.a.origin) continue;
+    addTimer(() => { if (!S(w).dead) dispatch(S(w), w, S(w).api.event('StorageEvent', 'storage', { key, oldValue, newValue, url, storageArea: S(w).api.storage(s.a.kind) })); }, 0, false, []);
+  }
+}
+class QuotaExceededError extends DOMException {
+  constructor(message = '', options = undefined) { super(message, 'QuotaExceededError'); const d = dict(options), s = S(this); s.quota = d.quota === undefined ? null : +d.quota; s.requested = d.requested === undefined ? null : +d.requested; }
+  get quota() { return S(this).quota; }
+  get requested() { return S(this).requested; }
+}
+idl(QuotaExceededError);
+class Storage {
+  constructor() { illegal(); }
+  get length() { return S(this).a.map.size; }
+  key(i) { if (arguments.length < 1) few(1, arguments.length); return [...S(this).a.map.keys()][i >>> 0] ?? null; }
+  getItem(k) { if (arguments.length < 1) few(1, arguments.length); return S(this).a.map.get(str(k)) ?? null; }
+  setItem(k, v) { if (arguments.length < 2) few(2, arguments.length); store(S(this), str(k), str(v)); }
+  removeItem(k) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), n = str(k); if (s.a.map.has(n)) store(s, n, null); }
+  clear() {
+    const s = S(this), { a } = s;
+    if (a.map.size === 0) return;
+    a.map.clear(); a.size = 0;
+    hStore(a.kind === 'local', a.origin, null, null);
+    storageEvent(s, null, null, null);
+  }
+}
+idl(Storage);
+/** Every name is a key, numbers too; only the members of the prototype come first. */
+const storageHandler = {
+  get: (t, k, r) => (typeof k !== 'string' || k in t ? rGet(t, k, r) : S(t).a.map.get(k)),
+  has: (t, k) => k in t || (typeof k === 'string' && S(t).a.map.has(k)),
+  set(t, k, v, r) { if (typeof k !== 'string') return rSet(t, k, v); store(S(t), k, str(v)); return true; },
+  deleteProperty(t, k) { const s = S(t); if (typeof k === 'string' && !(k in t) && s.a.map.has(k)) { store(s, k, null); return true; } return Reflect.deleteProperty(t, k); },
+  defineProperty(t, k, d) { if (typeof k !== 'string') return Reflect.defineProperty(t, k, d); if ('get' in d || 'set' in d) return false; store(S(t), k, str(d.value)); return true; },
+  getOwnPropertyDescriptor(t, k) { if (typeof k !== 'string' || k in t) return oGetDesc(t, k); const v = S(t).a.map.get(k); return v === undefined ? undefined : { value: v, writable: true, enumerable: true, configurable: true }; },
+  ownKeys(t) { return [...[...S(t).a.map.keys()].filter((k) => !(k in t)), ...rOwnKeys(t)]; },
+  preventExtensions: () => false,
+};
+function newStorage(kind) {
+  return makeList(Storage.prototype, storageHandler, { a: area(kind) });
+}
+const storageOf = (kind) => (kind === 'local' ? (localStore ??= newStorage(kind)) : (sessionStore ??= newStorage(kind)));
+let localStore = null, sessionStore = null;
+const cookieText = () => hCookies(S(document).url);
+const setCookie = (text) => { hSetCookie(S(document).url, text); };
+
+// ---- location, history, navigator, screen
+
+const urlParts = () => /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(S(document).url) ?? ['', '', '', '', '', ''];
+class Location {
+  constructor() { illegal(); }
+  get href() { S(this); return S(document).url; }
+  set href(v) { S(this); navigate(str(v)); }
+  get origin() { const m = urlParts(); return m[2] === undefined ? 'null' : `${m[1]}//${m[2]}`; }
+  get protocol() { return urlParts()[1]; } get host() { return urlParts()[2] ?? ''; } get hostname() { return (urlParts()[2] ?? '').replace(/:\d+$/, ''); }
+  get port() { return /:(\d+)$/.exec(urlParts()[2] ?? '')?.[1] ?? ''; } get pathname() { return urlParts()[3]; }
+  get search() { const x = urlParts()[4] ?? ''; return x === '?' ? '' : x; }
+  get hash() { const x = urlParts()[5] ?? ''; return x === '#' ? '' : x; }
+  set hash(v) { const t = str(v); navigate(t.startsWith('#') ? t : `#${t}`); }
+  assign(u) { if (arguments.length < 1) few(1, arguments.length); navigate(str(u)); }
+  replace(u) { if (arguments.length < 1) few(1, arguments.length); navigate(str(u), true); }
+  reload() { S(this); const f = S(win).frame; if (f) goFrame(f, S(document).url, false); else hNavigate(S(document).url.split('#')[0], 'GET', null, '', true, false, X.byUser, null); }
+  toString() { return this.href; }
+}
+idl(Location);
+const location = brand(oCreate(Location.prototype), {});
+/** `location = …`: inside the document when only the fragment changes, else the frame or the page is left. */
+function navigate(v, replace = false) {
+  const doc = S(document), old = doc.url, u = hResolve(usv(v), baseUrl(S(S(X.running).api.document)));
+  if (u === null) fail('SyntaxError', `'${v}' is not a valid address`);
+  if (u.includes('#') && u.split('#')[0] === old.split('#')[0]) { toFragment(u, replace || u === old); return; }
+  if (u.startsWith('javascript:')) { runScriptUrl(u); return; }
+  if (S(win).frame) { goFrame(S(win).frame, u, false); return; }
+  hNavigate(u, 'GET', null, '', replace || doc.readyState !== 'complete', false, X.byUser, null);
+}
+function runScriptUrl(u) {
+  let code;
+  try { code = decodeURIComponent(u.slice(11)); } catch { code = u.slice(11); }
+  addTimer(() => S(win).api.run(code), 0, false, []);
+}
+function toFragment(u, replace) {
+  const doc = S(document), old = doc.url;
+  if (replace) entries[entryAt] = { url: u, state: null }; else { entries.length = entryAt + 1; entries.push({ url: u, state: null }); entryAt++; }
+  S(history).state = null;
+  doc.url = u;
+  findTarget(doc);
+  if (!frame) hHistoryChanged(replace ? 1 : 0, u);
+  if (u !== old) addTimer(() => dispatch(S(win), win, makeEvent(HashChangeEvent, 'hashchange', { oldURL: old, newURL: u })), 0, false, []);
+}
+/** A link was followed (`a`, `area`). */
+function followLink(a) {
+  const s = S(a), d = docState(s), v = d.view, url = hAttr(s.id, 'href');
+  if (!v || S(v).dead || url === null) return;
+  const u = hResolve(url, baseUrl(d)), download = hAttr(s.id, 'download');
+  if (u === null) return;
+  if (download !== null) { hNavigate(u, 'GET', null, '', false, false, X.byUser, download); return; }
+  goTo(v, hAttr(s.id, 'target') ?? '', u, (w) => S(w).api.navigate(u));
+}
+/** Finds the window named by `target` and lets `go` work on it, or opens a tab. */
+function goTo(from, target, u, go, method = 'GET', body = null, type = '') {
+  const t = lower(target);
+  let w = from;
+  if (t === '_parent' || t === '_top') { do { const f = S(w).frame; if (!f) break; w = docState(f).view; } while (t === '_top'); } else if (t === '_blank') w = null;
+  else if (t !== '' && t !== '_self') w = X.windows.find((x) => !S(x).dead && S(x).frame && hAttr(S(x).frame.id, 'name') === target) ?? null;
+  // A sandboxed frame may not open windows or take the page around it somewhere else.
+  const d = S(S(from).api.document);
+  if (d.sandbox && w !== from) {
+    if (w === null) { if (!d.sandbox.has('allow-popups')) return; } else if (!S(w).frame && !d.sandbox.has('allow-top-navigation') && !(X.byUser && d.sandbox.has('allow-top-navigation-by-user-activation'))) return;
+  }
+  if (w === null) hNavigate(u, method, body, type, false, true, X.byUser, null); else go(w);
+}
+
+// The entries of this document in the tab's history (the others are the page engine's).
+const entries = [];
+let entryAt = 0;
+class History {
+  constructor() { illegal(); }
+  get length() { S(this); return entries.length + (frame ? 0 : hHistoryOthers()); }
+  get state() { return S(this).state; }
+  get scrollRestoration() { return S(this).restoration; }
+  set scrollRestoration(v) { const t = str(v); if (t === 'auto' || t === 'manual') S(this).restoration = t; }
+  pushState(state, unused, url = null) { if (arguments.length < 2) few(2, arguments.length); changeEntry(S(this), state, url, false); }
+  replaceState(state, unused, url = null) { if (arguments.length < 2) few(2, arguments.length); changeEntry(S(this), state, url, true); }
+  back() { S(this); traverse(-1); }
+  forward() { S(this); traverse(1); }
+  go(d = 0) { S(this); const n = d | 0; if (n === 0) location.reload(); else traverse(n); }
+}
+idl(History);
+const history = brand(oCreate(History.prototype), { state: null, restoration: 'auto' });
+function changeEntry(h, state, url, replace) {
+  if (S(win).dead) fail('SecurityError', 'The page is gone');
+  const doc = S(document), data = structuredClone(state);
+  let u = doc.url;
+  if (url !== null && url !== undefined) {
+    const p = hUrlParse(usv(url), baseUrl(doc)), q = hUrlParse(doc.url, null);
+    if (p === null || [PROTOCOL, USERNAME, PASSWORD, HOST].some((i) => p[i] !== q[i]) || (!/^(https?|file):$/.test(p[PROTOCOL]) && p[HREF].split('#')[0] !== q[HREF].split('#')[0]) || (p[PROTOCOL] === 'file:' && p[PATHNAME] !== q[PATHNAME])) fail('SecurityError', 'The address belongs to another site');
+    u = p[HREF];
+  }
+  if (replace) entries[entryAt] = { url: u, state: data }; else { entries.length = entryAt + 1; entries.push({ url: u, state: data }); entryAt++; }
+  h.state = data;
+  doc.url = u;
+  if (!frame) hHistoryChanged(replace ? 1 : 0, u);
+}
+function traverse(d) { addTimer(() => { if (!goEntry(d) && !frame) hHistoryGo(d); }, 0, false, []); }
+/** Moves between the entries of this document; false = there is none there. */
+function goEntry(d) {
+  const e = entries[entryAt + d], doc = S(document), old = doc.url;
+  if (!e || S(win).dead) return false;
+  entryAt += d;
+  doc.url = e.url;
+  S(history).state = structuredClone(e.state);
+  findTarget(doc);
+  if (!frame) hHistoryChanged(2, e.url, d);
+  dispatch(S(win), win, makeEvent(win.PopStateEvent, 'popstate', { state: S(history).state }));
+  if (old.split('#')[0] === e.url.split('#')[0] && old !== e.url) dispatch(S(win), win, makeEvent(HashChangeEvent, 'hashchange', { oldURL: old, newURL: e.url }));
+  return true;
+}
+class Navigator {
+  constructor() { illegal(); }
+  get userAgent() { return 'Mozilla/5.0 (CyberUniverse; x86_64) CyberWeb/1.0'; }
+  get appVersion() { return '5.0 (CyberUniverse; x86_64) CyberWeb/1.0'; }
+  get appName() { return 'Netscape'; } get appCodeName() { return 'Mozilla'; } get product() { return 'Gecko'; } get productSub() { return '20030107'; }
+  get platform() { return 'CyberUniverse x86_64'; } get vendor() { return ''; } get vendorSub() { return ''; }
+  get language() { return 'ro-RO'; } get languages() { return S(this).languages; }
+  get onLine() { return true; } get cookieEnabled() { return true; } get hardwareConcurrency() { return 4; } get maxTouchPoints() { return 0; } get webdriver() { return false; }
+  get pdfViewerEnabled() { return false; } get doNotTrack() { return null; }
+  get permissions() { return permissions; } get userActivation() { return userActivation; }
+  javaEnabled() { return false; } vibrate() { return false; }
+  sendBeacon(url, data = undefined) { if (arguments.length < 1) few(1, arguments.length); try { fetch(url, { method: 'POST', body: data ?? undefined, keepalive: true, credentials: 'include', mode: 'no-cors' }).catch(() => {}); return true; } catch (x) { if (x instanceof TypeError) throw x; return false; } }
+}
+idl(Navigator);
+
+// ---- console
+
+const inspect = (v, depth = 0) => {
+  if (typeof v === 'string') return depth ? JSON.stringify(v) : v;
+  if (typeof v === 'function') return `[function ${v.name}]`;
+  if (typeof v !== 'object' || v === null) return String(v);
+  try {
+    if (branded(v)) { const s = S(v); if (s.exception) return `${s.name}: ${s.message}`; return s.k === ELEMENT ? `<${s.local}>` : Object.prototype.toString.call(v); }
+    if (v instanceof Error) return `${v.name}: ${v.message}`;
+    if (depth > 2) return Array.isArray(v) ? '[…]' : '{…}';
+    if (Array.isArray(v)) return `[${v.slice(0, 100).map((x) => inspect(x, depth + 1)).join(', ')}]`;
+    return `{${Object.keys(v).slice(0, 50).map((k) => `${k}: ${inspect(v[k], depth + 1)}`).join(', ')}}`;
+  } catch { return '[object]'; }
+};
+const counts = new Map(), clocks = new Map();
+const print = (...a) => hLog(a.map((x) => inspect(x)).join(' '));
+const console = {
+  log: print, info: print, warn: print, error: print, debug: print, trace: print, dir: print, dirxml: print, table: print, group: print, groupCollapsed: print, groupEnd() {}, clear() {},
+  assert(ok, ...a) { if (!ok) print('Assertion failed:', ...a); },
+  count(k = 'default') { const n = (counts.get(str(k)) ?? 0) + 1; counts.set(str(k), n); print(`${str(k)}: ${n}`); }, countReset(k = 'default') { counts.delete(str(k)); },
+  time(k = 'default') { clocks.set(str(k), hNow()); }, timeLog(k = 'default') { print(`${str(k)}: ${hNow() - clocks.get(str(k))} ms`); }, timeEnd(k = 'default') { this.timeLog(k); clocks.delete(str(k)); },
+};
+oDefine(console, Symbol.toStringTag, { value: 'console', configurable: true });
+
+// ---- the global object
+
+if (frame) X.makers.set(frame.doc, makeWrapper);
+let document = wrap(frame ? frame.doc : 0);
+if (!frame) {
+  const s = S(document);
+  s.url = hUrl();
+  s.view = win;
+  s.readyState = 'loading';
+  if (!hIsHtml(0)) { oSetProto(document, XMLDocument.prototype); s.contentType = 'application/xhtml+xml'; }
+}
+class Window extends EventTarget { constructor() { illegal(); } }
+idl(Window);
+{
+  // The named properties object stands between Window.prototype and EventTarget.prototype (HTML 7.2.2.3).
+  const named = new Proxy(oCreate(EventTarget.prototype), {
+    get(t, k, r) { if (typeof k === 'string' && !(k in t)) { const v = namedOnWindow(k); if (v !== undefined) return v; } return rGet(t, k, r); },
+    has(t, k) { return k in t || (typeof k === 'string' && namedOnWindow(k) !== undefined); },
+    getOwnPropertyDescriptor(t, k) {
+      const d = oGetDesc(t, k);
+      if (d || typeof k !== 'string' || k in t) return d;
+      const v = namedOnWindow(k);
+      return v === undefined ? undefined : { value: v, writable: true, enumerable: false, configurable: true };
+    },
+    defineProperty() { return false; }, deleteProperty() { return false; }, preventExtensions() { return false; },
+  });
+  oSetProto(Window.prototype, named);
+}
+const NAMED_TAGS = new Set(['embed', 'form', 'frameset', 'img', 'object']);
+function namedOnWindow(k) {
+  if (k === '') return undefined;
+  const named = childFrames(S(document)).find((f) => hAttr(f.id, 'name') === k);
+  if (named) return contentWindow(named);
+  const d = S(document).id, l = hByAttr(d, 'id', k, true), m = hByAttr(d, 'name', k, true).filter((id) => NAMED_TAGS.has(hName(id)[2]) && !l.includes(id));
+  if (l.length + m.length === 0) return undefined;
+  return l.length + m.length === 1 ? wrap(l[0] ?? m[0]) : collection(() => [...l, ...m]);
+}
+oSetProto(win, Window.prototype);
+const customNamesHere = customNames;
+brand(win, {
+  listeners: null, self: win, event: undefined, dead: false, frame: frame?.element ?? null, customNames: customNamesHere,
+  api: {
+    report: (e) => reportException(e), Function, now: performanceNow,
+    run(text) { const r = X.running; X.running = win; X.depth++; try { runText(text); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
+    evaluate(text) { const r = X.running; X.running = win; try { return runText(text); } catch (x) { reportException(x); } finally { X.running = r; } },
+    event: (name, type, init) => makeEvent(win[name], type, init),
+    get document() { return document; },
+    storage: storageOf, navigate,
+    open(id, url, contentType) { X.makers.set(id, makeWrapper); document = wrap(id); const s = S(document); s.url = url; s.view = win; s.readyState = 'loading'; s.contentType = contentType; entries.length = 0; entries.push({ url, state: null }); entryAt = 0; return win; },
+  },
+});
+entries.push({ url: frame ? frame.url : S(document).url, state: null });
+X.windows.push(win);
+if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackBase = frame.base; s.origin = frame.origin; s.contentType = frame.contentType; if (frame.loading) s.readyState = 'loading'; }
+{
+  const navigator = brand(oCreate(Navigator.prototype), { languages: Object.freeze(['ro-RO', 'ro', 'en']) });
+  const computed = new Map();
+  const bar = { visible: true };
+  const functions = {
+    setTimeout(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(handlerArg(f), ms, false, args, X.nesting)); },
+    setInterval(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(handlerArg(f), ms, true, args, X.nesting)); },
+    clearTimeout(id = 0) { timers.delete(id | 0); },
+    clearInterval(id = 0) { timers.delete(id | 0); },
+    requestAnimationFrame(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); const id = pageTimer(addTimer(f, 16, false, [])); timers.get(id).frame = true; return id; },
+    cancelAnimationFrame(id) { timers.delete(id | 0); },
+    requestIdleCallback(f) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(() => f({ didTimeout: false, timeRemaining: () => 10 }), 1, false, [])); },
+    cancelIdleCallback(id) { timers.delete(id | 0); },
+    queueMicrotask(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); microtask(() => { try { f(); } catch (x) { reportException(x); } }); },
+    reportError(e) { if (arguments.length < 1) few(1, arguments.length); reportException(e); },
+    getComputedStyle(el) { if (arguments.length < 1) few(1, arguments.length); const s = E(el); if (!computed.has(s)) computed.set(s, styleObject({ computed: s })); return computed.get(s); },
+    getSelection() { return selection; },
+    matchMedia,
+    alert(t) { hLog(`[alert] ${t === undefined ? '' : str(t)}`); }, confirm() { return false; }, prompt() { return null; },
+    scroll(x, y) { scrollPage(x, y, false); }, scrollTo(x, y) { scrollPage(x, y, false); }, scrollBy(x, y) { scrollPage(x, y, true); },
+    focus() {}, blur() {}, close() {}, stop() {}, print() {},
+    open(url = '', target = '_blank') { const u = str(url) === '' ? 'about:blank' : hResolve(usv(url), baseUrl(S(document))); if (u === null) fail('SyntaxError', `'${str(url)}' is not a valid address`); let w = null; goTo(win, str(target), u, (x) => { w = x; if (u !== 'about:blank') S(x).api.navigate(u); }); return w; },
+    postMessage(message, target, transfer) {
+      if (arguments.length < 1) few(1, arguments.length);
+      if (S(win).dead && S(win).next) return S(win).next.postMessage(message, target, transfer);
+      const from = X.running, { data, ports } = cloneMessage(message, typeof target === 'object' && target !== null ? target : transfer), origin = originText(S(S(from).api.document));
+      const to = typeof target === 'object' && target !== null ? target.targetOrigin ?? '/' : target === undefined ? '/' : str(target);
+      if (to !== '*' && to !== '/' && hResolve('/', to) === null) fail('SyntaxError', `'${to}' is not an origin`);
+      addTimer(() => {
+        const here = originText(S(document));
+        if (to === '/' ? here !== origin : to !== '*' && (hResolve('/', to) ?? '').replace(/\/$/, '') !== here) return;
+        dispatch(S(win), win, makeEvent(MessageEvent, 'message', { data, ports, origin, source: windowSeenBy(S(document), from) }));
+      }, 0, false, []);
+    },
+    fetch,
+    structuredClone(v, options = undefined) { if (arguments.length < 1) few(1, arguments.length); return cloneMessage(v, dict(options)).data; },
+    btoa(text) { if (arguments.length < 1) few(1, arguments.length); const t = str(text); for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) > 255) fail('InvalidCharacterError', 'Only Latin-1 text'); return Uint8Array.from(t, (c) => c.charCodeAt(0)).toBase64(); },
+    atob(text) {
+      if (arguments.length < 1) few(1, arguments.length);
+      let t = str(text).replace(/[\t\n\f\r ]+/g, '');
+      if (t.length % 4 === 0) t = t.replace(/==?$/, '');
+      if (t.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(t)) fail('InvalidCharacterError', 'Not base64');
+      let out = '';
+      for (const b of Uint8Array.fromBase64(t)) out += String.fromCharCode(b);
+      return out;
+    },
+  };
+  const scrollPage = (x, y, by) => {
+    const [a, b] = hScroll(null);
+    let [l, t] = typeof x === 'object' && x !== null ? [x.left, x.top] : [x, y];
+    l = l === undefined ? (by ? 0 : a) : +l || 0; t = t === undefined ? (by ? 0 : b) : +t || 0;
+    scrollBox(null, by ? a + l : l, by ? b + t : t);
+  };
+  for (const k in functions) oDefine(win, k, { value: functions[k], writable: true, enumerable: true, configurable: true });
+  const fixed = { window: () => win, document: () => document, location: () => location, top: () => { let w = win; while (S(w).frame) w = docState(S(w).frame).view ?? S(w).parent; return windowSeenBy(S(document), w); } };
+  for (const k in fixed) oDefine(win, k, { get: fixed[k], set: k === 'location' ? (v) => { location.href = v; } : undefined, enumerable: true, configurable: false });
+  const replaceable = {
+    self: () => win, parent: () => (frame ? windowSeenBy(S(document), frame.parent) : win), frames: () => win, length: () => childFrames(S(document)).length, event: () => S(win).event, performance: () => performance, screen: () => screen, visualViewport: () => visualViewport, scheduler: () => scheduler,
+    innerWidth: () => hViewport()[0], innerHeight: () => hViewport()[1], outerWidth: () => hViewport()[0], outerHeight: () => hViewport()[1], devicePixelRatio: () => 1,
+    scrollX: () => hScroll(null)[0], scrollY: () => hScroll(null)[1], pageXOffset: () => hScroll(null)[0], pageYOffset: () => hScroll(null)[1], screenX: () => 0, screenY: () => 0,
+    screenLeft: () => 0, screenTop: () => 0, locationbar: () => bar, menubar: () => bar, personalbar: () => bar, scrollbars: () => bar, statusbar: () => bar, toolbar: () => bar, origin: () => location.origin,
+  };
+  for (const k in replaceable) {
+    oDefine(win, k, { get: replaceable[k], set(v) { oDefine(win, k, { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+  }
+  let opener = null, windowName = '', status = '';
+  const plain = {
+    history: [() => history], navigator: [() => navigator], clientInformation: [() => navigator], customElements: [() => registry], localStorage: [() => storageOf('local')], sessionStorage: [() => storageOf('session')],
+    frameElement: [() => (frame && sameOrigin(S(document), docState(frame.element)) && !S(win).dead ? frame.element.self : null)], closed: [() => false], isSecureContext: [() => /^(https|file):/.test(S(document).url)], opener: [() => opener, (v) => { opener = v; }], name: [() => windowName, (v) => { windowName = str(v); }],
+    status: [() => status, (v) => { status = str(v); }], crossOriginIsolated: [() => false],
+  };
+  for (const k in plain) oDefine(win, k, { get: plain[k][0], set: plain[k][1], enumerable: true, configurable: true });
+  const registry = brand(oCreate(CustomElementRegistry.prototype), {});
+  oDefine(win, 'console', { value: console, writable: true, configurable: true });
+}
+handlerAccessors(win, [...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
+
+const constructorFor = (name, X, tag) => {
+  const f = { [name](...args) { if (!new.target) throw new TypeError(`${name} needs 'new'`); return X(args); } }[name];
+  const ctor = new Proxy(function () {}, { construct: (_, args) => X(args), get: (t, k) => (k === 'name' ? name : k === 'prototype' ? htmlClasses[tag].prototype : rGet(t, k)) });
+  oDefine(win, name, { value: ctor, writable: true, configurable: true });
+  return f;
+};
+constructorFor('Image', ([w, h]) => { const e = document.createElement('img'); if (w !== undefined) e.width = w; if (h !== undefined) e.height = h; return e; }, 'img');
+constructorFor('Audio', ([src]) => { const e = document.createElement('audio'); e.setAttribute('preload', 'auto'); if (src !== undefined) e.src = src; return e; }, 'audio');
+constructorFor('Option', ([text = '', value, defaultSelected = false, selected = false]) => {
+  const e = document.createElement('option');
+  if (text !== '') e.appendChild(document.createTextNode(text));
+  if (value !== undefined) e.setAttribute('value', value);
+  if (defaultSelected) e.setAttribute('selected', '');
+  e.selected = selected;
+  return e;
+}, 'option');
+
+// ---- hooks (only the page's own realm talks to bridge.rs)
+
+const fireOn = (target, type, init) => dispatch(S(target), target, makeEvent(Event, type, init));
+/** Nodes the parser has put into the page since the last time (only those that somebody here waits for). */
+function parsed(ids) {
+  X.version++;
+  for (const id of ids) {
+    const p = hParent(id);
+    if (p === null) continue;
+    if (X.observing) queueTree(S(wrap(p)), [wrap(id)], [], wrap(hPrev(id)), wrap(hNext(id)));
+    if (hKind(id) !== ELEMENT) continue;
+    const s = S(wrap(id));
+    parsedAttributes(s);
+    if (X.customElementsUsed && connected(s)) upgradeIfDefined(id);
+    if ((s.local === 'iframe' || s.local === 'frame') && connected(s)) createFrame(s);
+  }
+}
+/** The element named by the address's fragment (`:target`). */
+function findTarget(d) {
+  const m = /#(.+)$/.exec(d.url);
+  let e = null;
+  if (m) {
+    e = firstById(d, m[1]);
+    if (!e) try { e = firstById(d, decodeURIComponent(m[1])); } catch { /* not an encoded name */ }
+  }
+  hTarget(d.id, e ? S(e).id : null);
+}
+function pageState(id, state) {
+  const d = S(wrap(id)), w = d.view;
+  X.version++;
+  if (state === 'interactive') {
+    findTarget(d);
+    d.readyState = 'interactive';
+    fireOn(d.self, 'readystatechange');
+  } else if (state === 'loaded') fireOn(d.self, 'DOMContentLoaded', { bubbles: true });
+  else {
+    d.readyState = 'complete';
+    fireOn(d.self, 'readystatechange');
+    if (!w || S(w).dead) return;
+    dispatch(S(w), w, makeEvent(Event, 'load'), d.self);
+    if (!S(w).dead) fireOn(w, 'pageshow');
+  }
+}
+if (!frame) {
+  hOn('prepare', (id) => { X.version++; return prepareScript(S(wrap(id))); });
+  hOn('parsed', parsed);
+  hOn('scriptStart', (id, module) => { X.version++; const d = docState(S(wrap(id))); d.currentScript = module ? null : wrap(id); d.writePoint = null; X.running = d.view ?? win; X.depth++; });
+  hOn('scriptEnd', (id, ok, external) => { if (X.depth > 0) X.depth--; docState(S(wrap(id))).currentScript = null; X.running = win; if (external) fireOn(wrap(id), ok ? 'load' : 'error'); });
+  hOn('nextScript', () => waitingScripts.shift());
+  hOn('scriptWindow', (id) => docState(S(wrap(id))).view);
+  hOn('scriptUrl', (id) => { const s = S(wrap(id)), src = hAttr(id, 'src'), d = docState(s); return src === null ? d.url : hResolve(src, baseUrl(d)) ?? ''; });
+  hOn('error', (message, value, known, id) => reportException(known ? value : new SyntaxError(message.replace(/^SyntaxError: /, '')), (id === null ? null : docState(S(wrap(id))).view) ?? win));
+  hOn('runTimer', runTimer);
+  hOn('nextTimer', () => { const t = nextTimer(); return t === null ? null : Math.max(0, t.at - hNow()); });
+  hOn('state', pageState);
+  hOn('resized', () => { for (const f of [...X.resized]) f(); });
+  hOn('scrolled', (id) => scrolled(id));
+  hOn('nextFrame', nextFrame);
+  hOn('frameText', () => X.loading.text);
+  hOn('frameOpen', openFrame);
+  hOn('frameLoaded', frameLoaded);
+  hOn('network', networkAnswer);
+  hOn('go', goEntry);
+  hOn('resource', resourceLoaded);
+  hOn('socket', socketEvent);
+  hOn('leave', (now) => {
+    if (now) { dispatch(S(win), win, makeEvent(win.PageTransitionEvent, 'pagehide'), document); dispatch(S(win), win, makeEvent(Event, 'unload'), document); return true; }
+    const e = makeEvent(BeforeUnloadEvent, 'beforeunload', { cancelable: true });
+    return dispatch(S(win), win, e) && !S(e).answer;
+  });
+}

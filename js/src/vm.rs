@@ -193,6 +193,8 @@ pub struct Frame {
     pub env: EnvId,
     pub func: Option<ObjId>,
     pub args: Vec<Value>,
+    /// How many arguments the call had (kept even when `args` is not).
+    pub argc: u32,
     pub handlers: Vec<Handler>,
     /// For [[Construct]] of a base constructor: the object created for `this`.
     pub construct_this: Option<Value>,
@@ -380,6 +382,12 @@ pub struct Vm {
     pub module_async_count: u64,
     /// Name of the script being run (the referrer of `import()` in scripts).
     pub script_name: alloc::string::String,
+    /// The host's own script for the start of every realm (`Engine::set_prelude`).
+    pub prelude: Option<Rc<Code>>,
+    /// The job queue is being emptied (a checkpoint inside it does nothing).
+    pub in_jobs: bool,
+    /// The last exception handed to the host (`Engine::take_thrown`).
+    pub last_thrown: Option<Value>,
     /// The legacy RegExp static values (input, lastMatch, lastParen, leftContext, rightContext, $1-$9);
     /// `Empty` = invalidated by a match of a subclass instance.
     pub regexp_statics: crate::regexp_builtins::Statics,
@@ -491,6 +499,9 @@ impl Vm {
             waits: Vec::new(),
             module_async_count: 0,
             script_name: alloc::string::String::new(),
+            last_thrown: None,
+            in_jobs: false,
+            prelude: None,
             regexp_statics: Default::default(),
             cur_realm: 0,
             realms: Vec::new(),
@@ -642,6 +653,23 @@ impl Vm {
         self.htmldda = dda;
         self.switch_realm(saved);
         g
+    }
+
+    /// The realm with this global object.
+    pub fn realm_of_global(&self, g: ObjId) -> Option<u32> {
+        if g == self.global {
+            return Some(self.cur_realm);
+        }
+        self.realms.iter().enumerate().find(|(i, r)| *i as u32 != self.cur_realm && r.global == g).map(|(i, _)| i as u32)
+    }
+
+    /// Runs the prelude in the running realm and calls its function with `args`.
+    pub fn call_prelude(&mut self, args: &[Value]) -> Res<Value> {
+        let Some(code) = self.prelude.clone() else { return self.type_error("no prelude") };
+        match self.run_script(code) {
+            Ok(f) => self.call(&f, Value::Undefined, args),
+            Err(_) => Err(self.last_thrown.take().unwrap_or(Value::Undefined)),
+        }
     }
 
     pub fn alloc_env(&mut self, parent: Option<EnvId>, n: u32, scope: Option<Rc<ScopeInfo>>) -> EnvId {
@@ -1933,6 +1961,11 @@ impl Vm {
             H::Object(id) => Value::Obj(self.host_object(id, false)),
             H::Function(id) => Value::Obj(self.host_object(id, true)),
             H::Shared(m) => Value::Obj(crate::typed::shared_object(self, m)),
+            H::Bytes(b) => Value::Obj(crate::typed::bytes_object(self, b)),
+            H::List(items) => {
+                let vals: Vec<Value> = items.into_iter().map(|v| self.from_host_value(v)).collect();
+                Value::Obj(self.new_array(vals))
+            }
             H::JsObject(o) => {
                 if self.objects.get(o as usize).is_some_and(|x| x.is_some()) { Value::Obj(ObjId(o)) } else { Value::Undefined }
             }
@@ -1951,6 +1984,7 @@ impl Vm {
             Value::Obj(o) => match self.obj(*o).kind {
                 Kind::Host(id) => H::Object(id),
                 Kind::ArrayBuffer(ref b) if b.shared() => b.mem.clone().map_or(H::Undefined, H::Shared),
+                Kind::ArrayBuffer(ref b) => H::Bytes(b.data.clone()),
                 _ => H::JsObject(o.0),
             },
         }
@@ -2238,6 +2272,7 @@ impl Vm {
             stack: self.spare.pop().unwrap_or_default(),
             env,
             func: Some(fo),
+            argc: args.len() as u32,
             args,
             handlers: Vec::new(),
             construct_this,
@@ -2256,7 +2291,7 @@ impl Vm {
         let genv = self.global_env;
         let env = self.alloc_env(Some(genv), n, info);
         let depth = self.frames.len();
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), argc: 0, handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         let r = self.run(depth);
         self.frames.truncate(depth);
         match r {
@@ -2289,6 +2324,7 @@ impl Vm {
             other => (String::new(), self.to_string(other).map(|s| s.to_rust()).unwrap_or_default()),
         };
         self.fatal = None;
+        self.last_thrown = Some(e);
         JsError::Thrown { name, message }
     }
 
@@ -5060,6 +5096,10 @@ impl Vm {
                 let v = self.frames.last().and_then(|f| f.args.get(i as usize).cloned()).unwrap_or(Value::Undefined);
                 self.push(v);
             }
+            Op::ArgCount => {
+                let n = self.frames.last().map_or(0, |f| f.argc);
+                self.push(Value::Num(n as f64));
+            }
             Op::RestArgs(i) => {
                 let v: Vec<Value> = self.frames.last().map(|f| f.args.iter().skip(i as usize).cloned().collect()).unwrap_or_default();
                 let a = self.new_array(v);
@@ -5599,7 +5639,7 @@ impl Vm {
         if self.frames.len() as u32 >= self.limits.max_call_depth {
             return self.throw("RangeError", "Maximum call stack size exceeded");
         }
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), argc: 0, handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         Ok(())
     }
 
@@ -5621,7 +5661,7 @@ impl Vm {
         let genv = self.global_env;
         let env = self.alloc_env(Some(genv), n, info);
         let depth = self.frames.len();
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), argc: 0, handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         self.native_depth += 1;
         let r = self.run(depth);
         self.native_depth -= 1;
@@ -5644,7 +5684,7 @@ impl Vm {
         let genv = self.global_env;
         let env = self.alloc_env(Some(genv), n, info);
         let depth = self.frames.len();
-        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), argc: 0, handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
         self.native_depth += 1;
         let r = self.run(depth);
         self.native_depth -= 1;
@@ -6367,7 +6407,7 @@ impl Vm {
     /// A call (or `new`) of an ordinary function with plain parameters, whose operands are on the stack: they move
     /// straight to its environment. False = nothing was done, take the general path.
     fn fast_call(&mut self, n: usize, construct: bool) -> Res<bool> {
-        if !self.realms.is_empty() || self.frames.len() as u32 >= self.limits.max_call_depth {
+        if self.frames.len() as u32 >= self.limits.max_call_depth {
             return Ok(false);
         }
         let below = n + 1 + !construct as usize;
@@ -6375,6 +6415,9 @@ impl Vm {
         let Some(at) = f.stack.len().checked_sub(below) else { return Ok(false) };
         let Some(Value::Obj(fo)) = f.stack.get(at) else { return Ok(false) };
         let fo = *fo;
+        if !self.realms.is_empty() && self.fn_realms.get(&fo.0).copied().unwrap_or(0) != self.cur_realm {
+            return Ok(false);
+        }
         let Some(Some(Object { kind: Kind::Function(c), .. })) = self.objects.get(fo.0 as usize) else { return Ok(false) };
         let t = &c.template;
         if !t.simple_params || (c.is_class_ctor && !construct) || (construct && (c.ctor != CtorKind::Base || t.is_arrow)) {
@@ -6419,7 +6462,7 @@ impl Vm {
         }
         let stack = self.spare.pop().unwrap_or_default();
         let realm = self.cur_realm;
-        self.frames.push(Frame { code, pc: 0, stack, env, func: Some(fo), args: Vec::new(), handlers: Vec::new(), construct_this, is_construct: construct, fn_env: env, generator: None, realm });
+        self.frames.push(Frame { code, pc: 0, stack, env, func: Some(fo), args: Vec::new(), argc: n as u32, handlers: Vec::new(), construct_this, is_construct: construct, fn_env: env, generator: None, realm });
         Ok(true)
     }
 
@@ -6534,6 +6577,7 @@ impl Vm {
             f.trace(&mut vals, &mut envs);
         }
         vals.extend(self.roots.iter().cloned());
+        vals.extend(self.last_thrown.iter().cloned());
         for m in &self.modules {
             m.trace(&mut vals, &mut envs);
         }
@@ -6692,6 +6736,47 @@ fn same_value_static(a: &Value, b: &Value) -> bool {
     }
 }
 
+
+/// `checkpoint()`: "perform a microtask checkpoint" in the middle of the host's own script, for example between
+/// two listeners of an event. Does nothing while the queue is already being emptied.
+pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if vm.in_jobs {
+        return Ok(Value::Undefined);
+    }
+    vm.in_jobs = true;
+    let depth = vm.native_depth;
+    // Called straight from a script the host started: no native code holds values, the collector may run.
+    if depth == 2 {
+        vm.native_depth = 0;
+    }
+    let mut r = Ok(Value::Undefined);
+    while let Some(job) = vm.next_job() {
+        if vm.charge().is_err() || (crate::promise::run_job(vm, job).is_err() && vm.fatal.is_some()) {
+            r = Err(Value::Empty);
+            break;
+        }
+    }
+    vm.native_depth = depth;
+    vm.in_jobs = false;
+    r
+}
+
+/// `make_realm(...args)` (see `Engine::run_prelude`).
+pub fn make_realm(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if vm.realms.len() > 64 {
+        return vm.throw("RangeError", "Too many realms");
+    }
+    let mut a = vec![vm.current_native.map_or(Value::Undefined, Value::Obj)];
+    a.extend_from_slice(args);
+    let g = vm.create_realm_inner(false);
+    let saved = vm.cur_realm;
+    if let Some(r) = vm.realm_of_global(g) {
+        vm.switch_realm(r);
+    }
+    let r = vm.call_prelude(&a);
+    vm.switch_realm(saved);
+    r
+}
 
 /// Calls a host function: its id is the data of the native function object.
 fn host_function_call(vm: &mut Vm, this: Value, args: &[Value], _nt: Option<ObjId>) -> Res<Value> {

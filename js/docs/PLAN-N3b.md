@@ -3,6 +3,8 @@
 Propus de agentul Navigator, 15 dec 2026, la nota centrului de la 18:30 (C-199; lista D2). Stă aici pentru că `navigator/COADA.md` e fișierul centrului: **centrul îl trece în coadă sau îl schimbă**, laboratorul spune dacă partea lui e bună.
 Scris din ce e în hub (bara navigatorului, stările, planurile). Codul din `web/` NU a fost citit în sesiunea asta: repo-ul `cyber-universe` nu e atașat la sarcina Navigator. Ce atinge `web/` se confirmă la B0.
 
+**Starea loturilor (15 dec 2026, sesiunea 9):** B0–B3 gata, B4 și B5 scrise (pragurile lor cer serverul WPT, nemăsurate), B6 în lucru. Cifrele: `navigator/pagina/PROGRES.md`. Pentru laborator: `navigator/pagina/README.md`.
+
 ## 1. Cine ce face
 | Parte | Cine | Unde |
 |---|---|---|
