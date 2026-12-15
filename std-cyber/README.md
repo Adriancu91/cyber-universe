@@ -9,7 +9,8 @@ construiesc pentru OS. Programele `no_std` de azi (`user/`) rămân neschimbate.
   își alege sistemul. `tools/std-cyber.sh` îl aplică într-o copie din `build/std-cyber/` și construiește cu `-Zbuild-std`.
 - `x86_64-cyber.json` — ținta (`os = "cyber"`; aceleași setări ca `user/x86_64-cyber-user.json`).
 - `hello-std/` — programul de probă (scenariul `std-hello`): `unu doi` = pasul 1, `ceas` = ceasul, somnul și o linie
-  de la tastatură (pasul 2), `stiva` = stiva depășită oprește programul curat.
+  de la tastatură (pasul 2), `stiva` = stiva depășită oprește programul curat, `fisiere <folder>` = `std::fs` și
+  `std::path` (pasul 3) într-un folder pe care îl face și apoi îl șterge.
 
 **De ce depinde:** `rustup` (instalează singur nightly-ul fixat + `rust-src`), `patch`, `user/user.ld`.
 
@@ -21,7 +22,8 @@ se refac patch-ul și testele.
 **Licențe:** sursa lui `std` e a proiectului Rust (MIT / Apache-2.0); patch-ul păstrează notificările lor neatinse.
 Fișierele noi din `sys/*/cyber` sunt scrise de noi (proprietare, ca restul OS-ului). Excepție: tipul `SystemTime`
 din `sys/time/cyber.rs` (o `Duration` de la 1970 și cele trei operații ale ei) e luat din `sys/time/unsupported.rs` al
-lui `std` (MIT / Apache-2.0), cu aceeași licență. Alocatorul e `dlmalloc`
+lui `std` (MIT / Apache-2.0), cu aceeași licență; `sys/fs/cyber.rs` urmează forma lui `sys/fs/unsupported.rs` (aceleași
+nume de tipuri și funcții), cu codul scris de noi după `office/cyber_std/src/fs.rs`. Alocatorul e `dlmalloc`
 (MIT / Apache-2.0), deja dependență a lui `std`.
 
 **Surse de inspirație:** structura `library/std/src/sys/` din `rust-src` (citită). Porturile altor sisteme

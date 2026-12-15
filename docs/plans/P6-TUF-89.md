@@ -110,6 +110,27 @@ sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
 - **Atenție la placă:** dacă Windows-ul workstation-ului ține ceasul plăcii pe ora locală, `SystemTime` e decalat
   cu fusul orar. Se rezolvă când OS-ul își ia ora din rețea (SNTP).
 
+### Pasul 3 — gata (15 dec 2026, laboratorul TUF)
+- `sys/fs/cyber.rs` = `std::fs` peste apelurile de fișiere ale OS-ului (`SYS_OPEN` / `READ` / `WRITE` / `SEEK` /
+  `TRUNCATE` / `SYNC` / `CREATE` / `REMOVE` / `RENAME` / `STAT` / `LIST`), cu aceleași reguli ca `office/cyber_std`:
+  - `rename` peste un fișier existent: vechiul primește întâi numele `<țintă>.inlocuit~`; după o pană de curent între
+    pași, copia veche e pusă la loc la următoarea deschidere sau listare;
+  - FAT32 nu ține ore și drepturi: orele dau „nesuportat”, iar fișierele nu sunt niciodată „doar citire”;
+  - încuietorile (`lock` / `try_lock`) sunt ținute de bibliotecă, doar în programul care le-a pus;
+  - un folder se deschide doar pentru citire (pentru `sync_all` sau listare).
+- `sys/io/error/cyber.rs`: erorile OS-ului devin `ErrorKind`-urile lui `std`.
+  - Exemplu: −3 → `NotFound`, iar `raw_os_error()` = `Some(3)`.
+  - Textul e cel românesc al OS-ului: „nu exista (os error 3)”.
+- `sys/path/unix_like.rs`: o cale care începe cu `/` e absolută și pe `cyber`. Fără schimbare, `is_absolute()` dădea
+  `false` și `canonicalize` refuza. `canonicalize` doar adună `.` și `..`, fiindcă nu există legături sau folder curent.
+- Proba `hello-std fisiere /acasa/std` face 10 verificări:
+  - `create_dir_all`, `write` / `read_to_string`, `append`;
+  - `seek` cu scriere la mijloc și citire de la capăt, `set_len` / `metadata`;
+  - `rename` peste un fișier, `read_dir`;
+  - erorile (lipsă, există deja, folder plin);
+  - `Path` / `canonicalize`, `copy` + `remove_dir_all`.
+- Proba rulează în memorie (ramfs), deci nu depinde de disc. Scenariul `std-hello` și `fs-seek` trec în QEMU
+  (15 dec, TUF).
+
 ### Ce urmează
-- Pasul 3: `fs` + `path` (din `office/cyber_std`), scenariul `fs-seek` cu `std::fs`.
 - Pasul 4: fire + `sync` (întâi cu „cedează rândul”, apoi cu `SYS_FUTEX` de la sesiunea OS).

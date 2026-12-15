@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-486**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-488**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -16,6 +16,8 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+- [x] **P6-486** (PREDARE laborator-tuf 15 dec 23:58) unirea P6-TUF-89 pasul 3 (`std::fs` + `std::path`; PLAN-OS 4.3): `wip/tuf-std`
+  `de41c2b` în `main` fără conflicte; QEMU `std-hello`, `fs-seek`, `boot`, `kgb`, `fire` 5 / 5. Nimic nou pentru placă. Plan: `docs/plans/P6-486.md`.
 - [x] **P6-485** (bancul TUF) candidatul `2f74203` a dispărut de la Releases la câteva minute după publicare, cu un nume refolosit
   (`cand-708a`): curățarea nu recunoștea cererile noastre cu titlu și număra o ciornă. Reparat, 11 / 11 cazuri. Plan: `docs/plans/P6-485.md`.
 - [x] **P6-484** (C-198 3.2, nota centrului 15 dec 20:55) reluarea după pană citea `punct.ck` și pentru probe, care scriu în

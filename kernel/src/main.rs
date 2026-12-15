@@ -3447,6 +3447,14 @@ fn test_std() {
     let code = proc::wait(id);
     assert!(code == 0, "test std: hello-std ceas a iesit cu {}", code);
     serial_println!("test: std: ceasul, somnul si tastatura merg");
+    // Step 3: std::fs and std::path in a folder in memory (ramfs), made and removed by the program.
+    let _ = crate::fs::create("/acasa", crate::fs::Kind::Dir);
+    let id = proc::spawn_path("/bin/hello-std", &["hello-std", "fisiere", "/acasa/std"])
+        .expect("test: /bin/hello-std fisiere");
+    let code = proc::wait(id);
+    assert!(code == 0, "test std: hello-std fisiere a iesit cu {}", code);
+    assert!(crate::fs::size("/acasa/std").is_err(), "test std: /acasa/std a ramas");
+    serial_println!("test: std: fisierele si caile merg (std::fs, std::path)");
     // A stack overflow lands in the unmapped gap under the 2 MiB stack: a page fault ends the program (-1).
     let id = proc::spawn_path("/bin/hello-std", &["hello-std", "stiva"]).expect("test: /bin/hello-std stiva");
     let code = proc::wait(id);
