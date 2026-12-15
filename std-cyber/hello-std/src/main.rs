@@ -1,9 +1,12 @@
 //! P6-TUF-89: a plain Rust program on the real `std`. `hello-std unu doi` = step 1 (args, Vec, HashMap, a big
 //! allocation); `hello-std ceas` = step 2 (Instant, SystemTime, sleep, a line from stdin); `hello-std stiva` = a stack
-//! overflow, which must end the program with a page fault (the free gap the kernel keeps under every region).
+//! overflow, which must end the program with a page fault (the free gap the kernel keeps under every region);
+//! `hello-std fisiere <folder>` = step 3 (std::fs and std::path in a folder that must not exist yet).
 use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
 use std::hint::black_box;
-use std::io::BufRead;
+use std::io::{BufRead, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn step1(args: &[String]) -> i32 {
@@ -42,6 +45,97 @@ fn step2() -> i32 {
     if ok_sleep && ok_date && line == "salut std\n" { 0 } else { 4 }
 }
 
+/// One check of step 3: prints `da` or what went wrong.
+fn check(ok: &mut bool, what: &str, r: std::io::Result<bool>) {
+    match r {
+        Ok(true) => println!("hello-std: fisiere: {} da", what),
+        Ok(false) => {
+            println!("hello-std: fisiere: {} GRESIT", what);
+            *ok = false;
+        }
+        Err(e) => {
+            println!("hello-std: fisiere: {} GRESIT: {}", what, e);
+            *ok = false;
+        }
+    }
+}
+
+fn step3(root: &Path) -> i32 {
+    let mut ok = true;
+    let a = root.join("a");
+    let note = a.join("nota.txt");
+    check(&mut ok, "create_dir_all", (|| {
+        fs::create_dir_all(a.join("b"))?;
+        Ok(fs::metadata(a.join("b"))?.is_dir())
+    })());
+    check(&mut ok, "write + read_to_string", (|| {
+        fs::write(&note, "salut fisier\n")?;
+        Ok(fs::read_to_string(&note)? == "salut fisier\n")
+    })());
+    check(&mut ok, "append", (|| {
+        let mut f = OpenOptions::new().append(true).open(&note)?;
+        f.write_all(b"linia 2\n")?;
+        Ok(fs::read_to_string(&note)? == "salut fisier\nlinia 2\n")
+    })());
+    check(&mut ok, "seek + scriere la mijloc", (|| {
+        let mut f = OpenOptions::new().read(true).write(true).open(&note)?;
+        f.seek(SeekFrom::Start(6))?;
+        f.write_all(b"F")?;
+        let mut tail = String::new();
+        f.seek(SeekFrom::End(-8))?;
+        f.read_to_string(&mut tail)?;
+        Ok(tail == "linia 2\n" && fs::read_to_string(&note)?.starts_with("salut Fisier"))
+    })());
+    check(&mut ok, "set_len + metadata", (|| {
+        let f = OpenOptions::new().write(true).open(&note)?;
+        f.set_len(5)?;
+        Ok(f.metadata()?.len() == 5 && fs::metadata(&note)?.len() == 5 && fs::read(&note)? == b"salut")
+    })());
+    let nou = a.join("nou.txt");
+    check(&mut ok, "rename peste un fisier", (|| {
+        fs::write(&nou, "vechi")?;
+        fs::rename(&note, &nou)?;
+        Ok(fs::read_to_string(&nou)? == "salut" && !fs::exists(&note)?)
+    })());
+    check(&mut ok, "read_dir", (|| {
+        let mut names: Vec<String> = fs::read_dir(&a)?
+            .map(|e| e.map(|e| {
+                let dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                format!("{}{}", e.file_name().to_string_lossy(), if dir { "/" } else { "" })
+            }))
+            .collect::<Result<_, _>>()?;
+        names.sort();
+        println!("hello-std: fisiere: in {}: {:?}", a.display(), names);
+        Ok(names == ["b/", "nou.txt"])
+    })());
+    check(&mut ok, "erorile", (|| {
+        let missing = File::open(root.join("lipsa")).err().map(|e| (e.kind(), e.raw_os_error(), e.to_string()));
+        println!("hello-std: fisiere: un fisier lipsa: {:?}", missing);
+        let again = fs::create_dir(&a).err().map(|e| e.kind());
+        let full = fs::remove_dir(&a).err().map(|e| e.kind());
+        Ok(matches!(missing, Some((ErrorKind::NotFound, Some(3), _)))
+            && again == Some(ErrorKind::AlreadyExists)
+            && full == Some(ErrorKind::DirectoryNotEmpty))
+    })());
+    check(&mut ok, "path", (|| {
+        let p = root.join("a").join("b").join("..").join("nou.txt");
+        let c = fs::canonicalize(&p)?;
+        Ok(c == nou
+            && nou.extension().and_then(|e| e.to_str()) == Some("txt")
+            && nou.file_stem().and_then(|e| e.to_str()) == Some("nou")
+            && nou.parent() == Some(a.as_path())
+            && PathBuf::from("/x/y").components().count() == 3
+            && Path::new("/x").is_absolute()
+            && Path::new("x").is_relative())
+    })());
+    check(&mut ok, "copy + remove_dir_all", (|| {
+        let n = fs::copy(&nou, a.join("b").join("copie.txt"))?;
+        fs::remove_dir_all(root)?;
+        Ok(n == 5 && !fs::exists(root)?)
+    })());
+    if ok { 0 } else { 6 }
+}
+
 #[inline(never)]
 fn deep(n: u64) -> u64 {
     let pad = black_box([n as u8; 1024]);
@@ -53,6 +147,7 @@ fn main() {
     println!("hello-std: salut din std, argumentele {:?}", args);
     let code = match args.get(1).map(String::as_str) {
         Some("ceas") => step2(),
+        Some("fisiere") => step3(Path::new(args.get(2).map(String::as_str).unwrap_or("/acasa/std"))),
         Some("stiva") => {
             println!("hello-std: stiva: coboram 1 GiB");
             println!("hello-std: stiva: NU trebuia sa ajung aici ({})", deep(black_box(1 << 20)));

@@ -195,25 +195,776 @@ index 51f8f22..5383aaa 100644
          all(target_vendor = "fortanix", target_env = "sgx") => {
              crate::sys::pal::abi::exit_with_code(code as _)
          }
+diff --git a/std/src/sys/fs/cyber.rs b/std/src/sys/fs/cyber.rs
+new file mode 100644
+index 0000000..34a681f
+--- /dev/null
++++ b/std/src/sys/fs/cyber.rs
+@@ -0,0 +1,655 @@
++//! `std::fs` on Cyber Universe OS (P6-TUF-89 step 3), over the OS file calls: open / read / write at the position /
++//! seek / truncate / sync / create / remove / rename / stat / list (kernel/src/syscall/README.md).
++//! Written for the OS after the repo's own `office/cyber_std/src/fs.rs` (same rules), in the shape of this
++//! directory's `unsupported.rs` (rust std, MIT / Apache-2.0).
++//!
++//! What differs from a desktop OS:
++//! - `rename` over an existing file: the OS refuses it, so the old file first gets the name `<to>.inlocuit~`, then
++//!   `from` takes its name, then the old one is removed. A power cut in between leaves `<to>` missing and the old copy
++//!   next to it; every open / stat / list of `<to>` puts that copy back first, so `<to>` is always either the old or
++//!   the new content.
++//! - FAT32 keeps no times and no permission bits: times are "unsupported", permissions always "not read-only".
++//! - file locks are kept by this library, for this program only.
++//! - a folder can be opened only for reading (to `sync_all` it or to list it); reading bytes from it is an error.
++
++use crate::ffi::OsString;
++use crate::fmt;
++use crate::fs::TryLockError;
++use crate::hash::Hash;
++use crate::io::{self, BorrowedCursor, IoSlice, IoSliceMut, SeekFrom};
++use crate::path::{Path, PathBuf};
++pub use crate::sys::fs::common::{Dir, ExtraHomeDirs, ExtraMediaDirs};
++use crate::sys::pal::abi;
++use crate::sys::time::SystemTime;
++use crate::sys::unsupported;
++
++/// Suffix of the old copy kept while a file is replaced by `rename`.
++const OLD: &str = ".inlocuit~";
++
++/// The most bytes one `write` call takes.
++const WRITE_MAX: usize = 64 * 1024;
++
++fn check(r: i64) -> io::Result<u64> {
++    if r < 0 { Err(io::Error::from_raw_os_error((-r) as i32)) } else { Ok(r as u64) }
++}
++
++/// The OS takes paths as UTF-8 text.
++fn text(p: &Path) -> io::Result<&str> {
++    p.to_str().ok_or(io::const_error!(io::ErrorKind::InvalidFilename, "path is not UTF-8"))
++}
++
++fn old_copy(path: &str) -> String {
++    let mut s = String::from(path);
++    s.push_str(OLD);
++    s
++}
++
++fn sys_stat(path: &str) -> i64 {
++    abi::syscall3(abi::SYS_STAT, path.as_ptr() as u64, path.len() as u64, 0)
++}
++fn sys_rename(from: &str, to: &str) -> i64 {
++    abi::syscall4(abi::SYS_RENAME, from.as_ptr() as u64, from.len() as u64, to.as_ptr() as u64, to.len() as u64)
++}
++fn sys_remove(path: &str) -> i64 {
++    abi::syscall3(abi::SYS_REMOVE, path.as_ptr() as u64, path.len() as u64, 0)
++}
++fn sys_create(path: &str, dir: bool) -> i64 {
++    abi::syscall3(abi::SYS_CREATE, path.as_ptr() as u64, path.len() as u64, dir as u64)
++}
++fn sys_seek(fd: i64, off: i64, whence: u64) -> io::Result<u64> {
++    check(abi::syscall3(abi::SYS_SEEK, fd as u64, off as u64, whence))
++}
++
++/// Puts back the old copy of `path` if a replace was cut before the new file took its name.
++fn heal(path: &str) {
++    if sys_stat(path) == abi::E_NOT_FOUND {
++        let old = old_copy(path);
++        if sys_stat(&old) >= 0 {
++            sys_rename(&old, path);
++        }
++    }
++}
++
++/// What `path` is: a folder, or a file and its size.
++fn attr(path: &str) -> io::Result<FileAttr> {
++    heal(path);
++    match sys_stat(path) {
++        abi::E_IS_DIR => Ok(FileAttr { dir: true, size: 0 }),
++        r => check(r).map(|size| FileAttr { dir: false, size }),
++    }
++}
++
++#[derive(Clone, Debug)]
++pub struct FileAttr {
++    dir: bool,
++    size: u64,
++}
++
++#[derive(Clone, PartialEq, Eq, Debug)]
++pub struct FilePermissions {
++    readonly: bool,
++}
++
++#[derive(Copy, Clone, Debug, Default)]
++pub struct FileTimes {}
++
++#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
++pub struct FileType {
++    dir: bool,
++}
++
++#[derive(Clone, Debug)]
++pub struct OpenOptions {
++    read: bool,
++    write: bool,
++    append: bool,
++    truncate: bool,
++    create: bool,
++    create_new: bool,
++    pub(super) nofollow: bool,
++}
++
++#[derive(Debug)]
++pub struct DirBuilder {}
++
++pub struct File {
++    /// The descriptor, or -1 for a folder opened for reading.
++    fd: i64,
++    path: String,
++    append: bool,
++    locked: crate::cell::Cell<bool>,
++}
++
++pub struct ReadDir {
++    root: PathBuf,
++    entries: crate::vec::IntoIter<DirEntry>,
++}
++
++pub struct DirEntry {
++    root: PathBuf,
++    name: String,
++    dir: bool,
++}
++
++impl FileAttr {
++    pub fn size(&self) -> u64 {
++        self.size
++    }
++
++    pub fn perm(&self) -> FilePermissions {
++        FilePermissions { readonly: false }
++    }
++
++    pub fn file_type(&self) -> FileType {
++        FileType { dir: self.dir }
++    }
++
++    pub fn modified(&self) -> io::Result<SystemTime> {
++        unsupported()
++    }
++
++    pub fn accessed(&self) -> io::Result<SystemTime> {
++        unsupported()
++    }
++
++    pub fn created(&self) -> io::Result<SystemTime> {
++        unsupported()
++    }
++}
++
++impl FilePermissions {
++    pub fn readonly(&self) -> bool {
++        self.readonly
++    }
++
++    pub fn set_readonly(&mut self, readonly: bool) {
++        self.readonly = readonly;
++    }
++}
++
++impl FileTimes {
++    pub fn set_accessed(&mut self, _t: SystemTime) {}
++    pub fn set_modified(&mut self, _t: SystemTime) {}
++}
++
++impl FileType {
++    pub fn is_dir(&self) -> bool {
++        self.dir
++    }
++
++    pub fn is_file(&self) -> bool {
++        !self.dir
++    }
++
++    pub fn is_symlink(&self) -> bool {
++        false
++    }
++}
++
++impl ReadDir {
++    pub fn dir(&self) -> io::Result<Dir> {
++        Dir::open_for_traversal(&self.root)
++    }
++}
++
++impl fmt::Debug for ReadDir {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        fmt::Debug::fmt(&*self.root, f)
++    }
++}
++
++impl Iterator for ReadDir {
++    type Item = io::Result<DirEntry>;
++
++    fn next(&mut self) -> Option<io::Result<DirEntry>> {
++        self.entries.next().map(Ok)
++    }
++}
++
++impl DirEntry {
++    pub fn path(&self) -> PathBuf {
++        self.root.join(&self.name)
++    }
++
++    pub fn file_name(&self) -> OsString {
++        OsString::from(self.name.as_str())
++    }
++
++    pub fn metadata(&self) -> io::Result<FileAttr> {
++        stat(&self.path())
++    }
++
++    pub fn file_type(&self) -> io::Result<FileType> {
++        Ok(FileType { dir: self.dir })
++    }
++}
++
++impl OpenOptions {
++    pub fn new() -> OpenOptions {
++        OpenOptions {
++            read: false,
++            write: false,
++            append: false,
++            truncate: false,
++            create: false,
++            create_new: false,
++            nofollow: false,
++        }
++    }
++
++    pub fn read(&mut self, read: bool) {
++        self.read = read;
++    }
++    pub fn write(&mut self, write: bool) {
++        self.write = write;
++    }
++    pub fn append(&mut self, append: bool) {
++        self.append = append;
++    }
++    pub fn truncate(&mut self, truncate: bool) {
++        self.truncate = truncate;
++    }
++    pub fn create(&mut self, create: bool) {
++        self.create = create;
++    }
++    pub fn create_new(&mut self, create_new: bool) {
++        self.create_new = create_new;
++    }
++    pub fn nofollow(&mut self, nofollow: bool) {
++        self.nofollow = nofollow;
++    }
++}
++
++/// The paths this program holds a lock on (the OS has no file locks).
++static LOCKS: crate::sync::Mutex<Vec<String>> = crate::sync::Mutex::new(Vec::new());
++
++impl File {
++    pub fn open(path: &Path, opts: &OpenOptions) -> io::Result<File> {
++        let path = text(path)?;
++        let writes = opts.write || opts.append;
++        if !opts.read && !writes {
++            return Err(io::const_error!(io::ErrorKind::InvalidInput, "neither read nor write"));
++        }
++        if (opts.create || opts.create_new || opts.truncate) && !writes {
++            return Err(io::const_error!(io::ErrorKind::InvalidInput, "create or truncate without write"));
++        }
++        match attr(path) {
++            Ok(a) if a.dir && writes => return Err(io::ErrorKind::IsADirectory.into()),
++            Ok(a) if a.dir => {
++                return Ok(File {
++                    fd: -1,
++                    path: String::from(path),
++                    append: false,
++                    locked: crate::cell::Cell::new(false),
++                });
++            }
++            Ok(_) if opts.create_new => return Err(io::ErrorKind::AlreadyExists.into()),
++            Ok(_) => {}
++            Err(e) if e.kind() == io::ErrorKind::NotFound && (opts.create || opts.create_new) => {
++                check(sys_create(path, false))?;
++            }
++            Err(e) => return Err(e),
++        }
++        let fd = check(abi::syscall3(abi::SYS_OPEN, path.as_ptr() as u64, path.len() as u64, 0))? as i64;
++        let f = File {
++            fd,
++            path: String::from(path),
++            append: opts.append,
++            locked: crate::cell::Cell::new(false),
++        };
++        if opts.truncate && !opts.append {
++            f.truncate(0)?;
++        }
++        Ok(f)
++    }
++
++    fn fd(&self) -> io::Result<i64> {
++        if self.fd < 0 { Err(io::ErrorKind::IsADirectory.into()) } else { Ok(self.fd) }
++    }
++
++    pub fn file_attr(&self) -> io::Result<FileAttr> {
++        if self.fd < 0 {
++            return Ok(FileAttr { dir: true, size: 0 });
++        }
++        let now = sys_seek(self.fd, 0, 1)?;
++        let end = sys_seek(self.fd, 0, 2);
++        sys_seek(self.fd, now as i64, 0)?;
++        Ok(FileAttr { dir: false, size: end? })
++    }
++
++    /// The OS writes out the whole cache of the disk that holds the file.
++    pub fn fsync(&self) -> io::Result<()> {
++        let p = self.path.as_str();
++        check(abi::syscall3(abi::SYS_SYNC, p.as_ptr() as u64, p.len() as u64, 0)).map(|_| ())
++    }
++
++    pub fn datasync(&self) -> io::Result<()> {
++        self.fsync()
++    }
++
++    pub fn lock(&self) -> io::Result<()> {
++        loop {
++            match self.try_lock() {
++                Ok(()) => return Ok(()),
++                Err(TryLockError::WouldBlock) => {
++                    abi::syscall3(abi::SYS_SLEEP_MS, 10, 0, 0);
++                }
++                Err(TryLockError::Error(e)) => return Err(e),
++            }
++        }
++    }
++
++    pub fn lock_shared(&self) -> io::Result<()> {
++        self.lock()
++    }
++
++    pub fn try_lock(&self) -> Result<(), TryLockError> {
++        if self.locked.get() {
++            return Ok(());
++        }
++        let mut held = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
++        if held.iter().any(|p| *p == self.path) {
++            return Err(TryLockError::WouldBlock);
++        }
++        held.push(self.path.clone());
++        self.locked.set(true);
++        Ok(())
++    }
++
++    pub fn try_lock_shared(&self) -> Result<(), TryLockError> {
++        self.try_lock()
++    }
++
++    pub fn unlock(&self) -> io::Result<()> {
++        if self.locked.replace(false) {
++            LOCKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| *p != self.path);
++        }
++        Ok(())
++    }
++
++    /// Makes the file exactly `size` bytes long; the position stays where it was.
++    pub fn truncate(&self, size: u64) -> io::Result<()> {
++        check(abi::syscall3(abi::SYS_TRUNCATE, self.fd()? as u64, size, 0)).map(|_| ())
++    }
++
++    pub fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
++        let fd = self.fd()?;
++        check(abi::syscall3(abi::SYS_READ, fd as u64, buf.as_mut_ptr() as u64, buf.len() as u64)).map(|n| n as usize)
++    }
++
++    pub fn read_vectored(&self, bufs: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
++        crate::io::default_read_vectored(|b| self.read(b), bufs)
++    }
++
++    pub fn is_read_vectored(&self) -> bool {
++        false
++    }
++
++    pub fn read_buf(&self, cursor: BorrowedCursor<'_, u8>) -> io::Result<()> {
++        crate::io::default_read_buf(|b| self.read(b), cursor)
++    }
++
++    /// Writes at the position (at the end in append mode), at most 64 KiB per call.
++    pub fn write(&self, buf: &[u8]) -> io::Result<usize> {
++        let fd = self.fd()?;
++        if self.append {
++            sys_seek(fd, 0, 2)?;
++        }
++        let part = &buf[..buf.len().min(WRITE_MAX)];
++        check(abi::syscall3(abi::SYS_WRITE, fd as u64, part.as_ptr() as u64, part.len() as u64)).map(|n| n as usize)
++    }
++
++    pub fn write_vectored(&self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
++        crate::io::default_write_vectored(|b| self.write(b), bufs)
++    }
++
++    pub fn is_write_vectored(&self) -> bool {
++        false
++    }
++
++    /// Nothing is kept in the program: every `write` goes to the OS.
++    pub fn flush(&self) -> io::Result<()> {
++        Ok(())
++    }
++
++    pub fn seek(&self, pos: SeekFrom) -> io::Result<u64> {
++        let (off, whence) = match pos {
++            SeekFrom::Start(n) => {
++                let n = i64::try_from(n)
++                    .map_err(|_| io::const_error!(io::ErrorKind::InvalidInput, "position too large"))?;
++                (n, 0)
++            }
++            SeekFrom::Current(n) => (n, 1),
++            SeekFrom::End(n) => (n, 2),
++        };
++        sys_seek(self.fd()?, off, whence)
++    }
++
++    pub fn size(&self) -> Option<io::Result<u64>> {
++        Some(self.file_attr().map(|a| a.size))
++    }
++
++    pub fn tell(&self) -> io::Result<u64> {
++        sys_seek(self.fd()?, 0, 1)
++    }
++
++    /// A second descriptor on the same file, at its start (the OS has no `dup`).
++    pub fn duplicate(&self) -> io::Result<File> {
++        let fd = if self.fd < 0 {
++            -1
++        } else {
++            let p = self.path.as_str();
++            check(abi::syscall3(abi::SYS_OPEN, p.as_ptr() as u64, p.len() as u64, 0))? as i64
++        };
++        Ok(File { fd, path: self.path.clone(), append: self.append, locked: crate::cell::Cell::new(false) })
++    }
++
++    /// FAT32 keeps no permission bits; the OS's own rights decide.
++    pub fn set_permissions(&self, _perm: FilePermissions) -> io::Result<()> {
++        Ok(())
++    }
++
++    pub fn set_times(&self, _times: FileTimes) -> io::Result<()> {
++        unsupported()
++    }
++}
++
++impl Drop for File {
++    fn drop(&mut self) {
++        let _ = self.unlock();
++        if self.fd >= 0 {
++            abi::syscall3(abi::SYS_CLOSE, self.fd as u64, 0, 0);
++        }
++    }
++}
++
++impl fmt::Debug for File {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("File").field("fd", &self.fd).field("path", &self.path).finish()
++    }
++}
++
++impl DirBuilder {
++    pub fn new() -> DirBuilder {
++        DirBuilder {}
++    }
++
++    pub fn mkdir(&self, p: &Path) -> io::Result<()> {
++        check(sys_create(text(p)?, true)).map(|_| ())
++    }
++}
++
++/// The entries of a folder (the OS lists names one per line, `/` after a folder). The old copies kept while a file
++/// is replaced are put back first and never listed.
++pub fn readdir(p: &Path) -> io::Result<ReadDir> {
++    let path = text(p)?;
++    if !attr(path)?.dir {
++        return Err(io::ErrorKind::NotADirectory.into());
++    }
++    let mut buf = vec![0u8; 16 * 1024];
++    loop {
++        let n = check(abi::syscall4(
++            abi::SYS_LIST,
++            path.as_ptr() as u64,
++            path.len() as u64,
++            buf.as_mut_ptr() as u64,
++            buf.len() as u64,
++        ))? as usize;
++        if n < buf.len() {
++            buf.truncate(n);
++            break;
++        }
++        let bigger = buf.len() * 4;
++        buf = vec![0u8; bigger];
++    }
++    let list = crate::str::from_utf8(&buf).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
++    let mut healed = false;
++    for line in list.lines() {
++        if let Some(base) = line.strip_suffix(OLD) {
++            let mut full = String::from(path.trim_end_matches('/'));
++            full.push('/');
++            full.push_str(base);
++            heal(&full);
++            healed = true;
++        }
++    }
++    if healed {
++        return readdir(p);
++    }
++    let mut entries = Vec::new();
++    for line in list.lines() {
++        let line = line.trim_end_matches('\0');
++        if line.is_empty() || line == "./" || line == "../" {
++            continue;
++        }
++        let (name, dir) = match line.strip_suffix('/') {
++            Some(n) => (n, true),
++            None => (line, false),
++        };
++        entries.push(DirEntry { root: p.to_path_buf(), name: String::from(name), dir });
++    }
++    Ok(ReadDir { root: p.to_path_buf(), entries: entries.into_iter() })
++}
++
++pub fn unlink(p: &Path) -> io::Result<()> {
++    let path = text(p)?;
++    if attr(path)?.dir {
++        return Err(io::ErrorKind::IsADirectory.into());
++    }
++    check(sys_remove(path)).map(|_| ())
++}
++
++/// Renames `old` to `new`, replacing a file or an empty folder `new` (see the module documentation).
++pub fn rename(old: &Path, new: &Path) -> io::Result<()> {
++    let (from, to) = (text(old)?, text(new)?);
++    attr(from)?;
++    match attr(to) {
++        Err(e) if e.kind() == io::ErrorKind::NotFound => return check(sys_rename(from, to)).map(|_| ()),
++        Err(e) => return Err(e),
++        Ok(a) if a.dir => {
++            rmdir(new)?;
++            return check(sys_rename(from, to)).map(|_| ());
++        }
++        Ok(_) => {}
++    }
++    let keep = old_copy(to);
++    if sys_stat(&keep) >= 0 {
++        check(sys_remove(&keep))?;
++    }
++    check(sys_rename(to, &keep))?;
++    if let Err(e) = check(sys_rename(from, to)) {
++        sys_rename(&keep, to);
++        return Err(e);
++    }
++    let _ = sys_remove(&keep);
++    Ok(())
++}
++
++pub fn rename_noreplace(old: &Path, new: &Path) -> io::Result<()> {
++    let (from, to) = (text(old)?, text(new)?);
++    attr(from)?;
++    // The OS refuses a name that exists, which is what this call wants.
++    check(sys_rename(from, to)).map(|_| ())
++}
++
++pub fn set_perm(p: &Path, _perm: FilePermissions) -> io::Result<()> {
++    stat(p).map(|_| ())
++}
++
++pub fn set_perm_nofollow(p: &Path, perm: FilePermissions) -> io::Result<()> {
++    set_perm(p, perm)
++}
++
++pub fn set_times(_p: &Path, _times: FileTimes) -> io::Result<()> {
++    unsupported()
++}
++
++pub fn set_times_nofollow(_p: &Path, _times: FileTimes) -> io::Result<()> {
++    unsupported()
++}
++
++pub fn rmdir(p: &Path) -> io::Result<()> {
++    let path = text(p)?;
++    if !attr(path)?.dir {
++        return Err(io::ErrorKind::NotADirectory.into());
++    }
++    check(sys_remove(path)).map(|_| ())
++}
++
++pub fn remove_dir_all(path: &Path) -> io::Result<()> {
++    crate::sys::fs::common::remove_dir_all(path)
++}
++
++pub fn exists(p: &Path) -> io::Result<bool> {
++    match attr(text(p)?) {
++        Ok(_) => Ok(true),
++        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
++        Err(e) => Err(e),
++    }
++}
++
++/// FAT32 has no links: every path is "not a link".
++pub fn readlink(p: &Path) -> io::Result<PathBuf> {
++    stat(p)?;
++    Err(io::const_error!(io::ErrorKind::InvalidInput, "not a symbolic link"))
++}
++
++pub fn symlink(_original: &Path, _link: &Path) -> io::Result<()> {
++    unsupported()
++}
++
++pub fn link(_src: &Path, _dst: &Path) -> io::Result<()> {
++    unsupported()
++}
++
++pub fn stat(p: &Path) -> io::Result<FileAttr> {
++    attr(text(p)?)
++}
++
++pub fn lstat(p: &Path) -> io::Result<FileAttr> {
++    stat(p)
++}
++
++/// There are no links and no current folder: the path made absolute (`.` and `..` folded), if it exists.
++pub fn canonicalize(p: &Path) -> io::Result<PathBuf> {
++    if !p.is_absolute() {
++        return Err(io::const_error!(io::ErrorKind::InvalidInput, "the OS has no current folder"));
++    }
++    let abs = crate::path::absolute(p)?;
++    let mut out = PathBuf::from("/");
++    for c in abs.components() {
++        match c {
++            crate::path::Component::ParentDir => {
++                out.pop();
++            }
++            crate::path::Component::Normal(n) => out.push(n),
++            _ => {}
++        }
++    }
++    stat(&out)?;
++    Ok(out)
++}
++
++pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
++    crate::sys::fs::common::copy(from, to)
++}
+diff --git a/std/src/sys/fs/mod.rs b/std/src/sys/fs/mod.rs
+index 4f8dcce..11f82ae 100644
+--- a/std/src/sys/fs/mod.rs
++++ b/std/src/sys/fs/mod.rs
+@@ -24,6 +24,10 @@ cfg_select! {
+         use windows as imp;
+         pub use windows::{junction_point, symlink_inner};
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        use cyber as imp;
++    }
+     target_os = "hermit" => {
+         mod hermit;
+         use hermit as imp;
+diff --git a/std/src/sys/io/error/cyber.rs b/std/src/sys/io/error/cyber.rs
+new file mode 100644
+index 0000000..3373f9c
+--- /dev/null
++++ b/std/src/sys/io/error/cyber.rs
+@@ -0,0 +1,67 @@
++//! Errors of the OS system calls (P6-TUF-89 step 3). A call gives a negative number on failure; `std` keeps its
++//! absolute value as the "raw OS error", so `io::Error::raw_os_error()` is `Some(3)` for "nu exista" (-3).
++//! The table is the one in `cyber_user::error_text` (user/src/lib.rs of the cyber-universe repo).
++
++use crate::fmt;
++use crate::io::ErrorKind;
++
++/// The OS has no `errno`: every call returns its own error.
++pub fn errno() -> i32 {
++    0
++}
++
++/// No call is cut by a signal (the OS has none).
++pub fn is_interrupted(_code: i32) -> bool {
++    false
++}
++
++pub fn decode_error_kind(code: i32) -> ErrorKind {
++    match code {
++        1 => ErrorKind::InvalidInput,
++        2 => ErrorKind::InvalidInput,
++        3 | 21 => ErrorKind::NotFound,
++        4 => ErrorKind::IsADirectory,
++        7 => ErrorKind::AlreadyExists,
++        8 => ErrorKind::ReadOnlyFilesystem,
++        9 => ErrorKind::DirectoryNotEmpty,
++        10 => ErrorKind::StorageFull,
++        17 => ErrorKind::TimedOut,
++        18 => ErrorKind::ConnectionRefused,
++        19 => ErrorKind::NetworkUnreachable,
++        20 => ErrorKind::ConnectionReset,
++        22 => ErrorKind::OutOfMemory,
++        24 => ErrorKind::PermissionDenied,
++        28 => ErrorKind::FileTooLarge,
++        _ => ErrorKind::Uncategorized,
++    }
++}
++
++/// The OS's own text, in Romanian, as the programs of the OS show it.
++pub fn error_string(code: i32) -> &'static str {
++    match code {
++        1 => "argument invalid",
++        2 => "adresa invalida",
++        3 => "nu exista",
++        4 => "e director",
++        5 => "descriptor inchis",
++        6 => "prea multe fisiere deschise",
++        7 => "exista deja",
++        8 => "discul nu e marcat pentru scriere",
++        9 => "directorul nu e gol",
++        10 => "nu mai e loc pe disc",
++        17 => "nu a raspuns la timp",
++        18 => "conexiune refuzata sau intrerupta",
++        19 => "reteaua nu are adresa",
++        20 => "conexiune inchisa",
++        21 => "numele nu exista",
++        22 => "memorie insuficienta",
++        23 => "alte fire ale programului ruleaza",
++        24 => "nepermis (in afara promisiunilor sau drepturilor programului)",
++        28 => "fisierul de setari e prea mare pentru acest program",
++        _ => "eroare",
++    }
++}
++
++pub fn format_error(code: i32, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++    f.write_str(error_string(code))
++}
 diff --git a/std/src/sys/io/error/mod.rs b/std/src/sys/io/error/mod.rs
-index a56030f..2d8084f 100644
+index a56030f..a7d8248 100644
 --- a/std/src/sys/io/error/mod.rs
 +++ b/std/src/sys/io/error/mod.rs
-@@ -31,7 +31,7 @@ cfg_select! {
+@@ -31,6 +31,10 @@ cfg_select! {
          mod xous;
          pub use xous::*;
      }
--    any(target_os = "vexos", target_family = "wasm", target_os = "zkvm", target_os = "trusty") => {
-+    any(target_os = "vexos", target_family = "wasm", target_os = "zkvm", target_os = "trusty", target_os = "cyber") => {
++    target_os = "cyber" => {
++        mod cyber;
++        pub use cyber::*;
++    }
+     any(target_os = "vexos", target_family = "wasm", target_os = "zkvm", target_os = "trusty") => {
          mod generic;
          pub use generic::*;
-     }
 diff --git a/std/src/sys/pal/cyber/abi.rs b/std/src/sys/pal/cyber/abi.rs
 new file mode 100644
-index 0000000..f3db591
+index 0000000..0a20338
 --- /dev/null
 +++ b/std/src/sys/pal/cyber/abi.rs
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,145 @@
 +//! The system calls `std` uses and the program's first code (`_start`).
 +//! Numbers and meanings: kernel/src/syscall/README.md (cyber-universe repo); the same as the `cyber_user` library.
 +
@@ -223,12 +974,27 @@ index 0000000..f3db591
 +pub const SYS_WRITE: u64 = 1;
 +pub const SYS_YIELD: u64 = 2;
 +pub const SYS_SLEEP_MS: u64 = 3;
++pub const SYS_OPEN: u64 = 4;
++pub const SYS_READ: u64 = 5;
++pub const SYS_CLOSE: u64 = 6;
++pub const SYS_STAT: u64 = 7;
++pub const SYS_LIST: u64 = 14;
 +pub const SYS_TIME: u64 = 15;
 +pub const SYS_SYSINFO: u64 = 17;
++pub const SYS_CREATE: u64 = 19;
++pub const SYS_REMOVE: u64 = 20;
 +pub const SYS_READ_LINE: u64 = 44;
 +pub const SYS_RANDOM: u64 = 32;
 +pub const SYS_MEM_MAP: u64 = 35;
 +pub const SYS_MEM_UNMAP: u64 = 36;
++pub const SYS_RENAME: u64 = 33;
++pub const SYS_SYNC: u64 = 34;
++pub const SYS_SEEK: u64 = 55;
++pub const SYS_TRUNCATE: u64 = 56;
++
++/// Negative results the file calls give (the rest: `sys::io::error::cyber`).
++pub const E_NOT_FOUND: i64 = -3;
++pub const E_IS_DIR: i64 = -4;
 +
 +/// The most bytes one `write` takes (the kernel refuses more).
 +pub const WRITE_MAX: usize = 64 * 1024;
@@ -242,6 +1008,17 @@ index 0000000..f3db591
 +    // SAFETY: `syscall` enters the kernel, which checks every argument; only rax, rcx and r11 change.
 +    unsafe {
 +        asm!("syscall", inlateout("rax") nr as i64 => ret, in("rdi") a1, in("rsi") a2, in("rdx") a3,
++             lateout("rcx") _, lateout("r11") _, options(nostack))
++    }
++    ret
++}
++
++#[inline(always)]
++pub fn syscall4(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> i64 {
++    let ret: i64;
++    // SAFETY: as `syscall3`, with the fourth argument in r10.
++    unsafe {
++        asm!("syscall", inlateout("rax") nr as i64 => ret, in("rdi") a1, in("rsi") a2, in("rdx") a3, in("r10") a4,
 +             lateout("rcx") _, lateout("r11") _, options(nostack))
 +    }
 +    ret
@@ -379,6 +1156,19 @@ index 88d9d42..8140964 100644
      target_os = "motor" => {
          mod motor;
          pub use self::motor::*;
+diff --git a/std/src/sys/path/unix_like.rs b/std/src/sys/path/unix_like.rs
+index aae61c9..8a2d5c9 100644
+--- a/std/src/sys/path/unix_like.rs
++++ b/std/src/sys/path/unix_like.rs
+@@ -84,7 +84,7 @@ pub(crate) fn absolute(path: &Path) -> io::Result<PathBuf> {
+ }
+ 
+ pub(crate) fn is_absolute(path: &Path) -> bool {
+-    if cfg!(any(unix, target_os = "hermit", target_os = "wasi", target_os = "motor")) {
++    if cfg!(any(unix, target_os = "hermit", target_os = "wasi", target_os = "motor", target_os = "cyber")) {
+         path.has_root()
+     } else {
+         path.has_root() && path.prefix().is_some()
 diff --git a/std/src/sys/random/cyber.rs b/std/src/sys/random/cyber.rs
 new file mode 100644
 index 0000000..e917d97
