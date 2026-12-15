@@ -283,8 +283,8 @@ pub fn identify() -> Vec<String> {
 // and BAR0 is reached only through the read-only, uncached window above.
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Pinned Cyber-GPU revision (kernel/Cargo.toml), shown in the report.
-pub const CYBER_GPU_REV: &str = "408c69c";
+/// Pinned Cyber-GPU revision, shown in the reports. Taken from kernel/Cargo.toml at build time (kernel/build.rs, P6-476).
+pub const CYBER_GPU_REV: &str = env!("CYBER_GPU_REV");
 
 /// P6-85 (C-116): the line for a board the library knows only for reading (GA106, the ASUS TUF laptop).
 pub const GA106_READ_ONLY: &str =

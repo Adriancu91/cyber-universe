@@ -68,6 +68,9 @@ if [[ "$TIER" != toate ]]; then
         echo "treapta '$TIER': impartirea pe parti a esuat (tools/shard.py)" >&2; exit 2
     fi
 fi
+# P6-476: the texts that name the Cyber-GPU revision follow kernel/Cargo.toml (read here apart from kernel/build.rs).
+CYBER_GPU_REV="$(sed -n 's/^nvidia-ga104 = .*rev = "\([0-9a-f]\{7\}\)[0-9a-f]*".*/\1/p' "$ROOT/kernel/Cargo.toml")"
+[[ -n "$CYBER_GPU_REV" ]] || { echo "kernel/Cargo.toml: lipseste rev-ul cyber-gpu" >&2; exit 2; }
 index=0
 while IFS='|' read -r name features ending expects screenshot qextra; do
     name="$(trim "$name")"
@@ -168,6 +171,7 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
     mon=""
     if [[ "$qextra" == *mon=* ]]; then mon="${qextra#*mon=}"; qextra="${qextra%%mon=*}"; fi
     qextra="${qextra//\{BUILD\}/$BUILD}"   # {BUILD} = the build directory (for disk images)
+    expects="${expects//\{CYBER_GPU_REV\}/$CYBER_GPU_REV}"   # P6-476: the rev pinned in kernel/Cargo.toml
     # shellcheck disable=SC2206
     [[ -n "$qextra" ]] && QARGS+=($qextra)
     PY=(--iso "$iso" --log "$BUILD/serial-$name.log" --timeout "$stimeout" --expect-exit "$ending")
