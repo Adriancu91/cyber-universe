@@ -7,6 +7,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Ultima sesiune
 - **2026-12-16 00:35 RO** — sesiune programată, fără Adrian. Două predări unite, nimic nou pentru placă:
+  - **CI 726 (codul `31cf17b`): toate testele verzi; jobul `release` stătea la coadă la sfârșitul sesiunii** → când apare `os-726`, `GATA DE TEST` în hub + `RELEASES_PASTRATE.md`.
   - **P6-486** (`ac3c8b0`): `std::fs` + `std::path` de la laborator (`wip/tuf-std` `de41c2b`); QEMU 5 / 5.
   - **P6-487** (`34d500d`): a șasea predare Navigator (hub `f213ab94`): `js/` la zi + crate-ul nou `pagina/` (`cyber_pagina`), cu pas de CI;
     test262 48 954 / 48 974. Cifrele WPT nu le-am putut verifica (copia WPT nu e accesibilă sesiunii). Legarea de `web/` = laboratorul.
