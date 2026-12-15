@@ -6,21 +6,18 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-15 12:35 – ~14:25 RO** — sesiune programată, fără Adrian. Fără comandă nouă; singurul lucru liber = a patra
-  PREDARE a Navigatorului (C-199) = **P6-479**: `js/` = hub `271017eb`, la octet (+ `js/README.md`). Testele proprii trec,
-  construirea pentru nucleu merge, test262 pe copie 48 941 / 48 974 = 99,9 % (ca în predare), viteza 4 151 → 1 091 ms față
-  de copia veche. Nelegat de `web/` (N3b = nota centrului). Nimic nou pentru placă, niciun scenariu QEMU (nucleul neschimbat).
-  Push-ul a așteptat CI-ul pe `c9ccd3a` (un push l-ar fi anulat): VERDE la 14:17, toate părțile.
-- **2026-12-15 08:35 – ~11:40 RO** — sesiune programată, fără Adrian. CI pe `e7542c1` VERDE. Nota centrului C-197 (15 dec
-  07:05: proba `cand-708a`, lista liberă P1 NU) = **P6-477** `[candidat]`: alocatorul nucleului are liste pe mărimi până la
-  4 MiB (înainte 4 KiB) și nu le mai golește la fiecare creștere a heap-ului. Pe codul real al pasului, în SIMULARE:
-  1,96–3,23 milioane → ~2 000 de noduri pe pas (pragul 10 000, neschimbat). Rând nou în raport: `alocatorul pe pas (P6-477): …
-  MERGE / NU MERGE`, plus cererile din lista ordonată pe mărimi. QEMU `memorie`, `kronos-gpu-antrenare-513-pasi` și 9 regresii.
-  Proba: `ceas 60`, `ore-max 1`, `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000`. Predicția: planul P6-477.
-  Apoi **P6-478** `[candidat]`: predarea Cyber-GPU `0fc1265` (457 → 53 de blocuri mari pe pas), QEMU `boot`, `gpu`, `memorie`,
-  `kronos-gpu-antrenare-513-q8-pmax`. Proba se face pe commit-ul P6-478 (are și P6-477); `cbdeee5` = `cand-708b` are doar P6-477.
-  Cunoscut: un bloc peste 4 MiB merge tot prin lista ordonată (~1 400 de noduri la 700 de găuri); dacă P1 iese NU pe placă,
-  rândul pe mărimi spune câte sunt, iar pasul următor e o structură care nu parcurge (arbore).
+- **2026-12-15 14:35 – ~15:45 RO** — sesiune programată, fără Adrian. Bancul TUF roșu pe `c9ccd3a` (`profil`, `prima-pornire`;
+  CI-ul GitHub verde) = **P6-480** (`1df365b`, fără `[candidat]`). Nu alocatorul: ceasul nucleului era calibrat dintr-o singură
+  fereastră de 10 ms; pe o gazdă ocupată bătea până la 56 pe secundă în loc de 100, până la repornire. Acum: cea mai scurtă
+  din 3–20 de ferestre de 50 ms, pentru perioada APIC și pentru TSC. Pragurile auto-testului neschimbate. Sub încărcare (6 procese
+  pe 2 nuclee) 1 din 6 scenarii trecute înainte, 16 din 22 după; la 2 procese 8 din 8. Un scenariu picat spune acum pe primul
+  rând de ce (`MOTIV: …`), deci nota de pe TUF îl va arăta. QEMU: 12 scenarii trecute.
+  **NEDOVEDIT:** că rularea de pe TUF a picat exact din asta (jurnalul ei nu e în hub; semnătura e aceeași).
+  **Pe placă (DEDUS din rapoarte, nemăsurat):** ceasul APIC de pe workstation bătea cu ~3,5 % prea rar; de la `1df365b` `ceas`,
+  `ore-max` și limitele în secunde țin cât scrie. `cand-708c` NU are schimbarea.
+- **Pe placă, 15 dec 15:14:** `cand-708c` (P6-477 + P6-478) **TRECE**: mediana 0 noduri pe pas, cel mult 57 862; heap +8 MiB;
+  20 000 / 20 000. Centrul a pornit 1.5 la 15:25.
+- Sesiunile 15 dec 12:35 (P6-479) și 08:35 (P6-477 / P6-478): `docs/jurnal/2026-12.md`.
 - Sesiunile 15 dec 04:35 (P6-476, os-708), 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
@@ -45,7 +42,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe commit-ul P6-479 (un roșu = întâi aici), apoi rezultatul probei P6-477 / P6-478 (`cand-708c`); `e7542c1` (P6-476) VERDE; `05b40a3` (P6-458 … P6-475) VERDE. C-198 **4.6 gata** (P6-475;
+  **Sesiunea următoare:** CI pe `1df365b` (rularea 721; un roșu = întâi aici) și prima rulare TUF pe el (dacă e roșie, rândul
+  `MOTIV:` din `rosu-main.md` spune de ce); apoi predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui. C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
