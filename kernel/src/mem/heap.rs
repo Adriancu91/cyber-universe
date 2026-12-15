@@ -116,8 +116,8 @@ struct Heap {
     /// P6-444 (C-197, the first night in the OS stopped silent at the end of 400 000 steps): the free block that the
     /// last release went into (always a node of the list, or null). A release above it starts its walk there instead
     /// of at the head, so freeing many blocks in address order (dropping a `Vec` of small boxes, the usual order) is
-    /// linear instead of ~N^2 / 2 nodes with the interrupts off. `alloc` clears it whenever it takes a node off the
-    /// list; every `insert` points it at the block the released range ended up in.
+    /// linear instead of ~N^2 / 2 nodes with the interrupts off. `alloc` moves it to the node before the one it takes off
+    /// the list; every `insert` points it at the block the released range ended up in.
     hint: *mut FreeBlock,
     /// P6-470: per-size lists of released blocks (list k holds blocks of exactly `class_size(k)` bytes; LIFO).
     bins: [*mut FreeBlock; CLASSES],
@@ -296,8 +296,9 @@ impl Heap {
                     if alloc_end <= end {
                         let next = (*cur).next;
                         if prev.is_null() { self.head = next } else { (*prev).next = next }
-                        // P6-444: `cur` leaves the list; the hint may have been it.
-                        self.hint = null_mut();
+                        // P6-444: `cur` leaves the list; the hint may have been it. P6-478 (Cyber-GPU note C-197, point 3):
+                        // `prev` stays on it, right below what is left of `cur`, so the two inserts below start there.
+                        self.hint = prev;
                         if alloc_start > start {
                             self.insert(start, alloc_start - start);
                         }
