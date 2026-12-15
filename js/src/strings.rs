@@ -441,7 +441,7 @@ pub fn replace_all(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
     let rv = arg(args, 1);
     if matches!(sv, Value::Obj(_)) {
         if is_regexp(vm, &sv)? {
-            let flags = vm.get_v(&sv, &PropKey::from_str("flags"))?;
+            let flags = vm.get_v(&sv, &vm.key("flags"))?;
             if flags.is_nullish() {
                 return vm.type_error("flags is null or undefined");
             }
@@ -567,7 +567,7 @@ pub fn match_all(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
     require_coercible(vm, &t, "matchAll")?;
     let rx = arg(args, 0);
     if matches!(rx, Value::Obj(_)) && is_regexp(vm, &rx)? {
-        let flags = vm.get_v(&rx, &PropKey::from_str("flags"))?;
+        let flags = vm.get_v(&rx, &vm.key("flags"))?;
         if flags.is_nullish() {
             return vm.type_error("flags is null or undefined");
         }
@@ -655,9 +655,9 @@ html!(sup, "sup", "");
 pub fn raw(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let subs = if args.len() > 1 { &args[1..] } else { &[] };
     let cooked = vm.to_object(&arg(args, 0))?;
-    let r = vm.get(cooked, &PropKey::from_str("raw"))?;
+    let r = vm.get(cooked, &vm.key("raw"))?;
     let lits = vm.to_object(&r)?;
-    let l = vm.get(lits, &PropKey::from_str("length"))?;
+    let l = vm.get(lits, &vm.key("length"))?;
     let count = vm.to_length(&l)?;
     if count <= 0.0 {
         return Ok(Value::str(""));

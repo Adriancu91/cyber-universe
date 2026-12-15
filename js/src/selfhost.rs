@@ -111,7 +111,7 @@ fn h_async_from_sync(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
     if !matches!(it, Value::Obj(_)) {
         return vm.type_error("Result of the Symbol.iterator method is not an object");
     }
-    let next = vm.get_v(&it, &PropKey::from_str("next"))?;
+    let next = vm.get_v(&it, &vm.key("next"))?;
     let p = vm.intr.async_from_sync_proto;
     let o = vm.new_object(p);
     if let Some(x) = vm.obj_mut(o) {
@@ -128,7 +128,7 @@ fn h_array_create(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> 
     }
     let a = vm.new_array(Vec::new());
     if n > 0.0 {
-        vm.set(a, PropKey::from_str("length"), Value::Num(n), Value::Obj(a))?;
+        vm.set(a, vm.key("length"), Value::Num(n), Value::Obj(a))?;
     }
     Ok(Value::Obj(a))
 }
@@ -191,7 +191,7 @@ pub fn setup(vm: &mut Vm) {
         *data = impl_fn;
     }
     let g = vm.global;
-    let ac = vm.get(g, &PropKey::from_str("Array")).ok();
+    let ac = vm.get(g, &vm.key("Array")).ok();
     if let Some(Value::Obj(ac)) = ac {
         if let Some(o) = vm.obj_mut(ac) {
             o.props.insert(PropKey::from_str("fromAsync"), Prop::data(Value::Obj(w), true, false, true));

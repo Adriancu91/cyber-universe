@@ -1,9 +1,10 @@
 //! Objects in an arena with indices (ECMA-262 6.1.7, 10.1): property storage, descriptors, the kinds of
 //! objects, and the garbage collector's view of them.
 
+use crate::hashindex::HashIndex;
 use crate::value::{JsStr, ObjId, PropKey, SymId, Value};
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use core::cell::Cell;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 
@@ -63,12 +64,12 @@ impl Desc {
     }
 }
 
-/// Ordered property storage: insertion order kept; a B-tree index only once there are more than `SMALL` places
+/// Ordered property storage: insertion order kept; a hash index only once there are more than `SMALL` places
 /// (most objects are small, and scanning them is faster than building an index).
 #[derive(Clone, Debug, Default)]
 pub struct PropMap {
     entries: Vec<Option<(PropKey, Prop)>>,
-    index: Option<Box<BTreeMap<PropKey, u32>>>,
+    index: Option<Box<HashIndex>>,
     live: u32,
     /// How many keys are array indices (lets array writes skip prototypes without index properties).
     indices: u32,
@@ -81,7 +82,7 @@ impl PropMap {
     #[inline]
     pub fn find(&self, k: &PropKey) -> Option<usize> {
         match &self.index {
-            Some(ix) => ix.get(k).map(|i| *i as usize),
+            Some(ix) => ix.find(k.hash(), |i| matches!(self.entries.get(i), Some(Some((x, _))) if x == k)),
             None => self.entries.iter().position(|e| matches!(e, Some((x, _)) if x == k)),
         }
     }
@@ -92,6 +93,41 @@ impl PropMap {
             return self.get(&PropKey::Str(k.clone()));
         }
         self.entries.iter().flatten().find_map(|(x, p)| matches!(x, PropKey::Str(x) if x == k).then_some(p))
+    }
+    /// `find_str`, looking first at the place in `hint` (and noting there the place found).
+    #[inline]
+    pub fn find_hint(&self, k: &JsStr, hint: Option<&Cell<u32>>) -> Option<&Prop> {
+        let i = self.place_hint(k, hint)?;
+        self.entries.get(i)?.as_ref().map(|(_, p)| p)
+    }
+    #[inline]
+    pub fn find_hint_mut(&mut self, k: &JsStr, hint: Option<&Cell<u32>>) -> Option<&mut Prop> {
+        let i = self.place_hint(k, hint)?;
+        self.entries.get_mut(i)?.as_mut().map(|(_, p)| p)
+    }
+    #[inline]
+    fn place_hint(&self, k: &JsStr, hint: Option<&Cell<u32>>) -> Option<usize> {
+        if let Some(h) = hint {
+            let i = h.get() as usize;
+            if matches!(self.entries.get(i), Some(Some((PropKey::Str(x), _))) if x.ptr_eq(k)) {
+                return Some(i);
+            }
+        }
+        let i = match &self.index {
+            Some(ix) => ix.find(k.hash(), |i| matches!(self.entries.get(i), Some(Some((PropKey::Str(x), _))) if x == k))?,
+            None => self.entries.iter().position(|e| matches!(e, Some((PropKey::Str(x), _)) if x == k))?,
+        };
+        if let Some(h) = hint {
+            h.set(i as u32);
+        }
+        Some(i)
+    }
+    /// How many places there are (the place of the next new property).
+    pub fn places(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn reserve(&mut self, n: usize) {
+        self.entries.reserve_exact(n);
     }
     /// The property at place `i`, if its key is the string `k`.
     #[inline]
@@ -122,11 +158,15 @@ impl PropMap {
                 return;
             }
         }
+        self.insert_new(k, p);
+    }
+    /// Adds a property known to be absent.
+    pub fn insert_new(&mut self, k: PropKey, p: Prop) {
         if k.array_index().is_some() {
             self.indices += 1;
         }
         if let Some(ix) = &mut self.index {
-            ix.insert(k.clone(), self.entries.len() as u32);
+            ix.insert(k.hash(), self.entries.len());
         }
         self.entries.push(Some((k, p)));
         self.live += 1;
@@ -135,8 +175,15 @@ impl PropMap {
         }
     }
     fn reindex(&mut self) {
-        self.index = (self.entries.len() > SMALL)
-            .then(|| Box::new(self.entries.iter().enumerate().filter_map(|(i, e)| e.as_ref().map(|(k, _)| (k.clone(), i as u32))).collect()));
+        self.index = (self.entries.len() > SMALL).then(|| {
+            let mut ix = HashIndex::default();
+            for (i, e) in self.entries.iter().enumerate() {
+                if let Some((k, _)) = e {
+                    ix.insert(k.hash(), i);
+                }
+            }
+            Box::new(ix)
+        });
     }
     pub fn index_count(&self) -> u32 {
         self.indices
@@ -144,7 +191,7 @@ impl PropMap {
     pub fn remove(&mut self, k: &PropKey) -> bool {
         let Some(i) = self.find(k) else { return false };
         if let Some(ix) = &mut self.index {
-            ix.remove(k);
+            ix.remove(k.hash(), i);
         }
         if k.array_index().is_some() {
             self.indices -= 1;
@@ -253,12 +300,12 @@ pub enum Kind {
     IterWrap { it: Value, next: Value },
     /// %RegExpStringIteratorPrototype% instances (22.2.9).
     RegExpStringIter { r: ObjId, s: JsStr, global: bool, full: bool, done: bool },
-    Map(Vec<Option<(Value, Value)>>),
-    Set(Vec<Option<Value>>),
-    WeakMap(Vec<Option<(Value, Value)>>),
-    WeakSet(Vec<Option<Value>>),
-    /// Map / Set iterators: (collection, next index, 0 keys / 1 values / 2 entries, Set iterator?).
-    CollIter { obj: Option<ObjId>, next: u32, kind: u8, set: bool },
+    Map(Coll<(Value, Value)>),
+    Set(Coll<Value>),
+    WeakMap(Coll<(Value, Value)>),
+    WeakSet(Coll<Value>),
+    /// Map / Set iterators: (collection, cursor (see `Coll`), 0 keys / 1 values / 2 entries, Set iterator?).
+    CollIter { obj: Option<ObjId>, next: u64, kind: u8, set: bool },
     WeakRef(Value),
     /// FinalizationRegistry: the cleanup callback and the (target, held value, unregister token) cells.
     FinReg { cleanup: Value, cells: Vec<(Value, Value, Value)> },
@@ -278,12 +325,91 @@ pub enum Kind {
     ImportRef { env: crate::vm::EnvId, slot: u32 },
     /// An object made by JSON.rawJSON ([[IsRawJSON]]).
     RawJson,
+    /// A module source object (source phase imports), with its class name.
+    ModuleSource(JsStr),
     /// A ShadowRealm object: the index of its realm.
     ShadowRealm(u32),
     /// A wrapped function exotic object (ShadowRealm): calls cross realms with wrapped values.
     Wrapped { target: ObjId },
     /// A module namespace exotic object (10.4.6).
     Namespace(Box<crate::module::Namespace>),
+}
+
+/// The entries of a keyed collection in insertion order (holes = deleted), found through a hash index.
+pub struct Coll<T> {
+    pub list: Vec<Option<T>>,
+    pub index: HashIndex,
+    pub live: usize,
+    /// The number of each place of `list`, in order, once places have been taken out (until then the number is the
+    /// place itself). A cursor is such a number: it stays good when the list is made shorter.
+    numbers: Option<Vec<u64>>,
+    /// The number of the next entry.
+    next: u64,
+}
+
+impl<T> Default for Coll<T> {
+    fn default() -> Self {
+        Coll { list: Vec::new(), index: HashIndex::default(), live: 0, numbers: None, next: 0 }
+    }
+}
+
+impl<T> Coll<T> {
+    pub fn get(&self, i: usize) -> Option<&T> {
+        self.list.get(i)?.as_ref()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.list.iter().flatten()
+    }
+    pub fn push(&mut self, hash: u32, e: T) {
+        self.index.insert(hash, self.list.len());
+        self.list.push(Some(e));
+        self.live += 1;
+        if let Some(n) = &mut self.numbers {
+            n.push(self.next);
+        }
+        self.next += 1;
+    }
+    /// Takes out entry `i`; when most places are empty, the list is made anew without them (`hash_of` gives the
+    /// hashes for the new index).
+    pub fn remove(&mut self, hash: u32, i: usize, hash_of: impl Fn(&T) -> u32) {
+        let Some(e) = self.list.get_mut(i) else { return };
+        if e.take().is_none() {
+            return;
+        }
+        self.index.remove(hash, i);
+        self.live -= 1;
+        if self.list.len() < 64 || self.live * 2 > self.list.len() {
+            return;
+        }
+        let old = core::mem::take(&mut self.list);
+        let numbers = self.numbers.take();
+        let mut kept = Vec::with_capacity(self.live + 1);
+        self.index.clear();
+        for (i, e) in old.into_iter().enumerate() {
+            if let Some(e) = e {
+                self.index.insert(hash_of(&e), self.list.len());
+                self.list.push(Some(e));
+                kept.push(numbers.as_ref().map_or(i as u64, |n| n[i]));
+            }
+        }
+        self.numbers = Some(kept);
+    }
+    pub fn clear(&mut self) {
+        self.list.clear();
+        self.index.clear();
+        self.live = 0;
+        self.numbers = Some(Vec::new());
+    }
+    /// The first entry whose number is `cursor` or more, with the cursor after it.
+    pub fn next_from(&self, cursor: u64) -> Option<(u64, &T)> {
+        let start = match &self.numbers {
+            Some(n) => n.partition_point(|x| *x < cursor),
+            None => cursor as usize,
+        };
+        let i = (start..self.list.len()).find(|i| self.list[*i].is_some())?;
+        let number = self.numbers.as_ref().map_or(i as u64, |n| n[i]);
+        Some((number + 1, self.list.get(i)?.as_ref()?))
+    }
 }
 
 pub struct Object {
@@ -347,14 +473,14 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
         Kind::Generator(g) => g.trace(out, envs),
         Kind::Promise(p) => p.trace(out),
         Kind::Map(m) => {
-            for (k, v) in m.iter().flatten() {
+            for (k, v) in m.iter() {
                 out.push(k.clone());
                 out.push(v.clone());
             }
         }
-        Kind::Set(s) | Kind::WeakSet(s) => out.extend(s.iter().flatten().cloned()),
+        Kind::Set(s) | Kind::WeakSet(s) => out.extend(s.iter().cloned()),
         Kind::WeakMap(m) => {
-            for (k, v) in m.iter().flatten() {
+            for (k, v) in m.iter() {
                 out.push(k.clone());
                 out.push(v.clone());
             }
@@ -370,7 +496,7 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
             }
         }
         Kind::TypedArray(v) | Kind::DataView(v) => out.push(Value::Obj(v.buf)),
-        Kind::Array(e) => out.extend(e.iter().filter(|v| !matches!(v, Value::Empty)).cloned()),
+        Kind::Array(e) => out.extend(e.iter().filter(|v| matches!(v, Value::Obj(_))).cloned()),
         Kind::RegExpStringIter { r, .. } => out.push(Value::Obj(*r)),
         Kind::IterHelper(h) => h.trace(out),
         Kind::DisposableStack { stack, .. } | Kind::AsyncDisposableStack { stack, .. } => out.push(Value::Obj(*stack)),
@@ -395,7 +521,11 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
 
 fn trace_slot(s: &Slot, out: &mut Vec<Value>) {
     match s {
-        Slot::Data(v) => out.push(v.clone()),
+        Slot::Data(v) => {
+            if let Value::Obj(_) = v {
+                out.push(v.clone());
+            }
+        }
         Slot::Accessor { get, set } => {
             if let Some(g) = get {
                 out.push(Value::Obj(*g));

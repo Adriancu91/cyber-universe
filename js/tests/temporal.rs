@@ -94,3 +94,44 @@ print(n > 10000, bad);
 "#;
     assert_eq!(run(src), "true 0");
 }
+
+/// A host that lives in Romania.
+#[derive(Default)]
+struct Bucharest(String);
+impl Host for Bucharest {
+    fn print(&mut self, t: &str) {
+        self.0.push_str(t);
+        self.0.push('\n');
+    }
+    fn time_zone(&mut self) -> Option<String> {
+        Some("Europe/Bucharest".into())
+    }
+}
+
+#[test]
+fn local_time_follows_the_named_zone() {
+    let mut e = Engine::new(Bucharest::default(), Limits::default());
+    e.eval_script(
+        "print(new Date(2026, 6, 1, 12).toISOString(), new Date(2026, 0, 1, 12).toISOString());
+         print(new Date(2026, 2, 29, 3, 30).toISOString(), new Date(2026, 9, 25, 3, 30).toISOString(), Temporal.Now.timeZoneId());",
+        "t.js",
+    )
+    .unwrap();
+    // Summer +3, winter +2; 29 March 03:30 does not exist (one hour later), 25 October 03:30 comes twice (the first).
+    assert_eq!(e.host().0, "2026-07-01T09:00:00.000Z 2026-01-01T10:00:00.000Z\n2026-03-29T01:30:00.000Z 2026-10-25T00:30:00.000Z Europe/Bucharest\n");
+}
+
+#[test]
+fn named_time_zones() {
+    let z = |s: &str| run(&format!("const z = (s, o) => Temporal.ZonedDateTime.from(s, o); print({s})"));
+    assert_eq!(z("z('2026-03-29[Europe/Bucharest]').hoursInDay, z('2026-10-25[europe/BUCHAREST]').hoursInDay, z('2026-01-01[europe/BUCHAREST]').timeZoneId"), "23 25 Europe/Bucharest");
+    assert_eq!(z("z('2026-03-28T03:30[Europe/Bucharest]').add({days: 1}), z('2026-10-25T03:30[Europe/Bucharest]', {disambiguation: 'later'}).offset"), "2026-03-29T04:30:00+03:00[Europe/Bucharest] +02:00");
+    // The transitions, also far after the last one written in the tables.
+    assert_eq!(z("z('2026-12-15[America/New_York]').getTimeZoneTransition('next'), z('2150-01-01[America/New_York]').getTimeZoneTransition('previous')"), "2027-03-14T03:00:00-04:00[America/New_York] 2149-11-02T01:00:00-05:00[America/New_York]");
+    // Midnight that does not exist; old local mean time; a zone without changes to come.
+    assert_eq!(z("z('2018-11-04[America/Sao_Paulo]'), z('1880-01-01[Europe/Bucharest]').offset, z('2026-01-01[Asia/Tokyo]').getTimeZoneTransition('next')"), "2018-11-04T01:00:00-02:00[America/Sao_Paulo] +01:44:24 null");
+    assert_eq!(z("z('2026-01-01[Asia/Calcutta]').equals(z('2026-01-01[Asia/Kolkata]')), z('2026-01-01[Europe/Oslo]').equals(z('2026-01-01[Europe/Berlin]')), z('2026-01-01[Etc/GMT]').equals(z('2026-01-01[UTC]'))"), "true false true");
+    assert_eq!(run("try { Temporal.ZonedDateTime.from('2026-03-29T03:30[Europe/Bucharest]', {disambiguation: 'reject'}) } catch (e) { print(e.name) } try { Temporal.ZonedDateTime.from('2026-01-01[Europe/Nowhere]') } catch (e) { print(e.name) }"), "RangeError\nRangeError");
+    // Every zone, at the ends of the representable range and around: no panic, sane offsets.
+    assert_eq!(run("let bad = 0; for (const n of ['Africa/Casablanca', 'Asia/Gaza', 'Antarctica/Troll', 'Pacific/Apia', 'Asia/Manila', 'America/Juneau', 'Europe/Dublin', 'Africa/Monrovia']) for (const ns of [-864n * 10n ** 19n, 864n * 10n ** 19n, 0n, 10n ** 18n, -(10n ** 18n) * 4n]) { const d = new Temporal.ZonedDateTime(ns, n); if (Math.abs(d.offsetNanoseconds) > 16 * 3600e9) bad++; d.getTimeZoneTransition('next'); d.getTimeZoneTransition('previous'); } print(bad)"), "0");
+}

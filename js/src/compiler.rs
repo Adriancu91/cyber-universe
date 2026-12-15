@@ -129,7 +129,8 @@ pub enum Op {
     ToNumeric,
     ToPropertyKey,
     TypeOf,
-    NewObject,
+    /// A new object, with room for this many properties.
+    NewObject(u32),
     NewArray,
     /// arr val -> arr
     ArrayPush,
@@ -159,6 +160,23 @@ pub enum Op {
     PushEnv(u32),
     PopEnv,
     CopyEnv,
+    /// Several instructions in one (see `fuse`): `a op b`, `a op k`, `a[b]`, `a.prop`, `a++` in a statement.
+    LocalLocalBin { a: Loc, hops: u8, slot: u16, op: BinOp },
+    LocalNumBin { a: Loc, k: i32, op: BinOp },
+    LocalLocalElem { a: Loc, hops: u8, slot: u16 },
+    LocalProp { a: Loc, prop: u32 },
+    LocalStep { a: Loc, up: bool },
+    /// The operand on the stack `op k`; global `op k`; a variable set to undefined; `g++` in a statement.
+    NumBin { k: i32, op: BinOp },
+    GlobalNumBin { name: u16, strict: bool, k: i32, op: BinOp },
+    ClearLocal { hops: u32, slot: u32 },
+    GlobalStep { name: u32, up: bool },
+    /// The function and `this` of a call: `x.prop(…)` with x on the stack or in a variable, `global(…)`.
+    Method(u32),
+    LocalMethod { a: Loc, prop: u32 },
+    GlobalCallee { name: u32, strict: bool },
+    /// `PopEnv` when nothing can have kept the environment.
+    FreeEnv,
     PushWith,
     PushHandler(u32),
     PopHandler,
@@ -348,6 +366,13 @@ pub struct Code {
     pub templates: Vec<Rc<TemplateLit>>,
     /// The scope of the function environment.
     pub fn_scope: u32,
+    /// Something may keep an environment of this code after its frame is gone (closures, `arguments`, `eval`,
+    /// generators). Otherwise the environments are given back as soon as the frame leaves them.
+    pub captures: bool,
+    /// The argument list itself is read after the parameters got their values.
+    pub needs_args: bool,
+    /// For each instruction: the place where it last found its property (a guess checked at every use).
+    pub hints: Vec<core::cell::Cell<u32>>,
 }
 
 pub struct FuncTemplate {
@@ -371,6 +396,49 @@ pub struct FuncTemplate {
 impl core::fmt::Debug for FuncTemplate {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         write!(f, "FuncTemplate({:?})", self.name)
+    }
+}
+
+/// A variable in short form (see `Op::GetLocal`).
+#[derive(Clone, Copy, Debug)]
+pub struct Loc {
+    pub hops: u8,
+    pub slot: u16,
+    pub name: u16,
+}
+
+impl Op {
+    /// The instruction a fused one stands in the place of.
+    pub fn first(self) -> Op {
+        match self {
+            Op::LocalLocalBin { a, .. } | Op::LocalNumBin { a, .. } | Op::LocalLocalElem { a, .. } | Op::LocalProp { a, .. } | Op::LocalMethod { a, .. } | Op::LocalStep { a, .. } => {
+                Op::GetLocal { hops: a.hops as u32, slot: a.slot as u32, name: a.name as u32 }
+            }
+            Op::NumBin { k, .. } => Op::Num(k as f64),
+            Op::GlobalNumBin { name, strict, .. } => Op::GetGlobal { name: name as u32, strict },
+            Op::ClearLocal { .. } => Op::Undef,
+            Op::Method(n) => Op::GetPropKeep(n),
+            Op::GlobalCallee { name, strict } => Op::GetGlobal { name, strict },
+            Op::GlobalStep { name, .. } => Op::ResolveGlobal(name),
+            other => other,
+        }
+    }
+}
+
+const _: () = assert!(core::mem::size_of::<Op>() <= 16);
+
+impl Code {
+    /// One line per instruction, then the inner functions.
+    pub fn dump(&self, name: &str, out: &mut String) {
+        out.push_str(&alloc::format!("== {name} (captures: {})\n", self.captures));
+        for (i, o) in self.ops.iter().enumerate() {
+            out.push_str(&alloc::format!("{i:5} {o:?}\n"));
+        }
+        for f in &self.funcs {
+            if let Some(c) = &*f.code.borrow() {
+                c.dump(&f.name.to_rust(), out);
+            }
+        }
     }
 }
 
@@ -404,6 +472,8 @@ enum Ctrl {
 }
 
 struct FnState {
+    /// The scope closed last (an index of `infos`).
+    popped_info: u32,
     scopes: Vec<CScope>,
     infos: Vec<ScopeInfo>,
     ops: Vec<Op>,
@@ -449,6 +519,8 @@ pub struct CompileError(pub String);
 
 pub struct Compiler {
     fns: Vec<FnState>,
+    /// The names of the compilation, one string each.
+    strings: alloc::collections::BTreeMap<String, JsStr>,
     /// Pending jumps of optional chains: (function depth, op index).
     chain: Vec<(usize, usize)>,
     /// Set just before compiling a named function expression: its name gets a binding inside it.
@@ -473,6 +545,7 @@ fn unsupported<T>(what: &str) -> CR<T> {
 impl FnState {
     fn new(strict: bool, is_arrow: bool, global: bool) -> FnState {
         FnState {
+            popped_info: u32::MAX,
             scopes: Vec::new(),
             infos: Vec::new(),
             ops: Vec::new(),
@@ -885,6 +958,61 @@ fn walk_stmt(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
     }
 }
 
+/// Puts one instruction in the place of the first of a few that often come together. The others stay where they
+/// are, so jumps between them still work; when the short way does not apply, the machine runs the first one as it
+/// was (`Op::first`) and goes on with them.
+fn fuse(ops: &mut [Op]) {
+    let local = |o: Option<&Op>| match o {
+        Some(Op::GetLocal { hops, slot, name }) => Some(Loc { hops: u8::try_from(*hops).ok()?, slot: u16::try_from(*slot).ok()?, name: u16::try_from(*name).ok()? }),
+        _ => None,
+    };
+    let whole = |x: f64| (x as i32 as f64 == x && !(x == 0.0 && x.is_sign_negative())).then_some(x as i32);
+    for i in 0..ops.len() {
+        let Some(a) = local(ops.get(i)) else {
+            let new = match (ops.get(i), ops.get(i + 1), ops.get(i + 2)) {
+                (Some(Op::Num(x)), Some(Op::Bin(op)), _) => whole(*x).map(|k| Op::NumBin { k, op: *op }),
+                (Some(Op::GetGlobal { name, strict }), Some(Op::Num(x)), Some(Op::Bin(op))) => match (whole(*x), u16::try_from(*name)) {
+                    (Some(k), Ok(name)) => Some(Op::GlobalNumBin { name, strict: *strict, k, op: *op }),
+                    _ => None,
+                },
+                (Some(Op::GetPropKeep(n)), Some(Op::Swap), _) => Some(Op::Method(*n)),
+                (Some(Op::GetGlobal { name, strict }), Some(Op::Undef), _) => Some(Op::GlobalCallee { name: *name, strict: *strict }),
+                (Some(Op::Undef), Some(Op::InitLocal { hops, slot }), _) => Some(Op::ClearLocal { hops: *hops, slot: *slot }),
+                (Some(Op::ResolveGlobal(n)), Some(Op::GetNameRef { name: a, .. }), Some(Op::ToNumeric)) if a == n => match (ops.get(i + 3), ops.get(i + 4), ops.get(i + 5)) {
+                    (Some(o @ (Op::Inc | Op::Dec)), Some(Op::SetNameRef { name: b, .. }), Some(Op::Pop)) if b == n => Some(Op::GlobalStep { name: *n, up: matches!(o, Op::Inc) }),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(new) = new {
+                ops[i] = new;
+            }
+            continue;
+        };
+        let new = match (ops.get(i + 1), ops.get(i + 2)) {
+            (Some(Op::GetLocal { hops, slot, .. }), Some(next)) => match (u8::try_from(*hops), u16::try_from(*slot), next) {
+                (Ok(hops), Ok(slot), Op::Bin(op)) => Op::LocalLocalBin { a, hops, slot, op: *op },
+                (Ok(hops), Ok(slot), Op::GetElem) => Op::LocalLocalElem { a, hops, slot },
+                _ => continue,
+            },
+            (Some(Op::Num(x)), Some(Op::Bin(op))) if whole(*x).is_some() => Op::LocalNumBin { a, k: *x as i32, op: *op },
+            (Some(Op::GetPropKeep(n)), Some(Op::Swap)) => Op::LocalMethod { a, prop: *n },
+            (Some(Op::GetProp(n)), _) => Op::LocalProp { a, prop: *n },
+            (Some(Op::ToNumeric), Some(o @ (Op::Inc | Op::Dec))) => match (ops.get(i + 3), ops.get(i + 4)) {
+                (Some(Op::SetLocal { hops, slot, kind: 0, .. }), Some(Op::Pop)) if *hops == a.hops as u32 && *slot == a.slot as u32 => Op::LocalStep { a, up: matches!(o, Op::Inc) },
+                _ => continue,
+            },
+            _ => continue,
+        };
+        ops[i] = new;
+    }
+}
+
+/// Can any of these instructions make something that keeps the environment they run in?
+fn keeps_env(ops: &[Op]) -> bool {
+    ops.iter().any(|o| matches!(o, Op::Closure(_) | Op::Arguments | Op::CallEval { .. } | Op::CallEvalSpread { .. } | Op::InitialYield | Op::MakeClass { .. } | Op::PushWith))
+}
+
 fn walk_class(c: &Class, f: &mut dyn FnMut(&Expr)) {
     if let Some(h) = &c.heritage {
         walk_expr(h, f);
@@ -1041,7 +1169,7 @@ pub fn simple_params(f: &Function) -> bool {
 
 impl Compiler {
     pub fn new() -> Self {
-        Compiler { fns: Vec::new(), chain: Vec::new(), next_is_fn_expr: false, next_default_ctor: false, next_field_name: None, next_module: None, referrer: None }
+        Compiler { fns: Vec::new(), strings: Default::default(), chain: Vec::new(), next_is_fn_expr: false, next_default_ctor: false, next_field_name: None, next_module: None, referrer: None }
     }
 
     fn f(&mut self) -> &mut FnState {
@@ -1088,15 +1216,23 @@ impl Compiler {
     }
 
     fn name(&mut self, s: &str) -> u32 {
+        // One string per name in the whole compilation: equal names are then mostly the same pointer.
+        let x = match self.strings.get(s) {
+            Some(x) => x.clone(),
+            None => {
+                let x = JsStr::from_str(s);
+                x.hash();
+                self.strings.insert(s.into(), x.clone());
+                x
+            }
+        };
         let f = self.f();
         for (i, c) in f.consts.iter().enumerate() {
-            if let Value::Str(x) = c {
-                if x.eq_str(s) {
-                    return i as u32;
-                }
+            if matches!(c, Value::Str(y) if y.ptr_eq(&x)) {
+                return i as u32;
             }
         }
-        f.consts.push(Value::str(s));
+        f.consts.push(Value::Str(x));
         (f.consts.len() - 1) as u32
     }
 
@@ -1115,11 +1251,32 @@ impl Compiler {
     fn pop_scope(&mut self) {
         let f = self.f();
         if let Some(s) = f.scopes.pop() {
+            f.popped_info = s.info;
             if let Some(info) = f.infos.get_mut(s.info as usize) {
                 info.nslots = s.next_slot;
                 info.names = s.bindings.iter().map(|b| (str16(&b.name), b.kind, b.slot)).collect();
             }
         }
+    }
+
+    /// Leaves the environment of the scope just popped. When no instruction since its `PushEnv` can have kept it,
+    /// it is given back at once, and a loop uses one environment for all its rounds.
+    fn end_env(&mut self) {
+        let f = self.f();
+        let info = f.popped_info;
+        let start = f.ops.iter().rposition(|o| matches!(o, Op::PushEnv(i) if *i == info));
+        if let Some(body) = start.and_then(|s| f.ops.get_mut(s..)) {
+            if !keeps_env(body) {
+                for o in body.iter_mut() {
+                    if matches!(o, Op::CopyEnv) {
+                        *o = Op::Nop;
+                    }
+                }
+                self.emit(Op::FreeEnv);
+                return;
+            }
+        }
+        self.emit(Op::PopEnv);
     }
 
     fn cur_info(&mut self) -> u32 {
@@ -1290,11 +1447,7 @@ impl Compiler {
         let mut body = Vec::new();
         for s in &prog.body {
             match s {
-                Stmt::Import(d) => {
-                    if d.phase == 2 {
-                        return unsupported("import source (proposal)");
-                    }
-                }
+                Stmt::Import(_) => {}
                 Stmt::Export(e) => match &**e {
                     ExportDecl::Named { .. } | ExportDecl::All { .. } => {}
                     ExportDecl::Decl(d) => body.push(d.clone()),
@@ -1335,7 +1488,8 @@ impl Compiler {
     }
 
     /// Compiles a Script. Top-level declarations become globals.
-    pub fn compile_script(&mut self, prog: &Program) -> CR<Rc<Code>> {
+    /// `value`: the completion value of the script is wanted (it costs an instruction per statement).
+    pub fn compile_script(&mut self, prog: &Program, value: bool) -> CR<Rc<Code>> {
         self.fns.push(FnState::new(prog.strict, false, true));
         self.push_scope(true, false);
         // Global declarations (GlobalDeclarationInstantiation, simplified): vars, functions, lexicals.
@@ -1398,7 +1552,7 @@ impl Compiler {
         self.emit(Op::Undef);
         self.set_hidden(result);
         for s in &prog.body {
-            self.stmt(s, Some(result))?;
+            self.stmt(s, value.then_some(result))?;
         }
         self.get_hidden(result);
         self.emit(Op::Return);
@@ -1495,9 +1649,12 @@ impl Compiler {
     }
 
     fn finish_fn(&mut self) -> Rc<Code> {
-        let f = self.fns.pop().unwrap_or_else(|| FnState::new(false, false, false));
+        let mut f = self.fns.pop().unwrap_or_else(|| FnState::new(false, false, false));
         let scopes = f.infos.into_iter().map(Rc::new).collect();
-        Rc::new(Code { ops: f.ops, globals: f.consts.iter().map(|_| Default::default()).collect(), consts: f.consts, funcs: f.funcs, scopes, templates: f.templates, fn_scope: 0 })
+        let captures = keeps_env(&f.ops);
+        let needs_args = f.ops.iter().any(|o| matches!(o, Op::GetArg(_) | Op::RestArgs(_) | Op::Arguments | Op::SuperCallDefault | Op::CallEval { .. } | Op::CallEvalSpread { .. }));
+        fuse(&mut f.ops);
+        Rc::new(Code { captures, needs_args, hints: f.ops.iter().map(|_| Default::default()).collect(), ops: f.ops, globals: f.consts.iter().map(|_| Default::default()).collect(), consts: f.consts, funcs: f.funcs, scopes, templates: f.templates, fn_scope: 0 })
     }
 
     /// Creates the template of a nested function and compiles its body.
@@ -1709,10 +1866,9 @@ impl Compiler {
             }
         } else {
             for v in &vars {
+                // (The slots of a new environment are undefined already.)
                 if !pnames.contains(v) && !(v == "arguments" && needs_args) {
-                    let slot = self.bind(v, BKind::Var);
-                    self.emit(Op::Undef);
-                    self.emit(Op::InitLocal { hops: 0, slot });
+                    self.bind(v, BKind::Var);
                 }
             }
         }
@@ -1789,7 +1945,11 @@ impl Compiler {
         }
         match s {
             Stmt::Expr(e) => {
-                self.expr(e)?;
+                match (strip_paren(e), result) {
+                    // Nobody sees the old value.
+                    (Expr::Update { inc, target, .. }, None) => self.update(*inc, true, target)?,
+                    _ => self.expr(e)?,
+                }
                 match result {
                     Some(r) => self.set_hidden(r),
                     None => {
@@ -1945,7 +2105,7 @@ impl Compiler {
                 self.f().ctrl.pop();
                 self.pop_scope();
                 r?;
-                self.emit(Op::PopEnv);
+                self.end_env();
             }
             Stmt::Switch(disc, cases) => self.switch(disc, cases, result)?,
             Stmt::Labeled(label, body) => {
@@ -2033,7 +2193,7 @@ impl Compiler {
             self.f().ctrl.pop();
             self.pop_scope();
             if r.is_ok() {
-                self.emit(Op::PopEnv);
+                self.end_env();
             }
         }
         r
@@ -2421,7 +2581,10 @@ impl Compiler {
             self.emit(Op::CopyEnv);
         }
         if let Some(u) = update {
-            self.expr(u)?;
+            match strip_paren(u) {
+                Expr::Update { inc, target, .. } => self.update(*inc, true, target)?,
+                _ => self.expr(u)?,
+            }
             self.emit(Op::Pop);
         }
         self.emit(Op::Jump(top));
@@ -2438,7 +2601,7 @@ impl Compiler {
         if lexical {
             self.f().ctrl.pop();
             self.pop_scope();
-            self.emit(Op::PopEnv);
+            self.end_env();
         }
         Ok(())
     }
@@ -2495,7 +2658,7 @@ impl Compiler {
                 let r = self.expr(right);
                 self.f().ctrl.pop();
                 self.pop_scope();
-                self.emit(Op::PopEnv);
+                self.end_env();
                 return r;
             }
         }
@@ -2518,7 +2681,7 @@ impl Compiler {
         if scoped {
             self.f().ctrl.pop();
             self.pop_scope();
-            self.emit(Op::PopEnv);
+            self.end_env();
         }
         r?;
         let (breaks, continues) = self.pop_loop();
@@ -2562,7 +2725,7 @@ impl Compiler {
         if scoped {
             self.f().ctrl.pop();
             self.pop_scope();
-            self.emit(Op::PopEnv);
+            self.end_env();
         }
         r?;
         let (breaks, continues) = self.pop_loop();
@@ -2615,7 +2778,7 @@ impl Compiler {
         if scoped {
             self.f().ctrl.pop();
             self.pop_scope();
-            self.emit(Op::PopEnv);
+            self.end_env();
         }
         r?;
         let (breaks, continues) = self.pop_loop();
@@ -2726,7 +2889,7 @@ impl Compiler {
         if needs_env {
             self.f().ctrl.pop();
             self.pop_scope();
-            self.emit(Op::PopEnv);
+            self.end_env();
         }
         Ok(())
     }
@@ -2787,7 +2950,7 @@ impl Compiler {
                     self.block(h, result, Vec::new())?;
                     self.f().ctrl.pop();
                     self.pop_scope();
-                    self.emit(Op::PopEnv);
+                    self.end_env();
                 }
                 None => {
                     self.emit(Op::Pop);
@@ -3011,7 +3174,7 @@ impl Compiler {
                 }
                 if let (Some(r), Some(ks)) = (rest, keys_slot) {
                     let kind = self.prep_target(r, init, binding)?;
-                    self.emit(Op::NewObject);
+                    self.emit(Op::NewObject(0));
                     self.get_hidden(src);
                     self.get_hidden(ks);
                     self.emit(Op::CopyDataPropsExcept);
@@ -3161,7 +3324,7 @@ impl Compiler {
                 self.emit(Op::Call(1 + lit.exprs.len() as u32));
             }
             Expr::Regex { body, flags } => {
-                let kb = self.konst(Value::str(body));
+                let kb = self.konst(Value::Str(JsStr::from_units(body.clone())));
                 let kf = self.konst(Value::str(flags));
                 self.emit(Op::RegExpLit(kb, kf));
             }
@@ -4061,7 +4224,7 @@ impl Compiler {
     }
 
     fn object(&mut self, props: &[ObjProp]) -> CR<()> {
-        self.emit(Op::NewObject);
+        self.emit(Op::NewObject(props.len().min(64) as u32));
         for p in props {
             match p {
                 ObjProp::Spread(x) => {
@@ -4204,12 +4367,16 @@ impl Compiler {
         }
         // Private names of the class body.
         let mut privs: Vec<(String, u8)> = Vec::new();
-        for m in &c.members {
+        for (mi, m) in c.members.iter().enumerate() {
+            if let ClassMember::Accessor { .. } = m {
+                privs.push((alloc::format!(" accessor{mi}"), 1));
+            }
             let (key, kind) = match m {
                 ClassMember::Method { key: PropKey::Private(p), kind, .. } => {
                     (p, if matches!(kind, PropKind::Get | PropKind::Set) { 3 } else { 2 })
                 }
-                ClassMember::Field { key: PropKey::Private(p), .. } | ClassMember::Accessor { key: PropKey::Private(p), .. } => (p, 1),
+                ClassMember::Field { key: PropKey::Private(p), .. } => (p, 1),
+                ClassMember::Accessor { key: PropKey::Private(p), .. } => (p, 3),
                 _ => continue,
             };
             if !privs.iter().any(|(n, _)| n == key) {
@@ -4255,7 +4422,7 @@ impl Compiler {
         let nk = self.konst(Value::str(cname));
         self.emit(Op::MakeClass { has_heritage: derived, name: nk, name_from_stack });
         // Stack: F proto. Elements in order.
-        for m in &c.members {
+        for (mi, m) in c.members.iter().enumerate() {
             match m {
                 ClassMember::Method { key, kind, is_static, func } => {
                     let mk = match kind {
@@ -4307,44 +4474,16 @@ impl Compiler {
                         self.emit(Op::Swap);
                     }
                 }
-                ClassMember::Field { key, is_static, init } => {
-                    let (kind, fname) = match key {
-                        PropKey::Private(p) => {
-                            let (hops, slot) = self.private_ref(p)?;
-                            self.emit(Op::GetLocalRaw { hops, slot });
-                            (1u8, Some(alloc::format!("#{p}")))
-                        }
-                        PropKey::Computed(k) => {
-                            self.expr(k)?;
-                            self.emit(Op::ToPropertyKey);
-                            (0, None)
-                        }
-                        other => {
-                            let pname = prop_key_name(other);
-                            let rust = pname.to_rust();
-                            let k = self.konst(Value::Str(pname));
-                            self.emit(Op::Const(k));
-                            (0, Some(rust))
-                        }
+                ClassMember::Field { key, is_static, init } => self.class_field(key, *is_static, init, None)?,
+                ClassMember::Accessor { key, is_static, init, start, end } => {
+                    self.auto_accessor(key, *is_static, (*start, *end), &c.text, &alloc::format!(" accessor{mi}"))?;
+                    let shown = match key {
+                        PropKey::Private(p) => Some(alloc::format!("#{p}")),
+                        PropKey::Computed(_) => None,
+                        other => Some(prop_key_name(other).to_rust()),
                     };
-                    match init {
-                        Some(f) => {
-                            self.next_field_name = Some(fname);
-                            let t = self.compile_function(f, Some(""));
-                            self.next_field_name = None;
-                            let t = t?;
-                            let fs = self.f();
-                            fs.funcs.push(t);
-                            let idx = (fs.funcs.len() - 1) as u32;
-                            self.emit(Op::Closure(idx));
-                        }
-                        None => {
-                            self.emit(Op::Undef);
-                        }
-                    }
-                    self.emit(Op::AddField { kind, is_static: *is_static });
+                    self.class_field(&PropKey::Private(alloc::format!(" accessor{mi}")), *is_static, init, shown.as_deref())?;
                 }
-                ClassMember::Accessor { .. } => return unsupported("auto-accessors"),
                 ClassMember::StaticBlock(f) => {
                     self.emit(Op::Undef);
                     let idx = self.method_template(f, "")?;
@@ -4359,6 +4498,99 @@ impl Compiler {
             self.emit(Op::InitLocal { hops: 0, slot });
         }
         self.emit(Op::FinishClass);
+        Ok(())
+    }
+
+    /// A field of a class: its key, initializer and place in the class's list. `shown` = the name an anonymous
+    /// function in the initializer gets, when it is not the key.
+    fn class_field(&mut self, key: &PropKey, is_static: bool, init: &Option<Rc<Function>>, shown: Option<&str>) -> CR<()> {
+        let (kind, fname) = match key {
+            PropKey::Private(p) => {
+                let (hops, slot) = self.private_ref(p)?;
+                self.emit(Op::GetLocalRaw { hops, slot });
+                (1u8, Some(alloc::format!("#{p}")))
+            }
+            PropKey::Computed(k) => {
+                self.expr(k)?;
+                self.emit(Op::ToPropertyKey);
+                (0, None)
+            }
+            other => {
+                let pname = prop_key_name(other);
+                let rust = pname.to_rust();
+                let k = self.konst(Value::Str(pname));
+                self.emit(Op::Const(k));
+                (0, Some(rust))
+            }
+        };
+        match init {
+            Some(f) => {
+                self.next_field_name = Some(shown.map(String::from).or(fname));
+                let t = self.compile_function(f, Some(""));
+                self.next_field_name = None;
+                let t = t?;
+                let fs = self.f();
+                fs.funcs.push(t);
+                let idx = (fs.funcs.len() - 1) as u32;
+                self.emit(Op::Closure(idx));
+            }
+            None => {
+                self.emit(Op::Undef);
+            }
+        }
+        self.emit(Op::AddField { kind, is_static });
+        Ok(())
+    }
+
+    /// The getter and the setter of `accessor key`, over the private field `#storage`.
+    fn auto_accessor(&mut self, key: &PropKey, is_static: bool, span: (usize, usize), text: &Rc<crate::lexer::Source>, storage: &str) -> CR<()> {
+        let field = || Expr::Member { obj: Box::new(Expr::This), prop: MemberProp::Private(storage.into()), optional: false };
+        let func = |kind: FnKind, params: Vec<Param>, stmt: Stmt| {
+            Rc::new(Function { name: None, kind, is_async: false, is_generator: false, params, rest: None, body: alloc::vec![stmt], expression_body: false, strict: true, start: span.0, end: span.1, text: text.clone() })
+        };
+        let getter = func(FnKind::Getter, Vec::new(), Stmt::Return(Some(field())));
+        let set = Expr::Assign { op: None, target: Box::new(Pattern::Expr(Box::new(field()))), value: Box::new(Expr::Ident("v".into())) };
+        let setter = func(FnKind::Setter, alloc::vec![Param { pattern: Pattern::Ident("v".into()), init: None }], Stmt::Expr(set));
+        let mut computed = None;
+        if let PropKey::Computed(k) = key {
+            // The key is evaluated once.
+            self.expr(k)?;
+            self.emit(Op::ToPropertyKey);
+            let slot = self.hidden();
+            self.set_hidden(slot);
+            computed = Some(slot);
+        }
+        for (mk, f) in [(1u8, getter), (2, setter)] {
+            let prefix = if mk == 1 { "get" } else { "set" };
+            if let PropKey::Private(p) = key {
+                let (hops, slot) = self.private_ref(p)?;
+                let idx = self.method_template(&f, &alloc::format!("{prefix} #{p}"))?;
+                self.emit(Op::Closure(idx));
+                self.emit(Op::AddPrivateMethod { hops, slot, kind: mk, is_static });
+                continue;
+            }
+            if is_static {
+                self.emit(Op::Swap);
+            }
+            if let Some(slot) = computed {
+                self.get_hidden(slot);
+                let idx = self.function_template(&f)?;
+                self.emit(Op::Closure(idx));
+                self.emit(Op::SetHome2);
+                self.emit(Op::SetFnName(mk));
+                self.emit(Op::DefineMethodElem { kind: mk });
+            } else {
+                let pname = prop_key_name(key);
+                let idx = self.method_template(&f, &alloc::format!("{prefix} {}", pname.to_rust()))?;
+                self.emit(Op::Closure(idx));
+                self.emit(Op::SetHome);
+                let k = self.konst(Value::Str(pname));
+                self.emit(Op::DefineMethod { name: k, kind: mk });
+            }
+            if is_static {
+                self.emit(Op::Swap);
+            }
+        }
         Ok(())
     }
 

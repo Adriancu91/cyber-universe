@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-483**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-484**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -16,6 +16,8 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+- [x] **P6-483** (C-199, a cincea PREDARE Navigator, hub `6d532877`) `js/` = motorul mai rapid (setul fix 12 740 → 1 492 ms) și cu
+  fusurile orare reale; test262 pe copie 48 954 / 48 974, ca în predare. Nelegat de pagini (N3b). Plan: `docs/plans/P6-483.md`.
 - [x] **P6-482** (predarea Cyber-GPU C-197, 15 dec 18:14) rev-ul `5cfb7fa`: pregătirea pasului făcea o înmulțire în plus la fiecare
   pas (G1 = NU pe `cand-708c`, 112,1 %); acum costul nu mai crește cu pasul, aceleași numere la bit (verificat și de noi, pe
   1 000 000 de pași). QEMU 5 / 5. Proba = lista 1.6 pe candidatul acesta (`CERERE DE PROBĂ`). Plan: `docs/plans/P6-482.md`.

@@ -268,8 +268,8 @@ fn from_hex_static(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) ->
 
 fn result_object(vm: &mut Vm, read: usize, written: usize) -> Res<Value> {
     let o = vm.plain_object();
-    vm.create_data(o, PropKey::from_str("read"), Value::Num(read as f64))?;
-    vm.create_data(o, PropKey::from_str("written"), Value::Num(written as f64))?;
+    vm.create_data(o, vm.key("read"), Value::Num(read as f64))?;
+    vm.create_data(o, vm.key("written"), Value::Num(written as f64))?;
     Ok(Value::Obj(o))
 }
 

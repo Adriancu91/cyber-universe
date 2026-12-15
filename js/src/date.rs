@@ -155,6 +155,9 @@ pub fn time_clip(t: f64) -> f64 {
 }
 
 fn offset(vm: &mut Vm, utc: f64) -> f64 {
+    if let Some(o) = crate::temporal::local_offset_ms(vm, utc) {
+        return o;
+    }
     let o = vm.host.local_tz_offset_ms(utc);
     if o.is_finite() { FloatExt::trunc(o) } else { 0.0 }
 }
@@ -166,6 +169,9 @@ fn local_time(vm: &mut Vm, t: f64) -> f64 {
 fn utc(vm: &mut Vm, t: f64) -> f64 {
     if !t.is_finite() {
         return f64::NAN;
+    }
+    if let Some(u) = crate::temporal::local_to_utc_ms(vm, t) {
+        return u;
     }
     let guess = offset(vm, t);
     t - offset(vm, t - guess)
@@ -768,7 +774,7 @@ pub fn to_json(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Va
             return Ok(Value::Null);
         }
     }
-    let f = vm.get(o, &PropKey::from_str("toISOString"))?;
+    let f = vm.get(o, &vm.key("toISOString"))?;
     if !vm.is_callable(&f) {
         return vm.type_error("toISOString is not a function");
     }

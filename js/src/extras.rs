@@ -325,7 +325,7 @@ fn object_group_by(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) ->
 
 fn array_to_locale_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let o = vm.to_object(&t)?;
-    let lv = vm.get(o, &PropKey::from_str("length"))?;
+    let lv = vm.get(o, &vm.key("length"))?;
     let len = vm.to_length(&lv)?;
     let mut out: Vec<u16> = Vec::new();
     let mut k = 0.0;
@@ -337,7 +337,7 @@ fn array_to_locale_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>
         let pk = vm.to_property_key(&Value::Num(k))?;
         let e = vm.get(o, &pk)?;
         if !e.is_nullish() {
-            let f = vm.get_v(&e, &PropKey::from_str("toLocaleString"))?;
+            let f = vm.get_v(&e, &vm.key("toLocaleString"))?;
             let r = vm.call(&f, e, &[])?;
             let s = vm.to_string(&r)?;
             out.extend_from_slice(s.units());
@@ -361,7 +361,7 @@ fn json_raw(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
         return vm.throw("SyntaxError", "Invalid value for JSON.rawJSON");
     }
     let o = vm.alloc(Object::new(None, Kind::RawJson));
-    vm.create_data(o, PropKey::from_str("rawJSON"), Value::Str(s))?;
+    vm.create_data(o, vm.key("rawJSON"), Value::Str(s))?;
     vm.freeze(o);
     Ok(Value::Obj(o))
 }

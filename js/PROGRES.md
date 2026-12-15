@@ -4,12 +4,31 @@ Măsura: `navigator/CLAUDE.md` §5 — test262 `e4a5a93b`, `test/language` + `te
 Comanda: `cargo run --release --example test262 -- <copia test262>` (din `navigator/js/`).
 
 ## Ultima măsurătoare
-2026-12-15 · **48 941 / 48 974 = 99,9 %** · language 23 950 / 23 979 (99,9 %) · built-ins 23 907 / 23 909 (100,0 %, rotunjit) · annexB 1 084 / 1 086 (99,8 %)
-(0 căderi; măsurătoarea întreagă ~10 min pe 2 nuclee)
-(ce lipsește, 33 de teste: decoratorii (propunere, nu e în standard) 22, șirurile cu surogate singure în textul sursă 6, `import source` din `<module source>` 3, `decodeURI` peste bugetul de pași 2)
-Testul de viteză (`cargo run --release --example viteza`, fixat la J4): **≈ 1 120 ms** (15 dec, după J5-22; înainte 4 560 ms pe aceeași mașină, în aceeași sesiune; mașina din cloud variază ±30 %).
+2026-12-15 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurătoarea întreagă ~7 min pe 2 nuclee)
+(ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
+Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
-Rulatorul (15 dec, fără să schimbe măsura): citește și antetele cu sfârșit de rând CR, ține cont de `CanBlockIsFalse`, rulează agenții `$262.agent` pe fire separate; bugetul de pași al testului e același.
+### Viteza: setul fix de 10 scripturi (`bench/`, `cargo run --release --example bench`)
+Scris înainte de orice schimbare; înainte = motorul din `271017eb` + J5-23; măsurate pe rând, de câte două ori, pe aceeași mașină, 15 dec.
+
+| Script | Înainte (ms) | După (ms) | Schimbare |
+|---|---|---|---|
+| 01 apeluri de funcții | 344 | 219 | −36 % |
+| 02 obiecte | 153 | 53 | −65 % |
+| 03 șiruri | 586 | 76 | −87 % |
+| 04 tablouri | 440 | 192 | −56 % |
+| 05 funcții pe liste, sortare | 347 | 270 | −22 % |
+| 06 clase | 327 | 174 | −47 % |
+| 07 colecții (`Map`, `Set`) | 8 564 | 98 | −99 % |
+| 08 texte și JSON | 178 | 65 | −64 % |
+| 09 octeți | 129 | 81 | −37 % |
+| 10 ca o pagină | 401 | 145 | −64 % |
+| **Total** | **11 470** | **1 370** | **−88 %** |
+| Total fără 07 | 2 905 | 1 273 | −56 % |
+
+Ținta −50 % e atinsă pe total și fără scriptul 07 (acolo `Map` căuta element cu element, un defect). **Patru scripturi sunt încă sub țintă: 01, 05, 06, 09.** Mașina din cloud variază ±30 %.
+Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–885 ms, pe aceeași mașină.
 
 ## Loturile
 | Data | Treaptă | Lot | Stare |
@@ -57,6 +76,9 @@ Rulatorul (15 dec, fără să schimbe măsura): citește și antetele cu sfârș
 | 2026-12-15 | J5-20 | resturile mărunte din J5: `String.prototype.normalize` (NFC / NFD / NFKC / NFKD, tabele Unicode 17 generate) și `localeCompare` pe formele canonice, contextul din `JSON.parse` (`source`), `RegExp` cu `v` + `i`, `with` peste `Proxy`, `Array.length`, modulele `bytes`, textul sursă în `Function.prototype.toString`, evaluarea modulelor cu `await` la nivelul de sus exact în ordinea standardului (16.2.1.5.3), `import()` care pornește evaluarea într-o sarcină de după | gata: din ~60 de resturi mai sunt 11 |
 | 2026-12-15 | J5-21 | memoria `SharedArrayBuffer` împărțită între motoare (agenți), `Atomics.wait` / `notify` / `waitAsync` adevărate, `$262.agent` în rulator (fiecare agent = un motor pe firul lui) | gata: `Atomics` + `SharedArrayBuffer` 493 / 493 |
 | 2026-12-15 | J5-22 | viteza: variabilele globale cu ținere de minte a locului, aritmetica directă pe numere, obiectele mici fără index, bucla strânsă pentru instrucțiunile simple; două locuri unde compilatorul nu știa de nume (funcții care se cheamă între ele, `eval` în parametri) | gata: testul de viteză 4 560 → 1 120 ms, test262 neschimbat (48 941) |
+| 2026-12-15 | J5-23 | nota centrului din 15 dec 17:10, punctul 1 (cele 33 de teste rămase): textele sursă cu jumătăți de caractere (surogate singure) în `eval`, `Function`, șabloane și expresii regulate; `import source` cu obiectul sursă dat de gazdă (`Host::load_module_source`); câmpurile `accessor` | gata: 11 din cele 13 teste care nu sunt decoratori |
+| 2026-12-15 | J5-24 | nota centrului din 15 dec 17:10, punctul 2 (viteza): setul fix de 10 scripturi (`bench/`, `examples/bench.rs`); șirurile lungi ținute ca bucăți, tabele de căutare pentru obiecte mari și `Map` / `Set`, memoria apelurilor refolosită, mai multe instrucțiuni într-una, parcurgerea listelor fără obiecte intermediare, expresiile regulate ținute minte; `Map` / `Set` nu mai cresc la nesfârșit când se adaugă și se șterge | gata: total −88 % (−56 % fără scriptul 07); cele 2 teste `decodeURI` încap acum în buget |
+| 2026-12-15 | J5-25 | nota centrului din 15 dec 17:10, punctul 3 (fusurile orare reale): baza IANA 2026f compilată de `tools/gen_tzdata.py` în `src/temporal/tzdata.rs`; `Temporal` cu nume de fusuri (ora de vară, orele care lipsesc sau se repetă, schimbarea următoare / dinainte, numele vechi); `Date` urmează fusul dat de `Host::time_zone` | gata: 0 diferențe față de baza compilată a sistemului, la toate zonele care nu sunt legături |
 
 ## Un rând pe sesiune
 | Data | Lot | Trecute / total | Procent |
@@ -75,3 +97,4 @@ Rulatorul (15 dec, fără să schimbe măsura): citește și antetele cu sfârș
 | 2026-12-14 | J4-3, J3-7 (pragul J4 atins), J5-1 … J5-5 (RegExp + `\p{…}`, tablouri dense, Iterator, Atomics, DisposableStack) — sesiunea 5 | 41 344 / 48 974 | 84,4 % |
 | 2026-12-14 | J5-6 … J5-17 (Proxy, URI, modulele, `await using` + AsyncDisposableStack, Array.fromAsync, obiecte mici, base64, import defer, ArrayBuffer imuabil, legacy RegExp, tărâmuri, ShadowRealm) — sesiunea 6, **pragul J5 atins** | 44 137 / 48 974 | 90,1 % |
 | 2026-12-15 | J5-18 … J5-22 (`Temporal` întreg pentru UTC și decalaje fixe, resturile mărunte, agenții și `Atomics.wait`, viteza) — sesiunea 7 | 48 941 / 48 974 | 99,9 % |
+| 2026-12-15 | J5-23 … J5-25 (surogate singure, `import source`, `accessor`; viteza; fusurile orare reale) — sesiunea 8 | 48 954 / 48 974 | 100,0 % |

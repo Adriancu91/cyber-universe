@@ -771,7 +771,7 @@ impl Parser {
                 if !crate::regexp::valid_flags(&flags) {
                     return self.err_at("invalid regular expression flags", pos);
                 }
-                let cps: Vec<u32> = body.chars().map(|c| c as u32).collect();
+                let cps: Vec<u32> = char::decode_utf16(body.iter().copied()).map(|r| r.map_or_else(|e| e.unpaired_surrogate() as u32, |c| c as u32)).collect();
                 match crate::regexp::parse(&cps, &flags) {
                     Ok(_) => {}
                     Err(crate::regexp::RegexError::Syntax(m)) => return self.err_at(m, pos),

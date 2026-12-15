@@ -2,6 +2,8 @@
 //! durations in nanoseconds (i128), rounding, differences and relative rounding of durations.
 
 use crate::math::FloatExt;
+use super::zones;
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 pub const NS_DAY: i128 = 86_400_000_000_000;
@@ -508,35 +510,125 @@ pub fn diff_datetime(a: DateTime, b: DateTime, largest: Unit) -> R<Dur> {
     Ok(Dur { date, time })
 }
 
-// ---------------------------------------------------------------------- time zones (UTC and fixed offsets)
+// ---------------------------------------------------------------------- time zones
 
-/// A time zone: UTC, or a fixed offset in minutes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// A time zone: UTC, a fixed offset in minutes, or a named one (a place in the list of names).
+#[derive(Clone, Copy, Debug)]
 pub enum Tz {
     Utc,
     Offset(i32),
+    Named(u16),
+}
+
+/// TimeZoneEquals.
+impl PartialEq for Tz {
+    fn eq(&self, other: &Tz) -> bool {
+        match (*self, *other) {
+            (Tz::Utc, Tz::Utc) => true,
+            (Tz::Offset(a), Tz::Offset(b)) => a == b,
+            (Tz::Named(a), Tz::Named(b)) => zones::same(a, b),
+            (Tz::Utc, Tz::Named(a)) | (Tz::Named(a), Tz::Utc) => zones::name(zones::primary(a)) == "UTC",
+            _ => false,
+        }
+    }
+}
+
+/// Which moment a wall-clock time means when the clocks show it twice, or never.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Disambiguation {
+    Compatible,
+    Earlier,
+    Later,
+    Reject,
 }
 
 impl Tz {
+    /// The zone with this name, whatever its case.
+    pub fn by_name(name: &str) -> Option<Tz> {
+        if name.eq_ignore_ascii_case("UTC") { Some(Tz::Utc) } else { zones::find(name).map(Tz::Named) }
+    }
     /// GetOffsetNanosecondsFor.
-    pub fn offset(self, _ns: i128) -> i128 {
+    pub fn offset(self, ns: i128) -> i128 {
         match self {
             Tz::Utc => 0,
             Tz::Offset(m) => m as i128 * NS_MINUTE,
+            Tz::Named(z) => zones::offset_at(z, ns.div_euclid(NS_SECOND) as i64) as i128 * NS_SECOND,
         }
     }
     /// GetISODateTimeFor.
     pub fn local(self, ns: i128) -> DateTime {
         DateTime::from_ns(ns + self.offset(ns))
     }
-    /// GetEpochNanosecondsFor: with fixed offsets there is exactly one candidate, so no disambiguation.
-    pub fn epoch_ns(self, dt: DateTime) -> R<i128> {
-        let ns = dt.ns() - self.offset(0);
-        if valid_instant(ns) { Ok(ns) } else { range("date-time out of range") }
+    /// GetPossibleEpochNanoseconds: the moments when the clocks show `dt`, in order.
+    pub fn possible(self, dt: DateTime) -> R<Vec<i128>> {
+        let wall = dt.ns();
+        let mut out: Vec<i128> = Vec::new();
+        // The offsets in force around that time.
+        let mut offsets = alloc::vec![self.offset(wall - NS_DAY), self.offset(wall + NS_DAY)];
+        if let Tz::Named(z) = self {
+            let mut t = (wall - NS_DAY).div_euclid(NS_SECOND) as i64;
+            let end = (wall + NS_DAY).div_euclid(NS_SECOND) as i64;
+            while let Some(next) = zones::transition(z, t, true).filter(|n| *n <= end) {
+                offsets.push(self.offset(next as i128 * NS_SECOND));
+                t = next;
+            }
+        }
+        for o in offsets {
+            let ns = wall - o;
+            if self.offset(ns) == o && !out.contains(&ns) {
+                out.push(ns);
+            }
+        }
+        out.sort_unstable();
+        if out.iter().all(|ns| valid_instant(*ns)) { Ok(out) } else { range("date-time out of range") }
     }
-    /// GetStartOfDay.
+    /// GetEpochNanosecondsFor, "compatible".
+    pub fn epoch_ns(self, dt: DateTime) -> R<i128> {
+        self.epoch_with(dt, Disambiguation::Compatible)
+    }
+    /// GetEpochNanosecondsFor (DisambiguatePossibleEpochNanoseconds).
+    pub fn epoch_with(self, dt: DateTime, how: Disambiguation) -> R<i128> {
+        use Disambiguation::*;
+        let found = self.possible(dt)?;
+        match (found.as_slice(), how) {
+            ([one], _) => return Ok(*one),
+            ([first, ..], Compatible | Earlier) => return Ok(*first),
+            ([.., last], Later) => return Ok(*last),
+            (_, Reject) => return range("the time zone has no such time, or has it twice"),
+            _ => {}
+        }
+        // The clocks jump over this time: move it by the length of the jump.
+        let wall = dt.ns();
+        if !valid_instant(wall - NS_DAY) || !valid_instant(wall + NS_DAY) {
+            return range("date-time out of range");
+        }
+        let jump = self.offset(wall + NS_DAY) - self.offset(wall - NS_DAY);
+        let moved = self.possible(DateTime::from_ns(if how == Earlier { wall - jump } else { wall + jump }))?;
+        match if how == Earlier { moved.first() } else { moved.last() } {
+            Some(ns) => Ok(*ns),
+            None => range("the time zone has no such time"),
+        }
+    }
+    /// GetNamedTimeZoneNextTransition / PreviousTransition: the next change of the offset after a moment, or the
+    /// last one before it.
+    pub fn transition(self, ns: i128, after: bool) -> Option<i128> {
+        let Tz::Named(z) = self else { return None };
+        let secs = if after { ns.div_euclid(NS_SECOND) } else { -(-ns).div_euclid(NS_SECOND) };
+        let at = zones::transition(z, secs as i64, after)? as i128 * NS_SECOND;
+        valid_instant(at).then_some(at)
+    }
+    /// GetStartOfDay: midnight, or the first moment after it when the clocks jump over it.
     pub fn start_of_day(self, d: Date) -> R<i128> {
-        self.epoch_ns(d.at(MIDNIGHT))
+        let dt = d.at(MIDNIGHT);
+        if let Some(ns) = self.possible(dt)?.first() {
+            return Ok(*ns);
+        }
+        let Tz::Named(z) = self else { return self.epoch_ns(dt) };
+        let before = (dt.ns() - NS_DAY).div_euclid(NS_SECOND) as i64;
+        match zones::transition(z, before, true) {
+            Some(t) if valid_instant(t as i128 * NS_SECOND) => Ok(t as i128 * NS_SECOND),
+            _ => range("date-time out of range"),
+        }
     }
 }
 

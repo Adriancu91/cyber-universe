@@ -62,17 +62,35 @@ fn this_coll(vm: &mut Vm, t: &Value, want: C, name: &str) -> Res<ObjId> {
 
 // Entry access (key / value pairs for maps, values for sets).
 
+/// Equal keys (SameValueZero) have equal hashes.
+fn hash_key(v: &Value) -> u32 {
+    use crate::hashindex::mix;
+    match v {
+        Value::Undefined | Value::Empty => 1,
+        Value::Null => 2,
+        Value::Bool(b) => 3 + *b as u32,
+        Value::Num(n) if n.is_nan() => 5,
+        Value::Num(n) if *n == 0.0 => 6,
+        Value::Num(n) => mix(n.to_bits() ^ (n.to_bits() >> 32)),
+        Value::Str(s) => s.hash(),
+        Value::Sym(s) => mix(s.0 as u64 + (1 << 33)),
+        Value::BigInt(b) => b.mag.iter().fold(b.neg as u32 + 7, |h, d| mix(h as u64 ^ ((*d as u64) << 8))),
+        Value::Obj(o) => mix(o.0 as u64 + (1 << 34)),
+    }
+}
+
 fn find(vm: &Vm, o: ObjId, k: &Value) -> Option<usize> {
+    let h = hash_key(k);
     match &vm.obj(o).kind {
-        Kind::Map(m) | Kind::WeakMap(m) => m.iter().position(|e| e.as_ref().is_some_and(|(ek, _)| same_value_zero(vm, ek, k))),
-        Kind::Set(s) | Kind::WeakSet(s) => s.iter().position(|e| e.as_ref().is_some_and(|ev| same_value_zero(vm, ev, k))),
+        Kind::Map(m) | Kind::WeakMap(m) => m.index.find(h, |i| m.get(i).is_some_and(|(ek, _)| same_value_zero(vm, ek, k))),
+        Kind::Set(s) | Kind::WeakSet(s) => s.index.find(h, |i| s.get(i).is_some_and(|ev| same_value_zero(vm, ev, k))),
         _ => None,
     }
 }
 
 fn map_get_at(vm: &Vm, o: ObjId, i: usize) -> Value {
     match &vm.obj(o).kind {
-        Kind::Map(m) | Kind::WeakMap(m) => m.get(i).and_then(|e| e.as_ref()).map(|(_, v)| v.clone()).unwrap_or(Value::Undefined),
+        Kind::Map(m) | Kind::WeakMap(m) => m.get(i).map(|(_, v)| v.clone()).unwrap_or(Value::Undefined),
         _ => Value::Undefined,
     }
 }
@@ -84,11 +102,11 @@ fn map_set(vm: &mut Vm, o: ObjId, k: Value, v: Value) {
         if let Kind::Map(m) | Kind::WeakMap(m) = &mut obj.kind {
             match at {
                 Some(i) => {
-                    if let Some(Some(e)) = m.get_mut(i) {
+                    if let Some(Some(e)) = m.list.get_mut(i) {
                         e.1 = v;
                     }
                 }
-                None => m.push(Some((k, v))),
+                None => m.push(hash_key(&k), (k, v)),
             }
         }
     }
@@ -101,7 +119,7 @@ fn set_add(vm: &mut Vm, o: ObjId, v: Value) {
     }
     if let Some(obj) = vm.obj_mut(o) {
         if let Kind::Set(s) | Kind::WeakSet(s) = &mut obj.kind {
-            s.push(Some(v));
+            s.push(hash_key(&v), v);
         }
     }
 }
@@ -110,13 +128,13 @@ fn remove_at(vm: &mut Vm, o: ObjId, i: usize) {
     if let Some(obj) = vm.obj_mut(o) {
         match &mut obj.kind {
             Kind::Map(m) | Kind::WeakMap(m) => {
-                if let Some(e) = m.get_mut(i) {
-                    *e = None;
+                if let Some(h) = m.get(i).map(|(k, _)| hash_key(k)) {
+                    m.remove(h, i, |(k, _)| hash_key(k));
                 }
             }
             Kind::Set(s) | Kind::WeakSet(s) => {
-                if let Some(e) = s.get_mut(i) {
-                    *e = None;
+                if let Some(h) = s.get(i).map(hash_key) {
+                    s.remove(h, i, hash_key);
                 }
             }
             _ => {}
@@ -124,27 +142,20 @@ fn remove_at(vm: &mut Vm, o: ObjId, i: usize) {
     }
 }
 
-fn slots(vm: &Vm, o: ObjId) -> usize {
-    match &vm.obj(o).kind {
-        Kind::Map(m) | Kind::WeakMap(m) => m.len(),
-        Kind::Set(s) | Kind::WeakSet(s) => s.len(),
-        _ => 0,
-    }
-}
-
 fn size(vm: &Vm, o: ObjId) -> usize {
     match &vm.obj(o).kind {
-        Kind::Map(m) | Kind::WeakMap(m) => m.iter().flatten().count(),
-        Kind::Set(s) | Kind::WeakSet(s) => s.iter().flatten().count(),
+        Kind::Map(m) | Kind::WeakMap(m) => m.live,
+        Kind::Set(s) | Kind::WeakSet(s) => s.live,
         _ => 0,
     }
 }
 
-/// The entry at index i: (key, value) for maps, (value, value) for sets.
-fn entry_at(vm: &Vm, o: ObjId, i: usize) -> Option<(Value, Value)> {
+/// The first entry at or after `cursor`, with the cursor to go on from: (key, value) for maps, (value, value) for
+/// sets. A walk sees the entries added on the way and skips the removed ones, as the standard asks.
+fn next_entry(vm: &Vm, o: ObjId, cursor: u64) -> Option<(u64, Value, Value)> {
     match &vm.obj(o).kind {
-        Kind::Map(m) | Kind::WeakMap(m) => m.get(i).and_then(|e| e.clone()),
-        Kind::Set(s) | Kind::WeakSet(s) => s.get(i).and_then(|e| e.clone()).map(|v| (v.clone(), v)),
+        Kind::Map(m) | Kind::WeakMap(m) => m.next_from(cursor).map(|(c, (k, v))| (c, k.clone(), v.clone())),
+        Kind::Set(s) | Kind::WeakSet(s) => s.next_from(cursor).map(|(c, v)| (c, v.clone(), v.clone())),
         _ => None,
     }
 }
@@ -152,8 +163,8 @@ fn entry_at(vm: &Vm, o: ObjId, i: usize) -> Option<(Value, Value)> {
 fn clear(vm: &mut Vm, o: ObjId) {
     if let Some(obj) = vm.obj_mut(o) {
         match &mut obj.kind {
-            Kind::Map(m) | Kind::WeakMap(m) => m.iter_mut().for_each(|e| *e = None),
-            Kind::Set(s) | Kind::WeakSet(s) => s.iter_mut().for_each(|e| *e = None),
+            Kind::Map(m) | Kind::WeakMap(m) => m.clear(),
+            Kind::Set(s) | Kind::WeakSet(s) => s.clear(),
             _ => {}
         }
     }
@@ -174,10 +185,10 @@ fn create(vm: &mut Vm, nt: Option<ObjId>, which: C, name: &str) -> Res<ObjId> {
     };
     let proto = vm.proto_from_ctor(nt, default)?;
     let kind = match which {
-        C::Map => Kind::Map(Vec::new()),
-        C::Set => Kind::Set(Vec::new()),
-        C::WeakMap => Kind::WeakMap(Vec::new()),
-        C::WeakSet => Kind::WeakSet(Vec::new()),
+        C::Map => Kind::Map(Coll::default()),
+        C::Set => Kind::Set(Coll::default()),
+        C::WeakMap => Kind::WeakMap(Coll::default()),
+        C::WeakSet => Kind::WeakSet(Coll::default()),
     };
     Ok(vm.alloc(Object::new(proto, kind)))
 }
@@ -208,8 +219,8 @@ fn fill_loop(vm: &mut Vm, o: ObjId, it: &Value, next: &Value, adder: &Value, pai
         let r: Res<()> = (|| {
             if pairs {
                 let Value::Obj(io) = item else { return vm.type_error("Iterator value is not an entry object") };
-                let k = vm.get(io, &PropKey::from_str("0"))?;
-                let v = vm.get(io, &PropKey::from_str("1"))?;
+                let k = vm.get(io, &vm.key("0"))?;
+                let v = vm.get(io, &vm.key("1"))?;
                 vm.call(adder, Value::Obj(o), &[k, v])?;
             } else {
                 vm.call(adder, Value::Obj(o), &[item])?;
@@ -303,11 +314,9 @@ fn for_each(vm: &mut Vm, t: Value, args: &[Value], which: C, name: &str) -> Res<
     }
     let this_arg = arg(args, 1);
     let mut i = 0;
-    while i < slots(vm, o) {
-        if let Some((k, v)) = entry_at(vm, o, i) {
-            vm.call(&f, this_arg.clone(), &[v, k, t.clone()])?;
-        }
-        i += 1;
+    while let Some((next, k, v)) = next_entry(vm, o, i) {
+        i = next;
+        vm.call(&f, this_arg.clone(), &[v, k, t.clone()])?;
     }
     Ok(Value::Undefined)
 }
@@ -338,31 +347,32 @@ pub fn map_entries(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
 
 fn iter_next(vm: &mut Vm, t: Value, set: bool) -> Res<Value> {
     let Value::Obj(it) = t else { return vm.type_error("not a collection iterator") };
+    let v = iter_step(vm, it, set)?;
+    let done = v.is_none();
+    Ok(vm.create_iter_result(v.unwrap_or(Value::Undefined), done))
+}
+
+/// The next value of a collection iterator; None = done.
+pub fn iter_step(vm: &mut Vm, it: ObjId, set: bool) -> Res<Option<Value>> {
     let (obj, idx, kind) = match &vm.obj(it).kind {
         Kind::CollIter { obj, next, kind, set: s } if *s == set => (*obj, *next, *kind),
         _ => return vm.type_error("next method called on incompatible receiver"),
     };
-    let Some(o) = obj else { return Ok(vm.create_iter_result(Value::Undefined, true)) };
-    let mut i = idx as usize;
-    let n = slots(vm, o);
-    while i < n {
-        if let Some((k, v)) = entry_at(vm, o, i) {
-            if let Some(Object { kind: Kind::CollIter { next, .. }, .. }) = vm.obj_mut(it) {
-                *next = (i + 1) as u32;
-            }
-            let r = match kind {
-                0 => k,
-                1 => v,
-                _ => Value::Obj(vm.new_array(alloc::vec![k, v])),
-            };
-            return Ok(vm.create_iter_result(r, false));
+    let Some(o) = obj else { return Ok(None) };
+    if let Some((after, k, v)) = next_entry(vm, o, idx) {
+        if let Some(Object { kind: Kind::CollIter { next, .. }, .. }) = vm.obj_mut(it) {
+            *next = after;
         }
-        i += 1;
+        return Ok(Some(match kind {
+            0 => k,
+            1 => v,
+            _ => Value::Obj(vm.new_array(alloc::vec![k, v])),
+        }));
     }
     if let Some(Object { kind: Kind::CollIter { obj, .. }, .. }) = vm.obj_mut(it) {
         *obj = None;
     }
-    Ok(vm.create_iter_result(Value::Undefined, true))
+    Ok(None)
 }
 
 pub fn map_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -384,7 +394,7 @@ pub fn map_group_by(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
         return vm.type_error("callback is not a function");
     }
     let mp = vm.intr.map_proto;
-    let m = vm.alloc(Object::new(mp, Kind::Map(Vec::new())));
+    let m = vm.alloc(Object::new(mp, Kind::Map(Coll::default())));
     let (it, next) = vm.get_iterator(&items)?;
     let base = vm.roots.len();
     vm.roots.push(Value::Obj(m));
@@ -482,7 +492,7 @@ struct SetRec {
 
 fn get_set_record(vm: &mut Vm, v: &Value) -> Res<SetRec> {
     let Value::Obj(o) = v else { return vm.type_error("set-like argument is not an object") };
-    let raw = vm.get(*o, &PropKey::from_str("size"))?;
+    let raw = vm.get(*o, &vm.key("size"))?;
     let num = vm.to_number(&raw)?;
     if num.is_nan() {
         return vm.type_error("set-like size is NaN");
@@ -491,11 +501,11 @@ fn get_set_record(vm: &mut Vm, v: &Value) -> Res<SetRec> {
     if size < 0.0 {
         return vm.throw("RangeError", "set-like size is negative");
     }
-    let has = vm.get(*o, &PropKey::from_str("has"))?;
+    let has = vm.get(*o, &vm.key("has"))?;
     if !vm.is_callable(&has) {
         return vm.type_error("set-like has is not a function");
     }
-    let keys = vm.get(*o, &PropKey::from_str("keys"))?;
+    let keys = vm.get(*o, &vm.key("keys"))?;
     if !vm.is_callable(&keys) {
         return vm.type_error("set-like keys is not a function");
     }
@@ -511,7 +521,7 @@ fn rec_has(vm: &mut Vm, r: &SetRec, v: &Value) -> Res<bool> {
 fn rec_keys(vm: &mut Vm, r: &SetRec) -> Res<(Value, Value)> {
     let it = vm.call(&r.keys, r.obj.clone(), &[])?;
     let Value::Obj(io) = it else { return vm.type_error("keys() result is not an object") };
-    let next = vm.get(io, &PropKey::from_str("next"))?;
+    let next = vm.get(io, &vm.key("next"))?;
     Ok((it, next))
 }
 
@@ -519,22 +529,34 @@ fn rec_keys(vm: &mut Vm, r: &SetRec) -> Res<(Value, Value)> {
 fn step(vm: &mut Vm, it: &Value, next: &Value) -> Res<Option<Value>> {
     let r = vm.call(next, it.clone(), &[])?;
     let Value::Obj(ro) = r else { return vm.type_error("iterator result is not an object") };
-    let done = vm.get(ro, &PropKey::from_str("done"))?;
+    let done = vm.get(ro, &vm.key("done"))?;
     if vm.to_boolean(&done) {
         return Ok(None);
     }
-    Ok(Some(vm.get(ro, &PropKey::from_str("value"))?))
+    Ok(Some(vm.get(ro, &vm.key("value"))?))
 }
 
-fn new_set_from(vm: &mut Vm, items: Vec<Value>) -> Value {
+fn new_set_from(vm: &mut Vm, items: Coll<Value>) -> Value {
     let sp = vm.intr.set_proto;
-    Value::Obj(vm.alloc(Object::new(sp, Kind::Set(items.into_iter().map(Some).collect()))))
+    Value::Obj(vm.alloc(Object::new(sp, Kind::Set(items))))
 }
 
-fn set_items(vm: &Vm, o: ObjId) -> Vec<Value> {
-    match &vm.obj(o).kind {
-        Kind::Set(s) => s.iter().flatten().cloned().collect(),
-        _ => Vec::new(),
+/// A copy of a Set's values, without holes.
+fn set_items(vm: &Vm, o: ObjId) -> Coll<Value> {
+    let mut out = Coll::default();
+    if let Kind::Set(s) = &vm.obj(o).kind {
+        for v in s.iter() {
+            out.push(hash_key(v), v.clone());
+        }
+    }
+    out
+}
+
+/// Adds a (canonical) value to a list of values unless it is there.
+fn add_new(vm: &Vm, c: &mut Coll<Value>, v: Value) {
+    let h = hash_key(&v);
+    if c.index.find(h, |i| c.get(i).is_some_and(|x| same_value_zero(vm, x, &v))).is_none() {
+        c.push(h, v);
     }
 }
 
@@ -553,10 +575,7 @@ pub fn set_union(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
     let mut items = set_items(vm, o);
     with_roots(vm, &[it.clone(), next.clone(), r.obj.clone()], |vm| {
         while let Some(v) = step(vm, &it, &next)? {
-            let v = canon(v);
-            if !items.iter().any(|x| same_value_zero(vm, x, &v)) {
-                items.push(v);
-            }
+            add_new(vm, &mut items, canon(v));
         }
         Ok(())
     })?;
@@ -566,17 +585,15 @@ pub fn set_union(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
 pub fn set_intersection(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let o = this_coll(vm, &t, C::Set, "Set.prototype.intersection")?;
     let r = get_set_record(vm, &arg(args, 0))?;
-    let mut out: Vec<Value> = Vec::new();
+    let mut out: Coll<Value> = Coll::default();
     with_roots(vm, &[r.obj.clone(), t.clone()], |vm| {
         if size(vm, o) as f64 <= r.size {
             let mut i = 0;
-            while i < slots(vm, o) {
-                if let Some((e, _)) = entry_at(vm, o, i) {
-                    if rec_has(vm, &r, &e)? && !out.iter().any(|x| same_value_zero(vm, x, &e)) {
-                        out.push(e);
-                    }
+            while let Some((next, e, _)) = next_entry(vm, o, i) {
+                i = next;
+                if rec_has(vm, &r, &e)? {
+                    add_new(vm, &mut out, e);
                 }
-                i += 1;
             }
         } else {
             let (it, next) = rec_keys(vm, &r)?;
@@ -584,8 +601,8 @@ pub fn set_intersection(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>
             vm.roots.push(next.clone());
             while let Some(v) = step(vm, &it, &next)? {
                 let v = canon(v);
-                if find(vm, o, &v).is_some() && !out.iter().any(|x| same_value_zero(vm, x, &v)) {
-                    out.push(v);
+                if find(vm, o, &v).is_some() {
+                    add_new(vm, &mut out, v);
                 }
             }
         }
@@ -602,15 +619,13 @@ pub fn set_difference(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) 
     with_roots(vm, &[r.obj.clone(), result.clone()], |vm| {
         if size(vm, o) as f64 <= r.size {
             let mut i = 0;
-            while i < slots(vm, o) {
-                if let Some((e, _)) = entry_at(vm, o, i) {
-                    if rec_has(vm, &r, &e)? {
-                        if let Some(j) = find(vm, ro, &e) {
-                            remove_at(vm, ro, j);
-                        }
+            while let Some((next, e, _)) = next_entry(vm, o, i) {
+                i = next;
+                if rec_has(vm, &r, &e)? {
+                    if let Some(j) = find(vm, ro, &e) {
+                        remove_at(vm, ro, j);
                     }
                 }
-                i += 1;
             }
         } else {
             let (it, next) = rec_keys(vm, &r)?;
@@ -629,8 +644,9 @@ pub fn set_difference(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) 
 }
 
 fn compact(vm: &mut Vm, o: ObjId) {
+    let items = set_items(vm, o);
     if let Some(Object { kind: Kind::Set(s), .. }) = vm.obj_mut(o) {
-        s.retain(|e| e.is_some());
+        *s = items;
     }
 }
 
@@ -664,13 +680,11 @@ pub fn set_is_subset_of(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>
     }
     with_roots(vm, &[r.obj.clone()], |vm| {
         let mut i = 0;
-        while i < slots(vm, o) {
-            if let Some((e, _)) = entry_at(vm, o, i) {
-                if !rec_has(vm, &r, &e)? {
-                    return Ok(Value::Bool(false));
-                }
+        while let Some((next, e, _)) = next_entry(vm, o, i) {
+            i = next;
+            if !rec_has(vm, &r, &e)? {
+                return Ok(Value::Bool(false));
             }
-            i += 1;
         }
         Ok(Value::Bool(true))
     })
@@ -700,13 +714,11 @@ pub fn set_is_disjoint_from(vm: &mut Vm, t: Value, args: &[Value], _n: Option<Ob
     with_roots(vm, &[r.obj.clone()], |vm| {
         if size(vm, o) as f64 <= r.size {
             let mut i = 0;
-            while i < slots(vm, o) {
-                if let Some((e, _)) = entry_at(vm, o, i) {
-                    if rec_has(vm, &r, &e)? {
-                        return Ok(Value::Bool(false));
-                    }
+            while let Some((next, e, _)) = next_entry(vm, o, i) {
+                i = next;
+                if rec_has(vm, &r, &e)? {
+                    return Ok(Value::Bool(false));
                 }
-                i += 1;
             }
         } else {
             let (it, next) = rec_keys(vm, &r)?;

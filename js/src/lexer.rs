@@ -5,6 +5,7 @@
 //! the parser asks for `rescan_template`.
 
 use crate::unicode_tables::{ID_CONTINUE, ID_START, SPACE_SEPARATOR};
+use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -26,7 +27,7 @@ pub enum Tok {
     Str { value: Vec<u16>, legacy_escape: bool },
     /// Template piece: `cooked` is `None` when it has an invalid escape (allowed only in tagged templates).
     Template { cooked: Option<Vec<u16>>, raw: Vec<u16>, tail: bool },
-    Regex { body: String, flags: String },
+    Regex { body: Vec<u16>, flags: String },
 }
 
 #[derive(Clone, Debug)]
@@ -44,8 +45,64 @@ pub struct LexError {
     pub pos: usize,
 }
 
+/// Source text as code points. A surrogate without its pair (possible only in text made by a program: `eval`,
+/// `Function`) is kept as U+FFFD in `chars` and as itself in `lone`.
+#[derive(Debug, Default)]
+pub struct Source {
+    pub chars: Vec<char>,
+    lone: BTreeMap<usize, u16>,
+}
+
+impl Source {
+    /// The code point at `i`, lone surrogates included.
+    pub fn code_at(&self, i: usize) -> u32 {
+        match self.chars.get(i) {
+            Some('\u{FFFD}') => self.lone.get(&i).map_or(0xFFFD, |u| *u as u32),
+            Some(c) => *c as u32,
+            None => 0,
+        }
+    }
+    /// The text of a span, as UTF-16.
+    pub fn units(&self, from: usize, to: usize) -> Vec<u16> {
+        let mut out = Vec::new();
+        for i in from..to.min(self.chars.len()) {
+            push_utf16(&mut out, self.code_at(i));
+        }
+        out
+    }
+}
+
+impl core::ops::Deref for Source {
+    type Target = Vec<char>;
+    fn deref(&self) -> &Vec<char> {
+        &self.chars
+    }
+}
+
+impl From<&str> for Source {
+    fn from(s: &str) -> Source {
+        Source { chars: s.chars().collect(), lone: BTreeMap::new() }
+    }
+}
+
+impl From<&[u16]> for Source {
+    fn from(u: &[u16]) -> Source {
+        let mut s = Source::default();
+        for c in char::decode_utf16(u.iter().copied()) {
+            s.chars.push(match c {
+                Ok(c) => c,
+                Err(e) => {
+                    s.lone.insert(s.chars.len(), e.unpaired_surrogate());
+                    '\u{FFFD}'
+                }
+            });
+        }
+        s
+    }
+}
+
 pub struct Lexer {
-    pub src: Rc<Vec<char>>,
+    pub src: Rc<Source>,
     pub pos: usize,
     pub module: bool,
 }
@@ -105,8 +162,8 @@ const PUNCTS: [&str; 54] = [
 const PUNCTS_TAIL: [&str; 3] = [":", "=", "."];
 
 impl Lexer {
-    pub fn new(source: &str, module: bool) -> Self {
-        Lexer { src: Rc::new(source.chars().collect()), pos: 0, module }
+    pub fn new(source: impl Into<Source>, module: bool) -> Self {
+        Lexer { src: Rc::new(source.into()), pos: 0, module }
     }
 
     fn peek(&self, off: usize) -> Option<char> {
@@ -461,7 +518,7 @@ impl Lexer {
                 }
                 continue;
             }
-            push_utf16(&mut out, c as u32);
+            push_utf16(&mut out, self.src.code_at(self.pos));
             self.pos += 1;
         }
         Ok(Tok::Str { value: out, legacy_escape: legacy })
@@ -525,7 +582,7 @@ impl Lexer {
                 }
                 Esc::Legacy(c as u32)
             }
-            other => Esc::Value(other as u32),
+            _ => Esc::Value(self.src.code_at(self.pos - 1)),
         })
     }
 
@@ -561,7 +618,7 @@ impl Lexer {
                             i += 1;
                         }
                     } else {
-                        push_utf16(&mut raw, ch as u32);
+                        push_utf16(&mut raw, self.src.code_at(i));
                     }
                     i += 1;
                 }
@@ -573,18 +630,19 @@ impl Lexer {
                 }
                 continue;
             }
+            let cp = self.src.code_at(self.pos);
             self.pos += 1;
-            let ch = if c == '\r' {
+            let cp = if c == '\r' {
                 if self.peek(0) == Some('\n') {
                     self.pos += 1;
                 }
-                '\n'
+                '\n' as u32
             } else {
-                c
+                cp
             };
-            push_utf16(&mut raw, ch as u32);
+            push_utf16(&mut raw, cp);
             if let Some(ck) = cooked.as_mut() {
-                push_utf16(ck, ch as u32);
+                push_utf16(ck, cp);
             }
         }
     }
@@ -599,7 +657,6 @@ impl Lexer {
     /// Rescans from `start` (which holds `/` or `/=`) as a RegularExpressionLiteral.
     pub fn rescan_regex(&mut self, start: usize, nl_before: bool) -> Result<Token, LexError> {
         self.pos = start + 1;
-        let mut body = String::new();
         let mut in_class = false;
         loop {
             let Some(c) = self.peek(0) else { return self.err("unterminated regular expression") };
@@ -612,8 +669,6 @@ impl Lexer {
                 if is_line_terminator(n) {
                     return self.err("unterminated regular expression");
                 }
-                body.push(c);
-                body.push(n);
                 self.pos += 1;
                 continue;
             }
@@ -624,8 +679,8 @@ impl Lexer {
             } else if c == '/' && !in_class {
                 break;
             }
-            body.push(c);
         }
+        let body = self.src.units(start + 1, self.pos - 1);
         let mut flags = String::new();
         while let Some(c) = self.peek(0) {
             if c == '\\' {

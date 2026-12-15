@@ -202,7 +202,7 @@ fn offset_minutes(v: &[u8]) -> Option<i32> {
     (p.end() && !o.seconds).then_some((o.ns / NS_MINUTE) as i32)
 }
 
-/// ParseTimeZoneIdentifier + the lookup of available names (only "UTC"); Err = well-formed but unknown.
+/// ParseTimeZoneIdentifier + the lookup of available names; Err = well-formed but unknown.
 pub fn time_zone(s: &str) -> Option<Result<Tz, ()>> {
     let b = s.as_bytes();
     if !is_tz_identifier(b) {
@@ -210,8 +210,7 @@ pub fn time_zone(s: &str) -> Option<Result<Tz, ()>> {
     }
     Some(match offset_minutes(b) {
         Some(m) => Ok(Tz::Offset(m)),
-        None if s.eq_ignore_ascii_case("UTC") => Ok(Tz::Utc),
-        None => Err(()),
+        None => Tz::by_name(s).ok_or(()),
     })
 }
 

@@ -275,3 +275,50 @@ fn normalization_and_json_source() {
     assert_eq!(run("print('\\u0041\\u030a'.normalize() === '\\u00c5', '\\ufb01'.normalize('NFKC'), 'o\\u0308'.localeCompare('\\u00f6'))"), "true fi 0");
     assert_eq!(run("JSON.parse('[1.0, {\"a\": 2e1}]', function (k, v, c) { if (c.source) print(k, c.source); return v; })"), "0 1.0\na 2e1");
 }
+
+#[test]
+fn lone_surrogates_in_source_text() {
+    assert_eq!(run("print(eval('\"\\ud800\"').charCodeAt(0).toString(16), eval('/\\ud801/').source.charCodeAt(0).toString(16), eval('`\\udfff`').length, Function('return \"\\ud800\"')().length)"), "d800 d801 1 1");
+    assert_eq!(run("print(String(eval('(function () { /*\\ud802*/ })')).indexOf('\\ud802'))"), "16");
+}
+
+#[test]
+fn auto_accessors() {
+    assert_eq!(run("var n = 0; class A { accessor x = 5; static accessor y = 7; accessor #p = 1; accessor [(n++, 'k')] = 9; p() { return this.#p += 2; } } var a = new A(); a.x++; A.y += 1; print(a.x, A.y, a.p(), a.k, n, Object.keys(a).length)"), "6 8 3 9 1 0");
+}
+
+#[test]
+fn long_strings_built_in_pieces() {
+    // A million joins, then read, compared, and thrown away (their tree is as deep as they are many).
+    assert_eq!(run("var s = ''; for (var i = 0; i < 300000; i++) s += 'ab'; var t = ''; for (var i = 0; i < 300000; i++) t = 'ab' + t; print(s.length, s[5], s === t, s.slice(-3)); s = t = null"), "600000 b true bab");
+    assert_eq!(run("var s = 'x'; try { for (;;) s += s; } catch (e) { print(e.name, s.length) }"), "RangeError 268435456");
+}
+
+#[test]
+fn environments_given_back() {
+    // Closures keep their own variables although the calls around them use the same memory again.
+    assert_eq!(run("function mk(i) { return () => i; } function plain(a, b) { let c = a + b; { let d = c * 2; c = d; } return c; } var fs = []; for (let i = 0; i < 5; i++) { fs.push(mk(i)); plain(i, i); fs.push(() => i); } print(fs.map(f => f()).join(), plain(1, 2))"), "0,0,1,1,2,2,3,3,4,4 6");
+    assert_eq!(run("function* g(n) { for (let i = 0; i < n; i++) { let sq = i * i; yield sq; } } function f(n) { let s = 0; for (const v of g(n)) { const w = v + 1; s += w; } return s; } print(f(4), f(5), [...g(3)].join())"), "18 35 0,1,4");
+    assert_eq!(run("function r(n) { try { let x = n; if (n === 0) throw 'z'; return r(n - 1) + x; } catch (e) { let y = n; return y + (e === 'z' ? 100 : 0); } } print(r(5), r(3))"), "115 106");
+    assert_eq!(run("function f(a) { return g(a, a * 2); } function g(a, b) { let t = 0; for (let i = a; i < b; i++) t += i; return t; } var k = 0; for (var i = 0; i < 50; i++) k += f(i); print(k)"), "60025");
+}
+
+#[test]
+fn maps_and_sets_by_value() {
+    assert_eq!(run("var m = new Map([[NaN, 1], [0, 2], ['a', 3], [1n, 4]]); for (var i = 0; i < 1000; i++) m.set('k' + i, i); for (var i = 0; i < 1000; i += 2) m.delete('k' + i); print(m.get(NaN), m.get(-0), m.get('a'), m.get(1n), m.size, m.get('k7'), m.has('k8'), [...m.keys()][5])"), "1 2 3 4 504 7 false k3");
+    assert_eq!(run("var s = new Set([1, 2, 3]); var out = []; for (const v of s) { out.push(v); if (v === 2) { s.delete(3); s.add(4); s.add(3); } } print(out.join(), [...s.union(new Set([9, 1]))].join())"), "1,2,4,3 1,2,4,3,9");
+    assert_eq!(run("var o = {}; for (var i = 0; i < 100; i++) o['p' + i] = i; for (var i = 0; i < 90; i++) delete o['p' + i]; o.p5 = 'x'; print(Object.keys(o).join(), o.p95)"), "p90,p91,p92,p93,p94,p95,p96,p97,p98,p99,p5 95");
+}
+
+#[test]
+fn getters_called_like_functions() {
+    assert_eq!(run("class A { get v() { return this.w * 2; } get bad() { throw new Error('b'); } } var a = new A(); a.w = 4; var r; try { a.bad; } catch (e) { r = e.message; } print(a.v + a.v, r, ({ get x() { return () => 3; } }).x())"), "16 b 3");
+}
+
+#[test]
+fn collections_made_shorter_while_walked() {
+    // A queue: entries added and removed for ever take no more room, and walks under way go on where they were.
+    assert_eq!(run("var m = new Map(); for (var i = 0; i < 300000; i++) { m.set(i, i); if (i >= 10) m.delete(m.keys().next().value); } print(m.size, [...m.keys()][0], m.get(299999))"), "10 299990 299999");
+    assert_eq!(run("var s = new Set(); for (var i = 0; i < 200; i++) s.add(i); var it = s.values(); for (var i = 0; i < 100; i++) it.next(); for (var i = 0; i < 150; i++) s.delete(i); s.add('new'); print(it.next().value, [...it].length, [...it].length); s.clear(); s.add(1); print([...s].join(), s.size)"), "150 50 0\n1 1");
+    assert_eq!(run("var s = new Set([1, 2, 3]), it = s.values(), out = [it.next().value]; s.clear(); s.add(1); s.add(5); for (const v of it) out.push(v); print(out.join())"), "1,1,5");
+}

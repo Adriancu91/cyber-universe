@@ -17,11 +17,26 @@ fn arg(args: &[Value], i: usize) -> Value {
 }
 
 /// The internal slots of a RegExp instance.
+/// What the legacy static properties of %RegExp% (`RegExp.$1`, `RegExp.leftContext` …) show: the last match, as
+/// positions in its subject.
+#[derive(Default)]
+pub struct Statics {
+    subject: Option<JsStr>,
+    /// `RegExp.input` when a program wrote it.
+    input: Option<JsStr>,
+    /// The match, then the groups 1-9.
+    spans: Vec<Option<(usize, usize)>>,
+    last_paren: Option<(usize, usize)>,
+    /// The last match was by a subclass instance.
+    invalid: bool,
+}
+
+#[derive(Clone)]
 pub struct ReData {
     pub source: JsStr,
     pub flags: JsStr,
     pub prog: Rc<Prog>,
-    pub names: Vec<Option<String>>,
+    pub names: Rc<Vec<Option<String>>>,
     /// [[LegacyFeaturesEnabled]]: made by %RegExp% itself (not a subclass); its matches update RegExp.$1 & co.
     pub legacy: bool,
     /// The realm it was made in.
@@ -62,6 +77,20 @@ fn pattern_units(p: &JsStr, unicode: bool) -> Vec<u32> {
 
 /// Parses and compiles; a SyntaxError (or an unsupported feature) as the error.
 fn build(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
+    if let Some(i) = vm.regexps.iter().position(|d| d.source == *p && d.flags == *f) {
+        let d = vm.regexps.remove(i);
+        vm.regexps.push(d.clone());
+        return Ok(ReData { realm: vm.cur_realm, ..d });
+    }
+    let d = build_new(vm, p, f)?;
+    if vm.regexps.len() >= 64 {
+        vm.regexps.remove(0);
+    }
+    vm.regexps.push(d.clone());
+    Ok(d)
+}
+
+fn build_new(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
     let fs = f.to_rust();
     if !crate::regexp::valid_flags(&fs) || f.units().iter().any(|&c| c > 0x7f) {
         let m = alloc::format!("Invalid regular expression flags '{fs}'");
@@ -81,7 +110,7 @@ fn build(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
         Ok(x) => x,
         Err(regex_exec::CompileError::Unsupported(m)) => return vm.fatal(crate::JsError::Unsupported(m)),
     };
-    Ok(ReData { source: p.clone(), flags: f.clone(), prog: Rc::new(prog), names: pat.group_names.clone(), legacy: true, realm: vm.cur_realm })
+    Ok(ReData { source: p.clone(), flags: f.clone(), prog: Rc::new(prog), names: Rc::new(pat.group_names.clone()), legacy: true, realm: vm.cur_realm })
 }
 
 /// RegExpAlloc: the object with its `lastIndex` property.
@@ -92,8 +121,9 @@ fn alloc_re(vm: &mut Vm, nt: Option<ObjId>) -> Res<ObjId> {
         None => default,
     };
     let o = vm.alloc(Object::new(proto, Kind::Ordinary));
+    let kl = vm.keys.last_index.clone();
     if let Some(obj) = vm.obj_mut(o) {
-        obj.props.insert(PropKey::from_str("lastIndex"), Prop::data(Value::Undefined, true, false, false));
+        obj.props.insert(kl, Prop::data(Value::Undefined, true, false, false));
     }
     Ok(o)
 }
@@ -106,7 +136,7 @@ fn initialize(vm: &mut Vm, o: ObjId, pattern: &Value, flags: &Value) -> Res<Valu
     if let Some(obj) = vm.obj_mut(o) {
         obj.kind = Kind::RegExp(Box::new(d));
     }
-    vm.put(&Value::Obj(o), PropKey::from_str("lastIndex"), Value::Num(0.0), true)?;
+    vm.put(&Value::Obj(o), vm.keys.last_index.clone(), Value::Num(0.0), true)?;
     Ok(Value::Obj(o))
 }
 
@@ -131,7 +161,7 @@ pub fn regexp_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId
             let me = vm.current_native.or(vm.intr.regexp_ctor);
             let Some(me) = me else { return vm.type_error("RegExp") };
             if is_re && flags.is_undefined() {
-                let pc = vm.get_v(&pattern, &PropKey::from_str("constructor"))?;
+                let pc = vm.get_v(&pattern, &vm.key("constructor"))?;
                 if matches!(pc, Value::Obj(c) if c == me) {
                     return Ok(pattern);
                 }
@@ -146,8 +176,8 @@ pub fn regexp_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId
             (Value::Str(src), if flags.is_undefined() { Value::Str(fl) } else { flags.clone() })
         }
         _ if is_re => {
-            let src = vm.get_v(&pattern, &PropKey::from_str("source"))?;
-            let fl = if flags.is_undefined() { vm.get_v(&pattern, &PropKey::from_str("flags"))? } else { flags.clone() };
+            let src = vm.get_v(&pattern, &vm.key("source"))?;
+            let fl = if flags.is_undefined() { vm.get_v(&pattern, &vm.key("flags"))? } else { flags.clone() };
             (src, fl)
         }
         _ => (pattern.clone(), flags.clone()),
@@ -201,7 +231,7 @@ fn substr(s: &JsStr, a: usize, b: usize) -> Value {
 
 /// RegExpBuiltinExec.
 fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
-    let li = vm.get(r, &PropKey::from_str("lastIndex"))?;
+    let li = vm.get(r, &vm.keys.last_index.clone())?;
     let mut last = vm.to_length(&li)?;
     let Some(d) = data(vm, r) else { return vm.type_error("not a RegExp") };
     let flags = d.flags.clone();
@@ -218,7 +248,7 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
     let caps = loop {
         if last > len {
             if global || sticky {
-                vm.put(&Value::Obj(r), PropKey::from_str("lastIndex"), Value::Num(0.0), true)?;
+                vm.put(&Value::Obj(r), vm.keys.last_index.clone(), Value::Num(0.0), true)?;
             }
             return Ok(Value::Null);
         }
@@ -226,7 +256,7 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
             Some(c) => break c,
             None => {
                 if sticky {
-                    vm.put(&Value::Obj(r), PropKey::from_str("lastIndex"), Value::Num(0.0), true)?;
+                    vm.put(&Value::Obj(r), vm.keys.last_index.clone(), Value::Num(0.0), true)?;
                     return Ok(Value::Null);
                 }
                 last = advance(s.units(), last, full_unicode);
@@ -236,16 +266,12 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
     let none = regex_exec::none();
     let end = caps[1];
     if global || sticky {
-        vm.put(&Value::Obj(r), PropKey::from_str("lastIndex"), Value::Num(end as f64), true)?;
+        vm.put(&Value::Obj(r), vm.keys.last_index.clone(), Value::Num(end as f64), true)?;
     }
     let n = prog.ncap as usize;
-    let a = vm.new_array(Vec::new());
-    vm.create_data(a, PropKey::from_str("index"), Value::Num(last))?;
-    vm.create_data(a, PropKey::from_str("input"), Value::Str(s.clone()))?;
-    vm.create_data(a, PropKey::index(0), substr(s, caps[0], end))?;
+    let mut items = vec![substr(s, caps[0], end)];
     let has_groups = names.iter().any(|x| x.is_some());
     let groups = if has_groups { Value::Obj(vm.new_object(None)) } else { Value::Undefined };
-    vm.create_data(a, PropKey::from_str("groups"), groups.clone())?;
     let mut indices: Vec<Option<(usize, usize)>> = vec![Some((caps[0], end))];
     let mut group_names: Vec<Option<String>> = Vec::new();
     let mut matched: Vec<String> = Vec::new();
@@ -258,7 +284,7 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
             indices.push(Some((cs, ce)));
             substr(s, cs, ce)
         };
-        vm.create_data(a, PropKey::index(i as u32), v.clone())?;
+        items.push(v.clone());
         match names.get(i - 1).cloned().flatten() {
             Some(name) => {
                 if matched.contains(&name) {
@@ -276,32 +302,27 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
             None => group_names.push(None),
         }
     }
+    let a = vm.new_array(items);
+    let props = [(vm.keys.index.clone(), Value::Num(last)), (vm.keys.input.clone(), Value::Str(s.clone())), (vm.keys.groups.clone(), groups.clone())];
+    if let Some(o) = vm.obj_mut(a) {
+        o.props.reserve(3);
+        for (k, v) in props {
+            o.props.insert_new(k, Prop::data(v, true, true, true));
+        }
+    }
     // Legacy static properties (RegExp.$1 & co., legacy RegExp features proposal).
     let legacy = data(vm, r).is_some_and(|d| d.legacy);
     if legacy {
-        let mut st: Vec<Value> = Vec::with_capacity(14);
-        st.push(Value::Str(s.clone()));
-        st.push(substr(s, caps[0], end));
-        st.push(match indices.last() {
-            Some(Some((a, b))) if indices.len() > 1 => substr(s, *a, *b),
-            _ => Value::str(""),
-        });
-        st.push(substr(s, 0, caps[0]));
-        st.push(substr(s, end, s.len()));
-        for i in 1..=9 {
-            st.push(match indices.get(i) {
-                Some(Some((a, b))) => substr(s, *a, *b),
-                _ => Value::str(""),
-            });
-        }
-        vm.regexp_statics = st;
+        let last_paren = if indices.len() > 1 { indices.last().copied().flatten() } else { None };
+        let spans = indices.iter().take(10).copied().collect();
+        vm.regexp_statics = Statics { subject: Some(s.clone()), input: None, spans, last_paren, invalid: false };
     } else {
-        vm.regexp_statics = alloc::vec![Value::Empty; 14];
+        vm.regexp_statics = Statics { invalid: true, ..Statics::default() };
     }
     if has_indices {
         let ia = vm.new_array(Vec::new());
         let ig = if has_groups { Value::Obj(vm.new_object(None)) } else { Value::Undefined };
-        vm.create_data(ia, PropKey::from_str("groups"), ig.clone())?;
+        vm.create_data(ia, vm.key("groups"), ig.clone())?;
         for (i, m) in indices.iter().enumerate() {
             let pair = match m {
                 Some((x, y)) => Value::Obj(vm.new_array(vec![Value::Num(*x as f64), Value::Num(*y as f64)])),
@@ -314,14 +335,14 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
                 }
             }
         }
-        vm.create_data(a, PropKey::from_str("indices"), Value::Obj(ia))?;
+        vm.create_data(a, vm.key("indices"), Value::Obj(ia))?;
     }
     Ok(Value::Obj(a))
 }
 
 /// RegExpExec.
 pub fn regexp_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
-    let exec = vm.get(r, &PropKey::from_str("exec"))?;
+    let exec = vm.get(r, &vm.key("exec"))?;
     if vm.is_callable(&exec) {
         let res = vm.call(&exec, Value::Obj(r), &[Value::Str(s.clone())])?;
         if !matches!(res, Value::Obj(_) | Value::Null) {
@@ -350,9 +371,9 @@ pub fn proto_test(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> R
 
 pub fn proto_to_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let r = this_obj(vm, &t, "toString")?;
-    let src = vm.get(r, &PropKey::from_str("source"))?;
+    let src = vm.get(r, &vm.key("source"))?;
     let p = vm.to_string(&src)?;
-    let fl = vm.get(r, &PropKey::from_str("flags"))?;
+    let fl = vm.get(r, &vm.key("flags"))?;
     let f = vm.to_string(&fl)?;
     let mut out = vec![b'/' as u16];
     out.extend_from_slice(p.units());
@@ -467,16 +488,16 @@ pub fn proto_compile(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -
 }
 
 fn get_flags_string(vm: &mut Vm, r: ObjId) -> Res<JsStr> {
-    let f = vm.get(r, &PropKey::from_str("flags"))?;
+    let f = vm.get(r, &vm.key("flags"))?;
     vm.to_string(&f)
 }
 
 fn set_last_index(vm: &mut Vm, r: ObjId, v: f64) -> Res<()> {
-    vm.put(&Value::Obj(r), PropKey::from_str("lastIndex"), Value::Num(v), true)
+    vm.put(&Value::Obj(r), vm.keys.last_index.clone(), Value::Num(v), true)
 }
 
 fn get_last_index(vm: &mut Vm, r: ObjId) -> Res<f64> {
-    let v = vm.get(r, &PropKey::from_str("lastIndex"))?;
+    let v = vm.get(r, &vm.keys.last_index.clone())?;
     vm.to_length(&v)
 }
 
@@ -510,17 +531,17 @@ pub fn sym_match(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
 pub fn sym_search(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let r = this_obj(vm, &t, "[Symbol.search]")?;
     let s = vm.to_string(&arg(args, 0))?;
-    let prev = vm.get(r, &PropKey::from_str("lastIndex"))?;
+    let prev = vm.get(r, &vm.keys.last_index.clone())?;
     if !vm.same_value(&prev, &Value::Num(0.0)) {
         set_last_index(vm, r, 0.0)?;
     }
     let res = regexp_exec(vm, r, &s)?;
-    let cur = vm.get(r, &PropKey::from_str("lastIndex"))?;
+    let cur = vm.get(r, &vm.keys.last_index.clone())?;
     if !vm.same_value(&cur, &prev) {
-        vm.put(&Value::Obj(r), PropKey::from_str("lastIndex"), prev, true)?;
+        vm.put(&Value::Obj(r), vm.keys.last_index.clone(), prev, true)?;
     }
     match res {
-        Value::Obj(ro) => vm.get(ro, &PropKey::from_str("index")),
+        Value::Obj(ro) => vm.get(ro, &vm.key("index")),
         _ => Ok(Value::Num(-1.0)),
     }
 }
@@ -559,12 +580,12 @@ pub fn sym_replace(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
         let mut acc: Vec<u16> = Vec::new();
         let mut next = 0usize;
         for ro in &results {
-            let l = vm.get(*ro, &PropKey::from_str("length"))?;
+            let l = vm.get(*ro, &vm.key("length"))?;
             let rl = vm.to_length(&l)?;
             let ncap = if rl >= 1.0 { rl as usize - 1 } else { 0 };
             let m = vm.get(*ro, &PropKey::index(0))?;
             let matched = vm.to_string(&m)?;
-            let idx = vm.get(*ro, &PropKey::from_str("index"))?;
+            let idx = vm.get(*ro, &vm.key("index"))?;
             let pos = vm.to_integer_or_infinity(&idx)?.clamp(0.0, len as f64) as usize;
             let mut caps = Vec::with_capacity(ncap);
             for k in 1..=ncap {
@@ -572,7 +593,7 @@ pub fn sym_replace(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
                 let c = vm.get(*ro, &PropKey::index(k as u32))?;
                 caps.push(if c.is_undefined() { c } else { Value::Str(vm.to_string(&c)?) });
             }
-            let named = vm.get(*ro, &PropKey::from_str("groups"))?;
+            let named = vm.get(*ro, &vm.key("groups"))?;
             let rep: Vec<u16> = match &template {
                 None => {
                     let mut ra = vec![Value::Str(matched.clone())];
@@ -658,7 +679,7 @@ pub fn sym_split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
             return Ok(Value::Obj(a));
         }
         p = e;
-        let l = vm.get(zo, &PropKey::from_str("length"))?;
+        let l = vm.get(zo, &vm.key("length"))?;
         let ncap = (vm.to_length(&l)? - 1.0).max(0.0) as u32;
         for i in 1..=ncap {
             let cap = vm.get(zo, &PropKey::index(i))?;
@@ -788,10 +809,24 @@ fn legacy_get(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Val
     if !matches!(t, Value::Obj(o) if Some(o) == vm.intr.regexp_ctor) {
         return vm.type_error("RegExp legacy static property read on another receiver");
     }
-    match vm.regexp_statics.get(slot) {
-        Some(Value::Empty) | None => vm.type_error("RegExp legacy static property is not available"),
-        Some(v) => Ok(v.clone()),
+    let st = &vm.regexp_statics;
+    if st.invalid && !(slot == 0 && st.input.is_some()) {
+        return vm.type_error("RegExp legacy static property is not available");
     }
+    if let (0, Some(s)) = (slot, &st.input) {
+        return Ok(Value::Str(s.clone()));
+    }
+    let Some(s) = &st.subject else { return Ok(Value::str("")) };
+    let whole = st.spans.first().copied().flatten().unwrap_or((0, 0));
+    let span = match slot {
+        0 => return Ok(Value::Str(s.clone())),
+        1 => Some(whole),
+        2 => st.last_paren,
+        3 => Some((0, whole.0)),
+        4 => Some((whole.1, s.len())),
+        _ => st.spans.get(slot - 4).copied().flatten(),
+    };
+    Ok(span.map_or_else(|| Value::str(""), |(a, b)| substr(s, a, b)))
 }
 
 /// SetLegacyRegExpStaticProperty for `RegExp.input` / `RegExp.$_`.
@@ -800,15 +835,12 @@ fn legacy_set_input(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) ->
         return vm.type_error("RegExp legacy static property written on another receiver");
     }
     let s = vm.to_string(&arg(args, 0))?;
-    if vm.regexp_statics.is_empty() {
-        vm.regexp_statics = alloc::vec![Value::str(""); 14];
-    }
-    vm.regexp_statics[0] = Value::Str(s);
+    vm.regexp_statics.input = Some(s);
     Ok(Value::Undefined)
 }
 
 fn setup_legacy(vm: &mut Vm, rc: ObjId) {
-    vm.regexp_statics = alloc::vec![Value::str(""); 14];
+    vm.regexp_statics = Statics::default();
     let mut list: Vec<(String, usize, bool)> = alloc::vec![
         ("input".into(), 0, true),
         ("$_".into(), 0, true),

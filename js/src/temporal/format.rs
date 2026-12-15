@@ -38,16 +38,27 @@ pub fn datetime(d: DateTime, p: Precision) -> String {
     format!("{}T{}", date(d.date), time(d.time, p))
 }
 
-/// FormatUTCOffsetNanoseconds for whole minutes (all this engine's zones have them).
+/// FormatDateTimeUTCOffsetRounded: to the minute.
 pub fn offset(ns: i128) -> String {
     let m = round_to(ns, NS_MINUTE, Mode::HalfExpand) / NS_MINUTE;
     format!("{}{:02}:{:02}", if m < 0 { '-' } else { '+' }, m.abs() / 60, m.abs() % 60)
+}
+
+/// FormatUTCOffsetNanoseconds: with seconds when there are any (old local mean times).
+pub fn exact_offset(ns: i128) -> String {
+    let s = ns / NS_SECOND;
+    if s % 60 == 0 {
+        return offset(ns);
+    }
+    let a = s.abs();
+    format!("{}{:02}:{:02}:{:02}", if s < 0 { '-' } else { '+' }, a / 3600, a / 60 % 60, a % 60)
 }
 
 pub fn zone(tz: Tz) -> String {
     match tz {
         Tz::Utc => "UTC".into(),
         Tz::Offset(_) => offset(tz.offset(0)),
+        Tz::Named(z) => super::zones::name(z).into(),
     }
 }
 

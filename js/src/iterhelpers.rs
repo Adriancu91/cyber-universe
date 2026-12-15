@@ -86,7 +86,7 @@ fn close_throw(vm: &mut Vm, it: &Value, e: Value) -> Value {
 
 /// GetIteratorDirect.
 fn direct(vm: &mut Vm, o: &Value) -> Res<(Value, Value)> {
-    let next = vm.get_v(o, &PropKey::from_str("next"))?;
+    let next = vm.get_v(o, &vm.key("next"))?;
     Ok((o.clone(), next))
 }
 
@@ -497,7 +497,7 @@ pub fn helper_return(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> 
 fn step_no_value(vm: &mut Vm, it: &Value, next: &Value) -> Res<bool> {
     let r = vm.call(next, it.clone(), &[])?;
     let Value::Obj(ro) = r else { return vm.type_error("Iterator result is not an object") };
-    let done = vm.get(ro, &PropKey::from_str("done"))?;
+    let done = vm.get(ro, &vm.key("done"))?;
     Ok(!vm.to_boolean(&done))
 }
 
@@ -542,7 +542,7 @@ fn zip_impl(vm: &mut Vm, args: &[Value], keyed: bool) -> Res<Value> {
         o @ Value::Obj(_) => o,
         _ => return vm.type_error("Iterator.zip: options is not an object"),
     };
-    let mv = vm.get_v(&options, &PropKey::from_str("mode"))?;
+    let mv = vm.get_v(&options, &vm.key("mode"))?;
     let mode = match &mv {
         Value::Undefined => 0,
         Value::Str(s) if s.eq_str("shortest") => 0,
@@ -552,7 +552,7 @@ fn zip_impl(vm: &mut Vm, args: &[Value], keyed: bool) -> Res<Value> {
     };
     let mut padding_opt = Value::Undefined;
     if mode == 1 {
-        padding_opt = vm.get_v(&options, &PropKey::from_str("padding"))?;
+        padding_opt = vm.get_v(&options, &vm.key("padding"))?;
         if !padding_opt.is_undefined() && !matches!(padding_opt, Value::Obj(_)) {
             return vm.type_error("Iterator.zip: padding is not an object");
         }

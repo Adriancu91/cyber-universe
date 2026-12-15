@@ -103,7 +103,7 @@ pub struct Function {
     pub start: usize,
     pub end: usize,
     /// The whole source the function comes from (shared).
-    pub text: Rc<Vec<char>>,
+    pub text: Rc<crate::lexer::Source>,
 }
 
 #[derive(Clone, Debug)]
@@ -138,7 +138,8 @@ pub enum ObjProp {
 pub enum ClassMember {
     Method { key: PropKey, kind: PropKind, is_static: bool, func: Rc<Function> },
     Field { key: PropKey, is_static: bool, init: Option<Rc<Function>> },
-    Accessor { key: PropKey, is_static: bool, init: Option<Rc<Function>> },
+    /// `accessor x = init` (decorators proposal): a private field with a getter and a setter over it.
+    Accessor { key: PropKey, is_static: bool, init: Option<Rc<Function>>, start: usize, end: usize },
     StaticBlock(Rc<Function>),
 }
 
@@ -150,7 +151,7 @@ pub struct Class {
     pub members: Vec<ClassMember>,
     pub start: usize,
     pub end: usize,
-    pub text: Rc<Vec<char>>,
+    pub text: Rc<crate::lexer::Source>,
 }
 
 #[derive(Clone, Debug)]
@@ -231,7 +232,7 @@ pub enum Expr {
     Null,
     Template(Box<TemplateLit>),
     Tagged(Box<Expr>, Rc<TemplateLit>),
-    Regex { body: String, flags: String },
+    Regex { body: Str16, flags: String },
     Ident(String),
     This,
     SuperMember(MemberProp),

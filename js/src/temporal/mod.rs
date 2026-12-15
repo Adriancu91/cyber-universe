@@ -1,19 +1,23 @@
-//! The Temporal objects (TC39 Temporal, as test262 measures it), iso8601 calendar only and time zones limited
-//! to UTC and fixed offsets. `core` = arithmetic, `parse` = the string grammar, this file = slots, conversions
+//! The Temporal objects (TC39 Temporal, as test262 measures it), iso8601 calendar only; time zones: UTC,
+//! fixed offsets and the IANA names (`zones`, with the generated tables of `tzdata`). `core` = arithmetic, `parse` = the string grammar, this file = slots, conversions
 //! from JavaScript values and options, `objects` = the constructors and prototypes.
 
 mod core;
 mod format;
 mod objects;
 mod parse;
+mod tzdata;
+mod zones;
 
 pub use objects::{date_to_instant, setup};
+pub use tzdata::VERSION as TZDATA_VERSION;
 
 use crate::object::*;
 use crate::value::*;
 use crate::vm::{Res, Vm};
 use alloc::boxed::Box;
 use core::*;
+pub use core::Tz;
 use parse::{Goal, Offset, Parsed};
 
 /// The internal slots of a Temporal object.
@@ -174,7 +178,7 @@ fn item_calendar(vm: &mut Vm, o: ObjId) -> Res<()> {
     if slot(vm, &Value::Obj(o)).is_some_and(|s| s.has_calendar()) {
         return Ok(());
     }
-    let c = vm.get(o, &PropKey::from_str("calendar"))?;
+    let c = vm.get(o, &vm.key("calendar"))?;
     if c.is_undefined() { Ok(()) } else { to_calendar(vm, &c) }
 }
 
@@ -203,11 +207,40 @@ fn to_time_zone(vm: &mut Vm, v: &Value) -> Res<Tz> {
     }
 }
 
-/// SystemTimeZoneIdentifier: the host's current offset (the engine has no time zone database).
+/// SystemTimeZoneIdentifier: the host's zone by name, else its current offset.
 fn system_time_zone(vm: &mut Vm) -> Tz {
+    if let Some(tz) = named_local(vm) {
+        return tz;
+    }
     let now = vm.host.now_ms();
     let m = (vm.host.local_tz_offset_ms(now) / 60_000.0).clamp(-1439.0, 1439.0);
     if (m as i32) == 0 { Tz::Utc } else { Tz::Offset(m as i32) }
+}
+
+/// The host's time zone when it has a name (`Host::time_zone`), looked up once.
+fn named_local(vm: &mut Vm) -> Option<Tz> {
+    if vm.local_zone.is_none() {
+        let tz = vm.host.time_zone().and_then(|n| Tz::by_name(&n));
+        vm.local_zone = Some(tz);
+    }
+    vm.local_zone.flatten()
+}
+
+/// The offset of local time (ms) at a UTC time, for `Date`.
+pub fn local_offset_ms(vm: &mut Vm, utc: f64) -> Option<f64> {
+    let tz = named_local(vm)?;
+    utc.is_finite().then(|| (tz.offset(utc as i128 * 1_000_000) / 1_000_000) as f64)
+}
+
+/// The UTC time (ms) of a local time, for `Date`: the first of two, and across a jump the offset before it.
+pub fn local_to_utc_ms(vm: &mut Vm, local: f64) -> Option<f64> {
+    let tz = named_local(vm)?;
+    let whole = local as i64;
+    if whole.unsigned_abs() > 8_640_000_000_000_000 {
+        return None;
+    }
+    let ns = tz.epoch_ns(DateTime::from_ns(whole as i128 * 1_000_000)).ok()?;
+    Some(ns.div_euclid(1_000_000) as f64)
 }
 
 fn system_now(vm: &mut Vm) -> i128 {
@@ -272,9 +305,11 @@ fn read_overflow(vm: &mut Vm, options: &Value) -> Res<bool> {
     overflow_option(vm, o)
 }
 
-/// GetTemporalDisambiguationOption: only checked, fixed offsets never need it.
-fn disambiguation_option(vm: &mut Vm, o: Opts) -> Res<()> {
-    string_option(vm, o, "disambiguation", &["compatible", "earlier", "later", "reject"]).map(|_| ())
+/// GetTemporalDisambiguationOption.
+fn disambiguation_option(vm: &mut Vm, o: Opts) -> Res<Disambiguation> {
+    use Disambiguation::*;
+    let i = string_option(vm, o, "disambiguation", &["compatible", "earlier", "later", "reject"])?;
+    Ok(i.map_or(Compatible, |i| [Compatible, Earlier, Later, Reject][i]))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -790,23 +825,26 @@ enum OffsetSource {
 }
 
 /// InterpretISODateTimeOffset (time None = start of day).
-fn interpret_offset(date: Date, time: Option<Time>, src: OffsetSource, tz: Tz, opt: OffsetOption) -> R<i128> {
+fn interpret_offset(date: Date, time: Option<Time>, src: OffsetSource, tz: Tz, dis: Disambiguation, opt: OffsetOption) -> R<i128> {
     let Some(time) = time else { return tz.start_of_day(date) };
     let dt = date.at(time);
     match src {
-        OffsetSource::Wall => tz.epoch_ns(dt),
+        OffsetSource::Wall => tz.epoch_with(dt, dis),
         OffsetSource::Exact => exact_ns(dt, 0),
-        OffsetSource::Given(..) if opt == OffsetOption::Ignore => tz.epoch_ns(dt),
+        OffsetSource::Given(..) if opt == OffsetOption::Ignore => tz.epoch_with(dt, dis),
         OffsetSource::Given(off, _) if opt == OffsetOption::Use => exact_ns(dt, off),
         OffsetSource::Given(off, minutes) => {
             check_days(date)?;
-            let ns = tz.epoch_ns(dt)?;
-            let real = dt.ns() - ns;
-            let same = real == off || (minutes && round_to(real, NS_MINUTE, Mode::HalfExpand) == off);
-            if !same && opt == OffsetOption::Reject {
+            for ns in tz.possible(dt)? {
+                let real = dt.ns() - ns;
+                if real == off || (minutes && round_to(real, NS_MINUTE, Mode::HalfExpand) == off) {
+                    return Ok(ns);
+                }
+            }
+            if opt == OffsetOption::Reject {
                 return range("offset does not match the time zone");
             }
-            Ok(ns)
+            tz.epoch_with(dt, dis)
         }
     }
 }
@@ -821,30 +859,30 @@ fn string_offset(p: &Parsed) -> OffsetSource {
 
 /// ToTemporalZonedDateTime.
 fn to_zoned(vm: &mut Vm, v: &Value, options: &Value) -> Res<(i128, Tz)> {
-    let read = |vm: &mut Vm| -> Res<(OffsetOption, bool)> {
+    let read = |vm: &mut Vm| -> Res<(Disambiguation, OffsetOption, bool)> {
         let o = options_object(vm, options)?;
-        disambiguation_option(vm, o)?;
+        let dis = disambiguation_option(vm, o)?;
         let off = offset_option(vm, o, OffsetOption::Reject)?;
-        Ok((off, overflow_option(vm, o)?))
+        Ok((dis, off, overflow_option(vm, o)?))
     };
-    let (date, time, src, tz, opt) = if let Value::Obj(o) = v {
+    let (date, time, src, tz, dis, opt) = if let Value::Obj(o) = v {
         if let Some(Slot::Zoned(ns, tz)) = slot(vm, v) {
             read(vm)?;
             return Ok((ns, tz));
         }
         item_calendar(vm, *o)?;
         let b = prepare(vm, *o, YEAR | MONTH | DAY | TIME | OFFSET | ZONE, false)?;
-        let (opt, reject) = read(vm)?;
+        let (dis, opt, reject) = read(vm)?;
         let dt = datetime_from_fields(vm, &b, reject)?;
-        (dt.date, Some(dt.time), bag_offset(&b), b.tz.unwrap_or(Tz::Utc), opt)
+        (dt.date, Some(dt.time), bag_offset(&b), b.tz.unwrap_or(Tz::Utc), dis, opt)
     } else {
         let p = parse_or_throw(vm, v, Goal::Zoned)?;
         let tz = zone_by_name(vm, p.tz.as_deref().unwrap_or(""))?;
         string_calendar(vm, &p)?;
-        let (opt, _) = read(vm)?;
-        (p.date(), p.time.map(|_| p.time_or_midnight()), string_offset(&p), tz, opt)
+        let (dis, opt, _) = read(vm)?;
+        (p.date(), p.time.map(|_| p.time_or_midnight()), string_offset(&p), tz, dis, opt)
     };
-    let ns = interpret_offset(date, time, src, tz, opt);
+    let ns = interpret_offset(date, time, src, tz, dis, opt);
     Ok((ok(vm, ns)?, tz))
 }
 
@@ -893,7 +931,7 @@ fn relative_to(vm: &mut Vm, o: Opts) -> Res<Relative> {
     let Some(tz) = tz else {
         return if date.in_limits() { Ok(Relative::Plain(date)) } else { range_error(vm, "relativeTo out of range") };
     };
-    let ns = interpret_offset(date, time, src, tz, OffsetOption::Reject);
+    let ns = interpret_offset(date, time, src, tz, Disambiguation::Compatible, OffsetOption::Reject);
     Ok(Relative::Zoned(ok(vm, ns)?, tz))
 }
 

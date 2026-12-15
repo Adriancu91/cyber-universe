@@ -5,7 +5,7 @@
 //! expression first and turned into parameters / a pattern when `=>` or `=` follows.
 
 use crate::ast::*;
-use crate::lexer::{LexError, Lexer, Tok, Token};
+use crate::lexer::{LexError, Lexer, Source, Tok, Token};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -110,7 +110,7 @@ pub(crate) const RESERVED: [&str; 37] = [
 pub(crate) const STRICT_RESERVED: [&str; 9] =
     ["implements", "interface", "let", "package", "private", "protected", "public", "static", "yield"];
 
-pub fn parse_program(source: &str, module: bool, max_depth: u32) -> R<Program> {
+pub fn parse_program(source: impl Into<Source>, module: bool, max_depth: u32) -> R<Program> {
     let mut p = Parser::new(source, module, max_depth)?;
     p.f.module = module;
     p.f.strict = module;
@@ -131,12 +131,12 @@ pub struct EvalCtx {
 }
 
 /// Parses the code of an `eval` call as a Script with the restrictions of its context.
-pub fn parse_eval(source: &str, ctx: EvalCtx, max_depth: u32) -> R<Program> {
+pub fn parse_eval(source: impl Into<Source>, ctx: EvalCtx, max_depth: u32) -> R<Program> {
     parse_eval_privates(source, ctx, max_depth, Vec::new())
 }
 
 /// Like `parse_eval`, with the private names of the enclosing classes visible (PerformEval step 7).
-pub fn parse_eval_privates(source: &str, ctx: EvalCtx, max_depth: u32, privates: Vec<String>) -> R<Program> {
+pub fn parse_eval_privates(source: impl Into<Source>, ctx: EvalCtx, max_depth: u32, privates: Vec<String>) -> R<Program> {
     let mut p = Parser::new(source, false, max_depth)?;
     let has_privates = !privates.is_empty();
     if has_privates {
@@ -161,7 +161,7 @@ pub fn parse_eval_privates(source: &str, ctx: EvalCtx, max_depth: u32, privates:
 }
 
 impl Parser {
-    pub(crate) fn new(source: &str, module: bool, max_depth: u32) -> R<Self> {
+    pub(crate) fn new(source: impl Into<Source>, module: bool, max_depth: u32) -> R<Self> {
         let mut lex = Lexer::new(source, module);
         let tok = lex.next()?;
         Ok(Parser {
@@ -1494,10 +1494,12 @@ impl Parser {
                     self.advance()?;
                 }
             }
+            let mut accessor = false;
             if !is_async && !is_gen && kind == PropKind::Method && self.is_kw("accessor") {
                 let next = self.peek()?;
                 if !next.nl_before && !matches!(next.tok, Tok::P("(") | Tok::P("=") | Tok::P(";") | Tok::P("}")) {
-                    return self.unsup("auto-accessors (decorators proposal, not in ECMA-262)");
+                    self.advance()?;
+                    accessor = true;
                 }
             }
             let key_pos = self.tok.start;
@@ -1514,11 +1516,12 @@ impl Parser {
                 let pk = match kind {
                     PropKind::Get => 1,
                     PropKind::Set => 2,
+                    _ if accessor => 3,
                     _ => 0,
                 };
                 self.declare_private(p, pk, is_static, key_pos)?;
             }
-            if self.is("(") {
+            if self.is("(") && !accessor {
                 // Method.
                 let is_ctor = !is_static && key_name.as_deref() == Some("constructor");
                 if is_ctor {
@@ -1566,7 +1569,11 @@ impl Parser {
                 None
             };
             self.semicolon()?;
-            members.push(ClassMember::Field { key, is_static, init });
+            members.push(if accessor {
+                ClassMember::Accessor { key, is_static, init, start: m_start, end: self.prev_end }
+            } else {
+                ClassMember::Field { key, is_static, init }
+            });
         }
         Ok((constructor, members))
     }

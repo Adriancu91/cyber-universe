@@ -207,7 +207,7 @@ pub fn resolve_promise(vm: &mut Vm, p: ObjId, resolution: Value) -> Res<()> {
         reject_promise(vm, p, e);
         return Ok(());
     }
-    let then = match vm.get(ro, &PropKey::from_str("then")) {
+    let then = match vm.get(ro, &vm.key("then")) {
         Ok(t) => t,
         Err(e) => {
             if !catchable(vm) {
@@ -309,7 +309,7 @@ pub fn new_capability(vm: &mut Vm, c: &Value) -> Res<Capability> {
 /// PromiseResolve(C, x).
 pub fn promise_resolve(vm: &mut Vm, c: &Value, x: Value) -> Res<Value> {
     if let Some(xo) = is_promise(vm, &x) {
-        let xc = vm.get(xo, &PropKey::from_str("constructor"))?;
+        let xc = vm.get(xo, &vm.key("constructor"))?;
         if vm.same_value(&xc, c) {
             return Ok(x);
         }
@@ -395,7 +395,7 @@ pub fn promise_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjI
 }
 
 pub(crate) fn species_constructor(vm: &mut Vm, o: ObjId, default: Value) -> Res<Value> {
-    let c = vm.get(o, &PropKey::from_str("constructor"))?;
+    let c = vm.get(o, &vm.key("constructor"))?;
     if c.is_undefined() {
         return Ok(default);
     }
@@ -488,9 +488,9 @@ pub fn promise_reject_static(vm: &mut Vm, t: Value, args: &[Value], _n: Option<O
 pub fn promise_with_resolvers(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let cap = new_capability(vm, &t)?;
     let o = vm.plain_object();
-    vm.create_data(o, PropKey::from_str("promise"), cap.promise)?;
-    vm.create_data(o, PropKey::from_str("resolve"), cap.resolve)?;
-    vm.create_data(o, PropKey::from_str("reject"), cap.reject)?;
+    vm.create_data(o, vm.key("promise"), cap.promise)?;
+    vm.create_data(o, vm.key("resolve"), cap.resolve)?;
+    vm.create_data(o, vm.key("reject"), cap.reject)?;
     Ok(Value::Obj(o))
 }
 
@@ -543,7 +543,7 @@ fn keyed(vm: &mut Vm, c: Value, promises: Value, which: Comb) -> Res<Value> {
     let base = vm.roots.len();
     cap.trace(&mut vm.roots);
     let r = (|| -> Res<Value> {
-        let resolve_fn = vm.get_v(&c, &PropKey::from_str("resolve"))?;
+        let resolve_fn = vm.get_v(&c, &vm.key("resolve"))?;
         if !vm.is_callable(&resolve_fn) {
             return vm.type_error("Promise resolve is not a function");
         }
@@ -631,7 +631,7 @@ fn combinator(vm: &mut Vm, c: Value, iterable: Value, which: Comb) -> Res<Value>
 }
 
 fn combinator_inner(vm: &mut Vm, c: &Value, iterable: Value, which: Comb, cap: &Capability) -> Res<Value> {
-    let resolve_fn = vm.get_v(c, &PropKey::from_str("resolve"))?;
+    let resolve_fn = vm.get_v(c, &vm.key("resolve"))?;
     if !vm.is_callable(&resolve_fn) {
         return vm.type_error("Promise resolve is not a function");
     }
@@ -761,7 +761,7 @@ fn finish_one(vm: &mut Vm, shared: ObjId, which: Comb) -> Res<()> {
     let v = if which == Comb::Any {
         let e = vm.make_error("AggregateError", "All promises were rejected");
         if let (Value::Obj(eo), Value::Obj(_)) = (&e, &values) {
-            vm.define_or_throw(*eo, PropKey::from_str("errors"), Desc::data(values, true, false, true))?;
+            vm.define_or_throw(*eo, vm.key("errors"), Desc::data(values, true, false, true))?;
         }
         e
     } else {
@@ -793,7 +793,7 @@ fn element_fn(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<
         1 | 2 => {
             let o = vm.plain_object();
             let st = if status == 1 { "fulfilled" } else { "rejected" };
-            vm.create_data(o, PropKey::from_str("status"), Value::str(st))?;
+            vm.create_data(o, vm.key("status"), Value::str(st))?;
             vm.create_data(o, PropKey::from_str(if status == 1 { "value" } else { "reason" }), x)?;
             Value::Obj(o)
         }
@@ -895,11 +895,11 @@ pub fn afs_throw(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
 
 fn afs_continuation(vm: &mut Vm, result: Value, cap: Capability, si: Value, close_on_rejection: bool) -> Res<Value> {
     let Value::Obj(ro) = result else { return Ok(cap.promise) };
-    let done = match vm.get(ro, &PropKey::from_str("done")) {
+    let done = match vm.get(ro, &vm.key("done")) {
         Ok(d) => vm.to_boolean(&d),
         Err(e) => return reject_with(vm, &cap, e),
     };
-    let value = match vm.get(ro, &PropKey::from_str("value")) {
+    let value = match vm.get(ro, &vm.key("value")) {
         Ok(v) => v,
         Err(e) => return reject_with(vm, &cap, e),
     };

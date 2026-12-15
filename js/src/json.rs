@@ -263,7 +263,7 @@ pub fn json_parse(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> 
     }
     let snap = p.snaps.take().and_then(|mut s| s.pop());
     let root = vm.plain_object();
-    vm.create_data(root, PropKey::from_str(""), v)?;
+    vm.create_data(root, vm.key(""), v)?;
     let base = vm.roots.len();
     vm.roots.push(Value::Obj(root));
     let r = internalize(vm, root, JsStr::from_str(""), &reviver, snap.as_ref(), 0);
@@ -282,12 +282,12 @@ fn internalize(vm: &mut Vm, holder: ObjId, name: JsStr, reviver: &Value, snap: O
     let snap = snap.filter(|s| vm.same_value(&s.value, &val));
     let context = vm.plain_object();
     if let Some(src) = snap.and_then(|s| s.source.clone()) {
-        vm.create_data(context, PropKey::from_str("source"), Value::Str(src))?;
+        vm.create_data(context, vm.key("source"), Value::Str(src))?;
     }
     if let Value::Obj(o) = val {
         let is_array = vm.is_array(&val)?;
         let keys: Vec<JsStr> = if is_array {
-            let l = vm.get(o, &PropKey::from_str("length"))?;
+            let l = vm.get(o, &vm.key("length"))?;
             let len = vm.to_length(&l)?;
             let mut v = Vec::new();
             let mut i = 0.0;
@@ -396,7 +396,7 @@ pub fn json_stringify(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>)
         if vm.is_callable(&replacer) {
             st.replacer = Some(replacer.clone());
         } else if vm.is_array(&replacer)? {
-            let l = vm.get(r, &PropKey::from_str("length"))?;
+            let l = vm.get(r, &vm.key("length"))?;
             let len = vm.to_length(&l)?;
             let mut list: Vec<JsStr> = Vec::new();
             let mut k = 0.0;
@@ -442,7 +442,7 @@ pub fn json_stringify(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>)
         _ => {}
     }
     let wrapper = vm.plain_object();
-    vm.create_data(wrapper, PropKey::from_str(""), value)?;
+    vm.create_data(wrapper, vm.key(""), value)?;
     let base = vm.roots.len();
     vm.roots.push(Value::Obj(wrapper));
     vm.roots.push(replacer);
@@ -457,7 +457,7 @@ fn serialize(vm: &mut Vm, st: &mut S, key: JsStr, holder: ObjId, out: &mut Vec<u
     vm.charge()?;
     let mut value = vm.get(holder, &PropKey::Str(key.clone()))?;
     if matches!(value, Value::Obj(_) | Value::BigInt(_)) {
-        let tj = vm.get_v(&value, &PropKey::from_str("toJSON"))?;
+        let tj = vm.get_v(&value, &vm.key("toJSON"))?;
         if vm.is_callable(&tj) {
             value = vm.call(&tj, value.clone(), &[Value::Str(key.clone())])?;
         }
@@ -503,7 +503,7 @@ fn serialize(vm: &mut Vm, st: &mut S, key: JsStr, holder: ObjId, out: &mut Vec<u
         // JSON.rawJSON objects are written as their text (SerializeJSONProperty, raw JSON step).
         Value::Obj(o) if matches!(vm.obj(*o).kind, Kind::RawJson) => {
             let o = *o;
-            let t = vm.get(o, &PropKey::from_str("rawJSON"))?;
+            let t = vm.get(o, &vm.key("rawJSON"))?;
             let t = vm.to_string(&t)?;
             out.extend_from_slice(t.units());
         }
@@ -585,7 +585,7 @@ fn serialize_object(vm: &mut Vm, st: &mut S, o: ObjId, out: &mut Vec<u16>) -> Re
 fn serialize_array(vm: &mut Vm, st: &mut S, o: ObjId, out: &mut Vec<u16>) -> Res<()> {
     let stepback = st.indent.clone();
     st.indent.extend_from_slice(&st.gap.clone());
-    let l = vm.get(o, &PropKey::from_str("length"))?;
+    let l = vm.get(o, &vm.key("length"))?;
     let len = vm.to_length(&l)?;
     let mut parts = Vec::new();
     let mut i = 0.0;

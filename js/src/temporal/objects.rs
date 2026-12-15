@@ -255,7 +255,7 @@ fn get_field(vm: &mut Vm, t: Value, _a: &[Value], _nt: Option<ObjId>) -> Res<Val
             return Ok(Value::Num(ratio_to_f64(ok(vm, len)?, NS_HOUR)));
         }
         26 => tz.offset(ns) as i64,
-        _ => return string(format::offset(tz.offset(ns))),
+        _ => return string(format::exact_offset(tz.offset(ns))),
     };
     Ok(Value::Num(n as f64))
 }
@@ -575,12 +575,12 @@ natives! {
         let mut time = Value::Undefined;
         let tz = match &item {
             Value::Obj(o) => {
-                let z = vm.get(*o, &PropKey::from_str("timeZone"))?;
+                let z = vm.get(*o, &vm.key("timeZone"))?;
                 if z.is_undefined() {
                     to_time_zone(vm, &item)?
                 } else {
                     let tz = to_time_zone(vm, &z)?;
-                    time = vm.get(*o, &PropKey::from_str("plainTime"))?;
+                    time = vm.get(*o, &vm.key("plainTime"))?;
                     tz
                 }
             }
@@ -751,8 +751,8 @@ natives! {
         let d = this_datetime(vm, &t)?;
         let tz = to_time_zone(vm, &arg(a, 0))?;
         let o = options_object(vm, &arg(a, 1))?;
-        disambiguation_option(vm, o)?;
-        let ns = tz.epoch_ns(d);
+        let dis = disambiguation_option(vm, o)?;
+        let ns = tz.epoch_with(d, dis);
         let ns = ok(vm, ns)?;
         new(vm, Slot::Zoned(ns, tz))
     }
@@ -999,11 +999,11 @@ natives! {
         b.offset = Some(Offset { ns: tz.offset(n), seconds: false });
         let b = b.merge(prepare(vm, o, YEAR | MONTH | DAY | TIME | OFFSET, true)?);
         let o = options_object(vm, &arg(a, 1))?;
-        disambiguation_option(vm, o)?;
+        let dis = disambiguation_option(vm, o)?;
         let opt = offset_option(vm, o, OffsetOption::Prefer)?;
         let reject = overflow_option(vm, o)?;
         let dt = datetime_from_fields(vm, &b, reject)?;
-        let n = interpret_offset(dt.date, Some(dt.time), bag_offset(&b), tz, opt);
+        let n = interpret_offset(dt.date, Some(dt.time), bag_offset(&b), tz, dis, opt);
         let n = ok(vm, n)?;
         new(vm, Slot::Zoned(n, tz))
     }
@@ -1038,10 +1038,12 @@ natives! {
         }
         let dt = tz.local(n);
         let r = if unit == Unit::Day {
-            day_bounds(tz, dt.date).map(|(a, b)| a + round_to(n - a, b - a, mode))
+            // When the clocks go back over midnight, part of the day comes after the next one's first start: it counts
+            // as the very end of the day.
+            day_bounds(tz, dt.date).map(|(a, b)| a + round_to((n - a).min(b - a - 1), b - a, mode))
         } else {
             let r = round_datetime(dt, inc, unit, mode);
-            interpret_offset(r.date, Some(r.time), OffsetSource::Given(tz.offset(n), false), tz, OffsetOption::Prefer)
+            interpret_offset(r.date, Some(r.time), OffsetSource::Given(tz.offset(n), false), tz, Disambiguation::Compatible, OffsetOption::Prefer)
         };
         let n = ok(vm, r)?;
         new(vm, Slot::Zoned(n, tz))
@@ -1054,12 +1056,14 @@ natives! {
         new(vm, Slot::Zoned(n, tz))
     }
 
-    /// UTC and fixed offsets never change, so after the checks the answer is null.
     fn zoned_transition(vm, t, a) {
-        this_zoned(vm, &t)?;
+        let (n, tz) = this_zoned(vm, &t)?;
         let o = options_or_string(vm, &arg(a, 0), "direction")?;
         match string_option(vm, o, "direction", &["next", "previous"])? {
-            Some(_) => Ok(Value::Null),
+            Some(i) => match tz.transition(n, i == 0) {
+                Some(at) => new(vm, Slot::Zoned(at, tz)),
+                None => Ok(Value::Null),
+            },
             None => range_error(vm, "direction is required"),
         }
     }

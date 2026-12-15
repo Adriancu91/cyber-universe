@@ -1,57 +1,145 @@
 //! Language values (ECMA-262 6.1): strings are UTF-16, objects live in the heap arena (`ObjId`).
 
 use crate::math::FloatExt;
+use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::{Cell, OnceCell, RefCell};
 use core::cmp::Ordering;
 
-/// An immutable UTF-16 string.
-#[derive(Clone, Eq, Hash)]
-pub struct JsStr(pub Rc<[u16]>);
+/// An immutable UTF-16 string. Long concatenations stay as a tree of their parts until the text is read, so
+/// building a string piece by piece does not copy it every time.
+#[derive(Clone)]
+pub struct JsStr(Rc<StrData>);
+
+struct StrData {
+    len: usize,
+    /// The hash of the text, once computed (0 = not yet).
+    hash: Cell<u32>,
+    flat: OnceCell<Box<[u16]>>,
+    /// The two halves, while `flat` is empty.
+    parts: RefCell<Option<(JsStr, JsStr)>>,
+}
+
+/// Concatenations at least this long are kept as a tree.
+const ROPE_MIN: usize = 24;
+
+impl Drop for StrData {
+    fn drop(&mut self) {
+        // Without recursion, however deep the tree is.
+        let Some((a, b)) = self.parts.get_mut().take() else { return };
+        let mut todo = alloc::vec![a, b];
+        while let Some(s) = todo.pop() {
+            if let Ok(mut d) = Rc::try_unwrap(s.0) {
+                if let Some((a, b)) = d.parts.get_mut().take() {
+                    todo.push(a);
+                    todo.push(b);
+                }
+            }
+        }
+    }
+}
 
 impl PartialEq for JsStr {
     #[inline]
     fn eq(&self, o: &JsStr) -> bool {
-        Rc::ptr_eq(&self.0, &o.0) || self.0 == o.0
+        if Rc::ptr_eq(&self.0, &o.0) {
+            return true;
+        }
+        if self.0.len != o.0.len {
+            return false;
+        }
+        let (a, b) = (self.0.hash.get(), o.0.hash.get());
+        (a == 0 || b == 0 || a == b) && self.units() == o.units()
     }
 }
+impl Eq for JsStr {}
 
 impl JsStr {
     pub fn from_str(s: &str) -> JsStr {
         let v: Vec<u16> = s.encode_utf16().collect();
-        JsStr(Rc::from(v))
+        JsStr::from_units(v)
     }
     pub fn from_units(v: Vec<u16>) -> JsStr {
-        JsStr(Rc::from(v))
+        JsStr(Rc::new(StrData { len: v.len(), hash: Cell::new(0), flat: OnceCell::from(v.into_boxed_slice()), parts: RefCell::new(None) }))
     }
+    #[inline]
     pub fn units(&self) -> &[u16] {
-        &self.0
+        match self.0.flat.get() {
+            Some(f) => f,
+            None => self.0.flat.get_or_init(|| self.flatten()),
+        }
     }
+    /// Joins the parts (and lets go of them).
+    fn flatten(&self) -> Box<[u16]> {
+        let mut out = Vec::with_capacity(self.0.len);
+        let Some((a, b)) = self.0.parts.borrow_mut().take() else { return out.into_boxed_slice() };
+        let mut todo = alloc::vec![b, a];
+        while let Some(s) = todo.pop() {
+            if let Some(f) = s.0.flat.get() {
+                out.extend_from_slice(f);
+            } else if let Some((a, b)) = &*s.0.parts.borrow() {
+                todo.push(b.clone());
+                todo.push(a.clone());
+            }
+        }
+        out.into_boxed_slice()
+    }
+    #[inline]
+    pub fn ptr_eq(&self, o: &JsStr) -> bool {
+        Rc::ptr_eq(&self.0, &o.0)
+    }
+    /// A hash of the text (never 0), computed once.
+    #[inline]
+    pub fn hash(&self) -> u32 {
+        let h = self.0.hash.get();
+        if h != 0 {
+            return h;
+        }
+        let mut h: u32 = 0x811C_9DC5;
+        for &u in self.units() {
+            h = (h ^ u as u32).wrapping_mul(0x0100_0193);
+        }
+        let h = crate::hashindex::mix(h as u64).max(1);
+        self.0.hash.set(h);
+        h
+    }
+    #[inline]
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.0.len
     }
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.len == 0
     }
     pub fn to_rust(&self) -> String {
-        String::from_utf16_lossy(&self.0)
+        String::from_utf16_lossy(self.units())
     }
     pub fn eq_str(&self, s: &str) -> bool {
-        self.0.iter().copied().eq(s.encode_utf16())
+        self.units().iter().copied().eq(s.encode_utf16())
     }
     pub fn concat(&self, other: &JsStr) -> JsStr {
-        let mut v = Vec::with_capacity(self.len() + other.len());
-        v.extend_from_slice(&self.0);
-        v.extend_from_slice(&other.0);
+        if self.is_empty() {
+            return other.clone();
+        }
+        if other.is_empty() {
+            return self.clone();
+        }
+        let len = self.len() + other.len();
+        if len >= ROPE_MIN {
+            return JsStr(Rc::new(StrData { len, hash: Cell::new(0), flat: OnceCell::new(), parts: RefCell::new(Some((self.clone(), other.clone()))) }));
+        }
+        let mut v = Vec::with_capacity(len);
+        v.extend_from_slice(self.units());
+        v.extend_from_slice(other.units());
         JsStr::from_units(v)
     }
     /// CanonicalNumericIndexString-like check: is this an array index ("0".."4294967294")?
     pub fn array_index(&self) -> Option<u32> {
-        let u = &self.0;
-        if u.is_empty() || u.len() > 10 {
+        if self.0.len == 0 || self.0.len > 10 {
             return None;
         }
+        let u = self.units();
         if u[0] == b'0' as u16 && u.len() > 1 {
             return None;
         }
@@ -76,7 +164,7 @@ impl PartialOrd for JsStr {
 }
 impl Ord for JsStr {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.0.iter().cmp(other.0.iter())
+        self.units().cmp(other.units())
     }
 }
 
@@ -136,18 +224,34 @@ impl Value {
 }
 
 /// A property key: a string or a symbol.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PropKey {
     Str(JsStr),
     Sym(SymId),
 }
 
 impl PropKey {
+    pub fn hash(&self) -> u32 {
+        match self {
+            PropKey::Str(s) => s.hash(),
+            PropKey::Sym(s) => crate::hashindex::mix(s.0 as u64 + 1),
+        }
+    }
     pub fn from_str(s: &str) -> PropKey {
         PropKey::Str(JsStr::from_str(s))
     }
     pub fn index(i: u32) -> PropKey {
-        PropKey::Str(JsStr::from_str(&alloc::format!("{i}")))
+        let mut buf = [0u16; 10];
+        let (mut at, mut n) = (buf.len(), i);
+        loop {
+            at -= 1;
+            buf[at] = b'0' as u16 + (n % 10) as u16;
+            n /= 10;
+            if n == 0 {
+                break;
+            }
+        }
+        PropKey::Str(JsStr::from_units(buf[at..].to_vec()))
     }
     pub fn array_index(&self) -> Option<u32> {
         match self {
@@ -304,7 +408,12 @@ pub fn string_to_number(s: &[u16]) -> f64 {
 }
 
 /// ToInt32 / ToUint32 helpers (7.1.6, 7.1.7).
+#[inline]
 pub fn to_uint32(n: f64) -> u32 {
+    // Below 2^63 the integer part is exact in an i64, and its low bits are the answer.
+    if n > -9.2e18 && n < 9.2e18 {
+        return n as i64 as u32;
+    }
     if !n.is_finite() || n == 0.0 {
         return 0;
     }
@@ -313,6 +422,7 @@ pub fn to_uint32(n: f64) -> u32 {
     m as u32
 }
 
+#[inline]
 pub fn to_int32(n: f64) -> i32 {
     to_uint32(n) as i32
 }

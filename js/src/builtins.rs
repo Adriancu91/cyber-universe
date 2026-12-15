@@ -269,7 +269,7 @@ pub fn setup(vm: &mut Vm) {
     if let Some(o) = vm.obj_mut(gen_fn_proto) {
         o.props.insert(PropKey::Sym(tag), Prop::data(Value::str("GeneratorFunction"), false, false, true));
     }
-    let function_ctor = match vm.get(vm.global, &PropKey::from_str("Function")) {
+    let function_ctor = match vm.get(vm.global, &vm.key("Function")) {
         Ok(Value::Obj(f)) => Some(f),
         _ => None,
     };
@@ -317,7 +317,7 @@ pub fn setup(vm: &mut Vm) {
         if let Some(o) = vm.obj_mut(afp) {
             o.props.insert(PropKey::Sym(tag), Prop::data(Value::str("AsyncFunction"), false, false, true));
         }
-        let function_ctor = match vm.get(vm.global, &PropKey::from_str("Function")) {
+        let function_ctor = match vm.get(vm.global, &vm.key("Function")) {
             Ok(Value::Obj(f)) => Some(f),
             _ => None,
         };
@@ -841,8 +841,7 @@ fn global_parse_int(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
 fn global_eval(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     match arg(args, 0) {
         Value::Str(s) => {
-            let text = s.to_rust();
-            vm.eval_global(&text, false)
+            vm.eval_global(s.units(), false)
         }
         other => Ok(other),
     }
@@ -860,7 +859,7 @@ fn return_this(_vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<V
 
 fn object_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId>) -> Res<Value> {
     if let Some(nt) = nt {
-        let object_ctor = vm.get(vm.global, &PropKey::from_str("Object")).ok().and_then(|v| v.as_obj());
+        let object_ctor = vm.get(vm.global, &vm.key("Object")).ok().and_then(|v| v.as_obj());
         if Some(nt) != object_ctor {
             let dp = vm.intr.object_proto;
             let p = vm.proto_from_ctor(nt, dp)?;
@@ -936,7 +935,7 @@ fn obj_to_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<
 }
 
 fn obj_to_locale_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let f = vm.get_v(&t, &PropKey::from_str("toString"))?;
+    let f = vm.get_v(&t, &vm.key("toString"))?;
     vm.call(&f, t, &[])
 }
 
@@ -1010,26 +1009,26 @@ pub fn to_desc(vm: &mut Vm, v: &Value) -> Res<Desc> {
     let mut d = Desc::default();
     let has = |vm: &mut Vm, n: &str| vm.has_property(o, &PropKey::from_str(n));
     if has(vm, "enumerable")? {
-        d.enumerable = { let x = vm.get(o, &PropKey::from_str("enumerable"))?; Some(vm.to_boolean(&x)) };
+        d.enumerable = { let x = vm.get(o, &vm.key("enumerable"))?; Some(vm.to_boolean(&x)) };
     }
     if has(vm, "configurable")? {
-        d.configurable = { let x = vm.get(o, &PropKey::from_str("configurable"))?; Some(vm.to_boolean(&x)) };
+        d.configurable = { let x = vm.get(o, &vm.key("configurable"))?; Some(vm.to_boolean(&x)) };
     }
     if has(vm, "value")? {
-        d.value = Some(vm.get(o, &PropKey::from_str("value"))?);
+        d.value = Some(vm.get(o, &vm.key("value"))?);
     }
     if has(vm, "writable")? {
-        d.writable = { let x = vm.get(o, &PropKey::from_str("writable"))?; Some(vm.to_boolean(&x)) };
+        d.writable = { let x = vm.get(o, &vm.key("writable"))?; Some(vm.to_boolean(&x)) };
     }
     if has(vm, "get")? {
-        let g = vm.get(o, &PropKey::from_str("get"))?;
+        let g = vm.get(o, &vm.key("get"))?;
         if !g.is_undefined() && !vm.is_callable(&g) {
             return vm.type_error("Getter must be a function");
         }
         d.get = Some(g.as_obj());
     }
     if has(vm, "set")? {
-        let s = vm.get(o, &PropKey::from_str("set"))?;
+        let s = vm.get(o, &vm.key("set"))?;
         if !s.is_undefined() && !vm.is_callable(&s) {
             return vm.type_error("Setter must be a function");
         }
@@ -1357,29 +1356,32 @@ fn function_construct(vm: &mut Vm, _t: Value, args: &[Value], n: Option<ObjId>) 
 }
 
 fn dynamic_function(vm: &mut Vm, args: &[Value], new_target: Option<ObjId>, kw: &str) -> Res<Value> {
-    let mut params = String::new();
+    let mut params: Vec<u16> = Vec::new();
     let n = args.len();
     for (i, a) in args.iter().take(n.saturating_sub(1)).enumerate() {
         if i > 0 {
-            params.push(',');
+            params.push(b',' as u16);
         }
-        params.push_str(&vm.to_string(a)?.to_rust());
+        params.extend_from_slice(vm.to_string(a)?.units());
     }
-    let body = if n == 0 { String::new() } else { vm.to_string(&args[n - 1])?.to_rust() };
+    let body = if n == 0 { JsStr::from_str("") } else { vm.to_string(&args[n - 1])? };
+    let assemble = |parts: &[&[u16]]| -> Vec<u16> { parts.concat() };
+    let u = |s: &str| -> Vec<u16> { s.encode_utf16().collect() };
+    let head = u(&alloc::format!("({kw} anonymous("));
     // The parameters and the body must each be valid on their own (no `*/)` tricks across them).
-    let check_params = alloc::format!("({kw} anonymous({params}\n) {{}})");
-    let check_body = alloc::format!("({kw} anonymous() {{\n{body}\n}})");
+    let check_params = assemble(&[&head, &params, &u("\n) {})")]);
+    let check_body = assemble(&[&head, &u(") {\n"), body.units(), &u("\n})")]);
     for c in [&check_params, &check_body] {
         let ctx = crate::parser::EvalCtx::default();
-        if let Err(e) = crate::parser::parse_eval(c, ctx, vm.limits.max_nesting) {
+        if let Err(e) = crate::parser::parse_eval(c.as_slice(), ctx, vm.limits.max_nesting) {
             if e.unsupported {
                 return vm.fatal(crate::JsError::Unsupported(e.msg));
             }
             return vm.throw("SyntaxError", &e.msg);
         }
     }
-    let src = alloc::format!("({kw} anonymous({params}\n) {{\n{body}\n}})");
-    let f = vm.eval_global(&src, false)?;
+    let src = assemble(&[&head, &params, &u("\n) {\n"), body.units(), &u("\n})")]);
+    let f = vm.eval_global(src.as_slice(), false)?;
     // The prototype comes from the new target (GetPrototypeFromConstructor).
     if let (Some(nt), Value::Obj(fo)) = (new_target, &f) {
         let fallback = vm.obj(*fo).proto;
@@ -1415,7 +1417,7 @@ pub fn create_list_from_array_like(vm: &mut Vm, v: &Value) -> Res<Vec<Value>> {
         return Ok(Vec::new());
     }
     let Value::Obj(o) = v else { return vm.type_error("CreateListFromArrayLike called on non-object") };
-    let len = vm.get(*o, &PropKey::from_str("length"))?;
+    let len = vm.get(*o, &vm.key("length"))?;
     let n = vm.to_length(&len)?;
     if n > 10_000_000.0 {
         return vm.throw("RangeError", "Too many arguments");
@@ -1438,8 +1440,8 @@ fn fn_bind(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Valu
     let proto = vm.obj(target).proto;
     let b = vm.alloc(Object::new(proto, Kind::Bound { target, this, args: bargs.clone() }));
     let mut len = 0.0;
-    if vm.get_own_prop(target, &PropKey::from_str("length"))?.is_some() {
-        if let Value::Num(n) = vm.get(target, &PropKey::from_str("length"))? {
+    if vm.get_own_prop(target, &vm.key("length"))?.is_some() {
+        if let Value::Num(n) = vm.get(target, &vm.key("length"))? {
             if n == f64::INFINITY {
                 len = f64::INFINITY;
             } else if n.is_finite() {
@@ -1447,7 +1449,7 @@ fn fn_bind(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Valu
             }
         }
     }
-    let name = match vm.get(target, &PropKey::from_str("name"))? {
+    let name = match vm.get(target, &vm.key("name"))? {
         Value::Str(s) => s,
         _ => JsStr::from_str(""),
     };
@@ -1463,13 +1465,13 @@ fn fn_to_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<V
     if let Value::Obj(o) = &t {
         if let Kind::Function(c) = &vm.obj(*o).kind {
             let f = &c.template.ast;
-            if let Some(text) = f.text.get(f.start..f.end).filter(|x| !x.is_empty()) {
-                return Ok(Value::str(&text.iter().collect::<String>()));
+            if f.start < f.end {
+                return Ok(Value::Str(JsStr::from_units(f.text.units(f.start, f.end))));
             }
         }
     }
     let name = match &t {
-        Value::Obj(o) => match vm.get(*o, &PropKey::from_str("name")) {
+        Value::Obj(o) => match vm.get(*o, &vm.key("name")) {
             Ok(Value::Str(s)) => s.to_rust(),
             _ => String::new(),
         },
@@ -1555,8 +1557,8 @@ fn init_error(vm: &mut Vm, o: ObjId, args: &[Value]) -> Res<()> {
         value_prop(vm, o, "message", Value::Str(s), true, false, true);
     }
     if let Value::Obj(opts) = arg(args, 1) {
-        if vm.has_property(opts, &PropKey::from_str("cause"))? {
-            let c = vm.get(opts, &PropKey::from_str("cause"))?;
+        if vm.has_property(opts, &vm.key("cause"))? {
+            let c = vm.get(opts, &vm.key("cause"))?;
             value_prop(vm, o, "cause", c, true, false, true);
         }
     }
@@ -1565,9 +1567,9 @@ fn init_error(vm: &mut Vm, o: ObjId, args: &[Value]) -> Res<()> {
 
 fn error_to_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let Value::Obj(o) = t else { return vm.type_error("Error.prototype.toString called on non-object") };
-    let name = vm.get(o, &PropKey::from_str("name"))?;
+    let name = vm.get(o, &vm.key("name"))?;
     let name = if name.is_undefined() { JsStr::from_str("Error") } else { vm.to_string(&name)? };
-    let msg = vm.get(o, &PropKey::from_str("message"))?;
+    let msg = vm.get(o, &vm.key("message"))?;
     let msg = if msg.is_undefined() { JsStr::from_str("") } else { vm.to_string(&msg)? };
     if name.is_empty() {
         return Ok(Value::Str(msg));
@@ -1698,7 +1700,7 @@ fn array_from(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
         };
         let it = vm.call(&using, items.clone(), &[])?;
         let Value::Obj(io) = it else { return vm.type_error("Result of the Symbol.iterator method is not an object") };
-        let next = vm.get(io, &PropKey::from_str("next"))?;
+        let next = vm.get(io, &vm.key("next"))?;
         let base = vm.roots.len();
         vm.roots.push(Value::Obj(a));
         vm.roots.push(it.clone());
@@ -1712,7 +1714,7 @@ fn array_from(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
                 };
                 let r: Res<()> = (|| {
                     let mv = if mapping { vm.call(&f, this_arg.clone(), &[v, Value::Num(k)])? } else { v };
-                    cdp(vm, a, key_n(k), mv)
+                    cdp_n(vm, a, k, mv)
                 })();
                 if let Err(e) = r {
                     if vm.fatal.is_none() {
@@ -1742,9 +1744,9 @@ fn array_from(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
     let mut k = 0.0;
     while k < len {
         vm.charge()?;
-        let v = vm.get(o, &key_n(k))?;
+        let v = vm.elem(o, k)?;
         let mv = if mapping { vm.call(&f, this_arg.clone(), &[v, Value::Num(k)])? } else { v };
-        cdp(vm, a, key_n(k), mv)?;
+        cdp_n(vm, a, k, mv)?;
         k += 1.0;
     }
     set_len(vm, a, len)?;
@@ -1752,7 +1754,11 @@ fn array_from(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
 }
 
 fn len_of(vm: &mut Vm, o: ObjId) -> Res<f64> {
-    let l = vm.get(o, &PropKey::from_str("length"))?;
+    if let Kind::Array(_) = vm.obj(o).kind {
+        return Ok(vm.array_len(o));
+    }
+    let k = vm.k_length.clone();
+    let l = vm.get(o, &k)?;
     vm.to_length(&l)
 }
 
@@ -1764,8 +1770,23 @@ fn key_n(i: f64) -> PropKey {
     }
 }
 
+/// CreateDataPropertyOrThrow of an index.
+fn cdp_n(vm: &mut Vm, o: ObjId, i: f64, v: Value) -> Res<()> {
+    if matches!(vm.obj(o).kind, Kind::Array(_)) && vm.fast_set_elem(o, i, &v)? {
+        return Ok(());
+    }
+    cdp(vm, o, key_n(i), v)
+}
+
 fn set_len(vm: &mut Vm, o: ObjId, n: f64) -> Res<()> {
-    vm.put(&Value::Obj(o), PropKey::from_str("length"), Value::Num(n), true)
+    // The length is usually right already.
+    if let Object { kind: Kind::Array(_), props, .. } = vm.obj(o) {
+        if matches!(props.get(&vm.k_length), Some(Prop { slot: Slot::Data(Value::Num(x)), writable: true, .. }) if *x == n) {
+            return Ok(());
+        }
+    }
+    let k = vm.k_length.clone();
+    vm.put(&Value::Obj(o), k, Value::Num(n), true)
 }
 
 fn array_push(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -1775,7 +1796,7 @@ fn array_push(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
         return vm.type_error("Pushing elements past 2^53-1");
     }
     for a in args {
-        vm.put(&Value::Obj(o), key_n(len), a.clone(), true)?;
+        vm.put_elem(o, len, a.clone())?;
         len += 1.0;
     }
     set_len(vm, o, len)?;
@@ -1788,6 +1809,9 @@ fn array_pop(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Valu
     if len == 0.0 {
         set_len(vm, o, 0.0)?;
         return Ok(Value::Undefined);
+    }
+    if let Some(v) = vm.fast_pop(o) {
+        return Ok(v);
     }
     let k = key_n(len - 1.0);
     let v = vm.get(o, &k)?;
@@ -1812,7 +1836,7 @@ fn array_shift(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Va
         let from = key_n(k);
         if vm.has_property(o, &from)? {
             let v = vm.get(o, &from)?;
-            vm.put(&Value::Obj(o), key_n(k - 1.0), v, true)?;
+            vm.put_elem(o, k - 1.0, v)?;
         } else {
             delete_or_throw(vm, o, &key_n(k - 1.0))?;
         }
@@ -1845,7 +1869,7 @@ fn array_unshift(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
             k -= 1.0;
         }
         for (j, a) in args.iter().enumerate() {
-            vm.put(&Value::Obj(o), key_n(j as f64), a.clone(), true)?;
+            vm.put_elem(o, j as f64, a.clone())?;
         }
     }
     set_len(vm, o, len + n)?;
@@ -1866,7 +1890,7 @@ fn array_join(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
         if i > 0.0 {
             out.extend_from_slice(sep.units());
         }
-        let v = vm.get(o, &key_n(i))?;
+        let v = vm.elem(o, i)?;
         if !v.is_nullish() {
             let s = vm.to_string(&v)?;
             out.extend_from_slice(s.units());
@@ -1881,7 +1905,7 @@ fn array_join(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
 
 fn array_to_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let o = vm.to_object(&t)?;
-    let j = vm.get(o, &PropKey::from_str("join"))?;
+    let j = vm.get(o, &vm.key("join"))?;
     if vm.is_callable(&j) {
         return vm.call(&j, Value::Obj(o), &[]);
     }
@@ -1906,10 +1930,8 @@ fn array_slice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<
     let mut k = start;
     while k < end {
         vm.charge()?;
-        let pk = key_n(k);
-        if vm.has_property(o, &pk)? {
-            let v = vm.get(o, &pk)?;
-            cdp(vm, a, key_n(n), v)?;
+        if let Some(v) = vm.elem_opt(o, k)? {
+            cdp_n(vm, a, n, v)?;
         }
         k += 1.0;
         n += 1.0;
@@ -1941,7 +1963,7 @@ fn array_splice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
         let from = key_n(start + i);
         if vm.has_property(o, &from)? {
             let v = vm.get(o, &from)?;
-            cdp(vm, removed, key_n(i), v)?;
+            cdp_n(vm, removed, i, v)?;
         }
         i += 1.0;
     }
@@ -1983,7 +2005,7 @@ fn array_splice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
         }
     }
     for (j, v) in items.into_iter().enumerate() {
-        vm.put(&Value::Obj(o), key_n(start + j as f64), v, true)?;
+        vm.put_elem(o, start + j as f64, v)?;
     }
     set_len(vm, o, len - del + ic)?;
     Ok(Value::Obj(removed))
@@ -2012,10 +2034,8 @@ fn array_concat(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
             let mut k = 0.0;
             while k < len {
                 vm.charge()?;
-                let pk = key_n(k);
-                if vm.has_property(eo, &pk)? {
-                    let v = vm.get(eo, &pk)?;
-                    cdp(vm, a, key_n(n), v)?;
+                if let Some(v) = vm.elem_opt(eo, k)? {
+                    cdp_n(vm, a, n, v)?;
                 }
                 k += 1.0;
                 n += 1.0;
@@ -2024,7 +2044,7 @@ fn array_concat(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
             if n >= 9007199254740991.0 {
                 return vm.type_error("array too long");
             }
-            cdp(vm, a, key_n(n), e)?;
+            cdp_n(vm, a, n, e)?;
             n += 1.0;
         }
     }
@@ -2042,9 +2062,7 @@ fn array_index_of(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> R
     let mut k = rel_index(vm, &arg(args, 1), len, 0.0)?;
     while k < len {
         vm.charge()?;
-        let pk = key_n(k);
-        if vm.has_property(o, &pk)? {
-            let v = vm.get(o, &pk)?;
+        if let Some(v) = vm.elem_opt(o, k)? {
             if vm.strict_equals(&v, &target) {
                 return Ok(Value::Num(k));
             }
@@ -2069,9 +2087,7 @@ fn array_last_index_of(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>)
     };
     while k >= 0.0 {
         vm.charge()?;
-        let pk = key_n(k);
-        if vm.has_property(o, &pk)? {
-            let v = vm.get(o, &pk)?;
+        if let Some(v) = vm.elem_opt(o, k)? {
             if vm.strict_equals(&v, &target) {
                 return Ok(Value::Num(k));
             }
@@ -2091,7 +2107,7 @@ fn array_includes(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> R
     let mut k = rel_index(vm, &arg(args, 1), len, 0.0)?;
     while k < len {
         vm.charge()?;
-        let v = vm.get(o, &key_n(k))?;
+        let v = vm.elem(o, k)?;
         let same = match (&v, &target) {
             (Value::Num(a), Value::Num(b)) => (a.is_nan() && b.is_nan()) || a == b,
             _ => vm.strict_equals(&v, &target),
@@ -2124,21 +2140,20 @@ fn array_iterate(vm: &mut Vm, t: Value, args: &[Value], mode: u8) -> Res<Value> 
     let mut k = 0.0;
     while k < len {
         vm.charge()?;
-        let pk = key_n(k);
         let find = mode == 5 || mode == 6;
-        if find || vm.has_property(o, &pk)? {
-            let v = vm.get(o, &pk)?;
+        let v = if find { Some(vm.elem(o, k)?) } else { vm.elem_opt(o, k)? };
+        if let Some(v) = v {
             let r = vm.call(&f, this.clone(), &[v.clone(), Value::Num(k), Value::Obj(o)])?;
             match mode {
                 1 => {
                     if let Some(a) = out {
-                        cdp(vm, a, pk, r)?;
+                        cdp_n(vm, a, k, r)?;
                     }
                 }
                 2 => {
                     if vm.to_boolean(&r) {
                         if let Some(a) = out {
-                            cdp(vm, a, key_n(to), v)?;
+                            cdp_n(vm, a, to, v)?;
                             to += 1.0;
                         }
                     }
@@ -2223,9 +2238,7 @@ fn array_reduce(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     };
     while k < len {
         vm.charge()?;
-        let pk = key_n(k);
-        if vm.has_property(o, &pk)? {
-            let v = vm.get(o, &pk)?;
+        if let Some(v) = vm.elem_opt(o, k)? {
             acc = vm.call(&f, Value::Undefined, &[acc, v, Value::Num(k), Value::Obj(o)])?;
         }
         k += 1.0;
@@ -2290,16 +2303,15 @@ fn array_sort(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
     let mut k = 0.0;
     while k < len {
         vm.charge()?;
-        let pk = key_n(k);
-        if vm.has_property(o, &pk)? {
-            items.push(vm.get(o, &pk)?);
+        if let Some(v) = vm.elem_opt(o, k)? {
+            items.push(v);
         }
         k += 1.0;
     }
     let sorted = merge_sort_values(vm, items, &f)?;
     let n = sorted.len();
     for (i, v) in sorted.into_iter().enumerate() {
-        vm.put(&Value::Obj(o), key_n(i as f64), v, true)?;
+        vm.put_elem(o, i as f64, v)?;
     }
     let mut k = n as f64;
     while k < len {
@@ -2393,12 +2405,37 @@ fn string_iter_next(vm: &mut Vm, t: Value, a: &[Value], n: Option<ObjId>) -> Res
 
 fn array_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let Value::Obj(it) = t else { return vm.type_error("not an Array Iterator") };
+    let v = array_iter_step(vm, it)?;
+    let done = v.is_none();
+    Ok(vm.create_iter_result(v.unwrap_or(Value::Undefined), done))
+}
+
+/// One step of an iterator whose `next` is the engine's own, without making the result object: None = not such
+/// an iterator, Some(None) = done.
+pub fn iter_direct(vm: &mut Vm, it: &Value, next: &Value) -> Option<Res<Option<Value>>> {
+    let (Value::Obj(io), Value::Obj(no)) = (it, next) else { return None };
+    let Kind::Native { f, .. } = vm.obj(*no).kind else { return None };
+    if !vm.realms.is_empty() {
+        return None;
+    }
+    let is = |g: NativeFn| core::ptr::fn_addr_eq(f, g);
+    match &vm.obj(*io).kind {
+        Kind::ArrayIter { kind: 3, .. } if is(string_iter_next) => Some(array_iter_step(vm, *io)),
+        Kind::ArrayIter { kind: 0..=2, .. } if is(array_iter_next) => Some(array_iter_step(vm, *io)),
+        Kind::CollIter { set: false, .. } if is(crate::collections::map_iter_next) => Some(crate::collections::iter_step(vm, *io, false)),
+        Kind::CollIter { set: true, .. } if is(crate::collections::set_iter_next) => Some(crate::collections::iter_step(vm, *io, true)),
+        Kind::Generator(g) if g.kind == 0 && is(generator_next) => Some(vm.generator_step(it)),
+        _ => None,
+    }
+}
+
+fn array_iter_step(vm: &mut Vm, it: ObjId) -> Res<Option<Value>> {
     let (obj, idx, kind, done) = match &vm.obj(it).kind {
         Kind::ArrayIter { obj, next, kind, done } => (obj.clone(), *next, *kind, *done),
         _ => return vm.type_error("not an Array Iterator"),
     };
     if done {
-        return Ok(vm.create_iter_result(Value::Undefined, true));
+        return Ok(None);
     }
     let len = match &obj {
         Value::Obj(o) if matches!(vm.obj(*o).kind, Kind::TypedArray(_)) => {
@@ -2427,15 +2464,14 @@ fn array_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
                 *done = true;
             }
         }
-        return Ok(vm.create_iter_result(Value::Undefined, true));
+        return Ok(None);
     }
-    let Value::Obj(src) = obj else { return Ok(vm.create_iter_result(Value::Undefined, true)) };
+    let Value::Obj(src) = obj else { return Ok(None) };
     // kind 3 = string iterator (by code points).
     if kind == 3 {
-        let units: Vec<u16> = match &vm.obj(src).kind {
-            Kind::String(s) => s.units().to_vec(),
-            _ => Vec::new(),
-        };
+        let Kind::String(s) = &vm.obj(src).kind else { return Ok(None) };
+        let s = s.clone();
+        let units = s.units();
         let i = idx as usize;
         let mut n = 1;
         if let (Some(&a), Some(&b)) = (units.get(i), units.get(i + 1)) {
@@ -2443,13 +2479,16 @@ fn array_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
                 n = 2;
             }
         }
-        let piece = units[i..(i + n).min(units.len())].to_vec();
+        let piece = match units.get(i) {
+            Some(&u) if n == 1 => vm.unit_str(u),
+            _ => JsStr::from_units(units[i..(i + n).min(units.len())].to_vec()),
+        };
         if let Some(o) = vm.obj_mut(it) {
             if let Kind::ArrayIter { next, .. } = &mut o.kind {
                 *next = idx + n as u32;
             }
         }
-        return Ok(vm.create_iter_result(Value::Str(JsStr::from_units(piece)), false));
+        return Ok(Some(Value::Str(piece)));
     }
     if let Some(o) = vm.obj_mut(it) {
         if let Kind::ArrayIter { next, .. } = &mut o.kind {
@@ -2458,13 +2497,13 @@ fn array_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
     }
     let v = match kind {
         0 => Value::Num(idx as f64),
-        1 => vm.get(src, &PropKey::index(idx))?,
+        1 => vm.elem(src, idx as f64)?,
         _ => {
-            let v = vm.get(src, &PropKey::index(idx))?;
+            let v = vm.elem(src, idx as f64)?;
             Value::Obj(vm.new_array(vec![Value::Num(idx as f64), v]))
         }
     };
-    Ok(vm.create_iter_result(v, false))
+    Ok(Some(v))
 }
 
 // ---------------------------------------------------------------------- String
@@ -3236,13 +3275,24 @@ pub fn setup_test262(vm: &mut Vm) {
     value_prop(vm, o, "agent", Value::Obj(agent), true, false, true);
 }
 
-/// %AbstractModuleSource% (28.3, source phase imports); this engine has no module source objects of its own.
-fn abstract_module_source(vm: &mut Vm) -> ObjId {
+/// %AbstractModuleSource% (28.3, source phase imports); the host says which modules have a source object
+/// (`Host::load_module_source`).
+pub fn abstract_module_source(vm: &mut Vm) -> ObjId {
+    if let Some(c) = vm.intr.abstract_module_source {
+        return c;
+    }
     fn construct(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
         vm.type_error("AbstractModuleSource is not a constructor for scripts")
     }
-    fn tag(_vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
-        Ok(Value::Undefined)
+    /// The [[ModuleSourceClassName]] of a module source object.
+    fn tag(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+        Ok(match &t {
+            Value::Obj(o) => match &vm.obj(*o).kind {
+                Kind::ModuleSource(name) => Value::Str(name.clone()),
+                _ => Value::Undefined,
+            },
+            _ => Value::Undefined,
+        })
     }
     let op = vm.intr.object_proto;
     let p = vm.new_object(op);
@@ -3251,12 +3301,21 @@ fn abstract_module_source(vm: &mut Vm) -> ObjId {
     value_prop(vm, p, "constructor", Value::Obj(c), true, false, true);
     let k = vm.wk.to_string_tag;
     getter(vm, p, PropKey::Sym(k), "get [Symbol.toStringTag]", tag);
+    vm.intr.abstract_module_source = Some(c);
     c
 }
 
+/// A module source object of class `name`: %AbstractModuleSource%.prototype <- its class's prototype <- it.
+pub fn new_module_source(vm: &mut Vm, name: &str) -> Res<ObjId> {
+    let c = abstract_module_source(vm);
+    let Value::Obj(base) = vm.get(c, &vm.key("prototype"))? else { return vm.type_error("bad %AbstractModuleSource%") };
+    let p = vm.new_object(Some(base));
+    Ok(vm.alloc(Object::new(Some(p), Kind::ModuleSource(JsStr::from_str(name)))))
+}
+
 fn t262_eval_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let src = vm.to_string(&arg(args, 0))?.to_rust();
-    vm.eval_script_text(&src)
+    let src = vm.to_string(&arg(args, 0))?;
+    vm.eval_script_text(src.units())
 }
 
 /// Calling the [[IsHTMLDDA]] object with no argument or "" returns null (INTERPRETING.md).
@@ -3282,7 +3341,7 @@ fn t262_create_realm(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) ->
         return vm.fatal(crate::JsError::OutOfMemory);
     }
     let g = vm.create_realm();
-    vm.get(g, &PropKey::from_str("$262"))
+    vm.get(g, &vm.key("$262"))
 }
 
 // ---------------------------------------------------------------------- Array, the rest (23.1)
@@ -3312,7 +3371,7 @@ fn array_species_create(vm: &mut Vm, original: ObjId, len: f64) -> Res<ObjId> {
     if !vm.is_array(&Value::Obj(original))? {
         return array_create(vm, len);
     }
-    let mut c = vm.get(original, &PropKey::from_str("constructor"))?;
+    let mut c = vm.get(original, &vm.key("constructor"))?;
     // A constructor that is another realm's %Array% counts as undefined (ArraySpeciesCreate step 4).
     if let Value::Obj(co) = c {
         if vm.is_constructor(&c) {
@@ -3365,9 +3424,7 @@ fn array_reduce_right(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) 
     };
     while k >= 0.0 {
         vm.charge()?;
-        let pk = key_n(k);
-        if vm.has_property(o, &pk)? {
-            let v = vm.get(o, &pk)?;
+        if let Some(v) = vm.elem_opt(o, k)? {
             acc = vm.call(&f, Value::Undefined, &[acc, v, Value::Num(k), Value::Obj(o)])?;
         }
         k -= 1.0;
@@ -3434,7 +3491,7 @@ fn flatten_into(vm: &mut Vm, target: ObjId, source: ObjId, slen: f64, start: f64
                 if ti >= 9007199254740991.0 {
                     return vm.type_error("array too long");
                 }
-                cdp(vm, target, key_n(ti), el)?;
+                cdp_n(vm, target, ti, el)?;
                 ti += 1.0;
             }
         }
@@ -3475,7 +3532,7 @@ fn find_last_common(vm: &mut Vm, t: Value, args: &[Value], index: bool) -> Res<V
     let mut k = len - 1.0;
     while k >= 0.0 {
         vm.charge()?;
-        let v = vm.get(o, &key_n(k))?;
+        let v = vm.elem(o, k)?;
         let r = vm.call(&f, arg(args, 1), &[v.clone(), Value::Num(k), Value::Obj(o)])?;
         if vm.to_boolean(&r) {
             return Ok(if index { Value::Num(k) } else { v });
@@ -3501,7 +3558,7 @@ fn array_at(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Val
     if k < 0.0 || k >= len {
         return Ok(Value::Undefined);
     }
-    vm.get(o, &key_n(k))
+    vm.elem(o, k)
 }
 
 fn array_with(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -3516,8 +3573,8 @@ fn array_with(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
     let mut k = 0.0;
     while k < len {
         vm.charge()?;
-        let v = if k == idx { arg(args, 1) } else { vm.get(o, &key_n(k))? };
-        cdp(vm, a, key_n(k), v)?;
+        let v = if k == idx { arg(args, 1) } else { vm.elem(o, k)? };
+        cdp_n(vm, a, k, v)?;
         k += 1.0;
     }
     Ok(Value::Obj(a))
@@ -3531,7 +3588,7 @@ fn array_to_reversed(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> 
     while k < len {
         vm.charge()?;
         let v = vm.get(o, &key_n(len - k - 1.0))?;
-        cdp(vm, a, key_n(k), v)?;
+        cdp_n(vm, a, k, v)?;
         k += 1.0;
     }
     Ok(Value::Obj(a))
@@ -3549,7 +3606,7 @@ fn array_to_sorted(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
     let mut k = 0.0;
     while k < len {
         vm.charge()?;
-        items.push(vm.get(o, &key_n(k))?);
+        items.push(vm.elem(o, k)?);
         k += 1.0;
     }
     let base = vm.roots.len();
@@ -3560,7 +3617,7 @@ fn array_to_sorted(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
     })();
     vm.roots.truncate(base);
     for (i, v) in r?.into_iter().enumerate() {
-        cdp(vm, a, key_n(i as f64), v)?;
+        cdp_n(vm, a, i as f64, v)?;
     }
     Ok(Value::Obj(a))
 }
@@ -3587,18 +3644,18 @@ fn array_to_spliced(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) ->
     let mut r = start + skip;
     while i < start {
         vm.charge()?;
-        let v = vm.get(o, &key_n(i))?;
-        cdp(vm, a, key_n(i), v)?;
+        let v = vm.elem(o, i)?;
+        cdp_n(vm, a, i, v)?;
         i += 1.0;
     }
     for v in items {
-        cdp(vm, a, key_n(i), v)?;
+        cdp_n(vm, a, i, v)?;
         i += 1.0;
     }
     while i < new_len {
         vm.charge()?;
-        let v = vm.get(o, &key_n(r))?;
-        cdp(vm, a, key_n(i), v)?;
+        let v = vm.elem(o, r)?;
+        cdp_n(vm, a, i, v)?;
         i += 1.0;
         r += 1.0;
     }

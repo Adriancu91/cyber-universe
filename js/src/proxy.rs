@@ -414,7 +414,7 @@ pub fn own_keys(vm: &mut Vm, p: ObjId) -> Res<Vec<PropKey>> {
         let arr = vm.call(&f, Value::Obj(h), &[Value::Obj(t)])?;
         // CreateListFromArrayLike(trapResultArray, « String, Symbol »).
         let Value::Obj(ao) = arr else { return vm.type_error("'ownKeys' on proxy: trap returned a non-object") };
-        let lv = vm.get(ao, &PropKey::from_str("length"))?;
+        let lv = vm.get(ao, &vm.key("length"))?;
         let len = vm.to_length(&lv)?;
         let mut keys: Vec<PropKey> = Vec::new();
         let mut i = 0.0;
@@ -547,8 +547,8 @@ fn proxy_revocable(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) ->
         *data = Value::Obj(p);
     }
     let o = vm.plain_object();
-    vm.create_data(o, PropKey::from_str("proxy"), Value::Obj(p))?;
-    vm.create_data(o, PropKey::from_str("revoke"), Value::Obj(revoke))?;
+    vm.create_data(o, vm.key("proxy"), Value::Obj(p))?;
+    vm.create_data(o, vm.key("revoke"), Value::Obj(revoke))?;
     Ok(Value::Obj(o))
 }
 
