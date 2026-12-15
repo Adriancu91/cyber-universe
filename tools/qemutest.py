@@ -9,6 +9,7 @@ Exit codes: 0 = pass, 1 = fail (missing text, kernel failure, timeout or QEMU er
 """
 import argparse
 import os
+import resource
 import socket
 import struct
 import subprocess
@@ -82,6 +83,22 @@ def check_screen(ppm, png_out):
     return True, f"ecran {w}x{h}, {len(colors)} culori in esantion"
 
 
+def reason_line(how, found, wanted, text, quiet_s):
+    """P6-480: one line saying how a failed run ended, printed before the missing texts.
+
+    The TUF note (hub, laborator-tuf/ci/nota-rosu.sh) keeps the first 4 lines of a failure that contain "lipseste",
+    "PANIC", "a iesit" or "timp": with the end of the run printed last, 4 missing texts pushed it out of the note. The
+    processor time QEMU got tells a starved machine (little of it, high load) from a kernel that waits for ever.
+    """
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    panic = next((x for x in lines if "PANIC" in x), None)
+    last = panic or (lines[-1] if lines else "nimic pe serial")
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)  # QEMU is the only child and has been waited for
+    return (f"MOTIV: {how}; texte gasite {found} din {wanted}; {'panica' if panic else 'ultimul rand'}: {last[:160]!r}; "
+            f"liniste pe serial {quiet_s:.0f}s; QEMU a avut {used.ru_utime + used.ru_stime:.0f}s de procesor; "
+            f"incarcarea {os.getloadavg()[0]:.1f} pe {os.cpu_count()} nuclee")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--iso", required=True)
@@ -114,7 +131,8 @@ def main():
     out = b""
     # P6-399: the serial output also goes, as it comes, to <log>.live (a helper may wait for a line in it).
     live = open(a.log + ".live", "wb")
-    deadline = time.time() + a.timeout
+    started = last_output = time.time()
+    deadline = started + a.timeout
     acked = False
     keys_sent = not (a.keys or a.monitor)
     pending = []
@@ -134,6 +152,7 @@ def main():
             out += chunk
             live.write(chunk)
             live.flush()
+            last_output = time.time()
         elif not acked:
             time.sleep(0.05)
         text = out.decode("utf-8", "replace").replace("\r", "")
@@ -193,6 +212,7 @@ def main():
             time.sleep(0.05)
 
     timed_out = proc.poll() is None
+    ended = time.time()
     if timed_out:
         proc.kill()
     try:
@@ -217,16 +237,21 @@ def main():
             pos = i + len(e)
     wanted = {"success": QEMU_SUCCESS, "failed": QEMU_FAILED, "reset": QEMU_RESET}[a.expect_exit]
     if timed_out:
-        problems.append(f"timeout dupa {a.timeout:.0f}s")
+        how = f"timp depasit, oprit dupa {ended - started:.0f}s"
     elif code != wanted:
         names = {QEMU_SUCCESS: "succes (33)", QEMU_FAILED: "esec raportat de nucleu (35)", QEMU_RESET: "resetare (0)"}
-        problems.append(f"QEMU a iesit cu {names.get(code, f'codul {code}')}, asteptat {names[wanted]}")
+        how = f"QEMU a iesit cu {names.get(code, f'codul {code}')} dupa {ended - started:.0f}s, asteptat {names[wanted]}"
+    else:
+        how = None
     if screen_msg:
         print(f"[test] captura: {screen_msg}")
         if not screen_ok:
             problems.append(screen_msg)
 
-    if problems:
+    if how or problems:
+        found = len(a.expect) - sum(x.startswith("lipseste textul") for x in problems)
+        how = how or f"QEMU a iesit cum trebuia dupa {ended - started:.0f}s"
+        problems.insert(0, reason_line(how, found, len(a.expect), text, ended - last_output))
         print("[test] ESUAT:\n  - " + "\n  - ".join(problems))
         print("[test] ultimele linii de pe serial:")
         for line in text.strip().splitlines()[-15:]:

@@ -18,6 +18,8 @@
   pornire fără ceas, nu blocaj. Dacă firmware-ul a lăsat APIC-ul local în modul x2APIC (IA32_APIC_BASE bitul 10), registrele merg prin
   MSR-uri (0x800 + offset/16, ICR = MSR 0x830), iar procesoarele suplimentare trec și ele în x2APIC. Rândurile `apic: mod …`,
   `apic: calibrez ceasul …`, `apic: ceasul de referinta: …` arată pe ecran unde a ajuns pornirea.
+  P6-480: perioada ceasului APIC și frecvența TSC vin din cea mai scurtă din 3–20 de ferestre de 50 ms (o întârziere a gazdei sau un
+  SMI poate doar să lungească o fereastră); cea de 10 ms doar alege ceasul de referință.
   Modul x2APIC nu se poate încerca în QEMU 8.2 fără KVM (TCG nu are x2APIC): pe placă, neîncercat.
 - **Depinde de:** `mem` (pagini, heap), `acpi::madt` (lista de procesoare), `sched` (firele).
 - **Intel și AMD:** `sysret` pe AMD ia SS = STAR[63:48]+8 fără să-i pună RPL 3, deci baza din STAR are deja RPL 3 (0x13);

@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-480**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-481**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -16,6 +16,10 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+- [x] **P6-480** roșu pe bancul TUF pe `main` `c9ccd3a` (`profil`, `prima-pornire`; CI-ul verde): nu alocatorul, ci ceasul
+  nucleului, calibrat la pornire dintr-o singură măsurătoare de 10 ms (pe o gazdă ocupată bate de 56 de ori pe secundă în loc
+  de 100; pe workstation cu ~3,5 % prea rar). Acum cea mai scurtă din 3–20 de ferestre de 50 ms; nota de pe TUF primește
+  motivul real pe primul rând (`MOTIV: …`). Plan: `docs/plans/P6-480.md`.
 - [x] **P6-478** (predarea Cyber-GPU C-197, 15 dec 09:30) rev-ul `0fc1265`: 457 → 53 de blocuri peste 4 KiB pe pasul #513, aceiași
   octeți pentru placă (nota lor); `alloc` pune restul blocului înapoi fără să plece de la capătul listei. QEMU `boot`, `gpu`,
   `memorie`, `kronos-gpu-antrenare-513-q8-pmax`. Plan: `docs/plans/P6-478.md`.

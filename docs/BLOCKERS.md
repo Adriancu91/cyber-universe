@@ -26,6 +26,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/BLOCKERS.md` (copia între
   stricat (0 bătăi, sau 50 = calibrare pe jumătate). Scenariile cu un procesor păstrează 90–110.
 - **2026-11-05 (P6-56):** și cu un singur procesor, pe o gazdă ocupată: [87, 87, 87] în CI (run 41978086750, 16 scenarii picate la pornire)
   și [85, 85, 85] local → pragul de jos 80 și cu un procesor (tot departe de 50 sau 0).
+- **2026-12-15 (P6-480), cauza principală găsită:** trei cifre mici aproape egale nu erau bătăi pierdute, ci ceasul calibrat greșit
+  la pornire (o singură măsurătoare de 10 ms, prinsă de o întârziere a gazdei): 1 114 548 de impulsuri pe perioadă în loc de
+  625 000 → [54, 59, 54]. Reparat (`apic::best_window`), pragurile neatinse. Sub încărcare de peste 3 ori cât duc nucleele:
+  1 din 6 scenarii trecute înainte, 16 din 22 după; restul = bătăi chiar pierdute de gazdă, cu ceasul corect.
 - **Eroarea exactă:** `PANIC: temporizator: [74, 75, 74] intreruperi intr-o secunda la 3 masuratori (asteptat 100)`
 - **Ce ar debloca:** dacă pică și sub 60: măsurarea ceasului față de TSC în loc de PIT, sau testul cu `-smp 4` pe o gazdă mai liberă.
 - **Nevoie de Adrian:** nu.

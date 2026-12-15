@@ -315,6 +315,8 @@ jobs:
           tools/candidati-de-sters.py --proba
           # P6-414: the CI tiers (tests/istoric.txt never holds a scenario of the board's safety set).
           python3 tools/shard.py --proba
+          # P6-480: a failed scenario says first how it ended (the TUF note keeps only the first lines).
+          tools/proba-qemutest.sh
           python3 tools/shard.py --verifica
 
       - name: Acces la cyber-gpu (repo privat, B-005)

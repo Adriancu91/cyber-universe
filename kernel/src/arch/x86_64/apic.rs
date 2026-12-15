@@ -41,8 +41,10 @@ static X2APIC: AtomicBool = AtomicBool::new(false);
 static REF_CLOCK: AtomicU8 = AtomicU8::new(RefClock::Pit as u8);
 /// P6-79: TSC ticks per millisecond from the calibration (for the TSC reference clock).
 static TSC_PER_MS: AtomicU64 = AtomicU64::new(0);
-/// P6-191: the TSC rate the first 10 ms measurement gave (kept for the reports; [`TSC_PER_MS`] is the 3 × 50 ms median).
+/// P6-191: the TSC rate the first 10 ms measurement gave (kept for the reports; [`TSC_PER_MS`] is the 50 ms one).
 static TSC_PER_MS_10: AtomicU64 = AtomicU64::new(0);
+/// P6-480: how many windows of 50 ms the calibration measured (0 = none was sane, the 10 ms one is used).
+static WINDOWS: AtomicU64 = AtomicU64::new(0);
 
 const IA32_APIC_BASE: u32 = 0x1B;
 const APIC_BASE_EXTD: u64 = 1 << 10;
@@ -419,9 +421,10 @@ pub fn clock_note() -> String {
     let now = again.get(again.len() / 2).copied();
     let cpuid = cpuid_tsc_hz().map(|hz| hz / 1000);
     alloc::format!(
-        "ceasul procesorului: referinta {}; TSC la pornire {} kHz (3 x 50 ms; in 10 ms {} kHz); acum {} (median din {} x 50 ms{}); CPUID {}",
+        "ceasul procesorului: referinta {}; TSC la pornire {} kHz ({} x 50 ms; in 10 ms {} kHz); acum {} (median din {} x 50 ms{}); CPUID {}",
         name,
         boot,
+        WINDOWS.load(Ordering::Relaxed),
         boot10,
         now.map_or(String::from("nemasurat"), |n| alloc::format!("{} kHz", n)),
         again.len(),
@@ -434,36 +437,21 @@ pub fn clock_note() -> String {
     )
 }
 
-/// P6-191: the TSC rate (kHz) as the median of `n` waits of 50 ms on the reference clock in [`REF_CLOCK`] (`None` if a
-/// wait fails).
-fn tsc_rate_median(n: usize) -> Option<u64> {
-    // A fixed array: this runs at calibration, before anything else needs the heap.
-    let mut v = [0u64; 5];
-    let n = n.clamp(1, v.len());
-    for x in v.iter_mut().take(n) {
-        let t0 = super::rdtsc();
-        if !ref_wait_ms(50) {
-            return None;
-        }
-        *x = super::rdtsc().wrapping_sub(t0) / 50;
-    }
-    v[..n].sort_unstable();
-    Some(v[n / 2])
-}
-
-/// One calibration run against `clock`: APIC timer counts and TSC cycles in 10 ms (`None` if the clock does not count).
-fn measure_10ms(clock: RefClock, tsc_hz: Option<u64>) -> Option<(u64, u64)> {
-    lapic_write(LAPIC_TIMER_INIT, u32::MAX);
+/// One wait of `ms` (at most 50) milliseconds on `clock`: APIC timer counts and TSC cycles that passed meanwhile (`None` if
+/// the clock does not count). The TSC is read outside both APIC accesses, so any delay (a busy host, an SMI) makes the TSC
+/// number larger, never smaller.
+fn window(clock: RefClock, tsc_hz: Option<u64>, ms: u64) -> Option<(u64, u64)> {
     let tsc_start = super::rdtsc();
+    lapic_write(LAPIC_TIMER_INIT, u32::MAX);
     let ok = match clock {
-        RefClock::Pit => pit_wait_ms(10),
+        RefClock::Pit => pit_wait_ms(ms),
         RefClock::PmTimer => match crate::acpi::fadt::pm_timer() {
-            Some((port, bits32)) => pm_wait_ms(port, bits32, 10),
+            Some((port, bits32)) => pm_wait_ms(port, bits32, ms),
             None => false,
         },
         RefClock::Tsc => match tsc_hz {
             Some(hz) => {
-                while super::rdtsc().wrapping_sub(tsc_start) < hz / 100 {
+                while super::rdtsc().wrapping_sub(tsc_start) < hz / 1000 * ms {
                     core::hint::spin_loop();
                 }
                 true
@@ -473,15 +461,44 @@ fn measure_10ms(clock: RefClock, tsc_hz: Option<u64>) -> Option<(u64, u64)> {
     };
     let apic = u64::from(u32::MAX - lapic_read(LAPIC_TIMER_CURRENT));
     let tsc = super::rdtsc().wrapping_sub(tsc_start);
-    if !ok {
-        return None;
-    }
-    // The TSC reference states its own rate; the others measure it.
+    ok.then_some((apic, tsc))
+}
+
+/// The rates of one window: APIC timer counts per 10 ms and TSC kHz. The TSC reference states its own rate (and the APIC
+/// counts are scaled to it); the others measure it.
+fn rates(clock: RefClock, tsc_hz: Option<u64>, ms: u64, (apic, tsc): (u64, u64)) -> (u64, u64) {
     let tsc_per_ms = match (clock, tsc_hz) {
         (RefClock::Tsc, Some(hz)) => hz / 1000,
-        _ => tsc / 10,
+        _ => tsc / ms,
     };
-    Some((apic, tsc_per_ms))
+    (apic * 10 * tsc_per_ms / tsc.max(1), tsc_per_ms)
+}
+
+/// P6-480: at least this many windows of 50 ms, and at most [`MAX_WINDOWS`] when they do not agree (a busy host).
+const MIN_WINDOWS: u64 = 3;
+const MAX_WINDOWS: u64 = 20;
+
+/// P6-480: the window of 50 ms with the fewest TSC cycles, measured until the two shortest agree within 1/256, and how
+/// many were measured. A window can only come out too long (the end of the wait is noticed late), so the shortest one is
+/// the right one; a median is wrong as soon as half of them were disturbed. For the same reason the rate of the first
+/// 10 ms window (`tsc_per_ms_10`) is an upper bound: while the best one is above it, two windows agree only because both
+/// were late by the same amount (seen: 2 388 670 kHz with 2 337 673 in 10 ms, 2 300 000 real).
+fn best_window(clock: RefClock, tsc_hz: Option<u64>, tsc_per_ms_10: u64) -> Option<((u64, u64), u64)> {
+    let bound = tsc_per_ms_10 * 50 + tsc_per_ms_10 * 50 / 256;
+    let mut best = window(clock, tsc_hz, 50)?;
+    let mut second = u64::MAX;
+    let mut n = 1;
+    while n < MAX_WINDOWS && (n < MIN_WINDOWS || second - best.1 > best.1 / 256 || best.1 > bound) {
+        let w = window(clock, tsc_hz, 50)?;
+        n += 1;
+        if w.1 < best.1 {
+            second = best.1;
+            best = w;
+        } else {
+            second = second.min(w.1);
+        }
+    }
+    Some((best, n))
 }
 
 extern "x86-interrupt" fn timer_handler(frame: super::idt::InterruptStackFrame) {
@@ -591,7 +608,7 @@ pub fn init() -> bool {
     let tsc_hz = cpuid_tsc_hz();
     let mut chosen = None;
     for clock in [RefClock::Pit, RefClock::PmTimer, RefClock::Tsc] {
-        match measure_10ms(clock, tsc_hz) {
+        match window(clock, tsc_hz, 10).map(|w| rates(clock, tsc_hz, 10, w)) {
             // A sane result: the APIC timer moved, and the TSC rate is one a 64-bit processor can have (200 MHz–10 GHz);
             // a clock that "ends" at once (an output stuck high) gives a TSC rate far below that.
             Some((apic, tsc_per_ms)) if apic > 0 && apic < u64::from(u32::MAX) && (200_000..=10_000_000).contains(&tsc_per_ms) => {
@@ -613,24 +630,26 @@ pub fn init() -> bool {
     };
     REF_CLOCK.store(clock as u8, Ordering::Relaxed);
     TSC_PER_MS_10.store(tsc_per_ms, Ordering::Relaxed);
-    // P6-191 (cyber-gpu note C-157_P2y, os-407: the 10 ms rate was +34.9 per mille above the 5 x 50 ms median on the
-    // same reference clock, so every CPU-clock time came out ~3.4 % short): the TSC rate is measured again as the
-    // median of 3 x 50 ms on the chosen reference clock; kept only if sane and within 10 % of the 10 ms one. The TSC
-    // reference states its own rate, so it is not measured again.
-    let fine = if clock == RefClock::Tsc { None } else { tsc_rate_median(3) };
-    let rate = match fine {
-        Some(r) if (200_000..=10_000_000).contains(&r) && r.abs_diff(tsc_per_ms) * 10 <= tsc_per_ms => r,
-        _ => tsc_per_ms,
+    // P6-191 (cyber-gpu note C-157_P2y, os-407: the 10 ms rate was +34.9 per mille above the 50 ms one on the same
+    // reference clock): measured again over windows of 50 ms. P6-480: the APIC timer too. Its period still came from the
+    // single 10 ms window, so one delay at that moment left the system clock slow until the next boot (56 and 70 ticks per
+    // second seen in QEMU on a busy host, the TUF's random red scenarios; ~3.5 % slow on the workstation). And the
+    // better TSC rate was thrown away when it was more than 10 % from the 10 ms one, i.e. exactly when that was wrong.
+    let fine = best_window(clock, tsc_hz, tsc_per_ms).map(|(w, n)| (rates(clock, tsc_hz, 50, w), n));
+    let (per_10ms, rate, windows) = match fine {
+        Some(((apic, r), n)) if apic > 0 && (200_000..=10_000_000).contains(&r) => (apic, r, n),
+        _ => (per_10ms, tsc_per_ms, 0),
     };
     TSC_PER_MS.store(rate, Ordering::Relaxed);
+    WINDOWS.store(windows, Ordering::Relaxed);
     crate::time::set_tsc_per_ms(rate);
     let per_tick = per_10ms * 100 / HZ;
     PER_TICK.store(per_tick, Ordering::Relaxed);
     crate::info!(
-        "apic: ceasul de referinta: {}; TSC {} kHz ({}; in 10 ms {} kHz)",
+        "apic: ceasul de referinta: {}; TSC {} kHz (cea mai scurta din {} x 50 ms; in 10 ms {} kHz)",
         clock.name(),
         rate,
-        if rate == tsc_per_ms && fine != Some(rate) { "din 10 ms" } else { "median 3 x 50 ms" },
+        windows,
         tsc_per_ms
     );
 
