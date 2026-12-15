@@ -15,6 +15,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     3.2 ar fi căzut pe workstation. Reparat; `auto-reluare` pe un disc ca pe workstation pica pe codul vechi. Oprirea de la distanță
     = C-200 `reporneste` (nu închide lista). Rândul probei 3.2: `test-placa --baza --lot-513 6 --pasi-513 8000 --punct-513 500`.
     Listele întregi A–D pentru 16 dec (nota centrului 20:55) sunt în starea din hub.
+  - **P6-485**: candidatul `2f74203` (verde) a dispărut de la Releases, cu un nume refolosit (`cand-708a`). Reparat în `tools/candidat.sh`.
+    În starea din hub scrii cererile exact `CERERE DE PROBĂ: <commit> — …`: așa știe curățarea ce nu are voie să șteargă.
   - **P6-483** (`5b09d57`): C-199, a cincea predare Navigator (`6d532877`) în `js/`; test262 48 954 / 48 974, ca în predare.
 - Sesiunea 15 dec 16:35 (P6-481, notele lui Kronos din memorie, `9f9280c` = `cand-708d`, candidat bun): `docs/jurnal/2026-12.md`.
 - Sesiunea 15 dec 14:35 (P6-480, ceasul nucleului calibrat greșit, `1df365b`): `docs/jurnal/2026-12.md`. De la el `ceas`, `ore-max` și

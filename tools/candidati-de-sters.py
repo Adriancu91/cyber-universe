@@ -12,6 +12,9 @@ Use:
   ... | tools/candidati-de-sters.py --stare STARE.md [--pastrate RELEASES_PASTRATE.md] [--pastreaza 3]
       stdin: one candidate per line, `<tag> <commit sha>`, newest first (as GitHub lists releases)
       stdout: the tags that may be deleted, one per line
+  ... | tools/candidati-de-sters.py --nume 708
+      stdin: any text with the names used so far (the releases, the hub's teste-os.md); stdout: the next free name, the
+      letter after the last one ever used (P6-485: a deleted candidate's name is never given again)
   tools/candidati-de-sters.py --proba     the built-in cases (CI runs it)
 Exit code: 0 = answer printed (maybe empty), 2 = usage, 3 = the hub state is missing: delete nothing.
 """
@@ -19,7 +22,8 @@ import re
 import sys
 
 TAG = re.compile(r"^cand-[0-9]{1,6}[a-z]$")
-REQUEST = re.compile(r"CERERE DE PROB[AĂ]:\s*`?([0-9a-f]{7,40})\b")
+# P6-485: words between the two colons are fine too (`CERERE DE PROBĂ (1.5, reluată): 9f9280c`); only the first commit counts.
+REQUEST = re.compile(r"CERERE DE PROB[AĂ][^:\n]*:[\s*`]*([0-9a-f]{7,40})\b")
 KEPT_ROW = re.compile(r"^\|\s*(cand-[0-9]{1,6}[a-z])\s*\|", re.M)
 
 
@@ -42,6 +46,13 @@ def to_delete(candidates, state_text, kept_text="", keep_newest=3):
     return out
 
 
+def next_name(last, text):
+    """The name after every `cand-<last>x` in the text, or None after `z`."""
+    used = re.findall(r"\bcand-%s([a-z])\b" % re.escape(last), text)
+    letter = chr(ord(max(used)) + 1) if used else "a"
+    return "cand-%s%s" % (last, letter) if letter <= "z" else None
+
+
 def proba():
     cands = [("cand-631d", "d" * 40), ("cand-631c", "c" * 40), ("cand-631b", "b" * 40),
              ("cand-631a", "fcd0e80" + "a" * 33), ("cand-630b", "1234567" + "0" * 33), ("cand-630a", "e" * 40)]
@@ -56,6 +67,11 @@ def proba():
         ("--pastreaza 1", to_delete(cands, state, kept, 1), ["cand-631c", "cand-631b", "cand-630a"]),
         ("un sha scurt (sub 7) nu tine candidatul", to_delete(cands[:3] + [("cand-2a", "f")], state, ""), ["cand-2a"]),
         ("os- si nume ciudate nu se ating niciodata", to_delete([("os-631", "a" * 40), ("cand-1", "b" * 40), ("x", "c")], "", "", 0), []),
+        ("cererea cu un titlu intre paranteze tine candidatul (P6-485)",
+         to_delete(cands, "CERERE DE PROBĂ (C-201 p.3, **1.6 K1**): fcd0e80 [candidat]\nCERERE DE PROBĂ **B (1.5)**: `1234567` = x\n", ""), ["cand-630a"]),
+        ("numele urmator: dupa cea mai mare litera, si cand `a` a fost sters", next_name("708", "cand-708d x\ncand-708c y\ncand-691f"), "cand-708e"),
+        ("numele urmator: primul", next_name("709", "cand-708d"), "cand-709a"),
+        ("numele urmator: dupa z nu mai e niciunul", next_name("7", "cand-7z"), None),
     ]
     bad = 0
     for what, got, want in cases:
@@ -69,6 +85,13 @@ def proba():
 def main(argv):
     if argv == ["--proba"]:
         return proba()
+    if len(argv) == 2 and argv[0] == "--nume" and argv[1].isdigit():
+        name = next_name(argv[1], sys.stdin.read())
+        if name is None:
+            print("candidati-de-sters: literele pentru cand-%s s-au terminat" % argv[1], file=sys.stderr)
+            return 3
+        print(name)
+        return 0
     state = kept = None
     keep = 3
     i = 0
