@@ -721,6 +721,15 @@ pub static TRAIN_513_CKPT_EVERY: core::sync::atomic::AtomicUsize = core::sync::a
 /// checkpoint of the last multiple of M before it stays on the disk). 0 = no cut. Never set by the cycle.
 pub static TRAIN_513_CKPT_CUT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// P6-471 (C-201 p.1 b): a long #513 run of at most this many steps is a probe: its checkpoints go to
+/// `gpu_i14::CKPT_513_PROBE_PATH` (`punct-proba.ck`), never to `punct.ck`, and it writes no model at its end. On the
+/// board the most steps a row may ask without `--punct-513 M` (`ciclu::TRAIN_513_STEPS_NO_CKPT_MAX`, 30 min); in the
+/// test build 0 (the small SIMULARE runs keep `punct.ck`) unless `gpu proba513-sim <N>` sets it.
+#[cfg(not(feature = "test-gpu-sim"))]
+pub static TRAIN_513_PROBE_MAX: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(crate::shell::ciclu::TRAIN_513_STEPS_NO_CKPT_MAX);
+#[cfg(feature = "test-gpu-sim")]
+pub static TRAIN_513_PROBE_MAX: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// P6-435 (C-197, centre note 11 Dec 08:20: step 3 with Kronos's real recipe): #513's long run takes its learning rate
 /// after the clock of a Kronos recipe (`reteta.json` of a start package → `KronosArgs` → `RunConfig::from_kronos` →
 /// `ClockLr::at(seconds since step 1, budget)`: warm-up, peak, cool-down to 0, Kronos's own f64 arithmetic) instead of
@@ -751,6 +760,21 @@ pub static TRAIN_513_START_PACKAGE: core::sync::atomic::AtomicBool = core::sync:
 /// batches as one batch of 2 x N. Set only by the cycle (`test-placa … --pas-q8-adunare-2 … --pasi-513 N … --adunare-loturi`)
 /// and, in the test build, by `gpu loturi2-sim <0|1>`.
 pub static TRAIN_513_MICRO_DISTINCT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-447 (PLAN-OS 1.4, C-198; centre note 11 Dec 18:20: lot 12 does not fit, ~665 MiB short): with
+/// [`TRAIN_513_MICRO_DISTINCT`], how many different micro-batches one optimizer step takes: 2 (`--adunare-loturi`, Kronos's
+/// `--lot 12 --adunare 2` at lot 12) or 4 (`--adunare-loturi-4`: lot 6 x 4 = the same 24 windows per step, the memory of
+/// lot 6). Micro-batch 0 = the chain on `g = acc`; micro-batches 1 … n-2 = the chain on `g`, then `acc = acc + g`
+/// (Cyber-GPU `Accum::micro_mixed`); micro-batch n-1 = the plan's chain, `g = acc + g` and the optimizer on S·n. Every
+/// micro-batch but the last has its own batch area, zones, tables and launch zone. Set only by the cycle and, in the
+/// test build, by `gpu loturi2-sim <0|1|4>`.
+pub static TRAIN_513_MICRO_N: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(2);
+
+/// P6-458 (PLAN-OS 2.4, C-198; PREDARE Cyber-GPU `5f467b9`): #513's long run in 8 blocks of steps, A (no load) and B (the
+/// screen's load of `gfx::ecran_sarcina`: the whole screen 10 times a second through the remote screen's encoder, nothing
+/// sent), alternated, with the steps' thread pinned to a reserved processor; one row per block. Set by the cycle's
+/// `--ecran-ab` and, in the test build, by `gpu ecran-ab-sim <0|1>`.
+pub static TRAIN_513_SCREEN_AB: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// P6-435 c (C-197, centre note 11 Dec 10:55 (B); Kronos's answer 11 Dec 17:15: the W2 data = the `CYBERDATE` data,
 /// `index.json` SHA-256 `792e69dd…be29`): #513's long run takes its windows from the Kronos package's `ferestre.bin`

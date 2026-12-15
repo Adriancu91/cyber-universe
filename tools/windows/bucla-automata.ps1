@@ -6,6 +6,10 @@
                                          scrie lista de teste auto\teste.txt, cere o singura pornire de pe stick, reporneste.
     .\bucla-automata.ps1 citeste      -> dupa revenirea in Windows: ia rapoartele auto\raport-*.txt de pe stick si le pune
                                          intr-un dosar, gata de trimis in hub (rezultate\).
+    .\bucla-automata.ps1 inapoi       -> (P6-461, PLAN-OS 3.3) daca OS-ul a plecat in Windows pentru o fereastra (rand
+                                         `windows` din coada hub-ului), la capatul ferestrei, DOAR daca Kronos nu ruleaza,
+                                         pune Cyber Universe la loc pe stick si reporneste o data in el. Facut pentru o
+                                         sarcina programata la 10 minute (docs/BUCLA_AUTOMATA.md); fara cerere nu face nimic.
 
   Reguli (DECIZII 1 nov 19:45):
     - lista de teste DOAR citeste; sistemul refuza singur orice scriere in placa video in modul automat;
@@ -22,7 +26,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('pregateste', 'citeste')]
+    [ValidateSet('pregateste', 'citeste', 'inapoi')]
     [string]$Actiune,
 
     # Dosarul cu fisierele Release-ului (descarcate de pe GitHub -> Releases): BOOTX64.EFI, kernel, initrd.tar,
@@ -43,6 +47,9 @@ param(
 
     # Ruleaza si in afara orelor 08:00-22:00 (doar daca Adrian a spus ca nu e antrenare in noaptea asta).
     [switch]$SiNoaptea,
+
+    # P6-461: `inapoi` fara sa astepte capatul ferestrei (tot nu reporneste cat ruleaza Kronos).
+    [switch]$Acum,
 
     # P6-96 (C-143): lista = testul pe placa (`test-placa`: gpu recupereaza, lantul cu I9 c135, #513 daca e pe stick, jurnalul in hub).
     # Sistemul il ruleaza DOAR cu cheile lui Adrian (hub\permite-test-placa pe stick + "ciclu-test activat" in DECIZII.md din hub).
@@ -228,7 +235,65 @@ function Citeste {
     Scrie "rapoartele sunt in $DosarIesire (de pus in hub, la rezultate\)"
 }
 
+# P6-461 (PLAN-OS 3.3): intoarcerea din fereastra Windows ceruta de OS.
+# Pe stick: boot\windows-o-data.txt (scris de OS: `Q-<nr>` si `minute: <N>`); scriptul scrie boot\windows-intrat.txt (ora
+# intrarii in Windows, la prima rulare) si, la intoarcere, boot\windows-intors.txt (OS-ul il citeste si scrie GATA in hub).
+function Kronos-Ruleaza {
+    $p = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.CommandLine -and $_.CommandLine -match '(-m\s+kronos\b)|(\\kronos\\)|(/kronos/)'
+    })
+    return $p.Count -gt 0
+}
+
+function Inapoi {
+    $stick = Gaseste-Stick
+    $cerere = Join-Path $stick 'boot\windows-o-data.txt'
+    if (-not (Test-Path $cerere)) { Scrie 'nicio fereastra Windows ceruta de OS (boot\windows-o-data.txt lipseste): nimic de facut'; return }
+    $randuri = @(Get-Content $cerere)
+    $rand = ($randuri | Select-Object -First 1).Trim()
+    $m = [regex]::Match(($randuri -join "`n"), 'minute:\s*(\d+)')
+    if ($rand -notmatch '^Q-\d+$' -or -not $m.Success) { Opreste "boot\windows-o-data.txt are alta forma (astept `Q-<nr>` si `minute: <N>`)" }
+    $minute = [int]$m.Groups[1].Value
+
+    $intrat = Join-Path $stick 'boot\windows-intrat.txt'
+    if (-not (Test-Path $intrat)) {
+        [IO.File]::WriteAllText($intrat, (Get-Date).ToString('yyyy-MM-dd HH:mm') + "`n", [Text.Encoding]::ASCII)
+    }
+    $start = [datetime]::ParseExact((Get-Content $intrat | Select-Object -First 1).Trim(), 'yyyy-MM-dd HH:mm', $null)
+    $capat = $start.AddMinutes($minute)
+    if (-not $Acum -and (Get-Date) -lt $capat) {
+        Scrie "$rand`: fereastra Windows pana la $($capat.ToString('HH:mm')) ($minute min de la $($start.ToString('HH:mm'))); nimic de facut acum"
+        return
+    }
+    if (Kronos-Ruleaza) { Scrie "$rand`: fereastra s-a terminat, dar Kronos ruleaza: nu repornesc (incerc la rularea urmatoare)"; return }
+    if (-not (Este-Administrator)) { Opreste 'trebuie pornit ca administrator (pornirea o data de pe stick si repornirea)' }
+    $id = Gaseste-IntrareStick
+
+    # limine.conf: fara `default_entry:`, Limine porneste prima intrare = Cyber Universe. Scris alaturi, citit inapoi, apoi mutat.
+    $conf = Join-Path $stick 'boot\limine\limine.conf'
+    $text = [IO.File]::ReadAllText($conf)
+    $nou = (($text -split "`n") | Where-Object { $_ -notmatch '^\s*default_entry:' }) -join "`n"
+    if ($nou -ne $text) {
+        [IO.File]::WriteAllText("$conf.nou", $nou, [Text.Encoding]::ASCII)
+        if ([IO.File]::ReadAllText("$conf.nou") -ne $nou) { Opreste 'limine.conf.nou: ce am citit inapoi nu e ce am scris; nimic schimbat' }
+        Move-Item -Force "$conf.nou" $conf
+    }
+    $acum = (Get-Date).ToString('yyyy-MM-dd HH:mm')
+    [IO.File]::WriteAllText((Join-Path $stick 'boot\windows-intors.txt'), "$rand - intrat $($start.ToString('yyyy-MM-dd HH:mm')) - intors $acum (ora Windows)`n", [Text.Encoding]::ASCII)
+    Move-Item -Force $cerere (Join-Path $stick 'boot\windows-o-data-folosit.txt')
+    Move-Item -Force $intrat (Join-Path $stick 'boot\windows-intrat-folosit.txt')
+
+    & bcdedit /set '{fwbootmgr}' bootsequence $id | Out-Host
+    if ($LASTEXITCODE -ne 0) { Opreste 'bcdedit nu a putut seta pornirea o data de pe stick (stick-ul are deja Cyber Universe implicit)' }
+    Scrie "$rand`: intorc in Cyber Universe (pornirea urmatoare: o data de pe stick)"
+    if ($FaraRepornire) { Scrie 'fara repornire (-FaraRepornire): reporneste cand vrei'; return }
+    Scrie 'repornesc in 15 secunde (Ctrl+C ca sa opresti)'
+    Start-Sleep -Seconds 15
+    Restart-Computer -Force
+}
+
 switch ($Actiune) {
     'pregateste' { Pregateste }
     'citeste' { Citeste }
+    'inapoi' { Inapoi }
 }

@@ -172,7 +172,8 @@ enum Sursa513 {
 }
 
 /// P6-427: how many recent batches `Loturi513` keeps (the step being prepared and the step running, with margin).
-const RECENT_513: usize = 6;
+/// P6-447: 12 (with four batches per step, two steps = 8 batches).
+const RECENT_513: usize = 12;
 
 impl Loturi513 {
     /// The batches already in RAM (the synthetic ones; the tests).
@@ -1192,10 +1193,14 @@ pub const W2_INDEX_SHA256: &str = "792e69dde8408f79d10e4b10b9bfb9ec932953b72e251
 /// Refused: a list of another shape than the run's, K ≠ 1 (the patch phase is not on the board), fewer steps than asked,
 /// a window that does not fit in the data. Returns batches drawn one step at a time from the disk.
 pub fn windows_batches_513(w: &gpu_compute::kfe1::Windows, ix: date_bucati::Index, numar: usize, context: usize, per_step: usize, steps: usize, what: &str) -> Result<Loturi513, String> {
-    if (w.batch as usize, w.accumulation as usize, w.context as usize) != (numar, per_step, context) {
+    // P6-447 (PLAN-OS 1.4): Kronos's step (lot 12 x adunare 2) may also run as smaller batches of the same windows, in
+    // the same order (lot 6 x 4: windows 0-5, 6-11, 12-17, 18-23 of the step; the mean over the 24 is the same step).
+    let same = (w.batch as usize, w.accumulation as usize) == (numar, per_step);
+    let split = numar > 0 && per_step > 1 && w.batch as usize % numar == 0 && w.batch as usize * w.accumulation as usize == numar * per_step;
+    if !(same || split) || w.context as usize != context {
         return Err(format!(
             "ferestre.bin are lot {} x adunare {} x context {}, rularea are lot {} x {} lot(uri) pe pas x context {} (cere `--lot-513 {}`{})",
-            w.batch, w.accumulation, w.context, numar, per_step, context, w.batch, if w.accumulation == 2 { ", `--pas-q8-adunare-2` si `--adunare-loturi`" } else { "" }
+            w.batch, w.accumulation, w.context, numar, per_step, context, w.batch, if w.accumulation == 2 { ", `--pas-q8-adunare-2` si `--adunare-loturi` (sau `--lot-513 6` cu `--adunare-loturi-4`)" } else { "" }
         ));
     }
     if w.k != 1 {
@@ -1222,8 +1227,9 @@ pub fn windows_batches_513(w: &gpu_compute::kfe1::Windows, ix: date_bucati::Inde
         groups.push_str(&format!("{} {}", w.groups.get(k).map(String::as_str).unwrap_or("fara grupa"), c));
     }
     let source = format!(
-        "{} ({} simboluri, amprenta {}); ferestrele din ferestre.bin (P6-435 c): {} ferestre pentru {} pasi x {} x {}, in ordinea buclei din Windows (grupele: {}); loturile citite pe rand, cate unul inaintea fiecarui pas",
-        what, ix.total, date_bucati::fingerprint(&ix), n, steps, per_step, numar, groups
+        "{} ({} simboluri, amprenta {}); ferestrele din ferestre.bin (P6-435 c): {} ferestre pentru {} pasi x {} x {}, in ordinea buclei din Windows (grupele: {}){}; loturile citite pe rand, cate unul inaintea fiecarui pas",
+        what, ix.total, date_bucati::fingerprint(&ix), n, steps, per_step, numar, groups,
+        if same { String::new() } else { format!("; lotul lui Kronos {} x adunare {} impartit in {} loturi de {} (aceleasi {} ferestre pe pas, in aceeasi ordine; P6-447)", w.batch, w.accumulation, per_step, numar, numar * per_step) }
     );
     let l = Loturi513::pe_disc(source, ix, pos, numar, context as u64)?;
     // The first batch read now: a disk that cannot give it stops the row before anything is sent.

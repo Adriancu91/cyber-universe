@@ -9,6 +9,8 @@
 //! `gh-ia --hub [comenzi [proiect] | stare [proiect] | decizii]` (C-84 item 2, P6-61): reads the Cyber Hub (only reads; the
 //! repository is `hub =` in /etc/github.conf, by default Adriancu91/Cyber-hub) and shows on screen Adrian's commands for a
 //! project with their state lines, a project's state file, or the latest decisions — no Windows needed to see them.
+//! P6-475 (C-198 4.6): also `stari` (every project's state on one screen), `acum` (ACUM.md), `note` (the latest notes
+//! written from the OS with `gh-trimite --nota`); `decizii` shows the section "În vigoare acum" + the newest decisions.
 //!
 //! `gh-ia --hub-ia <cale> <fisier>` (C-87 item 2, P6-64): one file of the hub to <fisier>, like the plain form (the kernel's
 //! `hub ruleaza` takes `integrare/cyber-universe/os-comenzi.md` this way).
@@ -123,7 +125,7 @@ fn main() -> i64 {
         println!("folosire: gh-ia <proprietar/depozit> <cale in depozit> <fisier>");
         println!("  exemplu: gh-ia Adriancu91/cyber-universe docs/STATE.md /usb/STATE.md   (token in /usb/github.token, daca e privat)");
         println!("          gh-ia --lista <proprietar/depozit> [dosar] [--ramura <ramura>]   (fisierele unui dosar)");
-        println!("          gh-ia --hub [comenzi [proiect] | stare [proiect] | decizii]   (doar citire din Cyber Hub)");
+        println!("          gh-ia --hub [comenzi [proiect] | stare [proiect] | stari | acum | decizii | note]   (doar citire din Cyber Hub)");
         return 1;
     }
     match run(&config(), args[0], args[1], args[2]) {
@@ -157,15 +159,26 @@ fn run(c: &Config, repo: &str, path: &str, file: &str) -> Result<(), String> {
 /// How many commands `hub comenzi` shows (the latest), and how many lines of decisions.
 const HUB_COMMANDS: usize = 8;
 const HUB_DECISIONS: usize = 40;
+/// P6-475: after "În vigoare acum", this many of the newest lines of the rest of DECIZII.md.
+const HUB_NEW_DECISIONS: usize = 15;
+/// P6-475: `hub stari` = per project this many top-level lines of "## Acum", each cut at this many characters.
+const HUB_STATE_LINES: usize = 3;
+const HUB_STATE_CHARS: usize = 200;
+/// P6-475: the hub folder of the notes written from the OS, and how many of the latest `hub note` shows.
+pub const NOTES_DIR: &str = "integrare/cyber-universe/note-os";
+const HUB_NOTES: usize = 3;
+const HUB_USAGE: &str = "folosire: hub [comenzi [proiect] | stare [proiect] | stari | acum | decizii | note | nota <text>]";
 
-/// `--hub ...`: reads one file of the hub and shows what Adrian needs from it. Nothing is written anywhere.
+/// `--hub ...`: reads the hub and shows what Adrian needs from it. Nothing is written anywhere.
 fn hub(c: &Config, args: &[&str]) -> Result<(), String> {
     let what = args.first().copied().unwrap_or("comenzi");
     let project = args.get(1).copied().unwrap_or("cyber-universe");
     if args.len() > 2 || !project.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        return Err("folosire: hub [comenzi [proiect] | stare [proiect] | decizii]".to_string());
+        return Err(HUB_USAGE.to_string());
     }
-    let text = |path: &str| fetch(c, &c.hub, path).map(|d| String::from_utf8_lossy(&d).into_owned());
+    // P6-475: the token is read once; every request of this command reuses the header.
+    let auth = auth_header(c);
+    let text = |path: &str| fetch_with(c, &auth, &c.hub, path, None).map(|d| String::from_utf8_lossy(&d).into_owned());
     match what {
         "comenzi" => {
             let all = text("COMENZI.md")?;
@@ -180,17 +193,103 @@ fn hub(c: &Config, args: &[&str]) -> Result<(), String> {
             }
         }
         "stare" => print!("{}", text(&format!("stare/{}.md", project))?),
-        "decizii" => {
-            let all = text("DECIZII.md")?;
-            let lines: Vec<&str> = all.lines().collect();
-            println!("hub: DECIZII.md, ultimele {} randuri din {}:", HUB_DECISIONS.min(lines.len()), lines.len());
-            for l in &lines[lines.len().saturating_sub(HUB_DECISIONS)..] {
-                println!("{}", l);
+        // P6-475 (C-198 4.6): every project's state on one screen.
+        "stari" if args.len() == 1 => {
+            let names: Vec<String> = dir_entries_with(c, &auth, &c.hub, "stare", None)?
+                .into_iter()
+                .filter(|e| !e.dir && e.name.ends_with(".md") && !e.name.starts_with('_'))
+                .map(|e| e.name)
+                .collect();
+            println!("hub: starile proiectelor ({}):", names.len());
+            for name in &names {
+                println!("== {} ==", name.trim_end_matches(".md"));
+                match text(&format!("stare/{}", name)) {
+                    Ok(t) => {
+                        for l in state_summary(&t) {
+                            println!("  {}", l);
+                        }
+                    }
+                    Err(e) => println!("  (nu s-a citit: {})", e),
+                }
             }
         }
-        other => return Err(format!("necunoscut: {} (folosire: hub [comenzi [proiect] | stare [proiect] | decizii])", other)),
+        "acum" if args.len() == 1 => print!("{}", text("ACUM.md")?),
+        "decizii" if args.len() == 1 => {
+            let all = text("DECIZII.md")?;
+            let lines: Vec<&str> = all.lines().collect();
+            match in_force(&lines) {
+                // P6-475: since 8 Dec 2026 the file starts with "În vigoare acum"; its tail is history.
+                Some((start, end)) => {
+                    println!("hub: DECIZII.md, In vigoare acum ({} randuri):", end - start);
+                    for l in &lines[start..end] {
+                        println!("{}", l);
+                    }
+                    let rest: Vec<&str> = lines[end..].iter().copied().filter(|l| !l.trim().is_empty()).collect();
+                    println!("hub: deciziile noi, ultimele {} randuri din {}:", HUB_NEW_DECISIONS.min(rest.len()), rest.len());
+                    for l in &rest[rest.len().saturating_sub(HUB_NEW_DECISIONS)..] {
+                        println!("{}", l);
+                    }
+                }
+                None => {
+                    println!("hub: DECIZII.md, ultimele {} randuri din {}:", HUB_DECISIONS.min(lines.len()), lines.len());
+                    for l in &lines[lines.len().saturating_sub(HUB_DECISIONS)..] {
+                        println!("{}", l);
+                    }
+                }
+            }
+        }
+        // P6-475: the latest notes written from the OS (`hub nota`), so Adrian sees they arrived.
+        "note" if args.len() == 1 => {
+            let mut names: Vec<String> = match dir_entries_with(c, &auth, &c.hub, NOTES_DIR, None) {
+                Ok(v) => v.into_iter().filter(|e| !e.dir && e.name.ends_with(".md")).map(|e| e.name).collect(),
+                Err(e) if e.contains(" nu exista in ") => Vec::new(),
+                Err(e) => return Err(e),
+            };
+            names.sort();
+            println!("hub: {} note scrise din OS in {}; ultimele {}:", names.len(), NOTES_DIR, HUB_NOTES.min(names.len()));
+            for name in &names[names.len().saturating_sub(HUB_NOTES)..] {
+                println!("== {} ==", name);
+                print!("{}", text(&format!("{}/{}", NOTES_DIR, name))?);
+            }
+        }
+        other => return Err(format!("necunoscut: {} ({})", other, HUB_USAGE)),
     }
     Ok(())
+}
+
+/// P6-475: the lines of the section "## În vigoare acum" (heading included), up to the next "## " heading.
+fn in_force(lines: &[&str]) -> Option<(usize, usize)> {
+    let start = lines.iter().position(|l| {
+        let l = l.trim_end();
+        l.starts_with("## ") && (l.contains("vigoare acum") || l.contains("VIGOARE ACUM"))
+    })?;
+    let end = lines[start + 1..].iter().position(|l| l.starts_with("## ")).map(|i| start + 1 + i).unwrap_or(lines.len());
+    Some((start, end))
+}
+
+/// P6-475: what `hub stari` shows of one state file: the "Actualizat" line and the first top-level lines of "## Acum"
+/// (a file without them: its first non-empty lines after the title).
+fn state_summary(t: &str) -> Vec<String> {
+    let cut = |l: &str| {
+        let l = l.trim().replace("**", "");
+        match l.char_indices().nth(HUB_STATE_CHARS) {
+            Some((i, _)) => format!("{} …", &l[..i]),
+            None => l,
+        }
+    };
+    let mut out: Vec<String> = Vec::new();
+    if let Some(l) = t.lines().find(|l| l.contains("Actualizat")) {
+        out.push(cut(l));
+    }
+    let lines: Vec<&str> = t.lines().collect();
+    let body: Vec<&str> = match lines.iter().position(|l| l.starts_with("## Acum")) {
+        Some(i) => lines[i + 1..].iter().copied().take_while(|l| !l.starts_with("## ")).filter(|l| l.starts_with("- ")).collect(),
+        None => lines.iter().copied().filter(|l| !l.trim().is_empty() && !l.starts_with('#') && !l.contains("Actualizat")).collect(),
+    };
+    for l in body.iter().take(HUB_STATE_LINES) {
+        out.push(cut(l));
+    }
+    out
 }
 
 /// The commands (`### C-NN · proiecte · titlu`) whose project list names `project`, each with its `- stare...` lines.
@@ -218,6 +317,32 @@ fn commands_for<'a>(all: &'a str, project: &str) -> Vec<(&'a str, Vec<&'a str>)>
 
 /// The entries of a folder through the contents API (an array of `{name, type, size}`), one per line.
 fn list(c: &Config, repo: &str, dir: &str, branch: Option<&str>) -> Result<(), String> {
+    let items = dir_entries(c, repo, dir, branch)?;
+    println!("gh-ia: {}/{}{}: {} intrari", repo, dir, branch.map(|b| format!(" (ramura {})", b)).unwrap_or_default(), items.len());
+    for it in &items {
+        if it.dir {
+            println!("  {}/", it.name);
+        } else {
+            println!("  {}  ({} octeti)", it.name, it.size);
+        }
+    }
+    Ok(())
+}
+
+/// One entry of a folder (contents API).
+struct Entry {
+    name: String,
+    dir: bool,
+    size: u64,
+}
+
+/// P6-475: the entries of a folder through the contents API (an array of `{name, type, size}`), in the API's order.
+fn dir_entries(c: &Config, repo: &str, dir: &str, branch: Option<&str>) -> Result<Vec<Entry>, String> {
+    dir_entries_with(c, &auth_header(c), repo, dir, branch)
+}
+
+/// The same, with the `Authorization` header already read (a program may ask for the token file only once).
+fn dir_entries_with(c: &Config, auth: &str, repo: &str, dir: &str, branch: Option<&str>) -> Result<Vec<Entry>, String> {
     if !valid_repo(repo) {
         return Err(format!("depozit invalid: {} (forma: proprietar/depozit)", repo));
     }
@@ -229,10 +354,6 @@ fn list(c: &Config, repo: &str, dir: &str, branch: Option<&str>) -> Result<(), S
             return Err(format!("ramura invalida: {}", b));
         }
     }
-    let _ = cyber_user::rights::ask_secret(&c.token);
-    let token = read_file(&c.token, 512).map(|t| String::from_utf8_lossy(&t).trim().to_string()).filter(|t| !t.is_empty());
-    let _ = cyber_user::rights::drop_secrets();
-    let auth = token.map(|t| format!("Authorization: Bearer {}\r\n", t)).unwrap_or_default();
     let mut api = format!("/repos/{}/contents/{}", repo, encode_path(dir));
     if let Some(b) = branch {
         api += &format!("?ref={}", encode_path(b));
@@ -249,15 +370,14 @@ fn list(c: &Config, repo: &str, dir: &str, branch: Option<&str>) -> Result<(), S
     let Some(items) = j.as_array() else {
         return Err(format!("{} e un fisier, nu un dosar", dir));
     };
-    println!("gh-ia: {}/{}{}: {} intrari", repo, dir, branch.map(|b| format!(" (ramura {})", b)).unwrap_or_default(), items.len());
-    for it in items {
-        let name = it.get("name").and_then(Value::as_str).unwrap_or("?");
-        match it.get("type").and_then(Value::as_str) {
-            Some("dir") => println!("  {}/", name),
-            _ => println!("  {}  ({} octeti)", name, it.get("size").and_then(Value::as_f64).unwrap_or(0.0) as u64),
-        }
-    }
-    Ok(())
+    Ok(items
+        .iter()
+        .map(|it| Entry {
+            name: it.get("name").and_then(Value::as_str).unwrap_or("?").to_string(),
+            dir: it.get("type").and_then(Value::as_str) == Some("dir"),
+            size: it.get("size").and_then(Value::as_f64).unwrap_or(0.0) as u64,
+        })
+        .collect())
 }
 
 /// The branch of the live channel (C-159).
@@ -314,17 +434,27 @@ fn fetch(c: &Config, repo: &str, path: &str) -> Result<Vec<u8>, String> {
 
 /// The same, from `branch` (None = the default branch).
 fn fetch_on(c: &Config, repo: &str, path: &str, branch: Option<&str>) -> Result<Vec<u8>, String> {
+    fetch_with(c, &auth_header(c), repo, path, branch)
+}
+
+/// P6-23: the token file is visible only to a program that asks for it, once; given up right after reading. The
+/// `Authorization` header (empty without a token), to be reused for every request of this program.
+fn auth_header(c: &Config) -> String {
+    let _ = cyber_user::rights::ask_secret(&c.token);
+    let token = read_file(&c.token, 512).map(|t| String::from_utf8_lossy(&t).trim().to_string()).filter(|t| !t.is_empty());
+    let _ = cyber_user::rights::drop_secrets();
+    let auth = token.map(|t| format!("Authorization: Bearer {}\r\n", t)).unwrap_or_default();
+    auth
+}
+
+/// One file, with the `Authorization` header already read (P6-475: `hub stari` / `hub note` make several requests).
+fn fetch_with(c: &Config, auth: &str, repo: &str, path: &str, branch: Option<&str>) -> Result<Vec<u8>, String> {
     if !valid_repo(repo) {
         return Err(format!("depozit invalid: {} (forma: proprietar/depozit)", repo));
     }
     if !valid_path(path) {
         return Err(format!("cale invalida in depozit: {} (fara / la inceput, fara ..)", path));
     }
-    // P6-23: the token file is visible only to a program that asks for it; given up right after reading.
-    let _ = cyber_user::rights::ask_secret(&c.token);
-    let token = read_file(&c.token, 512).map(|t| String::from_utf8_lossy(&t).trim().to_string()).filter(|t| !t.is_empty());
-    let _ = cyber_user::rights::drop_secrets();
-    let auth = token.map(|t| format!("Authorization: Bearer {}\r\n", t)).unwrap_or_default();
     let mut api = format!("/repos/{}/contents/{}", repo, encode_path(path));
     if let Some(b) = branch {
         api += &format!("?ref={}", encode_path(b));

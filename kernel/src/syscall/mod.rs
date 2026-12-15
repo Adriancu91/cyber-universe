@@ -86,6 +86,10 @@ pub const SYS_SEEK: u64 = 55;
 /// P6-TUF-86: truncate(fd, len): makes the open file exactly `len` bytes (shorter: the rest is freed; longer: zeros).
 /// Needs `wpath` and write rights on the file's path; the position does not move.
 pub const SYS_TRUNCATE: u64 = 56;
+/// P6-462 (PLAN-OS 2.7 b): clip(op, buf, len): the system's copy memory (`ui::clip`, UTF-8, at most 64 KiB).
+/// op 0 = set it from `buf` / `len` (0 = empty it); op 1 = copy it into `buf` (at most `len` bytes), returns its full
+/// length (call again with a bigger buffer if it is larger); op 2 = how many times it was set since boot.
+pub const SYS_CLIP: u64 = 57;
 
 mod net;
 mod ui;
@@ -143,7 +147,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING | SYS_NET_MODE => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
         SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
-        | SYS_TERM_READ | SYS_TERM_WRITE | SYS_UI_THEME | SYS_LOCK => P_UI,
+        | SYS_TERM_READ | SYS_TERM_WRITE | SYS_UI_THEME | SYS_LOCK | SYS_CLIP => P_UI,
         SYS_MODULE => P_MODULE,
         SYS_AUDIO => P_AUDIO,
         _ => return None, // unknown: refused below as E_INVALID
@@ -188,6 +192,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_CLOSE => close(a1),
         SYS_SEEK => seek(a1, a2 as i64, _a3),
         SYS_TRUNCATE => truncate(a1, a2),
+        SYS_CLIP => clip(a1, a2, _a3),
         SYS_STAT => stat(a1, a2),
         SYS_FS_SPACE => fs_space(a1, a2, _a3),
         SYS_WINDOW_CREATE => ui::window_create(a1, a2, _a3),
@@ -1475,6 +1480,43 @@ fn term_read(id: u64, buf: u64, len: u64) -> i64 {
             n as i64
         }
         None => E_NOT_FOUND,
+    }
+}
+
+/// clip(op, buf, len): see SYS_CLIP.
+fn clip(op: u64, buf: u64, len: u64) -> i64 {
+    match op {
+        0 => {
+            if len > crate::ui::clip::MAX as u64 {
+                return E_INVALID;
+            }
+            if len == 0 {
+                return if crate::ui::clip::set(&[]).is_ok() { 0 } else { E_INVALID };
+            }
+            if !user_range_ok(buf, len, false) {
+                return E_FAULT;
+            }
+            // SAFETY: the range was just checked to be mapped user memory of the current address space.
+            let bytes = unsafe { core::slice::from_raw_parts(buf as *const u8, len as usize) };
+            match crate::ui::clip::set(bytes) {
+                Ok(()) => 0,
+                Err(_) => E_INVALID,
+            }
+        }
+        1 => {
+            let text = crate::ui::clip::get();
+            let n = (text.len() as u64).min(len);
+            if n > 0 {
+                if !user_range_ok(buf, n, true) {
+                    return E_FAULT;
+                }
+                // SAFETY: the range was checked to be writable user memory of this program; n <= text.len().
+                unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), buf as *mut u8, n as usize) };
+            }
+            text.len() as i64
+        }
+        2 => crate::ui::clip::sets() as i64,
+        _ => E_INVALID,
     }
 }
 

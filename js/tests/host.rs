@@ -1,0 +1,69 @@
+//! Host objects: the way the DOM will enter at N3b.
+
+use cyber_js::{Engine, Host, HostValue, Limits};
+
+#[derive(Default)]
+struct Dom {
+    title: String,
+    out: String,
+    listener: Option<u32>,
+}
+
+impl Host for Dom {
+    fn print(&mut self, t: &str) {
+        self.out.push_str(t);
+        self.out.push('\n');
+    }
+    fn host_get(&mut self, obj: u64, key: &str) -> Option<HostValue> {
+        match (obj, key) {
+            (1, "title") => Some(HostValue::String(self.title.clone())),
+            (1, "getElementById") => Some(HostValue::Function(10)),
+            (1, "onclick") => Some(HostValue::Function(11)),
+            (2, "id") => Some(HostValue::String("main".into())),
+            _ => None,
+        }
+    }
+    fn host_set(&mut self, obj: u64, key: &str, value: HostValue) -> bool {
+        if (obj, key) == (1, "title") {
+            if let HostValue::String(s) = value {
+                self.title = s;
+            }
+            return true;
+        }
+        false
+    }
+    fn host_call(&mut self, func: u64, this: Option<u64>, args: &[HostValue]) -> Result<HostValue, String> {
+        match (func, this) {
+            (10, Some(1)) => Ok(if args.first() == Some(&HostValue::String("main".into())) { HostValue::Object(2) } else { HostValue::Null }),
+            (11, Some(1)) => {
+                if let Some(HostValue::JsObject(f)) = args.first() {
+                    self.listener = Some(*f);
+                }
+                Ok(HostValue::Undefined)
+            }
+            _ => Err("bad call".into()),
+        }
+    }
+}
+
+#[test]
+fn host_objects_and_functions() {
+    let mut e = Engine::new(Dom { title: "start".into(), ..Dom::default() }, Limits::default());
+    e.define_host_global("document", 1);
+    let r = e.eval_script(
+        "print(document.title); document.title = 'new'; var el = document.getElementById('main'); \
+         print(el.id, el === document.getElementById('main'), document.getElementById('x')); \
+         document.onclick(function (n) { print('clicked ' + n); return n * 2; });",
+        "t.js",
+    );
+    assert_eq!(r, Ok(()));
+    assert_eq!(e.host().title, "new");
+    let f = e.host().listener.expect("listener registered");
+    e.keep_alive(f);
+    assert_eq!(e.call_js(f, &[HostValue::Number(21.0)]), Ok(HostValue::Number(42.0)));
+    assert_eq!(e.host().out, "start\nmain true null\nclicked 21\n");
+    match e.eval_script("document.getElementById.call(5)", "t.js") {
+        Err(cyber_js::JsError::Thrown { name, .. }) => assert_eq!(name, "TypeError"),
+        other => panic!("{other:?}"),
+    }
+}

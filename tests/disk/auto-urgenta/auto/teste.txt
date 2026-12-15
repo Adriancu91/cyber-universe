@@ -1,0 +1,7 @@
+# lista de test P6-464 (scenariul auto-urgenta): `ore-max` depasit in mijlocul listei = oprirea de urgenta nivelul 1,
+# singura: randul in lucru se termina, restul nu se mai ruleaza, lista se inchide, repornire
+ceas 5
+ore-max-test-secunde 2
+uptime
+asteapta-test 4
+uptime

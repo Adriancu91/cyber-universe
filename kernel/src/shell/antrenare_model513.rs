@@ -302,45 +302,7 @@ fn run(path: &str, reference: bool, rows: &mut Vec<String>) -> Result<(), String
         tok.len()
     ));
     let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
-    let out = format!("{}/model_513_pas_{}.kgr", dir, done);
-    let sursa = format!("antrenat in OS: #513 pe placa, {} pasi ({}); P6-432", done, sig);
-    let keys = kgr1::kronos_f32_keys(&a, &sursa, Some(&tok));
-    let header = kgr1::header_f32(&keys, &specs);
-    let want_bytes = header.len() as u64 + kgr1::data_bytes(&specs);
-    let (bytes, sha) = write_atomic(&out, &mut |put| {
-        put(&header)?;
-        let mut o = 0usize;
-        for s in &specs {
-            let n = s.elements();
-            put(&kgr1::tensor_bytes(&w[o..o + n]))?;
-            o += n;
-        }
-        Ok(())
-    })?;
-    let (back_bytes, back_sha) = sha_of_file(&out)?;
-    let same = back_bytes == bytes && back_sha == sha && bytes == want_bytes;
-    rows.push(format!(
-        "{}: modelul KGR1 F32 scris: {} ({} octeti, {} MiB; SHA-256 {}), recitit de pe disc: {}",
-        P,
-        out,
-        bytes,
-        bytes >> 20,
-        sha,
-        if same { "ACEIASI OCTETI" } else { "DIFERIT" }
-    ));
-    if !same {
-        return Err(format!("fisierul recitit are {} octeti / SHA-256 {} (astept {} / {})", back_bytes, &back_sha[..16], want_bytes, &sha[..16]));
-    }
-    // The file read back as the engines read it: every tensor bit for bit, the keys as written.
-    if n_params <= REF_MAX_PARAMS {
-        let file = fs::read_all(&out).map_err(|e| format!("{}: {}", out, e.message()))?;
-        let back = kgr1::params_for(&a, kgr1::read_f32(&file).map_err(|e| format!("recitirea: {:?}", e))?).map_err(|e| format!("recitirea: {:?}", e))?;
-        let flat_same = back.iter().flatten().zip(w.iter()).all(|(x, y)| x.to_bits() == y.to_bits()) && back.iter().map(|t| t.len()).sum::<usize>() == n_params;
-        rows.push(format!("{}: recitit cu cititorul KGR1 al Cyber-GPU: greutatile {}", P, if flat_same { "ACELEASI BITI" } else { "DIFERITE" }));
-        if !flat_same {
-            return Err(String::from("greutatile recitite difera"));
-        }
-    }
+    let out = write_model_with(P, dir, done, &sig, &a, &w, &tok, rows)?;
     if reference {
         let mut params = Vec::with_capacity(specs.len());
         let mut o = 0usize;
@@ -351,7 +313,7 @@ fn run(path: &str, reference: bool, rows: &mut Vec<String>) -> Result<(), String
         let r0 = now_ms();
         let seqs = ref_sequences(&a);
         let kr = kref(&a, &params, &seqs, 3)?;
-        let ref_path = format!("{}/model_513_pas_{}.ref", dir, done);
+        let ref_path = format!("{}.ref", out.strip_suffix(".kgr").unwrap_or(&out));
         let (rb, rsha) = write_atomic(&ref_path, &mut |put| put(&kr))?;
         rows.push(format!(
             "{}: referinta KREF (oracolul F32 al Cyber-GPU, {} secvente de {} simboluri, 3 simboluri greedy): {} ({} octeti, SHA-256 {}..., {} ms); verificarea: run kronos --verifica {} {}",
@@ -373,6 +335,177 @@ fn run(path: &str, reference: bool, rows: &mut Vec<String>) -> Result<(), String
         out
     ));
     Ok(())
+}
+
+/// P6-471 (C-201 p.1): the `sursa` key of the model of a #513 checkpoint after `done` steps of the run `sig` (the same
+/// text for `antrenare model-513` and for the model a long run writes at its end, so either proves the export).
+pub fn model_sursa(done: usize, sig: &str) -> String {
+    format!("antrenat in OS: #513 pe placa, {} pasi ({}); P6-432", done, sig)
+}
+
+/// P6-471: the keys of a `.kgr` (its start read in growing pieces, at most `KEYS_MAX`).
+fn keys_of(path: &str) -> Result<Vec<(String, OwnedValue)>, String> {
+    let size = fs::size(path).map_err(|e| e.message())? as usize;
+    let mut want = (1usize << 20).min(size);
+    loop {
+        let mut buf = vec![0u8; want];
+        let got = fs::read(path, 0, &mut buf).map_err(|e| e.message())?;
+        buf.truncate(got);
+        match kgr1::read_keys(&buf) {
+            Ok(keys) => return Ok(keys),
+            Err(_) if want < size.min(KEYS_MAX) => want = (want * 4).min(size).min(KEYS_MAX),
+            Err(e) => return Err(format!("cheile nu se pot citi: {:?}", e)),
+        }
+    }
+}
+
+/// P6-471: whether the `.kgr` at `path` is the model of `sursa` (its `sursa` key, exactly).
+fn is_model_of(path: &str, sursa: &str) -> bool {
+    keys_of(path).is_ok_and(|keys| keys.iter().any(|(k, v)| k == "sursa" && *v == OwnedValue::Text(String::from(sursa))))
+}
+
+/// P6-471 (C-201 p.1 a): the model file in `dir` already written from the checkpoint of `sig` after `done` steps
+/// (`model_513_pas_<done>.kgr` or one of its `-<k>` siblings, whose `sursa` key is that checkpoint's), if any.
+pub fn exported_model(dir: &str, done: usize, sig: &str) -> Option<String> {
+    let sursa = model_sursa(done, sig);
+    let base = format!("model_513_pas_{}", done);
+    let mut names: Vec<String> = fs::list(dir)
+        .ok()?
+        .into_iter()
+        .filter(|(n, k)| *k == Kind::File && n.ends_with(".kgr") && (n.as_str() == format!("{}.kgr", base) || n.starts_with(&format!("{}-", base))))
+        .map(|(n, _)| n)
+        .collect();
+    names.sort();
+    names.into_iter().map(|n| format!("{}/{}", dir, n)).find(|p| is_model_of(p, &sursa))
+}
+
+/// P6-471 (C-201 p.1): where the model of `sursa` after `done` steps goes: `model_513_pas_<done>.kgr` when free or
+/// already this checkpoint's model; else (another run's model of the same step) `model_513_pas_<done>-<k>.kgr`, the
+/// first free or own one — another run's model is never written over.
+fn model_path(dir: &str, done: usize, sursa: &str) -> Result<String, String> {
+    for k in 1..100usize {
+        let p = if k == 1 { format!("{}/model_513_pas_{}.kgr", dir, done) } else { format!("{}/model_513_pas_{}-{}.kgr", dir, done, k) };
+        if fs::size(&p).is_err() || is_model_of(&p, sursa) {
+            return Ok(p);
+        }
+    }
+    Err(format!("{}: 99 de modele ale altor rulari cu pasul {}; nu scriu peste niciunul", dir, done))
+}
+
+/// P6-471 (C-201 p.1 c): the KGR1 F32 model of the weights `w` of the run `sig` after `done` steps, in `dir` (the
+/// tokenizer found as `antrenare model-513` finds it). Returns the file written; the rows say what was done.
+pub fn write_model(p: &str, dir: &str, done: usize, sig: &str, w: &[f32], rows: &mut Vec<String>) -> Result<String, String> {
+    let a = arch_of_signature(sig).ok_or_else(|| format!("semnatura punctului nu spune modelul: {:?}", sig))?;
+    let n_params: usize = a.tensors().iter().map(|s| s.elements()).sum();
+    if w.len() != n_params {
+        return Err(format!("{} greutati, modelul din semnatura are {}", w.len(), n_params));
+    }
+    let bad = w.iter().filter(|x| !x.is_finite()).count();
+    if bad != 0 {
+        return Err(format!("{} greutati nu sunt numere: modelul nu se scrie", bad));
+    }
+    let (_, tok) = find_tokenizer(&TOKENIZER_DIRS, a.vocab)?;
+    write_model_with(p, dir, done, sig, &a, w, &tok, rows)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_model_with(p: &str, dir: &str, done: usize, sig: &str, a: &Arch, w: &[f32], tok: &str, rows: &mut Vec<String>) -> Result<String, String> {
+    let specs = a.tensors();
+    let n_params: usize = specs.iter().map(|s| s.elements()).sum();
+    let sursa = model_sursa(done, sig);
+    let out = model_path(dir, done, &sursa)?;
+    let keys = kgr1::kronos_f32_keys(a, &sursa, Some(tok));
+    let header = kgr1::header_f32(&keys, &specs);
+    let want_bytes = header.len() as u64 + kgr1::data_bytes(&specs);
+    let (bytes, sha) = write_atomic(&out, &mut |put| {
+        put(&header)?;
+        let mut o = 0usize;
+        for s in &specs {
+            let n = s.elements();
+            put(&kgr1::tensor_bytes(&w[o..o + n]))?;
+            o += n;
+        }
+        Ok(())
+    })?;
+    let (back_bytes, back_sha) = sha_of_file(&out)?;
+    let same = back_bytes == bytes && back_sha == sha && bytes == want_bytes;
+    rows.push(format!(
+        "{}: modelul KGR1 F32 scris: {} ({} octeti, {} MiB; SHA-256 {}), recitit de pe disc: {}",
+        p,
+        out,
+        bytes,
+        bytes >> 20,
+        sha,
+        if same { "ACEIASI OCTETI" } else { "DIFERIT" }
+    ));
+    if !same {
+        return Err(format!("fisierul recitit are {} octeti / SHA-256 {} (astept {} / {})", back_bytes, &back_sha[..16], want_bytes, &sha[..16]));
+    }
+    // The file read back as the engines read it: every tensor bit for bit, the keys as written.
+    if n_params <= REF_MAX_PARAMS {
+        let file = fs::read_all(&out).map_err(|e| format!("{}: {}", out, e.message()))?;
+        let back = kgr1::params_for(a, kgr1::read_f32(&file).map_err(|e| format!("recitirea: {:?}", e))?).map_err(|e| format!("recitirea: {:?}", e))?;
+        let flat_same = back.iter().flatten().zip(w.iter()).all(|(x, y)| x.to_bits() == y.to_bits()) && back.iter().map(|t| t.len()).sum::<usize>() == n_params;
+        rows.push(format!("{}: recitit cu cititorul KGR1 al Cyber-GPU: greutatile {}", p, if flat_same { "ACELEASI BITI" } else { "DIFERITE" }));
+        if !flat_same {
+            return Err(String::from("greutatile recitite difera"));
+        }
+    }
+    Ok(out)
+}
+
+/// P6-471 (C-201 p.1 a): the list's word of agreement that the last #513 checkpoint may be written over by a run of
+/// another row: `<dir>/acord-punct-nou.txt` names that checkpoint (its step and signature), so it agrees to exactly that
+/// one; the run that uses it renames it to `acord-punct-nou-folosit.txt`.
+pub const AGREE_FILE: &str = "acord-punct-nou.txt";
+pub const AGREE_USED: &str = "acord-punct-nou-folosit.txt";
+
+/// P6-471: the text of the agreement for the checkpoint `sig` after `done` steps.
+pub fn agree_text(done: usize, sig: &str) -> String {
+    format!("pas {}; semnatura {}\n", done, sig)
+}
+
+/// P6-471: `antrenare punct-nou` — the agreement (in the list, before a run of another row) that the checkpoint on the
+/// own disk may be written over without its model. Writes only `acord-punct-nou.txt` next to it; nothing is deleted.
+pub fn punct_nou() -> Vec<String> {
+    const Q: &str = "antrenare punct-nou";
+    let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
+    let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+    let h = match pc::head(path) {
+        Ok(h) => h,
+        Err(e) => return vec![format!("{}: {}: niciun punct de control ({}); nimic de acordat", Q, path, e)],
+    };
+    let sig = h.get("semnatura").unwrap_or("-");
+    let done: usize = h.get("pas").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let agree = format!("{}/{}", dir, AGREE_FILE);
+    let text = agree_text(done, sig);
+    let wrote = (|| -> Result<(), String> {
+        if fs::size(&agree).is_ok() {
+            fs::truncate(&agree, 0).map_err(|e| e.message())?;
+        } else {
+            fs::create(&agree, Kind::File).map_err(|e| e.message())?;
+        }
+        let n = fs::write(&agree, 0, text.as_bytes()).map_err(|e| e.message())?;
+        if n != text.len() {
+            return Err(String::from("scriere scurta (disc plin?)"));
+        }
+        let _ = fs::flush(&agree);
+        Ok(())
+    })();
+    match wrote {
+        Ok(()) => {
+            let model = exported_model(dir, done, sig);
+            vec![format!(
+                "{}: ACORD scris in {}: urmatoarea rulare a altui rand poate scrie peste punctul de la pasul {} ({}); modelul lui: {}",
+                Q,
+                agree,
+                done,
+                sig,
+                model.unwrap_or_else(|| String::from("NESCOS (punctul se pierde la rescriere)"))
+            )]
+        }
+        Err(e) => vec![format!("{}: {}: acordul nu s-a scris: {}", Q, agree, e)],
+    }
 }
 
 /// P6-432: the signature parser and the KREF writer checked without a checkpoint (runs in the self-tests).

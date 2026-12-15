@@ -1,0 +1,277 @@
+//! Small programs run end to end: the printed output must match.
+
+use cyber_js::{Engine, Host, JsError, Limits};
+
+#[derive(Default)]
+struct Out(String);
+impl Host for Out {
+    fn print(&mut self, t: &str) {
+        self.0.push_str(t);
+        self.0.push('\n');
+    }
+}
+
+fn run(src: &str) -> String {
+    let mut e = Engine::new(Out::default(), Limits::default());
+    if let Err(err) = e.eval_script(src, "t.js") {
+        return format!("ERR {err:?}");
+    }
+    e.host().0.trim_end().to_string()
+}
+
+#[test]
+fn arithmetic_and_strings() {
+    assert_eq!(run("print(1 + 2 * 3, '5' * 2, 'a' + 1, 7 % 3, 2 ** 10)"), "7 10 a1 1 1024");
+    assert_eq!(run("print(0.1 + 0.2, 1e21, 123456789012, -0)"), "0.30000000000000004 1e+21 123456789012 0");
+}
+
+#[test]
+fn functions_closures_and_this() {
+    assert_eq!(run("function mk(){ var n = 0; return function(){ return ++n; }; } var c = mk(); c(); print(c())"), "2");
+    assert_eq!(run("var o = { v: 3, f() { return this.v; } }; print(o.f(), (() => typeof this)())"), "3 object");
+}
+
+#[test]
+fn exceptions_and_finally() {
+    assert_eq!(run("var s = ''; try { try { throw 1 } finally { s += 'f' } } catch (e) { s += e } print(s)"), "f1");
+    assert_eq!(run("function f(){ try { return 1 } finally { print('fin') } } print(f())"), "fin\n1");
+    assert_eq!(run("var n = 0; do { try { n++; break; } finally { continue; } } while (n < 2); print(n)"), "2");
+}
+
+#[test]
+fn destructuring_and_loops() {
+    assert_eq!(run("var [a, , b = 4, ...r] = [1, 2, undefined, 5, 6]; print(a, b, r.length)"), "1 4 2");
+    assert_eq!(run("var {x, y: {z} = {z: 9}, ...rest} = {x: 1, q: 2}; print(x, z, rest.q)"), "1 9 2");
+    assert_eq!(run("var fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); print(fs.map(f => f()).join())"), "0,1,2");
+    assert_eq!(run("var s = ''; for (const k in {a: 1, b: 2}) s += k; for (const v of [3, 4]) s += v; print(s)"), "ab34");
+}
+
+#[test]
+fn errors_are_clean() {
+    match Engine::new(Out::default(), Limits::default()).eval_script("null.x", "t.js") {
+        Err(JsError::Thrown { name, .. }) => assert_eq!(name, "TypeError"),
+        other => panic!("{other:?}"),
+    }
+    let limits = Limits { max_steps: 10_000, ..Limits::default() };
+    assert_eq!(Engine::new(Out::default(), limits).eval_script("for(;;){}", "t.js"), Err(JsError::StepBudget));
+    match Engine::new(Out::default(), Limits::default()).eval_script("function f(){ return f() } f()", "t.js") {
+        Err(JsError::Thrown { name, .. }) => assert_eq!(name, "RangeError"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn references_and_function_names() {
+    // The reference is resolved before the right-hand side (with / eval / delete).
+    assert_eq!(run("var x = 3; var r = (function(){ x *= (eval('var x = 2'), 4); return x; })(); print(r, x)"), "2 12");
+    assert_eq!(run("this.p = 3; var o = {p: 'c'}; var r; with (o) { delete p; r = p; } print(r)"), "3");
+    assert_eq!(run("var o = {a: 1}; with (o) { a ||= 5; a &&= 6; } print(o.a, typeof a)"), "6 undefined");
+    // A named function expression sees its own (read-only) name.
+    assert_eq!(run("var g = function h(){ return h; }; print(g() === g, typeof h)"), "true undefined");
+    assert_eq!(run("'use strict'; var r; try { (function f(){ f = 1; })(); } catch (e) { r = e.name } print(r)"), "TypeError");
+}
+
+#[test]
+fn proper_tail_calls() {
+    // Strict tail calls do not grow the frame stack.
+    assert_eq!(run("'use strict'; function f(n){ if (n === 0) return 'ok'; return f(n - 1); } print(f(200000))"), "ok");
+    assert_eq!(run("'use strict'; function f(n){ return n === 0 ? 'ok' : (0, f(n - 1)); } print(f(200000))"), "ok");
+}
+
+#[test]
+fn declaration_instantiation_checks() {
+    // A sloppy eval `var` may not hoist over a lexical binding; simple catch parameters are exempt.
+    assert_eq!(run("var r; function f(){ let x; try { eval('var x'); } catch (e) { r = e.name } } f(); print(r)"), "SyntaxError");
+    assert_eq!(run("try { throw 1 } catch (e) { eval('var e = 2'); } print(typeof e)"), "undefined");
+    // Global vars and functions created by eval are configurable.
+    assert_eq!(run("eval('var q = 1'); print(Object.getOwnPropertyDescriptor(this, 'q').configurable)"), "true");
+    // Parameter expressions: TDZ, and the body has its own variable environment.
+    assert_eq!(run("var r; function f(a = b, b){} try { f() } catch (e) { r = e.name } print(r)"), "ReferenceError");
+    assert_eq!(run("var x = 'out'; var p; function f(_ = p = function(){ return x }){ var x = 'in'; } f(); print(p())"), "out");
+}
+
+#[test]
+fn annex_b_block_functions_and_super() {
+    // B.3.3: block functions in sloppy eval / global code / switch cases also set the var binding.
+    assert_eq!(run("(function(){ eval('{ function f() { return 1 } }'); print(typeof f) })()"), "function");
+    assert_eq!(run("switch (1) { case 1: function g() {} } print(typeof g)"), "function");
+    assert_eq!(run("(function(f){ { function f() {} } print(typeof f) })(5)"), "number");
+    // B.3.5: for (var x = init in obj).
+    assert_eq!(run("for (var a = 7 in {}); print(a)"), "7");
+    // super[key]: the home object's prototype is read before the key is converted.
+    assert_eq!(run("var p = {v: 1}; var o = { __proto__: p, m() { super.v += 1; return [this.v, p.v] } }; print(o.m())"), "2,1");
+}
+
+#[test]
+fn bigint_operators() {
+    assert_eq!(run("print(7n / 2n, -7n / 2n, -7n % 2n, 2n ** 64n, -5n >> 1n, 1n << 70n)"), "3 -3 -1 18446744073709551616 -3 1180591620717411303424");
+    assert_eq!(run("print(-5n & 3n, -5n | 3n, -5n ^ 3n, ~5n, Object(2n) * 3n, (255n).toString(16))"), "3 -5 -8 -6 6 ff");
+    // Exact comparisons with Numbers and strings (StringToBigInt).
+    assert_eq!(run("print(2n ** 64n == 18446744073709551616, 900719925474099102n == '900719925474099101', 1n > '0.', 1n < 1.5, -2n < -1.5)"), "true false false true true");
+    assert_eq!(run("try { 1n / 0n } catch (e) { print(e.name) } try { 1n >>> 0n } catch (e) { print(e.name) }"), "RangeError\nTypeError");
+}
+
+#[test]
+fn using_declarations() {
+    let r = "var log = []; function R(n) { return { [Symbol.dispose]() { log.push(n) } } }";
+    assert_eq!(run(&format!("{r} {{ using a = R(1), b = R(2); log.push(0) }} print(log)")), "0,2,1");
+    assert_eq!(run(&format!("{r} function f() {{ using a = R(1); {{ using b = R(2); return 3 }} }} print(f(), log)")), "3 2,1");
+    assert_eq!(run(&format!("{r} for (using x of [R(1), R(2)]) log.push(0); print(log)")), "0,1,0,2");
+    assert_eq!(run("try { { using a = { [Symbol.dispose]() { throw 1 } }; throw 2 } } catch (e) { print(e.name, e.error, e.suppressed) }"), "SuppressedError 1 2");
+    assert_eq!(run("try { { using a = 1 } } catch (e) { print(e.name) }"), "TypeError");
+    // `(x) = function () {}` is not a NamedEvaluation.
+    assert_eq!(run("var f; (f) = function () {}; print('[' + f.name + ']')"), "[]");
+}
+
+#[test]
+fn classes() {
+    let src = r#"
+class A { constructor(x){ this.x = x; } get y(){ return this.x+1; } static s(){ return 's'; } m(){ return 'm'+this.x; } }
+class B extends A { z = 5; #p = 7; constructor(){ super(10); } m(){ return super.m() + '!' + this.#p; }
+  static t(){ return super.s(); } get #q(){ return this.#p*2 } q(){ return this.#q } static { this.st = 1; }
+  static has(o){ return #p in o; } }
+var b = new B();
+print(b.x, b.y, b.m(), B.t(), b.z, b.q(), B.st, A.name, B.name, B.has(b), B.has({}));
+class C extends B {}
+print(new C().m());
+try { A() } catch (e) { print(e.constructor.name) }
+try { class D extends B { constructor(){} } new D() } catch (e) { print(e.constructor.name) }
+var E = class { static [Symbol.iterator] = 3; ['a'+'b']() { return 1 } f = function(){}; };
+print(E.name, new E().ab(), E[Symbol.iterator], new E().f.name);
+"#;
+    assert_eq!(run(src), "10 11 m10!7 s 5 14 1 A B true false\nm10!7\nTypeError\nReferenceError\nE 1 3 f");
+}
+
+#[test]
+fn generators() {
+    let src = r#"
+function* g(a){ var x = yield a; try { yield x*2; yield 99; } finally { print('fin'); } return 'end'; }
+var it = g(5);
+print(it.next().value, it.next(3).value, it.return(7).value, it.next().done);
+function* d(){ var r = yield* g(1); print('r', r); yield 'last'; }
+var out=[]; for (var v of d()) out.push(v); print(out.join(','));
+var it2 = g(1); it2.next(); try { it2.throw(new Error('x')) } catch(e){ print('caught', e.message) }
+class K { *m(){ yield this.v } constructor(){ this.v=4 } } print(new K().m().next().value);
+var GF = Object.getPrototypeOf(g).constructor; print([...new GF('a', 'yield a; yield a+1')(10)].join());
+"#;
+    assert_eq!(run(src), "fin\n5 6 7 true\nfin\nr end\n1,NaN,99,last\ncaught x\n4\n10,11");
+}
+
+fn run_jobs(src: &str) -> String {
+    let mut e = Engine::new(Out::default(), Limits::default());
+    if let Err(err) = e.eval_script(src, "t.js").and_then(|_| e.run_jobs()) {
+        return format!("ERR {err:?}");
+    }
+    e.host().0.trim_end().to_string()
+}
+
+#[test]
+fn promises_and_async() {
+    let src = r#"
+var log = [];
+async function f(x){ log.push('f1'); var y = await x; log.push('f2:'+y); return y*2; }
+f(3).then(v => log.push('then:'+v));
+log.push('sync');
+(async () => { try { await Promise.reject(new Error('boom')) } catch(e) { log.push('caught '+e.message) } })();
+Promise.all([1, Promise.resolve(2)]).then(a => log.push('all:'+a));
+Promise.any([Promise.reject(1)]).catch(e => log.push('any:'+e.constructor.name+e.errors));
+new Promise((res, rej) => rej('x')).finally(() => log.push('fin')).catch(e => log.push('c:'+e));
+Promise.resolve().then(()=>0).then(()=>0).then(()=>0).then(()=>0).then(() => print(log.join(' ')));
+"#;
+    assert_eq!(run_jobs(src), "f1 sync f2:3 caught boom fin then:6 all:1,2 any:AggregateError1 c:x");
+}
+
+#[test]
+fn async_generators_and_for_await() {
+    let src = r#"
+var log = [];
+async function* g(){ try { var x = yield 1; log.push('x'+x); yield Promise.resolve(2); yield* [3, 4]; yield* inner(); } finally { log.push('fin'); } return 9; }
+async function* inner(){ yield 'i1'; await null; yield 'i2'; }
+(async () => {
+  for await (var v of g()) log.push(v);
+  var it = g();
+  var r = await it.next(); log.push('n'+r.value);
+  r = await it.return(5); log.push('r'+r.value+r.done);
+  for await (var w of [Promise.resolve('a'), 'b']) { log.push(w); if (w === 'a') continue; break; }
+  try { for await (var z of g()) { throw new Error('t') } } catch (e) { log.push('c'+e.message) }
+  print(log.join(' '));
+})();
+"#;
+    assert_eq!(run_jobs(src), "1 xundefined 2 3 4 i1 i2 fin n1 fin r5true a b fin ct");
+}
+
+#[test]
+fn keyed_collections() {
+    let src = r#"
+var m = new Map([[1, 'a'], [NaN, 'n']]); m.set(-0, 'z');
+var ks = []; for (var [k, v] of m) { ks.push(k + v); if (k === 1) m.set('late', 'l'); }
+print(ks.join(), m.size, m.get(NaN), m.has(0), m.delete(1), m.size);
+var s = new Set([1, 2, 2, 3]); print(s.size, [...s.union(new Set([4]))].join(), [...s.intersection(new Set([2, 9]))].join(), s.isSubsetOf(new Set([1, 2, 3, 4])));
+var wm = new WeakMap(), key = {}; wm.set(key, 5); print(wm.get(key), wm.has({}));
+try { wm.set(1, 2) } catch (e) { print(e.constructor.name) }
+print(Object.prototype.toString.call(m.entries()), Map.groupBy([1, 2, 3], x => x % 2).get(1).join());
+"#;
+    assert_eq!(run(src), "1a,NaNn,0z,latel 4 n true true 3\n3 1,2,3,4 2 true\n5 false\nTypeError\n[object Map Iterator] 1,3");
+}
+
+#[test]
+fn array_rest() {
+    let src = r#"
+var a = [1, [2, [3, [4]]], 5];
+print(a.flat().length, a.flat(Infinity).join(), [1,2,3].flatMap(x => [x, x*2]).join(), [1,2,3,4].reduceRight((s, x) => s + x, ''));
+print([1,2,3,4,5].copyWithin(0, 3).join(), [3,1,2].toSorted().join(), [1,2,3].toReversed().join(), [1,2,3].with(-1, 9).join(), [1,2,3].toSpliced(1, 1, 'x', 'y').join());
+print([1,2,3].findLast(x => x < 3), [1,2,3].findLastIndex(x => x > 5), [1,2,3].at(-1), Array.from({length: 2, 0: 'a', 1: 'b'}).join(), Array.of(7, 8).length);
+class MyArr extends Array {} print(new MyArr(1,2,3).map(x => x).constructor === MyArr);
+"#;
+    assert_eq!(run(src), "4 1,2,3,4,5 1,2,2,4,3,6 4321\n4,5,3,4,5 1,2,3 3,2,1 1,2,9 1,x,y,3\n2 -1 3 a,b 2\ntrue");
+}
+
+#[test]
+fn json() {
+    let src = r#"
+var o = JSON.parse('{"a": [1, 2.5e1, "x\\u0041"], "b": {"c": null, "d": true}}', function (k, v) { return k === 'd' ? undefined : v; });
+print(o.a[1], o.a[2], 'd' in o.b, JSON.stringify(o));
+print(JSON.stringify({a: [1, {}], b: undefined, c: function(){}}, null, 2));
+print(JSON.stringify('\ud800'), JSON.stringify({x: 1, y: 2}, ['y']), JSON.stringify(1 === 0));
+try { var c = {}; c.c = c; JSON.stringify(c) } catch (e) { print(e.constructor.name) }
+try { JSON.parse('{a:1}') } catch (e) { print(e.constructor.name) }
+"#;
+    assert_eq!(run(src), "25 xA false {\"a\":[1,25,\"xA\"],\"b\":{\"c\":null}}\n{\n  \"a\": [\n    1,\n    {}\n  ]\n}\n\"\\ud800\" {\"y\":2} false\nTypeError\nSyntaxError");
+}
+
+#[test]
+fn bigint_function() {
+    assert_eq!(run("print(BigInt(10) + 1n, BigInt('0x10'), BigInt.asIntN(8, 255n), BigInt.asUintN(8, -1n), BigInt.asIntN(64, -5n)); try { BigInt(1.5) } catch (e) { print(e.constructor.name) }"), "11 16 -1 255 -5\nRangeError");
+}
+
+#[test]
+fn binary_data() {
+    assert_eq!(run("var a = new Uint8Array([1, 2, 300]); a[1] = -1; print(a.join(), a.length, a.byteLength)"), "1,255,44 3 3");
+    assert_eq!(run("var b = new ArrayBuffer(8); var d = new DataView(b); d.setFloat64(0, 1.5); print(new Uint8Array(b)[0], d.getFloat64(0))"), "63 1.5");
+    assert_eq!(run("var c = new Uint8ClampedArray([1.5, 2.5, -3, 999]); print(c.join())"), "2,2,0,255");
+    assert_eq!(run("var f = new Float16Array([1/3, 65520, 0.1]); print(f[0], f[1], f[2])"), "0.333251953125 Infinity 0.0999755859375");
+    assert_eq!(run("var r = new ArrayBuffer(4, {maxByteLength: 8}); var t = new Int16Array(r); r.resize(8); print(t.length, Object.isFrozen(Object.freeze(new Int8Array(0))))"), "4 true");
+    assert_eq!(run("var x = new BigInt64Array([-1n]); print(new BigUint64Array(x.buffer)[0], [...new Int8Array([3, 1, 2]).sort()].join())"), "18446744073709551615 1,2,3");
+}
+
+#[test]
+fn names_found_at_run_time() {
+    // Functions that mention each other before both exist, and names made by a sloppy direct eval anywhere in the
+    // parameters or patterns: never mistaken for globals.
+    assert_eq!(run("var f = 'global'; (function () { function a() { return f; } function f() { return 7; } print(a()()); })()"), "7");
+    assert_eq!(run("var x = 'out'; (function (...[_ = eval('var x = \"in\"')]) { print(x); })()"), "in");
+    assert_eq!(run("var x = 'out'; (function ({[eval('var x = \"in\"')]: y}) { print(x); })({})"), "in");
+    // A remembered place of a global: deleted, replaced by an accessor, hidden by a later `let`.
+    assert_eq!(run("g = 1; function r() { return typeof g === 'undefined' ? 'none' : g; } var s = r() + ',' + r(); delete g; s += ',' + r(); Object.defineProperty(this, 'g', {get() { return 5; }}); print(s, r())"), "1,1,none 5");
+}
+
+#[test]
+fn function_source_text() {
+    assert_eq!(run("print((function  f ( a ) { return a }) + '|' + (class A { static m(){} }).m + '|' + (class  B{}) + '|' + (x=>x) + '|' + parseInt)"), "function  f ( a ) { return a }|m(){}|class  B{}|x=>x|function parseInt() { [native code] }");
+}
+
+#[test]
+fn normalization_and_json_source() {
+    assert_eq!(run("print('\\u0041\\u030a'.normalize() === '\\u00c5', '\\ufb01'.normalize('NFKC'), 'o\\u0308'.localeCompare('\\u00f6'))"), "true fi 0");
+    assert_eq!(run("JSON.parse('[1.0, {\"a\": 2e1}]', function (k, v, c) { if (c.source) print(k, c.source); return v; })"), "0 1.0\na 2e1");
+}

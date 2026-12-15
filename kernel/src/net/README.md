@@ -60,4 +60,9 @@ Scenariul `tcp`: `tools/before-tcp.sh` pornește `python3 -m http.server` (10.0.
 200 000 de octeți cu un segment primit „pierdut” (cârlig de test), o cerere „pierdută” la trimitere (retransmisie),
 conexiune refuzată pe un port închis.
 
+**`tls_link.rs` (P6-455, PLAN-OS 2.3 a):** clientul TLS 1.3 propriu (`tls/`) în nucleu, peste TCP-ul de aici; certificatul
+verificat cu rădăcinile din `/etc/certs`, pe ora UTC (`ceas_placa = "local"` → se scade `fus_orar`). E țeava legăturii
+telecomenzii spre releul de pe TUF (2.3 c). Scenariul `https-nucleu`: serverul OpenSSL de test (`tools/before-https-nucleu.sh`),
+pagina citită întreagă, numele greșit refuzat.
+
 **Surse:** RFC 854 (Telnet, doar ideea de protocol pe rânduri, pentru `remote`), RFC 768 (UDP), RFC 2131 și 2132 (DHCP), RFC 1034/1035 (DNS), RFC 9293 (TCP), RFC 6298 (retransmisie), RFC 826 (ARP), RFC 791 (IPv4), RFC 792 (ICMP), RFC 1071 (suma de control). Cod propriu.

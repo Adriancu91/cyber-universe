@@ -1,0 +1,6 @@
+# scenariul auto-exceptie (P6-472, C-201 p.2 a): a doua comanda face o exceptie a procesorului in nucleu (page fault);
+# masina trebuie sa reporneasca singura, nu sa ramana oprita pe loc
+ceas 5
+uptime
+test-exceptie
+uptime

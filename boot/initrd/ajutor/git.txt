@@ -1,5 +1,5 @@
 # Git: depozitele de cod, fara Windows
-cuvinte: git depozit commit status diff istorie ramuri versiuni cod proiecte
+cuvinte: git depozit commit status diff istorie ramuri versiuni cod proiecte clone pull push github
 program: git
 
 Lucrezi cu un depozit Git obisnuit (dosarul .git), acelasi pe stick, pe TUF si pe Windows.
@@ -11,6 +11,16 @@ altfel spui dosarul: git -C /usb/proiecte/<nume> <comanda>.
   git commit -m "mesaj"         salveaza indexul ca un commit pe ramura curenta
   git log [-n N] [--scurt]      istoria, cele mai noi sus; git show <commit>; git ramuri
   git init <dosar>              un depozit nou, ramura main
+  git ramura-noua os/<nume>     o ramura noua la commit-ul curent; treci pe ea
 Autorul commit-urilor vine din setari: git_autor = "Nume <email>" (il scrie Adrian).
-Inca fara retea: clone / pull / push vin mai tarziu (push doar pe ramurile permise, niciodata main).
+Cu reteaua (doar https://, certificatul verificat):
+  git clone <https://github.com/...> [dosar]   copia depozitului (fara dosar: /usb/proiecte/<nume>)
+  git fetch           ramurile de pe server in origin/<ramura>
+  git pull            ia ce e nou pe ramura curenta, doar inainte (fast-forward); refuza daca
+                      ai schimbari nesalvate sau daca ramurile s-au despartit (uneste pe TUF)
+  git push [ramura]   arata ce ar trimite; git push [ramura] --da trimite. Doar ramurile permise
+                      (os/* implicit), niciodata main / master, niciodata force.
+Tokenul: /usb/git.token, pus in seif (un token separat, doar pentru Git). Lista permisa:
+/usb/config/git.conf (ramuri = os/* wip/*, depozite = https://github.com/Adriancu91/).
+Fiecare push reusit se noteaza in .git/push-jurnal.txt al depozitului.
 Fara unire, rebase sau stash: le faci pe TUF / Windows.

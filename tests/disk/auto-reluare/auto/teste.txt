@@ -1,0 +1,6 @@
+# lista de test P6-459 (scenariul auto-reluare): pana in timpul antrenarii #513 cu puncte; reia de la punct
+ceas 5
+reia 2
+uptime
+test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100
+uptime

@@ -13,6 +13,7 @@ pub mod remote_crypto;
 pub mod sntp;
 pub mod tcp;
 pub mod telecomanda;
+pub mod tls_link;
 pub mod udp;
 
 use crate::drivers::nic::NIC;

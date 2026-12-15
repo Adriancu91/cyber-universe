@@ -1,0 +1,15 @@
+[package]
+name = "cyber_js"
+version = "0.1.0"
+edition = "2024"
+description = "Cyber Universe's own JavaScript engine (ECMA-262), no_std + alloc. All rights reserved."
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
+debug = false
+
+[profile.test]
+opt-level = 1

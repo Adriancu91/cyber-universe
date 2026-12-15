@@ -6,28 +6,22 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-13 04:35 – ~06:30 RO** — **P6-444** (C-197, nota centrului 13 dec 04:15): treapta 4 (prima noapte în OS,
-  `os-673`, 400 000 de pași) a tăcut la 02:41, exact la capătul calculat, fără raport final.
-  - **Cauza:** fiecare pas ținea 2 texte mici în heap (verdictul ceasului termic din `step_dash` / `load_dash`,
-    `String` „continua” = bloc de 16 B, intercalat). La ieșirea din `train_513_resident` se eliberau toate, iar lista
-    liberă a heap-ului (sortată, parcursă de la început la fiecare eliberare) cerea ~N²/2 ≈ 8·10¹⁰ noduri cu
-    întreruperile oprite → tăcere totală, apoi repornire (ceasul de siguranță / paznicul pe nucleu, nu TCO).
-    Dovada QEMU (`memorie`, N = 20 000): **199 990 541 de noduri / 1,1 s** înainte, **541 de noduri** după.
-  - **Reparat:** (1) `mem/heap.rs` — indiciul eliberării (`hint`): eliberările în ordinea adreselor sunt liniare;
-    (2) `gpu_golden.rs` — verdictul `Cow<'static, str>`, fără bloc pe pas.
-  - **Nou în listă:** `antrenare punct-513` = ultimul punct #513 de pe `CYBERDATE`: pasul din câți, capătul rulării,
-    pierderea, SHA-256 (= `sha256` din rândul punctului; citește fișierul o dată, ~15 s), mărimea, ceasul. Nu scrie nimic.
-  - **Raportul pe parcurs:** `in lucru (inceput): test-placa …` înainte de testul pe placă; rânduri `pe parcurs <ora>: …`
-    în raportul listei (pe stick imediat) și în jurnal (agentul de veghe le vede): la fiecare punct de control (pasul,
-    pierderea medie pe ultimii M pași, pasul mediu, heap-ul, rândul punctului), la sfârșitul pașilor, la rezumat, la
-    întoarcerea testului, înainte de trimiterea în hub. `Report::add` scrie mereu la capătul fișierului.
-  - QEMU: `memorie`, `auto-placa`, `auto-intrerupt`, `auto`, `antrenare-model-513` (pe parcurs + `antrenare punct-513`).
-  - Rândul nopții (neschimbat), pentru candidatul acestui commit:
-    `test-placa --baza --date-reale --viteza-513 --lot-513 6 --pasi-513 400000 --punct-513 20000`
-- **2026-12-12 18:35 – 19:15 RO** — **P6-443** (`4d601df`): CI 678 / 679 roșii (`copii` = defect adevărat al sortării
-  copiilor dintr-o secundă; `video` = un buffer QEMU de 8 KiB pierdut sub încărcare, acceptat și notat). CI 680 VERDE.
-- Sesiunile 12 dec 12:36 (P6-435 h), 08:35 (P6-435 g), 06:35 (P6-435 f), 02:35 (P6-442), 04:35 (P6-435 c) și cele mai
-  vechi: `docs/jurnal/2026-12.md`.
+- **2026-12-15 12:35 – ~14:25 RO** — sesiune programată, fără Adrian. Fără comandă nouă; singurul lucru liber = a patra
+  PREDARE a Navigatorului (C-199) = **P6-479**: `js/` = hub `271017eb`, la octet (+ `js/README.md`). Testele proprii trec,
+  construirea pentru nucleu merge, test262 pe copie 48 941 / 48 974 = 99,9 % (ca în predare), viteza 4 151 → 1 091 ms față
+  de copia veche. Nelegat de `web/` (N3b = nota centrului). Nimic nou pentru placă, niciun scenariu QEMU (nucleul neschimbat).
+  Push-ul a așteptat CI-ul pe `c9ccd3a` (un push l-ar fi anulat): VERDE la 14:17, toate părțile.
+- **2026-12-15 08:35 – ~11:40 RO** — sesiune programată, fără Adrian. CI pe `e7542c1` VERDE. Nota centrului C-197 (15 dec
+  07:05: proba `cand-708a`, lista liberă P1 NU) = **P6-477** `[candidat]`: alocatorul nucleului are liste pe mărimi până la
+  4 MiB (înainte 4 KiB) și nu le mai golește la fiecare creștere a heap-ului. Pe codul real al pasului, în SIMULARE:
+  1,96–3,23 milioane → ~2 000 de noduri pe pas (pragul 10 000, neschimbat). Rând nou în raport: `alocatorul pe pas (P6-477): …
+  MERGE / NU MERGE`, plus cererile din lista ordonată pe mărimi. QEMU `memorie`, `kronos-gpu-antrenare-513-pasi` și 9 regresii.
+  Proba: `ceas 60`, `ore-max 1`, `test-placa --baza --lot-513 6 --pasi-513 20000 --punct-513 5000`. Predicția: planul P6-477.
+  Apoi **P6-478** `[candidat]`: predarea Cyber-GPU `0fc1265` (457 → 53 de blocuri mari pe pas), QEMU `boot`, `gpu`, `memorie`,
+  `kronos-gpu-antrenare-513-q8-pmax`. Proba se face pe commit-ul P6-478 (are și P6-477); `cbdeee5` = `cand-708b` are doar P6-477.
+  Cunoscut: un bloc peste 4 MiB merge tot prin lista ordonată (~1 400 de noduri la 700 de găuri); dacă P1 iese NU pe placă,
+  rândul pe mărimi spune câte sunt, iar pasul următor e o structură care nu parcurge (arbore).
+- Sesiunile 15 dec 04:35 (P6-476, os-708), 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -51,8 +45,19 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI-ul commit-ului P6-444 (heap-ul e folosit de tot nucleul: un roșu nou = întâi aici);
-  apoi CERERE DE PROBĂ P6-444 (în hub) — o noapte nouă doar pe un build cu P6-444 (candidatul sau Release-ul următor).
+  **Sesiunea următoare:** CI pe commit-ul P6-479 (un roșu = întâi aici), apoi rezultatul probei P6-477 / P6-478 (`cand-708c`); `e7542c1` (P6-476) VERDE; `05b40a3` (P6-458 … P6-475) VERDE. C-198 **4.6 gata** (P6-475;
+  „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
+  închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
+  C-201 (punctele OS) gata. Noaptea lungă în OS:
+  după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
+  **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
+  proba pe placă o pornește centrul). **C-199 unită** (P6-479, `js/` = hub `271017eb`); o predare nouă a Navigatorului
+  = aceeași copiere (`git archive <commit> navigator/js`, păstrezi `js/README.md`) + test262 o dată.
+  C-198: 2.4, 3.2, 3.3 gata în cod,
+  2.7 a + b gata. **2.3 c** doar după ce laboratorul confirmă forma releului (P6-455 §6). Următorul din „Pe sesiuni”:
+  **3.5** (actualizarea din OS semnată: partea OS, cheia reală e a lui Adrian) sau **4.1** (Git cu rețea: clone / pull /
+  push pe ramuri; `user/src/git.rs` are partea locală, P6-TUF-62 pașii 1–3) — 3.6 cere „da”, 3.7 așteaptă 1.7.
+  1.9 așteaptă 1.6.
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
@@ -77,6 +82,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
+- **Adrian (3.3, P6-461) — aștept „da”:** cheia `/usb/hub/permite-windows-o-data` pe stick + sarcina programată
+  `CyberInapoi` în Windows (comanda în `docs/BUCLA_AUTOMATA.md`); apoi centrul pune un rând `windows · <minute>` în coadă
+  și urmărește o plecare și o întoarcere. Fără cheie nu se schimbă nimic.
+- **Centrul + Adrian (3.2, P6-459):** proba pe placă a reluării (lista din „Ultima sesiune”, o oprire în mijlocul rândului,
+  apoi pornirea din nou în OS). **Adrian:** „da” pentru ștergerea modelelor vechi = cheia `/usb/hub/permite-rotire`
+  (fără ea `antrenare roteste` doar arată). Reluarea după o pană reală cere ca mașina să pornească iar în OS (BIOS, 3.4).
+- **Centrul → Cyber-GPU (2.4, P6-458):** proba `--ecran-ab` (~1 min de pași + pornirea) pe candidatul P6-458; rândurile `ecran in antrenare` copiate neschimbate, verdictul E1–E3 = Cyber-GPU (`c198_ecran::judge`).
 - **Centrul:** proba treptei 1 (C191-7, P6-423) pe **`os-654`**: întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000
   de pași (sus). Apoi, fiecare doar după cea dinainte curată, tot pe `os-654`: treapta 2 (P6-425, ~35 min), treapta 3
   (P6-426, ~2 h 15 min), treapta 4 (P6-427, o noapte; fereastra o hotărăște centrul — noaptea placa e a lui Kronos).
@@ -88,7 +100,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
   de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
-- **Laboratorul TUF:** nimic (N2 unit, P6-424; `std` pasul 1 unit, P6-440). Pasul 2 (`time`, `stdin`, garda stivei) = predarea următoare.
+- **Laboratorul TUF:** confirmarea formei releului (P6-455 §6: `GET /os`, `ASTEPT` / `ping` / `PERECHE`), apoi releul și modul lui de probă local; `std`: nimic (N2 unit, P6-424; `std` pașii 1–2 uniți, P6-440 / P6-454). Pașii 3 (`fs` + `path`) și 4 (fire, `SYS_FUTEX` = noi) = următoarele.
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 

@@ -32,6 +32,10 @@
   `/bin/gh-trimite --rapoarte`; se face singur și după `raport` și după `gpu lant`. Doar dacă există `/usb/github.token` și rețea;
   altfel mesaj clar și rapoartele rămân pe stick. Lista celor trimise: `/usb/raport/trimise.txt`. Test: `ghpush`.
 - **`hub [comenzi|stare|decizii] [proiect]` (P6-61):** pornește `/bin/gh-ia --hub` — citește Cyber Hub, nu scrie nimic.
+- **`hub stari | acum | note`, `hub nota <text>` (P6-475, C-198 4.6):** `stari` = starea fiecărui proiect pe un ecran
+  (rândul „Actualizat” + primele rânduri din „Acum”), `acum` = `ACUM.md`, `decizii` arată acum „În vigoare acum” +
+  deciziile noi, `note` = ultimele note scrise din OS; `nota` pornește `/bin/gh-trimite --nota` = un fișier nou în hub,
+  `integrare/cyber-universe/note-os/AAAA-LL-ZZ_HHMMSS.md` (ceasul plăcii, UTC), niciodată peste altă notă.
 - **`hub ruleaza [--arata]` (P6-64, comanda C-87):** `hubcmd.rs` — ia din hub `integrare/cyber-universe/os-comenzi.md`
   (`/bin/gh-ia --hub-ia`), alege rândurile `- [ ] K-<nr>: <comandă>` încă nerulate (`/usb/hub/facute.txt`, notat înainte de
   rulare), cel mult 20, rulează doar lista albă (a modului automat + `test tot` + `trimite`; `DA`, `hub`, `gpu lant`, `--gpu`,
@@ -85,6 +89,14 @@
   Test: scenariul `raport` (build `test-raport`: în QEMU raportul merge pe `/disk`): raportul automat (eroarea de test de la pornire)
   și cel manual, `tools/after-raport.sh` le citește cu `mtools` (fsck curat, secțiunile, niciun token); filtrul are și un test la pornire.
 - **`cat` și fișierele secrete (P6-23):** `cat /usb/claude.key` (sau `github.token`) nu afișează nimic: „fisier secret”.
+- **Reluarea după pană și rotirea (P6-459, C-198 pasul 3.2):** `reluare.rs`. În lista automată: `reia N` (1–5) = la o
+  pornire care găsește lista tăiată, dacă rândul tăiat e o antrenare #513 cu puncte (`--pasi-513 N … --punct-513 M`) și
+  punctul de pe discul propriu e neterminat, lista continuă de la acel rând, în același raport (`== RELUARE k din N`);
+  altfel INTRERUPT, ca înainte. `ramai` = după listă OS-ul rămâne pornit, fără repornire. `antrenare roteste
+  [--pastreaza K]` = modelele vechi `model_513_pas_<N>.kgr` de lângă punct (rămân cele mai noi K); șterge doar cu cheia
+  lui Adrian `hub/permite-rotire`, altfel doar arată. Depinde de `auto.rs`, `punct_control.rs` (antetul punctului).
+  Test: `auto` (verificările fără disc), `auto-reluare` (pana simulată), `auto-ramai` (rămâne pornit + rotirea cu cheia).
+  Idee: reluarea joburilor din cozile de calcul de la ultimul punct; codul nostru.
 - **Modul automat (P6-41, comanda C-53):** `auto.rs`. La pornire, înainte de desktop, dacă există `/usb/auto/teste.txt`, rulează
   comenzile din lista albă (doar citire, inclusiv `gpu tur` din P6-42; tot ce conține `--scrie`, `gpu i6`, `gpu lant`, `reboot` = refuzat), scrie `auto/raport-<AAAALLZZ-HHMM>.txt`
   pe loc (inclusiv ce scriu programele pornite cu `run`, prin `program_output` din apelul de sistem `write`), redenumește lista în
@@ -135,3 +147,9 @@
   fără registre vectoriale, deci calculul stă în program). `--referinta` (doar modele mici): KREF din oracolul F32 al
   Cyber-GPU, pentru `run kronos --verifica`. Depinde de `gpu-compute` (`kgr1`, `train`) și `punct_control`. Testat în
   scenariul `antrenare-model-513`.
+- **Oprirea de urgență prin hub (P6-463, C-200):** `urgenta.rs` — un fir al nucleului, pornit la fiecare pornire (înaintea
+  listei automate), citește `live/urgenta.md` din hub la ~2 min (`- <nr> · nou · opreste|opreste-acum|reporneste ·
+  <motiv>`, scris doar de centru) și răspunde pe același rând (`preluat` / `gata` / `refuzat`, prin
+  `gh-trimite --urgenta`). Toate trei se termină cu repornire, niciodată cu stingere. Depinde de `/bin/gh-ia`,
+  `/bin/gh-trimite`, tokenul de pe stick, `auto.rs` (oprirea listei), `gpu_i14.rs` (oprirea #513 la locul bugetului).
+  Test: scenariul QEMU `urgenta`. Comanda `urgenta [stare]` arată dacă e activă și jurnalul. Plan: `docs/plans/P6-463.md`.

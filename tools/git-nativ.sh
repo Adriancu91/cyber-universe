@@ -37,6 +37,7 @@ impl git::Fs for StdFs {
         for e in fs::read_dir(p).ok()? { let e = e.ok()?; v.push((e.file_name().to_string_lossy().into_owned(), e.file_type().ok()?.is_dir())); }
         Some(v) }
     fn mkdir(&mut self, p: &str) -> Result<(), String> { fs::create_dir_all(p).map_err(|e| e.to_string()) }
+    fn remove(&mut self, p: &str) -> Result<(), String> { fs::remove_file(p).map_err(|e| e.to_string()) }
 }
 
 fn main() {

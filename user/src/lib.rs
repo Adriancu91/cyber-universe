@@ -57,6 +57,8 @@ pub const SYS_UI_THEME: u64 = 52;
 /// P6-TUF-86: position in an open file, and its length.
 pub const SYS_SEEK: u64 = 55;
 pub const SYS_TRUNCATE: u64 = 56;
+/// P6-462: the system's copy memory (Ctrl+C / Ctrl+V; UTF-8, at most 64 KiB, only in RAM).
+pub const SYS_CLIP: u64 = 57;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -453,6 +455,17 @@ pub fn time() -> Option<DateTime> {
 /// Fills `buf` (at most 4096 bytes) with random bytes from the kernel.
 pub fn random(buf: &mut [u8]) -> bool {
     syscall3(SYS_RANDOM, buf.as_mut_ptr() as u64, buf.len() as u64, 0) == buf.len() as i64
+}
+
+/// P6-462 (PLAN-OS 2.7 b): puts `text` in the system's copy memory (Ctrl+C). Negative = refused (longer than 64 KiB).
+pub fn clip_set(text: &str) -> i64 {
+    syscall3(SYS_CLIP, 0, text.as_ptr() as u64, text.len() as u64)
+}
+
+/// P6-462: copies the system's copy memory (UTF-8) into `buf`; returns its full length (larger than `buf.len()` = call
+/// again with a bigger buffer; 0 = nothing copied; negative = not allowed).
+pub fn clip_get(buf: &mut [u8]) -> i64 {
+    syscall3(SYS_CLIP, 1, buf.as_mut_ptr() as u64, buf.len() as u64)
 }
 
 /// P6-TUF-48 (coada #46): the window frames and the desktop behind them in the light or dark theme, at once.

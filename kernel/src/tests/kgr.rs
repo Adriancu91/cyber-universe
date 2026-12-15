@@ -55,6 +55,26 @@ pub fn run() {
     let missing = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--examen", "/disk/kronos/validare.txt", "--examen", "/disk/kronos/lipsa.txt", "--caractere", "500"];
     let code = run_one(&missing);
     assert!(code == 4, "kronos: grupul cu un text lipsa nu a fost refuzat (cod {})", code);
+    // P6-450 (C-198 step 1.5): Kronos's other notes. `examen_bpb` takes the first characters as they are (300 of the
+    // "\r\n" text, not cut at a line: 300 characters, the piece's SHA-256 = Python's `read_text()[:300]`); a witness is
+    // cut as the Romanian texts (the same 207 characters and the same bpb as `--examen` on that text, above).
+    let bpb = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--examen-bpb", "/disk/kronos/validare_web.txt", "--caractere", "300"];
+    assert!(run_one(&bpb) == 0, "kronos: examen_bpb a esuat");
+    let witness = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--martor", "cod=/disk/kronos/validare_web.txt", "--caractere", "300"];
+    assert!(run_one(&witness) == 0, "kronos: martorul cod a esuat");
+    // All five at once from the fixed places (`--note-kronos`), then the same folder without fabule (refused before
+    // any exam, no line of notes), and the arguments refused. Few characters: every exam is seconds under TCG.
+    let all = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--note-kronos", "/disk/kronos/note/", "--caractere", "200"];
+    assert!(run_one(&all) == 0, "kronos: --note-kronos a esuat");
+    let gap = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--note-kronos", "/disk/kronos/note-lipsa", "--caractere", "200"];
+    let code = run_one(&gap);
+    assert!(code == 4, "kronos: --note-kronos cu un text lipsa nu a fost refuzat (cod {})", code);
+    let both = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--note-kronos", "/disk/kronos/note", "--examen", "/disk/kronos/validare.txt"];
+    let code = run_one(&both);
+    assert!(code == 2, "kronos: --note-kronos cu --examen nu a fost refuzat (cod {})", code);
+    let bad = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--martor", "cod"];
+    let code = run_one(&bad);
+    assert!(code == 2, "kronos: --martor fara = nu a fost refuzat (cod {})", code);
     for text in [&["<|endoftext|>Ana"][..], &["991", "07"], &["x", "=", "1234;"]] {
         let mut a = alloc::vec!["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--codeaza"];
         a.extend_from_slice(text);

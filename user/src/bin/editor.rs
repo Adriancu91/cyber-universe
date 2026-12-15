@@ -2,7 +2,8 @@
 //! Markdown). `editor [file...]` opens each file in a tab (a missing file is a new one). Keys: arrows, Home, End,
 //! Backspace, Delete; Ctrl+S save (asks a name for a new file), Ctrl+O open, Ctrl+N new tab, Ctrl+T next tab (or a
 //! click on the tab), Ctrl+W close the tab, Ctrl+F find (Enter = next), Ctrl+H replace (Enter = the next one, Ctrl+A =
-//! all), Ctrl+G go to a line, Ctrl+R Kronos summarises the saved file (P6-TUF-65), Ctrl+Q quit (twice when something is not saved). Files are UTF-8, at most 1 MiB.
+//! all), Ctrl+G go to a line, Ctrl+R Kronos summarises the saved file (P6-TUF-65), Ctrl+C copies the current line
+//! and Ctrl+V pastes the system's copy memory at the cursor (P6-462, PLAN-OS 2.7 b), Ctrl+Q quit (twice when something is not saved). Files are UTF-8, at most 1 MiB.
 //! P6-TUF-45 (coada #43): Open and Save as show the folder's files (Tab = stick / disc, Up / Down / click, the typed
 //! start of a name picks the row, Enter goes into a folder); saving over a file puts its version from before this
 //! editor touched it in `<stick or disc>/.cos/editor/<date-time>/...`; Save as onto another existing file asks twice.
@@ -807,6 +808,36 @@ impl Editor {
             }
             'a' if self.ask == Ask::ReplaceWith => self.replace_all(),
             'g' => self.start(Ask::Goto, ""),
+            // P6-462 (PLAN-OS 2.7 b): the system's copy memory (also read / filled by the remote control).
+            'c' => {
+                let d = self.doc();
+                let mut line: String = d.lines[d.row].iter().collect();
+                line.push('\n');
+                let r = cyber_user::clip_set(&line);
+                self.status = if r < 0 { format!("copierea refuzata: {}", error_text(r)) } else { format!("copiat randul ({} caractere)", line.chars().count() - 1) };
+                println!("editor: Ctrl+C: {}", self.status);
+            }
+            'v' => {
+                let mut buf = alloc::vec![0u8; 4096];
+                let mut n = cyber_user::clip_get(&mut buf);
+                if n > buf.len() as i64 {
+                    buf = alloc::vec![0u8; n as usize];
+                    n = cyber_user::clip_get(&mut buf);
+                }
+                self.status = if n < 0 {
+                    format!("lipirea refuzata: {}", error_text(n))
+                } else if n == 0 {
+                    String::from("memoria de copiere e goala")
+                } else {
+                    let text = String::from_utf8_lossy(&buf[..(n as usize).min(buf.len())]).into_owned();
+                    let d = self.doc();
+                    for c in text.chars().filter(|c| *c != '\r') {
+                        d.insert(c);
+                    }
+                    format!("lipit {} caractere", text.chars().count())
+                };
+                println!("editor: Ctrl+V: {}", self.status);
+            }
             // P6-TUF-65 (coada #63): Kronos summarises the saved file in its own window.
             'r' => {
                 let (path, modified) = (self.doc().path.clone(), self.doc().modified);

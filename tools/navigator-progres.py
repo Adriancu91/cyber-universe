@@ -9,14 +9,20 @@ change, the reason goes into laborator-tuf/navigator-progres.md in the hub. Rule
   (its name is checked here: a QEMU scenario of tests/scenarios.txt or a cargo test file);
 - an untested group counts 0 %; the bar grows only from passed tests, never from code written.
 
-Usage: python3 tools/navigator-progres.py <wpt checkout>  (a sparse clone of web-platform-tests, see WPT_COMMIT)
+Usage: python3 tools/navigator-progres.py <wpt checkout> [<test262 checkout>]
+  <wpt checkout>: a sparse clone of web-platform-tests at WPT_COMMIT;
+  <test262 checkout>: tc39/test262 at TEST262_COMMIT (C-199: the JavaScript group = the cyber_js engine in js/,
+  measured by js/examples/test262.rs, ~11 min on 2 cores). Without it the JavaScript group counts 0 % (not run).
 Prints the report in Markdown (the bar line first)."""
 import os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
+JS = os.path.join(ROOT, "js")
 # web-platform-tests is used at this commit (BSD 3-clause; not copied into the repo, only run).
 WPT_COMMIT = "77889c948cfaee768a59a901275acebc3f0ff3fe"
+# test262 at the commit fixed by the centre for the Navigator agent (navigator/CLAUDE.md §5 in the hub; BSD; only run).
+TEST262_COMMIT = "e4a5a93b463b02653ce963c58c9fabbfaec528d3"
 
 # The groups and their weights (sum 100).
 GROUPS = [
@@ -144,6 +150,20 @@ def wpt(wpt_dir, dirs):
     return per
 
 
+def test262(t262_dir):
+    """The JavaScript group: test262 language + built-ins + annexB (the measure of navigator/CLAUDE.md §5)."""
+    head = run(["git", "rev-parse", "HEAD"], t262_dir).strip()
+    if head != TEST262_COMMIT:
+        sys.exit(f"test262: astept commit-ul {TEST262_COMMIT}, am {head}")
+    out = run(["cargo", "run", "--release", "--example", "test262", "--", t262_dir], JS)
+    per = {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^TEST262 (\S+)\s+(\d+) / (\d+)", out, re.M)}
+    if not {"language", "built-ins", "annexB", "total"} <= set(per):
+        sys.exit(f"test262: nu gasesc rezultatele in iesirea rulatorului\n{out[-2000:]}")
+    p, t = per["total"]
+    parts = ", ".join(f"{d} {per[d][0]} / {per[d][1]}" for d in ("language", "built-ins", "annexB"))
+    return p, t, f"test262 {TEST262_COMMIT[:8]} (motorul `cyber_js`, js/): {parts} = {p} / {t}"
+
+
 def evidence_ok(ev):
     kind, name = ev.split(":", 1)
     if kind == "scenariu":
@@ -162,7 +182,7 @@ def pct(x):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     wpt_dir = sys.argv[1]
     head = run(["git", "rev-parse", "HEAD"], wpt_dir).strip()
@@ -180,7 +200,12 @@ def main():
         css_val += w * p / t
         css_src.append(f"{name} {p} / {t} (pondere {w})")
     values["CSS: așezare, flex / grid, animații"] = (css_val, "WPT: " + "; ".join(css_src))
-    values["JavaScript (ECMAScript)"] = (0.0, "test262 nerulat: nu există încă motor JavaScript (treapta N3)")
+    if len(sys.argv) == 3:
+        jp, jt, jsrc = test262(sys.argv[2])
+        values["JavaScript (ECMAScript)"] = (100 * jp / jt, jsrc)
+    else:
+        values["JavaScript (ECMAScript)"] = (0.0, "test262 nerulat (al doilea argument: copia test262 la "
+                                             f"{TEST262_COMMIT[:8]}); motorul e `cyber_js` din js/")
     dp, dt = sum(per[d][0] for d in DOM_DIRS), sum(per[d][1] for d in DOM_DIRS)
     values["DOM / API-uri web: fetch, stocare, cookie-uri, WebSocket, workers"] = (100 * dp / dt, f"WPT {', '.join(DOM_DIRS)}: {dp} / {dt} (aproape toate cer JavaScript)")
     for g, items in CHECKLISTS.items():

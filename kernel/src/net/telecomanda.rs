@@ -28,6 +28,15 @@
 //! keyboard and mouse; `vedere` goes back to view only. Control is refused, and taken away at once, while the board is
 //! busy (a board command running, the lab's lock, the automatic list, a version on trial, a long job); while control is
 //! on, the console shell refuses every line that writes to the video card (`shell::run`). Every answer is a `TXT `.
+//!
+//! P6-460 (PLAN-OS 2.7): ~14 frames a second (10 while the board trains with the screen paced), and files both ways,
+//! only with control on and the board free: `primeste <nume> <octeti> <sha256>` then `bucata <base64>` lines (at most
+//! 16 KiB a line) → SHA-256 checked, written to `primite/` on the stick (`.part`, renamed) → `TXT PRIMIT`;
+//! `trimite <cale>` (only from `primite/`, `auto/`, `raport/` on the stick; never a name with cheie / token / permite /
+//! parola) → `FIS ` + u64 size + SHA-256 + the path, then `FIB ` + u64 offset + bytes (48 KiB each), then `TXT TRIMIS`.
+//! At most 32 MiB either way. Text from the client goes in with `text` (200 characters a message), as before.
+//! P6-462 (PLAN-OS 2.7 b): the system's copy memory, only with control: `copiaza` -> `CLP ` + its UTF-8 text;
+//! `lipeste <base64>` -> `TXT LIPIT` (then Ctrl+V in an app).
 
 use super::remote_crypto::{self, Channel, HELLO_LEN, Hello};
 use super::tcp;
@@ -52,8 +61,28 @@ const PAUSE_MS: u64 = 60_000;
 #[cfg(feature = "qemu-test")]
 const PAUSE_MS: u64 = 3_000;
 const HANDSHAKE_MS: u64 = 15_000;
-/// Time between two looks at the screen (at most 5 frames a second).
-const FRAME_MS: u64 = 200;
+/// Time between two looks at the screen. P6-460 (PLAN-OS 2.7): ~14 frames a second (was 5); while the board trains
+/// with the screen paced (P6-458, 2.4: the desktop at most 10 a second) at most 10 a second.
+const FRAME_MS: u64 = 70;
+const FRAME_MS_PACED: u64 = 100;
+
+/// P6-460 (PLAN-OS 2.7): files through the remote screen, both ways, only while control is on.
+/// Where files from the client land (the stick; never the workstation's own disks: those need Adrian's "da").
+#[cfg(not(feature = "qemu-test"))]
+const FILES_IN: &str = "/usb/primite";
+#[cfg(feature = "qemu-test")]
+const FILES_IN: &str = "/disk/primite";
+/// The only folders a file may be sent FROM (what came in, the automatic list's reports, the gpu journals).
+#[cfg(not(feature = "qemu-test"))]
+const FILES_OUT: &[&str] = &["/usb/primite/", "/usb/auto/", "/usb/raport/"];
+#[cfg(feature = "qemu-test")]
+const FILES_OUT: &[&str] = &["/disk/primite/", "/disk/auto/", "/disk/raport/"];
+/// The largest file either way (it is held whole in RAM).
+const FILE_MAX: u64 = 32 << 20;
+/// The bytes of one `FIB ` message going out.
+const FILE_PIECE: usize = 48 << 10;
+/// Words that mark a secret: a file whose name has one is never sent, wherever it is.
+const SECRET_WORDS: &[&str] = &["cheie", "token", "permite", "parola", "secret", ".key"];
 /// How long one frame may take to leave (a whole 2560×1440 screen of noise is ~15 MB).
 const SEND_MS: u64 = 60_000;
 /// A session ends after this long (the client reconnects if it wants more).
@@ -76,7 +105,8 @@ const CODE_MS: u64 = 120_000;
 const CODE_TRIES: u32 = 3;
 /// The longest `text` in one message (the key queue holds 64).
 const TEXT_MAX: usize = 200;
-const LINE_MAX: usize = 256;
+/// P6-460: long enough for one `bucata <base64>` line (12 KiB of base64 = 9 KiB of file).
+const LINE_MAX: usize = 16 << 10;
 
 fn ip(a: super::Ipv4) -> String {
     format!("{}.{}.{}.{}", a[0], a[1], a[2], a[3])
@@ -161,7 +191,10 @@ pub fn take_control_back() -> bool {
 
 /// Marks a board command as running (control refused) until the returned guard is dropped.
 pub fn board_busy() -> BoardGuard {
-    BOARD.fetch_add(1, Ordering::AcqRel);
+    if BOARD.fetch_add(1, Ordering::AcqRel) == 0 {
+        // P6-458: a stop asked for an earlier command does not reach this one.
+        TRAIN_STOP.store(false, Ordering::Release);
+    }
     BoardGuard(())
 }
 
@@ -169,7 +202,72 @@ pub struct BoardGuard(());
 
 impl Drop for BoardGuard {
     fn drop(&mut self) {
-        BOARD.fetch_sub(1, Ordering::AcqRel);
+        if BOARD.fetch_sub(1, Ordering::AcqRel) == 1 {
+            TRAIN_STOP.store(false, Ordering::Release);
+        }
+    }
+}
+
+/// P6-458: whether a board command runs now.
+pub fn board_running() -> bool {
+    BOARD.load(Ordering::Acquire) > 0
+}
+
+/// P6-458 (PLAN-OS 2.4, C-198; Cyber-GPU note C-198_2.4, point 4): "stop the training" from afar, asked by the viewer's
+/// session (`opreste-antrenarea`) while a board command runs. It takes the same path as Esc: the GPU driver's clock asks
+/// at every turn of a wait (`take_training_stop`) and the step ends cleanly with `GpuError::Aborted`. Nothing else of the
+/// control reaches the machine while the board works.
+static TRAIN_STOP: AtomicBool = AtomicBool::new(false);
+
+/// P6-458: asks the running board command to stop (as Esc). `Err` with the reason when no board command runs.
+pub fn request_training_stop() -> Result<(), &'static str> {
+    if !board_running() {
+        return Err("nu ruleaza nicio comanda pe placa");
+    }
+    TRAIN_STOP.store(true, Ordering::Release);
+    crate::warn!("telecomanda: oprirea antrenarii ceruta de la distanta (aceeasi cale ca Esc)");
+    Ok(())
+}
+
+/// P6-458: a stop asked from afar, once (the GPU driver's clock takes it, as it takes Esc).
+pub fn take_training_stop() -> bool {
+    TRAIN_STOP.swap(false, Ordering::AcqRel)
+}
+
+/// P6-458 (PLAN-OS 2.4): the remote screen's encoder without a client — the same work as a session's frame (the changed
+/// tiles, `CEC2`, the length, the sealed records under a fresh key nobody else has), and nothing sent. Used by the
+/// screen's load (`gfx::ecran_sarcina`) of the probe `--ecran-ab`, so the probe does not depend on the network.
+pub struct NullCoder {
+    tracker: Option<Tracker>,
+    size: (usize, usize),
+    ch: Channel,
+}
+
+impl NullCoder {
+    pub fn new() -> Option<NullCoder> {
+        let (ours, theirs) = (Hello::new(), Hello::new());
+        let mut key = [0u8; 32];
+        crate::random::fill(&mut key);
+        let ch = remote_crypto::derive_labeled(SALT_LABEL, TH_LABEL, &key, &ours, &ours.bytes, &theirs.bytes, true);
+        key.fill(0);
+        Some(NullCoder { tracker: None, size: (0, 0), ch: ch? })
+    }
+
+    /// One frame of `px` (`w` x `h`, row-major): (tiles changed, bytes that would have gone out).
+    pub fn frame(&mut self, px: &[u32], w: usize, h: usize) -> (usize, usize) {
+        if (w, h) != self.size || self.tracker.is_none() {
+            self.size = (w, h);
+            self.tracker = Some(Tracker::new(w as u32, h as u32));
+        }
+        let Some(f) = self.tracker.as_mut().and_then(|t| t.frame(px, w)) else { return (0, 0) };
+        if f.tiles.is_empty() {
+            return (0, 0);
+        }
+        let body = f.encode_packed();
+        let mut plain = Vec::with_capacity(4 + body.len());
+        plain.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        plain.extend_from_slice(&body);
+        (f.tiles.len(), self.ch.seal_all(&plain).len())
     }
 }
 
@@ -225,32 +323,58 @@ fn service() {
     crate::info!("telecomanda: oprit");
 }
 
-fn read_exact(id: u32, got: &mut Vec<u8>, n: usize, deadline: u64) -> bool {
+/// The pipe a session runs over (P6-457, PLAN-OS 2.3 b): today the TCP connection the service accepted; the TLS link
+/// the OS opens to the relay on the lab laptop (2.3 c) is the second one. The session itself is the same on both.
+pub trait Pipe {
+    /// Sends all of `data` within `timeout_ms`; false = the pipe is broken.
+    fn send(&mut self, data: &[u8], timeout_ms: u64) -> bool;
+    /// What arrived, waiting up to `wait_ms`: `Ok(empty)` = the other side closed, `Err(true)` = nothing yet,
+    /// `Err(false)` = the pipe is broken.
+    fn recv(&mut self, wait_ms: u64) -> Result<Vec<u8>, bool>;
+}
+
+/// A connection accepted on the listening port.
+struct TcpPipe(u32);
+
+impl Pipe for TcpPipe {
+    fn send(&mut self, data: &[u8], timeout_ms: u64) -> bool {
+        tcp::send(self.0, data, timeout_ms).is_ok()
+    }
+    fn recv(&mut self, wait_ms: u64) -> Result<Vec<u8>, bool> {
+        match tcp::recv(self.0, 2048, wait_ms) {
+            Ok(d) => Ok(d),
+            Err(tcp::Error::Timeout) => Err(true),
+            Err(_) => Err(false),
+        }
+    }
+}
+
+fn read_exact(pipe: &mut dyn Pipe, got: &mut Vec<u8>, n: usize, deadline: u64) -> bool {
     while got.len() < n {
         if now_ms() >= deadline || STOP.load(Ordering::Acquire) {
             return false;
         }
-        match tcp::recv(id, 2048, 100) {
+        match pipe.recv(100) {
             Ok(d) if d.is_empty() => return false,
             Ok(d) => got.extend_from_slice(&d),
-            Err(tcp::Error::Timeout) => {}
-            Err(_) => return false,
+            Err(true) => {}
+            Err(false) => return false,
         }
     }
     true
 }
 
 /// Same as the remote console's: `Ok(bytes after AUTH)`, `Err(true)` = wrong key, `Err(false)` = nothing in time.
-fn handshake(id: u32, ch_out: &mut Option<Channel>) -> Result<Vec<u8>, bool> {
+fn handshake(pipe: &mut dyn Pipe, ch_out: &mut Option<Channel>) -> Result<Vec<u8>, bool> {
     let deadline = now_ms() + HANDSHAKE_MS;
     let ours = Hello::new();
     let mut hello = Vec::from(GREETING.as_bytes());
     hello.extend_from_slice(&ours.bytes);
-    if tcp::send(id, &hello, 5000).is_err() {
+    if !pipe.send(&hello, 5000) {
         return Err(false);
     }
     let mut got = Vec::new();
-    if !read_exact(id, &mut got, HELLO_LEN, deadline) {
+    if !read_exact(pipe, &mut got, HELLO_LEN, deadline) {
         return Err(false);
     }
     let mut client = [0u8; HELLO_LEN];
@@ -265,7 +389,7 @@ fn handshake(id: u32, ch_out: &mut Option<Channel>) -> Result<Vec<u8>, bool> {
             Ok(Some(_)) | Err(_) => return Err(true),
             Ok(None) => {
                 let have = inbox.len();
-                if have > INBOX_MAX || !read_exact(id, &mut inbox, have + 1, deadline) {
+                if have > INBOX_MAX || !read_exact(pipe, &mut inbox, have + 1, deadline) {
                     return Err(have > 0);
                 }
             }
@@ -279,26 +403,30 @@ fn connection(id: u32, in_row: &mut u32, paused_until: &mut u64) {
     let (addr, port) = tcp::peer(id).unwrap_or(([0; 4], 0));
     let who = format!("{}:{}", ip(addr), port);
     crate::info!("telecomanda: conexiune de la {}", who);
+    let close_ms = serve(&mut TcpPipe(id), &who, Some((addr, port)), in_row, paused_until);
+    tcp::close(id, close_ms);
+}
+
+/// One connection, whatever its pipe: the pause after wrong keys, the handshake, the session. `client` is the address
+/// shown by `telecomanda stare` (None through the relay). Returns how long the caller should wait for the close (ms).
+fn serve(pipe: &mut dyn Pipe, who: &str, client: Option<(super::Ipv4, u16)>, in_row: &mut u32, paused_until: &mut u64) -> u64 {
     if now_ms() < *paused_until {
         let secs = (*paused_until - now_ms()).div_ceil(1000);
-        let _ = tcp::send(id, format!("{}REFUZAT: prea multe chei gresite; mai incearca peste {} s\n", GREETING, secs).as_bytes(), 5000);
-        tcp::close(id, 1000);
+        let _ = pipe.send(format!("{}REFUZAT: prea multe chei gresite; mai incearca peste {} s\n", GREETING, secs).as_bytes(), 5000);
         crate::warn!("telecomanda: {} refuzat: pauza dupa {} chei gresite ({} s ramase)", who, FAILS_IN_ROW, secs);
-        return;
+        return 1000;
     }
     let mut channel = None;
-    let early = match handshake(id, &mut channel) {
+    let early = match handshake(pipe, &mut channel) {
         Ok(early) => early,
         Err(false) => {
             crate::warn!("telecomanda: {} nu a trimis cheia la timp", who);
-            tcp::close(id, 500);
-            return;
+            return 500;
         }
         Err(true) => {
             *in_row += 1;
             let total = FAILS.fetch_add(1, Ordering::Relaxed) + 1;
-            let _ = tcp::send(id, b"GRESIT\n", 5000);
-            tcp::close(id, 1000);
+            let _ = pipe.send(b"GRESIT\n", 5000);
             crate::warn!("telecomanda: cheie gresita de la {} ({} la rand, {} in total)", who, in_row, total);
             if *in_row >= FAILS_IN_ROW {
                 *in_row = 0;
@@ -309,34 +437,34 @@ fn connection(id: u32, in_row: &mut u32, paused_until: &mut u64) {
                 crate::warn!("telecomanda: {} chei gresite: opresc serviciul (`telecomanda porneste` il reporneste)", total);
                 STOP.store(true, Ordering::Release);
             }
-            return;
+            return 1000;
         }
     };
-    let Some(mut ch) = channel else { return };
+    let Some(mut ch) = channel else { return 500 };
     *in_row = 0;
     SESSIONS.fetch_add(1, Ordering::Relaxed);
-    *CLIENT.lock() = Some((addr, port));
+    *CLIENT.lock() = client;
     crate::info!("telecomanda: sesiune deschisa pentru {} (criptata, doar vedere)", who);
-    let (frames, bytes, why) = session(id, &mut ch, early);
+    let (frames, bytes, why) = session(pipe, &mut ch, early);
     if CONTROL.swap(false, Ordering::AcqRel) {
         crate::info!("telecomanda: control oprit (sesiunea s-a inchis)");
     }
     *CLIENT.lock() = None;
-    tcp::close(id, 2000);
     crate::info!("telecomanda: sesiune inchisa ({}): {} cadre, {} KiB trimisi; {}", who, frames, bytes / 1024, why);
+    2000
 }
 
 /// One message (4 bytes of length + body), sealed into records and sent.
-fn send_msg(id: u32, ch: &mut Channel, body: &[u8]) -> Option<usize> {
+fn send_msg(pipe: &mut dyn Pipe, ch: &mut Channel, body: &[u8]) -> Option<usize> {
     let mut plain = Vec::with_capacity(4 + body.len());
     plain.extend_from_slice(&(body.len() as u32).to_le_bytes());
     plain.extend_from_slice(body);
     let wire = ch.seal_all(&plain);
-    tcp::send(id, &wire, SEND_MS).ok().map(|_| wire.len())
+    pipe.send(&wire, SEND_MS).then_some(wire.len())
 }
 
 /// The viewer's session: frames out, `verifica` / `gata` in. Returns (frames sent, bytes sent, why it ended).
-fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'static str) {
+fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'static str) {
     let mut sent = 0usize;
     let mut frames = 0u32;
     let mut tracker: Option<Tracker> = None;
@@ -348,17 +476,17 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
     let mut hidden = false;
     let mut next_busy = 0u64;
     let hello = b"TXT OK: Cyber Universe OS, ecranul (criptat, doar vedere; `control` cere parola unica pentru tastatura si mouse)";
-    match send_msg(id, ch, hello) {
+    match send_msg(pipe, ch, hello) {
         Some(n) => sent += n,
         None => return (0, 0, "clientul nu a primit salutul"),
     }
     loop {
         if STOP.load(Ordering::Acquire) {
-            let _ = send_msg(id, ch, b"TXT telecomanda: serviciul a fost oprit");
+            let _ = send_msg(pipe, ch, b"TXT telecomanda: serviciul a fost oprit");
             return (frames, sent, "serviciul a fost oprit");
         }
         if now_ms() - started > SESSION_MS {
-            let _ = send_msg(id, ch, b"TXT telecomanda: 4 ore: inchid sesiunea (conecteaza-te din nou)");
+            let _ = send_msg(pipe, ch, b"TXT telecomanda: 4 ore: inchid sesiunea (conecteaza-te din nou)");
             return (frames, sent, "4 ore");
         }
         // The board got busy while someone controls: back to view only, at once.
@@ -367,7 +495,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
             if let Some(why) = busy() {
                 CONTROL.store(false, Ordering::Release);
                 crate::info!("telecomanda: control oprit: {} (raman doar vedere)", why);
-                let _ = send_msg(id, ch, format!("TXT CONTROL OPRIT: {} (raman doar vedere)", why).as_bytes());
+                let _ = send_msg(pipe, ch, format!("TXT CONTROL OPRIT: {} (raman doar vedere)", why).as_bytes());
             }
         }
         // What the client asked for.
@@ -402,9 +530,20 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
             }
         }
         for a in answers {
-            match send_msg(id, ch, a.as_bytes()) {
+            match send_msg(pipe, ch, a.as_bytes()) {
                 Some(n) => sent += n,
                 None => return (frames, sent, "clientul nu mai primeste"),
+            }
+        }
+        // P6-460: the files asked with `trimite`, already checked by `Control::line`.
+        for path in core::mem::take(&mut control.outgoing) {
+            match send_file(pipe, ch, &path) {
+                Ok(n) => sent += n,
+                Err(None) => return (frames, sent, "clientul nu mai primeste"),
+                Err(Some(why)) => match send_msg(pipe, ch, format!("TXT REFUZAT: {}", why).as_bytes()) {
+                    Some(n) => sent += n,
+                    None => return (frames, sent, "clientul nu mai primeste"),
+                },
             }
         }
         if inbox.len() > INBOX_MAX {
@@ -422,20 +561,20 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
                 crate::info!("telecomanda: ecranul se vede din nou");
                 b"TXT VAZUT: ecranul se trimite din nou"
             };
-            match send_msg(id, ch, note) {
+            match send_msg(pipe, ch, note) {
                 Some(n) => sent += n,
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
         }
         if hidden && check {
             check = false;
-            match send_msg(id, ch, b"TXT ASCUNS: verificarea dupa ce parola nu mai e pe ecran") {
+            match send_msg(pipe, ch, b"TXT ASCUNS: verificarea dupa ce parola nu mai e pe ecran") {
                 Some(n) => sent += n,
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
         }
         if !hidden && (check || now_ms() >= next) {
-            next = now_ms() + FRAME_MS;
+            next = now_ms() + if crate::gfx::framebuffer::paced() { FRAME_MS_PACED } else { FRAME_MS };
             let Some((w, h, px)) = crate::gfx::console::capture_rgb() else {
                 return (frames, sent, "ecranul a disparut");
             };
@@ -447,7 +586,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
                 return (frames, sent, "ecran prea mic");
             };
             if !frame.tiles.is_empty() || check {
-                match send_msg(id, ch, &frame.encode_packed()) {
+                match send_msg(pipe, ch, &frame.encode_packed()) {
                     Some(n) => sent += n,
                     None => return (frames, sent, "clientul nu mai primeste"),
                 }
@@ -460,7 +599,7 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
                 let mut body = Vec::from(&b"HSH "[..]);
                 body.extend_from_slice(&frame.number.to_le_bytes());
                 body.extend_from_slice(&screen_hash(&px, w, w as u32, h as u32).to_le_bytes());
-                match send_msg(id, ch, &body) {
+                match send_msg(pipe, ch, &body) {
                     Some(n) => sent += n,
                     None => return (frames, sent, "clientul nu mai primeste"),
                 }
@@ -468,11 +607,11 @@ fn session(id: u32, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'stat
             }
             drop(px);
         }
-        match tcp::recv(id, 2048, 50) {
+        match pipe.recv(50) {
             Ok(d) if d.is_empty() => return (frames, sent, "clientul a inchis"),
             Ok(d) => inbox.extend_from_slice(&d),
-            Err(tcp::Error::Timeout) => {}
-            Err(_) => return (frames, sent, "conexiunea s-a rupt"),
+            Err(true) => {}
+            Err(false) => return (frames, sent, "conexiunea s-a rupt"),
         }
     }
 }
@@ -484,6 +623,19 @@ struct Control {
     wrong: u32,
     /// Step 4b: the kernel's window showing the password while the desktop covers the console.
     window: Option<crate::ui::server::WindowId>,
+    /// P6-451: the seconds left that the window shows now (redrawn when they change).
+    shown_s: u64,
+    /// P6-460: the file coming in (`primeste`), and the files to send out (`trimite`, checked).
+    upload: Option<Upload>,
+    outgoing: Vec<String>,
+}
+
+/// P6-460: a file the client sends: its name, size and SHA-256, and what arrived so far.
+struct Upload {
+    name: String,
+    size: usize,
+    sha: [u8; 32],
+    data: Vec<u8>,
 }
 
 impl Drop for Control {
@@ -505,6 +657,17 @@ impl Control {
         }
         if self.code.is_none() {
             self.close_window();
+        }
+        self.countdown();
+    }
+
+    /// P6-451: the window shows how many seconds the password is still good for (redrawn once a second).
+    fn countdown(&mut self) {
+        let (Some(id), Some((code, until))) = (self.window, self.code) else { return };
+        let left = until.saturating_sub(now_ms()).div_ceil(1000);
+        if left != self.shown_s {
+            self.shown_s = left;
+            draw_code(id, &code, left);
         }
     }
 
@@ -529,6 +692,33 @@ impl Control {
                 }
                 Some(String::from("TXT VEDERE: doar vedere"))
             }
+            // P6-458 (PLAN-OS 2.4): the one thing that reaches a board command from afar: stop it, as Esc.
+            "opreste-antrenarea" => Some(match request_training_stop() {
+                Ok(()) => String::from("TXT OPRESC: antrenarea se opreste la urmatoarea asteptare a placii (ca Esc)"),
+                Err(why) => format!("TXT REFUZAT: {}", why),
+            }),
+            "primeste" | "bucata" | "trimite" => {
+                if !CONTROL.load(Ordering::Acquire) {
+                    self.upload = None;
+                    return Some(String::from("TXT CONTROL REFUZAT: fisierele merg doar cu control (`control` si `parola <cod>`)"));
+                }
+                if let Some(why) = busy() {
+                    self.upload = None;
+                    return Some(format!("TXT REFUZAT: {} (fisierele asteapta placa libera)", why));
+                }
+                Some(match self.file_line(cmd, args) {
+                    Ok(Some(a)) => a,
+                    Ok(None) => return None,
+                    Err(e) => format!("TXT REFUZAT: {}", e),
+                })
+            }
+            // P6-462 (PLAN-OS 2.7 b): the system's copy memory, only with control (it may hold anything the user copied).
+            "copiaza" | "lipeste" => {
+                if !CONTROL.load(Ordering::Acquire) {
+                    return Some(String::from("TXT CONTROL REFUZAT: memoria de copiere merge doar cu control (`control` si `parola <cod>`)"));
+                }
+                Some(clip_line(cmd, args))
+            }
             "tasta" | "text" | "mouse" | "clic" | "atingere" => {
                 if !CONTROL.load(Ordering::Acquire) {
                     return Some(String::from("TXT CONTROL REFUZAT: intai `control` si `parola <cod>` (acum doar vedere)"));
@@ -548,6 +738,82 @@ impl Control {
                 Some(String::from("TXT REFUZAT: cerere necunoscuta"))
             }
         }
+    }
+
+    /// P6-460: `primeste <nume> <octeti> <sha256>`, `bucata <base64>`, `trimite <cale>` (control already checked).
+    /// `Ok(None)` = nothing to answer yet (a piece of a file in the middle).
+    fn file_line(&mut self, cmd: &str, args: &[&str]) -> Result<Option<String>, String> {
+        match (cmd, args) {
+            ("primeste", [name, size, sha]) => {
+                self.upload = None;
+                let name = safe_name(name)?;
+                let size = size.parse::<u64>().ok().filter(|n| *n <= FILE_MAX).ok_or_else(|| format!("marimea: un numar de octeti, cel mult {} MiB", FILE_MAX >> 20))?;
+                let sha = unhex32(sha).ok_or("sha256: 64 de cifre hexazecimale")?;
+                crate::info!("telecomanda: primesc fisierul {} ({} octeti)", name, size);
+                self.upload = Some(Upload { name, size: size as usize, sha, data: Vec::with_capacity(size as usize) });
+                if size == 0 {
+                    return self.finish_upload().map(Some);
+                }
+                Ok(Some(format!("TXT ASTEPT: {} octeti (`bucata <base64>`)", size)))
+            }
+            ("bucata", [b64]) => {
+                let Some(up) = self.upload.as_mut() else { return Err(String::from("`bucata` fara `primeste` inainte")) };
+                let bytes = base64_decode(b64).ok_or_else(|| {
+                    String::from("bucata nu e base64")
+                });
+                let bytes = match bytes {
+                    Ok(b) => b,
+                    Err(e) => {
+                        self.upload = None;
+                        return Err(e);
+                    }
+                };
+                if up.data.len() + bytes.len() > up.size {
+                    self.upload = None;
+                    return Err(String::from("au venit mai multi octeti decat s-a spus; fisierul a fost lasat"));
+                }
+                up.data.extend_from_slice(&bytes);
+                if up.data.len() == up.size { self.finish_upload().map(Some) } else { Ok(None) }
+            }
+            ("trimite", [path]) => {
+                let size = check_out(path)?;
+                crate::info!("telecomanda: trimit fisierul {} ({} octeti)", path, size);
+                self.outgoing.push(String::from(*path));
+                Ok(None)
+            }
+            _ => Err(String::from("folosire: primeste <nume> <octeti> <sha256> / bucata <base64> / trimite <cale>")),
+        }
+    }
+
+    /// P6-460: the whole file arrived: SHA-256 checked, written through `<nume>.part` renamed at the end.
+    fn finish_upload(&mut self) -> Result<String, String> {
+        use cyber_crypto::{Digest, sha2::Sha256};
+        let up = self.upload.take().ok_or("niciun fisier in lucru")?;
+        let mut sum = [0u8; 32];
+        let mut h = Sha256::new();
+        h.update(&up.data);
+        h.finish_into(&mut sum);
+        if sum != up.sha {
+            crate::warn!("telecomanda: fisierul {}: SHA-256 diferit, lasat", up.name);
+            return Err(format!("{}: SHA-256 diferit (fisierul s-a stricat pe drum); nu s-a scris nimic", up.name));
+        }
+        let fe = |e: crate::fs::FsError| format!("{}: {}", FILES_IN, e.message());
+        crate::fs::create_dirs(FILES_IN).map_err(fe)?;
+        let path = format!("{}/{}", FILES_IN, up.name);
+        let part = format!("{}.part", path);
+        let _ = crate::fs::remove(&part);
+        crate::fs::create(&part, crate::fs::Kind::File).map_err(fe)?;
+        let mut at = 0usize;
+        while at < up.data.len() {
+            let end = (at + (1 << 20)).min(up.data.len());
+            crate::fs::write(&part, at as u64, &up.data[at..end]).map_err(fe)?;
+            at = end;
+        }
+        let _ = crate::fs::remove(&path);
+        crate::fs::rename(&part, &path).map_err(fe)?;
+        let _ = crate::fs::flush(FILES_IN);
+        crate::info!("telecomanda: fisier primit: {} ({} octeti, SHA-256 verificat)", path, up.size);
+        Ok(format!("TXT PRIMIT: {} ({} octeti, SHA-256 verificat)", path, up.size))
     }
 
     fn ask(&mut self) -> String {
@@ -578,6 +844,7 @@ impl Control {
         self.close_window();
         if crate::ui::running() {
             self.window = code_window(&code);
+            self.shown_s = CODE_MS / 1000;
         }
         #[cfg(feature = "test-telecomanda")]
         crate::info!("test: telecomanda: parola de test {}", text);
@@ -618,20 +885,30 @@ impl Control {
     }
 }
 
+/// Size of the password's window (contents).
+const CODE_WIN: (usize, usize) = (420, 120);
+
 /// Step 4b: a small window of the kernel (owner 0) with the one-time password, for when the desktop covers the console.
+/// P6-451: an overlay of the window server: always on top, never takes the keys or the clicks of the program in front,
+/// no close button, not in screenshots; it closes when the password is no longer alive.
 fn code_window(code: &[u8; 8]) -> Option<crate::ui::server::WindowId> {
+    let id = crate::ui::create_overlay(0, "Telecomanda: parola unica", CODE_WIN.0, CODE_WIN.1).ok()?;
+    draw_code(id, code, CODE_MS / 1000);
+    Some(id)
+}
+
+/// Draws the password and the seconds it is still good for into its window.
+fn draw_code(id: crate::ui::server::WindowId, code: &[u8; 8], left_s: u64) {
     use crate::gfx::canvas::{Canvas, Rect};
-    let (w, h) = (420usize, 120usize);
-    let id = crate::ui::create_window(0, "Telecomanda: parola unica", w, h).ok()?;
+    let (w, h) = CODE_WIN;
     let mut c = Canvas::new(w, h, 0x0020_2830);
     let text = core::str::from_utf8(code).unwrap_or("");
     let shown = format!("{} {}", &text[..4], &text[4..]);
     c.text(16, 12, "Cineva cere tastatura si mouse-ul de la distanta.", 0x00FF_D060, 1);
     c.text((w - shown.len() * 18) / 2, 40, &shown, 0x00FF_FFFF, 3);
-    let note = format!("valabila {} s; daca nu esti tu: `telecomanda opreste`", CODE_MS / 1000);
+    let note = format!("mai e valabila {} s; daca nu esti tu: `telecomanda opreste`", left_s);
     c.text(16, 92, &note, 0x00C0_CCD8, 1);
     let _ = crate::ui::present(0, id, c.pixels(), w, Rect::new(0, 0, w, h));
-    Some(id)
 }
 
 /// The key named in a `tasta` message.
@@ -674,6 +951,152 @@ fn room_for_keys(n: usize) -> bool {
         sched::sleep_ms(10);
     }
     true
+}
+
+/// P6-460: a received file's name: letters, digits, `.`, `_`, `-`, at most 64, not starting with a dot, no secret word.
+fn safe_name(name: &str) -> Result<String, String> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('.')
+        && !name.ends_with(".part")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if !ok {
+        return Err(String::from("numele: litere, cifre, `.`, `_`, `-`, cel mult 64, fara `/` si fara punct la inceput"));
+    }
+    if is_secret(name) {
+        return Err(String::from("numele arata a cheie (cheie, token, permite, parola): nu se primeste prin telecomanda"));
+    }
+    Ok(String::from(name))
+}
+
+fn is_secret(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|w| low.contains(w))
+}
+
+/// P6-460: a file that may go out: under one of [`FILES_OUT`], no `..`, no secret word in it, a file, at most
+/// [`FILE_MAX`]. `Ok(size)`.
+fn check_out(path: &str) -> Result<u64, String> {
+    if !FILES_OUT.iter().any(|r| path.starts_with(r)) || path.split('/').any(|p| p == ".." || p == ".") {
+        return Err(format!("se trimit doar fisiere din {}", FILES_OUT.join(", ")));
+    }
+    if is_secret(path) {
+        return Err(String::from("fisierul arata a cheie (cheie, token, permite, parola): nu pleaca prin telecomanda"));
+    }
+    match crate::fs::kind(path) {
+        Ok(crate::fs::Kind::File) => {}
+        Ok(_) => return Err(format!("{}: nu e un fisier", path)),
+        Err(e) => return Err(format!("{}: {}", path, e.message())),
+    }
+    let size = crate::fs::size(path).map_err(|e| format!("{}: {}", path, e.message()))?;
+    if size > FILE_MAX {
+        return Err(format!("{}: {} MiB, peste {} MiB", path, size >> 20, FILE_MAX >> 20));
+    }
+    Ok(size)
+}
+
+/// P6-460: a file to the client: `FIS ` + u64 size + SHA-256 (32) + the path, then `FIB ` + u64 offset + bytes, then
+/// `TXT TRIMIS`. `Err(None)` = the client is gone; `Err(Some(why))` = refused (nothing sent).
+fn send_file(pipe: &mut dyn Pipe, ch: &mut Channel, path: &str) -> Result<usize, Option<String>> {
+    use cyber_crypto::{Digest, sha2::Sha256};
+    let size = check_out(path).map_err(Some)?;
+    let data = crate::fs::read_all(path).map_err(|e| Some(format!("{}: {}", path, e.message())))?;
+    if data.len() as u64 != size {
+        return Err(Some(format!("{}: s-a schimbat cat il citeam", path)));
+    }
+    let mut sum = [0u8; 32];
+    let mut h = Sha256::new();
+    h.update(&data);
+    h.finish_into(&mut sum);
+    let mut head = Vec::from(&b"FIS "[..]);
+    head.extend_from_slice(&size.to_le_bytes());
+    head.extend_from_slice(&sum);
+    head.extend_from_slice(path.as_bytes());
+    let mut sent = send_msg(pipe, ch, &head).ok_or(None)?;
+    for (i, piece) in data.chunks(FILE_PIECE).enumerate() {
+        let mut body = Vec::with_capacity(12 + piece.len());
+        body.extend_from_slice(b"FIB ");
+        body.extend_from_slice(&((i * FILE_PIECE) as u64).to_le_bytes());
+        body.extend_from_slice(piece);
+        sent += send_msg(pipe, ch, &body).ok_or(None)?;
+    }
+    sent += send_msg(pipe, ch, format!("TXT TRIMIS: {} ({} octeti)", path, size).as_bytes()).ok_or(None)?;
+    crate::info!("telecomanda: fisier trimis: {} ({} octeti)", path, size);
+    Ok(sent)
+}
+
+fn unhex32(s: &str) -> Option<[u8; 32]> {
+    let b = s.as_bytes();
+    if b.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        let hi = (b[2 * i] as char).to_digit(16)?;
+        let lo = (b[2 * i + 1] as char).to_digit(16)?;
+        out[i] = (hi * 16 + lo) as u8;
+    }
+    Some(out)
+}
+
+/// P6-462: `copiaza` -> `CLP ` + the copy memory's text (UTF-8, as it is); `lipeste <base64>` -> the text into it
+/// (at most what fits in one line: ~12 KiB). Control is already checked.
+fn clip_line(cmd: &str, args: &[&str]) -> String {
+    match (cmd, args) {
+        ("copiaza", []) => {
+            let text = crate::ui::clip::get();
+            if text.is_empty() {
+                return String::from("TXT COPIAT: memoria de copiere e goala (Ctrl+C intr-o aplicatie o umple)");
+            }
+            crate::info!("telecomanda: memoria de copiere trimisa clientului ({} octeti)", text.len());
+            format!("CLP {}", String::from_utf8_lossy(&text))
+        }
+        ("lipeste", [b64]) => match base64_decode(b64) {
+            Some(bytes) => match crate::ui::clip::set(&bytes) {
+                Ok(()) => {
+                    crate::info!("telecomanda: memoria de copiere umpluta de client ({} octeti)", bytes.len());
+                    format!("TXT LIPIT: {} octeti in memoria de copiere (Ctrl+V in aplicatii)", bytes.len())
+                }
+                Err(why) => format!("TXT REFUZAT: {}", why),
+            },
+            None => String::from("TXT REFUZAT: `lipeste` vrea textul in base64 (RFC 4648)"),
+        },
+        _ => String::from("TXT REFUZAT: forma: `copiaza` sau `lipeste <base64>`"),
+    }
+}
+
+/// Standard base64 (RFC 4648, `+/`, `=` padding) to bytes; None for anything else. Our own small decoder.
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if b.len() % 4 != 0 {
+        return None;
+    }
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let mut out = Vec::with_capacity(b.len() / 4 * 3);
+    for (q, quad) in b.chunks(4).enumerate() {
+        let last = q + 1 == b.len() / 4;
+        let pad = quad.iter().rev().take_while(|c| **c == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut n = 0u32;
+        for (i, c) in quad.iter().enumerate() {
+            let v = if i >= 4 - pad { 0 } else { val(*c)? };
+            n = (n << 6) | v;
+        }
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&bytes[..3 - pad]);
+    }
+    Some(out)
 }
 
 /// A control message into the kernel's queues (only while control is on).
@@ -774,8 +1197,34 @@ pub fn self_test() {
     assert_eq!(key_named("Ctrl-c"), Some(Key::Ctrl('c')));
     assert_eq!(key_named("Ctrl-cc"), None);
     assert_eq!(key_named("Altceva"), None);
+    // P6-460 (PLAN-OS 2.7): the files' helpers.
+    assert_eq!(base64_decode("TWFu").as_deref(), Some(&b"Man"[..]));
+    assert_eq!(base64_decode("TWE=").as_deref(), Some(&b"Ma"[..]));
+    assert_eq!(base64_decode("TQ==").as_deref(), Some(&b"M"[..]));
+    assert_eq!(base64_decode("").as_deref(), Some(&b""[..]));
+    assert!(base64_decode("TQ=").is_none() && base64_decode("T===").is_none() && base64_decode("TQ==TWFu").is_none() && base64_decode("TW!u").is_none(), "telecomanda: base64 stricat");
+    assert!(safe_name("raport-1.txt").is_ok() && safe_name("../x").is_err() && safe_name(".ascuns").is_err() && safe_name("a/b").is_err(), "telecomanda: numele");
+    assert!(safe_name("telecomanda.cheie").is_err() && safe_name("github.token").is_err() && safe_name("x.part").is_err(), "telecomanda: cheile nu se primesc");
+    assert!(check_out("/etc/parola").is_err() && check_out(&format!("{}../telecomanda.cheie", FILES_OUT[0])).is_err() && check_out(&format!("{}permite-test-placa", FILES_OUT[0])).is_err(), "telecomanda: ce nu pleaca");
+    assert!(FRAME_MS <= 100 && FRAME_MS >= 66 && FRAME_MS_PACED == 100, "telecomanda: 10-15 cadre pe secunda");
     let mut c = Control::default();
     assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: fara control nu ajung tastele");
+    // P6-458: `opreste-antrenarea` only while a board command runs; taken once, cleared when the command ends.
+    assert!(c.line("opreste-antrenarea").unwrap().starts_with("TXT REFUZAT: nu ruleaza"), "telecomanda: oprire fara comanda pe placa");
+    assert!(!take_training_stop());
+    {
+        let _b = board_busy();
+        assert!(c.line("opreste-antrenarea").unwrap().starts_with("TXT OPRESC"), "telecomanda: oprirea antrenarii refuzata");
+        assert!(take_training_stop() && !take_training_stop(), "telecomanda: oprirea se ia o singura data");
+        assert!(c.line("opreste-antrenarea").unwrap().starts_with("TXT OPRESC"));
+        assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: oprirea nu da controlul");
+    }
+    assert!(!take_training_stop(), "telecomanda: oprirea ramasa dupa comanda");
+    let mut nc = NullCoder::new().expect("telecomanda: codorul fara client");
+    let (t1, b1) = nc.frame(&px, w as usize, h as usize);
+    let (t2, _) = nc.frame(&px, w as usize, h as usize);
+    assert!(t1 > 0 && b1 > 0 && t2 == 0, "telecomanda: codorul fara client ({} placi, {} octeti, apoi {})", t1, b1, t2);
+    crate::info!("test: telecomanda: oprirea antrenarii de la distanta si codorul fara client OK");
     assert!(c.line("parola 12345678").unwrap().contains("intai `control`"));
     assert!(!controlling());
     // Step 4b: a live password hides the screen; a dead one does not.
@@ -797,4 +1246,97 @@ pub fn self_test() {
     }
     crate::info!("test: telecomanda: parola ascunde ecranul, fereastra parolei OK");
     crate::info!("test: telecomanda: placile si cheile separate OK");
+}
+
+/// P6-451 (C-198 2.5): the one-time password's window with the desktop running, without the network (the network path
+/// is the `telecomanda` scenario). Two "programs" (fake owners) have windows; `control` puts the password above them, the
+/// focus stays below (a key and a click reach the programs), a window opened or raised later stays under the password,
+/// a screenshot leaves it out, the seconds left go down, and the right password closes it.
+#[cfg(feature = "test-telecomanda-fereastra")]
+pub fn window_self_test() {
+    use crate::drivers::keyboard::{Key, push_key};
+    use crate::input::{MouseEvent, push_mouse};
+    use crate::ui;
+    use crate::ui::server::Event;
+    const A: u64 = 77;
+    const B: u64 = 78;
+    let wa = ui::create_window(A, "Aplicatia A", 600, 400).expect("test: fereastra A");
+    let wb = ui::create_window(B, "Aplicatia B", 200, 150).expect("test: fereastra B");
+    assert!(ui::running(), "test: serverul de ferestre trebuia sa porneasca");
+    let mut c = Control::default();
+    let answer = c.line("control").unwrap();
+    assert!(answer.contains("parola unica e pe ecranul"), "test: `control`: {}", answer);
+    assert!(c.window.is_some(), "test: fereastra parolei nu s-a deschis");
+    assert_eq!(ui::stack().last(), Some(&(0, true)), "test: parola trebuie sa fie deasupra: {:?}", ui::stack());
+    assert_eq!(ui::top_window().map(|t| t.0), Some(B), "test: focusul trebuia sa ramana la B");
+    crate::info!("test: telecomanda-fereastra: parola deasupra, focusul ramas la aplicatie");
+    // A key typed at the workstation goes to the program in front, not to the password's window.
+    push_key(Key::Char('x'));
+    match ui::wait_event(B, wb, 3000) {
+        Ok(Some(Event::Key(Key::Char('x')))) => {}
+        other => panic!("test: tasta trebuia sa ajunga la B: {:?}", other),
+    }
+    crate::info!("test: telecomanda-fereastra: tasta a ajuns la aplicatie");
+    // A click on A raises A, still under the password; A gets the click.
+    let (ox, oy) = ui::window_of(A).expect("test: unde e A");
+    let (tx, ty) = (ox + 590, oy + 390);
+    let (cx, cy) = ui::cursor().expect("test: cursorul");
+    let (mut dx, mut dy) = (tx as i64 - cx as i64, ty as i64 - cy as i64);
+    while dx != 0 || dy != 0 {
+        let (sx, sy) = (dx.clamp(-100, 100), dy.clamp(-100, 100));
+        push_mouse(MouseEvent { dx: sx as i16, dy: sy as i16, buttons: 0 });
+        dx -= sx;
+        dy -= sy;
+    }
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    match ui::wait_event(A, wa, 3000) {
+        Ok(Some(Event::Click { x: 590, y: 390, .. })) => {}
+        other => panic!("test: clicul trebuia sa ajunga la A: {:?}", other),
+    }
+    assert_eq!(ui::top_window().map(|t| t.0), Some(A), "test: A trebuia ridicata");
+    assert_eq!(ui::stack().last(), Some(&(0, true)), "test: parola trebuie sa ramana deasupra: {:?}", ui::stack());
+    // A window opened now also goes under the password.
+    let wc = ui::create_window(B, "Aplicatia B, a doua", 160, 100).expect("test: fereastra C");
+    assert_eq!(ui::stack().last(), Some(&(0, true)), "test: o fereastra noua trebuie sa intre sub parola: {:?}", ui::stack());
+    assert_eq!(ui::top_window().map(|t| t.0), Some(B), "test: fereastra noua ia focusul");
+    crate::info!("test: telecomanda-fereastra: clicul si fereastra noua raman sub parola");
+    // A screenshot never has the password: the topmost window it finds is the program's (160 x 100 + frame).
+    let (w, h, _) = ui::capture(u64::MAX, true).expect("test: captura");
+    assert!(w < CODE_WIN.0 && h < CODE_WIN.1 + crate::ui::server::TITLE_H, "test: captura a luat fereastra parolei ({}x{})", w, h);
+    crate::info!("test: telecomanda-fereastra: captura nu are parola ({}x{})", w, h);
+    // The seconds left go down.
+    let first = c.shown_s;
+    crate::sched::sleep_ms(2100);
+    c.tidy();
+    assert!(c.shown_s < first && c.shown_s + 30 > first, "test: numaratoarea: {} apoi {}", first, c.shown_s);
+    crate::info!("test: telecomanda-fereastra: numaratoarea {} s -> {} s", first, c.shown_s);
+    crate::info!("TELECOMANDA FEREASTRA: captura");
+    crate::sched::sleep_ms(1500);
+    // The right password: control on, the window closes, the program in front keeps the focus.
+    let code = c.code.expect("test: parola vie").0;
+    let typed = format!("parola {}", core::str::from_utf8(&code).unwrap());
+    assert!(c.line(&typed).unwrap().contains("CONTROL OK"), "test: parola buna refuzata");
+    c.tidy();
+    assert!(c.window.is_none() && !ui::has_window(0), "test: fereastra parolei trebuia inchisa");
+    assert_eq!(ui::top_window().map(|t| t.0), Some(B), "test: focusul dupa parola");
+    // P6-462 (PLAN-OS 2.7 b): the copy memory both ways, only with control.
+    let before = crate::ui::clip::get();
+    let a = c.line("lipeste QnVuYSB6aXVhLCDEg8OuyJnImw==").unwrap();
+    assert!(a.starts_with("TXT LIPIT: 19 octeti"), "test: lipeste: {}", a);
+    assert_eq!(crate::ui::clip::get(), "Buna ziua, ăîșț".as_bytes(), "test: lipeste: memoria de copiere");
+    assert_eq!(c.line("copiaza").unwrap(), "CLP Buna ziua, ăîșț", "test: copiaza");
+    assert!(c.line("lipeste nu-e-base64!").unwrap().starts_with("TXT REFUZAT"), "test: lipeste fara base64");
+    assert!(c.line("lipeste //79").unwrap().contains("UTF-8"), "test: lipeste non-UTF-8");
+    assert!(c.line("vedere").unwrap().contains("VEDERE"));
+    assert!(!controlling());
+    assert!(c.line("copiaza").unwrap().starts_with("TXT CONTROL REFUZAT") && c.line("lipeste YQ==").unwrap().starts_with("TXT CONTROL REFUZAT"), "test: memoria de copiere fara control");
+    assert_eq!(crate::ui::clip::get(), "Buna ziua, ăîșț".as_bytes(), "test: lipeste fara control a schimbat memoria");
+    crate::ui::clip::set(&before).expect("test: memoria de copiere la loc");
+    crate::info!("test: telecomanda-fereastra: memoria de copiere (copiaza / lipeste) doar cu control OK");
+    crate::info!("test: telecomanda-fereastra: parola buna inchide fereastra");
+    for (o, id) in [(B, wc), (B, wb), (A, wa)] {
+        ui::close_window(o, id).expect("test: inchid fereastra");
+    }
+    crate::info!("test: telecomanda-fereastra OK");
 }

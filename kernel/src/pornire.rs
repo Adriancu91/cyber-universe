@@ -180,8 +180,98 @@ pub fn status(dir: &str) -> String {
     )
 }
 
+// P6-461 (PLAN-OS 3.3): "go to Windows once and come back". The OS writes LEAVE and makes "Windows" the default; the
+// Windows script (`bucla-automata.ps1 inapoi`) writes BACK at the end of the window, puts Cyber Universe back as the
+// default, moves LEAVE aside and boots the stick once. LEAVE still on the stick at boot = the script never ran.
+/// Written by the OS when it leaves: `Q-<nr>` and `minute: <N>`.
+pub const WIN_LEAVE: &str = "boot/windows-o-data.txt";
+/// Written by the Windows script when it comes back: `Q-<nr> - intrat <time> - intors <time> (ora Windows)`, ASCII.
+pub const WIN_BACK: &str = "boot/windows-intors.txt";
+/// LEAVE found at boot (the OS came back without the script); renamed by `at_boot`.
+pub const WIN_NOT_BACK: &str = "boot/windows-neintors.txt";
+
+/// How a trip to Windows ended, for the queue row `Q-<id>`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Trip {
+    /// No trip of this row on the stick (it never left).
+    None,
+    /// Back through the Windows script; its line.
+    Back(String),
+    /// Back without the script (Windows never ran it, or the OS was started by hand); why.
+    NotBack(String),
+}
+
+fn first_line(t: &str) -> String {
+    String::from(t.lines().next().unwrap_or("").trim())
+}
+
+/// Leaves for Windows once (the queue row `Q-<id> · windows · <minutes>`): the request on the stick, the boot guard
+/// disarmed, "Windows" the default. The caller restarts. Nothing is left changed when it fails.
+pub fn leave_for_windows(dir: &str, id: u32, minutes: u32) -> Result<(), String> {
+    let conf = read_text(&path(dir, CONF)).ok_or_else(|| format!("nu gasesc {} pe stick ({})", CONF, dir))?;
+    if !entries(&conf).contains(&WINDOWS) {
+        return Err(format!("{} nu are intrarea \"{}\" (stick vechi: pune pe el versiunea noua)", CONF, WINDOWS));
+    }
+    let leave = path(dir, WIN_LEAVE);
+    write_file(&leave, format!("Q-{}\nminute: {}\n", id, minutes).as_bytes())?;
+    let guard = GUARD_DIR.lock().take(); // a pending confirmation would put Cyber Universe back before the restart
+    if let Err(e) = set_default(dir, WINDOWS) {
+        let _ = fs::remove(&leave);
+        *GUARD_DIR.lock() = guard;
+        return Err(e);
+    }
+    crate::info!("porneste: plec in Windows o singura data (Q-{}, {} min); intoarcerea o face bucla-automata.ps1 inapoi", id, minutes);
+    Ok(())
+}
+
+/// At boot: the request still on the stick means the Windows script never came back through it. Cyber Universe is made
+/// the default again (else the next restart would go to Windows) and the request is kept as WIN_NOT_BACK for the queue.
+fn trip_at_boot(dir: &str) {
+    let leave = path(dir, WIN_LEAVE);
+    let Some(text) = read_text(&leave) else { return };
+    let conf = read_text(&path(dir, CONF)).unwrap_or_default();
+    if let Some(os) = os_name(&conf) {
+        if let Err(e) = set_default(dir, &os) {
+            crate::error!("porneste: intors din Windows fara script: nu pot pune Cyber Universe implicit: {}", e);
+        }
+    }
+    let not_back = path(dir, WIN_NOT_BACK);
+    let _ = fs::remove(&not_back);
+    match fs::rename(&leave, &not_back) {
+        Ok(()) => crate::warn!("porneste: cererea {} era inca pe stick: Windows n-a rulat `inapoi`; Cyber Universe e iar implicit", first_line(&text)),
+        Err(e) => crate::error!("porneste: {} nu se poate muta: {}", WIN_LEAVE, e.message()),
+    }
+    let _ = fs::flush(&path(dir, "boot"));
+}
+
+/// The end of the trip of the queue row `Q-<id>` (the queue's round after the restart). The answer file is renamed with
+/// the row's number, so it is read once and kept.
+pub fn back_from_windows(dir: &str, id: u32) -> Trip {
+    let want = format!("Q-{}", id);
+    let is_row = |t: &str| first_line(t).split(|c: char| c == ' ' || c == '\u{b7}').next() == Some(want.as_str());
+    let keep = |from: &str, tag: &str| {
+        let to = path(dir, &format!("boot/windows-{}-Q{}.txt", tag, id));
+        let _ = fs::remove(&to);
+        let _ = fs::rename(&path(dir, from), &to);
+        let _ = fs::flush(&path(dir, "boot"));
+    };
+    if let Some(t) = read_text(&path(dir, WIN_BACK)).filter(|t| is_row(t)) {
+        keep(WIN_BACK, "intors");
+        let line: String = first_line(&t).chars().filter(|c| *c != '\u{b7}').take(140).collect();
+        return Trip::Back(line);
+    }
+    if read_text(&path(dir, WIN_NOT_BACK)).is_some_and(|t| is_row(&t)) {
+        keep(WIN_NOT_BACK, "neintors");
+        return Trip::NotBack(String::from(
+            "intors in OS fara scriptul din Windows (bucla-automata.ps1 inapoi n-a rulat; pornit de mana?); Cyber Universe e iar implicit",
+        ));
+    }
+    Trip::None
+}
+
 /// At boot, after the stick is mounted (before anything that may hang or restart): acts on the mode file.
 pub fn at_boot(dir: &str) {
+    trip_at_boot(dir);
     let Some(m) = mode(dir) else { return };
     match m.as_str() {
         "o-data" => {
@@ -288,5 +378,36 @@ pub fn self_test() {
     write_file(&path(d, CONF), old.as_bytes()).expect("test: porneste: scriere");
     assert!(choose(d, Choice::Windows).is_err() && get() == old, "test: stick vechi: refuz, nimic atins");
     crate::info!("{}", status(d));
+
+    // 5. (P6-461, PLAN-OS 3.3) Windows once and back. A stick without the Windows entry: refused, nothing written.
+    assert!(leave_for_windows(d, 7, 120).is_err() && get() == old && read_text(&path(d, WIN_LEAVE)).is_none(), "test: windows o data: stick vechi");
+    write_file(&path(d, CONF), conf.as_bytes()).expect("test: porneste: scriere");
+    choose(d, Choice::OsGuarded).expect("test: porneste os");
+    *GUARD_DIR.lock() = Some(String::from(d)); // a pending confirmation must not survive the departure
+    leave_for_windows(d, 7, 120).expect("test: windows o data: plecarea");
+    assert!(default_index(&get()) == 2 && GUARD_DIR.lock().is_none(), "test: windows o data: implicit Windows, garda oprita");
+    assert!(read_text(&path(d, WIN_LEAVE)).as_deref() == Some("Q-7\nminute: 120\n"), "test: windows o data: cererea pe stick");
+    assert_eq!(back_from_windows(d, 7), Trip::None, "test: windows o data: inainte de pornire nu e niciun capat");
+    // 5a. The Windows script came back: BACK written, the request moved aside, Cyber Universe the default (no default_entry).
+    let back = "Q-7 - intrat 2026-12-14 19:02 - intors 2026-12-14 21:03 (ora Windows)\n"; // the script's form (ASCII)
+    write_file(&path(d, WIN_BACK), back.as_bytes()).expect("test: windows o data: scriere");
+    fs::rename(&path(d, WIN_LEAVE), &path(d, "boot/windows-o-data-folosit.txt")).expect("test: windows o data: mutare");
+    write_file(&path(d, CONF), conf.as_bytes()).expect("test: porneste: scriere");
+    at_boot(d);
+    assert!(read_text(&path(d, WIN_NOT_BACK)).is_none(), "test: windows o data: intors prin script, dar vazut ca fara script");
+    assert_eq!(back_from_windows(d, 8), Trip::None, "test: windows o data: alt rand");
+    assert!(matches!(back_from_windows(d, 7), Trip::Back(ref l) if l.starts_with("Q-7") && l.contains("intors 2026-12-14 21:03")), "test: windows o data: capatul");
+    assert!(read_text(&path(d, WIN_BACK)).is_none() && read_text(&path(d, "boot/windows-intors-Q7.txt")).is_some(), "test: windows o data: raspunsul pastrat");
+    assert_eq!(back_from_windows(d, 7), Trip::None, "test: windows o data: capatul se citeste o singura data");
+    crate::info!("test: windows o data: plecat, intors prin bucla-automata.ps1 inapoi, capatul citit o data");
+    // 5b. Back without the script (the request still on the stick at boot): Cyber Universe the default again.
+    choose(d, Choice::OsUnguarded).expect("test: porneste os --fara-garda");
+    leave_for_windows(d, 9, 30).expect("test: windows o data: plecarea 2");
+    assert!(default_index(&get()) == 2);
+    at_boot(d);
+    assert!(default_index(&get()) == 1 && read_text(&path(d, WIN_LEAVE)).is_none(), "test: windows o data: fara script, implicit OS");
+    assert!(matches!(back_from_windows(d, 9), Trip::NotBack(ref w) if w.contains("fara scriptul")), "test: windows o data: fara script");
+    assert!(read_text(&path(d, "boot/windows-neintors-Q9.txt")).is_some(), "test: windows o data: cererea neintoarsa pastrata");
+    crate::info!("test: windows o data: intors fara script -> Cyber Universe iar implicit, ESUAT in coada");
     crate::info!("test: porneste OK");
 }

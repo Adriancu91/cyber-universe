@@ -60,6 +60,9 @@ def check(head, body):
         return 400, "corp JSON gresit: " + body.decode("utf-8", "replace")
     if m[0]["content"] == "Fa testul uneltelor":
         return 200, tools_step(req, m)
+    # P6-469 (PLAN-OS 4.4): a small task end to end through the git tool (clone, write, branch, commit, push).
+    if m[0]["content"] == "Fa testul git":
+        return 200, tools_step(req, m, GIT_STEPS, "git")
     # P6-203 (C-166 step 2): the agent's read-only tools, each step checking the previous result.
     if m[0]["content"] == "Fa testul agentului":
         return 200, agent_step(req, m, AGENT_STEPS, "agentului")
@@ -84,6 +87,22 @@ STEPS = [
     # No token on the test disk: gh-trimite runs and says so (P6-09).
     ("write_file", {"path": "/etc/rau.txt", "content": "nu"}, lambda r, e: not e and "gh-trimite: lipseste tokenul GitHub" in r),
     (None, None, lambda r, e: e and "nu e permisa" in r),
+]
+
+
+GD = "/disk/proiecte/proba"
+GIT_STEPS = [
+    ("git", {"dosar": GD, "comanda": "clone https://test.cyber.local:18452/Adriancu91/proba.git"}, None),
+    ("git", {"dosar": GD, "comanda": "status --scurt"}, lambda r, e: not e and "clonat https://test.cyber.local:18452/Adriancu91/proba.git" in r),
+    ("write_file", {"path": GD + "/de-la-claude.txt", "content": "scris de Claude in OS\n"}, lambda r, e: not e and "??" not in r),
+    ("git", {"dosar": GD, "comanda": "ramura-noua os/claude"}, lambda r, e: not e and "scris " in r),
+    ("git", {"dosar": GD, "comanda": "adauga ."}, lambda r, e: not e and "ramura noua os/claude" in r),
+    ("git", {"dosar": GD, "comanda": "commit", "mesaj": "Facut de Claude din OS"}, lambda r, e: not e and "1 schimbari puse in index" in r),
+    ("git", {"dosar": GD, "comanda": "push --da"}, lambda r, e: not e and "] Facut de Claude din OS" in r),
+    ("git", {"dosar": GD, "comanda": "push main"}, lambda r, e: e and "--da nu e permis" in r),
+    ("git", {"dosar": GD, "comanda": "push"}, lambda r, e: e and "niciodata main" in r),
+    ("git", {"dosar": GD, "comanda": "log --scurt -n 1"}, lambda r, e: not e and "trimis os/claude -> origin (ramura noua): 2 commit-uri" in r),
+    (None, None, lambda r, e: not e and "Facut de Claude din OS" in r),
 ]
 
 
@@ -144,22 +163,23 @@ def agent_step(req, m, steps, what):
     return ("tool", {"type": "tool_use", "id": f"toolu_{n}", "name": name, "input": inp})
 
 
-def tools_step(req, m):
+def tools_step(req, m, steps=None, what="uneltelor"):
     """Returns ("tool", block) or ("text", text) for the next answer."""
-    if not isinstance(req.get("tools"), list) or {t.get("name") for t in req["tools"]} != {"read_file", "list_dir", "write_file", "run_command", "github_push"}:
-        return ("text", "Testul uneltelor a esuat: uneltele nu au fost declarate")
+    STEPS_ = steps or STEPS
+    if not isinstance(req.get("tools"), list) or {t.get("name") for t in req["tools"]} != {"read_file", "list_dir", "write_file", "run_command", "github_push", "git"}:
+        return ("text", f"Testul {what} a esuat: uneltele nu au fost declarate")
     results = [x["content"][0] for x in m if x["role"] == "user" and isinstance(x["content"], list)]
     n = len(results)
     if n:
         r = results[-1]
         if r.get("type") != "tool_result" or r.get("tool_use_id") != f"toolu_{n - 1}":
-            return ("text", f"Testul uneltelor a esuat la pasul {n}: tool_result gresit {r}")
+            return ("text", f"Testul {what} a esuat la pasul {n}: tool_result gresit {r}")
         text = r.get("content") if isinstance(r.get("content"), str) else ""
-        if not STEPS[n][2](text, bool(r.get("is_error"))):
-            return ("text", f"Testul uneltelor a esuat la pasul {n}: {text!r}")
-    name, inp, _ = STEPS[n]
+        if not STEPS_[n][2](text, bool(r.get("is_error"))):
+            return ("text", f"Testul {what} a esuat la pasul {n}: {text[:300]!r}")
+    name, inp, _ = STEPS_[n]
     if name is None:
-        return ("text", "Gata: toate uneltele au mers cum trebuie.")
+        return ("text", "Gata: toate uneltele au mers cum trebuie." if steps is None else f"Gata: testul {what} a mers cum trebuie.")
     return ("tool", {"type": "tool_use", "id": f"toolu_{n}", "name": name, "input": inp})
 
 

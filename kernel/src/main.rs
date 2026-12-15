@@ -185,6 +185,8 @@ extern "C" fn kernel_main() -> ! {
         let guest = acasa::guest();
         // P6-102: the boot switch first (`o-data` / `garda` put Windows as the next boot before anything can hang).
         if !guest {
+            // P6-463 (C-200): the emergency stop through the hub listens from every boot in the OS, before the list.
+            shell::urgenta::start_at_boot();
             pornire::at_boot("/usb");
             // P6-50: a new version on trial is confirmed later; one that never confirmed is replaced by the old one.
             if revenire::at_boot("/usb") == revenire::Outcome::Returned {
@@ -358,6 +360,8 @@ fn run_tests() -> ! {
     shell::raport_self_test();
     shell::compara::self_test();
     shell::coada::self_test();
+    shell::urgenta::self_test(); // P6-463 (C-200)
+    ui::clip::self_test(); // P6-462
     proc::rights::self_test();
     assert!(acpi::fadt::self_test(), "acpi: FADT RESET_REG decodat gresit");
     info!("test: FADT RESET_REG decodare OK");
@@ -392,6 +396,10 @@ fn run_tests() -> ! {
     test_remote();
     #[cfg(feature = "test-telecomanda")]
     test_telecomanda();
+    #[cfg(feature = "test-telecomanda-fereastra")]
+    net::telecomanda::window_self_test();
+    #[cfg(feature = "test-ecran-antrenare")]
+    gfx::ecran_sarcina::self_test();
     #[cfg(feature = "test-appnet")]
     test_appnet();
     #[cfg(feature = "test-crypto")]
@@ -400,6 +408,12 @@ fn run_tests() -> ! {
     test_https();
     #[cfg(feature = "test-https-real")]
     test_https_real();
+    #[cfg(feature = "test-https-nucleu")]
+    {
+        assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+        add_test_root();
+        net::tls_link::self_test();
+    }
     #[cfg(feature = "test-web")]
     test_web();
     #[cfg(feature = "test-claude")]
@@ -470,6 +484,10 @@ fn run_tests() -> ! {
     test_scheduled(); // P6-TUF-64
     #[cfg(feature = "test-git")]
     test_git(); // P6-TUF-62
+    #[cfg(feature = "test-git-retea")]
+    test_git_network(); // PLAN-OS 4.1, P6-468
+    #[cfg(feature = "test-claude-git")]
+    test_claude_git(); // PLAN-OS 4.4, P6-469
     #[cfg(feature = "test-kronos-rezumat")]
     test_summary(); // P6-TUF-65
     #[cfg(feature = "test-stres")]
@@ -498,6 +516,8 @@ fn run_tests() -> ! {
     hw::paznic_nucleu::self_test(); // P6-429
     #[cfg(feature = "test-ghpush")]
     test_ghpush();
+    #[cfg(feature = "test-urgenta")]
+    test_urgenta(); // P6-463 (C-200)
     #[cfg(feature = "test-sinc")]
     shell::sinc::self_test(); // P6-TUF-35
     #[cfg(feature = "test-panou")]
@@ -2454,13 +2474,19 @@ fn test_editor_tabs() {
     keys("c.txt\nalt fisier");
     ctrl('s');
     assert!(text("/disk/cod/c.txt") == "alt fisier", "test editor2: c.txt");
+    // P6-462 (PLAN-OS 2.7 b): Ctrl+C puts the current line in the system's copy memory; Ctrl+V pastes what is there
+    // (here what the remote control's `lipeste` would put).
+    ctrl('c');
+    assert!(ui::clip::get() == b"alt fisier\n", "test editor2: Ctrl+C: {:?}", ui::clip::get());
     ctrl('w');
     ctrl('n');
     keys("x");
+    ui::clip::set("de pe telefon".as_bytes()).expect("test editor2: memoria de copiere");
+    ctrl('v');
     ctrl('s');
     keys("/disk/cod/d.txt\n");
     sched::sleep_ms(300);
-    assert!(text("/disk/cod/d.txt") == "x", "test editor2: d.txt");
+    assert!(text("/disk/cod/d.txt") == "xde pe telefon", "test editor2: d.txt = {:?}", text("/disk/cod/d.txt"));
     ctrl('q');
     assert!(proc::wait(ed) == 0, "test editor2: editorul nu iese cu 0");
     fs::flush("/disk").expect("test: golirea discului");
@@ -4306,7 +4332,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-agent", feature = "test-auto-agent"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -4556,6 +4582,54 @@ fn test_claude_tools() {
     assert!(written == b"scris de Claude\n", "test: claude.txt are alt continut");
     assert!(fs::read_all("/etc/rau.txt").is_err(), "test: /etc/rau.txt a fost scris");
     info!("test: uneltele lui Claude OK (Nu respectat, Da executat, /etc refuzat)");
+}
+
+/// PLAN-OS 4.4 (P6-469), scenario `claude-git`: a small task done end to end by Claude from the OS. The imitation of
+/// the API (tools/claude-test-server.py, "Fa testul git") asks for the git tool step by step against the test Git
+/// server (tools/git-test-server.py): clone, status, a file written, a branch os/claude, adauga, commit, push. Every
+/// write waits for a "Da" (the keys below, one per box: clone, write, branch, adauga, commit, push); `push --da` written
+/// by Claude and `push main` are refused without a box; the push box shows what git would send. The cost line is
+/// printed after each answer. tools/after-claude-git.sh checks the branch on the server with the real git.
+#[cfg(feature = "test-claude-git")]
+fn test_claude_git() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test: fisier");
+        fs::write(path, 0, data).expect("test: fisier");
+    };
+    put("/etc/claude.conf", b"host = test.cyber.local\nport = 18444\naddress = 10.0.2.2\nkey = /etc/claude.key\npret_intrare = 3\npret_iesire = 15\n");
+    put("/etc/claude.key", b"sk-test-cyber\n");
+    put("/etc/git.conf", b"ramuri = os/*\ndepozite = https://test.cyber.local:18452/Adriancu91/\ntoken = /etc/git.token\nadresa = 10.0.2.2\n");
+    put("/etc/git.token", b"tok-git\n");
+    let _ = fs::create("/disk/proiecte", fs::Kind::Dir);
+    let app = proc::spawn_path("/bin/claude-app", &["claude-app"]).expect("test: /bin/claude-app");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: fereastra Claude nu se deschide");
+        sched::sleep_ms(10);
+    }
+    for ch in "Fa testul git".chars() {
+        push_key(Key::Char(ch));
+        sched::sleep_ms(20);
+    }
+    push_key(Key::Enter);
+    // One "Da" per confirmation box, in order; the waits leave room for the network (clone, push's dry run).
+    for wait in [3000, 5000, 3000, 3000, 3000, 6000] {
+        sched::sleep_ms(wait);
+        push_key(Key::Char('d'));
+    }
+    sched::sleep_ms(6000);
+    info!("CLAUDE-GIT: captura");
+    sched::sleep_ms(1000);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test: aplicatia Claude nu s-a inchis cu 0");
+    let journal = fs::read_all("/disk/proiecte/proba/.git/push-jurnal.txt").expect("test claude-git: niciun push in jurnal");
+    assert!(journal.windows(9).any(|w| w == b"os/claude"), "test claude-git: jurnalul push fara os/claude");
+    assert!(fs::read_all("/disk/proiecte/proba/de-la-claude.txt").is_ok_and(|d| d == b"scris de Claude in OS\n"), "test claude-git: fisierul scris");
+    info!("test: claude-git OK (clone, scriere, ramura, commit, push cu Da; --da si main refuzate)");
 }
 
 /// The update command (P6-08) against the imitation of GitHub (tools/update-test-server.py): without a token (the
@@ -5698,6 +5772,52 @@ fn test_git() {
     assert!(run(&["git", "-C", "/disk/git/nou", "commit", "-m", "Primul din OS"]) == 0, "test git: primul commit");
     assert!(run(&["git", "-C", "/disk/git/nou", "status", "--scurt"]) == 0, "test git: status depozit nou");
     serial_println!("test: git OK");
+}
+
+/// PLAN-OS 4.1 (P6-468), scenario `git-retea`: Git over our HTTPS against the real `git http-backend` behind the test
+/// server (tools/git-test-server.py, 10.0.2.2:18452, the test root): without a token the clone is refused; with it the
+/// repository comes whole (deltas included); the server then gets two commits from "another computer" and `pull` takes
+/// them (fast-forward); a branch `os/din-os` made, committed and pushed only with `--da`; `main` and other prefixes
+/// refused. `tools/after-git-retea.sh` checks both sides with the real git (fsck, clean status, the same commits).
+#[cfg(feature = "test-git-retea")]
+fn test_git_network() {
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test: fisier");
+        fs::write(path, 0, data).expect("test: fisier");
+    };
+    let run = |args: &[&str]| -> i64 {
+        let pid = proc::spawn_path("/bin/git", args).expect("test: /bin/git");
+        proc::wait(pid)
+    };
+    const URL: &str = "https://test.cyber.local:18452/Adriancu91/proba.git";
+    const D: &str = "/disk/proiecte/proba";
+    put("/etc/git.conf", b"ramuri = os/*\ndepozite = https://test.cyber.local:18452/Adriancu91/\ntoken = /etc/git.token\nadresa = 10.0.2.2\n");
+    let _ = fs::create("/disk/proiecte", fs::Kind::Dir);
+    assert!(run(&["git", "clone", URL, D]) == 2, "test git-retea: clone fara token");
+    put("/etc/git.token", b"tok-git\n");
+    assert!(run(&["git", "clone", URL, D]) == 0, "test git-retea: clone");
+    assert!(run(&["git", "-C", D, "status", "--scurt"]) == 0, "test git-retea: status dupa clone");
+    assert!(run(&["git", "-C", D, "log", "--scurt", "-n", "2"]) == 0, "test git-retea: log");
+    serial_println!("test: git-retea: clone OK");
+    assert!(run(&["git", "-C", D, "pull"]) == 0, "test git-retea: pull");
+    assert!(run(&["git", "-C", D, "pull"]) == 0, "test git-retea: pull a doua oara");
+    assert!(fs::kind("/disk/proiecte/proba/docs/adanc/a.txt").is_err(), "test git-retea: fisierul sters a ramas");
+    assert!(fs::read_all("/disk/proiecte/proba/nou/n.txt").is_ok_and(|d| d.ends_with(b"a doua\n")), "test git-retea: nou/n.txt");
+    serial_println!("test: git-retea: pull OK");
+    assert!(run(&["git", "-C", D, "ramura-noua", "os/din-os"]) == 0, "test git-retea: ramura-noua");
+    put("/disk/proiecte/proba/din-os.txt", "scris in Cyber Universe OS: ăîșț\n".as_bytes());
+    assert!(run(&["git", "-C", D, "adauga", "."]) == 0, "test git-retea: adauga");
+    assert!(run(&["git", "-C", D, "commit", "-m", "Din OS prin retea"]) == 0, "test git-retea: commit");
+    assert!(run(&["git", "-C", D, "push"]) == 1, "test git-retea: push fara --da");
+    assert!(run(&["git", "-C", D, "push", "--da"]) == 0, "test git-retea: push");
+    assert!(run(&["git", "-C", D, "push", "--da"]) == 0, "test git-retea: push a doua oara");
+    assert!(run(&["git", "-C", D, "push", "main", "--da"]) == 1, "test git-retea: push main");
+    assert!(run(&["git", "-C", D, "push", "os/din-os", "--force"]) == 2, "test git-retea: push --force");
+    assert!(fs::read_all("/disk/proiecte/proba/.git/push-jurnal.txt").is_ok_and(|d| d.windows(9).any(|w| w == b"os/din-os")), "test git-retea: jurnalul push");
+    serial_println!("test: git-retea OK");
 }
 
 /// P6-TUF-61 (coada #59), scenario `inregistrare` (QEMU `hda-micro` with the `none` audio backend: the microphone gives
@@ -7183,6 +7303,96 @@ fn test_update() {
 /// Sending files to GitHub (P6-09): /bin/gh-trimite against the imitation of the contents API
 /// (tools/ghpush-test-server.py): no token, a wrong token, a new file (diacritics), the same again (nothing sent),
 /// an existing file (its sha must be sent), a name with a space, a 300 KB file, a path with "..".
+/// P6-463 (C-200): the emergency stop through the hub, against the GitHub imitation (tools/ghpush-test-server.py, which
+/// holds `live/urgenta.md` with an old `gata` line, a wrong level and a level-1 request). The three levels, a copied
+/// number, a foreign level, no token, the hub not reachable; "the restart" is a log line in this build.
+#[cfg(feature = "test-urgenta")]
+fn test_urgenta() {
+    use shell::urgenta;
+    use core::sync::atomic::Ordering;
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test: fisier");
+        fs::write(path, 0, data).expect("test: fisier");
+    };
+    let _ = fs::create("/etc/hub", fs::Kind::Dir);
+    let conf = b"host = test.cyber.local\nport = 18447\naddress = 10.0.2.2\ntoken = /etc/github.token\nhub = Adriancu91/note-test\n";
+    put("/etc/github.conf", conf);
+    let _ = fs::remove("/etc/github.token");
+    // No token: the boot line says the board is NOT covered.
+    let st = urgenta::test_boot_check();
+    assert!(st.contains("NU e activa") && st.contains("github.token"), "test: urgenta: fara token: {}", st);
+    put("/etc/github.token", b"tok-gh\n");
+    // The hub not reachable (a closed port): the round says so, nothing taken.
+    put("/etc/github.conf", b"host = test.cyber.local\nport = 18999\naddress = 10.0.2.2\ntoken = /etc/github.token\nhub = Adriancu91/note-test\n");
+    assert!(urgenta::test_round().is_err() && !urgenta::stop_asked(), "test: urgenta: hub-ul de negasit");
+    info!("test: urgenta: fara token si fara hub: mesajul de la pornire, nimic luat OK");
+    put("/etc/github.conf", conf);
+    let hub = |what: &str| -> alloc::string::String {
+        let _ = fs::remove("/etc/u.md");
+        let id = proc::spawn_path("/bin/gh-ia", &["gh-ia", "--hub-ia", "live/urgenta.md", "/etc/u.md"]).expect("test: /bin/gh-ia");
+        assert!(proc::wait_child(id) == 0, "test: urgenta: gh-ia ({})", what);
+        alloc::string::String::from_utf8_lossy(&fs::read_all("/etc/u.md").unwrap()).into_owned()
+    };
+    let line = |md: &str, nr: u32| -> alloc::string::String {
+        alloc::string::String::from(md.lines().find(|l| l.starts_with(&alloc::format!("- {} \u{b7} ", nr))).unwrap_or(""))
+    };
+    // Level 1 while a board command runs: taken, the stop asked, nothing ends until the board is free.
+    let board = net::telecomanda::board_busy();
+    urgenta::test_round().expect("test: urgenta: runda 1");
+    assert!(urgenta::stop_asked(), "test: urgenta: nivelul 1 nu a cerut oprirea");
+    let md = hub("runda 1");
+    assert!(line(&md, 1).contains("gata") && line(&md, 1).contains("rezultat: ok"), "test: urgenta: randul vechi atins: {}", line(&md, 1));
+    assert!(line(&md, 2).starts_with("- 2 \u{b7} refuzat \u{b7} opreste-tot") && line(&md, 2).contains("nivel necunoscut"), "test: urgenta: nivel gresit: {}", line(&md, 2));
+    assert!(line(&md, 3).starts_with("- 3 \u{b7} preluat \u{b7} opreste \u{b7} proba nivel 1 \u{b7} "), "test: urgenta: preluat: {}", line(&md, 3));
+    urgenta::test_tick();
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 0 && urgenta::stop_asked(), "test: urgenta: oprit cu placa ocupata");
+    drop(board);
+    urgenta::test_tick();
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 1 && !urgenta::stop_asked(), "test: urgenta: nivelul 1 nu s-a incheiat");
+    let md = hub("nivelul 1 gata");
+    assert!(line(&md, 3).starts_with("- 3 \u{b7} gata \u{b7} opreste") && line(&md, 3).contains("rezultat: oprire sigura"), "test: urgenta: gata 3: {}", line(&md, 3));
+    info!("test: urgenta: nivelul 1 (opreste): preluat, asteapta placa, gata, repornire OK");
+    // The centre's next requests: a copied number (3 again), an old number (1), level 2, level 3, foreign text.
+    let mut next = md.clone();
+    next.push_str("- 1 \u{b7} nou \u{b7} opreste \u{b7} numar vechi\n- 3 \u{b7} nou \u{b7} opreste \u{b7} rand copiat\n");
+    next.push_str("- 4 \u{b7} nou \u{b7} opreste-acum \u{b7} proba nivel 2\n- 5 \u{b7} nou \u{b7} reporneste \u{b7} proba nivel 3\n");
+    next.push_str("- 6 \u{b7} nou \u{b7} shutdown \u{b7} text strain\n");
+    put("/etc/u-nou.md", next.as_bytes());
+    let id = proc::spawn_path("/bin/gh-trimite", &["gh-trimite", "/etc/u-nou.md", "Adriancu91/note-test", "live/urgenta.md", "centrul"]).expect("test: gh-trimite");
+    assert!(proc::wait_child(id) == 0, "test: urgenta: centrul nu a scris cererile");
+    urgenta::test_round().expect("test: urgenta: runda 2");
+    // In this build "the restart" returns, so one round met levels 2 and 3 (on the board the first one restarts).
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 3, "test: urgenta: nivelurile 2 si 3: {} reporniri", urgenta::RESTARTS.load(Ordering::Acquire));
+    let md = hub("runda 2");
+    // The first line of a number counts: the old `- 1 · gata` and `- 3 · gata` stay, the copies below them are ignored.
+    assert!(line(&md, 1).contains("rezultat: ok") && line(&md, 3).contains("rezultat: oprire sigura"), "test: urgenta: copiile au atins randurile");
+    assert!(md.contains("- 1 \u{b7} nou \u{b7} opreste \u{b7} numar vechi\n") && md.contains("- 3 \u{b7} nou \u{b7} opreste \u{b7} rand copiat\n"), "test: urgenta: a doua linie a unui numar");
+    assert!(line(&md, 4).starts_with("- 4 \u{b7} gata \u{b7} opreste-acum") && line(&md, 4).contains("fara punct de control nou"), "test: urgenta: nivelul 2: {}", line(&md, 4));
+    assert!(line(&md, 5).starts_with("- 5 \u{b7} nou \u{b7} reporneste"), "test: urgenta: nivelul 3 nu asteapta hub-ul: {}", line(&md, 5));
+    assert!(line(&md, 6).starts_with("- 6 \u{b7} refuzat \u{b7} shutdown"), "test: urgenta: text strain: {}", line(&md, 6));
+    // The next boot in the OS: level 3 marked `gata` from the journal; nothing runs again.
+    urgenta::test_round().expect("test: urgenta: runda 3");
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 3, "test: urgenta: o cerere a rulat de doua ori");
+    let md = hub("runda 3");
+    assert!(line(&md, 5).starts_with("- 5 \u{b7} gata \u{b7} reporneste") && line(&md, 5).contains("dupa repornire"), "test: urgenta: nivelul 3 dupa repornire: {}", line(&md, 5));
+    // A number put back to `nou` after it ran (a copy) is refused, never run again.
+    let again = md.replace(&line(&md, 4), "- 4 \u{b7} nou \u{b7} opreste-acum \u{b7} copiat din nou");
+    put("/etc/u-nou.md", again.as_bytes());
+    let id = proc::spawn_path("/bin/gh-trimite", &["gh-trimite", "/etc/u-nou.md", "Adriancu91/note-test", "live/urgenta.md", "centrul"]).expect("test: gh-trimite");
+    assert!(proc::wait_child(id) == 0);
+    urgenta::test_round().expect("test: urgenta: runda 4");
+    let md = hub("runda 4");
+    assert!(urgenta::RESTARTS.load(Ordering::Acquire) == 3 && line(&md, 4).starts_with("- 4 \u{b7} refuzat") && line(&md, 4).contains("deja folosit"), "test: urgenta: copie dupa gata: {}", line(&md, 4));
+    let journal = alloc::string::String::from_utf8_lossy(&fs::read_all("/etc/hub/urgenta.txt").unwrap()).into_owned();
+    info!("test: urgenta: jurnalul de pe stick:\n{}", journal);
+    assert!(journal.lines().count() == 5, "test: urgenta: jurnalul are {} randuri", journal.lines().count());
+    info!("test: urgenta: nivelul 2 (opreste-acum), nivelul 3 (reporneste, gata dupa repornire), numar vechi, rand copiat, text strain OK");
+    info!("test: oprirea de urgenta prin hub (C-200) OK");
+}
+
 #[cfg(feature = "test-ghpush")]
 fn test_ghpush() {
     assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
@@ -7293,6 +7503,28 @@ fn test_ghpush() {
     assert!(hub(&["decizii"], "decizii") == 0);
     assert!(hub(&["stare", "../x"], "proiect cu ..") == 1);
     info!("test: hub citit din OS OK");
+    // P6-475 (C-198 4.6): the hub from the OS — every project's state, ACUM.md, "În vigoare acum", a note written from the OS.
+    assert!(hub(&["stari"], "stari") == 0);
+    assert!(hub(&["acum"], "acum") == 0);
+    let old_decisions: alloc::string::String = (1..=50).map(|i| alloc::format!("- decizia {}\n", i)).collect();
+    let mut decisions = alloc::string::String::from("# Decizii\n\n## \u{ce}n vigoare acum\n- regula 1 in vigoare\n- regula 2 in vigoare\n\n## Decizii noi\n");
+    for i in 1..=20 {
+        decisions += &alloc::format!("- noua {}\n", i);
+    }
+    put("/etc/decizii-noi.md", decisions.as_bytes());
+    assert!(run(good, &["/etc/decizii-noi.md", R, "DECIZII.md"], "decizii cu in vigoare") == 0);
+    assert!(hub(&["decizii"], "decizii in vigoare") == 0);
+    put("/etc/decizii-noi.md", old_decisions.as_bytes());
+    assert!(run(good, &["/etc/decizii-noi.md", R, "DECIZII.md"], "decizii inapoi") == 0);
+    assert!(hub(&["note"], "note fara note") == 0);
+    assert!(run(good, &["--nota"], "nota fara text") == 1);
+    assert!(run(good, &["--nota", "proba 4.6:", "nota", "din", "OS"], "nota") == 0);
+    assert!(run(None, &["--nota", "alta"], "nota fara token") == 1);
+    let _ = fs::remove("/etc/github.token");
+    put("/etc/github.token", b"tok-gh\n");
+    assert!(hub(&["note"], "note") == 0);
+    assert!(hub(&["nota", "x"], "nota prin gh-ia") == 1);
+    info!("test: hub din OS (4.6): stari, acum, in vigoare acum, nota scrisa din OS OK");
     // P6-64 (C-87 item 2): Adrian's commands from the hub file `integrare/cyber-universe/os-comenzi.md`, only the
     // allow-listed ones, each once; the report goes to the hub.
     shell::hubcmd::self_test();
@@ -7413,6 +7645,17 @@ fn test_ghpush() {
     assert!(st.contains("Q-9 \u{b7} ESUAT") && st.contains("timp depasit (180 min de la inceput, maxim 60 min)"), "test: coada: timp depasit: {}", st);
     let _ = fs::remove("/etc/hub/coada.conf");
     info!("test: coada OS (P6-351 pasul 4): ciclul gasit la pornire dupa 3 h (maxim 60 min) = ESUAT timp depasit, fara test OK");
+    // P6-453 (PLAN-OS 3.1): a queue row that is a line of the automatic list (`uptime`, reads only), found at boot after
+    // its version was put in place: run as the list runs it, no board test, GATA with its output in the hub's state.
+    put("/etc/hub/ciclu.txt", alloc::format!("faza=test\ncomanda=Q-10\nversiune=os-42\ni9=c135\nrand=uptime\ninceput={}\n", now).as_bytes());
+    let runs = shell::ciclu::board_runs();
+    shell::ciclu::resume();
+    assert!(!shell::ciclu::in_progress(), "test: coada: ciclu.txt a ramas dupa randul listei");
+    assert!(shell::ciclu::board_runs() == runs, "test: coada: randul listei a pornit un test pe placa");
+    assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii (randul listei)") == 0);
+    let st = alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default();
+    assert!(st.contains("Q-10 \u{b7} GATA") && st.contains("randul listei `uptime` rulat pana la capat"), "test: coada: randul listei: {}", st);
+    info!("test: coada OS (P6-453): randul listei automate (uptime) rulat fara placa, GATA in starea cozii OK");
     let _ = fs::remove("/etc/update.conf");
     let _ = fs::remove("/etc/hub/permite-test-placa");
     info!("test: ciclu-test: refuzat fara cheile lui Adrian, oprit curat la actualizare OK");
@@ -8117,7 +8360,8 @@ const PANIC_REBOOT_US: u64 = 15_000_000;
 const PANIC_REBOOT_US: u64 = 1_000_000;
 
 /// Test builds outside a list: QEMU exits with the failure code (scenario `panic`), as before P6-391.
-fn panic_end() -> ! {
+/// P6-472 (C-201 p.2 a): also the end of a fatal processor exception in the kernel (`idt::fatal`).
+pub fn panic_end() -> ! {
     if shell::auto::unattended() {
         let t0 = time::since_boot_us();
         let mut spins: u64 = 0;

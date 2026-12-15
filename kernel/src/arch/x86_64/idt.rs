@@ -128,6 +128,14 @@ fn fatal(name: &str, frame: &InterruptStackFrame, code: Option<u64>) -> ! {
     if let Some(code) = code {
         crate::error!("  cod eroare={:#x}", code);
     }
+    // P6-472 (C-201 p.2 a, Adrian: "restart, altfel PC ramane inchis"): in the automatic list nobody is at the screen —
+    // the gpu journal's held rows to the stick, then the same restart as a panic (never a halt in place); the next boot
+    // from the stick marks the run INTRERUPT. Attended, the screen keeps the message, as before.
+    if crate::shell::auto::unattended() {
+        crate::drivers::gpu_i6::panic_flush();
+        crate::error!("EXCEPTIE in lista automata: repornesc (ca la panica; la urmatoarea pornire de pe stick raportul primeste INTRERUPT)");
+        crate::panic_end();
+    }
     crate::error!("SISTEM OPRIT");
     #[cfg(feature = "qemu-test")]
     crate::qemu::exit(crate::qemu::ExitCode::Failed);

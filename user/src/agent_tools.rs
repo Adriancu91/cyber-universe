@@ -324,7 +324,9 @@ fn auto_list() -> Option<String> {
             let mut buf = [0u8; 512];
             let n = cyber_user::read(fd, &mut buf);
             cyber_user::close(fd);
-            let report = String::from_utf8_lossy(&buf[..n.max(0) as usize]).trim().to_string();
+            // P6-470: the marker's first line is the report; the second names the list (`lista sha256 …`).
+            let text = String::from_utf8_lossy(&buf[..n.max(0) as usize]).into_owned();
+            let report = text.lines().next().unwrap_or("").trim().to_string();
             let row = last_row(&report);
             return Some(format!(
                 "in lucru ({}); ultimul rand pornit: {}",

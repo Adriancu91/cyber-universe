@@ -1,0 +1,5 @@
+# lista de test P6-459 (scenariul auto-ramai): dupa lista OS-ul ramane pornit; rotirea modelelor cu cheia
+ceas 5
+ramai
+uptime
+antrenare roteste --pastreaza 2

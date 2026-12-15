@@ -139,6 +139,20 @@ PY
 # scenarios keep listing the same files.
 if [[ ",$EXTRA_FEATURES," == *",test-kronos-"* ]]; then
     mkdir -p "$DISK_ROOT/kronos" && cp "$ROOT"/tests/kronos/* "$DISK_ROOT/kronos/"
+    # P6-450 (C-198 step 1.5): the fixed places of `kronos --note-kronos <dosar>` (NOTE_FILES), filled with the two small
+    # exam texts: romana = validare, validare_web, validare; examen_bpb = validare; cod / fabule = validare_web;
+    # numere = validare. `note-lipsa` has no fabule (the whole line of notes must be refused).
+    for d in note note-lipsa; do
+        n="$DISK_ROOT/kronos/$d"
+        mkdir -p "$n/validare/1" "$n/validare/2" "$n/validare/3" "$n/examen_bpb" "$n/martori/cod" "$n/martori/numere" "$n/martori/fabule"
+        cp "$ROOT/tests/kronos/validare.txt" "$n/validare/1/validare_curata.txt"
+        cp "$ROOT/tests/kronos/validare_web.txt" "$n/validare/2/validare_curata.txt"
+        cp "$ROOT/tests/kronos/validare.txt" "$n/validare/3/validare_curata.txt"
+        cp "$ROOT/tests/kronos/validare.txt" "$n/examen_bpb/validare.txt"
+        cp "$ROOT/tests/kronos/validare_web.txt" "$n/martori/cod/validare.txt"
+        cp "$ROOT/tests/kronos/validare.txt" "$n/martori/numere/validare.txt"
+        if [[ $d == note ]]; then cp "$ROOT/tests/kronos/validare_web.txt" "$n/martori/fabule/validare.txt"; fi
+    done
     # P6-38 (C-46): which model `kronos` picks: copies of the tiny model under the names of the real ones (their
     # built-in SHA-256 must refuse them), with an earlier name (a.kgr) that must not win.
     # P6-60 (C-82): #513 before #477 before #459.

@@ -34,6 +34,8 @@ static LIMIT_MS: AtomicU64 = AtomicU64::new(0);
 /// Heartbeat of the watching processor itself (its loop count / 2^20), for `line`.
 static ROUNDS: AtomicU64 = AtomicU64::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// P6-473: the feed count at the previous checkpoint row, so each row says how often it was fed since.
+static PETS_SEEN: AtomicU64 = AtomicU64::new(0);
 
 /// The rule without side effects (auto-test): test builds always; a real computer only with the key.
 pub fn allowed(test_build: bool, key_on_stick: bool) -> bool {
@@ -95,6 +97,40 @@ pub fn line() -> String {
         if armed() { "ARMAT" } else { "oprit" },
         ROUNDS.load(Ordering::Relaxed),
         if armed() { format!(", termen ~{} s", LIMIT_MS.load(Ordering::Relaxed) / 1000) } else { String::new() }
+    )
+}
+
+/// P6-473 (C-201 p.2 b): the row for `pe parcurs` at every checkpoint of a long run, pure (auto-test): armed or not,
+/// and how often it was fed since the previous row (fed = the feeding thread is alive; its term restarts a hang).
+pub fn checkpoint_text(running: bool, armed: bool, allowed: bool, fed: u64, limit_s: u64, rounds: u64) -> String {
+    if !running {
+        return format!(
+            "paznicul pe nucleu: NEARMAT (nepornit; {})",
+            if allowed { "armarea permisa, dar ciclul nu l-a armat" } else { "pe calculatorul real doar cu cheia /usb/hub/permite-paznic-nucleu" }
+        );
+    }
+    if !armed {
+        return format!("paznicul pe nucleu: NEARMAT (oprit; nucleul lui merge: {} runde x 2^20)", rounds);
+    }
+    format!(
+        "paznicul pe nucleu: ARMAT, termen ~{} s; {} de la randul trecut (nucleul lui merge: {} runde x 2^20)",
+        limit_s,
+        if fed == 0 { String::from("NEHRANIT") } else { format!("hranit de {} ori", fed) },
+        rounds
+    )
+}
+
+/// P6-473: [`checkpoint_text`] for now; each call starts the next row's feed count.
+pub fn checkpoint_line() -> String {
+    let pets = PETS.load(Ordering::Acquire);
+    let prev = PETS_SEEN.swap(pets, Ordering::AcqRel);
+    checkpoint_text(
+        RUNNING.load(Ordering::Acquire),
+        armed(),
+        armed_allowed(),
+        pets.wrapping_sub(prev),
+        LIMIT_MS.load(Ordering::Relaxed) / 1000,
+        ROUNDS.load(Ordering::Relaxed),
     )
 }
 
@@ -227,6 +263,11 @@ pub fn pure_test() {
     assert!(probe_restarted(&format!("a\n{}; astept\n", PROBE_FREEZE)), "paznic nucleu: proba reusita");
     assert!(!probe_restarted("paznic proba-nucleu: pas 2: oprit"), "paznic nucleu: proba neajunsa la ingheatare");
     assert!(!probe_restarted(&format!("{}\n{} in 60 s\n", PROBE_FREEZE, PROBE_NO_RESTART)), "paznic nucleu: proba fara repornire");
+    // P6-473: the checkpoint row.
+    assert!(checkpoint_text(false, false, false, 0, 0, 0).contains("NEARMAT (nepornit; pe calculatorul real doar cu cheia"), "paznic nucleu: rand fara cheie");
+    assert!(checkpoint_text(true, false, true, 3, 300, 7).starts_with("paznicul pe nucleu: NEARMAT (oprit;"), "paznic nucleu: rand oprit");
+    assert!(checkpoint_text(true, true, true, 12, 300, 7) == "paznicul pe nucleu: ARMAT, termen ~300 s; hranit de 12 ori de la randul trecut (nucleul lui merge: 7 runde x 2^20)", "paznic nucleu: rand armat");
+    assert!(checkpoint_text(true, true, true, 0, 300, 7).contains("; NEHRANIT de la randul trecut"), "paznic nucleu: rand nehranit");
 }
 
 /// Scenario `paznic-nucleu` (QEMU, 2 processors): armed and fed = no restart for longer than the term; then the boot
@@ -243,6 +284,10 @@ pub fn self_test() {
         crate::sched::sleep_ms(500);
     }
     assert!(line().contains("ARMAT"), "test: paznic nucleu: {}", line());
+    // P6-473: the checkpoint row while armed and fed.
+    let row = checkpoint_line();
+    assert!(row.starts_with("paznicul pe nucleu: ARMAT, termen ~3 s; hranit de "), "test: paznic nucleu: {}", row);
+    crate::info!("test: paznic nucleu: randul de la punctul de control: {}", row);
     crate::info!("test: paznic nucleu: hranit 9 s, nicio repornire; {}", line());
     disarm();
     let start = crate::time::uptime_ms().unwrap_or(0);

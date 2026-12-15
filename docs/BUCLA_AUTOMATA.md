@@ -114,6 +114,21 @@ Comenzile manuale `gpu lant` / `run kronos --gpu` cer în continuare DA la tasta
   `ESUAT · CICLU ESUAT: timp depasit (<min> min de la inceput, maxim <N> min)`. Un ceas dat înapoi nu oprește ciclul.
 - **2 eșecuri la rând** → `coada: OPRITA` (o dată); o pornește din nou doar Adrian, prin centru.
 
+### Fereastra Windows pentru Kronos (P6-461, PLAN-OS 3.3; oprită până la cheia lui Adrian)
+- Centrul pune în coadă un rând `- Q-<nr> · windows · <minute>` (10–960). Când ajunge la el (după testul care rulează),
+  OS-ul — doar cu `/usb/hub/permite-windows-o-data` pe stick și placa liberă — scrie în hub
+  `Q-<nr> · PORNIT HH:MM · PLEC IN WINDOWS pentru N min (pana la ~HH:MM ora placii)`, pune `boot/windows-o-data.txt` pe stick,
+  face „Windows” implicit în `limine.conf` și repornește (Limine: `efi_boot_entry` = `BootNext`, o singură dată).
+- **În Windows (o singură dată, cu Adrian, ca administrator)** — sarcina programată care aduce mașina înapoi:
+  `schtasks /Create /TN CyberInapoi /SC MINUTE /MO 10 /RU SYSTEM /RL HIGHEST /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\cyber\bucla-automata.ps1 inapoi"`
+  (calea scriptului cum e pe workstation). Fără cerere pe stick nu face nimic. La capătul ferestrei, **doar dacă Kronos nu
+  rulează**, scrie `boot\windows-intors.txt`, pune Cyber Universe implicit, mută cererea în `windows-o-data-folosit.txt`,
+  cere o pornire de pe stick (`bcdedit … bootsequence`) și repornește. De mână: `.\bucla-automata.ps1 inapoi -Acum
+  -FaraRepornire` (doar pregătește, fără repornire).
+- Înapoi în OS, runda cozii scrie `GATA · intors din Windows: …`. Dacă OS-ul pornește cu cererea încă pe stick (scriptul n-a
+  rulat), pune singur Cyber Universe implicit și rândul devine `ESUAT · intors in OS fara scriptul din Windows …`.
+- Dacă Windows nu se întoarce în fereastră + 30 min, centrul vede `PORNIT` fără capăt și îl anunță pe Adrian.
+
 ## Paznicul (ceasul de pază al plăcii de bază) — P6-351 pasul 6
 
 - **Fără cheie** (`/usb/hub/permite-paznic` lipsește de pe stick): ca până acum, OS-ul doar citește ceasul de pază (`hw`, `paznic`, raportul ciclului).

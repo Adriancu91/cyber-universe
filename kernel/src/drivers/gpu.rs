@@ -283,8 +283,8 @@ pub fn identify() -> Vec<String> {
 // and BAR0 is reached only through the read-only, uncached window above.
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Pinned Cyber-GPU revision (kernel/Cargo.toml), shown in the report.
-pub const CYBER_GPU_REV: &str = "408c69c";
+/// Pinned Cyber-GPU revision, shown in the reports. Taken from kernel/Cargo.toml at build time (kernel/build.rs, P6-476).
+pub const CYBER_GPU_REV: &str = env!("CYBER_GPU_REV");
 
 /// P6-85 (C-116): the line for a board the library knows only for reading (GA106, the ASUS TUF laptop).
 pub const GA106_READ_ONLY: &str =
@@ -547,6 +547,11 @@ impl gpu_core::hal::Clock for TscClock {
             crate::shell::live_line("gpu0: Esc apasat: opresc asteptarea (pasul se opreste cinstit, jurnalul o noteaza)");
             return true;
         }
+        // P6-458 (PLAN-OS 2.4): "stop the training" from the remote screen takes the same path as Esc.
+        if crate::net::telecomanda::take_training_stop() {
+            crate::shell::live_line("gpu0: oprire ceruta de la distanta (telecomanda, ca Esc): opresc asteptarea (pasul se opreste cinstit, jurnalul o noteaza)");
+            return true;
+        }
         false
     }
 }
@@ -574,6 +579,14 @@ pub fn test_esc_clock() {
     assert!(c.abort_requested(), "test: gpu Esc: Esc nevazut");
     assert!(keyboard::read_key() == Some(Key::Char('b')), "test: gpu Esc: tasta de dupa Esc pierduta");
     assert!(keyboard::read_key().is_none() && !c.abort_requested(), "test: gpu Esc: coada nu e goala");
+    // P6-458: the remote stop takes the same path, once, only while a board command runs.
+    {
+        let _b = crate::net::telecomanda::board_busy();
+        crate::net::telecomanda::request_training_stop().expect("test: gpu Esc: oprirea de la distanta refuzata");
+        assert!(c.abort_requested(), "test: gpu Esc: oprirea de la distanta nevazuta");
+        assert!(!c.abort_requested(), "test: gpu Esc: oprirea de la distanta luata de doua ori");
+    }
+    assert!(crate::net::telecomanda::request_training_stop().is_err(), "test: gpu Esc: oprire fara comanda pe placa");
     crate::info!("test: gpu Esc OK (Esc opreste asteptarea, celelalte taste raman)");
 }
 
