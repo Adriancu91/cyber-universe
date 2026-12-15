@@ -6,6 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-16 00:35 RO** — sesiune programată, fără Adrian. Două predări unite, nimic nou pentru placă:
+  - **P6-486** (`ac3c8b0`): `std::fs` + `std::path` de la laborator (`wip/tuf-std` `de41c2b`); QEMU 5 / 5.
+  - **P6-487** (`34d500d`): a șasea predare Navigator (hub `f213ab94`): `js/` la zi + crate-ul nou `pagina/` (`cyber_pagina`), cu pas de CI;
+    test262 48 954 / 48 974. Cifrele WPT nu le-am putut verifica (copia WPT nu e accesibilă sesiunii). Legarea de `web/` = laboratorul.
+  - **Nota centrului 15 dec 22:55** (listele 16 dec), citită în cod: A și B într-o singură pornire DOAR cu B (examenul pe procesor) întâi.
+    După un test pe placă, paznicul pe nucleu rămâne armat și cere un rând de jurnal la cel mult 30 de minute; un examen lung și tăcut după
+    el poate fi tăiat de o repornire. D nu are nevoie de `antrenare model-513` (scrie doar în `punct-proba.ck`). Listele: starea din hub.
 - **2026-12-15 22:35 RO** — sesiune scurtă, fără cod: candidatul lui `31cf17b` a ieșit verde pe TUF (pornit 21:02, publicat 21:18; 11 / 11) și se numește
   **`cand-708a`** (nume refolosit; verificat: tag-ul, `VERSIUNE` și `CANDIDAT` spun toate `31cf17b`). Numele e pus la cererile C (1.6) și
   D (3.2) din hub. CI 725 (al lui) lucra încă la 22:37: 25 din 42 de joburi
@@ -51,10 +58,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) gata: candidatul lui `31cf17b` = `cand-708a`, pus la cererile C și D. (2) CI 725 pe `31cf17b` și 726 (→ `os-726`):
-  acoperă P6-480 … P6-484, rulările dinainte au fost anulate de push-uri; ultimul CI verde = `c9ccd3a`. **Lasă-l să termine
-  înainte de un push nou de cod.** Bancul TUF e verde pe `a6f0af4` (394 de scenarii). (3) predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui
-  (CI-ul ramurii, `c5161e2`, e verde). C-198 **4.6 gata** (P6-475;
+  **Sesiunea următoare:** (1) CI 727 pe `34d500d` (primul push cu pasul `cyber_pagina`); (2) hotărârea centrului pe rândul „paznicul și
+  examenele lungi” din Coadă; (3) releul laboratorului, când îi apare forma (2.3 c); (4) o predare nouă Navigator / laborator.
+  O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
+  C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:

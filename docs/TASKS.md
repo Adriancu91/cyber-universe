@@ -16,6 +16,10 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+- [ ] **Paznicul și examenele lungi din listă** — așteaptă centrul (ține de paznic). În listă, paznicul pe nucleu armat de un
+  `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
+  minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
+  examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [x] **P6-487** (C-199, a șasea PREDARE Navigator, hub `f213ab94`) `js/` la zi + crate-ul nou `pagina/` (`cyber_pagina`: pagina din
   JavaScript), cu pas de CI; test262 pe copie 48 954 / 48 974, teste proprii 38 + 18. Nelegate de `web/`. Plan: `docs/plans/P6-487.md`.
 - [x] **P6-486** (PREDARE laborator-tuf 15 dec 23:58) unirea P6-TUF-89 pasul 3 (`std::fs` + `std::path`; PLAN-OS 4.3): `wip/tuf-std`
