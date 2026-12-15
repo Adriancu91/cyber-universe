@@ -6,17 +6,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-15 14:35 – ~15:45 RO** — sesiune programată, fără Adrian. Bancul TUF roșu pe `c9ccd3a` (`profil`, `prima-pornire`;
-  CI-ul GitHub verde) = **P6-480** (`1df365b`, fără `[candidat]`). Nu alocatorul: ceasul nucleului era calibrat dintr-o singură
-  fereastră de 10 ms; pe o gazdă ocupată bătea până la 56 pe secundă în loc de 100, până la repornire. Acum: cea mai scurtă
-  din 3–20 de ferestre de 50 ms, pentru perioada APIC și pentru TSC. Pragurile auto-testului neschimbate. Sub încărcare (6 procese
-  pe 2 nuclee) 1 din 6 scenarii trecute înainte, 16 din 22 după; la 2 procese 8 din 8. Un scenariu picat spune acum pe primul
-  rând de ce (`MOTIV: …`), deci nota de pe TUF îl va arăta. QEMU: 12 scenarii trecute.
-  **NEDOVEDIT:** că rularea de pe TUF a picat exact din asta (jurnalul ei nu e în hub; semnătura e aceeași).
-  **Pe placă (DEDUS din rapoarte, nemăsurat):** ceasul APIC de pe workstation bătea cu ~3,5 % prea rar; de la `1df365b` `ceas`,
-  `ore-max` și limitele în secunde țin cât scrie. `cand-708c` NU are schimbarea.
-- **Pe placă, 15 dec 15:14:** `cand-708c` (P6-477 + P6-478) **TRECE**: mediana 0 noduri pe pas, cel mult 57 862; heap +8 MiB;
-  20 000 / 20 000. Centrul a pornit 1.5 la 15:25.
+- **2026-12-15 16:35 – ~18:20 RO** — sesiune programată, fără Adrian. Nota centrului 16:00 (C-198): proba 1.5 a căzut pe placă
+  = **P6-481** (`9f9280c` [candidat]). Examenul cerea logit-urile unei ferestre întregi dintr-o bucată (512 × 16 384 × 4 octeți =
+  32 MiB = tot heap-ul programului `kronos`). Acum câte 16 poziții, iar zonele de lucru sunt în afara heap-ului. Un model antrenat
+  în OS e numit „model antrenat in OS: …”. Scenariu nou `kronos-note-mare` (model cu mărimile lui #513, 374 MiB, cele 7
+  texte): pe codul vechi pică la fel ca pe workstation; pe cel nou notele = referința din Python la 6 zecimale. QEMU 8 / 8.
+  O singură dată, în sesiune: toate 12 straturile și un text de 100 000 de caractere, tot egale cu referința.
+  **NEMĂSURAT:** durata celor 7 texte pe procesorul workstation-ului (`ceas 120`); calea AVX2 pe un model mare cu codul nou.
+  Rândul probei: `run kronos --model /disk/antrenare/punct-513/model_513_pas_400000.kgr --note-kronos /usb/antrenare`.
+- Sesiunea 15 dec 14:35 (P6-480, ceasul nucleului calibrat greșit, `1df365b`): `docs/jurnal/2026-12.md`. De la el `ceas`, `ore-max` și
+  limitele în secunde țin cât scrie pe workstation (înainte cu ~3,5 % mai mult, DEDUS); `cand-708c` NU are schimbarea.
+- **Pe placă, 15 dec 15:14:** `cand-708c` (P6-477 + P6-478) **TRECE**: mediana 0 noduri pe pas; 20 000 / 20 000.
 - Sesiunile 15 dec 12:35 (P6-479) și 08:35 (P6-477 / P6-478): `docs/jurnal/2026-12.md`.
 - Sesiunile 15 dec 04:35 (P6-476, os-708), 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
@@ -42,8 +42,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `1df365b` (rularea 721; un roșu = întâi aici) și prima rulare TUF pe el (dacă e roșie, rândul
-  `MOTIV:` din `rosu-main.md` spune de ce); apoi predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui. C-198 **4.6 gata** (P6-475;
+  **Sesiunea următoare:** CI pe `9f9280c` (acoperă și `1df365b`; un roșu = întâi aici) și prima rulare TUF pe el (dacă e roșie,
+  rândul `MOTIV:` din `rosu-main.md` spune de ce); candidatul lui; planul centrului: hub `PLAN-15DEC.md` (A1 = P6-481); apoi predarea laboratorului `wip/tuf-std` pasul 3, când apare în starea lui. C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:

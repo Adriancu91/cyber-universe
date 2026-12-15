@@ -82,7 +82,7 @@ Reguli:
   - [x] **1.5 = P6-450** (partea OS) toate notele lui Kronos în OS: `run kronos --model <m.kgr> --note-kronos /usb/antrenare`
     = româna (3 texte), `examen_bpb` (primele 100 000 de caractere, netăiate), martorii cod / numere / fabule (tăiați ca
     româna), rândul `NOTE KRONOS: …` + suma fiecărei bucăți; textul `numere` generat cu codul Kronos (= suma S155).
-    QEMU `kronos-kgr`, `kronos-kgr-1`. Rămâne: textele pe stick (centrul) și proba (`CERERE DE PROBĂ`). Plan: `docs/plans/P6-450.md`.
+    QEMU `kronos-kgr`, `kronos-kgr-1`. Prima probă (15 dec) a căzut din memorie → P6-481; textele sunt pe stick, rămâne proba nouă. Plan: `docs/plans/P6-450.md`.
   - [ ] **1.9** partea „pe bucăți” în OS — după 1.6 (K1 la 2 h) și descrierea Kronos (S187).
   - [x] **2.2 = P6-455** partea OS a planului telecomenzii, D1 = A1 (Adrian, 13 dec): OS-ul sună el spre releul TUF
     (DNS → TCP 443 → TLS 1.3 cu clientul nostru `tls/`, adus în nucleu → `GET /os` + `Upgrade` → `ASTEPT` / `ping` / `PERECHE`
