@@ -88,9 +88,12 @@ pub fn decide(report: &str, commands: &[String], max: usize, point: Option<Point
     Ok((idx, format!("{}{} din {}: `{}` continua de la punctul de control, pasul {} din {} ==", MARK, done + 1, max, cmd, p.step, steps)))
 }
 
-/// The head of #513's checkpoint on the own disk (None = none, or unreadable).
-pub fn point_on_disk() -> Option<Point> {
-    let h = super::punct_control::head(crate::drivers::gpu_i14::CKPT_513_PATH).ok()?;
+/// The head of the checkpoint the cut row of this report writes (None = none, or unreadable). P6-484: a probe (at most
+/// 26 000 steps) keeps it in `punct-proba.ck` (P6-471), a run that counts in `punct.ck`; looking only at `punct.ck` judged
+/// a cut probe by another run's checkpoint.
+pub fn point_on_disk(report: &str) -> Option<Point> {
+    let (steps, _) = training_row(&cut_command(report)?)?;
+    let h = super::punct_control::head(crate::drivers::gpu_i14::ckpt_513_path_for(steps)).ok()?;
     Some(Point {
         kind_ok: h.get("fel") == Some(crate::drivers::gpu_i14::CKPT_513_KIND),
         step: h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0),
@@ -201,6 +204,14 @@ pub fn self_test() {
     assert!(decide(&report, &list, 2, Some(Point { kind_ok: true, step: 200, at_budget: true })).is_err(), "reluare: oprit la buget");
     assert!(decide(&report, &list, 2, Some(Point { kind_ok: false, step: 200, at_budget: false })).is_err(), "reluare: alt fel");
     assert!(decide(&report, &[String::from("uptime")], 2, good).is_err(), "reluare: randul nu mai e in lista");
+    // P6-484: the checkpoint looked at is the one the row writes.
+    #[cfg(not(feature = "test-gpu-sim"))]
+    {
+        use crate::drivers::gpu_i14::{ckpt_513_path_for, CKPT_513_PATH, CKPT_513_PROBE_PATH};
+        assert_eq!(ckpt_513_path_for(400), CKPT_513_PROBE_PATH, "reluare: punctul unei probe");
+        assert_eq!(ckpt_513_path_for(26_000), CKPT_513_PROBE_PATH, "reluare: punctul celei mai lungi probe");
+        assert_eq!(ckpt_513_path_for(36_446), CKPT_513_PATH, "reluare: punctul unei rulari care conteaza");
+    }
     let names: Vec<String> = ["model_513_pas_100.kgr", "model_513_pas_300.kgr", "model_513_pas_300.ref", "model_513_pas_200.kgr", "model_513_pas_400.kgr", "punct.ck", "model_513_pas_x.kgr", "alt.kgr"]
         .iter()
         .map(|s| String::from(*s))

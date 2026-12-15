@@ -160,7 +160,7 @@ pub fn run_if_present() {
         let prev = String::from(String::from_utf8_lossy(&prev).lines().next().unwrap_or("").trim());
         let old = if prev.starts_with(DIR) { fs::read_all(&prev).map(|b| String::from_utf8_lossy(&b).into_owned()).ok() } else { None };
         let why = match old {
-            Some(old) => match super::reluare::decide(&old, &plan.commands, plan.resumes, super::reluare::point_on_disk()) {
+            Some(old) => match super::reluare::decide(&old, &plan.commands, plan.resumes, super::reluare::point_on_disk(&old)) {
                 Ok((idx, line)) => {
                     resumed = Some((idx, line, prev.clone()));
                     None

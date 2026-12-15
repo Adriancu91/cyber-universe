@@ -20134,6 +20134,12 @@ fn lr_clock_513(board: bool) -> Result<LrClock513, String> {
     Ok(LrClock513 { lr: c.lr, budget_s: c.budget_s, name: format!("reteta {}", a.reteta), source })
 }
 
+/// P6-484: where a run of `steps` steps on the board keeps its checkpoint: the rule the run itself uses (P6-471), for the
+/// resume after a cut (`shell::reluare`), which must look at the same file.
+pub fn ckpt_513_path_for(steps: usize) -> &'static str {
+    ckpt_513_place(true, steps <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(core::sync::atomic::Ordering::SeqCst)).1
+}
+
 fn ckpt_513_place(board: bool, probe: bool) -> (&'static str, &'static str) {
     match (board, probe) {
         (true, false) => (CKPT_513_DIR, CKPT_513_PATH),
