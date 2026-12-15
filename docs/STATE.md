@@ -6,6 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-15 04:35 – ~05:25 RO** — sesiune programată, fără Adrian. Fără comandă nouă. (d) **`os-708`** (Release
+  programat, verde 43 / 43, `8877d43` = codul `a621137`) nu era anunțat: GATA DE TEST în hub + `RELEASES_PASTRATE.md`. (b) nota Cyber-GPU
+  `C-197_cand691c_verdict.md` punctul 3 = **P6-476**: rapoartele scriau `cyber-gpu 408c69c` (constantă veche din 23 nov),
+  rula `31c1349`; acum `kernel/build.rs` ia rev-ul din `kernel/Cargo.toml`, iar `tests/scenarios.txt` are `{CYBER_GPU_REV}`
+  (la un rev nou nu se mai schimbă nimic de mână în afară de `Cargo.toml` + `Cargo.lock`). QEMU `boot`, `gpu`, `gpu-sim`,
+  `gpu-i6`, `gpu-rec`, `gpu-tur`, `gpu-var`, `gpu-ga106` 8 / 8. Întrebarea Kronos (1.5, „\r\n” la `examen_bpb`): codul face
+  deja la fel (`exam_prefix`, din `56684d8`); verificat pe gazdă față de Python, 100 000 de caractere, aceiași octeți.
+  Nimic nou pentru placă, niciun `[candidat]`.
 - **2026-12-15 02:35 – ~03:15 RO** — sesiune programată, fără Adrian. CI pe `44caa02` în lucru (nu roșu); predările legate;
   nicio comandă nouă. **C-198 4.6 = P6-475** (`05b40a3`): hub-ul din OS — `hub stari` (starea fiecărui proiect pe un
   ecran: „Actualizat” + primele 3 rânduri din „Acum”), `hub acum` (`ACUM.md`), `hub decizii` = „În vigoare acum” întreg +
@@ -24,18 +32,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   listele centrului; OS-ul refuză deja înaintea pasului 1 un `--pasi-513` peste ferestrele pachetului.
   C-201 p.3, partea OS: lista 1.6 (K1 la 2 ore) = CERERE DE PROBĂ în hub pe `cand-708a`: `ceas 60`, `ore-max 4`,
   `antrenare punct-nou`, `antrenare punct-513`, `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`, `antrenare punct-513`.
-- **2026-12-14 20:40 – ~23:10 RO** — (c) comanda **C-201** (revizia de seară), punctele 1 și 2 = **P6-471 + P6-472**
-  (`a2cb3b9` [candidat]):
-  - P6-471 (p.1) punctul de control nu mai e un singur loc: o rulare nu scrie peste punctul ALTEI rulări decât cu modelul
-    lui scos (`model_513_pas_<pas>*.kgr` cu `sursa` lui) sau cu acordul `antrenare punct-nou` (o dată, exact acel punct);
-    altfel `REFUZAT inainte de primul pas`. Probele (≤ 26 000 de pași) scriu în `punct-proba.ck`. Capătul oricărei rulări
-    care contează (terminată / buget / urgență / `ore-max`) scrie singur `model_513_pas_<N>.kgr` (fără să scrie peste
-    modelul altei rulări: `-2`, `-3` …). QEMU `antrenare-513-punct-pazit` (nou, 26 verificări), `kronos-gpu-antrenare-513-punct`.
-  - P6-472 (p.2): excepțiile procesorului în nucleu, într-o listă, repornesc (înainte „SISTEM OPRIT” pe loc; QEMU
-    `auto-exceptie` nou, `auto-panica`); fereastra limitelor luată la pornire; 3 runde de hub ratate la rând = rând
-    `pe parcurs` (`urgenta`, `boot`). p.2 b (paznicul pe nucleu `pe parcurs`) = P6-473 în Coadă; armarea cere cheia lui Adrian.
-  - CERERE DE PROBĂ în hub, după proba P6-470: `antrenare punct-513`, apoi `test-placa --baza --lot-513 6 --pasi-513 2000 --punct-513 1000`, apoi `antrenare punct-513` (același sha256 = `punct.ck` neatins).
-- Sesiunile 14 dec 18:35 (P6-470) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -59,7 +56,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** CI pe `05b40a3` (acoperă P6-458 … P6-475; un roșu = întâi aici). C-198 **4.6 gata** (P6-475;
+  **Sesiunea următoare:** CI pe `e7542c1` (P6-476; un roșu = întâi aici); `05b40a3` (P6-458 … P6-475) VERDE. C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
