@@ -3,7 +3,7 @@
 //! thrown at link time.
 
 use crate::ast::*;
-use crate::object::{Kind, Object, Prop};
+use crate::object::{Kind, Object, Prop, NativeFn};
 use crate::value::{JsStr, ObjId, PropKey, Value};
 use crate::vm::{EnvId, Res, Vm};
 use crate::JsError;
@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 #[derive(Clone, Debug)]
 pub struct Request {
     pub specifier: String,
-    /// The module type: 0 JavaScript, 1 JSON, 2 text (`with { type: "..." }`).
+    /// The module type: 0 JavaScript, 1 JSON, 2 text, 3 bytes (`with { type: "..." }`).
     pub json: u8,
     /// Requested with `import defer`: linked, but evaluated only on first use of its namespace.
     pub defer: bool,
@@ -72,13 +72,14 @@ fn syntax(msg: &str) -> JsError {
 fn request_of(reqs: &mut Vec<Request>, spec: &Str16, attrs: &[(ModuleName, Str16)], defer: bool) -> Result<usize, JsError> {
     let mut json = 0;
     for (k, v) in attrs {
-        // HostGetSupportedImportAttributes: only `type` is supported, with the values "json" and "text".
+        // HostGetSupportedImportAttributes: only `type` is supported, with the values "json", "text" and "bytes".
         if name_of(k) != "type" {
             return Err(syntax("unsupported import attribute"));
         }
         json = match String::from_utf16_lossy(v).as_str() {
             "json" => 1,
             "text" => 2,
+            "bytes" => 3,
             _ => return Err(syntax("unsupported module type")),
         };
     }
@@ -255,6 +256,8 @@ pub struct ModInst {
     pub rec: ModuleRecord,
     pub prog: Option<Program>,
     pub json_text: Option<String>,
+    /// The contents of a `bytes` module, until it is instantiated.
+    pub bytes: Vec<u8>,
     /// The requested modules are loaded (rec.loaded is complete).
     pub fetched: bool,
     /// The module body: a generator object suspended at its start (InitializeEnvironment done).
@@ -266,8 +269,17 @@ pub struct ModInst {
     /// The deferred namespace (`import defer`), a different object from `ns`.
     pub dns: Option<ObjId>,
     pub meta: Option<ObjId>,
-    /// 0 loaded, 1 linked, 2 evaluating, 3 evaluated, 4 evaluated with an error.
+    /// 0 loaded, 1 linked, 2 evaluating, 3 evaluated, 4 evaluated with an error, 5 evaluating-async.
     pub status: u8,
+    /// [[DFSAncestorIndex]], [[PendingAsyncDependencies]], [[AsyncParentModules]], [[CycleRoot]].
+    pub ancestor: usize,
+    pub pending: usize,
+    pub parents: Vec<usize>,
+    pub cycle_root: Option<usize>,
+    /// [[AsyncEvaluationOrder]] while it is an integer (None = unset or done).
+    pub order: Option<u64>,
+    /// The promise of [[TopLevelCapability]].
+    pub promise: Option<ObjId>,
     pub error: Value,
     /// Has top-level await (its body is an async generator).
     pub tla: bool,
@@ -280,6 +292,7 @@ impl ModInst {
         out.extend(self.ns.map(Value::Obj));
         out.extend(self.dns.map(Value::Obj));
         out.extend(self.meta.map(Value::Obj));
+        out.extend(self.promise.map(Value::Obj));
         envs.extend(self.env);
     }
 }
@@ -302,6 +315,7 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
         rec,
         prog,
         json_text,
+        bytes: Vec::new(),
         fetched: false,
         body: Value::Undefined,
         env: None,
@@ -310,6 +324,12 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
         dns: None,
         meta: None,
         status: 0,
+        ancestor: 0,
+        pending: 0,
+        parents: Vec::new(),
+        cycle_root: None,
+        order: None,
+        promise: None,
         error: Value::Undefined,
         tla: false,
     }
@@ -317,7 +337,16 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
 
 /// Finds or loads module `specifier` (as JSON or not) requested from `referrer`; returns its index.
 fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usize> {
-    let Some((resolved, source)) = vm.host.load_module(specifier, referrer) else {
+    let mut bytes = Vec::new();
+    let loaded = if json == 3 {
+        vm.host.load_module_bytes(specifier, referrer).map(|(name, data)| {
+            bytes = data;
+            (name, String::new())
+        })
+    } else {
+        vm.host.load_module(specifier, referrer)
+    };
+    let Some((resolved, source)) = loaded else {
         let e = vm.make_error("TypeError", &alloc::format!("Cannot find module '{specifier}'"));
         return Err(e);
     };
@@ -330,6 +359,7 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
         }
         let mut i = new_inst(ModuleRecord { name: resolved, json, ..ModuleRecord::default() }, None, Some(source));
         i.fetched = true;
+        i.bytes = bytes;
         i
     } else {
         let prog = match crate::parser::parse_program(&source, true, vm.limits.max_nesting) {
@@ -450,7 +480,10 @@ fn instantiate(vm: &mut Vm, m: usize) -> Res<()> {
         return Ok(());
     }
     if let Some(text) = vm.modules[m].json_text.clone() {
-        let v = if vm.modules[m].rec.json == 2 {
+        let v = if vm.modules[m].rec.json == 3 {
+            let data = core::mem::take(&mut vm.modules[m].bytes);
+            crate::typed::immutable_bytes(vm, &data)?
+        } else if vm.modules[m].rec.json == 2 {
             Value::Str(JsStr::from_str(&text))
         } else {
             crate::json::json_parse(vm, Value::Undefined, &[Value::Str(JsStr::from_str(&text))], None)?
@@ -595,55 +628,247 @@ pub fn deref(vm: &mut Vm, v: Value, name: &str) -> Res<Value> {
     Ok(v)
 }
 
-/// Evaluate (16.2.1.5.3), with the dependencies first; a module with top-level await is run to its end by
-/// draining the job queue.
-pub fn evaluate(vm: &mut Vm, m: usize) -> Res<()> {
+/// Evaluate (16.2.1.5.3): starts the evaluation of module `m` and everything it needs; the promise settles when
+/// it is over.
+fn evaluate(vm: &mut Vm, m: usize) -> Res<ObjId> {
+    let m = vm.modules[m].cycle_root.unwrap_or(m);
+    if let Some(p) = vm.modules[m].promise {
+        return Ok(p);
+    }
+    let pp = vm.intr.promise_proto;
+    let p = crate::promise::new_promise(vm, pp);
+    vm.modules[m].promise = Some(p);
+    let mut stack = Vec::new();
+    match inner_evaluation(vm, m, &mut stack, 0, 0) {
+        Ok(_) => {
+            if vm.modules[m].status == 3 {
+                crate::promise::fulfill_promise(vm, p, Value::Undefined);
+            }
+        }
+        Err(e) => {
+            if vm.fatal.is_some() {
+                return Err(e);
+            }
+            for x in stack {
+                vm.modules[x].status = 4;
+                vm.modules[x].error = e.clone();
+            }
+            crate::promise::reject_promise(vm, p, e);
+        }
+    }
+    Ok(p)
+}
+
+/// How deep an import graph may go (each level is one host stack frame).
+const MAX_DEPTH: usize = 2000;
+
+/// InnerModuleEvaluation (16.2.1.5.3.1); returns the next DFS index.
+fn inner_evaluation(vm: &mut Vm, m: usize, stack: &mut Vec<usize>, index: usize, depth: usize) -> Res<usize> {
     match vm.modules[m].status {
-        3 | 2 => return Ok(()),
         4 => return Err(vm.modules[m].error.clone()),
+        2 | 3 | 5 => return Ok(index),
         1 => {}
         _ => return vm.type_error("module is not linked"),
     }
-    vm.modules[m].status = 2;
-    let deps = vm.modules[m].rec.loaded.clone();
-    for (i, d) in deps.into_iter().enumerate() {
-        let defer = vm.modules[m].rec.requests.get(i).is_some_and(|r| r.defer);
-        // A deferred import evaluates only its asynchronous dependencies now.
-        let list = if defer { gather_async(vm, d) } else { alloc::vec![d] };
-        for x in list {
-            if let Err(e) = evaluate(vm, x) {
-                return fail(vm, m, e);
-            }
-        }
-    }
     if vm.modules[m].json_text.is_some() {
         vm.modules[m].status = 3;
-        return Ok(());
+        return Ok(index);
     }
-    let g = vm.modules[m].body.clone();
-    let r = if vm.modules[m].tla {
-        match vm.ag_enqueue(&g, Value::Undefined, 0) {
-            Ok(Value::Obj(p)) => {
-                drain_until(vm, p)?;
-                match &vm.obj(p).kind {
-                    Kind::Promise(ps) if ps.state == 2 => Err(ps.value.clone()),
-                    _ => Ok(()),
-                }
+    if depth > MAX_DEPTH {
+        return vm.throw("RangeError", "import graph too deep");
+    }
+    vm.charge()?;
+    let my_index = index;
+    let mut index = index + 1;
+    vm.modules[m].status = 2;
+    vm.modules[m].ancestor = my_index;
+    vm.modules[m].pending = 0;
+    stack.push(m);
+    // A deferred import evaluates only its asynchronous dependencies now.
+    let mut list: Vec<usize> = Vec::new();
+    for (i, d) in vm.modules[m].rec.loaded.clone().into_iter().enumerate() {
+        let defer = vm.modules[m].rec.requests.get(i).is_some_and(|r| r.defer);
+        let found = if defer { gather_async(vm, d) } else { alloc::vec![d] };
+        for x in found {
+            if !list.contains(&x) {
+                list.push(x);
             }
-            Ok(_) => Ok(()),
-            Err(e) => Err(e),
+        }
+    }
+    for x in list {
+        index = inner_evaluation(vm, x, stack, index, depth + 1)?;
+        let mut x = x;
+        if vm.modules[x].status == 2 {
+            vm.modules[m].ancestor = vm.modules[m].ancestor.min(vm.modules[x].ancestor);
+        } else {
+            x = vm.modules[x].cycle_root.unwrap_or(x);
+            if vm.modules[x].status == 4 {
+                return Err(vm.modules[x].error.clone());
+            }
+        }
+        if vm.modules[x].order.is_some() {
+            vm.modules[m].pending += 1;
+            vm.modules[x].parents.push(m);
+        }
+    }
+    if vm.modules[m].tla || vm.modules[m].pending > 0 {
+        vm.module_async_count += 1;
+        vm.modules[m].order = Some(vm.module_async_count);
+        if vm.modules[m].pending == 0 {
+            execute_async(vm, m)?;
         }
     } else {
-        vm.generator_resume(&g, Value::Undefined, 0).map(|_| ())
-    };
-    match r {
-        Ok(()) => {
-            vm.modules[m].status = 3;
-            vm.modules[m].body = Value::Undefined;
-            Ok(())
-        }
-        Err(e) => fail(vm, m, e),
+        execute(vm, m)?;
     }
+    if vm.modules[m].ancestor == my_index {
+        while let Some(x) = stack.pop() {
+            vm.modules[x].status = if vm.modules[x].order.is_some() { 5 } else { 3 };
+            vm.modules[x].cycle_root = Some(m);
+            if x == m {
+                break;
+            }
+        }
+    }
+    Ok(index)
+}
+
+/// ExecuteModule without top-level await: runs the body to its end.
+fn execute(vm: &mut Vm, m: usize) -> Res<()> {
+    let g = core::mem::replace(&mut vm.modules[m].body, Value::Undefined);
+    let base = vm.roots.len();
+    vm.roots.push(g.clone());
+    let r = vm.generator_resume(&g, Value::Undefined, 0);
+    vm.roots.truncate(base);
+    r.map(|_| ())
+}
+
+/// A native function that carries `data`.
+fn native_with(vm: &mut Vm, len: u32, f: NativeFn, data: Value) -> Value {
+    let n = vm.make_native("", len, f, false);
+    if let Some(Object { kind: Kind::Native { data: d, .. }, .. }) = vm.obj_mut(n) {
+        *d = data;
+    }
+    Value::Obj(n)
+}
+
+fn native_data(vm: &Vm) -> Value {
+    match vm.current_native.map(|f| &vm.obj(f).kind) {
+        Some(Kind::Native { data, .. }) => data.clone(),
+        _ => Value::Undefined,
+    }
+}
+
+/// PerformPromiseThen with two native handlers sharing `data`.
+fn then_native(vm: &mut Vm, p: ObjId, ok: NativeFn, err: NativeFn, data: Value) {
+    use crate::promise::Handler;
+    let f = native_with(vm, 0, ok, data.clone());
+    let r = native_with(vm, 1, err, data);
+    crate::promise::perform_then(vm, p, Handler::Js(f), Handler::Js(r), None);
+}
+
+/// ExecuteAsyncModule (16.2.1.5.3.2).
+fn execute_async(vm: &mut Vm, m: usize) -> Res<()> {
+    let g = core::mem::replace(&mut vm.modules[m].body, Value::Undefined);
+    let base = vm.roots.len();
+    vm.roots.push(g.clone());
+    let r = vm.ag_enqueue(&g, Value::Undefined, 0);
+    vm.roots.truncate(base);
+    if let Value::Obj(p) = r? {
+        then_native(vm, p, async_fulfilled, async_rejected, Value::Num(m as f64));
+    }
+    Ok(())
+}
+
+fn module_arg(vm: &Vm) -> Option<usize> {
+    match native_data(vm) {
+        Value::Num(n) if (n as usize) < vm.modules.len() => Some(n as usize),
+        _ => None,
+    }
+}
+
+/// GatherAvailableAncestors (16.2.1.5.3.3), with an explicit stack.
+fn available_ancestors(vm: &mut Vm, m: usize) -> Vec<usize> {
+    let mut list = Vec::new();
+    let mut todo = alloc::vec![m];
+    while let Some(x) = todo.pop() {
+        for a in vm.modules[x].parents.clone() {
+            let root = vm.modules[a].cycle_root.unwrap_or(a);
+            if list.contains(&a) || vm.modules[root].status == 4 || vm.modules[a].pending == 0 {
+                continue;
+            }
+            vm.modules[a].pending -= 1;
+            if vm.modules[a].pending == 0 {
+                list.push(a);
+                if !vm.modules[a].tla {
+                    todo.push(a);
+                }
+            }
+        }
+    }
+    list.sort_by_key(|x| vm.modules[*x].order);
+    list
+}
+
+/// Marks an asynchronous evaluation as over and tells who waits for it.
+fn async_done(vm: &mut Vm, m: usize) {
+    vm.modules[m].order = None;
+    vm.modules[m].status = 3;
+    if let Some(p) = vm.modules[m].promise {
+        crate::promise::fulfill_promise(vm, p, Value::Undefined);
+    }
+}
+
+/// AsyncModuleExecutionFulfilled (16.2.1.5.3.4).
+fn async_fulfilled(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let Some(m) = module_arg(vm) else { return Ok(Value::Undefined) };
+    if vm.modules[m].status != 5 {
+        return Ok(Value::Undefined);
+    }
+    async_done(vm, m);
+    for a in available_ancestors(vm, m) {
+        if vm.modules[a].status != 5 {
+            continue;
+        }
+        if vm.modules[a].tla {
+            execute_async(vm, a)?;
+            continue;
+        }
+        match execute(vm, a) {
+            Ok(()) => async_done(vm, a),
+            Err(e) if vm.fatal.is_some() => return Err(e),
+            Err(e) => async_failed(vm, a, e),
+        }
+    }
+    Ok(Value::Undefined)
+}
+
+/// AsyncModuleExecutionRejected (16.2.1.5.3.5), with an explicit stack.
+fn async_failed(vm: &mut Vm, m: usize, e: Value) {
+    let mut todo = alloc::vec![m];
+    while let Some(x) = todo.pop() {
+        if vm.modules[x].status != 5 {
+            continue;
+        }
+        vm.modules[x].status = 4;
+        vm.modules[x].error = e.clone();
+        vm.modules[x].order = None;
+        if let Some(p) = vm.modules[x].promise {
+            crate::promise::reject_promise(vm, p, e.clone());
+        }
+        todo.extend(vm.modules[x].parents.iter().rev().copied());
+    }
+}
+
+fn async_rejected(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some(m) = module_arg(vm) {
+        async_failed(vm, m, args.first().cloned().unwrap_or(Value::Undefined));
+    }
+    Ok(Value::Undefined)
+}
+
+/// IsModuleSCCEvaluated (import defer).
+fn scc_evaluated(vm: &Vm, m: usize) -> bool {
+    matches!(vm.modules[vm.modules[m].cycle_root.unwrap_or(m)].status, 3 | 4)
 }
 
 /// GatherAsynchronousTransitiveDependencies: the modules with top-level await under a deferred import.
@@ -656,29 +881,38 @@ fn gather_async(vm: &Vm, m: usize) -> Vec<usize> {
             continue;
         }
         seen.push(x);
-        if matches!(vm.modules[x].status, 3 | 4) {
+        if vm.modules[x].status == 2 || scc_evaluated(vm, x) {
             continue;
         }
         if vm.modules[x].tla {
             out.push(x);
             continue;
         }
-        let rec = &vm.modules[x].rec;
-        for (i, d) in rec.loaded.iter().enumerate() {
-            if !rec.requests.get(i).is_some_and(|r| r.defer) {
-                stack.push(*d);
-            }
-        }
+        stack.extend(vm.modules[x].rec.loaded.iter().rev().copied());
     }
     out
 }
 
-fn fail(vm: &mut Vm, m: usize, e: Value) -> Res<()> {
-    if vm.fatal.is_none() {
-        vm.modules[m].status = 4;
-        vm.modules[m].error = e.clone();
+/// Evaluate, then runs jobs until it is over; a failure comes back as the error.
+fn evaluate_now(vm: &mut Vm, m: usize) -> Res<()> {
+    let p = evaluate(vm, m)?;
+    let base = vm.roots.len();
+    vm.roots.push(Value::Obj(p));
+    let r = drain_until(vm, p);
+    vm.roots.truncate(base);
+    r?;
+    settled(vm, p)
+}
+
+/// The error of a rejected promise, marked as handled.
+fn settled(vm: &mut Vm, p: ObjId) -> Res<()> {
+    if let Some(Object { kind: Kind::Promise(ps), .. }) = vm.obj_mut(p) {
+        if ps.state == 2 {
+            ps.handled = true;
+            return Err(ps.value.clone());
+        }
     }
-    Err(e)
+    Ok(())
 }
 
 /// Runs jobs until promise `p` is settled (or no job is left).
@@ -687,7 +921,7 @@ fn drain_until(vm: &mut Vm, p: ObjId) -> Res<()> {
         if matches!(&vm.obj(p).kind, Kind::Promise(ps) if ps.state != 0) {
             return Ok(());
         }
-        let Some(job) = vm.jobs.pop_front() else { return Ok(()) };
+        let Some(job) = vm.next_job() else { return Ok(()) };
         vm.charge()?;
         if let Err(e) = crate::promise::run_job(vm, job) {
             if vm.fatal.is_some() {
@@ -708,7 +942,7 @@ pub fn run_root(vm: &mut Vm, name: &str, prog: Program) -> Res<()> {
     let root = vm.modules.len() - 1;
     fetch_graph(vm, root)?;
     link(vm, root)?;
-    evaluate(vm, root)
+    evaluate_now(vm, root)
 }
 
 /// Loads, links and evaluates module `specifier` and returns its namespace (ShadowRealm.prototype.importValue).
@@ -716,7 +950,7 @@ pub fn import_namespace(vm: &mut Vm, specifier: &str, referrer: &str) -> Res<Obj
     let m = fetch_one(vm, specifier, referrer, 0)?;
     fetch_graph(vm, m)?;
     link(vm, m)?;
-    evaluate(vm, m)?;
+    evaluate_now(vm, m)?;
     namespace(vm, m)
 }
 
@@ -733,12 +967,12 @@ pub fn import_meta(vm: &mut Vm, m: u32) -> Value {
     Value::Obj(o)
 }
 
-/// EvaluateImportCall (13.3.10.1): loading, linking and evaluation happen at once; the promise settles with
-/// the namespace or the error.
+/// EvaluateImportCall (13.3.10.1): the host loads at once; linking and evaluation start in a later job
+/// (ContinueDynamicImport), and the promise settles with the namespace or the error.
 pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<Value>, phase: u8) -> Res<Value> {
     let pp = vm.intr.promise_proto;
     let p = crate::promise::new_promise(vm, pp);
-    let r = (|| -> Res<ObjId> {
+    let r = (|| -> Res<usize> {
         let s = vm.to_string(&spec)?;
         let mut json = 0u8;
         if let Some(o) = opts {
@@ -766,6 +1000,7 @@ pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<V
                         json = match v.as_str() {
                             "json" => 1,
                             "text" => 2,
+                            "bytes" => 3,
                             _ => return vm.type_error("Unsupported module type"),
                         };
                     }
@@ -778,18 +1013,15 @@ pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<V
             return vm.throw("SyntaxError", "a JavaScript module has no source phase representation");
         }
         fetch_graph(vm, m)?;
-        link(vm, m)?;
-        if phase == 1 {
-            for x in gather_async(vm, m) {
-                evaluate(vm, x)?;
-            }
-            return deferred_namespace(vm, m);
-        }
-        evaluate(vm, m)?;
-        namespace(vm, m)
+        Ok(m)
     })();
     match r {
-        Ok(ns) => crate::promise::resolve_promise(vm, p, Value::Obj(ns))?,
+        Ok(m) => {
+            let loaded = crate::promise::new_promise(vm, pp);
+            crate::promise::fulfill_promise(vm, loaded, Value::Undefined);
+            let data = vm.new_array(alloc::vec![Value::Obj(p), Value::Num(m as f64), Value::Bool(phase == 1)]);
+            then_native(vm, loaded, link_and_evaluate, import_failed, Value::Obj(data));
+        }
         Err(e) => {
             if vm.fatal.is_some() {
                 return Err(e);
@@ -798,6 +1030,89 @@ pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<V
         }
     }
     Ok(Value::Obj(p))
+}
+
+/// The state of a dynamic import: its promise, the module, deferred or not.
+fn import_state(vm: &Vm) -> Option<(ObjId, usize, bool)> {
+    let Value::Obj(d) = native_data(vm) else { return None };
+    match &vm.obj(d).kind {
+        Kind::Array(e) => match e.as_slice() {
+            [Value::Obj(p), Value::Num(m), Value::Bool(defer), ..] => Some((*p, *m as usize, *defer)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn link_and_evaluate(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let Some((p, m, defer)) = import_state(vm) else { return Ok(Value::Undefined) };
+    let data = native_data(vm);
+    let r = (|| -> Res<()> {
+        link(vm, m)?;
+        if !defer {
+            let e = evaluate(vm, m)?;
+            then_native(vm, e, import_finished, import_failed, data.clone());
+            return Ok(());
+        }
+        // import.defer(): only the asynchronous dependencies are evaluated first, one waiting for the other.
+        let mut all = Vec::new();
+        for x in gather_async(vm, m) {
+            all.push(evaluate(vm, x)?);
+        }
+        let Some(first) = all.first().copied() else { return finish_import(vm, p, m, true) };
+        let rest = vm.new_array(all.into_iter().skip(1).map(Value::Obj).collect());
+        let next = vm.new_array(alloc::vec![Value::Obj(p), Value::Num(m as f64), Value::Bool(true), Value::Obj(rest)]);
+        then_native(vm, first, import_dependency_done, import_failed, Value::Obj(next));
+        Ok(())
+    })();
+    if let Err(e) = r {
+        if vm.fatal.is_some() {
+            return Err(e);
+        }
+        crate::promise::reject_promise(vm, p, e);
+    }
+    Ok(Value::Undefined)
+}
+
+/// One asynchronous dependency of an import.defer() is over: waits for the next, or finishes.
+fn import_dependency_done(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let Some((p, m, _)) = import_state(vm) else { return Ok(Value::Undefined) };
+    let data = native_data(vm);
+    let rest = match &data {
+        Value::Obj(d) => match &vm.obj(*d).kind {
+            Kind::Array(e) => e.get(3).and_then(|v| v.as_obj()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let next = match rest.and_then(|r| vm.obj_mut(r)) {
+        Some(Object { kind: Kind::Array(e), .. }) if !e.is_empty() => e.remove(0).as_obj(),
+        _ => None,
+    };
+    match next {
+        Some(n) => then_native(vm, n, import_dependency_done, import_failed, data),
+        None => finish_import(vm, p, m, true)?,
+    }
+    Ok(Value::Undefined)
+}
+
+fn finish_import(vm: &mut Vm, p: ObjId, m: usize, defer: bool) -> Res<()> {
+    let ns = if defer { deferred_namespace(vm, m)? } else { namespace(vm, m)? };
+    crate::promise::resolve_promise(vm, p, Value::Obj(ns))
+}
+
+fn import_finished(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some((p, m, defer)) = import_state(vm) {
+        finish_import(vm, p, m, defer)?;
+    }
+    Ok(Value::Undefined)
+}
+
+fn import_failed(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some((p, ..)) = import_state(vm) {
+        crate::promise::reject_promise(vm, p, args.first().cloned().unwrap_or(Value::Undefined));
+    }
+    Ok(Value::Undefined)
 }
 
 // ---------------------------------------------------------------------- namespace internal methods (10.4.6)
@@ -831,10 +1146,11 @@ fn ready_sync(vm: &Vm, m: usize, seen: &mut Vec<usize>) -> bool {
         return true;
     }
     seen.push(m);
-    match vm.modules[m].status {
-        3 | 4 => return true,
-        2 => return false,
-        _ => {}
+    if scc_evaluated(vm, m) {
+        return true;
+    }
+    if matches!(vm.modules[m].status, 2 | 5) {
+        return false;
     }
     if vm.modules[m].tla {
         return false;
@@ -853,7 +1169,8 @@ fn exports_ready(vm: &mut Vm, o: ObjId) -> Res<()> {
         if vm.modules[m].status != 4 && !ready_sync(vm, m, &mut Vec::new()) {
             return vm.type_error("deferred module is not ready for synchronous evaluation");
         }
-        evaluate(vm, m)?;
+        let p = evaluate(vm, m)?;
+        settled(vm, p)?;
     }
     Ok(())
 }

@@ -1080,7 +1080,7 @@ impl Parser {
         let strict = self.f.strict;
         self.check_params(&params, &rest, true, strict, start)?;
         let end = self.prev_end;
-        Ok(Rc::new(Function { name: None, kind: FnKind::Arrow, is_async, is_generator: false, params, rest, body, expression_body, strict, start, end }))
+        Ok(Rc::new(Function { name: None, kind: FnKind::Arrow, is_async, is_generator: false, params, rest, body, expression_body, strict, start, end, text: self.lex.src.clone() }))
     }
 
     fn array_literal(&mut self) -> R<Expr> {

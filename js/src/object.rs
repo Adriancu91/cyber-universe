@@ -63,27 +63,61 @@ impl Desc {
     }
 }
 
-/// Ordered property storage: insertion order kept, lookups through a B-tree index.
+/// Ordered property storage: insertion order kept; a B-tree index only once there are more than `SMALL` places
+/// (most objects are small, and scanning them is faster than building an index).
 #[derive(Clone, Debug, Default)]
 pub struct PropMap {
     entries: Vec<Option<(PropKey, Prop)>>,
-    index: BTreeMap<PropKey, u32>,
+    index: Option<Box<BTreeMap<PropKey, u32>>>,
+    live: u32,
     /// How many keys are array indices (lets array writes skip prototypes without index properties).
     indices: u32,
 }
 
+const SMALL: usize = 8;
+
 impl PropMap {
+    /// The place of a key; it stays the same until a property is removed.
+    #[inline]
+    pub fn find(&self, k: &PropKey) -> Option<usize> {
+        match &self.index {
+            Some(ix) => ix.get(k).map(|i| *i as usize),
+            None => self.entries.iter().position(|e| matches!(e, Some((x, _)) if x == k)),
+        }
+    }
+    /// The property with the string key `k`.
+    #[inline]
+    pub fn find_str(&self, k: &JsStr) -> Option<&Prop> {
+        if self.index.is_some() {
+            return self.get(&PropKey::Str(k.clone()));
+        }
+        self.entries.iter().flatten().find_map(|(x, p)| matches!(x, PropKey::Str(x) if x == k).then_some(p))
+    }
+    /// The property at place `i`, if its key is the string `k`.
+    #[inline]
+    pub fn at(&self, i: usize, k: &JsStr) -> Option<&Prop> {
+        match self.entries.get(i) {
+            Some(Some((PropKey::Str(x), p))) if x == k => Some(p),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn at_mut(&mut self, i: usize, k: &JsStr) -> Option<&mut Prop> {
+        match self.entries.get_mut(i) {
+            Some(Some((PropKey::Str(x), p))) if x == k => Some(p),
+            _ => None,
+        }
+    }
     pub fn get(&self, k: &PropKey) -> Option<&Prop> {
-        let i = *self.index.get(k)? as usize;
-        self.entries.get(i)?.as_ref().map(|(_, p)| p)
+        self.entries.get(self.find(k)?)?.as_ref().map(|(_, p)| p)
     }
     pub fn get_mut(&mut self, k: &PropKey) -> Option<&mut Prop> {
-        let i = *self.index.get(k)? as usize;
+        let i = self.find(k)?;
         self.entries.get_mut(i)?.as_mut().map(|(_, p)| p)
     }
     pub fn insert(&mut self, k: PropKey, p: Prop) {
-        if let Some(&i) = self.index.get(&k) {
-            if let Some(Some(e)) = self.entries.get_mut(i as usize) {
+        if let Some(i) = self.find(&k) {
+            if let Some(Some(e)) = self.entries.get_mut(i) {
                 e.1 = p;
                 return;
             }
@@ -91,36 +125,46 @@ impl PropMap {
         if k.array_index().is_some() {
             self.indices += 1;
         }
-        self.index.insert(k.clone(), self.entries.len() as u32);
+        if let Some(ix) = &mut self.index {
+            ix.insert(k.clone(), self.entries.len() as u32);
+        }
         self.entries.push(Some((k, p)));
+        self.live += 1;
+        if self.index.is_none() && self.entries.len() > SMALL {
+            self.reindex();
+        }
+    }
+    fn reindex(&mut self) {
+        self.index = (self.entries.len() > SMALL)
+            .then(|| Box::new(self.entries.iter().enumerate().filter_map(|(i, e)| e.as_ref().map(|(k, _)| (k.clone(), i as u32))).collect()));
     }
     pub fn index_count(&self) -> u32 {
         self.indices
     }
     pub fn remove(&mut self, k: &PropKey) -> bool {
-        let Some(i) = self.index.remove(k) else { return false };
+        let Some(i) = self.find(k) else { return false };
+        if let Some(ix) = &mut self.index {
+            ix.remove(k);
+        }
         if k.array_index().is_some() {
             self.indices -= 1;
         }
-        if let Some(e) = self.entries.get_mut(i as usize) {
+        if let Some(e) = self.entries.get_mut(i) {
             *e = None;
         }
+        self.live -= 1;
         // Compact when many holes accumulate.
-        if self.entries.len() > 16 && self.index.len() * 2 < self.entries.len() {
-            let old = core::mem::take(&mut self.entries);
-            self.index.clear();
-            for (k, p) in old.into_iter().flatten() {
-                self.index.insert(k.clone(), self.entries.len() as u32);
-                self.entries.push(Some((k, p)));
-            }
+        if self.entries.len() > SMALL && self.live as usize * 2 < self.entries.len() {
+            self.entries.retain(|e| e.is_some());
+            self.reindex();
         }
         true
     }
     pub fn len(&self) -> usize {
-        self.index.len()
+        self.live as usize
     }
     pub fn is_empty(&self) -> bool {
-        self.index.is_empty()
+        self.live == 0
     }
     /// Keys in OrdinaryOwnPropertyKeys order: array indices ascending, then strings, then symbols, each in
     /// insertion order.
@@ -194,6 +238,8 @@ pub enum Kind {
     Generator(Box<crate::vm::GenState>),
     Promise(Box<crate::vm::PromiseState>),
     Date(f64),
+    /// A Temporal object with its internal slots.
+    Temporal(Box<crate::temporal::Slot>),
     RegExp(Box<crate::regexp_builtins::ReData>),
     /// A DisposableStack: disposed or pending, and its internal resource stack (a `DisposeStack` object).
     DisposableStack { disposed: bool, stack: ObjId },

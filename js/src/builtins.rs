@@ -692,6 +692,7 @@ pub fn setup(vm: &mut Vm) {
     crate::mathfn::setup(vm, math);
     setup_binary_data(vm);
     crate::date::setup(vm);
+    crate::temporal::setup(vm);
     crate::regexp_builtins::setup(vm);
     crate::iterhelpers::setup(vm);
     crate::disposable::setup(vm);
@@ -1459,6 +1460,14 @@ fn fn_to_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<V
     if !vm.is_callable(&t) {
         return vm.type_error("Function.prototype.toString requires that 'this' be a Function");
     }
+    if let Value::Obj(o) = &t {
+        if let Kind::Function(c) = &vm.obj(*o).kind {
+            let f = &c.template.ast;
+            if let Some(text) = f.text.get(f.start..f.end).filter(|x| !x.is_empty()) {
+                return Ok(Value::str(&text.iter().collect::<String>()));
+            }
+        }
+    }
     let name = match &t {
         Value::Obj(o) => match vm.get(*o, &PropKey::from_str("name")) {
             Ok(Value::Str(s)) => s.to_rust(),
@@ -1805,11 +1814,11 @@ fn array_shift(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Va
             let v = vm.get(o, &from)?;
             vm.put(&Value::Obj(o), key_n(k - 1.0), v, true)?;
         } else {
-            vm.delete(o, &key_n(k - 1.0))?;
+            delete_or_throw(vm, o, &key_n(k - 1.0))?;
         }
         k += 1.0;
     }
-    vm.delete(o, &key_n(len - 1.0))?;
+    delete_or_throw(vm, o, &key_n(len - 1.0))?;
     set_len(vm, o, len - 1.0)?;
     Ok(first)
 }
@@ -1831,7 +1840,7 @@ fn array_unshift(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
                 let v = vm.get(o, &from)?;
                 vm.put(&Value::Obj(o), to, v, true)?;
             } else {
-                vm.delete(o, &to)?;
+                delete_or_throw(vm, o, &to)?;
             }
             k -= 1.0;
         }
@@ -1948,14 +1957,14 @@ fn array_splice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
                 let v = vm.get(o, &from)?;
                 vm.put(&Value::Obj(o), to, v, true)?;
             } else {
-                vm.delete(o, &to)?;
+                delete_or_throw(vm, o, &to)?;
             }
             k += 1.0;
         }
         let mut k = len;
         while k > len - del + ic {
             vm.charge()?;
-            vm.delete(o, &key_n(k - 1.0))?;
+            delete_or_throw(vm, o, &key_n(k - 1.0))?;
             k -= 1.0;
         }
     } else if ic > del {
@@ -1968,7 +1977,7 @@ fn array_splice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
                 let v = vm.get(o, &from)?;
                 vm.put(&Value::Obj(o), to, v, true)?;
             } else {
-                vm.delete(o, &to)?;
+                delete_or_throw(vm, o, &to)?;
             }
             k -= 1.0;
         }
@@ -2224,6 +2233,11 @@ fn array_reduce(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     Ok(acc)
 }
 
+/// DeletePropertyOrThrow.
+fn delete_or_throw(vm: &mut Vm, o: ObjId, k: &PropKey) -> Res<()> {
+    if vm.delete(o, k)? { Ok(()) } else { vm.type_error("Cannot delete property") }
+}
+
 fn array_reverse(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let o = vm.to_object(&t)?;
     let len = len_of(vm, o)?;
@@ -2237,14 +2251,14 @@ fn array_reverse(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<
         let he = vm.has_property(o, &hk)?;
         let hv = if he { vm.get(o, &hk)? } else { Value::Undefined };
         if he {
-            vm.put(&Value::Obj(o), lk.clone(), hv, true)?;
-        } else {
-            vm.delete(o, &lk)?;
+            vm.put(&Value::Obj(o), lk, hv, true)?;
+        } else if le {
+            delete_or_throw(vm, o, &lk)?;
         }
         if le {
             vm.put(&Value::Obj(o), hk, lv, true)?;
-        } else {
-            vm.delete(o, &hk)?;
+        } else if he {
+            delete_or_throw(vm, o, &hk)?;
         }
         lo += 1.0;
     }
@@ -2290,7 +2304,7 @@ fn array_sort(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
     let mut k = n as f64;
     while k < len {
         vm.charge()?;
-        vm.delete(o, &key_n(k))?;
+        delete_or_throw(vm, o, &key_n(k))?;
         k += 1.0;
     }
     Ok(Value::Obj(o))
@@ -2432,14 +2446,14 @@ fn array_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
         let piece = units[i..(i + n).min(units.len())].to_vec();
         if let Some(o) = vm.obj_mut(it) {
             if let Kind::ArrayIter { next, .. } = &mut o.kind {
-                *next += n as u32;
+                *next = idx + n as u32;
             }
         }
         return Ok(vm.create_iter_result(Value::Str(JsStr::from_units(piece)), false));
     }
     if let Some(o) = vm.obj_mut(it) {
         if let Kind::ArrayIter { next, .. } = &mut o.kind {
-            *next += 1;
+            *next = idx + 1;
         }
     }
     let v = match kind {
@@ -3216,11 +3230,28 @@ pub fn setup_test262(vm: &mut Vm) {
     vm.htmldda = Some(dda);
     value_prop(vm, o, "IsHTMLDDA", Value::Obj(dda), true, false, true);
     method(vm, o, "detachArrayBuffer", 1, t262_detach);
+    let ams = abstract_module_source(vm);
+    value_prop(vm, o, "AbstractModuleSource", Value::Obj(ams), true, false, true);
     let agent = vm.new_object(p);
     value_prop(vm, o, "agent", Value::Obj(agent), true, false, true);
-    for n in ["start", "broadcast", "getReport", "sleep", "monotonicNow"] {
-        method(vm, agent, n, 1, t262_unsupported);
+}
+
+/// %AbstractModuleSource% (28.3, source phase imports); this engine has no module source objects of its own.
+fn abstract_module_source(vm: &mut Vm) -> ObjId {
+    fn construct(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+        vm.type_error("AbstractModuleSource is not a constructor for scripts")
     }
+    fn tag(_vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+        Ok(Value::Undefined)
+    }
+    let op = vm.intr.object_proto;
+    let p = vm.new_object(op);
+    let c = vm.make_native("AbstractModuleSource", 0, construct, true);
+    value_prop(vm, c, "prototype", Value::Obj(p), false, false, false);
+    value_prop(vm, p, "constructor", Value::Obj(c), true, false, true);
+    let k = vm.wk.to_string_tag;
+    getter(vm, p, PropKey::Sym(k), "get [Symbol.toStringTag]", tag);
+    c
 }
 
 fn t262_eval_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -3252,10 +3283,6 @@ fn t262_create_realm(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) ->
     }
     let g = vm.create_realm();
     vm.get(g, &PropKey::from_str("$262"))
-}
-
-fn t262_unsupported(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    vm.fatal(crate::JsError::Unsupported("$262 realms / agents / detachArrayBuffer".into()))
 }
 
 // ---------------------------------------------------------------------- Array, the rest (23.1)

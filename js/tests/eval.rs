@@ -253,3 +253,25 @@ fn binary_data() {
     assert_eq!(run("var r = new ArrayBuffer(4, {maxByteLength: 8}); var t = new Int16Array(r); r.resize(8); print(t.length, Object.isFrozen(Object.freeze(new Int8Array(0))))"), "4 true");
     assert_eq!(run("var x = new BigInt64Array([-1n]); print(new BigUint64Array(x.buffer)[0], [...new Int8Array([3, 1, 2]).sort()].join())"), "18446744073709551615 1,2,3");
 }
+
+#[test]
+fn names_found_at_run_time() {
+    // Functions that mention each other before both exist, and names made by a sloppy direct eval anywhere in the
+    // parameters or patterns: never mistaken for globals.
+    assert_eq!(run("var f = 'global'; (function () { function a() { return f; } function f() { return 7; } print(a()()); })()"), "7");
+    assert_eq!(run("var x = 'out'; (function (...[_ = eval('var x = \"in\"')]) { print(x); })()"), "in");
+    assert_eq!(run("var x = 'out'; (function ({[eval('var x = \"in\"')]: y}) { print(x); })({})"), "in");
+    // A remembered place of a global: deleted, replaced by an accessor, hidden by a later `let`.
+    assert_eq!(run("g = 1; function r() { return typeof g === 'undefined' ? 'none' : g; } var s = r() + ',' + r(); delete g; s += ',' + r(); Object.defineProperty(this, 'g', {get() { return 5; }}); print(s, r())"), "1,1,none 5");
+}
+
+#[test]
+fn function_source_text() {
+    assert_eq!(run("print((function  f ( a ) { return a }) + '|' + (class A { static m(){} }).m + '|' + (class  B{}) + '|' + (x=>x) + '|' + parseInt)"), "function  f ( a ) { return a }|m(){}|class  B{}|x=>x|function parseInt() { [native code] }");
+}
+
+#[test]
+fn normalization_and_json_source() {
+    assert_eq!(run("print('\\u0041\\u030a'.normalize() === '\\u00c5', '\\ufb01'.normalize('NFKC'), 'o\\u0308'.localeCompare('\\u00f6'))"), "true fi 0");
+    assert_eq!(run("JSON.parse('[1.0, {\"a\": 2e1}]', function (k, v, c) { if (c.source) print(k, c.source); return v; })"), "0 1.0\na 2e1");
+}

@@ -30,6 +30,10 @@ mod extras;
 mod base64;
 mod shadow;
 mod strings;
+mod shared;
+mod temporal;
+mod normalize;
+mod normalize_tables;
 mod typed;
 mod value;
 pub mod vm;
@@ -45,6 +49,7 @@ mod unicode_props;
 mod unicode_tables;
 
 use alloc::string::String;
+pub use shared::SharedBlock;
 
 /// A value crossing between the engine and the host (host objects, N3b: the DOM).
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +63,8 @@ pub enum HostValue {
     Object(u64),
     /// A host function, by the host's own id.
     Function(u64),
+    /// The memory of a SharedArrayBuffer, which another engine (agent) may use at the same time.
+    Shared(SharedBlock),
     /// A JavaScript object, by its engine id (keep it alive with `Engine::keep_alive`).
     JsObject(u32),
 }
@@ -71,6 +78,14 @@ pub trait Host: core::any::Any {
     fn now_ms(&mut self) -> f64 {
         0.0
     }
+    /// May this agent wait in `Atomics.wait` ([[CanBlock]])? A page's main thread may not.
+    fn can_block(&mut self) -> bool {
+        false
+    }
+    /// Waits about `ms` milliseconds for an `Atomics.wait`; false = stop the script instead.
+    fn pause(&mut self, _ms: f64) -> bool {
+        false
+    }
     /// Offset of local time from UTC, in milliseconds, at the given UTC time.
     fn local_tz_offset_ms(&mut self, _utc_ms: f64) -> f64 {
         0.0
@@ -82,6 +97,10 @@ pub trait Host: core::any::Any {
     /// Source text of the module named `specifier`, imported from `referrer`.
     /// Returns the resolved name and the source, or `None` when it cannot be loaded.
     fn load_module(&mut self, _specifier: &str, _referrer: &str) -> Option<(String, String)> {
+        None
+    }
+    /// The bytes of the module named `specifier` (`with { type: "bytes" }`), like `load_module`.
+    fn load_module_bytes(&mut self, _specifier: &str, _referrer: &str) -> Option<(String, alloc::vec::Vec<u8>)> {
         None
     }
     /// Reads property `key` of host object `obj`; `None` = no such property (normal lookup goes on).
@@ -229,9 +248,14 @@ impl<H: Host> Engine<H> {
         }
     }
 
+    /// Are there `Atomics.waitAsync` promises not settled yet? Then `run_jobs` has to be called again later.
+    pub fn has_waits(&self) -> bool {
+        !self.vm.waits.is_empty()
+    }
+
     /// Runs queued jobs (promise reactions) until the queue is empty.
     pub fn run_jobs(&mut self) -> Result<(), JsError> {
-        while let Some(job) = self.vm.jobs.pop_front() {
+        while let Some(job) = self.vm.next_job() {
             if let Err(e) = self.vm.charge() {
                 self.vm.jobs.clear();
                 return Err(self.vm.to_js_error(e));

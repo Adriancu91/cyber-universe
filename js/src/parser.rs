@@ -1336,7 +1336,7 @@ impl Parser {
                 }
             }
         }
-        Ok(Rc::new(Function { name, kind, is_async, is_generator: is_gen, params, rest, body, expression_body: false, strict, start, end }))
+        Ok(Rc::new(Function { name, kind, is_async, is_generator: is_gen, params, rest, body, expression_body: false, strict, start, end, text: self.lex.src.clone() }))
     }
 
     pub(crate) fn check_params(&self, params: &[Param], rest: &Option<Pattern>, unique: bool, strict: bool, pos: usize) -> R<()> {
@@ -1426,7 +1426,7 @@ impl Parser {
         self.privates.push(PrivateScope::default());
         let r = self.class_body(heritage.is_some());
         let scope = self.privates.pop().unwrap_or_default();
-        let (constructor, members) = r?;
+        let (mut constructor, members) = r?;
         // Unresolved private names go to the enclosing class, or are an error.
         for (n, pos) in scope.used {
             if !scope.declared.iter().any(|(d, _, _)| *d == n) {
@@ -1437,7 +1437,12 @@ impl Parser {
             }
         }
         let end = self.prev_end;
-        Ok(Rc::new(Class { name, heritage, constructor, members, start, end }))
+        // The source text of a class constructor is the whole class.
+        if let Some(f) = constructor.as_mut().and_then(Rc::get_mut) {
+            f.start = start;
+            f.end = end;
+        }
+        Ok(Rc::new(Class { name, heritage, constructor, members, start, end, text: self.lex.src.clone() }))
     }
 
     fn class_body(&mut self, derived: bool) -> R<(Option<Rc<Function>>, Vec<ClassMember>)> {
@@ -1453,7 +1458,7 @@ impl Parser {
             if self.tok.tok == Tok::Eof {
                 return self.err("missing '}'");
             }
-            let m_start = self.tok.start;
+            let mut m_start = self.tok.start;
             let mut is_static = false;
             if self.is_kw("static") {
                 let next = self.peek()?;
@@ -1466,6 +1471,7 @@ impl Parser {
                     }
                     self.advance()?;
                     is_static = true;
+                    m_start = self.tok.start;
                 }
             }
             let mut is_async = false;
@@ -1629,6 +1635,7 @@ impl Parser {
             strict: true,
             start,
             end,
+            text: self.lex.src.clone(),
         }))
     }
 
@@ -1662,6 +1669,7 @@ impl Parser {
             strict: true,
             start,
             end: self.prev_end,
+            text: self.lex.src.clone(),
         }))
     }
 

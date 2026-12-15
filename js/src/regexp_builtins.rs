@@ -24,6 +24,8 @@ pub struct ReData {
     pub names: Vec<Option<String>>,
     /// [[LegacyFeaturesEnabled]]: made by %RegExp% itself (not a subclass); its matches update RegExp.$1 & co.
     pub legacy: bool,
+    /// The realm it was made in.
+    pub realm: u32,
 }
 
 fn data(vm: &Vm, o: ObjId) -> Option<&ReData> {
@@ -79,7 +81,7 @@ fn build(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
         Ok(x) => x,
         Err(regex_exec::CompileError::Unsupported(m)) => return vm.fatal(crate::JsError::Unsupported(m)),
     };
-    Ok(ReData { source: p.clone(), flags: f.clone(), prog: Rc::new(prog), names: pat.group_names.clone(), legacy: true })
+    Ok(ReData { source: p.clone(), flags: f.clone(), prog: Rc::new(prog), names: pat.group_names.clone(), legacy: true, realm: vm.cur_realm })
 }
 
 /// RegExpAlloc: the object with its `lastIndex` property.
@@ -443,6 +445,11 @@ pub fn proto_compile(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -
     let o = this_re(vm, &t, "compile")?;
     if !data(vm, o).is_some_and(|d| d.legacy) {
         return vm.type_error("RegExp.prototype.compile called on a RegExp subclass instance");
+    }
+    // Neither on one made in another realm.
+    let mine = vm.cur_realm;
+    if data(vm, o).is_some_and(|d| d.realm != mine) {
+        return vm.type_error("RegExp.prototype.compile called on a RegExp of another realm");
     }
     let pattern = arg(args, 0);
     let flags = arg(args, 1);

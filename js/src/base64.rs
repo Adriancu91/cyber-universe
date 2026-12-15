@@ -68,18 +68,14 @@ fn last_chunk(vm: &mut Vm, o: Option<ObjId>) -> Res<u8> {
 
 fn get_bytes(vm: &mut Vm, v: &View) -> Res<Vec<u8>> {
     let Some(len) = crate::typed::ta_length(vm, v) else { return vm.type_error("typed array is detached or out of bounds") };
-    let data = crate::typed::buf_ref(vm, v.buf).map(|b| b.data.as_slice()).unwrap_or(&[]);
-    Ok(data.get(v.offset..v.offset + len).map(|s| s.to_vec()).unwrap_or_default())
+    Ok(crate::typed::buf_ref(vm, v.buf).and_then(|b| b.bytes(v.offset, len)).unwrap_or_default())
 }
 
 fn set_bytes(vm: &mut Vm, v: &View, bytes: &[u8]) {
     let off = v.offset;
     if let Some(b) = crate::typed::buf_mut(vm, v.buf) {
-        for (i, x) in bytes.iter().enumerate() {
-            if let Some(d) = b.data.get_mut(off + i) {
-                *d = *x;
-            }
-        }
+        let n = bytes.len().min(b.len().saturating_sub(off));
+        b.write(off, &bytes[..n]);
     }
 }
 

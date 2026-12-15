@@ -5,6 +5,7 @@
 //! the parser asks for `rescan_template`.
 
 use crate::unicode_tables::{ID_CONTINUE, ID_START, SPACE_SEPARATOR};
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -44,7 +45,7 @@ pub struct LexError {
 }
 
 pub struct Lexer {
-    pub src: Vec<char>,
+    pub src: Rc<Vec<char>>,
     pub pos: usize,
     pub module: bool,
 }
@@ -105,7 +106,7 @@ const PUNCTS_TAIL: [&str; 3] = [":", "=", "."];
 
 impl Lexer {
     pub fn new(source: &str, module: bool) -> Self {
-        Lexer { src: source.chars().collect(), pos: 0, module }
+        Lexer { src: Rc::new(source.chars().collect()), pos: 0, module }
     }
 
     fn peek(&self, off: usize) -> Option<char> {

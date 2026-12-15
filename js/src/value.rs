@@ -7,8 +7,15 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 /// An immutable UTF-16 string.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Eq, Hash)]
 pub struct JsStr(pub Rc<[u16]>);
+
+impl PartialEq for JsStr {
+    #[inline]
+    fn eq(&self, o: &JsStr) -> bool {
+        Rc::ptr_eq(&self.0, &o.0) || self.0 == o.0
+    }
+}
 
 impl JsStr {
     pub fn from_str(s: &str) -> JsStr {

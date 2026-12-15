@@ -14,7 +14,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Op {
     Undef,
     Null,
@@ -56,6 +56,10 @@ pub enum Op {
     /// Initializes a binding (pops).
     InitLocal { hops: u32, slot: u32 },
     GetName(u32),
+    /// The same for a name that can only be global; the place found is remembered.
+    GetGlobal { name: u32, strict: bool },
+    SetGlobal { name: u32, strict: bool },
+    ResolveGlobal(u32),
     /// GetName in strict code (a binding deleted from a `with` object meanwhile is a ReferenceError).
     GetNameStrict(u32),
     SetName { name: u32, strict: bool },
@@ -337,6 +341,8 @@ pub struct ScopeInfo {
 pub struct Code {
     pub ops: Vec<Op>,
     pub consts: Vec<Value>,
+    /// For each constant: where the global of that name was found (GetGlobal & co.).
+    pub globals: Vec<core::cell::Cell<crate::vm::GlobalPlace>>,
     pub funcs: Vec<Rc<FuncTemplate>>,
     pub scopes: Vec<Rc<ScopeInfo>>,
     pub templates: Vec<Rc<TemplateLit>>,
@@ -353,7 +359,6 @@ pub struct FuncTemplate {
     pub is_generator: bool,
     pub strict: bool,
     pub is_arrow: bool,
-    pub source: JsStr,
     /// The function uses `arguments`.
     pub uses_arguments: bool,
     /// Slot of the `arguments` binding in the function scope.
@@ -717,6 +722,10 @@ fn contains_direct_eval(f: &Function) -> bool {
         if let Some(e) = &p.init {
             walk_expr(e, &mut check);
         }
+        walk_pattern(&p.pattern, &mut check);
+    }
+    if let Some(r) = &f.rest {
+        walk_pattern(r, &mut check);
     }
     for s in &f.body {
         walk_stmt(s, &mut check);
@@ -769,6 +778,13 @@ fn contains_arguments_fn(f: &Function) -> bool {
             });
         }
         walk_pattern(&p.pattern, &mut |x| {
+            if matches!(x, Expr::Ident(n) if n == "arguments") {
+                found = true;
+            }
+        });
+    }
+    if let Some(r) = &f.rest {
+        walk_pattern(r, &mut |x| {
             if matches!(x, Expr::Ident(n) if n == "arguments") {
                 found = true;
             }
@@ -955,6 +971,9 @@ fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
                 if let Some(i) = &p.init {
                     walk_expr(i, f);
                 }
+            }
+            if let Some(r) = &func.rest {
+                walk_pattern(r, f);
             }
             func.body.iter().for_each(|s| walk_stmt(s, f));
         }
@@ -1176,6 +1195,17 @@ impl Compiler {
         None
     }
 
+    /// Can only the global environment have this unresolved name (no `with`, no eval in between)?
+    fn only_global(&self) -> bool {
+        !self.fns.iter().any(|f| (f.has_eval && !f.strict) || f.is_eval || f.scopes.iter().any(|s| s.is_with))
+    }
+
+    /// Pushes the reference of an unresolved name (constant `k`).
+    fn emit_resolve(&mut self, k: u32) {
+        let op = if self.only_global() { Op::ResolveGlobal(k) } else { Op::ResolveRef(k) };
+        self.emit(op);
+    }
+
     fn get_var(&mut self, name: &str) {
         if name == "arguments" {
             self.note_arguments();
@@ -1191,7 +1221,10 @@ impl Compiler {
             }
             None => {
                 let n = self.name(name);
-                if self.f().strict {
+                let strict = self.f().strict;
+                if self.only_global() {
+                    self.emit(Op::GetGlobal { name: n, strict });
+                } else if strict {
                     self.emit(Op::GetNameStrict(n));
                 } else {
                     self.emit(Op::GetName(n));
@@ -1217,7 +1250,8 @@ impl Compiler {
             }
             None => {
                 let n = self.name(name);
-                self.emit(Op::SetName { name: n, strict });
+                let op = if self.only_global() { Op::SetGlobal { name: n, strict } } else { Op::SetName { name: n, strict } };
+                self.emit(op);
             }
         }
     }
@@ -1293,6 +1327,7 @@ impl Compiler {
             strict: true,
             start: 0,
             end: 0,
+            text: Rc::default(),
         });
         self.next_module = Some((imports, index));
         let t = self.compile_function(&func, Some(""))?;
@@ -1462,7 +1497,7 @@ impl Compiler {
     fn finish_fn(&mut self) -> Rc<Code> {
         let f = self.fns.pop().unwrap_or_else(|| FnState::new(false, false, false));
         let scopes = f.infos.into_iter().map(Rc::new).collect();
-        Rc::new(Code { ops: f.ops, consts: f.consts, funcs: f.funcs, scopes, templates: f.templates, fn_scope: 0 })
+        Rc::new(Code { ops: f.ops, globals: f.consts.iter().map(|_| Default::default()).collect(), consts: f.consts, funcs: f.funcs, scopes, templates: f.templates, fn_scope: 0 })
     }
 
     /// Creates the template of a nested function and compiles its body.
@@ -1506,7 +1541,6 @@ impl Compiler {
             is_generator: func.is_generator,
             strict: func.strict,
             is_arrow,
-            source: JsStr::from_str(""),
             uses_arguments,
             arguments_slot,
             simple_params: simple_params(func),
@@ -1698,6 +1732,10 @@ impl Compiler {
             let slot = self.bind(n, *k);
             let _ = slot;
         }
+        // All the names first: the functions may mention each other.
+        for n in tops.iter().filter_map(|t| t.name.as_ref()) {
+            self.bind(n, BKind::Var);
+        }
         for t in &tops {
             if let Some(n) = &t.name {
                 let slot = self.bind(n, BKind::Var);
@@ -1768,7 +1806,7 @@ impl Compiler {
                                 // `with` object).
                                 let strict = self.f().strict;
                                 let k = self.name(n);
-                                self.emit(Op::ResolveRef(k));
+                                self.emit_resolve(k);
                                 self.expr_named(init, Some(n))?;
                                 self.emit(Op::SetNameRef { name: k, strict });
                                 self.emit(Op::Pop);
@@ -2860,8 +2898,17 @@ impl Compiler {
     }
 
     /// Evaluates a member-expression assignment target before its value (pushes obj [key]); returns the kind
-    /// for `finish_target`: 0 = not a member (assigned by `pattern_target`), 1 = named, 2 = computed.
-    fn prep_target(&mut self, t: &Pattern, binding: bool) -> CR<u8> {
+    /// for `finish_target`: 0 = not a member (assigned by `pattern_target`), 1 = named, 2 = computed, 3 = private,
+    /// 4 = a name resolved at run time.
+    fn prep_target(&mut self, t: &Pattern, init: bool, binding: bool) -> CR<u8> {
+        // A name found only at run time is resolved before the value is read (it may be a `with` object).
+        if let (false, Some(n)) = (init, target_name(t)) {
+            if self.resolve(n).is_none() {
+                let k = self.name(n);
+                self.emit_resolve(k);
+                return Ok(4);
+            }
+        }
         if binding {
             return Ok(0);
         }
@@ -2909,6 +2956,12 @@ impl Compiler {
                 }
                 Ok(())
             }
+            (4, _) => {
+                let k = self.name(target_name(t).unwrap_or(""));
+                self.emit(Op::SetNameRef { name: k, strict });
+                self.emit(Op::Pop);
+                Ok(())
+            }
             _ => self.pattern_target(t, init, binding),
         }
     }
@@ -2947,7 +3000,7 @@ impl Compiler {
                         self.emit(Op::Pop);
                     }
                     self.set_hidden(kslot);
-                    let kind = self.prep_target(target, binding)?;
+                    let kind = self.prep_target(target, init, binding)?;
                     self.get_hidden(src);
                     self.get_hidden(kslot);
                     self.emit(Op::GetElem);
@@ -2957,7 +3010,7 @@ impl Compiler {
                     self.finish_target(target, kind, init, binding)?;
                 }
                 if let (Some(r), Some(ks)) = (rest, keys_slot) {
-                    let kind = self.prep_target(r, binding)?;
+                    let kind = self.prep_target(r, init, binding)?;
                     self.emit(Op::NewObject);
                     self.get_hidden(src);
                     self.get_hidden(ks);
@@ -2988,7 +3041,7 @@ impl Compiler {
                             self.emit(Op::Pop);
                         }
                         Some((t, d)) => {
-                            let kind = self.prep_target(t, binding)?;
+                            let kind = self.prep_target(t, init, binding)?;
                             self.emit(Op::IterNextOrUndef { it: code });
                             if let Some(d) = d {
                                 self.default_value(d, pattern_name(t))?;
@@ -2998,7 +3051,7 @@ impl Compiler {
                     }
                 }
                 if let Some(r) = rest {
-                    let kind = self.prep_target(r, binding)?;
+                    let kind = self.prep_target(r, init, binding)?;
                     self.emit(Op::IterRest { it: code });
                     self.finish_target(r, kind, init, binding)?;
                 }
@@ -3431,7 +3484,7 @@ impl Compiler {
                 // Inside `with`, the object holding the name is the `this` of the call.
                 let strict = self.f().strict;
                 let k = self.name(n);
-                self.emit(Op::ResolveRef(k));
+                self.emit_resolve(k);
                 self.emit(Op::GetNameRef { name: k, strict });
                 self.emit(Op::Swap);
                 self.emit(Op::RefThis);
@@ -3661,7 +3714,7 @@ impl Compiler {
         match target {
             Expr::Ident(n) if self.resolve(n).is_none() => {
                 let k = self.name(n);
-                self.emit(Op::ResolveRef(k));
+                self.emit_resolve(k);
                 self.emit(Op::GetNameRef { name: k, strict });
                 self.emit(Op::ToNumeric);
                 if !prefix {
@@ -3779,7 +3832,7 @@ impl Compiler {
                 if self.resolve(n).is_none() {
                     // The reference is resolved before the value (it may be a `with` object).
                     let k = self.name(n);
-                    self.emit(Op::ResolveRef(k));
+                    self.emit_resolve(k);
                     self.expr_named(value, Some(n))?;
                     self.emit(Op::SetNameRef { name: k, strict });
                     return Ok(());
@@ -3832,7 +3885,7 @@ impl Compiler {
             }
             (Some(op), Pattern::Ident(n)) if !matches!(op, BinOp::And | BinOp::Or | BinOp::Nullish) && self.resolve(n).is_none() => {
                 let k = self.name(n);
-                self.emit(Op::ResolveRef(k));
+                self.emit_resolve(k);
                 self.emit(Op::GetNameRef { name: k, strict });
                 self.expr(value)?;
                 self.emit(Op::Bin(op));
@@ -3841,7 +3894,7 @@ impl Compiler {
             (Some(op), Pattern::Ident(n)) if self.resolve(n).is_none() => {
                 // Logical assignment to a dynamic name: the reference is resolved once.
                 let k = self.name(n);
-                self.emit(Op::ResolveRef(k));
+                self.emit_resolve(k);
                 self.emit(Op::GetNameRef { name: k, strict });
                 let j = match op {
                     BinOp::And => self.emit(Op::JumpIfFalseKeep(0)),
@@ -4187,6 +4240,7 @@ impl Compiler {
                     strict: true,
                     start: c.start,
                     end: c.end,
+                    text: c.text.clone(),
                 })
             }
         };
@@ -4474,6 +4528,18 @@ fn is_anonymous_fn(e: &Expr) -> bool {
         Expr::Function(f) => f.name.is_none(),
         Expr::Class(c) => c.name.is_none(),
         _ => false,
+    }
+}
+
+/// The name a destructuring target writes to, if it is one.
+fn target_name(p: &Pattern) -> Option<&str> {
+    match p {
+        Pattern::Ident(n) => Some(n.as_str()),
+        Pattern::Expr(e) => match strip_paren(e) {
+            Expr::Ident(n) => Some(n.as_str()),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

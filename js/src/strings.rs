@@ -297,9 +297,10 @@ pub fn pad_end(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<
 pub fn locale_compare(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let x = this_str(vm, &t, "localeCompare")?;
     let y = vm.to_string(&arg(args, 0))?;
-    let a = x.to_rust();
-    let b = y.to_rust();
-    Ok(Value::Num(match a.cmp(&b) {
+    vm.charge_n((x.len() + y.len()) as u64)?;
+    // Canonically equivalent strings compare equal; otherwise the order is by code point.
+    let nfc = |s: &JsStr| alloc::string::String::from_utf16_lossy(&crate::normalize::normalize(s.units(), true, false));
+    Ok(Value::Num(match nfc(&x).cmp(&nfc(&y)) {
         core::cmp::Ordering::Less => -1.0,
         core::cmp::Ordering::Equal => 0.0,
         core::cmp::Ordering::Greater => 1.0,
@@ -313,10 +314,9 @@ pub fn normalize(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
     if !["NFC", "NFD", "NFKC", "NFKD"].iter().any(|n| form.eq_str(n)) {
         return vm.throw("RangeError", "The normalization form should be one of NFC, NFD, NFKC, NFKD.");
     }
-    if x.units().iter().all(|&c| c < 0xC0) {
-        return Ok(Value::Str(x));
-    }
-    vm.fatal(crate::JsError::Unsupported("String.prototype.normalize without Unicode tables".into()))
+    vm.charge_n(x.len() as u64)?;
+    let out = crate::normalize::normalize(x.units(), !form.eq_str("NFD") && !form.eq_str("NFKD"), form.eq_str("NFKC") || form.eq_str("NFKD"));
+    Ok(Value::Str(JsStr::from_units(out)))
 }
 
 /// GetSubstitution (22.1.3.19.1).

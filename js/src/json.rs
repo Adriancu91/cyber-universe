@@ -14,12 +14,30 @@ fn arg(args: &[Value], i: usize) -> Value {
 
 // ---------------------------------------------------------------------- parse
 
+/// What the reviver's context needs: the parsed value, its source text (primitives) and its parts.
+struct Snap {
+    value: Value,
+    source: Option<JsStr>,
+    items: Vec<Snap>,
+    /// An object's keys, one for each of `items`.
+    keys: Vec<JsStr>,
+}
+
 struct P<'a> {
     s: &'a [u16],
     i: usize,
+    /// With a reviver: one Snap pushed for each value parsed.
+    snaps: Option<Vec<Snap>>,
 }
 
 impl P<'_> {
+    /// Records a finished array / object whose parts are the last `n` snaps.
+    fn record_parts(&mut self, value: Value, n: usize, keys: Vec<JsStr>) {
+        if let Some(s) = &mut self.snaps {
+            let items = s.split_off(s.len().saturating_sub(n));
+            s.push(Snap { value, source: None, items, keys });
+        }
+    }
     fn ws(&mut self) {
         while let Some(&c) = self.s.get(self.i) {
             if matches!(c, 0x20 | 0x09 | 0x0A | 0x0D) {
@@ -142,12 +160,14 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
     }
     vm.charge()?;
     p.ws();
-    match p.peek() {
+    let start = p.i;
+    let v = match p.peek() {
         Some(0x7B) => {
             p.i += 1;
             let o = vm.plain_object();
             let base = vm.roots.len();
             vm.roots.push(Value::Obj(o));
+            let mut keys: Vec<JsStr> = Vec::new();
             let r: Res<()> = (|| {
                 p.ws();
                 if p.eat(b'}') {
@@ -164,6 +184,9 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
                         return syntax(vm);
                     }
                     let v = parse_value(vm, p, depth + 1)?;
+                    if p.snaps.is_some() {
+                        keys.push(k.clone());
+                    }
                     vm.create_data(o, PropKey::Str(k), v)?;
                     p.ws();
                     if p.eat(b',') {
@@ -177,19 +200,20 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
             })();
             vm.roots.truncate(base);
             r?;
-            Ok(Value::Obj(o))
+            p.record_parts(Value::Obj(o), keys.len(), keys);
+            return Ok(Value::Obj(o));
         }
         Some(0x5B) => {
             p.i += 1;
             let a = vm.new_array(Vec::new());
             let base = vm.roots.len();
             vm.roots.push(Value::Obj(a));
+            let mut n = 0u32;
             let r: Res<()> = (|| {
                 p.ws();
                 if p.eat(b']') {
                     return Ok(());
                 }
-                let mut n = 0u32;
                 loop {
                     let v = parse_value(vm, p, depth + 1)?;
                     vm.create_data(a, PropKey::index(n), v)?;
@@ -206,55 +230,63 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
             })();
             vm.roots.truncate(base);
             r?;
-            Ok(Value::Obj(a))
+            p.record_parts(Value::Obj(a), n as usize, Vec::new());
+            return Ok(Value::Obj(a));
         }
-        Some(0x22) => Ok(Value::Str(parse_string(vm, p)?)),
-        Some(0x2D | 0x30..=0x39) => Ok(Value::Num(parse_number(vm, p)?)),
-        _ => {
-            if p.lit("true") {
-                Ok(Value::Bool(true))
-            } else if p.lit("false") {
-                Ok(Value::Bool(false))
-            } else if p.lit("null") {
-                Ok(Value::Null)
-            } else {
-                syntax(vm)
-            }
-        }
+        Some(0x22) => Value::Str(parse_string(vm, p)?),
+        Some(0x2D | 0x30..=0x39) => Value::Num(parse_number(vm, p)?),
+        _ if p.lit("true") => Value::Bool(true),
+        _ if p.lit("false") => Value::Bool(false),
+        _ if p.lit("null") => Value::Null,
+        _ => return syntax(vm),
+    };
+    let source = &p.s[start..p.i];
+    if let Some(s) = &mut p.snaps {
+        s.push(Snap { value: v.clone(), source: Some(JsStr::from_units(source.to_vec())), items: Vec::new(), keys: Vec::new() });
     }
+    Ok(v)
 }
 
 pub fn json_parse(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let text = vm.to_string(&arg(args, 0))?;
     let units = text.units().to_vec();
-    let mut p = P { s: &units, i: 0 };
+    let reviver = arg(args, 1);
+    let revive = vm.is_callable(&reviver);
+    let mut p = P { s: &units, i: 0, snaps: revive.then(Vec::new) };
     let v = parse_value(vm, &mut p, 0)?;
     p.ws();
     if p.i != units.len() {
         return syntax(vm);
     }
-    let reviver = arg(args, 1);
-    if !vm.is_callable(&reviver) {
+    if !revive {
         return Ok(v);
     }
+    let snap = p.snaps.take().and_then(|mut s| s.pop());
     let root = vm.plain_object();
     vm.create_data(root, PropKey::from_str(""), v)?;
     let base = vm.roots.len();
     vm.roots.push(Value::Obj(root));
-    let r = internalize(vm, root, JsStr::from_str(""), &reviver, 0);
+    let r = internalize(vm, root, JsStr::from_str(""), &reviver, snap.as_ref(), 0);
     vm.roots.truncate(base);
     r
 }
 
-/// InternalizeJSONProperty(holder, name, reviver).
-fn internalize(vm: &mut Vm, holder: ObjId, name: JsStr, reviver: &Value, depth: u32) -> Res<Value> {
+/// InternalizeJSONProperty(holder, name, reviver, parseRecord).
+fn internalize(vm: &mut Vm, holder: ObjId, name: JsStr, reviver: &Value, snap: Option<&Snap>, depth: u32) -> Res<Value> {
     if depth > MAX_DEPTH {
         return vm.throw("RangeError", "JSON nesting too deep");
     }
     vm.charge()?;
     let val = vm.get(holder, &PropKey::Str(name.clone()))?;
+    // The record counts only while the value is still the parsed one.
+    let snap = snap.filter(|s| vm.same_value(&s.value, &val));
+    let context = vm.plain_object();
+    if let Some(src) = snap.and_then(|s| s.source.clone()) {
+        vm.create_data(context, PropKey::from_str("source"), Value::Str(src))?;
+    }
     if let Value::Obj(o) = val {
-        let keys: Vec<JsStr> = if vm.is_array(&val)? {
+        let is_array = vm.is_array(&val)?;
+        let keys: Vec<JsStr> = if is_array {
             let l = vm.get(o, &PropKey::from_str("length"))?;
             let len = vm.to_length(&l)?;
             let mut v = Vec::new();
@@ -267,8 +299,13 @@ fn internalize(vm: &mut Vm, holder: ObjId, name: JsStr, reviver: &Value, depth: 
         } else {
             enumerable_own_keys(vm, o)?
         };
-        for k in keys {
-            let ne = internalize(vm, o, k.clone(), reviver, depth + 1)?;
+        for (i, k) in keys.into_iter().enumerate() {
+            let part = snap.and_then(|s| match s.keys.iter().rposition(|x| *x == k) {
+                _ if is_array => s.items.get(i),
+                Some(p) => s.items.get(p),
+                None => None,
+            });
+            let ne = internalize(vm, o, k.clone(), reviver, part, depth + 1)?;
             if ne.is_undefined() {
                 vm.delete(o, &PropKey::Str(k))?;
             } else {
@@ -276,7 +313,7 @@ fn internalize(vm: &mut Vm, holder: ObjId, name: JsStr, reviver: &Value, depth: 
             }
         }
     }
-    vm.call(reviver, Value::Obj(holder), &[Value::Str(name), val])
+    vm.call(reviver, Value::Obj(holder), &[Value::Str(name), val, Value::Obj(context)])
 }
 
 /// EnumerableOwnProperties(O, key) (string keys only).

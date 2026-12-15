@@ -8,6 +8,7 @@
 
 use crate::bigint::BigInt;
 use crate::object::*;
+use crate::shared::SharedBlock;
 use crate::value::*;
 use crate::vm::{Res, Vm};
 use alloc::boxed::Box;
@@ -74,13 +75,58 @@ impl Ty {
 
 /// The data of an ArrayBuffer / SharedArrayBuffer.
 pub struct Buf {
+    /// The bytes, when not shared.
     pub data: Vec<u8>,
+    /// The bytes of a SharedArrayBuffer.
+    pub mem: Option<SharedBlock>,
     pub detached: bool,
     /// [[ArrayBufferMaxByteLength]]: present for resizable / growable buffers.
     pub max: Option<usize>,
-    pub shared: bool,
     /// An immutable ArrayBuffer (proposal): never written, resized or detached.
     pub immutable: bool,
+}
+
+impl Buf {
+    pub fn shared(&self) -> bool {
+        self.mem.is_some()
+    }
+    pub fn len(&self) -> usize {
+        self.mem.as_ref().map_or(self.data.len(), |m| m.len())
+    }
+    /// Copies bytes out; false if out of range.
+    pub fn read(&self, at: usize, out: &mut [u8]) -> bool {
+        if let Some(m) = &self.mem {
+            return m.read(at, out);
+        }
+        match self.data.get(at..at.saturating_add(out.len())) {
+            Some(s) => {
+                out.copy_from_slice(s);
+                true
+            }
+            None => false,
+        }
+    }
+    /// Copies bytes in; false if out of range.
+    pub fn write(&mut self, at: usize, bytes: &[u8]) -> bool {
+        if let Some(m) = &self.mem {
+            return m.write(at, bytes);
+        }
+        match self.data.get_mut(at..at.saturating_add(bytes.len())) {
+            Some(d) => {
+                d.copy_from_slice(bytes);
+                true
+            }
+            None => false,
+        }
+    }
+    /// A copy of `n` bytes from `at`; None if out of range.
+    pub fn bytes(&self, at: usize, n: usize) -> Option<Vec<u8>> {
+        if at.checked_add(n)? > self.len() {
+            return None;
+        }
+        let mut out = vec![0; n];
+        self.read(at, &mut out).then_some(out)
+    }
 }
 
 /// A TypedArray or DataView: the viewed buffer, byte offset and length (elements for a TypedArray, bytes for a
@@ -250,7 +296,7 @@ pub(crate) fn buf_mut(vm: &mut Vm, b: ObjId) -> Option<&mut Buf> {
 /// Byte length of a buffer, None when detached.
 pub fn buf_len(vm: &Vm, b: ObjId) -> Option<usize> {
     let x = buf_ref(vm, b)?;
-    if x.detached { None } else { Some(x.data.len()) }
+    if x.detached { None } else { Some(x.len()) }
 }
 
 fn is_detached(vm: &Vm, b: ObjId) -> bool {
@@ -266,15 +312,16 @@ pub fn is_immutable(vm: &Vm, b: ObjId) -> bool {
 }
 
 fn is_shared(vm: &Vm, b: ObjId) -> bool {
-    buf_ref(vm, b).is_some_and(|x| x.shared)
+    buf_ref(vm, b).is_some_and(|x| x.shared())
 }
 
 /// Reads a value of type `ty` at `byte` (GetValueFromBuffer); undefined if out of range.
 pub fn read_raw(vm: &Vm, b: ObjId, byte: usize, ty: Ty, little: bool) -> Value {
     let Some(x) = buf_ref(vm, b) else { return Value::Undefined };
-    let Some(src) = x.data.get(byte..byte + ty.size()) else { return Value::Undefined };
     let mut tmp = [0u8; 8];
-    tmp[..src.len()].copy_from_slice(src);
+    if !x.read(byte, &mut tmp[..ty.size()]) {
+        return Value::Undefined;
+    }
     if !little {
         tmp[..ty.size()].reverse();
     }
@@ -289,9 +336,7 @@ pub fn write_raw(vm: &mut Vm, b: ObjId, byte: usize, ty: Ty, v: &Value, little: 
         bytes[..n].reverse();
     }
     if let Some(x) = buf_mut(vm, b) {
-        if let Some(dst) = x.data.get_mut(byte..byte + n) {
-            dst.copy_from_slice(&bytes[..n]);
-        }
+        x.write(byte, &bytes[..n]);
     }
 }
 
@@ -320,14 +365,26 @@ fn allocate_buffer(vm: &mut Vm, nt: Option<ObjId>, len: f64, max: Option<f64>, s
         Some(nt) => vm.proto_from_ctor(nt, default)?,
         None => default,
     };
-    let data = create_block(vm, len)?;
-    if let Some(m) = max {
-        if m > max_block(vm) as f64 {
-            return vm.throw("RangeError", "Invalid maxByteLength");
-        }
+    let data = create_block(vm, if shared { 0.0 } else { len })?;
+    if len.max(max.unwrap_or(0.0)) > max_block(vm) as f64 {
+        return vm.throw("RangeError", "Invalid maxByteLength");
     }
-    let b = Buf { data, detached: false, max: max.map(|m| m as usize), shared, immutable: false };
+    let max = max.map(|m| m as usize);
+    let mem = if shared {
+        vm.charge_n(len.max(max.unwrap_or(0) as f64) as u64 / 1024)?;
+        Some(SharedBlock::new(len as usize, max))
+    } else {
+        None
+    };
+    let b = Buf { data, mem, detached: false, max, immutable: false };
     Ok(vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(b)))))
+}
+
+/// A SharedArrayBuffer object over memory that came from another agent.
+pub fn shared_object(vm: &mut Vm, mem: SharedBlock) -> ObjId {
+    let max = mem.max();
+    let proto = vm.intr.sab_proto;
+    vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(Buf { data: Vec::new(), mem: Some(mem), detached: false, max, immutable: false }))))
 }
 
 /// A new %ArrayBuffer% of `len` bytes.
@@ -338,12 +395,22 @@ pub fn new_buffer(vm: &mut Vm, len: f64) -> Res<ObjId> {
 /// CloneArrayBuffer(src, offset, len).
 fn clone_buffer(vm: &mut Vm, src: ObjId, offset: usize, len: usize) -> Res<ObjId> {
     let nb = new_buffer(vm, len as f64)?;
-    let bytes: Vec<u8> = buf_ref(vm, src).and_then(|x| x.data.get(offset..offset + len)).map(|s| s.to_vec()).unwrap_or_default();
+    let bytes = buf_ref(vm, src).and_then(|x| x.bytes(offset, len)).unwrap_or_default();
     if let Some(x) = buf_mut(vm, nb) {
-        let n = bytes.len().min(x.data.len());
-        x.data[..n].copy_from_slice(&bytes[..n]);
+        x.write(0, &bytes);
     }
     Ok(nb)
+}
+
+/// A Uint8Array over an immutable buffer with these bytes (`bytes` modules).
+pub fn immutable_bytes(vm: &mut Vm, bytes: &[u8]) -> Res<Value> {
+    let buf = new_buffer(vm, bytes.len() as f64)?;
+    if let Some(x) = buf_mut(vm, buf) {
+        x.data.copy_from_slice(bytes);
+        x.immutable = true;
+    }
+    let proto = vm.intr.ta_protos.get(Ty::U8.idx()).copied().flatten();
+    Ok(Value::Obj(make_ta(vm, proto, View { ty: Ty::U8, buf, offset: 0, len: Some(bytes.len()) })))
 }
 
 /// DetachArrayBuffer (the host's `$262.detachArrayBuffer`).
@@ -351,7 +418,7 @@ pub fn detach(vm: &mut Vm, b: &Value) -> Res<()> {
     let Value::Obj(o) = b else { return vm.type_error("not an ArrayBuffer") };
     match buf_mut(vm, *o) {
         Some(x) if x.immutable => vm.type_error("Cannot detach an immutable ArrayBuffer"),
-        Some(x) if !x.shared => {
+        Some(x) if !x.shared() => {
             x.data = Vec::new();
             x.detached = true;
             Ok(())
@@ -412,7 +479,7 @@ pub fn ab_is_view(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> 
 fn this_buf(vm: &mut Vm, t: &Value, shared: bool, name: &str) -> Res<ObjId> {
     if let Value::Obj(o) = t {
         if let Some(x) = buf_ref(vm, *o) {
-            if x.shared == shared {
+            if x.shared() == shared {
                 return Ok(*o);
             }
         }
@@ -507,15 +574,10 @@ pub fn sab_grow(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
         return vm.type_error("SharedArrayBuffer.prototype.grow called on a fixed-length buffer");
     }
     let n = to_index(vm, &arg(args, 0))?;
-    let (cur, max) = buf_ref(vm, b).map(|x| (x.data.len(), x.max.unwrap_or(0))).unwrap_or((0, 0));
-    if n > max as f64 || (n as usize) < cur {
+    let max = buf_ref(vm, b).and_then(|x| x.max).unwrap_or(0);
+    let grown = n <= max as f64 && buf_ref(vm, b).and_then(|x| x.mem.as_ref()).is_some_and(|m| m.grow(n as usize));
+    if !grown {
         return vm.throw("RangeError", "Invalid length for SharedArrayBuffer.prototype.grow");
-    }
-    let data = create_block(vm, n)?;
-    if let Some(x) = buf_mut(vm, b) {
-        let mut d = data;
-        d[..cur].copy_from_slice(&x.data[..cur]);
-        x.data = d;
     }
     Ok(Value::Undefined)
 }
@@ -532,7 +594,7 @@ pub fn sab_growable(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> R
 
 pub fn sab_max_byte_length(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let b = this_buf(vm, &t, true, "SharedArrayBuffer.prototype.maxByteLength")?;
-    Ok(Value::Num(buf_ref(vm, b).map(|x| x.max.unwrap_or(x.data.len())).unwrap_or(0) as f64))
+    Ok(Value::Num(buf_ref(vm, b).map(|x| x.max.unwrap_or(x.len())).unwrap_or(0) as f64))
 }
 
 pub fn ab_slice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -559,7 +621,7 @@ fn buffer_slice(vm: &mut Vm, t: Value, args: &[Value], shared: bool) -> Res<Valu
     let new = vm.construct(&c, &[Value::Num(new_len as f64)], None)?;
     let Value::Obj(no) = new else { return vm.type_error("species constructor did not return an ArrayBuffer") };
     match buf_ref(vm, no) {
-        Some(x) if x.shared == shared => {}
+        Some(x) if x.shared() == shared => {}
         _ => return vm.type_error("species constructor did not return an ArrayBuffer"),
     }
     if !shared && is_detached(vm, no) {
@@ -580,9 +642,9 @@ fn buffer_slice(vm: &mut Vm, t: Value, args: &[Value], shared: bool) -> Res<Valu
     let cur = buf_len(vm, b).unwrap_or(0);
     if cur > first {
         let count = new_len.min(cur - first);
-        let bytes: Vec<u8> = buf_ref(vm, b).map(|x| x.data[first..first + count].to_vec()).unwrap_or_default();
+        let bytes = buf_ref(vm, b).and_then(|x| x.bytes(first, count)).unwrap_or_default();
         if let Some(x) = buf_mut(vm, no) {
-            x.data[..count].copy_from_slice(&bytes);
+            x.write(0, &bytes);
         }
     }
     Ok(new)
@@ -1099,8 +1161,8 @@ pub fn ta_copy_within(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) 
         let to = target * size + v.offset;
         let bytes = count * size;
         if let Some(x) = buf_mut(vm, v.buf) {
-            if from + bytes <= x.data.len() && to + bytes <= x.data.len() {
-                x.data.copy_within(from..from + bytes, to);
+            if let Some(m) = x.bytes(from, bytes) {
+                x.write(to, &m);
             }
         }
     }
@@ -1444,16 +1506,11 @@ fn set_from_typed_array(vm: &mut Vm, target: &View, off: f64, src: &View) -> Res
     }
     let off = off as usize;
     // Copy the source bytes first (the buffers may be the same).
-    let sbytes: Vec<u8> = buf_ref(vm, src.buf)
-        .and_then(|x| x.data.get(src.offset..src.offset + slen * src.ty.size()))
-        .map(|s| s.to_vec())
-        .unwrap_or_default();
+    let sbytes = buf_ref(vm, src.buf).and_then(|x| x.bytes(src.offset, slen * src.ty.size())).unwrap_or_default();
     let tstart = target.offset + off * target.ty.size();
     if src.ty == target.ty {
         if let Some(x) = buf_mut(vm, target.buf) {
-            if let Some(dst) = x.data.get_mut(tstart..tstart + sbytes.len()) {
-                dst.copy_from_slice(&sbytes);
-            }
+            x.write(tstart, &sbytes);
         }
         return Ok(());
     }
@@ -1481,11 +1538,10 @@ pub fn ta_slice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
             let from = start * size + v.offset;
             // Byte by byte, front to back (the result may view the same buffer).
             for i in 0..count * size {
-                let b = buf_ref(vm, v.buf).and_then(|x| x.data.get(from + i).copied());
-                let to = rv.offset + i;
-                if let (Some(b), Some(x)) = (b, buf_mut(vm, rv.buf)) {
-                    if let Some(d) = x.data.get_mut(to) {
-                        *d = b;
+                let mut b = [0];
+                if buf_ref(vm, v.buf).is_some_and(|x| x.read(from + i, &mut b)) {
+                    if let Some(x) = buf_mut(vm, rv.buf) {
+                        x.write(rv.offset + i, &b);
                     }
                 }
             }
@@ -1831,22 +1887,27 @@ fn atomic_value(vm: &mut Vm, ty: Ty, x: &Value) -> Res<Value> {
     }
 }
 
-fn raw_u64(vm: &Vm, b: ObjId, byte: usize, n: usize) -> u64 {
-    let mut out = [0u8; 8];
-    if let Some(x) = buf_ref(vm, b) {
-        if let Some(s) = x.data.get(byte..byte + n) {
-            out[..n].copy_from_slice(s);
+/// One indivisible read-modify-write of `n` bytes (GetModifySetValueInBuffer); `f` gives the new value, or None
+/// to leave the old one. Returns the old one.
+fn atomic_update(vm: &mut Vm, b: ObjId, byte: usize, n: usize, f: impl Fn(u64) -> Option<u64>) -> u64 {
+    fn step(n: usize, f: impl Fn(u64) -> Option<u64>, read: impl FnOnce(&mut [u8]), write: impl FnOnce(&[u8])) -> u64 {
+        let mut raw = [0u8; 8];
+        read(&mut raw[..n]);
+        let old = u64::from_le_bytes(raw);
+        if let Some(new) = f(old) {
+            write(&new.to_le_bytes()[..n]);
         }
+        old
     }
-    u64::from_le_bytes(out)
-}
-
-fn write_u64(vm: &mut Vm, b: ObjId, byte: usize, n: usize, val: u64) {
-    if let Some(x) = buf_mut(vm, b) {
-        if let Some(d) = x.data.get_mut(byte..byte + n) {
-            d.copy_from_slice(&val.to_le_bytes()[..n]);
-        }
+    let Some(x) = buf_mut(vm, b) else { return 0 };
+    if let Some(m) = x.mem.clone() {
+        return m.locked(|| {
+            step(n, f, |o| { m.read(byte, o); }, |w| { m.write(byte, w); })
+        });
     }
+    let Some(cell) = x.data.get_mut(byte..byte + n) else { return 0 };
+    let old: Vec<u8> = cell.to_vec();
+    step(n, f, |o| o.copy_from_slice(&old), |w| cell.copy_from_slice(w))
 }
 
 /// AtomicReadModifyWrite: 0 add, 1 and, 2 exchange, 3 or, 4 sub, 5 xor.
@@ -1856,19 +1917,18 @@ fn atomic_rmw(vm: &mut Vm, args: &[Value], op: u8) -> Res<Value> {
     let val = atomic_value(vm, v.ty, &arg(args, 2))?;
     atomic_revalidate(vm, &v, byte)?;
     let n = v.ty.size();
-    let old_val = read_raw(vm, v.buf, byte, v.ty, true);
-    let old = raw_u64(vm, v.buf, byte, n);
-    let arg_raw = u64::from_le_bytes(encode(v.ty, &val));
-    let new = match op {
-        0 => old.wrapping_add(arg_raw),
-        1 => old & arg_raw,
-        2 => arg_raw,
-        3 => old | arg_raw,
-        4 => old.wrapping_sub(arg_raw),
-        _ => old ^ arg_raw,
-    };
-    write_u64(vm, v.buf, byte, n, new);
-    Ok(old_val)
+    let x = u64::from_le_bytes(encode(v.ty, &val));
+    let old = atomic_update(vm, v.buf, byte, n, |old| {
+        Some(match op {
+            0 => old.wrapping_add(x),
+            1 => old & x,
+            2 => x,
+            3 => old | x,
+            4 => old.wrapping_sub(x),
+            _ => old ^ x,
+        })
+    });
+    Ok(decode(v.ty, &old.to_le_bytes()[..n]))
 }
 
 macro_rules! rmw {
@@ -1890,7 +1950,9 @@ pub fn atomics_load(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
     let v = atomic_view(vm, &arg(args, 0), false)?;
     let byte = atomic_index(vm, &v, &arg(args, 1))?;
     atomic_revalidate(vm, &v, byte)?;
-    Ok(read_raw(vm, v.buf, byte, v.ty, true))
+    let n = v.ty.size();
+    let cur = atomic_update(vm, v.buf, byte, n, |_| None);
+    Ok(decode(v.ty, &cur.to_le_bytes()[..n]))
 }
 
 pub fn atomics_store(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -1898,7 +1960,8 @@ pub fn atomics_store(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
     let byte = atomic_index(vm, &v, &arg(args, 1))?;
     let val = atomic_value(vm, v.ty, &arg(args, 2))?;
     atomic_revalidate(vm, &v, byte)?;
-    write_raw(vm, v.buf, byte, v.ty, &val, true);
+    let x = u64::from_le_bytes(encode(v.ty, &val));
+    atomic_update(vm, v.buf, byte, v.ty.size(), |_| Some(x));
     Ok(val)
 }
 
@@ -1909,15 +1972,14 @@ pub fn atomics_compare_exchange(vm: &mut Vm, _t: Value, args: &[Value], _n: Opti
     let replacement = atomic_value(vm, v.ty, &arg(args, 3))?;
     atomic_revalidate(vm, &v, byte)?;
     let n = v.ty.size();
-    let old_val = read_raw(vm, v.buf, byte, v.ty, true);
-    let old = raw_u64(vm, v.buf, byte, n);
-    let mask = if n == 8 { u64::MAX } else { (1u64 << (8 * n)) - 1 };
-    let exp = u64::from_le_bytes(encode(v.ty, &expected)) & mask;
-    if old == exp {
-        let rep = u64::from_le_bytes(encode(v.ty, &replacement));
-        write_u64(vm, v.buf, byte, n, rep);
-    }
-    Ok(old_val)
+    let exp = u64::from_le_bytes(encode(v.ty, &expected)) & low_bytes(n);
+    let rep = u64::from_le_bytes(encode(v.ty, &replacement));
+    let old = atomic_update(vm, v.buf, byte, n, |old| (old == exp).then_some(rep));
+    Ok(decode(v.ty, &old.to_le_bytes()[..n]))
+}
+
+fn low_bytes(n: usize) -> u64 {
+    if n == 8 { u64::MAX } else { (1u64 << (8 * n)) - 1 }
 }
 
 pub fn atomics_is_lock_free(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -1925,36 +1987,76 @@ pub fn atomics_is_lock_free(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<O
     Ok(Value::Bool(n == 1.0 || n == 2.0 || n == 4.0 || n == 8.0))
 }
 
-/// Atomics.wait in an agent that cannot be woken by another: the checks, then "not-equal" or "timed-out".
-pub fn atomics_wait(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+/// A wait that was accepted: the memory, the waiter's place in its list, when it ends (host clock, ms).
+struct Waiting {
+    mem: SharedBlock,
+    place: usize,
+    until: f64,
+}
+
+/// DoWait up to the waiting itself: Err(text) is an answer known at once.
+fn begin_wait(vm: &mut Vm, args: &[Value], sync: bool) -> Res<Result<Waiting, &'static str>> {
     let v = atomic_view(vm, &arg(args, 0), true)?;
-    if !is_shared(vm, v.buf) {
+    let Some(mem) = buf_ref(vm, v.buf).and_then(|b| b.mem.clone()) else {
         return vm.type_error("Atomics.wait requires a shared typed array");
-    }
+    };
     let byte = atomic_index(vm, &v, &arg(args, 1))?;
     let val = atomic_value(vm, v.ty, &arg(args, 2))?;
     let q = vm.to_number(&arg(args, 3))?;
-    let _timeout = if q.is_nan() { f64::INFINITY } else { q.max(0.0) };
-    let cur = read_raw(vm, v.buf, byte, v.ty, true);
-    let n = v.ty.size();
-    let mask = if n == 8 { u64::MAX } else { (1u64 << (8 * n)) - 1 };
-    let a = u64::from_le_bytes(encode(v.ty, &val)) & mask;
-    let b = u64::from_le_bytes(encode(v.ty, &cur)) & mask;
-    if a != b {
-        return Ok(Value::str("not-equal"));
+    let timeout = if q.is_nan() { f64::INFINITY } else { q.max(0.0) };
+    if sync && !vm.host.can_block() {
+        return vm.type_error("Atomics.wait cannot be called in this context");
     }
-    Ok(Value::str("timed-out"))
+    let n = v.ty.size();
+    let want = u64::from_le_bytes(encode(v.ty, &val)) & low_bytes(n);
+    // One more millisecond: the host's clock may count whole ones only.
+    let until = vm.host.now_ms() + timeout + 1.0;
+    let place = mem.locked(|| {
+        let mut raw = [0u8; 8];
+        mem.read(byte, &mut raw[..n]);
+        if u64::from_le_bytes(raw) != want {
+            return Err("not-equal");
+        }
+        if timeout == 0.0 {
+            return Err("timed-out");
+        }
+        Ok(mem.add_waiter(byte))
+    });
+    match place {
+        Err(text) => Ok(Err(text)),
+        Ok(None) => vm.throw("RangeError", "too many waiters on one SharedArrayBuffer"),
+        Ok(Some(place)) => Ok(Ok(Waiting { mem, place, until })),
+    }
+}
+
+/// Atomics.wait: blocks this agent through the host until it is notified or the time is over.
+pub fn atomics_wait(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let w = match begin_wait(vm, args, true)? {
+        Ok(w) => w,
+        Err(text) => return Ok(Value::str(text)),
+    };
+    loop {
+        let left = w.until - vm.host.now_ms();
+        if w.mem.take_waiter(w.place, left <= 0.0) {
+            return Ok(Value::str("ok"));
+        }
+        if left <= 0.0 {
+            return Ok(Value::str("timed-out"));
+        }
+        if !vm.host.pause(left.min(1.0)) {
+            w.mem.take_waiter(w.place, true);
+            return vm.fatal(crate::JsError::StepBudget);
+        }
+    }
 }
 
 pub fn atomics_notify(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let v = atomic_view(vm, &arg(args, 0), true)?;
-    let _byte = atomic_index(vm, &v, &arg(args, 1))?;
+    let byte = atomic_index(vm, &v, &arg(args, 1))?;
     let c = arg(args, 2);
-    if !c.is_undefined() {
-        let n = vm.to_integer_or_infinity(&c)?;
-        let _ = n.max(0.0);
-    }
-    Ok(Value::Num(0.0))
+    let count = if c.is_undefined() { f64::INFINITY } else { vm.to_integer_or_infinity(&c)?.max(0.0) };
+    let n = buf_ref(vm, v.buf).and_then(|b| b.mem.as_ref()).map_or(0, |m| m.notify(byte, count));
+    Ok(Value::Num(n as f64))
 }
 
 pub fn atomics_pause(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -1965,36 +2067,46 @@ pub fn atomics_pause(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
     }
 }
 
-/// Atomics.waitAsync in a single agent: "not-equal", "timed-out" at once for a zero timeout, otherwise a
-/// promise for "timed-out" (no other agent can notify).
+/// A pending Atomics.waitAsync.
+pub struct AsyncWait {
+    wait: Waiting,
+    pub promise: ObjId,
+}
+
+/// Atomics.waitAsync: the promise settles from `poll_waits`, which the job loop calls.
 pub fn atomics_wait_async(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    let v = atomic_view(vm, &arg(args, 0), true)?;
-    if !is_shared(vm, v.buf) {
-        return vm.type_error("Atomics.waitAsync requires a shared typed array");
-    }
-    let byte = atomic_index(vm, &v, &arg(args, 1))?;
-    let val = atomic_value(vm, v.ty, &arg(args, 2))?;
-    let q = vm.to_number(&arg(args, 3))?;
-    let timeout = if q.is_nan() { f64::INFINITY } else { q.max(0.0) };
-    let cur = read_raw(vm, v.buf, byte, v.ty, true);
-    let n = v.ty.size();
-    let mask = if n == 8 { u64::MAX } else { (1u64 << (8 * n)) - 1 };
-    let a = u64::from_le_bytes(encode(v.ty, &val)) & mask;
-    let b = u64::from_le_bytes(encode(v.ty, &cur)) & mask;
+    let w = begin_wait(vm, args, false)?;
     let result = vm.plain_object();
-    let (is_async, value) = if a != b {
-        (false, Value::str("not-equal"))
-    } else if timeout == 0.0 {
-        (false, Value::str("timed-out"))
-    } else {
-        let pp = vm.intr.promise_proto;
-        let p = crate::promise::new_promise(vm, pp);
-        if timeout.is_finite() {
-            crate::promise::resolve_promise(vm, p, Value::str("timed-out"))?;
+    let (is_async, value) = match w {
+        Err(text) => (false, Value::str(text)),
+        Ok(wait) => {
+            let pp = vm.intr.promise_proto;
+            let promise = crate::promise::new_promise(vm, pp);
+            vm.waits.push(AsyncWait { wait, promise });
+            (true, Value::Obj(promise))
         }
-        (true, Value::Obj(p))
     };
     vm.create_data(result, PropKey::from_str("async"), Value::Bool(is_async))?;
     vm.create_data(result, PropKey::from_str("value"), value)?;
     Ok(Value::Obj(result))
+}
+
+/// Settles the promises of the asynchronous waits that were notified or ran out of time.
+pub fn poll_waits(vm: &mut Vm) {
+    if vm.waits.is_empty() {
+        return;
+    }
+    let now = vm.host.now_ms();
+    let mut done = Vec::new();
+    vm.waits.retain(|w| {
+        let late = now >= w.wait.until;
+        let woken = w.wait.mem.take_waiter(w.wait.place, late);
+        if woken || late {
+            done.push((w.promise, woken));
+        }
+        !(woken || late)
+    });
+    for (p, woken) in done {
+        crate::promise::fulfill_promise(vm, p, Value::str(if woken { "ok" } else { "timed-out" }));
+    }
 }

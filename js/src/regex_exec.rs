@@ -40,6 +40,7 @@ pub struct Prog {
     pub ncap: u32,
     ncounters: u32,
     unicode: bool,
+    vmode: bool,
     /// Inverse of the simple case folding (fold, code point), sorted, for case-insensitive classes.
     inv: Vec<(u32, u32)>,
 }
@@ -226,7 +227,10 @@ impl Compiler<'_> {
     }
 
     fn class(&mut self, cl: &Class, cx: &Cx) -> Result<(), CompileError> {
-        let resolved = resolve_class(cl)?;
+        let mut resolved = resolve_class(cl)?;
+        if self.vmode && cx.icase {
+            fold_strings(&mut resolved);
+        }
         let cl = &resolved;
         if self.vmode && has_strings(cl) {
             // A class of strings: the longest strings first, then single characters, then the empty string.
@@ -430,6 +434,38 @@ fn class_items(cl: &Class, c: u32, word_extra: bool) -> bool {
     }
 }
 
+/// v mode with ignoreCase: the sets are folded first (MaybeSimpleCaseFolding), complements and set operations
+/// come after. `cands` = a folded character and everything that folds to it.
+fn folded_items(cl: &Class, cands: &[u32]) -> bool {
+    let has = |it: &ClassItem| {
+        let any = |f: &dyn Fn(u32) -> bool| cands.iter().any(|c| f(*c));
+        match it {
+            ClassItem::Digit(neg) => any(&|c| (0x30..=0x39).contains(&c)) != *neg,
+            ClassItem::Word(neg) => any(&is_word_basic) != *neg,
+            ClassItem::Space(neg) => any(&is_space) != *neg,
+            ClassItem::Table { idx, negated } => any(&|c| table_contains(*idx, c)) != *negated,
+            ClassItem::Nested(cl) => folded_items(cl, cands) != cl.negated,
+            it => any(&|c| item_contains(it, c, false)),
+        }
+    };
+    match cl.op {
+        SetOp::Union => cl.items.iter().any(has),
+        SetOp::Intersection => cl.items.iter().all(has),
+        SetOp::Subtraction => cl.items.first().is_some_and(has) && !cl.items.iter().skip(1).any(has),
+    }
+}
+
+/// Every string of a class folded (v mode with ignoreCase).
+fn fold_strings(cl: &mut Class) {
+    for it in &mut cl.items {
+        match it {
+            ClassItem::Strings(v) => v.iter_mut().flatten().for_each(|c| *c = simple_fold(*c)),
+            ClassItem::Nested(c) => fold_strings(c),
+            _ => {}
+        }
+    }
+}
+
 /// Simple case folding (CaseFolding.txt C + S).
 pub fn simple_fold(c: u32) -> u32 {
     let t = crate::casefold_table::CASE_FOLD;
@@ -468,7 +504,7 @@ pub fn compile(p: &Pattern, flags: &str) -> Result<Prog, CompileError> {
     c.emit(I::Match);
     let mut inv: Vec<(u32, u32)> = crate::casefold_table::CASE_FOLD.iter().map(|&(a, b)| (b, a)).collect();
     inv.sort_unstable();
-    Ok(Prog { code: c.code, classes: c.classes, backrefs: c.backrefs, ncap: p.group_count, ncounters: c.counters, unicode, inv })
+    Ok(Prog { code: c.code, classes: c.classes, backrefs: c.backrefs, ncap: p.group_count, ncounters: c.counters, unicode, vmode: flags.contains('v'), inv })
 }
 
 enum Bt {
@@ -525,28 +561,17 @@ impl M<'_> {
         if !icase {
             return class_contains(cl, c, extra);
         }
-        // Some character with the same canonical form is in the class.
-        let neg = cl.negated;
-        let canon = canonicalize(c, self.p.unicode);
-        let mut found = class_items(cl, c, extra);
-        if !found {
-            let f = simple_fold(c);
-            let mut cands: Vec<u32> = vec![f];
-            let lo = self.p.inv.partition_point(|p| p.0 < f);
-            for p in &self.p.inv[lo..] {
-                if p.0 != f {
-                    break;
-                }
-                cands.push(p.1);
-            }
-            for x in cands {
-                if x != c && canonicalize(x, self.p.unicode) == canon && class_items(cl, x, extra) {
-                    found = true;
-                    break;
-                }
-            }
+        let f = simple_fold(c);
+        let mut cands: Vec<u32> = vec![f];
+        let lo = self.p.inv.partition_point(|p| p.0 < f);
+        cands.extend(self.p.inv[lo..].iter().take_while(|p| p.0 == f).map(|p| p.1));
+        if self.p.vmode {
+            return folded_items(cl, &cands) != cl.negated;
         }
-        found != neg
+        // Some character with the same canonical form is in the class.
+        let canon = canonicalize(c, self.p.unicode);
+        let found = class_items(cl, c, extra) || cands.into_iter().any(|x| x != c && canonicalize(x, self.p.unicode) == canon && class_items(cl, x, extra));
+        found != cl.negated
     }
 
     fn word_at(&self, pos: usize, extra: bool) -> bool {

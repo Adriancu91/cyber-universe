@@ -133,7 +133,8 @@ fn shadow_evaluate(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
         return vm.throw("SyntaxError", &e.msg);
     }
     vm.switch_realm(realm);
-    let r = vm.eval_script_text(&text);
+    // As an indirect eval: `let` / `const` stay local to each call.
+    let r = vm.eval_global(&text, false);
     vm.switch_realm(caller);
     match r {
         Ok(v) => wrapped_value(vm, caller, v),

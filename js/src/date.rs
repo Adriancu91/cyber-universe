@@ -877,6 +877,7 @@ pub fn setup(vm: &mut Vm) {
         ("setUTCSeconds", 2, set_utc_seconds),
         ("toDateString", 0, to_date_string_m),
         ("toISOString", 0, to_iso_string),
+        ("toTemporalInstant", 0, crate::temporal::date_to_instant),
         ("toJSON", 1, to_json),
         ("toLocaleDateString", 0, to_date_string_m),
         ("toLocaleString", 0, to_string),

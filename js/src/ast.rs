@@ -99,9 +99,11 @@ pub struct Function {
     /// Arrow functions with an expression body: `body` holds one `Return`.
     pub expression_body: bool,
     pub strict: bool,
-    /// Source span (for `Function.prototype.toString`).
+    /// Source span (for `Function.prototype.toString`), in characters of `text`; a class's for its constructor.
     pub start: usize,
     pub end: usize,
+    /// The whole source the function comes from (shared).
+    pub text: Rc<Vec<char>>,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +150,7 @@ pub struct Class {
     pub members: Vec<ClassMember>,
     pub start: usize,
     pub end: usize,
+    pub text: Rc<Vec<char>>,
 }
 
 #[derive(Clone, Debug)]

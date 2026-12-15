@@ -380,7 +380,7 @@ fn async_iterator_dispose(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>
         if ret.is_undefined() {
             return Ok(Value::Undefined);
         }
-        vm.call(&ret, t.clone(), &[Value::Undefined])
+        vm.call(&ret, t.clone(), &[])
     })();
     match r {
         Ok(v) => {

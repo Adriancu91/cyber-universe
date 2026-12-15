@@ -15,15 +15,15 @@
 //! `/tmp/test262-rezultate/picate-<folder>.txt` (path, status, reason) and the most common reasons in
 //! `/tmp/test262-rezultate/motive.txt`.
 
-use cyber_js::{Engine, Host, JsError, Limits};
-use std::collections::HashMap;
+use cyber_js::{Engine, Host, HostValue, JsError, Limits};
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const DIRS: [&str; 3] = ["language", "built-ins", "annexB"];
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -240,7 +240,8 @@ fn parse_meta(src: &str) -> Meta {
     let Some(len) = src[start..].find("---*/") else { return m };
     let yaml = &src[start + 5..start + len];
     let mut key = String::new();
-    for line in yaml.lines() {
+    // Some files end their lines with a lone CR.
+    for line in yaml.split(['\n', '\r']) {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -284,11 +285,180 @@ fn parse_meta(src: &str) -> Meta {
 struct TestHost {
     printed: String,
     dir: PathBuf,
+    can_block: bool,
+    agents: Arc<Agents>,
+}
+
+/// The agents of one test (`$262.agent`): each runs its script in its own engine, on its own thread.
+struct Agents {
+    started: Instant,
+    /// The test is over: waiting agents give up.
+    stop: AtomicBool,
+    reports: Mutex<VecDeque<String>>,
+    inboxes: Mutex<Vec<mpsc::Sender<Broadcast>>>,
+}
+
+/// A broadcast (shared memory and a number), and where to say it has arrived.
+type Broadcast = (HostValue, HostValue, mpsc::Sender<()>);
+
+/// The host functions behind `$262.agent`, by number.
+const AGENT_API: [&str; 8] = ["start", "broadcast", "getReport", "sleep", "monotonicNow", "receiveBroadcast", "report", "leaving"];
+/// Moves them from the host object `__agent` onto `$262.agent`.
+const AGENT_PRELUDE: &str = "(function (a, names) { names.forEach(function (n) { $262.agent[n] = a[n]; }); delete globalThis.__agent; })(__agent, \
+    ['start', 'broadcast', 'getReport', 'sleep', 'monotonicNow', 'receiveBroadcast', 'report', 'leaving']);";
+const AGENT_STEPS: u64 = 5_000_000_000;
+
+impl Agents {
+    fn new() -> Arc<Agents> {
+        Arc::new(Agents { started: Instant::now(), stop: AtomicBool::new(false), reports: Mutex::default(), inboxes: Mutex::default() })
+    }
+    fn sleep(&self, ms: f64) -> bool {
+        let end = Instant::now() + Duration::from_secs_f64(ms.clamp(0.0, 60_000.0) / 1000.0);
+        loop {
+            if self.stop.load(Ordering::SeqCst) {
+                return false;
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return true;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(20)));
+        }
+    }
+    /// The calls both sides have.
+    fn common(&self, func: &str, args: &[HostValue]) -> Result<HostValue, String> {
+        match (func, args.first()) {
+            ("sleep", Some(HostValue::Number(ms))) => {
+                self.sleep(*ms);
+                Ok(HostValue::Undefined)
+            }
+            ("monotonicNow", _) => Ok(HostValue::Number(self.started.elapsed().as_secs_f64() * 1000.0)),
+            _ => Err(format!("$262.agent.{func}: argumente nepotrivite")),
+        }
+    }
+    fn start(self: &Arc<Agents>, source: String) {
+        let (inbox, mail) = mpsc::channel();
+        let (ready, running) = mpsc::channel();
+        self.inboxes.lock().unwrap().push(inbox);
+        let me = self.clone();
+        let t = std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
+            let _ = ready.send(());
+            run_agent(me, &source, mail);
+        });
+        if t.is_ok() {
+            let _ = running.recv();
+        }
+    }
+    fn broadcast(&self, args: &[HostValue]) {
+        let (ack, acks) = mpsc::channel();
+        let get = |i: usize| args.get(i).cloned().unwrap_or(HostValue::Undefined);
+        let sent = self.inboxes.lock().unwrap().iter().filter(|b| b.send((get(0), get(1), ack.clone())).is_ok()).count();
+        for _ in 0..sent {
+            let _ = acks.recv_timeout(Duration::from_secs(10));
+        }
+    }
+}
+
+struct AgentHost {
+    agents: Arc<Agents>,
+    receiver: Option<u32>,
+    left: bool,
+}
+
+impl Host for AgentHost {
+    fn now_ms(&mut self) -> f64 {
+        clock_ms()
+    }
+    fn can_block(&mut self) -> bool {
+        true
+    }
+    fn pause(&mut self, ms: f64) -> bool {
+        self.agents.sleep(ms)
+    }
+    fn host_get(&mut self, _obj: u64, key: &str) -> Option<HostValue> {
+        agent_function(key)
+    }
+    fn host_call(&mut self, func: u64, _this: Option<u64>, args: &[HostValue]) -> Result<HostValue, String> {
+        let name = AGENT_API.get(func as usize).copied().unwrap_or("");
+        match (name, args.first()) {
+            ("receiveBroadcast", Some(HostValue::JsObject(f))) => self.receiver = Some(*f),
+            ("report", Some(v)) => self.agents.reports.lock().unwrap().push_back(host_text(v)),
+            ("leaving", _) => self.left = true,
+            _ => return self.agents.common(name, args),
+        }
+        Ok(HostValue::Undefined)
+    }
+}
+
+fn agent_function(key: &str) -> Option<HostValue> {
+    AGENT_API.iter().position(|n| *n == key).map(|i| HostValue::Function(i as u64))
+}
+
+/// String(v) for the values a report may carry.
+fn host_text(v: &HostValue) -> String {
+    match v {
+        HostValue::String(s) => s.clone(),
+        HostValue::Number(n) if n.is_nan() => "NaN".into(),
+        HostValue::Number(n) if n.is_infinite() => if *n > 0.0 { "Infinity".into() } else { "-Infinity".into() },
+        HostValue::Number(n) => format!("{n}"),
+        HostValue::Bool(b) => format!("{b}"),
+        HostValue::Null => "null".into(),
+        HostValue::Undefined => "undefined".into(),
+        _ => "[object Object]".into(),
+    }
+}
+
+fn clock_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0).floor()
+}
+
+/// The life of an agent: its script, one broadcast, then its jobs until it leaves.
+fn run_agent(agents: Arc<Agents>, source: &str, mail: mpsc::Receiver<Broadcast>) {
+    let limits = Limits { max_steps: AGENT_STEPS, max_memory_bytes: 256 << 20, ..Limits::default() };
+    let mut e = Engine::new(AgentHost { agents: agents.clone(), receiver: None, left: false }, limits);
+    e.enable_test262_host();
+    e.define_host_global("__agent", 1);
+    let ran = e.eval_script(AGENT_PRELUDE, "agent").and_then(|_| e.eval_script(source, "agent")).and_then(|_| e.run_jobs());
+    if let Err(x) = ran {
+        agents.reports.lock().unwrap().push_back(format!("agent: {x:?}"));
+        return;
+    }
+    if let Some(f) = e.host().receiver {
+        e.keep_alive(f);
+        while !agents.stop.load(Ordering::SeqCst) {
+            let Ok((memory, number, ack)) = mail.recv_timeout(Duration::from_millis(50)) else { continue };
+            let _ = ack.send(());
+            if let Err(x) = e.call_js(f, &[memory, number]).and_then(|_| e.run_jobs()) {
+                agents.reports.lock().unwrap().push_back(format!("agent: {x:?}"));
+            }
+            break;
+        }
+    }
+    while e.has_waits() && !e.host().left && agents.sleep(1.0) && e.run_jobs().is_ok() {}
 }
 
 impl Host for TestHost {
     fn now_ms(&mut self) -> f64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0).floor()
+        clock_ms()
+    }
+    fn can_block(&mut self) -> bool {
+        self.can_block
+    }
+    fn pause(&mut self, ms: f64) -> bool {
+        self.agents.sleep(ms)
+    }
+    fn host_get(&mut self, _obj: u64, key: &str) -> Option<HostValue> {
+        agent_function(key)
+    }
+    fn host_call(&mut self, func: u64, _this: Option<u64>, args: &[HostValue]) -> Result<HostValue, String> {
+        let name = AGENT_API.get(func as usize).copied().unwrap_or("");
+        match (name, args.first()) {
+            ("start", Some(HostValue::String(src))) => self.agents.start(src.clone()),
+            ("broadcast", _) => self.agents.broadcast(args),
+            ("getReport", _) => return Ok(self.agents.reports.lock().unwrap().pop_front().map_or(HostValue::Null, HostValue::String)),
+            _ => return self.agents.common(name, args),
+        }
+        Ok(HostValue::Undefined)
     }
     fn print(&mut self, text: &str) {
         self.printed.push_str(text);
@@ -300,6 +470,12 @@ impl Host for TestHost {
         let path = std::fs::canonicalize(base.join(specifier)).ok()?;
         let src = std::fs::read_to_string(&path).ok()?;
         Some((path.to_string_lossy().into_owned(), src))
+    }
+    fn load_module_bytes(&mut self, specifier: &str, referrer: &str) -> Option<(String, Vec<u8>)> {
+        let base = Path::new(referrer).parent().map(|p| p.to_path_buf()).unwrap_or_else(|| self.dir.clone());
+        let path = std::fs::canonicalize(base.join(specifier)).ok()?;
+        let data = std::fs::read(&path).ok()?;
+        Some((path.to_string_lossy().into_owned(), data))
     }
 }
 
@@ -363,9 +539,25 @@ fn run_mode(
     cache: &mut HashMap<String, String>,
 ) -> (String, String) {
     let limits = Limits { max_steps: 50_000_000, max_memory_bytes: 256 << 20, ..Limits::default() };
-    let host = TestHost { printed: String::new(), dir: path.parent().unwrap_or(root).to_path_buf() };
+    let agents = Agents::new();
+    let dir = path.parent().unwrap_or(root).to_path_buf();
+    let host = TestHost { printed: String::new(), dir, can_block: !flag(meta, "CanBlockIsFalse"), agents: agents.clone() };
     let mut engine = Engine::new(host, limits);
     engine.enable_test262_host();
+    if src.contains("$262.agent") {
+        engine.define_host_global("__agent", 1);
+        if let Err(e) = engine.eval_script(AGENT_PRELUDE, "agent") {
+            return err_text(&e);
+        }
+    }
+    // However the test ends, its agents stop.
+    struct Stop(Arc<Agents>);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            self.0.stop.store(true, Ordering::SeqCst);
+        }
+    }
+    let _stop = Stop(agents);
     let source = if strict { format!("\"use strict\";\n{src}") } else { src.to_string() };
     let name = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().into_owned();
 
@@ -416,7 +608,11 @@ fn run_mode(
     }
 
     let r = if module { engine.eval_module(&source, &name) } else { engine.eval_script(&source, &name) };
-    let r = r.and_then(|_| engine.run_jobs());
+    let mut r = r.and_then(|_| engine.run_jobs());
+    // Atomics.waitAsync: the jobs go on when another agent notifies or the time is over.
+    while r.is_ok() && engine.has_waits() && !engine.host().printed.contains("Test262:Async") && engine.host_mut().pause(1.0) {
+        r = engine.run_jobs();
+    }
 
     if let Some(phase) = &meta.negative_phase {
         let want = meta.negative_type.clone().unwrap_or_default();
