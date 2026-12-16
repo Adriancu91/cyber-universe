@@ -1,7 +1,7 @@
 //! The common layer for files: paths, errors, the `FileSystem` interface and the mount table.
 //! Every path is absolute (`/bin/hello`); a file system mounted at `/disk` sees `/disk/a.txt` as `/a.txt`.
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -93,29 +93,50 @@ pub fn components(path: &str) -> Result<Vec<&str>, FsError> {
     Ok(parts)
 }
 
-struct Mount {
-    at: Vec<String>,
+/// P6-512: one mounted file system with its own lock. An operation on one disk does not wait for another disk: at the
+/// 1.6 run a write to the stick never came back, and with one lock for all of them the own disk stopped too.
+struct Volume {
+    busy: crate::sched::Mutex<()>,
     fs: Box<dyn FileSystem>,
 }
 
+struct Mount {
+    at: Vec<String>,
+    vol: Arc<Volume>,
+}
+
+/// The mount table. Held only to find a volume, never during an operation on a disk.
 static MOUNTS: crate::sched::Mutex<Vec<Mount>> = crate::sched::Mutex::new(Vec::new());
+
+/// The volume that holds `parts` (longest matching mount point), and how many of the parts are its mount point.
+fn find(parts: &[&str]) -> Result<(Arc<Volume>, usize), FsError> {
+    let mounts = MOUNTS.lock();
+    let m = mounts
+        .iter()
+        .filter(|m| m.at.len() <= parts.len() && m.at.iter().zip(parts).all(|(a, b)| a == b))
+        .max_by_key(|m| m.at.len())
+        .ok_or(FsError::NotFound)?;
+    Ok((m.vol.clone(), m.at.len()))
+}
 
 /// P6-98: no file-system operation is under way right now (for the panic handler, which must never wait for a lock).
 pub fn idle() -> bool {
-    MOUNTS.try_lock().is_some()
+    MOUNTS.try_lock().is_some_and(|mounts| mounts.iter().all(|m| m.vol.busy.try_lock().is_some()))
 }
 
-/// P6-146 (C-158 point 7): flushes every mounted file system (the disk caches), without waiting for the lock: `None`
-/// when a file-system operation is under way (a restart in the middle of a write skips the flush and says so).
-/// Otherwise one `(mount point, result)` per mount.
-pub fn flush_all() -> Option<Vec<(String, Result<(), FsError>)>> {
+/// P6-146 (C-158 point 7): flushes every mounted file system (the disk caches), without waiting for a lock: one
+/// `(mount point, result)` per mount, the result `None` when an operation is under way on that one (P6-512: the others
+/// are still flushed). `None` for all = the mount table itself is taken.
+#[allow(clippy::type_complexity)]
+pub fn flush_all() -> Option<Vec<(String, Option<Result<(), FsError>>)>> {
     let mounts = MOUNTS.try_lock()?;
     Some(
         mounts
             .iter()
             .map(|m| {
                 let at = if m.at.is_empty() { String::from("/") } else { alloc::format!("/{}", m.at.join("/")) };
-                (at, m.fs.flush())
+                let free = m.vol.busy.try_lock();
+                (at, free.map(|_held| m.vol.fs.flush()))
             })
             .collect(),
     )
@@ -138,13 +159,13 @@ pub fn writable(at: &str) -> bool {
     if parts.is_empty() {
         return false;
     }
-    MOUNTS.lock().iter().any(|m| m.at.iter().map(String::as_str).eq(parts.iter().copied()) && m.fs.writable())
+    MOUNTS.lock().iter().any(|m| m.at.iter().map(String::as_str).eq(parts.iter().copied()) && m.vol.fs.writable())
 }
 
 /// Makes `fs` visible at the directory `at` (`/` for the root file system).
 pub fn mount(at: &str, fs: Box<dyn FileSystem>) -> Result<(), FsError> {
     let at: Vec<String> = components(at)?.into_iter().map(String::from).collect();
-    MOUNTS.lock().push(Mount { at, fs });
+    MOUNTS.lock().push(Mount { at, vol: Arc::new(Volume { busy: crate::sched::Mutex::new(()), fs }) });
     Ok(())
 }
 
@@ -152,31 +173,18 @@ pub fn mount(at: &str, fs: Box<dyn FileSystem>) -> Result<(), FsError> {
 /// on different file systems.
 pub fn with_fs2<R>(a: &str, b: &str, f: impl FnOnce(&dyn FileSystem, &[&str], &[&str]) -> Result<R, FsError>) -> Result<R, FsError> {
     let (pa, pb) = (components(a)?, components(b)?);
-    let mounts = MOUNTS.lock();
-    let best = |parts: &[&str]| {
-        mounts
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.at.len() <= parts.len() && m.at.iter().zip(parts).all(|(x, y)| x == y))
-            .max_by_key(|(_, m)| m.at.len())
-            .map(|(i, _)| i)
-    };
-    let (ia, ib) = (best(&pa).ok_or(FsError::NotFound)?, best(&pb).ok_or(FsError::NotFound)?);
-    if ia != ib {
+    let ((va, na), (vb, nb)) = (find(&pa)?, find(&pb)?);
+    if !Arc::ptr_eq(&va, &vb) {
         return Err(FsError::InvalidPath);
     }
-    let m = &mounts[ia];
-    f(m.fs.as_ref(), &pa[m.at.len()..], &pb[m.at.len()..])
+    let _busy = va.busy.lock();
+    f(va.fs.as_ref(), &pa[na..], &pb[nb..])
 }
 
 /// Runs `f` with the file system that holds `path` (longest matching mount point) and the path inside it.
 pub fn with_fs<R>(path: &str, f: impl FnOnce(&dyn FileSystem, &[&str]) -> Result<R, FsError>) -> Result<R, FsError> {
     let parts = components(path)?;
-    let mounts = MOUNTS.lock();
-    let best = mounts
-        .iter()
-        .filter(|m| m.at.len() <= parts.len() && m.at.iter().zip(&parts).all(|(a, b)| a == b))
-        .max_by_key(|m| m.at.len())
-        .ok_or(FsError::NotFound)?;
-    f(best.fs.as_ref(), &parts[best.at.len()..])
+    let (vol, n) = find(&parts)?;
+    let _busy = vol.busy.lock();
+    f(vol.fs.as_ref(), &parts[n..])
 }

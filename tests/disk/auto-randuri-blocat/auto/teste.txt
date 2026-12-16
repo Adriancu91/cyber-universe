@@ -1,0 +1,3 @@
+# lista de test P6-512 (scenariul auto-randuri-blocat): o scriere pe stick care nu se mai intoarce, dupa o rulare lunga
+ceas 5
+test-placa-sim --sim-randuri-blocat

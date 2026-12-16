@@ -5,8 +5,9 @@ set -uo pipefail
 IMG="${1:?disk image}"
 source "$(dirname "${BASH_SOURCE[0]}")/qemu-common.sh"
 STICK="${STICK_IMG:?stick image}"
-W="$BUILD/auto-randuri.tmp"; rm -rf "$W"; mkdir -p "$W"
-t="[after-auto-randuri]"
+BLOCAT="${BLOCAT:-}"   # set by after-auto-randuri-blocat.sh (P6-512)
+W="$BUILD/auto-randuri${BLOCAT:+-blocat}.tmp"; rm -rf "$W"; mkdir -p "$W"
+t="[after-auto-randuri${BLOCAT:+-blocat}]"
 m() { MTOOLS_SKIP_CHECK=1 "$@"; }
 die() { echo "$t EȘUAT: $*"; exit 1; }
 names() { m mdir -b -i "$1@@1M" ::/raport 2>/dev/null | sed 's#.*/##' | tr -d '\r' | grep . ; }
@@ -22,15 +23,24 @@ names "$STICK" | grep -q 'randuri-513' && die "stick-ul trebuia să refuze scrie
 get "$IMG" "$rows" "$W/rows" && get "$IMG" "$signs" "$W/signs" || die "nu pot citi fișierele de pe disc"
 [[ "$(grep -c 'pas-lung ' "$W/rows")" == 5010 ]] || die "rânduri lipsă: $(grep -c 'pas-lung ' "$W/rows") din 5010"
 grep -q 'pas-lung 50100: ' "$W/rows" || die "ultimul rând lipsește"
-for want in "urmeaza copia pe stick" "copia pe stick NU s-a scris" "eliberez memoria pasilor" "memoria pasilor eliberata" "testul s-a intors (rezultat lant: toti pasii au trecut"; do
+wants=("urmeaza copia pe stick" "copia pe stick NU s-a scris" "eliberez memoria pasilor" "memoria pasilor eliberata" "testul s-a intors (rezultat lant: toti pasii au trecut")
+[[ -n "$BLOCAT" ]] && wants=("urmeaza copia pe stick" "alt fir: discul propriu raspunde, desi stick-ul e blocat")
+for want in "${wants[@]}"; do
     grep -qF "$want" "$W/signs" || { cat "$W/signs"; die "semnele nu au: $want"; }
 done
 rep="$(m mdir -b -i "$IMG@@1M" ::/auto 2>/dev/null | tr -d '\r' | grep -E '/raport-' | head -1)"
-grep -qF "REZULTAT TEST PLACA: rezultat lant: toti pasii au trecut" < <(m mtype -i "$IMG@@1M" "::${rep#::}") || die "lista nu a ajuns la REZULTAT"
+[[ -n "$BLOCAT" ]] || grep -qF "REZULTAT TEST PLACA: rezultat lant: toti pasii au trecut" < <(m mtype -i "$IMG@@1M" "::${rep#::}") || die "lista nu a ajuns la REZULTAT"
 
-# 2. The next boot, with another list (the same build, disk and stick; the stick writes again).
-printf 'ceas 5\nuptime\n' > "$W/teste.txt"
-m mcopy -o -i "$IMG@@1M" "$W/teste.txt" ::/auto/teste.txt || die "lista a doua"
+# 2. The next boot, with another list (the same build, disk and stick; the stick writes again). After a cut list
+# (BLOCAT) the same list is still there: it is noted INTRERUPT and not run, but the rows are copied.
+expects=(--expect "randuri ramase pe discul propriu, copiate acum pe stick (P6-510): /usb/raport/")
+if [[ -z "$BLOCAT" ]]; then
+    printf 'ceas 5\nuptime\n' > "$W/teste.txt"
+    m mcopy -o -i "$IMG@@1M" "$W/teste.txt" ::/auto/teste.txt || die "lista a doua"
+    expects+=(--expect "auto: [1/1] uptime")
+else
+    expects+=(--expect "auto: rularea trecuta a fost INTRERUPTA")
+fi
 find_ovmf || exit 1
 iso="$BUILD/cyber-universe-test-test-auto.iso"
 export DISK_IMG="$IMG"
@@ -41,8 +51,8 @@ for a in "${all[@]}"; do
     args+=("$a")
 done
 args+=(-device qemu-xhci -drive "if=none,id=stk,format=raw,snapshot=off,file=$STICK" -device usb-storage,drive=stk)
-python3 "$ROOT/tools/qemutest.py" --iso "$iso" --log "$BUILD/serial-auto-randuri-2.log" --timeout 120 --expect-exit reset \
-    --expect "randuri ramase pe discul propriu, copiate acum pe stick (P6-510): /usb/raport/" --expect "auto: [1/1] uptime" --expect "auto: repornesc" \
+python3 "$ROOT/tools/qemutest.py" --iso "$iso" --log "$W/serial-2.log" --timeout 120 --expect-exit reset \
+    "${expects[@]}" --expect "auto: repornesc" \
     -- "${args[@]}" || die "a doua pornire"
 for f in "$rows" "$signs"; do
     get "$STICK" "$f" "$W/stick" 2>/dev/null || die "$f nu a ajuns pe stick"
@@ -52,5 +62,6 @@ for f in "$rows" "$signs"; do
 done
 reps="$(m mdir -b -i "$IMG@@1M" ::/auto 2>/dev/null | tr -d '\r' | grep -E '/raport-')"
 found=0; while read -r r; do m mtype -i "$IMG@@1M" "::${r#::}" | grep -qF "inainte de lista: randuri ramase pe discul propriu, copiate acum" && found=1; done <<<"$reps"
-(( found )) || die "raportul celei de-a doua liste nu spune de copiere"
+[[ -n "$BLOCAT" ]] || (( found )) || die "raportul celei de-a doua liste nu spune de copiere"
+[[ -n "$BLOCAT" ]] && { echo "$t ok: stick-ul blocat nu a oprit discul propriu; 5010 rânduri întregi, copiate pe stick la pornirea următoare"; exit 0; }
 echo "$t ok: 5010 rânduri întregi pe discul propriu cu stick-ul blocat, lista la REZULTAT, copiate pe stick la pornirea următoare"

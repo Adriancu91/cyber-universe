@@ -23,6 +23,8 @@ Reguli:
 - [x] **P6-510** (predarea PRIORITARĂ Cyber-GPU, nota `C-201_jurnalul_gol`) rândurile unei rulări lungi întâi pe discul propriu (`/disk/raport`), apoi pe
   stick; semnele de după și ele; ce n-a ajuns pe stick se copiază la lista următoare sau înainte de `trimite`. QEMU `auto-randuri` (stick-ul refuză
   scrierile, două porniri) + 12. Plan: `docs/plans/P6-510.md`.
+- [x] **P6-512** (aceeași notă Cyber-GPU, sfârșitul §2) un lacăt pe fiecare disc: o scriere pe stick care nu se mai întoarce nu mai oprește discul propriu și
+  restul OS-ului. QEMU `auto-randuri-blocat` (pică pe codul vechi) + 23 de scenarii. Plan: `docs/plans/P6-512.md`.
 - [x] **P6-511** (C-199, a paisprezecea PREDARE Navigator, hub `ebab16237`) `js/` + `pagina/` la zi (`WebAssembly`, desenele SVG din scripturi,
   animațiile SVG, `fetchLater`); teste proprii 50 + 66. test262 nerulat de noi. Nelegate de `web/`. Plan: `docs/plans/P6-511.md`.
 - [x] **P6-509** (roșu pe bancul TUF, `e598741` și `bbbfde1`) repornirea de la distanță așteaptă ca telefonul să primească răspunsul (cel mult 5 s);

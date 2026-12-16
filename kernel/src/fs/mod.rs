@@ -380,9 +380,16 @@ pub fn flush(path: &str) -> Result<(), FsError> {
 /// P6-146 (C-158 point 7): flushes every mounted disk before a restart; returns one line for the log.
 pub fn flush_all() -> String {
     match vfs::flush_all() {
-        None => String::from("golirea discurilor: sarita (o scriere e in curs)"),
+        None => String::from("golirea discurilor: sarita (tabelul discurilor e ocupat)"),
         Some(r) => {
-            let bad: Vec<String> = r.iter().filter_map(|(at, x)| x.err().map(|e| format!("{} ({})", at, e.message()))).collect();
+            let bad: Vec<String> = r
+                .iter()
+                .filter_map(|(at, x)| match x {
+                    None => Some(format!("{} (o scriere sau o citire e in curs)", at)), // P6-512: only this one is skipped
+                    Some(Ok(())) => None,
+                    Some(Err(e)) => Some(format!("{} ({})", at, e.message())),
+                })
+                .collect();
             if bad.is_empty() {
                 format!("golirea discurilor: {} sisteme de fisiere golite", r.len())
             } else {

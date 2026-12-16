@@ -99,6 +99,15 @@ pub fn test_unknown_sync(on: bool) {
     TEST_UNKNOWN_SYNC.store(on, core::sync::atomic::Ordering::Relaxed);
 }
 
+/// P6-512, test builds: a write to the stick never comes back (the thread that asked sleeps for ever, its locks held).
+#[cfg(feature = "qemu-test")]
+static TEST_HANG_WRITES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "test-auto")]
+pub fn test_hang_writes() {
+    TEST_HANG_WRITES.store(true, core::sync::atomic::Ordering::Relaxed);
+}
+
 /// P6-510, test builds: the stick refuses every write (reads still work).
 #[cfg(feature = "qemu-test")]
 static TEST_REFUSE_WRITES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
@@ -406,6 +415,10 @@ impl BlockDevice for UsbDisk {
     fn write(&self, lba: u64, buf: &[u8]) -> Result<(), BlockError> {
         if crate::acasa::guest() {
             return Err(BlockError::ReadOnly); // P6-TUF-81: the guest mode writes nowhere
+        }
+        #[cfg(feature = "qemu-test")]
+        while TEST_HANG_WRITES.load(core::sync::atomic::Ordering::Relaxed) {
+            crate::sched::sleep_ms(1000);
         }
         #[cfg(feature = "qemu-test")]
         if TEST_REFUSE_WRITES.load(core::sync::atomic::Ordering::Relaxed) {

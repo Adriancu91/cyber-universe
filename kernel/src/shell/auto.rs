@@ -770,7 +770,13 @@ fn board_test_sim(line: &str) -> Option<Result<String, String>> {
         Some(r) => (r, true),
         None => (rest, false),
     };
-    SIM_ROWS.store(rows, Ordering::SeqCst);
+    // P6-512: `--sim-randuri-blocat` = the same, but the stick's write never comes back.
+    let (rest, hang) = match rest.trim_end().strip_suffix("--sim-randuri-blocat") {
+        Some(r) => (r, true),
+        None => (rest, false),
+    };
+    SIM_HANG.store(hang, Ordering::SeqCst);
+    SIM_ROWS.store(rows || hang, Ordering::SeqCst);
     SIM_FAIL.store(fail, Ordering::SeqCst);
     SIM_E10.store(e10, Ordering::SeqCst);
     let parsed = super::ciclu::board_command(&format!("test-placa{}", rest))?;
@@ -784,6 +790,8 @@ fn board_test_sim(line: &str) -> Option<Result<String, String>> {
 #[cfg(feature = "test-auto")]
 static SIM_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[cfg(feature = "test-auto")]
+static SIM_HANG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "test-auto")]
 static SIM_ROWS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[cfg(feature = "test-auto")]
 static SIM_E10: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
@@ -794,8 +802,20 @@ fn sim_chain(i9: &str, nth: usize) -> (String, String) {
     let fail = SIM_FAIL.swap(false, Ordering::SeqCst);
     let mut text = format!("(SIMULARE: test-placa-sim, I9 {})\n", i9);
     if SIM_ROWS.swap(false, Ordering::SeqCst) {
-        progress("#513: pasii s-au oprit (SIMULARE); de aici stick-ul refuza orice scriere");
-        crate::drivers::usb::storage::test_refuse_writes(true);
+        if SIM_HANG.swap(false, Ordering::SeqCst) {
+            progress("#513: pasii s-au oprit (SIMULARE); de aici o scriere pe stick nu se mai intoarce");
+            crate::drivers::usb::storage::test_hang_writes();
+            // The list's thread stays in that write; another thread must still reach the own disk (P6-512), then the
+            // safety clock restarts the machine.
+            DEADLINE_MS.store(crate::time::uptime_ms().unwrap_or(0) + 12_000, Ordering::Relaxed);
+            crate::sched::spawn_system(|| {
+                crate::sched::sleep_ms(6_000);
+                progress("alt fir: discul propriu raspunde, desi stick-ul e blocat (P6-512)");
+            });
+        } else {
+            progress("#513: pasii s-au oprit (SIMULARE); de aici stick-ul refuza orice scriere");
+            crate::drivers::usb::storage::test_refuse_writes(true);
+        }
         let mut rows: Vec<String> = (1..=5010).map(|k| format!("gpu0: kronos --gpu: antrenare #513 (SIMULARE): pas-lung {}: pierderea 1.{:04}", k * 10, k)).collect();
         let saved = super::randuri::save(true, &rows);
         progress(&format!("#513: {}", saved));
