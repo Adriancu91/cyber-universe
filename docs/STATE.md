@@ -6,18 +6,16 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-16 02:35 RO** — sesiune programată, fără Adrian. CI roșu, **P6-488** (`575cf331`), nimic nou pentru placă, fără `[candidat]`:
-  - **CI 727, `despre`:** `println!` din programe trimitea rândul pe bucăți și nucleul a scris între ele. Acum un singur apel `write`
-    (tampon de 256 de octeți). `fire-1` verifică fără noroc (pică pe codul vechi). QEMU 9 / 9.
-  - **CI 726:** 42 / 42 de joburi de test verzi, dar **`os-726` NU există**: GitHub a refuzat publicarea (403), foarte probabil fiindcă
-    `34d500d` a schimbat `ci.yml` pe `main` în timpul rulării. Re-rularea nu ajută. Release-ul următor = rularea de noapte.
-    **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
-  - **CI 728** (`575cf331`) era la coadă la sfârșitul sesiunii. Nota centrului 02:55: A+B aprobată; `antrenare model-513` pus în lista D.
-    **Fără marcaj `[candidat]` până trec probele A–D.** Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
-- **2026-12-16 00:35 RO** — sesiune programată, fără Adrian. Două predări unite, nimic nou pentru placă:
-  - **P6-486** (`ac3c8b0`): `std::fs` + `std::path` de la laborator (`wip/tuf-std` `de41c2b`); QEMU 5 / 5.
-  - **P6-487** (`34d500d`): a șasea predare Navigator (hub `f213ab94`): `js/` la zi + crate-ul nou `pagina/` (`cyber_pagina`), cu pas de CI;
-    test262 48 954 / 48 974. Cifrele WPT nu le-am putut verifica (copia WPT nu e accesibilă sesiunii). Legarea de `web/` = laboratorul.
+- **2026-12-16 04:35 RO** — sesiune programată, fără Adrian. **CI 728 (`575cf331`) VERDE**; TUF verde pe `34d500d` (394). Nimic nou pentru placă:
+  - **P6-489** (`665238c23`): a șaptea predare Navigator (hub `971b3e0b`): `js/` + `pagina/` la zi; test262 48 954 / 48 974, teste proprii
+    38 + 24. Cifrele WPT sunt ale Navigatorului, neverificate. Nelegate de `web/` (laboratorul). `ci.yml` neatins.
+  - **CI 729** (`665238c23`) pornit la sfârșitul sesiunii. Rularea de noapte (Release) nu pornise până la 05:12.
+  - **Nota centrului 04:55:** probele din 16 dec dimineața NU se fac (centrul nu are acces la stick); listele A+B, C, D rămân valabile,
+    neschimbate. **Tot fără marcaj `[candidat]`**, ca `cand-708d` și `cand-708a` să rămână la Releases.
+- **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
+  foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
+  Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
+- **2026-12-16 00:35 RO** — **P6-486** (`ac3c8b0`, `std::fs` + `std::path`), **P6-487** (`34d500d`, a șasea predare Navigator). Detalii: jurnal.
   - **Nota centrului 15 dec 22:55** (listele 16 dec), citită în cod: A și B într-o singură pornire DOAR cu B (examenul pe procesor) întâi.
     După un test pe placă, paznicul pe nucleu rămâne armat și cere un rând de jurnal la cel mult 30 de minute; un examen lung și tăcut după
     el poate fi tăiat de o repornire. D scrie doar în `punct-proba.ck`. Listele: starea din hub.
@@ -62,7 +60,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 728 pe `575cf331` și Release-ul de noapte; (2) hotărârea lui Adrian pe rândul „paznicul și
+  **Sesiunea următoare:** (1) CI 729 pe `665238c23` și Release-ul de noapte; (2) hotărârea lui Adrian pe rândul „paznicul și
   examenele lungi” din Coadă; (3) releul laboratorului, când îi apare forma (2.3 c); (4) o predare nouă Navigator / laborator.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
