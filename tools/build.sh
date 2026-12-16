@@ -75,8 +75,13 @@ echo "[build] Construiesc programele office (K.G.B.)..."
 OFFICE_BIN="$BUILD/target-office/x86_64-cyber-user/release"
 OFFICE_PROGRAMS=(kgb-proba)
 # P6-TUF-89 (D-018): the programs built with Rust's real std (std-cyber/, tools/std-cyber.sh).
-"$ROOT/tools/std-cyber.sh"
-STD_PROGRAMS=(hello-std kgb-std calc-std pdf-std)
+# P6-505: the big proofs (kgb-std, calc-std, pdf-std: 25 MB of typst) only in the image of their own scenario. The root
+# is copied from the initrd into memory at every start, and nothing else starts them.
+STD_PROGRAMS=(hello-std)
+for p in kgb-std calc-std pdf-std; do
+    if [[ ",$EXTRA_FEATURES," == *",test-$p,"* ]]; then STD_PROGRAMS+=("$p"); fi
+done
+"$ROOT/tools/std-cyber.sh" "${STD_PROGRAMS[@]}"
 PROGRAMS=()
 # Programs named mod_* belong to modules (modules/*/module.toml), not to /bin.
 for src in "$ROOT"/user/src/bin/*.rs; do

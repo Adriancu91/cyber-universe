@@ -195,6 +195,7 @@ sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
   în el.
 
 ### Ce urmează
-- Pasul 6 e gata. Ce rămâne din P6-TUF-89 hotărăște sesiunea OS (unirea; `cyber_std` / `office/vendor`).
+- **Unit în `main` (sesiunea OS, 16 dec 2026).** `cyber_std` și `office/vendor` rămân: `office/kgb-proba` le folosește, iar o ștergere cere „da”-ul lui Adrian.
+- Pasul 6 e gata. `kgb-std`, `calc-std` și `pdf-std` intră doar în imaginea scenariului lor (P6-505).
 - După ce sesiunea OS unește pasul 5: `kgb-proba` (cu `cyber_std`) și `kgb-std` merg una lângă alta. Ce se șterge sau
   rămâne din `cyber_std` / `office/vendor` hotărăște sesiunea OS (nimic nu se șterge fără hotărâre).
