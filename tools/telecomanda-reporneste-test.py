@@ -2,6 +2,7 @@
 """The phone's side of the scenario `telecomanda-reporneste` (P6-496, PLAN-OS 2.6): through QEMU's port forward, `stare`
 with view only, `reporneste` refused without control, then control with the one-time password (the test build writes it
 on the serial port) and `reporneste` accepted: the answer arrives, then the machine restarts (the scenario's `reset`).
+P6-509: the last answer is read 2 s late, as on a slow phone; the OS must wait for our `gata` before the restart.
   telecomanda-reporneste-test.py <key file> <log file> <serial log>"""
 import importlib.util
 import os
@@ -22,9 +23,10 @@ def main():
     log = open(log_file, "w", buffering=1)
     ch = tc.connect("127.0.0.1", 12324, key, 90)
 
-    def ask(line, want, wait=30):
-        """Sends the line; the next `TXT ` answer with `want` (the frames meanwhile are not used)."""
+    def ask(line, want, wait=30, late=0):
+        """Sends the line; the next `TXT ` answer with `want` (the frames meanwhile are not used), read `late` s later."""
         ch.sendall(line.encode() + b"\n")
+        time.sleep(late)
         end = time.time() + wait
         while time.time() < end:
             try:
@@ -49,7 +51,8 @@ def main():
                     code = row.split("parola de test ", 1)[1].strip()[:8]
         time.sleep(0.3)
     ask("parola " + code, "CONTROL OK")
-    ask("reporneste", "REPORNESC")
+    ask("reporneste", "REPORNESC", late=2)
+    ch.sendall(b"gata\n")
     log.write("CLIENT: TOATE VERIFICARILE AU TRECUT\n")
 
 

@@ -6146,7 +6146,7 @@ fn test_recording() {
     let wav = fs::read_all("/disk/proba.wav").expect("test inregistrare: proba.wav lipseste");
     let data = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
     assert!(wav.starts_with(b"RIFF") && &wav[8..16] == b"WAVEfmt " && &wav[36..40] == b"data", "test inregistrare: antet WAV gresit");
-    assert!(wav.len() == 44 + data && (300_000..=420_000).contains(&data), "test inregistrare: {} octeti de sunet pentru 2 s", data);
+    assert!(wav.len() == 44 + data && (300_000..=384_000).contains(&data), "test inregistrare: {} octeti de sunet pentru 2 s", data);
     let marks = wav[44..].iter().filter(|&&b| b == 0xA5).count();
     assert!(marks * 100 < data, "test inregistrare: placa nu a scris sunetul ({} octeti 0xA5)", marks);
     serial_println!("test: inregistrare: {} octeti de sunet scrisi de placa", data);

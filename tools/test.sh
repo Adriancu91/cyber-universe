@@ -197,6 +197,12 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
         sleep 0.5
     fi
     python3 "$ROOT/tools/qemutest.py" "${PY[@]}" -- "${QARGS[@]}" && ok=1
+    # P6-509: `# asteapta: N` in before-<scenario>.sh = the helper ends by itself: it gets up to N s after QEMU ended
+    # (a loaded machine would otherwise kill it before its last line). The others are servers and are stopped at once.
+    if [[ -n "$helper" ]]; then
+        grace="$(sed -n 's/^# asteapta: \([0-9][0-9]*\).*/\1/p' "$ROOT/tools/before-$name.sh")"
+        for (( i = 0; i < ${grace:-0} * 10; i++ )); do kill -0 "$helper" 2>/dev/null || break; sleep 0.1; done
+    fi
     if [[ -n "$helper" ]]; then kill "$helper" 2>/dev/null; wait "$helper" 2>/dev/null; fi
     if (( ok )) && [[ -x "$ROOT/tools/after-$name.sh" ]]; then
         "$ROOT/tools/after-$name.sh" "$DISK_IMG" || ok=0

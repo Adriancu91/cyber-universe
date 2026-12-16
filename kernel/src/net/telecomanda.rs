@@ -39,7 +39,8 @@
 //! `lipeste <base64>` -> `TXT LIPIT` (then Ctrl+V in an app).
 //! P6-496 (PLAN-OS 2.6, the phone page's buttons): `stare` -> `TXT STARE: ` + one line (view only is enough: how long it
 //! runs, the version, the temperature, what the board does, the next automatic restart; no address, no name);
-//! `reporneste` -> `TXT REPORNESC`, the disks flushed, the restart: only with control on and the board free.
+//! `reporneste` -> `TXT REPORNESC`, the client's `gata` (or at most 5 s, P6-509), the disks flushed, the restart: only
+//! with control on and the board free.
 //!
 //! P6-491 (PLAN-OS 2.3 c): the same session also runs over the link the OS opens to the relay (`telecomanda_releu.rs`).
 //! The two ways share the key, the count of wrong keys with its pause, and the one session at a time.
@@ -91,6 +92,8 @@ const FILE_PIECE: usize = 48 << 10;
 const SECRET_WORDS: &[&str] = &["cheie", "token", "permite", "parola", "secret", ".key"];
 /// How long one frame may take to leave (a whole 2560×1440 screen of noise is ~15 MB).
 const SEND_MS: u64 = 60_000;
+/// P6-509: how long an accepted `reporneste` waits for the client to confirm the answer.
+const RESTART_WAIT_MS: u64 = 5_000;
 /// A session ends after this long (the client reconnects if it wants more).
 const SESSION_MS: u64 = 4 * 60 * 60_000;
 
@@ -554,6 +557,43 @@ fn send_msg(pipe: &mut dyn Pipe, ch: &mut Channel, body: &[u8]) -> Option<usize>
     pipe.send(&wire, SEND_MS).then_some(wire.len())
 }
 
+/// P6-509: before the restart, waits for the client to say it has the answer (`gata`, or it closes the connection), at
+/// most `limit_ms`: an acknowledged packet may still sit behind screen frames a slow phone has not read yet. Whatever
+/// else the client sends meanwhile is dropped.
+fn wait_goodbye(pipe: &mut dyn Pipe, ch: &mut Channel, inbox: &mut Vec<u8>, limit_ms: u64) -> &'static str {
+    let end = now_ms() + limit_ms;
+    let mut line = Vec::new();
+    loop {
+        loop {
+            match ch.open(inbox) {
+                Ok(Some(p)) => {
+                    for b in p {
+                        if b == b'\n' {
+                            if line.strip_suffix(b"\r").unwrap_or(&line) == b"gata" {
+                                return "clientul a primit raspunsul";
+                            }
+                            line.clear();
+                        } else if line.len() < LINE_MAX {
+                            line.push(b);
+                        }
+                    }
+                }
+                Ok(None) => break,
+                Err(_) => return "record stricat de la client",
+            }
+        }
+        if now_ms() >= end || inbox.len() > INBOX_MAX {
+            return "clientul nu a confirmat raspunsul";
+        }
+        match pipe.recv(100) {
+            Ok(d) if d.is_empty() => return "clientul a inchis conexiunea",
+            Ok(d) => inbox.extend_from_slice(&d),
+            Err(true) => {}
+            Err(false) => return "clientul a inchis conexiunea",
+        }
+    }
+}
+
 /// The viewer's session: frames out, `verifica` / `gata` in. Returns (frames sent, bytes sent, why it ended).
 fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, usize, &'static str) {
     let mut sent = 0usize;
@@ -628,8 +668,18 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
         }
         if control.restart {
             crate::warn!("telecomanda: repornire ceruta de la distanta, cu control");
-            sched::sleep_ms(500); // the answer reaches the client
-            crate::info!("telecomanda: {}; repornesc", crate::fs::flush_all());
+            let goodbye = wait_goodbye(pipe, ch, &mut inbox, RESTART_WAIT_MS);
+            // The wait is long enough for a command to start on the board from the keyboard: checked once more.
+            if let Some(why) = busy() {
+                control.restart = false;
+                crate::info!("telecomanda: nu mai repornesc: {}", why);
+                match send_msg(pipe, ch, format!("TXT REFUZAT: {} (nu mai repornesc)", why).as_bytes()) {
+                    Some(n) => sent += n,
+                    None => return (frames, sent, "clientul nu mai primeste"),
+                }
+                continue;
+            }
+            crate::info!("telecomanda: {}; {}; repornesc", goodbye, crate::fs::flush_all());
             crate::power::reboot(None);
         }
         // P6-460: the files asked with `trimite`, already checked by `Control::line`.

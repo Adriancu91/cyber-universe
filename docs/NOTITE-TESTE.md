@@ -42,6 +42,8 @@ Mutate neschimbate din `docs/STATE.md` la curățenia C-191 (8 dec 2026). Se cit
 - `disk=NUME.img` în coloana QEMU: discul de test e o copie nouă, marcată pentru scriere (`cyber.rw`), fără snapshot;
   `tests/disk/NUME/` (dacă există) se copiază în ea; după QEMU rulează `tools/after-<scenariu>.sh` (ex. `fsck.fat`).
 - Captura la alt moment decât TEST READY: coloana captură `fișier.png@rândul de pe serial`.
+- P6-509: un `tools/before-<scenariu>.sh` al cărui ajutor se termină singur (un client, nu un server) are un rând `# asteapta: N`:
+  `tools/test.sh` îi lasă N secunde după ieșirea QEMU; fără rând, ajutorul e oprit imediat.
 - Testele de interfață presupun ecran 1280×800 (QEMU) și ferestre centrate; cursorul pornește în mijlocul ecranului.
   Clicurile simulate din teste: `input::push_mouse`, tastele: `keyboard::push_key`; `ui::cursor()`/`ui::top_window()` ajută.
 - Meniul Start listează tot ce e în `/bin` (fără `desktop`): un program nou schimbă numărul de rânduri — actualizează

@@ -112,6 +112,8 @@ struct Recording {
     tmp: String,
     fd: i64,
     bytes: u64,
+    /// Where the sound ends (`inregistrare <secunde>`): nothing after it is written (P6-509).
+    limit: u64,
     started: u64,
     level: u32,
     loudest: u32,
@@ -142,7 +144,7 @@ impl Recording {
             });
         }
         println!("inregistrare: pornita, in {}", out);
-        Ok(Recording { out, tmp, fd, bytes: 0, started: now_ms(), level: 0, loudest: 0 })
+        Ok(Recording { out, tmp, fd, bytes: 0, limit: u64::MAX, started: now_ms(), level: 0, loudest: 0 })
     }
 
     /// Takes what the card captured and adds it to the temporary file.
@@ -150,6 +152,11 @@ impl Recording {
         // SAFETY: one thread; the only reference to BUF.
         let buf = unsafe { &mut *core::ptr::addr_of_mut!(BUF) };
         loop {
+            let room = (self.limit - self.bytes).min(CHUNK as u64) as usize;
+            if room == 0 {
+                return Ok(());
+            }
+            let buf = &mut buf[..room];
             let n = cyber_user::audio_record_read(buf).map_err(|e| format!("citirea sunetului: {}", error_text(e)))?;
             if n == 0 {
                 return Ok(());
@@ -218,8 +225,11 @@ fn terminal(seconds: &str, out: Option<&str>) -> i64 {
             return 1;
         }
     };
-    let end = r.started + secs * 1000;
-    while now_ms() < end {
+    // P6-509: the length is counted in sound, not on the clock: a slow disk made the file longer than asked. A card that
+    // gives less than real time gets 2 s more, then the file stays shorter.
+    r.limit = secs * RATE as u64 * FRAME as u64;
+    let end = r.started + secs * 1000 + 2000;
+    while r.bytes < r.limit && now_ms() < end {
         cyber_user::sleep_ms(50);
         if let Err(e) = r.pump() {
             println!("inregistrare: {}", e);

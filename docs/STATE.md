@@ -5,6 +5,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-16 22:35 RO** — sesiune programată, fără Adrian. **P6-509**: roșurile bancului TUF `telecomanda-reporneste` (`e598741`) și `inregistrare` (`bbbfde1`) reparate;
+  QEMU 5 / 5 scenarii. Împins cu `[skip ci]`, ca să nu anuleze CI 746 (`cc38aab`, în lucru): îl verifică rularea de noapte și bancul TUF.
 - **2026-12-16 20:35 RO** — sesiune programată, fără Adrian. Cererea centrului după 1.6 (C-201, 20:25: OS-ul s-a oprit după antrenare, înainte de raport):
   - **P6-506** (`6934539` = `cand-708g`, bun pe TUF): raportul nu mai stă după ecran. Cauza probabilă, **nedovedită**: 5 010 rânduri scrise pe ecran de două ori,
     pe un nucleu lent (~103 ms un rând la proba 2.4), peste ceasul de 5 minute de la ultimul pas. Nu explică de ce a tăcut și agentul.
@@ -17,15 +19,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - **P6-508** (`dd5c293`): a treisprezecea predare Navigator (hub `b312797f3`), teste proprii 41 + 63; test262 nerulat de noi.
   - Unite: **P6-TUF-95** (documentele suitei office în OS) și **P6-TUF-96** (`/bin/diapozitive`, vederea `.pptx`).
 - 2026-12-16 18:35 RO — **P6-TUF-89 pasul 6** unit, **P6-505**, **P6-504** (a douăsprezecea predare Navigator). Detalii: jurnal.
-- **2026-12-16 12:35 RO** — sesiune programată, fără Adrian. După proba 1.6, care n-a pornit (`cand-708a`, 11:23):
-  - **P6-498** (`d94c6dc`, `[candidat]`): rezerva de RAM sub 4 GiB ține cont de adunare (6 × 4 = 96 MiB, nu 72). Scenariul nou `ram-513`
-    (128 GiB, 1 GiB sub 4 GiB, ca workstation-ul) pică pe rezerva veche. Cererea 1.6 rescrisă în hub pe commit-ul acesta, aceeași listă.
-  - **P6-499**: jurnalele peste 1 MiB pleacă scurtate în hub; înainte `gh-trimite` ieșea mereu cu 1. „Firul 9 oprit -9” = agentul, oprit intenționat.
-  - **P6-500**: rândul cu tipul memoriei ecranului. În QEMU doar nucleul 0 scrie *write-combining*; celelalte scriu fără cache.
-  - **P6-501** (reparația lui P6-500): toate nucleele scriu ecranul *write-combining*. Ultimul commit de pe `main`, `[candidat]`; proba 2.4 reluată.
-  - **P6-TUF-89 pasul 4** (firele în `std`, `c730a09`) unit; QEMU `std-fire`, `std-fire-1`, `std-hello`, `fire`, `boot`.
-  - **`cand-708e` = `d94c6dc`, candidat bun pe TUF** (13:33, 12 scenarii): pe el merge 1.6. Scenariul lung `…-q8-adunare-4` trece și local (111 verificări).
-  - CI: 734 anulat de push-ul nou; rularea pentru vârful lui `main` (P6-501) acoperă tot de la `bbdcec6` (CI 732, verde) încoace.
+- 2026-12-16 12:35 RO — după proba 1.6 care n-a pornit: **P6-498** (`d94c6dc` = `cand-708e`, rezerva de RAM la 6 × 4), **P6-499**, **P6-500**, **P6-501**
+  (toate nucleele scriu ecranul *write-combining*, `39bb476` = `cand-708f`), **P6-TUF-89 pasul 4**. Detalii: jurnal.
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
   foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
   Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
