@@ -47,6 +47,11 @@ Pe Windows / Linux nu se schimbă nimic. În OS, `std` e `cyber_std`, cu acelea�
   #[cfg(target_os = "none")]
   let n = file.read_at(&mut buf[done..], off)?;   // respectiv file.write_at(buf, off)?
   ```
+- Pentru `std`-ul adevărat al OS-ului (ținta `x86_64-cyber`, `target_os = "cyber"`, P6-TUF-89 pasul 5), încă o ramură, la fel:
+  ```rust
+  #[cfg(target_os = "cyber")]
+  let n = std::os::cyber::fs::FileExt::read_at(file, &mut buf[done..], off)?;   // respectiv write_at(file, buf, off)?
+  ```
 - `replace` (`cfg(not(windows))`) rămâne neschimbat. Pe OS:
   - `fs::rename` peste un fișier existent face înlocuirea cu copie veche (`cyber_std::fs`);
   - `File::open(dosar)?.sync_all()` scrie tot ce e în așteptare pe disc.

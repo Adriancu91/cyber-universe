@@ -12,8 +12,15 @@ construiesc pentru OS. Programele `no_std` de azi (`user/`) rămân neschimbate.
   de la tastatură (pasul 2), `stiva` = stiva depășită oprește programul curat, `fisiere <folder>` = `std::fs` și
   `std::path` (pasul 3) într-un folder pe care îl face și apoi îl șterge.
   `fire` = firele, încuietorile și valorile `thread_local!` (pasul 4), 13 verificări.
+- `kgb-std/` — pasul 5 (scenariul `kgb-std`): aceleași teste K.G.B. ca `office/kgb-proba`, construite cu `std`:
+  - fără `cyber_std` și fără copiile adaptate din `office/vendor`; `zip` și `flate2` vin neschimbate de pe crates.io;
+  - cutiile K.G.B. sunt aceeași copie (`office/kgb`); pe `target_os = "cyber"` iau ramura de Linux, cu `std` obișnuit.
+    Singura diferență nouă: citirea / scrierea la o poziție (`std::os::cyber::fs::FileExt`, `office/kgb/PATCH.md`);
+  - `build.rs` e cel din `kgb-proba` (aceleași teste lăsate deoparte, cu același motiv).
 
 **De ce depinde:** `rustup` (instalează singur nightly-ul fixat + `rust-src`), `patch`, `user/user.ld`.
+Ce adaugă `std` doar pe acest OS: `std::os::cyber::fs::FileExt` (`read_at` / `write_at`, aceleași nume ca pe Unix).
+`SystemTime` are pas de o milisecundă: ceasul plăcii (pas de o secundă) e citit o dată, apoi crește cu timpul de la pornire.
 
 **Cum se testează:** `tools/build.sh` (îl cheamă pe `tools/std-cyber.sh`), apoi `tools/test.sh std-hello`.
 

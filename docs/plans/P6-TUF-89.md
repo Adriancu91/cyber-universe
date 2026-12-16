@@ -153,5 +153,24 @@ sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
   - 420 de fire (unite și neunite): memoria crește cu mai puțin de 200 MiB (fără refolosire ar fi 840 MiB).
 - Scenariile `std-fire` (4 nuclee) și `std-fire-1` (un nucleu) trec în QEMU.
 
+### Pasul 5 — gata (16 dec 2026, laboratorul TUF)
+- `std-cyber/kgb-std` = testele K.G.B. din `office/kgb-proba`, construite cu `std`:
+  - fără `cyber_std` și fără copiile adaptate din `office/vendor`; `zip` și `flate2` vin neschimbate de pe crates.io;
+  - cutiile K.G.B. sunt aceeași copie (`office/kgb`). Pe `target_os = "cyber"` iau ramura de Linux, cu `std` obișnuit
+    (inclusiv `tracing-subscriber` și `quick-xml`, care pe `cyber_std` nu mergeau);
+  - `build.rs` e cel din `kgb-proba`, inclus (aceleași teste lăsate deoparte, cu același motiv).
+- Ce a trebuit adăugat în `std`:
+  - `std::os::cyber::fs::FileExt` (`read_at` / `write_at`), plus o ramură de două rânduri în
+    `office/kgb/kgb-store/src/fsutil.rs` (scrisă în `office/kgb/PATCH.md`);
+  - `SystemTime` cu pas de o milisecundă (ceasul plăcii citit o dată, apoi + timpul de la pornire, ca în `cyber_std`):
+    K.G.B. ordonează copiile de siguranță după ora lor, iar multe se fac în aceeași secundă;
+  - **o greșeală a pasului 4, găsită aici:** pe un procesor, un fir care elibera și relua încuietoarea în buclă o
+    ținea aproape mereu, iar firele trezite nu mai ajungeau la rând (testul de concurență K.G.B. nu s-a terminat în
+    25 de minute). Leacul: după o trezire, firul care trezește își cedează rândul (`sys/sync/futex/cyber.rs`).
+- Scenariul `kgb-std` (QEMU, un procesor, discul FAT32): 145 de teste K.G.B. trec în 53 s (cu `cyber_std`: 135 s),
+  apoi depozitul și `.docx`-ul păstrate și recitite de alt program. `tools/after-kgb-std.sh` le verifică din Linux.
+
 ### Ce urmează
-- Pasul 5: `kgb-proba` construit cu `std` (aceleași teste, fără `cyber_std`).
+- Pasul 6: cutiile mari — `calamine` (foi de calcul), apoi `typst` (PDF), fiecare cu testul lui.
+- După ce sesiunea OS unește pasul 5: `kgb-proba` (cu `cyber_std`) și `kgb-std` merg una lângă alta. Ce se șterge sau
+  rămâne din `cyber_std` / `office/vendor` hotărăște sesiunea OS (nimic nu se șterge fără hotărâre).

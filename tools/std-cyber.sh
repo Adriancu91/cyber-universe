@@ -11,7 +11,7 @@ export LC_ALL=C.UTF-8
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/build/std-cyber"
 NIGHTLY="$(cat "$ROOT/std-cyber/NIGHTLY")"
-PROGRAMS=(hello-std)
+PROGRAMS=(hello-std kgb-std)
 
 rustup toolchain list | grep -q "^$NIGHTLY" || rustup toolchain install "$NIGHTLY" --profile minimal -c rust-src
 SRC="$(rustc +"$NIGHTLY" --print sysroot)/lib/rustlib/src/rust/library"

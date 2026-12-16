@@ -1,0 +1,28 @@
+[package]
+name = "kgb-std"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "P6-TUF-89 step 5: the K.G.B. tests of office/kgb-proba built with Rust's real std (no cyber_std, no office/vendor); scenario `kgb-std`"
+
+[dependencies]
+kgb-store = { path = "../../office/kgb/kgb-store" }
+kgb-core = { path = "../../office/kgb/kgb-core" }
+kgb-calc = { path = "../../office/kgb/modules/kgb-calc" }
+kgb-contracts = { path = "../../office/kgb/modules/kgb-contracts" }
+kgb-notes = { path = "../../office/kgb/modules/kgb-notes" }
+kgb-write = { path = "../../office/kgb/modules/kgb-write" }
+# The same versions as office/kgb-proba, from crates.io unchanged: with a real std nothing needs adapting.
+zip = { version = "9.4.1", default-features = false, features = ["deflate-flate2"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+base64 = "0.22.1"
+blake3 = { version = "1.8.7", features = ["pure"] }
+uuid = { version = "1.29.0", features = ["v4", "v5", "v7", "serde"] }
+getrandom = "0.4.3"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"

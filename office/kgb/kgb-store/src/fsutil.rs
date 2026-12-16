@@ -63,6 +63,8 @@ pub fn read_exact_at(file: &File, buf: &mut [u8], mut off: u64) -> io::Result<()
         let n = std::os::unix::fs::FileExt::read_at(file, &mut buf[done..], off)?;
         #[cfg(target_os = "none")] // Cyber Universe OS (PATCH.md)
         let n = file.read_at(&mut buf[done..], off)?;
+        #[cfg(target_os = "cyber")] // Cyber Universe OS, real std (PATCH.md)
+        let n = std::os::cyber::fs::FileExt::read_at(file, &mut buf[done..], off)?;
         if n == 0 {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short read"));
         }
@@ -80,6 +82,8 @@ pub fn write_all_at(file: &File, mut buf: &[u8], mut off: u64) -> io::Result<()>
         let n = std::os::unix::fs::FileExt::write_at(file, buf, off)?;
         #[cfg(target_os = "none")] // Cyber Universe OS (PATCH.md)
         let n = file.write_at(buf, off)?;
+        #[cfg(target_os = "cyber")] // Cyber Universe OS, real std (PATCH.md)
+        let n = std::os::cyber::fs::FileExt::write_at(file, buf, off)?;
         if n == 0 {
             return Err(io::Error::new(io::ErrorKind::WriteZero, "short write"));
         }
