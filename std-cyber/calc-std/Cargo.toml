@@ -1,0 +1,18 @@
+[package]
+name = "calc-std"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "P6-TUF-89 step 6: spreadsheets on Cyber Universe OS with crates.io crates unchanged (calamine reads .xlsx / .ods, rust_xlsxwriter writes .xlsx); scenario `calc-std`"
+
+[dependencies]
+calamine = { version = "0.40.0", default-features = false }
+rust_xlsxwriter = { version = "0.106.0", default-features = false }
+getrandom = "0.4.4"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"

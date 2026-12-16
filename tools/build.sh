@@ -76,7 +76,7 @@ OFFICE_BIN="$BUILD/target-office/x86_64-cyber-user/release"
 OFFICE_PROGRAMS=(kgb-proba)
 # P6-TUF-89 (D-018): the programs built with Rust's real std (std-cyber/, tools/std-cyber.sh).
 "$ROOT/tools/std-cyber.sh"
-STD_PROGRAMS=(hello-std kgb-std)
+STD_PROGRAMS=(hello-std kgb-std calc-std)
 PROGRAMS=()
 # Programs named mod_* belong to modules (modules/*/module.toml), not to /bin.
 for src in "$ROOT"/user/src/bin/*.rs; do

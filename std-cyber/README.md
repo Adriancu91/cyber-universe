@@ -17,6 +17,12 @@ construiesc pentru OS. Programele `no_std` de azi (`user/`) rămân neschimbate.
   - cutiile K.G.B. sunt aceeași copie (`office/kgb`); pe `target_os = "cyber"` iau ramura de Linux, cu `std` obișnuit.
     Singura diferență nouă: citirea / scrierea la o poziție (`std::os::cyber::fs::FileExt`, `office/kgb/PATCH.md`);
   - `build.rs` e cel din `kgb-proba` (aceleași teste lăsate deoparte, cu același motiv).
+- `calc-std/` — pasul 6 (scenariul `calc-std`): foi de calcul cu cutii de pe crates.io, neschimbate:
+  - `calamine` (MIT) citește un `.xlsx` și un `.ods` făcute pe calculator de `tools/calc-std-fisiere.py`
+    (XML-ul scris de noi după formatele publice; fișierele stau în `tests/disk/calc-std/foi/`);
+  - `rust_xlsxwriter` (MIT / Apache-2.0) scrie `/disk/calc-std.xlsx`, recitit apoi de `calamine` și de alt proces;
+  - `tools/after-calc-std.sh`: `fsck.fat` curat și foaia scrisă în OS deschisă din Linux.
+  Licențele celor ~60 de cutii: MIT / Apache-2.0 / Zlib / BSD-3 / Unicode, nimic GPL.
 
 **De ce depinde:** `rustup` (instalează singur nightly-ul fixat + `rust-src`), `patch`, `user/user.ld`.
 Ce adaugă `std` doar pe acest OS: `std::os::cyber::fs::FileExt` (`read_at` / `write_at`, aceleași nume ca pe Unix).

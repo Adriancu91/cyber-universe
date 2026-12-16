@@ -170,7 +170,17 @@ sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
 - Scenariul `kgb-std` (QEMU, un procesor, discul FAT32): 145 de teste K.G.B. trec în 53 s (cu `cyber_std`: 135 s),
   apoi depozitul și `.docx`-ul păstrate și recitite de alt program. `tools/after-kgb-std.sh` le verifică din Linux.
 
+### Pasul 6a — foile de calcul, gata (16 dec 2026, laboratorul TUF)
+- `std-cyber/calc-std`: `calamine` 0.40 (citire `.xlsx` / `.ods`) și `rust_xlsxwriter` 0.106 (scriere `.xlsx`), luate
+  neschimbate de pe crates.io; ~60 de cutii, nicio licență GPL. Nimic nou în `std`: s-au construit din prima.
+- Fișierele de probă le face `tools/calc-std-fisiere.py` pe calculator (XML scris de noi după ECMA-376 și OpenDocument
+  1.2, aceleași octeți la fiecare rulare), deci OS-ul citește fișiere pe care nu le-a făcut nicio cutie folosită aici:
+  text cu diacritice, număr, adevărat / fals, dată, formulă cu rezultatul păstrat, a doua foaie.
+- Scenariul `calc-std`: 11 verificări pe fiecare din cele trei fișiere (`.xlsx` străin, `.ods` străin, `.xlsx` scris
+  în OS), apoi alt proces recitește foaia scrisă. `tools/after-calc-std.sh`: `fsck.fat` curat și foaia deschisă din Linux.
+  Proba inversă: cu o valoare schimbată în fișierul străin, scenariul pică și spune care valoare.
+
 ### Ce urmează
-- Pasul 6: cutiile mari — `calamine` (foi de calcul), apoi `typst` (PDF), fiecare cu testul lui.
+- Pasul 6b: `typst` (PDF), cu testul lui.
 - După ce sesiunea OS unește pasul 5: `kgb-proba` (cu `cyber_std`) și `kgb-std` merg una lângă alta. Ce se șterge sau
   rămâne din `cyber_std` / `office/vendor` hotărăște sesiunea OS (nimic nu se șterge fără hotărâre).

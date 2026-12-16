@@ -704,6 +704,8 @@ fn run_tests() -> ! {
     test_std_fire();
     #[cfg(feature = "test-kgb-std")]
     test_kgb_std();
+    #[cfg(feature = "test-calc-std")]
+    test_calc_std();
 
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
@@ -3597,6 +3599,24 @@ fn test_kgb_std() {
     serial_println!("test: kgb-std: depozit scris de un program, recitit de altul");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: kgb-std OK");
+}
+
+/// P6-TUF-89 step 6: spreadsheets with crates.io crates unchanged over the real std (`/bin/calc-std`): calamine reads
+/// an .xlsx and an .ods made on the host, rust_xlsxwriter writes /disk/calc-std.xlsx, then another process reads it again.
+/// tools/after-calc-std.sh then runs fsck.fat and reads the written file from Linux.
+#[cfg(feature = "test-calc-std")]
+fn test_calc_std() {
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["calc-std"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/calc-std", &all).expect("test: /bin/calc-std");
+        proc::wait(id)
+    };
+    assert!(run(&[]) == 0, "test calc-std: foile de calcul cu std");
+    assert!(run(&["verifica", "/disk/calc-std.xlsx"]) == 0, "test calc-std: foaia recitita");
+    serial_println!("test: calc-std: foi de calcul citite si scrise in OS, cu std");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: calc-std OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
