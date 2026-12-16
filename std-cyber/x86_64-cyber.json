@@ -19,6 +19,5 @@
   },
   "static-position-independent-executables": true,
   "target-pointer-width": 64,
-  "os": "cyber",
-  "singlethread": true
+  "os": "cyber"
 }

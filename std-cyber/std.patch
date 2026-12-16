@@ -961,10 +961,10 @@ index a56030f..a7d8248 100644
          pub use generic::*;
 diff --git a/std/src/sys/pal/cyber/abi.rs b/std/src/sys/pal/cyber/abi.rs
 new file mode 100644
-index 0000000..0a20338
+index 0000000..42c8207
 --- /dev/null
 +++ b/std/src/sys/pal/cyber/abi.rs
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,151 @@
 +//! The system calls `std` uses and the program's first code (`_start`).
 +//! Numbers and meanings: kernel/src/syscall/README.md (cyber-universe repo); the same as the `cyber_user` library.
 +
@@ -991,6 +991,10 @@ index 0000000..0a20338
 +pub const SYS_SYNC: u64 = 34;
 +pub const SYS_SEEK: u64 = 55;
 +pub const SYS_TRUNCATE: u64 = 56;
++pub const SYS_THREAD_SPAWN: u64 = 37;
++pub const SYS_THREAD_JOIN: u64 = 38;
++pub const SYS_THREAD_EXIT: u64 = 39;
++pub const SYS_FUTEX: u64 = 58;
 +
 +/// Negative results the file calls give (the rest: `sys::io::error::cyber`).
 +pub const E_NOT_FOUND: i64 = -3;
@@ -1088,6 +1092,8 @@ index 0000000..0a20338
 +        unsafe { main(0, core::ptr::null()) }
 +    } else {
 +        let top = stack as usize + MAIN_STACK;
++        // The thread-local table of `main` is found by this stack (`tls`); slot 0 is free this early.
++        super::tls::claim(stack as usize, top, true);
 +        let code: i64;
 +        // SAFETY: switches rsp to the top of the new region (16-byte aligned, so `call` leaves it as a function
 +        // expects), calls `main(0, null)` there and comes back to the old stack, kept in a callee-saved register.
@@ -1112,15 +1118,16 @@ index 0000000..0a20338
 +}
 diff --git a/std/src/sys/pal/cyber/mod.rs b/std/src/sys/pal/cyber/mod.rs
 new file mode 100644
-index 0000000..aab43e2
+index 0000000..b2e84a7
 --- /dev/null
 +++ b/std/src/sys/pal/cyber/mod.rs
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,26 @@
 +//! Cyber Universe OS (P6-TUF-89, D-018): the platform layer of `std` over the OS system calls
 +//! (kernel/src/syscall/README.md in the cyber-universe repo). Written for the OS; not taken from another port.
 +#![forbid(unsafe_op_in_unsafe_fn)]
 +
 +pub mod abi;
++pub mod tls;
 +
 +use crate::io as std_io;
 +
@@ -1140,6 +1147,144 @@ index 0000000..aab43e2
 +
 +pub fn abort_internal() -> ! {
 +    abi::exit(134)
++}
+diff --git a/std/src/sys/pal/cyber/tls.rs b/std/src/sys/pal/cyber/tls.rs
+new file mode 100644
+index 0000000..bb53f72
+--- /dev/null
++++ b/std/src/sys/pal/cyber/tls.rs
+@@ -0,0 +1,132 @@
++//! The thread-local tables of a `std` program (P6-TUF-89 step 4).
++//!
++//! The kernel gives a thread no register or pointer of its own, so a thread is known by its stack: every stack of a
++//! `std` program is a region from SYS_MEM_MAP that `std` itself chose (the 2 MiB of `main`, the stacks of
++//! `sys::thread::cyber`). `SLOTS` hold (stack start, stack end, the values of the keys); a thread finds its slot by
++//! the stack pointer. Slot 0 is the main thread's, and also the answer when no range matches (`main` on the
++//! kernel's stack, when its own could not be mapped). The kernel runs at most 64 threads of a program, so a short
++//! scan is enough and nothing here allocates (TLS must not call the allocator).
++use crate::cell::UnsafeCell;
++use crate::sync::atomic::Ordering::{Acquire, Relaxed, Release};
++use crate::sync::atomic::{Atomic, AtomicUsize};
++
++pub type Key = usize;
++type Dtor = unsafe extern "C" fn(*mut u8);
++
++/// `thread_local!` variables of one program (std uses a few itself).
++const KEYS: usize = 128;
++/// The main thread + the kernel's 64 threads of a program.
++const SLOTS: usize = 65;
++/// `end` of a slot: free, or taken and being filled in.
++const FREE: usize = 0;
++const FILLING: usize = 1;
++
++struct Slot {
++    start: Atomic<usize>,
++    /// FREE, FILLING, or the end of the stack (published last, with Release).
++    end: Atomic<usize>,
++    /// Only the thread that owns the slot touches these, after `claim` cleared them before it started.
++    values: UnsafeCell<[*mut u8; KEYS]>,
++}
++
++// SAFETY: `values` of a slot belong to one thread at a time (see `claim` / `release`).
++unsafe impl Sync for Slot {}
++
++static SLOT_TABLE: [Slot; SLOTS] = [const {
++    Slot { start: AtomicUsize::new(0), end: AtomicUsize::new(FREE), values: UnsafeCell::new([crate::ptr::null_mut(); KEYS]) }
++}; SLOTS];
++
++/// Key 0 is the "not yet created" mark of `LazyKey`; real keys start at 1.
++static NEXT_KEY: Atomic<usize> = AtomicUsize::new(1);
++static DTORS: [Atomic<usize>; KEYS] = [const { AtomicUsize::new(0) }; KEYS];
++
++#[inline]
++fn stack_pointer() -> usize {
++    let sp: usize;
++    // SAFETY: only reads rsp.
++    unsafe { core::arch::asm!("mov {}, rsp", out(reg) sp, options(nomem, nostack, preserves_flags)) };
++    sp
++}
++
++/// The slot of the calling thread.
++#[inline]
++fn mine() -> &'static Slot {
++    let sp = stack_pointer();
++    for slot in SLOT_TABLE.iter() {
++        let end = slot.end.load(Acquire);
++        if end > FILLING && slot.start.load(Relaxed) <= sp && sp < end {
++            return slot;
++        }
++    }
++    &SLOT_TABLE[0]
++}
++
++/// Takes a slot for a thread whose stack is `start..end` before that thread starts (slot 0 only for `main`).
++/// `None` when every slot is taken.
++pub fn claim(start: usize, end: usize, main: bool) -> Option<usize> {
++    let range = if main { 0..1 } else { 1..SLOTS };
++    for i in range {
++        let slot = &SLOT_TABLE[i];
++        if slot.end.compare_exchange(FREE, FILLING, Acquire, Relaxed).is_ok() {
++            // SAFETY: FILLING makes this thread the only one that touches the slot until `end` is published.
++            unsafe { *slot.values.get() = [crate::ptr::null_mut(); KEYS] };
++            slot.start.store(start, Relaxed);
++            slot.end.store(end, Release);
++            return Some(i);
++        }
++    }
++    None
++}
++
++/// Gives the slot back (when the thread ends, or when it could not be started).
++pub fn release(index: usize) {
++    SLOT_TABLE[index].start.store(0, Relaxed);
++    SLOT_TABLE[index].end.store(FREE, Release);
++}
++
++pub fn create(dtor: Option<Dtor>) -> Key {
++    let key = NEXT_KEY.fetch_add(1, Relaxed);
++    if key >= KEYS {
++        rtabort!("too many thread_local! variables (the table of Cyber Universe OS holds {})", KEYS - 1);
++    }
++    DTORS[key].store(dtor.map_or(0, |d| d as usize), Release);
++    key
++}
++
++#[inline]
++pub unsafe fn set(key: Key, value: *mut u8) {
++    // SAFETY: the slot of the calling thread is only touched by it; `key` came from `create`, so it is < KEYS.
++    unsafe { (*mine().values.get())[key] = value };
++}
++
++#[inline]
++pub unsafe fn get(key: Key) -> *mut u8 {
++    // SAFETY: as in `set`.
++    unsafe { (*mine().values.get())[key] }
++}
++
++/// Runs the destructors of the calling thread's values (a destructor may set values again: up to four rounds, like
++/// POSIX). The slot stays the thread's until `release`.
++pub unsafe fn destroy_tls() {
++    let slot = mine();
++    for _ in 0..4 {
++        let mut any = false;
++        for key in 1..KEYS {
++            let dtor = DTORS[key].load(Acquire);
++            // SAFETY: only this thread touches its own values.
++            let value = unsafe { (*slot.values.get())[key] };
++            if dtor != 0 && !value.is_null() {
++                any = true;
++                // SAFETY: as above; the value is cleared before its destructor runs, as `std` expects.
++                unsafe { (*slot.values.get())[key] = crate::ptr::null_mut() };
++                // SAFETY: `dtor` is the destructor given to `create` for this key.
++                let dtor: Dtor = unsafe { crate::mem::transmute(dtor) };
++                // SAFETY: the value was set by `std` for this key, and its destructor runs once.
++                unsafe { dtor(value) };
++            }
++        }
++        if !any {
++            break;
++        }
++    }
 +}
 diff --git a/std/src/sys/pal/mod.rs b/std/src/sys/pal/mod.rs
 index 88d9d42..8140964 100644
@@ -1324,15 +1469,308 @@ index 86d0f3f..0444515 100644
      target_os = "motor" => {
          mod motor;
          pub use motor::*;
-diff --git a/std/src/sys/thread/cyber.rs b/std/src/sys/thread/cyber.rs
+diff --git a/std/src/sys/sync/condvar/mod.rs b/std/src/sys/sync/condvar/mod.rs
+index 615781e..aa0c616 100644
+--- a/std/src/sys/sync/condvar/mod.rs
++++ b/std/src/sys/sync/condvar/mod.rs
+@@ -7,6 +7,7 @@ cfg_select! {
+         target_os = "openbsd",
+         target_os = "dragonfly",
+         target_os = "motor",
++        target_os = "cyber",
+         target_os = "fuchsia",
+         all(target_family = "wasm", target_feature = "atomics"),
+         target_os = "hermit",
+diff --git a/std/src/sys/sync/futex/cyber.rs b/std/src/sys/sync/futex/cyber.rs
 new file mode 100644
-index 0000000..810a50f
+index 0000000..ee0b512
 --- /dev/null
-+++ b/std/src/sys/thread/cyber.rs
-@@ -0,0 +1,22 @@
-+//! Sleeping and yielding for a `std` program on Cyber Universe OS (P6-TUF-89 step 2); threads come in step 4.
++++ b/std/src/sys/sync/futex/cyber.rs
+@@ -0,0 +1,40 @@
++//! Waiting on a word of memory for `std`'s locks on Cyber Universe OS (P6-TUF-89 step 4): the kernel's
++//! `58 futex(address, op, value, ms)` (P6-494). `Mutex`, `RwLock`, `Condvar`, `Once` and thread parking are `std`'s own
++//! futex versions, built on these three functions.
++use crate::sync::atomic::Atomic;
 +use crate::sys::pal::abi;
 +use crate::time::Duration;
++
++pub type Futex = Atomic<Primitive>;
++pub type Primitive = u32;
++
++pub type SmallFutex = Atomic<SmallPrimitive>;
++pub type SmallPrimitive = u32;
++
++/// The kernel's answer when the time limit passed (any other answer: woken, or the value was not `expected`).
++const TIMED_OUT: i64 = -17;
++const WAIT: u64 = 0;
++const WAKE: u64 = 1;
++
++/// Sleeps while `*futex == expected`, at most `timeout`. `false` only when the time limit passed.
++pub fn futex_wait(futex: &Atomic<u32>, expected: u32, timeout: Option<Duration>) -> bool {
++    // The kernel counts whole milliseconds (in steps of its 10 ms tick): round up, so the wait is never shorter;
++    // u64::MAX = no limit, so a limit too big to count is no limit either.
++    let ms = match timeout {
++        None => u64::MAX,
++        Some(d) => u64::try_from(d.as_nanos().div_ceil(1_000_000)).unwrap_or(u64::MAX),
++    };
++    abi::syscall4(abi::SYS_FUTEX, futex.as_ptr() as u64, WAIT, expected as u64, ms) != TIMED_OUT
++}
++
++/// Wakes one thread waiting on `futex`; `true` if there was one.
++#[inline]
++pub fn futex_wake(futex: &Atomic<u32>) -> bool {
++    abi::syscall4(abi::SYS_FUTEX, futex.as_ptr() as u64, WAKE, 1, 0) > 0
++}
++
++/// Wakes every thread waiting on `futex`.
++#[inline]
++pub fn futex_wake_all(futex: &Atomic<u32>) {
++    abi::syscall4(abi::SYS_FUTEX, futex.as_ptr() as u64, WAKE, u32::MAX as u64, 0);
++}
+diff --git a/std/src/sys/sync/futex/mod.rs b/std/src/sys/sync/futex/mod.rs
+index 0edb46c..81bd56e 100644
+--- a/std/src/sys/sync/futex/mod.rs
++++ b/std/src/sys/sync/futex/mod.rs
+@@ -35,5 +35,9 @@ cfg_select! {
+     target_os = "motor" => {
+         pub use moto_rt::futex::*;
+     }
++    target_os = "cyber" => {
++        mod cyber;
++        pub use cyber::*;
++    }
+     _ => {}
+ }
+diff --git a/std/src/sys/sync/mutex/mod.rs b/std/src/sys/sync/mutex/mod.rs
+index 895ab9c..a0ed1b9 100644
+--- a/std/src/sys/sync/mutex/mod.rs
++++ b/std/src/sys/sync/mutex/mod.rs
+@@ -6,6 +6,7 @@ cfg_select! {
+         target_os = "freebsd",
+         target_os = "openbsd",
+         target_os = "motor",
++        target_os = "cyber",
+         target_os = "dragonfly",
+         all(target_family = "wasm", target_feature = "atomics"),
+         target_os = "hermit",
+diff --git a/std/src/sys/sync/once/mod.rs b/std/src/sys/sync/once/mod.rs
+index eee7edf..fd0c38f 100644
+--- a/std/src/sys/sync/once/mod.rs
++++ b/std/src/sys/sync/once/mod.rs
+@@ -15,6 +15,7 @@ cfg_select! {
+         all(target_family = "wasm", target_feature = "atomics"),
+         target_os = "freebsd",
+         target_os = "motor",
++        target_os = "cyber",
+         target_os = "openbsd",
+         target_os = "dragonfly",
+         target_os = "fuchsia",
+diff --git a/std/src/sys/sync/rwlock/mod.rs b/std/src/sys/sync/rwlock/mod.rs
+index 9991f29..ed56ec4 100644
+--- a/std/src/sys/sync/rwlock/mod.rs
++++ b/std/src/sys/sync/rwlock/mod.rs
+@@ -10,6 +10,7 @@ cfg_select! {
+         all(target_family = "wasm", target_feature = "atomics"),
+         target_os = "hermit",
+         target_os = "motor",
++        target_os = "cyber",
+         all(target_os = "wasi", target_env = "p3"),
+     ) => {
+         mod futex;
+diff --git a/std/src/sys/sync/thread_parking/mod.rs b/std/src/sys/sync/thread_parking/mod.rs
+index dffa0ad..8aedcfe 100644
+--- a/std/src/sys/sync/thread_parking/mod.rs
++++ b/std/src/sys/sync/thread_parking/mod.rs
+@@ -9,6 +9,7 @@ cfg_select! {
+         target_os = "dragonfly",
+         target_os = "fuchsia",
+         target_os = "motor",
++        target_os = "cyber",
+         target_os = "hermit",
+         all(target_os = "wasi", target_env = "p3"),
+     ) => {
+diff --git a/std/src/sys/thread/cyber.rs b/std/src/sys/thread/cyber.rs
+new file mode 100644
+index 0000000..8559594
+--- /dev/null
++++ b/std/src/sys/thread/cyber.rs
+@@ -0,0 +1,195 @@
++//! Threads, sleeping and yielding for a `std` program on Cyber Universe OS (P6-TUF-89 steps 2 and 4).
++//!
++//! A thread is a kernel thread of the program (K6-04: `37 thread_spawn`, `38 thread_join`, `39 thread_exit`) on a
++//! stack `std` maps itself. The kernel refuses `mem_unmap` while a program has other threads, so stacks are not
++//! given back: a thread that ends marks its stack free (the very last store before `thread_exit`, made from
++//! registers only) and the next thread with a stack that size or smaller takes it. A thread's thread-local table is
++//! found by its stack (`sys::pal::tls`); `std` runs the destructors itself before the thread ends.
++use crate::io;
++use crate::num::NonZero;
++use crate::sync::atomic::Ordering::{Acquire, Relaxed, Release};
++use crate::sync::atomic::{Atomic, AtomicU32, AtomicUsize};
++use crate::sys::pal::{abi, tls};
++use crate::thread::ThreadInit;
++use crate::time::Duration;
++
++/// The kernel maps memory in steps of 2 MiB anyway; Rust's own default for a new thread is the same.
++pub const DEFAULT_MIN_STACK_SIZE: usize = 2 * 1024 * 1024;
++const STEP: usize = 2 * 1024 * 1024;
++
++/// States of a stack in `STACKS`.
++const EMPTY: u32 = 0;
++const BUSY: u32 = 1;
++const FREE: u32 = 2;
++
++struct Stack {
++    base: Atomic<usize>,
++    len: Atomic<usize>,
++    state: Atomic<u32>,
++}
++
++/// One entry per thread the kernel can run at the same time; a stack that finds no entry is simply not reused.
++static STACKS: [Stack; 64] =
++    [const { Stack { base: AtomicUsize::new(0), len: AtomicUsize::new(0), state: AtomicU32::new(EMPTY) } }; 64];
++const NO_ENTRY: usize = usize::MAX;
++
++/// A stack of at least `len` bytes: (entry in STACKS or NO_ENTRY, base, its real length).
++fn take_stack(len: usize) -> io::Result<(usize, usize, usize)> {
++    for (i, s) in STACKS.iter().enumerate() {
++        if s.state.load(Relaxed) == FREE
++            && s.len.load(Relaxed) >= len
++            && s.state.compare_exchange(FREE, BUSY, Acquire, Relaxed).is_ok()
++        {
++            return Ok((i, s.base.load(Relaxed), s.len.load(Relaxed)));
++        }
++    }
++    let base = abi::mem_map(len);
++    if base.is_null() {
++        return Err(io::const_error!(io::ErrorKind::OutOfMemory, "no memory for the stack of a new thread"));
++    }
++    let base = base as usize;
++    for (i, s) in STACKS.iter().enumerate() {
++        if s.state.compare_exchange(EMPTY, BUSY, Acquire, Relaxed).is_ok() {
++            s.base.store(base, Relaxed);
++            s.len.store(len, Relaxed);
++            return Ok((i, base, len));
++        }
++    }
++    Ok((NO_ENTRY, base, len))
++}
++
++fn give_back(entry: usize) {
++    if entry != NO_ENTRY {
++        STACKS[entry].state.store(FREE, Release);
++    }
++}
++
++/// What the new thread gets (its first argument): the `std` start and where its stack and table are kept.
++struct Start {
++    init: Box<ThreadInit>,
++    slot: usize,
++    entry: usize,
++}
++
++pub struct Thread {
++    id: u64,
++}
++
++impl Thread {
++    // unsafe: see thread::Builder::spawn_unchecked for safety requirements
++    pub unsafe fn new(stack: usize, init: Box<ThreadInit>) -> io::Result<Thread> {
++        let len = stack.max(DEFAULT_MIN_STACK_SIZE).div_ceil(STEP) * STEP;
++        let (entry, base, len) = take_stack(len)?;
++        let Some(slot) = tls::claim(base, base + len, false) else {
++            give_back(entry);
++            return Err(io::const_error!(io::ErrorKind::QuotaExceeded, "too many threads"));
++        };
++        let data = Box::into_raw(Box::new(Start { init, slot, entry }));
++        // At a function's first instruction the stack pointer is 8 bytes below a 16-byte boundary (System V ABI);
++        // the kernel also checks that the 64 bytes under it belong to the program.
++        let top = ((base + len) & !15) - 8;
++        let id = abi::syscall4(abi::SYS_THREAD_SPAWN, thread_start as usize as u64, top as u64, data as u64, 0);
++        if id < 0 {
++            // SAFETY: the thread did not start, so the box was not taken.
++            drop(unsafe { Box::from_raw(data) });
++            tls::release(slot);
++            give_back(entry);
++            return Err(io::Error::from_raw_os_error(-id as i32));
++        }
++        Ok(Thread { id: id as u64 })
++    }
++
++    pub fn join(self) {
++        // The value is the thread's exit code (always 0 for a `std` thread); an error only means the kernel no
++        // longer keeps it, and the thread has ended either way.
++        abi::syscall3(abi::SYS_THREAD_JOIN, self.id, 0, 0);
++    }
++}
++
++#[inline(never)]
++fn run(init: Box<ThreadInit>) {
++    let rust_start = init.init();
++    rust_start();
++}
++
++extern "C" fn thread_start(data: usize, _unused: usize) -> ! {
++    // SAFETY: the box given to SYS_THREAD_SPAWN by `Thread::new`, taken only here.
++    let Start { init, slot, entry } = *unsafe { Box::from_raw(data as *mut Start) };
++    // `run` is not inlined, so everything it allocates is freed before the destructors and the table go.
++    run(init);
++    // SAFETY: the thread's own values; after this, `thread::current` is dropped while the table is still there.
++    unsafe { tls::destroy_tls() };
++    crate::rt::thread_cleanup();
++    tls::release(slot);
++    if entry == NO_ENTRY {
++        abi::syscall3(abi::SYS_THREAD_EXIT, 0, 0, 0);
++        // SAFETY: SYS_THREAD_EXIT does not return.
++        unsafe { core::hint::unreachable_unchecked() }
++    }
++    let state = STACKS[entry].state.as_ptr();
++    // SAFETY: marks the stack free and ends the thread without touching the stack again (`syscall` moves to the
++    // kernel's stack): another thread may take this stack right after the store.
++    unsafe {
++        core::arch::asm!(
++            "mov dword ptr [{state}], {free}",
++            "syscall",
++            "ud2",
++            state = in(reg) state,
++            free = const FREE,
++            in("rax") abi::SYS_THREAD_EXIT,
++            in("rdi") 0u64,
++            options(noreturn, nostack),
++        )
++    }
++}
++
++/// The processors the kernel runs threads on: the line `procesor: … (N procesoare, M pornite)` of "Despre sistem"
++/// (SYS_SYSINFO 4).
++pub fn available_parallelism() -> io::Result<NonZero<usize>> {
++    let mut buf = vec![0u8; 4096];
++    let n = abi::syscall3(abi::SYS_SYSINFO, 4, buf.as_mut_ptr() as u64, buf.len() as u64);
++    if n > 0 {
++        let text = crate::str::from_utf8(&buf[..(n as usize).min(buf.len())]).unwrap_or("");
++        for line in text.lines() {
++            if let Some(rest) = line.strip_prefix("procesor:") {
++                let started = rest
++                    .rsplit_once('(')
++                    .and_then(|(_, counts)| counts.split(", ").nth(1))
++                    .and_then(|s| s.split(' ').next())
++                    .and_then(|s| s.parse::<usize>().ok())
++                    .and_then(NonZero::new);
++                if let Some(n) = started {
++                    return Ok(n);
++                }
++            }
++        }
++    }
++    Err(io::Error::UNKNOWN_THREAD_COUNT)
++}
++
++pub fn current_os_id() -> Option<u64> {
++    None
++}
++
++pub fn set_name(_name: &crate::ffi::CStr) {
++    // The kernel keeps names per program, not per thread.
++}
 +
 +pub fn yield_now() {
 +    abi::syscall3(abi::SYS_YIELD, 0, 0, 0);
@@ -1353,7 +1791,7 @@ index 0000000..810a50f
 +    }
 +}
 diff --git a/std/src/sys/thread/mod.rs b/std/src/sys/thread/mod.rs
-index dfbfc2b..42706a6 100644
+index dfbfc2b..438c2d8 100644
 --- a/std/src/sys/thread/mod.rs
 +++ b/std/src/sys/thread/mod.rs
 @@ -10,6 +10,13 @@ cfg_select! {
@@ -1362,34 +1800,56 @@ index dfbfc2b..42706a6 100644
      }
 +    target_os = "cyber" => {
 +        mod cyber;
-+        pub use cyber::{sleep, yield_now};
-+        #[allow(dead_code)]
-+        mod unsupported;
-+        pub use unsupported::{DEFAULT_MIN_STACK_SIZE, Thread, available_parallelism, current_os_id, set_name};
++        pub use cyber::{
++            DEFAULT_MIN_STACK_SIZE, Thread, available_parallelism, current_os_id, set_name, sleep,
++            yield_now,
++        };
 +    }
      all(target_vendor = "fortanix", target_env = "sgx") => {
          mod sgx;
          pub use sgx::{DEFAULT_MIN_STACK_SIZE, Thread, current_os_id, sleep, yield_now};
+diff --git a/std/src/sys/thread_local/key/cyber.rs b/std/src/sys/thread_local/key/cyber.rs
+new file mode 100644
+index 0000000..46b19cb
+--- /dev/null
++++ b/std/src/sys/thread_local/key/cyber.rs
+@@ -0,0 +1,8 @@
++//! Thread-local keys for `std` on Cyber Universe OS (P6-TUF-89 step 4). The kernel keeps no per-thread pointer, so
++//! the table of each thread is found by its stack (`sys::pal::cyber::tls`); `std` runs the destructors itself when a
++//! thread it started ends (`destroy_tls`, called from `sys::thread::cyber`).
++pub use crate::sys::pal::tls::{Key, create, destroy_tls, get, set};
++
++/// Keys are never given back: a program has a fixed set of `thread_local!` variables, and an index lost in a race
++/// of `LazyKey` costs one entry of the table.
++pub unsafe fn destroy(_key: Key) {}
 diff --git a/std/src/sys/thread_local/mod.rs b/std/src/sys/thread_local/mod.rs
-index 1c137e5..411440a 100644
+index 1c137e5..08d0dce 100644
 --- a/std/src/sys/thread_local/mod.rs
 +++ b/std/src/sys/thread_local/mod.rs
-@@ -37,6 +37,7 @@ cfg_select! {
-     any(
-         all(target_family = "wasm", not(target_feature = "atomics"), not(target_os = "wasi")),
-         target_os = "uefi",
-+        target_os = "cyber",
-         target_os = "zkvm",
-         target_os = "trusty",
-         target_os = "vexos",
-@@ -116,6 +117,7 @@ pub(crate) mod guard {
-         any(
-             all(target_family = "wasm", not(target_os = "wasi")),
-             target_os = "uefi",
-+            target_os = "cyber",
-             target_os = "zkvm",
-             target_os = "trusty",
-             target_os = "vexos",
+@@ -134,7 +134,7 @@ pub(crate) mod guard {
+                 use crate::rt::thread_cleanup;
+             }
+         }
+-        any(target_os = "hermit", target_os = "xous") => {
++        any(target_os = "hermit", target_os = "xous", target_os = "cyber") => {
+             // `std` is the only runtime, so it just calls the destructor functions
+             // itself when the time comes.
+             pub(crate) fn enable() {}
+@@ -213,6 +213,14 @@ pub(crate) mod key {
+             use moto_rt::tls::{create, destroy};
+             pub(super) use racy::LazyKey;
+         }
++        target_os = "cyber" => {
++            mod cyber;
++            mod racy;
++            pub(super) use cyber::{Key, get, set};
++            use cyber::{create, destroy};
++            pub(crate) use cyber::destroy_tls;
++            pub(super) use racy::LazyKey;
++        }
+         _ => {}
+     }
+ }
 diff --git a/std/src/sys/time/cyber.rs b/std/src/sys/time/cyber.rs
 new file mode 100644
 index 0000000..ad69ea2

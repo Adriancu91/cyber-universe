@@ -1,7 +1,8 @@
 //! P6-TUF-89: a plain Rust program on the real `std`. `hello-std unu doi` = step 1 (args, Vec, HashMap, a big
 //! allocation); `hello-std ceas` = step 2 (Instant, SystemTime, sleep, a line from stdin); `hello-std stiva` = a stack
 //! overflow, which must end the program with a page fault (the free gap the kernel keeps under every region);
-//! `hello-std fisiere <folder>` = step 3 (std::fs and std::path in a folder that must not exist yet).
+//! `hello-std fisiere <folder>` = step 3 (std::fs and std::path in a folder that must not exist yet);
+//! `hello-std fire` = step 4 (threads, locks, channels, thread-local values, all over SYS_FUTEX).
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::hint::black_box;
@@ -137,6 +138,241 @@ fn step3(root: &Path) -> i32 {
 }
 
 #[inline(never)]
+/// One check of step 4: prints `da` or `GRESIT` with what was seen.
+fn check4(ok: &mut bool, what: &str, good: bool, seen: String) {
+    if good {
+        println!("hello-std: fire: {} da", what);
+    } else {
+        println!("hello-std: fire: {} GRESIT ({})", what, seen);
+        *ok = false;
+    }
+}
+
+fn step4() -> i32 {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::sync::{Arc, Barrier, Condvar, Mutex, OnceLock, RwLock};
+    use std::thread;
+
+    let mut ok = true;
+    let cpus = thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
+    check4(&mut ok, "procesoare vazute", cpus >= 1, format!("{}", cpus));
+    println!("hello-std: fire: {} procesoare", cpus);
+
+    // 1. Threads that return values.
+    let handles: Vec<_> = (0..4u64).map(|k| thread::spawn(move || (k * 1000..(k + 1) * 1000).sum::<u64>())).collect();
+    let total: u64 = handles.into_iter().map(|h| h.join().unwrap_or(0)).sum();
+    check4(&mut ok, "4 fire intorc sume", total == (0..4000u64).sum::<u64>(), format!("{}", total));
+
+    // 2. A Mutex under contention.
+    let counter = Arc::new(Mutex::new(0u64));
+    let hs: Vec<_> = (0..4)
+        .map(|_| {
+            let c = Arc::clone(&counter);
+            thread::spawn(move || {
+                for _ in 0..20_000 {
+                    *c.lock().unwrap() += 1;
+                }
+            })
+        })
+        .collect();
+    for h in hs {
+        let _ = h.join();
+    }
+    let n = *counter.lock().unwrap();
+    check4(&mut ok, "Mutex 4 x 20000", n == 80_000, format!("{}", n));
+
+    // 3. Condvar: 1000 hand-overs between two threads.
+    let pair = Arc::new((Mutex::new(0u32), Condvar::new()));
+    let p2 = Arc::clone(&pair);
+    let other = thread::spawn(move || {
+        let (m, cv) = &*p2;
+        let mut turn = m.lock().unwrap();
+        for _ in 0..500 {
+            while *turn % 2 == 0 {
+                turn = cv.wait(turn).unwrap();
+            }
+            *turn += 1;
+            cv.notify_one();
+        }
+    });
+    {
+        let (m, cv) = &*pair;
+        let mut turn = m.lock().unwrap();
+        for _ in 0..500 {
+            while *turn % 2 == 1 {
+                turn = cv.wait(turn).unwrap();
+            }
+            *turn += 1;
+            cv.notify_one();
+        }
+    }
+    let _ = other.join();
+    let turns = *pair.0.lock().unwrap();
+    check4(&mut ok, "Condvar 1000 predari", turns == 1000, format!("{}", turns));
+
+    // 4. A wait with a time limit that nobody ends.
+    let (m, cv) = (Mutex::new(()), Condvar::new());
+    let t0 = Instant::now();
+    let (_g, res) = cv.wait_timeout(m.lock().unwrap(), Duration::from_millis(50)).unwrap();
+    let waited = t0.elapsed();
+    check4(
+        &mut ok,
+        "asteptare de 50 ms",
+        res.timed_out() && waited >= Duration::from_millis(50) && waited < Duration::from_secs(2),
+        format!("{:?}", waited),
+    );
+
+    // 5. thread_local!: a value of each thread, and its destructor when the thread ends.
+    static DROPPED: AtomicUsize = AtomicUsize::new(0);
+    struct Mark;
+    impl Drop for Mark {
+        fn drop(&mut self) {
+            DROPPED.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    thread_local! {
+        static OWN: Cell<u64> = const { Cell::new(0) };
+        static MARK: std::cell::RefCell<Option<Mark>> = const { std::cell::RefCell::new(None) };
+    }
+    OWN.with(|c| c.set(7));
+    let hs: Vec<_> = (1..=5u64)
+        .map(|k| {
+            thread::spawn(move || {
+                MARK.with(|m| *m.borrow_mut() = Some(Mark));
+                for _ in 0..k {
+                    OWN.with(|c| c.set(c.get() + 1));
+                    thread::yield_now();
+                }
+                OWN.with(|c| c.get())
+            })
+        })
+        .collect();
+    let own: Vec<u64> = hs.into_iter().map(|h| h.join().unwrap_or(0)).collect();
+    let main_own = OWN.with(|c| c.get());
+    let dropped = DROPPED.load(Ordering::SeqCst);
+    check4(
+        &mut ok,
+        "thread_local! al fiecarui fir",
+        own == [1, 2, 3, 4, 5] && main_own == 7,
+        format!("{:?}, principal {}", own, main_own),
+    );
+    check4(&mut ok, "destructorii thread_local! la final", dropped == 5, format!("{}", dropped));
+
+    // 6. OnceLock: eight threads race, one value is made.
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    static ONCE: OnceLock<u64> = OnceLock::new();
+    let hs: Vec<_> = (0..8u64)
+        .map(|k| {
+            thread::spawn(move || {
+                *ONCE.get_or_init(|| {
+                    MADE.fetch_add(1, Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(20));
+                    100 + k
+                })
+            })
+        })
+        .collect();
+    let vals: Vec<u64> = hs.into_iter().map(|h| h.join().unwrap_or(0)).collect();
+    let made = MADE.load(Ordering::SeqCst);
+    check4(&mut ok, "OnceLock o singura data", made == 1 && vals.iter().all(|&v| v == vals[0]), format!("{} {:?}", made, vals));
+
+    // 7. RwLock: readers together, one writer.
+    let data = Arc::new(RwLock::new(Vec::<u32>::new()));
+    let hs: Vec<_> = (0..4u32)
+        .map(|k| {
+            let d = Arc::clone(&data);
+            thread::spawn(move || {
+                let mut seen = 0usize;
+                for i in 0..200 {
+                    if i % 10 == k as usize {
+                        d.write().unwrap().push(k);
+                    } else {
+                        seen = seen.max(d.read().unwrap().len());
+                    }
+                }
+                seen
+            })
+        })
+        .collect();
+    for h in hs {
+        let _ = h.join();
+    }
+    let len = data.read().unwrap().len();
+    check4(&mut ok, "RwLock 4 fire", len == 80, format!("{}", len));
+
+    // 8. A channel: three senders, one receiver.
+    let (tx, rx) = mpsc::channel::<u64>();
+    for k in 0..3u64 {
+        let tx = tx.clone();
+        thread::spawn(move || {
+            for i in 0..1000u64 {
+                let _ = tx.send(k * 1000 + i);
+            }
+        });
+    }
+    drop(tx);
+    let got: Vec<u64> = rx.iter().collect();
+    let sum: u64 = got.iter().sum();
+    check4(&mut ok, "canal 3 x 1000", got.len() == 3000 && sum == (0..3000u64).sum::<u64>(), format!("{} {}", got.len(), sum));
+
+    // 9. Scoped threads borrow local data; a Barrier; park / unpark; names.
+    let mut parts = vec![0u64; 4];
+    let barrier = Barrier::new(4);
+    thread::scope(|s| {
+        for (i, p) in parts.iter_mut().enumerate() {
+            let b = &barrier;
+            s.spawn(move || {
+                b.wait();
+                *p = (i as u64 + 1) * 10;
+            });
+        }
+    });
+    check4(&mut ok, "thread::scope si Barrier", parts == [10, 20, 30, 40], format!("{:?}", parts));
+    let main_thread = thread::current();
+    let named = thread::Builder::new()
+        .name("ajutor".into())
+        .spawn(move || {
+            let name = thread::current().name().map(String::from);
+            main_thread.unpark();
+            name
+        })
+        .ok();
+    thread::park_timeout(Duration::from_secs(5));
+    let name = named.and_then(|h| h.join().ok()).flatten();
+    check4(&mut ok, "nume si park / unpark", name.as_deref() == Some("ajutor"), format!("{:?}", name));
+
+    // 10. Many threads one after another, joined and not joined: stacks are reused, so memory stays the same.
+    let before = mem_used();
+    for _ in 0..3 {
+        for _ in 0..100 {
+            let _ = thread::spawn(|| thread::yield_now()).join();
+        }
+        let detached: Vec<_> = (0..40).map(|_| thread::spawn(|| thread::sleep(Duration::from_millis(5)))).collect();
+        drop(detached);
+        thread::sleep(Duration::from_millis(100));
+    }
+    let after = mem_used();
+    let grew = after.saturating_sub(before);
+    check4(&mut ok, "420 de fire, stivele refolosite", grew < 200 * 1024 * 1024, format!("+{} MiB", grew >> 20));
+    println!("hello-std: fire: memoria a crescut cu {} MiB", grew >> 20);
+
+    if ok { 0 } else { 6 }
+}
+
+/// Memory in use (SYS_SYSINFO 0, second number), to see that stacks are reused.
+fn mem_used() -> u64 {
+    let mut out = [0u64; 7];
+    let r: i64;
+    // SAFETY: SYS_SYSINFO 0 writes 7 u64 into `out`; the kernel checks the buffer.
+    unsafe {
+        std::arch::asm!("syscall", inlateout("rax") 17i64 => r, in("rdi") 0u64, in("rsi") out.as_mut_ptr(),
+                        in("rdx") 56u64, lateout("rcx") _, lateout("r11") _, options(nostack));
+    }
+    if r < 0 { 0 } else { out[1] }
+}
+
 fn deep(n: u64) -> u64 {
     let pad = black_box([n as u8; 1024]);
     if n == 0 { pad[0] as u64 } else { deep(n - 1) + pad[1] as u64 }
@@ -147,6 +383,7 @@ fn main() {
     println!("hello-std: salut din std, argumentele {:?}", args);
     let code = match args.get(1).map(String::as_str) {
         Some("ceas") => step2(),
+        Some("fire") => step4(),
         Some("fisiere") => step3(Path::new(args.get(2).map(String::as_str).unwrap_or("/acasa/std"))),
         Some("stiva") => {
             println!("hello-std: stiva: coboram 1 GiB");
