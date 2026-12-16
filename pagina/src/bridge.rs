@@ -56,6 +56,7 @@ ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
     url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
+    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens,
 );
 
 /// How many nodes may gather before we ask which of them nobody needs.
@@ -83,7 +84,7 @@ pub struct Bridge<P: Pagina> {
     pub(crate) hosts: BTreeMap<Node, Node>,
     pub(crate) shadows: BTreeMap<Node, Node>,
     /// The element that has the focus.
-    focus: Option<Node>,
+    focus: Rc<selectors::Focused>,
     /// The import maps of the page and of its frames, in one.
     modules: ImportMap,
     /// What the `blob:` addresses of the page hold.
@@ -246,6 +247,147 @@ impl<P: Pagina + 'static> Bridge<P> {
         }
     }
 
+    /// Puts `c` into `parent` when that is a plain matter: an element, a text or a comment of the same document, in an
+    /// element or a fragment. 0 = not that simple, nothing was done; 1 = done; 2 = done, and `c` is in a page and may
+    /// hold something that starts there (a script, a frame, a shadow tree; with `custom`, also custom elements). Without `moves`, `c`
+    /// must not have a parent.
+    fn place(&mut self, parent: Node, c: Node, before: Option<Node>, moves: bool, custom: bool) -> u8 {
+        let p = &mut self.page;
+        let kind = p.kind(c);
+        if !matches!(p.kind(parent), Some(NodeKind::Element | NodeKind::Fragment)) || !matches!(kind, Some(NodeKind::Element | NodeKind::Text | NodeKind::Comment)) {
+            return 0;
+        }
+        if c == parent || Some(c) == before || before.is_some_and(|b| p.parent(b) != Some(parent)) || p.owner_document(c) != p.owner_document(parent) {
+            return 0;
+        }
+        let deep = p.first_child(c).is_some();
+        let shadows = &self.shadows;
+        let starts = |p: &P, x: Node| {
+            let name = p.local_name(x);
+            matches!(name, "script" | "iframe" | "frame") || (custom && name.contains('-')) || shadows.contains_key(&x)
+        };
+        let mut look = false;
+        if kind == Some(NodeKind::Element) && (deep || starts(p, c)) {
+            let mut root = parent;
+            loop {
+                if root == c {
+                    return 0;
+                }
+                let Some(up) = p.parent(root) else { break };
+                root = up;
+            }
+            if p.kind(root) == Some(NodeKind::Document) {
+                look = custom || starts(p, c);
+                let mut x = if look { None } else { next_in_tree(p, c, c) };
+                while let Some(y) = x {
+                    if starts(p, y) {
+                        look = true;
+                        break;
+                    }
+                    x = next_in_tree(p, y, c);
+                }
+            } else if deep && p.kind(root) == Some(NodeKind::Fragment) {
+                // The content of a template, perhaps of one inside `c`.
+                return 0;
+            }
+        }
+        if let Some(old) = p.parent(c) {
+            if !moves || p.local_name(old) == "style" {
+                return 0;
+            }
+            p.remove(c);
+        }
+        p.insert(parent, c, before);
+        1 + look as u8
+    }
+
+    /// See `Op::clone`. Without recursion: a page may be as deep as it likes.
+    fn copy(&mut self, from: Node, doc: Node, special: &mut Vec<Node>) -> Node {
+        let first = self.copy_one(from, doc, special);
+        // (a node whose children are to be copied, its copy, the document of the copies)
+        let mut todo = alloc::vec![(from, first, doc)];
+        while let Some((x, y, doc)) = todo.pop() {
+            let mut c = self.page.first_child(x);
+            while let Some(k) = c {
+                let made = self.copy_one(k, doc, special);
+                self.page.insert(y, made, None);
+                todo.push((k, made, doc));
+                c = self.page.next_sibling(k);
+            }
+            if self.page.local_name(x) == "template" && self.page.kind(x) == Some(NodeKind::Element) {
+                if let (Some(f), Some(t)) = (self.page.template_content(x), self.page.template_content(y)) {
+                    self.hosts.insert(t, y);
+                    let d = self.page.owner_document(t);
+                    todo.push((f, t, d));
+                }
+            }
+        }
+        first
+    }
+
+    fn copy_one(&mut self, x: Node, doc: Node, special: &mut Vec<Node>) -> Node {
+        let p = &mut self.page;
+        let (name, data) = (p.local_name(x).to_string(), p.data(x).to_string());
+        match p.kind(x) {
+            Some(NodeKind::Element) => {
+                let (ns, prefix) = (p.namespace(x).to_string(), p.prefix(x).to_string());
+                let made = p.new_node(doc, NewNode::Element { ns: &ns, prefix: &prefix, local: &name });
+                let mut more = matches!(name.as_str(), "input" | "textarea" | "script");
+                for i in 0..p.attr_count(x) {
+                    let Some(a) = p.attr_at(x, i) else { break };
+                    more |= a.local.starts_with("on");
+                    let (ns, prefix, local, value) = (a.ns.to_string(), a.prefix.to_string(), a.local.to_string(), a.value.to_string());
+                    p.set_attr(made, &ns, &prefix, &local, &value);
+                }
+                if more {
+                    special.extend([x, made]);
+                }
+                made
+            }
+            Some(NodeKind::Text) => p.new_node(doc, NewNode::Text(&data)),
+            Some(NodeKind::CData) => p.new_node(doc, NewNode::CData(&data)),
+            Some(NodeKind::Comment) => p.new_node(doc, NewNode::Comment(&data)),
+            Some(NodeKind::Pi) => p.new_node(doc, NewNode::Pi { target: &name, data: &data }),
+            Some(NodeKind::Doctype) => {
+                let (a, b) = p.doctype_ids(x);
+                let (a, b) = (a.to_string(), b.to_string());
+                p.new_node(doc, NewNode::Doctype { name: &name, public_id: &a, system_id: &b })
+            }
+            _ => p.new_node(doc, NewNode::Fragment),
+        }
+    }
+
+    fn stopped(&mut self, stop: ParserStop) -> V {
+        let mut out = alloc::vec![match stop {
+            ParserStop::Script(s) => V::Number(s as f64),
+            ParserStop::End => V::Null,
+        }];
+        out.extend(self.new_nodes().into_iter().map(|n| V::Number(n as f64)));
+        V::List(out)
+    }
+
+    /// The nodes put in by the parser since the last time that the prelude wants to hear about.
+    fn new_nodes(&mut self) -> Vec<Node> {
+        let mut new = self.page.parser_inserted();
+        let (p, watch) = (&self.page, self.watch);
+        if watch < 2 {
+            new.retain(|&n| {
+                p.kind(n) == Some(NodeKind::Element)
+                    && (matches!(p.local_name(n), "iframe" | "frame")
+                        || (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).any(|a| a.local.starts_with("on") || a.local == "shadowrootmode" || (watch == 1 && a.local == "is"))
+                        || (watch == 1 && p.local_name(n).contains('-')))
+            });
+        }
+        new
+    }
+
+    fn empty(&mut self, n: Node) {
+        while let Some(c) = self.page.first_child(n) {
+            self.page.remove(c);
+            self.loose.push(c);
+        }
+    }
+
     fn call(&mut self, op: Op, a: &[V]) -> Result<V, String> {
         // Most functions work on a node given first.
         let n = node(a, 0).unwrap_or(u32::MAX);
@@ -294,10 +436,185 @@ impl<P: Pagina + 'static> Bridge<P> {
                 }
                 V::Undefined
             }
+            // Gives back the old parent.
             Op::remove => {
+                let old = p.parent(n);
                 p.remove(n);
                 self.loose.push(n);
+                some(old)
+            }
+            Op::place => V::Number(node(a, 1).map_or(0, |c| self.place(n, c, node(a, 2), flag(a, 3), flag(a, 4))) as f64),
+            // Takes the children of `a[1]` away and puts there those of the fragment `a[0]` (null = none).
+            Op::pour => {
+                let Some(to) = node(a, 1) else { return Ok(V::Bool(false)) };
+                let from = node(a, 0);
+                if from.is_some_and(|f| p.owner_document(f) != p.owner_document(to)) {
+                    return Ok(V::Bool(false));
+                }
+                self.empty(to);
+                while let Some(c) = from.and_then(|f| self.page.first_child(f)) {
+                    self.page.remove(c);
+                    self.page.insert(to, c, None);
+                }
+                V::Bool(true)
+            }
+            Op::setText => {
+                self.empty(n);
+                let t = text(a, 1);
+                if !t.is_empty() {
+                    let doc = self.page.owner_document(n);
+                    let made = self.page.new_node(doc, NewNode::Text(t));
+                    self.page.insert(n, made, None);
+                }
                 V::Undefined
+            }
+            // setAttribute in the usual case: gives back the old value; false = take the general way.
+            Op::putAttr => {
+                let (q, v) = (text(a, 1), text(a, 2));
+                let bad = |b: u8| matches!(b, 0 | b'\t' | b'\n' | 12 | b'\r' | b' ' | b'/' | b'=' | b'>' | b'A'..=b'Z');
+                if q.is_empty() || q.bytes().any(bad) {
+                    return Ok(V::Bool(false));
+                }
+                let mut old = V::Null;
+                for i in 0..p.attr_count(n) {
+                    let Some(x) = p.attr_at(n, i) else { break };
+                    let plain = x.prefix.is_empty() && x.ns.is_empty();
+                    if plain && x.local == q {
+                        old = s(x.value);
+                        break;
+                    }
+                    if !plain && q.ends_with(x.local) {
+                        return Ok(V::Bool(false));
+                    }
+                }
+                p.set_attr(n, "", "", q, v);
+                old
+            }
+            // The node and its ancestors.
+            Op::up => {
+                let mut out = alloc::vec![n];
+                let mut x = n;
+                while let Some(y) = p.parent(x) {
+                    out.push(y);
+                    x = y;
+                }
+                list(out)
+            }
+            // A copy of the node `n` with all that is in it, for the document `a[1]`: its number, then pairs (old, new) of the
+            // elements that also have something outside the tree (fields, scripts, `on…` attributes).
+            Op::clone => {
+                let Some(doc) = node(a, 1) else { return Ok(V::List(Vec::new())) };
+                let mut out = Vec::new();
+                let made = self.copy(n, doc, &mut out);
+                self.loose.push(made);
+                out.insert(0, made);
+                list(out)
+            }
+            // (document, text or null = go on, block): null = not supported, else [script or null, new nodes …].
+            Op::write => {
+                let what = match a.get(1) {
+                    Some(V::String(t)) => Written::Text(t),
+                    _ if flag(a, 2) => Written::Block,
+                    _ => Written::Go,
+                };
+                let Some(stop) = p.parser_write(n, what) else { return Ok(V::Null) };
+                self.stopped(stop)
+            }
+            Op::openDoc => {
+                p.open_document(n, "");
+                V::Undefined
+            }
+            Op::closeDoc => {
+                let stop = p.parser_resume(n);
+                self.stopped(stop)
+            }
+            // Is `n` far from any shadow tree: not in one, and neither it nor one of its ancestors has one?
+            Op::light => {
+                let mut x = n;
+                loop {
+                    if self.shadows.contains_key(&x) {
+                        return Ok(V::Bool(false));
+                    }
+                    match p.parent(x) {
+                        Some(y) => x = y,
+                        None => return Ok(V::Bool(!self.hosts.contains_key(&x))),
+                    }
+                }
+            }
+            // (node, outer, then for each shadow root to be written: its element, the root, the opening tag)
+            Op::htmlShadow => {
+                let shadows: Vec<(Node, Node, String)> = (2..a.len()).step_by(3).filter_map(|i| Some((node(a, i)?, node(a, i + 1)?, text(a, i + 2).to_string()))).collect();
+                V::String(serialize::html_with(p, n, flag(a, 1), &shadows))
+            }
+            // How many nodes are below `n`.
+            Op::size => {
+                let (mut k, mut x) = (0u32, next_in_tree(p, n, n));
+                while let Some(y) = x {
+                    k += 1;
+                    x = next_in_tree(p, y, n);
+                }
+                V::Number(k as f64)
+            }
+            // The elements from `n` down, shadow trees too, that may be custom ones: a `-` in the name, or `is`.
+            Op::custom => {
+                let mut out = Vec::new();
+                let mut todo = alloc::vec![n];
+                while let Some(x) = todo.pop() {
+                    if p.kind(x) == Some(NodeKind::Element) && (p.local_name(x).contains('-') || attr(p, x, "is").is_some()) {
+                        out.push(x);
+                    }
+                    let mut c = p.last_child(x);
+                    while let Some(y) = c {
+                        todo.push(y);
+                        c = p.prev_sibling(y);
+                    }
+                    if let Some(r) = self.shadows.get(&x) {
+                        let mut c = p.last_child(*r);
+                        while let Some(y) = c {
+                            todo.push(y);
+                            c = p.prev_sibling(y);
+                        }
+                    }
+                }
+                list(out)
+            }
+            // The nearest element, from this node up, where a click does something by itself.
+            Op::active => {
+                let mut x = Some(n);
+                while let Some(y) = x {
+                    let does = match p.local_name(y) {
+                        "a" | "area" => attr(p, y, "href").is_some(),
+                        "button" | "input" | "label" | "summary" => true,
+                        _ => false,
+                    };
+                    if does && p.kind(y) == Some(NodeKind::Element) && p.namespace(y) == HTML_NS {
+                        break;
+                    }
+                    x = p.parent(y);
+                }
+                some(x)
+            }
+            Op::closest => {
+                let Some(l) = self.selector(text(a, 1)) else { return Ok(V::Bool(false)) };
+                let cx = Ctx::new(Some(n), self.target_of(n), &self.focus);
+                let mut x = Some(n);
+                while let Some(y) = x.filter(|y| self.page.kind(*y) == Some(NodeKind::Element)) {
+                    if l.matches(&self.page, y, &cx) {
+                        return Ok(some(x));
+                    }
+                    x = self.page.parent(y);
+                }
+                V::Null
+            }
+            // The different words of a text.
+            Op::tokens => {
+                let mut out: Vec<&str> = Vec::new();
+                for t in text(a, 0).split(is_ascii_ws) {
+                    if !t.is_empty() && !out.contains(&t) {
+                        out.push(t);
+                    }
+                }
+                V::List(out.into_iter().map(s).collect())
             }
             Op::adopt => {
                 if let Some(d) = node(a, 1) {
@@ -344,9 +661,12 @@ impl<P: Pagina + 'static> Bridge<P> {
                 }
                 V::List(out)
             }
+            // Gives back the old value.
             Op::setAttr => {
-                p.set_attr(n, text(a, 1), text(a, 2), text(a, 3), text(a, 4));
-                V::Undefined
+                let (ns, local) = (text(a, 1), text(a, 3));
+                let old = (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).find(|x| x.ns == ns && x.local == local).map_or(V::Null, |x| s(x.value));
+                p.set_attr(n, ns, text(a, 2), local, text(a, 4));
+                old
             }
             Op::removeAttr => {
                 p.remove_attr(n, text(a, 1), text(a, 2));
@@ -354,12 +674,12 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::query => {
                 let Some(l) = self.selector(text(a, 1)) else { return Ok(V::Null) };
-                let cx = Ctx::new(Some(n), self.target_of(n), self.focus);
+                let cx = Ctx::new(Some(n), self.target_of(n), &self.focus);
                 list(l.select(&self.page, n, &cx, flag(a, 2)))
             }
             Op::matches => {
                 let Some(l) = self.selector(text(a, 1)) else { return Ok(V::Null) };
-                V::Bool(l.matches(&self.page, n, &Ctx::new(node(a, 2).or(Some(n)), self.target_of(n), self.focus)))
+                V::Bool(l.matches(&self.page, n, &Ctx::new(node(a, 2).or(Some(n)), self.target_of(n), &self.focus)))
             }
             Op::byTag => {
                 // (root, qualified name): getElementsByTagName; (root, local, namespace or null for any, true): …NS.
@@ -734,8 +1054,11 @@ impl<P: Pagina + 'static> Bridge<P> {
                 V::Undefined
             }
             Op::focus => {
-                self.focus = node(a, 0);
-                p.focused(self.focus);
+                // (node or null, then each host: its number, does it delegate)
+                let at = node(a, 0);
+                let hosts = (1..a.len()).step_by(2).filter_map(|i| Some((node(a, i)?, flag(a, i + 1)))).collect();
+                self.focus = Rc::new(selectors::Focused { at, hosts });
+                p.focused(at);
                 V::Undefined
             }
             Op::marks => {
@@ -805,6 +1128,8 @@ impl<P: Pagina> Bridge<P> {
 /// A page with its scripts: one JavaScript engine over one [`Pagina`].
 pub struct Page<P: Pagina + 'static> {
     engine: Engine<Bridge<P>>,
+    /// The parser is filling a shadow root written in the page (`shadowrootmode`).
+    declared: bool,
 }
 
 impl<P: Pagina + 'static> Page<P> {
@@ -815,7 +1140,7 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
-        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: None, modules: ImportMap::default(), local: Local::default() }, limits);
+        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), modules: ImportMap::default(), local: Local::default() }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),
             None => cache.insert(engine.compile_prelude(&prelude())?).clone(),
@@ -827,7 +1152,7 @@ impl<P: Pagina + 'static> Page<P> {
         for f in hooks {
             engine.keep_alive(f);
         }
-        Ok(Page { engine })
+        Ok(Page { engine, declared: false })
     }
 
     pub fn page(&self) -> &P {
@@ -908,7 +1233,12 @@ impl<P: Pagina + 'static> Page<P> {
             let stop = self.page_mut().parser_resume(doc);
             self.parsed();
             match stop {
-                ParserStop::End => break,
+                ParserStop::End => {
+                    if self.declared {
+                        self.declared = self.hook("parsed", &[list(Vec::new()), V::Bool(true)]) == V::Bool(true);
+                    }
+                    break;
+                }
                 ParserStop::Script(n) => {
                     if self.hook("prepare", &[V::Number(n as f64)]) == V::Bool(true) {
                         let module = self.is_module(n);
@@ -936,20 +1266,9 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// Tells the prelude about the new nodes it has to do something for.
     fn parsed(&mut self) {
-        let host = self.engine.host_mut();
-        let watch = host.watch;
-        let mut new = host.page.parser_inserted();
-        let p = &host.page;
-        if watch < 2 {
-            new.retain(|&n| {
-                p.kind(n) == Some(NodeKind::Element)
-                    && (matches!(p.local_name(n), "iframe" | "frame")
-                        || (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).any(|a| a.local.starts_with("on") || (watch == 1 && a.local == "is"))
-                        || (watch == 1 && p.local_name(n).contains('-')))
-            });
-        }
-        if !new.is_empty() {
-            self.hook("parsed", &[list(new)]);
+        let new = self.engine.host_mut().new_nodes();
+        if !new.is_empty() || self.declared {
+            self.declared = self.hook("parsed", &[list(new)]) == V::Bool(true);
         }
     }
 

@@ -22,7 +22,7 @@ class CustomElementRegistry {
     if (!customWaiting.has(n)) customWaiting.set(n, Promise.withResolvers());
     return customWaiting.get(n).promise;
   }
-  upgrade(root) { if (arguments.length < 1) few(1, arguments.length); S(this); for (const id of shadowInclusive(nodeArg(root).id)) upgradeIfDefined(id); }
+  upgrade(root) { if (arguments.length < 1) few(1, arguments.length); S(this); for (const id of customIn(nodeArg(root).id)) upgradeIfDefined(id); }
 }
 function defineElement(name, constructor, options) {
   const n = str(name);
@@ -56,7 +56,7 @@ function defineElement(name, constructor, options) {
   customNames.set(n, def);
   customClasses.set(constructor, def);
   if (!X.customElementsUsed) { X.customElementsUsed = true; if (!X.observing) hWatch(1); }
-  if (document) for (const id of shadowInclusive(S(document).id)) upgradeIfDefined(id, def);
+  if (document) for (const id of customIn(S(document).id)) upgradeIfDefined(id, def);
   const w = customWaiting.get(n);
   if (w) { customWaiting.delete(n); w.resolve(constructor); }
 }
@@ -72,8 +72,8 @@ const definitionFor = (doc, ns, local, is) => {
 };
 /** A new element (state) that is known not to be ready yet. */
 function plainElement(doc, ns, prefix, local, is) {
-  const s = S(wrap(hCreate(doc, ELEMENT, ns ?? '', prefix ?? '', local)));
-  if (is !== null && is !== undefined) s.is = is;
+  const s = S(wrapNew(hCreate(doc, ELEMENT, ns ?? '', prefix ?? '', local), ns, prefix, local));
+  if (is !== null && is !== undefined) { s.is = is; X.hiddenIs = true; }
   return s;
 }
 /** Element made by `createElement` (`sync`), the parser's fragments or a clone. */
@@ -113,7 +113,7 @@ function constructCustom(target) {
   }
   const id = hCreate(S(document).id, ELEMENT, HTML, '', def.local);
   const s = { k: ELEMENT, ns: HTML, prefix: null, local: def.local, custom: def };
-  if (def.local !== def.name) s.is = def.name;
+  if (def.local !== def.name) { s.is = def.name; X.hiddenIs = true; }
   const el = adoptWrapper(id, oCreate(good), s);
   markCustom(s);
   return el;
@@ -225,10 +225,12 @@ function shadowInclusive(id) {
   }
   return out;
 }
+/** The same, only those that may be custom elements. */
+const customIn = (id) => (X.hiddenIs ? shadowInclusive(id) : hCustom(id));
 const aboutForms = (id) => { if (faces.size && !X.facesDirty && (hFirst(id) !== null || ['form', 'fieldset', 'legend'].includes(hName(id)[2]) || hAttr(id, 'id') !== null)) X.facesDirty = true; };
 function reactConnected(id) {
   aboutForms(id);
-  for (const x of shadowInclusive(id)) {
+  for (const x of customIn(id)) {
     const w = wrappers[x], s = w && S(w);
     if (!s?.custom) { upgradeIfDefined(x); continue; }
     callReaction(s, 'connectedCallback', []);
@@ -237,12 +239,12 @@ function reactConnected(id) {
 }
 function reactDisconnected(id) {
   aboutForms(id);
-  for (const x of shadowInclusive(id)) { const w = wrappers[x], s = w && S(w); if (s?.custom) { callReaction(s, 'disconnectedCallback', []); if (s.custom.face) X.facesDirty = true; } }
+  for (const x of customIn(id)) { const w = wrappers[x], s = w && S(w); if (s?.custom) { callReaction(s, 'disconnectedCallback', []); if (s.custom.face) X.facesDirty = true; } }
 }
 function reactAdopted(id, old, doc) { const w = wrappers[id]; if (w && S(w).custom) callReaction(S(w), 'adoptedCallback', [wrap(old), wrap(doc)]); }
 function reactMoved(id) {
   aboutForms(id);
-  for (const x of shadowInclusive(id)) {
+  for (const x of customIn(id)) {
     const w = wrappers[x], s = w && S(w);
     if (!s?.custom || !connected(s)) continue;
     if (s.custom.callbacks.connectedMoveCallback) callReaction(s, 'connectedMoveCallback', []);

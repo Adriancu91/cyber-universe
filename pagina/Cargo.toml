@@ -11,9 +11,15 @@ cyber_js = { path = "../js" }
 [profile.release]
 opt-level = 2
 debug = false
+# As in the OS (the target x86_64-unknown-none always aborts): otherwise the speed measured here is not the one there.
+panic = "abort"
 
 [profile.test]
 opt-level = 1
 
 [profile.test.package.cyber_js]
 opt-level = 2
+
+[profile.prof]
+inherits = "release"
+debug = 1

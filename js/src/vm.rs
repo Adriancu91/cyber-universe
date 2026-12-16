@@ -734,19 +734,25 @@ impl Vm {
         e.extra.clear();
         e.free = true;
         self.free_envs.push(id.0);
+        self.allocs_since_gc = self.allocs_since_gc.saturating_sub(1);
         e.parent.take()
+    }
+
+    /// Gives back the environments from `env` out to `last`.
+    fn release_envs(&mut self, env: EnvId, last: EnvId) {
+        let mut cur = Some(env);
+        while let Some(e) = cur {
+            cur = self.release_env(e);
+            if e == last {
+                break;
+            }
+        }
     }
 
     /// The end of a frame: its environments (when nothing can have kept them) and its memory are used again.
     fn recycle(&mut self, frame: Frame) {
         if frame.generator.is_none() && frame.func.is_some() && !frame.code.captures {
-            let mut cur = Some(frame.env);
-            while let Some(e) = cur {
-                cur = self.release_env(e);
-                if e == frame.fn_env {
-                    break;
-                }
-            }
+            self.release_envs(frame.env, frame.fn_env);
         }
         self.give_back(frame.stack);
         self.give_back(frame.args);
@@ -1670,7 +1676,7 @@ impl Vm {
     pub fn get_with_receiver(&mut self, o: ObjId, k: &PropKey, receiver: Value) -> Res<Value> {
         match k {
             PropKey::Str(name) => {
-                if let Some(v) = named_get(&self.objects, o, name, None) {
+                if let Some(v) = named_get(&self.objects, o, name, None).cloned() {
                     return Ok(v);
                 }
             }
@@ -3079,7 +3085,7 @@ impl Vm {
                 Op::False => stack.push(Value::Bool(false)),
                 Op::Null => stack.push(Value::Null),
                 Op::Const(i) => match code.consts.get(i as usize) {
-                    Some(v) => stack.push(v.clone()),
+                    Some(v) => push_copy(stack, v),
                     None => break,
                 },
                 Op::Pop => {
@@ -3093,7 +3099,7 @@ impl Vm {
                     let v = outer(envs, *env, hops).and_then(|e| envs[e].as_ref()).and_then(|e| e.slots.get(slot as usize));
                     match v {
                         Some(Value::Empty) | None => break,
-                        Some(v) => stack.push(v.clone()),
+                        Some(v) => push_copy(stack, v),
                     }
                 }
                 Op::SetLocal { hops, slot, kind: 0, .. } => {
@@ -3120,8 +3126,8 @@ impl Vm {
                     if matches!(op, Op::GetNameRef { .. }) && !is_global_ref(stack.last(), global) {
                         break;
                     }
-                    let Some(v) = global_val(code, lex, objects, global, name).cloned() else { break };
-                    stack.push(v);
+                    let Some(v) = global_val(code, lex, objects, global, name) else { break };
+                    push_copy(stack, v);
                 }
                 Op::SetGlobal { name, .. } | Op::SetNameRef { name, .. } => {
                     let by_ref = matches!(op, Op::SetNameRef { .. });
@@ -3192,7 +3198,7 @@ impl Vm {
                 Op::LocalLocalElem { a, hops, slot } => {
                     let (Some(Value::Obj(o)), Some(Value::Num(i))) = (local(envs, *env, a.hops as u32, a.slot as u32), local(envs, *env, hops as u32, slot as u32)) else { break };
                     let Some(v) = quick_elem(objects, *o, *i) else { break };
-                    stack.push(v);
+                    v.push_to(stack);
                     *pc += 3;
                     n += 1;
                     continue;
@@ -3200,7 +3206,7 @@ impl Vm {
                 Op::LocalProp { a, prop } => {
                     let (Some(base), Some(k)) = (local(envs, *env, a.hops as u32, a.slot as u32), name_at(code, prop)) else { break };
                     let Some(v) = value_prop(base, k, objects, string_proto, k_length, code.hints.get(*pc)) else { break };
-                    stack.push(v);
+                    v.push_to(stack);
                     *pc += 2;
                     n += 1;
                     continue;
@@ -3306,13 +3312,13 @@ impl Vm {
                 }
                 Op::GetLocalRaw { hops, slot } => {
                     match outer(envs, *env, hops).and_then(|e| envs[e].as_ref()).and_then(|e| e.slots.get(slot as usize)) {
-                        Some(v) => stack.push(v.clone()),
+                        Some(v) => push_copy(stack, v),
                         None => break,
                     }
                 }
                 Op::This { hops } => match outer(envs, *env, hops).and_then(|e| envs[e].as_ref()).and_then(|e| e.slots.first()) {
                     Some(Value::Empty) | None => break,
-                    Some(v) => stack.push(v.clone()),
+                    Some(v) => push_copy(stack, v),
                 },
                 Op::Dup2 => {
                     let [.., a, b] = stack.as_slice() else { break };
@@ -3338,9 +3344,9 @@ impl Vm {
                 Op::Method(name) => {
                     let (Some(base), Some(k)) = (stack.last(), name_at(code, name)) else { break };
                     let Some(v) = value_prop(base, k, objects, string_proto, k_length, code.hints.get(*pc)) else { break };
-                    let Some(base) = stack.pop() else { break };
-                    stack.push(v);
-                    stack.push(base);
+                    let at = stack.len() - 1;
+                    v.push_to(stack);
+                    stack.swap(at, at + 1);
                     *pc += 2;
                     n += 1;
                     continue;
@@ -3348,8 +3354,8 @@ impl Vm {
                 Op::LocalMethod { a, prop } => {
                     let (Some(base), Some(k)) = (local(envs, *env, a.hops as u32, a.slot as u32), name_at(code, prop)) else { break };
                     let Some(v) = value_prop(base, k, objects, string_proto, k_length, code.hints.get(*pc)) else { break };
-                    stack.push(v);
-                    stack.push(base.clone());
+                    v.push_to(stack);
+                    push_copy(stack, base);
                     *pc += 3;
                     n += 1;
                     continue;
@@ -3366,9 +3372,11 @@ impl Vm {
                     let (Some(base), Some(k)) = (stack.last(), name_at(code, name)) else { break };
                     let Some(v) = value_prop(base, k, objects, string_proto, k_length, code.hints.get(*pc)) else { break };
                     if matches!(op, Op::GetPropKeep(_)) {
-                        stack.push(v);
-                    } else if let Some(top) = stack.last_mut() {
-                        *top = v;
+                        v.push_to(stack);
+                    } else {
+                        let at = stack.len() - 1;
+                        v.push_to(stack);
+                        stack.swap_remove(at);
                     }
                 }
                 Op::SetProp { name, .. } => {
@@ -3444,10 +3452,10 @@ impl Vm {
                     }
                     let [.., Value::Obj(o), Value::Num(i)] = stack.as_slice() else { break };
                     let Some(v) = quick_elem(objects, *o, *i) else { break };
+                    let at = stack.len() - 2;
+                    v.push_to(stack);
+                    stack.swap_remove(at);
                     stack.pop();
-                    if let Some(top) = stack.last_mut() {
-                        *top = v;
-                    }
                 }
                 Op::Jump(t) => {
                     *pc = t as usize;
@@ -3471,6 +3479,17 @@ impl Vm {
                         continue;
                     }
                     stack.pop();
+                }
+                // `state(x)` of the host's prelude, by far its most frequent call.
+                Op::Call(1) => {
+                    let [.., Value::Obj(f), _, Value::Obj(x)] = stack.as_slice() else { break };
+                    let Some(Some(Object { kind: Kind::Native { data: Value::Empty, .. }, .. })) = objects.get(f.0 as usize) else { break };
+                    let Some(Some(o)) = objects.get(x.0 as usize) else { break };
+                    let Some((BRAND, Slot::Data(v))) = o.private.first() else { break };
+                    let at = stack.len() - 3;
+                    push_copy(stack, v);
+                    stack.swap_remove(at);
+                    stack.truncate(at + 1);
                 }
                 _ => break,
             }
@@ -3944,6 +3963,25 @@ impl Vm {
     }
 
     fn do_return(&mut self, v: Value, depth: usize) -> Res<Option<Value>> {
+        // An ordinary call: its frame goes away where it is.
+        if self.frames.len() > depth + 1 {
+            if let Some(f) = self.frames.last_mut() {
+                if f.generator.is_none() && !f.is_construct {
+                    let (stack, args, env, fn_env) = (core::mem::take(&mut f.stack), core::mem::take(&mut f.args), f.env, f.fn_env);
+                    let free = f.func.is_some() && !f.code.captures;
+                    self.frames.truncate(self.frames.len() - 1);
+                    if free {
+                        self.release_envs(env, fn_env);
+                    }
+                    self.give_back(stack);
+                    self.give_back(args);
+                    if let Some(f) = self.frames.last_mut() {
+                        f.stack.push(v);
+                    }
+                    return Ok(None);
+                }
+            }
+        }
         let Some(mut frame) = self.frames.pop() else { return Ok(Some(v)) };
         let mut result = v;
         if let Some(g) = frame.generator {
@@ -4514,7 +4552,7 @@ impl Vm {
             }
             Op::Call(argc) => {
                 let n = argc as usize;
-                if self.fast_call(n, false)? {
+                if self.fast_call(n, false)? || self.native_call(n)? {
                     return Ok(());
                 }
                 let args = self.pop_args(n);
@@ -4524,6 +4562,10 @@ impl Vm {
             }
             Op::TailCall(argc) => {
                 let n = argc as usize;
+                // Replacing the frame matters only when calls go deep; an ordinary call (a `Return` follows) is cheaper.
+                if self.frames.len() < 100 && (self.fast_call(n, false)? || self.native_call(n)?) {
+                    return Ok(());
+                }
                 let args = self.pop_args(n);
                 let this = self.pop();
                 let callee = self.pop();
@@ -6317,6 +6359,17 @@ impl Vm {
             return Ok(());
         }
         let from = self.to_object(src)?;
+        // An ordinary object with nothing but plain values: no code runs, so all of them at once.
+        if excluded.is_empty() && from != target {
+            let o = self.obj(from);
+            if matches!(o.kind, Kind::Ordinary) && o.props.all_plain() {
+                let copy = o.props.clone();
+                if let Some(t) = self.obj_mut(target).filter(|t| matches!(t.kind, Kind::Ordinary) && t.extensible && t.props.is_empty()) {
+                    t.props = copy;
+                    return Ok(());
+                }
+            }
+        }
         let keys = self.own_keys(from)?;
         for k in keys {
             if excluded.contains(&k) {
@@ -6484,14 +6537,49 @@ impl Vm {
                 e.slots.push(if construct { Value::Obj(fo) } else { Value::Undefined });
                 e.slots.push(Value::Obj(fo));
             }
-            let first = at + below - n;
-            e.slots.extend(f.stack.drain(first..).take(nparams));
-            e.slots.resize(nslots, Value::Undefined);
+            for v in f.stack.iter_mut().skip(at + below - n).take(nparams) {
+                e.slots.push(core::mem::replace(v, Value::Undefined));
+            }
+            while e.slots.len() < nslots {
+                e.slots.push(Value::Undefined);
+            }
             f.stack.truncate(at);
         }
         let stack = self.spare.pop().unwrap_or_default();
         let realm = self.cur_realm;
         self.frames.push(Frame { code, pc: 0, stack, env, func: Some(fo), args: Vec::new(), argc: n as u32, handlers: Vec::new(), construct_this, is_construct: construct, fn_env: env, generator: None, realm });
+        Ok(true)
+    }
+
+    /// A call of a native function of the running realm, with its operands on the stack. False = nothing was done.
+    fn native_call(&mut self, n: usize) -> Res<bool> {
+        let Some(f) = self.frames.last_mut() else { return Ok(false) };
+        let Some(at) = f.stack.len().checked_sub(n + 2) else { return Ok(false) };
+        let Some(Value::Obj(fo)) = f.stack.get(at) else { return Ok(false) };
+        let fo = *fo;
+        let Some(Some(Object { kind: Kind::Native { f: nf, .. }, .. })) = self.objects.get(fo.0 as usize) else { return Ok(false) };
+        let nf = *nf;
+        if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth || (!self.realms.is_empty() && self.fn_realms.get(fo.0 as usize).copied().unwrap_or(0) as u32 != self.cur_realm) {
+            return Ok(false);
+        }
+        let mut args = self.spare.pop().unwrap_or_default();
+        let mut this = Value::Undefined;
+        if let Some(f) = self.frames.last_mut() {
+            args.extend(f.stack.drain(at + 2..));
+            this = f.stack.pop().unwrap_or(Value::Undefined);
+            f.stack.pop();
+        }
+        let realm = self.cur_realm;
+        self.native_depth += 1;
+        let saved = self.current_native.replace(fo);
+        let r = nf(self, this, &args, None);
+        if self.cur_realm != realm {
+            self.switch_realm(realm);
+        }
+        self.current_native = saved;
+        self.native_depth -= 1;
+        self.give_back(args);
+        self.push(r?);
         Ok(true)
     }
 
@@ -6948,6 +7036,40 @@ pub fn branded(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     Ok(Value::Bool(matches!(args.first(), Some(Value::Obj(o)) if matches!(vm.obj(*o).private.first(), Some((BRAND, _))))))
 }
 
+/// `charge(n)`: work that the host did at once for a script counts as `n` steps of it.
+pub fn charge_many(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some(Value::Num(n)) = args.first() {
+        vm.steps = vm.steps.saturating_add(*n as u64);
+        vm.charge()?;
+    }
+    Ok(Value::Undefined)
+}
+
+/// `waiting(list, path, key)`: the places in `path` (an index of `list`, or an object) whose object has, in the property
+/// `key` of its hidden state, an array that is not empty.
+pub fn waiting(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let array = |o: Option<ObjId>| match o.map(|o| &vm.obj(o).kind) {
+        Some(Kind::Array(v)) => v.as_slice(),
+        _ => &[],
+    };
+    let (list, path) = (array(args.first().and_then(slot_obj)), array(args.get(1).and_then(slot_obj)));
+    let Some(Value::Str(key)) = args.get(2) else { return vm.type_error("not a name") };
+    let mut out = Vec::new();
+    for (i, x) in path.iter().enumerate() {
+        let o = match x {
+            Value::Num(n) => list.get(*n as usize).and_then(slot_obj),
+            x => slot_obj(x),
+        };
+        let Some((BRAND, Slot::Data(Value::Obj(s)))) = o.and_then(|o| vm.obj(o).private.first()) else { continue };
+        if let Some(Prop { slot: Slot::Data(Value::Obj(l)), .. }) = vm.obj(*s).props.find_str(key) {
+            if matches!(&vm.obj(*l).kind, Kind::Array(v) if !v.is_empty()) {
+                out.push(Value::Num(i as f64));
+            }
+        }
+    }
+    Ok(Value::Obj(vm.new_array(out)))
+}
+
 /// `mix(target, source)`: gives `target` all own properties of `source`, as they are.
 pub fn mix(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let (Some(to), Some(from)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) {
@@ -7105,16 +7227,48 @@ fn simple_op(op: crate::ast::BinOp, a: &Value, b: &Value) -> Option<Value> {
     Some(Value::Bool(same == matches!(op, StrictEq | Eq)))
 }
 
+/// Puts a copy of a value on the stack. (One `push` for each kind: the compiler then writes it straight to its place;
+/// put together first and copied as a whole, the processor waits for it.)
+#[inline(always)]
+fn push_copy(stack: &mut Vec<Value>, v: &Value) {
+    match v {
+        Value::Num(x) => stack.push(Value::Num(*x)),
+        Value::Obj(o) => stack.push(Value::Obj(*o)),
+        Value::Bool(b) => stack.push(Value::Bool(*b)),
+        Value::Undefined => stack.push(Value::Undefined),
+        Value::Str(s) => stack.push(Value::Str(s.clone())),
+        other => stack.push(other.clone()),
+    }
+}
+
+/// A value found by one of the quick paths: where it is, or a number that is stored nowhere.
+enum Got<'a> {
+    Ref(&'a Value),
+    Num(f64),
+}
+
+impl Got<'_> {
+    #[inline(always)]
+    fn push_to(self, stack: &mut Vec<Value>) {
+        match self {
+            Got::Ref(v) => push_copy(stack, v),
+            Got::Num(x) => stack.push(Value::Num(x)),
+        }
+    }
+}
+
 /// Element `i` of an array or typed array in the plain case.
 #[inline]
-fn quick_elem(objects: &[Option<Object>], o: ObjId, i: f64) -> Option<Value> {
+fn quick_elem(objects: &[Option<Object>], o: ObjId, i: f64) -> Option<Got<'_>> {
     match &objects.get(o.0 as usize)?.as_ref()?.kind {
         Kind::Array(e) => {
             let at = i as usize;
-            let v = e.get(at).filter(|v| at as f64 == i && !matches!(v, Value::Empty))?;
-            Some(v.clone())
+            e.get(at).filter(|v| at as f64 == i && !matches!(v, Value::Empty)).map(Got::Ref)
         }
-        Kind::TypedArray(v) => crate::typed::quick_get(objects, v, i),
+        Kind::TypedArray(v) => match crate::typed::quick_get(objects, v, i)? {
+            Value::Num(x) => Some(Got::Num(x)),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -7139,7 +7293,7 @@ fn index_like(k: &JsStr) -> bool {
 
 /// A data property, own or inherited, when no code has to run to read it; `hint` = the place it was at last time.
 #[inline]
-fn named_get(objects: &[Option<Object>], o: ObjId, k: &JsStr, hint: Option<&core::cell::Cell<u32>>) -> Option<Value> {
+fn named_get<'a>(objects: &'a [Option<Object>], o: ObjId, k: &JsStr, hint: Option<&core::cell::Cell<u32>>) -> Option<&'a Value> {
     if index_like(k) {
         return None;
     }
@@ -7150,11 +7304,11 @@ fn named_get(objects: &[Option<Object>], o: ObjId, k: &JsStr, hint: Option<&core
             return None;
         }
         match obj.props.find_hint(k, hint) {
-            Some(Prop { slot: Slot::Data(v), .. }) => return Some(v.clone()),
+            Some(Prop { slot: Slot::Data(v), .. }) => return Some(v),
             Some(_) => return None,
             None => match obj.proto {
                 Some(p) => cur = p,
-                None => return Some(Value::Undefined),
+                None => return Some(&Value::Undefined),
             },
         }
     }
@@ -7162,11 +7316,11 @@ fn named_get(objects: &[Option<Object>], o: ObjId, k: &JsStr, hint: Option<&core
 
 /// `named_get` on an object or a string.
 #[inline]
-fn value_prop(base: &Value, k: &JsStr, objects: &[Option<Object>], string_proto: Option<ObjId>, k_length: &PropKey, hint: Option<&core::cell::Cell<u32>>) -> Option<Value> {
+fn value_prop<'a>(base: &Value, k: &JsStr, objects: &'a [Option<Object>], string_proto: Option<ObjId>, k_length: &PropKey, hint: Option<&core::cell::Cell<u32>>) -> Option<Got<'a>> {
     match base {
-        Value::Obj(o) => named_get(objects, *o, k, hint),
-        Value::Str(s) if matches!(k_length, PropKey::Str(l) if l == k) => Some(Value::Num(s.len() as f64)),
-        Value::Str(_) => named_get(objects, string_proto?, k, hint),
+        Value::Obj(o) => named_get(objects, *o, k, hint).map(Got::Ref),
+        Value::Str(s) if matches!(k_length, PropKey::Str(l) if l == k) => Some(Got::Num(s.len() as f64)),
+        Value::Str(_) => named_get(objects, string_proto?, k, hint).map(Got::Ref),
         _ => None,
     }
 }

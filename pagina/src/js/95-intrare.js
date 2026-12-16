@@ -217,10 +217,30 @@ function commitChange(s) {
   s.typedFrom = undefined;
   if (from !== s.self.value) dispatch(s, s.self, inputEvent(Event, 'change', { bubbles: true }));
 }
+/** "Sequential focus navigation": what Tab goes through in one scope (a document, a shadow tree, what a slot shows). */
+function focusOrder(ids, at) {
+  const items = [];
+  const look = (id) => {
+    if (hKind(id) !== ELEMENT) return;
+    const s = S(wrap(id)), t = parseInt(hAttr(id, 'tabindex'), 10), shadow = s.shadow ? S(s.shadow) : null;
+    // Where the focus is now always counts, as the place to go on from.
+    if (t < 0 && at) { if (at === s) items.push([Infinity, [s], null]); else if (shadow && includesShadow(shadow, at)) { items.push([Infinity, [at], null]); return; } }
+    const slot = s.local === 'slot' && s.ns === HTML && X.shadowsUsed && rootState(s).host;
+    if (shadow) { if (!(t < 0)) items.push([t > 0 ? t : Infinity, (Number.isNaN(t) && !focusable(s)) || shadow.delegatesFocus ? [] : [s], () => focusOrder(hChildren(shadow.id), at)]); return; }
+    if (slot) {
+      const shown = slotNodes(s).map((n) => S(n).id);
+      if (!(t < 0)) items.push([t > 0 ? t : Infinity, [], () => focusOrder(shown.length ? shown : hChildren(id), at)]);
+      return;
+    }
+    if (t >= 0 || (Number.isNaN(t) && focusable(s))) items.push([t > 0 ? t : Infinity, [s], null]);
+    for (const c of hChildren(id)) look(c);
+  };
+  ids.forEach(look);
+  items.sort((a, b) => (a[0] === b[0] ? 0 : a[0] - b[0]));
+  return items.flatMap(([, own, inside]) => (inside ? own.concat(inside()) : own));
+}
 function moveFocus(step) {
-  const list = hElements((X.focused ?? S(document)).id).map((id) => S(wrap(id))).filter((s) => { const t = parseInt(hAttr(s.id, 'tabindex'), 10); return t >= 0 || (Number.isNaN(t) && focusable(s)) ; });
-  const rank = (s) => { const t = parseInt(hAttr(s.id, 'tabindex'), 10); return t > 0 ? t : Infinity; };
-  list.sort((a, b) => { const x = rank(a), y = rank(b); return x === y ? 0 : x - y; });
+  const doc = X.focused ?? S(document), list = focusOrder(hChildren(doc.id), doc.active);
   if (list.length === 0) return;
   const i = list.indexOf((X.focused ?? S(document)).active);
   focusElement(list[i < 0 ? (step > 0 ? 0 : list.length - 1) : (i + step + list.length) % list.length]);

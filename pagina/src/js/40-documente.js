@@ -63,7 +63,7 @@ class Document extends Node {
     return createElementIn(s.id, n, prefix, local, is, true).self;
   }
   createDocumentFragment() { return wrap(hCreate(D(this).id, FRAGMENT)); }
-  createTextNode(data) { if (arguments.length < 1) few(1, arguments.length); return wrap(hCreate(D(this).id, TEXT, str(data))); }
+  createTextNode(data) { if (arguments.length < 1) few(1, arguments.length); return newText(D(this).id, str(data)).self; }
   createCDATASection(data) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = D(this), d = str(data);
@@ -191,18 +191,24 @@ class Document extends Node {
   execCommand() { D(this); return false; } queryCommandEnabled() { return false; } queryCommandState() { return false; } queryCommandSupported() { return false; } queryCommandValue() { return ''; }
   get hidden() { return !D(this).view; }
   get visibilityState() { return D(this).view ? 'visible' : 'hidden'; }
-  get activeElement() { const s = D(this), a = s.active; return a && connected(a) ? a.self : this.body ?? this.documentElement; }
+  get activeElement() { const s = D(this), a = s.active; return a && connected(a) ? retarget(a.self, this) : this.body ?? this.documentElement; }
   get scrollingElement() { return this.documentElement; }
   get fullscreenEnabled() { D(this); return false; }
   get fullscreenElement() { D(this); return null; }
   elementFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); D(this); return wrap(hHit(+x, +y)[0] ?? null); }
   elementsFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); D(this); return wrapAll(hHit(+x, +y)); }
   getSelection() { return D(this).view ? selection : null; }
-  open() { const s = D(this); if (!hIsHtml(s.id)) fail('InvalidStateError'); replaceAll(null, s); s.written = ''; return this; }
-  close() { D(this); }
+  open(...a) {
+    const s = D(this);
+    if (a.length > 2) return s.view ? s.view.open(...a) : fail('InvalidAccessError');
+    if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be opened');
+    if (!reading(s) && !s.ignoreWrites) openForWriting(s);
+    return this;
+  }
+  close() { const s = D(this); if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be closed'); if (s.opened) closeWritten(s); }
   write(...text) { writeDocument(D(this), text.map(str).join('')); }
   writeln(...text) { writeDocument(D(this), `${text.map(str).join('')}\n`); }
-  static parseHTMLUnsafe(html) { if (arguments.length < 1) few(1, arguments.length); return parseHtmlDocument(str(html)); }
+  static parseHTMLUnsafe(html) { if (arguments.length < 1) few(1, arguments.length); const d = parseHtmlDocument(str(html)); declareAll(S(d).id); return d; }
 }
 mixin([Document], parentMixin);
 idl(Document, { unscopables: PARENT_NODE });
@@ -211,16 +217,63 @@ class XMLDocument extends Document { constructor() { illegal(); } }
 idl(XMLDocument);
 oDefine(win, 'HTMLDocument', { value: Document, writable: true, configurable: true });
 
+/** Is the page still being read by its parser? */
+const reading = (s) => s.view !== null && s.readyState === 'loading' && !s.opened;
+function openForWriting(s) {
+  replaceAll(null, s);
+  s.written = undefined;
+  s.opened = true;
+  if (s.view) s.readyState = 'loading';
+  hOpenDoc(s.id);
+}
+function closeWritten(s) {
+  s.opened = false;
+  if (s.written === undefined) readWritten(s, hCloseDoc(s.id), () => hCloseDoc(s.id));
+  if (!s.view) return;
+  s.readyState = 'interactive';
+  addTimer(() => {
+    if (s.opened || !s.view || S(s.view).dead) return;
+    S(s.view).api.state(s.id, 'loaded');
+    S(s.view).api.state(s.id, 'complete');
+  }, 0, false, []);
+}
+/** Goes on as long as the parser stops at scripts. `r` = its answer (`hWrite`); false = it cannot do this. */
+function readWritten(s, r, next = () => hWrite(s.id, null, false)) {
+  if (r === null) return false;
+  for (;;) {
+    const stop = r.shift();
+    X.version++;
+    parsed(r, stop === null);
+    if (stop === null) return true;
+    const x = S(wrap(stop));
+    if (prepareScript(x)) {
+      if (hAttr(x.id, 'src') !== null || lower((hAttr(x.id, 'type') ?? '').trim()) === 'module') {
+        // It runs when the script that writes is over.
+        waitingScripts.push(x.id);
+        if (!s.opened && s.readyState === 'loading') { hWrite(s.id, null, true); return true; }
+      } else startScript(x);
+    }
+    r = next();
+    if (r === null) return true;
+  }
+}
+
 /** document.write: the text goes after the script that is running (or into an opened document). */
 function writeDocument(s, text) {
   if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be written');
-  if (s.written !== undefined || !s.view || s.readyState !== 'loading') {
+  charge(text.length >> 4);
+  if (!reading(s)) {
+    // Scripts that run after the page was read (`defer`, modules) may not wipe it.
+    if (s.ignoreWrites) return;
+    if (!s.opened) openForWriting(s);
+    if (readWritten(s, hWrite(s.id, text, false))) return;
     s.written = (s.written ?? '') + text;
     replaceAll(null, s);
     hParseDoc(s.id, s.written);
     X.version++;
     return;
   }
+  if (readWritten(s, hWrite(s.id, text, false))) return;
   const at = s.currentScript ? S(s.currentScript) : null;
   if (!at || hParent(at.id) === null) return;
   const parent = S(wrap(hParent(at.id)));
@@ -521,6 +574,9 @@ function runInsertedScript(s) {
   if (!prepareScript(s)) return;
   const module = lower((hAttr(s.id, 'type') ?? '').trim()) === 'module';
   if (module || hAttr(s.id, 'src') !== null) { waitingScripts.push(s.id); return; }
+  startScript(s);
+}
+function startScript(s) {
   const doc = docState(s), before = doc.currentScript;
   doc.currentScript = rootState(s).host ? null : s.self;
   try { S(doc.view).api.run(childText(s)); } finally { doc.currentScript = before; }

@@ -73,7 +73,7 @@ fn now() -> f64 {
 
 const TYPES: &[(&str, &str)] = &[
     (".html", "text/html"), (".htm", "text/html"), (".xhtml", "application/xhtml+xml"), (".xht", "application/xhtml+xml"), (".xml", "application/xml"), (".svg", "image/svg+xml"),
-    (".js", "text/javascript"), (".css", "text/css"), (".txt", "text/plain"), (".png", "image/png"), (".gif", "image/gif"), (".jpg", "image/jpeg"), (".bmp", "image/bmp"), (".json", "application/json"),
+    (".js", "text/javascript"), (".mjs", "text/javascript"), (".css", "text/css"), (".txt", "text/plain"), (".png", "image/png"), (".gif", "image/gif"), (".jpg", "image/jpeg"), (".bmp", "image/bmp"), (".json", "application/json"),
 ];
 
 fn load(url: &str) -> Option<Resource> {

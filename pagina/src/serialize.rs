@@ -26,6 +26,11 @@ fn escape(s: &str, attr: bool, out: &mut String) {
 
 /// HTML text of the node (`outer`) or of its children.
 pub fn html<P: Pagina>(p: &mut P, n: Node, outer: bool) -> String {
+    html_with(p, n, outer, &[])
+}
+
+/// The same; `shadows`: elements whose shadow root is written too, with the root and the opening tag for it.
+pub fn html_with<P: Pagina>(p: &mut P, n: Node, outer: bool, shadows: &[(Node, Node, String)]) -> String {
     enum Work {
         Node(Node),
         End(String),
@@ -42,7 +47,15 @@ pub fn html<P: Pagina>(p: &mut P, n: Node, outer: bool) -> String {
         }
         v
     }
-    if outer { todo.push(Work::Node(n)) } else { todo = children(p, n) }
+    let inside = |p: &mut P, todo: &mut Vec<Work>, out: &mut String, n: Node| {
+        todo.extend(children(p, n));
+        if let Some((_, root, tag)) = shadows.iter().find(|s| s.0 == n) {
+            out.push_str(tag);
+            todo.push(Work::End("</template>".into()));
+            todo.extend(children(p, *root));
+        }
+    };
+    if outer { todo.push(Work::Node(n)) } else { inside(p, &mut todo, &mut out, n) }
     while let Some(w) = todo.pop() {
         let n = match w {
             Work::End(t) => {
@@ -86,7 +99,7 @@ pub fn html<P: Pagina>(p: &mut P, n: Node, outer: bool) -> String {
                     continue;
                 }
                 todo.push(Work::End(format!("</{name}>")));
-                todo.extend(children(p, n));
+                inside(p, &mut todo, &mut out, n);
             }
             Some(NodeKind::Text | NodeKind::CData) => {
                 let raw = p.parent(n).is_some_and(|x| p.namespace(x) == HTML_NS && RAW.contains(&p.local_name(x)));

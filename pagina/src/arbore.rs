@@ -486,6 +486,16 @@ impl Pagina for Arbore {
         stop
     }
 
+    fn parser_write(&mut self, doc: Node, what: Written<'_>) -> Option<ParserStop> {
+        let i = self.parsers.iter().position(|x| x.0 == doc)?;
+        let (_, mut p) = self.parsers.remove(i);
+        self.log = Some(Vec::new());
+        let stop = p.write(self, what);
+        self.parsed.extend(self.log.take().unwrap_or_default());
+        self.parsers.push((doc, p));
+        Some(stop)
+    }
+
     /// There is no layout here: every element of the body fills the page, so the last one is on top.
     fn hit_test(&mut self, _x: f64, _y: f64) -> Vec<Node> {
         let mut out = Vec::new();

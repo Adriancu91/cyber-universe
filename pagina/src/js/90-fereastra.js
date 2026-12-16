@@ -352,7 +352,7 @@ const customNamesHere = customNames;
 brand(win, {
   listeners: null, self: win, event: undefined, dead: false, frame: frame?.element ?? null, worker: frame?.worker ?? null, ending: new Set(), customNames: customNamesHere,
   api: {
-    report: (e) => reportException(e), Function, now: performanceNow,
+    state: pageState, report: (e) => reportException(e), Function, now: performanceNow,
     run(text) { const r = X.running; X.running = win; X.depth++; try { runText(text); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
     evaluate(text) { const r = X.running; X.running = win; try { return runText(text); } catch (x) { reportException(x); } finally { X.running = r; } },
     event: (name, type, init) => makeEvent(win[name], type, init),
@@ -464,11 +464,13 @@ constructorFor('Option', ([text = '', value, defaultSelected = false, selected =
 
 const fireOn = (target, type, init) => dispatch(S(target), target, makeEvent(Event, type, init));
 /** Nodes the parser has put into the page since the last time (only those that somebody here waits for). */
-function parsed(ids) {
+function parsed(ids, end) {
   X.version++;
+  fillDeclared(end);
   for (const id of ids) {
     const p = hParent(id);
     if (p === null) continue;
+    if (hKind(id) === ELEMENT && hName(id)[2] === 'template' && hAttr(id, 'shadowrootmode') !== null && declareShadow(id)) continue;
     if (X.observing) queueTree(S(wrap(p)), [wrap(id)], [], wrap(hPrev(id)), wrap(hNext(id)));
     if (hKind(id) !== ELEMENT) continue;
     const s = S(wrap(id));
@@ -476,6 +478,12 @@ function parsed(ids) {
     if (X.customElementsUsed && connected(s)) upgradeIfDefined(id);
     if ((s.local === 'iframe' || s.local === 'frame') && connected(s)) createFrame(s);
   }
+  return X.declared.length > 0;
+}
+/** What the parser has put since the last time into templates that became shadow roots. */
+function fillDeclared(end) {
+  for (const [content, root] of X.declared) moveInto(content, root);
+  if (end) X.declared.length = 0;
 }
 /** The element named by the address's fragment (`:target`). */
 function findTarget(d) {
@@ -507,8 +515,8 @@ if (!frame) {
   const on = (name, f) => hOn(name, (...a) => { if (X.freshTxs) endFresh(); return f(...a); });
   on('prepare', (id) => { X.version++; return prepareScript(S(wrap(id))); });
   on('parsed', withReactions(parsed));
-  on('scriptStart', (id, module) => { X.version++; const d = docState(S(wrap(id))); d.currentScript = module ? null : wrap(id); d.writePoint = null; X.running = d.view ?? win; X.depth++; });
-  on('scriptEnd', (id, ok, external) => { if (X.depth > 0) X.depth--; docState(S(wrap(id))).currentScript = null; X.running = win; if (external) fireOn(wrap(id), ok ? 'load' : 'error'); });
+  on('scriptStart', (id, module) => { X.version++; const d = docState(S(wrap(id))); d.currentScript = module ? null : wrap(id); d.writePoint = null; if (d.readyState !== 'loading') d.ignoreWrites = (d.ignoreWrites ?? 0) + 1; X.running = d.view ?? win; X.depth++; });
+  on('scriptEnd', (id, ok, external) => { if (X.depth > 0) X.depth--; const d = docState(S(wrap(id))); d.currentScript = null; if (d.ignoreWrites) d.ignoreWrites--; X.running = win; if (external) fireOn(wrap(id), ok ? 'load' : 'error'); });
   on('nextScript', () => waitingScripts.shift());
   on('scriptWindow', (id) => docState(S(wrap(id))).view);
   on('scriptUrl', (id) => { const s = S(wrap(id)), src = hAttr(id, 'src'), d = docState(s); return src === null ? d.url : hResolve(src, baseUrl(d)) ?? ''; });

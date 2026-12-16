@@ -13,7 +13,9 @@ const {
 const runText = win.eval;
 const { checkpoint } = newRealm;
 X ??= {
-  wrappers: [], version: 0, attrs: 0, liveRanges: [], liveIterators: [], rangePurge: 64, observing: 0, notifyQueued: false, pending: new Set(), signalSlots: [], serial: 0, shadowsUsed: false,
+  /* Declarative shadow roots that the parser is still filling: [template, shadow root]. */ declared: [],
+  /* Elements that are custom ones only by a name given to `createElement`: */ hiddenIs: false,
+  wrappers: [], /* Listeners added so far: */ added: 0, version: 0, attrs: 0, liveRanges: [], liveIterators: [], rangePurge: 64, observing: 0, notifyQueued: false, pending: new Set(), signalSlots: [], serial: 0, shadowsUsed: false,
   customElementsUsed: false, timers: new Map(), scrolling: new Map(), plan: [], timerId: 0, nesting: 0, reporting: false, scripts: [], byUser: false, storage: new Map(), windows: [], channels: [], sockets: new Map(), construction: [], /* (They wait for their `load` event even if nobody holds them.) */ imagesLoading: new Set(), reflected: new Map(), reactions: [], backup: [], faces: new Set(), facesDirty: false,
   makers: new Map(), mainMaker: null, framed: false, frames: [], running: win, depth: 0, focused: null, blobs: new Map(), requests: new Map(), requestId: 0, loading: null,
 };
@@ -27,6 +29,7 @@ const {
   quirks: hQuirks, html: hHtml, xml: hXml, validName: hValidName, rects: hRects, style: hStyle, viewport: hViewport, scroll: hScroll,
   setScroll: hSetScroll, rootOf: hRootOf, elements: hElements, loadText: hLoadText, hit: hHit, byTags: hByTags, watch: hWatch, target: hTarget, urlParse: hUrlParse, urlSet: hUrlSet, utf8: hUtf8, decode: hDecode,
   encoding: hEncoding, percentDecode: hPercentDecode, percentBytes: hPercentBytes, blobKeep: hBlobKeep, blobDrop: hBlobDrop, hash: hHash, request: hRequest, cancel: hCancel, requestNow: hRequestNow, stored: hStored, store: hStore, cookies: hCookies, setCookie: hSetCookie, navigate: hNavigate,
+  place: hPlace, pour: hPour, setText: hSetText, putAttr: hPutAttr, up: hUp, active: hActive, clone: hClone, size: hSize, light: hLight, htmlShadow: hHtmlShadow, write: hWrite, openDoc: hOpenDoc, closeDoc: hCloseDoc, custom: hCustom, closest: hClosest, tokens: hTokens,
   historyChanged: hHistoryChanged, historyGo: hHistoryGo, historyOthers: hHistoryOthers, random: hRandom, sheet: hSheet, sheetText: hSheetText, image: hImage, getAttr: hGetAttr, inHtml: hInHtml, leaf: hLeaf,
   socketOpen: hSocketOpen, socketSend: hSocketSend, socketClose: hSocketClose, importRule: hImportRule, like: hLike, looseNodes: hLooseNodes, dropNodes: hDropNodes, nowLoose: hNowLoose, marks: hMarks, field: hField, focus: hFocus, loadScript: hLoadScript, database: hDatabase, setDatabase: hSetDatabase, dropDatabase: hDropDatabase,
 } = gazda;
@@ -41,7 +44,7 @@ const { apply: rApply, ownKeys: rOwnKeys, get: rGet, set: rSet, has: rHas, const
 // ---- platform objects: the engine keeps their state, so scripts cannot see or fake it
 
 /** `brand(object, state)` gives the object its hidden state, `S(object)` reads it (a TypeError = not one of ours). */
-const { brand, state: S, branded } = newRealm;
+const { brand, state: S, branded, waiting, charge } = newRealm;
 const illegal = () => { throw new TypeError('Illegal constructor'); };
 
 // ---- Web IDL conversions

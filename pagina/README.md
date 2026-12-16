@@ -25,6 +25,9 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 ## De știut
 - **`parser_inserted`** trebuie să dea toate nodurile puse de analizor de la ultima întrebare. Fără ele, cadrele, elementele proprii și `MutationObserver` nu merg.
 - **`parser_resume`** se oprește la fiecare `</script>`; legătura rulează scriptul și cheamă din nou.
+- **`parser_write`** (nou, 16 dec): `document.write` în timpul citirii paginii. Pune textul la locul de inserare și citește cât face bucăți întregi; o jumătate de etichetă așteaptă restul. Cu corpul implicit (`None`), textul e citit separat, ca o bucată de HTML: merge pentru cazurile simple, nu și pentru scripturi sau etichete tăiate. Model: `write` și `whole` din `src/html.rs`.
+- **`open_document(doc, "")`** se cheamă acum și pentru `document.open()`; urmează `parser_write`, iar la `document.close()` vine `parser_resume`.
+- **`<template shadowrootmode>`**: analizorul îl lasă șablon obișnuit, cu copiii în `template_content`, și îl dă în `parser_inserted`; legătura îl face arbore din umbră.
 - **`request`** trimite exact ce primește, fără să urmeze redirecționările: regulile (același site, CORS, redirecționări) sunt ale legăturii. La `load` (scripturi, cadre) le urmezi tu.
 - **`cookies`** din `Request` spune dacă cererea trimite și păstrează cookie-uri; borcanul gata scris e `cookies::Jar`.
 - **`set_field`** spune ce arată acum un câmp (textul, bifa, opțiunea aleasă), când un script sau omul l-a schimbat; de atunci nu mai contează atributele. **`focused`** spune cine primește tastele.

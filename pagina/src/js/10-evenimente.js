@@ -5,17 +5,40 @@ const startTime = hNow();
 const NONE = 0, CAPTURING_PHASE = 1, AT_TARGET = 2, BUBBLING_PHASE = 3;
 let trustedEvent = false;
 
+/** The state every event starts with; a new one is a copy of it, with the members of its class. */
+const EVENT_STATE = {
+  type: '', time: 0, trusted: false, target: null, current: null, phase: NONE, bubbles: false, cancelable: false, composed: false, stop: false, stopNow: false, canceled: false,
+  passive: false, initialized: true, dispatching: false, path: [], plain: false, touch: null,
+};
+/** What a class of events adds: its starting state, its members in order, how each one is converted. */
+const eventSpec = { state: EVENT_STATE, keys: [], convert: { __proto__: null, bubbles: (v) => !!v, cancelable: (v) => !!v, composed: (v) => !!v }, trustMark: {}, proto: null };
+/** The whole constructor of every event class; `target` = new.target. */
+function buildEvent(spec, target, type, init) {
+  const t = `${type}`;
+  const s = { ...spec.state };
+  s.type = t;
+  s.time = performanceNow();
+  if (trustedEvent) {
+    // Made by the bridge: `init` holds only what differs.
+    s.trusted = true;
+    const { convert } = spec;
+    for (const k in init) { const v = init[k], f = convert[k]; if (v !== undefined && f !== undefined) s[k] = f(v); }
+  } else if (init !== undefined && init !== null) {
+    const d = dict(init), { keys, convert } = spec;
+    if (d.bubbles) s.bubbles = true;
+    if (d.cancelable) s.cancelable = true;
+    if (d.composed) s.composed = true;
+    for (let i = 0; i < keys.length; i++) { const k = keys[i], v = d[k]; if (v !== undefined) s[k] = convert[k](v); }
+  }
+  const p = target.prototype;
+  const e = oCreate((typeof p === 'object' && p !== null) || typeof p === 'function' ? p : spec.proto);
+  newRealm.mix(e, eventSpec.trustMark);
+  return brand(e, s);
+}
 class Event {
   constructor(type, init = undefined) {
     if (arguments.length < 1) few(1, arguments.length);
-    const t = str(type), d = dict(init);
-    const s = {
-      type: t, target: null, related: null, current: null, phase: NONE, bubbles: !!d.bubbles, cancelable: !!d.cancelable, composed: !!d.composed,
-      stop: false, stopNow: false, canceled: false, passive: false, initialized: true, dispatching: false, trusted: trustedEvent, path: [],
-      time: performanceNow(), touch: null,
-    };
-    brand(this, s);
-    oDefine(this, 'isTrusted', { get: isTrustedGetter, enumerable: true });
+    return buildEvent(eventSpec, new.target, type, init);
   }
   get type() { return S(this).type; }
   get target() { return S(this).target; }
@@ -25,6 +48,7 @@ class Event {
     const s = S(this), out = [];
     const { path, current } = s;
     if (path.length === 0) return out;
+    if (s.plain) return path.map((x) => (typeof x === 'number' ? wrap(x) : x));
     out.push(current);
     let ci = 0, hidden = 0;
     for (let i = path.length - 1; i >= 0; i--) {
@@ -61,7 +85,9 @@ class Event {
   get timeStamp() { return S(this).time; }
   initEvent(type, bubbles = false, cancelable = false) { if (arguments.length < 1) few(1, arguments.length); initEvent(S(this), type, bubbles, cancelable); }
 }
-const isTrustedGetter = oGetDesc({ get isTrusted() { return S(this).trusted; } }, 'isTrusted').get;
+oDefine(eventSpec.trustMark, 'isTrusted', { get: oGetDesc({ get isTrusted() { return S(this).trusted; } }, 'isTrusted').get, enumerable: true });
+eventSpec.proto = Event.prototype;
+const eventSpecs = new Map([[Event, eventSpec]]);
 idl(Event, { constants: { NONE, CAPTURING_PHASE, AT_TARGET, BUBBLING_PHASE } });
 
 function setCanceled(s) { if (s.cancelable && !s.passive) s.canceled = true; }
@@ -87,17 +113,16 @@ const CONVERT = {
   strOrNull, targets: (v) => Array.from(v ?? []),
 };
 function eventClass(name, Parent, members, extra = {}, options = {}) {
+  const from = eventSpecs.get(Parent), spec = { state: { ...from.state }, keys: from.keys.concat(members.map((m) => m[0])), convert: { __proto__: null, ...from.convert }, proto: null };
+  for (const [key, conv, def] of members) { spec.state[key] = def; spec.convert[key] = CONVERT[conv]; }
   const C = { [name]: class extends Parent {
     constructor(type, init = undefined) {
       if (arguments.length < 1) few(1, arguments.length);
-      super(type, init);
-      const s = S(this), d = dict(init);
-      for (const [key, conv, def] of members) {
-        const v = d[key];
-        s[key] = v === undefined ? def : CONVERT[conv](v);
-      }
+      return buildEvent(spec, new.target, type, init);
     }
   } }[name];
+  spec.proto = C.prototype;
+  eventSpecs.set(C, spec);
   for (const [key] of members) {
     oDefine(C.prototype, key, { ...oGetDesc({ get [key]() { return S(this)[key]; } }, key), enumerable: true, configurable: true });
   }
@@ -240,8 +265,10 @@ class EventTarget {
     const capture = typeof options === 'object' && options !== null || typeof options === 'function' ? !!options.capture : !!options;
     const list = s.listeners;
     if (!list) return;
-    const i = list.findIndex((l) => l.type === t && l.callback === cb && l.capture === capture);
-    if (i >= 0) removeListener(s, list[i]);
+    for (let i = 0; i < list.length; i++) {
+      const l = list[i];
+      if (l.type === t && l.callback === cb && l.capture === capture) { l.removed = true; list.splice(i, 1); return; }
+    }
   }
   dispatchEvent(event) {
     if (arguments.length < 1) few(1, arguments.length);
@@ -279,9 +306,10 @@ function addListener(s, self, type, callback, options) {
       && (s.api !== undefined || (s.id !== undefined && s === rootTarget(s, self)));
   }
   const list = (s.listeners ??= []);
-  for (const l of list) if (l.type === type && l.callback === cb && l.capture === capture) return;
+  for (let i = 0; i < list.length; i++) { const l = list[i]; if (l.type === type && l.callback === cb && l.capture === capture) return; }
   const l = { type, callback: cb, capture, once, passive, removed: false, handler: null };
   list.push(l);
+  X.added++;
   if (signal) addAbort(S(signal), () => removeListener(s, l));
 }
 const rootTarget = (s, self) => { const d = docState(s).self; return self === d || self === d.documentElement || self === d.body ? s : null; };
@@ -312,9 +340,73 @@ function retarget(a, b) {
   }
 }
 
+/** The state of a step of a plain path (a node number or a target), or null for a node no script has seen. */
+function stepState(x) {
+  if (typeof x !== 'number') return S(x);
+  const w = wrappers[x];
+  return w === undefined ? null : S(w);
+}
+/** "dispatch" while no page has a shadow root: every target sees the same event, and the path is the ancestors. */
+function dispatchPlain(s, target, event, e, targetOverride) {
+  e.dispatching = true;
+  e.plain = true;
+  const { type } = e;
+  let path, doc = null;
+  if (s.id !== undefined) {
+    path = hUp(s.id);
+    const last = stepState(path[path.length - 1]);
+    if (last !== null && last.k === DOCUMENT) { doc = last; if (type !== 'load' && last.view) path.push(last.view); }
+  } else {
+    path = [target];
+    for (let p = eventParent(s, e); p !== null; p = eventParent(S(p), e)) path.push(p);
+  }
+  e.path = path;
+  e.target = targetOverride ?? target;
+  const n = path.length;
+  let activation = null, undo = null;
+  if (type === 'click' && e.clientX !== undefined && s.id !== undefined) {
+    const at = hActive(s.id);
+    if (at !== null && (at === s.id || e.bubbles)) activation = S(wrap(at));
+    if (activation !== null) undo = preActivation(activation, activation.self);
+  }
+  const legacy = e.trusted ? LEGACY_TYPES[type] : undefined;
+  // The steps where something is waiting for this event; looked for again only if a listener was added meanwhile.
+  const busy = waiting(wrappers, path, 'listeners');
+  if (busy.length !== 0) {
+    const before = X.added;
+    let i = n;
+    for (let j = busy.length - 1; j >= 0 && !e.stop && X.added === before; j--) { i = busy[j]; plainStep(e, event, path, i, true, type, legacy); }
+    if (X.added !== before) while (--i >= 0 && !e.stop) plainStep(e, event, path, i, true, type, legacy);
+    const end = e.bubbles ? n : 1;
+    i = -1;
+    for (let j = 0; j < busy.length && busy[j] < end && !e.stop && X.added === before; j++) { i = busy[j]; plainStep(e, event, path, i, false, type, legacy); }
+    if (X.added !== before) while (++i < end && !e.stop) plainStep(e, event, path, i, false, type, legacy);
+  }
+  e.phase = NONE; e.current = null; e.path = EVENT_STATE.path;
+  e.dispatching = false; e.plain = false; e.stop = false; e.stopNow = false;
+  if (activation !== null) {
+    if (!e.canceled) runActivation(activation, activation.self, event, undo);
+    else if (undo) undo();
+  }
+  return !e.canceled;
+}
+function plainStep(e, event, path, i, capture, type, legacy) {
+  const x = path[i], self = typeof x === 'number' ? wrappers[x] : x;
+  if (self === undefined) return;
+  const st = S(self), list = st.listeners;
+  if (!list || list.length === 0) return;
+  if (list.length === 1 && legacy === undefined) { const l = list[0]; if (l.type !== type || l.capture !== capture) return; }
+  e.phase = i === 0 ? AT_TARGET : capture ? CAPTURING_PHASE : BUBBLING_PHASE;
+  e.current = self;
+  const snapshot = list.length === 1 ? list : list.slice();
+  if (innerInvoke(e, event, snapshot, st, false, capture)) return;
+  if (legacy !== undefined) { e.type = legacy; innerInvoke(e, event, snapshot, st, false, capture); e.type = type; }
+}
+
 /** DOM "dispatch": false when the event was canceled. */
 function dispatch(s, target, event, targetOverride) {
   const e = S(event), shadows = X.shadowsUsed;
+  if (s.host === undefined && (!shadows || ((s.id === undefined || hLight(s.id)) && (e.relatedTarget ?? null) === null))) return dispatchPlain(s, target, event, e, targetOverride);
   e.dispatching = true;
   let activation = null, clear = false;
   const related = retarget(e.relatedTarget ?? null, target);
@@ -399,10 +491,10 @@ function invoke(e, event, i, capture) {
   const list = step.state.listeners;
   if (!list || list.length === 0) return;
   const snapshot = list.slice();
-  if (!innerInvoke(e, event, snapshot, step, capture) && e.trusted && LEGACY_TYPES[e.type]) {
+  if (!innerInvoke(e, event, snapshot, step.state, step.inShadow, capture) && e.trusted && LEGACY_TYPES[e.type]) {
     const t = e.type;
     e.type = LEGACY_TYPES[t];
-    innerInvoke(e, event, snapshot, step, capture);
+    innerInvoke(e, event, snapshot, step.state, step.inShadow, capture);
     e.type = t;
   }
 }
@@ -412,17 +504,19 @@ const windowOf = (s) => (s.k !== undefined ? docState(s).view : s.api !== undefi
 const cleanUp = () => { if (--X.depth === 0 && checkpoint()) endFresh(); };
 /** The end of a script and of its promise jobs: transactions made meanwhile (Indexed DB) are not active any more. */
 const endFresh = () => { const l = X.freshTxs; if (l) { X.freshTxs = null; for (const f of l) f(); } };
-function innerInvoke(e, event, list, step, capture) {
+function innerInvoke(e, event, list, state, inShadow, capture) {
   let found = false;
-  const w = windowOf(step.state), ws = w ? S(w) : null;
+  const w = windowOf(state), ws = w ? S(w) : null;
   // Scripts of a page that is gone do not run.
   if (ws !== null && ws.dead) return found;
-  for (const l of list) {
-    if (l.removed || l.type !== e.type || l.capture !== capture) continue;
+  const { type } = e;
+  for (let i = 0, n = list.length; i < n; i++) {
+    const l = list[i];
+    if (l.type !== type || l.capture !== capture || l.removed) continue;
     found = true;
-    if (l.once) removeListener(step.state, l);
+    if (l.once) removeListener(state, l);
     const before = ws?.event, running = X.running;
-    if (ws) { X.running = w; ws.event = step.inShadow ? undefined : event; }
+    if (ws) { X.running = w; ws.event = inShadow ? undefined : event; }
     if (l.passive) e.passive = true;
     X.depth++;
     try {
@@ -480,6 +574,7 @@ function setHandler(s, self, name, value) {
     if (type === 'beforeunload') { if (r !== null && r !== undefined) { e.canceled = true; if (!e.answer) e.answer = str(r); } } else if (r === false) setCanceled(e);
   } };
   (s.listeners ??= []).push(h.listener);
+  X.added++;
 }
 function handlerValue(s, self, name) {
   const h = s.handlers?.[name];

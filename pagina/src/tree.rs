@@ -63,6 +63,17 @@ pub enum ParserStop {
     End,
 }
 
+/// `document.write` (`Pagina::parser_write`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Written<'a> {
+    /// This text goes in at the insertion point: after what was written before, ahead of the rest of the page.
+    Text(&'a str),
+    /// The script that the writing stopped at has run: go on up to the insertion point.
+    Go,
+    /// That script has to wait for the running one to end: read nothing more until `parser_resume`.
+    Block,
+}
+
 /// A rectangle in CSS pixels, relative to the viewport.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Rect {
@@ -228,6 +239,13 @@ pub trait Pagina {
     /// Goes on reading document `doc` (the page or a frame) until a script has to run.
     fn parser_resume(&mut self, _doc: Node) -> ParserStop {
         ParserStop::End
+    }
+
+    /// `document.write` while the parser of `doc` is stopped at a script, or after `open_document(doc, "")`: reads what is
+    /// written, as far as it makes whole pieces (half a tag waits for the rest), and stops at a script like
+    /// `parser_resume`. `None` = not supported: the text is then read on its own, as a separate piece of HTML.
+    fn parser_write(&mut self, _doc: Node, _what: Written<'_>) -> Option<ParserStop> {
+        None
     }
 
     /// Nodes the parser has put into documents since the last call, in order. Without them, scripts do not see the

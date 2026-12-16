@@ -52,11 +52,30 @@ function findAttr(el, name) {
 
 /** Sets an attribute and does everything that follows from it. */
 function changeAttr(el, ns, prefix, local, value) {
-  const old = hAttrNs(el.id, ns ?? '', local);
+  attrDone(el, ns, local, hSetAttr(el.id, ns ?? '', prefix ?? '', local, value), value);
+}
+function attrDone(el, ns, local, old, value) {
   if (X.observing) queueRecord('attributes', el, { attribute: local, attributeNs: ns, old });
-  hSetAttr(el.id, ns ?? '', prefix ?? '', local, value);
   X.version++; X.attrs++;
+  if (ns === null && !X.customElementsUsed) {
+    const m = knownAttrs.get(local) ?? attrMatters(local);
+    if (m === 0) return;
+    if (m === 2) { if (faces.size) X.facesDirty = true; return; }
+    if (m === 3) { if (el.style && !el.styleWriting) el.style.map = null; return; }
+  }
   attributeChanged(el, ns, local, old, value);
+}
+/** Attributes that something else depends on; the others are only kept. */
+const MATTERS = { __proto__: null };
+for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async']) MATTERS[k] = 1;
+// (Only for form-associated custom elements; only for `style` objects.)
+for (const k of ['disabled', 'form', 'id']) MATTERS[k] = 2;
+MATTERS.style = 3;
+const knownAttrs = new Map();
+function attrMatters(local) {
+  const m = MATTERS[local] ?? (local.startsWith('on') ? 1 : 0);
+  if (knownAttrs.size < 1000) knownAttrs.set(local, m);
+  return m;
 }
 function dropAttr(el, ns, local) {
   const old = hAttrNs(el.id, ns ?? '', local);
@@ -154,34 +173,47 @@ function setAttrNode(el, attr) {
 
 // ---- DOMTokenList
 
-const tokens = (t) => { const out = []; for (const x of t.split(/[\t\n\f\r ]+/)) if (x !== '' && !out.includes(x)) out.push(x); return out; };
-const checkToken = (t) => { if (t === '') fail('SyntaxError', 'Empty token'); if (/[\t\n\f\r ]/.test(t)) fail('InvalidCharacterError', 'A token cannot contain spaces'); };
+const tokens = (t) => hTokens(t);
+const goodTokens = new Set();
+const checkToken = (t) => { if (goodTokens.has(t)) return; badToken(t); if (goodTokens.size < 1000) goodTokens.add(t); };
+const badToken = (t) => { if (t === '') fail('SyntaxError', 'Empty token'); if (/[\t\n\f\r ]/.test(t)) fail('InvalidCharacterError', 'A token cannot contain spaces'); };
 const tokenSet = (s) => {
   const v = hAttr(s.el.id, s.attr) ?? '';
   if (s.text !== v) { s.text = v; s.items = tokens(v); }
   return s.items;
 };
+const without = (t, x) => { const i = t.indexOf(x); if (i < 0) return t; const out = t.slice(); out.splice(i, 1); return out; };
 function updateTokens(s, list) {
   if (list.length === 0 && hAttr(s.el.id, s.attr) === null) return;
-  changeAttr(s.el, null, null, s.attr, list.join(' '));
+  const t = list.length === 1 ? list[0] : list.join(' ');
+  changeAttr(s.el, null, null, s.attr, t);
+  s.text = t; s.items = list;
 }
 class DOMTokenList {
   constructor() { illegal(); }
   get length() { return tokenSet(S(this)).length; }
   item(i) { if (arguments.length < 1) few(1, arguments.length); return tokenSet(S(this))[i >>> 0] ?? null; }
   contains(token) { if (arguments.length < 1) few(1, arguments.length); return tokenSet(S(this)).includes(str(token)); }
-  add(...list) { const s = S(this); list = list.map(str); list.forEach(checkToken); const t = tokenSet(s).slice(); for (const x of list) if (!t.includes(x)) t.push(x); updateTokens(s, t); }
-  remove(...list) { const s = S(this); list = list.map(str); list.forEach(checkToken); updateTokens(s, tokenSet(s).filter((x) => !list.includes(x))); }
+  add(...list) {
+    const s = S(this);
+    if (list.length === 1) { const x = str(list[0]); checkToken(x); const t = tokenSet(s); updateTokens(s, t.includes(x) ? t : t.concat([x])); return; }
+    list = list.map(str); list.forEach(checkToken); const t = tokenSet(s).slice(); for (const x of list) if (!t.includes(x)) t.push(x); updateTokens(s, t);
+  }
+  remove(...list) {
+    const s = S(this);
+    if (list.length === 1) { const x = str(list[0]); checkToken(x); updateTokens(s, without(tokenSet(s), x)); return; }
+    list = list.map(str); list.forEach(checkToken); updateTokens(s, tokenSet(s).filter((x) => !list.includes(x)));
+  }
   toggle(token, force = undefined) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = S(this), x = str(token);
     checkToken(x);
     const t = tokenSet(s);
     if (t.includes(x)) {
-      if (force === undefined || !force) { updateTokens(s, t.filter((y) => y !== x)); return false; }
+      if (force === undefined || !force) { updateTokens(s, without(t, x)); return false; }
       return true;
     }
-    if (force === undefined || force) { updateTokens(s, [...t, x]); return true; }
+    if (force === undefined || force) { updateTokens(s, t.concat([x])); return true; }
     return false;
   }
   replace(token, newToken) {
@@ -239,7 +271,8 @@ class Element extends Node {
     if (arguments.length < 2) few(2, arguments.length);
     const s = E(this);
     let n = str(name);
-    const v = str(value);
+    const v = str(value), old = hPutAttr(s.id, n, v);
+    if (old !== false) { attrDone(s, null, n, old, v); return; }
     if (!validAttrName(n)) fail('InvalidCharacterError', `'${n}' is not a valid attribute name`);
     const a = findAttr(s, n);
     if (a) return changeAttr(s, a[0], a[1], a[2], v);
@@ -291,13 +324,9 @@ class Element extends Node {
   get assignedSlot() { const slot = assignedSlot(E(this)); return slot && rootState(S(slot)).mode === 'open' ? slot : null; }
   closest(selectors) {
     if (arguments.length < 1) few(1, arguments.length);
-    const s = E(this), t = str(selectors);
-    for (let id = s.id; id !== null && hKind(id) === ELEMENT; id = hParent(id)) {
-      const m = hMatches(id, t, s.id);
-      if (m === null) badSelector(t);
-      if (m) return wrap(id);
-    }
-    return null;
+    const t = str(selectors), id = hClosest(E(this).id, t);
+    if (id === false) badSelector(t);
+    return wrap(id);
   }
   matches(selectors) { if (arguments.length < 1) few(1, arguments.length); const m = hMatches(E(this).id, str(selectors)); if (m === null) badSelector(selectors); return m; }
   webkitMatchesSelector(selectors) { if (arguments.length < 1) few(1, arguments.length); const m = hMatches(E(this).id, str(selectors)); if (m === null) badSelector(selectors); return m; }
@@ -338,8 +367,8 @@ class Element extends Node {
     const context = hKind(p) === ELEMENT ? S(wrap(p)) : S(S(wrap(hOwner(s.id))).self.createElement('body'));
     replaceChild(S(wrap(p)), parseFragment(context, t), s);
   }
-  getHTML() { const s = E(this); return hHtml(s.id, false); }
-  setHTMLUnsafe(v) { this.innerHTML = v; }
+  getHTML(options = undefined) { return htmlWithShadows(E(this), options); }
+  setHTMLUnsafe(v) { if (arguments.length < 1) few(1, arguments.length); const s = E(this); setUnsafe(s, s.ns === HTML && s.local === 'template' ? S(wrap(hContent(s.id))) : s, str(v)); }
   getBoundingClientRect() {
     const r = hRects(E(this).id);
     if (r.length === 0) return new DOMRect(0, 0, 0, 0);
@@ -396,9 +425,7 @@ function parseXmlFragment(context, text) {
 }
 /** Scripts made by the fragment parser never run. */
 function markParsed(f, dead) {
-  for (const id of hElements(f)) {
-    if (dead && hName(id)[2] === 'script') S(wrap(id)).started = true;
-  }
+  if (dead) for (const id of hByTag(f, 'script', null, true)) S(wrap(id)).started = true;
 }
 function insertAdjacent(s, where, node) {
   const id = s.id, p = hParent(id);
@@ -429,15 +456,27 @@ class ShadowRoot extends DocumentFragment {
   get serializable() { return S(this).serializable; }
   get innerHTML() { return hHtml(N(this).id, false); }
   set innerHTML(v) { const s = N(this); replaceAll(parseFragment(S(s.host), strNullEmpty(v)), s); }
-  get activeElement() { return null; }
-  getHTML() { return hHtml(N(this).id, false); }
-  setHTMLUnsafe(v) { this.innerHTML = v; }
+  get activeElement() {
+    const s = N(this), a = docState(s).active;
+    if (!a || !connected(a)) return null;
+    const x = retarget(a.self, this);
+    return S(x).id !== undefined && rootState(S(x)) === s ? x : null;
+  }
+  getHTML(options = undefined) { return htmlWithShadows(N(this), options); }
+  setHTMLUnsafe(v) { if (arguments.length < 1) few(1, arguments.length); const s = N(this); setUnsafe(S(s.host), s, str(v)); }
 }
 handlerAccessors(ShadowRoot.prototype, ['slotchange']);
 idl(ShadowRoot);
 function attachShadow(s, init) {
   if (s.ns !== HTML || !(SHADOW_HOSTS.has(s.local) || validCustomName(s.local))) fail('NotSupportedError', 'This element cannot have a shadow root');
-  if (s.shadow) fail('NotSupportedError', 'The element already has a shadow root');
+  if (s.shadow) {
+    // A root written in the page is given, once, to the script that asks for one of the same kind.
+    const r = S(s.shadow);
+    if (!r.declarative || r.mode !== init.mode) fail('NotSupportedError', 'The element already has a shadow root');
+    r.declarative = false;
+    replaceAll(null, r);
+    return s.shadow;
+  }
   const id = hShadow(s.id);
   if (id === null) fail('NotSupportedError', 'Shadow roots are not available');
   X.shadowsUsed = true;
@@ -446,6 +485,63 @@ function attachShadow(s, init) {
   s.shadow = r;
   return r;
 }
+// Shadow roots written in HTML: `<template shadowrootmode="open">`.
+
+/** Moves all children of the node `from` to the end of `to` (state). */
+function moveInto(from, to) {
+  const ids = hChildren(from);
+  if (ids.length === 0) return;
+  const doc = hOwner(to.id);
+  for (const id of ids) { hRemove(id); if (hOwner(id) !== doc) hAdopt(id, doc); hInsert(to.id, id, null); }
+  X.version++;
+  inserted(ids, to);
+}
+/** The template `id` becomes the shadow root of its parent; false = it stays a template. */
+function declareShadow(id, filled = false) {
+  const p = hParent(id), mode = lower(hAttr(id, 'shadowrootmode') ?? '');
+  if ((mode !== 'open' && mode !== 'closed') || p === null || hKind(p) !== ELEMENT) return false;
+  const host = S(wrap(p)), def = X.customElementsUsed ? customNames.get(host.is ?? host.local) : undefined;
+  if (host.ns !== HTML || host.shadow || def?.noShadow || !(SHADOW_HOSTS.has(host.local) || validCustomName(host.local))) return false;
+  const slots = lower(hAttr(id, 'shadowrootslotassignment') ?? 'named');
+  const has = (k) => hAttr(id, k) !== null, content = hContent(id);
+  const root = S(attachShadow(host, { mode, delegatesFocus: has('shadowrootdelegatesfocus'), slotAssignment: slots === 'manual' ? slots : 'named', clonable: has('shadowrootclonable'), serializable: has('shadowrootserializable') }));
+  root.declarative = true;
+  root.forInternals = true;
+  hRemove(id);
+  if (content !== null) { moveInto(content, root); if (!filled) X.declared.push([content, root]); }
+  return true;
+}
+/** All of them in a tree that is complete. */
+function declareAll(id) {
+  for (const t of hByTag(id, 'template', HTML, true)) {
+    if (hAttr(t, 'shadowrootmode') !== null) { const p = hParent(t); if (declareShadow(t, true)) { declareAll(S(S(wrap(p)).shadow).id); continue; } }
+    const c = hContent(t);
+    if (c !== null) declareAll(c);
+  }
+}
+function setUnsafe(context, target, text) {
+  const f = parseFragment(context, text);
+  declareAll(f.id);
+  replaceAll(f, target);
+}
+/** getHTML: with the shadow roots asked for. */
+function htmlWithShadows(s, options) {
+  const d = dict(options), all = !!d.serializableShadowRoots, given = d.shadowRoots === undefined ? [] : Array.from(d.shadowRoots), list = [];
+  for (const r of given) if (!branded(r) || !S(r).host) throw new TypeError('not a ShadowRoot');
+  const look = (id) => {
+    for (const x of inclusiveDescendants(id)) {
+      const w = wrappers[x], r = w && S(w).shadow;
+      if (!r) continue;
+      const t = S(r);
+      if (!(all && t.serializable) && !given.includes(r)) continue;
+      list.push(x, t.id, `<template shadowrootmode="${t.mode}"${t.delegatesFocus ? ' shadowrootdelegatesfocus=""' : ''}${t.serializable ? ' shadowrootserializable=""' : ''}${t.slotAssignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${t.clonable ? ' shadowrootclonable=""' : ''}>`);
+      look(t.id);
+    }
+  };
+  if (X.shadowsUsed && (all || given.length)) look(s.id);
+  return hHtmlShadow(s.id, false, ...list);
+}
+
 /** The slot a node is shown in, or null (named assignment). */
 function assignedSlot(s) {
   if (!X.shadowsUsed || s.id === undefined || (s.k !== ELEMENT && s.k !== TEXT)) return null;
@@ -491,7 +587,13 @@ function slotsChanged(el, attr) {
 
 // ---- style="…" (what scripts see of it; the meaning of the values belongs to the page engine)
 
-const cssName = (k) => (k.startsWith('--') ? k : lower(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^(webkit|moz|ms)-/, '-$1-')).replace(/^css-float$/, 'float'));
+const cssNames = new Map();
+function cssName(k) {
+  let n = cssNames.get(k);
+  if (n === undefined) { n = makeCssName(k); if (cssNames.size < 1000) cssNames.set(k, n); }
+  return n;
+}
+const makeCssName = (k) => (k.startsWith('--') ? k : lower(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^(webkit|moz|ms)-/, '-$1-')).replace(/^css-float$/, 'float'));
 function styleMap(s) {
   if (s.map) return s.map;
   const map = new Map(), t = (s.el ? hAttr(s.el.id, 'style') : s.text) ?? '';
@@ -514,7 +616,11 @@ function styleMap(s) {
   add(t.slice(start));
   return (s.map = map);
 }
-const styleText = (s) => [...styleMap(s)].map(([k, [v, i]]) => `${k}: ${v}${i ? ' !important' : ''};`).join(' ');
+function styleText(s) {
+  let out = '';
+  styleMap(s).forEach((v, k) => { out += `${out === '' ? '' : ' '}${k}: ${v[0]}${v[1] ? ' !important' : ''};`; });
+  return out;
+}
 function writeStyle(s) {
   const t = styleText(s);
   if (!s.el) { s.text = t; s.changed?.(); return; }
@@ -531,16 +637,19 @@ class CSSStyleDeclaration {
   getPropertyPriority(name) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); return !s.computed && styleMap(s).get(cssLower(str(name)))?.[1] ? 'important' : ''; }
   setProperty(name, value, priority = '') {
     if (arguments.length < 2) few(2, arguments.length);
-    const s = S(this), k = cssLower(str(name)), v = strNullEmpty(value).trim(), p = lower(strNullEmpty(priority));
-    if (s.computed) fail('NoModificationAllowedError');
-    if (v === '') { if (styleMap(s).delete(k)) writeStyle(s); return; }
-    if (p !== '' && p !== 'important') return;
-    if (/[;{}]/.test(v.replace(/"[^"]*"|'[^']*'|\([^)]*\)/g, ''))) return;
-    styleMap(s).set(k, [v, p === 'important']);
-    writeStyle(s);
+    setStyle(S(this), cssLower(str(name)), strNullEmpty(value), lower(strNullEmpty(priority)));
   }
   removeProperty(name) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), k = cssLower(str(name)), old = styleValue(s, k); if (s.computed) fail('NoModificationAllowedError'); if (styleMap(s).delete(k)) writeStyle(s); return old; }
   get parentRule() { S(this); return null; }
+}
+function setStyle(s, k, value, p) {
+  if (s.computed) fail('NoModificationAllowedError');
+  const v = value.trim();
+  if (v === '') { if (styleMap(s).delete(k)) writeStyle(s); return; }
+  if (p !== '' && p !== 'important') return;
+  if (/[;{}]/.test(v) && /[;{}]/.test(v.replace(/"[^"]*"|'[^']*'|\([^)]*\)/g, ''))) return;
+  styleMap(s).set(k, [v, p === 'important']);
+  writeStyle(s);
 }
 const cssLower = (n) => (n.startsWith('--') ? n : lower(n));
 const styleValue = (s, k) => (s.computed ? hStyle(s.computed.id, k) ?? '' : styleMap(s).get(k)?.[0] ?? '');
@@ -548,12 +657,12 @@ idl(CSSStyleDeclaration);
 const styleHandler = {
   get(t, k, r) {
     if (typeof k !== 'string' || k in t) return rGet(t, k, r);
-    if (/^\d+$/.test(k)) return [...styleMap(S(t)).keys()][k];
-    return /^[a-z-][\w-]*$/i.test(k) ? styleValue(S(t), cssName(k)) : undefined;
+    if (!cssNames.has(k) && /^\d+$/.test(k)) return [...styleMap(S(t)).keys()][k];
+    return cssNames.has(k) || /^[a-z-][\w-]*$/i.test(k) ? styleValue(S(t), cssName(k)) : undefined;
   },
   set(t, k, v, r) {
     if (typeof k !== 'string' || k in t) return rSet(t, k, v, r);
-    r.setProperty(cssName(k), v);
+    setStyle(S(t), cssName(k), strNullEmpty(v), '');
     return true;
   },
   has(t, k) { return k in t || (typeof k === 'string' && /^[a-z][a-zA-Z]*$/.test(k) && KNOWN_CSS.has(cssName(k))); },
@@ -573,12 +682,21 @@ function styleObject(state) {
 // ---- HTMLElement and its classes
 
 const dataKey = (attr) => attr.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-const dataAttr = (k) => `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+const dataNames = new Map();
+/** The attribute of a dataset name; '' = not a possible name. */
+function dataAttr(k) {
+  let n = dataNames.get(k);
+  if (n === undefined) {
+    n = /-[a-z]/.test(k) ? '' : `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+    if (dataNames.size < 1000) dataNames.set(k, n);
+  }
+  return n;
+}
 const datasetHandler = listHandler({
   items: () => [],
-  named: (s, k) => (/-[a-z]/.test(k) ? undefined : hAttr(s.el.id, dataAttr(k)) ?? undefined),
+  named: (s, k) => hAttr(s.el.id, dataAttr(k)) ?? undefined,
   names: (s) => { const a = hAttrs(s.el.id), out = []; for (let i = 0; i < a.length; i += 4) if (a[i] === null && a[i + 2].startsWith('data-') && !/[A-Z]/.test(a[i + 2])) out.push(dataKey(a[i + 2])); return out; },
-  setNamed: (s, k, v) => { if (/-[a-z]/.test(k)) fail('SyntaxError', 'Bad data name'); const n = dataAttr(k), t = str(v); if (!validAttrName(n)) fail('InvalidCharacterError', 'Bad data name'); changeAttr(s.el, null, null, n, t); },
+  setNamed: (s, k, v) => { const n = dataAttr(k), t = str(v); if (n === '') fail('SyntaxError', 'Bad data name'); if (!knownAttrs.has(n) && !validAttrName(n)) fail('InvalidCharacterError', 'Bad data name'); changeAttr(s.el, null, null, n, t); },
   deleteNamed: (s, k) => dropAttr(s.el, null, dataAttr(k)),
 });
 // Names made of digits are ordinary names here.
@@ -598,7 +716,7 @@ const commonElement = {
   get tabIndex() { const s = E(this), v = parseInt(hAttr(s.id, 'tabindex'), 10); return Number.isNaN(v) ? (focusable(s) ? 0 : -1) : v | 0; },
   set tabIndex(v) { changeAttr(E(this), null, null, 'tabindex', `${v | 0}`); },
   focus() { focusElement(E(this)); },
-  blur() { const s = E(this); if (docState(s).active === s) focusElement(null, docState(s)); },
+  blur() { const s = E(this), a = docState(s).active; if (a && (a === s || (s.shadow && S(s.shadow).delegatesFocus && includesShadow(S(s.shadow), a)))) focusElement(null, docState(s)); },
 };
 
 class HTMLElement extends Element {
@@ -786,6 +904,13 @@ member(HTMLTemplateElement, {
     }
     return c;
   },
+});
+reflect(HTMLTemplateElement, 'shadowRootDelegatesFocus? shadowRootClonable? shadowRootSerializable?');
+member(HTMLTemplateElement, {
+  get shadowRootMode() { const v = lower(hAttr(E(this).id, 'shadowrootmode') ?? ''); return v === 'open' || v === 'closed' ? v : ''; },
+  set shadowRootMode(v) { changeAttr(E(this), null, null, 'shadowrootmode', str(v)); },
+  get shadowRootSlotAssignment() { return lower(hAttr(E(this).id, 'shadowrootslotassignment') ?? '') === 'manual' ? 'manual' : 'named'; },
+  set shadowRootSlotAssignment(v) { changeAttr(E(this), null, null, 'shadowrootslotassignment', str(v)); },
 });
 member(HTMLSlotElement, {
   assignedNodes(options) { const s = E(this), l = slotNodes(s); return l.length === 0 && dict(options).flatten ? wrapAll(hChildren(s.id)).filter((n) => S(n).k === ELEMENT || S(n).k === TEXT) : l; },
@@ -1241,12 +1366,32 @@ function clickElement(s, from) {
 }
 const FOCUSABLE = new Set(['button', 'input', 'select', 'textarea', 'iframe', 'summary']);
 const focusable = (s) => s.ns === HTML && ((FOCUSABLE.has(s.local) && !isDisabled(s)) || ((s.local === 'a' || s.local === 'area') && hAttr(s.id, 'href') !== null));
+/** The first thing inside the shadow tree of `s` that can have the focus (`delegatesFocus`). */
+function focusInside(s) {
+  let first = null;
+  for (const id of hElements(S(s.shadow).id)) {
+    const x = S(wrap(id)), able = x.shadow && S(x.shadow).delegatesFocus ? focusInside(x) : canFocus(x) ? x : null;
+    if (able === null) continue;
+    if (hAttr(id, 'autofocus') !== null) return able;
+    first ??= able;
+  }
+  return first;
+}
+const canFocus = (s) => focusable(s) || hAttr(s.id, 'tabindex') !== null || hAttr(s.id, 'contenteditable') !== null;
 function focusElement(s, doc = docState(s)) {
-  if (s && (!connected(s) || !(focusable(s) || hAttr(s.id, 'tabindex') !== null || hAttr(s.id, 'contenteditable') !== null))) return;
+  if (s && s.shadow && S(s.shadow).delegatesFocus) {
+    const a = doc.active;
+    if (a && includesShadow(S(s.shadow), a)) return;
+    s = focusInside(s);
+    if (s === null) return;
+  }
+  if (s && (!connected(s) || !canFocus(s))) return;
   const old = doc.active ?? null;
   if (old === s) return;
   doc.active = s;
-  hFocus(s ? s.id : null);
+  const hosts = [];
+  if (s && X.shadowsUsed) for (let r = rootState(s); r.host; r = rootState(S(r.host))) hosts.push(S(r.host).id, !!r.delegatesFocus);
+  hFocus(s ? s.id : null, ...hosts);
   X.focused = doc;
   const fire = (x, type, bubbles, other) => dispatch(x, x.self, makeEvent(FocusEvent, type, { bubbles, composed: true, relatedTarget: other ? other.self : null }));
   if (old) commitChange(old);

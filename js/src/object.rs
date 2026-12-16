@@ -242,6 +242,10 @@ impl PropMap {
         out.extend(syms);
         out
     }
+    /// Only values that can be read, written, removed and listed, without holes?
+    pub fn all_plain(&self) -> bool {
+        self.entries.iter().all(|e| matches!(e, Some((_, Prop { slot: Slot::Data(_), writable: true, enumerable: true, configurable: true }))))
+    }
     pub fn values(&self) -> impl Iterator<Item = &Prop> {
         self.entries.iter().flatten().map(|(_, p)| p)
     }

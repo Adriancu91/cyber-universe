@@ -292,7 +292,7 @@ impl<H: Host> Engine<H> {
     /// realm, runs the prelude there as `f(make_realm, ...more)` and returns what that returns.
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
-        let tools: [(&str, u32, vm::NativeTool); 9] = [
+        let tools: [(&str, u32, vm::NativeTool); 11] = [
             ("checkpoint", 0, vm::checkpoint),
             ("script", 2, vm::nested_script),
             ("release", 1, vm::release),
@@ -302,9 +302,17 @@ impl<H: Host> Engine<H> {
             ("brand", 2, vm::brand),
             ("state", 1, vm::state),
             ("branded", 1, vm::branded),
+            ("waiting", 3, vm::waiting),
+            ("charge", 1, vm::charge_many),
         ];
         for (name, length, f) in tools {
             let f = self.vm.make_native(name, length, f, false);
+            if name == "state" {
+                // How the machine knows it (`run_simple`).
+                if let Some(object::Object { kind: object::Kind::Native { data, .. }, .. }) = self.vm.obj_mut(f) {
+                    *data = value::Value::Empty;
+                }
+            }
             if let value::Value::Obj(m) = &maker {
                 let _ = self.vm.define_own_property(*m, value::PropKey::from_str(name), object::Desc::data(value::Value::Obj(f), false, false, false));
             }

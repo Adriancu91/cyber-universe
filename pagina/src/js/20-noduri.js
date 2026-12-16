@@ -7,8 +7,7 @@ const wrappers = X.wrappers;
 // computed again when the number they depend on moves.
 
 function adoptWrapper(id, o, state) {
-  while (wrappers.length <= id) wrappers.push(undefined);
-  wrappers[id] = o;
+  keepWrapper(id, o);
   state.id = id;
   state.self = o;
   state.listeners = null;
@@ -39,6 +38,19 @@ function makeWrapper(id) {
   return adoptWrapper(id, oCreate(proto), s);
 }
 X.mainMaker ??= makeWrapper;
+function keepWrapper(id, o) {
+  const n = wrappers.length;
+  if (id === n) { wrappers.push(o); return; }
+  for (let i = n; i <= id; i++) wrappers.push(undefined);
+  wrappers[id] = o;
+}
+/** The wrapper of an element just made: its name is known. */
+function wrapNew(id, ns, prefix, local) {
+  if (X.framed) return wrap(id);
+  const o = oCreate((ns === HTML && htmlClasses[local] || elementClass(ns, local)).prototype);
+  keepWrapper(id, o);
+  return brand(o, { k: ELEMENT, id, self: o, ns, prefix, local, listeners: null });
+}
 /** A new document that belongs to this realm. */
 function newDoc(html) {
   const id = hNewDoc(html);
@@ -82,7 +94,8 @@ function includesShadow(root, s) {
     s = S(r.host);
   }
 }
-const connected = (s) => s.k !== ATTRIBUTE && shadowRootState(s).k === DOCUMENT;
+const connected = (s) => (X.shadowsUsed || s.k === ATTRIBUTE ? connectedDeep(s) : hKind(hRootOf(s.id)) === DOCUMENT);
+const connectedDeep = (s) => s.k !== ATTRIBUTE && shadowRootState(s).k === DOCUMENT;
 
 // ---- names (DOM 1.4)
 
@@ -174,8 +187,10 @@ function adoptInto(node, doc) {
   if (hParent(node.id) !== null) removeNode(node);
   if (node.templateHost && node.keepHost) return;
   if (hOwner(node.id) !== doc) {
-    const list = X.customElementsUsed ? shadowInclusive(node.id) : null;
+    const list = X.customElementsUsed ? customIn(node.id) : null;
     const old = hOwner(node.id);
+    // Nodes that no script has seen keep the realm of the document they were made in.
+    if (X.framed && X.makers.get(old) !== X.makers.get(doc)) wrapAll(inclusiveDescendants(node.id).concat(textsIn(node.id)));
     hAdopt(node.id, doc);
     adoptShadows(node.id, doc);
     if (list) for (const id of list) reactAdopted(id, old, doc);
@@ -189,10 +204,23 @@ function adoptShadows(id, doc) {
     if (root) { hAdopt(S(root).id, doc); adoptShadows(S(root).id, doc); }
   }
 }
+/** The nodes below `id` that are not elements. */
+function textsIn(id) {
+  const out = [];
+  for (const x of inclusiveDescendants(id)) for (const c of hChildren(x)) if (hKind(c) !== ELEMENT) out.push(c);
+  return out;
+}
 const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) === ELEMENT) l.unshift(id); return l; };
 
+/** May nodes of `s` (itself too, with `self`) go away without telling anyone? Then the page does it in one step. */
+const quiet = (s, self) => X.observing === 0 && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s))
+  && (!X.framed || ((!self || (s.local !== 'iframe' && s.local !== 'frame')) && hByTags(s.id, 'iframe frame').length === 0));
+const noCustom = (s) => faces.size === 0 && customIn(s.id).length === 0;
+/** A style or a script got other children. */
+const oddParent = (s) => { if (s.local === 'style' || s.local === 'script') elementChildrenChanged(s); };
+
 /** "Insert" `node` (state) into `parent` before `before` (node number or null). */
-function insertNode(node, parent, before, quiet) {
+function insertNode(node, parent, before, silent) {
   const isFragment = node.k === FRAGMENT;
   const ids = isFragment ? hChildren(node.id) : [node.id];
   if (ids.length === 0) return;
@@ -214,7 +242,7 @@ function insertNode(node, parent, before, quiet) {
     hInsert(parent.id, id, before);
   }
   X.version++;
-  if (!quiet && X.observing) queueTree(parent, wrapAll(ids.slice()), [], wrap(previous), wrap(before));
+  if (!silent && X.observing) queueTree(parent, wrapAll(ids.slice()), [], wrap(previous), wrap(before));
   inserted(ids, parent);
   if (X.backup.length) settleReactions();
 }
@@ -250,8 +278,17 @@ function inserted(ids, parent) {
 }
 
 /** "Remove" a node (state) from its parent. */
-function removeNode(node, quiet) {
-  const id = node.id, parent = hParent(id);
+function removeNode(node, silent) {
+  const { id } = node;
+  if (quiet(node, true)) {
+    const p = hRemove(id);
+    if (p === null) return;
+    X.version++;
+    const w = wrappers[p];
+    if (w !== undefined) { const s = S(w); if (s.local === 'style') s.sheet = null; }
+    return;
+  }
+  const parent = hParent(id);
   if (parent === null) return;
   if (liveRanges.length) {
     const i = hIndex(id);
@@ -268,9 +305,9 @@ function removeNode(node, quiet) {
   if (X.observing) {
     // Transient observers: what is removed is still watched until the next delivery.
     for (let p = S(wrap(parent)); p; p = hParent(p.id) === null ? null : S(wrap(hParent(p.id)))) {
-      if (p.observers) for (const r of p.observers) if (r.options.subtree) { addRegistered(node, { observer: r.observer, options: r.options, source: r }); pending.add(r.observer); queueNotify(); }
+      if (p.observers) for (const r of p.observers) if (r.options.subtree) { addRegistered(node, { observer: r.observer, options: r.options, source: r }); r.observer.following = true; pending.add(r.observer); queueNotify(); }
     }
-    if (!quiet) queueTree(S(wrap(parent)), [], [node.self], wrap(previous), wrap(next));
+    if (!silent) queueTree(S(wrap(parent)), [], [node.self], wrap(previous), wrap(next));
   }
   if (X.framed) framesRemoved(id);
   if (wasConnected) { reactDisconnected(id); if (X.backup.length) settleReactions(); }
@@ -278,6 +315,16 @@ function removeNode(node, quiet) {
 }
 
 function preInsert(node, parent, child) {
+  if ((!X.shadowsUsed || (hLight(parent.id) && (hParent(node.id) === null || hLight(node.id)))) && (child === null || liveRanges.length === 0)) {
+    const custom = X.customElementsUsed, free = !X.framed && X.observing === 0 && liveRanges.length === 0 && liveIterators.length === 0;
+    const done = hPlace(parent.id, node.id, child === null ? null : child.id, free && (!custom || noCustom(node)), custom);
+    if (done !== 0) {
+      X.version++;
+      if (X.observing) queueTree(parent, [node.self], [], wrap(hPrev(node.id)), child === null ? null : child.self);
+      if (done === 2 || (custom && (node.is ?? null) !== null)) { inserted([node.id], parent); if (X.backup.length) settleReactions(); } else oddParent(parent);
+      return node.self;
+    }
+  }
   checkInsert(parent, node, child, false);
   let before = child ? child.id : null;
   if (before === node.id) before = hNext(node.id);
@@ -302,19 +349,33 @@ function replaceChild(parent, node, child) {
 }
 
 function replaceAll(node, parent) {
+  if ((node === null || node.k === FRAGMENT) && parent.k !== DOCUMENT && quiet(parent, false) && (node === null || !X.customElementsUsed || customIn(node.id).length === 0)) {
+    // (Nothing to run inside: the parser's scripts never do, and there are no frames.)
+    const odd = node !== null && hByTags(node.id, 'script iframe frame').length !== 0;
+    if (!odd && hPour(node === null ? null : node.id, parent.id)) { X.version++; oddParent(parent); return; }
+  }
   const removed = hChildren(parent.id);
   const added = node === null ? [] : node.k === FRAGMENT ? wrapAll(hChildren(node.id)) : [node.self];
   for (const id of removed) removeNode(S(wrap(id)), true);
   if (node) insertNode(node, parent, null, true);
   if (X.observing && (added.length || removed.length)) queueTree(parent, added, wrapAll(removed), null, null);
 }
-const newText = (doc, data) => S(wrap(hCreate(doc, TEXT, data)));
+function newText(doc, data) {
+  const id = hCreate(doc, TEXT, data);
+  if (X.framed) return S(wrap(id));
+  const o = oCreate(Text.prototype), s = { k: TEXT, id, self: o, listeners: null };
+  keepWrapper(id, o);
+  brand(o, s);
+  return s;
+}
 function setTextContent(s, v) {
+  if (s.k !== DOCUMENT && quiet(s, false)) { hSetText(s.id, v); X.version++; oddParent(s); return; }
   replaceAll(v === '' ? null : newText(hOwner(s.id), v), s);
 }
 
 /** "Convert nodes into a node": strings become text; several nodes become a fragment. */
 function nodesArg(args, doc) {
+  if (args.length === 1) { const a = args[0]; return branded(a) && S(a).k !== undefined ? S(a) : newText(doc, str(a)); }
   const list = [];
   for (let i = 0; i < args.length; i++) list.push(branded(args[i]) && S(args[i]).k !== undefined ? S(args[i]) : str(args[i]));
   for (let i = 0; i < list.length; i++) if (typeof list[i] === 'string') list[i] = newText(doc, list[i]);
@@ -332,8 +393,9 @@ class MutationRecord {
   constructor() { illegal(); }
   get type() { return S(this).type; }
   get target() { return S(this).target; }
-  get addedNodes() { return S(this).added; }
-  get removedNodes() { return S(this).removed; }
+  // (The lists are made when a script asks for them; the records of one change share them.)
+  get addedNodes() { const l = S(this).lists; return (l.addedList ??= staticList(l.added)); }
+  get removedNodes() { const l = S(this).lists; return (l.removedList ??= staticList(l.removed)); }
   get previousSibling() { return S(this).previous; }
   get nextSibling() { return S(this).next; }
   get attributeName() { return S(this).attribute; }
@@ -346,7 +408,7 @@ class MutationObserver {
   constructor(callback) {
     if (arguments.length < 1) few(1, arguments.length);
     if (typeof callback !== 'function') throw new TypeError('The callback is not a function');
-    brand(this, { callback, nodes: [], records: [], self: this, order: X.serial++ });
+    brand(this, { callback, nodes: new Set(), records: [], self: this, order: X.serial++ });
   }
   observe(target, options) {
     if (arguments.length < 1) few(1, arguments.length);
@@ -375,7 +437,7 @@ class MutationObserver {
     for (const n of m.nodes) {
       n.observers = n.observers.filter((r) => { if (r.observer === m && !r.source) X.observing--; return r.observer !== m; });
     }
-    m.nodes = [];
+    m.nodes = new Set();
     m.records = [];
   }
   takeRecords() { const m = S(this), r = m.records; m.records = []; return r; }
@@ -385,33 +447,36 @@ oDefine(win, 'WebKitMutationObserver', { value: MutationObserver, writable: true
 
 function addRegistered(node, r) {
   (node.observers ??= []).push(r);
-  if (!r.observer.nodes.includes(node)) r.observer.nodes.push(node);
+  r.observer.nodes.add(node);
 }
 function queueTree(target, added, removed, previous, next) {
   if (added.length === 0 && removed.length === 0) return;
   queueRecord('childList', target, { added, removed, previous, next });
 }
 function queueRecord(type, target, info) {
-  const interested = new Map();
-  for (let id = target.id; id !== null; id = hParent(id)) {
+  // Observers that want it, and for each one the old value or null.
+  let interested = null;
+  for (let { id } = target; id !== null; id = hParent(id)) {
     const w = wrappers[id];
-    const list = w && S(w).observers;
-    if (!list) continue;
-    for (const { observer, options: o } of list) {
+    if (w === undefined) continue;
+    const list = S(w).observers;
+    if (list === undefined || list.length === 0) continue;
+    for (let i = 0; i < list.length; i++) {
+      const { observer, options: o } = list[i];
       if (id !== target.id && !o.subtree) continue;
       if (type === 'attributes' && (!o.attributes || (o.attributeFilter && (info.attributeNs !== null || !o.attributeFilter.includes(info.attribute))))) continue;
       if (type === 'characterData' && !o.characterData) continue;
       if (type === 'childList' && !o.childList) continue;
       const wantsOld = (type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue);
-      if (!interested.has(observer)) interested.set(observer, null);
-      if (wantsOld) interested.set(observer, info.old);
+      interested ??= new Map();
+      if (wantsOld) interested.set(observer, info.old); else if (!interested.has(observer)) interested.set(observer, null);
     }
   }
-  if (interested.size === 0) return;
-  const added = staticList(info.added ?? []), removed = staticList(info.removed ?? []);
+  if (interested === null) return;
+  const lists = { added: info.added ?? [], removed: info.removed ?? [], addedList: undefined, removedList: undefined };
   for (const [observer, old] of interested) {
     observer.records.push(brand(oCreate(MutationRecord.prototype), {
-      type, target: target.self, added, removed, previous: info.previous ?? null, next: info.next ?? null, attribute: info.attribute ?? null,
+      type, target: target.self, lists, previous: info.previous ?? null, next: info.next ?? null, attribute: info.attribute ?? null,
       attributeNs: info.attributeNs ?? null, old,
     }));
     pending.add(observer);
@@ -428,8 +493,14 @@ function notifyObservers() {
   for (const m of list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const records = m.records;
     m.records = [];
-    for (const n of m.nodes) if (n.observers.some((r) => r.source && r.observer === m)) n.observers = n.observers.filter((r) => !(r.source && r.observer === m));
-    m.nodes = m.nodes.filter((n) => n.observers.some((r) => r.observer === m));
+    // What only followed removed nodes until now ends here.
+    if (m.following) {
+      m.following = false;
+      for (const n of m.nodes) {
+        if (n.observers.some((r) => r.source && r.observer === m)) n.observers = n.observers.filter((r) => !(r.source && r.observer === m));
+        if (!n.observers.some((r) => r.observer === m)) m.nodes.delete(n);
+      }
+    }
     if (records.length) try { rApply(m.callback, m.self, [records, m.self]); } catch (x) { reportException(x); }
   }
   for (const s of slots) dispatch(s, s.self, makeEvent(Event, 'slotchange', { bubbles: true }));
@@ -525,17 +596,17 @@ class Node extends EventTarget {
     if (s.k === ATTRIBUTE) return this;
     return (d.composed ? shadowRootState(s) : rootState(s)).self;
   }
-  get parentNode() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hParent(s.id)); }
+  get parentNode() { const { id } = S(this); return id === undefined ? (N(this), null) : wrap(hParent(id)); }
   get parentElement() {
     const s = N(this), p = s.k === ATTRIBUTE ? null : hParent(s.id);
     return p !== null && hKind(p) === ELEMENT ? wrap(p) : null;
   }
   hasChildNodes() { const s = N(this); return s.k !== ATTRIBUTE && hFirst(s.id) !== null; }
   get childNodes() { const s = N(this); return (s.childList ??= liveList(() => (s.k === ATTRIBUTE ? [] : hChildren(s.id)), true)); }
-  get firstChild() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hFirst(s.id)); }
+  get firstChild() { const { id } = S(this); return id === undefined ? (N(this), null) : wrap(hFirst(id)); }
   get lastChild() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hLast(s.id)); }
   get previousSibling() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hPrev(s.id)); }
-  get nextSibling() { const s = N(this); return s.k === ATTRIBUTE ? null : wrap(hNext(s.id)); }
+  get nextSibling() { const { id } = S(this); return id === undefined ? (N(this), null) : wrap(hNext(id)); }
   get nodeValue() {
     const s = N(this);
     if (s.k === ATTRIBUTE) return attrValue(s);
@@ -637,7 +708,12 @@ class Node extends EventTarget {
     const s = N(this), n = nodeArg(node), c = nodeOrNull(child);
     return preInsert(n, s, c);
   }
-  appendChild(node) { if (arguments.length < 1) few(1, arguments.length); const s = N(this); return preInsert(nodeArg(node), s, null); }
+  appendChild(node) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = S(this);
+    if (s.k === undefined) throw new TypeError('Illegal invocation');
+    return preInsert(nodeArg(node), s, null);
+  }
   replaceChild(node, child) { if (arguments.length < 2) few(2, arguments.length); const s = N(this), n = nodeArg(node), c = nodeArg(child); return replaceChild(s, n, c); }
   removeChild(child) {
     if (arguments.length < 1) few(1, arguments.length);
@@ -688,6 +764,21 @@ function locateNamespace(s, prefix) {
 /** "Clone a node" into the document `doc` (node number or null for its own). */
 function cloneNode(s, doc, deep) {
   const d = doc ?? (s.k === ATTRIBUTE ? null : hOwner(s.id));
+  if (deep && s.k !== ATTRIBUTE && s.k !== DOCUMENT && !X.shadowsUsed && !X.hiddenIs && (!X.customElementsUsed || customIn(s.id).length === 0)) {
+    // The page copies the whole tree; only a few kinds of elements need more than that.
+    const n = hSize(s.id);
+    charge(n * 20);
+    if (n < 100000) {
+      const l = hClone(s.id, d);
+      for (let i = 1; i < l.length; i += 2) {
+        const c = S(wrap(l[i + 1])), from = wrappers[l[i]];
+        parsedAttributes(c);
+        if (from !== undefined) cloneFormState(S(from), c);
+      }
+      X.version++;
+      return S(wrap(l[0]));
+    }
+  }
   if (s.k === ATTRIBUTE) return S(newAttr(doc === null ? attrDoc(s) : wrap(doc), s.ns, s.prefix, s.local, attrValue(s)));
   let copy;
   if (s.k === DOCUMENT) {
@@ -765,6 +856,12 @@ function equalIds(a, b) {
 
 /** "Replace data"; offsets count UTF-16 units. */
 function replaceData(s, offset, count, data) {
+  if (offset === 0 && count === Infinity && X.observing === 0 && !X.shadowsUsed && liveRanges.length === 0) {
+    hSetData(s.id, data);
+    const p = s.k === TEXT ? hParent(s.id) : null, w = p === null ? undefined : wrappers[p];
+    if (w !== undefined) oddParent(S(w));
+    return;
+  }
   const old = hData(s.id), length = old.length;
   if (offset > length) fail('IndexSizeError', 'The offset is past the end');
   if (offset + count > length) count = length - offset;
@@ -780,7 +877,7 @@ function replaceData(s, offset, count, data) {
   const p = hParent(s.id);
   if (p !== null && (s.k === TEXT || s.k === CDATA)) childrenChanged(S(wrap(p)));
 }
-const setCharData = (s, v) => replaceData(s, 0, hData(s.id).length, v);
+const setCharData = (s, v) => replaceData(s, 0, Infinity, v);
 function C(o) {
   const s = N(o);
   if (s.k !== TEXT && s.k !== CDATA && s.k !== COMMENT && s.k !== PI) throw new TypeError('Illegal invocation');

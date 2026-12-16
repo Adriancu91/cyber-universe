@@ -58,7 +58,7 @@ impl Eq for JsStr {}
 
 impl JsStr {
     pub fn from_str(s: &str) -> JsStr {
-        let v: Vec<u16> = s.encode_utf16().collect();
+        let v: Vec<u16> = if s.is_ascii() { s.bytes().map(u16::from).collect() } else { s.encode_utf16().collect() };
         JsStr::from_units(v)
     }
     pub fn from_units(v: Vec<u16>) -> JsStr {
@@ -113,7 +113,13 @@ impl JsStr {
         self.0.len == 0
     }
     pub fn to_rust(&self) -> String {
-        String::from_utf16_lossy(self.units())
+        let u = self.units();
+        if u.iter().all(|c| *c < 0x80) {
+            let mut out = String::with_capacity(u.len());
+            out.extend(u.iter().map(|c| *c as u8 as char));
+            return out;
+        }
+        String::from_utf16_lossy(u)
     }
     pub fn eq_str(&self, s: &str) -> bool {
         self.units().iter().copied().eq(s.encode_utf16())

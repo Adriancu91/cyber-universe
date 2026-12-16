@@ -4,6 +4,7 @@
 use crate::tree::*;
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -576,19 +577,27 @@ impl Parser {
 
 // ------------------------------------------------------------------ matching
 
+/// Where the focus is.
+#[derive(Default)]
+pub struct Focused {
+    pub at: Option<Node>,
+    /// The elements whose shadow trees it is in, and whether they hand the focus on (`delegatesFocus`): then they are
+    /// `:focus` too.
+    pub hosts: Vec<(Node, bool)>,
+}
+
 pub struct Ctx {
     /// What `:scope` means.
     pub scope: Option<Node>,
     /// What `:target` means.
     pub target: Option<Node>,
-    /// The element with the focus.
-    pub focus: Option<Node>,
+    pub focus: Rc<Focused>,
     anchor: Option<Node>,
 }
 
 impl Ctx {
-    pub fn new(scope: Option<Node>, target: Option<Node>, focus: Option<Node>) -> Self {
-        Ctx { scope, target, focus, anchor: None }
+    pub fn new(scope: Option<Node>, target: Option<Node>, focus: &Rc<Focused>) -> Self {
+        Ctx { scope, target, focus: focus.clone(), anchor: None }
     }
 }
 
@@ -870,7 +879,7 @@ impl Simple {
             Simple::Not(l) => !l.matches(p, el, cx),
             Simple::Is(l) => l.matches(p, el, cx),
             Simple::Has(l) => {
-                let inner = Ctx { scope: cx.scope, target: cx.target, focus: cx.focus, anchor: Some(el) };
+                let inner = Ctx { scope: cx.scope, target: cx.target, focus: cx.focus.clone(), anchor: Some(el) };
                 l.0.iter().any(|c| has(p, el, c, &inner))
             }
             Simple::Lang(ranges) => {
@@ -925,16 +934,18 @@ impl Simple {
                 matches!(p.local_name(el), "input" | "textarea") && attr(p, el, "placeholder").is_some() && attr(p, el, "value").is_none_or(str::is_empty)
             }
             Simple::Defined => !(p.namespace(el) == HTML_NS && (p.local_name(el).contains('-') || attr(p, el, "is").is_some())) || marked(p, el, "defined"),
-            Simple::Focus => cx.focus == Some(el),
+            Simple::Focus => cx.focus.at == Some(el) || cx.focus.hosts.contains(&(el, true)),
             Simple::FocusWithin => {
-                let mut n = cx.focus;
-                while let Some(x) = n {
-                    if x == el {
-                        return true;
+                cx.focus.at.into_iter().chain(cx.focus.hosts.iter().map(|h| h.0)).any(|x| {
+                    let mut n = Some(x);
+                    while let Some(x) = n {
+                        if x == el {
+                            return true;
+                        }
+                        n = p.parent(x);
                     }
-                    n = p.parent(x);
-                }
-                false
+                    false
+                })
             }
             Simple::Mark(w) => marked(p, el, w),
             Simple::Never => false,

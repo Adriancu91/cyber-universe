@@ -19,6 +19,10 @@ pub struct Parser {
     done: bool,
     text: String,
     last_closed: Closed,
+    /// Where `document.write` puts its text, counted from the end; one for each script that runs inside another's writing.
+    points: Vec<usize>,
+    /// A written script waits: nothing more is read.
+    blocked: bool,
     /// Depth limit of the stack of open elements: deeper elements become siblings.
     max_depth: usize,
 }
@@ -112,11 +116,13 @@ impl Parser {
             src.remove(0);
         }
         let mode = if frag.is_some() { Mode::InBody } else { Mode::Initial };
-        Parser { src, pos: 0, doc, frag, stack: Vec::new(), mode, head: None, done: false, text: String::new(), last_closed: Closed::default(), max_depth: 512 }
+        Parser { src, pos: 0, doc, frag, stack: Vec::new(), mode, head: None, done: false, text: String::new(), last_closed: Closed::default(), points: Vec::new(), blocked: false, max_depth: 512 }
     }
 
     /// Reads until a script ends or the text does.
     pub fn run<P: Pagina>(&mut self, p: &mut P) -> ParserStop {
+        self.points.clear();
+        self.blocked = false;
         if let Some((_, (ns, name))) = &self.frag {
             // The context element decides how its text is read.
             if self.pos == 0 && ns == HTML_NS {
@@ -145,6 +151,92 @@ impl Parser {
             }
         }
         ParserStop::End
+    }
+
+    /// See `Pagina::parser_write`.
+    pub fn write<P: Pagina>(&mut self, p: &mut P, what: Written<'_>) -> ParserStop {
+        match what {
+            Written::Text(t) => {
+                if self.points.is_empty() {
+                    self.points.push(self.src.len().saturating_sub(self.pos));
+                }
+                let at = self.src.len().saturating_sub(self.points.last().copied().unwrap_or(0)).max(self.pos);
+                self.src.splice(at..at, t.replace("\r\n", "\n").chars().map(|c| if c == '\r' { '\n' } else { c }));
+                if self.blocked {
+                    return ParserStop::End;
+                }
+            }
+            Written::Go => {
+                self.points.pop();
+            }
+            Written::Block => {
+                self.points.pop();
+                self.blocked = true;
+                return ParserStop::End;
+            }
+        }
+        let Some(after) = self.points.last().copied() else { return ParserStop::End };
+        // What follows the insertion point is put aside.
+        let rest = self.src.split_off(self.src.len().saturating_sub(after).max(self.pos).min(self.src.len()));
+        let mut stop = ParserStop::End;
+        while self.whole() {
+            if let Some(s) = self.step(p) {
+                stop = ParserStop::Script(s);
+                break;
+            }
+        }
+        self.flush(p);
+        self.src.extend(rest);
+        if stop != ParserStop::End {
+            self.points.push(self.src.len().saturating_sub(self.pos));
+        }
+        stop
+    }
+
+    /// Is the next piece here from end to end? (More may still be written after it.)
+    fn whole(&self) -> bool {
+        let rest = self.src.get(self.pos..).unwrap_or(&[]);
+        let has = |from: usize, what: &str| {
+            let w: Vec<char> = what.chars().collect();
+            rest.get(from..).and_then(|r| r.windows(w.len()).position(|x| x.iter().zip(&w).all(|(a, b)| a.eq_ignore_ascii_case(b)))).map(|i| i + from)
+        };
+        match (rest.first(), rest.get(1)) {
+            (None, _) | (Some('<'), None) => false,
+            (Some('<'), Some('!')) if self.starts("<!--") => has(2, "-->").or_else(|| has(4, "--!>")).is_some(),
+            (Some('<'), Some('!')) if self.starts("<![CDATA[") => has(9, "]]>").is_some(),
+            (Some('<'), Some('!' | '/' | '?')) => has(2, ">").is_some(),
+            (Some('<'), Some(c)) if c.is_ascii_alphabetic() => {
+                let (mut quote, mut value, mut end) = (None, false, None);
+                for (i, &c) in rest.iter().enumerate().skip(1) {
+                    match quote {
+                        Some(q) => {
+                            if c == q {
+                                quote = None;
+                            }
+                        }
+                        None if c == '>' => {
+                            end = Some(i);
+                            break;
+                        }
+                        None if value && (c == '"' || c == '\'') => {
+                            quote = Some(c);
+                            value = false;
+                        }
+                        None => value = c == '=' || (value && is_ascii_ws(c)),
+                    }
+                }
+                let Some(end) = end else { return false };
+                let name: String = rest[1..end].iter().take_while(|c| !is_ascii_ws(**c) && **c != '/').take(12).map(|c| c.to_ascii_lowercase()).collect();
+                let raw = matches!(name.as_str(), "script" | "style" | "textarea" | "title" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript");
+                !raw || self.stack.last().is_some_and(|o| !o.html) || has(end, &("</".to_string() + &name)).is_some_and(|i| has(i, ">").is_some())
+            }
+            (Some('<'), _) => true,
+            // Text: a name of a character that may go on.
+            _ => {
+                let text = rest.iter().position(|c| *c == '<').unwrap_or(rest.len());
+                text < rest.len() || !rest[..text].iter().rev().take(32).take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '&' | '#')).any(|c| *c == '&')
+            }
+        }
     }
 
     fn finish<P: Pagina>(&mut self, p: &mut P) {
