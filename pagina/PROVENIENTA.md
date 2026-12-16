@@ -29,3 +29,9 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-16 | `src/loading.rs` (scripturile care se încarcă singure), `unhandledrejection`, registrele proprii de elemente (`src/js/32`) | WHATWG HTML, DOM | CC BY 4.0 | algoritmii, din cunoașterea lor; verificați cu testele WPT |
 | 2026-12-16 | `src/js/33-ferestre.js` (`popover`, `<dialog>`, `command`, `inert`, `autofocus`) | WHATWG HTML; Fullscreen („top layer”) | CC BY 4.0 | algoritmii, din cunoașterea lor; verificați cu testele WPT |
 | 2026-12-16 | `location`, `history`, `ancestorOrigins`, obiectul `Origin` (`src/js/90`, `60`) | WHATWG HTML | CC BY 4.0 | purtarea, din cunoașterea standardului și din ce cer testele WPT |
+| 2026-12-16 | ferestrele deschise de scripturi, `WindowProxy`, istoricul comun, `document.domain`, `Refresh`, ultimele evenimente ale unei pagini (`src/js/60`, `61`, `90`) | WHATWG HTML (7.2–7.4) | CC BY 4.0 | algoritmii, în forma noastră; istoricul e ținut în pași, simplificat |
+| 2026-12-16 | `Referer`, `Sec-Fetch-*`, conținutul amestecat, CORP, `X-Frame-Options`, `frame-ancestors` (`src/js/74`) | W3C Referrer Policy, Fetch Metadata, Mixed Content, CSP 3; WHATWG Fetch | W3C; CC BY 4.0 | regulile |
+| 2026-12-16 | `src/cache.rs` | RFC 9111, RFC 9110, RFC 5861; modurile din WHATWG Fetch | RFC | regulile |
+| 2026-12-16 | data scrisă din zile (`src/cookies.rs`, `write_date`) | algoritmul public „civil from days” (Howard Hinnant) | domeniu public | formula |
+| 2026-12-16 | ajutoarele rulatorului de teste (`examples/comun/`): HTTP/1.1, decompresie, WebSocket, SHA-1 | RFC 9112, RFC 1950–1952, RFC 6455, FIPS 180-4 | RFC; domeniu public | regulile; nu intră în navigator |
+| 2026-12-16 | serverul WPT (`tools/SERVER_WPT.md`) | web-platform-tests | BSD-3 | folosit ca unealtă, doar local; nimic copiat în hub |

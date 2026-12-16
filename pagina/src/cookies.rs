@@ -31,11 +31,14 @@ pub struct Cookie {
 }
 
 /// Where a request or a script comes from, as seen from the cookie's site.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum From {
+    #[default]
     SameSite,
     /// A link followed from another site (a safe, top-level navigation).
     OtherSiteLink,
+    /// A form sent by another site, whose answer is the page shown: what comes back may be kept.
+    OtherSiteForm,
     OtherSite,
 }
 
@@ -131,6 +134,8 @@ impl Jar {
                         max_age = Some(if v.starts_with('-') { 0.0 } else { digits.parse::<f64>().unwrap_or(f64::MAX) * 1000.0 });
                     }
                 }
+                // Names are written in ASCII ("xn--"); a dot alone is no name.
+                "domain" if v == "." || !v.is_ascii() => return false,
                 "domain" => domain = Some(v.strip_prefix('.').unwrap_or(v).to_ascii_lowercase()),
                 "path" => path = Some(v.to_string()),
                 "secure" => c.secure = true,
@@ -168,7 +173,7 @@ impl Jar {
         if (c.secure && !trusted) || (c.http_only && !http) || (c.same_site == SameSite::None && !c.secure) {
             return false;
         }
-        if from != From::SameSite && c.same_site != SameSite::None && !(from == From::OtherSiteLink && http) {
+        if from != From::SameSite && c.same_site != SameSite::None && !(matches!(from, From::OtherSiteLink | From::OtherSiteForm) && http) {
             return false;
         }
         // The names that promise something (4.1.3).
@@ -230,7 +235,7 @@ impl Jar {
                     && match from {
                         From::SameSite => true,
                         From::OtherSiteLink => c.same_site != SameSite::Strict,
-                        From::OtherSite => c.same_site == SameSite::None,
+                        From::OtherSite | From::OtherSiteForm => c.same_site == SameSite::None,
                     }
             })
             .collect();
@@ -245,6 +250,29 @@ impl Jar {
     pub fn clear(&mut self) {
         self.cookies.clear();
     }
+}
+
+/// A date in an HTTP header, in milliseconds since the Unix epoch.
+pub(crate) fn http_date(s: &str) -> Option<f64> {
+    // The three forms of RFC 9110 5.6.7 are all read by the tolerant rules of cookies; a bare number is none of them.
+    if s.bytes().filter(u8::is_ascii_alphabetic).count() < 3 { None } else { parse_date(s) }
+}
+
+/// The same, written: "Sun, 06 Nov 1994 08:49:37 GMT".
+pub(crate) fn write_date(ms: f64) -> String {
+    let secs = (ms / 1000.0) as i64;
+    let (days, t) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Civil date from days (proleptic Gregorian calendar).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + (m <= 2) as i64;
+    let (w, n) = (["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"], ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
+    format!("{}, {d:02} {} {y:04} {:02}:{:02}:{:02} GMT", w[days.rem_euclid(7) as usize], n[(m - 1) as usize], t / 3600, t / 60 % 60, t % 60)
 }
 
 /// The date of `Expires` (5.1.1): very tolerant about the order and the separators.
@@ -336,6 +364,9 @@ mod tests {
         assert_eq!(parse_date("Sunday, 06-Nov-94 08:49:37 GMT"), Some(784_111_777_000.0));
         assert_eq!(parse_date("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0.0));
         assert_eq!(parse_date("29 Feb 2023 00:00:00"), None);
+        for t in ["Sun, 06 Nov 1994 08:49:37 GMT", "Thu, 29 Feb 2024 23:59:59 GMT", "Thu, 01 Jan 1970 00:00:00 GMT"] {
+            assert_eq!(write_date(parse_date(t).unwrap()), t);
+        }
         let (mut j, u) = (Jar::default(), url("https://a.ro/"));
         j.set(&u, "a=1; Max-Age=10", true, From::SameSite, 0.0);
         j.set(&u, "b=1; Max-Age=10; Expires=Thu, 01 Jan 1970 00:00:00 GMT", true, From::SameSite, 0.0);

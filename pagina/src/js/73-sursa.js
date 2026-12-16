@@ -28,7 +28,7 @@ function connectSource(s) {
   s.stop = doFetch({ method: 'GET', url: s.url, headers, bytes: null, mode: 'cors', credentials: s.with ? 'include' : 'same-origin', redirect: 'follow', origin: originText(S(document)), simple: true }, (a) => {
     if (s.ready === 2) return;
     if (a.error !== undefined) { reconnect(s); return; }
-    const mime = parseMime(headerOf(a.headers, 'content-type') ?? '');
+    const mime = typeOf(a.headers);
     if (a.status !== 200 || mime?.essence !== 'text/event-stream') { a.feed?.drop(); s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); return; }
     s.ready = 1;
     dispatch(s, s.self, makeEvent(Event, 'open'));

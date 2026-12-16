@@ -19,6 +19,17 @@ function startWorker(job) {
   if (!workerAllowed(job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
   if (job.url.startsWith('blob:')) job.blob = blobAt(job.url) !== undefined;
   job.owner = win;
+  if (ALL && /^https?:/.test(job.url)) {
+    const go = holdLoad(S(document));
+    bringFile({ url: job.url, mode: 'same-origin', dest: job.kind === 'shared' ? 'sharedworker' : 'worker', credentials: job.credentials, doc: S(document), origin: originText(S(document)) }, (x) => {
+      job.file = x.error === undefined && x.status >= 200 && x.status <= 299 ? [x.url, typeOf(x.headers)?.essence ?? 'unknown/unknown', utf8Text(x.bytes)] : [job.url, '', null];
+      job.policy = x.error === undefined ? headerPolicy(headerOf(x.headers, 'referrer-policy')) : '';
+      (X.workers ??= []).push(job);
+      hWorker();
+      go();
+    });
+    return;
+  }
   (X.workers ??= []).push(job);
   hWorker();
 }
@@ -33,6 +44,8 @@ if (!frame) {
       return j.url;
     }
   });
+  /** What is already here of the script: 0 = its final address, 1 = its type, 2 = its text (null = it could not be brought); undefined = nothing. */
+  hOn('workerFile', (i) => X.workerJob.file?.[i]);
   /** The script arrived: makes the global object; null = there will be no worker. */
   hOn('workerOpen', (ok, contentType, url) => {
     const j = X.workerJob, good = ok && (!/^https?:/.test(j.url) || SCRIPT_TYPES.has(contentType));
@@ -56,6 +69,7 @@ S(win).api.openWorker = (j, url) => {
     const doc = blankDocument();
     w = newRealm(gazda, X, { worker: j.kind, module: j.type === 'module', name: j.name, doc, parent: win, element: null, url: address, contentType: 'text/html', loading: false, origin: address.startsWith('data:') ? `null:${doc}` : address.startsWith('blob:null/') ? originOf(S(document)) : undefined, secure: win.isSecureContext, report: j.report });
   } catch (x) { if (x instanceof RangeError) return null; throw x; }
+  S(S(w).api.document).policy = j.policy;
   return w;
 };
 
@@ -190,6 +204,13 @@ if (frame?.worker) {
       const list = urls.map((u) => { const p = hUrlParse(usv(u), baseUrl(S(document))); if (p === null) fail('SyntaxError', `'${str(u)}' is not a valid address`); return p[HREF]; });
       if (frame.module) throw new TypeError('A module worker uses import');
       for (const u of list) {
+        if (ALL && /^https?:/.test(u)) {
+          const f = scriptNow(u);
+          if (f === null) fail('NetworkError', `'${u}' could not be loaded`);
+          if (originOfUrl(f.url) !== originText(S(document))) X.muted.add(f.url);
+          newRealm.script(f.text, win, f.url);
+          continue;
+        }
         const r = hLoadScript(u);
         if (r === null || !(!/^https?:/.test(u) || SCRIPT_TYPES.has(r[0]))) fail('NetworkError', `'${u}' could not be loaded`);
         newRealm.script(r[1], win, u);

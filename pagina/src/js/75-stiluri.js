@@ -168,8 +168,8 @@ function sheetOf(s) {
   if (s.sheet) return s.sheet;
   if (s.local === 'style' ? !['', 'text/css'].includes(lower(hAttr(s.id, 'type') ?? '')) : !s.loaded) return null;
   const o = oCreate(CSSStyleSheet.prototype), st = { owner: s, href: s.local === 'link' ? s.self.href : null, disabled: false, rules: [], made: null, users: new Set(), self: o };
-  const text = s.local === 'style' ? childText(s) : hSheetText(s.id);
-  if (s.local === 'link') st.foreign = originOfUrl(st.href) !== originText(docState(s));
+  const text = s.local === 'style' ? childText(s) : s.sheetText ?? hSheetText(s.id);
+  if (s.local === 'link') st.foreign = s.foreignSheet ?? originOfUrl(st.href) !== originText(docState(s));
   st.rules = cutRules(text ?? '').filter((r) => r[1] !== null || r[0].startsWith('@')).map((r) => makeRule(r, st, null));
   return (s.sheet = brand(o, st));
 }
@@ -214,7 +214,14 @@ for (const X of [win.HTMLStyleElement, win.HTMLLinkElement]) {
 
 /** An image got another address: the page engine loads it, also when it is not in the page (`new Image()`). */
 function imageChanged(s) {
-  const src = hAttr(s.id, 'src'), set = hAttr(s.id, 'srcset');
+  const src = hAttr(s.id, 'src'), set = hAttr(s.id, 'srcset'), before = s.image;
+  if (ALL) {
+    before?.stop?.();
+    if (src === null && set === null && s.image === undefined && hParent(s.id) === null) return;
+    s.image = { done: src === null && set === null, w: 0, h: 0, waiting: before?.waiting ?? [] };
+    if (!s.image.done) loadImage(s);
+    return;
+  }
   s.image = { done: src === null && set === null, w: 0, h: 0, waiting: [] };
   const url = src ? hResolve(src, baseUrl(docState(s))) : null;
   s.image.url = url ?? '';
@@ -227,7 +234,7 @@ function resourceLoaded(id, ok, w, h) {
   if (s.local === 'img' || s.local === 'image') {
     const im = (s.image ??= { waiting: [], url: s.self.src });
     Object.assign(im, { done: true, w: ok ? w : 0, h: ok ? h : 0 });
-    for (const p of im.waiting.splice(0)) ok ? p.resolve() : p.reject(new DOMException('The image cannot be decoded', 'EncodingError'));
+    for (const p of (im.waiting ??= []).splice(0)) ok ? p.resolve() : p.reject(new DOMException('The image cannot be decoded', 'EncodingError'));
   } else if (s.local === 'link') { s.loaded = ok; s.sheet = null; }
   dispatch(s, s.self, makeEvent(Event, ok ? 'load' : 'error'));
 }

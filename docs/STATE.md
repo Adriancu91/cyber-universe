@@ -6,6 +6,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-16 14:35 RO** — sesiune programată, fără Adrian. **P6-502**: a zecea predare Navigator (hub `1da6f8b0b`), `js/` + `pagina/`, teste proprii
+  39 + 41, ținta nucleului construită. **test262 nerulat de noi** (repo-ul lui nu e printre cele permise sesiunii); cifra e a Navigatorului.
+  **`cand-708f` = `39bb476` (P6-501), candidat bun pe TUF** (13 scenarii): pe el merge 2.4 reluată. `e5249f0` verde pe TUF (395 de scenarii).
+  Rularea CI roșie de pe `wip/tuf-editor-cod` = mașina GitHub oprită și rețeaua căzută, nu codul. Rulările CI pe `main` stăteau la coadă la GitHub.
 - **2026-12-16 12:35 RO** — sesiune programată, fără Adrian. După proba 1.6, care n-a pornit (`cand-708a`, 11:23):
   - **P6-498** (`d94c6dc`, `[candidat]`): rezerva de RAM sub 4 GiB ține cont de adunare (6 × 4 = 96 MiB, nu 72). Scenariul nou `ram-513`
     (128 GiB, 1 GiB sub 4 GiB, ca workstation-ul) pică pe rezerva veche. Cererea 1.6 rescrisă în hub pe commit-ul acesta, aceeași listă.
@@ -54,7 +58,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele 1.6 (`cand-708e`) și 2.4 (candidatul P6-501), dacă au
+  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele 1.6 (`cand-708e`) și 2.4 (`cand-708f`), dacă au
   rulat; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
   Altfel „Nimic nou.”.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.

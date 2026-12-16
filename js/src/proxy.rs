@@ -19,6 +19,11 @@ pub fn is_proxy(vm: &Vm, o: ObjId) -> bool {
 /// The (target, handler) of a proxy; TypeError when revoked.
 fn parts(vm: &mut Vm, p: ObjId) -> Res<(ObjId, ObjId)> {
     match vm.obj(p).kind {
+        // A global object seen from another site (`vm::outer_object`).
+        Kind::Proxy { target: Some(t), away: Some(a), .. } if matches!((vm.sites.get(&vm.global), vm.sites.get(&t)), (Some(x), Some(y)) if x != y) => match vm.obj(a).kind {
+            Kind::Proxy { target: Some(t), handler: Some(h), .. } => Ok((t, h)),
+            _ => vm.type_error("No access to this object"),
+        },
         Kind::Proxy { target: Some(t), handler: Some(h), .. } => Ok((t, h)),
         _ => vm.type_error("Cannot perform operation on a revoked proxy"),
     }
@@ -530,7 +535,7 @@ fn proxy_create(vm: &mut Vm, target: &Value, handler: &Value) -> Res<ObjId> {
     let Value::Obj(h) = handler else { return vm.type_error("Cannot create proxy with a non-object as handler") };
     let call = vm.is_callable(target);
     let ctor = vm.is_constructor(target);
-    Ok(vm.alloc(Object::new(None, Kind::Proxy { target: Some(*t), handler: Some(*h), call, ctor })))
+    Ok(vm.alloc(Object::new(None, Kind::Proxy { target: Some(*t), handler: Some(*h), call, ctor, away: None })))
 }
 
 fn proxy_ctor(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId>) -> Res<Value> {

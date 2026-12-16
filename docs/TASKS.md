@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-502**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-503**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,8 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-502** (C-199, a zecea PREDARE Navigator, hub `1da6f8b0b`) `js/` + `pagina/` la zi (ferestrele deschise de o pagină, `Referer` / `SameSite`,
+  memoria de pagini); teste proprii 39 + 41. test262 nerulat de noi (repo în afara celor permise sesiunii). Nelegate de `web/`. Plan: `docs/plans/P6-502.md`.
 - [x] **P6-501** (PLAN-OS 2.4, E2) toate nucleele scriu ecranul *write-combining* (registrul PAT al nucleului 0 pe fiecare + `sfence` la predarea
   ecranului). QEMU `ecran-antrenare`, `smp-start`, `smp-2`, `windows`, `desktop`, `telecomanda`. Proba 2.4 reluată = `CERERE DE PROBĂ`. Plan: `docs/plans/P6-501.md`.
 - [x] **P6-TUF-89 pasul 4 unit** (PREDARE laborator-tuf 16 dec 13:24; PLAN-OS 4.3) firele în `std`, peste `SYS_FUTEX`. `wip/tuf-std-fire` `c730a09`

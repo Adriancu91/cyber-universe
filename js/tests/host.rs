@@ -67,3 +67,18 @@ fn host_objects_and_functions() {
         other => panic!("{other:?}"),
     }
 }
+
+/// The collector works also while a long script runs inside `apply` / `call`, and loses nothing that they were given.
+#[test]
+fn long_scripts_inside_apply_do_not_fill_the_memory() {
+    let mut e = Engine::new(Dom::default(), Limits { max_memory_bytes: 64 << 20, max_steps: 200_000_000, ..Limits::default() });
+    let r = e.eval_script(
+        "function f(o) { var s = 0; for (var i = 0; i < 300000; i++) { var x = { a: [i] }; s += x.a[0]; } return s + o.k[0]; } \
+         print(f.apply({ t: [1] }, [{ k: [5] }]), f.call(null, { k: [6] }), Reflect.apply(f, null, { length: 1, get 0() { return { k: [7] }; } })); \
+         Promise.resolve().then(function () { print(f.apply(null, [{ k: [8] }])); });",
+        "t.js",
+    );
+    assert_eq!(r, Ok(()));
+    assert_eq!(e.run_jobs(), Ok(()));
+    assert_eq!(e.host().out, "44999850005 44999850006 44999850007\n44999850008\n");
+}

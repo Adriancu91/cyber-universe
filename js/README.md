@@ -2,8 +2,8 @@
 
 - **De unde vine:** îl scrie agentul **Navigator** în hub (`Adriancu91/Cyber-hub`, dosarul `navigator/js/`), de la zero,
   după standardul ECMA-262. Sesiunea OS îl copiază aici la fiecare PREDARE, **neschimbat** (afară de acest README).
-  Copia de acum: hub `293b2b52c` (a noua predare, test262 48 954 / 48 974), unită în P6-493 (16 dec 2026);
-  înainte: `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
+  Copia de acum: hub `1da6f8b0b` (a zecea predare; test262 48 954 / 48 974 după Navigator, nerulat de noi), unită în P6-502 (16 dec 2026);
+  înainte: `293b2b52c` (a noua), P6-493; `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
   Nu se modifică aici: o reparație se cere agentului Navigator (în hub, la C-199), ca predarea următoare să o aducă.
 - **Ce face:** parserul (scripturi și module), compilatorul la cod intermediar și mașina cu cadre explicite (buget de
   pași, limită de adâncime, limită de memorie: un script stricat nu poate opri gazda), obiectele de bază ale limbajului

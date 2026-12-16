@@ -75,3 +75,28 @@ pub fn decode(name: &str, bytes: &[u8], fatal: bool) -> Option<String> {
     }
     Some(out)
 }
+
+/// The text of a file: a byte order mark wins, then the `charset` of its type, then (in HTML) what its first lines say.
+/// Without any of them: UTF-8 when it is that, else windows-1252, like the old pages.
+pub fn file_text(b: &[u8], charset: &str, html: bool) -> String {
+    // Modules and JSON are always UTF-8 (RFC 8259, 8.1).
+    if charset == "only utf-8" {
+        return String::from_utf8_lossy(b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(b)).into_owned();
+    }
+    let (mark, rest) = match b {
+        [0xef, 0xbb, 0xbf, rest @ ..] => (Some("UTF-8"), rest),
+        [0xfe, 0xff, rest @ ..] => (Some("UTF-16BE"), rest),
+        [0xff, 0xfe, rest @ ..] => (Some("UTF-16LE"), rest),
+        _ => (None, b),
+    };
+    let said = |b: &[u8]| {
+        let head: String = b.iter().take(1024).map(|c| c.to_ascii_lowercase() as char).collect();
+        let at = head.find("<meta").and_then(|m| head[m..].find("charset").map(|i| m + i + 7))?;
+        let rest = head[at..].trim_start().strip_prefix('=')?.trim_start().trim_start_matches(['"', '\'']);
+        let label = &rest[..rest.find(|c: char| matches!(c, '"' | '\'' | ';' | '>' | ' ' | '/')).unwrap_or(rest.len())];
+        name(label).map(|n| if n.starts_with("UTF-16") { "UTF-8" } else { n })
+    };
+    let n = mark.or_else(|| name(charset.trim().to_ascii_lowercase().as_str())).or_else(|| html.then(|| said(b)).flatten());
+    let n = n.unwrap_or(if html && core::str::from_utf8(rest).is_err() { "windows-1252" } else { "UTF-8" });
+    decode(n, rest, false).unwrap_or_else(|| String::from_utf8_lossy(rest).into_owned())
+}

@@ -257,7 +257,7 @@ function inserted(ids, parent) {
   if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
     // One node alone, the usual case: only a script or a frame has something to do.
     const w = wrappers[ids[0]], l = w ? S(w).local : undefined;
-    if (l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details') return;
+    if (l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details' && l !== 'link') return;
   }
   if (!X.customElementsUsed && !ids.some((id) => hKind(id) === ELEMENT)) return;
   if (!connected(parent)) return;
@@ -265,18 +265,19 @@ function inserted(ids, parent) {
   const todo = [];
   const look = (id) => {
     const name = hName(id)[2];
-    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details') todo.push(id);
+    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details' || name === 'link') todo.push(id);
   };
   for (const id of ids) {
     if (hKind(id) !== ELEMENT) continue;
     if (X.shadowsUsed) shadowInclusive(id).forEach(look);
     else if (hFirst(id) === null) look(id);
-    else { look(id); hByTags(id, 'script iframe frame details').forEach((x) => todo.push(x)); }
+    else { look(id); hByTags(id, 'script iframe frame details link').forEach((x) => todo.push(x)); }
   }
   for (const id of todo) {
     const s = S(wrap(id));
     if (s.local === 'script') runInsertedScript(s);
     else if (s.local === 'details') detailsArrived(s, false);
+    else if (s.local === 'link') linkChanged(s);
     else if (connected(s)) createFrame(s);
   }
   if (X.customElementsUsed) for (const id of ids) if (hKind(id) === ELEMENT) reactConnected(id);
@@ -357,7 +358,7 @@ function replaceChild(parent, node, child) {
 function replaceAll(node, parent) {
   if ((node === null || node.k === FRAGMENT) && parent.k !== DOCUMENT && quiet(parent, false) && (node === null || !X.customElementsUsed || customIn(node.id).length === 0)) {
     // (Nothing to run inside: the parser's scripts never do, and there are no frames.)
-    const odd = node !== null && hByTags(node.id, 'script iframe frame').length !== 0;
+    const odd = node !== null && hByTags(node.id, ALL ? 'script iframe frame link' : 'script iframe frame').length !== 0;
     if (!odd && hPour(node === null ? null : node.id, parent.id)) { X.version++; oddParent(parent); return; }
   }
   const removed = hChildren(parent.id);
@@ -782,6 +783,7 @@ function cloneNode(s, doc, deep, fallback = null) {
         if (from !== undefined) cloneFormState(S(from), c);
       }
       X.version++;
+      if (ALL) filesIn(l[0]);
       return S(wrap(l[0]));
     }
   }
@@ -795,7 +797,7 @@ function cloneNode(s, doc, deep, fallback = null) {
     adoptWrapper(id, oCreate(html ? Document.prototype : XMLDocument.prototype), copy);
     if (Object.getPrototypeOf(s.self) === Document.prototype) oSetProto(copy.self, Document.prototype);
     if (s.reg !== undefined) giveRegistry(copy, s.reg);
-  } else copy = cloneSingle(s, d, fallback);
+  } else { copy = cloneSingle(s, d, fallback); if (ALL && copy.local === 'img') fileArrived(copy); }
   // Below an element without a registry on purpose nothing gets one.
   if (s.regKept && s.reg === null) fallback = null;
   if (deep) {

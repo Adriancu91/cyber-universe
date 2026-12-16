@@ -301,6 +301,7 @@ pub struct Intrinsics {
 pub struct RealmState {
     pub intr: Intrinsics,
     pub global: ObjId,
+    pub outer: ObjId,
     pub global_env: EnvId,
     pub global_lex: GlobalLex,
     pub template_cache: Vec<(usize, ObjId)>,
@@ -333,6 +334,11 @@ pub struct Vm {
     pub symbols: Vec<SymbolInfo>,
     pub symbol_registry: Vec<(JsStr, SymId)>,
     pub global: ObjId,
+    /// What scripts of this realm see as their global object (`this`, `globalThis`): the global itself, or the object
+    /// that stands for it (`outer`).
+    pub outer: ObjId,
+    /// The site of a realm, by its global object: between different ones an `outer` object shows only its narrow side.
+    pub sites: BTreeMap<ObjId, u32>,
     pub global_env: EnvId,
     pub global_lex: GlobalLex,
     pub intr: Intrinsics,
@@ -343,6 +349,9 @@ pub struct Vm {
     pub steps: u64,
     pub fatal: Option<JsError>,
     pub native_depth: u32,
+    /// The collector may run up to one level above this one: below it, all native code at work keeps its values where the
+    /// collector sees them (see `sees_through`).
+    pub gc_base: u32,
     allocs_since_gc: usize,
     /// Collect after this many allocations: at least as many as objects survived the last time.
     gc_after: usize,
@@ -477,6 +486,8 @@ impl Vm {
             symbols,
             symbol_registry: Vec::new(),
             global: ObjId(0),
+            outer: ObjId(0),
+            sites: BTreeMap::new(),
             global_env: EnvId(0),
             global_lex: GlobalLex::default(),
             intr: Intrinsics::default(),
@@ -487,6 +498,7 @@ impl Vm {
             steps: 0,
             fatal: None,
             native_depth: 0,
+            gc_base: 0,
             allocs_since_gc: 0,
             gc_after: GC_MIN,
             template_cache: Vec::new(),
@@ -543,6 +555,7 @@ impl Vm {
         };
         vm.global_env = vm.alloc_env(None, 0, NO_SCOPE);
         crate::builtins::setup(&mut vm);
+        vm.outer = vm.global;
         vm
     }
 
@@ -595,6 +608,7 @@ impl Vm {
             let st = &mut self.realms[idx];
             core::mem::swap(&mut self.intr, &mut st.intr);
             core::mem::swap(&mut self.global, &mut st.global);
+            core::mem::swap(&mut self.outer, &mut st.outer);
             core::mem::swap(&mut self.global_env, &mut st.global_env);
             core::mem::swap(&mut self.global_lex, &mut st.global_lex);
             core::mem::swap(&mut self.template_cache, &mut st.template_cache);
@@ -675,10 +689,10 @@ impl Vm {
     /// A new realm (the last of `realms`); `test262` adds the `$262` object to its global.
     pub fn create_realm_inner(&mut self, test262: bool) -> ObjId {
         if self.realms.is_empty() {
-            self.realms.push(RealmState { intr: Intrinsics::default(), global: self.global, global_env: self.global_env, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
+            self.realms.push(RealmState { intr: Intrinsics::default(), global: self.global, outer: self.outer, global_env: self.global_env, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
         }
         let genv = self.alloc_env(None, 0, NO_SCOPE);
-        let st = RealmState { intr: Intrinsics::default(), global: self.global, global_env: genv, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+        let st = RealmState { intr: Intrinsics::default(), global: self.global, outer: self.outer, global_env: genv, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
         let id = match self.free_realms.pop() {
             Some(k) => {
                 self.realms[k as usize] = st;
@@ -698,6 +712,7 @@ impl Vm {
             crate::builtins::setup_test262(self);
         }
         let g = self.global;
+        self.outer = g;
         self.htmldda = dda;
         self.switch_realm(saved);
         g
@@ -2377,7 +2392,7 @@ impl Vm {
                 this
             } else {
                 match this {
-                    Value::Undefined | Value::Null => Value::Obj(self.global),
+                    Value::Undefined | Value::Null => Value::Obj(self.outer),
                     Value::Obj(_) => this,
                     other => Value::Obj(self.to_object(&other)?),
                 }
@@ -3614,7 +3629,7 @@ impl Vm {
             if self.fatal.is_some() {
                 return Err(Value::Empty);
             }
-            if (self.allocs_since_gc > self.gc_after || self.released_now > 24) && self.native_depth <= 1 {
+            if (self.allocs_since_gc > self.gc_after || self.released_now > 24) && self.native_depth <= self.gc_base + 1 {
                 self.gc();
             }
             let fi = self.frames.len().wrapping_sub(1);
@@ -5026,7 +5041,7 @@ impl Vm {
                 self.push(v);
             }
             Op::GlobalThis => {
-                let g = self.global;
+                let g = self.outer;
                 self.push(Value::Obj(g));
             }
             Op::NewTarget { hops } => {
@@ -5379,7 +5394,7 @@ impl Vm {
                 }
                 let v = match (found, slot) {
                     (Some(v), _) => v,
-                    (None, 0) => Value::Obj(self.global),
+                    (None, 0) => Value::Obj(self.outer),
                     (None, _) => Value::Undefined,
                 };
                 if slot == 0 && matches!(v, Value::Empty) {
@@ -6637,7 +6652,7 @@ impl Vm {
             this = match given {
                 _ if strict => given,
                 Value::Obj(_) => given,
-                Value::Undefined | Value::Null => Value::Obj(self.global),
+                Value::Undefined | Value::Null => Value::Obj(self.outer),
                 other => Value::Obj(self.to_object(&other)?),
             };
         }
@@ -6687,9 +6702,19 @@ impl Vm {
             f.stack.pop();
         }
         let realm = self.cur_realm;
+        let open = (self.native_depth <= self.gc_base + 1 && sees_through(nf)).then(|| {
+            let mark = self.roots.len();
+            self.roots.push(this.clone());
+            self.roots.extend(args.iter().cloned());
+            (mark, core::mem::replace(&mut self.gc_base, self.native_depth + 1))
+        });
         self.native_depth += 1;
         let saved = self.current_native.replace(fo);
         let r = nf(self, this, &args, None);
+        if let Some((mark, base)) = open {
+            self.roots.truncate(mark);
+            self.gc_base = base;
+        }
         if self.cur_realm != realm {
             self.switch_realm(realm);
         }
@@ -6806,6 +6831,7 @@ impl Vm {
         let mut vals: Vec<Value> = Vec::new();
         let mut envs: Vec<EnvId> = Vec::new();
         vals.push(Value::Obj(self.global));
+        vals.push(Value::Obj(self.outer));
         if let Some(d) = self.htmldda {
             vals.push(Value::Obj(d));
         }
@@ -6873,6 +6899,7 @@ impl Vm {
     fn realm_roots(&self, k: u32, vals: &mut Vec<Value>, envs: &mut Vec<EnvId>) {
         let Some(st) = self.realms.get(k as usize) else { return };
         vals.push(Value::Obj(st.global));
+        vals.push(Value::Obj(st.outer));
         envs.push(st.global_env);
         vals.extend(Self::intrinsic_list(&st.intr).into_iter().flatten().map(Value::Obj));
         for (v, _) in st.global_lex.values() {
@@ -6977,7 +7004,8 @@ impl Vm {
                 continue;
             }
             if let Some(st) = self.realms.get_mut(r as usize) {
-                *st = RealmState { intr: Intrinsics::default(), global: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+                self.sites.remove(&st.global);
+                *st = RealmState { intr: Intrinsics::default(), global: ObjId(u32::MAX), outer: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
                 self.free_realms.push(r);
                 for m in self.modules.iter_mut().filter(|m| m.realm == r) {
                     m.clear();
@@ -7180,6 +7208,13 @@ pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
     r
 }
 
+/// Native functions that only pass a call on and hold nothing but their arguments: a script called by them may run for
+/// long, and the collector has to work meanwhile.
+fn sees_through(f: NativeFn) -> bool {
+    let is = |g: NativeFn| core::ptr::fn_addr_eq(f, g);
+    is(crate::builtins::fn_call) || is(crate::builtins::fn_apply) || is(crate::builtins::reflect_apply) || is(checkpoint) || is(nested_script)
+}
+
 /// `script(text, global)`: runs a Script in the realm of that global object (`importScripts`).
 pub fn nested_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let src = vm.to_string(args.first().unwrap_or(&Value::Undefined))?;
@@ -7281,6 +7316,58 @@ pub fn mix(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Val
                 vm.define_own_property(to, k, d)?;
             }
         }
+    }
+    Ok(Value::Undefined)
+}
+
+/// `outer(global, narrow)` of the prelude: makes the object that scripts see in place of `global`, inside its realm and
+/// from other realms ("WindowProxy", HTML 7.2.3). It passes everything on to `global`; for a realm of another site
+/// (`site`), to `narrow`. `outer(global, narrow, object)`: the object made before now stands for this other global.
+pub fn outer_object(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let (Some(g), Some(narrow)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) else { return Ok(Value::Undefined) };
+    let o = match args.get(2).and_then(slot_obj) {
+        Some(o) => {
+            if let Some(Object { kind: Kind::Proxy { target, away, .. }, .. }) = vm.obj_mut(o) {
+                *target = Some(g);
+                *away = Some(narrow);
+            }
+            o
+        }
+        None => {
+            let handler = vm.alloc(Object::new(None, Kind::Ordinary));
+            vm.alloc(Object::new(None, Kind::Proxy { target: Some(g), handler: Some(handler), call: false, ctor: false, away: Some(narrow) }))
+        }
+    };
+    // Both have the same hidden state.
+    let state = vm.obj(g).private.first().filter(|(n, _)| *n == BRAND).cloned();
+    if let (Some(state), Some(obj)) = (state, vm.obj_mut(o)) {
+        obj.private.retain(|(n, _)| *n != BRAND);
+        obj.private.insert(0, state);
+    }
+    if g == vm.global {
+        vm.outer = o;
+    } else if let Some(r) = vm.realm_of_global(g) {
+        if let Some(st) = vm.realms.get_mut(r as usize) {
+            st.outer = o;
+        }
+    }
+    let _ = vm.define_own_property(g, PropKey::from_str("globalThis"), Desc::data(Value::Obj(o), true, false, true));
+    Ok(Value::Obj(o))
+}
+
+/// `caller()` of the prelude: the global object of the page's script that led here; undefined when there is none.
+/// `caller(true)`: that of the script with which the work of now began ("entry settings").
+pub fn caller(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let named = |f: &&Frame| f.code.src.name.get().is_some();
+    let found = if args.first().is_some_and(Value::truthy) { vm.frames.iter().find(named) } else { vm.frames.iter().rev().find(named) };
+    let Some(r) = found.map(|f| f.realm) else { return Ok(Value::Undefined) };
+    Ok(Value::Obj(if r == vm.cur_realm { vm.global } else { vm.realms.get(r as usize).map_or(vm.global, |x| x.global) }))
+}
+
+/// `site(global, number)` of the prelude: realms with different numbers see only the narrow side of each other.
+pub fn set_site(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let (Some(g), Some(Value::Num(n))) = (args.first().and_then(slot_obj), args.get(1)) {
+        vm.sites.insert(g, *n as u32);
     }
     Ok(Value::Undefined)
 }

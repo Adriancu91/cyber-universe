@@ -42,14 +42,14 @@ class Event {
     return buildEvent(eventSpec, new.target, type, init);
   }
   get type() { return S(this).type; }
-  get target() { return S(this).target; }
-  get srcElement() { return S(this).target; }
-  get currentTarget() { return S(this).current; }
+  get target() { return seenAs(S(this).target); }
+  get srcElement() { return seenAs(S(this).target); }
+  get currentTarget() { return seenAs(S(this).current); }
   composedPath() {
     const s = S(this), out = [];
     const { path, current } = s;
     if (path.length === 0) return out;
-    if (s.plain) return path.map((x) => (typeof x === 'number' ? wrap(x) : x));
+    if (s.plain) return path.map((x) => (typeof x === 'number' ? wrap(x) : seenAs(x)));
     out.push(current);
     let ci = 0, hidden = 0;
     for (let i = path.length - 1; i >= 0; i--) {
@@ -69,7 +69,7 @@ class Event {
       if (level <= max) out.push(path[i].target);
       if (path[i].rootOfClosed) { level--; if (level < max) max = level; }
     }
-    return out;
+    return out.map(seenAs);
   }
   get eventPhase() { return S(this).phase; }
   stopPropagation() { S(this).stop = true; }
@@ -126,7 +126,7 @@ function eventClass(name, Parent, members, extra = {}, options = {}) {
   spec.proto = C.prototype;
   eventSpecs.set(C, spec);
   for (const [key] of members) {
-    oDefine(C.prototype, key, { ...oGetDesc({ get [key]() { return S(this)[key]; } }, key), enumerable: true, configurable: true });
+    oDefine(C.prototype, key, { ...oGetDesc(key === 'view' ? { get view() { return seenAs(S(this).view); } } : { get [key]() { return S(this)[key]; } }, key), enumerable: true, configurable: true });
   }
   for (const key of rOwnKeys(extra)) oDefine(C.prototype, key, { ...oGetDesc(extra, key), enumerable: true });
   return idl(C, { name, ...options });
@@ -527,7 +527,7 @@ function innerInvoke(e, event, list, state, inShadow, capture) {
     X.depth++;
     try {
       if (l.handler) l.handler(event, e);
-      else if (typeof l.callback === 'function') rApply(l.callback, e.current, [event]);
+      else if (typeof l.callback === 'function') rApply(l.callback, seenAs(e.current), [event]);
       else {
         const f = l.callback.handleEvent;
         if (typeof f !== 'function') throw new TypeError('handleEvent is not a function');
@@ -572,12 +572,12 @@ function setHandler(s, self, name, value) {
     if (typeof f !== 'function') return;
     let r;
     if (type === 'error' && s.api !== undefined && e.filename !== undefined) {
-      r = rApply(f, e.current, [e.message, e.filename, e.lineno, e.colno, e.error]);
+      r = rApply(f, seenAs(e.current), [e.message, e.filename, e.lineno, e.colno, e.error]);
       if (r === true) e.canceled = e.cancelable;
       return;
     }
-    r = rApply(f, e.current, [event]);
-    if (type === 'beforeunload') { if (r !== null && r !== undefined) { e.canceled = true; if (!e.answer) e.answer = str(r); } } else if (r === false) setCanceled(e);
+    r = rApply(f, seenAs(e.current), [event]);
+    if (type === 'beforeunload') { if (r !== null && r !== undefined && event instanceof win.BeforeUnloadEvent) { e.canceled = true; if (!e.answer) e.answer = str(r); } } else if (r === false) setCanceled(e);
   } };
   (s.listeners ??= []).push(h.listener);
   X.added++;

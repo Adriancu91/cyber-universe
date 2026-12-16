@@ -43,6 +43,13 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - **`random_u64`** trebuie să vină dintr-o sursă bună pentru secrete. Valoarea implicită e fixă, doar pentru probe.
 - **`hit_test`** hotărăște ce element primește clicul; arborele de probă dă un răspuns simplificat, deci nu îl copia.
 - **Adresele `blob:` și `data:`** din imagini, stiluri și descărcări: `page.local(url)` dă conținutul.
+- **`requests_all`** (nou, sesiunea 13; cel mai important): dacă dă `true`, **tot** ce cere pagina prin `http` vine prin `request`: scripturi, module, cadre, workeri, imagini, foi de stil. Legătura ține regulile (redirecționări, CORS, `Referer`, `Sec-Fetch-*`, `SameSite`, tipuri, conținut amestecat), iar tu faci doar schimbul HTTP. Imaginile ajung la tine prin `show_image` (răspunzi cu mărimea lor), foile prin `set_style_sheet`; evenimentul `load` al paginii le așteaptă. Cu `false` (implicit) merge ca înainte. Recomandat: `true`.
+- **`Request.from`**: ce cookie-uri pot pleca (`SameSite`); se dă mai departe la `cookies::Jar::get` și `set`. **`Request.cache`** și **`partition`**: pentru memoria de pagini, `cache::Cache` (gata scrisă, RFC 9111): `look` înainte de cerere, `came` după răspuns. Model complet: `examples/wpt.rs`.
+- **`open_tab`, `tab_shows`, `close_tab`** (nou): o fereastră deschisă de un script (autentificarea cu Google sau Facebook, de exemplu) e o filă care arată alt document al **aceleiași** `Page`. Dacă închide omul fila: `Page::tab_closed`. Cu corpul implicit, adresa vine prin `navigate`, ca înainte, dar cele două pagini nu își pot vorbi.
+- **`page_headers`**, **`referrer`** (nou): antetele cu care a venit pagina și de unde a venit omul.
+- **`cookies_from`, `set_cookie_from`, `socket_open_from`** (nou): la fel ca cele vechi, plus ce cookie-uri se văd dintr-un cadru al altui site.
+- **`Navigation.referrer`** și **`from`** (nou): pentru prima cerere a paginii următoare.
+- **`history_changed`** vine acum și când un cadru din pagină merge mai departe: butonul Înapoi trebuie să cheme întâi `Page::go`.
 - Limitele (pași pe sarcină, memorie) sunt cele din `cyber_js::Limits`; o pagină care le depășește primește o eroare, nu oprește motorul.
 
 ## Construire și teste

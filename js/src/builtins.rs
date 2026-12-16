@@ -1393,7 +1393,7 @@ fn dynamic_function(vm: &mut Vm, args: &[Value], new_target: Option<ObjId>, kw: 
     Ok(f)
 }
 
-fn fn_call(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+pub fn fn_call(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if !vm.is_callable(&t) {
         return vm.type_error("Function.prototype.call called on non-function");
     }
@@ -1402,13 +1402,21 @@ fn fn_call(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Valu
     vm.call(&t, this, rest)
 }
 
-fn fn_apply(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+/// The list of `apply`; while it is made, the collector does not see it (`vm::sees_through`).
+fn passed_list(vm: &mut Vm, list: &Value) -> Res<Vec<Value>> {
+    let base = core::mem::take(&mut vm.gc_base);
+    let r = create_list_from_array_like(vm, list);
+    vm.gc_base = base;
+    r
+}
+
+pub fn fn_apply(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if !vm.is_callable(&t) {
         return vm.type_error("Function.prototype.apply called on non-function");
     }
     let this = arg(args, 0);
     let list = arg(args, 1);
-    let a = create_list_from_array_like(vm, &list)?;
+    let a = passed_list(vm, &list)?;
     vm.call(&t, this, &a)
 }
 
@@ -2993,7 +3001,7 @@ fn reflect_own_keys(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
     Ok(Value::Obj(vm.new_array(v)))
 }
 
-fn reflect_apply(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+pub fn reflect_apply(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let f = arg(args, 0);
     if !vm.is_callable(&f) {
         return vm.type_error("Reflect.apply target is not callable");
@@ -3001,7 +3009,7 @@ fn reflect_apply(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> R
     if !matches!(arg(args, 2), Value::Obj(_)) {
         return vm.type_error("CreateListFromArrayLike called on non-object");
     }
-    let a = create_list_from_array_like(vm, &arg(args, 2))?;
+    let a = passed_list(vm, &arg(args, 2))?;
     vm.call(&f, arg(args, 1), &a)
 }
 

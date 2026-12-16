@@ -82,6 +82,7 @@ function inputMouse(type, node, x, y, button) {
   if (pointer.over !== target) mouseOver(target, x, y);
   const bit = [1, 4, 2, 8, 16][button] ?? 0;
   if (type === 'down') {
+    userPressed(inputView);
     pointer.buttons |= bit;
     const now = hNow();
     if (pointer.clickTarget === target && now - pointer.clickTime < 500) pointer.clicks++; else pointer.clicks = 1;
@@ -129,6 +130,7 @@ function stoppable(target, type) {
 }
 const touches = new Map();
 function inputTouch(type, node, x, y, id) {
+  if (type === 'end') userPressed(inputView);
   if (type === 'start') touches.set(id, { target: inputTarget(node), moved: false, stopped: false, x, y });
   const t = touches.get(id);
   if (!t) return false;
@@ -162,6 +164,7 @@ const KEY_CODES = { Backspace: 8, Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt
 const keyCodeOf = (key) => KEY_CODES[key] ?? (key.length === 1 ? upper(key).charCodeAt(0) : 0);
 const MODIFIER_KEYS = { Shift: 'shiftKey', Control: 'ctrlKey', Alt: 'altKey', Meta: 'metaKey' };
 function inputKey(type, key, code) {
+  if (type === 'down' && key !== 'Escape') userPressed((X.focused && X.focused.view) || win);
   if (MODIFIER_KEYS[key]) pointer.mods[MODIFIER_KEYS[key]] = type === 'down';
   const d = X.focused && X.focused.view ? X.focused : S(document), doc = d.self;
   const target = () => inputTarget(d.active?.self ?? doc.body ?? doc.documentElement ?? doc);
@@ -252,6 +255,7 @@ function moveFocus(step) {
   focusElement(list[i < 0 ? (step > 0 ? 0 : list.length - 1) : (i + step + list.length) % list.length]);
 }
 
+const userPressed = (w) => { X.pressedAt = hNow(); X.pressedIn = w; X.everByUser = true; };
 /** What the page does now comes from the user. */
 const byUser = (f) => (...a) => { X.byUser = X.everByUser = true; try { return f(...a); } finally { X.byUser = false; } };
 if (!frame) {
@@ -260,5 +264,8 @@ if (!frame) {
   hOn('wheel', (node, x, y, dx, dy) => inputWheel(wrap(node), x, y, dx, dy));
   hOn('key', byUser(inputKey));
   // Only for our test runner: the same input, asked for by a test page.
-  hOn('testInput', () => { oDefine(win, '__intrare', { value: { mouse: inputMouse, touch: inputTouch, wheel: inputWheel, key: inputKey } }); });
+  hOn('testInput', () => { X.testInput = { mouse: inputMouse, touch: inputTouch, wheel: inputWheel, key: inputKey }; oDefine(win, '__intrare', { value: X.testInput }); });
+}
+if (frame && !frame.worker && X.testInput) {
+  oDefine(win, '__intrare', { value: X.testInput });
 }

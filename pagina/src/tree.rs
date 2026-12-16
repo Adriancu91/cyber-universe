@@ -6,6 +6,8 @@
 //! stores the tree, so every method here is a small, total operation. A node number that does not exist is
 //! answered with `None` / an empty value, never with a panic.
 
+use crate::cache::CacheMode;
+use crate::cookies::From;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -109,6 +111,10 @@ pub struct Navigation {
     pub by_user: bool,
     /// `<a download>`: the suggested file name (maybe empty).
     pub download: Option<String>,
+    /// The `Referer` header of the first request ("" = none).
+    pub referrer: String,
+    /// Whose cookies go with it (`Request::from`).
+    pub from: From,
 }
 
 /// What the page engine tells about a `WebSocket` (`Page::socket`).
@@ -143,6 +149,12 @@ pub struct Request {
     pub body: Option<Vec<u8>>,
     /// Send the site's cookies, and keep the ones that come back.
     pub cookies: bool,
+    /// Which cookies may go, after their `SameSite` (`cookies::Jar::get`; the same for `set` with those that come back).
+    pub from: From,
+    /// How the browser's memory of answers may be used (`cache::Cache`).
+    pub cache: CacheMode,
+    /// The sites for which an answer may be kept: what one page has brought does not show to the pages of another.
+    pub partition: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -327,8 +339,44 @@ pub trait Pagina {
         String::new()
     }
     fn set_cookie(&mut self, _url: &str, _text: &str) {}
+    /// The same two, for a document that may be inside a page of another site (`from`).
+    fn cookies_from(&mut self, url: &str, _from: From) -> String {
+        self.cookies(url)
+    }
+    fn set_cookie_from(&mut self, url: &str, text: &str, _from: From) {
+        self.set_cookie(url, text)
+    }
+    /// `document.referrer` of the page.
+    fn referrer(&self) -> String {
+        String::new()
+    }
+    /// The headers with which the page came: its policies (`Referrer-Policy`, `sandbox` …) count from its first script.
+    fn page_headers(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// `true` = scripts, modules, frames, workers, images and style sheets come through `request` too, with the bridge's
+    /// rules for all of them (redirects, CORS, `SameSite` cookies, referrer, types); `load` and `load_later` are then not
+    /// used for `http`, images are shown with `show_image` (not `load_image`) and sheets with `set_style_sheet`.
+    fn requests_all(&self) -> bool {
+        false
+    }
+    /// The bytes of an image for this element have come: its size, or `None` when it cannot be shown.
+    fn show_image(&mut self, _el: Node, _url: &str, _content_type: &str, _bytes: &[u8]) -> Option<(f64, f64)> {
+        None
+    }
     /// Leaves the page (or opens a tab). The page goes on until its place is taken.
     fn navigate(&mut self, _n: Navigation) {}
+    /// A script opened a window that it can go on talking to (`window.open`, a link with `target`): a new tab, number
+    /// `tab`, in which this same `Page` shows a document of its own (`tab_shows`). `false` = not supported, or not
+    /// wanted (a popup that the user did not ask for, see `by_user`): the address then comes through `navigate`, with
+    /// `new_window`, and the two pages cannot reach each other.
+    fn open_tab(&mut self, _tab: u32, _by_user: bool) -> bool {
+        false
+    }
+    /// The tab shows this document from now on; it is read and drawn like the page's own.
+    fn tab_shows(&mut self, _tab: u32, _doc: Node) {}
+    /// A script has closed the tab. (When the user does it: `Page::tab_closed`.)
+    fn close_tab(&mut self, _tab: u32) {}
     /// The address bar and the list of visited places have to follow.
     fn history_changed(&mut self, _c: HistoryChange) {}
     /// `history.go()` past the entries of this document.
@@ -354,6 +402,10 @@ pub trait Pagina {
     fn drop_database(&mut self, _origin: &str, _prefix: &str) {}
     /// Opens a WebSocket connection (`protocols`: "a, b" or ""); what happens comes back through `Page::socket`.
     fn socket_open(&mut self, _id: u32, _url: &str, _protocols: &str, _origin: &str) {}
+    /// The same, with whose cookies may go in the handshake.
+    fn socket_open_from(&mut self, id: u32, url: &str, protocols: &str, origin: &str, _from: From) {
+        self.socket_open(id, url, protocols, origin)
+    }
     fn socket_send(&mut self, _id: u32, _data: &[u8], _binary: bool) {}
     /// 1005 = without a code.
     fn socket_close(&mut self, _id: u32, _code: u16, _reason: &str) {}

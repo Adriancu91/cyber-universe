@@ -41,6 +41,13 @@ struct Item {
     quirks: bool,
 }
 
+/// What a page wants from a WebSocket.
+pub enum Wire {
+    Open { id: u32, url: String, protocols: String, origin: String, from: cookies::From },
+    Send { id: u32, data: Vec<u8>, binary: bool },
+    Close { id: u32, code: u16, reason: String },
+}
+
 /// The outside world of the test page.
 #[derive(Default)]
 pub struct World {
@@ -52,21 +59,42 @@ pub struct World {
     pub lines: Vec<String>,
     /// Exchanges that wait for their answer (the test gives it with `Page::response`).
     pub requests: Vec<Request>,
-    /// Answers a synchronous request.
+    /// The requests whose answer is not wanted any more.
+    pub cancelled: Vec<u32>,
     pub cookies: cookies::Jar,
+    /// A jar that is not only the page's, in place of `cookies`.
+    pub jar: Option<fn(&mut dyn FnMut(&mut cookies::Jar))>,
     /// Where the page wanted to go, and the changes of its history.
     pub navigations: Vec<Navigation>,
     pub history: Vec<HistoryChange>,
+    /// `Some` = scripts may open tabs: (number, the document shown).
+    pub tabs: Option<Vec<(u32, Node)>>,
     /// What was asked of the sockets: (id, "open …" / "text …" / "close …").
     pub sockets: Vec<(u32, String)>,
+    /// `Some` = the same for a test that has a real network.
+    pub wires: Option<Vec<Wire>>,
     /// What sites keep with `indexedDB`: (origin, name) → bytes.
     pub databases: alloc::collections::BTreeMap<(String, String), Vec<u8>>,
     /// What the fields of the page were told to show.
     pub fields: Vec<(Node, Option<String>)>,
+    /// The headers with which the page came.
+    pub headers: Vec<(String, String)>,
+    /// Everything comes through `requests` (`Pagina::requests_all`).
+    pub all: bool,
+    /// Answers a synchronous request.
     pub exchange: Option<fn(&Request) -> Option<Response>>,
     /// The size of a window in which everything scrolls without limits (our own tests; there is no layout here).
     pub window: Option<(f64, f64)>,
     pub scroll: Vec<(Option<Node>, (f64, f64))>,
+}
+
+impl World {
+    fn with_jar(&mut self, f: &mut dyn FnMut(&mut cookies::Jar)) {
+        match self.jar {
+            Some(jar) => jar(f),
+            None => f(&mut self.cookies),
+        }
+    }
 }
 
 pub struct Arbore {
@@ -169,6 +197,40 @@ impl Arbore {
         };
         self.items[at] = item;
         (at as Node, &mut self.items[at])
+    }
+}
+
+/// The size written at the beginning of an image; nothing is drawn here.
+fn image_size(b: &[u8]) -> Option<(f64, f64)> {
+    let be = |i: usize| Some(u16::from_be_bytes([*b.get(i)?, *b.get(i + 1)?]) as f64);
+    let le = |i: usize| Some(u16::from_le_bytes([*b.get(i)?, *b.get(i + 1)?]) as f64);
+    match b {
+        [0x89, b'P', b'N', b'G', ..] => Some((be(16)? * 65536.0 + be(18)?, be(20)? * 65536.0 + be(22)?)),
+        [b'G', b'I', b'F', b'8', ..] => Some((le(6)?, le(8)?)),
+        [b'B', b'M', ..] => Some((le(18)?, le(22)?)),
+        [0xff, 0xd8, ..] => {
+            let mut i = 2;
+            loop {
+                let (mark, kind) = (*b.get(i)?, *b.get(i + 1)?);
+                if mark != 0xff {
+                    return None;
+                }
+                if matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc) {
+                    return Some((be(i + 7)?, be(i + 5)?));
+                }
+                i += 2 + be(i + 2)? as usize;
+            }
+        }
+        _ => {
+            let t = core::str::from_utf8(b).ok()?;
+            let svg = &t[t.find("<svg")?..];
+            let tag = &svg[..svg.find('>')?];
+            if !tag.contains("http://www.w3.org/2000/svg") {
+                return None;
+            }
+            let part = |n: &str| tag.split_once(n).and_then(|x| x.1.split(['"', '\'']).nth(1)).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok());
+            Some((part(" width=").unwrap_or(300.0), part(" height=").unwrap_or(150.0)))
+        }
     }
 }
 
@@ -545,18 +607,56 @@ impl Pagina for Arbore {
     fn log(&mut self, text: &str) {
         self.world.lines.push(text.to_string());
     }
+    fn page_headers(&self) -> Vec<(String, String)> {
+        self.world.headers.clone()
+    }
+    fn requests_all(&self) -> bool {
+        self.world.all
+    }
+    fn show_image(&mut self, _el: Node, _url: &str, _content_type: &str, bytes: &[u8]) -> Option<(f64, f64)> {
+        image_size(bytes)
+    }
     fn cookies(&mut self, url: &str) -> String {
+        self.cookies_from(url, cookies::From::SameSite)
+    }
+    fn cookies_from(&mut self, url: &str, from: cookies::From) -> String {
         let now = self.now_ms();
-        Url::parse(url, None).map_or_else(String::new, |u| self.world.cookies.get(&u, false, cookies::From::SameSite, now))
+        let mut out = String::new();
+        if let Some(u) = Url::parse(url, None) {
+            self.world.with_jar(&mut |j| out = j.get(&u, false, from, now));
+        }
+        out
     }
     fn set_cookie(&mut self, url: &str, text: &str) {
+        self.set_cookie_from(url, text, cookies::From::SameSite)
+    }
+    fn set_cookie_from(&mut self, url: &str, text: &str, from: cookies::From) {
         let now = self.now_ms();
         if let Some(u) = Url::parse(url, None) {
-            self.world.cookies.set(&u, text, false, cookies::From::SameSite, now);
+            self.world.with_jar(&mut |j| { j.set(&u, text, false, from, now); });
         }
     }
     fn navigate(&mut self, n: Navigation) {
         self.world.navigations.push(n);
+    }
+    fn open_tab(&mut self, tab: u32, _by_user: bool) -> bool {
+        match &mut self.world.tabs {
+            Some(l) => {
+                l.push((tab, 0));
+                true
+            }
+            None => false,
+        }
+    }
+    fn tab_shows(&mut self, tab: u32, doc: Node) {
+        for t in self.world.tabs.iter_mut().flatten().filter(|t| t.0 == tab) {
+            t.1 = doc;
+        }
+    }
+    fn close_tab(&mut self, tab: u32) {
+        if let Some(l) = &mut self.world.tabs {
+            l.retain(|t| t.0 != tab);
+        }
     }
     fn history_changed(&mut self, c: HistoryChange) {
         self.world.history.push(c);
@@ -564,10 +664,22 @@ impl Pagina for Arbore {
     fn socket_open(&mut self, id: u32, url: &str, protocols: &str, _origin: &str) {
         self.world.sockets.push((id, format!("open {url} {protocols}")));
     }
+    fn socket_open_from(&mut self, id: u32, url: &str, protocols: &str, origin: &str, from: cookies::From) {
+        match &mut self.world.wires {
+            Some(w) => w.push(Wire::Open { id, url: url.into(), protocols: protocols.into(), origin: origin.into(), from }),
+            None => self.socket_open(id, url, protocols, origin),
+        }
+    }
     fn socket_send(&mut self, id: u32, data: &[u8], binary: bool) {
+        if let Some(w) = &mut self.world.wires {
+            return w.push(Wire::Send { id, data: data.to_vec(), binary });
+        }
         self.world.sockets.push((id, format!("{} {}", if binary { "bytes" } else { "text" }, String::from_utf8_lossy(data))));
     }
     fn socket_close(&mut self, id: u32, code: u16, reason: &str) {
+        if let Some(w) = &mut self.world.wires {
+            return w.push(Wire::Close { id, code, reason: reason.into() });
+        }
         self.world.sockets.push((id, format!("close {code} {reason}")));
     }
     fn request(&mut self, r: Request) {
@@ -575,6 +687,7 @@ impl Pagina for Arbore {
     }
     fn cancel_request(&mut self, id: u32) {
         self.world.requests.retain(|r| r.id != id);
+        self.world.cancelled.push(id);
     }
     fn request_now(&mut self, r: Request) -> Option<Response> {
         self.world.exchange.and_then(|f| f(&r))

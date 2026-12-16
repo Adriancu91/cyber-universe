@@ -775,6 +775,21 @@ function parseMime(t) {
   }
   return { essence: `${lower(m[1])}/${lower(m[2])}`, params };
 }
+/** "Extract a MIME type": from all the Content-Type headers together; the last good one counts, and keeps the charset of the
+ *  one before it when they are of the same kind. Null = none. */
+function typeOf(headers) {
+  const text = headerOf(headers, 'content-type');
+  let out = null, charset = null;
+  for (const part of text === null ? [] : text.match(/(?:[^,"]|"(?:[^"\\]|\\.)*"?)+/g) ?? []) {
+    const m = parseMime(part);
+    if (m === null || m.essence === '*/*') continue;
+    if (out === null || m.essence !== out.essence) charset = m.params.get('charset') ?? null;
+    else if (m.params.has('charset')) charset = m.params.get('charset');
+    else if (charset !== null) m.params.set('charset', charset);
+    out = m;
+  }
+  return out;
+}
 const mimeText = (m) => m.essence + [...m.params].map(([k, v]) => `;${k}=${TOKEN.test(v) ? v : `"${v.replace(/(["\\])/g, '\\$1')}"`}`).join('');
 
 // ---- Request, Response
@@ -905,7 +920,7 @@ const networkError = (why) => new TypeError(`The request failed: ${why}`);
 function exchange(r, done) {
   const id = ++X.requestId;
   X.requests.set(id, { done, feed: null });
-  hRequest(id, r.method, r.url, r.headers.map(([k, v]) => `${k}: ${v}`).join('\n'), r.bytes ? r.bytes.slice().buffer : null, r.cookies);
+  hRequest(id, r.method, r.url, r.headers.map(([k, v]) => `${k}: ${v}`).join('\n'), r.bytes ? r.bytes.slice().buffer : null, r.cookies, r.side ?? 0, r.cache ?? 'default', r.part ?? '');
   return () => { if (X.requests.delete(id)) hCancel(id); };
 }
 const headerList = (text) => (text === '' ? [] : text.split('\n').map((l) => { const i = l.indexOf(':'); return [l.slice(0, i), trimValue(l.slice(i + 1))]; }));
@@ -939,14 +954,35 @@ function newFeed(stop) {
 }
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const originOfUrl = (u) => hUrlParse(u, null)?.[ORIGIN] ?? 'null';
+/** The `Location` of a redirect: its bytes are UTF-8. */
+const placeIn = (headers) => { const t = headerOf(headers, 'location'); return t === null || !/[\x80-\xff]/.test(t) ? t : utf8Text(Uint8Array.from(t, (c) => c.charCodeAt(0))); };
 const headerOf = (list, n) => { const l = list.filter((h) => lower(h[0]) === n); return l.length ? l.map((h) => h[1]).join(', ') : null; };
 const SAFELISTED_RESPONSE = new Set(['cache-control', 'content-language', 'content-length', 'content-type', 'expires', 'last-modified', 'pragma']);
 /**
- * The "main fetch" with redirects and CORS. `r`: { method, url, headers, bytes, mode, credentials, redirect, origin, referrer, forcePreflight }.
+ * The "main fetch" with redirects and CORS. `r`: { method, url, headers, bytes, mode, credentials, redirect, origin, referrer, forcePreflight };
+ * for files of the page itself (74-incarcare.js) also { doc, dest, top, inside, user, inner: the answer is for us, not for a script }.
  * `end` gets { error } or { status, text, headers, bytes, url, redirected, type }. Returns a function that stops it.
  */
+/** The media type and the bytes of a `data:` address; a text = why it is not a good one. */
+function readData(url) {
+  const m = /^data:([^,]*),(.*)$/s.exec(url.replace(/#.*$/s, ''));
+  if (!m) return 'bad data address';
+  let type = m[1].replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, ''), data = hPercentBytes(m[2]);
+  if (/; *base64$/i.test(type)) {
+    type = type.replace(/; *base64$/i, '');
+    const t = latin1(new Uint8Array(data)).replace(/[\t\n\f\r ]/g, '');
+    const bare = t.length % 4 === 0 ? t.replace(/==?$/, '') : t;
+    if (bare.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(bare)) return 'bad base64';
+    data = Uint8Array.fromBase64(bare).buffer;
+  }
+  if (type.startsWith(';')) type = `text/plain${type}`;
+  return { mime: parseMime(type), data };
+}
 const blobAt = (url) => (url.startsWith('blob:') ? X.blobs.get(url.split('#')[0]) : undefined);
 function doFetch(r, end) {
+  if (r.doc === undefined) r = { ...r, doc: S(document) };
+  const nav = r.mode === 'navigate', urls = [];
+  let policy = r.referrerPolicy || (r.doc ? policyOf(r.doc) : '');
   let stop = () => {}, stopped = false, hops = 0;
   const fin = (x) => { if (!stopped) { stopped = true; end(x); } };
   const later = (x) => { addTimer(() => fin(x), 0, false, []); };
@@ -954,14 +990,12 @@ function doFetch(r, end) {
   const step = () => {
     const p = hUrlParse(url, null);
     if (p === null) { later({ error: 'bad address' }); return; }
+    urls.push(url);
     const scheme = p[PROTOCOL];
     if (scheme === 'data:') {
-      const m = /^data:([^,]*),(.*)$/s.exec(url.replace(/#.*$/s, ''));
-      if (!m) { later({ error: 'bad data address' }); return; }
-      let type = m[1].trim(), data = hPercentBytes(m[2]);
-      if (/;\s*base64$/i.test(type)) { type = type.replace(/;\s*base64$/i, ''); try { data = Uint8Array.fromBase64(latin1(new Uint8Array(data)).replace(/[\t\n\f\r ]/g, ''), { lastChunkHandling: 'loose' }).buffer; } catch { later({ error: 'bad base64' }); return; } }
-      if (type.startsWith(';')) type = `text/plain${type}`;
-      const mime = parseMime(type);
+      const x = readData(url);
+      if (typeof x === 'string') { later({ error: x }); return; }
+      const { mime, data } = x;
       later({ status: 200, text: 'OK', headers: [['Content-Type', mime ? mimeText(mime) : 'text/plain;charset=US-ASCII']], bytes: method === 'HEAD' ? new Uint8Array(0) : new Uint8Array(data), url, redirected: hops > 0, type: 'basic' });
       return;
     }
@@ -984,28 +1018,32 @@ function doFetch(r, end) {
     }
     if (scheme === 'about:' && url.split(/[?#]/)[0] === 'about:blank' && hops === 0 && r.allowBlank) { later({ status: 200, text: 'OK', headers: [['Content-Type', 'text/html;charset=utf-8']], bytes: new Uint8Array(0), url, redirected: false, type: 'basic' }); return; }
     if (scheme !== 'http:' && scheme !== 'https:' && scheme !== 'file:') { later({ error: `'${scheme}' cannot be loaded` }); return; }
-    const same = !tainted && (p[ORIGIN] === origin || (scheme === 'file:' && origin === 'null'));
+    if (mixed(r, url)) { later({ error: 'a page brought safely does not use plain http' }); return; }
+    const same = nav || (!tainted && (p[ORIGIN] === origin || (scheme === 'file:' && origin === 'null')));
     if (!same && r.mode === 'same-origin') { later({ error: 'another site' }); return; }
     if (!same && r.mode === 'no-cors' && r.redirect !== 'follow') { later({ error: 'redirect mode' }); return; }
     const cors = !same && r.mode === 'cors', credentials = r.credentials === 'include' || (r.credentials === 'same-origin' && same);
     if (!same && (p[USERNAME] !== '' || p[PASSWORD] !== '') && hops > 0) { later({ error: 'a redirect with a user name' }); return; }
-    const unsafe = headers.filter(([k, v]) => !safelisted(k, v)).map((h) => lower(h[0])).sort();
+    // Too much of what is allowed is not allowed either.
+    const much = headers.reduce((n, [k, v]) => n + (safelisted(k, v) ? v.length : 0), 0) > 1024;
+    const unsafe = headers.filter(([k, v]) => much || !safelisted(k, v)).map((h) => lower(h[0])).sort();
     const preflight = cors && (!['GET', 'HEAD', 'POST'].includes(method) || (unsafe.length > 0 && !r.simple) || r.forcePreflight);
     const sent = headers.slice();
-    if (cors || !['GET', 'HEAD'].includes(method)) sent.push(['Origin', origin]);
-    const ref = referrerFor(r, p);
-    if (ref) sent.push(['Referer', ref]);
-    if (headerOf(sent, 'accept') === null) sent.push(['Accept', '*/*']);
+    const ref = contextHeaders(sent, r, { p, urls, origin, method, cors, policy });
+    // (After a redirect, what was said before is what can still be said.)
+    r = { ...r, referrer: ref ?? '' };
+    if (headerOf(sent, 'accept') === null) sent.push(['Accept', acceptFor(r)]);
     if (headerOf(sent, 'accept-language') === null) sent.push(['Accept-Language', 'ro-RO,ro;q=0.9,en;q=0.8']);
     /** Does the answer let our origin read it? */
     const allowed = (h) => { const o = headerOf(h, 'access-control-allow-origin'); if (o === '*' && !credentials) return true; return o === origin && (!credentials || headerOf(h, 'access-control-allow-credentials') === 'true'); };
     const main = () => {
-      stop = exchange({ method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials }, (a) => {
+      stop = exchange({ method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials, side: cookieSide({ ...r, method }, urls), cache: r.cache, part: partitionOf(r.doc) }, (a) => {
         if (stopped) return;
         if (a.error !== undefined) { fin(a); return; }
         const refuse = (x) => { a.feed?.drop(); fin(x); };
         if (cors && !allowed(a.headers)) { refuse({ error: 'the other site does not allow it (CORS)' }); return; }
-        const to = REDIRECTS.has(a.status) ? headerOf(a.headers, 'location') : null;
+        if (r.mode === 'no-cors' && !same && !resourceAllowed(a.headers, r.doc ? originOf(r.doc) : origin, url)) { refuse({ error: 'the other site keeps it for itself (Cross-Origin-Resource-Policy)' }); return; }
+        const to = REDIRECTS.has(a.status) ? placeIn(a.headers) : null;
         if (REDIRECTS.has(a.status) && r.redirect !== 'follow') {
           if (r.redirect === 'error') { refuse({ error: 'a redirect' }); return; }
           refuse({ status: 0, text: '', headers: [], bytes: null, url, redirected: false, type: 'opaqueredirect' });
@@ -1022,32 +1060,35 @@ function doFetch(r, end) {
             headers = headers.filter((h) => !['content-encoding', 'content-language', 'content-location', 'content-type'].includes(lower(h[0])));
           } else if (r.streamed && bytes) { fin({ error: 'a redirect of a stream' }); return; }
           if (n[ORIGIN] !== p[ORIGIN]) { headers = headers.filter((h) => lower(h[0]) !== 'authorization'); if (p[ORIGIN] !== origin) origin = 'null'; }
+          if (!same) tainted = true;
+          policy = headerPolicy(headerOf(a.headers, 'referrer-policy')) || policy;
           url = next;
           step();
           return;
         }
         const type = same ? 'basic' : cors ? 'cors' : 'opaque';
-        if (type === 'opaque') { refuse({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type }); return; }
+        if (type === 'opaque' && !r.inner) { refuse({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type }); return; }
         let h = a.headers.filter((x) => !['set-cookie', 'set-cookie2'].includes(lower(x[0])));
-        if (type === 'cors') {
+        if (type === 'cors' && !r.inner) {
           const open = (headerOf(h, 'access-control-expose-headers') ?? '').split(',').map((x) => lower(x.trim()));
           h = h.filter((x) => SAFELISTED_RESPONSE.has(lower(x[0])) || open.includes(lower(x[0])) || (open.includes('*') && !credentials));
         }
         const empty = method === 'HEAD' || NULL_BODY.has(a.status);
         if (empty) a.feed?.drop();
-        fin({ status: a.status, text: a.text, headers: h, bytes: empty || a.feed ? null : a.bytes, feed: empty ? undefined : a.feed, url, redirected: hops > 0, type, noBody: NULL_BODY.has(a.status) });
+        fin({ status: a.status, text: a.text, headers: h, bytes: empty || a.feed ? null : a.bytes, feed: empty ? undefined : a.feed, url, redirected: hops > 0, type, referrer: ref, noBody: NULL_BODY.has(a.status) });
       });
     };
     if (!preflight) { main(); return; }
     const ask = [['Accept', '*/*'], ['Access-Control-Request-Method', method], ['Origin', origin]];
     if (unsafe.length) ask.push(['Access-Control-Request-Headers', [...new Set(unsafe)].join(',')]);
-    if (ref) ask.push(['Referer', ref]);
+    if (ref !== null) ask.push(['Referer', ref]);
+    fetchMetadata(ask, { ...r, dest: '' }, urls);
     stop = exchange({ method: 'OPTIONS', url: url.replace(/#.*$/s, ''), headers: ask, bytes: null, cookies: false }, (a) => {
       a.feed?.drop();
       if (stopped) return;
       const words = (n) => (a.error !== undefined ? [] : (headerOf(a.headers, n) ?? '').split(',').map((x) => x.trim()));
       const methods = words('access-control-allow-methods'), names = words('access-control-allow-headers').map(lower);
-      const ok = a.error === undefined && a.status >= 200 && a.status <= 299 && allowed(a.headers)
+      const ok = a.error === undefined && [...methods, ...names].every((x) => x === '' || TOKEN.test(x)) && a.status >= 200 && a.status <= 299 && allowed(a.headers)
         && (['GET', 'HEAD', 'POST'].includes(method) || methods.includes(method) || (methods.includes('*') && !credentials))
         && unsafe.every((n) => names.includes(n) || (names.includes('*') && !credentials && n !== 'authorization'));
       if (!ok) { fin({ error: 'the other site does not allow it (CORS)' }); return; }
@@ -1057,24 +1098,6 @@ function doFetch(r, end) {
   step();
   return () => { stopped = true; stop(); };
 }
-/** The Referer header, after the policy (strict-origin-when-cross-origin by default). */
-function referrerFor(r, p) {
-  const from = r.referrer === undefined || r.referrer === 'about:client' ? S(document).url : r.referrer;
-  const f = from === '' ? null : hUrlParse(from, null);
-  if (!f || !/^https?:$/.test(f[PROTOCOL])) return null;
-  const full = f[HREF].replace(/#.*$/s, '').replace(/^([a-z]+:\/\/)[^/@]*@/, '$1'), short = `${f[ORIGIN]}/`, same = f[ORIGIN] === p[ORIGIN], down = f[PROTOCOL] === 'https:' && p[PROTOCOL] !== 'https:';
-  switch (r.referrerPolicy || 'strict-origin-when-cross-origin') {
-    case 'no-referrer': return null;
-    case 'origin': return short;
-    case 'unsafe-url': return full;
-    case 'same-origin': return same ? full : null;
-    case 'strict-origin': return down ? null : short;
-    case 'origin-when-cross-origin': return same ? full : short;
-    case 'no-referrer-when-downgrade': return down ? null : full;
-    default: return same ? full : down ? null : short;
-  }
-}
-
 function fetch(input, init = undefined) {
   const p = Promise.withResolvers();
   let r;
@@ -1090,7 +1113,7 @@ function fetch(input, init = undefined) {
   const go = (bytes) => {
     if (signal.aborted) return;
     stop = doFetch({
-      method: s.method, url: s.url, blob: s.blob, headers: S(s.headers).list, bytes, streamed: !!s.body?.stream, mode: s.mode, credentials: s.credentials, redirect: s.redirect, origin: originText(S(document)), referrer: s.referrer, referrerPolicy: s.referrerPolicy,
+      method: s.method, url: s.url, blob: s.blob, headers: S(s.headers).list, bytes, streamed: !!s.body?.stream, mode: s.mode, credentials: s.credentials, redirect: s.redirect, origin: originText(S(document)), referrer: s.referrer, referrerPolicy: s.referrerPolicy, cache: s.cache,
     }, answer);
   };
   const answer = (a) => {
@@ -1279,13 +1302,14 @@ function xhrFailed(x, s, type) {
   if (s.turn !== turn) return;
   fire(x, 'loadend');
 }
+const syncHeaders = (url, method, p) => { const l = [], d = S(document); contextHeaders(l, { mode: 'cors', doc: d, dest: '' }, { p, urls: [url], origin: originText(d), method, cors: false, policy: policyOf(d) }); return l; };
 /** A synchronous request: the page engine waits for the answer (only the same site). */
 function syncFetch(s, bytes) {
   let url = s.url, method = s.method;
   for (let i = 0; i < 20; i++) {
     const p = hUrlParse(url, null);
     if (p[PROTOCOL] === 'data:' || p[PROTOCOL] === 'blob:') { fail('NetworkError', 'Not for synchronous requests'); }
-    const a = p[ORIGIN] === originText(S(document)) || p[PROTOCOL] === 'file:' ? hRequestNow(method, url.replace(/#.*$/s, ''), [...s.headers, ['Accept', '*/*']].map(([k, v]) => `${k}: ${v}`).join('\n'), bytes ? bytes.slice().buffer : null) : null;
+    const a = p[ORIGIN] === originText(S(document)) || p[PROTOCOL] === 'file:' ? hRequestNow(method, url.replace(/#.*$/s, ''), [...s.headers, ['Accept', '*/*'], ...syncHeaders(url, method, p)].map(([k, v]) => `${k}: ${v}`).join('\n'), bytes ? bytes.slice().buffer : null, true, 0, 'default', partitionOf(S(document))) : null;
     if (a === null) { s.ready = 4; fail('NetworkError', 'The request failed'); }
     const headers = a[2] === '' ? [] : a[2].split('\n').map((l) => { const k = l.indexOf(':'); return [l.slice(0, k), trimValue(l.slice(k + 1))]; });
     const to = REDIRECTS.has(a[0]) ? headerOf(headers, 'location') : null;
@@ -1299,12 +1323,12 @@ function syncFetch(s, bytes) {
   fail('NetworkError', 'Too many redirects');
 }
 const xhrOf = (s) => s.owner;
-const xhrMime = (s) => s.mime ?? parseMime(headerOf(s.answer.headers, 'content-type') ?? '') ?? { essence: 'text/xml', params: new Map() };
+const xhrMime = (s) => s.mime ?? typeOf(s.answer.headers) ?? { essence: 'text/xml', params: new Map() };
 function xhrText(s) {
   const b = s.answer.bytes;
   if (s.text && s.text.b === b && (s.ready === 4) === s.text.whole) return s.text.t;
   let n = null;
-  const c = s.mime?.params.get('charset') ?? parseMime(headerOf(s.answer.headers, 'content-type') ?? '')?.params.get('charset');
+  const c = s.mime?.params.get('charset') ?? typeOf(s.answer.headers)?.params.get('charset');
   if (c !== undefined) n = hEncoding(lower(c));
   if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) n = 'UTF-8'; else if (b[0] === 0xfe && b[1] === 0xff) n = 'UTF-16BE'; else if (b[0] === 0xff && b[1] === 0xfe) n = 'UTF-16LE';
   s.text = { b, whole: s.ready === 4, t: new TextDecoder(n ?? 'UTF-8').decode(b, { stream: s.ready < 4 }) };

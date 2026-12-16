@@ -7,14 +7,30 @@
 //! harness ends without an error and every test in it passes. Each file runs in its own process, so a crash or an
 //! endless loop fails that file only. Time is virtual: when a page only waits, the clock jumps to its next timer.
 //!
+//! With the WPT server started on this machine (`tools/SERVER_WPT.md`), `SERVER=1` takes everything from it: the pages,
+//! the scripts and the answers of its Python programs. While an answer is on its way the clock is the real one.
+//!
 //! The failed files, with reasons, go to `/tmp/wpt-rezultate/picate.txt`.
 
-use cyber_pagina::arbore::Arbore;
+#[path = "comun/inflate.rs"]
+mod inflate;
+#[path = "comun/retea.rs"]
+mod retea;
+#[path = "comun/fire_ws.rs"]
+mod fire_ws;
+
+use cyber_pagina::arbore::{Arbore, Wire};
+use cyber_pagina::cache::{Cache, Found};
+use cyber_pagina::cookies::{From as Source, Jar};
+use cyber_pagina::url::Url;
 use cyber_pagina::{Limits, Page, Request, Resource, Response};
+use retea::{Ask, Event};
+use std::collections::HashMap;
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -35,6 +51,8 @@ const VENDOR: &str = r#"
   d.click = async (el) => { I.mouse('move', el, 1, 1, 0); I.mouse('down', el, 1, 1, 0); I.mouse('up', el, 1, 1, 0); await tick(); };
   d.send_keys = async (el, keys) => { el.focus(); for (const c of keys) { key('down', c); key('up', c); } await tick(); };
   d.delete_all_cookies = async () => { console.log('@!cookies'); await tick(); };
+  d.get_all_cookies = async () => { console.log('@!jar'); await tick(); return window.__jar; };
+  d.get_named_cookie = async (name) => (await d.get_all_cookies()).find((c) => c.name === name) ?? null;
   d.action_sequence = async (sources) => {
     const n = Math.max(0, ...sources.map((s) => s.actions.length)), state = new Map();
     for (let i = 0; i < n; i++) {
@@ -76,7 +94,115 @@ const TYPES: &[(&str, &str)] = &[
     (".js", "text/javascript"), (".mjs", "text/javascript"), (".css", "text/css"), (".txt", "text/plain"), (".png", "image/png"), (".gif", "image/gif"), (".jpg", "image/jpeg"), (".bmp", "image/bmp"), (".json", "application/json"),
 ];
 
+/// Everything comes from the WPT server.
+fn server() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("SERVER").is_some())
+}
+
+/// The cookies of this run (one process = one test). Never held during an exchange.
+static JAR: Mutex<Option<Jar>> = Mutex::new(None);
+
+/// What this run remembers of the answers.
+static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+
+fn with_cache<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
+    f(CACHE.lock().unwrap().get_or_insert_with(Cache::default))
+}
+
+/// An exchange under way.
+struct Going {
+    line: Option<TcpStream>,
+    request: Request,
+    /// Nobody waits for it: only the memory is refreshed.
+    silent: bool,
+    asked: Vec<(String, String)>,
+    sent: f64,
+    answer: Response,
+    /// A 304 to a question of ours: the page gets what we had.
+    again: bool,
+}
+
+fn with_jar(f: &mut dyn FnMut(&mut Jar)) {
+    f(JAR.lock().unwrap().get_or_insert_with(Jar::default));
+}
+
+fn cookie_header(url: &str, from: Source) -> Option<(String, String)> {
+    let u = Url::parse(url, None)?;
+    let mut c = String::new();
+    with_jar(&mut |jar| c = jar.get(&u, true, from, now()));
+    // The jar keeps text; a header is made of bytes.
+    (!c.is_empty()).then(|| ("Cookie".to_string(), c.bytes().map(|b| b as char).collect()))
+}
+
+fn keep_cookies(url: &str, headers: &[(String, String)], from: Source) {
+    let Some(u) = Url::parse(url, None) else { return };
+    for (_, v) in headers.iter().filter(|h| h.0.eq_ignore_ascii_case("set-cookie")) {
+        let bytes: Vec<u8> = v.chars().map(|c| c as u32 as u8).collect();
+        with_jar(&mut |jar| { jar.set(&u, &String::from_utf8_lossy(&bytes), true, from, now()); });
+    }
+}
+
+/// A cookie as WebDriver shows it.
+fn jar_entry(c: &cyber_pagina::cookies::Cookie) -> String {
+    use cyber_pagina::cookies::SameSite;
+    let same = match c.same_site {
+        SameSite::Strict => "Strict",
+        SameSite::None => "None",
+        SameSite::Lax | SameSite::Default => "Lax",
+    };
+    let expiry = c.expires.map_or(String::new(), |e| format!(", expiry: {}", (e / 1000.0) as u64));
+    format!("{{ name: {:?}, value: {:?}, domain: {:?}, path: {:?}, secure: {}, httpOnly: {}, sameSite: {same:?}{expiry} }}", c.name, c.value, c.domain, c.path, c.secure, c.http_only)
+}
+
+const LANGUAGE: (&str, &str) = ("Accept-Language", "en-US,en;q=0.5");
+
+/// A whole GET from the server, redirects followed: a page, a script, a frame.
+fn fetch_file(url: &str) -> Option<(String, retea::Answer)> {
+    let mut url = url.to_string();
+    for _ in 0..20 {
+        let mut headers = vec![("Accept".to_string(), "*/*".to_string()), (LANGUAGE.0.into(), LANGUAGE.1.into()), ("Accept-Encoding".into(), "gzip, deflate".into())];
+        headers.extend(cookie_header(&url, Source::SameSite));
+        let a = retea::whole(&Ask { method: "GET".into(), url: url.clone(), headers, body: None }).ok()?;
+        keep_cookies(&url, &a.headers, Source::SameSite);
+        let next = a.headers.iter().find(|h| h.0.eq_ignore_ascii_case("location")).filter(|_| matches!(a.status, 301 | 302 | 303 | 307 | 308));
+        match next {
+            Some((_, l)) => {
+                let hash = url.split_once('#').map(|h| h.1.to_string());
+                url = Url::parse(l, Some(&Url::parse(&url, None)?))?.href();
+                if let Some(h) = hash.filter(|_| !url.contains('#')) {
+                    url = format!("{url}#{h}");
+                }
+            }
+            None => return Some((url, a)),
+        }
+    }
+    None
+}
+
+/// Files of the WPT copy that the server would give unchanged; and the two that are ours.
+fn from_disk(url: &str) -> Option<Resource> {
+    let path = url.split_once("://")?.1.split_once('/')?.1;
+    matches!(path, "resources/testharness.js" | "resources/testdriver.js" | "resources/testharnessreport.js" | "resources/testdriver-vendor.js")
+        .then(|| Some(Resource { url: String::new(), content_type: "text/javascript".into(), body: load_text(url)? }))?
+}
+
+fn server_load(url: &str) -> Option<Resource> {
+    if let Some(r) = from_disk(url) {
+        return Some(r);
+    }
+    let (last, a) = fetch_file(url)?;
+    let content_type = a.headers.iter().find(|h| h.0.eq_ignore_ascii_case("content-type")).map_or(String::new(), |h| h.1.split(';').next().unwrap_or("").trim().to_ascii_lowercase());
+    if !(200..300).contains(&a.status) && content_type != "text/html" || matches!(a.status, 204 | 205) {
+        return None;
+    }
+    Some(Resource { url: last, content_type, body: String::from_utf8_lossy(&a.body).into_owned() })
+}
+
 fn load(url: &str) -> Option<Resource> {
+    if server() {
+        return server_load(url);
+    }
     let name = url.split(['?', '#']).next()?;
     // Like the WPT server: the type comes from the extension. Its Python scripts are not run.
     let content_type = TYPES.iter().find(|t| name.ends_with(t.0))?.1.to_string();
@@ -86,6 +212,20 @@ fn load(url: &str) -> Option<Resource> {
 /// The files of the WPT copy, as its server gives them: the type from the extension, extra headers from
 /// `<file>.headers`. The server's Python scripts (`.py`) are not run: they answer 404, so their tests fail.
 fn exchange(r: &Request) -> Option<Response> {
+    if server() {
+        let asked = match with_cache(|c| c.look(r, now())) {
+            Found::Here { answer, .. } => return Some(answer),
+            Found::Ask(more) => more,
+            Found::Nothing => return None,
+        };
+        let sent = now();
+        let a = retea::whole(&ask(r, &asked)).ok()?;
+        if r.cookies {
+            keep_cookies(&r.url, &a.headers, r.from);
+        }
+        let a = Response { status: a.status, status_text: a.text, headers: a.headers, body: a.body };
+        return Some(with_cache(|c| c.came(r, &asked, &a, sent, now())).unwrap_or(a));
+    }
     let reply = |status: u16, text: &str, headers: Vec<(String, String)>, body: Vec<u8>| Some(Response { status, status_text: text.into(), headers, body });
     let h = |k: &str, v: &str| (k.to_string(), v.to_string());
     if !r.url.split_once("://")?.1.split([':', '/']).next()?.ends_with("web-platform.test") {
@@ -110,6 +250,26 @@ fn exchange(r: &Request) -> Option<Response> {
     }
     headers.push(h("Content-Length", &body.len().to_string()));
     reply(200, "OK", headers, if r.method == "HEAD" { Vec::new() } else { body })
+}
+
+/// The request as it goes on the wire: what the page engine adds to the bridge's request.
+fn ask(r: &Request, asked: &[(String, String)]) -> Ask {
+    let mut headers = r.headers.clone();
+    headers.extend(asked.iter().cloned());
+    let mut add = |k: &str, v: &str| {
+        if !headers.iter().any(|h| h.0.eq_ignore_ascii_case(k)) {
+            headers.push((k.into(), v.into()));
+        }
+    };
+    add("Accept", "*/*");
+    add(LANGUAGE.0, LANGUAGE.1);
+    add("User-Agent", "Mozilla/5.0 CyberUniverse");
+    // A part of a compressed file could not be read.
+    add("Accept-Encoding", if r.headers.iter().any(|h| h.0.eq_ignore_ascii_case("range")) { "identity" } else { "gzip, deflate" });
+    if r.cookies {
+        headers.extend(cookie_header(&r.url, r.from));
+    }
+    Ask { method: r.method.clone(), url: r.url.clone(), headers, body: r.body.clone() }
 }
 
 /// Files with `.sub.` in their name are templates of the WPT server; these are the values its documents give.
@@ -195,7 +355,7 @@ fn main() {
     let results: Mutex<Vec<(String, Outcome)>> = Mutex::new(Vec::new());
     let next = AtomicUsize::new(0);
     let exe = std::env::current_exe().expect("own path");
-    let workers = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get()) * if server() { 2 } else { 1 };
     std::thread::scope(|s| {
         for _ in 0..workers {
             s.spawn(|| {
@@ -313,9 +473,27 @@ fn one(t: &str) {
     } else {
         text
     };
+    let address = format!("{scheme}://{}/{}", if scheme == "https" && server() { "web-platform.test:8443" } else { HOST }, t.replace(".any.js", ".any.html").replace(".window.js", ".window.html"));
+    let mut headers = Vec::new();
+    let page_text = if server() {
+        match fetch_file(&address) {
+            Some((_, a)) if a.status == 200 => {
+                headers = a.headers;
+                String::from_utf8_lossy(&a.body).into_owned()
+            }
+            _ => return println!("the server does not give this page"),
+        }
+    } else {
+        page_text
+    };
     let mut tree = Arbore::new(!xml);
-    tree.world.url = format!("{scheme}://{HOST}/{}", t.replace(".any.js", ".any.html").replace(".window.js", ".window.html"));
+    tree.world.url = address;
     tree.world.now_ms = Some(now);
+    tree.world.jar = Some(with_jar);
+    tree.world.tabs = Some(Vec::new());
+    tree.world.all = server();
+    tree.world.headers = headers;
+    tree.world.wires = server().then(Vec::new);
     tree.world.load = Some(load);
     // Like over a network: scripts and frames arrive one by one, while the page goes on.
     tree.world.loads = Some(Vec::new());
@@ -330,12 +508,23 @@ fn one(t: &str) {
     page.load();
     let verbose = std::env::var("V").is_ok();
     let start = Instant::now();
+    let (tx, rx) = mpsc::channel::<Event>();
+    let mut open: HashMap<u32, Going> = HashMap::new();
+    let mut silent = u32::MAX;
+    let mut loads_open = 0;
+    let mut lines_open: HashMap<u32, (fire_ws::Line, Source)> = HashMap::new();
+    let mut froms: HashMap<String, Source> = HashMap::new();
     loop {
         let lines: Vec<String> = page.page_mut().world.lines.drain(..).collect();
         for l in lines {
             match l.strip_prefix("@@") {
                 Some(r) => return result(r, verbose),
-                None if l == "@!cookies" => page.page_mut().world.cookies.clear(),
+                None if l == "@!jar" => {
+                    let mut list = String::new();
+                    with_jar(&mut |j| list = j.all().iter().map(jar_entry).collect::<Vec<_>>().join(","));
+                    let _ = page.run_script(&format!("window.__jar = [{list}];"), "");
+                }
+                None if l == "@!cookies" => with_jar(&mut |j| j.clear()),
                 None => println!("{l}"),
             }
         }
@@ -345,23 +534,161 @@ fn one(t: &str) {
         let loads = page.page_mut().world.loads.as_mut().map(|l| l.drain(..).collect::<Vec<_>>()).unwrap_or_default();
         if !loads.is_empty() {
             for (id, url) in loads {
-                page.loaded(id, load(&url));
+                if !server() || from_disk(&url).is_some() {
+                    page.loaded(id, load(&url));
+                    continue;
+                }
+                loads_open += 1;
+                let tx = tx.clone();
+                std::thread::spawn(move || tx.send(Event::Loaded(id, load(&url))));
             }
             continue;
+        }
+        for id in page.page_mut().world.cancelled.drain(..) {
+            // An answer without a body, or a redirect: it comes to its end by itself, and is remembered.
+            if let Some(o) = open.get_mut(&id).filter(|o| matches!(o.answer.status, 204 | 301..=308)) {
+                o.silent = true;
+            } else if let Some(Going { line: Some(s), .. }) = open.remove(&id) {
+                let _ = s.shutdown(Shutdown::Both);
+            }
+        }
+        let wires: Vec<Wire> = page.page_mut().world.wires.as_mut().map(|w| w.drain(..).collect()).unwrap_or_default();
+        for w in wires {
+            match w {
+                Wire::Open { id, url, protocols, origin, from } => {
+                    let mut headers = vec![("Origin".to_string(), origin), ("User-Agent".into(), "Mozilla/5.0 CyberUniverse".into())];
+                    headers.extend(cookie_header(&url, from));
+                    froms.insert(url.clone(), from);
+                    if let Some(l) = fire_ws::open(id, url, protocols, headers, tx.clone()) {
+                        lines_open.insert(id, (l, from));
+                    }
+                }
+                Wire::Send { id, data, binary } => {
+                    if let Some(l) = lines_open.get_mut(&id) {
+                        l.0.send(&data, binary);
+                    }
+                }
+                Wire::Close { id, code, reason } => {
+                    if let Some(l) = lines_open.get_mut(&id) {
+                        l.0.close(code, &reason);
+                    }
+                }
+            }
         }
         let waiting: Vec<Request> = page.page_mut().world.requests.drain(..).collect();
         if !waiting.is_empty() {
             for r in waiting {
-                page.response(r.id, exchange(&r).ok_or_else(|| "no such host".to_string()));
+                if let Some(f) = from_disk(&r.url).filter(|_| server()) {
+                    let headers = vec![("Content-Type".to_string(), f.content_type), ("Access-Control-Allow-Origin".to_string(), "*".to_string())];
+                    page.response(r.id, Ok(Response { status: 200, status_text: "OK".into(), headers, body: f.body.into_bytes() }));
+                } else if server() {
+                    let (asked, quietly) = match with_cache(|c| c.look(&r, now())) {
+                        Found::Here { answer, refresh } => {
+                            page.response(r.id, Ok(answer));
+                            match refresh {
+                                Some(more) => (more, true),
+                                None => continue,
+                            }
+                        }
+                        Found::Nothing => {
+                            page.response(r.id, Err("nothing is kept for it".into()));
+                            continue;
+                        }
+                        Found::Ask(more) => (more, false),
+                    };
+                    let mut id = r.id;
+                    if quietly {
+                        silent -= 1;
+                        id = silent;
+                    }
+                    let line = retea::start(id, ask(&r, &asked), tx.clone());
+                    open.insert(id, Going { line, request: r, silent: quietly, asked, sent: now(), answer: Response::default(), again: false });
+                } else {
+                    page.response(r.id, exchange(&r).ok_or_else(|| "no such host".to_string()));
+                }
             }
             continue;
         }
-        match page.next_timer() {
-            None => return println!("the page has nothing more to do"),
-            Some(ms) => {
+        let next = page.next_timer();
+        // While something is on its way, time goes by as it does.
+        let wait = if next.is_some_and(|ms| ms <= 0.0) { Duration::ZERO } else { Duration::from_secs_f64(next.unwrap_or(1000.0).clamp(0.0, 1000.0) / 1000.0) };
+        let quiet = open.is_empty() && loads_open == 0 && lines_open.is_empty();
+        let event = if quiet { rx.try_recv().ok() } else { rx.recv_timeout(wait).ok() };
+        match event {
+            Some(Event::Start(id, status, text, headers)) => {
+                if let Some(o) = open.get_mut(&id) {
+                    if o.request.cookies {
+                        keep_cookies(&o.request.url, &headers, o.request.from);
+                    }
+                    o.again = status == 304 && o.asked.iter().any(|h| h.0.starts_with("If-"));
+                    o.answer = Response { status, status_text: text.clone(), headers: headers.clone(), body: Vec::new() };
+                    if status == 204 {
+                        // Nothing more comes: it is remembered before the page asks again.
+                        with_cache(|c| c.came(&o.request, &o.asked, &o.answer, o.sent, now()));
+                    }
+                    if !o.again && !o.silent {
+                        page.response_start(id, status, &text, &headers);
+                    }
+                }
+                continue;
+            }
+            Some(Event::Data(id, b)) => {
+                if let Some(o) = open.get_mut(&id) {
+                    if o.answer.body.len() < 16 << 20 {
+                        o.answer.body.extend(&b);
+                    }
+                    if !o.again && !o.silent {
+                        page.response_data(id, b);
+                    }
+                }
+                continue;
+            }
+            Some(Event::End(id, how)) => {
+                if let Some(o) = open.remove(&id) {
+                    let mut old = None;
+                    if how.is_ok() && o.answer.body.len() < 16 << 20 {
+                        old = with_cache(|c| c.came(&o.request, &o.asked, &o.answer, o.sent, now()));
+                    }
+                    match old {
+                        _ if o.silent => {}
+                        _ if !o.again => page.response_end(id, how),
+                        Some(a) => page.response(id, Ok(a)),
+                        None => page.response(id, how.map(|()| o.answer)),
+                    }
+                }
+                continue;
+            }
+            Some(Event::SocketHead(url, headers)) => {
+                keep_cookies(&url, &headers, froms.get(&url).copied().unwrap_or_default());
+                continue;
+            }
+            Some(Event::Socket(id, e)) => {
+                if matches!(e, cyber_pagina::SocketEvent::Close { .. }) {
+                    if let Some(l) = lines_open.remove(&id) {
+                        l.0.cut();
+                    }
+                }
+                page.socket(id, e);
+                continue;
+            }
+            Some(Event::Loaded(id, r)) => {
+                loads_open -= 1;
+                page.loaded(id, r);
+                continue;
+            }
+            None => {}
+        }
+        match next {
+            None if quiet => return println!("the page has nothing more to do"),
+            None => {}
+            Some(ms) if quiet => {
                 AHEAD.fetch_add(ms.ceil() as u64, Ordering::Relaxed);
                 page.run_timer();
             }
+            Some(ms) if ms <= 1000.0 => {
+                page.run_timer();
+            }
+            Some(_) => {}
         }
     }
 }

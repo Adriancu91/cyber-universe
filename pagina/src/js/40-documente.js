@@ -139,12 +139,20 @@ class Document extends Node {
   // HTML's part
   get location() { const s = D(this); return s.view ? location : null; }
   set location(v) { const s = D(this); if (s.view) location.href = v; }
-  get domain() { const m = /^[a-z]+:\/\/([^/:?#]*)/i.exec(D(this).url); return m ? m[1] : ''; }
-  set domain(v) { D(this); str(v); fail('SecurityError', 'document.domain cannot be changed'); }
-  get referrer() { D(this); return ''; }
+  get domain() { const d = D(this); return domainHolder(d).domain ?? /^[a-z]+:\/\/(\[[^\]]*\]|[^/:?#]*)/i.exec(originOf(d.view || d.originOf ? d : S(document)))?.[1] ?? ''; }
+  set domain(v) {
+    const d = D(this), t = str(v), host = /^[a-z]+:\/\/(\[[^\]]*\]|[^/:?#]*)/i.exec(originOf(d))?.[1], name = hUrlParse(`http://${t}/`, null)?.[HOSTNAME];
+    if (!d.view || d.sandbox || host === undefined || name === undefined || t === '') fail('SecurityError', 'This document cannot change its domain');
+    // Only to its own name or to a longer part of it that one owner can have.
+    if (name !== host && (!host.endsWith(`.${name}`) || /^[\d.]+$/.test(host) || hSite(`x.${name}`) === `x.${name}`)) fail('SecurityError', `'${t}' is not a part of this site's name`);
+    if (d.keyed) return;
+    domainHolder(d).domain = name;
+    if (X.framed) for (const w of X.windows) if (!S(w).dead) markSite(w);
+  }
+  get referrer() { const s = D(this); return s.referrer ?? (s.id === 0 ? hReferrer() : ''); }
   get cookie() { const s = cookieDocument(this); return s.view ? cookieText() : ''; }
   set cookie(v) { const s = cookieDocument(this); if (s.view) setCookie(str(v)); }
-  get lastModified() { D(this); const d = new Date(), p = (n) => `${n}`.padStart(2, '0'); return `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+  get lastModified() { const s = D(this), at = s.modified ? Date.parse(s.modified) : NaN, d = Number.isNaN(at) ? new Date() : new Date(at), p = (n) => `${n}`.padStart(2, '0'); return `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
   get readyState() { return D(this).readyState; }
   get title() {
     const s = D(this), r = rootElement(s);
@@ -193,7 +201,7 @@ class Document extends Node {
   get all() { const s = D(this); return cached(s, 'all', () => collection(() => hElements(s.id))); }
   getElementsByName(name) { if (arguments.length < 1) few(1, arguments.length); const s = D(this), n = str(name); return cached(s, `name${n}`, () => liveList(() => hByAttr(s.id, 'name', n, true))); }
   get currentScript() { return D(this).currentScript ?? null; }
-  get defaultView() { return D(this).view; }
+  get defaultView() { return seenAs(D(this).view); }
   hasFocus() { return !!D(this).view; }
   get designMode() { return D(this).design ?? 'off'; }
   set designMode(v) { const t = lower(str(v)); if (t === 'on' || t === 'off') D(this).design = t; }
@@ -236,6 +244,16 @@ const writable = (s) => reading(s) && s.parserScript > 0;
 function openForWriting(s) {
   // The parser of the page, if it still had something to read, stops here.
   hStopDoc(s.id);
+  if (s.view && !S(s.view).dead) {
+    const h = tabHolder(s.view);
+    if (h.going) { X.frames.delete(h.going.id); h.going.stop?.(); h.going = null; }
+    planRefresh(s);
+  }
+  // Nobody in the old page hears anything any more.
+  const deaf = (x) => { for (const l of x.listeners ?? []) l.removed = true; x.listeners = null; x.handlers = undefined; };
+  for (const id of inclusiveDescendants(s.id)) if (wrappers[id] !== undefined) deaf(S(wrappers[id]));
+  deaf(s);
+  if (s.view && !S(s.view).dead) deaf(S(s.view));
   replaceAll(null, s);
   s.parserScript = 0; s.held = false; s.ending = false;
   s.written = undefined;
