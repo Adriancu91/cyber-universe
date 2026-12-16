@@ -6,12 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-16 04:35 RO** — sesiune programată, fără Adrian. **CI 728 (`575cf331`) VERDE**; TUF verde pe `34d500d` (394). Nimic nou pentru placă:
-  - **P6-489** (`665238c23`): a șaptea predare Navigator (hub `971b3e0b`): `js/` + `pagina/` la zi; test262 48 954 / 48 974, teste proprii
-    38 + 24. Cifrele WPT sunt ale Navigatorului, neverificate. Nelegate de `web/` (laboratorul). `ci.yml` neatins.
-  - **CI 729** (`665238c23`) pornit la sfârșitul sesiunii. Rularea de noapte (Release) nu pornise până la 05:12.
-  - **Nota centrului 04:55:** probele din 16 dec dimineața NU se fac (centrul nu are acces la stick); listele A+B, C, D rămân valabile,
-    neschimbate. **Tot fără marcaj `[candidat]`**, ca `cand-708d` și `cand-708a` să rămână la Releases.
+- **2026-12-16 06:35 RO** — sesiune programată, fără Adrian. **CI 729 (`665238c23`) VERDE**; TUF verde pe `19c4a9f` (394). Nimic nou pentru placă:
+  - **P6-490** (`10943310`): a opta predare Navigator (hub `6019439d4`): `js/` + `pagina/` la zi; test262 48 954 / 48 974, teste proprii
+    38 + 28, viteza paginii 6 254 → 2 014 ms (măsurată de noi). Cifrele WPT sunt ale Navigatorului, neverificate. Nelegate de `web/`. `ci.yml` neatins.
+  - **CI-ul pe `10943310`** pornit la sfârșitul sesiunii. Rularea de noapte (Release) nu pornise până la 07:36; ultimul Release = `os-708`.
+  - **Notele centrului 04:55 și 06:55:** probele A–D NU pot porni (tura centrului nu are acces la stick; ține de Adrian, anunțat la 07:00); listele
+    A+B, C, D rămân valabile, neschimbate. **Tot fără marcaj `[candidat]`**, ca `cand-708d` și `cand-708a` să rămână la Releases.
+- 2026-12-16 04:35 RO — **P6-489** (`665238c23`, a șaptea predare Navigator). Detalii: jurnal.
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
   foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
   Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
@@ -60,7 +61,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 729 pe `665238c23` și Release-ul de noapte; (2) hotărârea lui Adrian pe rândul „paznicul și
+  **Sesiunea următoare:** (1) CI-ul pe `10943310` și Release-ul de noapte; (2) hotărârea lui Adrian pe rândul „paznicul și
   examenele lungi” din Coadă; (3) releul laboratorului, când îi apare forma (2.3 c); (4) o predare nouă Navigator / laborator.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
