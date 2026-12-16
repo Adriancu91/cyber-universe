@@ -10,7 +10,8 @@
 //!
 //! `gh-trimite --rapoarte [dosar]` (C-84 item 1, P6-61): sends every report from /usb/raport that is not yet in its list
 //! `trimise.txt` to the hub (`Adriancu91/Cyber-hub`, `rezultate/os-automat/<date>/<name>`), so Adrian no longer copies
-//! files in Windows. Without a token it says so and the reports stay on the stick (exit code 2).
+//! files in Windows. Without a token it says so and the reports stay on the stick (exit code 2). A `.txt` report over
+//! 1 MiB (the board journal of a long run) goes shortened: its start and its end, with a line that says what is missing.
 //!
 //! `gh-trimite --live <fisier> <live/...>` (P6-109, C-159 the live channel): always the hub, always the branch `os/live`
 //! (made from main when missing), only under `live/`, and never over a different existing file (the same content again =
@@ -41,6 +42,9 @@ use github::{Config, config, encode_path, valid_path, valid_repo};
 
 /// The largest file sent (the contents API is meant for files up to about 1 MiB).
 const MAX_FILE: usize = 1024 * 1024;
+/// P6-499: what is kept of a longer text report: this much from its start and from its end (whole lines).
+const KEEP_START: usize = 256 * 1024;
+const KEEP_END: usize = 704 * 1024;
 const MAX_ANSWER: usize = 4 * 1024 * 1024;
 
 fn main() -> i64 {
@@ -286,7 +290,7 @@ fn reports(c: &Config, dir: &str) -> i64 {
         let file = format!("{}/{}", dir, name);
         let dest = format!("rezultate/os-automat/{}/{}", day, name);
         let message = format!("cyber-universe: raport din OS ({}, trimis automat)", name);
-        let result = load(&file).and_then(|data| put(c, &token, &c.hub, &dest, &data, &message));
+        let result = load_report(&file).and_then(|data| put(c, &token, &c.hub, &dest, &data, &message));
         match result {
             Ok(_) => {
                 ok += 1;
@@ -365,6 +369,52 @@ fn load(file: &str) -> Result<Vec<u8>, String> {
         return Err(format!("{} are {} KiB; trimit cel mult {} KiB", file, size >> 10, MAX_FILE >> 10));
     }
     read_file(file, MAX_FILE).ok_or_else(|| format!("nu pot citi {}", file))
+}
+
+/// P6-499: a report to send. A text over `MAX_FILE` used to be refused at every send, for ever (and the exit code stayed
+/// 1 after everything else had gone); now its start and its end go, and the whole file stays on the stick.
+fn load_report(file: &str) -> Result<Vec<u8>, String> {
+    let size = cyber_user::stat(file);
+    if size <= MAX_FILE as i64 || !file.ends_with(".txt") {
+        return load(file);
+    }
+    let fd = cyber_user::open(file);
+    if fd < 0 {
+        return Err(format!("{}: {}", file, cyber_user::error_text(fd)));
+    }
+    let start = read_part(fd, 0, KEEP_START);
+    let end = read_part(fd, size - KEEP_END as i64, KEEP_END);
+    cyber_user::close(fd);
+    let (Some(start), Some(end)) = (start, end) else {
+        return Err(format!("nu pot citi {}", file));
+    };
+    let start = &start[..start.iter().rposition(|&b| b == b'\n').map_or(start.len(), |i| i + 1)];
+    let end = &end[end.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1)..];
+    let missing = size as usize - start.len() - end.len();
+    let mut out = start.to_vec();
+    out.extend_from_slice(
+        format!("\n== gh-trimite: raport de {} KiB, prea mare pentru hub: aici lipsesc {} octeti; intreg pe stick: {} ==\n\n", size >> 10, missing, file).as_bytes(),
+    );
+    out.extend_from_slice(end);
+    println!("gh-trimite: {} are {} KiB: trimit inceputul si sfarsitul ({} KiB)", file, size >> 10, out.len() >> 10);
+    Ok(out)
+}
+
+/// `len` bytes of the open file from `at`; `None` if they cannot all be read.
+fn read_part(fd: i64, at: i64, len: usize) -> Option<Vec<u8>> {
+    if cyber_user::seek(fd, at, 0) != at {
+        return None;
+    }
+    let mut out = alloc::vec![0u8; len];
+    let mut got = 0;
+    while got < len {
+        let n = cyber_user::read(fd, &mut out[got..]);
+        if n <= 0 {
+            return None;
+        }
+        got += n as usize;
+    }
+    Some(out)
 }
 
 fn error_for(status: u16, body: &[u8]) -> String {

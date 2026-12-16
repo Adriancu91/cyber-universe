@@ -7636,6 +7636,22 @@ fn test_ghpush() {
     info!("test: analiza: doar inventarul fara serii si raportul au plecat in hub OK");
     info!("test: rapoartele pleaca singure in hub OK");
     // P6-61 (C-84 item 2): `gh-ia --hub` reads the hub (here the test repository, `hub =` above) and only shows.
+    // P6-499: a board journal over 1 MiB goes shortened (start + end), instead of failing at every send.
+    let long: alloc::string::String = (0..60_000).map(|i| alloc::format!("[{:>10}] gpu: rand de jurnal\n", i)).collect();
+    put("/etc/raport/gpu-jurnal-003.txt", long.as_bytes());
+    assert!(long.len() > 1 << 20 && reports("jurnal lung") == 0 && ledger().lines().count() == 6, "test: jurnal lung netrimis");
+    let l = ledger();
+    let dest = l.lines().find(|x| x.starts_with("gpu-jurnal-003.txt -> ")).and_then(|x| x.split(" -> ").nth(1)).expect("test: jurnal lung in trimise.txt");
+    assert!(take(&[R, dest, "/etc/lung-inapoi.txt"], "jurnal lung") == 0);
+    let back = alloc::string::String::from_utf8(fs::read_all("/etc/lung-inapoi.txt").expect("test: jurnal lung inapoi")).expect("test: jurnal lung: text");
+    let (head, rest) = back.split_once("\n== gh-trimite: raport de ").expect("test: jurnal lung: randul care spune ce lipseste");
+    let (note, tail) = rest.split_once(" ==\n\n").expect("test: jurnal lung: capatul randului");
+    let missing: usize = note.split_once("lipsesc ").and_then(|x| x.1.split(' ').next()).and_then(|x| x.parse().ok()).expect("test: jurnal lung: octetii lipsa");
+    assert!(back.len() <= 1 << 20 && long.starts_with(head) && long.ends_with(tail), "test: jurnal lung: continutul");
+    assert!(head.ends_with('\n') && tail.starts_with('[') && head.len() + missing + tail.len() == long.len(), "test: jurnal lung: socoteala");
+    assert!(reports("jurnal lung, a doua oara") == 0 && ledger().lines().count() == 6);
+    info!("test: jurnalul de {} KiB a plecat scurtat la {} KiB OK", long.len() >> 10, back.len() >> 10);
+    let _ = fs::remove("/etc/raport/gpu-jurnal-003.txt");
     let hub = |args: &[&str], what: &str| {
         let mut all = alloc::vec!["gh-ia", "--hub"];
         all.extend_from_slice(args);
