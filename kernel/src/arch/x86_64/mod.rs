@@ -14,6 +14,7 @@ use core::arch::asm;
 pub fn init() {
     gdt::init();
     percpu::init(0, gdt::boot_tss(), 0); // the APIC id is filled in by `apic::init`
+    crate::gfx::memtype::note_pat(0); // P6-500: before the other processors start, each notes its own
     idt::init();
     syscall::init();
     fpu::init();

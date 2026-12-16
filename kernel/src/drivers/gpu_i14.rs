@@ -18691,6 +18691,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
         lines.push(long_513_windows_line(p, tag, &losses));
         // P6-463 (C-200): the run ended by the emergency stop from the hub (level 1), not by the budget.
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, screen_load::cost_row(&rows.iter().map(|r| r.3).collect::<Vec<_>>())));
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, crate::gfx::memtype::screen_row()));
         if urgent_stop.get() {
             lines.push(format!(
                 "{}: kronos --gpu: {}: OPRITA DE URGENTA (C-200, nivelul 1 din hub) dupa pasul {} din {}: pasul in lucru terminat{}; se poate relua de la punct",

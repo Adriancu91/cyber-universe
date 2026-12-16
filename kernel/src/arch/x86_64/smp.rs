@@ -179,6 +179,7 @@ extern "C" fn ap_entry(index: u64) -> ! {
     super::fpu::init_ap();
     super::apic::enable_ap();
     super::percpu::init(index as usize, tss, super::apic::lapic_id());
+    crate::gfx::memtype::note_pat(index as usize);
     ONLINE.fetch_add(1, Ordering::AcqRel);
     ARRIVED.store(index, Ordering::Release);
     if index as usize == WATCH_INDEX {

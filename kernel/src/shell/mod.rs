@@ -3546,6 +3546,7 @@ fn hw() {
         ),
         None => out!("ecran: fara framebuffer de la Limine\n"),
     }
+    out!("{}\n", crate::gfx::memtype::screen_row());
     mem();
     uptime();
     out!("PCI ([driver] = il folosim, [-] = fara driver):\n");

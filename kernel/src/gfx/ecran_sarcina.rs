@@ -26,6 +26,8 @@ static LAST_US: AtomicU64 = AtomicU64::new(0);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static MAX_GAP_US: AtomicU64 = AtomicU64::new(0);
 static WRITE_US: AtomicU64 = AtomicU64::new(0);
+/// P6-500: the encoder's time (the RAM copy taken, tiles, sealed records), apart from the writing.
+static CODE_US: AtomicU64 = AtomicU64::new(0);
 static TILES: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 
@@ -40,6 +42,8 @@ pub struct BlockStats {
     pub max_gap_ms: u64,
     /// Mean time to write one whole frame to the screen (the RAM copy + video memory, pauses included), in µs.
     pub write_us: u64,
+    /// Mean time of the encoder on one frame, in µs.
+    pub code_us: u64,
     /// Tiles the encoder sent (would have sent) and the bytes of the sealed records.
     pub tiles: u64,
     pub bytes: u64,
@@ -58,7 +62,7 @@ pub fn start() -> Result<(), &'static str> {
         Some(true) => {}
     }
     let t = now_us();
-    for a in [&FRAMES, &MAX_GAP_US, &WRITE_US, &TILES, &BYTES] {
+    for a in [&FRAMES, &MAX_GAP_US, &WRITE_US, &CODE_US, &TILES, &BYTES] {
         a.store(0, Ordering::Relaxed);
     }
     T0_US.store(t, Ordering::Relaxed);
@@ -87,6 +91,7 @@ pub fn stop() -> BlockStats {
         asked: 1 + end.saturating_sub(t0) / FRAME_US,
         max_gap_ms: gap / 1000,
         write_us: WRITE_US.load(Ordering::Relaxed).checked_div(frames).unwrap_or(0),
+        code_us: CODE_US.load(Ordering::Relaxed).checked_div(frames).unwrap_or(0),
         tiles: TILES.load(Ordering::Relaxed),
         bytes: BYTES.load(Ordering::Relaxed),
     }
@@ -170,7 +175,8 @@ fn thread() {
             buf.clear();
             buf.extend((0..w).map(|x| pattern(n, x, y)));
         });
-        WRITE_US.fetch_add(now_us().saturating_sub(t_w0), Ordering::Relaxed);
+        let t_c0 = now_us();
+        WRITE_US.fetch_add(t_c0.saturating_sub(t_w0), Ordering::Relaxed);
         // The remote screen's side: from the RAM copy only (never video memory), through the encoder, into nothing.
         if let (Some(c), Some((cw, ch, px))) = (coder.as_mut(), super::console::capture_rgb()) {
             let (tiles, bytes) = c.frame(&px, cw, ch);
@@ -178,6 +184,7 @@ fn thread() {
             BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
         }
         let end = now_us();
+        CODE_US.fetch_add(end.saturating_sub(t_c0), Ordering::Relaxed);
         MAX_GAP_US.fetch_max(end.saturating_sub(LAST_US.swap(end, Ordering::Relaxed)), Ordering::Relaxed);
         FRAMES.fetch_add(1, Ordering::Relaxed);
         n += 1;
@@ -249,6 +256,16 @@ pub fn summary_row(rows: &[(bool, u64, u64, BlockStats)], burst: (u64, u64), pin
     )
 }
 
+/// P6-500: where a frame's time goes: writing / encoder.
+pub fn cost_row(blocks: &[BlockStats]) -> String {
+    let med = |f: fn(&BlockStats) -> u64| median(&blocks.iter().filter(|s| s.frames > 0).map(f).collect::<Vec<u64>>());
+    format!(
+        "ecran in antrenare (C-198 2.4): un cadru: scrierea ecranului {} us, codorul {} us (mediana blocurilor B; P6-500)",
+        med(|s| s.write_us),
+        med(|s| s.code_us)
+    )
+}
+
 /// P6-458: the probe's mechanics in QEMU, without a board: the calling thread pinned to a reserved processor does
 /// "steps" (a fixed amount of work, timed) in 8 blocks A / B; in the B blocks the load runs on the other processors.
 /// Checks: frames only in B, the rows' format, the screen put back, bursts paced, nothing left reserved or pinned.
@@ -313,6 +330,14 @@ pub fn self_test() {
     sched::reserve(None).expect("test: ecran-antrenare: rezervarea scoasa");
     assert!(sched::reserved_cpu().is_none() && sched::pinned_cpu().is_none());
     crate::info!("test: ecran-antrenare: {}", summary_row(&rows, burst, &format!("firul pasilor legat de nucleul rezervat {}", r)));
+    let stats: Vec<BlockStats> = rows.iter().map(|r| r.3).collect();
+    assert!(stats.iter().filter(|s| s.frames > 0).all(|s| s.write_us > 0 && s.code_us > 0), "test: ecran-antrenare: timpii unui cadru");
+    crate::info!("test: ecran-antrenare: {}", cost_row(&stats));
+    super::memtype::self_test();
+    // The journal cuts long lines, the board report does not: here the row goes out in pieces.
+    for part in super::memtype::screen_row().split("; ") {
+        crate::info!("test: ecran-antrenare: {}", part);
+    }
     assert!(per_mille(1005, 1000) == Some(1005) && per_mille(10001, 10000) == Some(1001) && per_mille(5, 0).is_none());
     assert!(median(&[3, 1, 2]) == 2 && median(&[]) == 0);
     crate::info!("test: ecran-antrenare OK (cadre doar in B, ecranul pus la loc, rafale de cel mult 64 KiB)");

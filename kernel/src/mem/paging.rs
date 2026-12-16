@@ -438,6 +438,11 @@ pub fn mmio_summary() -> alloc::string::String {
     )
 }
 
+/// P6-500: the leaf entry of a kernel address and whether it is a large page (read only).
+pub fn leaf_of(virt: u64) -> Option<(u64, bool)> {
+    leaf_entry(kernel_root(), virt).map(|(e, level)| (e, level < 3))
+}
+
 /// The leaf entry that maps `virt` in the tables at `root` and its level (1 = 1 GiB, 2 = 2 MiB, 3 = 4 KiB page).
 fn leaf_entry(root: u64, virt: u64) -> Option<(u64, u8)> {
     let idx = indices(virt);
