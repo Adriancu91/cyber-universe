@@ -1,6 +1,6 @@
 # P6-TUF-98 — Fereastra e-mailului (rândul 10 al laboratorului TUF, pasul 5.6 din `PLAN-OS.md`)
 
-Starea: plan 17 dec 00:55; pașii 1–4 făcuți 17 dec 01:40; `email-fereastra` (25 de verificări + verificarea din Linux), `email` și `boot` trec în QEMU. Neprobat: un cont adevărat.
+Starea: plan și pașii 1–4 făcuți 17 dec, până la 00:55; `email-fereastra` (25 de verificări + verificarea din Linux), `email` și `boot` trec în QEMU. Neprobat: un cont adevărat.
 Pornește din `wip/tuf-email` (P6-TUF-97, unealta din terminal), încă neunită în `main`: ramura `wip/tuf-email-fereastra`
 o conține și se unește după ea (sau în locul ei).
 
