@@ -129,6 +129,7 @@ class Worker extends EventTarget {
     s.receive = (m) => { const { data, ports, failed } = receiveMessage(m); if (!s.over || s.closed) dispatch(s, self, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); };
     s.ending = () => stopWorker(s);
     S(win).ending.add(s.ending);
+    (S(win).workers ??= new Set()).add(s);
     startWorker(job);
   }
   postMessage(message, options = undefined) {
@@ -143,6 +144,7 @@ function stopWorker(s) {
   if (s.over) return;
   s.over = true; s.job.stopped = true;
   S(win).ending.delete(s.ending);
+  S(win).workers?.delete(s);
   const { w } = s;
   s.w = null;
   if (w) killWindow(w);
@@ -196,13 +198,13 @@ if (frame?.worker) {
   for (const k of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) oDefine(WorkerLocation.prototype, k, { ...oGetDesc({ get [k]() { const u = S(this).parts; return u[k === 'origin' ? ORIGIN : URL_PARTS[k]]; } }, k), enumerable: true });
   idl(WorkerLocation);
   class WorkerNavigator { constructor() { illegal(); } }
-  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions']) oDefine(WorkerNavigator.prototype, k, oGetDesc(Navigator.prototype, k));
+  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }
   idl(WorkerNavigator);
 
   // Only what the standards expose in workers stays on the global object.
   const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
     DOMRect DOMRectReadOnly DOMStringList DecompressionStream ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
-    IDBTransaction IDBVersionChangeEvent MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
+    IDBTransaction IDBVersionChangeEvent Lock LockManager MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
     QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TextDecoder TextDecoderStream TextEncoder TextEncoderStream
     TransformStream TransformStreamDefaultController URL URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
     atob btoa clearInterval clearTimeout console crossOriginIsolated crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);

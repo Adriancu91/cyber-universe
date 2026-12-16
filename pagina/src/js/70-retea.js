@@ -42,9 +42,9 @@ idl(URL);
 oDefine(win, 'webkitURL', { value: URL, writable: true, configurable: true });
 const uuid = () => { const h = () => Math.floor(Math.random() * 65536).toString(16).padStart(4, '0'); return `${h()}${h()}-${h()}-4${h().slice(1)}-a${h().slice(1)}-${h()}${h()}${h()}`; };
 
-const formEncode = (t) => {
+const formEncode = (t, charset = 'UTF-8') => {
   let out = '';
-  const b = new Uint8Array(hUtf8(t));
+  const b = new Uint8Array(charset === 'UTF-8' ? hUtf8(t) : hEncodeText(charset, t));
   for (let i = 0; i < b.length; i++) {
     const c = b[i];
     if (c === 32) out += '+';
@@ -55,7 +55,7 @@ const formEncode = (t) => {
 };
 const formDecode = (t) => (/[%+]/.test(t) ? hPercentDecode(t.replace(/\+/g, ' ')) : t);
 const parseForm = (t) => { const out = []; for (const p of t.split('&')) { if (p === '') continue; const i = p.indexOf('='); out.push(i < 0 ? [formDecode(p), ''] : [formDecode(p.slice(0, i)), formDecode(p.slice(i + 1))]); } return out; };
-const formText = (list) => list.map(([k, v]) => `${formEncode(k)}=${formEncode(v)}`).join('&');
+const formText = (list, charset) => list.map(([k, v]) => `${formEncode(k, charset)}=${formEncode(v, charset)}`).join('&');
 function refreshParams(s) { if (s.params) S(s.params).list = parseForm(s.parts[SEARCH].replace(/^\?/, '')); }
 function writeParams(s) { if (s.url) { const t = formText(s.list); s.url.parts = hUrlSet(s.url.parts[HREF], SEARCH, t); } }
 /** A sequence or record argument as a list of pairs. */
@@ -124,6 +124,10 @@ function bytesOf(v) {
   if (tag === '[object ArrayBuffer]' || tag === '[object SharedArrayBuffer]') { const out = new Uint8Array(v.byteLength); out.set(new Uint8Array(v)); return out; }
   return null;
 }
+/** How many bytes the mark at the beginning has, and its encoding. */
+const bomOf = (b) => (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? [3, 'UTF-8'] : b[0] === 0xfe && b[1] === 0xff ? [2, 'UTF-16BE'] : b[0] === 0xff && b[1] === 0xfe ? [2, 'UTF-16LE'] : null);
+/** A whole file as text ("decode"): a mark at the beginning wins over the encoding `name`. `last` = false: more may come. */
+const textOf = (b, name, last = true) => { const m = bomOf(b); return hDecodePart(m?.[1] ?? name, (m ? b.slice(m[0]) : b.buffer.byteLength === b.length ? b : b.slice()).buffer, false, last, 0)[0]; };
 const utf8 = (t) => new Uint8Array(hUtf8(t));
 const utf8Text = (b) => hDecode('utf-8', b.buffer.byteLength === b.length ? b.buffer : b.slice().buffer, false) ?? '';
 class TextEncoder {
@@ -144,7 +148,7 @@ class TextDecoder {
   constructor(label = 'utf-8', options = undefined) {
     const d = dict(options), n = hEncoding(lower(str(label).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '')));
     if (n === null || n === 'replacement') throw new RangeError(`'${str(label)}' is not a known encoding`);
-    brand(this, { encoding: n, fatal: !!d.fatal, ignoreBOM: !!d.ignoreBOM, rest: null, started: false });
+    brand(this, { encoding: n, fatal: !!d.fatal, ignoreBOM: !!d.ignoreBOM, rest: null, mode: 0, started: false });
   }
   get encoding() { return lower(S(this).encoding); }
   get fatal() { return S(this).fatal; }
@@ -154,34 +158,16 @@ class TextDecoder {
     let b = input === undefined ? new Uint8Array(0) : bytesOf(input);
     if (b === null) throw new TypeError('not an ArrayBuffer or a view');
     if (s.rest) { const j = new Uint8Array(s.rest.length + b.length); j.set(s.rest); j.set(b, s.rest.length); b = j; s.rest = null; }
-    if (stream) { const keep = unfinished(s.encoding, b); if (keep) { s.rest = b.slice(b.length - keep); b = b.slice(0, b.length - keep); } }
-    let t = hDecode(s.encoding, b.buffer, s.fatal);
-    if (t === null) { s.rest = null; s.started = false; throw new TypeError('The bytes are not valid'); }
-    if (!s.started && !s.ignoreBOM && t.charCodeAt(0) === 0xfeff) t = t.slice(1);
-    s.started = stream && (s.started || t.length > 0 || b.length > 0);
+    const got = hDecodePart(s.encoding, b.buffer, s.fatal, !stream, s.mode);
+    if (got === null) { s.mode = 0; s.started = false; throw new TypeError('The bytes are not valid'); }
+    let t = got[0];
+    // What begins a character that is not complete waits for the rest.
+    if (got[1] < b.length) s.rest = b.slice(got[1]);
+    s.mode = stream ? got[2] : 0;
+    if (!s.started && !s.ignoreBOM && t.charCodeAt(0) === 0xfeff && s.encoding.startsWith('UTF-')) t = t.slice(1);
+    s.started = stream && (s.started || t.length > 0 || got[1] > 0);
     return t;
   }
-}
-/** How many bytes at the end begin a character that is not complete. */
-function unfinished(encoding, b) {
-  const n = b.length;
-  if (encoding === 'UTF-8') {
-    for (let k = 1; k <= 3 && k <= n; k++) {
-      const c = b[n - k];
-      if ((c & 0xc0) === 0x80) continue;
-      const need = c >= 0xf0 && c < 0xf5 ? 4 : c >= 0xe0 && c < 0xf0 ? 3 : c >= 0xc2 && c < 0xe0 ? 2 : 1;
-      if (need <= k) return 0;
-      // A second byte that can never be right ends the character at once.
-      if (k > 1) { const d = b[n - k + 1]; if ((c === 0xe0 && d < 0xa0) || (c === 0xed && d > 0x9f) || (c === 0xf0 && d < 0x90) || (c === 0xf4 && d > 0x8f)) return 0; }
-      return k;
-    }
-    return 0;
-  }
-  if (encoding.startsWith('UTF-16')) {
-    const odd = n % 2, hi = encoding === 'UTF-16LE' ? b[n - odd - 1] : b[n - odd - 2];
-    return odd + (n - odd >= 2 && hi >= 0xd8 && hi <= 0xdb ? 2 : 0);
-  }
-  return 0;
 }
 idl(TextDecoder);
 
@@ -252,8 +238,7 @@ class FileReader extends EventTarget {
     if (arguments.length < 1) few(1, arguments.length);
     readFile(this, b, (s) => {
       const n = (label !== undefined && hEncoding(lower(str(label)))) || hEncoding(/charset=([^;]+)/i.exec(s.type)?.[1] ?? '') || 'UTF-8';
-      const x = s.bytes, bom = x[0] === 0xef && x[1] === 0xbb && x[2] === 0xbf ? 'UTF-8' : x[0] === 0xfe && x[1] === 0xff ? 'UTF-16BE' : x[0] === 0xff && x[1] === 0xfe ? 'UTF-16LE' : null;
-      return new TextDecoder(bom ?? n).decode(x);
+      return textOf(s.bytes, n);
     });
   }
   readAsDataURL(b) { if (arguments.length < 1) few(1, arguments.length); readFile(this, b, (s) => `data:${s.type || 'application/octet-stream'};base64,${s.bytes.toBase64()}`); }
@@ -318,7 +303,7 @@ class FormData {
 pairIterable(FormData, 'FormData', (s) => s.list);
 idl(FormData);
 /** "Constructing the entry list" of a form. */
-function formEntries(form, submitter) {
+function formEntries(form, submitter, charset = 'UTF-8') {
   const out = [];
   if (form.building) fail('InvalidStateError', 'The form is being read');
   form.building = true;
@@ -336,7 +321,7 @@ function formEntries(form, submitter) {
       if (s.local === 'select') { for (const o of selectedIds(s)) if (!hMatches(o, ':disabled')) out.push([usv(name), usv(wrap(o).value)]); continue; }
       if (type === 'file') { const l = s.files ? S(s.files).items : []; if (l.length) for (const f of l) out.push([usv(name), f]); else out.push([usv(name), new File([], '', { type: 'application/octet-stream' })]); continue; }
       if (s.local === 'object' || s.local === 'output' || s.local === 'fieldset') continue;
-      if (type === 'hidden' && lower(name) === '_charset_') { out.push([name, 'UTF-8']); continue; }
+      if (type === 'hidden' && lower(name) === '_charset_') { out.push([name, charset]); continue; }
       out.push([usv(name), usv(el.value).replace(/\r\n?|\n/g, '\r\n')]);
     }
     const fd = brand(oCreate(FormData.prototype), { form: true, list: out });
@@ -345,12 +330,13 @@ function formEntries(form, submitter) {
   } finally { form.building = false; }
 }
 const multipartName = (t) => t.replace(/\r\n?|\n/g, '\r\n').replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22');
-function multipart(list) {
+function multipart(list, charset = 'UTF-8') {
+  const bytes = charset === 'UTF-8' ? utf8 : (t) => new Uint8Array(hEncodeText(charset, t));
   const mark = `----CyberFormBoundary${uuid().replace(/-/g, '').slice(0, 16)}`, parts = [];
   for (const [k, v] of list) {
     const head = `--${mark}\r\nContent-Disposition: form-data; name="${multipartName(k)}"`;
-    if (typeof v === 'string') parts.push(utf8(`${head}\r\n\r\n${v.replace(/\r\n?|\n/g, '\r\n')}\r\n`));
-    else parts.push(utf8(`${head}; filename="${S(v).name.replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22')}"\r\nContent-Type: ${S(v).type || 'application/octet-stream'}\r\n\r\n`), S(v).bytes, utf8('\r\n'));
+    if (typeof v === 'string') parts.push(bytes(`${head}\r\n\r\n${v.replace(/\r\n?|\n/g, '\r\n')}\r\n`));
+    else parts.push(bytes(`${head}; filename="${S(v).name.replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22')}"\r\nContent-Type: ${S(v).type || 'application/octet-stream'}\r\n\r\n`), S(v).bytes, utf8('\r\n'));
   }
   parts.push(utf8(`--${mark}--\r\n`));
   return [concat(parts), `multipart/form-data; boundary=${mark}`];
@@ -919,7 +905,7 @@ const networkError = (why) => new TypeError(`The request failed: ${why}`);
 /** One exchange: resolves to { status, text, headers, bytes }, or rejects. Returns a function that stops it. */
 function exchange(r, done) {
   const id = ++X.requestId;
-  X.requests.set(id, { done, feed: null });
+  X.requests.set(id, { done, feed: null, view: r.view });
   hRequest(id, r.method, r.url, r.headers.map(([k, v]) => `${k}: ${v}`).join('\n'), r.bytes ? r.bytes.slice().buffer : null, r.cookies, r.side ?? 0, r.cache ?? 'default', r.part ?? '');
   return () => { if (X.requests.delete(id)) hCancel(id); };
 }
@@ -927,6 +913,7 @@ const headerList = (text) => (text === '' ? [] : text.split('\n').map((l) => { c
 /** Called by bridge.rs when an exchange ends. `status` 0 = it failed, `text` says why. */
 function networkAnswer(id, status, text, headers, bytes) {
   const r = X.requests.get(id);
+  if (r?.view && heldFor(r.view, () => networkAnswer(id, status, text, headers, bytes))) return;
   X.requests.delete(id);
   if (!r) return;
   if (r.feed) { if (status === 0) r.feed.finish(text); return; }
@@ -936,18 +923,21 @@ function networkAnswer(id, status, text, headers, bytes) {
 function networkStart(id, status, text, headers) {
   const r = X.requests.get(id);
   if (!r || r.feed) return;
+  if (r.view && heldFor(r.view, () => networkStart(id, status, text, headers))) return;
   r.feed = newFeed(() => { if (X.requests.delete(id)) hCancel(id); });
   r.done({ status, text, headers: headerList(headers), feed: r.feed });
 }
-function networkData(id, bytes) { X.requests.get(id)?.feed?.add(new Uint8Array(bytes)); }
-function networkEnd(id, error) { const r = X.requests.get(id); X.requests.delete(id); if (r) { if (r.feed) r.feed.finish(error); else r.done({ error: error ?? 'no answer' }); } }
+function networkData(id, bytes) { const r = X.requests.get(id); if (r?.view && heldFor(r.view, () => networkData(id, bytes))) return; X.requests.get(id)?.feed?.add(new Uint8Array(bytes)); }
+function networkEnd(id, error) { const r = X.requests.get(id); if (r?.view && heldFor(r.view, () => networkEnd(id, error))) return; X.requests.delete(id); if (r) { if (r.feed) r.feed.finish(error); else r.done({ error: error ?? 'no answer' }); } }
 /** The bytes of an answer on their way: they wait here until somebody reads them with `read(data, end)`. */
 function newFeed(stop) {
   const waiting = [];
-  let sink = null, over = false, error = null;
+  let sink = null, over = false, error = null, size = 0;
   return {
-    add(b) { if (over) return; if (sink) sink.data(b); else waiting.push(b); },
-    finish(e) { if (over) return; over = true; error = e; if (sink) sink.end(e); },
+    /** Called with the number of bytes when all have come. */
+    ended: undefined,
+    add(b) { if (over) return; size += b.length; if (sink) sink.data(b); else waiting.push(b); },
+    finish(e) { if (over) return; over = true; error = e; this.ended?.(size); if (sink) sink.end(e); },
     read(data, end) { sink = { data, end }; for (const b of waiting.splice(0)) data(b); if (over) end(error); },
     drop() { if (!over) { over = true; waiting.length = 0; sink = null; stop(); } },
   };
@@ -979,12 +969,69 @@ function readData(url) {
   return { mime: parseMime(type), data };
 }
 const blobAt = (url) => (url.startsWith('blob:') ? X.blobs.get(url.split('#')[0]) : undefined);
+/** The headers of another site's answer that scripts may read. */
+function exposed(h, credentials) {
+  const open = (headerOf(h, 'access-control-expose-headers') ?? '').split(',').map((x) => lower(x.trim()));
+  return h.filter((x) => SAFELISTED_RESPONSE.has(lower(x[0])) || open.includes(lower(x[0])) || (open.includes('*') && !credentials));
+}
+// ---- files asked for before their turn (`<link rel=preload>`, the look ahead of the parser): whoever needs them later takes
+// them from `early` of the document: what was asked → { x: the answer, waiting }.
+
+const earlyKey = (r) => `${r.dest ?? ''} ${r.mode} ${r.credentials} ${r.url.replace(/#.*$/s, '')}`;
+/** Asks for a file early, if it is not on its way already. */
+function askEarly(r) {
+  const d = r.doc, k = earlyKey(r), list = (d.early ??= new Map()), old = list.get(k);
+  if (old) return old;
+  const e = { x: null, waiting: [], stop: undefined, integrity: r.integrity ?? '' };
+  list.set(k, e);
+  e.stop = doFetch({ method: 'GET', headers: [], bytes: null, redirect: 'follow', inner: true, fresh: true, ...r }, (a) => {
+    const done = (x) => {
+      // A file that is not the expected one is not given to anybody (a module is brought again).
+      if (r.integrity && !r.module && x.error === undefined && (x.type === 'opaque' || !checkIntegrity(r.integrity, x.bytes ?? new Uint8Array(0)))) x = { error: 'the content is not the expected one (integrity)' };
+      e.x = x;
+      for (const f of e.waiting.splice(0)) f(x);
+    };
+    if (a.feed) gather(a.feed, (bytes, error) => done(error === null ? { ...a, feed: undefined, bytes } : { error })); else done(a);
+  });
+  return e;
+}
+/** The answer of a file asked for early goes to this request; null = there is none for it. */
+function takeEarly(r, end) {
+  if ((r.method ?? 'GET') !== 'GET' || r.bytes || r.headers?.length || r.cache === 'no-store' || r.cache === 'reload' || r.streamed) return null;
+  const k = earlyKey(r), e = r.doc.early.get(k);
+  if (!e) return null;
+  // Each is used once; a picture, as often as the page wants.
+  if (r.dest !== 'image') r.doc.early.delete(k);
+  let wanted = true;
+  const give = (x) => {
+    if (!wanted) return;
+    if (x.error === undefined && !r.inner) {
+      if (x.type === 'opaque') x = { status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type: 'opaque' };
+      else if (x.type === 'cors') x = { ...x, headers: exposed(x.headers, r.credentials === 'include') };
+    }
+    end({ ...x, early: true });
+  };
+  if (e.x) addTimer(() => give(e.x), 0, false, []); else e.waiting.push(give);
+  return () => { wanted = false; };
+}
 function doFetch(r, end) {
   if (r.doc === undefined) r = { ...r, doc: S(document) };
+  const begun = hNow();
+  // Do all the sites on the way let the times be seen (`Timing-Allow-Origin`)?
+  let open = true, moved = 0;
   const nav = r.mode === 'navigate', urls = [];
   let policy = r.referrerPolicy || (r.doc ? policyOf(r.doc) : '');
   let stop = () => {}, stopped = false, hops = 0;
-  const fin = (x) => { if (!stopped) { stopped = true; end(x); } };
+  const fin = (x) => {
+    if (stopped) return;
+    stopped = true;
+    x.times = { r, x, url: urls[0] ?? url, begun, moved, hops, came: hNow(), open, size: 0 };
+    if (!x.early && r.doc?.view && !r.top && r.dest !== 'report' && /^http/.test(urls[0] ?? '')) {
+      const t = { r, x, url: urls[0], begun, moved, hops, came: hNow(), open }, w = r.doc.view;
+      if (x.feed) x.feed.ended = (size) => { if (!S(w).dead) S(w).api.timing({ ...t, size }); }; else S(w).api.timing({ ...t, size: x.bytes?.length ?? 0 });
+    }
+    end(x);
+  };
   const later = (x) => { addTimer(() => fin(x), 0, false, []); };
   let { method, url, headers, bytes } = r, tainted = false, origin = r.origin;
   const step = () => {
@@ -1023,6 +1070,8 @@ function doFetch(r, end) {
     }
     if (scheme === 'about:' && url.split(/[?#]/)[0] === 'about:blank' && hops === 0 && r.allowBlank) { later({ status: 200, text: 'OK', headers: [['Content-Type', 'text/html;charset=utf-8']], bytes: new Uint8Array(0), url, redirected: false, type: 'basic' }); return; }
     if (scheme !== 'http:' && scheme !== 'https:' && scheme !== 'file:') { later({ error: `'${scheme}' cannot be loaded` }); return; }
+    // (Asked for already: what the page lets it bring was looked at again just now.)
+    if (hops === 0 && r.doc?.early?.size && !r.fresh) { const s = takeEarly(r, fin); if (s !== null) { stop = s; return; } }
     if (mixed(r, url)) { later({ error: 'a page brought safely does not use plain http' }); return; }
     const same = nav || (!tainted && (p[ORIGIN] === origin || (scheme === 'file:' && origin === 'null')));
     if (!same && r.mode === 'same-origin') { later({ error: 'another site' }); return; }
@@ -1042,9 +1091,10 @@ function doFetch(r, end) {
     /** Does the answer let our origin read it? */
     const allowed = (h) => { const o = headerOf(h, 'access-control-allow-origin'); if (o === '*' && !credentials) return true; return o === origin && (!credentials || headerOf(h, 'access-control-allow-credentials') === 'true'); };
     const main = () => {
-      stop = exchange({ method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials, side: cookieSide({ ...r, method }, urls), cache: r.cache, part: partitionOf(r.doc) }, (a) => {
+      stop = exchange({ view: r.doc?.view, method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials, side: cookieSide({ ...r, method }, urls), cache: r.cache, part: partitionOf(r.doc) }, (a) => {
         if (stopped) return;
-        if (a.error !== undefined) { fin(a); return; }
+        if (a.error !== undefined) { if (!same) open = false; fin(a); return; }
+        if (!same || tainted || (nav && r.doc && p[ORIGIN] !== originOf(r.doc))) { const v = headerOf(a.headers, 'timing-allow-origin'), o = r.doc ? originText(r.doc) : origin; if (v === null || !v.split(',').some((t) => t.trim() === '*' || t.trim() === o)) open = false; }
         const refuse = (x) => { a.feed?.drop(); fin(x); };
         if (cors && !allowed(a.headers)) { refuse({ error: 'the other site does not allow it (CORS)' }); return; }
         if (r.mode === 'no-cors' && !same && !resourceAllowed(a.headers, r.doc ? originOf(r.doc) : origin, url)) { refuse({ error: 'the other site keeps it for itself (Cross-Origin-Resource-Policy)' }); return; }
@@ -1067,6 +1117,7 @@ function doFetch(r, end) {
           if (n[ORIGIN] !== p[ORIGIN]) { headers = headers.filter((h) => lower(h[0]) !== 'authorization'); if (p[ORIGIN] !== origin) origin = 'null'; }
           if (!same) tainted = true;
           policy = headerPolicy(headerOf(a.headers, 'referrer-policy')) || policy;
+          moved = hNow();
           url = next;
           step();
           return;
@@ -1074,10 +1125,7 @@ function doFetch(r, end) {
         const type = same ? 'basic' : cors ? 'cors' : 'opaque';
         if (type === 'opaque' && !r.inner) { refuse({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type }); return; }
         let h = a.headers.filter((x) => !['set-cookie', 'set-cookie2'].includes(lower(x[0])));
-        if (type === 'cors' && !r.inner) {
-          const open = (headerOf(h, 'access-control-expose-headers') ?? '').split(',').map((x) => lower(x.trim()));
-          h = h.filter((x) => SAFELISTED_RESPONSE.has(lower(x[0])) || open.includes(lower(x[0])) || (open.includes('*') && !credentials));
-        }
+        if (type === 'cors' && !r.inner) h = exposed(h, credentials);
         const empty = method === 'HEAD' || NULL_BODY.has(a.status);
         if (empty) a.feed?.drop();
         fin({ status: a.status, text: a.text, headers: h, bytes: empty || a.feed ? null : a.bytes, feed: empty ? undefined : a.feed, url, redirected: hops > 0, type, referrer: ref, noBody: NULL_BODY.has(a.status) });
@@ -1088,7 +1136,7 @@ function doFetch(r, end) {
     if (unsafe.length) ask.push(['Access-Control-Request-Headers', [...new Set(unsafe)].join(',')]);
     if (ref !== null) ask.push(['Referer', ref]);
     fetchMetadata(ask, { ...r, dest: '' }, urls);
-    stop = exchange({ method: 'OPTIONS', url: url.replace(/#.*$/s, ''), headers: ask, bytes: null, cookies: false }, (a) => {
+    stop = exchange({ view: r.doc?.view, method: 'OPTIONS', url: url.replace(/#.*$/s, ''), headers: ask, bytes: null, cookies: false }, (a) => {
       a.feed?.drop();
       if (stopped) return;
       const words = (n) => (a.error !== undefined ? [] : (headerOf(a.headers, n) ?? '').split(',').map((x) => x.trim()));
@@ -1218,7 +1266,7 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget {
     s.uploading = n > 0;
     if (s.uploading && hasUpload) fire(up, 'loadstart', 0, n, true);
     if (s.ready !== 1 || !s.sending || s.turn !== turn) return;
-    s.stop = doFetch({ method: s.method, url: s.url, blob: s.blob, headers: s.headers, bytes, mode: 'cors', credentials: s.with ? 'include' : 'same-origin', redirect: 'follow', origin: originText(S(document)), forcePreflight: hasUpload }, (a) => {
+    s.stop = doFetch({ by: 'xmlhttprequest', method: s.method, url: s.url, blob: s.blob, headers: s.headers, bytes, mode: 'cors', credentials: s.with ? 'include' : 'same-origin', redirect: 'follow', origin: originText(S(document)), forcePreflight: hasUpload }, (a) => {
       if (s.turn !== turn) return;
       if (a.error !== undefined) { xhrFailed(this, s, 'error'); return; }
       if (s.uploading) { s.uploading = false; if (hasUpload) for (const t of ['progress', 'load', 'loadend']) fire(up, t, n, n, true); }
@@ -1310,17 +1358,19 @@ function xhrFailed(x, s, type) {
 const syncHeaders = (url, method, p) => { const l = [], d = S(document); contextHeaders(l, { mode: 'cors', doc: d, dest: '' }, { p, urls: [url], origin: originText(d), method, cors: false, policy: policyOf(d) }); return l; };
 /** A synchronous request: the page engine waits for the answer (only the same site). */
 function syncFetch(s, bytes) {
-  let url = s.url, method = s.method;
+  let url = s.url, method = s.method, moved = 0;
+  const begun = hNow(), tell = (x, hops) => { if (/^http/.test(s.url)) S(win).api.timing({ r: { by: 'xmlhttprequest', dest: '' }, x, url: s.url, begun, moved, hops, came: hNow(), size: x.bytes?.length ?? 0, open: x.error === undefined }); };
   for (let i = 0; i < 20; i++) {
     let p = hUrlParse(url, null);
     if (p[PROTOCOL] === 'data:' || p[PROTOCOL] === 'blob:') { fail('NetworkError', 'Not for synchronous requests'); }
     if (X.policed && upgrades(S(document)) && p[PROTOCOL] === 'http:') { url = toHttps(p); p = hUrlParse(url, null); }
     if (X.policed && policyStops(S(document), { dest: '' }, p, s.url, i)) { s.ready = 4; fail('NetworkError', 'The policy of the page (CSP) does not allow it'); }
     const a = p[ORIGIN] === originText(S(document)) || p[PROTOCOL] === 'file:' ? hRequestNow(method, url.replace(/#.*$/s, ''), [...s.headers, ['Accept', '*/*'], ...syncHeaders(url, method, p)].map(([k, v]) => `${k}: ${v}`).join('\n'), bytes ? bytes.slice().buffer : null, true, 0, 'default', partitionOf(S(document))) : null;
-    if (a === null) { s.ready = 4; fail('NetworkError', 'The request failed'); }
+    if (a === null) { s.ready = 4; tell({ error: 'no answer' }, i); fail('NetworkError', 'The request failed'); }
     const headers = a[2] === '' ? [] : a[2].split('\n').map((l) => { const k = l.indexOf(':'); return [l.slice(0, k), trimValue(l.slice(k + 1))]; });
     const to = REDIRECTS.has(a[0]) ? headerOf(headers, 'location') : null;
-    if (to !== null) { const n = hUrlParse(to, url); if (n === null) fail('NetworkError'); url = n[HREF]; if (a[0] === 303 || (method === 'POST' && a[0] < 303)) { method = 'GET'; bytes = null; } continue; }
+    if (to !== null) { const n = hUrlParse(to, url); if (n === null) fail('NetworkError'); url = n[HREF]; if (a[0] === 303 || (method === 'POST' && a[0] < 303)) { method = 'GET'; bytes = null; } moved = hNow(); continue; }
+    tell({ status: a[0], headers, type: 'basic', bytes: new Uint8Array(a[3]), url }, i);
     s.answer = { status: a[0], text: a[1], headers, bytes: method === 'HEAD' ? new Uint8Array(0) : new Uint8Array(a[3]), url };
     s.ready = 4;
     fireReady(xhrOf(s));
@@ -1337,8 +1387,7 @@ function xhrText(s) {
   let n = null;
   const c = s.mime?.params.get('charset') ?? typeOf(s.answer.headers)?.params.get('charset');
   if (c !== undefined) n = hEncoding(lower(c));
-  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) n = 'UTF-8'; else if (b[0] === 0xfe && b[1] === 0xff) n = 'UTF-16BE'; else if (b[0] === 0xff && b[1] === 0xfe) n = 'UTF-16LE';
-  s.text = { b, whole: s.ready === 4, t: new TextDecoder(n ?? 'UTF-8').decode(b, { stream: s.ready < 4 }) };
+  s.text = { b, whole: s.ready === 4, t: textOf(b, n ?? 'UTF-8', s.ready === 4) };
   return s.text.t;
 }
 function xhrDocument(s) {

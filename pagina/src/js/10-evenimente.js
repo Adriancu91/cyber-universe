@@ -1,5 +1,6 @@
 // (The time origin of the page: before everything else.)
-const startTime = hNow();
+/** When the page began, for `performance.now()` (89-timpi.js may put it earlier). */
+let startTime = hNow();
 // Events (DOM Standard, section 2), AbortController (section 3), event handler attributes (HTML 8.1.8).
 
 const NONE = 0, CAPTURING_PHASE = 1, AT_TARGET = 2, BUBBLING_PHASE = 3;
@@ -113,7 +114,7 @@ const CONVERT = {
   window: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || !S(v).api) throw new TypeError('not a Window'); return v; },
   element: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || S(v).k !== ELEMENT) throw new TypeError('not an Element'); return v; },
   disposition: (v) => { const t = str(v); if (t !== 'enforce' && t !== 'report') throw new TypeError(`'${t}' is not a disposition`); return t; },
-  strOrNull, targets: (v) => Array.from(v ?? []),
+  strOrNull, usv: (v) => usv(v), targets: (v) => Array.from(v ?? []),
 };
 function eventClass(name, Parent, members, extra = {}, options = {}) {
   const from = eventSpecs.get(Parent), spec = { state: { ...from.state }, keys: from.keys.concat(members.map((m) => m[0])), convert: { __proto__: null, ...from.convert }, proto: null };
@@ -222,11 +223,11 @@ const MessageEvent = eventClass('MessageEvent', Event, [['data', 'any', null], [
   },
 });
 const HashChangeEvent = eventClass('HashChangeEvent', Event, [['oldURL', 'str', ''], ['newURL', 'str', '']]);
-const StorageEvent = eventClass('StorageEvent', Event, [['key', 'strOrNull', null], ['oldValue', 'strOrNull', null], ['newValue', 'strOrNull', null], ['url', 'str', ''], ['storageArea', 'any', null]], {
+const StorageEvent = eventClass('StorageEvent', Event, [['key', 'strOrNull', null], ['oldValue', 'strOrNull', null], ['newValue', 'strOrNull', null], ['url', 'usv', ''], ['storageArea', 'any', null]], {
   initStorageEvent(type, bubbles = false, cancelable = false, key = null, oldValue = null, newValue = null, url = '', storageArea = null) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = S(this);
-    if (initEvent(s, type, bubbles, cancelable)) Object.assign(s, { key: strOrNull(key), oldValue: strOrNull(oldValue), newValue: strOrNull(newValue), url: str(url), storageArea });
+    if (initEvent(s, type, bubbles, cancelable)) Object.assign(s, { key: strOrNull(key), oldValue: strOrNull(oldValue), newValue: strOrNull(newValue), url: usv(url), storageArea });
   },
 });
 eventClass('PopStateEvent', Event, [['state', 'any', null], ['hasUAVisualTransition', 'bool', false]]);
@@ -600,7 +601,7 @@ function handlerValue(s, self, name) {
     let make;
     X.compiling = true;
     newRealm.tag(true);
-    try { make = new (S(view).api.Function)('document', 'element', 'form', `${scopes}return function on${name}(${params}) {\n${h.value}\n};`); } finally { X.compiling = false; newRealm.tag(false); }
+    try { make = new (S(view).api.Function)(...(isEl ? ['document', 'element', 'form'] : []), `${scopes}return function on${name}(${params}) {\n${h.value}\n};`); } finally { X.compiling = false; newRealm.tag(false); }
     h.value = make(isEl ? wrap(hOwner(s.id)) : undefined, isEl ? wrap(s.id) : undefined, owner ?? undefined);
     return h.value;
   } catch (x) {

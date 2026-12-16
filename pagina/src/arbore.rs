@@ -80,6 +80,10 @@ pub struct World {
     pub fields: Vec<(Node, Option<String>)>,
     /// The headers with which the page came.
     pub headers: Vec<(String, String)>,
+    /// The encoding in which it came ("" = UTF-8).
+    pub encoding: String,
+    /// When the way to the page began.
+    pub began: Option<f64>,
     /// Everything comes through `requests` (`Pagina::requests_all`).
     pub all: bool,
     /// Answers a synchronous request.
@@ -144,7 +148,12 @@ impl Arbore {
 
     /// Starts reading `text` as the HTML source of the page; `parser_resume` does the work.
     pub fn open(&mut self, text: &str) {
-        self.parsers.push((0, html::Parser::new(text, 0, None)));
+        self.parsers.push((0, html::Parser::new(text.strip_prefix('\u{feff}').unwrap_or(text), 0, None)));
+    }
+
+    /// The same with only the beginning of the source; the rest: `parser_feed(0, …)`, then `Page::more`.
+    pub fn open_beginning(&mut self, text: &str) {
+        self.open_part(0, text.strip_prefix('\u{feff}').unwrap_or(text));
     }
 
     /// Starts reading `text` as an XML page (XHTML, SVG).
@@ -267,6 +276,9 @@ impl Pagina for Arbore {
             i.checked = checked;
             self.world.fields.push((el, value.map(String::from)));
         }
+    }
+    fn field_text(&self, el: Node) -> Option<&str> {
+        self.world.fields.iter().rev().find(|f| f.0 == el)?.1.as_deref()
     }
     fn field_checked(&self, el: Node) -> Option<bool> {
         self.at(el).and_then(|i| i.checked)
@@ -514,11 +526,31 @@ impl Pagina for Arbore {
     }
 
     fn open_document(&mut self, doc: Node, text: &str) {
+        self.parsers.retain(|x| x.0 != doc);
         if self.is_html_document(doc) {
             self.parsers.push((doc, html::Parser::new(text, doc, None)));
         } else {
             self.xml.push((doc, text.to_string()));
         }
+    }
+
+    fn open_part(&mut self, doc: Node, text: &str) -> bool {
+        if !self.is_html_document(doc) {
+            return false;
+        }
+        self.open_document(doc, "");
+        self.parser_feed(doc, text, false);
+        true
+    }
+
+    fn parser_feed(&mut self, doc: Node, text: &str, last: bool) {
+        if let Some((_, p)) = self.parsers.iter_mut().find(|x| x.0 == doc) {
+            p.feed(text, last);
+        }
+    }
+
+    fn parser_rest(&self, doc: Node) -> Option<String> {
+        Some(self.parsers.iter().find(|x| x.0 == doc)?.1.rest().iter().collect())
     }
 
     fn parser_inserted(&mut self) -> Vec<Node> {
@@ -533,6 +565,17 @@ impl Pagina for Arbore {
             self.parsed.extend(self.log.take().unwrap_or_default());
             if let Err(e) = r {
                 self.log(&e);
+                // A page that is not XML at all shows the error.
+                let mut c = self.first_child(doc);
+                while let Some(x) = c.filter(|x| self.kind(*x) != Some(NodeKind::Element)) {
+                    c = self.next_sibling(x);
+                }
+                if c.is_none() {
+                    let el = self.new_node(doc, NewNode::Element { ns: HTML_NS, prefix: "", local: "parsererror" });
+                    let t = self.new_node(doc, NewNode::Text(&e));
+                    self.insert(el, t, None);
+                    self.insert(doc, el, None);
+                }
             }
             let first = self.scripts.len();
             let mut n = Some(doc);
@@ -638,6 +681,12 @@ impl Pagina for Arbore {
     }
     fn page_headers(&self) -> Vec<(String, String)> {
         self.world.headers.clone()
+    }
+    fn navigation_began(&self) -> Option<f64> {
+        self.world.began
+    }
+    fn encoding(&self) -> String {
+        if self.world.encoding.is_empty() { "UTF-8".into() } else { self.world.encoding.clone() }
     }
     fn requests_all(&self) -> bool {
         self.world.all

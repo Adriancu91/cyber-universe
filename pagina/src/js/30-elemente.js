@@ -723,15 +723,20 @@ function dataAttr(k) {
   }
   return n;
 }
+const setData = (s, k, v) => { const n = dataAttr(k), t = str(v); if (n === '') fail('SyntaxError', 'Bad data name'); if (!knownAttrs.has(n) && !validAttrName(n)) fail('InvalidCharacterError', 'Bad data name'); changeAttr(s.el, null, null, n, t); };
 const datasetHandler = listHandler({
   items: () => [],
   named: (s, k) => hAttr(s.el.id, dataAttr(k)) ?? undefined,
   names: (s) => { const a = hAttrs(s.el.id), out = []; for (let i = 0; i < a.length; i += 4) if (a[i] === null && a[i + 2].startsWith('data-') && !/[A-Z]/.test(a[i + 2])) out.push(dataKey(a[i + 2])); return out; },
-  setNamed: (s, k, v) => { const n = dataAttr(k), t = str(v); if (n === '') fail('SyntaxError', 'Bad data name'); if (!knownAttrs.has(n) && !validAttrName(n)) fail('InvalidCharacterError', 'Bad data name'); changeAttr(s.el, null, null, n, t); },
+  setNamed: setData,
   deleteNamed: (s, k) => dropAttr(s.el, null, dataAttr(k)),
 });
 // Names made of digits are ordinary names here.
-datasetHandler.get = (t, k, r) => (typeof k === 'string' && !(k in t) ? hAttr(S(t).el.id, dataAttr(k)) ?? undefined : rGet(t, k, r));
+// (What the element says comes before what every object has: "LegacyOverrideBuiltIns".)
+datasetHandler.get = (t, k, r) => { if (typeof k === 'string') { const a = dataAttr(k), v = a === '' ? null : hAttr(S(t).el.id, a); if (v !== null) return v; } return rGet(t, k, r); };
+datasetHandler.getOwnPropertyDescriptor = (t, k) => { const a = typeof k === 'string' ? dataAttr(k) : '', v = a === '' ? null : hAttr(S(t).el.id, a); return v === null ? oGetDesc(t, k) : { value: v, writable: true, enumerable: true, configurable: true }; };
+datasetHandler.set = (t, k, v, r) => { if (typeof k !== 'string') return Reflect.set(t, k, v, r); setData(S(t), k, v); return true; };
+datasetHandler.defineProperty = (t, k, d) => { if (typeof k !== 'string') return Reflect.defineProperty(t, k, d); setData(S(t), k, d.value); return true; };
 class DOMStringMap { constructor() { illegal(); } }
 idl(DOMStringMap);
 
@@ -752,15 +757,118 @@ const commonElement = {
   blur() { const s = E(this), a = docState(s).active; if (a && (a === s || (s.shadow && S(s.shadow).delegatesFocus && includesShadow(S(s.shadow), a)))) focusElement(null, docState(s)); },
 };
 
+// ---- the text as it is seen (HTML 3.2.7, `innerText`)
+
+/** A fragment with the lines of a text, `<br>` between them. */
+function brokenText(s, text) {
+  const doc = hOwner(s.id), f = S(wrap(hCreate(doc, FRAGMENT)));
+  text.split(/\r\n|\n|\r/).forEach((t, i) => { if (i) hInsert(f.id, hCreate(doc, ELEMENT, HTML, '', 'br'), null); if (t) hInsert(f.id, hCreate(doc, TEXT, t), null); });
+  return f;
+}
+const BLOCKS = new Set(['address', 'article', 'aside', 'blockquote', 'body', 'center', 'dd', 'details', 'dialog', 'dir', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'html', 'legend', 'listing', 'main',
+  'menu', 'nav', 'ol', 'optgroup', 'option', 'p', 'plaintext', 'pre', 'search', 'section', 'summary', 'ul', 'xmp']);
+const UNSEEN = new Set(['area', 'base', 'datalist', 'head', 'link', 'meta', 'noembed', 'noframes', 'param', 'rp', 'script', 'style', 'template', 'title']);
+const TABLE_DISPLAY = { table: 'table', caption: 'table-caption', tr: 'table-row', td: 'table-cell', th: 'table-cell', thead: 'table-header-group', tbody: 'table-row-group', tfoot: 'table-footer-group', col: 'table-column', colgroup: 'table-column-group', li: 'list-item' };
+/** What is shown in place of their content. */
+const REPLACED = new Set(['audio', 'canvas', 'embed', 'iframe', 'img', 'input', 'meter', 'object', 'progress', 'textarea', 'video']);
+function displayOf(id) {
+  const v = hStyle(id, 'display');
+  if (v) return v;
+  const [ns, , n] = hName(id);
+  return ns !== HTML ? 'inline' : UNSEEN.has(n) || hAttr(id, 'hidden') !== null ? 'none' : TABLE_DISPLAY[n] ?? (BLOCKS.has(n) ? 'block' : 'inline');
+}
+function seenText(s) {
+  // Without a place on the screen: all its text.
+  if (!connected(s)) return hText(s.id);
+  for (let x = s.id; x !== null && hKind(x) === ELEMENT; x = hParent(x)) if (displayOf(x) === 'none') return hText(s.id);
+  // Pieces of text, and numbers: that many line ends are needed there.
+  const out = [];
+  let space = false, start = true;
+  const put = (t) => { if (t !== '') out.push(t); };
+  const line = (n) => { space = false; start = true; if (n > 0) out.push(n); };
+  const text = (id, ws, change) => {
+    let t = hData(id);
+    if (change === 'uppercase') t = t.toUpperCase(); else if (change === 'lowercase') t = t.toLowerCase(); else if (change === 'capitalize') t = t.replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+    if (ws === 'pre' || ws === 'pre-wrap' || ws === 'break-spaces') { if (t === '') return; if (space && !start) put(' '); space = false; put(t); start = t.endsWith('\n'); return; }
+    const keep = ws === 'pre-line';
+    for (const p of t.split(keep ? /([ \t\r\f]*\n[ \t\r\f]*|[ \t\r\f]+)/ : /([ \t\n\r\f]+)/)) {
+      if (p === '') continue;
+      if (keep && p.includes('\n')) { space = false; put('\n'); start = true; } else if (/^[ \t\n\r\f]/.test(p)) space = !start; else { if (space) put(' '); space = false; start = false; put(p); }
+    }
+  };
+  const inside = (id, seen, ws, change, flex) => {
+    for (const c of hChildren(id)) {
+      const kind = hKind(c);
+      if (kind === TEXT || kind === CDATA) { if (seen) text(c, ws, change); continue; }
+      if (kind === ELEMENT) walk(c, flex);
+    }
+  };
+  const walk = (id, item) => {
+    const display = displayOf(id), [ns, , n] = hName(id), html = ns === HTML;
+    if (display === 'none') return;
+    const seen = !/^(?:hidden|collapse)$/.test(hStyle(id, 'visibility') ?? '');
+    if (ns === SVG && ['defs', 'stop', 'linearGradient', 'radialGradient', 'clipPath', 'mask', 'marker', 'pattern', 'symbol', 'metadata', 'title', 'desc'].includes(n)) return;
+    if (html && n === 'noscript') return;
+    if (html && n === 'br') { if (seen) { space = false; put('\n'); start = true; } return; }
+    const ws = whiteSpace(id), change = hStyle(id, 'text-transform') ?? '', flex = /^(?:inline-)?(?:flex|grid)$/.test(display), hole = html && REPLACED.has(n);
+    if (display === 'contents') { inside(id, seen, ws, change, item); return; }
+    const cell = display === 'table-cell', row = display === 'table-row', block = item || /^(?:block|flex|grid|table|list-item|flow-root|table-caption)$/.test(display) || hStyle(id, 'float') === 'left' || hStyle(id, 'float') === 'right' || /^(?:absolute|fixed)$/.test(hStyle(id, 'position') ?? '');
+    const part = cell || row || /^table-/.test(display), small = /^inline-/.test(display) || (hole && !block);
+    const ends = !seen ? 0 : html && n === 'p' ? 2 : block ? 1 : 0;
+    if (block || ends === 2) line(ends); else if (cell || row) line(0); else if (small) { if (space && !start) put(' '); space = false; start = !hole; }
+    if (html && (n === 'select' || n === 'optgroup')) { for (const o of hChildren(id)) if (hKind(o) === ELEMENT && ['option', 'optgroup'].includes(hName(o)[2])) walk(o, true); } else if (!hole) {
+      if (html && n === 'details' && hAttr(id, 'open') === null) { const first = elementChildren(id).find((c) => hName(c)[2] === 'summary'); if (first !== undefined) walk(first, false); }
+      else if (!part || cell || display === 'table-caption') inside(id, seen, ws, change, flex); else for (const c of elementChildren(id)) walk(c, false);
+    }
+    if (block || ends === 2) line(ends); else if (cell) { line(0); if (nextLike(id, 'table-cell')) put('\t'); } else if (row) { line(0); if (lastRow(id)) put('\n'); } else if (small) { space = false; start = false; }
+  };
+  /** Is there another cell after this one? */
+  const nextLike = (id, display) => { for (let x = hNext(id); x !== null; x = hNext(x)) if (hKind(x) === ELEMENT && displayOf(x) === display) return true; return false; };
+  /** Is there another row after this one in its table? */
+  const lastRow = (id) => {
+    if (nextLike(id, 'table-row')) return true;
+    const up = hParent(id);
+    if (up === null || !/^table-(?:row|header|footer)-group$/.test(displayOf(up))) return false;
+    for (let x = hNext(up); x !== null; x = hNext(x)) if (hKind(x) === ELEMENT && (displayOf(x) === 'table-row' || elementChildren(x).some((r) => displayOf(r) === 'table-row'))) return true;
+    return false;
+  };
+  const here = displayOf(s.id), own = hName(s.id);
+  if (own[0] === HTML && (REPLACED.has(own[2]) || own[2] === 'noscript')) return '';
+  if (own[0] === HTML && (own[2] === 'select' || own[2] === 'optgroup')) { for (const o of hChildren(s.id)) if (hKind(o) === ELEMENT) walk(o, true); } else if (/^table(?:-(?:row|row-group|header-group|footer-group))?$/.test(here)) { for (const c of elementChildren(s.id)) walk(c, false); }
+  else inside(s.id, !/^(?:hidden|collapse)$/.test(hStyle(s.id, 'visibility') ?? ''), whiteSpace(s.id), hStyle(s.id, 'text-transform') ?? '', /flex|grid/.test(here));
+  while (typeof out[0] === 'number') out.shift();
+  while (typeof out[out.length - 1] === 'number') out.pop();
+  let t = '', need = 0;
+  for (const x of out) { if (typeof x === 'number') { need = Math.max(need, x); continue; } if (need) { t += '\n'.repeat(need); need = 0; } t += x; }
+  return t;
+}
+/** How the spaces of an element are shown; without styles, as its tag says. */
+const whiteSpace = (id) => {
+  const v = hStyle(id, 'white-space');
+  if (v) return v;
+  for (let x = id; x !== null && hKind(x) === ELEMENT; x = hParent(x)) { const n = hName(x); if (n[0] === HTML && ['pre', 'listing', 'xmp', 'plaintext', 'textarea'].includes(n[2])) return 'pre'; }
+  return 'normal';
+};
+
 class HTMLElement extends Element {
   constructor() { return constructCustom(new.target); }
-  get innerText() { return hText(E(this).id); }
-  set innerText(v) {
-    const s = E(this), parts = strNullEmpty(v).split(/\r\n|\n|\r/), doc = hOwner(s.id), f = S(wrap(hCreate(doc, FRAGMENT)));
-    parts.forEach((t, i) => { if (i) hInsert(f.id, hCreate(doc, ELEMENT, HTML, '', 'br'), null); if (t) hInsert(f.id, hCreate(doc, TEXT, t), null); });
-    replaceAll(f, s);
+  get innerText() { return seenText(E(this)); }
+  set innerText(v) { const s = E(this); replaceAll(brokenText(s, strNullEmpty(v)), s); }
+  /** Is the text to be translated: what the nearest element with `translate` says. */
+  get accessKeyLabel() { E(this); return ''; }
+  get translate() { for (let x = E(this).id; x !== null; x = hParent(x)) { const v = hKind(x) === ELEMENT && hName(x)[0] === HTML ? lower(hAttr(x, 'translate') ?? '-') : '-'; if (v === '' || v === 'yes') return true; if (v === 'no') return false; } return true; }
+  set translate(v) { changeAttr(E(this), null, null, 'translate', v ? 'yes' : 'no'); }
+  get outerText() { return seenText(E(this)); }
+  set outerText(v) {
+    const s = E(this), up = hParent(s.id), t = strNullEmpty(v);
+    if (up === null) fail('NoModificationAllowedError', 'The element has no parent');
+    const next = hNext(s.id), prev = hPrev(s.id), f = brokenText(s, t);
+    if (hFirst(f.id) === null) hInsert(f.id, hCreate(hOwner(s.id), TEXT, ''), null);
+    S(wrap(up)).self.replaceChild(f.self, s.self);
+    const join = (id) => { const n = id === null ? null : hNext(id); if (n === null || hKind(id) !== TEXT || hKind(n) !== TEXT) return; wrap(id).appendData(hData(n)); wrap(n).remove(); };
+    if (next !== null) join(hPrev(next));
+    join(prev);
   }
-  get outerText() { return hText(E(this).id); }
   get hidden() { const v = hAttr(E(this).id, 'hidden'); return v !== null && lower(v) === 'until-found' ? 'until-found' : v !== null; }
   set hidden(v) { const s = E(this); if (typeof v === 'string' && lower(v) === 'until-found') changeAttr(s, null, null, 'hidden', 'until-found'); else if (v) changeAttr(s, null, null, 'hidden', ''); else dropAttr(s, null, 'hidden'); }
   get contentEditable() { const v = hAttr(E(this).id, 'contenteditable'); return v === null ? 'inherit' : { '': 'true', true: 'true', false: 'false', 'plaintext-only': 'plaintext-only' }[lower(v)] ?? 'inherit'; }
@@ -791,11 +899,18 @@ handlerAccessors(HTMLElement.prototype, GLOBAL_HANDLERS, (o, name) => {
 
 /**
  * Reflected attributes (HTML 2.6.1): "name" text, "name?" yes/no, "name#" whole number, "name+" number ≥ 0, "name@" address,
- * "name!" one of a few words (ENUMERATED), "property=attribute" when they differ.
+ * "name!" one of a few words (ENUMERATED), "name~" text that null empties, "name*" number ≥ 1, "name^" length (-1 = none), "property=attribute" when they
+ * differ; a number at the end is the usual value.
  */
+const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
 const ENUMERATED = {
+  dir: ['', '', ['ltr', 'rtl', 'auto']],
+  kind: ['subtitles', 'metadata', ['subtitles', 'captions', 'descriptions', 'chapters', 'metadata']],
+  scope: ['', '', ['row', 'col', 'rowgroup', 'colgroup']],
+  enctype: [FORM_TYPES[0], FORM_TYPES[0], FORM_TYPES], encoding: [FORM_TYPES[0], FORM_TYPES[0], FORM_TYPES], formEnctype: ['', FORM_TYPES[0], FORM_TYPES], formMethod: ['', 'get', ['get', 'post', 'dialog']],
   crossOrigin: [null, 'anonymous', ['anonymous', 'use-credentials']],
   referrerPolicy: ['', '', ['no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin', 'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url']],
+  as: ['', '', ['audio', 'audioworklet', 'document', 'embed', 'fetch', 'font', 'frame', 'iframe', 'image', 'json', 'manifest', 'object', 'paintworklet', 'report', 'script', 'serviceworker', 'sharedworker', 'style', 'text', 'track', 'video', 'webidentity', 'worker', 'xslt']],
   fetchPriority: ['auto', 'auto', ['high', 'low', 'auto']],
   loading: ['eager', 'eager', ['lazy', 'eager']],
   decoding: ['auto', 'auto', ['sync', 'async', 'auto']],
@@ -803,18 +918,31 @@ const ENUMERATED = {
   inputMode: ['', '', ['none', 'text', 'tel', 'url', 'email', 'numeric', 'decimal', 'search']],
   enterKeyHint: ['', '', ['enter', 'done', 'go', 'next', 'previous', 'search', 'send']],
 };
+const MOST = 2147483647;
+/** "Rules for parsing integers"; null = not a number. */
+const wholeNumber = (t) => { const m = t === null ? null : /^[\t\n\f\r ]*([+-]?\d+)/.exec(t); return m === null ? null : +m[1] + 0; };
+const upTo = (t, least, or) => { const n = wholeNumber(t); return n === null || n < least || n > MOST ? or : n; };
+/** "Clamped to the range". */
+const clamped = (p, a, low, high, or) => ({ get [p]() { const n = wholeNumber(hAttr(E(this).id, a)); return n === null || n < 0 ? or : Math.min(Math.max(n, low), high); }, set [p](v) { const n = v >>> 0; changeAttr(E(this), null, null, a, `${n > MOST ? or : n}`); } });
+/** A number with a point, or null ("rules for parsing floating-point number values"). */
+const realNumber = (t) => { const m = t === null ? null : /^[\t\n\f\r ]*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(t), n = m === null ? NaN : +m[1]; return Number.isFinite(n) ? n + 0 : null; };
 const reflectors = {
   '': (p, a) => ({ get [p]() { return hAttr(E(this).id, a) ?? ''; }, set [p](v) { changeAttr(E(this), null, null, a, str(v)); } }),
   '?': (p, a) => ({ get [p]() { return hAttr(E(this).id, a) !== null; }, set [p](v) { if (v) changeAttr(E(this), null, null, a, ''); else dropAttr(E(this), null, a); } }),
-  '#': (p, a) => ({ get [p]() { const n = parseInt(hAttr(E(this).id, a), 10); return Number.isNaN(n) ? 0 : n | 0; }, set [p](v) { changeAttr(E(this), null, null, a, `${v | 0}`); } }),
-  '+': (p, a) => ({ get [p]() { const n = parseInt(hAttr(E(this).id, a), 10); return Number.isNaN(n) || n < 0 ? 0 : n | 0; }, set [p](v) { changeAttr(E(this), null, null, a, `${v >>> 0}`); } }),
-  '@': (p, a) => ({ get [p]() { const s = E(this), v = hAttr(s.id, a); return v === null ? '' : hResolve(v, baseUrl(docState(s))) ?? v; }, set [p](v) { changeAttr(E(this), null, null, a, str(v)); } }),
+  '~': (p, a) => ({ get [p]() { return hAttr(E(this).id, a) ?? ''; }, set [p](v) { changeAttr(E(this), null, null, a, strNullEmpty(v)); } }),
+  '#': (p, a, or) => ({ get [p]() { const n = wholeNumber(hAttr(E(this).id, a)); return n === null || n < -MOST - 1 || n > MOST ? or : n; }, set [p](v) { changeAttr(E(this), null, null, a, `${v | 0}`); } }),
+  '+': (p, a, or) => ({ get [p]() { return upTo(hAttr(E(this).id, a), 0, or); }, set [p](v) { const n = v >>> 0; changeAttr(E(this), null, null, a, `${n > MOST ? or : n}`); } }),
+  // At least 1; 0 becomes the usual value ("limited to only positive numbers with fallback").
+  '*': (p, a, or) => ({ get [p]() { return upTo(hAttr(E(this).id, a), 1, or); }, set [p](v) { const n = v >>> 0; changeAttr(E(this), null, null, a, `${n > MOST || n === 0 ? or : n}`); } }),
+  // A length: -1 without one.
+  '^': (p, a) => ({ get [p]() { return upTo(hAttr(E(this).id, a), 0, -1); }, set [p](v) { const n = v | 0; if (n < 0) fail('IndexSizeError', 'A negative length'); changeAttr(E(this), null, null, a, `${n}`); } }),
+  '@': (p, a) => ({ get [p]() { const s = E(this), v = hAttr(s.id, a); return v === null ? '' : docResolve(v, docState(s)) ?? v; }, set [p](v) { changeAttr(E(this), null, null, a, str(v)); } }),
   // [what it is without the attribute, what it is with an unknown value, known values]; null can be given only where null can come out.
   '!': (p, a) => {
     const [missing, invalid, known] = ENUMERATED[p];
     return {
       get [p]() { const v = hAttr(E(this).id, a); if (v === null) return missing; const t = lower(v); return known.includes(t) ? t : invalid; },
-      set [p](v) { if (v === null && missing === null) dropAttr(E(this), null, a); else if (v === null && p === 'referrerPolicy') changeAttr(E(this), null, null, a, ''); else changeAttr(E(this), null, null, a, str(v)); },
+      set [p](v) { if ((v === null || v === undefined) && missing === null) dropAttr(E(this), null, a); else if (v === null && p === 'referrerPolicy') changeAttr(E(this), null, null, a, ''); else changeAttr(E(this), null, null, a, str(v)); },
     };
   },
 };
@@ -823,12 +951,12 @@ function reflect(C, spec) {
   let list = X.reflected.get(spec);
   if (!list) {
     list = [];
-    for (const item of spec.split(' ')) { const m = /^(\w+)(?:=([\w-]+))?([?#+@!]?)$/.exec(item); if (m) list.push([m[3], m[1], m[2] ?? lower(m[1])]); }
+    for (const item of spec.split(' ')) { const m = /^(\w+)(?:=([\w-]+))?([?#+@!~*^]?)(\d+)?$/.exec(item); if (m) list.push([m[3], m[1], m[2] ?? lower(m[1]), +(m[4] ?? 0)]); }
     X.reflected.set(spec, list);
   }
-  for (const [kind, prop, attr] of list) newRealm.mix(C.prototype, reflectors[kind](prop, attr));
+  for (const [kind, prop, attr, or] of list) newRealm.mix(C.prototype, reflectors[kind](prop, attr, or));
 }
-reflect(HTMLElement, 'htmlCustomElementRegistry=customelementregistry title lang accessKey dir inert? draggable? spellcheck? translate? enterKeyHint! inputMode! autocapitalize');
+reflect(HTMLElement, 'htmlCustomElementRegistry=customelementregistry title lang accessKey dir! inert? draggable? spellcheck? enterKeyHint! inputMode! autocapitalize');
 idl(HTMLElement);
 
 const htmlClasses = oCreate(null);
@@ -839,22 +967,22 @@ Html:html:version
 Head:head:
 Title:title:
 Base:base:target
-Link:link:href@ fetchPriority! crossOrigin! rel as media integrity hreflang type disabled? charset rev target
+Link:link:href@ fetchPriority! crossOrigin! referrerPolicy! rel as! media integrity hreflang type disabled? charset rev target
 Meta:meta:name httpEquiv=http-equiv content media scheme
 Style:style:media type
-Body:body:text link vLink aLink bgColor background
+Body:body:text~ link~ vLink~ aLink~ bgColor~ background
 Heading:h1 h2 h3 h4 h5 h6:align
 Paragraph:p:align
 HR:hr:align color noShade? size width
 Pre:pre listing xmp:width#
 Quote:blockquote q:cite@
-OList:ol:reversed? type compact?
+OList:ol:reversed? type compact? start#1
 UList:ul:compact? type
 LI:li:value# type
 DList:dl:compact?
 Div:div:align
 Anchor:a:target download ping rel hreflang type referrerPolicy! coords charset name rev shape
-Area:area:alt coords shape target download ping rel referrerPolicy! noHref?
+Area:area:alt coords shape target download ping rel referrerPolicy! noHref? type hreflang
 Data:data:value
 Time:time:dateTime
 Span:span:
@@ -862,29 +990,29 @@ BR:br:clear
 Mod:ins del:cite@ dateTime
 Picture:picture:
 Source:source:src@ type srcset sizes media width+ height+
-Image:img:alt src@ srcset sizes crossOrigin! useMap isMap? decoding! loading! fetchPriority! referrerPolicy! name align hspace+ vspace+ longDesc@ border lowsrc@
-IFrame:iframe:src@ srcdoc name allow allowFullscreen? width height loading! referrerPolicy! align scrolling frameBorder longDesc@ marginHeight marginWidth
+Image:img:alt src@ srcset sizes crossOrigin! useMap isMap? decoding! loading! fetchPriority! referrerPolicy! name align hspace+ vspace+ longDesc@ border~ lowsrc@
+IFrame:iframe:src@ srcdoc name allow allowFullscreen? width height loading! referrerPolicy! align scrolling frameBorder longDesc@ marginHeight~ marginWidth~
 Embed:embed:src@ type width height align name
-Object:object:data@ type name useMap width height align archive code declare? hspace+ standby vspace+ codeBase@ codeType border
-Video:video:width+ height+ poster@ playsInline?
-Audio:audio:
-Track:track:kind src@ srclang label default?
+Object:object:data@ type name useMap width height align archive code declare? hspace+ standby vspace+ codeBase@ codeType border~
+Video:video:width+ height+ poster@ playsInline? loading!
+Audio:audio:loading!
+Track:track:kind! src@ srclang label default?
 Map:map:name
-Table:table:align border frame rules summary width bgColor cellPadding cellSpacing
+Table:table:align border frame rules summary width bgColor~ cellPadding~ cellSpacing~
 TableCaption:caption:align
 TableCol:colgroup col:align ch=char chOff=charoff vAlign width
 TableSection:tbody thead tfoot:align ch=char chOff=charoff vAlign
-TableRow:tr:align ch=char chOff=charoff vAlign bgColor
-TableCell:td th:headers scope abbr align axis height width ch=char chOff=charoff noWrap? vAlign bgColor
-Form:form:acceptCharset=accept-charset autocomplete name target rel noValidate?
+TableRow:tr:align ch=char chOff=charoff vAlign bgColor~
+TableCell:td th:headers scope! abbr align axis height width ch=char chOff=charoff noWrap? vAlign bgColor~
+Form:form:acceptCharset=accept-charset name target rel noValidate? enctype! encoding=enctype!
 Label:label:htmlFor=for
-Input:input:accept alt autocomplete defaultChecked=checked? dirName formNoValidate? formTarget max min multiple? name pattern placeholder readOnly? required? src@ step defaultValue=value align useMap disabled?
-Button:button:disabled? formNoValidate? formTarget name value
-Select:select:autocomplete disabled? multiple? name required?
+Input:input:formEnctype! formMethod! maxLength^ minLength^ accept alt autocomplete defaultChecked=checked? dirName formNoValidate? formTarget max min multiple? name pattern placeholder readOnly? required? src@ step defaultValue=value align useMap disabled?
+Button:button:formEnctype! formMethod! disabled? formNoValidate? formTarget name value
+Select:select:size+0 autocomplete disabled? multiple? name required?
 DataList:datalist:
 OptGroup:optgroup:disabled? label
 Option:option:disabled? defaultSelected=selected?
-TextArea:textarea:autocomplete dirName disabled? name placeholder readOnly? required? wrap
+TextArea:textarea:maxLength^ minLength^ rows*2 cols*20 autocomplete dirName disabled? name placeholder readOnly? required? wrap
 Output:output:name
 Progress:progress:
 Meter:meter:
@@ -898,10 +1026,10 @@ Slot:slot:name
 Canvas:canvas:
 Menu:menu:compact?
 Directory:dir:compact?
-Font:font:color face size
-Frame:frame:name scrolling src@ frameBorder longDesc@ noResize? marginHeight marginWidth
+Font:font:color~ face size
+Frame:frame:name scrolling src@ frameBorder longDesc@ noResize? marginHeight~ marginWidth~
 FrameSet:frameset:cols rows
-Marquee:marquee:behavior bgColor direction height hspace+ loop# scrollAmount+ scrollDelay+ trueSpeed? vspace+ width
+Marquee:marquee:behavior bgColor direction height hspace+ loop# scrollAmount+6 scrollDelay+85 trueSpeed? vspace+ width
 Param:param:name value type valueType`;
 class HTMLMediaElement extends HTMLElement {}
 reflect(HTMLMediaElement, 'src@ crossOrigin! preload! autoplay? loop? controls? defaultMuted=muted?');
@@ -990,7 +1118,7 @@ for (const X of [G.HTMLAnchorElement, G.HTMLAreaElement, G.HTMLLinkElement]) {
   if (X !== G.HTMLLinkElement) {
     reflect(X, 'href@');
     // "HTMLHyperlinkElementUtils": the same parts and setters as the URL class.
-    const parts = (s) => { const v = hAttr(s.id, 'href'); return v === null ? null : hUrlParse(v, baseUrl(docState(s))); };
+    const parts = (s) => { const v = hAttr(s.id, 'href'); if (v === null) return null; const d = docState(s); return hUrlParse(v, baseUrl(d), d.charset); };
     ['href', 'origin', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'].forEach((k, i) => {
       if (i === 0) return;
       const d = oGetDesc({
@@ -1010,8 +1138,8 @@ member(G.HTMLObjectElement, { get contentDocument() { return contentDocument(E(t
 member(G.HTMLEmbedElement, { getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLFrameElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); } });
 member(G.HTMLImageElement, {
-  get width() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[2]) : (parseInt(hAttr(s.id, 'width'), 10) || s.image?.w) ?? 0; }, set width(v) { changeAttr(E(this), null, null, 'width', `${v >>> 0}`); },
-  get height() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[3]) : (parseInt(hAttr(s.id, 'height'), 10) || s.image?.h) ?? 0; }, set height(v) { changeAttr(E(this), null, null, 'height', `${v >>> 0}`); },
+  get width() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[2]) : (parseInt(hAttr(s.id, 'width'), 10) || s.image?.w) ?? 0; }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
+  get height() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[3]) : (parseInt(hAttr(s.id, 'height'), 10) || s.image?.h) ?? 0; }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
 });
 member(G.HTMLTableElement, {
   get rows() { const s = E(this); return cached(s, 'rows', () => collection(() => tableRows(s))); },
@@ -1065,9 +1193,10 @@ member(G.HTMLTableRowElement, {
 });
 member(G.HTMLTableCellElement, {
   get cellIndex() { const p = E(this) && this.parentElement; return p && p.cells ? [...p.cells].indexOf(this) : -1; },
-  get colSpan() { const n = parseInt(hAttr(E(this).id, 'colspan'), 10); return n > 0 ? Math.min(n, 1000) : 1; }, set colSpan(v) { changeAttr(E(this), null, null, 'colspan', `${v >>> 0}`); },
-  get rowSpan() { const n = parseInt(hAttr(E(this).id, 'rowspan'), 10); return n >= 0 ? Math.min(n, 65534) : 1; }, set rowSpan(v) { changeAttr(E(this), null, null, 'rowspan', `${v >>> 0}`); },
 });
+member(G.HTMLTableCellElement, clamped('colSpan', 'colspan', 1, 1000, 1));
+member(G.HTMLTableCellElement, clamped('rowSpan', 'rowspan', 0, 65534, 1));
+member(G.HTMLTableColElement, clamped('span', 'span', 1, 1000, 1));
 
 // ---- form controls: what a script can read and write (sending a form comes with B2 / B4)
 
@@ -1121,9 +1250,9 @@ member(G.HTMLInputElement, {
   get indeterminate() { return !!E(this).indeterminate; }, set indeterminate(v) { const s = E(this); s.indeterminate = !!v; showField(s); },
   get files() { E(this); return null; }, get list() { const s = E(this), l = hAttr(s.id, 'list'), x = l && firstById(rootState(s), l); return x && S(x).local === 'datalist' ? x : null; },
   get valueAsNumber() { const n = parseFloat(this.value); return n; }, set valueAsNumber(v) { this.value = `${v}`; },
-  get size() { const n = parseInt(hAttr(E(this).id, 'size'), 10); return n > 0 ? n : 20; }, set size(v) { changeAttr(E(this), null, null, 'size', `${v >>> 0}`); },
-  get maxLength() { const n = parseInt(hAttr(E(this).id, 'maxlength'), 10); return n >= 0 ? n : -1; }, set maxLength(v) { changeAttr(E(this), null, null, 'maxlength', `${v | 0}`); },
-  get minLength() { const n = parseInt(hAttr(E(this).id, 'minlength'), 10); return n >= 0 ? n : -1; }, set minLength(v) { changeAttr(E(this), null, null, 'minlength', `${v | 0}`); },
+  get size() { return upTo(hAttr(E(this).id, 'size'), 1, 20); }, set size(v) { const n = v >>> 0; if (n === 0) fail('IndexSizeError', 'The size cannot be 0'); changeAttr(E(this), null, null, 'size', `${n > MOST ? 20 : n}`); },
+  get width() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[2]) : upTo(hAttr(s.id, 'width'), 0, 0); }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
+  get height() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[3]) : upTo(hAttr(s.id, 'height'), 0, 0); }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
 });
 const isChecked = (s) => s.checked ?? hAttr(s.id, 'checked') !== null;
 function setChecked(s, v) {
@@ -1158,8 +1287,6 @@ member(G.HTMLTextAreaElement, {
   get value() { const s = E(this); return (s.value ?? childText(s)).replace(/\r\n?/g, '\n'); },
   set value(v) { const s = E(this); s.value = strNullEmpty(v); const n = s.value.length; s.selection = [n, n]; showField(s); },
   get textLength() { return this.value.length; },
-  get rows() { const n = parseInt(hAttr(E(this).id, 'rows'), 10); return n > 0 ? n : 2; }, set rows(v) { changeAttr(E(this), null, null, 'rows', `${v >>> 0}`); },
-  get cols() { const n = parseInt(hAttr(E(this).id, 'cols'), 10); return n > 0 ? n : 20; }, set cols(v) { changeAttr(E(this), null, null, 'cols', `${v >>> 0}`); },
 });
 member(G.HTMLTextAreaElement, selectionMembers);
 member(G.HTMLButtonElement, { get type() { const s = E(this), t = lower(hAttr(s.id, 'type') ?? ''); return t === 'reset' || t === 'button' || t === 'submit' ? t : hAttr(s.id, 'command') !== null || hAttr(s.id, 'commandfor') !== null ? 'button' : 'submit'; }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); } });
@@ -1194,7 +1321,6 @@ member(G.HTMLSelectElement, {
   set selectedIndex(v) { const s = E(this), all = optionsOf(s); all.forEach((id, i) => { S(wrap(id)).selected = i === (v | 0); }); s.noneSelected = !(all[v | 0] !== undefined); showField(s); },
   get value() { const x = selectedIds(E(this))[0]; return x === undefined ? '' : wrap(x).value; },
   set value(v) { const t = str(v), all = optionsOf(E(this)); this.selectedIndex = all.findIndex((id) => wrap(id).value === t); },
-  get size() { return Math.max(0, parseInt(hAttr(E(this).id, 'size'), 10) || 0); }, set size(v) { changeAttr(E(this), null, null, 'size', `${v >>> 0}`); },
 });
 member(G.HTMLOptionElement, {
   get text() { return hText(E(this).id).replace(/[\t\n\f\r ]+/g, ' ').trim(); }, set text(v) { setTextContent(E(this), str(v)); },
@@ -1212,9 +1338,9 @@ idl(HTMLFormControlsCollection);
 member(G.HTMLFormElement, {
   get elements() { const s = E(this); return cached(s, 'elements', () => collection(() => formControls(s), HTMLFormControlsCollection.prototype)); },
   get length() { return formControls(E(this)).length; },
-  get action() { const s = E(this), v = hAttr(s.id, 'action'); return v ? hResolve(v, baseUrl(docState(s))) ?? v : docState(s).url; }, set action(v) { changeAttr(E(this), null, null, 'action', str(v)); },
+  get action() { const s = E(this), v = hAttr(s.id, 'action'); return v ? docResolve(v, docState(s)) ?? v : docState(s).url; }, set action(v) { changeAttr(E(this), null, null, 'action', str(v)); },
   get method() { const t = lower(hAttr(E(this).id, 'method') ?? ''); return t === 'post' || t === 'dialog' ? t : 'get'; }, set method(v) { changeAttr(E(this), null, null, 'method', str(v)); },
-  get enctype() { const t = lower(hAttr(E(this).id, 'enctype') ?? ''); return t === 'multipart/form-data' || t === 'text/plain' ? t : 'application/x-www-form-urlencoded'; }, set enctype(v) { changeAttr(E(this), null, null, 'enctype', str(v)); },
+  get autocomplete() { return lower(hAttr(E(this).id, 'autocomplete') ?? '') === 'off' ? 'off' : 'on'; }, set autocomplete(v) { changeAttr(E(this), null, null, 'autocomplete', str(v)); },
   checkValidity() { return formControls(E(this)).map((id) => checkField(S(wrap(id)))).every((ok) => ok); },
   reportValidity() { const bad = formControls(E(this)).map((id) => S(wrap(id))).filter((s) => !checkField(s)); if (bad.length) focusElement(bad[0]); return bad.length === 0; },
   submit() { submitForm(E(this), null, false); },
@@ -1223,11 +1349,25 @@ member(G.HTMLFormElement, {
 });
 member(G.HTMLFieldSetElement, { get type() { E(this); return 'fieldset'; }, get elements() { const s = E(this); return cached(s, 'elements', () => collection(() => hElements(s.id).filter((id) => hName(id)[0] === HTML && (LISTED.has(hName(id)[2]) || isFaceId(id))))); } });
 member(G.HTMLOutputElement, { get type() { E(this); return 'output'; }, get value() { return hText(E(this).id); }, set value(v) { setTextContent(E(this), str(v)); }, get htmlFor() { return tokenList(E(this), 'for'); } });
-for (const n of ['Progress', 'Meter']) member(G[`HTML${n}Element`], { get value() { return parseFloat(hAttr(E(this).id, 'value')) || 0; }, set value(v) { changeAttr(E(this), null, null, 'value', `${+v}`); }, get max() { return parseFloat(hAttr(E(this).id, 'max')) || 1; }, set max(v) { changeAttr(E(this), null, null, 'max', `${+v}`); } });
+const setReal = (o, a, v) => { const n = +v; if (!Number.isFinite(n)) throw new TypeError('not a finite number'); changeAttr(E(o), null, null, a, `${n}`); };
+const between = (n, low, high) => Math.min(Math.max(n, low), high);
+member(G.HTMLProgressElement, {
+  get max() { const n = realNumber(hAttr(E(this).id, 'max')); return n !== null && n > 0 ? n : 1; }, set max(v) { if (+v > 0 || !Number.isFinite(+v)) setReal(this, 'max', v); else E(this); },
+  get value() { return between(realNumber(hAttr(E(this).id, 'value')) ?? 0, 0, this.max); }, set value(v) { setReal(this, 'value', v); },
+});
+member(G.HTMLMeterElement, {
+  get min() { return realNumber(hAttr(E(this).id, 'min')) ?? 0; }, set min(v) { setReal(this, 'min', v); },
+  get max() { return Math.max(realNumber(hAttr(E(this).id, 'max')) ?? 1, this.min); }, set max(v) { setReal(this, 'max', v); },
+  get value() { return between(realNumber(hAttr(E(this).id, 'value')) ?? 0, this.min, this.max); }, set value(v) { setReal(this, 'value', v); },
+  get low() { const { min, max } = this; return between(realNumber(hAttr(E(this).id, 'low')) ?? min, min, max); }, set low(v) { setReal(this, 'low', v); },
+  get high() { const { low, max } = this; return between(realNumber(hAttr(E(this).id, 'high')) ?? max, low, max); }, set high(v) { setReal(this, 'high', v); },
+  get optimum() { const { min, max } = this; return between(realNumber(hAttr(E(this).id, 'optimum')) ?? (min + max) / 2, min, max); }, set optimum(v) { setReal(this, 'optimum', v); },
+});
+for (const X of [G.HTMLInputElement, G.HTMLButtonElement]) member(X, { get formAction() { const s = E(this), d = docState(s), v = hAttr(s.id, 'formaction'); return v ? docResolve(v, d) ?? v : d.url; }, set formAction(v) { changeAttr(E(this), null, null, 'formaction', str(v)); } });
 member(G.HTMLCanvasElement, {
   getContext() { E(this); return null; },
-  get width() { const n = parseInt(hAttr(E(this).id, 'width'), 10); return n >= 0 ? n : 300; }, set width(v) { changeAttr(E(this), null, null, 'width', `${v >>> 0}`); },
-  get height() { const n = parseInt(hAttr(E(this).id, 'height'), 10); return n >= 0 ? n : 150; }, set height(v) { changeAttr(E(this), null, null, 'height', `${v >>> 0}`); },
+  get width() { return upTo(hAttr(E(this).id, 'width'), 0, 300); }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 300 : n}`); },
+  get height() { return upTo(hAttr(E(this).id, 'height'), 0, 150); }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 150 : n}`); },
 });
 handlerAccessors(G.HTMLBodyElement.prototype, WINDOW_HANDLERS, (o) => docState(E(o)).view);
 handlerAccessors(G.HTMLFrameSetElement.prototype, WINDOW_HANDLERS, (o) => docState(E(o)).view);
@@ -1251,7 +1391,8 @@ function formAttribute(el, local, old, value) {
   if (local === 'name' && el.frame && !isPlug(el)) el.targetName = undefined;
   if ((local === 'type' || local === (el.local === 'object' ? 'data' : 'src')) && isPlug(el) && connected(el)) plugChanged(el);
   if ((local === 'src' || local === 'srcset') && el.local === 'img') imageChanged(el);
-  if (el.local === 'link' && ['href', 'rel', 'disabled', 'type', 'as', 'crossorigin', 'media'].includes(local)) { if (local === 'href' || local === 'rel') { el.loaded = false; el.sheet = null; } linkChanged(el); }
+  if (ALL && ((el.local === 'video' && local === 'poster') || (el.local === 'input' && local === 'src') || (el.local === 'image' && local === 'href')) && connected(el)) otherPicture(el);
+  if (el.local === 'link' && ['href', 'rel', 'disabled', 'type', 'as', 'crossorigin', 'media', 'imagesrcset', 'imagesizes'].includes(local)) { if (local === 'href' || local === 'rel') { el.loaded = false; el.sheet = null; } linkChanged(el); }
   if (X.policed && local === 'src' && MEDIA.has(el.local)) mediaArrived(el);
   if (local === 'async' && el.local === 'script') el.forceAsync = false;
   if (local === 'src' && el.local === 'script' && value !== null && old === null && connected(el)) runInsertedScript(el);
@@ -1280,6 +1421,12 @@ function resetForm(s) {
   if (!dispatch(s, s.self, makeEvent(Event, 'reset', { bubbles: true, cancelable: true }))) return;
   for (const id of formControls(s, true)) { const c = S(wrap(id)); if (isFace(c)) { callReaction(c, 'formResetCallback', []); continue; } c.value = undefined; c.checked = undefined; if (c.local === 'select') for (const o of optionsOf(c)) S(wrap(o)).selected = undefined; showField(c); }
 }
+/** The encoding in which the answers of a form are written. */
+function formCharset(s, d) {
+  const asked = hAttr(s.id, 'accept-charset');
+  const name = asked === null ? d.charset : lower(asked).split(/[\t\n\f\r ]+/).map((x) => hEncoding(x)).find((x) => x !== null) ?? 'UTF-8';
+  return name === 'replacement' || name.startsWith('UTF-16') ? 'UTF-8' : name;
+}
 /** HTML 4.10.22.3 "form submission algorithm". `events` = with validation and the submit event (a button, requestSubmit). */
 function submitForm(s, submitter, events) {
   const d = docState(s);
@@ -1297,8 +1444,8 @@ function submitForm(s, submitter, events) {
     } finally { s.submitting = false; }
   }
   if (!connected(s)) return;
-  const list = formEntries(s, sub ? submitter : null).map(([k, v]) => [k, typeof v === 'string' ? v : v]);
-  const action = own('action'), u = action === null || action === '' ? d.url : hResolve(action, baseUrl(d));
+  const charset = formCharset(s, d), list = formEntries(s, sub ? submitter : null, charset);
+  const action = own('action'), u = action === null || action === '' ? d.url : docResolve(action, d);
   if (u === null) return;
   let method = u.startsWith('javascript:') && lower(own('method') ?? '') !== 'dialog' ? 'get' : lower(own('method') ?? 'get');
   if (method === 'dialog') { const dialog = s.self.closest('dialog'); if (dialog) dialog.close(sub ? hAttr(sub.id, 'value') ?? undefined : undefined); return; }
@@ -1306,14 +1453,14 @@ function submitForm(s, submitter, events) {
   const how = { form: true, by: d, policy: linkPolicy(s), user: userActive(), replace: d.whole !== true && !userActive() && (own('target') ?? '') === '' };
   const target = own('target') ?? '', linked = linkedBy(s, target), text = list.map(([k, v]) => [k, typeof v === 'string' ? v : S(v).name]);
   if (method !== 'post') {
-    const to = /^(https?|file|data):/.test(u) ? hUrlSet(u, SEARCH, `?${formText(text)}`)[HREF] : u;
+    const to = /^(https?|file|data):/.test(u) ? hUrlSet(u, SEARCH, `?${formText(text, charset)}`)[HREF] : u;
     goTo(d.view, target, to, (w) => S(w).api.navigate(to, false, how), { linked, policy: how.policy });
     return;
   }
   const type = lower(own('enctype') ?? '');
   let bytes, mime;
-  if (type === 'multipart/form-data') [bytes, mime] = multipart(list);
-  else if (type === 'text/plain') { mime = type; bytes = utf8(text.map(([k, v]) => `${k}=${v}\r\n`).join('')); } else { mime = 'application/x-www-form-urlencoded'; bytes = utf8(formText(text)); }
+  if (type === 'multipart/form-data') [bytes, mime] = multipart(list, charset);
+  else if (type === 'text/plain') { mime = type; bytes = new Uint8Array(hEncodeText(charset, text.map(([k, v]) => `${k}=${v}\r\n`).join(''))); } else { mime = 'application/x-www-form-urlencoded'; bytes = utf8(formText(text, charset)); }
   goTo(d.view, target, u, (w) => {
     const f = tabHolder(w);
     if (f === X.tab) hNavigate(u, 'POST', bytes.slice().buffer, mime, false, false, userActive(), null, ...comesFrom(d, how.policy, u, 'POST'));

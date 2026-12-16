@@ -30,7 +30,7 @@ function addTimer(f, delay, repeat, args, nested = 0) {
   // Text run later belongs to the script that gave it.
   if (typeof f === 'string') { const from = newRealm.here(); if (from !== '' && !X.muted.has(from)) t.from = from; t.tag = newRealm.tag(); }
   timers.set(id, t);
-  planTimer(t.at, t);
+  if (S(win)?.frozen) { t.left = ms; t.at = Infinity; } else planTimer(t.at, t);
   return id;
 }
 // X.plan: a binary heap with the moments of the timers; those of deleted timers are dropped when they reach the top.
@@ -183,7 +183,7 @@ class Location {
   constructor() { illegal(); }
   get href() { placeOf(this); return S(document).url; }
   set href(v) { placeOf(this); navigate(str(v), early()); }
-  get origin() { placeOf(this); const m = urlParts(); return m[2] === undefined ? 'null' : `${m[1]}//${m[2]}`; }
+  get origin() { placeOf(this); if (S(document).url.startsWith('blob:')) return originOfUrl(S(document).url); const m = urlParts(); return m[2] === undefined ? 'null' : `${m[1]}//${m[2]}`; }
   get protocol() { placeOf(this); return urlParts()[1]; }
   set protocol(v) {
     placeOf(this);
@@ -253,7 +253,7 @@ function objectOrigin(v) {
   if (s.api !== undefined) return sameOrigin(S(document), S(s.api.document)) ? originOf(S(s.api.document)) : null;
   if (s.k === ELEMENT) {
     if (s.local !== 'a' && (s.local !== 'area' || s.ns !== HTML)) return null;
-    const u = hAttr(s.id, 'href') ?? (s.ns === SVG ? s.self.getAttributeNS('http://www.w3.org/1999/xlink', 'href') : null), r = u === null ? null : hResolve(u, baseUrl(docState(s)));
+    const u = hAttr(s.id, 'href') ?? (s.ns === SVG ? s.self.getAttributeNS('http://www.w3.org/1999/xlink', 'href') : null), r = u === null ? null : docResolve(u, docState(s));
     return r === null ? null : addressOrigin(r);
   }
   return s.from ?? null;
@@ -284,7 +284,7 @@ function navigate(v, replace = false, how = undefined) {
   if (S(win).dead || S(win).unloaded) return;
   // (Addresses are read from where the script began, "entry settings"; who asks is the one that calls.)
   const doc = S(document), old = doc.url;
-  let u = hResolve(usv(v), baseUrl(S(S(entryWindow()).api.document)));
+  let u = docResolve(usv(v), S(S(entryWindow()).api.document));
   if (u === null) fail('SyntaxError', `'${v}' is not a valid address`);
   if (u.includes('#') && u.split('#')[0] === old.split('#')[0]) { toFragment(u, replace || u === old); return; }
   if (tabHolder(win) !== X.tab) { goFrame(tabHolder(win), u, false, { by: S(S(caller()).api.document), ...how, replace: replace || how?.replace }); return; }
@@ -317,7 +317,7 @@ function toFragment(u, replace) {
 function followLink(a) {
   const s = S(a), d = docState(s), v = d.view, url = hAttr(s.id, 'href');
   if (!v || S(v).dead || url === null) return;
-  const u = hResolve(url, baseUrl(d)), download = hAttr(s.id, 'download');
+  const u = docResolve(url, d), download = hAttr(s.id, 'download');
   if (u === null) return;
   if (download !== null) { hNavigate(u, 'GET', null, '', false, false, userActive(), download); return; }
   goTo(v, hAttr(s.id, 'target') ?? '', u, (w) => S(w).api.navigate(u, false, { by: d, policy: linkPolicy(s), user: userActive() }), { linked: linkedBy(s), policy: linkPolicy(s) });
@@ -369,7 +369,7 @@ function windowFeatures(text) {
 const featureOn = (v) => v !== undefined && (v === '' || v === 'yes' || v === 'true' || (parseInt(v, 10) || 0) !== 0);
 function openWindow(url, target, features) {
   if (S(win).dead) return null;
-  const from = entryWindow(), u = url === '' ? null : hResolve(url, baseUrl(S(S(from).api.document)));
+  const from = entryWindow(), u = url === '' ? null : docResolve(url, S(S(from).api.document));
   if (url !== '' && u === null) fail('SyntaxError', `'${url}' is not a valid address`);
   const f = windowFeatures(features), referrer = !featureOn(f.noreferrer), linked = referrer && !featureOn(f.noopener);
   const how = { by: S(S(from).api.document), policy: referrer ? '' : 'no-referrer', user: userActive() };
@@ -516,13 +516,15 @@ oSetProto(win, Window.prototype);
 brand(win, {
   listeners: null, self: win, event: undefined, dead: false, frame: frame?.element ?? null, tab: frame ? frame.tab ?? null : (X.tab = { tab: 0, frame: win, targetName: '', group: 0, opener: null }), worker: frame?.worker ?? null, parent: frame?.parent ?? null, ending: new Set(), registry: globalRegistry,
   api: {
-    state: pageState, report: (e, at) => reportException(e, win, at), Function, now: performanceNow,
+    state: pageState, report: (e, at) => reportException(e, win, at), Function, now: performanceNow, timing: (t) => addTiming(t), begins: (t, began, type) => pageBegins(t, began, type), came: (size, waits) => pageCame(size, waits), time: (name, at) => { if (at !== undefined) pageTimes()[name] = Math.max(0, at - startTime); else pageTime(name); },
     /** A script of the page, as text: where it comes from (else this page), its line there. */
     run(text, from = S(document).url, line = 1, tag = 0) { const r = X.running; X.running = win; X.depth++; try { newRealm.script(text, win, from, line, tag); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
     evaluate(text) { const r = X.running; X.running = win; X.compiling = true; try { return runText(text); } catch (x) { reportException(x); } finally { X.running = r; X.compiling = false; } },
     mayCompile, violation: tellViolation,
     event: (name, type, init) => makeEvent(win[name], type, init),
     get document() { return document; },
+    /** A "secure context": brought safely, like all the pages around it. A page without an address of its own is like the one that made it. */
+    secure() { const d = S(document); if (d.maker?.view && !S(d.maker.view).dead) return S(d.maker.view).api.secure(); if (frame?.worker && d.url.startsWith('data:')) return frame.secure; const u = /^(?:about|data|blob):/.test(d.url) ? (d.fallbackBase?.startsWith('data:') ? originOf(d) : d.fallbackBase ?? originOf(d)) : d.url; if (d.url.startsWith('about:') && frame?.parent && !S(frame.parent).dead) return S(frame.parent).api.secure(); return /^(?:https|file):|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(u) && (!frame?.parent || frame.worker || S(frame.parent).dead || S(frame.parent).api.secure()); },
     storage: storageOf, navigate, moved: movedTo, toFragment, remember: (state) => { S(history).state = structuredClone(state); },
     open(id, url, contentType) { X.makers.set(id, makeWrapper); document = wrap(id); const s = S(document); s.url = url; s.view = win; s.readyState = 'loading'; s.contentType = contentType; S(history).state = null; return win; },
   },
@@ -612,7 +614,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     self: () => me, parent: () => (frame?.parent ? windowSeenBy(S(document), frame.parent) : me), frames: () => me, length: () => childFrames(S(document)).length, event: () => S(win).event, performance: () => performance, screen: () => screen, visualViewport: () => visualViewport, scheduler: () => scheduler,
     innerWidth: () => size(0), innerHeight: () => size(1), outerWidth: () => size(0), outerHeight: () => size(1), devicePixelRatio: () => 1,
     scrollX: () => hScroll(null)[0], scrollY: () => hScroll(null)[1], pageXOffset: () => hScroll(null)[0], pageYOffset: () => hScroll(null)[1], screenX: () => place(2), screenY: () => place(3),
-    screenLeft: () => place(2), screenTop: () => place(3), locationbar: bar('location'), menubar: bar('menu'), personalbar: bar('personal'), scrollbars: bar('scroll'), statusbar: bar('status'), toolbar: bar('tool'), origin: () => location.origin, clientInformation: () => navigator,
+    screenLeft: () => place(2), screenTop: () => place(3), locationbar: bar('location'), menubar: bar('menu'), personalbar: bar('personal'), scrollbars: bar('scroll'), statusbar: bar('status'), toolbar: bar('tool'), origin: () => originText(S(document)), clientInformation: () => navigator,
   };
   for (const k in replaceable) {
     oDefine(win, k, { get: replaceable[k], set(v) { oDefine(win, k, { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
@@ -620,7 +622,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   let status = '';
   const plain = {
     history: [() => history], navigator: [() => navigator], customElements: [() => registry], localStorage: [() => storageOf('local')], sessionStorage: [() => storageOf('session')],
-    frameElement: [() => (frame?.element && reaches(S(document), docState(frame.element)) && !S(win).dead ? frame.element.self : null)], closed: [() => S(win).api.closed()], isSecureContext: [() => /^(https|file):|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(S(document).url)], opener: [() => { const o = S(win).api.opener(); return o === null ? null : windowSeenBy(S(document), o); }, (v) => { if (v === null) { const h = tabHolder(win); if (h) h.opener = null; } else oDefine(win, 'opener', { value: v, writable: true, enumerable: true, configurable: true }); }],
+    frameElement: [() => (frame?.element && reaches(S(document), docState(frame.element)) && !S(win).dead ? frame.element.self : null)], closed: [() => S(win).api.closed()], isSecureContext: [() => S(win).api.secure()], opener: [() => { const o = S(win).api.opener(); return o === null ? null : windowSeenBy(S(document), o); }, (v) => { if (v === null) { const h = tabHolder(win); if (h) h.opener = null; } else oDefine(win, 'opener', { value: v, writable: true, enumerable: true, configurable: true }); }],
     name: [() => (S(win).dead ? '' : holderName(tabHolder(win))), (v) => { const t = str(v); if (!S(win).dead) tabHolder(win).targetName = t; }],
     originAgentCluster: [() => originOf(S(document)).startsWith('null:') || !!S(document).keyed],
     status: [() => status, (v) => { status = str(v); }], crossOriginIsolated: [() => false],
@@ -704,7 +706,7 @@ function planRefresh(d) {
     if (!m || (m[1] === '' && !/^[\t\n\f\r ]*\./.test(text))) continue;
     let to = m[2].replace(/^url[\t\n\f\r ]*=[\t\n\f\r ]*/i, '');
     if (/^['"]/.test(to)) { const q = to[0], end = to.indexOf(q, 1); to = end > 0 ? to.slice(1, end) : to.slice(1); }
-    const u = to === '' ? d.url : hResolve(to, baseUrl(d));
+    const u = to === '' ? d.url : docResolve(to, d);
     if (u === null || u.startsWith('javascript:') || (d.sandbox && !d.sandbox.has('allow-scripts'))) return;
     const w = d.view;
     addTimer(() => { if (!S(w).dead && S(S(w).api.document) === d) S(w).api.navigate(u, true, { by: d, reload: u === d.url }); }, +m[1] * 1000, false, []);
@@ -715,6 +717,8 @@ function planRefresh(d) {
 function stopLoading(w) {
   const h = tabHolder(w), d = S(S(w).api.document);
   if (h.going) { X.frames.delete(h.going.id); h.going.stop?.(); h.going = null; }
+  // What has come of the page is all of it.
+  if (d.feed && !d.feed.over) { d.feed.drop(); hGotEnd(d.feed.id); d.feed = undefined; }
   stopFiles(d);
   for (const f of childFrames(d)) stopLoading(f.frame);
 }
@@ -723,25 +727,39 @@ function pageState(id, state) {
   X.version++;
   if (state === 'interactive') {
     findTarget(d);
+    const time = (name) => { if (w && !S(w).dead) S(w).api.time(name); };
+    time('domInteractive');
     d.readyState = 'interactive';
     fireOn(d.self, 'readystatechange');
   } else if (state === 'loaded') {
+    if (w && !S(w).dead) S(w).api.time('domContentLoadedEventStart');
     fireOn(d.self, 'DOMContentLoaded', { bubbles: true });
+    if (w && !S(w).dead) S(w).api.time('domContentLoadedEventEnd');
     if (w && !S(w).dead) addTimer(() => firstFocus(d), 0, false, []);
   }
   else {
+    if (w && !S(w).dead) S(w).api.time('domComplete');
     d.readyState = 'complete';
     fireOn(d.self, 'readystatechange');
     if (!w || S(w).dead) return;
+    S(w).api.time('loadEventStart');
     dispatch(S(w), w, makeEvent(Event, 'load'), d.self);
-    if (!S(w).dead) fireOn(w, 'pageshow');
+    if (!S(w).dead) S(w).api.time('loadEventEnd');
+    if (!S(w).dead) dispatch(S(w), w, S(w).api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: false }), d.self);
     d.whole = true;
     if (!S(w).dead) planRefresh(d);
   }
 }
+if (!frame) pageBegins(null, hBegan() ?? hNow(), 'navigate');
 if (!frame) {
   const on = (name, f) => hOn(name, (...a) => { if (X.freshTxs) endFresh(); return f(...a); });
-  on('prepare', (id) => { X.version++; return prepareScript(S(wrap(id)), true) === 'now'; });
+  on('prepare', (id, doc) => {
+    X.version++;
+    const s = S(wrap(id));
+    // (One that was taken to another document before its end was read never runs.)
+    if (docState(s).id !== doc && connected(s)) { s.started = true; return false; }
+    return prepareScript(s, true) === 'now';
+  });
   on('parsed', withReactions(parsed));
   const then = Promise.prototype.then, ran = [];
   // `docId` = the document that the script was prepared for: one that moved to another since then does not run.
@@ -821,6 +839,14 @@ if (!frame) {
   on('networkStart', networkStart);
   on('networkData', networkData);
   on('networkEnd', networkEnd);
+  on('freeze', () => {
+    const t = X.tab;
+    if (S(win).dead || !mayKeep(t)) return false;
+    unloadWindow(win, true);
+    freezeWindow(win);
+    return true;
+  });
+  on('thaw', () => { if (S(win).frozen) comeBack(win); });
   on('go', (d) => moveBy(X.tab, d));
   on('resource', resourceLoaded);
   on('socket', socketEvent);

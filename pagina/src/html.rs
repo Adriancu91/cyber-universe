@@ -5,6 +5,7 @@
 use crate::{encoding, entity_table};
 use crate::tree::*;
 use alloc::borrow::ToOwned;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -20,6 +21,12 @@ pub struct Parser {
     mode: Mode,
     head: Option<Node>,
     done: bool,
+    /// More of the text will come (`feed`).
+    open: bool,
+    /// The last piece ended with a CR: a LF that follows belongs to it.
+    cr: bool,
+    /// After `<plaintext>`: all the rest is text.
+    plain: bool,
     text: String,
     last_closed: Closed,
     /// (place, line) of the text of the last script.
@@ -94,23 +101,78 @@ fn lower(s: &str) -> String {
     s.to_ascii_lowercase()
 }
 
+/// A tag with a file of its own, found by `ahead`: its name ("svg:…" inside `<svg>`, "/picture" for the end of one) and
+/// its attributes.
+pub type Ahead = (String, Vec<(String, String)>);
+
+/// Looks through text that the parser has not reached yet (HTML 13.2.6.4.7 "speculative HTML parsing"), without making
+/// anything of it: the tags that bring files, and those that say how.
+pub fn ahead(text: &str) -> Vec<Ahead> {
+    let mut p = Parser::new(text, 0, None);
+    let mut out = Vec::new();
+    // For each open `template`: does its content count (`shadowrootmode`)?
+    let mut templates: Vec<bool> = Vec::new();
+    // Inside `<svg>` / `<math>`.
+    let mut foreign = "";
+    while p.pos < p.src.len() {
+        if p.src[p.pos] != '<' {
+            p.pos += 1;
+            continue;
+        }
+        let at = p.pos;
+        match p.tag() {
+            Some(Token::Start(t)) => {
+                let name = t.name.as_str();
+                let shown = templates.iter().all(|x| *x);
+                let raw = matches!(name, "script" | "style" | "textarea" | "title" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript");
+                if !foreign.is_empty() {
+                    if BREAKOUT.contains(&name) || name == "font" && t.attrs.iter().any(|a| matches!(a.0.as_str(), "color" | "face" | "size")) {
+                        foreign = "";
+                    } else {
+                        if foreign == "svg" && shown && matches!(name, "script" | "image") {
+                            out.push((format!("svg:{name}"), t.attrs));
+                        }
+                        continue;
+                    }
+                }
+                match name {
+                    "svg" | "math" if !t.self_closing => foreign = if name == "svg" { "svg" } else { "math" },
+                    "plaintext" => break,
+                    "template" => templates.push(t.attrs.iter().any(|a| a.0 == "shadowrootmode" && matches!(a.1.to_ascii_lowercase().as_str(), "open" | "closed"))),
+                    // (What is said about the whole page does not count inside a shadow tree.)
+                    "base" | "meta" if !templates.is_empty() => {}
+                    "script" | "link" | "img" | "image" | "picture" | "source" | "video" | "input" | "base" | "meta" if shown => {
+                        let name = if name == "image" { "img" } else { name };
+                        out.push((name.into(), t.attrs));
+                    }
+                    _ => {}
+                }
+                if raw {
+                    let end: Vec<char> = ("</".to_string() + &t.name).chars().collect();
+                    let rest = &p.src[p.pos..];
+                    match rest.windows(end.len()).position(|w| w[0] == '<' && w.iter().zip(&end).all(|(a, b)| a.eq_ignore_ascii_case(b))) {
+                        Some(i) => p.pos += i,
+                        None => break,
+                    }
+                }
+            }
+            Some(Token::End(n)) => match n.as_str() {
+                "template" => {
+                    templates.pop();
+                }
+                "svg" | "math" => foreign = "",
+                "picture" => out.push(("/picture".into(), Vec::new())),
+                _ => {}
+            },
+            _ => p.pos = p.pos.max(at + 1),
+        }
+        p.text.clear();
+    }
+    out
+}
+
 impl Parser {
     pub fn new(text: &str, doc: Node, frag: Option<(Node, (String, String))>) -> Self {
-        let mut src: Vec<char> = Vec::with_capacity(text.len());
-        let mut it = text.chars().peekable();
-        while let Some(c) = it.next() {
-            if c == '\r' {
-                if it.peek() == Some(&'\n') {
-                    it.next();
-                }
-                src.push('\n');
-            } else {
-                src.push(c);
-            }
-        }
-        if src.first() == Some(&'\u{feff}') {
-            src.remove(0);
-        }
         let mode = match &frag {
             // The inside of `<html>`: a head and a body.
             Some((_, (ns, name))) if ns == HTML_NS && name == "html" => Mode::BeforeHead,
@@ -118,7 +180,32 @@ impl Parser {
             None => Mode::Initial,
         };
         let part = mode == Mode::InBody;
-        Parser { src, pos: 0, doc, part, frag, stack: Vec::new(), mode, head: None, done: false, text: String::new(), last_closed: Closed::default(), script_at: (0, 1), points: Vec::new(), blocked: false, max_depth: 512 }
+        let mut new = Parser { src: Vec::new(), pos: 0, doc, part, frag, stack: Vec::new(), mode, head: None, done: false, open: false, cr: false, plain: false, text: String::new(), last_closed: Closed::default(), script_at: (0, 1), points: Vec::new(), blocked: false, max_depth: 512 };
+        new.feed(text, true);
+        new
+    }
+
+    /// The next piece of the text; `last` = there is no other.
+    pub fn feed(&mut self, text: &str, last: bool) {
+        let before = self.src.len();
+        self.src.reserve(text.len());
+        for c in text.chars() {
+            match c {
+                '\n' if self.cr => {}
+                '\r' => self.src.push('\n'),
+                c => self.src.push(c),
+            }
+            self.cr = c == '\r';
+        }
+        // (The places where scripts write are counted from the end.)
+        let more = self.src.len() - before;
+        self.points.iter_mut().for_each(|p| *p += more);
+        self.open = !last;
+    }
+
+    /// What has not been read yet.
+    pub fn rest(&self) -> &[char] {
+        self.src.get(self.pos..).unwrap_or(&[])
     }
 
     /// The line on which the script that it has stopped at begins.
@@ -147,6 +234,10 @@ impl Parser {
             }
         }
         while !self.done {
+            if self.open && !self.whole() {
+                self.flush(p);
+                return ParserStop::More;
+            }
             if self.pos >= self.src.len() {
                 self.flush(p);
                 self.finish(p);
@@ -208,6 +299,7 @@ impl Parser {
             rest.get(from..).and_then(|r| r.windows(w.len()).position(|x| x.iter().zip(&w).all(|(a, b)| a.eq_ignore_ascii_case(b)))).map(|i| i + from)
         };
         match (rest.first(), rest.get(1)) {
+            (Some(_), _) if self.plain => true,
             (None, _) | (Some('<'), None) => false,
             (Some('<'), Some('!')) if self.starts("<!--") => has(2, "-->").or_else(|| has(4, "--!>")).is_some(),
             (Some('<'), Some('!')) if self.starts("<![CDATA[") => has(9, "]]>").is_some(),
@@ -261,6 +353,12 @@ impl Parser {
     }
 
     fn step<P: Pagina>(&mut self, p: &mut P) -> Option<Node> {
+        if self.plain {
+            let rest: String = self.src[self.pos..].iter().collect();
+            self.pos = self.src.len();
+            self.add_text(p, &rest.replace('\0', "\u{fffd}"));
+            return None;
+        }
         let c = self.peek(0)?;
         if c != '<' {
             let start = self.pos;
@@ -645,7 +743,8 @@ impl Parser {
             let integration = (o.ns == SVG_NS && matches!(o.name.as_str(), "foreignObject" | "desc" | "title"))
                 || (o.ns == MATHML_NS && matches!(o.name.as_str(), "mi" | "mo" | "mn" | "ms" | "mtext") && !matches!(name, "mglyph" | "malignmark"));
             if !integration {
-                if !BREAKOUT.contains(&name) {
+                let out = BREAKOUT.contains(&name) || name == "font" && t.attrs.iter().any(|a| matches!(a.0.as_str(), "color" | "face" | "size"));
+                if !out {
                     let n = if o.ns == SVG_NS { svg_name(name) } else { name.to_string() };
                     self.open_ns(p, o.ns, &n, &t.attrs);
                     if t.self_closing {
@@ -797,9 +896,7 @@ impl Parser {
                 self.raw_text(p, name, false);
             }
             "plaintext" => {
-                let rest: String = self.src[self.pos..].iter().collect();
-                self.pos = self.src.len();
-                self.add_text(p, &rest);
+                self.plain = true;
             }
             "pre" | "listing" if self.peek(0) == Some('\n') => self.pos += 1,
             _ => {}

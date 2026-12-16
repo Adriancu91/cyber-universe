@@ -285,7 +285,7 @@ function inserted(ids, parent) {
     const s = S(wrap(id));
     if (s.local === 'script') runInsertedScript(s);
     else if (s.local === 'details') detailsArrived(s, false);
-    else if (s.local === 'link') linkChanged(s);
+    else if (ALL && (s.local === 'link' || s.local === 'input' || s.local === 'video' || s.local === 'image')) fileArrived(s);
     else if (s.local === 'object' || s.local === 'embed') { if (isPlug(s)) plugChanged(s); }
     else if (connected(s)) createFrame(s);
   }

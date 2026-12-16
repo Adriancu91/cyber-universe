@@ -58,6 +58,8 @@ enum Simple {
     Is(Box<List>),
     Has(Box<List>),
     Lang(Vec<String>),
+    /// `:dir(rtl)` (`true`), `:dir(ltr)`.
+    Dir(bool),
     Target,
     Link,
     Checked,
@@ -474,8 +476,11 @@ impl Parser {
                     Simple::Mark(format!("state:{}", encoded(&name)))
                 }
                 "dir" => {
-                    self.ident()?;
-                    Simple::Never
+                    match self.ident()?.to_ascii_lowercase().as_str() {
+                        "rtl" => Simple::Dir(true),
+                        "ltr" => Simple::Dir(false),
+                        _ => Simple::Never,
+                    }
                 }
                 "host" | "host-context" => {
                     self.ws();
@@ -925,6 +930,7 @@ impl Simple {
                     r == "*" || (!r.is_empty() && lang.get(..r.len()).is_some_and(|h| h.eq_ignore_ascii_case(r)) && matches!(lang.as_bytes().get(r.len()), None | Some(b'-')))
                 })
             }
+            Simple::Dir(rtl) => right_to_left(p, el) == *rtl,
             Simple::Target => cx.target == Some(el),
             Simple::Link => p.namespace(el) == HTML_NS && matches!(p.local_name(el), "a" | "area") && attr(p, el, "href").is_some(),
             Simple::Checked => {
@@ -1026,4 +1032,65 @@ pub fn describe(text: &str) -> String {
         s += "…";
     }
     s.to_string()
+}
+
+/// Is this character of a script written from right to left (`Some(true)`), from left to right, or neither? By the blocks of
+/// Unicode: enough for the first strong character of a text.
+fn strong(c: char) -> Option<bool> {
+    let n = c as u32;
+    if matches!(n, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF) {
+        return if c.is_alphabetic() { Some(true) } else { None };
+    }
+    if n == 0x200F { Some(true) } else if c.is_alphabetic() || n == 0x200E { Some(false) } else { None }
+}
+
+/// The direction of an element (HTML 3.2.6.4, "the directionality"): `true` = from right to left.
+pub fn right_to_left<P: Pagina + ?Sized>(p: &P, el: Node) -> bool {
+    let mut m = Some(el);
+    while let Some(x) = m {
+        if p.namespace(x) == HTML_NS {
+            let (name, dir) = (p.local_name(x), attr(p, x, "dir").map(str::to_ascii_lowercase));
+            match dir.as_deref() {
+                Some("rtl") => return true,
+                Some("ltr") => return false,
+                Some("auto") => return first_strong(p, x, name).unwrap_or(false),
+                _ if name == "bdi" => return first_strong(p, x, name).unwrap_or(false),
+                _ if name == "input" && attr(p, x, "type").is_some_and(|t| t.eq_ignore_ascii_case("tel")) => return false,
+                _ => {}
+            }
+        }
+        m = parent_el(p, x);
+    }
+    false
+}
+
+/// The direction of the text of an element, after its first strong character.
+fn first_strong<P: Pagina + ?Sized>(p: &P, el: Node, name: &str) -> Option<bool> {
+    let of = |t: &str| t.chars().find_map(strong);
+    if name == "input" {
+        let kind = attr(p, el, "type").unwrap_or("text").to_ascii_lowercase();
+        let no = ["checkbox", "radio", "number", "range", "color", "date", "datetime-local", "month", "week", "time", "file", "image"];
+        return if no.contains(&kind.as_str()) { None } else { p.field_text(el).or_else(|| attr(p, el, "value")).and_then(of) };
+    }
+    if let Some(t) = p.field_text(el).filter(|_| name == "textarea") {
+        return of(t);
+    }
+    let mut n = p.first_child(el);
+    while let Some(x) = n {
+        match p.kind(x) {
+            Some(NodeKind::Text | NodeKind::CData) => {
+                if let Some(d) = of(p.data(x)) {
+                    return Some(d);
+                }
+            }
+            // What has a direction of its own does not count.
+            Some(NodeKind::Element) if p.namespace(x) == HTML_NS && (matches!(p.local_name(x), "bdi" | "script" | "style" | "textarea") || attr(p, x, "dir").is_some_and(|d| ["ltr", "rtl", "auto"].contains(&d.to_ascii_lowercase().as_str()))) => {
+                n = next_skipping(p, x, el);
+                continue;
+            }
+            _ => {}
+        }
+        n = next_in_tree(p, x, el);
+    }
+    None
 }

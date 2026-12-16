@@ -12,8 +12,8 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-15 | `fetch`, `XMLHttpRequest`, `Blob`, `FormData`, fluxurile (`src/js/70`) | WHATWG Fetch, XHR, Streams (o parte mică), W3C File API, Subresource Integrity | CC BY 4.0; W3C | algoritmii |
 | 2026-12-15 | `src/selectors.rs` | W3C Selectors 4, CSS Syntax 3 | W3C | gramatica și potrivirea |
 | 2026-12-15 | `src/html.rs`, `src/xml.rs`, `src/serialize.rs` (doar pentru arborele de probă și `innerHTML` citit) | WHATWG HTML (analiza simplificată), W3C XML 1.0, Namespaces, DOM Parsing | CC BY 4.0; W3C | algoritmii, simplificați |
-| 2026-12-15 | `src/encoding_tables.rs`, generat de `tools/gen_encodings.py` | tabelele Unicode Consortium, prin codificările din Python | Unicode License; PSF | date generate |
-| 2026-12-15 | `src/encoding.rs` (numele codificărilor) | WHATWG Encoding | CC BY 4.0 | lista de nume |
+| 2026-12-16 | `src/encoding_tables.rs` și `src/encoding_cjk.rs`, generate de `tools/gen_encodings.py` și `tools/gen_encodings_cjk.py` | fișierele „index” ale standardului WHATWG Encoding (encoding.spec.whatwg.org, data 2024-09-18; identificatorii lor sunt în fișierul generat) | BSD 3-clause (textul licenței e la începutul fișierelor) | date generate: ce semn are fiecare număr |
+| 2026-12-15, 2026-12-16 | `src/encoding.rs` | WHATWG Encoding; căutarea codificării în primele rânduri: WHATWG HTML | CC BY 4.0 | lista de nume; pașii de citire și de scriere ai fiecărei codificări |
 | 2026-12-15 | `src/sha2.rs` | FIPS 180-4 | domeniu public | algoritmul; constantele se calculează din numere prime |
 | 2026-12-15 | testele | web-platform-tests, commit `77889c94` | BSD 3-clause | doar rulate, nu copiate în hub |
 | 2026-12-15 | `src/js/45-xpath.js` | W3C XPath 1.0; partea `document.evaluate` din WHATWG DOM | W3C; CC BY 4.0 | gramatica și funcțiile |

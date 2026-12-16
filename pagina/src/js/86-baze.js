@@ -852,7 +852,7 @@ function closeConnection(s) { s.closing = true; closeIfIdle(s); }
 /** A connection is closed when its transactions are over; somebody may wait for that. */
 function closeIfIdle(s) {
   if (!s.closing || s.db.txs.some((t) => t.conn === s)) return;
-  if (s.db.open.delete(s)) s.db.waiter?.();
+  if (s.db.open.delete(s)) { S(win).talks--; s.db.waiter?.(); }
 }
 
 /** The next request to open or delete the database `db` (one at a time). */
@@ -926,9 +926,10 @@ function openDatabase(db, wanted, r) {
   }) && S(self);
   connections.add(c);
   const ready = () => { r.done = true; r.result = self; r.error = null; tell(r, newEvent(Event, 'success')); workDone(db); };
-  if (db.version === version) { db.open.add(c); ready(); return; }
+  if (db.version === version) { S(win).talks = (S(win).talks ?? 0) + 1; db.open.add(c); ready(); return; }
   const old = db.version;
   whenAlone(db, old, version, r, () => {
+    S(win).talks = (S(win).talks ?? 0) + 1;
     db.open.add(c);
     db.upgrading = true; db.before = old;
     const tx = newTransaction(c, 'versionchange', new Map([...db.stores.values()].map((t) => [t, t])), 'default');

@@ -15,6 +15,8 @@ function baseUrl(doc) {
   for (const id of hByTag(doc.id, 'base', HTML, true)) { const h = hAttr(id, 'href'); if (h !== null) { const u = hResolve(h, own); return u === null || /^(?:data|javascript):/.test(u) || (X.policed && baseStops(doc, u)) ? own : u; } }
   return own;
 }
+/** The address `u` as document `d` means it: its query in the encoding of the page. */
+const docResolve = (u, d) => hResolve(u, baseUrl(d), d.charset);
 const firstOf = (id, name) => { for (const c of elementChildren(id)) { const n = hName(c); if (n[0] === HTML && n[2] === name) return c; } return null; };
 const rootElement = (s) => elementChildren(s.id)[0] ?? null;
 const htmlElement = (s) => { const r = rootElement(s); if (r === null) return null; const n = hName(r); return n[0] === HTML && n[2] === 'html' ? r : null; };
@@ -244,6 +246,8 @@ const writable = (s) => reading(s) && s.parserScript > 0;
 function openForWriting(s) {
   // The parser of the page, if it still had something to read, stops here.
   hStopDoc(s.id);
+  s.feed?.drop();
+  s.feed = undefined;
   if (s.view && !S(s.view).dead) {
     const h = tabHolder(s.view);
     if (h.going) { X.frames.delete(h.going.id); h.going.stop?.(); h.going = null; }
@@ -615,7 +619,7 @@ function prepareScript(s, parser) {
   if (src === null && X.policed && inlineStops(doc, s, 'script', text)) return false;
   if (src !== null) {
     if (map || src === '') return wrong();
-    const u = hResolve(src, url);
+    const u = hResolve(src, url, doc.charset);
     if (u === null) return wrong();
     url = u;
   } else if (map) {
@@ -635,4 +639,9 @@ function startScript(s, parser) {
   doc.currentScript = rootState(s).host ? null : s.self;
   if (parser) doc.parserScript = (doc.parserScript ?? 0) + 1;
   try { S(doc.view).api.run(childText(s), undefined, undefined, scriptTag(s)); } finally { doc.currentScript = before; if (parser && doc.parserScript > 0) doc.parserScript--; }
+}
+
+// The old colours of the page, kept on its `<body>`.
+for (const [prop, attr] of [['fgColor', 'text'], ['bgColor', 'bgcolor'], ['linkColor', 'link'], ['vlinkColor', 'vlink'], ['alinkColor', 'alink']]) {
+  mixin([Document], { get [prop]() { const { body } = D(this).self; return body === null || S(body).local !== 'body' ? '' : hAttr(S(body).id, attr) ?? ''; }, set [prop](v) { const { body } = D(this).self; if (body !== null && S(body).local === 'body') changeAttr(S(body), null, null, attr, strNullEmpty(v)); } });
 }

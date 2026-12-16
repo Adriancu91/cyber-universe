@@ -2,8 +2,8 @@
 
 - **De unde vine:** îl scrie agentul **Navigator** în hub (`Adriancu91/Cyber-hub`, dosarul `navigator/js/`), de la zero,
   după standardul ECMA-262. Sesiunea OS îl copiază aici la fiecare PREDARE, **neschimbat** (afară de acest README).
-  Copia de acum: hub `53490b2c4` (a unsprezecea predare; test262 48 954 / 48 974 după Navigator, nerulat de noi), unită în P6-503 (16 dec 2026);
-  înainte: `1da6f8b0b` (a zecea), P6-502; `293b2b52c` (a noua), P6-493; `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
+  Copia de acum: hub `f10d8287d` (a douăsprezecea predare; test262 48 954 / 48 974 după Navigator, nerulat de noi), unită în P6-504 (16 dec 2026);
+  înainte: `53490b2c4` (a unsprezecea), P6-503; `1da6f8b0b` (a zecea), P6-502; `293b2b52c` (a noua), P6-493; `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
   Nu se modifică aici: o reparație se cere agentului Navigator (în hub, la C-199), ca predarea următoare să o aducă.
 - **Ce face:** parserul (scripturi și module), compilatorul la cod intermediar și mașina cu cadre explicite (buget de
   pași, limită de adâncime, limită de memorie: un script stricat nu poate opri gazda), obiectele de bază ale limbajului
@@ -20,7 +20,7 @@
   `Engine::time_zone_changed`) și `load_module_source`. Tabelele de fusuri adaugă ~200 KB (după nota Navigatorului).
   Planul legării: `docs/PLAN-N3b.md` (propus de Navigator).
 - **Crate-ul vecin `pagina/` (`cyber_pagina`)** = pagina văzută din JavaScript (DOM, evenimente, `fetch`, cookie-uri, stocare),
-  tot de la Navigator, copiat neschimbat din `navigator/pagina/` (hub `53490b2c4`, P6-503); depinde doar de `js/`. Îl leagă de
+  tot de la Navigator, copiat neschimbat din `navigator/pagina/` (hub `f10d8287d`, P6-504); depinde doar de `js/`. Îl leagă de
   `web/` laboratorul (trăsătura `Pagina`, `pagina/README.md`); până atunci nu intră în OS.
 - **Cum se testează:**
   - testele proprii: `cd js && cargo test --release` (și în CI, pasul „Motorul JavaScript cyber_js”);

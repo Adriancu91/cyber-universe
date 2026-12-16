@@ -155,12 +155,96 @@ class BroadcastChannel extends EventTarget {
     if (!s.open) fail('InvalidStateError', 'The channel is closed');
     const data = structuredClone(message), origin = originText(S(document));
     X.channels = X.channels.filter((c) => c.open && !S(c.window).dead);
-    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin) addTimer(() => { if (c.open && !S(c.window).dead) S(c.window).api.broadcast(c, data, origin); }, 0, false, []);
+    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin) addTimer(() => {
+      const give = () => { if (c.open && !S(c.window).dead) S(c.window).api.broadcast(c, data, origin); };
+      // A page that was left does not hear it: it will be read again. Its workers hear it later.
+      if (S(c.window).frozen && (S(c.window).worker ? heldFor(c.window, give) : evict(c.window))) return;
+      give();
+    }, 0, false, []);
   }
   close() { S(this).open = false; }
 }
 handlerAccessors(BroadcastChannel.prototype, ['message', 'messageerror']);
 idl(BroadcastChannel);
+
+// ---- navigator.locks (W3C Web Locks): one page of a site at a time does something. X.locks: site → { held, queue }
+
+class Lock { constructor() { illegal(); } get name() { return S(this).name; } get mode() { return S(this).mode; } }
+idl(Lock, { expose: win.isSecureContext });
+class LockManager {
+  constructor() { illegal(); }
+  async request(name, options, callback = undefined) {
+    if (arguments.length < 2) few(2, arguments.length);
+    S(this);
+    const n = str(name), d = callback === undefined ? {} : dict(options), f = callback ?? options, mode = d.mode === undefined ? 'exclusive' : str(d.mode), steal = !!d.steal, now = !!d.ifAvailable, { signal } = d;
+    if (typeof f !== 'function') throw new TypeError('not a function');
+    if (mode !== 'exclusive' && mode !== 'shared') throw new TypeError(`'${mode}' is not a mode`);
+    if (signal !== undefined && !(branded(signal) && S(signal).algorithms)) throw new TypeError('not an AbortSignal');
+    const all = locksHere();
+    if (n.startsWith('-')) fail('NotSupportedError', 'Names that begin with "-" are kept for the browser');
+    if (steal && now) fail('NotSupportedError', 'steal and ifAvailable together');
+    if (steal && mode !== 'exclusive') fail('NotSupportedError', 'Only an exclusive lock can be stolen');
+    if (signal !== undefined && (steal || now)) fail('NotSupportedError', 'A signal cannot come with steal or ifAvailable');
+    if (signal?.aborted) throw signal.reason;
+    const r = { name: n, mode, f, all, win, client: (S(win).client ??= uuid()), done: Promise.withResolvers(), lock: null, over: false };
+    (S(win).locks ??= new Set()).add(r);
+    S(win).talks = (S(win).talks ?? 0) + 1;
+    if (S(win).locks.size === 1 && !S(win).locksEnd) S(win).ending.add((S(win).locksEnd = () => { for (const x of [...S(win).locks]) endLock(x); }));
+    if (signal !== undefined) addAbort(S(signal), () => { if (r.lock === null && !r.over) { endLock(r); r.done.reject(signal.reason); } });
+    addTimer(() => {
+      if (r.over) return;
+      if (steal) { for (const x of all.held.filter((h) => h.name === n)) { x.done.reject(new DOMException('The lock was taken by another request', 'AbortError')); endLock(x, false); } all.queue.unshift(r); }
+      else if (now && !free(all, r)) { r.over = true; forgetLock(r); addTimer(() => { try { r.done.resolve(rApply(f, undefined, [null])); } catch (x) { r.done.reject(x); } }, 0, false, []); return; }
+      else all.queue.push(r);
+      giveLocks(all);
+    }, 0, false, []);
+    return r.done.promise;
+  }
+  async query() {
+    S(this);
+    const all = locksHere(), seen = (l) => l.map(({ name, mode, client }) => ({ name, mode, clientId: client }));
+    await new Promise((ok) => addTimer(ok, 0, false, []));
+    return { held: seen(all.held), pending: seen(all.queue) };
+  }
+}
+idl(LockManager, { expose: win.isSecureContext });
+function locksHere() {
+  if (S(win).dead) fail('InvalidStateError', 'The page is gone');
+  const o = originOf(S(document));
+  if (o.startsWith('null:')) fail('SecurityError', 'This page has no locks');
+  X.locks ??= new Map();
+  if (!X.locks.has(o)) X.locks.set(o, { held: [], queue: [] });
+  return X.locks.get(o);
+}
+/** Can this request have its lock now? Nobody before it waits for the same name. */
+const free = (all, r) => !all.queue.some((x, i) => x !== r && x.name === r.name && (all.queue.indexOf(r) < 0 || i < all.queue.indexOf(r))) && !all.held.some((h) => h.name === r.name && (h.mode === 'exclusive' || r.mode === 'exclusive'));
+function giveLocks(all) {
+  for (const r of [...all.queue]) {
+    if (!free(all, r)) continue;
+    all.queue.splice(all.queue.indexOf(r), 1);
+    all.held.push(r);
+    r.lock = true;
+    S(r.win).api.holdLock(r);
+  }
+}
+S(win).api.holdLock = (r) => addTimer(() => {
+  if (r.over) return;
+  let out;
+  try { out = Promise.resolve(rApply(r.f, undefined, [brand(oCreate(Lock.prototype), { name: r.name, mode: r.mode })])); } catch (x) { out = Promise.reject(x); }
+  // (After the requests that its function has made.)
+  const end = () => S(win).api.task(() => { if (!r.over) endLock(r); });
+  out.then((v) => { end(); r.done.resolve(v); }, (x) => { end(); r.done.reject(x); });
+}, 0, false, []);
+function forgetLock(r) { if (S(r.win).locks.delete(r)) S(r.win).talks--; }
+/** A lock is given back, or a request is not wanted any more. */
+function endLock(r, next = true) {
+  if (r.over) return;
+  r.over = true;
+  forgetLock(r);
+  r.all.held = r.all.held.filter((x) => x !== r); r.all.queue = r.all.queue.filter((x) => x !== r);
+  if (next) giveLocks(r.all);
+}
+if (win.isSecureContext) member(Navigator, { get locks() { return (S(this).locks ??= brand(oCreate(LockManager.prototype), {})); } });
 
 // ---- crypto: random numbers and digests (keys and encryption are not here)
 

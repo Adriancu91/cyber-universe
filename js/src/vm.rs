@@ -7354,9 +7354,11 @@ pub fn enumerable(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> 
     if let Some(c) = args.first().and_then(slot_obj) {
         let key = vm.key("prototype");
         let proto = vm.obj(c).props.get(&key).and_then(|p| if let crate::object::Slot::Data(v) = &p.slot { slot_obj(v) } else { None });
-        for o in [Some(c), proto].into_iter().flatten() {
-            if let Some(o) = vm.obj_mut(o) {
-                o.props.make_enumerable(&["constructor", "prototype", "length", "name"]);
+        // (An interface may have a `name` or a `length` of its own.)
+        let but: [(Option<ObjId>, &[&str]); 2] = [(Some(c), &["prototype", "length", "name"]), (proto, &["constructor"])];
+        for (o, but) in but {
+            if let Some(o) = o.and_then(|o| vm.obj_mut(o)) {
+                o.props.make_enumerable(but);
             }
         }
     }

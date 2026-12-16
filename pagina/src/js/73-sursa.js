@@ -10,6 +10,7 @@ class EventSource extends EventTarget {
     Object.assign(s, { self: this, url: u[HREF], with: !!d.withCredentials, ready: 0, wait: 3000, lastId: '', stop: () => {}, timer: 0 });
     s.ending = () => closeSource(s);
     S(win).ending.add(s.ending);
+    S(win).talks = (S(win).talks ?? 0) + 1;
     connectSource(s);
   }
   get url() { return S(this).url; }
@@ -20,16 +21,16 @@ class EventSource extends EventTarget {
 handlerAccessors(EventSource.prototype, ['open', 'message', 'error']);
 idl(EventSource, { constants: { CONNECTING: 0, OPEN: 1, CLOSED: 2 } });
 
-function closeSource(s) { if (s.ready === 2) return; S(win).ending.delete(s.ending); s.ready = 2; timers.delete(s.timer); s.stop(); }
+function closeSource(s) { if (s.ready === 2) return; S(win).talks--; S(win).ending.delete(s.ending); s.ready = 2; timers.delete(s.timer); s.stop(); }
 function connectSource(s) {
   const headers = [['Accept', 'text/event-stream'], ['Cache-Control', 'no-cache']];
   // The id was read as UTF-8 and goes back the same way.
   if (s.lastId !== '') headers.push(['Last-Event-ID', latin1(utf8(s.lastId))]);
   s.stop = doFetch({ method: 'GET', url: s.url, headers, bytes: null, mode: 'cors', credentials: s.with ? 'include' : 'same-origin', redirect: 'follow', origin: originText(S(document)), simple: true }, (a) => {
     if (s.ready === 2) return;
-    if (a.error !== undefined) { if (a.policy) { S(win).ending.delete(s.ending); s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); } else reconnect(s); return; }
+    if (a.error !== undefined) { if (a.policy) { S(win).ending.delete(s.ending); S(win).talks--; s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); } else reconnect(s); return; }
     const mime = typeOf(a.headers);
-    if (a.status !== 200 || mime?.essence !== 'text/event-stream') { a.feed?.drop(); s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); return; }
+    if (a.status !== 200 || mime?.essence !== 'text/event-stream') { a.feed?.drop(); S(win).talks--; s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); return; }
     s.ready = 1;
     dispatch(s, s.self, makeEvent(Event, 'open'));
     const read = sourceReader(s, originOfUrl(a.url));

@@ -10,7 +10,7 @@
 //! With the WPT server started on this machine (`tools/SERVER_WPT.md`), `SERVER=1` takes everything from it: the pages,
 //! the scripts and the answers of its Python programs. While an answer is on its way the clock is the real one.
 //!
-//! The failed files, with reasons, go to `/tmp/wpt-rezultate/picate.txt`.
+//! The failed files, with reasons, go to `/tmp/wpt-rezultate/picate.txt` (`OUT=…` = another folder).
 
 #[path = "comun/inflate.rs"]
 mod inflate;
@@ -375,8 +375,9 @@ fn main() {
     for (t, o) in results.iter().filter(|r| !r.1.ok) {
         out.push_str(&format!("{t}\t{}/{}\t{}\n", o.sub.0, o.sub.1, o.why));
     }
-    let _ = std::fs::create_dir_all("/tmp/wpt-rezultate");
-    let _ = std::fs::write("/tmp/wpt-rezultate/picate.txt", out);
+    let folder = std::env::var("OUT").unwrap_or_else(|_| "/tmp/wpt-rezultate".into());
+    let _ = std::fs::create_dir_all(&folder);
+    let _ = std::fs::write(format!("{folder}/picate.txt"), out);
     let mut dirs: Vec<String> = results.iter().map(|r| r.0.rsplit_once('/').map_or("", |d| d.0).to_string()).collect();
     dirs.dedup();
     if dirs.len() > 1 {
@@ -476,11 +477,17 @@ fn one(t: &str) {
     };
     let address = format!("{scheme}://{}/{}", if scheme == "https" && server() { "web-platform.test:8443" } else { HOST }, t.replace(".any.js", ".any.html").replace(".window.js", ".window.html"));
     let mut headers = Vec::new();
+    let mut encoding = "UTF-8";
+    let began = now();
     let page_text = if server() {
         match fetch_file(&address) {
             Some((_, a)) if a.status == 200 => {
                 headers = a.headers;
-                String::from_utf8_lossy(&a.body).into_owned()
+                let kind = headers.iter().find(|h| h.0.eq_ignore_ascii_case("content-type")).map_or("", |h| h.1.as_str()).to_ascii_lowercase();
+                let charset = kind.split_once("charset=").map_or("", |c| c.1.split(';').next().unwrap_or("").trim().trim_matches('"'));
+                let (text, name) = cyber_pagina::encoding::file_text(&a.body, charset, !xml, "");
+                encoding = name;
+                text
             }
             _ => return println!("the server does not give this page"),
         }
@@ -496,6 +503,8 @@ fn one(t: &str) {
     // (`PROGRES.md` says how many tests pass only because of this.)
     tree.world.styled = std::env::var_os("NOSTYLE").is_none();
     tree.world.headers = headers;
+    tree.world.encoding = encoding.into();
+    tree.world.began = Some(began);
     tree.world.wires = server().then(Vec::new);
     tree.world.load = Some(load);
     // Like over a network: scripts and frames arrive one by one, while the page goes on.

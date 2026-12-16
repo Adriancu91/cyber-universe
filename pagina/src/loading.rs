@@ -6,6 +6,7 @@
 //! that only has `Pagina::load`, every answer comes at once.
 
 use crate::bridge::{Page, describe};
+use crate::encoding;
 use crate::local::is_local;
 use crate::sha2;
 use crate::tree::*;
@@ -44,6 +45,11 @@ pub(crate) enum News {
     Import { id: u32, url: String, kind: u8 },
     /// A file asked for by the hook `bring` (`Pagina::requests_all`).
     Got { id: u32, file: Option<Resource> },
+    /// The same for the page of a frame that is read as it comes: its address, the charset of its type, the encoding when
+    /// nobody says it; then its bytes, then the end.
+    Head { id: u32, url: String, charset: String, or: String },
+    Bytes { id: u32, bytes: Vec<u8> },
+    Done(u32),
     /// The turn of the `load` event of this document.
     Due(Node),
     /// The `load` event of this document waits for one more file / for one less.
@@ -111,6 +117,28 @@ enum What {
     Script(u32),
     Module(Key),
     Frame(u32, Node),
+    /// The beginning of the page of a frame is here (the number of its `Stream`).
+    Stream(u32, Node),
+}
+
+/// The page of a frame on its way.
+struct Stream {
+    id: u32,
+    token: u32,
+    parent: Node,
+    url: String,
+    charset: String,
+    or: String,
+    /// Not read yet: the beginning, until we know its encoding; later, half a character.
+    bytes: Vec<u8>,
+    /// Waits in `arrived` to be opened.
+    ready: bool,
+    doc: Option<Node>,
+    encoding: &'static str,
+    mode: u32,
+    done: bool,
+    /// The whole text, for a page engine that does not read in pieces.
+    whole: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -130,6 +158,10 @@ struct Reading {
     blocked: Option<u32>,
     /// The inline script that is ready, but waits for style sheets.
     ready: Option<(Node, String)>,
+    /// Its parser has read all that has come so far.
+    hungry: bool,
+    /// What was last looked at before its turn (`Page::look_ahead`).
+    looked: String,
     /// It is filled by `document.write`, not by its own parser.
     written: bool,
     /// Its `load` event is a task in the queue (`Some(false)`) that has come to its turn (`Some(true)`).
@@ -147,6 +179,7 @@ pub(crate) struct Loader {
     known: BTreeMap<Key, Known>,
     graphs: Vec<Graph>,
     readings: Vec<Reading>,
+    streams: Vec<Stream>,
     workers: u32,
     /// How many style sheets the scripts of a document wait for ("script-blocking style sheets").
     sheets: BTreeMap<Node, u32>,
@@ -170,13 +203,15 @@ impl<P: Pagina + 'static> Page<P> {
     /// (`loaded`); with a page engine without `Pagina::load_later`, the page is complete when this returns.
     pub fn load(&mut self) {
         let doc = self.page().document();
-        self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: None, ready: None, written: false, due: None });
+        self.hook("begin", &[]);
+        self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: None, ready: None, hungry: false, looked: String::new(), written: false, due: None });
         self.settle();
     }
 
     /// The answer to `Pagina::load_later`; `None` = it could not be brought.
     pub fn loaded(&mut self, id: u32, answer: Option<Resource>) {
         if let Some(what) = self.loader.asked.remove(&id) {
+            let answer = answer.map(|r| Resource { body: without_bom(r.body), ..r });
             self.loader.arrived.push_back((what, answer));
             self.settle();
         }
@@ -202,7 +237,7 @@ impl<P: Pagina + 'static> Page<P> {
     fn step(&mut self) -> bool {
         self.take_news();
         // Scripts first. The page of a frame waits until the documents already here have been read.
-        if let Some(i) = self.loader.arrived.iter().position(|a| !matches!(a.0, What::Frame(..))) {
+        if let Some(i) = self.loader.arrived.iter().position(|a| !matches!(a.0, What::Frame(..) | What::Stream(..))) {
             if let Some((what, r)) = self.loader.arrived.remove(i) {
                 self.arrive(what, r);
             }
@@ -248,7 +283,7 @@ impl<P: Pagina + 'static> Page<P> {
                     if how == How::Block {
                         match self.loader.readings.iter_mut().find(|r| r.doc == doc) {
                             Some(r) => r.blocked = Some(id),
-                            None => self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: Some(id), ready: None, written: true, due: None }),
+                            None => self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: Some(id), ready: None, hungry: false, looked: String::new(), written: true, due: None }),
                         }
                     }
                     self.loader.scripts.push(Script { id, el, doc, window, how, external, url: url.clone(), integrity: integrity.clone(), body: Body::Coming, tag, stamp: 0 });
@@ -284,9 +319,27 @@ impl<P: Pagina + 'static> Page<P> {
                 News::Stop { doc, window } => self.stop(doc, window),
                 News::End(doc) => {
                     self.loader.readings.retain(|r| r.doc != doc);
-                    self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Defer, blocked: None, ready: None, written: true, due: None });
+                    self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Defer, blocked: None, ready: None, hungry: false, looked: String::new(), written: true, due: None });
+                }
+                News::Head { id, url, charset, or } => {
+                    if let Some(What::Frame(token, parent)) = self.loader.asked.remove(&id) {
+                        self.loader.streams.push(Stream { id, token, parent, url, charset, or, bytes: Vec::new(), ready: false, doc: None, encoding: "", mode: 0, done: false, whole: None });
+                    }
+                }
+                News::Bytes { id, bytes } => {
+                    if let Some(s) = self.loader.streams.iter_mut().find(|s| s.id == id) {
+                        s.bytes.extend(bytes);
+                        self.stream_goes_on(id);
+                    }
+                }
+                News::Done(id) => {
+                    if let Some(s) = self.loader.streams.iter_mut().find(|s| s.id == id) {
+                        s.done = true;
+                        self.stream_goes_on(id);
+                    }
                 }
                 News::Got { id, file } => {
+                    self.loader.streams.retain(|s| s.id != id || s.doc.is_some());
                     if let Some(what) = self.loader.asked.remove(&id) {
                         self.loader.arrived.push_back((what, file));
                     }
@@ -320,8 +373,49 @@ impl<P: Pagina + 'static> Page<P> {
         }
     }
 
+    /// The parser of `doc` has something new to read.
+    pub(crate) fn loader_goes_on(&mut self, doc: Node) {
+        for r in self.loader.readings.iter_mut().filter(|r| r.doc == doc) {
+            r.hungry = false;
+        }
+    }
+
+    /// Something has come for a stream: its beginning is opened when we can know its encoding, the rest goes to its parser.
+    fn stream_goes_on(&mut self, id: u32) {
+        let Some(i) = self.loader.streams.iter().position(|s| s.id == id) else { return };
+        let s = &mut self.loader.streams[i];
+        let Some(doc) = s.doc else {
+            if !s.ready && (s.done || s.bytes.len() >= 1024 || s.bytes.len() > 2 && encoding::find(&s.bytes, &s.charset, false).0.is_some()) {
+                s.ready = true;
+                let what = What::Stream(id, s.parent);
+                self.loader.arrived.push_back((what, None));
+            }
+            return;
+        };
+        let mut t = String::new();
+        let n = encoding::decode_part(s.encoding, &s.bytes, false, s.done, &mut s.mode, &mut t).unwrap_or(s.bytes.len());
+        s.bytes.drain(..n);
+        let done = s.done;
+        if let Some(w) = &mut s.whole {
+            w.push_str(&t);
+            t = if done { core::mem::take(w) } else { String::new() };
+            if done {
+                self.page_mut().open_document(doc, &t);
+                self.loader_goes_on(doc);
+            }
+            t.clear();
+        } else if done || !t.is_empty() {
+            self.page_mut().parser_feed(doc, &t, done);
+            self.loader_goes_on(doc);
+        }
+        if done {
+            self.loader.streams.retain(|s| s.id != id);
+        }
+    }
+
     fn stop(&mut self, doc: Node, window: Option<u32>) {
         let l = &mut self.loader;
+        l.streams.retain(|s| s.doc != Some(doc) && s.parent != doc);
         l.readings.retain(|r| r.doc != doc);
         l.holds.remove(&doc);
         l.sheets.remove(&doc);
@@ -397,7 +491,7 @@ impl<P: Pagina + 'static> Page<P> {
                 let by = if mine().any(|g| matches!(g.owner, Owner::Worker(_))) { V::Bool(true) } else { el(mine().find_map(|g| if let Owner::Script(s) = g.owner { of(s) } else { None })) };
                 ("module", V::JsObject(key.0), V::Number(key.2 as f64), by)
             }
-            What::Frame(token, _) => ("frame", V::Number(*token as f64), V::Null, V::Null),
+            What::Frame(token, _) | What::Stream(token, _) => ("frame", V::Number(*token as f64), V::Null, V::Null),
         })
     }
 
@@ -465,6 +559,29 @@ impl<P: Pagina + 'static> Page<P> {
                     }
                 }
             }
+            What::Stream(id, parent) => {
+                let Some(i) = self.loader.streams.iter().position(|s| s.id == id) else { return };
+                let s = &mut self.loader.streams[i];
+                let (said, skip) = encoding::find(&s.bytes, &s.charset, true);
+                s.encoding = said.or_else(|| encoding::known(&s.or)).unwrap_or("windows-1252");
+                s.bytes.drain(..skip);
+                let (token, url, name) = (s.token, s.url.clone(), s.encoding);
+                let doc = match self.hook("frameOpen", &[V::Number(token as f64), V::Bool(true), V::String("text/html".into()), V::String(url), V::String(name.into())]) {
+                    V::Number(doc) => doc as Node,
+                    _ => {
+                        self.loader.streams.retain(|s| s.id != id);
+                        return;
+                    }
+                };
+                // (With a page engine that reads only whole texts, the reading begins at the end.)
+                let parts = self.page_mut().open_part(doc, "");
+                self.loader.readings.push(Reading { doc, parent: Some(parent), stage: Stage::Parse, blocked: None, ready: None, hungry: true, looked: String::new(), written: false, due: None });
+                if let Some(s) = self.loader.streams.iter_mut().find(|s| s.id == id) {
+                    s.doc = Some(doc);
+                    s.whole = (!parts).then(String::new);
+                }
+                self.stream_goes_on(id);
+            }
             What::Frame(token, parent) => {
                 let ok = r.is_some();
                 let r = r.unwrap_or(Resource { url: String::new(), content_type: "text/html".into(), body: String::new() });
@@ -473,7 +590,7 @@ impl<P: Pagina + 'static> Page<P> {
                 let plain = !self.page().is_html_document(doc) || r.content_type.is_empty() || r.content_type == "text/html";
                 let body = if plain { r.body } else { format!("<pre>{}</pre>", r.body.replace('&', "&amp;").replace('<', "&lt;")) };
                 self.page_mut().open_document(doc, &body);
-                self.loader.readings.push(Reading { doc, parent: Some(parent), stage: Stage::Parse, blocked: None, ready: None, written: false, due: None });
+                self.loader.readings.push(Reading { doc, parent: Some(parent), stage: Stage::Parse, blocked: None, ready: None, hungry: false, looked: String::new(), written: false, due: None });
             }
         }
     }
@@ -700,6 +817,11 @@ impl<P: Pagina + 'static> Page<P> {
         let id = V::Number(doc as f64);
         match stage {
             Stage::Parse => {
+                let waits = self.loader.sheets.get(&doc).is_some_and(|n| *n > 0) || r.blocked.is_some_and(|s| self.loader.scripts.iter().any(|x| x.id == s && matches!(x.body, Body::Coming)));
+                if (r.blocked.is_some() || r.ready.is_some()) && waits {
+                    self.look_ahead(i);
+                }
+                let r = &self.loader.readings[i];
                 if (r.blocked.is_some() || r.ready.is_some()) && self.loader.sheets.get(&doc).is_some_and(|n| *n > 0) {
                     return false;
                 }
@@ -729,9 +851,17 @@ impl<P: Pagina + 'static> Page<P> {
                 if written {
                     return false;
                 }
+                if self.loader.readings[i].hungry {
+                    return false;
+                }
                 let stop = self.page_mut().parser_resume(doc);
                 self.parsed();
                 match stop {
+                    ParserStop::More => {
+                        if let Some(r) = self.loader.readings.iter_mut().find(|r| r.doc == doc) {
+                            r.hungry = true;
+                        }
+                    }
                     ParserStop::End => {
                         if self.loader.declared {
                             self.loader.declared = self.hook("parsed", &[V::List(Vec::new()), V::Bool(true)]) == V::Bool(true);
@@ -742,7 +872,7 @@ impl<P: Pagina + 'static> Page<P> {
                     }
                     ParserStop::Script(n) => {
                         self.engine().new_task();
-                        if self.hook("prepare", &[V::Number(n as f64)]) == V::Bool(true) {
+                        if self.hook("prepare", &[V::Number(n as f64), id]) == V::Bool(true) {
                             // (What it says now is what runs, even if it changes while it waits.)
                             let mut t = String::new();
                             let mut c = self.page().first_child(n);
@@ -774,8 +904,8 @@ impl<P: Pagina + 'static> Page<P> {
             }
             Stage::Wait => {
                 let l = &self.loader;
-                let frame = |w: &What| matches!(w, What::Frame(_, p) if *p == doc);
-                if l.telling > 0 || l.scripts.iter().any(|s| s.doc == doc) || l.readings.iter().any(|r| r.parent == Some(doc)) || l.asked.values().any(frame) || l.arrived.iter().any(|a| frame(&a.0)) || l.workers > 0 || l.graphs.iter().any(|g| matches!(g.owner, Owner::Worker(_))) || l.holds.get(&doc).is_some_and(|n| *n > 0) {
+                let frame = |w: &What| matches!(w, What::Frame(_, p) | What::Stream(_, p) if *p == doc);
+                if l.telling > 0 || l.scripts.iter().any(|s| s.doc == doc) || l.readings.iter().any(|r| r.parent == Some(doc)) || l.asked.values().any(frame) || l.arrived.iter().any(|a| frame(&a.0)) || l.streams.iter().any(|s| s.parent == doc && s.doc.is_none()) || l.workers > 0 || l.graphs.iter().any(|g| matches!(g.owner, Owner::Worker(_))) || l.holds.get(&doc).is_some_and(|n| *n > 0) {
                     return false;
                 }
                 // What other pages were told before comes first.
@@ -799,6 +929,26 @@ impl<P: Pagina + 'static> Page<P> {
                 true
             }
         }
+    }
+
+    /// The parser has to wait: meanwhile the files named in the text that follows are asked for.
+    fn look_ahead(&mut self, i: usize) {
+        if !self.page().requests_all() {
+            return;
+        }
+        let doc = self.loader.readings[i].doc;
+        let Some(rest) = self.page().parser_rest(doc) else { return };
+        // (What was looked at already is not looked at again.)
+        if rest.is_empty() || self.loader.readings[i].looked.ends_with(&rest) {
+            return;
+        }
+        let found = crate::html::ahead(&rest);
+        self.loader.readings[i].looked = rest;
+        if !found.iter().any(|f| !matches!(f.0.as_str(), "base" | "meta" | "picture" | "/picture")) {
+            return;
+        }
+        let list = found.into_iter().map(|(name, attrs)| V::List(core::iter::once(name).chain(attrs.into_iter().flat_map(|(k, v)| [k, v])).map(V::String).collect())).collect();
+        self.hook("ahead", &[V::Number(doc as f64), V::List(list)]);
     }
 
     fn stage(&mut self, doc: Node, stage: Stage) {

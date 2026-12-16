@@ -62,6 +62,8 @@ pub enum NewNode<'a> {
 pub enum ParserStop {
     /// `</script>` of this element was read: the bridge runs it, then resumes the parser.
     Script(Node),
+    /// All that has come so far is read; the document is not complete (`Pagina::open_part`, `Page::more`).
+    More,
     End,
 }
 
@@ -222,6 +224,10 @@ pub trait Pagina {
     /// What a field holds now, when a script or the user has changed it: from here on this is shown, not what the
     /// attributes say (`None` = the attributes again). `checked` is for check boxes, radio buttons and options.
     fn set_field(&mut self, _el: Node, _value: Option<&str>, _checked: Option<bool>, _indeterminate: bool) {}
+    /// The last `value` of `set_field` (for `:dir()` of a field with `dir=auto`).
+    fn field_text(&self, _el: Node) -> Option<&str> {
+        None
+    }
     /// The last `checked` of `set_field`.
     fn field_checked(&self, _el: Node) -> Option<bool> {
         None
@@ -248,6 +254,19 @@ pub trait Pagina {
     fn parse_document(&mut self, doc: Node, text: &str) -> Result<(), String>;
     /// Starts reading `text` into the empty document `doc` of a frame; `parser_resume` does the work.
     fn open_document(&mut self, _doc: Node, _text: &str) {}
+    /// The same when only the beginning of the text is here: the rest comes with `parser_feed`, and the parser answers
+    /// `ParserStop::More` when it has nothing to read meanwhile. `false` = not supported: the text is then gathered and
+    /// given to `open_document` when it is complete.
+    fn open_part(&mut self, _doc: Node, _text: &str) -> bool {
+        false
+    }
+    /// The next piece of the text of a document opened with `open_part`; `last` = there is no other.
+    fn parser_feed(&mut self, _doc: Node, _text: &str, _last: bool) {}
+    /// What the parser of `doc` has here and has not read yet: while it waits for a script, the bridge looks for files that it
+    /// can ask for early. `None` = not supported.
+    fn parser_rest(&self, _doc: Node) -> Option<String> {
+        None
+    }
     /// Goes on reading document `doc` (the page or a frame) until a script has to run.
     fn parser_resume(&mut self, _doc: Node) -> ParserStop {
         ParserStop::End
@@ -356,6 +375,16 @@ pub trait Pagina {
     /// The headers with which the page came: its policies (`Referrer-Policy`, `sandbox` …) count from its first script.
     fn page_headers(&self) -> Vec<(String, String)> {
         Vec::new()
+    }
+    /// When the way to this page began (a click, an address), in the time of `now_ms`: `performance` counts from there.
+    /// `None` = now.
+    fn navigation_began(&self) -> Option<f64> {
+        None
+    }
+    /// The encoding in which the page came, by its name in the "Encoding" standard (`encoding::find` says it from the first
+    /// bytes): its forms and the queries of its links are written in it.
+    fn encoding(&self) -> String {
+        "UTF-8".into()
     }
     /// `true` = scripts, modules, frames, workers, images and style sheets come through `request` too, with the bridge's
     /// rules for all of them (redirects, CORS, `SameSite` cookies, referrer, types); `load` and `load_later` are then not

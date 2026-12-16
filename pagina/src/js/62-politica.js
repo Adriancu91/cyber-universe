@@ -272,7 +272,7 @@ function mediaArrived(s) {
   const d = docState(s), src = hAttr(s.id, 'src'), up = s.local === 'source' || s.local === 'track' ? hParent(s.id) : s.id, of = up === null ? '' : hName(up)[2];
   if (s.ns !== HTML || src === null || src === '' || (of !== 'video' && of !== 'audio') || s.mediaSeen === src || !connected(s) || !d.view) return;
   s.mediaSeen = src;
-  const u = hResolve(src, baseUrl(d));
+  const u = docResolve(src, d);
   if (u !== null && policyStops(d, { dest: s.local === 'track' ? 'track' : of }, hUrlParse(u, null), u)) addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []);
 }
 function policedNodes(ids) {

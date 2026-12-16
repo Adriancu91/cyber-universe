@@ -20,6 +20,7 @@ const entryAtStep = (hist, step) => { let e = null; for (const x of hist) if (x.
 function cutForward(t) {
   const cut = (list) => list.filter((e) => e.step <= t.at).map((e) => { if (e.nested) e.nested = e.nested.map(cut); return e; });
   eachHolder(t, (s) => { s.hist = cut(s.hist); });
+  if (t.kept?.size) dropUnreachable(t);
 }
 /** A holder shows something new: a step of its own, or in the place of its entry of now. */
 function record(s, replace, url, doc, more) {
@@ -54,6 +55,8 @@ function moveBy(t, d) {
 }
 /** Shows again a page that was left. */
 function goEntry(s, e) {
+  const kept = s.kept?.get(e.doc);
+  if (kept) { showKept(s, e, kept); return; }
   if (s.frame && e.text === undefined && e.url.split(/[?#]/)[0] === 'about:blank') { queueFrame(s, e.url, '', 'text/html', { by: holderDoc(s), entry: e }); return; }
   queueFrame(s, e.url, e.text ?? null, e.type ?? null, { by: e.by ?? holderDoc(s), entry: e });
 }
@@ -71,4 +74,89 @@ function startHistory(s) {
   }
   s.hist = [(s.entry = newEntry(up.entry?.step ?? t.at, 'about:blank', doc))];
   return null;
+}
+
+// ---- pages kept alive ("back / forward cache", HTML 7.4.2.3): a page that was left stops, with its frames and workers:
+// its timers stand still (`t.left` = what was left of them), what comes for it from the network waits in `frozen.held`. Going
+// back shows it again as it was. Each tab keeps its last pages: `kept`, number of the document → { w, entry }.
+
+const MAX_KEPT = 4;
+/** A window with everything that stops together with it. */
+function eachInside(w, f) { f(w); for (const x of S(w).workers ?? []) if (x.w && !S(x.w).dead) f(x.w); for (const c of childFrames(S(S(w).api.document))) eachInside(c.frame, f); }
+/** Can the page of a tab stay alive? Not while another window can reach it, or while something outside goes on talking to it. */
+function mayKeep(t) {
+  const d = S(S(t.frame).api.document);
+  if (!d.whole || d.failed || d.noStore || (d.feed && !d.feed.over) || t.opener || [X.tab, ...X.tabs].some((x) => x !== t && x.group === t.group)) return false;
+  let good = true;
+  eachInside(t.frame, (w) => { const s = S(w); if (s.talks > 0 || s.dead || (!s.worker && S(s.api.document).readyState !== 'complete')) good = false; });
+  for (const x of X.sockets.values()) if (x.ready !== 3 && topOf(x.window) === t.frame) good = false;
+  return good;
+}
+function freezeWindow(top) {
+  eachInside(top, (w) => { S(w).frozen = { held: [], top }; });
+  const now = hNow();
+  for (const t of timers.values()) if (S(t.win).frozen?.top === top) { t.left = Math.max(0, t.at - now); t.at = Infinity; }
+  X.windows = X.windows.filter((w) => !S(w).frozen);
+}
+function thawWindow(top) {
+  const now = hNow(), held = [];
+  eachInside(top, (w) => { const s = S(w); held.push(...s.frozen?.held ?? []); s.frozen = undefined; if (!s.worker) X.windows.push(w); });
+  for (const t of timers.values()) if (t.left !== undefined && !S(t.win).frozen) { t.at = now + t.left; t.left = undefined; planTimer(t.at, t); }
+  // In the order in which they came.
+  held.sort((a, b) => a[0] - b[0]);
+  for (const [, f] of held) f();
+}
+/** Something for a page that is stopped: it waits. `view` = its window. */
+function heldFor(view, f) {
+  const z = view ? S(view).frozen : undefined;
+  if (z === undefined) return false;
+  z.held.push([(X.heldCount = (X.heldCount ?? 0) + 1), f]);
+  return true;
+}
+/** The page of a tab is left, but stays. */
+function keepPage(t) {
+  const w = t.frame, list = (t.kept ??= new Map());
+  list.set(S(S(w).api.document).id, { w, entry: t.entry });
+  freezeWindow(w);
+  while (list.size > MAX_KEPT) dropKept(t, list.keys().next().value);
+}
+function dropKept(t, doc) {
+  const k = t.kept?.get(doc);
+  if (!k) return;
+  t.kept.delete(doc);
+  eachInside(k.w, (w) => { S(w).frozen = undefined; });
+  killWindow(k.w);
+}
+/** Nobody can come back any more to the pages whose entries are gone. */
+function dropUnreachable(t) { for (const doc of [...t.kept?.keys() ?? []]) if (!t.hist.some((e) => e.doc === doc)) dropKept(t, doc); }
+/** A page that must not go on as it was (a message came for it): it is read again when its turn comes. */
+function evict(w) { const { top } = S(w).frozen; for (const t of [X.tab, ...X.tabs]) for (const [doc, k] of t.kept ?? []) if (k.w === top) { dropKept(t, doc); return true; } return false; }
+function showKept(t, e, k) {
+  if (t.leaving) return;
+  if (t.going) { X.frames.delete(t.going.id); t.going.stop?.(); t.going = null; }
+  const old = t.frame;
+  t.leaving = true;
+  let stays = false;
+  try { askLeave(old); stays = mayKeep(t); unloadWindow(old, stays); } finally { t.leaving = false; }
+  if (t.gone) return;
+  // (The entry has changed already: this one belongs to the page that is left.)
+  if (stays) { const was = t.hist.findLast((x) => x.doc === S(S(old).api.document).id) ?? t.entry, now = t.entry; t.entry = was; keepPage(t); t.entry = now; } else { keepNested(t); killWindow(old); }
+  t.kept.delete(S(S(k.w).api.document).id);
+  t.entry = e;
+  for (const x of t.hist) if (x.doc === e.doc) x.nested = null;
+  holdWindow(t, k.w);
+  hTabShows(t.tab, S(S(k.w).api.document).id);
+  if (e !== k.entry) S(k.w).api.moved(e, k.entry);
+  comeBack(k.w);
+}
+function comeBack(w) {
+  const all = [];
+  eachInside(w, (x) => { if (!S(x).worker) all.push(x); });
+  for (const x of all) S(x).unloaded = false;
+  thawWindow(w);
+  for (const x of all.reverse()) {
+    const s = S(x), d = s.api.document;
+    if (!s.dead) dispatch(S(d), d, s.api.event('Event', 'visibilitychange', { bubbles: true }));
+    if (!s.dead) dispatch(s, x, s.api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: true }), d);
+  }
 }

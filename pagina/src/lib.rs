@@ -13,7 +13,10 @@ pub mod arbore;
 mod bridge;
 pub mod cache;
 pub mod cookies;
-mod encoding;
+pub mod encoding;
+#[rustfmt::skip]
+#[allow(long_running_const_eval)]
+mod encoding_cjk;
 mod encoding_tables;
 mod entity_table;
 mod importmap;

@@ -214,16 +214,20 @@ for (const X of [win.HTMLStyleElement, win.HTMLLinkElement]) {
 
 /** An image got another address: the page engine loads it, also when it is not in the page (`new Image()`). */
 function imageChanged(s) {
-  const src = hAttr(s.id, 'src'), set = hAttr(s.id, 'srcset'), before = s.image;
+  let src = hAttr(s.id, 'src');
+  const set = hAttr(s.id, 'srcset'), before = s.image;
   if (ALL) {
     before?.stop?.();
+    // In a document that nobody looks at (the content of a template) nothing is brought.
+    if (!docState(s).view) return;
+    if (src === null && set === null) src = imageSource(s);
     if (src === null && set === null && s.image === undefined && hParent(s.id) === null) return;
     s.image = { done: src === null && set === null, w: 0, h: 0, waiting: before?.waiting ?? [] };
     if (!s.image.done) loadImage(s);
     return;
   }
   s.image = { done: src === null && set === null, w: 0, h: 0, waiting: [] };
-  const url = src ? hResolve(src, baseUrl(docState(s))) : null;
+  const url = src ? docResolve(src, docState(s)) : null;
   s.image.url = url ?? '';
   if (url !== null || set) { X.imagesLoading.add(s); hImage(s.id, url ?? ''); } else if (src !== null) { s.image.done = true; addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); }
 }
