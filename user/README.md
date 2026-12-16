@@ -63,6 +63,10 @@
   Test: scenariile `editor2` și `editor`.
 - P6-TUF-94 (PLAN 4.2): `editor` pentru cod — culori și pentru Python, Ctrl+B arborele proiectului, Ctrl+E căutarea în
   toate fișierele proiectului, Ctrl+D diferențele față de fișierul salvat (scrise de la zero, după ideea lui Myers). Test: `editor-cod`.
+- P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin
+  TLS 1.3 verificat; `src/mail.rs` (de la zero după RFC 9051 / 5321 / 5322 / 2045–2047 / 2231: MIME, codările, seturile
+  de caractere românești, fără recursie); contul în `/usb/email.conf`, parola în `/usb/email.parola`. Test: scenariul
+  `email` (serverul de probă `tools/email-test-server.py` + `tools/after-email.sh`).
 - P6-TUF-96 (rândul 7, 5.3): `diapozitive` — prezentări PowerPoint (`.pptx`) pe tot ecranul, citite și desenate de
   `src/pptx.rs` (scris de la zero după ECMA-376: aspectele și masterul, textul cu stiluri și liste, formele, grupurile,
   pozele, tabelele, culorile temei); `info`, `text [n]`, `poza <n> <iesire.png>`. Test: scenariul `diapozitive`
