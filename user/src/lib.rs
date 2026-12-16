@@ -688,9 +688,47 @@ impl core::fmt::Write for Console {
     }
 }
 
+/// The pieces of one `print!`, gathered so that they leave in one `write` call (P6-488). `core::fmt` hands over a line
+/// piece by piece; as separate calls, text from the kernel or another program could land in the middle of the line.
+struct Line {
+    buf: [u8; 256],
+    len: usize,
+}
+
+impl Line {
+    fn flush(&mut self) -> core::fmt::Result {
+        let n = core::mem::take(&mut self.len);
+        if n > 0 && write(1, &self.buf[..n]) < 0 { Err(core::fmt::Error) } else { Ok(()) }
+    }
+}
+
+impl core::fmt::Write for Line {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        // A piece is never split, so a call never ends inside a UTF-8 character; one that cannot fit goes out directly.
+        if s.len() > self.buf.len() - self.len {
+            self.flush()?;
+            if s.len() > self.buf.len() {
+                return core::fmt::Write::write_str(&mut Console, s);
+            }
+        }
+        self.buf[self.len..self.len + s.len()].copy_from_slice(s.as_bytes());
+        self.len += s.len();
+        Ok(())
+    }
+}
+
+#[doc(hidden)]
+#[inline(never)] // the buffer lives on the stack only while printing
+pub fn _print(args: core::fmt::Arguments) {
+    use core::fmt::Write;
+    let mut line = Line { buf: [0; 256], len: 0 };
+    let _ = line.write_fmt(args);
+    let _ = line.flush();
+}
+
 #[macro_export]
 macro_rules! print {
-    ($($arg:tt)*) => {{ let _ = core::fmt::Write::write_fmt(&mut $crate::Console, format_args!($($arg)*)); }};
+    ($($arg:tt)*) => { $crate::_print(format_args!($($arg)*)) };
 }
 
 #[macro_export]

@@ -83,6 +83,8 @@ Mutate neschimbate din `docs/STATE.md` la curățenia C-191 (8 dec 2026). Se cit
 - **Release `os-NNN`**: rularea de noapte (00:41 UTC = 02:41 ora României; sare dacă în `main` nu e cod nou față de ultimul
   `os-NNN`) sau la cerere: Actions → CI → „Run workflow” pe `main` (release bifat), ori
   `gh api -X POST repos/Adriancu91/cyber-universe/actions/workflows/ci.yml/dispatches -f ref=main -F 'inputs[release]=true'`.
+- **Nu împinge o schimbare în `.github/workflows` cât lucrează o rulare oficială** (`schedule` sau la cerere): la capăt GitHub refuză
+  Release-ul cu `HTTP 403`, deși testele sunt verzi (CI 638, CI 726; P6-488). Re-rularea nu ajută; se cere un Release nou pe `main`.
 - **Istoric** (`tests/istoric.txt`): sâmbătă 22:23 UTC (duminică 00:23 la noi) sau la cerere (`-f 'inputs[treapta]=istoric'`),
   părțile `istoric-K` (câte ies din `tools/shard.py --matrice --treapta istoric`). Un scenariu nou în istoric: cele 4 condiții
   din capul fișierului + motivul pe rând; `tools/shard.py --verifica` refuză nume necunoscute sau din `tests/set-placa.txt`.

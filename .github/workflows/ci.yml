@@ -402,7 +402,15 @@ jobs:
           TAG="os-${{ github.run_number }}"
           gh release create "$TAG" release/* --target "$GITHUB_SHA" --latest \
             --title "Cyber Universe OS $TAG" \
-            --notes "Construit și testat de CI din commit-ul $GITHUB_SHA. Fișierele pentru stick: docs/USB.md (varianta B). Sumele: SHA256SUMS."
+            --notes "Construit și testat de CI din commit-ul $GITHUB_SHA. Fișierele pentru stick: docs/USB.md (varianta B). Sumele: SHA256SUMS." || {
+              # P6-488: GitHub refuses (403) a new tag on a commit that is no longer a branch head when the workflow files differ,
+              # and the job token cannot be given that right. Seen when ci.yml changed on main during the run (CI 638, CI 726).
+              flux() { gh api "repos/$GH_REPO/contents/.github/workflows?ref=$1" --jq '[.[] | .name + " " + .sha] | sort | join(";")'; }
+              if [ "$(flux "$GITHUB_SHA")" != "$(flux main)" ]; then
+                echo "::error::$TAG nu s-a publicat: .github/workflows s-a schimbat pe main in timpul rularii. Testele sunt verzi; Release-ul se cere din nou pe main de acum (docs/NOTITE-TESTE.md, CI in trepte)."
+              fi
+              exit 1
+            }
           gh release list --limit 100 --json tagName,createdAt --jq 'sort_by(.createdAt) | reverse | .[].tagName' \
             | grep '^os-' | grep -vxF -e os-187 -f <(grep -oE '^\| *os-[0-9]+ *\|' repo/docs/RELEASES_PASTRATE.md | tr -d '| ') \
             | tail -n +6 | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

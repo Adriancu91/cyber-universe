@@ -98,6 +98,16 @@ fn spawn(f: extern "C" fn(u64) -> i64, arg: u64) -> i64 {
     id
 }
 
+/// P6-488: writes a whole line of its own while the line that contains it is being formatted.
+struct Interrupts;
+
+impl core::fmt::Display for Interrupts {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        println!("fire: scris intre bucati");
+        f.write_str("bucata")
+    }
+}
+
 fn main() -> i64 {
     match cyber_user::args().nth(1) {
         Some("iesire") => {
@@ -126,6 +136,9 @@ fn main() -> i64 {
         _ => {}
     }
     let n: usize = cyber_user::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(4).clamp(1, MAX);
+
+    // 0. A printed line leaves in one piece, whatever is written while it is being put together.
+    println!("fire: rand {} intreg", Interrupts);
 
     // 1. Shared array, n threads, exact total.
     let base = match cyber_user::mem_map(WORDS * 8) {

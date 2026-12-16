@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-488**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-489**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,9 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-488** CI roșu pe `main`: (727) `println!` din programe trimitea rândul pe bucăți și alt text intra în mijlocul lui; acum
+  un singur apel, verificat în `fire-1` (pică pe codul vechi). (726) testele verzi, Release-ul refuzat de GitHub (403) fiindcă
+  `ci.yml` s-a schimbat pe `main` în timpul rulării; jobul spune acum cauza, regula e în `NOTITE-TESTE.md`. Plan: `docs/plans/P6-488.md`.
 - [x] **P6-487** (C-199, a șasea PREDARE Navigator, hub `f213ab94`) `js/` la zi + crate-ul nou `pagina/` (`cyber_pagina`: pagina din
   JavaScript), cu pas de CI; test262 pe copie 48 954 / 48 974, teste proprii 38 + 18. Nelegate de `web/`. Plan: `docs/plans/P6-487.md`.
 - [x] **P6-486** (PREDARE laborator-tuf 15 dec 23:58) unirea P6-TUF-89 pasul 3 (`std::fs` + `std::path`; PLAN-OS 4.3): `wip/tuf-std`
