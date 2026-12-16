@@ -63,6 +63,10 @@
   Test: scenariile `editor2` și `editor`.
 - P6-TUF-94 (PLAN 4.2): `editor` pentru cod — culori și pentru Python, Ctrl+B arborele proiectului, Ctrl+E căutarea în
   toate fișierele proiectului, Ctrl+D diferențele față de fișierul salvat (scrise de la zero, după ideea lui Myers). Test: `editor-cod`.
+- P6-TUF-96 (rândul 7, 5.3): `diapozitive` — prezentări PowerPoint (`.pptx`) pe tot ecranul, citite și desenate de
+  `src/pptx.rs` (scris de la zero după ECMA-376: aspectele și masterul, textul cu stiluri și liste, formele, grupurile,
+  pozele, tabelele, culorile temei); `info`, `text [n]`, `poza <n> <iesire.png>`. Test: scenariul `diapozitive`
+  (+ `tools/after-diapozitive.sh`: culorile pozelor scrise în OS, citite din Linux).
 - P6-TUF-19: `notite` — notițe cu text și liste de bifat, salvate singure în `notite/nota-NNN.md` (Markdown `- [ ]`):
   fereastra (Ctrl+N / Ctrl+T / Ctrl+S / Ctrl+D = mută în `notite/sterse`) sau `notite lista|arata|noua|adauga|sarcina|bifeaza`.
   Test: scenariul `notite`.

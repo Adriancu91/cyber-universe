@@ -133,6 +133,7 @@ test-navigator-n2 = ["qemu-test"] # P6-TUF-93: flexbox in the browser (N2)
 test-navigator-public = ["qemu-test"] # P6-TUF-90: the browser v2 on three public sites (internet)
 test-dispozitive = ["qemu-test"] # P6-TUF-54: the device manager
 test-prezentare = ["qemu-test"] # P6-TUF-57: the slideshow
+test-diapozitive = ["qemu-test"] # P6-TUF-96: PowerPoint presentations (.pptx) shown
 test-foto = ["qemu-test"] # P6-TUF-59: the image editor
 test-agenda = ["qemu-test"] # P6-TUF-60: agenda and contacts
 test-inregistrare = ["qemu-test"] # P6-TUF-61: sound recording

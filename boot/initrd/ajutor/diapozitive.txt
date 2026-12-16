@@ -1,0 +1,13 @@
+# Prezentarile PowerPoint (.pptx)
+cuvinte: diapozitive prezentare powerpoint pptx slide slideuri diapozitiva
+program: diapozitive
+
+Arata o prezentare .pptx pe tot ecranul, diapozitiva cu diapozitiva: textul (marimi, ingrosat, inclinat,
+subliniat, culori, liste), formele, pozele PNG / JPEG, tabelele si fundalurile.
+Sageti, Spatiu, Enter sau clic = urmatoarea; Sageata stanga sau Backspace = precedenta; Home / End = prima /
+ultima; o = notitele vorbitorului; Esc = iesire. Diapozitivele ascunse se sar, ca in programele de prezentari.
+Din Fisiere: clic pe un fisier .pptx.
+Din terminal: diapozitive <fisier.pptx>; diapozitive info <fisier>; diapozitive text <fisier> [n];
+diapozitive poza <fisier> <n> <iesire.png> [latime] (o diapozitiva intr-o poza noua; nu scrie peste alta).
+Se vad doar: literele sunt cele ale sistemului (nu fonturile prezentarii); rotirile, umbrele, animatiile si
+graficele nu se deseneaza (graficele apar ca un chenar).
