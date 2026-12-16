@@ -3,3 +3,4 @@ ceas-test-secunde 60
 telecomanda-test-secunde 8
 uptime
 telecomanda 500
+fara-adresa-test-secunde 4

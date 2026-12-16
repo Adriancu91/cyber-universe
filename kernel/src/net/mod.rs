@@ -224,6 +224,26 @@ fn dhcp_thread() {
     }
 }
 
+/// P6-495, test builds: takes the address away now and puts it back after `seconds`, as if DHCP answered late.
+#[cfg(feature = "test-auto")]
+pub fn test_hide_address(seconds: u64) {
+    static HIDDEN_MS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    assert!(wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    HIDDEN_MS.store(seconds * 1000, core::sync::atomic::Ordering::Relaxed);
+    let Some(c) = config() else { return };
+    set_config([0; 4], c.mask, c.gateway, c.dns);
+    crate::info!("test: net: fara adresa {} s", seconds);
+    sched::spawn_system(|| {
+        sched::sleep_ms(HIDDEN_MS.load(core::sync::atomic::Ordering::Relaxed));
+        if let Some([ip, mask, gateway, dns]) = *LAST_LEASE.lock() {
+            set_config(ip, mask, gateway, dns);
+        }
+        loop {
+            sched::sleep_ms(60_000); // a system thread lasts as long as the kernel
+        }
+    });
+}
+
 /// Waits until the interface has an address (at most `timeout_ms`).
 pub fn wait_ready(timeout_ms: u64) -> bool {
     let deadline = crate::arch::x86_64::apic::ticks() + timeout_ms * crate::arch::x86_64::apic::HZ / 1000;

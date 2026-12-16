@@ -10,7 +10,7 @@ echo "$files" | grep -q 'in-lucru.txt$' && { echo "[after-auto-telecomanda] EȘU
 rep="$(echo "$files" | grep -E '/raport-[0-9]{8}-[0-9]{4}\.txt$' | head -1)"
 [[ -n "$rep" ]] || { echo "[after-auto-telecomanda] EȘUAT: lipsește raportul"; exit 1; }
 text="$(m mtype -i "$IMG@@1M" "::${rep#::}" 2>/dev/null)"
-for want in "dupa lista: OS-ul ramane pornit 8 s cu telecomanda" "atentie: \`telecomanda 500\`: minute intre 1 si 120" "in lucru: uptime" "== REZULTAT: 1 rulate, 0 refuzate" "auto: dupa lista: telecomanda: pornit pe" "OS-ul ramane pornit 8 s, apoi reporneste"; do
+for want in "dupa lista: OS-ul ramane pornit 8 s cu telecomanda" "atentie: \`telecomanda 500\`: minute intre 1 si 120" "in lucru: uptime" "== REZULTAT: 1 rulate, 0 refuzate" "auto: dupa lista: reteaua a primit adresa dupa" "auto: dupa lista: telecomanda: pornit pe" "OS-ul ramane pornit 8 s, apoi reporneste"; do
     grep -qF -- "$want" <<<"$text" || { echo "[after-auto-telecomanda] EȘUAT: raportul nu are: $want"; echo "$text" | head -40; exit 1; }
 done
 grep -qF "cheie-de-test-auto-telecomanda" <<<"$text" && { echo "[after-auto-telecomanda] EȘUAT: cheia apare în raport"; exit 1; }

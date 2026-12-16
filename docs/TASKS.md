@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-495**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-496**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,9 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-495** (laborator-tuf, 16 dec 09:51) lista automată cu `telecomanda N` (sau `ramai`) pornea telecomanda înainte ca rețeaua să aibă
+  adresă: „retea fara adresa” și OS-ul repornea. Acum așteaptă adresa cel mult 30 s, cu un rând în raport. QEMU `auto-telecomanda` (cu DHCP
+  întârziat; pica fără reparație), `auto-telecomanda-fara-cheie`, `auto-ramai`, `auto`. Nimic nou pentru placă. Plan: `docs/plans/P6-495.md`.
 - [x] **P6-494** `SYS_FUTEX` (apelul 58; cerut de laborator pentru `std` pasul 4, firele; D-018, PLAN-OS 4.3): așteptare și trezire pe un
   `u32` din memoria programului, cu limită de timp, fără să consume procesor; `cyber_user::futex::{wait, wake}`. QEMU `fire` (4 nuclee, de 8
   ori), `fire-1`, `boot`, `smp-start`, `smp-2`, `log`, `drepturi`. Nimic nou pentru placă. Plan: `docs/plans/P6-494.md`.

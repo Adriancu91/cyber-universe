@@ -394,6 +394,7 @@ pub fn run_if_present() {
 /// the remote screen is started and stays (no time limit).
 fn stay_on(out: &mut Report, list: &str, marker: &str, stamp: &str, remote: bool) {
     if remote {
+        wait_for_address(out);
         let line = match crate::net::telecomanda::start(crate::net::telecomanda::PORT_DEFAULT) {
             Ok(started) => format!("auto: dupa lista: {}\n", started),
             Err(why) => format!("auto: dupa lista: telecomanda NU a pornit ({})\n", why),
@@ -413,6 +414,7 @@ fn stay_on(out: &mut Report, list: &str, marker: &str, stamp: &str, remote: bool
 /// started, the list closed, the safety clock armed for that time (then the usual restart), and the boot goes on to the
 /// desktop. Without the service (no key, no screen, the port) the usual restart, with the reason in the report.
 fn stay(out: &mut Report, list: &str, marker: &str, stamp: &str, ms: u64, text: &str) {
+    wait_for_address(out);
     match crate::net::telecomanda::start(crate::net::telecomanda::PORT_DEFAULT) {
         Ok(started) => {
             let line = format!("auto: dupa lista: {}; OS-ul ramane pornit {}, apoi reporneste\n", started, text);
@@ -429,6 +431,26 @@ fn stay(out: &mut Report, list: &str, marker: &str, stamp: &str, ms: u64, text: 
             finish(list, marker, stamp);
         }
     }
+}
+
+/// P6-495 (laborator-tuf, 16 Dec): a short list ends before DHCP gave an address, and the remote screen would be refused
+/// ("retea fara adresa") and the computer restarted. So it waits for the address, at most ADDRESS_MS; without a network
+/// card, or with an address already, not at all.
+fn wait_for_address(out: &mut Report) {
+    const ADDRESS_MS: u64 = 30_000;
+    if crate::net::ready() || crate::net::config().is_none() {
+        return;
+    }
+    let t0 = crate::time::uptime_ms().unwrap_or(0);
+    let ready = crate::net::wait_ready(ADDRESS_MS);
+    let s = (crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0)) / 1000;
+    let line = if ready {
+        format!("auto: dupa lista: reteaua a primit adresa dupa {} s de asteptare\n", s)
+    } else {
+        format!("auto: dupa lista: reteaua nu are adresa nici dupa {} s\n", s)
+    };
+    say(&line);
+    out.add(&line);
 }
 
 /// P6-404: true while the OS stays on after a list (`telecomanda <minute>`) — the time left (ms) until the restart.
@@ -505,6 +527,9 @@ fn parse(text: &str) -> Plan {
                 p.stay_ms = s * 1000;
                 p.stay_text = format!("{} s", s);
             }
+            // P6-495, test builds: the network has no address from here until `n` seconds later (a slow DHCP).
+            #[cfg(feature = "test-auto")]
+            ["fara-adresa-test-secunde", n] if n.parse::<u64>().is_ok() => crate::net::test_hide_address(n.parse().unwrap_or(1)),
             // Test builds: seconds, so the scenario with a stuck command ends quickly.
             #[cfg(feature = "test-auto")]
             ["ceas-test-secunde", n] if n.parse::<u64>().is_ok() => {
