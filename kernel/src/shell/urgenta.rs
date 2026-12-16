@@ -669,6 +669,12 @@ pub fn note_step(step: u64) {
     LAST_STEP_MS.store(now_ms(), Ordering::Release);
 }
 
+/// P6-496: the last finished step of a #513 run, when it ended less than 2 minutes ago (the remote screen's `stare`).
+pub fn fresh_step() -> Option<u64> {
+    let at = LAST_STEP_MS.load(Ordering::Acquire);
+    (at != 0 && now_ms().saturating_sub(at) < 120_000).then(|| LAST_STEP.load(Ordering::Acquire))
+}
+
 /// (b) on samples (uptime ms, steps done) of ONE run, oldest first, about one a minute: after 2 h, the steps of the last
 /// 60 min below half of the first hour's. `Some(why)` = stop.
 pub fn slow(samples: &[(u64, u64)]) -> Option<String> {

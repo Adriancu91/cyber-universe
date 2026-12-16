@@ -82,6 +82,8 @@ test-remote = ["qemu-test"]
 # the key is made by tools/before-telecomanda.sh on the test disk, never in the repository.
 test-telecomanda = ["qemu-test"]
 test-telecomanda-fereastra = ["qemu-test"]
+# P6-496 (PLAN-OS 2.6): `stare` and `reporneste` against tools/telecomanda-reporneste-test.py; the machine must restart.
+test-telecomanda-reporneste = ["qemu-test"]
 # P6-491 (PLAN-OS 2.3 c): the remote screen through a relay: tools/telecomanda-releu-test.py plays the relay and the phone.
 test-telecomanda-releu = ["qemu-test"]
 # P6-458 (PLAN-OS 2.4): the screen's load in A / B blocks beside "steps" pinned to a reserved processor (run with -smp 4).

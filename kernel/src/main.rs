@@ -397,6 +397,13 @@ fn run_tests() -> ! {
     test_remote();
     #[cfg(feature = "test-telecomanda")]
     test_telecomanda();
+    #[cfg(feature = "test-telecomanda-reporneste")]
+    {
+        assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+        net::telecomanda::start(net::telecomanda::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
+        sched::sleep_ms(90_000); // the client restarts the machine meanwhile
+        panic!("test: clientul nu a repornit calculatorul");
+    }
     #[cfg(feature = "test-telecomanda-releu")]
     test_telecomanda_releu();
     #[cfg(feature = "test-telecomanda-fereastra")]

@@ -37,6 +37,9 @@
 //! At most 32 MiB either way. Text from the client goes in with `text` (200 characters a message), as before.
 //! P6-462 (PLAN-OS 2.7 b): the system's copy memory, only with control: `copiaza` -> `CLP ` + its UTF-8 text;
 //! `lipeste <base64>` -> `TXT LIPIT` (then Ctrl+V in an app).
+//! P6-496 (PLAN-OS 2.6, the phone page's buttons): `stare` -> `TXT STARE: ` + one line (view only is enough: how long it
+//! runs, the version, the temperature, what the board does, the next automatic restart; no address, no name);
+//! `reporneste` -> `TXT REPORNESC`, the disks flushed, the restart: only with control on and the board free.
 //!
 //! P6-491 (PLAN-OS 2.3 c): the same session also runs over the link the OS opens to the relay (`telecomanda_releu.rs`).
 //! The two ways share the key, the count of wrong keys with its pause, and the one session at a time.
@@ -314,6 +317,28 @@ impl NullCoder {
         plain.extend_from_slice(&body);
         (f.tiles.len(), self.ch.seal_all(&plain).len())
     }
+}
+
+/// P6-496: the machine in one line, for someone who may only look.
+fn state_line() -> String {
+    let min = now_ms() / 60_000;
+    let version = crate::versiune::running().unwrap_or_else(|| String::from("necunoscuta"));
+    let heat = match crate::hw::temp::read().ok().and_then(|r| r.hottest()) {
+        Some(t) => format!("{} C", t),
+        None => String::from("necitita"),
+    };
+    let mut s = format!("pornit de {} h {} min; versiunea {}; procesorul: {}", min / 60, min % 60, version.trim(), heat);
+    match busy() {
+        Some(why) => s.push_str(&format!("; ocupat: {}", why)),
+        None => s.push_str("; placa video: libera"),
+    }
+    if let Some(step) = crate::shell::urgenta::fresh_step() {
+        s.push_str(&format!("; antrenarea: pasul {}", step));
+    }
+    if let Some(ms) = crate::shell::auto::stay_left_ms() {
+        s.push_str(&format!("; repornire automata in {} min", ms.div_ceil(60_000)));
+    }
+    s
 }
 
 /// Why control is not allowed now, if so.
@@ -601,6 +626,12 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
         }
+        if control.restart {
+            crate::warn!("telecomanda: repornire ceruta de la distanta, cu control");
+            sched::sleep_ms(500); // the answer reaches the client
+            crate::info!("telecomanda: {}; repornesc", crate::fs::flush_all());
+            crate::power::reboot(None);
+        }
         // P6-460: the files asked with `trimite`, already checked by `Control::line`.
         for path in core::mem::take(&mut control.outgoing) {
             match send_file(pipe, ch, &path) {
@@ -693,6 +724,8 @@ struct Control {
     shown_s: u64,
     /// P6-460: the file coming in (`primeste`), and the files to send out (`trimite`, checked).
     upload: Option<Upload>,
+    /// P6-496: `reporneste` was accepted: the session restarts the machine once the answer left.
+    restart: bool,
     outgoing: Vec<String>,
 }
 
@@ -762,6 +795,15 @@ impl Control {
             "opreste-antrenarea" => Some(match request_training_stop() {
                 Ok(()) => String::from("TXT OPRESC: antrenarea se opreste la urmatoarea asteptare a placii (ca Esc)"),
                 Err(why) => format!("TXT REFUZAT: {}", why),
+            }),
+            "stare" => Some(format!("TXT STARE: {}", state_line())),
+            "reporneste" => Some(if !CONTROL.load(Ordering::Acquire) {
+                String::from("TXT CONTROL REFUZAT: repornirea merge doar cu control (`control` si `parola <cod>`)")
+            } else if let Some(why) = busy() {
+                format!("TXT REFUZAT: {} (repornirea asteapta placa libera; `opreste-antrenarea` opreste antrenarea)", why)
+            } else {
+                self.restart = true;
+                String::from("TXT REPORNESC: calculatorul reporneste acum")
             }),
             "primeste" | "bucata" | "trimite" => {
                 if !CONTROL.load(Ordering::Acquire) {
@@ -912,7 +954,7 @@ impl Control {
             self.window = code_window(&code);
             self.shown_s = CODE_MS / 1000;
         }
-        #[cfg(feature = "test-telecomanda")]
+        #[cfg(any(feature = "test-telecomanda", feature = "test-telecomanda-reporneste"))]
         crate::info!("test: telecomanda: parola de test {}", text);
         crate::info!("telecomanda: control cerut: parola unica afisata pe ecran (nu si in jurnal)");
         format!("TXT CONTROL: parola unica e pe ecranul OS-ului (valabila {} s): trimite `parola <cod>`", CODE_MS / 1000)
@@ -1286,6 +1328,18 @@ pub fn self_test() {
         assert!(c.line("tasta Enter").unwrap().starts_with("TXT CONTROL REFUZAT"), "telecomanda: oprirea nu da controlul");
     }
     assert!(!take_training_stop(), "telecomanda: oprirea ramasa dupa comanda");
+    // P6-496: the state for everybody, the restart only with control and a free board.
+    let free = c.line("stare").unwrap();
+    assert!(free.starts_with("TXT STARE: pornit de ") && free.contains("versiunea ") && !free.contains("comanda pe placa"), "telecomanda: stare: {}", free);
+    assert!(c.line("reporneste").unwrap().starts_with("TXT CONTROL REFUZAT") && !c.restart, "telecomanda: repornire fara control");
+    {
+        let _b = board_busy();
+        assert!(c.line("stare").unwrap().contains("ocupat: ruleaza o comanda pe placa video"), "telecomanda: stare cu placa ocupata");
+        CONTROL.store(true, Ordering::Release);
+        assert!(c.line("reporneste").unwrap().starts_with("TXT REFUZAT: ruleaza") && !c.restart, "telecomanda: repornire cu placa ocupata");
+        CONTROL.store(false, Ordering::Release);
+    }
+    crate::info!("test: telecomanda: stare si reporneste (refuzat fara control sau cu placa ocupata) OK");
     let mut nc = NullCoder::new().expect("telecomanda: codorul fara client");
     let (t1, b1) = nc.frame(&px, w as usize, h as usize);
     let (t2, _) = nc.frame(&px, w as usize, h as usize);

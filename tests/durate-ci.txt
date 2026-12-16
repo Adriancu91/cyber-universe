@@ -283,6 +283,7 @@ tcp 49
 telecomanda 40
 telecomanda-fereastra 30
 telecomanda-releu 90
+telecomanda-reporneste 30
 terminal 36
 testtot 61
 unmapped 44
