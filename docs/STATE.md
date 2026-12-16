@@ -21,7 +21,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - **Nota centrului 15 dec 22:55** (listele 16 dec), citită în cod: A și B într-o singură pornire DOAR cu B (examenul pe procesor) întâi.
     După un test pe placă, paznicul pe nucleu rămâne armat și cere un rând de jurnal la cel mult 30 de minute; un examen lung și tăcut după
     el poate fi tăiat de o repornire. D scrie doar în `punct-proba.ck`. Listele: starea din hub.
-- Sesiunea 15 dec 22:35 (`31cf17b` = `cand-708a`, nume refolosit, verificat): `docs/jurnal/2026-12.md`.
 - **2026-12-15 18:35 – ~21:02 RO** — sesiune programată, fără Adrian. Două predări și un defect:
   - **P6-482** (`2f74203` [candidat]): rev-ul Cyber-GPU `5cfb7fa` (C-197, G1 = NU pe `cand-708c`). Pregătirea pasului #513 nu mai crește
     cu numărul pasului; aceleași numere la bit, verificat și de noi pe 1 000 000 de pași. QEMU 5 / 5. Pe placă NETESTAT. Candidatul lui
@@ -38,7 +37,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - Sesiunea 15 dec 14:35 (P6-480, ceasul nucleului calibrat greșit, `1df365b`): `docs/jurnal/2026-12.md`. De la el `ceas`, `ore-max` și
   limitele în secunde țin cât scrie pe workstation (înainte cu ~3,5 % mai mult, DEDUS); `cand-708c` NU are schimbarea.
 - **Pe placă, 15 dec 15:14:** `cand-708c` (P6-477 + P6-478) **TRECE**: mediana 0 noduri pe pas; 20 000 / 20 000.
-- Sesiunile 15 dec 12:35 (P6-479) și 08:35 (P6-477 / P6-478): `docs/jurnal/2026-12.md`.
+- Sesiunile 15 dec 22:35 (`cand-708a`), 12:35 (P6-479) și 08:35 (P6-477 / P6-478): `docs/jurnal/2026-12.md`.
 - Sesiunile 15 dec 04:35 (P6-476, os-708), 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
