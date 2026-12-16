@@ -27,6 +27,26 @@ fn has() -> (bool, bool) {
     (d & (1 << 12) != 0, d & (1 << 16) != 0)
 }
 
+/// P6-501: an additional processor takes the PAT register of processor 0. After its reset it has the reset value, while
+/// processor 0 runs with the bootloader's, whose index 5 (the screen's pages) is write-combining; the SDM (12.12.4) asks
+/// for the same PAT on every processor. Called by the processor itself right after it loads the kernel's page tables,
+/// before it runs any thread.
+pub fn adopt_boot_pat() {
+    let want = PATS[0].load(Ordering::Relaxed);
+    if want == 0 || !has().1 || rdmsr(IA32_PAT) == want {
+        return;
+    }
+    // SAFETY: IA32_PAT exists (CPUID) and `want` is the value processor 0 already runs with. The two values differ only in
+    // the indices no page but the screen's uses; the caches are written back and emptied and the TLB is flushed (CR3
+    // loaded again; global pages are not used before CR4 is set by the caller), so no stale type stays.
+    unsafe {
+        core::arch::asm!("wbinvd", options(nostack, preserves_flags));
+        core::arch::asm!("wrmsr", in("ecx") IA32_PAT, in("eax") want as u32, in("edx") (want >> 32) as u32, options(nostack, preserves_flags));
+        core::arch::asm!("wbinvd", options(nostack, preserves_flags));
+        core::arch::asm!("mov {r}, cr3", "mov cr3, {r}", r = out(reg) _, options(nostack, preserves_flags));
+    }
+}
+
 /// Each processor calls this once on itself, at its start.
 pub fn note_pat(cpu: usize) {
     if cpu < MAX && has().1 {

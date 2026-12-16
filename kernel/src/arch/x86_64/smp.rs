@@ -170,6 +170,7 @@ extern "C" fn ap_entry(index: u64) -> ! {
     // runs the same kernel. PAE and paging are already on (set by the trampoline).
     unsafe {
         paging::load(paging::kernel_root());
+        crate::gfx::memtype::adopt_boot_pat(); // P6-501
         core::arch::asm!("mov cr4, {}", in(reg) BSP_CR4.load(Ordering::Relaxed), options(nostack));
         core::arch::asm!("mov cr0, {}", in(reg) BSP_CR0.load(Ordering::Relaxed), options(nostack));
     }
