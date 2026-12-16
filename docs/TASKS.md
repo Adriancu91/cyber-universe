@@ -27,6 +27,10 @@ Reguli:
   (`/usb/raport/ciclu-auto-<data>-randuri-513.txt`). QEMU `antrenare-model-513`. Plan: `docs/plans/P6-507.md`.
 - [x] **P6-508** (C-199, a treisprezecea PREDARE Navigator, hub `b312797f3`) `js/` + `pagina/` la zi (desenul, fonturile și animațiile din
   scripturi); teste proprii 41 + 63. test262 nerulat de noi. Nelegate de `web/`. Plan: `docs/plans/P6-508.md`.
+- [x] **P6-TUF-95 unit** (laborator-tuf 16 dec 20:02; PLAN-OS 5.1–5.3) modulele K.G.B. de documente rulează în OS cu `std` (67 de teste): foi cu formule,
+  `.docx`, PDF cu ștampile. Programul doar în imaginea scenariului. QEMU `office-std`, `kgb`. Plan: `docs/plans/P6-TUF-95.md`.
+- [x] **P6-TUF-96 unit** (laborator-tuf 16 dec 22:05; PLAN-OS 5.3) `/bin/diapozitive`: vederea `.pptx`, de la zero. QEMU `diapozitive`, `ajutor`, `aplicatii`,
+  `desktop`, `log`. Neprobat pe un `.pptx` real. Plan: `docs/plans/P6-TUF-96.md`.
 - [x] **P6-505** `kgb-std`, `calc-std`, `pdf-std` (programe de probă, 31 MiB) doar în imaginea scenariului lor, nu și pe stick: initrd 16 MiB în loc
   de 47, iar CI-ul nu mai construiește `typst` în fiecare parte. QEMU: cele 8 scenarii de la pasul 6. Plan: `docs/plans/P6-505.md`.
 - [x] **P6-504** (C-199, a douăsprezecea PREDARE Navigator, hub `f10d8287d`) `js/` + `pagina/` la zi (pagina citită pe bucăți, Înapoi fără

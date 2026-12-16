@@ -1,19 +1,22 @@
 Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreagă, 3 547 de rânduri); sesiunile, pe luni: `docs/jurnal/`.
-
 # Starea proiectului
 
 > Se rescrie la finalul FIECĂREI sesiuni, **cel mult 150 de rânduri**. Ce s-a făcut în sesiune se adaugă în
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-16 18:35 RO** — sesiune programată, fără Adrian. **P6-TUF-89 pasul 6 unit** (`wip/tuf-std-calc` `e8767cd`, fără conflicte): foi de calcul și
-  PDF făcute în OS cu `std`. **P6-505** (`19c460d`): programele de probă `kgb-std`, `calc-std`, `pdf-std` (31 MiB) intră doar în imaginea scenariului lor;
-  initrd 16 MiB. QEMU: `calc-std`, `pdf-std`, `kgb-std`, `std-hello`, `std-fire`, `boot`, `log`, `desktop`. `cyber_std` / `office/vendor` rămân.
-  **P6-504** (`ebcc8f6`): a douăsprezecea predare Navigator (hub `f10d8287d`), teste proprii 40 + 56; **test262 nerulat de noi** (repo nepermis sesiunii).
-  Proba 1.6 rula pe placă de la 15:55 (`cand-708e`; după centru, gata cel târziu ~20:00). CI: 739 (oficială, `39bb476`) 20 din 42 de joburi verzi, niciunul
-  roșu; 743 (`ebcc8f6`, vârful cu cod) la coadă; 742 anulată de push-ul acesta.
-- 2026-12-16 16:35 RO — **P6-TUF-89 pasul 5** (K.G.B. cu `std`, `8b03755`), **P6-503** (a unsprezecea predare Navigator). Detalii: jurnal.
-- 2026-12-16 14:35 RO — **P6-502** (a zecea predare Navigator). `cand-708f` = `39bb476` (P6-501), candidat bun pe TUF: pe el merge 2.4 reluată. Detalii: jurnal.
+- **2026-12-16 20:35 RO** — sesiune programată, fără Adrian. Cererea centrului după 1.6 (C-201, 20:25: OS-ul s-a oprit după antrenare, înainte de raport):
+  - **P6-506** (`6934539` = `cand-708g`, bun pe TUF): raportul nu mai stă după ecran. Cauza probabilă, **nedovedită**: 5 010 rânduri scrise pe ecran de două ori,
+    pe un nucleu lent (~103 ms un rând la proba 2.4), peste ceasul de 5 minute de la ultimul pas. Nu explică de ce a tăcut și agentul.
+  - **P6-507** (`fb965e5`, `[candidat]`): rândurile rulării pe stick înainte de eliberarea memoriei (`ciclu-auto-<data>-randuri-513.txt`, nota Cyber-GPU).
+  - Raportul 1.6 (hub): ultimul pas la 18:49:29, deci și ceasul listei, și paznicul (~300 s) cad la ~18:54:30: nu deosebesc scrisul lent de un blocaj.
+  - **De confirmat, doar citire:** ultimul `D:\raport\gpu-jurnal-NNN.txt` al rulării 1.6; se copiază pe stick după eliberare și înaintea rândurilor.
+  - Listele E (nota română + K4 din modelul scris) și F (proba reparației + G1; `cand-739a`) sunt în hub, cu predicțiile. Rândul nou din F:
+    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+  - **`os-739`** (`39bb476`, CI 739 43 / 43) = Release oficial, anunțat `GATA DE TEST`; nu are P6-506 / P6-507. `cand-739a` = `fb965e5`, bun pe TUF.
+  - **P6-508** (`dd5c293`): a treisprezecea predare Navigator (hub `b312797f3`), teste proprii 41 + 63; test262 nerulat de noi.
+  - Unite: **P6-TUF-95** (documentele suitei office în OS) și **P6-TUF-96** (`/bin/diapozitive`, vederea `.pptx`).
+- 2026-12-16 18:35 RO — **P6-TUF-89 pasul 6** unit, **P6-505**, **P6-504** (a douăsprezecea predare Navigator). Detalii: jurnal.
 - **2026-12-16 12:35 RO** — sesiune programată, fără Adrian. După proba 1.6, care n-a pornit (`cand-708a`, 11:23):
   - **P6-498** (`d94c6dc`, `[candidat]`): rezerva de RAM sub 4 GiB ține cont de adunare (6 × 4 = 96 MiB, nu 72). Scenariul nou `ram-513`
     (128 GiB, 1 GiB sub 4 GiB, ca workstation-ul) pică pe rezerva veche. Cererea 1.6 rescrisă în hub pe commit-ul acesta, aceeași listă.
@@ -23,9 +26,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   - **P6-TUF-89 pasul 4** (firele în `std`, `c730a09`) unit; QEMU `std-fire`, `std-fire-1`, `std-hello`, `fire`, `boot`.
   - **`cand-708e` = `d94c6dc`, candidat bun pe TUF** (13:33, 12 scenarii): pe el merge 1.6. Scenariul lung `…-q8-adunare-4` trece și local (111 verificări).
   - CI: 734 anulat de push-ul nou; rularea pentru vârful lui `main` (P6-501) acoperă tot de la `bbdcec6` (CI 732, verde) încoace.
-- 2026-12-16 10:35 RO — **P6-494** … **P6-497**, **P6-TUF-94** (`SYS_FUTEX`, lista așteaptă adresa, `stare` / `reporneste`, agentul înaintea examenelor).
-- 2026-12-16 08:36 RO — **P6-491 / P6-492** (clientul releului, pornit singur), **P6-493** (a noua predare Navigator). Detalii: jurnal.
-- 2026-12-16 06:35 RO — **P6-490** (`10943310`, a opta predare Navigator); 04:35 RO — **P6-489** (a șaptea). Detalii: jurnal.
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
   foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
   Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
@@ -61,8 +61,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele 1.6 (`cand-708e`) și 2.4 (`cand-708f`), dacă au
-  rulat; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
+  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele listelor E și F (hub) și 2.4 (`cand-708f`), dacă au
+  rulat; jurnalul plăcii de la 1.6; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
   Altfel „Nimic nou.”.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
