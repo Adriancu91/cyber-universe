@@ -28,6 +28,9 @@
   **Fără chei:** conținutul fișierelor `claude.key`/`github.token` (din `/usb`, `/disk`, `/etc`) și orice cuvânt care arată a cheie
   (`sk-ant-`, `ghp_`, `github_pat_`, `Bearer`, `Authorization:`, `x-api-key:`) devine `[ascuns]`. Captura comenzilor: `emit` scrie
   în raport în loc de ecran cât timp `raport` rulează o comandă pe același fir.
+- **Rândurile unei rulări lungi #513 (P6-510, `randuri.rs`):** întâi în `/disk/raport/ciclu-auto-<data>-randuri-513.txt` (discul propriu cu
+  `cyber.rw`), apoi copia pe stick; semnele de după (memoria eliberată, testul întors) în `…-randuri-513-semne.txt`. Ce n-a ajuns întreg pe
+  stick (fără `.copiat` lângă el) se copiază la lista următoare sau înainte de `trimite`. Test: `auto-randuri`.
 - **`trimite` (P6-61, comanda C-84):** rapoartele noi din `/usb/raport` pleacă în hub (`rezultate/os-automat/<data>/`) cu
   `/bin/gh-trimite --rapoarte`; se face singur și după `raport` și după `gpu lant`. Doar dacă există `/usb/github.token` și rețea;
   altfel mesaj clar și rapoartele rămân pe stick. Lista celor trimise: `/usb/raport/trimise.txt`. Test: `ghpush`.

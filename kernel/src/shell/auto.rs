@@ -49,30 +49,11 @@ pub fn progress(text: &str) {
     // The log line stays under the log's 256 bytes (a longer one loses its end of line); the report gets it whole.
     let short: String = text.chars().take(190).collect();
     crate::info!("pe parcurs: {}{}", short, if short.len() < text.len() { " [...]" } else { "" });
+    // P6-510: after a long run's rows, first in its file on the own disk; a stick that refused the rows is left alone.
+    super::randuri::sign(text);
     let path = LIST_REPORT.lock().clone();
-    if let Some(path) = path {
+    if let Some(path) = path.filter(|p| !super::randuri::skip(p)) {
         Report::open(&path).add(&format!("pe parcurs {}: {}\n", now_text(), text));
-    }
-}
-
-/// P6-507 (Cyber-GPU note C-201_1.6 §1): the rows of a long #513 run in a file of their own, in one write, before anything
-/// that could stop the machine: at 1.6 its 5 010 rows were only in memory when the machine went silent. In `dir`
-/// (on the board the stick's folder of reports, so the next `trimite` sends it). Returns the row that says where, or why not.
-pub fn save_long_run(dir: &str, lines: &[String]) -> String {
-    let t0 = crate::time::uptime_ms().unwrap_or(0);
-    if fs::kind(dir).is_err() {
-        let _ = fs::create(dir, Kind::Dir);
-    }
-    let path = free_name(&format!("{}/ciclu-auto-{}-randuri-513", dir, date_stamp()));
-    let text = raport::hide_secrets(&(lines.join("\n") + "\n"), &raport::secrets());
-    let done = fs::create(&path, Kind::File).and_then(|_| fs::write(&path, 0, text.as_bytes())).and_then(|_| fs::flush(&path));
-    let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
-    match done {
-        Ok(()) if fs::size(&path) == Ok(text.len() as u64) => {
-            format!("randurile rularii, scrise inainte de eliberarea memoriei (P6-507): {} ({} randuri, {} octeti, {} ms)", path, lines.len(), text.len(), ms)
-        }
-        Ok(()) => format!("randurile rularii NU sunt intregi in {} (P6-507); rularea continua", path),
-        Err(e) => format!("randurile rularii NU s-au putut scrie in {} (P6-507): {}; rularea continua", path, e.message()),
     }
 }
 
@@ -160,6 +141,13 @@ pub fn run_if_present() {
     let stamp = date_stamp();
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let plan = parse(&text);
+    // P6-510: the rows of a long run that never reached the stick (it stopped answering, or the machine did). Before the
+    // marker is looked at, so a cut-off list copies them too; with the safety clock on, in case the stick hangs again.
+    arm(plan.limit_ms);
+    let copied = super::randuri::copy_pending();
+    for row in &copied {
+        say(&format!("auto: {}\n", row));
+    }
     // P6-459 (C-198 3.2): a cut-off list goes on from its #513 training row when the list asks (`reia N`) and the
     // checkpoint on the own disk is unfinished; otherwise the old INTRERUPT.
     let mut resumed: Option<(usize, String, String)> = None;
@@ -209,6 +197,9 @@ pub fn run_if_present() {
     arm(plan.limit_ms);
     let marker_text = format!("{}\n{}{}\n", report, MARKER_SHA, list_sha);
     let _ = fs::create(&marker, Kind::File).and_then(|_| fs::write(&marker, 0, marker_text.as_bytes()).map(|_| ())).and_then(|_| fs::flush(&marker));
+    for row in &copied {
+        out.add(&format!("inainte de lista: {}\n", row));
+    }
     if let Some(prev) = &other_list {
         out.add(&format!(
             "inainte de lista: marcajul ramas de la o rulare taiata (raport {}) era al altei liste; rularea veche notata INTRERUPT, lista de acum ruleaza (P6-470)\n",
@@ -743,9 +734,11 @@ fn board_end(i9: &str, start: &BoardStart, keys: &str, body: String, result: Str
         text
     ));
     if !send {
+        super::randuri::end_signs();
         return Ok(format!("{}(raportul acestui test: {})\n", text, path));
     }
     progress(&format!("test-placa nr. {}: copia raportului scrisa ({}); trimit rapoartele in hub (P6-444)", nth, path));
+    super::randuri::end_signs();
     super::emit_capture_begin();
     raport::send_to_hub();
     let sent = super::emit_capture_end();
@@ -772,6 +765,12 @@ fn board_test_sim(line: &str) -> Option<Result<String, String>> {
         Some(r) => (r, true),
         None => (rest, false),
     };
+    // P6-510: `--sim-randuri` = a long run's rows saved on a stick that refuses every write from the last step on.
+    let (rest, rows) = match rest.trim_end().strip_suffix("--sim-randuri") {
+        Some(r) => (r, true),
+        None => (rest, false),
+    };
+    SIM_ROWS.store(rows, Ordering::SeqCst);
     SIM_FAIL.store(fail, Ordering::SeqCst);
     SIM_E10.store(e10, Ordering::SeqCst);
     let parsed = super::ciclu::board_command(&format!("test-placa{}", rest))?;
@@ -785,6 +784,8 @@ fn board_test_sim(line: &str) -> Option<Result<String, String>> {
 #[cfg(feature = "test-auto")]
 static SIM_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[cfg(feature = "test-auto")]
+static SIM_ROWS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "test-auto")]
 static SIM_E10: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// The pretend test of `test-placa-sim`: says which path the n-th test takes and what the real one would answer.
@@ -792,6 +793,17 @@ static SIM_E10: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool:
 fn sim_chain(i9: &str, nth: usize) -> (String, String) {
     let fail = SIM_FAIL.swap(false, Ordering::SeqCst);
     let mut text = format!("(SIMULARE: test-placa-sim, I9 {})\n", i9);
+    if SIM_ROWS.swap(false, Ordering::SeqCst) {
+        progress("#513: pasii s-au oprit (SIMULARE); de aici stick-ul refuza orice scriere");
+        crate::drivers::usb::storage::test_refuse_writes(true);
+        let mut rows: Vec<String> = (1..=5010).map(|k| format!("gpu0: kronos --gpu: antrenare #513 (SIMULARE): pas-lung {}: pierderea 1.{:04}", k * 10, k)).collect();
+        let saved = super::randuri::save(true, &rows);
+        progress(&format!("#513: {}", saved));
+        rows.push(saved);
+        progress(&format!("#513: rezumatul gata ({} randuri); eliberez memoria pasilor", rows.len()));
+        drop(rows);
+        progress("#513: memoria pasilor eliberata (SIMULARE)");
+    }
     let result = if nth == 1 {
         text.push_str("-- gpu recupereaza (SIMULARE)\n");
         if fail {

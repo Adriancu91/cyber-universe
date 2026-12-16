@@ -99,6 +99,15 @@ pub fn test_unknown_sync(on: bool) {
     TEST_UNKNOWN_SYNC.store(on, core::sync::atomic::Ordering::Relaxed);
 }
 
+/// P6-510, test builds: the stick refuses every write (reads still work).
+#[cfg(feature = "qemu-test")]
+static TEST_REFUSE_WRITES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "test-auto")]
+pub fn test_refuse_writes(on: bool) {
+    TEST_REFUSE_WRITES.store(on, core::sync::atomic::Ordering::Relaxed);
+}
+
 fn now_us() -> u64 {
     crate::time::since_boot_us().unwrap_or(0)
 }
@@ -397,6 +406,10 @@ impl BlockDevice for UsbDisk {
     fn write(&self, lba: u64, buf: &[u8]) -> Result<(), BlockError> {
         if crate::acasa::guest() {
             return Err(BlockError::ReadOnly); // P6-TUF-81: the guest mode writes nowhere
+        }
+        #[cfg(feature = "qemu-test")]
+        if TEST_REFUSE_WRITES.load(core::sync::atomic::Ordering::Relaxed) {
+            return Err(BlockError::ReadOnly);
         }
         if buf.len() % SECTOR != 0 {
             return Err(BlockError::BadBuffer);

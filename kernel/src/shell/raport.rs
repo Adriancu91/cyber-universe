@@ -81,6 +81,10 @@ pub fn send_to_hub() {
         super::emit("trimite: mod musafir: nimic nu se trimite\n");
         return;
     }
+    // P6-510: what a long run left only on the own disk goes to the stick first, so it is sent with the others.
+    for row in super::randuri::copy_pending() {
+        super::emit(&format!("trimite: {}\n", row));
+    }
     let (dir, token) = hub_paths();
     if fs::kind(dir).is_err() {
         super::emit(&format!("trimite: {} nu exista: niciun raport de trimis\n", dir));

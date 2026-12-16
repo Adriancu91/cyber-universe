@@ -19829,7 +19829,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     ));
     // P6-444: the last mark before this function lets go of the per-step memory (2 tablou samples per step, the times).
     if long {
-        let saved = crate::shell::auto::save_long_run(if board { "/usb/raport" } else { "/tmp" }, lines);
+        let saved = crate::shell::randuri::save(board, lines);
         crate::shell::auto::progress(&format!("#513: {}", saved));
         lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, saved));
         crate::shell::auto::progress(&format!("#513: rezumatul gata ({} randuri); eliberez memoria pasilor", lines.len()));

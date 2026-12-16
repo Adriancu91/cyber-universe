@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# After scenario `auto-randuri` (P6-510): the stick refused every write right after the steps of a long run. The rows must
+# be whole on the own disk, the list must have reached its REZULTAT, and the next boot must put them on the stick.
+set -uo pipefail
+IMG="${1:?disk image}"
+source "$(dirname "${BASH_SOURCE[0]}")/qemu-common.sh"
+STICK="${STICK_IMG:?stick image}"
+W="$BUILD/auto-randuri.tmp"; rm -rf "$W"; mkdir -p "$W"
+t="[after-auto-randuri]"
+m() { MTOOLS_SKIP_CHECK=1 "$@"; }
+die() { echo "$t EȘUAT: $*"; exit 1; }
+names() { m mdir -b -i "$1@@1M" ::/raport 2>/dev/null | sed 's#.*/##' | tr -d '\r' | grep . ; }
+get() { m mcopy -n -i "$1@@1M" "::/raport/$2" "$3"; }
+
+# 1. After the first boot.
+d="$(names "$IMG")"
+rows="$(grep -E '^ciclu-auto-[0-9]{8}-[0-9]{4}-randuri-513\.txt$' <<<"$d")"; signs="${rows%.txt}-semne.txt"
+[[ -n "$rows" ]] || die "rândurile nu sunt pe discul propriu: $d"
+grep -qx "$signs" <<<"$d" || die "semnele nu sunt pe discul propriu: $d"
+grep -q 'copiat$' <<<"$d" && die "fișierele sunt trecute drept copiate, dar stick-ul a refuzat"
+names "$STICK" | grep -q 'randuri-513' && die "stick-ul trebuia să refuze scrierile"
+get "$IMG" "$rows" "$W/rows" && get "$IMG" "$signs" "$W/signs" || die "nu pot citi fișierele de pe disc"
+[[ "$(grep -c 'pas-lung ' "$W/rows")" == 5010 ]] || die "rânduri lipsă: $(grep -c 'pas-lung ' "$W/rows") din 5010"
+grep -q 'pas-lung 50100: ' "$W/rows" || die "ultimul rând lipsește"
+for want in "urmeaza copia pe stick" "copia pe stick NU s-a scris" "eliberez memoria pasilor" "memoria pasilor eliberata" "testul s-a intors (rezultat lant: toti pasii au trecut"; do
+    grep -qF "$want" "$W/signs" || { cat "$W/signs"; die "semnele nu au: $want"; }
+done
+rep="$(m mdir -b -i "$IMG@@1M" ::/auto 2>/dev/null | tr -d '\r' | grep -E '/raport-' | head -1)"
+grep -qF "REZULTAT TEST PLACA: rezultat lant: toti pasii au trecut" < <(m mtype -i "$IMG@@1M" "::${rep#::}") || die "lista nu a ajuns la REZULTAT"
+
+# 2. The next boot, with another list (the same build, disk and stick; the stick writes again).
+printf 'ceas 5\nuptime\n' > "$W/teste.txt"
+m mcopy -o -i "$IMG@@1M" "$W/teste.txt" ::/auto/teste.txt || die "lista a doua"
+find_ovmf || exit 1
+iso="$BUILD/cyber-universe-test-test-auto.iso"
+export DISK_IMG="$IMG"
+mapfile -t all < <(qemu_args "$iso"); args=(); skip=0
+for a in "${all[@]}"; do
+    if (( skip )); then skip=0; continue; fi
+    if [[ "$a" == -cdrom ]]; then skip=1; continue; fi
+    args+=("$a")
+done
+args+=(-device qemu-xhci -drive "if=none,id=stk,format=raw,snapshot=off,file=$STICK" -device usb-storage,drive=stk)
+python3 "$ROOT/tools/qemutest.py" --iso "$iso" --log "$BUILD/serial-auto-randuri-2.log" --timeout 120 --expect-exit reset \
+    --expect "randuri ramase pe discul propriu, copiate acum pe stick (P6-510): /usb/raport/" --expect "auto: [1/1] uptime" --expect "auto: repornesc" \
+    -- "${args[@]}" || die "a doua pornire"
+for f in "$rows" "$signs"; do
+    get "$STICK" "$f" "$W/stick" 2>/dev/null || die "$f nu a ajuns pe stick"
+    get "$IMG" "$f" "$W/disk"; cmp -s "$W/stick" "$W/disk" || die "$f diferă pe stick"
+    names "$IMG" | grep -qx "${f%.txt}.copiat" || die "$f nu e trecut drept copiat"
+    rm -f "$W/stick" "$W/disk"
+done
+reps="$(m mdir -b -i "$IMG@@1M" ::/auto 2>/dev/null | tr -d '\r' | grep -E '/raport-')"
+found=0; while read -r r; do m mtype -i "$IMG@@1M" "::${r#::}" | grep -qF "inainte de lista: randuri ramase pe discul propriu, copiate acum" && found=1; done <<<"$reps"
+(( found )) || die "raportul celei de-a doua liste nu spune de copiere"
+echo "$t ok: 5010 rânduri întregi pe discul propriu cu stick-ul blocat, lista la REZULTAT, copiate pe stick la pornirea următoare"

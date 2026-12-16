@@ -1,0 +1,3 @@
+# lista de test P6-510 (scenariul auto-randuri): randurile unei rulari lungi cand stick-ul refuza scrierile
+ceas 5
+test-placa-sim --sim-randuri

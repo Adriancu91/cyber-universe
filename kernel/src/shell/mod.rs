@@ -38,6 +38,7 @@ pub mod arata; // P6-TUF-43: an app started and pictured for the panel
 pub mod sinc; // P6-TUF-35: the file sync OS <-> TUF
 pub mod lucrare;
 pub mod raport;
+pub mod randuri; // P6-510: the rows of a long #513 run, first on the own disk
 mod testtot;
 pub mod unelte_hw; // P6-TUF-69: `test-unelte`, which tools start on this computer
 pub mod testpc; // P6-TUF-80: `test-pc`, the check-up of the computer the stick started
