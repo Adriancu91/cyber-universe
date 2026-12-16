@@ -10,7 +10,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `std` + încuietorile care nu mai lasă firele să aștepte la nesfârșit pe un procesor (defect al pasului 4). QEMU `kgb-std`, `kgb`, `std-fire`, `std-fire-1`,
   `std-hello`, `fire`, `boot`, `log`, `desktop`. `cyber_std` / `office/vendor` rămân până după pasul 6. **P6-503**: a unsprezecea predare Navigator
   (hub `53490b2c4`), teste proprii 40 + 46; **test262 nerulat de noi** (repo nepermis sesiunii). Proba 1.6 rula pe placă de la 15:55 (`cand-708e`).
-  CI: rularea oficială (`39bb476`, `schedule`) în lucru, 11 din 42 de joburi verzi la 17:25; cea pentru vârful lui `main` pornește de la push-ul sesiunii acesteia.
+  CI: rularea oficială (`39bb476`, `schedule`) în lucru, 12 din 42 de joburi verzi la 17:05; cea pentru vârful lui `main` pornește de la push-ul sesiunii acesteia.
 - 2026-12-16 14:35 RO — **P6-502** (a zecea predare Navigator). `cand-708f` = `39bb476` (P6-501), candidat bun pe TUF: pe el merge 2.4 reluată. Detalii: jurnal.
 - **2026-12-16 12:35 RO** — sesiune programată, fără Adrian. După proba 1.6, care n-a pornit (`cand-708a`, 11:23):
   - **P6-498** (`d94c6dc`, `[candidat]`): rezerva de RAM sub 4 GiB ține cont de adunare (6 × 4 = 96 MiB, nu 72). Scenariul nou `ram-513`
