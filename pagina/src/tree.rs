@@ -201,7 +201,7 @@ pub trait Pagina {
     fn set_attr(&mut self, el: Node, ns: &str, prefix: &str, local: &str, value: &str);
     fn remove_attr(&mut self, el: Node, ns: &str, local: &str);
     /// What the pseudo-classes need to know about a custom element, as words: "defined", "enabled", "disabled",
-    /// "valid", "invalid", "state:x" (`:state(x)`, percent-encoded). An element with a `-` in its name and without
+    /// "valid", "invalid", "popover-open" and "modal" (any element), "state:x" (`:state(x)`, percent-encoded). An element with a `-` in its name and without
     /// "defined" is not `:defined` yet: many sites hide it until then.
     fn set_marks(&mut self, _el: Node, _words: &str) {}
     fn marks(&self, _el: Node) -> &str {
@@ -248,6 +248,12 @@ pub trait Pagina {
         None
     }
 
+    /// The line of the page (from 1) on which the text of an inline script begins, for the errors it shows. Asked while
+    /// the parser is stopped at it.
+    fn script_line(&self, _script: Node) -> u32 {
+        1
+    }
+
     /// Nodes the parser has put into documents since the last call, in order. Without them, scripts do not see the
     /// parser's changes (MutationObserver), frames and custom elements.
     fn parser_inserted(&mut self) -> Vec<Node>;
@@ -279,6 +285,9 @@ pub trait Pagina {
     fn computed_style(&mut self, _el: Node, _property: &str) -> Option<String> {
         None
     }
+    /// The elements of `doc` shown over all the others, the last one on top: open popovers and modal dialogs (those whose
+    /// `marks` have "modal" also get a `::backdrop`, and what is behind them gets no clicks).
+    fn set_top_layer(&mut self, _doc: Node, _els: &[Node]) {}
     /// Scroll position of an element (`None` = the page).
     fn scroll(&self, _el: Option<Node>) -> (f64, f64) {
         (0.0, 0.0)
@@ -348,6 +357,11 @@ pub trait Pagina {
     fn socket_send(&mut self, _id: u32, _data: &[u8], _binary: bool) {}
     /// 1005 = without a code.
     fn socket_close(&mut self, _id: u32, _code: u16, _reason: &str) {}
+    /// The same as `load`, without making the page wait: the answer comes later, through `Page::loaded`. `false` = not
+    /// supported, `load` is then used for everything.
+    fn load_later(&mut self, _id: u32, _url: &str) -> bool {
+        false
+    }
     /// An external script or the page of a frame, by absolute address, redirects followed.
     fn load(&mut self, _url: &str) -> Option<Resource> {
         None

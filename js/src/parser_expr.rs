@@ -523,11 +523,12 @@ impl Parser {
                     in_chain = true;
                     if self.is("(") {
                         let args = self.arguments()?;
-                        e = Expr::Call { callee: Box::new(e), args, optional: true };
+                        e = Expr::Call { pos: call_place(&e, start), callee: Box::new(e), args, optional: true };
                     } else if self.eat("[")? {
+                        let at = self.tok.start as u32;
                         let p = self.expression(false)?;
                         self.expect("]")?;
-                        e = Expr::Member { obj: Box::new(e), prop: MemberProp::Computed(Box::new(p)), optional: true };
+                        e = Expr::Member { obj: Box::new(e), prop: MemberProp::Computed(Box::new(p)), optional: true, pos: at };
                     } else if matches!(self.tok.tok, Tok::Template { .. }) {
                         return self.err("tagged template in optional chain");
                     } else {
@@ -536,13 +537,14 @@ impl Parser {
                 }
                 Tok::P("[") => {
                     self.advance()?;
+                    let at = self.tok.start as u32;
                     let p = self.expression(false)?;
                     self.expect("]")?;
-                    e = Expr::Member { obj: Box::new(e), prop: MemberProp::Computed(Box::new(p)), optional: false };
+                    e = Expr::Member { obj: Box::new(e), prop: MemberProp::Computed(Box::new(p)), optional: false, pos: at };
                 }
                 Tok::P("(") => {
                     let args = self.arguments()?;
-                    e = Expr::Call { callee: Box::new(e), args, optional: false };
+                    e = Expr::Call { pos: call_place(&e, start), callee: Box::new(e), args, optional: false };
                 }
                 Tok::Template { .. } => {
                     if in_chain {
@@ -554,7 +556,6 @@ impl Parser {
                 _ => break,
             }
         }
-        let _ = start;
         Ok(if in_chain { Expr::OptChain(Box::new(e)) } else { e })
     }
 
@@ -565,11 +566,12 @@ impl Parser {
                 let pos = self.tok.start;
                 self.use_private(&n, pos)?;
                 self.advance()?;
-                Ok(Expr::Member { obj: Box::new(obj), prop: MemberProp::Private(n), optional })
+                Ok(Expr::Member { obj: Box::new(obj), prop: MemberProp::Private(n), optional, pos: pos as u32 })
             }
             Tok::Ident { .. } => {
+                let pos = self.tok.start as u32;
                 let n = self.ident_name()?;
-                Ok(Expr::Member { obj: Box::new(obj), prop: MemberProp::Name(n), optional })
+                Ok(Expr::Member { obj: Box::new(obj), prop: MemberProp::Name(n), optional, pos })
             }
             _ => self.err("expected property name"),
         }
@@ -642,9 +644,10 @@ impl Parser {
                 }
                 Tok::P("[") => {
                     self.advance()?;
+                    let at = self.tok.start as u32;
                     let p = self.expression(false)?;
                     self.expect("]")?;
-                    callee = Expr::Member { obj: Box::new(callee), prop: MemberProp::Computed(Box::new(p)), optional: false };
+                    callee = Expr::Member { obj: Box::new(callee), prop: MemberProp::Computed(Box::new(p)), optional: false, pos: at };
                 }
                 Tok::Template { .. } => {
                     let t = self.template(true)?;
@@ -655,7 +658,7 @@ impl Parser {
             }
         }
         let args = if self.is("(") { self.arguments()? } else { Vec::new() };
-        Ok(Expr::New(Box::new(callee), args))
+        Ok(Expr::New(Box::new(callee), args, pos as u32))
     }
 
     fn super_expression(&mut self) -> R<Expr> {
@@ -931,7 +934,7 @@ impl Parser {
             self.advance()?;
             return self.arrow_body(params, rest, true, start, false);
         }
-        Ok(Expr::Call { callee: Box::new(Expr::Ident("async".into())), args, optional: false })
+        Ok(Expr::Call { callee: Box::new(Expr::Ident("async".into())), args, optional: false, pos: self.tok.start as u32 })
     }
 
     fn cover_to_params(&mut self, items: Vec<Expr>, rest: Option<Expr>, pos: usize) -> R<(Vec<Param>, Option<Pattern>)> {
@@ -1073,8 +1076,9 @@ impl Parser {
             self.advance()?;
             expression_body = false;
         } else {
+            let pos = self.tok.start as u32;
             let e = self.assign(no_in)?;
-            body.push(Stmt::Return(Some(e)));
+            body.push(Stmt::Return(Some(e), pos));
             expression_body = true;
         }
         let strict = self.f.strict;
@@ -1287,5 +1291,13 @@ impl Parser {
             let piece = self.lex.rescan_template(start)?;
             self.tok = piece;
         }
+    }
+}
+
+/// Where errors place a call: at the name of the method, or at the beginning of the expression.
+fn call_place(callee: &Expr, start: usize) -> u32 {
+    match callee {
+        Expr::Member { pos, .. } => *pos,
+        _ => start as u32,
     }
 }

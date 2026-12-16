@@ -76,6 +76,8 @@ fn syntax(msg: &str) -> JsError {
     JsError::Thrown { name: "SyntaxError".into(), message: msg.to_string() }
 }
 
+const NO_TYPE: &str = "unsupported module type";
+
 fn request_of(reqs: &mut Vec<Request>, spec: &Str16, attrs: &[(ModuleName, Str16)], phase: u8) -> Result<usize, JsError> {
     let mut json = 0;
     for (k, v) in attrs {
@@ -87,7 +89,8 @@ fn request_of(reqs: &mut Vec<Request>, spec: &Str16, attrs: &[(ModuleName, Str16
             "json" => 1,
             "text" => 2,
             "bytes" => 3,
-            _ => return Err(syntax("unsupported module type")),
+            "css" => 5,
+            _ => return Err(syntax(NO_TYPE)),
         };
     }
     let specifier = String::from_utf16_lossy(spec);
@@ -304,9 +307,38 @@ pub struct ModInst {
     pub error: Value,
     /// Has top-level await (its body is an async generator).
     pub tla: bool,
+    /// It could not be read: `error` says why, every time it is asked for.
+    pub broken: bool,
+    /// Where it came from, when that is not its name (a redirect): what it imports goes by this address.
+    pub base: String,
+    /// Line of its file on which an inline module begins, from 0.
+    pub first_line: u32,
+    /// An inline script: no module can import it.
+    pub hidden: bool,
+}
+
+/// A dynamic import that waits for the host to bring its modules (`Host::import_later`).
+pub struct Parked {
+    pub id: u32,
+    pub realm: u32,
+    promise: ObjId,
+    specifier: String,
+    referrer: String,
+    json: u8,
+    phase: u8,
+}
+
+impl Parked {
+    pub fn promise(&self) -> Value {
+        Value::Obj(self.promise)
+    }
 }
 
 impl ModInst {
+    /// The address that the names in it are relative to.
+    fn address(&self) -> String {
+        if self.base.is_empty() { self.rec.name.clone() } else { self.base.clone() }
+    }
     /// Its realm is gone: nothing of it is needed, only its place.
     pub fn clear(&mut self) {
         *self = ModInst { status: 4, fetched: true, realm: u32::MAX, ..new_inst(ModuleRecord::default(), None, None) };
@@ -360,6 +392,10 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
         promise: None,
         error: Value::Undefined,
         tla: false,
+        broken: false,
+        base: String::new(),
+        first_line: 0,
+        hidden: false,
     }
 }
 
@@ -367,7 +403,10 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
 fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usize> {
     // Already here: no need to ask the host for its text again.
     if let Some(name) = vm.host.resolve_module(specifier, referrer) {
-        if let Some(k) = vm.modules.iter().position(|m| m.realm == vm.cur_realm && m.rec.name == name && m.rec.json == json) {
+        if let Some(k) = known(vm, &name, json) {
+            if vm.modules[k].broken {
+                return Err(vm.modules[k].error.clone());
+            }
             return Ok(k);
         }
     }
@@ -401,19 +440,29 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
     if let Some(k) = vm.modules.iter().position(|m| m.realm == vm.cur_realm && m.rec.name == resolved && m.rec.json == json) {
         return Ok(k);
     }
+    read(vm, resolved, &source, bytes, json)
+}
+
+/// The module `name` of the running realm, if it was already read.
+pub fn known(vm: &Vm, name: &str, json: u8) -> Option<usize> {
+    vm.modules.iter().position(|m| m.realm == vm.cur_realm && m.rec.json == json && !m.hidden && m.rec.name == name)
+}
+
+/// Reads the text of a module and puts it among the known ones.
+fn read(vm: &mut Vm, resolved: String, source: &str, bytes: Vec<u8>, json: u8) -> Res<usize> {
     let mut inst = if json != 0 {
-        if json == 1 && !crate::json_check::is_valid_json(&source) {
-            return Err(syntax_err(vm, "invalid JSON module"));
+        if json == 1 && !crate::json_check::is_valid_json(source) {
+            return Err(vm.syntax_error_at(source, &resolved, 0, "invalid JSON module", 0));
         }
-        let mut i = new_inst(ModuleRecord { name: resolved, json, ..ModuleRecord::default() }, None, Some(source));
+        let mut i = new_inst(ModuleRecord { name: resolved, json, ..ModuleRecord::default() }, None, Some(source.to_string()));
         i.fetched = true;
         i.bytes = bytes;
         i
     } else {
-        let prog = match crate::parser::parse_program(source.as_str(), true, vm.limits.max_nesting) {
+        let prog = match crate::parser::parse_program(source, true, vm.limits.max_nesting) {
             Ok(p) => p,
             Err(e) if e.unsupported => return vm.fatal(JsError::Unsupported(e.msg)),
-            Err(e) => return Err(syntax_err(vm, &e.msg)),
+            Err(e) => return Err(vm.syntax_error_at(source, &resolved, 0, &e.msg, e.pos)),
         };
         let rec = match record_of(&resolved, &prog) {
             Ok(r) => r,
@@ -433,12 +482,25 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
 /// LoadRequestedModules: loads every module reachable from `root`.
 fn fetch_graph(vm: &mut Vm, root: usize) -> Res<()> {
     let mut queue = alloc::vec![root];
+    let mut seen = alloc::vec![false; vm.modules.len()];
     while let Some(m) = queue.pop() {
+        if seen.get(m) == Some(&true) {
+            continue;
+        }
+        if m >= seen.len() {
+            seen.resize(vm.modules.len(), false);
+        }
+        seen[m] = true;
         if vm.modules[m].fetched {
+            // What it needs may have failed the last time.
+            if vm.modules[m].status == 0 {
+                let rec = &vm.modules[m].rec;
+                queue.extend(rec.loaded.iter().zip(&rec.requests).filter(|(_, r)| !r.source).map(|(k, _)| *k));
+            }
             continue;
         }
         let reqs = vm.modules[m].rec.requests.clone();
-        let referrer = vm.modules[m].rec.name.clone();
+        let referrer = vm.modules[m].address();
         let mut loaded = Vec::new();
         for r in reqs {
             vm.charge()?;
@@ -552,6 +614,11 @@ fn instantiate(vm: &mut Vm, m: usize) -> Res<()> {
         let v = if vm.modules[m].rec.json == 3 {
             let data = core::mem::take(&mut vm.modules[m].bytes);
             crate::typed::immutable_bytes(vm, &data)?
+        } else if vm.modules[m].rec.json == 5 {
+            // A style sheet: only a page knows how to make one.
+            let Some(f) = vm.sheet_maker else { return Err(syntax_err(vm, "unsupported module type")) };
+            let (global, address) = (vm.global, Value::str(&vm.modules[m].address()));
+            vm.call(&Value::Obj(f), Value::Undefined, &[Value::Str(JsStr::from_str(&text)), Value::Obj(global), address])?
         } else if vm.modules[m].rec.json == 2 {
             Value::Str(JsStr::from_str(&text))
         } else {
@@ -566,9 +633,11 @@ fn instantiate(vm: &mut Vm, m: usize) -> Res<()> {
         return Ok(());
     }
     let Some(prog) = vm.modules[m].prog.take() else { return vm.type_error("module has no source") };
+    prog.text.called(&vm.modules[m].address());
+    prog.text.first_line.set(vm.modules[m].first_line);
     let imports: Vec<(String, bool)> = vm.modules[m].rec.imports.iter().map(|i| (i.local.clone(), matches!(i.import, ImportName::Namespace | ImportName::DeferredNamespace))).collect();
     let mut c = crate::compiler::Compiler::new();
-    c.referrer = Some(vm.modules[m].rec.name.clone());
+    c.referrer = Some(vm.modules[m].address());
     let (t, tla) = match c.compile_module(&prog, imports, m as u32) {
         Ok(x) => x,
         Err(e) => return vm.fatal(JsError::Unsupported(e.0)),
@@ -1026,6 +1095,80 @@ pub fn run_root(vm: &mut Vm, name: &str, prog: Program) -> Res<()> {
     evaluate_now(vm, root)
 }
 
+// ---- the modules of a page (HTML's "module map"): the host brings them one by one, then runs them
+
+/// Reads module `name` and answers its place. A fault is kept in it, for whoever asks for it. `shared` = other modules
+/// may import it (an inline script has no address: nobody can).
+pub fn add(vm: &mut Vm, name: &str, base: &str, json: u8, text: &str, shared: bool) -> Res<usize> {
+    if shared {
+        if let Some(k) = known(vm, name, json) {
+            return Ok(k);
+        }
+    }
+    let k = match read(vm, name.to_string(), text, Vec::new(), json) {
+        Ok(k) => k,
+        Err(mut e) => {
+            if vm.fatal.is_some() {
+                return Err(e);
+            }
+            // For HTML this is a fault of the request, not of the text.
+            if let Value::Obj(o) = e {
+                if matches!(vm.get(o, &PropKey::from_str("message")), Ok(Value::Str(m)) if m.to_rust() == NO_TYPE) {
+                    e = vm.make_error("TypeError", NO_TYPE);
+                }
+            }
+            let realm = vm.cur_realm;
+            let rec = ModuleRecord { name: name.to_string(), json, ..ModuleRecord::default() };
+            vm.modules.push(ModInst { realm, broken: true, fetched: true, status: 4, error: e, ..new_inst(rec, None, None) });
+            vm.modules.len() - 1
+        }
+    };
+    if !shared {
+        vm.modules[k].hidden = true;
+    }
+    if base != name {
+        vm.modules[k].base = base.to_string();
+    }
+    Ok(k)
+}
+
+/// What module `m` asks for: addresses and types. A specifier without an address breaks the module.
+pub fn wants(vm: &mut Vm, m: usize) -> Vec<(String, u8)> {
+    let Some(x) = vm.modules.get(m) else { return Vec::new() };
+    if x.broken {
+        return Vec::new();
+    }
+    let (requests, referrer) = (x.rec.requests.clone(), x.address());
+    let mut out = Vec::new();
+    for r in requests.iter().filter(|r| !r.source) {
+        match vm.host.resolve_module(&r.specifier, &referrer) {
+            Some(url) => out.push((url, r.json)),
+            None => {
+                let e = vm.make_error("TypeError", &alloc::format!("'{}' is not the name of a module", r.specifier));
+                let x = &mut vm.modules[m];
+                (x.broken, x.fetched, x.status, x.error) = (true, true, 4, e);
+                return Vec::new();
+            }
+        }
+    }
+    out
+}
+
+/// Links and evaluates module `m`, whose graph is all here. The promise = it still waits for something (`await`).
+pub fn run(vm: &mut Vm, m: usize) -> Res<Option<ObjId>> {
+    if vm.modules[m].broken {
+        return Err(vm.modules[m].error.clone());
+    }
+    fetch_graph(vm, m)?;
+    link(vm, m)?;
+    let p = evaluate(vm, m)?;
+    settled(vm, p)?;
+    Ok(match &vm.obj(p).kind {
+        Kind::Promise(ps) if ps.state == 0 => Some(p),
+        _ => None,
+    })
+}
+
 /// Loads, links and evaluates module `specifier` and returns its namespace (ShadowRealm.prototype.importValue).
 pub fn import_namespace(vm: &mut Vm, specifier: &str, referrer: &str) -> Res<ObjId> {
     let m = fetch_one(vm, specifier, referrer, 0)?;
@@ -1055,7 +1198,7 @@ pub fn import_meta(vm: &mut Vm, m: u32) -> Value {
         return Value::Obj(o);
     }
     let o = vm.alloc(Object::new(None, Kind::Ordinary));
-    let name = vm.modules.get(m).map(|x| x.rec.name.clone()).unwrap_or_default();
+    let name = vm.modules.get(m).map(|x| x.address()).unwrap_or_default();
     if let Some(url) = vm.host.module_url(&name) {
         let f = vm.make_native("resolve", 1, meta_resolve, false);
         if let Some(obj) = vm.obj_mut(f) {
@@ -1107,21 +1250,63 @@ pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<V
                             "json" => 1,
                             "text" => 2,
                             "bytes" => 3,
+                            "css" => 5,
                             _ => return vm.type_error("Unsupported module type"),
                         };
                     }
                 }
             }
         }
-        let m = fetch_one(vm, &s.to_rust(), &referrer, json)?;
-        if phase == 2 {
-            // import.source(): the source object itself, nothing linked or evaluated.
-            return source_object(vm, m).map(|s| (m, Some(s)));
+        let specifier = s.to_rust();
+        if phase != 2 {
+            if let Some(url) = vm.host.resolve_module(&specifier, &referrer) {
+                let id = vm.next_import;
+                // Already here, with all that it needs: no need to wait.
+                let here = known(vm, &url, json).is_some_and(|k| vm.modules[k].status != 0);
+                if !here && vm.host.import_later(id, &url, json) {
+                    vm.next_import = id.wrapping_add(1);
+                    let realm = vm.cur_realm;
+                    vm.imports.push(Parked { id, realm, promise: p, specifier, referrer: referrer.clone(), json, phase });
+                    return Ok((usize::MAX, None));
+                }
+            }
         }
-        fetch_graph(vm, m)?;
-        Ok((m, None))
+        import_now(vm, &specifier, &referrer, json, phase)
     })();
+    go_on_import(vm, p, phase, r)?;
+    Ok(Value::Obj(p))
+}
+
+/// The modules of an import are read; `Some` = its source object.
+fn import_now(vm: &mut Vm, specifier: &str, referrer: &str, json: u8, phase: u8) -> Res<(usize, Option<ObjId>)> {
+    let m = fetch_one(vm, specifier, referrer, json)?;
+    if phase == 2 {
+        // import.source(): the source object itself, nothing linked or evaluated.
+        return source_object(vm, m).map(|s| (m, Some(s)));
+    }
+    fetch_graph(vm, m)?;
+    Ok((m, None))
+}
+
+/// The host has brought everything that import `id` needs, or could not.
+pub fn import_arrived(vm: &mut Vm, id: u32, ok: bool) -> Res<()> {
+    let Some(i) = vm.imports.iter().position(|x| x.id == id) else { return Ok(()) };
+    let x = vm.imports.remove(i);
+    let saved = vm.cur_realm;
+    vm.switch_realm(x.realm);
+    let base = vm.roots.len();
+    vm.roots.push(Value::Obj(x.promise));
+    let r = if ok { import_now(vm, &x.specifier, &x.referrer, x.json, x.phase) } else { vm.type_error(&alloc::format!("The module '{}' could not be loaded", x.specifier)) };
+    let r = go_on_import(vm, x.promise, x.phase, r);
+    vm.roots.truncate(base);
+    vm.switch_realm(saved);
+    r
+}
+
+fn go_on_import(vm: &mut Vm, p: ObjId, phase: u8, r: Res<(usize, Option<ObjId>)>) -> Res<()> {
+    let pp = vm.intr.promise_proto;
     match r {
+        Ok((usize::MAX, None)) => {}
         Ok((_, Some(source))) => crate::promise::resolve_promise(vm, p, Value::Obj(source))?,
         Ok((m, None)) => {
             let loaded = crate::promise::new_promise(vm, pp);
@@ -1136,7 +1321,7 @@ pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<V
             crate::promise::reject_promise(vm, p, e);
         }
     }
-    Ok(Value::Obj(p))
+    Ok(())
 }
 
 /// The state of a dynamic import: its promise, the module, deferred or not.

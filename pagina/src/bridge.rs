@@ -9,7 +9,8 @@ use crate::encoding;
 use crate::importmap::ImportMap;
 use crate::sha2;
 use crate::url::{self, Url};
-use alloc::collections::BTreeMap;
+use crate::loading::{How, Loader, News};
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -23,6 +24,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/20-noduri.js"),
     include_str!("js/30-elemente.js"),
     include_str!("js/32-proprii.js"),
+    include_str!("js/33-ferestre.js"),
     include_str!("js/40-documente.js"),
     include_str!("js/45-xpath.js"),
     include_str!("js/50-intervale.js"),
@@ -56,7 +58,7 @@ ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
     url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
-    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens,
+    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, site,
 );
 
 /// How many nodes may gather before we ask which of them nobody needs.
@@ -89,6 +91,10 @@ pub struct Bridge<P: Pagina> {
     modules: ImportMap,
     /// What the `blob:` addresses of the page hold.
     local: Local,
+    /// What the prelude has given us to do (`loading.rs`).
+    pub(crate) news: VecDeque<News>,
+    /// Elements written as text with the attribute `customelementregistry`, though they do not have it.
+    marked: Vec<Node>,
 }
 
 fn node(args: &[V], i: usize) -> Option<Node> {
@@ -264,7 +270,7 @@ impl<P: Pagina + 'static> Bridge<P> {
         let shadows = &self.shadows;
         let starts = |p: &P, x: Node| {
             let name = p.local_name(x);
-            matches!(name, "script" | "iframe" | "frame") || (custom && name.contains('-')) || shadows.contains_key(&x)
+            matches!(name, "script" | "iframe" | "frame" | "details") || (custom && name.contains('-')) || shadows.contains_key(&x)
         };
         let mut look = false;
         if kind == Some(NodeKind::Element) && (deep || starts(p, c)) {
@@ -367,14 +373,14 @@ impl<P: Pagina + 'static> Bridge<P> {
     }
 
     /// The nodes put in by the parser since the last time that the prelude wants to hear about.
-    fn new_nodes(&mut self) -> Vec<Node> {
+    pub(crate) fn new_nodes(&mut self) -> Vec<Node> {
         let mut new = self.page.parser_inserted();
         let (p, watch) = (&self.page, self.watch);
         if watch < 2 {
             new.retain(|&n| {
                 p.kind(n) == Some(NodeKind::Element)
                     && (matches!(p.local_name(n), "iframe" | "frame")
-                        || (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).any(|a| a.local.starts_with("on") || a.local == "shadowrootmode" || (watch == 1 && a.local == "is"))
+                        || (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).any(|a| a.local.starts_with("on") || a.local == "shadowrootmode" || a.local == "customelementregistry" || (a.local == "open" && p.local_name(n) == "details") || (watch == 1 && a.local == "is"))
                         || (watch == 1 && p.local_name(n).contains('-')))
             });
         }
@@ -544,7 +550,7 @@ impl<P: Pagina + 'static> Bridge<P> {
             // (node, outer, then for each shadow root to be written: its element, the root, the opening tag)
             Op::htmlShadow => {
                 let shadows: Vec<(Node, Node, String)> = (2..a.len()).step_by(3).filter_map(|i| Some((node(a, i)?, node(a, i + 1)?, text(a, i + 2).to_string()))).collect();
-                V::String(serialize::html_with(p, n, flag(a, 1), &shadows))
+                V::String(serialize::html_with(p, n, flag(a, 1), &shadows, &self.marked))
             }
             // How many nodes are below `n`.
             Op::size => {
@@ -821,7 +827,7 @@ impl<P: Pagina + 'static> Bridge<P> {
             // HTML elements with this id or name.
             Op::named => {
                 let k = text(a, 1);
-                self.collect(n, |p, x| (attr(p, x, "id") == Some(k) || attr(p, x, "name") == Some(k)) && p.namespace(x) == HTML_NS)
+                self.collect(n, |p, x| attr(p, x, "id") == Some(k) || (attr(p, x, "name") == Some(k) && p.namespace(x) == HTML_NS))
             }
             Op::children => {
                 let mut out = Vec::new();
@@ -863,8 +869,18 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::isHtml => V::Bool(p.is_html_document(n)),
             Op::quirks => V::Bool(p.is_quirks(n)),
-            Op::html => V::String(serialize::html(p, n, flag(a, 1))),
-            Op::xml => serialize::xml(p, n, flag(a, 1)).map_or(V::Null, V::String),
+            Op::topLayer => {
+                let els: Vec<Node> = (1..a.len()).filter_map(|i| node(a, i)).collect();
+                p.set_top_layer(n, &els);
+                V::Undefined
+            }
+            Op::marked => {
+                self.marked = (0..a.len()).filter_map(|i| node(a, i)).collect();
+                self.marked.sort_unstable();
+                V::Undefined
+            }
+            Op::html => V::String(serialize::html_with(p, n, flag(a, 1), &[], &self.marked)),
+            Op::xml => serialize::xml(p, n, flag(a, 1), &self.marked).map_or(V::Null, V::String),
             Op::validName => V::Bool(crate::xml::is_name(text(a, 0))),
             Op::rects => V::List(p.rects(n).into_iter().flat_map(|r| [r.x, r.y, r.w, r.h]).map(V::Number).collect()),
             Op::urlParse => {
@@ -886,6 +902,7 @@ impl<P: Pagina + 'static> Bridge<P> {
                 }
                 url_parts(&u)
             }
+            Op::site => s(crate::cookies::site(text(a, 0))),
             Op::utf8 => V::Bytes(text(a, 0).as_bytes().to_vec()),
             Op::decode => encoding::decode(text(a, 0), bytes(a, 1), flag(a, 2)).map_or(V::Null, V::String),
             Op::encoding => encoding::name(text(a, 0)).map_or(V::Null, s),
@@ -958,6 +975,41 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::historyGo => {
                 p.history_go(num(a, 0) as i32);
+                V::Undefined
+            }
+            Op::script => {
+                let how = match text(a, 1) {
+                    "block" => How::Block,
+                    "defer" => How::Defer,
+                    "order" => How::Order,
+                    _ => How::Async,
+                };
+                let Some(&V::JsObject(window)) = a.get(3) else { return Ok(V::Undefined) };
+                let doc = node(a, 2).unwrap_or(0);
+                self.news.push_back(News::Script { el: n, how, doc, window, module: flag(a, 4), external: flag(a, 5), url: text(a, 6).into(), text: text(a, 7).into(), integrity: text(a, 8).into() });
+                V::Undefined
+            }
+            // (The first argument is not a node here.)
+            Op::frame => {
+                let body = matches!(a.get(2), Some(V::String(_))).then(|| text(a, 2).to_string());
+                self.news.push_back(News::Frame { token: num(a, 0) as u32, url: text(a, 1).into(), text: body, parent: node(a, 3).unwrap_or(0) });
+                V::Undefined
+            }
+            Op::worker => {
+                self.news.push_back(News::Worker);
+                V::Undefined
+            }
+            Op::stopDoc => {
+                let window = a.get(1).and_then(|w| if let V::JsObject(w) = w { Some(*w) } else { None });
+                self.news.push_back(News::Stop { doc: n, window });
+                V::Undefined
+            }
+            Op::told => {
+                self.news.push_back(News::Told);
+                V::Undefined
+            }
+            Op::endDoc => {
+                self.news.push_back(News::End(n));
                 V::Undefined
             }
             Op::socketOpen => {
@@ -1103,6 +1155,13 @@ impl<P: Pagina + 'static> Host for Bridge<P> {
     fn resolve_module(&mut self, specifier: &str, referrer: &str) -> Option<String> {
         self.modules.resolve(specifier, referrer)
     }
+    fn import_later(&mut self, id: u32, url: &str, kind: u8) -> bool {
+        // (Bytes are only for those who load at once.)
+        if kind != 3 {
+            self.news.push_back(News::Import { id, url: url.to_string(), kind });
+        }
+        kind != 3
+    }
     /// Only the prelude ever sees this object.
     fn host_get(&mut self, obj: u64, key: &str) -> Option<V> {
         if obj != 0 {
@@ -1120,7 +1179,7 @@ impl<P: Pagina + 'static> Host for Bridge<P> {
 
 impl<P: Pagina> Bridge<P> {
     /// An external script or the page of a frame.
-    fn load(&mut self, url: &str) -> Option<Resource> {
+    pub(crate) fn load(&mut self, url: &str) -> Option<Resource> {
         if is_local(url) { self.local.load(url) } else { self.page.load(url) }
     }
 }
@@ -1128,8 +1187,7 @@ impl<P: Pagina> Bridge<P> {
 /// A page with its scripts: one JavaScript engine over one [`Pagina`].
 pub struct Page<P: Pagina + 'static> {
     engine: Engine<Bridge<P>>,
-    /// The parser is filling a shadow root written in the page (`shadowrootmode`).
-    declared: bool,
+    pub(crate) loader: Loader,
 }
 
 impl<P: Pagina + 'static> Page<P> {
@@ -1140,7 +1198,7 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
-        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), modules: ImportMap::default(), local: Local::default() }, limits);
+        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), modules: ImportMap::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new() }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),
             None => cache.insert(engine.compile_prelude(&prelude())?).clone(),
@@ -1152,7 +1210,10 @@ impl<P: Pagina + 'static> Page<P> {
         for f in hooks {
             engine.keep_alive(f);
         }
-        Ok(Page { engine, declared: false })
+        if let Some(f) = engine.host().hooks.get("styleModule").copied() {
+            engine.set_sheet_maker(f);
+        }
+        Ok(Page { engine, loader: Loader::default() })
     }
 
     pub fn page(&self) -> &P {
@@ -1166,7 +1227,7 @@ impl<P: Pagina + 'static> Page<P> {
     }
 
     /// Calls a function registered by the prelude, then the promise jobs.
-    fn hook(&mut self, name: &str, args: &[V]) -> V {
+    pub(crate) fn hook(&mut self, name: &str, args: &[V]) -> V {
         let Some(f) = self.engine.host().hooks.get(name).copied() else { return V::Undefined };
         let r = self.engine.call_js(f, args);
         let v = match r {
@@ -1181,9 +1242,13 @@ impl<P: Pagina + 'static> Page<P> {
         v
     }
 
-    fn jobs(&mut self) {
+    pub(crate) fn jobs(&mut self) {
         if let Err(e) = self.engine.run_jobs() {
             self.page_mut().log(&describe(&e));
+        }
+        // It puts a task of its own in the queue, so the next jobs are those of that task.
+        if self.engine.has_rejections() && self.hook("rejections", &[]) == V::Bool(true) {
+            self.loader.telling += 1;
         }
     }
 
@@ -1191,27 +1256,35 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn run_script(&mut self, source: &str, name: &str) -> Result<(), JsError> {
         self.engine.new_task();
         let r = self.engine.eval_script(source, name);
-        self.finish(r, None)
+        let r = self.finish(r, None);
+        self.settle();
+        r
     }
 
     /// Runs one module script.
     pub fn run_module(&mut self, source: &str, name: &str) -> Result<(), JsError> {
         self.engine.new_task();
         let r = self.engine.eval_module(source, name);
-        self.finish(r, None)
+        let r = self.finish(r, None);
+        self.settle();
+        r
     }
 
     /// `element` = the script element, when there is one (its window gets the error).
-    fn finish(&mut self, r: Result<(), JsError>, element: Option<Node>) -> Result<(), JsError> {
+    pub(crate) fn finish(&mut self, r: Result<(), JsError>, element: Option<Node>) -> Result<(), JsError> {
         if let Err(e) = &r {
-            // The report is work of ours: it has its own budget, even when the script has used up its one.
-            self.engine.new_task();
             let value = self.engine.take_thrown();
-            let known = value.is_some();
-            self.hook("error", &[V::String(describe(e)), value.unwrap_or(V::Undefined), V::Bool(known), some(element)]);
+            self.report(e, value, element);
         }
         self.jobs();
         r
+    }
+
+    pub(crate) fn report(&mut self, e: &JsError, value: Option<V>, element: Option<Node>) {
+        // The report is work of ours: it has its own budget, even when the script has used up its one.
+        self.engine.new_task();
+        let known = value.is_some();
+        self.hook("error", &[V::String(describe(e)), value.unwrap_or(V::Undefined), V::Bool(known), some(element)]);
     }
 
     /// What a `blob:` or `data:` address of this page holds: for images, style sheets, downloads.
@@ -1219,135 +1292,9 @@ impl<P: Pagina + 'static> Page<P> {
         self.engine.host().local.get(url)
     }
 
-    /// Reads the whole page: the parser stops at every script, which runs before the rest is read. Then the
-    /// deferred scripts, `DOMContentLoaded`, the frames and `load`.
-    pub fn load(&mut self) {
-        let doc = self.page().document();
-        self.load_document(doc, 0);
-    }
-
-    fn load_document(&mut self, doc: Node, depth: u32) {
-        let id = V::Number(doc as f64);
-        let mut deferred = Vec::new();
-        loop {
-            let stop = self.page_mut().parser_resume(doc);
-            self.parsed();
-            match stop {
-                ParserStop::End => {
-                    if self.declared {
-                        self.declared = self.hook("parsed", &[list(Vec::new()), V::Bool(true)]) == V::Bool(true);
-                    }
-                    break;
-                }
-                ParserStop::Script(n) => {
-                    if self.hook("prepare", &[V::Number(n as f64)]) == V::Bool(true) {
-                        let module = self.is_module(n);
-                        if module || (attr(self.page(), n, "src").is_some() && attr(self.page(), n, "defer").is_some()) {
-                            deferred.push(n);
-                        } else {
-                            self.run_element(n);
-                        }
-                    }
-                }
-            }
-        }
-        self.engine.new_task();
-        self.hook("state", &[id.clone(), s("interactive")]);
-        for n in deferred {
-            self.run_element(n);
-        }
-        self.engine.new_task();
-        self.hook("state", &[id.clone(), s("loaded")]);
-        self.run_waiting(depth);
-        self.engine.new_task();
-        self.hook("state", &[id, s("complete")]);
-        self.run_waiting(depth);
-    }
-
-    /// Tells the prelude about the new nodes it has to do something for.
-    fn parsed(&mut self) {
-        let new = self.engine.host_mut().new_nodes();
-        if !new.is_empty() || self.declared {
-            self.declared = self.hook("parsed", &[list(new)]) == V::Bool(true);
-        }
-    }
-
-    fn is_module(&self, n: Node) -> bool {
-        attr(self.page(), n, "type").is_some_and(|t| t.trim_matches(is_ascii_ws).eq_ignore_ascii_case("module"))
-    }
-
-    /// Runs a script element already accepted by the prelude.
-    fn run_element(&mut self, n: Node) {
-        let module = self.is_module(n);
-        let id = V::Number(n as f64);
-        let V::JsObject(window) = self.hook("scriptWindow", core::slice::from_ref(&id)) else { return };
-        let V::String(url) = self.hook("scriptUrl", core::slice::from_ref(&id)) else { return };
-        let external = attr(self.page(), n, "src").is_some();
-        let source = if external {
-            let Some(r) = self.engine.host_mut().load(&url) else {
-                self.page_mut().log(&format!("script not found: {url}"));
-                self.hook("scriptEnd", &[id, V::Bool(false), V::Bool(true)]);
-                return;
-            };
-            r.body
-        } else {
-            let mut t = String::new();
-            let mut c = self.page().first_child(n);
-            while let Some(x) = c {
-                if matches!(self.page().kind(x), Some(NodeKind::Text | NodeKind::CData)) {
-                    t.push_str(self.page().data(x));
-                }
-                c = self.page().next_sibling(x);
-            }
-            t
-        };
-        self.hook("scriptStart", &[id.clone(), V::Bool(module)]);
-        self.engine.new_task();
-        let r = if module { self.engine.eval_module_in(window, &source, &url) } else { self.engine.eval_script_in(window, &source, &url) };
-        // The error is already reported to the page.
-        let _ = self.finish(r, Some(n));
-        self.hook("scriptEnd", &[id, V::Bool(true), V::Bool(external)]);
-        self.run_scripts();
-    }
-
-    /// Scripts that other scripts put into the page.
-    fn run_scripts(&mut self) {
-        while let V::Number(n) = self.hook("nextScript", &[]) {
-            self.run_element(n as Node);
-        }
-    }
-
-    /// After a task: the scripts it put into the page, then the frames that have something to load.
-    fn run_waiting(&mut self, depth: u32) {
-        self.run_scripts();
-        // The prelude limits how deep frames may be; this only keeps the recursion safe.
-        if depth > 8 {
-            return;
-        }
-        while let V::String(url) = self.hook("nextFrame", &[]) {
-            let (ok, r) = match self.hook("frameText", &[]) {
-                V::String(body) => (true, Resource { url: String::new(), content_type: String::new(), body }),
-                _ => match self.engine.host_mut().load(&url) {
-                    Some(r) => (true, r),
-                    None => (false, Resource { url: String::new(), content_type: "text/html".into(), body: String::new() }),
-                },
-            };
-            let V::Number(doc) = self.hook("frameOpen", &[V::Bool(ok), V::String(r.content_type.clone()), V::String(r.url.clone())]) else { continue };
-            let doc = doc as Node;
-            let plain = !self.page().is_html_document(doc) || r.content_type.is_empty() || r.content_type == "text/html";
-            let body = if plain { r.body } else { format!("<pre>{}</pre>", r.body.replace('&', "&amp;").replace('<', "&lt;")) };
-            self.page_mut().open_document(doc, &body);
-            self.load_document(doc, depth + 1);
-            self.engine.new_task();
-            self.hook("frameLoaded", &[V::Number(doc as f64)]);
-            self.run_scripts();
-        }
-        while let V::String(url) = self.hook("nextWorker", &[]) {
-            self.run_worker(&url);
-        }
-        if depth == 0 && (self.engine.host().loose.len() >= self.engine.host().loose_mark || self.engine.host().closed >= 16) {
-            self.free_unused();
-        }
+    /// Have many nodes gathered that perhaps nobody needs?
+    pub(crate) fn wants_cleaning(&self) -> bool {
+        self.engine.host().loose.len() >= self.engine.host().loose_mark || self.engine.host().closed >= 16
     }
 
     /// Frees the nodes that are in no page and that no script can reach; how many. The bridge does it by itself when
@@ -1365,16 +1312,17 @@ impl<P: Pagina + 'static> Page<P> {
     }
 
     /// Makes a worker and runs its script.
-    fn run_worker(&mut self, url: &str) {
+    pub(crate) fn run_worker(&mut self, url: &str) {
         let r = self.engine.host_mut().load(url);
         let ok = r.is_some();
         let r = r.unwrap_or(Resource { url: String::new(), content_type: String::new(), body: String::new() });
         self.engine.new_task();
         let V::JsObject(global) = self.hook("workerOpen", &[V::Bool(ok), V::String(r.content_type), V::String(r.url.clone())]) else { return };
+        self.loader.worker_globals.insert(global);
         let module = self.hook("workerModule", &[]) == V::Bool(true);
         let name = if r.url.is_empty() { url } else { &r.url };
         self.engine.new_task();
-        let e = if module { self.engine.eval_module_in(global, &r.body, name) } else { self.engine.eval_script_in(global, &r.body, name) };
+        let e = if module { self.engine.eval_module_in(global, &r.body, name) } else { self.engine.eval_script_in(global, &r.body, name, 1) };
         if matches!(e, Err(JsError::Syntax(_))) {
             self.hook("workerBroken", &[]);
             return;
@@ -1393,7 +1341,7 @@ impl<P: Pagina + 'static> Page<P> {
             Ok(r) => self.hook("network", &[id, V::Number(r.status as f64), V::String(r.status_text), V::String(header_text(&r.headers)), V::Bytes(r.body)]),
             Err(e) => self.hook("network", &[id, V::Number(0.0), V::String(e)]),
         };
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// An answer that comes piece by piece (long downloads, `EventSource`): first this, then `response_data` for every
@@ -1401,21 +1349,21 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn response_start(&mut self, id: u32, status: u16, status_text: &str, headers: &[(String, String)]) {
         self.engine.new_task();
         self.hook("networkStart", &[V::Number(id as f64), V::Number(status as f64), s(status_text), V::String(header_text(headers))]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// The next bytes, after decompression.
     pub fn response_data(&mut self, id: u32, bytes: Vec<u8>) {
         self.engine.new_task();
         self.hook("networkData", &[V::Number(id as f64), V::Bytes(bytes)]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// The answer is complete (`Ok`), or the connection broke (`Err`, why).
     pub fn response_end(&mut self, id: u32, how: Result<(), String>) {
         self.engine.new_task();
         self.hook("networkEnd", &[V::Number(id as f64), how.map_or_else(V::String, |()| V::Null)]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// Something happened on a `WebSocket` connection.
@@ -1429,21 +1377,21 @@ impl<P: Pagina + 'static> Page<P> {
             SocketEvent::Close { code, reason, clean } => alloc::vec![id, s("close"), V::Number(code as f64), V::String(reason), V::Bool(clean)],
         };
         self.hook("socket", &args);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// The image (with its size in pixels) or the style sheet of an element has arrived, or could not be loaded.
     pub fn resource_loaded(&mut self, el: Node, ok: bool, width: f64, height: f64) {
         self.engine.new_task();
         self.hook("resource", &[V::Number(el as f64), V::Bool(ok), V::Number(width), V::Number(height)]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// The user's Back / Forward. False = the entry belongs to another document, the browser has to load it.
     pub fn go(&mut self, delta: i32) -> bool {
         self.engine.new_task();
         let r = self.hook("go", &[V::Number(delta as f64)]) == V::Bool(true);
-        self.run_waiting(0);
+        self.settle();
         r
     }
 
@@ -1465,14 +1413,14 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn mouse(&mut self, kind: &str, target: Option<Node>, x: f64, y: f64, button: u8) {
         self.engine.new_task();
         self.hook("mouse", &[s(kind), some(target), V::Number(x), V::Number(y), V::Number(button as f64)]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// `kind` = "start", "move", "end" or "cancel"; `id` = the finger. False = the page does not want scrolling.
     pub fn touch(&mut self, kind: &str, target: Option<Node>, x: f64, y: f64, id: u32) -> bool {
         self.engine.new_task();
         let r = self.hook("touch", &[s(kind), some(target), V::Number(x), V::Number(y), V::Number(id as f64)]);
-        self.run_waiting(0);
+        self.settle();
         r != V::Bool(false)
     }
 
@@ -1480,7 +1428,7 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn wheel(&mut self, target: Option<Node>, x: f64, y: f64, dx: f64, dy: f64) -> bool {
         self.engine.new_task();
         let r = self.hook("wheel", &[some(target), V::Number(x), V::Number(y), V::Number(dx), V::Number(dy)]);
-        self.run_waiting(0);
+        self.settle();
         r != V::Bool(false)
     }
 
@@ -1488,21 +1436,21 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn scrolled(&mut self, el: Option<Node>) {
         self.engine.new_task();
         self.hook("scrolled", &[some(el)]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// The window has another size (`Pagina::viewport`): `resize` and the media queries.
     pub fn resized(&mut self) {
         self.engine.new_task();
         self.hook("resized", &[]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// `down` / up of a key; `key` and `code` as in UI Events ("a", "Enter"; "KeyA", "Enter").
     pub fn key(&mut self, down: bool, key: &str, code: &str) {
         self.engine.new_task();
         self.hook("key", &[s(if down { "down" } else { "up" }), s(key), s(code)]);
-        self.run_waiting(0);
+        self.settle();
     }
 
     /// For the test runner only: test pages may ask for input through `__intrare`.
@@ -1514,12 +1462,15 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn run_timer(&mut self) -> bool {
         self.engine.new_task();
         let ran = self.hook("runTimer", &[]) == V::Bool(true);
-        self.run_waiting(0);
+        self.settle();
         ran
     }
 
     /// Milliseconds until the next timer; `None` = no timer is waiting.
     pub fn next_timer(&mut self) -> Option<f64> {
+        if self.loader.more {
+            return Some(0.0);
+        }
         match self.hook("nextTimer", &[]) {
             V::Number(n) => Some(n),
             _ => None,
@@ -1534,11 +1485,11 @@ fn prelude() -> String {
         t.push_str(part);
         t.push('\n');
     }
-    t.push_str("delete win.print; return win; })\n");
+    t.push_str("return win; })\n");
     t
 }
 
-fn describe(e: &JsError) -> String {
+pub(crate) fn describe(e: &JsError) -> String {
     match e {
         JsError::Syntax(m) => format!("SyntaxError: {m}"),
         JsError::Thrown { name, message } if name.is_empty() => message.clone(),

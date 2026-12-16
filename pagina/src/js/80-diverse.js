@@ -11,7 +11,7 @@ function lookAtLayout() {
   let changed = false;
   for (const s of [...layoutWatchers]) {
     const entries = s.look();
-    if (entries.length) { changed = true; try { rApply(s.callback, s.self, [entries, s.self]); } catch (x) { reportException(x); } }
+    if (entries.length) { changed = true; try { rApply(s.callback, s.self, [entries, s.self]); } catch (x) { reportException(x, homeOf(s.callback)); } }
   }
   // Nothing moves by itself: after a quiet look the next one can wait longer.
   if (layoutWatchers.size) layoutTimer = addTimer(lookAtLayout, changed ? 16 : 100, false, []);

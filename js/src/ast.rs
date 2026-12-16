@@ -20,6 +20,8 @@ pub enum VarKind {
 pub struct VarDecl {
     pub target: Pattern,
     pub init: Option<Expr>,
+    /// Where it begins in the source (for the lines in errors), like the last field of some statements and expressions.
+    pub pos: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -43,11 +45,11 @@ pub struct Case {
 
 #[derive(Clone, Debug)]
 pub enum Stmt {
-    Expr(Expr),
+    Expr(Expr, u32),
     Var(VarKind, Vec<VarDecl>),
     Block(Vec<Stmt>),
     Empty,
-    If(Expr, Box<Stmt>, Option<Box<Stmt>>),
+    If(Expr, Box<Stmt>, Option<Box<Stmt>>, u32),
     For { init: Option<ForInit>, test: Option<Expr>, update: Option<Expr>, body: Box<Stmt> },
     ForIn { head: ForHead, right: Expr, body: Box<Stmt> },
     ForOf { head: ForHead, right: Expr, body: Box<Stmt>, is_await: bool },
@@ -55,11 +57,11 @@ pub enum Stmt {
     DoWhile(Box<Stmt>, Expr),
     Continue(Option<String>),
     Break(Option<String>),
-    Return(Option<Expr>),
+    Return(Option<Expr>, u32),
     With(Expr, Box<Stmt>),
     Switch(Expr, Vec<Case>),
     Labeled(String, Box<Stmt>),
-    Throw(Expr),
+    Throw(Expr, u32),
     Try { block: Vec<Stmt>, param: Option<Pattern>, handler: Option<Vec<Stmt>>, finalizer: Option<Vec<Stmt>> },
     Debugger,
     Function(Rc<Function>),
@@ -254,9 +256,9 @@ pub enum Expr {
     /// `op` is `None` for `=`, otherwise the compound operator.
     Assign { op: Option<BinOp>, target: Box<Pattern>, value: Box<Expr> },
     Cond(Box<Expr>, Box<Expr>, Box<Expr>),
-    Call { callee: Box<Expr>, args: Vec<Arg>, optional: bool },
-    New(Box<Expr>, Vec<Arg>),
-    Member { obj: Box<Expr>, prop: MemberProp, optional: bool },
+    Call { callee: Box<Expr>, args: Vec<Arg>, optional: bool, pos: u32 },
+    New(Box<Expr>, Vec<Arg>, u32),
+    Member { obj: Box<Expr>, prop: MemberProp, optional: bool, pos: u32 },
     /// The whole `a?.b.c` chain (short-circuit boundary).
     OptChain(Box<Expr>),
     Seq(Vec<Expr>),
@@ -301,4 +303,5 @@ pub struct Program {
     pub body: Vec<Stmt>,
     pub strict: bool,
     pub module: bool,
+    pub text: Rc<crate::lexer::Source>,
 }

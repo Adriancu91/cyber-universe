@@ -916,7 +916,7 @@ fn obj_to_string(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<
                 Kind::Proxy { call: true, .. } => "Function",
                 Kind::Arguments | Kind::MappedArguments { .. } => "Arguments",
                 Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. } => "Function",
-                Kind::Error => "Error",
+                Kind::Error(_) => "Error",
                 Kind::Boolean(_) => "Boolean",
                 Kind::Number(_) => "Number",
                 Kind::String(_) => "String",
@@ -1494,6 +1494,8 @@ fn fn_has_instance(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
 
 // ---------------------------------------------------------------------- Error
 
+use crate::vm::TRACE;
+
 fn error_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId>) -> Res<Value> {
     // Called as a function: NewTarget is the active function itself.
     let nt = match nt.or(vm.current_native) {
@@ -1504,7 +1506,8 @@ fn error_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId>) ->
     let me = vm.current_native;
     let default = vm.intr.errors.iter().find(|(_, c, _)| Some(*c) == me).map(|(_, _, p)| *p).or(vm.intr.error_proto);
     let proto = vm.proto_from_ctor(nt, default)?;
-    let o = vm.alloc(Object::new(proto, Kind::Error));
+    let trace = vm.trace_here(TRACE);
+    let o = vm.alloc(Object::new(proto, Kind::Error(trace)));
     init_error(vm, o, args)?;
     Ok(Value::Obj(o))
 }
@@ -1515,7 +1518,8 @@ fn suppressed_error_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option
         Some(n) => vm.proto_from_ctor(n, default)?,
         None => default,
     };
-    let o = vm.alloc(Object::new(proto, Kind::Error));
+    let trace = vm.trace_here(TRACE);
+    let o = vm.alloc(Object::new(proto, Kind::Error(trace)));
     let msg = arg(args, 2);
     if !msg.is_undefined() {
         let s = vm.to_string(&msg)?;
@@ -1532,7 +1536,8 @@ fn aggregate_error_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<
         Some(n) => vm.proto_from_ctor(n, default)?,
         None => default,
     };
-    let o = vm.alloc(Object::new(proto, Kind::Error));
+    let trace = vm.trace_here(TRACE);
+    let o = vm.alloc(Object::new(proto, Kind::Error(trace)));
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
     init_error(vm, o, rest)?;
     let list = vm.iterate_to_vec(&arg(args, 0))?;
@@ -1545,7 +1550,8 @@ fn error_plain_call(vm: &mut Vm, args: &[Value]) -> Res<Value> {
     // Find the callee: the innermost native call is not tracked, so `TypeError("x")` without `new` creates
     // a generic error with the right prototype only through `new`. Approximation: Error.prototype.
     let p = vm.intr.error_proto;
-    let o = vm.alloc(Object::new(p, Kind::Error));
+    let trace = vm.trace_here(TRACE);
+    let o = vm.alloc(Object::new(p, Kind::Error(trace)));
     init_error(vm, o, args)?;
     Ok(Value::Obj(o))
 }

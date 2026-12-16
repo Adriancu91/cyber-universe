@@ -28,7 +28,9 @@ class Document extends Node {
     const id = newDoc(false), s = { k: DOCUMENT };
     initDocument(s, id);
     s.originOf = S(document);
-    return adoptWrapper(id, oCreate(new.target.prototype), s);
+    const o = oCreate(new.target.prototype);
+    oDefine(o, 'location', locationOfDocument);
+    return adoptWrapper(id, o, s);
   }
   get implementation() { const s = D(this); return (s.impl ??= brand(oCreate(DOMImplementation.prototype), { doc: s })); }
   get URL() { return D(this).url; }
@@ -38,6 +40,7 @@ class Document extends Node {
   get charset() { return D(this).charset; }
   get inputEncoding() { return D(this).charset; }
   get contentType() { return D(this).contentType; }
+  get customElementRegistry() { const r = registryOf(D(this)); return r ? registryObject(r) : null; }
   get doctype() { for (const c of hChildren(D(this).id)) if (hKind(c) === DOCTYPE) return wrap(c); return null; }
   get documentElement() { return wrap(rootElement(D(this))); }
   getElementsByTagName(name) { if (arguments.length < 1) few(1, arguments.length); return byTagName(D(this), str(name)); }
@@ -54,13 +57,17 @@ class Document extends Node {
       if (html) { const l = lower(n); if (tagNames.size < 1000) tagNames.set(n, l); n = l; }
     }
     const is = typeof options === 'object' && options !== null && options.is !== undefined ? str(options.is) : null;
-    return createElementIn(s.id, html ? HTML : defaultNs(s), null, n, is, true).self;
+    const reg = typeof options === 'object' && options !== null ? registryOption(options, s) : undefined;
+    if (is !== null && reg !== undefined) fail('NotSupportedError', '`is` is only for the registry of the window');
+    return createElementIn(s.id, html ? HTML : defaultNs(s), null, n, is, true, reg).self;
   }
   createElementNS(ns, name, options) {
     if (arguments.length < 2) few(2, arguments.length);
     const s = D(this), [n, prefix, local] = extract(nsArg(ns), str(name), true);
     const is = typeof options === 'object' && options !== null && options.is !== undefined ? str(options.is) : null;
-    return createElementIn(s.id, n, prefix, local, is, true).self;
+    const reg = typeof options === 'object' && options !== null ? registryOption(options, s) : undefined;
+    if (is !== null && reg !== undefined) fail('NotSupportedError', '`is` is only for the registry of the window');
+    return createElementIn(s.id, n, prefix, local, is, true, reg).self;
   }
   createDocumentFragment() { return wrap(hCreate(D(this).id, FRAGMENT)); }
   createTextNode(data) { if (arguments.length < 1) few(1, arguments.length); return newText(D(this).id, str(data)).self; }
@@ -84,7 +91,9 @@ class Document extends Node {
     const s = D(this), n = nodeArg(node);
     const deep = typeof options === 'object' && options !== null ? !options.selfOnly : !!options;
     if (n.k === DOCUMENT || n.host) fail('NotSupportedError', 'This node cannot be imported');
-    return cloneNode(n, s.id, deep).self;
+    const reg = registryOption(options, s);
+    if (reg === null) throw new TypeError('not a CustomElementRegistry');
+    return cloneNode(n, s.id, deep, reg ?? registryOf(s)).self;
   }
   adoptNode(node) {
     if (arguments.length < 1) few(1, arguments.length);
@@ -202,16 +211,19 @@ class Document extends Node {
     const s = D(this);
     if (a.length > 2) return s.view ? s.view.open(...a) : fail('InvalidAccessError');
     if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be opened');
-    if (!reading(s) && !s.ignoreWrites) openForWriting(s);
+    if (!writable(s) && !s.ignoreWrites) openForWriting(s);
     return this;
   }
   close() { const s = D(this); if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be closed'); if (s.opened) closeWritten(s); }
   write(...text) { writeDocument(D(this), text.map(str).join('')); }
   writeln(...text) { writeDocument(D(this), `${text.map(str).join('')}\n`); }
-  static parseHTMLUnsafe(html) { if (arguments.length < 1) few(1, arguments.length); const d = parseHtmlDocument(str(html)); declareAll(S(d).id); return d; }
+  static parseHTMLUnsafe(html) { if (arguments.length < 1) few(1, arguments.length); const d = parseHtmlDocument(str(html), 'about:blank'); declareAll(S(d).id); return d; }
 }
 mixin([Document], parentMixin);
 idl(Document, { unscopables: PARENT_NODE });
+// Every document has it as its own, and it cannot be changed ("LegacyUnforgeable").
+const locationOfDocument = { ...oGetDesc(Document.prototype, 'location'), enumerable: true, configurable: false };
+delete Document.prototype.location;
 handlerAccessors(Document.prototype, [...GLOBAL_HANDLERS, 'readystatechange', 'visibilitychange', 'fullscreenchange', 'fullscreenerror']);
 class XMLDocument extends Document { constructor() { illegal(); } }
 idl(XMLDocument);
@@ -219,23 +231,35 @@ oDefine(win, 'HTMLDocument', { value: Document, writable: true, configurable: tr
 
 /** Is the page still being read by its parser? */
 const reading = (s) => s.view !== null && s.readyState === 'loading' && !s.opened;
+/** A script that the parser waits for is at work: what it writes goes into the page, right after it. */
+const writable = (s) => reading(s) && s.parserScript > 0;
 function openForWriting(s) {
+  // The parser of the page, if it still had something to read, stops here.
+  hStopDoc(s.id);
   replaceAll(null, s);
+  s.parserScript = 0; s.held = false; s.ending = false;
   s.written = undefined;
   s.opened = true;
   if (s.view) s.readyState = 'loading';
   hOpenDoc(s.id);
 }
 function closeWritten(s) {
-  s.opened = false;
+  // A written script has not come yet: the rest of the text waits for it.
+  if (s.held) { s.ending = true; return; }
+  s.ending = true;
   if (s.written === undefined) readWritten(s, hCloseDoc(s.id), () => hCloseDoc(s.id));
+  if (s.held) return;
+  s.opened = false; s.ending = false;
   if (!s.view) return;
   s.readyState = 'interactive';
-  addTimer(() => {
-    if (s.opened || !s.view || S(s.view).dead) return;
-    S(s.view).api.state(s.id, 'loaded');
-    S(s.view).api.state(s.id, 'complete');
-  }, 0, false, []);
+  // The scripts with `defer`, DOMContentLoaded, load.
+  addTimer(() => { if (!s.opened && s.view && !S(s.view).dead) hEndDoc(s.id); }, 0, false, []);
+}
+/** The script that a written document was waiting for has run. */
+function goOnWriting(s) {
+  s.held = false;
+  if (!s.opened) return;
+  if (!s.ending) readWritten(s, hWrite(s.id, null, false)); else closeWritten(s);
 }
 /** Goes on as long as the parser stops at scripts. `r` = its answer (`hWrite`); false = it cannot do this. */
 function readWritten(s, r, next = () => hWrite(s.id, null, false)) {
@@ -246,13 +270,10 @@ function readWritten(s, r, next = () => hWrite(s.id, null, false)) {
     parsed(r, stop === null);
     if (stop === null) return true;
     const x = S(wrap(stop));
-    if (prepareScript(x)) {
-      if (hAttr(x.id, 'src') !== null || lower((hAttr(x.id, 'type') ?? '').trim()) === 'module') {
-        // It runs when the script that writes is over.
-        waitingScripts.push(x.id);
-        if (!s.opened && s.readyState === 'loading') { hWrite(s.id, null, true); return true; }
-      } else startScript(x);
-    }
+    const how = prepareScript(x, true);
+    // It runs when the script that writes is over; the parser waits for it.
+    if (how === 'block') { if (s.opened) s.held = true; hWrite(s.id, null, true); return true; }
+    if (how === 'now') startScript(x, true);
     r = next();
     if (r === null) return true;
   }
@@ -262,8 +283,8 @@ function readWritten(s, r, next = () => hWrite(s.id, null, false)) {
 function writeDocument(s, text) {
   if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be written');
   charge(text.length >> 4);
-  if (!reading(s)) {
-    // Scripts that run after the page was read (`defer`, modules) may not wipe it.
+  if (!writable(s)) {
+    // Scripts that the parser does not wait for (`async`, `defer`, modules) may not wipe it.
     if (s.ignoreWrites) return;
     if (!s.opened) openForWriting(s);
     if (readWritten(s, hWrite(s.id, text, false))) return;
@@ -321,10 +342,10 @@ class DOMImplementation {
 }
 idl(DOMImplementation);
 
-function parseHtmlDocument(text) {
+function parseHtmlDocument(text, url = S(document).url) {
   const s = S(wrap(newDoc(true)));
   hParseDoc(s.id, text);
-  s.url = S(document).url;
+  s.url = url;
   X.version++;
   markParsed(s.id, true);
   return s.self;
@@ -520,7 +541,6 @@ function walkSiblings(s, child, sibling) {
 
 // ---- scripts put into the page by other scripts
 
-const waitingScripts = X.scripts;
 const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'application/ecmascript', 'application/x-ecmascript', 'application/x-javascript', 'text/ecmascript', 'text/javascript1.0',
   'text/javascript1.1', 'text/javascript1.2', 'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5', 'text/jscript', 'text/livescript', 'text/x-ecmascript', 'text/x-javascript']);
 /** A document of no site (a sandboxed frame) has no cookies to read. */
@@ -547,37 +567,52 @@ function addImportMap(text, base) {
   }
   for (const r of rules) hImportRule(...r);
 }
-/** HTML "prepare the script element": may it run? */
-function prepareScript(s) {
+const asciiTrim = (t) => t.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+/** The address of an external script, or null: `src`, in SVG `href`. */
+const scriptSource = (s) => (s.ns === HTML ? hAttr(s.id, 'src') : hAttr(s.id, 'href') ?? hAttrNs(s.id, 'http://www.w3.org/1999/xlink', 'href'));
+/** HTML "prepare the script element". The answer: false (it does not run), 'now' (it runs at once), or how it waits for
+ *  its turn: 'block' (the parser waits for it), 'defer', 'order', 'async'. Those that wait are given to bridge.rs. */
+function prepareScript(s, parser) {
   if (s.started || (s.ns !== HTML && s.ns !== SVG)) return false;
-  const src = hAttr(s.id, 'src'), text = childText(s);
-  if (src === null && text === '') return false;
-  if (!connected(s)) return false;
+  const src = scriptSource(s), text = childText(s), async = hAttr(s.id, 'async') !== null;
+  // One that the parser made but that cannot run yet is from now on like one made by a script.
+  const later = () => { if (parser && !async) s.forceAsync = true; return false; };
+  if (src === null && text === '') return later();
+  if (!connected(s)) return later();
   const type = hAttr(s.id, 'type'), language = hAttr(s.id, 'language');
-  const t = type !== null ? lower(type.trim()) : language ? `text/${lower(language)}` : '';
-  if (type !== null && lower(type) === 'importmap') {
-    const d = docState(s);
-    if (!d.view || !allows(d, 'allow-scripts')) return false;
-    s.started = true;
-    if (src !== null) { addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return false; }
-    try { addImportMap(text, baseUrl(d)); } catch (x) { reportException(x, d.view); }
-    return false;
-  }
-  if (t !== 'module' && !JS_TYPES.has(t)) return false;
+  const t = type === null ? (language ? `text/${lower(language)}` : '') : type === '' ? '' : lower(type), essence = asciiTrim(t);
+  const module = t === 'module', map = t === 'importmap';
+  if (!module && !map && (!JS_TYPES.has(type === null ? t : essence) || (essence === '' && t !== ''))) return later();
   const doc = docState(s);
-  if (!doc.view || !allows(doc, 'allow-scripts')) return false;
   s.started = true;
-  if (t !== 'module' && hAttr(s.id, 'nomodule') !== null) return false;
-  return true;
+  if (!doc.view || S(doc.view).dead || !allows(doc, 'allow-scripts')) return false;
+  if (!module && !map) {
+    if (hAttr(s.id, 'nomodule') !== null) return false;
+    const on = hAttr(s.id, 'event'), target = hAttr(s.id, 'for');
+    if (s.ns === HTML && on !== null && target !== null && (lower(asciiTrim(target)) !== 'window' || !/^onload(?:\(\))?$/.test(lower(asciiTrim(on))))) return false;
+  }
+  const wrong = () => { addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return false; };
+  let url = baseUrl(doc);
+  if (src !== null) {
+    if (map || src === '') return wrong();
+    const u = hResolve(src, url);
+    if (u === null) return wrong();
+    url = u;
+  } else if (map) {
+    try { addImportMap(text, url); } catch (x) { reportException(x, doc.view); }
+    return false;
+  } else if (!module) return 'now';
+  const how = async || s.forceAsync ? 'async' : !parser ? 'order' : module || hAttr(s.id, 'defer') !== null ? 'defer' : 'block';
+  X.scripts.add(s);
+  hScript(s.id, how, doc.id, doc.view, module, src !== null, url, src === null ? text : '', src === null ? '' : hAttr(s.id, 'integrity') ?? '');
+  return how;
 }
-function runInsertedScript(s) {
-  if (!prepareScript(s)) return;
-  const module = lower((hAttr(s.id, 'type') ?? '').trim()) === 'module';
-  if (module || hAttr(s.id, 'src') !== null) { waitingScripts.push(s.id); return; }
-  startScript(s);
-}
-function startScript(s) {
+/** A script put into the page by another one, or changed by it. */
+function runInsertedScript(s) { if (prepareScript(s, false) === 'now') startScript(s, false); }
+/** Runs an inline classic script. */
+function startScript(s, parser) {
   const doc = docState(s), before = doc.currentScript;
   doc.currentScript = rootState(s).host ? null : s.self;
-  try { S(doc.view).api.run(childText(s)); } finally { doc.currentScript = before; }
+  if (parser) doc.parserScript = (doc.parserScript ?? 0) + 1;
+  try { S(doc.view).api.run(childText(s)); } finally { doc.currentScript = before; if (parser && doc.parserScript > 0) doc.parserScript--; }
 }

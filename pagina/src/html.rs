@@ -2,6 +2,7 @@
 //! pages (implied tags, tables, raw text, SVG / MathML) but not its full error recovery: the browser's real
 //! parser lives in `web/` and passes html5lib-tests. It works on any `Pagina`, only through the trait.
 
+use crate::{encoding, entity_table};
 use crate::tree::*;
 use alloc::borrow::ToOwned;
 use alloc::string::{String, ToString};
@@ -11,6 +12,8 @@ pub struct Parser {
     src: Vec<char>,
     pos: usize,
     doc: Node,
+    /// A fragment that goes inside the body: no head, no body of its own.
+    part: bool,
     /// Fragment mode: the fragment under construction and the (namespace, local name) of the context element.
     frag: Option<(Node, (String, String))>,
     stack: Vec<Open>,
@@ -19,6 +22,8 @@ pub struct Parser {
     done: bool,
     text: String,
     last_closed: Closed,
+    /// (place, line) of the text of the last script.
+    script_at: (usize, u32),
     /// Where `document.write` puts its text, counted from the end; one for each script that runs inside another's writing.
     points: Vec<usize>,
     /// A written script waits: nothing more is read.
@@ -84,15 +89,6 @@ const SVG_NAMES: &[&str] = &[
     "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset", "fePointLight",
     "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence", "foreignObject", "glyphRef", "linearGradient", "radialGradient", "textPath",
 ];
-const ENTITIES: &[(&str, &str)] = &[
-    ("amp", "&"), ("lt", "<"), ("gt", ">"), ("quot", "\""), ("apos", "'"), ("nbsp", "\u{a0}"), ("copy", "©"), ("reg", "®"), ("trade", "™"),
-    ("hellip", "…"), ("mdash", "—"), ("ndash", "–"), ("lsquo", "‘"), ("rsquo", "’"), ("ldquo", "“"), ("rdquo", "”"), ("bdquo", "„"), ("laquo", "«"),
-    ("raquo", "»"), ("bull", "•"), ("middot", "·"), ("times", "×"), ("divide", "÷"), ("deg", "°"), ("euro", "€"), ("pound", "£"), ("yen", "¥"),
-    ("cent", "¢"), ("sect", "§"), ("para", "¶"), ("plusmn", "±"), ("frac12", "½"), ("larr", "←"), ("rarr", "→"), ("uarr", "↑"), ("darr", "↓"),
-    ("aacute", "á"), ("eacute", "é"), ("iacute", "í"), ("oacute", "ó"), ("uacute", "ú"), ("agrave", "à"), ("egrave", "è"), ("acirc", "â"),
-    ("ecirc", "ê"), ("icirc", "î"), ("auml", "ä"), ("ouml", "ö"), ("uuml", "ü"), ("ccedil", "ç"), ("ntilde", "ñ"), ("szlig", "ß"), ("shy", "\u{ad}"),
-    ("ensp", "\u{2002}"), ("emsp", "\u{2003}"), ("thinsp", "\u{2009}"), ("zwnj", "\u{200c}"), ("zwj", "\u{200d}"),
-];
 
 fn lower(s: &str) -> String {
     s.to_ascii_lowercase()
@@ -115,8 +111,19 @@ impl Parser {
         if src.first() == Some(&'\u{feff}') {
             src.remove(0);
         }
-        let mode = if frag.is_some() { Mode::InBody } else { Mode::Initial };
-        Parser { src, pos: 0, doc, frag, stack: Vec::new(), mode, head: None, done: false, text: String::new(), last_closed: Closed::default(), points: Vec::new(), blocked: false, max_depth: 512 }
+        let mode = match &frag {
+            // The inside of `<html>`: a head and a body.
+            Some((_, (ns, name))) if ns == HTML_NS && name == "html" => Mode::BeforeHead,
+            Some(_) => Mode::InBody,
+            None => Mode::Initial,
+        };
+        let part = mode == Mode::InBody;
+        Parser { src, pos: 0, doc, part, frag, stack: Vec::new(), mode, head: None, done: false, text: String::new(), last_closed: Closed::default(), script_at: (0, 1), points: Vec::new(), blocked: false, max_depth: 512 }
+    }
+
+    /// The line on which the script that it has stopped at begins.
+    pub fn script_line(&self) -> u32 {
+        self.script_at.1
     }
 
     /// Reads until a script ends or the text does.
@@ -240,7 +247,7 @@ impl Parser {
     }
 
     fn finish<P: Pagina>(&mut self, p: &mut P) {
-        if self.frag.is_none() {
+        if !self.part {
             self.need(p, Mode::InBody);
         }
     }
@@ -680,7 +687,7 @@ impl Parser {
                 return None;
             }
             "head" => {
-                if self.frag.is_none() && self.mode < Mode::InHead {
+                if !self.part && self.mode < Mode::InHead {
                     self.need(p, Mode::BeforeHead);
                     self.head = Some(self.open(p, "head", &t.attrs));
                     self.mode = Mode::InHead;
@@ -688,7 +695,7 @@ impl Parser {
                 return None;
             }
             "body" | "frameset" => {
-                if self.frag.is_some() {
+                if self.part {
                     return None;
                 }
                 if self.mode < Mode::InBody {
@@ -779,6 +786,10 @@ impl Parser {
         if VOID.contains(&name) {
             self.stack.pop();
             return None;
+        }
+        if name == "script" {
+            let (from, line) = if self.script_at.0 <= self.pos { self.script_at } else { (0, 1) };
+            self.script_at = (self.pos, line + self.src[from..self.pos].iter().filter(|c| **c == '\n').count() as u32);
         }
         match name {
             "title" | "textarea" => self.raw_text(p, name, true),
@@ -1017,7 +1028,7 @@ fn doctype(t: &str) -> Token {
     }
 }
 
-/// Character references (13.2.5.72–80), with the common names only.
+/// Character references (13.2.5.72–80).
 pub fn decode_entities(s: &str, in_attr: bool) -> String {
     if !s.contains('&') {
         return s.to_string();
@@ -1037,14 +1048,8 @@ pub fn decode_entities(s: &str, in_attr: bool) -> String {
                 let code = u32::from_str_radix(&digits[..end], radix).unwrap_or(0x110000);
                 out.push(match code {
                     0 => '\u{fffd}',
-                    0x80 => '€',
-                    0x85 => '…',
-                    0x91 => '‘',
-                    0x92 => '’',
-                    0x93 => '“',
-                    0x94 => '”',
-                    0x96 => '–',
-                    0x97 => '—',
+                    // These numbers mean the characters of windows-1252.
+                    0x80..=0x9F => encoding::decode("windows-1252", &[code as u8], false).and_then(|s| s.chars().next()).unwrap_or('\u{fffd}'),
                     c => char::from_u32(c).unwrap_or('\u{fffd}'),
                 });
                 rest = digits[end..].strip_prefix(';').unwrap_or(&digits[end..]);
@@ -1052,14 +1057,21 @@ pub fn decode_entities(s: &str, in_attr: bool) -> String {
             }
         } else {
             let end = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
-            let semi = rest[end..].starts_with(';');
-            let name = &rest[..end];
-            if let Some((_, v)) = ENTITIES.iter().find(|(n, _)| *n == name) {
-                let basic = matches!(name, "amp" | "lt" | "gt" | "quot" | "nbsp" | "copy" | "reg");
-                let blocked = in_attr && !semi && rest[end..].starts_with('=');
-                if semi || (basic && !blocked) {
-                    out.push_str(v);
-                    rest = &rest[end + semi as usize..];
+            let find = |name: &str| entity_table::TABLE.binary_search_by(|e| e.0.cmp(name)).ok().map(|i| &entity_table::TABLE[i]);
+            if rest[end..].starts_with(';') {
+                if let Some(e) = find(&rest[..end]) {
+                    out.push_str(e.1);
+                    rest = &rest[end + 1..];
+                    continue;
+                }
+            }
+            // The longest of the old names that need no `;` (the longest has six letters).
+            let short = (2..=end.min(6)).rev().find_map(|n| find(&rest[..n]).filter(|e| e.2).map(|e| (n, e.1)));
+            if let Some((n, text)) = short {
+                let more = rest[n..].starts_with(|c: char| c == '=' || c.is_ascii_alphanumeric());
+                if !(in_attr && more) {
+                    out.push_str(text);
+                    rest = &rest[n..];
                     continue;
                 }
             }

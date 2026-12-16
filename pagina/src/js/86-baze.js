@@ -1,7 +1,17 @@
 // Indexed Database API 3.0: databases kept by a site. They live here, shared by all windows and workers of the site;
 // what a transaction commits is given to the page engine (`Pagina::set_database`), which keeps it between visits.
 
-lazy('indexedDB IDBFactory IDBDatabase IDBObjectStore IDBIndex IDBTransaction IDBRequest IDBOpenDBRequest IDBCursor IDBCursorWithValue IDBKeyRange IDBRecord IDBVersionChangeEvent DOMStringList', () => {
+/** A list of texts given to scripts. */
+class DOMStringList {
+  constructor() { illegal(); }
+  get length() { return S(this).items.length; }
+  item(i) { if (arguments.length < 1) few(1, arguments.length); return S(this).items[i >>> 0] ?? null; }
+  contains(t) { if (arguments.length < 1) few(1, arguments.length); return S(this).items.includes(str(t)); }
+}
+idl(DOMStringList);
+const stringListHandler = listHandler({ items: (s) => s.items });
+
+lazy('indexedDB IDBFactory IDBDatabase IDBObjectStore IDBIndex IDBTransaction IDBRequest IDBOpenDBRequest IDBCursor IDBCursorWithValue IDBKeyRange IDBRecord IDBVersionChangeEvent', () => {
 // ---- keys: { t: kind, v: value }; the kinds are in the order of the standard
 
 const NUMBER_KEY = 1, DATE_KEY = 2, STRING_KEY = 3, BINARY_KEY = 4, ARRAY_KEY = 5;
@@ -476,15 +486,7 @@ function enqueue(tx, source, op, again = null) {
 
 // ---- object stores and indexes
 
-/** The array of names given to scripts as a DOMStringList, sorted by code unit. */
-class DOMStringList {
-  constructor() { illegal(); }
-  get length() { return S(this).items.length; }
-  item(i) { if (arguments.length < 1) few(1, arguments.length); return S(this).items[i >>> 0] ?? null; }
-  contains(t) { if (arguments.length < 1) few(1, arguments.length); return S(this).items.includes(str(t)); }
-}
-idl(DOMStringList);
-const stringListHandler = listHandler({ items: (s) => s.items });
+/** The names, sorted by code unit. */
 const nameList = (names) => makeList(DOMStringList.prototype, stringListHandler, { items: [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) });
 
 function storeHandle(tx, t) {

@@ -378,11 +378,23 @@ pub struct Vm {
     pub jobs: alloc::collections::VecDeque<crate::promise::Job>,
     /// The module map: every module loaded so far (16.2.1.7 HostLoadImportedModule keeps them once per name).
     pub modules: Vec<crate::module::ModInst>,
+    /// Dynamic imports that the host has not answered yet.
+    pub imports: Vec<crate::module::Parked>,
+    pub next_import: u32,
+    /// Makes the object of a style sheet module (a function of the host's prelude: text, global object, address).
+    pub sheet_maker: Option<ObjId>,
     /// Pending Atomics.waitAsync calls.
     pub waits: Vec<crate::typed::AsyncWait>,
     /// IncrementModuleAsyncEvaluationCount.
     pub module_async_count: u64,
-    /// Name of the script being run (the referrer of `import()` in scripts).
+    /// The host wants to know about rejected promises that nobody waits for: those found since it asked the last time,
+    /// with their realm and the script at work, and those that somebody began to wait for after it was told.
+    pub tracks_rejections: bool,
+    pub rejected: Vec<(ObjId, u32, Rc<str>)>,
+    pub handled_late: Vec<(ObjId, u32)>,
+    /// Where the last value that is not an error was thrown from.
+    pub last_throw: crate::object::Trace,
+    /// Name of the script run last, for code that comes from no script.
     pub script_name: alloc::string::String,
     /// The host's own script for the start of every realm (`Engine::set_prelude`).
     pub prelude: Option<Rc<Code>>,
@@ -507,8 +519,15 @@ impl Vm {
             host_objects: BTreeMap::new(),
             jobs: alloc::collections::VecDeque::new(),
             modules: Vec::new(),
+            imports: Vec::new(),
+            next_import: 1,
+            sheet_maker: None,
             waits: Vec::new(),
             module_async_count: 0,
+            tracks_rejections: false,
+            rejected: Vec::new(),
+            handled_late: Vec::new(),
+            last_throw: None,
             script_name: alloc::string::String::new(),
             last_thrown: None,
             in_jobs: false,
@@ -900,11 +919,98 @@ impl Vm {
 
     pub fn make_error(&mut self, kind: &str, msg: &str) -> Value {
         let proto = self.intr.errors.iter().find(|(n, _, _)| n == kind).map(|(_, _, p)| *p).or(self.intr.error_proto);
-        let o = self.alloc(Object::new(proto, Kind::Error));
+        let trace = self.trace_here(TRACE);
+        let o = self.alloc(Object::new(proto, Kind::Error(trace)));
         if let Some(obj) = self.obj_mut(o) {
             obj.props.insert(PropKey::from_str("message"), Prop::data(Value::str(msg), true, false, true));
         }
         Value::Obj(o)
+    }
+
+    /// The functions at work, the innermost first; our own code (without a name) is left out.
+    pub fn trace_here(&self, most: usize) -> crate::object::Trace {
+        let mut out: Vec<crate::object::Place> = Vec::new();
+        for f in self.frames.iter().rev() {
+            if f.code.src.name.get().is_none() {
+                continue;
+            }
+            let name = match f.func.map(|f| &self.obj(f).kind) {
+                Some(Kind::Function(c)) => c.template.name.clone(),
+                _ => JsStr::from_str(""),
+            };
+            out.push(crate::object::Place { src: f.code.src.clone(), pos: f.code.place(f.pc.saturating_sub(1)), name });
+            if out.len() == most {
+                break;
+            }
+        }
+        if out.is_empty() { None } else { Some(out.into()) }
+    }
+
+    /// The name written in the source where the running call is (for messages).
+    fn callee_name(&self) -> Option<String> {
+        let f = self.frames.last()?;
+        f.code.src.name.get()?;
+        let at = f.code.place(f.pc.saturating_sub(1)) as usize;
+        let name: String = f.code.src.chars.get(at..)?.iter().take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '$')).take(60).collect();
+        (!name.is_empty()).then_some(name)
+    }
+
+    /// A SyntaxError in the text `source` of the file `name`.
+    pub fn syntax_error_at(&mut self, source: &str, name: &str, first_line: u32, msg: &str, pos: usize) -> Value {
+        let e = self.make_error("SyntaxError", msg);
+        let src = crate::lexer::Source::from(source);
+        src.called(name);
+        src.first_line.set(first_line);
+        if let Value::Obj(o) = &e {
+            if let Some(Object { kind: Kind::Error(t), .. }) = self.obj_mut(*o) {
+                *t = Some([crate::object::Place { src: Rc::new(src), pos: pos as u32, name: JsStr::from_str("") }].into());
+            }
+        }
+        e
+    }
+
+    /// The address of the script or module at work: what `eval` code and `import()` go by.
+    pub fn running_name(&self) -> Rc<str> {
+        match self.frames.iter().rev().find_map(|f| f.code.src.name.get()) {
+            Some(n) => n.clone(),
+            None => self.script_name.as_str().into(),
+        }
+    }
+
+    /// `error.stack`: the usual text of browsers ("Name: message", then "    at function (address:line:column)").
+    pub fn stack_text(&mut self, o: ObjId) -> Res<String> {
+        let trace = match &self.obj(o).kind {
+            Kind::Error(t) => t.clone(),
+            _ => None,
+        };
+        let mut parts = Vec::new();
+        for k in ["name", "message"] {
+            // (Without running code of the page: only plain values count.)
+            let mut at = Some(o);
+            let mut text = String::new();
+            while let Some(x) = at {
+                if let Some(p) = self.obj(x).props.get(&PropKey::from_str(k)) {
+                    if let Slot::Data(Value::Str(s)) = &p.slot {
+                        text = s.to_rust();
+                    }
+                    break;
+                }
+                at = self.obj(x).proto;
+            }
+            parts.push(text);
+        }
+        let mut out = match (parts[0].as_str(), parts[1].as_str()) {
+            (n, "") => String::from(n),
+            ("", m) => String::from(m),
+            (n, m) => alloc::format!("{n}: {m}"),
+        };
+        for p in trace.iter().flat_map(|t| t.iter()) {
+            let (line, col) = p.src.line_col(p.pos);
+            let file = p.src.name.get().map_or("", |n| &**n);
+            let name = p.name.to_rust();
+            out.push_str(&if name.is_empty() { alloc::format!("\n    at {file}:{line}:{col}") } else { alloc::format!("\n    at {name} ({file}:{line}:{col})") });
+        }
+        Ok(out)
     }
 
     pub fn throw<T>(&mut self, kind: &str, msg: &str) -> Res<T> {
@@ -4075,7 +4181,7 @@ impl Vm {
     fn code(&self) -> Rc<Code> {
         match self.frames.last() {
             Some(f) => f.code.clone(),
-            None => Rc::new(Code { ops: Vec::new(), consts: Vec::new(), globals: Vec::new(), funcs: Vec::new(), scopes: Vec::new(), templates: Vec::new(), fn_scope: 0, captures: true, needs_args: true, hints: Vec::new() }),
+            None => Rc::new(Code { ops: Vec::new(), consts: Vec::new(), globals: Vec::new(), funcs: Vec::new(), scopes: Vec::new(), templates: Vec::new(), fn_scope: 0, captures: true, needs_args: true, hints: Vec::new(), marks: Vec::new(), src: Rc::default() }),
         }
     }
 
@@ -4252,11 +4358,11 @@ impl Vm {
                 let opts = if has_opts { Some(self.pop()) } else { None };
                 let spec = self.pop();
                 let r = if referrer == u32::MAX {
-                    self.script_name.clone()
+                    String::from(&*self.running_name())
                 } else {
                     match self.konst(referrer) {
                         Value::Str(s) => s.to_rust(),
-                        _ => self.script_name.clone(),
+                        _ => String::from(&*self.running_name()),
                     }
                 };
                 let p = crate::module::dynamic_import(self, r, spec, opts, phase)?;
@@ -4595,6 +4701,9 @@ impl Vm {
             }
             Op::Throw => {
                 let v = self.pop();
+                if !matches!(&v, Value::Obj(o) if matches!(self.obj(*o).kind, Kind::Error(_))) {
+                    self.last_throw = self.trace_here(1);
+                }
                 return Err(v);
             }
             Op::Jump(t) => self.jump(t),
@@ -5697,6 +5806,7 @@ impl Vm {
             Err(e) if e.unsupported => return self.fatal(JsError::Unsupported(e.msg)),
             Err(e) => return self.throw("SyntaxError", &e.msg),
         };
+        prog.text.called(&self.running_name());
         let global = flags & 2 != 0 && !prog.strict;
         let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, flags & 64 != 0) {
             Ok(c) => c,
@@ -5722,6 +5832,7 @@ impl Vm {
             Err(e) if e.unsupported => return self.fatal(JsError::Unsupported(e.msg)),
             Err(e) => return self.throw("SyntaxError", &e.msg),
         };
+        prog.text.called(&self.running_name());
         let global = !prog.strict;
         let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, false) {
             Ok(c) => c,
@@ -5746,7 +5857,13 @@ impl Vm {
             Err(e) if e.unsupported => return self.fatal(JsError::Unsupported(e.msg)),
             Err(e) => return self.throw("SyntaxError", &e.msg),
         };
-        let code = match crate::compiler::Compiler::new().compile_script(&prog, true) {
+        prog.text.called(&self.running_name());
+        self.run_program(&prog)
+    }
+
+    /// Runs a parsed Script from native code.
+    fn run_program(&mut self, prog: &crate::ast::Program) -> Res<Value> {
+        let code = match crate::compiler::Compiler::new().compile_script(prog, true) {
             Ok(c) => c,
             Err(e) => return self.fatal(JsError::Unsupported(e.0)),
         };
@@ -6652,7 +6769,8 @@ impl Vm {
             }
         }
         if !self.is_callable(&callee) {
-            return self.type_error(&alloc::format!("{} is not a function", self.type_of(&callee)));
+            let name = self.callee_name().unwrap_or_else(|| self.type_of(&callee).into());
+            return self.type_error(&alloc::format!("{name} is not a function"));
         }
         let r = self.call(&callee, this, &args)?;
         self.give_back(args);
@@ -6700,6 +6818,10 @@ impl Vm {
         }
         vals.extend(self.roots.iter().cloned());
         vals.extend(self.last_thrown.iter().cloned());
+        vals.extend(self.imports.iter().filter(|x| !self.released.contains(&x.realm)).map(|x| x.promise()));
+        vals.extend(self.sheet_maker.map(Value::Obj));
+        vals.extend(self.rejected.iter().map(|x| Value::Obj(x.0)));
+        vals.extend(self.handled_late.iter().map(|x| Value::Obj(x.0)));
         for m in self.modules.iter().filter(|m| !self.released.contains(&m.realm)) {
             m.trace(&mut vals, &mut envs);
         }
@@ -6734,6 +6856,7 @@ impl Vm {
                 for m in self.modules.iter().filter(|m| m.realm == r) {
                     m.trace(&mut vals, &mut envs);
                 }
+                vals.extend(self.imports.iter().filter(|x| x.realm == r).map(|x| x.promise()));
             }
             for g in groups.iter_mut() {
                 if g.iter().any(|o| self.objects.get(o.0 as usize).is_some_and(|x| x.as_ref().is_some_and(|x| x.mark))) {
@@ -6859,6 +6982,7 @@ impl Vm {
                 for m in self.modules.iter_mut().filter(|m| m.realm == r) {
                     m.clear();
                 }
+                self.imports.retain(|x| x.realm != r);
             }
         }
         for (i, slot) in self.objects.iter_mut().enumerate() {
@@ -6953,6 +7077,85 @@ fn same_value_static(a: &Value, b: &Value) -> bool {
 }
 
 
+/// How many functions the trace of an error shows.
+pub const TRACE: usize = 10;
+
+/// Runs (text, address, line) as a Script: its `let` and `class` are seen by the others. `line` = where it begins in
+/// the file, from 1.
+fn run_text(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let text = vm.to_string(args.first().unwrap_or(&Value::Undefined))?;
+    let name = vm.to_string(args.get(1).unwrap_or(&Value::Undefined))?.to_rust();
+    let line = match args.get(2) {
+        Some(Value::Num(n)) if *n >= 1.0 => *n as u32 - 1,
+        _ => 0,
+    };
+    let prog = match crate::parser::parse_program(text.units(), false, vm.limits.max_nesting) {
+        Ok(p) => p,
+        Err(e) if e.unsupported => return vm.fatal(JsError::Unsupported(e.msg)),
+        Err(e) => return Err(vm.syntax_error_at(&text.to_rust(), &name, line, &e.msg, e.pos)),
+    };
+    prog.text.called(&name);
+    prog.text.first_line.set(line);
+    vm.run_program(&prog)
+}
+
+/// `rejections()` of the prelude: [promise, its value, global object, script at work, …] for the promises rejected since
+/// the last time that nobody waits for, then [promise, value, global object, undefined, …] for those handled late.
+pub fn rejections(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let mut out = Vec::new();
+    let (new, late) = (core::mem::take(&mut vm.rejected), core::mem::take(&mut vm.handled_late));
+    for (p, realm, name) in new.into_iter().map(|(p, r, n)| (p, r, Some(n))).chain(late.into_iter().map(|(p, r)| (p, r, None))) {
+        let value = match &vm.obj(p).kind {
+            Kind::Promise(ps) => ps.value.clone(),
+            _ => Value::Undefined,
+        };
+        let global = if realm == vm.cur_realm { vm.global } else { vm.realms.get(realm as usize).map_or(vm.global, |r| r.global) };
+        out.extend([Value::Obj(p), value, Value::Obj(global), name.map_or(Value::Undefined, |n| Value::str(&n))]);
+    }
+    Ok(Value::Obj(vm.new_array(out)))
+}
+
+/// `handled(promise)` of the prelude: does somebody wait for it?
+pub fn promise_handled(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    Ok(Value::Bool(match args.first() {
+        Some(Value::Obj(o)) => matches!(&vm.obj(*o).kind, Kind::Promise(ps) if ps.handled),
+        _ => true,
+    }))
+}
+
+/// `home(function)` of the prelude: the global object of its realm.
+pub fn home(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let Some(Value::Obj(f)) = args.first() else { return Ok(Value::Undefined) };
+    let r = vm.fn_realm(*f);
+    Ok(Value::Obj(if r == vm.cur_realm { vm.global } else { vm.realms.get(r as usize).map_or(vm.global, |x| x.global) }))
+}
+
+/// `here()` of the prelude: the address of the script at work.
+pub fn here(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    Ok(Value::str(&vm.running_name()))
+}
+
+/// `where(value)` of the prelude, for what was just thrown: "address line column", or undefined.
+pub fn where_thrown(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let trace = match args.first() {
+        Some(Value::Obj(o)) if matches!(vm.obj(*o).kind, Kind::Error(_)) => match &vm.obj(*o).kind {
+            Kind::Error(t) => t.clone(),
+            _ => None,
+        },
+        // `where(value, true)`: not thrown, but given by the script at work.
+        _ if matches!(args.get(1), Some(Value::Bool(true))) => vm.trace_here(1),
+        _ => vm.last_throw.take(),
+    };
+    Ok(match trace.as_ref().and_then(|t| t.first()) {
+        Some(p) => {
+            let (line, col) = p.src.line_col(p.pos);
+            Value::str(&alloc::format!("{line} {col} {}", p.src.name.get().map_or("", |n| &**n)))
+        }
+        None => Value::Undefined,
+    })
+}
+
+
 /// `checkpoint()`: "perform a microtask checkpoint" in the middle of the host's own script, for example between
 /// two listeners of an event. Gives back false and does nothing while the queue is already being emptied.
 pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -6984,7 +7187,7 @@ pub fn nested_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
     if let Some(r) = args.get(1).and_then(slot_obj).and_then(|g| vm.realm_of_global(g)) {
         vm.switch_realm(r);
     }
-    let r = vm.eval_script_text(src.units());
+    let r = run_text(vm, Value::Undefined, &[Value::Str(src), args.get(2).cloned().unwrap_or(Value::str("")), args.get(3).cloned().unwrap_or(Value::Num(1.0))], None);
     vm.switch_realm(saved);
     r
 }

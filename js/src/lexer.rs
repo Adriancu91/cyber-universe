@@ -4,6 +4,7 @@
 //! expression literal (`rescan_regex`) where the grammar allows one; after `}` closing a template substitution
 //! the parser asks for `rescan_template`.
 
+use core::cell::{Cell, OnceCell};
 use crate::unicode_tables::{ID_CONTINUE, ID_START, SPACE_SEPARATOR};
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
@@ -51,9 +52,35 @@ pub struct LexError {
 pub struct Source {
     pub chars: Vec<char>,
     lone: BTreeMap<usize, u16>,
+    /// The address it came from; none = our own code, which errors do not show.
+    pub name: OnceCell<Rc<str>>,
+    /// The line of its own file on which it begins (an inline script), counted from 0.
+    pub first_line: Cell<u32>,
+    /// Where each line begins; made when the first error asks.
+    lines: OnceCell<Vec<u32>>,
 }
 
 impl Source {
+    /// Line and column, from 1.
+    pub fn line_col(&self, pos: u32) -> (u32, u32) {
+        let lines = self.lines.get_or_init(|| {
+            let mut l = alloc::vec![0];
+            for (i, c) in self.chars.iter().enumerate() {
+                if is_line_terminator(*c) && !(*c == '\r' && self.chars.get(i + 1) == Some(&'\n')) {
+                    l.push(i as u32 + 1);
+                }
+            }
+            l
+        });
+        let n = lines.partition_point(|s| *s <= pos).max(1);
+        (self.first_line.get() + n as u32, pos - lines.get(n - 1).copied().unwrap_or(0) + 1)
+    }
+    /// Says where the text comes from (once).
+    pub fn called(&self, name: &str) {
+        if !name.is_empty() {
+            let _ = self.name.set(name.into());
+        }
+    }
     /// The code point at `i`, lone surrogates included.
     pub fn code_at(&self, i: usize) -> u32 {
         match self.chars.get(i) {
@@ -81,7 +108,7 @@ impl core::ops::Deref for Source {
 
 impl From<&str> for Source {
     fn from(s: &str) -> Source {
-        Source { chars: s.chars().collect(), lone: BTreeMap::new() }
+        Source { chars: s.chars().collect(), ..Source::default() }
     }
 }
 

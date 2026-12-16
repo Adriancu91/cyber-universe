@@ -38,7 +38,7 @@ handlerAccessors(win, ['touchstart', 'touchend', 'touchmove', 'touchcancel']);
 const pointer = { over: null, x: 0, y: 0, down: new Map(), buttons: 0, clicks: 0, clickTime: 0, clickTarget: null, mods: {} };
 const alive = (t) => (t !== null && connected(S(t)) ? t : null);
 /** Something always gets the event: the element under the pointer, or the root. */
-const inputTarget = (t) => { const n = t ?? document.documentElement ?? document; inputView = windowOf(S(n)) ?? win; return n; };
+const inputTarget = (t) => { let n = t ?? document.documentElement ?? document; while (S(n).k === ELEMENT && maybeInert(S(n)) && hParent(S(n).id) !== null) n = eventParentNode(n); inputView = windowOf(S(n)) ?? win; return n; };
 let inputView = win;
 /** Events are made in the realm of the window that gets them. */
 const inputEvent = (C, type, init) => (inputView === win ? makeEvent(C, type, init) : S(inputView).api.event(C.name, type, init));
@@ -51,6 +51,7 @@ function mouseInit(x, y, extra) {
 /** A pointer event, then the mouse event that goes with it. Returns false when one of them was canceled. */
 function mousePair(target, type, init, kind = 'mouse') {
   const s = S(target), p = inputEvent(PointerEvent, `pointer${type}`, { ...init, pointerId: 1, pointerType: kind, isPrimary: true, pressure: pointer.buttons ? 0.5 : 0 });
+  if ((type === 'down' || type === 'up') && s.id !== undefined) lightDismiss(type, s);
   const a = dispatch(s, target, p);
   return dispatch(s, target, inputEvent(MouseEvent, `mouse${type}`, init)) && a;
 }
@@ -139,6 +140,7 @@ function inputTouch(type, node, x, y, id) {
   const all = [...touches].map(([k, v]) => (v === t ? changed : one(k, v))), name = `touch${type}`, s = S(t.target);
   const cancelable = type !== 'cancel' && stoppable(t.target, name);
   const base = mouseInit(x, y, { pointerId: id + 2, pointerType: 'touch', isPrimary: touches.size <= 1, cancelable: type !== 'cancel' });
+  if (type === 'start' || (type === 'end' && !t.moved)) { if (alive(t.target)) lightDismiss(type === 'start' ? 'down' : 'up', s); }
   if (alive(t.target)) dispatch(s, t.target, inputEvent(PointerEvent, { start: 'pointerdown', move: 'pointermove', end: 'pointerup', cancel: 'pointercancel' }[type], base));
   const e = inputEvent(TouchEvent, name, { bubbles: true, cancelable, composed: true, view: inputView, ...pointer.mods, touches: all, targetTouches: all.filter((a) => a.target === t.target), changedTouches: [changed] });
   if (!dispatch(s, t.target, e)) t.stopped = true;
@@ -181,6 +183,7 @@ function inputKey(type, key, code) {
 const TEXT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'number']);
 const isEditable = (s) => s.ns === HTML && (s.local === 'textarea' || (s.local === 'input' && TEXT_TYPES.has(inputType(s)))) && !isDisabled(s) && hAttr(s.id, 'readonly') === null;
 function keyDefault(s, self, key) {
+  if (key === 'Escape') { closeTop(docState(s)); return; }
   if (key === 'Tab') { moveFocus(pointer.mods.shiftKey ? -1 : 1); return; }
   if (key === 'Enter' && s.ns === HTML) {
     if (['button', 'a', 'summary'].includes(s.local)) { clickElement(s); return; }
@@ -222,6 +225,7 @@ function focusOrder(ids, at) {
   const items = [];
   const look = (id) => {
     if (hKind(id) !== ELEMENT) return;
+    if (hAttr(id, 'inert') !== null || hidden(S(wrap(id)))) return;
     const s = S(wrap(id)), t = parseInt(hAttr(id, 'tabindex'), 10), shadow = s.shadow ? S(s.shadow) : null;
     // Where the focus is now always counts, as the place to go on from.
     if (t < 0 && at) { if (at === s) items.push([Infinity, [s], null]); else if (shadow && includesShadow(shadow, at)) { items.push([Infinity, [at], null]); return; } }
@@ -239,8 +243,10 @@ function focusOrder(ids, at) {
   items.sort((a, b) => (a[0] === b[0] ? 0 : a[0] - b[0]));
   return items.flatMap(([, own, inside]) => (inside ? own.concat(inside()) : own));
 }
+/** Closed popovers and dialogs are not shown. */
+const hidden = (s) => s.ns === HTML && ((popoverType(s) !== null && !s.pop && !(s.local === 'dialog' && hAttr(s.id, 'open') !== null)) || (s.local === 'dialog' && hAttr(s.id, 'open') === null && !s.pop));
 function moveFocus(step) {
-  const doc = X.focused ?? S(document), list = focusOrder(hChildren(doc.id), doc.active);
+  const doc = X.focused ?? S(document), modal = doc.topLayer?.findLast((x) => x.modal), list = focusOrder(modal ? [modal.id] : hChildren(doc.id), doc.active);
   if (list.length === 0) return;
   const i = list.indexOf((X.focused ?? S(document)).active);
   focusElement(list[i < 0 ? (step > 0 ? 0 : list.length - 1) : (i + step + list.length) % list.length]);

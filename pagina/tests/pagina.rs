@@ -531,3 +531,169 @@ fn shadow_roots_written_in_html() {
         assert_eq!(l, ["b", "lumina true 1", "h button", "<p></p> true true"], "{l:#?}");
     });
 }
+
+/// A page over a network: `answer` gives the order in which what was asked arrives.
+fn open_slow(html: &str, files: &[(&str, &str)], order: impl Fn(&[String]) -> usize) -> Vec<String> {
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.now_ms = Some(now);
+    tree.world.loads = Some(Vec::new());
+    tree.open(html);
+    let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    let mut waiting: Vec<(u32, String)> = Vec::new();
+    loop {
+        waiting.extend(p.page_mut().world.loads.as_mut().expect("slow").drain(..));
+        if waiting.is_empty() {
+            break;
+        }
+        let names: Vec<String> = waiting.iter().map(|w| w.1.trim_start_matches("https://exemplu.ro/").to_string()).collect();
+        let (id, _) = waiting.remove(order(&names));
+        let name = &names[order(&names)];
+        let kind = if name.ends_with(".css") { "text/css" } else if name.ends_with(".html") { "text/html" } else { "text/javascript" };
+        p.loaded(id, files.iter().find(|f| f.0 == name).map(|f| Resource { url: String::new(), content_type: kind.into(), body: f.1.into() }));
+    }
+    lines(&mut p)
+}
+
+/// The parser waits only for the scripts it has to; `async` ones run when they arrive, `defer` ones in order, `load` last.
+#[test]
+fn scripts_arrive_in_their_own_time() {
+    let html = "<script>addEventListener('load', () => console.log('load')); document.addEventListener('DOMContentLoaded', () => console.log('gata'));</script>\
+        <script src=d1.js defer></script><script src=a.js async></script><script src=d2.js defer></script><script src=lipsa.js async onerror=\"console.log('lipsa')\"></script>\
+        <script>for (const n of ['o1.js', 'o2.js']) { const s = document.createElement('script'); s.async = false; s.src = n; document.head.append(s); }</script>\
+        <script src=b.js></script><p id=p>text</p><script>console.log('final')</script>";
+    let files = [("d1.js", "console.log('d1', !!document.getElementById('p'))"), ("d2.js", "console.log('d2')"), ("a.js", "document.write('nu'); console.log('a', !!document.getElementById('p'), document.currentScript.async)"), ("b.js", "console.log('b', !!document.getElementById('p'))"), ("o1.js", "console.log('o1')"), ("o2.js", "console.log('o2')")];
+    // The last one asked arrives first.
+    assert_eq!(open_slow(html, &files, |w| w.len() - 1), ["b false", "final", "o1", "o2", "script not found: https://exemplu.ro/lipsa.js", "lipsa", "a true true", "d1 true", "d2", "gata", "load"]);
+    // In the order they were asked.
+    assert_eq!(open_slow(html, &files, |_| 0), ["a false true", "script not found: https://exemplu.ro/lipsa.js", "lipsa", "o1", "o2", "b false", "final", "d1 true", "d2", "gata", "load"]);
+}
+
+/// Modules come with everything they import, each file once; `import()` does not hold the page.
+#[test]
+fn modules_arrive_together() {
+    let html = "<script type=module src=m1.js></script><script type=module src=m2.js onerror=\"console.log('m2 lipsa')\"></script>\
+        <script>addEventListener('load', () => console.log('load')); import('./tarziu.js').then(m => console.log(m.default), e => console.log(e.name)); import('./nu.js').catch(e => console.log('nu', e.name));</script>\
+        <script type=module>import s from './stil.css' with { type: 'css' }; console.log(s instanceof CSSStyleSheet, s.cssRules[0].cssText)</script><iframe src=cadru.html onload=\"console.log('cadru')\"></iframe>";
+    let files = [("m1.js", "import {c} from './c.js'; import './c.js'; console.log('m1', c)"), ("c.js", "console.log('c'); export const c = 5;"), ("m2.js", "import './nu-exista.js'; console.log('nu')"), ("tarziu.js", "import {c} from './c.js'; export default 'tarziu ' + c;"), ("stil.css", "p { background: url(a.png) }"), ("cadru.html", "<p>x")];
+    let mut l = open_slow(html, &files, |w| w.len() - 1);
+    assert!(l.iter().position(|x| x == "load") > l.iter().position(|x| x == "m1 5") && l.iter().position(|x| x == "load") > l.iter().position(|x| x == "cadru"));
+    l.sort();
+    assert_eq!(l, ["c", "cadru", "load", "m1 5", "m2 lipsa", "module not found: https://exemplu.ro/nu-exista.js", "module not found: https://exemplu.ro/nu.js", "nu TypeError", "tarziu 5", "true p { background: url(\"https://exemplu.ro/a.png\"); }"]);
+}
+
+/// Scripts that keep adding scripts do not hold the browser: the work goes on in later tasks.
+#[test]
+fn endless_scripts_give_way() {
+    let mut p = open("<script>window.n = 0; window.f = () => { n++; const s = document.createElement('script'); s.src = 'data:text/javascript,f()'; document.head.append(s); s.remove(); }; f();</script>");
+    for _ in 0..3 {
+        assert_eq!(p.next_timer(), Some(0.0));
+        p.run_timer();
+    }
+    p.run_script("console.log(n > 100)", "x").unwrap();
+    assert_eq!(p.page_mut().world.lines.last().map(String::as_str), Some("true"));
+}
+
+/// Subresource Integrity: a file with another content does not run.
+#[test]
+fn integrity_is_checked() {
+    let l = open_slow("<script src=x.js integrity='sha256-T8sLfJVBd8VRMpCGxaVDnyHoDPKOTlQlpjMVcwCMe3I= sha384-nimic' onerror=\"console.log('oprit')\"></script>", &[("x.js", "console.log('x')")], |_| 0);
+    assert_eq!(l, ["script not found: https://exemplu.ro/x.js", "oprit"]);
+    let hash = "<script>crypto.subtle.digest('SHA-256', new TextEncoder().encode(\"console.log('x')\")).then(b => { const s = document.createElement('script'); s.integrity = 'sha256-' + btoa(String.fromCharCode(...new Uint8Array(b))); s.src = 'x.js'; document.head.append(s); })</script>";
+    assert_eq!(open_slow(hash, &[("x.js", "console.log('x')")], |_| 0), ["x"]);
+}
+
+/// Uncaught errors say the file and the line, also for scripts inside the page and for code made from text.
+#[test]
+fn errors_know_their_place() {
+    let html = "<!doctype html>\n<script>onerror = (m, f, l, c, e) => { console.log(m, f.split('/').pop(), l, c); return true; }</script>\n<script>\nfunction a() {\n  return nimic;\n}\nsetTimeout(() => a(), 1);\nsetTimeout(() => { throw 5 }, 2);\n</script>\n<script>\n let x = ;</script><script src=e.js></script>\n<script>try { null.q } catch (e) { console.log(e.stack.split('/').pop()) }</script>";
+    let l = open_slow(html, &[("e.js", "\n\nconst o = {};\no.f();")], |_| 0);
+    assert_eq!(l, ["Uncaught SyntaxError: unexpected token pagina.html 11 10", "Uncaught TypeError: f is not a function e.js 4 3", "pagina.html:12:12", "Uncaught ReferenceError: nimic is not defined pagina.html 5 3", "Uncaught 5 pagina.html 8 20"]);
+}
+
+/// `unhandledrejection` and `rejectionhandled`; a page that stops the first one keeps the log clean.
+#[test]
+fn rejected_promises_are_told() {
+    let mut p = open("<script>onunhandledrejection = e => { console.log(e.type, e.reason, e.promise === window.p); if (e.reason === 1) e.preventDefault(); };\
+        onrejectionhandled = e => console.log(e.type, e.promise === p); addEventListener('load', () => console.log('load'));\
+        window.p = Promise.reject(1); Promise.reject(2); Promise.reject(3).catch(() => {}); (async () => { throw new Error('a') })(); setTimeout(() => p.catch(() => {}), 50);</script>");
+    assert_eq!(lines(&mut p), ["unhandledrejection 1 true", "unhandledrejection 2 false", "Uncaught (in promise) 2", "unhandledrejection Error: a false", "Uncaught (in promise) Error: a", "load", "rejectionhandled true"]);
+}
+
+/// A script put into the page by another one shares its `let` and `class` with the rest; `<details>` tells when it opens.
+#[test]
+fn inserted_scripts_and_details() {
+    let mut p = open("<details id=a name=g open ontoggle=\"console.log('a', event.oldState, event.newState)\"><summary>x</summary>y</details><details id=b name=g ontoggle=\"console.log('b', event.newState)\"></details>\
+        <script>const s = document.createElement('script'); s.textContent = 'let dinamic = 7; class Nou {}'; document.head.append(s);</script>\
+        <script>console.log(dinamic, typeof Nou); b.open = true; console.log(a.open);</script>");
+    assert_eq!(lines(&mut p), ["7 function", "false", "b open", "a closed closed"]);
+}
+
+/// A shadow tree with a registry of its own: the same name is another element there.
+#[test]
+fn registries_of_shadow_trees() {
+    let mut p = open("<x-a></x-a><div id=h></div><div id=g><template shadowrootmode=open shadowrootcustomelementregistry><x-a></x-a></template></div><script>\
+        const C = (n) => class extends HTMLElement { connectedCallback() { console.log(n); } }; customElements.define('x-a', C('pagina'));\
+        const r = new CustomElementRegistry(); r.define('x-a', C('umbra'));\
+        const s = h.attachShadow({ mode: 'open', customElementRegistry: r }); s.innerHTML = '<x-a></x-a>';\
+        console.log(s.customElementRegistry === r, s.firstChild.customElementRegistry === r, document.customElementRegistry === customElements, g.shadowRoot.customElementRegistry);\
+        r.initialize(g.shadowRoot); document.body.append(document.createElement('x-a', { customElementRegistry: r }));\
+        console.log(h.getHTML({ shadowRoots: [s] }));</script>");
+    assert_eq!(lines(&mut p), ["pagina", "umbra", "true true true null", "umbra", "umbra", "<template shadowrootmode=\"open\" shadowrootcustomelementregistry=\"\"><x-a></x-a></template>"]);
+}
+
+/// Popovers and dialogs: buttons open them without a script, a click outside and Esc close them, the focus goes in and comes back.
+#[test]
+fn popovers_and_dialogs() {
+    run(|| {
+        let mut p = open(
+            "<button id=b popovertarget=m>meniu</button><div id=m popover><button id=i autofocus>unu</button><div id=n popover=hint>indiciu</div></div><p id=x>text</p>\
+            <button id=c commandfor=d command=show-modal>cere</button><dialog id=d><button id=z commandfor=d command=close value=da>da</button></dialog><script>\
+            const st = () => [m, n, d].map((e) => +e.matches(':popover-open, :modal')).join('');\
+            for (const e of [m, n, d]) { e.onbeforetoggle = (v) => console.log(e.id, v.newState, v.source?.id); } d.onclose = () => console.log('close', d.returnValue, document.activeElement.id); d.oncancel = () => console.log('cancel');\
+            onkeyup = () => console.log(st(), document.activeElement.id); onmouseup = () => console.log(st(), document.activeElement.id);</script>",
+        );
+        let click = |p: &mut Page<Arbore>, id: &str| {
+            let n = Some(by_id(p, id));
+            for k in ["move", "down", "up"] {
+                p.mouse(k, n, 1.0, 1.0, 0);
+            }
+            lines(p)
+        };
+        let esc = |p: &mut Page<Arbore>| {
+            p.key(true, "Escape", "Escape");
+            p.key(false, "Escape", "Escape");
+            lines(p)
+        };
+        assert_eq!(click(&mut p, "b"), ["000 b", "m open b"]);
+        p.run_script("n.showPopover()", "proba").ok();
+        assert_eq!(click(&mut p, "i"), ["n open undefined", "n closed undefined", "100 i"]);
+        assert_eq!(click(&mut p, "x"), ["m closed undefined", "000 "]);
+        assert_eq!(click(&mut p, "b"), ["000 b", "m open b"]);
+        assert_eq!(esc(&mut p), ["m closed undefined", "000 b"]);
+        assert_eq!(click(&mut p, "c"), ["000 c", "d open c"]);
+        // Behind a modal dialog nothing can be pressed.
+        assert!(!click(&mut p, "b").iter().any(|l| l.starts_with("m open")));
+        assert_eq!(click(&mut p, "z"), ["001 z", "d closed z", "close da c"]);
+        click(&mut p, "c");
+        assert_eq!(esc(&mut p), ["cancel", "d closed undefined", "000 c", "close da c"]);
+    });
+}
+
+/// `location` changes by its parts and cannot be tampered with; an empty address keeps the old one; origins as objects.
+#[test]
+fn location_and_origins() {
+    let mut p = open("<iframe id=f srcdoc=x></iframe><script>\
+        history.pushState(1, '', '?a=1#b'); history.pushState(2, '', ''); console.log(location.href.split('/').pop(), history.state);\
+        location.hash = 'b'; console.log(history.length); location.hash = 'c'; console.log(location.hash, history.length);\
+        for (const x of ['1', ':', '\u{2020}x']) try { location.protocol = x; console.log('?'); } catch (e) { console.log(e.name); }\
+        console.log(Reflect.setPrototypeOf(location, {}), Reflect.defineProperty(location, 'href', { value: 1 }), Object.hasOwn(document, 'location'), `${location}` === location.href);\
+        const o = Origin.from('https://a.exemplu.ro/x'), q = Origin.from('https://exemplu.ro'), z = new Origin(); console.log(o.opaque, o.isSameOrigin(q), o.isSameSite(q), z.opaque, z.isSameOrigin(Origin.from(z)), Origin.from(window).isSameOrigin(q));\
+        console.log(Origin.from('https://a.co.uk').isSameSite(Origin.from('https://b.co.uk')));\
+        f.sandbox = 'allow-scripts'; console.log(f.getAttribute('sandbox'), f.sandbox.length, location.ancestorOrigins.length, f.contentWindow.location.ancestorOrigins[0]);</script>");
+    assert_eq!(
+        lines(&mut p),
+        ["pagina.html?a=1#b 2", "3", "#c 4", "SyntaxError", "SyntaxError", "SyntaxError", "false false true true", "false false true true true true", "false", "allow-scripts 1 0 https://exemplu.ro"]
+    );
+}

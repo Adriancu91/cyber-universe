@@ -62,6 +62,22 @@ fn domain_match(host: &str, domain: &str) -> bool {
     host == domain || (!is_ip(host) && host.strip_suffix(domain).is_some_and(|r| r.ends_with('.')))
 }
 
+/// The domain that can be registered, under which a host lives ("site" in HTML); the host itself when there is none.
+pub fn site(host: &str) -> &str {
+    if is_ip(host) {
+        return host;
+    }
+    let mut best = host;
+    for (i, _) in host.match_indices('.') {
+        let rest = &host[i + 1..];
+        if !rest.contains('.') || SHARED.contains(&rest) {
+            break;
+        }
+        best = rest;
+    }
+    best
+}
+
 fn path_match(path: &str, cookie: &str) -> bool {
     path == cookie || path.strip_prefix(cookie).is_some_and(|r| cookie.ends_with('/') || r.starts_with('/'))
 }

@@ -135,6 +135,12 @@ pub trait Host: core::any::Any {
     fn load_module_source(&mut self, _specifier: &str, _referrer: &str) -> Option<(String, String)> {
         None
     }
+    /// `import()` of the module at `url` (`kind`: 0 JavaScript, 1 JSON, 2 text, 3 bytes, 5 style sheet): `true` = the host
+    /// brings it and everything it imports (`Engine::module_add`), then calls `Engine::import_arrived` with `id`.
+    /// `false` = the modules are asked for at once, one by one, through `load_module`.
+    fn import_later(&mut self, _id: u32, _url: &str, _kind: u8) -> bool {
+        false
+    }
     /// Reads property `key` of host object `obj`; `None` = no such property (normal lookup goes on).
     fn host_get(&mut self, _obj: u64, _key: &str) -> Option<HostValue> {
         None
@@ -234,6 +240,13 @@ impl<H: Host> Engine<H> {
         self.vm.roots.push(value::Value::Obj(value::ObjId(obj)));
     }
 
+    /// Undoes one `keep_alive`.
+    pub fn let_go(&mut self, obj: u32) {
+        if let Some(i) = self.vm.roots.iter().rposition(|v| matches!(v, value::Value::Obj(o) if o.0 == obj)) {
+            self.vm.roots.remove(i);
+        }
+    }
+
     /// Calls a JavaScript function given to the host (an event listener, for example).
     pub fn call_js(&mut self, func: u32, args: &[HostValue]) -> Result<HostValue, JsError> {
         let f = value::Value::Obj(value::ObjId(func));
@@ -264,6 +277,17 @@ impl<H: Host> Engine<H> {
         })
     }
 
+    /// The same; the error is also kept as an object that knows its place (`take_thrown`).
+    fn parse_named(&mut self, source: &str, is_module: bool, name: &str, first_line: u32) -> Result<ast::Program, JsError> {
+        parser::parse_program(source, is_module, self.limits.max_nesting).map_err(|e| {
+            if e.unsupported {
+                return JsError::Unsupported(e.msg);
+            }
+            self.vm.last_thrown = Some(self.vm.syntax_error_at(source, name, first_line, &e.msg, e.pos));
+            JsError::Syntax(alloc::format!("{} (at {})", e.msg, e.pos))
+        })
+    }
+
     /// The intermediate code of a Script as text (for work on the engine itself).
     pub fn disassemble(&mut self, source: &str) -> Result<String, JsError> {
         let prog = self.parse(source, false)?;
@@ -286,14 +310,20 @@ impl<H: Host> Engine<H> {
     }
 
     /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
-    /// the job queue at once; `make_realm.script(text, global)` runs a Script in the realm of `global`;
+    /// the job queue at once; `make_realm.script(text, global, address, line)` runs a Script in the realm of `global`;
     /// `make_realm.release(global)` says that this realm is not needed any more; the others are tools for the
     /// prelude: see `vm::unused`, `enumerable`, `mix`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
     /// realm, runs the prelude there as `f(make_realm, ...more)` and returns what that returns.
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
-        let tools: [(&str, u32, vm::NativeTool); 11] = [
+        self.vm.tracks_rejections = true;
+        let tools: [(&str, u32, vm::NativeTool); 16] = [
             ("checkpoint", 0, vm::checkpoint),
+            ("here", 0, vm::here),
+            ("home", 1, vm::home),
+            ("rejections", 0, vm::rejections),
+            ("handled", 1, vm::promise_handled),
+            ("where", 1, vm::where_thrown),
             ("script", 2, vm::nested_script),
             ("release", 1, vm::release),
             ("unused", 3, vm::unused),
@@ -327,15 +357,22 @@ impl<H: Host> Engine<H> {
         }
     }
 
-    /// Like `eval_script`, in the realm whose global object is `global` (an engine id).
-    pub fn eval_script_in(&mut self, global: u32, source: &str, name: &str) -> Result<(), JsError> {
+    /// Like `eval_script_at`, in the realm whose global object is `global` (an engine id).
+    pub fn eval_script_in(&mut self, global: u32, source: &str, name: &str, line: u32) -> Result<(), JsError> {
         let saved = self.vm.cur_realm;
         if let Some(r) = self.vm.realm_of_global(value::ObjId(global)) {
             self.vm.switch_realm(r);
         }
-        let r = self.eval_script(source, name);
+        let r = self.eval_script_at(source, name, line);
         self.vm.switch_realm(saved);
         r
+    }
+
+    /// Says on which line of its file the inline module `at` begins (from 1), for the lines that errors show.
+    pub fn module_line(&mut self, at: usize, line: u32) {
+        if let Some(m) = self.vm.modules.get_mut(at) {
+            m.first_line = line.saturating_sub(1);
+        }
     }
 
     /// Like `eval_module`, in the realm whose global object is `global`.
@@ -350,23 +387,82 @@ impl<H: Host> Engine<H> {
     }
 
     /// Runs `source` as a Script in the global scope.
-    pub fn eval_script(&mut self, source: &str, _name: &str) -> Result<(), JsError> {
-        let prog = self.parse(source, false)?;
+    pub fn eval_script(&mut self, source: &str, name: &str) -> Result<(), JsError> {
+        self.eval_script_at(source, name, 1)
+    }
+
+    /// Like `eval_script`; `line` = where `source` begins in its file, for the lines that errors show.
+    pub fn eval_script_at(&mut self, source: &str, name: &str, line: u32) -> Result<(), JsError> {
+        let first = line.saturating_sub(1);
+        let prog = self.parse_named(source, false, name, first)?;
+        prog.text.called(name);
+        prog.text.first_line.set(first);
         let mut c = compiler::Compiler::new();
-        c.referrer = Some(_name.into());
+        c.referrer = Some(name.into());
         let code = c.compile_script(&prog, false).map_err(|e| JsError::Unsupported(e.0))?;
-        self.vm.script_name = _name.into();
+        self.vm.script_name = name.into();
         self.vm.run_script(code).map(|_| ())
     }
 
     /// Loads, links and evaluates `source` as a Module named `name`.
     pub fn eval_module(&mut self, source: &str, name: &str) -> Result<(), JsError> {
-        let prog = self.parse(source, true)?;
+        let prog = self.parse_named(source, true, name, 0)?;
+        prog.text.called(name);
         self.vm.script_name = name.into();
         match module::run_root(&mut self.vm, name, prog) {
             Ok(()) => Ok(()),
             Err(e) => Err(self.vm.to_js_error(e)),
         }
+    }
+
+    /// Runs `f` in the realm whose global object is `global`.
+    fn within<T>(&mut self, global: u32, f: impl FnOnce(&mut vm::Vm) -> T) -> T {
+        let saved = self.vm.cur_realm;
+        if let Some(r) = self.vm.realm_of_global(value::ObjId(global)) {
+            self.vm.switch_realm(r);
+        }
+        let r = f(&mut self.vm);
+        self.vm.switch_realm(saved);
+        r
+    }
+
+    /// For hosts that bring modules by themselves: reads the module with this address in the realm of `global` (once) and
+    /// answers its place, for `module_wants` and `module_run`. Its faults come out when it is run or imported. `shared` =
+    /// other modules may import it. `base` = where it really came from ("" = `url`).
+    pub fn module_add(&mut self, global: u32, url: &str, base: &str, kind: u8, text: &str, shared: bool) -> Result<usize, JsError> {
+        self.within(global, |vm| module::add(vm, url, base, kind, text, shared).map_err(|e| vm.to_js_error(e)))
+    }
+
+    /// The modules that module `at` imports: address, kind.
+    pub fn module_wants(&mut self, global: u32, at: usize) -> alloc::vec::Vec<(String, u8)> {
+        self.within(global, |vm| module::wants(vm, at))
+    }
+
+    /// Runs module `at` (at most once: the second time only its error comes back). The graph has to be here. A promise
+    /// (an engine id) = it still waits for something.
+    pub fn module_run(&mut self, global: u32, at: usize) -> Result<Option<u32>, JsError> {
+        self.within(global, |vm| {
+            if at >= vm.modules.len() {
+                return Ok(None);
+            }
+            module::run(vm, at).map(|p| p.map(|p| p.0)).map_err(|e| vm.to_js_error(e))
+        })
+    }
+
+    /// The answer to `Host::import_later`: the modules of import `id` are all here, or could not be brought.
+    pub fn import_arrived(&mut self, id: u32, ok: bool) -> Result<(), JsError> {
+        module::import_arrived(&mut self.vm, id, ok).map_err(|e| self.vm.to_js_error(e))
+    }
+
+    /// The global object of the realm where import `id` was asked for.
+    pub fn import_global(&self, id: u32) -> Option<u32> {
+        let r = self.vm.imports.iter().find(|x| x.id == id)?.realm;
+        if r == self.vm.cur_realm { Some(self.vm.global.0) } else { self.vm.realms.get(r as usize).map(|s| s.global.0) }
+    }
+
+    /// The function that makes the object of a style sheet module out of its text, the global object of its realm and its address.
+    pub fn set_sheet_maker(&mut self, f: u32) {
+        self.vm.sheet_maker = Some(value::ObjId(f));
     }
 
     /// A new task begins (a timer, an event, a script of the page): the step budget starts again.
@@ -388,6 +484,11 @@ impl<H: Host> Engine<H> {
     /// Are there `Atomics.waitAsync` promises not settled yet? Then `run_jobs` has to be called again later.
     pub fn has_waits(&self) -> bool {
         !self.vm.waits.is_empty()
+    }
+
+    /// Is there something new for the prelude's `rejections()`?
+    pub fn has_rejections(&self) -> bool {
+        !self.vm.rejected.is_empty() || !self.vm.handled_late.is_empty()
     }
 
     /// Runs queued jobs (promise reactions) until the queue is empty.

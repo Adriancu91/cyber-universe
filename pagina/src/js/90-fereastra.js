@@ -27,6 +27,8 @@ function addTimer(f, delay, repeat, args, nested = 0) {
   if (nested > 5 && ms < 4) ms = 4;
   if (S(win)?.closing) return id;
   const t = { id, win, f, ms, repeat, args, at: hNow() + ms, nested };
+  // Text run later belongs to the script that gave it.
+  if (typeof f === 'string') { const from = newRealm.here(); if (from !== '' && !X.muted.has(from)) t.from = from; }
   timers.set(id, t);
   planTimer(t.at, t);
   return id;
@@ -76,9 +78,12 @@ function runTimer() {
   // The browser's own tasks (`page` not set) let the promise jobs run between the listeners they call.
   if (t.page) X.depth++;
   try {
-    if (typeof t.f === 'function') rApply(t.f, t.win, t.frame ? [w.api.now()] : t.args);
-    else w.api.run(t.f);
-  } catch (x) { reportException(x, t.win); } finally { if (t.page) X.depth--; X.nesting = 0; X.running = running; }
+    if (typeof t.f === 'function') {
+      // All the frames drawn together have the same time.
+      if (t.frame) { if (X.frameAt !== t.at) { X.frameAt = t.at; X.frameNow = hNow(); } rApply(t.f, t.win, [w.api.now(X.frameNow)]); } else rApply(t.f, t.win, t.args);
+    }
+    else w.api.run(t.f, t.from);
+  } catch (x) { reportException(x, t.page ? homeOf(t.f, t.win) : t.win); } finally { if (t.page) X.depth--; X.nesting = 0; X.running = running; }
   return true;
 }
 
@@ -163,25 +168,112 @@ const setCookie = (text) => { hSetCookie(S(document).url, text); };
 // ---- location, history, navigator, screen
 
 const urlParts = () => /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(S(document).url) ?? ['', '', '', '', '', ''];
+/** A part of the address changes and the page goes there. */
+const goPart = (i, v) => { if (!S(win).dead) navigate(hUrlSet(S(document).url, i, v)[HREF]); };
+/** The state of `location`; other objects are refused. */
+const placeOf = (v) => { const s = S(v); if (!s.place) throw new TypeError('Illegal invocation'); return s; };
 class Location {
   constructor() { illegal(); }
-  get href() { S(this); return S(document).url; }
-  set href(v) { S(this); navigate(str(v)); }
-  get origin() { const m = urlParts(); return m[2] === undefined ? 'null' : `${m[1]}//${m[2]}`; }
-  get protocol() { return urlParts()[1]; } get host() { return urlParts()[2] ?? ''; } get hostname() { return (urlParts()[2] ?? '').replace(/:\d+$/, ''); }
-  get port() { return /:(\d+)$/.exec(urlParts()[2] ?? '')?.[1] ?? ''; } get pathname() { return urlParts()[3]; }
-  get search() { const x = urlParts()[4] ?? ''; return x === '?' ? '' : x; }
-  get hash() { const x = urlParts()[5] ?? ''; return x === '#' ? '' : x; }
-  set hash(v) { const t = str(v); navigate(t.startsWith('#') ? t : `#${t}`); }
-  assign(u) { if (arguments.length < 1) few(1, arguments.length); navigate(str(u)); }
-  replace(u) { if (arguments.length < 1) few(1, arguments.length); navigate(str(u), true); }
-  reload() { S(this); const f = S(win).frame; if (f) goFrame(f, S(document).url, false); else hNavigate(S(document).url.split('#')[0], 'GET', null, '', true, false, X.byUser, null); }
-  toString() { return this.href; }
+  get href() { placeOf(this); return S(document).url; }
+  set href(v) { placeOf(this); navigate(str(v)); }
+  get origin() { placeOf(this); const m = urlParts(); return m[2] === undefined ? 'null' : `${m[1]}//${m[2]}`; }
+  get protocol() { placeOf(this); return urlParts()[1]; }
+  set protocol(v) {
+    placeOf(this);
+    const t = str(v).replace(/[\t\n\r]/g, '');
+    if (!/^[a-z][a-z0-9+.-]*(:|$)/i.test(t)) fail('SyntaxError', 'This is not a protocol');
+    const u = hUrlSet(S(document).url, PROTOCOL, t);
+    // (Between a site and something else there is no way through this door.)
+    if (u[PROTOCOL] === `${lower(t).split(':')[0]}:` && /^https?:$/.test(u[PROTOCOL]) && !S(win).dead) navigate(u[HREF]);
+  }
+  get host() { placeOf(this); return urlParts()[2] ?? ''; }
+  set host(v) { placeOf(this); goPart(HOST, usv(v)); }
+  get hostname() { placeOf(this); return (urlParts()[2] ?? '').replace(/:\d+$/, ''); }
+  set hostname(v) { placeOf(this); goPart(HOSTNAME, usv(v)); }
+  get port() { placeOf(this); return /:(\d+)$/.exec(urlParts()[2] ?? '')?.[1] ?? ''; }
+  set port(v) { placeOf(this); goPart(PORT, usv(v)); }
+  get pathname() { placeOf(this); return urlParts()[3]; }
+  set pathname(v) { placeOf(this); goPart(PATHNAME, usv(v)); }
+  get search() { placeOf(this); const x = urlParts()[4] ?? ''; return x === '?' ? '' : x; }
+  set search(v) { placeOf(this); goPart(SEARCH, usv(v)); }
+  get hash() { placeOf(this); const x = urlParts()[5] ?? ''; return x === '#' ? '' : x; }
+  set hash(v) {
+    placeOf(this);
+    const t = usv(v);
+    // The same fragment again is nothing new.
+    if (hUrlSet(S(document).url, HASH, t)[HASH] !== this.hash) navigate(t.startsWith('#') ? t : `#${t}`);
+  }
+  /** The origins of the pages around this one, the nearest first. */
+  get ancestorOrigins() {
+    const t = placeOf(this), list = S(win).dead ? t.none ??= [] : S(win).around ??= [];
+    if (t.around !== list) { t.around = list; t.origins = makeList(DOMStringList.prototype, stringListHandler, { items: list }); }
+    return t.origins;
+  }
+  assign(u) { placeOf(this); if (arguments.length < 1) few(1, arguments.length); navigate(str(u)); }
+  replace(u) { placeOf(this); if (arguments.length < 1) few(1, arguments.length); navigate(str(u), true); }
+  reload() { placeOf(this); if (S(win).dead) return; const f = S(win).frame; if (f) goFrame(f, S(document).url, false); else hNavigate(S(document).url.split('#')[0], 'GET', null, '', true, false, X.byUser, null); }
+  toString() { placeOf(this); return S(document).url; }
 }
 idl(Location);
-const location = brand(oCreate(Location.prototype), {});
+/** Everything in it is its own and cannot be changed (HTML 7.2.4, "LegacyUnforgeable"); its prototype is fixed. */
+const location = (() => {
+  const own = oCreate(Location.prototype);
+  for (const k of oNames(Location.prototype)) {
+    if (k === 'constructor') continue;
+    const d = oGetDesc(Location.prototype, k);
+    delete Location.prototype[k];
+    d.configurable = false; d.enumerable = true;
+    if ('value' in d) d.writable = false;
+    oDefine(own, k, d);
+  }
+  oDefine(own, 'valueOf', { value: Object.prototype.valueOf });
+  oDefine(own, Symbol.toPrimitive, { value: undefined });
+  return brand(new Proxy(own, { setPrototypeOf: (t, p) => p === Location.prototype, preventExtensions: () => false }), { place: true });
+})();
+
+// ---- Origin (HTML 7.1.1): an origin as an object. State: `o` = the text of `originOf`, "null:…" for the opaque ones
+
+let opaqueOrigins = 0;
+const newOpaque = () => `null:nou${++opaqueOrigins}`;
+/** The origin of an address, or null when it is not one. */
+function addressOrigin(u) { const p = hUrlParse(u, null); return p === null ? null : /^[a-z]+:\/\//.test(p[ORIGIN]) && !p[ORIGIN].startsWith('file:') ? p[ORIGIN] : newOpaque(); }
+/** The origin that an object of the page stands for, or null. */
+function objectOrigin(v) {
+  const s = S(v);
+  if (v instanceof Origin) return s.o;
+  if (v instanceof URL) return addressOrigin(v.href);
+  if (s.api !== undefined) return sameOrigin(S(document), S(s.api.document)) ? originOf(S(s.api.document)) : null;
+  if (s.k === ELEMENT) {
+    if (s.local !== 'a' && (s.local !== 'area' || s.ns !== HTML)) return null;
+    const u = hAttr(s.id, 'href') ?? (s.ns === SVG ? s.self.getAttributeNS('http://www.w3.org/1999/xlink', 'href') : null), r = u === null ? null : hResolve(u, baseUrl(docState(s)));
+    return r === null ? null : addressOrigin(r);
+  }
+  return s.from ?? null;
+}
+class Origin {
+  constructor() { brand(this, { o: newOpaque() }); }
+  static from(v) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const o = typeof v === 'string' ? addressOrigin(usv(v)) : branded(v) ? objectOrigin(v) : null;
+    if (o === null) throw new TypeError('The value has no origin');
+    return brand(oCreate(Origin.prototype), { o });
+  }
+  get opaque() { return S(this).o.startsWith('null:'); }
+  isSameOrigin(other) { const s = S(this); if (!(other instanceof Origin)) throw new TypeError('not an Origin'); return S(other).o === s.o; }
+  isSameSite(other) {
+    const s = S(this);
+    if (!(other instanceof Origin)) throw new TypeError('not an Origin');
+    const { o } = S(other), part = (x) => /^([a-z]+):\/\/(\[.*\]|[^:]*)/.exec(x);
+    if (o === s.o || o.startsWith('null:') || s.o.startsWith('null:')) return o === s.o;
+    const a = part(o), b = part(s.o);
+    return a[1] === b[1] && hSite(a[2]) === hSite(b[2]);
+  }
+}
+idl(Origin);
+
 /** `location = …`: inside the document when only the fragment changes, else the frame or the page is left. */
 function navigate(v, replace = false) {
+  if (S(win).dead) return;
   const doc = S(document), old = doc.url, u = hResolve(usv(v), baseUrl(S(S(X.running).api.document)));
   if (u === null) fail('SyntaxError', `'${v}' is not a valid address`);
   if (u.includes('#') && u.split('#')[0] === old.split('#')[0]) { toFragment(u, replace || u === old); return; }
@@ -229,17 +321,19 @@ function goTo(from, target, u, go, method = 'GET', body = null, type = '') {
 // The entries of this document in the tab's history (the others are the page engine's).
 const entries = [];
 let entryAt = 0;
+/** The state of `history`; when the page is gone nothing of it can be read. */
+const alone = (h) => { const s = S(h); if (S(win).dead) fail('SecurityError', 'The page is gone'); return s; };
 class History {
   constructor() { illegal(); }
-  get length() { S(this); return entries.length + (frame ? 0 : hHistoryOthers()); }
-  get state() { return S(this).state; }
-  get scrollRestoration() { return S(this).restoration; }
-  set scrollRestoration(v) { const t = str(v); if (t === 'auto' || t === 'manual') S(this).restoration = t; }
+  get length() { alone(this); return entries.length + (frame ? 0 : hHistoryOthers()); }
+  get state() { return alone(this).state; }
+  get scrollRestoration() { return alone(this).restoration; }
+  set scrollRestoration(v) { const t = str(v), s = alone(this); if (t === 'auto' || t === 'manual') s.restoration = t; }
   pushState(state, unused, url = null) { if (arguments.length < 2) few(2, arguments.length); changeEntry(S(this), state, url, false); }
   replaceState(state, unused, url = null) { if (arguments.length < 2) few(2, arguments.length); changeEntry(S(this), state, url, true); }
-  back() { S(this); traverse(-1); }
-  forward() { S(this); traverse(1); }
-  go(d = 0) { S(this); const n = d | 0; if (n === 0) location.reload(); else traverse(n); }
+  back() { alone(this); traverse(-1); }
+  forward() { alone(this); traverse(1); }
+  go(d = 0) { alone(this); const n = d | 0; if (n === 0) location.reload(); else traverse(n); }
 }
 idl(History);
 const history = brand(oCreate(History.prototype), { state: null, restoration: 'auto' });
@@ -247,7 +341,7 @@ function changeEntry(h, state, url, replace) {
   if (S(win).dead) fail('SecurityError', 'The page is gone');
   const doc = S(document), data = structuredClone(state);
   let u = doc.url;
-  if (url !== null && url !== undefined) {
+  if (url !== null && url !== undefined && str(url) !== '') {
     const p = hUrlParse(usv(url), baseUrl(doc)), q = hUrlParse(doc.url, null);
     if (p === null || [PROTOCOL, USERNAME, PASSWORD, HOST].some((i) => p[i] !== q[i]) || (!/^(https?|file):$/.test(p[PROTOCOL]) && p[HREF].split('#')[0] !== q[HREF].split('#')[0]) || (p[PROTOCOL] === 'file:' && p[PATHNAME] !== q[PATHNAME])) fail('SecurityError', 'The address belongs to another site');
     u = p[HREF];
@@ -271,6 +365,10 @@ function goEntry(d) {
   if (old.split('#')[0] === e.url.split('#')[0] && old !== e.url) dispatch(S(win), win, makeEvent(HashChangeEvent, 'hashchange', { oldURL: old, newURL: e.url }));
   return true;
 }
+// There are no plugins; pages still ask.
+const noPlugins = (C) => { oDefine(C.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true }); idl(C); return C; };
+const PluginArray = noPlugins(class PluginArray { constructor() { illegal(); } get length() { S(this); return 0; } item() { return null; } namedItem() { return null; } refresh() {} });
+const MimeTypeArray = noPlugins(class MimeTypeArray { constructor() { illegal(); } get length() { S(this); return 0; } item() { return null; } namedItem() { return null; } });
 class Navigator {
   constructor() { illegal(); }
   get userAgent() { return 'Mozilla/5.0 (CyberUniverse; x86_64) CyberWeb/1.0'; }
@@ -279,6 +377,7 @@ class Navigator {
   get platform() { return 'CyberUniverse x86_64'; } get vendor() { return ''; } get vendorSub() { return ''; }
   get language() { return 'ro-RO'; } get languages() { return S(this).languages; }
   get onLine() { return true; } get cookieEnabled() { return true; } get hardwareConcurrency() { return 4; } get maxTouchPoints() { return 0; } get webdriver() { return false; }
+  get plugins() { return S(this).plugins; } get mimeTypes() { return S(this).mimeTypes; }
   get pdfViewerEnabled() { return false; } get doNotTrack() { return null; }
   get permissions() { return permissions; } get userActivation() { return userActivation; }
   javaEnabled() { return false; } vibrate() { return false; }
@@ -348,12 +447,12 @@ function namedOnWindow(k) {
   return l.length === 1 ? wrap(l[0]) : collection(() => l);
 }
 oSetProto(win, Window.prototype);
-const customNamesHere = customNames;
 brand(win, {
-  listeners: null, self: win, event: undefined, dead: false, frame: frame?.element ?? null, worker: frame?.worker ?? null, ending: new Set(), customNames: customNamesHere,
+  listeners: null, self: win, event: undefined, dead: false, frame: frame?.element ?? null, worker: frame?.worker ?? null, ending: new Set(), registry: globalRegistry,
   api: {
-    state: pageState, report: (e) => reportException(e), Function, now: performanceNow,
-    run(text) { const r = X.running; X.running = win; X.depth++; try { runText(text); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
+    state: pageState, report: (e, at) => reportException(e, win, at), Function, now: performanceNow,
+    /** A script of the page, as text: where it comes from (else this page), its line there. */
+    run(text, from = S(document).url, line = 1) { const r = X.running; X.running = win; X.depth++; try { newRealm.script(text, win, from, line); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
     evaluate(text) { const r = X.running; X.running = win; try { return runText(text); } catch (x) { reportException(x); } finally { X.running = r; } },
     event: (name, type, init) => makeEvent(win[name], type, init),
     get document() { return document; },
@@ -366,20 +465,30 @@ if (!frame?.worker) X.windows.push(win);
 S(win).ending.add(() => { X.resized = X.resized.filter((f) => f !== resized); });
 if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackBase = frame.base; s.origin = frame.origin; s.contentType = frame.contentType; if (frame.loading) s.readyState = 'loading'; }
 {
-  const navigator = brand(oCreate(Navigator.prototype), { languages: Object.freeze(['ro-RO', 'ro', 'en']) });
+  const navigator = brand(oCreate(Navigator.prototype), { languages: Object.freeze(['ro-RO', 'ro', 'en']), plugins: brand(oCreate(PluginArray.prototype), {}), mimeTypes: brand(oCreate(MimeTypeArray.prototype), {}) });
   const computed = new Map();
   const bar = { visible: true };
+  // Numbers of requestAnimationFrame → timers.
+  const frames = new Map();
+  let lastFrame = 0;
   const functions = {
-    setTimeout(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(handlerArg(f), ms, false, args, X.nesting)); },
-    setInterval(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(handlerArg(f), ms, true, args, X.nesting)); },
+    setTimeout(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(handlerArg(f), ms | 0, false, args, X.nesting)); },
+    setInterval(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(handlerArg(f), ms | 0, true, args, X.nesting)); },
     clearTimeout(id = 0) { timers.delete(id | 0); },
     clearInterval(id = 0) { timers.delete(id | 0); },
-    requestAnimationFrame(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); const id = pageTimer(addTimer(f, 16, false, [])); timers.get(id).frame = true; return id; },
-    cancelAnimationFrame(id) { timers.delete(id | 0); },
+    requestAnimationFrame(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); 
+      // The next time the screen is drawn (every 16 ms).
+      const now = hNow(), id = pageTimer(addTimer(f, (Math.floor(now / 16) + 1) * 16 - now, false, [])), t = timers.get(id), n = ++lastFrame;
+      t.at = Math.round(t.at); t.frame = true; planTimer(t.at, t);
+      frames.set(n, id);
+      if (frames.size > 100) for (const [k, v] of frames) if (!timers.has(v)) frames.delete(k);
+      return n;
+    },
+    cancelAnimationFrame(n) { timers.delete(frames.get(n | 0)); frames.delete(n | 0); },
     requestIdleCallback(f) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(() => f({ didTimeout: false, timeRemaining: () => 10 }), 1, false, [])); },
     cancelIdleCallback(id) { timers.delete(id | 0); },
-    queueMicrotask(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); microtask(() => { try { f(); } catch (x) { reportException(x); } }); },
-    reportError(e) { if (arguments.length < 1) few(1, arguments.length); reportException(e); },
+    queueMicrotask(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); microtask(() => { try { f(); } catch (x) { reportException(x, homeOf(f)); } }); },
+    reportError(e) { if (arguments.length < 1) few(1, arguments.length); reportException(e, win, newRealm.where(e, true)); },
     getComputedStyle(el) { if (arguments.length < 1) few(1, arguments.length); const s = E(el); if (!computed.has(s)) computed.set(s, styleObject({ computed: s })); return computed.get(s); },
     getSelection() { return selection; },
     matchMedia,
@@ -390,14 +499,16 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     postMessage(message, target, transfer) {
       if (arguments.length < 1) few(1, arguments.length);
       if (S(win).dead && S(win).next) return S(win).next.postMessage(message, target, transfer);
-      const from = X.running, m = cloneMessage(message, typeof target === 'object' && target !== null ? target : transfer), origin = originText(S(S(from).api.document));
+      const from = X.running, m = cloneMessage(message, typeof target === 'object' && target !== null ? target : transfer), origin = originText(S(S(from).api.document)), sender = originOf(S(S(from).api.document));
       const to = typeof target === 'object' && target !== null ? target.targetOrigin ?? '/' : target === undefined ? '/' : str(target);
       if (to !== '*' && to !== '/' && hResolve('/', to) === null) fail('SyntaxError', `'${to}' is not an origin`);
       addTimer(() => {
         const here = originText(S(document));
         if (to === '/' ? here !== origin : to !== '*' && (hResolve('/', to) ?? '').replace(/\/$/, '') !== here) return;
         const { data, ports, failed } = receiveMessage(m);
-        dispatch(S(win), win, messageEvent(failed ? 'messageerror' : 'message', { data, ports, origin, source: windowSeenBy(S(document), from) }));
+        const e = messageEvent(failed ? 'messageerror' : 'message', { data, ports, origin, source: windowSeenBy(S(document), from) });
+        S(e).from = sender;
+        dispatch(S(win), win, e);
       }, 0, false, []);
     },
     fetch,
@@ -426,19 +537,20 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     self: () => win, parent: () => (frame ? windowSeenBy(S(document), frame.parent) : win), frames: () => win, length: () => childFrames(S(document)).length, event: () => S(win).event, performance: () => performance, screen: () => screen, visualViewport: () => visualViewport, scheduler: () => scheduler,
     innerWidth: () => hViewport()[0], innerHeight: () => hViewport()[1], outerWidth: () => hViewport()[0], outerHeight: () => hViewport()[1], devicePixelRatio: () => 1,
     scrollX: () => hScroll(null)[0], scrollY: () => hScroll(null)[1], pageXOffset: () => hScroll(null)[0], pageYOffset: () => hScroll(null)[1], screenX: () => 0, screenY: () => 0,
-    screenLeft: () => 0, screenTop: () => 0, locationbar: () => bar, menubar: () => bar, personalbar: () => bar, scrollbars: () => bar, statusbar: () => bar, toolbar: () => bar, origin: () => location.origin,
+    screenLeft: () => 0, screenTop: () => 0, locationbar: () => bar, menubar: () => bar, personalbar: () => bar, scrollbars: () => bar, statusbar: () => bar, toolbar: () => bar, origin: () => location.origin, clientInformation: () => navigator,
   };
   for (const k in replaceable) {
     oDefine(win, k, { get: replaceable[k], set(v) { oDefine(win, k, { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
   }
   let opener = null, windowName = '', status = '';
   const plain = {
-    history: [() => history], navigator: [() => navigator], clientInformation: [() => navigator], customElements: [() => registry], localStorage: [() => storageOf('local')], sessionStorage: [() => storageOf('session')],
+    history: [() => history], navigator: [() => navigator], customElements: [() => registry], localStorage: [() => storageOf('local')], sessionStorage: [() => storageOf('session')],
     frameElement: [() => (frame && sameOrigin(S(document), docState(frame.element)) && !S(win).dead ? frame.element.self : null)], closed: [() => false], isSecureContext: [() => /^(https|file):|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(S(document).url)], opener: [() => opener, (v) => { opener = v; }], name: [() => windowName, (v) => { windowName = str(v); }],
     status: [() => status, (v) => { status = str(v); }], crossOriginIsolated: [() => false],
   };
   for (const k in plain) oDefine(win, k, { get: plain[k][0], set: plain[k][1], enumerable: true, configurable: true });
-  const registry = brand(oCreate(CustomElementRegistry.prototype), {});
+  const registry = brand(oCreate(CustomElementRegistry.prototype), globalRegistry);
+  S(win).api.registry = () => registry;
   oDefine(win, 'console', { value: console, writable: true, configurable: true });
 }
 handlerAccessors(win, [...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
@@ -467,6 +579,7 @@ const fireOn = (target, type, init) => dispatch(S(target), target, makeEvent(Eve
 function parsed(ids, end) {
   X.version++;
   fillDeclared(end);
+  const before = X.scopedUsed;
   for (const id of ids) {
     const p = hParent(id);
     if (p === null) continue;
@@ -475,7 +588,13 @@ function parsed(ids, end) {
     if (hKind(id) !== ELEMENT) continue;
     const s = S(wrap(id));
     parsedAttributes(s);
+    if (X.scopedUsed || hAttr(id, 'customelementregistry') !== null) {
+      useScoped();
+      // Until now the parser told only about some of the nodes: what is below this one has come with it.
+      if (before) parsedRegistry(s, registryOf(S(wrap(p)))); else parsedSubtree(s, registryOf(S(wrap(p))));
+    }
     if (X.customElementsUsed && connected(s)) upgradeIfDefined(id);
+    if (s.local === 'details' && s.ns === HTML) detailsArrived(s, true);
     if ((s.local === 'iframe' || s.local === 'frame') && connected(s)) createFrame(s);
   }
   return X.declared.length > 0;
@@ -502,7 +621,10 @@ function pageState(id, state) {
     findTarget(d);
     d.readyState = 'interactive';
     fireOn(d.self, 'readystatechange');
-  } else if (state === 'loaded') fireOn(d.self, 'DOMContentLoaded', { bubbles: true });
+  } else if (state === 'loaded') {
+    fireOn(d.self, 'DOMContentLoaded', { bubbles: true });
+    if (w && !S(w).dead) addTimer(() => firstFocus(d), 0, false, []);
+  }
   else {
     d.readyState = 'complete';
     fireOn(d.self, 'readystatechange');
@@ -513,21 +635,90 @@ function pageState(id, state) {
 }
 if (!frame) {
   const on = (name, f) => hOn(name, (...a) => { if (X.freshTxs) endFresh(); return f(...a); });
-  on('prepare', (id) => { X.version++; return prepareScript(S(wrap(id))); });
+  on('prepare', (id) => { X.version++; return prepareScript(S(wrap(id)), true) === 'now'; });
   on('parsed', withReactions(parsed));
-  on('scriptStart', (id, module) => { X.version++; const d = docState(S(wrap(id))); d.currentScript = module ? null : wrap(id); d.writePoint = null; if (d.readyState !== 'loading') d.ignoreWrites = (d.ignoreWrites ?? 0) + 1; X.running = d.view ?? win; X.depth++; });
-  on('scriptEnd', (id, ok, external) => { if (X.depth > 0) X.depth--; const d = docState(S(wrap(id))); d.currentScript = null; if (d.ignoreWrites) d.ignoreWrites--; X.running = win; if (external) fireOn(wrap(id), ok ? 'load' : 'error'); });
-  on('nextScript', () => waitingScripts.shift());
+  const then = Promise.prototype.then, ran = [];
+  // `docId` = the document that the script was prepared for: one that moved to another since then does not run.
+  on('pageUrl', (id) => S(wrap(id)).url);
+  on('scriptStart', (id, docId, module, external, parser, url) => {
+    X.version++;
+    const s = S(wrap(id)), d = docState(s);
+    X.scripts.delete(s);
+    if (d.id !== docId || !d.view || S(d.view).dead) return false;
+    if (external && !module) {
+      if (/^https?:/.test(url) && hAttr(id, 'crossorigin') === null && originOf({ url }) !== originOf(d)) X.muted.add(url); else X.muted.delete(url);
+    }
+    const r = { d, before: d.currentScript, keeps: module || external, parser };
+    d.currentScript = module || rootState(s).host ? null : s.self;
+    d.writePoint = null;
+    if (r.keeps) d.ignoreWrites = (d.ignoreWrites ?? 0) + 1;
+    if (parser) d.parserScript = (d.parserScript ?? 0) + 1;
+    ran.push(r);
+    X.running = d.view;
+    X.depth++;
+    return true;
+  });
+  on('scriptEnd', (id, external) => {
+    if (X.depth > 0) X.depth--;
+    X.running = win;
+    const { d, before, keeps, parser } = ran.pop();
+    d.currentScript = before ?? null;
+    if (keeps && d.ignoreWrites > 0) d.ignoreWrites--;
+    // (A parser still waits for its script while the event is at work: what that writes goes into the page too.)
+    if (external) fireOn(wrap(id), 'load');
+    if (parser && d.parserScript > 0) d.parserScript--;
+  });
+  on('scriptFailed', (id, docId, parser) => {
+    const s = S(wrap(id)), d = docState(s);
+    X.scripts.delete(s);
+    if (d.id !== docId || !d.view || S(d.view).dead) return;
+    if (parser) { d.parserScript = (d.parserScript ?? 0) + 1; d.writePoint = null; }
+    fireOn(s.self, 'error');
+    if (parser && d.parserScript > 0) d.parserScript--;
+  });
+  on('styleModule', (text, w, url) => S(w).api.sheetOf(text, url));
   on('scriptWindow', (id) => docState(S(wrap(id))).view);
-  on('scriptUrl', (id) => { const s = S(wrap(id)), src = hAttr(id, 'src'), d = docState(s); return src === null ? d.url : hResolve(src, baseUrl(d)) ?? ''; });
+  on('goOnWriting', (id) => { X.depth++; try { goOnWriting(S(wrap(id))); } finally { X.depth--; } });
+  // A module that still waits for something (`await`): a late error is reported like an early one.
+  // Promises rejected while nobody waited for them: the pages are told in a task.
+  on('rejections', () => {
+    const l = newRealm.rejections(), tell = (w, type, promise, reason, cancelable) => dispatch(S(w), w, S(w).api.event('PromiseRejectionEvent', type, { cancelable, promise, reason }));
+    const list = [];
+    for (let i = 0; i < l.length; i += 4) {
+      const p = l[i], reason = l[i + 1], w = l[i + 2], from = l[i + 3];
+      if (!branded(w) || S(w).api === undefined || S(w).dead) continue;
+      if (from === undefined) { if (X.told.delete(p)) list.push(() => tell(w, 'rejectionhandled', p, reason, false)); continue; }
+      if (X.muted.has(from)) continue;
+      list.push(() => {
+        if (newRealm.handled(p) || S(w).dead) return;
+        if (tell(w, 'unhandledrejection', p, reason, true)) hLog(`Uncaught (in promise) ${errorText(reason)}`);
+        if (!newRealm.handled(p)) X.told.add(p);
+      });
+    }
+    if (list.length === 0) return false;
+    addTimer(() => { hTold(); for (const f of list) f(); }, 0, false, []);
+    return true;
+  });
+  // A module that still waits for something (`await`): a late error is reported like an early one.
+  // Promises rejected while nobody waited for them.
+  on('rejections', () => {
+    const l = newRealm.rejections(), tell = (w, type, promise, reason, cancelable) => dispatch(S(w), w, S(w).api.event('PromiseRejectionEvent', type, { cancelable, promise, reason }));
+    for (let i = 0; i < l.length; i += 4) {
+      const p = l[i], reason = l[i + 1], w = l[i + 2], from = l[i + 3];
+      if (S(w).dead || S(w).api === undefined) continue;
+      if (from === undefined) { if (X.told.delete(p)) tell(w, 'rejectionhandled', p, reason, false); continue; }
+      if (newRealm.handled(p) || X.muted.has(from)) continue;
+      if (tell(w, 'unhandledrejection', p, reason, true)) hLog(`Uncaught (in promise) ${errorText(reason)}`);
+      if (!newRealm.handled(p)) X.told.add(p);
+    }
+  });
+  on('moduleWaits', (p, w) => { rApply(then, p, [undefined, (e) => { if (!S(w).dead) reportException(e, w); }]); });
   on('error', (message, value, known, id) => reportException(known ? value : new SyntaxError(message.replace(/^SyntaxError: /, '')), (id === null ? null : docState(S(wrap(id))).view) ?? X.workerStarting ?? win));
   on('runTimer', runTimer);
   on('nextTimer', () => { const t = nextTimer(); return t === null ? null : Math.max(0, t.at - hNow()); });
   on('state', pageState);
   on('resized', () => { for (const f of [...X.resized]) f(); });
   on('scrolled', (id) => scrolled(id));
-  on('nextFrame', nextFrame);
-  on('frameText', () => X.loading.text);
   on('frameOpen', openFrame);
   on('frameLoaded', frameLoaded);
   on('network', networkAnswer);

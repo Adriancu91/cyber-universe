@@ -71,6 +71,8 @@ enum Simple {
     FocusWithin,
     /// One of the words of `Pagina::marks`.
     Mark(String),
+    /// `:open`
+    Open,
     /// Valid, but never true here (`:hover`, `::before` …).
     Never,
 }
@@ -78,7 +80,7 @@ enum Simple {
 /// Pseudo-classes that depend on the user or the screen: known, not matched from scripts yet.
 const QUIET: &[&str] = &[
     "hover", "active", "target-within", "visited", "default", "indeterminate",
-    "in-range", "out-of-range", "user-valid", "user-invalid", "autofill", "fullscreen", "modal", "open", "popover-open", "picture-in-picture",
+    "in-range", "out-of-range", "user-valid", "user-invalid", "autofill", "fullscreen", "picture-in-picture",
     "playing", "paused", "seeking", "buffering", "stalled", "muted", "volume-locked", "current", "past", "future", "host", "before", "after",
     "first-line", "first-letter", "blank", "local-link", "active-view-transition",
 ];
@@ -509,6 +511,9 @@ impl Parser {
             "defined" => Simple::Defined,
             "focus" | "focus-visible" => Simple::Focus,
             "focus-within" => Simple::FocusWithin,
+            "popover-open" => Simple::Mark("popover-open".into()),
+            "modal" => Simple::Mark("modal".into()),
+            "open" => Simple::Open,
             "valid" => Simple::Mark("valid".into()),
             "invalid" => Simple::Mark("invalid".into()),
             n if QUIET.contains(&n) || n.starts_with("-webkit-autofill") => Simple::Never,
@@ -933,6 +938,7 @@ impl Simple {
             Simple::PlaceholderShown => {
                 matches!(p.local_name(el), "input" | "textarea") && attr(p, el, "placeholder").is_some() && attr(p, el, "value").is_none_or(str::is_empty)
             }
+            Simple::Open => p.namespace(el) == HTML_NS && matches!(p.local_name(el), "details" | "dialog") && attr(p, el, "open").is_some(),
             Simple::Defined => !(p.namespace(el) == HTML_NS && (p.local_name(el).contains('-') || attr(p, el, "is").is_some())) || marked(p, el, "defined"),
             Simple::Focus => cx.focus.at == Some(el) || cx.focus.hosts.contains(&(el, true)),
             Simple::FocusWithin => {

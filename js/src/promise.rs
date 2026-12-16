@@ -234,9 +234,15 @@ fn settle(vm: &mut Vm, p: ObjId, v: Value, state: u8) {
     let reject = core::mem::take(&mut st.reject);
     st.state = state;
     st.value = v.clone();
+    // HostPromiseRejectionTracker: a rejection that nobody waits for (yet).
+    let alone = state == 2 && !st.handled;
     let list = if state == 1 { fulfill } else { reject };
     for r in list {
         vm.jobs.push_back(Job::Reaction(r, v.clone()));
+    }
+    if alone && vm.tracks_rejections && vm.rejected.len() < 10_000 {
+        let (realm, name) = (vm.cur_realm, vm.running_name());
+        vm.rejected.push((p, realm, name));
     }
 }
 
@@ -259,7 +265,17 @@ pub fn perform_then(vm: &mut Vm, p: ObjId, on_f: Handler, on_r: Handler, cap: Op
     let fr = Reaction { cap: cap.clone(), reject: false, handler: on_f };
     let rr = Reaction { cap, reject: true, handler: on_r };
     let Some(st) = state_mut(vm, p) else { return };
+    let late = st.state == 2 && !st.handled;
     st.handled = true;
+    if late && vm.tracks_rejections {
+        match vm.rejected.iter().position(|r| r.0 == p) {
+            Some(i) => {
+                vm.rejected.remove(i);
+            }
+            None => vm.handled_late.push((p, vm.cur_realm)),
+        }
+    }
+    let Some(st) = state_mut(vm, p) else { return };
     match st.state {
         0 => {
             st.fulfill.push(fr);

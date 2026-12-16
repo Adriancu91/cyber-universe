@@ -35,7 +35,9 @@ function makeWrapper(id) {
     case FRAGMENT: proto = DocumentFragment.prototype; break;
     default: return null;
   }
-  return adoptWrapper(id, oCreate(proto), s);
+  const o = oCreate(proto);
+  if (k === DOCUMENT) oDefine(o, 'location', locationOfDocument);
+  return adoptWrapper(id, o, s);
 }
 X.mainMaker ??= makeWrapper;
 function keepWrapper(id, o) {
@@ -191,8 +193,10 @@ function adoptInto(node, doc) {
     const old = hOwner(node.id);
     // Nodes that no script has seen keep the realm of the document they were made in.
     if (X.framed && X.makers.get(old) !== X.makers.get(doc)) wrapAll(inclusiveDescendants(node.id).concat(textsIn(node.id)));
+    const g0 = X.scopedUsed ? globalOf(S(wrap(old))) : null;
     hAdopt(node.id, doc);
     adoptShadows(node.id, doc);
+    if (X.scopedUsed) adoptRegistries(node, doc, g0);
     if (list) for (const id of list) reactAdopted(id, old, doc);
   }
 }
@@ -213,7 +217,7 @@ function textsIn(id) {
 const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) === ELEMENT) l.unshift(id); return l; };
 
 /** May nodes of `s` (itself too, with `self`) go away without telling anyone? Then the page does it in one step. */
-const quiet = (s, self) => X.observing === 0 && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s))
+const quiet = (s, self) => X.observing === 0 && !X.openUsed && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s))
   && (!X.framed || ((!self || (s.local !== 'iframe' && s.local !== 'frame')) && hByTags(s.id, 'iframe frame').length === 0));
 const noCustom = (s) => faces.size === 0 && customIn(s.id).length === 0;
 /** A style or a script got other children. */
@@ -253,7 +257,7 @@ function inserted(ids, parent) {
   if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
     // One node alone, the usual case: only a script or a frame has something to do.
     const w = wrappers[ids[0]], l = w ? S(w).local : undefined;
-    if (l !== 'script' && l !== 'iframe' && l !== 'frame') return;
+    if (l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details') return;
   }
   if (!X.customElementsUsed && !ids.some((id) => hKind(id) === ELEMENT)) return;
   if (!connected(parent)) return;
@@ -261,17 +265,18 @@ function inserted(ids, parent) {
   const todo = [];
   const look = (id) => {
     const name = hName(id)[2];
-    if (name === 'script' || name === 'iframe' || name === 'frame') todo.push(id);
+    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details') todo.push(id);
   };
   for (const id of ids) {
     if (hKind(id) !== ELEMENT) continue;
     if (X.shadowsUsed) shadowInclusive(id).forEach(look);
     else if (hFirst(id) === null) look(id);
-    else { look(id); hByTags(id, 'script iframe frame').forEach((x) => todo.push(x)); }
+    else { look(id); hByTags(id, 'script iframe frame details').forEach((x) => todo.push(x)); }
   }
   for (const id of todo) {
     const s = S(wrap(id));
     if (s.local === 'script') runInsertedScript(s);
+    else if (s.local === 'details') detailsArrived(s, false);
     else if (connected(s)) createFrame(s);
   }
   if (X.customElementsUsed) for (const id of ids) if (hKind(id) === ELEMENT) reactConnected(id);
@@ -310,6 +315,7 @@ function removeNode(node, silent) {
     if (!silent) queueTree(S(wrap(parent)), [], [node.self], wrap(previous), wrap(next));
   }
   if (X.framed) framesRemoved(id);
+  if (X.openUsed) openRemoved(id, hOwner(parent));
   if (wasConnected) { reactDisconnected(id); if (X.backup.length) settleReactions(); }
   childrenChanged(S(wrap(parent)), true);
 }
@@ -501,7 +507,7 @@ function notifyObservers() {
         if (!n.observers.some((r) => r.observer === m)) m.nodes.delete(n);
       }
     }
-    if (records.length) try { rApply(m.callback, m.self, [records, m.self]); } catch (x) { reportException(x); }
+    if (records.length) try { rApply(m.callback, m.self, [records, m.self]); } catch (x) { reportException(x, homeOf(m.callback)); }
   }
   for (const s of slots) dispatch(s, s.self, makeEvent(Event, 'slotchange', { bubbles: true }));
 }
@@ -762,9 +768,9 @@ function locateNamespace(s, prefix) {
 }
 
 /** "Clone a node" into the document `doc` (node number or null for its own). */
-function cloneNode(s, doc, deep) {
+function cloneNode(s, doc, deep, fallback = null) {
   const d = doc ?? (s.k === ATTRIBUTE ? null : hOwner(s.id));
-  if (deep && s.k !== ATTRIBUTE && s.k !== DOCUMENT && !X.shadowsUsed && !X.hiddenIs && (!X.customElementsUsed || customIn(s.id).length === 0)) {
+  if (deep && s.k !== ATTRIBUTE && s.k !== DOCUMENT && !X.shadowsUsed && !X.hiddenIs && !X.scopedUsed && (!X.customElementsUsed || customIn(s.id).length === 0)) {
     // The page copies the whole tree; only a few kinds of elements need more than that.
     const n = hSize(s.id);
     charge(n * 20);
@@ -788,30 +794,35 @@ function cloneNode(s, doc, deep) {
     Object.assign(copy, { contentType: s.contentType, url: s.url, fallbackBase: baseUrl(s), charset: s.charset, mode: s.mode, originOf: s.originOf ?? s });
     adoptWrapper(id, oCreate(html ? Document.prototype : XMLDocument.prototype), copy);
     if (Object.getPrototypeOf(s.self) === Document.prototype) oSetProto(copy.self, Document.prototype);
-  } else copy = cloneSingle(s, d);
+    if (s.reg !== undefined) giveRegistry(copy, s.reg);
+  } else copy = cloneSingle(s, d, fallback);
+  // Below an element without a registry on purpose nothing gets one.
+  if (s.regKept && s.reg === null) fallback = null;
   if (deep) {
     const into = s.k === DOCUMENT ? copy.id : d;
     for (const c of hChildren(s.id)) {
-      const x = cloneNode(S(wrap(c)), into, true);
+      const x = cloneNode(S(wrap(c)), into, true, fallback);
       hInsert(copy.id, x.id, null);
     }
     if (s.k === ELEMENT && s.local === 'template' && s.ns === HTML) {
       const from = hContent(s.id), to = hContent(copy.id);
-      if (from !== null && to !== null) for (const c of hChildren(from)) hInsert(to, cloneNode(S(wrap(c)), hOwner(to), true).id, null);
+      if (from !== null && to !== null) for (const c of hChildren(from)) hInsert(to, cloneNode(S(wrap(c)), hOwner(to), true, fallback).id, null);
     }
     X.version++;
   }
   if (s.shadow && S(s.shadow).clonable) {
     const r = S(s.shadow);
-    const nr = attachShadow(copy, { mode: r.mode, clonable: true, serializable: r.serializable, delegatesFocus: r.delegatesFocus, slotAssignment: r.slotAssignment });
-    for (const c of hChildren(r.id)) hInsert(S(nr).id, cloneNode(S(wrap(c)), d, true).id, null);
+    const nr = attachShadow(copy, { mode: r.mode, clonable: true, serializable: r.serializable, delegatesFocus: r.delegatesFocus, slotAssignment: r.slotAssignment }, X.scopedUsed ? cloneRegistry(r, S(wrap(d)), fallback) : undefined, r.regKept);
+    if (r.regKept && r.reg === null) fallback = null;
+    for (const c of hChildren(r.id)) hInsert(S(nr).id, cloneNode(S(wrap(c)), d, true, fallback).id, null);
   }
   return copy;
 }
-function cloneSingle(s, d) {
+function cloneSingle(s, d, fallback) {
   switch (s.k) {
     case ELEMENT: {
-      const e = createElementIn(d, s.ns, s.prefix, s.local, hAttr(s.id, 'is') ?? s.is ?? null, false);
+      const e = createElementIn(d, s.ns, s.prefix, s.local, hAttr(s.id, 'is') ?? s.is ?? null, false, X.scopedUsed ? cloneRegistry(s, S(wrap(d)), fallback) : undefined);
+      if (s.regKept && e.reg === null) e.regKept = true;
       const a = hAttrs(s.id);
       for (let i = 0; i < a.length; i += 4) hSetAttr(e.id, a[i] ?? '', a[i + 1] ?? '', a[i + 2], a[i + 3]);
       if (a.length) parsedAttributes(e);

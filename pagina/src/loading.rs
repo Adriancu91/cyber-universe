@@ -1,0 +1,725 @@
+//! How a page and its frames load (HTML 13.2.7, 4.12.1, 8.1.4): the parser stops at the scripts it has to wait for,
+//! the others run when they arrive, each in its turn; `load` comes after all of them. The modules of a script or of an
+//! `import()` are brought together, with everything they import.
+//!
+//! Nothing here waits: what has not arrived yet is looked at again when it does (`Page::loaded`). With a page engine
+//! that only has `Pagina::load`, every answer comes at once.
+
+use crate::bridge::{Page, describe};
+use crate::local::is_local;
+use crate::sha2;
+use crate::tree::*;
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use cyber_js::{HostValue as V, JsError};
+
+/// How a script waits for its turn.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum How {
+    /// The parser waits for it.
+    Block,
+    /// After the parser, in the order of the page.
+    Defer,
+    /// As soon as it can, but after the others of this kind that came before it.
+    Order,
+    /// As soon as it arrives.
+    Async,
+}
+
+/// What the prelude gives us to do.
+pub(crate) enum News {
+    Script { el: Node, how: How, doc: Node, window: u32, module: bool, external: bool, url: String, text: String, integrity: String },
+    /// `text` = the page is already known.
+    Frame { token: u32, url: String, text: Option<String>, parent: Node },
+    Worker,
+    /// Pages were told about their rejected promises (`Loader::telling`).
+    Told,
+    /// Nobody reads this document any more (its frame is gone, or a script writes another one in its place).
+    Stop { doc: Node, window: Option<u32> },
+    /// A written document is complete: its deferred scripts, then its events.
+    End(Node),
+    /// `import()`
+    Import { id: u32, url: String, kind: u8 },
+}
+
+/// A module: the window it belongs to, its address, its kind (`cyber_js::Host::import_later`).
+type Key = (u32, String, u8);
+
+enum Known {
+    Coming,
+    /// Its place in the engine.
+    Here(usize),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Owner {
+    Script(u32),
+    Import(u32),
+}
+
+/// A module and everything it imports, until all of it is here.
+struct Graph {
+    owner: Owner,
+    window: u32,
+    root: Option<Key>,
+    at: Option<usize>,
+    seen: BTreeSet<Key>,
+    missing: BTreeSet<Key>,
+    /// `integrity` of the script element: only for its own file.
+    integrity: String,
+}
+
+enum Body {
+    Coming,
+    /// It could not be brought: the element gets an `error` event.
+    Gone,
+    Text(String),
+    Module(usize),
+}
+
+struct Script {
+    id: u32,
+    el: Node,
+    doc: Node,
+    window: u32,
+    how: How,
+    external: bool,
+    url: String,
+    integrity: String,
+    body: Body,
+    /// When it arrived, compared with the others.
+    stamp: u32,
+}
+
+/// What an address was asked for.
+enum What {
+    Script(u32),
+    Module(Key),
+    Frame(u32, Node),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Parse,
+    Defer,
+    /// Waits for everything that holds up the `load` event.
+    Wait,
+}
+
+/// A document being read.
+struct Reading {
+    doc: Node,
+    parent: Option<Node>,
+    stage: Stage,
+    /// The script that the parser waits for.
+    blocked: Option<u32>,
+    /// It is filled by `document.write`, not by its own parser.
+    written: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Loader {
+    /// What was asked of the page engine, by number.
+    asked: BTreeMap<u32, What>,
+    arrived: VecDeque<(What, Option<Resource>)>,
+    count: u32,
+    stamps: u32,
+    scripts: Vec<Script>,
+    known: BTreeMap<Key, Known>,
+    graphs: Vec<Graph>,
+    readings: Vec<Reading>,
+    workers: u32,
+    pub(crate) worker_globals: BTreeSet<u32>,
+    /// The parser is filling a shadow root written in the page (`shadowrootmode`).
+    declared: bool,
+    /// Tasks in the queue that tell pages about rejected promises: the `load` event comes after them.
+    pub(crate) telling: u32,
+    /// Some work was left for the next task.
+    pub(crate) more: bool,
+}
+
+/// How many pieces of work one task may do: scripts that keep adding scripts must not hold the browser.
+const PIECES: u32 = 2000;
+
+impl<P: Pagina + 'static> Page<P> {
+    /// Reads the page: the parser stops at every script, which runs before the rest is read; then the deferred scripts,
+    /// `DOMContentLoaded`, the frames and `load`. What has to come from the network first goes on when it arrives
+    /// (`loaded`); with a page engine without `Pagina::load_later`, the page is complete when this returns.
+    pub fn load(&mut self) {
+        let doc = self.page().document();
+        self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: None, written: false });
+        self.settle();
+    }
+
+    /// The answer to `Pagina::load_later`; `None` = it could not be brought.
+    pub fn loaded(&mut self, id: u32, answer: Option<Resource>) {
+        if let Some(what) = self.loader.asked.remove(&id) {
+            self.loader.arrived.push_back((what, answer));
+            self.settle();
+        }
+    }
+
+    /// After every task: goes on with whatever can go on now.
+    pub(crate) fn settle(&mut self) {
+        let mut left = PIECES;
+        self.loader.more = false;
+        while self.step() {
+            left -= 1;
+            if left == 0 {
+                self.loader.more = true;
+                return;
+            }
+        }
+        if self.wants_cleaning() {
+            self.free_unused();
+        }
+    }
+
+    /// One piece of work; false = there is nothing to do now.
+    fn step(&mut self) -> bool {
+        self.take_news();
+        // Scripts first. The page of a frame waits until the documents already here have been read.
+        if let Some(i) = self.loader.arrived.iter().position(|a| !matches!(a.0, What::Frame(..))) {
+            if let Some((what, r)) = self.loader.arrived.remove(i) {
+                self.arrive(what, r);
+            }
+            return true;
+        }
+        if let Some(s) = self.next_script() {
+            self.run_waiting(s, false);
+            return true;
+        }
+        // The newest first: a frame is read to its end before the next one.
+        for i in (0..self.loader.readings.len()).rev() {
+            if self.advance(i) {
+                return true;
+            }
+        }
+        if let Some((what, r)) = self.loader.arrived.pop_front() {
+            self.arrive(what, r);
+            return true;
+        }
+        if self.loader.workers > 0 {
+            self.loader.workers -= 1;
+            if let V::String(url) = self.hook("nextWorker", &[]) {
+                self.run_worker(&url);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn take_news(&mut self) {
+        while let Some(n) = self.engine().host_mut().news.pop_front() {
+            match n {
+                News::Script { el, how, doc, window, module, external, url, text, integrity } => {
+                    self.loader.count += 1;
+                    let id = self.loader.count;
+                    if how == How::Block {
+                        match self.loader.readings.iter_mut().find(|r| r.doc == doc) {
+                            Some(r) => r.blocked = Some(id),
+                            None => self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: Some(id), written: true }),
+                        }
+                    }
+                    self.loader.scripts.push(Script { id, el, doc, window, how, external, url: url.clone(), integrity: integrity.clone(), body: Body::Coming, stamp: 0 });
+                    if !module {
+                        self.ask(What::Script(id), url);
+                    } else if external {
+                        self.want_graph(Owner::Script(id), window, (window, url, 0), integrity);
+                    } else {
+                        let at = self.engine().module_add(window, &url, "", 0, &text, false);
+                        match at {
+                            Ok(at) => {
+                                if how != How::Order {
+                                    let line = self.page().script_line(el);
+                                    self.engine().module_line(at, line);
+                                }
+                                self.start_graph(Owner::Script(id), window, None, Some(at), String::new());
+                            }
+                            Err(e) => {
+                                self.page_mut().log(&describe(&e));
+                                self.script_done(id, Body::Gone);
+                            }
+                        }
+                    }
+                }
+                News::Frame { token, url, text, parent } => match text {
+                    Some(body) => self.loader.arrived.push_back((What::Frame(token, parent), Some(Resource { url: String::new(), content_type: String::new(), body }))),
+                    None => self.ask(What::Frame(token, parent), url),
+                },
+                News::Worker => self.loader.workers += 1,
+                News::Told => self.loader.telling = self.loader.telling.saturating_sub(1),
+                News::Stop { doc, window } => self.stop(doc, window),
+                News::End(doc) => {
+                    self.loader.readings.retain(|r| r.doc != doc);
+                    self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Defer, blocked: None, written: true });
+                }
+                News::Import { id, url, kind } => {
+                    if let Some(window) = self.engine().import_global(id) {
+                        // Style sheets are only for windows.
+                        if kind == 5 && self.loader.worker_globals.contains(&window) {
+                            self.import_done(id, false);
+                            continue;
+                        }
+                        self.want_graph(Owner::Import(id), window, (window, url, kind), String::new());
+                    }
+                }
+            }
+        }
+    }
+
+    fn stop(&mut self, doc: Node, window: Option<u32>) {
+        let l = &mut self.loader;
+        l.readings.retain(|r| r.doc != doc);
+        if let Some(w) = window {
+            l.worker_globals.remove(&w);
+            l.scripts.retain(|s| s.doc != doc && s.window != w);
+            l.known.retain(|k, _| k.0 != w);
+            l.graphs.retain(|g| g.window != w);
+            let gone: Vec<u32> = l.asked.iter().filter(|(_, what)| matches!(what, What::Module(k) if k.0 == w) || matches!(what, What::Frame(_, p) if *p == doc)).map(|(id, _)| *id).collect();
+            for id in gone {
+                l.asked.remove(&id);
+            }
+            l.arrived.retain(|(what, _)| !matches!(what, What::Module(k) if k.0 == w));
+        } else {
+            l.scripts.retain(|s| s.doc != doc || !matches!(s.how, How::Block | How::Defer));
+        }
+    }
+
+    /// Asks for an address; the answer goes through `arrived`, maybe at once.
+    fn ask(&mut self, what: What, url: String) {
+        if is_local(&url) {
+            let r = self.engine().host_mut().load(&url);
+            self.loader.arrived.push_back((what, r));
+            return;
+        }
+        self.loader.count += 1;
+        let id = self.loader.count;
+        if self.page_mut().load_later(id, &url) {
+            self.loader.asked.insert(id, what);
+        } else {
+            let r = self.page_mut().load(&url);
+            self.loader.arrived.push_back((what, r));
+        }
+    }
+
+    fn arrive(&mut self, what: What, r: Option<Resource>) {
+        match what {
+            What::Script(id) => {
+                let Some(s) = self.loader.scripts.iter().find(|s| s.id == id) else { return };
+                let good = r.filter(|r| !never_script(&r.content_type) && intact(&s.integrity, &r.body));
+                if good.is_none() {
+                    let line = format!("script not found: {}", s.url);
+                    self.page_mut().log(&line);
+                }
+                match good {
+                    Some(r) => {
+                        if !r.url.is_empty() {
+                            if let Some(s) = self.loader.scripts.iter_mut().find(|s| s.id == id) {
+                                s.url = r.url;
+                            }
+                        }
+                        self.script_done(id, Body::Text(without_bom(r.body)))
+                    }
+                    None => self.script_done(id, Body::Gone),
+                }
+            }
+            What::Module(key) => {
+                if !matches!(self.loader.known.get(&key), Some(Known::Coming)) {
+                    return;
+                }
+                let good = r.filter(|r| right_kind(key.2, &r.content_type));
+                let wrong: Vec<Owner> = match &good {
+                    Some(r) => self.loader.graphs.iter().filter(|g| g.root.as_ref() == Some(&key) && !intact(&g.integrity, &r.body)).map(|g| g.owner).collect(),
+                    None => Vec::new(),
+                };
+                // The module is known by the address it was asked for; what it imports goes by the one it came from.
+                let at = good.and_then(|r| self.engine().module_add(key.0, &key.1, &r.url, key.2, &without_bom(r.body), true).ok());
+                match at {
+                    Some(at) => {
+                        self.loader.known.insert(key.clone(), Known::Here(at));
+                    }
+                    None => {
+                        let line = format!("module not found: {}", key.1);
+                        self.page_mut().log(&line);
+                        // The next one who asks tries again.
+                        self.loader.known.remove(&key);
+                    }
+                }
+                let (mut hit, rest): (Vec<_>, Vec<_>) = core::mem::take(&mut self.loader.graphs).into_iter().partition(|g| g.missing.contains(&key));
+                self.loader.graphs = rest;
+                for g in &mut hit {
+                    g.missing.remove(&key);
+                }
+                for mut g in hit {
+                    match at {
+                        Some(_) if wrong.contains(&g.owner) => self.graph_done(g, false),
+                        Some(at) => {
+                            if g.root.as_ref() == Some(&key) {
+                                g.at = Some(at);
+                            }
+                            self.grow(g, at);
+                        }
+                        None => self.graph_done(g, false),
+                    }
+                }
+            }
+            What::Frame(token, parent) => {
+                let ok = r.is_some();
+                let r = r.unwrap_or(Resource { url: String::new(), content_type: "text/html".into(), body: String::new() });
+                let V::Number(doc) = self.hook("frameOpen", &[V::Number(token as f64), V::Bool(ok), V::String(r.content_type.clone()), V::String(r.url)]) else { return };
+                let doc = doc as Node;
+                let plain = !self.page().is_html_document(doc) || r.content_type.is_empty() || r.content_type == "text/html";
+                let body = if plain { r.body } else { format!("<pre>{}</pre>", r.body.replace('&', "&amp;").replace('<', "&lt;")) };
+                self.page_mut().open_document(doc, &body);
+                self.loader.readings.push(Reading { doc, parent: Some(parent), stage: Stage::Parse, blocked: None, written: false });
+            }
+        }
+    }
+
+    fn script_done(&mut self, id: u32, body: Body) {
+        let l = &mut self.loader;
+        l.stamps += 1;
+        let stamp = l.stamps;
+        if let Some(s) = l.scripts.iter_mut().find(|s| s.id == id) {
+            s.body = body;
+            s.stamp = stamp;
+        }
+    }
+
+    // ---- modules
+
+    /// Brings the module `key` with all that it imports.
+    fn want_graph(&mut self, owner: Owner, window: u32, key: Key, integrity: String) {
+        match self.loader.known.get(&key) {
+            Some(Known::Here(at)) => {
+                let at = *at;
+                self.start_graph(owner, window, Some(key), Some(at), integrity);
+            }
+            Some(Known::Coming) => self.start_graph(owner, window, Some(key), None, integrity),
+            None => {
+                self.loader.known.insert(key.clone(), Known::Coming);
+                let (kind, url) = (What::Module(key.clone()), key.1.clone());
+                self.start_graph(owner, window, Some(key), None, integrity);
+                self.ask(kind, url);
+            }
+        }
+    }
+
+    /// `at` = the first module is already here.
+    fn start_graph(&mut self, owner: Owner, window: u32, root: Option<Key>, at: Option<usize>, integrity: String) {
+        let mut g = Graph { owner, window, at, seen: BTreeSet::new(), missing: BTreeSet::new(), root: root.clone(), integrity };
+        g.seen.extend(root.clone());
+        match at {
+            Some(at) => self.grow(g, at),
+            None => {
+                g.missing.extend(root);
+                self.loader.graphs.push(g);
+            }
+        }
+    }
+
+    /// Module `at` of the graph is here: what does it need?
+    fn grow(&mut self, mut g: Graph, at: usize) {
+        let mut todo = alloc::vec![at];
+        while let Some(m) = todo.pop() {
+            for (url, kind) in self.engine().module_wants(g.window, m) {
+                let key = (g.window, url, kind);
+                if !g.seen.insert(key.clone()) {
+                    continue;
+                }
+                match self.loader.known.get(&key) {
+                    Some(Known::Here(k)) => todo.push(*k),
+                    Some(Known::Coming) => {
+                        g.missing.insert(key);
+                    }
+                    None => {
+                        self.loader.known.insert(key.clone(), Known::Coming);
+                        g.missing.insert(key.clone());
+                        let url = key.1.clone();
+                        self.ask(What::Module(key), url);
+                    }
+                }
+            }
+        }
+        if g.missing.is_empty() { self.graph_done(g, true) } else { self.loader.graphs.push(g) }
+    }
+
+    fn graph_done(&mut self, g: Graph, ok: bool) {
+        match (g.owner, g.at) {
+            (Owner::Script(id), Some(at)) if ok => self.script_done(id, Body::Module(at)),
+            (Owner::Script(id), _) => self.script_done(id, Body::Gone),
+            (Owner::Import(id), _) => self.import_done(id, ok),
+        }
+    }
+
+    fn import_done(&mut self, id: u32, ok: bool) {
+        self.engine().new_task();
+        if let Err(e) = self.engine().import_arrived(id, ok) {
+            self.page_mut().log(&describe(&e));
+        }
+        self.jobs();
+    }
+
+    // ---- scripts
+
+    /// The next script that runs as soon as it can, if one has arrived.
+    fn next_script(&self) -> Option<u32> {
+        let mut waits: Vec<Node> = Vec::new();
+        let mut best: Option<&Script> = None;
+        for s in &self.loader.scripts {
+            match s.how {
+                How::Order if waits.contains(&s.doc) => continue,
+                How::Order => waits.push(s.doc),
+                How::Async => {}
+                How::Block | How::Defer => continue,
+            }
+            if !matches!(s.body, Body::Coming) && best.is_none_or(|b| s.stamp < b.stamp) {
+                best = Some(s);
+            }
+        }
+        best.map(|s| s.id)
+    }
+
+    /// Runs a script whose turn it is ("execute the script element").
+    fn run_waiting(&mut self, id: u32, parser: bool) {
+        let Some(i) = self.loader.scripts.iter().position(|s| s.id == id) else { return };
+        let s = self.loader.scripts.remove(i);
+        let el = V::Number(s.el as f64);
+        self.engine().new_task();
+        if matches!(s.body, Body::Gone | Body::Coming) {
+            self.hook("scriptFailed", &[el, V::Number(s.doc as f64), V::Bool(parser)]);
+            return;
+        }
+        let module = matches!(s.body, Body::Module(_));
+        if self.hook("scriptStart", &[el.clone(), V::Number(s.doc as f64), V::Bool(module), V::Bool(s.external), V::Bool(parser), V::String(s.url.clone())]) != V::Bool(true) {
+            return;
+        }
+        self.engine().new_task();
+        let r = match s.body {
+            Body::Module(at) => match self.engine().module_run(s.window, at) {
+                Ok(Some(promise)) => {
+                    self.hook("moduleWaits", &[V::JsObject(promise), V::JsObject(s.window)]);
+                    Ok(())
+                }
+                Ok(None) => Ok(()),
+                Err(e) => {
+                    // The promise jobs of the module come before the report of its error.
+                    let value = self.engine().take_thrown();
+                    let object = if let Some(V::JsObject(o)) = value { Some(o) } else { None };
+                    if let Some(o) = object {
+                        self.engine().keep_alive(o);
+                    }
+                    self.jobs();
+                    self.report(&e, value, Some(s.el));
+                    if let Some(o) = object {
+                        self.engine().let_go(o);
+                    }
+                    Ok(())
+                }
+            },
+            Body::Text(t) => self.engine().eval_script_in(s.window, &t, &s.url, 1),
+            _ => Ok(()),
+        };
+        // The error is already reported to the page.
+        let _ = self.finish(r, Some(s.el));
+        self.hook("scriptEnd", &[el, V::Bool(s.external)]);
+    }
+
+    /// Runs the inline script that the parser has stopped at.
+    fn run_inline(&mut self, n: Node) {
+        let el = V::Number(n as f64);
+        let V::JsObject(window) = self.hook("scriptWindow", core::slice::from_ref(&el)) else { return };
+        let mut t = String::new();
+        let mut c = self.page().first_child(n);
+        while let Some(x) = c {
+            if matches!(self.page().kind(x), Some(NodeKind::Text | NodeKind::CData)) {
+                t.push_str(self.page().data(x));
+            }
+            c = self.page().next_sibling(x);
+        }
+        let doc = self.page().owner_document(n);
+        let V::String(url) = self.hook("pageUrl", &[V::Number(doc as f64)]) else { return };
+        if self.hook("scriptStart", &[el.clone(), V::Number(doc as f64), V::Bool(false), V::Bool(false), V::Bool(true)]) != V::Bool(true) {
+            return;
+        }
+        self.engine().new_task();
+        let line = self.page().script_line(n);
+        let r: Result<(), JsError> = self.engine().eval_script_in(window, &t, &url, line);
+        let _ = self.finish(r, Some(n));
+        self.hook("scriptEnd", &[el, V::Bool(false)]);
+    }
+
+    // ---- documents
+
+    /// Goes on with a document; false = it has to wait.
+    fn advance(&mut self, i: usize) -> bool {
+        let Some(r) = self.loader.readings.get(i) else { return false };
+        let (doc, stage, written, parent) = (r.doc, r.stage, r.written, r.parent);
+        let id = V::Number(doc as f64);
+        match stage {
+            Stage::Parse => {
+                if let Some(s) = r.blocked {
+                    if self.loader.scripts.iter().any(|x| x.id == s && matches!(x.body, Body::Coming)) {
+                        return false;
+                    }
+                    self.loader.readings[i].blocked = None;
+                    self.run_waiting(s, true);
+                    if written {
+                        self.take_news();
+                        if self.loader.readings.iter().any(|r| r.doc == doc && r.blocked.is_none()) {
+                            self.loader.readings.retain(|r| r.doc != doc);
+                            self.engine().new_task();
+                            self.hook("goOnWriting", &[id]);
+                        }
+                    }
+                    return true;
+                }
+                if written {
+                    return false;
+                }
+                let stop = self.page_mut().parser_resume(doc);
+                self.parsed();
+                match stop {
+                    ParserStop::End => {
+                        if self.loader.declared {
+                            self.loader.declared = self.hook("parsed", &[V::List(Vec::new()), V::Bool(true)]) == V::Bool(true);
+                        }
+                        self.stage(doc, Stage::Defer);
+                        self.engine().new_task();
+                        self.hook("state", &[id, V::String("interactive".into())]);
+                    }
+                    ParserStop::Script(n) => {
+                        self.engine().new_task();
+                        if self.hook("prepare", &[V::Number(n as f64)]) == V::Bool(true) {
+                            self.run_inline(n);
+                        }
+                    }
+                }
+                true
+            }
+            Stage::Defer => {
+                match self.loader.scripts.iter().find(|s| s.doc == doc && s.how == How::Defer).map(|s| (s.id, matches!(s.body, Body::Coming))) {
+                    Some((_, true)) => return false,
+                    Some((s, false)) => self.run_waiting(s, false),
+                    None => {
+                        self.stage(doc, Stage::Wait);
+                        self.engine().new_task();
+                        self.hook("state", &[id, V::String("loaded".into())]);
+                    }
+                }
+                true
+            }
+            Stage::Wait => {
+                let l = &self.loader;
+                let frame = |w: &What| matches!(w, What::Frame(_, p) if *p == doc);
+                if l.telling > 0 || l.scripts.iter().any(|s| s.doc == doc) || l.readings.iter().any(|r| r.parent == Some(doc)) || l.asked.values().any(frame) || l.arrived.iter().any(|a| frame(&a.0)) || l.workers > 0 {
+                    return false;
+                }
+                self.loader.readings.retain(|r| r.doc != doc);
+                self.engine().new_task();
+                self.hook("state", &[id.clone(), V::String("complete".into())]);
+                if parent.is_some() {
+                    self.engine().new_task();
+                    self.hook("frameLoaded", &[id]);
+                }
+                true
+            }
+        }
+    }
+
+    fn stage(&mut self, doc: Node, stage: Stage) {
+        if let Some(r) = self.loader.readings.iter_mut().find(|r| r.doc == doc) {
+            r.stage = stage;
+        }
+    }
+
+    /// Tells the prelude about the new nodes it has to do something for.
+    fn parsed(&mut self) {
+        let new = self.engine().host_mut().new_nodes();
+        if !new.is_empty() || self.loader.declared {
+            let new = new.into_iter().map(|n| V::Number(n as f64)).collect();
+            self.loader.declared = self.hook("parsed", &[V::List(new)]) == V::Bool(true);
+        }
+    }
+}
+
+fn without_bom(t: String) -> String {
+    match t.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_string(),
+        None => t,
+    }
+}
+
+/// Media types that are never run as a script, whatever the page says (Fetch, "should response be blocked due to its
+/// MIME type").
+fn never_script(t: &str) -> bool {
+    t.starts_with("image/") || t.starts_with("audio/") || t.starts_with("video/") || t == "text/csv"
+}
+
+/// Modules are strict about their type. An empty one = the page engine does not know it.
+fn right_kind(kind: u8, t: &str) -> bool {
+    const JS: &[&str] = &[
+        "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript", "text/ecmascript", "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
+        "text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
+    ];
+    match kind {
+        _ if t.is_empty() => true,
+        0 => JS.contains(&t),
+        1 => t == "application/json" || t == "text/json" || t.ends_with("+json"),
+        5 => t == "text/css",
+        _ => true,
+    }
+}
+
+/// Subresource Integrity (3.3): does the text have one of the strongest of these hashes? Nothing known = yes.
+fn intact(integrity: &str, body: &str) -> bool {
+    let mut best: (u8, Vec<&str>) = (0, Vec::new());
+    for one in integrity.split_ascii_whitespace() {
+        let Some((name, hash)) = one.split('?').next().and_then(|h| h.split_once('-')) else { continue };
+        let rank = match name.to_ascii_lowercase().as_str() {
+            "sha256" => 1,
+            "sha384" => 2,
+            "sha512" => 3,
+            _ => continue,
+        };
+        if rank > best.0 {
+            best = (rank, Vec::new());
+        }
+        if rank == best.0 {
+            best.1.push(hash);
+        }
+    }
+    if best.1.is_empty() {
+        return true;
+    }
+    // The page engine gives text: if the file began with a byte order mark, the hash counts it too.
+    [String::new(), "\u{feff}".to_string()].iter().any(|bom| {
+        let have = sha2::hash([256, 256, 384, 512][best.0 as usize], format!("{bom}{body}").as_bytes());
+        best.1.iter().any(|h| unbase64(h) == have)
+    })
+}
+
+/// The bytes of a base64 text, up to the first character that is none.
+fn unbase64(t: &str) -> Vec<u8> {
+    let (mut out, mut bits, mut n) = (Vec::new(), 0u32, 0);
+    for c in t.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => break,
+        };
+        bits = (bits << 6 | v as u32) & 0xff_ffff;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    out
+}

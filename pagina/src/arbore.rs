@@ -47,6 +47,8 @@ pub struct World {
     pub url: String,
     pub now_ms: Option<fn() -> f64>,
     pub load: Option<fn(&str) -> Option<Resource>>,
+    /// `Some` = scripts and frames are not loaded at once: what was asked waits here (the test answers with `Page::loaded`).
+    pub loads: Option<Vec<(u32, String)>>,
     pub lines: Vec<String>,
     /// Exchanges that wait for their answer (the test gives it with `Page::response`).
     pub requests: Vec<Request>,
@@ -81,6 +83,10 @@ pub struct Arbore {
     /// What the page's parser has inserted (`Some` while it works).
     log: Option<Vec<Node>>,
     parsed: Vec<Node>,
+    /// An XML page is read at once: the nodes that come after the script it has stopped at.
+    later: Vec<Node>,
+    /// Line of the script that a parser has stopped at.
+    line: u32,
     random: u64,
     pub world: World,
 }
@@ -99,7 +105,7 @@ impl Arbore {
 
     /// A page with an empty document (node 0).
     pub fn new(html: bool) -> Self {
-        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), random: 0x9E37_79B9_7F4A_7C15, world: World::default() };
+        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, world: World::default() };
         a.new_document(html);
         a
     }
@@ -472,18 +478,29 @@ impl Pagina for Arbore {
             }
             self.scripts[first..].reverse();
         }
+        self.parsed.append(&mut self.later);
         if let Some(i) = self.scripts.iter().rposition(|x| x.0 == doc) {
-            return ParserStop::Script(self.scripts.remove(i).1);
+            let s = self.scripts.remove(i).1;
+            self.line = 1;
+            if let Some(k) = self.parsed.iter().position(|n| *n == s) {
+                self.later = self.parsed.split_off(k + 1);
+            }
+            return ParserStop::Script(s);
         }
         let Some(i) = self.parsers.iter().position(|x| x.0 == doc) else { return ParserStop::End };
         let (_, mut p) = self.parsers.remove(i);
         self.log = Some(Vec::new());
         let stop = p.run(self);
+        self.line = p.script_line();
         self.parsed.extend(self.log.take().unwrap_or_default());
         if stop != ParserStop::End {
             self.parsers.push((doc, p));
         }
         stop
+    }
+
+    fn script_line(&self, _script: Node) -> u32 {
+        self.line
     }
 
     fn parser_write(&mut self, doc: Node, what: Written<'_>) -> Option<ParserStop> {
@@ -562,6 +579,16 @@ impl Pagina for Arbore {
     fn request_now(&mut self, r: Request) -> Option<Response> {
         self.world.exchange.and_then(|f| f(&r))
     }
+    fn load_later(&mut self, id: u32, url: &str) -> bool {
+        match &mut self.world.loads {
+            Some(l) => {
+                l.push((id, url.to_string()));
+                true
+            }
+            None => false,
+        }
+    }
+
     fn load(&mut self, url: &str) -> Option<Resource> {
         self.world.load.and_then(|f| f(url))
     }

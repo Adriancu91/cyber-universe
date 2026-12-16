@@ -274,6 +274,17 @@ pub struct Closure {
     pub field_key: Value,
 }
 
+/// One step of the way to the place where an error was made.
+pub struct Place {
+    pub src: Rc<crate::lexer::Source>,
+    pub pos: u32,
+    /// Name of the function ("" = none).
+    pub name: JsStr,
+}
+
+pub type Trace = Option<Rc<[Place]>>;
+
+
 pub enum Kind {
     Ordinary,
     /// An Array exotic object; its dense elements [0, len) live here (Value::Empty = not here: absent, or kept
@@ -282,7 +293,8 @@ pub enum Kind {
     Function(Box<Closure>),
     Native { f: NativeFn, ctor: bool, data: Value },
     Bound { target: ObjId, this: Value, args: Vec<Value> },
-    Error,
+    /// Where it was made, the innermost function first.
+    Error(Trace),
     Boolean(bool),
     Number(f64),
     String(JsStr),

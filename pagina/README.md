@@ -15,6 +15,7 @@ Pentru cine leagă crate-ul de `web/` (laboratorul, sesiunea OS). `no_std` + `al
 | fereastra are altă mărime | `resized` |
 | a venit răspunsul unei cereri | `response` (tot o dată) sau `response_start`, `response_data`, `response_end` (pe bucăți) |
 | a venit o imagine sau o foaie de stil | `resource_loaded` |
+| a venit un script, un cadru sau un modul cerut prin `load_later` (`None` = nu s-a putut) | `loaded` |
 | ceva pe un WebSocket | `socket` |
 | Înapoi / Înainte | `go` (`false` = încarcă tu pagina) |
 | omul pleacă din pagină | `may_leave`, apoi `leave` |
@@ -25,6 +26,10 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 ## De știut
 - **`parser_inserted`** trebuie să dea toate nodurile puse de analizor de la ultima întrebare. Fără ele, cadrele, elementele proprii și `MutationObserver` nu merg.
 - **`parser_resume`** se oprește la fiecare `</script>`; legătura rulează scriptul și cheamă din nou.
+- **`load_later`** (nou, 16 dec): legătura cere un fișier și merge mai departe; când îl ai, chemi `page.loaded(id, fișier)`. Așa pagina nu mai stă după scripturi. Cu corpul implicit (`false`), fișierul se cere prin `load`, care așteaptă. Ordinea scripturilor (`defer`, `async`, module) o ține legătura.
+- **`script_line`** (nou): rândul din HTML la care începe scriptul de acum; îl folosesc mesajele de eroare. Fără el, rândurile din scripturile scrise în pagină se numără de la începutul lor.
+- **`set_top_layer`** (nou): elementele care stau peste toată pagina, ultimul deasupra: meniurile `popover` și dialogurile. Semnele `popover-open` și `modal` vin prin `set_marks`. Foaia ta de stil de bază trebuie să ascundă `[popover]` fără semnul `popover-open` (afară de un `dialog` cu `open`) și `dialog` fără `open`; cele cu `modal` au și `::backdrop`. Clicurile le hotărăște tot `hit_test`.
+- **`shadowrootcustomelementregistry`** și **`customelementregistry`**: analizorul le lasă ca atribute obișnuite; legătura le înțelege singură. În `parser_inserted` trebuie date toate nodurile, ca până acum.
 - **`parser_write`** (nou, 16 dec): `document.write` în timpul citirii paginii. Pune textul la locul de inserare și citește cât face bucăți întregi; o jumătate de etichetă așteaptă restul. Cu corpul implicit (`None`), textul e citit separat, ca o bucată de HTML: merge pentru cazurile simple, nu și pentru scripturi sau etichete tăiate. Model: `write` și `whole` din `src/html.rs`.
 - **`open_document(doc, "")`** se cheamă acum și pentru `document.open()`; urmează `parser_write`, iar la `document.close()` vine `parser_resume`.
 - **`<template shadowrootmode>`**: analizorul îl lasă șablon obișnuit, cu copiii în `template_content`, și îl dă în `parser_inserted`; legătura îl face arbore din umbră.

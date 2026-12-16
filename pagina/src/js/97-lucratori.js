@@ -20,6 +20,7 @@ function startWorker(job) {
   if (job.url.startsWith('blob:')) job.blob = blobAt(job.url) !== undefined;
   job.owner = win;
   (X.workers ??= []).push(job);
+  hWorker();
 }
 if (!frame) {
   /** The address of the next worker's script, or null. */
@@ -161,7 +162,7 @@ if (frame?.worker) {
   // Only what the standards expose in workers stays on the global object.
   const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
     DOMRect DOMRectReadOnly DOMStringList DecompressionStream ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
-    IDBTransaction IDBVersionChangeEvent MessageChannel MessageEvent MessagePort Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
+    IDBTransaction IDBVersionChangeEvent MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
     QuotaExceededError ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TextDecoder TextDecoderStream TextEncoder TextEncoderStream
     TransformStream TransformStreamDefaultController URL URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
     atob btoa clearInterval clearTimeout console crossOriginIsolated crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
@@ -191,7 +192,7 @@ if (frame?.worker) {
       for (const u of list) {
         const r = hLoadScript(u);
         if (r === null || !(!/^https?:/.test(u) || SCRIPT_TYPES.has(r[0]))) fail('NetworkError', `'${u}' could not be loaded`);
-        newRealm.script(r[1], win);
+        newRealm.script(r[1], win, u);
       }
     },
   };

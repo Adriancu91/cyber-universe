@@ -239,3 +239,10 @@ mixin([win.HTMLImageElement], {
   decode() { const s = E(this), p = Promise.withResolvers(); if (!s.image && hAttr(s.id, 'src') === null) p.reject(new DOMException('No image', 'EncodingError')); else if (s.image?.done) s.image.w ? p.resolve() : p.reject(new DOMException('The image cannot be decoded', 'EncodingError')); else (s.image ??= { done: false, w: 0, h: 0, waiting: [], url: this.src }).waiting.push(p); return p.promise; },
 });
 idl(win.HTMLImageElement, { name: 'HTMLImageElement' });
+/** The object of a style sheet imported as a module (`with { type: 'css' }`). */
+S(win).api.sheetOf = (text, url) => {
+  const s = new CSSStyleSheet();
+  // The addresses in it are relative to its own.
+  s.replaceSync(text.replace(/(\burl\(\s*)(?:"([^"\n]*)"|'([^'\n]*)'|([^"'()\s]+))(\s*\))/gi, (all, a, x, y, z, b) => { const u = x ?? y ?? z, full = u === '' || u.startsWith('#') ? null : hResolve(u, url); return full === null ? all : `${a}"${full}"${b}`; }));
+  return s;
+};

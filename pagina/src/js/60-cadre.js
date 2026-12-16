@@ -78,9 +78,16 @@ function createFrame(s) {
   try { w = makeWindow(s, blankDocument(), 'about:blank', 'text/html', false); } catch (x) { if (x instanceof RangeError) return; throw x; }
   s.frame = w;
   putSandbox(S(S(w).api.document), sandboxFor(s));
+  S(w).around = originsAround(s);
   S(w).initial = true;
   refreshFrames(d);
   navigateFrame(s, true);
+}
+/** The origins of the pages around a frame, the nearest first; `referrerpolicy` can hide them (HTML 7.2.4, `ancestorOrigins`). */
+function originsAround(s) {
+  const d = docState(s), own = originText(d), policy = s.local === 'iframe' ? lower(hAttr(s.id, 'referrerpolicy') ?? '') : '', above = S(d.view).around ?? [];
+  let hide = policy === 'no-referrer' || (policy === 'same-origin' && s.frame && !sameOrigin(d, S(S(s.frame).api.document)));
+  return [hide ? 'null' : own, ...above.map((o) => { hide &&= o === own; return hide ? 'null' : o; })];
 }
 function blankDocument() {
   const id = hNewDoc(true), make = (n) => hCreate(id, ELEMENT, HTML, '', n), html = make('html');
@@ -135,31 +142,31 @@ function goFrame(s, url, first) {
 }
 /** `text` = null: the page engine has to load the address. */
 function queueFrame(s, url, text, contentType) {
-  const at = X.frames.findIndex((f) => f.s === s);
-  if (at >= 0) X.frames.splice(at, 1);
-  X.frames.push({ s, url, text, contentType });
+  if (text === null && url.startsWith('about:blank')) { text = ''; contentType = 'text/html'; }
+  // A newer address takes the place of one that has not come yet.
+  if (s.going) X.frames.delete(s.going.id);
+  const f = { id: ++X.frameId, s, url, text, contentType, around: originsAround(s), box: sandboxFor(s) };
+  s.going = f;
+  X.frames.set(f.id, f);
+  hFrame(f.id, url, text, docState(s).id);
 }
-/** bridge.rs asks: which frame comes next? Its address, or null. */
-function nextFrame() {
-  for (;;) {
-    const f = X.frames.shift();
-    if (!f) return null;
-    if (!f.s.frame || !connected(f.s)) continue;
-    if (f.url.startsWith('about:blank') && f.text === null) { f.text = ''; f.contentType = 'text/html'; }
-    X.loading = f;
-    return f.url;
-  }
-}
+/** bridge.rs asks: is this frame still waiting for what it asked? */
+const frameWaits = (f) => f !== undefined && f.s.going === f && !!f.s.frame && connected(f.s);
 const XML_TYPE = /^(?:text\/xml|application\/xml|.*\+xml)$/;
-/** The text arrived: makes the new document (and window) and returns its number. */
-function openFrame(ok, contentType, url) {
-  const { s } = X.loading, type = X.loading.contentType ?? contentType, address = X.loading.text === null && url ? url : X.loading.url;
+/** The text arrived: makes the new document (and window) and returns its number (null = nobody wants it any more). */
+function openFrame(token, ok, contentType, url) {
+  const f = X.frames.get(token);
+  X.frames.delete(token);
+  if (!frameWaits(f)) { if (f && f.s.going === f) f.s.going = null; return null; }
+  const { s } = f, type = f.contentType ?? contentType, address = f.text === null && url ? url : f.url;
+  s.going = null;
   const old = s.frame, html = !XML_TYPE.test(type);
   const doc = hNewDoc(html);
   // The first page takes the window of the empty document, when it comes from the same site.
   const inherits = address.startsWith('about:');
   const same = inherits || address.startsWith('blob:null/') || /^(?:blob:)?([a-z]+:\/\/[^/?#]*)/.exec(address)?.[1] === originOf(docState(s));
-  const box = sandboxFor(s), opaque = box !== null && !box.has('allow-same-origin');
+  // (The sandbox is the one from when the way here began.)
+  const { box } = f, opaque = box !== null && !box.has('allow-same-origin');
   if (S(old).initial && (opaque ? originOf(S(S(old).api.document)).startsWith('null:') : same)) {
     S(S(old).api.document).view = null;
     S(old).api.open(doc, address, type);
@@ -172,11 +179,13 @@ function openFrame(ok, contentType, url) {
   }
   putSandbox(S(S(s.frame).api.document), box);
   S(s.frame).initial = false;
+  S(s.frame).around = f.around;
   return doc;
 }
 function frameLoaded(doc) {
   const w = S(wrap(doc)).view, s = w && S(w).frame;
-  if (s && s.frame === w && connected(s)) dispatch(s, s.self, makeEvent(Event, 'load'));
+  // (When it is already on its way to another page, the event waits for that one.)
+  if (s && s.frame === w && !s.going && connected(s)) dispatch(s, s.self, makeEvent(Event, 'load'));
 }
 
 /** A window whose document is gone: no timers, no listeners. */
@@ -191,7 +200,10 @@ function killWindow(w) {
   for (const f of childFrames(S(s.api.document))) { killWindow(f.frame); f.frame = null; }
   const d = S(s.api.document);
   d.view = null;
+  d.oldRegistry = s.registry;
   X.makers.delete(d.id);
+  hStopDoc(d.id, w);
+  for (const x of X.scripts) if (docState(x) === d) X.scripts.delete(x);
   hNowLoose(d.id);
   for (const t of [...timers.values()]) if (t.win === w) timers.delete(t.id);
 }

@@ -250,15 +250,15 @@ fn lookup_setter(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
 // ---------------------------------------------------------------------- Error
 
 fn error_is_error(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    Ok(Value::Bool(matches!(arg(args, 0), Value::Obj(o) if matches!(vm.obj(o).kind, Kind::Error))))
+    Ok(Value::Bool(matches!(arg(args, 0), Value::Obj(o) if matches!(vm.obj(o).kind, Kind::Error(_)))))
 }
 
 fn error_stack_get(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let Value::Obj(o) = t else { return vm.type_error("Error.prototype.stack getter called on non-object") };
-    if !matches!(vm.obj(o).kind, Kind::Error) {
+    if !matches!(vm.obj(o).kind, Kind::Error(_)) {
         return Ok(Value::Undefined);
     }
-    Ok(Value::str(""))
+    vm.stack_text(o).map(|t| Value::str(&t))
 }
 
 fn error_stack_set(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {

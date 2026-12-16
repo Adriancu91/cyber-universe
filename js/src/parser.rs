@@ -117,7 +117,7 @@ pub fn parse_program(source: impl Into<Source>, module: bool, max_depth: u32) ->
     p.f.is_async = module; // top-level await
     p.scopes.push(Scope { is_function: true, ..Scope::default() });
     let body = if module { p.module_body()? } else { p.script_body()? };
-    Ok(Program { body, strict: p.f.strict, module })
+    Ok(Program { body, strict: p.f.strict, module, text: p.lex.src.clone() })
 }
 
 /// Where a direct `eval` runs: what its code may contain (19.2.1.1, PerformEval steps on the context).
@@ -157,7 +157,7 @@ pub fn parse_eval_privates(source: impl Into<Source>, ctx: EvalCtx, max_depth: u
             }
         }
     }
-    Ok(Program { body, strict: p.f.strict, module: false })
+    Ok(Program { body, strict: p.f.strict, module: false, text: p.lex.src.clone() })
 }
 
 impl Parser {
@@ -623,7 +623,7 @@ impl Parser {
                     return self.err_at("missing initializer", pos);
                 }
             }
-            decls.push(VarDecl { target, init });
+            decls.push(VarDecl { target, init, pos: pos as u32 });
             if !self.eat(",")? {
                 break;
             }
@@ -808,7 +808,7 @@ impl Parser {
                             Some(self.expression(false)?)
                         };
                         self.semicolon()?;
-                        return Ok(Stmt::Return(arg));
+                        return Ok(Stmt::Return(arg, start as u32));
                     }
                     "with" => {
                         if self.f.strict {
@@ -829,7 +829,7 @@ impl Parser {
                         }
                         let e = self.expression(false)?;
                         self.semicolon()?;
-                        return Ok(Stmt::Throw(e));
+                        return Ok(Stmt::Throw(e, start as u32));
                     }
                     "try" => return self.try_statement(),
                     "debugger" => {
@@ -902,7 +902,7 @@ impl Parser {
         }
         let e = self.expression(false)?;
         self.semicolon()?;
-        Ok(Stmt::Expr(e))
+        Ok(Stmt::Expr(e, start as u32))
     }
 
     /// Body of if / with / labelled statements: Annex B lets non-strict code put a plain function declaration
@@ -946,13 +946,14 @@ impl Parser {
     }
 
     fn if_statement(&mut self) -> R<Stmt> {
+        let start = self.tok.start;
         self.advance()?;
         self.expect("(")?;
         let test = self.expression(false)?;
         self.expect(")")?;
         let cons = self.if_branch()?;
         let alt = if self.eat_kw("else")? { Some(Box::new(self.if_branch()?)) } else { None };
-        Ok(Stmt::If(test, Box::new(cons), alt))
+        Ok(Stmt::If(test, Box::new(cons), alt, start as u32))
     }
 
     fn if_branch(&mut self) -> R<Stmt> {
@@ -1034,7 +1035,7 @@ impl Parser {
             let decls = self.var_declarations(kind, true)?;
             if decls.len() == 1 && (self.is_kw("of") || self.is_kw("in")) {
                 let is_of = self.is_kw("of");
-                let mut d = decls.into_iter().next().unwrap_or(VarDecl { target: Pattern::Ident(String::new()), init: None });
+                let mut d = decls.into_iter().next().unwrap_or(VarDecl { target: Pattern::Ident(String::new()), init: None, pos: 0 });
                 let annex_init = d.init.is_some() && !is_of;
                 if let Some(_) = d.init {
                     // Annex B: `for (var x = 1 in obj)` in non-strict code with a simple binding.
@@ -1054,7 +1055,7 @@ impl Parser {
                 self.expect(")")?;
                 let body = self.loop_body(chain)?;
                 // B.3.5: the initializer runs once, before the object expression.
-                let pre = if annex_init { Some(Stmt::Var(VarKind::Var, alloc::vec![VarDecl { target: d.target.clone(), init: d.init.take() }])) } else { None };
+                let pre = if annex_init { Some(Stmt::Var(VarKind::Var, alloc::vec![VarDecl { target: d.target.clone(), init: d.init.take(), pos: d.pos }])) } else { None };
                 let head = ForHead::Var(kind, d.target);
                 if let Some(pre) = pre {
                     return Ok(Stmt::Block(alloc::vec![pre, Stmt::ForIn { head, right, body: Box::new(body) }]));
@@ -1637,7 +1638,7 @@ impl Parser {
             is_generator: false,
             params: Vec::new(),
             rest: None,
-            body: vec![Stmt::Return(Some(e))],
+            body: vec![Stmt::Return(Some(e), 0)],
             expression_body: true,
             strict: true,
             start,

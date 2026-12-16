@@ -375,6 +375,9 @@ pub struct Code {
     pub needs_args: bool,
     /// For each instruction: the place where it last found its property (a guess checked at every use).
     pub hints: Vec<core::cell::Cell<u32>>,
+    /// Where the instructions come from: (first instruction, place in `src`).
+    pub marks: Vec<(u32, u32)>,
+    pub src: Rc<crate::lexer::Source>,
 }
 
 pub struct FuncTemplate {
@@ -430,6 +433,12 @@ impl Op {
 const _: () = assert!(core::mem::size_of::<Op>() <= 16);
 
 impl Code {
+    /// The place in the source of an instruction.
+    pub fn place(&self, op: usize) -> u32 {
+        let n = self.marks.partition_point(|m| m.0 as usize <= op);
+        self.marks.get(n.wrapping_sub(1)).map_or(0, |m| m.1)
+    }
+
     /// One line per instruction, then the inner functions.
     pub fn dump(&self, name: &str, out: &mut String) {
         out.push_str(&alloc::format!("== {name} (captures: {})\n", self.captures));
@@ -474,6 +483,9 @@ enum Ctrl {
 }
 
 struct FnState {
+    src: Rc<crate::lexer::Source>,
+    /// (instruction, place in `src`): from there on, until the next one.
+    marks: Vec<(u32, u32)>,
     /// The scope closed last (an index of `infos`).
     popped_info: u32,
     scopes: Vec<CScope>,
@@ -549,6 +561,8 @@ fn unsupported<T>(what: &str) -> CR<T> {
 impl FnState {
     fn new(strict: bool, is_arrow: bool, global: bool) -> FnState {
         FnState {
+            src: Rc::default(),
+            marks: Vec::new(),
             popped_info: u32::MAX,
             scopes: Vec::new(),
             infos: Vec::new(),
@@ -596,7 +610,7 @@ fn var_names_stmt(s: &Stmt, out: &mut Vec<String>) {
             }
         }
         Stmt::Block(b) => var_names(b, out),
-        Stmt::If(_, a, b) => {
+        Stmt::If(_, a, b, _) => {
             var_names_stmt(a, out);
             if let Some(b) = b {
                 var_names_stmt(b, out);
@@ -718,7 +732,7 @@ fn annex_b_stmt(s: &Stmt, out: &mut Vec<String>, nested: bool, outer: &mut Vec<S
             }
         }
         Stmt::Block(b) => enter(b, out, outer),
-        Stmt::If(_, a, b) => {
+        Stmt::If(_, a, b, _) => {
             enter(core::slice::from_ref(&**a), out, outer);
             if let Some(b) = b {
                 enter(core::slice::from_ref(&**b), out, outer);
@@ -820,7 +834,7 @@ fn has_top_level_await(body: &[Stmt]) -> bool {
             Stmt::ForOf { head: ForHead::Var(VarKind::AwaitUsing, _), .. } => true,
             Stmt::Var(VarKind::AwaitUsing, _) => true,
             Stmt::Block(b) => b.iter().any(stmt_await),
-            Stmt::If(_, a, b) => stmt_await(a) || b.as_deref().is_some_and(stmt_await),
+            Stmt::If(_, a, b, _) => stmt_await(a) || b.as_deref().is_some_and(stmt_await),
             Stmt::For { init, body, .. } => matches!(init, Some(ForInit::Var(VarKind::AwaitUsing, _))) || stmt_await(body),
             Stmt::ForIn { body, .. } | Stmt::ForOf { body, .. } | Stmt::While(_, body) | Stmt::DoWhile(body, _) | Stmt::Labeled(_, body) => stmt_await(body),
             Stmt::Switch(_, cases) => cases.iter().any(|c| c.body.iter().any(stmt_await)),
@@ -882,7 +896,7 @@ fn contains_arguments_fn(f: &Function) -> bool {
 /// function)? Then the number of arguments is enough, and the object is not made. (For strict functions, where
 /// nothing can be named `arguments`.)
 fn only_arguments_length(f: &Function) -> bool {
-    let is_length = |x: &Expr| matches!(x, Expr::Member { obj, prop: MemberProp::Name(n), optional: false } if n == "length" && matches!(&**obj, Expr::Ident(a) if a == "arguments"));
+    let is_length = |x: &Expr| matches!(x, Expr::Member { obj, prop: MemberProp::Name(n), optional: false, .. } if n == "length" && matches!(&**obj, Expr::Ident(a) if a == "arguments"));
     let (mut all, mut lengths, mut in_arrow) = (0usize, 0usize, false);
     let mut look = |x: &Expr| match x {
         Expr::Ident(n) if n == "arguments" => all += 1,
@@ -909,7 +923,7 @@ fn only_arguments_length(f: &Function) -> bool {
 /// Visits expressions (not entering non-arrow functions; arrows are entered since they share `arguments`).
 fn walk_stmt(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
     match s {
-        Stmt::Expr(e) | Stmt::Throw(e) => walk_expr(e, f),
+        Stmt::Expr(e, _) | Stmt::Throw(e, _) => walk_expr(e, f),
         Stmt::Var(_, decls) => {
             for d in decls {
                 walk_pattern(&d.target, f);
@@ -919,7 +933,7 @@ fn walk_stmt(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
             }
         }
         Stmt::Block(b) => b.iter().for_each(|s| walk_stmt(s, f)),
-        Stmt::If(c, a, b) => {
+        Stmt::If(c, a, b, _) => {
             walk_expr(c, f);
             walk_stmt(a, f);
             if let Some(b) = b {
@@ -959,7 +973,7 @@ fn walk_stmt(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
             walk_stmt(b, f);
         }
         Stmt::Labeled(_, b) => walk_stmt(b, f),
-        Stmt::Return(Some(e)) => walk_expr(e, f),
+        Stmt::Return(Some(e), _) => walk_expr(e, f),
         Stmt::Switch(d, cases) => {
             walk_expr(d, f);
             for c in cases {
@@ -1101,7 +1115,7 @@ fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
             l.exprs.iter().for_each(|x| walk_expr(x, f));
         }
         Expr::SuperMember(MemberProp::Computed(x)) => walk_expr(x, f),
-        Expr::SuperCall(args) | Expr::New(_, args) if false => args.iter().for_each(|a| walk_arg(a, f)),
+        Expr::SuperCall(args) | Expr::New(_, args, _) if false => args.iter().for_each(|a| walk_arg(a, f)),
         Expr::SuperCall(args) => args.iter().for_each(|a| walk_arg(a, f)),
         Expr::ImportCall(a, b) => {
             walk_expr(a, f);
@@ -1159,7 +1173,7 @@ fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
             walk_expr(callee, f);
             args.iter().for_each(|a| walk_arg(a, f));
         }
-        Expr::New(c, args) => {
+        Expr::New(c, args, _) => {
             walk_expr(c, f);
             args.iter().for_each(|a| walk_arg(a, f));
         }
@@ -1215,6 +1229,17 @@ impl Compiler {
         let f = self.f();
         f.ops.push(op);
         f.ops.len() - 1
+    }
+
+    /// What is compiled from here on comes from this place of the source.
+    fn mark(&mut self, pos: u32) {
+        let f = self.f();
+        let at = f.ops.len() as u32;
+        match f.marks.last_mut() {
+            Some(m) if m.1 == pos => {}
+            Some(m) if m.0 == at => m.1 = pos,
+            _ => f.marks.push((at, pos)),
+        }
     }
 
     fn here(&mut self) -> u32 {
@@ -1490,11 +1515,11 @@ impl Compiler {
                         body.push(Stmt::Function(Rc::new(g)));
                     }
                     ExportDecl::DefaultDecl(Stmt::Class(c)) if c.name.is_none() => {
-                        body.push(Stmt::Var(VarKind::Let, alloc::vec![VarDecl { target: Pattern::Ident("*default*".into()), init: Some(Expr::Class(c.clone())) }]));
+                        body.push(Stmt::Var(VarKind::Let, alloc::vec![VarDecl { target: Pattern::Ident("*default*".into()), init: Some(Expr::Class(c.clone())), pos: c.start as u32 }]));
                     }
                     ExportDecl::DefaultDecl(d) => body.push(d.clone()),
                     ExportDecl::Default(e) => {
-                        body.push(Stmt::Var(VarKind::Let, alloc::vec![VarDecl { target: Pattern::Ident("*default*".into()), init: Some(e.clone()) }]));
+                        body.push(Stmt::Var(VarKind::Let, alloc::vec![VarDecl { target: Pattern::Ident("*default*".into()), init: Some(e.clone()), pos: 0 }]));
                     }
                 },
                 other => body.push(other.clone()),
@@ -1513,7 +1538,7 @@ impl Compiler {
             strict: true,
             start: 0,
             end: 0,
-            text: Rc::default(),
+            text: prog.text.clone(),
         });
         self.next_module = Some((imports, index));
         let t = self.compile_function(&func, Some(""))?;
@@ -1523,7 +1548,7 @@ impl Compiler {
     /// Compiles a Script. Top-level declarations become globals.
     /// `value`: the completion value of the script is wanted (it costs an instruction per statement).
     pub fn compile_script(&mut self, prog: &Program, value: bool) -> CR<Rc<Code>> {
-        self.fns.push(FnState::new(prog.strict, false, true));
+        self.fns.push(FnState { src: prog.text.clone(), ..FnState::new(prog.strict, false, true) });
         self.push_scope(true, false);
         // Global declarations (GlobalDeclarationInstantiation, simplified): vars, functions, lexicals.
         let mut vars = Vec::new();
@@ -1600,6 +1625,7 @@ impl Compiler {
         let _ = global;
         let mut st = FnState::new(strict, false, false);
         st.is_eval = true;
+        st.src = prog.text.clone();
         self.fns.push(st);
         self.push_scope(true, false);
         let mut vars = Vec::new();
@@ -1687,7 +1713,7 @@ impl Compiler {
         let captures = keeps_env(&f.ops);
         let needs_args = f.ops.iter().any(|o| matches!(o, Op::GetArg(_) | Op::RestArgs(_) | Op::Arguments | Op::SuperCallDefault | Op::CallEval { .. } | Op::CallEvalSpread { .. }));
         fuse(&mut f.ops);
-        Rc::new(Code { captures, needs_args, hints: f.ops.iter().map(|_| Default::default()).collect(), ops: f.ops, globals: f.consts.iter().map(|_| Default::default()).collect(), consts: f.consts, funcs: f.funcs, scopes, templates: f.templates, fn_scope: 0 })
+        Rc::new(Code { captures, needs_args, hints: f.ops.iter().map(|_| Default::default()).collect(), ops: f.ops, globals: f.consts.iter().map(|_| Default::default()).collect(), consts: f.consts, funcs: f.funcs, scopes, templates: f.templates, fn_scope: 0, marks: f.marks, src: f.src })
     }
 
     /// Creates the template of a nested function and compiles its body.
@@ -1701,6 +1727,7 @@ impl Compiler {
     fn compile_function(&mut self, func: &Rc<Function>, name_override: Option<&str>) -> CR<Rc<FuncTemplate>> {
         let is_arrow = func.kind == FnKind::Arrow;
         let mut st = FnState::new(func.strict, is_arrow, false);
+        st.src = func.text.clone();
         st.is_generator = func.is_generator;
         st.is_async = func.is_async;
         st.has_eval = contains_direct_eval(func);
@@ -1773,7 +1800,7 @@ impl Compiler {
         }
         // Field initializers: `return <expr>` with NamedEvaluation of anonymous functions / classes.
         if func.kind == FnKind::ClassField && func.expression_body {
-            if let Some(Stmt::Return(Some(e))) = func.body.first() {
+            if let Some(Stmt::Return(Some(e), _)) = func.body.first() {
                 match &field_name {
                     Some(Some(n)) => self.expr_named(e, Some(n))?,
                     Some(None) if is_anonymous_fn(e) => {
@@ -1980,7 +2007,8 @@ impl Compiler {
             }
         }
         match s {
-            Stmt::Expr(e) => {
+            Stmt::Expr(e, pos) => {
+                self.mark(*pos);
                 match (strip_paren(e), result) {
                     // Nobody sees the old value.
                     (Expr::Update { inc, target, .. }, None) => self.update(*inc, true, target)?,
@@ -1995,6 +2023,7 @@ impl Compiler {
             }
             Stmt::Var(kind, decls) => {
                 for d in decls {
+                    self.mark(d.pos);
                     match &d.init {
                         Some(init) => match &d.target {
                             Pattern::Ident(n) if *kind == VarKind::Var && self.resolve(n).is_none() => {
@@ -2040,7 +2069,8 @@ impl Compiler {
             }
             Stmt::Block(body) => self.block(body, result, Vec::new())?,
             Stmt::Empty | Stmt::Debugger => {}
-            Stmt::If(test, cons, alt) => {
+            Stmt::If(test, cons, alt, pos) => {
+                self.mark(*pos);
                 self.expr(test)?;
                 let j = self.emit(Op::JumpIfFalse(0));
                 self.stmt(cons, result)?;
@@ -2106,10 +2136,12 @@ impl Compiler {
             }
             Stmt::Continue(label) => self.jump_out(label.as_deref(), true)?,
             Stmt::Break(label) => self.jump_out(label.as_deref(), false)?,
-            Stmt::Return(Some(e)) if self.tail_ok() => {
+            Stmt::Return(Some(e), pos) if self.tail_ok() => {
+                self.mark(*pos);
                 self.tail_return(e)?;
             }
-            Stmt::Return(e) => {
+            Stmt::Return(e, pos) => {
+                self.mark(*pos);
                 match e {
                     Some(e) => {
                         self.expr(e)?;
@@ -2164,7 +2196,8 @@ impl Compiler {
                     }
                 }
             }
-            Stmt::Throw(e) => {
+            Stmt::Throw(e, pos) => {
+                self.mark(*pos);
                 self.expr(e)?;
                 self.emit(Op::Throw);
             }
@@ -3496,7 +3529,8 @@ impl Compiler {
                 let h = self.here();
                 self.patch(j2, h);
             }
-            Expr::Call { callee, args, optional } => {
+            Expr::Call { callee, args, optional, pos } => {
+                self.mark(*pos);
                 if let Expr::Ident(n) = &**callee {
                     if n == "eval" && !optional && !args.iter().any(|a| matches!(a, Arg::Spread(_))) {
                         self.get_var(n);
@@ -3528,7 +3562,7 @@ impl Compiler {
                     nullish_jump = Some(self.emit(Op::JumpIfNullishUndef(0)));
                     self.emit(Op::Swap);
                 }
-                self.args_call(args)?;
+                self.args_call(args, *pos)?;
                 if let Some(j) = nullish_jump {
                     // Leave only undefined: the stack had `this` under the callee.
                     let skip = self.emit(Op::Jump(0));
@@ -3541,10 +3575,12 @@ impl Compiler {
                     self.chain_exit_patch();
                 }
             }
-            Expr::New(callee, args) => {
+            Expr::New(callee, args, pos) => {
+                self.mark(*pos);
                 self.expr(callee)?;
                 if args.iter().any(|a| matches!(a, Arg::Spread(_))) {
                     self.spread_array(args)?;
+                    self.mark(*pos);
                     self.emit(Op::NewSpread);
                 } else {
                     for a in args {
@@ -3552,18 +3588,20 @@ impl Compiler {
                             self.expr(x)?;
                         }
                     }
+                    self.mark(*pos);
                     self.emit(Op::New(args.len() as u32));
                 }
             }
             Expr::Member { obj, .. } if self.f().argc_only && matches!(&**obj, Expr::Ident(a) if a == "arguments") => {
                 self.emit(Op::ArgCount);
             }
-            Expr::Member { obj, prop, optional } => {
+            Expr::Member { obj, prop, optional, pos } => {
                 self.expr(obj)?;
                 if *optional {
                     let j = self.emit(Op::JumpIfNullishUndef(0));
                     self.chain_push(j);
                 }
+                self.mark(*pos);
                 self.member_get(prop)?;
             }
             Expr::OptChain(inner) => {
@@ -3640,12 +3678,13 @@ impl Compiler {
     /// Pushes callee and this value for a call.
     fn callee_with_this(&mut self, callee: &Expr) -> CR<()> {
         match callee {
-            Expr::Member { obj, prop, optional } => {
+            Expr::Member { obj, prop, optional, pos } => {
                 self.expr(obj)?;
                 if *optional {
                     let j = self.emit(Op::JumpIfNullishUndef(0));
                     self.chain_push(j);
                 }
+                self.mark(*pos);
                 match prop {
                     MemberProp::Name(n) => {
                         let k = self.name(n);
@@ -3699,9 +3738,10 @@ impl Compiler {
         Ok(())
     }
 
-    fn args_call(&mut self, args: &[Arg]) -> CR<()> {
+    fn args_call(&mut self, args: &[Arg], pos: u32) -> CR<()> {
         if args.iter().any(|a| matches!(a, Arg::Spread(_))) {
             self.spread_array(args)?;
+            self.mark(pos);
             self.emit(Op::CallSpread);
         } else {
             for a in args {
@@ -3709,6 +3749,7 @@ impl Compiler {
                     self.expr(x)?;
                 }
             }
+            self.mark(pos);
             self.emit(Op::Call(args.len() as u32));
         }
         Ok(())
@@ -3863,7 +3904,7 @@ impl Compiler {
                     inner = i;
                 }
                 match inner {
-                    Expr::Member { obj, prop, optional: false } => {
+                    Expr::Member { obj, prop, optional: false, .. } => {
                         self.expr(obj)?;
                         match prop {
                             MemberProp::Name(n) => {
@@ -4583,13 +4624,13 @@ impl Compiler {
 
     /// The getter and the setter of `accessor key`, over the private field `#storage`.
     fn auto_accessor(&mut self, key: &PropKey, is_static: bool, span: (usize, usize), text: &Rc<crate::lexer::Source>, storage: &str) -> CR<()> {
-        let field = || Expr::Member { obj: Box::new(Expr::This), prop: MemberProp::Private(storage.into()), optional: false };
+        let field = || Expr::Member { obj: Box::new(Expr::This), prop: MemberProp::Private(storage.into()), optional: false, pos: 0 };
         let func = |kind: FnKind, params: Vec<Param>, stmt: Stmt| {
             Rc::new(Function { name: None, kind, is_async: false, is_generator: false, params, rest: None, body: alloc::vec![stmt], expression_body: false, strict: true, start: span.0, end: span.1, text: text.clone() })
         };
-        let getter = func(FnKind::Getter, Vec::new(), Stmt::Return(Some(field())));
+        let getter = func(FnKind::Getter, Vec::new(), Stmt::Return(Some(field()), 0));
         let set = Expr::Assign { op: None, target: Box::new(Pattern::Expr(Box::new(field()))), value: Box::new(Expr::Ident("v".into())) };
-        let setter = func(FnKind::Setter, alloc::vec![Param { pattern: Pattern::Ident("v".into()), init: None }], Stmt::Expr(set));
+        let setter = func(FnKind::Setter, alloc::vec![Param { pattern: Pattern::Ident("v".into()), init: None }], Stmt::Expr(set, 0));
         let mut computed = None;
         if let PropKey::Computed(k) = key {
             // The key is evaluated once.

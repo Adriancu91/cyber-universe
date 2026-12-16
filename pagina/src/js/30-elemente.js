@@ -67,7 +67,7 @@ function attrDone(el, ns, local, old, value) {
 }
 /** Attributes that something else depends on; the others are only kept. */
 const MATTERS = { __proto__: null };
-for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async']) MATTERS[k] = 1;
+for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert']) MATTERS[k] = 1;
 // (Only for form-associated custom elements; only for `style` objects.)
 for (const k of ['disabled', 'form', 'id']) MATTERS[k] = 2;
 MATTERS.style = 3;
@@ -315,11 +315,12 @@ class Element extends Node {
   }
   attachShadow(init) {
     if (arguments.length < 1) few(1, arguments.length);
-    const s = E(this), d = dict(init), mode = str(d.mode), def = customNames.get(s.is ?? s.local);
+    const s = E(this), d = dict(init), mode = str(d.mode), def = registryOf(s)?.names.get(s.is ?? s.local), reg = registryOption(d, docState(s));
     if (def?.noShadow) fail('NotSupportedError', 'The class of this element does not want a shadow root');
     if (mode !== 'open' && mode !== 'closed') throw new TypeError('mode must be "open" or "closed"');
-    return attachShadow(s, { mode, delegatesFocus: !!d.delegatesFocus, slotAssignment: d.slotAssignment === undefined ? 'named' : str(d.slotAssignment), clonable: !!d.clonable, serializable: !!d.serializable });
+    return attachShadow(s, { mode, delegatesFocus: !!d.delegatesFocus, slotAssignment: d.slotAssignment === undefined ? 'named' : str(d.slotAssignment), clonable: !!d.clonable, serializable: !!d.serializable }, reg);
   }
+  get customElementRegistry() { const r = registryOf(E(this)); return r ? registryObject(r) : null; }
   get shadowRoot() { const r = E(this).shadow; return r && S(r).mode === 'open' ? r : null; }
   get assignedSlot() { const slot = assignedSlot(E(this)); return slot && rootState(S(slot)).mode === 'open' ? slot : null; }
   closest(selectors) {
@@ -351,21 +352,21 @@ class Element extends Node {
     } else if (w === 'afterbegin' || w === 'beforeend') context = s;
     else fail('SyntaxError', `'${w}' is not a position`);
     if (context === null || (context.ns === HTML && context.local === 'html' && isHtmlDoc(context))) context = S(S(wrap(hOwner(s.id))).self.createElement('body'));
-    insertAdjacent(s, w, parseFragment(context, t));
+    insertAdjacent(s, w, parseFragment(context, t, w === 'afterbegin' || w === 'beforeend' ? s : holderOf(hParent(s.id))));
   }
-  get innerHTML() { const s = E(this); return isHtmlDoc(s) ? hHtml(s.id, false) : xmlText(s.id, false); }
+  get innerHTML() { const s = E(this); return isHtmlDoc(s) ? htmlText(s.id, false) : xmlText(s.id, false); }
   set innerHTML(v) {
     const s = E(this), t = strNullEmpty(v), f = parseFragment(s, t);
     const content = s.ns === HTML && s.local === 'template' ? hContent(s.id) : null;
     replaceAll(f, content === null ? s : S(wrap(content)));
   }
-  get outerHTML() { const s = E(this); return isHtmlDoc(s) ? hHtml(s.id, true) : xmlText(s.id, true); }
+  get outerHTML() { const s = E(this); return isHtmlDoc(s) ? htmlText(s.id, true) : xmlText(s.id, true); }
   set outerHTML(v) {
     const s = E(this), t = strNullEmpty(v), p = hParent(s.id);
     if (p === null) return;
     if (hKind(p) === DOCUMENT) fail('NoModificationAllowedError', 'The root element cannot be replaced like this');
     const context = hKind(p) === ELEMENT ? S(wrap(p)) : S(S(wrap(hOwner(s.id))).self.createElement('body'));
-    replaceChild(S(wrap(p)), parseFragment(context, t), s);
+    replaceChild(S(wrap(p)), parseFragment(context, t, holderOf(p)), s);
   }
   getHTML(options = undefined) { return htmlWithShadows(E(this), options); }
   setHTMLUnsafe(v) { if (arguments.length < 1) few(1, arguments.length); const s = E(this); setUnsafe(s, s.ns === HTML && s.local === 'template' ? S(wrap(hContent(s.id))) : s, str(v)); }
@@ -399,13 +400,19 @@ mixin([CharacterData], {
 mixin([Element], parentMixin);
 idl(Element, { unscopables: [...CHILD_NODE, ...PARENT_NODE, 'slot'] });
 
-const xmlText = (id, outer) => { const t = hXml(id, outer); if (t === null) fail('InvalidStateError', 'The tree is too deep'); return t; };
-function parseFragment(context, text) {
+const htmlText = (id, outer) => (X.scopedUsed ? markedText(id, outer, () => hHtml(id, outer)) : hHtml(id, outer));
+const xmlText = (id, outer) => { const t = X.scopedUsed ? markedText(id, outer, () => hXml(id, outer)) : hXml(id, outer); if (t === null) fail('InvalidStateError', 'The tree is too deep'); return t; };
+/** `place` = where the new nodes will be, when that is not `context` (states): it says which registry they have. */
+function parseFragment(context, text, place = context) {
   const f = isHtmlDoc(context) ? hParseFragment(context.id, text) : parseXmlFragment(context, text);
   X.version++;
   markParsed(f, true);
+  const marks = text.includes('customelementregistry');
+  if (X.scopedUsed || marks) parsedRegistries(S(wrap(f)), place, marks);
   return S(wrap(f));
 }
+/** Whose registry the children of the node `p` (number) take: its own, or that of the document. */
+const holderOf = (p) => { const s = S(wrap(p)); return s.k === ELEMENT || s.host ? s : docState(s); };
 function parseXmlFragment(context, text) {
   const tmp = hNewDoc(false);
   let decl = '';
@@ -454,8 +461,9 @@ class ShadowRoot extends DocumentFragment {
   get slotAssignment() { return S(this).slotAssignment; }
   get clonable() { return S(this).clonable; }
   get serializable() { return S(this).serializable; }
-  get innerHTML() { return hHtml(N(this).id, false); }
-  set innerHTML(v) { const s = N(this); replaceAll(parseFragment(S(s.host), strNullEmpty(v)), s); }
+  get customElementRegistry() { const r = registryOf(S(this)); return r ? registryObject(r) : null; }
+  get innerHTML() { return htmlText(N(this).id, false); }
+  set innerHTML(v) { const s = N(this); replaceAll(parseFragment(S(s.host), strNullEmpty(v), s), s); }
   get activeElement() {
     const s = N(this), a = docState(s).active;
     if (!a || !connected(a)) return null;
@@ -467,7 +475,7 @@ class ShadowRoot extends DocumentFragment {
 }
 handlerAccessors(ShadowRoot.prototype, ['slotchange']);
 idl(ShadowRoot);
-function attachShadow(s, init) {
+function attachShadow(s, init, reg = registryOf(docState(s)), kept = false) {
   if (s.ns !== HTML || !(SHADOW_HOSTS.has(s.local) || validCustomName(s.local))) fail('NotSupportedError', 'This element cannot have a shadow root');
   if (s.shadow) {
     // A root written in the page is given, once, to the script that asks for one of the same kind.
@@ -482,6 +490,7 @@ function attachShadow(s, init) {
   X.shadowsUsed = true;
   const r = oCreate(ShadowRoot.prototype);
   adoptWrapper(id, r, { k: FRAGMENT, host: s.self, ...init });
+  if (reg !== globalOf(docState(s)) || (kept && reg === null)) giveRegistry(S(r), reg, kept && reg === null);
   s.shadow = r;
   return r;
 }
@@ -493,18 +502,25 @@ function moveInto(from, to) {
   if (ids.length === 0) return;
   const doc = hOwner(to.id);
   for (const id of ids) { hRemove(id); if (hOwner(id) !== doc) hAdopt(id, doc); hInsert(to.id, id, null); }
+  if (X.scopedUsed && to.host) for (const id of ids) if (hKind(id) === ELEMENT) parsedSubtree(S(wrap(id)), registryOf(to));
   X.version++;
   inserted(ids, to);
+}
+/** Registries of the elements in `s` (state), read from the page for a place whose registry is `above`. */
+function parsedSubtree(s, above) {
+  if (s.reg === undefined || s.reg === null && !s.regKept) { s.reg = undefined; parsedRegistry(s, above); }
+  const r = registryOf(s);
+  for (const c of hChildren(s.id)) if (hKind(c) === ELEMENT) parsedSubtree(S(wrap(c)), r);
 }
 /** The template `id` becomes the shadow root of its parent; false = it stays a template. */
 function declareShadow(id, filled = false) {
   const p = hParent(id), mode = lower(hAttr(id, 'shadowrootmode') ?? '');
   if ((mode !== 'open' && mode !== 'closed') || p === null || hKind(p) !== ELEMENT) return false;
-  const host = S(wrap(p)), def = X.customElementsUsed ? customNames.get(host.is ?? host.local) : undefined;
+  const host = S(wrap(p)), def = X.customElementsUsed ? registryOf(host)?.names.get(host.is ?? host.local) : undefined;
   if (host.ns !== HTML || host.shadow || def?.noShadow || !(SHADOW_HOSTS.has(host.local) || validCustomName(host.local))) return false;
   const slots = lower(hAttr(id, 'shadowrootslotassignment') ?? 'named');
   const has = (k) => hAttr(id, k) !== null, content = hContent(id);
-  const root = S(attachShadow(host, { mode, delegatesFocus: has('shadowrootdelegatesfocus'), slotAssignment: slots === 'manual' ? slots : 'named', clonable: has('shadowrootclonable'), serializable: has('shadowrootserializable') }));
+  const root = S(attachShadow(host, { mode, delegatesFocus: has('shadowrootdelegatesfocus'), slotAssignment: slots === 'manual' ? slots : 'named', clonable: has('shadowrootclonable'), serializable: has('shadowrootserializable') }, has('shadowrootcustomelementregistry') ? (useScoped(), null) : undefined, true));
   root.declarative = true;
   root.forInternals = true;
   hRemove(id);
@@ -520,10 +536,12 @@ function declareAll(id) {
   }
 }
 function setUnsafe(context, target, text) {
-  const f = parseFragment(context, text);
+  const f = parseFragment(context, text, target.host ? target : context);
   declareAll(f.id);
   replaceAll(f, target);
 }
+/** Does a shadow root have to say that its registry is not that of the document? */
+const otherRegistry = (r) => { const mine = registryOf(r); return mine === null ? registryOf(docState(r)) !== null : mine.scoped; };
 /** getHTML: with the shadow roots asked for. */
 function htmlWithShadows(s, options) {
   const d = dict(options), all = !!d.serializableShadowRoots, given = d.shadowRoots === undefined ? [] : Array.from(d.shadowRoots), list = [];
@@ -534,12 +552,12 @@ function htmlWithShadows(s, options) {
       if (!r) continue;
       const t = S(r);
       if (!(all && t.serializable) && !given.includes(r)) continue;
-      list.push(x, t.id, `<template shadowrootmode="${t.mode}"${t.delegatesFocus ? ' shadowrootdelegatesfocus=""' : ''}${t.serializable ? ' shadowrootserializable=""' : ''}${t.slotAssignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${t.clonable ? ' shadowrootclonable=""' : ''}>`);
+      list.push(x, t.id, `<template shadowrootmode="${t.mode}"${t.delegatesFocus ? ' shadowrootdelegatesfocus=""' : ''}${t.serializable ? ' shadowrootserializable=""' : ''}${t.slotAssignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${t.clonable ? ' shadowrootclonable=""' : ''}${X.scopedUsed && otherRegistry(t) ? ' shadowrootcustomelementregistry=""' : ''}>`);
       look(t.id);
     }
   };
   if (X.shadowsUsed && (all || given.length)) look(s.id);
-  return hHtmlShadow(s.id, false, ...list);
+  return markedText(s.id, false, () => hHtmlShadow(s.id, false, ...list));
 }
 
 /** The slot a node is shown in, or null (named assignment). */
@@ -704,6 +722,8 @@ datasetHandler.get = (t, k, r) => (typeof k === 'string' && !(k in t) ? hAttr(S(
 class DOMStringMap { constructor() { illegal(); } }
 idl(DOMStringMap);
 
+/** The object of a registry (state). */
+const registryObject = (r) => r.self ?? S(r.win).api.registry();
 /** Members shared by HTML, SVG and MathML elements. */
 const commonElement = {
   get dataset() { const s = E(this); return (s.dataset ??= makeList(DOMStringMap.prototype, datasetHandler, { el: s })); },
@@ -749,26 +769,44 @@ handlerAccessors(HTMLElement.prototype, GLOBAL_HANDLERS, (o, name) => {
 
 /**
  * Reflected attributes (HTML 2.6.1): "name" text, "name?" yes/no, "name#" whole number, "name+" number ≥ 0, "name@" address,
- * "property=attribute" when they differ.
+ * "name!" one of a few words (ENUMERATED), "property=attribute" when they differ.
  */
+const ENUMERATED = {
+  crossOrigin: [null, 'anonymous', ['anonymous', 'use-credentials']],
+  referrerPolicy: ['', '', ['no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin', 'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url']],
+  fetchPriority: ['auto', 'auto', ['high', 'low', 'auto']],
+  loading: ['eager', 'eager', ['lazy', 'eager']],
+  decoding: ['auto', 'auto', ['sync', 'async', 'auto']],
+  preload: ['metadata', 'metadata', ['none', 'metadata', 'auto']],
+  inputMode: ['', '', ['none', 'text', 'tel', 'url', 'email', 'numeric', 'decimal', 'search']],
+  enterKeyHint: ['', '', ['enter', 'done', 'go', 'next', 'previous', 'search', 'send']],
+};
 const reflectors = {
   '': (p, a) => ({ get [p]() { return hAttr(E(this).id, a) ?? ''; }, set [p](v) { changeAttr(E(this), null, null, a, str(v)); } }),
   '?': (p, a) => ({ get [p]() { return hAttr(E(this).id, a) !== null; }, set [p](v) { if (v) changeAttr(E(this), null, null, a, ''); else dropAttr(E(this), null, a); } }),
   '#': (p, a) => ({ get [p]() { const n = parseInt(hAttr(E(this).id, a), 10); return Number.isNaN(n) ? 0 : n | 0; }, set [p](v) { changeAttr(E(this), null, null, a, `${v | 0}`); } }),
   '+': (p, a) => ({ get [p]() { const n = parseInt(hAttr(E(this).id, a), 10); return Number.isNaN(n) || n < 0 ? 0 : n | 0; }, set [p](v) { changeAttr(E(this), null, null, a, `${v >>> 0}`); } }),
   '@': (p, a) => ({ get [p]() { const s = E(this), v = hAttr(s.id, a); return v === null ? '' : hResolve(v, baseUrl(docState(s))) ?? v; }, set [p](v) { changeAttr(E(this), null, null, a, str(v)); } }),
+  // [what it is without the attribute, what it is with an unknown value, known values]; null can be given only where null can come out.
+  '!': (p, a) => {
+    const [missing, invalid, known] = ENUMERATED[p];
+    return {
+      get [p]() { const v = hAttr(E(this).id, a); if (v === null) return missing; const t = lower(v); return known.includes(t) ? t : invalid; },
+      set [p](v) { if (v === null && missing === null) dropAttr(E(this), null, a); else if (v === null && p === 'referrerPolicy') changeAttr(E(this), null, null, a, ''); else changeAttr(E(this), null, null, a, str(v)); },
+    };
+  },
 };
 function reflect(C, spec) {
   // Read once for all realms.
   let list = X.reflected.get(spec);
   if (!list) {
     list = [];
-    for (const item of spec.split(' ')) { const m = /^(\w+)(?:=([\w-]+))?([?#+@]?)$/.exec(item); if (m) list.push([m[3], m[1], m[2] ?? lower(m[1])]); }
+    for (const item of spec.split(' ')) { const m = /^(\w+)(?:=([\w-]+))?([?#+@!]?)$/.exec(item); if (m) list.push([m[3], m[1], m[2] ?? lower(m[1])]); }
     X.reflected.set(spec, list);
   }
   for (const [kind, prop, attr] of list) newRealm.mix(C.prototype, reflectors[kind](prop, attr));
 }
-reflect(HTMLElement, 'title lang accessKey dir inert? popover draggable? spellcheck? translate? enterKeyHint inputMode autocapitalize');
+reflect(HTMLElement, 'htmlCustomElementRegistry=customelementregistry title lang accessKey dir inert? draggable? spellcheck? translate? enterKeyHint! inputMode! autocapitalize');
 idl(HTMLElement);
 
 const htmlClasses = oCreate(null);
@@ -779,7 +817,7 @@ Html:html:version
 Head:head:
 Title:title:
 Base:base:target
-Link:link:href@ crossOrigin rel as media integrity hreflang type disabled? charset rev target
+Link:link:href@ fetchPriority! crossOrigin! rel as media integrity hreflang type disabled? charset rev target
 Meta:meta:name httpEquiv=http-equiv content media scheme
 Style:style:media type
 Body:body:text link vLink aLink bgColor background
@@ -793,8 +831,8 @@ UList:ul:compact? type
 LI:li:value# type
 DList:dl:compact?
 Div:div:align
-Anchor:a:target download ping rel hreflang type referrerPolicy coords charset name rev shape
-Area:area:alt coords shape target download ping rel referrerPolicy noHref?
+Anchor:a:target download ping rel hreflang type referrerPolicy! coords charset name rev shape
+Area:area:alt coords shape target download ping rel referrerPolicy! noHref?
 Data:data:value
 Time:time:dateTime
 Span:span:
@@ -802,8 +840,8 @@ BR:br:clear
 Mod:ins del:cite@ dateTime
 Picture:picture:
 Source:source:src@ type srcset sizes media width+ height+
-Image:img:alt src@ srcset sizes crossOrigin useMap isMap? decoding loading fetchPriority referrerPolicy name align hspace+ vspace+ longDesc@ border lowsrc@
-IFrame:iframe:src@ srcdoc name allow allowFullscreen? width height loading referrerPolicy align scrolling frameBorder longDesc@ marginHeight marginWidth
+Image:img:alt src@ srcset sizes crossOrigin! useMap isMap? decoding! loading! fetchPriority! referrerPolicy! name align hspace+ vspace+ longDesc@ border lowsrc@
+IFrame:iframe:src@ srcdoc name allow allowFullscreen? width height loading! referrerPolicy! align scrolling frameBorder longDesc@ marginHeight marginWidth
 Embed:embed:src@ type width height align name
 Object:object:data@ type name useMap width height align archive code declare? hspace+ standby vspace+ codeBase@ codeType border
 Video:video:width+ height+ poster@ playsInline?
@@ -832,8 +870,8 @@ FieldSet:fieldset:disabled? name
 Legend:legend:align
 Details:details:name open?
 Dialog:dialog:open?
-Script:script:src@ type noModule? async? defer? crossOrigin integrity referrerPolicy charset event htmlFor=for
-Template:template:
+Script:script:src@ fetchPriority! type noModule? async? defer? crossOrigin! integrity referrerPolicy! charset event htmlFor=for
+Template:template:shadowRootCustomElementRegistry
 Slot:slot:name
 Canvas:canvas:
 Menu:menu:compact?
@@ -844,7 +882,7 @@ FrameSet:frameset:cols rows
 Marquee:marquee:behavior bgColor direction height hspace+ loop# scrollAmount+ scrollDelay+ trueSpeed? vspace+ width
 Param:param:name value type valueType`;
 class HTMLMediaElement extends HTMLElement {}
-reflect(HTMLMediaElement, 'src@ crossOrigin preload autoplay? loop? controls? defaultMuted=muted?');
+reflect(HTMLMediaElement, 'src@ crossOrigin! preload! autoplay? loop? controls? defaultMuted=muted?');
 idl(HTMLMediaElement);
 for (const line of HTML_CLASSES.split('\n')) {
   if (!line) continue;
@@ -944,8 +982,8 @@ for (const X of [G.HTMLAnchorElement, G.HTMLAreaElement, G.HTMLLinkElement]) {
   }
   member(X, { get relList() { return tokenList(E(this), 'rel', ['noreferrer', 'noopener', 'opener', 'stylesheet', 'preload', 'icon', 'modulepreload', 'prefetch', 'preconnect', 'dns-prefetch', 'alternate', 'manifest', 'next', 'prerender', 'search']); }, set relList(v) { this.relList.value = v; } });
 }
-member(G.HTMLLinkElement, { get sizes() { return tokenList(E(this), 'sizes'); } });
-member(G.HTMLIFrameElement, { get sandbox() { return tokenList(E(this), 'sandbox', ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-modals', 'allow-downloads', 'allow-top-navigation']); }, get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
+member(G.HTMLLinkElement, { get sizes() { return tokenList(E(this), 'sizes'); }, set sizes(v) { this.sizes.value = v; } });
+member(G.HTMLIFrameElement, { get sandbox() { return tokenList(E(this), 'sandbox', ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-modals', 'allow-downloads', 'allow-top-navigation', 'allow-top-navigation-by-user-activation']); }, set sandbox(v) { this.sandbox.value = v; }, get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLFrameElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); } });
 member(G.HTMLImageElement, {
   get width() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[2]) : parseInt(hAttr(s.id, 'width'), 10) || 0; }, set width(v) { changeAttr(E(this), null, null, 'width', `${v >>> 0}`); },
@@ -1100,7 +1138,7 @@ member(G.HTMLTextAreaElement, {
   get cols() { const n = parseInt(hAttr(E(this).id, 'cols'), 10); return n > 0 ? n : 20; }, set cols(v) { changeAttr(E(this), null, null, 'cols', `${v >>> 0}`); },
 });
 member(G.HTMLTextAreaElement, selectionMembers);
-member(G.HTMLButtonElement, { get type() { const t = lower(hAttr(E(this).id, 'type') ?? ''); return t === 'reset' || t === 'button' ? t : 'submit'; }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); } });
+member(G.HTMLButtonElement, { get type() { const s = E(this), t = lower(hAttr(s.id, 'type') ?? ''); return t === 'reset' || t === 'button' || t === 'submit' ? t : hAttr(s.id, 'command') !== null || hAttr(s.id, 'commandfor') !== null ? 'button' : 'submit'; }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); } });
 const optionsOf = (s) => hByTag(s.id, 'option').filter((id) => { const p = hParent(id); return p === s.id || (hName(p)[2] === 'optgroup' && hParent(p) === s.id); });
 const isSelected = (s) => s.selected ?? hAttr(s.id, 'selected') !== null;
 const selectOf = (s) => { let p = hParent(s.id); if (p !== null && hKind(p) === ELEMENT && hName(p)[2] === 'optgroup') p = hParent(p); return p !== null && hKind(p) === ELEMENT && hName(p)[2] === 'select' ? S(wrap(p)) : null; };
@@ -1162,11 +1200,6 @@ member(G.HTMLFormElement, {
 member(G.HTMLFieldSetElement, { get type() { E(this); return 'fieldset'; }, get elements() { const s = E(this); return cached(s, 'elements', () => collection(() => hElements(s.id).filter((id) => hName(id)[0] === HTML && (LISTED.has(hName(id)[2]) || isFaceId(id))))); } });
 member(G.HTMLOutputElement, { get type() { E(this); return 'output'; }, get value() { return hText(E(this).id); }, set value(v) { setTextContent(E(this), str(v)); }, get htmlFor() { return tokenList(E(this), 'for'); } });
 for (const n of ['Progress', 'Meter']) member(G[`HTML${n}Element`], { get value() { return parseFloat(hAttr(E(this).id, 'value')) || 0; }, set value(v) { changeAttr(E(this), null, null, 'value', `${+v}`); }, get max() { return parseFloat(hAttr(E(this).id, 'max')) || 1; }, set max(v) { changeAttr(E(this), null, null, 'max', `${+v}`); } });
-member(G.HTMLDialogElement, {
-  returnValue: '',
-  show() { this.open = true; }, showModal() { if (hAttr(E(this).id, 'open') !== null) fail('InvalidStateError'); this.open = true; },
-  close(v) { const s = E(this); if (hAttr(s.id, 'open') === null) return; this.open = false; if (v !== undefined) this.returnValue = str(v); addTimer(() => dispatch(s, s.self, makeEvent(Event, 'close')), 0, false, []); },
-});
 member(G.HTMLCanvasElement, {
   getContext() { E(this); return null; },
   get width() { const n = parseInt(hAttr(E(this).id, 'width'), 10); return n >= 0 ? n : 300; }, set width(v) { changeAttr(E(this), null, null, 'width', `${v >>> 0}`); },
@@ -1181,7 +1214,10 @@ function cloneFormState(from, to) {
   else if (from.local === 'script') to.started = from.started;
 }
 function formAttribute(el, local, old, value) {
+  if (local === 'open' && el.local === 'details' && el.ns === HTML && (old === null) !== (value === null)) detailsChanged(el, value !== null);
+  if (el.ns === SVG && el.local === 'script' && (local === 'href' || local === 'type') && value !== null && connected(el)) runInsertedScript(el);
   if (el.ns !== HTML) return;
+  if (local === 'popover' || local === 'popovertarget' || local === 'commandfor' || local === 'inert' || local === 'open') windowAttribute(el, local, old, value);
   if (local === 'selected' && el.local === 'option' && el.selected === undefined && value !== null) { const p = selectOf(el); if (p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) if (id !== el.id) S(wrap(id)).selected = false; }
   if ((local === 'src' || local === 'srcdoc') && (el.local === 'iframe' || el.local === 'frame') && el.frame && !el.inserting && !(local === 'src' && hAttr(el.id, 'srcdoc') !== null)) navigateFrame(el, false);
   if ((local === 'src' || local === 'srcset') && el.local === 'img') imageChanged(el);
@@ -1189,9 +1225,25 @@ function formAttribute(el, local, old, value) {
   if (local === 'async' && el.local === 'script') el.forceAsync = false;
   if (local === 'src' && el.local === 'script' && value !== null && old === null && connected(el)) runInsertedScript(el);
 }
+/** HTML 4.11.1: the `toggle` event comes in a task (one for several changes); opening one closes the others with its name. */
+function detailsChanged(el, open) {
+  queueToggle(el, open ? 'closed' : 'open', open ? 'open' : 'closed', el.togglesFor ?? null);
+  if (open) for (const id of sameDetails(el)) dropAttr(S(wrap(id)), null, 'open');
+}
+/** The other open `<details>` with the name of `el`. */
+function sameDetails(el) {
+  const name = hAttr(el.id, 'name');
+  return name ? Array.from(hByTag(hRootOf(el.id), 'details', HTML, true)).filter((id) => id !== el.id && hAttr(id, 'name') === name && hAttr(id, 'open') !== null) : [];
+}
+/** An open `<details>` came into the tree: it closes if one with its name is open already. */
+function detailsArrived(el, byParser) {
+  if (hAttr(el.id, 'open') === null) return;
+  if (byParser) queueToggle(el, 'closed', 'open', null);
+  if (sameDetails(el).length > 0) dropAttr(el, null, 'open');
+}
 function elementChildrenChanged(el) {
   if (el.local === 'style') el.sheet = null;
-  if (el.ns === HTML && el.local === 'script' && !el.started && connected(el)) runInsertedScript(el);
+  if (el.local === 'script' && !el.started && connected(el)) runInsertedScript(el);
 }
 function resetForm(s) {
   if (!dispatch(s, s.self, makeEvent(Event, 'reset', { bubbles: true, cancelable: true }))) return;
@@ -1309,7 +1361,8 @@ function hasActivation(s) {
   if (s.k !== ELEMENT || s.ns !== HTML) return false;
   switch (s.local) {
     case 'a': case 'area': return hAttr(s.id, 'href') !== null;
-    case 'button': case 'input': case 'label': case 'summary': return true;
+    case 'button': case 'input': case 'summary': return true;
+    case 'label': return s.self.control !== null;
     default: return false;
   }
 }
@@ -1339,10 +1392,13 @@ function runActivation(s, self, event) {
         if (!connected(s)) return;
         dispatch(s, self, makeEvent(Event, 'input', { bubbles: true, composed: true }));
         dispatch(s, self, makeEvent(Event, 'change', { bubbles: true }));
-      } else if (t === 'submit' || t === 'image') { const f = formOf(s); if (f) submitForm(S(f), self, true); } else if (t === 'reset') { const f = formOf(s); if (f) resetForm(S(f)); }
+      } else {
+        const f = formOf(s);
+        if (f && (t === 'submit' || t === 'image')) submitForm(S(f), self, true); else if (f && t === 'reset') resetForm(S(f)); else runCommand(s, S(event).target);
+      }
       return;
     }
-    case 'button': { const f = formOf(s); if (f) { if (self.type === 'submit') submitForm(S(f), self, true); else if (self.type === 'reset') resetForm(S(f)); } return; }
+    case 'button': { const f = formOf(s); if (f && self.type === 'submit') submitForm(S(f), self, true); else if (f && self.type === 'reset') resetForm(S(f)); else runCommand(s, S(event).target); return; }
     case 'label': {
       const c = self.control;
       // A click on the control itself, or on something interactive inside the label, is not repeated.
@@ -1350,10 +1406,11 @@ function runActivation(s, self, event) {
       if (c && !(t && (t === c || hContains(S(c).id, S(t).id)))) clickElement(S(c), event);
       return;
     }
-    case 'summary': { const d = self.parentElement; if (d && d.localName === 'details') d.open = !d.open; return; }
+    case 'summary': { const d = self.parentElement; if (d && d.localName === 'details' && firstSummary(d) === self) { S(d).togglesFor = null; d.open = !d.open; } return; }
     case 'a': case 'area': followLink(self);
   }
 }
+const firstSummary = (d) => { for (const c of hChildren(S(d).id)) if (hKind(c) === ELEMENT) { const x = S(wrap(c)); if (x.local === 'summary' && x.ns === HTML) return x.self; } return null; };
 function clickElement(s, from) {
   if (isDisabled(s) || s.clicking) return;
   s.clicking = true;
@@ -1385,7 +1442,9 @@ function focusElement(s, doc = docState(s)) {
     s = focusInside(s);
     if (s === null) return;
   }
-  if (s && (!connected(s) || !canFocus(s))) return;
+  const here = s?.focusHere;
+  if (here) s.focusHere = false;
+  if (s && (!connected(s) || !(here || canFocus(s)) || maybeInert(s))) return;
   const old = doc.active ?? null;
   if (old === s) return;
   doc.active = s;

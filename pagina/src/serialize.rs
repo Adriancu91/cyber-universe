@@ -24,13 +24,12 @@ fn escape(s: &str, attr: bool, out: &mut String) {
     }
 }
 
-/// HTML text of the node (`outer`) or of its children.
-pub fn html<P: Pagina>(p: &mut P, n: Node, outer: bool) -> String {
-    html_with(p, n, outer, &[])
-}
+const MARK: &str = " customelementregistry=\"\"";
 
-/// The same; `shadows`: elements whose shadow root is written too, with the root and the opening tag for it.
-pub fn html_with<P: Pagina>(p: &mut P, n: Node, outer: bool, shadows: &[(Node, Node, String)]) -> String {
+/// HTML text of the node (`outer`) or of its children. `shadows`: elements whose shadow root is written too, with the root
+/// and the opening tag for it. `marked` (sorted): elements that get the attribute `customelementregistry`.
+#[inline(never)]
+pub fn html_with<P: Pagina>(p: &mut P, n: Node, outer: bool, shadows: &[(Node, Node, String)], marked: &[Node]) -> String {
     enum Work {
         Node(Node),
         End(String),
@@ -75,6 +74,9 @@ pub fn html_with<P: Pagina>(p: &mut P, n: Node, outer: bool, shadows: &[(Node, N
                 let is_html = ns == HTML_NS;
                 out.push('<');
                 out.push_str(&name);
+                if marked.binary_search(&n).is_ok() {
+                    out.push_str(MARK);
+                }
                 for i in 0..p.attr_count(n) {
                     let Some(a) = p.attr_at(n, i) else { break };
                     out.push(' ');
@@ -131,15 +133,16 @@ fn escape_xml(s: &str, attr: bool, out: &mut String) {
 }
 
 /// XML text of the node (`outer`) or of its children. `None` = nested too deep.
-pub fn xml<P: Pagina>(p: &mut P, n: Node, outer: bool) -> Option<String> {
+#[inline(never)]
+pub fn xml<P: Pagina>(p: &mut P, n: Node, outer: bool, marked: &[Node]) -> Option<String> {
     let mut out = String::new();
     let mut scope: Vec<(String, String)> = alloc::vec![("xml".into(), XML_NS.into())];
     if outer {
-        xml_node(p, n, &mut scope, &mut 0, 0, &mut out)?;
+        xml_node(p, n, &mut scope, &mut 0, marked, 0, &mut out)?;
     } else {
         let mut c = p.first_child(n);
         while let Some(x) = c {
-            xml_node(p, x, &mut scope, &mut 0, 0, &mut out)?;
+            xml_node(p, x, &mut scope, &mut 0, marked, 0, &mut out)?;
             c = p.next_sibling(x);
         }
     }
@@ -150,7 +153,7 @@ fn find<'a>(scope: &'a [(String, String)], prefix: &str) -> Option<&'a str> {
     scope.iter().rev().find(|x| x.0 == prefix).map(|x| x.1.as_str())
 }
 
-fn xml_node<P: Pagina>(p: &mut P, n: Node, scope: &mut Vec<(String, String)>, gen_id: &mut u32, depth: u32, out: &mut String) -> Option<()> {
+fn xml_node<P: Pagina>(p: &mut P, n: Node, scope: &mut Vec<(String, String)>, gen_id: &mut u32, marked: &[Node], depth: u32, out: &mut String) -> Option<()> {
     if depth > 800 {
         return None;
     }
@@ -198,6 +201,9 @@ fn xml_node<P: Pagina>(p: &mut P, n: Node, scope: &mut Vec<(String, String)>, ge
                 out.push_str("=\"");
                 escape_xml(v, true, out);
                 out.push('"');
+            }
+            if marked.binary_search(&n).is_ok() {
+                out.push_str(MARK);
             }
             for i in 0..p.attr_count(n) {
                 let Some(a) = p.attr_at(n, i) else { break };
@@ -248,7 +254,7 @@ fn xml_node<P: Pagina>(p: &mut P, n: Node, scope: &mut Vec<(String, String)>, ge
                     out.push('>');
                     let mut c = first;
                     while let Some(x) = c {
-                        xml_node(p, x, scope, gen_id, depth + 1, out)?;
+                        xml_node(p, x, scope, gen_id, marked, depth + 1, out)?;
                         c = p.next_sibling(x);
                     }
                     out.push_str(&format!("</{name}>"));
@@ -277,7 +283,7 @@ fn xml_node<P: Pagina>(p: &mut P, n: Node, scope: &mut Vec<(String, String)>, ge
         NodeKind::Document | NodeKind::Fragment => {
             let mut c = p.first_child(n);
             while let Some(x) = c {
-                xml_node(p, x, scope, gen_id, depth + 1, out)?;
+                xml_node(p, x, scope, gen_id, marked, depth + 1, out)?;
                 c = p.next_sibling(x);
             }
         }

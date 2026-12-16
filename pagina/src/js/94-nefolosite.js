@@ -2,7 +2,7 @@
 // realms of frames and workers that were closed (`killWindow`). Looked for between tasks, when enough nodes were made or taken out.
 
 function dropUnused() {
-  if (X.loading || X.depth > 0) return 0;
+  if (X.depth > 0) return 0;
   const live = X.windows.filter((w) => !S(w).dead).map((w) => S(S(w).api.document));
   // While a document is being read, its parser knows nodes that we do not see.
   if (live.some((d) => d.readyState === 'loading')) return 0;
