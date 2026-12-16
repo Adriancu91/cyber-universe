@@ -16,6 +16,7 @@ mod wait;
 #[allow(unused_imports)] // Mutex, sleep_ms: used by the self-tests now, by drivers and processes later
 pub use mutex::Mutex;
 pub use wait::WaitQueue;
+pub use wait::{FutexWait, futex_wait, futex_wake};
 #[allow(unused_imports)]
 pub use wait::sleep_ms;
 
@@ -65,6 +66,8 @@ struct Thread {
     /// `wait_key` in that window clears this flag, and `block_current` then does not sleep (no lost wake-up when the
     /// waker runs on another processor).
     preparing: bool,
+    /// P6-494: the last wait ended because of a `wake` on its key (not the clock, not a stop request).
+    notified: bool,
     /// P6-386 (C-183 p.4): the only processor this thread may run on (`ANY_CPU` = any processor that is not reserved).
     pin: u8,
 }
@@ -176,7 +179,7 @@ pub(crate) fn irq_restore(flags: u64) {
 
 /// A thread record for code already running on its own stack (the boot code, an additional processor's start).
 fn running_thread(id: u64) -> Box<Thread> {
-    Box::new(Thread { id, state: State::Ready, rsp: 0, wait_key: 0, wake_at: 0, root: 0, kstack_top: 0, system: false, killed: false, cpu_ticks: 0, _stack: None, fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false, pin: ANY_CPU })
+    Box::new(Thread { id, state: State::Ready, rsp: 0, wait_key: 0, wake_at: 0, root: 0, kstack_top: 0, system: false, killed: false, cpu_ticks: 0, _stack: None, fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false, notified: false, pin: ANY_CPU })
 }
 
 /// Makes the running boot code thread 0. Must run once, after the heap is ready.
@@ -283,7 +286,7 @@ fn new_thread_sized(id: u64, f: fn(), size: usize) -> Box<Thread> {
     let top = (stack.as_ptr() as u64 + size as u64) & !15;
     // SAFETY: the 56 bytes below `top` belong to `stack`, which the new thread owns.
     let rsp = unsafe { switch::initial_stack(top, f as *const () as usize) };
-    Box::new(Thread { id, state: State::Ready, rsp, wait_key: 0, wake_at: 0, root: 0, kstack_top: top, system: false, killed: false, cpu_ticks: 0, _stack: Some(stack), fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false, pin: ANY_CPU })
+    Box::new(Thread { id, state: State::Ready, rsp, wait_key: 0, wake_at: 0, root: 0, kstack_top: top, system: false, killed: false, cpu_ticks: 0, _stack: Some(stack), fpu: crate::arch::x86_64::fpu::Area::new(), preparing: false, notified: false, pin: ANY_CPU })
 }
 
 /// An additional processor (K6-02b) becomes part of the scheduler: the code running now, on the processor's start
@@ -515,12 +518,18 @@ pub fn alive() -> usize {
 /// running on a processor while they get ready to sleep (`prepare_wait`, or blocked but not yet switched out) are
 /// woken too: they simply do not sleep.
 fn wake_where(s: &mut Scheduler, max: usize, matches: impl Fn(&Thread) -> bool) -> usize {
+    wake_marked(s, max, false, matches)
+}
+
+/// `wake_where`, leaving in each woken thread whether a `wake` on its key did it (`Thread::notified`, P6-494).
+fn wake_marked(s: &mut Scheduler, max: usize, notified: bool, matches: impl Fn(&Thread) -> bool) -> usize {
     let mut woken = 0;
     let mut i = 0;
     while i < s.blocked.len() && woken < max {
         if matches(&s.blocked[i]) {
             let mut t = s.blocked.remove(i);
             t.make_ready();
+            t.notified = notified;
             s.ready.push_back(t);
             woken += 1;
         } else {
@@ -533,6 +542,7 @@ fn wake_where(s: &mut Scheduler, max: usize, matches: impl Fn(&Thread) -> bool) 
     for t in s.cpus.iter_mut().filter_map(|c| c.current.as_deref_mut()) {
         if woken < max && t.waiting() && t.id != IDLE_ID && matches(t) {
             t.make_ready();
+            t.notified = notified;
             woken += 1;
         }
     }
@@ -581,7 +591,45 @@ fn block_current(key: usize, wake_at: u64) {
 
 /// Wakes up to `max` threads blocked on `key`. Safe to call from interrupt handlers.
 fn wake(key: usize, max: usize) -> usize {
-    with_sched(|s| wake_where(s, max, |t| t.wait_key == key))
+    with_sched(|s| wake_marked(s, max, true, |t| t.wait_key == key))
+}
+
+/// P6-494: how `block_if` ended.
+enum Blocked {
+    /// `stay` was false: the thread did not sleep.
+    No,
+    /// Slept, and a `wake(key)` ended it.
+    Notified,
+    /// Slept (or would have), but the clock or a stop request ended it.
+    Other,
+}
+
+/// P6-494: blocks the current thread on `key` until `wake(key)`, the tick `wake_at` (0 = no limit) or a stop request, if
+/// `stay()` is true. `stay` runs under the scheduler lock, which every wake-up takes too: a wake-up comes either wholly
+/// before the check or after the thread counts as asleep, so none is lost, and none is spent on a thread that does not
+/// sleep. `stay` must not fault, block or use the scheduler.
+fn block_if(key: usize, wake_at: u64, stay: impl FnOnce() -> bool) -> Blocked {
+    let flags = irq_save(); // no tick between marking the thread and leaving the processor
+    let start = with_sched(|s| {
+        if !stay() {
+            return Some(Blocked::No);
+        }
+        let t = s.cur();
+        if t.killed || (wake_at != 0 && crate::arch::x86_64::apic::ticks() >= wake_at) {
+            return Some(Blocked::Other);
+        }
+        t.notified = false;
+        t.state = State::Blocked;
+        t.wait_key = key;
+        t.wake_at = wake_at;
+        None
+    });
+    let end = start.unwrap_or_else(|| {
+        yield_now();
+        if with_sched(|s| s.cur().notified) { Blocked::Notified } else { Blocked::Other }
+    });
+    irq_restore(flags);
+    end
 }
 
 /// Gives the CPU to the next ready thread, if any. The current thread goes to the back of the queue

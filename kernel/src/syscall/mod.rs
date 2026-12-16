@@ -90,6 +90,11 @@ pub const SYS_TRUNCATE: u64 = 56;
 /// op 0 = set it from `buf` / `len` (0 = empty it); op 1 = copy it into `buf` (at most `len` bytes), returns its full
 /// length (call again with a bigger buffer if it is larger); op 2 = how many times it was set since boot.
 pub const SYS_CLIP: u64 = 57;
+/// P6-494 (D-018 point 2): futex(addr, op, value, ms): waiting on a `u32` of the program's memory (aligned to 4).
+/// op 0 = sleep while `*addr == value`, at most `ms` milliseconds (`u64::MAX` = no limit, 0 = only look): 0 = woken,
+/// 1 = the value was already different, E_TIMEOUT = the time passed; op 1 = wake at most `value` threads sleeping on
+/// `addr`, the longest waiting first, returns how many.
+pub const SYS_FUTEX: u64 = 58;
 
 mod net;
 mod ui;
@@ -141,7 +146,7 @@ fn group_of(nr: u64) -> Option<u64> {
     Some(match nr {
         SYS_EXIT | SYS_THREAD_EXIT | SYS_CRASH | SYS_PROMISE | SYS_UNVEIL | SYS_SECRET | SYS_SEIF => return None,
         SYS_WRITE | SYS_YIELD | SYS_SLEEP_MS | SYS_READ | SYS_CLOSE | SYS_TIME | SYS_SYSINFO | SYS_RANDOM
-        | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE | SYS_SEEK => P_STDIO,
+        | SYS_MEM_MAP | SYS_MEM_UNMAP | SYS_THREAD_SPAWN | SYS_THREAD_JOIN | SYS_READ_LINE | SYS_SEEK | SYS_FUTEX => P_STDIO,
         SYS_OPEN | SYS_STAT | SYS_LIST | SYS_FS_SPACE | SYS_DISKS | SYS_GPU_KRONOS | SYS_GPU_KRONOS_LOGITS => P_RPATH,
         SYS_CREATE | SYS_REMOVE | SYS_RENAME | SYS_SYNC | SYS_TRUNCATE => P_WPATH,
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING | SYS_NET_MODE => P_INET,
@@ -193,6 +198,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_SEEK => seek(a1, a2 as i64, _a3),
         SYS_TRUNCATE => truncate(a1, a2),
         SYS_CLIP => clip(a1, a2, _a3),
+        SYS_FUTEX => futex(a1, a2, _a3, a4),
         SYS_STAT => stat(a1, a2),
         SYS_FS_SPACE => fs_space(a1, a2, _a3),
         SYS_WINDOW_CREATE => ui::window_create(a1, a2, _a3),
@@ -1480,6 +1486,27 @@ fn term_read(id: u64, buf: u64, len: u64) -> i64 {
             n as i64
         }
         None => E_NOT_FOUND,
+    }
+}
+
+/// futex(addr, op, value, ms): see SYS_FUTEX.
+fn futex(addr: u64, op: u64, value: u64, ms: u64) -> i64 {
+    if op > 1 || addr % 4 != 0 || value > u32::MAX as u64 {
+        return E_INVALID;
+    }
+    if !user_range_ok(addr, 4, false) {
+        return E_FAULT;
+    }
+    // The word stays where it is during the call: `mem_unmap` is refused while the program has other threads, and the
+    // program's memory is freed only after all its threads ended.
+    let Some(word) = paging::translate(addr) else { return E_FAULT };
+    if op == 1 {
+        return sched::futex_wake(word, value as usize) as i64;
+    }
+    match sched::futex_wait(word, value as u32, ms) {
+        sched::FutexWait::Woken => 0,
+        sched::FutexWait::Changed => 1,
+        sched::FutexWait::TimedOut => net::E_TIMEOUT,
     }
 }
 

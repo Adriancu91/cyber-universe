@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-494**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-495**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,8 +20,9 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
-- [ ] **`SYS_FUTEX`** (cerut de laborator, `stare/laborator-tuf.md` 16 dec 07:50, pentru `std` pasul 4, firele; PLAN-OS 4.3): așteptare și trezire pe o
-  adresă din memoria programului, cu limită de timp; scenariu QEMU cu mai multe fire. Nimic nou pentru placă.
+- [x] **P6-494** `SYS_FUTEX` (apelul 58; cerut de laborator pentru `std` pasul 4, firele; D-018, PLAN-OS 4.3): așteptare și trezire pe un
+  `u32` din memoria programului, cu limită de timp, fără să consume procesor; `cyber_user::futex::{wait, wake}`. QEMU `fire` (4 nuclee, de 8
+  ori), `fire-1`, `boot`, `smp-start`, `smp-2`, `log`, `drepturi`. Nimic nou pentru placă. Plan: `docs/plans/P6-494.md`.
 - [x] **P6-493** (C-199, a noua PREDARE Navigator, hub `293b2b52c`) `js/` + `pagina/` la zi (scripturi `async`, `popover` / `dialog`,
   erori cu fișier și rând, adresa și istoricul); test262 pe copie 48 954 / 48 974, teste proprii 38 + 38. Nelegate de `web/`.
   Plan: `docs/plans/P6-493.md`.

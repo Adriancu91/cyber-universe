@@ -6,14 +6,16 @@
 //! Modes for the kernel test: `fire iesire` (a thread calls `exit(42)`: the whole program ends with 42),
 //! `fire eroare` (a thread reads address 0: the whole program stops with -1), `fire bucla` (threads that spin forever,
 //! stopped from outside with `kill`).
+//! P6-494 (`SYS_FUTEX`): `fire futex` checks waiting on an address; `fire futex-somn` = 4 threads asleep without a limit on
+//! the same word (stopped from outside); `fire futex-strain` wakes that address in its own memory: it must reach nobody.
 #![no_std]
 #![no_main]
 
 extern crate alloc;
 
 use alloc::{boxed::Box, vec::Vec};
-use core::sync::atomic::{AtomicU64, Ordering};
-use cyber_user::{println, thread};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use cyber_user::{futex, println, thread};
 
 cyber_user::entry!(main);
 cyber_user::heap!(1024 * 1024);
@@ -89,6 +91,147 @@ extern "C" fn spins(_: u64) -> i64 {
     }
 }
 
+/// The word the sleepers wait on (the same virtual address in every run of this program).
+static WORD: AtomicU32 = AtomicU32::new(0);
+/// Whose turn it is in the hand-overs: even = the main thread, odd = the partner.
+static TURN: AtomicU32 = AtomicU32::new(0);
+const HANDOVERS: u32 = 2000;
+/// A lock with three states: 0 free, 1 taken, 2 taken and somebody may be asleep.
+static LOCK: AtomicU32 = AtomicU32::new(0);
+/// Changed only under LOCK, with a separate read and write: two threads inside at once would lose some of the count.
+static COUNT: AtomicU64 = AtomicU64::new(0);
+const ADDS: u64 = 20_000;
+
+fn lock() {
+    let mut state = match LOCK.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => return,
+        Err(s) => s,
+    };
+    if state != 2 {
+        state = LOCK.swap(2, Ordering::SeqCst);
+    }
+    while state != 0 {
+        futex::wait(&LOCK, 2, None);
+        state = LOCK.swap(2, Ordering::SeqCst);
+    }
+}
+
+fn unlock() {
+    if LOCK.swap(0, Ordering::SeqCst) == 2 {
+        futex::wake(&LOCK, 1);
+    }
+}
+
+extern "C" fn adds(_: u64) -> i64 {
+    for k in 0..ADDS {
+        lock();
+        let v = COUNT.load(Ordering::Relaxed);
+        if k % 64 == 0 {
+            cyber_user::yield_now(); // the others run into the taken lock
+        }
+        COUNT.store(v + 1, Ordering::Relaxed);
+        unlock();
+    }
+    0
+}
+
+/// Takes the turn HANDOVERS times, as player `me` (0 or 1), without any time limit: a lost wake-up would never end.
+extern "C" fn plays(me: u64) -> i64 {
+    for round in 0..HANDOVERS {
+        let mine = round * 2 + me as u32;
+        loop {
+            let now = TURN.load(Ordering::SeqCst);
+            if now == mine {
+                break;
+            }
+            futex::wait(&TURN, now, None);
+        }
+        TURN.store(mine + 1, Ordering::SeqCst);
+        futex::wake(&TURN, 1);
+    }
+    0
+}
+
+/// Sleeps on WORD until it is woken (or for `ms`); 0 = woken, 1 = changed, 2 = time passed.
+extern "C" fn sleeps(ms: u64) -> i64 {
+    STARTED.fetch_add(1, Ordering::SeqCst);
+    match futex::wait(&WORD, 0, if ms == 0 { None } else { Some(ms) }) {
+        futex::Wait::Woken => 0,
+        futex::Wait::Changed => 1,
+        futex::Wait::TimedOut => 2,
+    }
+}
+
+/// Milliseconds since boot.
+fn now_ms() -> u64 {
+    cyber_user::mem_info().map_or(0, |m| m.uptime_ms)
+}
+
+/// Processor time of this program's main thread, in clock ticks of 10 ms.
+fn my_ticks() -> u64 {
+    let mut buf = [0u8; 2048];
+    let n = cyber_user::programs(&mut buf).clamp(0, 2048) as usize;
+    let text = core::str::from_utf8(&buf[..n]).unwrap_or("");
+    text.lines().filter(|l| l.ends_with(" fire")).filter_map(|l| l.split(' ').nth(1)?.parse().ok()).max().unwrap_or(u64::MAX)
+}
+
+/// `fire futex`: 0 when everything is right, otherwise the number of the check that failed.
+fn futex_checks(n: usize) -> i64 {
+    let call = |addr: u64, op: u64, value: u64, ms: u64| cyber_user::syscall4(cyber_user::SYS_FUTEX, addr, op, value, ms);
+    let word = WORD.as_ptr() as u64;
+    // Wrong arguments: not aligned, not ours (nothing mapped at 4; the kernel's half), unknown operation, too big a value.
+    let wrong = [call(word + 2, 0, 0, 10), call(4, 0, 0, 10), call(0xFFFF_8000_0000_0000, 0, 0, 10), call(word, 2, 0, 10), call(word, 0, 1 << 32, 10)];
+    if wrong != [-1, -2, -2, -1, -1] {
+        println!("fire: futex: argumente gresite: {:?}", wrong);
+        return 31;
+    }
+    // Another value: no wait at all, even without a limit. Time 0: only a look.
+    if futex::wait(&WORD, 5, None) != futex::Wait::Changed || futex::wait(&WORD, 0, Some(0)) != futex::Wait::TimedOut {
+        println!("fire: futex: valoarea schimbata sau timpul 0 tratate gresit");
+        return 32;
+    }
+    // The time limit: never early; and waiting uses no processor time.
+    let (t0, c0) = (now_ms(), my_ticks());
+    let end = futex::wait(&WORD, 0, Some(500));
+    let (ms, ticks) = (now_ms() - t0, my_ticks().wrapping_sub(c0));
+    if end != futex::Wait::TimedOut || ms < 500 || c0 == u64::MAX || ticks > 5 {
+        println!("fire: futex: limita de 500 ms: {:?} dupa {} ms, {} batai de procesor", end, ms, ticks);
+        return 33;
+    }
+    println!("fire: futex: limita de 500 ms tinuta ({} ms, {} batai de procesor); argumentele gresite refuzate", ms, ticks);
+    // Hand-overs between two threads.
+    let other = spawn(plays, 1);
+    plays(0);
+    if thread::join(other) != 0 || TURN.load(Ordering::SeqCst) != 2 * HANDOVERS {
+        println!("fire: futex: predarile s-au oprit la {}", TURN.load(Ordering::SeqCst));
+        return 34;
+    }
+    println!("fire: futex: {} de predari intre doua fire, nicio trezire pierduta", 2 * HANDOVERS);
+    // The lock.
+    let ids: Vec<i64> = (0..n).map(|_| spawn(adds, 0)).collect();
+    ids.iter().for_each(|&id| _ = thread::join(id));
+    if COUNT.load(Ordering::SeqCst) != n as u64 * ADDS {
+        println!("fire: futex: incuietoarea: {} in loc de {}", COUNT.load(Ordering::SeqCst), n as u64 * ADDS);
+        return 35;
+    }
+    println!("fire: futex: incuietoare: {} fire x {} = {}", n, ADDS, n as u64 * ADDS);
+    // Three sleepers: wake(0) none, wake(1) exactly one, wake(all) the other two; nobody left for another wake.
+    STARTED.store(0, Ordering::SeqCst);
+    let ids: Vec<i64> = (0..3).map(|_| spawn(sleeps, 20_000)).collect();
+    while STARTED.load(Ordering::SeqCst) < 3 {
+        cyber_user::sleep_ms(10);
+    }
+    cyber_user::sleep_ms(300); // all three are asleep
+    let woken = [futex::wake(&WORD, 0), futex::wake(&WORD, 1), futex::wake(&WORD, u32::MAX), futex::wake(&WORD, u32::MAX)];
+    let ends: Vec<i64> = ids.iter().map(|&id| thread::join(id)).collect();
+    if woken != [0, 1, 2, 0] || ends != [0, 0, 0] {
+        println!("fire: futex: treziri {:?} (asteptat [0, 1, 2, 0]), firele {:?}", woken, ends);
+        return 36;
+    }
+    println!("fire: futex: trezit unul din trei, apoi ceilalti doi");
+    0
+}
+
 fn spawn(f: extern "C" fn(u64) -> i64, arg: u64) -> i64 {
     let (id, _) = thread::spawn_with_stack(f, arg);
     if id < 0 {
@@ -132,6 +275,20 @@ fn main() -> i64 {
             println!("fire: 3 fire pornite, in bucla");
             spins(0);
             return 1;
+        }
+        Some("futex") => return futex_checks(4),
+        Some("futex-somn") => {
+            for _ in 0..3 {
+                spawn(sleeps, 0);
+            }
+            let end = sleeps(0);
+            println!("fire: futex-somn: trezit din afara ({})", end);
+            return 1;
+        }
+        Some("futex-strain") => {
+            let woken = futex::wake(&WORD, u32::MAX);
+            println!("fire: futex: alt program, aceeasi adresa: {} fire trezite", woken);
+            return woken;
         }
         _ => {}
     }

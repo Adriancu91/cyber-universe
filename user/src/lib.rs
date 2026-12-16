@@ -59,6 +59,8 @@ pub const SYS_SEEK: u64 = 55;
 pub const SYS_TRUNCATE: u64 = 56;
 /// P6-462: the system's copy memory (Ctrl+C / Ctrl+V; UTF-8, at most 64 KiB, only in RAM).
 pub const SYS_CLIP: u64 = 57;
+/// P6-494: waiting on a `u32` (see the module `futex`).
+pub const SYS_FUTEX: u64 = 58;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -858,6 +860,38 @@ pub mod thread {
     pub fn exit(code: i64) -> ! {
         syscall3(SYS_THREAD_EXIT, code as u64, 0, 0);
         unreachable!()
+    }
+}
+
+/// P6-494: waiting on a value in memory without using the processor (kernel `SYS_FUTEX`): what locks, condition variables
+/// and one-time starts are built on.
+pub mod futex {
+    use super::{SYS_FUTEX, syscall4};
+    use core::sync::atomic::AtomicU32;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Wait {
+        /// Another thread called `wake` (check the value again all the same).
+        Woken,
+        /// The value was not `expected`: no wait.
+        Changed,
+        /// `ms` milliseconds passed.
+        TimedOut,
+    }
+
+    /// Sleeps while `word` holds `expected`, until `wake(word, …)` or for at least `ms` milliseconds (`None` = no limit;
+    /// the clock has steps of 10 ms).
+    pub fn wait(word: &AtomicU32, expected: u32, ms: Option<u64>) -> Wait {
+        match syscall4(SYS_FUTEX, word.as_ptr() as u64, 0, expected as u64, ms.unwrap_or(u64::MAX)) {
+            0 => Wait::Woken,
+            1 => Wait::Changed,
+            _ => Wait::TimedOut,
+        }
+    }
+
+    /// Wakes at most `n` threads sleeping on `word`, the longest waiting first; returns how many (`u32::MAX` = all).
+    pub fn wake(word: &AtomicU32, n: u32) -> i64 {
+        syscall4(SYS_FUTEX, word.as_ptr() as u64, 1, n as u64, 0)
     }
 }
 

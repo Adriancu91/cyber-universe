@@ -2,6 +2,8 @@
 //! `join`, the refused `mem_unmap` while another thread runs and the shared heap. Here, besides its exit code:
 //! - a thread that calls `exit(42)` ends the whole program with 42; a thread that faults stops it with -1;
 //! - a program whose threads spin forever is stopped from outside (`kill`) with all its threads;
+//! - P6-494 (`SYS_FUTEX`): `fire futex`; a program asleep on an address is not reached by another program that wakes the same
+//!   address, and is stopped from outside with all its threads;
 //! - after each, every frame and every thread comes back.
 
 use crate::mem::frame;
@@ -59,6 +61,29 @@ pub fn run() {
     assert!(frame::free_frames() == before, "fire bucla: cadre pierdute");
     crate::info!(
         "test: fire: program cu 4 fire in bucla oprit cu kill, toate firele terminate ({} nuclee)",
+        sched::running_cpus()
+    );
+
+    let code = run_program(&["fire", "futex"]);
+    assert!(code == 0, "fire futex: codul {}", code);
+    settle();
+    assert!(frame::free_frames() == before, "fire futex: cadre pierdute");
+    let id = crate::proc::spawn_path("/bin/fire", &["fire", "futex-somn"]).expect("fire nu porneste");
+    let start = crate::arch::x86_64::apic::ticks();
+    while sched::alive() < 5 {
+        assert!(crate::arch::x86_64::apic::ticks() - start < 500, "fire futex-somn: firele nu au pornit");
+        sched::sleep_ms(10);
+    }
+    sched::sleep_ms(300); // all four are asleep
+    let code = run_program(&["fire", "futex-strain"]);
+    assert!(code == 0 && crate::proc::running(id), "fire futex-strain: {} fire ale altui program trezite", code);
+    assert!(crate::proc::kill(id), "fire futex-somn: kill refuzat");
+    let code = crate::proc::wait(id);
+    assert!(code == crate::syscall::EXIT_KILLED, "fire futex-somn: codul {}", code);
+    settle();
+    assert!(frame::free_frames() == before, "fire futex-somn: cadre pierdute");
+    crate::info!(
+        "test: futex: asteptari pe adresa OK; programul adormit, neatins de altul si oprit cu kill ({} nuclee)",
         sched::running_cpus()
     );
 }

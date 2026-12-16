@@ -59,6 +59,11 @@
   `39 thread_exit(cod)` oprește firul (pe firul principal: tot programul). `exit` dintr-un fir oprește tot programul.
   `mem_unmap` cu alte fire în viață → `-23`. Biblioteca: `cyber_user::thread::{spawn, spawn_with_stack, join, exit}`.
   Detalii: `kernel/src/proc/README.md`. Test: scenariile `fire`, `fire-1`.
+- **Așteptare pe o adresă (P6-494, D-018):** `58 futex(adresă, op, valoare, ms)`, grupul stdio; `adresă` = un `u32` aliniat la 4
+  (altfel `-1`) din memoria programului (altfel `-2`). op 0 = doarme cât timp `*adresă == valoare`, cel puțin `ms` milisecunde dacă
+  nu-l trezește nimeni (`u64::MAX` = fără limită, 0 = doar verifică) → `0` trezit, `1` valoarea era alta, `-17` a trecut timpul;
+  op 1 = trezește cel mult `valoare` fire, întâi pe cel care așteaptă de mai mult timp → câte a trezit. Nu trezește niciodată fire ale altui
+  program. Biblioteca: `cyber_user::futex::{wait, wake}`. Test: scenariile `fire`, `fire-1` (`/bin/fire futex`).
 - **Permisiuni (P6-23, `proc/rights.rs`):** `40 promise(mască)` păstrează doar grupurile de apeluri din mască (1 stdio,
   2 rpath: open/stat/list, 4 wpath: create/remove/rename/sync și scrierea în fișiere, 8 inet, 16 proc: spawn/wait/kill, 32 ui,
   64 module) → masca rămasă; nu se mai poate lărgi. `41 unveil(cale, lungime, drepturi)` (1 citire, 2 scriere, 4 creare/ștergere):

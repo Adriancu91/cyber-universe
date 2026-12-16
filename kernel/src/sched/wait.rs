@@ -1,6 +1,6 @@
 //! Waiting without using the CPU: wait queues and `sleep_ms`.
 
-use super::{block_current, cancel_wait, irq_restore, irq_save, killed, prepare_wait, wake};
+use super::{Blocked, block_current, block_if, cancel_wait, irq_restore, irq_save, killed, prepare_wait, wake};
 use crate::arch::x86_64::apic;
 
 /// A place where threads wait for something (a key press, a free lock...). Threads are identified with
@@ -79,4 +79,42 @@ pub fn sleep_ms(ms: u64) {
         block_current(0, wake_at);
         irq_restore(flags);
     }
+}
+
+/// P6-494: how a `futex_wait` ended.
+pub enum FutexWait {
+    Woken,
+    /// The word did not hold the expected value: no wait.
+    Changed,
+    /// The time passed, or the thread was asked to stop.
+    TimedOut,
+}
+
+/// P6-494 (`SYS_FUTEX`): sleeps while the `u32` at physical address `word` holds `expected`, until `futex_wake` on the
+/// same word or for at least `ms` milliseconds (`u64::MAX` = no limit, 0 = only looks). The wait key is the physical
+/// address: the same word for every thread of the program, never another program's, and never a kernel `WaitQueue`
+/// (those are in the upper half). `word` must be 4-byte aligned RAM that stays mapped in the program meanwhile.
+pub fn futex_wait(word: u64, expected: u32, ms: u64) -> FutexWait {
+    let deadline = if ms == u64::MAX {
+        0
+    } else {
+        // One tick more than the rounded-up time: the current tick is already partly gone.
+        let ticks = if ms == 0 { 0 } else { (ms.saturating_mul(apic::HZ).div_ceil(1000)).saturating_add(1) };
+        apic::ticks().saturating_add(ticks).max(1)
+    };
+    let value = crate::mem::map::phys_to_virt(word) as *const core::sync::atomic::AtomicU32;
+    // SAFETY: aligned RAM reached through the kernel's own map (the caller checked it), so the read cannot fault; the
+    // program's threads change it only as an atomic.
+    let same = || unsafe { (*value).load(core::sync::atomic::Ordering::SeqCst) } == expected;
+    match block_if(word as usize, deadline, same) {
+        Blocked::No => FutexWait::Changed,
+        Blocked::Notified => FutexWait::Woken,
+        Blocked::Other => FutexWait::TimedOut,
+    }
+}
+
+/// P6-494: wakes at most `max` threads sleeping in `futex_wait` on the word at physical address `word`, the longest
+/// waiting first. Returns how many.
+pub fn futex_wake(word: u64, max: usize) -> usize {
+    if max == 0 { 0 } else { wake(word as usize, max) }
 }

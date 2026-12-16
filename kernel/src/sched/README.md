@@ -43,6 +43,9 @@
   **Trezire fără pierderi între nuclee:** o așteptare face `prepare_wait(cheie)` înainte să verifice condiția; un `wake` venit
   de pe alt nucleu între verificare și adormire găsește firul „în pregătire” (sau deja marcat blocat, dar încă pe procesor) și
   îl face gata, iar `block_current` nu mai adoarme. Fără asta, `Mutex` putea rămâne cu un fir adormit pentru totdeauna.
+  **Așteptarea programelor pe o adresă (P6-494, `SYS_FUTEX`):** `futex_wait` compară valoarea și adoarme firul dintr-o singură
+  mișcare, sub încuietoarea planificatorului (`block_if`), pe care o ia și `futex_wake`: nicio trezire nu se pierde și niciuna nu e
+  dată unui fir care nu mai adoarme. Cheia e adresa fizică a cuvântului. `Thread::notified` spune dacă firul a fost trezit sau i-a trecut timpul.
   **Încuietori cu întreruperile oprite** (`spin.rs`): planificatorul, heap-ul, alocatorul de cadre și paza DMA, tabelele de pagini,
   jurnalul, portul serial, cozile tastaturii și mouse-ului. Consola de pe ecran rămâne cu întreruperile pornite (desenul durează).
   În timp ce așteaptă o încuietoare, nucleul răspunde cererilor de golire a TLB (altfel două nuclee s-ar putea aștepta reciproc).
