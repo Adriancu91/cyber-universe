@@ -23,6 +23,9 @@ construiesc pentru OS. Programele `no_std` de azi (`user/`) rămân neschimbate.
   - `rust_xlsxwriter` (MIT / Apache-2.0) scrie `/disk/calc-std.xlsx`, recitit apoi de `calamine` și de alt proces;
   - `tools/after-calc-std.sh`: `fsck.fat` curat și foaia scrisă în OS deschisă din Linux.
   Licențele celor ~60 de cutii: MIT / Apache-2.0 / Zlib / BSD-3 / Unicode, nimic GPL.
+- `pdf-std/` — pasul 6b (scenariul `pdf-std`): `typst` face PDF pe OS, cu fonturile din `/fonts`, din
+  `tests/disk/pdf-std/doc/factura.typ`; `tools/after-pdf-std.sh` îl citește din Linux (`pdfinfo`, `pdftotext`).
+  Singura cutie schimbată: `stacker`, în `vendor/` (două rânduri, `vendor/PATCH.md`).
 
 **De ce depinde:** `rustup` (instalează singur nightly-ul fixat + `rust-src`), `patch`, `user/user.ld`.
 Ce adaugă `std` doar pe acest OS: `std::os::cyber::fs::FileExt` (`read_at` / `write_at`, aceleași nume ca pe Unix).

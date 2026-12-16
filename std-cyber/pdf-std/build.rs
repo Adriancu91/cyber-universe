@@ -1,0 +1,6 @@
+// Links the program with the user programs' layout (user/user.ld, absolute path).
+fn main() {
+    let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    println!("cargo:rustc-link-arg-bins=-T{dir}/../../user/user.ld");
+    println!("cargo:rerun-if-changed=../../user/user.ld");
+}

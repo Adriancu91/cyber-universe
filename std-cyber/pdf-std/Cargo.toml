@@ -1,0 +1,25 @@
+[package]
+name = "pdf-std"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "P6-TUF-89 step 6b: PDF documents made on Cyber Universe OS by typst, from crates.io over the real std; scenario `pdf-std`"
+
+[dependencies]
+typst = "0.15.1"
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
+getrandom = "0.4.4"
+
+# The one crate that does not know the OS: stacker picks its mmap stacks for every OS but wasm / Hermit / Motor.
+# std-cyber/vendor/stacker = 0.1.25 unchanged but for `target_os = "cyber"` added to that list (vendor/PATCH.md).
+[patch.crates-io]
+stacker = { path = "../vendor/stacker" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+strip = true

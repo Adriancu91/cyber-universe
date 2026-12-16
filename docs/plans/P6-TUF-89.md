@@ -180,7 +180,21 @@ sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
   în OS), apoi alt proces recitește foaia scrisă. `tools/after-calc-std.sh`: `fsck.fat` curat și foaia deschisă din Linux.
   Proba inversă: cu o valoare schimbată în fișierul străin, scenariul pică și spune care valoare.
 
+### Pasul 6b — PDF cu `typst`, gata (16 dec 2026, laboratorul TUF)
+- `std-cyber/pdf-std`: `typst` 0.15.1 + `typst-pdf` (~290 de cutii de pe crates.io; licențe MIT / Apache-2.0 / BSD /
+  Zlib / Unicode, nimic GPL). Construit pentru OS, a picat o singură cutie: `stacker` (mărește stiva), care pe un
+  sistem necunoscut cere `mmap` din `libc`. Copia ei din `std-cyber/vendor/stacker` are două rânduri schimbate (OS-ul
+  nostru pus în lista lui Hermit / Motor OS: stiva nouă din alocator), scrise în `std-cyber/vendor/PATCH.md`.
+- Programul: fonturile din `/fonts` ale OS-ului (Go, cu Ș / Ț), sursa și fișierele ei din dosarul ei (nimic din afară),
+  data din ceasul OS-ului; lucrul pe un fir cu stivă de 32 MiB; PDF-ul scris, apoi recitit și comparat.
+- Scenariul `pdf-std` (4 procesoare, 1 GiB): `/disk/doc/factura.typ` (tabel, sume calculate de document, o notă citită
+  din fișier, data, două pagini) → `/disk/pdf-std.pdf`; apoi un document care vrea `../cyber.rw` e refuzat cu mesaj,
+  fără PDF. `tools/after-pdf-std.sh`: `fsck.fat` curat, `pdfinfo` (2 pagini A4, titlul), `pdffonts` (Go), `pdftotext`
+  (diacriticele, `921.5 lei`, nota, data, numerele paginilor).
+- Mărime: programul are ~25 MB (fără simboluri), cel mai mare din OS; datele lui `typst` (silabisire, Unicode) sunt
+  în el.
+
 ### Ce urmează
-- Pasul 6b: `typst` (PDF), cu testul lui.
+- Pasul 6 e gata. Ce rămâne din P6-TUF-89 hotărăște sesiunea OS (unirea; `cyber_std` / `office/vendor`).
 - După ce sesiunea OS unește pasul 5: `kgb-proba` (cu `cyber_std`) și `kgb-std` merg una lângă alta. Ce se șterge sau
   rămâne din `cyber_std` / `office/vendor` hotărăște sesiunea OS (nimic nu se șterge fără hotărâre).

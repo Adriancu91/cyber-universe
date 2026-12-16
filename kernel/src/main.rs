@@ -706,6 +706,8 @@ fn run_tests() -> ! {
     test_kgb_std();
     #[cfg(feature = "test-calc-std")]
     test_calc_std();
+    #[cfg(feature = "test-pdf-std")]
+    test_pdf_std();
 
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
@@ -3617,6 +3619,26 @@ fn test_calc_std() {
     serial_println!("test: calc-std: foi de calcul citite si scrise in OS, cu std");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: calc-std OK");
+}
+
+/// P6-TUF-89 step 6b: a PDF made in the OS by typst (`/bin/pdf-std`, crates.io over the real std) from
+/// /disk/doc/factura.typ with the OS's fonts; then a document that reads outside its folder is refused with a message,
+/// not a crash. tools/after-pdf-std.sh then reads the PDF on Linux.
+#[cfg(feature = "test-pdf-std")]
+fn test_pdf_std() {
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["pdf-std"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/pdf-std", &all).expect("test: /bin/pdf-std");
+        proc::wait(id)
+    };
+    assert!(run(&[]) == 0, "test pdf-std: documentul PDF");
+    serial_println!("test: pdf-std: PDF facut in OS de typst, cu std");
+    assert!(run(&["/disk/doc/iesire.typ", "/disk/iesire.pdf"]) == 1, "test pdf-std: citirea din afara dosarului");
+    assert!(fs::kind("/disk/iesire.pdf").is_err(), "test pdf-std: PDF scris dupa o eroare");
+    serial_println!("test: pdf-std: fisier din afara dosarului refuzat");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: pdf-std OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
