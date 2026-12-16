@@ -209,6 +209,10 @@ pub fn with_console<R>(f: impl FnOnce(&mut Option<Console>) -> R) -> R {
     }
     // SAFETY: LOCK guarantees exclusive access to CONSOLE until it is released below.
     let result = f(unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) });
+    // P6-501: the screen is write-combining on every processor; what this one still gathers must be out before another
+    // one may write the same pixels.
+    // SAFETY: `sfence` only orders this processor's stores; it has no other effect.
+    unsafe { core::arch::asm!("sfence", options(nostack, preserves_flags)) };
     LOCK.store(false, Ordering::Release);
     result
 }
