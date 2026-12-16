@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-492**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-493**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -125,7 +125,10 @@ Reguli:
     (`GET /os`, `ASTEPT` / `ping` / `PERECHE`), ține prin el sesiunea CYBER-ECRAN de azi și se reface singur (5 s … 5 min); o singură
     sesiune odată pe ambele drumuri. QEMU `telecomanda-releu` (nou) și 8 scenarii vecine; o dată și cu releul adevărat al
     laboratorului, local (TCP și WebSocket). Plan: `docs/plans/P6-491.md`.
-  - [ ] **2.3 d** pornirea singură cu `telecomanda.releu` pe stick; apoi proba reală (după releul laboratorului și Funnel).
+  - [x] **2.3 d = P6-492** cu `telecomanda.releu` pe stick, releul pornește singur la pornirea OS-ului, după lista automată; fără fișier,
+    nimic. QEMU `telecomanda-releu`, `telecomanda`, `boot`. Plan: `docs/plans/P6-492.md`.
+  - [ ] **2.3, proba reală** — așteaptă: Funnel + releul ca serviciu pe TUF (laboratorul), fișierul `telecomanda.releu` pe stick, un
+    candidat (doar după probele A–D; nota centrului: fără `[candidat]` acum). De pe telefon: și pagina 2.6 (laboratorul).
   - [x] **2.4 = P6-458** (PREDARE Cyber-GPU `5f467b9`, copia în hub `integrare/cyber-gpu/C-198/`) ecranul viu cât antrenează
     placa: scrierile ecranului în rafale ≤ 64 KiB cu pauză și desktopul ≤ 10 cadre/s cât e pornit ritmul; `opreste-antrenarea`
     din telecomandă = calea Esc (doar cât rulează placa); garda „placa ocupată” pentru orice rând (și lista automată);

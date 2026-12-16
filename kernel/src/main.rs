@@ -214,6 +214,7 @@ extern "C" fn kernel_main() -> ! {
             if servicii::enabled("consola") {
                 net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
             }
+            net::telecomanda_releu::start_at_boot(); // P6-492: `telecomanda.releu` on the stick = the remote screen's relay
             if servicii::enabled("hub") {
                 shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
             }
@@ -4238,6 +4239,7 @@ fn test_telecomanda_releu() {
         Err(msg) if msg.contains("lipseste adresa") => info!("{}", msg),
         other => panic!("test: releul a pornit fara adresa: {:?}", other),
     }
+    assert!(!relay::start_at_boot() && !relay::running(), "test: releul a pornit singur fara adresa");
     let address = |text: &str| {
         let _ = fs::remove("/disk/telecomanda.releu");
         fs::create("/disk/telecomanda.releu", fs::Kind::File).expect("test: telecomanda.releu");
@@ -4253,7 +4255,9 @@ fn test_telecomanda_releu() {
 
     address("# releul de proba\ntest.cyber.local:18448 10.0.2.2\n");
     t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
-    relay::start().expect("test: releul nu a pornit a doua oara");
+    // P6-492: from here on as at a boot with the address on the stick: no command.
+    assert!(relay::start_at_boot(), "test: adresa trebuia gasita la pornire");
+    wait("releul nu a pornit singur", 35, &|| relay::running());
     assert!(relay::start().is_err(), "test: al doilea start trebuia refuzat");
     wait("nicio sesiune prin releu", 90, &|| t::watching());
     info!("test: releu: {}", t::status());

@@ -13,8 +13,8 @@
 //! after PERECHE the session's bytes, both ways, until either side closes
 //! ```
 //! We send `ping` after 60 s of silence; with no word for 20 s more the link is dead. After any end the OS calls again:
-//! 5 s after a link that worked, else 5 s, 10 s, 20 s ... at most 5 min. It starts only when asked (`telecomanda releu
-//! porneste`) and stops with `telecomanda releu opreste`, `telecomanda opreste`, or after 10 wrong keys.
+//! 5 s after a link that worked, else 5 s, 10 s, 20 s ... at most 5 min. It starts with `telecomanda releu porneste`,
+//! or by itself at boot when the address file is there (P6-492, step 2.3 d), and stops with `telecomanda releu opreste`, `telecomanda opreste`, or after 10 wrong keys.
 
 use super::Ipv4;
 use super::telecomanda::{self, Pipe};
@@ -134,6 +134,24 @@ pub fn start() -> Result<String, String> {
     crate::info!("telecomanda: releu porneste (configurat din {}; cheia din {})", from, key_from);
     sched::spawn_with_stack(service, STACK);
     Ok(format!("telecomanda: releu porneste (configurat din {}); `telecomanda releu stare` arata legatura, `telecomanda releu opreste` o opreste", from))
+}
+
+/// P6-492 (PLAN-OS 2.3 d): at boot, after the automatic list: with an address file on the stick or the disk the relay is
+/// called with nobody at the keyboard. Without the file: nothing. `true` if it was there.
+#[cfg_attr(all(feature = "qemu-test", not(feature = "test-telecomanda-releu")), allow(dead_code))]
+pub fn start_at_boot() -> bool {
+    let asked = FILES.iter().any(|p| crate::fs::kind(p).is_ok());
+    if asked {
+        sched::spawn(|| {
+            // Without an address yet it starts all the same: the calls go on until the network is there.
+            super::wait_ready(30_000);
+            match start() {
+                Ok(_) => crate::info!("telecomanda: releu: pornit singur (telecomanda.releu)"),
+                Err(why) => crate::warn!("{}", why),
+            }
+        });
+    }
+    asked
 }
 
 /// Asks the link to end (an open session too). `false` if it was not running.
