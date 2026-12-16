@@ -260,6 +260,7 @@ pci-roots 23
 pci-usb 47
 phase2 34
 phase4 34
+ram-513 45
 raport 43
 reboot 12
 reboot-8042 9

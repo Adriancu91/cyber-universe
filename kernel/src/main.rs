@@ -354,7 +354,7 @@ fn run_tests() -> ! {
 
     test_frames();
     // With -m 6G (test-high-dma) touching every frame would take minutes under emulation.
-    #[cfg(not(feature = "test-high-dma"))]
+    #[cfg(not(any(feature = "test-high-dma", feature = "test-ram-513")))]
     test_all_frames();
     test_paging();
     test_gpu_decode();
@@ -408,6 +408,8 @@ fn run_tests() -> ! {
     test_telecomanda_releu();
     #[cfg(feature = "test-telecomanda-fereastra")]
     net::telecomanda::window_self_test();
+    #[cfg(feature = "test-ram-513")]
+    drivers::gpu_i14::ram_513_self_test(); // P6-498
     #[cfg(feature = "test-ecran-antrenare")]
     gfx::ecran_sarcina::self_test();
     #[cfg(feature = "test-appnet")]
@@ -7634,8 +7636,6 @@ fn test_ghpush() {
     assert!(fs::read_all("/etc/uhl-inapoi.json").ok().as_deref() == Some(&b"{\"serial\":\"[ascuns]\"}"[..]), "test: uhl: continut");
     assert!(reports("uhl nimic nou") == 0 && ledger().lines().count() == 5);
     info!("test: analiza: doar inventarul fara serii si raportul au plecat in hub OK");
-    info!("test: rapoartele pleaca singure in hub OK");
-    // P6-61 (C-84 item 2): `gh-ia --hub` reads the hub (here the test repository, `hub =` above) and only shows.
     // P6-499: a board journal over 1 MiB goes shortened (start + end), instead of failing at every send.
     let long: alloc::string::String = (0..60_000).map(|i| alloc::format!("[{:>10}] gpu: rand de jurnal\n", i)).collect();
     put("/etc/raport/gpu-jurnal-003.txt", long.as_bytes());
@@ -7652,6 +7652,8 @@ fn test_ghpush() {
     assert!(reports("jurnal lung, a doua oara") == 0 && ledger().lines().count() == 6);
     info!("test: jurnalul de {} KiB a plecat scurtat la {} KiB OK", long.len() >> 10, back.len() >> 10);
     let _ = fs::remove("/etc/raport/gpu-jurnal-003.txt");
+    info!("test: rapoartele pleaca singure in hub OK");
+    // P6-61 (C-84 item 2): `gh-ia --hub` reads the hub (here the test repository, `hub =` above) and only shows.
     let hub = |args: &[&str], what: &str| {
         let mut all = alloc::vec!["gh-ia", "--hub"];
         all.extend_from_slice(args);

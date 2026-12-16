@@ -3545,6 +3545,57 @@ static RV_RAM: crate::sched::Mutex<Option<(u64, u64)>> = crate::sched::Mutex::ne
 const E11_ZONE_MAX: u64 = 4 << 20;
 /// P6-289: the journal value — 1 when the staging run below 4 GiB was taken at the start of the #513 step.
 const KT_513_E11_EARLY: &str = "kt pas-513 ram contigua luata la inceput (E11)";
+/// The staging piece of the #513 step on the board.
+const PIECE_513: u64 = 64 << 20;
+
+/// P6-498 (proba 1.6, 16 Dec): the bytes the #513 step asks for as one run below 4 GiB: the staging piece, then one launch
+/// zone per batch slot for every micro-batch of the accumulation (`acc_n`; 1 = no accumulation). Used both for the early
+/// run (with `E11_ZONE_MAX`) and for the real request (with the plan's zone), so the two cannot drift apart again.
+fn host_run_513(piece: u64, slots: u64, acc_n: u64, zone_bytes: u64) -> u64 {
+    piece + slots * acc_n * zone_bytes
+}
+
+/// P6-498: the early run for the options of this row; always the two-slot size (as P6-289), so a later row of the boot
+/// with the same accumulation reuses it.
+fn e11_run_513(piece: u64, acc_n: u64) -> u64 {
+    host_run_513(piece, 2, acc_n, E11_ZONE_MAX)
+}
+
+/// P6-498: the longest free run the step could get, for the row that says why it did not start.
+fn longest_low_run_kib() -> u64 {
+    (crate::mem::frame::longest_free_run_between(16 << 20, 1 << 32) * PAGE) >> 10
+}
+
+/// P6-498: the memory of a row 6 x 4 on the workstation. The early run is taken, then ordinary frames fill all the RAM
+/// below 4 GiB (on the board: the start weights and the arena image); the step's own request must still be met.
+#[cfg(feature = "test-ram-513")]
+pub fn ram_513_self_test() {
+    use crate::mem::frame;
+    const REAL: u64 = 89_184 << 10; // the request of 16 Dec: 64 MiB + 8 zones of 2 956 KiB
+    assert!(host_run_513(PIECE_513, 2, 4, 2_956 << 10) == REAL, "test: ram-513: cererea 6 x 4");
+    let early = [1, 2, 4].map(|n| e11_run_513(PIECE_513, n));
+    assert!(early == [72 << 20, 80 << 20, 96 << 20], "test: ram-513: rezervele {:?}", early);
+    let base = ram_vram_host(early[2] / PAGE).expect("test: ram-513: rezerva de la inceput");
+    let mut held = alloc::vec::Vec::new();
+    loop {
+        let f = frame::alloc_frame().expect("test: ram-513: nu exista RAM peste 4 GiB");
+        if f >= 1 << 32 {
+            frame::free_frame(f);
+            break;
+        }
+        held.push(f);
+    }
+    crate::info!(
+        "test: ram-513: {} MiB ocupati sub 4 GiB dupa rezerva; cea mai lunga bucata libera {} KiB",
+        (held.len() as u64 * PAGE) >> 20,
+        longest_low_run_kib()
+    );
+    // The reserve of before P6-498 (72 MiB) was smaller than the request, so the step asked for a new run: there is none.
+    assert!(early[0] < REAL && frame::alloc_contiguous_between(REAL / PAGE, 16 << 20, 1 << 32).is_none(), "test: ram-513: RAM-ul de jos nu e plin");
+    assert!(ram_vram_host(REAL / PAGE) == Some(base), "test: ram-513: cererea 6 x 4 nu foloseste rezerva");
+    held.into_iter().for_each(frame::free_frame);
+    crate::info!("test: ram-513: rezerva {} KiB, cererea {} KiB: DA; RAM {} MiB", early[2] >> 10, REAL >> 10, frame::top_of_ram() >> 20);
+}
 
 /// P6-161: `pages` contiguous pinned host pages (base bus address), or `None` if the RAM below 4 GiB is too fragmented.
 fn ram_vram_host(pages: u64) -> Option<u64> {
@@ -14105,7 +14156,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let board = permit.is_some();
     let rec_cap = ((ctx.rec.size / 16) as usize).saturating_sub(1).min(STRIDE as usize - 1);
     let (a, mut bsz, tl, steps, piece, split) = if board {
-        (train::M513, 2usize, 512usize, 10usize, 64u64 << 20, rec_cap)
+        (train::M513, 2usize, 512usize, 10usize, PIECE_513, rec_cap)
     } else if super::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         // P6-405 (`--pas-atentie-fa`): F7 needs T a multiple of 64 and d = 64 (`Plan::with_flash`), so the small SIMULARE
         // model is Cyber-GPU's T450 mini model in shape (E 128, 2 heads, T = 64); the rest as below.
@@ -14128,15 +14179,33 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-289 (E11, centre notes 30 Nov 02:00-05:15: the first row of a boot with lot 6 and `--date-reale` stopped at "nu
     // am 67424 KiB RAM contigua sub 4 GiB"): the start weights (373 MiB) and the lot-6 arena image are allocated frame by
     // frame before the staging run is asked for, and the frame allocator's next-fit wraps into the RAM below 4 GiB. So the
-    // run is taken here, before any of them: the staging piece + two launch zones of up to `E11_ZONE_MAX` each. Later
+    // run is taken here, before any of them: the staging piece + the launch zones of up to `E11_ZONE_MAX` each. Later
     // requests of the same boot reuse it when large enough (`ram_vram_host`); if it is not there now, nothing changes.
-    let e11_pages = (piece + 2 * E11_ZONE_MAX) / PAGE;
+    // P6-498 (proba 1.6): two zones per micro-batch of the accumulation, not two in all (6 x 4 asked for 89 184 KiB).
+    let e11_acc: u64 = {
+        use core::sync::atomic::Ordering::SeqCst;
+        if !super::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.load(SeqCst) {
+            1
+        } else if super::gpu_tur::TRAIN_513_MICRO_DISTINCT.load(SeqCst) {
+            super::gpu_tur::TRAIN_513_MICRO_N.load(SeqCst).clamp(2, 4) as u64
+        } else {
+            2
+        }
+    };
+    let e11_pages = e11_run_513(PIECE_513, e11_acc) / PAGE;
     let e11_early = !board || ram_vram_host(e11_pages).is_some();
     lines.push(format!(
         "{}: kronos --gpu: {}: RAM contigua sub 4 GiB pentru lot si zona lansarilor (P6-289, E11) luata la inceput, inaintea greutatilor si a arenei: {}",
         p,
         tag,
-        if !board { String::from("nu e nevoie (SIMULARE)") } else if e11_early { format!("{} KiB, DA", (e11_pages * PAGE) >> 10) } else { format!("{} KiB, NU (se mai incearca la locul vechi)", (e11_pages * PAGE) >> 10) }
+        if !board {
+            format!("nu e nevoie (SIMULARE); pe placa ar fi {} KiB (adunare {})", (e11_pages * PAGE) >> 10, e11_acc)
+        } else if e11_early {
+            format!("{} KiB, DA", (e11_pages * PAGE) >> 10)
+        } else {
+            let (want, has) = ((e11_pages * PAGE) >> 10, longest_low_run_kib());
+            format!("{} KiB, NU (cea mai lunga bucata libera {} KiB, lipsesc {} KiB; se mai incearca la locul vechi)", want, has, want.saturating_sub(has))
+        }
     ));
     journal.push(Event::Value { what: KT_513_E11_EARLY, value: e11_early as u32 });
     if split == 0 {
@@ -14716,9 +14785,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // after the slots' zones (its QMDs live beside the second chain's in the same step).
     // P6-447: one per slot for every micro-batch chain before the last (index j·n_slots + slot).
     let n_ctl_a: u64 = if acc2.is_some() { (acc_n as u64 - 1) * n_slots } else { 0 };
-    let host_bytes = piece + (n_slots + n_ctl_a) * zone_bytes;
+    let host_bytes = host_run_513(piece, n_slots, if acc2.is_some() { acc_n as u64 } else { 1 }, zone_bytes);
     let Some(host) = ram_vram_host(host_bytes / PAGE) else {
-        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: nu am {} KiB RAM contigua sub 4 GiB; nimic trimis", p, tag, host_bytes >> 10));
+        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: nu am {} KiB RAM contigua sub 4 GiB (cea mai lunga bucata libera {} KiB); nimic trimis", p, tag, host_bytes >> 10, longest_low_run_kib()));
         return Err(GpuError::OutOfMemory { requested: host_bytes });
     };
     let count: usize = a.tensors().iter().map(|t| t.elements()).sum();
@@ -18622,6 +18691,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         let rows: Vec<(bool, u64, u64, screen_load::BlockStats)> = ab_rows.iter().map(|r| (r.0, r.2, r.3, r.4)).collect();
         lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, screen_load::summary_row(&rows, burst, &ab_pinned)));
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, screen_load::cost_row(&rows.iter().map(|r| r.3).collect::<Vec<_>>())));
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, crate::gfx::memtype::screen_row()));
         for n in &ab_note {
             lines.push(format!("{}: kronos --gpu: {}: ecran in antrenare (C-198 2.4): {}", p, tag, n));
         }
@@ -18691,8 +18762,6 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
         lines.push(long_513_windows_line(p, tag, &losses));
         // P6-463 (C-200): the run ended by the emergency stop from the hub (level 1), not by the budget.
-        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, screen_load::cost_row(&rows.iter().map(|r| r.3).collect::<Vec<_>>())));
-        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, crate::gfx::memtype::screen_row()));
         if urgent_stop.get() {
             lines.push(format!(
                 "{}: kronos --gpu: {}: OPRITA DE URGENTA (C-200, nivelul 1 din hub) dupa pasul {} din {}: pasul in lucru terminat{}; se poate relua de la punct",

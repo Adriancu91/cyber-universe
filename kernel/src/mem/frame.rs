@@ -205,6 +205,18 @@ pub fn alloc_contiguous_between(count: u64, low: u64, high: u64) -> Option<u64> 
     })
 }
 
+/// The longest run of free frames inside [`low`, `high`), for the report of a request that could not be met.
+pub fn longest_free_run_between(low: u64, high: u64) -> u64 {
+    with_bitmap(|b| {
+        let (mut run, mut best) = (0, 0);
+        for f in low.div_ceil(PAGE_SIZE)..(high / PAGE_SIZE).min(b.frames) {
+            run = if b.is_used(f) { 0 } else { run + 1 };
+            best = best.max(run);
+        }
+        best
+    })
+}
+
 /// DMA guard: frames a device driver handed to its card. The card may write there at any moment, so nothing else
 /// may ever get them: `free_frame` refuses them (and logs who asked), `reclaim_bootloader` skips them, and
 /// `check_pins` verifies they are all still marked used. Adjacent pins of the same owner are merged.
