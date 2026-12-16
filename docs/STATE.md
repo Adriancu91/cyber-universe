@@ -6,11 +6,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-16 16:35 RO** — sesiune programată, fără Adrian. **P6-TUF-89 pasul 5 unit** (`wip/tuf-std-kgb` `eb68629`, fără conflicte): testele K.G.B. cu
-  `std` + încuietorile care nu mai lasă firele să aștepte la nesfârșit pe un procesor (defect al pasului 4). QEMU `kgb-std`, `kgb`, `std-fire`, `std-fire-1`,
-  `std-hello`, `fire`, `boot`, `log`, `desktop`. `cyber_std` / `office/vendor` rămân până după pasul 6. **P6-503**: a unsprezecea predare Navigator
-  (hub `53490b2c4`), teste proprii 40 + 46; **test262 nerulat de noi** (repo nepermis sesiunii). Proba 1.6 rula pe placă de la 15:55 (`cand-708e`).
-  CI: rularea oficială (`39bb476`, `schedule`) în lucru, 12 din 42 de joburi verzi la 17:05; cea pentru vârful lui `main` pornește de la push-ul sesiunii acesteia.
+- **2026-12-16 18:35 RO** — sesiune programată, fără Adrian. **P6-TUF-89 pasul 6 unit** (`wip/tuf-std-calc` `e8767cd`, fără conflicte): foi de calcul și
+  PDF făcute în OS cu `std`. **P6-505** (`19c460d`): programele de probă `kgb-std`, `calc-std`, `pdf-std` (31 MiB) intră doar în imaginea scenariului lor;
+  initrd 16 MiB. QEMU: `calc-std`, `pdf-std`, `kgb-std`, `std-hello`, `std-fire`, `boot`, `log`, `desktop`. `cyber_std` / `office/vendor` rămân.
+  **P6-504** (`ebcc8f6`): a douăsprezecea predare Navigator (hub `f10d8287d`), teste proprii 40 + 56; **test262 nerulat de noi** (repo nepermis sesiunii).
+  Proba 1.6 rula pe placă de la 15:55 (`cand-708e`; după centru, gata cel târziu ~20:00). CI: 739 (oficială, `39bb476`) 20 din 42 de joburi verzi, niciunul
+  roșu; 743 (`ebcc8f6`, vârful cu cod) la coadă; 742 anulată de push-ul acesta.
+- 2026-12-16 16:35 RO — **P6-TUF-89 pasul 5** (K.G.B. cu `std`, `8b03755`), **P6-503** (a unsprezecea predare Navigator). Detalii: jurnal.
 - 2026-12-16 14:35 RO — **P6-502** (a zecea predare Navigator). `cand-708f` = `39bb476` (P6-501), candidat bun pe TUF: pe el merge 2.4 reluată. Detalii: jurnal.
 - **2026-12-16 12:35 RO** — sesiune programată, fără Adrian. După proba 1.6, care n-a pornit (`cand-708a`, 11:23):
   - **P6-498** (`d94c6dc`, `[candidat]`): rezerva de RAM sub 4 GiB ține cont de adunare (6 × 4 = 96 MiB, nu 72). Scenariul nou `ram-513`
@@ -119,7 +121,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
   de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
-- **Laboratorul TUF:** Funnel + releul ca serviciu pe TUF (clientul OS e gata), pagina de telefon 2.6; `std` pașii 1–5 uniți; pasul 6 (cutiile mari) e la laborator.
+- **Laboratorul TUF:** Funnel + releul ca serviciu pe TUF (clientul OS e gata), pagina de telefon 2.6; `std` pașii 1–6 uniți; urmează documentele suitei office pe `std` (5.1–5.3).
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
