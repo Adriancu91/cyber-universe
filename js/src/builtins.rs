@@ -702,6 +702,7 @@ pub fn setup(vm: &mut Vm) {
     crate::extras::setup(vm);
     crate::base64::setup(vm);
     crate::shadow::setup(vm);
+    crate::wasm::setup(vm);
     crate::selfhost::setup(vm);
 }
 
@@ -1524,6 +1525,24 @@ fn error_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId>) ->
     let o = vm.alloc(Object::new(proto, Kind::Error(trace)));
     init_error(vm, o, args)?;
     Ok(Value::Obj(o))
+}
+
+/// The errors of a namespace (`WebAssembly.CompileError`): like the NativeErrors, but not on the global object.
+pub fn error_classes(vm: &mut Vm, ns: ObjId, names: &[&str]) {
+    let (error_proto, error_ctor) = (vm.intr.error_proto, vm.intr.errors.first().map(|e| e.1));
+    for name in names {
+        let p = vm.new_object(error_proto);
+        let c = vm.make_native(name, 1, error_construct, true);
+        if let Some(o) = vm.obj_mut(c) {
+            o.proto = error_ctor;
+        }
+        value_prop(vm, c, "prototype", Value::Obj(p), false, false, false);
+        value_prop(vm, p, "constructor", Value::Obj(c), true, false, true);
+        value_prop(vm, p, "name", Value::str(name), true, false, true);
+        value_prop(vm, p, "message", Value::str(""), true, false, true);
+        value_prop(vm, ns, name, Value::Obj(c), true, false, true);
+        vm.intr.errors.push(((*name).into(), c, p));
+    }
 }
 
 fn suppressed_error_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId>) -> Res<Value> {

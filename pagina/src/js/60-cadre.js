@@ -339,6 +339,7 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   const d = S(S(s.frame).api.document), first = S(old).initial && !f.entry;
   d.feed = f.feed;
   d.maker = inherits ? from : address.startsWith('data:') ? f.by : undefined;
+  if (d.maker && d.view) S(d.view).api.onlySecure();
   d.charset = charset ?? f.charset ?? (address.startsWith('about:srcdoc') ? from.charset : 'UTF-8');
   if (f.entry) {
     // Back, Forward or again: the page finds the state it had.
@@ -388,6 +389,7 @@ function unloadWindow(w, stays = false) {
   event('PageTransitionEvent', 'pagehide', { bubbles: true, cancelable: true, persisted: stays }, w, d);
   event('Event', 'visibilitychange', { bubbles: true }, d);
   if (!stays) event('Event', 'unload', {}, w, d);
+  s.api.sendLater?.();
 }
 
 // ---- tabs opened by scripts (`window.open`); without the page engine's help (`Pagina::open_tab`) they are only asked for
@@ -588,6 +590,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
       case '[object Set]': { const c = keep(new Set()); for (const x of [...v]) c.add(copy(x, depth + 1)); return c; }
       case '[object ArrayBuffer]': if (v.detached) bad('A buffer that was given away'); { if (!v.resizable) return keep(v.slice(0)); const c = keep(new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength })); new Uint8Array(c).set(new Uint8Array(v)); return c; }
       case '[object SharedArrayBuffer]': return bad('Shared memory');
+      case '[object WebAssembly.Module]': { const c = stored ? null : newRealm.wasm(v); return c === null ? bad('A module of WebAssembly') : keep(c); }
       case '[object DataView]': return keep(new win.DataView(copy(v.buffer, depth + 1), v.byteOffset, v.byteLength));
       case '[object Promise]': case '[object WeakMap]': case '[object WeakSet]': case '[object WeakRef]': case '[object Generator]': return bad(tag);
     }
@@ -598,6 +601,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
       if (Object.hasOwn(v, 'cause')) oDefine(c, 'cause', { value: copy(v.cause, depth + 1), writable: true, configurable: true });
       return c;
     }
+    if (tag.startsWith('[object WebAssembly.')) bad(tag);
     const c = keep({});
     for (const k of Object.keys(v)) { const x = copy(v[k], depth + 1); if (k in c) oDefine(c, k, { value: x, writable: true, enumerable: true, configurable: true }); else c[k] = x; }
     return c;

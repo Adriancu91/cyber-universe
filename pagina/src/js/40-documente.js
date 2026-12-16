@@ -256,8 +256,8 @@ class Document extends Node {
   get scrollingElement() { return this.documentElement; }
   get fullscreenEnabled() { D(this); return false; }
   get fullscreenElement() { D(this); return null; }
-  elementFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); D(this); return wrap(hHit(+x, +y)[0] ?? null); }
-  elementsFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); D(this); return wrapAll(hHit(+x, +y)); }
+  elementFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); return hitsFrom(D(this), x, y)[0] ?? null; }
+  elementsFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); return hitsFrom(D(this), x, y); }
   getSelection() { return D(this).view ? selection : null; }
   open(...a) {
     const s = D(this);
@@ -294,6 +294,8 @@ function openForWriting(s) {
     const h = tabHolder(s.view);
     if (h.going) { X.frames.delete(h.going.id); h.going.stop?.(); h.going = null; }
     planRefresh(s);
+    // (What is written now may have a `<meta http-equiv=refresh>` of its own.)
+    s.planned = false; s.refresh = undefined;
   }
   // Nobody in the old page hears anything any more.
   const deaf = (x) => { for (const l of x.listeners ?? []) l.removed = true; x.listeners = null; x.handlers = undefined; };

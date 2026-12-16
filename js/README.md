@@ -2,14 +2,14 @@
 
 - **De unde vine:** îl scrie agentul **Navigator** în hub (`Adriancu91/Cyber-hub`, dosarul `navigator/js/`), de la zero,
   după standardul ECMA-262. Sesiunea OS îl copiază aici la fiecare PREDARE, **neschimbat** (afară de acest README).
-  Copia de acum: hub `b312797f3` (a treisprezecea predare; test262 48 954 / 48 974 după Navigator, nerulat de noi), unită în P6-508 (16 dec 2026);
-  înainte: `53490b2c4` (a unsprezecea), P6-503; `1da6f8b0b` (a zecea), P6-502; `293b2b52c` (a noua), P6-493; `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
+  Copia de acum: hub `ebab16237` (a paisprezecea predare; test262 48 954 / 48 974 după Navigator, nerulat de noi), unită în P6-511 (17 dec 2026);
+  înainte: `b312797f3` (a treisprezecea), P6-508; `53490b2c4` (a unsprezecea), P6-503; `1da6f8b0b` (a zecea), P6-502; `293b2b52c` (a noua), P6-493; `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
   Nu se modifică aici: o reparație se cere agentului Navigator (în hub, la C-199), ca predarea următoare să o aducă.
 - **Ce face:** parserul (scripturi și module), compilatorul la cod intermediar și mașina cu cadre explicite (buget de
   pași, limită de adâncime, limită de memorie: un script stricat nu poate opri gazda), obiectele de bază ale limbajului
   (clase, generatoare, `async`, `Promise`, `Map` / `Set`, `JSON`, `RegExp` cu tabele Unicode 17, `Date`, `Math`,
   tablourile tipate, `BigInt`, `Proxy`, modulele cu `import()` / `import defer`, `ShadowRealm`, `Temporal` și `Date` cu fusurile orare reale (IANA 2026f),
-  `normalize`, `SharedArrayBuffer` cu `Atomics.wait` …). Detaliile: `docs/ARHITECTURA.md`; progresul pe test262: `PROGRES.md`.
+  `normalize`, `SharedArrayBuffer` cu `Atomics.wait`, `WebAssembly` …). Detaliile: `docs/ARHITECTURA.md`; progresul pe test262: `PROGRES.md`.
 - **De ce depinde:** de nimic (`[dependencies]` gol); `no_std` + `alloc`, Rust nightly, ținta `x86_64-unknown-none`.
   Gazda (ceasul, numerele la întâmplare, modulele, `print`, obiectele DOM la N3b) se leagă prin trăsătura `Host`.
 - **Încă nelegat** de navigatorul din OS (`web/`) și de nucleu: legarea de pagină e N3b, la nota centrului.

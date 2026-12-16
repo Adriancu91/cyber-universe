@@ -293,6 +293,8 @@ pub struct Intrinsics {
     /// Duration, PlainDate, PlainTime, PlainDateTime, PlainYearMonth, PlainMonthDay, Instant, ZonedDateTime.
     pub temporal_protos: Vec<Option<ObjId>>,
     pub throw_type_error: Option<ObjId>,
+    /// The prototypes of the objects of WebAssembly (`wasm`).
+    pub wasm: [Option<ObjId>; 8],
     pub eval: Option<ObjId>,
 }
 
@@ -361,6 +363,8 @@ pub struct Vm {
     pub template_cache: Vec<(usize, ObjId)>,
     /// Extra GC roots held by native code.
     pub roots: Vec<Value>,
+    /// What all WebAssembly modules share.
+    pub wasm: crate::wasm::exec::Store,
     /// Stands in for a missing object (never reached by valid ids).
     dead: Object,
     /// The native function being run (so it can read its own data).
@@ -515,6 +519,7 @@ impl Vm {
             gc_after: GC_MIN,
             template_cache: Vec::new(),
             roots: Vec::new(),
+            wasm: Default::default(),
             dead: Object::new(None, Kind::Ordinary),
             current_native: None,
             k_length: PropKey::from_str("length"),
@@ -681,6 +686,7 @@ impl Vm {
         v.extend(i.ta_ctors.iter().copied());
         v.extend(i.ta_protos.iter().copied());
         v.extend(i.temporal_protos.iter().copied());
+        v.extend(i.wasm);
         for (_, a, b) in &i.errors {
             v.push(Some(*a));
             v.push(Some(*b));
@@ -5913,6 +5919,14 @@ impl Vm {
         }
     }
 
+    /// The same for a module of WebAssembly: the prelude's function is called with undefined and "wasm".
+    pub fn may_compile_wasm(&mut self) -> Res<()> {
+        match self.guards.get(&self.global).copied() {
+            Some(Some(f)) => self.call(&Value::Obj(f), Value::Undefined, &[Value::Undefined, Value::str("wasm")]).map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+
     /// Indirect eval and other global code from a string (the Function constructor): runs to completion.
     pub fn eval_global(&mut self, text: impl Into<crate::lexer::Source>, strict: bool) -> Res<Value> {
         let ctx = crate::parser::EvalCtx { strict, ..Default::default() };
@@ -6920,6 +6934,7 @@ impl Vm {
         }
         vals.extend(self.roots.iter().cloned());
         vals.extend(self.last_thrown.iter().cloned());
+        self.wasm.roots(&mut vals);
         vals.extend(self.imports.iter().filter(|x| !self.released.contains(&x.realm)).map(|x| x.promise()));
         vals.extend(self.sheet_maker.map(Value::Obj));
         vals.extend(self.kept.iter().copied().map(Value::Obj));
@@ -7373,6 +7388,7 @@ pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
 fn sees_through(f: NativeFn) -> bool {
     let is = |g: NativeFn| core::ptr::fn_addr_eq(f, g);
     is(crate::builtins::fn_call) || is(crate::builtins::fn_apply) || is(crate::builtins::reflect_apply) || is(checkpoint) || is(nested_script)
+        || is(crate::wasm::call_export)
 }
 
 /// `script(text, global)`: runs a Script in the realm of that global object (`importScripts`).

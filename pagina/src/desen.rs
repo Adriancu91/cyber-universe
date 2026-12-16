@@ -48,7 +48,7 @@ pub fn inverse(m: &Matrix) -> Option<Matrix> {
 // ---- paths
 
 #[derive(Clone, Copy)]
-enum Seg {
+pub(crate) enum Seg {
     Move(Point),
     Line(Point),
     Quad(Point, Point),
@@ -59,7 +59,7 @@ enum Seg {
 /// A path; the points are where they were put (already transformed, for the path of a canvas).
 #[derive(Clone, Default)]
 pub struct Path {
-    segs: Vec<Seg>,
+    pub(crate) segs: Vec<Seg>,
     /// Where the open subpath began, and where it is now.
     begin: Point,
     now: Option<Point>,
@@ -456,6 +456,18 @@ impl Path {
     fn polygons(&self) -> Vec<Vec<Point>> {
         self.lines(1.0).into_iter().map(|l| l.points).collect()
     }
+    /// Is the point on its stroke?
+    pub fn stroke_holds(&self, p: Point, pen: &Pen) -> bool {
+        inside(&stroke(self, pen, &SAME), p, false)
+    }
+    /// The rectangle around its stroke, seen through `m`.
+    pub fn stroke_bounds(&self, pen: &Pen, m: &Matrix) -> Option<[f64; 4]> {
+        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for p in stroke(self, pen, &SAME).iter().flatten().map(|p| at(m, *p)) {
+            b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+        }
+        (b[0] <= b[2]).then_some(b)
+    }
     /// Is the point in it, or on its edge?
     pub fn holds(&self, p: Point, even: bool) -> bool {
         inside(&self.polygons(), p, even)
@@ -484,6 +496,10 @@ fn svg_number(b: &[u8], i: &mut usize, flag: bool) -> Option<f64> {
         *i += 1;
     }
     if b.get(*i) == Some(&b'.') {
+        // ("5." is not a number.)
+        if !digit(*i + 1) {
+            return None;
+        }
         *i += 1;
         while digit(*i) {
             *i += 1;
@@ -1812,6 +1828,8 @@ pub struct Drawings {
     pub canvases: BTreeMap<u32, Canvas>,
     pub pictures: BTreeMap<u32, Rc<Picture>>,
     pub paths: BTreeMap<u32, Path>,
+    /// The paths of SVG elements measured last, by their text.
+    pub traces: Vec<(alloc::string::String, Path, Option<crate::traseu::Measured>)>,
     last: u32,
 }
 

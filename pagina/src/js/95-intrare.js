@@ -117,6 +117,9 @@ function userClick(target, x, y, button, kind = 'mouse') {
 function focusFrom(target) {
   for (let n = target; n !== null; n = eventParentNode(n)) {
     const s = S(n);
+    // (A host that hands the focus on does it for a press anywhere on it; a slot has no place of its own.)
+    if (s.shadow && S(s.shadow).delegatesFocus) { const a = docState(s).active; if ((a && connected(a) && includesShadow(S(s.shadow), a)) || focusInside(s) !== null) { focusElement(s); return; } continue; }
+    if (s.local === 'slot' && s.ns === HTML && /^(?:|contents|inline)$/.test(hStyle(s.id, 'display') ?? '')) continue;
     if (s.k === ELEMENT && (focusable(s) || hAttr(s.id, 'tabindex') !== null || hAttr(s.id, 'contenteditable') !== null)) { focusElement(s); return; }
     if (s.k === ELEMENT && s.local === 'label' && s.ns === HTML) return;
   }
@@ -179,6 +182,8 @@ function inputKey(type, key, code) {
   if (pointer.mods.ctrlKey || pointer.mods.metaKey || pointer.mods.altKey) return true;
   if (typed) { const c = key === 'Enter' ? 13 : key.codePointAt(0); if (!fire('keypress', { charCode: c, keyCode: c, which: c })) return false; }
   const t = target();
+  // (Behind an open dialog nothing has the focus: the key still closes it.)
+  if (key === 'Escape') { closeTop(d); return true; }
   if (!branded(t) || S(t).k !== ELEMENT) return true;
   keyDefault(S(t), t, key);
   return true;

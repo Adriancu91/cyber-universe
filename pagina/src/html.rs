@@ -90,6 +90,18 @@ const BREAKOUT: &[&str] = &[
 ];
 /// Elements that stop the search for an open element ("in scope").
 const SCOPE: &[&str] = &["applet", "caption", "html", "table", "td", "th", "marquee", "object", "select", "template"];
+/// HTML 13.2.6.1, "adjust SVG attributes"
+const SVG_ATTRS: &[&str] = &[
+    "attributeName", "attributeType", "baseFrequency", "baseProfile", "calcMode", "clipPathUnits", "diffuseConstant",
+    "edgeMode", "filterUnits", "glyphRef", "gradientTransform", "gradientUnits", "kernelMatrix", "kernelUnitLength",
+    "keyPoints", "keySplines", "keyTimes", "lengthAdjust", "limitingConeAngle", "markerHeight", "markerUnits",
+    "markerWidth", "maskContentUnits", "maskUnits", "numOctaves", "pathLength", "patternContentUnits",
+    "patternTransform", "patternUnits", "pointsAtX", "pointsAtY", "pointsAtZ", "preserveAlpha", "preserveAspectRatio",
+    "primitiveUnits", "refX", "refY", "repeatCount", "repeatDur", "requiredExtensions", "requiredFeatures",
+    "specularConstant", "specularExponent", "spreadMethod", "startOffset", "stdDeviation", "stitchTiles",
+    "surfaceScale", "systemLanguage", "tableValues", "targetX", "targetY", "textLength", "viewBox", "viewTarget",
+    "xChannelSelector", "yChannelSelector", "zoomAndPan",
+];
 const SVG_NAMES: &[&str] = &[
     "altGlyph", "altGlyphDef", "altGlyphItem", "animateColor", "animateMotion", "animateTransform", "clipPath", "feBlend", "feColorMatrix",
     "feComponentTransfer", "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feDropShadow", "feFlood",
@@ -1083,11 +1095,7 @@ fn foreign_attr<P: Pagina>(p: &mut P, n: Node, ns: &str, k: &str, v: &str) {
         }
     }
     let k = match k {
-        "viewbox" if ns == SVG_NS => "viewBox",
-        "preserveaspectratio" if ns == SVG_NS => "preserveAspectRatio",
-        "gradientunits" if ns == SVG_NS => "gradientUnits",
-        "gradienttransform" if ns == SVG_NS => "gradientTransform",
-        "patternunits" if ns == SVG_NS => "patternUnits",
+        k if ns == SVG_NS => SVG_ATTRS.iter().find(|s| s.eq_ignore_ascii_case(k)).copied().unwrap_or(k),
         "definitionurl" if ns == MATHML_NS => "definitionURL",
         k => k,
     };

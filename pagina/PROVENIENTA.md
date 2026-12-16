@@ -52,3 +52,6 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-16 | `src/js/89-animatii.js` | W3C Web Animations 1, CSS Easing 2, CSS Transforms 1 (cum se desface o matrice) | W3C | algoritmii |
 | 2026-12-16 | ajutoarele rulatorului de teste: poze PNG și GIF (`png.rs`), litere TrueType (`litere.rs`) | PNG 1.2, GIF89a, specificația OpenType | publice | formatele; nu intră în navigator |
 | 2026-12-16 | probele cu Chart.js, ECharts, uPlot, lightweight-charts | pachetele publice npm | MIT; Apache-2.0 | doar rulate, ca pagini de probă; nimic copiat în hub |
+| 2026-12-16 | `src/js/34-svg.js`, `35-svg-text.js`, `src/traseu.rs` (obiectele SVG) | W3C SVG 2, SVG Paths, Filter Effects 1 (numele și atributele filtrelor), CSS Transforms 1 | W3C Document License | regulile și tabelele de atribute; lungimea unei curbe se socotește cu metoda Gauss–Legendre (matematică generală, scrisă de noi) |
+| 2026-12-16 | `src/js/36-smil.js` (animațiile scrise în SVG) | W3C SVG Animations 2, SMIL 3.0 (timpii și evenimentele) | W3C Document License | algoritmii |
+| 2026-12-16 | `fetchLater`, `textStream` (`70-retea.js`); sloturile (`30-elemente.js`) | WHATWG Fetch („deferred fetching”), DOM 4.2.2 | CC BY 4.0 | algoritmii |

@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-510**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-513**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,8 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-511** (C-199, a paisprezecea PREDARE Navigator, hub `ebab16237`) `js/` + `pagina/` la zi (`WebAssembly`, desenele SVG din scripturi,
+  animațiile SVG, `fetchLater`); teste proprii 50 + 66. test262 nerulat de noi. Nelegate de `web/`. Plan: `docs/plans/P6-511.md`.
 - [x] **P6-509** (roșu pe bancul TUF, `e598741` și `bbbfde1`) repornirea de la distanță așteaptă ca telefonul să primească răspunsul (cel mult 5 s);
   `inregistrare <secunde>` dă exact atâtea secunde. QEMU `telecomanda-reporneste`, `inregistrare`, `telecomanda`, `-releu`, `-fereastra`. Plan: `docs/plans/P6-509.md`.
 - [x] **P6-506** (C-201, nota centrului 16 dec 20:25 a; PLAN-OS 1.6) după antrenarea lungă OS-ul s-a oprit înainte de raport. Cauza probabilă,

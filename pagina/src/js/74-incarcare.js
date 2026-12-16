@@ -490,7 +490,7 @@ function preloadLink(s, d) {
 }
 /** A picture that is not an `<img>`: the poster of a film, a button, one in an SVG. */
 function otherPicture(s) {
-  const src = s.local === 'video' ? hAttr(s.id, 'poster') : s.local === 'input' ? (inputType(s) === 'image' ? hAttr(s.id, 'src') : null) : s.ns === SVG ? hAttr(s.id, 'href') ?? hAttrNs(s.id, 'http://www.w3.org/1999/xlink', 'href') : null, d = docState(s);
+  const src = s.local === 'video' ? hAttr(s.id, 'poster') : s.local === 'input' ? (inputType(s) === 'image' ? hAttr(s.id, 'src') : null) : s.ns === SVG ? svgAttr(s, 'href') : null, d = docState(s);
   s.pictureStop?.();
   s.pictureStop = undefined;
   if (!src || !d.view || S(d.view).dead) return;

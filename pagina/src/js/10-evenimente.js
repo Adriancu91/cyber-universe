@@ -468,14 +468,16 @@ function dispatch(s, target, event, targetOverride) {
       e.phase = e.path[i].shadowTarget !== null ? AT_TARGET : CAPTURING_PHASE;
       invoke(e, event, i, true);
     }
+    let seen = original;
     for (let i = 0; i < e.path.length; i++) {
       if (e.path[i].shadowTarget !== null) e.phase = AT_TARGET;
       else { if (!e.bubbles) continue; e.phase = BUBBLING_PHASE; }
       invoke(e, event, i, false);
+      seen = e.path[i]?.related ?? null;
     }
     e.phase = NONE; e.current = null; e.path = [];
     e.dispatching = false; e.stop = false; e.stopNow = false;
-    if (original !== undefined) e.relatedTarget = original;
+    if (original !== undefined) e.relatedTarget = seen;
     if (clear) { e.target = null; if (original !== undefined) e.relatedTarget = null; }
     if (activation !== null) {
       if (!e.canceled) runActivation(S(activation), activation, event, undo);
@@ -556,7 +558,7 @@ const GLOBAL_HANDLERS = ('abort auxclick beforeinput beforematch beforetoggle bl
   'lostpointercapture touchstart touchend touchmove touchcancel command').split(' ');
 const WINDOW_HANDLERS = ('afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pagereveal pageshow pageswap popstate rejectionhandled storage ' +
   'unhandledrejection unload').split(' ');
-const HANDLER_EVENT = { webkitanimationend: 'webkitAnimationEnd', webkitanimationiteration: 'webkitAnimationIteration', webkitanimationstart: 'webkitAnimationStart', webkittransitionend: 'webkitTransitionEnd' };
+const HANDLER_EVENT = { begin: 'beginEvent', end: 'endEvent', repeat: 'repeatEvent', webkitanimationend: 'webkitAnimationEnd', webkitanimationiteration: 'webkitAnimationIteration', webkitanimationstart: 'webkitAnimationStart', webkittransitionend: 'webkitTransitionEnd' };
 /** Body and frameset share these with the window. */
 const REFLECTED_ON_WINDOW = new Set(['blur', 'error', 'focus', 'load', 'resize', 'scroll', ...WINDOW_HANDLERS]);
 

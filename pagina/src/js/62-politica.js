@@ -178,23 +178,27 @@ function inlineStops(d, el, type, source) {
   }
   return stop;
 }
-/** "Ensure CSP does not block string compilation", for this window (or worker). */
-function compileStops(source) {
+/** "Ensure CSP does not block string compilation", for this window (or worker); `wasm` = a module of WebAssembly. */
+function compileStops(source, wasm = false) {
   const d = S(document);
   if (d.csp === undefined) return false;
   let stop = false;
   for (const x of d.csp) {
     const list = x.dirs['script-src'] ?? x.dirs['default-src'];
     if (list === undefined) continue;
-    const hashes = list.map((y) => /^'eval-sha(256|384|512)-([A-Za-z0-9+/_-]+={0,2})'$/i.exec(y)).filter(Boolean);
+    if (wasm && keyword(list, "'wasm-unsafe-eval'")) continue;
+    const hashes = wasm ? [] : list.map((y) => /^'eval-sha(256|384|512)-([A-Za-z0-9+/_-]+={0,2})'$/i.exec(y)).filter(Boolean);
     if (hashes.length ? hashes.some((h) => sumOf(source, h[1]) === plainBase64(h[2])) : keyword(list, "'unsafe-eval'")) continue;
-    violated(d, x, 'script-src', list, 'eval', null, source);
+    violated(d, x, 'script-src', list, wasm ? 'wasm-eval' : 'eval', null, wasm ? '' : source);
     if (!x.report) stop = true;
   }
   return stop;
 }
 /** The engine asks before `eval` and `new Function` (not for the prelude's own work: `X.compiling`). */
-function mayCompile(source) { if (!X.compiling && compileStops(source)) throw new EvalError('The policy of this page does not let a text become a program (unsafe-eval)'); }
+function mayCompile(source, kind) {
+  if (kind === 'wasm') { if (compileStops('', true)) throw new WebAssembly.CompileError('The policy of this page does not let a module of WebAssembly run (wasm-unsafe-eval)'); return; }
+  if (!X.compiling && compileStops(source)) throw new EvalError('The policy of this page does not let a text become a program (unsafe-eval)');
+}
 
 /** May the page go to `u`: for `javascript:` addresses, and for forms (`form`). `d` = the document that asks; `el` = the frame. */
 function goingStops(d, u, form = false, el = null, hops = 0, first = u) {

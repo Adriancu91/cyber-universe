@@ -84,6 +84,8 @@ pub struct Buf {
     pub max: Option<usize>,
     /// An immutable ArrayBuffer (proposal): never written, resized or detached.
     pub immutable: bool,
+    /// The bytes of a WebAssembly memory: not to be detached or resized by scripts.
+    pub locked: bool,
 }
 
 impl Buf {
@@ -376,7 +378,7 @@ fn allocate_buffer(vm: &mut Vm, nt: Option<ObjId>, len: f64, max: Option<f64>, s
     } else {
         None
     };
-    let b = Buf { data, mem, detached: false, max, immutable: false };
+    let b = Buf { data, mem, detached: false, max, immutable: false, locked: false };
     Ok(vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(b)))))
 }
 
@@ -384,13 +386,13 @@ fn allocate_buffer(vm: &mut Vm, nt: Option<ObjId>, len: f64, max: Option<f64>, s
 pub fn shared_object(vm: &mut Vm, mem: SharedBlock) -> ObjId {
     let max = mem.max();
     let proto = vm.intr.sab_proto;
-    vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(Buf { data: Vec::new(), mem: Some(mem), detached: false, max, immutable: false }))))
+    vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(Buf { data: Vec::new(), mem: Some(mem), detached: false, max, immutable: false, locked: false }))))
 }
 
 /// An ArrayBuffer with these bytes (from the host).
 pub fn bytes_object(vm: &mut Vm, data: Vec<u8>) -> ObjId {
     let proto = vm.intr.arraybuffer_proto;
-    vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(Buf { data, mem: None, detached: false, max: None, immutable: false }))))
+    vm.alloc(Object::new(proto, Kind::ArrayBuffer(Box::new(Buf { data, mem: None, detached: false, max: None, immutable: false, locked: false }))))
 }
 
 /// A new %ArrayBuffer% of `len` bytes.
@@ -424,6 +426,7 @@ pub fn detach(vm: &mut Vm, b: &Value) -> Res<()> {
     let Value::Obj(o) = b else { return vm.type_error("not an ArrayBuffer") };
     match buf_mut(vm, *o) {
         Some(x) if x.immutable => vm.type_error("Cannot detach an immutable ArrayBuffer"),
+        Some(x) if x.locked => vm.type_error("Cannot detach the buffer of a WebAssembly memory"),
         Some(x) if !x.shared() => {
             x.data = Vec::new();
             x.detached = true;
@@ -564,6 +567,9 @@ pub fn ab_resize(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
     if n > max as f64 {
         return vm.throw("RangeError", "new length exceeds maxByteLength");
     }
+    if buf_ref(vm, b).is_some_and(|x| x.locked && (n < x.len() as f64 || n as u64 % 65536 != 0)) {
+        return vm.throw("RangeError", "a WebAssembly memory grows by whole pages");
+    }
     let data = create_block(vm, n)?;
     if let Some(x) = buf_mut(vm, b) {
         let mut d = data;
@@ -678,6 +684,9 @@ fn copy_and_detach(vm: &mut Vm, t: Value, args: &[Value], mode: u8) -> Res<Value
     }
     if is_immutable(vm, b) {
         return vm.type_error("Cannot transfer an immutable ArrayBuffer");
+    }
+    if buf_ref(vm, b).is_some_and(|x| x.locked) {
+        return vm.type_error("Cannot transfer the buffer of a WebAssembly memory");
     }
     let max = if mode == 1 { buf_ref(vm, b).and_then(|x| x.max).map(|m| m as f64) } else { None };
     let nb = allocate_buffer(vm, None, new_len, max, false)?;

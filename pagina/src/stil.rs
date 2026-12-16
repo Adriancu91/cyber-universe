@@ -84,6 +84,30 @@ fn declarations(t: &str) -> Vec<Decl> {
                     add(&format!("{k}-{side}"), at(i));
                 }
             }
+            "font" => {
+                // style weight size/line-height family
+                let mut rest = v;
+                let sized = |w: &str| w.starts_with(|c: char| c.is_ascii_digit() || c == '.');
+                let (mut style, mut weight) = ("normal", "400");
+                while let Some((w, r)) = rest.split_once(char::is_whitespace) {
+                    if sized(w) && !(w.len() == 3 && w.ends_with("00") && sized(r.trim_start())) {
+                        let (size, line) = w.split_once('/').unwrap_or((w, "normal"));
+                        add("font-size", size);
+                        add("line-height", line);
+                        add("font-family", r.trim());
+                        break;
+                    }
+                    match w {
+                        "italic" | "oblique" => style = w,
+                        "bold" => weight = "700",
+                        w if sized(w) => weight = w,
+                        _ => {}
+                    }
+                    rest = r.trim_start();
+                }
+                add("font-style", style);
+                add("font-weight", weight);
+            }
             "background" => {
                 let image = v.split_ascii_whitespace().find(|w| w.starts_with("url("));
                 add("background-image", image.unwrap_or("none"));
@@ -118,7 +142,18 @@ fn rules(t: &str, out: &mut Vec<Rule>, depth: u32) {
     }
 }
 
-const INHERITED: &[&str] = &["color", "visibility", "cursor", "direction", "font-family", "font-size", "font-style", "font-weight", "letter-spacing", "line-height", "list-style-type", "pointer-events", "text-align", "text-indent", "text-transform", "white-space", "word-spacing"];
+/// Attributes of SVG elements that count as rules of no weight (SVG 2, 6.6).
+const FROM_ATTRS: &[&str] = &[
+    "clip-path", "clip-rule", "color", "color-interpolation", "cursor", "direction", "display", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "filter", "flood-color",
+    "flood-opacity", "font-family", "font-size", "font-style", "font-weight", "image-rendering", "letter-spacing", "lighting-color", "marker-end", "marker-mid", "marker-start", "mask",
+    "opacity", "overflow", "paint-order", "pointer-events", "shape-rendering", "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap",
+    "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-decoration", "text-rendering", "unicode-bidi", "vector-effect", "visibility", "white-space",
+    "word-spacing", "writing-mode",
+];
+const INHERITED: &[&str] = &[
+    "clip-rule", "color-interpolation", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "image-rendering", "marker-end", "marker-mid", "marker-start", "paint-order", "shape-rendering",
+    "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-rendering", "word-spacing", "writing-mode",
+    "color", "visibility", "cursor", "direction", "font-family", "font-size", "font-style", "font-weight", "letter-spacing", "line-height", "list-style-type", "pointer-events", "text-align", "text-indent", "text-transform", "white-space", "word-spacing"];
 
 impl Styles {
     fn sheet(&mut self, t: &str) -> Rc<Vec<Rule>> {
@@ -166,7 +201,8 @@ impl Styles {
         let mut asked = property.to_string();
         let mut above = false;
         while let Some(x) = at.filter(|x| p.kind(*x) == Some(NodeKind::Element)) {
-            let mut best: Option<((bool, bool, (u32, u32, u32)), &str)> = None;
+            let given = if p.namespace(x) == SVG_NS && !matches!(p.local_name(x), "animate" | "set" | "animateTransform" | "animateMotion") && FROM_ATTRS.contains(&asked.as_str()) { attr(p, x, &asked).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) } else { None };
+            let mut best: Option<((bool, bool, (u32, u32, u32)), &str)> = given.as_deref().map(|v| ((false, false, (0, 0, 0)), v));
             for r in sheets.iter().flat_map(|s| s.iter()) {
                 if !r.decls.iter().any(|d| d.0 == asked) {
                     continue;
@@ -195,6 +231,19 @@ impl Styles {
                     asked = "color".into();
                     continue;
                 }
+                Some(v) if asked == "font-size" => {
+                    let n = |s: &str| s.parse::<f64>().ok();
+                    let (k, rest) = match (v.strip_suffix("em").filter(|v| !v.ends_with('r')).and_then(n), v.strip_suffix('%').and_then(n)) {
+                        (Some(k), _) => (k, true),
+                        (_, Some(k)) => (k / 100.0, true),
+                        _ => (1.0, false),
+                    };
+                    if !rest {
+                        return Some(if let Some(k) = v.strip_suffix("rem").and_then(n) { format!("{}px", k * 16.0) } else if let Some(k) = n(v) { format!("{k}px") } else { value(property, v) });
+                    }
+                    let up = p.parent(x).filter(|u| p.kind(*u) == Some(NodeKind::Element)).and_then(|u| self.computed(p, u, "font-size"));
+                    return Some(format!("{}px", k * up.and_then(|t| n(t.trim_end_matches("px"))).unwrap_or(16.0)));
+                }
                 Some(v) => return Some(value(property, v)),
                 None if inherits => {}
                 None if above => return initial(p, x, property),
@@ -220,7 +269,7 @@ fn text_of<P: Pagina>(p: &P, el: Node) -> String {
 }
 
 fn value(property: &str, v: &str) -> String {
-    if property.ends_with("color") {
+    if property.ends_with("color") || matches!(property, "fill" | "stroke") {
         if let Some(c) = color(v) {
             return c;
         }
@@ -268,6 +317,19 @@ fn initial<P: Pagina>(p: &P, el: Node, property: &str) -> Option<String> {
                 | "header" | "hgroup" | "hr" | "html" | "legend" | "listing" | "main" | "menu" | "nav" | "ol" | "optgroup" | "option" | "p" | "plaintext" | "pre" | "search" | "section" | "summary" | "ul" | "xmp" => "block",
                 _ => "inline",
             },
+            "fill" => "rgb(0, 0, 0)",
+            "stroke" | "clip-path" | "mask" | "filter" | "marker-start" | "marker-mid" | "marker-end" | "stroke-dasharray" | "vector-effect" => "none",
+            "fill-rule" | "clip-rule" => "nonzero",
+            "fill-opacity" | "stroke-opacity" | "stop-opacity" | "flood-opacity" => "1",
+            "stroke-width" => "1px",
+            "stroke-dashoffset" => "0px",
+            "stroke-linecap" => "butt",
+            "stroke-linejoin" => "miter",
+            "stroke-miterlimit" => "4",
+            "text-anchor" => "start",
+            "pointer-events" => "auto",
+            "stop-color" | "flood-color" => "rgb(0, 0, 0)",
+            "lighting-color" => "rgb(255, 255, 255)",
             _ if property.starts_with("margin-") || property.starts_with("padding-") => "0px",
             _ => return None,
         }

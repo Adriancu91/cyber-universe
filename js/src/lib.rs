@@ -45,6 +45,7 @@ mod parser_expr;
 pub mod regexp;
 mod regexp_builtins;
 mod regex_exec;
+mod wasm;
 mod casefold_table;
 mod unicode_props;
 mod unicode_tables;
@@ -325,7 +326,7 @@ impl<H: Host> Engine<H> {
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
         self.vm.tracks_rejections = true;
-        let tools: [(&str, u32, vm::NativeTool); 26] = [
+        let tools: [(&str, u32, vm::NativeTool); 27] = [
             ("checkpoint", 0, vm::checkpoint),
             ("here", 0, vm::here),
             ("tag", 0, vm::tag),
@@ -352,6 +353,7 @@ impl<H: Host> Engine<H> {
             ("branded", 1, vm::branded),
             ("waiting", 3, vm::waiting),
             ("charge", 1, vm::charge_many),
+            ("wasm", 1, wasm::copy_module),
         ];
         for (name, length, f) in tools {
             let f = self.vm.make_native(name, length, f, false);

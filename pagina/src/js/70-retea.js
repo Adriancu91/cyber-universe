@@ -349,6 +349,7 @@ function parseMultipart(bytes, mark) {
   for (;;) {
     i += sep.length;
     if (t.startsWith('--', i)) return out;
+    while (t[i] === ' ' || t[i] === '\t') i++;
     if (!t.startsWith('\r\n', i)) return null;
     const h = t.indexOf('\r\n\r\n', i), e = h < 0 ? -1 : t.indexOf(`\r\n${sep}`, h + 2);
     if (e < 0) return null;
@@ -546,30 +547,7 @@ class ReadableStream {
     if (mode !== undefined) { if (str(mode) !== 'byob') throw new TypeError('Bad mode'); return new ReadableStreamBYOBReader(this); }
     return new ReadableStreamDefaultReader(this);
   }
-  tee() {
-    const st = streamArg(this);
-    if (st.reader) throw new TypeError('The stream is locked');
-    const reader = this.getReader(), outs = [], gone = [false, false], why = [], end = Promise.withResolvers();
-    let reading = false, again = false;
-    const pull = () => {
-      if (reading) { again = true; return; }
-      reading = true;
-      streamRead(st).then(({ value, done }) => {
-        again = false;
-        outs.forEach((o, i) => { if (gone[i]) return; if (done) endReadable(o); else if (o.state === 'readable') streamAdd(o, st.octets && i === 1 && !gone[0] ? value.slice() : value); });
-        reading = false;
-        if (done) { if (!gone[0] || !gone[1]) end.resolve(undefined); } else if (again) pull();
-      }, () => { reading = false; });
-    };
-    reader.closed.catch((e) => { for (const o of outs) streamError(o, e); if (!gone[0] || !gone[1]) end.resolve(undefined); });
-    const list = [0, 1].map((i) => {
-      const o = oCreate(ReadableStream.prototype);
-      outs.push(newStream(o, { pull, cancel: (r) => { gone[i] = true; why[i] = r; if (gone[0] && gone[1]) end.resolve(streamCancel(st, why)); return end.promise; }, mark: st.octets ? 0 : 1, bytes: st.octets }));
-      return o;
-    });
-    Promise.resolve().then(() => { for (const o of outs) { o.started = true; streamPull(o); } });
-    return list;
-  }
+  tee() { return teeStream(this, false); }
   async *values(options = undefined) {
     const keep = !!dict(options).preventCancel, r = this.getReader();
     let finished = false;
@@ -710,8 +688,7 @@ function bodyMembers(C, typeOf) {
     if (bodyUsed(s) || (stream && S(stream).reader)) throw new TypeError('The body was already read');
     if (s.body === null) return make(new Uint8Array(0), s);
     s.used = true;
-    const signal = s.signal && S(s.signal);
-    if (signal && signal.aborted) throw signal.reason;
+    if (s.body.error) throw s.body.error;
     let bytes;
     if (stream) bytes = await readAll(stream); else bytes = s.body.bytes;
     if (s.body.error) throw s.body.error;
@@ -721,7 +698,7 @@ function bodyMembers(C, typeOf) {
     get body() {
       const s = S(this);
       if (s.body === null) return null;
-      if (!s.bodyStream) { const used = s.used; s.bodyStream = s.body.stream ?? byteStream(() => { if (s.body.error) throw s.body.error; return s.body.bytes; }); if (used) { const r = S(s.bodyStream); r.disturbed = true; streamClose(r); } }
+      if (!s.bodyStream) { const used = s.used; s.bodyStream = s.body.stream ?? byteStream(() => { if (s.body.error) throw s.body.error; return s.body.bytes; }); if (used && !S(s.bodyStream).reader) { const r = S(s.bodyStream); s.bodyStream.getReader(); r.disturbed = true; streamClose(r); } }
       return s.bodyStream;
     },
     get bodyUsed() { const s = S(this); return s.body !== null && bodyUsed(s); },
@@ -730,6 +707,13 @@ function bodyMembers(C, typeOf) {
     bytes() { return consume(this, (b) => b.slice()); },
     json() { return consume(this, (b) => JSON.parse(utf8Text(b).replace(/^\ufeff/, ''))); },
     text() { return consume(this, (b) => utf8Text(b).replace(/^\ufeff/, '')); },
+    /** The text, as it comes. */
+    textStream() {
+      const s = S(this), b = this.body;
+      if (b === null) return byteStream(() => new Uint8Array(0)).pipeThrough(new win.TextDecoderStream());
+      if (bodyUsed(s) || S(b).reader) throw new TypeError('The body was already read');
+      return b.pipeThrough(new win.TextDecoderStream());
+    },
     formData() {
       return consume(this, (b, s) => {
         const t = typeOf(s) ?? '', essence = lower(t.split(';')[0].trim());
@@ -816,6 +800,7 @@ class Request {
     s.headers = newHeaders(s.mode === 'no-cors' ? 'request-no-cors' : 'request');
     const given = d.headers !== undefined ? d.headers : null;
     if (given !== null) fillHeaders(S(s.headers), given); else if (from) for (const [k, v] of S(from.headers).list) appendHeader(S(s.headers), k, v);
+    if (d.duplex !== undefined && str(d.duplex) !== 'half') throw new TypeError('duplex must be "half"');
     const body = d.body;
     if (((body !== undefined && body !== null) || (from && from.body !== null && body === undefined)) && (s.method === 'GET' || s.method === 'HEAD')) throw new TypeError(`A ${s.method} request cannot have a body`);
     if (body !== undefined && body !== null) {
@@ -844,8 +829,33 @@ class Request {
     return brand(oCreate(Request.prototype), c);
   }
 }
+/** `copies`: the second one gets copies of the pieces, so that nobody changes what the other reads. */
+function teeStream(stream, copies) {
+  const st = streamArg(stream);
+  if (st.reader) throw new TypeError('The stream is locked');
+  const reader = stream.getReader(), outs = [], gone = [false, false], why = [], end = Promise.withResolvers();
+  let reading = false, again = false;
+  const pull = () => {
+    if (reading) { again = true; return; }
+    reading = true;
+    streamRead(st).then(({ value, done }) => {
+      again = false;
+      outs.forEach((o, i) => { if (gone[i]) return; if (done) endReadable(o); else if (o.state === 'readable') streamAdd(o, i === 1 && copies ? structuredClone(value) : st.octets && i === 1 && !gone[0] ? value.slice() : value); });
+      reading = false;
+      if (done) { if (!gone[0] || !gone[1]) end.resolve(undefined); } else if (again) pull();
+    }, () => { reading = false; });
+  };
+  reader.closed.catch((e) => { for (const o of outs) streamError(o, e); if (!gone[0] || !gone[1]) end.resolve(undefined); });
+  const list = [0, 1].map((i) => {
+    const o = oCreate(ReadableStream.prototype);
+    outs.push(newStream(o, { pull, cancel: (r) => { gone[i] = true; why[i] = r; if (gone[0] && gone[1]) end.resolve(streamCancel(st, why)); return end.promise; }, mark: st.octets ? 0 : 1, bytes: st.octets }));
+    return o;
+  });
+  Promise.resolve().then(() => { for (const o of outs) { o.started = true; streamPull(o); } });
+  return list;
+}
 function cloneBody(s, c) {
-  if (s.body && (s.bodyStream || s.body.stream)) { const [a, b] = (s.bodyStream ?? s.body.stream).tee(); s.bodyStream = a; s.body = { ...s.body, stream: a }; c.bodyStream = b; c.body = { ...s.body, stream: b }; }
+  if (s.body && (s.bodyStream || s.body.stream)) { const [a, b] = teeStream(s.bodyStream ?? s.body.stream, true); s.bodyStream = a; s.body = { ...s.body, stream: a }; c.bodyStream = b; c.body = { ...s.body, stream: b }; }
 }
 bodyMembers(Request, (s) => getHeader(S(s.headers), 'content-type'));
 idl(Request);
@@ -1059,14 +1069,14 @@ function doFetch(r, end) {
       let data = b.bytes, status = 200;
       const extra = [];
       if (range !== null) {
-        const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        const m = /^bytes=[\t ]*(\d*)[\t ]*-[\t ]*(\d*)$/.exec(range.replace(/^[\t ]+|[\t ]+$/g, ''));
         if (!m || (m[1] === '' && m[2] === '')) { later({ error: 'bad range' }); return; }
         const n = data.length, from = m[1] === '' ? Math.max(0, n - m[2]) : +m[1], to = m[1] === '' || m[2] === '' ? n - 1 : Math.min(+m[2], n - 1);
         if (from >= n || to < from) { later({ error: 'bad range' }); return; }
         data = data.slice(from, to + 1); status = 206;
         extra.push(['Content-Range', `bytes ${from}-${to}/${n}`]);
       }
-      later({ status, text: status === 206 ? 'Partial Content' : 'OK', headers: [['Content-Length', `${data.length}`], ['Content-Type', b.type], ...extra], bytes: data, url, redirected: false, type: 'basic' });
+      later({ status, text: status === 206 ? 'Partial Content' : 'OK', headers: [['Content-Length', `${data.length}`], ['Content-Type', parseMime(b.type) === null ? '' : b.type], ...extra], bytes: data, url, redirected: false, type: 'basic' });
       return;
     }
     if (scheme === 'about:' && url.split(/[?#]/)[0] === 'about:blank' && hops === 0 && r.allowBlank) { later({ status: 200, text: 'OK', headers: [['Content-Type', 'text/html;charset=utf-8']], bytes: new Uint8Array(0), url, redirected: false, type: 'basic' }); return; }
@@ -1182,6 +1192,48 @@ function fetch(input, init = undefined) {
   s.used = s.body !== null;
   return p.promise;
 }
+// ---- fetchLater (Fetch, "deferred fetching"): requests that leave when the page goes away
+
+const LATER_ALL = 512 * 1024, LATER_SITE = 64 * 1024, LATER_FRAME = 8 * 1024;
+class FetchLaterResult { constructor() { illegal(); } get activated() { return S(this).sent; } }
+/** The window whose limits count for this one: the last one above it of the same site. */
+function laterOwner(w) { for (let x = w; ;) { const up = S(x).frame ? docState(S(x).frame).view : null; if (!up || S(up).dead || !sameOrigin(S(S(up).api.document), S(S(x).api.document))) return x; x = up; } }
+const sentLater = new Set();
+function fetchLater(input, init = undefined) {
+  if (arguments.length < 1) few(1, arguments.length);
+  const d = S(document);
+  if (S(win).dead || d.view === null) fail('InvalidStateError', 'The page is not active');
+  const q = new Request(input, init), s = S(q), signal = S(s.signal), o = dict(init).activateAfter, after = o === undefined || o === null ? null : finite(o);
+  if (signal.aborted) throw signal.reason;
+  if (after !== null && after < 0) throw new RangeError('activateAfter is negative');
+  const p = hUrlParse(s.url, null);
+  if (!/^https?:$/.test(p[PROTOCOL]) || !trustworthy(p[HREF])) throw new TypeError('Only for addresses that are brought safely');
+  if (s.body?.stream) throw new TypeError('The body cannot be a stream');
+  // What it takes: the address, the referrer, the headers, the body.
+  const ref = referrerText(s.referrer === 'about:client' ? referrerUrl(d) : s.referrer, s.referrerPolicy || policyOf(d), p) ?? '';
+  const size = p[HREF].replace(/#.*$/s, '').length + (s.referrer === '' ? 0 : ref.length) + S(s.headers).list.reduce((n, [k, v]) => n + k.length + v.length, 0) + (s.body?.bytes?.length ?? 0);
+  const owner = laterOwner(win), list = (S(owner).later ??= new Set()), top = !S(owner).frame;
+  let all = 0, site = 0;
+  for (const x of list) { all += x.size; if (x.origin === p[ORIGIN]) site += x.size; }
+  const left = top ? Math.min(LATER_ALL - all, LATER_SITE - site) : LATER_FRAME - all;
+  if (size > left) throw new QuotaExceededError('Too much is waiting to be sent', { quota: Math.max(0, left), requested: size });
+  const out = brand(oCreate(FetchLaterResult.prototype), { sent: false }), x = { size, origin: p[ORIGIN], win, send: null };
+  x.send = () => {
+    if (!list.delete(x)) return;
+    S(out).sent = true;
+    if (timer !== null) timers.delete(timer);
+    const stop = doFetch({ method: s.method, url: s.url, headers: S(s.headers).list, bytes: s.body ? s.body.bytes : null, mode: s.mode, credentials: s.credentials, redirect: s.redirect, origin: originText(d), referrer: s.referrer, referrerPolicy: s.referrerPolicy, cache: s.cache, doc: d, keepalive: true }, () => { sentLater.delete(stop); });
+    sentLater.add(stop);
+  };
+  list.add(x);
+  const timer = after === null ? null : addTimer(x.send, after, false, []);
+  addAbort(signal, () => { if (list.delete(x) && timer !== null) timers.delete(timer); });
+  return out;
+}
+if (!frame?.worker) idl(FetchLaterResult);
+/** The page goes away (or sleeps until somebody comes back to it). */
+function sendLater(w) { for (const x of [...S(laterOwner(w)).later ?? []]) if (x.win === w) x.send(); }
+
 /** Waits for the whole answer. */
 function gather(feed, then) { const list = []; feed.read((b) => { list.push(b); }, (error) => then(concat(list), error)); }
 /** The body of a Response whose bytes are still coming. */
@@ -1197,7 +1249,7 @@ function checkIntegrity(text, bytes) {
   if (list.length === 0) return true;
   if (bytes === null) return false;
   const best = Math.max(...list.map((m) => +m[2])), sum = new Uint8Array(hHash(best, bytes.slice().buffer)).toBase64();
-  return list.some((m) => +m[2] === best && m[3].replace(/-/g, '+').replace(/_/g, '/') === sum);
+  return list.some((m) => +m[2] === best && m[3].replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '') === sum.replace(/=+$/, ''));
 }
 
 // ---- XMLHttpRequest
@@ -1404,3 +1456,22 @@ function xhrDocument(s) {
   d.url = s.answer.url; d.contentType = m.essence; d.originOf = S(document);
   return d.self;
 }
+
+// ---- WebAssembly from the network (WebAssembly Web API)
+
+/** The bytes of a Response (or of the promise of one) that holds a module. */
+async function moduleBytes(source) {
+  const r = await source, s = branded(r) ? S(r) : null;
+  if (s === null || s.headers === undefined || s.statusText === undefined) throw new TypeError('The argument is not a Response');
+  if (s.type === 'opaque' || s.type === 'opaqueredirect' || s.type === 'error' || s.status < 200 || s.status > 299) throw new TypeError('The module did not arrive well');
+  if (lower(Response.prototype.__lookupGetter__('headers').call(r).get('content-type') ?? '') !== 'application/wasm') throw new TypeError("The module does not have the type 'application/wasm'");
+  return Response.prototype.arrayBuffer.call(r);
+}
+const { compile: compileWasm, instantiate: instantiateWasm } = WebAssembly;
+Object.assign(WebAssembly, {
+  async compileStreaming(source) { return compileWasm(await moduleBytes(source)); },
+  async instantiateStreaming(source, imports = undefined) {
+    if (imports !== undefined && (imports === null || typeof imports !== 'object' && typeof imports !== 'function')) throw new TypeError('The imports are not an object');
+    return instantiateWasm(await moduleBytes(source), imports);
+  },
+});

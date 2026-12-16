@@ -348,6 +348,8 @@ pub enum Kind {
     Proxy { target: Option<ObjId>, handler: Option<ObjId>, call: bool, ctor: bool, away: Option<ObjId> },
     /// Internal: a module binding seen through an import (environment, slot); never given to scripts.
     ImportRef { env: crate::vm::EnvId, slot: u32 },
+    /// The data of an object of WebAssembly.
+    Wasm(Box<crate::wasm::W>),
     /// An object made by JSON.rawJSON ([[IsRawJSON]]).
     RawJson,
     /// A module source object (source phase imports), with its class name.
@@ -498,6 +500,7 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
             out.extend(args.iter().cloned());
         }
         Kind::BigInt(v) => out.push(v.clone()),
+        Kind::Wasm(w) => w.trace(out),
         Kind::ImportRef { env, .. } => envs.push(*env),
         Kind::Wrapped { target } => out.push(Value::Obj(*target)),
         Kind::Namespace(ns) => out.extend(ns.refs.iter().cloned()),

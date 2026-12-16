@@ -27,6 +27,9 @@ const PRELUDE: &[&str] = &[
     include_str!("js/20-noduri.js"),
     include_str!("js/30-elemente.js"),
     include_str!("js/32-proprii.js"),
+    include_str!("js/34-svg.js"),
+    include_str!("js/35-svg-text.js"),
+    include_str!("js/36-smil.js"),
     include_str!("js/33-ferestre.js"),
     include_str!("js/40-documente.js"),
     include_str!("js/45-xpath.js"),
@@ -67,7 +70,7 @@ macro_rules! ops {
 ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
-    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
+    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
     place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn,
 );
 
@@ -316,7 +319,7 @@ impl<P: Pagina + 'static> Bridge<P> {
         let (shadows, policed) = (&self.shadows, self.policed);
         let starts = |p: &P, x: Node| {
             let name = p.local_name(x);
-            matches!(name, "script" | "iframe" | "frame" | "details" | "link" | "meta" | "object" | "embed") || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
+            matches!(name, "script" | "iframe" | "frame" | "details" | "link" | "meta" | "object" | "embed" | "image" | "animate" | "set" | "animateTransform" | "animateMotion") || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
         };
         let mut look = false;
         if kind == Some(NodeKind::Element) && (deep || starts(p, c)) {
@@ -427,7 +430,7 @@ impl<P: Pagina + 'static> Bridge<P> {
             let policed = self.policed || new.iter().any(|&n| p.local_name(n) == "meta" && attr(p, n, "http-equiv").is_some_and(|v| v.trim().eq_ignore_ascii_case("content-security-policy")));
             new.retain(|&n| {
                 p.kind(n) == Some(NodeKind::Element)
-                    && (matches!(p.local_name(n), "iframe" | "frame")
+                    && (matches!(p.local_name(n), "iframe" | "frame" | "animate" | "set" | "animateTransform" | "animateMotion")
                         || (policed && (p.local_name(n) == "meta" || under_policy(p, n)))
                         || (all && matches!(p.local_name(n), "img" | "link" | "object" | "embed" | "video" | "input" | "image"))
                         || (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).any(|a| a.local.starts_with("on") || a.local == "shadowrootmode" || a.local == "customelementregistry" || (a.local == "open" && p.local_name(n) == "details") || (watch == 1 && a.local == "is"))
@@ -643,7 +646,8 @@ impl<P: Pagina + 'static> Bridge<P> {
                         "button" | "input" | "label" | "summary" => true,
                         _ => false,
                     };
-                    if does && p.kind(y) == Some(NodeKind::Element) && p.namespace(y) == HTML_NS {
+                    let link = p.local_name(y) == "a" && p.namespace(y) == SVG_NS;
+                    if link || does && p.kind(y) == Some(NodeKind::Element) && p.namespace(y) == HTML_NS {
                         break;
                     }
                     x = p.parent(y);
@@ -839,9 +843,17 @@ impl<P: Pagina + 'static> Bridge<P> {
                 let (ids, groups) = self.look_for_unused(&live);
                 V::List(alloc::vec![list(ids), list(groups)])
             }
-            Op::cNode | Op::cDecode | Op::loadsFonts | Op::addFont | Op::dropFont | Op::localFont | Op::cText => self.from_engine(op, n, a),
+            Op::cNode | Op::cDecode | Op::loadsFonts | Op::addFont | Op::dropFont | Op::localFont | Op::cText | Op::trace => self.from_engine(op, n, a),
             Op::animated => {
                 p.set_animated_style(n, text(a, 1));
+                V::Undefined
+            }
+            Op::animatedAttr => {
+                let value = match a.get(2) {
+                    Some(V::String(t)) => Some(t.as_str()),
+                    _ => None,
+                };
+                p.set_animated_attribute(n, text(a, 1), value);
                 V::Undefined
             }
             Op::cShow => {
@@ -1469,6 +1481,44 @@ impl Drawings {
         }
         V::Undefined
     }
+    /// Questions about the path of an SVG element: (its text, 0 = the length, 1 = the place after so much of it,
+    /// 2 = the rectangle around it seen through a matrix, 3 = is the point in it; with a pen: 4 = is the point on its stroke,
+    /// 5 = the rectangle around the stroke).
+    fn trace(&mut self, a: &[V]) -> V {
+        let d = text(a, 0);
+        let i = self.traces.iter().position(|t| t.0 == d).unwrap_or_else(|| {
+            let mut p = desen::Path::default();
+            p.svg(d);
+            if self.traces.len() >= 16 {
+                self.traces.remove(0);
+            }
+            self.traces.push((d.to_string(), p, None));
+            self.traces.len() - 1
+        });
+        let Some((_, path, measured)) = self.traces.get_mut(i) else { return V::Null };
+        let list = |v: &[f64]| V::List(v.iter().map(|x| V::Number(*x)).collect());
+        match num(a, 1) as u8 {
+            0 => V::Number(measured.get_or_insert_with(|| crate::traseu::Measured::new(path)).total),
+            1 => measured.get_or_insert_with(|| crate::traseu::Measured::new(path)).at(num(a, 2)).map_or(V::Null, |p| list(&p)),
+            2 => crate::traseu::bounds(path, &nums(a, 2)).map_or(V::Null, |b| list(&b)),
+            3 => V::Bool(path.holds([num(a, 2), num(a, 3)], flag(a, 4))),
+            how => {
+                let (count, i) = (num(a, 7) as usize, 8);
+                let pen = desen::Pen {
+                    width: num(a, 2),
+                    cap: [desen::Cap::Butt, desen::Cap::Round, desen::Cap::Square][(num(a, 3) as usize).min(2)],
+                    join: [desen::Join::Miter, desen::Join::Round, desen::Join::Bevel][(num(a, 4) as usize).min(2)],
+                    miter: num(a, 5),
+                    dash_at: num(a, 6),
+                    dash: (i..a.len().min(i + count)).map(|i| num(a, i)).collect(),
+                };
+                if how == 4 {
+                    return V::Bool(path.stroke_holds([num(a, i + count), num(a, i + count + 1)], &pen));
+                }
+                path.stroke_bounds(&pen, &nums(a, i + count)).map_or(V::Null, |b| list(&b))
+            }
+        }
+    }
     fn paint_from(&self, a: &[V]) -> Option<Paint> {
         let color = |i: usize| nums::<4>(a, i).map(|v| v as f32);
         let stops = |from: usize| alloc::rc::Rc::new((from..a.len()).step_by(5).map(|i| (num(a, i) as f32, color(i + 1))).collect::<Vec<_>>());
@@ -1510,6 +1560,7 @@ impl<P: Pagina> Bridge<P> {
                 let t = p.text_shape(text(a, 1), text(a, 2), num(a, 3), num(a, 4));
                 self.text_drawn(t)
             }
+            Op::trace => self.drawings.trace(a),
             _ => V::Null,
         }
     }

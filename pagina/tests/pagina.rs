@@ -684,6 +684,10 @@ fn popovers_and_dialogs() {
         assert_eq!(click(&mut p, "z"), ["001 z", "d closed z", "close da c"]);
         click(&mut p, "c");
         assert_eq!(esc(&mut p), ["cancel", "d closed undefined", "000 c", "close da c"]);
+        // The button with the focus goes away while the dialog is open: the key still closes it.
+        click(&mut p, "c");
+        p.run_script("z.remove()", "proba").ok();
+        assert_eq!(esc(&mut p)[..2], ["cancel", "d closed undefined"]);
     });
 }
 
@@ -1115,4 +1119,56 @@ fn animations_of_scripts() {
     assert_eq!(shown.first().map(String::as_str), Some("opacity: 0; transform: translateX(0px)"));
     assert!(shown.iter().any(|s| s == "opacity: 0.5; transform: translateX(50px)"));
     assert_eq!(shown.last().map(String::as_str), Some("opacity: 1; transform: translateX(100px)"));
+}
+
+/// SVG seen from scripts: lengths, lists, transforms, boxes, paths, matrices; a link in a picture.
+#[test]
+fn svg_objects() {
+    let mut p = open("<svg id=s width=200 height=100 viewBox='0 0 100 50'><g id=g transform='translate(10 20) scale(2)'><rect id=r x='10%' y=5 width=20 height=30 /></g><path id=p d='M0 0H30V40'/><circle id=c r=10 />\
+        <a id=a xlink:href='#sus'><text id=t>ab</text></a></svg><script>\
+        const b = (x) => [x.x, x.y, x.width, x.height].join(), m = r.getCTM(), l = r.x.baseVal;\
+        console.log(r instanceof SVGRectElement, l.value, l.unitType, l.valueAsString, b(r.getBBox()), b(g.getBBox())); l.convertToSpecifiedUnits(SVGLength.SVG_LENGTHTYPE_PX); console.log(r.getAttribute('x'));\
+        console.log([m.a, m.d, m.e, m.f].join(), p.getTotalLength(), b({ ...{ width: 0, height: 0 }, x: p.getPointAtLength(50).x, y: p.getPointAtLength(50).y }), Math.abs(c.getTotalLength() - 62.8318) < 0.01, c.isPointInFill({ x: 9 }), c.isPointInFill({ x: 11 }));\
+        const v = g.transform.baseVal; v.getItem(0).setTranslate(1, 2); v.appendItem(s.createSVGTransform()); console.log(g.getAttribute('transform'), v.length, v.consolidate().type, v.length);\
+        s.viewBox.baseVal.width = 7; console.log(s.getAttribute('viewBox'), a.href.baseVal, t.ownerSVGElement === s, t.getNumberOfChars(), 'fill' in s.style, p.getPathData().map((x) => x.type).join(''));\
+        try { r.x.animVal.value = 3; } catch (e) { console.log(e.name); } try { v.getItem(9); } catch (e) { console.log(e.name); } onhashchange = () => console.log(location.hash); a.dispatchEvent(new MouseEvent('click', { bubbles: true }));</script>");
+    assert_eq!(
+        lines(&mut p),
+        [
+            "true 10 2 10% 10,5,20,30 10,5,20,30", "10px", "4,4,20,40 70 30,20,0,0 true true false", "translate(1 2) scale(2) matrix(1 0 0 1 0 0) 3 1 1", "0 0 7 50 #sus true 2 true MHV",
+            "NoModificationAllowedError", "IndexSizeError", "#sus"
+        ]
+    );
+}
+
+/// `<animate>`, `<set>`, `<animateMotion>`: the values of each moment, the events, and what the page engine gets.
+#[test]
+fn svg_animations() {
+    let mut p = open("<svg id=s><rect id=r x=10 width=5 height=5><animate id=a attributeName=x from=0 to=100 dur=1s fill=freeze onend=\"console.log('gata')\" /><set id=b attributeName=fill to=red begin='a.end+1s' dur=2s />\
+        <animateTransform attributeName=transform type=rotate values='0;90' dur=2s repeatCount=indefinite /></rect><circle id=c r=2><animateMotion path='M0 0H100' dur=4s /></circle></svg><script>onload = () => {\
+        s.pauseAnimations(); a.addEventListener('beginEvent', (e) => console.log(e.type, e.detail)); const now = () => [r.x.animVal.value, r.x.baseVal.value, getComputedStyle(r).fill, r.transform.animVal[0].angle, c.getCTM().e].join(' ');\
+        for (const t of [0.5, 1.5, 2.5, 5, 0]) { s.setCurrentTime(t); console.log(t, now()); } console.log(b.getStartTime(), a.getSimpleDuration(), b.targetElement === r, s.animationsPaused()); r.remove(); c.remove(); };</script>");
+    assert_eq!(
+        lines(&mut p),
+        [
+            "0.5 50 10  22.5 12.5", "1.5 100 10  67.5 37.5", "2.5 100 10 rgb(255, 0, 0) 22.5 62.5", "5 100 10  45 0", "0 0 10  0 0", "2 1 true true", "beginEvent 0", "gata",
+            "beginEvent 0"
+        ]
+    );
+    let moved: Vec<String> = p.page_mut().world.moved.drain(..).map(|x| format!("{}={}", x.1, x.2.unwrap_or_default())).collect();
+    for want in ["x=50", "transform=rotate(22.5 0 0)", "transform=matrix(1 0 0 1 12.5 0)", "x="] {
+        assert!(moved.iter().any(|m| m == want), "{want}: {moved:?}");
+    }
+}
+
+/// Nothing that is written in a picture, or asked of it, can bring the engine down or keep it busy for ever.
+#[test]
+fn strange_pictures() {
+    let mut p = open("<svg id=s></svg><script>const ns = s.namespaceURI, odd = ['', 'NaN', '1e999', '-1e38', '1e-45', '0', '50%', '3em', 'M0 0A0 0 0 0 0 1 1z', 'M', '1;2;;', 'translate(', 'rotate(1e30)', '0 0 0 0', '1,', ',', 'url(#x)', '#x', 'x.begin', 'x.end+0s', 'indefinite', '0s;1ms;x.end', 'inherit', 'auto', 'é', '1 2 3 4 5 6 7'];\
+        const tags = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'path', 'text', 'tspan', 'textPath', 'use', 'image', 'g', 'svg', 'marker', 'animate', 'set', 'animateMotion', 'animateTransform', 'linearGradient', 'feConvolveMatrix'], attrs = ['x', 'y', 'width', 'height', 'r', 'rx', 'cx', 'd', 'points', 'transform', 'viewBox', 'preserveAspectRatio', 'href', 'begin', 'end', 'dur', 'repeatCount', 'from', 'to', 'by', 'values', 'keyTimes', 'path', 'attributeName', 'orient', 'rotate', 'textLength', 'order', 'stroke-width', 'id'];\
+        let n = 1; const r = (l) => l[(n = (n * 1103515245 + 12345) % 2147483648) % l.length]; let at = s;\
+        for (let i = 0; i < 300; i++) { const e = document.createElementNS(ns, r(tags)); for (let k = 0; k < 5; k++) e.setAttribute(r(attrs), r(odd)); if (i % 3 === 0) e.setAttribute('attributeName', r(attrs)); if (i % 5 === 0) e.id = 'x'; e.textContent = 'ab'; r([s, at]).append(e); if (e.parentNode.localName !== 'animate' && i % 7) at = e.localName === 'g' ? e : at;\
+          for (const f of ['getBBox', 'getCTM', 'getScreenCTM', 'getTotalLength', 'getNumberOfChars', 'getStartTime', 'beginElement', 'endElement', 'getPathData']) try { e[f]?.(); } catch (x) { if (!(x instanceof DOMException)) console.log(f, x.message); } for (const k of ['x', 'width', 'transform', 'points', 'orderX', 'viewBox', 'orientAngle']) { const v = e[k]?.animVal ?? e[k]; try { v?.length && v[0]; v?.value; e[k]?.baseVal?.appendItem?.(s.createSVGLength()); } catch (x) { if (!(x instanceof DOMException) && x.name !== 'TypeError') console.log(k, x.message); } } }\
+        s.pauseAnimations(); for (const t of [0, 1, 1e9, 0.5, 3e38, 2]) s.setCurrentTime(t); console.log('gata'); s.remove();</script>");
+    assert_eq!(lines(&mut p), ["gata"]);
 }

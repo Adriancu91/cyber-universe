@@ -420,7 +420,7 @@ function animatedStyle(el, only = undefined) {
 }
 /** Tells the page engine how an element looks now. */
 function showStyle(el) {
-  const m = animatedStyle(el), text = [...m].map(([k, v]) => `${k}: ${v}`).join('; ');
+  const m = animatedStyle(el), text = [...new Map([...(el.smilCss ?? []), ...m])].map(([k, v]) => `${k}: ${v}`).join('; ');
   el.animated = m.size > 0 || [...live].some((a) => a.effect?.target === el) ? animatedStyle : undefined;
   if ((el.animatedText ?? '') === text) return;
   el.animatedText = text;
@@ -660,5 +660,5 @@ function animate(s, keyframes, options) {
   play(S(a), true);
   return a;
 }
-return { animate, of, under, timelineOf: () => new DocumentTimeline(), style: animatedStyle };
+return { animate, of, under, timelineOf: () => new DocumentTimeline(), style: animatedStyle, show: showStyle, mix: mixValues, add: onTop };
 }

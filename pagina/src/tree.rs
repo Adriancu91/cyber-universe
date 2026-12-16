@@ -341,6 +341,10 @@ pub trait Pagina {
     /// attribute (`opacity: 0.4; transform: translate(3px, 0px)`); "" = none any more. It is stronger than all the sheets
     /// and the attribute, but not than `!important`. `computed_style` answers without it.
     fn set_animated_style(&mut self, _el: Node, _style: &str) {}
+    /// What the animations written in SVG (`<animate>`, `<animateTransform>`, `<animateMotion>`) make of an attribute in this
+    /// moment (`width` = "12.5", `transform` = "matrix(…) rotate(3)"): the element is drawn with it, though `attr` goes on
+    /// giving the old one; `None` = none any more. Properties of CSS come through `set_animated_style`.
+    fn set_animated_attribute(&mut self, _el: Node, _name: &str, _value: Option<&str>) {}
     /// The elements of `doc` shown over all the others, the last one on top: open popovers and modal dialogs (those whose
     /// `marks` have "modal" also get a `::backdrop`, and what is behind them gets no clicks).
     fn set_top_layer(&mut self, _doc: Node, _els: &[Node]) {}

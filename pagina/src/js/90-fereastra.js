@@ -317,7 +317,7 @@ function toFragment(u, replace) {
 }
 /** A link was followed (`a`, `area`). */
 function followLink(a) {
-  const s = S(a), d = docState(s), v = d.view, url = hAttr(s.id, 'href');
+  const s = S(a), d = docState(s), v = d.view, url = s.ns === SVG ? svgAttr(s, 'href') : hAttr(s.id, 'href');
   if (!v || S(v).dead || url === null) return;
   const u = docResolve(url, d), download = hAttr(s.id, 'download');
   if (u === null) return;
@@ -510,10 +510,15 @@ function namedOnWindow(k) {
   const named = childFrames(S(document)).find((f) => holderName(f) === k);
   // (A frame of another site does not show through.)
   if (named) return reaches(S(document), S(S(named.frame).api.document)) ? contentWindow(named) : undefined;
-  const l = hNamed(S(document).id, k).filter((id) => hAttr(id, 'id') === k || NAMED_TAGS.has(hName(id)[2]));
+  // (Scripts that use these names ask for the same ones again and again.)
+  if (namedAt !== X.version || namedIn !== document) { namedAt = X.version; namedIn = document; namedSeen.clear(); }
+  let l = namedSeen.get(k);
+  if (l === undefined) { l = hNamed(S(document).id, k).filter((id) => hAttr(id, 'id') === k || NAMED_TAGS.has(hName(id)[2])); namedSeen.set(k, l); }
   if (l.length === 0) return undefined;
   return l.length === 1 ? wrap(l[0]) : collection(() => l);
 }
+let namedAt = -1, namedIn = null;
+const namedSeen = new Map();
 oSetProto(win, Window.prototype);
 brand(win, {
   listeners: null, self: win, event: undefined, dead: false, frame: frame?.element ?? null, tab: frame ? frame.tab ?? null : (X.tab = { tab: 0, frame: win, targetName: '', group: 0, opener: null }), worker: frame?.worker ?? null, parent: frame?.parent ?? null, ending: new Set(), registry: globalRegistry,
@@ -527,12 +532,15 @@ brand(win, {
     get document() { return document; },
     /** A "secure context": brought safely, like all the pages around it. A page without an address of its own is like the one that made it. */
     secure() { const d = S(document); if (d.maker?.view && !S(d.maker.view).dead) return S(d.maker.view).api.secure(); if (frame?.worker && d.url.startsWith('data:')) return frame.secure; const u = /^(?:about|data|blob):/.test(d.url) ? (d.fallbackBase?.startsWith('data:') ? originOf(d) : d.fallbackBase ?? originOf(d)) : d.url; if (d.url.startsWith('about:') && frame?.parent && !S(frame.parent).dead) return S(frame.parent).api.secure(); return /^(?:https|file):|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(u) && (!frame?.parent || frame.worker || S(frame.parent).dead || S(frame.parent).api.secure()); },
-    storage: storageOf, navigate, moved: movedTo, toFragment, remember: (state) => { S(history).state = structuredClone(state); },
-    open(id, url, contentType) { X.makers.set(id, makeWrapper); document = wrap(id); const s = S(document); s.url = url; s.view = win; s.readyState = 'loading'; s.contentType = contentType; S(history).state = null; return win; },
+    storage: storageOf, sendLater: () => sendLater(win), onlySecure: () => onlySecure(), navigate, moved: movedTo, toFragment, remember: (state) => { S(history).state = structuredClone(state); },
+    open(id, url, contentType) { X.makers.set(id, makeWrapper); document = wrap(id); const s = S(document); s.url = url; s.view = win; s.readyState = 'loading'; s.contentType = contentType; S(history).state = null; onlySecure(); return win; },
   },
 });
 if (!frame) { const t = S(win).tab; t.at = 0; t.hist = [(t.entry = newEntry(0, S(document).url, S(document).id))]; } else if (frame.url.startsWith('about:blank')) S(document).whole = true;
+/** What is only for pages brought safely. */
+function onlySecure() { if (frame?.worker) return; if (S(win).api.secure()) oDefine(win, 'fetchLater', { value: fetchLater, writable: true, enumerable: true, configurable: true }); else if (S(document).url.startsWith('about:')) oDefine(win, 'fetchLater', { get: () => (S(win).api.secure() ? fetchLater : undefined), enumerable: true, configurable: true }); else delete win.fetchLater; }
 if (!frame?.worker) X.windows.push(win);
+onlySecure();
 S(win).ending.add(() => { X.resized = X.resized.filter((f) => f !== resized); });
 if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackBase = frame.base; s.origin = frame.origin; s.contentType = frame.contentType; if (frame.loading) s.readyState = 'loading'; }
 {
@@ -679,6 +687,7 @@ function parsed(ids, end) {
     if (s.local === 'details' && s.ns === HTML) detailsArrived(s, true);
     if ((s.local === 'iframe' || s.local === 'frame') && connected(s)) createFrame(s);
     else if (isPlug(s)) plugChanged(s);
+    else if (s.ns === SVG && TIMED.has(s.local)) smilArrived(s);
     else if (ALL) fileArrived(s, true);
   }
   return X.declared.length > 0;
@@ -746,6 +755,7 @@ function pageState(id, state) {
     fireOn(d.self, 'readystatechange');
     if (!w || S(w).dead) return;
     S(w).api.time('loadEventStart');
+    if (d.timedElements) smilBegins(d); else d.animates = true;
     dispatch(S(w), w, makeEvent(Event, 'load'), d.self);
     if (!S(w).dead) S(w).api.time('loadEventEnd');
     if (!S(w).dead) dispatch(S(w), w, S(w).api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: false }), d.self);
@@ -857,7 +867,7 @@ if (!frame) {
   on('resource', resourceLoaded);
   on('socket', socketEvent);
   on('leave', (now) => {
-    if (now) { dispatch(S(win), win, makeEvent(win.PageTransitionEvent, 'pagehide'), document); dispatch(S(win), win, makeEvent(Event, 'unload'), document); return true; }
+    if (now) { dispatch(S(win), win, makeEvent(win.PageTransitionEvent, 'pagehide'), document); dispatch(S(win), win, makeEvent(Event, 'unload'), document); sendLater(win); return true; }
     const e = makeEvent(BeforeUnloadEvent, 'beforeunload', { cancelable: true });
     return dispatch(S(win), win, e) && !S(e).answer;
   });

@@ -87,6 +87,8 @@ pub struct World {
     pub fields: Vec<(Node, Option<String>)>,
     /// The styles that animations have given to elements.
     pub animated: Vec<(Node, String)>,
+    /// `set_animated_attribute`: the element, the attribute, its value now.
+    pub moved: Vec<(Node, String, Option<String>)>,
     /// The headers with which the page came.
     pub headers: Vec<(String, String)>,
     /// The encoding in which it came ("" = UTF-8).
@@ -723,6 +725,11 @@ impl Pagina for Arbore {
     fn set_animated_style(&mut self, el: Node, style: &str) {
         if self.world.animated.len() < 1000 {
             self.world.animated.push((el, style.into()));
+        }
+    }
+    fn set_animated_attribute(&mut self, el: Node, name: &str, value: Option<&str>) {
+        if self.world.moved.len() < 1000 {
+            self.world.moved.push((el, name.into(), value.map(String::from)));
         }
     }
     fn loads_fonts(&self) -> bool {
