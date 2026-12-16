@@ -29,6 +29,10 @@ Planurile: `docs/plans/P6-TUF-86.md` (nucleul, depozitul, modulele mici), `docs/
     - știrile RSS.
   - Apoi programul scrie un depozit și un document `.docx` comprimat (`kgb-proba pastreaza`), iar alt program le recitește de pe disc (`kgb-proba verifica`).
 
+- **Modulele de documente** (P6-TUF-95, planul 5.1–5.3): `modules/kgb-sheets` (foi `.xlsx` / `.ods` / `.csv`, formule cu `ironcalc`, șabloane),
+  `modules/kgb-pdf` (PDF: citire, pagini, ștampile, zone ascunse, formulare), `modules/kgb-docs` (modele `.docx` și PDF cu `typst`),
+  `modules/kgb-extract` (date scoase din facturi și foi), plus `testdata/` (fișierele de probă K.G.B.). Copiate neschimbate; se construiesc
+  pentru OS doar cu `std`-ul adevărat: programul `std-cyber/office-std`, scenariul `office-std`.
 - **`std-cyber/kgb-std`** (P6-TUF-89 pasul 5): aceleași teste, construite cu `std`-ul adevărat al OS-ului, fără `cyber_std` și fără `vendor/`. Scenariul `kgb-std`.
 
 ## Cum se testează

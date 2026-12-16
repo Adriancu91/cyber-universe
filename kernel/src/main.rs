@@ -714,6 +714,8 @@ fn run_tests() -> ! {
     test_calc_std();
     #[cfg(feature = "test-pdf-std")]
     test_pdf_std();
+    #[cfg(feature = "test-office-std")]
+    test_office_std();
 
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
@@ -3645,6 +3647,26 @@ fn test_pdf_std() {
     serial_println!("test: pdf-std: fisier din afara dosarului refuzat");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: pdf-std OK");
+}
+
+/// P6-TUF-95 (plan 5.1-5.3): the tests of Adrian's K.G.B. document modules (sheets with formulas, PDF with
+/// annotations and forms, .docx models and their PDF, extraction) run in the OS by `/bin/office-std` (real std), on the
+/// K.G.B. test files the scenario puts on the disk (tests/disk/office-std). tools/after-office-std.sh then checks the disk.
+#[cfg(feature = "test-office-std")]
+fn test_office_std() {
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["office-std"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/office-std", &all).expect("test: /bin/office-std");
+        proc::wait(id)
+    };
+    assert!(run(&[]) == 0, "test office-std: testele modulelor de documente");
+    serial_println!("test: office-std: modulele K.G.B. de documente trec in OS, cu std");
+    assert!(run(&["pastreaza", "/disk/office"]) == 0, "test office-std: fisierele scrise prin module");
+    assert!(run(&["verifica", "/disk/office"]) == 0, "test office-std: fisierele recitite");
+    serial_println!("test: office-std: foaie cu formule, .docx, PDF si PDF cu stampila scrise si recitite");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: office-std OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,

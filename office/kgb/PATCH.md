@@ -5,10 +5,15 @@
   - `crates/kgb-core/` (cu testele și `tests/data/`);
   - `modules/kgb-calc/`, `modules/kgb-contracts/`, `modules/kgb-notes/` (#86), cu testele și `manifest.json`;
   - `modules/kgb-write/` (#87), cu testele și `manifest.json`;
+  - `modules/kgb-sheets/`, `modules/kgb-pdf/`, `modules/kgb-docs/` (cu `models/`), `modules/kgb-extract/` (P6-TUF-95), cu testele și `manifest.json`, **neschimbate**;
+  - `testdata/` (P6-TUF-95): fișierele de probă ale testelor de mai sus (`testdata/etapa3`: foi, PDF-uri, CSV-uri, fișiere stricate), neschimbate;
   - `LICENSES.md`.
 - **K.G.B. nu se modifică.** La o versiune nouă: se copiază din nou dosarele de mai sus, apoi se refac schimbările de jos. Fiecare e marcată în cod cu `Cyber Universe OS (office/kgb/PATCH.md)`.
 
 ## `kgb/Cargo.toml` (nou, nu e din K.G.B.)
+- P6-TUF-95: membrii `modules/kgb-sheets`, `modules/kgb-pdf`, `modules/kgb-docs`, `modules/kgb-extract` și, în `[workspace.dependencies]`,
+  rândurile lor din K.G.B. (`kgb-sheets`, `kgb-pdf`, `rust_xlsxwriter`, `typst*`), aceleași versiuni. Cele patru module se construiesc
+  pentru OS doar cu `std`-ul adevărat (`std-cyber/office-std`); `kgb-proba` (fără `std`) nu le folosește.
 - Spațiul de lucru are aceleași `[workspace.package]` și aceleași versiuni din `[workspace.dependencies]` ca în K.G.B., doar cele folosite aici.
 - Dependențele sunt fără funcțiile `std` (`default-features = false`). Le primesc înapoi pe Windows / Linux, din `kgb-store/Cargo.toml`.
 - În plus: `cyber_std = { path = "../cyber_std" }`.

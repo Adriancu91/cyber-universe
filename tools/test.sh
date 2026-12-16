@@ -123,8 +123,13 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
         echo "scriere permisa" > "$BUILD/cyber.rw"
         MTOOLS_SKIP_CHECK=1 mcopy -o -i "$DISK_IMG@@1M" "$BUILD/cyber.rw" ::/cyber.rw
         # tests/disk/<name>/ (if it exists) holds extra files for this disk, e.g. saved settings.
+        # P6-TUF-95: links to folders (the K.G.B. test files of office/kgb, not copied twice) are followed: mcopy
+        # skips them, so the folder goes through a copy with the links resolved first.
         extra="$ROOT/tests/disk/${BASH_REMATCH[2]%.img}"
         if [[ -d "$extra" ]]; then
+            if [[ -n "$(find "$extra" -type l -print -quit)" ]]; then
+                rm -rf "$BUILD/disk-extra" && cp -rL "$extra" "$BUILD/disk-extra" && extra="$BUILD/disk-extra"
+            fi
             MTOOLS_SKIP_CHECK=1 mcopy -o -s -i "$DISK_IMG@@1M" "$extra"/* ::/
         fi
     fi
