@@ -1,5 +1,5 @@
 # Editorul de text
-cuvinte: text scriere fisier salvare cautare inlocuire tab rust markdown rezumat
+cuvinte: text scriere fisier salvare cautare inlocuire tab rust markdown python cod proiect arbore diferente rezumat
 program: editor
 
 editor [fisier...] deschide fiecare fisier intr-un tab (unul care lipseste e nou).
@@ -7,7 +7,12 @@ Taste: Ctrl+S salveaza (cere un nume pentru un fisier nou), Ctrl+O deschide, Ctr
 Ctrl+T tab-ul urmator, Ctrl+W inchide tab-ul, Ctrl+F cauta (Enter = urmatorul),
 Ctrl+H inlocuieste (Enter = urmatorul, Ctrl+A = toate), Ctrl+G du-te la randul...,
 Ctrl+R rezumatul fisierului salvat cu Kronos (fereastra lui), Ctrl+Q iesire (de doua ori daca ceva nu e salvat).
-Culori pentru Rust si Markdown. Fisiere UTF-8, cel mult 1 MiB.
+Culori pentru Rust, Python si Markdown. Fisiere UTF-8, cel mult 1 MiB.
+Pentru cod: Ctrl+B arborele proiectului (Dreapta/Stanga deschide si inchide un dosar, Enter deschide fisierul),
+Ctrl+E cauta in toate fisierele proiectului (Enter deschide fisierul la randul gasit),
+Ctrl+D arata ce s-a schimbat fata de fisierul salvat (randurile scoase cu rosu, cele noi cu verde).
+Proiectul e dosarul de deasupra care are Cargo.toml, pyproject.toml, setup.py, .git sau .proiect;
+altfel dosarul fisierului.
 Deschide si Salveaza ca arata lista dosarului: Tab trece intre stick si disc, Sus/Jos alege,
 Enter intra in dosar sau deschide; inceputul numelui scris alege randul; .. urca un dosar.
 Cand salvezi peste un fisier, varianta lui de dinainte merge in cos (.cos/editor pe stick sau pe disc).

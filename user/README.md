@@ -61,6 +61,8 @@
 - P6-TUF-20: `editor` mai bun — tab-uri (până la 5 fișiere, Ctrl+O / N / T / W), numere de rând, Ctrl+F caută,
   Ctrl+H înlocuiește (Ctrl+A = toate), Ctrl+G rândul, culori pentru Rust și Markdown, fișiere până la 1 MiB.
   Test: scenariile `editor2` și `editor`.
+- P6-TUF-94 (PLAN 4.2): `editor` pentru cod — culori și pentru Python, Ctrl+B arborele proiectului, Ctrl+E căutarea în
+  toate fișierele proiectului, Ctrl+D diferențele față de fișierul salvat (scrise de la zero, după ideea lui Myers). Test: `editor-cod`.
 - P6-TUF-19: `notite` — notițe cu text și liste de bifat, salvate singure în `notite/nota-NNN.md` (Markdown `- [ ]`):
   fereastra (Ctrl+N / Ctrl+T / Ctrl+S / Ctrl+D = mută în `notite/sterse`) sau `notite lista|arata|noua|adauga|sarcina|bifeaza`.
   Test: scenariul `notite`.

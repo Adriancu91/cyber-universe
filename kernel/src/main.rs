@@ -639,6 +639,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-editor2")]
     test_editor_tabs();
 
+    #[cfg(feature = "test-editor-cod")]
+    test_editor_code();
+
     #[cfg(feature = "test-terminal2")]
     test_terminal_tabs();
 
@@ -2507,6 +2510,73 @@ fn test_editor_tabs() {
     assert!(proc::wait(ed) == 0, "test editor2: editorul nu iese cu 0");
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: editor2 OK");
+}
+
+/// P6-TUF-94 (PLAN 4.2), scenario `editor-cod`: the editor on a small Python project: the file tree (Ctrl+B) opens a
+/// folder and a file in it, the project search (Ctrl+E) finds a name in every file and Enter goes to a place in
+/// another tab, Ctrl+D shows the changes against the saved file (a changed and an added line), saving makes them none.
+#[cfg(feature = "test-editor-cod")]
+fn test_editor_code() {
+    use drivers::keyboard::{Key, push_key};
+    let text = |p: &str| alloc::string::String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    let orig = text("/disk/proiect/src/main.py");
+    assert!(!orig.is_empty(), "test editor-cod: proiectul de proba lipseste");
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/proiect/src/main.py"]).expect("test: /bin/editor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == ed) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test editor-cod: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(150);
+    };
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(300);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(400);
+    };
+    // The tree: docs/, src/, README.md, pyproject.toml; src/ opened, then src/util.py.
+    ctrl('b');
+    key(Key::Down);
+    key(Key::Right);
+    key(Key::Down);
+    key(Key::Down);
+    key(Key::Enter);
+    // The search: 5 places in 3 of the 5 files; the second result is src/main.py line 2 (the first tab).
+    ctrl('e');
+    keys("calculeaza\n");
+    sched::sleep_ms(500);
+    key(Key::Down);
+    key(Key::Enter);
+    // Line 2 changed, a line added after line 4: +2 -1.
+    key(Key::End);
+    keys(" # nou");
+    ctrl('g');
+    keys("4\n");
+    key(Key::End);
+    keys("\n    x0 = 0");
+    ctrl('d');
+    sched::sleep_ms(800);
+    serial_println!("EDITOR-COD: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape);
+    ctrl('s');
+    let want = orig.replacen("from util import calculeaza", "from util import calculeaza # nou", 1).replacen("def main():", "def main():\n    x0 = 0", 1);
+    assert!(text("/disk/proiect/src/main.py") == want, "test editor-cod: main.py = {:?}", text("/disk/proiect/src/main.py"));
+    ctrl('d');
+    key(Key::Escape);
+    ctrl('q');
+    assert!(proc::wait(ed) == 0, "test editor-cod: editorul nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: editor-cod OK");
 }
 
 /// P6-TUF-21, scenario `terminal2`: the terminal with two tabs (each its own shell), the history kept on the disk from an

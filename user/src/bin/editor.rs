@@ -7,6 +7,8 @@
 //! P6-TUF-45 (coada #43): Open and Save as show the folder's files (Tab = stick / disc, Up / Down / click, the typed
 //! start of a name picks the row, Enter goes into a folder); saving over a file puts its version from before this
 //! editor touched it in `<stick or disc>/.cos/editor/<date-time>/...`; Save as onto another existing file asks twice.
+//! P6-TUF-94 (coada #5, PLAN 4.2): colours for Python too; Ctrl+B the project's file tree, Ctrl+E search in every file of
+//! the project (Enter opens the file at that line), Ctrl+D the changes against the saved file (removed / added lines).
 //! Inspiration (ideas only): the tabbed editors of desktop systems (one file per tab, a gutter of line numbers, a find
 //! bar at the bottom) and the usual colour rules for Rust and Markdown.
 #![no_std]
@@ -189,6 +191,7 @@ enum Lang {
     Plain,
     Rust,
     Markdown,
+    Python,
 }
 
 fn lang_of(path: &str) -> Lang {
@@ -197,6 +200,8 @@ fn lang_of(path: &str) -> Lang {
         Lang::Rust
     } else if p.ends_with(".md") || p.ends_with(".markdown") {
         Lang::Markdown
+    } else if p.ends_with(".py") || p.ends_with(".pyw") {
+        Lang::Python
     } else {
         Lang::Plain
     }
@@ -208,10 +213,20 @@ const RUST_WORDS: [&str; 38] = [
     "type", "unsafe", "use", "where", "while",
 ];
 
-/// What carries from one line to the next: inside a /* */ comment (Rust), inside a ``` block (Markdown).
+const PYTHON_WORDS: [&str; 38] = [
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "case", "class", "continue", "def", "del", "elif", "else",
+    "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "match", "nonlocal", "not", "or", "pass", "raise",
+    "return", "self", "try", "while", "with", "yield",
+];
+/// Letters that may stand right before a Python string (r"..", b'..', f"..", rb"..").
+const PYTHON_PREFIXES: [&str; 8] = ["r", "b", "f", "u", "rb", "br", "fr", "rf"];
+
+/// What carries from one line to the next: inside a /* */ comment (Rust), inside a ``` block (Markdown), inside a
+/// triple-quoted string (Python; `quote` is its quote character).
 #[derive(Clone, Copy, Default)]
 struct Carry {
     open: bool,
+    quote: char,
 }
 
 /// The colour of each character of `line`, and the state for the next line.
@@ -221,7 +236,100 @@ fn colours(line: &[char], lang: Lang, carry: Carry) -> (Vec<u32>, Carry) {
         Lang::Plain => (out, carry),
         Lang::Rust => rust_colours(line, &mut out, carry),
         Lang::Markdown => markdown_colours(line, &mut out, carry),
+        Lang::Python => python_colours(line, &mut out, carry),
     }
+}
+
+/// Python (P6-TUF-94): `#` comments, strings with one or three quotes (three may go on over many lines), numbers,
+/// the keywords, decorators (`@name` at the start of a line), the name after `def` / `class`, and capitalised names.
+fn python_colours(l: &[char], out: &mut [u32], mut carry: Carry) -> (Vec<u32>, Carry) {
+    let n = l.len();
+    let mut i = 0;
+    let mut named = false;
+    while i < n {
+        if carry.open {
+            let q = carry.quote;
+            let start = i;
+            while i < n {
+                if l[i] == '\\' {
+                    i += 2;
+                    continue;
+                }
+                if l[i] == q && l.get(i + 1) == Some(&q) && l.get(i + 2) == Some(&q) {
+                    i += 3;
+                    carry.open = false;
+                    break;
+                }
+                i += 1;
+            }
+            let end = i.min(n);
+            out[start..end].fill(STRING);
+            i = end;
+            continue;
+        }
+        let c = l[i];
+        if c == '#' {
+            out[i..].fill(COMMENT);
+            break;
+        }
+        if c == '"' || c == '\'' {
+            let start = i;
+            if l.get(i + 1) == Some(&c) && l.get(i + 2) == Some(&c) {
+                carry.open = true;
+                carry.quote = c;
+                out[i..i + 3].fill(STRING);
+                i += 3;
+                continue;
+            }
+            i += 1;
+            while i < n && l[i] != c {
+                i += if l[i] == '\\' { 2 } else { 1 };
+            }
+            let end = (i + 1).min(n);
+            out[start..end].fill(STRING);
+            i = end;
+            continue;
+        }
+        if c == '@' && l[..i].iter().all(|x| x.is_whitespace()) && l.get(i + 1).is_some_and(|d| d.is_alphabetic() || *d == '_') {
+            let start = i;
+            i += 1;
+            while i < n && (l[i].is_alphanumeric() || l[i] == '_' || l[i] == '.') {
+                i += 1;
+            }
+            out[start..i].fill(MACRO);
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let start = i;
+            while i < n && (l[i].is_ascii_alphanumeric() || l[i] == '_' || l[i] == '.' && l.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+                i += 1;
+            }
+            out[start..i].fill(NUMBER);
+            continue;
+        }
+        if c.is_alphabetic() || c == '_' {
+            let start = i;
+            while i < n && (l[i].is_alphanumeric() || l[i] == '_') {
+                i += 1;
+            }
+            let word: String = l[start..i].iter().collect();
+            let lower = word.to_ascii_lowercase();
+            let colour = if matches!(l.get(i), Some('"') | Some('\'')) && PYTHON_PREFIXES.contains(&lower.as_str()) {
+                STRING
+            } else if PYTHON_WORDS.contains(&word.as_str()) {
+                KEYWORD
+            } else if named || c.is_uppercase() {
+                TYPE
+            } else {
+                TEXT
+            };
+            named = word == "def" || word == "class";
+            out[start..i].fill(colour);
+            continue;
+        }
+        i += 1;
+    }
+    (out.to_vec(), carry)
 }
 
 fn rust_colours(l: &[char], out: &mut [u32], mut carry: Carry) -> (Vec<u32>, Carry) {
@@ -531,6 +639,12 @@ enum Ask {
     Goto,
     Open,
     SaveAs,
+    /// P6-TUF-94: the project's file tree (Ctrl+B), the project search (Ctrl+E: the text, then the results), the
+    /// changes against the saved file (Ctrl+D).
+    Tree,
+    ProjectFind,
+    Results,
+    Diff,
 }
 
 struct Editor {
@@ -548,6 +662,16 @@ struct Editor {
     pick: Option<usize>,
     /// Save as onto another file that exists: the path, waiting for a second Enter.
     confirm: Option<String>,
+    /// The project of the current file (its folder, or the nearest folder above with a project marker).
+    root: String,
+    tree: Vec<TreeRow>,
+    hits: Vec<Hit>,
+    /// What the project search looked for, and in how many files.
+    hits_of: (Vec<char>, usize),
+    diff: Vec<DiffRow>,
+    /// The chosen row of the tree / results / changes, and the first one shown.
+    sel: usize,
+    sel_top: usize,
 }
 
 impl Editor {
@@ -604,7 +728,7 @@ impl Editor {
     fn start(&mut self, ask: Ask, prefill: &str) {
         self.ask = ask;
         self.input = prefill.chars().collect();
-        self.prefilled = matches!(ask, Ask::Find | Ask::Replace | Ask::Open | Ask::SaveAs) && !prefill.is_empty();
+        self.prefilled = matches!(ask, Ask::Find | Ask::Replace | Ask::ProjectFind | Ask::Open | Ask::SaveAs) && !prefill.is_empty();
         self.pick = None;
         self.confirm = None;
     }
@@ -758,7 +882,15 @@ impl Editor {
                 d.path = path;
                 self.save();
             }
-            Ask::None => {}
+            Ask::ProjectFind => {
+                if self.input.is_empty() {
+                    self.status = String::from("scrie ce cauti");
+                    return;
+                }
+                self.find = self.input.clone();
+                self.project_search();
+            }
+            Ask::Tree | Ask::Results | Ask::Diff | Ask::None => {}
         }
     }
 
@@ -808,6 +940,13 @@ impl Editor {
             }
             'a' if self.ask == Ask::ReplaceWith => self.replace_all(),
             'g' => self.start(Ask::Goto, ""),
+            'b' => self.open_tree(),
+            'e' => {
+                let prefill: String = self.find.iter().collect();
+                self.root = project_root(&self.doc().path.clone(), &self.here());
+                self.start(Ask::ProjectFind, &prefill);
+            }
+            'd' => self.show_diff(),
             // P6-462 (PLAN-OS 2.7 b): the system's copy memory (also read / filled by the remote control).
             'c' => {
                 let d = self.doc();
@@ -867,6 +1006,10 @@ impl Editor {
     fn key(&mut self, k: char) {
         self.quit_warned = false;
         self.close_warned = false;
+        if self.listing() {
+            self.list_key(k);
+            return;
+        }
         if self.ask != Ask::None {
             let files = self.files();
             match k {
@@ -916,6 +1059,18 @@ impl Editor {
     }
 
     fn click(&mut self, x: usize, y: usize) {
+        if self.listing() {
+            let (px, pw) = self.panel_x();
+            let rh = self.row_h();
+            if (px..px + pw).contains(&x) && y >= PANEL_ROWS_Y && (y - PANEL_ROWS_Y) / rh < self.fit() {
+                let i = self.sel_top + (y - PANEL_ROWS_Y) / rh;
+                if i < self.list_len() {
+                    self.sel = i;
+                    self.list_key('\n');
+                }
+            }
+            return;
+        }
         if self.files() {
             for (i, (_, at)) in PLACES.iter().enumerate() {
                 let bx = LIST_X + 10 + i * 110;
@@ -1044,7 +1199,10 @@ impl Editor {
         if self.files() {
             self.draw_files(c);
         }
-        if self.ask != Ask::None {
+        if self.listing() {
+            self.draw_panel(c);
+        }
+        if self.ask != Ask::None && !self.listing() {
             let label = match self.ask {
                 Ask::Find => "Cauta (Enter = urmatorul, Esc):",
                 Ask::Replace => "Inlocuieste ce:",
@@ -1052,7 +1210,8 @@ impl Editor {
                 Ask::Goto => "Mergi la randul:",
                 Ask::Open => "Deschide fisierul:",
                 Ask::SaveAs => "Salveaza ca:",
-                Ask::None => "",
+                Ask::ProjectFind => "Cauta in proiect:",
+                _ => "",
             };
             c.fill(0, PROMPT_Y, W, STATUS_Y - PROMPT_Y, PROMPT_BG);
             c.text(6, PROMPT_Y + 8, label, DIM, 1);
@@ -1066,10 +1225,11 @@ impl Editor {
         let lang = match d.lang {
             Lang::Rust => "Rust",
             Lang::Markdown => "Markdown",
+            Lang::Python => "Python",
             Lang::Plain => "text",
         };
         let s = format!(
-            "rand {}, col {}  {}  {}   ^S salv ^O desch ^N nou ^T tab ^W inch ^F cauta ^H inloc ^G rand ^Q iese  {}",
+            "rand {}, col {}  {}  {}  ^S salv ^O desch ^N nou ^F cauta ^H inloc ^B arbore ^E proiect ^D dif ^Q iese  {}",
             d.row + 1,
             d.col + 1,
             lang,
@@ -1079,6 +1239,505 @@ impl Editor {
         let s: String = s.chars().take(W / 6 - 2).collect();
         c.text(6, STATUS_Y + 5, &s, DIM, 1);
         win.present_all(c);
+    }
+}
+
+// ---- the project: the tree, the search in all its files, the changes against the saved file (P6-TUF-94) ----
+
+/// A row of the file tree: the full path, how deep it is under the project, a folder, a folder shown open.
+struct TreeRow {
+    path: String,
+    depth: usize,
+    folder: bool,
+    open: bool,
+}
+
+/// A place the project search found: the file, the line and column (from 0), the line's text.
+struct Hit {
+    path: String,
+    line: usize,
+    col: usize,
+    text: String,
+}
+
+/// A row of the changes: ' ' the same, '-' only in the saved file, '+' only in the editor, '@' where a part starts.
+/// `at` = the line in the editor's text (for Enter), when there is one.
+struct DiffRow {
+    kind: char,
+    text: String,
+    at: Option<usize>,
+}
+
+/// The files that mark the top folder of a project.
+const PROJECT_MARKS: [&str; 5] = ["Cargo.toml", "pyproject.toml", "setup.py", ".git", ".proiect"];
+/// At most this many files are searched, and this many places kept.
+const SEARCH_FILES: usize = 2000;
+const SEARCH_HITS: usize = 1000;
+/// More changed lines than this: the changes are shown as "all of it removed, all of it new".
+const DIFF_MAX_D: usize = 1000;
+const DIFF_CONTEXT: usize = 2;
+
+const PANEL_Y: usize = TOP - 4;
+const PANEL_H: usize = PROMPT_Y - PANEL_Y - 4;
+const PANEL_ROWS_Y: usize = PANEL_Y + 30;
+const TREE_W: usize = 330;
+const SMALL_H: usize = 13;
+const ADDED: u32 = 0x00_DD_F4_DD;
+const REMOVED: u32 = 0x00_FB_DD_DD;
+const ADDED_FG: u32 = 0x00_1B_6B_2A;
+const REMOVED_FG: u32 = 0x00_A0_24_24;
+
+fn parent(path: &str) -> &str {
+    match path.trim_end_matches('/').rfind('/') {
+        Some(0) | None => "/",
+        Some(i) => &path[..i],
+    }
+}
+
+/// The project of `path`: the nearest folder above it (on its stick or disk) holding one of PROJECT_MARKS, else
+/// the file's own folder. A file with no name: `here` (the folder Open would start in).
+fn project_root(path: &str, here: &str) -> String {
+    if path.is_empty() {
+        return String::from(here.trim_end_matches('/'));
+    }
+    let own = String::from(parent(path));
+    let Some(place) = place_of(path) else {
+        return own;
+    };
+    let mut dir = own.clone();
+    loop {
+        if PROJECT_MARKS.iter().any(|m| cyber_user::stat(&format!("{}/{}", dir, m)) >= 0) {
+            return dir;
+        }
+        if dir == place || dir.len() <= place.len() {
+            return own;
+        }
+        dir = String::from(parent(&dir));
+    }
+}
+
+/// The folders and files right inside `dir` (no `..`, nothing hidden), folders first.
+fn children(dir: &str) -> Vec<(String, bool)> {
+    entries(&format!("{}/", dir.trim_end_matches('/')), "").into_iter().filter(|(n, _)| !n.starts_with('.')).collect()
+}
+
+/// Every file under `root` (folders walked with a list, not by recursion: the program's stack is small), sorted,
+/// at most SEARCH_FILES; true when there were more.
+fn project_files(root: &str) -> (Vec<String>, bool) {
+    let mut files = Vec::new();
+    let mut dirs = alloc::vec![String::from(root.trim_end_matches('/'))];
+    let mut more = false;
+    while let Some(dir) = dirs.pop() {
+        for (name, folder) in children(&dir) {
+            let p = format!("{}/{}", dir, name);
+            if folder {
+                dirs.push(p);
+            } else if files.len() < SEARCH_FILES {
+                files.push(p);
+            } else {
+                more = true;
+            }
+        }
+    }
+    files.sort();
+    (files, more)
+}
+
+/// `path` shown under the project: without `root/` in front.
+fn short<'a>(path: &'a str, root: &str) -> &'a str {
+    path.strip_prefix(root).and_then(|r| r.strip_prefix('/')).unwrap_or(path)
+}
+
+/// The shortest list of changes from `a` (the saved lines) to `b` (the editor's): (kind, line in a, line in b) with
+/// kind ' ', '-' or '+'. The common start and end are taken off first; the middle uses the greedy "furthest reaching
+/// path" walk over the edit graph (inspiration, ideas only: E. Myers, "An O(ND) Difference Algorithm and Its
+/// Variations", 1986), keeping for each step only the diagonals it reached, so memory grows with the changes, not the
+/// file. Past DIFF_MAX_D changes it gives up on the shortest list: all of the middle removed, then all of it added.
+fn line_diff(a: &[Vec<char>], b: &[Vec<char>]) -> Vec<(char, usize, usize)> {
+    let mut pre = 0;
+    while pre < a.len() && pre < b.len() && a[pre] == b[pre] {
+        pre += 1;
+    }
+    let mut suf = 0;
+    while suf < a.len() - pre && suf < b.len() - pre && a[a.len() - 1 - suf] == b[b.len() - 1 - suf] {
+        suf += 1;
+    }
+    let (ma, mb) = (&a[pre..a.len() - suf], &b[pre..b.len() - suf]);
+    let mut out: Vec<(char, usize, usize)> = (0..pre).map(|i| (' ', i, i)).collect();
+    let middle = middle_diff(ma, mb).unwrap_or_else(|| {
+        let mut v: Vec<(char, usize, usize)> = (0..ma.len()).map(|i| ('-', i, 0)).collect();
+        v.extend((0..mb.len()).map(|j| ('+', ma.len(), j)));
+        v
+    });
+    out.extend(middle.into_iter().map(|(k, i, j)| (k, i + pre, j + pre)));
+    out.extend((0..suf).map(|s| (' ', a.len() - suf + s, b.len() - suf + s)));
+    out
+}
+
+fn middle_diff(a: &[Vec<char>], b: &[Vec<char>]) -> Option<Vec<(char, usize, usize)>> {
+    let (n, m) = (a.len() as isize, b.len() as isize);
+    let max = (n + m) as usize;
+    let off = max as isize + 1;
+    // v[k + off] = the furthest x reached on diagonal k = x - y.
+    let mut v = alloc::vec![0i32; 2 * max + 3];
+    // trace[d] = the part -d-1 ..= d+1 of v as it was before step d.
+    let mut trace: Vec<Vec<i32>> = Vec::new();
+    let mut found = None;
+    'steps: for d in 0..=(max.min(DIFF_MAX_D)) as isize {
+        trace.push(v[(off - d - 1) as usize..=(off + d + 1) as usize].to_vec());
+        let mut k = -d;
+        while k <= d {
+            let mut x = if k == -d || (k != d && v[(off + k - 1) as usize] < v[(off + k + 1) as usize]) {
+                v[(off + k + 1) as usize] as isize
+            } else {
+                v[(off + k - 1) as usize] as isize + 1
+            };
+            let mut y = x - k;
+            while x < n && y < m && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
+            }
+            v[(off + k) as usize] = x as i32;
+            if x >= n && y >= m {
+                found = Some(d);
+                break 'steps;
+            }
+            k += 2;
+        }
+    }
+    let dmax = found?;
+    // Back from the end: each step came from diagonal k+1 (a line added) or k-1 (a line removed).
+    let mut rev = Vec::new();
+    let (mut x, mut y) = (n, m);
+    for d in (1..=dmax).rev() {
+        let t = &trace[d as usize];
+        let at = |k: isize| t[(k + d + 1) as usize] as isize;
+        let k = x - y;
+        let pk = if k == -d || (k != d && at(k - 1) < at(k + 1)) { k + 1 } else { k - 1 };
+        let px = at(pk);
+        let py = px - pk;
+        while x > px && y > py {
+            x -= 1;
+            y -= 1;
+            rev.push((' ', x as usize, y as usize));
+        }
+        if x == px {
+            y -= 1;
+            rev.push(('+', x as usize, y as usize));
+        } else {
+            x -= 1;
+            rev.push(('-', x as usize, y as usize));
+        }
+    }
+    while x > 0 && y > 0 {
+        x -= 1;
+        y -= 1;
+        rev.push((' ', x as usize, y as usize));
+    }
+    rev.reverse();
+    Some(rev)
+}
+
+impl Editor {
+    /// The tree, the results and the changes are lists with a chosen row.
+    fn listing(&self) -> bool {
+        matches!(self.ask, Ask::Tree | Ask::Results | Ask::Diff)
+    }
+
+    fn list_len(&self) -> usize {
+        match self.ask {
+            Ask::Tree => self.tree.len(),
+            Ask::Results => self.hits.len(),
+            Ask::Diff => self.diff.len(),
+            _ => 0,
+        }
+    }
+
+    /// The tree is a panel on the left (the text stays visible); the results and the changes take the whole width.
+    fn panel_x(&self) -> (usize, usize) {
+        if self.ask == Ask::Tree { (0, TREE_W) } else { (8, W - 16) }
+    }
+
+    fn row_h(&self) -> usize {
+        if self.ask == Ask::Tree { LINE_H } else { SMALL_H }
+    }
+
+    /// How many rows fit in the panel.
+    fn fit(&self) -> usize {
+        (PANEL_Y + PANEL_H - 20 - PANEL_ROWS_Y) / self.row_h()
+    }
+
+    fn open_list(&mut self, ask: Ask) {
+        self.ask = ask;
+        self.sel = 0;
+        self.sel_top = 0;
+    }
+
+    fn open_tree(&mut self) {
+        self.root = project_root(&self.doc().path.clone(), &self.here());
+        self.tree = children(&self.root)
+            .into_iter()
+            .map(|(name, folder)| TreeRow { path: format!("{}/{}", self.root, name), depth: 0, folder, open: false })
+            .collect();
+        println!("editor: arborele proiectului {} ({} intrari)", self.root, self.tree.len());
+        self.open_list(Ask::Tree);
+        // The current file's row is chosen when it is at the top of the project.
+        let path = self.doc().path.clone();
+        if let Some(i) = self.tree.iter().position(|r| r.path == path) {
+            self.sel = i;
+        }
+    }
+
+    /// Enter / Right on a closed folder opens it (its rows go under it), Left / Enter on an open one closes it.
+    fn tree_toggle(&mut self, i: usize, open: bool) {
+        let (path, depth, was) = (self.tree[i].path.clone(), self.tree[i].depth, self.tree[i].open);
+        if !self.tree[i].folder || was == open {
+            return;
+        }
+        self.tree[i].open = open;
+        if open {
+            let rows: Vec<TreeRow> = children(&path)
+                .into_iter()
+                .map(|(name, folder)| TreeRow { path: format!("{}/{}", path, name), depth: depth + 1, folder, open: false })
+                .collect();
+            let n = rows.len();
+            self.tree.splice(i + 1..i + 1, rows);
+            println!("editor: arbore: deschis {} ({} intrari)", short(&path, &self.root), n);
+        } else {
+            let end = (i + 1..self.tree.len()).find(|&j| self.tree[j].depth <= depth).unwrap_or(self.tree.len());
+            self.tree.drain(i + 1..end);
+        }
+    }
+
+    /// Ctrl+E then Enter: every saved file of the project, line by line (exact text, as Ctrl+F); binary files skipped.
+    fn project_search(&mut self) {
+        let what = self.find.clone();
+        let (files, more) = project_files(&self.root);
+        let mut hits = Vec::new();
+        let mut in_files = 0;
+        let mut total = 0usize;
+        for path in &files {
+            let Ok((data, _)) = load(path) else { continue };
+            if data.iter().take(8192).any(|&b| b == 0) {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&data);
+            let mut here = false;
+            for (ln, line) in text.split('\n').enumerate() {
+                let chars: Vec<char> = line.chars().collect();
+                let count = count_in(&chars, &what);
+                if count == 0 {
+                    continue;
+                }
+                total += count;
+                here = true;
+                if hits.len() < SEARCH_HITS {
+                    let col = (0..=chars.len() - what.len()).find(|&c| chars[c..c + what.len()] == *what).unwrap_or(0);
+                    hits.push(Hit { path: path.clone(), line: ln, col, text: line.trim().chars().take(200).collect() });
+                }
+            }
+            in_files += here as usize;
+        }
+        let shown: String = what.iter().collect();
+        println!("editor: cautare in proiect \"{}\" in {}: {} locuri in {} fisiere (din {} cautate)", shown, self.root, total, in_files, files.len());
+        if let Some(h) = hits.first() {
+            println!("editor:   primul: {}:{}: {}", short(&h.path, &self.root), h.line + 1, h.text);
+        }
+        if more {
+            println!("editor:   cautat doar in primele {} fisiere", SEARCH_FILES);
+        }
+        self.status = if total == 0 { format!("\"{}\" nu apare in proiect", shown) } else { format!("\"{}\": {} locuri in {} fisiere", shown, total, in_files) };
+        self.hits = hits;
+        self.hits_of = (what, files.len());
+        self.open_list(Ask::Results);
+    }
+
+    /// Ctrl+D: what changed in the editor against the file as it is saved now, with a few lines around each change.
+    fn show_diff(&mut self) {
+        let d = &self.docs[self.cur];
+        let saved: Vec<Vec<char>> = if d.path.is_empty() {
+            Vec::new()
+        } else {
+            match load(&d.path) {
+                Ok((data, true)) => String::from_utf8_lossy(&data).split('\n').map(|l| l.chars().collect()).collect(),
+                Ok((_, false)) => Vec::new(),
+                Err(e) => {
+                    self.status = e;
+                    return;
+                }
+            }
+        };
+        let ops = line_diff(&saved, &d.lines);
+        let (plus, minus) = (ops.iter().filter(|o| o.0 == '+').count(), ops.iter().filter(|o| o.0 == '-').count());
+        // Only the changed lines and DIFF_CONTEXT lines around them; a row '@' starts each part.
+        let near = |i: usize| ops[i.saturating_sub(DIFF_CONTEXT)..(i + DIFF_CONTEXT + 1).min(ops.len())].iter().any(|o| o.0 != ' ');
+        let mut rows = Vec::new();
+        let mut last_shown: Option<usize> = None;
+        for (i, &(kind, ia, ib)) in ops.iter().enumerate() {
+            if !near(i) {
+                continue;
+            }
+            if last_shown.is_none_or(|l| l + 1 != i) {
+                rows.push(DiffRow { kind: '@', text: format!("-- in fisierul salvat de la randul {}, in editor de la randul {} --", ia + 1, ib + 1), at: Some(ib) });
+            }
+            last_shown = Some(i);
+            let (num, line, at) = match kind {
+                '-' => (ia + 1, &saved[ia], None),
+                _ => (ib + 1, &d.lines[ib], Some(ib)),
+            };
+            rows.push(DiffRow { kind, text: format!("{:>5} {} {}", num, kind, line.iter().take(200).collect::<String>()), at });
+        }
+        let name = if d.path.is_empty() { String::from("(fara nume)") } else { d.path.clone() };
+        println!("editor: diferente fata de {} salvat: +{} -{} randuri", name, plus, minus);
+        self.status = if plus + minus == 0 { String::from("nicio diferenta fata de fisierul salvat") } else { format!("+{} -{} randuri fata de fisierul salvat", plus, minus) };
+        self.diff = rows;
+        self.open_list(Ask::Diff);
+    }
+
+    /// The keys of the tree, the results and the changes.
+    fn list_key(&mut self, k: char) {
+        let n = self.list_len();
+        let fit = self.fit();
+        match k {
+            '\u{1b}' => {
+                self.ask = Ask::None;
+                return;
+            }
+            KEY_UP => self.sel = self.sel.saturating_sub(1),
+            KEY_DOWN if self.sel + 1 < n => self.sel += 1,
+            KEY_HOME => self.sel = 0,
+            KEY_END => self.sel = n.saturating_sub(1),
+            KEY_RIGHT if self.ask == Ask::Tree && n > 0 => self.tree_toggle(self.sel, true),
+            KEY_LEFT if self.ask == Ask::Tree && n > 0 => {
+                if self.tree[self.sel].open {
+                    self.tree_toggle(self.sel, false);
+                } else {
+                    // On a closed row: up to its folder.
+                    let depth = self.tree[self.sel].depth;
+                    if let Some(p) = (0..self.sel).rev().find(|&j| self.tree[j].depth < depth) {
+                        self.sel = p;
+                    }
+                }
+            }
+            '\n' if n > 0 => self.list_enter(),
+            _ => {}
+        }
+        let n = self.list_len();
+        self.sel = self.sel.min(n.saturating_sub(1));
+        if self.sel < self.sel_top {
+            self.sel_top = self.sel;
+        } else if self.sel >= self.sel_top + fit {
+            self.sel_top = self.sel + 1 - fit;
+        }
+    }
+
+    fn list_enter(&mut self) {
+        let i = self.sel;
+        match self.ask {
+            Ask::Tree => {
+                if self.tree[i].folder {
+                    let open = !self.tree[i].open;
+                    self.tree_toggle(i, open);
+                    return;
+                }
+                let path = self.tree[i].path.clone();
+                println!("editor: arbore: deschid {}", short(&path, &self.root));
+                self.ask = Ask::None;
+                self.open_path(&path);
+            }
+            Ask::Results => {
+                let (path, line, col) = (self.hits[i].path.clone(), self.hits[i].line, self.hits[i].col);
+                self.ask = Ask::None;
+                self.open_path(&path);
+                if self.docs[self.cur].path == path {
+                    let d = self.doc();
+                    d.row = line.min(d.lines.len() - 1);
+                    d.col = col.min(d.lines[d.row].len());
+                    println!("editor: rezultat: {} randul {}", short(&path, &self.root), line + 1);
+                }
+            }
+            Ask::Diff => {
+                if let Some(at) = self.diff[i].at {
+                    self.ask = Ask::None;
+                    let d = self.doc();
+                    d.row = at.min(d.lines.len() - 1);
+                    d.col = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// One row of the list: its text, its colour, its background (0 = none).
+    fn list_row(&self, i: usize) -> (String, u32, u32) {
+        match self.ask {
+            Ask::Tree => {
+                let r = &self.tree[i];
+                let name = r.path.rsplit('/').next().unwrap_or("");
+                let mark = if !r.folder { "  " } else if r.open { "- " } else { "+ " };
+                let here = r.path == self.docs[self.cur].path;
+                let text = format!("{}{}{}{}", "  ".repeat(r.depth), mark, name, if r.folder { "/" } else { "" });
+                (text, if r.folder { TYPE } else if here { CURSOR } else { TEXT }, 0)
+            }
+            Ask::Results => {
+                let h = &self.hits[i];
+                (format!("{}:{}:  {}", short(&h.path, &self.root), h.line + 1, h.text), TEXT, 0)
+            }
+            Ask::Diff => {
+                let r = &self.diff[i];
+                match r.kind {
+                    '+' => (r.text.clone(), ADDED_FG, ADDED),
+                    '-' => (r.text.clone(), REMOVED_FG, REMOVED),
+                    '@' => (r.text.clone(), TYPE, BAR),
+                    _ => (r.text.clone(), DIM, 0),
+                }
+            }
+            _ => (String::new(), TEXT, 0),
+        }
+    }
+
+    fn draw_panel(&self, c: &mut Canvas) {
+        let (x, w) = self.panel_x();
+        let (rh, big) = (self.row_h(), self.ask == Ask::Tree);
+        c.fill(x, PANEL_Y, w + 2, PANEL_H, CURSOR);
+        c.fill(x, PANEL_Y, w, PANEL_H, BG);
+        let title = match self.ask {
+            Ask::Tree => format!("Proiectul {}", self.root),
+            Ask::Results => format!("\"{}\" in {} ({} fisiere cautate): {} randuri", self.hits_of.0.iter().collect::<String>(), self.root, self.hits_of.1, self.hits.len()),
+            _ => format!("Schimbarile: {}", self.status),
+        };
+        let title: String = title.chars().take((w - 16) / 6).collect();
+        c.fill(x, PANEL_Y, w, 22, BAR);
+        c.text(x + 8, PANEL_Y + 7, &title, TEXT, 1);
+        let n = self.list_len();
+        if n == 0 {
+            let why = match self.ask {
+                Ask::Tree => "(dosarul e gol)",
+                Ask::Results => "(nu apare nicaieri)",
+                _ => "(nicio diferenta)",
+            };
+            c.text(x + 12, PANEL_ROWS_Y + 2, why, DIM, if big { 2 } else { 1 });
+        }
+        let cw = if big { CHAR_W } else { 6 };
+        for i in self.sel_top..(self.sel_top + self.fit()).min(n) {
+            let y = PANEL_ROWS_Y + (i - self.sel_top) * rh;
+            let (text, fg, bg) = self.list_row(i);
+            if bg != 0 {
+                c.fill(x + 4, y - 1, w - 8, rh, bg);
+            }
+            if i == self.sel {
+                c.fill(x + 4, y - 1, w - 8, rh, CURRENT);
+                c.fill(x + 4, y - 1, 3, rh, CURSOR);
+            }
+            let text: String = text.chars().take((w - 24) / cw).collect();
+            c.text(x + 12, y + if big { 2 } else { 2 }, &text, fg, if big { 2 } else { 1 });
+        }
+        let help = match self.ask {
+            Ask::Tree => "Sus/Jos, Enter deschide, Dreapta/Stanga dosarul, Esc",
+            Ask::Results => "Sus/Jos alege, Enter deschide fisierul la rand, Esc",
+            _ => "Sus/Jos, Enter merge la rand, Esc inchide",
+        };
+        c.text(x + 8, PANEL_Y + PANEL_H - 14, help, DIM, 1);
     }
 }
 
@@ -1162,7 +1821,7 @@ fn count_in(line: &[char], what: &[char]) -> usize {
 
 fn main() -> i64 {
     let paths: Vec<String> = cyber_user::args().skip(1).map(|s| s.to_string()).collect();
-    let mut e = Editor { docs: Vec::new(), cur: 0, ask: Ask::None, input: Vec::new(), find: Vec::new(), status: String::new(), quit_warned: false, close_warned: false, prefilled: false, pick: None, confirm: None };
+    let mut e = Editor { docs: Vec::new(), cur: 0, ask: Ask::None, input: Vec::new(), find: Vec::new(), status: String::new(), quit_warned: false, close_warned: false, prefilled: false, pick: None, confirm: None, root: String::new(), tree: Vec::new(), hits: Vec::new(), hits_of: (Vec::new(), 0), diff: Vec::new(), sel: 0, sel_top: 0 };
     for p in paths.iter().take(MAX_TABS) {
         e.open_path(p);
     }
