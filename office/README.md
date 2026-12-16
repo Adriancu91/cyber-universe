@@ -29,6 +29,8 @@ Planurile: `docs/plans/P6-TUF-86.md` (nucleul, depozitul, modulele mici), `docs/
     - știrile RSS.
   - Apoi programul scrie un depozit și un document `.docx` comprimat (`kgb-proba pastreaza`), iar alt program le recitește de pe disc (`kgb-proba verifica`).
 
+- **`std-cyber/kgb-std`** (P6-TUF-89 pasul 5): aceleași teste, construite cu `std`-ul adevărat al OS-ului, fără `cyber_std` și fără `vendor/`. Scenariul `kgb-std`.
+
 ## Cum se testează
 - **În QEMU:** `tools/test.sh kgb`.
   - Rulează toate testele `kgb-store` pe discul FAT32, apoi depozitul păstrat și recitit.

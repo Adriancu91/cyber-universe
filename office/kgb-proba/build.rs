@@ -34,7 +34,8 @@ fn main() {
     for krate in ["kgb-store", "kgb-core", "kgb-calc", "kgb-contracts", "kgb-notes", "kgb-write"] {
         let short = krate.trim_start_matches("kgb-");
         let at = if matches!(krate, "kgb-store" | "kgb-core") { krate.to_string() } else { format!("modules/{krate}") };
-        let tests = format!("{dir}/../kgb/{at}/tests");
+        // The same path from office/kgb-proba and std-cyber/kgb-std (P6-TUF-89 step 5 includes this file).
+        let tests = format!("{dir}/../../office/kgb/{at}/tests");
         println!("cargo:rerun-if-changed={tests}");
         let gen_dir = format!("{out}/{short}");
         std::fs::create_dir_all(&gen_dir).unwrap();

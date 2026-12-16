@@ -702,6 +702,8 @@ fn run_tests() -> ! {
     test_std();
     #[cfg(feature = "test-std-fire")]
     test_std_fire();
+    #[cfg(feature = "test-kgb-std")]
+    test_kgb_std();
 
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
@@ -3576,6 +3578,25 @@ fn test_kgb() {
     serial_println!("test: kgb: depozit scris de un program, recitit de altul");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: kgb OK");
+}
+
+/// P6-TUF-89 step 5: the K.G.B. tests of `kgb` again, from `/bin/kgb-std`, built with the real std (no cyber_std,
+/// zip / flate2 unchanged from crates.io); then the kept store and .docx, read again by another program.
+#[cfg(feature = "test-kgb-std")]
+fn test_kgb_std() {
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["kgb-std"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/kgb-std", &all).expect("test: /bin/kgb-std");
+        proc::wait(id)
+    };
+    assert!(run(&[]) == 0, "test kgb-std: testele K.G.B. cu std");
+    serial_println!("test: kgb-std: testele K.G.B. trec in OS, construite cu std");
+    assert!(run(&["pastreaza", "/disk/kgb2"]) == 0, "test kgb-std: depozitul pastrat");
+    assert!(run(&["verifica", "/disk/kgb2"]) == 0, "test kgb-std: depozitul recitit");
+    serial_println!("test: kgb-std: depozit scris de un program, recitit de altul");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: kgb-std OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,

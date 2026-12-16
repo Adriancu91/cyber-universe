@@ -23,6 +23,63 @@ index 98856b5..e867dec 100644
          || target_os == "hermit"
          || target_os == "trusty"
          || target_os == "l4re"
+diff --git a/std/src/os/cyber/fs.rs b/std/src/os/cyber/fs.rs
+new file mode 100644
+index 0000000..30ef342
+--- /dev/null
++++ b/std/src/os/cyber/fs.rs
+@@ -0,0 +1,28 @@
++//! Files at a position (`FileExt`), with the same names as `std::os::unix::fs::FileExt`, so code written for
++//! Unix needs only another `cfg` line.
++#![stable(feature = "file_offset", since = "1.15.0")]
++
++use crate::fs;
++use crate::io;
++use crate::sys::AsInner;
++
++/// Reading and writing at a position without moving the file's own position.
++#[stable(feature = "file_offset", since = "1.15.0")]
++pub trait FileExt {
++    /// Reads at `offset`; returns how many bytes were read (0 = the end of the file).
++    #[stable(feature = "file_offset", since = "1.15.0")]
++    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
++    /// Writes at `offset` (at most 64 KiB per call); returns how many bytes were written.
++    #[stable(feature = "file_offset", since = "1.15.0")]
++    fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize>;
++}
++
++#[stable(feature = "file_offset", since = "1.15.0")]
++impl FileExt for fs::File {
++    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
++        self.as_inner().read_at(buf, offset)
++    }
++    fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
++        self.as_inner().write_at(buf, offset)
++    }
++}
+diff --git a/std/src/os/cyber/mod.rs b/std/src/os/cyber/mod.rs
+new file mode 100644
+index 0000000..ecc95a8
+--- /dev/null
++++ b/std/src/os/cyber/mod.rs
+@@ -0,0 +1,4 @@
++//! Cyber Universe OS: what `std` offers only on this OS (P6-TUF-89 step 5).
++#![stable(feature = "rust1", since = "1.0.0")]
++
++pub mod fs;
+diff --git a/std/src/os/mod.rs b/std/src/os/mod.rs
+index f95c6ac..33201c0 100644
+--- a/std/src/os/mod.rs
++++ b/std/src/os/mod.rs
+@@ -113,6 +113,8 @@ pub mod hurd;
+ pub mod illumos;
+ #[cfg(target_os = "ios")]
+ pub mod ios;
++#[cfg(target_os = "cyber")]
++pub mod cyber;
+ #[cfg(target_os = "l4re")]
+ pub mod l4re;
+ #[cfg(target_os = "macos")]
 diff --git a/std/src/sys/alloc/cyber.rs b/std/src/sys/alloc/cyber.rs
 new file mode 100644
 index 0000000..c89e54d
@@ -197,10 +254,10 @@ index 51f8f22..5383aaa 100644
          }
 diff --git a/std/src/sys/fs/cyber.rs b/std/src/sys/fs/cyber.rs
 new file mode 100644
-index 0000000..34a681f
+index 0000000..4eda454
 --- /dev/null
 +++ b/std/src/sys/fs/cyber.rs
-@@ -0,0 +1,655 @@
+@@ -0,0 +1,681 @@
 +//! `std::fs` on Cyber Universe OS (P6-TUF-89 step 3), over the OS file calls: open / read / write at the position /
 +//! seek / truncate / sync / create / remove / rename / stat / list (kernel/src/syscall/README.md).
 +//! Written for the OS after the repo's own `office/cyber_std/src/fs.rs` (same rules), in the shape of this
@@ -615,6 +672,28 @@ index 0000000..34a681f
 +        Ok(())
 +    }
 +
++    /// `std::os::cyber::fs::FileExt::read_at`: the OS has no read at a position, so this goes there, reads and
++    /// comes back. Not atomic against another thread that moves the position of the same `File` meanwhile.
++    pub fn read_at(&self, buf: &mut [u8], off: u64) -> io::Result<usize> {
++        let fd = self.fd()?;
++        let now = sys_seek(fd, 0, 1)?;
++        sys_seek(fd, to_i64(off)?, 0)?;
++        let r = check(abi::syscall3(abi::SYS_READ, fd as u64, buf.as_mut_ptr() as u64, buf.len() as u64));
++        sys_seek(fd, now as i64, 0)?;
++        r.map(|n| n as usize)
++    }
++
++    /// `FileExt::write_at`, the same way (at most 64 KiB per call; the append mode does not apply).
++    pub fn write_at(&self, buf: &[u8], off: u64) -> io::Result<usize> {
++        let fd = self.fd()?;
++        let now = sys_seek(fd, 0, 1)?;
++        sys_seek(fd, to_i64(off)?, 0)?;
++        let part = &buf[..buf.len().min(WRITE_MAX)];
++        let r = check(abi::syscall3(abi::SYS_WRITE, fd as u64, part.as_ptr() as u64, part.len() as u64));
++        sys_seek(fd, now as i64, 0)?;
++        r.map(|n| n as usize)
++    }
++
 +    pub fn seek(&self, pos: SeekFrom) -> io::Result<u64> {
 +        let (off, whence) = match pos {
 +            SeekFrom::Start(n) => {
@@ -855,6 +934,10 @@ index 0000000..34a681f
 +
 +pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
 +    crate::sys::fs::common::copy(from, to)
++}
++
++fn to_i64(off: u64) -> io::Result<i64> {
++    i64::try_from(off).map_err(|_| io::const_error!(io::ErrorKind::InvalidInput, "position too large"))
 +}
 diff --git a/std/src/sys/fs/mod.rs b/std/src/sys/fs/mod.rs
 index 4f8dcce..11f82ae 100644
@@ -1483,10 +1566,10 @@ index 615781e..aa0c616 100644
          target_os = "hermit",
 diff --git a/std/src/sys/sync/futex/cyber.rs b/std/src/sys/sync/futex/cyber.rs
 new file mode 100644
-index 0000000..ee0b512
+index 0000000..f0a20e7
 --- /dev/null
 +++ b/std/src/sys/sync/futex/cyber.rs
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,54 @@
 +//! Waiting on a word of memory for `std`'s locks on Cyber Universe OS (P6-TUF-89 step 4): the kernel's
 +//! `58 futex(address, op, value, ms)` (P6-494). `Mutex`, `RwLock`, `Condvar`, `Once` and thread parking are `std`'s own
 +//! futex versions, built on these three functions.
@@ -1519,13 +1602,27 @@ index 0000000..ee0b512
 +/// Wakes one thread waiting on `futex`; `true` if there was one.
 +#[inline]
 +pub fn futex_wake(futex: &Atomic<u32>) -> bool {
-+    abi::syscall4(abi::SYS_FUTEX, futex.as_ptr() as u64, WAKE, 1, 0) > 0
++    let woken = abi::syscall4(abi::SYS_FUTEX, futex.as_ptr() as u64, WAKE, 1, 0);
++    give_way(woken);
++    woken > 0
 +}
 +
 +/// Wakes every thread waiting on `futex`.
 +#[inline]
 +pub fn futex_wake_all(futex: &Atomic<u32>) {
-+    abi::syscall4(abi::SYS_FUTEX, futex.as_ptr() as u64, WAKE, u32::MAX as u64, 0);
++    give_way(abi::syscall4(abi::SYS_FUTEX, futex.as_ptr() as u64, WAKE, u32::MAX as u64, 0));
++}
++
++/// After waking someone, the waker gives up the rest of its turn. `std`'s `Mutex` lets the thread that unlocks take
++/// the lock again at once; the kernel does not run a woken thread before the one that woke it, so on one processor
++/// a thread that unlocks and locks again in a loop (a reader checking the data, say) kept the lock almost forever and
++/// the woken threads starved (step 5: K.G.B.'s concurrency test did not end in 25 minutes). Yielding lets the woken
++/// thread run and take its turn; with several processors it costs one system call per contended unlock.
++#[inline]
++fn give_way(woken: i64) {
++    if woken > 0 {
++        abi::syscall3(abi::SYS_YIELD, 0, 0, 0);
++    }
 +}
 diff --git a/std/src/sys/sync/futex/mod.rs b/std/src/sys/sync/futex/mod.rs
 index 0edb46c..81bd56e 100644
@@ -1852,25 +1949,32 @@ index 1c137e5..08d0dce 100644
  }
 diff --git a/std/src/sys/time/cyber.rs b/std/src/sys/time/cyber.rs
 new file mode 100644
-index 0000000..ad69ea2
+index 0000000..48d9f82
 --- /dev/null
 +++ b/std/src/sys/time/cyber.rs
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,105 @@
 +//! Time for a `std` program on Cyber Universe OS (P6-TUF-89 step 2).
 +//! - `Instant`: the kernel's uptime in milliseconds (SYS_SYSINFO kind 0, the fifth value), so its step is the
 +//!   timer's tick (10 ms at 100 Hz). Monotonic: the tick counter only grows.
 +//! - `SystemTime`: the board's real-time clock (SYS_TIME, packed year/month/day/hour/minute/second), read as UTC and
-+//!   counted from 1970-01-01. One-second step. With no clock the kernel answers an error and `now()` gives
-+//!   `UNIX_EPOCH` (a `std` program cannot be told "no clock" through `SystemTime::now`).
++//!   counted from 1970-01-01. The clock has one-second steps, so it is read once per program and then moved on by
++//!   the uptime's milliseconds (step 5: K.G.B. orders its backups by the time they were made, many in one second):
++//!   the time only goes forward, has millisecond steps and is at most 1 s behind the clock. With no clock the
++//!   count starts at `UNIX_EPOCH` (a `std` program cannot be told "no clock" through `SystemTime::now`).
 +use core::num::niche_types::Nanoseconds;
 +
 +use crate::sys::pal::abi;
 +use crate::time::{Duration, Instant};
 +
-+pub fn now() -> Instant {
++/// The kernel's uptime in milliseconds (0 if it cannot be read).
++fn uptime_ms() -> u64 {
 +    let mut values = [0u64; 7];
 +    let r = abi::syscall3(abi::SYS_SYSINFO, 0, values.as_mut_ptr() as u64, size_of_val(&values) as u64);
-+    let ms = if r < 0 { 0 } else { values[4] };
++    if r < 0 { 0 } else { values[4] }
++}
++
++pub fn now() -> Instant {
++    let ms = uptime_ms();
 +    let secs = (ms / 1000) as i64;
 +    let nanos = Nanoseconds::new((ms % 1000) as u32 * 1_000_000).unwrap();
 +    Instant { secs, nanos }
@@ -1887,6 +1991,22 @@ index 0000000..ad69ea2
 +    pub const MIN: SystemTime = SystemTime(Duration::ZERO);
 +
 +    pub fn now() -> SystemTime {
++        use crate::sync::atomic::Ordering::Relaxed;
++        use crate::sync::atomic::{Atomic, AtomicU64};
++        /// The clock in milliseconds at uptime 0, plus 1 (0 = not read yet). Two threads reading it at the same
++        /// time store two readings of the same clock; either is right.
++        static BOOT_MS: Atomic<u64> = AtomicU64::new(0);
++        let up = uptime_ms();
++        let mut base = BOOT_MS.load(Relaxed);
++        if base == 0 {
++            base = (Self::clock().0.as_millis() as u64).saturating_sub(up) + 1;
++            BOOT_MS.store(base, Relaxed);
++        }
++        SystemTime(Duration::from_millis(base - 1 + up))
++    }
++
++    /// The board's clock as it is, with its one-second step.
++    fn clock() -> SystemTime {
 +        let packed = abi::syscall3(abi::SYS_TIME, 0, 0, 0);
 +        if packed < 0 {
 +            return UNIX_EPOCH;
