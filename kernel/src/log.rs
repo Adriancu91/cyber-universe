@@ -94,6 +94,15 @@ pub fn last_line_ms() -> u64 {
 
 #[doc(hidden)]
 pub fn _log(level: Level, args: fmt::Arguments) {
+    write_line(level, args, true);
+}
+
+/// P6-506: an INFO line on the serial port and in the ring, but not on the screen (the middle of a very long list).
+pub fn off_screen(args: fmt::Arguments) {
+    write_line(Level::Info, args, false);
+}
+
+fn write_line(level: Level, args: fmt::Arguments, screen: bool) {
     if level < MIN_LEVEL {
         return;
     }
@@ -115,6 +124,9 @@ pub fn _log(level: Level, args: fmt::Arguments) {
 
     crate::drivers::serial::write_str(text);
     remember(text);
+    if !screen {
+        return;
+    }
     crate::gfx::console::output(|c| {
         if let Some(c) = c {
             let old = c.color;

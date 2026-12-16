@@ -12651,6 +12651,11 @@ fn train_mini_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     lines.push(format!("{}: kronos --gpu: antrenare #513 pe placa: NU A RULAT: antrenarea mini cu arena in VRAM nu a trecut; nimic trimis", p));
                 } else {
                     train_513_resident(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx)?;
+                    // P6-506: the row after `eliberez memoria pasilor`: a silence after this one is not the release.
+                    if super::gpu_tur::TRAIN_513_STEPS.load(core::sync::atomic::Ordering::SeqCst) != 0 {
+                        let (used, mapped) = crate::mem::heap::stats();
+                        crate::shell::auto::progress(&format!("#513: memoria pasilor eliberata; heap {} / {} MiB; opresc lantul placii", used >> 20, mapped >> 20));
+                    }
                 }
             }
             return Ok(());

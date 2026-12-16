@@ -13,6 +13,13 @@ static BURST: AtomicU64 = AtomicU64::new(0);
 /// The largest burst seen since `set_paced(true)`, and how many pauses were made.
 static BURST_PEAK: AtomicU64 = AtomicU64::new(0);
 static PAUSES: AtomicU64 = AtomicU64::new(0);
+/// P6-506: how many times the text console moved the screen up since boot (each one rewrites most of the screen: ~6 ms on
+/// the workstation's processor 0, up to ~100 ms on a processor that writes the screen uncached).
+static MOVES: AtomicU64 = AtomicU64::new(0);
+
+pub fn moves() -> u64 {
+    MOVES.load(Ordering::Relaxed)
+}
 /// P6-458: the most bytes written to video memory in one go while paced (4 tiles of 64 x 64 x 4 bytes).
 pub const BURST_MAX: u64 = 64 << 10;
 /// P6-458: the pause after a burst, in µs (64 KiB at 2 000 MB/s, the slow end Cyber-GPU assumed for the link).
@@ -123,7 +130,7 @@ impl Framebuffer {
     ///
     /// # Safety
     /// `addr` must point at `width * height * 4` writable bytes that outlive the value and nobody else uses.
-    #[cfg(feature = "test-kronos-kgr")]
+    #[cfg(any(feature = "test-kronos-kgr", feature = "test-raport-lung"))]
     pub unsafe fn in_memory(addr: *mut u8, width: usize, height: usize) -> Self {
         Self { addr, width, height, pitch: width * 4, shadow: None }
     }
@@ -240,6 +247,7 @@ impl Framebuffer {
 
     /// Moves every pixel row up by `rows` and clears the freed area (used for scrolling).
     pub fn scroll_up(&mut self, rows: usize, color: u32) {
+        MOVES.fetch_add(1, Ordering::Relaxed);
         if rows >= self.height {
             self.clear(color);
             return;

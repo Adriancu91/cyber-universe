@@ -410,6 +410,11 @@ fn run_tests() -> ! {
     net::telecomanda::window_self_test();
     #[cfg(feature = "test-ram-513")]
     drivers::gpu_i14::ram_513_self_test(); // P6-498
+    #[cfg(feature = "test-raport-lung")]
+    {
+        gfx::console::self_test_any_block(); // P6-506
+        drivers::gpu_i6::long_report_self_test();
+    }
     #[cfg(feature = "test-ecran-antrenare")]
     gfx::ecran_sarcina::self_test();
     #[cfg(feature = "test-appnet")]

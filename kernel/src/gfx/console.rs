@@ -151,6 +151,20 @@ impl Console {
     }
 }
 
+/// P6-506: where every new screen row of `s` starts (byte index), written from column `col` on a screen of `cols`
+/// columns, by the rules of `put_char`: after each line end, and before the character that no longer fits.
+fn row_starts(s: &str, mut col: usize, cols: usize) -> impl Iterator<Item = usize> + '_ {
+    s.char_indices().filter_map(move |(i, c)| {
+        if c == '\n' {
+            col = 0;
+            return Some(i + 1);
+        }
+        let wraps = col >= cols;
+        col = if wraps { 1 } else { col + 1 };
+        wraps.then_some(i)
+    })
+}
+
 impl fmt::Write for Console {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         if !TEXT_ON_SCREEN.load(Ordering::Acquire) {
@@ -159,12 +173,28 @@ impl fmt::Write for Console {
         // P6-39 (C-48): moving the screen up costs about as much for many rows as for one (every changed pixel of the
         // screen is rewritten; on the workstation ~59 ms). A text with several line ends that would go past the
         // bottom moves the screen once, by all the rows it needs (at most up to the top), before it is drawn: the
-        // same picture at the end as row by row. Lines wrapped for length still move it one row at a time.
-        let lines = s.chars().filter(|&c| c == '\n').count();
-        let over = (self.row + lines).saturating_sub(self.rows.saturating_sub(1)).min(self.row);
-        if over > 1 {
-            self.fb.scroll_up(over * CELL_H, BACKGROUND);
-            self.row -= over;
+        // same picture at the end as row by row. P6-506: the rows a long line wraps into are counted too, and a text
+        // longer than the whole screen is drawn only from the row just above the one that will be the first on the screen
+        // at the end (the rows before it would only have scrolled past; that one leaves its lower part in the top margin,
+        // as row by row): at most two moves of the screen per text, whatever its length.
+        let mut s = s;
+        if self.cols > 0 && self.rows > 0 && !s.contains(['\r', '\x08']) {
+            let breaks = row_starts(s, self.col, self.cols).count();
+            if breaks > self.rows {
+                let from = row_starts(s, self.col, self.cols).nth(breaks - self.rows - 1).unwrap_or(0);
+                self.fb.clear(BACKGROUND);
+                (self.col, self.row) = (0, 0);
+                if let Some(t) = &mut self.text {
+                    t.clear();
+                }
+                s = &s[from..];
+            } else {
+                let over = (self.row + breaks).saturating_sub(self.rows - 1).min(self.row);
+                if over > 1 {
+                    self.fb.scroll_up(over * CELL_H, BACKGROUND);
+                    self.row -= over;
+                }
+            }
         }
         for c in s.chars() {
             self.put_char(c);
@@ -378,3 +408,47 @@ pub fn self_test_block_scroll() {
     crate::info!("test: consola: un bloc de randuri = aceeasi imagine ca rand cu rand (ecranul mutat o data)");
 }
 
+/// P6-506 self-test: random texts (long lines that wrap, empty lines, texts longer than the screen, any starting column)
+/// written in one call leave the same pixels, cursor and kept text as the same characters written one call each.
+#[cfg(feature = "test-raport-lung")]
+pub fn self_test_any_block() {
+    use core::fmt::Write;
+    let (cols, rows) = (17, 5);
+    let (w, h) = (2 * MARGIN + cols * CELL_W, 2 * MARGIN + rows * CELL_H);
+    let mut a = alloc::vec![0u8; w * h * 4];
+    let mut b = alloc::vec![0u8; w * h * 4];
+    // SAFETY: each buffer has w * h * 4 bytes, lives until the end of this function and is used only by its console.
+    let (fa, fb) = unsafe { (Framebuffer::in_memory(a.as_mut_ptr(), w, h), Framebuffer::in_memory(b.as_mut_ptr(), w, h)) };
+    let (mut ca, mut cb) = (Console::new(fa), Console::new(fb));
+    for c in [&mut ca, &mut cb] {
+        c.text = Some(ScreenText::new(rows, cols, 1));
+    }
+    let mut seed = 0x506u64;
+    let mut next = |n: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % n
+    };
+    let kept = |c: &Console| c.text.as_ref().map(|t| t.rows().map(|l| l.iter().collect::<alloc::string::String>()).collect::<alloc::vec::Vec<_>>());
+    let (mut texts, mut longer) = (0, 0);
+    for _ in 0..600 {
+        let max = [5, 40, 100, 400][next(4) as usize];
+        let len = next(max);
+        // Some texts have no line end at all, some have many.
+        let ends = [0, 3, 12][next(3) as usize];
+        let text: alloc::string::String =
+            (0..len).map(|_| if next(40) < ends { '\n' } else { ['a', 'Z', '7', ' ', 'ș', '-'][next(6) as usize] }).collect();
+        let mut one = [0u8; 4];
+        for c in text.chars() {
+            let _ = ca.write_str(c.encode_utf8(&mut one));
+        }
+        let _ = cb.write_str(&text);
+        assert!((ca.col, ca.row) == (cb.col, cb.row), "consola: cursorul difera dupa {:?}: {:?} / {:?}", text, (ca.col, ca.row), (cb.col, cb.row));
+        assert!(kept(&ca) == kept(&cb), "consola: textul tinut difera dupa {:?}", text);
+        let wrong = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).find(|&(x, y)| ca.fb.pixel(x, y) != cb.fb.pixel(x, y));
+        assert!(wrong.is_none(), "consola: imaginea difera la {:?} dupa {:?}", wrong, text);
+        texts += 1;
+        longer += usize::from(row_starts(&text, 0, cols).count() > rows);
+    }
+    crate::info!("test: consola: {} texte la intamplare ({} mai lungi decat ecranul) scrise intr-un bloc = aceeasi imagine ca litera cu litera", texts, longer);
+    assert!(longer >= 50, "consola: prea putine texte lungi");
+}

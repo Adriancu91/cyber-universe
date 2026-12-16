@@ -739,9 +739,35 @@ pub(super) fn board(lines: &mut Vec<String>) -> Option<(crate::pci::Device, u64)
     Some((d, bar0))
 }
 
+/// P6-506: above `2 * FINISH_SHOWN` lines (a long #513 run has one every 10 steps: 5 010 at 1.6), the screen shows only the
+/// first and the last `FINISH_SHOWN`; the serial port, the ring and the report get all of them. On the board each line on
+/// the screen took ~100 ms on a processor that writes it uncached: the list's safety clock (5 min after the last step)
+/// ran out in the middle of these lines, and the machine restarted before the report was written.
+const FINISH_SHOWN: usize = 100;
+
 pub(super) fn finish(mut lines: Vec<String>) -> Vec<String> {
-    for l in &lines {
-        crate::info!("gpu: {}", l);
+    let n = lines.len();
+    let long = n > 2 * FINISH_SHOWN;
+    // Marks in the list's report (on the stick at once) around a long writing, so a silence can be placed.
+    let (t0, moves0) = (crate::time::uptime_ms().unwrap_or(0), crate::gfx::framebuffer::moves());
+    if long {
+        crate::shell::auto::progress(&format!("lantul placii inchis; scriu {} randuri in jurnalul nucleului (P6-506)", n));
+    }
+    for (k, l) in lines.iter().enumerate() {
+        if long && k == FINISH_SHOWN {
+            crate::info!("gpu: {} randuri din mijloc nu se scriu pe ecran (P6-506; raportul si serialul le au pe toate)", n - 2 * FINISH_SHOWN);
+        }
+        if long && (FINISH_SHOWN..n - FINISH_SHOWN).contains(&k) {
+            crate::log::off_screen(format_args!("gpu: {}", l));
+        } else {
+            crate::info!("gpu: {}", l);
+        }
+    }
+    if long {
+        crate::shell::auto::progress(&format!(
+            "cele {} randuri scrise in {} ms (ecranul mutat de {} ori); urmeaza raportul programului",
+            n, crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0), crate::gfx::framebuffer::moves() - moves0
+        ));
     }
     lines.shrink_to_fit();
     lines
@@ -1308,4 +1334,46 @@ pub fn i6_write_sim(fault: bool) -> Vec<String> {
     let checked = close_and_check(p, !fault, &mut lines);
     lines.push(format!("{}: rezultat I6: {}", p, if ok && checked { "TRECE" } else { "NU TRECE" }));
     sim_lines(lines, "gpu i6 --scrie")
+}
+
+/// P6-506, scenario `raport-lung`: the end of the 1.6 run — 5 010 rows as wide as its `pas-lung` rows. Witness: rows
+/// written one at a time move the screen at least once each. Then the chain's `finish` and the program's blocks: a bounded
+/// number of moves, every row still in what `finish` returns, the last row on the screen.
+#[cfg(feature = "test-raport-lung")]
+pub fn long_report_self_test() {
+    use crate::gfx::{console, framebuffer::moves};
+    const ROWS: usize = 5_010;
+    let row = |k: usize| format!("gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): pas-lung {}: pierderea 1.872612 norma 0.123456", 10 * k);
+    let m0 = moves();
+    for k in 0..200 {
+        crate::println!("{}", row(k));
+    }
+    let one_by_one = moves() - m0;
+    assert!(one_by_one >= 190, "test: raport-lung: martorul nu muta ecranul ({} ori): proba n-ar vedea problema", one_by_one);
+    let lines: Vec<String> = (0..ROWS).map(row).collect();
+    let m1 = moves();
+    let back = finish(lines.clone());
+    let by_finish = moves() - m1;
+    assert!(back == lines, "test: raport-lung: finish a pierdut randuri");
+    let m2 = moves();
+    let mut block = String::new();
+    for l in &back {
+        block.push_str(l);
+        block.push('\n');
+        if block.len() >= 32 * 1024 {
+            crate::print!("{}", block);
+            block.clear();
+        }
+    }
+    crate::print!("{}", block);
+    let by_blocks = moves() - m2;
+    let shown = console::screen_text().unwrap_or_default();
+    // The last row may wrap on the screen: its step number is what must be there.
+    assert!(shown.contains(&format!("pas-lung {}", 10 * (ROWS - 1))) && !shown.contains("pas-lung 10:"), "test: raport-lung: ultimul rand nu e pe ecran");
+    crate::info!(
+        "test: raport-lung: {} randuri; rand cu rand: {} mutari la 200 de randuri; finish: {} mutari, in blocuri: {} mutari",
+        ROWS, one_by_one, by_finish, by_blocks
+    );
+    assert!(by_finish <= 2 * FINISH_SHOWN as u64 + 20 && by_blocks <= 40, "test: raport-lung: prea multe mutari ale ecranului");
+    crate::info!("test: raport-lung: ecranul nu mai tine raportul in loc");
 }

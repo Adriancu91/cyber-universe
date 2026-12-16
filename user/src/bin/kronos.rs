@@ -986,8 +986,21 @@ fn on_gpu(o: &Opts, m: &mut Model, path: &str, n: usize, sim: bool, tok: Option<
     // P6-98: also the board's performance state read at the end of the chain (`ks: …`, C-148 point 3).
     // P6-300 (centre 1 dec 13:27): also the early dashboard's reads and the thermal watch (`kw …`: the temperature and
     // the power at the start of each row, the summary with the stop), which never reached the cycle's report.
+    // P6-506: in blocks of whole lines (a long #513 run has 5 000 of them): the console moves the screen once per block,
+    // not once or more per line; the report and the serial port get the same text.
+    const BLOCK: usize = 32 * 1024;
+    let mut block = String::with_capacity(BLOCK + 1024);
     for l in rest.iter().filter(|l| l.contains("kronos --gpu") || l.contains("rezultat lant") || l.contains(": ks: ") || l.contains(": kw ")) {
-        println!("kronos: lant: {}", l);
+        block.push_str("kronos: lant: ");
+        block.push_str(l);
+        block.push('\n');
+        if block.len() >= BLOCK {
+            cyber_user::write(1, block.as_bytes());
+            block.clear();
+        }
+    }
+    if !block.is_empty() {
+        cyber_user::write(1, block.as_bytes());
     }
     let per_s_x100 = rest.iter().find(|l| l.contains("kronos --gpu: generare (")).and_then(|l| speed_of(l));
     let Some(list) = first.strip_prefix("ok ") else {
