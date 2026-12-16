@@ -67,7 +67,7 @@ pub fn watch_thread() -> u64 {
 /// P6-206: where the agent looks for its secrets (the key, the GitHub token): the stick, then the disk.
 const WATCH_SECRETS: [&str; 4] = ["/usb/claude.cheie", "/usb/github.token", "/disk/claude.cheie", "/disk/github.token"];
 
-/// P6-206: before the first `test-placa` / `lucrare` of the list, `agent veghe` (every 10 minutes, sooner on a new
+/// P6-206: before the first `test-placa` / `lucrare` / `run kronos` (P6-497) of the list, `agent veghe` (every 10 minutes, sooner on a new
 /// error line) in the background — only when the key or the GitHub token is there (otherwise it has nowhere to write
 /// but the stick, and nothing to summarise with). Once per list.
 fn watch_start(out: &mut Report) {
@@ -260,9 +260,10 @@ pub fn run_if_present() {
         out.add(&format!("\n== [{}/{}] {} ==\n", i + 1, total, cmd));
         // P6-391 (centre note 7 Dec 06:03): the kernel heap before every command, so a command that keeps memory shows.
         out.add(&heap_line("inainte"));
-        // P6-206 (C-166 step 3): `agent veghe` in the background from the first board test or long job on.
+        // P6-206 (C-166 step 3): `agent veghe` in the background from the first board test or long job on. P6-497: from a
+        // `run kronos` row too: the exams of 16 Dec took 98 minutes before the first board test, and the hub saw nothing.
         let first = cmd.split_whitespace().next().unwrap_or("");
-        if first.starts_with("test-placa") || first == "lucrare" {
+        if first.starts_with("test-placa") || first == "lucrare" || cmd.split_whitespace().take(2).eq(["run", "kronos"]) {
             watch_start(&mut out);
         }
         // P6-96 (C-143): the board test, with Adrian's keys instead of the allow-list. P6-139 (C-158 point 5): up to

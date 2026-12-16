@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-497**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-498**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,11 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-497** (nota centrului 16 dec 11:25) agentul din listă pornește și înaintea unui rând `run kronos` (examenul de 98 de minute rula fără el).
+  Examenele mergeau pe un singur nucleu: `cpu porneste` pus în listă înaintea lor le dă pe toate, fără cod nou; aceleași note pe 1 și 2
+  nuclee (QEMU `auto-agent`, `kronos-kgr`, `kronos-kgr-1`). Nimic nou pentru placă. Plan: `docs/plans/P6-497.md`.
+- [x] **P6-TUF-94 unit** (PREDARE laborator-tuf 16 dec 11:29; PLAN-OS 4.2) editorul pentru cod: culori Python, arborele proiectului, căutare în
+  proiect, diferențe. `wip/tuf-editor-cod` `1458ace` fără conflicte; QEMU `editor-cod`, `editor2`. Plan: `docs/plans/P6-TUF-94.md`.
 - [x] **P6-496** (C-198 2.6, partea OS; cerut de laborator) telecomanda: `stare` (un rând, și doar cu vedere) și `reporneste` (doar cu
   control și cu placa liberă). QEMU `telecomanda-reporneste` (nou, mașina chiar repornește), `telecomanda`, `telecomanda-fereastra`,
   `telecomanda-releu`. Nimic nou pentru placă. Plan: `docs/plans/P6-496.md`.
