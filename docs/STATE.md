@@ -6,13 +6,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-16 06:35 RO** — sesiune programată, fără Adrian. **CI 729 (`665238c23`) VERDE**; TUF verde pe `19c4a9f` (394). Nimic nou pentru placă:
-  - **P6-490** (`10943310`): a opta predare Navigator (hub `6019439d4`): `js/` + `pagina/` la zi; test262 48 954 / 48 974, teste proprii
-    38 + 28, viteza paginii 6 254 → 2 014 ms (măsurată de noi). Cifrele WPT sunt ale Navigatorului, neverificate. Nelegate de `web/`. `ci.yml` neatins.
-  - **CI-ul pe `10943310`** pornit la sfârșitul sesiunii. Rularea de noapte (Release) nu pornise până la 07:36; ultimul Release = `os-708`.
-  - **Notele centrului 04:55 și 06:55:** probele A–D NU pot porni (tura centrului nu are acces la stick; ține de Adrian, anunțat la 07:00); listele
-    A+B, C, D rămân valabile, neschimbate. **Tot fără marcaj `[candidat]`**, ca `cand-708d` și `cand-708a` să rămână la Releases.
-- 2026-12-16 04:35 RO — **P6-489** (`665238c23`, a șaptea predare Navigator). Detalii: jurnal.
+- **2026-12-16 08:36 RO** — sesiune programată, fără Adrian. Releul laboratorului și-a confirmat forma, deci telecomanda din orice loc e gata în cod:
+  - **P6-491** (`66bc140`, C-198 2.3 c): `telecomanda releu porneste | opreste | stare`. OS-ul sună releul de pe TUF prin TLS, așteaptă telefonul, ține
+    prin el sesiunea de azi și se reface singur. Scenariu nou `telecomanda-releu` + 8 vecine trecute; o dată și cu releul adevărat al laboratorului, local.
+  - **P6-492** (`b91ee07`, 2.3 d): cu `telecomanda.releu` pe stick, releul pornește singur la pornirea OS-ului, după lista automată.
+  - **P6-493** (`bbdcec6`): a noua predare Navigator (hub `293b2b52c`); test262 48 954 / 48 974, teste proprii 38 + 38.
+  - **CI:** 730 anulat de push-urile acestea; **CI 732 (`bbdcec6`) le acoperă pe toate**, la coadă la sfârșitul sesiunii. Ultimul CI verde: 729.
+  - Centrul a pornit proba A+B (`cand-708d`) la 09:04. Tot fără `[candidat]`, ca `cand-708d` și `cand-708a` să rămână la Releases.
+- 2026-12-16 06:35 RO — **P6-490** (`10943310`, a opta predare Navigator); 04:35 RO — **P6-489** (a șaptea). Detalii: jurnal.
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
   foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
   Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
@@ -61,19 +62,19 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul pe `10943310` și Release-ul de noapte; (2) hotărârea lui Adrian pe rândul „paznicul și
-  examenele lungi” din Coadă; (3) releul laboratorului, când îi apare forma (2.3 c); (4) o predare nouă Navigator / laborator.
+  **Sesiunea următoare:** (1) CI 732 pe `bbdcec6` și Release-ul de noapte; (2) hotărârea lui Adrian pe rândul „paznicul și
+  examenele lungi” din Coadă; (3) proba reală a releului (2.3), după Funnel și candidat; (4) o predare nouă Navigator / laborator.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
-  închidă 3.1, 1.9 cere 1.6, 2.3 c forma releului, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
+  închidă 3.1, 1.9 cere 1.6, proba 2.3 cere Funnel și un candidat, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
   proba pe placă o pornește centrul). **C-199 unită** (P6-479, `js/` = hub `271017eb`); o predare nouă a Navigatorului
   = aceeași copiere (`git archive <commit> navigator/js`, păstrezi `js/README.md`) + test262 o dată.
   C-198: 2.4, 3.2, 3.3 gata în cod,
-  2.7 a + b gata. **2.3 c** doar după ce laboratorul confirmă forma releului (P6-455 §6). Următorul din „Pe sesiuni”:
+  2.7 a + b gata. **2.3 c și d** gata (P6-491 / P6-492). Următorul din „Pe sesiuni”:
   **3.5** (actualizarea din OS semnată: partea OS, cheia reală e a lui Adrian) sau **4.1** (Git cu rețea: clone / pull /
   push pe ramuri; `user/src/git.rs` are partea locală, P6-TUF-62 pașii 1–3) — 3.6 cere „da”, 3.7 așteaptă 1.7.
   1.9 așteaptă 1.6.
@@ -119,7 +120,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
   de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
-- **Laboratorul TUF:** confirmarea formei releului (P6-455 §6: `GET /os`, `ASTEPT` / `ping` / `PERECHE`), apoi releul și modul lui de probă local; `std`: nimic (N2 unit, P6-424; `std` pașii 1–2 uniți, P6-440 / P6-454). Pașii 3 (`fs` + `path`) și 4 (fire, `SYS_FUTEX` = noi) = următoarele.
+- **Laboratorul TUF:** Funnel + releul ca serviciu pe TUF (clientul OS e gata), pagina de telefon 2.6; `std`: nimic (N2 unit, P6-424; `std` pașii 1–2 uniți, P6-440 / P6-454). Pașii 3 (`fs` + `path`) și 4 (fire, `SYS_FUTEX` = noi) = următoarele.
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 
