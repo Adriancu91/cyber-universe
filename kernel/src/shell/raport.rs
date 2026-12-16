@@ -22,6 +22,8 @@ const SECRET_FILES: &[&str] =
       "/usb/remote.cheie", "/disk/remote.cheie", "/etc/remote.cheie",
       // P6-399: the remote screen's key.
       "/usb/telecomanda.cheie", "/disk/telecomanda.cheie", "/etc/telecomanda.cheie",
+      // P6-491: the relay's public address (not a key, but it must not reach the hub).
+      "/usb/telecomanda.releu", "/disk/telecomanda.releu",
       // P6-202 (C-166): the on-board agent's API key.
       "/usb/claude.cheie", "/disk/claude.cheie", "/etc/claude.cheie",
       // P6-113: the live channel's keys (the hub folder of the stick; /etc/hub in the QEMU tests).
@@ -257,6 +259,12 @@ pub(super) fn secrets() -> Vec<String> {
                     let hex: String = s.bytes().map(|b| format!("{:02x}", b)).collect();
                     v.push(hex.to_ascii_uppercase());
                     v.push(hex);
+                    // P6-491: the relay's name without its port.
+                    if f.ends_with(".releu")
+                        && let Some((name, _)) = s.split_once(':').filter(|(n, _)| n.len() >= 8)
+                    {
+                        v.push(String::from(name));
+                    }
                 }
             }
         }

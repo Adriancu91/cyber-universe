@@ -37,12 +37,15 @@
 //! At most 32 MiB either way. Text from the client goes in with `text` (200 characters a message), as before.
 //! P6-462 (PLAN-OS 2.7 b): the system's copy memory, only with control: `copiaza` -> `CLP ` + its UTF-8 text;
 //! `lipeste <base64>` -> `TXT LIPIT` (then Ctrl+V in an app).
+//!
+//! P6-491 (PLAN-OS 2.3 c): the same session also runs over the link the OS opens to the relay (`telecomanda_releu.rs`).
+//! The two ways share the key, the count of wrong keys with its pause, and the one session at a time.
 
 use super::remote_crypto::{self, Channel, HELLO_LEN, Hello};
-use super::tcp;
+use super::{tcp, telecomanda_releu as releu};
 use crate::sched::{self, Mutex};
 use alloc::{format, string::String, vec::Vec};
-use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use cyber_ecran::{Tracker, screen_hash};
 
 pub const PORT_DEFAULT: u16 = 2324;
@@ -95,7 +98,13 @@ static FAILS: AtomicU32 = AtomicU32::new(0);
 static SESSIONS: AtomicU32 = AtomicU32::new(0);
 static KEY: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static KEY_FROM: Mutex<&'static str> = Mutex::new("");
-static CLIENT: Mutex<Option<(super::Ipv4, u16)>> = Mutex::new(None);
+/// Who watches now (for `telecomanda stare`): the address, or the relay (P6-491).
+static CLIENT: Mutex<Option<String>> = Mutex::new(None);
+/// Wrong keys in a row and the end of the pause after 3 of them, on whichever way they came (P6-491).
+static IN_ROW: AtomicU32 = AtomicU32::new(0);
+static PAUSED_UNTIL: AtomicU64 = AtomicU64::new(0);
+/// A connection is being served (handshake or session), on either way (P6-491).
+static SERVING: AtomicBool = AtomicBool::new(false);
 /// A board command running in a shell (set by `shell::run` around it): control is refused meanwhile.
 static BOARD: AtomicU32 = AtomicU32::new(0);
 /// Whether the open session controls the keyboard and the mouse now.
@@ -140,24 +149,60 @@ pub fn start(port: u16) -> Result<String, String> {
         return Err(format!("telecomanda: merge deja pe portul {}", PORT.load(Ordering::Relaxed)));
     }
     let (key, from) = read_key()?;
-    if crate::gfx::console::capture_rgb().is_none() {
+    if !has_screen() {
         return Err(String::from("telecomanda: nu am ecran (nu pornesc)"));
     }
     tcp::listen(port).map_err(|e| format!("telecomanda: nu pot asculta pe portul {}: {}", port, e.message()))?;
-    *KEY.lock() = key;
-    *KEY_FROM.lock() = from;
     PORT.store(port, Ordering::Relaxed);
-    FAILS.store(0, Ordering::Relaxed);
     STOP.store(false, Ordering::Release);
-    RUNNING.store(true, Ordering::Release);
+    take_key(key, from, &RUNNING);
     let addr = super::config().map(|c| ip(c.ip)).unwrap_or_default();
     crate::info!("telecomanda: pornit pe {}:{} (cheia din {}; doar vedere)", addr, port, from);
     sched::spawn(service);
     Ok(format!("telecomanda: pornit pe {}:{}, cheia din {}, doar vedere; `telecomanda opreste` il opreste", addr, port, from))
 }
 
-/// Asks the service to stop (it closes the open session too). `false` if it was not running.
+pub(super) fn has_screen() -> bool {
+    crate::gfx::console::capture_rgb().is_some()
+}
+
+/// The key on the stick or the disk is good (the relay's client asks before it starts): the key and where it is.
+pub(super) fn find_key() -> Result<(Vec<u8>, &'static str), String> {
+    read_key()
+}
+
+/// One of the two ways starts: the key is kept, its `running` flag goes up, and the wrong keys are counted from zero
+/// unless the other way is already running.
+pub(super) fn take_key(key: Vec<u8>, from: &'static str, running: &AtomicBool) {
+    let mut kept = KEY.lock();
+    if !RUNNING.load(Ordering::Acquire) && !releu::running() {
+        FAILS.store(0, Ordering::Relaxed);
+        IN_ROW.store(0, Ordering::Relaxed);
+        PAUSED_UNTIL.store(0, Ordering::Relaxed);
+    }
+    *kept = key;
+    *KEY_FROM.lock() = from;
+    running.store(true, Ordering::Release);
+}
+
+/// One of the two ways ended: its flag goes down, and the key is forgotten when the other one does not run either.
+pub(super) fn drop_key(running: &AtomicBool) {
+    let mut kept = KEY.lock();
+    running.store(false, Ordering::Release);
+    if !RUNNING.load(Ordering::Acquire) && !releu::running() {
+        kept.fill(0);
+        kept.clear();
+    }
+}
+
+/// Asks the service to stop (it closes the open session too), and the link to the relay with it. `false` if neither was
+/// running.
 pub fn stop() -> bool {
+    let relay = releu::stop();
+    stop_listening() || relay
+}
+
+fn stop_listening() -> bool {
     if !RUNNING.load(Ordering::Acquire) {
         return false;
     }
@@ -281,10 +326,13 @@ fn busy() -> Option<String> {
 
 pub fn status() -> String {
     if !running() {
+        if releu::running() {
+            return format!("{}; pe portul local: oprit", releu::status());
+        }
         return String::from("telecomanda: oprit (`telecomanda porneste` il porneste; cheia: telecomanda.cheie pe stick sau pe disc)");
     }
-    let client = match *CLIENT.lock() {
-        Some((a, p)) => format!("se uita: {}:{}", ip(a), p),
+    let client = match &*CLIENT.lock() {
+        Some(who) => format!("se uita: {}", who),
         None => String::from("nimeni nu se uita"),
     };
     // P6-404: started by a list (`telecomanda <minute>`): when the machine restarts by itself.
@@ -293,44 +341,42 @@ pub fn status() -> String {
         None => String::new(),
     };
     format!(
-        "telecomanda: merge pe portul {} (cheia din {}); {}{}; sesiuni: {}; chei gresite: {}{}",
+        "telecomanda: merge pe portul {} (cheia din {}); {}{}; sesiuni: {}; chei gresite: {}{}{}",
         PORT.load(Ordering::Relaxed),
         *KEY_FROM.lock(),
         client,
         if controlling() { " (CONTROL: tastatura si mouse de la distanta)" } else { " (doar vedere)" },
         SESSIONS.load(Ordering::Relaxed),
         FAILS.load(Ordering::Relaxed),
-        left
+        left,
+        if releu::running() { format!("\n{}", releu::status()) } else { String::new() }
     )
 }
 
 fn service() {
     let port = PORT.load(Ordering::Relaxed);
-    let mut in_row = 0u32;
-    let mut paused_until = 0u64;
     while !STOP.load(Ordering::Acquire) {
         match tcp::accept(port, 200) {
-            Ok(id) => connection(id, &mut in_row, &mut paused_until),
+            Ok(id) => connection(id),
             Err(tcp::Error::Timeout) => {}
             Err(_) => sched::sleep_ms(200),
         }
     }
     tcp::unlisten(port);
-    KEY.lock().fill(0);
-    KEY.lock().clear();
-    *CLIENT.lock() = None;
-    RUNNING.store(false, Ordering::Release);
+    drop_key(&RUNNING);
     crate::info!("telecomanda: oprit");
 }
 
-/// The pipe a session runs over (P6-457, PLAN-OS 2.3 b): today the TCP connection the service accepted; the TLS link
-/// the OS opens to the relay on the lab laptop (2.3 c) is the second one. The session itself is the same on both.
+/// The pipe a session runs over (P6-457, PLAN-OS 2.3 b): the TCP connection the service accepted, or
+/// the TLS link the OS opened to the relay on the lab laptop (2.3 c, `telecomanda_releu.rs`). The session itself is the same on both.
 pub trait Pipe {
     /// Sends all of `data` within `timeout_ms`; false = the pipe is broken.
     fn send(&mut self, data: &[u8], timeout_ms: u64) -> bool;
     /// What arrived, waiting up to `wait_ms`: `Ok(empty)` = the other side closed, `Err(true)` = nothing yet,
     /// `Err(false)` = the pipe is broken.
     fn recv(&mut self, wait_ms: u64) -> Result<Vec<u8>, bool>;
+    /// Whether the service this pipe belongs to was asked to stop.
+    fn stopped(&self) -> bool;
 }
 
 /// A connection accepted on the listening port.
@@ -347,11 +393,14 @@ impl Pipe for TcpPipe {
             Err(_) => Err(false),
         }
     }
+    fn stopped(&self) -> bool {
+        STOP.load(Ordering::Acquire)
+    }
 }
 
 fn read_exact(pipe: &mut dyn Pipe, got: &mut Vec<u8>, n: usize, deadline: u64) -> bool {
     while got.len() < n {
-        if now_ms() >= deadline || STOP.load(Ordering::Acquire) {
+        if now_ms() >= deadline || pipe.stopped() {
             return false;
         }
         match pipe.recv(100) {
@@ -399,23 +448,40 @@ fn handshake(pipe: &mut dyn Pipe, ch_out: &mut Option<Channel>) -> Result<Vec<u8
     Ok(inbox)
 }
 
-fn connection(id: u32, in_row: &mut u32, paused_until: &mut u64) {
+fn connection(id: u32) {
     let (addr, port) = tcp::peer(id).unwrap_or(([0; 4], 0));
     let who = format!("{}:{}", ip(addr), port);
     crate::info!("telecomanda: conexiune de la {}", who);
-    let close_ms = serve(&mut TcpPipe(id), &who, Some((addr, port)), in_row, paused_until);
+    let close_ms = serve(&mut TcpPipe(id), &who);
     tcp::close(id, close_ms);
 }
 
-/// One connection, whatever its pipe: the pause after wrong keys, the handshake, the session. `client` is the address
-/// shown by `telecomanda stare` (None through the relay). Returns how long the caller should wait for the close (ms).
-fn serve(pipe: &mut dyn Pipe, who: &str, client: Option<(super::Ipv4, u16)>, in_row: &mut u32, paused_until: &mut u64) -> u64 {
-    if now_ms() < *paused_until {
-        let secs = (*paused_until - now_ms()).div_ceil(1000);
+/// Holds the one place of a served connection until dropped.
+struct Serving;
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        SERVING.store(false, Ordering::Release);
+    }
+}
+
+/// One connection, whatever its pipe: the pause after wrong keys, the handshake, the session. `who` goes to the log and
+/// to `telecomanda stare`. Returns how long the caller should wait for the close (ms).
+pub(super) fn serve(pipe: &mut dyn Pipe, who: &str) -> u64 {
+    let paused_until = PAUSED_UNTIL.load(Ordering::Relaxed);
+    if now_ms() < paused_until {
+        let secs = (paused_until - now_ms()).div_ceil(1000);
         let _ = pipe.send(format!("{}REFUZAT: prea multe chei gresite; mai incearca peste {} s\n", GREETING, secs).as_bytes(), 5000);
         crate::warn!("telecomanda: {} refuzat: pauza dupa {} chei gresite ({} s ramase)", who, FAILS_IN_ROW, secs);
         return 1000;
     }
+    // P6-491: one at a time on both ways together (the control of the keyboard, the password's window are single).
+    if SERVING.swap(true, Ordering::AcqRel) {
+        let _ = pipe.send(format!("{}REFUZAT: o sesiune merge deja\n", GREETING).as_bytes(), 5000);
+        crate::warn!("telecomanda: {} refuzat: o sesiune merge deja", who);
+        return 1000;
+    }
+    let _serving = Serving;
     let mut channel = None;
     let early = match handshake(pipe, &mut channel) {
         Ok(early) => early,
@@ -424,26 +490,26 @@ fn serve(pipe: &mut dyn Pipe, who: &str, client: Option<(super::Ipv4, u16)>, in_
             return 500;
         }
         Err(true) => {
-            *in_row += 1;
+            let in_row = IN_ROW.fetch_add(1, Ordering::Relaxed) + 1;
             let total = FAILS.fetch_add(1, Ordering::Relaxed) + 1;
             let _ = pipe.send(b"GRESIT\n", 5000);
             crate::warn!("telecomanda: cheie gresita de la {} ({} la rand, {} in total)", who, in_row, total);
-            if *in_row >= FAILS_IN_ROW {
-                *in_row = 0;
-                *paused_until = now_ms() + PAUSE_MS;
+            if in_row >= FAILS_IN_ROW {
+                IN_ROW.store(0, Ordering::Relaxed);
+                PAUSED_UNTIL.store(now_ms() + PAUSE_MS, Ordering::Relaxed);
                 crate::warn!("telecomanda: pauza {} s: refuz orice conexiune", PAUSE_MS / 1000);
             }
             if total >= FAILS_MAX {
                 crate::warn!("telecomanda: {} chei gresite: opresc serviciul (`telecomanda porneste` il reporneste)", total);
-                STOP.store(true, Ordering::Release);
+                stop();
             }
             return 1000;
         }
     };
     let Some(mut ch) = channel else { return 500 };
-    *in_row = 0;
+    IN_ROW.store(0, Ordering::Relaxed);
     SESSIONS.fetch_add(1, Ordering::Relaxed);
-    *CLIENT.lock() = client;
+    *CLIENT.lock() = Some(String::from(who));
     crate::info!("telecomanda: sesiune deschisa pentru {} (criptata, doar vedere)", who);
     let (frames, bytes, why) = session(pipe, &mut ch, early);
     if CONTROL.swap(false, Ordering::AcqRel) {
@@ -481,7 +547,7 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
         None => return (0, 0, "clientul nu a primit salutul"),
     }
     loop {
-        if STOP.load(Ordering::Acquire) {
+        if pipe.stopped() {
             let _ = send_msg(pipe, ch, b"TXT telecomanda: serviciul a fost oprit");
             return (frames, sent, "serviciul a fost oprit");
         }

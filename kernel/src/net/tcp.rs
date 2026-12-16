@@ -765,6 +765,18 @@ pub fn recv(id: u32, max: usize, timeout_ms: u64) -> Result<Vec<u8>, Error> {
     result
 }
 
+/// Waits up to `timeout_ms` until `recv` would answer at once (bytes, the end or an error), taking nothing (P6-491).
+pub fn readable(id: u32, timeout_ms: u64) -> bool {
+    CHANGED.wait_until_or(apic::ticks() + ms_to_ticks(timeout_ms), || {
+        CONNS.try_lock().is_some_and(|conns| {
+            conns
+                .iter()
+                .find(|c| c.id == id)
+                .is_none_or(|c| !c.recvbuf.is_empty() || c.reset || c.peer_fin || c.state == State::Closed)
+        })
+    })
+}
+
 /// Closes our side (after the queued data) and lets go of the connection. Waits up to `timeout_ms`
 /// for the server to acknowledge; the rest of the closing happens in the background.
 pub fn close(id: u32, timeout_ms: u64) {

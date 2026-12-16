@@ -705,6 +705,7 @@ fn help() {
     out!("  compara <f1> <f2>  randurile care difera intre doua rapoarte sau jurnale\n");
     out!("  remote porneste [port]|opreste|stare  consola text prin retea (cheia din remote.cheie; implicit portul 2323)\n");
     out!("  telecomanda porneste [port]|opreste|stare|vedere  ecranul prin retea (cheia telecomanda.cheie; portul 2324; control doar cu parola unica de pe ecran)\n");
+    out!("  telecomanda releu porneste|opreste|stare  acelasi ecran de oriunde: OS-ul suna releul de pe TUF (adresa: telecomanda.releu pe stick)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
     out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
@@ -784,7 +785,7 @@ fn remote(args: &[&str]) {
 
 /// P6-399 (C-189): the remote screen, view only.
 fn telecomanda(args: &[&str]) {
-    use crate::net::telecomanda as t;
+    use crate::net::{telecomanda as t, telecomanda_releu as relay};
     match args {
         ["porneste"] | ["porneste", _] => {
             let port = match args.get(1).map(|p| p.parse::<u16>()) {
@@ -799,10 +800,16 @@ fn telecomanda(args: &[&str]) {
                 Ok(msg) | Err(msg) => out!("{}\n", msg),
             }
         }
+        // P6-491 (PLAN-OS 2.3 c): the same screen through the relay: the OS calls out.
+        ["releu", "porneste"] => match relay::start() {
+            Ok(msg) | Err(msg) => out!("{}\n", msg),
+        },
+        ["releu", "opreste"] => out!("{}\n", if relay::stop() { "telecomanda: opresc releul" } else { "telecomanda: releul nu merge" }),
+        ["releu", "stare"] | ["releu"] => out!("{}\n", relay::status()),
         ["opreste"] => out!("{}\n", if t::stop() { "telecomanda: opresc serviciul" } else { "telecomanda: serviciul nu merge" }),
         ["stare"] | [] => out!("{}\n", t::status()),
         ["vedere"] => out!("{}\n", if t::take_control_back() { "telecomanda: controlul oprit, doar vedere" } else { "telecomanda: nimeni nu controleaza" }),
-        _ => out!("folosire: telecomanda porneste [port] | telecomanda opreste | telecomanda stare | telecomanda vedere\n"),
+        _ => out!("folosire: telecomanda porneste [port] | telecomanda opreste | telecomanda stare | telecomanda vedere | telecomanda releu porneste|opreste|stare\n"),
     }
 }
 

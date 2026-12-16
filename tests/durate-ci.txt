@@ -282,6 +282,7 @@ tco-viu 59
 tcp 49
 telecomanda 40
 telecomanda-fereastra 30
+telecomanda-releu 90
 terminal 36
 testtot 61
 unmapped 44

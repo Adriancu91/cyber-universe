@@ -396,6 +396,8 @@ fn run_tests() -> ! {
     test_remote();
     #[cfg(feature = "test-telecomanda")]
     test_telecomanda();
+    #[cfg(feature = "test-telecomanda-releu")]
+    test_telecomanda_releu();
     #[cfg(feature = "test-telecomanda-fereastra")]
     net::telecomanda::window_self_test();
     #[cfg(feature = "test-ecran-antrenare")]
@@ -4213,6 +4215,63 @@ fn test_telecomanda() {
     info!("test: telecomanda: gata; {}", t::status());
 }
 
+/// The remote screen through the relay (P6-491, PLAN-OS 2.3 c). tools/telecomanda-releu-test.py plays the relay (TLS 1.3
+/// with the test certificate, reached as 10.0.2.2:18448) and the phone, in order: 409; a link cut; a wrong key; a whole
+/// session, with a second viewer on the local port refused; a relay gone silent. The OS must call again by itself after
+/// each. Here: no address -> no start; a name that is not the certificate's -> refused, and stopped in the middle of
+/// the wait; then the real run, until the links and the phones are counted.
+#[cfg(feature = "test-telecomanda-releu")]
+fn test_telecomanda_releu() {
+    use net::{telecomanda as t, telecomanda_releu as relay};
+    relay::self_test();
+    assert!(proc::rights::is_secret("/disk/telecomanda.releu"), "test: telecomanda.releu trebuie sa fie fisier secret");
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let wait = |what: &str, secs: u64, done: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !done() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test: releu: {} ({})", what, relay::status());
+            sched::sleep_ms(50);
+        }
+    };
+    match relay::start() {
+        Err(msg) if msg.contains("lipseste adresa") => info!("{}", msg),
+        other => panic!("test: releul a pornit fara adresa: {:?}", other),
+    }
+    let address = |text: &str| {
+        let _ = fs::remove("/disk/telecomanda.releu");
+        fs::create("/disk/telecomanda.releu", fs::Kind::File).expect("test: telecomanda.releu");
+        fs::write("/disk/telecomanda.releu", 0, text.as_bytes()).expect("test: telecomanda.releu");
+    };
+    address("alt.cyber.local:18448 10.0.2.2\n");
+    relay::start().expect("test: releul nu a pornit");
+    wait("numele gresit nu a fost refuzat", 30, &|| relay::counters().2.contains("NameMismatch"));
+    assert!(relay::counters().0 == 0 && !relay::linked(), "test: legat la un nume gresit");
+    assert!(relay::stop(), "test: releul trebuia sa mearga");
+    wait("oprirea in mijlocul pauzei", 2, &|| !relay::running());
+    info!("test: releu: numele gresit refuzat, oprit in mijlocul pauzei");
+
+    address("# releul de proba\ntest.cyber.local:18448 10.0.2.2\n");
+    t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
+    relay::start().expect("test: releul nu a pornit a doua oara");
+    assert!(relay::start().is_err(), "test: al doilea start trebuia refuzat");
+    wait("nicio sesiune prin releu", 90, &|| t::watching());
+    info!("test: releu: {}", t::status());
+    sched::sleep_ms(1500);
+    for i in 0..5 {
+        gfx::console::_print(format_args!("RELEU: rand nou pe ecran {} ABCDEFGHIJKLMNOPQRSTUVWXYZ\n", i));
+    }
+    wait("sesiunea nu s-a incheiat", 60, &|| !t::watching());
+    // The links the relay made: cut, wrong key, session, silent, and the one after it.
+    wait("legatura nu s-a refacut dupa releul tacut", 60, &|| relay::counters().0 == 5 && relay::linked());
+    let (links, phones, error) = relay::counters();
+    assert!(phones == 2 && error.contains("fara pong"), "test: releu: {} legaturi, {} telefoane, {}", links, phones, error);
+    info!("test: releu: {}", relay::status());
+    assert!(t::stop(), "test: serviciile trebuiau sa mearga");
+    wait("oprirea", 5, &|| !relay::running() && !t::running());
+    info!("test: releu: gata; {}", relay::status());
+}
+
 /// Programs on the network (P5-05): /bin/fetch downloads the test page over TCP, /bin/udp talks to the UDP
 /// echo server (both started by tools/before-appnet.sh); their output goes to the serial port.
 #[cfg(feature = "test-appnet")]
@@ -4338,7 +4397,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;

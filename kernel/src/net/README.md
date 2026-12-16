@@ -65,4 +65,10 @@ verificat cu rădăcinile din `/etc/certs`, pe ora UTC (`ceas_placa = "local"` �
 telecomenzii spre releul de pe TUF (2.3 c). Scenariul `https-nucleu`: serverul OpenSSL de test (`tools/before-https-nucleu.sh`),
 pagina citită întreagă, numele greșit refuzat.
 
+**`telecomanda_releu.rs` (P6-491, PLAN-OS 2.3 c):** aceeași sesiune ca `telecomanda.rs`, dar legătura o deschide OS-ul spre releul
+de pe TUF: `telecomanda releu porneste | opreste | stare`. Adresa: un rând `<nume>[:port]` în `telecomanda.releu`, pe stick sau pe
+disc; nu apare în jurnal și nici în rapoarte. `GET /os` + `Upgrade: cyber-releu/1` → `101`, `ASTEPT`, `ping` / `pong`, `PERECHE`, apoi
+octeții sesiunii. Se reface singură (5 s … 5 min). Cele două drumuri au împreună o singură sesiune odată și aceeași numărătoare a
+cheilor greșite. Scenariul `telecomanda-releu`: `tools/telecomanda-releu-test.py` joacă releul și telefonul.
+
 **Surse:** RFC 854 (Telnet, doar ideea de protocol pe rânduri, pentru `remote`), RFC 768 (UDP), RFC 2131 și 2132 (DHCP), RFC 1034/1035 (DNS), RFC 9293 (TCP), RFC 6298 (retransmisie), RFC 826 (ARP), RFC 791 (IPv4), RFC 792 (ICMP), RFC 1071 (suma de control). Cod propriu.

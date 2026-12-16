@@ -13,6 +13,7 @@ pub mod remote_crypto;
 pub mod sntp;
 pub mod tcp;
 pub mod telecomanda;
+pub mod telecomanda_releu;
 pub mod tls_link;
 pub mod udp;
 

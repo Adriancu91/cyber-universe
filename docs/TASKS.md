@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-491**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-492**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -121,8 +121,10 @@ Reguli:
   - [x] **2.3 b = P6-457** sesiunea telecomenzii peste orice „țeavă” (`telecomanda::Pipe`; azi `TcpPipe`, la 2.3 c legătura
     TLS spre releu): pauza după chei greșite, strângerea de mână și sesiunea sunt aceleași, octet cu octet. QEMU `telecomanda`,
     `telecomanda-fereastra`. Nimic nou pentru placă. Plan: `docs/plans/P6-457.md`.
-  - [ ] **2.3 c** clientul releului (`telecomanda releu porneste`, refacerea, jurnalul) + releul de probă pe gazdă — după ce
-    laboratorul confirmă forma releului (P6-455 §6).
+  - [x] **2.3 c = P6-491** clientul releului: `telecomanda releu porneste | opreste | stare`; OS-ul sună releul de pe TUF prin TLS
+    (`GET /os`, `ASTEPT` / `ping` / `PERECHE`), ține prin el sesiunea CYBER-ECRAN de azi și se reface singur (5 s … 5 min); o singură
+    sesiune odată pe ambele drumuri. QEMU `telecomanda-releu` (nou) și 8 scenarii vecine; o dată și cu releul adevărat al
+    laboratorului, local (TCP și WebSocket). Plan: `docs/plans/P6-491.md`.
   - [ ] **2.3 d** pornirea singură cu `telecomanda.releu` pe stick; apoi proba reală (după releul laboratorului și Funnel).
   - [x] **2.4 = P6-458** (PREDARE Cyber-GPU `5f467b9`, copia în hub `integrare/cyber-gpu/C-198/`) ecranul viu cât antrenează
     placa: scrierile ecranului în rafale ≤ 64 KiB cu pauză și desktopul ≤ 10 cadre/s cât e pornit ritmul; `opreste-antrenarea`

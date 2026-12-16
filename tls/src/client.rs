@@ -457,15 +457,20 @@ impl<'b> Tls<'b> {
     /// Receives application data into `out`; Ok(0) once the server has closed (close_notify).
     pub fn recv<I: Io>(&mut self, io: &mut I, out: &mut [u8]) -> Result<usize, Error> {
         loop {
-            let (a, b) = self.pending;
-            if a < b {
-                let n = (b - a).min(out.len());
-                out[..n].copy_from_slice(&self.buf[a..a + n]);
-                self.pending.0 += n;
+            if let Some(n) = self.recv_record(io, out)? {
                 return Ok(n);
             }
+        }
+    }
+
+    /// Like `recv`, but reads at most one record: `Ok(None)` when it held nothing for the caller (a session ticket, an
+    /// empty record), so a caller that waits on the pipe itself is never held until the next one. `Ok(Some(0))` = closed.
+    /// Data that did not fit in `out` stays in the work buffer and `send` writes over it: give at least
+    /// `record::MAX_PLAIN` bytes when sends come in between.
+    pub fn recv_record<I: Io>(&mut self, io: &mut I, out: &mut [u8]) -> Result<Option<usize>, Error> {
+        if self.pending.0 == self.pending.1 {
             if self.closed {
-                return Ok(0);
+                return Ok(Some(0));
             }
             let (kind, s, e) = read_record(io, self.buf, 0, Some(&mut self.read))?;
             match kind {
@@ -474,15 +479,23 @@ impl<'b> Tls<'b> {
                 record::HANDSHAKE if e - s >= 4 && self.buf[s] == NEW_SESSION_TICKET => {}
                 record::HANDSHAKE if e - s >= 4 && self.buf[s] == KEY_UPDATE => return Err(Error::Unsupported("KeyUpdate")),
                 record::ALERT if e - s == 2 => {
-                    if self.buf[s + 1] == 0 {
-                        self.closed = true; // close_notify
-                    } else {
+                    if self.buf[s + 1] != 0 {
                         return Err(Error::Alert(self.buf[s + 1]));
                     }
+                    self.closed = true; // close_notify
+                    return Ok(Some(0));
                 }
                 _ => return Err(Error::Protocol("inregistrare neasteptata")),
             }
         }
+        let (a, b) = self.pending;
+        if a == b {
+            return Ok(None);
+        }
+        let n = (b - a).min(out.len());
+        out[..n].copy_from_slice(&self.buf[a..a + n]);
+        self.pending.0 += n;
+        Ok(Some(n))
     }
 
     /// Tells the server we are done (close_notify).

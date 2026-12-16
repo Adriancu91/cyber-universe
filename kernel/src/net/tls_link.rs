@@ -9,16 +9,17 @@
 //! The TLS client keeps no heap and borrows its work buffer, so a link lives inside `with_tls`: the buffer is made
 //! there, the caller's work runs in the closure, and everything is let go when it returns.
 
-// Used by the relay link (step 2.3 c); until then only the self-test calls it.
-#![cfg_attr(not(feature = "test-https-nucleu"), allow(dead_code))]
-
 use super::{Ipv4, dns, sntp, tcp};
 use alloc::{format, string::String, vec, vec::Vec};
 use cyber_crypto::x509::{self, TrustStore, subject_id};
-use cyber_tls::{Io, MIN_BUFFER, Tls};
+use cyber_tls::{Io, MIN_BUFFER, Tls, record::MAX_PLAIN};
 
 /// How long a read may wait for the server before the link counts as dead (the relay pings every 25 s).
 pub const READ_MS_DEFAULT: u64 = 90_000;
+/// How long one read may wait during the TLS handshake (P6-491).
+const HANDSHAKE_READ_MS: u64 = 20_000;
+/// How long the rest of a record may take once its first byte is here (P6-491).
+const RECORD_MS: u64 = 20_000;
 const CONNECT_MS: u64 = 10_000;
 const SEND_MS: u64 = 60_000;
 
@@ -26,6 +27,7 @@ const SEND_MS: u64 = 60_000;
 pub struct TcpIo {
     id: u32,
     read_ms: u64,
+    send_ms: u64,
 }
 
 impl Io for TcpIo {
@@ -35,7 +37,7 @@ impl Io for TcpIo {
         Ok(got.len())
     }
     fn write_all(&mut self, data: &[u8]) -> Result<(), ()> {
-        tcp::send(self.id, data, SEND_MS).map_err(|_| ())
+        tcp::send(self.id, data, self.send_ms).map_err(|_| ())
     }
 }
 
@@ -79,10 +81,34 @@ impl Link<'_> {
     pub fn send(&mut self, data: &[u8]) -> Result<(), String> {
         self.tls.send(&mut self.io, data).map_err(|e| format!("TLS trimitere: {:?}", e))
     }
+    /// `send` with its own time limit (P6-491).
+    pub fn send_within(&mut self, data: &[u8], timeout_ms: u64) -> Result<(), String> {
+        self.io.send_ms = timeout_ms;
+        let r = self.send(data);
+        self.io.send_ms = SEND_MS;
+        r
+    }
+    /// P6-491: what arrived, waiting up to `wait_ms`: `Ok(None)` = nothing yet, `Ok(Some(empty))` = the server closed the
+    /// link. It waits on the TCP connection and only then reads one whole record, so a wait that ends early never leaves
+    /// a record cut in half. Do not mix it with `recv`, which may leave a part of a record behind.
+    pub fn poll(&mut self, wait_ms: u64) -> Result<Option<Vec<u8>>, String> {
+        if !tcp::readable(self.io.id, wait_ms) {
+            return Ok(None);
+        }
+        self.io.read_ms = RECORD_MS;
+        let mut out = vec![0u8; MAX_PLAIN];
+        let got = self.tls.recv_record(&mut self.io, &mut out).map_err(|e| format!("TLS primire: {:?}", e))?;
+        Ok(got.map(|n| {
+            out.truncate(n);
+            out
+        }))
+    }
     /// Up to `out.len()` bytes; 0 = the server closed the link.
+    #[cfg_attr(not(feature = "test-https-nucleu"), allow(dead_code))]
     pub fn recv(&mut self, out: &mut [u8]) -> Result<usize, String> {
         self.tls.recv(&mut self.io, out).map_err(|e| format!("TLS primire: {:?}", e))
     }
+    #[cfg_attr(not(feature = "test-https-nucleu"), allow(dead_code))]
     /// How long a read may wait (ms) before the link counts as dead.
     pub fn set_read_ms(&mut self, ms: u64) {
         self.io.read_ms = ms;
@@ -120,7 +146,7 @@ pub fn with_tls<R>(host: &str, address: Option<Ipv4>, port: u16, f: impl FnOnce(
     let mut random = [0u8; 64];
     crate::random::fill(&mut random);
     let mut buf: Vec<u8> = vec![0; MIN_BUFFER];
-    let mut io = TcpIo { id, read_ms: READ_MS_DEFAULT };
+    let mut io = TcpIo { id, read_ms: HANDSHAKE_READ_MS, send_ms: SEND_MS };
     let start = apic::ticks();
     let tls = match Tls::connect(&mut io, host, &mut EtcCerts, now, &random, &mut buf) {
         Ok(t) => t,
@@ -130,6 +156,7 @@ pub fn with_tls<R>(host: &str, address: Option<Ipv4>, port: u16, f: impl FnOnce(
         }
     };
     let tls_ms = ms_since(start);
+    io.read_ms = READ_MS_DEFAULT;
     let mut link = Link { io, tls, times: (dns_ms, tcp_ms, tls_ms) };
     let r = f(&mut link);
     let _ = link.tls.close(&mut link.io);
