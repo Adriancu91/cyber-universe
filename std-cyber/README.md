@@ -11,6 +11,7 @@ construiesc pentru OS. Programele `no_std` de azi (`user/`) rămân neschimbate.
 - `hello-std/` — programul de probă (scenariul `std-hello`): `unu doi` = pasul 1, `ceas` = ceasul, somnul și o linie
   de la tastatură (pasul 2), `stiva` = stiva depășită oprește programul curat, `fisiere <folder>` = `std::fs` și
   `std::path` (pasul 3) într-un folder pe care îl face și apoi îl șterge.
+  `fire` = firele, încuietorile și valorile `thread_local!` (pasul 4), 13 verificări.
 
 **De ce depinde:** `rustup` (instalează singur nightly-ul fixat + `rust-src`), `patch`, `user/user.ld`.
 
@@ -24,7 +25,8 @@ Fișierele noi din `sys/*/cyber` sunt scrise de noi (proprietare, ca restul OS-u
 din `sys/time/cyber.rs` (o `Duration` de la 1970 și cele trei operații ale ei) e luat din `sys/time/unsupported.rs` al
 lui `std` (MIT / Apache-2.0), cu aceeași licență; `sys/fs/cyber.rs` urmează forma lui `sys/fs/unsupported.rs` (aceleași
 nume de tipuri și funcții), cu codul scris de noi după `office/cyber_std/src/fs.rs`. Alocatorul e `dlmalloc`
-(MIT / Apache-2.0), deja dependență a lui `std`.
+(MIT / Apache-2.0), deja dependență a lui `std`. `sys/sync/futex/cyber.rs` are aceeași formă ca `sys/sync/futex/hermit.rs`
+(aceleași trei funcții și tipuri, cerute de `std`), cu apelul nostru `SYS_FUTEX` (58) dedesubt.
 
 **Surse de inspirație:** structura `library/std/src/sys/` din `rust-src` (citită). Porturile altor sisteme
 (Motor OS, Xous, zkVM) au fost citite doar ca model al locurilor de legătură. Nimic nu e copiat.

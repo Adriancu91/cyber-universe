@@ -698,6 +698,8 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-std")]
     test_std();
+    #[cfg(feature = "test-std-fire")]
+    test_std_fire();
 
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
@@ -3541,6 +3543,17 @@ fn test_std() {
     assert!(code == -1, "test std: hello-std stiva a iesit cu {}", code);
     serial_println!("test: std: stiva depasita = page fault, programul oprit, nucleul merge");
     serial_println!("test: std OK");
+}
+
+/// P6-TUF-89 step 4: threads of a `std` program (spawn / join, Mutex, Condvar, RwLock, OnceLock, channels,
+/// thread_local! with destructors, scope, park), all waiting through SYS_FUTEX; 420 threads in a row reuse their stacks.
+#[cfg(feature = "test-std-fire")]
+fn test_std_fire() {
+    let id = proc::spawn_path("/bin/hello-std", &["hello-std", "fire"]).expect("test: /bin/hello-std fire");
+    let code = proc::wait(id);
+    assert!(code == 0, "test std-fire: hello-std fire a iesit cu {}", code);
+    serial_println!("test: std-fire: firele, incuietorile si thread_local! din std merg");
+    serial_println!("test: std-fire OK");
 }
 
 /// P6-TUF-86: K.G.B.'s store and core (office/kgb/kgb-store, kgb-core) in the OS: their own test files run by /bin/kgb-proba on the FAT32

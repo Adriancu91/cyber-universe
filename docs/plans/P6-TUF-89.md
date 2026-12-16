@@ -132,5 +132,26 @@ sursă la fiecare construire, iar la un nightly nou se reface doar patch-ul.
 - Proba rulează în memorie (ramfs), deci nu depinde de disc. Scenariul `std-hello` și `fs-seek` trec în QEMU
   (15 dec, TUF).
 
+### Pasul 4 — gata (16 dec 2026, laboratorul TUF)
+- Ținta nu mai e `singlethread`. Blocările lui `std` (`Mutex`, `RwLock`, `Condvar`, `Once`, `park`) sunt cele cu
+  „futex” din `std`, peste `sys/sync/futex/cyber.rs` = apelul `58 futex` al OS-ului (P6-494). Firele care așteaptă nu
+  consumă procesor.
+- `sys/thread/cyber.rs` = `std::thread` peste firele K6-04 (`37` / `38` / `39`):
+  - fiecare fir are o stivă de cel puțin 2 MiB, din `SYS_MEM_MAP`;
+  - nucleul nu lasă `mem_unmap` cât programul are alte fire, deci stivele nu se dau înapoi. Un fir care se termină își
+    marchează stiva liberă chiar înainte de `thread_exit` (doar din registre, fără să mai atingă stiva), iar firul
+    următor o refolosește. Așa, 420 de fire pornite unul după altul folosesc aceleași câteva stive;
+  - `available_parallelism` = procesoarele pornite (rândul „procesor:” din „Despre sistem”, `SYSINFO 4`).
+- **`thread_local!`:** nucleul nu ține un registru propriu pentru fiecare fir (FS). Stratul nostru găsește tabelul
+  firului după stivă: fiecare stivă e o regiune aleasă de `std` (cei 2 MiB ai lui `main` și stivele firelor), iar
+  `sys/pal/cyber/tls.rs` ține 65 de rânduri (început, sfârșit, valorile). Destructorii rulează la sfârșitul firului,
+  în `std`, ca la Hermit și Xous. Fără schimbare de nucleu.
+- Proba `hello-std fire`, 13 verificări:
+  - firele întorc valori; `Mutex` cu 4 fire × 20 000; `Condvar` cu 1 000 de predări; așteptarea de 50 ms;
+  - `thread_local!` diferit în fiecare fir, plus destructorii lui; `OnceLock` făcut o singură dată din 8 fire;
+  - `RwLock`, canalul `mpsc` cu 3 × 1 000 de mesaje, `thread::scope` + `Barrier`, numele firului + `park` / `unpark`;
+  - 420 de fire (unite și neunite): memoria crește cu mai puțin de 200 MiB (fără refolosire ar fi 840 MiB).
+- Scenariile `std-fire` (4 nuclee) și `std-fire-1` (un nucleu) trec în QEMU.
+
 ### Ce urmează
-- Pasul 4: fire + `sync` (întâi cu „cedează rândul”, apoi cu `SYS_FUTEX` de la sesiunea OS).
+- Pasul 5: `kgb-proba` construit cu `std` (aceleași teste, fără `cyber_std`).
