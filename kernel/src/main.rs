@@ -490,6 +490,8 @@ fn run_tests() -> ! {
     test_lock_screen(); // P6-TUF-56
     #[cfg(feature = "test-prezentare")]
     test_slideshow(); // P6-TUF-57
+    #[cfg(feature = "test-diapozitive")]
+    test_slides_pptx();
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -5789,6 +5791,60 @@ fn test_slideshow() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
     serial_println!("test: prezentare OK");
+}
+
+/// P6-TUF-96 (row 7 of the TUF lab queue, 5.3), scenario `diapozitive`: a .pptx made on the host (tools/pptx-proba.py)
+/// read by /bin/diapozitive: `info` and `text` (titles, list levels, numbering, table, notes, the hidden slide), each
+/// slide drawn into a PNG (tools/after-diapozitive.sh checks their pixels from Linux), a PNG never written over, then the
+/// show: over the whole screen, the hidden slide skipped, the notes, first / last, Esc.
+#[cfg(feature = "test-diapozitive")]
+fn test_slides_pptx() {
+    use drivers::keyboard::{Key, push_key};
+    let f = "/disk/prezentari/proba.pptx";
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/diapozitive", args).expect("test: /bin/diapozitive");
+        proc::wait(app)
+    };
+    assert!(run(&["diapozitive", "info", f]) == 0, "test diapozitive: info");
+    assert!(run(&["diapozitive", "text", f]) == 0, "test diapozitive: text");
+    assert!(run(&["diapozitive", "text", f, "9"]) == 1, "test diapozitive: a 9-a diapozitiva");
+    serial_println!("test: diapozitive: info si text OK");
+    let _ = fs::create("/disk/diapozitive", fs::Kind::Dir);
+    for n in 1..=5 {
+        let (num, out) = (alloc::format!("{}", n), alloc::format!("/disk/diapozitive/d{}.png", n));
+        assert!(run(&["diapozitive", "poza", f, &num, &out]) == 0, "test diapozitive: poza {}", n);
+    }
+    assert!(run(&["diapozitive", "poza", f, "2", "/disk/diapozitive/d1.png"]) == 1, "test diapozitive: a scris peste d1.png");
+    assert!(run(&["diapozitive", "poza", "/disk/prezentari/nu-e.pptx", "1", "/disk/diapozitive/x.png"]) == 1, "test diapozitive: fisier lipsa");
+    serial_println!("test: diapozitive: 5 diapozitive desenate in PNG, niciuna scrisa peste alta");
+
+    let wait_for = |what: &str, secs: u64, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test diapozitive: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/diapozitive", &["diapozitive", f]).expect("test: /bin/diapozitive");
+    wait_for("ecranul nu apare", 15, &|| ui::top_window().is_some_and(|(o, _)| o == app));
+    assert!(ui::window_of(app) == Some((0, 0)), "test diapozitive: nu e pe tot ecranul: {:?}", ui::window_of(app));
+    serial_println!("test: diapozitive: pe tot ecranul");
+    key(Key::Right, 600);
+    key(Key::Right, 1500);
+    serial_println!("DIAPOZITIVE: captura");
+    sched::sleep_ms(800);
+    key(Key::Char('o'), 400);
+    key(Key::End, 400); // 4/4: the hidden fifth is skipped
+    key(Key::Right, 400); // stays on the last
+    key(Key::Home, 400);
+    key(Key::Left, 400); // stays on the first
+    key(Key::Escape, 0);
+    assert!(proc::wait(app) == 0, "test diapozitive: nu s-a inchis cu Esc");
+    serial_println!("test: diapozitive OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for
