@@ -419,6 +419,19 @@ impl<T> Coll<T> {
         }
         self.numbers = Some(kept);
     }
+    /// The entries with their places.
+    pub fn entries(&self) -> impl Iterator<Item = (usize, &T)> {
+        self.list.iter().enumerate().filter_map(|(i, e)| e.as_ref().map(|e| (i, e)))
+    }
+    /// Makes the list anew without the entries at `dead` (in order). Only for collections that nobody walks through.
+    pub fn without(&mut self, dead: &[usize], hash_of: impl Fn(&T) -> u32) {
+        let old = core::mem::take(self);
+        for (i, e) in old.list.into_iter().enumerate() {
+            if let Some(e) = e.filter(|_| dead.binary_search(&i).is_err()) {
+                self.push(hash_of(&e), e);
+            }
+        }
+    }
     pub fn clear(&mut self) {
         self.list.clear();
         self.index.clear();
@@ -504,22 +517,13 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
                 out.push(v.clone());
             }
         }
-        Kind::Set(s) | Kind::WeakSet(s) => out.extend(s.iter().cloned()),
-        Kind::WeakMap(m) => {
-            for (k, v) in m.iter() {
-                out.push(k.clone());
-                out.push(v.clone());
-            }
-        }
+        Kind::Set(s) => out.extend(s.iter().cloned()),
         Kind::CollIter { obj: Some(o), .. } => out.push(Value::Obj(*o)),
-        Kind::WeakRef(v) => out.push(v.clone()),
+        // (What is held weakly is looked at after the marking: `Vm::forget_weak`.)
+        Kind::WeakMap(_) | Kind::WeakSet(_) | Kind::WeakRef(_) => {}
         Kind::FinReg { cleanup, cells } => {
             out.push(cleanup.clone());
-            for (a, b, c) in cells {
-                out.push(a.clone());
-                out.push(b.clone());
-                out.push(c.clone());
-            }
+            out.extend(cells.iter().map(|c| c.1.clone()));
         }
         Kind::TypedArray(v) | Kind::DataView(v) => out.push(Value::Obj(v.buf)),
         Kind::Array(e) => out.extend(e.iter().filter(|v| matches!(v, Value::Obj(_))).cloned()),

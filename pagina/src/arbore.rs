@@ -2,6 +2,7 @@
 
 use crate::cookies;
 use crate::html;
+use crate::stil::Styles;
 use crate::tree::*;
 use crate::url::Url;
 use crate::xml;
@@ -83,6 +84,8 @@ pub struct World {
     pub all: bool,
     /// Answers a synchronous request.
     pub exchange: Option<fn(&Request) -> Option<Response>>,
+    /// `getComputedStyle` answers, for simple sheets (`stil.rs`).
+    pub styled: bool,
     /// The size of a window in which everything scrolls without limits (our own tests; there is no layout here).
     pub window: Option<(f64, f64)>,
     pub scroll: Vec<(Option<Node>, (f64, f64))>,
@@ -116,6 +119,7 @@ pub struct Arbore {
     /// Line of the script that a parser has stopped at.
     line: u32,
     random: u64,
+    styles: Styles,
     pub world: World,
 }
 
@@ -133,7 +137,7 @@ impl Arbore {
 
     /// A page with an empty document (node 0).
     pub fn new(html: bool) -> Self {
-        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, world: World::default() };
+        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, styles: Styles::default(), world: World::default() };
         a.new_document(html);
         a
     }
@@ -559,6 +563,31 @@ impl Pagina for Arbore {
             self.parsers.push((doc, p));
         }
         stop
+    }
+
+    fn set_style_sheet(&mut self, owner: Node, css: &str) {
+        let mut then = String::new();
+        let mut c = self.first_child(owner);
+        while let Some(x) = c.filter(|_| self.local_name(owner) == "style") {
+            then.push_str(self.data(x));
+            c = self.next_sibling(x);
+        }
+        self.styles.given.insert(owner, (then, css.to_string()));
+    }
+    fn forbid_style(&mut self, el: Node, forbidden: bool) {
+        self.styles.forbidden.retain(|x| *x != el);
+        if forbidden {
+            self.styles.forbidden.push(el);
+        }
+    }
+    fn computed_style(&mut self, el: Node, property: &str) -> Option<String> {
+        if !self.world.styled {
+            return None;
+        }
+        let mut s = core::mem::take(&mut self.styles);
+        let v = s.computed(self, el, property);
+        self.styles = s;
+        v
     }
 
     fn script_line(&self, _script: Node) -> u32 {

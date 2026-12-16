@@ -132,16 +132,23 @@ function extract(ns, q, isElement) {
 
 const { liveRanges, liveIterators } = X;
 function eachLive(list, f) {
-  for (let i = 0; i < list.length; i++) { const r = list[i].deref(); if (r) f(r); }
+  for (let i = 0; i < list.length; i++) { const r = peek(list[i]); if (r) f(r); }
 }
+/** `f` for the live ranges that begin or end in one of these nodes. */
+function rangesIn(ids, f) { for (const r of among(liveRanges, ids)) f(r); }
 function trackLive(list, s) {
   if (list.length > X.rangePurge) {
+    const before = list.length;
     let j = 0;
-    for (const r of list) if (r.deref()) list[j++] = r;
+    for (const r of list) if (peek(r)) list[j++] = r;
     list.length = j;
-    X.rangePurge = Math.max(64, j * 2);
+    // Every change of the tree goes through them: those that nobody needs any more must not gather.
+    // (If the collector finds them all in use, it is not asked again soon.)
+    X.rangeAsked = j > before / 2 && !X.rangeAsked;
+    if (X.rangeAsked) collectSoon();
+    X.rangePurge = X.rangeAsked ? j + 64 : j > before / 2 ? j * 2 : j + 256;
   }
-  list.push(new WeakRef(s));
+  list.push(weakly(s));
 }
 
 // ---- changing the tree
@@ -218,7 +225,7 @@ const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) ==
 
 /** May nodes of `s` (itself too, with `self`) go away without telling anyone? Then the page does it in one step. */
 const quiet = (s, self) => X.observing === 0 && !X.openUsed && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s))
-  && (!X.framed || ((!self || (s.local !== 'iframe' && s.local !== 'frame')) && hByTags(s.id, 'iframe frame').length === 0));
+  && (!X.framed || ((!self || !['iframe', 'frame', 'object', 'embed'].includes(s.local)) && hByTags(s.id, 'iframe frame object embed').length === 0));
 const noCustom = (s) => faces.size === 0 && customIn(s.id).length === 0;
 /** A style or a script got other children. */
 const oddParent = (s) => { if (s.local === 'style' || s.local === 'script') elementChildrenChanged(s); };
@@ -234,7 +241,7 @@ function insertNode(node, parent, before, silent) {
   }
   if (before !== null && liveRanges.length) {
     const i = hIndex(before), n = ids.length;
-    eachLive(liveRanges, (r) => {
+    rangesIn([parent.id], (r) => {
       if (r.sc === parent.id && r.so > i) r.so += n;
       if (r.ec === parent.id && r.eo > i) r.eo += n;
     });
@@ -257,27 +264,29 @@ function inserted(ids, parent) {
   if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
     // One node alone, the usual case: only a script or a frame has something to do.
     const w = wrappers[ids[0]], l = w ? S(w).local : undefined;
-    if (l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details' && l !== 'link') return;
+    if ((!X.policed || l === undefined) && l !== 'meta' && l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details' && l !== 'link' && l !== 'object' && l !== 'embed') return;
   }
   if (!X.customElementsUsed && !ids.some((id) => hKind(id) === ELEMENT)) return;
   if (!connected(parent)) return;
+  if (X.policed) policedNodes(ids); else for (const id of ids) if (hKind(id) === ELEMENT && (hName(id)[2] === 'meta' || (hFirst(id) !== null && hByTag(id, 'meta').length > 0))) { policedNodes(ids); break; }
   // Scripts and frames start in tree order, when every node is already in its place ("post-connection steps").
   const todo = [];
   const look = (id) => {
     const name = hName(id)[2];
-    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details' || name === 'link') todo.push(id);
+    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details' || name === 'link' || name === 'object' || name === 'embed') todo.push(id);
   };
   for (const id of ids) {
     if (hKind(id) !== ELEMENT) continue;
     if (X.shadowsUsed) shadowInclusive(id).forEach(look);
     else if (hFirst(id) === null) look(id);
-    else { look(id); hByTags(id, 'script iframe frame details link').forEach((x) => todo.push(x)); }
+    else { look(id); hByTags(id, 'script iframe frame details link object embed').forEach((x) => todo.push(x)); }
   }
   for (const id of todo) {
     const s = S(wrap(id));
     if (s.local === 'script') runInsertedScript(s);
     else if (s.local === 'details') detailsArrived(s, false);
     else if (s.local === 'link') linkChanged(s);
+    else if (s.local === 'object' || s.local === 'embed') { if (isPlug(s)) plugChanged(s); }
     else if (connected(s)) createFrame(s);
   }
   if (X.customElementsUsed) for (const id of ids) if (hKind(id) === ELEMENT) reactConnected(id);
@@ -297,8 +306,9 @@ function removeNode(node, silent) {
   const parent = hParent(id);
   if (parent === null) return;
   if (liveRanges.length) {
-    const i = hIndex(id);
-    eachLive(liveRanges, (r) => {
+    const i = hIndex(id), below = hNodesIn(id);
+    below.push(parent);
+    rangesIn(below, (r) => {
       if (hContains(id, r.sc)) { r.sc = parent; r.so = i; } else if (r.sc === parent && r.so > i) r.so--;
       if (hContains(id, r.ec)) { r.ec = parent; r.eo = i; } else if (r.ec === parent && r.eo > i) r.eo--;
     });
@@ -358,7 +368,7 @@ function replaceChild(parent, node, child) {
 function replaceAll(node, parent) {
   if ((node === null || node.k === FRAGMENT) && parent.k !== DOCUMENT && quiet(parent, false) && (node === null || !X.customElementsUsed || customIn(node.id).length === 0)) {
     // (Nothing to run inside: the parser's scripts never do, and there are no frames.)
-    const odd = node !== null && hByTags(node.id, ALL ? 'script iframe frame link' : 'script iframe frame').length !== 0;
+    const odd = node !== null && (hByTags(node.id, ALL ? 'script iframe frame link meta object embed' : 'script iframe frame meta').length !== 0 || (X.policed && hUnderPolicy(node.id).length !== 0));
     if (!odd && hPour(node === null ? null : node.id, parent.id)) { X.version++; oddParent(parent); return; }
   }
   const removed = hChildren(parent.id);
@@ -652,7 +662,7 @@ class Node extends EventTarget {
       replaceData(t, length, 0, run.map(hData).join(''));
       for (const n of run) {
         const parent = hParent(n), i = hIndex(n), from = length;
-        eachLive(liveRanges, (r) => {
+        rangesIn([n, parent], (r) => {
           if (r.sc === n) { r.sc = id; r.so += from; } else if (r.sc === parent && r.so === i) { r.sc = id; r.so = from; }
           if (r.ec === n) { r.ec = id; r.eo += from; } else if (r.ec === parent && r.eo === i) { r.ec = id; r.eo = from; }
         });
@@ -882,7 +892,7 @@ function replaceData(s, offset, count, data) {
   hSetData(s.id, old.slice(0, offset) + data + old.slice(offset + count));
   if (liveRanges.length) {
     const id = s.id, n = data.length;
-    eachLive(liveRanges, (r) => {
+    rangesIn([id], (r) => {
       if (r.sc === id && r.so > offset) r.so = r.so <= offset + count ? offset : r.so + n - count;
       if (r.ec === id && r.eo > offset) r.eo = r.eo <= offset + count ? offset : r.eo + n - count;
     });
@@ -940,7 +950,7 @@ function splitText(s, offset) {
   if (parent !== null) {
     insertNode(added, S(wrap(parent)), hNext(s.id));
     const i = hIndex(s.id) + 1;
-    eachLive(liveRanges, (r) => {
+    rangesIn([s.id, parent], (r) => {
       if (r.sc === s.id && r.so > offset) { r.sc = added.id; r.so -= offset; } else if (r.sc === parent && r.so === i) r.so++;
       if (r.ec === s.id && r.eo > offset) { r.ec = added.id; r.eo -= offset; } else if (r.ec === parent && r.eo === i) r.eo++;
     });
@@ -1052,7 +1062,7 @@ function moveBefore(parent, node, child) {
   const oldParent = hParent(node.id);
   if (oldParent === null) fail('HierarchyRequestError');
   const previous = hPrev(node.id), next = hNext(node.id), i = hIndex(node.id);
-  eachLive(liveRanges, (r) => {
+  rangesIn([...hNodesIn(node.id), oldParent], (r) => {
     if (hContains(node.id, r.sc)) { r.sc = oldParent; r.so = i; } else if (r.sc === oldParent && r.so > i) r.so--;
     if (hContains(node.id, r.ec)) { r.ec = oldParent; r.eo = i; } else if (r.ec === oldParent && r.eo > i) r.eo--;
   });
@@ -1060,7 +1070,7 @@ function moveBefore(parent, node, child) {
   hRemove(node.id);
   if (before !== null) {
     const j = hIndex(before);
-    eachLive(liveRanges, (r) => { if (r.sc === parent.id && r.so > j) r.so++; if (r.ec === parent.id && r.eo > j) r.eo++; });
+    rangesIn([parent.id], (r) => { if (r.sc === parent.id && r.so > j) r.so++; if (r.ec === parent.id && r.eo > j) r.eo++; });
   }
   const newPrevious = before !== null ? hPrev(before) : hLast(parent.id);
   hInsert(parent.id, node.id, before);

@@ -164,7 +164,7 @@ function adoptedChanged(root) { hSheet(root.id, root.adopted.map((x) => S(x)).fi
 
 /** The sheet of a `<style>` or `<link rel=stylesheet>`, or null. */
 function sheetOf(s) {
-  if (!connected(s) || !docState(s).view) return null;
+  if (!connected(s) || !docState(s).view || s.styleStopped) return null;
   if (s.sheet) return s.sheet;
   if (s.local === 'style' ? !['', 'text/css'].includes(lower(hAttr(s.id, 'type') ?? '')) : !s.loaded) return null;
   const o = oCreate(CSSStyleSheet.prototype), st = { owner: s, href: s.local === 'link' ? s.self.href : null, disabled: false, rules: [], made: null, users: new Set(), self: o };

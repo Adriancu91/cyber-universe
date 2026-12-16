@@ -112,6 +112,7 @@ const CONVERT = {
   target: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || !('listeners' in S(v))) throw new TypeError('not an EventTarget'); return v; },
   window: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || !S(v).api) throw new TypeError('not a Window'); return v; },
   element: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || S(v).k !== ELEMENT) throw new TypeError('not an Element'); return v; },
+  disposition: (v) => { const t = str(v); if (t !== 'enforce' && t !== 'report') throw new TypeError(`'${t}' is not a disposition`); return t; },
   strOrNull, targets: (v) => Array.from(v ?? []),
 };
 function eventClass(name, Parent, members, extra = {}, options = {}) {
@@ -311,6 +312,7 @@ function addListener(s, self, type, callback, options) {
   for (let i = 0; i < list.length; i++) { const l = list[i]; if (l.type === type && l.callback === cb && l.capture === capture) return; }
   const l = { type, callback: cb, capture, once, passive, removed: false, handler: null };
   list.push(l);
+  s.onListen?.();
   X.added++;
   if (signal) addAbort(S(signal), () => removeListener(s, l));
 }
@@ -580,6 +582,7 @@ function setHandler(s, self, name, value) {
     if (type === 'beforeunload') { if (r !== null && r !== undefined && event instanceof win.BeforeUnloadEvent) { e.canceled = true; if (!e.answer) e.answer = str(r); } } else if (r === false) setCanceled(e);
   } };
   (s.listeners ??= []).push(h.listener);
+  s.onListen?.();
   X.added++;
 }
 /** The names of their form are seen by the handlers written in these elements. */
@@ -594,7 +597,10 @@ function handlerValue(s, self, name) {
     if (!view || !allows(S(S(view).api.document), 'allow-scripts')) return null;
     const params = s.api !== undefined && name === 'error' ? 'event, source, lineno, colno, error' : 'event';
     const isEl = s.k === ELEMENT, owner = isEl && s.ns === HTML && WITH_FORM.has(s.local) ? formOf(s) : null, scopes = isEl ? `with (document) ${owner ? 'with (form) ' : ''}with (element) ` : '';
-    const make = new (S(view).api.Function)('document', 'element', 'form', `${scopes}return function on${name}(${params}) {\n${h.value}\n};`);
+    let make;
+    X.compiling = true;
+    newRealm.tag(true);
+    try { make = new (S(view).api.Function)('document', 'element', 'form', `${scopes}return function on${name}(${params}) {\n${h.value}\n};`); } finally { X.compiling = false; newRealm.tag(false); }
     h.value = make(isEl ? wrap(hOwner(s.id)) : undefined, isEl ? wrap(s.id) : undefined, owner ?? undefined);
     return h.value;
   } catch (x) {

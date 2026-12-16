@@ -2,8 +2,8 @@
 //! methods (union, intersection …), and WeakRef / FinalizationRegistry (26).
 //!
 //! Entries are kept in insertion order with holes for deleted ones, so iterators that walk by index see
-//! entries added during the walk and skip removed ones. Weak collections hold their keys strongly (the
-//! garbage collector is not observable without WeakRef / FinalizationRegistry, whose targets are also kept).
+//! entries added during the walk and skip removed ones. What weak collections and references hold does not stay
+//! alive because of them: the collector takes it out (`Vm::forget_weak`).
 
 use crate::object::*;
 use crate::value::*;
@@ -63,7 +63,7 @@ fn this_coll(vm: &mut Vm, t: &Value, want: C, name: &str) -> Res<ObjId> {
 // Entry access (key / value pairs for maps, values for sets).
 
 /// Equal keys (SameValueZero) have equal hashes.
-fn hash_key(v: &Value) -> u32 {
+pub(crate) fn hash_key(v: &Value) -> u32 {
     use crate::hashindex::mix;
     match v {
         Value::Undefined | Value::Empty => 1,
@@ -805,6 +805,9 @@ pub fn weakref_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjI
     if !can_be_held_weakly(vm, &target) {
         return vm.type_error("WeakRef: invalid target");
     }
+    if let Value::Obj(o) = &target {
+        vm.kept.insert(*o);
+    }
     let d = vm.intr.weakref_proto;
     let proto = vm.proto_from_ctor(nt, d)?;
     Ok(Value::Obj(vm.alloc(Object::new(proto, Kind::WeakRef(target)))))
@@ -813,7 +816,11 @@ pub fn weakref_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjI
 pub fn weakref_deref(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let Value::Obj(o) = t {
         if let Kind::WeakRef(v) = &vm.obj(o).kind {
-            return Ok(v.clone());
+            let v = v.clone();
+            if let Value::Obj(o) = &v {
+                vm.kept.insert(*o);
+            }
+            return Ok(v);
         }
     }
     vm.type_error("WeakRef.prototype.deref called on incompatible receiver")

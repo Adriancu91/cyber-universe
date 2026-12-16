@@ -339,6 +339,9 @@ pub struct Vm {
     pub outer: ObjId,
     /// The site of a realm, by its global object: between different ones an `outer` object shows only its narrow side.
     pub sites: BTreeMap<ObjId, u32>,
+    /// By global object: who is asked before a text becomes a program there (`guard` of the prelude). `None` = nobody is
+    /// left to ask (the realm was released): the answer is no.
+    pub guards: BTreeMap<ObjId, Option<ObjId>>,
     pub global_env: EnvId,
     pub global_lex: GlobalLex,
     pub intr: Intrinsics,
@@ -392,6 +395,14 @@ pub struct Vm {
     pub next_import: u32,
     /// Makes the object of a style sheet module (a function of the host's prelude: text, global object, address).
     pub sheet_maker: Option<ObjId>,
+    /// The tag of the next script or module given by the host.
+    pub next_tag: u32,
+    /// Code made now from text belongs to no script (the handlers written in attributes).
+    pub tagless: bool,
+    /// The weak collections and references met by the marking under way.
+    weak: Vec<ObjId>,
+    /// What a script got out of a `WeakRef`: it stays until the work of now ends ("KeepDuringJob").
+    pub kept: alloc::collections::BTreeSet<ObjId>,
     /// Pending Atomics.waitAsync calls.
     pub waits: Vec<crate::typed::AsyncWait>,
     /// IncrementModuleAsyncEvaluationCount.
@@ -488,6 +499,7 @@ impl Vm {
             global: ObjId(0),
             outer: ObjId(0),
             sites: BTreeMap::new(),
+            guards: BTreeMap::new(),
             global_env: EnvId(0),
             global_lex: GlobalLex::default(),
             intr: Intrinsics::default(),
@@ -534,6 +546,10 @@ impl Vm {
             imports: Vec::new(),
             next_import: 1,
             sheet_maker: None,
+            next_tag: 0,
+            tagless: false,
+            weak: Vec::new(),
+            kept: Default::default(),
             waits: Vec::new(),
             module_async_count: 0,
             tracks_rejections: false,
@@ -990,6 +1006,14 @@ impl Vm {
             Some(n) => n.clone(),
             None => self.script_name.as_str().into(),
         }
+    }
+
+    /// The tag of the script at work (`Engine::set_script_tag`).
+    pub fn running_tag(&self) -> u32 {
+        if self.tagless {
+            return 0;
+        }
+        self.frames.iter().rev().find(|f| f.code.src.name.get().is_some()).map_or(0, |f| f.code.src.tag.get())
     }
 
     /// `error.stack`: the usual text of browsers ("Name: message", then "    at function (address:line:column)").
@@ -2082,6 +2106,7 @@ impl Vm {
     /// The next job to run, after looking at the asynchronous waits.
     pub fn next_job(&mut self) -> Option<crate::promise::Job> {
         crate::typed::poll_waits(self);
+        self.kept.clear();
         self.jobs.pop_front()
     }
 
@@ -5808,6 +5833,7 @@ impl Vm {
             self.push(x);
             return Ok(());
         };
+        self.may_compile(&src)?;
         let ctx = crate::parser::EvalCtx {
             strict: flags & 1 != 0,
             new_target: flags & 4 != 0,
@@ -5822,6 +5848,7 @@ impl Vm {
             Err(e) => return self.throw("SyntaxError", &e.msg),
         };
         prog.text.called(&self.running_name());
+        prog.text.tag.set(self.running_tag());
         let global = flags & 2 != 0 && !prog.strict;
         let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, flags & 64 != 0) {
             Ok(c) => c,
@@ -5839,6 +5866,15 @@ impl Vm {
         Ok(())
     }
 
+    /// HostEnsureCanCompileStrings: the prelude may forbid it in this realm (it throws).
+    pub fn may_compile(&mut self, text: &JsStr) -> Res<()> {
+        match self.guards.get(&self.global).copied() {
+            None => Ok(()),
+            Some(None) => self.throw("EvalError", "The page is gone"),
+            Some(Some(f)) => self.call(&Value::Obj(f), Value::Undefined, &[Value::Str(text.clone())]).map(|_| ()),
+        }
+    }
+
     /// Indirect eval and other global code from a string (the Function constructor): runs to completion.
     pub fn eval_global(&mut self, text: impl Into<crate::lexer::Source>, strict: bool) -> Res<Value> {
         let ctx = crate::parser::EvalCtx { strict, ..Default::default() };
@@ -5848,6 +5884,7 @@ impl Vm {
             Err(e) => return self.throw("SyntaxError", &e.msg),
         };
         prog.text.called(&self.running_name());
+        prog.text.tag.set(self.running_tag());
         let global = !prog.strict;
         let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, false) {
             Ok(c) => c,
@@ -5873,6 +5910,7 @@ impl Vm {
             Err(e) => return self.throw("SyntaxError", &e.msg),
         };
         prog.text.called(&self.running_name());
+        prog.text.tag.set(self.running_tag());
         self.run_program(&prog)
     }
 
@@ -6846,6 +6884,9 @@ impl Vm {
         vals.extend(self.last_thrown.iter().cloned());
         vals.extend(self.imports.iter().filter(|x| !self.released.contains(&x.realm)).map(|x| x.promise()));
         vals.extend(self.sheet_maker.map(Value::Obj));
+        vals.extend(self.kept.iter().copied().map(Value::Obj));
+        self.weak.clear();
+        vals.extend(self.guards.values().flatten().copied().map(Value::Obj));
         vals.extend(self.rejected.iter().map(|x| Value::Obj(x.0)));
         vals.extend(self.handled_late.iter().map(|x| Value::Obj(x.0)));
         for m in self.modules.iter().filter(|m| !self.released.contains(&m.realm)) {
@@ -6890,8 +6931,62 @@ impl Vm {
                 }
             }
             if vals.is_empty() && envs.is_empty() {
-                return;
+                // The values of a WeakMap live as long as their keys.
+                for o in &self.weak {
+                    if let Kind::WeakMap(m) = &self.obj(*o).kind {
+                        vals.extend(m.iter().filter(|(k, v)| matches!(v, Value::Obj(x) if !self.marked(*x)) && self.lives(k)).map(|(_, v)| v.clone()));
+                    }
+                }
+                if vals.is_empty() {
+                    return;
+                }
             }
+        }
+    }
+
+    fn marked(&self, o: ObjId) -> bool {
+        self.objects.get(o.0 as usize).is_some_and(|x| x.as_ref().is_some_and(|x| x.mark))
+    }
+
+    /// After the marking: is this value still there for those who hold it weakly?
+    fn lives(&self, v: &Value) -> bool {
+        match v {
+            Value::Obj(o) => self.marked(*o),
+            _ => true,
+        }
+    }
+
+    /// Takes out of the weak collections and references met by the last marking what `gone` says is gone.
+    fn forget_weak(&mut self, gone: &dyn Fn(&Self, &Value) -> bool) {
+        for o in core::mem::take(&mut self.weak) {
+            let dead: Vec<usize> = match &self.obj(o).kind {
+                Kind::WeakRef(v) if gone(self, v) => alloc::vec![0],
+                Kind::WeakMap(m) => m.entries().filter(|(_, (k, _))| gone(self, k)).map(|(i, _)| i).collect(),
+                Kind::WeakSet(s) => s.entries().filter(|(_, k)| gone(self, k)).map(|(i, _)| i).collect(),
+                Kind::FinReg { cells, .. } => cells.iter().enumerate().filter(|(_, c)| gone(self, &c.0)).map(|(i, _)| i).collect(),
+                _ => Vec::new(),
+            };
+            let tokens: Vec<usize> = match &self.obj(o).kind {
+                Kind::FinReg { cells, .. } => cells.iter().enumerate().filter(|(_, c)| gone(self, &c.2)).map(|(i, _)| i).collect(),
+                _ => Vec::new(),
+            };
+            let mut jobs = Vec::new();
+            match self.obj_mut(o).map(|o| &mut o.kind) {
+                Some(Kind::WeakRef(v)) if !dead.is_empty() => *v = Value::Undefined,
+                Some(Kind::FinReg { cells, cleanup }) => {
+                    for i in tokens {
+                        cells[i].2 = Value::Undefined;
+                    }
+                    for i in dead.iter().rev() {
+                        let (_, held, _) = cells.remove(*i);
+                        jobs.push(crate::promise::Job::Cleanup { cleanup: cleanup.clone(), held });
+                    }
+                }
+                Some(Kind::WeakMap(m)) if !dead.is_empty() => m.without(&dead, |(k, _)| crate::collections::hash_key(k)),
+                Some(Kind::WeakSet(s)) if !dead.is_empty() => s.without(&dead, crate::collections::hash_key),
+                _ => {}
+            }
+            self.jobs.extend(jobs.into_iter().rev());
         }
     }
 
@@ -6922,6 +7017,9 @@ impl Vm {
                     let obj = &self.objects[o.0 as usize];
                     if let Some(obj) = obj {
                         trace_object(obj, vals, envs);
+                        if matches!(obj.kind, Kind::WeakMap(_) | Kind::WeakSet(_) | Kind::WeakRef(_) | Kind::FinReg { .. }) {
+                            self.weak.push(o);
+                        }
                     }
                 }
                 continue;
@@ -6952,6 +7050,9 @@ impl Vm {
             if r != 0 && !self.released.contains(&r) {
                 self.released.push(r);
                 self.released_now += 1;
+                if let Some(g) = self.guards.get_mut(&global) {
+                    *g = None;
+                }
             }
         }
     }
@@ -6976,6 +7077,13 @@ impl Vm {
         }
         let empty: Vec<bool> = ids.iter().map(Vec::is_empty).collect();
         self.mark(&mut ids);
+        // Those of the groups that nobody uses are as good as gone: who holds them weakly must not find them again.
+        let dead: alloc::collections::BTreeSet<u32> = ids.iter().flatten().map(|o| o.0).collect();
+        if dead.is_empty() {
+            self.weak.clear();
+        } else {
+            self.forget_weak(&|_, v| matches!(v, Value::Obj(o) if dead.contains(&o.0)));
+        }
         for o in self.objects.iter_mut().flatten() {
             o.mark = false;
         }
@@ -6997,6 +7105,7 @@ impl Vm {
         self.allocs_since_gc = 0;
         self.released_now = 0;
         self.mark(&mut []);
+        self.forget_weak(&|vm, v| !vm.lives(v));
         // Released realms of which nothing was reached.
         for r in core::mem::take(&mut self.released) {
             if self.realm_alive(r) {
@@ -7005,6 +7114,7 @@ impl Vm {
             }
             if let Some(st) = self.realms.get_mut(r as usize) {
                 self.sites.remove(&st.global);
+                self.guards.remove(&st.global);
                 *st = RealmState { intr: Intrinsics::default(), global: ObjId(u32::MAX), outer: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
                 self.free_realms.push(r);
                 for m in self.modules.iter_mut().filter(|m| m.realm == r) {
@@ -7124,6 +7234,9 @@ fn run_text(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
     };
     prog.text.called(&name);
     prog.text.first_line.set(line);
+    if let Some(Value::Num(n)) = args.get(3) {
+        prog.text.tag.set(*n as u32);
+    }
     vm.run_program(&prog)
 }
 
@@ -7161,6 +7274,15 @@ pub fn home(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
 /// `here()` of the prelude: the address of the script at work.
 pub fn here(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     Ok(Value::str(&vm.running_name()))
+}
+
+/// `tag()` of the prelude: the tag of the script at work (`Engine::set_script_tag`). `tag(true)`: from now on code made
+/// from text has none; `tag(false)`: as before.
+pub fn tag(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some(Value::Bool(b)) = args.first() {
+        vm.tagless = *b;
+    }
+    Ok(Value::Num(vm.running_tag() as f64))
 }
 
 /// `where(value)` of the prelude, for what was just thrown: "address line column", or undefined.
@@ -7222,7 +7344,7 @@ pub fn nested_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
     if let Some(r) = args.get(1).and_then(slot_obj).and_then(|g| vm.realm_of_global(g)) {
         vm.switch_realm(r);
     }
-    let r = run_text(vm, Value::Undefined, &[Value::Str(src), args.get(2).cloned().unwrap_or(Value::str("")), args.get(3).cloned().unwrap_or(Value::Num(1.0))], None);
+    let r = run_text(vm, Value::Undefined, &[Value::Str(src), args.get(2).cloned().unwrap_or(Value::str("")), args.get(3).cloned().unwrap_or(Value::Num(1.0)), args.get(4).cloned().unwrap_or(Value::Undefined)], None);
     vm.switch_realm(saved);
     r
 }
@@ -7368,6 +7490,60 @@ pub fn caller(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<
 pub fn set_site(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let (Some(g), Some(Value::Num(n))) = (args.first().and_then(slot_obj), args.get(1)) {
         vm.sites.insert(g, *n as u32);
+    }
+    Ok(Value::Undefined)
+}
+
+/// `peek(weakRef)` of the prelude: what it refers to, without keeping it alive until the end of the work of now.
+pub fn peek(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    Ok(match args.first().and_then(slot_obj).map(|o| &vm.obj(o).kind) {
+        Some(Kind::WeakRef(v)) => v.clone(),
+        _ => Value::Undefined,
+    })
+}
+
+/// `weakly(object)` of the prelude: a `WeakRef` that does not keep it alive until the end of the work of now either.
+pub fn weakly(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let proto = vm.intr.weakref_proto;
+    Ok(Value::Obj(vm.alloc(Object::new(proto, Kind::WeakRef(args.first().cloned().unwrap_or(Value::Undefined))))))
+}
+
+/// `among(list, numbers)` of the prelude, for live ranges: `list` = WeakRefs to plain objects; gives back those whose
+/// `sc` or `ec` is one of the numbers. (Every change of a page's tree asks this, and there may be thousands of them.)
+pub fn among(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let items = |vm: &Vm, i: usize| match args.get(i).and_then(slot_obj).map(|o| &vm.obj(o).kind) {
+        Some(Kind::Array(v)) => v.clone(),
+        _ => Vec::new(),
+    };
+    let mut numbers: Vec<u32> = items(vm, 1).iter().filter_map(|v| if let Value::Num(n) = v { Some(*n as u32) } else { None }).collect();
+    numbers.sort_unstable();
+    let keys = [vm.key("sc"), vm.key("ec")];
+    let mut out = Vec::new();
+    if let Some(Kind::Array(list)) = args.first().and_then(slot_obj).map(|o| &vm.obj(o).kind) {
+        for r in list {
+            let Some(Kind::WeakRef(Value::Obj(o))) = slot_obj(r).map(|r| &vm.obj(r).kind) else { continue };
+            let props = &vm.obj(*o).props;
+            let hit = keys.iter().any(|k| matches!(props.get(k).map(|p| &p.slot), Some(Slot::Data(Value::Num(n))) if numbers.binary_search(&(*n as u32)).is_ok()));
+            if hit {
+                out.push(Value::Obj(*o));
+            }
+        }
+        vm.steps += list.len() as u64 / 16;
+    }
+    Ok(Value::Obj(vm.new_array(out)))
+}
+
+/// `collectSoon()` of the prelude: the collector runs as soon as it can.
+pub fn collect_soon(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    vm.allocs_since_gc = usize::MAX / 2;
+    Ok(Value::Undefined)
+}
+
+/// `guard(global, function)` of the prelude: `function(text)` is called before `eval` and `new Function` compile a text
+/// in that realm; what it throws stops them.
+pub fn set_guard(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let (Some(g), Some(f)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) {
+        vm.guards.insert(g, Some(f));
     }
     Ok(Value::Undefined)
 }

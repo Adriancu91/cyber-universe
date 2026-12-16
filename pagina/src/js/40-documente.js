@@ -12,7 +12,7 @@ function initDocument(s, id) {
 function D(o) { const s = S(o); if (s.k !== DOCUMENT) throw new TypeError('Illegal invocation'); return s; }
 function baseUrl(doc) {
   const own = doc.fallbackBase ?? doc.url;
-  for (const id of hByTag(doc.id, 'base', HTML, true)) { const h = hAttr(id, 'href'); if (h !== null) return hResolve(h, own) ?? own; }
+  for (const id of hByTag(doc.id, 'base', HTML, true)) { const h = hAttr(id, 'href'); if (h !== null) { const u = hResolve(h, own); return u === null || /^(?:data|javascript):/.test(u) || (X.policed && baseStops(doc, u)) ? own : u; } }
   return own;
 }
 const firstOf = (id, name) => { for (const c of elementChildren(id)) { const n = hName(c); if (n[0] === HTML && n[2] === name) return c; } return null; };
@@ -611,6 +611,8 @@ function prepareScript(s, parser) {
   }
   const wrong = () => { addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return false; };
   let url = baseUrl(doc);
+  s.byParser = parser;
+  if (src === null && X.policed && inlineStops(doc, s, 'script', text)) return false;
   if (src !== null) {
     if (map || src === '') return wrong();
     const u = hResolve(src, url);
@@ -632,5 +634,5 @@ function startScript(s, parser) {
   const doc = docState(s), before = doc.currentScript;
   doc.currentScript = rootState(s).host ? null : s.self;
   if (parser) doc.parserScript = (doc.parserScript ?? 0) + 1;
-  try { S(doc.view).api.run(childText(s)); } finally { doc.currentScript = before; if (parser && doc.parserScript > 0) doc.parserScript--; }
+  try { S(doc.view).api.run(childText(s), undefined, undefined, scriptTag(s)); } finally { doc.currentScript = before; if (parser && doc.parserScript > 0) doc.parserScript--; }
 }

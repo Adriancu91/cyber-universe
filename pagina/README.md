@@ -19,6 +19,7 @@ Pentru cine leagă crate-ul de `web/` (laboratorul, sesiunea OS). `no_std` + `al
 | ceva pe un WebSocket | `socket` |
 | Înapoi / Înainte | `go` (`false` = încarcă tu pagina) |
 | omul pleacă din pagină | `may_leave`, apoi `leave` |
+| o foaie de stil cere o poză, un font sau altă foaie (`url(…)`, `@import`) | `may_load` **înainte** de cerere; `false` = nu o aduci |
 | calculatorul are nevoie de memorie | `free_unused` |
 
 Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
@@ -46,7 +47,13 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - **`requests_all`** (nou, sesiunea 13; cel mai important): dacă dă `true`, **tot** ce cere pagina prin `http` vine prin `request`: scripturi, module, cadre, workeri, imagini, foi de stil. Legătura ține regulile (redirecționări, CORS, `Referer`, `Sec-Fetch-*`, `SameSite`, tipuri, conținut amestecat), iar tu faci doar schimbul HTTP. Imaginile ajung la tine prin `show_image` (răspunzi cu mărimea lor), foile prin `set_style_sheet`; evenimentul `load` al paginii le așteaptă. Cu `false` (implicit) merge ca înainte. Recomandat: `true`.
 - **`Request.from`**: ce cookie-uri pot pleca (`SameSite`); se dă mai departe la `cookies::Jar::get` și `set`. **`Request.cache`** și **`partition`**: pentru memoria de pagini, `cache::Cache` (gata scrisă, RFC 9111): `look` înainte de cerere, `came` după răspuns. Model complet: `examples/wpt.rs`.
 - **`open_tab`, `tab_shows`, `close_tab`** (nou): o fereastră deschisă de un script (autentificarea cu Google sau Facebook, de exemplu) e o filă care arată alt document al **aceleiași** `Page`. Dacă închide omul fila: `Page::tab_closed`. Cu corpul implicit, adresa vine prin `navigate`, ca înainte, dar cele două pagini nu își pot vorbi.
-- **`page_headers`**, **`referrer`** (nou): antetele cu care a venit pagina și de unde a venit omul.
+- **`forbid_style`** (nou, sesiunea 14): politica paginii (CSP) nu lasă stilul scris într-un element să conteze: pentru un `<style>`, foaia lui; pentru orice alt element, atributul `style`. `true` = nu îl aplici, `false` = îl aplici din nou. Fără ea, paginile cu politică arată stiluri pe care site-ul le-a interzis.
+- **`may_load`** (nou): `page.may_load(element, "image" | "font" | "style", adresa)`, pentru ce aduci tu singur din foile de stil. Restul cererilor trec oricum prin regulile legăturii.
+- **Antetele paginii** dau și politica de conținut: fără `page_headers`, `Content-Security-Policy` și `Reporting-Endpoints` din antet nu se aplică (cele din `<meta>` da).
+- **`<object>` și `<embed>`** (nou, doar cu `requests_all`): pozele vin prin `show_image`, paginile se deschid ca un cadru (`open_document`); cât nu arată nimic, `<object>` își arată copiii.
+- **`parser_inserted`** trebuie să dea și `<meta>`, `<style>`, `<base>` și elementele cu `style` sau `nonce`, adică tot, ca până acum.
+- **Scripturile așteaptă foile de stil** scrise în pagină înaintea lor (doar cu `requests_all`).
+- **`page_headers`**, **`referrer`**: antetele cu care a venit pagina și de unde a venit omul.
 - **`cookies_from`, `set_cookie_from`, `socket_open_from`** (nou): la fel ca cele vechi, plus ce cookie-uri se văd dintr-un cadru al altui site.
 - **`Navigation.referrer`** și **`from`** (nou): pentru prima cerere a paginii următoare.
 - **`history_changed`** vine acum și când un cadru din pagină merge mai departe: butonul Înapoi trebuie să cheme întâi `Page::go`.

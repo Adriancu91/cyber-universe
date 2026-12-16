@@ -9,7 +9,7 @@ function workerOptions(url, options, shared = false) {
   const name = d.name === undefined ? '' : str(d.name), type = d.type === undefined ? 'classic' : oneOf(d.type, ['classic', 'module'], 'type'), credentials = d.credentials === undefined ? 'same-origin' : oneOf(d.credentials, ['omit', 'same-origin', 'include'], 'credentials');
   const u = hUrlParse(usv(url), baseUrl(S(document)));
   if (u === null) fail('SyntaxError', `'${str(url)}' is not a valid address`);
-  return { name, type, credentials, url: u[HREF] };
+  return { name, type, credentials, url: X.policed && u[PROTOCOL] === 'http:' && upgrades(S(document)) ? toHttps(u) : u[HREF] };
 }
 /** May a worker of this window come from this address? */
 const workerAllowed = (url) => url.startsWith('data:') || originOf({ url }) === originOf(S(document)) || (url.startsWith('file:') && S(document).url.startsWith('file:'));
@@ -17,6 +17,7 @@ const workerAllowed = (url) => url.startsWith('data:') || originOf({ url }) === 
 /** Asks bridge.rs for the script of a worker. `job` = { url, type, name, kind, ready(window), failed() }. */
 function startWorker(job) {
   if (!workerAllowed(job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
+  if (X.policed && !/^https?:/.test(job.url) && policyStops(S(document), { dest: job.kind === 'shared' ? 'sharedworker' : 'worker' }, hUrlParse(job.url, null) ?? [], job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
   if (job.url.startsWith('blob:')) job.blob = blobAt(job.url) !== undefined;
   job.owner = win;
   if (ALL && /^https?:/.test(job.url)) {
@@ -24,6 +25,7 @@ function startWorker(job) {
     bringFile({ url: job.url, mode: 'same-origin', dest: job.kind === 'shared' ? 'sharedworker' : 'worker', credentials: job.credentials, doc: S(document), origin: originText(S(document)) }, (x) => {
       job.file = x.error === undefined && x.status >= 200 && x.status <= 299 ? [x.url, typeOf(x.headers)?.essence ?? 'unknown/unknown', utf8Text(x.bytes)] : [job.url, '', null];
       job.policy = x.error === undefined ? headerPolicy(headerOf(x.headers, 'referrer-policy')) : '';
+      if (x.error === undefined) { job.csp = policiesFrom(x.headers, x.url); job.endpoints = endpointsIn(x.headers, x.url); }
       (X.workers ??= []).push(job);
       hWorker();
       go();
@@ -56,7 +58,27 @@ if (!frame) {
     X.depth++;
     return w;
   });
-  hOn('workerModule', () => X.workerJob.type === 'module');
+  /** Is it a module? Then it waits for all that it imports (`workerGoes`). */
+  hOn('workerModule', () => {
+    if (X.workerJob.type !== 'module') return false;
+    if (X.depth > 0) X.depth--;
+    X.running = win;
+    (X.modulesOfWorkers ??= new Map()).set(X.workerStarting, X.workerJob);
+    X.workerStarting = null;
+    return true;
+  });
+  /** Everything is here, or something could not be brought or read: then there is no worker. */
+  hOn('workerGoes', (w, ok) => {
+    const j = X.modulesOfWorkers.get(w);
+    X.modulesOfWorkers.delete(w);
+    if (j === undefined || S(w).dead) return false;
+    if (!ok || j.stopped || S(j.owner).dead) { killWindow(w); if (!j.stopped && !S(j.owner).dead) S(j.owner).api.task(() => j.failed()); return false; }
+    X.workerJob = j;
+    X.workerStarting = w;
+    X.running = w;
+    X.depth++;
+    return true;
+  });
   /** The script is not valid: the page gets a plain `error` event and the worker never runs. */
   hOn('workerBroken', () => { if (X.depth > 0) X.depth--; X.running = win; const w = X.workerStarting, j = X.workerJob; X.workerStarting = null; killWindow(w); S(j.owner).api.task(() => j.failed()); });
   hOn('workerStarted', () => { if (X.depth > 0) X.depth--; X.running = win; const w = X.workerStarting; X.workerStarting = null; if (w && !S(w).dead) X.workerJob.ready(w); });
@@ -69,7 +91,11 @@ S(win).api.openWorker = (j, url) => {
     const doc = blankDocument();
     w = newRealm(gazda, X, { worker: j.kind, module: j.type === 'module', name: j.name, doc, parent: win, element: null, url: address, contentType: 'text/html', loading: false, origin: address.startsWith('data:') ? `null:${doc}` : address.startsWith('blob:null/') ? originOf(S(document)) : undefined, secure: win.isSecureContext, report: j.report });
   } catch (x) { if (x instanceof RangeError) return null; throw x; }
-  S(S(w).api.document).policy = j.policy;
+  const d = S(S(w).api.document);
+  d.policy = j.policy;
+  if (/^https?:/.test(j.url)) d.endpoints = j.endpoints;
+  else { d.endpoints = S(document).endpoints; j.csp = copyPolicies(j.url.startsWith('blob:') ? blobAt(j.url)?.by ?? S(document) : S(document)); }
+  setPolicies(d, j.csp);
   return w;
 };
 
@@ -177,7 +203,7 @@ if (frame?.worker) {
   const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
     DOMRect DOMRectReadOnly DOMStringList DecompressionStream ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
     IDBTransaction IDBVersionChangeEvent MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
-    QuotaExceededError ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TextDecoder TextDecoderStream TextEncoder TextEncoderStream
+    QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TextDecoder TextDecoderStream TextEncoder TextEncoderStream
     TransformStream TransformStreamDefaultController URL URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
     atob btoa clearInterval clearTimeout console crossOriginIsolated crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
   if (dedicated) for (const k of ['requestAnimationFrame', 'cancelAnimationFrame']) keep.add(k);
@@ -211,6 +237,7 @@ if (frame?.worker) {
           newRealm.script(f.text, win, f.url);
           continue;
         }
+        if (X.policed && policyStops(S(document), { dest: 'script' }, hUrlParse(u, null) ?? [], u)) fail('NetworkError', `'${u}' is not allowed by the policy (CSP)`);
         const r = hLoadScript(u);
         if (r === null || !(!/^https?:/.test(u) || SCRIPT_TYPES.has(r[0]))) fail('NetworkError', `'${u}' could not be loaded`);
         newRealm.script(r[1], win, u);
@@ -231,5 +258,5 @@ if (frame?.worker) {
     message(m) { const { data, ports, failed } = receiveMessage(m); dispatch(s, win, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); },
     connect(p) { const port = movePort(p); const e = messageEvent('connect', { data: '', ports: [port] }); S(e).source = port; dispatch(s, win, e); },
   });
-  handlerAccessors(win, ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'unhandledrejection', ...(dedicated ? ['message', 'messageerror'] : ['connect'])]);
+  handlerAccessors(win, ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'securitypolicyviolation', 'unhandledrejection', ...(dedicated ? ['message', 'messageerror'] : ['connect'])]);
 }

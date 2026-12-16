@@ -133,11 +133,14 @@ class MediaQueryListEvent extends Event {
 }
 idl(MediaQueryListEvent);
 
+const mediaHeard = new Set();
 function matchMedia(q) {
   if (arguments.length < 1) few(1, arguments.length);
   const s = { listeners: null, media: str(q).trim() }, m = brand(oCreate(MediaQueryList.prototype), s);
   s.last = matchesMedia(s.media);
   mediaLists.push(new WeakRef(m));
+  // Who listens has to hear, even if nobody holds the list.
+  s.onListen = () => mediaHeard.add(m);
   return m;
 }
 /** The window has another size (or another page engine setting changed). */

@@ -244,7 +244,7 @@ fn leaving_and_history() {
         assert!(!p.go(-5));
         click(&mut p, "a");
         click(&mut p, "g");
-        assert_eq!(lines(&mut p), ["pop {\"k\":1} /unu", "true Completează acest câmp.", "#sus null"]);
+        assert_eq!(lines(&mut p), ["pop {\"k\":1} /unu", "pop null /unu", "true Completează acest câmp.", "#sus null"]);
         p.key(true, "z", "KeyZ");
         click(&mut p, "b");
         click(&mut p, "g");
@@ -733,4 +733,110 @@ fn windows_that_know_each_other() {
         let id = p.page().world.tabs.as_ref().unwrap()[0].0;
         p.tab_closed(id);
     });
+}
+
+/// A page that takes everything through `request`: its own headers, the answers by address (headers, body), and the
+/// addresses that were asked for.
+fn open_net(headers: &[(&str, &str)], html: &str, answer: impl Fn(&Request) -> Option<(Vec<(&'static str, &'static str)>, &'static str)>) -> (Vec<String>, Vec<String>) {
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.now_ms = Some(now);
+    tree.world.all = true;
+    tree.world.styled = true;
+    tree.world.headers = headers.iter().map(|h| (h.0.to_string(), h.1.to_string())).collect();
+    tree.open(html);
+    let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    let (mut log, mut asked) = (Vec::new(), Vec::new());
+    for _ in 0..50 {
+        log.extend(lines(&mut p));
+        p.page_mut().world.lines.clear();
+        let now: Vec<Request> = p.page_mut().world.requests.drain(..).collect();
+        if now.is_empty() {
+            break;
+        }
+        for r in now {
+            asked.push(format!("{} {}", r.method, r.url.trim_start_matches("https://exemplu.ro")));
+            let a = answer(&r).map(|(h, b)| Response { status: 200, status_text: "OK".into(), headers: h.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), body: b.into() });
+            p.response(r.id, a.ok_or_else(|| "no such host".into()));
+        }
+    }
+    (log, asked)
+}
+
+/// Content Security Policy: what the site does not allow is neither asked for nor run, and the page is told.
+#[test]
+fn the_policy_of_a_page() {
+    run(|| {
+        let policy = "default-src 'self'; script-src 'self' 'nonce-a' 'sha256-k/DQXB/erwBhWpQiHNhJ6pPOWl0Z4TCTH8V2ZjeiG7M='; style-src 'nonce-s'; img-src https://img.ro/poze/; frame-src 'none'; form-action 'self'; report-uri /spune";
+        let html = "<script nonce=a>document.addEventListener('securitypolicyviolation', e => console.log('!', e.effectiveDirective, e.blockedURI, e.target.localName ?? 'doc'));</script>\
+            <script>console.log('nu')</script><script>console.log('x')</script><script src=a.js></script><script src=https://alt.ro/b.js onerror='console.log(1)'></script>\
+            <style>p { color: red }</style><style nonce=s>p { margin: 2px }</style><p id=p style='color: blue'>\
+            <iframe src=/cadru.html></iframe><script nonce=a>const i = new Image(); i.src = 'https://img.ro/poze/1.png'; const j = new Image(); j.src = 'https://img.ro/alte/2.png'; j.onerror = () => console.log('fără poză');\
+            const s = getComputedStyle(p); console.log(s.color, s.marginLeft); p.style.color = 'green'; console.log(s.color, document.querySelector('script').getAttribute('nonce') === '', document.querySelector('script').nonce);\
+            for (const f of [() => eval('1'), () => new Function('return 1')]) try { f(); console.log('?'); } catch (e) { console.log(e.name); }\
+            console.log(setTimeout('console.log(2)', 1)); fetch('https://alt.ro/').catch(e => console.log(e.name));\
+            const d = document.createElement('div'); d.innerHTML = '<b onclick=\"console.log(3)\">'; document.body.append(d); d.firstChild.click();</script>";
+        let (log, asked) = open_net(&[("Content-Security-Policy", policy)], html, |r| match r.url.as_str() {
+            "https://exemplu.ro/a.js" => Some((vec![("Content-Type", "text/javascript")], "console.log('a.js')")),
+            _ => Some((vec![], "")),
+        });
+        let said: Vec<&str> = log.iter().map(String::as_str).filter(|l| !l.starts_with("CSP: ") && !l.contains("not found")).collect();
+        let has = |x: &str| assert!(said.contains(&x), "{x}: {log:#?}");
+        for x in ["x", "a.js", "rgb(0, 0, 0) 2px", "rgb(0, 128, 0) true a", "EvalError", "0", "TypeError", "fără poză", "! script-src-elem inline script", "! script-src-elem https://alt.ro/b.js doc", "! style-src-elem inline style", "! style-src-attr inline p", "! script-src-attr inline b", "! script-src eval doc", "! img-src https://img.ro/alte/2.png doc", "! connect-src https://alt.ro/ doc", "! frame-src https://exemplu.ro/cadru.html doc"] {
+            has(x);
+        }
+        for x in ["nu", "1", "2", "3", "?"] {
+            assert!(!said.contains(&x), "{x}: {log:#?}");
+        }
+        let mut pages: Vec<&str> = asked.iter().map(String::as_str).filter(|a| *a != "POST /spune").collect();
+        pages.sort();
+        assert_eq!(pages, ["GET /a.js", "GET https://img.ro/poze/1.png"]);
+        assert!(asked.iter().any(|a| a == "POST /spune"));
+    });
+}
+
+/// `upgrade-insecure-requests`, and the pictures of a page brought over https.
+#[test]
+fn from_http_to_https() {
+    let html = "<script>fetch('http://exemplu.ro/a').catch(() => {}); new Image().src = 'http://alt.ro/b.png';</script>";
+    assert_eq!(open_net(&[], html, |_| None).1, ["GET https://alt.ro/b.png"]);
+    let mut all = open_net(&[("Content-Security-Policy", "upgrade-insecure-requests")], html, |_| None).1;
+    all.sort();
+    assert_eq!(all, ["GET /a", "GET https://alt.ro/b.png"]);
+}
+
+/// Handlers written in pieces of HTML work, wherever the piece comes from.
+#[test]
+fn handlers_in_pieces_of_html() {
+    let mut p = open("<div id=a></div><div id=h></div><script>a.innerHTML = '<b onclick=\"console.log(1)\">x</b>'; a.firstChild.click(); a.insertAdjacentHTML('beforeend', '<i onclick=\"console.log(2)\"></i>'); a.lastChild.click();\
+        const r = h.attachShadow({ mode: 'open' }); r.innerHTML = '<u onclick=\"console.log(3)\"></u>'; r.firstChild.click(); const t = document.createElement('template'); t.innerHTML = '<s onclick=\"console.log(4)\"></s>';\
+        a.append(t.content.cloneNode(true)); a.lastChild.click(); a.append(new DOMParser().parseFromString('<q onclick=\"console.log(5)\"></q>', 'text/html').body.firstChild); a.lastChild.click();</script>");
+    assert_eq!(lines(&mut p), ["1", "2", "3", "4", "5"]);
+}
+
+/// `<object>` and `<embed>`: a page with its window, a picture, and what is shown when nothing comes.
+#[test]
+fn objects_and_embeds() {
+    let html = "<object id=o data=o.html><embed src=nu.html></object><embed id=e src=e.txt><object id=l data=lipsa onerror=\"console.log('lipsă')\"><embed id=r src=r.html></object>\
+        <script>o.onload = () => console.log(o.contentDocument.title, o.contentWindow.frameElement === o); e.onload = () => console.log(e.getSVGDocument().body.textContent); r.onload = () => console.log('rezerva'); onload = () => console.log('gata', frames.length);</script>";
+    let (mut log, mut asked) = open_net(&[], html, |r| match r.url.rsplit('/').next() {
+        Some("o.html") => Some((vec![("Content-Type", "text/html")], "<title>obiect</title>")),
+        Some("r.html") => Some((vec![("Content-Type", "text/html")], "r")),
+        Some("e.txt") => Some((vec![("Content-Type", "text/plain")], "text")),
+        _ => None,
+    });
+    log.sort();
+    asked.sort();
+    assert_eq!(log, ["gata 3", "lipsă", "obiect true", "rezerva", "text"]);
+    assert_eq!(asked, ["GET /e.txt", "GET /lipsa", "GET /o.html", "GET /r.html"]);
+}
+
+/// A script waits for the style sheets written before it; `document.write` in a frame gives the frame its `load`.
+#[test]
+fn sheets_before_scripts_and_written_frames() {
+    let html = "<link rel=stylesheet href=a.css><script>console.log(document.styleSheets.length, getComputedStyle(document.body ?? document.documentElement).color);\
+        const f = document.createElement('iframe'); document.documentElement.append(f); f.onload = () => console.log('scris', f.contentDocument.body.textContent); f.contentDocument.write('<p>da<script src=b.js></'+'script>'); f.contentDocument.close();</script>";
+    let (log, _) = open_net(&[], html, |r| if r.url.ends_with(".css") { Some((vec![("Content-Type", "text/css")], "html { color: red }")) } else { Some((vec![("Content-Type", "text/javascript")], "console.log('b.js')")) });
+    assert_eq!(log, ["1 rgb(255, 0, 0)", "b.js", "scris da"]);
 }

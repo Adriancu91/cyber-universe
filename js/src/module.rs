@@ -313,6 +313,7 @@ pub struct ModInst {
     pub base: String,
     /// Line of its file on which an inline module begins, from 0.
     pub first_line: u32,
+    pub tag: u32,
     /// An inline script: no module can import it.
     pub hidden: bool,
 }
@@ -326,6 +327,7 @@ pub struct Parked {
     referrer: String,
     json: u8,
     phase: u8,
+    pub tag: u32,
 }
 
 impl Parked {
@@ -395,6 +397,7 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
         broken: false,
         base: String::new(),
         first_line: 0,
+        tag: 0,
         hidden: false,
     }
 }
@@ -635,6 +638,7 @@ fn instantiate(vm: &mut Vm, m: usize) -> Res<()> {
     let Some(prog) = vm.modules[m].prog.take() else { return vm.type_error("module has no source") };
     prog.text.called(&vm.modules[m].address());
     prog.text.first_line.set(vm.modules[m].first_line);
+    prog.text.tag.set(vm.modules[m].tag);
     let imports: Vec<(String, bool)> = vm.modules[m].rec.imports.iter().map(|i| (i.local.clone(), matches!(i.import, ImportName::Namespace | ImportName::DeferredNamespace))).collect();
     let mut c = crate::compiler::Compiler::new();
     c.referrer = Some(vm.modules[m].address());
@@ -1126,6 +1130,7 @@ pub fn add(vm: &mut Vm, name: &str, base: &str, json: u8, text: &str, shared: bo
     if !shared {
         vm.modules[k].hidden = true;
     }
+    vm.modules[k].tag = vm.next_tag;
     if base != name {
         vm.modules[k].base = base.to_string();
     }
@@ -1265,8 +1270,8 @@ pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<V
                 let here = known(vm, &url, json).is_some_and(|k| vm.modules[k].status != 0);
                 if !here && vm.host.import_later(id, &url, json) {
                     vm.next_import = id.wrapping_add(1);
-                    let realm = vm.cur_realm;
-                    vm.imports.push(Parked { id, realm, promise: p, specifier, referrer: referrer.clone(), json, phase });
+                    let (realm, tag) = (vm.cur_realm, vm.running_tag());
+                    vm.imports.push(Parked { tag, id, realm, promise: p, specifier, referrer: referrer.clone(), json, phase });
                     return Ok((usize::MAX, None));
                 }
             }

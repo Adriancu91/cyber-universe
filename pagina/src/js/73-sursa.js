@@ -27,7 +27,7 @@ function connectSource(s) {
   if (s.lastId !== '') headers.push(['Last-Event-ID', latin1(utf8(s.lastId))]);
   s.stop = doFetch({ method: 'GET', url: s.url, headers, bytes: null, mode: 'cors', credentials: s.with ? 'include' : 'same-origin', redirect: 'follow', origin: originText(S(document)), simple: true }, (a) => {
     if (s.ready === 2) return;
-    if (a.error !== undefined) { reconnect(s); return; }
+    if (a.error !== undefined) { if (a.policy) { S(win).ending.delete(s.ending); s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); } else reconnect(s); return; }
     const mime = typeOf(a.headers);
     if (a.status !== 200 || mime?.essence !== 'text/event-stream') { a.feed?.drop(); s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); return; }
     s.ready = 1;

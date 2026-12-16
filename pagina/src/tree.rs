@@ -282,6 +282,9 @@ pub trait Pagina {
     /// A script changed the sheet of a `<style>` / `<link>`, or the sheets adopted by a document or a shadow root
     /// (`owner`): this is its whole text now.
     fn set_style_sheet(&mut self, _owner: Node, _css: &str) {}
+    /// The policy of the page (CSP) does not let the sheet of this `<style>` count, or the `style` attribute of any other
+    /// element (`true`); or lets it again (`false`).
+    fn forbid_style(&mut self, _el: Node, _forbidden: bool) {}
     /// Text of the sheet loaded for a `<link rel=stylesheet>`.
     fn style_sheet(&mut self, _link: Node) -> Option<String> {
         None

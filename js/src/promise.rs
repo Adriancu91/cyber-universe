@@ -36,6 +36,8 @@ pub struct Reaction {
 pub enum Job {
     Reaction(Reaction, Value),
     Thenable { promise: ObjId, thenable: Value, then: Value },
+    /// Something that a FinalizationRegistry watched is gone.
+    Cleanup { cleanup: Value, held: Value },
 }
 
 pub struct PromiseState {
@@ -78,6 +80,10 @@ impl Job {
                 out.push(Value::Obj(*promise));
                 out.push(thenable.clone());
                 out.push(then.clone());
+            }
+            Job::Cleanup { cleanup, held } => {
+                out.push(cleanup.clone());
+                out.push(held.clone());
             }
         }
     }
@@ -346,6 +352,11 @@ pub fn run_job(vm: &mut Vm, job: Job) -> Res<()> {
 
 fn run_job_inner(vm: &mut Vm, job: Job) -> Res<()> {
     match job {
+        // (Nobody is there for what it throws.)
+        Job::Cleanup { cleanup, held } => match vm.call(&cleanup, Value::Undefined, &[held]) {
+            Err(e) if vm.fatal.is_some() => Err(e),
+            _ => Ok(()),
+        },
         Job::Reaction(r, argument) => match r.handler {
             Handler::Await(a) => vm.async_resume(a, argument, if r.reject { 1 } else { 0 }),
             Handler::AgReturn(g) => {

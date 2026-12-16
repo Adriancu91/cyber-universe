@@ -49,6 +49,8 @@ pub(crate) enum News {
     /// The `load` event of this document waits for one more file / for one less.
     Hold(Node),
     LetGo(Node),
+    /// The scripts that the parser of this document has stopped at wait for one more style sheet / for one less.
+    Sheet(Node, bool),
 }
 
 /// A module: the window it belongs to, its address, its kind (`cyber_js::Host::import_later`).
@@ -64,6 +66,8 @@ enum Known {
 enum Owner {
     Script(u32),
     Import(u32),
+    /// A worker that is a module: its global object. Its files are asked for in the name of the page that made it.
+    Worker(u32),
 }
 
 /// A module and everything it imports, until all of it is here.
@@ -96,6 +100,8 @@ struct Script {
     url: String,
     integrity: String,
     body: Body,
+    /// What the policy of the page (CSP) has to know of it later (`scriptTag` in the prelude).
+    tag: u32,
     /// When it arrived, compared with the others.
     stamp: u32,
 }
@@ -122,6 +128,8 @@ struct Reading {
     stage: Stage,
     /// The script that the parser waits for.
     blocked: Option<u32>,
+    /// The inline script that is ready, but waits for style sheets.
+    ready: Option<(Node, String)>,
     /// It is filled by `document.write`, not by its own parser.
     written: bool,
     /// Its `load` event is a task in the queue (`Some(false)`) that has come to its turn (`Some(true)`).
@@ -140,6 +148,8 @@ pub(crate) struct Loader {
     graphs: Vec<Graph>,
     readings: Vec<Reading>,
     workers: u32,
+    /// How many style sheets the scripts of a document wait for ("script-blocking style sheets").
+    sheets: BTreeMap<Node, u32>,
     /// How many files of its elements the `load` event of a document waits for.
     holds: BTreeMap<Node, u32>,
     pub(crate) worker_globals: BTreeSet<u32>,
@@ -160,7 +170,7 @@ impl<P: Pagina + 'static> Page<P> {
     /// (`loaded`); with a page engine without `Pagina::load_later`, the page is complete when this returns.
     pub fn load(&mut self) {
         let doc = self.page().document();
-        self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: None, written: false, due: None });
+        self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: None, ready: None, written: false, due: None });
         self.settle();
     }
 
@@ -232,21 +242,24 @@ impl<P: Pagina + 'static> Page<P> {
         while let Some(n) = self.engine().host_mut().news.pop_front() {
             match n {
                 News::Script { el, how, doc, window, module, external, url, text, integrity } => {
+                    let tag = self.script_tag(el);
                     self.loader.count += 1;
                     let id = self.loader.count;
                     if how == How::Block {
                         match self.loader.readings.iter_mut().find(|r| r.doc == doc) {
                             Some(r) => r.blocked = Some(id),
-                            None => self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: Some(id), written: true, due: None }),
+                            None => self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Parse, blocked: Some(id), ready: None, written: true, due: None }),
                         }
                     }
-                    self.loader.scripts.push(Script { id, el, doc, window, how, external, url: url.clone(), integrity: integrity.clone(), body: Body::Coming, stamp: 0 });
+                    self.loader.scripts.push(Script { id, el, doc, window, how, external, url: url.clone(), integrity: integrity.clone(), body: Body::Coming, tag, stamp: 0 });
                     if !module {
                         self.ask(What::Script(id), url);
                     } else if external {
                         self.want_graph(Owner::Script(id), window, (window, url, 0), integrity);
                     } else {
+                        self.engine().set_script_tag(tag);
                         let at = self.engine().module_add(window, &url, "", 0, &text, false);
+                        self.engine().set_script_tag(0);
                         match at {
                             Ok(at) => {
                                 if how != How::Order {
@@ -271,7 +284,7 @@ impl<P: Pagina + 'static> Page<P> {
                 News::Stop { doc, window } => self.stop(doc, window),
                 News::End(doc) => {
                     self.loader.readings.retain(|r| r.doc != doc);
-                    self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Defer, blocked: None, written: true, due: None });
+                    self.loader.readings.push(Reading { doc, parent: None, stage: Stage::Defer, blocked: None, ready: None, written: true, due: None });
                 }
                 News::Got { id, file } => {
                     if let Some(what) = self.loader.asked.remove(&id) {
@@ -282,6 +295,10 @@ impl<P: Pagina + 'static> Page<P> {
                     for r in self.loader.readings.iter_mut().filter(|r| r.doc == doc && r.due.is_some()) {
                         r.due = Some(true);
                     }
+                }
+                News::Sheet(doc, more) => {
+                    let n = self.loader.sheets.entry(doc).or_default();
+                    *n = if more { *n + 1 } else { n.saturating_sub(1) };
                 }
                 News::Hold(doc) => *self.loader.holds.entry(doc).or_default() += 1,
                 News::LetGo(doc) => {
@@ -307,6 +324,7 @@ impl<P: Pagina + 'static> Page<P> {
         let l = &mut self.loader;
         l.readings.retain(|r| r.doc != doc);
         l.holds.remove(&doc);
+        l.sheets.remove(&doc);
         if let Some(w) = window {
             l.worker_globals.remove(&w);
             l.scripts.retain(|s| s.doc != doc && s.window != w);
@@ -325,7 +343,12 @@ impl<P: Pagina + 'static> Page<P> {
     /// Asks for an address; the answer goes through `arrived`, maybe at once.
     fn ask(&mut self, what: What, url: String) {
         if is_local(&url) {
-            let r = self.engine().host_mut().load(&url);
+            let tag = if let What::Module(key) = &what { self.tag_of(key) } else { 0 };
+            let allowed = match self.bring_args(&what) {
+                Some((kind, a, b, el)) => self.hook("mayBring", &[V::String(kind.into()), V::String(url.clone()), a, b, el, V::Number(tag as f64)]) != V::Bool(false),
+                None => true,
+            };
+            let r = if allowed { self.engine().host_mut().load(&url) } else { None };
             self.loader.arrived.push_back((what, r));
             return;
         }
@@ -333,16 +356,10 @@ impl<P: Pagina + 'static> Page<P> {
         let id = self.loader.count;
         if self.page().requests_all() {
             // The rules of requests are the prelude's: it asks the page engine, follows redirects, and gives the file back.
-            let (kind, a, b, el) = match &what {
-                What::Script(s) => ("script", V::Null, V::Null, self.loader.scripts.iter().find(|x| x.id == *s).map(|x| x.el)),
-                What::Module(key) => {
-                    let el = self.loader.graphs.iter().filter(|g| g.seen.contains(key)).find_map(|g| if let Owner::Script(s) = g.owner { self.loader.scripts.iter().find(|x| x.id == s).map(|x| x.el) } else { None });
-                    ("module", V::JsObject(key.0), V::Number(key.2 as f64), el)
-                }
-                What::Frame(token, _) => ("frame", V::Number(*token as f64), V::Null, None),
-            };
+            let Some((kind, a, b, el)) = self.bring_args(&what) else { return };
+            let tag = if let What::Module(key) = &what { self.tag_of(key) } else { 0 };
             self.loader.asked.insert(id, what);
-            self.hook("bring", &[V::Number(id as f64), V::String(kind.into()), V::String(url), a, b, el.map_or(V::Null, |n| V::Number(n as f64))]);
+            self.hook("bring", &[V::Number(id as f64), V::String(kind.into()), V::String(url), a, b, el, V::Number(tag as f64)]);
             return;
         }
         if self.page_mut().load_later(id, &url) {
@@ -351,6 +368,37 @@ impl<P: Pagina + 'static> Page<P> {
             let r = self.page_mut().load(&url);
             self.loader.arrived.push_back((what, r));
         }
+    }
+
+    fn script_tag(&mut self, el: Node) -> u32 {
+        if let V::Number(n) = self.hook("scriptTag", &[V::Number(el as f64)]) { n as u32 } else { 0 }
+    }
+
+    /// The tag of the script in whose name a module is brought.
+    fn tag_of(&mut self, key: &Key) -> u32 {
+        let Some(owner) = self.loader.graphs.iter().find(|g| g.seen.contains(key)).map(|g| g.owner) else { return 0 };
+        match owner {
+            Owner::Script(s) => self.loader.scripts.iter().find(|x| x.id == s).map_or(0, |x| x.tag),
+            Owner::Import(id) => self.engine().import_tag(id),
+            Owner::Worker(_) => 0,
+        }
+    }
+
+    /// What the prelude has to know about a file: its kind; for modules their window and kind, for frames their number; the
+    /// script element that asks for it. `None` = its script is gone.
+    fn bring_args(&self, what: &What) -> Option<(&'static str, V, V, V)> {
+        let l = &self.loader;
+        let el = |n: Option<Node>| n.map_or(V::Null, |n| V::Number(n as f64));
+        let of = |s: u32| l.scripts.iter().find(|x| x.id == s).map(|x| x.el);
+        Some(match what {
+            What::Script(s) => ("script", V::Null, V::Null, el(Some(of(*s)?))),
+            What::Module(key) => {
+                let mine = || l.graphs.iter().filter(|g| g.seen.contains(key));
+                let by = if mine().any(|g| matches!(g.owner, Owner::Worker(_))) { V::Bool(true) } else { el(mine().find_map(|g| if let Owner::Script(s) = g.owner { of(s) } else { None })) };
+                ("module", V::JsObject(key.0), V::Number(key.2 as f64), by)
+            }
+            What::Frame(token, _) => ("frame", V::Number(*token as f64), V::Null, V::Null),
+        })
     }
 
     fn arrive(&mut self, what: What, r: Option<Resource>) {
@@ -384,7 +432,10 @@ impl<P: Pagina + 'static> Page<P> {
                     None => Vec::new(),
                 };
                 // The module is known by the address it was asked for; what it imports goes by the one it came from.
+                let tag = self.tag_of(&key);
+                self.engine().set_script_tag(tag);
                 let at = good.and_then(|r| self.engine().module_add(key.0, &key.1, &r.url, key.2, &without_bom(r.body), true).ok());
+                self.engine().set_script_tag(0);
                 match at {
                     Some(at) => {
                         self.loader.known.insert(key.clone(), Known::Here(at));
@@ -422,7 +473,7 @@ impl<P: Pagina + 'static> Page<P> {
                 let plain = !self.page().is_html_document(doc) || r.content_type.is_empty() || r.content_type == "text/html";
                 let body = if plain { r.body } else { format!("<pre>{}</pre>", r.body.replace('&', "&amp;").replace('<', "&lt;")) };
                 self.page_mut().open_document(doc, &body);
-                self.loader.readings.push(Reading { doc, parent: Some(parent), stage: Stage::Parse, blocked: None, written: false, due: None });
+                self.loader.readings.push(Reading { doc, parent: Some(parent), stage: Stage::Parse, blocked: None, ready: None, written: false, due: None });
             }
         }
     }
@@ -471,7 +522,7 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// Module `at` of the graph is here: what does it need?
     fn grow(&mut self, mut g: Graph, at: usize) {
-        let mut todo = alloc::vec![at];
+        let (mut todo, mut asks) = (alloc::vec![at], Vec::new());
         while let Some(m) = todo.pop() {
             for (url, kind) in self.engine().module_wants(g.window, m) {
                 let key = (g.window, url, kind);
@@ -486,13 +537,20 @@ impl<P: Pagina + 'static> Page<P> {
                     None => {
                         self.loader.known.insert(key.clone(), Known::Coming);
                         g.missing.insert(key.clone());
-                        let url = key.1.clone();
-                        self.ask(What::Module(key), url);
+                        asks.push(key);
                     }
                 }
             }
         }
-        if g.missing.is_empty() { self.graph_done(g, true) } else { self.loader.graphs.push(g) }
+        if g.missing.is_empty() {
+            return self.graph_done(g, true);
+        }
+        // (First it takes its place: who asks for a file is found there.)
+        self.loader.graphs.push(g);
+        for key in asks {
+            let url = key.1.clone();
+            self.ask(What::Module(key), url);
+        }
     }
 
     fn graph_done(&mut self, g: Graph, ok: bool) {
@@ -500,6 +558,12 @@ impl<P: Pagina + 'static> Page<P> {
             (Owner::Script(id), Some(at)) if ok => self.script_done(id, Body::Module(at)),
             (Owner::Script(id), _) => self.script_done(id, Body::Gone),
             (Owner::Import(id), _) => self.import_done(id, ok),
+            (Owner::Worker(w), at) => {
+                // One wrong module anywhere and the worker does not begin.
+                let all: Vec<usize> = g.seen.iter().filter_map(|k| if let Some(Known::Here(m)) = self.loader.known.get(k) { Some(*m) } else { None }).collect();
+                let wrong = all.into_iter().any(|m| self.engine().module_broken(m));
+                self.worker_goes(w, at.filter(|_| ok && !wrong));
+            }
         }
     }
 
@@ -509,6 +573,37 @@ impl<P: Pagina + 'static> Page<P> {
             self.page_mut().log(&describe(&e));
         }
         self.jobs();
+    }
+
+    /// Brings all that a module worker imports, then runs it.
+    pub(crate) fn start_worker_graph(&mut self, global: u32, url: &str, text: &str) {
+        match self.engine().module_add(global, url, "", 0, text, false) {
+            Ok(at) => self.start_graph(Owner::Worker(global), global, None, Some(at), String::new()),
+            Err(_) => self.worker_goes(global, None),
+        }
+    }
+
+    fn worker_goes(&mut self, global: u32, at: Option<usize>) {
+        let at = at.filter(|at| !self.engine().module_broken(*at));
+        self.engine().new_task();
+        if self.hook("workerGoes", &[V::JsObject(global), V::Bool(at.is_some())]) != V::Bool(true) {
+            return;
+        }
+        let Some(at) = at else { return };
+        self.engine().new_task();
+        match self.engine().module_run(global, at) {
+            Ok(Some(promise)) => {
+                self.hook("moduleWaits", &[V::JsObject(promise), V::JsObject(global)]);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                // The error is reported to the worker.
+                let _ = self.finish(Err(e), None);
+            }
+        }
+        self.jobs();
+        self.engine().new_task();
+        self.hook("workerStarted", &[]);
     }
 
     // ---- scripts
@@ -568,7 +663,10 @@ impl<P: Pagina + 'static> Page<P> {
                     Ok(())
                 }
             },
-            Body::Text(t) => self.engine().eval_script_in(s.window, &t, &s.url, 1),
+            Body::Text(t) => {
+                self.engine().set_script_tag(s.tag);
+                self.engine().eval_script_in(s.window, &t, &s.url, 1)
+            }
             _ => Ok(()),
         };
         // The error is already reported to the page.
@@ -577,25 +675,18 @@ impl<P: Pagina + 'static> Page<P> {
     }
 
     /// Runs the inline script that the parser has stopped at.
-    fn run_inline(&mut self, n: Node) {
+    fn run_inline(&mut self, n: Node, text: &str) {
         let el = V::Number(n as f64);
         let V::JsObject(window) = self.hook("scriptWindow", core::slice::from_ref(&el)) else { return };
-        let mut t = String::new();
-        let mut c = self.page().first_child(n);
-        while let Some(x) = c {
-            if matches!(self.page().kind(x), Some(NodeKind::Text | NodeKind::CData)) {
-                t.push_str(self.page().data(x));
-            }
-            c = self.page().next_sibling(x);
-        }
         let doc = self.page().owner_document(n);
         let V::String(url) = self.hook("pageUrl", &[V::Number(doc as f64)]) else { return };
         if self.hook("scriptStart", &[el.clone(), V::Number(doc as f64), V::Bool(false), V::Bool(false), V::Bool(true)]) != V::Bool(true) {
             return;
         }
         self.engine().new_task();
-        let line = self.page().script_line(n);
-        let r: Result<(), JsError> = self.engine().eval_script_in(window, &t, &url, line);
+        let (line, tag) = (self.page().script_line(n), self.script_tag(n));
+        self.engine().set_script_tag(tag);
+        let r: Result<(), JsError> = self.engine().eval_script_in(window, text, &url, line);
         let _ = self.finish(r, Some(n));
         self.hook("scriptEnd", &[el, V::Bool(false)]);
     }
@@ -605,11 +696,21 @@ impl<P: Pagina + 'static> Page<P> {
     /// Goes on with a document; false = it has to wait.
     fn advance(&mut self, i: usize) -> bool {
         let Some(r) = self.loader.readings.get(i) else { return false };
-        let (doc, stage, written, parent) = (r.doc, r.stage, r.written, r.parent);
+        let (doc, stage, written) = (r.doc, r.stage, r.written);
         let id = V::Number(doc as f64);
         match stage {
             Stage::Parse => {
-                if let Some(s) = r.blocked {
+                if (r.blocked.is_some() || r.ready.is_some()) && self.loader.sheets.get(&doc).is_some_and(|n| *n > 0) {
+                    return false;
+                }
+                if let Some((n, text)) = self.loader.readings[i].ready.take() {
+                    // (One that was taken to another document meanwhile does not run.)
+                    if self.page().owner_document(n) == doc {
+                        self.run_inline(n, &text);
+                    }
+                    return true;
+                }
+                if let Some(s) = self.loader.readings[i].blocked {
                     if self.loader.scripts.iter().any(|x| x.id == s && matches!(x.body, Body::Coming)) {
                         return false;
                     }
@@ -642,7 +743,18 @@ impl<P: Pagina + 'static> Page<P> {
                     ParserStop::Script(n) => {
                         self.engine().new_task();
                         if self.hook("prepare", &[V::Number(n as f64)]) == V::Bool(true) {
-                            self.run_inline(n);
+                            // (What it says now is what runs, even if it changes while it waits.)
+                            let mut t = String::new();
+                            let mut c = self.page().first_child(n);
+                            while let Some(x) = c {
+                                if matches!(self.page().kind(x), Some(NodeKind::Text | NodeKind::CData)) {
+                                    t.push_str(self.page().data(x));
+                                }
+                                c = self.page().next_sibling(x);
+                            }
+                            if let Some(r) = self.loader.readings.iter_mut().find(|r| r.doc == doc) {
+                                r.ready = Some((n, t));
+                            }
                         }
                     }
                 }
@@ -663,7 +775,7 @@ impl<P: Pagina + 'static> Page<P> {
             Stage::Wait => {
                 let l = &self.loader;
                 let frame = |w: &What| matches!(w, What::Frame(_, p) if *p == doc);
-                if l.telling > 0 || l.scripts.iter().any(|s| s.doc == doc) || l.readings.iter().any(|r| r.parent == Some(doc)) || l.asked.values().any(frame) || l.arrived.iter().any(|a| frame(&a.0)) || l.workers > 0 || l.holds.get(&doc).is_some_and(|n| *n > 0) {
+                if l.telling > 0 || l.scripts.iter().any(|s| s.doc == doc) || l.readings.iter().any(|r| r.parent == Some(doc)) || l.asked.values().any(frame) || l.arrived.iter().any(|a| frame(&a.0)) || l.workers > 0 || l.graphs.iter().any(|g| matches!(g.owner, Owner::Worker(_))) || l.holds.get(&doc).is_some_and(|n| *n > 0) {
                     return false;
                 }
                 // What other pages were told before comes first.
@@ -678,12 +790,12 @@ impl<P: Pagina + 'static> Page<P> {
                 }
                 self.loader.readings.retain(|r| r.doc != doc);
                 self.loader.holds.remove(&doc);
+                self.loader.sheets.remove(&doc);
                 self.engine().new_task();
                 self.hook("state", &[id.clone(), V::String("complete".into())]);
-                if parent.is_some() {
-                    self.engine().new_task();
-                    self.hook("frameLoaded", &[id]);
-                }
+                // (Also for a frame whose page was written by a script.)
+                self.engine().new_task();
+                self.hook("frameLoaded", &[id]);
                 true
             }
         }

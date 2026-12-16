@@ -7,17 +7,17 @@ const win = globalThis;
 const nativeNames = frame?.worker ? win.Object.getOwnPropertyNames(win).filter((k) => k !== 'print') : null;
 // The page may change its globals later; the prelude keeps the original ones.
 const {
-  Object, Array, Map, Set, Math, JSON, Promise, Reflect, Proxy, Symbol, String, Number, Date, WeakRef, TypeError, SyntaxError, RangeError, Error, Function, Uint8Array, RegExp,
+  Object, Array, Map, Set, Math, JSON, Promise, Reflect, Proxy, Symbol, String, Number, Date, WeakRef, TypeError, SyntaxError, RangeError, EvalError, Error, Function, Uint8Array, RegExp,
   ArrayBuffer, BigInt, parseInt, parseFloat,
 } = win;
 const runText = win.eval;
 // (The engine's own.)
 delete win.print;
-const { checkpoint } = newRealm;
+const { checkpoint, among, peek, weakly, collectSoon } = newRealm;
 X ??= {
   /* Declarative shadow roots that the parser is still filling: [template, shadow root]. */ declared: [],
   /* Elements that are custom ones only by a name given to `createElement`: */ hiddenIs: false,
-  wrappers: [], /* Listeners added so far: */ added: 0, version: 0, attrs: 0, liveRanges: [], liveIterators: [], rangePurge: 64, observing: 0, notifyQueued: false, pending: new Set(), signalSlots: [], serial: 0, shadowsUsed: false,
+  wrappers: [], /* Listeners added so far: */ added: 0, /* A document here has a policy (CSP): */ policed: false, facts: [null], compiling: false, version: 0, attrs: 0, liveRanges: [], liveIterators: [], rangePurge: 64, observing: 0, notifyQueued: false, pending: new Set(), signalSlots: [], serial: 0, shadowsUsed: false,
   customElementsUsed: false, timers: new Map(), scrolling: new Map(), plan: [], timerId: 0, nesting: 0, reporting: false, byUser: false, /* When the user last pressed something: */ pressedAt: -Infinity, storage: new Map(), windows: [], /* Tabs opened by scripts: */ tabs: [], tabId: 0, /* The sites of the windows, by origin: */ siteNumbers: new Map(), channels: [], sockets: new Map(), construction: [], /* (They wait for their `load` event even if nobody holds them.) */ imagesLoading: new Set(), reflected: new Map(), reactions: [], backup: [], faces: new Set(), facesDirty: false,
   makers: new Map(), mainMaker: null, framed: false, /* There are registries of custom elements besides those of the windows: */ scopedUsed: false, /* Scripts of other sites, whose errors are not shown to the page: */ muted: new Set(), /* Rejected promises that a page was told about: */ told: new WeakSet(), /* Scripts that wait for their turn (nobody else may hold them): */ scripts: new Set(), /* Frames whose page has not come yet, by number: */ frames: new Map(), frameId: 0, running: win, depth: 0, focused: null, blobs: new Map(), requests: new Map(), requestId: 0,
 };
@@ -33,7 +33,7 @@ const {
   encoding: hEncoding, percentDecode: hPercentDecode, percentBytes: hPercentBytes, blobKeep: hBlobKeep, blobDrop: hBlobDrop, hash: hHash, request: hRequest, cancel: hCancel, requestNow: hRequestNow, stored: hStored, store: hStore, cookies: hCookies, setCookie: hSetCookie, navigate: hNavigate,
   place: hPlace, pour: hPour, setText: hSetText, putAttr: hPutAttr, up: hUp, active: hActive, clone: hClone, size: hSize, light: hLight, htmlShadow: hHtmlShadow, write: hWrite, openDoc: hOpenDoc, closeDoc: hCloseDoc, custom: hCustom, closest: hClosest, tokens: hTokens,
   historyChanged: hHistoryChanged, historyGo: hHistoryGo, historyOthers: hHistoryOthers, random: hRandom, sheet: hSheet, sheetText: hSheetText, image: hImage, getAttr: hGetAttr, inHtml: hInHtml, leaf: hLeaf,
-  script: hScript, frame: hFrame, worker: hWorker, stopDoc: hStopDoc, endDoc: hEndDoc, told: hTold, marked: hMarked, topLayer: hTopLayer, site: hSite, openTab: hOpenTab, all: hAll, got: hGot, hold: hHold, letGo: hLetGo, due: hDue, showImage: hShowImage, referrer: hReferrer, headers: hHeaders, tabShows: hTabShows, closeTab: hCloseTab, socketOpen: hSocketOpen, socketSend: hSocketSend, socketClose: hSocketClose, importRule: hImportRule, like: hLike, looseNodes: hLooseNodes, dropNodes: hDropNodes, nowLoose: hNowLoose, marks: hMarks, field: hField, focus: hFocus, loadScript: hLoadScript, database: hDatabase, setDatabase: hSetDatabase, dropDatabase: hDropDatabase,
+  script: hScript, frame: hFrame, worker: hWorker, stopDoc: hStopDoc, endDoc: hEndDoc, told: hTold, marked: hMarked, topLayer: hTopLayer, site: hSite, openTab: hOpenTab, all: hAll, got: hGot, hold: hHold, letGo: hLetGo, due: hDue, showImage: hShowImage, referrer: hReferrer, headers: hHeaders, policed: hPoliced, forbidStyle: hForbidStyle, underPolicy: hUnderPolicy, scriptLine: hScriptLine, sheetWaits: hSheetWaits, nodesIn: hNodesIn, withHandlers: hWithHandlers, tabShows: hTabShows, closeTab: hCloseTab, socketOpen: hSocketOpen, socketSend: hSocketSend, socketClose: hSocketClose, importRule: hImportRule, like: hLike, looseNodes: hLooseNodes, dropNodes: hDropNodes, nowLoose: hNowLoose, marks: hMarks, field: hField, focus: hFocus, loadScript: hLoadScript, database: hDatabase, setDatabase: hSetDatabase, dropDatabase: hDropDatabase,
 } = gazda;
 
 const HTML = 'http://www.w3.org/1999/xhtml', SVG = 'http://www.w3.org/2000/svg', MATHML = 'http://www.w3.org/1998/Math/MathML';

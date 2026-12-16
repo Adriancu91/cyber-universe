@@ -20,6 +20,8 @@ function sandboxFor(s) {
   const list = lower(own).split(/[\t\n\f\r ]+/);
   return new Set(up ? list.filter((x) => up.has(x)) : list);
 }
+/** The tokens of one more `sandbox` directive. */
+const boxWith = (box, words) => new Set(words.map(lower).filter((x) => box === undefined || box.has(x)));
 function putSandbox(d, box) {
   d.sandbox = box;
   if (box && !box.has('allow-same-origin')) d.origin = `null:${d.id}`;
@@ -32,7 +34,9 @@ const domainHolder = (d) => { for (let i = 0; d.shares && i < 50; i++) d = d.sha
 const reaches = (a, b) => originDomain(a) === originDomain(b);
 const originText = (d) => { const o = originOf(d); return o.startsWith('null:') || o === 'file://' ? 'null' : o; };
 
-const frameIds = (d) => (X.framed ? [...hByTag(d.id, 'iframe'), ...hByTag(d.id, 'frame')] : []);
+const frameIds = (d) => (X.framed ? [...hByTag(d.id, 'iframe'), ...hByTag(d.id, 'frame'), ...(X.plugged ? hByTags(d.id, 'object embed') : [])] : []);
+/** What shows something brought by itself: `<object>` and `<embed>`. */
+const isPlug = (s) => (s.local === 'object' || s.local === 'embed') && s.ns === HTML;
 /** The frames of a document that have a window (states of their elements). */
 const childFrames = (d) => frameIds(d).map((id) => S(wrap(id))).filter((s) => s.frame);
 
@@ -175,12 +179,14 @@ function createFrame(s) {
   let w;
   try { w = makeWindow(s, blankDocument(), 'about:blank', 'text/html', false); } catch (x) { if (x instanceof RangeError) return; throw x; }
   putSandbox(S(S(w).api.document), sandboxFor(s));
+  if (d.csp) setPolicies(S(S(w).api.document), copyPolicies(d));
   if (!S(S(w).api.document).origin.startsWith('null:')) S(S(w).api.document).shares = d;
   s.stands = s.targetName = undefined;
   holdWindow(s, w);
   S(w).around = originsAround(s);
   S(w).initial = true;
   refreshFrames(d);
+  if (isPlug(s)) { s.hist = [(s.entry = newEntry(tabHolder(d.view).entry?.step ?? tabOf(d.view).at, 'about:blank', S(S(w).api.document).id))]; return; }
   const old = startHistory(s);
   if (old) goEntry(s, old); else navigateFrame(s, true);
 }
@@ -238,17 +244,21 @@ function goFrame(s, url, first, how = {}) {
     const code = decodeURIComponent(url.slice(11)), w = s.frame;
     if (!reaches(how.by ?? (s.tab ? S(S(caller()).api.document) : docState(s)), S(S(w).api.document)) || !allows(S(S(w).api.document), 'allow-scripts')) return;
     // (Whatever starts after it takes its place.)
+    const inside = S(S(w).api.document);
+    if (X.policed && (goingStops(how.by, url, false, how.by === (s.tab ? null : docState(s)) ? s : null) || (inside !== how.by && !S(w).initial && goingStops(inside, url)))) return;
     const turn = s.going ?? (s.going = { script: true });
     addTimer(() => { if (s.going !== turn && turn.script) return; if (turn.script) s.going = null; if (S(w).dead) return; const r = S(w).api.evaluate(code); if (typeof r === 'string') queueFrame(s, S(S(w).api.document).url, r, 'text/html', { ...how, replace: true, script: true }); }, 0, false, []);
     return;
   }
   const shown = S(S(s.frame).api.document).url;
-  if (url.includes('#') && !how.entry && !how.reload && (how.method ?? 'GET') === 'GET' && url.split('#')[0] === shown.split('#')[0] && !url.startsWith('about:srcdoc')) {
+  if (url.includes('#') && !S(S(s.frame).api.document).failed && !how.entry && !how.reload && (how.method ?? 'GET') === 'GET' && url.split('#')[0] === shown.split('#')[0] && !url.startsWith('about:srcdoc')) {
     S(s.frame).api.toFragment(url, how.replace || url === shown);
     // (Another site's page is not told apart from one that was loaded again.)
     if (!s.tab && !reaches(docState(s), S(S(s.frame).api.document))) addTimer(() => dispatch(s, s.self, makeEvent(Event, 'load')), 0, false, []);
     return;
   }
+  // A page given as text is read again from the same text (not one written by a `javascript:` address).
+  if (how.reload && s.entry?.text !== undefined && s.entry.url === url && !s.entry.script) { queueFrame(s, url, s.entry.text, s.entry.type, how); return; }
   if (url.startsWith('data:')) {
     // (Nobody may take a whole tab to such an address.)
     if (s.tab) return;
@@ -265,10 +275,13 @@ function queueFrame(s, url, text, contentType, how = {}) {
   // Nothing starts from the last events of a page on its way out.
   if (s.leaving) return;
   if (text === null && url.startsWith('about:blank')) { text = ''; contentType = 'text/html'; }
+  // (Addresses that are not brought over the network do not come by `doFetch`.)
+  const stopped = X.policed && !s.tab && !how.ready && /^(?:data|blob):/.test(url) && policyStops(docState(s), { dest: s.local }, hUrlParse(url, null) ?? [], url);
+  if (stopped) text = '';
   if (!S(s.frame).initial && !how.script) { s.leaving = true; try { askLeave(s.frame); } finally { s.leaving = false; } if (!holderWaits(s)) return; }
   // A newer address takes the place of one that has not come yet.
   if (s.going) { X.frames.delete(s.going.id); s.going.stop?.(); }
-  const f = { id: ++X.frameId, s, url, text, contentType, around: s.tab ? [] : originsAround(s), box: s.tab ? s.box : sandboxFor(s), by: how.by ?? (s.tab ? S(S(caller()).api.document) : docState(s)), method: how.method ?? 'GET', bytes: how.bytes ?? null, type: how.type, policy: how.policy ?? '', user: how.user ?? false, reload: how.reload ?? false, entry: how.entry ?? (how.reload ? s.entry : null), replace: how.replace ?? false, script: how.script ?? false };
+  const f = { id: ++X.frameId, s, url, text, contentType, around: s.tab ? [] : originsAround(s), box: s.tab ? s.box : sandboxFor(s), by: how.by ?? (s.tab ? S(S(caller()).api.document) : docState(s)), method: how.method ?? 'GET', bytes: how.bytes ?? null, type: how.type, policy: how.policy ?? '', user: how.user ?? false, reload: how.reload ?? false, entry: how.entry ?? (how.reload ? s.entry : null), replace: how.replace ?? false, script: how.script ?? false, form: how.form ?? false, stopped, ready: how.ready };
   if (s.tab && url.startsWith('about:')) s.from = S(S(caller()).api.document);
   s.going = f;
   X.frames.set(f.id, f);
@@ -282,6 +295,7 @@ function openFrame(token, ok, contentType, url) {
   const f = X.frames.get(token);
   X.frames.delete(token);
   if (!frameWaits(f)) { if (f && f.s.going === f) f.s.going = null; return null; }
+  if (f.stopped) ok = false;
   const { s, answer } = f, type = ok ? f.contentType ?? contentType : 'text/html', address = f.text === null && url ? url : f.url;
   if (!S(s.frame).initial) {
     if (!f.entry && !f.replace) keepNested(s); else if (f.entry && !f.reload) keepNested(s);
@@ -298,9 +312,10 @@ function openFrame(token, ok, contentType, url) {
   const same = inherits || address.startsWith('blob:null/') || /^(?:blob:)?([a-z]+:\/\/[^/?#]*)/.exec(address)?.[1] === originOf(S(S(old).api.document));
   // (The sandbox is the one from when the way here began.)
   let { box } = f;
-  const policies = answer ? policiesIn(headerOf(answer.headers, 'content-security-policy')) : [];
+  const local = /^(?:about|blob|data):/.test(address), old0 = S(S(old).api.document);
+  const policies = answer && !local ? policiesFrom(answer.headers, address) : !ok ? [] : f.entry?.policies ?? copyPolicies(f.script ? old0 : address.startsWith('blob:') ? blobAt(address)?.by ?? from : from) ?? [];
   let cspBox = inherits ? from.cspBox : undefined;
-  for (const p of policies) if (p.sandbox) cspBox = new Set(p.sandbox.filter((x) => cspBox === undefined || cspBox.has(x)));
+  if (!local) for (const p of policies) if (p.dirs.sandbox && !p.report) cspBox = boxWith(cspBox, p.dirs.sandbox);
   if (cspBox) box = new Set([...cspBox].filter((x) => box === null || box.has(x)));
   const opaque = !ok || (box !== null && !box.has('allow-same-origin'));
   if (S(old).initial && (opaque ? ok && originOf(S(S(old).api.document)).startsWith('null:') : same)) {
@@ -314,7 +329,7 @@ function openFrame(token, ok, contentType, url) {
     const w = makeWindow(s, doc, address, type, true, from);
     putSandbox(S(S(w).api.document), box);
     // (What could not be brought is a page of nobody.)
-    if (!ok) S(S(w).api.document).origin = `null:${doc}`;
+    if (!ok) { S(S(w).api.document).origin = `null:${doc}`; S(S(w).api.document).failed = true; }
     holdWindow(s, w);
   }
   const d = S(S(s.frame).api.document), first = S(old).initial && !f.entry;
@@ -324,10 +339,13 @@ function openFrame(token, ok, contentType, url) {
     Object.assign(e, { doc, url: address });
     S(s.frame).api.remember(e.state);
     d.restored = !f.reload;
-  } else record(s, first || f.replace || (address === S(S(old).api.document).url && !f.script && f.method === 'GET' && sameOrigin(f.by, S(S(old).api.document))), address, doc, { text: f.text ?? undefined, type: f.contentType ?? undefined, by: f.by });
+  } else record(s, first || f.replace || (address === S(S(old).api.document).url && !f.script && f.method === 'GET' && sameOrigin(f.by, S(S(old).api.document))), address, doc, { text: f.text ?? undefined, type: f.contentType ?? undefined, by: f.by, script: f.script });
   if (answer) { d.referrer = answer.referrer ?? ''; d.policy = headerPolicy(headerOf(answer.headers, 'referrer-policy')); d.modified = headerOf(answer.headers, 'last-modified'); d.refresh = headerOf(answer.headers, 'refresh'); d.keyed = /^\s*\?1\s*(?:;|$)/.test(headerOf(answer.headers, 'origin-agent-cluster') ?? '') && S(s.frame).api.document.defaultView.isSecureContext; }
   else { d.policy = policyOf(from); d.referrer = referrerText(referrerUrl(f.by), f.policy || policyOf(f.by), hUrlParse(/^https?:/.test(address) ? address : referrerUrl(f.by), null) ?? []) ?? ''; }
   d.cspBox = cspBox;
+  if (local) s.entry.policies = policies;
+  if (answer) { d.status = answer.status; d.endpoints = endpointsIn(answer.headers, address); } else d.endpoints = from.endpoints;
+  if (policies.length) setPolicies(d, policies);
   if (inherits && d.origin !== undefined && !d.origin.startsWith('null:')) d.shares = from;
   if (s.tab) hTabShows(s.tab, doc);
   S(s.frame).initial = false;
@@ -377,6 +395,7 @@ function newTab(from, name, linked) {
   const blank = S(S(w).api.document);
   if (!linked) blank.origin = `null:${blank.id}`; else blank.shares = d;
   putSandbox(blank, t.box);
+  if (d.csp) setPolicies(blank, copyPolicies(d));
   S(w).initial = true;
   S(w).around = [];
   t.at = 0;
@@ -432,8 +451,10 @@ function framesRemoved(id) {
   const parent = S(wrap(hOwner(id)));
   let any = false;
   const name = hKind(id) === ELEMENT ? hName(id)[2] : '';
-  for (const x of [...(name === 'iframe' || name === 'frame' ? [id] : []), ...hByTag(id, 'iframe'), ...hByTag(id, 'frame')]) {
+  for (const x of [...(['iframe', 'frame', 'object', 'embed'].includes(name) ? [id] : []), ...hByTags(id, 'iframe frame object embed')]) {
     const s = S(wrap(x));
+    s.plug?.();
+    s.plug = undefined;
     if (s.frame) {
       const w = s.frame;
       if (!S(w).initial) unloadWindow(w);
@@ -443,6 +464,79 @@ function framesRemoved(id) {
     }
   }
   if (any) refreshFrames(parent);
+}
+// ---- `<object>` and `<embed>` (HTML 4.8.6, 4.8.7): a page or a picture brought by the element; there are no plugins
+
+/** The element came into the page, or what it asks for has changed: one look for all the changes of a script. */
+function plugChanged(s) {
+  if (!ALL || !docState(s).view || s.plugWaits) return;
+  s.plugWaits = true;
+  const go = holdLoad(s);
+  addTimer(() => { s.plugWaits = false; try { updatePlug(s); } finally { go(); } }, 0, false, []);
+}
+/** Has it nothing to show: in a film, or in an `<object>` that shows something itself? */
+function plugHidden(s) {
+  for (let p = hParent(s.id); p !== null && hKind(p) === ELEMENT; p = hParent(p)) {
+    const n = hName(p)[2];
+    if (n === 'video' || n === 'audio' || (n === 'object' && !S(wrap(p)).fallback)) return true;
+  }
+  return false;
+}
+function dropPlug(s) {
+  const w = s.frame;
+  s.image = undefined;
+  if (!w) return;
+  if (!S(w).initial) unloadWindow(w);
+  if (s.going) { X.frames.delete(s.going.id); s.going.stop?.(); s.going = null; }
+  killWindow(w);
+  s.frame = null;
+  refreshFrames(docState(s));
+}
+function updatePlug(s) {
+  s.plug?.();
+  s.plug = undefined;
+  const object = s.local === 'object', d = docState(s), asked = hAttr(s.id, 'type');
+  if (!connected(s) || !d.view || S(d.view).dead) return;
+  if (plugHidden(s)) { dropPlug(s); return; }
+  /** Nothing to show: an `<object>` shows its children in place. */
+  const rest = () => { dropPlug(s); if (!object || s.fallback) return; s.fallback = true; for (const x of hByTags(s.id, 'object embed')) plugChanged(S(wrap(x))); };
+  const failed = () => { const was = s.fallback; rest(); if (!object && was === undefined) s.fallback = false; dispatch(s, s.self, makeEvent(Event, object ? 'error' : 'load')); };
+  const shown = () => { if (s.fallback) { s.fallback = false; for (const x of hByTags(s.id, 'object embed')) plugChanged(S(wrap(x))); } s.fallback = false; };
+  const src = hAttr(s.id, object ? 'data' : 'src');
+  if (src === null || src === '') {
+    if (asked !== null && X.policed) for (const x of d.csp ?? []) { const dir = directiveFor(x, 'object-src'); if (dir !== null && dir[1].every((t) => lower(t) === "'none'")) violated(d, x, 'object-src', dir[1], ''); }
+    rest();
+    return;
+  }
+  const url = hResolve(src, baseUrl(d));
+  if (url === null || url.startsWith('javascript:')) { failed(); return; }
+  const page = (how) => {
+    shown();
+    s.image = undefined;
+    X.plugged = true;
+    if (!s.frame) { createFrame(s); s.targetName = hAttr(s.id, 'name') ?? ''; }
+    if (!s.frame) return;
+    if (how === null) dispatch(s, s.self, makeEvent(Event, 'load')); else queueFrame(s, how.url, null, null, { by: d, replace: true, ready: how });
+  };
+  if (url.split(/[?#]/)[0] === 'about:blank') { page(null); return; }
+  const go = holdLoad(s);
+  const stop = bringFile({ url, mode: 'navigate', dest: s.local, doc: d, inside: d, origin: originText(d) }, (x) => {
+    s.plug = undefined;
+    go();
+    if (!connected(s) || S(d.view ?? win).dead) return;
+    if (x.error !== undefined || (object && (x.status < 200 || x.status > 299)) || !frameAllowed(x, s)) { failed(); return; }
+    const given = typeOf(x.headers)?.essence, type = object ? (given === undefined || given === 'application/octet-stream' ? lower(asked ?? '') || 'application/octet-stream' : given) : lower(asked ?? '') || (given ?? 'application/octet-stream');
+    if (type.startsWith('image/') && !XML_TYPE.test(type)) {
+      const size = hShowImage(s.id, x.url, type, x.bytes.slice().buffer);
+      if (size === null) { failed(); return; }
+      dropPlug(s);
+      shown();
+      s.image = { done: true, w: size[0], h: size[1], waiting: [], url: x.url };
+      dispatch(s, s.self, makeEvent(Event, 'load'));
+    } else if (type.startsWith('text/') || XML_TYPE.test(type) || /^application\/(?:json|javascript|.*\+json)$/.test(type)) page(x);
+    else failed();
+  });
+  s.plug = () => { stop(); go(); };
 }
 // ---- structured clone (HTML 2.7)
 

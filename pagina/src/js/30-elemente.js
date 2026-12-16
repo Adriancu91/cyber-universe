@@ -61,13 +61,13 @@ function attrDone(el, ns, local, old, value) {
     const m = knownAttrs.get(local) ?? attrMatters(local);
     if (m === 0) return;
     if (m === 2) { if (faces.size) X.facesDirty = true; return; }
-    if (m === 3) { if (el.style && !el.styleWriting) el.style.map = null; return; }
+    if (m === 3) { if (X.policed) styleChanged(el, value); if (el.style && !el.styleWriting) el.style.map = null; return; }
   }
   attributeChanged(el, ns, local, old, value);
 }
 /** Attributes that something else depends on; the others are only kept. */
 const MATTERS = { __proto__: null };
-for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert']) MATTERS[k] = 1;
+for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert', 'nonce', 'data', 'classid']) MATTERS[k] = 1;
 // (Only for form-associated custom elements; only for `style` objects.)
 for (const k of ['disabled', 'form', 'id']) MATTERS[k] = 2;
 MATTERS.style = 3;
@@ -87,18 +87,25 @@ function dropAttr(el, ns, local) {
   X.version++; X.attrs++;
   attributeChanged(el, ns, local, old, null);
 }
+/** In a page with a policy, a `style` attribute written as text may not count; what `element.style` writes does. */
+function styleChanged(el, value) {
+  if (el.styleWriting) { el.styleSeen = value; if (el.attrStopped) { el.attrStopped = false; hForbidStyle(el.id, false); } return; }
+  attrStyle(el);
+}
 function attributeChanged(el, ns, local, old, value) {
   if (X.customElementsUsed && el.custom) { reactAttribute(el, ns, local, old, value); if (X.backup.length) settleReactions(); }
   if (ns !== null) return;
   if (faces.size && (local === 'disabled' || local === 'form' || local === 'id')) X.facesDirty = true;
   if (local === 'slot' || local === 'name') slotsChanged(el, local);
   if (local.length > 2 && local.startsWith('on')) handlerAttribute(el, local.slice(2), value);
-  if (local === 'style' && el.style && !el.styleWriting) el.style.map = null;
+  if (local === 'style') { if (X.policed) styleChanged(el, value); if (el.style && !el.styleWriting) el.style.map = null; }
+  if (local === 'nonce') el.nonce = value ?? '';
   formAttribute(el, local, old, value);
 }
 const isHandlerName = new Set([...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
 function handlerAttribute(el, name, value) {
   if (!isHandlerName.has(name)) return;
+  if (X.policed && value !== null && inlineStops(docState(el), el, 'script attribute', value)) return;
   if ((el.local === 'body' || el.local === 'frameset') && el.ns === HTML && REFLECTED_ON_WINDOW.has(name)) {
     const v = docState(el).view;
     if (v) setHandler(S(v), v, name, value);
@@ -108,6 +115,8 @@ function handlerAttribute(el, name, value) {
 }
 /** Attributes written by the parser or by a clone: only the handlers matter. */
 function parsedAttributes(el) {
+  // (Once: a policy would be told twice.)
+  if (X.policed) { if (el.handlersRead) return; el.handlersRead = true; }
   const a = hAttrs(el.id);
   for (let i = 0; i < a.length; i += 4) if (a[i] === null && a[i + 2].startsWith('on')) handlerAttribute(el, a[i + 2].slice(2), a[i + 3]);
 }
@@ -356,8 +365,10 @@ class Element extends Node {
   }
   get innerHTML() { const s = E(this); return isHtmlDoc(s) ? htmlText(s.id, false) : xmlText(s.id, false); }
   set innerHTML(v) {
-    const s = E(this), t = strNullEmpty(v), f = parseFragment(s, t);
-    const content = s.ns === HTML && s.local === 'template' ? hContent(s.id) : null;
+    const s = E(this), t = strNullEmpty(v), content = s.ns === HTML && s.local === 'template' ? hContent(s.id) : null;
+    X.policyQuiet = content !== null;
+    let f;
+    try { f = parseFragment(s, t); } finally { X.policyQuiet = false; }
     replaceAll(f, content === null ? s : S(wrap(content)));
   }
   get outerHTML() { const s = E(this); return isHtmlDoc(s) ? htmlText(s.id, true) : xmlText(s.id, true); }
@@ -433,6 +444,7 @@ function parseXmlFragment(context, text) {
 }
 /** Scripts made by the fragment parser never run. */
 function markParsed(f, dead) {
+  for (const id of hWithHandlers(f)) parsedAttributes(S(wrap(id)));
   if (dead) for (const id of hByTag(f, 'script', null, true)) S(wrap(id)).started = true;
 }
 function insertAdjacent(s, where, node) {
@@ -615,7 +627,7 @@ function cssName(k) {
 const makeCssName = (k) => (k.startsWith('--') ? k : lower(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^(webkit|moz|ms)-/, '-$1-')).replace(/^css-float$/, 'float'));
 function styleMap(s) {
   if (s.map) return s.map;
-  const map = new Map(), t = (s.el ? hAttr(s.el.id, 'style') : s.text) ?? '';
+  const map = new Map(), t = (s.el ? (s.el.attrStopped ? '' : hAttr(s.el.id, 'style')) : s.text) ?? '';
   let depth = 0, quote = '', start = 0;
   const add = (decl) => {
     const i = decl.indexOf(':');
@@ -649,7 +661,7 @@ function writeStyle(s) {
 class CSSStyleDeclaration {
   constructor() { illegal(); }
   get cssText() { const s = S(this); return s.computed ? '' : styleText(s); }
-  set cssText(v) { const s = S(this); if (s.computed) fail('NoModificationAllowedError'); s.map = null; const t = str(v); if (s.el) { s.el.styleWriting = true; hSetAttr(s.el.id, '', '', 'style', t); s.el.styleWriting = false; } else s.text = t; writeStyle(s); }
+  set cssText(v) { const s = S(this); if (s.computed) fail('NoModificationAllowedError'); s.map = null; const t = str(v); if (s.el) { if (s.el.attrStopped) styleChanged(Object.assign(s.el, { styleWriting: true }), t); s.el.styleWriting = true; hSetAttr(s.el.id, '', '', 'style', t); s.el.styleWriting = false; } else s.text = t; writeStyle(s); }
   get length() { const s = S(this); return s.computed ? 0 : styleMap(s).size; }
   item(i) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); return s.computed ? '' : [...styleMap(s).keys()][i >>> 0] ?? ''; }
   getPropertyValue(name) { if (arguments.length < 1) few(1, arguments.length); return styleValue(S(this), cssLower(str(name))); }
@@ -730,8 +742,8 @@ const commonElement = {
   get dataset() { const s = E(this); return (s.dataset ??= makeList(DOMStringMap.prototype, datasetHandler, { el: s })); },
   get style() { const s = E(this); if (!s.style) { s.style = { el: s, map: null }; s.styleSelf = styleObject(s.style); } return s.styleSelf; },
   set style(v) { E(this); this.style.cssText = v; },
-  get nonce() { return hAttr(E(this).id, 'nonce') ?? ''; },
-  set nonce(v) { changeAttr(E(this), null, null, 'nonce', str(v)); },
+  get nonce() { return nonceOf(E(this)); },
+  set nonce(v) { E(this).nonce = str(v); },
   get autofocus() { return hAttr(E(this).id, 'autofocus') !== null; },
   set autofocus(v) { v ? changeAttr(E(this), null, null, 'autofocus', '') : dropAttr(E(this), null, 'autofocus'); },
   get tabIndex() { const s = E(this), v = parseInt(hAttr(s.id, 'tabindex'), 10); return Number.isNaN(v) ? (focusable(s) ? 0 : -1) : v | 0; },
@@ -994,6 +1006,8 @@ for (const X of [G.HTMLAnchorElement, G.HTMLAreaElement, G.HTMLLinkElement]) {
 }
 member(G.HTMLLinkElement, { get sizes() { return tokenList(E(this), 'sizes'); }, set sizes(v) { this.sizes.value = v; } });
 member(G.HTMLIFrameElement, { get sandbox() { return tokenList(E(this), 'sandbox', ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-modals', 'allow-downloads', 'allow-top-navigation', 'allow-top-navigation-by-user-activation']); }, set sandbox(v) { this.sandbox.value = v; }, get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
+member(G.HTMLObjectElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
+member(G.HTMLEmbedElement, { getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLFrameElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); } });
 member(G.HTMLImageElement, {
   get width() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[2]) : (parseInt(hAttr(s.id, 'width'), 10) || s.image?.w) ?? 0; }, set width(v) { changeAttr(E(this), null, null, 'width', `${v >>> 0}`); },
@@ -1219,6 +1233,9 @@ handlerAccessors(G.HTMLBodyElement.prototype, WINDOW_HANDLERS, (o) => docState(E
 handlerAccessors(G.HTMLFrameSetElement.prototype, WINDOW_HANDLERS, (o) => docState(E(o)).view);
 
 function cloneFormState(from, to) {
+  if (from.nonce) to.nonce = from.nonce;
+  // What was allowed (or not) there stays so here.
+  if (from.styleSeen !== undefined) { to.styleSeen = from.styleSeen; if (from.attrStopped) { to.attrStopped = true; hForbidStyle(to.id, true); } }
   if (from.ns !== HTML) return;
   if (from.local === 'input') { to.checked = from.checked; to.value = from.value; } else if (from.local === 'textarea') to.value = from.value;
   else if (from.local === 'script') to.started = from.started;
@@ -1227,12 +1244,15 @@ function formAttribute(el, local, old, value) {
   if (local === 'open' && el.local === 'details' && el.ns === HTML && (old === null) !== (value === null)) detailsChanged(el, value !== null);
   if (el.ns === SVG && el.local === 'script' && (local === 'href' || local === 'type') && value !== null && connected(el)) runInsertedScript(el);
   if (el.ns !== HTML) return;
+  if (X.policed && el.local === 'base' && local === 'href' && connected(el)) baseUrl(docState(el));
   if (local === 'popover' || local === 'popovertarget' || local === 'commandfor' || local === 'inert' || local === 'open') windowAttribute(el, local, old, value);
   if (local === 'selected' && el.local === 'option' && el.selected === undefined && value !== null) { const p = selectOf(el); if (p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) if (id !== el.id) S(wrap(id)).selected = false; }
   if ((local === 'src' || local === 'srcdoc') && (el.local === 'iframe' || el.local === 'frame') && el.frame && !el.inserting && !(local === 'src' && hAttr(el.id, 'srcdoc') !== null)) navigateFrame(el, false);
-  if (local === 'name' && el.frame) el.targetName = undefined;
+  if (local === 'name' && el.frame && !isPlug(el)) el.targetName = undefined;
+  if ((local === 'type' || local === (el.local === 'object' ? 'data' : 'src')) && isPlug(el) && connected(el)) plugChanged(el);
   if ((local === 'src' || local === 'srcset') && el.local === 'img') imageChanged(el);
   if (el.local === 'link' && ['href', 'rel', 'disabled', 'type', 'as', 'crossorigin', 'media'].includes(local)) { if (local === 'href' || local === 'rel') { el.loaded = false; el.sheet = null; } linkChanged(el); }
+  if (X.policed && local === 'src' && MEDIA.has(el.local)) mediaArrived(el);
   if (local === 'async' && el.local === 'script') el.forceAsync = false;
   if (local === 'src' && el.local === 'script' && value !== null && old === null && connected(el)) runInsertedScript(el);
 }
@@ -1253,7 +1273,7 @@ function detailsArrived(el, byParser) {
   if (sameDetails(el).length > 0) dropAttr(el, null, 'open');
 }
 function elementChildrenChanged(el) {
-  if (el.local === 'style') el.sheet = null;
+  if (el.local === 'style') { el.sheet = null; if (X.policed) styleArrived(el); }
   if (el.local === 'script' && !el.started && connected(el)) runInsertedScript(el);
 }
 function resetForm(s) {
@@ -1280,9 +1300,10 @@ function submitForm(s, submitter, events) {
   const list = formEntries(s, sub ? submitter : null).map(([k, v]) => [k, typeof v === 'string' ? v : v]);
   const action = own('action'), u = action === null || action === '' ? d.url : hResolve(action, baseUrl(d));
   if (u === null) return;
-  let method = lower(own('method') ?? 'get');
+  let method = u.startsWith('javascript:') && lower(own('method') ?? '') !== 'dialog' ? 'get' : lower(own('method') ?? 'get');
   if (method === 'dialog') { const dialog = s.self.closest('dialog'); if (dialog) dialog.close(sub ? hAttr(sub.id, 'value') ?? undefined : undefined); return; }
-  const how = { by: d, policy: linkPolicy(s), user: userActive(), replace: d.whole !== true && !userActive() && (own('target') ?? '') === '' };
+  if (X.policed && goingStops(d, u, true)) return;
+  const how = { form: true, by: d, policy: linkPolicy(s), user: userActive(), replace: d.whole !== true && !userActive() && (own('target') ?? '') === '' };
   const target = own('target') ?? '', linked = linkedBy(s, target), text = list.map(([k, v]) => [k, typeof v === 'string' ? v : S(v).name]);
   if (method !== 'post') {
     const to = /^(https?|file|data):/.test(u) ? hUrlSet(u, SEARCH, `?${formText(text)}`)[HREF] : u;

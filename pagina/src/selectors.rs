@@ -641,6 +641,11 @@ impl List {
         self.0.iter().any(|c| c.matches(p, el, cx))
     }
 
+    /// The specificity of the strongest selector of the list that fits `el` (Selectors 4, 17); `None` = none fits.
+    pub(crate) fn weight<P: Pagina + ?Sized>(&self, p: &P, el: Node, cx: &Ctx) -> Option<(u32, u32, u32)> {
+        self.0.iter().filter(|c| c.matches(p, el, cx)).map(Complex::weight).max()
+    }
+
     /// Elements under `root` (without it), in tree order.
     pub fn select<P: Pagina + ?Sized>(&self, p: &P, root: Node, cx: &Ctx, first: bool) -> Vec<Node> {
         let mut out = Vec::new();
@@ -659,6 +664,21 @@ impl List {
 }
 
 impl Complex {
+    fn weight(&self) -> (u32, u32, u32) {
+        let mut w = (0, 0, 0);
+        for s in self.0.iter().flat_map(|c| &c.1) {
+            let (a, b, c) = match s {
+                Simple::Universal(_) | Simple::Never => (0, 0, 0),
+                Simple::Type(..) => (0, 0, 1),
+                Simple::Id(_) => (1, 0, 0),
+                Simple::Not(l) | Simple::Is(l) | Simple::Has(l) => l.0.iter().map(Complex::weight).max().unwrap_or_default(),
+                _ => (0, 1, 0),
+            };
+            w = (w.0 + a, w.1 + b, w.2 + c);
+        }
+        w
+    }
+
     fn matches<P: Pagina + ?Sized>(&self, p: &P, el: Node, cx: &Ctx) -> bool {
         self.at(p, el, self.0.len() - 1, cx)
     }

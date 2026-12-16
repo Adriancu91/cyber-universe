@@ -312,14 +312,15 @@ impl<H: Host> Engine<H> {
     /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
     /// the job queue at once; `make_realm.script(text, global, address, line)` runs a Script in the realm of `global`;
     /// `make_realm.release(global)` says that this realm is not needed any more; the others are tools for the
-    /// prelude: see `vm::unused`, `outer_object`, `set_site`, `enumerable`, `mix`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
+    /// prelude: see `vm::unused`, `outer_object`, `set_site`, `set_guard`, `enumerable`, `mix`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
     /// realm, runs the prelude there as `f(make_realm, ...more)` and returns what that returns.
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
         self.vm.tracks_rejections = true;
-        let tools: [(&str, u32, vm::NativeTool); 19] = [
+        let tools: [(&str, u32, vm::NativeTool); 25] = [
             ("checkpoint", 0, vm::checkpoint),
             ("here", 0, vm::here),
+            ("tag", 0, vm::tag),
             ("home", 1, vm::home),
             ("rejections", 0, vm::rejections),
             ("handled", 1, vm::promise_handled),
@@ -328,6 +329,11 @@ impl<H: Host> Engine<H> {
             ("release", 1, vm::release),
             ("outer", 2, vm::outer_object),
             ("site", 2, vm::set_site),
+            ("guard", 2, vm::set_guard),
+            ("peek", 1, vm::peek),
+            ("among", 2, vm::among),
+            ("weakly", 1, vm::weakly),
+            ("collectSoon", 0, vm::collect_soon),
             ("caller", 0, vm::caller),
             ("unused", 3, vm::unused),
             ("enumerable", 1, vm::enumerable),
@@ -400,6 +406,7 @@ impl<H: Host> Engine<H> {
         let prog = self.parse_named(source, false, name, first)?;
         prog.text.called(name);
         prog.text.first_line.set(first);
+        prog.text.tag.set(core::mem::take(&mut self.vm.next_tag));
         let mut c = compiler::Compiler::new();
         c.referrer = Some(name.into());
         let code = c.compile_script(&prog, false).map_err(|e| JsError::Unsupported(e.0))?;
@@ -436,6 +443,11 @@ impl<H: Host> Engine<H> {
         self.within(global, |vm| module::add(vm, url, base, kind, text, shared).map_err(|e| vm.to_js_error(e)))
     }
 
+    /// Is the text of module `at` (or of what it names) wrong? Then it can only give its error.
+    pub fn module_broken(&self, at: usize) -> bool {
+        self.vm.modules.get(at).is_none_or(|m| m.broken)
+    }
+
     /// The modules that module `at` imports: address, kind.
     pub fn module_wants(&mut self, global: u32, at: usize) -> alloc::vec::Vec<(String, u8)> {
         self.within(global, |vm| module::wants(vm, at))
@@ -457,6 +469,17 @@ impl<H: Host> Engine<H> {
         module::import_arrived(&mut self.vm, id, ok).map_err(|e| self.vm.to_js_error(e))
     }
 
+    /// A number of the host's for the next script or module it gives (0 = none): what `import()` in that code asks for
+    /// can be told apart by it (`import_tag`).
+    pub fn set_script_tag(&mut self, tag: u32) {
+        self.vm.next_tag = tag;
+    }
+
+    /// The tag of the script that asked for import `id`.
+    pub fn import_tag(&self, id: u32) -> u32 {
+        self.vm.imports.iter().find(|x| x.id == id).map_or(0, |x| x.tag)
+    }
+
     /// The global object of the realm where import `id` was asked for.
     pub fn import_global(&self, id: u32) -> Option<u32> {
         let r = self.vm.imports.iter().find(|x| x.id == id)?.realm;
@@ -471,6 +494,7 @@ impl<H: Host> Engine<H> {
     /// A new task begins (a timer, an event, a script of the page): the step budget starts again.
     pub fn new_task(&mut self) {
         self.vm.steps = 0;
+        self.vm.kept.clear();
     }
 
     /// The value of the last uncaught exception (for `window.onerror`), once.

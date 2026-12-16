@@ -25,7 +25,7 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-15 | `src/js/88-ecran.js` | W3C Media Queries 4, CSSOM View, User Timing, Performance Timeline, WAI-ARIA (numele proprietăților) | W3C | algoritmii |
 | 2026-12-15 | `src/cookies.rs` | IETF RFC 6265bis; lista de sufixe publice e una scurtă, scrisă de noi (nu Public Suffix List) | IETF | algoritmii |
 | 2026-12-15 | `src/local.rs` | WHATWG Fetch (`data:`), Infra (base64), W3C File API (`blob:`) | CC BY 4.0; W3C | algoritmii |
-| 2026-12-16 | `src/entity_table.rs`, generat de `tools/gen_entities.py` | tabelul public de nume ale semnelor din WHATWG HTML (`entities.json` din depozitul `whatwg/html-build`, commit `283a3531`) | BSD 3-clause | date generate: numele și semnul fiecăruia |
+| 2026-12-16 | `src/entity_table.rs`, generat de `tools/gen_entities.py` | tabelul public de nume ale semnelor din WHATWG HTML (`entities.json` din depozitul `whatwg/html-build`, commit `283a3531`) | BSD 3-clause (textul licenței e la începutul fișierului) | date generate: numele și semnul fiecăruia |
 | 2026-12-16 | `src/loading.rs` (scripturile care se încarcă singure), `unhandledrejection`, registrele proprii de elemente (`src/js/32`) | WHATWG HTML, DOM | CC BY 4.0 | algoritmii, din cunoașterea lor; verificați cu testele WPT |
 | 2026-12-16 | `src/js/33-ferestre.js` (`popover`, `<dialog>`, `command`, `inert`, `autofocus`) | WHATWG HTML; Fullscreen („top layer”) | CC BY 4.0 | algoritmii, din cunoașterea lor; verificați cu testele WPT |
 | 2026-12-16 | `location`, `history`, `ancestorOrigins`, obiectul `Origin` (`src/js/90`, `60`) | WHATWG HTML | CC BY 4.0 | purtarea, din cunoașterea standardului și din ce cer testele WPT |
@@ -35,3 +35,6 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-16 | data scrisă din zile (`src/cookies.rs`, `write_date`) | algoritmul public „civil from days” (Howard Hinnant) | domeniu public | formula |
 | 2026-12-16 | ajutoarele rulatorului de teste (`examples/comun/`): HTTP/1.1, decompresie, WebSocket, SHA-1 | RFC 9112, RFC 1950–1952, RFC 6455, FIPS 180-4 | RFC; domeniu public | regulile; nu intră în navigator |
 | 2026-12-16 | serverul WPT (`tools/SERVER_WPT.md`) | web-platform-tests | BSD-3 | folosit ca unealtă, doar local; nimic copiat în hub |
+| 2026-12-16 | `src/js/62-politica.js` (politica de conținut, rapoartele, trecerea la https) | W3C Content Security Policy 3, Upgrade Insecure Requests, Mixed Content 2, Reporting API | W3C | algoritmii, din cunoașterea lor; verificați cu testele WPT |
+| 2026-12-16 | `<object>` și `<embed>` (`src/js/60-cadre.js`), foile de stil pe care le așteaptă scripturile (`src/loading.rs`) | WHATWG HTML | CC BY 4.0 | algoritmii, din cunoașterea lor |
+| 2026-12-16 | `src/stil.rs` (stiluri simple, doar pentru arborele de probă) | W3C CSS Cascade 4, Selectors 4 (greutatea unui selector), CSS Color 4 (numele culorilor) | W3C | algoritmii, simplificați; o parte din numele culorilor |

@@ -35,7 +35,8 @@ use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const HOST: &str = "web-platform.test:8000";
-const REPORT: &str = "setup({output: false}); add_completion_callback(function (tests, status) { console.log('@@' + JSON.stringify([status.status, status.message || '', \
+/// (Frames and windows of a test may load the harness too: only the page itself reports.)
+const REPORT: &str = "setup({output: false}); add_completion_callback(function (tests, status) { if (self.document && (self !== top || opener)) return; console.log('@@' + JSON.stringify([status.status, status.message || '', \
     tests.map(function (t) { return [t.name, t.status, t.message || '']; })])); });";
 
 /// The vendor part of testdriver: real input, given to the page the way the browser's window will give it.
@@ -492,6 +493,8 @@ fn one(t: &str) {
     tree.world.jar = Some(with_jar);
     tree.world.tabs = Some(Vec::new());
     tree.world.all = server();
+    // (`PROGRES.md` says how many tests pass only because of this.)
+    tree.world.styled = std::env::var_os("NOSTYLE").is_none();
     tree.world.headers = headers;
     tree.world.wires = server().then(Vec::new);
     tree.world.load = Some(load);

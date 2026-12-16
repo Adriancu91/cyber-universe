@@ -56,6 +56,9 @@ pub struct Source {
     pub name: OnceCell<Rc<str>>,
     /// The line of its own file on which it begins (an inline script), counted from 0.
     pub first_line: Cell<u32>,
+    /// What the host wants to find again about the script it came from (`Engine::set_script_tag`); code made from text
+    /// has that of the code that made it.
+    pub tag: Cell<u32>,
     /// Where each line begins; made when the first error asks.
     lines: OnceCell<Vec<u32>>,
 }

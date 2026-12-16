@@ -335,3 +335,25 @@ fn the_number_of_arguments_alone() {
     assert_eq!(run("function f(){ arguments.length = 5; return arguments.length + 0 } print(f(1))"), "5");
     assert_eq!(run(&format!("{s} function* g(){{ yield arguments.length + 0 }} print(g(1, 2).next().value)")), "2");
 }
+
+/// What is held only weakly goes away with the garbage; the values of a WeakMap live as long as their keys.
+#[test]
+fn weak_references_let_go() {
+    let mut e = Engine::new(Out(String::new()), Limits::default());
+    e.enable_test262_host();
+    e.eval_script(
+        "const wm = new WeakMap(), ws = new WeakSet(), refs = [], live = {};\
+         const fr = new FinalizationRegistry((h) => print('gone', h));\
+         (() => { for (let i = 0; i < 1000; i++) { const k = { i }; wm.set(k, { k }); ws.add(k); if (i % 500 === 0) { refs.push(new WeakRef(k)); fr.register(k, i); } } })();\
+         refs.push(new WeakRef(live)); let last = live; for (let i = 0; i < 100; i++) { const n = {}; wm.set(last, n); last = n; } last = null;\
+         const seen = () => refs.map((r) => typeof r.deref()).join();",
+        "a",
+    )
+    .unwrap();
+    // As long as the same work goes on, what was made or read through a WeakRef stays.
+    e.eval_script("$262.gc(); print(seen());", "b").unwrap();
+    e.new_task();
+    e.eval_script("$262.gc(); let n = 0; for (let x = live; x; x = wm.get(x)) n++; print(seen(), n);", "c").unwrap();
+    e.run_jobs().unwrap();
+    assert_eq!(e.host().0.lines().collect::<Vec<_>>(), ["object,object,object", "undefined,undefined,object 101", "gone 0", "gone 500"]);
+}
