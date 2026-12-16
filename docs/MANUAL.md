@@ -62,6 +62,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Tema si marimea textului](#aspect)
 - [Terminalul](#terminal)
 - [Testeaza calculatorul (test-pc)](#test-pc)
+- [Wi-Fi](#wifi)
 
 <a id="actualizari"></a>
 ## Actualizarile OS-ului
@@ -390,14 +391,19 @@ Pasi: dreapta, stanga, oglinda, rastoarna, gri, lumina N, decupeaza X Y L I, mar
 ## Editorul de text
 
 Porneste: `editor`  
-Cuvinte de cautare: text scriere fisier salvare cautare inlocuire tab rust markdown rezumat
+Cuvinte de cautare: text scriere fisier salvare cautare inlocuire tab rust markdown python cod proiect arbore diferente rezumat
 
 editor [fisier...] deschide fiecare fisier intr-un tab (unul care lipseste e nou).  
 Taste: Ctrl+S salveaza (cere un nume pentru un fisier nou), Ctrl+O deschide, Ctrl+N tab nou,  
 Ctrl+T tab-ul urmator, Ctrl+W inchide tab-ul, Ctrl+F cauta (Enter = urmatorul),  
 Ctrl+H inlocuieste (Enter = urmatorul, Ctrl+A = toate), Ctrl+G du-te la randul...,  
 Ctrl+R rezumatul fisierului salvat cu Kronos (fereastra lui), Ctrl+Q iesire (de doua ori daca ceva nu e salvat).  
-Culori pentru Rust si Markdown. Fisiere UTF-8, cel mult 1 MiB.  
+Culori pentru Rust, Python si Markdown. Fisiere UTF-8, cel mult 1 MiB.  
+Pentru cod: Ctrl+B arborele proiectului (Dreapta/Stanga deschide si inchide un dosar, Enter deschide fisierul),  
+Ctrl+E cauta in toate fisierele proiectului (Enter deschide fisierul la randul gasit),  
+Ctrl+D arata ce s-a schimbat fata de fisierul salvat (randurile scoase cu rosu, cele noi cu verde).  
+Proiectul e dosarul de deasupra care are Cargo.toml, pyproject.toml, setup.py, .git sau .proiect;  
+altfel dosarul fisierului.  
 Deschide si Salveaza ca arata lista dosarului: Tab trece intre stick si disc, Sus/Jos alege,  
 Enter intra in dosar sau deschide; inceputul numelui scris alege randul; .. urca un dosar.  
 Cand salvezi peste un fisier, varianta lui de dinainte merge in cos (.cos/editor pe stick sau pe disc).  
@@ -439,7 +445,7 @@ Scrierea merge doar pe discurile marcate cu fisierul cyber.rw (niciodata pe disc
 ## Git: depozitele de cod, fara Windows
 
 Porneste: `git`  
-Cuvinte de cautare: git depozit commit status diff istorie ramuri versiuni cod proiecte
+Cuvinte de cautare: git depozit commit status diff istorie ramuri versiuni cod proiecte clone pull push github
 
 Lucrezi cu un depozit Git obisnuit (dosarul .git), acelasi pe stick, pe TUF si pe Windows.  
 Depozitele stau in /usb/proiecte/<nume>/; cu unul singur acolo, git il gaseste singur,  
@@ -450,8 +456,18 @@ altfel spui dosarul: git -C /usb/proiecte/<nume> <comanda>.
   git commit -m "mesaj"         salveaza indexul ca un commit pe ramura curenta  
   git log [-n N] [--scurt]      istoria, cele mai noi sus; git show <commit>; git ramuri  
   git init <dosar>              un depozit nou, ramura main  
+  git ramura-noua os/<nume>     o ramura noua la commit-ul curent; treci pe ea  
 Autorul commit-urilor vine din setari: git_autor = "Nume <email>" (il scrie Adrian).  
-Inca fara retea: clone / pull / push vin mai tarziu (push doar pe ramurile permise, niciodata main).  
+Cu reteaua (doar https://, certificatul verificat):  
+  git clone <https://github.com/...> [dosar]   copia depozitului (fara dosar: /usb/proiecte/<nume>)  
+  git fetch           ramurile de pe server in origin/<ramura>  
+  git pull            ia ce e nou pe ramura curenta, doar inainte (fast-forward); refuza daca  
+                      ai schimbari nesalvate sau daca ramurile s-au despartit (uneste pe TUF)  
+  git push [ramura]   arata ce ar trimite; git push [ramura] --da trimite. Doar ramurile permise  
+                      (os/* implicit), niciodata main / master, niciodata force.  
+Tokenul: /usb/git.token, pus in seif (un token separat, doar pentru Git). Lista permisa:  
+/usb/config/git.conf (ramuri = os/* wip/*, depozite = https://github.com/Adriancu91/).  
+Fiecare push reusit se noteaza in .git/push-jurnal.txt al depozitului.  
 Fara unire, rebase sau stash: le faci pe TUF / Windows.  
 
 <a id="github"></a>
@@ -666,9 +682,10 @@ Ctrl+L = bara de adrese, Ctrl+D = semn, Backspace = inapoi. Pagina Acasa arata s
 File: cel mult 6, pe banda de sub adresa. Ctrl+T = fila noua, Ctrl+W = inchide fila,  
 Ctrl+J / Ctrl+K = fila urmatoare / anterioara. Clic pe fila o arata, clic pe x o inchide, + deschide una noua.  
 Clic dreapta pe o legatura o deschide intr-o fila noua.  
-Paginile au culorile, fundalurile, textul ingrosat, inclinat, subliniat sau centrat si tabelele pe coloane,  
-cum le-a scris autorul (CSS de baza). Un text pe care nu l-ai putea citi se arata in culoarea obisnuita.  
-Paginile moderne, facute cu CSS complicat si JavaScript, se arata ca text curat cu ceva culoare.  
+Clic pe o legatura o deschide; clic pe un camp scrie in el (Enter trimite formularul); clic pe buton trimite.  
+Paginile se deseneaza cu motorul nostru: HTML5, foile de stil ale paginii (si cele legate), litere de marimi  
+diferite (fontul Go), float-uri, pozitionare, tabele, liste si imaginile la locul lor.  
+Paginile foarte moderne (flexbox, grid, JavaScript) se vad deocamdata simplificat: le aduc treptele urmatoare.  
 Doar HTTPS cu certificat verificat (sau HTTP simplu); nu exista "continua oricum".  
 Fara JavaScript si fara parole salvate. Deocamdata nu foloseste cookie-uri (nici in memorie).  
 Descarcarile merg in /usb/primite (sau /disk/primite), cel mult 16 MiB,  
@@ -775,7 +792,7 @@ La DHCP poti alege doar serverul DNS (gol = cel dat de router). "Aplica" intreab
 apoi schimba acum si pastreaza alegerea pentru pornirea urmatoare (in setari, cheile retea*).  
 "Test conexiune" verifica pe rand: placa si adresa, ruta, serverul DNS, internetul (github.com, HTTPS),  
 si spune la fiecare pas ce sa verifici daca nu merge.  
-Tab = urmatorul camp, Enter = ping / aplica / test, Esc = iesire. Wi-Fi nu exista inca; merge cablul.  
+Tab = urmatorul camp, Enter = ping / aplica / test, Esc = iesire. Wi-Fi e in lucru (vezi pagina Wi-Fi); merge cablul.  
 
 ![Reteaua](../boot/initrd/ajutor/capturi/retea.png)
 
@@ -953,3 +970,18 @@ raport/test-pc-<data>-<nr>.txt. Daca exista retea si tokenul GitHub e pe stick,
 raportul pleaca si in hub, ca orice raport.  
 Din terminal: test-pc (sau test-pc --fara-hub). Pus in lista automata a stickului  
 (auto/teste.txt), ruleaza singur la pornire.  
+
+<a id="wifi"></a>
+## Wi-Fi
+
+Cuvinte de cautare: wifi wireless retea fara fir intel ax201 placa firmware scanare retele semnal canal
+
+Wi-Fi e inca in lucru: pentru internet merge cablul. Comenzile din terminal:  
+- "wifi identifica": gaseste placa Intel si citeste cateva registre. Nu scrie nimic in placa.  
+- "wifi porneste": porneste placa cu firmware-ul de pe stick si asteapta raspunsul ei ("ALIVE").  
+- "wifi scaneaza": porneste placa si asculta retelele din jur. Arata numele, canalul, semnalul si securitatea.  
+  Placa doar asculta, nu trimite nimic.  
+Inainte sa scrie ceva in placa, "porneste" si "scaneaza" iti cer sa scrii DA. Orice alt raspuns opreste, fara nicio scriere.  
+Firmware-ul il pui tu pe stick, in dosarul firmware, impreuna cu SUME.txt (suma SHA-256 a fisierului).  
+Fara suma potrivita, placa nu porneste.  
+La sfarsit placa se opreste singura. In rapoarte apar doar numarul retelelor si canalele, niciodata numele lor.  
