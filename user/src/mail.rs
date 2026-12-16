@@ -719,6 +719,8 @@ pub struct Outgoing<'a> {
     pub date: &'a str,
     /// 16 random bytes: the Message-ID and the boundary.
     pub random: [u8; 16],
+    /// The Message-ID answered (`<...>`), or empty: In-Reply-To and References (RFC 5322 3.6.4).
+    pub in_reply_to: &'a str,
 }
 
 /// A header value as RFC 2047 encoded words when it is not plain ASCII (each word <= 75 characters).
@@ -793,6 +795,11 @@ pub fn compose(o: &Outgoing) -> Result<Vec<u8>, String> {
     m.push_str(&format!("To: {}\r\n", o.to.iter().map(|t| t.trim()).collect::<Vec<_>>().join(",\r\n ")));
     m.push_str(&format!("Subject: {}\r\n", encode_words(o.subject.trim())));
     m.push_str(&format!("Message-ID: <{}@{}>\r\n", id, domain));
+    let answered = o.in_reply_to.trim();
+    if !answered.is_empty() {
+        no_breaks("scrisoarea la care raspunzi", answered)?;
+        m.push_str(&format!("In-Reply-To: {}\r\nReferences: {}\r\n", answered, answered));
+    }
     m.push_str("MIME-Version: 1.0\r\n");
     m.push_str("User-Agent: Cyber Universe OS email\r\n");
     let text_head = "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n";

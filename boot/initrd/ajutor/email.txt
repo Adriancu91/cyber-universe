@@ -4,6 +4,11 @@ program: email
 
 Citeste scrisorile din casuta postala (IMAP) si trimite scrisori (SMTP), cu atasamente. Legatura e mereu
 criptata (TLS 1.3, cu certificatul serverului verificat); fara criptare nu merge.
+Fereastra: "email" fara alte cuvinte. Lista scrisorilor (Enter sau un clic deschide una; Ctrl+N scrie;
+Ctrl+L reincarca), scrisoarea (Ctrl+R raspunde; Ctrl+S salveaza atasamentele in primite/; Ctrl+E o salveaza
+ca email/scrisoare-N.eml; Esc inapoi), scrierea (Catre, Subiect, Atasamente = cai separate prin virgula, textul;
+Tab trece la campul urmator; Ctrl+T trimite; Esc de doua ori renunta, iar ciorna ramane in email/ciorne/).
+Un fisier .eml se deschide din Fisiere (sau "email <fisier.eml>"), fara cont.
 Din terminal:
   email cont                       contul folosit (parola nu se arata niciodata)
   email lista [n]                  ultimele n scrisori (20 daca nu spui)
@@ -17,5 +22,5 @@ Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   utilizator = eu@gmail.com     nume = Numele Meu
 Parola sta in /usb/email.parola (un singur rand). La Gmail, Outlook si Yahoo trebuie o "parola de aplicatie",
 facuta din contul tau de pe site; parola obisnuita nu merge.
-Ce nu face (inca): fereastra cu lista de scrisori; alte dosare decat INBOX (scrie "dosar = ..." in cont);
+Ce nu face (inca): alte dosare decat INBOX (scrie "dosar = ..." in cont);
 porturile fara criptare de la inceput (143 / 587); stergerea scrisorilor. Scrisorile nu se marcheaza citite.

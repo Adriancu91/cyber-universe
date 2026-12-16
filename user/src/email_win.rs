@@ -1,0 +1,794 @@
+//! The e-mail window (P6-TUF-98, row 10 of the TUF lab queue, plan step 5.6), on top of `mail.rs` and the account of
+//! `email.rs`. Three views, one at a time over the whole window:
+//!   the list    the newest messages (Up / Down, Enter or a click opens one; Ctrl+N write, Ctrl+L reload, Esc close)
+//!   a message   headers, the text wrapped to the window, the attachments (Up / Down / Space scroll; Ctrl+R answer,
+//!               Ctrl+S save the attachments in <stick or disk>/primite, Ctrl+E save the message in
+//!               <stick or disk>/email/scrisoare-N.eml; Esc back)
+//!   writing     To, Subject, Attachments (paths, separated by commas), the text (Tab moves between them;
+//!               Ctrl+T send; Esc twice gives up and keeps the draft in <stick or disk>/email/ciorne)
+//! `email <file.eml>` opens a saved message straight away, without an account (Files opens `.eml` files this way).
+//! Nothing is ever written over an existing file, and the mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal.
+//! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
+
+use super::{Config, cut, fetch, imap_session, mail, read_attachments, read_file, send_message, short_date, size_text, write_new};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use cyber_user::gfx::{Canvas, Event, KEY_DELETE, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_RIGHT, KEY_UP, Window};
+use cyber_user::{error_text, println};
+
+const W: usize = 960;
+const H: usize = 640;
+/// The bar with the title and the buttons.
+const TOP: usize = 40;
+const BAR_Y: usize = H - 26;
+const LINE_H: usize = 22;
+const CHAR_W: usize = 12;
+const COLS: usize = (W - 24) / CHAR_W;
+const ROW_H: usize = 48;
+const LIST_ROWS: usize = (BAR_Y - TOP) / ROW_H;
+const TEXT_ROWS: usize = (BAR_Y - TOP - 8) / LINE_H;
+/// How many of the newest messages are listed.
+const SHOWN: u32 = 50;
+/// The writing view: the three one-line fields, then the text.
+const FIELD_H: usize = 30;
+const LABEL_W: usize = 150;
+const ED_Y: usize = TOP + 10 + 3 * FIELD_H + 10;
+const ED_ROWS: usize = (BAR_Y - ED_Y - 4) / LINE_H;
+
+const BG: u32 = 0x00_FA_FB_FD;
+const HEAD_BG: u32 = 0x00_1F_3A_5F;
+const HEAD_TEXT: u32 = 0x00_FF_FF_FF;
+const BUTTON: u32 = 0x00_2E_6F_B0;
+const TEXT: u32 = 0x00_20_20_20;
+const SOFT: u32 = 0x00_60_6C_78;
+const SEL: u32 = 0x00_D6_E6_F7;
+const LINE: u32 = 0x00_DD_E2_E8;
+const QUOTE: u32 = 0x00_3A_7D_44;
+const FIELD_BG: u32 = 0x00_FF_FF_FF;
+const FOCUS: u32 = 0x00_2E_6F_B0;
+const CURSOR: u32 = 0x00_C0_30_30;
+const BAR: u32 = 0x00_E2_E7_EC;
+const ERROR: u32 = 0x00_B0_20_20;
+
+static mut PIXELS: [u32; W * H] = [0; W * H];
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    List,
+    Read,
+    Write,
+}
+
+/// What is being written.
+struct Draft {
+    /// To, Subject, Attachments.
+    fields: [Vec<char>; 3],
+    lines: Vec<Vec<char>>,
+    /// 0..=2 the fields, 3 the text.
+    focus: usize,
+    row: usize,
+    col: usize,
+    top: usize,
+    in_reply_to: String,
+    esc_once: bool,
+}
+
+impl Draft {
+    fn new() -> Draft {
+        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), esc_once: false }
+    }
+
+    fn text(&self) -> String {
+        let mut s = String::new();
+        for (i, l) in self.lines.iter().enumerate() {
+            if i > 0 {
+                s.push('\n');
+            }
+            s.extend(l.iter());
+        }
+        s
+    }
+
+    fn is_empty(&self) -> bool {
+        self.fields.iter().all(|f| f.is_empty()) && self.lines.iter().all(|l| l.is_empty())
+    }
+}
+
+struct App {
+    conf: Result<Config, String>,
+    view: View,
+    /// The view before writing (Esc goes back there).
+    before: View,
+    list: Vec<mail::Summary>,
+    total: u32,
+    sel: usize,
+    top: usize,
+    /// The open message: its number (0 = a file), the raw bytes, what is shown.
+    number: u32,
+    raw: Vec<u8>,
+    msg: Option<mail::Message>,
+    lines: Vec<(String, u32)>,
+    scroll: usize,
+    /// Opened on a file: Esc in the message closes the window.
+    from_file: bool,
+    draft: Draft,
+    status: String,
+    error: bool,
+    win: Window,
+    c: Canvas<'static>,
+}
+
+/// The stick when it is there, else the disk.
+fn root() -> &'static str {
+    if cyber_user::fs_space("/usb").is_ok() { "/usb" } else { "/disk" }
+}
+
+fn ensure_dir(dir: &str) -> Result<(), String> {
+    if cyber_user::stat(dir) == cyber_user::E_NOT_FOUND {
+        let r = cyber_user::create(dir, true);
+        if r < 0 {
+            return Err(format!("{}: {}", dir, error_text(r)));
+        }
+    }
+    Ok(())
+}
+
+/// `text` broken into lines of at most `cols` characters, at spaces where it can.
+fn wrap(text: &str, cols: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut rest: Vec<char> = line.trim_end_matches('\r').replace('\t', "    ").chars().collect();
+        while rest.len() > cols {
+            let cut_at = rest[..=cols].iter().rposition(|&c| c == ' ').filter(|&p| p > cols / 3).unwrap_or(cols);
+            out.push(rest[..cut_at].iter().collect());
+            let skip = if rest.get(cut_at) == Some(&' ') { cut_at + 1 } else { cut_at };
+            rest.drain(..skip);
+        }
+        out.push(rest.into_iter().collect());
+    }
+    out
+}
+
+/// A header of the raw message, as written (e.g. a Message-ID).
+fn raw_header(m: &mail::Message, name: &str) -> String {
+    m.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()).unwrap_or_default()
+}
+
+impl App {
+    fn say(&mut self, s: String, error: bool) {
+        println!("email: fereastra: {}", s);
+        self.status = s;
+        self.error = error;
+    }
+
+    /// Shows `what` in the status bar before a slow step (the network).
+    fn busy(&mut self, what: &str) {
+        self.status = what.to_string();
+        self.error = false;
+        self.draw();
+    }
+
+    fn load_list(&mut self) {
+        if let Err(e) = &self.conf {
+            let e = e.clone();
+            self.say(e, true);
+            return;
+        }
+        self.busy("Se incarca lista...");
+        let Ok(conf) = &self.conf else { return };
+        let r = imap_session(conf, |imap| {
+            let total = imap.exists;
+            let first = if total > SHOWN { total - SHOWN + 1 } else { 1 };
+            let mut l = if total == 0 { Vec::new() } else { imap.summaries(first, total)? };
+            l.reverse();
+            Ok((total, l))
+        });
+        match r {
+            Ok((total, l)) => {
+                let folder = self.conf.as_ref().map(|c| c.folder.clone()).unwrap_or_default();
+                self.total = total;
+                self.list = l;
+                self.sel = 0;
+                self.top = 0;
+                self.say(format!("{} scrisori in {}", total, folder), false);
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    fn show(&mut self, raw: Vec<u8>) {
+        let m = mail::parse(&raw);
+        let mut lines: Vec<(String, u32)> = Vec::new();
+        for (label, v) in [("De la:   ", &m.from), ("Catre:   ", &m.to), ("Cc:      ", &m.cc), ("Data:    ", &m.date), ("Subiect: ", &m.subject)] {
+            if !v.is_empty() || label.starts_with("De") || label.starts_with("Sub") {
+                for (i, l) in wrap(&format!("{}{}", label, v), COLS).into_iter().enumerate() {
+                    lines.push((if i == 0 { l } else { format!("         {}", l) }, SOFT));
+                }
+            }
+        }
+        if !m.attachments.is_empty() {
+            lines.push((format!("Atasamente: {} (Ctrl+S le salveaza)", m.attachments.len()), SOFT));
+            for (i, a) in m.attachments.iter().enumerate() {
+                lines.push((cut(&format!("  [{}] {} ({}, {})", i + 1, a.name, a.ctype, size_text(a.data.len() as u64)), COLS), SOFT));
+            }
+        }
+        lines.push((String::new(), TEXT));
+        for l in wrap(m.text.trim_end(), COLS) {
+            let colour = if l.starts_with('>') { QUOTE } else { TEXT };
+            lines.push((l, colour));
+        }
+        if m.from_html {
+            lines.push((String::new(), TEXT));
+            lines.push(("(textul vine din HTML, fara aspectul lui)".to_string(), SOFT));
+        }
+        self.lines = lines;
+        self.scroll = 0;
+        self.raw = raw;
+        self.msg = Some(m);
+        self.view = View::Read;
+    }
+
+    fn open_selected(&mut self) {
+        let Some(n) = self.list.get(self.sel).map(|s| s.number) else { return };
+        if self.conf.is_err() {
+            return;
+        }
+        self.busy("Se deschide scrisoarea...");
+        let Ok(conf) = &self.conf else { return };
+        match fetch(conf, n) {
+            Ok(raw) => {
+                self.number = n;
+                self.show(raw);
+                let subject = self.msg.as_ref().map(|m| m.subject.clone()).unwrap_or_default();
+                let atts = self.msg.as_ref().map_or(0, |m| m.attachments.len());
+                self.say(format!("scrisoarea {}: {} ({} atasamente)", n, subject, atts), false);
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    fn save_attachments(&mut self) {
+        let Some(m) = &self.msg else { return };
+        if m.attachments.is_empty() {
+            self.say("scrisoarea nu are atasamente".to_string(), false);
+            return;
+        }
+        let dir = format!("{}/primite", root());
+        if let Err(e) = ensure_dir(&dir) {
+            self.say(e, true);
+            return;
+        }
+        let (mut saved, mut problems) = (0, Vec::new());
+        for a in &m.attachments {
+            let path = format!("{}/{}", dir, a.name);
+            match write_new(&path, &a.data) {
+                Ok(()) => saved += 1,
+                Err(e) => problems.push(e),
+            }
+        }
+        let _ = cyber_user::sync(&dir);
+        if problems.is_empty() {
+            self.say(format!("{} atasamente salvate in {}", saved, dir), false);
+        } else {
+            self.say(format!("{} salvate in {}; {}", saved, dir, problems.join("; ")), true);
+        }
+    }
+
+    fn save_message(&mut self) {
+        if self.number == 0 {
+            self.say("scrisoarea e deja un fisier".to_string(), false);
+            return;
+        }
+        let dir = format!("{}/email", root());
+        if let Err(e) = ensure_dir(&dir) {
+            self.say(e, true);
+            return;
+        }
+        let path = format!("{}/scrisoare-{}.eml", dir, self.number);
+        match write_new(&path, &self.raw) {
+            Ok(()) => {
+                let _ = cyber_user::sync(&path);
+                self.say(format!("salvata in {}", path), false)
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    fn write_new_draft(&mut self) {
+        self.before = if self.view == View::Write { self.before } else { self.view };
+        self.draft = Draft::new();
+        self.view = View::Write;
+        self.status = "Tab: campul urmator  Ctrl+T: trimite  Esc: renunta".to_string();
+        self.error = false;
+    }
+
+    fn answer(&mut self) {
+        let Some(m) = &self.msg else { return };
+        let mut d = Draft::new();
+        let reply_to = raw_header(m, "reply-to");
+        let to = if reply_to.is_empty() { m.from.clone() } else { mail::decode_words(&reply_to) };
+        d.fields[0] = to.chars().collect();
+        let subject = if m.subject.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) { m.subject.clone() } else { format!("Re: {}", m.subject) };
+        d.fields[1] = subject.chars().collect();
+        d.in_reply_to = raw_header(m, "message-id");
+        let mut lines: Vec<Vec<char>> = alloc::vec![Vec::new(), Vec::new()];
+        lines.push(format!("{}, {} a scris:", m.date, m.from).chars().collect());
+        for l in m.text.trim_end().lines().take(500) {
+            let l = l.trim_end_matches('\r');
+            lines.push(if l.is_empty() { ">".chars().collect() } else { format!("> {}", l).chars().collect() });
+        }
+        d.lines = lines;
+        d.focus = 3;
+        self.before = self.view;
+        self.draft = d;
+        self.view = View::Write;
+        self.say(format!("raspuns catre {}", to), false);
+    }
+
+    fn send(&mut self) {
+        if let Err(e) = &self.conf {
+            let e = e.clone();
+            self.say(e, true);
+            return;
+        }
+        let to: String = self.draft.fields[0].iter().collect();
+        let subject: String = self.draft.fields[1].iter().collect();
+        let files: String = self.draft.fields[2].iter().collect();
+        if to.trim().is_empty() {
+            self.say("lipseste destinatarul (Catre)".to_string(), true);
+            return;
+        }
+        let paths: Vec<&str> = files.split(',').map(|f| f.trim()).filter(|f| !f.is_empty()).collect();
+        let atts = match read_attachments(&paths) {
+            Ok(a) => a,
+            Err(e) => {
+                self.say(e, true);
+                return;
+            }
+        };
+        let text = self.draft.text();
+        let in_reply_to = self.draft.in_reply_to.clone();
+        self.busy("Se trimite...");
+        let Ok(conf) = &self.conf else { return };
+        match send_message(conf, &to, &subject, &text, &atts, &in_reply_to) {
+            Ok(s) => {
+                self.say(s, false);
+                self.draft = Draft::new();
+                self.view = if self.from_file { View::Read } else { View::List };
+                if !self.from_file {
+                    let sent = self.status.clone();
+                    self.load_list();
+                    if !self.error {
+                        self.status = format!("{}; {}", sent, self.status);
+                    }
+                }
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    /// Esc while writing: the first warns, the second keeps the draft as a file and goes back.
+    fn give_up(&mut self) {
+        if self.draft.is_empty() {
+            self.view = self.before;
+            return;
+        }
+        let dir = format!("{}/email/ciorne", root());
+        if !self.draft.esc_once {
+            self.draft.esc_once = true;
+            self.say(format!("Esc inca o data: renunti; ciorna ramane in {}", dir), false);
+            return;
+        }
+        let d = &self.draft;
+        let text = format!(
+            "Catre: {}\nSubiect: {}\nAtasamente: {}\n\n{}\n",
+            d.fields[0].iter().collect::<String>(),
+            d.fields[1].iter().collect::<String>(),
+            d.fields[2].iter().collect::<String>(),
+            d.text()
+        );
+        let r = ensure_dir(&format!("{}/email", root())).and_then(|_| ensure_dir(&dir)).and_then(|_| {
+            let name = (1..10000).map(|n| format!("{}/ciorna-{:03}.txt", dir, n)).find(|p| cyber_user::stat(p) == cyber_user::E_NOT_FOUND).ok_or("prea multe ciorne")?;
+            write_new(&name, text.as_bytes())?;
+            let _ = cyber_user::sync(&name);
+            Ok(name)
+        });
+        match r {
+            Ok(name) => {
+                self.say(format!("ciorna pastrata in {}", name), false);
+                self.draft = Draft::new();
+                self.view = self.before;
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    /// The buttons of the bar of each view: (label, the Ctrl letter it stands for; 'b' = back).
+    fn buttons(&self) -> &'static [(&'static str, char)] {
+        match self.view {
+            View::List => &[("Scrie", 'n'), ("Reincarca", 'l')],
+            View::Read => &[("Inapoi", 'b'), ("Raspunde", 'r'), ("Atasamente", 's'), ("Salveaza", 'e')],
+            View::Write => &[("Renunta", 'b'), ("Trimite", 't')],
+        }
+    }
+
+    /// The x where each button starts, from the right edge.
+    fn button_xs(&self) -> Vec<(usize, usize, &'static str, char)> {
+        let mut x = W - 8;
+        let mut out = Vec::new();
+        for &(label, k) in self.buttons().iter().rev() {
+            let w = label.chars().count() * CHAR_W + 16;
+            x -= w;
+            out.push((x, w, label, k));
+            x -= 8;
+        }
+        out
+    }
+
+    /// Returns false when the window should close.
+    fn ctrl(&mut self, k: char) -> bool {
+        if self.view == View::Write && k != 'b' {
+            self.draft.esc_once = false;
+        }
+        match (self.view, k) {
+            (_, 'n') => self.write_new_draft(),
+            (View::List, 'l') => self.load_list(),
+            (View::Read, 'r') => self.answer(),
+            (View::Read, 's') => self.save_attachments(),
+            (View::Read, 'e') => self.save_message(),
+            (View::Read, 'b') => {
+                if self.from_file {
+                    return false;
+                }
+                self.view = View::List;
+            }
+            (View::Write, 't') => self.send(),
+            (View::Write, 'b') => self.give_up(),
+            _ => {}
+        }
+        true
+    }
+
+    /// Returns false when the window should close.
+    fn key(&mut self, k: char) -> bool {
+        match self.view {
+            View::List => match k {
+                '\u{1b}' => return false,
+                KEY_UP if self.sel > 0 => self.sel -= 1,
+                KEY_DOWN if self.sel + 1 < self.list.len() => self.sel += 1,
+                KEY_HOME => self.sel = 0,
+                KEY_END => self.sel = self.list.len().saturating_sub(1),
+                '\n' => self.open_selected(),
+                _ => {}
+            },
+            View::Read => {
+                let last = self.lines.len().saturating_sub(TEXT_ROWS);
+                match k {
+                    '\u{1b}' | '\u{8}' => return self.ctrl('b'),
+                    KEY_UP => self.scroll = self.scroll.saturating_sub(1),
+                    KEY_DOWN => self.scroll = (self.scroll + 1).min(last),
+                    ' ' => self.scroll = (self.scroll + TEXT_ROWS - 1).min(last),
+                    KEY_HOME => self.scroll = 0,
+                    KEY_END => self.scroll = last,
+                    _ => {}
+                }
+            }
+            View::Write => {
+                if k == '\u{1b}' {
+                    self.give_up();
+                } else {
+                    self.draft.esc_once = false;
+                    self.edit(k);
+                }
+            }
+        }
+        true
+    }
+
+    fn edit(&mut self, k: char) {
+        let d = &mut self.draft;
+        if k == '\t' {
+            d.focus = (d.focus + 1) % 4;
+            return;
+        }
+        if d.focus < 3 {
+            let f = &mut d.fields[d.focus];
+            match k {
+                '\n' | KEY_DOWN => d.focus += 1,
+                KEY_UP if d.focus > 0 => d.focus -= 1,
+                '\u{8}' => {
+                    f.pop();
+                }
+                c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) && f.len() < 1000 => f.push(c),
+                _ => {}
+            }
+            return;
+        }
+        let len = d.lines[d.row].len();
+        match k {
+            '\n' => {
+                let rest = d.lines[d.row].split_off(d.col);
+                d.row += 1;
+                d.lines.insert(d.row, rest);
+                d.col = 0;
+            }
+            '\u{8}' => {
+                if d.col > 0 {
+                    d.col -= 1;
+                    d.lines[d.row].remove(d.col);
+                } else if d.row > 0 {
+                    let cur = d.lines.remove(d.row);
+                    d.row -= 1;
+                    d.col = d.lines[d.row].len();
+                    d.lines[d.row].extend(cur);
+                }
+            }
+            KEY_DELETE => {
+                if d.col < len {
+                    d.lines[d.row].remove(d.col);
+                } else if d.row + 1 < d.lines.len() {
+                    let next = d.lines.remove(d.row + 1);
+                    d.lines[d.row].extend(next);
+                }
+            }
+            KEY_LEFT => {
+                if d.col > 0 {
+                    d.col -= 1;
+                } else if d.row > 0 {
+                    d.row -= 1;
+                    d.col = d.lines[d.row].len();
+                }
+            }
+            KEY_RIGHT => {
+                if d.col < len {
+                    d.col += 1;
+                } else if d.row + 1 < d.lines.len() {
+                    d.row += 1;
+                    d.col = 0;
+                }
+            }
+            KEY_UP => {
+                if d.row > 0 {
+                    d.row -= 1;
+                    d.col = d.col.min(d.lines[d.row].len());
+                } else {
+                    d.focus = 2;
+                }
+            }
+            KEY_DOWN if d.row + 1 < d.lines.len() => {
+                d.row += 1;
+                d.col = d.col.min(d.lines[d.row].len());
+            }
+            KEY_HOME => d.col = 0,
+            KEY_END => d.col = len,
+            c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) && len < 1000 && d.lines.len() < 5000 => {
+                d.lines[d.row].insert(d.col, c);
+                d.col += 1;
+            }
+            _ => {}
+        }
+    }
+
+    /// Returns false when the window should close.
+    fn click(&mut self, x: usize, y: usize) -> bool {
+        if y < TOP {
+            if let Some(&(_, _, _, k)) = self.button_xs().iter().find(|(bx, w, _, _)| (*bx..bx + w).contains(&x)) {
+                return self.ctrl(k);
+            }
+            return true;
+        }
+        match self.view {
+            View::List if y < BAR_Y => {
+                let i = self.top + (y - TOP) / ROW_H;
+                if i < self.list.len() {
+                    self.sel = i;
+                    self.open_selected();
+                }
+            }
+            View::Write if y < ED_Y => {
+                let f = (y - TOP - 10) / FIELD_H;
+                if f < 3 {
+                    self.draft.focus = f;
+                }
+            }
+            View::Write if y < BAR_Y => {
+                let d = &mut self.draft;
+                d.focus = 3;
+                let row = d.top + (y - ED_Y) / LINE_H;
+                if row < d.lines.len() {
+                    d.row = row;
+                    d.col = (x.saturating_sub(12) / CHAR_W).min(d.lines[row].len());
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn draw(&mut self) {
+        let buttons = self.button_xs();
+        let c = &mut self.c;
+        c.fill(0, 0, W, H, BG);
+        c.fill(0, 0, W, TOP, HEAD_BG);
+        let title = match self.view {
+            View::List => match &self.conf {
+                Ok(conf) => format!("E-mail  {}", cut(if conf.me.is_empty() { &conf.user } else { &conf.me }, 34)),
+                Err(_) => "E-mail".to_string(),
+            },
+            View::Read => cut(self.msg.as_ref().map_or("", |m| &m.subject), 40),
+            View::Write => "Scrisoare noua".to_string(),
+        };
+        c.text(12, 10, &title, HEAD_TEXT, 2);
+        for &(bx, w, label, _) in &buttons {
+            c.fill(bx, 7, w, TOP - 14, BUTTON);
+            c.text(bx + 8, 10, label, HEAD_TEXT, 2);
+        }
+        match self.view {
+            View::List => self.draw_list(),
+            View::Read => self.draw_message(),
+            View::Write => self.draw_write(),
+        }
+        let c = &mut self.c;
+        c.fill(0, BAR_Y, W, H - BAR_Y, BAR);
+        let help = match self.view {
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+L reincarca  Esc inchide",
+            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Esc inapoi",
+            View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)",
+        };
+        c.text(8, BAR_Y + 3, help, SOFT, 1);
+        let status: String = self.status.chars().take(150).collect();
+        c.text(8, BAR_Y + 14, &status, if self.error { ERROR } else { TEXT }, 1);
+        self.win.present_all(&self.c);
+    }
+
+    fn draw_list(&mut self) {
+        if self.sel < self.top {
+            self.top = self.sel;
+        }
+        if self.sel >= self.top + LIST_ROWS {
+            self.top = self.sel + 1 - LIST_ROWS;
+        }
+        let c = &mut self.c;
+        if self.list.is_empty() {
+            let msg = match &self.conf {
+                Err(_) => "Nu am gasit contul: puneti /usb/email.conf si /usb/email.parola (ajutor email).",
+                Ok(_) if self.error => "Lista nu s-a incarcat (motivul e jos). Ctrl+L incearca din nou.",
+                Ok(_) => "Nicio scrisoare.",
+            };
+            c.text(12, TOP + 20, msg, SOFT, 1);
+            return;
+        }
+        for (i, s) in self.list.iter().enumerate().skip(self.top).take(LIST_ROWS) {
+            let y = TOP + (i - self.top) * ROW_H;
+            if i == self.sel {
+                c.fill(0, y, W, ROW_H - 1, SEL);
+            }
+            let right = format!("{}  {}", short_date(&s.date), size_text(s.size));
+            let rw = right.chars().count() * 6;
+            c.text(W - 12 - rw, y + 8, &right, SOFT, 1);
+            c.text(12, y + 4, &cut(if s.from.is_empty() { "(fara expeditor)" } else { &s.from }, (W - 36 - rw) / CHAR_W), TEXT, 2);
+            c.text(12, y + 26, &cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, COLS), SOFT, 2);
+            c.fill(0, y + ROW_H - 1, W, 1, LINE);
+        }
+    }
+
+    fn draw_message(&mut self) {
+        let c = &mut self.c;
+        for (i, (l, colour)) in self.lines.iter().enumerate().skip(self.scroll).take(TEXT_ROWS) {
+            let y = TOP + 8 + (i - self.scroll) * LINE_H;
+            c.text(12, y + 2, l, *colour, 2);
+        }
+        if self.lines.len() > TEXT_ROWS {
+            let h = BAR_Y - TOP - 8;
+            let bar = (h * TEXT_ROWS / self.lines.len()).max(12);
+            let at = (h - bar) * self.scroll / self.lines.len().saturating_sub(TEXT_ROWS).max(1);
+            c.fill(W - 6, TOP + 4 + at, 4, bar, LINE);
+        }
+    }
+
+    fn draw_write(&mut self) {
+        let d = &mut self.draft;
+        if d.row < d.top {
+            d.top = d.row;
+        }
+        if d.row >= d.top + ED_ROWS {
+            d.top = d.row + 1 - ED_ROWS;
+        }
+        let c = &mut self.c;
+        let fcols = (W - LABEL_W - 24) / CHAR_W;
+        for (i, label) in ["Catre:", "Subiect:", "Atasamente:"].iter().enumerate() {
+            let y = TOP + 10 + i * FIELD_H;
+            c.text(12, y + 6, label, SOFT, 2);
+            c.fill(LABEL_W, y, W - LABEL_W - 12, FIELD_H - 4, if d.focus == i { FOCUS } else { LINE });
+            c.fill(LABEL_W + 2, y + 2, W - LABEL_W - 16, FIELD_H - 8, FIELD_BG);
+            let f = &d.fields[i];
+            let skip = f.len().saturating_sub(fcols - 1);
+            let shown: String = f.iter().skip(skip).collect();
+            if shown.is_empty() && i == 2 && d.focus != 2 {
+                c.text(LABEL_W + 8, y + 9, "(cai de fisiere, separate prin virgula)", SOFT, 1);
+            }
+            let w = c.text(LABEL_W + 8, y + 5, &shown, TEXT, 2);
+            if d.focus == i {
+                c.fill(LABEL_W + 8 + w, y + 4, 2, FIELD_H - 12, CURSOR);
+            }
+        }
+        c.fill(8, ED_Y - 4, W - 16, BAR_Y - ED_Y, if d.focus == 3 { FOCUS } else { LINE });
+        c.fill(10, ED_Y - 2, W - 20, BAR_Y - ED_Y - 4, FIELD_BG);
+        let cols = (W - 28) / CHAR_W;
+        let left = d.col.saturating_sub(cols - 1);
+        for (i, line) in d.lines.iter().enumerate().skip(d.top).take(ED_ROWS) {
+            let y = ED_Y + (i - d.top) * LINE_H;
+            let start = if i == d.row { left } else { 0 };
+            let shown: String = line.iter().skip(start).take(cols).collect();
+            let colour = if line.first() == Some(&'>') { QUOTE } else { TEXT };
+            c.text(14, y + 2, &shown, colour, 2);
+            if i == d.row && d.focus == 3 {
+                c.fill(14 + (d.col - start) * CHAR_W, y, 2, LINE_H - 2, CURSOR);
+            }
+        }
+    }
+}
+
+/// The window: the list of the account, or one saved message (`file`).
+pub fn run(file: Option<&str>) -> i64 {
+    let win = match Window::open("E-mail", W, H) {
+        Ok(w) => w,
+        Err(e) => {
+            println!("email: nu pot deschide fereastra ({})", error_text(e));
+            return 1;
+        }
+    };
+    // SAFETY: one thread; the only reference to PIXELS, kept by the app for the whole run.
+    let c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+    let mut app = App {
+        conf: super::config(),
+        view: View::List,
+        before: View::List,
+        list: Vec::new(),
+        total: 0,
+        sel: 0,
+        top: 0,
+        number: 0,
+        raw: Vec::new(),
+        msg: None,
+        lines: Vec::new(),
+        scroll: 0,
+        from_file: file.is_some(),
+        draft: Draft::new(),
+        status: String::new(),
+        error: false,
+        win,
+        c,
+    };
+    match file {
+        Some(path) => match read_file(path, mail::MAX_MESSAGE) {
+            Ok(raw) => {
+                app.show(raw);
+                let subject = app.msg.as_ref().map(|m| m.subject.clone()).unwrap_or_default();
+                app.say(format!("{}: {}", path, subject), false);
+            }
+            Err(e) => {
+                println!("email: {}", e);
+                return 1;
+            }
+        },
+        None => app.load_list(),
+    }
+    app.draw();
+    loop {
+        let go_on = match app.win.wait_event() {
+            None => break,
+            Some(Event::Key(k)) => app.key(k),
+            Some(Event::Ctrl(k)) => app.ctrl(k),
+            Some(Event::Click { x, y, buttons }) if buttons & 1 != 0 => app.click(x, y),
+            Some(_) => continue,
+        };
+        if !go_on {
+            break;
+        }
+        app.draw();
+    }
+    println!("email: fereastra inchisa");
+    0
+}

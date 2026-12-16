@@ -19,6 +19,8 @@ extern crate alloc;
 
 #[path = "../mail.rs"]
 mod mail;
+#[path = "../email_win.rs"]
+mod win;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -283,16 +285,8 @@ fn save_attachments(c: &Config, n: u32, dir: &str) -> Result<bool, String> {
     Ok(all)
 }
 
-fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) -> Result<(), String> {
-    if c.smtp.is_empty() {
-        return Err(format!("{}: lipseste smtp", c.file));
-    }
-    if c.me.is_empty() {
-        return Err(format!("{}: lipseste adresa_mea", c.file));
-    }
-    let to: Vec<String> = to.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-    let text = read_file(text_file, 1024 * 1024)?;
-    let text = core::str::from_utf8(&text).map_err(|_| format!("{}: nu e text UTF-8", text_file))?;
+/// The attachments named by `files`, read whole (their total under 3/4 of the largest message).
+fn read_attachments(files: &[&str]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut atts: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total = 0;
     for f in files {
@@ -303,6 +297,18 @@ fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) ->
         }
         atts.push((f.rsplit('/').next().unwrap_or(f).to_string(), d));
     }
+    Ok(atts)
+}
+
+/// Composes and sends one message; returns the line that says what was sent.
+fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String, Vec<u8>)], in_reply_to: &str) -> Result<String, String> {
+    if c.smtp.is_empty() {
+        return Err(format!("{}: lipseste smtp", c.file));
+    }
+    if c.me.is_empty() {
+        return Err(format!("{}: lipseste adresa_mea", c.file));
+    }
+    let to: Vec<String> = to.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
     let Some(t) = cyber_user::time() else { return Err("ceasul nu e disponibil".to_string()) };
     let mut sbuf = [0u8; 4096];
     let settings = cyber_user::settings::read(&mut sbuf);
@@ -316,7 +322,7 @@ fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) ->
         return Err("numere aleatoare indisponibile".to_string());
     }
     let from = if c.name.is_empty() { c.me.clone() } else { format!("{} <{}>", mail::encode_words(&c.name).replace("\r\n ", " "), c.me) };
-    let msg = mail::compose(&mail::Outgoing { from: &from, to: &to, subject, text, attachments: &atts, date: &date, random })?;
+    let msg = mail::compose(&mail::Outgoing { from: &from, to: &to, subject, text, attachments: atts, date: &date, random, in_reply_to })?;
     let pass = password(c)?;
     let mut buf = alloc::vec![0u8; cyber_tls::MIN_BUFFER];
     let conn = connect(&c.smtp, c.smtp_port, c.address.as_deref(), &mut buf)?;
@@ -324,7 +330,14 @@ fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) ->
     let r = smtp.send(&c.me, &to, &msg);
     smtp.quit();
     r?;
-    println!("email: trimis catre {} ({} atasamente, {})", to.join(", "), atts.len(), size_text(msg.len() as u64));
+    Ok(format!("trimis catre {} ({} atasamente, {})", to.join(", "), atts.len(), size_text(msg.len() as u64)))
+}
+
+fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) -> Result<(), String> {
+    let text = read_file(text_file, 1024 * 1024)?;
+    let text = core::str::from_utf8(&text).map_err(|_| format!("{}: nu e text UTF-8", text_file))?;
+    let atts = read_attachments(files)?;
+    println!("email: {}", send_message(c, to, subject, text, &atts, "")?);
     Ok(())
 }
 
@@ -336,10 +349,11 @@ fn usage() {
 
 fn main() -> i64 {
     let args: Vec<&str> = cyber_user::args().skip(1).collect();
-    let Some(&cmd) = args.first() else {
-        usage();
-        return 1;
-    };
+    // P6-TUF-98: no words = the window; one file = that saved message in the window.
+    let Some(&cmd) = args.first() else { return win::run(None) };
+    if args.len() == 1 && (cmd.contains('/') || cmd.ends_with(".eml")) {
+        return win::run(Some(cmd));
+    }
     // A .eml file read straight from the disk needs no account.
     if cmd == "citeste" && args.len() == 2 && args[1].parse::<u32>().is_err() {
         return match read_file(args[1], mail::MAX_MESSAGE) {
