@@ -1,0 +1,411 @@
+//! E-mail (P6-TUF-97, row 10 of the TUF lab queue, plan step 5.6): reading the mailbox over IMAP and sending over
+//! SMTP, both only through TLS 1.3 with the server certificate checked (https::open, roots in /etc/certs).
+//!   email cont                                     the account used (never the password)
+//!   email lista [n]                                the last n messages (20 by default)
+//!   email citeste <nr | fisier.eml>                headers, text and the list of attachments
+//!   email atasamente <nr> <dosar>                  saves the attachments (never over an existing file)
+//!   email salveaza <nr> <fisier.eml>               saves the whole message (never over an existing file)
+//!   email trimite <catre[,catre]> <subiect> <fisier-text> [atasament...]
+//! The account: /usb/email.conf (else /etc/email.conf), lines `name = value`: imap, imap_port (993), smtp,
+//! smtp_port (465), utilizator, adresa_mea, nume, adresa (connect there instead of resolving the names; the names must
+//! still match the certificates), dosar (INBOX), parola (the password file, /usb/email.parola by default: one line,
+//! never printed). The mailbox is opened read-only (EXAMINE, BODY.PEEK): nothing is marked, nothing is deleted.
+//! Exit code 0 when everything asked was done, otherwise 1. The protocols and MIME are in src/mail.rs.
+//! Inspiration (ideas only): command-line mail readers; the IETF RFCs named in mail.rs. No code from them.
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+#[path = "../mail.rs"]
+mod mail;
+#[path = "../email_win.rs"]
+mod win;
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use cyber_user::https::{self, Tcp};
+use cyber_user::{close, create, error_text, open, println, read, write};
+use cyber_tls::Tls;
+
+cyber_user::entry!(main);
+cyber_user::heap_mare!(4 * 1024 * 1024);
+
+struct Config {
+    imap: String,
+    imap_port: u16,
+    smtp: String,
+    smtp_port: u16,
+    user: String,
+    me: String,
+    name: String,
+    address: Option<String>,
+    folder: String,
+    password_file: String,
+    file: &'static str,
+}
+
+fn read_file(path: &str, max: usize) -> Result<Vec<u8>, String> {
+    let fd = open(path);
+    if fd < 0 {
+        return Err(format!("{}: {}", path, error_text(fd)));
+    }
+    let mut out = Vec::new();
+    let mut buf = alloc::vec![0u8; 64 * 1024];
+    loop {
+        let n = read(fd, &mut buf);
+        if n < 0 {
+            close(fd);
+            return Err(format!("{}: {}", path, error_text(n)));
+        }
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n as usize]);
+        if out.len() > max {
+            close(fd);
+            return Err(format!("{}: prea mare (peste {} MiB)", path, max >> 20));
+        }
+    }
+    close(fd);
+    Ok(out)
+}
+
+/// Writes a new file (refused when the name exists).
+fn write_new(path: &str, data: &[u8]) -> Result<(), String> {
+    if cyber_user::stat(path) != cyber_user::E_NOT_FOUND {
+        return Err(format!("{}: exista deja (nu scriu peste el)", path));
+    }
+    let r = create(path, false);
+    let fd = if r < 0 { r } else { open(path) };
+    if fd < 0 {
+        return Err(format!("{}: {}", path, error_text(fd)));
+    }
+    let n = write(fd as u64, data);
+    close(fd);
+    if n != data.len() as i64 {
+        return Err(format!("{}: scrierea nu a mers", path));
+    }
+    Ok(())
+}
+
+fn config() -> Result<Config, String> {
+    let mut c = Config {
+        imap: String::new(),
+        imap_port: 993,
+        smtp: String::new(),
+        smtp_port: 465,
+        user: String::new(),
+        me: String::new(),
+        name: String::new(),
+        address: None,
+        folder: "INBOX".to_string(),
+        password_file: "/usb/email.parola".to_string(),
+        file: "/usb/email.conf",
+    };
+    let text = match read_file(c.file, 16 * 1024) {
+        Ok(t) => t,
+        Err(_) => {
+            c.file = "/etc/email.conf";
+            read_file(c.file, 16 * 1024).map_err(|_| "nu am gasit contul: /usb/email.conf (vezi: ajutor email)".to_string())?
+        }
+    };
+    for line in core::str::from_utf8(&text).unwrap_or("").lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim().to_string());
+        if v.is_empty() {
+            continue;
+        }
+        match k {
+            "imap" => c.imap = v,
+            "imap_port" => c.imap_port = v.parse().map_err(|_| format!("{}: imap_port gresit", c.file))?,
+            "smtp" => c.smtp = v,
+            "smtp_port" => c.smtp_port = v.parse().map_err(|_| format!("{}: smtp_port gresit", c.file))?,
+            "utilizator" => c.user = v,
+            "adresa_mea" => c.me = v,
+            "nume" => c.name = v,
+            "adresa" => c.address = Some(v),
+            "dosar" => c.folder = v,
+            "parola" => c.password_file = v,
+            _ => println!("email: {}: nume necunoscut: {}", c.file, k),
+        }
+    }
+    if c.me.is_empty() && c.user.contains('@') {
+        c.me = c.user.clone();
+    }
+    if c.imap.is_empty() && c.smtp.is_empty() || c.user.is_empty() {
+        return Err(format!("{}: lipsesc imap / smtp sau utilizator", c.file));
+    }
+    Ok(c)
+}
+
+fn password(c: &Config) -> Result<String, String> {
+    let p = read_file(&c.password_file, 4096).map_err(|_| format!("nu am gasit parola: {} (un singur rand)", c.password_file))?;
+    let p = core::str::from_utf8(&p).map_err(|_| "parola nu e text UTF-8".to_string())?;
+    let p = p.lines().next().unwrap_or("").trim_end_matches('\r');
+    if p.is_empty() {
+        return Err(format!("{}: parola e goala", c.password_file));
+    }
+    Ok(p.to_string())
+}
+
+/// TLS under the protocols.
+struct TlsConn<'b> {
+    io: Tcp,
+    tls: Tls<'b>,
+}
+
+impl mail::Conn for TlsConn<'_> {
+    fn send(&mut self, data: &[u8]) -> Result<(), String> {
+        self.tls.send(&mut self.io, data).map_err(|e| format!("trimiterea pe TLS: {:?}", e))
+    }
+    fn recv(&mut self, buf: &mut [u8]) -> Result<usize, String> {
+        self.tls.recv(&mut self.io, buf).map_err(|e| format!("primirea pe TLS: {:?}", e))
+    }
+}
+
+fn connect<'b>(host: &str, port: u16, address: Option<&str>, buf: &'b mut [u8]) -> Result<TlsConn<'b>, String> {
+    let (io, tls) = https::open("email", host, port, address, buf).ok_or_else(|| format!("nu ma pot lega la {}:{}", host, port))?;
+    Ok(TlsConn { io, tls })
+}
+
+fn imap_session<T>(c: &Config, f: impl FnOnce(&mut mail::Imap<TlsConn>) -> Result<T, String>) -> Result<T, String> {
+    if c.imap.is_empty() {
+        return Err(format!("{}: lipseste imap", c.file));
+    }
+    let pass = password(c)?;
+    let mut buf = alloc::vec![0u8; cyber_tls::MIN_BUFFER];
+    let conn = connect(&c.imap, c.imap_port, c.address.as_deref(), &mut buf)?;
+    let mut imap = mail::Imap::start(conn)?;
+    imap.login(&c.user, &pass)?;
+    imap.examine(&c.folder)?;
+    let r = f(&mut imap);
+    imap.logout();
+    r
+}
+
+fn size_text(n: u64) -> String {
+    if n < 1024 { format!("{} o", n) } else if n < 1024 * 1024 { format!("{} KiB", n.div_ceil(1024)) } else { format!("{} MiB", n.div_ceil(1024 * 1024)) }
+}
+
+/// "Wed, 16 Dec 2026 10:00:00 +0200" -> "16 Dec 2026 10:00".
+fn short_date(d: &str) -> String {
+    let d = d.split_once(", ").map(|(_, r)| r).unwrap_or(d);
+    let mut w = d.split_whitespace();
+    let parts: Vec<&str> = w.by_ref().take(4).collect();
+    if parts.len() == 4 {
+        format!("{} {} {} {}", parts[0], parts[1], parts[2], parts[3].get(..5).unwrap_or(parts[3]))
+    } else {
+        d.to_string()
+    }
+}
+
+fn cut(s: &str, n: usize) -> String {
+    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n - 1).chain(core::iter::once('~')).collect() }
+}
+
+fn number(s: &str) -> Result<u32, String> {
+    s.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(|| format!("numarul scrisorii nu e bun: {}", s))
+}
+
+fn list(c: &Config, n: u32) -> Result<(), String> {
+    imap_session(c, |imap| {
+        let total = imap.exists;
+        println!("email: {} scrisori in {}", total, c.folder);
+        let first = if total > n { total - n + 1 } else { 1 };
+        for s in imap.summaries(first, total)?.iter().rev() {
+            println!("{:>5}  {}  {}  --  {}  ({})", s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size));
+        }
+        Ok(())
+    })
+}
+
+fn show(raw: &[u8]) {
+    let m = mail::parse(raw);
+    println!("De la:   {}", m.from);
+    println!("Catre:   {}", m.to);
+    if !m.cc.is_empty() {
+        println!("Cc:      {}", m.cc);
+    }
+    println!("Data:    {}", m.date);
+    println!("Subiect: {}", m.subject);
+    println!();
+    for l in m.text.trim_end().lines() {
+        println!("{}", l.trim_end_matches('\r'));
+    }
+    if m.from_html {
+        println!("(textul vine din HTML, fara aspectul lui)");
+    }
+    println!();
+    println!("atasamente: {}", m.attachments.len());
+    for (i, a) in m.attachments.iter().enumerate() {
+        println!("  [{}] {} ({}, {})", i + 1, a.name, a.ctype, size_text(a.data.len() as u64));
+    }
+}
+
+fn fetch(c: &Config, n: u32) -> Result<Vec<u8>, String> {
+    imap_session(c, |imap| {
+        if n > imap.exists {
+            return Err(format!("scrisoarea {} nu exista (sunt {})", n, imap.exists));
+        }
+        imap.message(n)
+    })
+}
+
+fn save_attachments(c: &Config, n: u32, dir: &str) -> Result<bool, String> {
+    let raw = fetch(c, n)?;
+    let m = mail::parse(&raw);
+    if m.attachments.is_empty() {
+        println!("email: scrisoarea {} nu are atasamente", n);
+        return Ok(true);
+    }
+    let dir = dir.trim_end_matches('/');
+    if cyber_user::stat(dir) == cyber_user::E_NOT_FOUND {
+        let r = create(dir, true);
+        if r < 0 {
+            return Err(format!("{}: {}", dir, error_text(r)));
+        }
+    }
+    let mut all = true;
+    for a in &m.attachments {
+        let path = format!("{}/{}", dir, a.name);
+        match write_new(&path, &a.data) {
+            Ok(()) => println!("email: salvat {} ({})", path, size_text(a.data.len() as u64)),
+            Err(e) => {
+                println!("email: {}", e);
+                all = false;
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// The attachments named by `files`, read whole (their total under 3/4 of the largest message).
+fn read_attachments(files: &[&str]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut atts: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total = 0;
+    for f in files {
+        let d = read_file(f, mail::MAX_MESSAGE)?;
+        total += d.len();
+        if total > mail::MAX_MESSAGE * 3 / 4 {
+            return Err(format!("atasamentele au peste {} MiB", mail::MAX_MESSAGE * 3 / 4 >> 20));
+        }
+        atts.push((f.rsplit('/').next().unwrap_or(f).to_string(), d));
+    }
+    Ok(atts)
+}
+
+/// Composes and sends one message; returns the line that says what was sent.
+fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String, Vec<u8>)], in_reply_to: &str) -> Result<String, String> {
+    if c.smtp.is_empty() {
+        return Err(format!("{}: lipseste smtp", c.file));
+    }
+    if c.me.is_empty() {
+        return Err(format!("{}: lipseste adresa_mea", c.file));
+    }
+    let to: Vec<String> = to.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    let Some(t) = cyber_user::time() else { return Err("ceasul nu e disponibil".to_string()) };
+    let mut sbuf = [0u8; 4096];
+    let settings = cyber_user::settings::read(&mut sbuf);
+    let date = mail::date_header(
+        (t.year, t.month, t.day, t.hour, t.minute, t.second),
+        cyber_user::settings::utc_shift(settings),
+        cyber_user::settings::time_zone(settings),
+    );
+    let mut random = [0u8; 16];
+    if !cyber_user::random(&mut random) {
+        return Err("numere aleatoare indisponibile".to_string());
+    }
+    let from = if c.name.is_empty() { c.me.clone() } else { format!("{} <{}>", mail::encode_words(&c.name).replace("\r\n ", " "), c.me) };
+    let msg = mail::compose(&mail::Outgoing { from: &from, to: &to, subject, text, attachments: atts, date: &date, random, in_reply_to })?;
+    let pass = password(c)?;
+    let mut buf = alloc::vec![0u8; cyber_tls::MIN_BUFFER];
+    let conn = connect(&c.smtp, c.smtp_port, c.address.as_deref(), &mut buf)?;
+    let mut smtp = mail::Smtp::start(conn, &c.user, &pass)?;
+    let r = smtp.send(&c.me, &to, &msg);
+    smtp.quit();
+    r?;
+    Ok(format!("trimis catre {} ({} atasamente, {})", to.join(", "), atts.len(), size_text(msg.len() as u64)))
+}
+
+fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) -> Result<(), String> {
+    let text = read_file(text_file, 1024 * 1024)?;
+    let text = core::str::from_utf8(&text).map_err(|_| format!("{}: nu e text UTF-8", text_file))?;
+    let atts = read_attachments(files)?;
+    println!("email: {}", send_message(c, to, subject, text, &atts, "")?);
+    Ok(())
+}
+
+fn usage() {
+    println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
+    println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...]");
+    println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
+}
+
+fn main() -> i64 {
+    let args: Vec<&str> = cyber_user::args().skip(1).collect();
+    // P6-TUF-98: no words = the window; one file = that saved message in the window.
+    let Some(&cmd) = args.first() else { return win::run(None) };
+    if args.len() == 1 && (cmd.contains('/') || cmd.ends_with(".eml")) {
+        return win::run(Some(cmd));
+    }
+    // A .eml file read straight from the disk needs no account.
+    if cmd == "citeste" && args.len() == 2 && args[1].parse::<u32>().is_err() {
+        return match read_file(args[1], mail::MAX_MESSAGE) {
+            Ok(raw) => {
+                show(&raw);
+                0
+            }
+            Err(e) => {
+                println!("email: {}", e);
+                1
+            }
+        };
+    }
+    let c = match config() {
+        Ok(c) => c,
+        Err(e) => {
+            println!("email: {}", e);
+            return 1;
+        }
+    };
+    let r: Result<bool, String> = match (cmd, args.len()) {
+        ("cont", 1) => {
+            println!("email: contul din {}", c.file);
+            println!("  IMAP {}:{} (dosar {}), SMTP {}:{}", c.imap, c.imap_port, c.folder, c.smtp, c.smtp_port);
+            println!("  utilizator {}, adresa mea {}", c.user, if c.me.is_empty() { "-" } else { &c.me });
+            let found = cyber_user::stat(&c.password_file) != cyber_user::E_NOT_FOUND;
+            println!("  parola: {} ({})", if found { "gasita" } else { "lipseste" }, c.password_file);
+            Ok(found)
+        }
+        ("lista", 1) => list(&c, 20).map(|_| true),
+        ("lista", 2) => number(args[1]).and_then(|n| list(&c, n.min(1000))).map(|_| true),
+        ("citeste", 2) => number(args[1]).and_then(|n| fetch(&c, n)).map(|raw| {
+            show(&raw);
+            true
+        }),
+        ("atasamente", 3) => number(args[1]).and_then(|n| save_attachments(&c, n, args[2])),
+        ("salveaza", 3) => number(args[1]).and_then(|n| fetch(&c, n)).and_then(|raw| write_new(args[2], &raw)).map(|_| {
+            println!("email: salvat {}", args[2]);
+            true
+        }),
+        ("trimite", n) if n >= 4 => send(&c, args[1], args[2], args[3], &args[4..]).map(|_| true),
+        _ => {
+            usage();
+            Ok(false)
+        }
+    };
+    match r {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(e) => {
+            println!("email: {}", e);
+            1
+        }
+    }
+}

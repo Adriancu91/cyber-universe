@@ -1,7 +1,7 @@
 //! P6-TUF-32: which program opens a file, by its extension (the search window and Files use it).
 
 /// (extensions, program) in order; files with another extension open in the text editor.
-const APPS: [(&[&str], &str); 8] = [
+const APPS: [(&[&str], &str); 9] = [
     (&["png", "jpg", "jpeg", "bmp"], "/bin/imagini"),
     (&["pdf"], "/bin/pdf"),
     (&["wav", "flac", "ogg"], "/bin/player"),
@@ -12,6 +12,8 @@ const APPS: [(&[&str], &str); 8] = [
     (&["csv", "tsv"], "/bin/tabele"),
     // P6-TUF-96: PowerPoint presentations.
     (&["pptx"], "/bin/diapozitive"),
+    // P6-TUF-98: saved e-mail messages.
+    (&["eml"], "/bin/email"),
 ];
 
 /// The program that opens `path` (`/bin/editor` for text and anything unknown).

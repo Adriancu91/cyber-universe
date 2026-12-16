@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Test mail server for the `email` QEMU scenario (P6-TUF-97): IMAP on 127.0.0.1:18453 and SMTP on 127.0.0.1:18454,
+both TLS 1.3 from the first byte (as ports 993 / 465), certificate for test.cyber.local (tls/tests/data); the guest
+reaches them as 10.0.2.2. `--plain` = the same without TLS (host tests of user/src/mail.rs).
+
+The account is invented for the test: user `proba@cyber.local`, password `parola-de-proba` (any other password gets
+`NO` / 535). The mailbox starts with 3 messages (plain text; UTF-8 with an HTML alternative; a PNG attachment with a
+UTF-8 file name + a Latin-2 text). Only what /bin/email sends is understood (LOGIN, EXAMINE / SELECT, FETCH with
+RFC822.SIZE + BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)] or BODY.PEEK[], LOGOUT); anything else gets BAD.
+SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
+parser (Date, From, To, Subject, Message-ID, MIME-Version present, no defects, lines <= 998 octets, CRLF only, the
+attachments decodable). A good message is put at the end of the mailbox, so IMAP shows it next; a bad one gets 554 and
+the reason. Each event is printed as one `[email-server]` line."""
+import base64, email, email.policy, hashlib, socket, ssl, sys, threading
+from email.message import EmailMessage
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.header import Header
+from email import encoders
+
+USER, PASSWORD = "proba@cyber.local", "parola-de-proba"
+PLAIN = "--plain" in sys.argv
+D = sys.path[0] + "/../tls/tests/data"
+
+
+def log(*a):
+    print("[email-server]", *a, flush=True)
+
+
+def png_bytes():
+    """The attachment of message 3; tools/after-email.sh makes the same bytes to compare."""
+    return bytes((i * 7 + 3) % 256 for i in range(3000))
+
+
+def mailbox():
+    m1 = EmailMessage()
+    m1["From"] = "Ana Pop <ana@exemplu.ro>"
+    m1["To"] = USER
+    m1["Subject"] = "Salut simplu"
+    m1["Date"] = "Wed, 16 Dec 2026 10:00:00 +0200"
+    m1["Message-ID"] = "<1@exemplu.ro>"
+    m1.set_content("Buna ziua.\nAcesta e un rand.\n.Rand care incepe cu punct.\n")
+    m2 = EmailMessage()
+    m2["From"] = Header("Ștefan Țăran", "utf-8").encode() + " <stefan@exemplu.ro>"
+    m2["To"] = USER
+    m2["Subject"] = "Întâlnire mâine — ședință"
+    m2["Date"] = "Wed, 16 Dec 2026 11:00:00 +0200"
+    m2["Message-ID"] = "<2@exemplu.ro>"
+    m2.set_content("Bună! Ședința e mâine la ora 10, în sala „Mare”.\n", cte="quoted-printable")
+    m2.add_alternative("<html><body><p>Bun&#259;! <b>Ședința</b> e mâine.</p></body></html>", subtype="html")
+    m3 = MIMEMultipart()
+    m3["From"] = "birou@exemplu.ro"
+    m3["To"] = USER
+    m3["Subject"] = Header("Factură", "iso-8859-2").encode()
+    m3["Date"] = "Wed, 16 Dec 2026 12:00:00 +0200"
+    m3["Message-ID"] = "<3@exemplu.ro>"
+    m3.attach(MIMEText("Factura în ataşament. Mulţumim.", "plain", "iso-8859-2"))
+    p = MIMEBase("image", "png")
+    p.set_payload(png_bytes())
+    encoders.encode_base64(p)
+    p.add_header("Content-Disposition", "attachment", filename=("utf-8", "", "poză factură.png"))
+    m3.attach(p)
+    out = []
+    for m in (m1, m2, m3):
+        b = m.as_bytes() if isinstance(m, MIMEMultipart) else bytes(m)
+        out.append(b.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    return out
+
+
+BOX = mailbox()
+LOCK = threading.Lock()
+
+
+class Conn:
+    def __init__(self, s):
+        self.s, self.buf = s, b""
+
+    def line(self):
+        while b"\r\n" not in self.buf:
+            d = self.s.recv(65536)
+            if not d:
+                raise EOFError
+            self.buf += d
+        l, _, self.buf = self.buf.partition(b"\r\n")
+        return l
+
+    def exact(self, n):
+        while len(self.buf) < n:
+            d = self.s.recv(65536)
+            if not d:
+                raise EOFError
+            self.buf += d
+        v, self.buf = self.buf[:n], self.buf[n:]
+        return v
+
+    def send(self, b):
+        self.s.sendall(b if isinstance(b, bytes) else b.encode())
+
+
+def imap_args(c, rest):
+    """The arguments of a command: atoms, quoted strings, literals (asks for them with '+')."""
+    out = []
+    while True:
+        rest = rest.lstrip(b" ")
+        if not rest:
+            return out
+        if rest.startswith(b'"'):
+            i, s = 1, b""
+            while i < len(rest) and rest[i:i + 1] != b'"':
+                if rest[i:i + 1] == b"\\":
+                    i += 1
+                s += rest[i:i + 1]
+                i += 1
+            out.append(s)
+            rest = rest[i + 1:]
+        elif rest.endswith(b"}") and rest.startswith(b"{"):
+            n = int(rest[1:-1].rstrip(b"+"))
+            c.send("+ da\r\n")
+            out.append(c.exact(n))
+            rest = c.line()
+        else:
+            w, _, rest = rest.partition(b" ")
+            if w.startswith(b"{") and w.endswith(b"}"):
+                n = int(w[1:-1].rstrip(b"+"))
+                c.send("+ da\r\n")
+                out.append(c.exact(n))
+                rest = c.line()
+            else:
+                out.append(w)
+            if rest is None:
+                return out
+
+
+def seqset(s, n):
+    a, _, b = s.partition(":")
+    a = n if a == "*" else int(a)
+    b = a if not b else (n if b == "*" else int(b))
+    return range(min(a, b), max(a, b) + 1)
+
+
+def imap(c):
+    c.send("* OK [CAPABILITY IMAP4rev1 IMAP4rev2] serverul de proba Cyber\r\n")
+    auth = sel = False
+    while True:
+        l = c.line()
+        tag, _, rest = l.partition(b" ")
+        cmd, _, rest = rest.partition(b" ")
+        cmd = cmd.upper().decode()
+        t = tag.decode()
+        if cmd == "LOGIN":
+            a = imap_args(c, rest)
+            if len(a) == 2 and a[0].decode() == USER and a[1].decode() == PASSWORD:
+                auth = True
+                log("IMAP LOGIN bun")
+                c.send(f"{t} OK LOGIN gata\r\n")
+            else:
+                log("IMAP LOGIN refuzat")
+                c.send(f"{t} NO [AUTHENTICATIONFAILED] utilizator sau parola gresita\r\n")
+        elif cmd in ("SELECT", "EXAMINE") and auth:
+            a = imap_args(c, rest)
+            if a and a[0].upper() == b"INBOX":
+                sel = True
+                with LOCK:
+                    n = len(BOX)
+                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n")
+                c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
+                log(f"IMAP {cmd} INBOX ({n} scrisori)")
+            else:
+                c.send(f"{t} NO nu exista dosarul\r\n")
+        elif cmd == "FETCH" and sel:
+            s, _, items = rest.decode().partition(" ")
+            with LOCK:
+                box = list(BOX)
+            nums = [i for i in seqset(s, len(box)) if 1 <= i <= len(box)]
+            if items == "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])":
+                for i in nums:
+                    m = box[i - 1]
+                    head = m.split(b"\r\n\r\n", 1)[0].split(b"\r\n")
+                    keep, on = [], False
+                    for h in head:
+                        if h[:1] in (b" ", b"\t"):
+                            if on:
+                                keep.append(h)
+                            continue
+                        on = h.split(b":")[0].strip().lower() in (b"date", b"from", b"subject")
+                        if on:
+                            keep.append(h)
+                    hb = b"\r\n".join(keep) + b"\r\n\r\n"
+                    c.send(f"* {i} FETCH (RFC822.SIZE {len(m)} BODY[HEADER.FIELDS (DATE FROM SUBJECT)] {{{len(hb)}}}\r\n".encode() + hb + b")\r\n")
+                c.send(f"{t} OK FETCH gata\r\n")
+                log(f"IMAP FETCH antete {s}")
+            elif items == "BODY.PEEK[]":
+                for i in nums:
+                    m = box[i - 1]
+                    c.send(f"* {i} FETCH (BODY[] {{{len(m)}}}\r\n".encode() + m + b")\r\n")
+                c.send(f"{t} OK FETCH gata\r\n")
+                log(f"IMAP FETCH scrisoarea {s}")
+            else:
+                c.send(f"{t} BAD FETCH necunoscut: {items}\r\n")
+        elif cmd == "LOGOUT":
+            c.send(f"* BYE la revedere\r\n{t} OK LOGOUT gata\r\n")
+            return
+        elif cmd == "NOOP":
+            c.send(f"{t} OK\r\n")
+        else:
+            c.send(f"{t} BAD comanda necunoscuta sau nepermisa: {cmd}\r\n")
+
+
+def check_message(data):
+    if b"\n" in data.replace(b"\r\n", b""):
+        return "LF fara CR"
+    if any(len(l) > 998 for l in data.split(b"\r\n")):
+        return "rand mai lung de 998"
+    m = email.message_from_bytes(data, policy=email.policy.default)
+    for h in ("Date", "From", "To", "Subject", "Message-ID", "MIME-Version"):
+        if m[h] is None:
+            return "lipseste " + h
+    if email.utils.parsedate_to_datetime(m["Date"]) is None:
+        return "Date gresit"
+    for part in m.walk():
+        if part.defects:
+            return f"defecte MIME: {part.defects}"
+    body = m.get_body(("plain",))
+    if body is None:
+        return "fara text"
+    atts = []
+    for a in m.iter_attachments():
+        d = a.get_payload(decode=True)
+        if d is None:
+            return "atasament de nedecodat"
+        atts.append(f"{a.get_filename()}:{len(d)}:{hashlib.sha256(d).hexdigest()[:16]}")
+    log(f"SMTP scrisoare buna: subiect={m['Subject']!s} text={len(body.get_content())} caractere atasamente={atts}")
+    return None
+
+
+def smtp(c):
+    c.send("220 proba.cyber.local ESMTP serverul de proba Cyber\r\n")
+    auth, mail_from, rcpt = False, None, []
+    while True:
+        l = c.line().decode("utf-8", "replace")
+        u = l.upper()
+        if u.startswith("EHLO "):
+            c.send("250-proba.cyber.local salut\r\n250-SIZE 10485760\r\n250-8BITMIME\r\n250 AUTH PLAIN\r\n")
+        elif u.startswith("AUTH PLAIN "):
+            try:
+                _, user, pw = base64.b64decode(l[11:].strip(), validate=True).split(b"\0")
+                ok = user.decode() == USER and pw.decode() == PASSWORD
+            except Exception:
+                ok = False
+            auth = ok
+            log("SMTP AUTH " + ("bun" if ok else "refuzat"))
+            c.send("235 2.7.0 autentificat\r\n" if ok else "535 5.7.8 utilizator sau parola gresita\r\n")
+        elif u.startswith("MAIL FROM:<"):
+            if not auth:
+                c.send("530 5.7.0 intai autentificarea\r\n")
+                continue
+            mail_from, rcpt = l[11:l.index(">")], []
+            if mail_from != USER:
+                c.send("553 5.7.1 expeditorul trebuie sa fie contul\r\n")
+                mail_from = None
+                continue
+            c.send("250 2.1.0 ok\r\n")
+        elif u.startswith("RCPT TO:<") and mail_from:
+            rcpt.append(l[9:l.index(">")])
+            c.send("250 2.1.5 ok\r\n")
+        elif u == "DATA" and mail_from and rcpt:
+            c.send("354 trimite; termina cu <CRLF>.<CRLF>\r\n")
+            lines = []
+            while True:
+                x = c.line()
+                if x == b".":
+                    break
+                lines.append(x[1:] if x.startswith(b".") else x)
+            data = b"\r\n".join(lines) + b"\r\n"
+            err = check_message(data)
+            if err:
+                log("SMTP scrisoare refuzata: " + err)
+                c.send(f"554 5.6.0 scrisoare gresita: {err}\r\n")
+            else:
+                with LOCK:
+                    BOX.append(data)
+                log(f"SMTP primit de la {mail_from} pentru {','.join(rcpt)} ({len(data)} octeti)")
+                c.send(f"250 2.0.0 primit ca {len(BOX)}\r\n")
+            mail_from, rcpt = None, []
+        elif u == "QUIT":
+            c.send("221 2.0.0 la revedere\r\n")
+            return
+        elif u in ("RSET", "NOOP"):
+            mail_from, rcpt = None, []
+            c.send("250 ok\r\n")
+        else:
+            c.send("503 5.5.1 comanda in afara ordinii sau necunoscuta\r\n")
+
+
+def serve(port, handler):
+    ctx = None
+    if not PLAIN:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        ctx.load_cert_chain(D + "/ec.pem", D + "/ec.key")
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port))
+    srv.listen(8)
+    while True:
+        s, _ = srv.accept()
+
+        def run(s=s):
+            try:
+                if ctx:
+                    s.settimeout(30)
+                    s = ctx.wrap_socket(s, server_side=True)
+                handler(Conn(s))
+            except Exception as e:
+                log(f"legatura inchisa: {type(e).__name__} {e}")
+            finally:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+
+        threading.Thread(target=run, daemon=True).start()
+
+
+if __name__ == "__main__":
+    threading.Thread(target=serve, args=(18453, imap), daemon=True).start()
+    log("IMAP 18453 si SMTP 18454" + (" fara TLS" if PLAIN else " cu TLS 1.3"))
+    serve(18454, smtp)
