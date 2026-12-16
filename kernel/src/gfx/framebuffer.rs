@@ -17,6 +17,10 @@ static PAUSES: AtomicU64 = AtomicU64::new(0);
 /// the workstation's processor 0, up to ~100 ms on a processor that writes the screen uncached).
 static MOVES: AtomicU64 = AtomicU64::new(0);
 
+/// P6-506, only in the `raport-lung` scenario: how long one move takes at least (the workstation's uncached screen).
+#[cfg(feature = "test-raport-lung")]
+pub static SLOW_MOVE_US: AtomicU64 = AtomicU64::new(0);
+
 pub fn moves() -> u64 {
     MOVES.load(Ordering::Relaxed)
 }
@@ -248,6 +252,13 @@ impl Framebuffer {
     /// Moves every pixel row up by `rows` and clears the freed area (used for scrolling).
     pub fn scroll_up(&mut self, rows: usize, color: u32) {
         MOVES.fetch_add(1, Ordering::Relaxed);
+        #[cfg(feature = "test-raport-lung")]
+        {
+            let end = crate::time::since_boot_us().unwrap_or(0) + SLOW_MOVE_US.load(Ordering::Relaxed);
+            while crate::time::since_boot_us().unwrap_or(u64::MAX) < end {
+                core::hint::spin_loop();
+            }
+        }
         if rows >= self.height {
             self.clear(color);
             return;

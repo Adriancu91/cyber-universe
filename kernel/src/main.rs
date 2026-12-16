@@ -414,6 +414,7 @@ fn run_tests() -> ! {
     {
         gfx::console::self_test_any_block(); // P6-506
         drivers::gpu_i6::long_report_self_test();
+        drivers::gpu_i6::console_turns_self_test();
     }
     #[cfg(feature = "test-ecran-antrenare")]
     gfx::ecran_sarcina::self_test();

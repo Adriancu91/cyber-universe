@@ -1377,3 +1377,45 @@ pub fn long_report_self_test() {
     assert!(by_finish <= 2 * FINISH_SHOWN as u64 + 20 && by_blocks <= 40, "test: raport-lung: prea multe mutari ale ecranului");
     crate::info!("test: raport-lung: ecranul nu mai tine raportul in loc");
 }
+
+/// P6-506, scenario `raport-lung` (4 processors): the second sign of the 1.6 run — the list's agent, whose programs log a
+/// few lines at every round, went silent as the long writing began. Is the console ever kept from the other threads? Not
+/// here (2 rows of waiting in QEMU, also without any change), so this does not explain the silence; kept as a guard. One thread writes rows one after the other on
+/// a screen as slow as the workstation's (40 ms per move); another one logs 10 lines. Each must get its turn at the
+/// console after at most a few of the writer's rows.
+#[cfg(feature = "test-raport-lung")]
+pub fn console_turns_self_test() {
+    use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    static STOP: AtomicBool = AtomicBool::new(false);
+    static ROWS: AtomicU64 = AtomicU64::new(0);
+    static OUT: AtomicBool = AtomicBool::new(false);
+    fn writer() {
+        while !STOP.load(Ordering::Relaxed) {
+            crate::println!("raport-lung: randul {} al scriitorului", ROWS.fetch_add(1, Ordering::Relaxed));
+        }
+        OUT.store(true, Ordering::Release);
+    }
+    let now = || crate::time::uptime_ms().unwrap_or(0);
+    let slow = &crate::gfx::framebuffer::SLOW_MOVE_US;
+    slow.store(40_000, Ordering::Relaxed);
+    crate::sched::spawn(writer);
+    while ROWS.load(Ordering::Relaxed) < 5 {
+        crate::sched::sleep_ms(10);
+    }
+    let (mut worst_ms, mut worst_rows) = (0, 0);
+    for _ in 0..10 {
+        let (t, r) = (now(), ROWS.load(Ordering::Relaxed));
+        crate::println!("raport-lung: un rand al altui fir");
+        worst_ms = worst_ms.max(now() - t);
+        worst_rows = worst_rows.max(ROWS.load(Ordering::Relaxed) - r);
+        crate::sched::sleep_ms(30);
+    }
+    STOP.store(true, Ordering::Relaxed);
+    while !OUT.load(Ordering::Acquire) {
+        crate::sched::sleep_ms(10);
+    }
+    slow.store(0, Ordering::Relaxed);
+    crate::info!("test: raport-lung: un rand al altui fir a asteptat cel mult {} ms = {} randuri ale scriitorului", worst_ms, worst_rows);
+    assert!(worst_rows <= 8, "test: raport-lung: consola nu ajunge la celelalte fire ({} randuri de asteptat)", worst_rows);
+    crate::info!("test: raport-lung: consola ajunge la toate firele");
+}

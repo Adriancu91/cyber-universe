@@ -55,6 +55,27 @@ pub fn progress(text: &str) {
     }
 }
 
+/// P6-507 (Cyber-GPU note C-201_1.6 §1): the rows of a long #513 run in a file of their own, in one write, before anything
+/// that could stop the machine: at 1.6 its 5 010 rows were only in memory when the machine went silent. In `dir`
+/// (on the board the stick's folder of reports, so the next `trimite` sends it). Returns the row that says where, or why not.
+pub fn save_long_run(dir: &str, lines: &[String]) -> String {
+    let t0 = crate::time::uptime_ms().unwrap_or(0);
+    if fs::kind(dir).is_err() {
+        let _ = fs::create(dir, Kind::Dir);
+    }
+    let path = free_name(&format!("{}/ciclu-auto-{}-randuri-513", dir, date_stamp()));
+    let text = raport::hide_secrets(&(lines.join("\n") + "\n"), &raport::secrets());
+    let done = fs::create(&path, Kind::File).and_then(|_| fs::write(&path, 0, text.as_bytes())).and_then(|_| fs::flush(&path));
+    let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
+    match done {
+        Ok(()) if fs::size(&path) == Ok(text.len() as u64) => {
+            format!("randurile rularii, scrise inainte de eliberarea memoriei (P6-507): {} ({} randuri, {} octeti, {} ms)", path, lines.len(), text.len(), ms)
+        }
+        Ok(()) => format!("randurile rularii NU sunt intregi in {} (P6-507); rularea continua", path),
+        Err(e) => format!("randurile rularii NU s-au putut scrie in {} (P6-507): {}; rularea continua", path, e.message()),
+    }
+}
+
 /// P6-206 (C-166 step 3): the thread of `agent veghe` the list started in the background (0 = none). Its console text
 /// goes only to the serial port (`syscall::console_out`), never into the report of the command running beside it.
 static WATCH: AtomicU64 = AtomicU64::new(0);
